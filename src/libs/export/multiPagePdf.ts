@@ -21,8 +21,8 @@ import {
 } from '@geom/index';
 import { evaluateFieldText } from '@scripting/index';
 import {
-  applyAutoDarkenDocForPlot,
   arctextGlyphs,
+  buildSheetPlotColorContext,
   CadDocument,
   CadEntity,
   computeDimensionGeometry,
@@ -43,6 +43,10 @@ import {
   GdtSymbol,
   getPdfUnderlayFrameCorners,
   getPdfUnderlayPageSize,
+  isAdaptiveColor7,
+  resolvePlotEntityColorAndWeight,
+  resolvePlotGradientColor,
+  SheetPlotColorContext,
   getPdfUnderlayWorldEntities,
   getToleranceDisplayRows,
   hexToRgb,
@@ -76,12 +80,10 @@ import {
   resolveEntityLinetype,
   resolveEntityLineweight,
   sampleSplineEntity,
-  sheetDarkensLightColors,
   tableCellInset,
   transformEntityByMatrix,
   wrapDimLabel,
 } from '@core/index';
-import { resolvePlotColorSafe } from './v4Export';
 import { activeCjkPdfCollector, cjkPdfCid, cjkPdfFontObjects, loadCjkPdfFont, withCjkPdfCollector } from './cjkPdfFont';
 import {
   CJK_PDF_FACE_EM,
@@ -200,25 +202,15 @@ export function resolveCtbStyle(
   };
 }
 
-interface PlotContext {
+interface PlotContext extends SheetPlotColorContext {
   doc: CadDocument;
-  ctb?: PlotStyleEntry[];
-  stb?: NamedPlotStyleEntry[];
-  useStb: boolean;
-  monochrome: boolean;
-  grayscale: boolean;
   pdfA?: boolean;
 }
 
 function plotContext(doc: CadDocument, layout: LayoutConfig): PlotContext {
-  const styleName = (layout.plotStyleName ?? '').toLowerCase();
   return {
     doc,
-    ctb: styleName.startsWith('none') ? undefined : doc.ctbTable,
-    stb: styleName.startsWith('none') ? undefined : doc.stbTable,
-    useStb: doc.plotStyleMode === 'stb' && Boolean(doc.stbTable?.length),
-    monochrome: layout.monochrome || styleName.startsWith('monochrome'),
-    grayscale: styleName.startsWith('grayscale'),
+    ...buildSheetPlotColorContext(doc, layout),
     pdfA: Boolean(layout.pdfA),
   };
 }
@@ -257,15 +249,6 @@ export function resolveStbStyle(
     lineweight: entry && entry.lineweightMm >= 0 ? entry.lineweightMm : lineweight,
     matched: Boolean(entry),
   };
-}
-
-function plotStyle(ctx: PlotContext, color: string, lineweight: number): { color: string; lineweight: number } {
-  const style = resolveCtbStyle(color, lineweight, ctx.ctb, ctx.monochrome);
-  if (ctx.grayscale) {
-    const l = luma(style.color);
-    style.color = rgbToHex(l, l, l);
-  }
-  return style;
 }
 
 // ---------- PDF PRIMITIVES ----------
@@ -1883,13 +1866,12 @@ function circlePoints(center: Point2D, radius: number, steps = 64): Point2D[] {
   return Array.from({ length: steps }, (_, i) => polarPoint(center, radius, (Math.PI * 2 * i) / steps));
 }
 
-function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, depth = 0): void {
+function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, depth = 0, parentIsColor7?: boolean): void {
   const { ctx, ops, tx, ptPerUnit } = t;
   const doc = ctx.doc;
   // The same rule as plotExtents: what is skipped here never moves or shrinks the drawing on the sheet.
   if (depth > 8 || !isEntityPlotted(entity, doc, t.frozen)) return;
   const layerName = entity.layer.toLowerCase();
-  const layerObj = doc.layers.find((l) => l.name.toLowerCase() === layerName);
 
   const ocgKey = depth === 0 ? t.ocgByLayer?.get(layerName) : undefined;
   if (ocgKey) ops.push(`/OC /${ocgKey} BDC`);
@@ -1899,58 +1881,17 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
     : undefined;
   const rawObjectColor = secStyle?.strokeColor ?? resolveEntityColor(entity, doc, 'dark', parentColor);
   const objectColor = rawObjectColor;
+  const objectIsColor7 = !secStyle?.strokeColor && isAdaptiveColor7(entity, doc, parentColor, parentIsColor7);
   const rawLineweight = secStyle?.lineweight ?? resolveEntityLineweight(entity, doc);
-  const isExplicitTrueColor = Boolean(entity.colorTrueColor);
-  const matchedCtb = ctx.ctb?.find((e) => normalizeHex(e.sourceColor) === normalizeHex(rawObjectColor));
-  let style: { color: string; lineweight: number };
-  const stbStyleName = entity.plotStyleName ?? layerObj?.plotStyleName;
-  if (ctx.useStb && stbStyleName) {
-    const stbRes = resolveStbStyle(rawObjectColor, rawLineweight, stbStyleName, ctx.stb, ctx.monochrome);
-    style = { color: stbRes.color, lineweight: stbRes.lineweight };
-    if (ctx.grayscale && !ctx.monochrome) {
-      const l = luma(style.color);
-      style.color = rgbToHex(l, l, l);
-    }
-  } else if (isExplicitTrueColor && !ctx.monochrome) {
-    // FR-034: Explicit TrueColor (including ACI 255 white -> #fefefe) bypasses CTB color override and luma inversion
-    const safeColor = resolvePlotColorSafe(rawObjectColor, {
-      monochrome: false,
-      explicitTrueColor: true,
-      colorAci: entity.colorAci,
-    });
-    style = {
-      color: ctx.grayscale ? (() => { const l = luma(safeColor); return rgbToHex(l, l, l); })() : safeColor,
-      lineweight: matchedCtb && matchedCtb.lineweightMm >= 0 ? matchedCtb.lineweightMm : rawLineweight,
-    };
-  } else {
-    // Look up CTB table against rawObjectColor FIRST so rules on #ffffff / #e6edf3 still match!
-    style = plotStyle(ctx, rawObjectColor, rawLineweight);
-    // If no CTB color override matched, enforce FR-034 safe paper contrast (e.g. pure #ffffff -> #000000)
-    // while preserving any CTB screening percentage!
-    if (!matchedCtb || matchedCtb.outputColor.toUpperCase() === 'OBJECT') {
-      const normRaw = normalizeHex(rawObjectColor);
-      const safe = resolvePlotColorSafe(normRaw, {
-        monochrome: ctx.monochrome,
-        explicitTrueColor: false,
-        colorAci: entity.colorAci,
-      });
-      if (!ctx.monochrome && normalizeHex(safe) !== normRaw) {
-        let finalColor = safe;
-        if (matchedCtb) {
-          const screen = Math.min(100, Math.max(0, matchedCtb.screening)) / 100;
-          if (screen < 1) {
-            const [r, g, b] = hexToRgb(finalColor);
-            finalColor = rgbToHex(255 - (255 - r) * screen, 255 - (255 - g) * screen, 255 - (255 - b) * screen);
-          }
-        }
-        if (ctx.grayscale) {
-          const l = luma(finalColor);
-          finalColor = rgbToHex(l, l, l);
-        }
-        style = { ...style, color: finalColor };
-      }
-    }
-  }
+  const style = resolvePlotEntityColorAndWeight(
+    entity,
+    doc,
+    ctx,
+    rawObjectColor,
+    rawLineweight,
+    parentColor,
+    parentIsColor7,
+  );
   const lwPt = Math.max(0.3, style.lineweight * MM_TO_PT);
   const ltKey = resolveEntityLinetype(entity, doc);
   // linjetype-skala-03: a DXF/DWG drawing's own pattern for the linetype (file name through ByLayer).
@@ -2062,7 +2003,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
     );
   };
 
-  const child = (e: CadEntity) => renderEntity(t, e, objectColor, depth + 1);
+  const child = (e: CadEntity) => renderEntity(t, e, objectColor, depth + 1, objectIsColor7);
 
   pen();
 
@@ -2276,11 +2217,11 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
     }
 
     case 'gradient': {
-      // Flat mid-tone approximation of the gradient fill
+      // Flat mid-tone approximation of the gradient fill (preserves lightness in color; grayscale in monochrome)
       const a = hexToRgb(entity.color1);
       const b = hexToRgb(entity.color2);
       const mid = rgbToHex((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
-      ops.push(colorOps(plotStyle(ctx, mid, 0).color));
+      ops.push(colorOps(resolvePlotGradientColor(entity, doc, ctx, mid)));
       if (loopsPath(entity.loops)) ops.push('f*');
       break;
     }
@@ -2437,7 +2378,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       const xrefDoc = xrefChildDoc(doc, entity);
       const xrefTarget = xrefDoc === doc ? t : { ...t, ctx: { ...ctx, doc: xrefDoc } };
       if (clip && clip.length >= 3) ops.push('q', `${pathOps(clip.map(tx))} h W n`);
-      for (const e of entity.entities) renderEntity(xrefTarget, transformEntityByMatrix(e, m), objectColor, depth + 1);
+      for (const e of entity.entities) renderEntity(xrefTarget, transformEntityByMatrix(e, m), objectColor, depth + 1, objectIsColor7);
       if (clip && clip.length >= 3) ops.push('Q');
       break;
     }
@@ -3370,20 +3311,6 @@ function assemblePdfBinary(
  * published in document order; otherwise pages follow the order of `layoutIds`.
  * Supports toggleable PDF OCG CAD layers (`includeLayers`) and PDF/A archival profile (`pdfA`).
  */
-/**
- * The drawing each page prints: light colours darkened when its sheet asks for it (`sheetDarkensLightColors`), worked
- * out once per drawing however many of its sheets are in the file.
- */
-function pageDocs(): (doc: CadDocument, layout: LayoutConfig) => CadDocument {
-  const darkened = new Map<CadDocument, CadDocument>();
-  return (doc, layout) => {
-    if (!sheetDarkensLightColors(layout)) return doc;
-    let d = darkened.get(doc);
-    if (!d) darkened.set(doc, (d = applyAutoDarkenDocForPlot(doc)));
-    return d;
-  };
-}
-
 export function exportMultiLayoutPdf(
   doc: CadDocument,
   layoutIds?: string[],
@@ -3414,9 +3341,8 @@ function exportMultiLayoutPdfPages(
     : { entries: [] as OcgLayerEntry[], ocgByLayer: undefined };
 
   const imageRegistry = createPdfImageRegistry();
-  const pageDoc = pageDocs();
   const renderedPages = layouts.map((layout, i) =>
-    renderLayoutPage(pageDoc(doc, layout), layout, i + 1, layouts.length, imageRegistry, ocgByLayer, options?.lang),
+    renderLayoutPage(doc, layout, i + 1, layouts.length, imageRegistry, ocgByLayer, options?.lang),
   );
   return assemblePdfBinary(renderedPages, imageRegistry, ocgEntries, {
     includeLayers,
@@ -3446,9 +3372,8 @@ function exportMultiDocumentPdfPages(
     ? buildOcgRegistry(sheets.map((s) => s.doc))
     : { entries: [] as OcgLayerEntry[], ocgByLayer: undefined };
   const imageRegistry = createPdfImageRegistry();
-  const pageDoc = pageDocs();
   const renderedPages = sheets.map((s, i) =>
-    renderLayoutPage(pageDoc(s.doc, s.layout), s.layout, i + 1, sheets.length, imageRegistry, ocgByLayer, options?.lang),
+    renderLayoutPage(s.doc, s.layout, i + 1, sheets.length, imageRegistry, ocgByLayer, options?.lang),
   );
   return assemblePdfBinary(renderedPages, imageRegistry, ocgEntries, {
     includeLayers,
@@ -3474,6 +3399,8 @@ export interface TiledPdfOptions extends PdfExportOptions {
   cropMarks?: boolean;
   /** Monochrome output */
   monochrome?: boolean;
+  /** Darken pale strokes/text on white paper (default true when not monochrome) */
+  autoDarkenLightColors?: boolean;
   /** Optional CTB/STB plot style name */
   plotStyleName?: string;
 }
@@ -3595,6 +3522,7 @@ function exportTiledPdfPages(doc: CadDocument, options: TiledPdfOptions): Uint8A
     orientation,
     scale: grid.scale,
     monochrome: Boolean(options.monochrome),
+    autoDarkenLightColors: options.autoDarkenLightColors,
     showTitleBlock: false,
     title: doc.name,
     author: '',

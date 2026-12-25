@@ -206,6 +206,7 @@ export function drawGradientEntity(
   zoom: number,
   selected: boolean,
   hovered: boolean,
+  colors?: readonly [string, string],
 ): void {
   const loops = screenLoops(entity.loops, toScreen);
   if (loops.length === 0) return;
@@ -237,6 +238,8 @@ export function drawGradientEntity(
   ctx.clip('evenodd');
   ctx.globalAlpha *= clamp01(entity.opacity ?? 1);
 
+  const c1 = colors?.[0] ?? entity.color1;
+  const c2 = colors?.[1] ?? entity.color2;
   let grad: CanvasGradient;
   if (entity.gradientStyle === 'radial' || entity.gradientStyle === 'spherical') {
     const c = toScreen(center);
@@ -246,18 +249,18 @@ export function drawGradientEntity(
         ? toScreen({ x: center.x + u.x * rWorld * 0.4, y: center.y + u.y * rWorld * 0.4 })
         : c;
     grad = ctx.createRadialGradient(focal.x, focal.y, 0, c.x, c.y, rPx);
-    addStop(grad, 0, entity.color1);
-    addStop(grad, 1, entity.color2);
+    addStop(grad, 0, c1);
+    addStop(grad, 1, c2);
   } else {
     const a = toScreen({ x: center.x + u.x * tMin, y: center.y + u.y * tMin });
     const b = toScreen({ x: center.x + u.x * tMax, y: center.y + u.y * tMax });
     grad = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
-    addStop(grad, 0, entity.color1);
+    addStop(grad, 0, c1);
     if (entity.gradientStyle === 'cylindrical') {
-      addStop(grad, 0.5, entity.color2);
-      addStop(grad, 1, entity.color1);
+      addStop(grad, 0.5, c2);
+      addStop(grad, 1, c1);
     } else {
-      addStop(grad, 1, entity.color2);
+      addStop(grad, 1, c2);
     }
   }
   ctx.fillStyle = grad;

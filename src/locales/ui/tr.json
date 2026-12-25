@@ -10005,5 +10005,7 @@
   "1 hole is smaller than the Ø{v2} {v3} router bit and is left out of the G-code (a laser / plasma file still includes it) — use a smaller bit, or widen it in the drawing.": "1 delik Ø{v2} {v3} freze ucundan küçük olduğundan G-code dışında kalır (lazer / plazma dosyası bunu yine de içerir) — daha küçük bir uç kullanın veya çizimde büyütün.",
   "{v0} holes are smaller than the Ø{v2} {v3} router bit and are left out of the G-code (a laser / plasma file still includes them) — use a smaller bit, or widen them in the drawing.": "{v0} delik Ø{v2} {v3} freze ucundan küçük olduğundan G-code dışında kalır (lazer / plazma dosyası bunları yine de içerir) — daha küçük bir uç kullanın veya çizimde büyütün.",
   "1 hole is smaller than the cutter and is NOT cut — use a smaller bit, or widen it in the drawing.": "1 delik takımdan küçük olduğundan KESİLMEZ — daha küçük bir uç kullanın veya çizimde büyütün.",
-  "{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.": "{v0} delik takımdan küçük olduğundan KESİLMEZ — daha küçük bir uç kullanın veya çizimde büyütün."
+  "{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.": "{v0} delik takımdan küçük olduğundan KESİLMEZ — daha küçük bir uç kullanın veya çizimde büyütün.",
+  "Already black & white in Monochrome mode": "Monokrom modda zaten siyah beyaz",
+  "Darkens yellow, cyan, and pale lines and text on white paper (solid fills keep their lightness)": "Beyaz kağıtta sarı, camgöbeği ve açık renkli çizgi ve metinleri koyulaştırır (düz dolgular açıklığını korur)"
 }
