@@ -215,6 +215,13 @@ async function runBrowserUiCheck(browser, baseUrl, file) {
     });
 
     await page.setInputFiles('[data-testid="file-open-input"]', file.absPath);
+    // SVG files first show their size in mm (svg-import-kurver-01): accept the file's own size.
+    if (file.format === 'svg') {
+      const sizeQuestion = page.getByTestId('svg-import-dialog');
+      if (await sizeQuestion.waitFor({ state: 'visible', timeout: 15000 }).then(() => true, () => false)) {
+        await page.getByTestId('svg-import-ok').click();
+      }
+    }
 
     // Wait causally for final import completion (Opened / Imported / Error opening / docRevision bump) —
     // NEVER exit early on `"Decoding binary DWG ..."` progress messages!

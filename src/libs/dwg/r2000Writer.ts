@@ -48,10 +48,12 @@ import {
   computeDimensionGeometry,
   ordinateMeasurement,
   computeDimensionTicks,
+  createDefaultDimStyle,
   DimensionEntity,
   DimStyle,
   documentBBox,
   effectiveLinearRotation,
+  effectiveDimLineIncrement,
   explodeEntity,
   getPdfUnderlayWorldEntities,
   getToleranceDisplayRows,
@@ -77,6 +79,7 @@ import { evaluateFieldText } from '@scripting/index';
 import { arcLengthPrimitives } from '@export/arcLengthDimension';
 import { dimensionDstyleEntries } from '@dxf/writer';
 import { WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, wireNetRoles, wireNetXdataStrings } from '@core/wireNetExchange';
+import { XREF_LAYER_SEPARATOR, XREF_UNSAFE_NAME, xrefCopyKey, xrefFileForFile, xrefFileMeta, xrefHelperLayer, xrefXdataChunks } from '@core/xrefExchange';
 import { planArrayExchange } from '@core/arrayExchange';
 
 export interface WriteDwgR2000Options {
@@ -97,23 +100,8 @@ export const DESK2D_DWG_APPID = 'DESK2D';
  */
 export const DESK2D_COLOR_APPID = 'DESK2D_COLOR';
 
-/**
- * Between the XREF name and the source layer name in the layers of an XREF written as a block, e.g. `slup-S1$0$SLUP`,
- * as other programs name the layers of a bound XREF. `slup-S1|SLUP` is only allowed for a real attached XREF:
- * the AUDIT of other programs reports such a name on an ordinary layer as an error.
- */
-export const XREF_LAYER_SEPARATOR = '$0$';
-
-/**
- * The source of an XREF as it is written to a file: a relative path as Desk2D stores it, otherwise only the file
- * name. Never a full path (drive, root or home folder), so no personal folder names end up in the file.
- */
-export function xrefFileForDwg(e: Pick<XrefEntity, 'fileName' | 'relativePath'>): string {
-  const raw = String(e.relativePath || e.fileName || '').trim().replace(/\\/g, '/');
-  const absolute = /^([a-z]:|\/|~)/i.test(raw) || raw.includes('//');
-  const rel = raw.replace(/^(\.\/)+/, '');
-  return absolute || !rel ? raw.split('/').pop() ?? '' : rel;
-}
+/** See `@core/xrefExchange`: the DXF writer names and stores XREFs the same way (dxf-xref-tab-01). */
+export { XREF_LAYER_SEPARATOR, xrefFileForFile as xrefFileForDwg } from '@core/xrefExchange';
 
 // ============================================================================
 // CRC-16 (reflected polynomial 0xA001) as used by every DWG R13–R15 section
@@ -1192,8 +1180,14 @@ class R2000Builder {
       this.dimstyles.push({ handle: h, name, ds });
       return h;
     };
-    addDim('Standard', doc.dimStyle);
+    // Standard keeps its own values (#176): the active style when Standard is active (the newest values), else the
+    // drawing's own Standard in any case, else the app's neutral defaults. Never the values of another active style.
     const activeName = sanitizeSymbolName(doc.dimStyle?.name || 'Standard', 'Standard');
+    const isStandard = (name: string) => name.toUpperCase() === 'STANDARD';
+    const ownStandard = isStandard(activeName)
+      ? doc.dimStyle
+      : (doc.dimStyles ?? []).find((ds) => ds?.name && isStandard(sanitizeSymbolName(ds.name, 'DIMSTYLE')));
+    addDim('Standard', ownStandard ?? { ...createDefaultDimStyle(doc.settings?.units ?? 'mm'), name: 'Standard' });
     this.H_DIMSTYLE_ACTIVE = addDim(activeName, doc.dimStyle);
     for (const ds of doc.dimStyles ?? []) {
       if (!ds?.name) continue;
@@ -2066,23 +2060,8 @@ class R2000Builder {
       block = anon.header;
       placed = { p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0 };
     }
-    const meta: Record<string, unknown> = {
-      name: e.name,
-      block: def.out.name,
-      file: xrefFileForDwg(e),
-      ...(e.pathMode ? { pathMode: e.pathMode } : {}),
-      opacity: e.opacity,
-      ...(e.loaded ? {} : { loaded: false }),
-      ...(e.autoReload !== undefined ? { autoReload: e.autoReload } : {}),
-      ...(e.visRetain !== undefined ? { visRetain: e.visRetain } : {}),
-      ...(e.lastModifiedMs !== undefined ? { lastModifiedMs: e.lastModifiedMs } : {}),
-      ...(e.layerOverrides && Object.keys(e.layerOverrides).length ? { layerOverrides: e.layerOverrides } : {}),
-      ...(clip ? { clip, position: e.position, scaleX: e.scaleX, scaleY: e.scaleY, rotation: e.rotation } : {}),
-      ...(Object.keys(def.renamed).length ? { layers: def.renamed } : {}),
-    };
     // Very large layer settings or clip outlines that do not fit in one object's XDATA: the copy stays a block.
-    const chunks = jsonEedChunks({ v: 1, xref: meta }) ??
-      jsonEedChunks({ v: 1, xref: { ...meta, layerOverrides: undefined } });
+    const chunks = xrefXdataChunks(xrefFileMeta(e, def.out.name, def.renamed));
     out.push({
       k: 'insert',
       sty: e.loaded ? sty : { ...sty, invisible: true },
@@ -2098,12 +2077,12 @@ class R2000Builder {
   private xrefBlockFor(e: XrefEntity): { out: BlockOut; children: CadEntity[]; renamed: Record<string, string> } {
     const overrides = e.layerOverrides ?? {};
     // Copies (COPY, ARRAY) have new object ids but the same content: they share the block.
-    const key = JSON.stringify([e.name, e.entities, overrides], (k, v) => (k === 'id' ? undefined : v));
+    const key = xrefCopyKey(e);
     const cached = this.xrefByKey.get(key);
     if (cached) return cached;
     const name = uniqueName(sanitizeSymbolName(e.name, 'XREF'), this.usedBlockNames);
     const out = this.newBlockOut(name, 0, { x: 0, y: 0 });
-    out.description = encodeText(xrefFileForDwg(e));
+    out.description = encodeText(xrefFileForFile(e));
     const usedLayers = new Set(this.layers.map((l) => l.name.toUpperCase()));
     const layerFor = new Map<string, string>();
     const renamed: Record<string, string> = {};
@@ -2116,23 +2095,8 @@ class R2000Builder {
       const wanted = `${name}${XREF_LAYER_SEPARATOR}${sanitizeSymbolName(src, 'LAYER')}`;
       const layerName = uniqueName(wanted, usedLayers);
       // The drawing already has a layer of that name (an XREF bound earlier): the source name is kept in the data.
-      if (layerName !== wanted || /[<>/":;?*|=,`\\]/.test(src)) renamed[layerName] = src;
-      // The layer the objects are drawn with in Desk2D (the drawing's own layer of that name, else the default),
-      // with this copy's layer settings.
-      const host = this.doc.layers.find((l) => l.name === src);
-      const base: Layer = host ?? {
-        name: src, color: '#ffffff', linetype: 'CONTINUOUS', lineweight: 0.25, lineweightDefault: true,
-        visible: true, frozen: false, locked: false, printable: true,
-      };
-      const ov = Object.prototype.hasOwnProperty.call(overrides, src) ? overrides[src] : undefined;
-      const layer: Layer = {
-        ...base,
-        name: layerName,
-        ...(ov?.color ? { color: ov.color, colorAci: undefined, sourceTrueColor: undefined } : {}),
-        ...(ov?.linetype ? { linetype: ov.linetype } : {}),
-        ...(ov?.lineweight !== undefined ? { lineweight: ov.lineweight, lineweightDefault: undefined } : {}),
-        ...(ov?.visible !== undefined ? { visible: ov.visible } : {}),
-      };
+      if (layerName !== wanted || XREF_UNSAFE_NAME.test(src)) renamed[layerName] = src;
+      const layer: Layer = xrefHelperLayer(this.doc.layers, src, layerName, overrides);
       const h = this.alloc();
       this.layers.push({ handle: h, name: layerName, layer });
       this.layerByKey.set(layerName.toLowerCase(), h);
@@ -2520,7 +2484,9 @@ class R2000Builder {
     w.BD(ds.scale > 0 ? ds.scale : 1); // DIMSCALE
     w.BD(asz); // DIMASZ
     w.BD(ds.extOffset >= 0 ? ds.extOffset : 0.625); // DIMEXO
-    w.BD(txt * 1.5); // DIMDLI
+    // DIMDLI: the value read from the file, unchanged, or the spacing Desk2D stacks baseline dimensions with
+    const dli = ds.lineIncrement;
+    w.BD(dli !== undefined && Number.isFinite(dli) && dli >= 0 ? dli : effectiveDimLineIncrement({ ...ds, textHeight: txt, arrowSize: asz }));
     w.BD(ds.extExtend >= 0 ? ds.extExtend : 1.25); // DIMEXE
     w.BD(ds.roundOff ?? 0); // DIMRND
     w.BD(0); // DIMDLE

@@ -634,16 +634,77 @@ const DXF_EXPORT_NOTES: ReadonlySet<string> = new Set([
   'arc-length/jogged dimensions exported as primitives',
 ]);
 
+/** One DXF export note in the UI language: `XREFs saved as blocks (4)` is said as `4 XREFs as blocks` (dxf-xref-tab-01). */
+function dxfExportNote(note: string, lang: AppLanguage): string {
+  const xrefs = xrefBlocksCount(note);
+  if (xrefs) return say(xrefs === 1 ? 'dwgAsk.part.xrefs.one' : 'dwgAsk.part.xrefs.many', lang, { n: xrefs });
+  return lang !== 'en' && DXF_EXPORT_NOTES.has(note) ? say2(note, lang) : note;
+}
+
 /** A Batch export notice ("<file>: <note>; <note>") in the UI language. The file name and other notes stay as written. */
 export function batchNotice(notice: string, lang: AppLanguage): string {
   const m = /^([^:]+): (.+)$/s.exec(notice);
-  if (!m || lang === 'en') return notice;
-  return `${m[1]}: ${m[2].split('; ').map((note) => (DXF_EXPORT_NOTES.has(note) ? say2(note, lang) : note)).join('; ')}`;
+  if (!m) return notice;
+  return `${m[1]}: ${m[2].split('; ').map((note) => dxfExportNote(note, lang)).join('; ')}`;
 }
 
 /** The DXF export simplifications of one save, joined with "; ", each known one in the UI language. */
 export function dxfExportNotes(notes: readonly string[], lang: AppLanguage): string {
-  return notes.map((note) => (lang !== 'en' && DXF_EXPORT_NOTES.has(note) ? say2(note, lang) : note)).join('; ');
+  return notes.map((note) => dxfExportNote(note, lang)).join('; ');
+}
+
+/** What a DXF of a drawing cannot keep (`dxfLosses` in dxf/writer.ts). */
+export interface DxfLosses { xrefs: number; constraints: number; variables: number }
+
+/** The losses of one DXF file as short items, e.g. `4 XREFs as blocks`, `10 constraints`. */
+function dxfLossParts(l: DxfLosses, lang: AppLanguage): string[] {
+  return [
+    ...(l.xrefs ? [say(l.xrefs === 1 ? 'dwgAsk.part.xrefs.one' : 'dwgAsk.part.xrefs.many', lang, { n: l.xrefs })] : []),
+    ...parametricItems(l, lang),
+  ];
+}
+
+/**
+ * dxf-xref-tab-01: the question before a DXF save that loses something, with the DWG question's words and choices
+ * (Save as DXF, also save a .f2d, Cancel): XREFs saved as blocks, and the constraints and variables the DXF does not
+ * keep. Null when nothing is lost: then nothing is asked. Arrays, wires and the like keep their own question.
+ */
+export function dxfLossQuestion(l: DxfLosses, lang: AppLanguage): {
+  title: string; message: string; detail: string; saveDxf: string; alsoF2d: string; cancel: string;
+} | null {
+  if (!l.xrefs && !l.constraints && !l.variables) return null;
+  const sentences: string[] = [];
+  if (l.xrefs) sentences.push(say(l.xrefs === 1 ? 'dwgAsk.xrefs.one' : 'dwgAsk.xrefs.many', lang, { n: l.xrefs }));
+  const notKept = parametricItems(l, lang);
+  if (notKept.length) sentences.push(say('dxfAsk.notKept', lang, { list: joinAnd(notKept, lang) }));
+  return {
+    title: say('dxfAsk.title', lang),
+    message: sentences.join(' '),
+    detail: say('dwgAsk.detail', lang),
+    saveDxf: say('dxfAsk.saveDxf', lang),
+    alsoF2d: say('dwgAsk.alsoF2d', lang),
+    cancel: say('dwgAsk.cancel', lang),
+  };
+}
+
+/**
+ * The array question before a DXF save (arrays, wires, annotative objects or dimension links the DXF cannot keep) with
+ * what the DXF question would name added, so a drawing with both gets one question (dxf-xref-tab-02).
+ */
+export function withDxfLossText(arrayNotice: string, question: { message: string } | null): string {
+  return question ? arrayNotice + ' ' + question.message : arrayNotice;
+}
+
+/** The same question for several drawings at once (Batch export to DXF), as {@link dwgLossQuestionFiles} asks it. */
+export function dxfLossQuestionFiles(files: readonly { fileName: string; losses: DxfLosses }[], lang: AppLanguage) {
+  const lossy = files.filter((f) => dxfLossQuestion(f.losses, lang));
+  if (!lossy.length) return null;
+  const first = dxfLossQuestion(lossy[0].losses, lang)!;
+  const message = lossy.length === 1 ? lossy[0].fileName + ': ' + first.message : say('dxfAsk.files', lang, {
+    list: [...lossy.slice(0, 3).map((f) => f.fileName + ' (' + joinAnd(dxfLossParts(f.losses, lang), lang) + ')'),
+      ...(lossy.length > 3 ? [say(lossy.length === 4 ? 'dwgAsk.moreFiles.one' : 'dwgAsk.moreFiles.many', lang, { n: lossy.length - 3 })] : [])].join('; '),
+  });
+  return { ...first, message, detail: say('dwgAsk.detailFiles', lang), alsoF2d: say('dwgAsk.alsoF2dFiles', lang) };
 }
 
 /** SAVEALL to a folder failed: "<file> already exists" (export/batchFileOps.ts) in the UI language, anything else as written. */

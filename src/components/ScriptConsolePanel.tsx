@@ -3,6 +3,7 @@ import { downloadBlob, type CadDocument } from '@core/index';
 import {
   JS_MACRO_API_DOC,
   applyJsPluginDelta,
+  decodeScriptFile,
   isJsMacroSupported,
   readStartupLisp,
   removeStartupLisp,
@@ -431,8 +432,14 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     ta.scrollTop = Math.max(0, (line - 3) * lh);
   };
 
-  const reportError = (msg: string, logs: string[] = [], forLang: ScriptLang = langNowRef.current, drawingChanged = false) => {
-    setOutput([{ kind: 'error', text: msg, view: (l) => scriptErrorText(msg, l) }, ...logs.map((t) => ({ kind: 'info' as const, text: t }))], forLang);
+  const reportError = (
+    msg: string,
+    logs: string[] = [],
+    forLang: ScriptLang = langNowRef.current,
+    drawingChanged = false,
+    notes: OutputLine[] = [],
+  ) => {
+    setOutput([{ kind: 'error', text: msg, view: (l) => scriptErrorText(msg, l) }, ...notes, ...logs.map((t) => ({ kind: 'info' as const, text: t }))], forLang);
     const aiCode = Boolean(buffersRef.current[forLang].ai);
     if (aiCode) setAiError({ lang: forLang, message: msg, drawingChanged });
     props.onLog([`${SCRIPT_LANG_INFO[forLang].run}: ${msg}`]);
@@ -492,7 +499,9 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     markAiRun();
     const res = runAutoLisp(code, doc, props.lispEnv, props.hostHistory, { selection: selectedIds });
     if (res.error) {
-      reportError(codeOverride ? `${label}: ${res.error}` : res.error, res.output);
+      // LISP runs as a whole: objects drawn before the failing line are not kept, so say so (gns-scripts-01).
+      const discarded = res.doc !== doc ? [appLine('info', (l) => trUi('Nothing in the drawing was changed.', l, 'script'))] : [];
+      reportError(codeOverride ? `${label}: ${res.error}` : res.error, res.output, langNowRef.current, false, discarded);
       return;
     }
     const undoMeta = res.undoMetaMutated
@@ -696,7 +705,9 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     if (!f) return;
     const lower = f.name.toLowerCase();
     const target: ScriptLang = lower.endsWith('.scr') ? 'scr' : lower.endsWith('.lsp') ? 'lisp' : lower.endsWith('.js') ? 'js' : lang;
-    void f.text().then((txt) => {
+    // ANSI (Windows-1252) and UTF-16 files keep their æ, ø, å instead of turning into � (gns-scripts-01).
+    void f.arrayBuffer().then((bytes) => {
+      const txt = decodeScriptFile(bytes);
       if (!mountedRef.current) return; // the console was closed while the file was read
       const buffer = { code: txt, fileName: f.name };
       pendingFile.current = { lang: target, buffer };

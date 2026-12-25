@@ -1,6 +1,7 @@
 import { importedFont } from '@core/cadExchange';
 import { applyOwnTitleBlockDefault } from '@core/paperSheet';
 import { parseBlockPinsXdata, parseWireNetXdata, restoreWireNets, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, type WireNetXdata } from '@core/wireNetExchange';
+import { parseXrefFileMeta, restoreXrefsFromBlocks, XREF_LAYER_SEPARATOR, type XrefFileMeta } from '@core/xrefExchange';
 import { restoreFileTitleBlocks } from '@core/titleBlockFile';
 import {
   angleBetweenPoints,
@@ -42,6 +43,7 @@ import {
   aciToHex,
   ALL_LINETYPES,
   BlockDefinition,
+  InsertEntity,
   CadDocument,
   CadEntity,
   CadUnit,
@@ -1320,6 +1322,18 @@ function desk2dXdata(pairs: readonly DxfPair[]): { tag: string; reals: number[];
   return { tag, reals, strings };
 }
 
+/** INSERTs of XREFs saved by Desk2D (dxf-xref-tab-01), turned back into XREFs by `restoreXrefsFromBlocks`. */
+const dxfXrefMeta = new WeakMap<InsertEntity, XrefFileMeta>();
+
+/** The XREF data (`{"v":1,"xref":…}`) in an INSERT's DESK2D XDATA, as the DWG reader reads it. */
+function desk2dXrefXdata(pairs: readonly DxfPair[]): XrefFileMeta | undefined {
+  const i = pairs.findIndex((p) => p.code === 1001 && p.value.trim().toUpperCase() === 'DESK2D');
+  if (i < 0) return undefined;
+  const strings: string[] = [];
+  for (let k = i + 1; k < pairs.length && pairs[k].code !== 1001; k++) if (pairs[k].code === 1000) strings.push(pairs[k].value);
+  return strings[0]?.startsWith('{') ? parseXrefFileMeta(strings.join('')) : undefined;
+}
+
 /** Wire and pipe connections (FR-044) found on model-space objects, restored once the whole file is read. */
 const dxfWireMeta = new WeakMap<CadEntity, WireNetXdata>();
 const dxfWireLabelMeta = new WeakMap<CadEntity, string>();
@@ -1757,7 +1771,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       const sx = num(41, 1) || 1;
       const sy = num(42, 1) || 1;
       const rawRot = num(50, 0) * DEG2RAD;
-      return {
+      const ins: InsertEntity = {
         ...base,
         type: 'insert',
         blockName,
@@ -1766,6 +1780,10 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
         scaleY: sy,
         rotation: flipOcsX ? normalizeAngle(-rawRot) : rawRot,
       };
+      // An XREF saved by Desk2D (dxf-xref-tab-01): turned back into an XREF once the whole file is read.
+      const xrefMeta = desk2dXrefXdata(pairs);
+      if (xrefMeta) dxfXrefMeta.set(ins, xrefMeta);
+      return ins;
     }
 
     case 'LEADER': {
@@ -3361,6 +3379,10 @@ function* parseDxfCore(
           } else if (varName === '$DIMEXE') {
             const v = parseFloat(valStr);
             if (Number.isFinite(v) && v >= 0) headerDimPatch.extExtend = v;
+          } else if (varName === '$DIMDLI') {
+            // Baseline spacing, kept as written so a save gives it back unchanged (maal-ucs-og-stabling-01)
+            const v = parseFloat(valStr);
+            if (Number.isFinite(v) && v >= 0) headerDimPatch.lineIncrement = v;
           } else if (varName === '$DIMLFAC') {
             const v = parseFloat(valStr);
             if (Number.isFinite(v) && Math.abs(v) > 1e-9) headerDimPatch.linearFactor = v;
@@ -3523,6 +3545,9 @@ function* parseDxfCore(
               } else if (p.code === 44) {
                 const v = parseFloat(p.value);
                 if (Number.isFinite(v) && v >= 0) ds.extExtend = v;
+              } else if (p.code === 43) {
+                const v = parseFloat(p.value);
+                if (Number.isFinite(v) && v >= 0) ds.lineIncrement = v; // DIMDLI
               } else if (p.code === 45) {
                 const v = parseFloat(p.value);
                 if (Number.isFinite(v) && v >= 0) ds.roundOff = v;
@@ -4086,6 +4111,8 @@ function* parseDxfCore(
   doc.entities = entities;
   applyDxfGroupsAndLayerStates(doc, objectDicts, objectGroups, objectXrecords, layerHandleToName, ltypeHandleToName, replaced);
   applyFileDimensionAssociations(doc, objectDimAssocs, dxfObjectsByHandle(doc));
+  // After the groups: an XREF keeps the group of the INSERT it was written as (dxf-xref-tab-01, as in DWG).
+  restoreXrefsFromBlocks(doc, (ins) => dxfXrefMeta.get(ins), decodeDxfSymbolName, XREF_LAYER_SEPARATOR);
   // Desk2D's title block written for other programs: back into the sheet's fields, off the sheet.
   restoreFileTitleBlocks(doc);
   restoreDxfWireNets(doc, blockPinsByName);

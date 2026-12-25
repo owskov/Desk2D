@@ -15,6 +15,7 @@ import {
   CadEntity,
   createArcTextEntity,
   createQuickDimensions,
+  ucsAxes,
   entityDistanceToPoint,
   isEntityVisible,
   setDimensionInspection,
@@ -64,40 +65,9 @@ export interface PlaceEntitiesRequest {
 // Layers: put annotation where the drawing already keeps it (RAPPORT §4: lag 0 → målelag)
 // ---------------------------------------------------------------------------------------------
 
-/** Hidden layer that keeps the editable source text after STROKEFONT (see annotateDataFlows.ts). */
-const STROKEFONT_SOURCE_LAYER_NAME = 'STROKEFONT-SOURCE';
-
-const DIM_LAYER_NAMES = ['DIMENSIONS', 'DIMENSION', 'DIMS', 'DIM', 'MAAL', 'MÅL', 'MAALSAETNING', 'MÅLSÆTNING', 'ANNO', 'ANNOTATION'];
-const TEXT_LAYER_NAMES = ['TEXT', 'TEKST', 'TXT', 'NOTES', 'NOTER', 'ANNO', 'ANNOTATION'];
-
-/**
- * Pick the layer an annotation should go on: the layer most existing objects of the same kind use,
- * else a conventionally named layer, else the current layer.
- */
-export function annotationLayerFor(doc: CadDocument, kind: 'dim' | 'text'): string {
-  // Never auto-pick a layer the new object would be invisible or uneditable on (e.g. the hidden
-  // STROKEFONT-SOURCE copy layer, which can become the most used text layer).
-  const layerOk = (name: string) => {
-    const l = doc.layers.find((x) => x.name === name);
-    return Boolean(l) && !l!.locked && !l!.frozen && l!.visible !== false && name !== STROKEFONT_SOURCE_LAYER_NAME;
-  };
-  const types = kind === 'dim' ? new Set(['dimension', 'tolerance']) : new Set(['text', 'mtext', 'table']);
-  const counts = new Map<string, number>();
-  for (const e of doc.entities) {
-    if (types.has(e.type) && e.layer !== '0') counts.set(e.layer, (counts.get(e.layer) ?? 0) + 1);
-  }
-  const best = [...counts.entries()].filter(([name]) => layerOk(name)).sort((a, b) => b[1] - a[1])[0];
-  if (best) return best[0];
-  const names = kind === 'dim' ? DIM_LAYER_NAMES : TEXT_LAYER_NAMES;
-  for (const n of names) {
-    const hit = doc.layers.find((l) => l.name.toUpperCase() === n);
-    if (hit && layerOk(hit.name)) return hit.name;
-  }
-  if (doc.currentLayer && layerOk(doc.currentLayer)) return doc.currentLayer;
-  if (layerOk('0')) return '0';
-  // Last resort: any visible, editable layer, so the placed object never disappears on placement.
-  return doc.layers.find((l) => layerOk(l.name))?.name ?? '0';
-}
+// The rule itself lives in core so core tools (SMARTDIM, sketch dimensions) follow it too (explode-et-niveau-01).
+import { annotationLayerFor } from '@core/annotationLayer';
+export { annotationLayerFor };
 
 /**
  * Layer for a new table (TABLE, DATALINK, WORKSHEET): the current layer, like drawn geometry, so a table lands
@@ -434,15 +404,22 @@ function countDistinctAxisPositions(doc: CadDocument, ids: readonly string[]): {
   return { x: hx > 1 ? hx : 0, y: vy > 1 ? vy : 0 };
 }
 
+/** Box around the picked objects, in the UCS (the corners of each world box, turned into the UCS). */
 function selectionBox(doc: CadDocument, ids: readonly string[]) {
   const set = new Set(ids);
+  const { turned, toLocal } = ucsAxes(doc);
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const e of doc.entities) {
     if (!set.has(e.id)) continue;
     const b = entityBBox(e, doc);
     if (!isBBoxValid(b)) continue;
-    minX = Math.min(minX, b.minX); minY = Math.min(minY, b.minY);
-    maxX = Math.max(maxX, b.maxX); maxY = Math.max(maxY, b.maxY);
+    const corners = turned
+      ? [toLocal({ x: b.minX, y: b.minY }), toLocal({ x: b.maxX, y: b.minY }), toLocal({ x: b.minX, y: b.maxY }), toLocal({ x: b.maxX, y: b.maxY })]
+      : [{ x: b.minX, y: b.minY }, { x: b.maxX, y: b.maxY }];
+    for (const c of corners) {
+      minX = Math.min(minX, c.x); minY = Math.min(minY, c.y);
+      maxX = Math.max(maxX, c.x); maxY = Math.max(maxY, c.y);
+    }
   }
   return Number.isFinite(minX) ? { minX, minY, maxX, maxY } : null;
 }
@@ -457,6 +434,7 @@ export function qdimOrientation(state: ActiveCommandState, doc: CadDocument, cur
   if (axes.y > 0 && axes.x === 0) return 'vertical';
   const box = selectionBox(doc, state.entityIds ?? []);
   if (!box) return 'horizontal';
+  cursor = ucsAxes(doc).toLocal(cursor);
   const outX = cursor.x < box.minX ? box.minX - cursor.x : cursor.x > box.maxX ? cursor.x - box.maxX : 0;
   const outY = cursor.y < box.minY ? box.minY - cursor.y : cursor.y > box.maxY ? cursor.y - box.maxY : 0;
   return outX > outY ? 'vertical' : 'horizontal';
@@ -468,12 +446,18 @@ export function buildQdimAt(state: ActiveCommandState, doc: CadDocument, cursor:
   const orientation = qdimOrientation(state, doc, cursor);
   const layer = annotationLayerFor(doc, 'dim');
   const raw = createQuickDimensions(doc, ids, 1, orientation);
-  return raw.map((dim) => ({
-    ...dim,
-    layer,
-    textPos: orientation === 'horizontal' ? { x: dim.textPos.x, y: cursor.y } : { x: cursor.x, y: dim.textPos.y },
-    ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}),
-  }));
+  // The dimension line goes through the cursor, measured across the UCS axis the chain runs along.
+  const { toLocal, toWorld } = ucsAxes(doc);
+  const at = toLocal(cursor);
+  return raw.map((dim) => {
+    const t = toLocal(dim.textPos);
+    return {
+      ...dim,
+      layer,
+      textPos: toWorld(orientation === 'horizontal' ? { x: t.x, y: at.y } : { x: at.x, y: t.y }),
+      ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}),
+    };
+  });
 }
 
 export function handleQdimPoint(state: ActiveCommandState, worldPt: Point2D, doc: CadDocument): CommandActionResult {

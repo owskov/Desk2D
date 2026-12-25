@@ -17,7 +17,6 @@ import {
   polarPoint,
   RAD2DEG,
   sampleArc,
-  sampleEllipse,
   sampleEllipticalArc,
 } from '@geom/index';
 import { evaluateFieldText } from '@scripting/index';
@@ -36,7 +35,6 @@ import {
   computeDimensionTextPos,
   computeDimensionTicks,
   computeMLineOutlineSegments,
-  documentBBox,
   getToleranceDisplayRows,
   hasRichMTextCodes,
   isEntityVisible,
@@ -65,6 +63,9 @@ import {
   splitArcSymbolRuns,
 } from '@core/index';
 import { helveticaAdvanceEm } from './pdfUnicodeAndImages';
+import { clipConstructionLine, constructionLineOrigins, svgDrawingBBox } from './svgConstructionLines';
+
+export { countConstructionLines, svgConstructionLinesNotice } from './svgConstructionLines';
 
 export interface SvgExportOptions {
   theme?: 'light' | 'dark';
@@ -77,6 +78,8 @@ export interface SvgExportOptions {
   physicalUnits?: boolean;
   /** Decimal places to retain in drawing coordinates for precision-sensitive exports. */
   minCoordinateDecimals?: number;
+  /** Draw XLINE and RAY trimmed to the frame (default true). False for a cutting file: they must never become cuts. */
+  constructionLines?: boolean;
 }
 
 const SAFE_SVG_COLOR_RE =
@@ -150,6 +153,8 @@ type RenderOptions = Required<Pick<SvgExportOptions, 'theme' | 'monochrome' | 'p
   autoFrame?: BBox;
   /** Height of the exported frame (drawing units): the window that relative point sizes refer to. */
   frameHeight?: number;
+  /** XLINE / RAY waiting for the final frame (text can still widen it): drawn in place of their marker. */
+  construction?: { origin: Point2D; dir: Point2D; ray: boolean; attrs: string }[];
 };
 
 // SVG keeps live text. Reserve space per horizontal DIMARC row for fallback
@@ -270,6 +275,14 @@ function renderEntitySvg(
   const Y = (y: number) => fmt(-y);
 
   switch (entity.type) {
+    case 'xline':
+    case 'ray': {
+      if (!opts.construction) break;
+      const n = opts.construction.push({ origin: entity.origin, dir: entity.dir, ray: entity.type === 'ray', attrs: strokeAttrs });
+      out.push(`<!--d2d-construction-${n - 1}-->`);
+      break;
+    }
+
     case 'line':
       out.push(
         `<line x1="${fmt(entity.p1.x)}" y1="${Y(entity.p1.y)}" x2="${fmt(entity.p2.x)}" y2="${Y(entity.p2.y)}" ${strokeAttrs}/>`,
@@ -284,10 +297,12 @@ function renderEntitySvg(
         if (pc.kind === 'line') {
           d += ` L ${fmt(pc.p2.x)} ${Y(pc.p2.y)}`;
         } else {
-          const pts = sampleArc(pc.arc, undefined, 16);
-          for (let i = 1; i < pts.length; i++) {
-            d += ` L ${fmt(pts[i].x)} ${Y(pts[i].y)}`;
-          }
+          // A true arc (not chords), so cutters and Desk2D's own SVG import get the exact curve back.
+          const sweep = pc.arc.clockwise
+            ? arcSweepCCW(pc.arc.endAngle, pc.arc.startAngle)
+            : arcSweepCCW(pc.arc.startAngle, pc.arc.endAngle);
+          // Because Y is inverted, CCW in CAD = sweepFlag 0 in SVG.
+          d += ` A ${fmt(pc.arc.radius)} ${fmt(pc.arc.radius)} 0 ${sweep > Math.PI ? 1 : 0} ${pc.arc.clockwise ? 1 : 0} ${fmt(pc.p2.x)} ${Y(pc.p2.y)}`;
         }
       }
       if (entity.closed) d += ' Z';
@@ -323,13 +338,29 @@ function renderEntitySvg(
 
     case 'ellipse': {
       const isFull = entity.startAngle === undefined || entity.endAngle === undefined;
-      const pts = !isFull ? sampleEllipticalArc(entity, 72) : sampleEllipse(entity, 72);
+      if (!(entity.rx > 0 && entity.ry > 0)) break;
+      // Exact curves: <ellipse> for a whole one, an elliptical arc for a part (CAD Y up → SVG rotation is negated).
+      const rotDeg = -(entity.rotation || 0) * RAD2DEG;
+      if (isFull) {
+        const rotAttr = Math.abs(rotDeg) > 1e-9 ? ` transform="rotate(${fmt(rotDeg)} ${fmt(entity.center.x)} ${Y(entity.center.y)})"` : '';
+        out.push(
+          `<ellipse cx="${fmt(entity.center.x)}" cy="${Y(entity.center.y)}" rx="${fmt(entity.rx)}" ry="${fmt(entity.ry)}"${rotAttr} ${closedStrokeAttrs}/>`,
+        );
+        break;
+      }
+      const pts = sampleEllipticalArc(entity, 2);
       if (pts.length < 2) break;
-      const d =
-        `M ${fmt(pts[0].x)} ${Y(pts[0].y)} ` +
-        pts.slice(1).map((p) => `L ${fmt(p.x)} ${Y(p.y)}`).join(' ') +
-        (isFull ? ' Z' : '');
-      out.push(`<path d="${d}" ${isFull ? closedStrokeAttrs : strokeAttrs}/>`);
+      const start = pts[0], end = pts[pts.length - 1];
+      let sweep = (entity.endAngle ?? 0) - (entity.startAngle ?? 0);
+      if (sweep <= 0) sweep += Math.PI * 2;
+      if (sweep >= Math.PI * 2 - 1e-9) {
+        const mid = pts[1];
+        out.push(`<path d="M ${fmt(start.x)} ${Y(start.y)} A ${fmt(entity.rx)} ${fmt(entity.ry)} ${fmt(rotDeg)} 0 0 ${fmt(mid.x)} ${Y(mid.y)} A ${fmt(entity.rx)} ${fmt(entity.ry)} ${fmt(rotDeg)} 0 0 ${fmt(end.x)} ${Y(end.y)}" ${strokeAttrs}/>`);
+        break;
+      }
+      out.push(
+        `<path d="M ${fmt(start.x)} ${Y(start.y)} A ${fmt(entity.rx)} ${fmt(entity.ry)} ${fmt(rotDeg)} ${sweep > Math.PI ? 1 : 0} 0 ${fmt(end.x)} ${Y(end.y)}" ${strokeAttrs}/>`,
+      );
       break;
     }
 
@@ -955,9 +986,12 @@ export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions 
   };
   const usePhysicalUnits = options.physicalUnits ?? true;
 
-  let bb = options.viewportBBox && isBBoxValid(options.viewportBBox) ? options.viewportBBox : documentBBox(doc);
+  if (options.constructionLines ?? true) opts.construction = [];
+  let bb = options.viewportBBox && isBBoxValid(options.viewportBBox) ? options.viewportBBox : svgDrawingBBox(doc);
   if (!isBBoxValid(bb)) {
-    bb = { minX: -100, minY: -100, maxX: 100, maxY: 100 };
+    // Nothing but construction lines: a frame around their start points, so the file shows them.
+    const o = opts.construction ? constructionLineOrigins(doc) : null;
+    bb = o ? bboxExpand(o, 100) : { minX: -100, minY: -100, maxX: 100, maxY: 100 };
   }
   const markShape = pointMarkerShape(doc.settings.pdmode);
   if (!options.viewportBBox && markShape && doc.settings.pdsize > 0 && doc.entities.some((e) => e.type === 'point' && isEntityVisible(e, doc))) {
@@ -1001,6 +1035,14 @@ export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions 
 
     // Map CAD drawing units to standard SVG physical length units (1:1 true scale for Inkscape/LightBurn/Illustrator)
     const padded = opts.autoFrame ?? initial;
+    const construction = opts.construction ?? [];
+    const drawConstruction = (group: string) =>
+      group.replace(/(\n *)?<!--d2d-construction-(\d+)-->/g, (_m, ws: string | undefined, i: string) => {
+        const c = construction[Number(i)];
+        const seg = c && clipConstructionLine(c.origin, c.dir, c.ray, padded);
+        if (!seg) return '';
+        return `${ws ?? ''}<line x1="${fmt(seg[0].x)}" y1="${fmt(-seg[0].y)}" x2="${fmt(seg[1].x)}" y2="${fmt(-seg[1].y)}" ${c.attrs}/>`;
+      });
     const w = Math.max(1e-9, padded.maxX - padded.minX);
     const h = Math.max(1e-9, padded.maxY - padded.minY);
     const rawUnits = doc.settings?.units ?? 'mm';
@@ -1056,7 +1098,7 @@ export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions 
       opts.background
         ? `  <rect x="${fmt(padded.minX)}" y="${fmt(-padded.maxY)}" width="${fmt(w)}" height="${fmt(h)}" fill="${bgFill}"/>`
         : '',
-      ...layerGroups,
+      ...(construction.length > 0 ? layerGroups.map(drawConstruction) : layerGroups),
       `</svg>`,
     ]
       .filter(Boolean)
