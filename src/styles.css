@@ -5094,6 +5094,10 @@ body {
   overflow-y: auto;
   overflow-x: hidden;
 }
+.nest-parts-pane.has-materials {
+  flex: 0 0 clamp(540px, 50%, 660px);
+  min-width: 520px;
+}
 
 /* File Intake Dropzone */
 .nest-dropzone {
@@ -5341,8 +5345,8 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding: 6px 10px;
+  gap: 4px 6px;
+  padding: 4px 8px;
   background: var(--bg-panel);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
@@ -5426,8 +5430,8 @@ body {
 
 /* Excel-Style Spreadsheet Table */
 .nest-grid-scroll {
-  flex: 1 0 220px;
-  min-height: 220px;
+  flex: 1 1 190px;
+  min-height: 185px;
   overflow: auto;
   background: var(--bg-canvas);
 }
@@ -5448,10 +5452,11 @@ body {
   text-transform: uppercase;
   letter-spacing: 0.04em;
   text-align: left;
-  padding: 6px 6px;
+  padding: 5px 5px;
   border-bottom: 1px solid var(--border);
   border-right: 1px solid var(--border-subtle);
   user-select: none;
+  white-space: nowrap;
 }
 .nest-grid-table thead th:last-child {
   border-right: none;
@@ -5464,8 +5469,8 @@ body {
   width: auto;
 }
 .nest-grid-table .col-material {
-  width: 120px;
-  max-width: 132px;
+  width: 90px;
+  max-width: 96px;
 }
 .nest-grid-table .col-qty {
   width: 68px;
@@ -5482,6 +5487,24 @@ body {
 .nest-grid-table .col-rm {
   width: 30px;
   text-align: center;
+}
+.nest-grid-table:not(.has-ext-rm) .col-rm {
+  display: none;
+  width: 0;
+  padding: 0;
+  border: none;
+}
+.nest-grid-table.has-materials .col-check {
+  width: 24px;
+}
+.nest-grid-table.has-materials .col-qty {
+  width: 62px;
+}
+.nest-grid-table.has-materials .col-rot {
+  width: 80px;
+}
+.nest-grid-table.has-materials .col-status {
+  width: 80px;
 }
 .nest-grid-row {
   border-bottom: 1px solid var(--border-subtle);
@@ -5614,11 +5637,18 @@ body {
 .nest-part-sub {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 4px;
   font-size: 10px;
+  line-height: 1.2;
   color: var(--text-muted);
   font-family: var(--font-mono);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.nest-part-dims {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .nest-tag {
   font-family: var(--font-sans);
@@ -5628,6 +5658,25 @@ body {
   background: var(--bg-panel-alt);
   border: 1px solid var(--border);
   color: var(--text-dim);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.nest-qty-from-text {
+  display: block;
+  margin-top: 1px;
+  font-size: 9px;
+  line-height: 1.15;
+  font-family: var(--font-sans);
+  font-weight: 600;
+  color: var(--accent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: help;
+}
+.nest-grid-row td.col-qty .nest-cell-input.suggested {
+  height: 22px;
+  padding: 1px 4px;
 }
 .nest-tag.chained {
   border-color: rgba(var(--accent-rgb), 0.5);
@@ -6140,20 +6189,32 @@ body {
 .nest-layer-questions {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin: 6px 0;
+  gap: 4px;
+  margin: 3px 0;
+  flex-shrink: 0;
 }
 .nest-layer-q {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
-  padding: 6px 8px;
+  padding: 5px 8px;
   border: 1px solid var(--border);
   border-radius: 6px;
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--text-main);
   background: var(--bg-panel-alt);
+}
+.nest-layer-q.folded {
+  flex-wrap: nowrap;
+  padding: 3px 8px;
+  min-height: 26px;
+}
+.nest-layer-q.folded .nest-layer-q-text {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .nest-layer-q.pending {
   border-color: var(--amber);
@@ -6175,25 +6236,43 @@ body {
 }
 .nest-layer-q-text {
   flex: 1;
-  min-width: 200px;
+  min-width: 180px;
 }
 .nest-layer-q-actions {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
 }
+.nest-folded-change-btn {
+  flex-shrink: 0;
+  padding: 1px 7px !important;
+  min-height: 20px !important;
+  font-size: 11px !important;
+}
 .nest-material-banner {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
   padding: 5px 8px;
-  margin: 0 0 4px;
+  margin: 0 0 3px;
   border: 1px solid var(--border);
   border-radius: 6px;
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--text-main);
   background: var(--bg-panel-alt);
+  flex-shrink: 0;
+}
+.nest-material-banner.folded {
+  flex-wrap: nowrap;
+  padding: 3px 8px;
+  min-height: 26px;
+}
+.nest-material-banner.folded .nest-material-banner-text {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .nest-material-banner.pending {
   border-color: var(--accent);
@@ -6201,8 +6280,8 @@ body {
 }
 .nest-material-banner-text {
   flex: 1;
-  min-width: 210px;
-  line-height: 1.35;
+  min-width: 190px;
+  line-height: 1.3;
 }
 .nest-material-banner-actions {
   display: flex;
@@ -6214,8 +6293,7 @@ body {
   align-items: center;
   gap: 4px;
   flex-wrap: wrap;
-  width: 100%;
-  padding-top: 4px;
+  padding-top: 2px;
 }
 .nest-mat-pill {
   display: inline-flex;

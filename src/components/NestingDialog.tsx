@@ -226,56 +226,78 @@ function NestLayerQuestions({
   highlightPulse?: boolean;
 }) {
   const { tr: __tr, trFmt: __trFmt } = useUiI18n();
+  const [editingLayers, setEditingLayers] = useState<Record<string, boolean>>({});
   return (
     <div ref={containerRef} className="nest-layer-questions" data-testid="nest-layer-questions" role="group" aria-label={__tr('Layers to check', 'nestLayers')}>
       {layers.map((d) => {
         const choice = choices[d.layer];
         const closed = d.closed > 0;
-        // Closed shapes inside parts stay unanswered until chosen; open lines/text default to Leave out ('cut') and show it clearly.
+        // Closed shapes inside parts stay unanswered until chosen; open lines/text default to Leave out ('cut') until confirmed.
         const effectiveChoice: NestLayerChoice | undefined = choice ?? (closed ? undefined : 'cut');
+        const isAnswered = choice !== undefined;
+        const isFolded = isAnswered && !editingLayers[d.layer];
         const extra = d.texts + d.open > 0 ? __trFmt('Texts: {texts}, lines: {lines}.', { texts: d.texts, lines: d.open }, 'nestLayers') : '';
+        const summaryText = closed
+          ? choice === 'cut'
+            ? __trFmt('Layer {layer} ({count}): cut as holes.', { layer: d.layer, count: d.closed }, 'nestLayers')
+            : choice === 'mark'
+              ? __trFmt('Layer {layer} ({count}): kept as marking (not cut).', { layer: d.layer, count: d.closed }, 'nestLayers')
+              : __trFmt('Layer {layer} has closed shapes inside parts: {count}. Are they cut? Nothing on it is cut until you choose.', { layer: d.layer, count: d.closed }, 'nestLayers')
+          : effectiveChoice === 'mark'
+            ? __trFmt('Layer {layer}: kept as marking (not cut).', { layer: d.layer }, 'nestLayers')
+            : __trFmt('Layer {layer}: left out of cutting files (not cut).', { layer: d.layer }, 'nestLayers');
+        const fullText = extra ? `${summaryText} ${extra}` : summaryText;
         return (
           <div
             key={d.layer}
-            className={`nest-layer-q${closed && !choice ? ' pending' : ''}${closed && !choice && highlightPulse ? ' pulse' : ''}`}
+            className={`nest-layer-q${closed && !choice ? ' pending' : ''}${closed && !choice && highlightPulse ? ' pulse' : ''}${isFolded ? ' folded' : ''}`}
             data-testid="nest-layer-q"
             data-layer={d.layer}
             data-choice={effectiveChoice ?? ''}
+            data-folded={isFolded ? 'true' : 'false'}
           >
-            <span className="nest-layer-q-text">
-              {closed
-                ? choice === 'cut'
-                  ? __trFmt('Layer {layer} ({count}): cut as holes.', { layer: d.layer, count: d.closed }, 'nestLayers')
-                  : choice === 'mark'
-                    ? __trFmt('Layer {layer} ({count}): kept as marking (not cut).', { layer: d.layer, count: d.closed }, 'nestLayers')
-                    : __trFmt('Layer {layer} has closed shapes inside parts: {count}. Are they cut? Nothing on it is cut until you choose.', { layer: d.layer, count: d.closed }, 'nestLayers')
-                : effectiveChoice === 'mark'
-                  ? __trFmt('Layer {layer}: kept as marking (not cut).', { layer: d.layer }, 'nestLayers')
-                  : __trFmt('Layer {layer}: left out of cutting files (not cut).', { layer: d.layer }, 'nestLayers')}
-              {extra ? ` ${extra}` : ''}
+            <span className="nest-layer-q-text" title={isFolded ? fullText : undefined}>
+              {isFolded ? `✓ ${fullText}` : fullText}
             </span>
-            <span className="nest-layer-q-actions">
+            {isFolded ? (
               <button
                 type="button"
-                className={`mini-btn${effectiveChoice === 'cut' ? ' accent' : ''}`}
-                data-testid="nest-layer-cut"
-                aria-pressed={effectiveChoice === 'cut'}
-                onClick={() => onChoose(d.layer, 'cut')}
+                className="mini-btn nest-folded-change-btn"
+                data-testid="nest-layer-change"
+                onClick={() => setEditingLayers((prev) => ({ ...prev, [d.layer]: true }))}
               >
-                {effectiveChoice === 'cut' ? '✓ ' : ''}
-                {closed ? __tr('Cut as holes', 'nestLayers') : __tr('Leave out', 'nestLayers')}
+                {__tr('Change', 'nestLayers')}
               </button>
-              <button
-                type="button"
-                className={`mini-btn${effectiveChoice === 'mark' ? ' accent' : ''}`}
-                data-testid="nest-layer-mark"
-                aria-pressed={effectiveChoice === 'mark'}
-                onClick={() => onChoose(d.layer, 'mark')}
-              >
-                {effectiveChoice === 'mark' ? '✓ ' : ''}
-                {__tr('Keep as marking (not cut)', 'nestLayers')}
-              </button>
-            </span>
+            ) : (
+              <span className="nest-layer-q-actions">
+                <button
+                  type="button"
+                  className={`mini-btn${effectiveChoice === 'cut' ? ' accent' : ''}`}
+                  data-testid="nest-layer-cut"
+                  aria-pressed={effectiveChoice === 'cut'}
+                  onClick={() => {
+                    onChoose(d.layer, 'cut');
+                    setEditingLayers((prev) => ({ ...prev, [d.layer]: false }));
+                  }}
+                >
+                  {effectiveChoice === 'cut' ? '✓ ' : ''}
+                  {closed ? __tr('Cut as holes', 'nestLayers') : __tr('Leave out', 'nestLayers')}
+                </button>
+                <button
+                  type="button"
+                  className={`mini-btn${effectiveChoice === 'mark' ? ' accent' : ''}`}
+                  data-testid="nest-layer-mark"
+                  aria-pressed={effectiveChoice === 'mark'}
+                  onClick={() => {
+                    onChoose(d.layer, 'mark');
+                    setEditingLayers((prev) => ({ ...prev, [d.layer]: false }));
+                  }}
+                >
+                  {effectiveChoice === 'mark' ? '✓ ' : ''}
+                  {__tr('Keep as marking (not cut)', 'nestLayers')}
+                </button>
+              </span>
+            )}
           </div>
         );
       })}
@@ -560,11 +582,13 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const [materialModeChoice, setMaterialModeChoice] = useState<'separate' | 'combined' | null>(
     () => (restored?.materialMode !== undefined ? restored.materialMode : null) ?? recalled?.materialMode ?? keptMaterialMode.get(doc.id) ?? null,
   );
+  const [materialBannerEditing, setMaterialBannerEditing] = useState(false);
   const [activeMaterialFilter, setActiveMaterialFilter] = useState<string>('all');
   const [remnantMaterialKey, setRemnantMaterialKey] = useState<string>(restored?.remnantMaterialKey ?? '');
   const chooseMaterialMode = useCallback(
     (mode: 'separate' | 'combined') => {
       setMaterialModeChoice(mode);
+      setMaterialBannerEditing(false);
       keptMaterialMode.set(doc.id, mode);
       setActiveMaterialFilter('all');
       setExportScope('each');
@@ -3290,7 +3314,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         {/* Main 2-Pane Split: Left = Files + Parts Spreadsheet | Right = Live Nest Preview */}
         <div className="nest-studio-body">
           {/* LEFT PANE: File Intake + Excel-Style Parts Spreadsheet */}
-          <section className="nest-parts-pane" aria-label={__tr("Parts and Files Spreadsheet")}>
+          <section className={`nest-parts-pane${hasMultipleMaterials ? ' has-materials' : ''}`} aria-label={__tr("Parts and Files Spreadsheet")}>
             {partsChangedBanner && (
               <div className="nest-parts-changed-banner" data-testid="nest-parts-changed-notice" role="status">
                 <span>
@@ -3308,60 +3332,77 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 </button>
               </div>
             )}
-            {hasMultipleMaterials && (
-              <div
-                className={`nest-material-banner ${materialModeChoice === null ? 'pending' : 'answered'}`}
-                data-testid={materialModeChoice === null ? 'nest-material-question' : 'nest-material-bar'}
-                data-mode={effectiveMaterialMode}
-                role="group"
-                aria-label={__tr('Material layers', 'nestMat')}
-              >
-                <span className="nest-material-banner-text">
-                  {materialModeChoice === null
+            {hasMultipleMaterials && (() => {
+              const matFolded = materialModeChoice !== null && !materialBannerEditing;
+              const matText =
+                materialModeChoice === null
+                  ? __trFmt(
+                      'Parts are on {count} material layers ({layers}). Nest each material on its own sheet, or all on the same sheet?',
+                      {
+                        count: materialDetection.groups.length,
+                        layers: materialDetection.groups.map((g) => `${g.name} (${g.partIds.length})`).join(', '),
+                      },
+                      'nestMat',
+                    )
+                  : effectiveMaterialMode === 'separate'
                     ? __trFmt(
-                        'Parts are on {count} material layers ({layers}). Nest each material on its own sheet, or all on the same sheet?',
-                        {
-                          count: materialDetection.groups.length,
-                          layers: materialDetection.groups.map((g) => `${g.name} (${g.partIds.length})`).join(', '),
-                        },
+                        'Separate sheets per material ({layers}).',
+                        { layers: materialDetection.groups.map((g) => g.name).join(', ') },
                         'nestMat',
                       )
-                    : effectiveMaterialMode === 'separate'
-                      ? __trFmt(
-                          'Separate sheets per material ({layers}).',
-                          { layers: materialDetection.groups.map((g) => g.name).join(', ') },
-                          'nestMat',
-                        )
-                      : __trFmt(
-                          'All materials on the same sheet ({layers}).',
-                          { layers: materialDetection.groups.map((g) => g.name).join(', ') },
-                          'nestMat',
-                        )}
-                </span>
-                <span className="nest-material-banner-actions">
-                  <button
-                    type="button"
-                    className={`mini-btn${effectiveMaterialMode === 'separate' ? ' accent' : ''}`}
-                    data-testid="nest-material-separate"
-                    aria-pressed={effectiveMaterialMode === 'separate'}
-                    onClick={() => chooseMaterialMode('separate')}
-                  >
-                    {effectiveMaterialMode === 'separate' ? '✓ ' : ''}
-                    {__tr('Separate sheets', 'nestMat')}
-                  </button>
-                  <button
-                    type="button"
-                    className={`mini-btn${effectiveMaterialMode === 'combined' ? ' accent' : ''}`}
-                    data-testid="nest-material-combined"
-                    aria-pressed={effectiveMaterialMode === 'combined'}
-                    onClick={() => chooseMaterialMode('combined')}
-                  >
-                    {effectiveMaterialMode === 'combined' ? '✓ ' : ''}
-                    {__tr('All on same sheet', 'nestMat')}
-                  </button>
-                </span>
-              </div>
-            )}
+                    : __trFmt(
+                        'All materials on the same sheet ({layers}).',
+                        { layers: materialDetection.groups.map((g) => g.name).join(', ') },
+                        'nestMat',
+                      );
+              return (
+                <div
+                  className={`nest-material-banner ${materialModeChoice === null ? 'pending' : 'answered'}${matFolded ? ' folded' : ''}`}
+                  data-testid={materialModeChoice === null ? 'nest-material-question' : 'nest-material-bar'}
+                  data-mode={effectiveMaterialMode}
+                  data-folded={matFolded ? 'true' : 'false'}
+                  role="group"
+                  aria-label={__tr('Material layers', 'nestMat')}
+                >
+                  <span className="nest-material-banner-text" title={matFolded ? matText : undefined}>
+                    {matFolded ? `✓ ${matText}` : matText}
+                  </span>
+                  {matFolded ? (
+                    <button
+                      type="button"
+                      className="mini-btn nest-folded-change-btn"
+                      data-testid="nest-material-change"
+                      onClick={() => setMaterialBannerEditing(true)}
+                    >
+                      {__tr('Change', 'nestMat')}
+                    </button>
+                  ) : (
+                    <span className="nest-material-banner-actions">
+                      <button
+                        type="button"
+                        className={`mini-btn${effectiveMaterialMode === 'separate' ? ' accent' : ''}`}
+                        data-testid="nest-material-separate"
+                        aria-pressed={effectiveMaterialMode === 'separate'}
+                        onClick={() => chooseMaterialMode('separate')}
+                      >
+                        {effectiveMaterialMode === 'separate' ? '✓ ' : ''}
+                        {__tr('Separate sheets', 'nestMat')}
+                      </button>
+                      <button
+                        type="button"
+                        className={`mini-btn${effectiveMaterialMode === 'combined' ? ' accent' : ''}`}
+                        data-testid="nest-material-combined"
+                        aria-pressed={effectiveMaterialMode === 'combined'}
+                        onClick={() => chooseMaterialMode('combined')}
+                      >
+                        {effectiveMaterialMode === 'combined' ? '✓ ' : ''}
+                        {__tr('All on same sheet', 'nestMat')}
+                      </button>
+                    </span>
+                  )}
+                </div>
+              );
+            })()}
             {displayDoubtfulLayers.length > 0 && (
               <NestLayerQuestions
                 layers={displayDoubtfulLayers}
@@ -3701,7 +3742,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                     </button>
                   </div>
                 ) : (
-                  <table className="nest-grid-table" aria-label={__tr("Parts Quantity and Rotation Spreadsheet")}>
+                  <table className={`nest-grid-table${hasMultipleMaterials ? ' has-materials' : ''}${externalSources.length > 0 ? ' has-ext-rm' : ''}`} aria-label={__tr("Parts Quantity and Rotation Spreadsheet")}>
                     <thead>
                       <tr>
                         <th className="col-check">
@@ -3745,7 +3786,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                           enabled &&
                           part.suggestedQty &&
                           part.suggestedQty > 1 &&
-                          partQty[part.id] === undefined &&
+                          (partQty[part.id] === undefined || partQty[part.id] === part.suggestedQty) &&
                           qtyDrafts[part.id] === undefined,
                         );
                         const qtyDisplay =
@@ -3848,7 +3889,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                                     )}
                                   </div>
                                   <div className="nest-part-sub">
-                                    <span>
+                                    <span className="nest-part-dims">
                                       {part.width.toFixed(dimPrec)} × {part.height.toFixed(dimPrec)} {doc.settings.units}
                                     </span>
                                     {part.holes.length > 0 && (
@@ -3872,19 +3913,6 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                                     )}
                                     {discsInOpenOutline.has(part.id) && (
                                       <span className="nest-tag warn" data-testid="nest-part-in-open-tag">{__tr('in open outline', 'nestPrep')}</span>
-                                    )}
-                                    {isSuggestedQty && part.suggestedQty && (
-                                      <span
-                                        className="nest-tag suggested-qty"
-                                        data-testid="nest-part-suggested-qty"
-                                        title={__trFmt(
-                                          'Suggested from drawing text “{source}” — edit the quantity cell to change',
-                                          { source: part.suggestedQtySource ?? `×${part.suggestedQty}` },
-                                          'nestMat',
-                                        )}
-                                      >
-                                        {__trFmt('Qty {n} from text', { n: part.suggestedQty }, 'nestMat')}
-                                      </span>
                                     )}
                                     {meta?.unitConvertedFrom && (
                                       <span
@@ -3982,6 +4010,19 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                                   }
                                 }}
                               />
+                              {isSuggestedQty && part.suggestedQty && (
+                                <span
+                                  className="nest-qty-from-text"
+                                  data-testid="nest-part-suggested-qty"
+                                  title={__trFmt(
+                                    'Suggested from drawing text “{source}” — edit the quantity cell to change',
+                                    { source: part.suggestedQtySource ?? `×${part.suggestedQty}` },
+                                    'nestMat',
+                                  )}
+                                >
+                                  {__tr('from text', 'nestMat')}
+                                </span>
+                              )}
                             </td>
 
                             <td className="col-rot">
