@@ -106,10 +106,17 @@ export function removeAttributeDefFromBlock(
   const blk = doc.blocks[blockName];
   if (!blk || !blk.attDefs) return doc;
 
-  const nextAttDefs = attributeDefKeys(blk.attDefs)
-    .filter(({ key }) => key !== tag)
-    .map(({ def }) => def);
-  return {
+  const oldEntries = attributeDefKeys(blk.attDefs);
+  const kept = oldEntries.filter(({ key }) => key !== tag);
+  if (kept.length === oldEntries.length) return doc;
+  const nextAttDefs = kept.map(({ def }) => def);
+  const newEntries = attributeDefKeys(nextAttDefs);
+  const removedKeys = new Set<string>([tag]);
+  const keyRemap = new Map<string, string>();
+  for (let i = 0; i < kept.length; i++) {
+    if (kept[i].key !== newEntries[i].key) keyRemap.set(kept[i].key, newEntries[i].key);
+  }
+  const updated: CadDocument = {
     ...doc,
     blocks: {
       ...doc.blocks,
@@ -120,6 +127,7 @@ export function removeAttributeDefFromBlock(
     },
     modifiedAt: new Date().toISOString(),
   };
+  return remapBlockInsertAttributes(updated, blockName, removedKeys, keyRemap);
 }
 
 /**
@@ -804,21 +812,24 @@ export function saveBlockEditorSession(
   editingFields?: ReadonlyMap<string, BlockAttributeDef>,
 ): CadDocument {
   const existing = doc.blocks[blockName];
+  const oldEntries = attributeDefKeys(existing?.attDefs);
   const oldKeyByDef = new Map<BlockAttributeDef, string>();
-  for (const { key, def } of attributeDefKeys(existing?.attDefs)) oldKeyByDef.set(def, key);
-  if (editingFields?.size) {
-    for (const { key, def } of attributeDefKeys([...editingFields.values()])) {
-      if (!oldKeyByDef.has(def)) oldKeyByDef.set(def, key);
-    }
+  for (const { key, def } of oldEntries) oldKeyByDef.set(def, key);
+  const editingDefEntries = editingFields?.size ? attributeDefKeys([...editingFields.values()]) : [];
+  for (const { key, def } of editingDefEntries) {
+    if (!oldKeyByDef.has(def)) oldKeyByDef.set(def, key);
   }
   const clonedEntities: CadEntity[] = [];
   const attDefs: BlockAttributeDef[] = [];
+  const survivingOldKeys: string[] = [];
+  const survivingDefs = new Set<BlockAttributeDef>();
   const fieldEdits = new Map<string, { before: BlockAttributeDef; after: BlockAttributeDef }>();
   for (const entity of editedEntities) {
     const def = editingFields?.get(entity.id);
     if (!def) {
       clonedEntities.push(cloneEntity(entity, false));
     } else if (entity.type === 'text') {
+      const oldKey = oldKeyByDef.get(def) ?? def.tag;
       // Avoid subtracting the base point from an unchanged projection, which can introduce rounding drift.
       const samePosition = entity.position.x === basePoint.x + def.position.x &&
         entity.position.y === basePoint.y + def.position.y;
@@ -830,9 +841,11 @@ export function saveBlockEditorSession(
         align: entity.align,
       };
       attDefs.push(after);
+      survivingOldKeys.push(oldKey);
+      survivingDefs.add(def);
       if (def.position.x !== after.position.x || def.position.y !== after.position.y ||
           def.height !== after.height || (def.rotation ?? 0) !== after.rotation) {
-        fieldEdits.set(oldKeyByDef.get(def) ?? def.tag, { before: def, after });
+        fieldEdits.set(oldKey, { before: def, after });
       }
     }
   }
@@ -907,7 +920,120 @@ export function saveBlockEditorSession(
     blocks: mergedBlocks,
     modifiedAt: new Date().toISOString(),
   };
-  return moveStoredAttributes(savedDoc, blockName, fieldEdits);
+  const movedDoc = moveStoredAttributes(savedDoc, blockName, fieldEdits);
+  if (!editingFields?.size) return movedDoc;
+  const editingDefSet = new Set(editingFields.values());
+  const sourceEntries = oldEntries.some(({ def }) => editingDefSet.has(def)) ? oldEntries : editingDefEntries;
+  const removedKeys = new Set<string>();
+  for (const { key, def } of sourceEntries) {
+    if (!survivingDefs.has(def)) removedKeys.add(key);
+  }
+  const newEntries = attributeDefKeys(attDefs);
+  const keyRemap = new Map<string, string>();
+  for (let i = 0; i < survivingOldKeys.length; i++) {
+    if (survivingOldKeys[i] !== newEntries[i].key) keyRemap.set(survivingOldKeys[i], newEntries[i].key);
+  }
+  return remapBlockInsertAttributes(movedDoc, blockName, removedKeys, keyRemap);
+}
+
+/**
+ * When one or more block fields are removed, surviving fields with the same tag receive lower ordinal keys from
+ * `attributeDefKeys`. Drop removed keys and shift surviving values, tags and overrides onto their new keys on every
+ * copy of `blockName` (model space, paper space, nested blocks and traces).
+ */
+function remapBlockInsertAttributes(
+  doc: CadDocument,
+  blockName: string,
+  removedKeys: ReadonlySet<string>,
+  keyRemap: ReadonlyMap<string, string>,
+): CadDocument {
+  if (removedKeys.size === 0 && keyRemap.size === 0) return doc;
+  const remapRecord = <T>(rec: Record<string, T> | undefined): { next: Record<string, T> | undefined; changed: boolean } => {
+    if (!rec) return { next: rec, changed: false };
+    let changed = false;
+    const out: Record<string, T> = {};
+    for (const [k, v] of Object.entries(rec)) {
+      if (removedKeys.has(k)) {
+        changed = true;
+        continue;
+      }
+      const nk = keyRemap.get(k) ?? k;
+      if (nk !== k) changed = true;
+      out[nk] = v;
+    }
+    if (!changed) return { next: rec, changed: false };
+    return { next: Object.keys(out).length > 0 ? out : undefined, changed: true };
+  };
+  const remapInsert = (entity: CadEntity): CadEntity => {
+    if (entity.type !== 'insert' || entity.blockName !== blockName) return entity;
+    const attrs = remapRecord(entity.attributes);
+    const overrides = remapRecord(entity.attributeOverrides);
+    let tagsChanged = false;
+    let nextTags: Record<string, string> | undefined = entity.attributeTags;
+    if (entity.attributeTags) {
+      const outTags: Record<string, string> = {};
+      for (const [k, tag] of Object.entries(entity.attributeTags)) {
+        if (removedKeys.has(k)) {
+          tagsChanged = true;
+          continue;
+        }
+        const nk = keyRemap.get(k) ?? k;
+        if (nk !== k) tagsChanged = true;
+        if (nk !== tag) outTags[nk] = tag;
+        else tagsChanged = true;
+      }
+      if (tagsChanged) nextTags = Object.keys(outTags).length > 0 ? outTags : undefined;
+    }
+    if (!attrs.changed && !overrides.changed && !tagsChanged) return entity;
+    const next: InsertEntity = { ...entity };
+    if (attrs.changed) {
+      if (attrs.next) next.attributes = attrs.next;
+      else delete next.attributes;
+    }
+    if (overrides.changed) {
+      if (overrides.next) next.attributeOverrides = overrides.next;
+      else delete next.attributeOverrides;
+    }
+    if (tagsChanged) {
+      if (nextTags) next.attributeTags = nextTags;
+      else delete next.attributeTags;
+    }
+    return next;
+  };
+  let blocksChanged = false;
+  const blocks = { ...doc.blocks };
+  for (const [name, block] of Object.entries(doc.blocks)) {
+    const entities = block.entities.map(remapInsert);
+    if (entities.some((e, i) => e !== block.entities[i])) {
+      blocks[name] = { ...block, entities };
+      blocksChanged = true;
+    }
+  }
+  const entities = doc.entities.map(remapInsert);
+  const entitiesChanged = entities.some((e, i) => e !== doc.entities[i]);
+  let layoutsChanged = false;
+  const layouts = doc.layouts.map((layout) => {
+    if (!layout.paperEntities) return layout;
+    const paperEntities = layout.paperEntities.map(remapInsert);
+    if (!paperEntities.some((e, i) => e !== layout.paperEntities![i])) return layout;
+    layoutsChanged = true;
+    return { ...layout, paperEntities };
+  });
+  let tracesChanged = false;
+  const traces = doc.traces?.map((trace) => {
+    const traceEnts = trace.entities.map(remapInsert);
+    if (!traceEnts.some((e, i) => e !== trace.entities[i])) return trace;
+    tracesChanged = true;
+    return { ...trace, entities: traceEnts };
+  });
+  if (!blocksChanged && !entitiesChanged && !layoutsChanged && !tracesChanged) return doc;
+  return {
+    ...doc,
+    ...(blocksChanged ? { blocks } : {}),
+    ...(entitiesChanged ? { entities } : {}),
+    ...(layoutsChanged ? { layouts } : {}),
+    ...(tracesChanged && traces ? { traces } : {}),
+  };
 }
 
 /** Imported ATTRIBs can store absolute placement. Carry their offsets from the old field to its new geometry. */

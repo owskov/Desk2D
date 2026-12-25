@@ -380,46 +380,267 @@ describe('block attributes through open, show, edit, save and reopen', () => {
     }
   });
 
-  it('BEDIT + BSAVE: deleting the 1st duplicate field and moving the 2nd moves the 2nd override, not the 1st', async () => {
+  it('BEDIT + BSAVE: deleting the 1st duplicate field and moving the 2nd leaves only the 2nd with its own text, place, layer and color', async () => {
     const NOTE2 = attributeKey('NOTE', 2);
+    const NOTE3 = attributeKey('NOTE', 3);
+    const styledAttdef = (tag: string, value: string, x: number, y: number, layer: string, aci: number): Pair[] => [
+      [0, 'ATTDEF'], [8, layer], [62, aci], [10, x], [20, y], [30, 0], [40, 2.5], [1, value], [3, tag], [2, tag], [70, 0],
+    ];
+    const styledAttrib = (tag: string, text: string, x: number, y: number, layer: string, aci: number): Pair[] => [
+      [0, 'ATTRIB'], [8, layer], [62, aci], [10, x], [20, y], [30, 0], [40, 2.5], [1, text], [2, tag], [70, 0],
+    ];
     const text = dxf(
       header,
       [
         [0, 'SECTION'], [2, 'BLOCKS'],
-        ...block('DUP2', attdef('NOTE', 'N1', 0, 10), attdef('NOTE', 'N2', 0, 20)),
+        ...block(
+          'DUP3',
+          styledAttdef('NOTE', 'N1', 0, 10, 'L1', 1),
+          styledAttdef('NOTE', 'N2', 0, 20, 'L2', 3),
+          styledAttdef('NOTE', 'N3', 0, 30, 'L3', 5),
+        ),
         [0, 'ENDSEC'],
       ],
       [
         [0, 'SECTION'], [2, 'ENTITIES'],
-        ...insert('DUP2', 100, 0, [attrib('NOTE', 'First', 100, 10), attrib('NOTE', 'Second', 100, 20)]),
+        ...insert('DUP3', 100, 0, [
+          styledAttrib('NOTE', 'First', 100, 10, 'L1', 1),
+          styledAttrib('NOTE', 'Second', 100, 20, 'L2', 3),
+          styledAttrib('NOTE', 'Third', 100, 30, 'L3', 5),
+        ]),
         [0, 'ENDSEC'],
       ],
     );
-    const doc = openDxf(text);
-    const sess = enterBlockEditorSession(doc, 'DUP2')!;
+    const addLayers = (d: CadDocument, names: string[]): CadDocument => ({
+      ...d,
+      layers: [
+        ...d.layers,
+        ...names.map(name => ({
+          name,
+          color: '#e6edf3',
+          linetype: 'CONTINUOUS' as const,
+          lineweight: 0.25,
+          visible: true,
+          frozen: false,
+          locked: false,
+          printable: true,
+        })),
+      ],
+    });
+    const openedDoc = addLayers(openDxf(text), ['L1', 'L2', 'L3']);
+    // Add a second copy created in Desk2D (no exactAttributes, no attributeOverrides) alongside the opened DXF copy.
+    const desk2dCopy: InsertEntity = {
+      ...cloneEntity(inserts(openedDoc.entities, 'DUP3')[0], true),
+      id: 'desk2d-dup3',
+      position: { x: 200, y: 0 },
+      attributes: { NOTE: 'Desk1', [NOTE2]: 'Desk2', [NOTE3]: 'Desk3' },
+      attributeTags: undefined,
+      attributeOverrides: undefined,
+      exactAttributes: undefined,
+    };
+    const doc: CadDocument = { ...openedDoc, entities: [...openedDoc.entities, desk2dCopy] };
+
+    const sess = enterBlockEditorSession(doc, 'DUP3')!;
     const fieldTexts = sess.editingEntities.filter((e): e is TextEntity => e.type === 'text' && sess.fields.has(e.id));
-    expect(fieldTexts).toHaveLength(2);
+    expect(fieldTexts).toHaveLength(3);
 
     // Delete the 1st NOTE and move the 2nd NOTE +10 in Y.
     const edited = sess.editingEntities
       .filter(e => e.id !== fieldTexts[0].id)
       .map(e => (e.id === fieldTexts[1].id && e.type === 'text' ? { ...e, position: { x: e.position.x, y: e.position.y + 10 } } : e));
-    const saved = saveBlockEditorSession(doc, 'DUP2', edited, sess.basePoint, doc.layers, doc.blocks, sess.fields);
+    const saved = saveBlockEditorSession(doc, 'DUP3', edited, sess.basePoint, doc.layers, doc.blocks, sess.fields);
 
-    const checkCopy = (ins: InsertEntity, label: string) => {
-      expect(ins.attributeOverrides!.NOTE.position!.y, `${label} NOTE#1 y`).toBeCloseTo(10, 5);
-      expect(ins.attributeOverrides![NOTE2].position!.y, `${label} NOTE#2 y`).toBeCloseTo(30, 5);
-    };
-    checkCopy(inserts(saved.entities, 'DUP2')[0], 'saved');
-    checkCopy(inserts(viaDxf(saved).entities, 'DUP2')[0], 'DXF');
-    checkCopy(inserts((await viaDwg(saved)).entities, 'DUP2')[0], 'DWG');
+    const summary = (d: CadDocument, ins: InsertEntity) =>
+      resolveBlockAttributeTexts(ins, d.blocks.DUP3).map(t => ({
+        text: t.text,
+        x: Math.round(t.position.x * 100) / 100,
+        y: Math.round(t.position.y * 100) / 100,
+        layer: t.layer,
+        color: t.color.toLowerCase(),
+      }));
 
-    // removeAttributeDefFromBlock by key removes only the 2nd NOTE, leaving the 1st intact.
-    const removedSecond = syncBlockAttributes(removeAttributeDefFromBlock(doc, 'DUP2', NOTE2), 'DUP2', [NOTE2]);
-    expect(removedSecond.blocks.DUP2.attDefs).toHaveLength(1);
-    expect(removedSecond.blocks.DUP2.attDefs![0].position.y).toBeCloseTo(10, 5);
-    expect(inserts(removedSecond.entities, 'DUP2')[0].attributes).toEqual({ NOTE: 'First' });
+    for (const [fmt, d] of [['saved', saved], ['f2d', viaF2d(saved)], ['DXF', viaDxf(saved)], ['DWG', await viaDwg(saved)]] as const) {
+      const copies = inserts(d.entities, 'DUP3').sort((a, b) => a.position.x - b.position.x);
+      expect(copies, fmt).toHaveLength(2);
+      // Opened DXF copy at x=100: only Second (moved to y=30, L2, green) and Third (y=30, L3, blue) — NOT First!
+      expect(summary(d, copies[0]), `${fmt} opened copy`).toEqual([
+        { text: 'Second', x: 100, y: 30, layer: 'L2', color: '#34c759' },
+        { text: 'Third', x: 100, y: 30, layer: 'L3', color: '#3b82f6' },
+      ]);
+      // Copy made in Desk2D at x=200: only Desk2 (moved to y=30, L2, green) and Desk3 (y=30, L3, blue) — NOT Desk1!
+      expect(summary(d, copies[1]), `${fmt} desk2d copy`).toEqual([
+        { text: 'Desk2', x: 200, y: 30, layer: 'L2', color: '#34c759' },
+        { text: 'Desk3', x: 200, y: 30, layer: 'L3', color: '#3b82f6' },
+      ]);
+    }
   });
+
+  it('removing 1st, middle, or last repeated field keeps remaining fields with own text, place, layer and color across .f2d, DXF and DWG', async () => {
+    const NOTE2 = attributeKey('NOTE', 2);
+    const NOTE3 = attributeKey('NOTE', 3);
+    const styledAttdef = (tag: string, value: string, x: number, y: number, layer: string, aci: number): Pair[] => [
+      [0, 'ATTDEF'], [8, layer], [62, aci], [10, x], [20, y], [30, 0], [40, 2.5], [1, value], [3, tag], [2, tag], [70, 0],
+    ];
+    const styledAttrib = (tag: string, text: string, x: number, y: number, layer: string, aci: number): Pair[] => [
+      [0, 'ATTRIB'], [8, layer], [62, aci], [10, x], [20, y], [30, 0], [40, 2.5], [1, text], [2, tag], [70, 0],
+    ];
+    const summary = (d: CadDocument, blkName: string, ins: InsertEntity) =>
+      resolveBlockAttributeTexts(ins, d.blocks[blkName]).map(t => ({
+        text: t.text,
+        x: Math.round(t.position.x * 100) / 100,
+        y: Math.round(t.position.y * 100) / 100,
+        layer: t.layer,
+        color: t.color.toLowerCase(),
+      }));
+
+    // Build a document with 2-duplicate block (TWO) and 3-duplicate block (THREE), each having an opened DXF copy and a Desk2D copy.
+    const baseDxf = dxf(
+      header,
+      [
+        [0, 'SECTION'], [2, 'BLOCKS'],
+        ...block(
+          'TWO',
+          styledAttdef('NOTE', 'D1', 0, 10, 'L1', 1),
+          styledAttdef('NOTE', 'D2', 0, 20, 'L2', 3),
+        ),
+        ...block(
+          'THREE',
+          styledAttdef('ID', 'I0', 0, 5, 'LID', 4),
+          styledAttdef('NOTE', 'D1', 0, 10, 'L1', 1),
+          styledAttdef('NOTE', 'D2', 0, 20, 'L2', 3),
+          styledAttdef('NOTE', 'D3', 0, 30, 'L3', 5),
+        ),
+        [0, 'ENDSEC'],
+      ],
+      [
+        [0, 'SECTION'], [2, 'ENTITIES'],
+        ...insert('TWO', 100, 0, [
+          styledAttrib('NOTE', 'TwoA', 102, 11, 'L1', 1),
+          styledAttrib('NOTE', 'TwoB', 104, 22, 'L2', 3),
+        ]),
+        ...insert('THREE', 300, 0, [
+          styledAttrib('ID', 'IdVal', 301, 5, 'LID', 4),
+          styledAttrib('NOTE', 'TriA', 302, 11, 'L1', 1),
+          styledAttrib('NOTE', 'TriB', 304, 22, 'L2', 3),
+          styledAttrib('NOTE', 'TriC', 306, 33, 'L3', 5),
+        ]),
+        [0, 'ENDSEC'],
+      ],
+    );
+    const addLayers = (d: CadDocument, names: string[]): CadDocument => ({
+      ...d,
+      layers: [
+        ...d.layers,
+        ...names.map(name => ({
+          name,
+          color: '#e6edf3',
+          linetype: 'CONTINUOUS' as const,
+          lineweight: 0.25,
+          visible: true,
+          frozen: false,
+          locked: false,
+          printable: true,
+        })),
+      ],
+    });
+    const openedFromDxf = addLayers(openDxf(baseDxf), ['LID', 'L1', 'L2', 'L3']);
+    const openedFromDwg = await viaDwg(openedFromDxf);
+    const withDeskCopies = (src: CadDocument): CadDocument => {
+      const deskTwo: InsertEntity = {
+        ...cloneEntity(inserts(src.entities, 'TWO')[0], true),
+        id: 'desk-two',
+        position: { x: 200, y: 0 },
+        attributes: { NOTE: 'DeskTwoA', [NOTE2]: 'DeskTwoB' },
+        attributeTags: undefined,
+        attributeOverrides: undefined,
+        exactAttributes: undefined,
+      };
+      const deskThree: InsertEntity = {
+        ...cloneEntity(inserts(src.entities, 'THREE')[0], true),
+        id: 'desk-three',
+        position: { x: 400, y: 0 },
+        attributes: { ID: 'DeskId', NOTE: 'DeskTriA', [NOTE2]: 'DeskTriB', [NOTE3]: 'DeskTriC' },
+        attributeTags: undefined,
+        attributeOverrides: undefined,
+        exactAttributes: undefined,
+      };
+      return { ...src, entities: [...src.entities, deskTwo, deskThree] };
+    };
+
+    const cases = [
+      {
+        label: 'TWO remove 1st',
+        blk: 'TWO',
+        removeKey: 'NOTE',
+        wantOpened: [{ text: 'TwoB', x: 104, y: 22, layer: 'L2', color: '#34c759' }],
+        wantDesk: [{ text: 'DeskTwoB', x: 200, y: 20, layer: 'L2', color: '#34c759' }],
+      },
+      {
+        label: 'TWO remove 2nd',
+        blk: 'TWO',
+        removeKey: NOTE2,
+        wantOpened: [{ text: 'TwoA', x: 102, y: 11, layer: 'L1', color: '#ff3b30' }],
+        wantDesk: [{ text: 'DeskTwoA', x: 200, y: 10, layer: 'L1', color: '#ff3b30' }],
+      },
+      {
+        label: 'THREE remove 1st',
+        blk: 'THREE',
+        removeKey: 'NOTE',
+        wantOpened: [
+          { text: 'IdVal', x: 301, y: 5, layer: 'LID', color: '#32d2f2' },
+          { text: 'TriB', x: 304, y: 22, layer: 'L2', color: '#34c759' },
+          { text: 'TriC', x: 306, y: 33, layer: 'L3', color: '#3b82f6' },
+        ],
+        wantDesk: [
+          { text: 'DeskId', x: 400, y: 5, layer: 'LID', color: '#32d2f2' },
+          { text: 'DeskTriB', x: 400, y: 20, layer: 'L2', color: '#34c759' },
+          { text: 'DeskTriC', x: 400, y: 30, layer: 'L3', color: '#3b82f6' },
+        ],
+      },
+      {
+        label: 'THREE remove middle',
+        blk: 'THREE',
+        removeKey: NOTE2,
+        wantOpened: [
+          { text: 'IdVal', x: 301, y: 5, layer: 'LID', color: '#32d2f2' },
+          { text: 'TriA', x: 302, y: 11, layer: 'L1', color: '#ff3b30' },
+          { text: 'TriC', x: 306, y: 33, layer: 'L3', color: '#3b82f6' },
+        ],
+        wantDesk: [
+          { text: 'DeskId', x: 400, y: 5, layer: 'LID', color: '#32d2f2' },
+          { text: 'DeskTriA', x: 400, y: 10, layer: 'L1', color: '#ff3b30' },
+          { text: 'DeskTriC', x: 400, y: 30, layer: 'L3', color: '#3b82f6' },
+        ],
+      },
+      {
+        label: 'THREE remove last',
+        blk: 'THREE',
+        removeKey: NOTE3,
+        wantOpened: [
+          { text: 'IdVal', x: 301, y: 5, layer: 'LID', color: '#32d2f2' },
+          { text: 'TriA', x: 302, y: 11, layer: 'L1', color: '#ff3b30' },
+          { text: 'TriB', x: 304, y: 22, layer: 'L2', color: '#34c759' },
+        ],
+        wantDesk: [
+          { text: 'DeskId', x: 400, y: 5, layer: 'LID', color: '#32d2f2' },
+          { text: 'DeskTriA', x: 400, y: 10, layer: 'L1', color: '#ff3b30' },
+          { text: 'DeskTriB', x: 400, y: 20, layer: 'L2', color: '#34c759' },
+        ],
+      },
+    ];
+
+    for (const [srcLabel, baseDoc] of [['fromDXF', withDeskCopies(openedFromDxf)], ['fromDWG', withDeskCopies(openedFromDwg)]] as const) {
+      for (const c of cases) {
+        const updated = syncBlockAttributes(removeAttributeDefFromBlock(baseDoc, c.blk, c.removeKey), c.blk, [c.removeKey]);
+        for (const [fmt, d] of [['direct', updated], ['f2d', viaF2d(updated)], ['DXF', viaDxf(updated)], ['DWG', await viaDwg(updated)]] as const) {
+          const copies = inserts(d.entities, c.blk).sort((a, b) => a.position.x - b.position.x);
+          expect(copies, `${srcLabel} ${c.label} ${fmt}`).toHaveLength(2);
+          expect(summary(d, c.blk, copies[0]), `${srcLabel} ${c.label} ${fmt} opened`).toEqual(c.wantOpened);
+          expect(summary(d, c.blk, copies[1]), `${srcLabel} ${c.label} ${fmt} desk2d`).toEqual(c.wantDesk);
+        }
+      }
+    }
+  }, 60000);
 });
 
 describe('attribute dialog texts (user test R1 B3)', () => {
