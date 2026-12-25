@@ -11109,6 +11109,26 @@ export const App: React.FC = () => {
           setDialog(null);
           setDialogTab(undefined);
           setRenameTabId(null);
+          return;
+        }
+        // CNC / CAM Studio edits the drawing in place (Apply Kerf, Re-apply step 3, Move border): let Ctrl+Z/Y undo
+        // those drawing edits directly while the studio is open whenever focus is not in a text/number input.
+        if (dialog === 'camStudio' && (e.ctrlKey || e.metaKey) && (k === 'z' || k === 'y')) {
+          const tgt = e.target instanceof Element ? (e.target as HTMLElement) : null;
+          const inEditable = Boolean(
+            tgt &&
+              (tgt.tagName === 'TEXTAREA' ||
+                tgt.isContentEditable ||
+                (tgt.tagName === 'INPUT' &&
+                  !['checkbox', 'radio', 'color', 'range', 'file', 'button', 'submit', 'reset', 'image'].includes(
+                    ((tgt as HTMLInputElement).type || 'text').toLowerCase(),
+                  ))),
+          );
+          if (!inEditable) {
+            e.preventDefault();
+            if (k === 'y' || e.shiftKey) handleRedo();
+            else handleUndo();
+          }
         }
         return;
       }
@@ -13980,12 +14000,16 @@ export const App: React.FC = () => {
           uiLang={uiLang}
           selectedIds={selectedIds}
           onApplyDoc={(updater, logMsg, nextSel, onOutcome) => {
+            const prevSel = nextSel ? new Set(selectedIds) : null;
+            if (nextSel) setSelectedIds(nextSel);
             commitDocChange(updater, true, {
               onOutcome: (applied) => {
                 if (applied) {
                   recordUsageWorkflowDone('camStudio');
                   if (nextSel) setSelectedIds(nextSel);
                   appendLogs([logMsg]);
+                } else if (prevSel) {
+                  setSelectedIds(prevSel);
                 }
                 onOutcome?.(applied);
               },

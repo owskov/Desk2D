@@ -71,7 +71,9 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.cutlist.clickWherePlace", "({t0}): Click where to place the table (top-left corner) {o0}:"],
   // DOGBONE
   ["prompt.dogbone.tBoneEnter", "({w0}, T-bone, {w1}): Enter your router bit diameter ({t0}) — a round relief this size is cut into each corner so square parts fit snugly:"],
+  ["prompt.dogbone.tBoneEnterDef", "({w0}, T-bone, {w1}): Enter your router bit diameter ({t0}) <{v0}> — a round relief this size is cut into each corner so square parts fit snugly:"],
   ["prompt.dogbone.dogBoneEnter", "({w0}, dog-bone, {w1}): Enter your router bit diameter ({t0}) — a round relief this size is cut into each corner so square parts fit snugly:"],
+  ["prompt.dogbone.dogBoneEnterDef", "({w0}, dog-bone, {w1}): Enter your router bit diameter ({t0}) <{v0}> — a round relief this size is cut into each corner so square parts fit snugly:"],
   ["prompt.dogbone.selectClosedPockets", "Select the closed pockets, slots or part outlines to relieve (click, W/C window, Enter when done):"],
   // PLACETABLE
   ["prompt.placetable.clickWhereTop", "Click where the top-left corner of the {w0} goes (or type x,y) — Esc cancels:"],
@@ -498,6 +500,7 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.geomdoctor.willFixRed", "({w0}) will fix: {w1} Red dashed lines are removed; the preview shows the repaired outlines. Apply? {o0} <{d0}>:"],
   // KERFCOMP
   ["prompt.kerfcomp.enterKerfWidth", "({w0}): Enter the kerf ({t0}) — the width the laser/plasma burns away; for a router it is the bit diameter (e.g. {v0} = a {v1} mm bit). Toolpaths go on layer {t1} (outer outlines +½ kerf, holes −½ kerf); your outlines stay unchanged:"],
+  ["prompt.kerfcomp.enterKerfWidthDef", "({w0}): Enter the kerf ({t0}) <{v0}> — the width the laser/plasma burns away; for a router it is the bit diameter (e.g. {v1} = a {v2} mm bit). Toolpaths go on layer {t1} (outer outlines +½ kerf, holes −½ kerf); your outlines stay unchanged:"],
   // DIMJOGGED
   ["prompt.dimjogged.clickPointSelected", "Click a point on the selected circle's rim:"],
   ["prompt.dimjogged.clickPointSelected2", "Click a point on the selected arc's rim:"],

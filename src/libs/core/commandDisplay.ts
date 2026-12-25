@@ -108,6 +108,8 @@ export function liveCommandText(text: string, lang: AppLanguage, ctx: 'prompt' |
 
 /** Option chip label. A command-specific `option:CMD::` entry wins, e.g. TEXT Center means aligned text, not an arc centre. */
 export function commandOptionLabel(label: string, command: string, lang: AppLanguage): string {
+  const routerBit = /^Router bit Ø(.+)$/.exec(label);
+  if (routerBit) return trFmt('Router bit Ø{v0}', { v0: routerBit[1] }, lang, 'option');
   const own = `option:${command}::${label}`;
   const hit = trUi(own, lang);
   return hit === own ? trUi(label, lang, 'option') : hit;
@@ -205,7 +207,8 @@ export interface CommandChoice {
 
 /** Text of an option chip. The PLINE prompt uses it too, so prompt and chip always use the same word. */
 export function commandChoiceLabel(opt: CommandChoice, command: string, lang: AppLanguage): string {
-  return lang === 'da' ? opt.labelDa ?? trUi(opt.label, lang, 'option') : commandOptionLabel(opt.label, command, lang);
+  if (lang === 'da' && opt.labelDa) return opt.labelDa;
+  return commandOptionLabel(opt.label, command, lang);
 }
 
 const PLINE_STEP = /^PLINE (Specify next point|Specify arc endpoint) \[[^\]]*\]( \(Enter to finish\))?:$/;

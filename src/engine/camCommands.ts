@@ -12,15 +12,19 @@ import { CadDocument, entityBBox, isEntityLocked, isEntityVisible, parseCommandN
 import {
   applyDogBoneFillets,
   applyKerfToolpathPlan,
+  bitMmToDocUnits,
   kerfPlanChangesDoc,
   CAM_KERF_LAYER,
   expandPartsWithHoles,
   findLikelySheetBorders,
   getCamCutterPresets,
   getKerfPaths,
+  getRememberedCamBit,
   isCamPartCandidate,
   isContourInsideAnother,
+  parseCamBitDiameter,
   planKerfToolpaths,
+  rememberCamBitDiameter,
 } from '@cam/index';
 import {
   cutListToTableEntity,
@@ -471,15 +475,26 @@ function isClosedPolyline(doc: CadDocument, id: string): boolean {
   return Boolean(e && e.type === 'polyline' && e.vertices.length >= 3 && e.closed && isEntityVisible(e, doc) && isCamPartCandidate(doc, e));
 }
 
-function dogbonePrompt(n: number, style: DogboneStyle, corners: DogboneCorners, u: string): string {
-  return `DOGBONE (${plural(n, 'outline')}, ${style === 'tbone' ? 'T-bone' : 'dog-bone'}, ${DOGBONE_CORNER_LABEL[corners]}): Enter your router bit diameter (${u}) — a round relief this size is cut into each corner so square parts fit snugly:`;
+function rememberedBitDoc(u: CadDocument['settings']['units']): number | null {
+  const mem = getRememberedCamBit();
+  if (!mem || mem.docUnits !== u) return null;
+  return bitMmToDocUnits(mem.diameterMm, u);
 }
 
-function dogboneOptions(u: CadDocument['settings']['units'], style: DogboneStyle = 'dogbone'): ActiveCommandState['options'] {
+function dogbonePrompt(n: number, style: DogboneStyle, corners: DogboneCorners, u: string, defaultDia: number | null = null): string {
+  const def = defaultDia !== null ? ` <${defaultDia}>` : '';
+  return `DOGBONE (${plural(n, 'outline')}, ${style === 'tbone' ? 'T-bone' : 'dog-bone'}, ${DOGBONE_CORNER_LABEL[corners]}): Enter your router bit diameter (${u})${def} — a round relief this size is cut into each corner so square parts fit snugly:`;
+}
+
+function dogboneOptions(u: CadDocument['settings']['units'], style: DogboneStyle = 'dogbone', defaultDia: number | null = null): ActiveCommandState['options'] {
+  const bitPresets = getCamCutterPresets(u)
+    .filter((p) => p.kind === 'bit')
+    .map((p) => ({ label: p.label, keyword: String(p.width) }));
+  const hasMem = defaultDia !== null && bitPresets.some((p) => Math.abs(Number(p.keyword) - defaultDia) <= Math.max(defaultDia * 0.005, 1e-4));
+  const memChip = defaultDia !== null && !hasMem ? [{ label: `Router bit Ø${defaultDia} ${u}`, keyword: String(defaultDia) }] : [];
   return [
-    ...getCamCutterPresets(u)
-      .filter((p) => p.kind === 'bit')
-      .map((p) => ({ label: p.label, keyword: String(p.width) })),
+    ...memChip,
+    ...bitPresets,
     { label: 'Auto corners (recommended)', keyword: 'AUTO' },
     { label: 'Pocket/hole corners', keyword: 'POCKET' },
     { label: 'Outline inside corners', keyword: 'CONCAVE' },
@@ -542,12 +557,13 @@ function startDogbone(doc: CadDocument, selectedIds: ReadonlySet<string>): Comma
     };
   }
   const u = doc.settings.units;
+  const defDia = rememberedBitDoc(u);
   return {
     nextState: {
       name: 'DOGBONE',
       step: 0,
-      prompt: dogbonePrompt(ids.length, 'dogbone', 'auto', u),
-      options: dogboneOptions(u),
+      prompt: dogbonePrompt(ids.length, 'dogbone', 'auto', u, defDia),
+      options: dogboneOptions(u, 'dogbone', defDia),
       points: [],
       entityIds: ids,
       mode: 'dogbone:auto',
@@ -566,17 +582,23 @@ function handleDogboneInput(state: ActiveCommandState, raw: string, up: string, 
   if (state.mode?.startsWith('SELECT')) return null; // generic verb-noun selection handles clicks, W/C, ALL and Enter
   const [curStyle, curCorner] = (state.mode ?? 'dogbone:auto').split(':') as [DogboneStyle, DogboneCorners];
   const u = doc.settings.units;
+  const defDia = rememberedBitDoc(u);
   const ids = state.entityIds ?? [];
   const withMode = (style: DogboneStyle, corners: DogboneCorners): CommandActionResult => ({
-    nextState: { ...state, mode: `${style}:${corners}`, prompt: dogbonePrompt(ids.length, style, corners, u), options: dogboneOptions(u, style) },
+    nextState: { ...state, mode: `${style}:${corners}`, prompt: dogbonePrompt(ids.length, style, corners, u, defDia), options: dogboneOptions(u, style, defDia) },
   });
   if (up === 'TBONE' || up === 'DOGBONE') return withMode(up === 'TBONE' ? 'tbone' : 'dogbone', curCorner);
   if (up === 'AUTO') return withMode(curStyle, 'auto');
   if (up === 'POCKET' || up === 'CONVEX') return withMode(curStyle, 'convex');
   if (up === 'CONCAVE') return withMode(curStyle, 'concave');
   if (up === 'ALL') return withMode(curStyle, 'all');
-  const dia = parseCommandNumber(raw.trim()) ?? NaN;
+  const trimmed = raw.trim();
+  const parsed = trimmed === '' && defDia !== null
+    ? { diaDoc: defDia, diaMm: defDia * (UNIT_TO_MM[u] ?? 1), explicitUnit: null }
+    : parseCamBitDiameter(trimmed, u);
+  const dia = parsed?.diaDoc ?? NaN;
   if (!Number.isFinite(dia) || !(dia > 0)) return { nextState: state, logs: [historyLine('DOGBONE: Enter a positive router bit diameter ({units}).', { units: u })] };
+  rememberCamBitDiameter(dia, u, parsed?.explicitUnit ?? undefined);
   const idSet = new Set(ids);
   const holeIds = new Set(curCorner === 'auto' ? ids.filter((id) => {
     const e = doc.entities.find((x) => x.id === id);
@@ -641,17 +663,30 @@ function resolveKerfSelection(doc: CadDocument, ids: ReadonlySet<string>): Set<s
 // KERFCOMP — shared presets, kerf explained
 // ============================================================================
 
+function kerfCompPrompt(scopeTxt: string, u: string, defaultDia: number | null): string {
+  return defaultDia !== null
+    ? `KERFCOMP (${scopeTxt}): Enter the kerf (${u}) <${defaultDia}> — the width the laser/plasma burns away; for a router it is the bit diameter (e.g. 6 = a 6 mm bit). Toolpaths go on layer ${CAM_KERF_LAYER} (outer outlines +½ kerf, holes −½ kerf); your outlines stay unchanged:`
+    : `KERFCOMP (${scopeTxt}): Enter the kerf (${u}) — the width the laser/plasma burns away; for a router it is the bit diameter (e.g. 6 = a 6 mm bit). Toolpaths go on layer ${CAM_KERF_LAYER} (outer outlines +½ kerf, holes −½ kerf); your outlines stay unchanged:`;
+}
+
 function startKerfComp(doc: CadDocument, rawSelectedIds: ReadonlySet<string>): CommandActionResult {
   const selectedIds = resolveKerfSelection(doc, rawSelectedIds);
   // A selected part always brings its holes along — offsetting a part without its cut-outs is never wanted
   const ids = selectedIds.size > 0 ? expandPartsWithHoles(doc, [...selectedIds]) : [];
   const u = doc.settings.units;
+  const defDia = rememberedBitDoc(u);
+  const presets = getCamCutterPresets(u).map((p) => ({ label: p.label, keyword: String(p.width) }));
+  const hasMem = defDia !== null && presets.some((p) => Math.abs(Number(p.keyword) - defDia) <= Math.max(defDia * 0.005, 1e-4));
+  const memChip = defDia !== null && !hasMem ? [{ label: `Router bit Ø${defDia} ${u}`, keyword: String(defDia) }] : [];
+  const scopeTxt = selectedIds.size > 0
+    ? `${plural(selectedIds.size, 'selected object')}${ids.length > selectedIds.size ? ` + ${plural(ids.length - selectedIds.size, 'hole')}` : ''}`
+    : 'every part in the drawing';
   return {
     nextState: {
       name: 'KERFCOMP',
       step: 0,
-      prompt: `KERFCOMP (${selectedIds.size > 0 ? `${plural(selectedIds.size, 'selected object')}${ids.length > selectedIds.size ? ` + ${plural(ids.length - selectedIds.size, 'hole')}` : ''}` : 'every part in the drawing'}): Enter the kerf (${u}) — the width the laser/plasma burns away; for a router it is the bit diameter (e.g. 6 = a 6 mm bit). Toolpaths go on layer ${CAM_KERF_LAYER} (outer outlines +½ kerf, holes −½ kerf); your outlines stay unchanged:`,
-      options: getCamCutterPresets(u).map((p) => ({ label: p.label, keyword: String(p.width) })),
+      prompt: kerfCompPrompt(scopeTxt, u, defDia),
+      options: [...memChip, ...presets],
       points: [],
       entityIds: ids,
     },
@@ -659,7 +694,13 @@ function startKerfComp(doc: CadDocument, rawSelectedIds: ReadonlySet<string>): C
 }
 
 function handleKerfCompInput(state: ActiveCommandState, raw: string, doc: CadDocument): CommandActionResult {
-  const val = parseCommandNumber(raw.trim()) ?? NaN;
+  const u = doc.settings.units;
+  const defDia = rememberedBitDoc(u);
+  const trimmed = raw.trim();
+  const parsed = trimmed === '' && defDia !== null
+    ? { diaDoc: defDia, diaMm: defDia * (UNIT_TO_MM[u] ?? 1), explicitUnit: null }
+    : parseCamBitDiameter(trimmed, u);
+  const val = parsed?.diaDoc ?? NaN;
   if (!Number.isFinite(val) || !(val > 0)) return { nextState: state, logs: ['KERFCOMP: Enter a positive kerf width (or pick a preset).'] };
   const scopeIds = scopeOf(state);
   // Compute ONCE and commit those exact created entities so `selection` matches committed IDs 100%!
@@ -677,6 +718,10 @@ function handleKerfCompInput(state: ActiveCommandState, raw: string, doc: CadDoc
             { width: val, units: doc.settings.units }),
       ],
     };
+  }
+  // Remember router-sized diameters (>= 0.5 mm) only when KERFCOMP actually produced/updated toolpaths; never overwrite with thin laser kerf.
+  if (parsed && parsed.diaMm >= 0.5) {
+    rememberCamBitDiameter(val, u, parsed.explicitUnit ?? undefined);
   }
   return {
     nextState: null,
