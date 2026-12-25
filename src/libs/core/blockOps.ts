@@ -1305,11 +1305,28 @@ export function clipXrefEntity(
   clipPolygon: Point2D[] | undefined,
 ): XrefEntity {
   const next = cloneEntity(xref);
+  delete next.clipOffPolygon;
   if (!clipPolygon || clipPolygon.length < 3) {
     delete next.clipPolygon;
   } else {
     next.clipPolygon = clipPolygon.map((p) => ({ x: p.x, y: p.y }));
   }
+  return next;
+}
+
+/** `XCLIP OFF / ON` on an Xref: hides the clip while keeping the boundary, or restores it. Null if nothing to toggle. */
+export function setXrefClipOff(xref: XrefEntity, off: boolean): XrefEntity | null {
+  if (off) {
+    if (!xref.clipPolygon || xref.clipPolygon.length < 3) return null;
+    const next = cloneEntity(xref);
+    next.clipOffPolygon = xref.clipPolygon.map((p) => ({ x: p.x, y: p.y }));
+    delete next.clipPolygon;
+    return next;
+  }
+  if (!xref.clipOffPolygon || xref.clipOffPolygon.length < 3) return null;
+  const next = cloneEntity(xref);
+  next.clipPolygon = xref.clipOffPolygon.map((p) => ({ x: p.x, y: p.y }));
+  delete next.clipOffPolygon;
   return next;
 }
 
@@ -1507,10 +1524,47 @@ export function clipImageEntity(
   clipPolygon: Point2D[] | undefined,
 ): ImageEntity {
   const next = cloneEntity(img);
+  delete next.clipOffPolygon;
   if (!clipPolygon || clipPolygon.length < 3) {
     delete next.clipPolygon;
   } else {
     next.clipPolygon = clipPolygon.map((p) => ({ x: p.x, y: p.y }));
   }
   return next;
+}
+
+/** `XCLIP / IMAGECLIP OFF / ON` on an Image: hides the clip while keeping the boundary, or restores it. */
+export function setImageClipOff(img: ImageEntity, off: boolean): ImageEntity | null {
+  if (off) {
+    if (!img.clipPolygon || img.clipPolygon.length < 3) return null;
+    const next = cloneEntity(img);
+    next.clipOffPolygon = img.clipPolygon.map((p) => ({ x: p.x, y: p.y }));
+    delete next.clipPolygon;
+    return next;
+  }
+  if (!img.clipOffPolygon || img.clipOffPolygon.length < 3) return null;
+  const next = cloneEntity(img);
+  next.clipPolygon = img.clipOffPolygon.map((p) => ({ x: p.x, y: p.y }));
+  delete next.clipOffPolygon;
+  return next;
+}
+
+/** Whether a block, Xref or image currently has a clip (active or turned off). */
+export function entityHasClip(e: CadEntity | undefined): boolean {
+  if (!e) return false;
+  if (e.type === 'insert') return Boolean((e.clipPolygon && e.clipPolygon.length >= 3) || e.clipFilter);
+  if (e.type === 'xref' || e.type === 'image') {
+    return Boolean((e.clipPolygon && e.clipPolygon.length >= 3) || (e.clipOffPolygon && e.clipOffPolygon.length >= 3));
+  }
+  return false;
+}
+
+/** Whether a block, Xref or image has a clip that is currently turned off. */
+export function entityClipIsOff(e: CadEntity | undefined): boolean {
+  if (!e) return false;
+  if (e.type === 'insert') return Boolean(e.clipFilter?.off && !(e.clipPolygon && e.clipPolygon.length >= 3));
+  if (e.type === 'xref' || e.type === 'image') {
+    return Boolean(e.clipOffPolygon && e.clipOffPolygon.length >= 3 && !(e.clipPolygon && e.clipPolygon.length >= 3));
+  }
+  return false;
 }

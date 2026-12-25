@@ -916,8 +916,8 @@ export default {
         return 'Enter → 0,0; Esc attaches nothing; Scale 0.5 + click; undo';
       });
 
-      // 10. XCLIP: verb-first pick + two corners; noun-first; Off.
-      await recordStep('Clip an Xref (XCLIP)', 'Insert > Clip Block / Xref > click Xref > 2 corners', 'Verb-First + Noun-First', async () => {
+      // 10. XCLIP: verb-first pick + two corners; existing clip protection + Esc; noun-first; Off/On/Delete.
+      await recordStep('Clip an Xref (XCLIP)', 'Insert > Clip Block / Xref > click Xref > 2 corners; Esc preserves clip; Off/On', 'Verb-First + Noun-First', async () => {
         await escAll();
         await clickRibbonTool(page, /^Clip Block \/ Xref$/i);
         await waitCmd('XCLIP');
@@ -929,20 +929,30 @@ export default {
         assert(xr?.clipPolygon?.length === 4, 'XCLIP must clip the Xref to 4 corners');
         assert(Math.abs(Math.min(...xr.clipPolygon.map((p) => p.x)) + 500) < 15 && Math.abs(Math.max(...xr.clipPolygon.map((p) => p.x)) - 4200) < 15, `Clip corners wrong: ${JSON.stringify(xr.clipPolygon)}`);
         await capture('xclip-result');
-        // Noun-first: Xref selected → corners straight away; Off removes the clip.
+        // Re-running XCLIP on an already-clipped Xref announces it and protects the clip on Esc.
         await escAll();
         await clickWorld(3000, -200);
         await clickRibbonTool(page, /^Clip Block \/ Xref$/i);
         await waitCmd('XCLIP');
-        await page.locator('.cli-opt-chip', { hasText: /Off/ }).first().click();
+        assert((await page.locator('.cli-opt-chip', { hasText: /^New boundary$/ }).count()) === 1, 'Already-clipped Xref must offer New boundary');
+        await page.keyboard.press('Escape');
+        await waitNoCmd();
+        doc = await getActiveDoc(page);
+        assert(doc.entities.find((e) => e.type === 'xref')?.clipPolygon?.length === 4, 'Esc must keep existing Xref clip intact');
+        // Noun-first: Xref selected → Off hides the clip (keeps boundary); Undo restores it.
+        await escAll();
+        await clickWorld(3000, -200);
+        await clickRibbonTool(page, /^Clip Block \/ Xref$/i);
+        await waitCmd('XCLIP');
+        await page.locator('.cli-opt-chip', { hasText: /^Off$/ }).first().click();
         await waitRaf(page);
         doc = await getActiveDoc(page);
         xr = doc.entities.find((e) => e.type === 'xref');
-        assert(!xr?.clipPolygon, 'XCLIP › Off must remove the clip');
+        assert(!xr?.clipPolygon, 'XCLIP › Off must hide the active clip');
         await undo();
         doc = await getActiveDoc(page);
         assert(doc.entities.find((e) => e.type === 'xref')?.clipPolygon?.length === 4, 'Undo must restore the clip');
-        return 'Verb-first pick + corners; noun-first Off; undo restores';
+        return 'Verb-first pick + corners; existing-clip protection + Esc; noun-first Off; undo restores';
       });
 
       // 11. Xref Manager (XREF) + XBIND: Insert merges layers, Bind prefixes; verb-first XBIND pick.

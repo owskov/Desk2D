@@ -1060,6 +1060,8 @@ export interface ImageEntity extends BaseEntity {
   name: string;
   /** Optional world-space clip polygon (IMAGECLIP) */
   clipPolygon?: Point2D[];
+  /** Kept clip boundary when XCLIP/IMAGECLIP is turned Off (so On restores it). */
+  clipOffPolygon?: Point2D[];
   /**
    * billede-i-dxf-01: the picture file a DXF/DWG IMAGE links to, as the file gave it relative to the drawing
    * (`images/scan.png`), or only its name: never a folder on the user's pc. `dataUrl` is empty while it is not found.
@@ -1112,6 +1114,8 @@ export interface XrefEntity extends BaseEntity {
   entities: CadEntity[];
   /** Optional world-space clipping boundary (XCLIP) */
   clipPolygon?: Point2D[];
+  /** Kept clip boundary when XCLIP is turned Off (so On restores it). */
+  clipOffPolygon?: Point2D[];
 }
 
 export interface PdfUnderlayEntity extends BaseEntity {

@@ -399,6 +399,7 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
     return false;
   }
   if (e.clipPolygon !== undefined && !isValidClipPolygon(e.clipPolygon)) return false;
+  if (e.clipOffPolygon !== undefined && !isValidClipPolygon(e.clipOffPolygon)) return false;
   if (e.clipFilter !== undefined && !isValidClipFilter(e.clipFilter)) return false;
   if (e.clipUnreadable !== undefined && typeof e.clipUnreadable !== 'boolean') return false;
   if (

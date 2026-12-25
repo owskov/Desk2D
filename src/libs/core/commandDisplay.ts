@@ -326,10 +326,10 @@ export function promptOptionList(list: string, options: readonly CommandChoice[]
 
 function builtInPrompt({ prompt, promptDa, name, options }: PromptState, lang: AppLanguage): string {
   if (lang === 'en') return prompt;
-  // LAYMRG writes its prompts with historyLine, so they come from the cmd.history catalog (laymrg-retning-01).
-  if (prompt.startsWith('LAYMRG: ')) {
-    const merge = commandFileHistoryLine(prompt, lang);
-    if (merge !== null) return merge;
+  // LAYMRG / XCLIP / IMAGECLIP write their prompts with historyLine, so they come from the cmd.history catalog.
+  if (prompt.startsWith('LAYMRG: ') || prompt.startsWith('XCLIP') || prompt.startsWith('IMAGECLIP')) {
+    const line = commandFileHistoryLine(prompt, lang);
+    if (line !== null) return line;
   }
   const roomTag = roomTagText(prompt, lang);
   if (roomTag) return roomTag;
