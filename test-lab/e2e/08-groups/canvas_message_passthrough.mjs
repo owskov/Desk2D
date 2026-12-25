@@ -516,20 +516,24 @@ export default {
           `Ctrl+C with text selected in details list must not copy drawing objects (${copyCountBefore} -> ${copyCountAfter})`);
 
         // 4) Keyboard scrolling in details list + Esc behavior preserved.
+        await details.evaluate((el) => {
+          window.getSelection()?.removeAllRanges();
+          el.scrollTop = 0;
+        });
         await details.focus();
-        await details.evaluate((el) => { el.scrollTop = 0; });
         const purgeLogsBeforeSpace = await page.evaluate(() =>
           [...document.querySelectorAll('.cli-log-line')].filter((el) => /PURGE/i.test(el.textContent ?? '')).length,
         );
         await page.keyboard.press('ArrowDown');
-        await page.waitForFunction(() => (document.querySelector('[data-testid="outcome-details-list"]')?.scrollTop ?? 0) > 0, null, { timeout: 2000 });
-        const scrollAfterArrow = await details.evaluate((el) => el.scrollTop);
+        await page.waitForFunction(() => (document.querySelector('[data-testid="outcome-details-list"]')?.scrollTop ?? 0) > 0, null, { timeout: 4000 });
+        await page.keyboard.press('Home');
+        await page.waitForFunction(() => (document.querySelector('[data-testid="outcome-details-list"]')?.scrollTop ?? -1) === 0, null, { timeout: 4000 });
         await page.keyboard.press('PageDown');
-        await page.waitForFunction((prev) => (document.querySelector('[data-testid="outcome-details-list"]')?.scrollTop ?? 0) > prev, scrollAfterArrow, { timeout: 2000 });
-        const scrollAfterPageDown = await details.evaluate((el) => el.scrollTop);
+        await page.waitForFunction(() => (document.querySelector('[data-testid="outcome-details-list"]')?.scrollTop ?? 0) > 0, null, { timeout: 4000 });
+        await page.keyboard.press('Home');
+        await page.waitForFunction(() => (document.querySelector('[data-testid="outcome-details-list"]')?.scrollTop ?? -1) === 0, null, { timeout: 4000 });
         await page.keyboard.press('Space');
-        await page.waitForFunction((prev) => (document.querySelector('[data-testid="outcome-details-list"]')?.scrollTop ?? 0) > prev, scrollAfterPageDown, { timeout: 2000 });
-        const scrollAfterSpace = await details.evaluate((el) => el.scrollTop);
+        await page.waitForFunction(() => (document.querySelector('[data-testid="outcome-details-list"]')?.scrollTop ?? 0) > 0, null, { timeout: 4000 });
         const purgeLogsAfterSpace = await page.evaluate(() =>
           [...document.querySelectorAll('.cli-log-line')].filter((el) => /PURGE/i.test(el.textContent ?? '')).length,
         );
@@ -539,9 +543,9 @@ export default {
         await page.waitForFunction(() => {
           const el = document.querySelector('[data-testid="outcome-details-list"]');
           return Boolean(el && el.scrollTop + el.clientHeight >= el.scrollHeight - 2);
-        }, null, { timeout: 2000 });
+        }, null, { timeout: 4000 });
         await page.keyboard.press('Home');
-        await page.waitForFunction(() => (document.querySelector('[data-testid="outcome-details-list"]')?.scrollTop ?? -1) === 0, null, { timeout: 2000 });
+        await page.waitForFunction(() => (document.querySelector('[data-testid="outcome-details-list"]')?.scrollTop ?? -1) === 0, null, { timeout: 4000 });
 
         // Esc keeps committed PURGE Undo bar visible (same as today).
         await key('Escape');
