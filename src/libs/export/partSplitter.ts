@@ -40,6 +40,8 @@ import {
   type PreferenceStorageLike,
 } from '@core/index';
 import { extractNestableParts } from '@cam/index';
+import { classifyCadName, isStrongTitleBlockName } from '../laser/layerRoles';
+import { classifyEntityForSplit, detectLaserDrawingFrame } from '../laser/laserCleanup';
 import {
   deduplicateBatchFileNames,
   sanitizeDrawingBaseName,
@@ -263,10 +265,28 @@ export interface SplitLayerStat {
   excluded: boolean;
 }
 
+export type SplitFilteredCategory =
+  | 'frame'
+  | 'titleblock'
+  | 'dimension'
+  | 'bend'
+  | 'centerline'
+  | 'hatch'
+  | 'construction'
+  | 'hidden';
+
+export interface SplitFilteredOutItem {
+  category: SplitFilteredCategory;
+  entityCount: number;
+  layers: string[];
+}
+
 export interface SplitAnalysisResult {
   parts: DetectedSplitPart[];
   texts: DetectedTextItem[];
   frames: DetectedFrameCandidate[];
+  /** Non-part items sorted out by Laser Clean classification / frame detection so real geometry never vanishes silently. */
+  filteredOut: SplitFilteredOutItem[];
   unassignedTextIds: string[];
   layerStats: SplitLayerStat[];
   worldBBox: BBox;
@@ -334,6 +354,9 @@ const UNIT_TO_MM: Record<CadUnit, number> = {
 
 const DEFAULT_EXCLUDED_LAYERS = ['DEFPOINTS', 'VIEWPORTS', 'TITLEBLOCK', 'GRID'];
 const FRAME_LAYER_RE = /^(BORDER|FRAME|TITLEBLOCK|SHEET|DRAWINGFRAME|FORMAT|RAMME|TEGNINGSHOVED|A[0-4])$/i;
+/** Shared with Laser Clean (`classifyCadName`): recognizes TITLE, TITEL, TEGNINGSHOVED, SCHRIFTFELD, A3_RAMME, etc. */
+const isFrameOrTitleLayer = (layer: string): boolean =>
+  classifyCadName(layer, false) === 'titleblock' || FRAME_LAYER_RE.test(layer);
 const TITLE_FIELD_RE = /^(?:kunde|customer|client|tegn\.?\s*nr\.?|drawing\s*(?:no\.?|number)|skala|scale|målestok|maßstab|dato|date|rev\.?|revision|revisionstand|sheet\s*no\.?|drawn\s+by|designed\s+by|checked\s+by|approved\s+by|tegnet\s+af|kontrolleret\s+af|godkendt\s+af|vægt|weight)\s*(?=[:#]|\d|\s|$)/i;
 const TITLE_DRAWING_FIELD_RE = /^(?:tegning|drawing|dwg\.?)\s*(?=[:#]|\d|$)/i;
 const TITLE_PROCESS_FIELD_RE = /^(?:finish|surface(?:\s+(?:treatment|finish))?|overflade(?:behandling)?|oberfl(?:ä|ae)che)\s*[:=]/i;
@@ -2459,9 +2482,20 @@ export function analyzeSplitParts(
     profile.resolveBlocks && profile.detectionMode !== 'by-block';
 
   const geoEntities: CadEntity[] = [];
+  const bendGeoEntityIds = new Set<string>();
   const explodedBlockTexts: DetectedTextItem[] = [];
   const insertOriginByEntityId = new Map<string, string>();
   const workingEntById = new Map<string, CadEntity>();
+  const frames: DetectedFrameCandidate[] = [];
+  const ignoredTitleBlockBBoxes: BBox[] = [];
+  const filteredBuckets = new Map<SplitFilteredCategory, { count: number; layers: Set<string> }>();
+  const noteFiltered = (cat: SplitFilteredCategory, layer: string, count = 1) => {
+    if (count <= 0) return;
+    let b = filteredBuckets.get(cat);
+    if (!b) filteredBuckets.set(cat, (b = { count: 0, layers: new Set() }));
+    b.count += count;
+    if (layer) b.layers.add(layer);
+  };
 
   // Shallow document with block attDefs stripped AND hidden/excluded block children marked `visible: false` IN PLACE
   // (preserving array indices so dynamic block `visibilityStates` indices NEVER shift or select the wrong variant!).
@@ -2482,6 +2516,22 @@ export function analyzeSplitParts(
     Object.keys(doc.blocks).length > 0 ? { ...doc, blocks: filteredBlocksForExplode } : doc;
 
   const pushWorkingGeo = (ent: CadEntity, originInsertId?: string) => {
+    // Reuse Laser Clean's layer/linetype classification so loose dimension lines, construction/centre/hatch/hidden
+    // layers never become phantom parts, and bend lines never split closed contours in two (opdel-emner-ramme-03).
+    const laserCat = classifyEntityForSplit(ent, doc);
+    if (
+      laserCat === 'dimension' ||
+      laserCat === 'construction' ||
+      laserCat === 'centerline' ||
+      laserCat === 'hatch' ||
+      laserCat === 'hidden'
+    ) {
+      noteFiltered(laserCat, ent.layer);
+      return;
+    }
+    if (laserCat === 'bend') {
+      bendGeoEntityIds.add(ent.id);
+    }
     geoEntities.push(ent);
     workingEntById.set(ent.id, ent);
     if (originInsertId) insertOriginByEntityId.set(ent.id, originInsertId);
@@ -2497,10 +2547,33 @@ export function analyzeSplitParts(
     if (excludedSet.has(ent.layer.toUpperCase())) continue;
 
     if (scopeIds && !scopeIds.has(ent.id)) {
-      if (!NON_GEO_TYPES.has(ent.type) && !TEXT_ENTITY_TYPES.has(ent.type) && !FRAME_LAYER_RE.test(ent.layer)) {
+      if (!NON_GEO_TYPES.has(ent.type) && !TEXT_ENTITY_TYPES.has(ent.type) && !isFrameOrTitleLayer(ent.layer)) {
         outOfScopeGeoEntities.push(ent);
       }
       continue;
+    }
+
+    // Unmistakable title-block INSERT (TEGNINGSHOVED, TITLEBLOCK, SCHRIFTFELD, …) — same check as Laser Clean.
+    if (ent.type === 'insert' && profile.ignoreEnclosingFrames && isStrongTitleBlockName(ent.blockName)) {
+      const blkBb = entityBBox(ent, doc);
+      const frameId = `frame-blk-${ent.id}`;
+      const ignored = overrides.frameIgnoreOverrides?.[frameId] ?? true;
+      if (isBBoxValid(blkBb)) {
+        frames.push({
+          id: frameId,
+          entityIds: [ent.id],
+          bbox: blkBb,
+          enclosedPartCount: 0,
+          ignored,
+          reasonCode: 'title-block',
+          reason: `Title block (${ent.blockName})`,
+        });
+      }
+      if (ignored) {
+        noteFiltered('titleblock', ent.layer);
+        if (isBBoxValid(blkBb)) ignoredTitleBlockBBoxes.push(blkBb);
+        continue;
+      }
     }
 
     if (ent.type === 'insert' && shouldPreExplodeBlocks) {
@@ -2516,6 +2589,12 @@ export function analyzeSplitParts(
           if (TEXT_ENTITY_TYPES.has(childWithId.type)) {
             const txtItem = makeTextItemFromEntity(childWithId, doc, syntheticId, ent.id);
             if (txtItem) explodedBlockTexts.push(txtItem);
+          } else if (childWithId.type === 'dimension' && !profile.keepDimensions) {
+            noteFiltered('dimension', childWithId.layer);
+          } else if (childWithId.type === 'xline' || childWithId.type === 'ray') {
+            noteFiltered('construction', childWithId.layer);
+          } else if (childWithId.type === 'hatch' || childWithId.type === 'gradient') {
+            noteFiltered('hatch', childWithId.layer);
           } else if (!NON_GEO_TYPES.has(childWithId.type)) {
             pushWorkingGeo(childWithId, ent.id);
           }
@@ -2541,12 +2620,22 @@ export function analyzeSplitParts(
       }
     }
 
+    if (ent.type === 'dimension' && !profile.keepDimensions) {
+      noteFiltered('dimension', ent.layer);
+    } else if (ent.type === 'xline' || ent.type === 'ray') {
+      noteFiltered('construction', ent.layer);
+    } else if (ent.type === 'hatch' || ent.type === 'gradient') {
+      noteFiltered('hatch', ent.layer);
+    }
     if (NON_GEO_TYPES.has(ent.type)) continue;
     pushWorkingGeo(ent);
   }
 
   // Collect candidate texts (respecting excludedLayers, noun-first geometry selection, and block-internal texts)
   let texts = collectCandidateTexts(doc, scopeIds, excludedSet, profile, explodedBlockTexts);
+  if (ignoredTitleBlockBBoxes.length > 0) {
+    texts = texts.filter((t) => !ignoredTitleBlockBBoxes.some((bb) => pointInBBox(t.origin ?? t.anchor, bb, 0)));
+  }
 
   // Build flat working document for contour extraction when blocks were exploded
   const workingDoc: CadDocument = shouldPreExplodeBlocks
@@ -2564,7 +2653,6 @@ export function analyzeSplitParts(
   ).parts;
 
   let workingClusters: WorkingPartCluster[] = [];
-  const frames: DetectedFrameCandidate[] = [];
   const hiddenSheetTextBounds: BBox[] = [];
   const splitArchives = readSplitArchives(doc);
   const storedFreeField = doc.customProperties?.[profile.freeFieldName.trim()];
@@ -2649,9 +2737,11 @@ export function analyzeSplitParts(
     );
   } else {
     // Smart Default: 'contours-and-proximity'
+    // Withhold bend lines from contour chaining so a bend line spanning edge-to-edge can NEVER split a part into two!
+    const contourEntities = geoEntities.filter((e) => !bendGeoEntityIds.has(e.id));
     const extraction = extractNestableParts(
       workingDoc,
-      geoEntities.map((e) => e.id),
+      contourEntities.map((e) => e.id),
       {
         groupHoles: false,
         autoChainOpenContours: profile.autoChainOpenContours,
@@ -2659,6 +2749,23 @@ export function analyzeSplitParts(
         excludeNonCuttingLayers: false,
       },
     );
+
+    // Reuse Laser Clean's geometric frame + title-grid detector (`detectFrame`) for unnamed/mixed-layer sheets
+    const frameTextEntities: CadEntity[] = [
+      ...doc.entities.filter((e) => (e.type === 'text' || e.type === 'mtext') && isEntityVisible(e, doc)),
+      ...explodedBlockTexts
+        .map((t) => t.entity)
+        .filter((e): e is CadEntity => Boolean(e && (e.type === 'text' || e.type === 'mtext'))),
+    ];
+    const laserFrame = profile.ignoreEnclosingFrames
+      ? detectLaserDrawingFrame(workingDoc, contourEntities, frameTextEntities)
+      : {
+          outerIds: new Set<string>(),
+          titleIds: new Set<string>(),
+          allIds: new Set<string>(),
+          outerBBox: null,
+          titleBBox: null,
+        };
 
     const loops = extraction.parts.map((p) => {
       const bb = bboxFromPoints(p.outerPolygon);
@@ -2733,7 +2840,7 @@ export function analyzeSplitParts(
       childWrapperIdx?: number;
     } => {
       const node = loops[loopIdx];
-      const isFrameLayer = FRAME_LAYER_RE.test(node.loop.layer);
+      const isFrameLayer = isFrameOrTitleLayer(node.loop.layer);
       const outer = node.loop.outerPolygon;
       const { width, height } = bboxSize(node.bbox);
       const parent = loops[node.parentIdx];
@@ -2748,7 +2855,7 @@ export function analyzeSplitParts(
       if (allowDoubleWrapper && node.children.length === 1) {
         const onlyChild = node.children[0];
         const innerNode = loops[onlyChild];
-        const innerIsFrameLayer = FRAME_LAYER_RE.test(innerNode.loop.layer);
+        const innerIsFrameLayer = isFrameOrTitleLayer(innerNode.loop.layer);
         const ratio = node.area > 1e-9 ? innerNode.area / node.area : 0;
         if (ratio >= DOUBLE_BORDER_AREA_RATIO && !(isFrameLayer && !innerIsFrameLayer)) {
           const innerEval = evaluateFrameCandidate(onlyChild, true);
@@ -2947,7 +3054,7 @@ export function analyzeSplitParts(
 
     };
 
-    const ignoredTitleBlocks: BBox[] = [];
+    const ignoredTitleBlocks: BBox[] = [...ignoredTitleBlockBBoxes];
     const ignoredOpenPartsLists: { bbox: BBox; layer: string; gridIds: Set<string> }[] = [];
     const ignoredPartsListDividers = new Set<string>();
     const ignoredTitleDividers = new Set<string>();
@@ -2997,7 +3104,7 @@ export function analyzeSplitParts(
           const item = makeTextItemFromEntity(entity, doc);
           if (item) titleEvidence.push(item);
         }
-      } else if (FRAME_LAYER_RE.test(entity.layer) && !NON_GEO_TYPES.has(entity.type)) {
+      } else if (isFrameOrTitleLayer(entity.layer) && !NON_GEO_TYPES.has(entity.type)) {
         hiddenFrameEntityIds.push(entity.id);
       } else if ((excluded || invisible) && (entity.type === 'line' || entity.type === 'polyline')) {
         hiddenAnnotationEntityIds.push(entity.id);
@@ -3031,7 +3138,7 @@ export function analyzeSplitParts(
     const contourShapes = new Map<BBox, string>();
     if (archivedByShape.size > 0) {
       for (const contour of [...loops, ...hiddenContours]) {
-        if (!FRAME_LAYER_RE.test(contour.loop.layer)) continue;
+        if (!isFrameOrTitleLayer(contour.loop.layer)) continue;
         const shape = splitArchiveShape(contour.loop.layer, contour.bbox, contour.loop.outerPolygon, doc.settings.units);
         contourShapes.set(contour.bbox, shape);
         currentShapeCounts.set(shape, (currentShapeCounts.get(shape) ?? 0) + 1);
@@ -3148,7 +3255,7 @@ export function analyzeSplitParts(
       const { titleFieldCount, hasPartLabel } = getTitleTextEvidence(bbox);
       if (titleFieldCount >= 2) return true;
       const isNamedTitle = TITLE_LAYER_RE.test(layer) || (/^TITLE$/i.test(layer) && titleFieldCount > 0);
-      if (!isNamedTitle && !FRAME_LAYER_RE.test(layer)) return false;
+      if (!isNamedTitle && !isFrameOrTitleLayer(layer)) return false;
       const size = bboxSize(bbox);
       const { width, height } = bboxSize(sheet);
       const nearHorizontalEdge = Math.min(bbox.minY - sheet.minY, sheet.maxY - bbox.maxY) <= height * 0.15;
@@ -3323,7 +3430,7 @@ export function analyzeSplitParts(
         }
       }
     };
-    const findSheetTitleRegions = <T extends { bbox: BBox; area: number; loop: { layer: string } }>(
+    const findSheetTitleRegions = <T extends { bbox: BBox; area: number; loop: { layer: string; sourceEntityIds?: readonly string[] } }>(
       sheet: BBox, contours: readonly T[],
     ) => {
       const open = findOpenCornerBoxes(sheet, horizontalDividers, verticalDividers)
@@ -3332,7 +3439,36 @@ export function analyzeSplitParts(
           return isSmallSheetRectangle(bbox, width * height, sheet) && isTitleBlock(bbox, layer, sheet, true);
         });
       const candidates = contours.filter(({ bbox, area }) => isSmallSheetRectangle(bbox, area, sheet));
-      const closed = candidates.filter(({ bbox, loop }) => isTitleBlock(bbox, loop.layer, sheet, false));
+      const closed = candidates.filter(({ bbox, loop }) =>
+        isTitleBlock(bbox, loop.layer, sheet, false) ||
+        (laserFrame.titleIds.size > 0 &&
+          (loop.sourceEntityIds?.length ?? 0) > 0 &&
+          (loop.sourceEntityIds ?? []).every((id) => laserFrame.titleIds.has(id))),
+      );
+      // Group adjoining title-block cells (e.g. a cell with only "A3" or blank next to the main title box)
+      // so individual cells in a subdivided title block never become phantom parts.
+      let expanded = true;
+      while (expanded) {
+        expanded = false;
+        for (const candidate of candidates) {
+          if (closed.includes(candidate)) continue;
+          const { bbox, loop } = candidate;
+          if (!isFrameOrTitleLayer(loop.layer) && !(laserFrame.titleBBox && bboxContainsBBox(laserFrame.titleBBox, bbox, SHEET_EDGE_TOLERANCE))) {
+            continue;
+          }
+          if (getTitleTextEvidence(bbox).hasPartLabel) continue;
+          const touchesTitle = closed.some((tb) =>
+            bbox.minX <= tb.bbox.maxX + SHEET_EDGE_TOLERANCE &&
+            tb.bbox.minX <= bbox.maxX + SHEET_EDGE_TOLERANCE &&
+            bbox.minY <= tb.bbox.maxY + SHEET_EDGE_TOLERANCE &&
+            tb.bbox.minY <= bbox.maxY + SHEET_EDGE_TOLERANCE,
+          );
+          if (touchesTitle) {
+            closed.push(candidate);
+            expanded = true;
+          }
+        }
+      }
       const titleBounds = [...open.map(({ bbox }) => bbox), ...closed.map(({ bbox }) => bbox)];
       const { width, height } = bboxSize(sheet);
       for (const candidate of candidates) {
@@ -3405,9 +3541,13 @@ export function analyzeSplitParts(
         ? findSheetTitleRegions(node.bbox, [...childLoops, ...hiddenAnnotationContours]) : { open: [], closed: [] };
       const titleBlocks = node.children.filter((idx) => annotations.closed.includes(loops[idx]));
       const ev = evaluateFrameCandidate(loopIdx, true);
-      // On an unlabelled layer, a title block with distinct drawing fields identifies a sheet.
+      const isLaserOuterFrame =
+        laserFrame.outerIds.size > 0 &&
+        node.loop.sourceEntityIds.length > 0 &&
+        node.loop.sourceEntityIds.every((id) => laserFrame.outerIds.has(id));
+      // On an unlabelled layer, a title block with distinct drawing fields (or Laser Clean's detectFrame) identifies a sheet.
       // Geometry alone still requires the user's opt-in before peeling a possible plate.
-      if ((annotations.closed.length > 0 || annotations.open.length > 0) && node.children.length > titleBlocks.length) {
+      if (((annotations.closed.length > 0 || annotations.open.length > 0) && node.children.length > titleBlocks.length) || isLaserOuterFrame) {
         ev.isFrame = true;
         ev.autoSuggested = false;
         if (ev.reasonCode !== 'border-layer' || !ev.reason) {
@@ -3465,6 +3605,7 @@ export function analyzeSplitParts(
         ignoreOpenTitleCorners(annotations.open);
         ignoredTitleBlocks.push(...annotations.closed
           .filter((region) => !('parentIdx' in region)).map(({ bbox }) => bbox));
+        if (isLaserOuterFrame && laserFrame.titleBBox) ignoredTitleBlocks.push(laserFrame.titleBBox);
         for (const titleIdx of titleBlocks) registerTitleBlock(titleIdx, true);
         if (ev.childWrapperIdx !== undefined) {
           // Peeling an outer double-border (whether auto-ignored on a border layer OR explicitly opted-in by user)
@@ -3632,7 +3773,7 @@ export function analyzeSplitParts(
       const exactBb = computeExactEntitiesBBox(partEntities, workingDoc);
       if (!isBBoxValid(exactBb)) continue;
       const outer = loops[rIdx];
-      const isArchiveContour = FRAME_LAYER_RE.test(outer.loop.layer);
+      const isArchiveContour = isFrameOrTitleLayer(outer.loop.layer);
       workingClusters.push({
         id: `part-${outer.loop.id}`,
         entityIds: partEntityIds,
@@ -3654,9 +3795,14 @@ export function analyzeSplitParts(
 
     // Attach remaining unconsumed geometric entities (bend lines, etch marks, centerlines, hatches)
     // Prefer exact polygon containment, then highest overlap fraction (never attaching giant frame lines to tiny parts!)
+    const ignoredLaserIds = new Set<string>();
+    if (laserFrame.allIds.size > 0 && frames.some((fr) => fr.ignored && fr.entityIds.some((id) => laserFrame.outerIds.has(id)))) {
+      for (const id of laserFrame.allIds) ignoredLaserIds.add(id);
+    }
     const leftover: CadEntity[] = [];
     for (const ent of geoEntities) {
       if (consumedWorkingEntityIds.has(ent.id)) continue;
+      if (ignoredLaserIds.has(ent.id)) continue;
       const bb = entityBBox(ent, workingDoc);
       if (!isBBoxValid(bb)) continue;
       if (ignoredTitleBlocks.some((title) => bboxContainsBBox(title, bb, 1e-3))) continue;
@@ -3702,6 +3848,9 @@ export function analyzeSplitParts(
         const srcIns = insertOriginByEntityId.get(ent.id);
         if (srcIns) cl.sourceInsertIds.add(srcIns);
         mergeBBox(cl.bbox, bb);
+      } else if (bendGeoEntityIds.has(ent.id)) {
+        // A stray bend line outside any part never becomes a phantom part (opdel-emner-ramme-03).
+        noteFiltered('bend', ent.layer);
       } else {
         leftover.push(ent);
       }
@@ -4045,7 +4194,7 @@ export function analyzeSplitParts(
     const hasDrawingField = lines.some((line) => TITLE_FIELD_RE.test(line) || TITLE_DRAWING_FIELD_RE.test(line));
     const anchor = t.origin ?? t.anchor;
     if (isOnPart(anchor)) return false;
-    if (hasDrawingField && profile.ignoreEnclosingFrames && FRAME_LAYER_RE.test(t.layer)) return true;
+    if (hasDrawingField && profile.ignoreEnclosingFrames && isFrameOrTitleLayer(t.layer)) return true;
     const positionLine = lines.find((line) => PLATE_POSITION_RE.test(line));
     const position = positionLine ? PART_NAME_PATTERNS[0].exec(positionLine) : null;
     const isProcess = Boolean(positionLine && position && isPositionProcessNote(positionLine, position));
@@ -4563,10 +4712,37 @@ export function analyzeSplitParts(
     worldBBox.maxY = 100;
   }
 
+  // Summarize ignored drawing frames and title blocks so no geometry is ever hidden without notice.
+  const docEntById = new Map(doc.entities.map((e) => [e.id, e]));
+  for (const fr of frames) {
+    if (!fr.ignored || fr.id.startsWith('frame-blk-')) continue;
+    const cat: SplitFilteredCategory =
+      fr.reasonCode === 'title-block' || fr.reasonCode === 'parts-list' ? 'titleblock' : 'frame';
+    let recorded = false;
+    for (const id of fr.entityIds) {
+      const e = workingEntById.get(id) ?? docEntById.get(id);
+      if (e) {
+        noteFiltered(cat, e.layer, 1);
+        recorded = true;
+      }
+    }
+    if (!recorded) noteFiltered(cat, '', Math.max(1, fr.entityIds.length));
+  }
+  const FILTERED_ORDER: readonly SplitFilteredCategory[] = [
+    'frame', 'titleblock', 'dimension', 'bend', 'centerline', 'hatch', 'construction', 'hidden',
+  ];
+  const filteredOut: SplitFilteredOutItem[] = FILTERED_ORDER
+    .filter((cat) => (filteredBuckets.get(cat)?.count ?? 0) > 0)
+    .map((cat) => {
+      const b = filteredBuckets.get(cat)!;
+      return { category: cat, entityCount: b.count, layers: [...b.layers].sort((a, c) => a.localeCompare(c)) };
+    });
+
   return {
     parts,
     texts,
     frames,
+    filteredOut,
     unassignedTextIds: texts.filter((t) => !t.assignedPartId).map((t) => t.id),
     layerStats,
     worldBBox,

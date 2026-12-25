@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { type AppLanguage, type CadDocument, noPackagePdfText, nothingToPrintLine, nothingToPrintText, sheetPrintsNothing, trBi, trFmt } from '@core/index';
+import { type AppLanguage, type CadDocument, type CadEntity, noPackagePdfText, nothingToPrintLine, nothingToPrintText, sheetPrintsNothing, trBi, trFmt } from '@core/index';
 import { noteFileWrite } from '@core/savedDrawing';
 import { historyLine, historyLineCount, historyPart, renderHistoryText } from '@core/historyMessage';
 import { defaultPublishLayouts, drawingBaseName, paperLayoutsForPublishing, resolveSheetTitle } from '@core/paperSheet';
@@ -42,6 +42,20 @@ export function packageDxfArrayNotice(
   return mode === 'dwg' && includeDxf ? inspectDxfExport(doc, uiLang).arrayNotice : undefined;
 }
 
+function allImagesHaveEmbeddedData(doc: CadDocument): boolean {
+  let ok = true;
+  const visit = (list: readonly CadEntity[]) => {
+    for (const e of list) {
+      if (e.type === 'image' && !/^data:/i.test(e.dataUrl)) ok = false;
+      else if (e.type === 'xref') visit(e.entities);
+    }
+  };
+  visit(doc.entities);
+  for (const block of Object.values(doc.blocks)) visit(block.entities);
+  for (const layout of doc.layouts) visit(layout.paperEntities ?? []);
+  return ok;
+}
+
 /**
  * What the files in the package cannot keep, said before it is saved (dwg-xref-tab-01): the DWG question's text, and
  * for the DXF in the package what it does not keep (dxf-xref-tab-01). The XREF sentence is said once: both files keep
@@ -51,7 +65,13 @@ export function packageLossNotice(doc: CadDocument, mode: PackageMode, includeDx
   if (mode !== 'etransmit' && mode !== 'dwg') return '';
   const withDxf = mode === 'etransmit' || includeDxf;
   try {
-    const dwg = dwgLossQuestion(serializeDrawingDwg(doc).notices, uiLang);
+    const dwg = dwgLossQuestion(
+      serializeDrawingDwg(doc).notices,
+      uiLang,
+      mode === 'etransmit'
+        ? { imageNoticeMode: allImagesHaveEmbeddedData(doc) ? 'etransmit' : 'etransmitUnembedded' }
+        : undefined,
+    );
     const losses = withDxf ? dxfLosses(doc) : undefined;
     const dxf = losses && (dwg ? dxfLossQuestion({ ...losses, xrefs: 0 }, uiLang) : dxfLossQuestion(losses, uiLang));
     const text = [dwg?.message, dxf?.message].filter(Boolean).join(' ');
@@ -195,10 +215,14 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
         const pkg = createETransmitPackageWithListing(namedDoc, { includePlotStyles, extraFiles });
         const zipName = `${pkgBase}_eTransmit.zip`;
         save(new Blob([pkg.zip as unknown as BlobPart], { type: 'application/zip' }), zipName);
+        const fileCountLabel = pkg.files.length === 1
+          ? tUi('package.fileCount.one', uiLang)
+          : tUi('package.fileCount.many', uiLang).replace('{n}', String(pkg.files.length));
+        const hasPackagedImages = pkg.files.some((f) => f.name.startsWith('images/'));
         setResult({
           mode,
           rows: [
-            { name: zipName, detail: formatBytes(pkg.zip.length) },
+            { name: zipName, detail: `${fileCountLabel} · ${formatBytes(pkg.zip.length)}` },
             ...pkg.files.map((f) => ({
               name: `  ${f.name}`,
               detail: f.name === pkg.dwgName ? `${formatBytes(f.bytes)} · ${describeDwgVersion(pkg.dwgVersion)}` : formatBytes(f.bytes),
@@ -208,6 +232,7 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
             sheetsOnly && nestText
               ? nestText.detail
               : t('The .f2d file is the complete Desk2D drawing. Use the DXF for paper-space viewports in other CAD programs.', '.f2d-filen er hele Desk2D-tegningen. Brug DXF-filen til viewports på arkene i andre CAD-programmer.'),
+            ...(hasPackagedImages ? [tUi('package.etransmitImagesNote', uiLang)] : []),
             ...dwgNotes(pkg.dwgReport, uiLang),
             ...(pdfLeftOut ? [`${noPackagePdfText(uiLang)} ${nothingToPrintText(uiLang)}`] : []),
           ],
