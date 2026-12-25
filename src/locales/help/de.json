@@ -390,7 +390,10 @@
         "Erstellen Sie parallele Geometrie mit OFFSET (O) oder gemusterte Kopien mit ARRAY (Rechteckig, Polar oder Pfad).",
         "Wählen Sie im Leerlauf ein beliebiges Objekt aus, um blaue Griffe einzublenden; klicken Sie auf einen Griff, um Endpunkte, Zentren oder Radien direkt zu strecken.",
         "Verwenden Sie MATCHPROP (MA), um Layer, Farbe und Linientyp zwischen Objekten zu übertragen, und OVERKILL, um doppelte überlappende Linien zu löschen.",
-        "Verwenden Sie OOPS, um die zuletzt gelöschten Objekte wiederherzustellen."
+        "Verwenden Sie OOPS, um die zuletzt gelöschten Objekte wiederherzustellen.",
+        "Ctrl+V und Einfügen im Kontextmenü setzen die kopierten Objekte mit Objektfang an den Cursor: Klicken Sie oder geben Sie x,y für die linke untere Ecke der Kopie ein, oder drücken Sie Esc, um nichts einzufügen. PASTEORIG fügt Objekte, die in einer anderen Zeichnung kopiert wurden, an den Koordinaten ein, von denen sie kopiert wurden.",
+        "FILLET und CHAMFER funktionieren auch an einem Rechteck oder einer geschlossenen Polylinie: Wählen Sie zwei ihrer Kanten, um die Ecke dazwischen abzurunden oder zu fasen (Radius 0 macht sie wieder scharf).",
+        "Objekte auf gesperrten Layern werden nicht geändert. Liegt alles Gewählte auf einem gesperrten Layer, nennt der Befehl den Layer und bietet an, ihn zu entsperren; sind nur einige Objekte gesperrt, arbeitet er mit den übrigen und meldet, wie viele er übersprungen hat."
       ]
     },
     "layers-properties": {
@@ -425,7 +428,8 @@
         "Belassen Sie Farbe, Linientyp und Linienstärke der Objekte auf BYLAYER (VonLayer), damit Änderungen am Layer alle zugehörigen Objekte konsistent aktualisieren.",
         "Aktivieren Sie LWT in der Statusleiste, um echte Millimeter-Linienstärken direkt am Bildschirm anzuzeigen.",
         "Führen Sie PURGE aus, um unbenutzte Layer, Blöcke und Stile aus großen importierten Zeichnungen zu bereinigen.",
-        "Einfügen › Umbenennen (RENAME) gibt einem Block, Layer, Textstil oder Bemaßungsstil einen neuen Namen, und alles, was ihn verwendet, folgt in einem Rückgängig-Schritt. Namen behalten die Buchstaben, die Sie eingeben: Wände bleibt Wände, und Wände und WÄNDE gelten als derselbe Name."
+        "Einfügen › Umbenennen (RENAME) gibt einem Block, Layer, Textstil oder Bemaßungsstil einen neuen Namen, und alles, was ihn verwendet, folgt in einem Rückgängig-Schritt. Namen behalten die Buchstaben, die Sie eingeben: Wände bleibt Wände, und Wände und WÄNDE gelten als derselbe Name.",
+        "Der aktuelle Layer kann nicht gefroren werden; machen Sie einen gefrorenen Layer aktuell, wird er getaut. Der Filter im Bereich Layer findet die Layer, deren Name mit dem eingegebenen Text beginnt; * steht für beliebige Zeichen und ? für eines (E-* findet jeden Layer, der mit E- beginnt)."
       ]
     },
     "blocks-xrefs": {
@@ -465,7 +469,8 @@
         "Einfügen › Blockeditor (BEDIT) › Geometrie auf Zeichenfläche bearbeiten öffnet den Block. Sie können auf der Zeichenfläche zeichnen, löschen oder ein Attributfeld verschieben. Block speichern (BSAVE) aktualisiert jede Instanz. Griffe hinzufügen (DYNBLOCKEDITOR) ergänzt Streck-, Spiegel- oder Drehgriffe: Klicken Sie auf die gewünschte Griffposition am Block — die Vorschau zeigt, was sich bewegt.",
         "Einfügen › Feld hinzufügen (ATTDEF) platziert ein gemeinsames Attributfeld am Block in dessen Texthöhe. Werte bearbeiten (ATTEDIT) oder „Eigenschaften“ ändert den Wert an einer einzelnen Instanz und ergänzt fehlende Werte automatisch. Felder abgleichen (ATTSYNC) zeigt in einer Vorschau an, welche Instanzen Felder erhalten oder verlieren, bevor Sie die Aktualisierung übernehmen.",
         "WBlock speichert einen Block (samt Feldern und Griffen), ausgewählte Objekte oder die gesamte Zeichnung als .DWG-Datei (Format R2000, in anderen CAD-Programmen öffenbar); ohne Auswahl fragt der Befehl nach Inhalt, Basispunkt und Dateiname.",
-        "Einfügen › XREF anhängen (XATTACH) lässt Sie die Einfügeposition anklicken oder mit Enter 0,0 wählen. XREF zuschneiden (XCLIP) und XREF einbinden (XBIND) fordern zur Auswahl einer Referenz auf, wenn nichts markiert ist. Wählen Sie bei „Xref binden“ entweder „Einfügen“ (Layer mit Ihren verschmelzen) oder „Binden“ (Layer getrennt halten). Blöcke benennen (RENAMEANONBLOCKS) ermöglicht das Umbenennen von *U…-Blöcken aus anderen CAD-Programmen."
+        "Einfügen › XREF anhängen (XATTACH) lässt Sie die Einfügeposition anklicken oder mit Enter 0,0 wählen. XREF zuschneiden (XCLIP) und XREF einbinden (XBIND) fordern zur Auswahl einer Referenz auf, wenn nichts markiert ist. Wählen Sie bei „Xref binden“ entweder „Einfügen“ (Layer mit Ihren verschmelzen) oder „Binden“ (Layer getrennt halten). Blöcke benennen (RENAMEANONBLOCKS) ermöglicht das Umbenennen von *U…-Blöcken aus anderen CAD-Programmen.",
+        "EXPLODE löst einen Block Ebene für Ebene auf: Seine eigenen Objekte werden zu einzelnen Objekten, und jeder Block darin bleibt ein Block, den Sie als Nächstes auflösen können."
       ]
     },
     "find-blocks": {
@@ -590,7 +595,9 @@
         "Fügen Sie Stücklisten mit TABLE ein (unterstützt Live-Formeln wie =SUM(C2:C4) und CSV-Import über DATALINK). TOLERANCE öffnet einen GD&T-Toleranzrahmen-Assistenten: Wählen Sie Toleranzsymbol, Durchmesserzeichen, Toleranzwert, Materialbedingung und Bezüge aus Menüs. Fügen Sie weitere Zeilen für mehrzeilige Rahmen hinzu; die Vorschau zeigt jede Zelle vor dem Platzieren.",
         "TABLE, FIELD, TOLERANCE und DATALINK werden direkt auf der Zeichenfläche platziert: Nach dem Dialog folgt das Objekt dem Cursor als Geistervorschau mit OSNAP — klicken Sie zum Platzieren (oder geben Sie x,y ein); Esc bricht ab. Ein GD&T-Toleranzrahmen kann eine Führungslinie zeichnen — klicken Sie zuerst die Bohrung oder Kante an, danach die Position des Rahmens.",
         "QDIM, DIMSPACE, DIMINSPECT, MLEADERALIGN, TCOUNT und STROKEFONT funktionieren mit oder ohne Vorauswahl: Ohne Auswahl werden Sie aufgefordert, Objekte auf der Zeichenfläche zu wählen und Enter zu drücken. QDIM zeigt die Kettenbemaßungen anschließend als Geistervorschau, bis Sie die Lage der Maßlinie anklicken. ARCTEXT, DIMJOGGED und DIMBREAK benötigen ein einzelnes Objekt: Klicken Sie es direkt an (kein Enter nötig) oder wählen Sie es vorab aus.",
-        "Beschriften › Bemaßungs-, Führungs- & Datenwerkzeuge: Bemaßungsbruch (DIMBREAK — klicken Sie auf eine Bemaßung für eine manuelle Unterbrechung oder wählen Sie „Automatisch“, um Kreuzungen in ausgewählten oder allen sichtbaren Bemaßungen zu unterbrechen). Auto-Abstand (DIMAUTOSPACE) hält kürzere Bemaßungen innerhalb längerer und rückt gedrängte Texte oder sich kreuzende Maßhilfslinien nach außen — mit Vorschau vor der Übernahme. Bemaßung prüfen (DIMINSPECT) legt Kennzeichnung, Prüfrate und Rahmenform fest; Führungslinien ausrichten (MLEADERALIGN) richtet an einer angeklickten Linie aus; Positionen nummerieren (TCOUNT) und Arbeitsblatt (WORKSHEET) greifen auf die Zeichnungsgeometrie zu. Text gravieren (STROKEFONT) behält eine bearbeitbare Kopie auf einem ausgeblendeten Layer."
+        "Beschriften › Bemaßungs-, Führungs- & Datenwerkzeuge: Bemaßungsbruch (DIMBREAK — klicken Sie auf eine Bemaßung für eine manuelle Unterbrechung oder wählen Sie „Automatisch“, um Kreuzungen in ausgewählten oder allen sichtbaren Bemaßungen zu unterbrechen). Auto-Abstand (DIMAUTOSPACE) hält kürzere Bemaßungen innerhalb längerer und rückt gedrängte Texte oder sich kreuzende Maßhilfslinien nach außen — mit Vorschau vor der Übernahme. Bemaßung prüfen (DIMINSPECT) legt Kennzeichnung, Prüfrate und Rahmenform fest; Führungslinien ausrichten (MLEADERALIGN) richtet an einer angeklickten Linie aus; Positionen nummerieren (TCOUNT) und Arbeitsblatt (WORKSHEET) greifen auf die Zeichnungsgeometrie zu. Text gravieren (STROKEFONT) behält eine bearbeitbare Kopie auf einem ausgeblendeten Layer.",
+        "Neue Bemaßungen kommen auf den Layer, auf dem die Zeichnung ihre Bemaßungen hat, oder auf den aktuellen Layer, wenn Sie einen Layer dafür aktuell gemacht haben (einen leeren Layer oder einen nur mit Bemaßungen oder Text). In Bemaßungsstile wählt Layer für neue Bemaßungen zwischen Automatisch, Aktueller Layer oder einem benannten Layer. Kommt eine Bemaßung nicht auf den aktuellen Layer, nennt die Leiste unter der Befehlszeile den Layer und bietet Auf aktuellen Layer verschieben an.",
+        "Doppelklicken Sie auf einen Text, einen mehrzeiligen Text, eine Bemaßung, eine Führungslinie oder eine Tabelle, um den neuen Text in Eigenschaften einzugeben. Enter oder das Verlassen des Felds speichert ihn als einen Rückgängig-Schritt; Esc behält den alten Text."
       ]
     },
     "parametric-constraints": {
@@ -658,7 +665,8 @@
         "Wechseln Sie in der unteren Statusleiste von „Modell“ auf eine Layout-Registerkarte (z. B. Layout1 / Layout2), um Ihr Blatt mit Rahmen und Schriftfeld anzuzeigen.",
         "Verwenden Sie LAYOUT und MVIEW, um Papierformat (A4–A0, ANSI/Arch), Ausrichtung, Maßstab (1:1, 1:50, 1:100, Einpassen), Monochrom-Plotstil und mehrere maßstäbliche Ansichtsfenster einzurichten.",
         "Drücken Sie Ctrl+P oder starten Sie PLOT, um eine gestochen scharfe, durchsuchbare Vektor-PDF direkt aus dem Browser oder der Desktop-App zu exportieren. Bei einem festen Maßstab warnt der Dialog, wenn die Zeichnung über den Blattrand oder unter das Schriftfeld fallen würde, und behebt es mit einem Klick: Blatt drehen, größeres Blatt oder kleinerer Maßstab. Jeder genannte Punkt der Prüfung vor Export öffnet die Prüfung bei genau diesem Punkt; ‹ Zurück zum PDF-Dialog kehrt mit Ihrer Auswahl zurück.",
-        "Verwenden Sie PUBLISH, um mehrere Layouts gesammelt auszugeben, oder ETRANSMIT, um DWG, DXF, F2D, Rasterunterlagen und eine Dateiliste in einem ZIP-Archiv zu bündeln."
+        "Verwenden Sie PUBLISH, um mehrere Layouts gesammelt auszugeben, oder ETRANSMIT, um DWG, DXF, F2D, Rasterunterlagen und eine Dateiliste in einem ZIP-Archiv zu bündeln.",
+        "Datei › Alle als PDF exportieren… (EXPORTALLPDF) exportiert alle geöffneten Zeichnungen: Jeder Plan, den Sie eingerichtet haben, wird eine eigene Seite in seinem eigenen Papierformat und seiner Ausrichtung. Unberührte Standardpläne werden ausgelassen, und der Dialog nennt die Seitenzahl der PDF."
       ]
     },
     "sheets-publish-package": {
@@ -939,7 +947,8 @@
         "Verwenden Sie Geometrie aus der aktuellen Zeichnung oder importieren Sie mehrere .dxf-, .dwg-, .svg- oder .f2d-Teiledateien in einem Stapel direkt im Verschachtelungs-Studio.",
         "Bearbeiten Sie Stückzahlen, zulässige Drehungen, Faserrichtungssperre, Priorität sowie Tafelmaße und Ränder in der Excel-ähnlichen Teileliste.",
         "Starten Sie die Echtform-Verschachtelung im Hintergrund (Innenbohrungen bleiben fest mit ihrem Bauteil verbunden) und exportieren Sie anschließend jede Tafel per „Blatt-DXF exportieren“ oder klicken Sie auf „Apply to Drawing“ (Auf Zeichnung anwenden).",
-        "Nach „Apply to Drawing“ (Auf Zeichnung anwenden) bleiben die Originale liegen, eine Datei der ganzen Zeichnung würde also jedes Teil zweimal schneiden. Wählen Sie für den Laser „Nur Platten“: Die Schaltfläche nach dem Anwenden, DXF/DWG/SVG exportieren (auch als Befehle DXFOUT, DWGOUT und SVGOUT), DWG + DXF, Als ZIP senden, Stapelexport, WBLOCK, Plotten und PDF veröffentlichen bieten es an. „Nur Platten“ wird für dieses Nesting gemerkt; „Gesamte Zeichnung“ gilt nur für diese eine Datei. Teile trennen trennt die Teile auf den Platten. Speichern und Speichern unter behalten weiterhin die ganze Zeichnung."
+        "Nach „Apply to Drawing“ (Auf Zeichnung anwenden) bleiben die Originale liegen, eine Datei der ganzen Zeichnung würde also jedes Teil zweimal schneiden. Wählen Sie für den Laser „Nur Platten“: Die Schaltfläche nach dem Anwenden, DXF/DWG/SVG exportieren (auch als Befehle DXFOUT, DWGOUT und SVGOUT), DWG + DXF, Als ZIP senden, Stapelexport, WBLOCK, Plotten und PDF veröffentlichen bieten es an. „Nur Platten“ wird für dieses Nesting gemerkt; „Gesamte Zeichnung“ gilt nur für diese eine Datei. Teile trennen trennt die Teile auf den Platten. Speichern und Speichern unter behalten weiterhin die ganze Zeichnung.",
+        "Vor dem Schneiden prüfen im Verschachtelungsfenster zählt Linien und Bögen, die doppelt gezeichnet sind (sie würden doppelt geschnitten), und löscht sie mit einem Klick (Duplikate löschen). Es zeigt jede Kontur, die nicht schließt, mit dem Grund und lässt ein Schriftfeld oder einen Zeichnungsrahmen aus der Verschachtelung heraus (Als Teil verschachteln nimmt ihn wieder auf). Platten-DXF exportieren schreibt eine DXF pro Platte, auf 0,0 genullt, in einer ZIP."
       ]
     },
     "nesting-remnant": {
@@ -1192,7 +1201,8 @@
       "tips": [
         "Führen Sie neuen G-Code vor dem ersten echten Schnitt immer zuerst als Trockenlauf oberhalb des Werkstücks (Z angehoben) aus und prüfen Sie Nullpunkt, Vorschub und Spindeldrehzahl für Ihr Material.",
         "G-Code wird bei metrischen Zeichnungen in mm (G21) und bei Zoll-Zeichnungen in Zoll (G20) ausgegeben.",
-        "Die Reihenfolge ist entscheidend: Bereinigen → Freistiche → Schnittspalt → G-Code. Nachträglich nach dem Schnittspalt ergänzte Freistiche machen die Schnittspalt-Werkzeugwege veraltet (das Studio sperrt den Export, bis Sie den Schnittspalt erneut anwenden); G-Code ohne vorherigen Schnittspalt fräst Teile um einen halben Schnittspalt zu klein."
+        "Die Reihenfolge ist entscheidend: Bereinigen → Freistiche → Schnittspalt → G-Code. Nachträglich nach dem Schnittspalt ergänzte Freistiche machen die Schnittspalt-Werkzeugwege veraltet (das Studio sperrt den Export, bis Sie den Schnittspalt erneut anwenden); G-Code ohne vorherigen Schnittspalt fräst Teile um einen halben Schnittspalt zu klein.",
+        "Nach der 2D-Verschachtelung bekommt jede Platte eine eigene Datei mit X0 Y0 in der linken unteren Ecke der Platte; mehrere Dateien kommen in einer ZIP. Der Export warnt vor offenen Bahnenden und Bahnen, die der Fräser doppelt schneiden würde."
       ]
     },
     "v5-studio-production-tools": {
@@ -1379,7 +1389,8 @@
         "Koordinaten werden als x,y ohne Leerzeichen geschrieben. Eine Leerzeile oder ein Leerzeichen entspricht Enter.",
         "Zeilen, die mit ; beginnen, sind Kommentare.",
         "Beispiel: LINE 0,0 200,0 200,100 0,100 C   zeichnet ein geschlossenes Rechteck mit LINE.",
-        "Sie können einen LISP-Ausdruck in eine Zeile setzen, z. B. (setq r 10), und anschließend !r als Eingabe verwenden."
+        "Sie können einen LISP-Ausdruck in eine Zeile setzen, z. B. (setq r 10), und anschließend !r als Eingabe verwenden.",
+        "-ARRAY (oder -AR) fragt seine Werte nacheinander ab, wie in der Befehlszeile: -ARRAY L  R 2 6 1280 456 kopiert das letzte Objekt in 2 Zeilen und 6 Spalten mit 1280 und 456 Abstand. Ein Befehl, der in Desk2D nur einen Dialog öffnet, etwa -PLOT, -INSERT oder -VIEW, hält das Skript in dieser Zeile an und nennt den Grund."
       ],
       "tips": [
         "Ist ein Befehlsname falsch geschrieben, nennt die Fehlermeldung die Zeilennummer und schlägt den ähnlichsten Befehl vor (CIRCEL → CIRCLE).",

@@ -396,7 +396,10 @@
         "Créez des géométries parallèles avec OFFSET (O) ou des répétitions avec ARRAY (Réseau rectangulaire, polaire ou le long d'une trajectoire).",
         "Sélectionnez n'importe quelle entité au repos pour faire apparaître les poignées bleues ; cliquez sur une poignée pour étirer directement des extrémités, centres ou rayons.",
         "Utilisez MATCHPROP (MA) pour copier le calque, la couleur et le type de ligne d'un objet à un autre, et OVERKILL (Épurer doublons) pour supprimer les lignes superposées en double.",
-        "Utilisez OOPS pour restaurer les derniers objets effacés."
+        "Utilisez OOPS pour restaurer les derniers objets effacés.",
+        "Ctrl+V et Coller dans le menu contextuel placent les objets copiés sur le curseur avec l'accrochage aux objets : cliquez ou tapez x,y pour le coin inférieur gauche de la copie, ou appuyez sur Esc pour ne rien coller. PASTEORIG colle les objets copiés dans un autre dessin aux coordonnées d'où ils ont été copiés.",
+        "FILLET et CHAMFER fonctionnent aussi sur un rectangle ou une polyligne fermée : choisissez deux de ses côtés pour arrondir ou chanfreiner le coin entre eux (un rayon de 0 le rend de nouveau vif).",
+        "Les objets sur des calques verrouillés ne sont pas modifiés. Si tout ce que vous avez choisi est sur un calque verrouillé, la commande nomme le calque et propose de le déverrouiller ; si seuls certains objets sont verrouillés, elle traite les autres et indique combien elle en a ignoré."
       ]
     },
     "layers-properties": {
@@ -433,7 +436,8 @@
         "Laissez la couleur, le type de ligne et l'épaisseur de ligne des entités définis sur BYLAYER (DuCalque) afin que toute modification du calque mette à jour tous ses objets de manière cohérente.",
         "Activez LWT dans la Barre d'état pour prévisualiser à l'écran les épaisseurs de ligne réelles en millimètres.",
         "Lancez PURGE pour supprimer les calques, blocs et styles inutilisés dans les dessins importés volumineux.",
-        "Insertion › Renommer (RENAME) donne un nouveau nom à un bloc, un calque, un style de texte ou un style de cote, et tout ce qui l'utilise suit en une seule étape d'annulation. Les noms gardent les lettres que vous tapez : Murs reste Murs, et Murs et MURS sont le même nom."
+        "Insertion › Renommer (RENAME) donne un nouveau nom à un bloc, un calque, un style de texte ou un style de cote, et tout ce qui l'utilise suit en une seule étape d'annulation. Les noms gardent les lettres que vous tapez : Murs reste Murs, et Murs et MURS sont le même nom.",
+        "Le calque courant ne peut pas être gelé ; rendre courant un calque gelé le libère. Le filtre du panneau Calques trouve les calques dont le nom commence par le texte saisi ; * remplace n'importe quels caractères et ? un seul (E-* trouve tous les calques qui commencent par E-)."
       ]
     },
     "blocks-xrefs": {
@@ -473,7 +477,8 @@
         "Insertion › Éditeur de blocs (BEDIT) › Modifier la géométrie dans la zone de dessin ouvre le bloc. Vous pouvez dessiner, effacer ou déplacer une étiquette de champ directement sur le dessin. Enregistrer le bloc (BSAVE) met à jour toutes les copies. Ajouter des poignées (DYNBLOCKEDITOR) ajoute des poignées d'étirement, d'inversion ou de rotation : cliquez sur le bloc à l'emplacement souhaité de la poignée ; l'aperçu montre ce qui se déplace.",
         "Insertion › Ajouter un champ (ATTDEF) place un attribut partagé sur le bloc avec sa hauteur de texte. Modifier les valeurs (ATTEDIT) ou Propriétés change la valeur d'une copie et ajoute automatiquement une valeur manquante. Synchroniser les champs (ATTSYNC) affiche un aperçu des copies qui gagneront ou perdront des attributs avant d'appliquer la mise à jour.",
         "WBLOCK enregistre un bloc (avec ses champs et poignées), des objets sélectionnés ou le dessin entier en fichier .DWG (format R2000, lisible dans d'autres logiciels CAO) ; sans sélection préalable, il demande quoi enregistrer, le point de base et le nom de fichier.",
-        "Insertion › Attacher une XREF (XATTACH) permet de cliquer l'emplacement du fichier ou d'appuyer sur Enter pour 0,0. Délimiter la XREF (XCLIP) et Lier la XREF (XBIND) vous invitent à choisir une référence si rien n'est sélectionné. Dans Lier une Xref, choisissez Insérer pour fusionner ses calques dans les vôtres ou Lier pour conserver ses calques séparés. Nommer les blocs (RENAMEANONBLOCKS) permet de nommer les blocs *U… issus d'autres logiciels CAO."
+        "Insertion › Attacher une XREF (XATTACH) permet de cliquer l'emplacement du fichier ou d'appuyer sur Enter pour 0,0. Délimiter la XREF (XCLIP) et Lier la XREF (XBIND) vous invitent à choisir une référence si rien n'est sélectionné. Dans Lier une Xref, choisissez Insérer pour fusionner ses calques dans les vôtres ou Lier pour conserver ses calques séparés. Nommer les blocs (RENAMEANONBLOCKS) permet de nommer les blocs *U… issus d'autres logiciels CAO.",
+        "EXPLODE décompose un bloc niveau par niveau : ses propres objets deviennent des objets libres, et chaque bloc qu'il contient reste un bloc que vous pouvez décomposer ensuite."
       ]
     },
     "find-blocks": {
@@ -602,7 +607,9 @@
         "Insérez des nomenclatures BOM avec TABLE (prend en charge les formules dynamiques telles que =SUM(C2:C4) et l'import CSV via DATALINK). TOLERANCE ouvre un générateur de cadre GD&T : choisissez le symbole de caractéristique, le diamètre, la tolérance, la condition de matière et les références dans les menus. Ajoutez des lignes de contrôle pour empiler un cadre ; l'aperçu affiche chaque cellule avant le placement.",
         "TABLE, FIELD, TOLERANCE et DATALINK se placent sur la zone de dessin : après la boîte de dialogue, l'objet suit le curseur sous forme d'aperçu fantôme avec OSNAP ; cliquez pour placer (ou saisissez x,y), Esc annule. Un cadre GD&T peut tracer une flèche de ligne de repère : cliquez d'abord le perçage ou l'arête, puis l'emplacement du cadre.",
         "QDIM, DIMSPACE, DIMINSPECT, MLEADERALIGN, TCOUNT et STROKEFONT fonctionnent avec ou sans sélection préalable : sans sélection, ils invitent à choisir des objets sur le dessin puis à appuyer sur Enter. QDIM affiche ensuite les cotes en chaîne en aperçu fantôme jusqu'à ce que vous cliquiez la position de la ligne de cote. ARCTEXT, DIMJOGGED et DIMBREAK demandent un seul objet : cliquez dessus (sans besoin d'Enter) ou sélectionnez-le au préalable.",
-        "Annoter › Cotes, lignes de repère & données : Coupure cote (DIMBREAK : cliquez sur une cote pour une coupure manuelle, ou choisissez Automatique pour couper les croisements sur les cotes sélectionnées ou toutes les cotes visibles). Espacement auto (DIMAUTOSPACE) garde les cotes courtes à l'intérieur des plus longues et décale vers l'extérieur les textes encombrés ou lignes d'attache croisées, avec aperçu avant application à tout le dessin. Cote contr. (DIMINSPECT) définit libellé, taux et forme ; Aligner les lignes de repère (MLEADERALIGN) aligne sur une ligne cliquée ; Numéroter les éléments (TCOUNT) et Feuille de calcul (WORKSHEET) exploitent la géométrie du dessin. Graver le texte (STROKEFONT) conserve une copie modifiable sur un calque masqué."
+        "Annoter › Cotes, lignes de repère & données : Coupure cote (DIMBREAK : cliquez sur une cote pour une coupure manuelle, ou choisissez Automatique pour couper les croisements sur les cotes sélectionnées ou toutes les cotes visibles). Espacement auto (DIMAUTOSPACE) garde les cotes courtes à l'intérieur des plus longues et décale vers l'extérieur les textes encombrés ou lignes d'attache croisées, avec aperçu avant application à tout le dessin. Cote contr. (DIMINSPECT) définit libellé, taux et forme ; Aligner les lignes de repère (MLEADERALIGN) aligne sur une ligne cliquée ; Numéroter les éléments (TCOUNT) et Feuille de calcul (WORKSHEET) exploitent la géométrie du dessin. Graver le texte (STROKEFONT) conserve une copie modifiable sur un calque masqué.",
+        "Les nouvelles cotes vont sur le calque où le dessin range ses cotes, ou sur le calque courant si vous l'avez rendu courant pour elles (un calque vide ou ne contenant que des cotes ou du texte). Dans Styles de cote, Calque des nouvelles cotes propose Automatique, Calque courant ou un calque nommé. Quand une cote ne va pas sur le calque courant, la barre sous la ligne de commande nomme le calque et propose Déplacer sur le calque courant.",
+        "Double-cliquez sur un texte, un texte multiligne, une cote, une ligne de repère ou un tableau pour taper son nouveau texte dans Propriétés. Enter ou quitter le champ l'enregistre en une seule étape d'annulation ; Esc garde l'ancien texte."
       ]
     },
     "parametric-constraints": {
@@ -674,7 +681,8 @@
         "Passez de l'Espace objet à un onglet de Présentation (par ex. Layout1 / Layout2) dans la Barre d'état en bas pour prévisualiser votre feuille avec ses bordures et son cartouche.",
         "Utilisez LAYOUT et MVIEW pour configurer le format papier (A4–A0, ANSI/Arch), l'orientation, l'échelle (1:1, 1:50, 1:100, Ajuster), le style de tracé monochrome et plusieurs fenêtres de présentation à l'échelle.",
         "Appuyez sur Ctrl+P ou lancez PLOT (Tracer) pour exporter un PDF vectoriel net et indexable directement depuis le navigateur ou l'application de bureau. À échelle fixe, la boîte prévient si le dessin sortirait de la feuille ou passerait sous le cartouche, et corrige en un clic : tourner la feuille, une feuille plus grande ou une échelle plus petite. Chaque point de la vérification avant export qu'elle cite ouvre la vérification sur ce point ; ‹ Retour à la boîte PDF revient avec vos choix conservés.",
-        "Utilisez PUBLISH pour exporter plusieurs présentations ensemble, ou ETRANSMIT pour regrouper DWG, DXF, F2D, images en sous-couche et manifeste dans une seule archive ZIP."
+        "Utilisez PUBLISH pour exporter plusieurs présentations ensemble, ou ETRANSMIT pour regrouper DWG, DXF, F2D, images en sous-couche et manifeste dans une seule archive ZIP.",
+        "Fichier › Tout exporter en PDF… (EXPORTALLPDF) exporte tous les dessins ouverts : chaque feuille que vous avez configurée devient une page, dans son propre format et sa propre orientation. Les feuilles par défaut non modifiées sont omises, et la boîte de dialogue indique combien de pages aura le PDF."
       ]
     },
     "sheets-publish-package": {
@@ -968,7 +976,8 @@
         "Utilisez la géométrie du dessin actif ou importez plusieurs fichiers de pièces .dxf, .dwg, .svg ou .f2d en un seul lot directement dans le Studio d'imbrication.",
         "Modifiez les quantités, rotations autorisées, verrouillage du sens du fil, priorités et dimensions/marges de feuille dans le tableau de pièces de type Excel.",
         "Lancez l'imbrication à forme réelle en arrière-plan (les perçages internes restent solidaires de leur pièce parente), puis cliquez sur Exporter la feuille en DXF par feuille ou sur Apply to Drawing (Appliquer au dessin).",
-        "Après Apply to Drawing (Appliquer au dessin), les originaux restent en place : un fichier du dessin entier ferait donc découper chaque pièce deux fois. Pour le laser, choisissez Tôles uniquement : le bouton après l’application, Exporter DXF/DWG/SVG (aussi avec les commandes DXFOUT, DWGOUT et SVGOUT), DWG + DXF, Envoyer en ZIP, Export par lot, WBLOCK, Tracer et Publier PDF le proposent. Tôles uniquement est retenu pour cette imbrication ; Tout le dessin ne vaut que pour ce fichier. Séparer les pièces sépare les pièces des tôles. Enregistrer et Enregistrer sous conservent toujours le dessin entier."
+        "Après Apply to Drawing (Appliquer au dessin), les originaux restent en place : un fichier du dessin entier ferait donc découper chaque pièce deux fois. Pour le laser, choisissez Tôles uniquement : le bouton après l’application, Exporter DXF/DWG/SVG (aussi avec les commandes DXFOUT, DWGOUT et SVGOUT), DWG + DXF, Envoyer en ZIP, Export par lot, WBLOCK, Tracer et Publier PDF le proposent. Tôles uniquement est retenu pour cette imbrication ; Tout le dessin ne vaut que pour ce fichier. Séparer les pièces sépare les pièces des tôles. Enregistrer et Enregistrer sous conservent toujours le dessin entier.",
+        "Vérifier avant la découpe, dans la fenêtre d'imbrication, compte les lignes et arcs dessinés deux fois (ils seraient découpés deux fois) et les supprime en un clic (Supprimer les doublons). Il montre chaque contour qui ne se ferme pas avec la raison, et laisse un cartouche ou un cadre de dessin hors de l'imbrication (L'imbriquer comme pièce le réintègre). Exporter la feuille en DXF écrit un DXF par feuille, mis à zéro en 0,0, dans un seul ZIP."
       ]
     },
     "nesting-remnant": {
@@ -1225,7 +1234,8 @@
       "tips": [
         "Effectuez toujours un essai à vide d'un nouveau G-code au-dessus de la pièce (Z relevé) avant la première coupe réelle, et vérifiez l'origine, l'avance et la vitesse de broche pour votre matériau.",
         "Le G-code est généré en mm (G21) pour les dessins métriques et en pouces (G20) pour les dessins en pouces.",
-        "L'ordre compte : nettoyer → dégagements d'angle → trait de coupe → G-code. Des dégagements d'angle ajoutés après le trait de coupe rendent les trajectoires obsolètes (le Studio bloque l'export tant que vous ne réappliquez pas le trait de coupe) ; un G-code généré avant le trait de coupe usine des pièces trop petites d'un demi-trait de coupe."
+        "L'ordre compte : nettoyer → dégagements d'angle → trait de coupe → G-code. Des dégagements d'angle ajoutés après le trait de coupe rendent les trajectoires obsolètes (le Studio bloque l'export tant que vous ne réappliquez pas le trait de coupe) ; un G-code généré avant le trait de coupe usine des pièces trop petites d'un demi-trait de coupe.",
+        "Après l'Imbrication 2D, chaque feuille a son propre fichier avec X0 Y0 au coin inférieur gauche de la feuille ; plusieurs fichiers arrivent dans un seul ZIP. L'export avertit des extrémités de trajectoire ouvertes et des trajectoires que la fraise couperait deux fois."
       ]
     },
     "v5-studio-production-tools": {
@@ -1413,7 +1423,8 @@
         "Les coordonnées s'écrivent x,y sans espaces. Une ligne vide ou un espace signifie Enter.",
         "Les lignes commençant par ; sont des commentaires.",
         "Exemple : LINE 0,0 200,0 200,100 0,100 C   trace un rectangle fermé avec LINE.",
-        "Vous pouvez placer une expression LISP sur une ligne, ex. (setq r 10), puis utiliser !r comme valeur d'entrée."
+        "Vous pouvez placer une expression LISP sur une ligne, ex. (setq r 10), puis utiliser !r comme valeur d'entrée.",
+        "-ARRAY (ou -AR) demande ses valeurs une par une, comme dans la ligne de commande : -ARRAY L  R 2 6 1280 456 copie le dernier objet en 2 rangées et 6 colonnes, espacées de 1280 et 456. Une commande qui n'ouvre qu'une boîte de dialogue dans Desk2D, comme -PLOT, -INSERT ou -VIEW, arrête le script sur cette ligne et en donne la raison."
       ],
       "tips": [
         "Si un nom de commande contient une faute de frappe, l'erreur indique le numéro de ligne et suggère la commande la plus proche (CIRCEL → CIRCLE).",
