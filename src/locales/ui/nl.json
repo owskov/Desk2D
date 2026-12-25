@@ -32,7 +32,7 @@
   "Masks": "Maskers",
   "Not imported: {list}.": "Niet geïmporteerd: {list}.",
   "param::{cmd}: {label} cannot be used on {type}, so nothing changed. Click a line, polyline edge, circle edge, arc or point (Esc cancels).": "{cmd}: {label} kan niet worden gebruikt op {type}, dus er is niets gewijzigd. Klik op een lijn, polylijnrand, cirkelrand, boog of punt (Esc annuleert).",
-  "param::{cmd}: clicked inside a circle, so nothing was selected. Click directly on the circle edge (rim), or press Esc to cancel.": "{cmd}: u klikte binnen een cirkel, dus er is niets geselecteerd. Klik direct op de rand van de cirkel of druk op Esc om te annuleren.",
+  "param::{cmd}: clicked inside a circle, so nothing was selected. Click directly on the circle edge (rim), or press Esc to cancel.": "{cmd}: je klikte binnen een cirkel, dus er is niets geselecteerd. Klik direct op de rand van de cirkel of druk op Esc om te annuleren.",
   "param::{cmd}: no second object is picked yet, so nothing changed. Click the second object first, or press Esc to cancel.": "{cmd}: er is nog geen tweede object gekozen, dus er is niets gewijzigd. Klik eerst op het tweede object of druk op Esc om te annuleren.",
   "param::{cmd}: nothing was selected here, so nothing changed. Click directly on the second object edge, or press Esc to cancel.": "{cmd}: hier is niets geselecteerd, dus er is niets gewijzigd. Klik direct op de rand van het tweede object of druk op Esc om te annuleren.",
   "param::{cmd}: nothing was selected here. Click directly on a line, polyline edge, circle edge, arc or point (Esc cancels).": "{cmd}: hier is niets geselecteerd. Klik direct op een lijn, polylijnrand, cirkelrand, boog of punt (Esc annuleert).",
