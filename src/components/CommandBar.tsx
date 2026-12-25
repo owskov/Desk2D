@@ -1,6 +1,6 @@
 import { useFieldHistory } from './useFieldHistory';
 import { commandChoiceLabel, commandPrompt, commandHistoryLine, LIST_PEEK_ROWS, LIST_REPORT_HEADER } from '@core/commandDisplay';
-import { localizeCommandMeta, resolveCommandName } from '@core/commands';
+import { COMMAND_CATALOG, localizeCommandMeta, resolveCommandName } from '@core/commands';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppLanguage,
@@ -759,7 +759,15 @@ export const CommandBar: React.FC<CommandBarProps> = ({
           autoComplete="off"
         />
 
-        {formattedCliHint && !text.trim() && (
+        {formattedCliHint && !text.trim() && (() => {
+          const localizedHintLabel =
+            uiLang !== 'en'
+              ? (() => {
+                  const meta = COMMAND_CATALOG.find((c) => c.name.toUpperCase() === formattedCliHint.cmd.toUpperCase());
+                  return meta ? localizeCommandMeta(meta, uiLang).label : null;
+                })()
+              : null;
+          return (
           <span
             id="cli-command-hint"
             className="cli-cmd-hint"
@@ -775,16 +783,25 @@ export const CommandBar: React.FC<CommandBarProps> = ({
               </span>
             ) : formattedCliHint.separateAlias ? (
               <span className="cli-cmd-hint-text">
-                {formattedCliHint.remainder}
+                {localizedHintLabel || formattedCliHint.remainder}
                 <span className="cli-cmd-hint-sep" aria-hidden="true">·</span>
                 <strong className="cli-cmd-hint-alias">{formattedCliHint.separateAlias}</strong>
               </span>
             ) : (
               <span className="cli-cmd-hint-text">
-                <strong className="cli-cmd-hint-alias">
-                  {uiLang === 'da' && formattedCliHint.cmd === 'NEW' ? 'Ny'
-                    : uiLang === 'da' && formattedCliHint.cmd === 'SAVE' ? 'Gem' : formattedCliHint.displayName}
-                </strong>
+                {localizedHintLabel &&
+                localizedHintLabel.toLowerCase() !== formattedCliHint.displayName.toLowerCase() &&
+                !formattedCliHint.shortcut ? (
+                  <>
+                    {localizedHintLabel}
+                    <span className="cli-cmd-hint-sep" aria-hidden="true">·</span>
+                    <strong className="cli-cmd-hint-alias">{formattedCliHint.displayName}</strong>
+                  </>
+                ) : (
+                  <strong className="cli-cmd-hint-alias">
+                    {localizedHintLabel || formattedCliHint.displayName}
+                  </strong>
+                )}
               </span>
             )}
             {formattedCliHint.shortcut &&
@@ -795,7 +812,8 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                 </>
               )}
           </span>
-        )}
+          );
+        })()}
 
         {onToggleHistory && (
           <button
