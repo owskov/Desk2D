@@ -12248,6 +12248,11 @@ div.ribbon-smart-wide {
   background: rgba(245, 158, 11, 0.1);
 }
 
+.plot-precheck-chip > .mini-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .plot-precheck-chip.is-clean {
   border-color: rgba(34, 197, 94, 0.45);
   background: rgba(34, 197, 94, 0.08);
