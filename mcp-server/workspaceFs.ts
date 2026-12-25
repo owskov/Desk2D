@@ -350,41 +350,126 @@ function runHeadlessScreenshotAttempt(
   });
 }
 
+/** One process whose command line names this rasterizer's temp folder. `startedAtMs` is null when unknown. */
+export interface TempDirProcess {
+  pid: number;
+  startedAtMs: number | null;
+}
+
+/** The part of `child_process.execFile` the process lookup uses (test seam). */
+export type ExecFileLike = (
+  file: string,
+  args: string[],
+  options: { env?: NodeJS.ProcessEnv; timeout: number },
+  cb: (err: (Error & { killed?: boolean; signal?: NodeJS.Signals | null }) | null, stdout: string) => void,
+) => void;
+
+/** Test seam for {@link stopBrowsersUsingTempDir}. Production code passes nothing. */
+export interface BrowserCleanupDeps {
+  execFile?: ExecFileLike;
+  platform?: NodeJS.Platform;
+  kill?: (pid: number) => void;
+  log?: (message: string) => void;
+  sleep?: (ms: number) => Promise<void>;
+  lookupTimeoutMs?: number;
+}
+
+const TEMP_DIR_NAME_RE = /^free2dcad-png-[A-Za-z0-9]{6,}$/;
+/** One read of the process list takes one to several seconds on Windows; a hung read is given up after this. */
+const PROCESS_LOOKUP_TIMEOUT_MS = 15_000;
+/** A failed or timed-out read of the process list is tried again, at most this many reads per step. */
+const PROCESS_LOOKUP_ATTEMPTS = 3;
+const PROCESS_LOOKUP_RETRY_DELAY_MS = 500;
+/** All reads of one cleanup together stop being retried after this, so a broken process list cannot block for minutes. */
+const PROCESS_CLEANUP_BUDGET_MS = 60_000;
+/** How many times the cleanup checks that the processes it stopped are gone. */
+const PROCESS_STOP_CHECKS = 3;
+/** ps on macOS and Linux gives the start time to the second; allow that much before the temp folder was made. */
+const START_TIME_SLACK_MS = 2_000;
+
+/** `[[dd-]hh:]mm:ss` from `ps -o etime` in milliseconds, or null. */
+function parseElapsed(etime: string): number | null {
+  const m = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/.exec(etime);
+  if (!m) return null;
+  const [, d = '0', h = '0', min, s] = m;
+  return (((Number(d) * 24 + Number(h)) * 60 + Number(min)) * 60 + Number(s)) * 1000;
+}
+
 /**
- * PIDs of the processes whose command line names this rasterizer's own temp folder (unique random name,
- * passed in `--user-data-dir` to the browser and every child process it starts). Never matches by
- * process name, so the user's own Edge or Chrome is never touched. Returns null when the process list
- * cannot be read.
+ * The processes whose command line names this rasterizer's own temp folder (unique random name, passed in
+ * `--user-data-dir` to the browser and every child process it starts), with their start time. Never matches by
+ * process name, so the user's own Edge or Chrome is never touched. `error` says why the list could not be read.
  */
-function processesUsingTempDir(tmpDir: string): Promise<number[] | null> {
+function processesUsingTempDir(
+  tmpDir: string,
+  deps: BrowserCleanupDeps,
+): Promise<{ processes: TempDirProcess[] | null; error: string | null }> {
   const needle = path.basename(tmpDir);
-  if (!/^free2dcad-png-[A-Za-z0-9]{6,}$/.test(needle)) return Promise.resolve(null);
+  const timeoutMs = deps.lookupTimeoutMs ?? PROCESS_LOOKUP_TIMEOUT_MS;
+  const run: ExecFileLike =
+    deps.execFile ??
+    ((file, args, options, cb) => {
+      execFile(file, args, { ...options, encoding: 'utf8', windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (err, out) =>
+        cb(err, String(out)),
+      );
+    });
   return new Promise((resolve) => {
-    const done = (err: Error | null, out: string, pidColumn: (line: string) => number) => {
-      if (err) return resolve(null);
-      const own = new Set([process.pid]);
-      resolve(
-        out
-          .split(/\r?\n/)
-          .map(pidColumn)
-          .filter((pid) => Number.isInteger(pid) && pid > 0 && !own.has(pid)),
+    let settled = false;
+    const answer = (processes: TempDirProcess[] | null, error: string | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(guard);
+      resolve({ processes, error });
+    };
+    // execFile ends a read that runs past its timeout; this guard also covers a read that never answers at all.
+    const guard = setTimeout(() => answer(null, `timed out after ${timeoutMs} ms`), timeoutMs + 1_000);
+    const own = new Set([process.pid]);
+    const done = (
+      err: Parameters<Parameters<ExecFileLike>[3]>[0],
+      lines: string[],
+      parse: (line: string) => TempDirProcess | null,
+    ) => {
+      if (err) return answer(null, err.killed ? `timed out after ${timeoutMs} ms` : err.message.split(/\r?\n/)[0].slice(0, 160));
+      answer(
+        lines
+          .map(parse)
+          .filter((p): p is TempDirProcess => !!p && Number.isInteger(p.pid) && p.pid > 0 && !own.has(p.pid)),
+        null,
       );
     };
-    if (process.platform === 'win32') {
-      // The folder name is passed in an environment variable, never spliced into the command.
-      const ps =
-        "Get-CimInstance Win32_Process -Filter (\"CommandLine LIKE '%\" + $env:D2D_PNG_TMP_NAME + \"%'\") | " +
-        'Where-Object { $_.ProcessId -ne $PID } | ForEach-Object { $_.ProcessId }';
-      execFile(
-        'powershell.exe',
-        ['-NoProfile', '-NonInteractive', '-Command', ps],
-        { env: { ...process.env, D2D_PNG_TMP_NAME: needle }, encoding: 'utf8', windowsHide: true, timeout: 15_000 },
-        (err, out) => done(err, String(out), (line) => Number(line.trim())),
-      );
-    } else {
-      execFile('ps', ['-A', '-ww', '-o', 'pid=,args='], { encoding: 'utf8', timeout: 15_000, maxBuffer: 16 * 1024 * 1024 }, (err, out) =>
-        done(err, String(out).split('\n').filter((l) => l.includes(needle)).join('\n'), (line) => Number(line.trim().split(/\s+/)[0])),
-      );
+    try {
+      if ((deps.platform ?? process.platform) === 'win32') {
+        // The folder name is passed in an environment variable, never spliced into the command.
+        const ps =
+          "Get-CimInstance Win32_Process -Filter (\"CommandLine LIKE '%\" + $env:D2D_PNG_TMP_NAME + \"%'\") | " +
+          'Where-Object { $_.ProcessId -ne $PID } | ForEach-Object { "$($_.ProcessId) $(if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() })" }';
+        run(
+          'powershell.exe',
+          ['-NoProfile', '-NonInteractive', '-Command', ps],
+          { env: { ...process.env, D2D_PNG_TMP_NAME: needle }, timeout: timeoutMs },
+          (err, out) =>
+            done(err, out.split(/\r?\n/), (line) => {
+              const [pid, started] = line.trim().split(/\s+/);
+              if (!pid) return null;
+              return { pid: Number(pid), startedAtMs: started && /^\d+$/.test(started) ? Number(started) : null };
+            }),
+        );
+      } else {
+        run('ps', ['-A', '-ww', '-o', 'pid=,etime=,args='], { timeout: timeoutMs }, (err, out) => {
+          const now = Date.now();
+          done(
+            err,
+            out.split('\n').filter((l) => l.includes(needle)),
+            (line) => {
+              const [pid, etime] = line.trim().split(/\s+/);
+              const elapsed = parseElapsed(etime ?? '');
+              return { pid: Number(pid), startedAtMs: elapsed === null ? null : now - elapsed };
+            },
+          );
+        });
+      }
+    } catch (err) {
+      answer(null, err instanceof Error ? err.message : String(err));
     }
   });
 }
@@ -392,20 +477,95 @@ function processesUsingTempDir(tmpDir: string): Promise<number[] | null> {
 /**
  * Ends the browser processes still using this rasterizer's temp folder: they get a short moment to exit by
  * themselves (which releases the profile cleanly), and what still runs after that is stopped by PID.
- * Returns true when any such process was found.
+ * Only processes with the folder on their command line that started after `createdAtMs` (when the folder was
+ * made) are stopped; never by name. A failed or timed-out read of the process list is tried again a few times,
+ * and anything that may still run afterwards is logged on stderr.
+ * Returns true when such processes were found or may still run.
  */
-async function stopBrowsersUsingTempDir(tmpDir: string): Promise<boolean> {
-  let left = await processesUsingTempDir(tmpDir);
-  if (!left?.length) return false;
-  await new Promise((r) => setTimeout(r, 1000));
-  left = await processesUsingTempDir(tmpDir);
-  for (const pid of left ?? []) {
-    try {
-      process.kill(pid, process.platform === 'win32' ? undefined : 'SIGKILL');
-    } catch {
-      // already gone
+export async function stopBrowsersUsingTempDir(
+  tmpDir: string,
+  createdAtMs: number,
+  deps: BrowserCleanupDeps = {},
+): Promise<boolean> {
+  const name = path.basename(tmpDir);
+  if (!TEMP_DIR_NAME_RE.test(name)) return false;
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const log = deps.log ?? ((m: string) => process.stderr.write(`[free2dcad-mcp] PNG preview cleanup: ${m}\n`));
+  const kill =
+    deps.kill ??
+    ((pid: number) => {
+      try {
+        process.kill(pid, process.platform === 'win32' ? undefined : 'SIGKILL');
+      } catch {
+        // already gone
+      }
+    });
+  const until = Date.now() + PROCESS_CLEANUP_BUDGET_MS;
+  const lookup = async () => {
+    const failures: string[] = [];
+    for (let attempt = 1; attempt <= PROCESS_LOOKUP_ATTEMPTS; attempt++) {
+      const { processes, error } = await processesUsingTempDir(tmpDir, deps);
+      if (processes) return { processes, failures };
+      failures.push(`attempt ${attempt}: ${error ?? 'no answer'}`);
+      if (attempt === PROCESS_LOOKUP_ATTEMPTS || Date.now() >= until) break;
+      await sleep(PROCESS_LOOKUP_RETRY_DELAY_MS);
     }
+    return { processes: null, failures };
+  };
+  const startedAfterFolder = (p: TempDirProcess) => p.startedAtMs !== null && p.startedAtMs >= createdAtMs - START_TIME_SLACK_MS;
+  const notStopped = new Set<number>();
+  const ownOnly = (list: TempDirProcess[]) =>
+    list.filter((p) => {
+      if (startedAfterFolder(p)) return true;
+      notStopped.add(p.pid);
+      return false;
+    });
+  const reportNotStopped = () => {
+    if (notStopped.size) {
+      log(
+        `not stopped (${name} is on their command line, but they started before the folder was made or at an unknown time): PID ${[...notStopped].join(', ')}.`,
+      );
+    }
+  };
+  const unreadable = (failures: string[], what: string) =>
+    log(`could not read the process list after ${failures.length} attempts (${failures.join('; ')}). ${what}`);
+
+  const first = await lookup();
+  if (!first.processes) {
+    unreadable(first.failures, `Browser processes using ${name} may still run.`);
+    return true;
   }
+  if (!ownOnly(first.processes).length) {
+    reportNotStopped();
+    return false;
+  }
+  await sleep(1000);
+  const second = await lookup();
+  if (!second.processes) {
+    unreadable(second.failures, `Browser processes using ${name} may still run.`);
+    return true;
+  }
+  const targets = ownOnly(second.processes).map((p) => p.pid);
+  for (const pid of targets) kill(pid);
+  reportNotStopped();
+  if (!targets.length) return true;
+
+  // Windows can list a stopped process for a moment while it ends (seen with six Edge processes under full test
+  // load), so the check is repeated, and what is still listed is stopped again, before anything is reported.
+  let left = targets;
+  for (let check = 1; check <= PROCESS_STOP_CHECKS; check++) {
+    await sleep(check === 1 ? 500 : 1000);
+    const after = await lookup();
+    if (!after.processes) {
+      unreadable(after.failures, `It could not check that PID ${left.join(', ')} using ${name} stopped.`);
+      return true;
+    }
+    left = after.processes.filter((p) => left.includes(p.pid) && startedAfterFolder(p)).map((p) => p.pid);
+    if (!left.length) return true;
+    if (check === PROCESS_STOP_CHECKS || Date.now() >= until) break;
+    for (const pid of left) kill(pid);
+  }
+  log(`still running after being stopped (using ${name}): PID ${left.join(', ')}.`);
   return true;
 }
 
@@ -459,6 +619,8 @@ export async function rasterizeSvgWithLocalBrowser(
 
   const w = Math.max(160, Math.min(2400, Math.round(width)));
   const h = Math.max(160, Math.min(2400, Math.round(height)));
+  // Start time of everything this call starts: only processes started after it are ever stopped.
+  const createdAtMs = Date.now();
   const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'free2dcad-png-'));
   const htmlPath = path.join(tmpDir, 'preview.html');
   const pngPath = path.join(tmpDir, 'preview.png');
@@ -531,7 +693,7 @@ export async function rasterizeSvgWithLocalBrowser(
     // The process list is only read when something may still run (a handover, or a folder still in use),
     // because that lookup takes one to several seconds on Windows.
     const stopped =
-      (browsersMayRemain || !(await removeTempDirQuickly(tmpDir))) && (await stopBrowsersUsingTempDir(tmpDir));
+      (browsersMayRemain || !(await removeTempDirQuickly(tmpDir))) && (await stopBrowsersUsingTempDir(tmpDir, createdAtMs));
     await removeTempDirReliably(tmpDir, stopped ? 30_000 : 10_000);
   }
 }
