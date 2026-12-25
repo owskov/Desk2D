@@ -188,10 +188,15 @@ export default {
         fs.mkdirSync(path.dirname(edited), { recursive: true });
         fs.writeFileSync(edited, pairs.flat().join('\n') + '\n');
         await openFile(edited);
+        // Each attach has its own XREF name (slup-S1, slup-S1_1), so each is its own block, as in DWG.
         const xs = await xrefs();
-        assert(xs.length === 2 && xs.every((x) => x.entities.length === 5 && x.entities.some((c) => c.type === 'circle' && c.layer === 'SLUP')),
-          `Both XREFs must show the circle added elsewhere, got ${xs.map((x) => x.entities.length)}`);
-        return `Both XREFs show ${xs[0].entities.length} objects (the added circle on SLUP)`;
+        const changed = xs.find((x) => x.name === 'slup-S1');
+        const other = xs.find((x) => x.name === 'slup-S1_1');
+        assert(xs.length === 2 && changed && other, `Expected the XREFs slup-S1 and slup-S1_1, got ${xs.map((x) => x.name)}`);
+        assert(changed.entities.length === 5 && changed.entities.some((c) => c.type === 'circle' && c.layer === 'SLUP'),
+          `The XREF of the changed block must show the circle added elsewhere, got ${changed.entities.map((c) => c.type)}`);
+        assert(other.entities.length === 4, `The other XREF keeps its own block, got ${other.entities.length}`);
+        return `slup-S1 shows ${changed.entities.length} objects (the added circle on SLUP); slup-S1_1 keeps ${other.entities.length}`;
       });
 
       await recordStep('A drawing without loss saves as DXF without a question', 'New; LINE 0,0 100,0; Ctrl+Shift+S > DXF > Save', 'No question without loss', async () => {
