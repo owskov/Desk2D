@@ -128,6 +128,7 @@ import {
   constraintKindName,
   dimensionTargetLabel,
   describeConstraint,
+  entityTypeName,
   paramLang,
   planMinimalAutoConstraints,
   paramMsg,
@@ -3777,14 +3778,58 @@ export function tryHandleV3CommandPoint(
             },
           };
         }
+        // After a rejected 2nd pick, leave PICK_OR_VALUE -> PICK so typing a value next cannot silently apply to only the 1st edge (K1).
+        const rejectedState: ActiveCommandState =
+          prevIds.length === 1 && state.mode === 'PICK_OR_VALUE'
+            ? {
+                ...state,
+                mode: 'PICK',
+                numbers: [],
+                options: [],
+                prompt: paramMsg('dcSecond', { cmd: state.name, label: constraintKindName(dcSpec.kind) }),
+              }
+            : state;
         if (!hit) {
+          const lockedHit = pickBestEntity(doc, pt, pickTol, (e) => isEntityVisible(e, doc) && isEntityLocked(e, doc));
+          if (lockedHit) {
+            return {
+              nextState: rejectedState,
+              logs: [paramMsg('dcPickLocked', { cmd: state.name, layer: lockedHit.layer })],
+            };
+          }
+          if (ellipseUnderCursor(doc, pt, pickTol)) {
+            return {
+              nextState: rejectedState,
+              logs: [paramMsg('gcEllipseClicked', { cmd: state.name })],
+            };
+          }
+          const otherHit = pickBestEntity(doc, pt, pickTol, (e) => isEntityVisible(e, doc) && !isEntityLocked(e, doc));
+          if (otherHit) {
+            return {
+              nextState: rejectedState,
+              logs: [paramMsg('dcPickUnsupported', { cmd: state.name, label: constraintKindName(dcSpec.kind), type: entityTypeName(otherHit.type) })],
+            };
+          }
+          const insideCircle =
+            dcSpec.allowTwo &&
+            doc.entities.some(
+              (e) =>
+                e.type === 'circle' &&
+                isEntityVisible(e, doc) &&
+                !isEntityLocked(e, doc) &&
+                Math.hypot(pt.x - e.center.x, pt.y - e.center.y) < e.radius,
+            );
+          if (insideCircle) {
+            return {
+              nextState: rejectedState,
+              logs: [paramMsg('dcPickCircleRim', { cmd: state.name })],
+            };
+          }
           return {
-            nextState: state,
+            nextState: rejectedState,
             logs: [
-              ellipseUnderCursor(doc, pt, pickTol)
-                ? paramMsg('gcEllipseClicked', { cmd: state.name })
-                : dcSpec.allowTwo
-                ? paramMsg('dcCompatible', { cmd: state.name, label: constraintKindName(dcSpec.kind) })
+              dcSpec.allowTwo
+                ? paramMsg(prevIds.length === 1 ? 'dcPickNothingSecond' : 'dcPickNothingFirst', { cmd: state.name })
                 : paramMsg('dcCircle', { cmd: state.name, label: constraintKindName(dcSpec.kind) }),
             ],
           };
@@ -3854,7 +3899,7 @@ export function tryHandleV3CommandPoint(
           const otherEdge = dcSpec.kind === 'angle' && hit.type === 'polyline' && firstClick &&
             closestPolylineEdgeIndices(hit, firstClick)?.[0] !== closestPolylineEdgeIndices(hit, pt)?.[0];
           if (prevIds[0] === hit.id && !otherEdge) {
-            return { nextState: state, logs: [paramMsg('dcOtherSecond', { cmd: state.name })] };
+            return { nextState: rejectedState, logs: [paramMsg('dcOtherSecond', { cmd: state.name })] };
           }
           const e1 = doc.entities.find((e) => e.id === prevIds[0]);
           if (!e1) return { nextState: null };
