@@ -158,9 +158,12 @@ import {
   isFeatureEnabled,
   isReservedDashLayerToken,
   dashCommandName,
+  closePolylineGap,
   formatJoinGapValue,
+  isJoinableEntity,
   joinEntities,
   measureNearestOpenGap,
+  measureSelfCloseGap,
   suggestClosestCommands,
   suggestJoinGapTolerance,
   Layer,
@@ -7798,6 +7801,21 @@ export const App: React.FC = () => {
           const joinOffer = res.outcome.joinGapRepair;
           const buildJoinGapActions = (offer: JoinGapRepairOffer, gapPoints: readonly Point2D[] | undefined): CommandOutcomeAction[] => {
             const unit = offer.unit || doc.settings.units || 'mm';
+            if (offer.kind === 'pickMore') {
+              return [
+                {
+                  label: trUi('Select objects', uiLang),
+                  tone: 'primary' as const,
+                  testId: 'outcome-join-pick-btn',
+                  onClick: () => {
+                    setCommandOutcome(null);
+                    setUxOverlay(withoutGapMarks);
+                    setSelectedIds(new Set());
+                    runCommandByNameRef.current?.('JOIN', false);
+                  },
+                },
+              ];
+            }
             if (gapPoints && gapPoints.length > 0) {
               const gapStr = formatJoinGapValue(offer.measuredGap, unit);
               const gapLabel = `${trUi('Gap', uiLang)} ${gapStr} ${unit}`;
@@ -7811,6 +7829,64 @@ export const App: React.FC = () => {
                 activeIndex: 0,
               });
             }
+            if (offer.kind === 'closePolyline' && offer.suggestedTol != null && offer.polylineId) {
+              const tol = offer.suggestedTol;
+              const gapStr = formatJoinGapValue(offer.measuredGap, unit);
+              const targetId = offer.polylineId;
+              return [
+                {
+                  label: trFmt('Close {v0} {v1} gap', { v0: gapStr, v1: unit }, uiLang),
+                  tone: 'primary' as const,
+                  testId: 'outcome-join-gap-btn',
+                  onClick: () => {
+                    let closedPolyId: string | null = null;
+                    commitDocChange(
+                      (d) => {
+                        const idx = d.entities.findIndex((e) => e.id === targetId);
+                        if (idx < 0) return d;
+                        const target = d.entities[idx];
+                        if (target.type !== 'polyline' || target.closed) return d;
+                        const updated = closePolylineGap(target, tol);
+                        if (!updated) return d;
+                        closedPolyId = updated.id;
+                        const nextEntities = d.entities.slice();
+                        nextEntities[idx] = updated;
+                        return pruneOrphanedConstraints({ ...d, entities: nextEntities });
+                      },
+                      true,
+                      {
+                        undoLabel: `Close gap (${gapStr} ${unit})`,
+                        onOutcome: (applied, rejected, finalDoc) => {
+                          if (!applied || rejected) return;
+                          setUxOverlay(withoutGapMarks);
+                          if (!closedPolyId) return;
+                          setSelectedIds(new Set([closedPolyId]));
+                          const summary = `Closed 1 polyline (${gapStr} ${unit} gap).`;
+                          appendLogs([`JOIN: ${summary}`]);
+                          const latestTab = tabsRef.current.find((t) => t.tabId === currentTab.tabId);
+                          const depthNow = latestTab
+                            ? latestTab.beditSession
+                              ? latestTab.beditSession.undoStack.length
+                              : latestTab.undoStack.length
+                            : undefined;
+                          publishOutcome(
+                            {
+                              cmd: 'JOIN',
+                              summary,
+                              tone: 'success',
+                              scopeLabel: 'Selection',
+                              changedIds: [closedPolyId],
+                              undoDepth: depthNow,
+                            },
+                            finalDoc ?? doc,
+                          );
+                        },
+                      },
+                    );
+                  },
+                },
+              ];
+            }
             if (offer.suggestedTol != null) {
               const tol = offer.suggestedTol;
               const tolStr = formatJoinGapValue(tol, unit);
@@ -7822,17 +7898,22 @@ export const App: React.FC = () => {
                   onClick: () => {
                     const idSet = new Set(offer.entityIds);
                     let joinedCount = 0;
+                    let closedCount = 0;
+                    let openCount = 0;
                     let consumedCount = 0;
                     let unjoinedCount = 0;
                     let joinedIds: string[] = [];
                     let remainingGap: ReturnType<typeof measureNearestOpenGap> = null;
+                    let remainingSelfGap: ReturnType<typeof measureSelfCloseGap> = null;
                     let remainingIds: string[] = [];
                     commitDocChange(
                       (d) => {
-                        const live = d.entities.filter((e) => idSet.has(e.id));
+                        const live = d.entities.filter((e) => idSet.has(e.id) && isJoinableEntity(e));
                         const { joined, consumedIds } = joinEntities(live, tol * (1 + 1e-6));
                         if (joined.length === 0) return d;
                         joinedCount = joined.length;
+                        closedCount = joined.filter((e) => e.closed).length;
+                        openCount = joinedCount - closedCount;
                         consumedCount = consumedIds.size;
                         joinedIds = joined.map((e) => e.id);
                         const unjoined = live.filter((e) => !consumedIds.has(e.id));
@@ -7842,6 +7923,7 @@ export const App: React.FC = () => {
                           remainingGap = measureNearestOpenGap(pool, tol);
                           remainingIds = pool.map((e) => e.id);
                         }
+                        remainingSelfGap = measureSelfCloseGap(joined, 1e-3);
                         return pruneOrphanedConstraints({
                           ...d,
                           entities: [...d.entities.filter((e) => !consumedIds.has(e.id)), ...joined],
@@ -7858,15 +7940,42 @@ export const App: React.FC = () => {
                             return;
                           }
                           setSelectedIds(new Set(joinedIds));
+                          const shapeDesc =
+                            openCount === 0
+                              ? `${joinedCount} ${joinedCount === 1 ? 'closed polyline' : 'closed polylines'}`
+                              : closedCount === 0
+                                ? `${joinedCount} ${joinedCount === 1 ? 'open polyline' : 'open polylines'}`
+                                : `${joinedCount} polylines (${closedCount} closed, ${openCount} open)`;
+                          const baseJoined = `Joined ${consumedCount} objects into ${shapeDesc} using ${tolStr} ${unit} gap tolerance`;
                           let summary: string;
                           let nextActions: CommandOutcomeAction[] | undefined;
                           let nextGapPoints: Point2D[] | undefined;
-                          if (unjoinedCount > 0 && remainingGap) {
+                          const useSelf = Boolean(
+                            remainingSelfGap && (!remainingGap || remainingSelfGap.minGap < remainingGap.minGap),
+                          );
+                          if (useSelf && remainingSelfGap) {
+                            const selfGapStr = formatJoinGapValue(remainingSelfGap.minGap, unit);
+                            const parts = [`${selfGapStr} ${unit} gap prevents closing`];
+                            if (unjoinedCount > 0) parts.push(`${unjoinedCount} not joined`);
+                            summary = `${baseJoined} (${parts.join('; ')}).`;
+                            appendLogs([`JOIN: ${summary}`]);
+                            nextGapPoints = remainingSelfGap.points;
+                            const nextOffer: JoinGapRepairOffer = {
+                              kind: 'closePolyline',
+                              entityIds: [remainingSelfGap.entityId],
+                              polylineId: remainingSelfGap.entityId,
+                              measuredGap: remainingSelfGap.minGap,
+                              suggestedTol: suggestJoinGapTolerance(remainingSelfGap.minGap, unit),
+                              unit,
+                            };
+                            nextActions = buildJoinGapActions(nextOffer, remainingSelfGap.points);
+                          } else if (unjoinedCount > 0 && remainingGap) {
                             const remGapStr = formatJoinGapValue(remainingGap.minGap, unit);
-                            summary = `Joined ${consumedCount} objects into ${joinedCount} ${joinedCount === 1 ? 'polyline' : 'polylines'} using ${tolStr} ${unit} gap tolerance (${unjoinedCount} not joined; next gap: ${remGapStr} ${unit}).`;
-                            appendLogs([`JOIN: Joined ${consumedCount} objects into ${joinedCount} ${joinedCount === 1 ? 'polyline' : 'polylines'} using ${tolStr} ${unit} gap tolerance (${unjoinedCount} not joined; next gap: ${remGapStr} ${unit}).`]);
+                            summary = `${baseJoined} (${unjoinedCount} not joined; next gap: ${remGapStr} ${unit}).`;
+                            appendLogs([`JOIN: ${summary}`]);
                             nextGapPoints = remainingGap.points;
                             const nextOffer: JoinGapRepairOffer = {
+                              kind: 'join',
                               entityIds: remainingIds,
                               measuredGap: remainingGap.minGap,
                               suggestedTol: suggestJoinGapTolerance(remainingGap.minGap, unit),
@@ -7875,12 +7984,12 @@ export const App: React.FC = () => {
                             nextActions = buildJoinGapActions(nextOffer, remainingGap.points);
                           } else if (unjoinedCount > 0) {
                             setUxOverlay(withoutGapMarks);
-                            summary = `Joined ${consumedCount} objects into ${joinedCount} ${joinedCount === 1 ? 'polyline' : 'polylines'} using ${tolStr} ${unit} gap tolerance (${unjoinedCount} not joined).`;
-                            appendLogs([`JOIN: Joined ${consumedCount} objects into ${joinedCount} ${joinedCount === 1 ? 'polyline' : 'polylines'} using ${tolStr} ${unit} gap tolerance (${unjoinedCount} not joined).`]);
+                            summary = `${baseJoined} (${unjoinedCount} not joined).`;
+                            appendLogs([`JOIN: ${summary}`]);
                           } else {
                             setUxOverlay(withoutGapMarks);
-                            summary = `Joined ${consumedCount} objects into ${joinedCount} ${joinedCount === 1 ? 'polyline' : 'polylines'} using ${tolStr} ${unit} gap tolerance.`;
-                            appendLogs([`JOIN: Joined ${consumedCount} objects into ${joinedCount} ${joinedCount === 1 ? 'polyline' : 'polylines'} using ${tolStr} ${unit} gap tolerance.`]);
+                            summary = `${baseJoined}.`;
+                            appendLogs([`JOIN: ${summary}`]);
                           }
                           const latestTab = tabsRef.current.find((t) => t.tabId === currentTab.tabId);
                           const depthNow = latestTab

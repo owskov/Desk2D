@@ -250,7 +250,7 @@ describe('Smart Dimension references and preservation', () => {
     const rows = dims(full).filter(d=>d.linearDir==='horizontal').sort((a,b)=>b.textPos.y-a.textPos.y);
     expect(rows.map(d=>d.p2.x-d.p1.x)).toEqual(strategy==='chain'?[20,120,160]:[20,140,160]);
     expect(rows[2].textPos.y).toBeLessThan(rows[1].textPos.y);
-    expect(full.entities.filter(e=>e.type==='line' && e.layer==='CENTER')).toHaveLength(10);
+    expect(full.entities.filter(e=>e.type==='line' && e.layer==='CENTER')).toHaveLength(0);
     expect(partial.entities).toEqual(before);
     expect(startSmartDim(full,new Set()).nextState).toBeNull();
     expect(dimension(parseDxf(writeDxf(full)),auto).added).toBe(0);
@@ -273,22 +273,14 @@ describe('Smart Dimension references and preservation', () => {
     expect(full.entities).toContain(manual);
     expect(dims(full).find(d=>d.dimType==='diameter')?.textOverride).toBe('4x <>');
   });
-  it('keeps the outer dimensions visible when the partial selection warning wraps', () => {
+  it('never auto-zooms on partial selection preview', () => {
     const doc = raw([outline, ...four]);
     const ids = new Set(doc.entities.slice(0, 3).map(e => e.id));
     const preview = startSmartDim(doc, ids);
     expect(preview.nextState?.prompt).toMatch(/partly selected/i);
-    const fit = preview.zoomAction;
-    if (!fit || typeof fit === 'string' || !('window' in fit)) throw Error('Expected a fit window');
-    const [min, max] = fit.window;
-    // At 1280 x 720 the dock gains a row after fitting. The canvas keeps its top anchor.
-    const height = 452;
-    const zoom = Math.min(956 / (max.x - min.x), height / (max.y - min.y)) * 0.92;
-    const screenY = (y: number) => height / 2 + ((min.y + max.y) / 2 - y) * zoom;
-    expect(screenY(-37)).toBeLessThanOrEqual(height - 26);
-    expect(screenY(90)).toBeGreaterThanOrEqual(44);
+    expect(preview.zoomAction).toBeUndefined();
   });
-  it('fits a partial ISO-25 plate from a blank drawing after Done wraps the input', () => {
+  it('preserves the active ISO-25 text height and never auto-zooms from a blank drawing', () => {
     const doc = createBlankDocument('Plate', 'mm');
     doc.entities.push({
       ...makeBaseProps(doc), type: 'polyline', closed: true,
@@ -301,38 +293,16 @@ describe('Smart Dimension references and preservation', () => {
     const ids = new Set([0, 1, 3].map(i => doc.entities[i].id));
     const preview = startSmartDim(doc, ids);
     expect(preview.nextState?.prompt).toMatch(/partly selected/i);
-    expect(preview.nextState?.previewDimStyles?.dimStyle.textHeight).toBe(3.5);
-    const fit = preview.zoomAction;
-    if (!fit || typeof fit === 'string' || !('window' in fit)) throw Error('Expected a fit window');
-    const [min, max] = fit.window;
-    // The camera fits before the command input moves to a second row, keeping the top fixed.
-    const zoom = Math.min(956 / (max.x - min.x), 452 / (max.y - min.y)) * 0.92;
-    const screenY = (y: number) => 452 / 2 + ((min.y + max.y) / 2 - y) * zoom;
-    expect(956 / 2 + (-39 - (min.x + max.x) / 2) * zoom).toBeGreaterThanOrEqual(0);
-    expect(screenY(90)).toBeGreaterThanOrEqual(44);
-    expect(screenY(-37)).toBeLessThanOrEqual(426.359375);
+    expect(preview.nextState?.previewDimStyles?.dimStyle.textHeight).toBe(10);
+    expect(preview.zoomAction).toBeUndefined();
   });
-  it.each(['preview','apply'])('frames existing dimensions on the reopened part during %s without fitting a remote part', phase => {
+  it.each(['preview','apply'])('never auto-zooms during %s on a reopened part', phase => {
     const doc = raw([outline,...four]);
     const partial = applySelection(doc,doc.entities.slice(0,3).map(e=>e.id));
     const reopened = parseDxf(writeDxf(partial));
-    const existing = dims(reopened);
-    const total = existing.find(d=>Math.abs(d.p2.x-d.p1.x)===160)!;
-    const distant = {...total,id:'other',p1:{x:0,y:-800},p2:{x:160,y:-800},textPos:{x:80,y:-900}};
-    reopened.entities.push(distant,{...total,id:'hidden',textPos:{x:80,y:-600},visible:false});
     const preview = startSmartDim(reopened,new Set());
     const result = phase==='preview' ? preview : smartDimInput(preview.nextState!,'APPLY',reopened);
-    const zoom = result.zoomAction;
-    if (!zoom || typeof zoom==='string' || !('window' in zoom)) throw Error('Expected a fit window');
-    const [min,max] = zoom.window;
-    for (const d of existing) {
-      const box = entityBBox(d,reopened);
-      expect(min.y).toBeLessThanOrEqual(box.minY);
-      expect(min.x).toBeLessThanOrEqual(box.minX);
-      expect(max.y).toBeGreaterThanOrEqual(box.maxY);
-      expect(max.x).toBeGreaterThanOrEqual(box.maxX);
-    }
-    expect(min.y).toBeGreaterThan(-100);
+    expect(result.zoomAction).toBeUndefined();
   });
   it('preserves an edited or reopened callout and offers a visible remedy', () => {
     const doc = raw([outline,...four]);
@@ -366,12 +336,13 @@ describe('Smart Dimension references and preservation', () => {
     expect(r.warnings.join(' ')).not.toMatch(/partly selected/i);
     expect(r.warnings.join(' ')).toMatch(/overlap|duplicate/i);
     const preview = startSmartDim(doc,selection).nextState!;
-    expect(preview.prompt).toContain('7 dimensions · 10 centre lines');
+    expect(preview.prompt).toContain('7 dimensions');
+    expect(preview.prompt).not.toContain('centre line');
     const applied = smartDimInput(preview,'APPLY',doc);
     expect(applied.pushUndo).toBe(true);
     const after = applied.docPatch!(doc);
-    expect(after.entities).toHaveLength(doc.entities.length+17);
-    expect(dimension(after,{...auto,selection}).doc).toBe(after);
+    expect(after.entities).toHaveLength(doc.entities.length+7);
+    expect(dimension(after,{...auto,selection,centerMarks:false,symmetryAxes:false}).doc).toBe(after);
     expect(startSmartDim(after,selection).logs?.join(' ')).toMatch(/nothing added/i);
   });
   it('handles Pick part and Done after clicks on the visible outline and four holes', () => {
@@ -382,7 +353,8 @@ describe('Smart Dimension references and preservation', () => {
     }
     expect(pick.entityIds).toHaveLength(5);
     const preview = handleCommandInput(pick,'DONE',doc,null,0.1).nextState!;
-    expect(preview.prompt).toContain('7 dimensions · 10 centre lines');
+    expect(preview.prompt).toContain('7 dimensions');
+    expect(preview.prompt).not.toContain('centre line');
     expect(preview.prompt).not.toMatch(/partly selected/i);
   });
   it('gives real omissions priority over the duplicate warning in the preview', () => {
@@ -390,7 +362,7 @@ describe('Smart Dimension references and preservation', () => {
     const selection = new Set(doc.entities.slice(0,3).map(e=>e.id));
     const preview = startSmartDim(doc,selection).nextState!;
     expect(preview.prompt).toContain('2 holes omitted');
-    expect(preview.prompt).toContain('4 centre lines');
+    expect(preview.prompt).not.toContain('centre line');
   });
   it('recognises an unpicked copy of a circular blank but not a larger outline', () => {
     const doc = raw([circle(0,0,60),circle(-40,0),circle(40,0),circle(0,0,60)]);
@@ -511,7 +483,10 @@ describe('Smart Dimension references and preservation', () => {
       const doc = raw([circle(0,0,60),circle(-40,0),...slot]);
       const r = dimension(doc,auto);
       expect(r.added).toBe(2);
-      expect(startSmartDim(doc,new Set()).nextState?.prompt).toMatch(/warnings/i);
+      // Without a selection, SMARTDIM asks the user to pick instead of warning prematurely;
+      // once the user selects the flange and slot, the preview reports the warnings.
+      expect(startSmartDim(doc,new Set()).nextState?.mode).toBe('SELECT');
+      expect(startSmartDim(doc,new Set(doc.entities.map(e=>e.id))).nextState?.prompt).toMatch(/warnings/i);
     }
   });
   it('respects existing outer radius and unselected block spans', () => {
@@ -583,13 +558,14 @@ describe('Smart Dimension references and preservation', () => {
       expect(r.warnings.join(' ')).not.toMatch(/partly selected/i);
     }
   });
-  it.each([false,true])('previews the complete planned style with an existing dimension: %s', existing => {
+  it.each([false,true])('previews the complete active style with an existing dimension: %s', existing => {
     const doc = raw([...rectangle(2,1),circle(.4,.5,.125)],1);
     doc.dimStyle = {...doc.dimStyle,arrowSize:0.9,extOffset:0.12,extExtend:0.23};
     if(existing) doc.entities.push({...makeBaseProps(doc),type:'dimension',dimType:'linear',p1:{x:5,y:5},p2:{x:6,y:5},textPos:{x:5,y:6}});
     const preview = startSmartDim(doc,new Set()).nextState!;
-    const applied = dimension(doc,auto);
-    const expected = dims(applied.doc).slice(-applied.added).map(d=>computeDimensionGeometry(d,applied.doc));
+    const appliedDoc = smartDimInput(preview,'APPLY',doc).docPatch!(doc);
+    const addedCount = appliedDoc.entities.length - doc.entities.length;
+    const expected = dims(appliedDoc).slice(-addedCount).map(d=>computeDimensionGeometry(d,appliedDoc));
     const rendering = {...doc,...preview.previewDimStyles};
     expect(preview.pendingEntities!.flatMap(d=>d.type==='dimension'?[computeDimensionGeometry(d,rendering)]:[])).toEqual(expected);
   });

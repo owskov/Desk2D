@@ -8289,6 +8289,81 @@ export interface NearestOpenGap {
   entityIds: [string, string];
 }
 
+export interface SelfCloseGap {
+  entityId: string;
+  minGap: number;
+  points: [Point2D, Point2D];
+}
+
+/** True for open curve types that JOIN can connect (lines, arcs, open polylines with >= 2 vertices). */
+export function isJoinableEntity(e: CadEntity): boolean {
+  if (e.type === 'line' || e.type === 'arc') return true;
+  if (e.type === 'polyline' && !e.closed && e.vertices.length >= 2) return true;
+  return false;
+}
+
+/**
+ * Find the smallest self-closing gap (> `baseTol`) on an open polyline that already forms a near-closed contour
+ * (>= 3 segments, or >= 2 segments with at least one arc bulge) where the end-to-end opening is small relative
+ * to its perimeter (<= 25%). Keeps open L-shapes and straight segments from being misreported as gaps.
+ */
+export function measureSelfCloseGap(
+  entities: readonly CadEntity[],
+  baseTol = 1e-3,
+): SelfCloseGap | null {
+  let best: SelfCloseGap | null = null;
+  for (const e of entities) {
+    if (e.type !== 'polyline' || e.closed) continue;
+    const verts = e.vertices;
+    const hasArc = verts.length >= 3 && verts.slice(0, -1).some((v) => Math.abs(v.bulge ?? 0) > 1e-6);
+    if (verts.length < 4 && !hasArc) continue;
+    const start = verts[0];
+    const end = verts[verts.length - 1];
+    const gap = dist(start, end);
+    if (!(gap > baseTol)) continue;
+    let perimeter = 0;
+    for (let i = 0; i < verts.length - 1; i++) {
+      perimeter += dist(verts[i], verts[i + 1]);
+    }
+    if (!(perimeter > baseTol) || gap > perimeter * 0.25) continue;
+    if (!best || gap < best.minGap) {
+      best = {
+        entityId: e.id,
+        minGap: gap,
+        points: [
+          { x: start.x, y: start.y },
+          { x: end.x, y: end.y },
+        ],
+      };
+    }
+  }
+  return best;
+}
+
+/**
+ * Close an open polyline whose start and end points lie within `tol`. Drops the duplicate closing vertex
+ * when the remaining vertices still form a valid closed contour (matching `joinEntities` closure semantics).
+ */
+export function closePolylineGap(poly: PolylineEntity, tol: number): PolylineEntity | null {
+  if (poly.closed || poly.vertices.length < 3) return null;
+  const start = poly.vertices[0];
+  const end = poly.vertices[poly.vertices.length - 1];
+  const gap = dist(start, end);
+  if (gap > tol * (1 + 1e-6)) return null;
+  const trimmed = poly.vertices.slice(0, -1);
+  const canDropLast =
+    trimmed.length >= 3 ||
+    (trimmed.length === 2 && trimmed.some((v) => Math.abs(v.bulge ?? 0) > 1e-6));
+  const vertices = (canDropLast ? trimmed : poly.vertices).map((v) =>
+    v.bulge ? { x: v.x, y: v.y, bulge: v.bulge } : { x: v.x, y: v.y },
+  );
+  return {
+    ...poly,
+    vertices,
+    closed: true,
+  };
+}
+
 function unitMmFactor(units: CadDocument['settings']['units'] | undefined): number {
   switch (units) {
     case 'in':

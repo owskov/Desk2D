@@ -22,15 +22,15 @@ describe('JOIN result in English (#297)', () => {
     return startCommand('JOIN', doc, new Set(doc.entities.map((e) => e.id)));
   };
 
-  it('writes "1 polyline" and "2 polylines" instead of "polyline(s)"', () => {
+  it('writes "1 open polyline" and "2 open polylines" instead of "polyline(s)"', () => {
     const one = join([[0, 0, 10, 0], [10, 0, 10, 10]]);
-    expect(one.logs).toEqual(['JOIN: Merged 2 objects into 1 polyline.']);
-    expect(one.outcome?.summary).toBe('Merged 2 objects into 1 polyline.');
+    expect(one.logs).toEqual(['JOIN: Merged 2 objects into 1 open polyline.']);
+    expect(one.outcome?.summary).toBe('Merged 2 objects into 1 open polyline.');
     const two = join([[0, 0, 10, 0], [10, 0, 10, 10], [50, 0, 60, 0], [60, 0, 60, 10]]);
-    expect(two.logs).toEqual(['JOIN: Merged 4 objects into 2 polylines.']);
-    expect(two.outcome?.summary).toBe('Merged 4 objects into 2 polylines.');
-    expect(commandHistoryLine(two.logs![0], 'da')).toBe('JOIN: Samlede 4 objekter til 2 polylinjer.');
-    expect(commandHistoryLine(one.outcome!.summary, 'de')).toBe('2 Objekte zu 1 Polylinie verbunden.');
+    expect(two.logs).toEqual(['JOIN: Merged 4 objects into 2 open polylines.']);
+    expect(two.outcome?.summary).toBe('Merged 4 objects into 2 open polylines.');
+    expect(commandHistoryLine(two.logs![0], 'da')).toBe('JOIN: Samlede 4 objekter til 2 åbne polylinjer.');
+    expect(commandHistoryLine(one.outcome!.summary, 'de')).toBe('2 Objekte zu 1 offenen Polylinie verbunden.');
   });
 });
 

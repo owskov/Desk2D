@@ -47,6 +47,10 @@ export interface AutoDimensionOptions {
 export interface AutoDimensionResult {
   partialSelection?: boolean;
   canReselect?: boolean;
+  /** True when the user passed a selection containing no measurable geometry while the drawing has measurable parts. */
+  noMeasurableSelection?: boolean;
+  /** True when running on the whole drawing (no selection) encountered extra/inner/open contours or loose details. */
+  ambiguousWholeDrawing?: boolean;
   partBounds?: BBox;
   sheetFeatures?: {
     geometry: CadEntity[];
@@ -267,7 +271,9 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
     if (smart && e.type !== 'circle' && e.type !== 'insert') profile = profile ? bboxUnion(profile, b) : b;
   }
   if (!bbox) {
-    if (options.selection && doc.entities.some(measurable)) return empty('Select the part outline and its holes.', true);
+    if (options.selection && doc.entities.some(measurable)) {
+      return { ...empty('Select the part outline and its holes.', true), noMeasurableSelection: true };
+    }
     return empty(smart ? 'Draw or open a part first. Make sure its layers are visible and printable.' :
       'No visible geometry (lines, polylines, circles, arcs) to dimension.');
   }
@@ -345,6 +351,7 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
     }
   }
   let skipLinear = false;
+  let ambiguousWholeDrawing = false;
   if (smart && profile && (circles.length || options.overall !== false || options.holePositions !== false)) {
     const shape = inspectProfile(doc, geometry, bbox, tol, circles, !!circularBlank);
     if (shape.disconnected) return empty('Separate outlines or gaps. Select one part or extend the edges to meet at the corners.', true);
@@ -355,6 +362,9 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
       if (!circles.length || options.replaceExisting) return empty(message);
       warn(message);
       skipLinear = true;
+    }
+    if (!options.selection && (shape.inner > 0 || shape.open || shape.details)) {
+      ambiguousWholeDrawing = true;
     }
     if (shape.inner) warn(`${shape.inner} internal or disconnected contour${shape.inner === 1 ? ' was' : 's were'} not dimensioned. Check the outline.`);
     if (shape.duplicates) warn('Duplicate or overlapping edges counted once. Check them with OVERKILL.');
@@ -396,7 +406,8 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
       : null;
   const currentHeight = dimStyle.textHeight * (dimStyle.scale > 0 ? dimStyle.scale : 1);
   const readable = currentHeight >= size / (circularBlank ? 36 : 100) && currentHeight <= size / 25;
-  if (wantedHeight !== null || !readable) {
+  // Interactive SMARTDIM always follows the active dimension style and drawing scale (never shrinks to mini-text).
+  if (wantedHeight !== null || (!options.interactive && !readable)) {
     let nextHeight = wantedHeight ?? fitTextHeight(size);
     if (circularBlank && wantedHeight === null) nextHeight = Math.max(nextHeight, size / 34);
     if (wantedHeight === null) {
@@ -483,6 +494,7 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
   const push = (dim: Omit<DimensionEntity, keyof ReturnType<typeof makeBaseProps>>): void => {
     const candidate = { ...makeBaseProps(baseDoc), layer: layerName, ...dim } as DimensionEntity;
     if (separateStyle) candidate.styleName = dimStyle.name;
+    else if (options.interactive && dimStyle.name) candidate.styleName = dimStyle.name;
     const axis = candidate.linearDir === 'vertical' ? 'y' : 'x';
     const sameSpan = smart && candidate.dimType === 'linear' && existing[axis].some(d =>
         Math.abs(Math.min(d.p1[axis], d.p2[axis]) - candidate.p1[axis]) <= tol &&
@@ -769,6 +781,7 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
   return {
     quality,
     ...(options.interactive && { fitBounds }),
+    ...(ambiguousWholeDrawing && { ambiguousWholeDrawing: true }),
     partialSelection: partial,
     addedHoleCounts,
     partBounds: bbox,

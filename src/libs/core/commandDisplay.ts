@@ -822,6 +822,7 @@ const UNDO_LABEL_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: RegExp
   [/^Purge \((\d+) unused\)$/, 'Purge ({count} unused)', ['count']],
   [/^Join \((\d+) → (\d+)\)$/, 'Join ({from} → {to})', ['from', 'to']],
   [/^Join \(tol\. (\S+) (\S+)\)$/, 'Join (tol. {tol} {unit})', ['tol', 'unit']],
+  [/^Close gap \((\S+) (\S+)\)$/, 'Close gap ({gap} {unit})', ['gap', 'unit']],
   [/^Smart Dimension$/, 'Smart Dimension', []],
   [/^Flatten \((\d+)\)$/, 'Flatten ({count})', ['count']],
   [/^Burst \((\d+) blocks?\)$/, (m) => (m[1] === '1' ? 'Burst (1 block)' : 'Burst ({count} blocks)'), ['count']],
@@ -874,6 +875,150 @@ function languageSwitchedHistoryLine(line: string, lang: AppLanguage): string | 
     { language: trUi(m[1], lang, 'tekstfejl') }, lang, 'tekstfejl');
 }
 
+function translateJoinDetailPart(part: string, lang: AppLanguage): string | null {
+  let m: RegExpExecArray | null;
+  if ((m = /^nearest gap: ([0-9.]+) (\S+)$/.exec(part))) {
+    return trFmt('nearest gap: {gap} {unit}', { gap: m[1], unit: m[2] }, lang);
+  }
+  if ((m = /^next gap: ([0-9.]+) (\S+)$/.exec(part))) {
+    return trFmt('next gap: {gap} {unit}', { gap: m[1], unit: m[2] }, lang);
+  }
+  if ((m = /^([0-9.]+) (\S+) gap prevents closing$/.exec(part))) {
+    return trFmt('{gap} {unit} gap prevents closing', { gap: m[1], unit: m[2] }, lang);
+  }
+  if ((m = /^(\d+) not joined \(([0-9.]+) (\S+) gap\)$/.exec(part))) {
+    return trFmt(
+      m[1] === '1' ? '1 not joined ({gap} {unit} gap)' : '{unjoined} not joined ({gap} {unit} gap)',
+      { unjoined: m[1], gap: m[2], unit: m[3] },
+      lang,
+    );
+  }
+  if ((m = /^(\d+) not joined$/.exec(part))) {
+    return trFmt(m[1] === '1' ? '1 not joined' : '{unjoined} not joined', { unjoined: m[1] }, lang);
+  }
+  if ((m = /^(\d+) circles? cannot be joined$/.exec(part))) {
+    return trFmt(
+      m[1] === '1' ? '1 circle cannot be joined' : '{count} circles cannot be joined',
+      { count: m[1] },
+      lang,
+    );
+  }
+  if ((m = /^(\d+) objects? cannot be joined$/.exec(part))) {
+    return trFmt(
+      m[1] === '1' ? '1 object cannot be joined' : '{count} objects cannot be joined',
+      { count: m[1] },
+      lang,
+    );
+  }
+  return null;
+}
+
+function translateJoinMainClause(main: string, lang: AppLanguage): string | null {
+  let m: RegExpExecArray | null;
+  if ((m = /^Merged (\d+) objects into (\d+) (closed|open) polylines?$/.exec(main))) {
+    const plural = m[2] === '1' ? `1 ${m[3]} polyline` : `{polylines} ${m[3]} polylines`;
+    return trFmt(`Merged {count} objects into ${plural}`, { count: m[1], polylines: m[2] }, lang);
+  }
+  if ((m = /^Merged (\d+) objects into (\d+) polylines \((\d+) closed, (\d+) open\)$/.exec(main))) {
+    return trFmt(
+      'Merged {count} objects into {polylines} polylines ({closed} closed, {open} open)',
+      { count: m[1], polylines: m[2], closed: m[3], open: m[4] },
+      lang,
+    );
+  }
+  if ((m = /^Merged (\d+) objects into (\d+) (lines?|arcs?|objects?)$/.exec(main))) {
+    const kind = m[3].replace(/s$/, '');
+    const key = `Merged {count} objects into ${m[2] === '1' ? `1 ${kind}` : `{out} ${kind}s`}.`;
+    const tr = trFmt(key, { count: m[1], out: m[2] }, lang);
+    return tr.endsWith('.') ? tr.slice(0, -1) : tr;
+  }
+  if ((m = /^Joined (\d+) objects into (\d+) (closed|open) polylines? using ([0-9.]+) (\S+) gap tolerance$/.exec(main))) {
+    const plural = m[2] === '1' ? `1 ${m[3]} polyline` : `{polylines} ${m[3]} polylines`;
+    return trFmt(
+      `Joined {count} objects into ${plural} using {tol} {unit} gap tolerance`,
+      { count: m[1], polylines: m[2], tol: m[4], unit: m[5] },
+      lang,
+    );
+  }
+  if ((m = /^Joined (\d+) objects into (\d+) polylines \((\d+) closed, (\d+) open\) using ([0-9.]+) (\S+) gap tolerance$/.exec(main))) {
+    return trFmt(
+      'Joined {count} objects into {polylines} polylines ({closed} closed, {open} open) using {tol} {unit} gap tolerance',
+      { count: m[1], polylines: m[2], closed: m[3], open: m[4], tol: m[5], unit: m[6] },
+      lang,
+    );
+  }
+  if ((m = /^Closed 1 polyline \(([0-9.]+) (\S+) gap\)$/.exec(main))) {
+    return trFmt('Closed 1 polyline ({gap} {unit} gap)', { gap: m[1], unit: m[2] }, lang);
+  }
+  if ((m = /^Open contour has a ([0-9.]+) (\S+) gap$/.exec(main))) {
+    return trFmt('Open contour has a {gap} {unit} gap', { gap: m[1], unit: m[2] }, lang);
+  }
+  if (main === 'No touching endpoints found') {
+    return trUi('No touching endpoints found', lang);
+  }
+  if (main === 'No touching endpoints found among selected objects') {
+    const tr = trUi('No touching endpoints found among selected objects.', lang);
+    return tr.endsWith('.') ? tr.slice(0, -1) : tr;
+  }
+  if (
+    main === 'Circles cannot be joined — select open lines, arcs, or open polylines' ||
+    main === 'Selected objects cannot be joined — select open lines, arcs, or open polylines' ||
+    main === 'Only 1 open object selected — select at least 2 open objects'
+  ) {
+    return trUi(main, lang);
+  }
+  if ((m = /^Only 1 open object selected \((.+)\) — select at least 2 open objects$/.exec(main))) {
+    const parts = m[1].split('; ').map((p) => translateJoinDetailPart(p, lang));
+    if (parts.some((p) => p === null)) return null;
+    return trFmt('Only 1 open object selected ({details}) — select at least 2 open objects', { details: parts.join('; ') }, lang);
+  }
+  return null;
+}
+
+/** Find the index of the `" ("` that opens the balanced trailing `(...)` group at the end of `text`. */
+function findTrailingParenOpen(text: string): number {
+  if (!text.endsWith(')')) return -1;
+  let depth = 0;
+  for (let i = text.length - 1; i >= 0; i--) {
+    const ch = text[i];
+    if (ch === ')') depth++;
+    else if (ch === '(') {
+      depth--;
+      if (depth === 0) return i > 0 && text[i - 1] === ' ' ? i - 1 : -1;
+    }
+  }
+  return -1;
+}
+
+/** Modular JOIN result-line translator (handles open/closed status, real gaps, and separate non-joinable counts). */
+function translateJoinHistoryLine(line: string, lang: AppLanguage): string | null {
+  const hasPrefix = line.startsWith('JOIN: ');
+  const body = hasPrefix ? line.slice('JOIN: '.length) : line;
+  if (!body.endsWith('.')) return null;
+  const withoutDot = body.slice(0, -1);
+
+  // Try full main clause directly first (covers lines whose own clause ends with "(1 closed, 1 open)" or "(0.4 mm gap)").
+  const directMain = translateJoinMainClause(withoutDot, lang);
+  if (directMain !== null) {
+    return `${hasPrefix ? 'JOIN: ' : ''}${directMain}.`;
+  }
+
+  // Otherwise split trailing " (<details>)" (handling nested parens like "1 not joined (0.4 mm gap)").
+  const openIdx = findTrailingParenOpen(withoutDot);
+  if (openIdx > 0) {
+    const mainCandidate = withoutDot.slice(0, openIdx);
+    const detailRaw = withoutDot.slice(openIdx + 2, -1);
+    const mainTr = translateJoinMainClause(mainCandidate, lang);
+    if (mainTr !== null) {
+      const parts = detailRaw.split('; ').map((p) => translateJoinDetailPart(p, lang));
+      if (parts.every((p) => p !== null)) {
+        return `${hasPrefix ? 'JOIN: ' : ''}${mainTr} (${parts.join('; ')}).`;
+      }
+    }
+  }
+  return null;
+}
+
 // Translate only known application messages. Never substitute words in user commands or filenames.
 export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (lang === 'en') return line;
@@ -906,6 +1051,8 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (placement) return placement;
   const catalog = catalogHistoryLine(line, lang);
   if (catalog !== null) return catalog;
+  const joinLine = translateJoinHistoryLine(line, lang);
+  if (joinLine !== null) return joinLine;
   const purge = purgeHistoryLine(line, lang);
   if (purge) return purge;
   const smartDim = smartDimHistoryLine(line, lang);
