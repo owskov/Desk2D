@@ -454,7 +454,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   keepWholeRef.current = keepDrawingWhole;
 
   // Initialize & freeze secondary pane cameras once when switching tiled VPORTS mode so VP2 never shifts while drawing!
-  useEffect(() => {
+  useLayoutEffect(() => {
     setActivePaneIdx(0);
     if (!doc.tiledVports || doc.tiledVports === 'single') {
       setPaneCameras({});
@@ -469,8 +469,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc.id, doc.tiledVports]);
 
-  // Reset Paper Space pan/zoom when switching layouts
-  useEffect(() => {
+  // Reset Paper Space pan/zoom when switching layouts (before the zoomSignal useLayoutEffect below)
+  useLayoutEffect(() => {
     setPaperView({ panX: 0, panY: 0, zoom: 1 });
     // The last cursor belongs to the other space (model units vs paper mm): drop it until the mouse moves here.
     setCursorWorld(null);
