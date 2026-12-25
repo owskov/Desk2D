@@ -2235,6 +2235,9 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
         height: Math.max(1e-4, height),
         ...(Math.abs(rot) > 1e-6 ? { rotation: rot } : {}),
         ...parsed,
+        // Kept so a save writes the frame with the dimension style it came with (dwg-tolerance).
+        ...(styleRef && refDs && refDs !== ctx?.defaultDimStyle && styleRef.toLowerCase() !== ctx?.defaultDimStyle?.name?.toLowerCase()
+          ? { styleName: styleRef } : {}),
       };
     }
 

@@ -560,7 +560,8 @@ function parseDwgXdataDstyle(xdata: unknown): { dimTxt?: number; dimScale?: numb
   let dimTxt: number | undefined;
   let dimScale: number | undefined;
   for (const app of xdata as any[]) {
-    if (String(app?.appName ?? '').toUpperCase() !== 'ACAD') continue;
+    // An R2000 file's application name can come back as UTF-16 pairs ("䍁䑁" for ACAD): compare it as the others do.
+    if (normalizeXdataAppName(app?.appName) !== 'ACAD') continue;
     const vals = Array.isArray(app?.value) ? app.value : [];
     let inDstyle = false;
     let pendingCode: number | null = null;
@@ -1570,6 +1571,9 @@ function convertDwgEntity(
           height: Math.max(1e-4, height),
           ...(Math.abs(rot) > 1e-6 ? { rotation: rot } : {}),
           ...parsed,
+          // Kept so a save writes the frame with the dimension style it came with (dwg-tolerance).
+          ...(sRef && refDs && refDs !== dimCtx?.defaultDimStyle && sRef.toLowerCase() !== dimCtx?.defaultDimStyle?.name?.toLowerCase()
+            ? { styleName: sRef } : {}),
         },
       ];
     }
