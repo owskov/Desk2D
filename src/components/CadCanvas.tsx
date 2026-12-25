@@ -74,6 +74,8 @@ import {
 } from '@parametric/index';
 import { sketchDimBoxLabelKey, sketchDimValueBoxInfo } from '../engine/sketchDimCommands';
 import { SketchDimValueBox } from './SketchDimValueBox';
+import { BlockFieldValueBox } from './BlockFieldValueBox';
+import { perCopyBlockFields } from '@core/blockFieldEntry';
 import {
   BADGE_FONT_SANS,
   computeTiledViewportRects,
@@ -103,6 +105,7 @@ import {
   isRotateAngleStep,
   cursorValueKind,
   scaleFactorFromDrag,
+  PLACEBLOCK_FIELD_VALUES,
 } from '../engine/commandRunner';
 import { pickPaperBlockAt } from '../engine/blockXrefCommands';
 import { cursorCommaText, normalizeCursorNumber, resolveCursorEntry } from '../engine/cursorEntry';
@@ -189,6 +192,10 @@ interface CadCanvasProps {
   onCommandInput?: (input: string, inputMeta?: CommandPointMeta) => void;
   onFinishOrRepeat: () => void;
   onCancelCommand: () => void;
+  /** INSERT's value box at the copy just placed: Enter (or the "ask" tick) writes the values (insert-feltvaerdier-01). */
+  onPlaceFieldValues?: (values: Record<string, string>, stopAsking: boolean) => void;
+  /** Values typed in that box but not yet confirmed, so a click that places the next copy keeps them. */
+  onPlaceFieldDraft?: (values: Record<string, string> | null) => void;
   onGripCommit: (entityId: string, gripId: string, newPos: Point2D) => void;
   onDynamicGripCommit: (entityId: string, gripId: string, newPos: Point2D) => void;
   onUpdateConstraint?: (
@@ -275,6 +282,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onCommandInput,
   onFinishOrRepeat,
   onCancelCommand,
+  onPlaceFieldValues,
+  onPlaceFieldDraft,
   onGripCommit,
   onDynamicGripCommit,
   onUpdateConstraint,
@@ -952,6 +961,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       if (ae === dynDistRef.current || ae === dynAngRef.current) return;
       // Only capture when focus is on the document body or inside the canvas (never hijack buttons, panels, or inputs!)
       if (ae && ae !== document.body && !containerRef.current?.contains(ae)) return;
+      // A text field on the drawing (the value box of a new block copy) keeps its own digits and Tab.
+      if (ae instanceof HTMLInputElement || ae instanceof HTMLTextAreaElement || ae instanceof HTMLSelectElement || (ae instanceof HTMLElement && ae.isContentEditable)) return;
       const isTab = e.key === 'Tab';
       const isNumLead = e.key.length === 1 && /^[0-9.\-]$/.test(e.key);
       if (!isTab && !isNumLead) return;
@@ -3793,6 +3804,32 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             action={sd.error ? { label: paramMsg('sdChipDriven', undefined, uiLang), onClick: () => onCommandInput?.('DRIVEN') } : undefined}
             avoid={sketchConflictScreenRect(sd.blockers)}
             testId="sketch-dim-place-box"
+          />
+        );
+      })()}
+
+      {/* INSERT value box at the copy just placed (insert-feltvaerdier-01). */}
+      {doc.activeSpace === 'model' && activeCommand?.name === 'PLACEBLOCK' && activeCommand.mode === PLACEBLOCK_FIELD_VALUES &&
+        onPlaceFieldValues && onPlaceFieldDraft && (() => {
+        const id = activeCommand.entityIds?.[0];
+        const ins = id ? doc.entities.find((e) => e.id === id) : undefined;
+        if (!ins || ins.type !== 'insert') return null;
+        const fields = perCopyBlockFields(doc.blocks[ins.blockName]);
+        if (!fields.length) return null;
+        const s = paneWorldToScreen(ins.position, getActivePane());
+        return (
+          <BlockFieldValueBox
+            key={ins.id}
+            x={s.x}
+            y={s.y}
+            width={size.width}
+            height={size.height}
+            copyNumber={activeCommand.step}
+            fields={fields}
+            values={ins.attributes ?? {}}
+            onSubmit={onPlaceFieldValues}
+            onDraft={onPlaceFieldDraft}
+            onCancel={onCancelCommand}
           />
         );
       })()}
