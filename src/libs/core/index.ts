@@ -1,6 +1,7 @@
 export * from './types';
 export * from './colors';
 export * from './linetypeScale';
+export * from './pointMarker';
 export * from './coords';
 export * from './lengthFractions';
 export * from './commandComma';

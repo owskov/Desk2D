@@ -236,7 +236,8 @@ export interface DrawingSettings {
   psltscale?: boolean;
   /** MSLTSCALE 1 with CANNOSCALE 1:N in a DXF: model-space linetypes of a `drawing` drawing are N times longer. */
   linetypeModelScale?: number;
-  pdmode: number; // 0=dot, 1=none, 2=plus, 3=X, 34=circle+plus (supports full AutoCAD PDMODE bitmasks)
+  pdmode: number; // 0=dot, 1=none, 2=plus, 3=X, 4=tick, +32 circle, +64 square (see pointMarker.ts)
+  /** > 0: size in drawing units; 0 and < 0: relative, see plotPointMarkSizeMm in pointMarker.ts */
   pdsize: number;
   filletRadius: number;
   chamferDist1: number;
@@ -340,6 +341,10 @@ export interface NestCopyTag {
   sourceIds?: readonly string[];
   /** Part only: placement number within the run (one placed part can be several objects). */
   place?: number;
+  /** Part only: the sheet of the run it lies on (0 = sheet 1). */
+  sheet?: number;
+  /** Sheet only: what the run left off its sheets (parts that did not fit, text and open lines on the parts). */
+  left?: { unplaced: number; texts: number; lines: number };
 }
 
 export interface BaseEntity {
@@ -994,6 +999,11 @@ export interface BlockDefinition {
   entities: CadEntity[];
   description?: string;
   attDefs?: BlockAttributeDef[];
+  /**
+   * An external reference read from DXF (BLOCK group 70 bit 4, path in group 1, bit 8 = overlay). Kept so a save
+   * writes the reference back instead of an empty ordinary block (gns-lag-blokke-01).
+   */
+  xref?: { path: string; overlay?: boolean };
   dynamicParams?: DynamicBlockParam[];
   /** Auto-generated background wipeout mask behind block (FR-026) */
   autoWipeout?: boolean;
@@ -1462,12 +1472,13 @@ export function createDefaultLayers(): Layer[] {
   ];
 }
 
-/** The layers a new Desk2D drawing has besides 0 and DEFPOINTS. Tools that need one create it when it is missing. */
-const STARTER_LAYERS = new Set(['DIMENSIONS', 'CENTER', 'HIDDEN', 'HATCH', 'TEXT']);
+/** The layers a new Desk2D drawing has besides 0. Tools that need one create it when it is missing. */
+const STARTER_LAYERS = new Set(['DIMENSIONS', 'CENTER', 'HIDDEN', 'HATCH', 'TEXT', 'DEFPOINTS']);
 
 /**
  * An opened DXF or DWG is read into a blank drawing. Leave out the starter layers the file did not have and nothing
- * uses, so the drawing keeps the layers it came with. Layer 0 and DEFPOINTS stay. `sourceLayers` are upper case.
+ * uses, so the drawing keeps the layers it came with (also DEFPOINTS, gns-lag-blokke-01). Layer 0 stays.
+ * `sourceLayers` are upper case.
  */
 export function withoutUnusedStarterLayers(doc: CadDocument, sourceLayers: ReadonlySet<string>): Layer[] {
   const candidates = doc.layers.filter((l) => STARTER_LAYERS.has(l.name) && !sourceLayers.has(l.name.toUpperCase()));

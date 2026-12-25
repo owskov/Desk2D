@@ -614,6 +614,26 @@ export function findCutterInterference(doc: CadDocument, sourceIds: readonly str
   return [...clash];
 }
 
+/**
+ * Closed outlines in `ids` drawn exactly on top of an earlier one in `ids` (same corner points, any start point or
+ * direction): the cutter would run the same outline twice. Returns the repeats only; the first copy is not listed.
+ */
+export function findDuplicateOutlines(doc: CadDocument, ids: readonly string[]): string[] {
+  const byId = new Map(doc.entities.map((e) => [e.id, e]));
+  const seen = new Set<string>();
+  const repeats: string[] = [];
+  for (const id of ids) {
+    const e = byId.get(id);
+    const ring = e ? camClosedRing(e, doc) : null;
+    if (!ring || ring.length < 3) continue;
+    const q = (v: number) => Math.round(v * 1e6);
+    const key = `${q(Math.abs(signedPolygonArea(ring)))}|${ring.map((p) => `${q(p.x)},${q(p.y)}`).sort().join(';')}`;
+    if (seen.has(key)) repeats.push(id);
+    else seen.add(key);
+  }
+  return repeats;
+}
+
 // ============================================================================
 // FR-037: Kerf & Tool Diameter Compensation (KERFCOMP)
 // ============================================================================

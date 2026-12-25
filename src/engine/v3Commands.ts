@@ -74,6 +74,7 @@ import {
   entityDistanceToPoint,
   explodeTextToPolylines,
   missingStrokeGlyphs,
+  shownEngravingLines,
   flattenDocument2D,
   flattenDocument2DWithStats,
   GeometricConstraintKind,
@@ -83,6 +84,7 @@ import {
   getLayerMap,
   isEntityLocked,
   isEntityVisible,
+  FREEZE_CURRENT_REFUSED,
   layerDeleteForce,
   layerFreezeByEntity,
   layerMakeCurrent,
@@ -138,6 +140,7 @@ import {
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
 import { annotationLayerFor, createDimInspectOptionsState, createQdimPlaceState, createVerbFirstPickState, qdimHasChain, unusableLayerMessage } from './annotatePlacement';
 import { historyCount, historyJoin, historyLine, historyLineCount, historyPart, type HistoryText } from '@core/historyMessage';
+import { evaluateFieldText } from '@scripting/index';
 
 function entityToClosedLoops(ent: CadEntity): Point2D[][] | null {
   if (ent.type === 'polyline' && ent.closed && ent.vertices.length >= 3) {
@@ -2182,6 +2185,9 @@ export function tryStartV3Command(
       // The layer as the table spells it: a file may name it "Walls" for the layer WALLS (laymrg-retning-01).
       const layer = getLayer(doc, ent.layer).name;
       if (cmd === 'LAYFRZ') {
+        if (ent.layer.toLowerCase() === doc.currentLayer.toLowerCase()) {
+          return { nextState: null, logs: [historyLine(FREEZE_CURRENT_REFUSED, { cmd, layer: doc.currentLayer })] };
+        }
         return {
           nextState: null,
           docPatch: (d) => layerFreezeByEntity(d, layer),
@@ -2386,14 +2392,22 @@ export function tryStartV3Command(
       const rm = new Set<string>();
       const missing = new Set<string>();
       let blank = 0;
+      let stacked = 0;
       for (const t of targets) {
         if (t.type !== 'text' && t.type !== 'mtext') continue;
-        const unsupported = missingStrokeGlyphs(t.text);
+        // Engrave what the drawing shows: field values and MTEXT formatting resolved.
+        const shownText = t.fieldExpr ? { ...t, text: evaluateFieldText(t.fieldExpr, doc, t) } : t;
+        const { lines, stackedFractions } = shownEngravingLines(shownText);
+        if (stackedFractions) {
+          stacked++;
+          continue;
+        }
+        const unsupported = missingStrokeGlyphs(lines.map((l) => l.spans.map((s) => s.text).join('')).join('\n'));
         if (unsupported.length > 0) {
           for (const ch of unsupported) missing.add(ch);
           continue;
         }
-        const converted = explodeTextToPolylines(t);
+        const converted = explodeTextToPolylines(shownText, doc);
         if (converted.length === 0) {
           blank++;
           continue;
@@ -2407,6 +2421,7 @@ export function tryStartV3Command(
         const more = missing.size > 8 ? historyPart(' and {count} more', { count: missing.size - 8 }) : '';
         logs.push(historyLine('TXTEXP: Kept text with unsupported characters ({chars}{more}). Edit those characters and retry.', { chars: shown, more }));
       }
+      if (stacked) logs.push('TXTEXP: Kept MTEXT with a stacked fraction. Write the fraction on one line, such as 1/2, and retry.');
       if (blank) logs.push('TXTEXP: Kept blank text because it has no strokes to draw.');
       if (rm.size === 0) return { nextState: null, logs };
       logs.push(historyLineCount(rm.size,

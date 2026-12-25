@@ -541,10 +541,45 @@ export interface PathSample {
   tangentAngle: number;
 }
 
+/** Point and direction at parameter t ∈ [0, 1] of one path primitive (in its own direction of travel). */
+function primitiveSampleAt(pr: CurvePrimitive, t: number): PathSample | null {
+  if (pr.kind === 'segment') {
+    return {
+      point: { x: pr.p1.x + (pr.p2.x - pr.p1.x) * t, y: pr.p1.y + (pr.p2.y - pr.p1.y) * t },
+      tangentAngle: angleBetweenPoints(pr.p1, pr.p2),
+    };
+  }
+  if (pr.kind === 'arc') {
+    const sweep = pr.clockwise ? -arcSweepCCW(pr.endAngle, pr.startAngle) : arcSweepCCW(pr.startAngle, pr.endAngle);
+    const a = pr.startAngle + sweep * t;
+    return { point: polarPoint(pr.center, pr.radius, a), tangentAngle: a + (pr.clockwise ? -Math.PI * 0.5 : Math.PI * 0.5) };
+  }
+  if (pr.kind === 'circle') {
+    const a = TWO_PI * t;
+    return { point: polarPoint(pr.center, pr.radius, a), tangentAngle: a + Math.PI * 0.5 };
+  }
+  return null;
+}
+
+export interface SampleAlongOptions {
+  /**
+   * Reproduce the sampling of releases before the closed-path fix (both ends of a closed path, and the incoming
+   * direction at a vertex). Only used to recognise path arrays saved by those releases, never to place new items.
+   */
+  legacy?: boolean;
+}
+
+/**
+ * Places along a chain of primitives for ARRAYPATH. `count` = number of items (the first one is the start point);
+ * `distance` = spacing from the start point. An open path keeps both ends. A closed path (a circle, or a chain that
+ * ends where it starts — also a polyline without the closed flag) is a loop: n items sit L/n apart and no item lands
+ * on the start point again. At a vertex the direction is the one the path goes on in, like at the start point.
+ */
 export function sampleAlongPrimitives(
   primitives: readonly CurvePrimitive[],
   mode: 'count' | 'distance',
   value: number,
+  options: SampleAlongOptions = {},
 ): PathSample[] {
   if (primitives.length === 0 || value <= 0) return [];
   const segLens: number[] = [];
@@ -556,13 +591,25 @@ export function sampleAlongPrimitives(
   }
   const totalLen = segLens.reduce((a, b) => a + b, 0);
   if (totalLen < EPS) return [];
+  const used = primitives.map((_, i) => i).filter((i) => segLens[i] >= EPS);
+  const legacy = options.legacy === true;
+  // Endpoints closer than this (relative to the path) close the loop: snapped or imported ends are never exact.
+  const tol = 1e-6 * Math.max(1, totalLen);
+  const first = primitiveSampleAt(primitives[used[0]], 0);
+  const last = primitiveSampleAt(primitives[used[used.length - 1]], 1);
+  const closed =
+    !legacy &&
+    ((used.length === 1 && primitives[used[0]].kind === 'circle') ||
+      (first !== null && last !== null && dist(first.point, last.point) <= tol));
 
   const distances: number[] = [];
   if (mode === 'count') {
     const n = Math.max(2, Math.min(360, Math.round(value)));
-    for (let i = 0; i < n; i++) distances.push((totalLen * i) / (n - 1));
+    const steps = closed ? n : n - 1;
+    for (let i = 0; i < n; i++) distances.push((totalLen * i) / steps);
   } else {
-    for (let d = 0; d <= totalLen + 1e-6 && distances.length < 360; d += value) {
+    const end = closed ? totalLen - tol : totalLen + 1e-6;
+    for (let d = 0; (closed ? d < end : d <= end) && distances.length < 360; d += value) {
       distances.push(Math.min(d, totalLen));
     }
   }
@@ -570,36 +617,14 @@ export function sampleAlongPrimitives(
   const out: PathSample[] = [];
   for (const targetD of distances) {
     let acc = 0;
-    for (let i = 0; i < primitives.length; i++) {
+    for (let k = 0; k < used.length; k++) {
+      const i = used[k];
       const sl = segLens[i];
-      if (sl < EPS) continue;
-      if (acc + sl >= targetD - 1e-5 || i === primitives.length - 1) {
-        const localT = Math.max(0, Math.min(1, (targetD - acc) / sl));
-        const pr = primitives[i];
-        if (pr.kind === 'segment') {
-          out.push({
-            point: {
-              x: pr.p1.x + (pr.p2.x - pr.p1.x) * localT,
-              y: pr.p1.y + (pr.p2.y - pr.p1.y) * localT,
-            },
-            tangentAngle: angleBetweenPoints(pr.p1, pr.p2),
-          });
-        } else if (pr.kind === 'arc') {
-          const sweep = pr.clockwise
-            ? -arcSweepCCW(pr.endAngle, pr.startAngle)
-            : arcSweepCCW(pr.startAngle, pr.endAngle);
-          const a = pr.startAngle + sweep * localT;
-          out.push({
-            point: polarPoint(pr.center, pr.radius, a),
-            tangentAngle: a + (pr.clockwise ? -Math.PI * 0.5 : Math.PI * 0.5),
-          });
-        } else if (pr.kind === 'circle') {
-          const a = TWO_PI * localT;
-          out.push({
-            point: polarPoint(pr.center, pr.radius, a),
-            tangentAngle: a + Math.PI * 0.5,
-          });
-        }
+      // A place on a vertex belongs to the primitive that starts there (legacy: the one that ends there).
+      const here = legacy ? acc + sl >= targetD - 1e-5 : acc + sl > targetD + tol;
+      if (here || k === used.length - 1) {
+        const s = primitiveSampleAt(primitives[i], Math.max(0, Math.min(1, (targetD - acc) / sl)));
+        if (s) out.push(s);
         break;
       }
       acc += sl;
