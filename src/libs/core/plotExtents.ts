@@ -18,7 +18,7 @@ import {
 } from './entityOps';
 import { resolveDynamicInsertEntities } from './blockOps';
 import { xrefChildDoc } from './xrefLayers';
-import { xrefChildFrozen } from './xrefLayerTable';
+import { viewportDocument, xrefChildFrozen } from './xrefLayerTable';
 import { trFmt, trUi, type AppLanguage } from './i18n';
 import { historyLine, historyPart } from './historyMessage';
 
@@ -217,7 +217,12 @@ export function sheetPrintsNothing(
   if (doc.entities.length === 0 && paper.length === 0) return false;
   if (paper.length > 0 && plotsAnything(doc, paper)) return false;
   const vps = layout && !layout.tiledPrint ? layout.viewports ?? [] : [];
-  if (vps.length > 0) return !vps.some((vp) => plotsAnything(doc, doc.entities, vp.frozenLayers));
+  if (vps.length > 0) {
+    return !vps.some((vp) => {
+      const vpDoc = viewportDocument(doc, vp);
+      return plotsAnything(vpDoc, vpDoc.entities, vp.frozenLayers);
+    });
+  }
   const { doc: areaDoc, windowBox } = resolvePlotArea(doc, plotArea);
   if (!plotsAnything(areaDoc)) return true;
   if (!windowBox) return false;
