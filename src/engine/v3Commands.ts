@@ -1185,6 +1185,30 @@ function deriveDimPointIndices(
   return undefined;
 }
 
+/** A preselected ellipse cannot take a rule yet: say so instead of skipping it in silence. */
+function ellipseSkipLogs(cmd: string, sel: readonly CadEntity[]): string[] {
+  let n = 0;
+  for (const e of sel) if (e.type === 'ellipse') n++;
+  return n ? [paramMsg('gcEllipseSkipped', { cmd, n })] : [];
+}
+
+/** True when the nearest unlocked object under the cursor is an ellipse, which cannot take a rule yet. */
+function ellipseUnderCursor(doc: CadDocument, pt: Point2D, tol: number): boolean {
+  return pickBestEntity(doc, pt, tol, (e) => !isEntityLocked(e, doc))?.type === 'ellipse';
+}
+
+/**
+ * Join points uses the centre of a circle (it has no other point). Say so when the other side is not a centre
+ * too, so a point never moves into the middle of a circle without a word.
+ */
+function circleCentreJoinLogs(cmd: string, c: ParametricConstraint, e1: CadEntity, e2: CadEntity): string[] {
+  if (c.kind !== 'coincident') return [];
+  const centre = (e: CadEntity, i: number | undefined) => e.type === 'circle' || (e.type === 'arc' && (i ?? 2) === 2);
+  const [i1, i2] = c.pointIndices ?? [];
+  const hit = (e1.type === 'circle' && !centre(e2, i2)) || (e2.type === 'circle' && !centre(e1, i1));
+  return hit ? [paramMsg('gcCircleCentre', { cmd })] : [];
+}
+
 /** Resolve selected entities in user selection order (not document creation order!). */
 function orderedSelectedEntities(doc: CadDocument, selectedIds: ReadonlySet<string>): CadEntity[] {
   if (selectedIds.size === 0) return [];
@@ -1816,7 +1840,10 @@ export function tryStartV3Command(
           nextState: null,
           docPatch: (d) => applyDirectConstraintPatch(d, added).doc,
           pushUndo: true,
-          logs: [paramMsg('pickApplied', { label: `${cmd}: ${constraintKindName(gcSpec.kind)}`, n: compat.length })],
+          logs: [
+            paramMsg('pickApplied', { label: `${cmd}: ${constraintKindName(gcSpec.kind)}`, n: compat.length }),
+            ...ellipseSkipLogs(cmd, orderedSel),
+          ],
         };
       }
     }
@@ -1836,7 +1863,10 @@ export function tryStartV3Command(
           nextState: null,
           docPatch: (d) => applyDirectConstraintPatch(d, [c]).doc,
           pushUndo: true,
-          logs: [paramMsg('pickApplied', { label: `${cmd}: ${constraintKindName(gcSpec.kind)}`, n: 2 })],
+          logs: [
+            paramMsg('pickApplied', { label: `${cmd}: ${constraintKindName(gcSpec.kind)}`, n: 2 }),
+            ...circleCentreJoinLogs(cmd, c, e1, e2),
+          ],
         };
       }
     }
@@ -1877,6 +1907,7 @@ export function tryStartV3Command(
         entityIds: [],
         clickPoints: [],
       },
+      logs: ellipseSkipLogs(cmd, orderedSel),
     };
   }
 
@@ -1918,6 +1949,7 @@ export function tryStartV3Command(
         entityIds: [],
         clickPoints: [],
       },
+      logs: ellipseSkipLogs(cmd, orderedSel),
     };
   }
 
@@ -3152,7 +3184,11 @@ export function tryHandleV3CommandPoint(
         if (!hit) {
           return {
             nextState: state,
-            logs: [paramMsg('gcNeedCompatible', { cmd: state.name, label: constraintKindName(gcSpec.kind) })],
+            logs: [
+              ellipseUnderCursor(doc, pt, pickTol)
+                ? paramMsg('gcEllipseClicked', { cmd: state.name })
+                : paramMsg('gcNeedCompatible', { cmd: state.name, label: constraintKindName(gcSpec.kind) }),
+            ],
           };
         }
         if (gcSpec.arity === 1) {
@@ -3183,7 +3219,10 @@ export function tryHandleV3CommandPoint(
           };
         }
         if (ids[0] === ids[1] && gcSpec.arity >= 2) {
-          return { nextState: state, logs: [paramMsg('gcDistinct', { cmd: state.name })] };
+          return {
+            nextState: state,
+            logs: [paramMsg(ellipseUnderCursor(doc, pt, pickTol) ? 'gcEllipseClicked' : 'gcDistinct', { cmd: state.name })],
+          };
         }
         if (gcSpec.arity === 3 && ids.length === 2) {
           return {
@@ -3221,7 +3260,10 @@ export function tryHandleV3CommandPoint(
           },
           docPatch: (d) => applyDirectConstraintPatch(d, [c]).doc,
           pushUndo: true,
-          logs: [paramMsg('gcApplied', { cmd: state.name, label: constraintKindName(gcSpec.kind) })],
+          logs: [
+            paramMsg('gcApplied', { cmd: state.name, label: constraintKindName(gcSpec.kind) }),
+            ...circleCentreJoinLogs(state.name, c, e1, e2),
+          ],
         };
       }
 
@@ -3271,7 +3313,9 @@ export function tryHandleV3CommandPoint(
           return {
             nextState: state,
             logs: [
-              dcSpec.allowTwo
+              ellipseUnderCursor(doc, pt, pickTol)
+                ? paramMsg('gcEllipseClicked', { cmd: state.name })
+                : dcSpec.allowTwo
                 ? paramMsg('dcCompatible', { cmd: state.name, label: constraintKindName(dcSpec.kind) })
                 : paramMsg('dcCircle', { cmd: state.name, label: constraintKindName(dcSpec.kind) }),
             ],
