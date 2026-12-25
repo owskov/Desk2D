@@ -792,32 +792,54 @@ export function freezeNonDefaultTableHandles<T extends { name: string; handle?: 
   return changed ? out : (records as T[]);
 }
 
-/**
- * Wave 1B: Darken bright/pastel colors (e.g. ACI yellow `#facc15`, bright cyan, lime, light gray)
- * so colored CAD plots remain legible on white paper while keeping distinct hues.
- * Near-white ink (`luma > 215`, e.g. ACI 7 `#e6edf3`) maps cleanly to `#111827`.
- */
-export function darkenLightPlotColor(hex: string): string {
-  const rgb = hexToRgb(hex);
-  if (!rgb) return hex;
-  const [r, g, b] = rgb;
-  const luma = 0.299 * r + 0.587 * g + 0.114 * b;
-  if (luma > 215) return '#111827';
-  if (luma <= 165) return hex;
-  const targetLuma = 112;
-  const k = targetLuma / Math.max(1, luma);
-  const toHex = (v: number) => Math.max(0, Math.min(255, Math.round(v * k))).toString(16).padStart(2, '0');
-  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+/** White paper background that auto-darkened PDF/print strokes & text are held against. */
+export const PLOT_INK_WHITE_BG = '#ffffff';
+/** Fixed WCAG 2 AA normal-text contrast threshold against white paper for all auto-darkened strokes & text. */
+export const PLOT_INK_MIN_CONTRAST = 4.5;
+const PLOT_INK_TARGET_Y = (1 + 0.05) / PLOT_INK_MIN_CONTRAST - 0.05;
+const PLOT_DARKEN_CACHE_MAX = 4096;
+const plotDarkenCache = new Map<string, string>();
+
+function isNeutralPaperWhite(hex: string): boolean {
+  const [r, g, b] = hexToRgb(hex);
+  const spread = Math.max(r, g, b) - Math.min(r, g, b);
+  return isNearWhiteRgb(r, g, b, spread);
 }
 
-/** Count visible layers / explicit entity colors that would print very pale on white paper (excluding near-white ACI 7 and area fills). */
+/**
+ * Darken any stroke or text color whose WCAG 2 contrast against white paper is below 4.5 : 1,
+ * preserving its OKLCh hue so red stays red, cyan stays cyan, green stays green, and yellow stays ochre.
+ * Neutral near-white ink (e.g. ACI 7 `#e6edf3`, `#f8fafc`, `#ffffff`) maps cleanly to `#111827`.
+ * Colors that already meet >= 4.5 : 1 on white paper are returned unchanged.
+ */
+export function darkenLightPlotColor(hex: string): string {
+  const hit = plotDarkenCache.get(hex);
+  if (hit !== undefined) return hit;
+  if (!HEX_COLOR_RE.test(hex)) return hex;
+  const norm = normalizeHexColor(hex);
+  let out: string;
+  if (isNeutralPaperWhite(norm)) {
+    out = '#111827';
+  } else if (contrastRatio(norm, PLOT_INK_WHITE_BG) >= PLOT_INK_MIN_CONTRAST) {
+    out = norm;
+  } else {
+    const [, chroma, h] = hexToOklch(norm);
+    const C = chroma < 0.01 ? 0 : chroma; // neutral greys stay grey
+    out = oklchAtLuminance(C, h, PLOT_INK_TARGET_Y, false);
+  }
+  if (plotDarkenCache.size >= PLOT_DARKEN_CACHE_MAX) plotDarkenCache.clear();
+  plotDarkenCache.set(hex, out);
+  return out;
+}
+
+/** Count visible layers / explicit entity colors that would print below 4.5:1 on white paper (excluding near-white ACI 7 and area fills). */
 export function countPalePlotColors(doc: CadDocument): number {
   let count = 0;
   const isPaleColor = (hex: string): boolean => {
-    const rgb = hexToRgb(hex);
-    if (!rgb) return false;
-    const luma = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
-    return luma > 165 && luma <= 215;
+    if (!HEX_COLOR_RE.test(hex)) return false;
+    const norm = normalizeHexColor(hex);
+    if (isNeutralPaperWhite(norm)) return false;
+    return contrastRatio(norm, PLOT_INK_WHITE_BG) < PLOT_INK_MIN_CONTRAST;
   };
   const layerHasAny = new Set<string>();
   const layerHasNonFill = new Set<string>();
@@ -921,10 +943,14 @@ export function resolvePlotEntityColorAndWeight(
       } else {
         out = ctx.monochrome ? toGrayscaleHex(normRaw) : normRaw;
       }
+    } else if (ctx.monochrome) {
+      out = '#000000';
+    } else if (entity.colorTrueColor && entity.colorAci === 255) {
+      out = '#fefefe';
+    } else if (ctx.autoDarken) {
+      out = darkenLightPlotColor(normRaw);
     } else {
-      const base = ctx.autoDarken && !ctx.monochrome ? darkenLightPlotColor(normRaw) : normRaw;
-      if (ctx.monochrome) out = '#000000';
-      else out = colorLuma(base) > 215 ? '#111827' : base;
+      out = isColor7 || isNeutralPaperWhite(normRaw) ? '#111827' : normRaw;
     }
     if ((matchedStb?.grayscale || ctx.grayscale) && !ctx.monochrome) {
       out = toGrayscaleHex(out);
@@ -951,38 +977,59 @@ export function resolvePlotEntityColorAndWeight(
     return { color: out, lineweight };
   }
 
-  // Non-fill entities (strokes, text, pattern hatches, dimensions, leaders): preserve existing plot rules.
+  // Non-fill entities (strokes, text, pattern hatches, dimensions, arrows, leaders, tables, block text & attributes):
+  // - CTB / STB explicit output color & monochrome always take precedence.
+  // - Auto-darken enforces >= 4.5:1 contrast against white paper while preserving hue.
+  // - When auto-darken is OFF, colors stay exact as on screen (except adaptive Color 7 / near-white -> #111827).
   const isExplicitTrueColor = Boolean(entity.colorTrueColor);
   if (isExplicitTrueColor && !ctx.monochrome && !hasExplicitCtbOut) {
-    const base = ctx.autoDarken && !matchedCtb ? darkenLightPlotColor(normRaw) : normRaw;
     let out: string;
     if (entity.colorAci === 255) {
       out = '#fefefe';
-    } else if (colorLuma(base) / 255 > 0.88) {
-      out = '#000000';
+    } else if (ctx.autoDarken && !matchedCtb) {
+      out = darkenLightPlotColor(normRaw);
     } else {
-      out = base;
+      out = isColor7 || isNeutralPaperWhite(normRaw) ? '#111827' : normRaw;
     }
+    if (matchedCtb) out = applyScreening(out, matchedCtb.screening);
     if (ctx.grayscale) out = toGrayscaleHex(out);
     return { color: out, lineweight };
   }
 
-  const inputHex = ctx.autoDarken && !matchedCtb && !ctx.monochrome ? darkenLightPlotColor(normRaw) : normRaw;
   let out: string;
-  if (hasExplicitCtbOut) {
-    out = normalizeHexColor(matchedCtb!.outputColor);
-  } else if (colorLuma(inputHex) > 215) {
-    out = '#111827';
-  } else {
-    out = inputHex;
-  }
-  if (ctx.monochrome) out = '#000000';
-  if (!ctx.monochrome && !hasExplicitCtbOut && colorLuma(inputHex) / 255 > 0.88) {
+  if (ctx.monochrome) {
     out = '#000000';
+  } else if (hasExplicitCtbOut) {
+    out = normalizeHexColor(matchedCtb!.outputColor);
+  } else if (ctx.autoDarken && !matchedCtb) {
+    out = darkenLightPlotColor(normRaw);
+  } else {
+    out = isColor7 || isNeutralPaperWhite(normRaw) ? '#111827' : normRaw;
   }
   if (matchedCtb) out = applyScreening(out, matchedCtb.screening);
   if (ctx.grayscale && !ctx.monochrome) out = toGrayscaleHex(out);
   return { color: out, lineweight };
+}
+
+/**
+ * Resolve an inline rich-MTEXT span color (`\C...;` / `\c...;`) under the same sheet plot rules as
+ * regular strokes & text (monochrome, CTB/STB, auto-darken >= 4.5:1, raw mode, grayscale).
+ */
+export function resolvePlotInlineColor(
+  entity: CadEntity,
+  doc: CadDocument,
+  ctx: SheetPlotColorContext,
+  inlineHex: string,
+): string {
+  const norm = normalizeHexColor(inlineHex);
+  const inlineEntity: CadEntity = {
+    ...entity,
+    type: 'text',
+    color: norm,
+    colorAci: undefined,
+    colorTrueColor: undefined,
+  } as CadEntity;
+  return resolvePlotEntityColorAndWeight(inlineEntity, doc, ctx, norm, 0.25).color;
 }
 
 /**

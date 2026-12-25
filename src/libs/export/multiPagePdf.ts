@@ -50,6 +50,7 @@ import {
   isAdaptiveColor7,
   resolvePlotEntityColorAndWeight,
   resolvePlotGradientColor,
+  resolvePlotInlineColor,
   SheetPlotColorContext,
   getPdfUnderlayWorldEntities,
   getToleranceDisplayRows,
@@ -2153,14 +2154,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         for (const sp of rLine.spans) {
           const spH = Math.max(1e-3, effH * sp.heightScale);
           const spObl = sp.italic && Math.abs(baseObl) < 1e-3 ? 12 : baseObl;
-          let spColor = !ctx.monochrome && sp.color ? sp.color : baseColor;
-          if (!ctx.monochrome && sp.color) {
-            if (spColor.toLowerCase() === '#e6edf3' || spColor.toLowerCase() === '#ffffff') spColor = '#000000';
-            if (ctx.grayscale) {
-              const l = luma(spColor);
-              spColor = rgbToHex(l, l, l);
-            }
-          }
+          const spColor = sp.color ? resolvePlotInlineColor(entity, doc, ctx, sp.color) : baseColor;
           ops.push(colorOps(spColor));
 
           if (sp.stack) {
@@ -2578,7 +2572,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         }
       }
       for (const item of cached) {
-        renderEntity(t, item.entity, style.color, depth + 1);
+        renderEntity(t, item.entity, objectColor, depth + 1, objectIsColor7);
       }
       if (entity.showFrame && pageSize.width > 1e-6 && pageSize.height > 1e-6) {
         stroke(getPdfUnderlayFrameCorners(entity), true);
