@@ -10125,7 +10125,7 @@
   "Part name for #{n}": "Nom de pièce pour #{n}",
   "Rename part": "Renommer la pièce",
   "Rename {name}": "Renommer {name}",
-  "Sheet frame in DXF (NEST_SHEET)": "Cadre de plaque en DXF (NEST_SHEET)",
+  "Sheet frame in DXF (NEST_SHEET)": "Cadre de feuille en DXF (NEST_SHEET)",
   "The parts in the drawing changed since last time, so quantities were reset to 1.": "Les pièces du dessin ont changé depuis la dernière fois ; les quantités ont donc été réinitialisées à 1.",
   "The parts in the drawing changed since last time. Quantities for unchanged parts were kept; check the list before exporting.": "Les pièces du dessin ont changé depuis la dernière fois. Les quantités des pièces inchangées ont été conservées ; vérifiez la liste avant d’exporter.",
   "Unplaced": "Non placé",
@@ -10150,5 +10150,11 @@
   "Set quantity of {count} visible parts to {qty}": "Définir la quantité des {count} pièces visibles sur {qty}",
   "Converted automatically from {from} to {to}": "Converti automatiquement de {from} en {to}",
   "Remove file {name}": "Retirer le fichier {name}",
-  "Remove {name} (Alt+Delete, or → from Rotation)": "Retirer {name} (Alt+Suppr, ou → depuis Rotation)"
+  "Remove {name} (Alt+Delete, or → from Rotation)": "Retirer {name} (Alt+Suppr, ou → depuis Rotation)",
+  "SHEET {n} · 1 part · {pct}% used": "FEUILLE {n} · 1 pièce · {pct}% utilisé",
+  "REMNANT · 1 part · {pct}% of the remnant used": "CHUTE · 1 pièce · {pct}% de la chute utilisé",
+  "1 file": "1 fichier",
+  "{count} files": "{count} fichiers",
+  "Cleared 1 added file.": "1 fichier ajouté retiré.",
+  "Cleared {count} added files.": "{count} fichiers ajoutés retirés."
 }

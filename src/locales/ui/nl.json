@@ -10150,5 +10150,11 @@
   "Set quantity of {count} visible parts to {qty}": "Zet het aantal van {count} zichtbare onderdelen op {qty}",
   "Converted automatically from {from} to {to}": "Automatisch omgerekend van {from} naar {to}",
   "Remove file {name}": "Bestand {name} verwijderen",
-  "Remove {name} (Alt+Delete, or → from Rotation)": "{name} verwijderen (Alt+Delete, of → vanuit Rotatie)"
+  "Remove {name} (Alt+Delete, or → from Rotation)": "{name} verwijderen (Alt+Delete, of → vanuit Rotatie)",
+  "SHEET {n} · 1 part · {pct}% used": "PLAAT {n} · 1 onderdeel · {pct}% gebruikt",
+  "REMNANT · 1 part · {pct}% of the remnant used": "RESTPLAAT · 1 onderdeel · {pct}% van de restplaat gebruikt",
+  "1 file": "1 bestand",
+  "{count} files": "{count} bestanden",
+  "Cleared 1 added file.": "1 toegevoegd bestand gewist.",
+  "Cleared {count} added files.": "{count} toegevoegde bestanden gewist."
 }

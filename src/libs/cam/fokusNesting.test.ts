@@ -546,6 +546,8 @@ describe('fokus-nesting-01 · Red-first regression suite for items 1-6', () => {
       if (lang !== 'en') {
         expect(trUi('Select one or more {ext} part files', lang), lang).not.toBe('Select one or more {ext} part files');
         expect(trUi('Set quantity of all parts to {qty}', lang), lang).not.toBe('Set quantity of all parts to {qty}');
+        expect(trUi('SHEET {n} · 1 part · {pct}% used', lang), lang).not.toBe('SHEET {n} · 1 part · {pct}% used');
+        expect(trUi('Cleared 1 added file.', lang), lang).not.toBe('Cleared 1 added file.');
       }
     }
   });

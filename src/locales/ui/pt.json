@@ -10150,5 +10150,11 @@
   "Set quantity of {count} visible parts to {qty}": "Definir a quantidade de {count} peças visíveis como {qty}",
   "Converted automatically from {from} to {to}": "Convertido automaticamente de {from} para {to}",
   "Remove file {name}": "Remover o arquivo {name}",
-  "Remove {name} (Alt+Delete, or → from Rotation)": "Remover {name} (Alt+Delete, ou → a partir de Rotação)"
+  "Remove {name} (Alt+Delete, or → from Rotation)": "Remover {name} (Alt+Delete, ou → a partir de Rotação)",
+  "SHEET {n} · 1 part · {pct}% used": "CHAPA {n} · 1 peça · {pct}% usado",
+  "REMNANT · 1 part · {pct}% of the remnant used": "RETALHO · 1 peça · {pct}% do retalho usado",
+  "1 file": "1 arquivo",
+  "{count} files": "{count} arquivos",
+  "Cleared 1 added file.": "1 arquivo adicionado removido.",
+  "Cleared {count} added files.": "{count} arquivos adicionados removidos."
 }

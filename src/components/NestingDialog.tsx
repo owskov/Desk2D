@@ -1266,15 +1266,22 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const handleClearExternalSources = useCallback(() => {
     setExternalSources((prev) => {
       if (prev.length > 0) {
-        setRemovedUndo({ sources: prev, label: `${prev.length} file(s)` });
-        setStatusMsg(`Cleared ${prev.length} added file(s).`);
+        setRemovedUndo({
+          sources: prev,
+          label: prev.length === 1 ? __tr('1 file') : __trFmt('{count} files', { count: prev.length }),
+        });
+        setStatusMsg(
+          prev.length === 1
+            ? __tr('Cleared 1 added file.')
+            : __trFmt('Cleared {count} added files.', { count: prev.length }),
+        );
       }
       return [];
     });
     setImportNotices([]);
     setConfirmClosePending(false);
     setScope(selectedIds.size > 0 ? 'selection' : 'all');
-  }, [selectedIds.size]);
+  }, [selectedIds.size, __tr, __trFmt]);
 
   const handleUndoRemove = useCallback(() => {
     if (!removedUndo) return;
@@ -4155,12 +4162,19 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
 
                           <text x={0} y={-labelFontSize * 0.65} fontSize={labelFontSize} className="nest-svg-sheet-title">
                             {rem
-                              ? `${__tr('REMNANT')} · ${sh.placedCount} ${__tr('parts')} · ${sh.utilizationPct.toFixed(1)}% ${__tr('of the remnant used')}`
-                              : __trFmt('SHEET {n} · {count} parts · {pct}% used', {
-                                  n: sh.sheetIndex + 1,
-                                  count: sh.placedCount,
-                                  pct: sh.utilizationPct.toFixed(1),
-                                })}
+                              ? sh.placedCount === 1
+                                ? __trFmt('REMNANT · 1 part · {pct}% of the remnant used', { pct: sh.utilizationPct.toFixed(1) })
+                                : `${__tr('REMNANT')} · ${sh.placedCount} ${__tr('parts')} · ${sh.utilizationPct.toFixed(1)}% ${__tr('of the remnant used')}`
+                              : sh.placedCount === 1
+                                ? __trFmt('SHEET {n} · 1 part · {pct}% used', {
+                                    n: sh.sheetIndex + 1,
+                                    pct: sh.utilizationPct.toFixed(1),
+                                  })
+                                : __trFmt('SHEET {n} · {count} parts · {pct}% used', {
+                                    n: sh.sheetIndex + 1,
+                                    count: sh.placedCount,
+                                    pct: sh.utilizationPct.toFixed(1),
+                                  })}
                           </text>
                           <text
                             x={shW * 0.5}

@@ -10150,5 +10150,11 @@
   "Set quantity of {count} visible parts to {qty}": "Set quantity of {count} visible parts to {qty}",
   "Converted automatically from {from} to {to}": "Converted automatically from {from} to {to}",
   "Remove file {name}": "Remove file {name}",
-  "Remove {name} (Alt+Delete, or → from Rotation)": "Remove {name} (Alt+Delete, or → from Rotation)"
+  "Remove {name} (Alt+Delete, or → from Rotation)": "Remove {name} (Alt+Delete, or → from Rotation)",
+  "SHEET {n} · 1 part · {pct}% used": "SHEET {n} · 1 part · {pct}% used",
+  "REMNANT · 1 part · {pct}% of the remnant used": "REMNANT · 1 part · {pct}% of the remnant used",
+  "1 file": "1 file",
+  "{count} files": "{count} files",
+  "Cleared 1 added file.": "Cleared 1 added file.",
+  "Cleared {count} added files.": "Cleared {count} added files."
 }

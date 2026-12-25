@@ -10150,5 +10150,11 @@
   "Set quantity of {count} visible parts to {qty}": "Ustaw liczbę {count} widocznych elementów na {qty}",
   "Converted automatically from {from} to {to}": "Przeliczono automatycznie z {from} na {to}",
   "Remove file {name}": "Usuń plik {name}",
-  "Remove {name} (Alt+Delete, or → from Rotation)": "Usuń {name} (Alt+Delete lub → z pola Obrót)"
+  "Remove {name} (Alt+Delete, or → from Rotation)": "Usuń {name} (Alt+Delete lub → z pola Obrót)",
+  "SHEET {n} · 1 part · {pct}% used": "ARKUSZ {n} · 1 część · {pct}% wykorzystane",
+  "REMNANT · 1 part · {pct}% of the remnant used": "ODPAD · 1 część · {pct}% odpadu wykorzystane",
+  "1 file": "1 plik",
+  "{count} files": "{count} plików",
+  "Cleared 1 added file.": "Usunięto 1 dodany plik.",
+  "Cleared {count} added files.": "Usunięto {count} dodanych plików."
 }

@@ -10150,5 +10150,11 @@
   "Set quantity of {count} visible parts to {qty}": "Sett antall for {count} synlige deler til {qty}",
   "Converted automatically from {from} to {to}": "Konvertert automatisk fra {from} til {to}",
   "Remove file {name}": "Fjern filen {name}",
-  "Remove {name} (Alt+Delete, or → from Rotation)": "Fjern {name} (Alt+Delete, eller → fra Rotasjon)"
+  "Remove {name} (Alt+Delete, or → from Rotation)": "Fjern {name} (Alt+Delete, eller → fra Rotasjon)",
+  "SHEET {n} · 1 part · {pct}% used": "PLATE {n} · 1 del · {pct}% brukt",
+  "REMNANT · 1 part · {pct}% of the remnant used": "RESTPLATE · 1 del · {pct}% av restplaten utnyttet",
+  "1 file": "1 fil",
+  "{count} files": "{count} filer",
+  "Cleared 1 added file.": "Fjernet 1 lagt til fil.",
+  "Cleared {count} added files.": "Fjernet {count} lagte til filer."
 }

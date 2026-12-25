@@ -10217,5 +10217,11 @@
   "Set quantity of {count} visible parts to {qty}": "Görünür {count} parçanın adedini {qty} yap",
   "Converted automatically from {from} to {to}": "{from} biriminden {to} birimine otomatik dönüştürüldü",
   "Remove file {name}": "{name} dosyasını kaldır",
-  "Remove {name} (Alt+Delete, or → from Rotation)": "{name} dosyasını kaldır (Alt+Delete veya Döndürme alanından →)"
+  "Remove {name} (Alt+Delete, or → from Rotation)": "{name} dosyasını kaldır (Alt+Delete veya Döndürme alanından →)",
+  "SHEET {n} · 1 part · {pct}% used": "LEVHA {n} · 1 parça · %{pct} kullanıldı",
+  "REMNANT · 1 part · {pct}% of the remnant used": "ARTIK LEVHA · 1 parça · artık levhanın %{pct} kullanıldı",
+  "1 file": "1 dosya",
+  "{count} files": "{count} dosya",
+  "Cleared 1 added file.": "Eklenen 1 dosya kaldırıldı.",
+  "Cleared {count} added files.": "Eklenen {count} dosya kaldırıldı."
 }

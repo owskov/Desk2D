@@ -10218,5 +10218,11 @@
   "Set quantity of {count} visible parts to {qty}": "将 {count} 个可见零件的数量设为 {qty}",
   "Converted automatically from {from} to {to}": "已自动从 {from} 转换为 {to}",
   "Remove file {name}": "移除文件 {name}",
-  "Remove {name} (Alt+Delete, or → from Rotation)": "移除 {name}（Alt+Delete，或在“旋转”列按 →）"
+  "Remove {name} (Alt+Delete, or → from Rotation)": "移除 {name}（Alt+Delete，或在“旋转”列按 →）",
+  "SHEET {n} · 1 part · {pct}% used": "板材 {n} · 1 个零件 · 已用 {pct}%",
+  "REMNANT · 1 part · {pct}% of the remnant used": "余料 · 1 个零件 · 余料已用 {pct}%",
+  "1 file": "1 个文件",
+  "{count} files": "{count} 个文件",
+  "Cleared 1 added file.": "已清除 1 个已添加文件。",
+  "Cleared {count} added files.": "已清除 {count} 个已添加文件。"
 }

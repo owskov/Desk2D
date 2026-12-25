@@ -10150,5 +10150,11 @@
   "Set quantity of {count} visible parts to {qty}": "Sätt antal för {count} synliga delar till {qty}",
   "Converted automatically from {from} to {to}": "Omvandlat automatiskt från {from} till {to}",
   "Remove file {name}": "Ta bort filen {name}",
-  "Remove {name} (Alt+Delete, or → from Rotation)": "Ta bort {name} (Alt+Delete, eller → från Rotation)"
+  "Remove {name} (Alt+Delete, or → from Rotation)": "Ta bort {name} (Alt+Delete, eller → från Rotation)",
+  "SHEET {n} · 1 part · {pct}% used": "ARK {n} · 1 detalj · {pct}% använt",
+  "REMNANT · 1 part · {pct}% of the remnant used": "RESTPLÅT · 1 detalj · {pct}% av restplåten använt",
+  "1 file": "1 fil",
+  "{count} files": "{count} filer",
+  "Cleared 1 added file.": "Tog bort 1 tillagd fil.",
+  "Cleared {count} added files.": "Tog bort {count} tillagda filer."
 }

@@ -10150,5 +10150,11 @@
   "Set quantity of {count} visible parts to {qty}": "Stückzahl der {count} sichtbaren Teile auf {qty} setzen",
   "Converted automatically from {from} to {to}": "Automatisch von {from} in {to} umgerechnet",
   "Remove file {name}": "Datei {name} entfernen",
-  "Remove {name} (Alt+Delete, or → from Rotation)": "{name} entfernen (Alt+Entf, oder → aus Drehung)"
+  "Remove {name} (Alt+Delete, or → from Rotation)": "{name} entfernen (Alt+Entf, oder → aus Drehung)",
+  "SHEET {n} · 1 part · {pct}% used": "PLATTE {n} · 1 Teil · {pct}% genutzt",
+  "REMNANT · 1 part · {pct}% of the remnant used": "RESTPLATTE · 1 Teil · {pct}% der Restplatte genutzt",
+  "1 file": "1 Datei",
+  "{count} files": "{count} Dateien",
+  "Cleared 1 added file.": "1 hinzugefügte Datei entfernt.",
+  "Cleared {count} added files.": "{count} hinzugefügte Dateien entfernt."
 }

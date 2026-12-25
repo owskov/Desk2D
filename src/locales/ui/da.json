@@ -10209,5 +10209,11 @@
   "Set quantity of {count} visible parts to {qty}": "Sæt antal for {count} synlige emner til {qty}",
   "Converted automatically from {from} to {to}": "Omregnet automatisk fra {from} til {to}",
   "Remove file {name}": "Fjern filen {name}",
-  "Remove {name} (Alt+Delete, or → from Rotation)": "Fjern {name} (Alt+Delete, eller → fra Rotation)"
+  "Remove {name} (Alt+Delete, or → from Rotation)": "Fjern {name} (Alt+Delete, eller → fra Rotation)",
+  "SHEET {n} · 1 part · {pct}% used": "PLADE {n} · 1 emne · {pct}% brugt",
+  "REMNANT · 1 part · {pct}% of the remnant used": "PLADEREST · 1 emne · {pct}% af pladeresten udnyttet",
+  "1 file": "1 fil",
+  "{count} files": "{count} filer",
+  "Cleared 1 added file.": "Fjernede 1 tilføjet fil.",
+  "Cleared {count} added files.": "Fjernede {count} tilføjede filer."
 }
