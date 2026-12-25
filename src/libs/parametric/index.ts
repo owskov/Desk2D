@@ -15,3 +15,4 @@ export * from './figureOrigin';
 export * from './variableChange';
 export * from './boundGrip';
 export * from './redundantRule';
+export * from './stretchRules';

@@ -491,6 +491,8 @@ const COMPILE_ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FRE
 // user input, layer names and file names are copied unchanged into the {placeholders}.
 const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
   'COPYCLIP: No objects selected.',
+  'STRETCH: Crossing window — specify first corner.',
+  'STRETCH: Specify base point (click or type x,y · Esc to cancel).',
   'COPYCLIP: Block fields have unique names. Use Add Field to create another field.',
   'CUTCLIP: No unlocked objects selected.',
   'BOLTHOLES: Select at least one circle.',

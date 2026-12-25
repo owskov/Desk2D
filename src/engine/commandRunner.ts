@@ -1,5 +1,6 @@
 import { isMutantActive } from '@core/testHooks';
 import { LIST_REPORT_HEADER, overkillScope, overkillSummary, purgeRemovedText } from '@core/commandDisplay';
+import { spaceEntities } from '@core/spaceEntities';
 import {
   angleBetweenPoints,
   angleOf,
@@ -51,6 +52,7 @@ import {
   getDesignatorPrefix,
   nextFreeDesignator,
   detectFillArea,
+  insertFillInDrawOrder,
   groupSelectedFillAreas,
   matchLoopsToSources,
   normalizeFillLoops,
@@ -187,6 +189,7 @@ import {
   adaptRulesToMirror,
   adaptRulesToRotation,
   adaptRulesToScale,
+  adaptBoundStretch,
 } from '@parametric/index';
 
 export {
@@ -2533,7 +2536,7 @@ function startCommandInner(
         };
       }
       const lines = [LIST_REPORT_HEADER];
-      for (const e of doc.entities) {
+      for (const e of spaceEntities(doc)) {
         if (selectedIds.has(e.id)) lines.push(...formatEntityListReport(e, doc));
       }
       return { nextState: null, executed: true, logs: lines };
@@ -2762,7 +2765,7 @@ function startCommandInner(
         };
         return {
           nextState: null,
-          docPatch: (d) => ({ ...d, entities: [hEntity, ...d.entities] }),
+          docPatch: (d) => ({ ...d, entities: insertFillInDrawOrder(d, hEntity, assocIds) }),
           pushUndo: true,
           logs: [historyLineCount(selLoops.length, 'HATCH: Filled 1 selected boundary loop with {pattern}{assoc}.',
             'HATCH: Filled {count} selected boundary loops with {pattern}{assoc}.',
@@ -3674,7 +3677,11 @@ function handleCommandPointInner(
       }, state.name, boxLockedEntities(doc, worldPt, pointMeta.selectBoxTo, !!pointMeta.selectBoxCrossing).length);
       return isPowerBoxPick ? filterPowerEditSelection(state, boxRes, doc) : boxRes;
     }
-    const hit = pickEntityAt(doc, worldPt, pickTol);
+    const selectDoc =
+      state.name === 'LIST' && doc.activeSpace !== 'model'
+        ? { ...doc, entities: [...spaceEntities(doc)] }
+        : doc;
+    const hit = pickEntityAt(selectDoc, worldPt, pickTol);
     if (!hit && state.name === 'SMARTDIM') {
       return { nextState: { ...state, mode: 'SELECT_W', points: [worldPt],
         prompt: 'Click the opposite corner to select objects fully inside the box.' } };
@@ -3688,7 +3695,7 @@ function handleCommandPointInner(
     if (!hit) return { nextState: state, logs: [`${state.name}: No object at click point. Click object or press Enter when done.`] };
     if (isEntityLocked(hit, doc)) return lockedPick(state, state.name, hit, doc);
     const groupIds = hit.groupId
-      ? doc.entities.filter((e) => e.groupId === hit.groupId && isEntityVisible(e, doc) && !isEntityLocked(e, doc)).map((e) => e.id)
+      ? selectDoc.entities.filter((e) => e.groupId === hit.groupId && isEntityVisible(e, doc) && !isEntityLocked(e, doc)).map((e) => e.id)
       : [hit.id];
     // SUBTRACT step 2: the shape to cut FROM stays fixed; clicking it again must not swap the roles.
     if (state.name === 'SUBTRACT' && state.entityIds?.[0] && groupIds.includes(state.entityIds[0])) {
@@ -4631,7 +4638,7 @@ function handleCommandPointInner(
       };
       return {
         nextState: state,
-        docPatch: (d) => ({ ...d, entities: [ent, ...d.entities] }),
+        docPatch: (d) => ({ ...d, entities: insertFillInDrawOrder(d, ent, assocIds) }),
         pushUndo: true,
         logs: [
           `HATCH: Created ${customPatName ?? doc.settings.hatchPattern} hatch (${loops.length} loop${loops.length > 1 ? 's' : ''}${
@@ -5531,15 +5538,39 @@ function handleCommandPointInner(
       const delta = sub(worldPt, state.points[2]);
       const affectedIds =
         state.entityIds && state.entityIds.length > 0 ? state.entityIds : findStretchAffectedIds(doc, [box]);
+      const stretchDoc = (d: CadDocument): CadDocument => {
+        const stretched: CadDocument = {
+          ...d,
+          entities: d.entities.map((e) => (isEntityVisible(e, d) && !isEntityLocked(e, d) ? stretchEntity(e, box, delta) : e)),
+        };
+        return rerouteConnectedWires(healSmartWallOpenings(stretched).doc).doc;
+      };
+      const rawStretched = stretchDoc(doc);
+      const boundStretch = adaptBoundStretch(doc, rawStretched, new Set(affectedIds), 'STRETCH');
+      if (boundStretch.kind === 'blocked') {
+        return {
+          nextState: null,
+          selection: doc.settings.persistentSelection ? new Set(affectedIds) : new Set(),
+          logs: [boundStretch.message],
+        };
+      }
+      if (boundStretch.kind === 'applied') {
+        const solvedDoc = rerouteConnectedWires(healSmartWallOpenings(boundStretch.doc).doc).doc;
+        return {
+          nextState: null,
+          docPatch: () => solvedDoc,
+          preSolved: true,
+          pushUndo: true,
+          selection: doc.settings.persistentSelection ? new Set(affectedIds) : new Set(),
+          logs: [
+            `STRETCH: Stretched ${affectedIds.length} object(s) by (${delta.x.toFixed(prec)}, ${delta.y.toFixed(prec)}).`,
+            ...(boundStretch.message ? [boundStretch.message] : []),
+          ],
+        };
+      }
       return {
         nextState: null,
-        docPatch: (d) => {
-          const stretched: CadDocument = {
-            ...d,
-            entities: d.entities.map((e) => (isEntityVisible(e, d) && !isEntityLocked(e, d) ? stretchEntity(e, box, delta) : e)),
-          };
-          return rerouteConnectedWires(healSmartWallOpenings(stretched).doc).doc;
-        },
+        docPatch: stretchDoc,
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(affectedIds) : new Set(),
         logs: [`STRETCH: Stretched ${affectedIds.length} object(s) by (${delta.x.toFixed(prec)}, ${delta.y.toFixed(prec)}).`],
@@ -5985,6 +6016,27 @@ function handleCommandPointInner(
       const val = state.numbers?.[0] ?? 25;
       const updated = lengthenEntity(hit, mode, val, worldPt);
       if (!updated) return { nextState: state, logs: ['LENGTHEN: Click a Line or Arc.'] };
+      const rawLengthenDoc: CadDocument = {
+        ...doc,
+        entities: doc.entities.map((e) => (e.id === hit.id ? updated : e)),
+      };
+      const boundLengthen = adaptBoundStretch(doc, rawLengthenDoc, new Set([hit.id]), 'LENGTHEN');
+      if (boundLengthen.kind === 'blocked') {
+        return { nextState: state, logs: [boundLengthen.message] };
+      }
+      if (boundLengthen.kind === 'applied') {
+        const solvedDoc = boundLengthen.doc;
+        return {
+          nextState: state,
+          docPatch: () => solvedDoc,
+          preSolved: true,
+          pushUndo: true,
+          logs: [
+            `LENGTHEN (${mode}=${val}): Updated ${hit.type}.`,
+            ...(boundLengthen.message ? [boundLengthen.message] : []),
+          ],
+        };
+      }
       const resolvePairFast = (a: CadEntity, b: CadEntity, includeCenter: boolean): [number, number] =>
         resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, includeCenter);
       const applyLengthen = (d: CadDocument): CadDocument => {
@@ -6732,13 +6784,14 @@ function handleCommandInputInner(
       }, state.name, boxLockedEntities(doc, state.points[0], boxPt.point, isCrossing).length);
     }
     if (upper === 'ALL') {
+      const pool = state.name === 'LIST' && doc.activeSpace !== 'model' ? spaceEntities(doc) : doc.entities;
       // SUBTRACT step 2: the shape to cut FROM (picked in step 1) stays first, whatever the drawing order.
       const subtractBase = state.name === 'SUBTRACT' ? state.entityIds?.[0] : undefined;
-      const allIds = doc.entities
+      const allIds = pool
         .filter((e) => isEntityVisible(e, doc) && !isEntityLocked(e, doc) && e.id !== subtractBase)
         .map((e) => e.id);
       if (subtractBase) allIds.unshift(subtractBase);
-      const lockedAll = doc.entities.filter((e) => isEntityVisible(e, doc) && isEntityLocked(e, doc)).length;
+      const lockedAll = pool.filter((e) => isEntityVisible(e, doc) && isEntityLocked(e, doc)).length;
       return withLockedSkipped({
         nextState: {
           ...state,
@@ -7193,6 +7246,12 @@ function handleCommandInputInner(
       return {
         nextState: null,
         logs: [`AREA: Area = ${a.toFixed(prec)} ${doc.settings.units}² | Perimeter = ${per.toFixed(prec)} ${doc.settings.units}`],
+      };
+    }
+    if (state.name === 'STRETCH' && state.points.length === 2) {
+      return {
+        nextState: state,
+        logs: ['STRETCH: Specify base point (click or type x,y · Esc to cancel).'],
       };
     }
     if (state.name === 'MIRROR' && state.step === 2) {
@@ -7905,6 +7964,18 @@ function handleCommandInputInner(
     if (upper === 'ZERO' && state.points.length === 1) {
       return { nextState: null, docPatch: (d) => ({ ...d, ucs: { origin: state.points[0], rotation: 0 } }), logs: ['UCS origin updated.'] };
     }
+  }
+
+  // STRETCH options: accept C / CROSSING at corner selection step
+  if (state.name === 'STRETCH' && state.points.length === 0 && (upper === 'C' || upper === 'CROSSING')) {
+    return {
+      nextState: {
+        ...state,
+        step: 0,
+        prompt: 'STRETCH Specify first corner of crossing window around vertices to stretch:',
+      },
+      logs: ['STRETCH: Crossing window — specify first corner.'],
+    };
   }
 
   // LENGTHEN options
