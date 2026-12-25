@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createBlankDocument, loadAppLanguage, makeBaseProps, type CadDocument, type CadEntity, type InsertEntity, type LayoutConfig } from '@core/index';
-import { applyOwnTitleBlockDefault, sheetHasOwnTitleArea } from '@core/paperSheet';
+import { applyOwnTitleBlockDefault, resolveSheetTitle, sheetHasOwnTitleArea } from '@core/paperSheet';
 import { isUserSheetTitle, restoreFileTitleBlocks, titleFieldIssues, withFileTitleBlocks } from '@core/titleBlockFile';
 import { parseDwg } from '@dwg/index';
 import { getLibreDwg } from '@dwg/reader';
@@ -413,4 +413,44 @@ describe('what cannot be kept is named before saving', () => {
     expect((await viaDwg(doc)).layouts[0].title).toBe('Plan\nstueetage');
     expect(viaDxf(doc).layouts[0].title).toBe('Plan\nstueetage');
   }, 30000);
+
+  it('opened DWG/DXF uses the opened file name (never Imported_DXF or a prior auto-title) on the sheet and PDF suggestion', async () => {
+    // Reproduces K4: a DXF parsed without a filename (default "Imported_DXF") whose sheet has a print setting / showTitleBlock=false,
+    // saved to DWG or DXF, then opened under a real filename (and saved/reopened under another name).
+    const rawDxf = writeDxf(createBlankDocument('Tmp', 'mm')).replace(/^999\r?\nDESK2D_LAYOUTS_B64:.*\r?\n/m, '');
+    const imported = parseDxf(rawDxf); // defaults to "Imported_DXF"
+    imported.layouts[0].name = 'Plan A3 (1_50)';
+    imported.layouts[0].showTitleBlock = false;
+    imported.layouts[0].scale = 50;
+
+    // 1) DWG saved from that document and opened as hal-drejet-visningsfelt-no.dwg
+    const dwgBytes = serializeDrawingDwg(imported).bytes;
+    const openedDwg = (await parseDwg(dwgBytes, 'hal-drejet-visningsfelt-no.dwg')).doc;
+    expect(openedDwg.layouts[0].title).toBe('hal-drejet-visningsfelt-no');
+    expect(resolveSheetTitle(openedDwg.layouts[0], openedDwg.name)).toBe('hal-drejet-visningsfelt-no');
+
+    // Saving again and reopening under a new name updates the automatic title to the new filename.
+    const reopenedDwg = (await parseDwg(serializeDrawingDwg(openedDwg).bytes, 'hal-rev2.dwg')).doc;
+    expect(reopenedDwg.layouts[0].title).toBe('hal-rev2');
+    expect(resolveSheetTitle(reopenedDwg.layouts[0], reopenedDwg.name)).toBe('hal-rev2');
+
+    // 2) Same for DXF
+    const dxfText = writeDxf(imported);
+    const openedDxf = parseDxf(dxfText, 'hal-drejet-visningsfelt-no.dxf');
+    expect(openedDxf.layouts[0].title).toBe('hal-drejet-visningsfelt-no');
+    expect(resolveSheetTitle(openedDxf.layouts[0], openedDxf.name)).toBe('hal-drejet-visningsfelt-no');
+
+    const reopenedDxf = parseDxf(writeDxf(openedDxf), 'hal-rev2.dxf');
+    expect(reopenedDxf.layouts[0].title).toBe('hal-rev2');
+    expect(resolveSheetTitle(reopenedDxf.layouts[0], reopenedDxf.name)).toBe('hal-rev2');
+
+    // 3) A user-typed title still wins over the filename across save & reopen.
+    reopenedDwg.layouts[0].title = 'Hovedhal Syd';
+    const withUserDwg = (await parseDwg(serializeDrawingDwg(reopenedDwg).bytes, 'hal-rev3.dwg')).doc;
+    expect(withUserDwg.layouts[0].title).toBe('Hovedhal Syd');
+    expect(resolveSheetTitle(withUserDwg.layouts[0], withUserDwg.name)).toBe('Hovedhal Syd');
+    const withUserDxf = parseDxf(writeDxf(reopenedDwg), 'hal-rev3.dxf');
+    expect(withUserDxf.layouts[0].title).toBe('Hovedhal Syd');
+    expect(resolveSheetTitle(withUserDxf.layouts[0], withUserDxf.name)).toBe('Hovedhal Syd');
+  }, 60000);
 });
