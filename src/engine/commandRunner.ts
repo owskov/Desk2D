@@ -167,6 +167,8 @@ import {
   InferredConstraintPreview,
   type InteractiveConstraintPickSpec,
   pruneOrphanedConstraints,
+  countRulesUsing,
+  rulesRemovedLogs,
   resolveCoincidentPointIndices,
   solveConstraintsSafe,
   tryApplyConstraintSafely,
@@ -2260,7 +2262,10 @@ export function startCommand(
           selection: new Set(),
           erasedEntities: erased,
           erasedConstraints: erasedCons,
-          logs: [`ERASE: Deleted ${rm.size} ${rm.size === 1 ? 'object' : 'objects'}. (Type OOPS to restore.)`],
+          logs: [
+            `ERASE: Deleted ${rm.size} ${rm.size === 1 ? 'object' : 'objects'}. (Type OOPS to restore.)`,
+            ...rulesRemovedLogs('ERASE', countRulesUsing(doc, rm)),
+          ],
         };
       }
       return {
@@ -4562,6 +4567,7 @@ function handleCommandPointInner(
         pushUndo: true,
         erasedEntities: [cloneEntity(hit)],
         erasedConstraints: erasedCons,
+        logs: rulesRemovedLogs('ERASE', countRulesUsing(doc, new Set([hit.id]))),
       };
     }
 

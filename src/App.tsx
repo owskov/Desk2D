@@ -374,6 +374,8 @@ import {
   hasCollapsedConstrainedEntity,
   hasCollapsedEntityGeometry,
   pruneOrphanedConstraints,
+  countRulesUsing,
+  rulesRemovedLogs,
   repairDimensionVertexRefs,
   resolveCoincidentPointIndices,
   isPointFix,
@@ -12695,6 +12697,8 @@ export const App: React.FC = () => {
               entities: blockEnts,
             };
             const rmIds = new Set(src.map((e) => e.id));
+            // The objects become one insert, so their rules go (Ctrl+Z gives them back): say how many.
+            const rulesGone = convertSelection ? countRulesUsing(doc, rmIds) : 0;
             const ins: CadEntity = {
               ...makeBaseProps(doc),
               type: 'insert',
@@ -12722,7 +12726,10 @@ export const App: React.FC = () => {
             );
             if (convertSelection) setSelectedIds(new Set([ins.id]));
             setBlockCreateDraft(null);
-            appendLogs([`BLOCK "${name}" defined (${src.length} ${src.length === 1 ? 'entity' : 'entities'}).`]);
+            appendLogs([
+              `BLOCK "${name}" defined (${src.length} ${src.length === 1 ? 'entity' : 'entities'}).`,
+              ...rulesRemovedLogs('BLOCK', rulesGone),
+            ]);
           };
           if (doc.blocks[name] && !allowRedefine) {
             setConfirmRequest({
