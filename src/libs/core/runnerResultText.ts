@@ -1,4 +1,5 @@
 import { trFmt, trUi, hasUiKey, type AppLanguage } from './i18n';
+import { LENGTHEN_EXACT_LOG_LINES } from './lengthenText';
 
 // #297: the fixed English result lines the command runner writes ("<CMD>: …") are shown in the UI language in the
 // command history and the outcome bar. The engine keeps writing English, so scripts, MCP and tests read the same
@@ -136,6 +137,7 @@ const LINES: ReadonlySet<string> = new Set([
   'LENGTHEN: New length must be greater than zero.',
   'LENGTHEN: Arc cannot be lengthened to a full circle.',
   'LENGTHEN: Rejected because retained parametric constraints could not be satisfied.',
+  ...LENGTHEN_EXACT_LOG_LINES,
   'CENTERMARK: Click a circle or arc, including one in a block.',
   'CENTERMARK: Added center cross lines.',
   'CENTERLINE: Click a line or straight polyline segment, including one in a block.',

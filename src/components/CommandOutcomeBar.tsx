@@ -82,6 +82,7 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
 
   useEffect(() => {
     setShowDetails(false);
+    setPaused(false);
   }, [outcome?.id]);
 
   useEffect(() => {
@@ -103,6 +104,8 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
         className={`command-outcome-bar tone-${outcome.tone}`}
         style={{ pointerEvents: 'none', width: 'max-content' }}
         role="status"
+        aria-live="polite"
+        aria-atomic="true"
         data-testid="command-outcome-bar"
         data-outcome-cmd={outcome.cmd}
       >
@@ -119,11 +122,14 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
       className={`command-outcome-bar tone-${outcome.tone}${outcome.zero ? ' is-zero' : ''}`}
       role={outcome.tone === 'warn' ? 'alert' : 'status'}
       aria-live={outcome.tone === 'warn' ? 'assertive' : 'polite'}
+      aria-atomic="true"
       data-testid="command-outcome-bar"
       data-outcome-cmd={outcome.cmd}
       onMouseDown={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onContextMenu={(e) => e.stopPropagation()}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onFocus={() => setPaused(true)}

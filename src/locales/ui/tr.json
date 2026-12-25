@@ -10181,5 +10181,17 @@
   "log::FILLET: Applied radius {v0} between circles (removed {v1} invalidated constraint(s)).": "FILLET: Daireler arasına {v0} yarıçapı uygulandı (geçersiz hale gelen {v1} kısıtlama kaldırıldı).",
   "log::FILLET: Applied radius {v0} between arcs.": "FILLET: Yaylar arasına {v0} yarıçapı uygulandı.",
   "log::FILLET: Applied radius {v0} between arcs (removed {v1} invalidated constraint(s)).": "FILLET: Yaylar arasına {v0} yarıçapı uygulandı (geçersiz hale gelen {v1} kısıtlama kaldırıldı).",
+  "option:LENGTHEN::Delta": "Delta",
+  "option:LENGTHEN::Percent": "Yüzde",
+  "option:LENGTHEN::Total": "Toplam",
+  "LENGTHEN: Delta length cannot be 0 — enter a positive number to lengthen or a negative number to shorten.": "LENGTHEN: Uzunluk farkı 0 olamaz — uzatmak için pozitif veya kısaltmak için negatif bir sayı girin.",
+  "LENGTHEN: Percentage must be greater than 0 (for example 150 to lengthen or 50 to shorten).": "LENGTHEN: Yüzde 0’dan büyük olmalıdır (örneğin uzatmak için 150 veya kısaltmak için 50).",
+  "LENGTHEN: Total length must be greater than 0.": "LENGTHEN: Toplam uzunluk 0’dan büyük olmalıdır.",
+  "LENGTHEN: Enter a delta length (positive to lengthen, negative to shorten), or choose Delta, Percent, or Total.": "LENGTHEN: Uzunluk farkı girin (uzatmak için pozitif, kısaltmak için negatif) veya Delta, Yüzde ya da Toplam seçin.",
+  "LENGTHEN: Enter a percentage greater than 0 (for example 150 or 50), or choose Delta, Percent, or Total.": "LENGTHEN: 0’dan büyük bir yüzde girin (örneğin 150 veya 50) veya Delta, Yüzde ya da Toplam seçin.",
+  "LENGTHEN: Enter a total length greater than 0, or choose Delta, Percent, or Total.": "LENGTHEN: 0’dan büyük bir toplam uzunluk girin veya Delta, Yüzde ya da Toplam seçin.",
+  "LENGTHEN: Enter a delta length first (positive or negative), then click an object.": "LENGTHEN: Önce bir uzunluk farkı girin (pozitif veya negatif), ardından bir nesneye tıklayın.",
+  "LENGTHEN: Enter a percentage greater than 0 first, then click an object.": "LENGTHEN: Önce 0’dan büyük bir yüzde girin, ardından bir nesneye tıklayın.",
+  "LENGTHEN: Enter a total length greater than 0 first, then click an object.": "LENGTHEN: Önce 0’dan büyük bir toplam uzunluk girin, ardından bir nesneye tıklayın.",
   "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: Ekli referanslardaki \"{layer}\" katmanı değiştirilmeden bırakılır."
 }

@@ -10114,5 +10114,17 @@
   "FILLET: Applied radius {radius} between circles ({removed}).": "FILLET: Radius {radius} zwischen Kreisen angewendet ({removed}).",
   "FILLET: Applied radius {radius} between arcs.": "FILLET: Radius {radius} zwischen Bögen angewendet.",
   "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Radius {radius} zwischen Bögen angewendet ({removed}).",
+  "option:LENGTHEN::Delta": "Delta",
+  "option:LENGTHEN::Percent": "Prozent",
+  "option:LENGTHEN::Total": "Gesamt",
+  "LENGTHEN: Delta length cannot be 0 — enter a positive number to lengthen or a negative number to shorten.": "LENGTHEN: Die Längenänderung darf nicht 0 sein — geben Sie eine positive Zahl zum Verlängern oder eine negative Zahl zum Verkürzen ein.",
+  "LENGTHEN: Percentage must be greater than 0 (for example 150 to lengthen or 50 to shorten).": "LENGTHEN: Der Prozentwert muss größer als 0 sein (z. B. 150 zum Verlängern oder 50 zum Verkürzen).",
+  "LENGTHEN: Total length must be greater than 0.": "LENGTHEN: Die Gesamtlänge muss größer als 0 sein.",
+  "LENGTHEN: Enter a delta length (positive to lengthen, negative to shorten), or choose Delta, Percent, or Total.": "LENGTHEN: Geben Sie eine Längenänderung ein (positiv zum Verlängern, negativ zum Verkürzen) oder wählen Sie Delta, Prozent oder Gesamt.",
+  "LENGTHEN: Enter a percentage greater than 0 (for example 150 or 50), or choose Delta, Percent, or Total.": "LENGTHEN: Geben Sie einen Prozentwert größer als 0 ein (z. B. 150 oder 50) oder wählen Sie Delta, Prozent oder Gesamt.",
+  "LENGTHEN: Enter a total length greater than 0, or choose Delta, Percent, or Total.": "LENGTHEN: Geben Sie eine Gesamtlänge größer als 0 ein oder wählen Sie Delta, Prozent oder Gesamt.",
+  "LENGTHEN: Enter a delta length first (positive or negative), then click an object.": "LENGTHEN: Geben Sie zuerst eine Längenänderung ein (positiv oder negativ) und klicken Sie dann auf ein Objekt.",
+  "LENGTHEN: Enter a percentage greater than 0 first, then click an object.": "LENGTHEN: Geben Sie zuerst einen Prozentwert größer als 0 ein und klicken Sie dann auf ein Objekt.",
+  "LENGTHEN: Enter a total length greater than 0 first, then click an object.": "LENGTHEN: Geben Sie zuerst eine Gesamtlänge größer als 0 ein und klicken Sie dann auf ein Objekt.",
   "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: Layer \"{layer}\" in angehängten Referenzen bleibt unverändert."
 }
