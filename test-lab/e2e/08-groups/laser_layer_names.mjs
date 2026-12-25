@@ -154,6 +154,7 @@ export default {
         await capture('batch-overview');
         await unknownRows.first().locator('[data-testid="laser-plan-role-engrave"]').click();
         await page.waitForFunction(() => !document.querySelector('[data-testid="laser-plan-unknown"]'), null, { timeout: 10000 });
+        await page.waitForFunction(() => (document.querySelector('[data-testid="laser-plan-engrave"]')?.textContent ?? '').includes('LAG7'), null, { timeout: 15000 });
         await waitAllProcessed(DRAWINGS.length);
         assert((await planLine('engrave')).includes('LAG7') && !(await planLine('cut')).includes('LAG7'), `LAG7 is engraved after one click: ${await planLine('engrave')}`);
         await capture('batch-engraved');
@@ -207,6 +208,8 @@ export default {
         const row = page.locator(`[data-testid="laser-plan-row"][data-layer="${es.engrave}"]`);
         await row.locator('[data-testid="laser-plan-role-remove"]').click();
         await page.waitForFunction((n) => document.querySelector(`[data-testid="laser-plan-row"][data-layer="${n}"] [data-testid="laser-plan-role-remove"]`)?.getAttribute('aria-pressed') === 'true', es.engrave, { timeout: 10000 });
+        // The button is pressed at once; the overview follows when the file has been cleaned again.
+        await page.waitForFunction((n) => (document.querySelector('[data-testid="laser-plan-removed"]')?.textContent ?? '').includes(n), es.engrave, { timeout: 15000 });
         await waitAllProcessed(1);
         assert((await planLine('removed')).includes(es.engrave) && await page.locator('[data-testid="laser-plan-engrave"]').count() === 0, `${es.engrave} left out: ${await planLine('removed')}`);
         await capture('open-changed');
