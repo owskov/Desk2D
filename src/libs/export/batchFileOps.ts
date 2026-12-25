@@ -148,7 +148,7 @@ export function serializeDrawingForFormat(
   if (format === 'dxf') {
     const dxfDoc = baseName !== doc.name ? { ...doc, name: baseName } : doc;
     const dxf = writeDxf(dxfDoc, { xrefsAsBlocks: true });
-    const { notes: notices, arrayNotice } = inspectDxfExport(dxfDoc, lang);
+    const { notes: notices, info, arrayNotice } = inspectDxfExport(dxfDoc, lang);
     return {
       fileName: `${baseName}.dxf`,
       bytes: textEncoder.encode(dxf),
@@ -156,6 +156,7 @@ export function serializeDrawingForFormat(
       mimeType: 'application/dxf',
       format: 'dxf',
       notices,
+      info,
     };
   }
   if (format === 'svg') {
@@ -227,12 +228,14 @@ export async function serializeDrawingBlobForFormat(
   const baseName = sanitizeDrawingBaseName(customBaseName ?? doc.name, 'Drawing1');
   const named = baseName !== doc.name ? { ...doc, name: baseName } : doc;
   if (format === 'dxf') {
+    const { notes, info } = inspectDxfExport(named, opts.lang);
     return {
       fileName: `${baseName}.dxf`,
       blob: await writeDxfBlobAsync(named, { isMemoryExhausted: opts.isMemoryExhausted, xrefsAsBlocks: true }),
       mimeType: 'application/dxf',
       format: 'dxf',
-      notices: summarizeDxfExportSimplifications(named, opts.lang),
+      notices: notes,
+      info,
     };
   }
   if (format === 'f2d') {

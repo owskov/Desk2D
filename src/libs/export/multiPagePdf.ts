@@ -112,7 +112,7 @@ const SYMBOL_RUN_SCALE = HELVETICA_CAP_EM / SYMBOL_CAP_EM;
 /** Chinese, Japanese and Korean are drawn so their characters are as tall as the Latin capitals. */
 const CJK_RUN_SCALE = HELVETICA_CAP_EM / CJK_PDF_FACE_EM;
 import { autoLayoutNameForPaper, clearDemoTitleFields, fitPlotViewport, resolveSheetTitle, sheetHasOwnTitleArea, sheetScaleLabel, titleBlockLabels, titleBlockTexts } from '@core/paperSheet';
-import type { AppLanguage } from '@core/i18n';
+import { trUi, type AppLanguage } from '@core/i18n';
 import {
   classifyCjkPdfFont,
   classifyUax9CodePoint,
@@ -2829,6 +2829,46 @@ function viewportRect(vp: PaperViewport): Rect {
   return { x: vp.x * MM_TO_PT, y: vp.y * MM_TO_PT, width: vp.width * MM_TO_PT, height: vp.height * MM_TO_PT };
 }
 
+function renderNestSheetSummaryLine(
+  ops: string[],
+  doc: CadDocument,
+  pageW: number,
+  lang: AppLanguage = 'en',
+): void {
+  const perSheet = new Map<string, { sheetNum: number; places: Map<string, string> }>();
+  for (const e of doc.entities) {
+    const tag = e.nestCopy;
+    if (tag?.role !== 'part' || typeof tag.sheet !== 'number') continue;
+    const key = `${tag.run}:${tag.sheet}`;
+    let entry = perSheet.get(key);
+    if (!entry) {
+      entry = { sheetNum: perSheet.size + 1, places: new Map<string, string>() };
+      perSheet.set(key, entry);
+    }
+    const placeKey = `${tag.run}:${tag.place ?? e.id}`;
+    if (!entry.places.has(placeKey)) {
+      entry.places.set(placeKey, tag.partName?.trim() || `#${entry.places.size + 1}`);
+    }
+  }
+  if (perSheet.size === 0) return;
+
+  const sheetWord = trUi('Sheet', lang, 'nest');
+  const segments: string[] = [];
+  for (const entry of perSheet.values()) {
+    const counts = new Map<string, number>();
+    for (const name of entry.places.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
+    const items = [...counts.entries()].map(([name, cnt]) => `${name} ×${cnt}`).join(', ');
+    segments.push(`${sheetWord} ${entry.sheetNum}: ${items}`);
+  }
+  const fullLine = segments.join('  ·  ');
+  const maxWidthPt = Math.max(120, pageW - 2 * MARGIN_PT - 12);
+  const sizePt = 7.5;
+  const maxChars = Math.max(24, Math.floor(maxWidthPt / (sizePt * 0.52)));
+  const clipped = fullLine.length > maxChars ? `${fullLine.slice(0, maxChars - 1)}…` : fullLine;
+  // Pure PDF text (no vector path operators) right above the title block
+  ops.push('0.12 0.14 0.18 rg', textOp(clipped, MARGIN_PT + 4, MARGIN_PT + TITLE_BLOCK_PT + 4, sizePt, false));
+}
+
 function renderTitleBlock(
   ops: string[],
   doc: CadDocument,
@@ -2907,7 +2947,10 @@ function renderLayoutPage(
     ops.push(`${colorOps('#1f242e')} [] 0 d 1 w`);
     ops.push(`${n(MARGIN_PT)} ${n(MARGIN_PT)} ${n(pageW - 2 * MARGIN_PT)} ${n(pageH - 2 * MARGIN_PT)} re S`);
   }
-  if (layout.showTitleBlock) renderTitleBlock(ops, doc, layout, pageW, sheet, sheetCount, lang);
+  if (layout.showTitleBlock) {
+    renderTitleBlock(ops, doc, layout, pageW, sheet, sheetCount, lang);
+    renderNestSheetSummaryLine(ops, doc, pageW, lang);
+  }
 
   // Paper space entities are drawn in sheet millimetres, on top of everything
   if (layout.paperEntities?.length) {

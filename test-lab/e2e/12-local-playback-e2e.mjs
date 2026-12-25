@@ -123,6 +123,7 @@ try {
     if (language === 'da') {
       await page.getByTestId('lang-toggle-btn').click();
       await page.getByTestId('lang-opt-da').click();
+      await page.waitForFunction(() => document.documentElement.lang === 'da', null, { timeout: 10000 });
     }
     await ui('chat').getByText(language === 'da' ? /Installér eller skift/ : /Install or switch/).waitFor();
     assert.ok(await ui('chat').evaluate(el => {
@@ -620,6 +621,7 @@ try {
   await commandBar.press('Escape');
   await page.getByTestId('lang-toggle-btn').click();
   await page.getByTestId('lang-opt-da').click();
+  await page.waitForFunction(() => document.documentElement.lang === 'da', null, { timeout: 10000 });
   await commandBar.pressSequentially('CIR');
   await commandBar.press('ArrowUp');
   assert.equal(await picked.innerText(), await suggestions.locator('.cli-auto-name').last().innerText());

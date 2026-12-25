@@ -407,7 +407,7 @@ export function saveDetail(note: string, lang: AppLanguage): string {
   const lowered = loweredParts(note);
   if (lowered) return say('dwgLowered.log', lang, { list: loweredList(lowered, lang) });
   if (lang === 'en') return note;
-  if (note === paletteNotice) return say2(note, lang);
+  if (note === paletteNotice || DXF_EXPORT_NOTES.has(note)) return say2(note, lang);
   return writerNote(note, lang);
 }
 
@@ -679,7 +679,8 @@ const DXF_EXPORT_NOTES: ReadonlySet<string> = new Set([
   'MLINEs exported as parallel lines',
   'MLINE wall openings kept as fixed geometry',
   'WIPEOUTs exported as boundary polylines',
-  'gradients/regions exported as solid hatch + outline',
+  'Gradients are kept in Desk2D; other programs show a solid fill',
+  'Regions are kept in Desk2D; other programs show a solid fill and outline',
   'ARCTEXT exploded to per-glyph TEXT',
   'arc-length/jogged dimensions exported as primitives',
 ]);

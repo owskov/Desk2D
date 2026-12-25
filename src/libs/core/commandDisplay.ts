@@ -1,5 +1,5 @@
 import { danishBoltHolesLine } from './boltHolesDisplay';
-import { APP_LANGUAGES, trFmt, trUi, tUi, UI_TRANSLATIONS, type AppLanguage } from './i18n';
+import { APP_LANGUAGES, trFmt, trUi, tUi, hasUiKey, type AppLanguage } from './i18n';
 import { roomTagText } from './roomTagMessages';
 import { pdfClipText } from './pdfClipText';
 import { laserCleanHistoryLine } from '../laser/laserCleanSummary';
@@ -546,6 +546,8 @@ const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
   'FILLET: The corner is already sharp — nothing changed.',
   'FILLET: The lines are parallel — there is no corner to make sharp.',
   'FILLET: The line and arc already meet — nothing changed.',
+  'FILLET: The arcs already meet — nothing changed.',
+  'FILLET: Radius 0 cannot make a sharp corner on a circle — set a radius greater than 0.',
   // Only AI builds show this welcome line. Browser builds must not ship its AI Chat text (verify-release-frontend).
   ...(COMPILE_ENABLE_AI
     ? ['Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.']
@@ -774,7 +776,7 @@ function floorPlanText(text: string, lang: AppLanguage, templates: ReadonlyArray
   for (const [re, key, names] of templates) {
     const m = re.exec(text);
     if (!m) continue;
-    if (!inCatalog(key)) return null;
+    if (!inCatalog(key, lang)) return null;
     const vars: Record<string, string> = {};
     names.forEach((name, i) => {
       const value = m[i + 1] ?? '';
@@ -823,7 +825,7 @@ function fillCatalogTemplate(
     const m = re.exec(line);
     if (!m) continue;
     const key = typeof template === 'string' ? template : template(m);
-    if (!inCatalog(key)) return null;
+    if (!inCatalog(key, lang)) return null;
     const values: Record<string, string> = {};
     names.forEach((name, i) => { if (name) values[name] = vars(name, m[i + 1]); });
     return trFmt(key, values, lang, 'log');
@@ -831,8 +833,8 @@ function fillCatalogTemplate(
   return null;
 }
 
-function inCatalog(key: string): boolean {
-  return Object.prototype.hasOwnProperty.call(UI_TRANSLATIONS.en, key);
+function inCatalog(key: string, lang: AppLanguage): boolean {
+  return hasUiKey(key, lang);
 }
 
 /** Catalog translation of a known history line, or null when the line is not one of them. */
