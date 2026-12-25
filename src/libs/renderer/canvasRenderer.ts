@@ -2463,8 +2463,13 @@ function drawEntity(
       }
       ctx.textBaseline = 'alphabetic';
       ctx.setLineDash([]);
-      fillCadText(ctx, textStr, 0, 0, capPx, fam, weight, italic, entity.align, (t, x, y, px) =>
-        fillTextWithArcSymbol(ctx, t, x, y, px, entity.align));
+      if (hasCjk(textStr)) {
+        fillCadText(ctx, textStr, 0, 0, capPx, fam, weight, italic, entity.align);
+      } else {
+        const fontPx = setCadFont(ctx, capPx, fam, weight, italic);
+        ctx.textAlign = entity.align;
+        fillTextWithArcSymbol(ctx, textStr, 0, 0, fontPx, entity.align);
+      }
       ctx.restore();
       break;
     }

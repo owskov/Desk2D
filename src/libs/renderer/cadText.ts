@@ -20,6 +20,10 @@ interface FontMetrics {
   cjk: number;
 }
 const cache = new WeakMap<object, Map<string, Map<string, FontMetrics>>>();
+let lastCtx: object | null = null;
+let lastFamily = '';
+let lastWeight = '';
+let lastMetrics: FontMetrics | null = null;
 
 function measure(ctx: CanvasRenderingContext2D, family: string, weight: string): FontMetrics {
   const prev = ctx.font;
@@ -36,6 +40,8 @@ function measure(ctx: CanvasRenderingContext2D, family: string, weight: string):
 
 /** Cap height and CJK character height, in em, of `weight family` on this canvas. */
 export function cadFontMetrics(ctx: CanvasRenderingContext2D, family: string, weight: string): FontMetrics {
+  // Most texts in a frame use the same font as the one before: answer those without the map lookups.
+  if (ctx === lastCtx && family === lastFamily && weight === lastWeight && lastMetrics) return lastMetrics;
   let byFamily = cache.get(ctx);
   if (!byFamily) {
     byFamily = new Map();
@@ -51,6 +57,10 @@ export function cadFontMetrics(ctx: CanvasRenderingContext2D, family: string, we
     m = measure(ctx, family, weight);
     byWeight.set(weight, m);
   }
+  lastCtx = ctx;
+  lastFamily = family;
+  lastWeight = weight;
+  lastMetrics = m;
   return m;
 }
 
