@@ -42,7 +42,7 @@ import {
   stretchParamAxis,
   type DoubleClickEdit,
 } from '@core/index';
-import { evaluateTableFormulas, exportTableToCsv } from '@scripting/index';
+import { evaluateTableFormulas, exportTableToCsv, tableCellRefKey, tableDefaultDecimalSeparator } from '@scripting/index';
 import { isCamPartCandidate, isContourInsideAnother } from '@cam/index';
 import { isOpeningBlockInsert, selectedWireConnection, selectedWireNumbers } from '@niche/index';
 import { AttributeValuesEditor } from './BlockXrefPanels';
@@ -1515,9 +1515,18 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                                       rIdx === ri ? r.map((cell, cIdx) => (cIdx === ci ? nextVal : cell)) : r,
                                     );
                                     const nextFormulas = { ...(ent.formulas ?? {}) };
-                                    if (nextVal.trim().startsWith('=')) nextFormulas[fKey] = nextVal.trim();
-                                    else delete nextFormulas[fKey];
-                                    return evaluateTableFormulas({ ...ent, cells: nextCells, formulas: nextFormulas });
+                                    const a1Key = tableCellRefKey(ri, ci);
+                                    if (nextVal.trim().startsWith('=')) {
+                                      nextFormulas[fKey] = nextVal.trim();
+                                      delete nextFormulas[a1Key];
+                                    } else {
+                                      delete nextFormulas[fKey];
+                                      delete nextFormulas[a1Key];
+                                    }
+                                    return evaluateTableFormulas(
+                                      { ...ent, cells: nextCells, formulas: nextFormulas },
+                                      { decimalSeparator: tableDefaultDecimalSeparator(doc.dimStyle?.decimalSeparator, uiLang) },
+                                    );
                                   });
                                 }}
                               />
