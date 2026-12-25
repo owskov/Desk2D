@@ -8,15 +8,15 @@ import {
   makeBaseProps,
   type CadDocument,
   type CircleEntity,
-  type InsertEntity,
   type LineEntity,
   type PointEntity,
   type PolylineEntity,
+  type RegionEntity,
 } from '@core/index';
-import { dist } from '@geom/index';
+import { dist, polygonSignedArea } from '@geom/index';
 import { parseDxf, writeDxf } from '@dxf/index';
 import { parseDwg, writeDwgR2000 } from '@dwg/index';
-import { handleCommandPoint, startCommand } from './commandRunner';
+import { handleCommandInput, handleCommandPoint, startCommand } from './commandRunner';
 
 function makeDoc(units: CadDocument['settings']['units'] = 'mm'): CadDocument {
   const doc = createBlankDocument('Test', units);
@@ -422,5 +422,182 @@ describe('K2: DIVIDE and MEASURE on closed polylines and circles (points and blo
       expect(dwgPts).toHaveLength(4);
       expect(dwgPts.some((p) => Math.abs(p.position.x - 100 * scale) < 1e-3 && Math.abs(p.position.y) < 1e-3)).toBe(true);
     }
+  });
+});
+
+describe('K3: UNION, SUBTRACT, and INTERSECT arc polyline tessellation precision', () => {
+  function runBool(
+    cmd: 'UNION' | 'SUBTRACT' | 'INTERSECT',
+    doc: CadDocument,
+    ids: string[],
+  ): { doc: CadDocument; region: RegionEntity } {
+    const start = startCommand(cmd, doc, new Set(ids));
+    const res = start.docPatch ? start : handleCommandInput(start.nextState!, '', doc, { x: 0, y: 0 }, 5);
+    expect(res.docPatch).toBeDefined();
+    const nextDoc = res.docPatch!(doc);
+    const region = nextDoc.entities.find((e): e is RegionEntity => e.type === 'region')!;
+    expect(region).toBeDefined();
+    return { doc: nextDoc, region };
+  }
+
+  function maxChordErrorOnArc(
+    loop: readonly { x: number; y: number }[],
+    center: { x: number; y: number },
+    radius: number,
+    predicate: (mid: { x: number; y: number }) => boolean,
+  ): { segCount: number; maxErr: number } {
+    let segCount = 0;
+    let maxErr = 0;
+    for (let i = 0; i < loop.length; i++) {
+      const a = loop[i];
+      const b = loop[(i + 1) % loop.length];
+      const mid = { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 };
+      if (!predicate(mid)) continue;
+      segCount++;
+      const err = Math.abs(dist(mid, center) - radius);
+      if (err > maxErr) maxErr = err;
+    }
+    return { segCount, maxErr };
+  }
+
+  function twoCrossingStadiums(doc: CadDocument, scale = 1): [PolylineEntity, PolylineEntity] {
+    const s = scale;
+    const h: PolylineEntity = {
+      ...makeBaseProps(doc),
+      id: 'stH',
+      type: 'polyline',
+      closed: true,
+      vertices: [
+        { x: 0, y: 0 },
+        { x: 1000 * s, y: 0, bulge: 1 },
+        { x: 1000 * s, y: 400 * s },
+        { x: 0, y: 400 * s, bulge: 1 },
+      ],
+    };
+    const v: PolylineEntity = {
+      ...makeBaseProps(doc),
+      id: 'stV',
+      type: 'polyline',
+      closed: true,
+      vertices: [
+        { x: 300 * s, y: -300 * s, bulge: 1 },
+        { x: 700 * s, y: -300 * s },
+        { x: 700 * s, y: 700 * s, bulge: 1 },
+        { x: 300 * s, y: 700 * s },
+      ],
+    };
+    doc.entities.push(h, v);
+    return [h, v];
+  }
+
+  it('UNION and SUBTRACT of R=200 mm arc polylines keep radial chord error <= 0.005 mm and >= circle fineness', () => {
+    const doc = makeDoc('mm');
+    twoCrossingStadiums(doc, 1);
+
+    const t0 = performance.now();
+    const { region: uReg } = runBool('UNION', doc, ['stH', 'stV']);
+    const elapsedMs = performance.now() - t0;
+
+    const exactUnionArea = 2 * (1000 * 400 + Math.PI * 200 * 200) - 400 * 400; // 891327.4123 mm²
+    const polyUnionArea = Math.abs(polygonSignedArea(uReg.loops[0]));
+    expect(Math.abs(polyUnionArea - exactUnionArea)).toBeLessThan(10); // was -407 mm²!
+
+    const rightArc = maxChordErrorOnArc(
+      uReg.loops[0],
+      { x: 1000, y: 200 },
+      200,
+      (m) => m.x > 1001,
+    );
+    expect(rightArc.segCount).toBeGreaterThanOrEqual(128); // was 30!
+    expect(rightArc.maxErr).toBeLessThanOrEqual(0.0055); // was 0.2409 mm!
+    expect(uReg.loops[0].length).toBeLessThanOrEqual(1500);
+    expect(elapsedMs).toBeLessThan(1000);
+
+    // SUBTRACT of same two stadiums
+    const docSub = makeDoc('mm');
+    twoCrossingStadiums(docSub, 1);
+    const { region: sReg } = runBool('SUBTRACT', docSub, ['stH', 'stV']);
+    const exactSubArea = 1000 * 400 + Math.PI * 200 * 200 - 400 * 400; // 365663.7061 mm²
+    const polySubArea = sReg.loops.reduce((sum, l) => sum + polygonSignedArea(l), 0);
+    expect(Math.abs(Math.abs(polySubArea) - exactSubArea)).toBeLessThan(10);
+    const subRightArc = sReg.loops
+      .map((l) => maxChordErrorOnArc(l, { x: 1000, y: 200 }, 200, (m) => m.x > 1001))
+      .find((r) => r.segCount > 0)!;
+    expect(subRightArc.segCount).toBeGreaterThanOrEqual(128);
+    expect(subRightArc.maxErr).toBeLessThanOrEqual(0.0055);
+  });
+
+  it('INTERSECT with 2-vertex closed arc polyline keeps fine arcs and survives DXF/DWG roundtrip', async () => {
+    const doc = makeDoc('mm');
+    const twoVertCircle: PolylineEntity = {
+      ...makeBaseProps(doc),
+      id: 'arc2',
+      type: 'polyline',
+      closed: true,
+      vertices: [
+        { x: 0, y: 200, bulge: 1 },
+        { x: 400, y: 200, bulge: 1 },
+      ],
+    };
+    const rect: PolylineEntity = {
+      ...makeBaseProps(doc),
+      id: 'box',
+      type: 'polyline',
+      closed: true,
+      vertices: [
+        { x: 200, y: -50 },
+        { x: 450, y: -50 },
+        { x: 450, y: 450 },
+        { x: 200, y: 450 },
+      ],
+    };
+    doc.entities.push(twoVertCircle, rect);
+
+    const { doc: resDoc, region } = runBool('INTERSECT', doc, ['arc2', 'box']);
+    const exactHalfCircleArea = 0.5 * Math.PI * 200 * 200; // 62831.8531 mm²
+    expect(Math.abs(Math.abs(polygonSignedArea(region.loops[0])) - exactHalfCircleArea)).toBeLessThan(5);
+    const arcCheck = maxChordErrorOnArc(region.loops[0], { x: 200, y: 200 }, 200, (m) => m.x > 201);
+    expect(arcCheck.segCount).toBeGreaterThanOrEqual(128);
+    expect(arcCheck.maxErr).toBeLessThanOrEqual(0.0055);
+
+    // DXF roundtrip
+    const dxfDoc = parseDxf(writeDxf(resDoc));
+    const dxfReg = dxfDoc.entities.find((e): e is RegionEntity => e.type === 'region')!;
+    expect(dxfReg).toBeDefined();
+    const dxfArc = maxChordErrorOnArc(dxfReg.loops[0], { x: 200, y: 200 }, 200, (m) => m.x > 201);
+    expect(dxfArc.maxErr).toBeLessThanOrEqual(0.0055);
+
+    // DWG roundtrip (R2000 exports region outline as closed LWPOLYLINE)
+    const dwgDoc = (await parseDwg(writeDwgR2000(resDoc))).doc;
+    const dwgOutline = dwgDoc.entities.find((e): e is PolylineEntity => e.type === 'polyline')!;
+    expect(dwgOutline).toBeDefined();
+    const dwgArc = maxChordErrorOnArc(dwgOutline.vertices, { x: 200, y: 200 }, 200, (m) => m.x > 201);
+    expect(dwgArc.maxErr).toBeLessThanOrEqual(0.0055);
+  });
+
+  it('maintains 0.005 mm physical sagitta tolerance in cm and inch drawings and caps huge radii', () => {
+    // cm: R = 20 cm (= 200 mm) -> max radial error <= 0.00055 cm
+    const docCm = makeDoc('cm');
+    twoCrossingStadiums(docCm, 0.1);
+    const { region: cmReg } = runBool('UNION', docCm, ['stH', 'stV']);
+    const cmArc = maxChordErrorOnArc(cmReg.loops[0], { x: 100, y: 20 }, 20, (m) => m.x > 100.1);
+    expect(cmArc.segCount).toBeGreaterThanOrEqual(128);
+    expect(cmArc.maxErr).toBeLessThanOrEqual(0.00055);
+
+    // inches: R = 8 in (= 203.2 mm) -> max radial error <= 0.00022 in
+    const docIn = makeDoc('in');
+    twoCrossingStadiums(docIn, 0.04);
+    const { region: inReg } = runBool('UNION', docIn, ['stH', 'stV']);
+    const inArc = maxChordErrorOnArc(inReg.loops[0], { x: 40, y: 8 }, 8, (m) => m.x > 40.05);
+    expect(inArc.segCount).toBeGreaterThanOrEqual(128);
+    expect(inArc.maxErr).toBeLessThanOrEqual(0.00022);
+
+    // Huge radius R = 5000 mm: capped so vertex count stays bounded and fast
+    const docHuge = makeDoc('mm');
+    twoCrossingStadiums(docHuge, 25);
+    const t0 = performance.now();
+    const { region: hugeReg } = runBool('UNION', docHuge, ['stH', 'stV']);
+    expect(performance.now() - t0).toBeLessThan(1500);
+    expect(hugeReg.loops[0].length).toBeLessThanOrEqual(2200);
   });
 });
