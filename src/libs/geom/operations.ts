@@ -234,6 +234,119 @@ export interface FilletLineArcResult {
   filletArc: Arc2D | null;
 }
 
+export interface FilletLineCircleResult {
+  seg: Segment2D;
+  filletArc: Arc2D;
+}
+
+export type FilletRoundInput =
+  | ({ kind: 'circle' } & Circle2D)
+  | ({ kind: 'arc' } & Arc2D);
+
+export interface FilletCurvesResult {
+  updated1: Arc2D | null;
+  updated2: Arc2D | null;
+  filletArc: Arc2D | null;
+}
+
+function trimArcToTangentPoint(arc: Arc2D, clickArc: Point2D, tanPt: Point2D): Arc2D | null {
+  const aStart = arc.clockwise ? normalizeAngle(arc.endAngle) : normalizeAngle(arc.startAngle);
+  const aEnd = arc.clockwise ? normalizeAngle(arc.startAngle) : normalizeAngle(arc.endAngle);
+  const clickArcAngle = normalizeAngle(angleBetweenPoints(arc.center, clickArc));
+  const tAng = normalizeAngle(angleBetweenPoints(arc.center, tanPt));
+  const origSweep = arcSweepCCW(aStart, aEnd);
+  let clickOff = arcSweepCCW(aStart, clickArcAngle);
+  if (clickOff > origSweep) {
+    clickOff = clickOff - origSweep < TWO_PI - clickOff ? origSweep : 0;
+  }
+  const tanOff = arcSweepCCW(aStart, tAng);
+  const tanOnArc = isAngleOnArc(tAng, aStart, aEnd, false, 1e-5);
+  if (tanOnArc) {
+    if (tanOff < 1e-5) {
+      if (origSweep < 1e-5) return null;
+      return { center: { ...arc.center }, radius: arc.radius, startAngle: tAng, endAngle: aEnd, clockwise: false };
+    }
+    if (arcSweepCCW(tAng, aEnd) < 1e-5) {
+      if (origSweep < 1e-5) return null;
+      return { center: { ...arc.center }, radius: arc.radius, startAngle: aStart, endAngle: tAng, clockwise: false };
+    }
+    if (clickOff <= tanOff) {
+      if (arcSweepCCW(aStart, tAng) < 1e-5) return null;
+      return { center: { ...arc.center }, radius: arc.radius, startAngle: aStart, endAngle: tAng, clockwise: false };
+    }
+    if (arcSweepCCW(tAng, aEnd) < 1e-5) return null;
+    return { center: { ...arc.center }, radius: arc.radius, startAngle: tAng, endAngle: aEnd, clockwise: false };
+  }
+  // Tangent lies outside current arc span — extend the closer arc endpoint to tAng
+  const extEnd = arcSweepCCW(aEnd, tAng);
+  const extStart = arcSweepCCW(tAng, aStart);
+  if (extEnd <= extStart) {
+    if (origSweep + extEnd > TWO_PI - 1e-5) return null;
+    return { center: { ...arc.center }, radius: arc.radius, startAngle: aStart, endAngle: tAng, clockwise: false };
+  }
+  if (origSweep + extStart > TWO_PI - 1e-5) return null;
+  return { center: { ...arc.center }, radius: arc.radius, startAngle: tAng, endAngle: aEnd, clockwise: false };
+}
+
+function trimLineToTangentPoint(seg: Segment2D, clickLine: Point2D, tanPt: Point2D): Segment2D | null {
+  const projClickLine = projectPointOnLine(clickLine, seg.p1, seg.p2).point;
+  const dir = norm(sub(seg.p2, seg.p1));
+  const sClick = dot(sub(projClickLine, tanPt), dir);
+  const s1 = dot(sub(seg.p1, tanPt), dir);
+  const s2 = dot(sub(seg.p2, tanPt), dir);
+  const keepEnd =
+    Math.abs(sClick) <= 1e-6
+      ? Math.abs(s2) >= Math.abs(s1)
+        ? seg.p2
+        : seg.p1
+      : sClick > 0
+        ? s2 >= s1
+          ? seg.p2
+          : seg.p1
+        : s1 <= s2
+          ? seg.p1
+          : seg.p2;
+  const minKeepLen = Math.min(1e-5, Math.max(1e-7, dist(seg.p1, seg.p2) * 1e-6));
+  if (dist(keepEnd, tanPt) < minKeepLen) return null;
+  // Reject if tangent point is strictly past keepEnd on the opposite side of clickLine
+  if (sClick > 1e-6 && dot(sub(keepEnd, tanPt), dir) < -1e-6) return null;
+  if (sClick < -1e-6 && dot(sub(keepEnd, tanPt), dir) > 1e-6) return null;
+  return { p1: keepEnd, p2: tanPt };
+}
+
+function buildFilletArcBetween(
+  center: Point2D,
+  radius: number,
+  t1: Point2D,
+  t2: Point2D,
+  opts?: { incomingDirAtT1?: Point2D; click1?: Point2D; click2?: Point2D },
+): Arc2D {
+  const fa1 = normalizeAngle(angleBetweenPoints(center, t1));
+  const fa2 = normalizeAngle(angleBetweenPoints(center, t2));
+  const sw12 = arcSweepCCW(fa1, fa2);
+  if (Math.abs(sw12 - Math.PI) < 1e-4) {
+    if (opts?.incomingDirAtT1) {
+      const ccwTan1 = { x: -Math.sin(fa1), y: Math.cos(fa1) };
+      if (dot(opts.incomingDirAtT1, ccwTan1) >= 0) {
+        return { center, radius, startAngle: fa1, endAngle: fa2, clockwise: false };
+      }
+      return { center, radius, startAngle: fa2, endAngle: fa1, clockwise: false };
+    }
+    if (opts?.click1 && opts?.click2) {
+      const midA = polarPoint(center, radius, fa1 + Math.PI * 0.5);
+      const midB = polarPoint(center, radius, fa2 + Math.PI * 0.5);
+      const dA = dist(midA, opts.click1) + dist(midA, opts.click2);
+      const dB = dist(midB, opts.click1) + dist(midB, opts.click2);
+      return dA <= dB
+        ? { center, radius, startAngle: fa1, endAngle: fa2, clockwise: false }
+        : { center, radius, startAngle: fa2, endAngle: fa1, clockwise: false };
+    }
+  }
+  return sw12 <= Math.PI + 1e-6
+    ? { center, radius, startAngle: fa1, endAngle: fa2, clockwise: false }
+    : { center, radius, startAngle: fa2, endAngle: fa1, clockwise: false };
+}
+
 /**
  * Compute AutoCAD FILLET between a line segment and an arc with radius R >= 0.
  * Click points pick which candidate tangent/intersection and which sides are kept.
@@ -247,52 +360,10 @@ export function computeFilletLineArc(
 ): FilletLineArcResult | null {
   const segLen = dist(seg.p1, seg.p2);
   if (segLen < EPS || arc.radius < EPS) return null;
-  const aStart = arc.clockwise ? arc.endAngle : arc.startAngle;
-  const aEnd = arc.clockwise ? arc.startAngle : arc.endAngle;
-  const clickArcAngle = normalizeAngle(angleBetweenPoints(arc.center, clickArc));
+  const aStart = arc.clockwise ? normalizeAngle(arc.endAngle) : normalizeAngle(arc.startAngle);
+  const aEnd = arc.clockwise ? normalizeAngle(arc.startAngle) : normalizeAngle(arc.endAngle);
   const arcStartPt = polarPoint(arc.center, arc.radius, aStart);
   const arcEndPt = polarPoint(arc.center, arc.radius, aEnd);
-  const projClickLine = projectPointOnLine(clickLine, seg.p1, seg.p2).point;
-
-  const trimArcToTangent = (tanPt: Point2D): Arc2D | null => {
-    const tAng = normalizeAngle(angleBetweenPoints(arc.center, tanPt));
-    // Decide which endpoint of the original arc to keep based on clickArc position along the arc
-    const sweepStartToClick = arcSweepCCW(aStart, clickArcAngle);
-    const sweepStartToTan = arcSweepCCW(aStart, tAng);
-    const origSweep = arcSweepCCW(aStart, aEnd);
-    const tanOnArc = isAngleOnArc(tAng, aStart, aEnd, false, 1e-5);
-    if (tanOnArc) {
-      if (sweepStartToClick <= sweepStartToTan) {
-        if (arcSweepCCW(aStart, tAng) < 1e-5) return null;
-        return { center: { ...arc.center }, radius: arc.radius, startAngle: aStart, endAngle: tAng, clockwise: false };
-      }
-      if (arcSweepCCW(tAng, aEnd) < 1e-5) return null;
-      return { center: { ...arc.center }, radius: arc.radius, startAngle: tAng, endAngle: aEnd, clockwise: false };
-    }
-    // Tangent lies outside current arc span — extend the closer arc endpoint to tAng
-    const extEnd = arcSweepCCW(aEnd, tAng);
-    const extStart = arcSweepCCW(tAng, aStart);
-    if (extEnd <= extStart) {
-      if (origSweep + extEnd > TWO_PI - 1e-5) return null;
-      return { center: { ...arc.center }, radius: arc.radius, startAngle: aStart, endAngle: tAng, clockwise: false };
-    }
-    if (origSweep + extStart > TWO_PI - 1e-5) return null;
-    return { center: { ...arc.center }, radius: arc.radius, startAngle: tAng, endAngle: aEnd, clockwise: false };
-  };
-
-  const trimLineToTangent = (tanPt: Point2D): Segment2D | null => {
-    // Keep the segment endpoint that puts clickLine between keepEnd and tanPt (or further from tanPt on click side)
-    const dir = norm(sub(seg.p2, seg.p1));
-    const sClick = dot(sub(projClickLine, tanPt), dir);
-    const s1 = dot(sub(seg.p1, tanPt), dir);
-    const s2 = dot(sub(seg.p2, tanPt), dir);
-    const keepEnd = sClick >= 0 ? (s2 >= s1 ? seg.p2 : seg.p1) : s1 <= s2 ? seg.p1 : seg.p2;
-    if (dist(keepEnd, tanPt) < 1e-5) return null;
-    // Reject if tangent point is strictly past keepEnd on the opposite side of clickLine
-    if (sClick > 1e-6 && dot(sub(keepEnd, tanPt), dir) < -1e-6) return null;
-    if (sClick < -1e-6 && dot(sub(keepEnd, tanPt), dir) > 1e-6) return null;
-    return { p1: keepEnd, p2: tanPt };
-  };
 
   if (radius <= 1e-7) {
     const hits = intersectInfiniteLineCircle(seg.p1, seg.p2, { center: arc.center, radius: arc.radius });
@@ -300,8 +371,8 @@ export function computeFilletLineArc(
     const midHint = { x: (clickLine.x + clickArc.x) * 0.5, y: (clickLine.y + clickArc.y) * 0.5 };
     hits.sort((a, b) => dist(a.point, midHint) - dist(b.point, midHint));
     for (const h of hits) {
-      const trimmedSeg = trimLineToTangent(h.point);
-      const trimmedArc = trimArcToTangent(h.point);
+      const trimmedSeg = trimLineToTangentPoint(seg, clickLine, h.point);
+      const trimmedArc = trimArcToTangentPoint(arc, clickArc, h.point);
       if (trimmedSeg && trimmedArc) {
         return { seg: trimmedSeg, trimmedArc, filletArc: null };
       }
@@ -309,50 +380,159 @@ export function computeFilletLineArc(
     return null;
   }
 
-  // Offset the line by ±radius and intersect with concentric circles of radius (R + r) and |R - r|
-  const dir = norm(sub(seg.p2, seg.p1));
-  const nrm = perp(dir);
-  const candidates: Array<{ center: Point2D; tLine: Point2D; tArc: Point2D; score: number }> = [];
-  for (const sgn of [-1, 1]) {
-    const la = add(seg.p1, scale(nrm, sgn * radius));
-    const lb = add(seg.p2, scale(nrm, sgn * radius));
-    for (const rc of [arc.radius + radius, Math.abs(arc.radius - radius)]) {
-      if (rc < 1e-6) continue;
-      for (const h of intersectInfiniteLineCircle(la, lb, { center: arc.center, radius: rc })) {
-        const fc = h.point;
-        const tLine = projectPointOnLine(fc, seg.p1, seg.p2).point;
-        const vecToArc = sub(fc, arc.center);
-        const dCenter = Math.hypot(vecToArc.x, vecToArc.y);
-        if (dCenter < 1e-6) continue;
-        // For external tangency (dCenter = R + r), tangent point is along (fc - C) at distance R;
-        // for internal tangency (dCenter = |R - r|): if r < R, tangent is along (fc - C); if r > R, opposite!
-        const dirSign = rc === arc.radius + radius || arc.radius >= radius ? 1 : -1;
-        const tArc = add(arc.center, scale(vecToArc, (dirSign * arc.radius) / dCenter));
-        // Validate tangency distance to both primitives
-        if (Math.abs(dist(fc, tLine) - radius) > 1e-3 || Math.abs(dist(fc, tArc) - radius) > 1e-3) continue;
-        // Prefer candidates whose tangent points are closest to the user's clicks and near the arc endpoints
-        const onArcBonus = isAngleOnArc(normalizeAngle(angleBetweenPoints(arc.center, tArc)), aStart, aEnd, false, 1e-4)
-          ? 0
-          : Math.min(dist(tArc, arcStartPt), dist(tArc, arcEndPt));
-        const score = dist(tLine, clickLine) + dist(tArc, clickArc) + onArcBonus * 0.5;
-        candidates.push({ center: fc, tLine, tArc, score });
+  const rawCandidates = circleTTRCandidates(
+    { kind: 'segment', p1: seg.p1, p2: seg.p2 },
+    { kind: 'arc', center: arc.center, radius: arc.radius, startAngle: aStart, endAngle: aEnd, clockwise: false },
+    radius,
+  );
+  const candidates = rawCandidates.map((c) => {
+    const onArcBonus = isAngleOnArc(normalizeAngle(angleBetweenPoints(arc.center, c.t2)), aStart, aEnd, false, 1e-4)
+      ? 0
+      : Math.min(dist(c.t2, arcStartPt), dist(c.t2, arcEndPt));
+    const score = dist(c.t1, clickLine) + dist(c.t2, clickArc) + onArcBonus * 0.5;
+    return { center: c.center, tLine: c.t1, tArc: c.t2, score };
+  });
+  const midHint = { x: (clickLine.x + clickArc.x) * 0.5, y: (clickLine.y + clickArc.y) * 0.5 };
+  candidates.sort((a, b) => {
+    if (Math.abs(a.score - b.score) > 1e-9) return a.score - b.score;
+    return dist(a.center, midHint) - dist(b.center, midHint);
+  });
+
+  const minChord = 1e-6 * Math.max(1, radius);
+  for (const cand of candidates) {
+    if (dist(cand.tLine, cand.tArc) < minChord) continue;
+    const trimmedSeg = trimLineToTangentPoint(seg, clickLine, cand.tLine);
+    const trimmedArc = trimArcToTangentPoint(arc, clickArc, cand.tArc);
+    if (!trimmedSeg || !trimmedArc) continue;
+    const filletArc = buildFilletArcBetween(cand.center, radius, cand.tLine, cand.tArc, {
+      incomingDirAtT1: norm(sub(cand.tLine, trimmedSeg.p1)),
+      click1: clickLine,
+      click2: clickArc,
+    });
+    return { seg: trimmedSeg, trimmedArc, filletArc };
+  }
+  return null;
+}
+
+/**
+ * Compute FILLET between a line segment and a full circle with radius R > 0.
+ * The line is trimmed or extended to its tangency point; the circle is never trimmed.
+ */
+export function computeFilletLineCircle(
+  seg: Segment2D,
+  circle: Circle2D,
+  radius: number,
+  clickLine: Point2D,
+  clickCircle: Point2D,
+): FilletLineCircleResult | null {
+  if (!Number.isFinite(radius) || radius <= 1e-7) return null;
+  if (dist(seg.p1, seg.p2) < EPS || circle.radius < EPS) return null;
+  const raw = circleTTRCandidates(
+    { kind: 'segment', p1: seg.p1, p2: seg.p2 },
+    { kind: 'circle', center: circle.center, radius: circle.radius },
+    radius,
+  );
+  if (raw.length === 0) return null;
+  const midHint = { x: (clickLine.x + clickCircle.x) * 0.5, y: (clickLine.y + clickCircle.y) * 0.5 };
+  const scored = raw
+    .map((c) => ({ ...c, score: dist(c.t1, clickLine) + dist(c.t2, clickCircle) }))
+    .sort((a, b) => {
+      if (Math.abs(a.score - b.score) > 1e-9) return a.score - b.score;
+      return dist(a.center, midHint) - dist(b.center, midHint);
+    });
+  const minChord = 1e-6 * Math.max(1, radius);
+  for (const cand of scored) {
+    if (dist(cand.t1, cand.t2) < minChord) continue;
+    const trimmedSeg = trimLineToTangentPoint(seg, clickLine, cand.t1);
+    if (!trimmedSeg) continue;
+    const filletArc = buildFilletArcBetween(cand.center, radius, cand.t1, cand.t2, {
+      incomingDirAtT1: norm(sub(cand.t1, trimmedSeg.p1)),
+      click1: clickLine,
+      click2: clickCircle,
+    });
+    return { seg: trimmedSeg, filletArc };
+  }
+  return null;
+}
+
+/**
+ * Compute FILLET between two circular curves (circle-circle, arc-circle, circle-arc, or arc-arc).
+ * Circles are never trimmed; arcs are trimmed or extended to their tangency/intersection point.
+ * With R = 0, only arc-arc is valid (creates a sharp corner at their nearest intersection).
+ */
+export function computeFilletTwoCirclesOrArcs(
+  c1: FilletRoundInput,
+  c2: FilletRoundInput,
+  radius: number,
+  click1: Point2D,
+  click2: Point2D,
+): FilletCurvesResult | null {
+  if (!Number.isFinite(radius) || radius < 0 || c1.radius < EPS || c2.radius < EPS) return null;
+
+  const arcMeta = (c: FilletRoundInput) => {
+    if (c.kind !== 'arc') return null;
+    const aStart = c.clockwise ? normalizeAngle(c.endAngle) : normalizeAngle(c.startAngle);
+    const aEnd = c.clockwise ? normalizeAngle(c.startAngle) : normalizeAngle(c.endAngle);
+    return {
+      aStart,
+      aEnd,
+      startPt: polarPoint(c.center, c.radius, aStart),
+      endPt: polarPoint(c.center, c.radius, aEnd),
+    };
+  };
+  const m1 = arcMeta(c1);
+  const m2 = arcMeta(c2);
+
+  if (radius <= 1e-7) {
+    if (c1.kind !== 'arc' || c2.kind !== 'arc') return null;
+    const hits = intersectCircleCircle(
+      { center: c1.center, radius: c1.radius },
+      { center: c2.center, radius: c2.radius },
+    );
+    if (hits.length === 0) return null;
+    hits.sort((a, b) => dist(a, click1) + dist(a, click2) - (dist(b, click1) + dist(b, click2)));
+    for (const h of hits) {
+      const u1 = trimArcToTangentPoint(c1, click1, h);
+      const u2 = trimArcToTangentPoint(c2, click2, h);
+      if (u1 && u2) {
+        return { updated1: u1, updated2: u2, filletArc: null };
       }
     }
+    return null;
   }
-  candidates.sort((a, b) => a.score - b.score);
 
-  for (const cand of candidates) {
-    const trimmedSeg = trimLineToTangent(cand.tLine);
-    const trimmedArc = trimArcToTangent(cand.tArc);
-    if (!trimmedSeg || !trimmedArc) continue;
-    const fa1 = normalizeAngle(angleBetweenPoints(cand.center, cand.tLine));
-    const fa2 = normalizeAngle(angleBetweenPoints(cand.center, cand.tArc));
-    const sw12 = arcSweepCCW(fa1, fa2);
-    const filletArc: Arc2D =
-      sw12 <= Math.PI + 1e-6
-        ? { center: cand.center, radius, startAngle: fa1, endAngle: fa2, clockwise: false }
-        : { center: cand.center, radius, startAngle: fa2, endAngle: fa1, clockwise: false };
-    return { seg: trimmedSeg, trimmedArc, filletArc };
+  const raw = circleTTRCandidates(c1, c2, radius);
+  if (raw.length === 0) return null;
+  const midHint = { x: (click1.x + click2.x) * 0.5, y: (click1.y + click2.y) * 0.5 };
+  const onArcPenalty = (meta: ReturnType<typeof arcMeta>, center: Point2D, tanPt: Point2D): number => {
+    if (!meta) return 0;
+    const ang = normalizeAngle(angleBetweenPoints(center, tanPt));
+    if (isAngleOnArc(ang, meta.aStart, meta.aEnd, false, 1e-4)) return 0;
+    return Math.min(dist(tanPt, meta.startPt), dist(tanPt, meta.endPt)) * 0.5;
+  };
+  const scored = raw
+    .map((c) => ({
+      ...c,
+      score:
+        dist(c.t1, click1) +
+        dist(c.t2, click2) +
+        onArcPenalty(m1, c1.center, c.t1) +
+        onArcPenalty(m2, c2.center, c.t2),
+    }))
+    .sort((a, b) => {
+      if (Math.abs(a.score - b.score) > 1e-9) return a.score - b.score;
+      return dist(a.center, midHint) - dist(b.center, midHint);
+    });
+
+  const minChord = 1e-6 * Math.max(1, radius);
+  for (const cand of scored) {
+    if (dist(cand.t1, cand.t2) < minChord) continue;
+    const u1 = c1.kind === 'arc' ? trimArcToTangentPoint(c1, click1, cand.t1) : null;
+    if (c1.kind === 'arc' && !u1) continue;
+    const u2 = c2.kind === 'arc' ? trimArcToTangentPoint(c2, click2, cand.t2) : null;
+    if (c2.kind === 'arc' && !u2) continue;
+    const filletArc = buildFilletArcBetween(cand.center, radius, cand.t1, cand.t2, { click1, click2 });
+    return { updated1: u1, updated2: u2, filletArc };
   }
   return null;
 }

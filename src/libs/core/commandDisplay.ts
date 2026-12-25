@@ -546,6 +546,8 @@ const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
   'FILLET: The corner is already sharp — nothing changed.',
   'FILLET: The lines are parallel — there is no corner to make sharp.',
   'FILLET: The line and arc already meet — nothing changed.',
+  'FILLET: The arcs already meet — nothing changed.',
+  'FILLET: Radius 0 cannot make a sharp corner on a circle — set a radius greater than 0.',
   // Only AI builds show this welcome line. Browser builds must not ship its AI Chat text (verify-release-frontend).
   ...(COMPILE_ENABLE_AI
     ? ['Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.']

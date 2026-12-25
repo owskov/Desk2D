@@ -353,6 +353,7 @@
         "Usa OOPS per ripristinare gli ultimi oggetti cancellati.",
         "Ctrl+V e Incolla nel menu del tasto destro mettono gli oggetti copiati sul cursore con lo snap ad oggetto: fai clic o digita x,y per l'angolo in basso a sinistra della copia, oppure premi Esc per non incollare nulla. PASTEORIG incolla gli oggetti copiati in un altro disegno alle coordinate da cui sono stati copiati.",
         "FILLET e CHAMFER funzionano anche su un rettangolo o una polilinea chiusa: scegli due dei suoi lati per raccordare o smussare l'angolo tra di essi (raggio 0 lo rende di nuovo vivo).",
+        "FILLET raccorda anche tra una linea e un cerchio, due archi, un arco e un cerchio o due cerchi (i cerchi non vengono tagliati; linee e archi vengono tagliati o estesi fino al punto di tangenza).",
         "Gli oggetti su layer bloccati non vengono modificati. Se tutto ciò che hai scelto è su un layer bloccato, il comando nomina il layer e propone di sbloccarlo; se sono bloccati solo alcuni oggetti, lavora sugli altri e dice quanti ne ha saltati."
       ]
     },

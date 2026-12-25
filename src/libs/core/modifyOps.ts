@@ -16,7 +16,10 @@ import {
   closestPointOnSegment,
   computeChamferLines,
   computeFilletLineArc,
+  computeFilletLineCircle,
   computeFilletLines,
+  computeFilletTwoCirclesOrArcs,
+  type FilletRoundInput,
   decomposePolyline,
   DEG2RAD,
   dist,
@@ -1263,6 +1266,96 @@ export function filletLineAndArc(
       }
     : null;
   return { updatedLine, updatedArc, filletArc };
+}
+
+/** Perform FILLET between a Line entity and a Circle entity (circle is never trimmed) */
+export function filletLineAndCircle(
+  line: LineEntity,
+  circle: CircleEntity,
+  radius: number,
+  clickLine: Point2D,
+  clickCircle: Point2D,
+): { updatedLine: LineEntity; filletArc: ArcEntity } | null {
+  const res = computeFilletLineCircle(
+    { p1: line.p1, p2: line.p2 },
+    { center: circle.center, radius: circle.radius },
+    radius,
+    clickLine,
+    clickCircle,
+  );
+  if (!res) return null;
+  const dot = (line.p2.x - line.p1.x) * (res.seg.p2.x - res.seg.p1.x) + (line.p2.y - line.p1.y) * (res.seg.p2.y - res.seg.p1.y);
+  const s = dot < 0 ? { p1: res.seg.p2, p2: res.seg.p1 } : res.seg;
+  const updatedLine = cloneEntity(line);
+  updatedLine.p1 = s.p1;
+  updatedLine.p2 = s.p2;
+  const filletArc: ArcEntity = {
+    id: createId(),
+    type: 'arc',
+    layer: line.layer,
+    color: line.color,
+    linetype: line.linetype,
+    lineweight: line.lineweight,
+    ltscale: line.ltscale,
+    center: res.filletArc.center,
+    radius: res.filletArc.radius,
+    startAngle: res.filletArc.startAngle,
+    endAngle: res.filletArc.endAngle,
+    clockwise: false,
+  };
+  return { updatedLine, filletArc };
+}
+
+/** Perform FILLET between two circular entities (circle-circle, arc-circle, circle-arc, or arc-arc) */
+export function filletTwoCurves(
+  e1: ArcEntity | CircleEntity,
+  e2: ArcEntity | CircleEntity,
+  radius: number,
+  click1: Point2D,
+  click2: Point2D,
+): { updated1: ArcEntity | null; updated2: ArcEntity | null; filletArc: ArcEntity | null } | null {
+  const toInput = (e: ArcEntity | CircleEntity): FilletRoundInput =>
+    e.type === 'circle'
+      ? { kind: 'circle', center: e.center, radius: e.radius }
+      : {
+          kind: 'arc',
+          center: e.center,
+          radius: e.radius,
+          startAngle: e.startAngle,
+          endAngle: e.endAngle,
+          clockwise: e.clockwise,
+        };
+  const res = computeFilletTwoCirclesOrArcs(toInput(e1), toInput(e2), radius, click1, click2);
+  if (!res) return null;
+  const applyArc = (orig: ArcEntity | CircleEntity, next: { center: Point2D; radius: number; startAngle: number; endAngle: number } | null): ArcEntity | null => {
+    if (!next || orig.type !== 'arc') return null;
+    const copy = cloneEntity(orig);
+    copy.center = next.center;
+    copy.radius = next.radius;
+    copy.startAngle = next.startAngle;
+    copy.endAngle = next.endAngle;
+    copy.clockwise = false;
+    return copy;
+  };
+  const updated1 = applyArc(e1, res.updated1);
+  const updated2 = applyArc(e2, res.updated2);
+  const filletArc: ArcEntity | null = res.filletArc
+    ? {
+        id: createId(),
+        type: 'arc',
+        layer: e1.layer,
+        color: e1.color,
+        linetype: e1.linetype,
+        lineweight: e1.lineweight,
+        ltscale: e1.ltscale,
+        center: res.filletArc.center,
+        radius: res.filletArc.radius,
+        startAngle: res.filletArc.startAngle,
+        endAngle: res.filletArc.endAngle,
+        clockwise: false,
+      }
+    : null;
+  return { updated1, updated2, filletArc };
 }
 
 /** Perform AutoCAD CHAMFER on two Line entities */
