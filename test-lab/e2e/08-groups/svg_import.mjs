@@ -177,7 +177,8 @@ export default {
         await waitRaf(page);
         const ext = extents(await added(before));
         assert(Math.abs(ext.width - SKEW_MM) < 1e-6, `Enter without a change must keep ${SKEW_MM} mm, got ${ext.width} (field showed ${shown})`);
-        assert(Math.abs(ext.height - 25.4) < 1e-6, `The height must stay 25.4 mm, got ${ext.height}`);
+        // viewBox 100 × 75 in 1.3333 × 1 in: preserveAspectRatio meet scales uniformly by the width (0.3386582 mm per unit).
+        assert(Math.abs(ext.height - 75 * SKEW_MM / 100) < 1e-6, `The height must stay ${75 * SKEW_MM / 100} mm, got ${ext.height}`);
         return `field ${shown}, imported ${ext.width.toFixed(6)} × ${ext.height.toFixed(6)} mm`;
       });
 
