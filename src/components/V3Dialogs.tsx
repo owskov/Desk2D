@@ -909,10 +909,12 @@ const SpellModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
   }, [report.issues]);
 
   const replaceWord = (group: ReturnType<typeof spellCheckDocument>, fixed: string) => {
+    const spellCmd = 'SPELL';
     const targetIds = new Set(group.map((issue) => issue.entityId));
     const lockSplit = splitLocked(doc, targetIds);
     if (lockSplit.editable.length === 0) {
-      onLog([lockedRefusalLine('SPELL', lockSplit)]);
+      const refusal = lockedRefusalLine(spellCmd, lockSplit);
+      onLog([refusal]);
       return;
     }
     let changedCount = lockSplit.editable.length;
@@ -927,7 +929,10 @@ const SpellModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
       true,
     );
     const logs = [historyLineCount(changedCount, 'SPELL: Replaced "{word}" with "{fixed}" in 1 object.', 'SPELL: Replaced "{word}" with "{fixed}" in {count} objects.', { word: group[0].word, fixed })];
-    if (skippedCount > 0) logs.push(lockedSkippedLine('SPELL', skippedCount));
+    if (skippedCount > 0) {
+      const skipped = lockedSkippedLine(spellCmd, skippedCount);
+      logs.push(skipped);
+    }
     onLog(logs);
   };
 
