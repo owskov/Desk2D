@@ -10118,7 +10118,7 @@
   "The sheet's viewport is too small, empty or outside the paper.": "Das Ansichtsfenster des Blatts ist zu klein, leer oder außerhalb des Papiers.",
   "Fit view to sheet": "Ansicht an Blatt anpassen",
   "View fitted to sheet.": "Ansicht an Blatt angepasst.",
-  "PLOT: Fitted viewport to sheet \"{name}\". Undo (Ctrl+Z) restores it.": "PLOT: Ansichtsfenster an Blatt \"{name}\" angepasst. Rückgängig (Strg+Z) stellt es wieder her.",
+  "PLOT: Fitted viewport to sheet \"{name}\". Undo (Ctrl+Z) restores it.": "PLOT: Ansichtsfenster an Blatt \"{name}\" angepasst. Rückgängig (Ctrl+Z) stellt es wieder her.",
   "Dimension arrows enlarged.": "Maßpfeile wurden vergrößert.",
   "Dimension scale set to {factor}.": "Bemaßungsmaßstab auf {factor} gesetzt.",
   "Dimension arrows print too small at {scale}: {arrow} mm (minimum {min} mm).": "Maßpfeile werden bei {scale} zu klein gedruckt: {arrow} mm (mindestens {min} mm).",
