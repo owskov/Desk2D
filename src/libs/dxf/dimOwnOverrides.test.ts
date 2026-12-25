@@ -373,4 +373,88 @@ describe('Per-dimension DSTYLE overrides (facit from AutoCAD LT 2027)', () => {
     const reDwg = (await parseDwg(writeDwgR2000(doc), 'ord-mix.dwg')).doc;
     expect(dimLabels(reDwg)).toEqual(['X=17.50', '42.50']);
   });
+
+  it('negative DIMLFAC uses |DIMLFAC| in paper space, 1 in model space, and preserves -50 on save (facit L1-L7)', async () => {
+    const negDxf = dxf([
+      0, 'SECTION', 2, 'HEADER',
+      9, '$ACADVER', 1, 'AC1015',
+      9, '$INSUNITS', 70, 4,
+      9, '$DIMSTYLE', 2, 'HDRNEG',
+      9, '$DIMDEC', 70, 2,
+      9, '$DIMLFAC', 40, -50,
+      0, 'ENDSEC',
+      0, 'SECTION', 2, 'TABLES',
+      0, 'TABLE', 2, 'DIMSTYLE', 70, 3,
+      0, 'DIMSTYLE', 2, 'HDRNEG', 70, 0, 140, 2.5, 41, 2.5, 271, 2,
+      0, 'DIMSTYLE', 2, 'PLAIN', 70, 0, 140, 2.5, 41, 2.5, 271, 2, 144, 1,
+      0, 'DIMSTYLE', 2, 'NEGLFAC', 70, 0, 140, 2.5, 41, 2.5, 271, 2, 144, -50,
+      0, 'ENDTAB',
+      0, 'ENDSEC',
+      0, 'SECTION', 2, 'ENTITIES',
+      // Model space: header (-50), style NEGLFAC (-50), own override (-50), positive override (2)
+      ...linDim(1, 100, 0, { style: 'HDRNEG' }),
+      ...linDim(2, 100, 20, { style: 'NEGLFAC' }),
+      ...linDim(3, 100, 40, { style: 'PLAIN', dstyle: [[144, 1040, -50]] }),
+      ...linDim(4, 100, 60, { style: 'PLAIN', dstyle: [[144, 1040, 2]] }),
+      // Paper space (group 67 = 1): header (-50), style NEGLFAC (-50), own override (-50), positive override (2)
+      0, 'DIMENSION', 5, '501', 67, 1, 8, '0', 10, 30, 20, 18, 30, 0, 11, 20, 21, 18, 31, 0, 70, 32, 3, 'HDRNEG',
+      100, 'AcDbAlignedDimension', 13, 10, 23, 10, 33, 0, 14, 30, 24, 10, 34, 0, 50, 0, 100, 'AcDbRotatedDimension',
+      0, 'DIMENSION', 5, '502', 67, 1, 8, '0', 10, 30, 20, 38, 30, 0, 11, 20, 21, 38, 31, 0, 70, 32, 3, 'NEGLFAC',
+      100, 'AcDbAlignedDimension', 13, 10, 23, 30, 33, 0, 14, 30, 24, 30, 34, 0, 50, 0, 100, 'AcDbRotatedDimension',
+      0, 'DIMENSION', 5, '503', 67, 1, 8, '0', 10, 30, 20, 58, 30, 0, 11, 20, 21, 58, 31, 0, 70, 32, 3, 'PLAIN',
+      100, 'AcDbAlignedDimension', 13, 10, 23, 50, 33, 0, 14, 30, 24, 50, 34, 0, 50, 0, 100, 'AcDbRotatedDimension',
+      ...dstyleXdata([[144, 1040, -50]]),
+      0, 'DIMENSION', 5, '504', 67, 1, 8, '0', 10, 30, 20, 78, 30, 0, 11, 20, 21, 78, 31, 0, 70, 32, 3, 'PLAIN',
+      100, 'AcDbAlignedDimension', 13, 10, 23, 70, 33, 0, 14, 30, 24, 70, 34, 0, 50, 0, 100, 'AcDbRotatedDimension',
+      ...dstyleXdata([[144, 1040, 2]]),
+      0, 'ENDSEC',
+      0, 'EOF',
+    ]);
+    const doc = parseDxf(negDxf, 'neg-dimlfac.dxf');
+    const paperDims = (d: CadDocument) =>
+      (d.layouts[0]?.paperEntities ?? []).filter((e): e is DimensionEntity => e.type === 'dimension');
+    const paperLabels = (d: CadDocument) => paperDims(d).map((e) => computeDimensionGeometry(e, d).label);
+
+    expect(dimLabels(doc)).toEqual(['100.00', '100.00', '100.00', '200.00']);
+    expect(paperLabels(doc)).toEqual(['1000.00', '1000.00', '1000.00', '40.00']);
+    // Stored negative DIMLFAC values must stay -50 (never mutated to +50 or 1).
+    expect(doc.dimStyle.linearFactor).toBe(-50);
+    expect(doc.dimStyles?.find((s) => s.name === 'NEGLFAC')?.linearFactor).toBe(-50);
+    expect(dimEntities(doc)[2].styleOverrides?.linearFactor).toBe(-50);
+    expect(paperDims(doc)[2].styleOverrides?.linearFactor).toBe(-50);
+
+    // PDF export (model + paper space) shows 100.00 / 1000.00 and never negative -5000.00 / -1000.00
+    const pdf = new TextDecoder('latin1').decode(exportMultiLayoutPdf(doc));
+    expect(pdf).toContain('(1000.00)');
+    expect(pdf).not.toContain('(-5000.00)');
+    expect(pdf).not.toContain('(-1000.00)');
+
+    // Round-trip twice in .f2d, DXF and DWG: values stay positive on display and -50 in the file!
+    const f2d2 = deserializeProject(serializeProject(deserializeProject(serializeProject(doc), 'n1.f2d')), 'n2.f2d');
+    expect(dimLabels(f2d2)).toEqual(['100.00', '100.00', '100.00', '200.00']);
+    expect(paperLabels(f2d2)).toEqual(['1000.00', '1000.00', '1000.00', '40.00']);
+    expect(f2d2.dimStyle.linearFactor).toBe(-50);
+
+    const dxf1 = writeDxf(doc);
+    expect(dxf1).toMatch(/\$DIMLFAC\r?\n40\r?\n-50\b/);
+    // The *D anonymous block text for paper-space dimensions must also carry 1000.00, not 20.00 or -1000.00.
+    expect(dxf1).toContain('\n1000.00\n');
+    expect(dxf1).not.toContain('-1000.00');
+    expect(dxf1).not.toContain('-5000.00');
+    const reDxf2 = parseDxf(writeDxf(parseDxf(dxf1, 'n1.dxf')), 'n2.dxf');
+    expect(dimLabels(reDxf2)).toEqual(['100.00', '100.00', '100.00', '200.00']);
+    expect(paperLabels(reDxf2)).toEqual(['1000.00', '1000.00', '1000.00', '40.00']);
+    expect(reDxf2.dimStyle.linearFactor).toBe(-50);
+    expect(reDxf2.dimStyles?.find((s) => s.name === 'NEGLFAC')?.linearFactor).toBe(-50);
+    expect(dimEntities(reDxf2)[2].styleOverrides?.linearFactor).toBe(-50);
+    expect(paperDims(reDxf2)[2].styleOverrides?.linearFactor).toBe(-50);
+
+    const reDwg1 = (await parseDwg(writeDwgR2000(doc), 'n1.dwg')).doc;
+    const reDwg2 = (await parseDwg(writeDwgR2000(reDwg1), 'n2.dwg')).doc;
+    expect(dimLabels(reDwg2)).toEqual(['100.00', '100.00', '100.00', '200.00']);
+    expect(paperLabels(reDwg2)).toEqual(['1000.00', '1000.00', '1000.00', '40.00']);
+    expect(reDwg2.dimStyles?.find((s) => s.name === 'NEGLFAC')?.linearFactor).toBe(-50);
+    expect(dimEntities(reDwg2)[2].styleOverrides?.linearFactor).toBe(-50);
+    expect(paperDims(reDwg2)[2].styleOverrides?.linearFactor).toBe(-50);
+  });
 });

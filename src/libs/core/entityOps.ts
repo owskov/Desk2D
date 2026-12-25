@@ -2450,9 +2450,62 @@ function formatDeviationPair(
   return `${upSign}${u}${unitTag}/${loSign}${l}${unitTag}`;
 }
 
-function formatDimMeasurement(val: number, ds: CadDocument['dimStyle'], prefix = ''): string {
+const paperDimCache = new WeakMap<readonly CadEntity[], { refs: Set<CadEntity>; ids: Set<string> }>();
+const modelDimRefCache = new WeakMap<readonly CadEntity[], Set<CadEntity>>();
+
+/**
+ * True when `dim` belongs to a layout's `paperEntities` (paper space) rather than model space.
+ * Cached per entity array so hot render/hit-test loops stay O(1) with zero allocations.
+ */
+function isPaperSpaceDimension(dim: DimensionEntity, doc: CadDocument): boolean {
+  const layouts = doc.layouts;
+  if (!layouts?.length) return false;
+  let idCandidate = false;
+  for (let i = 0; i < layouts.length; i++) {
+    const pe = layouts[i].paperEntities;
+    if (!pe?.length) continue;
+    let entry = paperDimCache.get(pe);
+    if (!entry) {
+      const refs = new Set<CadEntity>();
+      const ids = new Set<string>();
+      for (let j = 0; j < pe.length; j++) {
+        const item = pe[j];
+        if (item.type === 'dimension') {
+          refs.add(item);
+          if (item.id) ids.add(item.id);
+        }
+      }
+      entry = { refs, ids };
+      paperDimCache.set(pe, entry);
+    }
+    if (entry.refs.has(dim)) return true;
+    if (dim.id && entry.ids.has(dim.id)) idCandidate = true;
+  }
+  if (!idCandidate) return false;
+  let modelRefs = modelDimRefCache.get(doc.entities);
+  if (!modelRefs) {
+    modelRefs = new Set<CadEntity>();
+    for (let i = 0; i < doc.entities.length; i++) {
+      if (doc.entities[i].type === 'dimension') modelRefs.add(doc.entities[i]);
+    }
+    modelDimRefCache.set(doc.entities, modelRefs);
+  }
+  return !modelRefs.has(dim);
+}
+
+/**
+ * Effective linear measurement scale factor for `DIMLFAC`: positive factors scale both spaces;
+ * negative factors apply `|DIMLFAC|` in paper space only and count as `1` in model space (CAD convention).
+ */
+export function effectiveLinearFactor(linearFactor: number | undefined, inPaperSpace: boolean): number {
+  if (linearFactor === undefined || !Number.isFinite(linearFactor) || Math.abs(linearFactor) <= 1e-9) return 1;
+  if (linearFactor < 0) return inPaperSpace ? Math.abs(linearFactor) : 1;
+  return linearFactor;
+}
+
+function formatDimMeasurement(val: number, ds: CadDocument['dimStyle'], prefix = '', inPaperSpace = false): string {
   const prec = ds.precision;
-  const lfac = ds.linearFactor !== undefined && Number.isFinite(ds.linearFactor) && Math.abs(ds.linearFactor) > 1e-9 ? ds.linearFactor : 1;
+  const lfac = effectiveLinearFactor(ds.linearFactor, inPaperSpace);
   let scaled = val * lfac;
   if (ds.roundOff && ds.roundOff > 1e-9) {
     scaled = Math.round(scaled / ds.roundOff) * ds.roundOff;
@@ -2738,8 +2791,14 @@ function movedArcDimensionText(dim: DimensionEntity, ds: DimStyle, sc: number, l
   return { textPoint: baseline, extraLines: [[arcMid, start], [start, end]] };
 }
 
-export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument, showRadialLeader = false): ComputedDimension {
+export function computeDimensionGeometry(
+  dim: DimensionEntity,
+  doc: CadDocument,
+  showRadialLeader = false,
+  inPaperSpace?: boolean,
+): ComputedDimension {
   const ds = resolveDimStyle(dim, doc);
+  const isPaper = inPaperSpace ?? isPaperSpaceDimension(dim, doc);
   const sc = dim.dimScale ?? ds.scale ?? 1;
   const extOff = ds.extOffset * sc;
   const extExt = ds.extExtend * sc;
@@ -2789,7 +2848,7 @@ export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument,
     const ext2Start = dist2 > extOff ? { x: dim.p2.x + dirExt2.x * extOff, y: dim.p2.y + dirExt2.y * extOff } : dim.p2;
     const ext2End = { x: dEnd.x + dirExt2.x * extExt, y: dEnd.y + dirExt2.y * extExt };
 
-    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds));
+    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, '', isPaper));
     const layout = straightDimensionLayout(dim, ds, sc, dStart, dEnd, textAngle, label);
 
     return {
@@ -2816,7 +2875,7 @@ export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument,
     const rim2 = polarPoint(dim.p1, r, ang + Math.PI);
     const val = dim.dimType === 'diameter' ? r * 2 : r;
     const prefix = dim.dimType === 'diameter' ? 'Ø' : 'R';
-    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, prefix));
+    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, prefix, isPaper));
     const dStart = dim.dimType === 'diameter' ? rim2 : dim.dimType === 'jogged' && dim.jogPoint ? dim.jogPoint : dim.p1;
     const dEnd = rim1;
     // The label sits above textPos. A downward leader must stop above the
@@ -2906,7 +2965,7 @@ export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument,
     const len = r * sweep;
     const dimR = Math.max(r + extOff, dist(dim.p1, dim.textPos));
     const midA = a1 + sweep * 0.5;
-    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(len, ds, '⌒'));
+    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(len, ds, '⌒', isPaper));
     const moved = movedArcDimensionText(dim, ds, sc, label, polarPoint(dim.p1, dimR, midA), 0.65);
     return {
       value: len,
@@ -2927,7 +2986,7 @@ export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument,
   // Ordinate: distance from the dimension's own origin along its UCS axes (explicit `ordinateAxis` = DXF group 70 bit 64).
   // Received DXF/DWG ordinates (`ordinatePlain`) show the bare value as in AutoCAD; new Desk2D ordinates keep `X=`/`Y=`.
   const { isY, value: val } = ordinateMeasurement(dim);
-  const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, dim.ordinatePlain ? '' : isY ? 'Y=' : 'X='));
+  const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, dim.ordinatePlain ? '' : isY ? 'Y=' : 'X=', isPaper));
   return {
     value: val,
     label,
