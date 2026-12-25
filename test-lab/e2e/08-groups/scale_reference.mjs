@@ -45,7 +45,7 @@ export default {
 
       try {
         await ctx.startBlankViaRibbon(page);
-        for (const c of ['LINE', '100,50', '190,50', '', 'ZOOM', 'W', '-40,-40', '460,260']) {
+        for (const c of ['LINE', '100,50', '190,50', '', 'LINE', '300,10', '300,210', '', 'ZOOM', 'W', '-40,-40', '460,260']) {
           await submitCli(page, c);
         }
         await key('Escape');
@@ -57,6 +57,8 @@ export default {
           await click(145, 50);
           await key('Enter');
           await click(0, 0);
+          const basePt = (await summary()).activeCommand?.points?.[0];
+          assert(basePt && close(basePt.x, 0, 1.5) && close(basePt.y, 0, 1.5), 'Base point near (0,0): ' + JSON.stringify(basePt));
           await chip(/^Reference$/i);
           assert((await summary()).activeCommand?.mode === 'REF_BASE', 'Expected REF_BASE');
 
@@ -80,8 +82,11 @@ export default {
           await submitCli(page, '200');
           assert(!(await summary()).activeCommand, 'SCALE must finish after new length');
           const ln = (await entities())[0];
+          const f = 200 / 90;
+          const expX = basePt.x + (100 - basePt.x) * f;
+          const expY = basePt.y + (50 - basePt.y) * f;
           assert(close(lenOf(ln), 200, 0.05), 'Expected 200 mm line, got ' + lenOf(ln));
-          assert(close(ln.p1.x, 222.2222, 0.2) && close(ln.p1.y, 111.1111, 0.2), 'Unexpected scaled origin: ' + JSON.stringify(ln.p1));
+          assert(close(ln.p1.x, expX, 0.05) && close(ln.p1.y, expY, 0.05), 'Unexpected scaled origin: ' + JSON.stringify(ln.p1) + ' expected ' + JSON.stringify({ expX, expY }));
 
           await key('Control+z');
           assert((await summary()).undoDepth === depth, 'Undo depth must return to original');
@@ -115,8 +120,8 @@ export default {
           assert(!(await summary()).activeCommand, 'SCALE Points must finish on 2nd point');
 
           const ln = (await entities())[0];
-          assert(close(ln.p1.x, 100, 0.1) && close(ln.p1.y, 50, 0.1), 'Anchor at (100,50) must stay fixed: ' + JSON.stringify(ln.p1));
-          assert(close(lenOf(ln), 200, 0.5), 'Expected ~200 mm line via Points, got ' + lenOf(ln));
+          assert(close(ln.p1.x, 100, 0.05) && close(ln.p1.y, 50, 0.05), 'Anchor at (100,50) must stay fixed: ' + JSON.stringify(ln.p1));
+          assert(close(lenOf(ln), 200, 0.05), 'Expected exact 200 mm line via Points + OSNAP, got ' + lenOf(ln));
 
           await key('Control+z');
           assert(close(lenOf((await entities())[0]), 90, 0.01), 'Ctrl+Z restores after Points');
@@ -148,10 +153,10 @@ export default {
 
           await submitCli(page, '180');
           const ents = await entities();
-          assert(ents.length === 2, 'Copy mode must preserve original and add scaled copy');
-          assert(close(lenOf(ents[0]), 90, 0.05) && close(lenOf(ents[1]), 180, 0.05), 'Expected 90 mm + 180 mm copy');
+          assert(ents.length === 3, 'Copy mode must preserve original + guide and add scaled copy');
+          assert(close(lenOf(ents[0]), 90, 0.05) && close(lenOf(ents[2]), 180, 0.05), 'Expected 90 mm + 180 mm copy');
           await key('Control+z');
-          assert((await entities()).length === 1, 'Undo removes copy');
+          assert((await entities()).length === 2, 'Undo removes copy');
           return 'In-command Ctrl+Z + Copy mode verified';
         });
 
