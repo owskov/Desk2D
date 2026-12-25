@@ -8,6 +8,7 @@
  * Entity functions multiply into the incoming `globalAlpha` so that ghost previews and locked-layer
  * fading set by the caller keep working.
  */
+import { cadFontPx } from './cadText';
 import {
   arcSweepCCW,
   BBox,
@@ -432,7 +433,8 @@ export function drawToleranceEntity(
   const h = entity.height * zoom;
   const boxH = h * 2;
   if (!isFinitePoint(p) || !(boxH > 0.5) || !Number.isFinite(boxH)) return;
-  const fontSize = h * 1.15;
+  // The value text's capitals are the frame's text height, centred in the 2 × height row.
+  const fontSize = cadFontPx(ctx, h, FONT_SANS, '500');
   const pad = h * 0.45;
   const rot = entity.rotation ?? 0;
 
@@ -468,7 +470,8 @@ export function drawToleranceEntity(
 
   ctx.font = `500 ${fontSize}px ${FONT_SANS}`;
   ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
+  ctx.textBaseline = 'alphabetic';
+  const capMid = h * 0.5;
 
   const drawCellRow = (rowCells: string[], rowTop: number): number => {
     const rowMid = rowTop + h;
@@ -481,7 +484,7 @@ export function drawToleranceEntity(
       if (sym) {
         drawGdtSymbol(ctx, sym, rx + cw / 2, rowMid, h * 0.62);
       } else if (cell) {
-        ctx.fillText(cell, rx + cw / 2, rowMid);
+        ctx.fillText(cell, rx + cw / 2, rowMid + capMid);
       }
       rx += cw;
     }
@@ -517,7 +520,7 @@ export function drawToleranceEntity(
     strokeSegment(ctx, { x, y: top0 }, { x, y: oy });
 
     const contentX = x + (valueCellW - valueW - modW) / 2;
-    if (value) ctx.fillText(value, contentX, midY0);
+    if (value) ctx.fillText(value, contentX, midY0 + capMid);
     if (entity.materialCondition) {
       const mx = contentX + valueW + pad * 0.5 + modR;
       ctx.beginPath();
@@ -525,7 +528,7 @@ export function drawToleranceEntity(
       ctx.stroke();
       ctx.font = `500 ${fontSize * 0.82}px ${FONT_SANS}`;
       ctx.textAlign = 'center';
-      ctx.fillText(entity.materialCondition, mx, midY0);
+      ctx.fillText(entity.materialCondition, mx, midY0 + capMid * 0.82);
       ctx.font = `500 ${fontSize}px ${FONT_SANS}`;
     }
     x += valueCellW;
@@ -533,7 +536,7 @@ export function drawToleranceEntity(
     ctx.textAlign = 'center';
     datums.forEach((d, i) => {
       strokeSegment(ctx, { x, y: top0 }, { x, y: oy });
-      if (d) ctx.fillText(d, x + datumWs[i] / 2, midY0);
+      if (d) ctx.fillText(d, x + datumWs[i] / 2, midY0 + capMid);
       x += datumWs[i];
     });
 
@@ -568,7 +571,8 @@ export function drawArcTextEntity(
   zoom: number,
   color: string,
 ): void {
-  const fontSize = entity.height * zoom * 1.15;
+  // Capitals of the text height.
+  const fontSize = cadFontPx(ctx, entity.height * zoom, FONT_SANS, '500');
   if (!(fontSize >= 2) || !Number.isFinite(fontSize)) return;
   const glyphs = arctextGlyphs(entity);
   if (glyphs.length === 0) return;
@@ -852,7 +856,7 @@ export function drawDimensionExtras(
 
   // --- DIMINSPECT frame: [ label | value | rate ], laid out in the dimension text's own frame ---
   if (entity.inspection) {
-    const font = (fontHeight: number) => `600 ${Math.max(6, fontHeight * zoom)}px ${FONT_SANS}`;
+    const font = (capHeight: number) => `600 ${Math.max(6, cadFontPx(ctx, capHeight * zoom, FONT_SANS, '600'))}px ${FONT_SANS}`;
     const frame = dimensionInspectionFrame(entity, g, doc);
     if (frame) {
       for (const path of frame.strokes) strokePath(path, false);

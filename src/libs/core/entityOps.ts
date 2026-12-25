@@ -125,6 +125,22 @@ import { setBlockLinetypeScale } from './linetypeScale';
 import { entityLinetypeName } from './linetypePatterns';
 import { parseRichMText } from './richMtext';
 import {
+  estimateTextWidth,
+  leaderTextOrigin,
+  MTEXT_STACK_CAP,
+  mtextLinePitch,
+  mtextShownHeight,
+  TABLE_TITLE_ROW,
+  TABLE_TITLE_SCALE,
+  tableTextBaseline,
+  TEXT_ASCENT,
+  TEXT_CHAR_WIDTH,
+  TEXT_DESCENT,
+  TEXT_LINE_PITCH,
+  TEXT_DISPLAY_FONT_SCALE,
+  textEmSize,
+} from './textMetrics';
+import {
   CompiledInsert,
   DocumentSceneIndex,
   FlatBvh2D,
@@ -323,19 +339,74 @@ export function mtextLineBaselines(
   overrideText?: string,
 ): Array<{ text: string; pos: Point2D }> {
   const richLines = parseRichMText(overrideText ?? e.text, { height: e.height });
-  const step = e.height * (e.lineSpacing || 1.35);
+  const step = mtextLinePitch(e.height, e.lineSpacing);
   const upAngle = e.rotation + Math.PI * 0.5;
   return richLines.map((rl, i) => {
     const plain = rl.spans
       .map((sp) => (sp.stack ? `${sp.stack.top}${sp.stack.divider}${sp.stack.bottom}` : sp.text))
       .join('');
-    const indent = (rl.indentEm ?? 0) * e.height;
+    const indent = ((rl.indentEm ?? 0) + (rl.isBullet ? 0.25 : 0)) * textEmSize(e.height);
     const basePos = polarPoint(e.position, -(e.height + i * step), upAngle);
     return {
       text: plain,
       pos: indent !== 0 ? polarPoint(basePos, indent, e.rotation) : basePos,
     };
   });
+}
+
+/**
+ * Corners of the shown text of a TEXT (world, counter-clockwise from bottom left): as wide as the shown font
+ * draws it, from the descenders to the ascenders, sheared by the oblique angle and turned by the rotation.
+ */
+export function textShownCorners(
+  e: Pick<TextEntity, 'position' | 'text' | 'height' | 'rotation' | 'align'>,
+  widthFactor: number | undefined,
+  obliqueDeg: number | undefined,
+): Point2D[] {
+  const wf = widthFactor !== undefined && Number.isFinite(widthFactor) && widthFactor > 0 ? widthFactor : 1;
+  const w = Math.max(e.height * TEXT_CHAR_WIDTH * wf, estimateTextWidth(e.text.normalize('NFC'), e.height, wf));
+  const bottom = -e.height * TEXT_DESCENT;
+  const top = e.height * TEXT_ASCENT;
+  const obl = obliqueDeg ?? 0;
+  const shear = Math.abs(obl) > 1e-4 ? Math.tan((Math.max(-85, Math.min(85, obl)) * Math.PI) / 180) : 0;
+  const x0 = e.position.x + (e.align === 'center' ? -w * 0.5 : e.align === 'right' ? -w : 0);
+  const y0 = e.position.y;
+  return [
+    { x: x0 + shear * bottom, y: y0 + bottom },
+    { x: x0 + w + shear * bottom, y: y0 + bottom },
+    { x: x0 + w + shear * top, y: y0 + top },
+    { x: x0 + shear * top, y: y0 + top },
+  ].map((p) => rotatePoint(p, e.position, e.rotation));
+}
+
+/** Shown width of the widest line of rich MTEXT lines, in drawing units (indents and stacked fractions included). */
+export function mtextShownWidth(richLines: ReturnType<typeof parseRichMText>, height: number): number {
+  let widest = 0;
+  for (const rl of richLines) {
+    let w = ((rl.indentEm ?? 0) + (rl.isBullet ? 0.25 : 0)) * textEmSize(height);
+    for (const sp of rl.spans) {
+      const runH = height * sp.heightScale;
+      if (sp.stack) {
+        const longer = sp.stack.top.length >= sp.stack.bottom.length ? sp.stack.top : sp.stack.bottom;
+        w += estimateTextWidth(longer, runH * MTEXT_STACK_CAP) + runH * 0.3;
+      } else w += estimateTextWidth(sp.text, runH);
+    }
+    widest = Math.max(widest, w);
+  }
+  return widest;
+}
+
+/** Corners of an MTEXT's frame (world): its width or the widest shown line, down to the descenders of the last line. */
+export function mtextShownCorners(e: Pick<MTextEntity, 'position' | 'text' | 'height' | 'rotation' | 'lineSpacing' | 'width'>): Point2D[] {
+  const richLines = parseRichMText(e.text, { height: e.height });
+  const w = Math.max(e.width, mtextShownWidth(richLines, e.height), e.height * 3);
+  const h = mtextShownHeight(richLines.length, e.height, e.lineSpacing);
+  return [
+    { x: e.position.x, y: e.position.y },
+    { x: e.position.x + w, y: e.position.y },
+    { x: e.position.x + w, y: e.position.y - h },
+    { x: e.position.x, y: e.position.y - h },
+  ].map((p) => rotatePoint(p, e.position, e.rotation));
 }
 
 // ---------- PDF UNDERLAY CACHED WORLD GEOMETRY HELPERS (GAP-07) ----------
@@ -449,8 +520,8 @@ export function arctextGlyphs(
   const offset = e.offsetFromArc ?? 0;
   const r = concave ? e.radius - offset : e.radius + offset;
   if (!(r > 1e-6)) return [];
-  // Normal letter spacing (≈ 0.85 × height per character, measured along the text baseline radius).
-  const advance = (Math.max(1e-9, e.height) * 0.85) / r;
+  // Normal letter spacing (0.74 em of the shown font per character, measured along the text baseline radius).
+  const advance = (Math.max(1e-9, e.height) * 0.74 * TEXT_DISPLAY_FONT_SCALE) / r;
   const natural = advance * chars.length;
   const useFit = !e.align || e.align === 'fit' || natural >= sweep;
   const startOffset = useFit ? 0 : e.align === 'left' ? 0 : e.align === 'right' ? sweep - natural : (sweep - natural) / 2;
@@ -976,7 +1047,7 @@ export function clipEntitiesToPolygon(
         }
         if (e.text && e.points.length > 0) {
           const last = e.points[e.points.length - 1];
-          const textPos = { x: last.x + e.textHeight * 0.4, y: last.y };
+          const textPos = leaderTextOrigin(last, e.textHeight);
           const clipped = clipTextToPolygons(textPos, e.text, e.textHeight, 0, polys, 'left');
           if (clipped) {
             out.push({
@@ -1009,7 +1080,7 @@ export function clipEntitiesToPolygon(
       }
       case 'table': {
         const totalW = e.colWidths.reduce((a, b) => a + b, 0);
-        const totalH = e.rowHeights.reduce((a, b) => a + b, 0) + (e.title ? e.textHeight * 2.2 : 0);
+        const totalH = e.rowHeights.reduce((a, b) => a + b, 0) + (e.title ? e.textHeight * TABLE_TITLE_ROW : 0);
         const corners = [
           e.position,
           { x: e.position.x + totalW, y: e.position.y },
@@ -1365,7 +1436,7 @@ export function resolveBlockAttributeTexts(
 
     const lines = def.multiline || rawVal.includes('\n') ? rawVal.split(/\r?\n/) : [rawVal];
     const downAngle = textRot - Math.PI * 0.5;
-    const lineStep = finalHeight * 1.35;
+    const lineStep = finalHeight * TEXT_LINE_PITCH;
 
     for (let li = 0; li < lines.length; li++) {
       const linePos = li === 0 ? worldPos : polarPoint(worldPos, li * lineStep, downAngle);
@@ -2347,7 +2418,8 @@ export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument,
     if ((showRadialLeader || dim.diameterLeader) && dim.dimType !== 'jogged' && dist(dim.p1, dim.textPos) > r) {
       const h = ds.textHeight * sc;
       const rows = wrapDimLabel(label, (ds.multilineWrapWidth || 0) * sc, h);
-      const verticalGap = (Math.sin(ang) < 0 ? 1.65 : 0.1) + (rows.length - 1) * 0.65;
+      // Capitals reach 0.35 + 1.0 h above textPos; rows stack upward at the multiline pitch.
+      const verticalGap = (Math.sin(ang) < 0 ? 1.85 : 0.1) + (rows.length - 1) * TEXT_LINE_PITCH;
       const sideGap = rows.reduce((longest, row) => Math.max(longest, row.length), 1) * 0.45 + 0.25;
       const gap = h * Math.min(verticalGap / Math.abs(Math.sin(ang)), sideGap / Math.abs(Math.cos(ang)));
       if (dist(dEnd, dim.textPos) > gap) leaderEnd = polarPoint(dim.textPos, gap, ang + Math.PI);
@@ -2501,7 +2573,7 @@ export type DimensionTickShape =
 
 /**
  * Shared multiline dimension label wrapper used consistently across Canvas2D, SVG, and PDF.
- * Estimates character width at ~0.62 * textHeightWorld so wrapping stays identical across backends.
+ * Estimates character width at the shown average (TEXT_CHAR_WIDTH × height) so wrapping stays identical across backends.
  */
 export function wrapDimLabel(
   label: string,
@@ -2510,7 +2582,7 @@ export function wrapDimLabel(
 ): string[] {
   const rawLines = label.split(/\r?\n/);
   if (!wrapWidthWorld || wrapWidthWorld <= 0 || textHeightWorld <= 1e-6) return rawLines;
-  const avgCharW = textHeightWorld * 0.62;
+  const avgCharW = textHeightWorld * TEXT_CHAR_WIDTH;
   const maxChars = Math.max(1, Math.floor(wrapWidthWorld / avgCharW));
   const out: string[] = [];
   for (const rl of rawLines) {
@@ -3325,35 +3397,11 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       const tStyle = entity.styleName
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
-      const rawWf = entity.widthFactor ?? tStyle?.widthFactor ?? 1;
-      const wf = Number.isFinite(rawWf) && rawWf > 0 ? rawWf : 1;
-      const w = Math.max(1, Array.from(entity.text.normalize('NFC')).length) * entity.height * 0.62 * wf;
-      const h = entity.height * 1.2;
-      const oblDeg = entity.obliqueDeg ?? tStyle?.obliqueDeg ?? 0;
-      const shearX = Math.abs(oblDeg) > 1e-4 ? Math.tan((Math.max(-85, Math.min(85, oblDeg)) * Math.PI) / 180) * h : 0;
-      const offsetX = entity.align === 'center' ? -w * 0.5 : entity.align === 'right' ? -w : 0;
-      const corners = [
-        { x: entity.position.x + offsetX, y: entity.position.y },
-        { x: entity.position.x + offsetX + w, y: entity.position.y },
-        { x: entity.position.x + offsetX + w + shearX, y: entity.position.y + h },
-        { x: entity.position.x + offsetX + shearX, y: entity.position.y + h },
-      ].map((p) => rotatePoint(p, entity.position, entity.rotation));
+      const corners = textShownCorners(entity, entity.widthFactor ?? tStyle?.widthFactor, entity.obliqueDeg ?? tStyle?.obliqueDeg);
       return bboxFromPoints(corners);
     }
     case 'mtext': {
-      const richLines = parseRichMText(entity.text, { height: entity.height });
-      const maxPlainLen = richLines.reduce((acc, rl) => {
-        const len = rl.spans.reduce((s, sp) => s + (sp.stack ? Math.max(sp.stack.top.length, sp.stack.bottom.length) + 1 : sp.text.length) * sp.heightScale, 0);
-        return Math.max(acc, len + (rl.indentEm ?? 0));
-      }, 0);
-      const w = Math.max(entity.width, maxPlainLen * entity.height * 0.62, entity.height * 3);
-      const h = Math.max(1, richLines.length) * entity.height * (entity.lineSpacing || 1.35);
-      const corners = [
-        { x: entity.position.x, y: entity.position.y },
-        { x: entity.position.x + w, y: entity.position.y },
-        { x: entity.position.x + w, y: entity.position.y - h },
-        { x: entity.position.x, y: entity.position.y - h },
-      ].map((p) => rotatePoint(p, entity.position, entity.rotation));
+      const corners = mtextShownCorners(entity);
       return bboxFromPoints(corners);
     }
     case 'hatch':
@@ -3367,7 +3415,7 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       const rowH = entity.height * 2;
       const allRows = getToleranceDisplayRows(entity);
       const rowWidths = allRows.map((cells) =>
-        cells.reduce((acc, cell) => acc + Math.max(rowH, (Array.from(cell).length + 1.2) * entity.height * 0.8), 0),
+        cells.reduce((acc, cell) => acc + Math.max(rowH, estimateTextWidth(cell, entity.height) + entity.height * 0.9), 0),
       );
       const maxW = Math.max(entity.height * 9, ...rowWidths);
       const minY = -(Math.max(1, allRows.length) - 1) * rowH;
@@ -3390,9 +3438,9 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       const glyphs = arctextGlyphs(entity);
       if (glyphs.length > 0) {
         const pts: Point2D[] = [];
-        const hw = Math.max(entity.height * 0.34, 1e-4);
-        const hDown = -entity.height * 0.12;
-        const hUp = entity.height * 0.95;
+        const hw = Math.max(entity.height * TEXT_CHAR_WIDTH * 0.5, 1e-4);
+        const hDown = -entity.height * TEXT_DESCENT;
+        const hUp = entity.height * TEXT_ASCENT;
         for (const g of glyphs) {
           const ux = Math.cos(g.rotation);
           const uy = Math.sin(g.rotation);
@@ -3429,8 +3477,8 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       const th = Math.max(0.1, ds.textHeight * sc);
       const g = computeDimensionGeometry(entity, doc);
       const tpos = computeDimensionTextPos(g, th);
-      const tw = Math.max(th, g.label.length * th * 0.62);
-      const textCorners = orientedBoxCorners(tpos, g.textAngle, -tw * 0.5, tw * 0.5, -th * 0.12, th * 0.95);
+      const tw = Math.max(th, estimateTextWidth(g.label, th));
+      const textCorners = orientedBoxCorners(tpos, g.textAngle, -tw * 0.5, tw * 0.5, -th * 0.12, th * TEXT_ASCENT);
       const pts: Point2D[] = [
         entity.p1,
         entity.p2,
@@ -3474,10 +3522,11 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       if (entity.text && entity.points.length > 0) {
         const last = entity.points[entity.points.length - 1];
         const th = Math.max(0.1, entity.textHeight || 2.5);
-        const w = Math.max(th, entity.text.length * th * 0.65);
+        const at = leaderTextOrigin(last, th);
+        const w = Math.max(th, estimateTextWidth(entity.text, th));
         pts.push(
-          { x: last.x + w, y: last.y + th * 1.1 },
-          { x: last.x, y: last.y - th * 0.5 },
+          { x: at.x + w, y: at.y + th * TEXT_ASCENT },
+          { x: last.x, y: at.y - th * TEXT_DESCENT },
         );
       }
       return bboxFromPoints(pts);
@@ -3488,7 +3537,7 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       return entity.points.length > 0 ? bboxFromPoints(entity.points) : emptyBBox();
     case 'table': {
       const totalW = entity.colWidths.reduce((a, b) => a + b, 0);
-      const totalH = entity.rowHeights.reduce((a, b) => a + b, 0) + (entity.title ? entity.textHeight * 2.2 : 0);
+      const totalH = entity.rowHeights.reduce((a, b) => a + b, 0) + (entity.title ? entity.textHeight * TABLE_TITLE_ROW : 0);
       return bboxFromPoints([
         entity.position,
         { x: entity.position.x + totalW, y: entity.position.y - totalH },
@@ -3700,7 +3749,7 @@ export function entityDistanceToPoint(entity: CadEntity, p: Point2D, doc: CadDoc
       if (g.label) {
         const ds = resolveDimStyle(entity, doc);
         const th = Math.max(1e-9, ds.textHeight * (entity.dimScale ?? ds.scale ?? 1));
-        const halfW = Math.max(th, Array.from(g.label).length * th * 0.36);
+        const halfW = Math.max(th, estimateTextWidth(g.label, th) * 0.5);
         const c = Math.cos(-g.textAngle);
         const sn = Math.sin(-g.textAngle);
         const dx = p.x - g.textPoint.x;
@@ -4375,35 +4424,11 @@ export function entityMatchesBox(
       const tStyle = entity.styleName
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
-      const rawWf = entity.widthFactor ?? tStyle?.widthFactor ?? 1;
-      const wf = Number.isFinite(rawWf) && rawWf > 0 ? rawWf : 1;
-      const w = Math.max(1, Array.from(entity.text.normalize('NFC')).length) * entity.height * 0.62 * wf;
-      const h = entity.height * 1.2;
-      const oblDeg = entity.obliqueDeg ?? tStyle?.obliqueDeg ?? 0;
-      const shearX = Math.abs(oblDeg) > 1e-4 ? Math.tan((Math.max(-85, Math.min(85, oblDeg)) * Math.PI) / 180) * h : 0;
-      const offsetX = entity.align === 'center' ? -w * 0.5 : entity.align === 'right' ? -w : 0;
-      const corners = [
-        { x: entity.position.x + offsetX, y: entity.position.y },
-        { x: entity.position.x + offsetX + w, y: entity.position.y },
-        { x: entity.position.x + offsetX + w + shearX, y: entity.position.y + h },
-        { x: entity.position.x + offsetX + shearX, y: entity.position.y + h },
-      ].map((p) => rotatePoint(p, entity.position, entity.rotation));
+      const corners = textShownCorners(entity, entity.widthFactor ?? tStyle?.widthFactor, entity.obliqueDeg ?? tStyle?.obliqueDeg);
       return loopsIntersectRect([corners], box);
     }
     case 'mtext': {
-      const richLines = parseRichMText(entity.text, { height: entity.height });
-      const maxPlainLen = richLines.reduce((acc, rl) => {
-        const len = rl.spans.reduce((s, sp) => s + (sp.stack ? Math.max(sp.stack.top.length, sp.stack.bottom.length) + 1 : sp.text.length) * sp.heightScale, 0);
-        return Math.max(acc, len + (rl.indentEm ?? 0));
-      }, 0);
-      const w = Math.max(entity.width, maxPlainLen * entity.height * 0.62, entity.height * 3);
-      const h = Math.max(1, richLines.length) * entity.height * (entity.lineSpacing || 1.35);
-      const corners = [
-        { x: entity.position.x, y: entity.position.y },
-        { x: entity.position.x + w, y: entity.position.y },
-        { x: entity.position.x + w, y: entity.position.y - h },
-        { x: entity.position.x, y: entity.position.y - h },
-      ].map((p) => rotatePoint(p, entity.position, entity.rotation));
+      const corners = mtextShownCorners(entity);
       return loopsIntersectRect([corners], box);
     }
     case 'circle': {
@@ -4470,9 +4495,9 @@ export function entityMatchesBox(
     case 'arctext': {
       const glyphs = arctextGlyphs(entity);
       if (glyphs.length === 0) return false;
-      const hw = Math.max(entity.height * 0.34, 1e-4);
-      const hDown = -entity.height * 0.12;
-      const hUp = entity.height * 0.95;
+      const hw = Math.max(entity.height * TEXT_CHAR_WIDTH * 0.5, 1e-4);
+      const hDown = -entity.height * TEXT_DESCENT;
+      const hUp = entity.height * TEXT_ASCENT;
       for (const g of glyphs) {
         const obb = orientedBoxCorners(g.pos, g.rotation, -hw, hw, hDown, hUp);
         if (loopsIntersectRect([obb], box)) return true;
@@ -4527,8 +4552,9 @@ export function entityMatchesBox(
       if (entity.text && entity.points.length > 0) {
         const tip = entity.points[entity.points.length - 1];
         const th = Math.max(0.1, entity.textHeight || 2.5);
-        const tw = Math.max(th, entity.text.length * th * 0.65);
-        const tb: BBox = { minX: tip.x, minY: tip.y - th * 0.5, maxX: tip.x + tw, maxY: tip.y + th * 1.1 };
+        const at = leaderTextOrigin(tip, th);
+        const tw = Math.max(th, estimateTextWidth(entity.text, th));
+        const tb: BBox = { minX: tip.x, minY: at.y - th * TEXT_DESCENT, maxX: at.x + tw, maxY: at.y + th * TEXT_ASCENT };
         if (bboxIntersects(box, tb)) return true;
       }
       return false;
@@ -4576,10 +4602,10 @@ export function entityMatchesBox(
       }
       const ds = resolveDimStyle(entity, doc);
       const th = Math.max(0.1, ds.textHeight * (entity.dimScale ?? ds.scale ?? 1));
-      const tw = Math.max(th, g.label.length * th * 0.62);
+      const tw = Math.max(th, estimateTextWidth(g.label, th));
       // Match canvasRenderer computeDimensionTextPos + textAngle (textAlign='center', textBaseline='alphabetic')!
       const tp = computeDimensionTextPos(g, th);
-      const tObb = orientedBoxCorners(tp, g.textAngle, -tw * 0.5, tw * 0.5, -th * 0.12, th * 0.95);
+      const tObb = orientedBoxCorners(tp, g.textAngle, -tw * 0.5, tw * 0.5, -th * 0.12, th * TEXT_ASCENT);
       return loopsIntersectRect([tObb], box);
     }
     case 'insert': {
@@ -5067,7 +5093,7 @@ export function pickBestEntity(
 /** Table outer size, including the title band the renderer adds above the rows. */
 function tableSize(t: TableEntity): { w: number; h: number } {
   const w = t.colWidths.reduce((a, b) => a + b, 0);
-  const h = t.rowHeights.reduce((a, b) => a + b, 0) + (t.title ? t.textHeight * 2.2 : 0);
+  const h = t.rowHeights.reduce((a, b) => a + b, 0) + (t.title ? t.textHeight * TABLE_TITLE_ROW : 0);
   return { w, h };
 }
 
@@ -5076,7 +5102,7 @@ function moveTableCentre(t: TableEntity, map: (p: Point2D) => Point2D, sx = 1, s
   const { w, h } = tableSize(t);
   const c = map({ x: t.position.x + w / 2, y: t.position.y - h / 2 });
   const nw = t.colWidths.reduce((a, b) => a + b * sx, 0);
-  const nh = t.rowHeights.reduce((a, b) => a + b * sy, 0) + (t.title ? t.textHeight * textScale * 2.2 : 0);
+  const nh = t.rowHeights.reduce((a, b) => a + b * sy, 0) + (t.title ? t.textHeight * textScale * TABLE_TITLE_ROW : 0);
   return { x: c.x - nw / 2, y: c.y + nh / 2 };
 }
 
@@ -5496,7 +5522,7 @@ export function mirrorEntity<T extends CadEntity>(
     }
     case 'mtext': {
       const lineCount = Math.max(1, e.text.split('\n').length);
-      const totalH = lineCount * e.height * (e.lineSpacing || 1.35);
+      const totalH = mtextShownHeight(lineCount, e.height, e.lineSpacing);
       const p00 = e.position;
       const p10 = polarPoint(p00, e.width, e.rotation);
       const p01 = polarPoint(p00, totalH, e.rotation - Math.PI * 0.5);
@@ -5594,7 +5620,7 @@ export function mirrorEntity<T extends CadEntity>(
       break;
     case 'table': {
       const totalW = e.colWidths.reduce((a, b) => a + b, 0);
-      const totalH = e.rowHeights.reduce((a, b) => a + b, 0) + (e.title ? e.textHeight * 2.2 : 0);
+      const totalH = e.rowHeights.reduce((a, b) => a + b, 0) + (e.title ? e.textHeight * TABLE_TITLE_ROW : 0);
       const corners = [
         e.position,
         { x: e.position.x + totalW, y: e.position.y },
@@ -6031,7 +6057,7 @@ function transformOwnEntityByMatrix(e: CadEntity, m: Matrix2D, doc?: Pick<CadDoc
     }
     case 'mtext': {
       const lineCount = Math.max(1, e.text.split('\n').length);
-      const totalH = lineCount * e.height * (e.lineSpacing || 1.35);
+      const totalH = mtextShownHeight(lineCount, e.height, e.lineSpacing);
       const p00 = e.position;
       const p10 = polarPoint(p00, e.width, e.rotation);
       const p01 = polarPoint(p00, totalH, e.rotation - Math.PI * 0.5);
@@ -6251,7 +6277,7 @@ function transformOwnEntityByMatrix(e: CadEntity, m: Matrix2D, doc?: Pick<CadDoc
       break;
     case 'table': {
       const totalW = e.colWidths.reduce((a, b) => a + b, 0);
-      const totalH = e.rowHeights.reduce((a, b) => a + b, 0) + (e.title ? e.textHeight * 2.2 : 0);
+      const totalH = e.rowHeights.reduce((a, b) => a + b, 0) + (e.title ? e.textHeight * TABLE_TITLE_ROW : 0);
       if (flipped) {
         const corners = [
           e.position,
@@ -6841,7 +6867,7 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
         ...style,
         id: createId(),
         type: 'text',
-        position: { x: last.x + entity.textHeight * 0.4, y: last.y },
+        position: leaderTextOrigin(last, entity.textHeight),
         text: entity.text,
         height: entity.textHeight,
         rotation: 0,
@@ -6890,13 +6916,13 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
   if (entity.type === 'table') {
     const out: CadEntity[] = [];
     const totalW = entity.colWidths.reduce((a, b) => a + b, 0);
-    const titleH = entity.title ? entity.textHeight * 2.2 : 0;
+    const titleH = entity.title ? entity.textHeight * TABLE_TITLE_ROW : 0;
     const totalH = titleH + entity.rowHeights.reduce((a, b) => a + b, 0);
     // Horizontal lines
     let cy = entity.position.y;
     out.push({ ...style, id: createId(), type: 'line', p1: { x: entity.position.x, y: cy }, p2: { x: entity.position.x + totalW, y: cy } });
     if (entity.title) {
-      out.push({ ...style, id: createId(), type: 'text', position: { x: entity.position.x + totalW * 0.5, y: cy - titleH * 0.7 }, text: entity.title, height: entity.textHeight * 1.1, rotation: 0, align: 'center', bold: true });
+      out.push({ ...style, id: createId(), type: 'text', position: { x: entity.position.x + totalW * 0.5, y: tableTextBaseline(cy, titleH, entity.textHeight * TABLE_TITLE_SCALE) }, text: entity.title, height: entity.textHeight * TABLE_TITLE_SCALE, rotation: 0, align: 'center', bold: true });
       cy -= titleH;
       out.push({ ...style, id: createId(), type: 'line', p1: { x: entity.position.x, y: cy }, p2: { x: entity.position.x + totalW, y: cy } });
     }
@@ -6907,7 +6933,7 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
         const cw = entity.colWidths[c] ?? 60;
         const val = entity.cells[r]?.[c] ?? '';
         if (val) {
-          out.push({ ...style, id: createId(), type: 'text', position: { x: cx + tableCellInset(entity.textHeight, cw), y: cy - rh * 0.7 }, text: val, height: entity.textHeight, rotation: 0, align: 'left' });
+          out.push({ ...style, id: createId(), type: 'text', position: { x: cx + tableCellInset(entity.textHeight, cw), y: tableTextBaseline(cy, rh, entity.textHeight) }, text: val, height: entity.textHeight, rotation: 0, align: 'left' });
         }
         cx += cw;
       }

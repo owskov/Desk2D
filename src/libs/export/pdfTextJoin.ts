@@ -1,4 +1,5 @@
 import type { Point2D } from '@geom/index';
+import { CJK_PDF_FACE_EM, CJK_TEXT_RE, HELVETICA_CAP_EM } from '@core/textMetrics';
 import { measurePdfTextEm } from './multiPagePdf';
 
 /**
@@ -13,6 +14,8 @@ export interface PdfTextRun {
   entity: {
     text: string;
     position: Point2D;
+    /** Height of the capitals (Chinese, Japanese, Korean: of the characters), in drawing units. */
+    height: number;
     widthFactor?: number;
     layer: string;
     color: string;
@@ -23,8 +26,10 @@ export interface PdfTextRun {
   page: number;
   /** End of the last visible glyph on the baseline, in drawing units. */
   end: Point2D;
-  /** Font size in drawing units (the entity's height is size / 1.15). */
+  /** Font size in the PDF, in drawing units. */
   size: number;
+  /** Height of the font's capitals as a share of its size (the entity's height is size × capEm, CJK aside). */
+  capEm: number;
   rotation: number;
   widthFactor: number;
   /** The PDF font, without a subset prefix. */
@@ -158,13 +163,23 @@ function continuation(chain: Chain, item: Item, line: Item[], index: number): { 
   return { text: chain.text + (leadSpace ? '' : ' ') + lead, score: Math.abs(g), accent: false };
 }
 
-/** Sets the width factor so the joined text is as wide as in the PDF (within 2 %, as Desk2D measures text). */
+/** The height an imported text gets: that of its capitals, or of its characters when it holds Chinese, Japanese or Korean. */
+const textHeight = (run: PdfTextRun, text: string) => run.size * (CJK_TEXT_RE.test(text) ? CJK_PDF_FACE_EM : run.capEm);
+
+/** Desk2D's own width of a text at width factor 1: it draws a text of height h with a font size of h / HELVETICA_CAP_EM. */
+const shownWidth = (text: string, height: number, bold: boolean) => (measurePdfTextEm(text, bold) * height) / HELVETICA_CAP_EM;
+
+/**
+ * Gives the joined text the height of its capitals (a Chinese character joined later makes it a CJK text), and the
+ * width factor so it is as wide as in the PDF (within 2 %, as Desk2D measures text).
+ */
 function fitWidth(chain: Chain): void {
   const run = chain.first.run;
+  run.entity.height = textHeight(run, chain.text);
   const width = chain.alongEnd - chain.first.along;
-  const em = measurePdfTextEm(chain.text, Boolean(run.entity.bold));
-  if (!(width > 0) || !(em > 0)) return;
-  const wf = width / (em * run.size);
+  const shown = shownWidth(chain.text, run.entity.height, Boolean(run.entity.bold));
+  if (!(width > 0) || !(shown > 0)) return;
+  const wf = width / shown;
   if (Math.abs(wf - 1) <= 0.02) delete run.entity.widthFactor;
   else run.entity.widthFactor = wf;
 }
@@ -186,7 +201,7 @@ export function joinPdfTextRuns(runs: readonly PdfTextRun[]): PdfTextJoinResult 
     const along = p.x * ux + p.y * uy;
     const key = Math.round(run.rotation / ROTATION_TOL);
     if (run.blocker) {
-      const width = measurePdfTextEm(run.entity.text, Boolean(run.entity.bold)) * run.size * (run.entity.widthFactor ?? 1);
+      const width = shownWidth(run.entity.text, run.entity.height, Boolean(run.entity.bold)) * (run.entity.widthFactor ?? 1);
       items.push({ run, along, across, alongEnd: along + width, key });
       continue;
     }

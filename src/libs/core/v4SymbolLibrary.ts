@@ -696,7 +696,7 @@ export function computeBlockLocalBounds(
     } else if (e.type === 'spline') {
       for (const p of e.points) expand(p.x, p.y);
     } else if (e.type === 'text' || e.type === 'mtext') {
-      const halfW = Math.max(e.height * 0.6, (e.text?.length ?? 1) * e.height * 0.32);
+      const halfW = Math.max(e.height * 0.6, (e.text?.length ?? 1) * e.height * 0.39);
       expand(e.position.x - halfW, e.position.y - e.height * 0.4);
       expand(e.position.x + halfW, e.position.y + e.height * 1.1);
     } else if (e.type === 'point') {
@@ -707,7 +707,7 @@ export function computeBlockLocalBounds(
   if (block.attDefs) {
     for (const att of block.attDefs) {
       if (att.invisible) continue;
-      const halfW = Math.max(att.height * 0.6, (att.defaultValue.length || att.tag.length) * att.height * 0.3);
+      const halfW = Math.max(att.height * 0.6, (att.defaultValue.length || att.tag.length) * att.height * 0.39);
       expand(att.position.x - halfW, att.position.y - att.height * 0.4);
       expand(att.position.x + halfW, att.position.y + att.height * 1.1);
     }
