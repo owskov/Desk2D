@@ -70,6 +70,7 @@ import {
   type AppLanguage,
   BlockDefinition,
   boundaryCandidateEntities,
+  type Layer,
   breakEntityAtPoints,
   CadDocument,
   CadEntity,
@@ -334,6 +335,12 @@ export interface ActiveCommandState {
   cutListLanguage?: AppLanguage;
   /** Deferred block definition for live PLACEBLOCK ghost preview (registered atomically on first stamp!) */
   pendingBlockDef?: BlockDefinition;
+  /**
+   * PLACEBLOCK of a My Blocks entry: the blocks it holds (and, when the user chose Replace, the block itself) and the
+   * layers it needs, written into the drawing with the first stamp, like `pendingBlockDef`.
+   */
+  pendingBlockDefs?: Record<string, BlockDefinition>;
+  pendingLayers?: Layer[];
   /** Template object placed by PLACETABLE (COUNT / BOM table) — shown as ghost at the cursor until clicked. */
   pendingEntity?: CadEntity;
   /** PLACEBLOCK started from the Symbol Library palette: when it ends nothing stays selected (the next smart tool starts verb-first). */
@@ -3687,7 +3694,7 @@ function handleCommandPointInner(
       return { nextState: null, logs: ['PLACEBLOCK: Switch to Model Space before placing blocks or symbols.'] };
     }
     const blockName = state.pendingText ?? '';
-    const blockDef = doc.blocks[blockName] ?? state.pendingBlockDef;
+    const blockDef = state.pendingBlockDefs?.[blockName] ?? doc.blocks[blockName] ?? state.pendingBlockDef;
     if (!blockName || !blockDef) {
       return { nextState: null, logs: [`PLACEBLOCK: Block "${blockName}" no longer exists in drawing.`] };
     }
@@ -3733,6 +3740,8 @@ function handleCommandPointInner(
     };
     const placedCount = (state.step ?? 0) + 1;
     const pendingDef = state.pendingBlockDef;
+    const extraDefs = state.pendingBlockDefs;
+    const extraLayers = state.pendingLayers;
     return {
       nextState: {
         ...state,
@@ -3741,14 +3750,20 @@ function handleCommandPointInner(
         basePoint: worldPt,
         prompt: placeBlockPrompt(blockName, sx, sy, rotDeg, placedCount),
       },
-      docPatch: (d) => ({
-        ...d,
+      docPatch: (d) => {
         // Register symbol block definition atomically with first stamp so Esc never leaks orphan blocks & Ctrl+Z undoes cleanly!
-        blocks: d.blocks[blockName]
-          ? d.blocks
-          : { ...d.blocks, [blockName]: { ...(pendingDef ?? blockDef), name: blockName } },
-        entities: [...d.entities, ins],
-      }),
+        let blocks = d.blocks[blockName] ? d.blocks : { ...d.blocks, [blockName]: { ...(pendingDef ?? blockDef), name: blockName } };
+        for (const [n, def] of Object.entries(extraDefs ?? {})) {
+          if (blocks[n] !== def) blocks = { ...blocks, [n]: def };
+        }
+        const missing = (extraLayers ?? []).filter((l) => !d.layers.some((x) => x.name.toLowerCase() === l.name.toLowerCase()));
+        return {
+          ...d,
+          blocks,
+          ...(missing.length ? { layers: [...d.layers, ...missing] } : {}),
+          entities: [...d.entities, ins],
+        };
+      },
       pushUndo: true,
       selection: new Set([ins.id]),
       logs: [`PLACEBLOCK: Placed "${blockName}"${designator ? ` ${designator}` : ''} at (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}), rot ${rotDeg}°, scale ${formatScaleLabel(sx, sy)}.`],

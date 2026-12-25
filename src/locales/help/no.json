@@ -580,6 +580,44 @@
         "Dobbeltklikk på en tekst, flerlinjet tekst, et mål, en ledelinje eller en tabell for å skrive den nye teksten i Egenskaper. Enter eller å forlate feltet lagrer den som ett angretrinn; Esc beholder den gamle teksten."
       ]
     },
+    "dimension-value-place": {
+      "title": "Flytt et måltall eller sett det utenfor",
+      "summary": "Sett tallet på et mål der du vil ha det, for eksempel utenfor mållinjen, og sett det tilbake med ett klikk.",
+      "coreTitle": "Flytt et måltall eller sett det utenfor",
+      "coreSummary": "Sett tallet på et mål der du vil ha det, for eksempel utenfor mållinjen, og sett det tilbake med ett klikk.",
+      "keywords": [
+        "målsetting",
+        "mål",
+        "dim",
+        "måltall",
+        "tall",
+        "måltekst",
+        "flytt tall",
+        "flytt tekst",
+        "utenfor",
+        "piler utenfor",
+        "sett tilbake",
+        "tilbakestill",
+        "grep",
+        "henvisningslinje",
+        "smal",
+        "dimtedit",
+        "dimtmove",
+        "dimatfit",
+        "lineær",
+        "justert",
+        "vinkel",
+        "buelengde"
+      ],
+      "steps": [
+        "Merk et rett, justert, vinkel- eller buelengdemål. Det sitter et grep på tallet.",
+        "Klikk på grepet på tallet, og klikk deretter der tallet skal stå, for eksempel utenfor mållinjen. Esc avbryter, og Ctrl+Z angrer.",
+        "I DIMSTYLE velger «Når måltallet flyttes» hva som skjer: «Mållinjen følger med tallet», «En linje fører til tallet» eller «Tallet står alene, uten linje». «Lagre og angi gjeldende målsettingsstil» bruker valget på alle mål med den stilen. Det gjelder også tall som ikke har plass mellom hjelpelinjene og selv står utenfor.",
+        "Vil du ha tallet tilbake midt på mållinjen, merker du målet og velger «Sett tallet tilbake på plass» i Egenskaper.",
+        "Er det for lite plass mellom hjelpelinjene, går pilene selv utenfor, og tallet også hvis det ikke får plass. Mål med plass ser ut som før.",
+        "Tallet blir der du satte det når du lagrer som DXF eller DWG og åpner filen igjen, i PDF og SVG og etter MOVE, ROTATE, SCALE, MIRROR, STRETCH og angre."
+      ]
+    },
     "parametric-constraints": {
       "title": "2D-parametriske betingelser, målinger og BOM-uttrekk",
       "summary": "Lås geometriske relasjoner mellom objekter og mål avstander, arealer og antall objekter umiddelbart.",

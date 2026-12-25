@@ -293,6 +293,21 @@ function isValidLayerRecord(l: unknown): boolean {
   );
 }
 
+/**
+ * My Blocks (mine-blokke-vaek-01): a stored or loaded library entry is untrusted data. Its block, the blocks it
+ * holds and its layers pass the same checks as a .f2d drawing's blocks and layers, and its unit is a drawing unit.
+ */
+export function isValidBlockLibraryParts(blocks: unknown, layers: unknown, unit: unknown): boolean {
+  return (
+    isPlainObject(blocks) &&
+    Object.entries(blocks).every(([k, blk]) => isValidBlockDefinitionRecord(k, blk, 0)) &&
+    Array.isArray(layers) &&
+    layers.every(isValidLayerRecord) &&
+    typeof unit === 'string' &&
+    VALID_UNITS.has(unit)
+  );
+}
+
 function isValidClipPolygon(poly: unknown): boolean {
   return isValidPointArray(poly) && (poly as unknown[]).length >= 3;
 }
@@ -509,6 +524,7 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         isValidPoint(e.textPos) &&
         (e.p3 === undefined || isValidPoint(e.p3)) &&
         (e.jogPoint === undefined || isValidPoint(e.jogPoint)) &&
+        (e.userTextPos === undefined || isValidPoint(e.userTextPos)) &&
         (e.ordinateOrigin === undefined || isValidPoint(e.ordinateOrigin)) &&
         (e.ordinateRotation === undefined || isFiniteNum(e.ordinateRotation)) &&
         (e.rotation === undefined || isFiniteNum(e.rotation)) &&
@@ -836,6 +852,11 @@ function isValidDimStyleFields(ds: unknown, requireAll: boolean): boolean {
   if (ds.roundOff !== undefined && (!isFiniteNum(ds.roundOff) || ds.roundOff < 0)) return false;
   if (ds.unitFormat !== undefined && (typeof ds.unitFormat !== 'number' || !Number.isInteger(ds.unitFormat) || ds.unitFormat < 1 || ds.unitFormat > 6)) return false;
   if (ds.zeroSuppression !== undefined && (typeof ds.zeroSuppression !== 'number' || !Number.isInteger(ds.zeroSuppression) || ds.zeroSuppression < 0 || ds.zeroSuppression > 31)) return false;
+  // Where a moved or narrow value goes (maal-tekst-udenfor-01)
+  if (ds.textMove !== undefined && ds.textMove !== 0 && ds.textMove !== 1 && ds.textMove !== 2) return false;
+  if (ds.fit !== undefined && ds.fit !== 0 && ds.fit !== 1 && ds.fit !== 2 && ds.fit !== 3) return false;
+  if (ds.textInside !== undefined && typeof ds.textInside !== 'boolean') return false;
+  if (ds.lineInside !== undefined && typeof ds.lineInside !== 'boolean') return false;
   return true;
 }
 

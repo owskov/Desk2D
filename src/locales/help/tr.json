@@ -556,6 +556,43 @@
         "Yeni metnini Özellikler içinde yazmak için bir metne, çok satırlı metne, ölçüye, kılavuz çizgisine veya tabloya çift tıklayın. Enter veya alandan çıkmak bunu tek bir geri alma adımı olarak kaydeder; Esc eski metni korur."
       ]
     },
+    "dimension-value-place": {
+      "title": "Ölçü değerini taşıma veya dışarı koyma",
+      "summary": "Bir ölçünün değerini istediğiniz yere, örneğin ölçü çizgisinin dışına koyun ve tek tıkla yerine geri koyun.",
+      "coreTitle": "Ölçü değerini taşıma veya dışarı koyma",
+      "coreSummary": "Bir ölçünün değerini istediğiniz yere, örneğin ölçü çizgisinin dışına koyun ve tek tıkla yerine geri koyun.",
+      "keywords": [
+        "ölçü",
+        "ölçülendirme",
+        "dim",
+        "değer",
+        "ölçü metni",
+        "değeri taşı",
+        "metni taşı",
+        "dışarı",
+        "oklar dışarı",
+        "yerine koy",
+        "sıfırla",
+        "tutamaç",
+        "kılavuz çizgi",
+        "dar",
+        "dimtedit",
+        "dimtmove",
+        "dimatfit",
+        "doğrusal",
+        "hizalı",
+        "açı",
+        "yay uzunluğu"
+      ],
+      "steps": [
+        "Doğrusal, hizalı, açı veya yay uzunluğu ölçüsünü seçin. Değerinin üzerinde bir tutamaç vardır.",
+        "Değerin üzerindeki tutamaca tıklayın, sonra değerin duracağı yere tıklayın, örneğin ölçü çizgisinin dışına. Esc iptal eder, Ctrl+Z geri alır.",
+        "DIMSTYLE içindeki “Değer taşındığında” ne olacağını seçer: “Ölçü çizgisi değeri izler”, “Bir çizgi değere gider” veya “Değer tek başına durur, çizgi olmadan”. “Kaydet ve etkin ölçü stili yap” seçimi o stildeki tüm ölçülere uygular. Bu, uzatma çizgileri arasında yeri olmayan ve kendiliğinden dışarıda duran değerler için de geçerlidir.",
+        "Değeri ölçü çizgisinin ortasına geri koymak için ölçüyü seçin ve Özellikler’de “Değeri yerine koy”u seçin.",
+        "Uzatma çizgileri arasında yeterli yer yoksa oklar kendiliğinden dışarı çıkar; değer sığmazsa o da çıkar. Yeri olan ölçüler eskisi gibi görünür.",
+        "Değer, DXF veya DWG olarak kaydedip dosyayı yeniden açtığınızda, PDF ve SVG’de ve MOVE, ROTATE, SCALE, MIRROR, STRETCH ve geri alma sonrasında koyduğunuz yerde kalır."
+      ]
+    },
     "parametric-constraints": {
       "title": "2B parametrik kısıtlamalar, ölçümler ve BOM çıkarma",
       "summary": "Nesneler arasındaki geometrik ilişkileri kilitleyin; mesafeleri, alanları ve nesne sayılarını anında ölçün.",

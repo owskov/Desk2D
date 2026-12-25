@@ -165,9 +165,9 @@ describe('command words CAD users type', () => {
   });
 
   it('describes what the app really does (user test round 1)', () => {
-    // The textPos grip moves the dimension line with its text; there is no grip that moves the text alone.
-    expect(UNAVAILABLE_TEXT.dimTextEdit).not.toMatch(/grip at its text/);
-    expect(UNAVAILABLE_TEXT.dimTextEdit).toMatch(/^Moving only the text of a dimension is not available\./);
+    // The value has its own grip (maal-tekst-udenfor-01), and Properties puts it back.
+    expect(UNAVAILABLE_TEXT.dimTextEdit).toMatch(/click the grip on the value, then click where it should go/);
+    expect(UNAVAILABLE_TEXT.dimTextEdit).toMatch(/Put value back in place/);
     // Properties with nothing selected shows the drawing overview and custom properties.
     expect(UNAVAILABLE_TEXT.dwgProps).toMatch(/PROPERTIES/);
     expect(UNAVAILABLE_TEXT.dwgProps).not.toMatch(/cannot/);

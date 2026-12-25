@@ -32,6 +32,7 @@ import {
   dimensionStrokeSegments,
   openJogGap,
   computeDimensionTextPos,
+  dimensionLinePieces,
   computeDimensionTicks,
   computeMLineOutlineSegments,
   documentBBox,
@@ -2127,7 +2128,7 @@ function renderModelPaneOverlay(
       const e = getEntityById(doc, selId);
       // A selected object on a locked layer gets no grips: they could not be used (laast-lag-besked-01).
       if (!e || isEntityLocked(e, doc)) continue;
-      const grips = getEntityGrips(e);
+      const grips = getEntityGrips(e, doc);
       for (const g of grips) {
         const sp = toScreen(g.point);
         const isActive =
@@ -3219,10 +3220,21 @@ function drawEntity(
         ctx.arc(c.x, c.y, g.arc.radius * zoom, -g.arc.startAngle, -g.arc.endAngle, true);
         ctx.stroke();
         if (labelArc) ctx.restore();
+        // The leader to a moved value (maal-tekst-udenfor-01).
+        if (g.extraLines?.length) {
+          ctx.beginPath();
+          for (const [start, end] of g.extraLines) {
+            const a = toScreen(start);
+            const b = toScreen(end);
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+          }
+          ctx.stroke();
+        }
         drawResolvedTicks();
       } else if (!(entity.dimType === 'jogged' && entity.jogPoint)) {
         ctx.beginPath();
-        for (const [start, end] of openJogGap([[g.dimLineStart, g.dimLineEnd]], jogLine)) {
+        for (const [start, end] of openJogGap(dimensionLinePieces(g), jogLine)) {
           const a = toScreen(start);
           const b = toScreen(end);
           ctx.moveTo(a.x, a.y);

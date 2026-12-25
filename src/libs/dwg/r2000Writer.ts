@@ -642,6 +642,8 @@ type PrimBody =
       type: number;
       /** Text middle point (DXF 11). */
       textMid: Point2D;
+      /** The user moved the value to textMid (DXF 70 bit 128; flags 1 bit 0 cleared). */
+      userPlaced?: boolean;
       /** User text (DXF 1); empty for the measured value. */
       userText: string;
       measurement: number;
@@ -1994,11 +1996,14 @@ class R2000Builder {
     block.prims = geometry;
     this.anonBlocks.push(block);
     const eed = dstyleEed(this.H_APPID_ACAD, dimensionDstyleEntries(e));
+    // A moved value keeps its place (maal-tekst-udenfor-01).
+    const userPlaced = !!e.userTextPos && (e.dimType === 'linear' || e.dimType === 'aligned' || e.dimType === 'angular');
     out.push({
       k: 'dimension',
       sty,
       type,
-      textMid: g.textPoint,
+      textMid: userPlaced ? e.userTextPos! : g.textPoint,
+      ...(userPlaced ? { userPlaced } : {}),
       userText: e.textOverride ? encodeMText(e.textOverride) : '',
       measurement,
       ...(horizDir ? { horizDir } : {}),
@@ -2540,9 +2545,9 @@ class R2000Builder {
     w.BD(0); // DIMALTRND
     w.B(ds.altUnits ? 1 : 0); // DIMALT
     w.BS(dec); // DIMALTD
-    w.B(1); // DIMTOFL
+    w.B(ds.lineInside === false ? 0 : 1); // DIMTOFL
     w.B(0); // DIMSAH
-    w.B(0); // DIMTIX
+    w.B(ds.textInside ? 1 : 0); // DIMTIX
     w.B(0); // DIMSOXD
     w.CMC(0); // DIMCLRD
     w.CMC(0); // DIMCLRE
@@ -2556,7 +2561,7 @@ class R2000Builder {
     w.BS(0); // DIMFRAC
     w.BS(ds.unitFormat ?? 2); // DIMLUNIT
     w.BS(46); // DIMDSEP: '.', as Desk2D shows every dimension
-    w.BS(0); // DIMTMOVE
+    w.BS(ds.textMove ?? 0); // DIMTMOVE
     w.BS(0); // DIMJUST
     w.B(0); // DIMSD1
     w.B(0); // DIMSD2
@@ -2565,7 +2570,7 @@ class R2000Builder {
     w.BS(0); // DIMALTZ
     w.BS(0); // DIMALTTZ
     w.B(0); // DIMUPT
-    w.BS(3); // DIMATFIT
+    w.BS(ds.fit ?? 3); // DIMATFIT
     inlineHandles?.();
     w.BS(-2); // DIMLWD (ByBlock)
     w.BS(-2); // DIMLWE (ByBlock)
@@ -3172,7 +3177,8 @@ class R2000Builder {
         w.BD(1);
         w.P2RD(prim.textMid);
         w.BD(0); // elevation
-        w.RC(3); // flags 1: text at its default place (DXF 70 without 128) | block used by this dimension only (32)
+        // flags 1: bit 0 = text at its default place (DXF 70 without 128), bit 1 = block used by this dimension only (32)
+        w.RC(prim.userPlaced ? 2 : 3);
         w.TV(prim.userText);
         w.BD(0); // text rotation (0 = along the dimension line)
         w.BD(prim.horizDir ?? 0); // horizontal direction
