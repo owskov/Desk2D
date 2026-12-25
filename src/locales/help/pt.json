@@ -406,7 +406,8 @@
         "Ative LWT na Barra de status para visualizar na tela as espessuras reais de linha em milímetros.",
         "Execute PURGE para remover camadas, blocos e estilos não utilizados de desenhos importados pesados.",
         "Inserir › Renomear (RENAME) dá um novo nome a um bloco, camada, estilo de texto ou estilo de cota, e tudo o que o usa acompanha em uma única etapa de desfazer. Os nomes mantêm as letras que você digita: Paredes continua Paredes, e Paredes e PAREDES são o mesmo nome.",
-        "A camada atual não pode ser congelada; tornar atual uma camada congelada a descongela. O filtro do painel Camadas encontra as camadas cujo nome começa com o texto que você digita; * representa quaisquer caracteres e ? um só (E-* encontra todas as camadas que começam com E-)."
+        "A camada atual não pode ser congelada; tornar atual uma camada congelada a descongela. O filtro do painel Camadas encontra as camadas cujo nome começa com o texto que você digita; * representa quaisquer caracteres e ? um só (E-* encontra todas as camadas que começam com E-).",
+        "× na lista de camadas exclui uma camada. Se ela tiver objetos, você recebe uma pergunta primeiro: ela diz quantos são e se estão ocultos ou bloqueados, e você escolhe Mover e excluir a camada, Excluir a camada e os objetos ou Cancelar. Objetos dentro de blocos e nas folhas também contam, e um único Ctrl+Z desfaz tudo. LAYDEL pergunta o mesmo na linha de comando (Enter = Cancelar). Na lista, uma camada desligada tem um ☀ riscado, uma camada congelada ou bloqueada tem um botão com moldura, e uma camada desligada ou congelada tem contorno tracejado e nome em itálico."
       ]
     },
     "blocks-xrefs": {

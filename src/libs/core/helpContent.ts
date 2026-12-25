@@ -355,6 +355,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Run PURGE to remove unused layers, blocks, and styles from heavy imported drawings.',
       'Insert › Rename (RENAME) gives a block, layer, text style or dimension style a new name, and everything that uses it follows in one Undo step. Names keep the letters you type: Walls stays Walls, and Walls and WALLS count as the same name.',
       'The current layer cannot be frozen; making a frozen layer current thaws it. The filter in the Layers panel finds the layers whose names begin with the text you type; * stands for any characters and ? for one (E-* finds every layer that begins with E-).',
+      '× in the layer list deletes a layer. If it has objects, you are asked first: the question says how many there are and whether they are hidden or locked, and you choose Move and delete layer, Delete layer and objects, or Cancel. Objects inside blocks and on sheets count too, and one Ctrl+Z undoes it. LAYDEL asks the same on the command line (Enter = Cancel). In the list, a layer that is off has a struck-through ☀, a frozen or locked layer has a framed button, and a layer that is off or frozen has a dashed outline and an italic name.',
     ],
     relatedCommands: ['LAYER', 'LAYISO', 'LAYUNISO', 'PROPERTIES', 'PURGE', 'LAYERSTATE', 'RENAME'],
   },

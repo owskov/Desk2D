@@ -316,8 +316,9 @@ export function promptOptionList(list: string, options: readonly CommandChoice[]
 
 function builtInPrompt({ prompt, promptDa, name, options }: PromptState, lang: AppLanguage): string {
   if (lang === 'en') return prompt;
-  // LAYMRG writes its prompts with historyLine, so they come from the cmd.history catalog (laymrg-retning-01).
-  if (prompt.startsWith('LAYMRG: ')) {
+  // LAYMRG and LAYDEL write their prompts with historyLine, so they come from the cmd.history catalog
+  // (laymrg-retning-01, slet-lag-spoerg-01).
+  if (prompt.startsWith('LAYMRG: ') || prompt.startsWith('LAYDEL: ')) {
     const merge = commandFileHistoryLine(prompt, lang);
     if (merge !== null) return merge;
   }

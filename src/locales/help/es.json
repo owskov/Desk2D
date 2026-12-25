@@ -395,7 +395,8 @@
         "Activa LWT en la Barra de estado para previsualizar en pantalla los grosores de línea reales en milímetros.",
         "Ejecuta PURGE para eliminar capas, bloques y estilos no utilizados en dibujos importados pesados.",
         "Insertar › Renombrar (RENAME) da un nombre nuevo a un bloque, una capa, un estilo de texto o un estilo de cota, y todo lo que lo usa lo sigue en un solo paso de deshacer. Los nombres conservan las letras que usted escribe: Muros sigue siendo Muros, y Muros y MUROS son el mismo nombre.",
-        "La capa actual no se puede inutilizar; si hace actual una capa inutilizada, se reutiliza. El filtro del panel Capas encuentra las capas cuyo nombre empieza por el texto que escribe; * representa cualquier número de caracteres y ? uno solo (E-* encuentra todas las capas que empiezan por E-)."
+        "La capa actual no se puede inutilizar; si hace actual una capa inutilizada, se reutiliza. El filtro del panel Capas encuentra las capas cuyo nombre empieza por el texto que escribe; * representa cualquier número de caracteres y ? uno solo (E-* encuentra todas las capas que empiezan por E-).",
+        "× en la lista de capas elimina una capa. Si tiene objetos, se le pregunta primero: la pregunta indica cuántos hay y si están ocultos o bloqueados, y usted elige Mover y eliminar la capa, Eliminar la capa y los objetos o Cancelar. También cuentan los objetos dentro de bloques y en planos, y un solo Ctrl+Z lo deshace. LAYDEL pregunta lo mismo en la línea de comandos (Enter = Cancelar). En la lista, una capa desactivada tiene un ☀ tachado, una capa congelada o bloqueada tiene un botón con marco, y una capa desactivada o congelada tiene un borde discontinuo y el nombre en cursiva."
       ]
     },
     "blocks-xrefs": {

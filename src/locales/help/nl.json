@@ -431,7 +431,8 @@
         "Schakel LWT op de Statusbalk in om echte millimeterlijndikten op het scherm weer te geven.",
         "Voer PURGE uit om ongebruikte lagen, blokken en stijlen uit zware geïmporteerde tekeningen op te schonen.",
         "Invoegen › Hernoemen (RENAME) geeft een blok, laag, tekststijl of maatstijl een nieuwe naam, en alles wat hem gebruikt, gaat mee in één ongedaan-maken-stap. Namen houden de letters die je typt: Muren blijft Muren, en Muren en MUREN zijn dezelfde naam.",
-        "De huidige laag kan niet worden bevroren; maak je een bevroren laag huidig, dan wordt hij ontdooid. Het filter in het paneel Lagen vindt de lagen waarvan de naam begint met de tekst die je typt; * staat voor willekeurige tekens en ? voor één teken (E-* vindt elke laag die met E- begint)."
+        "De huidige laag kan niet worden bevroren; maak je een bevroren laag huidig, dan wordt hij ontdooid. Het filter in het paneel Lagen vindt de lagen waarvan de naam begint met de tekst die je typt; * staat voor willekeurige tekens en ? voor één teken (E-* vindt elke laag die met E- begint).",
+        "× in de lagenlijst verwijdert een laag. Staan er objecten op, dan krijg je eerst een vraag: die zegt hoeveel het er zijn en of ze verborgen of vergrendeld zijn, en je kiest Verplaatsen en laag verwijderen, Laag en objecten verwijderen of Annuleren. Objecten in blokken en op bladen tellen mee, en één Ctrl+Z maakt het ongedaan. LAYDEL vraagt hetzelfde op de opdrachtregel (Enter = Annuleren). In de lijst heeft een laag die uit staat een doorgestreepte ☀, een bevroren of vergrendelde laag een knop met kader, en een laag die uit staat of bevroren is een gestippelde rand en een cursieve naam."
       ]
     },
     "blocks-xrefs": {

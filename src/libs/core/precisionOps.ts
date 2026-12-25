@@ -516,13 +516,17 @@ export function layerMakeCurrent(doc: CadDocument, layerName: string): CadDocume
 
 function removeLayer(doc: CadDocument, source: string, target?: string): CadDocument {
   const removedIds = new Set<string>();
+  // An attribute cannot be taken out of its block reference. When the layer and its content are deleted, an
+  // attribute on a layer that is off or frozen moves to 0 hidden, so deleting never shows it (slet-lag-spoerg-01).
+  const sourceLayer = doc.layers.find((layer) => layerKey(layer.name) === source);
+  const keepHidden = target === undefined && Boolean(sourceLayer && (!sourceLayer.visible || sourceLayer.frozen));
   const rewriteInsertAttOverrides = (entity: CadEntity): CadEntity => {
     if (entity.type !== 'insert' || !entity.attributeOverrides) return entity;
     let changed = false;
     const nextOverrides: NonNullable<typeof entity.attributeOverrides> = {};
     for (const [tag, ov] of Object.entries(entity.attributeOverrides)) {
       if (ov && ov.layer && layerKey(ov.layer) === source) {
-        nextOverrides[tag] = { ...ov, layer: target ?? '0' };
+        nextOverrides[tag] = { ...ov, layer: target ?? '0', ...(keepHidden ? { invisible: true } : {}) };
         changed = true;
       } else {
         nextOverrides[tag] = ov;

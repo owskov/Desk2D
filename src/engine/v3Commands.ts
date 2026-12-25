@@ -85,7 +85,6 @@ import {
   isEntityLocked,
   isEntityVisible,
   FREEZE_CURRENT_REFUSED,
-  layerDeleteForce,
   layerFreezeByEntity,
   layerMakeCurrent,
   layerThawAll,
@@ -142,6 +141,7 @@ import type { ActiveCommandState, CommandActionResult, CommandPreview } from './
 import { dimLayerNote, dimLayerOutcome } from '@core/annotationLayer';
 import { annotationLayerFor, createDimInspectOptionsState, createQdimPlaceState, createVerbFirstPickState, qdimHasChain, unusableLayerMessage } from './annotatePlacement';
 import { historyCount, historyJoin, historyLine, historyLineCount, historyPart, type HistoryText } from '@core/historyMessage';
+import { startLayerDelete } from './layerDeleteCommand';
 import { evaluateFieldText } from '@scripting/index';
 
 function entityToClosedLoops(ent: CadEntity): Point2D[][] | null {
@@ -2449,13 +2449,8 @@ export function tryStartV3Command(
       if (layer === '0') {
         return { nextState: null, logs: ['LAYDEL: Layer "0" cannot be deleted. Select an object on the layer you want to delete.'] };
       }
-      return {
-        nextState: null,
-        docPatch: (d) => layerDeleteForce(d, layer),
-        pushUndo: true,
-        selection: new Set(),
-        logs: [historyLine('LAYDEL: Deleted layer "{layer}" and all entities on it.', { layer })],
-      };
+      // slet-lag-spoerg-01: say what the layer holds and ask Delete/Move/Cancel before anything changes.
+      return startLayerDelete(doc, layer);
     }
     case 'SELECTSIMILAR': {
       if (selectedIds.size === 0) {

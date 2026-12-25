@@ -158,6 +158,8 @@ import {
   Layer,
   LAYER_HANDLE_PREFIX,
   layerMerge,
+  layerContent,
+  layerDeleteForce,
   layerMakeCurrent,
   FREEZE_CURRENT_REFUSED,
   hiddenCurrentLayerNote,
@@ -500,6 +502,8 @@ import { QuickCalcPanel, ToolDockHost } from './components/Wave1ToolPanels';
 import { CommandOutcomeBar, type CommandOutcomeAction, type CommandOutcomeBanner } from './components/CommandOutcomeBar';
 import { AcademyPanel } from './components/AcademyPanel';
 import { ConfirmDialog, type ConfirmDialogRequest } from './components/ConfirmDialog';
+import { LayerDeleteDialog, type LayerDeleteRequest } from './components/LayerDeleteDialog';
+import { layerDeleteResultLine, layerMoveResultLines } from './engine/layerDeleteCommand';
 import { CommaChoiceDialog } from './components/CommaChoiceDialog';
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
 import { batchNotice, browserDownloadNote, copyWarning, dxfExportNotes, dwgLossQuestion, dwgLossQuestionFiles, foreignDwgNote, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveAllError, saveDetail, dwgLossQuestionWithLinks, dxfLossQuestion, dxfLossQuestionFiles, withDxfLossText, type DxfLosses } from './libs/export/saveNotice';
@@ -1560,6 +1564,8 @@ export const App: React.FC = () => {
   const showLockedRefusalRef = useRef<((cmd: string, split: Pick<LockedSplit, 'locked' | 'layers'>) => void) | null>(null);
   const outcomeSeqRef = useRef(0);
   const [confirmRequest, setConfirmRequest] = useState<ConfirmDialogRequest | null>(null);
+  // slet-lag-spoerg-01: × on a layer with objects asks Delete / Move / Cancel first.
+  const [layerDeleteRequest, setLayerDeleteRequest] = useState<LayerDeleteRequest | null>(null);
   const rightDockBeforeToolRef = useRef<{ layers: boolean; symbols: boolean }>({ layers: false, symbols: false });
   const layersHiddenForSymbolsRef = useRef(false);
   const [isNarrowViewport, setIsNarrowViewport] = useState(() =>
@@ -12418,6 +12424,11 @@ export const App: React.FC = () => {
                 appendLogs(['TRACE mode active: exit Trace before deleting layers from the base drawing.']);
                 return;
               }
+              const content = layerContent(doc, name);
+              if (content.total > 0) {
+                setLayerDeleteRequest({ layer: name, content });
+                return;
+              }
               commitDocChange((d) => layerMerge(d, name, '0'), true);
               appendLogs([`Deleted layer "${name}" (all entities moved to layer 0).`]);
             }}
@@ -14032,6 +14043,28 @@ export const App: React.FC = () => {
       />
       <ConfirmDialog request={downloadQuestion} onDismiss={() => setDownloadQuestion(null)} />
       <ConfirmDialog request={confirmRequest} onDismiss={() => setConfirmRequest(null)} />
+      {layerDeleteRequest && (
+        <LayerDeleteDialog
+          doc={doc}
+          request={layerDeleteRequest}
+          onCancel={() => {
+            setLayerDeleteRequest(null);
+            appendLogs(['LAYDEL: Nothing was deleted.']);
+          }}
+          onDelete={(name) => {
+            setLayerDeleteRequest(null);
+            const line = layerDeleteResultLine(doc, name);
+            commitDocChange((d) => layerDeleteForce(d, name), true);
+            appendLogs([line]);
+          }}
+          onMove={(name, target) => {
+            setLayerDeleteRequest(null);
+            const lines = layerMoveResultLines(doc, name, target);
+            commitDocChange((d) => layerMerge(d, name, target), true);
+            appendLogs(lines);
+          }}
+        />
+      )}
       <CommaChoiceDialog request={commaQuestion} onChoose={handleCommaChoice} onCancel={handleCommaQuestionCancel} />
       {/* Feedback opened from a tool's own ⚑ Feedback button: stacks above the still-open tool (no work lost). */}
       <ContextFeedbackHost

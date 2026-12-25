@@ -407,7 +407,8 @@
         "Slå på LWT på statuslinjen for å forhåndsvise reelle millimeter-linjetykkelser på skjermen.",
         "Kjør PURGE (rydd ubrukte) for å fjerne ubrukte lag, blokker og stiler fra tunge importerte tegninger.",
         "Sett inn › Gi nytt navn (RENAME) gir en blokk, et lag, en tekststil eller en målstil et nytt navn, og alt som bruker den, følger med i ett angretrinn. Navn beholder bokstavene du skriver: Vegger forblir Vegger, og Vegger og VEGGER er samme navn.",
-        "Gjeldende lag kan ikke fryses; gjør du et frosset lag gjeldende, tines det. Filteret i panelet Lag finner lagene der navnet begynner med teksten du skriver; * står for vilkårlige tegn og ? for ett (E-* finner alle lag som begynner med E-)."
+        "Gjeldende lag kan ikke fryses; gjør du et frosset lag gjeldende, tines det. Filteret i panelet Lag finner lagene der navnet begynner med teksten du skriver; * står for vilkårlige tegn og ? for ett (E-* finner alle lag som begynner med E-).",
+        "× i laglisten sletter et lag. Har laget objekter, blir du spurt først: spørsmålet sier hvor mange det er, og om de er skjult eller låst, og du velger Flytt og slett laget, Slett laget og objektene eller Avbryt. Objekter i blokker og på ark teller med, og én Ctrl+Z angrer det. LAYDEL spør på samme måte på kommandolinjen (Enter = Avbryt). I listen har et lag som er slått av, en overstreket ☀, et frosset eller låst lag har en knapp med ramme, og et lag som er slått av eller frosset, har stiplet kant og navn i kursiv."
       ]
     },
     "blocks-xrefs": {
