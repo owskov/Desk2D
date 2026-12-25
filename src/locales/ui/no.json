@@ -9480,5 +9480,22 @@
   "1 construction line (XLINE/RAY) is drawn trimmed to the SVG frame.": "1 konstruksjonslinje (XLINE/RAY) er tegnet beskåret til SVG-rammen.",
   "{v0} construction lines (XLINE/RAY) are drawn trimmed to the SVG frame.": "{v0} konstruksjonslinjer (XLINE/RAY) er tegnet beskåret til SVG-rammen.",
   "1 construction line (XLINE/RAY) is left out of the cutting file, so it is never cut.": "1 konstruksjonslinje (XLINE/RAY) er utelatt fra skjærefilen, så den blir aldri skåret.",
-  "{v0} construction lines (XLINE/RAY) are left out of the cutting file, so they are never cut.": "{v0} konstruksjonslinjer (XLINE/RAY) er utelatt fra skjærefilen, så de blir aldri skåret."
+  "{v0} construction lines (XLINE/RAY) are left out of the cutting file, so they are never cut.": "{v0} konstruksjonslinjer (XLINE/RAY) er utelatt fra skjærefilen, så de blir aldri skåret.",
+  "X0 Y0 is the drawing's origin: the file uses the drawing's coordinates.": "X0 Y0 er tegningens nullpunkt: filen bruker tegningens koordinater.",
+  "X0 Y0 is the lower-left corner of the sheet (sheet {v0}).": "X0 Y0 er platens nedre venstre hjørne (plate {v0}).",
+  "X0 Y0 is the lower-left corner of each sheet.": "X0 Y0 er det nedre venstre hjørnet av hver plate.",
+  "{v0} sheets: {v1} files (ZIP).": "{v0} plater: {v1} filer (ZIP).",
+  "1 file.": "1 fil.",
+  "{v0} files (ZIP).": "{v0} filer (ZIP).",
+  "1 outline is not on a sheet: it goes in its own file in the drawing's coordinates.": "1 omriss ligger ikke på en plate: det får sin egen fil med tegningens koordinater.",
+  "{v0} outlines are not on a sheet: they go in their own file in the drawing's coordinates.": "{v0} omriss ligger ikke på en plate: de får sin egen fil med tegningens koordinater.",
+  "Sheet {v0}: the sheet corner is not known (nested with an older version), so its file uses the drawing's coordinates. Nest again to zero it.": "Plate {v0}: Platens hjørne er ukjent (nestet med en eldre versjon), så filen bruker tegningens koordinater. Kjør nesting på nytt for å nullstille den.",
+  "Not on a sheet": "Ikke på en plate",
+  "Sheet {v0}": "Plate {v0}",
+  "Sheet to simulate": "Plate som simuleres",
+  "Saved as “{v0}”.": "Lagret som «{v0}».",
+  "not on a sheet: {v0}": "ikke på en plate: {v0}",
+  "Toolpaths per file: {v0}.": "Verktøybaner per fil: {v0}.",
+  "Cut paths per file: {v0}.": "Kuttbaner per fil: {v0}.",
+  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Plate {v0}: Kuttet går utenfor platen på {v1} × {v2} {v3} (X {v4} til {v5}, Y {v6} til {v7}). Kontroller plasseringen av delene og innløpet før du kutter."
 }

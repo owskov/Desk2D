@@ -9480,5 +9480,22 @@
   "1 construction line (XLINE/RAY) is drawn trimmed to the SVG frame.": "1 konstruktionslinje (XLINE/RAY) ritas beskuren till SVG-ramen.",
   "{v0} construction lines (XLINE/RAY) are drawn trimmed to the SVG frame.": "{v0} konstruktionslinjer (XLINE/RAY) ritas beskurna till SVG-ramen.",
   "1 construction line (XLINE/RAY) is left out of the cutting file, so it is never cut.": "1 konstruktionslinje (XLINE/RAY) utelämnas ur skärfilen, så den skärs aldrig.",
-  "{v0} construction lines (XLINE/RAY) are left out of the cutting file, so they are never cut.": "{v0} konstruktionslinjer (XLINE/RAY) utelämnas ur skärfilen, så de skärs aldrig."
+  "{v0} construction lines (XLINE/RAY) are left out of the cutting file, so they are never cut.": "{v0} konstruktionslinjer (XLINE/RAY) utelämnas ur skärfilen, så de skärs aldrig.",
+  "X0 Y0 is the drawing's origin: the file uses the drawing's coordinates.": "X0 Y0 är ritningens nollpunkt: filen använder ritningens koordinater.",
+  "X0 Y0 is the lower-left corner of the sheet (sheet {v0}).": "X0 Y0 är skivans nedre vänstra hörn (skiva {v0}).",
+  "X0 Y0 is the lower-left corner of each sheet.": "X0 Y0 är det nedre vänstra hörnet av varje skiva.",
+  "{v0} sheets: {v1} files (ZIP).": "{v0} skivor: {v1} filer (ZIP).",
+  "1 file.": "1 fil.",
+  "{v0} files (ZIP).": "{v0} filer (ZIP).",
+  "1 outline is not on a sheet: it goes in its own file in the drawing's coordinates.": "1 kontur ligger inte på någon skiva: den hamnar i en egen fil med ritningens koordinater.",
+  "{v0} outlines are not on a sheet: they go in their own file in the drawing's coordinates.": "{v0} konturer ligger inte på någon skiva: de hamnar i en egen fil med ritningens koordinater.",
+  "Sheet {v0}: the sheet corner is not known (nested with an older version), so its file uses the drawing's coordinates. Nest again to zero it.": "Skiva {v0}: skivans hörn är okänt (nästlad med en äldre version), så filen använder ritningens koordinater. Nästla igen för att nollställa den.",
+  "Not on a sheet": "Inte på en skiva",
+  "Sheet {v0}": "Skiva {v0}",
+  "Sheet to simulate": "Skiva att simulera",
+  "Saved as “{v0}”.": "Sparad som ”{v0}”.",
+  "not on a sheet: {v0}": "inte på en skiva: {v0}",
+  "Toolpaths per file: {v0}.": "Verktygsbanor per fil: {v0}.",
+  "Cut paths per file: {v0}.": "Skärbanor per fil: {v0}.",
+  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Skiva {v0}: snittet går utanför skivan på {v1} × {v2} {v3} (X {v4} till {v5}, Y {v6} till {v7}). Kontrollera delarnas placering och inloppet innan du skär."
 }

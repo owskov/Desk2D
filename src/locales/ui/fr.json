@@ -9480,5 +9480,22 @@
   "1 construction line (XLINE/RAY) is drawn trimmed to the SVG frame.": "1 droite de construction (XLINE/RAY) est tracée, rognée au cadre du SVG.",
   "{v0} construction lines (XLINE/RAY) are drawn trimmed to the SVG frame.": "{v0} droites de construction (XLINE/RAY) sont tracées, rognées au cadre du SVG.",
   "1 construction line (XLINE/RAY) is left out of the cutting file, so it is never cut.": "1 droite de construction (XLINE/RAY) est exclue du fichier de découpe : elle ne sera jamais découpée.",
-  "{v0} construction lines (XLINE/RAY) are left out of the cutting file, so they are never cut.": "{v0} droites de construction (XLINE/RAY) sont exclues du fichier de découpe : elles ne seront jamais découpées."
+  "{v0} construction lines (XLINE/RAY) are left out of the cutting file, so they are never cut.": "{v0} droites de construction (XLINE/RAY) sont exclues du fichier de découpe : elles ne seront jamais découpées.",
+  "X0 Y0 is the drawing's origin: the file uses the drawing's coordinates.": "X0 Y0 est l’origine du dessin : le fichier utilise les coordonnées du dessin.",
+  "X0 Y0 is the lower-left corner of the sheet (sheet {v0}).": "X0 Y0 est le coin inférieur gauche de la tôle (tôle {v0}).",
+  "X0 Y0 is the lower-left corner of each sheet.": "X0 Y0 est le coin inférieur gauche de chaque tôle.",
+  "{v0} sheets: {v1} files (ZIP).": "{v0} tôles : {v1} fichiers (ZIP).",
+  "1 file.": "1 fichier.",
+  "{v0} files (ZIP).": "{v0} fichiers (ZIP).",
+  "1 outline is not on a sheet: it goes in its own file in the drawing's coordinates.": "1 contour n’est sur aucune tôle : il va dans son propre fichier, aux coordonnées du dessin.",
+  "{v0} outlines are not on a sheet: they go in their own file in the drawing's coordinates.": "{v0} contours ne sont sur aucune tôle : ils vont dans leur propre fichier, aux coordonnées du dessin.",
+  "Sheet {v0}: the sheet corner is not known (nested with an older version), so its file uses the drawing's coordinates. Nest again to zero it.": "Tôle {v0} : le coin de la tôle est inconnu (imbrication faite avec une version antérieure), son fichier utilise donc les coordonnées du dessin. Relancez l’imbrication pour la mettre à zéro.",
+  "Not on a sheet": "Hors des tôles",
+  "Sheet {v0}": "Tôle {v0}",
+  "Sheet to simulate": "Tôle à simuler",
+  "Saved as “{v0}”.": "Enregistré sous « {v0} ».",
+  "not on a sheet: {v0}": "hors des tôles : {v0}",
+  "Toolpaths per file: {v0}.": "Trajectoires par fichier : {v0}.",
+  "Cut paths per file: {v0}.": "Tracés de coupe par fichier : {v0}.",
+  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Tôle {v0} : la coupe dépasse la tôle de {v1} × {v2} {v3} (X {v4} à {v5}, Y {v6} à {v7}). Vérifiez la position des pièces et l’entrée avant de couper."
 }

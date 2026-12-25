@@ -9480,5 +9480,22 @@
   "1 construction line (XLINE/RAY) is drawn trimmed to the SVG frame.": "1 linea di costruzione (XLINE/RAY) è disegnata ritagliata al riquadro dell'SVG.",
   "{v0} construction lines (XLINE/RAY) are drawn trimmed to the SVG frame.": "{v0} linee di costruzione (XLINE/RAY) sono disegnate ritagliate al riquadro dell'SVG.",
   "1 construction line (XLINE/RAY) is left out of the cutting file, so it is never cut.": "1 linea di costruzione (XLINE/RAY) è esclusa dal file di taglio, quindi non viene mai tagliata.",
-  "{v0} construction lines (XLINE/RAY) are left out of the cutting file, so they are never cut.": "{v0} linee di costruzione (XLINE/RAY) sono escluse dal file di taglio, quindi non vengono mai tagliate."
+  "{v0} construction lines (XLINE/RAY) are left out of the cutting file, so they are never cut.": "{v0} linee di costruzione (XLINE/RAY) sono escluse dal file di taglio, quindi non vengono mai tagliate.",
+  "X0 Y0 is the drawing's origin: the file uses the drawing's coordinates.": "X0 Y0 è l’origine del disegno: il file usa le coordinate del disegno.",
+  "X0 Y0 is the lower-left corner of the sheet (sheet {v0}).": "X0 Y0 è l’angolo inferiore sinistro della lamiera (lamiera {v0}).",
+  "X0 Y0 is the lower-left corner of each sheet.": "X0 Y0 è l’angolo inferiore sinistro di ogni lamiera.",
+  "{v0} sheets: {v1} files (ZIP).": "{v0} lamiere: {v1} file (ZIP).",
+  "1 file.": "1 file.",
+  "{v0} files (ZIP).": "{v0} file (ZIP).",
+  "1 outline is not on a sheet: it goes in its own file in the drawing's coordinates.": "1 contorno non è su nessuna lamiera: va in un file a parte con le coordinate del disegno.",
+  "{v0} outlines are not on a sheet: they go in their own file in the drawing's coordinates.": "{v0} contorni non sono su nessuna lamiera: vanno in un file a parte con le coordinate del disegno.",
+  "Sheet {v0}: the sheet corner is not known (nested with an older version), so its file uses the drawing's coordinates. Nest again to zero it.": "Lamiera {v0}: l’angolo della lamiera non è noto (nesting fatto con una versione precedente), quindi il suo file usa le coordinate del disegno. Rifai il nesting per azzerarla.",
+  "Not on a sheet": "Fuori dalle lamiere",
+  "Sheet {v0}": "Lamiera {v0}",
+  "Sheet to simulate": "Lamiera da simulare",
+  "Saved as “{v0}”.": "Salvato come «{v0}».",
+  "not on a sheet: {v0}": "fuori dalle lamiere: {v0}",
+  "Toolpaths per file: {v0}.": "Percorsi per file: {v0}.",
+  "Cut paths per file: {v0}.": "Percorsi di taglio per file: {v0}.",
+  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Lamiera {v0}: il taglio esce dalla lamiera di {v1} × {v2} {v3} (X da {v4} a {v5}, Y da {v6} a {v7}). Controlla la posizione dei pezzi e l’attacco prima di tagliare."
 }

@@ -337,8 +337,13 @@ export interface NestCopyTag {
   sourceIds?: readonly string[];
   /** Part only: placement number within the run (one placed part can be several objects). */
   place?: number;
-  /** Part only: the sheet of the run it lies on (0 = sheet 1). */
+  /** The sheet of the run it lies on (0 = sheet 1). Parts, and the sheet frames and labels of newer nests. */
   sheet?: number;
+  /**
+   * Part only: that sheet's lower-left corner and size in the drawing when it was nested, so CNC / CAM Studio can zero
+   * each sheet's file at its corner also without a sheet frame (remnants, frames switched off).
+   */
+  sheetBox?: { x: number; y: number; w: number; h: number };
   /** Sheet only: what the run left off its sheets (parts that did not fit, text and open lines on the parts). */
   left?: { unplaced: number; texts: number; lines: number };
 }

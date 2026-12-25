@@ -9529,5 +9529,22 @@
   "1 construction line (XLINE/RAY) is drawn trimmed to the SVG frame.": "1 条构造线（XLINE/RAY）已按 SVG 边框裁剪后绘制。",
   "{v0} construction lines (XLINE/RAY) are drawn trimmed to the SVG frame.": "{v0} 条构造线（XLINE/RAY）已按 SVG 边框裁剪后绘制。",
   "1 construction line (XLINE/RAY) is left out of the cutting file, so it is never cut.": "1 条构造线（XLINE/RAY）未写入切割文件，因此绝不会被切割。",
-  "{v0} construction lines (XLINE/RAY) are left out of the cutting file, so they are never cut.": "{v0} 条构造线（XLINE/RAY）未写入切割文件，因此绝不会被切割。"
+  "{v0} construction lines (XLINE/RAY) are left out of the cutting file, so they are never cut.": "{v0} 条构造线（XLINE/RAY）未写入切割文件，因此绝不会被切割。",
+  "X0 Y0 is the drawing's origin: the file uses the drawing's coordinates.": "X0 Y0 是图纸原点：文件使用图纸坐标。",
+  "X0 Y0 is the lower-left corner of the sheet (sheet {v0}).": "X0 Y0 是板材的左下角（板材 {v0}）。",
+  "X0 Y0 is the lower-left corner of each sheet.": "X0 Y0 是每块板材的左下角。",
+  "{v0} sheets: {v1} files (ZIP).": "{v0} 块板材：{v1} 个文件（ZIP）。",
+  "1 file.": "1 个文件。",
+  "{v0} files (ZIP).": "{v0} 个文件（ZIP）。",
+  "1 outline is not on a sheet: it goes in its own file in the drawing's coordinates.": "1 个轮廓不在任何板材上：它单独放入一个使用图纸坐标的文件。",
+  "{v0} outlines are not on a sheet: they go in their own file in the drawing's coordinates.": "{v0} 个轮廓不在任何板材上：它们单独放入一个使用图纸坐标的文件。",
+  "Sheet {v0}: the sheet corner is not known (nested with an older version), so its file uses the drawing's coordinates. Nest again to zero it.": "板材 {v0}：板材角点未知（用旧版本排料），因此其文件使用图纸坐标。重新排料即可归零。",
+  "Not on a sheet": "不在板材上",
+  "Sheet {v0}": "板材 {v0}",
+  "Sheet to simulate": "要模拟的板材",
+  "Saved as “{v0}”.": "已保存为“{v0}”。",
+  "not on a sheet: {v0}": "不在板材上：{v0}",
+  "Toolpaths per file: {v0}.": "每个文件的刀具路径：{v0}。",
+  "Cut paths per file: {v0}.": "每个文件的切割路径：{v0}。",
+  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ 板材 {v0}：切割超出 {v1} × {v2} {v3} 板材（X {v4} 至 {v5}，Y {v6} 至 {v7}）。切割前请检查零件位置和引入线。"
 }
