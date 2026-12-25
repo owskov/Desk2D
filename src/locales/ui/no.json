@@ -3343,6 +3343,8 @@
   "dimLinkLoss.part.many": "{n} mål som faste mål",
   "wires.removedWithSymbol.one": "1 ledning er fjernet fordi symbolet i enden av den ble slettet eller erstattet (f.eks. med Opprett blokk eller Oppløs). Angre henter den tilbake.",
   "wires.removedWithSymbol.many": "{n} ledninger er fjernet fordi symbolet i enden av dem ble slettet eller erstattet (f.eks. med Opprett blokk eller Oppløs). Angre henter dem tilbake.",
+  "dims.regionLinkDetached.one": "1 mål beholdt sin verdi og plassering og er ikke lenger koblet fordi kurven eller hullet endret form.",
+  "dims.regionLinkDetached.many": "{n} mål beholdt sin verdi og plassering og er ikke lenger koblet fordi kurven eller hullet endret form.",
   "dwgForeign.intro": "Den nye DWG-filen har det du ser i Desk2D. Noen DWG-spesifikke data kommer ikke med, for eksempel navngitte visninger og stiler.",
   "dwgForeign.leftOut": "Utelatt da originalen ble åpnet: {list}.",
   "dwgForeign.image.one": "1 bilde",

@@ -3343,6 +3343,8 @@
   "dimLinkLoss.part.many": "{n} cotas como cotas fixas",
   "wires.removedWithSymbol.one": "1 fio foi removido porque o símbolo na sua extremidade foi apagado ou substituído (por exemplo, com Criar bloco ou Explodir). Desfazer o recupera.",
   "wires.removedWithSymbol.many": "{n} fios foram removidos porque o símbolo na sua extremidade foi apagado ou substituído (por exemplo, com Criar bloco ou Explodir). Desfazer os recupera.",
+  "dims.regionLinkDetached.one": "1 cota manteve seu valor e posição e não está mais vinculada porque a curva ou o furo mudou de forma.",
+  "dims.regionLinkDetached.many": "{n} cotas mantiveram seu valor e posição e não estão mais vinculadas porque a curva ou o furo mudou de forma.",
   "dwgForeign.intro": "O novo DWG tem o que você vê no Desk2D. Alguns dados específicos do DWG não são incluídos, como vistas nomeadas e estilos.",
   "dwgForeign.leftOut": "Omitido ao abrir o original: {list}.",
   "dwgForeign.image.one": "1 imagem",

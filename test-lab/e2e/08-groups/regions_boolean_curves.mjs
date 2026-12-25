@@ -1109,6 +1109,180 @@ export default {
         return `Mouse DIMLINEAR ~5 px from UNION corners snapped to exact ${dWidth.toFixed(2)} and ${dHeight.toFixed(2)} and followed associative MOVE`;
       });
 
+      await recordStep('STRETCH curved region dims & dynamic block XY stretch (region-maal-straek-01)', 'SUBTRACT + DIMLINEAR + STRETCH + Undo/Redo + Dynamic Block OSNAP', 'Each dim follows its own corner/hole, deformed hole detaches once keeping value & place, and dynamic block X-only hole keeps exact Center/Quadrant OSNAP', async () => {
+        await fresh([-40, -100, 300, 160]);
+        // Stepped plate where corner (160,20) + 40 lands on old corner (200,20)
+        await submitCli(page, 'PLINE');
+        for (const pt of ['0,0', '200,0', '200,20', '160,20', '160,100', '0,100', 'C']) {
+          await submitCli(page, pt);
+        }
+        await circle(40, 50, 10);  // intact hole 1
+        await circle(130, 60, 12); // straddles stretch window minX=130 -> deforms
+        await ribbon('insert', 'SUBTRACT');
+        await clickW(0, 50);
+        await clickW(50, 50);
+        await clickW(142, 60);
+        await enter();
+        const plates = await ents('region');
+        assert(plates.length === 1 && plates[0].loops.length === 3, `Expected 1 plate region with 2 holes, got ${plates.length} / ${plates[0]?.loops.length}`);
+
+        // Place 3 linear dimensions: stepped corner (0,20)->(200,20), intact hole (0,0)->(40,50), deformed hole (0,0)->(130,60)
+        await submitCli(page, 'DIMLINEAR');
+        await submitCli(page, '0,20');
+        await submitCli(page, '200,20');
+        await submitCli(page, '100,-25');
+
+        await submitCli(page, 'DIMLINEAR');
+        await submitCli(page, '0,0');
+        await submitCli(page, '40,50');
+        await submitCli(page, '20,-45');
+
+        await submitCli(page, 'DIMLINEAR');
+        await submitCli(page, '0,0');
+        await submitCli(page, '130,60');
+        await submitCli(page, '65,-65');
+
+        const beforeDims = await ents('dimension');
+        assert(beforeDims.length === 3, `Expected 3 dims, got ${beforeDims.length}`);
+        const stepId = beforeDims[0].id;
+        const h1Id = beforeDims[1].id;
+        const h2Id = beforeDims[2].id;
+        const stepRef2Before = beforeDims[0].assocRef2;
+        assert(stepRef2Before?.pointRole === 'vertex', `Expected stepped corner vertex ref, got ${JSON.stringify(stepRef2Before)}`);
+        assert(beforeDims[1].assocRef2?.pointRole === 'center' && beforeDims[2].assocRef2?.pointRole === 'center', 'Hole dims did not bind to circle centers');
+
+        // Stretch crossing x in [130, 210], y in [-5, 110] by (+40, 0)
+        await submitCli(page, 'STRETCH');
+        await submitCli(page, '130,-5');
+        await submitCli(page, '210,110');
+        await submitCli(page, '0,0');
+        await submitCli(page, '40,0');
+
+        const afterStretchDims = await ents('dimension');
+        const byId = (list, id) => list.find((d) => d.id === id);
+        const sDim = byId(afterStretchDims, stepId);
+        const h1Dim = byId(afterStretchDims, h1Id);
+        const h2Dim = byId(afterStretchDims, h2Id);
+        assert(Math.abs(sDim.p2.x - 240) < 1e-3 && Math.abs(sDim.p2.y - 20) < 1e-3, `Stepped corner dim jumped instead of following to (240,20): ${JSON.stringify(sDim.p2)}`);
+        assert(sDim.assocRef2?.vertexIndex === stepRef2Before.vertexIndex, `Stepped corner ref changed vertexIndex ${stepRef2Before.vertexIndex} -> ${sDim.assocRef2?.vertexIndex}`);
+        assert(h1Dim.assocRef2?.pointRole === 'center' && Math.abs(h1Dim.p2.x - 40) < 1e-3, 'Intact hole dim lost center link');
+        assert(!h2Dim.assocRef1 && !h2Dim.assocRef2, `Deformed hole dim should be detached: ${JSON.stringify({ r1: h2Dim.assocRef1, r2: h2Dim.assocRef2 })}`);
+        assert(Math.abs(h2Dim.p2.x - 130) < 1e-3 && Math.abs(h2Dim.p2.y - 60) < 1e-3, `Deformed hole dim did not keep its old value & place: ${JSON.stringify(h2Dim.p2)}`);
+        const logsAfterStretch = (await summary()).lastLogs;
+        const noticeCount1 = logsAfterStretch.filter((l) => /no longer linked|ikke længere koblet/i.test(l)).length;
+        assert(noticeCount1 === 1, `Expected 1 detached-dimension notice after STRETCH, got ${noticeCount1}: ${JSON.stringify(logsAfterStretch.slice(-5))}`);
+
+        // Follow-up MOVE of region moves linked dims, keeps detached dim fixed, and does NOT emit a second notice
+        await clickW(0, 50);
+        await submitCli(page, 'MOVE');
+        await submitCli(page, '0,0');
+        await submitCli(page, '10,5');
+        const afterMoveDims = await ents('dimension');
+        assert(Math.abs(byId(afterMoveDims, stepId).p2.x - 250) < 1e-3, 'Stepped corner dim did not follow subsequent MOVE');
+        assert(Math.abs(byId(afterMoveDims, h1Id).p2.x - 50) < 1e-3, 'Intact hole dim did not follow subsequent MOVE');
+        assert(Math.abs(byId(afterMoveDims, h2Id).p2.x - 130) < 1e-3, 'Detached hole dim moved unexpectedly');
+        const noticeCount2 = (await summary()).lastLogs.filter((l) => /no longer linked|ikke længere koblet/i.test(l)).length;
+        assert(noticeCount2 === 1, `Detached-dimension notice repeated on later edit (${noticeCount2})`);
+
+        // Undo MOVE + Undo STRETCH restores 200 & associative hole2; Redo re-applies 240 & detached hole2
+        await undo();
+        await undo();
+        const undoneDims = await ents('dimension');
+        assert(Math.abs(byId(undoneDims, stepId).p2.x - 200) < 1e-3 && byId(undoneDims, h2Id).assocRef2?.pointRole === 'center', 'Undo did not restore pre-stretch dims & associativity');
+        await page.locator('[data-testid="cad-overlay-canvas"]').focus().catch(() => {});
+        await page.keyboard.press('Control+y');
+        await waitRaf(page);
+        const redoneDims = await ents('dimension');
+        assert(Math.abs(byId(redoneDims, stepId).p2.x - 240) < 1e-3 && !byId(redoneDims, h2Id).assocRef2, 'Redo did not reapply stretched corner dim & detached hole dim');
+
+        // Dynamic block with X & Y stretch grips + curved region: X-only hole snaps exact Center (180,50) & Quadrant (190,50)
+        await fresh([-20, -20, 260, 240]);
+        await page.evaluate(() => {
+          const pts = [];
+          for (let i = 0; i < 48; i++) {
+            const a = -(Math.PI * 2 * i) / 48;
+            pts.push({ x: Math.cos(a), y: Math.sin(a) });
+          }
+          const hole = (cx, cy, r) => pts.map((p) => ({ x: cx + p.x * r, y: cy + p.y * r }));
+          const plate = {
+            id: 'dyn_reg_1',
+            type: 'region',
+            layer: '0',
+            color: 'BYLAYER',
+            linetype: 'BYLAYER',
+            lineweight: -1,
+            visible: true,
+            loops: [
+              [{ x: 0, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 200 }, { x: 0, y: 200 }],
+              hole(50, 50, 10),
+              hole(150, 50, 10),
+            ],
+            curves: [
+              { kind: 'circle', loopIndex: 1, center: { x: 50, y: 50 }, radius: 10 },
+              { kind: 'circle', loopIndex: 2, center: { x: 150, y: 50 }, radius: 10 },
+            ],
+          };
+          const doc = window.__DESK2D_TEST__.getActiveDoc();
+          const next = {
+            ...doc,
+            blocks: {
+              ...doc.blocks,
+              DYN_PLATE_E2E: {
+                name: 'DYN_PLATE_E2E',
+                basePoint: { x: 0, y: 0 },
+                entities: [plate],
+                dynamicParams: [
+                  { name: 'W', kind: 'stretch', axis: 'x', position: { x: 100, y: 0 }, defaultValue: 0 },
+                  { name: 'H', kind: 'stretch', axis: 'y', position: { x: 0, y: 100 }, defaultValue: 0 },
+                ],
+              },
+            },
+            entities: [
+              {
+                id: 'ins_dyn_e2e',
+                type: 'insert',
+                layer: '0',
+                color: 'BYLAYER',
+                linetype: 'BYLAYER',
+                lineweight: -1,
+                visible: true,
+                blockName: 'DYN_PLATE_E2E',
+                position: { x: 0, y: 0 },
+                scaleX: 1,
+                scaleY: 1,
+                rotation: 0,
+                dynamicValues: { stretchX: 30, stretchY: 25 },
+              },
+            ],
+          };
+          window.__DESK2D_TEST__.loadDocument(next);
+        });
+        await waitRaf(page);
+        // Mouse LINE from Center of X-only hole (180,50) to its East Quadrant (190,50)
+        const clickNearDyn = async (wx, wy, dxPx, dyPx) => {
+          const p = await worldToPagePoint(page, wx, wy);
+          await page.mouse.move(p.x + dxPx, p.y + dyPx);
+          await waitRaf(page);
+          await page.mouse.click(p.x + dxPx, p.y + dyPx);
+          await waitRaf(page);
+        };
+        await submitCli(page, 'LINE');
+        await clickNearDyn(180, 50, 2, -2);
+        await clickNearDyn(190, 50, 2, -2);
+        await submitCli(page, '');
+        const snapLines = await ents('line');
+        assert(snapLines.length === 1, `Expected 1 snapped line on dynamic block hole, got ${snapLines.length}`);
+        assert(
+          Math.abs(snapLines[0].p1.x - 180) < 1e-3 && Math.abs(snapLines[0].p1.y - 50) < 1e-3,
+          `Dynamic block X-only hole Center OSNAP missed (180,50): got ${JSON.stringify(snapLines[0].p1)}`,
+        );
+        assert(
+          Math.abs(snapLines[0].p2.x - 190) < 1e-3 && Math.abs(snapLines[0].p2.y - 50) < 1e-3,
+          `Dynamic block X-only hole Quadrant OSNAP missed (190,50): got ${JSON.stringify(snapLines[0].p2)}`,
+        );
+        return 'Stepped corner followed 200->240 (no jump), intact hole followed, deformed hole detached once & kept (130,60), Undo/Redo verified, dynamic block X-only hole snapped Center (180,50) & Quadrant (190,50)';
+      });
+
       await recordStep('Boolean aliases', 'Command line', 'Explicit abbreviations', async () => {
         await fresh();
         for (const [alias, name] of [['SUB', 'SUBTRACT'], ['ISECT', 'INTERSECT']]) {

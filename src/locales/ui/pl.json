@@ -3343,6 +3343,8 @@
   "dimLinkLoss.part.many": "wymiary jako wymiary stałe ({n})",
   "wires.removedWithSymbol.one": "Usunięto 1 przewód, ponieważ symbol na jego końcu został usunięty lub zastąpiony (np. przez Utwórz blok lub Rozbij). Cofnij przywraca go.",
   "wires.removedWithSymbol.many": "Usunięto przewody (liczba: {n}), ponieważ symbol na ich końcu został usunięty lub zastąpiony (np. przez Utwórz blok lub Rozbij). Cofnij przywraca je.",
+  "dims.regionLinkDetached.one": "1 wymiar zachował swoją wartość i położenie i nie jest już powiązany, ponieważ krzywa lub otwór zmieniły kształt.",
+  "dims.regionLinkDetached.many": "Wymiary ({n}) zachowały swoją wartość i położenie i nie są już powiązane, ponieważ krzywa lub otwór zmieniły kształt.",
   "dwgForeign.intro": "Nowy plik DWG zawiera to, co widzisz w Desk2D. Niektóre dane specyficzne dla DWG nie są uwzględnione, np. nazwane widoki i style.",
   "dwgForeign.leftOut": "Pominięte przy otwieraniu oryginału: {list}.",
   "dwgForeign.image.one": "1 obraz",
