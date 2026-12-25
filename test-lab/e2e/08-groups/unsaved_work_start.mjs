@@ -327,6 +327,9 @@ export default {
             }
             return orig.call(this, k, v);
           };
+          // The durable copy (IndexedDB, gendan-varig-kopi-01) has no room either: with room there, it alone keeps
+          // the work safe (crash_recovery "localStorage full").
+          IDBObjectStore.prototype.put = function () { throw new DOMException('full', 'QuotaExceededError'); };
         });
         await page.getByTestId('recovery-restore-all').click();
         await page.waitForFunction((n) => {

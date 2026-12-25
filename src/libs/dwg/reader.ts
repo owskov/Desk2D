@@ -1,6 +1,7 @@
 import { importedFont } from '@core/cadExchange';
 import { applyOwnTitleBlockDefault } from '@core/titleBlockDetect';
 import { applySheetFieldsFromFile, restoreFileTitleBlocks } from '@core/titleBlockFile';
+import { julianDateToMs } from '@core/compareOrder';
 import type {
   DwgArcEntity,
   DwgBlockRecordTableEntry,
@@ -84,6 +85,7 @@ import { parseWireNetXdata, restoreWireNets, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDAT
 import { getTableRecord, putTableRecord, resolveTableNameCase } from '@core/tableNames';
 import { emptyOpenReplacements, noteHatchPattern, noteLinetype, noteSolidFill, type OpenReplacements } from '@core/openReplacements';
 import { applyFileObjects } from '@core/fileObjects';
+import { imageFromFileRecord, PENDING_IMAGE_DEF, resolveImageFiles } from '@core/imageExchange';
 import { applyFileDimensionAssociations, type FileDimAssoc, type FileDimAssocRef } from '@core/dimensionAssociation';
 import {
   adjustMTextAnchorToTopLeft,
@@ -1609,6 +1611,28 @@ function convertDwgEntity(
       ];
     }
 
+    case 'IMAGE': {
+      // billede-i-dxf-01: a raster picture that links to its picture file (IMAGEDEF, resolved after the objects are
+      // read). It opens as a placeholder until the picture file is given: never a cut line.
+      const e = ent as unknown as { position?: Point2D; uPixel?: Point2D; vPixel?: Point2D; imageSize?: Point2D; imageDefHandle?: string;
+        clipping?: number; flags?: number; fade?: number; countBoundaryPoints?: number; clippingBoundaryPath?: Array<{ x: number; y: number; z?: number }> };
+      if (!e.position || !e.uPixel || !e.vPixel || !e.imageSize) return [];
+      // LibreDWG reads the 2D clip vertices into 3D points: read the numbers back in pairs, and only when they fit.
+      let clip: Point2D[] | undefined;
+      const count = Number(e.countBoundaryPoints) || 0;
+      if (e.clipping && count >= 2 && Array.isArray(e.clippingBoundaryPath)) {
+        const nums = e.clippingBoundaryPath.flatMap((p) => [p.x, p.y, p.z ?? 0]).slice(0, count * 2);
+        const pts = Array.from({ length: count }, (_, i) => ({ x: nums[i * 2], y: nums[i * 2 + 1] }));
+        const fits = (v: number, max: number) => Number.isFinite(v) && v >= -1 && v <= max + 1;
+        if (pts.every((p) => fits(p.x, e.imageSize!.x) && fits(p.y, e.imageSize!.y))) clip = pts;
+      }
+      const image = imageFromFileRecord({ position: e.position, u: e.uPixel, v: e.vPixel, pixels: { w: e.imageSize.x, h: e.imageSize.y },
+        ...(clip ? { clip } : {}), file: '' });
+      if (!image) return [];
+      return [{ ...base, type: 'image', ...image, opacity: Math.max(0.05, Math.min(1, 1 - (Number(e.fade) || 0) / 100)),
+        file: PENDING_IMAGE_DEF + String(e.imageDefHandle ?? '').trim().toUpperCase().replace(/^0+(?=[0-9A-F])/, '') } as CadEntity];
+    }
+
     case 'WIPEOUT': {
       const e = ent as DwgWipeoutEntity;
       if (!e.clippingBoundaryPath || !e.position) return [];
@@ -2342,6 +2366,9 @@ function convertDwgDatabase(
     (hdr?.USERI4 === 0x4632 ? unitFromDwgCode(hdr?.USERI5) : null) ??
     (hdr?.LUNITS === 3 || hdr?.LUNITS === 4 ? 'in' : 'mm');
   const doc = createBlankDocument(name, detectedUnits);
+  // When the file says it was last saved: DWG Compare uses it to tell older from newer (sammenlign-retning-01).
+  const savedMs = dwgHeaderDateMs(hdr?.TDUPDATE);
+  if (savedMs !== null) doc.sourceSavedAt = new Date(savedMs).toISOString();
   const hdrSettings: Partial<DrawingSettings> = {};
   if (hdr?.LTSCALE && hdr.LTSCALE > 0) hdrSettings.ltscale = hdr.LTSCALE;
   if (hdr?.TEXTSIZE && hdr.TEXTSIZE > 0) hdrSettings.textHeight = hdr.TEXTSIZE;
@@ -2979,6 +3006,13 @@ function convertDwgDatabase(
   applyOwnTitleBlockDefault(doc, doc.layouts);
   // maal-kobling-dxf-dwg-01: after the groups, which find their objects by the objects read.
   if (dimAssocs?.length) applyFileDimensionAssociations(doc, dimAssocs, dwgObjectsByHandle(doc, sourceHandle));
+  // billede-i-dxf-01: each picture gets the file its IMAGEDEF names (relative, or only the name).
+  const imageDefs = new Map<string, { file: string }>();
+  for (const d of ((db.objects as { IMAGEDEF?: Array<{ handle?: unknown; fileName?: unknown }> } | undefined)?.IMAGEDEF ?? [])) {
+    const handle = String(d?.handle ?? '').trim().toUpperCase().replace(/^0+(?=[0-9A-F])/, '');
+    if (handle) imageDefs.set(handle, { file: typeof d.fileName === 'string' ? d.fileName : '' });
+  }
+  resolveImageFiles(doc, imageDefs);
   return { doc, droppedCount, droppedTypes, tablesLowered };
 }
 
@@ -3677,4 +3711,19 @@ export async function convertDwgToDxf(
     throw new Error('Failed to convert DWG to DXF.');
   }
   return new TextDecoder().decode(dxfBytes);
+}
+
+/** A DWG header date ($TDUPDATE) as LibreDWG gives it (Date, Julian number or {days, ms}) → ms, or null. */
+export function dwgHeaderDateMs(value: unknown): number | null {
+  if (value instanceof Date) {
+    const ms = value.getTime();
+    return Number.isFinite(ms) && ms > 0 ? Math.round(ms / 1000) * 1000 : null;
+  }
+  if (typeof value === 'number') return julianDateToMs(value);
+  if (value && typeof value === 'object') {
+    const v = value as { days?: unknown; ms?: unknown; value?: unknown };
+    if (typeof v.value === 'number') return julianDateToMs(v.value);
+    if (typeof v.days === 'number') return julianDateToMs(v.days + (typeof v.ms === 'number' ? v.ms / 86400000 : 0));
+  }
+  return null;
 }

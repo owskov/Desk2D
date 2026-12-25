@@ -106,6 +106,7 @@ import { NestExportChoice } from './NestExportChoice';
 import { renderPlotPreview, type UxCanvasOverlay } from '@renderer/index';
 import { V3DialogName, V3Dialogs } from './V3Dialogs';
 import type { CompareSession } from './CompareResultsPanel';
+import type { CompareFileFacts } from '@core/compareOrder';
 import { AnonBlocksSection, DynamicGripsSection } from './BlockXrefPanels';
 import type { ActiveCommandState } from '../engine/commandRunner';
 import type { WBlockRequest } from '../engine/blockXrefCommands';
@@ -207,6 +208,8 @@ interface DialogsProps {
   otherTabIds?: string[];
   currentTabIndex?: number;
   previousCompare?: CompareSession;
+  /** DWG Compare: what each tab knows about its file (current tab, then the other tabs in otherDocs order). */
+  compareFacts?: { current: CompareFileFacts; others: CompareFileFacts[] };
   selectedIds: Set<string>;
   cursorWorld: Point2D;
   onClose: () => void;
@@ -885,6 +888,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             otherTabIds={props.otherTabIds}
             currentTabIndex={props.currentTabIndex}
             previousCompare={props.previousCompare}
+            compareFacts={props.compareFacts}
             selectedIds={selectedIds}
             cursorWorld={cursorWorld}
             onClose={onClose}
@@ -958,6 +962,8 @@ const PlotModal: React.FC<{
     doc.layouts.find((l) => l.id === doc.activeSpace) ?? paperLayoutsForPublishing(doc)[0];
   // No sheets, or an auto sheet nobody set up: Desk2D's title block is only a default there, not the user's choice.
   const tbDefault = titleBlockIsDefault(doc, initial);
+  // The other sheets a PDF of all sheets prints (Publish PDF, Export All as PDF), by colour (ark-sorthvid-standard).
+  const otherPrintedSheets = useMemo(() => defaultPublishLayouts(doc.layouts).filter((l) => l.id !== initial.id), [doc.layouts, initial.id]);
   // The drawing's own title block (Desk2D's, a block with attributes, lines and text, or the sheet's own band).
   const ownTitle = useMemo(() => findOwnTitleBlock(doc, initial), [doc, initial]);
   const freshCfg = (): LayoutConfig => {
@@ -1370,6 +1376,19 @@ const PlotModal: React.FC<{
               <input type="checkbox" checked={cfg.monochrome} onChange={(e) => setCfg({ ...cfg, monochrome: e.target.checked })} />
               {tr("Monochrome (Black & White CTB)")}
             </label>
+            {(() => {
+              // Said before the export: the drawing's other sheets print the other way, so a PDF of all would mix.
+              const other = otherPrintedSheets.filter((l) => Boolean(l.monochrome) !== Boolean(cfg.monochrome));
+              if (other.length === 0) return null;
+              const names = other.map((l) => l.name).join(', ');
+              return (
+                <span className="prop-hint span-2" role="status" data-testid="plot-mixed-colour">
+                  {cfg.monochrome
+                    ? trFmt('Other sheets in this drawing print in colour ({names}), so a PDF of all sheets would mix colour and black and white.', { names })
+                    : trFmt('Other sheets in this drawing print in black and white ({names}), so a PDF of all sheets would mix colour and black and white.', { names })}
+                </span>
+              );
+            })()}
             <label className="check-inline" title={cfg.monochrome ? 'Already black & white in Monochrome mode' : 'Improves legibility of yellow, cyan, and pale colors on white paper'}>
               <input
                 type="checkbox"

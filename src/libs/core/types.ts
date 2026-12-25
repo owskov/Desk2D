@@ -333,6 +333,8 @@ export interface AssociativeArrayMeta {
   cols?: number;
   rowSpacing?: number;
   colSpacing?: number;
+  /** Rectangular arrays: angle of the columns in radians CCW, the UCS X axis when it was made. Missing = 0. */
+  angle?: number;
   center?: Point2D;
   count?: number;
   fillAngleDeg?: number;
@@ -873,6 +875,13 @@ export interface ImageEntity extends BaseEntity {
   name: string;
   /** Optional world-space clip polygon (IMAGECLIP) */
   clipPolygon?: Point2D[];
+  /**
+   * billede-i-dxf-01: the picture file a DXF/DWG IMAGE links to, as the file gave it relative to the drawing
+   * (`images/scan.png`), or only its name: never a folder on the user's pc. `dataUrl` is empty while it is not found.
+   */
+  file?: string;
+  /** Pixel size of the linked picture, from the file (kept so the link can be saved again without the picture). */
+  pixels?: { w: number; h: number };
 }
 
 export interface LayerSymbologyOverride {
@@ -893,6 +902,13 @@ export interface XrefEntity extends BaseEntity {
   visRetain?: boolean;
   lastModifiedMs?: number;
   layerOverrides?: Record<string, LayerSymbologyOverride>;
+  /**
+   * xbind-lagfarver-01: the referenced drawing's own layers that `entities` use (colour, linetype, lineweight, on,
+   * frozen, locked, plot), so its objects are drawn and plotted as in their own drawing and keep these on XBIND.
+   * A nested Xref's layers are named `NESTED|LAYER`. Layer 0 and DEFPOINTS are the host's. Missing in drawings saved
+   * before Desk2D kept it: the children then use the host drawing's layers of the same name.
+   */
+  layers?: Layer[];
   position: Point2D;
   scaleX: number;
   scaleY: number;
@@ -1237,6 +1253,11 @@ export interface CadDocument {
   customProperties?: Record<string, string>;
   createdAt: string;
   modifiedAt: string;
+  /**
+   * When the DXF/DWG file this drawing was opened from says it was last saved ($TDUPDATE), ISO time. Only set by
+   * the importers; DWG Compare uses it to tell the older from the newer revision.
+   */
+  sourceSavedAt?: string;
 }
 
 const FORBIDDEN_CUSTOM_PROP_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -1546,7 +1567,8 @@ export function createDefaultLayouts(units: CadUnit = 'mm'): LayoutConfig[] {
       paperSize: sz2,
       orientation: 'landscape',
       scale: 0,
-      monochrome: true,
+      // The same as Layout 1 (ark-sorthvid-standard): a PDF of both sheets must not come out half in black and white.
+      monochrome: false,
       showTitleBlock: true,
       title: 'UNTITLED DRAWING',
       // Empty title-block fields: never print demo text ("Desk2D User / DWG-001 / Rev A") on a real sheet.

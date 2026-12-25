@@ -135,3 +135,49 @@ export function makeNestedKitchenDxf() {
   g(0, 'ENDSEC'); g(0, 'EOF');
   return out.join('\r\n') + '\r\n';
 }
+
+/**
+ * sammenlign-retning-01: a bracket sent to a supplier (rev A) and the copy that came back (rev B), own synthetic
+ * geometry. Facit, read from older (A) to newer (B):
+ *   unchanged 2  — contour, hole at (20, 20)
+ *   removed 1    — hole at (20, 60)
+ *   added 2      — chamfer line (110, 80)–(120, 70), small hole r3 at (60, 60)
+ *   moved 1      — hole (100, 60) → (100, 57)
+ *   changed 5    — radius: hole (100, 20) r4 → r4.5; length: centre line (60, 0)–(60, 30) → (60, 40);
+ *                  text: "BRACKET A-102 REV A" → "… REV B" and "MATERIAL S235 t=4" → "MATERIAL S355 t=4";
+ *                  layer: line (10, 40)–(30, 40) CONTOUR → HIDDEN.
+ * `revisionText: false` leaves the revision out of the title text (then only names, dates and opening order tell
+ * which is newer). `savedJulian` writes $TDUPDATE (Julian date) into the header.
+ */
+export const BRACKET_FACIT = Object.freeze({ unchanged: 2, removed: 1, added: 2, moved: 1, changed: 5, radius: 1, length: 1, text: 2, layer: 1 });
+export function makeBracketCompareDxf(rev, { revisionText = true, savedJulian } = {}) {
+  const out = [];
+  const g = (c, v) => out.push(String(c), String(v));
+  const B = rev === 'B';
+  g(0, 'SECTION'); g(2, 'HEADER');
+  g(9, '$ACADVER'); g(1, 'AC1015'); g(9, '$INSUNITS'); g(70, 4);
+  if (savedJulian !== undefined) { g(9, '$TDUPDATE'); g(40, savedJulian); }
+  g(0, 'ENDSEC');
+  g(0, 'SECTION'); g(2, 'TABLES');
+  const layers = [['0', 7], ['CONTOUR', 7], ['CENTER', 1], ['HIDDEN', 3], ['NOTES', 2]];
+  g(0, 'TABLE'); g(2, 'LAYER'); g(70, layers.length);
+  for (const [n, c] of layers) { g(0, 'LAYER'); g(2, n); g(70, 0); g(62, c); g(6, 'CONTINUOUS'); }
+  g(0, 'ENDTAB'); g(0, 'ENDSEC');
+  g(0, 'SECTION'); g(2, 'ENTITIES');
+  const line = (layer, x1, y1, x2, y2) => { g(0, 'LINE'); g(8, layer); g(10, x1); g(20, y1); g(30, 0); g(11, x2); g(21, y2); g(31, 0); };
+  const circle = (x, y, r) => { g(0, 'CIRCLE'); g(8, 'CONTOUR'); g(10, x); g(20, y); g(30, 0); g(40, r); };
+  const text = (y, h, value) => { g(0, 'TEXT'); g(8, 'NOTES'); g(10, 0); g(20, y); g(30, 0); g(40, h); g(1, value); };
+  g(0, 'LWPOLYLINE'); g(8, 'CONTOUR'); g(100, 'AcDbEntity'); g(100, 'AcDbPolyline'); g(90, 4); g(70, 1);
+  for (const [x, y] of [[0, 0], [120, 0], [120, 80], [0, 80]]) { g(10, x); g(20, y); }
+  circle(20, 20, 4);
+  circle(100, 20, B ? 4.5 : 4);
+  circle(100, B ? 57 : 60, 4);
+  if (!B) circle(20, 60, 4);
+  line('CENTER', 60, 0, 60, B ? 40 : 30);
+  line(B ? 'HIDDEN' : 'CONTOUR', 10, 40, 30, 40);
+  if (B) { line('CONTOUR', 110, 80, 120, 70); circle(60, 60, 3); }
+  text(-10, 3.5, revisionText ? `BRACKET A-102 REV ${B ? 'B' : 'A'}` : 'BRACKET A-102');
+  text(-16, 2.5, B ? 'MATERIAL S355 t=4' : 'MATERIAL S235 t=4');
+  g(0, 'ENDSEC'); g(0, 'EOF');
+  return out.join('\r\n') + '\r\n';
+}

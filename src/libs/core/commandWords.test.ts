@@ -171,8 +171,8 @@ describe('command words CAD users type', () => {
     // Properties with nothing selected shows the drawing overview and custom properties.
     expect(UNAVAILABLE_TEXT.dwgProps).toMatch(/PROPERTIES/);
     expect(UNAVAILABLE_TEXT.dwgProps).not.toMatch(/cannot/);
-    // Paste offsets by grid step × paste count, so "the grid spacing" was not true from the second paste on.
-    expect(UNAVAILABLE_TEXT.pasteOrig).not.toMatch(/grid spacing/);
+    // PASTEORIG is a Desk2D command now (indsaet-med-punkt-01), so it has no hint.
+    expect(Object.keys(UNAVAILABLE_TEXT)).not.toContain('pasteOrig');
     // Object snap modes are chosen in the status bar.
     expect(UNAVAILABLE_TEXT.draftingSettings).toMatch(/arrow next to OSNAP in the status bar/);
   });
@@ -181,7 +181,7 @@ describe('command words CAD users type', () => {
     const named = new Set<string>();
     for (const line of Object.values(UNAVAILABLE_TEXT)) for (const m of line.matchAll(/\b[A-Z]{2,}\b/g)) named.add(m[0]);
     for (const word of ['PROPERTIES', 'LAYER', 'UNITS', 'LTSCALE', 'DIMLINEAR', 'DLI', 'DIMALIGNED', 'DAL', 'DIMRADIUS', 'DRA',
-      'DIMDIAMETER', 'DDI', 'DIMANGULAR', 'DAN', 'PASTE', 'MOVE', 'BLOCK', 'COPYCLIP', 'COPY', 'QSELECT', 'DRAWORDER', 'AREA',
+      'DIMDIAMETER', 'DDI', 'DIMANGULAR', 'DAN', 'PASTE', 'BLOCK', 'COPYCLIP', 'COPY', 'QSELECT', 'DRAWORDER', 'AREA',
       'MSPACE', 'PSPACE', 'ELLIPSE', 'OSNAP']) {
       expect(named.has(word), word).toBe(true);
       expect(resolveCommandName(word), word).not.toBeNull();
