@@ -182,12 +182,11 @@ import {
   COMMAND_LEARNING_HINTS_STORAGE_KEY,
   readCommandLearningHints,
   COMMAND_COMMA_STORAGE_KEY,
-  DECIMAL_POINT_EXAMPLE,
   decideTypedComma,
   isSinglePastedValue,
   formatCommaPoint,
-  promptExpectsNumber,
   readCommandCommaMode,
+  suggestCommaHintExamples,
   withTypedCommaMode,
   writeCommandCommaMode,
   setActiveInputUnits,
@@ -501,6 +500,7 @@ import { QuickCalcPanel, ToolDockHost } from './components/Wave1ToolPanels';
 import { CommandOutcomeBar, type CommandOutcomeAction, type CommandOutcomeBanner } from './components/CommandOutcomeBar';
 import { AcademyPanel } from './components/AcademyPanel';
 import { ConfirmDialog, type ConfirmDialogRequest } from './components/ConfirmDialog';
+import { commandStepCommaRole } from './engine/commandStepComma';
 import { CommaChoiceDialog } from './components/CommaChoiceDialog';
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
 import { batchNotice, browserDownloadNote, copyWarning, dxfExportNotes, dwgLossQuestion, dwgLossQuestionFiles, foreignDwgNote, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveAllError, saveDetail, dwgLossQuestionWithLinks, dxfLossQuestion, dxfLossQuestionFiles, withDxfLossText, type DxfLosses } from './libs/export/saveNotice';
@@ -1498,7 +1498,7 @@ export const App: React.FC = () => {
   const [commandLearningHints, setCommandLearningHints] = useState<boolean>(() => readCommandLearningHints());
   // "Comma on the command line" (#252): null until the user has chosen; x,y applies meanwhile.
   const [commandComma, setCommandComma] = useState<TypedCommaMode | null>(() => readCommandCommaMode());
-  const [commaQuestion, setCommaQuestion] = useState<{ raw: string; meta?: CommandPointMeta; fromCursorField: boolean } | null>(null);
+  const [commaQuestion, setCommaQuestion] = useState<{ raw: string; acceptsPoint: boolean; meta?: CommandPointMeta; fromCursorField: boolean } | null>(null);
   // broek-indtastning-01: a whole number just ended with Space ("6" of "6 3/4"), so a fraction typed next is not
   // used as a second point.
   // An angle step suggests 45+1/2, because 45-1/2 there is 44.5 (vinkel-broek-og-valg-01).
@@ -8771,16 +8771,45 @@ export const App: React.FC = () => {
         }
       };
       const { readings: dry, refused: dryRefused } = dryRun(mode);
-      const expectsNumber = promptExpectsNumber(activeCommand.prompt);
-      const decision = decideTypedComma(dry, saved, expectsNumber, dryRefused);
+      const role = commandStepCommaRole(activeCommand);
+      const expectsNumber = role !== 'point';
+      const separatorValidPoint =
+        mode === 'decimal' && dry.some((r) => r.as === 'rejected')
+          ? dryRun('separator').readings.some((r) => r.as === 'point')
+          : true;
+      const decision = decideTypedComma(dry, saved, role, dryRefused, separatorValidPoint);
       if (decision.kind === 'ask') {
-        setCommaQuestion({ raw: typed, meta: inputMeta, fromCursorField });
+        setCommaQuestion({ raw: typed, acceptsPoint: role === 'number-or-point', meta: inputMeta, fromCursorField });
         return;
       }
       if (decision.kind === 'refuse') {
-        // 100,100 or @10,5 → show it with the semicolon; a longer comma list gets the plain example.
-        const asPoint = /^@?[-+]?\d*\.?\d+,[-+]?\d*\.?\d+$/.test(typed) ? typed.replace(',', ';') : DECIMAL_POINT_EXAMPLE;
-        appendLogs([trFmt('With the decimal mark, {v0} is not used. For a point, type {v1} with a semicolon between x and y. @ and < work too, e.g. @10,5<45.', { v0: typed, v1: asPoint }, uiLang)]);
+        const hints = suggestCommaHintExamples(typed);
+        if (decision.reason === 'separator-number-only') {
+          appendLogs([
+            trFmt(
+              'Desk2D expects one number here, not {v0}. Type a number with a dot (e.g. {v1}), or choose Decimal mark in Settings.',
+              { v0: typed, v1: hints.number },
+              uiLang,
+            ),
+          ]);
+        } else if (decision.reason === 'separator-invalid-coord') {
+          appendLogs([
+            trFmt(
+              '{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).',
+              { v0: typed, v1: hints.dotCoord, v2: hints.semicolon },
+              uiLang,
+            ),
+          ]);
+        } else {
+          // 100,100, @10,5 or 95,5, 52,25 → show it with the semicolon; a longer comma list gets the plain example.
+          appendLogs([
+            trFmt(
+              'With the decimal mark, {v0} is not used. For a point, type {v1} with a semicolon between x and y. @ and < work too, e.g. @10,5<45.',
+              { v0: typed, v1: hints.semicolon },
+              uiLang,
+            ),
+          ]);
+        }
         cliActions.current?.restore(typed);
         return;
       }
@@ -8795,7 +8824,7 @@ export const App: React.FC = () => {
       noteCommaReadings(dry, expectsNumber || fromCursorField);
       withTypedCommaMode(decision.mode, () => handleCliSubmit(rawInput, inputMeta));
     },
-    [activeCommand, commandComma, handleCliSubmit, doc, currentTab.tabId, noteCommaReadings],
+    [activeCommand, commandComma, handleCliSubmit, doc, currentTab.tabId, noteCommaReadings, uiLang],
   );
   const handleTypedCliSubmit = useCallback(
     (rawInput: string, inputMeta?: CommandPointMeta, origin?: CommandBarSubmitOrigin) => {
@@ -8817,7 +8846,7 @@ export const App: React.FC = () => {
       // Typed text, and a pasted single value such as 12,5 (also with a line break from a spreadsheet cell), use the choice.
       if (!origin?.pasted || isSinglePastedValue(rawInput)) { submitTypedInput(origin?.pasted ? rawInput.trim() : rawInput, inputMeta, false); return; }
       // A pasted command list is always read as x,y, whatever the choice (#252), and the history says so where one number was asked.
-      const expectsNumber = Boolean(activeCommand) && !isCommandTextStep(activeCommand!, rawInput) && promptExpectsNumber(activeCommand!.prompt);
+      const expectsNumber = Boolean(activeCommand) && !isCommandTextStep(activeCommand!, rawInput) && commandStepCommaRole(activeCommand) !== 'point';
       const { readings } = withTypedCommaMode('separator', () => handleCliSubmit(rawInput, inputMeta));
       noteCommaReadings(readings, expectsNumber);
     },

@@ -160,10 +160,13 @@ import {
   resolveCommandName,
   type TableEntity,
   attributeDefaultValues,
+  isTypedCommaModeActive,
   lengthReadingLine,
   parseAngleExpr,
+  parseCommandNumber,
   withInputUnits,
 } from '@core/index';
+import { commandStepCommaRole } from './commandStepComma';
 import { sameTableName, tableNameKey } from '@core/tableNames';
 import { isAngleInputStep, tryHandleAngleLockInput } from './angleInput';
 import { UNAVAILABLE_TEXT } from '@core/commandWords';
@@ -1558,6 +1561,7 @@ function sameFilletArc(a: Extract<CadEntity, { type: 'arc' }>, b: Extract<CadEnt
  */
 function filletRadiusValue(text: string, parsed: ReturnType<typeof parseCadInput>): number | null {
   if (parsed.kind === 'number') return Number.isFinite(parsed.value) && parsed.value >= 0 ? parsed.value : null;
+  if (isTypedCommaModeActive()) return null;
   const comma = /^\+?(\d+),(\d+)$/.exec(text);
   if (!comma || /^[1-9]\d{0,2},\d{3}$/.test(text.replace(/^\+/, ''))) return null;
   return Number(`${comma[1]}.${comma[2]}`);
@@ -6507,16 +6511,88 @@ function handleCommandPointInner(
     }
 
     case 'CENTERLINE': {
-      const hit = pickEntityAt(doc, worldPt, pickTol, (e) => e.type === 'line');
-      if (!hit || hit.type !== 'line') {
-        return { nextState: state, logs: ['CENTERLINE: Click a Line entity.'] };
+      const pickCenterLineSegment = (
+        entities: readonly CadEntity[],
+      ): { p1: Point2D; p2: Point2D } | null => {
+        let bestDist = pickTol;
+        let bestSeg: { p1: Point2D; p2: Point2D } | null = null;
+        let bestIsArc = false;
+        const considerEntity = (e: CadEntity) => {
+          if (e.type === 'line') {
+            if (dist(e.p1, e.p2) <= 1e-7) return;
+            const d = distPointToSegment(worldPt, e.p1, e.p2);
+            if (d <= bestDist) {
+              bestDist = d;
+              bestSeg = { p1: e.p1, p2: e.p2 };
+              bestIsArc = false;
+            }
+          } else if (e.type === 'polyline') {
+            const verts = e.vertices;
+            const segCount = e.closed ? verts.length : verts.length - 1;
+            for (let i = 0; i < segCount; i++) {
+              const a = verts[i];
+              const b = verts[(i + 1) % verts.length];
+              if (dist(a, b) <= 1e-7) continue;
+              const bulge = a.bulge ?? 0;
+              if (Math.abs(bulge) < 1e-9) {
+                const d = distPointToSegment(worldPt, a, b);
+                if (d <= bestDist) {
+                  bestDist = d;
+                  bestSeg = { p1: { x: a.x, y: a.y }, p2: { x: b.x, y: b.y } };
+                  bestIsArc = false;
+                }
+              } else {
+                const arc = bulgeToArc(a, b, bulge);
+                if (arc) {
+                  const d = closestPointOnArc(worldPt, arc).dist;
+                  if (d < bestDist - 1e-6) {
+                    bestDist = d;
+                    bestSeg = null;
+                    bestIsArc = true;
+                  }
+                }
+              }
+            }
+          }
+        };
+        const subDoc = { ...doc, entities: entities as CadEntity[] };
+        const direct = pickBestEntity(subDoc, worldPt, pickTol, (e) => e.type === 'line' || e.type === 'polyline');
+        if (direct) considerEntity(direct);
+        if (!bestSeg && !bestIsArc) {
+          const block = pickEntityAt(subDoc, worldPt, pickTol, (e) => e.type === 'insert');
+          if (block?.type === 'insert') {
+            for (const child of resolveInsertEntities(block, doc)) {
+              if (child.type === 'line' || child.type === 'polyline') considerEntity(child);
+            }
+          }
+        }
+        return bestSeg;
+      };
+
+      const seg = pickCenterLineSegment(doc.entities);
+      if (!seg) {
+        return {
+          nextState: state,
+          logs: ['CENTERLINE: Click a line or straight polyline segment, including one in a block.'],
+        };
       }
-      if (!state.entityIds || state.entityIds.length === 0) {
-        return { nextState: { ...state, step: 1, entityIds: [hit.id], prompt: 'CENTERLINE Select second line:' } };
+      if (state.points.length < 3) {
+        return {
+          nextState: {
+            ...state,
+            step: 1,
+            points: [seg.p1, seg.p2, worldPt],
+            prompt: 'CENTERLINE Select second line:',
+          },
+        };
       }
-      const l1 = doc.entities.find((e) => e.id === state.entityIds![0]);
-      if (!l1 || l1.type !== 'line' || l1.id === hit.id) return { nextState: state };
-      const cl = createCenterLineBetweenLines(l1, hit, doc);
+      const seg1 = { p1: state.points[0], p2: state.points[1] };
+      const pick1 = state.points[2];
+      const sameSegment =
+        (dist(seg1.p1, seg.p1) < 1e-5 && dist(seg1.p2, seg.p2) < 1e-5) ||
+        (dist(seg1.p1, seg.p2) < 1e-5 && dist(seg1.p2, seg.p1) < 1e-5);
+      if (sameSegment) return { nextState: state };
+      const cl = createCenterLineBetweenLines(seg1, seg, doc, pick1, worldPt);
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, entities: [...d.entities, cl] }),
@@ -7338,9 +7414,15 @@ function handleCommandInputInner(
       return handleCommandInputInner({ ...state, mode: 'PLACE' }, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta);
     }
     if (state.mode === 'ROTATE_INPUT') {
+      if (!trimmed) {
+        return { nextState: { ...state, mode: 'PLACE', prompt: makePrompt(sx, sy, rotDeg, state.step) }, logs: ['PLACEBLOCK: Kept current rotation.'] };
+      }
       // Degrees as everywhere else: 45-1/2 is 44.5, never parseFloat's 45 (vinkel-broek-og-valg-01).
-      const parsedAng = parseAngleExpr(trimmed) ?? NaN;
+      const parsedAng = parseCommandNumber(trimmed, true) ?? NaN;
       if (!Number.isFinite(parsedAng)) {
+        if (isTypedCommaModeActive()) {
+          return { nextState: state, logs: [`Invalid input "${trimmed}" for PLACEBLOCK.`] };
+        }
         return { nextState: { ...state, mode: 'PLACE', prompt: makePrompt(sx, sy, rotDeg, state.step) }, logs: ['PLACEBLOCK: Kept current rotation.'] };
       }
       const nextRot = ((parsedAng % 360) + 360) % 360;
@@ -7350,8 +7432,14 @@ function handleCommandInputInner(
       };
     }
     if (state.mode === 'SCALE_INPUT') {
-      const parsedSc = parseFloat(trimmed);
+      if (!trimmed) {
+        return { nextState: { ...state, mode: 'PLACE', prompt: makePrompt(sx, sy, rotDeg, state.step) }, logs: ['PLACEBLOCK: Kept current scale.'] };
+      }
+      const parsedSc = parseCommandNumber(trimmed) ?? NaN;
       if (!Number.isFinite(parsedSc) || parsedSc <= 0) {
+        if (isTypedCommaModeActive()) {
+          return { nextState: state, logs: [`Invalid input "${trimmed}" for PLACEBLOCK.`] };
+        }
         return { nextState: { ...state, mode: 'PLACE', prompt: makePrompt(sx, sy, rotDeg, state.step) }, logs: ['PLACEBLOCK: Kept current scale.'] };
       }
       const signX = sx < 0 ? -1 : 1;
@@ -7705,7 +7793,7 @@ function handleCommandInputInner(
 
   // DIMLINEAR at the dimension line step: H and V fix the axis, Rotated asks for the angle from the UCS X axis.
   if (state.name === 'DIMLINEAR' && state.points.length === 2) {
-    if (state.mode === 'R_ANGLE' && parsed.kind !== 'point') {
+    if (state.mode === 'R_ANGLE') {
       const deg = !trimmed ? 0 : parsed.kind === 'number' ? parsed.value : NaN;
       if (!Number.isFinite(deg)) return { nextState: state, logs: [`Invalid input "${trimmed}" for DIMLINEAR.`] };
       const shown = Number(deg.toFixed(6));
@@ -9050,6 +9138,15 @@ function handleCommandInputInner(
         nextState: null,
         logs: [`AREA: Area = ${a.toFixed(prec)} ${doc.settings.units}² | Perimeter = ${per.toFixed(prec)} ${doc.settings.units}`],
       };
+    }
+  }
+
+  // Single-number steps must never fall through to handleCommandPoint (which would turn "80,5" or "12,5" into a
+  // wrong rectangle corner, donut center, object click, etc. — komma-forvalg-tal-01).
+  if (parsed.kind === 'point' && commandStepCommaRole(state) === 'number-only') {
+    const scriptPickAllowed = !isTypedCommaModeActive() && (state.name === 'OFFSET' || state.name === 'POLYGON');
+    if (!scriptPickAllowed) {
+      return { nextState: state, logs: [`Invalid input "${trimmed}" for ${state.name}.`] };
     }
   }
 
