@@ -10127,5 +10127,6 @@
   "LENGTHEN: Enter a total length greater than 0, or choose Delta, Percent, or Total.": "LENGTHEN: Voer een totale lengte groter dan 0 in, of kies Delta, Procent of Totaal.",
   "LENGTHEN: Enter a delta length first (positive or negative), then click an object.": "LENGTHEN: Voer eerst een lengteverandering in (positief of negatief) en klik daarna op een object.",
   "LENGTHEN: Enter a percentage greater than 0 first, then click an object.": "LENGTHEN: Voer eerst een percentage groter dan 0 in en klik daarna op een object.",
-  "LENGTHEN: Enter a total length greater than 0 first, then click an object.": "LENGTHEN: Voer eerst een totale lengte groter dan 0 in en klik daarna op een object."
+  "LENGTHEN: Enter a total length greater than 0 first, then click an object.": "LENGTHEN: Voer eerst een totale lengte groter dan 0 in en klik daarna op een object.",
+  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: Laag \"{layer}\" in gekoppelde referenties blijft ongewijzigd."
 }

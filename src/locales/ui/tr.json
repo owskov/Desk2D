@@ -10194,5 +10194,6 @@
   "LENGTHEN: Enter a total length greater than 0, or choose Delta, Percent, or Total.": "LENGTHEN: 0’dan büyük bir toplam uzunluk girin veya Delta, Yüzde ya da Toplam seçin.",
   "LENGTHEN: Enter a delta length first (positive or negative), then click an object.": "LENGTHEN: Önce bir uzunluk farkı girin (pozitif veya negatif), ardından bir nesneye tıklayın.",
   "LENGTHEN: Enter a percentage greater than 0 first, then click an object.": "LENGTHEN: Önce 0’dan büyük bir yüzde girin, ardından bir nesneye tıklayın.",
-  "LENGTHEN: Enter a total length greater than 0 first, then click an object.": "LENGTHEN: Önce 0’dan büyük bir toplam uzunluk girin, ardından bir nesneye tıklayın."
+  "LENGTHEN: Enter a total length greater than 0 first, then click an object.": "LENGTHEN: Önce 0’dan büyük bir toplam uzunluk girin, ardından bir nesneye tıklayın.",
+  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: Ekli referanslardaki \"{layer}\" katmanı değiştirilmeden bırakılır."
 }

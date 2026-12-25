@@ -18,7 +18,7 @@
  */
 
 import type { Point2D } from '@geom/index';
-import { isEntityVisible, layerMerge, pickBestEntity, tableNameKey, type CadDocument, type CadEntity, type Layer } from '@core/index';
+import { isEntityVisible, layerMerge, pickBestEntity, tableNameKey, XREF_LAYER_UNCHANGED_NOTE, xrefHasLayer, type CadDocument, type CadEntity, type Layer } from '@core/index';
 import { historyCount, historyJoin, historyLine, historyPart, type HistoryValue } from '@core/historyMessage';
 import type { ActiveCommandState, CommandActionResult } from './commandRunner';
 
@@ -59,6 +59,7 @@ function countOnLayers(doc: CadDocument, layers: readonly string[]): { drawing: 
     ids.push(e.id);
   }
   for (const layout of doc.layouts) for (const e of layout.paperEntities ?? []) if (keys.has(key(e.layer))) drawing++;
+  for (const trace of doc.traces ?? []) for (const e of trace.entities) if (keys.has(key(e.layer))) drawing++;
   for (const block of Object.values(doc.blocks)) for (const e of block.entities) if (keys.has(key(e.layer))) inBlocks++;
   return { drawing, inBlocks, ids };
 }
@@ -138,6 +139,9 @@ function confirm(doc: CadDocument, sources: string[], target: string): CommandAc
     const layer = findLayer(doc, s);
     if (!targetHidden && layer && (!layer.visible || layer.frozen)) {
       notes.push(historyLine('LAYMRG: "{layer}" is off or frozen; its objects become visible on "{target}".', { layer: layer.name, target }));
+    }
+    if (xrefHasLayer(doc, s)) {
+      notes.push(historyLine(XREF_LAYER_UNCHANGED_NOTE, { cmd: 'LAYMRG', layer: layer?.name ?? s }));
     }
   }
   const objects = objectsPart(doc, sources);

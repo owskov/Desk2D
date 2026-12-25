@@ -96,6 +96,8 @@ import {
   isEntityVisible,
   FREEZE_CURRENT_REFUSED,
   layerDeleteForce,
+  XREF_LAYER_UNCHANGED_NOTE,
+  xrefHasLayer,
   layerFreezeByEntity,
   layerMakeCurrent,
   layerThawAll,
@@ -2664,7 +2666,10 @@ export function tryStartV3Command(
         docPatch: (d) => layerDeleteForce(d, layer),
         pushUndo: true,
         selection: new Set(),
-        logs: [historyLine('LAYDEL: Deleted layer "{layer}" and all entities on it.', { layer })],
+        logs: [
+          historyLine('LAYDEL: Deleted layer "{layer}" and all entities on it.', { layer }),
+          ...(xrefHasLayer(doc, layer) ? [historyLine(XREF_LAYER_UNCHANGED_NOTE, { cmd: 'LAYDEL', layer })] : []),
+        ],
       };
     }
     case 'SELECTSIMILAR': {

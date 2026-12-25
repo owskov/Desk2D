@@ -71,6 +71,9 @@ import {
 } from './types';
 import { freezeNonDefaultTableHandles, LAYER_HANDLE_PREFIX } from './colors';
 import { isEntityLocked, isEntityVisible } from './colors';
+import { DIM_LAYER_CURRENT } from './annotationLayer';
+import { tableNameKey } from './tableNames';
+import { isHostSharedLayer, xrefHasOwnLayers } from './xrefLayers';
 import {
   cloneEntity,
   createId,
@@ -2135,7 +2138,7 @@ export function alignEntities2Point(
   });
 }
 
-/** AutoCAD PURGE: remove unused layers (except '0' and current) and unused blocks across Model, Paper Space, Traces, XREFs & nested Blocks */
+/** PURGE: remove unused layers (except '0', current, and configured dimLayer) and unused blocks across Model, Paper Space, Traces, XREFs, Leaders & nested Blocks */
 export function purgeDocument(
   doc: CadDocument,
   filter?: { layers?: ReadonlySet<string>; blocks?: ReadonlySet<string> },
@@ -2144,36 +2147,57 @@ export function purgeDocument(
   removedLayers: string[];
   removedBlocks: string[];
 } {
-  const usedLayers = new Set<string>(['0', doc.currentLayer.toLowerCase()]);
-  const usedBlocksLower = new Set<string>();
-  const visitedBlocksLower = new Set<string>();
-  const blocksByLower = new Map<string, (typeof doc.blocks)[string]>();
+  const usedLayers = new Set<string>(['0', tableNameKey(doc.currentLayer)]);
+  const configuredDimLayer = doc.settings?.dimLayer?.trim();
+  if (configuredDimLayer && configuredDimLayer !== DIM_LAYER_CURRENT) {
+    usedLayers.add(tableNameKey(configuredDimLayer));
+  }
+  const usedBlocksKey = new Set<string>();
+  const visitedBlocksKey = new Set<string>();
+  const blocksByKey = new Map<string, (typeof doc.blocks)[string]>();
   for (const [bk, bv] of Object.entries(doc.blocks)) {
-    blocksByLower.set(bk.toLowerCase(), bv);
+    blocksByKey.set(tableNameKey(bk), bv);
   }
 
-  const visitEntity = (e: CadEntity) => {
-    if (e.layer) usedLayers.add(e.layer.toLowerCase());
+  const visitBlock = (rawName: string | undefined) => {
+    const name = rawName?.trim();
+    if (!name) return;
+    const blkKey = tableNameKey(name);
+    usedBlocksKey.add(blkKey);
+    if (!visitedBlocksKey.has(blkKey)) {
+      visitedBlocksKey.add(blkKey);
+      const blk =
+        (Object.prototype.hasOwnProperty.call(doc.blocks, name) ? doc.blocks[name] : undefined) ??
+        blocksByKey.get(blkKey);
+      if (blk) {
+        for (const ad of blk.attDefs ?? []) {
+          if (ad.layer) usedLayers.add(tableNameKey(ad.layer));
+        }
+        for (const child of blk.entities) visitEntity(child, false);
+      }
+    }
+  };
+
+  const visitEntity = (e: CadEntity, insideOwnLayerXref = false) => {
+    if (e.layer && (!insideOwnLayerXref || isHostSharedLayer(e.layer))) {
+      usedLayers.add(tableNameKey(e.layer));
+    }
     if (e.type === 'insert') {
-      if (e.attributeOverrides) {
+      if (!insideOwnLayerXref && e.attributeOverrides) {
         for (const ov of Object.values(e.attributeOverrides)) {
-          if (ov?.layer) usedLayers.add(ov.layer.toLowerCase());
+          if (ov?.layer) usedLayers.add(tableNameKey(ov.layer));
         }
       }
-      const blkLower = e.blockName.toLowerCase();
-      usedBlocksLower.add(blkLower);
-      if (!visitedBlocksLower.has(blkLower)) {
-        visitedBlocksLower.add(blkLower);
-        const blk = doc.blocks[e.blockName] ?? blocksByLower.get(blkLower);
-        if (blk) {
-          for (const ad of blk.attDefs ?? []) {
-            if (ad.layer) usedLayers.add(ad.layer.toLowerCase());
-          }
-          for (const child of blk.entities) visitEntity(child);
-        }
+      visitBlock(e.blockName);
+    } else if (e.type === 'leader') {
+      if (e.blockName) visitBlock(e.blockName);
+    } else if (e.type === 'table') {
+      if (!insideOwnLayerXref && e.worksheetBinding?.filterLayer) {
+        usedLayers.add(tableNameKey(e.worksheetBinding.filterLayer));
       }
     } else if (e.type === 'xref') {
-      for (const child of e.entities) visitEntity(child);
+      const ownLayers = insideOwnLayerXref || xrefHasOwnLayers(e);
+      for (const child of e.entities) visitEntity(child, ownLayers);
     }
   };
 
@@ -2191,7 +2215,7 @@ export function purgeDocument(
   // Freeze derived handles before removing unused layers so deleting a renamed layer never shifts remaining handles!
   const frozenLayers = freezeNonDefaultTableHandles(LAYER_HANDLE_PREFIX, doc.layers);
   const nextLayers = frozenLayers.filter((l) => {
-    if (usedLayers.has(l.name.toLowerCase())) return true;
+    if (usedLayers.has(tableNameKey(l.name))) return true;
     if (filter?.layers && !filter.layers.has(l.name)) return true;
     removedLayers.push(l.name);
     return false;
@@ -2200,7 +2224,7 @@ export function purgeDocument(
   const removedBlocks: string[] = [];
   const nextBlocks: typeof doc.blocks = {};
   for (const [k, v] of Object.entries(doc.blocks)) {
-    if (usedBlocksLower.has(k.toLowerCase()) || (filter?.blocks && !filter.blocks.has(k))) nextBlocks[k] = v;
+    if (usedBlocksKey.has(tableNameKey(k)) || (filter?.blocks && !filter.blocks.has(k))) nextBlocks[k] = v;
     else removedBlocks.push(k);
   }
 

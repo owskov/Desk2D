@@ -10127,5 +10127,6 @@
   "LENGTHEN: Enter a total length greater than 0, or choose Delta, Percent, or Total.": "LENGTHEN: Inserisci una lunghezza totale maggiore di 0, oppure scegli Delta, Percentuale o Totale.",
   "LENGTHEN: Enter a delta length first (positive or negative), then click an object.": "LENGTHEN: Inserisci prima una lunghezza delta (positiva o negativa), poi fai clic su un oggetto.",
   "LENGTHEN: Enter a percentage greater than 0 first, then click an object.": "LENGTHEN: Inserisci prima una percentuale maggiore di 0, poi fai clic su un oggetto.",
-  "LENGTHEN: Enter a total length greater than 0 first, then click an object.": "LENGTHEN: Inserisci prima una lunghezza totale maggiore di 0, poi fai clic su un oggetto."
+  "LENGTHEN: Enter a total length greater than 0 first, then click an object.": "LENGTHEN: Inserisci prima una lunghezza totale maggiore di 0, poi fai clic su un oggetto.",
+  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: Il layer \"{layer}\" nei riferimenti allegati rimane invariato."
 }

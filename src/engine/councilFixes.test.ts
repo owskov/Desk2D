@@ -9803,7 +9803,7 @@ describe('Council R36 Regression Suite — Huge-Radius Analytic Arc Clipping, Na
     const expRes = startCommand('EXPLODE', expDoc, new Set(['ins_mix']));
     expect(expRes.selection?.size).toBe(1);
 
-    // 4. Opus P3-4 / Fable P3-5: LAYDEL & LAYMRG rewrite embedded XREF entities and block attDefs[].layer!
+    // 4. LAYDEL & LAYMRG update host block attDefs[].layer while leaving embedded XREF entities untouched (oprydning-xref-01)!
     const layDoc = createBlankDocument('LayDelXrefAttR36', 'mm');
     layDoc.layers.push(
       { name: 'OLDL', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: false, locked: false, printable: true },
@@ -9834,12 +9834,12 @@ describe('Council R36 Regression Suite — Huge-Radius Analytic Arc Clipping, Na
     });
     const afterDel = layerDeleteForce(layDoc, 'OLDL');
     const delXr = afterDel.entities.find((e) => e.type === 'xref');
-    expect(delXr?.type === 'xref' && delXr.entities.map((c) => c.id)).toEqual(['xc_keep']);
+    expect(delXr?.type === 'xref' && delXr.entities.map((c) => c.id)).toEqual(['xc_old', 'xc_keep']);
     expect(afterDel.blocks['ATTB'].attDefs?.[0].layer).toBe('0');
 
     const afterMrg = layerMerge(layDoc, 'OLDL', 'NEWL');
     const mrgXr = afterMrg.entities.find((e) => e.type === 'xref');
-    expect(mrgXr?.type === 'xref' && mrgXr.entities.every((c) => c.layer === 'NEWL')).toBe(true);
+    expect(mrgXr?.type === 'xref' && mrgXr.entities.map((c) => c.layer)).toEqual(['OLDL', 'NEWL']);
     expect(afterMrg.blocks['ATTB'].attDefs?.[0].layer).toBe('NEWL');
   });
 
