@@ -12,6 +12,8 @@ export interface OpenedTabLike {
   sourceFileName?: string;
   /** Fingerprint of the bytes the tab was opened from (see `fileFingerprint`); absent when unknown. */
   openedContentHash?: string;
+  /** A new drawing never opened from or saved to a file: its name is only the name its first save will get. */
+  newDrawing?: boolean;
 }
 
 export type OpenDuplicate =
@@ -60,7 +62,8 @@ export function opensAsOwnTab(fileName: string): boolean {
 
 /**
  * Compare an opened file with the open tabs. A tab with the same name and the same bytes wins over one that
- * only shares the name. Returns null when no open tab has that name.
+ * only shares the name. A new drawing that was never a file is no copy of anything, whatever its name. Returns
+ * null when no open tab has that name.
  */
 export function findOpenDuplicate(
   tabs: readonly OpenedTabLike[],
@@ -73,7 +76,7 @@ export function findOpenDuplicate(
   let unknown = -1;
   for (let i = 0; i < tabs.length; i++) {
     const tab = tabs[i];
-    if (!tab.sourceFileName || tab.sourceFileName.trim().toLowerCase() !== name) continue;
+    if (tab.newDrawing || !tab.sourceFileName || tab.sourceFileName.trim().toLowerCase() !== name) continue;
     if (fingerprint && tab.openedContentHash) {
       if (tab.openedContentHash === fingerprint) return { kind: 'same', index: i };
       if (differs < 0) differs = i;

@@ -66,6 +66,14 @@ describe('a file that is already open', () => {
     expect(findOpenDuplicate(two, 'Bracket.dxf', 'h1')).toEqual({ kind: 'same', index: 1 });
   });
 
+  it('never counts a new drawing that was never a file, whatever name it will be saved under', () => {
+    const fresh: OpenedTabLike[] = [{ sourceFileName: 'Drawing1.f2d', newDrawing: true }];
+    expect(findOpenDuplicate(fresh, 'Drawing1.f2d', 'h1')).toBeNull();
+    expect(findOpenDuplicate(fresh, 'Drawing1.f2d', null)).toBeNull();
+    // Once saved it is a file like any other.
+    expect(findOpenDuplicate([{ sourceFileName: 'Drawing1.f2d' }], 'Drawing1.f2d', null)).toEqual({ kind: 'unknown', index: 0 });
+  });
+
   it('never applies to templates, which make a new drawing each time', () => {
     expect(opensAsOwnTab('Title-block.dwt')).toBe(false);
     expect(opensAsOwnTab('Title-block.f2dt')).toBe(false);

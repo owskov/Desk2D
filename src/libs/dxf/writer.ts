@@ -1,3 +1,4 @@
+import { toleranceFrameText, toleranceStyleName } from '@core/gdtFrameText';
 import { DESK2D_TEXT_CAP_APPID, leaderTextOrigin, lineSpacingToDxfFactor, TABLE_TITLE_ROW, TABLE_TITLE_SCALE, tableTextBaseline } from '@core/textMetrics';
 import { resolveTableNameCase } from '@core/tableNames';
 import { formatUi, trBi, tUi, type AppLanguage } from '@core/i18n';
@@ -2113,50 +2114,19 @@ function* writeEntity(
         });
         break;
       }
-      // Native AutoCAD AC1015 TOLERANCE (`AcDbFcf`) feature control frame entity
-      const GDT_UNICODE_TO_DXF: Record<string, string> = {
-        '⌖': '{\\Fgdt;j}',
-        '⊥': '{\\Fgdt;b}',
-        '∥': '{\\Fgdt;f}',
-        '◎': '{\\Fgdt;r}',
-        '⏥': '{\\Fgdt;c}',
-        '⎯': '{\\Fgdt;u}',
-        '○': '{\\Fgdt;e}',
-        '⌭': '{\\Fgdt;g}',
-        '⌒': '{\\Fgdt;k}',
-        '⌓': '{\\Fgdt;d}',
-        '∠': '{\\Fgdt;a}',
-        '↗': '{\\Fgdt;h}',
-        '⌰': '{\\Fgdt;t}',
-        '⌯': '{\\Fgdt;i}',
-        '⌀': '{\\Fgdt;n}',
-        'Ø': '{\\Fgdt;n}',
-        'Ⓜ': '{\\Fgdt;m}',
-        'Ⓛ': '{\\Fgdt;l}',
-        'Ⓢ': '{\\Fgdt;s}',
-        'Ⓟ': '{\\Fgdt;p}',
-      };
-      const encodeGdtCell = (cell: string): string => {
-        let out = '';
-        for (const ch of cell.trim()) {
-          out += GDT_UNICODE_TO_DXF[ch] ?? encodeDxfSpecialChars(ch);
-        }
-        return out
-          .replace(/\(M\)/g, '{\\Fgdt;m}')
-          .replace(/\(L\)/g, '{\\Fgdt;l}')
-          .replace(/\(S\)/g, '{\\Fgdt;s}');
-      };
-      const rows = displayRows.map((rowCells) => rowCells.map(encodeGdtCell).join('%%v'));
+      // Native AutoCAD AC1015 TOLERANCE (`AcDbFcf`) feature control frame entity, the same text as in a DWG.
+      const frameText = toleranceFrameText(e, encodeDxfSpecialChars, '^J');
       const dirX = Math.abs(Math.cos(rot)) < 1e-12 ? 0 : Math.cos(rot);
       const dirY = Math.abs(Math.sin(rot)) < 1e-12 ? 0 : Math.sin(rot);
       b.pair(0, 'TOLERANCE');
       writeCommonProps(b, e, ownerHandle, inPaperSpace);
       b.pair(100, 'AcDbFcf');
-      b.pair(3, b.names.dimStyle(doc.dimStyle.name));
+      // The dimension style the frame came with (the file's own), else the drawing's current one.
+      b.pair(3, b.names.dimStyle(toleranceStyleName(e, doc)));
       b.pair(10, e.position.x);
       b.pair(20, e.position.y);
       b.pair(30, 0);
-      b.pair(1, rows.join('^J'));
+      b.pair(1, frameText);
       b.pair(11, dirX);
       b.pair(21, dirY);
       b.pair(31, 0);

@@ -734,6 +734,8 @@ export interface ToleranceEntity extends BaseEntity {
   extraRows?: string[];
   /** Lossless cell matrix (row -> cells) preserving empty symbol cells, empty datum slots, 6-cell rows, trailing empty cells & blank rows */
   rawRows?: string[][];
+  /** The dimension style the frame was read with (DXF 3 / the DWG DIMSTYLE handle), kept when it is saved again. */
+  styleName?: string;
 }
 
 export interface ArcTextEntity extends BaseEntity {
