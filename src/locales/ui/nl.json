@@ -10156,5 +10156,6 @@
   "1 file": "1 bestand",
   "{count} files": "{count} bestanden",
   "Cleared 1 added file.": "1 toegevoegd bestand gewist.",
-  "Cleared {count} added files.": "{count} toegevoegde bestanden gewist."
+  "Cleared {count} added files.": "{count} toegevoegde bestanden gewist.",
+  "Nesting Studio": "2D-nestingstudio"
 }

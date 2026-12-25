@@ -10156,5 +10156,6 @@
   "1 file": "1 archivo",
   "{count} files": "{count} archivos",
   "Cleared 1 added file.": "Se quitó 1 archivo agregado.",
-  "Cleared {count} added files.": "Se quitaron {count} archivos agregados."
+  "Cleared {count} added files.": "Se quitaron {count} archivos agregados.",
+  "Nesting Studio": "Estudio de anidado 2D"
 }

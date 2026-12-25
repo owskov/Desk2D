@@ -10224,5 +10224,6 @@
   "1 file": "1 个文件",
   "{count} files": "{count} 个文件",
   "Cleared 1 added file.": "已清除 1 个已添加文件。",
-  "Cleared {count} added files.": "已清除 {count} 个已添加文件。"
+  "Cleared {count} added files.": "已清除 {count} 个已添加文件。",
+  "Nesting Studio": "2D 排样工作室"
 }

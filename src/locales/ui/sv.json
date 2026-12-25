@@ -10156,5 +10156,6 @@
   "1 file": "1 fil",
   "{count} files": "{count} filer",
   "Cleared 1 added file.": "Tog bort 1 tillagd fil.",
-  "Cleared {count} added files.": "Tog bort {count} tillagda filer."
+  "Cleared {count} added files.": "Tog bort {count} tillagda filer.",
+  "Nesting Studio": "2D-nestingstudio"
 }

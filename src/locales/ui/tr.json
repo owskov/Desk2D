@@ -10223,5 +10223,6 @@
   "1 file": "1 dosya",
   "{count} files": "{count} dosya",
   "Cleared 1 added file.": "Eklenen 1 dosya kaldırıldı.",
-  "Cleared {count} added files.": "Eklenen {count} dosya kaldırıldı."
+  "Cleared {count} added files.": "Eklenen {count} dosya kaldırıldı.",
+  "Nesting Studio": "2D Yerleştirme Stüdyosu"
 }

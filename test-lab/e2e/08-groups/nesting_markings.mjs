@@ -111,8 +111,10 @@ export default {
         rows
           .map((r) => {
             const size = (r.querySelector('.nest-part-sub span')?.textContent ?? '').match(/([\d.]+)\s*×\s*([\d.]+)/);
-            const holeTag = [...r.querySelectorAll('.nest-tag')].map((t) => t.textContent ?? '').find((t) => /^\d+h$/.test(t));
-            return { w: size ? Math.round(Number(size[1])) : 0, h: size ? Math.round(Number(size[2])) : 0, holes: holeTag ? Number(holeTag.slice(0, -1)) : 0 };
+            const holeEl = r.querySelector('.nest-tag[data-holes]');
+            const holeTag = [...r.querySelectorAll('.nest-tag')].map((t) => t.textContent ?? '').find((t) => /^\d+\s*(?:h|holes?)$/i.test(t));
+            const holes = holeEl ? Number(holeEl.getAttribute('data-holes')) : holeTag ? Number(holeTag.match(/^\d+/)?.[0] ?? 0) : 0;
+            return { w: size ? Math.round(Number(size[1])) : 0, h: size ? Math.round(Number(size[2])) : 0, holes };
           })
           .filter((r) => r.w === 120 && r.h === 60)
           .map((r) => r.holes),

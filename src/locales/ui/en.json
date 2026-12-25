@@ -10156,5 +10156,6 @@
   "1 file": "1 file",
   "{count} files": "{count} files",
   "Cleared 1 added file.": "Cleared 1 added file.",
-  "Cleared {count} added files.": "Cleared {count} added files."
+  "Cleared {count} added files.": "Cleared {count} added files.",
+  "Nesting Studio": "Nesting Studio"
 }

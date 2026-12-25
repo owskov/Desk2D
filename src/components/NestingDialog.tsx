@@ -2645,7 +2645,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 </button>
               )}
             </div>
-            <ContextFeedbackButton toolId="nesting" toolLabel={__tr('2D Nesting')} />
+            <ContextFeedbackButton toolId="nesting" toolLabel={__tr('Nesting Studio')} />
             <button
               type="button"
               className="icon-btn"
@@ -3529,7 +3529,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                                       {part.width.toFixed(dimPrec)} × {part.height.toFixed(dimPrec)} {doc.settings.units}
                                     </span>
                                     {part.holes.length > 0 && (
-                                      <span className="nest-tag">
+                                      <span className="nest-tag" data-holes={part.holes.length}>
                                         {part.holes.length === 1
                                           ? __tr('1 hole', 'nestPart')
                                           : __trFmt('{count} holes', { count: part.holes.length }, 'nestPart')}
