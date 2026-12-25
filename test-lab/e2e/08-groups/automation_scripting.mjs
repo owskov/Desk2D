@@ -442,6 +442,103 @@ export default {
         return 'JSRUN → JS tab; Esc closes; code kept';
       });
 
+      // ── gns-scripts-01: file encodings, typed = scripted, runaway LISP ──────────────────────
+      await recordStep('Scripts & Macros', 'Script Console > Load… (ANSI, UTF-8 BOM, UTF-16)', 'Danish letters survive the usual file encodings', async () => {
+        await page.locator('[data-testid="script-lang-scr"]').click();
+        const words = 'Rør Ø12 æøå ÆØÅ';
+        const text = `; plade med huller, æøå\r\nTEXT 100,-60 5 0 "${words}"\r\n`;
+        const files = [
+          ['ansi.scr', Buffer.from(text, 'latin1')], // Windows-1252, as older editors save it
+          ['utf8bom.scr', Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(text, 'utf8')])],
+          ['utf16.scr', Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')])], // Notepad "Unicode"
+        ];
+        for (const [name, buffer] of files) {
+          await page.locator('[data-testid="script-file-input"]').setInputFiles({ name, mimeType: 'text/plain', buffer });
+          await waitOut(page, new RegExp(`Loaded "${name.replace('.', '\\.')}"`));
+          const code = await editor.inputValue();
+          assert(code.includes(words) && !code.includes('\ufffd') && !code.startsWith('\ufeff'), `${name} was read wrongly: ${JSON.stringify(code.slice(0, 60))}`);
+        }
+        const before = (await doc(page)).entities.length;
+        await run();
+        const d = await waitEntities(page, (dd, b) => dd.entities.length === b + 1, before);
+        assert(d.entities.at(-1).type === 'text' && d.entities.at(-1).text === words, `Text drawn as ${JSON.stringify(d.entities.at(-1).text)}`);
+        await undo();
+        await waitEntities(page, (dd, b) => dd.entities.length === b, before);
+        return `ANSI, UTF-8 with BOM and UTF-16 files all load as "${words}"; the text is drawn with the same letters`;
+      });
+
+      await recordStep('SCRIPT (.scr)', 'Command line vs Script Console', 'Same objects as typed by hand (UCS, OSNAP on and off, layer and colour)', async () => {
+        await canvasEsc();
+        const strip = (e) => { const { id, ...rest } = e; return JSON.stringify(rest); };
+        const ids0 = new Set((await doc(page)).entities.map((e) => e.id));
+        const typed = ['-LAYER', 'M', 'RØR', 'C', '1', 'RØR', '', 'UCS', '200,-120', '', 'LINE', '0,0', '30,0', '30,20', '', 'CIRCLE', '0,0', '5', 'UCS', 'W'];
+        for (const t of typed) {
+          await submitCli(page, t);
+          await raf(page);
+        }
+        const dTyped = await waitEntities(page, (d) => d.entities.filter((e) => !ids0.has(e.id)).length === 3);
+        assert(dTyped.settings.osnapEnabled === true, 'OSNAP must be on for the first comparison');
+        const byHand = dTyped.entities.filter((e) => !ids0.has(e.id));
+        assert(byHand.every((e) => e.layer === 'RØR'), 'Typed objects must be on RØR');
+        assert(byHand[0].p1.x === 200 && byHand[0].p1.y === -120 && byHand[2].type === 'circle' && byHand[2].center.x === 200, `UCS not applied by hand: ${strip(byHand[0])}`);
+        const scr = '-LAYER M RØR C 1 RØR\n\nUCS 200,-120\n\nLINE 0,0 30,0 30,20\n\nCIRCLE 0,0 5\nUCS W\n';
+        await page.locator('[data-testid="script-lang-scr"]').click();
+        await page.locator('[data-testid="script-layer"]').selectOption('0');
+        await editor.fill(scr);
+        const scripted = async (label) => {
+          const known = new Set((await doc(page)).entities.map((e) => e.id));
+          await run();
+          const d = await waitEntities(page, (dd) => dd.entities.filter((e) => !known.has(e.id)).length === 3);
+          const made = d.entities.filter((e) => !known.has(e.id));
+          assert(made.map(strip).join('\n') === byHand.map(strip).join('\n'), `${label}: script objects differ from the typed ones:\n${made.map(strip).join('\n')}\nvs\n${byHand.map(strip).join('\n')}`);
+          assert(!d.ucs || (d.ucs.origin.x === 0 && d.ucs.origin.y === 0 && !d.ucs.rotation), `${label}: UCS W must reset the UCS`);
+          const layer = d.layers.find((l) => l.name === 'RØR');
+          assert(layer && layer.color === dTyped.layers.find((l) => l.name === 'RØR').color, `${label}: layer colour differs`);
+          return d;
+        };
+        await scripted('OSNAP on');
+        await canvasEsc();
+        await submitCli(page, 'OSNAP');
+        const off = await waitEntities(page, (d) => d.settings.osnapEnabled === false);
+        assert(off.settings.osnapEnabled === false, 'OSNAP did not turn off');
+        const undo0 = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().undoDepth);
+        await scripted('OSNAP off');
+        const undo1 = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().undoDepth);
+        assert(undo1 === undo0 + 1, `The whole script must be one undo step (${undo0} → ${undo1})`);
+        await canvasEsc();
+        await submitCli(page, 'OSNAP');
+        await waitEntities(page, (d) => d.settings.osnapEnabled === true);
+        const n = (await doc(page)).entities.length;
+        await undo();
+        await waitEntities(page, (d, want) => d.entities.length === want - 3, n);
+        return 'LINE + CIRCLE in a moved UCS on layer RØR (red): identical objects typed and scripted, with OSNAP on and off; one Ctrl+Z removes one script run';
+      });
+
+      await recordStep('APPLOAD (LISP)', 'Script Console', 'Endless drawing loop stops after 10 s, nothing changed, app keeps working', async () => {
+        await page.locator('[data-testid="script-lang-lisp"]').click();
+        // Few LISP steps per object, so the drawing grows until the clock (not the step count) stops the loop.
+        await editor.fill('(setq n 0)\n(while T (entmake \'((0 . "LINE") (10 0.0 0.0) (11 1.0 1.0))))\n');
+        const before = await doc(page);
+        const undo0 = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().undoDepth);
+        const t0 = Date.now();
+        await run();
+        await waitOut(page, /Line 2: Time limit \(10 s\) exceeded/, 90000);
+        const secs = (Date.now() - t0) / 1000;
+        assert(secs < 30, `The loop must stop at the time limit, took ${secs.toFixed(1)} s`);
+        const after = await doc(page);
+        const undo1 = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().undoDepth);
+        assert(after.entities.length === before.entities.length && undo1 === undo0, 'A stopped LISP run must leave the drawing and Undo as they were');
+        await canvasEsc();
+        await submitCli(page, 'CIRCLE');
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'CIRCLE', null, { timeout: 3000 });
+        await canvasEsc();
+        await editor.fill('(command "CIRCLE" \'(0 0) 5)\n(getenv "PATH")\n');
+        await run();
+        await waitOut(page, /Line 2: no function definition: GETENV[\s\S]*Nothing in the drawing was changed\./);
+        assert((await doc(page)).entities.length === before.entities.length, 'A LISP error must not keep the half-finished result');
+        return `Stopped after ${secs.toFixed(1)} s with "Time limit (10 s)", 0 objects added, Undo unchanged, command line answers at once; an unknown function is named on its line`;
+      });
+
       // ── ALIASEDIT ────────────────────────────────────────────────────────────────────────────
       await recordStep('ALIASEDIT', 'Ribbon Tools > Aliases', 'Validation + suggestion + override guard', async () => {
         let n = 0;

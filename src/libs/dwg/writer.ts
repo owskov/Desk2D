@@ -36,6 +36,7 @@ import {
   computeMLineOutlineSegments,
   DimensionEntity,
   effectiveLinearRotation,
+  effectiveDimLineIncrement,
   hexToClosestAci,
   layerColorAci,
   LINETYPE_DASHES,
@@ -1344,6 +1345,8 @@ export function writeDwg(doc: CadDocument): Uint8Array {
   w.patchF64(0x1a3, doc.dimStyle.scale > 0 ? doc.dimStyle.scale : 1);
   w.patchF64(0x1ab, doc.dimStyle.arrowSize > 0 ? doc.dimStyle.arrowSize : 6);
   w.patchF64(0x1b3, doc.dimStyle.extOffset >= 0 ? doc.dimStyle.extOffset : 3);
+  // $DIMDLI (between DIMEXO and DIMEXE): the value read from the file, or the spacing Desk2D stacks with
+  w.patchF64(0x1bb, doc.dimStyle.lineIncrement !== undefined && doc.dimStyle.lineIncrement >= 0 ? doc.dimStyle.lineIncrement : effectiveDimLineIncrement(doc.dimStyle));
   w.patchF64(0x1c3, doc.dimStyle.extExtend >= 0 ? doc.dimStyle.extExtend : 4);
   w.patchF64(0x1cb, doc.dimStyle.toleranceUpper ?? 0);
   w.patchF64(0x1d3, doc.dimStyle.toleranceLower ?? doc.dimStyle.toleranceUpper ?? 0);

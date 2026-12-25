@@ -77,12 +77,15 @@ import {
   divideOrMeasureEntity,
   divideOrMeasureWithBlock,
   effectiveLinearRotation,
+  baselineDimensionSpacing,
+  newLinearDimensionAxis,
   entityBBox,
   entityMatchesBox,
   entityDistanceToPoint,
   entityToPrimitives,
   LAYER_HANDLE_PREFIX,
   explodeEntity,
+  explodeInsertOneLevel,
   resolveInsertEntities,
   extendEntityAtPoint,
   extractClosedLoop,
@@ -138,7 +141,7 @@ import {
   layerMakeCurrent,
 } from '@core/index';
 import { auditAndRecoverDocument, auditDrawing, boundsOfEntities, resolveCommandName, type TableEntity } from '@core/index';
-import { lengthReadingLine, withInputUnits } from '@core/index';
+import { attributeDefaultValues, lengthReadingLine, withInputUnits } from '@core/index';
 import { UNAVAILABLE_TEXT } from '@core/commandWords';
 import { overkillScope, overkillSummary, purgeRemovedText } from '@core/commandDisplay';
 import { historyLine, historyLineCount, historyPart } from '@core/historyMessage';
@@ -207,6 +210,7 @@ import {
   type SketchDimPayload,
 } from './sketchDimCommands';
 import { annotationLayerFor, createVerbFirstPickState } from './annotatePlacement';
+import { dimLayerNote } from '@core/annotationLayer';
 import { BOLTHOLES_CMD, boltHolesPicked, startBoltHoles } from './boltHoles';
 import { findBlocksNothingPicked, tryHandleFindBlocksInput, tryStartFindBlocksCommand } from './findBlocksCommand';
 import { isLayerMergePickStep, isLayerMergeTextStep, tryHandleLayerMergeInput, tryHandleLayerMergePoint, tryStartLayerMergeCommand } from './layerMergeCommand';
@@ -403,9 +407,13 @@ export function syncCommandStateWithDoc(
   if (!state || state.name !== 'LINE' || !state.lineSegmentIds || state.lineSegmentIds.length === 0) {
     return state;
   }
+  // Look up only this command's own segments, newest first: they sit at the end of the list, so a long script of
+  // LINE commands no longer scans the whole drawing after every input (gns-scripts-01).
+  const wanted = new Set(state.lineSegmentIds);
   const lineById = new Map<string, LineEntity>();
-  for (const e of doc.entities) {
-    if (e.type === 'line') lineById.set(e.id, e);
+  for (let k = doc.entities.length - 1; k >= 0 && lineById.size < wanted.size; k--) {
+    const e = doc.entities[k];
+    if (e.type === 'line' && wanted.has(e.id)) lineById.set(e.id, e);
   }
   let changed = false;
   const nextPoints = state.points.slice();
@@ -2114,6 +2122,7 @@ export function startCommand(
             points: [anchor, lastDim.textPos, lastDim.p1, lastDim.p2],
             mode: 'aligned:aligned',
             numbers: [1, sideSign],
+            entityIds: [lastDim.id], // the base dimension: its style gives the spacing (DIMDLI × DIMSCALE)
             basePoint: anchor,
             prompt: `${name} Specify next extension line origin (Esc to finish):`,
             options: [],
@@ -2138,6 +2147,7 @@ export function startCommand(
           points: [anchor, lastDim.textPos, lastDim.p1, lastDim.p2],
           mode: `linear:${effectiveDir}`,
           numbers: [1, sideSign, rot], // [stacking index, outward sign, rotation radians]
+          entityIds: [lastDim.id], // the base dimension: its style gives the spacing (DIMDLI × DIMSCALE)
           basePoint: anchor,
           prompt: `${name} Specify next extension line origin (Esc to finish):`,
           options: [],
@@ -2233,8 +2243,9 @@ export function startCommand(
       }
       const removeIds = new Set<string>();
       const added: CadEntity[] = [];
+      const nested = { kept: 0, skewed: 0, clipped: 0 };
       for (const e of selEntities) {
-        const res = explodeEntity(e, doc);
+        const res = explodeOneLevel(e, doc, nested);
         if (res && res.length > 0) {
           removeIds.add(e.id);
           added.push(...res);
@@ -2252,7 +2263,7 @@ export function startCommand(
           }),
         pushUndo: true,
         selection: new Set(added.filter((e) => isEntityVisible(e, doc)).map((e) => e.id)),
-        logs: [`EXPLODE: Exploded ${removeIds.size} object(s) into ${added.length} entities.`],
+        logs: [`EXPLODE: Exploded ${removeIds.size} object(s) into ${added.length} entities.`, ...nestedBlockNotes(nested)],
       };
     }
 
@@ -3116,6 +3127,45 @@ function boundaryGapHint(doc: CadDocument, click: Point2D, leaks: readonly Point
 /**
  * Handle a canvas click at `worldPt` (already snapped!) during an active command.
  */
+/**
+ * DIMLINEAR asks where the dimension line goes and offers the measurement axis (AutoCAD's Horizontal / Vertical /
+ * Rotated, along the current UCS). DIMALIGNED keeps its plain step.
+ */
+function dimLineLocationStep(name: string): Pick<ActiveCommandState, 'prompt' | 'options' | 'mode' | 'numbers'> {
+  if (name !== 'DIMLINEAR') return { prompt: `${name} Specify dimension line location:`, options: [] };
+  return {
+    prompt: 'DIMLINEAR Specify dimension line location or [Horizontal/Vertical/Rotated]:',
+    options: [
+      { label: 'Horizontal', labelDa: 'Vandret', keyword: 'H' },
+      { label: 'Vertical', labelDa: 'Lodret', keyword: 'V' },
+      { label: 'Rotated', labelDa: 'Drejet', keyword: 'R' },
+    ],
+    mode: undefined,
+    numbers: undefined,
+  };
+}
+
+/**
+ * Direction fields of the linear dimension a DIMLINEAR / DIMALIGNED step makes at `textPos`: along the current UCS,
+ * or the axis or angle chosen with H / V / Rotated (state.mode H, V or R with the angle in numbers[0]). The command
+ * and its preview use the same fields, so the ghost is the dimension the click makes.
+ */
+function linearDimAxis(state: ActiveCommandState, doc: CadDocument, textPos: Point2D): Pick<DimensionEntity, 'linearDir' | 'rotation'> {
+  if (state.name !== 'DIMLINEAR') return { linearDir: 'auto' };
+  const angle = state.numbers?.[0];
+  const choice: { axis: 'H' | 'V' } | { angle: number } | undefined =
+    state.mode === 'H' ? { axis: 'H' } : state.mode === 'V' ? { axis: 'V' }
+      : state.mode === 'R' && angle !== undefined && Number.isFinite(angle) ? { angle } : undefined;
+  return newLinearDimensionAxis(state.points[0], state.points[1], textPos, doc.ucs?.rotation ?? 0, choice);
+}
+
+/** The base dimension of a DIMBASELINE / DIMCONTINUE run (its first entity id), if it is still in the drawing. */
+function baselineBaseDim(state: ActiveCommandState, doc: CadDocument): DimensionEntity | undefined {
+  const id = state.entityIds?.[0];
+  const hit = id ? doc.entities.find((e) => e.id === id) : undefined;
+  return hit?.type === 'dimension' ? hit : undefined;
+}
+
 /** AutoCAD DIMORDINATE measures from the current UCS: keep its origin and X axis angle on the new dimension. */
 function ordinateUcsFrame(doc: CadDocument): Pick<DimensionEntity, 'ordinateOrigin' | 'ordinateRotation'> {
   const ucs = doc.ucs;
@@ -3149,8 +3199,41 @@ function polygonFromTypedRadius(center: Point2D, sides: number, radius: number, 
   return regularPolygonVertices(center, n, radius, start, circumscribed);
 }
 
-/** The history line when a new dimension or leader does not go on the current layer. */
-export const DIM_LAYER_NOTE = '{cmd}: Placed on layer "{layer}", where this drawing keeps its dimensions (current layer: "{current}").';
+/**
+ * EXPLODE opens one level of a block (explode-et-niveau-01): nested blocks stay blocks. Other objects explode as
+ * before. Counts what happened to the nested blocks for the history.
+ */
+function explodeOneLevel(e: CadEntity, doc: CadDocument, nested: { kept: number; skewed: number; clipped: number }): CadEntity[] | null {
+  if (e.type !== 'insert') return explodeEntity(e, doc);
+  const res = explodeInsertOneLevel(e, doc);
+  nested.kept += res.keptBlocks;
+  nested.skewed += res.skewedBlocks;
+  nested.clipped += res.clippedBlocks;
+  return res.entities;
+}
+
+/** History lines saying how many nested blocks stayed blocks and which were broken up, and why. */
+function nestedBlockNotes(nested: { kept: number; skewed: number; clipped: number }): string[] {
+  const out: string[] = [];
+  if (nested.kept > 0) {
+    out.push(historyLineCount(nested.kept,
+      'EXPLODE: 1 nested block stays a block. Run EXPLODE on it to break it up further.',
+      'EXPLODE: {count} nested blocks stay blocks. Run EXPLODE on them to break them up further.'));
+  }
+  if (nested.skewed > 0) {
+    out.push(historyLineCount(nested.skewed,
+      'EXPLODE: 1 nested block was broken up completely: with different X and Y scales and a rotation it cannot stay a block.',
+      'EXPLODE: {count} nested blocks were broken up completely: with different X and Y scales and a rotation they cannot stay blocks.'));
+  }
+  if (nested.clipped > 0) {
+    out.push(historyLineCount(nested.clipped,
+      'EXPLODE: 1 nested block was broken up completely, because the clipping boundary cuts it.',
+      'EXPLODE: {count} nested blocks were broken up completely, because the clipping boundary cuts them.'));
+  }
+  return out;
+}
+
+export { DIM_LAYER_NOTE } from '@core/annotationLayer';
 
 /**
  * New dimensions and leaders go where the drawing already keeps its dimensions (a received drawing's own dimension
@@ -3158,11 +3241,7 @@ export const DIM_LAYER_NOTE = '{cmd}: Placed on layer "{layer}", where this draw
  */
 function newDimLayer(doc: CadDocument, cmd: string): { layer: string; note: string[] } {
   const layer = annotationLayerFor(doc, 'dim');
-  return {
-    layer,
-    note: layer.toLowerCase() === doc.currentLayer.toLowerCase()
-      ? [] : [historyLine(DIM_LAYER_NOTE, { cmd, layer, current: doc.currentLayer })],
-  };
+  return { layer, note: dimLayerNote(doc, cmd, layer) };
 }
 
 export function handleCommandPoint(
@@ -3262,10 +3341,7 @@ function handleCommandPointInner(
         };
       }
     }
-    const attributes =
-      blockDef.attDefs && blockDef.attDefs.length > 0
-        ? Object.fromEntries(blockDef.attDefs.map((a) => [a.tag, a.defaultValue]))
-        : undefined;
+    const attributes = attributeDefaultValues(blockDef.attDefs);
     // Electrical symbols get the next free reference designator (F1, S1, H1, H2 …) instead of "H?"
     const designatorPrefix = attributes && attributes.TAG?.endsWith('?') ? getDesignatorPrefix(blockDef) : null;
     const designator = designatorPrefix ? nextFreeDesignator(doc, designatorPrefix) : null;
@@ -4447,7 +4523,8 @@ function handleCommandPointInner(
     case 'EXPLODE': {
       const hit = pickEntityAt(doc, worldPt, pickTol);
       if (!hit || isEntityLocked(hit, doc)) return { nextState: state };
-      const res = explodeEntity(hit, doc);
+      const nested = { kept: 0, skewed: 0, clipped: 0 };
+      const res = explodeOneLevel(hit, doc, nested);
       if (!res) return { nextState: state, logs: ['Cannot explode this entity type.'] };
       return {
         nextState: null,
@@ -4457,7 +4534,7 @@ function handleCommandPointInner(
             entities: [...d.entities.filter((e) => e.id !== hit.id), ...res],
           }),
         pushUndo: true,
-        logs: [`Exploded into ${res.length} objects.`],
+        logs: [`Exploded into ${res.length} objects.`, ...nestedBlockNotes(nested)],
       };
     }
 
@@ -5450,7 +5527,7 @@ function handleCommandPointInner(
         return { nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: `${state.name} Specify second extension line origin:` } };
       }
       if (state.points.length === 1) {
-        return { nextState: { ...state, step: 2, points: [...state.points, worldPt], basePoint: null, prompt: `${state.name} Specify dimension line location:` } };
+        return { nextState: { ...state, step: 2, points: [...state.points, worldPt], basePoint: null, ...dimLineLocationStep(state.name) } };
       }
       const dimLayer = newDimLayer(doc, state.name);
       const rawDim: DimensionEntity = {
@@ -5461,7 +5538,7 @@ function handleCommandPointInner(
         p1: state.points[0],
         p2: state.points[1],
         textPos: worldPt,
-        linearDir: 'auto',
+        ...linearDimAxis(state, doc, worldPt),
         ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}),
       };
       const ent = bindDimensionAssociations(rawDim, doc, 1e-2);
@@ -5914,7 +5991,7 @@ function handleCommandPointInner(
       const stackIdx = state.numbers?.[0] ?? 1;
       const sideSign = state.numbers?.[1] ?? 1;
       const [modeKind, modeDir] = (state.mode ?? 'linear:horizontal').split(':');
-      const offsetStep = doc.dimStyle.textHeight * doc.dimStyle.scale * 2.4;
+      const offsetStep = baselineDimensionSpacing(baselineBaseDim(state, doc), doc);
 
       let textPos: Point2D;
       let linearDir: 'auto' | 'horizontal' | 'vertical' = 'auto';
@@ -6947,6 +7024,30 @@ function handleCommandInputInner(
 
   // Command-specific keyword / number handling (honors active 2D UCS!)
   const parsed = parseCadInput(trimmed, state.basePoint, cursorWorld, doc.ucs);
+
+  // DIMLINEAR at the dimension line step: H and V fix the axis, Rotated asks for the angle from the UCS X axis.
+  if (state.name === 'DIMLINEAR' && state.points.length === 2) {
+    if (state.mode === 'R_ANGLE' && parsed.kind !== 'point') {
+      const deg = !trimmed ? 0 : parsed.kind === 'number' ? parsed.value : NaN;
+      if (!Number.isFinite(deg)) return { nextState: state, logs: [`Invalid input "${trimmed}" for DIMLINEAR.`] };
+      const shown = Number(deg.toFixed(6));
+      return {
+        nextState: { ...state, mode: 'R', numbers: [deg * DEG2RAD], options: [], prompt: `DIMLINEAR (Angle=${shown}°) Specify dimension line location:` },
+      };
+    }
+    if (/^(H|HORIZONTAL|V|VERTICAL)$/.test(upper)) {
+      const axis = upper[0] === 'H' ? 'H' : 'V';
+      return {
+        nextState: {
+          ...state, mode: axis, numbers: undefined, options: [],
+          prompt: `DIMLINEAR (${axis === 'H' ? 'Horizontal' : 'Vertical'}) Specify dimension line location:`,
+        },
+      };
+    }
+    if (upper === 'R' || upper === 'ROTATED') {
+      return { nextState: { ...state, mode: 'R_ANGLE', numbers: undefined, options: [], prompt: 'DIMLINEAR Specify angle of dimension line <0>:' } };
+    }
+  }
 
   // ZOOM options (Extents / All / Window / Scale factor like 2x or 0.5x)
   if (state.name === 'ZOOM') {
@@ -8703,7 +8804,7 @@ export function computeCommandPreview(
           p1: state.points[0],
           p2: state.points[1],
           textPos: cursor,
-          linearDir: 'auto',
+          ...linearDimAxis(state, doc, cursor),
         });
       }
       break;
@@ -8827,7 +8928,7 @@ export function computeCommandPreview(
         const baseTextPos = state.points[1];
         const stackIdx = state.numbers?.[0] ?? 1;
         const sideSign = state.numbers?.[1] ?? 1;
-        const offsetStep = doc.dimStyle.textHeight * doc.dimStyle.scale * 2.4;
+        const offsetStep = baselineDimensionSpacing(baselineBaseDim(state, doc), doc);
         const [modeKind, modeDir] = (state.mode ?? 'linear:horizontal').split(':');
         let textPos: Point2D;
         let linearDir: 'auto' | 'horizontal' | 'vertical' = 'auto';

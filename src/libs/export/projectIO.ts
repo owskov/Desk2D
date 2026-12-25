@@ -808,6 +808,7 @@ function isValidDimStyleFields(ds: unknown, requireAll: boolean): boolean {
   if (ds.arrowSize !== undefined && (!isFiniteNum(ds.arrowSize) || ds.arrowSize < 0)) return false;
   if (ds.extOffset !== undefined && !isFiniteNum(ds.extOffset)) return false;
   if (ds.extExtend !== undefined && !isFiniteNum(ds.extExtend)) return false;
+  if (ds.lineIncrement !== undefined && (!isFiniteNum(ds.lineIncrement) || ds.lineIncrement < 0)) return false;
   if (ds.scale !== undefined && (!isFiniteNum(ds.scale) || ds.scale <= 0)) return false;
   if (ds.textColor !== undefined && !isValidColorString(ds.textColor)) return false;
   if (ds.lineColor !== undefined && !isValidColorString(ds.lineColor)) return false;

@@ -18,7 +18,7 @@ import { inspectDxfExport, summarizeDxfExportSimplifications, writeDxf, writeDxf
 import { exportMultiDocumentPdf, PdfExportOptions, summarizePdfExportSimplifications } from './multiPagePdf';
 import { exportDocumentToPdf } from './pdfExporter';
 import { deserializeProject, isLargeProject, serializeProject, serializeProjectBlob } from './projectIO';
-import { exportDocumentToSvg } from './svgExporter';
+import { exportDocumentToSvg, svgConstructionLinesNotice } from './svgExporter';
 import { exportTemplateDwt } from './templateIO';
 import { createZipArchive } from './zipPackager';
 
@@ -107,6 +107,8 @@ export function serializeDrawingForFormat(
   format: SaveAsFormat,
   customBaseName?: string,
   lang: AppLanguage = 'en',
+  /** SVG only: `cutFile` true means a file for a cutter (no page rectangle, no construction lines). */
+  options: { cutFile?: boolean } = {},
 ): SerializedDrawingFile {
   const baseName = sanitizeDrawingBaseName(customBaseName ?? doc.name, 'Drawing1');
   if (format === 'dwg') {
@@ -135,14 +137,17 @@ export function serializeDrawingForFormat(
     };
   }
   if (format === 'svg') {
-    // After NEST (packed parts tagged by nestCopy) a white page rectangle would be cut too: leave it out then.
-    const svg = exportDocumentToSvg(doc, { theme: 'light', background: !doc.entities.some((e) => e.nestCopy?.role === 'part') });
+    // After NEST (packed parts tagged by nestCopy) the SVG is a cutting file: a white page rectangle would be cut too,
+    // and so would construction lines. Leave both out then.
+    const cutFile = options.cutFile ?? doc.entities.some((e) => e.nestCopy?.role === 'part');
+    const svg = exportDocumentToSvg(doc, { theme: 'light', background: !cutFile, constructionLines: !cutFile });
+    const construction = svgConstructionLinesNotice(doc, cutFile, lang);
     return {
       fileName: `${baseName}.svg`,
       bytes: textEncoder.encode(svg),
       mimeType: 'image/svg+xml',
       format: 'svg',
-      notices: [],
+      notices: construction ? [construction] : [],
     };
   }
   if (format === 'dwt') {
@@ -217,7 +222,7 @@ export async function serializeDrawingBlobForFormat(
       notices: [],
     };
   }
-  const file = serializeDrawingForFormat(doc, format, customBaseName);
+  const file = serializeDrawingForFormat(doc, format, customBaseName, opts.lang);
   return {
     fileName: file.fileName,
     blob: new Blob([file.bytes as unknown as BlobPart], { type: file.mimeType }),
@@ -260,6 +265,38 @@ export function buildSaveAllArtifacts(
       tabIndex,
     };
   });
+}
+
+/**
+ * Save All (dwg-moenster-advarsel-01): the DWG files that lose something, for one question before anything is written
+ * (`dwgLossQuestionFiles`). `ask` leaves out the drawings that are not asked about: unchanged, or already answered.
+ */
+export function saveAllDwgLossFiles(
+  artifacts: ReadonlyArray<SaveAllArtifact>,
+  ask: (tabIndex: number) => boolean,
+): Array<{ fileName: string; notices: readonly string[]; tabIndex: number }> {
+  return artifacts
+    .filter((a) => a.format === 'dwg' && a.notices.length > 0 && ask(a.tabIndex))
+    .map((a) => ({ fileName: a.fileName, notices: a.notices, tabIndex: a.tabIndex }));
+}
+
+/** The Save All files plus a .f2d of each drawing in `tabIndexes` saved as DWG, with names unique in the save. */
+export function withSaveAllF2dCopies(
+  artifacts: ReadonlyArray<SaveAllArtifact>,
+  tabs: ReadonlyArray<BatchTabSource>,
+  tabIndexes: ReadonlySet<number>,
+): SaveAllArtifact[] {
+  const used = new Set(artifacts.map((a) => a.fileName.toLowerCase()));
+  const copies: SaveAllArtifact[] = [];
+  for (const a of artifacts) {
+    if (a.format !== 'dwg' || !tabIndexes.has(a.tabIndex)) continue;
+    const base = a.fileName.replace(/\.dwg$/i, '');
+    let fileName = `${base}.f2d`;
+    for (let i = 2; used.has(fileName.toLowerCase()); i++) fileName = `${base}_${i}.f2d`;
+    used.add(fileName.toLowerCase());
+    copies.push({ ...serializeDrawingForFormat(tabs[a.tabIndex].doc, 'f2d'), fileName, format: 'f2d', tabIndex: a.tabIndex });
+  }
+  return [...artifacts, ...copies];
 }
 
 /** Package multiple Save All artifacts into a single PKZIP archive. */

@@ -1305,7 +1305,7 @@
         "Puoi inserire un'espressione LISP su una riga, es. (setq r 10) e poi usare !r come input."
       ],
       "tips": [
-        "Se un nome comando contiene un refuso, l'errore indica il numero di riga e suggerisce il comando più vicino (CIRCEL → CIRCLE)."
+        "Se un nome comando contiene un refuso, l'errore indica il numero di riga e suggerisce il comando più vicino (CIRCEL → CIRCLE). Uno script che dura più di 10 secondi si ferma alla riga raggiunta; ciò che è già stato eseguito resta, e un solo Ctrl+Z lo annulla."
       ]
     },
     "scripts-lisp": {
@@ -1337,7 +1337,7 @@
       ],
       "tips": [
         "Esempio – numera i cerchi selezionati: (setq ss (ssget \"I\" '((0 . \"CIRCLE\")))) (setq i 0) (repeat (sslength ss) (setq pt (cdr (assoc 10 (entget (ssname ss i))))) (entmake (list '(0 . \"TEXT\") (cons 10 pt) '(40 . 8) (cons 1 (itoa (1+ i))))) (setq i (1+ i)))",
-        "Gli errori mostrano la riga dell'espressione non riuscita."
+        "Gli errori mostrano la riga dell'espressione non riuscita. Il codice che dura più di 10 secondi (per esempio un ciclo infinito) viene fermato e nel disegno non cambia nulla."
       ]
     },
     "scripts-js": {

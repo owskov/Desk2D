@@ -152,6 +152,11 @@ export interface DimStyle {
   toleranceMode?: 'none' | 'symmetrical' | 'deviation' | 'limits';
   toleranceUpper?: number;
   toleranceLower?: number;
+  /**
+   * Spacing between stacked baseline dimensions ($DIMDLI / DIMSTYLE group 43), before DIMSCALE. Missing in older
+   * drawings: DIMBASELINE then uses a spacing at which text and arrows clear the next dimension.
+   */
+  lineIncrement?: number;
   /** Linear measurement scale factor ($DIMLFAC / DXF 144, e.g. 2 for 1:2 scaled details) */
   linearFactor?: number;
   /** Measurement rounding increment ($DIMRND / DXF 45, 0 = none) */

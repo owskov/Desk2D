@@ -48,10 +48,12 @@ import {
   computeDimensionGeometry,
   ordinateMeasurement,
   computeDimensionTicks,
+  createDefaultDimStyle,
   DimensionEntity,
   DimStyle,
   documentBBox,
   effectiveLinearRotation,
+  effectiveDimLineIncrement,
   explodeEntity,
   getPdfUnderlayWorldEntities,
   getToleranceDisplayRows,
@@ -81,6 +83,7 @@ import { evaluateFieldText } from '@scripting/index';
 import { arcLengthPrimitives } from '@export/arcLengthDimension';
 import { dimensionDstyleEntries } from '@dxf/writer';
 import { WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, wireNetRoles, wireNetXdataStrings } from '@core/wireNetExchange';
+import { planArrayExchange } from '@core/arrayExchange';
 
 export interface WriteDwgR2000Options {
   /**
@@ -671,7 +674,8 @@ function isNativePrim(prim: PrimBody, e: CadEntity): boolean {
 }
 
 /** `group`: the Desk2D group id of the model-space or sheet object this was written for (grupper-lagtilstande-gem-01). */
-type Prim = PrimBody & { sty: Sty; group?: string; groupMember?: string; src?: string };
+/** `eed`: XDATA of the object itself (a wire's connection, an array's layout, …). */
+type Prim = PrimBody & { sty: Sty; group?: string; groupMember?: string; src?: string; eed?: EedBlock[] };
 
 interface EedBlock {
   app: number;
@@ -869,6 +873,11 @@ export interface DwgR2000WriteReport {
    * programs show blocks without the link to the source file.
    */
   xrefs: number;
+  /**
+   * Associative arrays kept as Desk2D XDATA on their own objects (Desk2D opens them as arrays again, other programs see
+   * the objects), and arrays written as separate objects only (dwg-moenster-advarsel-01).
+   */
+  arrays: { kept: number; lost: number };
 }
 
 /** One sentence for the user about layout viewports in an R2000 file, or '' when there were none. */
@@ -910,6 +919,7 @@ export function writeDwgR2000WithReport(doc: CadDocument, opts: WriteDwgR2000Opt
     blockMetaDropped: [...builder.blockMetaDropped],
     titleFields: titleFieldReport(doc, fileDoc, builder.sheetFieldsDropped),
     xrefs: builder.xrefs,
+    arrays: { kept: builder.arraysKept, lost: builder.arraysLost },
   };
 }
 
@@ -1045,6 +1055,9 @@ class R2000Builder {
   private pendingDimAssoc: { reactors: number[]; xdic: number } | undefined;
   private dimAssocUsed = false;
   dimensionLinksLost = 0;
+  /** Associative arrays kept as Desk2D XDATA on their objects, and those written as separate objects (dwg-moenster-advarsel-01). */
+  arraysKept = 0;
+  arraysLost = 0;
 
   constructor(doc: CadDocument, opts: WriteDwgR2000Options) {
     this.doc = doc;
@@ -1186,8 +1199,14 @@ class R2000Builder {
       this.dimstyles.push({ handle: h, name, ds });
       return h;
     };
-    addDim('Standard', doc.dimStyle);
+    // Standard keeps its own values (#176): the active style when Standard is active (the newest values), else the
+    // drawing's own Standard in any case, else the app's neutral defaults. Never the values of another active style.
     const activeName = sanitizeSymbolName(doc.dimStyle?.name || 'Standard', 'Standard');
+    const isStandard = (name: string) => name.toUpperCase() === 'STANDARD';
+    const ownStandard = isStandard(activeName)
+      ? doc.dimStyle
+      : (doc.dimStyles ?? []).find((ds) => ds?.name && isStandard(sanitizeSymbolName(ds.name, 'DIMSTYLE')));
+    addDim('Standard', ownStandard ?? { ...createDefaultDimStyle(doc.settings?.units ?? 'mm'), name: 'Standard' });
     this.H_DIMSTYLE_ACTIVE = addDim(activeName, doc.dimStyle);
     for (const ds of doc.dimStyles ?? []) {
       if (!ds?.name) continue;
@@ -1376,12 +1395,15 @@ class R2000Builder {
   private lowerAllSpaces(): void {
     const doc = this.doc;
     const roles = wireNetRoles(doc);
+    /** Model-space objects written as exactly one object of the file. */
+    const single = new Map<string, Prim>();
     for (const e of doc.entities) {
       const start = this.modelSpace.prims.length;
       this.lowerTop(this.modelSpace.prims, e);
       // A wire or pipe connection (FR-044) is kept on the wire and its number, so Desk2D can restore it on open.
       const net = roles.wires.get(e.id), label = roles.labels.get(e.id);
       const prim = this.modelSpace.prims.length === start + 1 ? this.modelSpace.prims[start] : undefined;
+      if (prim) single.set(e.id, prim);
       if (net && prim?.k === 'lwpoly') {
         const chunks = wireNetXdataStrings(net, prim.v);
         if (chunks.length) prim.eed = [eedStrings(this.H_APPID_DESK2D, [WIRE_NET_XDATA_TAG, ...chunks])];
@@ -1389,6 +1411,18 @@ class R2000Builder {
         prim.eed = [eedStrings(this.H_APPID_DESK2D, [WIRE_LABEL_XDATA_TAG, label.id])];
       }
     }
+    // Associative arrays (dwg-moenster-advarsel-01) are kept as XDATA on their own objects: one object of the file each,
+    // without other Desk2D data. Other programs see the objects; Desk2D opens the array again.
+    const plan = planArrayExchange(doc, (e) => {
+      const prim = single.get(e.id);
+      return !!prim && !prim.eed?.some((b) => b.app === this.H_APPID_DESK2D);
+    });
+    for (const [id, strings] of plan.tags) {
+      const prim = single.get(id)!;
+      prim.eed = [...(prim.eed ?? []), eedStrings(this.H_APPID_DESK2D, strings)];
+    }
+    this.arraysKept = plan.kept;
+    this.arraysLost = plan.lost;
     for (const ad of this.opts.modelSpaceAttDefs ?? []) {
       this.modelSpace.prims.push(this.attDefPrim(ad, { x: 0, y: 0 }));
     }
@@ -2500,7 +2534,9 @@ class R2000Builder {
     w.BD(ds.scale > 0 ? ds.scale : 1); // DIMSCALE
     w.BD(asz); // DIMASZ
     w.BD(ds.extOffset >= 0 ? ds.extOffset : 0.625); // DIMEXO
-    w.BD(txt * 1.5); // DIMDLI
+    // DIMDLI: the value read from the file, unchanged, or the spacing Desk2D stacks baseline dimensions with
+    const dli = ds.lineIncrement;
+    w.BD(dli !== undefined && Number.isFinite(dli) && dli >= 0 ? dli : effectiveDimLineIncrement({ ...ds, textHeight: txt, arrowSize: asz }));
     w.BD(ds.extExtend >= 0 ? ds.extExtend : 1.25); // DIMEXE
     w.BD(ds.roundOff ?? 0); // DIMRND
     w.BD(0); // DIMDLE
@@ -2937,7 +2973,7 @@ class R2000Builder {
     const sty = prim.sty;
     switch (prim.k) {
       case 'line': {
-        const ctx = this.beginEntity(T.LINE, handle, sty, entmode);
+        const ctx = this.beginEntity(T.LINE, handle, sty, entmode, prim.eed);
         const w = ctx.w;
         w.B(1); // z is zero
         w.RD(prim.p1.x);
@@ -2952,7 +2988,7 @@ class R2000Builder {
       }
       case 'circle':
       case 'arc': {
-        const ctx = this.beginEntity(prim.k === 'arc' ? T.ARC : T.CIRCLE, handle, sty, entmode);
+        const ctx = this.beginEntity(prim.k === 'arc' ? T.ARC : T.CIRCLE, handle, sty, entmode, prim.eed);
         const w = ctx.w;
         w.P3BD(prim.c.x, prim.c.y, 0);
         w.BD(prim.r);
@@ -2967,7 +3003,7 @@ class R2000Builder {
         return;
       }
       case 'point': {
-        const ctx = this.beginEntity(T.POINT, handle, sty, entmode);
+        const ctx = this.beginEntity(T.POINT, handle, sty, entmode, prim.eed);
         const w = ctx.w;
         w.BD(prim.p.x);
         w.BD(prim.p.y);
@@ -3022,7 +3058,7 @@ class R2000Builder {
         return;
       }
       case 'mtext': {
-        const ctx = this.beginEntity(T.MTEXT, handle, sty, entmode);
+        const ctx = this.beginEntity(T.MTEXT, handle, sty, entmode, prim.eed);
         const w = ctx.w;
         w.P3BD(prim.p.x, prim.p.y, 0);
         w.P3BD(0, 0, 1); // extrusion
@@ -3043,7 +3079,7 @@ class R2000Builder {
         return;
       }
       case 'ellipse': {
-        const ctx = this.beginEntity(T.ELLIPSE, handle, sty, entmode);
+        const ctx = this.beginEntity(T.ELLIPSE, handle, sty, entmode, prim.eed);
         const w = ctx.w;
         w.P3BD(prim.c.x, prim.c.y, 0);
         w.P3BD(prim.major.x, prim.major.y, 0);
@@ -3056,7 +3092,7 @@ class R2000Builder {
         return;
       }
       case 'solid': {
-        const ctx = this.beginEntity(T.SOLID, handle, sty, entmode);
+        const ctx = this.beginEntity(T.SOLID, handle, sty, entmode, prim.eed);
         const w = ctx.w;
         w.BT(0);
         w.BD(0); // elevation

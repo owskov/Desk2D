@@ -24,6 +24,7 @@ import {
   documentBBox,
   DwgCompareResult,
   EntityGrip,
+  entityDistanceToPoint,
   entityMatchesBox,
   findStretchAffectedIds,
   getDocumentSceneIndex,
@@ -195,6 +196,11 @@ interface CadCanvasProps {
   onSketchDimValue?: (dimId: string, expression: string) => boolean | string | { message: string; blockers?: string[] };
   /** SKETCHDIM: make the dimension in the value box a driven one in parentheses (offered on a conflict). */
   onSketchDimMakeDriven?: (dimId: string) => void;
+  /**
+   * A double-click (no command, no Shift/Ctrl) on an object at `at` (world units, or sheet millimetres on a layout),
+   * `tol` in the same units: opens the edit that object already has (Properties field or ATTEDIT). `true` = handled.
+   */
+  onDoubleClickEdit?: (id: string, at: Point2D, tol: number) => boolean;
   /** Select a constraint badge from outside (e.g. the Parameters list). `nonce` re-triggers the same id. */
   constraintFocusRequest?: { id: string; nonce: number } | null;
   /** Reports the constraint selected on the canvas (badge click / Esc / delete). */
@@ -266,6 +272,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onUpdateConstraint,
   onDeleteConstraint,
   onSketchDimValue,
+  onDoubleClickEdit,
   onSketchDimMakeDriven,
   constraintFocusRequest,
   onSelectedConstraintChange,
@@ -1697,6 +1704,18 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     return pickBestEntity(doc, wp, tol)?.id ?? null;
   };
 
+  /** Like findEntityAtWorld, but where a selected object lies exactly under the picked one (two objects on top of
+   *  each other), Shift+click takes the selected one out instead of adding the other one. */
+  const findShiftPickAtWorld = (wp: Point2D, camZoom: number): string | null => {
+    const zoom = Math.max(camZoom, MIN_CAMERA_ZOOM);
+    const best = pickBestEntity(doc, wp, 8 / zoom);
+    if (!best || selectedIds.has(best.id)) return best?.id ?? null;
+    const picked = pickBestEntity(doc, wp, 8 / zoom, (ent) => selectedIds.has(ent.id));
+    const samePlace = picked &&
+      Math.abs(entityDistanceToPoint(picked, wp, doc) - entityDistanceToPoint(best, wp, doc)) <= 1 / zoom;
+    return samePlace ? picked.id : best.id;
+  };
+
   // A sketch dimension's end grip drags the geometry it measures (App onGripCommit), so that geometry must not snap
   // to itself either. Worked out once per grip and drawing, not on every mouse move.
   const sketchGripExclude = useRef<{ doc: CadDocument; entityId: string; gripId: string; ids: Set<string> } | null>(null);
@@ -2136,7 +2155,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const leftPanelField = e.button === 0 && finishSidePanelEdit(document.activeElement as HTMLElement | null);
     const selectedByLastPress = pressSelectedRef.current;
     if (e.button === 0) pressSelectedRef.current = false;
-    const liveGrip = leftPanelField ? null : activeGrip;
+    // Shift+click only changes the selection (shift-klik-fravaelg-01): it never places a grip that is live, so a live
+    // grip is dropped and the object keeps its shape.
+    const shiftPick = e.button === 0 && e.shiftKey;
+    const liveGrip = leftPanelField || shiftPick ? null : activeGrip;
     if (activeGrip && !liveGrip) {
       blockGripPress.current = null;
       setActiveGrip(null);
@@ -2233,6 +2255,19 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           trackedPoints.current = [];
           setSelectedConstraintHit(null);
           setSketchDimEdit({ dimId: gripDim.id, error: null });
+          return;
+        }
+      }
+      // An object that was already selected: the first press of a double-click on its grip made the grip live. The
+      // second press (no movement) opens the object's edit instead of finishing an unchanged grip move.
+      if (e.detail >= 2 && e.button === 0 && !e.shiftKey && !e.ctrlKey && !e.metaKey && onDoubleClickEdit && !activeCommand) {
+        const gripSp = paneWorldToScreen(liveGrip.point, targetPane);
+        if (Math.hypot(gripSp.x - sp.x, gripSp.y - sp.y) <= 6 && onDoubleClickEdit(liveGrip.entityId, wp, pickTol)) {
+          e.preventDefault();
+          blockGripPress.current = null;
+          setActiveGrip(null);
+          setSnap(null);
+          trackedPoints.current = [];
           return;
         }
       }
@@ -2422,7 +2457,28 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     // The second press of a double-click on an object the first press just selected: the object is selected, and this
     // press must not pick up its grip (a short text or a block's insertion point lies right under the cursor). Two
     // separate clicks still make a grip live on purpose.
+    // A double-click on a text, dimension, leader, table or block field opens the edit it already has (a field in
+    // Properties or ATTEDIT). Shift/Ctrl keep adding to the selection. The press never reaches the grips below.
+    // preventDefault keeps the browser from taking the focus back from that field.
+    if (e.detail >= 2 && e.button === 0 && !e.shiftKey && !e.ctrlKey && !e.metaKey && onDoubleClickEdit) {
+      const editId = findEntityAtWorld(wp, paneCam.zoom);
+      if (editId && onDoubleClickEdit(editId, wp, pickTol)) {
+        e.preventDefault();
+        return;
+      }
+    }
     if (e.detail >= 2 && selectedByLastPress) return;
+
+    // Shift+click toggles the object under the cursor and never makes a grip live (shift-klik-fravaelg-01). On a grip
+    // of a selected object that object is taken out, also where the grip lies off its outline (a circle's centre).
+    if (shiftPick) {
+      const shiftHit = findGripAtScreen(sp, targetPane)?.entityId ?? findShiftPickAtWorld(wp, paneCam.zoom);
+      if (shiftHit) {
+        pressSelectedRef.current = true;
+        selectHit(shiftHit, true);
+        return;
+      }
+    }
 
     // Check grip pick first (including Dynamic Block grips!)
     const grip = findGripAtScreen(sp, targetPane);
@@ -2491,6 +2547,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         const pl = paperSheetPlacement(size.width, size.height, layout, paperView);
         const mm = { x: (sp.x - pl.sx) / pl.pxPerMm, y: (pl.sy + pl.sheetH - sp.y) / pl.pxPerMm };
         const hit = pickPaperBlockAt(doc, mm, 6 / pl.pxPerMm);
+        // A double-click on a field of a title block on the sheet opens ATTEDIT on that field.
+        if (hit && e.detail >= 2 && !e.shiftKey && !e.ctrlKey && !e.metaKey && onDoubleClickEdit?.(hit.id, mm, 6 / pl.pxPerMm)) return;
         onSelectChange(hit ? new Set([hit.id]) : new Set());
       }
       return;
