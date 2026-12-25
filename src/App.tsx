@@ -295,6 +295,7 @@ import {
   attributeDefaultValues,
 } from '@core/index';
 import { pdfUnderlaysInDrawing } from '@core/pdfUnderlayExchange';
+import { fillLinkedImages, linkedImageNames, missingImageFiles } from '@core/imageExchange';
 import { previewGateButtonLabel, previewGateLogLine, previewGateSummary } from '@core/previewGate';
 import { doubleClickEditFor, type DoubleClickEdit } from '@core/doubleClickEdit';
 import { prepareImportedScene } from './libs/core/entityOps';
@@ -922,6 +923,26 @@ async function captureOpenedSourceFileBytes(file: File | DesktopDxf): Promise<Ca
     truncatedReason: 'File exceeds 12 MB auto-capture limit (attach manually if needed)',
     unavailableReason: 'too-large',
   };
+}
+
+/** Pictures dropped with drawings (billede-i-dxf-01): by lower-case name, and those a drawing has already taken. */
+interface BatchPictures { files: Map<string, File>; used: Set<string> }
+
+/** Show each picture file that came with the drawing in the images that link to it; marks those files as taken. */
+async function fillFromBatchPictures(doc: CadDocument, batch: BatchPictures): Promise<CadDocument> {
+  for (const name of linkedImageNames(doc)) if (batch.files.has(name)) batch.used.add(name);
+  for (const name of missingImageFiles(doc)) {
+    const picture = batch.files.get(name.toLowerCase());
+    if (!picture) continue;
+    const dataUrl = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => resolve('');
+      reader.readAsDataURL(picture);
+    });
+    if (/^data:image\//i.test(dataUrl)) doc = fillLinkedImages(doc, name, dataUrl).doc;
+  }
+  return doc;
 }
 
 function makeFreshTab(
@@ -1991,6 +2012,8 @@ export const App: React.FC = () => {
   }>({ open: false, position: null, anchorRect: null, targetTabIdx: null });
 
   const tabsRef = useRef(tabs);
+  // billede-i-dxf-01: picture files opened or dropped together with drawings, by lower-case name; and those a drawing used.
+  const batchPicturesRef = useRef<BatchPictures>({ files: new Map(), used: new Set() });
   tabsRef.current = tabs;
 
   // When a drawing tab goes away (close, close all/others, blank tab replaced by an opened file), drop the cached
@@ -5245,9 +5268,30 @@ export const App: React.FC = () => {
     [exportableDoc, currentTab, appendLogs, uiLang, confirmArrayCopy, downloadBlobWithUsage, askDxfLoss, saveF2dAfter],
   );
 
+  // billede-i-dxf-01: a picture file whose name a placeholder links to (a file's IMAGE) shows it in every such
+  // placeholder of the drawing instead of being placed as a new picture. True when it was used that way.
+  const fillLinkedPicture = useCallback((file: File): boolean => {
+    const wanted = file.name.toLowerCase();
+    if (!missingImageFiles(doc).some((n) => n.toLowerCase() === wanted)) return false;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || '');
+      if (!/^data:image\//i.test(dataUrl)) return;
+      const n = fillLinkedImages(doc, file.name, dataUrl).filled;
+      if (!n) return;
+      commitDocChange((d) => fillLinkedImages(d, file.name, dataUrl).doc, true);
+      const note = formatUi(tUi(n === 1 ? 'imageLink.found.one' : 'imageLink.found.many', uiLang), { n, file: file.name });
+      setFileNotice(note);
+      appendLogs([note]);
+    };
+    reader.readAsDataURL(file);
+    return true;
+  }, [doc, commitDocChange, appendLogs, uiLang]);
+
   const handleAttachImageFile = useCallback(
     (file: File) => {
       if (getAppUpdateState().status === 'installing') return;
+      if (fillLinkedPicture(file)) return;
       if (doc.activeSpace !== 'model') {
         const layoutName = doc.layouts.find((l) => l.id === doc.activeSpace)?.name ?? 'Paper Space';
         appendLogs([
@@ -5307,7 +5351,7 @@ export const App: React.FC = () => {
       };
       reader.readAsDataURL(file);
     },
-    [doc, commitDocChange, setSelectedIds, appendLogs],
+    [doc, commitDocChange, setSelectedIds, appendLogs, fillLinkedPicture],
   );
 
   const handleExportSvg = useCallback(
@@ -9324,6 +9368,9 @@ export const App: React.FC = () => {
           clearAllCommands();
           setFileNotice(notice);
           appendLogs([`Already open: "${file.name}". Switched to its tab.`]);
+          // Its pictures dropped with it are its own, never placed again; a placeholder shows its picture.
+          const shown = await fillFromBatchPictures(open.doc, batchPicturesRef.current);
+          if (shown !== open.doc) setTabs((prev) => prev.map((t) => (t.tabId === open.tabId ? { ...t, doc: shown } : t)));
           return;
         }
         // A DXF saved with a .dwg name is read as DXF from its contents (gns-importfejl-01), just as a DWG saved
@@ -9555,6 +9602,8 @@ export const App: React.FC = () => {
           await bindOpenedDrawing(origin, file.name, buf, lower.endsWith('.f2d'));
           opened = deserializeProject(decodeDrawingText(buf), file.name.replace(/\.f2d$/i, ''));
         }
+        // A file's IMAGE shows its picture when the picture file came with the drawing (billede-i-dxf-01).
+        opened = await fillFromBatchPictures(opened, batchPicturesRef.current);
         if (opened.settings.unsupportedSourceUnits) {
           appendLogs([`Warning: "${file.name}" — ${opened.settings.unsupportedSourceUnits.replace(' Nothing was changed.', '')} Laser Cleanup asks you to resolve the unit declaration.`]);
         }
@@ -9577,13 +9626,19 @@ export const App: React.FC = () => {
         const releasedNote = releasedWires
           ? formatUi(tUi(releasedWires === 1 ? 'wireExchange.released.one' : 'wireExchange.released.many', uiLang), { n: releasedWires, file: file.name })
           : '';
+        // A file's IMAGE whose picture file was not opened with it is a placeholder (billede-i-dxf-01): say which, and how.
+        const missingPictures = missingImageFiles(opened);
+        const picturesNote = missingPictures.length
+          ? formatUi(tUi(missingPictures.length === 1 ? 'imageLink.open.one' : 'imageLink.open.many', uiLang), { n: missingPictures.length, names: missingPictures.join(', ') })
+          : '';
         writeLogs([
           ...(dwgRecoveryWarning ? [dwgRecoveryWarning] : []),
           `Opened "${file.name}" (${drawingCounts(opened.entities.length, opened.layers.length)})${extraMsg}.`,
           ...(replacedLine ? [replacedLine] : []),
           ...(releasedNote ? [releasedNote] : []),
+          ...(picturesNote ? [picturesNote] : []),
         ], true);
-        if (releasedNote) setFileNotice(releasedNote);
+        if (releasedNote || picturesNote) setFileNotice([releasedNote, picturesNote].filter(Boolean).join(' '));
       } catch (err) {
         if (err instanceof DxfImportCancelledError) {
           appendLogs([trFmt("Opening \"{v0}\" cancelled — nothing was changed.", { v0: file.name }, uiLang)]);
@@ -11344,11 +11399,17 @@ export const App: React.FC = () => {
         }
         if (files.length > 0) {
           startNewOpenRef.current();
+          // Drawings first, then pictures: a picture a dropped drawing links to is shown in it, not placed again.
+          const isPicture = (f: File) => /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name);
+          batchPicturesRef.current = { files: new Map(files.filter(isPicture).map((f) => [f.name.toLowerCase(), f])), used: new Set() };
+          const ordered = [...files.filter((f) => !isPicture(f)), ...files.filter(isPicture)];
           void (async () => {
-            for (const file of files) {
+            for (const file of ordered) {
+              if (isPicture(file) && batchPicturesRef.current.used.has(file.name.toLowerCase())) continue;
               markDirectFile();
               await loadImportedFile(file, origins.get(file));
             }
+            batchPicturesRef.current = { files: new Map(), used: new Set() };
           })();
         }
       }}
