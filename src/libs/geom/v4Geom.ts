@@ -19,6 +19,7 @@ import {
 } from './index';
 import type { CurvePrimitive } from './types';
 import { intersectPrimitives } from './intersections';
+import { sampleBulgeLoopForFill, traceEnclosedPolyline } from './boundaryTrace';
 import { FlatBvh2D } from './flatBvh2D';
 
 /**
@@ -301,16 +302,18 @@ export function findBoundaryLeakPoints(primitives: readonly CurvePrimitive[], ga
 
 /**
  * FR-014: Bridge small boundary gaps up to `gapTolerance` (HPGAPTOL) by inserting synthetic closing segments
- * between pairs of dangling endpoints within tolerance, then tracing the minimal enclosing polygon around `seedPt`.
+ * between pairs of dangling endpoints within tolerance, then tracing the minimal enclosing curved polyline
+ * around `seedPt` in near-O(N) time while preserving true arcs.
  */
-export function traceEnclosedCycleWithGapTolerance(
+export function traceEnclosedPolylineWithGapTolerance(
   primitives: readonly CurvePrimitive[],
   seedPt: Point2D,
   gapTolerance: number,
-): Point2D[] | null {
+  precomputedLeaks?: readonly Point2D[],
+): { loop: PolylineVertex[] | null; leaks: Point2D[] } {
+  const leaks = precomputedLeaks ? [...precomputedLeaks] : findBoundaryLeakPoints(primitives, 1e-4);
   const bridged: CurvePrimitive[] = [...primitives];
-  if (gapTolerance > 1e-6) {
-    const leaks = findBoundaryLeakPoints(primitives, 1e-4);
+  if (gapTolerance > 1e-6 && leaks.length >= 2) {
     const used = new Set<number>();
     for (let i = 0; i < leaks.length; i++) {
       if (used.has(i)) continue;
@@ -331,131 +334,18 @@ export function traceEnclosedCycleWithGapTolerance(
       }
     }
   }
+  const traceTol = Math.max(1e-4, Math.min(1e-3, gapTolerance > 0 ? gapTolerance * 0.25 : 1e-3));
+  const loop = traceEnclosedPolyline(bridged, seedPt, traceTol);
+  return { loop, leaks };
+}
 
-  // Split all segments at mutual intersections and find planar face containing seedPt
-  const segs: Array<[Point2D, Point2D]> = [];
-  for (const p of bridged) {
-    if (p.kind === 'segment') segs.push([p.p1, p.p2]);
-    else if (p.kind === 'arc') {
-      const steps = 16;
-      const sweep = p.clockwise
-        ? -normalizeAngle(p.startAngle - p.endAngle)
-        : normalizeAngle(p.endAngle - p.startAngle);
-      for (let s = 0; s < steps; s++) {
-        const a0 = p.startAngle + (sweep * s) / steps;
-        const a1 = p.startAngle + (sweep * (s + 1)) / steps;
-        segs.push([
-          pt(p.center.x + p.radius * Math.cos(a0), p.center.y + p.radius * Math.sin(a0)),
-          pt(p.center.x + p.radius * Math.cos(a1), p.center.y + p.radius * Math.sin(a1)),
-        ]);
-      }
-    }
-  }
-  if (segs.length < 3) return null;
-
-  const snapTol = Math.max(1e-4, Math.min(gapTolerance * 0.25, 0.05));
-  const splitSegs: Array<[Point2D, Point2D]> = [];
-  for (let i = 0; i < segs.length; i++) {
-    const [a, b] = segs[i];
-    const pts: Point2D[] = [a, b];
-    const pi: CurvePrimitive = { kind: 'segment', p1: a, p2: b };
-    for (let j = 0; j < segs.length; j++) {
-      if (i === j) continue;
-      const hits = intersectPrimitives(pi, { kind: 'segment', p1: segs[j][0], p2: segs[j][1] });
-      for (const h of hits) pts.push(h);
-    }
-    const dir = sub(b, a);
-    const l2 = dir.x * dir.x + dir.y * dir.y;
-    if (l2 < 1e-12) continue;
-    pts.sort((u, v) => ((u.x - a.x) * dir.x + (u.y - a.y) * dir.y) - ((v.x - a.x) * dir.x + (v.y - a.y) * dir.y));
-    const unique: Point2D[] = [pts[0]];
-    for (let k = 1; k < pts.length; k++) {
-      if (dist(pts[k], unique[unique.length - 1]) > snapTol) unique.push(pts[k]);
-    }
-    for (let k = 0; k < unique.length - 1; k++) {
-      splitSegs.push([unique[k], unique[k + 1]]);
-    }
-  }
-
-  // Build vertex graph
-  const nodes: Point2D[] = [];
-  const findOrAddNode = (p: Point2D): number => {
-    for (let i = 0; i < nodes.length; i++) {
-      if (dist(nodes[i], p) <= snapTol) return i;
-    }
-    nodes.push({ x: p.x, y: p.y });
-    return nodes.length - 1;
-  };
-
-  interface HalfEdge {
-    from: number;
-    to: number;
-    angle: number;
-    used: boolean;
-  }
-  const adj: HalfEdge[][] = [];
-  const halfEdges: HalfEdge[] = [];
-  const edgeKeys = new Set<string>();
-  for (const [a, b] of splitSegs) {
-    const u = findOrAddNode(a);
-    const v = findOrAddNode(b);
-    if (u === v) continue;
-    while (adj.length < nodes.length) adj.push([]);
-    const k1 = `${u}:${v}`;
-    if (!edgeKeys.has(k1)) {
-      edgeKeys.add(k1);
-      const he1: HalfEdge = { from: u, to: v, angle: Math.atan2(nodes[v].y - nodes[u].y, nodes[v].x - nodes[u].x), used: false };
-      adj[u].push(he1);
-      halfEdges.push(he1);
-    }
-    const k2 = `${v}:${u}`;
-    if (!edgeKeys.has(k2)) {
-      edgeKeys.add(k2);
-      const he2: HalfEdge = { from: v, to: u, angle: Math.atan2(nodes[u].y - nodes[v].y, nodes[u].x - nodes[v].x), used: false };
-      adj[v].push(he2);
-      halfEdges.push(he2);
-    }
-  }
-  for (const list of adj) list.sort((a, b) => a.angle - b.angle);
-
-  let bestLoop: Point2D[] | null = null;
-  let bestArea = Infinity;
-
-  for (const startEdge of halfEdges) {
-    if (startEdge.used) continue;
-    const poly: Point2D[] = [];
-    let cur = startEdge;
-    let guard = 0;
-    let closed = false;
-    while (guard++ < halfEdges.length + 2) {
-      if (cur.used) break;
-      cur.used = true;
-      poly.push(nodes[cur.from]);
-      const list = adj[cur.to];
-      if (!list || list.length === 0) break;
-      const backAngle = Math.atan2(nodes[cur.from].y - nodes[cur.to].y, nodes[cur.from].x - nodes[cur.to].x);
-      let idx = list.findIndex((e) => e.to === cur.from);
-      if (idx < 0) {
-        idx = list.findIndex((e) => Math.abs(normalizeAngle(e.angle - backAngle)) < 1e-4);
-      }
-      if (idx < 0) break;
-      const next = list[(idx - 1 + list.length) % list.length];
-      cur = next;
-      if (cur === startEdge) {
-        closed = true;
-        break;
-      }
-    }
-    if (closed && poly.length >= 3) {
-      const area = polygonArea(poly);
-      if (area > 1e-6 && area < bestArea && pointInPolygon(seedPt, poly)) {
-        bestArea = area;
-        bestLoop = poly;
-      }
-    }
-  }
-
-  return bestLoop;
+export function traceEnclosedCycleWithGapTolerance(
+  primitives: readonly CurvePrimitive[],
+  seedPt: Point2D,
+  gapTolerance: number,
+): Point2D[] | null {
+  const { loop } = traceEnclosedPolylineWithGapTolerance(primitives, seedPt, gapTolerance);
+  return loop ? sampleBulgeLoopForFill(loop) : null;
 }
 
 /**

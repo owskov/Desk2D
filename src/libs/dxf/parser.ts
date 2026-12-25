@@ -200,7 +200,7 @@ export function parseGdtControlFrameText(raw: string): {
   const cells = firstRow.split(/%%v/i).map((c) => c.trim());
   const stripFont = (s: string) =>
     s
-      .replace(/\{\\Fgdt;([^}]*)\}/gi, '$1')
+      .replace(/\{\\Fgdt(?:\.shx)?(?:[^;]*);([^}]*)\}/gi, '$1')
       .replace(/\{\\f[^;]*;([^}]*)\}/gi, '$1')
       .replace(/[{}]/g, '')
       .trim();
@@ -208,7 +208,7 @@ export function parseGdtControlFrameText(raw: string): {
   // Cell 0: geometric characteristic symbol (GDT font letter or name)
   let symbol: GdtSymbol = 'position';
   const symCell = cells[0] ?? '';
-  const gdtSymMatch = /\{\\Fgdt;([a-z])\}/i.exec(symCell);
+  const gdtSymMatch = /\{\\Fgdt(?:\.shx)?(?:[^;]*);([a-z])\}/i.exec(symCell);
   if (gdtSymMatch && GDT_CHAR_TO_SYMBOL[gdtSymMatch[1].toLowerCase()]) {
     symbol = GDT_CHAR_TO_SYMBOL[gdtSymMatch[1].toLowerCase()];
   } else {
@@ -232,10 +232,10 @@ export function parseGdtControlFrameText(raw: string): {
 
   // Cell 1: tolerance zone (optional diameter `{\Fgdt;n}` / `%%c` / `Ø`, numeric value, optional MMC/LMC/RFS `{\Fgdt;m/l/s}`)
   let tolRaw = cells[1] ?? '';
-  let diameterSymbol = /\{\\Fgdt;n\}|%%c|Ø|⌀/i.test(tolRaw);
-  tolRaw = tolRaw.replace(/\{\\Fgdt;n\}|%%c|Ø|⌀/gi, '');
+  let diameterSymbol = /\{\\Fgdt(?:\.shx)?(?:[^;]*);n\}|%%c|Ø|⌀/i.test(tolRaw);
+  tolRaw = tolRaw.replace(/\{\\Fgdt(?:\.shx)?(?:[^;]*);n\}|%%c|Ø|⌀/gi, '');
   let materialCondition: '' | 'M' | 'L' | 'S' = '';
-  const mcMatch = /\{\\Fgdt;([mls])\}|\(([MLS])\)|([ⓂⓁⓈ])/i.exec(tolRaw);
+  const mcMatch = /\{\\Fgdt(?:\.shx)?(?:[^;]*);([mls])\}|\(([MLS])\)|([ⓂⓁⓈ])/i.exec(tolRaw);
   if (mcMatch) {
     const mcChar = mcMatch[1] || mcMatch[2] || (mcMatch[3] === 'Ⓜ' ? 'M' : mcMatch[3] === 'Ⓛ' ? 'L' : 'S');
     materialCondition = mcChar.toUpperCase() as 'M' | 'L' | 'S';
@@ -247,7 +247,7 @@ export function parseGdtControlFrameText(raw: string): {
     if (!s) return undefined;
     const cleaned = decodeAutoCadText(
       s
-        .replace(/\{\\Fgdt;([a-z]+)\}/gi, (_, chars: string) =>
+        .replace(/\{\\Fgdt(?:\.shx)?(?:[^;]*);([a-z]+)\}/gi, (_, chars: string) =>
           Array.from(chars)
             .map((ch) => GDT_CHAR_TO_UNICODE[ch.toLowerCase()] ?? ch)
             .join(''),

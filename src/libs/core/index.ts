@@ -32,6 +32,7 @@ export * from './annotationOps';
 export * from './dimensionBreaks';
 export * from './dimensionDisplay';
 export * from './arcSymbolGlyph';
+export * from './gdtFrameText';
 export * from './instanceAutosave';
 export * from './appPreferences';
 export * from './windowTitle';

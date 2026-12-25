@@ -3,12 +3,14 @@ import {
   arcEndpoints,
   arcLength,
   arcSweepCCW,
+  arcToBulge,
   BBox,
   bboxCenter,
   bboxFromArc,
   bboxFromCircle,
   bboxFromPoints,
   bboxUnion,
+  bulgeToArc,
   closestPointOnArc,
   closestPointOnCircle,
   closestPointOnSegment,
@@ -879,15 +881,50 @@ export function extendEntityAtPoint(
     const updated = cloneEntity(target);
     updated.startAngle = ext.startAngle;
     updated.endAngle = ext.endAngle;
-    updated.clockwise = false;
+    updated.clockwise = Boolean(ext.clockwise);
     return updated;
   }
 
   if (target.type === 'polyline' && !target.closed && target.vertices.length >= 2) {
     const first = target.vertices[0];
-    const last = target.vertices[target.vertices.length - 1];
+    const lastIdx = target.vertices.length - 1;
+    const last = target.vertices[lastIdx];
     const extendStart = dist(clickPoint, first) < dist(clickPoint, last);
-    const segP1 = extendStart ? target.vertices[1] : target.vertices[target.vertices.length - 2];
+    const segBulge = extendStart ? (first.bulge ?? 0) : (target.vertices[lastIdx - 1].bulge ?? 0);
+    if (Math.abs(segBulge) > 1e-7) {
+      const arcStart = extendStart ? first : target.vertices[lastIdx - 1];
+      const arcEnd = extendStart ? target.vertices[1] : last;
+      const arc = bulgeToArc(arcStart, arcEnd, segBulge);
+      if (!arc) return null;
+      const prim = {
+        kind: 'arc' as const,
+        center: arc.center,
+        radius: arc.radius,
+        startAngle: arc.startAngle,
+        endAngle: arc.endAngle,
+        clockwise: arc.clockwise,
+      };
+      const angles: number[] = [];
+      for (const bp of boundaryPrims) {
+        for (const h of intersectPrimitives(prim, bp, true)) {
+          angles.push(angleBetweenPoints(arc.center, h));
+        }
+      }
+      const ext = extendArcByAngles(arc, extendStart, angles);
+      if (!ext) return null;
+      const newBulge = arcToBulge(ext.startAngle, ext.endAngle, Boolean(ext.clockwise));
+      if (!Number.isFinite(newBulge)) return null;
+      const newPt = polarPoint(ext.center, ext.radius, extendStart ? ext.startAngle : ext.endAngle);
+      const updated = cloneEntity(target);
+      if (extendStart) {
+        updated.vertices[0] = { ...updated.vertices[0], x: newPt.x, y: newPt.y, bulge: newBulge };
+      } else {
+        updated.vertices[lastIdx - 1] = { ...updated.vertices[lastIdx - 1], bulge: newBulge };
+        updated.vertices[lastIdx] = { ...updated.vertices[lastIdx], x: newPt.x, y: newPt.y };
+      }
+      return updated;
+    }
+    const segP1 = extendStart ? target.vertices[1] : target.vertices[lastIdx - 1];
     const segP2 = extendStart ? first : last;
     const prim = { kind: 'segment' as const, p1: segP1, p2: segP2 };
     const params: number[] = [];
@@ -902,8 +939,7 @@ export function extendEntityAtPoint(
     if (extendStart) {
       updated.vertices[0] = { ...updated.vertices[0], x: ext.p2.x, y: ext.p2.y };
     } else {
-      const li = updated.vertices.length - 1;
-      updated.vertices[li] = { ...updated.vertices[li], x: ext.p2.x, y: ext.p2.y };
+      updated.vertices[lastIdx] = { ...updated.vertices[lastIdx], x: ext.p2.x, y: ext.p2.y };
     }
     return updated;
   }
