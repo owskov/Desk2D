@@ -135,6 +135,9 @@ import {
   overkillDocument,
   ParametricConstraint,
   parseCadInput,
+  ucsRotation,
+  ucsRotationDeg,
+  type UcsState,
   peditAdvanced,
   pickBestEntity,
   pruneInvalidatedCurveEndpointConstraints,
@@ -275,6 +278,7 @@ import { findBlocksNothingPicked, tryHandleFindBlocksInput, tryStartFindBlocksCo
 import { isLayerMergePickStep, isLayerMergeTextStep, tryHandleLayerMergeInput, tryHandleLayerMergePoint, tryStartLayerMergeCommand } from './layerMergeCommand';
 import { isXrefLayerPickStep, tryHandleXrefLayerPickInput, tryHandleXrefLayerPickPoint, tryStartXrefLayerPick } from './xrefLayerCommands';
 import { isRenameTextStep, tryHandleRenameInput, tryStartRenameCommand } from './renameCommand';
+import { tryHandlePointStyleInput, tryStartPointStyleCommand } from './pointStyleCommand';
 import {
   tryHandleV5CommandInput,
   tryHandleV5CommandPoint,
@@ -1205,6 +1209,10 @@ export function isCommandTextStep(state: ActiveCommandState | null, typed = ''):
   if (!state) return false;
   if (state.blockXref?.kind === 'attdef' && state.mode === 'NEXT_TAG' && typed.includes('=')) return true;
   if (state.name === 'TEXT' && state.step === 1) return true;
+  // At the TEXT height and rotation questions, words typed instead of a number are the text, spaces included.
+  if (state.name === 'TEXT' && (state.step === TEXT_HEIGHT_STEP || state.step === TEXT_ROTATION_STEP)) {
+    return typed.trim() !== '' && parseCadInput(typed.trim()).kind === 'keyword';
+  }
   if (state.name === 'GOTOURL' || state.mode === 'TEXT') return true;
   // Room names may hold spaces ("Living Room"): the NAME prompt is always free text;
   // WIDTH also allows a space before a unit ("1200 mm") once the user has started typing.
@@ -2178,6 +2186,8 @@ function startCommandInner(
   if (findBlocksStart) return findBlocksStart;
   const layerMergeStart = tryStartLayerMergeCommand(name, doc, selectedIds);
   if (layerMergeStart) return layerMergeStart;
+  const pointStyleStart = tryStartPointStyleCommand(name, doc);
+  if (pointStyleStart) return pointStyleStart;
   const xrefLayerPick = tryStartXrefLayerPick(name, doc, selectedIds);
   if (xrefLayerPick) return xrefLayerPick;
   const renameStart = tryStartRenameCommand(name, doc, selectedIds);
@@ -2520,9 +2530,12 @@ function startCommandInner(
         nextState: {
           name: 'UCS',
           step: 0,
-          prompt: 'UCS Specify new origin point or [World/Angle]:',
+          prompt: 'UCS Specify new origin point or [World/Previous/Origin/Z/Angle]:',
           options: [
             { label: 'World (Reset)', keyword: 'W' },
+            { label: 'Previous', keyword: 'P' },
+            { label: 'Origin', keyword: 'O' },
+            { label: 'Rotate about Z', keyword: 'Z' },
             { label: 'Angle', keyword: 'A' },
           ],
           points: [],
@@ -3169,7 +3182,7 @@ function startCommandInner(
           loops: selLoops,
           pattern: doc.settings.hatchPattern,
           scale: doc.settings.hatchScale,
-          angle: doc.settings.hatchAngle,
+          angle: doc.settings.hatchAngle + ucsRotationDeg(doc.ucs),
           ...(hasAnyAssoc ? { associativeIds: assocIds } : {}),
           ...(exactLoops ? { exactLoops } : {}),
         };
@@ -3588,6 +3601,7 @@ export function cursorValueKind(state: ActiveCommandState | null | undefined): C
   if (!state || state.pointModifier) return null;
   if (state.name === 'SCALE' && state.step === 1 && !state.mode && state.points.length === 1) return 'factor';
   if (state.name === 'RECTANG' && state.mode === 'WAIT_R') return 'angle';
+  if (state.name === 'TEXT' && state.step === TEXT_ROTATION_STEP) return 'angle';
   if (state.name === 'MLINE' && state.mode === 'WAIT_W') return 'width';
   if (state.name === 'SLOT' && (state.mode === 'WAIT_W' || state.mode === 'WAIT_W_ARC')) return 'width';
   if (state.name === 'SPIRAL' && state.mode === 'TURNS') return 'count';
@@ -3906,13 +3920,82 @@ function polygonFromRadiusPoint(center: Point2D, sides: number, pick: Point2D, c
  * POLYGON with a typed radius (gns-tegn-01): the bottom edge is horizontal (as in AutoCAD), so 4 sides give an
  * upright square, not a diamond. The first corner is the lowest angle from 0°, so 6 sides keep their corner at 0°.
  */
-function polygonFromTypedRadius(center: Point2D, sides: number, radius: number, circumscribed: boolean): Point2D[] {
+/** Set the UCS and remember the one it replaces for UCS Previous (at most 10, as in AutoCAD LT). */
+function withUcs(d: CadDocument, next: UcsState): CadDocument {
+  const prev = d.ucs ?? { origin: { x: 0, y: 0 }, rotation: 0 };
+  return { ...d, ucs: next, ucsPrevious: [...(d.ucsPrevious ?? []), prev].slice(-10) };
+}
+
+const UCS_3D_OPTIONS = new Set(['X', 'Y', 'ZA', 'ZAXIS', 'OB', 'OBJECT', 'F', 'FACE', 'V', 'VIEW', 'NA', 'NAMED', 'E', 'ENTITY',
+  '3', '3POINT', 'S', 'SAVE', 'R', 'RESTORE', 'D', 'DEL', 'DELETE', '?', 'M', 'MOVE', 'G', 'GRID', 'N', 'NEW', 'APPLY']);
+
+/**
+ * UCS World / Previous / Origin / Z (tekst-i-drejet-ucs-01), typed as in AutoCAD LT. Z turns the current UCS by the
+ * angle (Enter = 90°); Angle keeps setting the angle from the world X axis. 3D and named-UCS options get a clear
+ * answer instead of "Invalid input".
+ */
+function tryHandleUcsOption(state: ActiveCommandState, upper: string, parsed: ReturnType<typeof parseCadInput>, doc: CadDocument): CommandActionResult | null {
+  const prec = doc.settings.precision;
+  if (state.mode === 'ZROT') {
+    const by = parsed.kind === 'number' ? parsed.value : parsed.kind === 'empty' ? 90 : null;
+    if (by === null) return null;
+    const rotDeg = (doc.ucs?.rotation ?? 0) * RAD2DEG + by;
+    const shown = Number((((rotDeg % 360) + 360) % 360).toFixed(6));
+    return {
+      nextState: null,
+      docPatch: (d) => withUcs(d, { ...d.ucs, rotation: ((d.ucs?.rotation ?? 0) + by * DEG2RAD) }),
+      logs: [`UCS rotated to ${shown}°.`],
+    };
+  }
+  if (state.mode === 'ORIGIN' && parsed.kind === 'empty') {
+    return { nextState: null, docPatch: (d) => withUcs(d, { origin: { x: 0, y: 0 }, rotation: d.ucs?.rotation ?? 0 }), logs: [`UCS origin moved to (${(0).toFixed(prec)}, ${(0).toFixed(prec)}).`] };
+  }
+  if (state.mode || state.points.length > 0) return null;
+  if (upper === 'W' || upper === 'WORLD') {
+    return { nextState: null, docPatch: (d) => withUcs(d, { origin: { x: 0, y: 0 }, rotation: 0 }), logs: ['UCS reset to World (0, 0, 0°).'] };
+  }
+  if (upper === 'A' || upper === 'ANGLE') {
+    return { nextState: { ...state, mode: 'ANG', prompt: 'UCS Enter Z-axis rotation angle in degrees:', options: [] } };
+  }
+  if (upper === 'Z') {
+    return { nextState: { ...state, mode: 'ZROT', prompt: 'UCS Specify rotation angle about Z axis <90>:', options: [] } };
+  }
+  if (upper === 'O' || upper === 'ORIGIN') {
+    return { nextState: { ...state, mode: 'ORIGIN', prompt: 'UCS Specify new origin point <0,0>:', options: [] } };
+  }
+  if (upper === 'P' || upper === 'PREVIOUS') {
+    const stack = doc.ucsPrevious ?? [];
+    const prev = stack[stack.length - 1];
+    if (!prev) return { nextState: null, logs: ['UCS: There is no previous UCS.'] };
+    return {
+      nextState: null,
+      docPatch: (d) => ({ ...d, ucs: { origin: { ...prev.origin }, rotation: prev.rotation }, ucsPrevious: (d.ucsPrevious ?? []).slice(0, -1) }),
+      logs: [`UCS set to origin (${prev.origin.x.toFixed(prec)}, ${prev.origin.y.toFixed(prec)}), rotation ${(prev.rotation * RAD2DEG).toFixed(1)}°.`],
+    };
+  }
+  if (UCS_3D_OPTIONS.has(upper)) {
+    return {
+      nextState: state,
+      logs: [`UCS: "${upper}" is not available, because Desk2D draws in 2D. Use Z (turn), O (origin), P (previous), W (world) or A (angle), or click a new origin.`],
+    };
+  }
+  return null;
+}
+
+/** XLINE Hor / Ver / Ang: along the UCS axes, the typed angle from the UCS X axis (tekst-i-drejet-ucs-01). */
+function xlineModeAngle(mode: string, angDeg: number | undefined, doc: CadDocument): number {
+  const local = mode === 'H' ? 0 : mode === 'V' ? Math.PI * 0.5 : (angDeg ?? 45) * DEG2RAD;
+  return local + ucsRotation(doc.ucs);
+}
+
+function polygonFromTypedRadius(center: Point2D, sides: number, radius: number, circumscribed: boolean, ucsRot = 0): Point2D[] {
   const n = Math.max(3, Math.round(sides));
   const step = (Math.PI * 2) / n;
   const bottomEdgeStart = -Math.PI / 2 - Math.PI / n;
   const wrapped = ((bottomEdgeStart % step) + step) % step;
   const start = wrapped < 1e-12 || step - wrapped < 1e-12 ? 0 : wrapped;
-  return regularPolygonVertices(center, n, radius, start, circumscribed);
+  // In a rotated UCS the bottom edge lies along the UCS X axis (tekst-i-drejet-ucs-01).
+  return regularPolygonVertices(center, n, radius, ucsRot === 0 ? start : start + ucsRot, circumscribed);
 }
 
 /**
@@ -4473,7 +4556,7 @@ function handleCommandPointInner(
     // different symbol, rotation or scale, and unsnapped clicks, stay possible.
     if (pointMeta?.endSnap?.kind) {
       const dupTol = Math.max(1e-9, pickTol * 1e-3);
-      const rotRad = rotDeg * DEG2RAD;
+      const rotRad = rotDeg * DEG2RAD + ucsRotation(doc.ucs);
       const same = (e: CadEntity) =>
         e.type === 'insert' &&
         e.blockName === blockName &&
@@ -4503,7 +4586,8 @@ function handleCommandPointInner(
       position: { x: worldPt.x, y: worldPt.y },
       scaleX: sx,
       scaleY: sy,
-      rotation: rotDeg * DEG2RAD,
+      // The rotation shown and typed is from the UCS X axis (tekst-i-drejet-ucs-01).
+      rotation: rotDeg * DEG2RAD + ucsRotation(doc.ucs),
       ...(attributes ? { attributes } : {}),
     };
     const placedCount = (state.step ?? 0) + 1;
@@ -5393,10 +5477,11 @@ function handleCommandPointInner(
           },
         };
       }
+      // The sides follow the UCS axes; a typed Rotation is from the UCS X axis (tekst-i-drejet-ucs-01).
       const built = buildRectangFromCorners(state.points[0], worldPt, {
         chamfer,
         fillet,
-        rotationDeg: rotDeg,
+        rotationDeg: rotDeg + ucsRotationDeg(doc.ucs),
       });
       if (!built) {
         return { nextState: state, logs: ['RECTANG: Width and height must be greater than 0.'] };
@@ -5541,7 +5626,7 @@ function handleCommandPointInner(
     case 'XLINE': {
       const mode = state.mode ?? '2P';
       if (mode === 'H' || mode === 'V' || mode === 'A') {
-        const angRad = mode === 'H' ? 0 : mode === 'V' ? Math.PI * 0.5 : (state.numbers?.[0] ?? 45) * DEG2RAD;
+        const angRad = xlineModeAngle(mode, state.numbers?.[0], doc);
         const ent: CadEntity = { ...base(), type: 'xline', origin: worldPt, dir: { x: Math.cos(angRad), y: Math.sin(angRad) } };
         return {
           nextState: state,
@@ -5654,7 +5739,7 @@ function handleCommandPointInner(
         loops,
         pattern: doc.settings.hatchPattern,
         scale: doc.settings.hatchScale,
-        angle: doc.settings.hatchAngle,
+        angle: doc.settings.hatchAngle + ucsRotationDeg(doc.ucs),
         islandMode,
         ...(customPatName ? { customPatternName: customPatName } : {}),
         ...(hasAnyAssoc ? { associativeIds: assocIds } : {}),
@@ -6913,18 +6998,11 @@ function handleCommandPointInner(
 
     // ---- ANNOTATE ----
     case 'TEXT': {
-      if (state.step === 0) {
-        return {
-          nextState: {
-            ...state,
-            step: 1,
-            points: [worldPt],
-            basePoint: null,
-            prompt: 'TEXT Type text string in command line and press Enter:',
-            options: [],
-          },
-          expectText: true,
-        };
+      if (state.step === 0) return textAfterStartPoint({ ...state, points: [worldPt] }, doc);
+      // A second point gives the height as its distance, or the rotation as its direction from the start point.
+      if (state.step === TEXT_HEIGHT_STEP) return textHeightGiven(state, dist(state.points[0], worldPt), doc);
+      if (state.step === TEXT_ROTATION_STEP && dist(state.points[0], worldPt) > 1e-9) {
+        return textRotationGiven(state, (angleBetweenPoints(state.points[0], worldPt) - ucsRotation(doc.ucs)) * RAD2DEG);
       }
       return { nextState: state };
     }
@@ -7192,6 +7270,14 @@ function handleCommandPointInner(
     }
 
     case 'UCS': {
+      // UCS Origin: a new origin, the axes stay (as in AutoCAD LT).
+      if (state.mode === 'ORIGIN') {
+        return {
+          nextState: null,
+          docPatch: (d) => withUcs(d, { origin: { x: worldPt.x, y: worldPt.y }, rotation: d.ucs?.rotation ?? 0 }),
+          logs: [`UCS origin moved to (${worldPt.x.toFixed(prec)}, ${worldPt.y.toFixed(prec)}).`],
+        };
+      }
       if (state.points.length === 0) {
         return {
           nextState: {
@@ -7207,7 +7293,7 @@ function handleCommandPointInner(
       const rot = angleBetweenPoints(state.points[0], worldPt);
       return {
         nextState: null,
-        docPatch: (d) => ({ ...d, ucs: { origin: state.points[0], rotation: rot } }),
+        docPatch: (d) => withUcs(d, { origin: state.points[0], rotation: rot }),
         logs: [`UCS set to origin (${state.points[0].x.toFixed(prec)}, ${state.points[0].y.toFixed(prec)}), rotation ${(rot * RAD2DEG).toFixed(1)}°.`],
       };
     }
@@ -7580,6 +7666,84 @@ function handleCommandPointInner(
 }
 
 /**
+ * TEXT asks for the height and then the rotation after the start point, as in AutoCAD LT (tekst-hoejde-foerst,
+ * tekst-i-drejet-ucs-01). Enter keeps each suggestion: the current text height and 0°, measured from the UCS X axis.
+ * A text style with a fixed height skips the height. Text typed at either question is the text at once, with the
+ * suggestions, so `TEXT pt text` (scripts and old habits) still works.
+ */
+export const TEXT_HEIGHT_STEP = 2;
+export const TEXT_ROTATION_STEP = 3;
+
+function textEntryStep(state: ActiveCommandState): CommandActionResult {
+  return {
+    nextState: { ...state, step: 1, mode: undefined, basePoint: null, prompt: 'TEXT Type text string in command line and press Enter:', options: [] },
+    expectText: true,
+  };
+}
+
+function textRotationStep(state: ActiveCommandState): CommandActionResult {
+  return {
+    nextState: {
+      ...state,
+      step: TEXT_ROTATION_STEP,
+      mode: undefined,
+      basePoint: state.points[0] ?? null,
+      prompt: `TEXT Specify rotation angle of text <${Number((state.numbers?.[1] ?? 0).toFixed(6))}>:`,
+      options: [],
+    },
+  };
+}
+
+function textAfterStartPoint(state: ActiveCommandState, doc: CadDocument): CommandActionResult {
+  const styleName = doc.currentTextStyle;
+  const fixedHeight = styleName ? doc.textStyles?.find((s) => s.name === styleName)?.height : undefined;
+  if (fixedHeight && fixedHeight > 0) return textRotationStep(state);
+  const h = state.numbers?.[0] ?? (doc.settings.textHeight || 12);
+  return {
+    nextState: {
+      ...state,
+      step: TEXT_HEIGHT_STEP,
+      mode: undefined,
+      basePoint: state.points[0] ?? null,
+      prompt: `TEXT Specify height <${Number(h.toFixed(6))}>:`,
+      options: [],
+    },
+  };
+}
+
+function textHeightGiven(state: ActiveCommandState, height: number, doc: CadDocument): CommandActionResult {
+  if (!(height > 0) || !Number.isFinite(height)) return { nextState: state, logs: ['TEXT: The height must be greater than 0.'] };
+  const next = textRotationStep({ ...state, numbers: [height, state.numbers?.[1] ?? 0] });
+  return { ...next, docPatch: (d) => ({ ...d, settings: { ...d.settings, textHeight: height } }) };
+}
+
+function textRotationGiven(state: ActiveCommandState, rotDeg: number): CommandActionResult {
+  const rot = Number.isFinite(rotDeg) ? rotDeg : 0;
+  return textEntryStep({ ...state, numbers: [state.numbers?.[0] ?? 12, rot] });
+}
+
+/** Input at the TEXT height or rotation question. */
+function handleTextSizeInput(state: ActiveCommandState, trimmed: string, doc: CadDocument, cursorWorld: Point2D | null): CommandActionResult {
+  const start = state.points[0];
+  const asText = () => handleCommandInput({ ...state, step: 1, mode: undefined }, trimmed, doc, cursorWorld, 5);
+  if (state.step === TEXT_HEIGHT_STEP) {
+    if (!trimmed) return textRotationStep(state);
+    const parsed = parseCadInput(trimmed, start, cursorWorld, doc.ucs);
+    if (parsed.kind === 'number') return textHeightGiven(state, parsed.value, doc);
+    if (parsed.kind === 'point' && start) return textHeightGiven(state, dist(start, parsed.point), doc);
+    return asText();
+  }
+  if (!trimmed) return textEntryStep(state);
+  const angle = parseAngleExpr(trimmed);
+  if (angle !== null) return textRotationGiven(state, angle);
+  const parsed = parseCadInput(trimmed, start, cursorWorld, doc.ucs);
+  if (parsed.kind === 'point' && start && dist(start, parsed.point) > 1e-9) {
+    return textRotationGiven(state, (angleBetweenPoints(start, parsed.point) - ucsRotation(doc.ucs)) * RAD2DEG);
+  }
+  return asText();
+}
+
+/**
  * Handle typed text / numbers / coordinates / keywords / Enter inside an active command.
  */
 const ZOOM_OBJECT_PROMPT = 'ZOOM Select objects to zoom to, then press Enter:';
@@ -7742,6 +7906,8 @@ function handleCommandInputInner(
   if (findBlocksIn) return findBlocksIn;
   const layerMergeIn = tryHandleLayerMergeInput(state, rawInput, doc);
   if (layerMergeIn) return layerMergeIn;
+  const pointStyleIn = tryHandlePointStyleInput(state, rawInput);
+  if (pointStyleIn) return pointStyleIn;
   const xrefLayerIn = tryHandleXrefLayerPickInput(state, rawInput);
   if (xrefLayerIn) return xrefLayerIn;
   const renameIn = tryHandleRenameInput(state, rawInput, doc);
@@ -7778,6 +7944,11 @@ function handleCommandInputInner(
   const base = () => makeBaseProps(doc);
   const prec = doc.settings.precision;
 
+  // TEXT height and rotation after the start point (Enter keeps the suggestion; typed text is the text at once)
+  if (state.name === 'TEXT' && (state.step === TEXT_HEIGHT_STEP || state.step === TEXT_ROTATION_STEP)) {
+    return handleTextSizeInput(state, trimmed, doc, cursorWorld);
+  }
+
   // Special text-entry steps (TEXT content or LEADER text)
   if (state.name === 'TEXT' && state.step === 1) {
     if (!trimmed) return { nextState: null, logs: ['TEXT cancelled.'] };
@@ -7789,7 +7960,8 @@ function handleCommandInputInner(
       position: state.points[0],
       text: trimmed,
       height: (activeStyle?.height && activeStyle.height > 0 ? activeStyle.height : state.numbers?.[0]) ?? doc.settings.textHeight,
-      rotation: (state.numbers?.[1] ?? 0) * DEG2RAD,
+      // The rotation is typed from the UCS X axis (0 = along the UCS), as in AutoCAD LT (tekst-i-drejet-ucs-01).
+      rotation: (state.numbers?.[1] ?? 0) * DEG2RAD + ucsRotation(doc.ucs),
       align: state.textCentered ? 'center' : 'left',
       ...(styleName ? { styleName } : {}),
       ...(activeStyle?.fontFamily ? { fontFamily: activeStyle.fontFamily } : {}),
@@ -7821,6 +7993,8 @@ function handleCommandInputInner(
       points: state.points,
       text: trimmed || 'NOTE',
       textHeight: leaderTextH,
+      // In a rotated UCS the text runs along the UCS X axis, as in AutoCAD LT (tekst-i-drejet-ucs-01).
+      ...(ucsRotation(doc.ucs) !== 0 ? { textRotation: ucsRotation(doc.ucs) } : {}),
       arrowSize: leaderArrowSz,
     };
     return {
@@ -8594,7 +8768,7 @@ function handleCommandInputInner(
     if (state.name === 'UCS' && state.points.length === 1) {
       return {
         nextState: null,
-        docPatch: (d) => ({ ...d, ucs: { origin: state.points[0], rotation: 0 } }),
+        docPatch: (d) => withUcs(d, { origin: state.points[0], rotation: 0 }),
         logs: [`UCS origin moved to (${state.points[0].x.toFixed(prec)}, ${state.points[0].y.toFixed(prec)}).`],
       };
     }
@@ -9176,7 +9350,7 @@ function handleCommandInputInner(
     if (state.mode === 'DIM_H' && parsed.kind === 'number' && Math.abs(parsed.value) >= 1e-6) {
       const w = state.numbers?.[3] ?? 100;
       const p1 = state.points[0];
-      const rotRad = curRot * DEG2RAD;
+      const rotRad = curRot * DEG2RAD + ucsRotation(doc.ucs);
       const verts =
         curChamfer > 0 || curFillet > 0 || rotRad !== 0
           ? rectangAdvancedVertices(p1, w, parsed.value, { chamfer: curChamfer, fillet: curFillet, rotationRad: rotRad })
@@ -9324,21 +9498,17 @@ function handleCommandInputInner(
 
   // UCS options
   if (state.name === 'UCS') {
-    if (upper === 'W' || upper === 'WORLD') {
-      return { nextState: null, docPatch: (d) => ({ ...d, ucs: { origin: { x: 0, y: 0 }, rotation: 0 } }), logs: ['UCS reset to World (0, 0, 0°).'] };
-    }
-    if (upper === 'A' || upper === 'ANGLE') {
-      return { nextState: { ...state, mode: 'ANG', prompt: 'UCS Enter Z-axis rotation angle in degrees:', options: [] } };
-    }
+    const ucsUi = tryHandleUcsOption(state, upper, parsed, doc);
+    if (ucsUi) return ucsUi;
     if (state.mode === 'ANG' && parsed.kind === 'number') {
       return {
         nextState: null,
-        docPatch: (d) => ({ ...d, ucs: { ...d.ucs, rotation: parsed.value * DEG2RAD } }),
+        docPatch: (d) => withUcs(d, { ...d.ucs, rotation: parsed.value * DEG2RAD }),
         logs: [`UCS rotated to ${parsed.value}°.`],
       };
     }
     if (upper === 'ZERO' && state.points.length === 1) {
-      return { nextState: null, docPatch: (d) => ({ ...d, ucs: { origin: state.points[0], rotation: 0 } }), logs: ['UCS origin updated.'] };
+      return { nextState: null, docPatch: (d) => withUcs(d, { origin: state.points[0], rotation: 0 }), logs: ['UCS origin updated.'] };
     }
   }
 
@@ -9405,7 +9575,7 @@ function handleCommandInputInner(
     if (state.mode !== 'EDGE' && state.step === 1 && parsed.kind === 'number') {
       if (parsed.value <= 0) return { nextState: state, logs: ['Radius must be > 0.'] };
       const sides = state.numbers?.[0] ?? 6;
-      const verts = polygonFromTypedRadius(state.points[0], sides, parsed.value, state.mode === 'C');
+      const verts = polygonFromTypedRadius(state.points[0], sides, parsed.value, state.mode === 'C', ucsRotation(doc.ucs));
       const ent: CadEntity = { ...base(), type: 'polyline', vertices: verts, closed: true };
       return {
         nextState: null,
@@ -10311,7 +10481,7 @@ export function computeCommandPreview(
         const built = buildRectangFromCorners(state.points[0], cursor, {
           chamfer: state.numbers?.[0] ?? 0,
           fillet: state.numbers?.[1] ?? 0,
-          rotationDeg: state.numbers?.[2] ?? 0,
+          rotationDeg: (state.numbers?.[2] ?? 0) + ucsRotationDeg(doc.ucs),
         });
         if (built) {
           entities.push({ ...base(), type: 'polyline', vertices: built.vertices, closed: true });
@@ -10368,10 +10538,8 @@ export function computeCommandPreview(
       break;
 
     case 'XLINE':
-      if (state.mode === 'H') entities.push({ ...base(), type: 'xline', origin: cursor, dir: { x: 1, y: 0 } });
-      else if (state.mode === 'V') entities.push({ ...base(), type: 'xline', origin: cursor, dir: { x: 0, y: 1 } });
-      else if (state.mode === 'A') {
-        const rad = (state.numbers?.[0] ?? 45) * DEG2RAD;
+      if (state.mode === 'H' || state.mode === 'V' || state.mode === 'A') {
+        const rad = xlineModeAngle(state.mode, state.numbers?.[0], doc);
         entities.push({ ...base(), type: 'xline', origin: cursor, dir: { x: Math.cos(rad), y: Math.sin(rad) } });
       } else if (state.points.length === 1) {
         entities.push({ ...base(), type: 'xline', origin: state.points[0], dir: unitDir(state.points[0], cursor) });
@@ -10673,7 +10841,7 @@ export function computeCommandPreview(
           position: { x: cursor.x, y: cursor.y },
           scaleX: sx,
           scaleY: sy,
-          rotation: rotDeg * DEG2RAD,
+          rotation: rotDeg * DEG2RAD + ucsRotation(doc.ucs),
           ...(attributes ? { attributes } : {}),
         });
       }

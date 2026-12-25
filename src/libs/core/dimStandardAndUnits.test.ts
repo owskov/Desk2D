@@ -20,6 +20,8 @@ import {
 } from './unitStyleDefaults';
 import { parseDxf } from '@dxf/parser';
 import { writeDxf } from '@dxf/writer';
+import { writeDwgR2000WithReport } from '@dwg/r2000Writer';
+import { parseDwg } from '@dwg/reader';
 import { deserializeProject, serializeProject } from '@export/projectIO';
 import { handleCommandInput, handleCommandPoint, startCommand } from '../../engine/commandRunner';
 import { QuickSetup } from '../../components/QuickSetup';
@@ -245,7 +247,7 @@ describe('maal-standard-01: 2.5 mm ISO defaults, unit-matched sizes, DIMSCALE an
     expect(checkDimLegibility(applyLegibleDimScale(site, 20), { ...site.layouts[0], scale: 20 })).toBeNull();
   });
 
-  it('5) existing .f2d, DXF and inch drawings open unchanged; new 2.5 mm drawings round-trip cleanly', () => {
+  it('5) existing .f2d, DXF, DWG and inch drawings open unchanged; new 2.5 mm drawings round-trip cleanly', async () => {
     // Inch drawings completely unchanged
     const inchDim = createDefaultDimStyle('in');
     const inchSet = createDefaultSettings('in');
@@ -285,5 +287,19 @@ describe('maal-standard-01: 2.5 mm ISO defaults, unit-matched sizes, DIMSCALE an
     const parsedNewDxf = parseDxf(dxfOut);
     expect(parsedNewDxf.dimStyle.textHeight).toBeCloseTo(2.5, 4);
     expect(parsedNewDxf.dimStyle.arrowSize).toBeCloseTo(2.5, 4);
+
+    // Existing DWG saved with legacy 10 mm / 6 mm opens unchanged as 10 mm / 6 mm
+    const legacyDwgDoc = withLinearDim(legacyDoc, 90);
+    legacyDwgDoc.dimStyles = [{ ...legacyDoc.dimStyle }];
+    const legacyDwgBytes = writeDwgR2000WithReport(legacyDwgDoc).bytes;
+    const reopenedLegacyDwg = (await parseDwg(legacyDwgBytes, 'legacy-10mm.dwg')).doc;
+    expect(reopenedLegacyDwg.dimStyle.textHeight).toBeCloseTo(10, 4);
+    expect(reopenedLegacyDwg.dimStyle.arrowSize).toBeCloseTo(6, 4);
+
+    // New 2.5 mm drawing exported to DWG round-trips as 2.5 mm
+    const newDwgBytes = writeDwgR2000WithReport(newMm).bytes;
+    const reopenedNewDwg = (await parseDwg(newDwgBytes, 'new-2p5mm.dwg')).doc;
+    expect(reopenedNewDwg.dimStyle.textHeight).toBeCloseTo(2.5, 4);
+    expect(reopenedNewDwg.dimStyle.arrowSize).toBeCloseTo(2.5, 4);
   });
 });

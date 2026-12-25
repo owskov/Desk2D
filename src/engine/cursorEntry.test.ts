@@ -68,7 +68,8 @@ const rows: Row[] = [
   { prompt: 'POLYGON (* sides, Edge) Specify second endpoint of edge:', kind: 'point', start: 'POLYGON', flow: [I('6'), I('E'), P(0, 0)] },
   { prompt: 'CALIBRATE (measured *): Enter true target distance:', kind: 'none', untested: 'v4 CALIBRATE is shadowed: startCommand runs the power-edit CALIBRATE first.' },
   // Steps without a base point have no field at the cursor. The number is typed on the command line.
-  { prompt: 'UCS Specify new origin point or [World/Angle]:', kind: 'none', start: 'UCS' },
+  { prompt: 'UCS Specify new origin point or [World/Previous/Origin/Z/Angle]:', kind: 'none', start: 'UCS' },
+  { prompt: 'UCS Specify rotation angle about Z axis <*>:', kind: 'none', start: 'UCS', flow: [I('Z')] },
   { prompt: 'UCS Enter Z-axis rotation angle in degrees:', kind: 'none', start: 'UCS', flow: [I('A')] },
   { prompt: 'DIMLINEAR Specify angle of dimension line <0>:', kind: 'none', start: 'DIMLINEAR', flow: [P(0, 0), P(10, 0), I('R')] },
   { prompt: 'RECTANG Specify first corner point or [Chamfer/Fillet/Rotation]:', kind: 'none', start: 'RECTANG' },
@@ -85,6 +86,8 @@ const rows: Row[] = [
   { prompt: 'TEXT Specify start point (Height=*) or [Height/Center]:', kind: 'none', start: 'TEXT' },
   { prompt: 'TEXT Specify center point or [Height]:', kind: 'none', start: 'TEXT', flow: [I('C')] },
   { prompt: 'TEXT Enter text height:', kind: 'none', start: 'TEXT', flow: [I('H')] },
+  { prompt: 'TEXT Specify height <*>:', kind: 'length', start: 'TEXT', flow: [P(0, 0)] },
+  { prompt: 'TEXT Specify rotation angle of text <*>:', kind: 'angle', start: 'TEXT', flow: [P(0, 0), I('')] },
   { prompt: 'DIMANGULAR Specify angle vertex point:', kind: 'none', start: 'DIMANGULAR' },
   { prompt: 'CIRCLE (TTR) Enter radius and press Enter:', kind: 'none', start: 'CIRCLE', flow: [I('TTR'), P(0, 25), P(0, 0)] },
   { prompt: 'DIMARC Specify arc length dimension location:', kind: 'point', start: 'DIMARC', flow: [P(70, 0)] },

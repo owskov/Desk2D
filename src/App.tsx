@@ -321,6 +321,11 @@ import {
   type AcademyView,
   type HelpVideoOpenResult,
   attributeDefaultValues,
+  blockEntitiesInUcs,
+  dialogPointFromWorld,
+  dialogPointToWorld,
+  dialogRotationToWorld,
+  ucsRotation,
   newCopyValues,
   splitBlockSource,
   writeAskEachCopy,
@@ -471,6 +476,7 @@ import {
   syncCommandStateWithDoc,
   undoActiveCommand,
 } from './engine/commandRunner';
+import { pointStyleAfterHistoryStep } from './engine/pointStyleCommand';
 import { isAngleInputStep } from './engine/angleInput';
 import { createWireTablePlacementState, resolveInterruptingCommand } from './engine/symbolDomainCommands';
 import { createNestRemnantPickState, NEST_REMNANT_CMD, NEST_REMNANT_FROM_DIALOG } from './engine/nestRemnantCommand';
@@ -1148,16 +1154,50 @@ function restoreFixedEntityGeometry(prev: CadEntity, next: CadEntity): CadEntity
   };
 }
 
-/** Recalculate live formulas on any TableEntity containing stored formula definitions. */
+/** Recalculate live formulas on any TableEntity containing stored or inline formula definitions. */
 function syncDocumentTableFormulas(doc: CadDocument): CadDocument {
-  let changed = false;
-  const nextEntities = doc.entities.map((e) => {
-    if (e.type !== 'table' || !e.formulas || Object.keys(e.formulas).length === 0) return e;
-    const evaled = evaluateTableFormulas(e);
-    if (evaled !== e) changed = true;
-    return evaled;
+  const evalOpts = doc.dimStyle?.decimalSeparator ? { decimalSeparator: doc.dimStyle.decimalSeparator } : undefined;
+  const syncList = (list: CadEntity[]): { list: CadEntity[]; changed: boolean } => {
+    let changed = false;
+    const next = list.map((e) => {
+      if (e.type !== 'table') return e;
+      const hasFormula =
+        (e.formulas && Object.keys(e.formulas).length > 0) ||
+        e.cells.some((row) => row.some((cell) => cell.trim().startsWith('=')));
+      if (!hasFormula) return e;
+      const evaled = evaluateTableFormulas(e, evalOpts);
+      if (evaled !== e) changed = true;
+      return evaled;
+    });
+    return { list: changed ? next : list, changed };
+  };
+
+  const modelRes = syncList(doc.entities);
+  let layoutsChanged = false;
+  const nextLayouts = doc.layouts.map((l) => {
+    if (!l.paperEntities?.length) return l;
+    const res = syncList(l.paperEntities);
+    if (!res.changed) return l;
+    layoutsChanged = true;
+    return { ...l, paperEntities: res.list };
   });
-  return changed ? { ...doc, entities: nextEntities } : doc;
+  let blocksChanged = false;
+  let nextBlocks = doc.blocks;
+  for (const [k, blk] of Object.entries(doc.blocks)) {
+    const res = syncList(blk.entities);
+    if (res.changed) {
+      if (!blocksChanged) nextBlocks = { ...doc.blocks };
+      blocksChanged = true;
+      nextBlocks[k] = { ...blk, entities: res.list };
+    }
+  }
+  if (!modelRes.changed && !layoutsChanged && !blocksChanged) return doc;
+  return {
+    ...doc,
+    entities: modelRes.list,
+    layouts: layoutsChanged ? nextLayouts : doc.layouts,
+    blocks: blocksChanged ? nextBlocks : doc.blocks,
+  };
 }
 
 /**
@@ -1417,7 +1457,7 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
           hatchGapTolerance: previous.settings.hatchGapTolerance,
           dimDefaultOffset: previous.settings.dimDefaultOffset,
         }
-      : tab.doc.settings;
+      : pointStyleAfterHistoryStep(tab.doc, previous, tab.doc.settings);
   const redoSnapshot = historySnapshot(tab.doc, placementView, placementView?.camera);
   const label = moveUndoNameToRedo(previous, redoSnapshot);
   // Always preserve the user's CURRENT activeTraceId (including null!) and view-only layer visibility flags (except when undoing an explicit AI layer-flag edit)!
@@ -2127,7 +2167,6 @@ export const App: React.FC = () => {
   }, [uiLang]);
   const defaultsRef = useRef(defaults);
   defaultsRef.current = defaults;
-  const pendingWelcomeLanguageRef = useRef<{ language: AppLanguage; applyOnLoad: boolean } | null>(null);
   const welcomeLoadedLangRef = useRef<AppLanguage | null>(null);
   const saveDefaults = useCallback((prefs: StartupPreferences) => {
     const saved = {...prefs, configured: true};
@@ -2138,6 +2177,18 @@ export const App: React.FC = () => {
   const confirmWelcome = useCallback((prefs: StartupPreferences) => {
     saveDefaults({...prefs, welcomeConfirmed: true});
   }, [saveDefaults]);
+  // A language picked in Quick setup is shown once its texts are loaded. Closing the setup before then (Skip, Start
+  // drawing, Restore, Esc) keeps the choice: it is saved as soon as the texts arrive. Cancel drops it.
+  const welcomeLanguageRef = useRef<{ language: AppLanguage; keep: boolean } | null>(null);
+  const [welcomeLanguage, setWelcomeLanguage] = useState<AppLanguage | null>(null);
+  const keepWelcomeLanguage = useCallback(() => {
+    if (welcomeLanguageRef.current) welcomeLanguageRef.current.keep = true;
+    setWelcomeLanguage(null);
+  }, []);
+  const dropWelcomeLanguage = useCallback(() => {
+    welcomeLanguageRef.current = null;
+    setWelcomeLanguage(null);
+  }, []);
   const propsDockControls = useMemo(
     () =>
       buildDockHeaderControls('props', sidePanelLayout.props.side, panelPinned.props, uiLang, toggleSidePanelPin, swapSidePanelSide),
@@ -3798,7 +3849,7 @@ export const App: React.FC = () => {
               hatchGapTolerance: next.settings.hatchGapTolerance,
               dimDefaultOffset: next.settings.dimDefaultOffset,
             }
-          : tab.doc.settings;
+          : pointStyleAfterHistoryStep(tab.doc, next, tab.doc.settings);
       const undoSnapshot = historySnapshot(tab.doc, placementView);
       moveRedoNameToUndo(next, undoSnapshot);
       const redone: DocTabState = {
@@ -9327,11 +9378,12 @@ export const App: React.FC = () => {
           return;
         }
         if (activeCommand.mode === 'block-base') {
+          const blockBaseAt = dialogPointFromWorld(worldPt, doc.ucs);
           setBlockCreateDraft((prev) => ({
             name: prev?.name ?? '',
             desc: prev?.desc ?? '',
-            bx: worldPt.x,
-            by: worldPt.y,
+            bx: blockBaseAt.x,
+            by: blockBaseAt.y,
             explicitBase: true,
             convert: prev?.convert ?? true,
           }));
@@ -9346,10 +9398,11 @@ export const App: React.FC = () => {
             rejectModelCommandInPaperSpace('MTEXT');
             return;
           }
+          const mtextAt = dialogPointFromWorld(worldPt, doc.ucs);
           setMtextDraft((prev) => ({
             text: prev?.text ?? 'NOTE:',
-            px: Number(worldPt.x.toFixed(3)),
-            py: Number(worldPt.y.toFixed(3)),
+            px: Number(mtextAt.x.toFixed(3)),
+            py: Number(mtextAt.y.toFixed(3)),
             height: prev?.height ?? (doc.settings.textHeight || 12),
             width: prev?.width ?? 180,
             rot: prev?.rot ?? 0,
@@ -11288,7 +11341,10 @@ export const App: React.FC = () => {
       });
       clearAllCommands();
       // Restoring from the start card answers it like Skip: the chosen language stays, nothing else changes.
-      if (welcome && !welcome.manual) saveDefaults({ ...defaults, language: welcome.draft.language });
+      if (welcome && !welcome.manual) {
+        keepWelcomeLanguage();
+        saveDefaults({ ...defaults, language: welcome.draft.language });
+      }
       setRecoveryView('closed');
       setRecoveryStatus(null);
 
@@ -11323,7 +11379,7 @@ export const App: React.FC = () => {
       setRecoveryBusy(false);
     }
   }, [tabs, initialTabId, defaultDrawingFormat, uiLang, buildWindowAutosavePayload, clearAllCommands, appendLogs, welcome, defaults,
-    saveDefaults, recoveryRowsList, refreshRecoveryQueue]);
+    saveDefaults, keepWelcomeLanguage, recoveryRowsList, refreshRecoveryQueue]);
 
   /** Discard one drawing for good (the user confirmed it on the card). The rest of its copy stays recoverable. */
   const discardRecoveryRow = useCallback(async (row: RecoveryRow<AnyRecoverableAutosave>) => {
@@ -12289,42 +12345,40 @@ export const App: React.FC = () => {
       {svgDialog}
       {welcome && showingWelcome && (
         <QuickSetup usageCounterEnabled={usageCounterEnabled} onDisableUsage={() => handleUpdateUsageCounterEnabled(false)}
-          value={welcome.draft} manual={welcome.manual} onChange={draft => {
+          value={welcome.draft} manual={welcome.manual} languageChoice={welcomeLanguage} onChange={draft => {
             // A language from the list is shown once it is loaded, like Settings (handleSelectLanguage).
             const language = draft.language;
             if (language === welcome.draft.language || isAppLanguageLoaded(language)) {
-              if (language !== welcome.draft.language) {
-                pendingWelcomeLanguageRef.current = null;
-                welcomeLoadedLangRef.current = language;
-              }
+              dropWelcomeLanguage();
+              if (language !== welcome.draft.language) welcomeLoadedLangRef.current = language;
               return setWelcome({...welcome, draft});
             }
-            pendingWelcomeLanguageRef.current = { language, applyOnLoad: false };
             setWelcome({...welcome, draft: {...draft, language: welcome.draft.language}});
+            if (welcomeLanguageRef.current?.language === language) return;
+            welcomeLanguageRef.current = { language, keep: false };
+            setWelcomeLanguage(language);
             void loadAppLanguage(language).then((loaded) => {
-              if (!loaded) {
-                if (pendingWelcomeLanguageRef.current?.language === language) pendingWelcomeLanguageRef.current = null;
-                return setFileNotice(languageUnavailableNotice(language, uiLang));
-              }
+              const pending = welcomeLanguageRef.current;
+              if (pending?.language !== language) return; // another language or Cancel came first
+              welcomeLanguageRef.current = null;
+              setWelcomeLanguage(null);
+              if (!loaded) return setFileNotice(languageUnavailableNotice(language, uiLang));
               rememberLanguageForOffline(language);
-              welcomeLoadedLangRef.current = language;
-              const pending = pendingWelcomeLanguageRef.current;
-              if (pending?.language === language) {
-                pendingWelcomeLanguageRef.current = null;
-                if (pending.applyOnLoad) {
-                  welcomeLoadedLangRef.current = null;
-                  saveDefaults({ ...defaultsRef.current, language });
-                  return;
-                }
+              if (!pending.keep) {
+                welcomeLoadedLangRef.current = language;
+                return setWelcome((w) => w && {...w, draft: {...w.draft, language}});
               }
-              setWelcome((w) => w && {...w, draft: {...w.draft, language}});
+              welcomeLoadedLangRef.current = null;
+              const saved = { ...defaultsRef.current, language, configured: true };
+              saveStartupPreferences(saved);
+              setDefaults(saved);
             });
           }}
           recovery={recoveryInWelcome ? recoveryPanel() : undefined}
           onSkip={() => {
             progress('setup_skip');
             laterRecovery();
-            if (pendingWelcomeLanguageRef.current) pendingWelcomeLanguageRef.current.applyOnLoad = true;
+            keepWelcomeLanguage();
             const lang = welcomeLoadedLangRef.current ?? welcome.draft.language;
             welcomeLoadedLangRef.current = null;
             saveDefaults({ ...defaults, language: lang });
@@ -12332,13 +12386,13 @@ export const App: React.FC = () => {
           onDismiss={() => {
             laterRecovery();
             if (welcome.manual) {
-              pendingWelcomeLanguageRef.current = null;
+              dropWelcomeLanguage();
               welcomeLoadedLangRef.current = null;
               return setWelcome(null);
             }
+            keepWelcomeLanguage();
             // Escape and continuing into the drawing keep only the language, just like Skip.
             // Statistics choices are applied by their own controls, never by closing the dialog.
-            if (pendingWelcomeLanguageRef.current) pendingWelcomeLanguageRef.current.applyOnLoad = true;
             const lang = welcomeLoadedLangRef.current ?? welcome.draft.language;
             welcomeLoadedLangRef.current = null;
             if (lang !== defaults.language) {
@@ -12353,9 +12407,9 @@ export const App: React.FC = () => {
             const manual = welcome.manual;
             welcomeLoadedLangRef.current = null;
             laterRecovery();
+            keepWelcomeLanguage();
             progress('setup_done');
             progress(isStartupSampleDrawing(draft.drawing) ? 'sample' : 'blank');
-            if (pendingWelcomeLanguageRef.current) pendingWelcomeLanguageRef.current.applyOnLoad = true;
             confirmWelcome(draft);
             if (manual || currentTab.editRevision || currentTab.beditSession || currentTab.sourceFileName ||
                 currentTab.openedSourceFile || currentTab.undoStack.length) return;
@@ -14052,7 +14106,10 @@ export const App: React.FC = () => {
           appendLogs(arrayEditLogs(check));
         }}
         onApplyPathArray={(pathEntityId, mode, value, align) => commitArrayCreation({ kind: 'path', pathEntityId, mode, value, align })}
-        onCreateBlock={(typedName, description, basePoint, convertSelection, allowRedefine = false) => {
+        onCreateBlock={(typedName, description, dialogBase, convertSelection, allowRedefine = false) => {
+          // The dialog's base point is in the current UCS; the definition holds the objects in the UCS axes and the
+          // copy that replaces them turns with the UCS, as in AutoCAD LT (tekst-i-drejet-ucs-01).
+          const basePoint = dialogPointToWorld(dialogBase, doc.ucs);
           // Keep the name as typed; a name that exists in another letter case is that block (redefine, never a twin).
           const name = findTableName(Object.keys(doc.blocks), typedName) ?? typedName.trim();
           if (doc.activeTraceId) {
@@ -14075,8 +14132,9 @@ export const App: React.FC = () => {
             return;
           }
           const finishCreateBlock = () => {
-            // Fields placed before the block (free ATTDEF) become the block's fields (insert-feltvaerdier-01).
-            const { geometry, attDefs } = splitBlockSource(src, basePoint);
+            // Fields placed before the block (free ATTDEF) become the block's fields (insert-feltvaerdier-01). In a
+            // rotated UCS the objects and fields are first turned into the UCS axes (tekst-i-drejet-ucs-01).
+            const { geometry, attDefs } = splitBlockSource(blockEntitiesInUcs(src, basePoint, doc.ucs), basePoint);
             const blockEnts = cloneEntitySetWithRemap(geometry, (e) => cloneEntity(e, false));
             const blockDef = {
               name,
@@ -14096,7 +14154,7 @@ export const App: React.FC = () => {
               position: basePoint,
               scaleX: 1,
               scaleY: 1,
-              rotation: 0,
+              rotation: ucsRotation(doc.ucs),
               ...(values ? { attributes: values } : {}),
             };
             commitDocChange(
@@ -14162,10 +14220,11 @@ export const App: React.FC = () => {
             ...makeBaseProps(doc),
             type: 'insert',
             blockName: name,
-            position: pos,
+            // The dialog's position and rotation are in the current UCS (tekst-i-drejet-ucs-01).
+            position: dialogPointToWorld(pos, doc.ucs),
             scaleX,
             scaleY,
-            rotation: rotDeg * DEG2RAD,
+            rotation: dialogRotationToWorld(rotDeg, doc.ucs),
             ...(attributes ? { attributes } : {}),
           };
           commitDocChange((d) => ({ ...d, entities: [...d.entities, ins] }), true, {
@@ -14494,11 +14553,12 @@ export const App: React.FC = () => {
             ...makeBaseProps(doc),
             layer: doc.layers.some((l) => l.name === 'TEXT') ? 'TEXT' : doc.currentLayer,
             type: 'mtext',
-            position: pos,
+            // The dialog's position and rotation are in the current UCS (tekst-i-drejet-ucs-01).
+            position: dialogPointToWorld(pos, doc.ucs),
             text,
             height,
             width,
-            rotation: rotDeg * DEG2RAD,
+            rotation: dialogRotationToWorld(rotDeg, doc.ucs),
             lineSpacing: 1.35,
             ...(styleName ? { styleName } : {}),
             ...(activeStyle?.fontFamily ? { fontFamily: activeStyle.fontFamily } : {}),

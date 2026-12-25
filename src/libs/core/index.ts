@@ -34,6 +34,7 @@ export * from './isoFasteners';
 export * from './symbolLibrary';
 export * from './precisionOps';
 export * from './annotationOps';
+export * from './ucsPlacement';
 export * from './spellDictionary';
 export * from './dimensionBreaks';
 export * from './dimensionDisplay';

@@ -10,6 +10,11 @@ export default {
     const cli = async (...inputs) => { for (const input of inputs) await submitCli(page, input); await waitRaf(page); };
     const esc = async () => { await page.keyboard.press('Escape'); await waitRaf(page); };
     const setup = page.locator('.quick-setup');
+    // Quick setup picks the start drawing with template buttons (b9f5cad68); the remaining lists are theme, language, units.
+    const startWith = id => setup.getByTestId('welcome-template-' + id);
+    const theme = setup.locator('select:has(option[value="light"])');
+    const language = setup.getByTestId('settings-language-select');
+    const units = setup.locator('select:has(option[value="in"])');
     const capture = async name => {
       if (process.env.DESK2D_SETUP_SHOTS) await page.screenshot({path:process.env.DESK2D_SETUP_SHOTS + '/' + name + '.png'});
     };
@@ -34,8 +39,20 @@ export default {
       assert(await pulse() === 'none', 'Welcome ignored reduced motion');
       await page.emulateMedia({reducedMotion:'no-preference'});
       await hide.check();
-      await setup.getByTestId('settings-language-select').selectOption('de');
+      // A slow connection: the German texts arrive only after Skip. The choice must still be kept, and the list must
+      // show German meanwhile (startup-cleanup-sprog-01; before, Skip saved English and German was lost).
+      let releaseGerman;
+      const germanHeld = new Promise(resolve => { releaseGerman = resolve; });
+      const germanFile = /\/assets\/locale-ui-de-[^/]+\.js$/;
+      await context.route(germanFile, async route => { await germanHeld; await route.continue(); });
+      await language.selectOption('de');
+      const listWhileLoading = await language.inputValue();
       await setup.locator('.btn-secondary').click();
+      releaseGerman();
+      await page.waitForFunction(() => document.documentElement.lang === 'de', null, {timeout: 4500})
+        .catch(() => { throw new Error('Skip before German had loaded lost the choice'); });
+      await context.unroute(germanFile);
+      assert(listWhileLoading === 'de', 'The language list jumped back to ' + listWhileLoading + ' while German loaded');
       await page.locator('.cad-ribbon-strip').getByText('Kreis', { exact: true }).first().waitFor();
       assert(await pulse() === 'welcome-pulse', 'Skip confirmed the setup');
       const originalSize = page.viewportSize();
@@ -75,13 +92,25 @@ export default {
       assert(!await share.count() && await industry.inputValue() === 'unknown', 'Changing purpose kept stale industry');
       await industry.selectOption('metal');
       assert(!await share.isChecked() && await saved() === null, 'Editing answers submitted a choice');
-      const startupSelects = setup.locator('.startup-fields select');
-      await setup.getByTestId('welcome-template-blank-mm').click();
-      await startupSelects.nth(0).selectOption('light');
-      await setup.getByTestId('settings-language-select').selectOption('da');
-      await setup.getByTestId('startup-units-select').selectOption('in');
-      await setup.getByRole('heading', { name: 'Hurtigopsætning', exact: true }).waitFor({ timeout: 2000 })
-        .catch(() => { throw new Error('Language did not change immediately'); });
+      await startWith('blank-mm').click();
+      await theme.selectOption('light');
+      // Danish is fetched on demand (ca97f4d08): the setup keeps German until Danish is loaded, then switches by
+      // itself, without Save or a restart, and never shows English or a mix in between.
+      await page.evaluate(() => {
+        const title = () => document.querySelector('.quick-setup #quick-title')?.textContent ?? '';
+        const seen = window.__setupTitles = [title()];
+        new MutationObserver(() => { if (title() !== seen.at(-1)) seen.push(title()); })
+          .observe(document.querySelector('.quick-setup'), { subtree: true, childList: true, characterData: true });
+      });
+      await language.selectOption('da');
+      await setup.getByRole('heading', { name: 'Hurtigopsætning', exact: true }).waitFor();
+      const titles = await page.evaluate(() => window.__setupTitles);
+      assert(JSON.stringify(titles) === JSON.stringify(['Schnelleinrichtung', 'Hurtigopsætning']),
+        'Language did not go straight from German to Danish: ' + JSON.stringify(titles));
+      assert(await language.inputValue() === 'da' && await setup.locator('.btn-secondary').innerText() === 'Spring over',
+        'Language list and buttons must follow the Danish heading');
+      await units.selectOption('in');
+      assert(await startWith('blank-in').getAttribute('aria-pressed') === 'true', 'Inch units did not move the blank start to Blank Imperial');
       await setup.getByRole('button', { name: 'Gem svar' }).click();
       const retry = setup.getByRole('button', { name: 'Prøv igen' });
       await retry.waitFor();
@@ -99,7 +128,7 @@ export default {
       const blank = await getActiveDoc(page);
       await setup.waitFor();
       assert(await survey.isVisible() && await purpose.inputValue() === 'unknown' && await saved() === null, 'Unavailable answers must be retryable without persisting the draft');
-      assert(blank.settings.units === 'in' && await setup.getByTestId('settings-language-select').inputValue() === 'da' && await pulse() === 'none',
+      assert(blank.settings.units === 'in' && await language.inputValue() === 'da' && await pulse() === 'none',
         'Confirmed setup must return with saved values and no pulse');
       await hide.check();
       await setup.locator('.btn-primary').click();
@@ -121,17 +150,34 @@ export default {
       await esc();
       await welcome.click();
       assert(await hide.isChecked(), 'Escape saved an unwanted change');
+      // Cancel in the reopened setup drops a language that is still loading: Danish stays.
+      let releaseTurkish;
+      const turkishHeld = new Promise(resolve => { releaseTurkish = resolve; });
+      const turkishFile = /\/assets\/locale-ui-tr-[^/]+\.js$/;
+      await context.route(turkishFile, async route => { await turkishHeld; await route.continue(); });
+      await language.selectOption('tr');
+      assert(await language.inputValue() === 'tr', 'The list must show the language being loaded');
+      const turkishArrived = page.waitForResponse(turkishFile);
+      await esc();
+      releaseTurkish();
+      await turkishArrived;
+      await waitRaf(page);
+      await context.unroute(turkishFile);
+      assert(await page.locator('html').getAttribute('lang') === 'da' && await page.getByTestId('lang-toggle-btn').innerText().then(t => t.startsWith('DA')),
+        'Cancel must drop a language that was still loading');
+      await welcome.click();
+      assert(await language.inputValue() === 'da', 'Reopened setup must show the kept language');
       await hide.uncheck();
       await setup.locator('.btn-primary').click();
       await page.reload();
       await setup.waitFor();
-      await setup.getByTestId('welcome-template-floorplan').click();
+      await startWith('floorplan').click();
       await setup.locator('.btn-primary').click();
       await waitRaf(page);
       assert((await getActiveDoc(page)).entities.length > 0, 'Returning setup could not switch from blank to sample');
       await page.reload();
       await setup.waitFor();
-      await setup.getByTestId('welcome-template-blank-in').click();
+      await startWith('blank-in').click();
       await setup.locator('.btn-primary').click();
       await waitRaf(page);
       assert((await getActiveDoc(page)).entities.length === 0, 'Returning setup could not switch back to blank');
@@ -140,8 +186,8 @@ export default {
       await capture('area');
       for (let i=0; i<2; ++i) { await cli('LINE','0,0','100,0'); await esc(); }
       await welcome.click();
-      await setup.getByTestId('welcome-template-floorplan').click();
-      await setup.getByTestId('startup-units-select').selectOption('mm');
+      await startWith('floorplan').click();
+      await units.selectOption('mm');
       await capture('welcome-reopened');
       await setup.locator('.btn-primary').click();
       const dirty = await getActiveDoc(page);
@@ -177,7 +223,7 @@ export default {
       await cli('UNITS');
       assert(await page.locator('.modal-card select[data-autofocus]').evaluate(el => el === document.activeElement), 'UNITS did not focus drawing units');
       await page.locator('.startup-defaults summary').click();
-      await page.locator('.startup-defaults select').nth(3).selectOption('cm');
+      await page.locator('.startup-defaults select:has(option[value="cm"])').selectOption('cm');
       await page.locator('.modal-card').getByText('Gem indstillinger',{exact:true}).click();
       await waitRaf(page);
       assert((await getActiveDoc(page)).settings.units === 'in', 'Changed current units when changing defaults');
@@ -202,7 +248,7 @@ export default {
       await fresh.page.locator('.doc-tab').filter({hasText:'second.dxf'}).first().waitFor({timeout:5000});
       assert(await fresh.page.locator('.doc-tab').count() === 2,'Second drop replaced a user drawing');
       await fresh.page.getByTestId('open-welcome').click();
-      await fresh.page.locator('.quick-setup').getByTestId('welcome-template-blank-mm').click();
+      await fresh.page.getByTestId('welcome-template-blank-mm').click();
       await fresh.page.locator('.quick-setup .usage-choice').first().click();
       assert(await fresh.page.evaluate(() => localStorage.getItem('desk2d_usage_counter_enabled_v1') === '0'
         && localStorage.getItem('desk2d_progress_opt_v1') === 'no' && !localStorage.getItem('desk2d_progress_v1')),

@@ -544,9 +544,11 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         (e.userTextPos === undefined || isValidPoint(e.userTextPos)) &&
         (e.ordinateOrigin === undefined || isValidPoint(e.ordinateOrigin)) &&
         (e.ordinateRotation === undefined || isFiniteNum(e.ordinateRotation)) &&
+        (e.ordinatePlain === undefined || typeof e.ordinatePlain === 'boolean') &&
         (e.rotation === undefined || isFiniteNum(e.rotation)) &&
         (e.dimScale === undefined || (isFiniteNum(e.dimScale) && e.dimScale > 0)) &&
         (e.styleName === undefined || typeof e.styleName === 'string') &&
+        (e.styleOverrides === undefined || isValidDimStyleFields(e.styleOverrides, false)) &&
         (e.textOverride === undefined || typeof e.textOverride === 'string') &&
         (e.breaks === undefined || isValidPointArray(e.breaks))
       );
@@ -586,6 +588,7 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         typeof e.text === 'string' &&
         isFiniteNum(e.textHeight) &&
         (e.arrowSize === undefined || isFiniteNum(e.arrowSize)) &&
+        (e.textRotation === undefined || isFiniteNum(e.textRotation)) &&
         (e.blockName === undefined || typeof e.blockName === 'string') &&
         (e.extraLeaders === undefined || (Array.isArray(e.extraLeaders) && e.extraLeaders.every(isValidPointArray)))
       );
@@ -854,6 +857,9 @@ function isValidDimStyleFields(ds: unknown, requireAll: boolean): boolean {
   if (ds.altUnits !== undefined && typeof ds.altUnits !== 'boolean') return false;
   if (ds.altScale !== undefined && (!isFiniteNum(ds.altScale) || ds.altScale <= 0)) return false;
   if (ds.altSuffix !== undefined && typeof ds.altSuffix !== 'string') return false;
+  if (ds.altPrecision !== undefined && (typeof ds.altPrecision !== 'number' || !Number.isInteger(ds.altPrecision) || ds.altPrecision < 0 || ds.altPrecision > 8)) return false;
+  if (ds.altPost !== undefined && typeof ds.altPost !== 'string') return false;
+  if (ds.dimPost !== undefined && typeof ds.dimPost !== 'string') return false;
   if (
     ds.toleranceMode !== undefined &&
     ds.toleranceMode !== 'none' &&
@@ -865,6 +871,10 @@ function isValidDimStyleFields(ds: unknown, requireAll: boolean): boolean {
   }
   if (ds.toleranceUpper !== undefined && !isFiniteNum(ds.toleranceUpper)) return false;
   if (ds.toleranceLower !== undefined && !isFiniteNum(ds.toleranceLower)) return false;
+  if (ds.tolerancePrecision !== undefined && (typeof ds.tolerancePrecision !== 'number' || !Number.isInteger(ds.tolerancePrecision) || ds.tolerancePrecision < 0 || ds.tolerancePrecision > 8)) return false;
+  if (ds.angularUnitFormat !== undefined && ds.angularUnitFormat !== 0 && ds.angularUnitFormat !== 1 && ds.angularUnitFormat !== 2 && ds.angularUnitFormat !== 3) return false;
+  if (ds.angularPrecision !== undefined && (typeof ds.angularPrecision !== 'number' || !Number.isInteger(ds.angularPrecision) || ds.angularPrecision < -1 || ds.angularPrecision > 8)) return false;
+  if (ds.angularZeroSuppression !== undefined && (typeof ds.angularZeroSuppression !== 'number' || !Number.isInteger(ds.angularZeroSuppression) || ds.angularZeroSuppression < 0 || ds.angularZeroSuppression > 3)) return false;
   if (ds.linearFactor !== undefined && !isFiniteNum(ds.linearFactor)) return false;
   if (ds.roundOff !== undefined && (!isFiniteNum(ds.roundOff) || ds.roundOff < 0)) return false;
   if (ds.unitFormat !== undefined && (typeof ds.unitFormat !== 'number' || !Number.isInteger(ds.unitFormat) || ds.unitFormat < 1 || ds.unitFormat > 6)) return false;

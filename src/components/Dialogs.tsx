@@ -98,6 +98,7 @@ import {
   defaultTextHeightForUnits,
   hasExistingDimensions,
   isDrawingEmpty,
+  dialogPointFromWorld,
   fitSheetViewportsToPaper,
   inspectLayoutViewports,
   PLOT_SCALE_PRESETS,
@@ -110,7 +111,7 @@ import { pickPlotChoiceFields, type PlotMemoryHandle } from '@core/plotChoices';
 import { OwnTitleBlockHint } from './OwnTitleBlockHint';
 import { applyLegibleDimScale, checkDimLegibility, MAX_PRINTED_DIM_TEXT_MM, MIN_PRINTED_DIM_TEXT_MM, parsePlotScaleText, TARGET_PRINTED_DIM_TEXT_MM } from '@core/dimLegibility';
 import type { AssociativeArrayMeta } from '@core/index';
-import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, UndoControlMode } from '@scripting/index';
+import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, tableDefaultDecimalSeparator, UndoControlMode } from '@scripting/index';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { checkSheetFit, computeTiledPdfGrid, modelPlotExtents } from '@export/index';
 import { inspectNestExport, nestSheetsOnlyDoc } from '@cam/index';
@@ -706,7 +707,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         {dialog === 'block' && (
           <BlockCreateModal
             selectedCount={selectedIds.size}
-            defaultBase={() => selectionBase(doc, selectedIds)}
+            defaultBase={() => dialogPointFromWorld(selectionBase(doc, selectedIds), doc.ucs)}
             existingBlockNames={Object.keys(doc.blocks)}
             initialDraft={props.blockCreateDraft ?? null}
             onClose={onClose}
@@ -718,7 +719,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         {dialog === 'insert' && (
           <BlockInsertModal
             doc={doc}
-            defaultPos={cursorWorld}
+            defaultPos={dialogPointFromWorld(cursorWorld, doc.ucs)}
             activeBeditBlock={props.activeBeditBlock ?? null}
             onClose={onClose}
             onInsert={props.onInsertBlock}
@@ -837,7 +838,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         {dialog === 'mtext' && (
           <MTextModal
             doc={doc}
-            defaultPos={cursorWorld}
+            defaultPos={dialogPointFromWorld(cursorWorld, doc.ucs)}
             defaultHeight={doc.settings.textHeight}
             units={doc.settings.units}
             initialDraft={props.mtextDraft ?? null}
@@ -5102,13 +5103,27 @@ const TableModal: React.FC<{
   const py = Number(defaultPos.y.toFixed(3));
   const initTh = defaultHeight > 0 ? Number((defaultHeight * 0.8).toFixed(4)) : Number((defaultTextHeightForUnits(doc.settings.units) * 0.8).toFixed(4));
   const [th, setTh] = useState(draft.th ?? initTh);
+  // tekstfejl-samlekort-2 item 12: the default headers in the UI language (Danish keeps POS., BESKRIVELSE, ANTAL).
+  const defaultHeaders = ['ITEM', 'DESCRIPTION', 'QTY'].map((h) => trUi(h, uiLang, 'tableHeader'));
+  const prevDefaultHeadersRef = useRef<string[] | null>(draft.cells ? null : defaultHeaders);
   const [cells, setCells] = useState<string[][]>(draft.cells ?? [
-    // tekstfejl-samlekort-2 item 12: the default headers in the UI language (Danish keeps POS., BESKRIVELSE, ANTAL).
-    ['ITEM', 'DESCRIPTION', 'QTY'].map((h) => trUi(h, uiLang, 'tableHeader')),
+    defaultHeaders,
     ['1', '', ''],
     ['2', '', ''],
     ['3', '', ''],
   ]);
+  useEffect(() => {
+    const prevHeaders = prevDefaultHeadersRef.current;
+    if (!prevHeaders) return;
+    if (defaultHeaders.every((h, idx) => h === prevHeaders[idx])) return;
+    prevDefaultHeadersRef.current = defaultHeaders;
+    setCells((prev) => {
+      if (!prev[0] || prev[0].length !== prevHeaders.length || !prev[0].every((v, idx) => v === prevHeaders[idx])) {
+        return prev;
+      }
+      return [defaultHeaders, ...prev.slice(1)];
+    });
+  }, [uiLang]);
   const csvInput = useRef<HTMLInputElement>(null);
 
   const resizeCells = (r: number, c: number) => {
@@ -5210,7 +5225,9 @@ const TableModal: React.FC<{
               textHeight: effTh,
               title: title.trim() || undefined,
             };
-            const evaluated = evaluateTableFormulas(rawTbl);
+            const evaluated = evaluateTableFormulas(rawTbl, {
+              decimalSeparator: tableDefaultDecimalSeparator(doc.dimStyle?.decimalSeparator, uiLang),
+            });
             const autoColWidths = Array.from({ length: cols }, (_, ci) => {
               const maxChars = Math.max(4, ...evaluated.cells.map((row) => (row[ci] ?? '').length));
               // Shown letters are about 0.77 × height wide (capitals of the text height); keep a quarter more room.

@@ -73,6 +73,7 @@ node test-lab/e2e/08-cad-workflows-e2e.mjs --only groups
 node test-lab/e2e/08-cad-workflows-e2e.mjs --only core
 ```
 
-`--only` also accepts a comma-separated list (e.g. `--only cam_nesting,sheets_publish_packaging`).
+`--only` also accepts a comma-separated list (e.g. `--only cam_nesting,sheets_publish_packaging`), and `--only=a,b`
+means the same. An unknown flag or group name stops the run with exit code 2 and a message, before any browser starts.
 Each step should assert the **visible** outcome (canvas pixels, dialog text, written file contents),
 not only document properties.

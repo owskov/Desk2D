@@ -2788,7 +2788,7 @@ describe('Council R11 Regression Suite — Canonical DXF/DWG Dims, DIMSTYLE, Rib
     const acLabels = acDoc.entities
       .filter((e) => e.type === 'dimension')
       .map((d) => computeDimensionGeometry(d, acDoc).label);
-    expect(acLabels).toEqual(['Ø60.00', '100.00', '90.00°', '90.00°', 'X=25.00']);
+    expect(acLabels).toEqual(['Ø60.00', '100.00', '90.00°', '90.00°', '25.00']);
   });
 
   it('prevents wide-polyline diagonal leaks, preserves half-outside wide strokes, closed rect corners, narrow arc notches & arrowhead clips', async () => {

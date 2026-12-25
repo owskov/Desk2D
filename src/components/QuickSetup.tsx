@@ -11,11 +11,13 @@ import {
   type StartupDrawingOption,
   type StartupPreferences,
 } from '@core/startupPreferences';
-import { APP_LANGUAGES, normalizeAppLanguage, trUi } from '@core/i18n';
+import { APP_LANGUAGES, normalizeAppLanguage, trUi, type AppLanguage } from '@core/i18n';
 
 interface Props {
   value: StartupPreferences;
   onChange: (p: StartupPreferences) => void;
+  /** A language picked in the list whose texts are still loading: the list shows it, the texts follow once loaded. */
+  languageChoice?: AppLanguage | null;
 }
 
 function templateToStartupDrawing(id: DrawingTemplateId): StartupDrawingOption {
@@ -86,8 +88,10 @@ function startupUnitOptionLabel(u: StartupPreferences['units']): string {
   }
 }
 
-export function StartupFields({ value, onChange, compact }: Props & { compact?: boolean }) {
-  const lang = value.language;
+export function StartupFields({ value: shown, onChange, compact, languageChoice }: Props & { compact?: boolean }) {
+  // Texts stay in the loaded language; every change carries the language picked in the list.
+  const lang = shown.language;
+  const value = languageChoice ? { ...shown, language: languageChoice } : shown;
   const tr = (text: string, ctx?: string) => trUi(text, lang, ctx);
   const selectedDrawing = startupDrawingToOptionValue(value);
   const hasCustomBlank = selectedDrawing === 'blank';
@@ -213,7 +217,7 @@ export function StartupFields({ value, onChange, compact }: Props & { compact?: 
   </div>;
 }
 
-export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSkip, usageCounterEnabled, onDisableUsage, recovery }: Props & {
+export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSkip, usageCounterEnabled, onDisableUsage, recovery, languageChoice }: Props & {
   usageCounterEnabled: boolean;
   /** gendan-besked-01: unsaved work found at start, shown first. */
   recovery?: React.ReactNode;
@@ -257,7 +261,7 @@ export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSki
         : tr('Use Welcome on the Home tab to reopen these settings anytime.')}</p>
       {__DESK2D_ENABLE_MCP__ && <p className="quick-ai-hint">{tr('To use AI Chat, go to Settings → Show Preview / Experimental Features.')}</p>}
       {/* Recent drawings will slot cleanly above StartupFields in a follow-up task. */}
-      <StartupFields compact value={value} onChange={onChange} />
+      <StartupFields compact value={value} onChange={onChange} languageChoice={languageChoice} />
       {usageCounterEnabled
         ? <ProgressSettings lang={lang} onDisableUsage={onDisableUsage} />
         : <p className="progress-status" role="status">{trUi('Usage statistics are off. You can turn them on in Settings.', lang, 'usage')}</p>}
