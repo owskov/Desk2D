@@ -388,6 +388,7 @@
         "Transformeer geselecteerde objecten met MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) en STRETCH (S).",
         "Gebruik in TRIM Snijrand kiezen om de volgende snede tot één contour te beperken. Dat helpt als het origineel en een verschoven kopie dezelfde cirkel kruisen.",
         "Werk kruisingen en hoeken netjes af met TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) en JOIN (J).",
+        "TRIM en BREAK werken ook op ellipsen, ellipsbogen en open of gesloten splines; STRETCH verplaatst één eindpunt van een boog met behoud van het andere uiteinde en de booghoogte; JOIN voegt collineaire lijnen samen tot één lijn en bogen op dezelfde cirkel tot één boog; LENGTHEN werkt op open polylijnen (met behoud van middelpunt en straal bij eindbogen) en open splines.",
         "Gebruik BREAKATPOINT om een object op één aangeklikt punt te splitsen.",
         "Maak evenwijdige geometrie met OFFSET (O) of herhaalde patronen met ARRAY (Rechthoekig, Polair of langs Pad).",
         "Selecteer een object wanneer er geen opdracht actief is om blauwe Grips te tonen; klik op een grip om eindpunten, middelpunten of stralen rechtstreeks te verplaatsen of aan te passen.",
