@@ -10089,6 +10089,8 @@
   "A comma is used for coordinates (x,y). Here one number is needed — type {dot}.": "Virgül koordinatlar (x,y) için kullanılır. Burada tek bir sayı gerekir — {dot} yazın.",
   "Desk2D expects one number here, not {v0}. Type a number with a dot (e.g. {v1}), or choose Decimal mark in Settings.": "Desk2D burada bir sayı bekliyor, {v0} değil. Noktalı bir sayı yazın (örn. {v1}) veya Ayarlar'dan Ondalık işareti seçeneğini seçin.",
   "{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).": "{v0} geçerli bir koordinat değil. Ondalık için nokta ({v1}) veya x ile y arasında noktalı virgül ({v2}) kullanın.",
+  "Without an internet connection Desk2D could not download {language}. The language stays {current}. Try again when you are online.": "İnternet bağlantısı olmadan Desk2D şu dili indiremedi: {language}. Dil değişmeden kalıyor: {current}. Çevrimiçi olduğunuzda yeniden deneyin.",
+  "The language {language} is not stored for use without an internet connection yet, so Desk2D is shown in English. Reload when you are online to use it.": "{language} dili henüz internet bağlantısı olmadan kullanım için kaydedilmedi, bu yüzden Desk2D İngilizce gösteriliyor. Bu dili kullanmak için çevrimiçi olduğunuzda sayfayı yeniden yükleyin.",
   "Loading spell-check dictionary…": "Yazım denetimi sözlüğü yükleniyor…",
   "Could not load the English dictionary. Only built-in CAD terms and your custom dictionary are active.": "İngilizce sözlük yüklenemedi. Yalnızca yerleşik CAD terimleri ve özel sözlüğünüz etkin.",
   "Retry": "Yeniden dene",

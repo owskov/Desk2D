@@ -10041,6 +10041,8 @@
   "A comma is used for coordinates (x,y). Here one number is needed — type {dot}.": "Przecinek służy do współrzędnych (x,y). Tutaj potrzebna jest jedna liczba — wpisz {dot}.",
   "Desk2D expects one number here, not {v0}. Type a number with a dot (e.g. {v1}), or choose Decimal mark in Settings.": "Desk2D oczekuje tutaj jednej liczby, nie {v0}. Wpisz liczbę z kropką (np. {v1}) lub wybierz Separator dziesiętny w Ustawieniach.",
   "{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).": "{v0} nie jest prawidłową współrzędną. Użyj kropki dla części dziesiętnych ({v1}) lub średnika między x i y ({v2}).",
+  "Without an internet connection Desk2D could not download {language}. The language stays {current}. Try again when you are online.": "Bez połączenia z internetem Desk2D nie mógł pobrać języka: {language}. Język pozostaje bez zmian: {current}. Spróbuj ponownie, gdy będziesz online.",
+  "The language {language} is not stored for use without an internet connection yet, so Desk2D is shown in English. Reload when you are online to use it.": "Język {language} nie jest jeszcze zapisany do użytku bez połączenia z internetem, dlatego Desk2D jest wyświetlany po angielsku. Załaduj stronę ponownie, gdy będziesz online, aby go używać.",
   "Loading spell-check dictionary…": "Wczytywanie słownika sprawdzania pisowni…",
   "Could not load the English dictionary. Only built-in CAD terms and your custom dictionary are active.": "Nie udało się wczytać słownika angielskiego. Aktywne są tylko wbudowane terminy CAD i słownik użytkownika.",
   "Retry": "Spróbuj ponownie",

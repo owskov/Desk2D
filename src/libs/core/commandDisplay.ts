@@ -1,5 +1,5 @@
 import { danishBoltHolesLine } from './boltHolesDisplay';
-import { APP_LANGUAGES, trFmt, trUi, tUi, UI_TRANSLATIONS, type AppLanguage } from './i18n';
+import { APP_LANGUAGES, trFmt, trUi, tUi, hasUiKey, type AppLanguage } from './i18n';
 import { roomTagText } from './roomTagMessages';
 import { pdfClipText } from './pdfClipText';
 import { laserCleanHistoryLine } from '../laser/laserCleanSummary';
@@ -776,7 +776,7 @@ function floorPlanText(text: string, lang: AppLanguage, templates: ReadonlyArray
   for (const [re, key, names] of templates) {
     const m = re.exec(text);
     if (!m) continue;
-    if (!inCatalog(key)) return null;
+    if (!inCatalog(key, lang)) return null;
     const vars: Record<string, string> = {};
     names.forEach((name, i) => {
       const value = m[i + 1] ?? '';
@@ -825,7 +825,7 @@ function fillCatalogTemplate(
     const m = re.exec(line);
     if (!m) continue;
     const key = typeof template === 'string' ? template : template(m);
-    if (!inCatalog(key)) return null;
+    if (!inCatalog(key, lang)) return null;
     const values: Record<string, string> = {};
     names.forEach((name, i) => { if (name) values[name] = vars(name, m[i + 1]); });
     return trFmt(key, values, lang, 'log');
@@ -833,8 +833,8 @@ function fillCatalogTemplate(
   return null;
 }
 
-function inCatalog(key: string): boolean {
-  return Object.prototype.hasOwnProperty.call(UI_TRANSLATIONS.en, key);
+function inCatalog(key: string, lang: AppLanguage): boolean {
+  return hasUiKey(key, lang);
 }
 
 /** Catalog translation of a known history line, or null when the line is not one of them. */

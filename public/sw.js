@@ -6,6 +6,17 @@ const BUILD_ID = '__DESK2D_BUILD_ID__';
 // Stamped at Vite build time with every emitted `.js` & `.css` chunk under `./assets/`
 const RAW_BUILD_ASSETS = '__FREE2DCAD_BUILD_ASSETS__';
 const BUILD_PRECACHE_ASSETS = Array.isArray(RAW_BUILD_ASSETS) ? RAW_BUILD_ASSETS : [];
+// Stamped at Vite build time with each language's own chunks (UI texts + F1 Help), e.g.
+// { da: ['./assets/locale-help-da-….js', './assets/locale-ui-da-….js'], … }. English is in the main bundle.
+// They are NOT all precached: this worker keeps the language in use (told by the page, or recorded by the build
+// before it) and fetches another language only when the user picks it.
+const RAW_LOCALE_ASSETS = '__DESK2D_LOCALE_ASSETS__';
+const LOCALE_ASSETS =
+  RAW_LOCALE_ASSETS && typeof RAW_LOCALE_ASSETS === 'object' && !Array.isArray(RAW_LOCALE_ASSETS) ? RAW_LOCALE_ASSETS : {};
+// Cache entry (never fetched) in which each build records the language in use, so the next build stores it too.
+const LANGUAGE_RECORD_PATH = './__desk2d-offline-language';
+// Languages a page named while this worker was still installing.
+const languagesNamedDuringInstall = new Set();
 
 const REQUIRED_STATIC_ASSETS = [
   './wasm/libredwg-web.wasm',
@@ -256,6 +267,57 @@ async function validateAndCleanAssetResponse(url, res, isRequired) {
   return toCleanResponse(res);
 }
 
+function localeUrls(lang, scopeUrl) {
+  const list = Object.prototype.hasOwnProperty.call(LOCALE_ASSETS, lang) && Array.isArray(LOCALE_ASSETS[lang]) ? LOCALE_ASSETS[lang] : [];
+  return list.map((rel) => resolveSameOrigin(rel, scopeUrl)).filter(Boolean);
+}
+
+function isKnownLanguage(lang) {
+  return lang === 'en' || Object.prototype.hasOwnProperty.call(LOCALE_ASSETS, lang);
+}
+
+/** True for one of THIS build's language chunks (`canonicalUrl` without query). */
+function isOwnLocaleAsset(canonicalUrl, scopeUrl) {
+  return Object.keys(LOCALE_ASSETS).some((lang) => localeUrls(lang, scopeUrl).includes(canonicalUrl));
+}
+
+async function readLanguageRecord(cache, scopeUrl) {
+  try {
+    const res = await cache.match(new URL(LANGUAGE_RECORD_PATH, scopeUrl).href);
+    if (!res) return null;
+    const data = await res.json();
+    return Array.isArray(data?.languages) ? data.languages.filter((l) => typeof l === 'string') : null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeLanguageRecord(cache, scopeUrl, languages) {
+  await cache.put(
+    new URL(LANGUAGE_RECORD_PATH, scopeUrl).href,
+    new Response(JSON.stringify({ languages }), { headers: { 'content-type': 'application/json' } }),
+  );
+}
+
+/**
+ * The languages a new build must store before it may take over: the one a page named during this install, else
+ * the one the previous build recorded. A previous build without a record (beta.38 and older stored every language)
+ * gives no answer, so this build stores every language once; the page names its language right after the reload.
+ */
+async function languagesForInstall(scopePrefix, cacheName, scopeUrl) {
+  const keys = await caches.keys();
+  const prior = keys.filter((k) => k !== cacheName && k.startsWith(scopePrefix));
+  let recorded = null;
+  for (const key of prior) {
+    const rec = await readLanguageRecord(await caches.open(key), scopeUrl);
+    if (rec) recorded = [...(recorded || []), ...rec];
+  }
+  const named = Array.from(languagesNamedDuringInstall);
+  const known = named.length > 0 ? named.slice(-1) : recorded ? Array.from(new Set(recorded)) : null;
+  const store = known ?? (prior.length > 0 ? Object.keys(LOCALE_ASSETS) : []);
+  return { store: store.filter(isKnownLanguage), record: known ? known.filter(isKnownLanguage) : null };
+}
+
 async function precacheAppShell() {
   const { scopeUrl, cacheName } = getScopeCacheIdentity();
   const cache = await caches.open(cacheName);
@@ -342,6 +404,12 @@ async function precacheAppShell() {
 
     // 4. Cache optional icons/manifest best-effort
     await Promise.all(Array.from(optionalSet).map((url) => fetchAndCache(url, false)));
+
+    // 5. The language in use (UI + F1 Help) is required too: an update never takes over without it, so the app
+    //    still opens in the user's language offline right after the update.
+    const { store, record } = await languagesForInstall(getScopeCacheIdentity().scopePrefix, cacheName, scopeUrl);
+    await Promise.all(store.flatMap((lang) => localeUrls(lang, scopeUrl)).map((url) => fetchAndCache(url, true)));
+    if (record) await writeLanguageRecord(cache, scopeUrl, record);
   } catch (err) {
     // Clean up any partial cache entries so a failed install leaves ZERO half-baked cache behind!
     await caches.delete(cacheName).catch(() => undefined);
@@ -377,9 +445,51 @@ async function shouldSkipWaitingOnInstall() {
   return false;
 }
 
+/** Store `lang`'s chunks in this build's cache and record it as the language in use. True when all are stored. */
+async function storeLanguage(lang) {
+  const { scopeUrl, cacheName } = getScopeCacheIdentity();
+  const cache = await caches.open(cacheName);
+  await writeLanguageRecord(cache, scopeUrl, [lang]);
+  let ok = true;
+  for (const url of localeUrls(lang, scopeUrl)) {
+    if (await cache.match(url)) continue;
+    try {
+      const res = await fetch(url);
+      if (!res || !res.ok) {
+        ok = false;
+        continue;
+      }
+      await cache.put(url, (await validateAndCleanAssetResponse(url, res, true)).clone());
+    } catch {
+      ok = false;
+    }
+  }
+  return ok;
+}
+
 self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'DESK2D_SKIP_WAITING') {
     self.skipWaiting();
+  }
+  // A page names the language in use: keep it (UI + F1 Help) for use without an internet connection.
+  if (event.data && event.data.type === 'DESK2D_CACHE_LOCALE') {
+    const lang = typeof event.data.lang === 'string' ? event.data.lang : '';
+    const port = event.ports && event.ports[0];
+    const answer = (ok) => {
+      try {
+        port?.postMessage({ type: 'DESK2D_LOCALE_STORED', lang, ok });
+      } catch {
+        // The page is gone
+      }
+    };
+    if (!isKnownLanguage(lang)) {
+      answer(false);
+      return;
+    }
+    // Read only by `install` (step 5), so a language named while this worker installs is the one it stores.
+    languagesNamedDuringInstall.delete(lang);
+    languagesNamedDuringInstall.add(lang);
+    event.waitUntil(storeLanguage(lang).then(answer, () => answer(false)));
   }
   // A page asks which build this worker belongs to (client line in feedback reports). Fixed fields only.
   if (event.data && event.data.type === 'DESK2D_GET_BUILD_ID' && event.ports && event.ports[0]) {
@@ -496,9 +606,14 @@ self.addEventListener('fetch', (event) => {
         (await cache.match(url.href)) ||
         (await cache.match(canonicalUrl));
       if (cached) return cached;
-      // Cache misses pass straight to network WITHOUT mutating the active build's immutable precache!
+      // Cache misses pass straight to network WITHOUT mutating the active build's immutable precache —
+      // except this build's own language chunks: a language the user picks is kept for offline use.
       try {
-        return await fetch(req);
+        const res = await fetch(req);
+        if (res && res.ok && res.type === 'basic' && VALID_JS_MIMES.has(getMimeEssence(res)) && isOwnLocaleAsset(canonicalUrl, scopeUrl)) {
+          await cache.put(canonicalUrl, res.clone()).catch(() => undefined);
+        }
+        return res;
       } catch {
         // Offline defense-in-depth: if a newer build's waiting cache exists for THIS exact scope
         // (never sibling scopes or other apps), serve its verified precached chunk offline.

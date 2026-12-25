@@ -1,4 +1,4 @@
-import { trFmt, trUi, UI_TRANSLATIONS, type AppLanguage } from './i18n';
+import { trFmt, trUi, hasUiKey, type AppLanguage } from './i18n';
 
 // #297: the fixed English result lines the command runner writes ("<CMD>: …") are shown in the UI language in the
 // command history and the outcome bar. The engine keeps writing English, so scripts, MCP and tests read the same
@@ -311,8 +311,8 @@ const OVERKILL_SUMMARY: readonly Template[] = [
   [/^Merged (\d+) overlapping lines?\.$/, (m) => one(m[1], 'Merged 1 overlapping line.', 'Merged {merged} overlapping lines.'), ['merged']],
 ];
 
-function inCatalog(key: string): boolean {
-  return Object.prototype.hasOwnProperty.call(UI_TRANSLATIONS.en, key);
+function inCatalog(key: string, lang: AppLanguage): boolean {
+  return hasUiKey(key, lang);
 }
 
 export function fill(line: string, templates: readonly Template[], lang: AppLanguage): string | null {
@@ -320,7 +320,7 @@ export function fill(line: string, templates: readonly Template[], lang: AppLang
     const m = pattern.exec(line);
     if (!m) continue;
     const key = typeof template === 'string' ? template : template(m);
-    if (!inCatalog(key)) return null;
+    if (!inCatalog(key, lang)) return null;
     const values: Record<string, string> = {};
     names.forEach((name, i) => {
       if (name && m[i + 1] !== undefined) values[name] = fills?.[name] ? fills[name](m[i + 1], lang) : m[i + 1];
@@ -334,7 +334,7 @@ function hatchCreated(line: string, lang: AppLanguage): string | null {
   const m = /^HATCH: Created (.+) hatch \((\d+) loops?(, gap-bridged)?(, associative)?\)\.$/s.exec(line);
   if (!m) return null;
   const key = `HATCH: Created {pattern} hatch (${one(m[2], '1 loop', '{count} loops')}{details}).`;
-  if (!inCatalog(key)) return null;
+  if (!inCatalog(key, lang)) return null;
   const details = [m[3] && hatchDetail('gap', lang), m[4] && hatchDetail('assoc', lang)].filter(Boolean).map((d) => `, ${d}`).join('');
   return trFmt(key, { pattern: m[1], count: m[2], details }, lang, 'log');
 }
@@ -360,7 +360,7 @@ function overkillLine(line: string, lang: AppLanguage): string | null {
   if (summary === null) return null;
   const key = m[2] === undefined ? 'OVERKILL (whole drawing): {summary}'
     : one(m[2], 'OVERKILL (selection, 1 object): {summary}', 'OVERKILL (selection, {count} objects): {summary}');
-  return inCatalog(key) ? trFmt(key, { count: m[2] ?? '', summary }, lang, 'log') : null;
+  return inCatalog(key, lang) ? trFmt(key, { count: m[2] ?? '', summary }, lang, 'log') : null;
 }
 
 const RESTORECORNER = ' Use RESTORECORNER to restore the sharp corner.';

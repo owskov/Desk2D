@@ -10041,6 +10041,8 @@
   "A comma is used for coordinates (x,y). Here one number is needed — type {dot}.": "Komma brukes for koordinater (x,y). Her trengs ett tall — skriv {dot}.",
   "Desk2D expects one number here, not {v0}. Type a number with a dot (e.g. {v1}), or choose Decimal mark in Settings.": "Desk2D venter på ett tall her, ikke {v0}. Skriv et tall med punktum (f.eks. {v1}), eller velg Desimaltegn i Innstillinger.",
   "{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).": "{v0} er ikke et gyldig koordinat. Bruk punktum for desimaler ({v1}) eller semikolon mellom x og y ({v2}).",
+  "Without an internet connection Desk2D could not download {language}. The language stays {current}. Try again when you are online.": "Uten internettilkobling kunne ikke Desk2D laste ned språket {language}. Språket forblir {current}. Prøv igjen når du er på nett.",
+  "The language {language} is not stored for use without an internet connection yet, so Desk2D is shown in English. Reload when you are online to use it.": "Språket {language} er ennå ikke lagret for bruk uten internettilkobling, så Desk2D vises på engelsk. Last inn siden på nytt når du er på nett for å bruke det.",
   "Loading spell-check dictionary…": "Laster inn ordliste for stavekontroll…",
   "Could not load the English dictionary. Only built-in CAD terms and your custom dictionary are active.": "Kunne ikke laste inn den engelske ordlisten. Bare innebygde CAD-ord og din egendefinerte ordliste er aktive.",
   "Retry": "Prøv på nytt",
