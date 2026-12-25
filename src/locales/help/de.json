@@ -1257,7 +1257,8 @@
         "SHEETSET bündelt mehrere .f2d-/.dxf-Dateien zu einem automatisch nummerierten Plansatz samt Inhaltsverzeichnis und zusammengefügtem PDF-Export.",
         "ISOPROJECT projiziert 2D-Geometrie in isometrische, dimetrische, Kabinett-, Kavalier- oder zylindrische Ansichten mit exakter Kreis-zu-Ellipse-Umwandlung.",
         "STDPART / GEAR fügt parametrische ISO/DIN-Schrauben, Muttern, Unterlegscheiben, Bohrungen und Evolventen-Stirnräder ein.",
-        "LANGUAGE schaltet die Kern-Benutzeroberfläche zwischen den verfügbaren Sprachen um, während alle internationalen CAD-Befehle aktiv bleiben."
+        "LANGUAGE schaltet die Kern-Benutzeroberfläche zwischen den verfügbaren Sprachen um, während alle internationalen CAD-Befehle aktiv bleiben.",
+        "Ein Bild aus IMAGEATTACH wird auf dem Bildschirm abgeschwächt angezeigt, damit die Linien, die Sie darauf zeichnen, sichtbar bleiben. Um ein Foto oder Logo in voller Stärke zu sehen, wie es gedruckt wird, wählen Sie es aus und deaktivieren Sie Als Unterlage anzeigen in Eigenschaften."
       ]
     },
     "split-parts-to-files": {

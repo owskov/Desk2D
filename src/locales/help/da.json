@@ -1241,7 +1241,8 @@
         "SHEETSET samler flere .f2d/.dxf-filer i én automatisk nummereret pakke med indholdsfortegnelse og samlet PDF-eksport.",
         "ISOPROJECT projicerer 2D-geometri til isometrisk, dimetrisk, kabinet-, kavalér- eller cylindervisning med nøjagtig cirkel-til-ellipse-konvertering.",
         "STDPART / GEAR indsætter parametriske ISO/DIN-bolte, møtrikker, skiver, huller og evolvent-tandhjul.",
-        "LANGUAGE skifter brugerfladesproget mellem de understøttede sprog, mens alle internationale CAD-kommandoer forbliver aktive."
+        "LANGUAGE skifter brugerfladesproget mellem de understøttede sprog, mens alle internationale CAD-kommandoer forbliver aktive.",
+        "Et billede fra IMAGEATTACH vises dæmpet på skærmen, så de streger, du tegner ovenpå, stadig kan ses. Vil du se et foto eller logo i fuld styrke, som det bliver udskrevet, så markér det og fjern fluebenet i Vis som underlag i Egenskaber."
       ]
     },
     "split-parts-to-files": {

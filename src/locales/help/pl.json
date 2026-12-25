@@ -1192,7 +1192,8 @@
         "SHEETSET łączy wiele plików .f2d/.dxf w jeden automatycznie numerowany pakiet ze spisem treści i scalonym eksportem PDF.",
         "ISOPROJECT rzutuje geometrię 2D do widoków Izometrycznego, Dimetrycznego, Gabinetowego, Kawalierskiego lub Walcowego z dokładną konwersją okręgów na elipsy.",
         "STDPART / GEAR wstawia parametryczne śruby, nakrętki, podkładki, otwory ISO/DIN oraz ewolwentowe koła zębate walcowe.",
-        "LANGUAGE przełącza interfejs użytkownika między dostępnymi językami, zachowując aktywność wszystkich międzynarodowych poleceń CAD."
+        "LANGUAGE przełącza interfejs użytkownika między dostępnymi językami, zachowując aktywność wszystkich międzynarodowych poleceń CAD.",
+        "Obraz wstawiony przez IMAGEATTACH jest na ekranie przyciemniony, aby linie rysowane na nim pozostały widoczne. Aby zobaczyć zdjęcie lub logo w pełnej intensywności, tak jak zostanie wydrukowane, zaznacz je i wyłącz Pokaż jako podkład we Właściwościach."
       ]
     },
     "split-parts-to-files": {

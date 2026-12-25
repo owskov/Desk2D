@@ -1198,7 +1198,8 @@
         "SHEETSET combina varios archivos .f2d/.dxf en un paquete numerado automáticamente con tabla índice y exportación a PDF combinado.",
         "ISOPROJECT proyecta geometría 2D en vistas Isométrica, Dimétrica, Gabinete, Caballera o Cilíndrica con conversión exacta de círculo a elipse.",
         "STDPART / GEAR inserta tornillos, tuercas, arandelas, taladros ISO/DIN paramétricos y engranajes rectos evolventes.",
-        "LANGUAGE cambia el idioma de la interfaz manteniendo siempre activos todos los comandos internacionales de CAD."
+        "LANGUAGE cambia el idioma de la interfaz manteniendo siempre activos todos los comandos internacionales de CAD.",
+        "Una imagen de IMAGEATTACH se muestra atenuada en pantalla para que las líneas que dibuje encima sigan visibles. Para ver una foto o un logotipo con toda su intensidad, tal como se imprime, selecciónela y desactive Mostrar como calco subyacente en Propiedades."
       ]
     },
     "split-parts-to-files": {

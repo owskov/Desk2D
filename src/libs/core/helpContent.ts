@@ -841,6 +841,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'ISOPROJECT projects 2D geometry into Isometric, Dimetric, Cabinet, Cavalier, or Cylindrical views with exact circle-to-ellipse conversion.',
       'STDPART / GEAR inserts parametric ISO/DIN bolts, nuts, washers, holes, and involute spur gears.',
       'LANGUAGE switches the user interface to the next of the 13 languages while all international CAD commands stay active.',
+      'An image from IMAGEATTACH is dimmed on screen so the lines you draw on top stay visible. To see a photo or logo at full strength, as it prints, select it and clear Show as underlay in Properties.',
     ],
     relatedCommands: ['IMAGETRACE', 'TILEDPLOT', 'TRIM', 'IMPORTPOINTS', 'PDFATTACH', 'PDFCLIP', 'PLOTSTYLE', 'SHEETSET', 'ISOPROJECT', 'DATALINK', 'STDPART', 'GEAR', 'GCODEOUT', 'LANGUAGE'],
   },

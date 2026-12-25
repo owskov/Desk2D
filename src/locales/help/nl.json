@@ -1261,7 +1261,8 @@
         "SHEETSET bundelt meerdere .f2d/.dxf-bestanden in één automatisch genummerd pakket met inhoudsopgave en samengevoegde PDF-export.",
         "ISOPROJECT projecteert 2D-geometrie naar Isometrische, Dimetrische, Kabinet-, Cavalieri- of Cilinderprojecties met exacte cirkel-naar-ellips-conversie.",
         "STDPART / GEAR voegt parametrische ISO/DIN-bouten, moeren, ringen, gaten en evolvente rechte tandwielen in.",
-        "LANGUAGE schakelt de gebruikersinterface naar de volgende van de 13 talen, terwijl alle internationale CAD-opdrachten actief blijven."
+        "LANGUAGE schakelt de gebruikersinterface naar de volgende van de 13 talen, terwijl alle internationale CAD-opdrachten actief blijven.",
+        "Een afbeelding uit IMAGEATTACH wordt gedimd getoond, zodat de lijnen die je erop tekent zichtbaar blijven. Wil je een foto of logo op volle sterkte zien, zoals het wordt afgedrukt, selecteer het dan en zet Tonen als onderlegger uit in Eigenschappen."
       ]
     },
     "split-parts-to-files": {

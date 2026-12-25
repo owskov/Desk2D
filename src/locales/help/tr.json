@@ -1192,7 +1192,8 @@
         "SHEETSET, birden çok .f2d/.dxf dosyasını içindekiler dizin tablosu ve birleştirilmiş PDF dışa aktarımıyla otomatik numaralandırılmış tek bir pakette birleştirir.",
         "ISOPROJECT, 2B geometriyi tam daire-elips dönüşümüyle İzometrik, Dimetrik, Kabinet, Kavalye veya Silindirik görünümlere yansıtır.",
         "STDPART / GEAR parametrik ISO/DIN cıvatalar, somunlar, pullar, delikler ve evolvent düz dişliler ekler.",
-        "LANGUAGE, tüm uluslararası CAD komutlarını etkin tutarak arayüzü 13 dilden bir sonrakine geçirir."
+        "LANGUAGE, tüm uluslararası CAD komutlarını etkin tutarak arayüzü 13 dilden bir sonrakine geçirir.",
+        "IMAGEATTACH ile eklenen bir görüntü, üzerine çizdiğiniz çizgiler görünür kalsın diye ekranda soluk gösterilir. Bir fotoğrafı veya logoyu yazdırıldığı gibi tam güçte görmek için onu seçin ve Özellikler'de Altlık olarak göster işaretini kaldırın."
       ]
     },
     "split-parts-to-files": {
