@@ -9,6 +9,8 @@ import { commandOutcomeText } from '@core/commandOutcomeText';
 
 export interface CommandOutcomeAction {
   label: string;
+  /** Optional dynamic translator so an open outcome button follows live UI language switches. */
+  labelForLang?: (lang: AppLanguage) => string;
   onClick: () => void;
   tone?: 'primary' | 'default';
   testId?: string;
@@ -168,7 +170,7 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
               onClick={outcome.extraAction.onClick}
               data-testid={outcome.extraAction.testId ?? 'outcome-extra-btn'}
             >
-              {outcome.extraAction.label}
+              {outcome.extraAction.labelForLang ? outcome.extraAction.labelForLang(lang) : outcome.extraAction.label}
             </button>
           )}
           {!outcome.zero && outcome.undoDepth !== undefined && onUndo && (

@@ -7487,21 +7487,26 @@ export const App: React.FC = () => {
   // laast-lag-besked-01: everything chosen is on locked layers. One button unlocks those layers in one Undo step; the
   // selection stays, so the same command can run again right away.
   const unlockLayersAction = useCallback(
-    (layers: readonly string[]): CommandOutcomeAction => ({
-      label: layers.length === 1
-        ? trFmt('Unlock layer "{v0}"', { v0: layers[0] }, uiLang)
-        : trFmt('Unlock {v0} layers', { v0: layers.length }, uiLang),
-      tone: 'primary',
-      testId: 'outcome-unlock-layers-btn',
-      onClick: () => {
-        setCommandOutcome(null);
-        commitDocChange((d) => unlockLayers(d, layers), true, {
-          onOutcome: (applied, rejected) => {
-            if (applied && !rejected) appendLogs([unlockedLayersLine(layers)]);
-          },
-        });
-      },
-    }),
+    (layers: readonly string[]): CommandOutcomeAction => {
+      const formatLabel = (lang: AppLanguage) =>
+        layers.length === 1
+          ? trFmt('Unlock layer "{v0}"', { v0: layers[0] }, lang)
+          : trFmt('Unlock {v0} layers', { v0: layers.length }, lang);
+      return {
+        label: formatLabel(uiLang),
+        labelForLang: formatLabel,
+        tone: 'primary',
+        testId: 'outcome-unlock-layers-btn',
+        onClick: () => {
+          setCommandOutcome(null);
+          commitDocChange((d) => unlockLayers(d, layers), true, {
+            onOutcome: (applied, rejected) => {
+              if (applied && !rejected) appendLogs([unlockedLayersLine(layers)]);
+            },
+          });
+        },
+      };
+    },
     [commitDocChange, appendLogs, uiLang],
   );
 

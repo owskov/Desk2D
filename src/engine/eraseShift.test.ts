@@ -1,7 +1,11 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createBlankDocument, makeBaseProps, type CadDocument, type CadEntity } from '@core/index';
 import { commandPrompt, commandHistoryLine } from '../libs/core/commandDisplay';
-import { loadAppLanguage, SUPPORTED_APP_LANGUAGES, type AppLanguage } from '../libs/core/i18n';
+import { loadAppLanguage, SUPPORTED_APP_LANGUAGES, trFmt, type AppLanguage } from '../libs/core/i18n';
+import { CommandOutcomeBar } from '../components/CommandOutcomeBar';
+import { UiLanguageProvider } from '../components/UiLanguageContext';
 import { handleCommandInput, handleCommandPoint, startCommand } from './commandRunner';
 import { runAutoLisp, runCadScript } from '../libs/scripting';
 
@@ -242,5 +246,36 @@ describe('ERASE Model A verb-first selection (erase-shift-01)', () => {
       expect(allLog, `${lang} allLog`).not.toContain('Selected all');
       expect(allLog, `${lang} allLog`).not.toContain('Press Enter to erase');
     }
+  });
+
+  it('re-translates an open locked-layer unlock toast button when switching UI language (UT R1 bug 1)', () => {
+    const labelForLang = (lang: AppLanguage) => trFmt('Unlock layer "{v0}"', { v0: 'LAYER_7' }, lang);
+    const outcome = {
+      id: 1,
+      cmd: 'ERASE',
+      summary: 'ERASE: The object is on the locked layer "LAYER_7" (read-only). Unlock the layer to edit it.',
+      tone: 'warn' as const,
+      zero: true,
+      persistent: true,
+      extraAction: {
+        label: labelForLang('da'),
+        labelForLang,
+        tone: 'primary' as const,
+        testId: 'outcome-unlock-layers-btn',
+        onClick: () => {},
+      },
+    };
+    const renderIn = (lang: AppLanguage) =>
+      renderToStaticMarkup(
+        createElement(
+          UiLanguageProvider,
+          { lang, children: createElement(CommandOutcomeBar, { outcome, canUndoTop: false, uiLang: lang, onDismiss: () => {} }) },
+        ),
+      );
+    const daHtml = renderIn('da');
+    expect(daHtml).toContain('Lås laget &quot;LAYER_7&quot; op');
+    const enHtml = renderIn('en');
+    expect(enHtml).toContain('Unlock layer &quot;LAYER_7&quot;');
+    expect(enHtml).not.toContain('Lås laget');
   });
 });
