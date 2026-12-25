@@ -2863,6 +2863,74 @@ export function computeDimensionTicks(
  * Compute world-space dimension text baseline offset perpendicular to the dimension line (`th * 0.35`),
  * so exported & exploded dimension text sits cleanly above the line without being struck through.
  */
+export interface InspectionFrameLayout {
+  strokes: Point2D[][];
+  texts: Array<{ text: string; pos: Point2D }>;
+  fontHeight: number;
+  angle: number;
+}
+
+/**
+ * Shared DIMINSPECT frame geometry `[ label | value | rate ]` in the dimension text's own frame.
+ * Used by both `dimensionInspectionFrame` (screen/PDF/SVG) and `entityBBox` so extents match drawn strokes.
+ */
+export function buildInspectionFrameLayout(
+  inspection: NonNullable<DimensionEntity['inspection']>,
+  valueLabel: string,
+  textPoint: Point2D,
+  textAngle: number,
+  fontHeight: number,
+  measureWidth: (text: string, height: number) => number = estimateTextWidth,
+): InspectionFrameLayout | null {
+  const f = fontHeight;
+  if (!(f > 1e-9) || !Number.isFinite(textPoint.x) || !Number.isFinite(textPoint.y)) return null;
+  const { shape, label, rate } = inspection;
+  const pad = f * 0.4;
+  const valueHalf = measureWidth(valueLabel, f) / 2 + pad;
+  const labelW = label ? measureWidth(label, f) + pad * 2 : 0;
+  const rateW = rate ? measureWidth(rate, f) + pad * 2 : 0;
+  const bottom = f * 0.03;
+  const textBottom = f * 0.35;
+  const top = textBottom + f + (textBottom - bottom);
+  const h = top - bottom;
+  const cy = (top + bottom) / 2;
+  const left = -valueHalf - labelW;
+  const right = valueHalf + rateW;
+  const c = Math.cos(textAngle);
+  const s = Math.sin(textAngle);
+  const W = (x: number, y: number): Point2D => ({
+    x: textPoint.x + x * c - y * s,
+    y: textPoint.y + x * s + y * c,
+  });
+  const outline: Point2D[] = [W(left, top), W(right, top)];
+  if (shape === 'round') {
+    const steps = 12;
+    for (let i = 1; i <= steps; i++) {
+      const a = Math.PI / 2 - (Math.PI * i) / steps;
+      outline.push(W(right + (h / 2) * Math.cos(a), cy + (h / 2) * Math.sin(a)));
+    }
+    outline.push(W(left, bottom));
+    for (let i = 1; i <= steps; i++) {
+      const a = -Math.PI / 2 - (Math.PI * i) / steps;
+      outline.push(W(left + (h / 2) * Math.cos(a), cy + (h / 2) * Math.sin(a)));
+    }
+  } else {
+    outline.push(W(right + h / 2, cy), W(right, bottom), W(left, bottom), W(left - h / 2, cy), W(left, top));
+  }
+  const strokes: Point2D[][] = [outline];
+  const texts: InspectionFrameLayout['texts'] = [];
+  const baseline = textBottom;
+  if (label) {
+    strokes.push([W(-valueHalf, top), W(-valueHalf, bottom)]);
+    texts.push({ text: label, pos: W(-valueHalf - labelW / 2, baseline) });
+  }
+  if (rate) {
+    strokes.push([W(valueHalf, top), W(valueHalf, bottom)]);
+    texts.push({ text: rate, pos: W(valueHalf + rateW / 2, baseline) });
+  }
+  return { strokes, texts, fontHeight: f, angle: textAngle };
+}
+
 export function computeDimensionTextPos(g: ComputedDimension, textHeight: number): Point2D {
   if (g.arc) return g.textPoint;
   return polarPoint(g.textPoint, textHeight * 0.35, g.textAngle + Math.PI * 0.5);
@@ -3696,35 +3764,36 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       const ds = resolveDimStyle(entity, doc);
       const sc = entity.dimScale ?? ds.scale ?? 1;
       const th = Math.max(0.1, ds.textHeight * sc);
-      const g = computeDimensionGeometry(entity, doc);
+      const g = computeDimensionGeometry(entity, doc, true);
       const tpos = computeDimensionTextPos(g, th);
       const tw = Math.max(th, estimateTextWidth(g.label, th));
       const textCorners = orientedBoxCorners(tpos, g.textAngle, -tw * 0.5, tw * 0.5, -th * 0.12, th * TEXT_ASCENT);
-      const pts: Point2D[] = [
-        entity.p1,
-        entity.p2,
-        entity.textPos,
-        g.dimLineStart,
-        g.dimLineEnd,
-        g.textPoint,
-        ...textCorners,
-      ];
-      if (entity.p3) pts.push(entity.p3);
-      if (g.jogPath) pts.push(...g.jogPath);
-      if (g.ext1Start) pts.push(g.ext1Start);
-      if (g.ext1End) pts.push(g.ext1End);
-      if (g.ext2Start) pts.push(g.ext2Start);
-      if (g.ext2End) pts.push(g.ext2End);
-      if (g.arc) {
+      // Follow only drawn geometry — never raw construction centers (p1 on DIMJOGGED/DIMARC) or undrawn ray tips (p2/p3 on angular).
+      const pts: Point2D[] = [g.textPoint, ...textCorners];
+      if (g.jogPath && g.jogPath.length >= 2) {
+        pts.push(...g.jogPath);
+      } else if (g.arc) {
         const ab = bboxFromArc({ ...g.arc, clockwise: false });
         if (isBBoxValid(ab)) {
           pts.push({ x: ab.minX, y: ab.minY }, { x: ab.maxX, y: ab.maxY });
         }
+      } else {
+        pts.push(g.dimLineStart, g.dimLineEnd);
       }
+      if (g.ext1Start) pts.push(g.ext1Start);
+      if (g.ext1End) pts.push(g.ext1End);
+      if (g.ext2Start) pts.push(g.ext2Start);
+      if (g.ext2End) pts.push(g.ext2End);
       if (g.extensionArc) {
         const ab = bboxFromArc({ ...g.extensionArc, clockwise: false });
         if (isBBoxValid(ab)) {
           pts.push({ x: ab.minX, y: ab.minY }, { x: ab.maxX, y: ab.maxY });
+        }
+      }
+      if (entity.inspection) {
+        const insp = buildInspectionFrameLayout(entity.inspection, g.label, g.textPoint, g.textAngle, th);
+        if (insp) {
+          for (const stroke of insp.strokes) pts.push(...stroke);
         }
       }
       for (const tk of computeDimensionTicks(entity, g, doc)) {
