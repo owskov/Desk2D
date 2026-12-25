@@ -10114,7 +10114,7 @@
   "FILLET: Applied radius {radius} between circles ({removed}).": "FILLET: Zastosowano promień {radius} między okręgami ({removed}).",
   "FILLET: Applied radius {radius} between arcs.": "FILLET: Zastosowano promień {radius} między łukami.",
   "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Zastosowano promień {radius} między łukami ({removed}).",
-  "prompt.worksheet.specifyTextHeight": "Podaj wysokość tekstu <{d0}>:",
+  "prompt.worksheet.specifyTextHeight": "Podaj wysokość tekstu <{v0}>:",
   "cmd.history::WORKSHEET: Text height must be greater than 0.": "WORKSHEET: Wysokość tekstu musi być większa niż 0.",
   "Column Widths": "Szerokości kolumn",
   "Column {v0} width": "Szerokość kolumny {v0}",

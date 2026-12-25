@@ -85,6 +85,7 @@ const rows: Row[] = [
   { prompt: 'TEXT Specify start point (Height=*) or [Height/Center]:', kind: 'none', start: 'TEXT' },
   { prompt: 'TEXT Specify center point or [Height]:', kind: 'none', start: 'TEXT', flow: [I('C')] },
   { prompt: 'TEXT Enter text height:', kind: 'none', start: 'TEXT', flow: [I('H')] },
+  { prompt: 'WORKSHEET: Specify text height <*>:', kind: 'none', start: 'WORKSHEET', flow: [I('HEIGHT')] },
   { prompt: 'DIMANGULAR Specify angle vertex point:', kind: 'none', start: 'DIMANGULAR' },
   { prompt: 'CIRCLE (TTR) Enter radius and press Enter:', kind: 'none', start: 'CIRCLE', flow: [I('TTR'), P(0, 25), P(0, 0)] },
   { prompt: 'DIMARC Specify arc length dimension location:', kind: 'point', start: 'DIMARC', flow: [P(70, 0)] },

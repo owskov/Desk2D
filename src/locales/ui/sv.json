@@ -10114,7 +10114,7 @@
   "FILLET: Applied radius {radius} between circles ({removed}).": "FILLET: Tillämpade radie {radius} mellan cirklar ({removed}).",
   "FILLET: Applied radius {radius} between arcs.": "FILLET: Tillämpade radie {radius} mellan bågar.",
   "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Tillämpade radie {radius} mellan bågar ({removed}).",
-  "prompt.worksheet.specifyTextHeight": "Ange texthöjd <{d0}>:",
+  "prompt.worksheet.specifyTextHeight": "Ange texthöjd <{v0}>:",
   "cmd.history::WORKSHEET: Text height must be greater than 0.": "WORKSHEET: Texthöjden måste vara större än 0.",
   "Column Widths": "Kolumnbredder",
   "Column {v0} width": "Kolumn {v0} bredd",

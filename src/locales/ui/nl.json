@@ -10114,7 +10114,7 @@
   "FILLET: Applied radius {radius} between circles ({removed}).": "FILLET: Straal {radius} toegepast tussen cirkels ({removed}).",
   "FILLET: Applied radius {radius} between arcs.": "FILLET: Straal {radius} toegepast tussen bogen.",
   "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Straal {radius} toegepast tussen bogen ({removed}).",
-  "prompt.worksheet.specifyTextHeight": "Geef de teksthoogte op <{d0}>:",
+  "prompt.worksheet.specifyTextHeight": "Geef de teksthoogte op <{v0}>:",
   "cmd.history::WORKSHEET: Text height must be greater than 0.": "WORKSHEET: De teksthoogte moet groter zijn dan 0.",
   "Column Widths": "Kolombreedtes",
   "Column {v0} width": "Breedte kolom {v0}",
