@@ -295,6 +295,7 @@ export default {
           await clickRibbonTool(page, /^Edit Values$/i);
           await waitModal();
           await page.getByTestId('attr-scope-all').check();
+          await waitRaf(page);
           const nr = page.locator('.modal-card [data-testid="attr-value-NR"]');
           const area = page.locator('.modal-card [data-testid="attr-value-AREA"]');
           assert(await nr.inputValue() === '' && /B1/.test(await page.getByTestId('attr-values-varies-NR').innerText()), `${w}: differing NR must show as varies with both values`);

@@ -220,6 +220,13 @@ export default {
             const s = await nearGrip[kind](before);
             await page.mouse.dblclick(s.x, s.y);
             await waitRaf(page);
+            if (kind === 'insert') {
+              // Double-clicking a block with fields opens Edit Values (ATTEDIT, 3aefda9ea); Esc closes the modal and
+              // keeps the block selected so the Properties edit and next-click check still verify no stray hot grip.
+              assert((await summary()).openModal === 'attedit', 'Double-click on a block with fields must open Edit Values (ATTEDIT)');
+              await page.keyboard.press('Escape');
+              await waitRaf(page);
+            }
             assert(sameJson((await summary()).selectionIds, [id]), `Double-click must select the ${kind} (got ${JSON.stringify((await summary()).selectionIds)})`);
             const edit = edits[kind];
             const editing = ending !== 'no edit';
