@@ -9475,5 +9475,9 @@
   "{raw} was read as {whole} and {frac} = {value}. For {whole} minus {frac}, type ({whole})-{frac}.": "{raw} wurde als {whole} und {frac} = {value} gelesen. Für {whole} minus {frac} geben Sie ({whole})-{frac} ein.",
   "{raw} was read as {whole} and {frac} = {value}.": "{raw} wurde als {whole} und {frac} = {value} gelesen.",
   "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.": "{raw} wurde als {whole} minus {frac} = {value} berechnet. Für {whole} und {frac} geben Sie {whole}+{frac} ein.",
-  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Ungültige Eingabe \"{input}\" nach \"{whole}\": Ein Leerzeichen beendet die Eingabe wie Enter. Geben Sie {suggestion} ohne Leerzeichen ein."
+  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Ungültige Eingabe \"{input}\" nach \"{whole}\": Ein Leerzeichen beendet die Eingabe wie Enter. Geben Sie {suggestion} ohne Leerzeichen ein.",
+  "1 construction line (XLINE/RAY) is drawn trimmed to the SVG frame.": "1 Konstruktionslinie (XLINE/RAY) wird auf den SVG-Rahmen zugeschnitten gezeichnet.",
+  "{v0} construction lines (XLINE/RAY) are drawn trimmed to the SVG frame.": "{v0} Konstruktionslinien (XLINE/RAY) werden auf den SVG-Rahmen zugeschnitten gezeichnet.",
+  "1 construction line (XLINE/RAY) is left out of the cutting file, so it is never cut.": "1 Konstruktionslinie (XLINE/RAY) ist nicht in der Schneiddatei enthalten und wird daher nie geschnitten.",
+  "{v0} construction lines (XLINE/RAY) are left out of the cutting file, so they are never cut.": "{v0} Konstruktionslinien (XLINE/RAY) sind nicht in der Schneiddatei enthalten und werden daher nie geschnitten."
 }

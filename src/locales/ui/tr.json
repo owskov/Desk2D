@@ -9523,5 +9523,9 @@
   "{raw} was read as {whole} and {frac} = {value}. For {whole} minus {frac}, type ({whole})-{frac}.": "{raw}, {whole} ve {frac} = {value} olarak okundu. {whole} eksi {frac} için ({whole})-{frac} yazın.",
   "{raw} was read as {whole} and {frac} = {value}.": "{raw}, {whole} ve {frac} = {value} olarak okundu.",
   "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.": "{raw}, {whole} eksi {frac} = {value} olarak hesaplandı. {whole} ve {frac} için {whole}+{frac} yazın.",
-  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "\"{whole}\" sonrasında geçersiz giriş \"{input}\": boşluk girişi Enter gibi bitirir. {suggestion} değerini boşluksuz yazın."
+  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "\"{whole}\" sonrasında geçersiz giriş \"{input}\": boşluk girişi Enter gibi bitirir. {suggestion} değerini boşluksuz yazın.",
+  "1 construction line (XLINE/RAY) is drawn trimmed to the SVG frame.": "1 yardımcı çizgi (XLINE/RAY) SVG çerçevesine kırpılarak çizildi.",
+  "{v0} construction lines (XLINE/RAY) are drawn trimmed to the SVG frame.": "{v0} yardımcı çizgi (XLINE/RAY) SVG çerçevesine kırpılarak çizildi.",
+  "1 construction line (XLINE/RAY) is left out of the cutting file, so it is never cut.": "1 yardımcı çizgi (XLINE/RAY) kesim dosyasına alınmadı, bu yüzden asla kesilmez.",
+  "{v0} construction lines (XLINE/RAY) are left out of the cutting file, so they are never cut.": "{v0} yardımcı çizgi (XLINE/RAY) kesim dosyasına alınmadı, bu yüzden asla kesilmez."
 }

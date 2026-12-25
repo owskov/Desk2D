@@ -18,7 +18,7 @@ import { inspectDxfExport, summarizeDxfExportSimplifications, writeDxf, writeDxf
 import { exportMultiDocumentPdf, PdfExportOptions, summarizePdfExportSimplifications } from './multiPagePdf';
 import { exportDocumentToPdf } from './pdfExporter';
 import { deserializeProject, isLargeProject, serializeProject, serializeProjectBlob } from './projectIO';
-import { exportDocumentToSvg } from './svgExporter';
+import { exportDocumentToSvg, svgConstructionLinesNotice } from './svgExporter';
 import { exportTemplateDwt } from './templateIO';
 import { createZipArchive } from './zipPackager';
 
@@ -107,6 +107,8 @@ export function serializeDrawingForFormat(
   format: SaveAsFormat,
   customBaseName?: string,
   lang: AppLanguage = 'en',
+  /** SVG only: `cutFile` true means a file for a cutter (no page rectangle, no construction lines). */
+  options: { cutFile?: boolean } = {},
 ): SerializedDrawingFile {
   const baseName = sanitizeDrawingBaseName(customBaseName ?? doc.name, 'Drawing1');
   if (format === 'dwg') {
@@ -135,14 +137,17 @@ export function serializeDrawingForFormat(
     };
   }
   if (format === 'svg') {
-    // After NEST (packed parts tagged by nestCopy) a white page rectangle would be cut too: leave it out then.
-    const svg = exportDocumentToSvg(doc, { theme: 'light', background: !doc.entities.some((e) => e.nestCopy?.role === 'part') });
+    // After NEST (packed parts tagged by nestCopy) the SVG is a cutting file: a white page rectangle would be cut too,
+    // and so would construction lines. Leave both out then.
+    const cutFile = options.cutFile ?? doc.entities.some((e) => e.nestCopy?.role === 'part');
+    const svg = exportDocumentToSvg(doc, { theme: 'light', background: !cutFile, constructionLines: !cutFile });
+    const construction = svgConstructionLinesNotice(doc, cutFile, lang);
     return {
       fileName: `${baseName}.svg`,
       bytes: textEncoder.encode(svg),
       mimeType: 'image/svg+xml',
       format: 'svg',
-      notices: [],
+      notices: construction ? [construction] : [],
     };
   }
   if (format === 'dwt') {
@@ -217,7 +222,7 @@ export async function serializeDrawingBlobForFormat(
       notices: [],
     };
   }
-  const file = serializeDrawingForFormat(doc, format, customBaseName);
+  const file = serializeDrawingForFormat(doc, format, customBaseName, opts.lang);
   return {
     fileName: file.fileName,
     blob: new Blob([file.bytes as unknown as BlobPart], { type: file.mimeType }),
