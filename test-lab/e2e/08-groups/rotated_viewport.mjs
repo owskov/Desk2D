@@ -182,11 +182,13 @@ export default {
         await page.keyboard.press('Escape');
         await waitRaf(page);
 
-        // Pre-Export Check must also report 0 sheetViewports issues
+        // Pre-Export Check must also report 0 sheetViewports issues (checkmark, no has-issue class)
         await clickRibbonTab(page, 'Tools');
         await page.locator('.cad-ribbon-strip [data-ribbon-cmd="PREEXPORTAUDIT"]').first().click();
-        await page.locator('.modal-card').waitFor({ state: 'visible', timeout: 5000 });
-        assert.equal(await page.getByTestId('preflight-sheetViewports').count(), 0, 'PREEXPORTAUDIT must not flag valid 90° rotated viewport');
+        await page.getByTestId('preflight-summary').waitFor({ state: 'visible', timeout: 5000 });
+        const vpRow = page.getByTestId('preflight-sheetViewports');
+        assert.equal(await vpRow.evaluate((el) => el.classList.contains('has-issue')), false, 'PREEXPORTAUDIT must not flag valid 90° rotated viewport');
+        assert.match(await vpRow.locator('.preflight-badge').innerText(), /✓/, 'Expected checkmark badge for valid 90° rotated viewport');
         await page.keyboard.press('Escape');
         await waitRaf(page);
 
