@@ -5034,13 +5034,30 @@ const TableModal: React.FC<{
   const py = Number(defaultPos.y.toFixed(3));
   const initTh = defaultHeight > 0 ? Number((defaultHeight * 0.8).toFixed(4)) : 8;
   const [th, setTh] = useState(draft.th ?? initTh);
-  const [cells, setCells] = useState<string[][]>(draft.cells ?? [
+  const defaultHeadersFor = (lang: AppLanguage) =>
     // tekstfejl-samlekort-2 item 12: the default headers in the UI language (Danish keeps POS., BESKRIVELSE, ANTAL).
-    ['ITEM', 'DESCRIPTION', 'QTY'].map((h) => trUi(h, uiLang, 'tableHeader')),
+    ['ITEM', 'DESCRIPTION', 'QTY'].map((h) => trUi(h, lang, 'tableHeader'));
+  const initHeaders = draft.cells ? null : defaultHeadersFor(uiLang);
+  const prevDefaultHeadersRef = useRef<string[] | null>(initHeaders);
+  const [cells, setCells] = useState<string[][]>(draft.cells ?? [
+    initHeaders!,
     ['1', '', ''],
     ['2', '', ''],
     ['3', '', ''],
   ]);
+  useEffect(() => {
+    const prevHeaders = prevDefaultHeadersRef.current;
+    if (!prevHeaders) return;
+    const nextHeaders = defaultHeadersFor(uiLang);
+    if (nextHeaders.every((h, idx) => h === prevHeaders[idx])) return;
+    prevDefaultHeadersRef.current = nextHeaders;
+    setCells((prev) => {
+      if (!prev[0] || prev[0].length !== prevHeaders.length || !prev[0].every((v, idx) => v === prevHeaders[idx])) {
+        return prev;
+      }
+      return [nextHeaders, ...prev.slice(1)];
+    });
+  }, [uiLang]);
   const csvInput = useRef<HTMLInputElement>(null);
 
   const resizeCells = (r: number, c: number) => {
