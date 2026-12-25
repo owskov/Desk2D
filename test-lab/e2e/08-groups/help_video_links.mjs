@@ -19,11 +19,20 @@ const readJson = (rel) => JSON.parse(fs.readFileSync(path.join(REPO, rel), 'utf8
 
 /** Ribbon tab and button for each command film; OSNAP is started with its status-bar button. */
 const RIBBON = {
-  LINE: ['Home', /^Line$/], RECTANG: ['Home', /^Rect$/], ELLIPSE: ['Home', /^Ellipse$/], HATCH: ['Home', /^Hatch$/],
+  LINE: ['Home', /^Line$/], PLINE: ['Home', /^Pline$/], CIRCLE: ['Home', /^Circle$/], RECTANG: ['Home', /^Rect$/],
+  ELLIPSE: ['Home', /^Ellipse$/], POINT: ['Home', /^Point$/], HATCH: ['Home', /^Hatch$/],
   MOVE: ['Home', /^Move$/], COPY: ['Home', /^Copy$/], MIRROR: ['Home', /^Mirror$/], SCALE: ['Home', /^Scale$/],
-  EXTEND: ['Home', /^Extend$/], OFFSET: ['Home', /^Offset$/], CHAMFER: ['Home', /^Chamfer$/], ARRAY: ['Home', /^Array$/],
-  TEXT: ['Home', /^Text$/], DIMLINEAR: ['Home', /^Dim$/], QSELECT: ['Home', /^QSelect$/],
-  REVCLOUD: ['Insert', /^RevCloud$/], SMARTDIM: ['Annotate', /^Smart Dimension$/], CENTERMARK: ['Annotate', /^CtrMark$/],
+  EXTEND: ['Home', /^Extend$/], OFFSET: ['Home', /^Offset$/], FILLET: ['Home', /^Fillet$/], CHAMFER: ['Home', /^Chamfer$/],
+  ARRAY: ['Home', /^Array$/], JOIN: ['Home', /^Join$/], EXPLODE: ['Home', /^Explode$/], DIVIDE: ['Home', /^Divide$/],
+  ALIGN: ['Home', /^Align$/], GROUP: ['Home', /^Group$/], TEXT: ['Home', /^Text$/], LEADER: ['Home', /^Leader$/],
+  FIND: ['Home', /^Find$/], DIMLINEAR: ['Home', /^Dim$/], QSELECT: ['Home', /^QSelect$/],
+  BLOCK: ['Insert', /^Create Block$/], PDFATTACH: ['Insert', /^PDF Attach$/], STDPART: ['Insert', /^ISO Parts$/],
+  GEAR: ['Insert', /^Spur Gear$/], XLINE: ['Insert', /^XLine$/], RAY: ['Insert', /^Ray$/], DONUT: ['Insert', /^Donut$/],
+  REVCLOUD: ['Insert', /^RevCloud$/], SMARTDIM: ['Annotate', /^Smart Dimension$/], DIMALIGNED: ['Annotate', /^Aligned$/],
+  CENTERMARK: ['Annotate', /^CtrMark$/], CENTERLINE: ['Annotate', /^CtrLine$/],
+  VIEW: ['View', /^Named Views$/], UCS: ['View', /^2D UCS$/], HIDEOBJECTS: ['View', /^Hide Obj$/],
+  COUNT: ['Tools', /^Count$/], AUDIT: ['Tools', /^Audit & Fix$/],
+  LASSO: ['Power Edit', /^Lasso$/], FENCE: ['Power Edit', /^Fence$/], BURST: ['Power Edit', /^Burst Block$/],
   DWGOUT: ['Output', /^Export DWG$/], DXFOUT: ['Output', /^Export DXF$/],
 };
 
@@ -158,13 +167,21 @@ export default {
           const title = await page.getByTestId('academy-film-title').innerText();
           assert(title.toUpperCase().includes(cmd) || (cmd === 'SMARTDIM' && /Smart Dimension/i.test(title)) || (cmd === 'OSNAP' && /Object Snap/i.test(title)),
             `${cmd}: panel title "${title}" does not name the command`);
+          // Commands that open a modal with a backdrop (GEAR, STDPART, BLOCK, FIND, VIEW, COUNT, AUDIT, QSELECT, export)
+          // cover the docked Academy column while open; close the modal with its button first so the poster is clickable.
+          const modalBackdrop = page.locator('.modal-backdrop').first();
+          if (await modalBackdrop.isVisible().catch(() => false)) {
+            const closeBtn = page.locator('.modal-header button[aria-label]').first();
+            if (await closeBtn.isVisible().catch(() => false)) await closeBtn.click();
+            await waitRaf(page);
+          }
           const { asked, landed } = await followClick(page.getByTestId('academy-play'));
           assert(asked === `https://desk2d.com/v/${slug}`, `${cmd}: the poster opened ${asked}, expected https://desk2d.com/v/${slug}`);
           const id = checkLanding(slug, landed, { cmd, duration: bySlug.get(slug).duration });
           checked.push(`${cmd}→${id}`);
           // Esc inside the Academy panel closes it and turns Academy Mode off, and an Esc with nothing left to cancel
-          // folds it. So close a dialog the command opened (QSELECT, export) with its button, and cancel a running
-          // command with one Esc from the command line (clicked with the mouse).
+          // folds it. So close any remaining dialog with its button, and cancel a running command with one Esc from
+          // the command line (clicked with the mouse).
           const close = page.locator('.modal-header button[aria-label]').first();
           if (await close.isVisible().catch(() => false)) await close.click();
           await waitRaf(page);
