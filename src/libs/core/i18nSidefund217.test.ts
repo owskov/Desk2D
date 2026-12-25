@@ -45,7 +45,7 @@ describe('B1 Help steps', () => {
 
   it('the Modify guide shows translated steps, including the TRIM boundary step, in every language', () => {
     const english = localizedArticle('editing-modifying', 'en').steps;
-    expect(english).toHaveLength(8);
+    expect(english).toHaveLength(11);
     for (const lang of OTHER_LANGS) {
       const steps = localizedArticle('editing-modifying', lang).steps;
       expect(steps, lang).toHaveLength(english.length);

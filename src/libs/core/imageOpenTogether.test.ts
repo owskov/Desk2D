@@ -1,0 +1,113 @@
+import { describe, expect, it } from 'vitest';
+import { SUPPORTED_APP_LANGUAGES, tUi } from '@core/i18n';
+import { parseDxf } from '@dxf/index';
+import {
+  fillLinkedImages,
+  isPictureFileName,
+  linkedImageNames,
+  missingImageFiles,
+  pictureFileKey,
+  pictureMimeType,
+  planOpenTogether,
+} from './imageExchange';
+
+/**
+ * billednavn-dxf-01: a DXF and its picture file chosen together in File > Open (or dropped, or given to the desktop
+ * app) opened with a placeholder, and the picture was placed loose in the drawing open before. The three ways now
+ * plan the files alike: drawings first, then pictures; a picture is matched to the IMAGEs by its name only, without
+ * case, also with æ, ø, å and 图, and whichever way the system writes å. Synthetic DXF only.
+ */
+
+const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAIAAABwJOjsAAAAL0lEQVR42mO4syWKbCRHAWIYtXjU4lGLRy0m32KbKLKRHAVo1OJRi0ctHrWYbAQAu1EXHQF3KLYAAAAASUVORK5CYII=';
+
+/** An R2007 (UTF-8) DXF with one IMAGE per given picture path, each 40 × 20 px at x = 100 · n. */
+function dxfWithPictures(paths: string[]): string {
+  const rows: Array<[number, string | number]> = [
+    [0, 'SECTION'], [2, 'HEADER'], [9, '$ACADVER'], [1, 'AC1021'], [9, '$INSUNITS'], [70, 4], [0, 'ENDSEC'],
+    [0, 'SECTION'], [2, 'ENTITIES'],
+    ...paths.flatMap((_, n): Array<[number, string | number]> => [
+      [0, 'IMAGE'], [5, `A${n}1`], [100, 'AcDbEntity'], [8, '0'], [100, 'AcDbRasterImage'], [90, 0],
+      [10, 100 * n], [20, 0], [30, 0], [11, 1], [21, 0], [31, 0], [12, 0], [22, 1], [32, 0], [13, 40], [23, 20],
+      [340, `B${n}2`], [70, 3], [280, 0], [281, 50], [282, 50], [283, 0],
+    ]),
+    [0, 'ENDSEC'],
+    [0, 'SECTION'], [2, 'OBJECTS'],
+    ...paths.flatMap((p, n): Array<[number, string | number]> => [
+      [0, 'IMAGEDEF'], [5, `B${n}2`], [100, 'AcDbRasterImageDef'], [90, 0], [1, p], [10, 40], [20, 20], [11, 1], [21, 1], [280, 1], [281, 0],
+    ]),
+    [0, 'ENDSEC'], [0, 'EOF'],
+  ];
+  return rows.map(([code, value]) => `${String(code).padStart(3)}\n${value}`).join('\n') + '\n';
+}
+
+const shown = (doc: ReturnType<typeof parseDxf>) => doc.entities.filter((e) => e.type === 'image' && e.dataUrl).length;
+
+describe('billednavn-dxf-01: drawings and picture files opened together', () => {
+  it('matches a picture by its name only, without case, with æøå and 图 written either way', () => {
+    expect(pictureFileKey('C:\\Tegninger\\SCAN.PNG')).toBe('scan.png');
+    expect(pictureFileKey('billeder/Grund_Æblehave.png')).toBe('grund_æblehave.png');
+    // A Mac gives å as a + combining ring; the DXF has the single letter.
+    expect(pictureFileKey('Ga\u030ard.jpg')).toBe(pictureFileKey('GÅRD.JPG'));
+    expect(pictureFileKey('平面图.png')).toBe('平面图.png');
+    const doc = parseDxf(dxfWithPictures(['D:\\Kunde\\Ga\u030ard.jpg', 'images/平面图.PNG']), 'a.dxf');
+    expect(missingImageFiles(doc).map((n) => n.normalize('NFC'))).toEqual(['Gård.jpg', '平面图.PNG']);
+    expect(linkedImageNames(doc)).toEqual(new Set([pictureFileKey('gård.jpg'), '平面图.png']));
+    expect(fillLinkedImages(doc, 'GÅRD.JPG', PNG).filled).toBe(1);
+    expect(fillLinkedImages(doc, '平面图.png', PNG).filled).toBe(1);
+  });
+
+  it('opens drawings first in either order chosen, then the pictures', () => {
+    const names = ['scan.png', 'plan.dxf', 'Foto.JPEG', 'site.dwg'];
+    const plan = planOpenTogether(names, (n) => n);
+    expect(plan.ordered).toEqual(['plan.dxf', 'site.dwg', 'scan.png', 'Foto.JPEG']);
+    expect([...plan.pictures.keys()]).toEqual(['scan.png', 'foto.jpeg']);
+    expect(planOpenTogether(['plan.dxf', 'scan.png'], (n) => n).ordered).toEqual(planOpenTogether(['scan.png', 'plan.dxf'], (n) => n).ordered);
+    expect(['a.png', 'b.jpg', 'c.jpeg', 'd.webp', 'e.gif', 'f.BMP'].every(isPictureFileName)).toBe(true);
+    expect(['a.dxf', 'b.dwg', 'c.f2d', 'd.pdf', 'e.svg', 'png'].some(isPictureFileName)).toBe(false);
+    // The desktop app gives a picture as bytes: its type comes from the name.
+    expect(['A.PNG', 'b.jpg', 'c.JPEG', 'd.bmp', 'plan.dxf'].map(pictureMimeType)).toEqual(['image/png', 'image/jpeg', 'image/jpeg', 'image/bmp', '']);
+  });
+
+  it('two different files of one name are never guessed; the same file twice is one picture', () => {
+    type F = { name: string; size: number };
+    const a: F = { name: 'logo.png', size: 10 };
+    const b: F = { name: 'LOGO.png', size: 99 };
+    const same = (x: F, y: F) => x.size === y.size;
+    const twice = planOpenTogether([a, { ...a }], (f) => f.name, same);
+    expect(twice.pictures.get('logo.png')).toBe(a);
+    expect(twice.ambiguous.size).toBe(0);
+    const unclear = planOpenTogether([a, b, { name: 'plan.dxf', size: 1 }], (f) => f.name, same);
+    expect(unclear.pictures.has('logo.png')).toBe(false);
+    expect([...unclear.ambiguous]).toEqual(['logo.png']);
+    expect(unclear.ordered[0].name).toBe('plan.dxf');
+  });
+
+  it('each picture shows in every drawing that links to it, and only in the IMAGEs of its own name', () => {
+    const a = parseDxf(dxfWithPictures(['scan.png', 'logo.png']), 'a.dxf');
+    const b = parseDxf(dxfWithPictures(['SCAN.PNG', 'stamp.png']), 'b.dxf');
+    const plan = planOpenTogether(['a.dxf', 'b.dxf', 'scan.png', 'stamp.png'], (n) => n);
+    const fill = (doc: typeof a) => [...plan.pictures.keys()].reduce((d, key) => fillLinkedImages(d, key, PNG).doc, doc);
+    const [fa, fb] = [fill(a), fill(b)];
+    expect(shown(fa)).toBe(1);
+    expect(missingImageFiles(fa)).toEqual(['logo.png']);
+    expect(shown(fb)).toBe(2);
+    expect(missingImageFiles(fb)).toEqual([]);
+    // Each picture kept its own IMAGE: the same place and link as read.
+    expect(fb.entities.map((e) => e.type === 'image' && [e.file, e.position.x])).toEqual([['SCAN.PNG', 0], ['stamp.png', 100]]);
+  });
+
+  it('the opening note says which picture is missing and how to show it; two files of one name are explained', () => {
+    for (const lang of SUPPORTED_APP_LANGUAGES) {
+      for (const key of ['imageLink.open.one', 'imageLink.open.many', 'imageLink.openTwice']) {
+        const text = tUi(key, lang);
+        expect(text, `${lang} ${key}`).not.toBe(key);
+        expect(text, `${lang} ${key}`).toContain('{names}');
+        expect(text, `${lang} ${key}`).not.toMatch(/AutoCAD|BricsCAD|DraftSight|LibreCAD|QCAD|Autodesk/i);
+      }
+      // The way on: drop it onto the drawing, or choose it with IMAGEATTACH.
+      expect(tUi('imageLink.open.one', lang), lang).toContain('IMAGEATTACH');
+      expect(tUi('imageLink.open.many', lang), lang).toContain('IMAGEATTACH');
+    }
+    expect(tUi('imageLink.open.one', 'en')).toBe('The image {names} is shown as a placeholder: its picture file was not opened with the drawing. To show it, drop the picture file onto the drawing, or choose it with Insert › Image (IMAGEATTACH).');
+  });
+});

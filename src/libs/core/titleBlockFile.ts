@@ -109,8 +109,9 @@ export function isDesk2dTitleBlock(e: CadEntity, doc: CadDocument): e is InsertE
  */
 function fitText(value: string, height: number, room: number): { height: number; widthFactor?: number } {
   let em = 0;
-  // A generous estimate of the letter widths in other programs' fonts (CJK letters are square).
-  for (const ch of value) em += (ch.codePointAt(0) ?? 0) >= 0x2e80 ? 1 : 0.75;
+  // A generous estimate of the letter widths in other programs' fonts, whose capitals are the text height (Arial
+  // capitals and digits 0.78…1.0 × height; CJK letters are square).
+  for (const ch of value) em += (ch.codePointAt(0) ?? 0) >= 0x2e80 ? 1 : 0.85;
   if (em * height <= room) return { height };
   const narrow = Math.floor(Math.max(0.3, room / (em * height)) * 1000) / 1000;
   if (em * height * narrow <= room) return { height, widthFactor: narrow };

@@ -310,6 +310,8 @@ export interface ActiveCommandState {
   /** Pending text content for TEXT/LEADER */
   textCentered?: boolean;
   offsetLayer?: 'Source' | 'Current';
+  /** ERASE: objects this command has erased so far, so OOPS restores all of them (see `withEraseSession`). */
+  erasedInCommand?: number;
   pendingText?: string;
   /** CUTLIST table language, captured once for both the canvas ghost and the placed table. */
   cutListLanguage?: AppLanguage;
@@ -1166,6 +1168,11 @@ export interface CommandActionResult {
   logs?: string[];
   /** Entities deleted by ERASE so OOPS can restore them per-tab */
   erasedEntities?: CadEntity[];
+  /**
+   * The erased objects join those erased earlier in the same ERASE command (one click at a time), so OOPS brings
+   * back the whole ERASE, not only its last click (erase-oops-alt).
+   */
+  appendErased?: boolean;
   /** Constraints pruned by ERASE so OOPS can restore them when entities return */
   erasedConstraints?: ParametricConstraint[];
   /** Optional initial sub-tab when opening tabbed dialogs like styles / constraints */
@@ -3380,7 +3387,23 @@ export function handleCommandPoint(
   pickTol: number,
   pointMeta?: CommandPointMeta,
 ): CommandActionResult {
-  return withCornerNotice(state, handleCommandPointInner(state, worldPt, doc, pickTol, pointMeta));
+  return withEraseSession(state, withCornerNotice(state, handleCommandPointInner(state, worldPt, doc, pickTol, pointMeta)));
+}
+
+/**
+ * One ERASE command is one erase for OOPS, however its objects were picked: clicked one at a time (each click erases
+ * at once), by window, or by a keyword after some clicks. The command remembers how many objects it has erased, and
+ * every later erase in it is added to the OOPS buffer instead of replacing it (erase-oops-alt).
+ */
+function withEraseSession(state: ActiveCommandState, res: CommandActionResult): CommandActionResult {
+  if (state.name !== 'ERASE') return res;
+  const erased = res.erasedEntities?.length ?? 0;
+  const before = state.erasedInCommand ?? 0;
+  const next = res.nextState?.name === 'ERASE' && erased > 0
+    ? { ...res.nextState, erasedInCommand: (res.nextState.erasedInCommand ?? before) + erased }
+    : res.nextState;
+  if (erased === 0 || before === 0) return next === res.nextState ? res : { ...res, nextState: next };
+  return { ...res, nextState: next, appendErased: true };
 }
 
 function handleCommandPointInner(
@@ -6235,7 +6258,7 @@ export function handleCommandInput(
   // asks for an angle reads degrees the same way in every unit: 45-1/2 is 44.5 (vinkel-broek-og-valg-01).
   const { result: res, readings } = withInputUnits(doc.settings?.units ?? null, () =>
     handleCommandInputInner(state, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta), isAngleInputStep(state));
-  const out = withCornerNotice(state, isPowerEditSelectState(state) ? filterPowerEditSelection(state, res, doc) : res);
+  const out = withEraseSession(state, withCornerNotice(state, isPowerEditSelectState(state) ? filterPowerEditSelection(state, res, doc) : res));
   if (!readings.length) return out;
   return { ...out, logs: [...readings.map(lengthReadingLine), ...(out.logs ?? [])] };
 }

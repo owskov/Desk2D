@@ -1,3 +1,5 @@
+import { toleranceFrameText, toleranceStyleName } from '@core/gdtFrameText';
+import { DESK2D_TEXT_CAP_APPID, leaderTextOrigin, lineSpacingToDxfFactor, TABLE_TITLE_ROW, TABLE_TITLE_SCALE, tableTextBaseline } from '@core/textMetrics';
 import { resolveTableNameCase } from '@core/tableNames';
 import { formatUi, trBi, tUi, type AppLanguage } from '@core/i18n';
 import { describeTitleFieldIssue, titleFieldIssues, withFileTitleBlocks } from '@core/titleBlockFile';
@@ -1504,7 +1506,8 @@ function* writeEntity(
       if (safeStyle) b.pair(7, safeStyle);
       b.pair(50, e.rotation * RAD2DEG);
       b.pair(73, 1);
-      b.pair(44, Math.max(0.25, Math.min(4.0, e.lineSpacing > 0 ? e.lineSpacing : 1.35)));
+      // Group 44 is the AutoCAD line spacing factor: 1.0 = single spacing (Desk2D 1.35, 5/3 × height between baselines).
+      b.pair(44, Math.max(0.25, Math.min(4.0, lineSpacingToDxfFactor(e.lineSpacing))));
       const mtextChunks = splitMTextChunks(encodeDxfMText(resolved), 250);
       for (let ci = 0; ci < mtextChunks.length - 1; ci++) {
         b.pair(3, mtextChunks[ci]);
@@ -1853,7 +1856,7 @@ function* writeEntity(
       }
       if (e.text && e.points.length > 0) {
         const last = e.points[e.points.length - 1];
-        emitDxfText(b, e, { x: last.x + e.textHeight * 0.4, y: last.y }, e.textHeight, evaluateFieldText(e.text, doc, e), 0, activeClips, ownerHandle, 'left', inPaperSpace);
+        emitDxfText(b, e, leaderTextOrigin(last, e.textHeight), e.textHeight, evaluateFieldText(e.text, doc, e), 0, activeClips, ownerHandle, 'left', inPaperSpace);
       }
       break;
     }
@@ -1954,7 +1957,7 @@ function* writeEntity(
 
     case 'table': {
       const totalW = e.colWidths.reduce((a, c) => a + c, 0);
-      const titleH = e.title ? e.textHeight * 2.2 : 0;
+      const titleH = e.title ? e.textHeight * TABLE_TITLE_ROW : 0;
       const totalH = titleH + e.rowHeights.reduce((a, c) => a + c, 0);
       let cy = e.position.y;
       const dxfLine = (x1: number, y1: number, x2: number, y2: number) => {
@@ -1962,7 +1965,7 @@ function* writeEntity(
       };
       dxfLine(e.position.x, cy, e.position.x + totalW, cy);
       if (e.title) {
-        emitDxfText(b, e, { x: e.position.x + tableCellInset(e.textHeight, totalW), y: cy - titleH * 0.7 }, e.textHeight * 1.1, evaluateFieldText(e.title, doc, e), 0, activeClips, ownerHandle, 'left', inPaperSpace);
+        emitDxfText(b, e, { x: e.position.x + tableCellInset(e.textHeight, totalW), y: tableTextBaseline(cy, titleH, e.textHeight * TABLE_TITLE_SCALE) }, e.textHeight * TABLE_TITLE_SCALE, evaluateFieldText(e.title, doc, e), 0, activeClips, ownerHandle, 'left', inPaperSpace);
         cy -= titleH;
         dxfLine(e.position.x, cy, e.position.x + totalW, cy);
       }
@@ -1973,7 +1976,7 @@ function* writeEntity(
           const cw = e.colWidths[c] ?? 60;
           const val = e.cells[r]?.[c] ?? '';
           if (val) {
-            emitDxfText(b, e, { x: cx + tableCellInset(e.textHeight, cw), y: cy - rh * 0.7 }, e.textHeight, evaluateFieldText(val, doc, e), 0, activeClips, ownerHandle, 'left', inPaperSpace);
+            emitDxfText(b, e, { x: cx + tableCellInset(e.textHeight, cw), y: tableTextBaseline(cy, rh, e.textHeight) }, e.textHeight, evaluateFieldText(val, doc, e), 0, activeClips, ownerHandle, 'left', inPaperSpace);
           }
           cx += cw;
         }
@@ -2123,50 +2126,19 @@ function* writeEntity(
         });
         break;
       }
-      // Native AutoCAD AC1015 TOLERANCE (`AcDbFcf`) feature control frame entity
-      const GDT_UNICODE_TO_DXF: Record<string, string> = {
-        '⌖': '{\\Fgdt;j}',
-        '⊥': '{\\Fgdt;b}',
-        '∥': '{\\Fgdt;f}',
-        '◎': '{\\Fgdt;r}',
-        '⏥': '{\\Fgdt;c}',
-        '⎯': '{\\Fgdt;u}',
-        '○': '{\\Fgdt;e}',
-        '⌭': '{\\Fgdt;g}',
-        '⌒': '{\\Fgdt;k}',
-        '⌓': '{\\Fgdt;d}',
-        '∠': '{\\Fgdt;a}',
-        '↗': '{\\Fgdt;h}',
-        '⌰': '{\\Fgdt;t}',
-        '⌯': '{\\Fgdt;i}',
-        '⌀': '{\\Fgdt;n}',
-        'Ø': '{\\Fgdt;n}',
-        'Ⓜ': '{\\Fgdt;m}',
-        'Ⓛ': '{\\Fgdt;l}',
-        'Ⓢ': '{\\Fgdt;s}',
-        'Ⓟ': '{\\Fgdt;p}',
-      };
-      const encodeGdtCell = (cell: string): string => {
-        let out = '';
-        for (const ch of cell.trim()) {
-          out += GDT_UNICODE_TO_DXF[ch] ?? encodeDxfSpecialChars(ch);
-        }
-        return out
-          .replace(/\(M\)/g, '{\\Fgdt;m}')
-          .replace(/\(L\)/g, '{\\Fgdt;l}')
-          .replace(/\(S\)/g, '{\\Fgdt;s}');
-      };
-      const rows = displayRows.map((rowCells) => rowCells.map(encodeGdtCell).join('%%v'));
+      // Native AutoCAD AC1015 TOLERANCE (`AcDbFcf`) feature control frame entity, the same text as in a DWG.
+      const frameText = toleranceFrameText(e, encodeDxfSpecialChars, '^J');
       const dirX = Math.abs(Math.cos(rot)) < 1e-12 ? 0 : Math.cos(rot);
       const dirY = Math.abs(Math.sin(rot)) < 1e-12 ? 0 : Math.sin(rot);
       b.pair(0, 'TOLERANCE');
       writeCommonProps(b, e, ownerHandle, inPaperSpace);
       b.pair(100, 'AcDbFcf');
-      b.pair(3, b.names.dimStyle(doc.dimStyle.name));
+      // The dimension style the frame came with (the file's own), else the drawing's current one.
+      b.pair(3, b.names.dimStyle(toleranceStyleName(e, doc)));
       b.pair(10, e.position.x);
       b.pair(20, e.position.y);
       b.pair(30, 0);
-      b.pair(1, rows.join('^J'));
+      b.pair(1, frameText);
       b.pair(11, dirX);
       b.pair(21, dirY);
       b.pair(31, 0);
@@ -3010,8 +2982,8 @@ function* buildDxfSteps(
   b.pair(2, 'APPID');
   b.pair(5, b.nextHandle());
   b.pair(100, 'AcDbSymbolTable');
-  b.pair(70, 2);
-  for (const app of ['ACAD', DESK2D_APPID]) {
+  b.pair(70, 3);
+  for (const app of ['ACAD', DESK2D_APPID, DESK2D_TEXT_CAP_APPID]) {
     b.pair(0, 'APPID');
     b.pair(5, b.nextHandle());
     b.pair(100, 'AcDbSymbolTableRecord');

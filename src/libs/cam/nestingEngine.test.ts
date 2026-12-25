@@ -1,6 +1,4 @@
 import { describe, expect, it } from 'vitest';
-const IS_CI_NEST = Boolean((globalThis as { process?: { env?: { CI?: string } } }).process?.env?.CI);
-const ciMs = (ms: number): number => (IS_CI_NEST ? Math.max(ms * 5, ms + 250) : ms);
 import {
   ArcEntity,
   CadDocument,
@@ -790,9 +788,9 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
     };
     const [s1, s2, s3] = sections.map(spanOf);
     // Path 1 = guest (~50mm), Path 2 = host hole (~140mm), Path 3 = host outer (~200mm)
-    expect(s1).toBeLessThan(ciMs(80));
+    expect(s1).toBeLessThan(80);
     expect(s2).toBeGreaterThan(120);
-    expect(s2).toBeLessThan(ciMs(170));
+    expect(s2).toBeLessThan(170);
     expect(s3).toBeGreaterThan(180);
   });
 
@@ -922,6 +920,9 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
       sheetMargin: 5,
       timeBudgetMs: 200,
       quantities: { [tri.id]: 500 },
+      // The budget counts the engine's own checks (1 ms per 250, about an idle PC's rate for this part), so the
+      // result does not depend on how busy the PC is.
+      clock: ((checks = 0) => () => checks++ / 250)(),
     });
     expect(resTri.placedCount).toBe(500);
     expect(resTri.sheetsUsed).toBeLessThanOrEqual(265);
@@ -941,11 +942,17 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
       vertices: verts12k,
     };
     docBig.entities.push(bigPoly);
-    const t0 = Date.now();
     const ext = extractNestableParts(docBig, [bigPoly.id]);
-    const elapsed = Date.now() - t0;
     expect(ext.parts).toHaveLength(1);
-    expect(elapsed).toBeLessThan(ciMs(400));
+    // As growth (3,000 -> 12,000 vertices under the same load), not as "under 400 ms", which a busy PC missed.
+    const ring = (n: number) => {
+      const doc = createBlankDocument('HugePoly', 'mm');
+      const vertices = Array.from({ length: n }, (_, i) => pt(Math.cos((i * Math.PI * 2) / n) * 100, Math.sin((i * Math.PI * 2) / n) * 100));
+      const e: PolylineEntity = { ...makeBaseProps(doc), id: createId(), type: 'polyline', closed: true, vertices };
+      doc.entities.push(e);
+      return { doc, ids: [e.id] };
+    };
+    expectExtractGrowth('n-vertex ring validation', [3_000, 12_000], ring, (x) => expect(x.parts).toHaveLength(1));
   });
 
   it('Council R2-4: distinct open polylines sharing endpoints & quantized midpoint are NOT falsely collapsed during chaining', () => {
@@ -2485,9 +2492,15 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
         doc.entities.push({ ...makeBaseProps(doc), id: createId(), type: 'line', p1: pt(i * 0.5, 0), p2: pt(i * 0.5, 100) } as LineEntity);
       }
       doc.entities.push({ ...makeBaseProps(doc), id: createId(), type: 'line', p1: pt(far, far), p2: pt(far + 1e3, far) } as LineEntity);
-      const t0 = performance.now();
       extractNestableParts(doc, doc.entities.map((e) => e.id), { autoChainOpenContours: true });
-      expect(performance.now() - t0).toBeLessThan(ciMs(1500));
+      // Ends, and grows with the dense lines (250 -> 1,000), not with the outlier's distance: no time limit.
+      const dense = (n: number) => {
+        const d = createBlankDocument('HatchWithHugeOutlier', 'mm');
+        for (let i = 0; i < n; i++) d.entities.push({ ...makeBaseProps(d), id: createId(), type: 'line', p1: pt(i * 0.5, 0), p2: pt(i * 0.5, 100) } as LineEntity);
+        d.entities.push({ ...makeBaseProps(d), id: createId(), type: 'line', p1: pt(far, far), p2: pt(far + 1e3, far) } as LineEntity);
+        return { doc: d, ids: d.entities.map((e) => e.id) };
+      };
+      expectExtractGrowth(`dense lines + one line at ${far}`, [250, 1_000], dense, () => undefined, { autoChainOpenContours: true });
     });
 
     it('does not report trimmed spans for lines inside a resolved block (they share the INSERT id)', () => {

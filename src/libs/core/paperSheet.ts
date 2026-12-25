@@ -244,6 +244,67 @@ export function titleBlockLabels(lang: AppLanguage = 'en') {
   };
 }
 
+/** One text of Desk2D's title block: position of its baseline start in pt from the page's lower left corner, size in pt. */
+export interface TitleBlockText {
+  x: number;
+  y: number;
+  text: string;
+  sizePt: number;
+  bold: boolean;
+  /** A field label (small), a field value, the drawing title, or the footer line. */
+  role: 'label' | 'value' | 'title' | 'footer';
+}
+
+const PT_PER_MM = 72 / 25.4;
+
+/**
+ * Every text of Desk2D's title block, as the PDF prints it (Helvetica at `sizePt`). The sheet on the canvas draws the
+ * same list at the same place, with capitals as tall as the PDF's (sizePt × Helvetica's cap height), so the title
+ * block on screen is the one on paper.
+ */
+export function titleBlockTexts(
+  doc: Pick<CadDocument, 'name' | 'settings'>,
+  layout: LayoutConfig,
+  pageWidthPt: number,
+  footer: string,
+  lang: AppLanguage = 'en',
+  today = new Date().toISOString().slice(0, 10),
+): TitleBlockText[] {
+  const L = titleBlockLabels(lang);
+  const margin = PAPER_SHEET_MARGIN_MM * PT_PER_MM;
+  const y = margin;
+  const w = pageWidthPt - 2 * margin;
+  const h = TITLE_HEIGHT_MM * PT_PER_MM;
+  const col1 = margin + w * 0.48;
+  const col2 = margin + w * 0.72;
+  const col3 = margin + w * 0.88;
+  const titleText = resolveSheetTitle(layout, doc.name);
+  // Old drawings may still carry the demo author/number/revision; never print them.
+  const fields = clearDemoTitleFields(layout);
+  const maxTitlePt = Math.max(40, col1 - (margin + 8) - 8);
+  const estTitleW = Math.max(1, titleText.length) * 13 * 0.6;
+  const fittedTitlePt = estTitleW > maxTitlePt ? Math.max(6.5, 13 * (maxTitlePt / estTitleW)) : 13;
+  const t = (x: number, ty: number, text: string, sizePt: number, role: TitleBlockText['role'], bold = false): TitleBlockText =>
+    ({ x, y: ty, text, sizePt, bold, role });
+  return [
+    t(margin + 8, y + h - 13, L.title, 6, 'label'),
+    t(margin + 8, y + 12, titleText, fittedTitlePt, 'title', true),
+    t(margin + 8, y + 3, footer, 5.5, 'footer'),
+    t(col1 + 6, y + h - 10, L.number, 5.5, 'label'),
+    t(col1 + 6, y + h * 0.5 + 4, fields.drawingNumber || '', 9, 'value', true),
+    t(col1 + 6, y + h * 0.5 - 9, L.author, 5.5, 'label'),
+    t(col1 + 6, y + 5, fields.author || '', 8, 'value'),
+    t(col2 + 6, y + h - 10, L.scale, 5.5, 'label'),
+    t(col2 + 6, y + h * 0.5 + 4, sheetScaleLabel(layout, lang), 9, 'value', true),
+    t(col2 + 6, y + h * 0.5 - 9, L.units, 5.5, 'label'),
+    t(col2 + 6, y + 5, doc.settings.units.toUpperCase(), 8, 'value'),
+    t(col3 + 6, y + h - 10, L.sheet, 5.5, 'label'),
+    t(col3 + 6, y + h * 0.5 + 4, fields.revision ? `${layout.paperSize} ${L.rev} ${fields.revision}` : layout.paperSize, 8.5, 'value', true),
+    t(col3 + 6, y + h * 0.5 - 9, L.date, 5.5, 'label'),
+    t(col3 + 6, y + 5, today, 7.5, 'value'),
+  ];
+}
+
 /** Reserve the title strip when plotting a rectangular Fit viewport from a full-page layout.
  * Fixed scales, custom clipping and the editable viewport itself are left untouched. */
 export function fitPlotViewport(layout: LayoutConfig, vp: PaperViewport, titleHeightMm = TITLE_HEIGHT_MM): PaperViewport {

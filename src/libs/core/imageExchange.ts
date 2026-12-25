@@ -234,25 +234,75 @@ export function imageToFileRecord(e: ImageEntity, worldClip: Point2D[] | undefin
   return { position: { ...e.position }, u, v, pixels, ...(clip ? { clip } : {}), file };
 }
 
+/**
+ * The key a picture file is matched by (billednavn-dxf-01): its name only, never a folder, without case, and with
+ * æ, ø, å or 图 written the same way whichever system gave the name (a Mac gives `å` as `a` + ring).
+ */
+export const pictureFileKey = (name: string | undefined): string => imageFileName(name).normalize('NFC').toLowerCase();
+
 /** Picture files are matched by their name only, without case. */
-const sameFile = (a: string, b: string) => imageFileName(a).toLowerCase() === imageFileName(b).toLowerCase();
+const sameFile = (a: string, b: string) => pictureFileKey(a) === pictureFileKey(b);
 
 /** Pictures still waiting for their file (`scan.png`), each name once. */
 export function missingImageFiles(doc: Pick<CadDocument, 'entities' | 'blocks' | 'layouts'>): string[] {
   const names = new Map<string, string>();
   scanImages(doc, (e) => {
-    if (!e.dataUrl && e.file) names.set(imageFileName(e.file).toLowerCase(), imageFileName(e.file));
+    if (!e.dataUrl && e.file) names.set(pictureFileKey(e.file), imageFileName(e.file));
   });
   return [...names.values()];
 }
 
-/** The picture files the drawing's images link to, shown or not: each name once, in lower case. */
+/** The picture files the drawing's images link to, shown or not: each name once, as `pictureFileKey`. */
 export function linkedImageNames(doc: Pick<CadDocument, 'entities' | 'blocks' | 'layouts'>): Set<string> {
   const names = new Set<string>();
   scanImages(doc, (e) => {
-    if (e.file) names.add(imageFileName(e.file).toLowerCase());
+    if (e.file) names.add(pictureFileKey(e.file));
   });
   return names;
+}
+
+/** A raster picture file Desk2D places or links (PNG, JPEG, WebP, GIF, BMP), by its name. */
+export const isPictureFileName = (name: string): boolean => /\.(png|jpe?g|webp|gif|bmp)$/i.test(name);
+
+/** The type of a picture file by its name, for a file the desktop app gives as bytes only (`''` if not a picture). */
+export function pictureMimeType(name: string): string {
+  const ext = /\.([a-z]+)$/i.exec(name)?.[1].toLowerCase() ?? '';
+  return isPictureFileName(name) ? `image/${ext === 'jpg' ? 'jpeg' : ext}` : '';
+}
+
+/** Drawings and picture files chosen together (billednavn-dxf-01), as Open, a drop and the desktop app give them. */
+export interface OpenTogetherPlan<T> {
+  /** Drawings first, in the order chosen, then the picture files: a drawing takes its pictures before they open. */
+  ordered: T[];
+  /** One picture file per `pictureFileKey`, for the drawings that link to it. */
+  pictures: Map<string, T>;
+  /** Names chosen twice as different files (from two folders): never guessed, so neither is linked. */
+  ambiguous: Set<string>;
+}
+
+/**
+ * Plan opening files chosen together. `same` says whether two files of one name are the same file (one picture
+ * dropped twice); two different files of one name are `ambiguous`.
+ */
+export function planOpenTogether<T>(items: readonly T[], nameOf: (item: T) => string, same: (a: T, b: T) => boolean = () => false): OpenTogetherPlan<T> {
+  const pictures = new Map<string, T>();
+  const ambiguous = new Set<string>();
+  const drawings: T[] = [];
+  const pictureItems: T[] = [];
+  for (const item of items) {
+    const name = nameOf(item);
+    if (!isPictureFileName(name)) {
+      drawings.push(item);
+      continue;
+    }
+    pictureItems.push(item);
+    const key = pictureFileKey(name);
+    const seen = pictures.get(key);
+    if (seen === undefined) pictures.set(key, item);
+    else if (seen !== item && !same(seen, item)) ambiguous.add(key);
+  }
+  for (const key of ambiguous) pictures.delete(key);
+  return { ordered: [...drawings, ...pictureItems], pictures, ambiguous };
 }
 
 /**

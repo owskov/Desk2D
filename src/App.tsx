@@ -296,7 +296,7 @@ import {
   attributeDefaultValues,
 } from '@core/index';
 import { pdfUnderlaysInDrawing } from '@core/pdfUnderlayExchange';
-import { fillLinkedImages, linkedImageNames, missingImageFiles } from '@core/imageExchange';
+import { fillLinkedImages, isPictureFileName, linkedImageNames, missingImageFiles, pictureFileKey, pictureMimeType, planOpenTogether } from '@core/imageExchange';
 import { previewGateButtonLabel, previewGateLogLine, previewGateSummary } from '@core/previewGate';
 import { doubleClickEditFor, type DoubleClickEdit } from '@core/doubleClickEdit';
 import { prepareImportedScene } from './libs/core/entityOps';
@@ -673,6 +673,11 @@ interface DocTabState {
   openedSourceFile?: CapturedSourceFile | null;
   /** Fingerprint of the bytes this tab was opened from, to recognise the same file opened again. */
   openedContentHash?: string;
+  /**
+   * A new drawing Desk2D made (Quick setup, + New, after closing the last tab) and nobody has saved yet. Its
+   * `sourceFileName` is only the name its first save will get, so it is never "the same file" as one being opened.
+   */
+  newDrawing?: boolean;
   /** When the file was opened and its modification date on disk: DWG Compare tells older from newer with them. */
   fileFacts?: { openedAtMs: number; fileModifiedMs?: number };
   undoStack: CadDocument[];
@@ -929,14 +934,18 @@ async function captureOpenedSourceFileBytes(file: File | DesktopDxf): Promise<Ca
   };
 }
 
-/** Pictures dropped with drawings (billede-i-dxf-01): by lower-case name, and those a drawing has already taken. */
-interface BatchPictures { files: Map<string, File>; used: Set<string> }
+/**
+ * Picture files chosen with drawings in one Open, drop or desktop open (billede-i-dxf-01, billednavn-dxf-01): by
+ * `pictureFileKey`; names chosen twice as different files, which are never guessed; and the names a drawing used.
+ */
+interface BatchPictures { files: Map<string, File>; ambiguous: Set<string>; used: Set<string> }
 
 /** Show each picture file that came with the drawing in the images that link to it; marks those files as taken. */
-async function fillFromBatchPictures(doc: CadDocument, batch: BatchPictures): Promise<CadDocument> {
-  for (const name of linkedImageNames(doc)) if (batch.files.has(name)) batch.used.add(name);
+async function fillFromBatchPictures(doc: CadDocument, batch: BatchPictures | undefined): Promise<CadDocument> {
+  if (!batch) return doc;
+  for (const key of linkedImageNames(doc)) if (batch.files.has(key) || batch.ambiguous.has(key)) batch.used.add(key);
   for (const name of missingImageFiles(doc)) {
-    const picture = batch.files.get(name.toLowerCase());
+    const picture = batch.files.get(pictureFileKey(name));
     if (!picture) continue;
     const dataUrl = await new Promise<string>((resolve) => {
       const reader = new FileReader();
@@ -989,6 +998,41 @@ function makeFreshTab(
     dirty: false,
     editRevision: 0,
   };
+}
+
+/** A tab for a new drawing (see `newDrawing`): an opened file may take its place while nobody has worked in it. */
+function makeNewDrawingTab(doc: CadDocument, fileName?: string): DocTabState {
+  return { ...makeFreshTab(doc, fileName), newDrawing: true };
+}
+
+/**
+ * Opening a file named like a new drawing (Drawing1.f2d opened while the unsaved Drawing1 has work in it): the new
+ * drawing takes the next free name, as "+ New" would have named it after the file, so the two tabs can be told apart
+ * and its first save never goes to the opened file's name. A name the user gave it is kept.
+ */
+function renameNewDrawingsNamedLike(tabs: DocTabState[], opened: DocTabState, lang: AppLanguage): { tabs: DocTabState[]; renamed: [string, string][] } {
+  const name = opened.sourceFileName?.trim().toLowerCase();
+  const renamed: [string, string][] = [];
+  if (!name) return { tabs, renamed };
+  let out = tabs;
+  for (let i = 0; i < out.length; i++) {
+    const t = out[i];
+    const own = t.sourceFileName ?? '';
+    if (t === opened || !t.newDrawing || own.trim().toLowerCase() !== name || !isUntitledDrawingName(t.doc.name)) continue;
+    const base = nextUntitledDrawingName(out.flatMap((x) => [x.doc.name, (x.sourceFileName ?? '').replace(/\.[^.]+$/, '')]), lang);
+    const fileName = base + (/\.[^.]+$/.exec(own)?.[0] ?? '');
+    const next: DocTabState = {
+      ...t,
+      doc: { ...t.doc, name: base },
+      sourceFileName: fileName,
+      beditSession: t.beditSession ? { ...t.beditSession, savedDoc: { ...t.beditSession.savedDoc, name: base } } : t.beditSession,
+      // Unsaved work: the recovery copy takes the new name with it.
+      ...(t.dirty || t.beditSession?.dirty ? { editRevision: t.editRevision + 1 } : {}),
+    };
+    renamed.push([own, fileName]);
+    out = out.map((x, j) => (j === i ? next : x));
+  }
+  return { tabs: out, renamed };
 }
 
 function isCadDoc(v: unknown): v is CadDocument {
@@ -2016,8 +2060,6 @@ export const App: React.FC = () => {
   }>({ open: false, position: null, anchorRect: null, targetTabIdx: null });
 
   const tabsRef = useRef(tabs);
-  // billede-i-dxf-01: picture files opened or dropped together with drawings, by lower-case name; and those a drawing used.
-  const batchPicturesRef = useRef<BatchPictures>({ files: new Map(), used: new Set() });
   tabsRef.current = tabs;
 
   // When a drawing tab goes away (close, close all/others, blank tab replaced by an opened file), drop the cached
@@ -2482,7 +2524,7 @@ export const App: React.FC = () => {
         // The agent wrote this drawing to disk: it is no longer unsaved work (and needs no crash-recovery copy).
         if (!tabsRef.current.some((t) => t.tabId === tabId && !t.beditSession)) return;
         // The window never sees the bytes the agent wrote, so the same name no longer counts as the same file.
-        const nextTabs = tabsRef.current.map((t) => (t.tabId === tabId ? { ...t, dirty: false, sourceFileName: fileName, openedContentHash: undefined } : t));
+        const nextTabs = tabsRef.current.map((t) => (t.tabId === tabId ? { ...t, dirty: false, sourceFileName: fileName, openedContentHash: undefined, newDrawing: undefined } : t));
         tabsRef.current = nextTabs;
         setTabs(nextTabs);
         agentTabOpsRef.current.reconcileAutosave(nextTabs);
@@ -2492,7 +2534,7 @@ export const App: React.FC = () => {
         const only = tabsRef.current.length === 1 ? tabsRef.current[0] : null;
         if (!only || only.dirty || only.editRevision !== 0 || only.beditSession) return;
         const blank = createBlankDocument(untitledTabName([], uiLang), 'mm');
-        const fresh = makeFreshTab(blank, formatDrawingFileName(blank.name, defaultDrawingFormat));
+        const fresh = makeNewDrawingTab(blank, formatDrawingFileName(blank.name, defaultDrawingFormat));
         tabsRef.current = [fresh];
         activeTabIdRef.current = fresh.tabId;
         setTabs([fresh]);
@@ -4167,7 +4209,7 @@ export const App: React.FC = () => {
       const name = untitledTabName(tabsRef.current, uiLang);
       const blankDoc = createBlankDocument(name, targetUnits);
       const fileName = formatDrawingFileName(blankDoc.name, defaultDrawingFormat);
-      const nextTabs = [...tabsRef.current, makeFreshTab(blankDoc, fileName)];
+      const nextTabs = [...tabsRef.current, makeNewDrawingTab(blankDoc, fileName)];
       tabsRef.current = nextTabs;
       setTabs(nextTabs);
       setActiveTabIdx(nextTabs.length - 1);
@@ -5725,6 +5767,7 @@ export const App: React.FC = () => {
               // The tab now belongs to the place just chosen, perhaps a same-name file in another folder. Its old
               // fingerprint must not make the original switch to it: the same name now counts as "cannot tell".
               openedContentHash: undefined,
+              newDrawing: undefined,
             };
           });
           setTabs(nextTabs);
@@ -6121,16 +6164,24 @@ export const App: React.FC = () => {
    * Place an opened file's tab. When a tab with the same name is already open but the file could not be shown
    * to be the same (other bytes, or no fingerprint), the file still gets its own tab and the notice says why.
    */
+  const renamedNewTold = useRef(new Set<string>());
   const placeImportedTab = useCallback((prev: DocTabState[], tab: DocTabState) => {
-    const next = importTabs(prev, tab);
-    const duplicate = tab.sourceFileName ? findOpenDuplicate(prev, tab.sourceFileName, tab.openedContentHash ?? null) : null;
+    const placed = renameNewDrawingsNamedLike(importTabs(prev, tab), tab, uiLang);
+    const next = placed.tabs;
+    for (const [from, to] of placed.renamed) {
+      // Said once in the history, also when React runs this update twice.
+      if (renamedNewTold.current.has(`${tab.tabId}|${to}`)) continue;
+      renamedNewTold.current.add(`${tab.tabId}|${to}`);
+      appendLogs([formatUi(tUi('openDuplicate.renamedNew', uiLang), { from, to, file: tab.sourceFileName ?? '' })]);
+    }
+    const duplicate = tab.sourceFileName ? findOpenDuplicate(next.filter((t) => t !== tab), tab.sourceFileName, tab.openedContentHash ?? null) : null;
     if (duplicate && duplicate.kind !== 'same') {
       const index = next.indexOf(tab);
       setFileNotice(formatUi(tUi(duplicate.kind === 'differs' ? 'openDuplicate.differs' : 'openDuplicate.unknown', uiLang),
         { file: tab.sourceFileName ?? '', tab: `${index + 1}. ${tab.sourceFileName}` }));
     }
     return next;
-  }, [importTabs, uiLang]);
+  }, [importTabs, uiLang, appendLogs]);
   const updatedNotice = trFmt("Desk2D updated to v{v0}.", { v0: appUpdate.currentVersion }, uiLang);
   const submittedNotice = trBi("If Desk2D does not restart after installation, open it from Start.", "Hvis Desk2D ikke genstarter efter installationen, så åbn appen fra Start.", uiLang);
   const unchangedNotice = trBi("The same version is still running. Check the update in Microsoft Store.", "Samme version kører stadig. Tjek opdateringen i Microsoft Store.", uiLang);
@@ -6377,7 +6428,7 @@ export const App: React.FC = () => {
         },
       },
     );
-    setSelectedIds(new Set(restore.map((e) => e.id)));
+    // Like OOPS elsewhere, the objects come back unselected: a following ERASE must not take them away again.
   }, [
     currentTab.beditSession,
     currentTab.lastErased,
@@ -6385,7 +6436,6 @@ export const App: React.FC = () => {
     doc.entities,
     mutateTab,
     commitDocChange,
-    setSelectedIds,
     appendLogs,
   ]);
 
@@ -6532,7 +6582,12 @@ export const App: React.FC = () => {
         });
         clearAllCommands();
         recordUsageFileOpen('pdf');
-        appendLogs([`PDFIMPORT: Imported "${file.name}" (${res.pageCount} ${res.pageCount === 1 ? 'page' : 'pages'}, ${res.vectorCount} ${res.vectorCount === 1 ? 'vector' : 'vectors'}, ${res.textCount} ${res.textCount === 1 ? 'text' : 'texts'}).`]);
+        appendLogs([
+          `PDFIMPORT: Imported "${file.name}" (${res.pageCount} ${res.pageCount === 1 ? 'page' : 'pages'}, ${res.vectorCount} ${res.vectorCount === 1 ? 'vector' : 'vectors'}, ${res.textCount} ${res.textCount === 1 ? 'text' : 'texts'}).`,
+          ...(res.joinedTexts.pieces > 0
+            ? [`PDFIMPORT: Joined ${res.joinedTexts.pieces} text pieces into ${res.joinedTexts.texts} ${res.joinedTexts.texts === 1 ? 'text' : 'texts'}.`]
+            : []),
+        ]);
         return true;
       } catch (err) {
         recordUsageFriction('import_failed_pdf');
@@ -7402,20 +7457,21 @@ export const App: React.FC = () => {
       }
 
       if (!blockedByTrace && res.erasedEntities && res.erasedEntities.length > 0 && !doc.activeTraceId) {
-        const erasedCopy = res.erasedEntities;
-        const erasedConsCopy = res.erasedConstraints ?? [];
-        mutateTab((tab) =>
-          tab.beditSession
-            ? {
-                ...tab,
-                beditSession: {
-                  ...tab.beditSession,
-                  lastErased: erasedCopy,
-                  lastErasedConstraints: erasedConsCopy,
-                },
-              }
-            : { ...tab, lastErased: erasedCopy, lastErasedConstraints: erasedConsCopy },
-        );
+        // A later click in the same ERASE adds to what OOPS brings back; a new ERASE starts the buffer again.
+        const erasedNow = res.erasedEntities;
+        const erasedConsNow = res.erasedConstraints ?? [];
+        const join = <T extends { id: string }>(earlier: readonly T[], now: readonly T[]): T[] => {
+          const ids = new Set(now.map((x) => x.id));
+          return [...earlier.filter((x) => !ids.has(x.id)), ...now];
+        };
+        mutateTab((tab) => {
+          const pool = tab.beditSession ?? tab;
+          const lastErased = res.appendErased ? join(pool.lastErased, erasedNow) : erasedNow;
+          const lastErasedConstraints = res.appendErased ? join(pool.lastErasedConstraints, erasedConsNow) : erasedConsNow;
+          return tab.beditSession
+            ? { ...tab, beditSession: { ...tab.beditSession, lastErased, lastErasedConstraints } }
+            : { ...tab, lastErased, lastErasedConstraints };
+        });
       }
 
       const windowZoom = typeof res.zoomAction === 'object' && 'window' in res.zoomAction ? res.zoomAction : undefined;
@@ -9393,7 +9449,7 @@ export const App: React.FC = () => {
 
   // Open .dwg, .dxf, .pdf, .dwt, .f2d or dropped raster image
   const loadImportedFile = useCallback(
-    async (file: File | DesktopDxf, origin = 'token' in file ? undefined : fileSaveOrigin(file), openCopy = false) => {
+    async (file: File | DesktopDxf, origin = 'token' in file ? undefined : fileSaveOrigin(file), openCopy = false, pictures?: BatchPictures) => {
       if (getAppUpdateState().status === 'installing') return;
       // Imports can overlap (a second Open or a drop while a large DXF is read): each one only touches its
       // own banner (by id) and banner timer.
@@ -9431,7 +9487,7 @@ export const App: React.FC = () => {
           setFileNotice(notice);
           appendLogs([`Already open: "${file.name}". Switched to its tab.`]);
           // Its pictures dropped with it are its own, never placed again; a placeholder shows its picture.
-          const shown = await fillFromBatchPictures(open.doc, batchPicturesRef.current);
+          const shown = await fillFromBatchPictures(open.doc, pictures);
           if (shown !== open.doc) setTabs((prev) => prev.map((t) => (t.tabId === open.tabId ? { ...t, doc: shown } : t)));
           return;
         }
@@ -9665,7 +9721,7 @@ export const App: React.FC = () => {
           opened = deserializeProject(decodeDrawingText(buf), file.name.replace(/\.f2d$/i, ''));
         }
         // A file's IMAGE shows its picture when the picture file came with the drawing (billede-i-dxf-01).
-        opened = await fillFromBatchPictures(opened, batchPicturesRef.current);
+        opened = await fillFromBatchPictures(opened, pictures);
         if (opened.settings.unsupportedSourceUnits) {
           appendLogs([`Warning: "${file.name}" — ${opened.settings.unsupportedSourceUnits.replace(' Nothing was changed.', '')} Laser Cleanup asks you to resolve the unit declaration.`]);
         }
@@ -9750,11 +9806,44 @@ export const App: React.FC = () => {
     [appendLogs, writeLogs, checkDxf, askSvgSize, clearAllCommands, handleAttachImageFile, handleImportPdfFile, handleImportAiFile, placeImportedTab, uiLang],
   );
 
+  // billednavn-dxf-01: File > Open, a drop and the desktop app open drawings and picture files chosen together alike.
+  // Drawings first, in any order chosen: each shows the pictures it links to (by name, without case) in its own tab,
+  // and a picture a drawing used is never placed again. A picture no drawing uses opens as on its own.
+  const openFilesTogether = useCallback(
+    async <T,>(items: readonly T[], nameOf: (item: T) => string, pictureOf: (item: T) => File | null,
+      open: (item: T, pictures: BatchPictures) => Promise<void>, same?: (a: T, b: T) => boolean) => {
+      const plan = planOpenTogether(items, nameOf, same);
+      const files = new Map<string, File>();
+      for (const [key, item] of plan.pictures) {
+        const picture = pictureOf(item);
+        if (picture) files.set(key, picture);
+      }
+      const batch: BatchPictures = { files, ambiguous: plan.ambiguous, used: new Set() };
+      for (const item of plan.ordered) {
+        const name = nameOf(item);
+        if (isPictureFileName(name) && batch.used.has(pictureFileKey(name))) continue;
+        await open(item, batch);
+      }
+      // Two different files of one name: neither is guessed; say which, and how to show the right one.
+      const unclear = [...plan.ambiguous].filter((key) => batch.used.has(key));
+      if (unclear.length) {
+        const names = unclear.map((key) => nameOf(items.find((item) => pictureFileKey(nameOf(item)) === key)!).split(/[\\/]/).pop());
+        const note = formatUi(tUi('imageLink.openTwice', uiLang), { names: names.join(', ') });
+        setFileNotice(note);
+        appendLogs([note]);
+      }
+    },
+    [appendLogs, uiLang],
+  );
+  const sameDroppedFile = (a: File, b: File) => a.size === b.size && a.lastModified === b.lastModified;
+
   // Desktop / RDS file-association boot & macOS Finder open-while-running hook:
   // 1) Native Tauri 2 desktop app (`take_pending_open_files` IPC command + `desk2d:pending-open-files` event)
   // 2) Zero-dependency Windows RDS Edge `--app` launcher (`?openToken=...` one-time loopback endpoint)
   const desktopOpenFileRef = useRef(loadImportedFile);
   desktopOpenFileRef.current = loadImportedFile;
+  const openFilesTogetherRef = useRef(openFilesTogether);
+  openFilesTogetherRef.current = openFilesTogether;
   const desktopBootOpenRanRef = useRef(false);
   useEffect(() => {
     const tauriInvoke = getTauriInvoke();
@@ -9774,8 +9863,16 @@ export const App: React.FC = () => {
               const items = await tauriInvoke('take_pending_open_files');
               if (Array.isArray(items)) {
                 if (items.length > 0) startNewOpenRef.current();
-                for (const item of items) {
-                  if (!item || typeof item.name !== 'string') continue;
+                // billednavn-dxf-01: drawings and picture files opened together (several files on the app's icon)
+                // are opened as by File > Open: a picture a drawing links to is shown in it, not placed again.
+                const bytesFiles = new Map<object, File>();
+                const bytesFile = (item: { name: string; bytes: number[] }) => {
+                  let f = bytesFiles.get(item);
+                  if (!f) bytesFiles.set(item, f = new File([new Uint8Array(item.bytes)], item.name, { type: pictureMimeType(item.name) }));
+                  return f;
+                };
+                await openFilesTogetherRef.current(items.filter((item) => item && typeof item.name === 'string'), (item) => item.name,
+                  (item) => (Array.isArray(item.bytes) ? bytesFile(item) : null), async (item, pictures) => {
                   if (item.error === 'too-large' && typeof item.size === 'number') {
                     await checkDxf({ name: item.name, size: item.size });
                   } else if (item.error) {
@@ -9786,16 +9883,15 @@ export const App: React.FC = () => {
                     const f: DesktopDxf = {name: item.name, size: item.size, token: item.token, invoke: tauriInvoke};
                     try {
                       markDirectFile();
-                      await desktopOpenFileRef.current(f, item.origin_id ? { id: item.origin_id } : undefined);
+                      await desktopOpenFileRef.current(f, item.origin_id ? { id: item.origin_id } : undefined, false, pictures);
                     } finally {
                       await tauriInvoke('close_pending_dxf', {token: f.token}).catch(() => {});
                     }
                   } else if (Array.isArray(item.bytes)) {
-                    const f = new File([new Uint8Array(item.bytes as number[])], item.name);
                     markDirectFile();
-                    await desktopOpenFileRef.current(f, item.origin_id ? { id: item.origin_id } : undefined);
+                    await desktopOpenFileRef.current(bytesFile(item), item.origin_id ? { id: item.origin_id } : undefined, false, pictures);
                   }
-                }
+                });
               }
             } while (rescanNeeded);
           } catch {
@@ -11130,7 +11226,7 @@ export const App: React.FC = () => {
     }
     if (tabsRef.current.length <= 1) {
       const freshDoc = createBlankDocument(untitledDrawingBase(uiLang) + '1', defaults.units);
-      setTabs([makeFreshTab(freshDoc, formatDrawingFileName(freshDoc.name, defaultDrawingFormat))]);
+      setTabs([makeNewDrawingTab(freshDoc, formatDrawingFileName(freshDoc.name, defaultDrawingFormat))]);
       setActiveTabIdx(0);
       return;
     }
@@ -11194,7 +11290,7 @@ export const App: React.FC = () => {
     releaseInstanceAutosave(instanceIdRef.current);
     void deleteLargeAutosaveIdb(instanceIdRef.current);
     const freshDoc = createBlankDocument(untitledDrawingBase(uiLang) + '1', defaults.units);
-    const freshTab = makeFreshTab(freshDoc, formatDrawingFileName(freshDoc.name, defaultDrawingFormat));
+    const freshTab = makeNewDrawingTab(freshDoc, formatDrawingFileName(freshDoc.name, defaultDrawingFormat));
     setTabs([freshTab]);
     setActiveTabIdx(0);
     setCloseConfirmState(null);
@@ -11273,7 +11369,7 @@ export const App: React.FC = () => {
       releaseInstanceAutosave(instanceIdRef.current);
       void deleteLargeAutosaveIdb(instanceIdRef.current);
       const freshDoc = createBlankDocument(untitledDrawingBase(uiLang) + '1', defaults.units);
-      setTabs([makeFreshTab(freshDoc, formatDrawingFileName(freshDoc.name, defaultDrawingFormat))]);
+      setTabs([makeNewDrawingTab(freshDoc, formatDrawingFileName(freshDoc.name, defaultDrawingFormat))]);
       setActiveTabIdx(0);
     } else {
       const activeId = prevTabs[safeIdx]?.tabId;
@@ -11461,18 +11557,10 @@ export const App: React.FC = () => {
         }
         if (files.length > 0) {
           startNewOpenRef.current();
-          // Drawings first, then pictures: a picture a dropped drawing links to is shown in it, not placed again.
-          const isPicture = (f: File) => /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name);
-          batchPicturesRef.current = { files: new Map(files.filter(isPicture).map((f) => [f.name.toLowerCase(), f])), used: new Set() };
-          const ordered = [...files.filter((f) => !isPicture(f)), ...files.filter(isPicture)];
-          void (async () => {
-            for (const file of ordered) {
-              if (isPicture(file) && batchPicturesRef.current.used.has(file.name.toLowerCase())) continue;
-              markDirectFile();
-              await loadImportedFile(file, origins.get(file));
-            }
-            batchPicturesRef.current = { files: new Map(), used: new Set() };
-          })();
+          void openFilesTogether(files, (f) => f.name, (f) => f, async (file, pictures) => {
+            markDirectFile();
+            await loadImportedFile(file, origins.get(file), false, pictures);
+          }, sameDroppedFile);
         }
       }}
     >
@@ -11504,9 +11592,9 @@ export const App: React.FC = () => {
                 currentTab.openedSourceFile || currentTab.undoStack.length) return;
             if (draft.drawing === 'blank') {
               const blank = createBlankDocument(untitledDrawingBase(draft.language) + '1', draft.units);
-              setTabs([makeFreshTab(blank, formatDrawingFileName(blank.name, defaultDrawingFormat))]);
+              setTabs([makeNewDrawingTab(blank, formatDrawingFileName(blank.name, defaultDrawingFormat))]);
             } else if (defaults.drawing === 'blank') {
-              setTabs([{...makeFreshTab(createFloorPlanSample()),example:true}]);
+              setTabs([{...makeNewDrawingTab(createFloorPlanSample()),example:true}]);
             }
           }}/>
       )}
@@ -11531,17 +11619,13 @@ export const App: React.FC = () => {
         data-testid="file-open-input"
         type="file"
         multiple
-        accept=".dwg,.dxf,.pdf,.ai,.svg,.dwt,.f2dt,.f2d,.json"
+        accept=".dwg,.dxf,.pdf,.ai,.svg,.dwt,.f2dt,.f2d,.json,.png,.jpg,.jpeg,.webp,.gif,.bmp"
         style={{ display: 'none' }}
         onChange={(e) => {
           const files = Array.from(e.target.files ?? []);
           if (files.length > 0) {
             startNewOpenRef.current();
-            void (async () => {
-              for (const f of files) {
-                await loadImportedFile(f);
-              }
-            })();
+            void openFilesTogether(files, (f) => f.name, (f) => f, (f, pictures) => loadImportedFile(f, undefined, false, pictures), sameDroppedFile);
           }
           e.target.value = '';
         }}

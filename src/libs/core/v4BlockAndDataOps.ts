@@ -16,6 +16,7 @@ import {
   XrefEntity,
 } from './types';
 import { tableNameKey } from './tableNames';
+import { estimateTextWidth, leaderTextOrigin, TEXT_ASCENT, TEXT_DESCENT } from './textMetrics';
 import { applyLayerSymbologyOverride } from './xrefLayers';
 import { computeDimensionGeometry, computeDimensionTextPos, createId, entityBBox, getEntityMetrics, makeBaseProps, resolveDimStyle, resolveInsertEntities, scaleEntity, transformAttributeOverrides } from './entityOps';
 
@@ -46,7 +47,8 @@ function dimensionTextObstacles(doc: CadDocument, shown: (layer: string) => bool
       const last = e.points[e.points.length - 1];
       if (e.text && last) {
         const th = Math.max(0.1, e.textHeight || 2.5);
-        texts.push({ minX: last.x, minY: last.y - th * 0.5, maxX: last.x + Math.max(th, e.text.length * th * 0.65), maxY: last.y + th * 1.1 });
+        const at = leaderTextOrigin(last, th);
+        texts.push({ minX: last.x, minY: at.y - th * TEXT_DESCENT, maxX: at.x + Math.max(th, estimateTextWidth(e.text, th)), maxY: at.y + th * TEXT_ASCENT });
       }
     } else if (OBSTACLE_TYPES.has(e.type)) {
       const b = entityBBox(e, doc);
@@ -124,8 +126,9 @@ export function resolveDimensionCollisions(
     const drawnBox = (x: number, y: number) => {
       const g = computeDimensionGeometry({ ...d, textPos: pt(x, y) }, doc);
       const c = computeDimensionTextPos(g, th);
-      const tw = th * Math.max(3.5, Math.max(3, g.label.length) * 0.72);
-      const tH = th * 1.4;
+      // Shown capitals are the text height; the box keeps the same margin around them as before (×1.75).
+      const tw = th * Math.max(3.5, Math.max(3, g.label.length) * 0.9);
+      const tH = th * 1.75;
       const cs = Math.abs(Math.cos(g.textAngle)), sn = Math.abs(Math.sin(g.textAngle));
       return { x: c.x, y: c.y, w: tw * cs + tH * sn, h: tw * sn + tH * cs };
     };

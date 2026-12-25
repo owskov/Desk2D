@@ -43,7 +43,18 @@ function studioFill(quality: NestQuality, sheetWidth: number, sheetHeight: numbe
     timeBudgetMs: nestTimeBudgetMs(quality),
     fillTimeBudgetMs: NEST_FILL_BASE_BUDGET_MS * (IS_CI ? 4 : 1),
     maxFillCopies: NEST_FILL_DEFAULT_LIMIT,
+    clock: workClock(),
   };
+}
+
+/**
+ * A clock that moves 1 ms per 1000 budget checks of the engine, so the budgets count work instead of wall time and
+ * the same input gives the same result on a busy PC (under load it placed 1233 instead of 1257 triangles). Measured
+ * on an idle PC, 1 ms of real time is 170-1200 checks, so every sheet here still fits its studio budgets.
+ */
+function workClock(msPerCheck = 1 / 1000): () => number {
+  let checks = 0;
+  return () => checks++ * msPerCheck;
 }
 
 function nestOne(shape: (doc: CadDocument) => CadEntity, options: NestOptions): { doc: CadDocument; res: NestResult } {
@@ -289,6 +300,8 @@ describe('Fill Sheet time budget', () => {
         timeBudgetMs: 200,
         maxFillCopies: NEST_FILL_MAX_LIMIT,
         fillTimeBudgetMs: 200,
+        // 1 ms per check: the 200 ms budgets end after 200 checks each, long before the sheet is full.
+        clock: workClock(1),
       });
       expect(res.fillStopReason).toBe('time-budget');
       expect(res.fillCapped).toBe(true);

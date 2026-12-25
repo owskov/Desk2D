@@ -1,3 +1,4 @@
+import { DESK2D_TEXT_CAP_APPID, dxfFactorToLineSpacing, estimateTextWidth, restoreLegacyDesk2dMTextSpacing, TEXT_CHAR_WIDTH } from '@core/textMetrics';
 import { importedFont } from '@core/cadExchange';
 import { applyOwnTitleBlockDefault } from '@core/titleBlockDetect';
 import { applySheetFieldsFromFile, restoreFileTitleBlocks } from '@core/titleBlockFile';
@@ -560,7 +561,8 @@ function parseDwgXdataDstyle(xdata: unknown): { dimTxt?: number; dimScale?: numb
   let dimTxt: number | undefined;
   let dimScale: number | undefined;
   for (const app of xdata as any[]) {
-    if (String(app?.appName ?? '').toUpperCase() !== 'ACAD') continue;
+    // An R2000 file's application name can come back as UTF-16 pairs ("䍁䑁" for ACAD): compare it as the others do.
+    if (normalizeXdataAppName(app?.appName) !== 'ACAD') continue;
     const vals = Array.isArray(app?.value) ? app.value : [];
     let inDstyle = false;
     let pendingCode: number | null = null;
@@ -887,7 +889,7 @@ function convertDwgEntity(
         const span = dist(pStart, pEnd);
         if (span > 1e-6) {
           rotation = angleBetweenPoints(pStart, pEnd);
-          const natW = Math.max(1, decodedText.length) * height * 0.62 * widthFactor;
+          const natW = Math.max(height * TEXT_CHAR_WIDTH, estimateTextWidth(decodedText, height)) * widthFactor;
           if (natW > 1e-6) {
             if (hAlign === 3) {
               height = Math.max(1e-4, height * (span / natW));
@@ -932,7 +934,8 @@ function convertDwgEntity(
       }
       const mHeight = Math.max(1e-4, e.textHeight && e.textHeight > 0 ? e.textHeight : 10);
       const rawW = e.rectWidth && e.rectWidth > 0 ? e.rectWidth : 0;
-      const lineSpacing = e.lineSpacing && e.lineSpacing > 0 ? e.lineSpacing : 1.35;
+      // The AutoCAD line spacing factor (missing = 1.0 = single spacing).
+      const lineSpacing = dxfFactorToLineSpacing(e.lineSpacing);
       const styleName = decodeDxfSymbolName(String((e as any).styleName ?? '').trim()) || undefined;
       const rawPos = { x: e.insertionPoint?.x ?? 0, y: e.insertionPoint?.y ?? 0 };
       const pos = adjustMTextAnchorToTopLeft(
@@ -1576,6 +1579,9 @@ function convertDwgEntity(
           height: Math.max(1e-4, height),
           ...(Math.abs(rot) > 1e-6 ? { rotation: rot } : {}),
           ...parsed,
+          // Kept so a save writes the frame with the dimension style it came with (dwg-tolerance).
+          ...(sRef && refDs && refDs !== dimCtx?.defaultDimStyle && sRef.toLowerCase() !== dimCtx?.defaultDimStyle?.name?.toLowerCase()
+            ? { styleName: sRef } : {}),
         },
       ];
     }
@@ -2920,9 +2926,10 @@ function convertDwgDatabase(
     return nm.length > 0 || Boolean(matched);
   });
 
-  const writtenByDesk2d = (((db.tables as any)?.APPID?.entries ?? []) as Array<{ name?: unknown }>).some(
-    (a) => String(a?.name ?? '').trim().toUpperCase() === DESK2D_DWG_APPID,
+  const appNames = (((db.tables as any)?.APPID?.entries ?? []) as Array<{ name?: unknown }>).map(
+    (a) => String(a?.name ?? '').trim().toUpperCase(),
   );
+  const writtenByDesk2d = appNames.includes(DESK2D_DWG_APPID);
   if (rawNativeLayouts.length > 0) {
     const ordered = [...rawNativeLayouts].sort(
       (a, b) => Number(a?.tabOrder ?? 999) - Number(b?.tabOrder ?? 999),
@@ -3040,6 +3047,10 @@ function convertDwgDatabase(
   doc.layers = Array.from(layerMap.values());
   doc.blocks = blocks;
   doc.entities = entities;
+  // An older Desk2D stored its own line spacing in MTEXT; today's registers DESK2D_TEXTCAP and stores the AutoCAD factor.
+  if (writtenByDesk2d && !appNames.includes(DESK2D_TEXT_CAP_APPID)) {
+    restoreLegacyDesk2dMTextSpacing([entities, ...Object.values(blocks).map((b) => b.entities)]);
+  }
   doc.layers = withoutUnusedStarterLayers(doc, sourceLayers);
   // maal-paa-valgt-lag-01: the file's current layer (CLAYER), as for DXF, so new objects go where the drawing left off.
   const clayer = typeof hdr?.CLAYER === 'string' ? decodeDxfSymbolName(hdr.CLAYER.trim()) : '';
