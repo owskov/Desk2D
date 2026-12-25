@@ -1352,18 +1352,20 @@ export default {
         await clickW(20, 20); // interior of region
         assert(/inside the region/i.test(await lastLogs()), `Expected region interior guidance, got: ${await lastLogs()}`);
         await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
         await waitRaf(page);
 
         // MOVE region by (+25, +10) -> hole diameter and corner radius follow
-        await submitCli(page, 'MOVE');
         await clickW(60, 0);
-        await page.keyboard.press('Enter');
+        await submitCli(page, 'MOVE');
         await submitCli(page, '0,0');
         await submitCli(page, '25,10');
         await waitRaf(page);
         const afterMove = await ents('dimension');
         const movedDia = afterMove.find((d) => d.dimType === 'diameter');
+        const movedRad = afterMove.find((d) => d.dimType === 'radius');
         assert(Math.abs(movedDia.p1.x - 85) < 1e-3 && Math.abs(movedDia.p1.y - 50) < 1e-3, `Hole diameter center did not follow MOVE: ${JSON.stringify(movedDia.p1)}`);
+        assert(Math.abs(movedRad.p1.x - 137) < 1e-3 && Math.abs(movedRad.p1.y - 82) < 1e-3, `Corner radius center did not follow MOVE: ${JSON.stringify(movedRad.p1)}`);
 
         // SMARTDIM on a fresh plate+hole region adds overall + Ø30 hole callout
         await fresh([-30, -30, 170, 110]);
