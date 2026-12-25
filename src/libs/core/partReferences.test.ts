@@ -297,20 +297,22 @@ describe('Smart Dimension references and preservation', () => {
     for (const [x, y] of [[20, 20], [140, 20], [20, 60], [140, 60]]) {
       doc.entities.push({ ...makeBaseProps(doc), type: 'circle', center: { x, y }, radius: 5 });
     }
-    expect(doc.dimStyle).toMatchObject({ name: 'ISO-25', textHeight: 10, arrowSize: 6 });
+    expect(doc.dimStyle).toMatchObject({ name: 'ISO-25', textHeight: 2.5, arrowSize: 2.5 });
     const ids = new Set([0, 1, 3].map(i => doc.entities[i].id));
     const preview = startSmartDim(doc, ids);
     expect(preview.nextState?.prompt).toMatch(/partly selected/i);
-    expect(preview.nextState?.previewDimStyles?.dimStyle.textHeight).toBe(3.5);
+    // 2.5 mm ISO-25 already fits a 160x80 plate without needing a separate shrunk style.
+    const usedTextH = preview.nextState?.previewDimStyles?.dimStyle.textHeight ?? doc.dimStyle.textHeight;
+    expect(usedTextH).toBe(2.5);
     const fit = preview.zoomAction;
     if (!fit || typeof fit === 'string' || !('window' in fit)) throw Error('Expected a fit window');
     const [min, max] = fit.window;
     // The camera fits before the command input moves to a second row, keeping the top fixed.
     const zoom = Math.min(956 / (max.x - min.x), 452 / (max.y - min.y)) * 0.92;
     const screenY = (y: number) => 452 / 2 + ((min.y + max.y) / 2 - y) * zoom;
-    expect(956 / 2 + (-39 - (min.x + max.x) / 2) * zoom).toBeGreaterThanOrEqual(0);
+    expect(956 / 2 + (-27 - (min.x + max.x) / 2) * zoom).toBeGreaterThanOrEqual(0);
     expect(screenY(90)).toBeGreaterThanOrEqual(44);
-    expect(screenY(-37)).toBeLessThanOrEqual(426.359375);
+    expect(screenY(-27)).toBeLessThanOrEqual(426.359375);
   });
   it.each(['preview','apply'])('frames existing dimensions on the reopened part during %s without fitting a remote part', phase => {
     const doc = raw([outline,...four]);

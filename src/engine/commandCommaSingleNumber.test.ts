@@ -250,6 +250,7 @@ describe('komma-forvalg-tal-01: single-number steps never misread a comma-pair a
         return { doc, state: { name: 'FINDBLOCKS', step: 0, mode: 'TOL', entityIds: [doc.entities[0].id], numbers: [0.001, 0.001], prompt: 'FINDBLOCKS: Enter tolerance:', options: [], points: [] } };
       }, input: '0,5' },
       { name: 'CANNOSCALE', build: () => walkToState(createBlankDocument(), 'CANNOSCALE', []), input: '2,5' },
+    { name: 'DIMSCALE', build: () => walkToState(createBlankDocument(), 'DIMSCALE', []), input: '2,5' },
       { name: 'DCHORIZ value', build: () => walkToState(docWithLine(), 'DCHORIZ', [], true), input: '80,5' },
       { name: 'SKETCHDIM value', build: () => walkToState(docWithLine(), 'SKETCHDIM', [{ pt: { x: 50, y: 0 } }, { pt: { x: 50, y: 20 } }]), input: '80,5' },
     ];
@@ -323,7 +324,7 @@ describe('komma-forvalg-tal-01: single-number steps never misread a comma-pair a
       'RECTANG', 'OFFSET', 'CIRCLE', 'FILLET', 'FILLETRAD', 'CHAMFER', 'SCALE', 'ROTATE', 'ELLIPSE', 'POLYGON',
       'ARC', '-ARRAY', 'LENGTHEN', 'TEXT', 'ARCTEXT', 'DIMLINEAR', 'SKETCHDIM', 'DONUT', 'MLINE', 'UCS', 'XLINE',
       'DIVIDE', 'MEASURE', 'PEDIT', 'PLACEBLOCK', 'XATTACH', 'SPIRAL', 'CETRANSPARENCY', 'SKETCH', 'SYMOFFSET',
-      'SLOT', 'SLOTEQUAL', 'HPGAPTOL', 'CALIBRATE', 'ISOPROJECT', 'DOGBONE', 'KERFCOMP', 'FINDBLOCKS', 'CANNOSCALE',
+      'SLOT', 'SLOTEQUAL', 'HPGAPTOL', 'CALIBRATE', 'ISOPROJECT', 'DOGBONE', 'KERFCOMP', 'FINDBLOCKS', 'CANNOSCALE', 'DIMSCALE',
       'DCHORIZ', 'DCVERT', 'DCALIGNED', 'DCDISTANCE', 'DCRADIUS', 'DCDIAMETER', 'DCANGLE',
     ]);
     // Prompt snippets that are NOT single-number steps (e.g. comma-list prompts or literal text prompts).
