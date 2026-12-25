@@ -1813,7 +1813,7 @@
   "cmdLabel::Boolean Subtract": "Boolean çıkarma",
   "cmdLabel::Boolean Union": "Boolean birleşim",
   "cmdLabel::Boundary": "Sınır",
-  "cmdLabel::Break": "Böl",
+  "cmdLabel::Break": "Kopar",
   "cmdLabel::Break at Point": "Noktada böl",
   "cmdLabel::Bug / Feature": "Hata / Özellik",
   "cmdLabel::Burst Block": "Bloğu çöz (Burst)",

@@ -1866,7 +1866,7 @@
   "cmdLabel::Dimension Styles": "标注样式",
   "cmdLabel::Dist Constraint": "距离约束",
   "cmdLabel::Distance": "距离",
-  "cmdLabel::Divide": "定数等分",
+  "cmdLabel::Divide": "等分点",
   "cmdLabel::Dog-Bone / T-Bone": "狗骨清角 / T 形清角",
   "cmdLabel::Donut": "圆环",
   "cmdLabel::Draw Order": "绘图次序",

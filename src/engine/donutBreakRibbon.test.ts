@@ -61,6 +61,8 @@ describe('Ribbon placement for DONUT, RAY, XLINE, BREAK & unambiguous BREAK/DIVI
       expect(br!.label.trim().length, `${lang}: empty BREAK label`).toBeGreaterThan(0);
       expect(div!.label.trim().length, `${lang}: empty DIVIDE label`).toBeGreaterThan(0);
       expect(br!.label.toLowerCase(), `${lang}: BREAK and DIVIDE must not share a label`).not.toBe(div!.label.toLowerCase());
+      expect(trUi('Break', lang, 'cmdLabel'), `${lang}: F1 Help cmdLabel::Break must match Ribbon`).toBe(br!.label);
+      expect(trUi('Divide', lang, 'cmdLabel'), `${lang}: F1 Help cmdLabel::Divide must match Ribbon`).toBe(div!.label);
       for (const bad of forbiddenDivideLabels[lang] ?? []) {
         expect(div!.label, `${lang}: DIVIDE must not use confusable label "${bad}"`).not.toBe(bad);
       }
