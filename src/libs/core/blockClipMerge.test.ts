@@ -7,8 +7,9 @@ import { syncBlockAttributes } from './blockOps';
 import { computePaperSheetTransform, computeViewportModelTransform, viewportModelToPaperMm } from './paperSheet';
 import { parseDxf, writeDxf } from '@dxf/index';
 import { exportDocumentToPdf } from '@export/pdfExporter';
-import { renderPaperSpaceLayout } from '../renderer/canvasRenderer';
+import { renderCadScene, renderPaperSpaceLayout } from '../renderer/canvasRenderer';
 import type { Point2D } from '@geom/index';
+import { aciToHex, createXrefWithLinetypes, setXrefLayersByName, type Layer, type XrefEntity } from './index';
 import { handleCommandInput, handleCommandPoint, startCommand } from '../../engine/commandRunner';
 
 /**
@@ -214,5 +215,80 @@ describe('MIRROR keeps a block clip (blok-beskaering-05)', () => {
     // The drawing shows the mirrored, clipped part only: x −50..0.
     const bb = documentBBox({ ...out, entities: [m] });
     expect([bb.minX, bb.maxX].map((v) => +v.toFixed(6))).toEqual([-50, 0]);
+  });
+});
+
+describe('a clipped Xref with a layer frozen in the layer list (blok-beskaering-06)', () => {
+  const layer = (name: string, aci: number): Layer => ({
+    name, color: aciToHex(aci), colorAci: aci, linetype: 'CONTINUOUS', lineweight: 0.25, lineweightDefault: true,
+    visible: true, frozen: false, locked: false, printable: true,
+  });
+  /** Xref x: red A (an L, 100 × 20) and blue Wall (a line at y = 30, inside the clip); clipped to x −1..50, y −1..40. */
+  function clippedXref(freezeWall: boolean): CadDocument {
+    const x = createBlankDocument('x', 'mm');
+    const ln = (id: string, l: string, x1: number, y1: number, x2: number, y2: number) =>
+      ({ ...makeBaseProps(x), id, layer: l, color: 'BYLAYER', type: 'line', p1: { x: x1, y: y1 }, p2: { x: x2, y: y2 } }) as CadEntity;
+    x.layers = [...x.layers.filter((l) => l.name === '0'), layer('A', 1), layer('Wall', 5)];
+    x.entities = [ln('a1', 'A', 0, 0, 100, 0), ln('a2', 'A', 0, 0, 0, 20), ln('w1', 'Wall', 0, 30, 40, 30)];
+    const host = createBlankDocument('host', 'mm');
+    const { xref } = createXrefWithLinetypes(host, x, 'x.dxf', { x: 0, y: 0 });
+    let d: CadDocument = { ...host, entities: [{ ...xref, clipPolygon: rect(-1, -1, 50, 40) } as XrefEntity] };
+    if (freezeWall) d = setXrefLayersByName(d, ['x|Wall'], { frozen: true });
+    return d;
+  }
+  /** Stroke colours and 4-corner clip sizes (in px) drawn on the model canvas. */
+  function screen(doc: CadDocument): { colors: Set<string>; clips: Array<[number, number]> } {
+    const colors = new Set<string>();
+    const clips: Array<[number, number]> = [];
+    let path: Point2D[] = [];
+    const state: Record<string, unknown> = { strokeStyle: '#000000', fillStyle: '#000000', lineWidth: 1, globalAlpha: 1, font: '10px sans-serif' };
+    const stack: Array<Record<string, unknown>> = [];
+    const ctx: Record<string, unknown> = {
+      canvas: { width: 800, height: 600 },
+      save: () => stack.push({ ...state }), restore: () => { const v = stack.pop(); if (v) Object.assign(state, v); },
+      beginPath: () => { path = []; }, moveTo: (x: number, y: number) => path.push({ x, y }), lineTo: (x: number, y: number) => path.push({ x, y }),
+      stroke: () => colors.add(String(state.strokeStyle).toLowerCase()),
+      clip: () => { if (path.length === 4) { const xs = path.map((q) => q.x), ys = path.map((q) => q.y); clips.push([Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)]); } },
+      measureText: (t: string) => ({ width: t.length * 6, actualBoundingBoxAscent: 7, actualBoundingBoxDescent: 2 }),
+      getLineDash: () => [], getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }),
+      createLinearGradient: () => ({ addColorStop: () => {} }), createRadialGradient: () => ({ addColorStop: () => {} }), createPattern: () => null,
+      getImageData: () => ({ data: new Uint8ClampedArray(4) }),
+    };
+    const proxy = new Proxy(ctx, {
+      get: (t, k: string) => (k in t ? t[k] : k in state ? state[k] : () => {}),
+      set: (t, k: string, v) => { if (k in t) t[k] = v; else state[k] = v; return true; },
+    });
+    renderCadScene(proxy as unknown as CanvasRenderingContext2D, 800, 600, doc, {
+      theme: 'light', selectedIds: new Set(), hoveredId: null, hoveredGrip: null, activeGrip: null, previewEntities: [],
+      rubberBands: [], selectionBox: null, snap: null, cursorScreen: null, cursorWorld: null, basePoint: null, activeCommand: null, showCrosshair: false,
+    } as never);
+    return { colors, clips };
+  }
+  const RED = aciToHex(1).toLowerCase(), BLUE = aciToHex(5).toLowerCase();
+  const rg = (hex: string) => [1, 3, 5].map((i) => Number((parseInt(hex.slice(i, i + 2), 16) / 255).toFixed(3)).toString()).join(' ') + ' RG';
+  const pdfText = (doc: CadDocument) => new TextDecoder('latin1').decode(exportDocumentToPdf(doc, {
+    id: 'lay', name: 'Sheet', paperSize: 'A3', orientation: 'landscape', scale: 1, monochrome: false, showTitleBlock: false,
+    title: 'Sheet', author: '', drawingNumber: '', revision: '',
+  }));
+
+  it.each([[true], [false]])('frozen Wall = %s: screen, Zoom Extents and PDF agree', (frozen) => {
+    const doc = clippedXref(frozen);
+    // Zoom Extents and the PDF extents: a clipped Xref is framed by its clip boundary (as before), frozen layer or not.
+    const bb = documentBBox(doc);
+    expect([bb.minX, bb.maxX, bb.minY, bb.maxY].map((v) => +v.toFixed(6))).toEqual([-1, 50, -1, 40]);
+    const pe = plotExtents(doc)!;
+    expect([pe.minX, pe.maxX, pe.minY, pe.maxY].map((v) => +v.toFixed(6))).toEqual([-1, 50, -1, 40]);
+    // Screen: red is drawn, blue only when not frozen, and the clip has the boundary's 51 × 41 proportions.
+    const s = screen(doc);
+    expect(s.colors.has(RED)).toBe(true);
+    expect(s.colors.has(BLUE)).toBe(!frozen);
+    expect(s.clips.some(([w, h]) => h > 0 && Math.abs(w / h - 51 / 41) < 0.01), `screen clips: ${JSON.stringify(s.clips)}`).toBe(true);
+    // PDF at 1:1: the same clip (51 × 41 mm), red printed, blue only when not frozen.
+    const pdf = pdfText(doc);
+    const clips = pdfClipPaths(new TextEncoder().encode(pdf));
+    expect(clips.some((c) => c.length === 4 && Math.abs(Math.max(...c.map((q) => q.x)) - Math.min(...c.map((q) => q.x)) - 51) < 0.1
+      && Math.abs(Math.max(...c.map((q) => q.y)) - Math.min(...c.map((q) => q.y)) - 41) < 0.1), `PDF clips: ${JSON.stringify(clips)}`).toBe(true);
+    expect(pdf.includes(rg(RED))).toBe(true);
+    expect(pdf.includes(rg(BLUE))).toBe(!frozen);
   });
 });
