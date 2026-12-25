@@ -184,14 +184,20 @@ export function resolveDimensionCollisions(
     const arcIntrudesOnNeighbor = (g: ReturnType<typeof computeDimensionGeometry>) => {
       if (!g.arc || !g0.arc) return false;
       const gArc = g.arc;
-      const gStrokes = [...arcChords(gArc), ...extensions(g)];
+      const gArcChords = arcChords(gArc);
+      const gStrokes = [...gArcChords, ...extensions(g)];
       for (let pi = 0; pi < placedLines.length; pi++) {
         const pl = placedLines[pi];
         const concentric = Boolean(pl.geometry.arc && sameCenter(pl.geometry.arc.center, gArc.center));
         const pb = placed[pi];
         const pBox: BBox = { minX: pb.x - pb.w * 0.5, minY: pb.y - pb.h * 0.5, maxX: pb.x + pb.w * 0.5, maxY: pb.y + pb.h * 0.5 };
+        if (concentric) {
+          // Concentric angular/arc dimensions share radial extension lines from their common vertex; only reject
+          // if the moved arc itself slices through the inner dimension's label box.
+          if (gArcChords.some(([a, b]) => segmentTouchesBox(a, b, pBox))) return true;
+          continue;
+        }
         if (gStrokes.some(([a, b]) => segmentTouchesBox(a, b, pBox))) return true;
-        if (concentric) continue;
         if (pointInSweptSector({ x: pb.x, y: pb.y }, g0.arc, gArc)) return true;
         const pStrokes: Array<[Point2D, Point2D]> = [
           ...(pl.geometry.arc ? arcChords(pl.geometry.arc) : [[pl.geometry.dimLineStart, pl.geometry.dimLineEnd] as [Point2D, Point2D]]),

@@ -37,7 +37,7 @@ function pdfCapHeightsMm(text) {
 export default {
   id: 'dxf_encoding_table_pdf',
   title: 'Received DXF character encoding (m²), ACAD_TABLE PDF text height at 1:50, and angular dim auto-space',
-  commands: ['OPEN', 'PLOT', 'PREEXPORTAUDIT'],
+  commands: ['OPEN', 'PLOT', 'PREEXPORTAUDIT', 'DIMAUTOSPACE'],
   async run(ctx) {
     const { recordStep, clickRibbonTab, waitRaf } = ctx;
     const { page, context, guards } = await ctx.openWorkflowPage({ enablePreview: false });
@@ -130,6 +130,113 @@ export default {
           assert.ok(afterR[i] < beforeR[i] * 2.5, `Angular dim ${i} radius exploded from ${beforeR[i].toFixed(1)} to ${afterR[i].toFixed(1)}`);
         }
         return `Angular radii stayed bounded: ${beforeR.map((v) => v.toFixed(1)).join(', ')} -> ${afterR.map((v) => v.toFixed(1)).join(', ')}`;
+      });
+
+      await recordStep('Legacy AC1015 codepages (BLÅ–HVID, MÅ², а«») stay codepage-decoded and DIMAUTOSPACE separates concentric 45°/30° angular dims', 'File input › synthetic AC1015 ANSI_1252/1251 + DIMAUTOSPACE', 'DXF codepage + concentric angular dim check', async () => {
+        const makeAc1015Dxf = (codepage, texts) => {
+          const head = Buffer.from(
+            `0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1015\n9\n$DWGCODEPAGE\n3\n${codepage}\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n`,
+            'ascii',
+          );
+          const chunks = [head];
+          texts.forEach((rawBytes, idx) => {
+            chunks.push(Buffer.from(`0\nTEXT\n8\n0\n10\n0\n20\n${idx * 20}\n40\n5\n1\n`, 'ascii'));
+            chunks.push(Buffer.from(rawBytes));
+            chunks.push(Buffer.from('\n', 'ascii'));
+          });
+          chunks.push(Buffer.from('0\nENDSEC\n0\nEOF\n', 'ascii'));
+          return Buffer.concat(chunks);
+        };
+
+        // CP1252 bytes: "BLÅ–HVID" (C5 96), "MÅ²" (C5 B2), "Å° Å°" (C5 B0 20 C5 B0)
+        const cp1252Buf = makeAc1015Dxf('ANSI_1252', [
+          [0x42, 0x4c, 0xc5, 0x96, 0x48, 0x56, 0x49, 0x44],
+          [0x4d, 0xc5, 0xb2],
+          [0xc5, 0xb0, 0x20, 0xc5, 0xb0],
+        ]);
+        await page.getByTestId('file-open-input').setInputFiles({
+          name: 'legacy_cp1252_traps.dxf',
+          mimeType: 'application/dxf',
+          buffer: cp1252Buf,
+        });
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeTabName?.includes('legacy_cp1252_traps'));
+        await waitRaf(page);
+        const doc1252 = await ctx.getActiveDoc(page);
+        const texts1252 = doc1252.entities.filter((e) => e.type === 'text').map((e) => e.text);
+        assert.deepEqual(texts1252, ['BLÅ–HVID', 'MÅ²', 'Å° Å°'], `CP1252 traps misdecoded: ${JSON.stringify(texts1252)}`);
+
+        // CP1251 bytes: "а«»" (E0 AB BB)
+        const cp1251Buf = makeAc1015Dxf('ANSI_1251', [[0xe0, 0xab, 0xbb]]);
+        await page.getByTestId('file-open-input').setInputFiles({
+          name: 'legacy_cp1251_traps.dxf',
+          mimeType: 'application/dxf',
+          buffer: cp1251Buf,
+        });
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeTabName?.includes('legacy_cp1251_traps'));
+        await waitRaf(page);
+        const doc1251 = await ctx.getActiveDoc(page);
+        const texts1251 = doc1251.entities.filter((e) => e.type === 'text').map((e) => e.text);
+        assert.deepEqual(texts1251, ['а«»'], `CP1251 trap misdecoded: ${JSON.stringify(texts1251)}`);
+
+        // Two overlapping concentric angular dims (45° and 30° around (0,0)) in standard mm drawing (textHeight 10)
+        await ctx.startBlankViaRibbon(page);
+        const proj = await page.evaluate(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()));
+        proj.document.name = 'concentric_ang_mm';
+        proj.document.units = 'mm';
+        proj.document.dimStyle.textHeight = 10;
+        const rad30 = (30 * Math.PI) / 180;
+        const rad45 = (45 * Math.PI) / 180;
+        proj.document.entities = [
+          {
+            id: 'ang45',
+            type: 'dimension',
+            dimType: 'angular',
+            layer: '0',
+            color: 'ByLayer',
+            lineType: 'ByLayer',
+            lineWidth: 'ByLayer',
+            visible: true,
+            p1: { x: 0, y: 0 },
+            p2: { x: 80, y: 0 },
+            p3: { x: 80 * Math.cos(rad45), y: 80 * Math.sin(rad45) },
+            textPos: { x: 30, y: 12 },
+          },
+          {
+            id: 'ang30',
+            type: 'dimension',
+            dimType: 'angular',
+            layer: '0',
+            color: 'ByLayer',
+            lineType: 'ByLayer',
+            lineWidth: 'ByLayer',
+            visible: true,
+            p1: { x: 0, y: 0 },
+            p2: { x: 80, y: 0 },
+            p3: { x: 80 * Math.cos(rad30), y: 80 * Math.sin(rad30) },
+            textPos: { x: 30, y: 12 },
+          },
+        ];
+        await page.getByTestId('file-open-input').setInputFiles({
+          name: 'concentric_ang_mm.f2d',
+          mimeType: 'application/json',
+          buffer: Buffer.from(JSON.stringify(proj)),
+        });
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeTabName === 'concentric_ang_mm');
+        await waitRaf(page);
+        await clickRibbonTab(page, 'Annotate');
+        await ctx.clickRibbonTool(page, /^Auto Space$/i);
+        await ctx.waitForCommand(page, 'DIMAUTOSPACE');
+        await ctx.clickChip(page, /^Move all/);
+        await ctx.waitForNoCommand(page);
+        await waitRaf(page);
+        const spacedDoc = await ctx.getActiveDoc(page);
+        const d30 = spacedDoc.entities.find((e) => e.id === 'ang30');
+        const d45 = spacedDoc.entities.find((e) => e.id === 'ang45');
+        assert.ok(d30 && d45, 'Expected both angular dims after DIMAUTOSPACE');
+        const r30 = Math.hypot(d30.textPos.x, d30.textPos.y);
+        const r45 = Math.hypot(d45.textPos.x, d45.textPos.y);
+        assert.ok(r45 > r30 + 20, `Expected 45° angular dim to separate outward from 30°: r30=${r30.toFixed(1)}, r45=${r45.toFixed(1)}`);
+        return `CP1252=${texts1252.join('/')}, CP1251=${texts1251[0]}, angular r30=${r30.toFixed(1)} -> r45=${r45.toFixed(1)}`;
       });
 
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Uncaught errors in dxf_encoding_table_pdf');
