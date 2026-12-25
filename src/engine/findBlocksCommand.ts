@@ -13,6 +13,7 @@ import {
   findIdenticalGroups,
   isValidFindBlocksName,
   nextFindBlocksName,
+  parseCommandNumber,
   type CadDocument,
   type FindBlocksResult,
 } from '@core/index';
@@ -178,7 +179,7 @@ export function tryHandleFindBlocksInput(
   const ids = new Set(state.entityIds ?? []);
 
   if (state.mode === TOL_MODE) {
-    const value = trimmed === '' ? state.numbers?.[1] : Number(trimmed.replace(',', '.'));
+    const value = trimmed === '' ? state.numbers?.[1] : (parseCommandNumber(trimmed) ?? NaN);
     if (value === undefined || !Number.isFinite(value) || value <= 0) {
       return { nextState: state, logs: ['FINDBLOCKS: Type a positive number, for example 0.001.'] };
     }

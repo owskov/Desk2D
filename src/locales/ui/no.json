@@ -10017,5 +10017,8 @@
   "LENGTHEN ({mode}={value}): Updated polyline.": "LENGTHEN ({mode}={value}): Oppdaterte polylinjen.",
   "LENGTHEN ({mode}={value}): Updated spline.": "LENGTHEN ({mode}={value}): Oppdaterte splinen.",
   "LENGTHEN ({mode}={value}): Updated polyline ({removed}).": "LENGTHEN ({mode}={value}): Oppdaterte polylinjen ({removed}).",
-  "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value}): Oppdaterte splinen ({removed})."
+  "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value}): Oppdaterte splinen ({removed}).",
+  "A comma is used for coordinates (x,y). Here one number is needed — type {dot}.": "Komma brukes for koordinater (x,y). Her trengs ett tall — skriv {dot}.",
+  "Desk2D expects one number here, not {v0}. Type a number with a dot (e.g. {v1}), or choose Decimal mark in Settings.": "Desk2D venter på ett tall her, ikke {v0}. Skriv et tall med punktum (f.eks. {v1}), eller velg Desimaltegn i Innstillinger.",
+  "{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).": "{v0} er ikke et gyldig koordinat. Bruk punktum for desimaler ({v1}) eller semikolon mellom x og y ({v2})."
 }

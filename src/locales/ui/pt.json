@@ -10017,5 +10017,8 @@
   "LENGTHEN ({mode}={value}): Updated polyline.": "LENGTHEN ({mode}={value}): A polilinha foi atualizada.",
   "LENGTHEN ({mode}={value}): Updated spline.": "LENGTHEN ({mode}={value}): A spline foi atualizada.",
   "LENGTHEN ({mode}={value}): Updated polyline ({removed}).": "LENGTHEN ({mode}={value}): A polilinha foi atualizada ({removed}).",
-  "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value}): A spline foi atualizada ({removed})."
+  "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value}): A spline foi atualizada ({removed}).",
+  "A comma is used for coordinates (x,y). Here one number is needed — type {dot}.": "A vírgula é usada para coordenadas (x,y). Aqui é necessário um número — digite {dot}.",
+  "Desk2D expects one number here, not {v0}. Type a number with a dot (e.g. {v1}), or choose Decimal mark in Settings.": "O Desk2D espera um número aqui, não {v0}. Digite um número com ponto (ex.: {v1}) ou escolha Separador decimal nas Configurações.",
+  "{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).": "{v0} não é uma coordenada válida. Use ponto para decimais ({v1}) ou ponto e vírgula entre x e y ({v2})."
 }

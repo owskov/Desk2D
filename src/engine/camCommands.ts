@@ -8,7 +8,7 @@
  * - open outlines are always explained with a 1-click Geometry Doctor remediation.
  */
 import { Point2D, sampleArc, samplePolyline } from '@geom/index';
-import { CadDocument, entityBBox, isEntityLocked, isEntityVisible, readAppLanguage, runGeometryDoctor, type GeometryDoctorOptions, type GeometryDoctorReport } from '@core/index';
+import { CadDocument, entityBBox, isEntityLocked, isEntityVisible, parseCommandNumber, readAppLanguage, runGeometryDoctor, type GeometryDoctorOptions, type GeometryDoctorReport } from '@core/index';
 import {
   applyDogBoneFillets,
   applyKerfToolpathPlan,
@@ -575,7 +575,7 @@ function handleDogboneInput(state: ActiveCommandState, raw: string, up: string, 
   if (up === 'POCKET' || up === 'CONVEX') return withMode(curStyle, 'convex');
   if (up === 'CONCAVE') return withMode(curStyle, 'concave');
   if (up === 'ALL') return withMode(curStyle, 'all');
-  const dia = Number(raw.trim().replace(',', '.'));
+  const dia = parseCommandNumber(raw.trim()) ?? NaN;
   if (!Number.isFinite(dia) || !(dia > 0)) return { nextState: state, logs: [historyLine('DOGBONE: Enter a positive router bit diameter ({units}).', { units: u })] };
   const idSet = new Set(ids);
   const holeIds = new Set(curCorner === 'auto' ? ids.filter((id) => {
@@ -659,7 +659,7 @@ function startKerfComp(doc: CadDocument, rawSelectedIds: ReadonlySet<string>): C
 }
 
 function handleKerfCompInput(state: ActiveCommandState, raw: string, doc: CadDocument): CommandActionResult {
-  const val = Number(raw.trim().replace(',', '.'));
+  const val = parseCommandNumber(raw.trim()) ?? NaN;
   if (!Number.isFinite(val) || !(val > 0)) return { nextState: state, logs: ['KERFCOMP: Enter a positive kerf width (or pick a preset).'] };
   const scopeIds = scopeOf(state);
   // Compute ONCE and commit those exact created entities so `selection` matches committed IDs 100%!

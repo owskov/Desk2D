@@ -10065,5 +10065,8 @@
   "LENGTHEN ({mode}={value}): Updated polyline.": "LENGTHEN ({mode}={value}): Çoklu çizgi güncellendi.",
   "LENGTHEN ({mode}={value}): Updated spline.": "LENGTHEN ({mode}={value}): Spline eğrisi güncellendi.",
   "LENGTHEN ({mode}={value}): Updated polyline ({removed}).": "LENGTHEN ({mode}={value}): Çoklu çizgi güncellendi ({removed}).",
-  "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value}): Spline eğrisi güncellendi ({removed})."
+  "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value}): Spline eğrisi güncellendi ({removed}).",
+  "A comma is used for coordinates (x,y). Here one number is needed — type {dot}.": "Virgül koordinatlar (x,y) için kullanılır. Burada tek bir sayı gerekir — {dot} yazın.",
+  "Desk2D expects one number here, not {v0}. Type a number with a dot (e.g. {v1}), or choose Decimal mark in Settings.": "Desk2D burada bir sayı bekliyor, {v0} değil. Noktalı bir sayı yazın (örn. {v1}) veya Ayarlar'dan Ondalık işareti seçeneğini seçin.",
+  "{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).": "{v0} geçerli bir koordinat değil. Ondalık için nokta ({v1}) veya x ile y arasında noktalı virgül ({v2}) kullanın."
 }

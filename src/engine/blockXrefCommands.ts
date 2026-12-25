@@ -14,8 +14,10 @@ import {
   InsertEntity,
   isEntityVisible,
   makeBaseProps,
+  isTypedCommaModeActive,
   parseAngleExpr,
   parseCadInput,
+  parseCommandNumber,
   pickBestEntity,
   getInsertAttributeRows,
   planAttributeSync,
@@ -662,9 +664,18 @@ export function tryHandleBlockXrefInput(
       const xr = payload.xref;
       if (state.mode === 'SCALE_INPUT' || state.mode === 'ROT_INPUT') {
         const isScale = state.mode === 'SCALE_INPUT';
+        if (!trimmed) {
+          return {
+            nextState: { ...state, mode: 'PLACE', prompt: xattachPrompt(xr), options: XATTACH_OPTIONS, blockXref: { ...payload, xref: xr } },
+            logs: [isScale ? 'XATTACH: Kept current scale.' : 'XATTACH: Kept current rotation.'],
+          };
+        }
         // A rotation reads degrees as everywhere else: 45-1/2 is 44.5, never parseFloat's 45 (vinkel-broek-og-valg-01).
-        const v = isScale ? parseFloat(trimmed) : parseAngleExpr(trimmed) ?? NaN;
+        const v = parseCommandNumber(trimmed, !isScale) ?? NaN;
         const ok = Number.isFinite(v) && (!isScale || v > 0);
+        if (!ok && isTypedCommaModeActive()) {
+          return { nextState: state, logs: [isScale ? 'XATTACH: Kept current scale.' : 'XATTACH: Kept current rotation.'] };
+        }
         const nextXr = !ok ? xr : isScale ? { ...xr, scaleX: v, scaleY: v } : { ...xr, rotation: normAngle(v * DEG2RAD) };
         return {
           nextState: { ...state, mode: 'PLACE', prompt: xattachPrompt(nextXr), options: XATTACH_OPTIONS, blockXref: { ...payload, xref: nextXr } },

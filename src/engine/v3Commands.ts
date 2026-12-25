@@ -104,6 +104,9 @@ import {
   resolveDynamicInsertEntities,
   selectEntitiesByFence,
   selectEntitiesByLasso,
+  isTypedCommaModeActive,
+  parseCadInput,
+  parseCommandNumber,
   selectSimilarEntities,
   setDimensionInspection,
   spaceDimensionsEvenly,
@@ -3893,7 +3896,7 @@ export function tryHandleV3CommandInput(
     case 'SPIRAL': {
       if (state.mode === 'TURNS') {
         const raw = rawInput.trim();
-        const val = raw === '' ? spiralPrefs.turns : Number(raw);
+        const val = raw === '' ? spiralPrefs.turns : (parseCommandNumber(raw) ?? NaN);
         if (!Number.isFinite(val) || val < 0.25 || val > 500) {
           return { nextState: state, logs: ['SPIRAL: Enter a number of turns between 0.25 and 500 (e.g. 2.5).'] };
         }
@@ -3911,8 +3914,9 @@ export function tryHandleV3CommandInput(
         spiralPrefs.ccw = kw === 'CW' ? false : kw === 'CCW' ? true : !spiralPrefs.ccw;
         return { nextState: { ...state, prompt: spiralStepPrompt(state), options: spiralOptions() } };
       }
-      const val = Number(rawInput.trim());
-      if (Number.isFinite(val) && val > 0) {
+      const spiralParsed = parseCadInput(rawInput.trim());
+      if (spiralParsed.kind === 'number' && Number.isFinite(spiralParsed.value) && spiralParsed.value > 0) {
+        const val = spiralParsed.value;
         if (state.step === 1 && state.points.length >= 1) {
           const next = { ...state, step: 2, numbers: [val] };
           return { nextState: { ...next, prompt: spiralStepPrompt(next) } };
@@ -3939,7 +3943,7 @@ export function tryHandleV3CommandInput(
           logs: [historyLine('CETRANSPARENCY: Kept default object transparency at {percent}%.', { percent: currentPct })],
         };
       }
-      const val = Number(raw);
+      const val = parseCommandNumber(raw) ?? NaN;
       if (!Number.isFinite(val) || val < 0 || val > 90) {
         return { nextState: state, logs: ['Enter a number between 0 and 90.'] };
       }
@@ -4062,7 +4066,7 @@ export function tryHandleV3CommandInput(
       if (!raw) return { nextState: null, logs: [historyLine('CANNOSCALE: Kept 1:{scale}.', { scale: doc.settings.annotativeScale ?? 1 })] };
       if (raw === 'MAKEANNO') return makeSelectedTextAnnotative(state, doc);
       const m = /^(?:1\s*:\s*)?(\d+(?:[.,]\d+)?)$/.exec(raw);
-      const n = m ? Number(m[1].replace(',', '.')) : NaN;
+      const n = m ? (m[1].includes(',') ? (parseCommandNumber(m[1]) ?? NaN) : Number(m[1])) : NaN;
       if (!(n > 0)) return { nextState: state, logs: ['CANNOSCALE: Type a scale such as 1:50, or pick one of the options.'] };
       // Same limit as the project file loader, so a saved drawing always opens again.
       if (n > 1e6) return { nextState: state, logs: ['CANNOSCALE: The largest scale is 1:1000000 — type a smaller one.'] };
@@ -4112,7 +4116,7 @@ export function tryHandleV3CommandInput(
     case 'SKETCH':
       if (state.mode === 'TOL') {
         const raw = rawInput.trim();
-        const val = raw === '' ? sketchPrefs.smooth : Number(raw);
+        const val = raw === '' ? sketchPrefs.smooth : (parseCommandNumber(raw) ?? NaN);
         if (!Number.isFinite(val) || val < 0 || val > 50) {
           return { nextState: state, logs: ['SKETCH: Enter a smoothing between 0 (keep every sample) and 50 screen pixels.'] };
         }
@@ -4319,7 +4323,15 @@ export function tryHandleV3CommandInput(
         }
         const defaultVal = state.numbers?.[0];
         const raw = rawInput.trim();
-        const expr = raw === '' ? (defaultVal !== undefined ? exactValueText(defaultVal) : '') : raw;
+        let normalizedRaw = raw;
+        if (isTypedCommaModeActive() && raw.includes(',') && /^[@#]?[-+\d.,\s]+$/.test(raw)) {
+          const parsedVal = parseCommandNumber(raw, dcSpec.kind === 'angle');
+          if (parsedVal === null) {
+            return { nextState: state, logs: [`${state.name}: ${paramMsg('badFormula', { expr: raw, known: '' })}`] };
+          }
+          normalizedRaw = String(parsedVal);
+        }
+        const expr = normalizedRaw === '' ? (defaultVal !== undefined ? exactValueText(defaultVal) : '') : normalizedRaw;
         if (!expr) return { nextState: null };
         const num = Number(expr);
         const isPlainNum = Number.isFinite(num);
