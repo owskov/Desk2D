@@ -203,3 +203,23 @@ describe('a block clip in a Desk2D project (.f2d)', () => {
       .toEqual(inserts(doc).map((e) => [round(e.clipPolygon), e.clipFilter]));
   });
 });
+
+describe('a clip that could not be read and a picture in the same save', () => {
+  it('asks once, naming both, for DXF and DWG', async () => {
+    const { inspectDxfExport } = await import('@dxf/index');
+    const { serializeDrawingDwg } = await import('@export/drawingDwg');
+    const { dwgLossQuestion } = await import('@export/saveNotice');
+    const { makeBaseProps } = await import('./index');
+    const TILTED = [1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0];
+    const doc = parseDxf(acadClipDxf([{ ...ACAD_CLIPS[0], transform: TILTED }, { ...ACAD_CLIPS[2], handle: '170' }])
+      .replace('0\r\nSPATIAL_FILTER\r\n5\r\n173\r\n', '0\r\nUNKNOWN_FILTER\r\n5\r\n173\r\n'), 'plan.dxf');
+    doc.entities.push({ ...makeBaseProps(doc), id: 'img', type: 'image', name: 'scan.png', position: { x: 700, y: 300 }, width: 100, height: 50,
+      rotation: 0, opacity: 1, dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAIAAABwJOjsAAAAL0lEQVR42mO4syWKbCRHAWIYtXjU4lGLRy0m32KbKLKRHAVo1OJRi0ctHrWYbAQAu1EXHQF3KLYAAAAASUVORK5CYII=' } as CadDocument['entities'][number]);
+    const dxf = inspectDxfExport(doc, 'en').arrayNotice ?? '';
+    expect(dxf).toContain('scan.png');
+    expect(dxf).toContain('The clip of 1 block (B) could not be read when the file was opened');
+    const q = dwgLossQuestion(serializeDrawingDwg(doc).notices, 'en')?.message ?? '';
+    expect(q).toContain('scan.png');
+    expect(q).toContain('The clip of 1 block (B) could not be read when the file was opened');
+  });
+});
