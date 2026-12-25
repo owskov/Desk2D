@@ -1393,6 +1393,29 @@ describe('Council round 6 (Sol): a crowded view never covers a badge with "+N"',
     for (const h of hits) for (const id of h.overflowConstraintIds ?? [h.constraint.id]) shown.add(id);
     expect(shown.size).toBe(n);
   });
+
+  it('keeps a legacy 1-index horizontalDist badge on the line midpoint instead of folding off-edge into "+1"', async () => {
+    const { layoutConstraintBadges } = await import('../renderer/advancedDraw');
+    // Line (10,0) -> (-2,0) after lengthening from -10 to -12 while zoomed tightly to [0, 10]
+    const doc: CadDocument = {
+      ...createBlankDocument(),
+      entities: [L('seg', [10, 0], [-2, 0])],
+      constraints: [
+        { id: 'legacy-width', category: 'dimensional', kind: 'horizontalDist', entityIds: ['seg'], pointIndices: [1], targetValue: -12 },
+      ],
+    };
+    const vp = { width: 880, height: 650 };
+    const zoom = 75.22;
+    const toScreen = (p: { x: number; y: number }) => ({
+      x: vp.width / 2 + (p.x - 5) * zoom,
+      y: vp.height / 2 - p.y * zoom,
+    });
+    const hits = layoutConstraintBadges(doc, toScreen, zoom, undefined, vp);
+    const individual = hits.find((h) => h.constraint.id === 'legacy-width' && !h.overflowCount);
+    expect(individual).toBeDefined();
+    expect(individual!.anchorWorld.x).toBeCloseTo(4, 6);
+    expect(individual!.anchorWorld.y).toBeCloseTo(0, 6);
+  });
 });
 
 describe('Council round 6 (Neon): signed dx / dy match the solver', () => {

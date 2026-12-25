@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { SUPPORTED_APP_LANGUAGES, tUi } from '@core/i18n';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { loadAppLanguage, SUPPORTED_APP_LANGUAGES, tUi } from '@core/i18n';
 import { parseDxf } from '@dxf/index';
 import {
   fillLinkedImages,
@@ -9,6 +9,7 @@ import {
   pictureFileKey,
   pictureMimeType,
   planOpenTogether,
+  unmatchedBatchPictures,
 } from './imageExchange';
 
 /**
@@ -43,6 +44,9 @@ function dxfWithPictures(paths: string[]): string {
 const shown = (doc: ReturnType<typeof parseDxf>) => doc.entities.filter((e) => e.type === 'image' && e.dataUrl).length;
 
 describe('billednavn-dxf-01: drawings and picture files opened together', () => {
+  beforeAll(async () => {
+    await Promise.all(SUPPORTED_APP_LANGUAGES.map(loadAppLanguage));
+  });
   it('matches a picture by its name only, without case, with æøå and 图 written either way', () => {
     expect(pictureFileKey('C:\\Tegninger\\SCAN.PNG')).toBe('scan.png');
     expect(pictureFileKey('billeder/Grund_Æblehave.png')).toBe('grund_æblehave.png');
@@ -109,5 +113,43 @@ describe('billednavn-dxf-01: drawings and picture files opened together', () => 
       expect(tUi('imageLink.open.many', lang), lang).toContain('IMAGEATTACH');
     }
     expect(tUi('imageLink.open.one', 'en')).toBe('The image {names} is shown as a placeholder: its picture file was not opened with the drawing. To show it, drop the picture file onto the drawing, or choose it with Insert › Image (IMAGEATTACH).');
+  });
+
+  it('billede-til-kollega D2: pictures opened alongside a drawing that match no frame are reported as unmatched, never placed on another tab', () => {
+    const withDrawing = planOpenTogether(['plan.dxf', 'matched.png', 'wrong.png', 'extra.JPG'], (n) => n);
+    expect(withDrawing.hasDrawings).toBe(true);
+    const used = new Set([pictureFileKey('matched.png')]);
+    expect(unmatchedBatchPictures(withDrawing, used, (n) => n)).toEqual(['wrong.png', 'extra.JPG']);
+
+    // Standalone picture(s) without any drawing still have hasDrawings = false so they open normally.
+    const picsOnly = planOpenTogether(['photo.png', 'other.jpg'], (n) => n);
+    expect(picsOnly.hasDrawings).toBe(false);
+    expect(unmatchedBatchPictures(picsOnly, new Set(), (n) => n)).toEqual([]);
+
+    // Ambiguous names are reported by imageLink.openTwice when wanted by a drawing, or as unmatched when no drawing wants them.
+    const a = { name: 'dup.png', size: 10 };
+    const b = { name: 'DUP.png', size: 99 };
+    const amb = planOpenTogether([{ name: 'plan.dxf', size: 1 }, a, b], (f) => f.name, (x, y) => x.size === y.size);
+    expect(amb.hasDrawings).toBe(true);
+    expect(unmatchedBatchPictures(amb, new Set(['dup.png']), (f) => f.name)).toEqual([]);
+    expect(unmatchedBatchPictures(amb, new Set(), (f) => f.name)).toEqual(['dup.png']);
+
+    // All 13 locales must have imageLink.unmatched.one and .many with proper placeholders and formality.
+    for (const lang of SUPPORTED_APP_LANGUAGES) {
+      for (const key of ['imageLink.unmatched.one', 'imageLink.unmatched.many']) {
+        const text = tUi(key, lang);
+        expect(text, `${lang} ${key}`).not.toBe(key);
+        expect(text, `${lang} ${key}`).toContain('{names}');
+        expect(text, `${lang} ${key}`).toContain('IMAGEATTACH');
+        if (key.endsWith('.many')) expect(text, `${lang} ${key}`).toContain('{n}');
+        expect(text, `${lang} ${key}`).not.toMatch(/AutoCAD|BricsCAD|DraftSight|LibreCAD|QCAD|Autodesk/i);
+      }
+    }
+    expect(tUi('imageLink.unmatched.one', 'de')).toMatch(/Ziehen Sie|verwenden Sie/);
+    expect(tUi('imageLink.unmatched.one', 'fr')).toMatch(/Déposez|utilisez/);
+    expect(tUi('imageLink.unmatched.one', 'nl')).toMatch(/Sleep |gebruik /);
+    expect(tUi('imageLink.unmatched.one', 'es')).toMatch(/Arrastre|use /);
+    expect(tUi('imageLink.unmatched.one', 'pt')).toMatch(/Arraste|use /);
+    expect(tUi('imageLink.unmatched.one', 'it')).toMatch(/Trascina|usa /);
   });
 });

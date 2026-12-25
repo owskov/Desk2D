@@ -809,15 +809,23 @@ export function handleSymbolDomainInput(
     const units = doc?.settings.units ?? 'mm';
     const name = state.pendingText || defaultRoomName();
     if (!trimmed) return { nextState: roomTagState(name, count, 'PICK', units) };
-    const v = Number(trimmed.replace(',', '.'));
-    const mm = v * mmPerUnit(units);
+    const widthMatch = /^([+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+))\s*(mm|cm|m|in|"|ft)?$/i.exec(trimmed);
+    const v = widthMatch ? Number(widthMatch[1].replace(',', '.')) : NaN;
+    const rawUnit = widthMatch?.[2]?.toLowerCase();
+    const typedUnit: CadDocument['settings']['units'] =
+      rawUnit === '"' || rawUnit === 'in'
+        ? 'in'
+        : rawUnit === 'mm' || rawUnit === 'cm' || rawUnit === 'm' || rawUnit === 'ft'
+          ? rawUnit
+          : units;
+    const mm = v * mmPerUnit(typedUnit);
     if (!Number.isFinite(v) || v < 0 || mm > ROOM_OPENING_MAX_MM) {
       return { nextState: state, expectText: true, logs: [roomTagLine(roomTagSentence('widthBad', { example: roomLength(DEFAULT_ROOM_OPENING_MM / mmPerUnit(units), units) }))] };
     }
     setRoomTagOpeningMm(mm);
     return {
       nextState: roomTagState(name, count, 'PICK', units),
-      logs: [roomTagLine(mm > 0 ? roomTagSentence('widthSet', { width: roomLength(v, units) }) : roomTagSentence('widthOff'))],
+      logs: [roomTagLine(mm > 0 ? roomTagSentence('widthSet', { width: roomLength(mm / mmPerUnit(units), units) }) : roomTagSentence('widthOff'))],
     };
   }
   if (state.name === 'ROOMTAG' && state.mode === 'NAME') {

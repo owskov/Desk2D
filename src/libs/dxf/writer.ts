@@ -2473,7 +2473,7 @@ function* buildDxfSteps(
     userBlocksBuilder.pair(20, blk.basePoint.y);
     userBlocksBuilder.pair(30, 0);
     userBlocksBuilder.pair(3, encBlkName);
-    if (xref) userBlocksBuilder.pair(1, xref.path);
+    if (xref) userBlocksBuilder.pair(1, encodeDxfSymbolName(xref.path));
     // Mirrored on the BLOCK as AutoCAD writes it, so a DWG saved from this DXF in another program keeps the pins too.
     emitDesk2dBlockData(userBlocksBuilder, blk);
     // A clipped XREF copy's picture is written clipped, as it was when the XREF was bound (dxf-xref-tab-01).
@@ -2991,12 +2991,12 @@ function* buildDxfSteps(
     b.pair(50, ts.obliqueDeg ?? 0);
     b.pair(71, 0);
     b.pair(42, ts.height > 0 ? ts.height : 2.5);
-    b.pair(3, fontInfo.file);
+    b.pair(3, encodeDxfSymbolName(fontInfo.file));
     b.pair(4, '');
     // SHX stroke fonts carry no TrueType XDATA (AutoCAD would otherwise treat the style as TrueType).
     if (fontInfo.family) {
       b.pair(1001, 'ACAD');
-      b.pair(1000, fontInfo.family);
+      b.pair(1000, encodeDxfSymbolName(fontInfo.family));
       b.pair(1071, fontInfo.ttFlags);
     }
   };
@@ -3252,7 +3252,7 @@ function* buildDxfSteps(
     b.pair(100, 'AcDbDictionary');
     b.pair(281, 1);
     for (const [file, def] of images.defs) {
-      b.pair(3, entryName(file));
+      b.pair(3, encodeDxfSymbolName(entryName(file)));
       b.pair(350, def.handle);
     }
     for (const [file, def] of images.defs) {
@@ -3265,7 +3265,7 @@ function* buildDxfSteps(
       b.pair(330, images.dict);
       b.pair(100, 'AcDbRasterImageDef');
       b.pair(90, 0);
-      b.pair(1, file);
+      b.pair(1, encodeDxfSymbolName(file));
       b.pair(10, def.pixels.w);
       b.pair(20, def.pixels.h);
       b.pair(11, 1);
