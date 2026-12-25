@@ -10963,8 +10963,10 @@ export const App: React.FC = () => {
       if ((inAiDock || (inSideDock && isTextInput && !inCli && !inArrayToolDock && !inQuickCalcDock && !inFindDock) || inDockedPanelWithText) && e.key === 'Escape') {
         if (target instanceof HTMLElement && (isTextInput || isSelectInput)) {
           e.preventDefault();
-          // Leave the field but stay in the panel, so the next Esc closes the panel like its ✕ (Esc) says.
-          const toolDockHost = target.closest<HTMLElement>('.tool-dock, [data-side-panel="layers"], [data-side-panel="props"]');
+          // Tool docks (QuickCalc/Find/etc.) keep focus on the dock shell so the next Esc closes the temporary dock.
+          // Docked Layers & Properties fields blur back to the drawing (matching DraftTextField & DraftNumberInput)
+          // so the next Esc clears the canvas selection while leaving the docked panel open.
+          const toolDockHost = target.closest<HTMLElement>('.tool-dock');
           if (toolDockHost) {
             toolDockHost.focus({ preventScroll: true });
           } else {

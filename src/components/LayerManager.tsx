@@ -94,6 +94,8 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
     });
     setLayerFilter('');
     setNewName('');
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && e.currentTarget.contains(active)) active.blur();
   };
 
   const countByLayer = useMemo(() => {
@@ -153,6 +155,8 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                     const clean = lsName.trim() || `State_${layerStates.length + 1}`;
                     onSaveLayerState(clean);
                     setLsName(`State_${layerStates.length + 2}`);
+                    const active = document.activeElement;
+                    if (active instanceof HTMLElement && e.currentTarget.contains(active)) active.blur();
                   }}
                 >
                   <input
