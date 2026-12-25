@@ -282,15 +282,17 @@ export const CommitNumberInput = React.forwardRef<HTMLInputElement, CommitNumber
         onKeyDown?.(e);
         if (e.defaultPrevented) return;
         if (e.key === 'Enter') {
-          const host = e.currentTarget.closest<HTMLElement>('[data-side-panel], .cad-dock-panel');
-          if (host) host.focus({ preventScroll: true });
+          const inProps = Boolean(e.currentTarget.closest('[data-side-panel="props"]'));
+          const cli = inProps ? document.querySelector<HTMLElement>('[data-testid="cli-input"]') : null;
+          if (cli) cli.focus({ preventScroll: true });
           else e.currentTarget.blur();
         } else if (e.key === 'Escape' && cancelOnEscape) {
           e.preventDefault();
           e.stopPropagation();
           cancelRef.current = true;
-          const host = e.currentTarget.closest<HTMLElement>('[data-side-panel], .cad-dock-panel');
-          if (host) host.focus({ preventScroll: true });
+          const inProps = Boolean(e.currentTarget.closest('[data-side-panel="props"]'));
+          const cli = inProps ? document.querySelector<HTMLElement>('[data-testid="cli-input"]') : null;
+          if (cli) cli.focus({ preventScroll: true });
           else e.currentTarget.blur();
         }
       }}

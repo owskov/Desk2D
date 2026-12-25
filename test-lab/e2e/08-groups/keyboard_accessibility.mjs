@@ -700,10 +700,10 @@ export default {
         await waitRaf(page);
         const afterOverrideEnter = await page.evaluate(() => ({
           tag: document.activeElement?.tagName,
-          inProps: Boolean(document.activeElement?.closest('[data-side-panel="props"]')),
+          testId: document.activeElement?.getAttribute('data-testid'),
         }));
-        assert(afterOverrideEnter.tag !== 'BODY' && afterOverrideEnter.inProps,
-          `WF2/R3: Enter in Override must keep focus in Properties (not BODY), got ${JSON.stringify(afterOverrideEnter)}`);
+        assert(afterOverrideEnter.tag !== 'BODY' && afterOverrideEnter.testId === 'cli-input',
+          `WF2/R3: Enter in Override must return focus to cli-input (not BODY), got ${JSON.stringify(afterOverrideEnter)}`);
         const doc2 = await ctx.getActiveDoc(page);
         const dim = doc2.entities.find((e) => e.type === 'dimension');
         assert(dim?.textOverride === '100 mm OK', `WF2: Dimension override must update to "100 mm OK", got "${dim?.textOverride}"`);

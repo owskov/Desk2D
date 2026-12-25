@@ -168,15 +168,15 @@ const DraftTextField: React.FC<{
         flushNow();
       } else if (e.key === 'Enter' && (!multiline || e.ctrlKey || e.metaKey)) {
         e.preventDefault();
-        const host = e.currentTarget.closest<HTMLElement>('[data-side-panel], .cad-dock-panel');
-        if (host) host.focus({ preventScroll: true });
+        const cli = document.querySelector<HTMLElement>('[data-testid="cli-input"]');
+        if (cli) cli.focus({ preventScroll: true });
         else e.currentTarget.blur();
       } else if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
         cancelRef.current = true;
-        const host = e.currentTarget.closest<HTMLElement>('[data-side-panel], .cad-dock-panel');
-        if (host) host.focus({ preventScroll: true });
+        const cli = document.querySelector<HTMLElement>('[data-testid="cli-input"]');
+        if (cli) cli.focus({ preventScroll: true });
         else e.currentTarget.blur();
       }
     },
