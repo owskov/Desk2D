@@ -762,22 +762,38 @@ describe('drawDimensionExtras', () => {
     expect(rec.named('stroke')).toHaveLength(2);
   });
 
-  it('DIMJOGGED with an override center draws rim → 45° jog → override center plus an arrow', () => {
+  it('DIMJOGGED with an override center draws rim → 45° jog → override center clipped clear of the label plus an arrow', () => {
     const e = make({ dimType: 'jogged', jogPoint: { x: 20, y: 30 }, textPos: { x: 60, y: 10 } });
     draw(e);
-    const path = rec.calls.filter((c) => c.name === 'moveTo' || c.name === 'lineTo').slice(0, 4).map((c) => c.args);
-    // Radius along +X: rim (100,0) → (75,0) → (45,30) → override center (20,30)
-    expect(path.map(([x, y]) => [Math.round(x), Math.round(y)])).toEqual([
-      [600, 300],
-      [550, 300],
-      [490, 240],
-      [440, 240],
-    ]);
-    expect(rec.count('stroke')).toBe(1);
+    const segs: Array<[[number, number], [number, number]]> = [];
+    for (let i = 0; i < rec.calls.length - 1; i++) {
+      if (rec.calls[i].name === 'moveTo' && rec.calls[i + 1].name === 'lineTo') {
+        const a = rec.calls[i].args as [number, number];
+        const b = rec.calls[i + 1].args as [number, number];
+        // Exclude the filled arrowhead triangle (which has a second lineTo immediately after).
+        if (rec.calls[i + 2]?.name !== 'lineTo') {
+          segs.push([
+            [Math.round(a[0]), Math.round(a[1])],
+            [Math.round(b[0]), Math.round(b[1])],
+          ]);
+        }
+      }
+    }
+    // Radius along +X: rim (100,0) → (75,0) and (45,30) → override center (20,30) stay intact,
+    // while the 45° jog leg breaks cleanly around the R100.00 text centered near screen (520, 280).
+    expect(segs[0]).toEqual([[600, 300], [550, 300]]);
+    expect(segs[segs.length - 1]).toEqual([[490, 240], [440, 240]]);
+    expect(segs.length).toBeGreaterThanOrEqual(3);
+    for (const [[x1, y1], [x2, y2]] of segs) {
+      expect(closestPointOnSegment({ x: 520, y: 280 }, { x: x1, y: y1 }, { x: x2, y: y2 }).dist).toBeGreaterThan(6);
+    }
+    expect(rec.count('stroke')).toBe(segs.length);
     expect(rec.count('fill')).toBe(1);
-    // Override center on the radius: zig-zag adds two points
+    // Override center on the radius: zig-zag adds extra segments
+    const strokesBefore = rec.count('stroke');
     draw({ ...e, jogPoint: { x: 20, y: 0 } });
-    expect(rec.count('lineTo')).toBe(3 + 2 + 5 + 2);
+    expect(rec.count('stroke') - strokesBefore).toBeGreaterThanOrEqual(5);
+    expect(rec.count('fill')).toBe(2);
     draw({ ...e, p2: e.p1 });
     draw({ ...e, jogPoint: { x: 300, y: 10 } });
     draw({ ...e, jogPoint: e.p2 });
