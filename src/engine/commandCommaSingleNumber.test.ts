@@ -352,4 +352,31 @@ describe('komma-forvalg-tal-01: single-number steps never misread a comma-pair a
     }
     expect(uncovered).toEqual([]);
   });
+
+  it('decimal mark: a point typed where one number is asked is refused, never a sum (startup-cleanup-sprog-01)', () => {
+    const steps: Array<{ name: string; build: () => { doc: CadDocument; state: ActiveCommandState } }> = [
+      { name: 'OFFSET distance', build: () => walkToState(docWithLine(), 'OFFSET', []) },
+      { name: 'FILLET radius', build: () => walkToState(docWithTwoLines(), 'FILLET', [{ text: 'R' }]) },
+      { name: 'LENGTHEN delta', build: () => walkToState(docWithLine(), 'LENGTHEN', [{ text: 'DE' }]) },
+      { name: 'SCALE factor', build: () => walkToState(docWithLine(), 'SCALE', [{ pt: { x: 100, y: 100 } }], true) },
+    ];
+    for (const { name, build } of steps) {
+      const { doc, state } = build();
+      const role = commandStepCommaRole(state);
+      expect(role, name).not.toBe('point');
+      // Before, 50,-90 became 50.-90 = -40 here: a distance, radius, delta or factor of -40 the person never typed.
+      for (const t of ['50,-90', '50,+90', '-5,-3', '@50,-90', '#50,-90', '50, -90', '10.5,-3', '12,5,-3', '50,(-90)']) {
+        const run = runTyped(state, doc, t, 'decimal');
+        expect(run.readings.some((r) => r.as === 'number'), `${name} ${t}`).toBe(false);
+        expect(decideTypedComma(run.readings, 'decimal', role), `${name} ${t}`).toEqual({ kind: 'refuse' });
+      }
+      // Real arithmetic with decimal commas still gives its number.
+      for (const [t, value] of [['12,5-3', 9.5], ['-(2,5+1)', -3.5]] as const) {
+        const run = runTyped(state, doc, t, 'decimal');
+        expect(run.readings, `${name} ${t}`).toEqual([{ raw: t, as: 'number', value }]);
+      }
+    }
+    const { doc, state } = walkToState(docWithLine(), 'LENGTHEN', [{ text: 'DE' }]);
+    expect(runTyped(state, doc, '-(2,5+1)', 'decimal').result.nextState?.numbers?.[0]).toBeCloseTo(-3.5, 9);
+  });
 });
