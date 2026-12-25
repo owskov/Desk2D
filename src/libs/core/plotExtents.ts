@@ -37,9 +37,13 @@ export function isEntityPlotted(entity: CadEntity, doc: CadDocument, frozenLayer
   return !(layer && layer.name.toLowerCase() === lower && layer.printable === false);
 }
 
-/** Does any layer keep its objects off the plot? Without one, every visible object prints. */
+/** Does any layer (including loaded XREF child layers) keep its objects off the plot? */
 function hasPlotOffLayer(doc: CadDocument): boolean {
   for (const l of doc.layers) if (l.printable === false) return true;
+  for (const e of doc.entities) {
+    if (e.type !== 'xref' || !e.loaded) continue;
+    if (e.layers?.some((l) => l.printable === false)) return true;
+  }
   return false;
 }
 
@@ -201,7 +205,7 @@ export function sheetsPrintNothingText(names: readonly string[], lang: AppLangua
 /** Before a PDF of several sheets: some pages print in black and white and the others in colour (ark-sorthvid-standard). */
 export function mixedMonochromeText(bw: number, count: number, where: 'batch' | 'publish', lang: AppLanguage): string {
   return where === 'batch'
-    ? trFmt('{bw} of {count} pages print in black and white and the others in colour, as each sheet is set up. Untick “Use each drawing\'s own layout & paper settings” to print them all the same way.', { bw, count }, lang)
+    ? trFmt('{bw} of {count} pages print in black and white and the others in colour, as each sheet is set up. Untick “Also use each sheet\'s own colour and title block” to print them all the same way.', { bw, count }, lang)
     : trFmt('{bw} of {count} sheets print in black and white and the others in colour. Change it per sheet with “Black & white” under Page setup.', { bw, count }, lang);
 }
 

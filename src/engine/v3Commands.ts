@@ -160,6 +160,7 @@ import type { ActiveCommandState, CommandActionResult, CommandPreview } from './
 import { dimLayerNote, dimLayerOutcome } from '@core/annotationLayer';
 import { annotationLayerFor, createDimInspectOptionsState, createQdimPlaceState, createVerbFirstPickState, qdimHasChain, unusableLayerMessage } from './annotatePlacement';
 import { historyCount, historyJoin, historyLine, historyLineCount, historyPart, type HistoryText } from '@core/historyMessage';
+import { withInsertClip, withInsertClipOff } from '@core/blockClip';
 import { evaluateFieldText } from '@scripting/index';
 
 /** Max radial chord deviation (sagitta) for polyline arcs in 2D Regions & Booleans: 0.005 mm (5 µm). */
@@ -3262,6 +3263,45 @@ export function tryStartV3Command(
   }
 }
 
+/** XCLIP polygon: the next corner (blok-beskaering-01). Enter or Close applies it from 3 corners. */
+function clipPolygonState(state: ActiveCommandState, points: Point2D[]): ActiveCommandState {
+  const options = [
+    ...(points.length ? [{ label: 'Undo', labelDa: 'Fortryd', keyword: 'U' }] : []),
+    ...(points.length >= 3 ? [{ label: 'Close', labelDa: 'Luk', keyword: 'C' }] : []),
+  ];
+  return {
+    ...state,
+    mode: 'POLY',
+    points,
+    basePoint: points[points.length - 1] ?? null,
+    options,
+    prompt: points.length === 0
+      ? `${state.name}: Click the first corner of the clip polygon:`
+      : `${state.name}: Click the next corner of the clip polygon (${points.length} so far), or [${options.map((o) => o.label).join('/')}]:`,
+  };
+}
+
+/** XCLIP: the new boundary on the block, Xref or image, as one Undo step. */
+function applyClipBoundary(state: ActiveCommandState, poly: readonly Point2D[], log: string): CommandActionResult {
+  const targetId = state.entityIds?.[0];
+  const boundary = poly.map((p) => ({ x: p.x, y: p.y }));
+  return {
+    nextState: null,
+    docPatch: (d) => ({
+      ...d,
+      entities: d.entities.map((e) => {
+        if (e.id !== targetId) return e;
+        if (e.type === 'xref') return clipXrefEntity(e, boundary);
+        if (e.type === 'image') return clipImageEntity(e, boundary);
+        if (e.type === 'insert') return withInsertClip(e, boundary);
+        return e;
+      }),
+    }),
+    pushUndo: true,
+    logs: [log],
+  };
+}
+
 export function tryHandleV3CommandPoint(
   state: ActiveCommandState,
   pt: Point2D,
@@ -3565,9 +3605,11 @@ export function tryHandleV3CommandPoint(
 
     case 'XCLIP':
     case 'IMAGECLIP': {
+      // Polygonal boundary (blok-beskaering-01): one click per corner, Enter or Close applies it.
+      if (state.mode === 'POLY') return { nextState: clipPolygonState(state, [...state.points, pt]) };
       if (state.step === 0) {
         return {
-          nextState: { ...state, step: 1, points: [pt], basePoint: pt, prompt: `${state.name}: Pick opposite corner of rectangular clip boundary:` },
+          nextState: { ...state, step: 1, points: [pt], basePoint: pt, options: [], prompt: `${state.name}: Pick opposite corner of rectangular clip boundary:` },
         };
       }
       const p1 = state.points[0];
@@ -3577,21 +3619,7 @@ export function tryHandleV3CommandPoint(
         { x: Math.max(p1.x, pt.x), y: Math.max(p1.y, pt.y) },
         { x: Math.min(p1.x, pt.x), y: Math.max(p1.y, pt.y) },
       ];
-      const targetId = state.entityIds?.[0];
-      return {
-        nextState: null,
-        docPatch: (d) => ({
-          ...d,
-          entities: d.entities.map((e) => {
-            if (e.id !== targetId) return e;
-            if (e.type === 'xref') return clipXrefEntity(e, poly);
-            if (e.type === 'image') return clipImageEntity(e, poly);
-            return e;
-          }),
-        }),
-        pushUndo: true,
-        logs: [historyLine('{cmd}: Applied rectangular clip boundary.', { cmd: state.name })],
-      };
+      return applyClipBoundary(state, poly, historyLine('{cmd}: Applied rectangular clip boundary.', { cmd: state.name }));
     }
 
     default: {
@@ -4249,9 +4277,63 @@ export function tryHandleV3CommandInput(
     }
 
     case 'XCLIP':
-    case 'IMAGECLIP':
-      if (kw === 'OFF') {
-        const targetId = state.entityIds?.[0];
+    case 'IMAGECLIP': {
+      const targetId = state.entityIds?.[0];
+      const target = doc.entities.find((e) => e.id === targetId);
+      if (state.mode === 'POLY') {
+        if (kw === 'U' || kw === 'UNDO') return { nextState: clipPolygonState(state, state.points.slice(0, -1)) };
+        if (kw === '' || kw === 'C' || kw === 'CLOSE') {
+          if (state.points.length < 3) {
+            return { nextState: state, logs: [historyLine('{cmd}: A clip polygon needs at least 3 corners — click more corners, or press Esc.', { cmd: state.name })] };
+          }
+          return applyClipBoundary(state, state.points, historyLine('{cmd}: Applied clip polygon with {count} corners.', { cmd: state.name, count: state.points.length }));
+        }
+        return null;
+      }
+      if (state.step !== 0) return null;
+      if (kw === 'P' || kw === 'POLYGONAL') return { nextState: clipPolygonState({ ...state, mode: 'POLY' }, []) };
+      if (kw === 'F' || kw === 'FRAME') {
+        const show = !doc.settings.clipFrame;
+        return {
+          nextState: null,
+          docPatch: (d) => ({ ...d, settings: { ...d.settings, clipFrame: show } }),
+          pushUndo: true,
+          logs: [show
+            ? historyLine('{cmd}: Clip frames are shown on screen (not printed).', { cmd: state.name })
+            : historyLine('{cmd}: Clip frames are hidden.', { cmd: state.name })],
+        };
+      }
+      if (target?.type === 'insert') {
+        if (kw === 'D' || kw === 'DELETE') {
+          return {
+            nextState: null,
+            docPatch: (d) => ({ ...d, entities: d.entities.map((e) => (e.id === targetId && e.type === 'insert' ? withInsertClip(e, undefined) : e)) }),
+            pushUndo: true,
+            logs: [historyLine('{cmd}: Removed clip boundary.', { cmd: state.name })],
+          };
+        }
+        if (kw === 'OFF' || kw === 'ON') {
+          const off = kw === 'OFF';
+          if (!withInsertClipOff(target, off, doc)) {
+            return { nextState: state, logs: [off
+              ? historyLine('{cmd}: This block has no clip that is on.', { cmd: state.name })
+              : historyLine('{cmd}: This block has no clip that is off.', { cmd: state.name })] };
+          }
+          return {
+            nextState: null,
+            docPatch: (d) => ({
+              ...d,
+              entities: d.entities.map((e) => (e.id === targetId && e.type === 'insert' ? withInsertClipOff(e, off, d) ?? e : e)),
+            }),
+            pushUndo: true,
+            logs: [off
+              ? historyLine('{cmd}: Clip turned off — the whole block shows and the boundary is kept (On turns it on again).', { cmd: state.name })
+              : historyLine('{cmd}: Clip turned on again.', { cmd: state.name })],
+          };
+        }
+        return null;
+      }
+      if (kw === 'OFF' || kw === 'D' || kw === 'DELETE') {
         return {
           nextState: null,
           docPatch: (d) => ({
@@ -4268,6 +4350,7 @@ export function tryHandleV3CommandInput(
         };
       }
       return null;
+    }
 
     case 'SKETCH':
       if (state.mode === 'TOL') {
@@ -4711,6 +4794,12 @@ export function tryComputeV3Preview(
     return {
       entities: [{ ...makeBaseProps(doc), type: 'polyline', vertices: pts.map((p) => ({ x: p.x, y: p.y })), closed: false }],
       rubberBands: [{ p1: state.points[0], p2: cursor, dashed: true }],
+    };
+  }
+  if ((state.name === 'XCLIP' || state.name === 'IMAGECLIP') && state.mode === 'POLY' && state.points.length >= 1) {
+    return {
+      entities: [{ ...makeBaseProps(doc), type: 'polyline', vertices: [...state.points, cursor].map((p) => ({ x: p.x, y: p.y })), closed: true }],
+      rubberBands: [],
     };
   }
   if ((state.name === 'XCLIP' || state.name === 'IMAGECLIP') && state.step === 1 && state.points.length === 1) {
