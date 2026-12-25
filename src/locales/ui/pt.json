@@ -9960,5 +9960,11 @@
   "{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.": "{v0} furos são menores que a ferramenta e NÃO são cortados — use uma fresa menor ou amplie-os no desenho.",
   "nestPrep::2 lines cross and extend {length} {units} past the corner.": "2 linhas se cruzam e ultrapassam o canto em {length} {units}.",
   "nestPrep::{count} corners have lines that cross past each other (up to {length} {units}).": "{count} cantos têm linhas que se cruzam e ultrapassam até {length} {units}.",
-  "nestPrep::Show it on the drawing and trim the crossing ends to the corner (TRIM).": "Mostre no desenho e apare as pontas cruzadas até o canto (TRIM)."
+  "nestPrep::Show it on the drawing and trim the crossing ends to the corner (TRIM).": "Mostre no desenho e apare as pontas cruzadas até o canto (TRIM).",
+  "Keep holes with part is off: plates are cut without their holes, and each hole is cut as a separate part.": "“Manter furos com a peça” está desativado: as chapas são cortadas sem seus furos e cada furo é cortado como uma peça separada.",
+  "Keep holes with part is off: 1 hole is nested as a separate part, so its plate is cut without the hole.": "“Manter furos com a peça” está desativado: 1 furo é distribuído como peça separada, então a chapa é cortada sem o furo.",
+  "Keep holes with part is off: {count} holes are nested as separate parts, so the plates are cut without their holes.": "“Manter furos com a peça” está desativado: {count} furos são distribuídos como peças separadas, então as chapas são cortadas sem seus furos.",
+  "1 hole cut separately (plates without holes)": "1 furo cortado separado (chapas sem furos)",
+  "{count} holes cut separately (plates without holes)": "{count} furos cortados separados (chapas sem furos)",
+  "Holes off: plates cut without holes": "Furos desativados: chapas sem furos"
 }

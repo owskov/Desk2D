@@ -9960,5 +9960,11 @@
   "{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.": "{v0} agujeros son más pequeños que la herramienta y NO se cortan — use una fresa más pequeña o amplíelos en el dibujo.",
   "nestPrep::2 lines cross and extend {length} {units} past the corner.": "2 líneas se cruzan y sobresalen {length} {units} más allá de la esquina.",
   "nestPrep::{count} corners have lines that cross past each other (up to {length} {units}).": "{count} esquinas tienen líneas que se cruzan y sobresalen hasta {length} {units}.",
-  "nestPrep::Show it on the drawing and trim the crossing ends to the corner (TRIM).": "Muéstrelo en el dibujo y recorte los extremos cruzados hasta la esquina (TRIM)."
+  "nestPrep::Show it on the drawing and trim the crossing ends to the corner (TRIM).": "Muéstrelo en el dibujo y recorte los extremos cruzados hasta la esquina (TRIM).",
+  "Keep holes with part is off: plates are cut without their holes, and each hole is cut as a separate part.": "«Mantener agujeros con la pieza» está desactivado: las chapas se cortan sin sus agujeros y cada agujero se corta como una pieza aparte.",
+  "Keep holes with part is off: 1 hole is nested as a separate part, so its plate is cut without the hole.": "«Mantener agujeros con la pieza» está desactivado: 1 agujero se anida como una pieza aparte, por lo que su chapa se corta sin el agujero.",
+  "Keep holes with part is off: {count} holes are nested as separate parts, so the plates are cut without their holes.": "«Mantener agujeros con la pieza» está desactivado: {count} agujeros se anidan como piezas aparte, por lo que las chapas se cortan sin sus agujeros.",
+  "1 hole cut separately (plates without holes)": "1 agujero cortado aparte (chapas sin agujeros)",
+  "{count} holes cut separately (plates without holes)": "{count} agujeros cortados aparte (chapas sin agujeros)",
+  "Holes off: plates cut without holes": "Agujeros desactivados: chapas sin agujeros"
 }

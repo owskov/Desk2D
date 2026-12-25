@@ -9960,5 +9960,11 @@
   "{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.": "Otwory ({v0}) są mniejsze niż narzędzie i NIE są cięte — użyj mniejszego frezu albo powiększ je na rysunku.",
   "nestPrep::2 lines cross and extend {length} {units} past the corner.": "2 linie krzyżują się i wystają {length} {units} poza narożnik.",
   "nestPrep::{count} corners have lines that cross past each other (up to {length} {units}).": "W {count} narożnikach linie krzyżują się i wystają do {length} {units}.",
-  "nestPrep::Show it on the drawing and trim the crossing ends to the corner (TRIM).": "Pokaż to na rysunku i przytnij krzyżujące się końce do narożnika (TRIM)."
+  "nestPrep::Show it on the drawing and trim the crossing ends to the corner (TRIM).": "Pokaż to na rysunku i przytnij krzyżujące się końce do narożnika (TRIM).",
+  "Keep holes with part is off: plates are cut without their holes, and each hole is cut as a separate part.": "Opcja „Zachowaj otwory z elementem” jest wyłączona: płyty są cięte bez otworów, a każdy otwór jest cięty jako osobny element.",
+  "Keep holes with part is off: 1 hole is nested as a separate part, so its plate is cut without the hole.": "Opcja „Zachowaj otwory z elementem” jest wyłączona: 1 otwór jest rozmieszczany jako osobny element, więc płyta zostanie wycięta bez otworu.",
+  "Keep holes with part is off: {count} holes are nested as separate parts, so the plates are cut without their holes.": "Opcja „Zachowaj otwory z elementem” jest wyłączona: {count} otworów jest rozmieszczanych jako osobne elementy, więc płyty zostaną wycięte bez otworów.",
+  "1 hole cut separately (plates without holes)": "1 otwór cięty osobno (płyty bez otworów)",
+  "{count} holes cut separately (plates without holes)": "{count} otworów ciętych osobno (płyty bez otworów)",
+  "Holes off: plates cut without holes": "Otwory wył.: płyty cięte bez otworów"
 }

@@ -9960,5 +9960,11 @@
   "{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.": "{v0} gaten zijn kleiner dan het gereedschap en worden NIET gesneden — gebruik een kleinere frees, of maak ze groter in de tekening.",
   "nestPrep::2 lines cross and extend {length} {units} past the corner.": "2 lijnen kruisen elkaar en steken {length} {units} voorbij de hoek uit.",
   "nestPrep::{count} corners have lines that cross past each other (up to {length} {units}).": "{count} hoeken hebben lijnen die elkaar kruisen en tot {length} {units} uitsteken.",
-  "nestPrep::Show it on the drawing and trim the crossing ends to the corner (TRIM).": "Toon dit op de tekening en trim de kruisende uiteinden tot aan de hoek (TRIM)."
+  "nestPrep::Show it on the drawing and trim the crossing ends to the corner (TRIM).": "Toon dit op de tekening en trim de kruisende uiteinden tot aan de hoek (TRIM).",
+  "Keep holes with part is off: plates are cut without their holes, and each hole is cut as a separate part.": "‘Gaten bij onderdeel houden’ staat uit: platen worden zonder hun gaten gesneden en elk gat wordt als los onderdeel gesneden.",
+  "Keep holes with part is off: 1 hole is nested as a separate part, so its plate is cut without the hole.": "‘Gaten bij onderdeel houden’ staat uit: 1 gat wordt als los onderdeel geplaatst, dus de plaat wordt zonder dat gat gesneden.",
+  "Keep holes with part is off: {count} holes are nested as separate parts, so the plates are cut without their holes.": "‘Gaten bij onderdeel houden’ staat uit: {count} gaten worden als losse onderdelen geplaatst, dus de platen worden zonder hun gaten gesneden.",
+  "1 hole cut separately (plates without holes)": "1 gat los gesneden (platen zonder gaten)",
+  "{count} holes cut separately (plates without holes)": "{count} gaten los gesneden (platen zonder gaten)",
+  "Holes off: plates cut without holes": "Gaten uit: platen zonder gaten"
 }

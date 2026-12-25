@@ -103,6 +103,8 @@ export interface CompositeNestBuildResult {
   skippedCountBySourceId: Map<string, number>;
   /** Layers whose role nesting cannot tell from the name (see `extractNestableParts`). */
   doubtfulLayers: NestDoubtfulLayer[];
+  /** Interior contours treated as separate parts because `groupHoles` is false. */
+  detachedHoleCount: number;
 }
 
 const EXT_ENTITY_PREFIX = '__nf:';
@@ -286,7 +288,7 @@ export function buildCompositeNestDocument(
     const entityIds = includeBaseDoc ? [...baseEntityIds] : [];
     const extraction = includeBaseDoc
       ? extractNestableParts(baseDoc, entityIds, extractOpts)
-      : { parts: [], skipped: [], doubtfulLayers: [] };
+      : { parts: [], skipped: [], doubtfulLayers: [], detachedHoleCount: 0 };
     const partMetaById = new Map<string, NestPartSourceMeta>();
     for (const p of extraction.parts) {
       partMetaById.set(p.id, {
@@ -309,6 +311,7 @@ export function buildCompositeNestDocument(
       partCountBySourceId,
       skippedCountBySourceId,
       doubtfulLayers: extraction.doubtfulLayers ?? [],
+      detachedHoleCount: extraction.detachedHoleCount ?? 0,
     };
   }
 
@@ -662,6 +665,7 @@ export function buildCompositeNestDocument(
     partCountBySourceId,
     skippedCountBySourceId,
     doubtfulLayers: extraction.doubtfulLayers ?? [],
+    detachedHoleCount: extraction.detachedHoleCount ?? 0,
   };
 }
 

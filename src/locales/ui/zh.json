@@ -10009,5 +10009,11 @@
   "{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.": "{v0} 个孔比刀具更小，不会被切割——请使用更小的刀具，或在图纸中将其加大。",
   "nestPrep::2 lines cross and extend {length} {units} past the corner.": "有 2 条直线交叉并超出拐角 {length} {units}。",
   "nestPrep::{count} corners have lines that cross past each other (up to {length} {units}).": "有 {count} 个拐角的直线相互交叉并超出（最多 {length} {units}）。",
-  "nestPrep::Show it on the drawing and trim the crossing ends to the corner (TRIM).": "在图纸中显示它，并将交叉伸出的端点修剪至拐角（TRIM）。"
+  "nestPrep::Show it on the drawing and trim the crossing ends to the corner (TRIM).": "在图纸中显示它，并将交叉伸出的端点修剪至拐角（TRIM）。",
+  "Keep holes with part is off: plates are cut without their holes, and each hole is cut as a separate part.": "“保留零件内孔”已关闭：板件将不含内孔直接切割，每个孔会被当作独立零件切割。",
+  "Keep holes with part is off: 1 hole is nested as a separate part, so its plate is cut without the hole.": "“保留零件内孔”已关闭：有 1 个孔被当作独立零件排料，所在板件将不含该孔被切割。",
+  "Keep holes with part is off: {count} holes are nested as separate parts, so the plates are cut without their holes.": "“保留零件内孔”已关闭：有 {count} 个孔被当作独立零件排料，板件将不含内孔被切割。",
+  "1 hole cut separately (plates without holes)": "1 个孔单独切割（板件无孔）",
+  "{count} holes cut separately (plates without holes)": "{count} 个孔单独切割（板件无孔）",
+  "Holes off: plates cut without holes": "内孔已关：板件不含孔切割"
 }

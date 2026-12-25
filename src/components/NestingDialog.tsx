@@ -2606,6 +2606,11 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                     <span>{__tr("Fill sheet (max copies)")}</span>
                   </label>
                 </div>
+                {!groupHoles && (
+                  <div className="nest-holes-off-inline" data-testid="nest-holes-off-option-warn" role="alert">
+                    ⚠ {__tr('Keep holes with part is off: plates are cut without their holes, and each hole is cut as a separate part.')}
+                  </div>
+                )}
               </div>
 
               <div className="nest-adv-col">
@@ -2671,6 +2676,29 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
           <section className="nest-parts-pane" aria-label={__tr("Parts and Files Spreadsheet")}>
             {composite.doubtfulLayers.length > 0 && (
               <NestLayerQuestions layers={composite.doubtfulLayers} choices={layerChoices} onChoose={setLayerChoice} />
+            )}
+            {!groupHoles && (
+              <div className="nest-holes-off-banner" data-testid="nest-holes-off-banner" role="alert">
+                <span>
+                  ⚠{' '}
+                  {composite.detachedHoleCount > 0
+                    ? __trFmt(
+                        composite.detachedHoleCount === 1
+                          ? 'Keep holes with part is off: 1 hole is nested as a separate part, so its plate is cut without the hole.'
+                          : 'Keep holes with part is off: {count} holes are nested as separate parts, so the plates are cut without their holes.',
+                        { count: composite.detachedHoleCount },
+                      )
+                    : __tr('Keep holes with part is off: plates are cut without their holes, and each hole is cut as a separate part.')}
+                </span>
+                <button
+                  type="button"
+                  className="mini-btn accent"
+                  data-testid="nest-holes-re-enable-btn"
+                  onClick={() => setGroupHoles(true)}
+                >
+                  {__tr('Keep holes with part')}
+                </button>
+              </div>
             )}
             <NestPrepPanel
               doc={doc}
@@ -3779,6 +3807,19 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
             {statusMsg || (composite.parts.length > 0 && totalRequestedCopies > 0 && !previewResult && previewInvalidReason === null ? __tr('Preparing sheet preview…') : __tr('Ready.', 'nest'))}
           </div>
           <div className="nest-footer-actions">
+            {!groupHoles && (
+              <span className="nest-prep-chip" data-testid="nest-holes-off-chip" role="status">
+                ⚠{' '}
+                {composite.detachedHoleCount > 0
+                  ? __trFmt(
+                      composite.detachedHoleCount === 1
+                        ? '1 hole cut separately (plates without holes)'
+                        : '{count} holes cut separately (plates without holes)',
+                      { count: composite.detachedHoleCount },
+                    )
+                  : __tr('Holes off: plates cut without holes')}
+              </span>
+            )}
             {duplicateCount.total + duplicateCount.linked > 0 && (
               <span className="nest-prep-chip" data-testid="nest-prep-chip" role="status">
                 ⚠ {prepCount(duplicateCount.total + duplicateCount.linked, '1 duplicate is cut twice', '{count} duplicates are cut twice')}

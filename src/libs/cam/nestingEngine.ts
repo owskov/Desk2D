@@ -284,6 +284,8 @@ export interface PartExtractionResult {
   skipped: SkippedNestEntity[];
   /** With `attachMarkings`: the layers Nesting Studio asks about, in drawing order. */
   doubtfulLayers?: NestDoubtfulLayer[];
+  /** When `groupHoles` is false: number of interior contours that would be holes of another part. */
+  detachedHoleCount: number;
 }
 
 export interface NestedPartPlacement {
@@ -4292,7 +4294,8 @@ function extractPartsOnce(
     }
   }
   const attached = new Set<number>();
-  if ((groupHoles || markIndices.size) && rawLoops.length > 1) {
+  let detachedHoleCount = 0;
+  if (rawLoops.length > 1) {
     const isLoopStrictlyInside = (inner: RawExtractedLoop, outer: RawExtractedLoop): boolean => {
       const innerTopo = inner.topoMeta ?? inner.meta;
       const outerTopo = outer.topoMeta ?? outer.meta;
@@ -4356,7 +4359,6 @@ function extractPartsOnce(
 
     for (let i = 0; i < rawLoops.length; i++) {
       const marking = markIndices.has(i);
-      if (!groupHoles && !marking) continue;
       const srcI = sourceBoundaryKey(rawLoops[i].sourceEntityIds[0] ?? rawLoops[i].id);
       let bestParent = -1;
       let bestArea = Infinity;
@@ -4378,6 +4380,9 @@ function extractPartsOnce(
       }
       parentIdx[i] = bestParent;
       depth[i] = bestParent >= 0 ? depth[bestParent] + 1 : 0;
+      if (!groupHoles && !marking && bestParent >= 0 && depth[i] % 2 === 1) {
+        detachedHoleCount++;
+      }
     }
   }
 
@@ -4493,7 +4498,7 @@ function extractPartsOnce(
     }
   }
 
-  return { result: { parts, skipped }, holeLayers, outlineLayers };
+  return { result: { parts, skipped, detachedHoleCount }, holeLayers, outlineLayers };
 }
 
 // ============================================================================
