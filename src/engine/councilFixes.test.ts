@@ -1897,12 +1897,10 @@ describe('Council R7 Regression Suite — Mirror Parity, Unified Resolver, Non-U
     expect(mImg.clipPolygon).toBeDefined();
     expect(Math.min(...mImg.clipPolygon!.map((p) => p.x))).toBeCloseTo(-70, 3);
     expect(Math.max(...mImg.clipPolygon!.map((p) => p.x))).toBeCloseTo(-30, 3);
-    // DWG export emits clipped image frame (-70..-30), NOT full unclipped (-120..-20)!
+    // billede-i-dxf-01: the DWG has no images, so the picture is left out: never a frame (clipped or not) to cut.
     doc.entities.push(mImg);
     const dwgImgDoc = (await parseDwg(writeDwg(doc), 'img.dwg')).doc;
-    const dwgImgBB = entityBBox(dwgImgDoc.entities[0], dwgImgDoc);
-    expect(dwgImgBB.minX).toBeCloseTo(-70, 2);
-    expect(dwgImgBB.maxX).toBeCloseTo(-30, 2);
+    expect(dwgImgDoc.entities).toHaveLength(0);
 
     // 3. 45-degree text mirrored across x=0 flips to 315 deg (-45 deg) and right-aligned
     const txt = {
@@ -2415,9 +2413,12 @@ describe('Council R9 Regression Suite — MTEXT Baselines, DWG SOLID Triangulati
     const dxfClip = parseDxf(writeDxf(clipDoc), 'clips.dxf');
     const dwgClip = (await parseDwg(writeDwg(clipDoc), 'clips.dwg')).doc;
     expect(dxfClip.entities.some((e) => e.type === 'hatch' && e.pattern === 'SOLID')).toBe(true);
-    expect(dxfClip.entities.filter((e) => e.type === 'polyline').length).toBeGreaterThanOrEqual(2);
+    // The wipeout's frame is a polyline. The picture never is (billede-i-dxf-01): with no picture data to link it is
+    // left out of the DXF, and the DWG has no images.
+    expect(dxfClip.entities.filter((e) => e.type === 'polyline').length).toBe(1);
     expect(dwgClip.entities.some((e) => e.type === 'hatch' && e.pattern === 'SOLID')).toBe(true);
-    expect(dwgClip.entities.filter((e) => e.type === 'polyline').length).toBeGreaterThanOrEqual(2);
+    expect(dwgClip.entities.filter((e) => e.type === 'polyline').length).toBe(1);
+    expect([...dxfClip.entities, ...dwgClip.entities].some((e) => e.type === 'image')).toBe(false);
 
     // 2. Concave U-shaped image clip intersected with horizontal bar produces 2 disconnected image islands!
     const uImg = {
