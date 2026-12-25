@@ -325,7 +325,7 @@ const INDIC_SPLIT_VOWELS: Record<number, readonly [string, string]> = {
 };
 
 /** Measure exact visual advance width in em units for any Unicode string rendered by `textOp`. */
-function measurePdfTextEm(text: string, bold = false): number {
+export function measurePdfTextEm(text: string, bold = false): number {
   const visibleClusters = splitGraphemeClusters(text).filter((cl) => !(cl.length === 1 && isZeroWidthFormatChar(cl)));
   let total = 0;
   for (let i = 0; i < visibleClusters.length; i++) {
