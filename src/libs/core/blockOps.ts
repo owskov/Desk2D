@@ -97,7 +97,7 @@ export function addAttributeDefToBlock(
   };
 }
 
-/** Remove an attribute definition by `tag` (`BATTMAN`) from a named `BlockDefinition`. */
+/** Remove an attribute definition by key or `tag` (`BATTMAN`) from a named `BlockDefinition`. */
 export function removeAttributeDefFromBlock(
   doc: CadDocument,
   blockName: string,
@@ -106,7 +106,9 @@ export function removeAttributeDefFromBlock(
   const blk = doc.blocks[blockName];
   if (!blk || !blk.attDefs) return doc;
 
-  const nextAttDefs = blk.attDefs.filter((a) => a.tag !== tag);
+  const nextAttDefs = attributeDefKeys(blk.attDefs)
+    .filter(({ key }) => key !== tag)
+    .map(({ def }) => def);
   return {
     ...doc,
     blocks: {
@@ -167,7 +169,10 @@ export function syncInsertAttributes(entity: InsertEntity, blk: BlockDefinition,
   if (entity.exactAttributes) {
     for (const [key, value] of Object.entries(prevAttrs)) {
       const tag = Object.prototype.hasOwnProperty.call(entity.attributeTags ?? {}, key) ? entity.attributeTags![key] : attributeKeyTag(key);
-      if (!defKeys.some((d) => d.key === key) && !removedTags?.includes(tag)) nextAttrs[key] = value;
+      const removed = removedTags?.some(
+        (r) => r === key || (!r.includes('\u0001') && r === tag && !defKeys.some((d) => d.def.tag === tag)),
+      );
+      if (!defKeys.some((d) => d.key === key) && !removed) nextAttrs[key] = value;
     }
   }
   const next: InsertEntity = { ...cloneEntity(entity), attributes: nextAttrs };
@@ -799,6 +804,13 @@ export function saveBlockEditorSession(
   editingFields?: ReadonlyMap<string, BlockAttributeDef>,
 ): CadDocument {
   const existing = doc.blocks[blockName];
+  const oldKeyByDef = new Map<BlockAttributeDef, string>();
+  for (const { key, def } of attributeDefKeys(existing?.attDefs)) oldKeyByDef.set(def, key);
+  if (editingFields?.size) {
+    for (const { key, def } of attributeDefKeys([...editingFields.values()])) {
+      if (!oldKeyByDef.has(def)) oldKeyByDef.set(def, key);
+    }
+  }
   const clonedEntities: CadEntity[] = [];
   const attDefs: BlockAttributeDef[] = [];
   const fieldEdits = new Map<string, { before: BlockAttributeDef; after: BlockAttributeDef }>();
@@ -820,7 +832,7 @@ export function saveBlockEditorSession(
       attDefs.push(after);
       if (def.position.x !== after.position.x || def.position.y !== after.position.y ||
           def.height !== after.height || (def.rotation ?? 0) !== after.rotation) {
-        fieldEdits.set(def.tag, { before: def, after });
+        fieldEdits.set(oldKeyByDef.get(def) ?? def.tag, { before: def, after });
       }
     }
   }

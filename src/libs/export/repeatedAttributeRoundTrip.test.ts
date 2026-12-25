@@ -1,15 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import type { CadDocument, CadEntity, InsertEntity } from '@core/index';
+import type { CadDocument, CadEntity, InsertEntity, TextEntity } from '@core/index';
 import {
   applyInsertAttributeValues,
   attributeKey,
   buildBom,
   cloneEntity,
   cloneEntitySetWithRemap,
+  enterBlockEditorSession,
   explodeEntity,
   getInsertAttributeRows,
   planAttributeSync,
+  removeAttributeDefFromBlock,
+  resolveBlockAttributeTexts,
   resolveInsertEntities,
+  saveBlockEditorSession,
   syncBlockAttributes,
   syncInsertAttributes,
   translateEntity,
@@ -278,6 +282,143 @@ describe('block attributes through open, show, edit, save and reopen', () => {
     expect(texts).toEqual(['A', 'Desk2D A/S', 'B', 'Kontrol 24-12']);
     const stripped = { ...opened, blocks: { ...opened.blocks, PART: { ...opened.blocks.PART, attDefs: [] } } };
     expect((explodeEntity(a, stripped) ?? []).filter(e => e.type === 'text')).toHaveLength(0);
+  });
+
+  it('BEDIT + BSAVE with 2 and 3 repeated tags moves/scales/rotates the right override (incl. unique mix, nested blocks, DXF/DWG)', async () => {
+    const NOTE2 = attributeKey('NOTE', 2);
+    const NOTE3 = attributeKey('NOTE', 3);
+    // Block SYM with unique ID + three NOTE fields; OUTER holds a nested copy of SYM.
+    const text = dxf(
+      header,
+      [
+        [0, 'SECTION'], [2, 'BLOCKS'],
+        ...block(
+          'SYM',
+          attdef('ID', 'S1', 0, 5),
+          attdef('NOTE', 'N1', 0, 10),
+          attdef('NOTE', 'N2', 0, 20),
+          attdef('NOTE', 'N3', 0, 30),
+        ),
+        ...block(
+          'OUTER',
+          insert('SYM', 50, 0, [
+            attrib('ID', 'NestedID', 50, 5),
+            attrib('NOTE', 'Nested1', 50, 10),
+            attrib('NOTE', 'Nested2', 50, 20),
+            attrib('NOTE', 'Nested3', 50, 30),
+          ]),
+        ),
+        [0, 'ENDSEC'],
+      ],
+      [
+        [0, 'SECTION'], [2, 'ENTITIES'],
+        ...insert('SYM', 100, 0, [
+          attrib('ID', 'TopID', 100, 5),
+          attrib('NOTE', 'First', 100, 10),
+          attrib('NOTE', 'Second', 100, 20),
+          attrib('NOTE', 'Third', 100, 30),
+        ]),
+        ...insert('OUTER', 0, 0, []),
+        [0, 'ENDSEC'],
+      ],
+    );
+    const doc = openDxf(text);
+    const sess = enterBlockEditorSession(doc, 'SYM')!;
+    expect(sess).not.toBeNull();
+    const fieldTexts = sess.editingEntities.filter((e): e is TextEntity => e.type === 'text' && sess.fields.has(e.id));
+    expect(fieldTexts.map(t => t.text)).toEqual(['ID', 'NOTE', 'NOTE', 'NOTE']);
+
+    // Edit: move 2nd NOTE +10 in Y and scale height x2; move 3rd NOTE +5 in X and rotate +pi/4; leave ID and 1st NOTE untouched.
+    const edited = sess.editingEntities.map(e => {
+      if (e.id === fieldTexts[2].id && e.type === 'text') {
+        return { ...e, position: { x: e.position.x, y: e.position.y + 10 }, height: e.height * 2 };
+      }
+      if (e.id === fieldTexts[3].id && e.type === 'text') {
+        return { ...e, position: { x: e.position.x + 5, y: e.position.y }, rotation: e.rotation + Math.PI / 4 };
+      }
+      return e;
+    });
+    const saved = saveBlockEditorSession(doc, 'SYM', edited, sess.basePoint, doc.layers, doc.blocks, sess.fields);
+
+    const checkCopy = (d: CadDocument, ins: InsertEntity, baseX: number, label: string) => {
+      const ov = ins.attributeOverrides!;
+      expect(ov.ID.position!.y, `${label} ID y`).toBeCloseTo(5, 5);
+      expect(ov.NOTE.position!.y, `${label} NOTE#1 y`).toBeCloseTo(10, 5);
+      expect(ov.NOTE.height, `${label} NOTE#1 h`).toBeCloseTo(2.5, 5);
+      expect(ov[NOTE2].position!.y, `${label} NOTE#2 y`).toBeCloseTo(30, 5);
+      expect(ov[NOTE2].height, `${label} NOTE#2 h`).toBeCloseTo(5, 5);
+      expect(ov[NOTE3].position!.x, `${label} NOTE#3 x`).toBeCloseTo(baseX + 5, 5);
+      expect(ov[NOTE3].position!.y, `${label} NOTE#3 y`).toBeCloseTo(30, 5);
+      // Verify the rotated 3rd NOTE renders at pi/4 while the 1st and 2nd stay at 0.
+      const texts = new Map(resolveBlockAttributeTexts(ins, d.blocks.SYM).map(t => [t.text, t]));
+      const vals = ins.attributes!;
+      expect(texts.get(vals.NOTE)!.rotation, `${label} NOTE#1 rot`).toBeCloseTo(0, 5);
+      expect(texts.get(vals[NOTE2])!.rotation, `${label} NOTE#2 rot`).toBeCloseTo(0, 5);
+      expect(texts.get(vals[NOTE3])!.rotation, `${label} NOTE#3 rot`).toBeCloseTo(Math.PI / 4, 5);
+    };
+
+    // Also verify rotation update when NOTE#3 has an explicit non-zero stored override rotation (e.g. 0.2 rad).
+    const withRot: CadDocument = {
+      ...doc,
+      entities: doc.entities.map(e =>
+        e.type === 'insert' && e.blockName === 'SYM' && e.attributeOverrides
+          ? { ...e, attributeOverrides: { ...e.attributeOverrides, [NOTE3]: { ...e.attributeOverrides[NOTE3], rotation: 0.2 } } }
+          : e,
+      ),
+    };
+    const savedRot = saveBlockEditorSession(withRot, 'SYM', edited, sess.basePoint, withRot.layers, withRot.blocks, sess.fields);
+    expect(inserts(savedRot.entities, 'SYM')[0].attributeOverrides![NOTE3].rotation).toBeCloseTo(0.2 + Math.PI / 4, 5);
+    expect(inserts(savedRot.entities, 'SYM')[0].attributeOverrides!.NOTE.rotation ?? 0).toBeCloseTo(0, 5);
+
+    checkCopy(saved, inserts(saved.entities, 'SYM')[0], 100, 'model');
+    checkCopy(saved, inserts(saved.blocks.OUTER.entities, 'SYM')[0], 50, 'nested');
+
+    // DXF and DWG round-trip preserve the moved 2nd and 3rd overrides without touching the 1st.
+    for (const [fmt, rt] of [['DXF', viaDxf(saved)], ['DWG', await viaDwg(saved)]] as const) {
+      checkCopy(rt, inserts(rt.entities, 'SYM')[0], 100, fmt);
+      checkCopy(rt, inserts(rt.blocks.OUTER.entities, 'SYM')[0], 50, `${fmt}-nested`);
+    }
+  });
+
+  it('BEDIT + BSAVE: deleting the 1st duplicate field and moving the 2nd moves the 2nd override, not the 1st', async () => {
+    const NOTE2 = attributeKey('NOTE', 2);
+    const text = dxf(
+      header,
+      [
+        [0, 'SECTION'], [2, 'BLOCKS'],
+        ...block('DUP2', attdef('NOTE', 'N1', 0, 10), attdef('NOTE', 'N2', 0, 20)),
+        [0, 'ENDSEC'],
+      ],
+      [
+        [0, 'SECTION'], [2, 'ENTITIES'],
+        ...insert('DUP2', 100, 0, [attrib('NOTE', 'First', 100, 10), attrib('NOTE', 'Second', 100, 20)]),
+        [0, 'ENDSEC'],
+      ],
+    );
+    const doc = openDxf(text);
+    const sess = enterBlockEditorSession(doc, 'DUP2')!;
+    const fieldTexts = sess.editingEntities.filter((e): e is TextEntity => e.type === 'text' && sess.fields.has(e.id));
+    expect(fieldTexts).toHaveLength(2);
+
+    // Delete the 1st NOTE and move the 2nd NOTE +10 in Y.
+    const edited = sess.editingEntities
+      .filter(e => e.id !== fieldTexts[0].id)
+      .map(e => (e.id === fieldTexts[1].id && e.type === 'text' ? { ...e, position: { x: e.position.x, y: e.position.y + 10 } } : e));
+    const saved = saveBlockEditorSession(doc, 'DUP2', edited, sess.basePoint, doc.layers, doc.blocks, sess.fields);
+
+    const checkCopy = (ins: InsertEntity, label: string) => {
+      expect(ins.attributeOverrides!.NOTE.position!.y, `${label} NOTE#1 y`).toBeCloseTo(10, 5);
+      expect(ins.attributeOverrides![NOTE2].position!.y, `${label} NOTE#2 y`).toBeCloseTo(30, 5);
+    };
+    checkCopy(inserts(saved.entities, 'DUP2')[0], 'saved');
+    checkCopy(inserts(viaDxf(saved).entities, 'DUP2')[0], 'DXF');
+    checkCopy(inserts((await viaDwg(saved)).entities, 'DUP2')[0], 'DWG');
+
+    // removeAttributeDefFromBlock by key removes only the 2nd NOTE, leaving the 1st intact.
+    const removedSecond = syncBlockAttributes(removeAttributeDefFromBlock(doc, 'DUP2', NOTE2), 'DUP2', [NOTE2]);
+    expect(removedSecond.blocks.DUP2.attDefs).toHaveLength(1);
+    expect(removedSecond.blocks.DUP2.attDefs![0].position.y).toBeCloseTo(10, 5);
+    expect(inserts(removedSecond.entities, 'DUP2')[0].attributes).toEqual({ NOTE: 'First' });
   });
 });
 

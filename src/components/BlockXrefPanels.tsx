@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  attributeDefKeys,
   BlockAttributeDef,
   BlockDefinition,
   entityBBox,
@@ -669,8 +670,8 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
           </label>
           <div style={{ margin: '6px 0' }}>
             {blk && (blk.attDefs ?? []).length === 0 && <p className="prop-hint" style={{ margin: 0 }}>{tr("No fields on this block yet.")}</p>}
-            {(blk?.attDefs ?? []).map((ad) => (
-              <div key={ad.tag} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+            {attributeDefKeys(blk?.attDefs).map(({ key, def: ad }) => (
+              <div key={key} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
                 <span>
                   <code>{ad.tag}</code> {tr("default \"")}{ad.defaultValue}{tr("\" · height")} {Number(ad.height.toFixed(3))}
                   {ad.align && ad.align !== 'left' ? ` · ${ad.align}` : ''}
@@ -683,7 +684,7 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
                   aria-label={`Remove field ${ad.tag}`}
                   title={`Remove field ${ad.tag} from every "${blkName}" copy`}
                   onClick={() => {
-                    onCommitDoc((d) => syncBlockAttributes(removeAttributeDefFromBlock(d, blkName, ad.tag), blkName, [ad.tag]), true);
+                    onCommitDoc((d) => syncBlockAttributes(removeAttributeDefFromBlock(d, blkName, key), blkName, [key]), true);
                     onLog([`ATTDEF: Removed field "${ad.tag}" from "${blkName}".`]);
                   }}
                 >
