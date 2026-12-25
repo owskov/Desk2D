@@ -1738,6 +1738,7 @@ body {
 .cli-history {
   height: 54px;
   overflow-y: auto;
+  overflow-anchor: none;
   border-top: 4px solid transparent;
   padding: 0 10px;
   font-family: var(--font-mono);
@@ -1823,6 +1824,7 @@ body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overflow-anchor: none;
   padding: 8px 12px;
   font-family: var(--font-mono);
   font-size: 11.5px;
