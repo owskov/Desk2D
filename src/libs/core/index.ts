@@ -1,4 +1,5 @@
 export * from './types';
+export * from './dimDecimalSeparator';
 export * from './colors';
 export * from './linetypeScale';
 export * from './linetypePatterns';
@@ -27,6 +28,7 @@ export * from './doubleClickEdit';
 export * from './findBlocks';
 export * from './tableNames';
 export * from './xrefLayers';
+export * from './xrefLayerTable';
 export * from './isoFasteners';
 export * from './symbolLibrary';
 export * from './precisionOps';
@@ -71,3 +73,4 @@ export * from './usageAnalytics';
 export * from './fileDownload';
 export * from './desktopAppNudge';
 export * from './resultFeedback';
+export * from './viewportSheetCheck';

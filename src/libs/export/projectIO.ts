@@ -313,6 +313,18 @@ function isValidClipPolygon(poly: unknown): boolean {
   return isValidPointArray(poly) && (poly as unknown[]).length >= 3;
 }
 
+/** A block clip as the file had it (blok-beskaering-01): boundary points and the two 3×4 matrices. */
+function isValidClipFilter(f: unknown): boolean {
+  if (!isPlainObject(f)) return false;
+  const rows = (m: unknown) => Array.isArray(m) && m.length === 12 && m.every(isFiniteNum);
+  return isValidPointArray(f.points) && (f.points as unknown[]).length >= 2 && rows(f.inverse) && rows(f.transform) &&
+    (f.origin === undefined || (isPlainObject(f.origin) && isFiniteNum(f.origin.x) && isFiniteNum(f.origin.y))) &&
+    (f.normal === undefined || (isPlainObject(f.normal) && isFiniteNum(f.normal.x) && isFiniteNum(f.normal.y) && isFiniteNum(f.normal.z))) &&
+    (f.off === undefined || typeof f.off === 'boolean') &&
+    (f.front === undefined || isFiniteNum(f.front)) && (f.back === undefined || isFiniteNum(f.back)) &&
+    (f.inverted === undefined || isValidPointArray(f.inverted));
+}
+
 function isValidViewportRecord(vp: unknown): boolean {
   if (!isPlainObject(vp)) return false;
   if (
@@ -346,6 +358,7 @@ function isValidLayerOverrideMap(ov: unknown): boolean {
     if (v.color !== undefined && !isValidColorString(v.color)) return false;
     if (v.lineweight !== undefined && (!isFiniteNum(v.lineweight) || v.lineweight < -1)) return false;
     if (v.visible !== undefined && typeof v.visible !== 'boolean') return false;
+    if (v.frozen !== undefined && typeof v.frozen !== 'boolean') return false;
   }
   return true;
 }
@@ -386,6 +399,8 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
     return false;
   }
   if (e.clipPolygon !== undefined && !isValidClipPolygon(e.clipPolygon)) return false;
+  if (e.clipFilter !== undefined && !isValidClipFilter(e.clipFilter)) return false;
+  if (e.clipUnreadable !== undefined && typeof e.clipUnreadable !== 'boolean') return false;
   if (
     e.filletMemory !== undefined &&
     (!isPlainObject(e.filletMemory) ||
@@ -854,6 +869,7 @@ function isValidDimStyleFields(ds: unknown, requireAll: boolean): boolean {
   if (ds.roundOff !== undefined && (!isFiniteNum(ds.roundOff) || ds.roundOff < 0)) return false;
   if (ds.unitFormat !== undefined && (typeof ds.unitFormat !== 'number' || !Number.isInteger(ds.unitFormat) || ds.unitFormat < 1 || ds.unitFormat > 6)) return false;
   if (ds.zeroSuppression !== undefined && (typeof ds.zeroSuppression !== 'number' || !Number.isInteger(ds.zeroSuppression) || ds.zeroSuppression < 0 || ds.zeroSuppression > 31)) return false;
+  if (ds.decimalSeparator !== undefined && ds.decimalSeparator !== '.' && ds.decimalSeparator !== ',') return false;
   // Where a moved or narrow value goes (maal-tekst-udenfor-01)
   if (ds.textMove !== undefined && ds.textMove !== 0 && ds.textMove !== 1 && ds.textMove !== 2) return false;
   if (ds.fit !== undefined && ds.fit !== 0 && ds.fit !== 1 && ds.fit !== 2 && ds.fit !== 3) return false;

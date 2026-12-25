@@ -1043,8 +1043,8 @@ function danishListLine(line: string): string {
   if (m) return `    Ved (${m[1]})  Højde=${m[2]}  ${m[3]}`;
   m = /^Block="(.*)" {2}At \(([^)]+)\) {2}Scale=\(([^)]+)\) {2}Rot=(\S+)$/.exec(row);
   if (m) return `    Blok="${m[1]}"  Ved (${m[2]})  Skala=(${m[3]})  Rotation=${m[4]}`;
-  m = /^DimType=(\S+) {2}Measured=(\S+)( {2}Override=".*")?$/.exec(row);
-  if (m) return `    Måltype=${m[1]}  Målt=${m[2]}${m[3] ? m[3].replace('  Override=', '  Erstatningstekst=') : ''}`;
+  m = /^DimType=(\S+) {2}Measured=(\S+)(?: {2}Text=(".*?"))?( {2}Override=".*")?$/.exec(row);
+  if (m) return `    Måltype=${m[1]}  Målt=${m[2]}${m[3] ? `  Måltekst=${m[3]}` : ''}${m[4] ? m[4].replace('  Override=', '  Erstatningstekst=') : ''}`;
   m = /^Area=(\S+)$/.exec(row);
   if (m) return `    Areal=${m[1]}`;
   return line;
@@ -1157,6 +1157,13 @@ export function danishHistoryLine(line: string): string {
   const onOff = /^Invalid input (".*") for (\w+) \(use ON or OFF\)\.$/.exec(line);
   if (onOff) return `Ugyldigt input ${onOff[1]} til ${onOff[2]} (brug ON eller OFF).`;
   if (line === LIST_REPORT_HEADER || line.startsWith('  ')) return danishListLine(line);
+  // Dim Styles panel results (Wave1ToolPanels.tsx); the style name stays as written.
+  const dimSaved = /^DIMSTYLE: Saved & activated "(.*)"\.$/.exec(line);
+  if (dimSaved) return `DIMSTYLE: Gemte og aktiverede "${dimSaved[1]}".`;
+  const dimApplied = /^DIMSTYLE: Applied "(.*)" to (\d+) existing dimension\(s\)\.$/.exec(line);
+  if (dimApplied) return `DIMSTYLE: Anvendte "${dimApplied[1]}" på ${dimApplied[2]} eksisterende mål.`;
+  const dimActive = /^DIMSTYLE: Active dimension style set to "(.*)"\.$/.exec(line);
+  if (dimActive) return `DIMSTYLE: Aktuel målstil er nu "${dimActive[1]}".`;
   // Same wording as the "N objekter valgt — klik på flere" prompt above.
   const picked = /^(\w+): (\d+) object\(s\) selected\.$/.exec(line);
   if (picked) return `${picked[1]}: ${objects(picked[2])} valgt.`;
@@ -1291,7 +1298,11 @@ export function danishHistoryLine(line: string): string {
   if (line.startsWith('POLYGON ')) return line
     .replace(/^POLYGON created \((\d+) sides, R=(.+)\)\.$/, 'POLYGON oprettet ($1 sider, R=$2).')
     .replace(/^POLYGON \(Edge\) created \((\d+) sides, edge=(.+)\)\.$/, 'POLYGON oprettet ($1 sider, kantlængde $2).');
-  if (line.startsWith('OFFSET: ')) return line.replace(/^OFFSET: Created offset copy at distance (.+)\.$/, 'OFFSET: Parallel kopi oprettet med afstanden $1.');
+  if (line.startsWith('OFFSET: ')) return line
+    .replace(/^OFFSET: Created offset copy at distance (.+)\.$/, 'OFFSET: Parallel kopi oprettet med afstanden $1.')
+    .replace(/^OFFSET: Created (\d+) offset parts at distance (.+)\.$/, 'OFFSET: $1 parallelle dele oprettet med afstanden $2.')
+    .replace(/^OFFSET: Source shape crosses itself — offset skipped\.$/, 'OFFSET: Kildeformen krydser sig selv — forskydning sprunget over.')
+    .replace(/^OFFSET: No room left at this distance\.$/, 'OFFSET: Ingen plads tilbage ved denne afstand.');
   if (line.startsWith('NEW: ')) return line.replace(/^NEW: Opened blank (\w+) drawing (".+" \([^)]+\))\.$/, 'Åbnede en tom $1-tegning $2.');
   if (line.startsWith('DIM')) return line.replace(/^(DIMLINEAR|DIMALIGNED) created( \(associative\))?\.$/,
     (_, name, linked) => name + (linked ? ' oprettet (associativt).' : ' oprettet.'));

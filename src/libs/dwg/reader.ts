@@ -66,9 +66,11 @@ import {
   DimStyle,
   DrawingSettings,
   dxfTrueColorToHex,
+  dimDecimalSeparatorFromFile,
   EntityColor,
   hexToClosestAci,
   InsertEntity,
+  keepStyleDecimalSeparator,
   Layer,
   LayoutConfig,
   LinetypeName,
@@ -88,6 +90,7 @@ import { parseWireNetXdata, restoreWireNets, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDAT
 import { getTableRecord, putTableRecord, resolveTableNameCase } from '@core/tableNames';
 import { emptyOpenReplacements, noteHatchPattern, noteLinetype, noteSolidFill, type OpenReplacements } from '@core/openReplacements';
 import { applyFileObjects } from '@core/fileObjects';
+import { applyFileClipFilters, fileClipFilters, hasBlockClipReadNote, type FileSpatialFilter } from '@core/blockClip';
 import { imageFromFileRecord, PENDING_IMAGE_DEF, resolveImageFiles } from '@core/imageExchange';
 import { applyFileDimensionAssociations, type FileDimAssoc, type FileDimAssocRef } from '@core/dimensionAssociation';
 import { fileDimLayer } from '@core/dimLayerFile';
@@ -2528,6 +2531,9 @@ function convertDwgDatabase(
     if (Number.isFinite(rawDs.DIMRND) && rawDs.DIMRND >= 0) ds.roundOff = rawDs.DIMRND;
     if (Number.isFinite(rawDs.DIMLUNIT) && rawDs.DIMLUNIT >= 1 && rawDs.DIMLUNIT <= 6) ds.unitFormat = rawDs.DIMLUNIT;
     if (Number.isFinite(rawDs.DIMZIN) && rawDs.DIMZIN >= 0) ds.zeroSuppression = rawDs.DIMZIN;
+    const dsSep = dimDecimalSeparatorFromFile(rawDs.DIMDSEP);
+    // '.' is the default and is kept as no value of its own, as Desk2D writes it.
+    if (dsSep === ',') ds.decimalSeparator = ',';
     if (rawDs.DIMTSZ > 0) ds.tickStyle = 'archtick';
     const blkName = String(rawDs.DIMBLK ?? '').toUpperCase();
     if (blkName.includes('DOT')) ds.tickStyle = 'dot';
@@ -2603,6 +2609,11 @@ function convertDwgDatabase(
     if (hdr?.DIMALTF > 0) doc.dimStyle.altScale = hdr.DIMALTF;
   }
   if (!doc.dimStyle.name) doc.dimStyle.name = 'ISO-25';
+  // DIMDSEP: the header value is the current setting for new dimensions, also when the style says otherwise.
+  const headerDimSep = dimDecimalSeparatorFromFile(hdr?.DIMDSEP);
+  const activeRecordSep = matchedTableStyle ? matchedTableStyle.decimalSeparator : headerDimSep;
+  if (headerDimSep === ',') doc.dimStyle.decimalSeparator = ',';
+  else if (headerDimSep === '.') delete doc.dimStyle.decimalSeparator;
   putTableRecord(dimStylesMap, doc.dimStyle);
   doc.dimStyles = Array.from(dimStylesMap.values());
 
@@ -3113,6 +3124,7 @@ function convertDwgDatabase(
   doc.layers = Array.from(layerMap.values());
   doc.blocks = blocks;
   doc.entities = entities;
+  keepStyleDecimalSeparator(doc, doc.dimStyle.name, activeRecordSep, headerDimSep);
   // An older Desk2D stored its own line spacing in MTEXT; today's registers DESK2D_TEXTCAP and stores the AutoCAD factor.
   if (writtenByDesk2d && !appNames.includes(DESK2D_TEXT_CAP_APPID)) {
     restoreLegacyDesk2dMTextSpacing([
@@ -3128,6 +3140,8 @@ function convertDwgDatabase(
   if (currentHit) doc.currentLayer = currentHit.name;
   restoreDesk2dDynamicInserts(doc);
   applyDwgGroupsAndLayerStates(doc, db, sourceHandle, layerHandleToName);
+  // blok-beskaering-01: XCLIP of a block or XREF, before the XREFs Desk2D wrote are made XREFs again.
+  applyDwgBlockClips(doc, db, allBlockRecs, sourceHandle);
   // After the groups: an XREF keeps the group of the INSERT it was written as.
   restoreXrefsFromBlocks(doc, (ins) => desk2dXrefMeta.get(ins), decodeDxfSymbolName, XREF_LAYER_SEPARATOR);
   // A sheet with its own title block never gets Desk2D's printed on top of it.
@@ -3157,6 +3171,55 @@ function dwgObjectsByHandle(doc: CadDocument, sourceHandle: WeakMap<CadEntity, s
     }
   }
   return byHandle;
+}
+
+/**
+ * blok-beskaering-01: the clip (SPATIAL_FILTER) of each clipped INSERT, found through its ACAD_FILTER dictionaries, as
+ * from DXF. What reading could not show or read is counted for the note on opening (`replaced.blockClips`).
+ */
+function applyDwgBlockClips(doc: CadDocument, db: DwgDatabase, blockRecs: readonly DwgBlockRecordTableEntry[],
+  sourceHandle: WeakMap<CadEntity, string>): void {
+  const objects = ((db as { objects?: Record<string, unknown> }).objects ?? {}) as Record<string, unknown[] | undefined>;
+  const insertXdicts = new Map<string, string>();
+  const noteInsert = (ent: unknown) => {
+    const e = ent as { type?: unknown; handle?: unknown; ownerDictionaryHardId?: unknown } | null;
+    if (e?.type === 'INSERT' && e.ownerDictionaryHardId !== undefined && e.ownerDictionaryHardId !== false && e.ownerDictionaryHardId !== 0) {
+      insertXdicts.set(dwgHandleText(e.handle), dwgHandleText(e.ownerDictionaryHardId));
+    }
+  };
+  for (const e of (db.entities ?? []) as unknown[]) noteInsert(e);
+  for (const br of blockRecs) for (const e of ((br as { entities?: unknown[] }).entities ?? [])) noteInsert(e);
+  const raw = (objects.SPATIAL_FILTER ?? []) as Array<Record<string, unknown>>;
+  if (!raw.length && !insertXdicts.size) return;
+  const num = (v: unknown) => (typeof v === 'number' ? v : typeof v === 'bigint' ? Number(v) : NaN);
+  const p3 = (v: unknown) => {
+    const p = v as { x?: unknown; y?: unknown; z?: unknown } | null;
+    return { x: num(p?.x), y: num(p?.y), z: num(p?.z ?? 0) };
+  };
+  const filters: FileSpatialFilter[] = raw.map((f) => ({
+    handle: dwgHandleText(f.handle),
+    owner: dwgHandleText(f.ownerHandle),
+    points: ((f.vertices ?? []) as unknown[]).map((v) => { const p = p3(v); return { x: p.x, y: p.y }; }),
+    inverse: ((f.invertBlockMatrix ?? []) as unknown[]).map(num),
+    transform: ((f.matrix ?? []) as unknown[]).map(num),
+    origin: p3(f.origin),
+    normal: p3(f.extrusionDirection ?? { x: 0, y: 0, z: 1 }),
+    shown: f.clipBoundaryVisible !== false,
+    ...(f.frontClippingPlaneFlag ? { front: num(f.frontClippingPlaneDistance) } : {}),
+    ...(f.backClippingPlaneFlag ? { back: num(f.backClippingPlaneDistance) } : {}),
+  }));
+  const dicts = new Map<string, { owner: string; entries: Array<[string, string]> }>();
+  for (const d of (objects.DICTIONARY ?? []) as Array<{ handle?: unknown; ownerHandle?: unknown; entries?: Record<string, unknown> }>) {
+    dicts.set(dwgHandleText(d.handle), { owner: dwgHandleText(d.ownerHandle),
+      entries: Object.entries(d.entries ?? {}).map(([k, v]) => [decodeDxfSymbolName(k), dwgHandleText(v)]) });
+  }
+  const xrecords = new Map<string, { owner: string; data: Array<{ code: number; value: unknown }> }>();
+  for (const x of (objects.XRECORD ?? []) as Array<{ handle?: unknown; ownerHandle?: unknown; data?: Array<{ code?: unknown; value?: unknown }> }>) {
+    const data = (x.data ?? []).map((p) => ({ code: Number(p.code), value: p.value }));
+    if (data.some((d) => d.code === 102)) xrecords.set(dwgHandleText(x.handle), { owner: dwgHandleText(x.ownerHandle), data });
+  }
+  const note = applyFileClipFilters(doc, fileClipFilters({ filters, dicts, xrecords, insertXdicts }), (e) => sourceHandle.get(e));
+  if (hasBlockClipReadNote(note) && dwgReplaced) dwgReplaced.blockClips = note;
 }
 
 /** A handle as upper-case hex without leading zeros (LibreDWG gives strings, numbers or bigints). */

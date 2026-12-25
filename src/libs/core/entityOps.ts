@@ -126,6 +126,7 @@ import {
   XLineEntity,
   XrefEntity,
 } from './types';
+import { withDimDecimalSeparator, type DimDecimalSeparator } from './dimDecimalSeparator';
 import { getLayer, getLayerExactMap, isEntityLocked, isEntityVisible, layerColorAci, resolveEntityLinetype } from './colors';
 import { layoutToleranceCell, parseToleranceCellTokens } from './gdtFrameText';
 import { xrefChildDoc } from './xrefLayers';
@@ -2378,7 +2379,10 @@ function formatNumberWithDimStyle(val: number, ds: CadDocument['dimStyle'], prec
   if ((zin & 4) !== 0) {
     s = s.replace(/^(-?)0\./, '$1.');
   }
-  return s;
+  // DIMDSEP applies to decimal units only (AutoCAD keeps a period in Scientific and Engineering units).
+  // Windows Desktop (6) follows the Windows number format in AutoCAD, which Desk2D cannot see; the drawing's DIMDSEP
+  // is the closest match (a comma drawing comes from a comma Windows).
+  return unitFmt === 2 || unitFmt === 6 ? withDimDecimalSeparator(s, ds.decimalSeparator) : s;
 }
 
 function preservesTolerance(value: number, precision: number): boolean {
@@ -2395,10 +2399,10 @@ function dimensionTolerancePrecision(precision: number, values: readonly number[
   return precision;
 }
 
-function formatDimensionTolerances(precision: number, values: readonly number[]): string[] {
+function formatDimensionTolerances(precision: number, values: readonly number[], sep?: DimDecimalSeparator): string[] {
   const digits = dimensionTolerancePrecision(precision, values);
   return values.map((value) =>
-    preservesTolerance(value, digits) ? value.toFixed(digits) : value.toExponential());
+    withDimDecimalSeparator(preservesTolerance(value, digits) ? value.toFixed(digits) : value.toExponential(), sep));
 }
 
 function formatDimMeasurement(val: number, ds: CadDocument['dimStyle'], prefix = ''): string {
@@ -2409,14 +2413,16 @@ function formatDimMeasurement(val: number, ds: CadDocument['dimStyle'], prefix =
     scaled = Math.round(scaled / ds.roundOff) * ds.roundOff;
   }
   const suffix = ds.unitSuffix ? ` ${ds.unitSuffix}` : '';
+  // Tolerances follow the value's unit format; alternate units are always decimal.
+  const sep = (ds.unitFormat ?? 2) === 2 || ds.unitFormat === 6 ? ds.decimalSeparator : undefined;
   let main = `${prefix}${formatNumberWithDimStyle(scaled, ds, prec)}${suffix}`;
   const upper = Math.abs(ds.toleranceUpper ?? 0);
   const lower = Math.abs(ds.toleranceLower ?? 0);
   if (ds.toleranceMode === 'symmetrical' && ds.toleranceUpper != null) {
-    const [bound] = formatDimensionTolerances(prec, [upper]);
+    const [bound] = formatDimensionTolerances(prec, [upper], sep);
     main += ` ±${bound}`;
   } else if (ds.toleranceMode === 'deviation' && (ds.toleranceUpper != null || ds.toleranceLower != null)) {
-    const [u, l] = formatDimensionTolerances(prec, [upper, lower]);
+    const [u, l] = formatDimensionTolerances(prec, [upper, lower], sep);
     main += ` +${u}/-${l}`;
   } else if (ds.toleranceMode === 'limits' && (ds.toleranceUpper != null || ds.toleranceLower != null)) {
     const toleranceDigits = dimensionTolerancePrecision(prec, [upper, lower]);
@@ -2424,14 +2430,14 @@ function formatDimMeasurement(val: number, ds: CadDocument['dimStyle'], prefix =
     // Both limits use the same rounded measurement to preserve the width of the tolerance interval.
     const nominal = Number(scaled.toFixed(nominalDigits));
     const digits = preservesTolerance(nominal, toleranceDigits) ? toleranceDigits : nominalDigits;
-    const hi = (nominal + upper).toFixed(digits);
-    const lo = (nominal - lower).toFixed(digits);
+    const hi = withDimDecimalSeparator((nominal + upper).toFixed(digits), sep);
+    const lo = withDimDecimalSeparator((nominal - lower).toFixed(digits), sep);
     main = `${prefix}${hi}/${lo}${suffix}`;
   }
   if (ds.altUnits) {
     const factor = ds.altScale || (1 / 25.4);
     const altSuffix = ds.altSuffix ? ` ${ds.altSuffix}` : ' in';
-    main += ` [${(scaled * factor).toFixed(Math.max(prec, 2))}${altSuffix}]`;
+    main += ` [${withDimDecimalSeparator((scaled * factor).toFixed(Math.max(prec, 2)), ds.decimalSeparator)}${altSuffix}]`;
   }
   return main;
 }
@@ -2719,7 +2725,8 @@ export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument,
     const radius = Math.max(1e-3, rawR);
     const midA = startAngle + sweep * 0.5;
     const deg = sweep * RAD2DEG;
-    const label = resolveDimLabel(dim.textOverride, `${deg.toFixed(Math.min(ds.precision, 2))}°`);
+    // Decimal degrees (Desk2D writes DIMAUNIT 0), so DIMDSEP applies as in AutoCAD.
+    const label = resolveDimLabel(dim.textOverride, `${withDimDecimalSeparator(deg.toFixed(Math.min(ds.precision, 2)), ds.decimalSeparator)}°`);
     const moved = movedArcDimensionText(dim, ds, sc, label, polarPoint(dim.p1, radius, midA), 0.7);
     return {
       value: deg,
@@ -3307,7 +3314,7 @@ export function constructionLineDistance(entity: CadEntity, p: Point2D, doc: Cad
  */
 export function entityExtentsBBox(entity: CadEntity, doc: CadDocument, skipSceneIndex = false, ignoreLayerVis = false): BBox {
   if (entity.type === 'xline' || entity.type === 'ray') return emptyBBox();
-  if (entity.type === 'insert') return insertContentsBBox(entity, doc, 0, skipSceneIndex);
+  if (entity.type === 'insert') return insertContentsBBox(entity, doc, 0, skipSceneIndex, ignoreLayerVis);
   if (entity.type === 'xref') return xrefContentsBBox(entity, doc, 0, ignoreLayerVis);
   return entityBBox(entity, doc, 0, skipSceneIndex, false, ignoreLayerVis);
 }
@@ -3404,7 +3411,7 @@ function collectXrefs(e: CadEntity, doc: CadDocument, out: XrefEntity[], seenBlo
   } else if (e.type === 'insert') {
     if (seenBlocks.has(e.blockName)) return;
     seenBlocks.add(e.blockName);
-    const ents = doc.blocks[e.blockName]?.entities;
+    const ents = blockOf(doc, e.blockName)?.entities;
     if (!ents) return;
     for (let i = 0; i < ents.length; i++) {
       const c = ents[i];
@@ -3413,7 +3420,7 @@ function collectXrefs(e: CadEntity, doc: CadDocument, out: XrefEntity[], seenBlo
   }
 }
 
-/** True when an XREF's own layer table or its layer overrides turn a layer off or freeze it. */
+/** True when an XREF's own layer table or its layer overrides (the host's x|A settings) turn a layer off or freeze it. */
 function xrefHasHiddenLayer(x: XrefEntity): boolean {
   const own = x.layers;
   if (own) {
@@ -3421,7 +3428,7 @@ function xrefHasHiddenLayer(x: XrefEntity): boolean {
   }
   const ov = x.layerOverrides;
   if (ov) {
-    for (const k in ov) if (Object.prototype.hasOwnProperty.call(ov, k) && ov[k]?.visible === false) return true;
+    for (const k in ov) if (Object.prototype.hasOwnProperty.call(ov, k) && (ov[k]?.visible === false || ov[k]?.frozen === true)) return true;
   }
   return false;
 }
@@ -3448,7 +3455,9 @@ function hiddenXrefLayerSignature(xrefs: readonly XrefEntity[]): string {
     const ov = x.layerOverrides;
     if (ov) {
       for (const k in ov) {
-        if (Object.prototype.hasOwnProperty.call(ov, k) && ov[k]?.visible === false) sig += `${k.length}:${k}:v;`;
+        if (Object.prototype.hasOwnProperty.call(ov, k) && (ov[k]?.visible === false || ov[k]?.frozen === true)) {
+          sig += `${k.length}:${k}:${ov[k]?.frozen === true ? 'F' : 'v'};`;
+        }
       }
     }
     sig += ']';
@@ -3506,10 +3515,10 @@ function compiledInsertVisibleConstructionStarts(compiled: CompiledInsert, doc: 
   return starts;
 }
 
-function insertContentsBBox(entity: InsertEntity, doc: CadDocument, depth: number, skipSceneIndex: boolean): BBox {
+function insertContentsBBox(entity: InsertEntity, doc: CadDocument, depth: number, skipSceneIndex: boolean, ignoreLayerVis = false): BBox {
   if (!skipSceneIndex && depth === 0 && isLargeDocumentForIndex(doc)) {
     const compiled = getDocumentSceneIndex(doc).compiledInserts.get(entity.id);
-    if (compiled) return compiledInsertExtents(compiled, doc);
+    if (compiled) return ignoreLayerVis ? compiled.bbox : compiledInsertExtents(compiled, doc);
   }
   let children = resolveInsertEntities(entity, doc);
   if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
@@ -3518,8 +3527,10 @@ function insertContentsBBox(entity: InsertEntity, doc: CadDocument, depth: numbe
   if (children.length === 0) return bboxFromPoints([entity.position]);
   let bb = emptyBBox();
   for (const c of children) {
-    if (c.type === 'xline' || c.type === 'ray' || !isEntityVisible(c, doc)) continue;
-    bb = bboxUnion(bb, entityBBox(c, doc, depth + 1, true));
+    if (c.type === 'xline' || c.type === 'ray') continue;
+    if (ignoreLayerVis ? c.visible === false : !isEntityVisible(c, doc)) continue;
+    const eb = entityBBox(c, doc, depth + 1, true, false, ignoreLayerVis);
+    if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
   }
   return bb;
 }
@@ -3539,7 +3550,7 @@ function xrefContentsBBox(entity: XrefEntity, doc: CadDocument, depth: number, i
   for (const child of entity.entities) {
     if (child.type === 'xline' || child.type === 'ray') continue;
     if (ignoreLayerVis ? child.visible === false : !isEntityVisible(child, xdoc)) continue;
-    const eb = entityBBox(transformEntityByMatrix(child, m), xdoc, depth + 1, false, false, ignoreLayerVis);
+    const eb = entityBBox(transformEntityByMatrix(child, m), xdoc, depth + 1, true, false, ignoreLayerVis);
     if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
   }
   return isBBoxValid(bb) ? bb : emptyBBox();
@@ -4064,7 +4075,7 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       if (!skipSceneIndex && depth === 0 && isLargeDocumentForIndex(doc)) {
         const compiled = getDocumentSceneIndex(doc).compiledInserts.get(entity.id);
         if (compiled) {
-          if (!hasHiddenOrFrozenLayer(doc) && !anyXrefHasHiddenLayer(compiled.xrefs)) {
+          if (ignoreLayerVis || (!hasHiddenOrFrozenLayer(doc) && !anyXrefHasHiddenLayer(compiled.xrefs))) {
             return isBBoxValid(compiled.bbox) || !isBBoxValid(compiled.constructionStarts) ? compiled.bbox : compiled.constructionStarts;
           }
           const visBb = compiledInsertVisibleBBox(compiled, doc);
@@ -4076,7 +4087,7 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
           return visBb;
         }
       }
-      const bb = insertContentsBBox(entity, doc, depth, true);
+      const bb = insertContentsBBox(entity, doc, depth, true, ignoreLayerVis);
       return depth === 0 ? withConstructionStarts(bb, entity, doc) : bb;
     }
   }
@@ -4857,10 +4868,11 @@ function xrefFrameCorners(entity: XrefEntity, doc: CadDocument, depth = 0): Poin
   }
   if (entity.entities.length === 0) return [];
   const m = matBlockTransform(entity.position, entity.rotation, entity.scaleX, entity.scaleY, { x: 0, y: 0 });
+  const xdoc = xrefChildDoc(doc, entity);
   let lbb = emptyBBox();
   for (const ch of entity.entities) {
     if (ch.type === 'xline' || ch.type === 'ray') continue;
-    const cb = entityBBox(ch, doc, depth + 1);
+    const cb = entityBBox(ch, xdoc, depth + 1, true, false, true);
     if (isBBoxValid(cb)) lbb = bboxUnion(lbb, cb);
   }
   if (!isBBoxValid(lbb)) return [];
@@ -9582,7 +9594,7 @@ export function formatEntityListReport(entity: CadEntity, doc: CadDocument): str
     lines.push(`    Block="${entity.blockName}"  At (${entity.position.x.toFixed(p)}, ${entity.position.y.toFixed(p)})  Scale=(${entity.scaleX}, ${entity.scaleY})  Rot=${(entity.rotation * RAD2DEG).toFixed(1)}°`);
   } else if (entity.type === 'dimension') {
     lines.push(
-      `    DimType=${entity.dimType}  Measured=${m.length?.toFixed(p)}${entity.textOverride ? `  Override="${entity.textOverride}"` : ''}`,
+      `    DimType=${entity.dimType}  Measured=${m.length?.toFixed(p)}  Text="${computeDimensionGeometry(entity, doc).label}"${entity.textOverride ? `  Override="${entity.textOverride}"` : ''}`,
     );
   } else if (m.area !== undefined) {
     lines.push(`    Area=${m.area.toFixed(p)}`);

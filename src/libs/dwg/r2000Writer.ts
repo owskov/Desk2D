@@ -53,6 +53,7 @@ import {
   computeDimensionTicks,
   createDefaultDimStyle,
   DimensionEntity,
+  dimDecimalSeparatorCode,
   DimStyle,
   documentBBox,
   effectiveLinearRotation,
@@ -93,6 +94,8 @@ import { XREF_LAYER_SEPARATOR, XREF_UNSAFE_NAME, xrefCopyKey, xrefFileForFile, x
 import { planArrayExchange } from '@core/arrayExchange';
 import { DIM_LAYER_VARIABLE, dimLayerToWrite, VARIABLE_DICTIONARY } from '@core/dimLayerFile';
 import { withoutPdfUnderlays } from '@core/pdfUnderlayExchange';
+import { clipFilterToWrite } from '@core/blockClip';
+import type { InsertClipFilter } from '@core/types';
 import { withoutImages } from '@core/imageExchange';
 
 export interface WriteDwgR2000Options {
@@ -452,6 +455,10 @@ const CLASS_LAYOUT = 502;
 const CLASS_DIMASSOC = 503;
 /** Only listed when the drawing sets DIMLAYER (maal-paa-valgt-lag-01). */
 const CLASS_DICTIONARYVAR = 504;
+/** Only listed when the drawing has a clipped block copy (blok-beskaering-01); the classes before it are listed too. */
+const CLASS_SPATIAL_FILTER = 505;
+/** XRECORD has a fixed object type in R13–R2000. */
+const T_XRECORD = 79;
 
 const R2000_CLASSES: ReadonlyArray<{ num: number; cpp: string; dxf: string }> = [
   { num: CLASS_DICTIONARYWDFLT, cpp: 'AcDbDictionaryWithDefault', dxf: 'ACDBDICTIONARYWDFLT' },
@@ -633,7 +640,7 @@ type PrimBody =
   | { k: 'mtext'; p: Point2D; h: number; w: number; rot: number; text: string; spacing: number; style: number; lines: number }
   | { k: 'ellipse'; c: Point2D; major: Point2D; ratio: number; s: number; e: number }
   | { k: 'solid'; c1: Point2D; c2: Point2D; c3: Point2D; c4: Point2D }
-  | { k: 'insert'; block: number; p: Point2D; sx: number; sy: number; rot: number; attribs: AttribSpec[]; eed?: EedBlock[] }
+  | { k: 'insert'; block: number; p: Point2D; sx: number; sy: number; rot: number; attribs: AttribSpec[]; eed?: EedBlock[]; clip?: InsertClipFilter }
   | { k: 'attdef'; t: TextSpec; tag: string; prompt: string; flags: number }
   /** A GD&T feature control frame (TOLERANCE): its text, direction and dimension style; the frame is drawn by the reader. */
   | { k: 'tolerance'; p: Point2D; dir: Point2D; text: string; dimstyle: number }
@@ -1060,6 +1067,8 @@ class R2000Builder {
   private readonly dimAssocLinks = new Map<number, { reactors: number[]; xdic: number }>();
   private pendingDimAssoc: { reactors: number[]; xdic: number } | undefined;
   private dimAssocUsed = false;
+  /** A clipped block copy was written with its SPATIAL_FILTER (blok-beskaering-01). */
+  private clipFilterUsed = false;
   private dictVarUsed = false;
   dimensionLinksLost = 0;
   /** Associative arrays kept as Desk2D XDATA on their objects, and those written as separate objects (dwg-moenster-advarsel-01). */
@@ -1113,6 +1122,7 @@ class R2000Builder {
     }
     this.writeGroups();
     this.writeDimAssocs();
+    this.writeClipFilters(all);
     for (const b of all) this.writeBlock(b);
 
     return this.assembleFile();
@@ -2032,7 +2042,11 @@ class R2000Builder {
     const hasClip = Boolean(e.clipPolygon && e.clipPolygon.length >= 3);
     const hasVisibilityParam = Boolean(block?.dynamicParams?.some((p) => p.kind === 'visibility'));
     const cyclic = inBlock !== null && this.reaches(e.blockName, inBlock);
-    if (target && block && !hasClip && !cyclic) {
+    // blok-beskaering-01: a plain copy keeps its clip (SPATIAL_FILTER), as other programs write XCLIP. A stretched or
+    // visibility-state copy is an anonymous block of its own: its clip is written as the visible part, as before.
+    const plain = !hasVisibilityParam && this.isTrivialDynamic(e);
+    const clip = target && block && !cyclic && plain ? clipFilterToWrite(e, doc) : undefined;
+    if (target && block && (!hasClip || clip) && !cyclic) {
       const dv = e.dynamicValues ?? {};
       const insertPrim = (blockHeader: number, eed?: EedBlock[]): Prim => ({
         k: 'insert',
@@ -2045,15 +2059,15 @@ class R2000Builder {
         attribs: this.attribsFor(e, block),
         ...(eed ? { eed } : {}),
       });
-      if (!hasVisibilityParam && this.isTrivialDynamic(e)) {
-        out.push(insertPrim(target.header));
+      if (plain) {
+        out.push(clip ? { ...insertPrim(target.header), clip } as Prim : insertPrim(target.header));
         return;
       }
       // Stretched / visibility-state copy: the resolved shape goes into an anonymous `*U` block (how
       // AutoCAD stores dynamic-block instances), so every CAD program shows the right geometry, and the
       // INSERT carries DESK2D XDATA naming the original block + dynamic values, so Desk2D restores an
       // editable copy (same block, field values and grips) when the file is opened again.
-      const anon = this.anonBlockFor(e, block, depth);
+      const anon = hasClip ? undefined : this.anonBlockFor(e, block, depth);
       if (anon) {
         const chunks = desk2dDynamicInsertChunks(target.name, e);
         out.push(insertPrim(anon.header, chunks ? [eedStrings(this.H_APPID_DESK2D, chunks)] : undefined));
@@ -2565,7 +2579,7 @@ class R2000Builder {
     w.BS(0); // DIMAUNIT
     w.BS(0); // DIMFRAC
     w.BS(ds.unitFormat ?? 2); // DIMLUNIT
-    w.BS(46); // DIMDSEP: '.', as Desk2D shows every dimension
+    w.BS(dimDecimalSeparatorCode(ds.decimalSeparator)); // DIMDSEP: 44 ',' or 46 '.', as Desk2D shows the dimensions
     w.BS(ds.textMove ?? 0); // DIMTMOVE
     w.BS(0); // DIMJUST
     w.B(0); // DIMSD1
@@ -2708,6 +2722,91 @@ class R2000Builder {
         this.dimAssocUsed = true;
       }
     }
+  }
+
+  /**
+   * blok-beskaering-01: each clipped block copy gets an extension dictionary → ACAD_FILTER → SPATIAL → SPATIAL_FILTER,
+   * as other programs write XCLIP. An inverted clip's filter has its own dictionary with the ACAD_XREC_ROUNDTRIP record
+   * (the drawn boundary and the outline it was written as), so it opens inverted again. Entity handles are allocated.
+   */
+  private writeClipFilters(blocks: readonly BlockOut[]): void {
+    for (const b of blocks) {
+      b.prims.forEach((prim, i) => {
+        if (prim.k !== 'insert' || !prim.clip) return;
+        const f = prim.clip;
+        const ins = b.handles[i];
+        const xdict = this.alloc();
+        const fd = this.alloc();
+        const sf = this.alloc();
+        const sx = f.inverted ? this.alloc() : 0;
+        const link = this.dimAssocLinks.get(ins);
+        this.dimAssocLinks.set(ins, { reactors: link?.reactors ?? [], xdic: xdict });
+        this.writeOwnedDictionary(xdict, ins, [], 'ACAD_FILTER', fd);
+        this.writeOwnedDictionary(fd, xdict, [xdict], 'SPATIAL', sf);
+        const { w, sizePos } = this.beginObject(CLASS_SPATIAL_FILTER, sf, [fd]);
+        w.BS(f.points.length);
+        for (const p of f.points) w.P2RD(p);
+        const n = f.normal ?? { x: 0, y: 0, z: 1 };
+        const o = f.origin ?? { x: 0, y: 0, z: 0 };
+        w.P3BD(n.x, n.y, n.z);
+        w.P3BD(o.x, o.y, o.z);
+        w.BS(f.off ? 0 : 1);
+        w.BS(f.front !== undefined ? 1 : 0);
+        if (f.front !== undefined) w.BD(f.front);
+        w.BS(f.back !== undefined ? 1 : 0);
+        if (f.back !== undefined) w.BD(f.back);
+        for (const v of f.inverse) w.BD(v);
+        for (const v of f.transform) w.BD(v);
+        w.patchRL(sizePos, w.bit);
+        w.H(4, fd);
+        w.H(4, fd);
+        w.H(3, sx);
+        this.finish(sf, w);
+        if (sx && f.inverted) {
+          const xr = this.alloc();
+          this.writeOwnedDictionary(sx, sf, [], 'ACAD_XREC_ROUNDTRIP', xr);
+          this.writeClipRoundTrip(xr, sx, f.inverted, f.points);
+        }
+        this.clipFilterUsed = true;
+      });
+    }
+  }
+
+  /** A hard-owner dictionary with one entry, owned by `owner` (an extension dictionary or one inside it). */
+  private writeOwnedDictionary(handle: number, owner: number, reactors: readonly number[], name: string, item: number): void {
+    const d = this.beginObject(T.DICTIONARY, handle, reactors);
+    d.w.BL(1);
+    d.w.BS(1); // cloning: keep existing
+    d.w.RC(1); // hard owner
+    d.w.TV(name);
+    this.objectHandles(d.w, d.sizePos, owner, reactors);
+    d.w.H(2, item);
+    this.finish(handle, d.w);
+  }
+
+  /** The XRECORD of an inverted clip: 102 markers with the drawn boundary and the outline written for it. */
+  private writeClipRoundTrip(handle: number, owner: number, drawn: readonly Point2D[], outline: readonly Point2D[]): void {
+    const { w, sizePos } = this.beginObject(T_XRECORD, handle, [owner]);
+    const markers: Array<[string, readonly Point2D[]]> = [['ACAD_INVERTEDCLIP_ROUNDTRIP', drawn], ['ACAD_INVERTEDCLIP_ROUNDTRIP_COMPARE', outline]];
+    // Group code (RS), then a string as RS length + RC code page + bytes, a point as 3 RD.
+    let bytes = 0;
+    for (const [m, pts] of markers) bytes += 2 + 2 + 1 + m.length + pts.length * (2 + 24);
+    w.BL(bytes);
+    for (const [m, pts] of markers) {
+      w.RS(102);
+      w.RS(m.length);
+      w.RC(CODEPAGE_ANSI_1252);
+      for (let i = 0; i < m.length; i++) w.RC(m.charCodeAt(i));
+      for (const p of pts) {
+        w.RS(10);
+        w.RD(p.x);
+        w.RD(p.y);
+        w.RD(0);
+      }
+    }
+    w.BS(1); // cloning flag: keep existing
+    this.objectHandles(w, sizePos, owner, [owner]);
+    this.finish(handle, w);
   }
 
   private writeDictionariesAndLayouts(): void {
@@ -3399,9 +3498,11 @@ class R2000Builder {
     const w = new BitWriter(512);
     const classes = [
       ...R2000_CLASSES,
-      // Class numbers stay consecutive: DICTIONARYVAR (504) also lists the DIMASSOC class (503), used or not.
-      ...(this.dimAssocUsed || this.dictVarUsed ? [{ num: CLASS_DIMASSOC, cpp: 'AcDbDimAssoc', dxf: 'DIMASSOC' }] : []),
-      ...(this.dictVarUsed ? [{ num: CLASS_DICTIONARYVAR, cpp: 'AcDbDictionaryVar', dxf: 'DICTIONARYVAR' }] : []),
+      // Class numbers follow their place in the list, so they stay consecutive: a used class also lists the ones
+      // before it, used or not (DIMASSOC 503, DICTIONARYVAR 504, SPATIAL_FILTER 505).
+      ...(this.dimAssocUsed || this.dictVarUsed || this.clipFilterUsed ? [{ num: CLASS_DIMASSOC, cpp: 'AcDbDimAssoc', dxf: 'DIMASSOC' }] : []),
+      ...(this.dictVarUsed || this.clipFilterUsed ? [{ num: CLASS_DICTIONARYVAR, cpp: 'AcDbDictionaryVar', dxf: 'DICTIONARYVAR' }] : []),
+      ...(this.clipFilterUsed ? [{ num: CLASS_SPATIAL_FILTER, cpp: 'AcDbSpatialFilter', dxf: 'SPATIAL_FILTER' }] : []),
     ];
     for (const c of classes) {
       w.BS(c.num);

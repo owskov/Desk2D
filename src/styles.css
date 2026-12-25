@@ -12204,7 +12204,10 @@ div.ribbon-smart-wide {
   bottom: 12px;
   transform: translateX(-50%);
   z-index: 22;
+  width: max-content;
   max-width: min(760px, calc(100% - 28px));
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
   background: var(--bg-panel);
   color: var(--text-main);
   border: 1px solid var(--border);
@@ -12217,6 +12220,7 @@ div.ribbon-smart-wide {
 }
 .command-outcome-bar button {
   pointer-events: auto;
+  cursor: pointer;
 }
 
 .command-outcome-bar.tone-success {
@@ -12290,12 +12294,23 @@ div.ribbon-smart-wide {
 
 .command-outcome-details {
   margin-top: 6px;
-  padding-top: 6px;
+  padding: 6px 4px 2px 0;
   border-top: 1px solid var(--border);
   font-size: 11px;
+  line-height: 1.45;
   color: var(--text-dim);
-  max-height: 72px;
+  max-height: var(--outcome-details-max-h, min(96px, 24vh));
   overflow-y: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+  user-select: text;
+  cursor: text;
+}
+.command-outcome-details:focus-visible {
+  outline: 1.5px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 3px;
 }
 
 /* Comma on the command line (#252): point or number? */
@@ -12496,15 +12511,34 @@ div.ribbon-smart-wide {
 
 .plot-precheck-chip {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px 8px;
   padding: 6px 10px;
   border-radius: 5px;
   font-size: 11.5px;
   border: 1px solid var(--border);
   background: var(--bg-chrome);
   color: var(--text-main);
+}
+
+.plot-precheck-chip > span {
+  flex: 1 1 180px;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.plot-precheck-chip .mini-btn {
+  flex: 0 1 auto;
+  height: auto;
+  min-height: 24px;
+  line-height: 1.25;
+  padding: 3px 9px;
+  white-space: normal;
+  text-align: center;
+  max-width: 100%;
+  overflow-wrap: break-word;
 }
 
 .plot-precheck-chip.has-issues {
@@ -12517,33 +12551,20 @@ div.ribbon-smart-wide {
   background: rgba(34, 197, 94, 0.08);
 }
 
-.plot-precheck-chip .mini-btn {
-  flex: 0 0 auto;
-  height: auto;
-  min-height: 24px;
-  line-height: 1.25;
-  padding: 3px 9px;
-  white-space: normal;
-  text-align: center;
-}
-
 .plot-precheck-chip.plot-dim-legibility {
   flex-wrap: wrap;
 }
 
 .plot-precheck-chip.plot-dim-legibility > span {
   min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.plot-precheck-chip.plot-dim-legibility > button {
-  flex: 0 0 auto;
+  overflow-wrap: break-word;
 }
 
 /* The chip names every item and the sheet warning offers its fixes: wrap rather than squeeze. */
 .plot-precheck-chip:has(.plot-precheck-items),
 .plot-precheck-chip.plot-sheet-fit,
-.plot-precheck-chip.plot-nothing-to-print {
+.plot-precheck-chip.plot-nothing-to-print,
+.plot-precheck-chip.plot-viewport-issue {
   flex-wrap: wrap;
 }
 
@@ -12556,15 +12577,35 @@ div.ribbon-smart-wide {
 }
 
 .plot-precheck-chip.plot-sheet-fit > span:first-child,
-.plot-precheck-chip.plot-nothing-to-print > span:first-child {
+.plot-precheck-chip.plot-nothing-to-print > span:first-child,
+.plot-precheck-chip.plot-viewport-issue > span:first-child {
   flex: 1 1 100%;
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .plot-dim-fixed {
-  font-size: 11px;
-  color: var(--text-muted, var(--text-main));
+  font-size: 11.5px;
+  color: var(--text-main);
+}
+
+.plot-scale-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.plot-scale-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.plot-scale-presets .mini-btn {
+  height: auto;
+  min-height: 24px;
+  padding: 3px 8px;
+  line-height: 1.2;
 }
 
 .plot-dim-fixed.span-2 {

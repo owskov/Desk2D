@@ -91,7 +91,7 @@ export default {
         return `"${pill}", "${untouched}"; ${pdf.name}: ${pages.map((p) => p.join('×')).join(', ')} mm`;
       });
 
-      await recordStep('With each drawing\'s own settings: the dialog says that 1 of the pages prints in black and white', 'All to PDF › Use each drawing\'s own layout & paper settings', 'Dialog → file', async () => {
+      await recordStep('With each drawing\'s own settings: the dialog says that 1 of the pages prints in black and white', 'All to PDF › Also use each sheet\'s own colour and title block', 'Dialog → file', async () => {
         // Bracket's "Detail" sheet saved in black and white.
         await page.keyboard.press('Escape');
         await open('Bracket BW.f2d', { ...twoSheets, name: 'Bracket BW', layouts: [twoSheets.layouts[0], { ...twoSheets.layouts[1], monochrome: true }] });
@@ -104,7 +104,7 @@ export default {
           const want = /Bracket BW/.test(await row.innerText());
           if ((await row.locator('input').isChecked()) !== want) await row.locator('input').click();
         }
-        await page.getByText("Use each drawing's own layout & paper settings").click();
+        await page.getByText("Also use each sheet's own colour and title block").click();
         const mixed = await page.getByTestId('batch-pdf-mixed-colour').innerText();
         assert.match(mixed, /1 of 2 pages print in black and white/, `The dialog says "${mixed}"`);
         const pdf = await download(() => page.getByTestId('batch-export-confirm-btn').click());
