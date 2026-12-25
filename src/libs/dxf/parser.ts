@@ -81,6 +81,7 @@ import { applyFileObjects } from '@core/fileObjects';
 import { cleanLinetypePattern, mapDxfLinetype } from '@core/linetypePatterns';
 import { applyFileDimensionAssociations, type FileDimAssoc, type FileDimAssocRef } from '@core/dimensionAssociation';
 import { parseArrayXdata, restoreArraysFromFile, type ArrayFileTag } from '@core/arrayExchange';
+import { imageFromFileRecord, PENDING_IMAGE_DEF, resolveImageFiles } from '@core/imageExchange';
 
 /** Infer font family + bold/italic from a DXF/DWG STYLE font filename and optional ACAD TrueType XDATA (`1000` family / `1071` flags). */
 export function inferTextStyleFontMeta(
@@ -1903,6 +1904,35 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       };
     }
 
+    case 'IMAGE': {
+      // billede-i-dxf-01: a raster picture that links to its picture file (IMAGEDEF in OBJECTS, resolved by
+      // `resolveDxfImageFiles`). It opens as a placeholder until the picture file is given: never a cut line.
+      const clip: Point2D[] = [];
+      for (let k = 0; k < pairs.length; k++) {
+        if (pairs[k].code === 14) clip.push({ x: parseFloat(pairs[k].value) || 0, y: 0 });
+        else if (pairs[k].code === 24 && clip.length) clip[clip.length - 1].y = parseFloat(pairs[k].value) || 0;
+      }
+      const clipOn = num(280, 0) === 1 && (num(70, 0) & 4) === 4;
+      const image = imageFromFileRecord({
+        position: { x: num(10), y: num(20) },
+        u: { x: num(11, 1), y: num(21, 0) },
+        v: { x: num(12, 0), y: num(22, 1) },
+        pixels: { w: num(13, 1), h: num(23, 1) },
+        ...(clipOn ? { clip } : {}),
+        file: '',
+      });
+      if (!image) return null;
+      const fade = num(283, 0);
+      return {
+        ...base,
+        type: 'image',
+        ...image,
+        opacity: Math.max(0.05, Math.min(1, 1 - fade / 100)),
+        // The IMAGEDEF's handle until OBJECTS is read (see resolveDxfImageFiles).
+        file: PENDING_IMAGE_DEF + normalizeObjectHandle(str(340)),
+      } as CadEntity;
+    }
+
     case 'HATCH': {
       const patRaw = str(2, 'ANSI31').toUpperCase();
       const known = ['SOLID', 'ANSI31', 'ANSI32', 'ANSI37', 'CROSS', 'NET', 'DASH', 'DOTS', 'AR-BRICK', 'AR-CONC', 'HEX', 'ZIGZAG', 'GRASS'];
@@ -3171,6 +3201,8 @@ function* parseDxfCore(
   const objectXrecords = new Map<string, DxfPair[]>();
   // maal-kobling-dxf-dwg-01: the DIMASSOC objects (associative dimensions), by the handle of their dimension.
   const objectDimAssocs: Array<{ dimension: string; assoc: FileDimAssoc }> = [];
+  // billede-i-dxf-01: IMAGEDEF objects by handle: the picture file each IMAGE links to.
+  const objectImageDefs = new Map<string, { file: string }>();
   const blockPinsByName = new Map<string, NonNullable<BlockDefinition['connectionPins']>>();
   const nativeLayouts: NativeDxfLayoutRecord[] = [];
   const skipped = { count: 0, types: new Set<string>() };
@@ -3802,6 +3834,17 @@ function* parseDxfCore(
                 blockRecHandle,
               });
             }
+          } else if (secPairs[k].code === 0 && secPairs[k].value.trim().toUpperCase() === 'IMAGEDEF') {
+            // billede-i-dxf-01: the picture file an IMAGE links to.
+            k++;
+            let handle = '';
+            let file = '';
+            while (k < secPairs.length && secPairs[k].code !== 0) {
+              const p = secPairs[k++];
+              if (p.code === 5 && !handle) handle = normalizeObjectHandle(p.value);
+              else if (p.code === 1) file = p.value;
+            }
+            if (handle) objectImageDefs.set(handle, { file });
           } else if (secPairs[k].code === 0 && secPairs[k].value.trim().toUpperCase() === 'DIMASSOC') {
             k++;
             const start = k;
@@ -4146,6 +4189,7 @@ function* parseDxfCore(
   doc.entities = entities;
   applyDxfGroupsAndLayerStates(doc, objectDicts, objectGroups, objectXrecords, layerHandleToName, ltypeHandleToName, replaced);
   applyFileDimensionAssociations(doc, objectDimAssocs, dxfObjectsByHandle(doc));
+  resolveImageFiles(doc, objectImageDefs);
   // After the groups: an XREF keeps the group of the INSERT it was written as (dxf-xref-tab-01, as in DWG).
   restoreXrefsFromBlocks(doc, (ins) => dxfXrefMeta.get(ins), decodeDxfSymbolName, XREF_LAYER_SEPARATOR);
   // Desk2D's title block written for other programs: back into the sheet's fields, off the sheet.

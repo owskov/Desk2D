@@ -19,7 +19,7 @@ import {
 } from '@geom/index';
 import { removePolylineSpikes } from './nestPrep';
 import { addLeftOutLayers, entityCentre, marksOnParts, nestLayerName, partLocator, type NestLeftOut } from './nestLeftOut';
-import { classifyCadName, layerRoleByName } from '../laser/layerRoles';
+import { classifyCadName, isMarkLayerName, layerRoleByName } from '../laser/layerRoles';
 import { nestSheetSuffix } from './nestSheetFiles';
 import {
   ArcEntity,
@@ -62,12 +62,11 @@ export function isNonCuttingLayer(name: string): boolean {
 
 
 /**
- * Whether a layer holds marking (bend, fold, score, engrave …) by its name, read with the shared laser layer rule
- * (`layerRoleByName`), so 2D Nesting, Laser Studio and the Pre-Export Check agree. A cut word always wins.
+ * Whether a layer holds marking (bend, fold, score, engrave …) by its name: the shared laser rule `isMarkLayerName`,
+ * the same one the cutting-file SVG uses, so 2D Nesting, Laser Studio and the exports agree. A cut word always wins.
  */
 export function isMarkingLayer(name: string): boolean {
-  const { role } = layerRoleByName(nestLayerName(name));
-  return role === 'score' || role === 'engrave';
+  return isMarkLayerName(nestLayerName(name));
 }
 
 /** How Nesting Studio treats a layer it asked about: cut it (closed shapes are holes) or carry it as marking. */
@@ -3178,8 +3177,8 @@ interface PartsOnce {
 function findDoubtfulLayers(doc: CadDocument, once: PartsOnce): NestDoubtfulLayer[] {
   const asked = (layer: string, closedHole: boolean): boolean => {
     if (layer === '0' || once.outlineLayers.has(layer)) return false;
+    if (isMarkLayerName(layer)) return false;
     const { role, byName } = layerRoleByName(layer);
-    if (role === 'score' || role === 'engrave') return false;
     if (role === 'cut' && byName) return false;
     // Notes, dimensions, centre lines, hatch, hidden lines …: the name says what they are, so their text and lines are
     // left out by name; only a closed shape inside a part is asked about.

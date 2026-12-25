@@ -1,3 +1,4 @@
+import { lockedRefusalLine, lockedSkippedLine, splitLocked } from '@core/lockedLayers';
 import {
   arcMidpoint,
   bboxCenter,
@@ -1405,6 +1406,13 @@ function runLispCommand(args: LispValue[], ctx: RuntimeCtx): LispValue {
           const ent = ctx.doc.entities.find((e) => e.id === id);
           return ent ? !isEntityLocked(ent, ctx.doc) : false;
         });
+        // Picks on locked layers are left out with the app's words (laast-lag-besked-01), never silently.
+        const lockedPicks = splitLocked(ctx.doc, new Set(pickedIds));
+        if (lockedPicks.locked.length > 0) {
+          appendLispOutput(ctx, unlockedIds.length === 0
+            ? lockedRefusalLine(ctx.activeCmd.name, lockedPicks)
+            : lockedSkippedLine(ctx.activeCmd.name, lockedPicks.locked.length));
+        }
         if (ctx.activeCmd.mode === 'SELECT' || ctx.activeCmd.name === 'ERASE' || ctx.activeCmd.name === 'EXPLODE') {
           const merged = new Set([...(ctx.activeCmd.entityIds ?? []), ...unlockedIds]);
           const nextArr = Array.from(merged);
