@@ -6683,6 +6683,10 @@ body {
 .cad-app[data-theme='light'] .feedback-error-banner {
   color: var(--red-strong);
 }
+.feedback-error-banner--pinned {
+  flex: none;
+  margin: 8px 14px 0;
+}
 .feedback-fallback-card {
   padding: 10px 12px;
   border-radius: 6px;
@@ -7766,6 +7770,28 @@ body {
 
 .sw-update-banner__btn--primary:hover {
   filter: brightness(1.08);
+}
+
+/* ---------- ONE SHARED PLACE FOR FLOATING CARDS (toast-over-gembanner-01) ----------
+   FloatingCardSlot measures what the card must not cover and sets `bottom` and the card's max height, so the
+   card sits above the command line and its notices instead of at a fixed distance over their buttons. */
+.floating-card-slot {
+  position: fixed;
+  right: 16px;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.floating-card-slot:not([data-state='shown']) {
+  visibility: hidden;
+  pointer-events: none;
+}
+.floating-card-slot > .desktop-nudge-toast,
+.floating-card-slot > .result-feedback-toast {
+  position: static;
+  max-height: var(--floating-card-max-h, calc(100vh - 120px));
+  overflow-y: auto;
 }
 
 /* ---------- DISCREET WEB-ONLY DESKTOP APP NUDGE TOAST ---------- */
@@ -12323,6 +12349,20 @@ div.ribbon-smart-wide {
 .plot-precheck-chip.is-clean {
   border-color: rgba(34, 197, 94, 0.45);
   background: rgba(34, 197, 94, 0.08);
+}
+
+.plot-precheck-chip .mini-btn {
+  flex: 0 0 auto;
+  height: auto;
+  min-height: 24px;
+  line-height: 1.25;
+  padding: 3px 9px;
+  white-space: normal;
+  text-align: center;
+}
+
+.plot-precheck-chip.plot-dim-legibility {
+  flex-wrap: wrap;
 }
 
 .plot-precheck-chip.plot-dim-legibility > span {

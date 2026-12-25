@@ -106,6 +106,8 @@ const LINES: ReadonlySet<string> = new Set([
   'SAVEALL cancelled.',
   'CLOSE cancelled.',
   'MTEXT placed.',
+  'PLOT WINDOW: Cancelled — returned to the PDF dialog with your settings kept.',
+  'PLOT WINDOW: Opposite corner must form a non-empty rectangle — click another corner.',
 ]);
 
 /** The SMARTDIM notes (partDimensions): a line of their own, or several after "Smart Dimension: ". */
@@ -219,6 +221,7 @@ const TEMPLATES: readonly Template[] = [
   [/^Batch export error: (.*)$/s, 'Batch export error: {error}', ['error']],
   [/^Batch export notice: (.*)$/s, 'Batch export notice: {notice}', ['notice']],
   [/^PDF export notice: (.*)\.$/s, 'PDF export notice: {notice}.', ['notice']],
+  [/^PLOT WINDOW: Area set \(([^×]+) × ([^ ]+) ([^)]+)\)\.$/, 'PLOT WINDOW: Area set ({width} × {height} {units}).', ['width', 'height', 'units']],
   [/^SAVEGIT: Saved deterministic Git-friendly (".*")\.$/s, 'SAVEGIT: Saved deterministic Git-friendly {file}.', ['file']],
   // App: symbols, settings, imports, blocks, paste, xrefs, PDF.
   [/^SYMBOLS: Cannot place (".*") inside (".*") \(circular block reference\)\.$/s, 'SYMBOLS: Cannot place {name} inside {block} (circular block reference).', ['name', 'block']],
