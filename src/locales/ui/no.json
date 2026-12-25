@@ -8162,7 +8162,7 @@
   "LENGTHEN ({mode}={value}): Updated arc ({removed}).": "LENGTHEN ({mode}={value}): Oppdaterte buen ({removed}).",
   "CENTERMARK: Click a circle or arc, including one in a block.": "CENTERMARK: Klikk på en sirkel eller bue, også i en blokk.",
   "CENTERMARK: Added center cross lines.": "CENTERMARK: Senterkryss lagt til.",
-  "CENTERLINE: Click a Line entity.": "CENTERLINE: Klikk på en linje.",
+  "CENTERLINE: Click a line or straight polyline segment, including one in a block.": "CENTERLINE: Klikk på en linje eller et rett polylinjesegment, også i en blokk.",
   "CENTERLINE: Added centerline bisector.": "CENTERLINE: Senterlinje lagt til midt mellom linjene.",
   "DIMARC: Click an Arc entity.": "DIMARC: Klikk på en bue.",
   "DIMARC: That polyline segment is straight. Click an arc or a curved segment.": "DIMARC: Det polylinjesegmentet er rett. Klikk på en bue eller et buet segment.",

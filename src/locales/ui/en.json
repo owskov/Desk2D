@@ -8162,7 +8162,7 @@
   "LENGTHEN ({mode}={value}): Updated arc ({removed}).": "LENGTHEN ({mode}={value}): Updated arc ({removed}).",
   "CENTERMARK: Click a circle or arc, including one in a block.": "CENTERMARK: Click a circle or arc, including one in a block.",
   "CENTERMARK: Added center cross lines.": "CENTERMARK: Added center cross lines.",
-  "CENTERLINE: Click a Line entity.": "CENTERLINE: Click a Line entity.",
+  "CENTERLINE: Click a line or straight polyline segment, including one in a block.": "CENTERLINE: Click a line or straight polyline segment, including one in a block.",
   "CENTERLINE: Added centerline bisector.": "CENTERLINE: Added centerline bisector.",
   "DIMARC: Click an Arc entity.": "DIMARC: Click an Arc entity.",
   "DIMARC: That polyline segment is straight. Click an arc or a curved segment.": "DIMARC: That polyline segment is straight. Click an arc or a curved segment.",

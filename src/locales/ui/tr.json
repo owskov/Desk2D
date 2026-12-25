@@ -8151,7 +8151,7 @@
   "LENGTHEN ({mode}={value}): Updated arc ({removed}).": "LENGTHEN ({mode}={value}): Yay güncellendi ({removed}).",
   "CENTERMARK: Click a circle or arc, including one in a block.": "CENTERMARK: Bir daireye veya yaya tıklayın (blok içindekiler dahil).",
   "CENTERMARK: Added center cross lines.": "CENTERMARK: Merkez artı çizgileri eklendi.",
-  "CENTERLINE: Click a Line entity.": "CENTERLINE: Bir çizgiye tıklayın.",
+  "CENTERLINE: Click a line or straight polyline segment, including one in a block.": "CENTERLINE: Bir çizgiye veya düz çoklu çizgi segmentine tıklayın (blok içindekiler dahil).",
   "CENTERLINE: Added centerline bisector.": "CENTERLINE: Açıortay eksen çizgisi eklendi.",
   "DIMARC: Click an Arc entity.": "DIMARC: Bir yaya tıklayın.",
   "DIMARC: That polyline segment is straight. Click an arc or a curved segment.": "DIMARC: Bu çoklu çizgi parçası düz. Bir yaya veya eğri bir parçaya tıklayın.",
