@@ -13,6 +13,7 @@ import { handleCommandInput, handleCommandPoint, startCommand } from '../../engi
 import { computeSolveScope, solveConstraintsSafe, solveGripPreviewComponent } from './dofAnalyzer';
 import { solveConstraints } from './solver';
 import { updateRuleKeepingCorners } from './sketchDimension';
+import { planBoundGrip } from './boundGrip';
 
 const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER' as const, lineweight: -1, ltscale: 1, visible: true };
 const L = (id: string, a: [number, number], b: [number, number], layer = '0'): CadEntity =>
@@ -58,12 +59,19 @@ function run(doc: CadDocument, cmd: string, opts: { selected?: string[]; clicks?
   return { doc: cur, logs };
 }
 
-/** Grip drag as the app commits it (onGripCommit: priority on the dragged object). */
+/**
+ * Grip drag as the app commits it (onGripCommit): a bound figure keeps its origin (`planBoundGrip`,
+ * greb-paa-bundet-01); other objects get the ordinary commit with priority on the dragged object.
+ */
 function grip(doc: CadDocument, id: string, gripId: string, to: [number, number]) {
   const target = doc.entities.find((e) => e.id === id)!;
   const moved = applyEntityGripMove(target, gripId, { x: to[0], y: to[1] });
+  const preview = solveGripPreviewComponent(doc, target, moved);
+  const bound = planBoundGrip(doc, id, gripId, { x: to[0], y: to[1] });
+  if (bound.kind === 'held' || bound.kind === 'rejected') return { doc, logs: [bound.message], preview };
+  if (bound.kind === 'moved') return { doc: bound.doc, logs: bound.note ? [bound.note] : [], preview };
   const next = { ...doc, entities: doc.entities.map((e) => (e.id === id ? moved : e)) };
-  return { ...commit(doc, next, new Set([id])), preview: solveGripPreviewComponent(doc, target, moved) };
+  return { ...commit(doc, next, new Set([id])), preview };
 }
 
 /** 60 × 40 rectangle of four lines with Auto Constrain (4 joins, 2 Horizontal, 2 Vertical) and bottom length 60. */
@@ -116,13 +124,17 @@ describe('an edit of a bound sketch lands exactly (parametrik-rest-01, P1–P12)
     expect(holds(r.doc)).toBe(true);
   });
 
-  it('P3 grip drag of a corner of an edge with a length rule: the corner lands where it was dropped', () => {
+  // greb-paa-bundet-01 replaces the earlier slide (the whole rectangle moved 5 with the corner): a grip never moves a
+  // bound figure off its origin. The length 60 holds the corner, so nothing changes and the message names it.
+  it('P3 grip drag of a corner of an edge with a length rule: the figure stays and the length is named', () => {
     const g = grip(boundRect(), 'b', 'p2', [65, 0]);
-    expect(Math.abs(line(g.doc, 'b').p2.x - 65)).toBeLessThanOrEqual(NEAR);
-    expect(Math.abs(line(g.doc, 'b').p2.y)).toBeLessThanOrEqual(NEAR);
-    expectRectAt(g.doc, 5, 0);
+    expectRectAt(g.doc, 0, 0);
     expect(holds(g.doc)).toBe(true);
-    expect(g.logs.join(' ')).not.toMatch(NOTE);
+    expect(g.logs.join(' ')).toMatch(/^Nothing changed: "Length \/ distance.*60.*" holds this point/);
+    // Up and down the height is free: the corner follows and the origin stays.
+    const up = grip(boundRect(), 'r', 'p2', [60, 50]);
+    expectRectAt(up.doc, 0, 0, 60, 50);
+    expect(up.logs.join(' ')).not.toMatch(NOTE);
   });
 
   it('P4 grip drag of a corner without a length rule widens the rectangle and leaves the left side', () => {
@@ -171,11 +183,14 @@ describe('an edit of a bound sketch lands exactly (parametrik-rest-01, P1–P12)
     expect(r.logs.join(' ')).not.toMatch(NOTE);
   });
 
-  it('P8 grip drag of the circle centre: the centre lands exactly', () => {
-    const g = grip(withCircle(), 'c', 'center', [15, 10]);
-    expect(Math.abs(circle(g.doc, 'c').center.x - 15)).toBeLessThanOrEqual(NEAR);
-    expect(Math.abs(circle(g.doc, 'c').center.y - 10)).toBeLessThanOrEqual(NEAR);
+  // greb-paa-bundet-01: the circle is tangent to the bottom and the left edge, so its centre can only move with the
+  // whole figure; the figure keeps its origin and the drawing stays as it is (MOVE, P7, still moves it).
+  it('P8 grip drag of the circle centre: the figure keeps its origin and the drawing is unchanged', () => {
+    const doc = withCircle();
+    const g = grip(doc, 'c', 'center', [15, 10]);
+    expect(g.doc).toBe(doc);
     expect(holds(g.doc)).toBe(true);
+    expect(g.logs.join(' ')).toMatch(/^Nothing changed/);
   });
 
   it('P9 MOVE of the whole figure moves everything exactly and keeps the rules', () => {
