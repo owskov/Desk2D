@@ -58,6 +58,7 @@ import {
   layerColorAci,
   hexToDxfTrueColor,
   LINETYPE_DASHES,
+  exchangeLtscale,
   makeArrowTriangle,
   mtextLineBaselines,
   PAPER_SIZES_MM,
@@ -2220,7 +2221,10 @@ function* buildDxfSteps(
   const cleanCustomProps = sanitizeCustomProperties(doc.customProperties);
   const customPropEntries = Object.entries(cleanCustomProps);
   // $CUSTOMPROPERTYTAG / $CUSTOMPROPERTY were introduced in DXF R2004 (AC1018+); auto-upgrade default AC1015 -> AC1024 when custom properties are present
-  const acadVer: DxfExportVersion = options?.version ?? (customPropEntries.length > 0 ? 'AC1024' : 'AC1015');
+  // $MSLTSCALE / $CANNOSCALE (linetypes scaled by the annotation scale) are R2007+ header variables, too.
+  const modelLtScale = doc.settings.linetypeUnits === 'drawing' ? doc.settings.linetypeModelScale : undefined;
+  const needsModelLtScale = modelLtScale !== undefined && Number.isFinite(modelLtScale) && modelLtScale > 0 && Math.abs(modelLtScale - 1) > 1e-9;
+  const acadVer: DxfExportVersion = options?.version ?? (customPropEntries.length > 0 || needsModelLtScale ? 'AC1024' : 'AC1015');
   const reservedHandles = new Set<string>();
   function* reserveList(list?: readonly CadEntity[]) {
     if (!list) return;
@@ -2547,8 +2551,18 @@ function* buildDxfSteps(
   b.pair(70, doc.settings.pdmode);
   b.pair(9, '$PDSIZE');
   b.pair(40, doc.settings.pdsize);
+  // linjetype-skala-02: the LTSCALE that shows other programs the pattern Desk2D draws (a Desk2D drawing's pattern
+  // follows the print scale; written at its reference scale). PSLTSCALE as read, else on (the file default).
   b.pair(9, '$LTSCALE');
-  b.pair(40, doc.settings.ltscale);
+  b.pair(40, exchangeLtscale(doc));
+  b.pair(9, '$PSLTSCALE');
+  b.pair(70, doc.settings.linetypeUnits === 'drawing' && doc.settings.psltscale === false ? 0 : 1);
+  if (needsModelLtScale && acadVer !== 'AC1015') {
+    b.pair(9, '$MSLTSCALE');
+    b.pair(70, 1);
+    b.pair(9, '$CANNOSCALE');
+    b.pair(1, `1:${Number(modelLtScale!.toPrecision(12))}`);
+  }
   b.pair(9, '$DIMSTYLE');
   b.pair(2, names.dimStyle(activeDsName));
   b.pair(9, '$DIMTXT');

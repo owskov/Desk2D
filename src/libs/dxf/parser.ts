@@ -743,6 +743,27 @@ function decodeMifEscape(codepageNum: string, hex4: string): string {
   return Number.isFinite(n) ? String.fromCharCode(n) : '';
 }
 
+/**
+ * How many drawing units one paper unit is at a named annotation scale (`$CANNOSCALE`): "1:50" → 50, "2:1" → 0.5,
+ * `1/4" = 1'-0"` → 48. Undefined for a name that is not a scale.
+ */
+export function annotationScaleRatio(name: string): number | undefined {
+  const t = name.trim();
+  const ratio = /^(\d+(?:\.\d+)?)\s*:\s*(\d+(?:\.\d+)?)$/.exec(t);
+  if (ratio) {
+    const paper = Number(ratio[1]);
+    const model = Number(ratio[2]);
+    return paper > 0 && model > 0 ? model / paper : undefined;
+  }
+  const imperial = /^(\d+)(?:\/(\d+))?"\s*=\s*(\d+)'(?:\s*-?\s*(\d+)")?$/.exec(t);
+  if (imperial) {
+    const paperIn = Number(imperial[1]) / (imperial[2] ? Number(imperial[2]) : 1);
+    const modelIn = Number(imperial[3]) * 12 + (imperial[4] ? Number(imperial[4]) : 0);
+    return paperIn > 0 && modelIn > 0 ? modelIn / paperIn : undefined;
+  }
+  return undefined;
+}
+
 /** The Desk2D linetype for a DXF name; a name it does not have is counted in `replaced` (dxf-besked-erstattet-01). */
 function parseLinetype(raw?: string, replaced?: OpenReplacements, onLayer = false): LinetypeName {
   const mapped = mapDxfLinetype(raw);
@@ -3102,6 +3123,10 @@ function* parseDxfCore(
   let detectedUnits: CadUnit | null = null;
   let rawInsunits: number | null = null;
   let headerMeasurement: number | undefined;
+  // linjetype-skala-02: linetype scaling of the file (PSLTSCALE, MSLTSCALE with CANNOSCALE).
+  let headerPsltscale: number | undefined;
+  let headerMsltscale: number | undefined;
+  let headerCannoscale: number | undefined;
   let headerClayer = '';
   let headerUserI4: number | undefined;
   let headerUserI5: number | undefined;
@@ -3295,6 +3320,12 @@ function* parseDxfCore(
             headerUserI5 = parseInt(valStr, 10);
           } else if (varName === '$LUNITS') {
             headerLunits = parseInt(valStr, 10);
+          } else if (varName === '$PSLTSCALE') {
+            headerPsltscale = parseInt(valStr, 10);
+          } else if (varName === '$MSLTSCALE') {
+            headerMsltscale = parseInt(valStr, 10);
+          } else if (varName === '$CANNOSCALE') {
+            headerCannoscale = annotationScaleRatio(valStr);
           } else if (varName === '$LTSCALE') {
             const v = parseFloat(valStr);
             if (Number.isFinite(v) && v > 0) headerSettingsPatch.ltscale = Math.min(1e6, v);
@@ -3804,6 +3835,12 @@ function* parseDxfCore(
     ...createDefaultSettings(finalUnits),
     ...headerSettingsPatch,
     units: finalUnits,
+    // Patterns of a DXF are drawing units (linetypeScale.ts).
+    linetypeUnits: 'drawing',
+    ...(headerPsltscale === 0 ? { psltscale: false } : {}),
+    ...(headerMsltscale === 1 && headerCannoscale !== undefined && Math.abs(headerCannoscale - 1) > 1e-9
+      ? { linetypeModelScale: headerCannoscale }
+      : {}),
   };
   doc.camera.zoom =
     finalUnits === 'in' ? 40 : finalUnits === 'ft' ? 30 : finalUnits === 'm' ? 80 : finalUnits === 'cm' ? 15 : 2.0;

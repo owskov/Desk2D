@@ -865,6 +865,9 @@ function isValidDrawingSettings(s: unknown): boolean {
     }
   }
   if (s.ltscale !== undefined && (!isFiniteNum(s.ltscale) || s.ltscale <= 0 || s.ltscale > 1e6)) return false;
+  if (s.linetypeUnits !== undefined && s.linetypeUnits !== 'paper' && s.linetypeUnits !== 'drawing') return false;
+  if (s.psltscale !== undefined && typeof s.psltscale !== 'boolean') return false;
+  if (s.linetypeModelScale !== undefined && (!isFiniteNum(s.linetypeModelScale) || s.linetypeModelScale <= 0 || s.linetypeModelScale > 1e6)) return false;
   if (s.pdmode !== undefined && (typeof s.pdmode !== 'number' || !Number.isInteger(s.pdmode) || s.pdmode < 0 || s.pdmode > 100)) return false;
   if (s.pdsize !== undefined && (!isFiniteNum(s.pdsize) || s.pdsize < -1000 || s.pdsize > 1e6)) return false;
   for (const k of ['filletRadius', 'chamferDist1', 'chamferDist2', 'offsetDist', 'donutInner', 'donutOuter']) {

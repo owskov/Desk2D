@@ -43,6 +43,9 @@ import {
   parseRichMText,
   layoutStrokeTextSegments,
   LINETYPE_DASHES,
+  entityLinetypeFactor,
+  linetypeUnitLength,
+  MODEL_LINETYPE_SPACE,
   resolveDimStyle,
   resolveDynamicInsertEntities,
   resolveEffectiveLayerStyle,
@@ -249,9 +252,11 @@ function renderEntitySvg(
   const lt = resolveEntityLinetype(entity, doc);
   const lw = Math.max(0.15, secStyle?.lineweight ?? resolveEntityLineweight(entity, doc)) * strokeScale;
   const dashes = Object.prototype.hasOwnProperty.call(LINETYPE_DASHES, lt) ? LINETYPE_DASHES[lt] : [];
+  // linjetype-skala-02: the pattern in drawing units, the same length as on screen.
+  const dashUnit = dashes.length > 0 ? linetypeUnitLength(doc, MODEL_LINETYPE_SPACE) * entityLinetypeFactor(entity, doc.settings) : 0;
   const dashAttr =
-    dashes.length > 0
-      ? ` stroke-dasharray="${dashes.map((d) => fmt(d * doc.settings.ltscale * entity.ltscale * 0.5)).join(' ')}"`
+    dashes.length > 0 && Number.isFinite(dashUnit) && dashUnit > 0
+      ? ` stroke-dasharray="${dashes.map((d) => fmt(d * dashUnit)).join(' ')}"`
       : '';
 
   const strokeAttrs = `stroke="${color}" stroke-width="${fmt(lw)}" fill="none" stroke-linecap="round" stroke-linejoin="round"${dashAttr}`;

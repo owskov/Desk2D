@@ -227,6 +227,15 @@ export interface DrawingSettings {
   dynInput: boolean;
   showLineweights: boolean;
   ltscale: number;
+  /**
+   * How linetype patterns are sized (`linetypeScale.ts`). `drawing`: in drawing units, as in DXF/DWG (set when one is
+   * opened). Missing or `paper` (Desk2D drawings, also older .f2d): one length on paper at any print scale.
+   */
+  linetypeUnits?: 'paper' | 'drawing';
+  /** PSLTSCALE of a DXF/DWG drawing: viewports size its linetypes in paper units (missing = on, as the file default). */
+  psltscale?: boolean;
+  /** MSLTSCALE 1 with CANNOSCALE 1:N in a DXF: model-space linetypes of a `drawing` drawing are N times longer. */
+  linetypeModelScale?: number;
   pdmode: number; // 0=dot, 1=none, 2=plus, 3=X, 34=circle+plus (supports full AutoCAD PDMODE bitmasks)
   pdsize: number;
   filletRadius: number;

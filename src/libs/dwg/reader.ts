@@ -2303,6 +2303,9 @@ function convertDwgDatabase(
     ...createDefaultSettings(detectedUnits),
     ...hdrSettings,
     units: detectedUnits,
+    // Patterns of a DWG are drawing units (linetypeScale.ts); PSLTSCALE 0 sizes viewport linetypes like model space.
+    linetypeUnits: 'drawing',
+    ...(hdr?.PSLTSCALE === 0 || hdr?.PSLTSCALE === false ? { psltscale: false } : {}),
   };
   // Units provenance (set AFTER the settings are rebuilt above). A declared code Desk2D cannot
   // represent is flagged and kept for save; units that were only inferred / assumed get a note.

@@ -62,6 +62,7 @@ import {
   Layer,
   LayoutConfig,
   LINETYPE_DASHES,
+  exchangeLtscale,
   PAPER_SIZES_MM,
   insertAttributeSlots,
   resolveBlockAttributeTexts,
@@ -3185,7 +3186,7 @@ class R2000Builder {
     w.B(1); // REGENMODE
     w.B(1); // FILLMODE
     w.B(0); // QTEXTMODE
-    w.B(1); // PSLTSCALE
+    w.B(s?.linetypeUnits === 'drawing' && s?.psltscale === false ? 0 : 1); // PSLTSCALE
     w.B(0); // LIMCHECK
     w.B(1); // USRTIMER
     w.B(0); // SKPOLY
@@ -3221,7 +3222,7 @@ class R2000Builder {
     w.BS(4); // ISOLINES
     w.BS(0); // CMLJUST
     w.BS(50); // TEXTQLTY
-    w.BD(s?.ltscale > 0 ? s.ltscale : 1); // LTSCALE
+    w.BD(s ? exchangeLtscale(doc) : 1); // LTSCALE: the pattern Desk2D shows (linetypeScale.ts)
     w.BD(s?.textHeight > 0 ? s.textHeight : 2.5); // TEXTSIZE
     w.BD(1); // TRACEWID
     w.BD(1); // SKETCHINC

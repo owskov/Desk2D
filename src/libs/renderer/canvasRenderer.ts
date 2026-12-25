@@ -60,6 +60,10 @@ import {
   LayoutConfig,
   layoutStrokeTextSegments,
   LINETYPE_DASHES,
+  entityLinetypeFactor,
+  linetypeUnitLength,
+  type LinetypeSpace,
+  MODEL_LINETYPE_SPACE,
   MAX_BLOCK_RECURSION_DEPTH,
   MIN_CAMERA_ZOOM,
   PAPER_SIZES_MM,
@@ -443,7 +447,31 @@ interface StrokeBucket {
   segs: number[];
   /** Flat screen-space arcs `[cx, cy, r, sAngle, eAngle, ccwFlag]` */
   arcs: number[];
+  /**
+   * Dashed buckets only: whole objects as one path each, so the pattern runs on along a curve or polyline instead of
+   * starting over at every tessellated piece. Ops: `PATH_MOVE x y`, `PATH_LINE x y`, `PATH_ARC cx cy r sa ea ccw`.
+   */
+  paths: number[];
   ops: number;
+}
+
+const PATH_MOVE = 0;
+const PATH_LINE = 1;
+const PATH_ARC = 2;
+const EMPTY_DASHES: readonly number[] = [];
+
+/** A linetype pattern shorter than this on screen is drawn as a full line (linjetype-skala-02). */
+export const MIN_SCREEN_DASH_PERIOD_PX = 4;
+
+/** Screen dash array for a pattern at `unitPx` pixels per pattern unit, or [] when it is too fine to show. */
+export function screenDashes(pattern: readonly number[], unitPx: number): number[] {
+  if (pattern.length === 0 || !Number.isFinite(unitPx) || unitPx <= 0) return [];
+  let period = 0;
+  for (let i = 0; i < pattern.length; i++) period += pattern[i];
+  if (period * unitPx < MIN_SCREEN_DASH_PERIOD_PX) return [];
+  const out = new Array<number>(pattern.length);
+  for (let i = 0; i < pattern.length; i++) out[i] = Math.max(0.5, pattern[i] * unitPx);
+  return out;
 }
 
 const BATCH_FLUSH_THRESHOLD = 4096;
@@ -522,6 +550,8 @@ class StrokeBatcher {
   private readonly theme: 'dark' | 'light';
   private readonly monochrome: boolean;
   private readonly layerMap: Map<string, CadDocument['layers'][number]>;
+  /** Screen pixels per linetype pattern unit (LTSCALE applied), before the object's own scale. */
+  private readonly dashUnitPx: number;
 
   constructor(
     camX: number,
@@ -532,6 +562,7 @@ class StrokeBatcher {
     doc: CadDocument,
     theme: 'dark' | 'light',
     monochrome = false,
+    linetypeSpace: LinetypeSpace = MODEL_LINETYPE_SPACE,
   ) {
     this.camX = camX;
     this.camY = camY;
@@ -542,6 +573,7 @@ class StrokeBatcher {
     this.theme = theme;
     this.monochrome = monochrome;
     this.layerMap = getLayerMap(doc);
+    this.dashUnitPx = linetypeUnitLength(doc, linetypeSpace) * zoom;
   }
 
   private getBucket(entity: CadEntity, parentColor?: string, overrideColor?: string, widthBoost = 0): StrokeBucket {
@@ -556,29 +588,33 @@ class StrokeBatcher {
     let alpha = effTransparency > 0 ? Math.max(0.08, 1 - effTransparency) : 1;
     if (layerObj?.locked) alpha *= 0.52;
 
-    const rawDashes = Object.prototype.hasOwnProperty.call(LINETYPE_DASHES, lt) ? LINETYPE_DASHES[lt] : [];
-    let dashKey = '';
-    let dashes: number[] = [];
+    // linjetype-skala-02: the pattern in drawing units (as printed), on screen. The dash array is only built for a
+    // new bucket; the key carries the linetype and its quantised pixel scale.
+    const rawDashes = Object.prototype.hasOwnProperty.call(LINETYPE_DASHES, lt) ? LINETYPE_DASHES[lt] : EMPTY_DASHES;
+    let unitQ: number;
     if (rawDashes.length > 0) {
-      const scalePx = Math.max(
-        0.4,
-        this.doc.settings.ltscale * entity.ltscale * Math.min(2.5, Math.max(0.55, this.zoom * 0.45)),
-      );
-      dashes = rawDashes.map((d) => Math.max(1.5, Math.round(d * scalePx * 2) * 0.5));
-      dashKey = dashes.join(',');
-    }
+      const unitPx = this.dashUnitPx * entityLinetypeFactor(entity, this.doc.settings);
+      let period = 0;
+      for (let i = 0; i < rawDashes.length; i++) period += rawDashes[i];
+      // 1/4096 of an octave: dash lengths within 0.02 % of the exact pattern, few distinct buckets.
+      if (Number.isFinite(unitPx) && period * unitPx >= MIN_SCREEN_DASH_PERIOD_PX) unitQ = Math.round(Math.log2(unitPx) * 4096);
+      else unitQ = NaN;
+    } else unitQ = NaN;
 
-    const key = `${color}|${lineWidth.toFixed(2)}|${alpha.toFixed(2)}|${dashKey}`;
+    const key = Number.isFinite(unitQ)
+      ? `${color}|${lineWidth.toFixed(2)}|${alpha.toFixed(2)}|${lt}:${unitQ}`
+      : `${color}|${lineWidth.toFixed(2)}|${alpha.toFixed(2)}|`;
     let bucket = this.buckets.get(key);
     if (!bucket) {
-      bucket = { color, lineWidth, alpha, dashes, segs: [], arcs: [], ops: 0 };
+      const dashes = Number.isFinite(unitQ) ? screenDashes(rawDashes, 2 ** (unitQ / 4096)) : [];
+      bucket = { color, lineWidth, alpha, dashes, segs: [], arcs: [], paths: [], ops: 0 };
       this.buckets.set(key, bucket);
     }
     return bucket;
   }
 
   private flushBucket(ctx: CanvasRenderingContext2D, b: StrokeBucket): void {
-    if (b.segs.length === 0 && b.arcs.length === 0) return;
+    if (b.segs.length === 0 && b.arcs.length === 0 && b.paths.length === 0) return;
     ctx.save();
     ctx.strokeStyle = b.color;
     ctx.lineWidth = b.lineWidth;
@@ -615,8 +651,41 @@ class StrokeBatcher {
       a.length = 0;
     }
 
+    if (b.paths.length > 0) {
+      ctx.beginPath();
+      const p = b.paths;
+      let i = 0;
+      while (i < p.length) {
+        const op = p[i];
+        if (op === PATH_ARC) {
+          ctx.arc(p[i + 1], p[i + 2], p[i + 3], p[i + 4], p[i + 5], p[i + 6] === 1);
+          i += 7;
+        } else {
+          if (op === PATH_MOVE) ctx.moveTo(p[i + 1], p[i + 2]);
+          else ctx.lineTo(p[i + 1], p[i + 2]);
+          i += 3;
+        }
+      }
+      ctx.stroke();
+      p.length = 0;
+    }
+
     b.ops = 0;
     ctx.restore();
+  }
+
+  /** A tessellated curve as one path in a dashed bucket (the pattern does not restart at each piece). */
+  private pushPointPath(b: StrokeBucket, pts: readonly Point2D[], closed: boolean): void {
+    const z = this.zoom;
+    const cx = this.camX;
+    const cy = this.camY;
+    const scx = this.screenCx;
+    const scy = this.screenCy;
+    const p = b.paths;
+    p.push(PATH_MOVE, scx + (pts[0].x - cx) * z, scy - (pts[0].y - cy) * z);
+    for (let i = 1; i < pts.length; i++) p.push(PATH_LINE, scx + (pts[i].x - cx) * z, scy - (pts[i].y - cy) * z);
+    if (closed) p.push(PATH_LINE, scx + (pts[0].x - cx) * z, scy - (pts[0].y - cy) * z);
+    b.ops += pts.length;
   }
 
   flushAll(ctx: CanvasRenderingContext2D): void {
@@ -718,6 +787,32 @@ class StrokeBatcher {
           if (b.ops >= BATCH_FLUSH_THRESHOLD) this.flushBucket(ctx, b);
           return true;
         }
+        if (b.dashes.length > 0) {
+          // One path for the whole polyline: the pattern runs on over its vertices, as in the PDF.
+          const p = b.paths;
+          for (let pi = 0; pi < pieces.length; pi++) {
+            const pc = pieces[pi];
+            if (pc.kind === 'line') {
+              if (pi === 0) p.push(PATH_MOVE, scx + (pc.p1.x - cx) * z, scy - (pc.p1.y - cy) * z);
+              p.push(PATH_LINE, scx + (pc.p2.x - cx) * z, scy - (pc.p2.y - cy) * z);
+            } else {
+              const a = pc.arc;
+              if (pi === 0) {
+                p.push(PATH_MOVE, scx + (a.center.x + a.radius * Math.cos(a.startAngle) - cx) * z, scy - (a.center.y + a.radius * Math.sin(a.startAngle) - cy) * z);
+              }
+              const rPx = a.radius * z;
+              if (rPx < NATIVE_ARC_MAX_RADIUS_PX) {
+                p.push(PATH_ARC, scx + (a.center.x - cx) * z, scy - (a.center.y - cy) * z, rPx, -a.startAngle, -a.endAngle, a.clockwise ? 0 : 1);
+              } else {
+                const pts = sampleArc(a, undefined, 14);
+                for (let i = 1; i < pts.length; i++) p.push(PATH_LINE, scx + (pts[i].x - cx) * z, scy - (pts[i].y - cy) * z);
+              }
+            }
+          }
+          b.ops += pieces.length;
+          if (b.ops >= BATCH_FLUSH_THRESHOLD) this.flushBucket(ctx, b);
+          return true;
+        }
         for (let pi = 0; pi < pieces.length; pi++) {
           const pc = pieces[pi];
           if (pc.kind === 'line') {
@@ -778,6 +873,11 @@ class StrokeBatcher {
         const pts = getCachedEllipsePoints(entity, ellipseScreenSteps(effSpan));
         if (pts.length < 2) return true;
         const closed = entity.startAngle === undefined || entity.endAngle === undefined;
+        if (b.dashes.length > 0) {
+          this.pushPointPath(b, pts, closed);
+          if (b.ops >= BATCH_FLUSH_THRESHOLD) this.flushBucket(ctx, b);
+          return true;
+        }
         for (let i = 0; i < pts.length - 1; i++) {
           b.segs.push(
             scx + (pts[i].x - cx) * z,
@@ -822,6 +922,11 @@ class StrokeBatcher {
         }
         const pts = getCachedSplinePoints(entity, splineScreenSegmentsPerSpan(splineSpan, entity));
         if (pts.length < 2) return true;
+        if (b.dashes.length > 0) {
+          this.pushPointPath(b, pts, Boolean(entity.closed));
+          if (b.ops >= BATCH_FLUSH_THRESHOLD) this.flushBucket(ctx, b);
+          return true;
+        }
         for (let i = 0; i < pts.length - 1; i++) {
           b.segs.push(
             scx + (pts[i].x - cx) * z,
@@ -996,6 +1101,7 @@ function drawDocumentEntitiesFast(
     doc,
     dcBase.theme,
     Boolean(dcBase.monochrome),
+    dcBase.linetypeSpace,
   );
   const layerMap = getLayerMap(doc);
   const useIndex = isLargeDocumentForIndex(doc);
@@ -1991,6 +2097,8 @@ interface DrawCtx {
   /** Overlay colour forced onto the object and every nested block child (DWG Compare red/green/blue). */
   forceColor?: string;
   isPaperSpace?: boolean;
+  /** Where linetypes are drawn (sheet viewport, plotted sheet, sheet objects); model space when missing. */
+  linetypeSpace?: LinetypeSpace;
   /**
    * The selection is large (`BULK_SELECTION_DRAW_THRESHOLD`+ objects, e.g. Ctrl+A on a huge drawing):
    * selected objects are highlighted in batched strokes without the per-object glow and spline
@@ -2216,8 +2324,9 @@ function drawEntity(
       ctx.shadowBlur = 4;
     }
   } else if (dashes.length > 0) {
-    const scalePx = Math.max(0.4, doc.settings.ltscale * entity.ltscale * Math.min(2.5, Math.max(0.55, zoom * 0.45)));
-    ctx.setLineDash(dashes.map((d) => Math.max(1.5, d * scalePx)));
+    // linjetype-skala-02: the printed pattern relative to the geometry; too fine to show → a full line.
+    const unitPx = linetypeUnitLength(doc, dc.linetypeSpace ?? MODEL_LINETYPE_SPACE) * entityLinetypeFactor(entity, doc.settings) * zoom;
+    ctx.setLineDash(screenDashes(dashes, unitPx));
   } else {
     ctx.setLineDash([]);
   }
@@ -3538,6 +3647,7 @@ function renderPaperSpaceLayout(
           viewDiagWorld: Math.hypot(sz.width, sz.height) * 2,
           monochrome: layout.monochrome,
           isPaperSpace: true,
+          linetypeSpace: { kind: 'viewport', paperMmPerUnit: vpZoom / pxPerMm },
         },
         vpCenter.x,
         vpCenter.y,
@@ -3583,6 +3693,7 @@ function renderPaperSpaceLayout(
         viewDiagWorld: Math.hypot(sz.width, sz.height) * 2,
         monochrome: layout.monochrome,
         isPaperSpace: true,
+        linetypeSpace: { kind: 'plot', paperMmPerUnit: zoom / pxPerMm },
       },
       ctr.x,
       ctr.y,
@@ -3613,6 +3724,7 @@ function renderPaperSpaceLayout(
         ghost: false,
         viewDiagWorld: Math.hypot(pw, ph) * 2,
         monochrome: layout.monochrome,
+        linetypeSpace: { kind: 'paper' },
       });
     }
   }
@@ -4043,6 +4155,7 @@ export function renderPlotPreview(
       viewDiagWorld: Math.hypot(sz.width, sz.height) * 2,
       monochrome: layout.monochrome,
       isPaperSpace: true,
+      linetypeSpace: { kind: 'plot', paperMmPerUnit: zoom / pxPerMm },
     },
     ctr.x,
     ctr.y,

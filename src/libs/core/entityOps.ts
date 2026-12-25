@@ -117,6 +117,7 @@ import {
   XrefEntity,
 } from './types';
 import { getLayer, isEntityLocked, isEntityVisible, layerColorAci, resolveEntityLinetype } from './colors';
+import { setBlockLinetypeScale } from './linetypeScale';
 import { parseRichMText } from './richMtext';
 import {
   CompiledInsert,
@@ -1791,6 +1792,8 @@ export function resolveInsertEntities(
   );
   const m = parentMatrix ? matMultiply(parentMatrix, mLocal) : mLocal;
   const conformal = isConformalLinear(m.a, m.b, m.c, m.d);
+  // DXF/DWG linetypes grow with the block (linetypeScale.ts): carry the area scale of the whole insert chain.
+  const linetypeBlockScale = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c));
 
   const out: CadEntity[] = [];
   for (const child of localEntities) {
@@ -1800,6 +1803,7 @@ export function resolveInsertEntities(
       for (const line of lines) {
         const t = inheritInsertStyle(transformOwnEntityByMatrix(line, m, doc), ins, effParentLayer, doc);
         if (t.layer === '0') t.layer = effParentLayer;
+        setBlockLinetypeScale(t, linetypeBlockScale);
         out.push(t);
       }
       continue;
@@ -1828,6 +1832,7 @@ export function resolveInsertEntities(
     if (transformed.layer === '0') {
       transformed.layer = effParentLayer;
     }
+    setBlockLinetypeScale(transformed, linetypeBlockScale);
     out.push(transformed);
   }
 

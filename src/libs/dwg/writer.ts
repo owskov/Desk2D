@@ -39,6 +39,7 @@ import {
   hexToClosestAci,
   layerColorAci,
   LINETYPE_DASHES,
+  exchangeLtscale,
   makeArrowTriangle,
   mtextLineBaselines,
   resolveDimStyle,
@@ -1333,7 +1334,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
           : doc.settings.units === 'm'
             ? 6
             : 4);
-  w.patchF64(0x132, doc.settings.ltscale > 0 ? doc.settings.ltscale : 1);
+  w.patchF64(0x132, exchangeLtscale(doc)); // $LTSCALE: the pattern Desk2D shows (linetypeScale.ts)
   w.patchF64(0x13a, doc.settings.textHeight > 0 ? doc.settings.textHeight : 12); // $TEXTSIZE
   w.patchU16(0x164, 2); // $LUNITS = Decimal
   w.patchU16(0x166, dimPrec); // $LUPREC = dimension decimal places (prevents frozen textOverride on reopen!)
