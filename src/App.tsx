@@ -8224,6 +8224,12 @@ export const App: React.FC = () => {
             if (undoMeta) updateUndoMeta(undoMeta);
           }
           mutateTab((tab) => ({ ...tab, lispEnv: res.env }));
+          setCommandOutcome((prev) =>
+            prev && (prev.cmd === 'UNKNOWN_CMD' || (prev.zero && (prev.cmd === 'SMARTDIM' || prev.cmd === 'JOIN')))
+              ? null
+              : prev,
+          );
+          setUxOverlay((prev) => (prev?.gapFor?.whenIdle ? withoutGapMarks(prev) : prev));
           appendLogs([`> ${upper}`, ...res.output, `CAD LISP c:${registeredLisp.replace(/^c:/i, '')} finished.`]);
           // Bring new AND changed objects into view (a moved object may have left the screen).
           const lispDiff = diffDrawing(doc, res.doc);

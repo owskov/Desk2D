@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import type { Point2D } from '@geom/index';
 import type { AppLanguage, CadEntity } from '@core/index';
 import { useUiI18n } from './UiLanguageContext';
-import { trFmt } from '@core/i18n';
+import { trFmt, trUi } from '@core/i18n';
 import { commandOutcomeDetail } from '@core/commandDisplay';
 import { roomTagSummary } from '@core/roomTagMessages';
 import { commandOutcomeText } from '@core/commandOutcomeText';
@@ -127,6 +127,7 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
       className={`command-outcome-bar tone-${outcome.tone}${outcome.zero ? ' is-zero' : ''}`}
       role={outcome.tone === 'warn' ? 'alert' : 'status'}
       aria-live={outcome.tone === 'warn' ? 'assertive' : 'polite'}
+      aria-atomic="true"
       data-testid="command-outcome-bar"
       data-outcome-cmd={outcome.cmd}
       onMouseDown={(e) => e.stopPropagation()}
@@ -148,7 +149,7 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
         <span className="command-outcome-summary">
           {withoutRepeatedWarnSign(withoutCmdPrefix(outcome.cmd === 'ROOMTAG' ? roomTagSummary(outcome.summary, lang) : commandOutcomeText(outcome.cmd, outcome.summary, lang), outcome.cmd), outcome.tone)}
         </span>
-        <div className="command-outcome-actions" role="group" aria-label={tr("Actions")}>
+        <div className="command-outcome-actions" role="group" aria-label={trUi("Actions", lang)}>
           {outcome.details && outcome.details.length > 0 && (
             <button
               type="button"
