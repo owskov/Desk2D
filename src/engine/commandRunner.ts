@@ -99,6 +99,7 @@ import {
   refilletPolylineEntity,
   filletTwoLines,
   formatEntityListReport,
+  formatJoinGapValue,
   fromOffsetPoint,
   GeometricConstraintKind,
   type GradientStyle,
@@ -107,6 +108,8 @@ import {
   isEntityLocked,
   isEntityVisible,
   joinEntities,
+  measureNearestOpenGap,
+  suggestJoinGapTolerance,
   lengthenEntity,
   LineEntity,
   makeBaseProps,
@@ -1132,6 +1135,13 @@ export interface HatchGapRepairOffer {
   gradientStyle?: GradientStyle;
 }
 
+export interface JoinGapRepairOffer {
+  entityIds: string[];
+  measuredGap: number;
+  suggestedTol: number | null;
+  unit: CadDocument['settings']['units'];
+}
+
 export interface CommandActionOutcome {
   cmd: string;
   summary: string;
@@ -1144,6 +1154,10 @@ export interface CommandActionOutcome {
   gapPoints?: Point2D[];
   details?: string[];
   hatchGapRepair?: HatchGapRepairOffer;
+  /** One-shot gap-tolerance join offer when JOIN finds no touching endpoints (friktion-smartdim-join-01). */
+  joinGapRepair?: JoinGapRepairOffer;
+  /** Follow-up action when SMARTDIM adds 0 new dimensions (friktion-smartdim-join-01). */
+  smartDimAction?: 'alreadyDimensioned' | 'switchToModel' | 'pickPart';
   /** New dimensions went on this layer, not the current one: the banner offers to move them (maal-paa-valgt-lag-01). */
   dimLayerMove?: { layer: string };
   /** Everything chosen is on these locked layers: the app offers one button that unlocks them (laast-lag-besked-01). */
@@ -2434,6 +2448,32 @@ function startCommandInner(
         return pts;
       };
       if (joined.length === 0) {
+        const nearestGap = measureNearestOpenGap(selEntities);
+        if (nearestGap) {
+          const unit = doc.settings.units || 'mm';
+          const suggestedTol = suggestJoinGapTolerance(nearestGap.minGap, unit);
+          const gapStr = formatJoinGapValue(nearestGap.minGap, unit);
+          const summary = `No touching endpoints found (nearest gap: ${gapStr} ${unit}).`;
+          return {
+            nextState: null,
+            outcome: {
+              cmd: 'JOIN',
+              summary,
+              tone: 'info',
+              scope: 'selection',
+              zero: true,
+              persistent: true,
+              gapPoints: nearestGap.points,
+              joinGapRepair: {
+                entityIds: selEntities.map((e) => e.id),
+                measuredGap: nearestGap.minGap,
+                suggestedTol,
+                unit,
+              },
+            },
+            logs: [`JOIN: No touching endpoints found (nearest gap: ${gapStr} ${unit}).`],
+          };
+        }
         const gapPoints = collectOpenEnds(selEntities);
         return {
           nextState: null,

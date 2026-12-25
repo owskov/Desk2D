@@ -37,6 +37,10 @@ export interface CommandOutcomeBanner {
   details?: readonly string[];
   /** Optional extra action button (e.g. "Run on whole drawing"). */
   extraAction?: CommandOutcomeAction;
+  /** Optional list of extra action buttons (e.g. up to 3 CLI suggestions or SMARTDIM follow-ups). */
+  extraActions?: readonly CommandOutcomeAction[];
+  /** Hide the monospace command-name pill when the summary already speaks for itself (e.g. unknown CLI command). */
+  hideCmdBadge?: boolean;
   /** Persistent warnings stay visible until dismissed; normal results auto-hide after 8 s. */
   persistent?: boolean;
 }
@@ -113,6 +117,10 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
   }
 
   const icon = outcome.tone === 'warn' ? '⚠' : outcome.zero ? '○' : '✓';
+  const allExtraActions: CommandOutcomeAction[] = [
+    ...(outcome.extraAction ? [outcome.extraAction] : []),
+    ...(outcome.extraActions ?? []),
+  ];
 
   return (
     <div
@@ -127,18 +135,20 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onFocus={() => setPaused(true)}
-      onBlur={() => setPaused(false)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setPaused(false);
+      }}
     >
       <div className="command-outcome-main">
         <span className="command-outcome-icon" aria-hidden="true">
           {icon}
         </span>
-        <span className="command-outcome-cmd">{outcome.cmd}</span>
+        {!outcome.hideCmdBadge && outcome.cmd && <span className="command-outcome-cmd">{outcome.cmd}</span>}
         {outcome.scopeLabel && <span className="command-outcome-scope">{tr(outcome.scopeLabel)}</span>}
         <span className="command-outcome-summary">
           {withoutRepeatedWarnSign(withoutCmdPrefix(outcome.cmd === 'ROOMTAG' ? roomTagSummary(outcome.summary, lang) : commandOutcomeText(outcome.cmd, outcome.summary, lang), outcome.cmd), outcome.tone)}
         </span>
-        <div className="command-outcome-actions">
+        <div className="command-outcome-actions" role="group" aria-label={tr("Actions")}>
           {outcome.details && outcome.details.length > 0 && (
             <button
               type="button"
@@ -161,16 +171,17 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
               {tr("Show")}
             </button>
           )}
-          {outcome.extraAction && (
+          {allExtraActions.map((act, idx) => (
             <button
+              key={act.testId ?? `${act.label}-${idx}`}
               type="button"
-              className={`mini-btn outcome-btn${outcome.extraAction.tone === 'primary' ? ' primary-btn' : ''}`}
-              onClick={outcome.extraAction.onClick}
-              data-testid={outcome.extraAction.testId ?? 'outcome-extra-btn'}
+              className={`mini-btn outcome-btn${act.tone === 'primary' ? ' primary-btn' : ''}`}
+              onClick={act.onClick}
+              data-testid={act.testId ?? (idx === 0 ? 'outcome-extra-btn' : `outcome-extra-btn-${idx}`)}
             >
-              {outcome.extraAction.label}
+              {act.label}
             </button>
-          )}
+          ))}
           {!outcome.zero && outcome.undoDepth !== undefined && onUndo && (
             canUndoTop ? (
               <button

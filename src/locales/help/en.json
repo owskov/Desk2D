@@ -349,7 +349,7 @@
       "steps": [
         "Transform selected objects with MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL), and STRETCH (S).",
         "In TRIM, use Pick boundary to limit the next cut to one contour. This helps when the original and an offset both cross the same circle.",
-        "Clean up intersections with TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR), and JOIN (J).",
+        "Clean up intersections with TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR), and JOIN (J). When selected ends do not touch, JOIN marks the nearest gap on the drawing and offers one-click joining for gaps up to 5 mm.",
         "Use BREAKATPOINT to split an object at a single picked point.",
         "Create parallel geometry with OFFSET (O) or patterned copies with ARRAY (Rectangular, Polar, or Path).",
         "Select any entity when idle to reveal blue Grips; click a grip to stretch endpoints, centers, or radii directly.",
@@ -537,7 +537,7 @@
         "scale"
       ],
       "steps": [
-        "Annotate → Smart Dimension (SMARTDIM) previews one flat part in Model. Select the outline and all holes first or use Pick part. From datum (Baseline) measures from the left and bottom edges, Chain from the previous centre. Apply or Enter adds editable dimensions, hole centre marks and verified horizontal or vertical symmetry axes on CENTER. Esc cancels and Ctrl+Z undoes. Align rotated parts first. Check references, slots, radii, cutouts and tolerances separately.",
+        "Annotate → Smart Dimension (SMARTDIM) previews one flat part in Model. Select the outline and all holes first or use Pick part. From datum (Baseline) measures from the left and bottom edges, Chain from the previous centre. Apply or Enter adds editable dimensions, hole centre marks and verified horizontal or vertical symmetry axes on CENTER. Esc cancels and Ctrl+Z undoes. If all dimensions are already in place or you are on a layout, the result bar offers to undo Smart Dimension, pick another part, or switch to Model. Align rotated parts first. Check references, slots, radii, cutouts and tolerances separately.",
         "Annotate → Working Drawing fits a complete part to a sheet. Start in Model, optionally selecting the outline and all holes. Check the preview and warnings, choose a local sheet profile or enter the material and tolerance, then choose Create sheet. Use Plot for PDF or Save As for DXF. Undo removes the sheet and new dimensions together.",
         "Auto uses a hole table for crowded positions and curved ends without straight reference edges. A virtual lower left is the corner of the bounding box. Confirm the machining datum separately. P rows follow a closed stepped outline. Slots show width × total length and angle from X. Clips show horizontal × vertical legs at the original corner. Update tables after edits.",
         "Working Drawing → Drawing assistant compares the model with a previous open tab. Select up to ten example tabs to suggest common presentation settings. Review them, choose Use suggested style and save a named profile for reuse. Standards are prompts for local checks. Verify specifications and datum references with the designer.",

@@ -379,7 +379,7 @@
       "steps": [
         "Transformér valgte objekter med MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) og STRETCH (S).",
         "I TRIM kan du bruge Vælg skærekant til at begrænse næste snit til én kontur. Det hjælper, når originalen og en parallel kopi begge krydser den samme cirkel.",
-        "Ryd op i skæringer med TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) og JOIN (J).",
+        "Ryd op i skæringer med TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) og JOIN (J). Når valgte ender ikke rører hinanden, markerer JOIN det mindste gab på tegningen og tilbyder samling med ét klik ved gab op til 5 mm.",
         "Brug BREAKATPOINT til at opdele et objekt i ét valgt punkt.",
         "Opret parallel geometri med OFFSET (O) eller mønsterkopier med ARRAY (Rektangulær, Polar eller Sti).",
         "Markér et objekt i hviletilstand for at vise blå greb; klik på et greb for at strække endepunkter, centre eller radier direkte.",
@@ -574,7 +574,7 @@
         "skala"
       ],
       "steps": [
-        "Noter → Smart mål (SMARTDIM) forhåndsviser ét plant emne i Model. Markér yderkonturen og alle huller først, eller brug Vælg emne. Fra nulpunkt (Basislinje) måler fra venstre og nederste kant, Kæde fra forrige centrum. Anvend eller Enter indsætter redigerbare målsætninger, hulcentermærker og verificerede vandrette eller lodrette symmetriakser på CENTER. Esc annullerer og Ctrl+Z fortryder. Juster roterede emner først. Kontrollér referencer, langhuller, radier, udskæringer og tolerancer separat.",
+        "Noter → Smart mål (SMARTDIM) forhåndsviser ét plant emne i Model. Markér yderkonturen og alle huller først, eller brug Vælg emne. Fra nulpunkt (Basislinje) måler fra venstre og nederste kant, Kæde fra forrige centrum. Anvend eller Enter indsætter redigerbare målsætninger, hulcentermærker og verificerede vandrette eller lodrette symmetriakser på CENTER. Esc annullerer og Ctrl+Z fortryder. Juster roterede emner først. Kontrollér referencer, langhuller, radier, udskæringer og tolerancer separat. Hvis alle mål allerede er sat, eller du står på et layout, tilbyder resultatlinjen at fortryde Smart mål, vælge et andet emne eller skifte til Model.",
         "Noter → Arbejdstegning tilpasser et komplet emne til et ark. Start i Model, valgfrit med yderkontur og alle huller markeret. Tjek forhåndsvisning og advarsler, vælg en lokal pladeprofil eller indtast materiale og tolerance, og klik derefter Opret ark. Brug Plot til PDF eller Gem som til DXF. Fortryd fjerner arket og nye målsætninger samlet.",
         "Auto bruger en hultabel ved tætte hulplaceringer og buede ender uden lige referencekanter. Et virtuelt nederste venstre punkt er hjørnet af omskrivende boks. Bekræft bearbejdningsnulpunktet separat. P-rækker følger en lukket trindelt kontur. Langhuller viser bredde × totallængde og vinkel fra X. Afskæringer viser vandret × lodret katete ved det oprindelige hjørne. Opdatér tabeller efter redigeringer.",
         "Arbejdstegning → Tegningsassistent sammenligner modellen med en tidligere åben fane. Vælg op til ti eksempelfaner for at få foreslået fælles præsentationsindstillinger. Gennemgå dem, vælg Brug foreslået stil, og gem en navngiven profil til genbrug. Standarder fungerer som tjekpunkter til lokal gennemgang. Verificér specifikationer og referencer med konstruktøren.",
