@@ -41,6 +41,8 @@ import { useUiI18n } from './UiLanguageContext';
 import { NumberInput } from './NumberInput';
 import { trFmt } from '@core/i18n';
 import { historyLine } from '@core/historyMessage';
+import { readShowPreviewFeatures } from '@core/appPreferences';
+import { isCommandVisibleInUi } from '@core/featureRegistry';
 
 /** Bundled sample drawings are never the default "other revision" in DWG Compare. */
 export const SAMPLE_DRAWING_NAMES = ['Studio_FloorPlan', 'Mounting_Flange_DN80'];
@@ -891,6 +893,8 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
       points: laserNotes.flatMap((c) => c.points),
     }
     : null;
+  // Laser Studio is a Preview feature: offer it only where the user can open it (never a button that does nothing).
+  const canOpenLaserStudio = !!onRunHostAction && isCommandVisibleInUi('AILASER', readShowPreviewFeatures());
   const openLaserStudio = () => {
     if (!onRunHostAction) return;
     // Laser Studio works on the selection when there is one: clear it so the whole drawing is checked.
@@ -1044,7 +1048,7 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
             </span>
             <span className="mini-row" style={{ flexWrap: 'wrap' }}>
               <button type="button" className="mini-btn" data-testid="preflight-laser-note-show" onClick={() => show(laserNoteCat)}>{tr("Select & zoom")}</button>
-              {onRunHostAction && <button type="button" className="mini-btn" data-testid="preflight-laser-note-studio" onClick={openLaserStudio}>{tr("Clean up in Laser Studio…")}</button>}
+              {canOpenLaserStudio && <button type="button" className="mini-btn" style={{ whiteSpace: 'nowrap', flex: 'none' }} data-testid="preflight-laser-note-studio" onClick={openLaserStudio}>{tr("Clean up in Laser Studio…")}</button>}
             </span>
           </div>
         )}
@@ -1108,8 +1112,8 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
                       </div>
                     )}
                     {c.fix && <button type="button" className="mini-btn accent" disabled={traceActive} title={traceActive ? tr('Exit the review trace first') : undefined} onClick={() => fix(c)}>{shown(c).fixLabel}</button>}
-                    {c.action === 'laserStudio' && onRunHostAction && (
-                      <button type="button" className="mini-btn accent" data-testid={`preflight-action-${c.key}`} onClick={openLaserStudio}>{shown(c).actionLabel}</button>
+                    {c.action === 'laserStudio' && canOpenLaserStudio && (
+                      <button type="button" className="mini-btn accent" style={{ whiteSpace: 'nowrap', flex: 'none' }} data-testid={`preflight-action-${c.key}`} onClick={openLaserStudio}>{shown(c).actionLabel}</button>
                     )}
                   </div>
                 )}

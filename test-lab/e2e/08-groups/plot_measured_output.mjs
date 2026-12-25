@@ -257,6 +257,8 @@ export default {
         const item = page.getByTestId('preflight-openEnds');
         await item.waitFor({ state: 'visible', timeout: 4000 });
         assert.equal(await item.evaluate((el) => el.classList.contains('has-issue')), true, 'The open contour of a plate on layer 0 is not flagged before DXF export');
+        // One click on to the cleanup (kontrol-foer-eksport-laser-01): Laser Studio is in Core, so the button is there
+        assert.equal(await page.getByTestId('preflight-action-openEnds').isVisible(), true, 'The open ends have no button to Laser Studio');
         const panel = page.locator('.export-cleanup');
         assert.equal(await panel.getByRole('button', { name: 'Export DXF' }).count(), 0, 'The check offers DXF export with an open contour');
         await panel.getByRole('button', { name: /Clean & prepare/ }).click();
