@@ -118,6 +118,8 @@ import {
   XrefEntity,
 } from './types';
 import { getLayer, isEntityLocked, isEntityVisible, layerColorAci, resolveEntityLinetype } from './colors';
+import { setBlockLinetypeScale } from './linetypeScale';
+import { entityLinetypeName } from './linetypePatterns';
 import { parseRichMText } from './richMtext';
 import {
   CompiledInsert,
@@ -1730,7 +1732,12 @@ function inheritInsertStyle<E extends CadEntity>(child: E, insert: InsertEntity,
     }
   }
   if ((child.linetype as string) === 'BYBLOCK') {
-    styled.linetype = resolveEntityLinetype(insert.layer === layer ? insert : { ...insert, layer }, doc);
+    const from = insert.layer === layer ? insert : { ...insert, layer };
+    styled.linetype = resolveEntityLinetype(from, doc);
+    // linjetype-skala-03: the block's own file linetype (DASHEDX2 …) comes along, so the child keeps its length.
+    const name = doc.settings.linetypeUnits === 'drawing' ? entityLinetypeName(from, doc) : undefined;
+    if (name) styled.linetypeName = name;
+    else delete styled.linetypeName;
   }
   return styled;
 }
@@ -1873,6 +1880,8 @@ function resolveInsertLevel(
   const effParentLayer = ins.layer === '0' && inheritedLayer ? inheritedLayer : ins.layer;
   const { localEntities, m } = insertFrame(ins, block, doc, parentMatrix);
   const conformal = isConformalLinear(m.a, m.b, m.c, m.d);
+  // DXF/DWG linetypes grow with the block (linetypeScale.ts): carry the area scale of the whole insert chain.
+  const linetypeBlockScale = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c));
 
   const out: CadEntity[] = [];
   for (const child of localEntities) {
@@ -1882,6 +1891,7 @@ function resolveInsertLevel(
       for (const line of lines) {
         const t = inheritInsertStyle(transformOwnEntityByMatrix(line, m, doc), ins, effParentLayer, doc);
         if (t.layer === '0') t.layer = effParentLayer;
+        setBlockLinetypeScale(t, linetypeBlockScale);
         out.push(t);
       }
       continue;
@@ -1890,7 +1900,9 @@ function resolveInsertLevel(
       out.push(...(nestedHook?.(child, m, effParentLayer, nextAncestors) ?? resolveNestedInsert(child, ins, doc, depth, nextAncestors, m, effParentLayer, options)));
       continue;
     }
-    out.push(placeBlockChild(child, ins, m, effParentLayer, nextAncestors, doc));
+    const placed = placeBlockChild(child, ins, m, effParentLayer, nextAncestors, doc);
+    setBlockLinetypeScale(placed, linetypeBlockScale);
+    out.push(placed);
   }
 
   // 5. Resolved BlockAttributeDef TextEntity objects (composed with parentMatrix when nested!)
@@ -3416,15 +3428,21 @@ export function entityDistanceToPoint(entity: CadEntity, p: Point2D, doc: CadDoc
     }
     case 'dimension': {
       const g = computeDimensionGeometry(entity, doc);
-      let best = distPointToSegment(p, g.dimLineStart, g.dimLineEnd);
+      // Only what is drawn can be clicked (vinkel-broek-og-valg-01): an angular or arc length dimension draws its
+      // arc, never the straight chord between the arc's ends, and a jogged radius with a jog point draws its path.
+      let best = Infinity;
+      if (g.arc) {
+        best = closestPointOnArc(p, g.arc).dist;
+      } else if (g.jogPath) {
+        for (let i = 0; i < g.jogPath.length - 1; i++) best = Math.min(best, distPointToSegment(p, g.jogPath[i], g.jogPath[i + 1]));
+      } else {
+        best = distPointToSegment(p, g.dimLineStart, g.dimLineEnd);
+      }
       if (g.ext1Start && g.ext1End) {
         best = Math.min(best, distPointToSegment(p, g.ext1Start, g.ext1End));
       }
       if (g.ext2Start && g.ext2End) {
         best = Math.min(best, distPointToSegment(p, g.ext2Start, g.ext2End));
-      }
-      if (g.arc) {
-        best = Math.min(best, closestPointOnArc(p, g.arc).dist);
       }
       best = Math.min(best, dist(p, g.textPoint));
       // The label is a real click target at any zoom level (e.g. a Ø40 text placed away from its leader line).
@@ -4743,7 +4761,12 @@ export function pickBestEntity(
     }
     if (!isFill) {
       // Strictly `<` when iterating back-to-front so exact ties favor the TOPMOST entity!
-      if (rawD <= pickTol && (!bestCurve || rawD < bestCurveD - 1e-6)) {
+      // Except a dimension against other geometry (vinkel-broek-og-valg-01): where a line lies exactly under a
+      // dimension's extension or dimension line (an angular dimension's legs run along the lines it measures), the
+      // dimension's stroke is hidden there, so the click takes the line. Elsewhere (the arc, the arrows, the text and
+      // extension lines with nothing under them) the nearest stroke still wins, as before.
+      const geometryUnderDimension = bestCurve?.type === 'dimension' && e.type !== 'dimension' && rawD <= bestCurveD + 1e-6;
+      if (rawD <= pickTol && (!bestCurve || rawD < bestCurveD - 1e-6 || geometryUnderDimension)) {
         bestCurveD = rawD;
         bestCurve = e;
       }

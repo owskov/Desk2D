@@ -189,6 +189,7 @@
         "Doğrudan mesafe girişi: imleci bir Ortho veya Kutupsal kılavuz boyunca yönlendirin, tek bir sayı yazın (örneğin 250) ve Enter'a basın.",
         "Komut satırında virgül: varsayılan olarak virgül x ile y’yi ayırır, yani 12,5 x=12, y=5 noktasıdır (sayı için 12.5 yazın). Ayarlar’da bunun yerine Ondalık işareti (12,5) seçebilirsiniz: o zaman 12,5 bir sayıdır ve nokta 10,5;20 şeklinde yazılır. Tek bir sayı beklenen yere ilk kez 12,5 yazdığınızda Desk2D sorar. @ ve < her iki seçimle de çalışır; betikler, LISP ve yapay zekâ komutları virgülü her zaman x,y olarak okur.",
         "İnç ve fit çizimlerinde kesirler: 6-3/4 ve 6 3/4 değeri 6,75, 3/4 değeri 0,75'tir; @6-3/4<0, @1-1/2,2-1/4 ile Özellikler ve iletişim kutularındaki sayı alanlarında da. Milimetre çizimlerinde 100-3/4, 100 eksi 3/4'tür (100,75 için 100+3/4 yazın). Komut geçmişi hangi sayının kullanıldığını gösterir. Komut satırında boşluk girişi Enter gibi bitirir, bu yüzden 6-3/4 değerini boşluksuz yazın.",
+        "Açılar derecedir ve her çizim biriminde aynı okunur: komut satırında, imleçte, @10<45-1/2 içinde ve betiklerde 45-1/2, 45 eksi 1/2 = 44,5'tir (45,5 için 45+1/2 yazın) ve komut geçmişi bunu gösterir. Özellikler ve iletişim kutularındaki açı alanları 45-1/2 kabul etmez; 44,5 yazın. <45 ile açı kilidi yoktur: uzunluğu ve açıyı birlikte yazın (@10<45).",
         "Açılı kanatlar veya döndürülmüş alt montajlar için çalışma koordinat orijinini taşımak ya da döndürmek üzere UCS komutunu kullanın; WCS'ye sıfırlamak için Durum çubuğundaki UCS düğmesine tıklayın."
       ],
       "tips": [
@@ -1311,7 +1312,8 @@
         "Bir satıra LISP ifadesi koyabilirsiniz, örn. (setq r 10), ardından girdi olarak !r kullanabilirsiniz."
       ],
       "tips": [
-        "Bir komut adı yanlış yazılırsa hata iletisi satır numarasını belirtir ve en yakın komutu önerir (CIRCEL → CIRCLE). 10 saniyeden uzun süren bir betik ulaştığı satırda durur; o ana kadar çalışan kısım korunur ve tek bir Ctrl+Z bunu geri alır."
+        "Bir komut adı yanlış yazılırsa hata iletisi satır numarasını belirtir ve en yakın komutu önerir (CIRCEL → CIRCLE).",
+        "Bir betik, uzunluğu ne olursa olsun sonuna kadar çalışır. Uzun bir betik ilerlemesini gösterir (Satır n / m); Esc veya Durdur onu iki komut arasında sonlandırır. Çalışmış olan kısım korunur, tek bir Ctrl+Z bunu geri alır ve ileti satırı belirtir. Betikteki LISP, ifade başına 10 saniye sonra durdurulur."
       ]
     },
     "scripts-lisp": {

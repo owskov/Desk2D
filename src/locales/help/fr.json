@@ -195,6 +195,7 @@
         "Saisie directe de distance : orientez le curseur le long d'un guide Ortho ou Polaire, saisissez une valeur unique (par exemple 250), puis appuyez sur Enter.",
         "Virgule dans la ligne de commande : par défaut, une virgule sépare x et y, donc 12,5 est le point x=12, y=5 (tapez 12.5 pour un nombre). Dans Paramètres, vous pouvez choisir Séparateur décimal (12,5) : 12,5 est alors un nombre et un point se tape 10,5;20. La première fois que vous tapez 12,5 là où un nombre est attendu, Desk2D vous le demande. @ et < fonctionnent dans les deux cas ; les scripts, LISP et les commandes IA lisent toujours la virgule comme x,y.",
         "Fractions dans les dessins en pouces et en pieds : 6-3/4 et 6 3/4 valent 6,75 et 3/4 vaut 0,75, aussi dans @6-3/4<0, @1-1/2,2-1/4 et dans les champs numériques des Propriétés et des boîtes de dialogue. Dans les dessins en millimètres, 100-3/4 vaut 100 moins 3/4 (saisissez 100+3/4 pour 100,75). L’historique des commandes indique le nombre utilisé. Sur la ligne de commande, un espace termine la saisie comme Enter : saisissez donc 6-3/4 sans espace.",
+        "Les angles sont en degrés et se lisent de la même façon dans toutes les unités de dessin : 45-1/2 vaut 45 moins 1/2 = 44,5 (saisissez 45+1/2 pour 45,5) sur la ligne de commande, au curseur, dans @10<45-1/2 et dans les scripts, et l’historique des commandes l’indique. Les champs d’angle des Propriétés et des boîtes de dialogue n’acceptent pas 45-1/2 ; saisissez 44,5. Il n’existe pas de verrouillage d’angle avec <45 : saisissez la longueur et l’angle ensemble (@10<45).",
         "Utilisez UCS pour déplacer ou faire pivoter l'origine du système de coordonnées de travail pour des ailes inclinées ou des sous-ensembles pivotés ; cliquez sur le bouton UCS dans la Barre d'état pour revenir au WCS."
       ],
       "tips": [
@@ -1415,7 +1416,8 @@
         "Vous pouvez placer une expression LISP sur une ligne, ex. (setq r 10), puis utiliser !r comme valeur d'entrée."
       ],
       "tips": [
-        "Si un nom de commande contient une faute de frappe, l'erreur indique le numéro de ligne et suggère la commande la plus proche (CIRCEL → CIRCLE). Un script qui dure plus de 10 secondes s'arrête à la ligne atteinte ; ce qui a déjà été exécuté est conservé, et un seul Ctrl+Z l'annule."
+        "Si un nom de commande contient une faute de frappe, l'erreur indique le numéro de ligne et suggère la commande la plus proche (CIRCEL → CIRCLE).",
+        "Un script s'exécute jusqu'au bout, quelle que soit sa longueur. Un long script affiche sa progression (Ligne n sur m) ; Esc ou Arrêter y met fin entre deux commandes. Ce qui a été exécuté est conservé, un seul Ctrl+Z l'annule, et le message indique la ligne. Le LISP d'un script est arrêté après 10 secondes par expression."
       ]
     },
     "scripts-lisp": {
