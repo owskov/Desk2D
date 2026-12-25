@@ -7631,6 +7631,8 @@
   "cmd.history:: (incl. report CSV/JSON)": " (含报告 CSV/JSON)",
   "cmd.history::HATCH: Filled 1 selected boundary loop with {pattern}{assoc}.": "HATCH：已用 {pattern} 填充 1 个选定的边界{assoc}。",
   "cmd.history::HATCH: Filled {count} selected boundary loops with {pattern}{assoc}.": "HATCH：已用 {pattern} 填充 {count} 个选定的边界{assoc}。",
+  "cmd.history::HATCH: 1 picked object is not a closed boundary and was not filled.": "HATCH：1 个选定对象不是闭合边界，未填充。",
+  "cmd.history::HATCH: {count} picked objects are not closed boundaries and were not filled.": "HATCH：{count} 个选定对象不是闭合边界，未填充。",
   "cmd.history:: (associative)": " (关联)",
   "cmd.history::BOUNDARY: Created closed polyline boundary ({count} vertices{bridged}).": "BOUNDARY：已创建闭合多段线边界（{count} 个顶点{bridged}）。",
   "cmd.history::, gap-bridged": "，已桥接间隙",
