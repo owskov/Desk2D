@@ -41,7 +41,7 @@ import { spaceEntities } from '@core/spaceEntities';
 import { dockCloseTitle } from './dockCloseTitle';
 import { CommitNumberInput } from './NumberInput';
 import { commitNumberDraft } from './numberInputModel';
-import { entityTypeName } from '@parametric/index';
+import { entityTypeLabel } from './entityTypeLabel';
 import {
   applyMultiEdit,
   countReverted,
@@ -57,9 +57,6 @@ import {
  * Commit numeric property edits on blur / Enter / arrow step so typing "125" creates 1 undo entry, not 3!
  * "12,5" and "12.5" give 12.5 in every UI language; Escape and an empty or unfinished field keep the stored value.
  */
-/** Object types with a translated name (entityTypeName); others keep their DXF name. */
-const NAMED_TYPES = new Set(['line', 'circle', 'arc', 'polyline', 'point', 'ellipse', 'spline', 'text', 'insert', 'hatch', 'dimension']);
-
 const DraftNumberInput: React.FC<{
   /** null: the selected objects hold different values (the field is empty and shows `placeholder`). */
   value: number | null;
@@ -160,12 +157,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   const checkUid = useId();
   const da = uiLang === 'da';
   // Object type in the user's language ("Kreis", "Block"); types without a translated name keep their DXF name.
-  const typeLabel = (t: string) => {
-    if (t === 'mtext') return tr('Multiline Text', 'cmdLabel');
-    if (!NAMED_TYPES.has(t)) return t.toUpperCase();
-    const n = entityTypeName(t, uiLang);
-    return n.charAt(0).toLocaleUpperCase(uiLang) + n.slice(1);
-  };
+  const typeLabel = (t: string) => entityTypeLabel(t, uiLang);
   const [newPropKey, setNewPropKey] = useState('');
   const [newPropVal, setNewPropVal] = useState('');
   const [propNotice, setPropNotice] = useState<string | null>(null);
@@ -721,7 +713,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
             {/* GENERAL PROPERTIES */}
             {anyLocked && (
               <div className="prop-hint" style={{ color: 'var(--amber)', marginBottom: 6 }}>
-                🔒 {allLocked ? tr('Selected object is on a locked layer (read-only).') : tr('Some selected objects are on locked layers and will be skipped.')}
+                🔒 {allLocked ? (selected.length > 1 ? tr('The selected objects are on locked layers (read-only).') : tr('Selected object is on a locked layer (read-only).')) : tr('Some selected objects are on locked layers and will be skipped.')}
               </div>
             )}
             <div className="prop-section">
@@ -762,7 +754,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   <option value="BYLAYER">{tr("ByLayer")}</option>
                   <option value="BYBLOCK">{tr("ByBlock")}</option>
                   {CAD_SWATCH_PALETTE.map((sw) => (
-                    <option key={sw.hex} value={sw.hex}>{uiLang === 'da' ? sw.nameDa : sw.name}</option>
+                    <option key={sw.hex} value={sw.hex}>{tr(sw.name, 'color')}</option>
                   ))}
                 </select>
               </div>
