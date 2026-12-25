@@ -165,6 +165,76 @@ export default {
         },
       );
 
+      // 3. Plate with R=10 semicircular notch: OFFSET d=5 (R/2) preserves R=5 arc + swing arcs,
+      //    OFFSET d=10 & d=15 outward succeed cleanly, and SYMOFFSET warns when inward side has no room.
+      await recordStep(
+        'OFFSET preserves arcs at d=R/2 and succeeds outward at d>=R; SYMOFFSET reports missing side',
+        'OFFSET 5 and 10 outward on notchR10 plate, plus SYMOFFSET 15 on 20x20 square',
+        'R=5 arc preserved at d=5 (3 arcs), outward succeeds at d=10 (2 arcs), SYMOFFSET logs inward no-room notice',
+        async () => {
+          await loadShapesDoc('offset-arc-notch.f2d', [
+            {
+              ...base,
+              id: 'notch_r10',
+              type: 'polyline',
+              layer: 'PARTS',
+              closed: true,
+              vertices: [
+                { x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 60 },
+                { x: 60, y: 60, bulge: -1 }, { x: 40, y: 60 }, { x: 0, y: 60 },
+              ],
+            },
+            {
+              ...base,
+              id: 'tiny_sq',
+              type: 'polyline',
+              layer: 'PARTS',
+              closed: true,
+              vertices: [{ x: 0, y: 80 }, { x: 20, y: 80 }, { x: 20, y: 100 }, { x: 0, y: 100 }],
+            },
+          ]);
+
+          await submitCli(page, 'OFFSET');
+          await submitCli(page, '5');
+          await clickWorld(50, 0);
+          await clickWorld(50, -25);
+          let doc = await getActiveDoc(page);
+          assert(doc.entities.length === 3, `Expected 3 entities after notch d=5, got ${doc.entities.length}`);
+          const out5 = doc.entities[2];
+          const arcs5 = out5.vertices.filter((v) => Math.abs(v.bulge || 0) > 1e-6);
+          assert(arcs5.length === 3, `Expected 3 arcs at d=R/2 (two swing arcs + R=5 notch arc), got ${arcs5.length}`);
+          await page.keyboard.press('Escape');
+          await waitRaf(page);
+
+          await submitCli(page, 'OFFSET');
+          await submitCli(page, '10');
+          await clickWorld(50, 0);
+          await clickWorld(50, -25);
+          doc = await getActiveDoc(page);
+          assert(doc.entities.length === 4, `Expected 4 entities after notch d=10 outward, got ${doc.entities.length}`);
+          const out10 = doc.entities[3];
+          const arcs10 = out10.vertices.filter((v) => Math.abs(v.bulge || 0) > 1e-6);
+          assert(arcs10.length === 2, `Expected 2 swing arcs at d=R outward, got ${arcs10.length}`);
+          await page.keyboard.press('Escape');
+          await waitRaf(page);
+
+          // SYMOFFSET 15 on 20x20 square: creates outward copy and explicitly states inward side has no room
+          await submitCli(page, 'SYMOFFSET');
+          await submitCli(page, '15');
+          await clickWorld(10, 80);
+          doc = await getActiveDoc(page);
+          assert(doc.entities.length === 5, `Expected 5 entities after partial SYMOFFSET, got ${doc.entities.length}`);
+          const logs = (await summary()).lastLogs || [];
+          assert(
+            logs.some((l) => /inward side has no room|no room/i.test(l)),
+            `Expected partial SYMOFFSET notice, got ${JSON.stringify(logs)}`,
+          );
+          await page.keyboard.press('Escape');
+          await waitRaf(page);
+          return 'Notch R=10 preserved arcs at d=5, succeeded outward at d=10, and SYMOFFSET reported missing inward side';
+        },
+      );
+
       assert(
         !guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length,
         `Console/page errors: ${JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 400)}`,

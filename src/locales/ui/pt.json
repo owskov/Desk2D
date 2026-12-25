@@ -10507,5 +10507,11 @@
   "{v0} self-intersecting contours at {v1}": "{v0} contornos que se cruzam em {v1}",
   "Not cut: {v0}. Close or clean them in step 1 (Geometry Doctor).": "Não cortado: {v0}. Feche ou limpe-os na etapa 1 (Diagnóstico de geometria).",
   "Held back 1 enclosed contour so it is not cut as an outer outline.": "1 contorno interno foi retido para não ser cortado como contorno externo.",
-  "Held back {v0} enclosed contours so they are not cut as outer outlines.": "{v0} contornos internos foram retidos para não serem cortados como contornos externos."
+  "Held back {v0} enclosed contours so they are not cut as outer outlines.": "{v0} contornos internos foram retidos para não serem cortados como contornos externos.",
+  "cmd.history::SYMOFFSET: Source shape crosses itself — offset skipped.": "SYMOFFSET: A forma de origem cruza-se consigo mesma — deslocamento ignorado.",
+  "cmd.history::SYMOFFSET: No room left on either side at this distance.": "SYMOFFSET: Não há espaço em nenhum dos lados a esta distância.",
+  "cmd.history::SYMOFFSET: Created 1 outward object at {distance} — inward side has no room at this distance.": "SYMOFFSET: Criado 1 objeto exterior a {distance} — não há espaço para o interior a esta distância.",
+  "cmd.history::SYMOFFSET: Created {count} outward objects at {distance} — inward side has no room at this distance.": "SYMOFFSET: Criados {count} objetos exteriores a {distance} — não há espaço para o interior a esta distância.",
+  "cmd.history::SYMOFFSET: Created 1 object on one side at {distance} — the other side has no room at this distance.": "SYMOFFSET: Criado 1 objeto de um lado a {distance} — não há espaço do outro lado a esta distância.",
+  "cmd.history::SYMOFFSET: Created {count} objects on one side at {distance} — the other side has no room at this distance.": "SYMOFFSET: Criados {count} objetos de um lado a {distance} — não há espaço do outro lado a esta distância."
 }
