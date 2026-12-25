@@ -168,5 +168,8 @@ export const VIDEO_TARGETS = Object.freeze({
   "cmd-pline": "https://www.youtube.com/watch?v=cMbWBbFkDDo",
   "cmd-align": "https://www.youtube.com/watch?v=QVRubzpNW3g",
   "sheet-vent-cover-offset-array": "https://www.youtube.com/watch?v=9WX18gCTwMo",
-  "gasket-bolt-circle": "https://www.youtube.com/watch?v=iNUtJ6iDeK0"
+  "gasket-bolt-circle": "https://www.youtube.com/watch?v=iNUtJ6iDeK0",
+  "cmd-dist": "https://www.youtube.com/watch?v=w9izTDINzkk",
+  "cmd-insert": "https://www.youtube.com/watch?v=4C3AKviXTSM",
+  "cmd-dimangular": "https://www.youtube.com/watch?v=3cXQgTpULFc"
 });

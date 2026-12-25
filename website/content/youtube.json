@@ -4793,6 +4793,87 @@
         "title": "DN100-flangetætning (8 bolthuller): Polar Array & DXF",
         "summary": "Fordel otte Ø18-bolthuller jævnt omkring en Ø180 DN100-flangetætning med polært ARRAY og Center-OSNAP, og eksportér en ren skære-DXF."
       }
+    },
+    {
+      "id": "cmd-dist",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "w9izTDINzkk",
+      "duration": "0:54",
+      "poster": "/media/yt-t4-dist-1280.webp",
+      "posterSm": "/media/yt-t4-dist-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "DIST"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use DIST (DI)",
+        "summary": "Learn the DIST (DI) command in Desk2D in 54 seconds. Check a 220 mm plate width, measure 160 mm center-to-center bolt hole spacing with Center OSNAP, and read chamfer diagonal length and angle without cluttering your drawing."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du DIST (DI)",
+        "summary": "Lær DIST (DI) i Desk2D på 54 sekunder. Tjek pladebredde (220 mm), mål 160 mm centerafstand mellem bolthuller med Center OSNAP og aflæs skrå affasningslængde og vinkel uden målstøj."
+      }
+    },
+    {
+      "id": "cmd-insert",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "4C3AKviXTSM",
+      "duration": "0:57",
+      "poster": "/media/yt-t4-insert-1280.webp",
+      "posterSm": "/media/yt-t4-insert-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "INSERT"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use INSERT (I)",
+        "summary": "Learn the INSERT (I) command in Desk2D in 57 seconds. Place saved VALVE and SENSOR blocks interactively on canvas with live ghost preview, OSNAP stamping, and instant 90° rotation using the R key."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du INSERT (I)",
+        "summary": "Lær INSERT (I) i Desk2D på 57 sekunder. Placér gemte VALVE- og SENSOR-blokke direkte på lærredet med levende forhåndsvisning, OSNAP-stempling og hurtig 90°-rotation med tasten R."
+      }
+    },
+    {
+      "id": "cmd-dimangular",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "3cXQgTpULFc",
+      "duration": "0:54",
+      "poster": "/media/yt-t4-dimangular-1280.webp",
+      "posterSm": "/media/yt-t4-dimangular-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "DIMANGULAR"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use DIMANGULAR (DAN)",
+        "summary": "Learn DIMANGULAR (DAN) in Desk2D in 54 seconds. Dimension a 45° bevel via Annotate -> Angular, measure a 60° V-notch with CLI DAN, and dimension an obtuse 120° bend accurately with OSNAP."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du DIMANGULAR (DAN)",
+        "summary": "Lær DIMANGULAR (DAN) i Desk2D på 54 sekunder. Målsæt 45° affasning via Annotate -> Angular, 60° V-hak med CLI DAN og 120° stump bukning præcist med OSNAP."
+      }
     }
   ]
 }
