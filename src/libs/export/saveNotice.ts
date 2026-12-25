@@ -38,6 +38,18 @@ export function arrayLossNote(count: number): string {
 }
 const arrayLossCount = (note: string) => Number(/^Arrays saved as separate objects \((\d+)\)$/.exec(note)?.[1] ?? 0);
 
+/**
+ * e.g. `PDF underlays left out (2: plan.pdf, el.pdf)` (underlag-i-dxf-01): DWG leaves PDF underlays out instead of
+ * writing them as loose lines among the user's own. Only file names, never a folder.
+ */
+export function pdfUnderlayLossNote(names: readonly string[], count = names.length): string {
+  return 'PDF underlays left out (' + count + ': ' + names.join(', ') + ')';
+}
+const pdfUnderlayLoss = (note: string): { n: number; names: string } | null => {
+  const m = /^PDF underlays left out \((\d+): (.*)\)$/s.exec(note);
+  return m ? { n: Number(m[1]), names: m[2] } : null;
+};
+
 /** Log-only note, e.g. `Arrays kept for Desk2D (3)`: Desk2D opens them as arrays again, other programs see the objects. Not a loss. */
 export function arraysKeptNote(count: number): string {
   return 'Arrays kept for Desk2D (' + count + ')';
@@ -341,6 +353,8 @@ function writerNote(note: string, lang: AppLanguage): string {
   if (arrays) return say(arrays === 1 ? 'arrayExchange.log.one' : 'arrayExchange.log.many', lang, { n: arrays });
   const links = xrefLinksLost(note);
   if (links) return xrefLinksSentence(links, lang);
+  const underlays = pdfUnderlayLoss(note);
+  if (underlays) return say(underlays.n === 1 ? 'pdfUnderlayLoss.log.one' : 'pdfUnderlayLoss.log.many', lang, underlays);
   const parametric = parametricParts(note);
   if (parametric) return say('dwgAsk.notKept', lang, { list: joinAnd(parametricItems(parametric, lang), lang) });
   const titleNote = translateTitleFieldNote(note, lang);
@@ -476,10 +490,11 @@ function dwgLosses(notices: readonly string[]) {
   const custom = notices.includes('Custom properties omitted');
   const metadata = notices.includes('Drawing metadata omitted');
   const named = (n: string) => isPalette(n) || !!loweredParts(n) || !!viewportParts(n) || !!wireLossCount(n) || !!annotativeLossCount(n) ||
-    !!layerStatesParts(n) || !!xrefBlocksCount(n) || !!xrefLinksLost(n) || !!parametricParts(n) || !!arrayLossCount(n) ||
+    !!layerStatesParts(n) || !!xrefBlocksCount(n) || !!xrefLinksLost(n) || !!parametricParts(n) || !!arrayLossCount(n) || !!pdfUnderlayLoss(n) ||
     !!dimensionLinkLossCount(n) || n === 'Custom properties omitted' || n === 'Drawing metadata omitted';
   return {
     lowered: notices.map(loweredParts).find(Boolean) ?? null,
+    underlays: notices.map(pdfUnderlayLoss).find(Boolean) ?? null,
     // Arrays and dimensions without a link are named with their count, never as "other Desk2D data" (dwg-moenster-advarsel-01).
     arrays: notices.map(arrayLossCount).find(Boolean) ?? 0,
     links: notices.map(dimensionLinkLossCount).find(Boolean) ?? 0,
@@ -494,7 +509,7 @@ function dwgLosses(notices: readonly string[]) {
   };
 }
 type DwgLosses = ReturnType<typeof dwgLosses>;
-const anyLoss = (l: DwgLosses) => !!(l.lowered || l.arrays || l.xrefs || l.xrefLinks || l.viewports || l.states || l.wires || l.annotative ||
+const anyLoss = (l: DwgLosses) => !!(l.lowered || l.underlays || l.arrays || l.xrefs || l.xrefLinks || l.viewports || l.states || l.wires || l.annotative ||
   l.parametric || l.links || l.custom || l.metadata || l.other);
 
 /** Constraints, variables, custom properties and drawing metadata: named in one list, so the question stays short. */
@@ -511,6 +526,7 @@ function dwgLossParts(notices: readonly string[], lang: AppLanguage): string[] {
   const l = dwgLosses(notices);
   const viewports = (l.viewports?.kept ?? 0) + (l.viewports?.dropped ?? 0);
   return [
+    ...(l.underlays ? [say(l.underlays.n === 1 ? 'pdfUnderlayLoss.part.one' : 'pdfUnderlayLoss.part.many', lang, l.underlays)] : []),
     ...(l.xrefs ? [say(l.xrefs === 1 ? 'dwgAsk.part.xrefs.one' : 'dwgAsk.part.xrefs.many', lang, { n: l.xrefs })] : []),
     ...(l.xrefLinks ? [say(l.xrefLinks.n === 1 ? 'dwgAsk.part.xrefLinks.one' : 'dwgAsk.part.xrefLinks.many', lang, { n: l.xrefLinks.n })] : []),
     ...(l.lowered ? [say('dwgAsk.part.lowered', lang, { list: loweredList(l.lowered, lang) })] : []),
@@ -532,6 +548,10 @@ export function dwgLossQuestion(notices: readonly string[], lang: AppLanguage): 
   if (!anyLoss(losses)) return null;
   const { lowered, viewports, states, wires, annotative, other } = losses;
   const sentences: string[] = [];
+  // PDF underlays first (underlag-i-dxf-01): the file leaves them out, and the way to get their lines.
+  if (losses.underlays) {
+    sentences.push(say(losses.underlays.n === 1 ? 'pdfUnderlayLoss.dwgAsk.one' : 'pdfUnderlayLoss.dwgAsk.many', lang, losses.underlays));
+  }
   if (lowered) {
     const text = say(loweredTotal(lowered) === 1 ? 'dwgAsk.lowered.one' : 'dwgAsk.lowered.many', lang, { list: loweredList(lowered, lang) });
     sentences.push(text.charAt(0).toUpperCase() + text.slice(1));

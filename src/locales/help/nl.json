@@ -197,6 +197,7 @@
         "Directe afstandsinvoer: wijs met de cursor langs een Ortho- of Polaire hulplijn, typ één getal (bijvoorbeeld 250) en druk op Enter.",
         "Komma op de opdrachtregel: standaard scheidt een komma x en y, dus 12,5 is het punt x=12, y=5 (typ 12.5 voor een getal). In Instellingen kunt u in plaats daarvan Decimaalteken (12,5) kiezen: dan is 12,5 een getal en typt u een punt als 10,5;20. De eerste keer dat u 12,5 typt waar één getal wordt verwacht, vraagt Desk2D het. @ en < werken met beide; scripts, LISP en AI-opdrachten lezen een komma altijd als x,y.",
         "Breuken in tekeningen in inch en voet: 6-3/4 en 6 3/4 zijn 6,75 en 3/4 is 0,75, ook in @6-3/4<0, @1-1/2,2-1/4 en in de getalvelden van Eigenschappen en dialoogvensters. In tekeningen in millimeters is 100-3/4 gelijk aan 100 min 3/4 (typ 100+3/4 voor 100,75). De opdrachtgeschiedenis laat zien welk getal is gebruikt. Op de opdrachtregel beëindigt een spatie de invoer net als Enter, dus typ 6-3/4 zonder spatie.",
+        "Hoeken zijn graden en worden in elke tekeningeenheid hetzelfde gelezen: 45-1/2 is 45 min 1/2 = 44,5 (typ 45+1/2 voor 45,5) op de opdrachtregel, bij de cursor, in @10<45-1/2 en in scripts, en de opdrachtgeschiedenis laat dat zien. De hoekvelden van Eigenschappen en dialoogvensters nemen 45-1/2 niet aan; typ 44,5. Er is geen hoekvergrendeling met <45: typ de lengte en de hoek samen (@10<45).",
         "Gebruik UCS om de oorsprong van het werkcoördinatenstelsel te verplaatsen of te roteren voor schuine vleugels of gedraaide samenstellingen; klik op de UCS-knop in de Statusbalk om terug te keren naar WCS."
       ],
       "tips": [
@@ -1377,7 +1378,8 @@
         "Je kunt een LISP-expressie op een regel zetten, bijv. (setq r 10), en daarna !r als invoer gebruiken."
       ],
       "tips": [
-        "Bij een typfout in een opdrachtnaam meldt de foutmelding het regelnummer en stelt de dichtstbijzijnde opdracht voor (CIRCEL → CIRCLE). Een script dat langer dan 10 seconden loopt, stopt bij de regel die het heeft bereikt; wat al is uitgevoerd, blijft staan en één keer Ctrl+Z maakt het ongedaan."
+        "Bij een typfout in een opdrachtnaam meldt de foutmelding het regelnummer en stelt de dichtstbijzijnde opdracht voor (CIRCEL → CIRCLE).",
+        "Een script loopt tot het einde, hoe lang het ook is. Een lang script toont de voortgang (Regel n van m); Esc of Stoppen beëindigt het tussen twee opdrachten. Wat al is uitgevoerd, blijft staan, één keer Ctrl+Z maakt het ongedaan en de melding noemt de regel. LISP in een script wordt na 10 seconden per expressie gestopt."
       ]
     },
     "scripts-lisp": {

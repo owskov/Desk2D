@@ -1,4 +1,5 @@
-import { formatUi, tUi, type AppLanguage } from '@core/i18n';
+import { resolveTableNameCase } from '@core/tableNames';
+import { formatUi, trBi, tUi, type AppLanguage } from '@core/i18n';
 import { describeTitleFieldIssue, titleFieldIssues, withFileTitleBlocks } from '@core/titleBlockFile';
 import { arcLengthPrimitives } from '@export/arcLengthDimension';
 import { emitPaperSpaceViewports } from './paperSpaceWriter';
@@ -7,6 +8,7 @@ import { XREF_BLOCK_CLIPS, XREF_INSERT_XDATA, xrefsToBlocks } from '@core/xrefEx
 import { xrefBlocksNote } from '@export/saveNotice';
 import { blockPinsXdataStrings, wireConnectionsLostOnSave, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, wireNetXdataStrings, wireNetRoles } from '@core/wireNetExchange';
 import { planArrayExchange, type ArrayExchangePlan } from '@core/arrayExchange';
+import { pdfUnderlaysInDrawing, withoutPdfUnderlays } from '@core/pdfUnderlayExchange';
 import {
   angleBetweenPoints,
   arcSweepCCW,
@@ -61,7 +63,11 @@ import {
   hexToClosestAci,
   layerColorAci,
   hexToDxfTrueColor,
-  LINETYPE_DASHES,
+  type DrawingSettings,
+  exchangeLinetypeName,
+  exchangeLinetypePattern,
+  exchangeLtscale,
+  extraLinetypeNames,
   makeArrowTriangle,
   mtextLineBaselines,
   PAPER_SIZES_MM,
@@ -69,7 +75,6 @@ import {
   hasMultilineAttributeValue,
   resolveBlockAttributeTexts,
   resolveDimStyle,
-  getPdfUnderlayWorldEntities,
   resolveDynamicInsertEntities,
   sampleSplineEntity,
   sanitizeCustomProperties,
@@ -82,7 +87,6 @@ import { evaluateFieldText } from '@scripting/index';
 import { isFullEllipseSweep } from './declaredUnits';
 import { SaveTooLargeError } from '@core/memoryGuard';
 import { dimensionAssociationsLostOnSave, planDimensionAssociations, writtenAsFileDimension, type FileDimAssoc } from '@core/dimensionAssociation';
-import { trBi } from '@core/i18n';
 import { groupsToWrite, orderGroupHandles, type GroupToWrite } from '@core/drawingGroups';
 import { layerStateToRecord, layerStateXrecordPairs } from '@core/layerStateRecords';
 
@@ -102,6 +106,8 @@ interface HandleSeq {
   groups?: GroupWriteState;
   /** The links of associative dimensions being written (maal-kobling-dxf-dwg-01). */
   dimAssoc?: DimAssocWriteState;
+  /** The drawing's settings: the file linetype names and patterns to write back (linjetype-skala-03). */
+  settings?: DrawingSettings;
 }
 
 /** maal-kobling-dxf-dwg-01: one DIMASSOC per associative dimension of model space or a sheet. */
@@ -157,6 +163,10 @@ class DxfBuilder {
 
   get names(): DxfNames {
     return (this.handleSeq.names ??= new DxfNames());
+  }
+
+  get settings(): DrawingSettings | undefined {
+    return this.handleSeq.settings;
   }
 
   pair(code: number, value: string | number): void {
@@ -709,7 +719,8 @@ function writeCommonProps(b: DxfBuilder, e: CadEntity, ownerHandle: string, inPa
   if (e.linetype !== 'BYLAYER') {
     const ltStr = e.linetype as string;
     const validLt = ltStr === 'BYBLOCK' || (ALL_LINETYPES as readonly string[]).includes(ltStr);
-    if (validLt) b.pair(6, ltStr);
+    // linjetype-skala-03: a file linetype (HIDDEN2, DASHEDX2 …) is written under its own name, as it was read.
+    if (validLt) b.pair(6, ltStr === 'BYBLOCK' || !b.settings ? ltStr : exchangeLinetypeName(b.settings, ltStr, e.linetypeName));
   }
   if (e.color === 'BYBLOCK') {
     b.pair(62, 0);
@@ -2110,21 +2121,10 @@ function* writeEntity(
       break;
     }
 
-    case 'pdfunderlay': {
-      const cached = getPdfUnderlayWorldEntities(e, false, doc);
-      if (cached.length > 0) {
-        const hasClip = Boolean(e.clipPolygon && e.clipPolygon.length >= 3);
-        if (hasClip) activeClips.push(e.clipPolygon!);
-        try {
-          for (const item of cached) {
-            yield* writeEntity(b, item.entity, doc, ownerHandle, activeClips, anonDimBlocks, inPaperSpace, styleTable, depth + 1);
-          }
-        } finally {
-          if (hasClip) activeClips.pop();
-        }
-      }
+    case 'pdfunderlay':
+      // underlag-i-dxf-01: a PDF underlay is a reference, never loose lines among the user's own. Desk2D keeps no PDF
+      // file to point a PDFUNDERLAY at, so the DXF leaves it out; inspectDxfExport names it before the save.
       break;
-    }
   }
 }
 
@@ -2254,15 +2254,20 @@ function* buildDxfSteps(
   spill?: HandleSeq['spill'],
 ): Generator<void, DxfBuilder> {
   // Sheets showing Desk2D's title block get it as a block with attributes, so other programs show the fields.
-  doc = withFileTitleBlocks(doc);
-  // XREFs as blocks with Desk2D data (dxf-xref-tab-01), the same as in DWG.
+  // A name twice in another letter case would be dropped by other programs: write the second under a free name.
+  doc = withFileTitleBlocks(resolveTableNameCase(doc).doc);
+  // XREFs as blocks with Desk2D data (dxf-xref-tab-01), the same as in DWG. Their layers are made unique in any letter
+  // case there, with the source name kept in the data, so the guard above stays true.
   if (options?.xrefsAsBlocks) doc = xrefsToBlocks(doc).doc;
   // Check the time once per batch in the async consumer. Synchronous callers drain immediately.
   let processed = 0;
   const cleanCustomProps = sanitizeCustomProperties(doc.customProperties);
   const customPropEntries = Object.entries(cleanCustomProps);
   // $CUSTOMPROPERTYTAG / $CUSTOMPROPERTY were introduced in DXF R2004 (AC1018+); auto-upgrade default AC1015 -> AC1024 when custom properties are present
-  const acadVer: DxfExportVersion = options?.version ?? (customPropEntries.length > 0 ? 'AC1024' : 'AC1015');
+  // $MSLTSCALE / $CANNOSCALE (linetypes scaled by the annotation scale) are R2007+ header variables, too.
+  const modelLtScale = doc.settings.linetypeUnits === 'drawing' ? doc.settings.linetypeModelScale : undefined;
+  const needsModelLtScale = modelLtScale !== undefined && Number.isFinite(modelLtScale) && modelLtScale > 0 && Math.abs(modelLtScale - 1) > 1e-9;
+  const acadVer: DxfExportVersion = options?.version ?? (customPropEntries.length > 0 || needsModelLtScale ? 'AC1024' : 'AC1015');
   const reservedHandles = new Set<string>();
   function* reserveList(list?: readonly CadEntity[]) {
     if (!list) return;
@@ -2284,6 +2289,7 @@ function* buildDxfSteps(
     used: new Set<string>(),
     ...(spill ? { spill } : {}),
     names: new DxfNames(doc),
+    settings: doc.settings,
   };
   const names = handleSeq.names!;
   const b = new DxfBuilder(handleSeq);
@@ -2422,7 +2428,8 @@ function* buildDxfSteps(
 
   // Emit Paper Space entities & native VIEWPORT records with 67=1 & 330=paperSpaceRecHandle, plus canonical `*Paper_Space0`, `*Paper_Space1`, ...
   // blocks & native AC1015 `OBJECTS/LAYOUT` records for EVERY layout sheet so external CAD apps & LibreDWG preserve all sheets & viewports!
-  const extBb = documentBBox(doc);
+  // The extents fit what the file holds: PDF underlays are left out (underlag-i-dxf-01).
+  const extBb = documentBBox(withoutPdfUnderlays(doc));
   const layoutsList = doc.layouts ?? [];
   const primaryLayoutIdx = (() => {
     const activeIdx = doc.activeSpace !== 'model' ? layoutsList.findIndex((l) => l.id === doc.activeSpace) : -1;
@@ -2603,8 +2610,18 @@ function* buildDxfSteps(
   b.pair(70, doc.settings.pdmode);
   b.pair(9, '$PDSIZE');
   b.pair(40, doc.settings.pdsize);
+  // linjetype-skala-02: the LTSCALE that shows other programs the pattern Desk2D draws (a Desk2D drawing's pattern
+  // follows the print scale; written at its reference scale). PSLTSCALE as read, else on (the file default).
   b.pair(9, '$LTSCALE');
-  b.pair(40, doc.settings.ltscale);
+  b.pair(40, exchangeLtscale(doc));
+  b.pair(9, '$PSLTSCALE');
+  b.pair(70, doc.settings.linetypeUnits === 'drawing' && doc.settings.psltscale === false ? 0 : 1);
+  if (needsModelLtScale && acadVer !== 'AC1015') {
+    b.pair(9, '$MSLTSCALE');
+    b.pair(70, 1);
+    b.pair(9, '$CANNOSCALE');
+    b.pair(1, `1:${Number(modelLtScale!.toPrecision(12))}`);
+  }
   b.pair(9, '$DIMSTYLE');
   b.pair(2, names.dimStyle(activeDsName));
   b.pair(9, '$DIMTXT');
@@ -2736,7 +2753,9 @@ function* buildDxfSteps(
   b.pair(2, 'LTYPE');
   b.pair(5, b.nextHandle());
   b.pair(100, 'AcDbSymbolTable');
-  b.pair(70, ALL_LINETYPES.length + 2);
+  // linjetype-skala-03: built-in linetypes with the drawing's own lengths, then the file's other dashed linetypes.
+  const extraLinetypes = extraLinetypeNames(doc.settings);
+  b.pair(70, ALL_LINETYPES.length + 2 + extraLinetypes.length);
   for (const builtinLt of ['BYBLOCK', 'BYLAYER']) {
     b.pair(0, 'LTYPE');
     b.pair(5, b.nextHandle());
@@ -2750,8 +2769,9 @@ function* buildDxfSteps(
     b.pair(40, 0);
   }
   const linetypeHandles = new Map<string, string>();
-  for (const lt of ALL_LINETYPES) {
-    const dashes = LINETYPE_DASHES[lt];
+  for (const lt of [...ALL_LINETYPES, ...extraLinetypes]) {
+    // Positive = dash, negative = gap, 0 = dot (signed, as the file had it).
+    const elements = lt === 'CONTINUOUS' ? [] : exchangeLinetypePattern(doc.settings, lt);
     b.pair(0, 'LTYPE');
     const ltHandle = b.nextHandle();
     linetypeHandles.set(lt, ltHandle);
@@ -2762,12 +2782,10 @@ function* buildDxfSteps(
     b.pair(70, 0);
     b.pair(3, lt);
     b.pair(72, 65);
-    b.pair(73, dashes.length);
-    const totalLen = dashes.reduce((acc, v) => acc + v, 0);
-    b.pair(40, totalLen);
-    for (let i = 0; i < dashes.length; i++) {
-      // Positive = dash, negative = gap
-      b.pair(49, i % 2 === 0 ? dashes[i] : -dashes[i]);
+    b.pair(73, elements.length);
+    b.pair(40, elements.reduce((acc, v) => acc + Math.abs(v), 0));
+    for (const v of elements) {
+      b.pair(49, v);
       b.pair(74, 0); // Simple dash or gap, required even for non-complex linetypes.
     }
   }
@@ -2805,7 +2823,7 @@ function* buildDxfSteps(
     b.pair(62, l.visible ? aci : -aci);
     b.pair(420, hexToDxfTrueColor(l.color));
     const safeLayerLt = (ALL_LINETYPES as readonly string[]).includes(l.linetype) ? l.linetype : 'CONTINUOUS';
-    b.pair(6, safeLayerLt);
+    b.pair(6, exchangeLinetypeName(doc.settings, safeLayerLt, l.linetypeName));
     // AutoCAD rejects the entire file if this reserved layer is plottable.
     b.pair(290, l.printable && l.name.toUpperCase() !== 'DEFPOINTS' ? 1 : 0);
     b.pair(370, snapDxfLineweight370(l.lineweight >= 0 ? l.lineweight : 0.25));
@@ -3281,8 +3299,14 @@ export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en') {
   const lostLinks = dimensionAssociationsLostOnSave(doc, writtenAsFileDimension);
   const linkText = lostLinks
     ? formatUi(tUi(lostLinks === 1 ? 'dimLinkLoss.dxf.one' : 'dimLinkLoss.dxf.many', lang), { n: lostLinks }) : undefined;
-  const arrayNotice = [arrayText, wireText, annotativeText, linkText].filter(Boolean).join(' ') || undefined;
+  // PDF underlays the DXF leaves out (underlag-i-dxf-01): the same question before the save, with the way to get lines.
+  const underlays = pdfUnderlaysInDrawing(doc);
+  const underlayText = underlays.count
+    ? formatUi(tUi(underlays.count === 1 ? 'pdfUnderlayLoss.dxf.one' : 'pdfUnderlayLoss.dxf.many', lang),
+      { n: underlays.count, names: underlays.names.join(', ') }) : undefined;
+  const losses = [underlayText, arrayText, wireText, annotativeText, linkText];
+  const arrayNotice = losses.filter(Boolean).join(' ') || undefined;
   // The log wraps each list in a sentence. Keep the dialog's final period out of that list.
-  for (const text of [arrayText, wireText, annotativeText, linkText]) if (text) notes.push(text.replace(/[.。]$/, ''));
+  for (const text of losses) if (text) notes.push(text.replace(/[.。]$/, ''));
   return { notes, arrayNotice };
 }

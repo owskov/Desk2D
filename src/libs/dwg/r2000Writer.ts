@@ -1,3 +1,4 @@
+import { resolveTableNameCase } from '@core/tableNames';
 import { isMutantActive } from '@core/testHooks';
 import { filledTitleFields, isDesk2dTitleBlock, sheetFieldsForFile, titleFieldIssues, withFileTitleBlocks, type TitleFieldIssue } from '@core/titleBlockFile';
 import { originalFont } from '@core/cadExchange';
@@ -55,7 +56,6 @@ import {
   effectiveLinearRotation,
   effectiveDimLineIncrement,
   explodeEntity,
-  getPdfUnderlayWorldEntities,
   getToleranceDisplayRows,
   aciToHex,
   hexToClosestAci,
@@ -64,6 +64,10 @@ import {
   Layer,
   LayoutConfig,
   LINETYPE_DASHES,
+  exchangeLinetypeName,
+  exchangeLinetypePattern,
+  extraLinetypeNames,
+  exchangeLtscale,
   PAPER_SIZES_MM,
   insertAttributeSlots,
   resolveBlockAttributeTexts,
@@ -81,6 +85,7 @@ import { dimensionDstyleEntries } from '@dxf/writer';
 import { WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, wireNetRoles, wireNetXdataStrings } from '@core/wireNetExchange';
 import { XREF_LAYER_SEPARATOR, XREF_UNSAFE_NAME, xrefCopyKey, xrefFileForFile, xrefFileMeta, xrefHelperLayer, xrefXdataChunks } from '@core/xrefExchange';
 import { planArrayExchange } from '@core/arrayExchange';
+import { withoutPdfUnderlays } from '@core/pdfUnderlayExchange';
 
 export interface WriteDwgR2000Options {
   /**
@@ -888,7 +893,8 @@ export function describeBlockMetaDropped(names: readonly string[]): string {
  */
 export function writeDwgR2000WithReport(doc: CadDocument, opts: WriteDwgR2000Options = {}): DwgR2000WriteReport {
   // Sheets showing Desk2D's title block get it as a block with attributes, so other programs show the fields.
-  const fileDoc = withFileTitleBlocks(doc);
+  // A name twice in another letter case would be dropped (one layer, one block): write the second under a free name.
+  const fileDoc = withFileTitleBlocks(resolveTableNameCase(doc).doc);
   const builder = new R2000Builder(fileDoc, opts);
   const bytes = builder.build();
   return {
@@ -1046,7 +1052,8 @@ class R2000Builder {
     this.opts = opts;
     let bb: BBox | null = null;
     try {
-      const raw = documentBBox(doc);
+      // The extents fit what the file holds: PDF underlays are left out (underlag-i-dxf-01).
+      const raw = documentBBox(withoutPdfUnderlays(doc));
       bb = isBBoxValid(raw) ? raw : null;
     } catch {
       bb = null;
@@ -1106,10 +1113,11 @@ class R2000Builder {
     this.ltypeByKey.set('CONTINUOUS', this.H_LT_CONTINUOUS);
     this.ltypeByKey.set('BYBLOCK', this.H_LT_BYBLOCK);
     this.ltypeByKey.set('BYLAYER', this.H_LT_BYLAYER);
-    for (const [name, dashes] of Object.entries(LINETYPE_DASHES)) {
+    // linjetype-skala-03: built-in linetypes with the drawing's own lengths, then the file's other dashed linetypes.
+    for (const name of [...Object.keys(LINETYPE_DASHES), ...extraLinetypeNames(doc.settings)]) {
       if (name === 'CONTINUOUS') continue;
       const h = this.alloc();
-      this.ltypes.push({ handle: h, name, desc: name, dashes: dashes.slice(0, 12) });
+      this.ltypes.push({ handle: h, name, desc: name, dashes: exchangeLinetypePattern(doc.settings, name) });
       this.ltypeByKey.set(name.toUpperCase(), h);
     }
 
@@ -1478,7 +1486,7 @@ class R2000Builder {
     this.simplified[type] = (this.simplified[type] ?? 0) + 1;
   }
 
-  private styOf(e: Pick<CadEntity, 'layer' | 'color' | 'linetype' | 'lineweight' | 'ltscale'> & { colorAci?: number }): Sty {
+  private styOf(e: Pick<CadEntity, 'layer' | 'color' | 'linetype' | 'lineweight' | 'ltscale'> & { colorAci?: number; linetypeName?: string }): Sty {
     const layer = this.layerByKey.get((e.layer || '0').toLowerCase()) ?? this.layer0;
     let color = 256;
     let rgb: string | undefined;
@@ -1493,7 +1501,7 @@ class R2000Builder {
     if (lt === 'BYBLOCK') ltFlag = 1;
     else if (lt !== 'BYLAYER') {
       ltFlag = 3;
-      ltype = this.ltypeByKey.get(lt) ?? this.H_LT_CONTINUOUS;
+      ltype = this.ltypeByKey.get(exchangeLinetypeName(this.doc.settings, lt, e.linetypeName)) ?? this.ltypeByKey.get(lt) ?? this.H_LT_CONTINUOUS;
     }
     return {
       layer,
@@ -1889,8 +1897,8 @@ class R2000Builder {
         this.lowerXref(out, e, depth, sty);
         return;
       case 'pdfunderlay':
-        this.noteSimplified(e.type, depth);
-        recurse(getPdfUnderlayWorldEntities(e, true, doc).map((c) => c.entity));
+        // underlag-i-dxf-01: never loose lines among the user's own. R2000 has no PDFUNDERLAY and Desk2D keeps no PDF
+        // file to point at, so the DWG leaves the underlay out; serializeDrawingDwg names it in the question.
         return;
       default:
         if (e.type === 'dimension' && e.dimType === 'arcLength' && e.p3) {
@@ -2335,7 +2343,7 @@ class R2000Builder {
       w.RC(0x41); // 'A' alignment
       w.RC(dashes.length);
       for (let i = 0; i < dashes.length; i++) {
-        w.BD(i % 2 === 0 ? Math.abs(dashes[i]) : -Math.abs(dashes[i]));
+        w.BD(dashes[i]); // signed: + dash, − gap, 0 dot
         w.BS(0); // complex shapecode
         w.RD(0); // x offset
         w.RD(0); // y offset
@@ -2366,7 +2374,8 @@ class R2000Builder {
       w.CMC(layerColorAci(layer));
       this.tableHandles(w, sizePos, this.H_LAYER_CONTROL);
       w.H(5, this.H_PLACEHOLDER); // plot style
-      w.H(5, this.ltypeByKey.get(String(layer.linetype || 'CONTINUOUS').toUpperCase()) ?? this.H_LT_CONTINUOUS);
+      const layerLt = String(layer.linetype || 'CONTINUOUS').toUpperCase();
+      w.H(5, this.ltypeByKey.get(exchangeLinetypeName(this.doc.settings, layerLt, layer.linetypeName)) ?? this.ltypeByKey.get(layerLt) ?? this.H_LT_CONTINUOUS);
       this.finish(handle, w);
     }
 
@@ -3177,7 +3186,7 @@ class R2000Builder {
     w.B(1); // REGENMODE
     w.B(1); // FILLMODE
     w.B(0); // QTEXTMODE
-    w.B(1); // PSLTSCALE
+    w.B(s?.linetypeUnits === 'drawing' && s?.psltscale === false ? 0 : 1); // PSLTSCALE
     w.B(0); // LIMCHECK
     w.B(1); // USRTIMER
     w.B(0); // SKPOLY
@@ -3213,7 +3222,7 @@ class R2000Builder {
     w.BS(4); // ISOLINES
     w.BS(0); // CMLJUST
     w.BS(50); // TEXTQLTY
-    w.BD(s?.ltscale > 0 ? s.ltscale : 1); // LTSCALE
+    w.BD(s ? exchangeLtscale(doc) : 1); // LTSCALE: the pattern Desk2D shows (linetypeScale.ts)
     w.BD(s?.textHeight > 0 ? s.textHeight : 2.5); // TEXTSIZE
     w.BD(1); // TRACEWID
     w.BD(1); // SKETCHINC

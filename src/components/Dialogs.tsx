@@ -1548,7 +1548,7 @@ const ArrayModal: React.FC<{
           <label>{tr("Center X")}<NumberInput step="any" aria-invalid={centerOk(cxText) ? undefined : true} value={cxText} onChange={(e) => { setCxText(e.target.value); setCx(Number(e.target.value)); }} /></label>
           <label>{tr("Center Y")}<NumberInput step="any" aria-invalid={centerOk(cyText) ? undefined : true} value={cyText} onChange={(e) => { setCyText(e.target.value); setCy(Number(e.target.value)); }} /></label>
           <label>{tr("Total Items")}<NumberInput min={2} max={360} {...numField('count', count, setCount, (n) => Number.isInteger(n) && n >= 2 && n <= 360)} /></label>
-          <label>{tr("Fill Angle (°)")}<NumberInput step="any" {...numField('fill', fillDeg, setFillDeg, (n) => n !== 0)} /></label>
+          <label>{tr("Fill Angle (°)")}<NumberInput angle step="any" {...numField('fill', fillDeg, setFillDeg, (n) => n !== 0)} /></label>
           <label className="check-inline">
             <input type="checkbox" checked={rotateItems} onChange={(e) => setRotateItems(e.target.checked)} />
             {tr("Rotate items as copied")}
@@ -1850,7 +1850,7 @@ const BlockInsertModal: React.FC<{
             <label>{tr("Insert Y (for X,Y mode)")}<NumberInput value={py} onChange={(e) => setPy(Number(e.target.value))} /></label>
             <label>{tr("Scale X")}<NumberInput step={0.1} value={sx} onChange={(e) => setSx(Number(e.target.value))} /></label>
             <label>{tr("Scale Y")}<NumberInput step={0.1} value={sy} onChange={(e) => setSy(Number(e.target.value))} /></label>
-            <label className="span-2">{tr("Rotation (degrees)")}<NumberInput step={15} value={rot} onChange={(e) => setRot(Number(e.target.value))} /></label>
+            <label className="span-2">{tr("Rotation (degrees)")}<NumberInput angle step={15} value={rot} onChange={(e) => setRot(Number(e.target.value))} /></label>
           </>
         )}
       </div>
@@ -2016,7 +2016,7 @@ const HatchModal: React.FC<{
           </div>
           <div className="grid-2" style={{ marginTop: 10 }}>
             <label>{tr("Pattern Scale")}<NumberInput step="any" min={0.001} value={scale} onChange={(e) => setScale(Number(e.target.value))} /></label>
-            <label>{tr("Pattern Angle (°)")}<NumberInput step={15} value={angle} onChange={(e) => setAngle(Number(e.target.value))} /></label>
+            <label>{tr("Pattern Angle (°)")}<NumberInput angle step={15} value={angle} onChange={(e) => setAngle(Number(e.target.value))} /></label>
           </div>
         </div>
       ) : (
@@ -2047,7 +2047,7 @@ const HatchModal: React.FC<{
                 <option value="cylindrical">{tr("Cylindrical")}</option>
               </select>
             </label>
-            <label>{tr("Angle (°)")}<NumberInput step={15} value={gAngle} onChange={(e) => setGAngle(Number(e.target.value))} onDraftChange={(t) => t.trim() === '' && setGAngle(0)} /></label>
+            <label>{tr("Angle (°)")}<NumberInput angle step={15} value={gAngle} onChange={(e) => setGAngle(Number(e.target.value))} onDraftChange={(t) => t.trim() === '' && setGAngle(0)} /></label>
             <label>{tr("Colour 1")}<input type="color" value={gColor1} onChange={(e) => setGColor1(e.target.value)} /></label>
             <label>{tr("Colour 2")}<input type="color" value={gColor2} onChange={(e) => setGColor2(e.target.value)} /></label>
             <label>{tr("Opacity (%)")}<NumberInput min={5} max={100} step={5} value={gOpacity} onChange={(e) => setGOpacity(Number(e.target.value))} onDraftChange={(t) => t.trim() === '' && setGOpacity(0)} /></label>
@@ -3590,7 +3590,7 @@ const MTextModal: React.FC<{
         )}
         <label>{tr("Text Height")}<NumberInput min={0.001} step="any" value={height} onChange={(e) => setHeight(Number(e.target.value))} /></label>
         <label>{tr("Box Width")}<NumberInput min={0.001} step="any" value={width} onChange={(e) => setWidth(Number(e.target.value))} /></label>
-        <label className="span-2">{tr("Rotation (°)")}<NumberInput step="any" value={rot} onChange={(e) => setRot(Number(e.target.value))} /></label>
+        <label className="span-2">{tr("Rotation (°)")}<NumberInput angle step="any" value={rot} onChange={(e) => setRot(Number(e.target.value))} /></label>
       </div>
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={onClose}>{tr("Cancel")}</button>
