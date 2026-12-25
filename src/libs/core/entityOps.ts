@@ -126,7 +126,7 @@ import {
   XLineEntity,
   XrefEntity,
 } from './types';
-import { getLayer, isEntityLocked, isEntityVisible, layerColorAci, resolveEntityLinetype } from './colors';
+import { getLayer, getLayerExactMap, isEntityLocked, isEntityVisible, layerColorAci, resolveEntityLinetype } from './colors';
 import { layoutToleranceCell, parseToleranceCellTokens } from './gdtFrameText';
 import { xrefChildDoc } from './xrefLayers';
 import { setBlockLinetypeScale } from './linetypeScale';
@@ -4099,9 +4099,25 @@ export function documentBBox(doc: CadDocument): BBox {
     let maxY = -Infinity;
     const tb = idx.topBounds;
     const ents = doc.entities;
+    // Avoid per-entity WeakMap/Map layer lookups in the hot loop: when no host layer is hidden or frozen, only
+    // `e.visible === false` can hide a top-level entity; when a host layer is hidden, resolve the exact layer map
+    // once and cache the last layer name seen (adjacent entities typically share a layer).
+    const exactLayers = hostHidden ? getLayerExactMap(doc) : null;
+    let lastLayerName: string | undefined;
+    let lastLayerVis = true;
     for (let i = 0; i < ents.length; i++) {
       const e = ents[i];
-      if (!isEntityVisible(e, doc)) continue;
+      if (e.visible === false) continue;
+      if (hostHidden) {
+        const ln = e.layer;
+        if (ln !== lastLayerName) {
+          lastLayerName = ln;
+          const hit = exactLayers!.get(ln);
+          const layer = hit && hit.name === ln ? hit : getLayer(doc, ln);
+          lastLayerVis = !layer || (layer.visible && !layer.frozen);
+        }
+        if (!lastLayerVis) continue;
+      }
       if (e.type === 'insert') {
         const compiled = idx.compiledInserts.get(e.id);
         const bb = compiled ? compiledInsertExtents(compiled, doc) : entityExtentsBBox(e, doc, true);

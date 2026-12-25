@@ -231,6 +231,25 @@ describe('zoom-xref-skjult-02: extents leave out off and frozen layers inside an
     expect(viewportFitBox(xrOn, []).size.width).toBeCloseTo(10010, 6);
   });
 
+  it('large drawing with hidden/frozen host layers and mixed-case layer names counts only visible entities', () => {
+    clearDocumentSceneIndexCache();
+    const doc = host(N);
+    doc.layers.push(
+      layer(doc, 'VIS_A', { visible: true, frozen: false }),
+      layer(doc, 'HIDE_B', { visible: false, frozen: false }),
+      layer(doc, 'FRZ_C', { visible: true, frozen: true }),
+    );
+    doc.entities.push(
+      { ...makeBaseProps(doc), id: 'vis_mixed', type: 'line', layer: 'vis_a', p1: { x: 400, y: 0 }, p2: { x: 410, y: 0 } } as CadEntity,
+      { ...makeBaseProps(doc), id: 'hide_exact', type: 'line', layer: 'HIDE_B', p1: { x: 8000, y: 0 }, p2: { x: 8010, y: 0 } } as CadEntity,
+      { ...makeBaseProps(doc), id: 'hide_mixed', type: 'line', layer: 'hide_b', p1: { x: 8500, y: 0 }, p2: { x: 8510, y: 0 } } as CadEntity,
+      { ...makeBaseProps(doc), id: 'frz_exact', type: 'line', layer: 'FRZ_C', p1: { x: -8000, y: 0 }, p2: { x: -8010, y: 0 } } as CadEntity,
+      { ...makeBaseProps(doc), id: 'ent_hidden', type: 'line', layer: 'VIS_A', visible: false, p1: { x: 9500, y: 0 }, p2: { x: 9510, y: 0 } } as CadEntity,
+      xref(doc),
+    );
+    expectBox(documentBBox(doc), union(union(HOST, { minX: 400, minY: 0, maxX: 410, maxY: 0 }), { minX: 1000, minY: 0, maxX: 1010, maxY: 0 }));
+  });
+
   it('Zoom Extents of a large drawing with a hidden XREF layer stays linear in the number of objects', () => {
     const make = (n: number): CadDocument => {
       const doc = host(n);
@@ -238,13 +257,15 @@ describe('zoom-xref-skjult-02: extents leave out off and frozen layers inside an
       getDocumentSceneIndex(doc);
       return doc;
     };
-    const small = make(5000);
-    const big = make(20000);
+    // 20k -> 80k keeps the per-entity scan well above the fixed per-call signature/XREF overhead and the 0.05 ms
+    // noise floor, so linear code gives ~4 and DESK2D_GROWTH_MUTANT=quadratic reliably exceeds the 8x limit.
+    const small = make(20000);
+    const big = make(80000);
     expectGrowth({
-      label: 'documentBBox with a hidden XREF layer (5k -> 20k)',
-      sizes: [5000, 20000],
+      label: 'documentBBox with a hidden XREF layer (20k -> 80k)',
+      sizes: [20000, 80000],
       prepare: (n) => {
-        const d = n === 5000 ? small : big;
+        const d = n === 20000 ? small : big;
         // A new layer list each run: Zoom Extents after a layer change, so the result cache never hits.
         return { ...d, layers: d.layers.map((l) => ({ ...l })) };
       },
