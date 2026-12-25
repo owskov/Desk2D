@@ -46,6 +46,7 @@ import {
   getToleranceDisplayRows,
   GradientEntity,
   isEntityVisible,
+  xrefChildDoc,
   ParametricConstraint,
   RegionEntity,
   SplineEntity,
@@ -657,10 +658,11 @@ function xrefOutline(entity: XrefEntity, doc?: CadDocument): Point2D[] {
   if (entity.clipPolygon && entity.clipPolygon.length >= 3) return entity.clipPolygon;
   let bb: BBox;
   if (entity.loaded && doc) {
+    const xdoc = xrefChildDoc(doc, entity);
     bb = emptyBBox();
     for (const child of entity.entities) {
-      if (!isEntityVisible(child, doc)) continue;
-      const cb = entityBBox(child, doc);
+      if (!isEntityVisible(child, xdoc)) continue;
+      const cb = entityBBox(child, xdoc);
       if (isBBoxValid(cb)) bb = bboxUnion(bb, cb);
     }
   } else {

@@ -30,6 +30,13 @@ export default {
         await page.keyboard.press('Escape');
         await page.keyboard.press('Control+V');
       };
+      // Desk2D's own copy sits on the cursor after Paste; one click in the drawing places it (indsaet-med-punkt-01).
+      const placeOwnCopy = async () => {
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'PASTECLIP', null, { timeout: 8000 });
+        const box = await page.locator('[data-testid="cad-viewport"]').boundingBox();
+        await page.mouse.move(box.x + box.width / 2 - 20, box.y + box.height / 2 - 20);
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      };
       const menuPaste = async () => {
         // A user right-clicks the drawing and chooses Paste.
         const viewport = page.locator('[data-testid="cad-viewport"]');
@@ -140,18 +147,21 @@ export default {
         assert(/^Desk2D objects \(1\)\. Paste them in Desk2D with Ctrl\+V\.$/.test(systemText),
           `Desk2D's copy must also mark the system clipboard, got "${systemText.slice(0, 80)}"`);
         await page.getByTestId('cli-input').press('Control+V');
+        await placeOwnCopy();
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 2, null, { timeout: 4000 });
         const lines = (await ctx.getActiveDoc(page)).entities.filter((e) => e.type === 'line');
-        assert(lines.length === 2 && lines.some((l) => l.p1.x > 0 && l.p1.y > 0), 'The copy must be the Desk2D line, offset as before');
+        assert(lines.length === 2 && lines.some((l) => l.p1.x !== 0 || l.p1.y !== 0) && lines.every((l) => Math.abs(l.p2.x - l.p1.x - 50) < 1e-9),
+          'The copy must be the Desk2D line, placed where it was clicked');
         assert(!(await notice.isVisible()) || !/clipboard/i.test(await notice.innerText()), 'No external-paste message for an own paste');
         const cli = await page.getByTestId('cli-input').inputValue();
         assert(cli === '', `The clipboard text must not land in the command line, got "${cli}"`);
         await menuPaste();
+        await placeOwnCopy();
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 3, null, { timeout: 4000 });
         assert(!(await notice.isVisible()) || !/clipboard/i.test(await notice.innerText()), 'No external-paste message for an own paste from the menu');
         await page.getByTestId('ribbon-undo').click();
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 2, null, { timeout: 4000 });
-        return 'Ctrl+V and right-click Paste pasted the Desk2D copy, offset as before';
+        return 'Ctrl+V and right-click Paste put the Desk2D copy on the cursor; one click placed it';
       });
 
       await recordStep('Newer copy in another program wins', 'Ctrl+C in Desk2D, copy elsewhere, Ctrl+V', 'DXF text, then other content', async () => {
@@ -202,6 +212,7 @@ export default {
         }
         await ctx.startBlankViaRibbon(page);
         await pressPaste();
+        await placeOwnCopy();
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 1, null, { timeout: 4000 });
         const line = (await ctx.getActiveDoc(page)).entities.find((e) => e.type === 'line');
         assert(line, 'The line must be pasted into the new drawing');
@@ -238,6 +249,7 @@ export default {
         }
         const camBefore = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().camera);
         await pressPaste();
+        await placeOwnCopy();
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 4, null, { timeout: 4000 });
         await page.waitForTimeout(600);
         const camAfter = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().camera);

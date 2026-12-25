@@ -153,3 +153,33 @@ export function classifyLayerAutoRole(
   }
   return 'cut';
 }
+
+// ---------------------------------------------------------------------------------------------
+// Bend notes and mark layers (laser-keep-felt-01)
+// ---------------------------------------------------------------------------------------------
+
+/** Words that make a text a note for the press brake (»BEND UP 90 R2«, »Buk 90 grader op«, »Biegen 90° nach oben«). */
+const BEND_NOTE_WORDS = new Set([
+  'bend', 'bends', 'bendup', 'benddown', 'buk', 'bukke', 'bukkes', 'bukket', 'bukning', 'kantbuk', 'kantbukning',
+  'bøj', 'bøjes', 'bøjning', 'fold', 'folds', 'biege', 'biegen', 'biegung', 'bockning', 'bocka', 'bock', 'bøy', 'bøying',
+]);
+
+/**
+ * A text that tells the operator how to bend: a bend word and a number (the angle or radius). »Bend relief« or a
+ * part label is not one.
+ */
+export function isBendNoteText(text: string | undefined): boolean {
+  if (!text || !/\d/.test(text)) return false;
+  return text.toLowerCase().split(/[^\p{L}\p{N}]+/u).some((t) => BEND_NOTE_WORDS.has(t));
+}
+
+/**
+ * A layer that marks instead of cuts: a bend, fold, score or engrave layer (BEND, Buk, SCORE, GRAVERING …). A cut word
+ * in the name wins (`CUT_BEND` is cut). Cutting files may draw these dashed; everything else in them is cut.
+ */
+export function isMarkLayerName(name: string | undefined): boolean {
+  if (!name || hasCutWord(name)) return false;
+  const tokens = tokenizeCadName(name);
+  if (tokens.some((t) => SCORE_WORDS.has(t) || ENGRAVE_WORDS.has(t))) return true;
+  return classifyCadName(name) === 'bend';
+}

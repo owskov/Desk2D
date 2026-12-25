@@ -1,5 +1,6 @@
 import { planExportCleanup } from '@core/exportCleanup';
 import { annotationLayerFor } from '@core/annotationLayer';
+import { lockedRefusalLine, lockedSkippedLine, splitLocked } from '@core/lockedLayers';
 import { BBox, DEG2RAD, HatchPatternName, isBBoxValid, Point2D, polygonArea, PolylineVertex } from '@geom/index';
 import {
   ALL_LINETYPES,
@@ -38,6 +39,7 @@ import {
   serializeProject,
 } from '@export/index';
 import { decodeDxfBytes, parseDxfWithStats, writeDxf } from '@dxf/index';
+import { imagesInDrawing } from '@core/imageExchange';
 import { inspectNestExport, NEST_EXPORT_AGENT_WARNING } from '../cam/nestExport';
 import * as dwgCodec from '@dwg/index';
 import { runCadLisp, runCadScript } from '@scripting/index';
@@ -1360,7 +1362,15 @@ export async function executeAgentTool(
         // A PDF can go to a laser as well (bank-f-054 rest); only .f2d, which keeps the nest, never warns.
         const nestWarning = format !== 'f2d' && inspectNestExport(session.doc).doubled
           ? NEST_EXPORT_AGENT_WARNING : '';
-        const withNestWarning = (summary: string) => (nestWarning ? `${summary} ${nestWarning}` : summary);
+        // billede-i-dxf-01: a DXF links each picture to its picture file (never inside the DXF, never a frame); a DWG
+        // leaves pictures out. Said, so the agent can send the picture files along or pick DXF.
+        const pictures = format === 'dxf' || format === 'dwg' ? imagesInDrawing(session.doc) : null;
+        const imageWarning = !pictures?.count ? ''
+          : format === 'dxf'
+            ? `The DXF links ${pictures.linkedCount} image(s) to their picture files (${pictures.linked.join(', ')}), which are not written: keep them next to the DXF.` +
+              (pictures.lostCount ? ` ${pictures.lostCount} image(s) without PNG, JPEG, GIF or BMP data are left out.` : '')
+            : `${pictures.count} image(s) are left out of the DWG (${pictures.names.join(', ')}); export DXF to keep them as images.`;
+        const withNestWarning = (summary: string) => [summary, nestWarning, imageWarning].filter(Boolean).join(' ');
 
         if (format === 'f2d' || format === 'dxf' || format === 'svg') {
           let text: string;
@@ -1401,7 +1411,7 @@ export async function executeAgentTool(
             data: {
               format,
               bytes: bytesWritten,
-              ...(nestWarning ? { warnings: [nestWarning] } : {}),
+              ...(nestWarning || imageWarning ? { warnings: [nestWarning, imageWarning].filter(Boolean) } : {}),
               ...(savedPath ? { path: savedPath } : {}),
               ...(returnInline ? { content: text, encoding: 'utf8' } : {}),
             },
@@ -1460,7 +1470,7 @@ export async function executeAgentTool(
           data: {
             format,
             bytes: bytesWritten,
-            ...(nestWarning || cjkWarning ? { warnings: [nestWarning, cjkWarning].filter((w): w is string => Boolean(w)) } : {}),
+            ...(nestWarning || cjkWarning || imageWarning ? { warnings: [nestWarning, cjkWarning, imageWarning].filter((w): w is string => Boolean(w)) } : {}),
             ...(savedPath ? { path: savedPath } : {}),
             ...(returnInline ? { content: bytesToBase64(bytes), encoding: 'base64' } : {}),
           },
@@ -1778,9 +1788,10 @@ export async function executeAgentTool(
             ok: false,
             mutated: false,
             summary: 'No modifiable entities matched the given IDs.',
+            // The same words as the app and scripts (laast-lag-besked-01), with the ids for the agent.
             error:
               skippedLockedIds.length > 0
-                ? `All matched entities are on locked layers (${skippedLockedIds.join(', ')}).`
+                ? `${lockedRefusalLine(undefined, splitLocked(doc, new Set(skippedLockedIds)))} (${skippedLockedIds.join(', ')})`
                 : `None of the given IDs exist in the drawing (${missingIds.slice(0, 10).join(', ')}).`,
           };
         }
@@ -2093,7 +2104,7 @@ export async function executeAgentTool(
         return await notifyIfMutated({
           ok: true,
           mutated: true,
-          summary: `Applied "${action}"${copyMode ? ' (copy)' : ''}: modified=${modifiedIds.length}, created=${createdIds.length}, deleted=${deletedIds.length}${skippedLockedIds.length ? `, skippedLocked=${skippedLockedIds.length}` : ''}.${ruleNotes.length ? ` Rules: ${ruleNotes.join('; ')}.` : ''}`,
+          summary: `Applied "${action}"${copyMode ? ' (copy)' : ''}: modified=${modifiedIds.length}, created=${createdIds.length}, deleted=${deletedIds.length}${skippedLockedIds.length ? `, skippedLocked=${skippedLockedIds.length}` : ''}.${ruleNotes.length ? ` Rules: ${ruleNotes.join('; ')}.` : ''}${skippedLockedIds.length ? ` ${lockedSkippedLine(undefined, skippedLockedIds.length)}` : ''}`,
           data: {
             action,
             modifiedIds,
@@ -3023,6 +3034,8 @@ export async function executeAgentTool(
           summary:
             `Laser cleanup: removed ${result.removedTotal} object(s) (${summarizeLaserCounts(result.counts)}); ${result.kept.length} cut object(s), ${contourNote}.` +
             (result.bendLines.length > 0 ? ` ${result.bendLines.length} bend line(s) kept on their own layer — not cut.` : '') +
+            (result.bendNotes.length > 0 ? ` ${result.bendNotes.length} bend note(s) kept with them.` : '') +
+            (result.bendNotesRemoved > 0 ? ` ${result.bendNotesRemoved} bend note(s) removed.` : '') +
             (warnings.length > 0 ? ` ${warnings.length} warning(s).` : '') +
             (exported ? ` Wrote cutter-ready DXF (${exported.format}) to "${exported.path}".` : '') +
             (args.apply === false ? ' Drawing not changed (apply=false).' : ''),
@@ -3035,6 +3048,8 @@ export async function executeAgentTool(
             openContours: result.openContours,
             ...(result.bendLines.length > 0 ? { bendLines: result.bendLines.length } : {}),
             ...(result.uncertainBends.length > 0 ? { uncertainBendObjects: result.uncertainBends.length } : {}),
+            ...(result.bendNotes.length > 0 ? { bendNotes: result.bendNotes.length } : {}),
+            ...(result.bendNotesRemoved > 0 ? { bendNotesRemoved: result.bendNotesRemoved } : {}),
             joinedSegments: result.joinedSegments,
             overlaps: result.overlaps,
             ...(warnings.length > 0 ? { warnings } : {}),

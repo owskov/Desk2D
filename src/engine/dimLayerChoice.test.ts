@@ -156,6 +156,28 @@ describe('a new dimension goes on the layer the user chose (maal-paa-valgt-lag-0
     expect((await parseDwg(writeDwgR2000WithReport(auto).bytes, 'auto.dwg')).doc.settings.dimLayer).toBeUndefined();
   });
 
+  it('a DXF with a picture and DIMLAYER keeps both in the root dictionary, with unique handles', () => {
+    const doc = drawing('GEO');
+    doc.settings.dimLayer = 'MAAL10';
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAIAAABwJOjsAAAAL0lEQVR42mO4syWKbCRHAWIYtXjU4lGLRy0m32KbKLKRHAVo1OJRi0ctHrWYbAQAu1EXHQF3KLYAAAAASUVORK5CYII=';
+    doc.entities.push({ ...makeBaseProps(doc), id: 'img', type: 'image', layer: 'GEO', name: 'scan.png', position: { x: 300, y: 0 },
+      width: 100, height: 50, rotation: 0, opacity: 1, dataUrl: png } as CadEntity);
+    const dxf = writeDxf(doc);
+    const lines = dxf.split(/\r?\n/).map((s) => s.trim());
+    const pairs: [string, string][] = [];
+    for (let i = 0; i + 1 < lines.length; i += 2) pairs.push([lines[i], lines[i + 1]]);
+    const objects = pairs.findIndex(([c, v]) => c === '2' && v === 'OBJECTS');
+    const rootEnd = pairs.findIndex(([c], i) => i > objects + 1 && c === '0');
+    const rootKeys = pairs.slice(objects + 2, rootEnd).filter(([c]) => c === '3').map(([, v]) => v);
+    expect(rootKeys).toEqual(expect.arrayContaining(['ACAD_GROUP', 'ACAD_LAYOUT', 'AcDbVariableDictionary', 'ACAD_IMAGE_DICT']));
+    const handles = pairs.filter(([c, v]) => c === '5' && v !== '').map(([, v]) => v); // DIMSTYLE has an empty 5 (DIMBLK)
+    expect(new Set(handles).size).toBe(handles.length);
+    expect(dxf).toMatch(/\n\s*0\r?\nIMAGEDEF\r?\n/);
+    const back = parseDxf(dxf, 'both.dxf');
+    expect(back.settings.dimLayer).toBe('MAAL10');
+    expect(back.entities.filter((e) => e.type === 'image').map((e) => (e as { file?: string }).file)).toEqual(['scan.png']);
+  });
+
   it('a DWG keeps its current layer, so the rule sees the layer the drawing was left on', async () => {
     const back = (await parseDwg(writeDwgR2000WithReport(drawing('MAAL10')).bytes, 'k6.dwg')).doc;
     expect(back.currentLayer).toBe('MAAL10');

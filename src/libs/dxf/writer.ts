@@ -9,6 +9,8 @@ import { xrefBlocksNote } from '@export/saveNotice';
 import { blockPinsXdataStrings, wireConnectionsLostOnSave, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, wireNetXdataStrings, wireNetRoles } from '@core/wireNetExchange';
 import { planArrayExchange, type ArrayExchangePlan } from '@core/arrayExchange';
 import { pdfUnderlaysInDrawing, withoutPdfUnderlays } from '@core/pdfUnderlayExchange';
+import { imageLinkFile, imagePixels, imagesInDrawing, imageToFileRecord } from '@core/imageExchange';
+import type { ImageEntity } from '@core/types';
 import {
   angleBetweenPoints,
   arcSweepCCW,
@@ -109,6 +111,19 @@ interface HandleSeq {
   dimAssoc?: DimAssocWriteState;
   /** The drawing's settings: the file linetype names and patterns to write back (linjetype-skala-03). */
   settings?: DrawingSettings;
+  /** The pictures being written as IMAGE (billede-i-dxf-01). */
+  images?: ImageWriteState;
+}
+
+/** billede-i-dxf-01: one IMAGEDEF per picture file, one IMAGEDEF_REACTOR per IMAGE, all in ACAD_IMAGE_DICT. */
+interface ImageWriteState {
+  dict: string;
+  /** The file each picture links to (eTransmit gives the path inside its ZIP). */
+  fileOf: (e: ImageEntity) => string | null;
+  /** Per linked file: its IMAGEDEF, pixel size, and the IMAGEs and reactors that use it. */
+  defs: Map<string, { handle: string; pixels: { w: number; h: number }; reactors: string[] }>;
+  /** Per IMAGE: its reactor. */
+  reactors: Array<{ image: string; reactor: string }>;
 }
 
 /** maal-kobling-dxf-dwg-01: one DIMASSOC per associative dimension of model space or a sheet. */
@@ -232,6 +247,31 @@ class DxfBuilder {
     if (!dim && !reactors) return;
     links.written.set(e.id, handle);
     return dim ? { dict: dim.dict, reactors: [dim.assoc] } : { reactors: reactors! };
+  }
+
+  /**
+   * billede-i-dxf-01: the IMAGEDEF a picture links to (one per picture file, made on first use), or null when the
+   * picture cannot be linked: no raster data of a known size, or a builder outside a whole file (no OBJECTS).
+   */
+  imageLink(e: ImageEntity): { file: string; def: string; addImage: (image: string, reactor: string) => void } | null {
+    const state = this.handleSeq.images;
+    const pixels = imagePixels(e);
+    const file = state && pixels ? state.fileOf(e) : null;
+    if (!state || !pixels || !file) return null;
+    let def = state.defs.get(file);
+    if (!def) {
+      def = { handle: this.nextHandle(), pixels, reactors: [] };
+      state.defs.set(file, def);
+    }
+    const used = def;
+    return {
+      file,
+      def: used.handle,
+      addImage: (image, reactor) => {
+        used.reactors.push(reactor);
+        state.reactors.push({ image, reactor });
+      },
+    };
   }
 
   claimHandle(preferred?: string): string {
@@ -1937,32 +1977,68 @@ function* writeEntity(
     }
 
     case 'image': {
-      const corners: Point2D[] = [
-        e.position,
-        { x: e.position.x + e.width, y: e.position.y },
-        { x: e.position.x + e.width, y: e.position.y + e.height },
-        { x: e.position.x, y: e.position.y + e.height },
-      ].map((p) => (Math.abs(e.rotation) > 1e-6 ? rotatePoint(p, e.position, e.rotation) : p));
-      let loops: Point2D[][] = [corners];
-      if (e.clipPolygon && e.clipPolygon.length >= 3) {
-        loops = booleanLoops2D(loops, [e.clipPolygon.map((p) => ({ x: p.x, y: p.y }))], 'intersect');
-      }
+      // billede-i-dxf-01: a picture is a real IMAGE that links to its picture file, never a frame among the user's own
+      // lines. One that cannot be linked (no raster data of a known size) is left out; inspectDxfExport says so first.
+      const link = b.imageLink(e);
+      if (!link) break;
+      // The picture's own clip is the IMAGE's clip. Inside a clipped block it is cut by that boundary too: each piece
+      // left is an IMAGE of the same picture file.
+      let clips: Array<Point2D[] | undefined> = [e.clipPolygon && e.clipPolygon.length >= 3 ? e.clipPolygon.map((p) => ({ x: p.x, y: p.y })) : undefined];
       if (isClipped) {
+        const c = Math.cos(e.rotation || 0);
+        const s = Math.sin(e.rotation || 0);
+        const at = (x: number, y: number): Point2D => ({ x: e.position.x + x * c - y * s, y: e.position.y + x * s + y * c });
+        let loops: Point2D[][] = [clips[0] ?? [at(0, 0), at(e.width, 0), at(e.width, e.height), at(0, e.height)]];
         for (const clip of activeClips) {
           if (loops.length === 0) break;
           loops = booleanLoops2D(loops, [clip.map((p) => ({ x: p.x, y: p.y }))], 'intersect');
         }
+        clips = loops.filter((l) => l.length >= 3);
       }
-      for (const loop of loops) {
-        if (loop.length < 3) continue;
-        b.pair(0, 'LWPOLYLINE');
-        writeCommonProps(b, e, ownerHandle, inPaperSpace);
-        b.pair(100, 'AcDbPolyline');
-        b.pair(90, loop.length);
-        b.pair(70, 1);
-        for (const p of loop) {
-          b.pair(10, p.x);
-          b.pair(20, p.y);
+      for (const clip of clips) {
+        const rec = imageToFileRecord(e, clip, link.file);
+        if (!rec) break;
+        b.pair(0, 'IMAGE');
+        const handle = writeCommonProps(b, e, ownerHandle, inPaperSpace);
+        const reactor = b.nextHandle();
+        link.addImage(handle, reactor);
+        b.pair(100, 'AcDbRasterImage');
+        b.pair(90, 0);
+        b.pair(10, rec.position.x);
+        b.pair(20, rec.position.y);
+        b.pair(30, 0);
+        b.pair(11, rec.u.x);
+        b.pair(21, rec.u.y);
+        b.pair(31, 0);
+        b.pair(12, rec.v.x);
+        b.pair(22, rec.v.y);
+        b.pair(32, 0);
+        b.pair(13, rec.pixels.w);
+        b.pair(23, rec.pixels.h);
+        b.pair(340, link.def);
+        // Show the image (1), also when not aligned with the screen (2), and use the clip boundary (4).
+        b.pair(70, rec.clip ? 7 : 3);
+        b.pair(280, rec.clip ? 1 : 0);
+        b.pair(281, 50);
+        b.pair(282, 50);
+        // Desk2D's opacity is the IMAGE's fade (0 = solid).
+        b.pair(283, Math.max(0, Math.min(100, Math.round((1 - (e.opacity ?? 1)) * 100))));
+        b.pair(360, reactor);
+        if (rec.clip) {
+          // A polygonal boundary is closed by repeating its first vertex.
+          b.pair(71, 2);
+          b.pair(91, rec.clip.length + 1);
+          for (const p of [...rec.clip, rec.clip[0]]) {
+            b.pair(14, p.x);
+            b.pair(24, p.y);
+          }
+        } else {
+          b.pair(71, 1);
+          b.pair(91, 2);
+          b.pair(14, -0.5);
+          b.pair(24, -0.5);
+          b.pair(14, rec.pixels.w - 0.5);
+          b.pair(24, rec.pixels.h - 0.5);
         }
       }
       break;
@@ -2194,7 +2270,11 @@ export function writeSimpleDxfRecord(doc: CadDocument, entity: CadEntity, versio
  * Without it they are bound as loose objects, which files for machines (laser, CAM, nesting) need: a cutting program
  * may not draw what is inside a block.
  */
-export interface DxfWriteOptions { version?: DxfExportVersion; xrefsAsBlocks?: boolean }
+/**
+ * `imageFile` (billede-i-dxf-01): the file each picture's IMAGE links to, e.g. its path inside an eTransmit ZIP.
+ * Default: the picture's own name, next to the DXF.
+ */
+export interface DxfWriteOptions { version?: DxfExportVersion; xrefsAsBlocks?: boolean; imageFile?: (e: ImageEntity) => string | null }
 
 export function writeDxf(doc: CadDocument, options?: DxfWriteOptions): string {
   return buildDxfFile(doc, options).toString();
@@ -2309,6 +2389,10 @@ function* buildDxfSteps(
   // maal-paa-valgt-lag-01: the layer chosen for new dimensions, as DIMLAYER in AcDbVariableDictionary.
   const dimLayerVar = dimLayerToWrite(doc);
   const varDict = dimLayerVar ? { dict: b.nextHandle(), dimLayer: b.nextHandle() } : null;
+  // billede-i-dxf-01: pictures are IMAGEs that link to their picture file; the IMAGEDEFs live in ACAD_IMAGE_DICT.
+  if (imagesInDrawing(doc).linkedCount) {
+    handleSeq.images = { dict: b.nextHandle(), fileOf: options?.imageFile ?? imageLinkFile, defs: new Map(), reactors: [] };
+  }
   const layerHandleMap = new Map<string, string>();
   const layerHandles = doc.layers.map((l) => {
     const h = b.nextHandle();
@@ -2699,6 +2783,25 @@ function* buildDxfSteps(
   }
   b.pair(0, 'ENDSEC');
 
+  // CLASSES: only for pictures (billede-i-dxf-01). Without them a CAD program ignores IMAGE and IMAGEDEF as unknown.
+  if (handleSeq.images) {
+    b.pair(0, 'SECTION');
+    b.pair(2, 'CLASSES');
+    for (const [name, cpp, flags, isEntity] of [['IMAGE', 'AcDbRasterImage', 127, 1], ['IMAGEDEF', 'AcDbRasterImageDef', 0, 0],
+      ['IMAGEDEF_REACTOR', 'AcDbRasterImageDefReactor', 1, 0]] as const) {
+      b.pair(0, 'CLASS');
+      b.pair(1, name);
+      b.pair(2, cpp);
+      b.pair(3, 'ISM');
+      b.pair(90, flags);
+      // R2004 and later classes also give their instance count (0: counted by the reader).
+      if (b.version !== 'AC1015') b.pair(91, 0);
+      b.pair(280, 0);
+      b.pair(281, isEntity);
+    }
+    b.pair(0, 'ENDSEC');
+  }
+
   // TABLES
   b.pair(0, 'SECTION');
   b.pair(2, 'TABLES');
@@ -3071,6 +3174,12 @@ function* buildDxfSteps(
     b.pair(3, VARIABLE_DICTIONARY);
     b.pair(350, varDict.dict);
   }
+  const images = handleSeq.images;
+  if (images) {
+    b.pair(3, 'ACAD_IMAGE_DICT');
+    b.pair(350, images.dict);
+  }
+
   if (varDict && dimLayerVar) {
     b.pair(0, 'DICTIONARY');
     b.pair(5, varDict.dict);
@@ -3091,6 +3200,53 @@ function* buildDxfSteps(
     b.pair(100, 'DictionaryVariables');
     b.pair(280, 0);
     b.pair(1, dimLayerVar === '.' ? '.' : names.layer(dimLayerVar));
+  }
+
+  // billede-i-dxf-01: the picture files the IMAGEs link to. The path is relative to the DXF (or the ZIP), never a folder.
+  if (images) {
+    const names = new Set<string>();
+    const entryName = (file: string) => {
+      const stem = (file.split('/').pop() ?? file).replace(/\.[a-z0-9]{1,5}$/i, '') || 'image';
+      let name = stem;
+      for (let n = 2; names.has(name.toUpperCase()); n++) name = stem + '_' + n;
+      names.add(name.toUpperCase());
+      return name;
+    };
+    b.pair(0, 'DICTIONARY');
+    b.pair(5, images.dict);
+    b.pair(330, rootDictHandle);
+    b.pair(100, 'AcDbDictionary');
+    b.pair(281, 1);
+    for (const [file, def] of images.defs) {
+      b.pair(3, entryName(file));
+      b.pair(350, def.handle);
+    }
+    for (const [file, def] of images.defs) {
+      b.pair(0, 'IMAGEDEF');
+      b.pair(5, def.handle);
+      b.pair(102, '{ACAD_REACTORS');
+      b.pair(330, images.dict);
+      for (const r of def.reactors) b.pair(330, r);
+      b.pair(102, '}');
+      b.pair(330, images.dict);
+      b.pair(100, 'AcDbRasterImageDef');
+      b.pair(90, 0);
+      b.pair(1, file);
+      b.pair(10, def.pixels.w);
+      b.pair(20, def.pixels.h);
+      b.pair(11, 1);
+      b.pair(21, 1);
+      b.pair(280, 1);
+      b.pair(281, 0);
+    }
+    for (const { image, reactor } of images.reactors) {
+      b.pair(0, 'IMAGEDEF_REACTOR');
+      b.pair(5, reactor);
+      b.pair(330, image);
+      b.pair(100, 'AcDbRasterImageDefReactor');
+      b.pair(90, 2);
+      b.pair(330, image);
+    }
   }
 
   b.pair(0, 'DICTIONARY');
@@ -3300,7 +3456,6 @@ export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en') {
   if (kinds.has('mline')) notes.push('MLINEs exported as parallel lines');
   if (wallOpenings) notes.push('MLINE wall openings kept as fixed geometry');
   if (kinds.has('wipeout')) notes.push('WIPEOUTs exported as boundary polylines');
-  if (kinds.has('image')) notes.push('raster IMAGEs exported as boundary frames');
   if (kinds.has('gradient') || kinds.has('region')) notes.push('gradients/regions exported as solid hatch + outline');
   if (kinds.has('arctext')) notes.push('ARCTEXT exploded to per-glyph TEXT');
   if (multilineAttributes) notes.push(trBi('Multi-line attribute values saved on one line', 'Attributværdier med flere linjer er gemt på én linje', lang));
@@ -3333,7 +3488,16 @@ export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en') {
   const underlayText = underlays.count
     ? formatUi(tUi(underlays.count === 1 ? 'pdfUnderlayLoss.dxf.one' : 'pdfUnderlayLoss.dxf.many', lang),
       { n: underlays.count, names: underlays.names.join(', ') }) : undefined;
-  const losses = [underlayText, arrayText, wireText, annotativeText, linkText];
+  // Pictures (billede-i-dxf-01): an IMAGE links to its picture file, which never is inside a DXF. The file must go
+  // with it; eTransmit packs both. One without picture data of a known size is left out.
+  const images = imagesInDrawing(doc);
+  const imageText = [
+    images.linkedCount ? formatUi(tUi(images.linked.length === 1 ? 'imageLink.dxf.one' : 'imageLink.dxf.many', lang),
+      { n: images.linked.length, names: images.linked.join(', ') }) : '',
+    images.lostCount ? formatUi(tUi(images.lostCount === 1 ? 'imageLink.dxfLost.one' : 'imageLink.dxfLost.many', lang),
+      { n: images.lostCount, names: images.lost.join(', ') }) : '',
+  ].filter(Boolean).join(' ') || undefined;
+  const losses = [underlayText, imageText, arrayText, wireText, annotativeText, linkText];
   const arrayNotice = losses.filter(Boolean).join(' ') || undefined;
   // The log wraps each list in a sentence. Keep the dialog's final period out of that list.
   for (const text of losses) if (text) notes.push(text.replace(/[.。]$/, ''));

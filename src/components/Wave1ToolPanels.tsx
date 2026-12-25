@@ -16,6 +16,7 @@ import {
   createPathArray,
   createPolarArray,
   createRectangularArray,
+  ucsRotation,
   entityBBox,
   type FindMatchItem,
   FIND_DEFAULTS,
@@ -46,6 +47,7 @@ import { useUiI18n } from './UiLanguageContext';
 import { entityTypeLabel } from './entityTypeLabel';
 import { trFmt } from '@core/i18n';
 import { purgeRemovedText } from '@core/commandDisplay';
+import { ARRAY_DEFAULTS, defaultArraySpacing } from '@core/arrayCreate';
 import { evaluateQuickCalc, MM_PER_UNIT } from '@core/quickCalcExpr';
 
 // Find & Replace runs on the core engine, so the panel, findAndReplaceText and the tests count and change the same
@@ -940,10 +942,10 @@ export function computeArrayGhostPreview(
       const maxCells = Math.max(2, Math.ceil(ARRAY_PREVIEW_CAP / Math.max(1, sources.length)) + 1);
       const boundedCols = Math.min(c, maxCells);
       const boundedRows = Math.min(r, Math.max(1, Math.ceil(maxCells / Math.max(1, boundedCols))));
-      copies = createRectangularArray(sources, boundedRows, boundedCols, params.rowSp, params.colSp).slice(0, ARRAY_PREVIEW_CAP);
+      copies = createRectangularArray(sources, boundedRows, boundedCols, params.rowSp, params.colSp, ucsRotation(doc.ucs)).slice(0, ARRAY_PREVIEW_CAP);
       return { ghosts: copies, totalCopies: totalEst, truncated: true };
     }
-    copies = createRectangularArray(sources, r, c, params.rowSp, params.colSp);
+    copies = createRectangularArray(sources, r, c, params.rowSp, params.colSp, ucsRotation(doc.ucs));
   } else if (params.kind === 'polar') {
     const n = Math.max(2, Math.min(360, Math.round(params.count)));
     if (!Number.isFinite(params.center.x) || !Number.isFinite(params.center.y) || params.fillDeg === 0) {
@@ -1011,20 +1013,11 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
   const { tr } = useUiI18n();
   const editMembers = editArrayId ? doc.entities.filter((e) => e.arrayMeta?.arrayId === editArrayId) : [];
   const editMeta = editMembers[0]?.arrayMeta;
-  const defaultArrSp =
-    doc.settings.units === 'in'
-      ? 2
-      : doc.settings.units === 'ft'
-        ? 2
-        : doc.settings.units === 'm'
-          ? 0.5
-          : doc.settings.units === 'cm'
-            ? 5
-            : 50;
+  const defaultArrSp = defaultArraySpacing(doc.settings.units);
 
   const [mode, setMode] = useState<'rect' | 'polar' | 'path'>(editMeta?.kind ?? 'rect');
-  const [rows, setRows] = useState(editMeta?.rows ?? 3);
-  const [cols, setCols] = useState(editMeta?.cols ?? 4);
+  const [rows, setRows] = useState(editMeta?.rows ?? ARRAY_DEFAULTS.rows);
+  const [cols, setCols] = useState(editMeta?.cols ?? ARRAY_DEFAULTS.cols);
   const [rowSp, setRowSp] = useState(editMeta?.rowSpacing ?? defaultArrSp);
   const [colSp, setColSp] = useState(editMeta?.colSpacing ?? defaultArrSp);
   const [startCenter] = useState(() =>
@@ -1037,9 +1030,9 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
   const [cxText, setCxText] = useState(() => String(Number(cx.toFixed(4))));
   const [cyText, setCyText] = useState(() => String(Number(cy.toFixed(4))));
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [count, setCount] = useState(editMeta?.count ?? 6);
-  const [fillDeg, setFillDeg] = useState(editMeta?.fillAngleDeg ?? 360);
-  const [rotateItems, setRotateItems] = useState(editMeta?.rotateItems ?? true);
+  const [count, setCount] = useState(editMeta?.count ?? ARRAY_DEFAULTS.polarCount);
+  const [fillDeg, setFillDeg] = useState(editMeta?.fillAngleDeg ?? ARRAY_DEFAULTS.fillDeg);
+  const [rotateItems, setRotateItems] = useState(editMeta?.rotateItems ?? ARRAY_DEFAULTS.rotateItems);
   const editing = Boolean(editMeta && editArrayId && onUpdate);
 
   const pathCandidates = useMemo(
@@ -1054,9 +1047,9 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
   const [pathId, setPathId] = useState(pathCandidates[0]?.id ?? '');
   const [pathMode, setPathMode] = useState<'count' | 'distance'>('count');
   const editByDistance = editMeta?.kind === 'path' && editMeta.pathMode === 'distance';
-  const [pathVal, setPathVal] = useState(editMeta?.kind === 'path' ? (editByDistance ? editMeta.pathSpacing ?? 10 : editMeta.count ?? 8) : 8);
+  const [pathVal, setPathVal] = useState(editMeta?.kind === 'path' ? (editByDistance ? editMeta.pathSpacing ?? 10 : editMeta.count ?? 8) : ARRAY_DEFAULTS.pathValue);
   const editPathMissing = editMeta?.kind === 'path' && !doc.entities.some((e) => e.id === editMeta.pathEntityId);
-  const [pathAlign, setPathAlign] = useState(editMeta?.rotateItems ?? true);
+  const [pathAlign, setPathAlign] = useState(editMeta?.rotateItems ?? ARRAY_DEFAULTS.pathAlign);
 
   const [hoverCenter, setHoverCenter] = useState<Point2D | null>(null);
   useEffect(() => {

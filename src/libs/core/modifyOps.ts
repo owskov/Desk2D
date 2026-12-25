@@ -1659,22 +1659,31 @@ export function cloneEntitySetWithRemap(
   });
 }
 
-/** Generate Rectangular Array copies */
+/**
+ * Generate Rectangular Array copies. `angleRad` turns the rows and columns: the X axis of the UCS the array was made
+ * in (tekst-i-drejet-ucs-01), so columns run along the UCS X axis and rows along its Y axis. 0 = world axes.
+ */
 export function createRectangularArray(
   entities: readonly CadEntity[],
   rows: number,
   cols: number,
   rowSpacing: number,
   colSpacing: number,
+  angleRad = 0,
 ): CadEntity[] {
   const out: CadEntity[] = [];
   const rCount = Math.max(1, Math.min(100, Math.round(rows)));
   const cCount = Math.max(1, Math.min(100, Math.round(cols)));
+  const turned = Number.isFinite(angleRad) && angleRad !== 0;
+  const cs = turned ? Math.cos(angleRad) : 1;
+  const sn = turned ? Math.sin(angleRad) : 0;
   for (let r = 0; r < rCount; r++) {
     for (let c = 0; c < cCount; c++) {
       if (r === 0 && c === 0) continue; // keep original in place
-      const dx = c * colSpacing;
-      const dy = r * rowSpacing;
+      const lx = c * colSpacing;
+      const ly = r * rowSpacing;
+      const dx = turned ? lx * cs - ly * sn : lx;
+      const dy = turned ? lx * sn + ly * cs : ly;
       out.push(...cloneEntitySetWithRemap(entities, (e) => translateEntity(e, dx, dy)));
     }
   }

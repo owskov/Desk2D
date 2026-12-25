@@ -15,7 +15,12 @@ const MAX_PATTERN_ELEMENTS = 64;
 /** The Desk2D linetype a DXF or DWG linetype name is read as (the DXF and DWG readers use the same rule). */
 export function mapDxfLinetype(raw?: string): LinetypeName {
   if (!raw) return 'BYLAYER';
-  const u = raw.toUpperCase();
+  // A bound or Xref linetype (`X$0$HIDDEN2`, `x|HIDDEN2`) is the linetype after its Xref name (xbind-lagfarver-01):
+  // an Xref named "center" must not make its HIDDEN2 a centre line.
+  const full = raw.toUpperCase();
+  const bound = full.lastIndexOf('$0$');
+  const cut = Math.max(bound < 0 ? 0 : bound + 3, full.lastIndexOf('|') + 1);
+  const u = cut > 0 && cut < full.length ? full.slice(cut) : full;
   if (u === 'BYLAYER') return 'BYLAYER';
   if (u === 'BYBLOCK') return 'BYBLOCK' as LinetypeName;
   if ((ALL_LINETYPES as string[]).includes(u)) return u as LinetypeName;
@@ -302,6 +307,8 @@ export interface PasteLinetypesPlan {
   ltscaleFactor: number;
   /** `conflict`: a name already means another length here; `rule`: one drawing is a Desk2D drawing. */
   note?: 'conflict' | 'rule';
+  /** `conflict` names: the source's own pattern (target unit), which the target names another length (xbind-lagfarver-01). */
+  conflicts?: Record<string, number[]>;
 }
 
 /**
@@ -326,13 +333,17 @@ export function planPasteLinetypes(
   const tgtTable = target.linetypePatterns ?? {};
   let patterns: Record<string, number[]> | undefined;
   let note: PasteLinetypesPlan['note'];
+  let conflicts: Record<string, number[]> | undefined;
   for (const name of new Set(dashed)) {
     const lt = (Object.prototype.hasOwnProperty.call(LINETYPE_DASHES, name) ? name : linetypeBase(name)) as BuiltinLinetype;
     const own = source.patterns && Object.prototype.hasOwnProperty.call(source.patterns, name) ? cleanLinetypePattern(source.patterns[name]) : undefined;
     const want = (own ?? exchangeLinetypePattern(srcSettings as DrawingSettings, name)).map((v) => v * factor);
     const have = Object.prototype.hasOwnProperty.call(tgtTable, name) ? cleanLinetypePattern(tgtTable[name]) : undefined;
     if (have) {
-      if (!samePattern(have, want)) note = 'conflict';
+      if (!samePattern(have, want)) {
+        note = 'conflict';
+        (conflicts ??= {})[name] = want;
+      }
       continue;
     }
     if (!own && name === lt) {
@@ -342,7 +353,7 @@ export function planPasteLinetypes(
     }
     (patterns ??= {})[name] = want;
   }
-  return { ltscaleFactor, ...(patterns ? { patterns } : {}), ...(note ? { note } : {}) };
+  return { ltscaleFactor, ...(patterns ? { patterns } : {}), ...(note ? { note } : {}), ...(conflicts ? { conflicts } : {}) };
 }
 
 function samePattern(a: readonly number[], b: readonly number[]): boolean {
