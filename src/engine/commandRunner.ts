@@ -189,6 +189,9 @@ import {
   adaptRulesToScale,
 } from '@parametric/index';
 
+
+/** EXPLODE on arc text (svg-folie-uden-ark-01): it stays one object; Text to Lines turns it into strokes. */
+export const ARC_TEXT_EXPLODE_LINE = 'EXPLODE: Arc text cannot be exploded. Use Text to Lines (TXTEXP) to turn it into lines.';
 export {
   getConstraintEntityBounds,
   getRequiredConstraintEntityCount,
@@ -2374,8 +2377,10 @@ function startCommandInner(
           added.push(...res);
         }
       }
+      // Arc text has no parts to explode into: say what turns it into lines instead (svg-folie-uden-ark-01).
+      const arcText = selEntities.some((e) => e.type === 'arctext' && !removeIds.has(e.id)) ? [ARC_TEXT_EXPLODE_LINE] : [];
       if (removeIds.size === 0) {
-        return { nextState: null, logs: ['EXPLODE: Selected object(s) cannot be exploded further.'] };
+        return { nextState: null, logs: arcText.length ? arcText : ['EXPLODE: Selected object(s) cannot be exploded further.'] };
       }
       return {
         nextState: null,
@@ -2386,7 +2391,7 @@ function startCommandInner(
           }),
         pushUndo: true,
         selection: new Set(added.filter((e) => isEntityVisible(e, doc)).map((e) => e.id)),
-        logs: [`EXPLODE: Exploded ${removeIds.size} object(s) into ${added.length} entities.`, ...nestedBlockNotes(nested)],
+        logs: [`EXPLODE: Exploded ${removeIds.size} object(s) into ${added.length} entities.`, ...nestedBlockNotes(nested), ...arcText],
       };
     }
 
@@ -4648,7 +4653,7 @@ function handleCommandPointInner(
       if (isEntityLocked(hit, doc)) return lockedPick(state, 'EXPLODE', hit, doc);
       const nested = { kept: 0, skewed: 0, clipped: 0 };
       const res = explodeOneLevel(hit, doc, nested);
-      if (!res) return { nextState: state, logs: ['Cannot explode this entity type.'] };
+      if (!res) return { nextState: state, logs: [hit.type === 'arctext' ? ARC_TEXT_EXPLODE_LINE : 'Cannot explode this entity type.'] };
       return {
         nextState: null,
         docPatch: (d) =>

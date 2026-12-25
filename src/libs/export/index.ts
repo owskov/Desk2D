@@ -1,5 +1,16 @@
 export { exportDocumentToSvg, type SvgExportOptions } from './svgExporter';
 export {
+  readSvgPurpose,
+  readSvgTextToLines,
+  svgCutTextNotice,
+  svgDocWithTextAsLines,
+  svgExportOptions,
+  svgTextInDrawing,
+  writeSvgPurpose,
+  writeSvgTextToLines,
+  type SvgPurpose,
+} from './svgCutFile';
+export {
   countConstructionLines,
   svgConstructionLinesLeftOutText,
   svgConstructionLinesNotice,
@@ -125,6 +136,8 @@ export {
   deduplicateBatchFileNames,
   serializeDrawingBlobForFormat,
   serializeDrawingForFormat,
+  buildSvgFile,
+  type SvgFileOptions,
   buildSaveAllArtifacts,
   buildSaveAllZip,
   saveAllDwgLossFiles,

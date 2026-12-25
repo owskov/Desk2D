@@ -95,6 +95,11 @@ export interface SvgExportOptions {
    * dashed: a cutter would cut the dashes as dashes. Only bend, score and engrave layers keep their pattern.
    */
   cutFile?: boolean;
+  /**
+   * A margin around the drawing (default true: 5 % of the larger side). False for a file for a cutter or plotter: the
+   * frame is the drawing's own extent, so width, height and viewBox give its true size.
+   */
+  margin?: boolean;
 }
 
 const SAFE_SVG_COLOR_RE =
@@ -286,7 +291,8 @@ function renderEntitySvg(
       : '';
 
   const strokeAttrs = `stroke="${color}" stroke-width="${fmt(lw)}" fill="none" stroke-linecap="round" stroke-linejoin="round"${dashAttr}`;
-  const secFillCol = !opts.monochrome && secStyle?.fillColor && (secStyle.fillOpacity ?? 1) > 1e-4 ? safeSvgColor(secStyle.fillColor, color) : null;
+  // A cutting file holds clean strokes only: no section fill either.
+  const secFillCol = !opts.monochrome && !opts.cutFile && secStyle?.fillColor && (secStyle.fillOpacity ?? 1) > 1e-4 ? safeSvgColor(secStyle.fillColor, color) : null;
   const secFillOp = secStyle?.fillOpacity !== undefined ? Math.max(0, Math.min(1, secStyle.fillOpacity)) : 1;
   const closedStrokeAttrs = secFillCol
     ? `stroke="${color}" stroke-width="${fmt(lw)}" fill="${secFillCol}" fill-opacity="${fmt(secFillOp)}" stroke-linecap="round" stroke-linejoin="round"${dashAttr}`
@@ -1022,7 +1028,7 @@ export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions 
   }
   const sz = bboxSize(bb);
   const span = Math.max(sz.width, sz.height);
-  const pad = options.viewportBBox
+  const pad = options.viewportBBox || options.margin === false
     ? 0
     : options.padding !== undefined
       ? Math.max(options.padding, span * 0.05)

@@ -344,8 +344,13 @@ import {
   deserializeTemplate,
   instantiateTemplateDocument,
   exportDocumentToPdf,
-  exportDocumentToSvg,
-  svgConstructionLinesNotice,
+  buildSvgFile,
+  readSvgPurpose,
+  readSvgTextToLines,
+  svgTextInDrawing,
+  writeSvgPurpose,
+  writeSvgTextToLines,
+  type SvgFileOptions,
   importAiToCadDocument,
   importPdfToCadDocument,
   importSvgToCadDocument,
@@ -476,6 +481,7 @@ import {
   SaveAsDialog,
   TabActionMenu,
 } from './components/FileActionsDialogs';
+import { SvgExportDialog } from './components/SvgPurposeChoice';
 import { CadCanvas } from './components/CadCanvas';
 import { CompareResultsPanel, compareSessionOverlay, type CompareSession } from './components/CompareResultsPanel';
 import type { CompareFileFacts } from '@core/compareOrder';
@@ -5311,27 +5317,29 @@ export const App: React.FC = () => {
   );
 
   const handleExportSvg = useCallback(
-    (overrideDoc?: CadDocument, background?: boolean) => {
+    (overrideDoc?: CadDocument, svgChoice?: SvgFileOptions) => {
       const targetDoc = currentTab.beditSession
         ? currentTab.beditSession.savedDoc
         : isCadDoc(overrideDoc)
           ? overrideDoc
           : exportableDoc;
-      // After NEST the SVG is a cutting file: a white page rectangle would be one more outline for a cutter (User Test
-      // R2b B-2), and a construction line (XLINE/RAY) would become a cut. Leave both out then.
-      const cutFile = hasNestedParts(targetDoc);
-      const svg = exportDocumentToSvg(targetDoc, { theme: 'light', background: background ?? !cutFile, constructionLines: !cutFile, cutFile });
+      // For viewing as before; after NEST that is a cutting file without page rectangle and construction lines (User
+      // Test R2b B-2). For a cutter or plotter: no page, no margin, true size (svg-folie-uden-ark-01). A script or an
+      // agent gets the purpose chosen last.
+      const choice = svgChoice ?? { purpose: readSvgPurpose(), textToLines: readSvgTextToLines() };
+      const { svg, notices, text } = buildSvgFile(targetDoc, choice, uiLang);
       void downloadBlobWithUsage(new Blob([svg], { type: 'image/svg+xml' }), `${targetDoc.name}.svg`, 'svg');
       // An SVG goes to cutters as it is, so PDF underlays are left out (underlag-i-dxf-01): say so, next to the
-      // construction-line notice.
+      // construction-line and text notices.
       const underlays = pdfUnderlaysInDrawing(targetDoc);
       const underlayLine = underlays.count ? formatUi(tUi(underlays.count === 1 ? 'pdfUnderlayLoss.svg.one' : 'pdfUnderlayLoss.svg.many', uiLang),
         { n: underlays.count, names: underlays.names.join(', ') }) : '';
-      if (underlayLine) setFileNotice(underlayLine);
-      const construction = svgConstructionLinesNotice(targetDoc, cutFile, uiLang);
+      // Text a cutter will not cut is said where the user looks, not only in the history.
+      const noticeLine = [underlayLine, text].filter(Boolean).join(' ');
+      if (noticeLine) setFileNotice(noticeLine);
       appendLogs([
         `Exported Vector SVG "${targetDoc.name}.svg".`,
-        ...(construction ? [`SVGOUT: ${construction}`] : []),
+        ...notices.map((n) => `SVGOUT: ${n}`),
         ...(underlayLine ? [underlayLine] : []),
       ]);
     },
@@ -5380,6 +5388,32 @@ export const App: React.FC = () => {
     },
     [currentTab, chooseNestExport, appendLogs, uiLang],
   );
+
+  // Export SVG (Ribbon, File menu, typed SVGOUT): first what the file is for (svg-folie-uden-ark-01), then as before.
+  // After NEST the file is a cutting file already and the Sheets-only question follows at once.
+  const [svgExportAsk, setSvgExportAsk] = useState<{ tabId: string; cmd?: string } | null>(null);
+  const askSvgExport = useCallback((cmd?: string) => {
+    const tab = currentTab;
+    const target = tab.beditSession ? tab.beditSession.savedDoc : tab.doc;
+    if (hasNestedParts(target)) {
+      void exportWithNestChoice('svg', (sheets) => handleExportSvg(sheets), cmd);
+      return;
+    }
+    setSvgExportAsk({ tabId: tab.tabId, cmd });
+  }, [currentTab, exportWithNestChoice, handleExportSvg]);
+  const confirmSvgExport = useCallback((choice: { purpose: 'view' | 'cut'; textToLines: boolean }) => {
+    const ask = svgExportAsk;
+    setSvgExportAsk(null);
+    if (!ask) return;
+    writeSvgPurpose(choice.purpose);
+    writeSvgTextToLines(choice.textToLines);
+    if (currentTab.tabId !== ask.tabId) return;
+    void exportWithNestChoice('svg', (sheets) => handleExportSvg(sheets, choice), ask.cmd);
+  }, [svgExportAsk, currentTab.tabId, exportWithNestChoice, handleExportSvg]);
+  const closeSvgExport = useCallback(() => setSvgExportAsk(null), []);
+  // Counted only while a dialog shows it: Text to Lines runs over every text object.
+  const svgAskDoc = svgExportAsk ? (currentTab.beditSession ? currentTab.beditSession.savedDoc : currentTab.doc) : null;
+  const svgExportText = useMemo(() => (svgAskDoc ? svgTextInDrawing(svgAskDoc) : { lines: 0, kept: 0 }), [svgAskDoc]);
 
   /** One click after NEST: the packed parts only, as DXF. No question: the choice is the button. */
   const exportNestSheetsDxf = useCallback(async () => {
@@ -5501,6 +5535,9 @@ export const App: React.FC = () => {
   const saveAsBusyRef = useRef(false);
   /** The tab Save As was opened for (by id, so closing or reordering tabs meanwhile cannot retarget it). */
   const saveAsTab = dialog === 'saveAs' ? tabs.find((tab) => tab.tabId === saveAsTabId) : undefined;
+  const saveAsSvgDoc = saveAsTab ? (saveAsTab.beditSession ? saveAsTab.beditSession.savedDoc : saveAsTab.doc) : null;
+  // The text named under SVG for a cutter or plotter (svg-folie-uden-ark-01), counted while the dialog is open.
+  const saveAsSvgText = useCallback(() => (saveAsSvgDoc ? svgTextInDrawing(saveAsSvgDoc) : { lines: 0, kept: 0 }), [saveAsSvgDoc]);
   const saveAsDoc = saveAsTab?.beditSession?.savedDoc ?? saveAsTab?.doc;
   const saveAsArrayNotice = useMemo(() => saveAsDoc && inspectDxfExport(saveAsDoc, uiLang).arrayNotice, [saveAsDoc, uiLang]);
   const saveAsFormat = resolveDrawingFileFormat(saveAsTab?.sourceFileName, defaultDrawingFormat);
@@ -5514,7 +5551,7 @@ export const App: React.FC = () => {
   );
 
   const handleSaveAsConfirm = useCallback(
-    async (baseName: string, format: SaveAsFormat, renameActiveTab: boolean, copy2018 = false) => runSave(async () => {
+    async (baseName: string, format: SaveAsFormat, renameActiveTab: boolean, copy2018 = false, svgChoice?: SvgFileOptions) => runSave(async () => {
       const targetTab = saveAsTabId ? tabsRef.current.find((t) => t.tabId === saveAsTabId) : undefined;
       if (!targetTab) {
         setDialog(null);
@@ -5557,8 +5594,13 @@ export const App: React.FC = () => {
             blob: new Blob([bytes as BlobPart], { type: mimeType }), notices: summarizeDxfExportSimplifications(targetDoc, uiLang) };
           if (!isOwnDialogOpen()) return;
         } else {
+          if (format === 'svg' && svgChoice) {
+            writeSvgPurpose(svgChoice.purpose ?? 'view');
+            writeSvgTextToLines(Boolean(svgChoice.textToLines));
+          }
           serialized = await serializeDrawingBlobForFormat(targetDoc, format, baseName, {
             lang: uiLang,
+            svg: format === 'svg' ? svgChoice : undefined,
             isMemoryExhausted: () => isJsHeapNearLimit(),
           });
         }
@@ -7546,7 +7588,7 @@ export const App: React.FC = () => {
       // DWG + DXF: the Package & Export dialog itself offers Sheets only / Whole drawing after NEST.
       else if (res.exportAction === 'dwgModern') openModal('package', 'dwg');
       else if (res.exportAction === 'dxf') void exportWithNestChoice('dxf', (sheets) => handleExportDxf(sheets), 'DXFOUT');
-      else if (res.exportAction === 'svg') void exportWithNestChoice('svg', (sheets) => handleExportSvg(sheets), 'SVGOUT');
+      else if (res.exportAction === 'svg') askSvgExport('SVGOUT');
       else if (res.exportAction === 'svgImport') svgImportInputRef.current?.click();
       else if (res.exportAction === 'aiImport') aiImportInputRef.current?.click();
       else if (res.exportAction === 'save') handleSaveProject();
@@ -7705,6 +7747,7 @@ export const App: React.FC = () => {
       confirmArrayCopy,
       uiLang,
       exportWithNestChoice,
+      askSvgExport,
       unlockLayersAction,
     ],
   );
@@ -11658,7 +11701,7 @@ export const App: React.FC = () => {
           // The packed sheets of a nest are a cutting file: no new question (dxf-xref-tab-01).
           void exportWithNestChoice('dxf', (sheets) => handleExportDxf(sheets, !sheets));
         }}
-        onExportSvg={() => void exportWithNestChoice('svg', (sheets) => handleExportSvg(sheets))}
+        onExportSvg={() => askSvgExport()}
         onExportPng={handleExportPng}
         onAttachImage={() => imageInputRef.current?.click()}
         onImportPdf={() => pdfImportInputRef.current?.click()}
@@ -13779,7 +13822,15 @@ export const App: React.FC = () => {
           setRenameTabId(null);
           setSaveAsError(null);
         }}
+        svgText={saveAsSvgText}
         onConfirm={handleSaveAsConfirm}
+      />
+      <SvgExportDialog
+        open={svgExportAsk !== null}
+        text={svgExportText}
+        uiLang={uiLang}
+        onClose={closeSvgExport}
+        onConfirm={confirmSvgExport}
       />
       <BatchExportDialog
         open={dialog === 'batchExport'}

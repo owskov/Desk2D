@@ -72,9 +72,8 @@ import {
   type CadUnit,
   DimensionalConstraintKind,
   entityDistanceToPoint,
-  explodeTextToPolylines,
-  missingStrokeGlyphs,
-  shownEngravingLines,
+  isEngravableText,
+  textToEngravingStrokes,
   flattenDocument2D,
   flattenDocument2DWithStats,
   GeometricConstraintKind,
@@ -2626,35 +2625,33 @@ export function tryStartV3Command(
     }
     case 'TXTEXP': {
       const targets = doc.entities.filter(
-        (e) => selectedIds.has(e.id) && (e.type === 'text' || e.type === 'mtext') && !isEntityLocked(e, doc),
+        (e) => selectedIds.has(e.id) && isEngravableText(e) && !isEntityLocked(e, doc),
       );
-      if (targets.length === 0) return { nextState: null, logs: ['TXTEXP: Select TEXT or MTEXT objects first.'] };
+      if (targets.length === 0) return { nextState: null, logs: ['TXTEXP: Select text objects first.'] };
       const strokes: CadEntity[] = [];
       const rm = new Set<string>();
       const missing = new Set<string>();
       let blank = 0;
       let stacked = 0;
       for (const t of targets) {
-        if (t.type !== 'text' && t.type !== 'mtext') continue;
+        if (!isEngravableText(t)) continue;
         // Engrave what the drawing shows: field values and MTEXT formatting resolved.
-        const shownText = t.fieldExpr ? { ...t, text: evaluateFieldText(t.fieldExpr, doc, t) } : t;
-        const { lines, stackedFractions } = shownEngravingLines(shownText);
-        if (stackedFractions) {
+        const shown = t.type === 'arctext' ? evaluateFieldText(t.text, doc, t) : t.fieldExpr ? evaluateFieldText(t.fieldExpr, doc, t) : t.text;
+        const res = textToEngravingStrokes(t, shown, doc);
+        if (res.stacked) {
           stacked++;
           continue;
         }
-        const unsupported = missingStrokeGlyphs(lines.map((l) => l.spans.map((s) => s.text).join('')).join('\n'));
-        if (unsupported.length > 0) {
-          for (const ch of unsupported) missing.add(ch);
+        if (res.missing.length > 0) {
+          for (const ch of res.missing) missing.add(ch);
           continue;
         }
-        const converted = explodeTextToPolylines(shownText, doc);
-        if (converted.length === 0) {
+        if (res.strokes.length === 0) {
           blank++;
           continue;
         }
         rm.add(t.id);
-        strokes.push(...converted);
+        strokes.push(...res.strokes);
       }
       const logs = [];
       if (missing.size > 0) {
