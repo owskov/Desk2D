@@ -82,8 +82,8 @@ import {
   PAPER_SIZES_MM,
   resolveDimStyle,
   resolveDynamicInsertEntities,
-  resolveEffectiveLayerStyle,
   xrefChildDoc,
+  viewportDocument,
   resolveEntityColor,
   screenInkColor,
   getPdfUnderlayFrameCorners,
@@ -4027,7 +4027,9 @@ export function renderPaperSpaceLayout(
     for (const source of layout.viewports) {
       const vp = paperView ? source : fitPlotViewport(layout, source, tbH / pxPerMm);
       // FIT viewports frame what is visible in THIS viewport (same rule and factor as the PDF plot).
-      const fit = vp.scale > 0 ? null : viewportFitBox(doc, vp.frozenLayers);
+      // The viewport's layer overrides, and its `x|A` freezes and colours on the Xrefs (xref-lag-i-laglisten-01).
+      const vpDoc = viewportDocument(doc, vp);
+      const fit = vp.scale > 0 ? null : viewportFitBox(vpDoc, vp.frozenLayers);
       const vpt = computeViewportModelTransform(vp, doc.settings.units, fit);
       const vx = sx + vp.x * pxPerMm;
       const vy = sy + sheetH - (vp.y + vp.height) * pxPerMm;
@@ -4061,13 +4063,6 @@ export function renderPaperSpaceLayout(
         ctx.translate(-vcx, -vcy);
       }
       const cull = viewportModelCullBounds(vp, vpt);
-      const vpDoc =
-        vp.layerOverrides && Object.keys(vp.layerOverrides).length > 0
-          ? {
-              ...doc,
-              layers: doc.layers.map((l) => resolveEffectiveLayerStyle(l, vp.layerOverrides)),
-            }
-          : doc;
       drawDocumentEntitiesFast(
         ctx,
         vpDoc,

@@ -1012,6 +1012,8 @@ export interface LayerSymbologyOverride {
   linetype?: Exclude<LinetypeName, 'BYLAYER'>;
   lineweight?: number;
   visible?: boolean;
+  /** xref-lag-i-laglisten-01: an Xref layer frozen in this drawing (`x|A`), or in one viewport. */
+  frozen?: boolean;
 }
 
 export interface XrefEntity extends BaseEntity {

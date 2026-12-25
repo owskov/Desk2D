@@ -2,7 +2,7 @@ import { bboxExpand, DEG2RAD, isBBoxValid, matApply, matBlockTransform, Point2D 
 import {
   addAttributeDefToBlock,
   addDynamicBlockParam,
-  bindXrefIntoDocument,
+  bindXrefGroup,
   BlockAttributeDef,
   CadDocument,
   CadEntity,
@@ -126,7 +126,7 @@ function xbindResult(doc: CadDocument, xrefId: string, mode: 'bind' | 'insert'):
   if (!xr) return { nextState: null, logs: ['XBIND: The Xref no longer exists.'] };
   return {
     nextState: null,
-    docPatch: (d) => bindXrefIntoDocument(d, xrefId, mode),
+    docPatch: (d) => bindXrefGroup(d, xrefId, mode),
     pushUndo: true,
     selection: new Set(),
     logs: [
@@ -200,6 +200,11 @@ const isXrefOrImage = (e: CadEntity) => e.type === 'xref' || e.type === 'image';
 
 function startClip(name: 'XCLIP' | 'IMAGECLIP', target: CadEntity): CommandActionResult {
   return { nextState: createClipState(name, target.id), selection: new Set([target.id]) };
+}
+
+/** XCLIP that asks which insertion to clip (the Xref Manager's "Clip" for an Xref inserted more than once). */
+export function createClipPickState(): ActiveCommandState {
+  return pickState('XCLIP');
 }
 
 /** XCLIP on a known Xref/image (used by the Xref Manager's "Clip" button). */

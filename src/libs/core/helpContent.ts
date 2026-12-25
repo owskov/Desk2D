@@ -376,6 +376,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'WBlock saves a block (with its fields and grips), selected objects or the whole drawing as a .DWG file (R2000 format, opens in other CAD programs); without a selection it asks what to save, the base point and the file name.',
       'Insert › Attach Xref (XATTACH) lets you click where the file goes or press Enter for 0,0. Clip Xref (XCLIP) and Bind Xref (XBIND) prompt you to pick a reference when nothing is selected. In Bind Xref, choose Insert to merge its layers into yours or Bind to keep its layers separate. Name Blocks (RENAMEANONBLOCKS) lets you name *U… blocks from other CAD programs.',
       'EXPLODE opens a block one level at a time: its own objects become loose objects, and each block inside it stays a block that you can explode next.',
+      'The layers of each Xref are listed at the bottom of the Layers panel as name|layer, one group per Xref (click the group to open it). Turn them off, freeze them or change their colour, linetype and lineweight in this drawing without changing the Xref file; they cannot be made current, renamed or deleted, and your own layer A never affects the Xref\'s A. The same file attached several times is one Xref, so Reload File, Unload and Bind apply to every insertion, and Insert › Xrefs › Reload All… reloads several files at once.',
     ],
     relatedCommands: ['BLOCK', 'INSERT', 'BEDIT', 'ATTDEF', 'ATTEDIT', 'ATTSYNC', 'DYNBLOCKEDITOR', 'WBLOCK', 'XREF', 'XATTACH', 'XCLIP', 'XBIND', 'RENAMEANONBLOCKS', 'RENAME', 'NCOPY', 'BURST'],
   },

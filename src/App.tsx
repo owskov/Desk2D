@@ -174,6 +174,11 @@ import {
   Layer,
   LAYER_HANDLE_PREFIX,
   layerMerge,
+  restoreXrefLayerSnapshot,
+  setAllXrefLayers,
+  setXrefLayerProps,
+  xrefLayerSnapshot,
+  xrefLayerGroups,
   XREF_LAYER_UNCHANGED_NOTE,
   xrefHasLayer,
   layerMakeCurrent,
@@ -642,6 +647,8 @@ function lightDrawingSave(save: DrawingSave): DrawingSave {
   return { ...save, snapshot: { tabId, dirty, editRevision, sourceFileName, beditSession: beditSession?.dirty ? { dirty: true } : null } };
 }
 
+/** xref-lag-i-laglisten-01: the Xref file picker reloads every Xref (»Reload all«), not one. */
+const RELOAD_ALL_XREFS = '\u0000all-xrefs';
 /** A DXF import shows its progress banner (with Cancel) only once it has run this long. */
 const IMPORT_BANNER_DELAY_MS = 300;
 
@@ -6961,6 +6968,47 @@ export const App: React.FC = () => {
     [activeCommand, appendLogs, commitDocChange],
   );
 
+  /**
+   * xref-lag-i-laglisten-01, »Reload all«: one file dialog for every Xref. Each chosen file reloads the Xref whose
+   * file has that name (every insertion of it, keeping the host's `x|A` settings), all as one undo step.
+   */
+  const handleReloadAllXrefFiles = useCallback(
+    async (files: File[]) => {
+      const startTabId = currentTabIdRef.current;
+      const base = (n: string) => (n.replace(/\\/g, '/').split('/').pop() ?? n).toLowerCase();
+      const groups = xrefLayerGroups(liveDocRef.current);
+      const fresh: Array<{ id: string; refDoc: CadDocument; name: string }> = [];
+      const lines: string[] = [];
+      for (const file of files) {
+        const group = groups.find((g) => base(g.fileName) === base(file.name));
+        if (!group) {
+          lines.push(historyLine('XREF: "{file}" is not attached in this drawing — skipped.', { file: file.name }));
+          continue;
+        }
+        try {
+          const lower = file.name.toLowerCase();
+          const refDoc = lower.endsWith('.dwg')
+            ? (await parseDwg(await file.arrayBuffer(), file.name)).doc
+            : lower.endsWith('.dxf')
+              ? parseDxfBytesWithStats(new Uint8Array(await file.arrayBuffer()), file.name).doc
+              : deserializeProject(await file.text(), file.name);
+          fresh.push({ id: group.ids[0], refDoc, name: group.name });
+        } catch (err) {
+          lines.push(`XREF error: ${(err as Error).message}`);
+        }
+      }
+      if (currentTabIdRef.current !== startTabId) return;
+      const missing = groups.filter((g) => !fresh.some((f) => f.name === g.name)).map((g) => g.name);
+      if (fresh.length > 0) commitDocChange((d) => fresh.reduce((acc, f) => reloadXrefEntity(acc, f.id, f.refDoc), d), true);
+      appendLogs([
+        historyLine('XREF: Reloaded {count} of {total} Xrefs.', { count: fresh.length, total: groups.length }),
+        ...(missing.length ? [historyLine('XREF: No file chosen for {names}: they keep what they showed.', { names: missing.join(', ') })] : []),
+        ...lines,
+      ]);
+    },
+    [commitDocChange, appendLogs],
+  );
+
   const handleAttachOrReloadXrefFile = useCallback(
     async (file: File) => {
       // Bind the attach to the drawing (and command state) it was started from: a large DWG can take a moment to parse.
@@ -8009,8 +8057,9 @@ export const App: React.FC = () => {
           const prevByName = new Map(currentTab.preIsolateLayers.map((l) => [l.name.toLowerCase(), l]));
           mutateTab((tab) => ({ ...tab, preIsolateLayers: null }));
           // Restore prior layer visibility/freeze (and lock outside TRACE) while PRESERVING any layers created during isolation!
+          const savedLayers = currentTab.preIsolateLayers;
           commitDocChange(
-            (d) => ({
+            (d) => restoreXrefLayerSnapshot({
               ...d,
               layers: d.layers.map((l) => {
                 const saved = prevByName.get(l.name.toLowerCase());
@@ -8023,12 +8072,12 @@ export const App: React.FC = () => {
                     }
                   : l;
               }),
-            }),
+            }, savedLayers),
             !isTrace,
           );
           appendLogs(['LAYUNISO: Restored layers to pre-isolation state (preserving new layers).']);
         } else {
-          commitDocChange((d) => ({ ...d, layers: d.layers.map((l) => ({ ...l, visible: true })) }), !isTrace);
+          commitDocChange((d) => setAllXrefLayers({ ...d, layers: d.layers.map((l) => ({ ...l, visible: true })) }, { visible: true }), !isTrace);
           appendLogs(['LAYUNISO: All layers turned On.']);
         }
       }
@@ -8344,7 +8393,7 @@ export const App: React.FC = () => {
 
       // Only snapshot preIsolateLayers if not already isolated (so double LAYISO keeps original visibility!)
       if (resolved === 'LAYISO' && !currentTab.preIsolateLayers) {
-        mutateTab((tab) => ({ ...tab, preIsolateLayers: tab.doc.layers.map((l) => ({ ...l })) }));
+        mutateTab((tab) => ({ ...tab, preIsolateLayers: [...tab.doc.layers.map((l) => ({ ...l })), ...xrefLayerSnapshot(tab.doc)] }));
       }
 
       if (resolved === 'BSAVE') {
@@ -12290,6 +12339,15 @@ export const App: React.FC = () => {
         accept=".dwg,.dxf,.f2d,.json"
         style={{ display: 'none' }}
         onChange={(e) => {
+          const all = reloadXrefTargetIdRef.current === RELOAD_ALL_XREFS;
+          e.target.multiple = false;
+          if (all) {
+            reloadXrefTargetIdRef.current = null;
+            const files = [...(e.target.files ?? [])];
+            if (files.length) void handleReloadAllXrefFiles(files);
+            e.target.value = '';
+            return;
+          }
           const f = e.target.files?.[0];
           if (f) void handleAttachOrReloadXrefFile(f);
           e.target.value = '';
@@ -13065,14 +13123,15 @@ export const App: React.FC = () => {
             }}
             onIsolateLayer={(name) => {
               if (!currentTab.preIsolateLayers) {
-                mutateTab((tab) => ({ ...tab, preIsolateLayers: tab.doc.layers.map((l) => ({ ...l })) }));
+                mutateTab((tab) => ({ ...tab, preIsolateLayers: [...tab.doc.layers.map((l) => ({ ...l })), ...xrefLayerSnapshot(tab.doc)] }));
               }
+              // As LAYISO: the Xref layers (`x|A`) are turned off too (xref-lag-i-laglisten-01).
               commitDocChange(
-                (d) => ({
+                (d) => setAllXrefLayers({
                   ...d,
                   currentLayer: name,
                   layers: d.layers.map((l) => ({ ...l, visible: l.name === name })),
-                }),
+                }, { visible: false }),
                 !doc.activeTraceId,
               );
               appendLogs([`Isolated layer "${name}". (Use LAYUNISO to restore.)`]);
@@ -13080,13 +13139,17 @@ export const App: React.FC = () => {
             onShowAllLayers={() => {
               mutateTab((tab) => ({ ...tab, preIsolateLayers: null }));
               commitDocChange(
-                (d) => ({
+                (d) => setAllXrefLayers({
                   ...d,
                   layers: d.layers.map((l) => ({ ...l, visible: true, frozen: false })),
-                }),
+                }, { visible: true, frozen: false }),
                 !doc.activeTraceId,
               );
               appendLogs(['All layers turned On and Thawed.']);
+            }}
+            onUpdateXrefLayer={(xrefName, source, patch) => {
+              // The host's settings of `x|A` on every insertion of the Xref; its file is not changed (one undo step).
+              commitDocChange((d) => setXrefLayerProps(d, xrefName, [source], patch), !doc.activeTraceId);
             }}
             onClose={closeLayersPanel}
             dockSide={sidePanelLayout.layers.side}
@@ -13637,6 +13700,11 @@ export const App: React.FC = () => {
         }}
         onReloadXrefFile={(xrefId) => {
           reloadXrefTargetIdRef.current = xrefId;
+          xrefInputRef.current?.click();
+        }}
+        onReloadAllXrefs={() => {
+          reloadXrefTargetIdRef.current = RELOAD_ALL_XREFS;
+          if (xrefInputRef.current) xrefInputRef.current.multiple = true;
           xrefInputRef.current?.click();
         }}
         lispEnv={currentTab.lispEnv}
