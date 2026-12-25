@@ -107,7 +107,7 @@ import { pickPlotChoiceFields, type PlotMemoryHandle } from '@core/plotChoices';
 import { OwnTitleBlockHint } from './OwnTitleBlockHint';
 import { applyLegibleDimScale, checkDimLegibility, MIN_PRINTED_DIM_TEXT_MM, parsePlotScaleText, TARGET_PRINTED_DIM_TEXT_MM } from '@core/dimLegibility';
 import type { AssociativeArrayMeta } from '@core/index';
-import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, UndoControlMode } from '@scripting/index';
+import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, tableDefaultDecimalSeparator, UndoControlMode } from '@scripting/index';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { checkSheetFit, computeTiledPdfGrid, modelPlotExtents } from '@export/index';
 import { inspectNestExport, nestSheetsOnlyDoc } from '@cam/index';
@@ -5034,13 +5034,27 @@ const TableModal: React.FC<{
   const py = Number(defaultPos.y.toFixed(3));
   const initTh = defaultHeight > 0 ? Number((defaultHeight * 0.8).toFixed(4)) : 8;
   const [th, setTh] = useState(draft.th ?? initTh);
+  // tekstfejl-samlekort-2 item 12: the default headers in the UI language (Danish keeps POS., BESKRIVELSE, ANTAL).
+  const defaultHeaders = ['ITEM', 'DESCRIPTION', 'QTY'].map((h) => trUi(h, uiLang, 'tableHeader'));
+  const prevDefaultHeadersRef = useRef<string[] | null>(draft.cells ? null : defaultHeaders);
   const [cells, setCells] = useState<string[][]>(draft.cells ?? [
-    // tekstfejl-samlekort-2 item 12: the default headers in the UI language (Danish keeps POS., BESKRIVELSE, ANTAL).
-    ['ITEM', 'DESCRIPTION', 'QTY'].map((h) => trUi(h, uiLang, 'tableHeader')),
+    defaultHeaders,
     ['1', '', ''],
     ['2', '', ''],
     ['3', '', ''],
   ]);
+  useEffect(() => {
+    const prevHeaders = prevDefaultHeadersRef.current;
+    if (!prevHeaders) return;
+    if (defaultHeaders.every((h, idx) => h === prevHeaders[idx])) return;
+    prevDefaultHeadersRef.current = defaultHeaders;
+    setCells((prev) => {
+      if (!prev[0] || prev[0].length !== prevHeaders.length || !prev[0].every((v, idx) => v === prevHeaders[idx])) {
+        return prev;
+      }
+      return [defaultHeaders, ...prev.slice(1)];
+    });
+  }, [uiLang]);
   const csvInput = useRef<HTMLInputElement>(null);
 
   const resizeCells = (r: number, c: number) => {
@@ -5142,7 +5156,9 @@ const TableModal: React.FC<{
               textHeight: effTh,
               title: title.trim() || undefined,
             };
-            const evaluated = evaluateTableFormulas(rawTbl);
+            const evaluated = evaluateTableFormulas(rawTbl, {
+              decimalSeparator: tableDefaultDecimalSeparator(doc.dimStyle?.decimalSeparator, uiLang),
+            });
             const autoColWidths = Array.from({ length: cols }, (_, ci) => {
               const maxChars = Math.max(4, ...evaluated.cells.map((row) => (row[ci] ?? '').length));
               // Shown letters are about 0.77 × height wide (capitals of the text height); keep a quarter more room.

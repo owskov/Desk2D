@@ -488,3 +488,11 @@ export function directDistancePoint(
     y: basePoint.y + (v.y / d) * distance,
   };
 }
+
+/**
+ * A comma is a decimal mark only when a digit follows it (same rule as command-line decimal input).
+ * Text like "50,", "50,-90", or "12, 5" has a comma not followed by a digit and is not a decimal number.
+ */
+export function hasOnlyDecimalCommas(raw: string): boolean {
+  return !/,(?!\d)/.test(raw);
+}
