@@ -98,12 +98,10 @@ export function createEmptyFloorPlanSheetMm(name = 'Drawing1'): CadDocument {
     lineColor: 'BYLAYER',
   };
   doc.dimStyle = { ...archDimStyle };
-  doc.dimStyles = (doc.dimStyles ?? []).map((style) =>
-    style.name === 'ARCH-TICK' ? { ...archDimStyle } : style,
-  );
-  if (!doc.dimStyles.some((style) => style.name === 'ARCH-TICK')) {
-    doc.dimStyles.push({ ...archDimStyle });
-  }
+  doc.dimStyles = [
+    { ...archDimStyle },
+    ...(doc.dimStyles ?? []).filter((style) => style.name !== 'ARCH-TICK'),
+  ];
 
   doc.layouts[0].paperSize = 'A3';
   doc.layouts[0].orientation = 'landscape';

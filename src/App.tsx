@@ -12150,7 +12150,7 @@ export const App: React.FC = () => {
                   {beditSuffix}
                 </span>
                 {(Boolean(t.fromTemplate) || /\.(dwt|f2dt)$/i.test(tabFileName)) && (
-                  <span className="doc-tab-template" title={t.fromTemplate}>{trUi("From template", uiLang)}</span>
+                  <span className="doc-tab-template" title={t.fromTemplate}>{trBi("From template", "Fra skabelon", uiLang)}</span>
                 )}
                 <button
                   type="button"
