@@ -744,6 +744,7 @@ function isValidBlockDefinitionRecord(k: string, blk: unknown, depth = 0): boole
     blk.entities.every((ent: unknown) => isValidEntityRecord(ent, depth + 1)) &&
     isValidPoint(blk.basePoint) &&
     (blk.attDefs === undefined || (Array.isArray(blk.attDefs) && blk.attDefs.every(isValidBlockAttDef))) &&
+    (blk.suppressAttributes === undefined || typeof blk.suppressAttributes === 'boolean') &&
     (blk.dynamicParams === undefined ||
       (Array.isArray(blk.dynamicParams) && blk.dynamicParams.every(isValidDynamicParam))) &&
     (blk.connectionPins === undefined ||

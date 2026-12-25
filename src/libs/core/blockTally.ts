@@ -1,9 +1,10 @@
-import { matApply, matBlockTransform, matMultiply, type Matrix2D, type Point2D } from '@geom/index';
+import { matApply, type Matrix2D, type Point2D } from '@geom/index';
 import type { CadDocument, CadEntity, InsertEntity } from './types';
 import { getLayer } from './colors';
 import {
   clipEntitiesToPolygon,
   getVisibleBlockEntities,
+  insertFrame,
   MAX_BLOCK_RECURSION_DEPTH,
   resolveInsertEntities,
 } from './entityOps';
@@ -47,6 +48,37 @@ const EMPTY: Contents = { copies: [], names: new Set() };
 
 const hasClip = (e: InsertEntity): boolean => Boolean(e.clipPolygon && e.clipPolygon.length >= 3);
 
+const hasDynamicDeform = (e: InsertEntity): boolean => {
+  const d = e.dynamicValues;
+  if (!d) return false;
+  return Boolean(d.flipX || d.flipY || Math.abs(d.stretchX ?? 0) > 1e-9 || Math.abs(d.stretchY ?? 0) > 1e-9);
+};
+
+function blockTreeHasClip(
+  doc: CadDocument,
+  name: string,
+  cache: Map<string, boolean>,
+  visiting: Set<string> = new Set(),
+): boolean {
+  const cached = cache.get(name);
+  if (cached !== undefined) return cached;
+  if (visiting.has(name) || !Object.prototype.hasOwnProperty.call(doc.blocks, name)) return false;
+  const block = doc.blocks[name];
+  if (!block || !Array.isArray(block.entities)) return false;
+  visiting.add(name);
+  let found = false;
+  for (const child of block.entities) {
+    if (child.type !== 'insert') continue;
+    if (hasClip(child) || blockTreeHasClip(doc, child.blockName, cache, visiting)) {
+      found = true;
+      break;
+    }
+  }
+  visiting.delete(name);
+  if (visiting.size === 0 || found) cache.set(name, found);
+  return found;
+}
+
 const hasVisibleGeometry = (entities: readonly CadEntity[]): boolean =>
   entities.some((e) => e.type !== 'xref' || (e.loaded && e.entities.length > 0));
 
@@ -70,6 +102,8 @@ export function createBlockTally(doc: CadDocument, opts: BlockTallyOptions = {})
     }
     return v;
   };
+  const clipTreeCache = new Map<string, boolean>();
+  const hasClipInTree = (name: string): boolean => blockTreeHasClip(doc, name, clipTreeCache);
   const memo = new Map<string, Contents>();
   const stack: string[] = [];
   const onStack = new Map<string, number>();
@@ -80,7 +114,7 @@ export function createBlockTally(doc: CadDocument, opts: BlockTallyOptions = {})
   const survivesClips = (
     child: InsertEntity,
     childLayer: string,
-    parentMatrix: Matrix2D,
+    parentMatrix: Matrix2D | undefined,
     clips: readonly (readonly Point2D[])[],
   ): boolean => {
     let resolved = resolveInsertEntities(
@@ -119,19 +153,14 @@ export function createBlockTally(doc: CadDocument, opts: BlockTallyOptions = {})
     stack.push(ins.blockName);
     onStack.set(ins.blockName, depth);
 
-    const dyn = ins.dynamicValues ?? {};
-    const totalRotation = (ins.rotation || 0) + (dyn.extraRotation ?? 0);
-    const mLocal = matBlockTransform(
-      ins.position,
-      totalRotation,
-      ins.scaleX * (dyn.flipX ? -1 : 1),
-      ins.scaleY * (dyn.flipY ? -1 : 1),
-      block.basePoint,
-    );
-    const m = parentMatrix ? matMultiply(parentMatrix, mLocal) : mLocal;
+    // Use the exact same visibility, dynamic stretch, flip and affine matrix as canvas rendering and EXPLODE.
+    const sourceEntities = [...getVisibleBlockEntities(block, ins)];
+    const { localEntities, m } = insertFrame(ins, block, doc, parentMatrix);
 
-    for (const child of getVisibleBlockEntities(block, ins)) {
+    for (let i = 0; i < localEntities.length; i++) {
+      const child = localEntities[i];
       if (child.type !== 'insert') continue;
+      const origChild = sourceEntities[i] as InsertEntity;
       const childLayer = child.layer === '0' ? insLayer : child.layer;
       if (!includeHidden && (child.visible === false || !shown(childLayer))) continue;
       const ringAt = onStack.get(child.blockName);
@@ -143,9 +172,15 @@ export function createBlockTally(doc: CadDocument, opts: BlockTallyOptions = {})
       const childClips = hasClip(child)
         ? [child.clipPolygon!.map((p) => matApply(m, p)), ...clips]
         : clips;
-      if (!survivesClips(child, childLayer, m, childClips)) continue;
-      add(child, childLayer, 1);
-      collectClipped(child, childLayer, m, childClips, add);
+      if (childClips.length > 0 && !survivesClips(child, childLayer, m, childClips)) continue;
+      add(origChild, childLayer, 1);
+      if (childClips.length > 0 || hasClipInTree(child.blockName)) {
+        collectClipped(child, childLayer, m, childClips, add);
+      } else {
+        for (const sub of contents(child.blockName, childLayer, child.dynamicValues?.visibilityState).copies) {
+          add(sub.insert, sub.layer, sub.count);
+        }
+      }
     }
 
     stack.pop();
@@ -185,10 +220,15 @@ export function createBlockTally(doc: CadDocument, opts: BlockTallyOptions = {})
         cutAt = Math.min(cutAt, ringAt);
         continue;
       }
-      add(child, childLayer, 1);
       if (hasClip(child)) {
+        if (!survivesClips(child, childLayer, undefined, [child.clipPolygon!])) continue;
+        add(child, childLayer, 1);
         collectClipped(child, childLayer, undefined, [child.clipPolygon!], add);
+      } else if (hasDynamicDeform(child) && hasClipInTree(child.blockName)) {
+        add(child, childLayer, 1);
+        collectClipped(child, childLayer, undefined, [], add);
       } else {
+        add(child, childLayer, 1);
         for (const sub of contents(child.blockName, childLayer, child.dynamicValues?.visibilityState).copies) add(sub.insert, sub.layer, sub.count);
       }
     }
@@ -206,14 +246,14 @@ export function createBlockTally(doc: CadDocument, opts: BlockTallyOptions = {})
   return {
     contentsOf: (insert, layer = insert.layer) => {
       cutAt = Infinity;
-      if (hasClip(insert)) {
+      if (hasClip(insert) || (hasDynamicDeform(insert) && hasClipInTree(insert.blockName))) {
         const acc = new Map<InsertEntity, Map<string, number>>();
         const add = (child: InsertEntity, onLayer: string, n: number) => {
           let byLayer = acc.get(child);
           if (!byLayer) { byLayer = new Map(); acc.set(child, byLayer); }
           byLayer.set(onLayer, (byLayer.get(onLayer) ?? 0) + n);
         };
-        collectClipped(insert, layer, undefined, [insert.clipPolygon!], add);
+        collectClipped(insert, layer, undefined, hasClip(insert) ? [insert.clipPolygon!] : [], add);
         const copies: NestedBlockCopy[] = [];
         for (const [child, byLayer] of acc) for (const [onLayer, count] of byLayer) copies.push({ insert: child, layer: onLayer, count });
         return copies;
@@ -249,6 +289,7 @@ export function countBlocksWithNested(
   opts: BlockTallyOptions = {},
 ): { rows: Map<string, BlockCountRow>; rings: string[] } {
   const tally = createBlockTally(doc, opts);
+  const clipTreeCache = new Map<string, boolean>();
   const rows = new Map<string, BlockCountRow>();
   const row = (name: string): BlockCountRow => {
     let r = rows.get(name);
@@ -261,7 +302,7 @@ export function countBlocksWithNested(
     const r = row(e.blockName);
     r.loose++;
     r.looseIds.push(e.id);
-    const key = hasClip(e)
+    const key = hasClip(e) || (hasDynamicDeform(e) && blockTreeHasClip(doc, e.blockName, clipTreeCache))
       ? `\u0001${clippedIdx++}`
       : `${e.blockName}\u0000${e.layer}\u0000${e.dynamicValues?.visibilityState ?? ''}`;
     const list = groups.get(key);

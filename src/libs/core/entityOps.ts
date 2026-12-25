@@ -1273,23 +1273,42 @@ export function attributeKey(tag: string, n: number): string {
 /** The tag a key stands for (see attributeKey), when the copy's `attributeTags` does not name it. */
 export function attributeKeyTag(key: string): string {
   const at = key.lastIndexOf(ATTRIBUTE_KEY_MARK);
-  return at >= 0 && /^\d+$/.test(key.slice(at + 1)) ? key.slice(0, at) : key;
+  return at >= 0 && /^c?\d+$/.test(key.slice(at + 1)) ? key.slice(0, at) : key;
 }
 
-/** The key of each block field in `InsertEntity.attributes` (see attributeKey), the same key the DXF and DWG readers give. */
+/**
+ * The key of each block field in `InsertEntity.attributes` (see attributeKey), the same key the DXF and DWG readers give.
+ * Constant fields have no ATTRIB on copies, so they never consume a non-constant ordinal number and never collide with
+ * non-constant fields of the same tag.
+ */
 export function attributeDefKeys(defs: readonly BlockAttributeDef[] | undefined): Array<{ key: string; def: BlockAttributeDef }> {
+  const list = defs ?? [];
+  const hasNonConstant = new Set<string>();
+  for (const def of list) if (!def.constant) hasNonConstant.add(def.tag);
   const seen = new Map<string, number>();
-  return (defs ?? []).map(def => {
+  const seenConst = new Map<string, number>();
+  return list.map(def => {
+    if (def.constant) {
+      const c = (seenConst.get(def.tag) ?? 0) + 1;
+      seenConst.set(def.tag, c);
+      const key = c === 1 && !hasNonConstant.has(def.tag) && !def.tag.includes(ATTRIBUTE_KEY_MARK)
+        ? def.tag
+        : `${def.tag}${ATTRIBUTE_KEY_MARK}c${c}`;
+      return { key, def };
+    }
     const n = (seen.get(def.tag) ?? 0) + 1;
     seen.set(def.tag, n);
     return { key: attributeKey(def.tag, n), def };
   });
 }
 
-/** The values of a new copy: each block field's default under its own key (see attributeDefKeys). Undefined for a block without fields. */
+/** The values of a new copy: each non-constant block field's default under its own key (see attributeDefKeys). Undefined for a block without editable fields. */
 export function attributeDefaultValues(defs: readonly BlockAttributeDef[] | undefined): Record<string, string> | undefined {
   if (!defs || defs.length === 0) return undefined;
-  return Object.fromEntries(attributeDefKeys(defs).map(({ key, def }) => [key, def.defaultValue]));
+  const entries = attributeDefKeys(defs)
+    .filter(({ def }) => !def.constant)
+    .map(({ key, def }) => [key, def.defaultValue] as const);
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 }
 
 /**
@@ -1402,8 +1421,8 @@ export interface InsertAttributeSlot {
  * no text, as in AutoCAD; otherwise it shows its default. AutoCAD keeps an ATTRIB on existing copies when its field is
  * removed from or renamed in the block (no ATTSYNC), and writes a multi-line attribute in older formats under a new tag
  * such as `NOTE_001`: such an attribute is described by its own ATTRIB values (`attributeOverrides`) and is shown on an
- * opened copy. A block whose `attDefs` is an explicit empty list draws no attribute text at all (Split Parts strips
- * block text this way).
+ * opened copy. A block marked `suppressAttributes` draws no attribute text at all (Split Parts strips
+ * block text this way), whereas an empty `attDefs: []` still keeps an opened copy's own extra attributes.
  */
 export function insertAttributeSlots(insert: InsertEntity, blockDef: BlockDefinition | undefined): InsertAttributeSlot[] {
   const defs = blockDef?.attDefs ?? [];
@@ -1413,13 +1432,17 @@ export function insertAttributeSlots(insert: InsertEntity, blockDef: BlockDefini
   const out: InsertAttributeSlot[] = [];
   const used = new Set<string>();
   for (const { key, def } of attributeDefKeys(defs)) {
-    used.add(key);
     const base = { key, tag: def.tag, def, extra: false, shown: true };
-    if (def.constant) out.push({ ...base, value: def.defaultValue, stored: false, constant: true });
-    else if (own(values, key)) out.push({ ...base, value: values![key], stored: true, constant: false });
-    else if (!exact) out.push({ ...base, value: def.defaultValue, stored: false, constant: false });
+    if (def.constant) {
+      out.push({ ...base, value: def.defaultValue, stored: false, constant: true });
+    } else if (own(values, key)) {
+      used.add(key);
+      out.push({ ...base, value: values![key], stored: true, constant: false });
+    } else if (!exact) {
+      out.push({ ...base, value: def.defaultValue, stored: false, constant: false });
+    }
   }
-  if (!values || (blockDef?.attDefs && blockDef.attDefs.length === 0)) return out;
+  if (!values || blockDef?.suppressAttributes) return out;
   const start = out.length;
   for (const key of Object.keys(values)) {
     if (used.has(key)) continue;
@@ -1483,9 +1506,9 @@ export function resolveBlockAttributeTexts(
   const parentConformal = !parentMatrix || isConformalLinear(parentMatrix.a, parentMatrix.b, parentMatrix.c, parentMatrix.d);
 
   const out: TextEntity[] = [];
-  for (const { key, def, value: rawVal } of slots) {
+  for (const { key, def, value: rawVal, constant } of slots) {
     const ov =
-      insert.attributeOverrides && Object.prototype.hasOwnProperty.call(insert.attributeOverrides, key)
+      !constant && insert.attributeOverrides && Object.prototype.hasOwnProperty.call(insert.attributeOverrides, key)
         ? insert.attributeOverrides[key]
         : undefined;
 
@@ -1530,10 +1553,11 @@ export function resolveBlockAttributeTexts(
     const downAngle = textRot - Math.PI * 0.5;
     const lineStep = finalHeight * TEXT_LINE_PITCH;
 
+    const idKey = constant ? `${ATTRIBUTE_KEY_MARK}const_${key}` : key;
     for (let li = 0; li < lines.length; li++) {
       const linePos = li === 0 ? worldPos : polarPoint(worldPos, li * lineStep, downAngle);
       out.push({
-        id: li === 0 ? `${insert.id}_att_${key}` : `${insert.id}_att_${key}_L${li}`,
+        id: li === 0 ? `${insert.id}_att_${idKey}` : `${insert.id}_att_${idKey}_L${li}`,
         type: 'text',
         layer: ov?.layer ?? def.layer ?? insert.layer ?? '0',
         color: ov?.color ?? def.color ?? insert.color,
@@ -1917,7 +1941,7 @@ function blockOf(doc: CadDocument, name: string): BlockDefinition | undefined {
  * Steps 1–4 of `resolveInsertEntities`: the block's objects in block space after the dynamic visibility state,
  * stretch and flip, and the matrix that places them (composed with `parentMatrix` when nested).
  */
-function insertFrame(
+export function insertFrame(
   ins: InsertEntity,
   block: BlockDefinition,
   doc: CadDocument,

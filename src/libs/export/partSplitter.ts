@@ -2509,6 +2509,7 @@ export function analyzeSplitParts(
     filteredBlocksForExplode[bKey] = {
       ...bDef,
       attDefs: [],
+      suppressAttributes: true,
       entities: maskedEnts,
     };
   }
@@ -4998,6 +4999,7 @@ export function buildSplitPartDocument(
       ...def,
       dynamicParams: remapDynamicParams(def.dynamicParams, filteredIdxMap),
       attDefs: stripBlockText ? [] : def.attDefs ? def.attDefs.map((a) => ({ ...a })) : undefined,
+      ...(stripBlockText ? { suppressAttributes: true } : {}),
       entities: filteredEntities,
     };
     const useGeoOnly = geoOnlyEntities.length > 0;
@@ -5005,6 +5007,7 @@ export function buildSplitPartDocument(
       ...def,
       dynamicParams: remapDynamicParams(def.dynamicParams, useGeoOnly ? geoIdxMap : filteredIdxMap),
       attDefs: [],
+      suppressAttributes: true,
       entities: useGeoOnly ? geoOnlyEntities : filteredEntities,
     };
   }

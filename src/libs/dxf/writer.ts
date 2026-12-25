@@ -2,7 +2,7 @@ import { toleranceFrameText, toleranceStyleName } from '@core/gdtFrameText';
 import { DESK2D_TEXT_CAP_APPID, leaderTextOrigin, lineSpacingToDxfFactor, TABLE_TITLE_ROW, TABLE_TITLE_SCALE, tableTextBaseline } from '@core/textMetrics';
 import { resolveTableNameCase } from '@core/tableNames';
 import { formatUi, trBi, tUi, type AppLanguage } from '@core/i18n';
-import { describeTitleFieldIssue, titleFieldIssues, withFileTitleBlocks } from '@core/titleBlockFile';
+import { describeTitleFieldIssue, isUserSheetTitle, titleFieldIssues, withFileTitleBlocks } from '@core/titleBlockFile';
 import { arcLengthPrimitives } from '@export/arcLengthDimension';
 import { emitPaperSpaceViewports } from './paperSpaceWriter';
 import { boundXrefChild, originalFont } from '@core/cadExchange';
@@ -2687,7 +2687,13 @@ function* buildDxfSteps(
     const layoutMeta = {
       primaryLayoutIdx,
       paperBlockNames: layoutSpecs.map((s) => s.blockName),
-      layouts: layoutsList.map(({ paperEntities: _pe, ...rest }) => rest),
+      layouts: layoutsList.map(({ paperEntities: _pe, autoTitle: _at, ...rest }) => ({
+        ...rest,
+        title:
+          rest.title === 'UNTITLED DRAWING' || isUserSheetTitle({ title: rest.title, autoTitle: _at }, doc.name)
+            ? rest.title
+            : '',
+      })),
     };
     b.pair(999, `DESK2D_LAYOUTS_B64:${encodeBase64Utf8(JSON.stringify(layoutMeta))}`);
   }

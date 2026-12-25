@@ -460,4 +460,159 @@ describe('Clipped blocks: COUNT and BOM match canvas and EXPLODE at every nestin
     expect(r2.items.find((i) => i.key === 'B')?.count).toBe(1);
     expect(r2.rings).toContain('A');
   });
+
+  it('dynamic stretch + XCLIP and completely clipped nested child match EXPLODE in COUNT and BOM CSV', () => {
+    const clipAround = (cx: number) => rect(cx - 10, -5, cx + 10, 5);
+    const runScenario = (scenario: 'moveIn' | 'moveOut' | 'control' | 'emptyChild' | 'emptyChildOuter') => {
+      const d = createBlankDocument('parts', 'mm');
+      def(d, 'BOLT', [line(d, 'bolt-l', -3, 0, 3, 0)]);
+      const empty = scenario.startsWith('empty');
+      d.blocks.RAIL = {
+        name: 'RAIL',
+        basePoint: { x: 0, y: 0 },
+        entities: [
+          line(d, 'rail-l', -3, 0, 3, 0),
+          ins(d, 'bolt-ins', 'BOLT', 100, 0, empty ? { clipPolygon: clipAround(70) } : {}),
+        ],
+        dynamicParams: [{ id: 'dp-stretch', name: 'L', kind: 'stretch', axis: 'x', position: { x: 50, y: 0 } }],
+      };
+      d.entities = [
+        ins(d, 'rail-ins', 'RAIL', 0, 0, {
+          dynamicValues: { stretchX: empty || scenario === 'control' ? 0 : 50 },
+          clipPolygon: empty
+            ? (scenario === 'emptyChild' ? undefined : clipAround(0))
+            : clipAround(scenario === 'moveIn' ? 150 : 100),
+        }),
+      ];
+      const exploded = explodeEntity(d.entities[0], d) ?? [];
+      const shownBolt = exploded.some((e) => e.type === 'line' && e.p1.x > 50);
+      const countBolt = item(d, 'BOLT')?.count ?? 0;
+      const csv = bomToCsv(buildBom(d, { groupBy: 'block' }), ['name', 'qty']);
+      return { shownBolt, countBolt, bomBolt: bomQty(d, 'BOLT') ?? 0, csvHasBolt: /BOLT,1/.test(csv) };
+    };
+
+    // RAIL stretched +50 moves BOLT from x=100 to x=150:
+    // - clip [140..160] (moveIn) shows BOLT -> COUNT & BOM CSV must count 1 BOLT
+    expect(runScenario('moveIn')).toEqual({ shownBolt: true, countBolt: 1, bomBolt: 1, csvHasBolt: true });
+    // - clip [90..110] (moveOut) hides BOLT -> COUNT & BOM CSV must count 0 BOLT
+    expect(runScenario('moveOut')).toEqual({ shownBolt: false, countBolt: 0, bomBolt: 0, csvHasBolt: false });
+    // - control (stretch 0, clip [90..110]) shows BOLT -> 1
+    expect(runScenario('control')).toEqual({ shownBolt: true, countBolt: 1, bomBolt: 1, csvHasBolt: true });
+    // - emptyChild: unclipped RAIL with BOLT clipped completely away by BOLT's own clip -> 0 BOLT
+    expect(runScenario('emptyChild')).toEqual({ shownBolt: false, countBolt: 0, bomBolt: 0, csvHasBolt: false });
+    // - emptyChildOuter: clipped RAIL with BOLT clipped completely away -> 0 BOLT
+    expect(runScenario('emptyChildOuter')).toEqual({ shownBolt: false, countBolt: 0, bomBolt: 0, csvHasBolt: false });
+  });
+
+  it('seeded random multi-level clipped dynamic blocks (stretch, flip, mirror, visibility, multiple copies) match EXPLODE', () => {
+    // Fixed deterministic LCG PRNG so every run tests the exact same 30 tricky drawings.
+    let seed = 20261225;
+    const rand = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+    const pick = <T,>(arr: readonly T[]): T => arr[Math.floor(rand() * arr.length)];
+
+    for (let trial = 0; trial < 30; trial++) {
+      const d = createBlankDocument(`fuzz-${trial}`, 'mm');
+      // Leaf block TAG_A and TAG_B each have one distinctive layer ('LEAF_A' / 'LEAF_B') so EXPLODE proves exact survival.
+      layer(d, 'LEAF_A');
+      layer(d, 'LEAF_B');
+      def(d, 'LEAF_A', [line(d, 'la', -2, 0, 2, 0, 'LEAF_A')]);
+      def(d, 'LEAF_B', [line(d, 'lb', -2, 0, 2, 0, 'LEAF_B')]);
+
+      // Mid block SUB has 2 leaves at x=20 and x=80, optional dynamic stretch, optional visibility states, optional child clip.
+      const subLeafAClip = rand() < 0.35 ? rect(pick([-30, 10, 50]), -10, pick([0, 30, 90]), 10) : undefined;
+      const subLeafBClip = rand() < 0.35 ? rect(pick([10, 70, 120]), -10, pick([40, 90, 140]), 10) : undefined;
+      const subEnts: CadEntity[] = [
+        line(d, 'sub-base', -2, -20, 2, -20),
+        ins(d, 'sub-a', 'LEAF_A', 20, 0, subLeafAClip ? { clipPolygon: subLeafAClip } : {}),
+        ins(d, 'sub-b', 'LEAF_B', 80, 0, subLeafBClip ? { clipPolygon: subLeafBClip } : {}),
+      ];
+      d.blocks.SUB = {
+        name: 'SUB',
+        basePoint: { x: 0, y: 0 },
+        entities: subEnts,
+        dynamicParams: [
+          { id: 'sp', name: 'S', kind: 'stretch', axis: 'x', position: { x: 50, y: 0 } },
+          { id: 'vp', name: 'V', kind: 'visibility', states: { Both: [0, 1, 2], OnlyA: [0, 1], OnlyB: [0, 2] }, position: { x: 0, y: 0 } },
+        ],
+      };
+
+      // Top block ASSY has 2 copies of SUB with independent stretch/flip/visibility/clip + 1 direct LEAF_A.
+      const sub1Clip = rand() < 0.45 ? rect(pick([-10, 10, 60]), -30, pick([50, 110, 170]), 30) : undefined;
+      const sub2Clip = rand() < 0.45 ? rect(pick([190, 210, 260]), -30, pick([250, 310, 370]), 30) : undefined;
+      const assyEnts: CadEntity[] = [
+        line(d, 'assy-base', -5, -50, 5, -50),
+        ins(d, 'assy-sub1', 'SUB', 0, 0, {
+          scaleX: pick([1, -1]),
+          scaleY: 1,
+          rotation: pick([0, Math.PI / 2]),
+          dynamicValues: {
+            stretchX: pick([0, 40]),
+            flipX: rand() < 0.4,
+            visibilityState: pick(['Both', 'OnlyA', 'OnlyB']),
+          },
+          ...(sub1Clip ? { clipPolygon: sub1Clip } : {}),
+        }),
+        ins(d, 'assy-sub2', 'SUB', 200, 0, {
+          scaleX: pick([1, -1]),
+          scaleY: 1,
+          dynamicValues: {
+            stretchX: pick([0, 30]),
+            flipY: rand() < 0.4,
+            visibilityState: pick(['Both', 'OnlyA', 'OnlyB']),
+          },
+          ...(sub2Clip ? { clipPolygon: sub2Clip } : {}),
+        }),
+        ins(d, 'assy-direct-a', 'LEAF_A', 120, 0),
+      ];
+      d.blocks.ASSY = {
+        name: 'ASSY',
+        basePoint: { x: 0, y: 0 },
+        entities: assyEnts,
+        dynamicParams: [{ id: 'ap', name: 'AL', kind: 'stretch', axis: 'x', position: { x: 100, y: 0 } }],
+      };
+
+      // Place 2 copies of ASSY at model space with different stretch, flip, mirror, rotation and optional top-level clip.
+      const mkTop = (id: string, x0: number) => {
+        const cx = x0 + pick([20, 80, 150, 260]);
+        const clip = rand() < 0.65 ? rect(cx - 75, -80, cx + 75, 80) : undefined;
+        return ins(d, id, 'ASSY', x0, 0, {
+          scaleX: pick([1, -1]),
+          scaleY: pick([1, -1]),
+          rotation: pick([0, Math.PI / 2, Math.PI]),
+          dynamicValues: {
+            stretchX: pick([0, 50]),
+            flipX: rand() < 0.35,
+          },
+          ...(clip ? { clipPolygon: clip } : {}),
+        });
+      };
+      d.entities = [mkTop('top-1', 0), mkTop('top-2', 600)];
+
+      // Ground truth from EXPLODE: every surviving LEAF_A/LEAF_B line in full recursive explode corresponds to exactly 1 leaf copy
+      // (each leaf has a single 4 mm line, and clip boundaries are axis-aligned rectangles that never split a single segment into 2 pieces).
+      const explodeAll = (ents: readonly CadEntity[]): CadEntity[] => {
+        const out: CadEntity[] = [];
+        for (const e of ents) {
+          if (e.type === 'insert') {
+            const sub = explodeEntity(e, d) ?? [];
+            out.push(...explodeAll(sub));
+          } else {
+            out.push(e);
+          }
+        }
+        return out;
+      };
+      const exploded = explodeAll(d.entities);
+      const wantA = exploded.filter((e) => e.type === 'line' && e.layer === 'LEAF_A').length;
+      const wantB = exploded.filter((e) => e.type === 'line' && e.layer === 'LEAF_B').length;
+
+      expect(item(d, 'LEAF_A')?.count ?? 0, `trial ${trial} COUNT LEAF_A`).toBe(wantA);
+      expect(item(d, 'LEAF_B')?.count ?? 0, `trial ${trial} COUNT LEAF_B`).toBe(wantB);
+      expect(bomQty(d, 'LEAF_A') ?? 0, `trial ${trial} BOM LEAF_A`).toBe(wantA);
+      expect(bomQty(d, 'LEAF_B') ?? 0, `trial ${trial} BOM LEAF_B`).toBe(wantB);
+    }
+  });
 });
