@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  aciToHex,
   contrastRatio,
+  countPalePlotColors,
   createBlankDocument,
   createEmptyFloorPlanSheetMm,
   darkenLightPlotColor,
@@ -392,9 +394,10 @@ function makeAllAnnotationDoc(): CadDocument {
 }
 
 describe('pdf-lyse-farver: unified contrast rule, preview parity, raw mode, viewports & ROOMTAG paper sizing', () => {
-  it('darkens all pale strokes & text (cyan #38bdf8, green #22c55e, yellow, red, gray) to >= 4.5:1 against white while preserving hue', () => {
-    const samples = ['#38bdf8', '#22c55e', '#34c759', '#4ade80', '#facc15', '#ffcc00', '#ffff00', '#ff3b30', '#f97316', '#e879f9', '#a78bfa', '#bebebe', '#94a3b8'];
-    for (const hex of samples) {
+  it('darkens strokes & text with contrast < 3:1 to >= 4.5:1 while preserving hue, and keeps >= 3:1 colors exact', () => {
+    const paleSamples = ['#38bdf8', '#22c55e', '#34c759', '#4ade80', '#facc15', '#ffcc00', '#ffff00', '#f97316', '#e879f9', '#a78bfa', '#bebebe', '#94a3b8'];
+    for (const hex of paleSamples) {
+      expect(contrastRatio(hex, '#ffffff'), `${hex} should be below 3:1`).toBeLessThan(3.0);
       const dark = darkenLightPlotColor(hex);
       expect(contrastRatio(dark, '#ffffff'), `${hex} -> ${dark}`).toBeGreaterThanOrEqual(4.5);
       const before = hueDeg(hex);
@@ -404,12 +407,63 @@ describe('pdf-lyse-farver: unified contrast rule, preview parity, raw mode, view
         expect(after.c, `chroma ${hex} -> ${dark}`).toBeGreaterThan(0.03);
       }
     }
-    // Red stays unmistakably red (high R, low G/B)
-    const darkRed = darkenLightPlotColor('#ff3b30');
-    const [r, g, b] = hexToUnitRgb(darkRed);
-    expect(r).toBeGreaterThan(0.75);
-    expect(r).toBeGreaterThan(g * 3);
-    expect(r).toBeGreaterThan(b * 3);
+    // Already-legible colors (>= 3:1 against white), including laser/cutter RGB and ACI 1/5/6, stay byte-exact!
+    const exactSamples = ['#ff0000', '#0000ff', '#ff00ff', aciToHex(1), aciToHex(5), aciToHex(6), '#00aa55', '#2563eb'];
+    for (const hex of exactSamples) {
+      expect(contrastRatio(hex, '#ffffff'), `${hex} should be >= 3:1`).toBeGreaterThanOrEqual(3.0);
+      expect(darkenLightPlotColor(hex), `${hex} must stay exact`).toBe(hex.toLowerCase());
+    }
+  });
+
+  it('pdf-lyse-farver-02: preserves exact RGB of pure laser colors & ACI 1, 5, 6 in PDF, preview, paper space & countPalePlotColors (ON & OFF, strokes & text)', () => {
+    const exactColors: Array<{ tag: string; hex: string }> = [
+      { tag: 'PURE_RED', hex: '#ff0000' },
+      { tag: 'PURE_BLUE', hex: '#0000ff' },
+      { tag: 'PURE_MAG', hex: '#ff00ff' },
+      { tag: 'ACI1_RED', hex: aciToHex(1) },
+      { tag: 'ACI5_BLUE', hex: aciToHex(5) },
+      { tag: 'ACI6_MAG', hex: aciToHex(6) },
+    ];
+    const doc = createBlankDocument('LaserExact', 'mm');
+    doc.layers = doc.layers.filter((l) => l.name === '0');
+    const base = makeBaseProps(doc);
+    exactColors.forEach(({ tag, hex }, i) => {
+      const y = i * 20;
+      doc.entities.push(
+        { ...base, id: `ln_${tag}`, type: 'line', layer: '0', color: hex, p1: { x: 0, y }, p2: { x: 40, y } } as LineEntity,
+        { ...base, id: `tx_${tag}`, type: 'text', layer: '0', color: hex, position: { x: 45, y }, text: tag, height: 5, rotation: 0, align: 'left' } as TextEntity,
+      );
+    });
+
+    // None of these >= 3:1 colors should be flagged as pale
+    expect(countPalePlotColors(doc)).toBe(0);
+
+    for (const autoDarken of [true, false]) {
+      const layout = makeLayout({ autoDarkenLightColors: autoDarken });
+      const ops = parsePdfPaintOps(exportDocumentToPdf(doc, layout));
+      const preview = recordCanvasPaint((ctx) => renderPlotPreview(ctx, 900, 700, doc, layout));
+      for (const { tag, hex } of exactColors) {
+        const expectedRgb = hexToUnitRgb(hex);
+        expect(
+          ops.some((o) => o.kind === 'stroke' && nearRgb(o.rgb, expectedRgb, 0.004)),
+          `PDF stroke ${tag} (${hex}) autoDarken=${autoDarken} must keep exact RGB`,
+        ).toBe(true);
+        const textOp = ops.find((o) => o.kind === 'text' && (o.text ?? '').includes(tag));
+        expect(textOp, `PDF text ${tag} missing`).toBeDefined();
+        expect(
+          nearRgb(textOp!.rgb, expectedRgb, 0.004),
+          `PDF text ${tag} (${hex}) autoDarken=${autoDarken} got ${rgbToHex(textOp!.rgb)}`,
+        ).toBe(true);
+        expect(
+          preview.strokes.includes(hex.toLowerCase()),
+          `Preview stroke ${tag} (${hex}) autoDarken=${autoDarken} must keep exact hex`,
+        ).toBe(true);
+        expect(
+          preview.texts.some((t) => t.text.includes(tag) && t.color === hex.toLowerCase()),
+          `Preview text ${tag} (${hex}) autoDarken=${autoDarken} must keep exact hex`,
+        ).toBe(true);
+      }
+    }
   });
 
   it('applies auto-darken to dimensions, arrows, leaders, tables, room tags, rich MTEXT spans, block text & attributes while keeping light fills light', () => {
@@ -425,11 +479,13 @@ describe('pdf-lyse-farver: unified contrast rule, preview parity, raw mode, view
       expect(contrastRatio(hex, '#ffffff'), `PDF text "${needle}" (${hex}) must reach >= 4.5:1`).toBeGreaterThanOrEqual(4.5);
     }
 
-    // Every stroke in the PDF must reach >= 4.5:1
+    // Every stroke in the PDF reaches >= 3:1; red (#ff3b30, CR 3.55) stays byte-exact, and all pale strokes (< 3:1) reach >= 4.5:1
     const strokes = ops.filter((o) => o.kind === 'stroke');
     expect(strokes.length).toBeGreaterThan(10);
+    expect(strokes.some((s) => nearRgb(s.rgb, hexToUnitRgb('#ff3b30'), 0.004))).toBe(true);
     for (const s of strokes) {
       const hex = rgbToHex(s.rgb);
+      if (nearRgb(s.rgb, hexToUnitRgb('#ff3b30'), 0.004)) continue;
       expect(contrastRatio(hex, '#ffffff'), `PDF stroke ${hex} must reach >= 4.5:1`).toBeGreaterThanOrEqual(4.5);
     }
 

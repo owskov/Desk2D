@@ -6,11 +6,7 @@ import fs from 'node:fs';
 // Now every point prints as a mark of at least 2 mm across, in the layer colour.
 
 const MM = 72 / 25.4;
-const isPostInk = (rgbStr) => {
-  if (!rgbStr) return false;
-  const [r, g, b] = rgbStr.split(',').map(Number);
-  return r >= 150 && g <= 25 && b >= 150 && Math.abs(r - b) <= 6;
-};
+const POSTS = '255,0,255';
 
 /** Paths stroked or filled in the posts' colour, in page points, from the first page's content stream. */
 function inkOf(pdfLatin1) {
@@ -31,8 +27,8 @@ function inkOf(pdfLatin1) {
     else if (t === 'rg') fill = rgb(num);
     else if (t === 'm') path.push([{ x: num.at(-2), y: num.at(-1) }]);
     else if (t === 'l' || t === 'c') path.at(-1)?.push({ x: num.at(-2), y: num.at(-1) });
-    else if (t === 'S' || t === 's') { if (isPostInk(stroke)) paths.push(...path); path = []; }
-    else if (t === 'f' || t === 'f*' || t === 'B') { if (isPostInk(fill) || isPostInk(stroke)) paths.push(...path); path = []; }
+    else if (t === 'S' || t === 's') { if (stroke === POSTS) paths.push(...path); path = []; }
+    else if (t === 'f' || t === 'f*' || t === 'B') { if (fill === POSTS || stroke === POSTS) paths.push(...path); path = []; }
     else if (t === 'n') path = [];
     num = [];
   }

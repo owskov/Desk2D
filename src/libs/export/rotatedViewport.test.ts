@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   createBlankDocument,
-  darkenLightPlotColor,
   makeBaseProps,
   type CadDocument,
   type CadEntity,
@@ -31,9 +30,7 @@ import { deserializeProject, serializeProject } from './projectIO';
 const PT = 72 / 25.4;
 const DEG = Math.PI / 180;
 const MARK = '#ff00ff';
-const MARK_PLOT = darkenLightPlotColor(MARK);
 const HATCH_COLOR = '#00aa55';
-const HATCH_PLOT = darkenLightPlotColor(HATCH_COLOR);
 const TEXT_COLOR = '#0044cc';
 
 const hexOf = (rgb: string) => '#' + rgb.split(',').map((v) => Number(v).toString(16).padStart(2, '0')).join('');
@@ -553,7 +550,7 @@ describe('Rotated Paper Space viewports (visningsfelt-drejet-01)', () => {
 
     // Screen canvas
     const screen = recordSheetCanvas(1200, 800, layout, (ctx) => renderPaperSpaceLayout(ctx, 1200, 800, doc, layout));
-    const screenMark = screen.strokes.find((s) => s.color === MARK_PLOT);
+    const screenMark = screen.strokes.find((s) => s.color === MARK);
     expect(screenMark).toBeDefined();
     expect(screenMark!.pts[0].x).toBeCloseTo(expectedP1.x, 1);
     expect(screenMark!.pts[0].y).toBeCloseTo(expectedP1.y, 1);
@@ -562,7 +559,7 @@ describe('Rotated Paper Space viewports (visningsfelt-drejet-01)', () => {
 
     // PDF export (single sheet)
     const pdf = inspectPdfPage(exportDocumentToPdf(doc, layout));
-    const pdfMark = pdf.strokes.find((s) => s.color === MARK_PLOT);
+    const pdfMark = pdf.strokes.find((s) => s.color === MARK);
     expect(pdfMark).toBeDefined();
     expect(pdfMark!.pts[0].x).toBeCloseTo(expectedP1.x, 1);
     expect(pdfMark!.pts[0].y).toBeCloseTo(expectedP1.y, 1);
@@ -584,8 +581,8 @@ describe('Rotated Paper Space viewports (visningsfelt-drejet-01)', () => {
     expect(pdfText!.dirY).toBeCloseTo(Math.sin(twistRad), 3);
 
     // Hatch lines rotate with the viewport on both screen and PDF
-    const screenHatch = screen.strokes.filter((s) => s.color === HATCH_PLOT && s.pts.length === 2);
-    const pdfHatch = pdf.strokes.filter((s) => s.color === HATCH_PLOT && s.pts.length === 2);
+    const screenHatch = screen.strokes.filter((s) => s.color === HATCH_COLOR && s.pts.length === 2);
+    const pdfHatch = pdf.strokes.filter((s) => s.color === HATCH_COLOR && s.pts.length === 2);
     expect(screenHatch.length).toBeGreaterThan(0);
     expect(pdfHatch.length).toBeGreaterThan(0);
     const checkHatchAngle = (seg: RecordedStroke) => {
@@ -624,11 +621,11 @@ describe('Rotated Paper Space viewports (visningsfelt-drejet-01)', () => {
     doc.layouts = [lay1, lay2];
 
     const screen = recordSheetCanvas(1200, 800, lay1, (ctx) => renderPaperSpaceLayout(ctx, 1200, 800, doc, lay1));
-    expect(screen.strokes.some((s) => s.color === MARK_PLOT)).toBe(true);
+    expect(screen.strokes.some((s) => s.color === MARK)).toBe(true);
 
     const multiPdf = exportMultiLayoutPdf(doc, [lay1.id, lay2.id]);
     const page1 = inspectPdfPage(multiPdf, 0);
-    expect(page1.strokes.some((s) => s.color === MARK_PLOT)).toBe(true);
+    expect(page1.strokes.some((s) => s.color === MARK)).toBe(true);
   });
 
   it('keeps screen/PDF parity for FIT scale, polygonal clipPolygon, MTEXT, VPLAYER freeze/overrides, and DWG lean fallback', async () => {
@@ -683,13 +680,12 @@ describe('Rotated Paper Space viewports (visningsfelt-drejet-01)', () => {
     const pdf = inspectPdfPage(exportDocumentToPdf(doc, lay));
 
     // Frozen VPLAYER layer must stay hidden on both screen and PDF
-    const hidePlot = darkenLightPlotColor('#ff8800');
-    expect(screen.strokes.some((s) => s.color === '#ff8800' || s.color === hidePlot)).toBe(false);
-    expect(pdf.strokes.some((s) => s.color === '#ff8800' || s.color === hidePlot)).toBe(false);
+    expect(screen.strokes.some((s) => s.color === '#ff8800')).toBe(false);
+    expect(pdf.strokes.some((s) => s.color === '#ff8800')).toBe(false);
 
     // Primary line matches between screen and PDF at FIT scale + 45° twist
-    const sMark = screen.strokes.find((s) => s.color === MARK_PLOT)!;
-    const pMark = pdf.strokes.find((s) => s.color === MARK_PLOT)!;
+    const sMark = screen.strokes.find((s) => s.color === MARK)!;
+    const pMark = pdf.strokes.find((s) => s.color === MARK)!;
     expect(sMark).toBeDefined();
     expect(pMark).toBeDefined();
     expect(Math.hypot(sMark.pts[0].x - pMark.pts[0].x, sMark.pts[0].y - pMark.pts[0].y)).toBeLessThan(0.15);

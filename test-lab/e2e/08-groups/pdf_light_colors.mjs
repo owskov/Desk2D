@@ -96,6 +96,8 @@ export default {
           points: [{ x: 4200, y: 3000 }, { x: 4800, y: 3600 }, { x: 5600, y: 3600 }],
           text: 'WALL NOTE', textHeight: 160,
         },
+        { ...base, id: 'laser-red', type: 'line', layer: '0', color: '#ff0000', p1: { x: 0, y: -500 }, p2: { x: 2000, y: -500 } },
+        { ...base, id: 'laser-mag', type: 'line', layer: '0', color: '#ff00ff', p1: { x: 2200, y: -500 }, p2: { x: 4200, y: -500 } },
       ];
       await page.getByTestId('file-open-input').setInputFiles({
         name: 'ReadablePlan.f2d', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fixture)),
@@ -128,7 +130,7 @@ export default {
         return `Both rooms tagged at identical ${bigTag.height} mm (3.5 mm on A3 1:50)`;
       });
 
-      await recordStep('Auto-darken ON: cyan dim, leader & green room tags all reach >= 4.5:1 in PDF', 'Output › Plot PDF › Download Vector PDF', 'Dialog → PDF stream', async () => {
+      await recordStep('Auto-darken ON: cyan dim, leader & green room tags reach >= 4.5:1 while laser red/magenta stay exact', 'Output › Plot PDF › Download Vector PDF', 'Dialog → PDF stream', async () => {
         await clickPlot();
         const autoDarken = page.getByTestId('plot-auto-darken');
         assert.ok(await autoDarken.isChecked(), 'Auto-darken should be ON');
@@ -140,7 +142,9 @@ export default {
           const cr = contrastVsWhite(hit.rgb);
           assert.ok(cr >= 4.5, `PDF text "${label}" contrast ${cr.toFixed(2)} < 4.5 (${JSON.stringify(hit.rgb)})`);
         }
-        return `${pdf.name}: dims, leader & room tags all >= 4.5:1 against white`;
+        assert.ok(ops.some((o) => o.kind === 'stroke' && nearRgb(o.rgb, [1, 0, 0], 0.004)), 'Pure laser red #ff0000 must stay exact');
+        assert.ok(ops.some((o) => o.kind === 'stroke' && nearRgb(o.rgb, [1, 0, 1], 0.004)), 'Pure laser magenta #ff00ff must stay exact');
+        return `${pdf.name}: dims, leader & room tags >= 4.5:1; #ff0000 & #ff00ff exact`;
       });
 
       await recordStep('Auto-darken OFF: cyan dim & green room tags keep exact screen colors', 'Output › Plot PDF › Uncheck Auto-darken › Download Vector PDF', 'Dialog → PDF stream', async () => {

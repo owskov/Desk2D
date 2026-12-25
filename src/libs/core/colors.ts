@@ -794,7 +794,9 @@ export function freezeNonDefaultTableHandles<T extends { name: string; handle?: 
 
 /** White paper background that auto-darkened PDF/print strokes & text are held against. */
 export const PLOT_INK_WHITE_BG = '#ffffff';
-/** Fixed WCAG 2 AA normal-text contrast threshold against white paper for all auto-darkened strokes & text. */
+/** WCAG 2 non-text graphics contrast threshold below which pale strokes & text are darkened (leaves >= 3:1 colors like pure red, blue & magenta byte-exact). */
+export const PLOT_INK_TRIGGER_CONTRAST = 3.0;
+/** WCAG 2 AA normal-text contrast target that darkened pale strokes & text are brought to. */
 export const PLOT_INK_MIN_CONTRAST = 4.5;
 const PLOT_INK_TARGET_Y = (1 + 0.05) / PLOT_INK_MIN_CONTRAST - 0.05;
 const PLOT_DARKEN_CACHE_MAX = 4096;
@@ -811,10 +813,11 @@ function neutralPaperInk(normHex: string): string {
 }
 
 /**
- * Darken any stroke or text color whose WCAG 2 contrast against white paper is below 4.5 : 1,
- * preserving its OKLCh hue so red stays red, cyan stays cyan, green stays green, and yellow stays ochre.
- * Neutral near-white ink (e.g. ACI 7 `#e6edf3`, `#f8fafc`, `#ffffff`) maps cleanly to `#111827`.
- * Colors that already meet >= 4.5 : 1 on white paper are returned unchanged.
+ * Darken any stroke or text color whose WCAG 2 contrast against white paper is below 3.0 : 1
+ * (the graphics legibility floor) to >= 4.5 : 1, preserving its OKLCh hue so cyan stays cyan,
+ * green stays green, and yellow stays ochre. Colors that already meet >= 3.0 : 1 (including
+ * pure laser/cutter red `#ff0000`, blue `#0000ff`, magenta `#ff00ff`, and ACI 1/5/6) are returned
+ * byte-exact. Neutral near-white ink (`#e6edf3`, `#f8fafc`, `#ffffff`) maps cleanly to dark ink.
  */
 export function darkenLightPlotColor(hex: string): string {
   const hit = plotDarkenCache.get(hex);
@@ -824,7 +827,7 @@ export function darkenLightPlotColor(hex: string): string {
   let out: string;
   if (isNeutralPaperWhite(norm)) {
     out = neutralPaperInk(norm);
-  } else if (contrastRatio(norm, PLOT_INK_WHITE_BG) >= PLOT_INK_MIN_CONTRAST) {
+  } else if (contrastRatio(norm, PLOT_INK_WHITE_BG) >= PLOT_INK_TRIGGER_CONTRAST) {
     out = norm;
   } else {
     const [, chroma, h] = hexToOklch(norm);
@@ -836,14 +839,14 @@ export function darkenLightPlotColor(hex: string): string {
   return out;
 }
 
-/** Count visible layers / explicit entity colors that would print below 4.5:1 on white paper (excluding near-white ACI 7 and area fills). */
+/** Count visible layers / explicit entity colors that would print below 3:1 on white paper (excluding near-white ACI 7 and area fills). */
 export function countPalePlotColors(doc: CadDocument): number {
   let count = 0;
   const isPaleColor = (hex: string): boolean => {
     if (!HEX_COLOR_RE.test(hex)) return false;
     const norm = normalizeHexColor(hex);
     if (isNeutralPaperWhite(norm)) return false;
-    return contrastRatio(norm, PLOT_INK_WHITE_BG) < PLOT_INK_MIN_CONTRAST;
+    return contrastRatio(norm, PLOT_INK_WHITE_BG) < PLOT_INK_TRIGGER_CONTRAST;
   };
   const layerHasAny = new Set<string>();
   const layerHasNonFill = new Set<string>();

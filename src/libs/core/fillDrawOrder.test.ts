@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { createBlankDocument, type CadDocument, type CadEntity } from './types';
-import { darkenLightPlotColor } from './colors';
 import { handleCommandInput, handleCommandPoint, startCommand } from '../../engine/commandRunner';
 import { writeDxf } from '../dxf/writer';
 import { parseDxf } from '../dxf/parser';
@@ -162,14 +161,12 @@ describe('Fix C: New hatch, fill, and wipeout draw order (canvas, PDF, DXF, DWG)
     expect(dxfAnsi).toBeGreaterThan(dxfOldSolid);
     expect(dxfWipeout).toBeGreaterThan(dxfAnsi);
 
-    // PDF content stream emits older solid fill ('f*') BEFORE red ANSI31 strokes (auto-darkened red RG), BEFORE white wipeout ('1 1 1 rg')
+    // PDF content stream emits older solid fill ('f*') BEFORE red ANSI31 strokes ('1(.000) 0(.000) 0(.000) RG'), BEFORE white wipeout ('1 1 1 rg')
     doc.layouts = [{ ...doc.layouts[0], monochrome: false }];
     const pdfBytes = exportMultiLayoutPdf(doc, [doc.layouts[0].id]);
     const pdfText = new TextDecoder('latin1').decode(pdfBytes);
     const posFill = pdfText.indexOf('f*');
-    const redPlotHex = darkenLightPlotColor('#ff0000');
-    const redPlotRg = [1, 3, 5].map((i) => Number((parseInt(redPlotHex.slice(i, i + 2), 16) / 255).toFixed(3)).toString()).join(' ') + ' RG';
-    const posRedStroke = pdfText.indexOf(redPlotRg);
+    const posRedStroke = pdfText.search(/1(?:\.0+)? 0(?:\.0+)? 0(?:\.0+)? RG/);
     const posWipeout = pdfText.indexOf('1 1 1 rg');
     expect(posFill).toBeGreaterThan(-1);
     expect(posRedStroke).toBeGreaterThan(posFill);
