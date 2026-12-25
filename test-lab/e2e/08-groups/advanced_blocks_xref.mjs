@@ -818,7 +818,10 @@ export default {
         await waitNoCmd();
         s = await shelf();
         assert(s?.clipPolygon?.length === 3, `CLIP › Polygonal must clip the block to a triangle (got ${JSON.stringify(s?.clipPolygon)})`);
-        assert(/Applied clip polygon with 3 corners/.test(await logText()), 'The history must say the polygon was applied');
+        // The history line is written after the command ends, so wait for it (slow machines).
+        const applied = await page.waitForFunction(() => Array.from(document.querySelectorAll('.cli-log-line'))
+          .some((n) => /Applied clip polygon with 3 corners/.test(n.textContent || '')), null, { timeout: 5000 }).then(() => true, () => false);
+        assert(applied, 'The history must say the polygon was applied');
         await undo();
         assert((await shelf())?.clipPolygon?.length === 4, 'One Ctrl+Z must give back the rectangle');
         // Frame on and off; Delete removes the clip.
