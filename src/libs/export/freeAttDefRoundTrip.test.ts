@@ -136,7 +136,7 @@ describe('free fields with the merged DXF codepage and ATTSYNC code', () => {
       ...doc,
       // The nested copy was made before PART was added to SKILT.
       blocks: { ...doc.blocks, SKILT: skilt, DOOR: { name: 'DOOR', basePoint: { x: 0, y: 0 }, entities: [copy('nested', { NR: 'Rum 7' })] } },
-      entities: [copy('top', newCopyValues(skilt, { NR: 'Rum 102' })), { ...copy('door', {}), blockName: 'DOOR', position: { x: 50, y: 0 } }],
+      entities: [copy('top', newCopyValues(skilt, { NR: 'Rum 102' }) ?? {}), { ...copy('door', {}), blockName: 'DOOR', position: { x: 50, y: 0 } }],
     };
     // A copy also holds the constant MAKER, as every INSERT in udvikling does (attributeDefaultValues), so ATTSYNC lists it too.
     const [plan] = planAttributeSync(withBlocks);
