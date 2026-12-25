@@ -631,7 +631,6 @@ describe('Rotated Paper Space viewports (visningsfelt-drejet-01)', () => {
   it('keeps screen/PDF parity for FIT scale, polygonal clipPolygon, MTEXT, VPLAYER freeze/overrides, and DWG lean fallback', async () => {
     const doc = makeAsymmetricDoc();
     doc.layers.push({
-      id: 'layer-hidden',
       name: 'HIDE_ME',
       color: '#ff8800',
       linetype: 'CONTINUOUS',
