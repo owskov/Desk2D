@@ -2,6 +2,61 @@
   "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
   "releases": [
     {
+      "version": "1.0.0-beta.39",
+      "storeNotesEn": "Fixes inch layout sizing, zero-gap 2D Nesting overlaps, Laser Cleanup engraving layers, EXTEND on polyline arcs, and comma numbers like 80,5 on the command line. Adds Paste on the cursor, double-click text editing, multi-object Properties, true capital text height, F1 Buttons & functions with 33 new videos, and safer DWG/DXF/PDF exports.",
+      "storeNotesDa": "Retter ark i tommer, 2D-nesting med gab 0, gravering på skærelaget i Laser Clean, EXTEND på polylinjer med buer og kommatal som 80,5 på kommandolinjen. Tilføjer Indsæt ved markøren, dobbeltklik på tekst, redigering af flere objekter i Egenskaber, sand bogstavhøjde, F1 Knapper & funktioner med 33 nye videoer og sikrere DWG-, DXF- og PDF-eksport.",
+      "date": "2026-12-26",
+      "status": "released",
+      "headlineEn": "Safer CAD & laser exports, decimal commas on the command line, true text height, and faster F1 Help",
+      "headlineDa": "Sikrere CAD- og lasereksport, decimalkomma på kommandolinjen, sand teksthøjde og hurtigere F1-hjælp",
+      "summaryEn": "Fixes five file-affecting issues from beta.38 and earlier (inch layouts, zero-gap 2D Nesting overlaps, Laser Cleanup engraving/bend layers, EXTEND on polyline arcs, and comma numbers such as 80,5 at single-number prompts), plus REVERSE splines, OVERKILL hidden objects, and duplicate block attributes. Adds Paste on the cursor, double-click text editing, multi-object Properties, true capital text height, F1 Help \"Buttons & functions\" with 33 new videos, CJK font embedding and legible light fills in PDF, and stronger DWG/DXF preservation.",
+      "summaryDa": "Retter fem fejl fra beta.38 og tidligere, der kunne give forkerte filer (ark i tommer, 2D-nesting med gab 0, gravering og bukkelinjer på skærelaget i Laser Clean, EXTEND på polylinjer med bue og kommatal som 80,5 ved enkelttal), samt REVERSE-splines, OVERKILL med skjulte objekter og dublerede blokattributter. Tilføjer Indsæt ved markøren, dobbeltklik på tekst, Egenskaber for flere objekter, sand teksthøjde, F1-hjælp med \"Knapper & funktioner\" og 33 nye videoer, indlejret CJK-skrift og læselige lyse fyld i PDF samt stærkere DWG/DXF-bevaring.",
+      "highlights": [
+        {
+          "tagEn": "Important fixes",
+          "tagDa": "Vigtige rettelser",
+          "commands": ["NEST", "LASERCLEAN", "EXTEND", "RECTANG"],
+          "en": "Layouts set up in inches open and save at true size (with ANSI B/C/D support). 2D Nesting with Part Gap 0 and Kerf 0 keeps parts separate. Laser Cleanup keeps engraving and bend lines off the CUT layer. EXTEND extends open polyline end arcs along their true circle. Typing 80,5 at single-number steps defaults to Decimal mark (12,5) and never guesses a wrong rectangle.",
+          "da": "Ark sat op i tommer åbnes og gemmes i sand størrelse (med ANSI B/C/D). 2D-nesting med gab 0 og skærebredde 0 holder dele adskilt. Laser Clean holder gravering og bukkelinjer væk fra skærelaget. EXTEND forlænger åbne polylinjebuer langs deres sande cirkel. 80,5 ved enkelttal forvælger Decimalkomma (12,5) og gætter aldrig et forkert rektangel."
+        },
+        {
+          "tagEn": "Drafting",
+          "tagDa": "Tegning",
+          "commands": ["PASTECLIP", "PASTEORIG", "EXPLODE", "ZOOM"],
+          "en": "Ctrl+V places copies on the cursor with live preview and OSNAP (plus PASTEORIG). Double-click edits text, dimensions, tables and block attributes in one Undo step. Properties edits shared fields across many selected objects at once, EXPLODE opens blocks one level at a time, and unsaved work appears first on the Start card.",
+          "da": "Ctrl+V lægger kopier på markøren med levende forhåndsvisning og OSNAP (samt PASTEORIG). Dobbeltklik redigerer tekst, mål, tabeller og blokattributter i ét fortryd-trin. Egenskaber ændrer fælles felter på mange valgte objekter på én gang, EXPLODE åbner blokke ét niveau ad gangen, og ugemt arbejde vises først på startkortet."
+        },
+        {
+          "tagEn": "Text & PDF",
+          "tagDa": "Tekst & PDF",
+          "commands": ["PLOT", "PUBLISH", "SVGIMPORT"],
+          "en": "Text renders and prints at true capital height (ISO 3098). Vector PDF embeds CJK fonts on demand, keeps light room fills legible in color and achromatic grayscale in monochrome (even with custom CTB/STB), prints every sheet on its own paper in Export All as PDF, and ignores non-printing DEFPOINTS in Fit to Paper. SVG import previews size in mm/in and keeps smooth circular arcs.",
+          "da": "Tekst vises og udskrives i sand bogstavhøjde (ISO 3098). Vektor-PDF indlejrer CJK-skrift efter behov, holder lyse rumfyld læselige i farver og rene gråtoner i sort/hvid (også med egen CTB/STB), udskriver hvert ark på sit eget papir i Alle til PDF og ser bort fra DEFPOINTS ved Tilpas papir. SVG-import viser størrelse i mm/tommer og bevarer glatte cirkelbuer."
+        },
+        {
+          "tagEn": "DWG & DXF",
+          "tagDa": "DWG & DXF",
+          "commands": ["SAVEAS", "ETRANSMIT", "COMPARE", "RENAME"],
+          "en": "DWG and DXF keep title block fields, associative dimension links, associative arrays, groups, XREFs with their own layer styles, wire/pipe connections, GD&T frames (Ⓜ/Ⓛ/Ⓢ/Ⓟ), hidden objects and linked images. DWG Compare detects older vs. newer automatically and highlights changed objects.",
+          "da": "DWG og DXF bevarer tegningshovedfelter, associative målkoblinger, associative mønstre, grupper, XREF'er med egne lagstile, ledningsforbindelser, GD&T-rammer (Ⓜ/Ⓛ/Ⓢ/Ⓟ), skjulte objekter og koblede billeder. DWG Compare genkender ældre vs. nyere og viser ændrede objekter."
+        },
+        {
+          "tagEn": "Help & Videos",
+          "tagDa": "Hjælp & Videoer",
+          "commands": ["HELP", "ACADEMY"],
+          "en": "F1 Help opens directly on Buttons & functions in Ribbon order with exact locations and Show on the Ribbon, plus 33 newly published one-minute command and task video guides. Academy Mode (Preview) adds three views, resizable width and pop-out video windows.",
+          "da": "F1-hjælp åbner direkte på Knapper & funktioner i båndets rækkefølge med præcis placering og Vis på båndet samt 33 nye ét-minuts kommando- og opgavevideoer. Academy-tilstand (Preview) får tre visninger, justerbar bredde og video i eget vindue."
+        },
+        {
+          "tagEn": "Nesting & CAM",
+          "tagDa": "Nesting & CAM",
+          "commands": ["NEST", "CAM", "SPLITPARTS"],
+          "en": "2D Nesting exports every sheet (one DXF per sheet in a ZIP), asks before cutting marking layers, and adds Check before cutting. CNC/CAM Studio (Preview) exports one zeroed file per nested sheet and flags holes too small for the router bit with one-click separate file export. Split Parts sorts out frames and title blocks.",
+          "da": "2D-nesting eksporterer alle plader (én DXF pr. plade i en ZIP), spørger før markering skæres og tilføjer Tjek før skæring. CNC/CAM-studiet (Preview) eksporterer én nulstillet fil pr. plade og viser huller, der er for små til fræseren, med ét-klik særskilt fil. Opdel emner sorterer rammer og tegningshoveder fra."
+        }
+      ]
+    },
+    {
       "version": "1.0.0-beta.38",
       "storeNotesEn": "Number fields read 12,5 as 12.5 instead of 125. SCALE typed at the cursor scales by the number you type. A DWG you open is never overwritten, and Desk2D asks once before a DWG save loses editable content. Exporting after 2D Nesting no longer cuts every part twice. FILLET with radius 0 makes rounded corners sharp again. Preview: Find Blocks and Box Maker.",
       "storeNotesDa": "Talfelter læser 12,5 som 12,5 i stedet for 125. SCALE skrevet ved markøren skalerer med det tal, du skriver. En DWG, du åbner, bliver aldrig overskrevet, og Desk2D spørger én gang, før en DWG-gemning mister redigerbart indhold. Eksport efter 2D Nesting skærer ikke længere alle dele to gange. FILLET med radius 0 gør runde hjørner skarpe igen. Preview: Find blokke og Æskegenerator.",
