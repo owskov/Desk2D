@@ -336,6 +336,9 @@ const TEMPLATES: readonly Template[] = [
   // find-erstat-alt-01: Find & Replace never changes a locked layer and says so. {layers} are the layer names.
   [/^FIND: (\d+) on locked layers not changed \((.*)\)\. Unlock the layer in the Layers panel and replace again\.$/s,
     'FIND: {count} on locked layers not changed ({layers}). Unlock the layer in the Layers panel and replace again.', ['count', 'layers']],
+  // find-erstat-rest-01: text the drawing does not show, left out by the user.
+  [/^FIND: (\d+) not visible \(layer off or frozen, or hidden\) not changed \((.*)\)\.$/s,
+    'FIND: {count} not visible (layer off or frozen, or hidden) not changed ({layers}).', ['count', 'layers']],
 ];
 
 function re(source: string, flags = ''): RegExp {

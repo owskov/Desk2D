@@ -14,8 +14,10 @@ import { classifyOpenFile, withOpenProblem } from './libs/core/openFileType';
 import { decodeDrawingText, looksLikeBinaryDwg, looksLikeDxf, utf16ToUtf8 } from './libs/core/drawingSniff';
 import { readDxfFile, type DesktopDxf } from '@core/dxfFileRead';
 import { DXF_CONFIRM_BYTES } from '@core/dxfPreflight';
+import { formatImageLength, imageHeightForWidth } from '@core/imageSize';
 import { mapSpaceEntities } from '@core/spaceEntities';
 import { isEarlierBuiltinWord, isOwnCommandWord, unavailableCommandLines } from '@core/commandWords';
+import { buildArrayCreation, type ArrayCreateSpec } from '@core/arrayCreate';
 import { useDxfOpenDialog } from './components/DxfOpenDialog';
 import { svgImportHasLosses, svgImportSummary, useSvgImportDialog } from './components/SvgImportDialog';
 import { readStartupPreferences, saveStartupPreferences, type StartupPreferences } from '@core/startupPreferences';
@@ -64,6 +66,8 @@ import {
   triggerRibbonAppUpdateAction,
   MAX_CAMERA_ZOOM,
   MIN_CAMERA_ZOOM,
+  clampModelZoom,
+  extentsCamera,
   CapturedSourceFile,
   enforceCapturedSourceBudget,
   checkForAppUpdates,
@@ -74,9 +78,6 @@ import {
   createFloorPlanSample,
   createId,
   createMechanicalFlangeSample,
-  createPathArray,
-  createPolarArray,
-  createRectangularArray,
   updateAssociativeArray,
   createWBlockDocument,
   getWBlockModelSpaceAttDefs,
@@ -373,6 +374,8 @@ import {
   hasCollapsedConstrainedEntity,
   hasCollapsedEntityGeometry,
   pruneOrphanedConstraints,
+  countRulesUsing,
+  rulesRemovedLogs,
   repairDimensionVertexRefs,
   resolveCoincidentPointIndices,
   isPointFix,
@@ -513,7 +516,8 @@ import { StatusBar } from './components/StatusBar';
 import { UiLanguageProvider } from './components/UiLanguageContext';
 import { DesktopAppNudge } from './components/DesktopAppNudge';
 import { ResultFeedbackPrompt, type ResultFeedbackCloseReason } from './components/ResultFeedbackPrompt';
-import { ActiveDialog, type BlockCreateDraft, Dialogs, type ModalDialog, type MTextDraft, type PlotDraft } from './components/Dialogs';
+import { ActiveDialog, type BlockCreateDraft, Dialogs, type ModalDialog, type MTextDraft } from './components/Dialogs';
+import { bindPlotMemory, PlotChoiceMemory } from '@core/plotChoices';
 import { ContextFeedbackHost } from './components/ContextFeedback';
 import { interceptFeedbackDismiss } from './components/feedbackDismissGuard';
 import {
@@ -1254,14 +1258,13 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
 function fitCameraForDoc(targetDoc: CadDocument, w: number, h: number): CameraState {
   const bb = documentBBox(targetDoc);
   if (!isBBoxValid(bb)) return { x: 0, y: 0, zoom: 2 };
-  const sz = bboxSize(bb);
-  const c = bboxCenter(bb);
-  const zoom = Math.max(
-    MIN_CAMERA_ZOOM,
-    Math.min(MAX_CAMERA_ZOOM, Math.min(w / Math.max(sz.width, 10), h / Math.max(sz.height, 10)) * 0.85),
-  );
-  return { x: c.x, y: c.y, zoom };
+  return extentsCamera(bb, w, h);
 }
+
+const sameCamera = (a: CameraState, b: CameraState) => a.x === b.x && a.y === b.y && a.zoom === b.zoom;
+/** Camera changes closer together than this are one gesture (wheel notches, a pan): ZOOM P skips them as one step. */
+const VIEW_GESTURE_MS = 700;
+const VIEW_HISTORY_MAX = 30;
 
 export const App: React.FC = () => {
   const [defaults, setDefaults] = useState(readStartupPreferences);
@@ -1489,9 +1492,9 @@ export const App: React.FC = () => {
   const symbolPaletteOpenRef = useRef(false);
   const showLayersPanelRef = useRef(showLayersPanel);
   showLayersPanelRef.current = showLayersPanel;
-  // PDF dialog choices kept while the Pre-Export Check is open from it ("Back to PDF dialog" restores them).
-  // Bound to the drawing's tab id: back on another drawing opens a fresh PDF dialog, never this drawing's choices.
-  const [plotReturnDraft, setPlotReturnDraft] = useState<{ tabId: string; draft: PlotDraft } | null>(null);
+  // The PDF dialog's choices per drawing while the app runs (plotChoices.ts): every way back to the dialog shows them
+  // again on the same drawing, and another drawing never gets them without being told.
+  const [plotMemory] = useState(() => new PlotChoiceMemory());
   const [uxOverlay, setUxOverlay] = useState<UxCanvasOverlay | null>(null);
   const [commandOutcome, setCommandOutcome] = useState<CommandOutcomeBanner | null>(null);
   const outcomeSeqRef = useRef(0);
@@ -1983,6 +1986,13 @@ export const App: React.FC = () => {
 
   const safeIdx = Math.min(activeTabIdx, tabs.length - 1);
   const currentTab = tabs[safeIdx];
+  useEffect(() => {
+    plotMemory.syncTabs(tabs.map((t) => ({ tabId: t.tabId, fileName: t.sourceFileName })));
+  }, [plotMemory, tabs]);
+  const plotMemoryHandle = useMemo(
+    () => bindPlotMemory(plotMemory, { tabId: currentTab.tabId, fileName: currentTab.sourceFileName }),
+    [plotMemory, currentTab.tabId, currentTab.sourceFileName],
+  );
   useEffect(() => { if(currentTab.editRevision>0 && !currentTab.example) progress('edit'); },[currentTab.tabId, currentTab.editRevision>0]);
 
   // File name shown on the active tab (also named in the feedback dialog, bank-f-039).
@@ -2853,6 +2863,17 @@ export const App: React.FC = () => {
     },
     [currentTab.beditSession, appendLogs, doc.activeSpace, openScriptConsole, openToolPanel, openLayersPanel],
   );
+  /** Esc, or Enter alone, at a panel or dialog pick: the pick ends, the values stay, and a dialog comes back. */
+  const endUxPick = useCallback(
+    (pickMode: string | undefined) => {
+      setActiveCommand(null);
+      if (pickMode === 'block-base') openModal('block');
+      else if (pickMode === 'mtext-point') openModal('mtext');
+    },
+    [openModal],
+  );
+  /** handleCanvasPoint, for a point typed at a panel or dialog pick (it is declared further down). */
+  const canvasPointRef = useRef<((worldPt: Point2D, pickTol: number, pointMeta?: CommandPointMeta) => void) | null>(null);
   /** Opens any dialog a command, script, palette or Ribbon asks for. Save As goes to the tab the user works in. */
   const openDialog = useCallback((dlg: Exclude<ActiveDialog, null>, initialSubTab?: string) => {
     if (dlg === 'saveAs') openSaveAsFor(activeTabIdRef.current);
@@ -3611,7 +3632,44 @@ export const App: React.FC = () => {
     appendLogs([next.prompt]);
   }, [appendLogs]);
 
+  // ZOOM P (zoom-meget-smaa-dele-01): the earlier model views of each tab. Every camera change is recorded; changes
+  // in one quick gesture (wheel notches, a pan) count as one step, and each zoom command starts a new step.
+  const viewHistoryRef = useRef(new Map<string, { stack: CameraState[]; last: CameraState | null; at: number }>());
+  const viewStepRef = useRef(false);
+  const restoringViewRef = useRef<CameraState | null>(null);
+  useEffect(() => {
+    const cam = doc.camera;
+    const history = viewHistoryRef.current.get(currentTab.tabId) ?? { stack: [], last: null, at: 0 };
+    viewHistoryRef.current.set(currentTab.tabId, history);
+    const prev = history.last;
+    history.last = cam;
+    if (!prev || sameCamera(prev, cam)) return;
+    const now = Date.now();
+    if (restoringViewRef.current && sameCamera(restoringViewRef.current, cam)) {
+      restoringViewRef.current = null;
+      history.at = 0;
+      return;
+    }
+    if (viewStepRef.current || now - history.at > VIEW_GESTURE_MS) {
+      history.stack.push(prev);
+      if (history.stack.length > VIEW_HISTORY_MAX) history.stack.shift();
+    }
+    viewStepRef.current = false;
+    history.at = now;
+  }, [currentTab.tabId, doc.camera]);
+
+  // Far from 0,0 the numbers set how close the view can come (viewLimits.ts): say so when a zoom stops there.
+  // One line per gesture: wheel notches against the limit do not repeat it.
+  const lastViewLimitLineRef = useRef(0);
+  const handleViewLimit = useCallback(() => {
+    const now = Date.now();
+    if (now - lastViewLimitLineRef.current < 3000) return;
+    lastViewLimitLineRef.current = now;
+    appendLogs(['ZOOM: Zoomed as close as the coordinates allow this far from 0,0. To zoom further, move the drawing nearer to 0,0.']);
+  }, [appendLogs]);
+
   const handleZoomExtents = useCallback(() => {
+    viewStepRef.current = true;
     setZoomSignal((prev) => ({ id: (prev?.id ?? 0) + 1, kind: 'extents' }));
   }, []);
   const handleZoomWindow = useCallback((
@@ -3619,8 +3677,22 @@ export const App: React.FC = () => {
     p2: Point2D,
     options?: { onlyIfClipped?: boolean; onFrame?: (camera: CameraState) => void; sheetMm?: boolean },
   ) => {
+    viewStepRef.current = true;
     setZoomSignal((prev) => ({ id: (prev?.id ?? 0) + 1, kind: 'window', p1, p2, ...options }));
   }, []);
+  const handleZoomPrevious = useCallback(() => {
+    const history = viewHistoryRef.current.get(currentTab.tabId);
+    let prev = history?.stack.pop();
+    while (prev && sameCamera(prev, doc.camera)) prev = history?.stack.pop();
+    if (!prev || doc.activeSpace !== 'model') {
+      appendLogs(['ZOOM: No previous view.']);
+      return;
+    }
+    restoringViewRef.current = prev;
+    const target = prev;
+    commitDocChange((d) => ({ ...d, camera: target }), false);
+    appendLogs(['Zoomed to the previous view.']);
+  }, [currentTab.tabId, doc.camera, doc.activeSpace, appendLogs, commitDocChange]);
 
   /** After a script/macro run: if new objects lie outside the current view, zoom out to show them too. */
   const handleRevealEntities = useCallback(
@@ -3655,12 +3727,14 @@ export const App: React.FC = () => {
 
   const handleZoomFactor = useCallback(
     (factor: number) => {
+      viewStepRef.current = true;
+      if (doc.activeSpace === 'model' && factor > 1 && clampModelZoom(doc.camera.zoom * factor, doc.camera) < doc.camera.zoom * factor) handleViewLimit();
       commitDocChange(
-        (d) => ({ ...d, camera: { ...d.camera, zoom: Math.max(MIN_CAMERA_ZOOM, Math.min(MAX_CAMERA_ZOOM, d.camera.zoom * factor)) } }),
+        (d) => ({ ...d, camera: { ...d.camera, zoom: clampModelZoom(d.camera.zoom * factor, d.camera) } }),
         false,
       );
     },
-    [commitDocChange],
+    [commitDocChange, doc.activeSpace, doc.camera, handleViewLimit],
   );
 
   // Exporters (during BEDIT, always serialize savedDoc so the main drawing is never corrupted —
@@ -5165,9 +5239,9 @@ export const App: React.FC = () => {
               // Keep original data URL if canvas transcode is unavailable
             }
           }
-          const aspect = img.naturalHeight > 0 ? img.naturalHeight / img.naturalWidth : 1;
+          // The height keeps the pixel ratio exactly; a rounded height stretched the picture (billede-underlag-01).
           const worldW = Math.max(50, Math.round(320 / Math.max(doc.camera.zoom, 0.05)));
-          const worldH = Math.max(10, Math.round(worldW * aspect));
+          const worldH = imageHeightForWidth(worldW, img.naturalWidth, img.naturalHeight);
           const place = { x: Math.round(doc.camera.x - worldW * 0.5), y: Math.round(doc.camera.y - worldH * 0.5) };
           const ent: ImageEntity = {
             ...makeBaseProps(doc),
@@ -5183,7 +5257,7 @@ export const App: React.FC = () => {
           commitDocChange((d) => ({ ...d, entities: [...d.entities, ent] }), true);
           setSelectedIds(new Set([ent.id]));
           recordUsageFileOpen('image');
-          appendLogs([`IMAGEATTACH: Placed "${file.name}" (${worldW}×${worldH}) at (${place.x}, ${place.y}).`]);
+          appendLogs([`IMAGEATTACH: Placed "${file.name}" (${formatImageLength(worldW)}×${formatImageLength(worldH)}) at (${place.x}, ${place.y}).`]);
         };
         img.onerror = () => {
           appendLogs([`IMAGEATTACH error: Could not decode image "${file.name}".`]);
@@ -7317,6 +7391,8 @@ export const App: React.FC = () => {
       }
       if (res.zoomAction === 'extents' || res.zoomAction === 'all') {
         handleZoomExtents();
+      } else if (res.zoomAction === 'previous') {
+        handleZoomPrevious();
       } else if (windowZoom) {
         if (!blockedByTrace && !windowZoom.restoreViewOnUndo) {
           // Pinned panels already occupy their own layout column. Floating
@@ -7462,6 +7538,7 @@ export const App: React.FC = () => {
       appendLogs,
       handleZoomExtents,
       handleZoomWindow,
+      handleZoomPrevious,
       handleZoomFactor,
       handleNewBlankDrawing,
       handleExportDwg,
@@ -7939,7 +8016,12 @@ export const App: React.FC = () => {
       if (!isTransparent && toolPanel?.id === 'array' && (resolved === 'ARRAY' || resolved === 'ARRAYEDIT')) {
         closeToolPanel();
       }
-      const res = startCommand(resolved, doc, replacesPlacement ? new Set<string>() : (selectionOverride ?? selectedIds));
+      let res = startCommand(resolved, doc, replacesPlacement ? new Set<string>() : (selectionOverride ?? selectedIds));
+      // One-line `ZOOM P` / `ZOOM O` (also transparent inside another command) answer the ZOOM prompt at once.
+      const zoomOption = resolved === 'ZOOM' && strippedTokens.length === 2 && /^(P|PREVIOUS|O|OBJECT)$/i.test(strippedTokens[1]) ? strippedTokens[1] : null;
+      if (zoomOption && res.nextState) {
+        res = handleCommandInput(res.nextState, zoomOption, doc, null, 10 / Math.max(doc.camera.zoom, MIN_CAMERA_ZOOM));
+      }
       // LIST finishes synchronously. There is no active command for the
       // canvas to observe, and the reported objects must stay selected.
       if (resolved === 'LIST' && res.executed) setGripCancelToken(n => n + 1);
@@ -8153,6 +8235,16 @@ export const App: React.FC = () => {
           prevSelectionByTabRef.current.get(currentTab.tabId),
           inputMeta,
         );
+        // A point typed where a panel or dialog asks for one (array center, block base point, MTEXT position) is
+        // used exactly like a click there; Enter alone ends that pick like Esc (array-centrum-og-markering-01).
+        if (res.uxPickPoint) {
+          canvasPointRef.current?.(res.uxPickPoint, pickTol, { typedPoint: true });
+          return;
+        }
+        if (res.uxPickEnd) {
+          endUxPick(activeCommand.mode);
+          return;
+        }
         applyActionResult(res);
         // The running tool rejected a typed Preview command (Preview off): keep the tool and explain the command.
         if (res.nextState === activeCommand && res.logs?.some((l) => l.startsWith(`Invalid input "${trimmed}"`))) {
@@ -8254,6 +8346,7 @@ export const App: React.FC = () => {
       currentTab.undoAuto,
       doc,
       applyActionResult,
+      endUxPick,
       applyScriptHistoryResult,
       updateUndoMeta,
       applyInteractiveUndoOption,
@@ -8399,7 +8492,7 @@ export const App: React.FC = () => {
       if (!activeCommand) return;
       if (activeCommand.name === 'UX_PICK') {
         if (activeCommand.mode === 'array-center') {
-          setPickedArrayCenter({ x: worldPt.x, y: worldPt.y, seq: Date.now() });
+          setPickedArrayCenter((prev) => ({ x: worldPt.x, y: worldPt.y, seq: (prev?.seq ?? 0) + 1 }));
           setActiveCommand(null);
           appendLogs([`ARRAY: Polar center set to (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}).`]);
           return;
@@ -8456,6 +8549,7 @@ export const App: React.FC = () => {
     },
     [activeCommand, doc, selectedIds, applyActionResult, appendLogs, openModal],
   );
+  canvasPointRef.current = handleCanvasPoint;
 
   // Review Trace switched (banner Exit, Trace dialog Draw On / Exit / hide / delete) in the same tab: an unfinished
   // drawing command must not carry on into the other target (e.g. a LINE started on the comment layer).
@@ -8525,10 +8619,7 @@ export const App: React.FC = () => {
     }
     if (activeCommand) {
       if (activeCommand.name === 'UX_PICK') {
-        const pickMode = activeCommand.mode;
-        setActiveCommand(null);
-        if (pickMode === 'block-base') openModal('block');
-        else if (pickMode === 'mtext-point') openModal('mtext');
+        endUxPick(activeCommand.mode);
         return;
       }
       if (activeCommand.name === 'BLOCK_PICK') {
@@ -8600,7 +8691,7 @@ export const App: React.FC = () => {
     }
     // The file card is not closed by an Esc meant for the drawing (bank-f-047 N2): it has its own Close, and Esc
     // works when the focus is on the card.
-  }, [closeConfirmState, dialog, activeCommand, suspendedStack, doc, applyActionResult, toolPanel?.id, closeToolPanel, selectedIds, cliHistoryExpanded, setSelectedIds, appendLogs, symbolPaletteOpen, openModal, commitDocChange, toggleAcademyCollapsed]);
+  }, [closeConfirmState, dialog, activeCommand, suspendedStack, doc, applyActionResult, toolPanel?.id, closeToolPanel, selectedIds, cliHistoryExpanded, setSelectedIds, appendLogs, symbolPaletteOpen, openModal, endUxPick, commitDocChange, toggleAcademyCollapsed]);
 
   // Esc (key, also from the command line): after the first FILLET/CHAMFER pick it only undoes that pick, and the
   // next Esc leaves the tool (bank-f-049 #5). The ✕ on the instruction still ends the command at once.
@@ -11023,6 +11114,25 @@ export const App: React.FC = () => {
     });
   });
 
+  /** Generate Array: one undo step, and afterwards nothing is selected; the sources stay the Previous (P) set. */
+  const commitArrayCreation = useCallback(
+    (spec: ArrayCreateSpec) => {
+      const made = buildArrayCreation(doc, selectedIds, spec);
+      if ('error' in made) {
+        appendLogs([made.error]);
+        return;
+      }
+      commitDocChange(made.docPatch, true, {
+        undoLabel: made.undoLabel,
+        onOutcome: (applied, rejected) => {
+          if (applied && !rejected) setSelectedIds(made.selection);
+        },
+      });
+      appendLogs(made.logs);
+    },
+    [doc, selectedIds, commitDocChange, appendLogs, setSelectedIds],
+  );
+
   return (
     <UiLanguageProvider lang={uiLang} onChangeLanguage={handleSelectLanguage}>
     <div
@@ -11580,7 +11690,7 @@ export const App: React.FC = () => {
             blockEditorFields={currentTab.beditSession?.fields}
             uiLang={uiLang}
             onUpdateEntities={(updater) => commitDocChange((d) => mapSpaceEntities(d, updater), true)}
-            onUpdateDoc={(patch) => commitDocChange(patch, true)}
+            onUpdateDoc={(patch, opts) => commitDocChange(patch, true, opts?.onOutcome ? { onOutcome: opts.onOutcome } : undefined)}
             onAddBlockField={() => openModal('attributes', 'define')}
             onUpdateCustomProperties={(nextProps) =>
               commitDocChange(
@@ -11703,6 +11813,7 @@ export const App: React.FC = () => {
           gripCancelToken={gripCancelToken}
           zoomSignal={zoomSignal}
           onActiveZoomChange={setActivePaneZoom}
+          onViewLimit={handleViewLimit}
           onSaveBedit={handleSaveBedit}
           blockEditorFields={currentTab.beditSession?.fields}
           onCloseBedit={() => handleCloseBedit()}
@@ -12033,14 +12144,16 @@ export const App: React.FC = () => {
                 ? activeCommand.mode
                 : null
             }
-            onStartPickArrayCenter={() => {
+            onStartPickArrayCenter={(current) => {
               setActiveCommand({
                 name: 'UX_PICK',
                 mode: 'array-center',
                 step: 0,
                 points: [],
                 options: [],
-                prompt: 'ARRAY: Click center point on canvas (OSNAP active · Esc to cancel):',
+                // @dx,dy counts from the center in the panel fields.
+                ...(current ? { basePoint: { x: current.x, y: current.y } } : {}),
+                prompt: 'ARRAY: Click the center or type x,y (OSNAP active · Esc to cancel):',
               });
             }}
             onStartPickArrayPath={() => {
@@ -12057,78 +12170,9 @@ export const App: React.FC = () => {
               closeToolPanel();
               runCommandByName('ARRAY', false, new Set());
             }}
-            onArrayRect={(rows, cols, rowSp, colSp) => {
-              const arrayId = createId('arr');
-              const srcIds = new Set(selectedIds);
-              const meta = { arrayId, kind: 'rect' as const, rows, cols, rowSpacing: rowSp, colSpacing: colSp, sourceIds: doc.entities.filter((e) => srcIds.has(e.id)).map((e) => e.id) };
-              const src = doc.entities.filter((e) => srcIds.has(e.id));
-              const created = createRectangularArray(src, rows, cols, rowSp, colSp).map((e) => ({ ...e, arrayMeta: meta }));
-              commitDocChange(
-                (d) => ({
-                  ...d,
-                  entities: [
-                    ...d.entities.map((e) => (srcIds.has(e.id) ? { ...e, arrayMeta: meta } : e)),
-                    ...created,
-                  ],
-                }),
-                true,
-                { undoLabel: `Rectangular Array (${rows}×${cols})` },
-              );
-              appendLogs([`ARRAY (Rectangular): Created ${created.length} associative copies (${rows}×${cols}). Edit live with ARRAYEDIT (AE).`]);
-            }}
-            onArrayPolar={(center, count, fillDeg, rotateItems) => {
-              const arrayId = createId('arr');
-              const srcIds = new Set(selectedIds);
-              const meta = { arrayId, kind: 'polar' as const, center: { ...center }, count, fillAngleDeg: fillDeg, rotateItems, sourceIds: doc.entities.filter((e) => srcIds.has(e.id)).map((e) => e.id) };
-              const src = doc.entities.filter((e) => srcIds.has(e.id));
-              const created = createPolarArray(src, center, count, fillDeg, rotateItems, doc).map((e) => ({ ...e, arrayMeta: meta }));
-              commitDocChange(
-                (d) => ({
-                  ...d,
-                  entities: [
-                    ...d.entities.map((e) => (srcIds.has(e.id) ? { ...e, arrayMeta: meta } : e)),
-                    ...created,
-                  ],
-                }),
-                true,
-                { undoLabel: `Polar Array (${count} items)` },
-              );
-              appendLogs([`ARRAY (Polar): Created ${created.length} associative copies (${count} total items over ${fillDeg}°). Edit live with ARRAYEDIT (AE).`]);
-            }}
-            onArrayPath={(pathEntityId, mode, value, align) => {
-              const pathEnt = doc.entities.find((e) => e.id === pathEntityId);
-              const srcIds = new Set([...selectedIds].filter((id) => id !== pathEntityId));
-              const src = doc.entities.filter((e) => srcIds.has(e.id));
-              if (!pathEnt || src.length === 0) {
-                appendLogs(['ARRAYPATH: Select source object(s) and a valid path curve.']);
-                return;
-              }
-              const arrayId = createId('arr');
-              const createdRaw = createPathArray(src, pathEnt, doc, mode, value, align);
-              const meta = {
-                arrayId,
-                kind: 'path' as const,
-                pathEntityId,
-                count: Math.round(createdRaw.length / src.length) + 1,
-                rotateItems: align,
-                sourceIds: src.map((e) => e.id),
-                pathMode: mode,
-                ...(mode === 'distance' ? { pathSpacing: value } : {}),
-              };
-              const created = createdRaw.map((e) => ({ ...e, arrayMeta: meta }));
-              commitDocChange(
-                (d) => ({
-                  ...d,
-                  entities: [
-                    ...d.entities.map((e) => (srcIds.has(e.id) ? { ...e, arrayMeta: meta } : e)),
-                    ...created,
-                  ],
-                }),
-                true,
-                { undoLabel: created.length === 1 ? 'Path Array (1 copy)' : `Path Array (${created.length} copies)` },
-              );
-              appendLogs([`ARRAYPATH: Created ${created.length} associative copies along ${pathEnt.type.toUpperCase()}.`]);
-            }}
+            onArrayRect={(rows, cols, rowSp, colSp) => commitArrayCreation({ kind: 'rect', rows, cols, rowSp, colSp })}
+            onArrayPolar={(center, count, fillDeg, rotateItems) => commitArrayCreation({ kind: 'polar', center, count, fillDeg, rotateItems })}
+            onArrayPath={(pathEntityId, mode, value, align) => commitArrayCreation({ kind: 'path', pathEntityId, mode, value, align })}
             onUpdateArray={(arrayId, patch) => {
               const check = updateAssociativeArray(doc, arrayId, patch);
               if (check.itemCount === 0) {
@@ -12178,7 +12222,7 @@ export const App: React.FC = () => {
               if (action === 'dxf') handleExportDxf();
               if (action === 'plot') {
                 closeToolPanel();
-                openModal('plot', plotReturnDraft?.tabId === activeTabIdRef.current ? 'return' : undefined);
+                openModal('plot');
               }
               // The Pre-Export Check hands its laser findings on to Laser Studio (AILASER), which applies the same rules.
               if (action.startsWith('command:')) {
@@ -12696,42 +12740,8 @@ export const App: React.FC = () => {
             }, uiLang),
           ]);
         }}
-        onApplyRectArray={(rows, cols, rowSp, colSp) => {
-          const arrayId = createId('arr');
-          const srcIds = new Set(selectedIds);
-          const meta = { arrayId, kind: 'rect' as const, rows, cols, rowSpacing: rowSp, colSpacing: colSp, sourceIds: doc.entities.filter((e) => srcIds.has(e.id)).map((e) => e.id) };
-          const src = doc.entities.filter((e) => srcIds.has(e.id));
-          const created = createRectangularArray(src, rows, cols, rowSp, colSp).map((e) => ({ ...e, arrayMeta: meta }));
-          commitDocChange(
-            (d) => ({
-              ...d,
-              entities: [
-                ...d.entities.map((e) => (srcIds.has(e.id) ? { ...e, arrayMeta: meta } : e)),
-                ...created,
-              ],
-            }),
-            true,
-          );
-          appendLogs([`ARRAY (Rectangular): Created ${created.length} associative copies (${rows}×${cols}). Edit live with ARRAYEDIT (AE).`]);
-        }}
-        onApplyPolarArray={(center, count, fillDeg, rotateItems) => {
-          const arrayId = createId('arr');
-          const srcIds = new Set(selectedIds);
-          const meta = { arrayId, kind: 'polar' as const, center: { ...center }, count, fillAngleDeg: fillDeg, rotateItems, sourceIds: doc.entities.filter((e) => srcIds.has(e.id)).map((e) => e.id) };
-          const src = doc.entities.filter((e) => srcIds.has(e.id));
-          const created = createPolarArray(src, center, count, fillDeg, rotateItems, doc).map((e) => ({ ...e, arrayMeta: meta }));
-          commitDocChange(
-            (d) => ({
-              ...d,
-              entities: [
-                ...d.entities.map((e) => (srcIds.has(e.id) ? { ...e, arrayMeta: meta } : e)),
-                ...created,
-              ],
-            }),
-            true,
-          );
-          appendLogs([`ARRAY (Polar): Created ${created.length} associative copies (${count} total items over ${fillDeg}°). Edit live with ARRAYEDIT (AE).`]);
-        }}
+        onApplyRectArray={(rows, cols, rowSp, colSp) => commitArrayCreation({ kind: 'rect', rows, cols, rowSp, colSp })}
+        onApplyPolarArray={(center, count, fillDeg, rotateItems) => commitArrayCreation({ kind: 'polar', center, count, fillDeg, rotateItems })}
         onUpdateArray={(arrayId, patch) => {
           const check = updateAssociativeArray(doc, arrayId, patch);
           if (check.itemCount === 0) {
@@ -12745,40 +12755,7 @@ export const App: React.FC = () => {
           commitDocChange((d) => updateAssociativeArray(d, arrayId, patch).doc, true);
           appendLogs(arrayEditLogs(check));
         }}
-        onApplyPathArray={(pathEntityId, mode, value, align) => {
-          const pathEnt = doc.entities.find((e) => e.id === pathEntityId);
-          const srcIds = new Set([...selectedIds].filter((id) => id !== pathEntityId));
-          const src = doc.entities.filter((e) => srcIds.has(e.id));
-          if (!pathEnt || src.length === 0) {
-            appendLogs(['ARRAYPATH: Select source object(s) and a valid path curve.']);
-            return;
-          }
-          const arrayId = createId('arr');
-          const createdRaw = createPathArray(src, pathEnt, doc, mode, value, align);
-          // count = items per source object (incl. the source), so ARRAYEDIT regenerates the same layout.
-          const meta = {
-            arrayId,
-            kind: 'path' as const,
-            pathEntityId,
-            count: Math.round(createdRaw.length / src.length) + 1,
-            rotateItems: align,
-            sourceIds: src.map((e) => e.id),
-            pathMode: mode,
-            ...(mode === 'distance' ? { pathSpacing: value } : {}),
-          };
-          const created = createdRaw.map((e) => ({ ...e, arrayMeta: meta }));
-          commitDocChange(
-            (d) => ({
-              ...d,
-              entities: [
-                ...d.entities.map((e) => (srcIds.has(e.id) ? { ...e, arrayMeta: meta } : e)),
-                ...created,
-              ],
-            }),
-            true,
-          );
-          appendLogs([`ARRAYPATH: Created ${created.length} associative copies along ${pathEnt.type.toUpperCase()}.`]);
-        }}
+        onApplyPathArray={(pathEntityId, mode, value, align) => commitArrayCreation({ kind: 'path', pathEntityId, mode, value, align })}
         onCreateBlock={(typedName, description, basePoint, convertSelection, allowRedefine = false) => {
           // Keep the name as typed; a name that exists in another letter case is that block (redefine, never a twin).
           const name = findTableName(Object.keys(doc.blocks), typedName) ?? typedName.trim();
@@ -12810,6 +12787,8 @@ export const App: React.FC = () => {
               entities: blockEnts,
             };
             const rmIds = new Set(src.map((e) => e.id));
+            // The objects become one insert, so their rules go (Ctrl+Z gives them back): say how many.
+            const rulesGone = convertSelection ? countRulesUsing(doc, rmIds) : 0;
             const ins: CadEntity = {
               ...makeBaseProps(doc),
               type: 'insert',
@@ -12837,7 +12816,10 @@ export const App: React.FC = () => {
             );
             if (convertSelection) setSelectedIds(new Set([ins.id]));
             setBlockCreateDraft(null);
-            appendLogs([`BLOCK "${name}" defined (${src.length} ${src.length === 1 ? 'entity' : 'entities'}).`]);
+            appendLogs([
+              `BLOCK "${name}" defined (${src.length} ${src.length === 1 ? 'entity' : 'entities'}).`,
+              ...rulesRemovedLogs('BLOCK', rulesGone),
+            ]);
           };
           if (doc.blocks[name] && !allowRedefine) {
             setConfirmRequest({
@@ -12988,6 +12970,8 @@ export const App: React.FC = () => {
             step: 0,
             points: [],
             options: [],
+            // A typed @dx,dy counts from the base point in the dialog.
+            ...(Number.isFinite(draft.bx) && Number.isFinite(draft.by) ? { basePoint: { x: draft.bx, y: draft.by } } : {}),
             prompt: trBi("BLOCK: Click base point on canvas (OSNAP active · Esc to cancel):", "BLOCK: Klik basispunkt på tegningen (OSNAP aktiv · Esc fortryd):", uiLang),
           });
         }}
@@ -13001,13 +12985,13 @@ export const App: React.FC = () => {
             step: 0,
             points: [],
             options: [],
+            ...(Number.isFinite(draft.px) && Number.isFinite(draft.py) ? { basePoint: { x: draft.px, y: draft.py } } : {}),
             prompt: trBi("MTEXT: Click placement point on canvas (OSNAP active · Esc to cancel):", "MTEXT: Klik placeringspunkt på tegningen (OSNAP aktiv · Esc fortryd):", uiLang),
           });
         }}
-        plotDraft={plotReturnDraft?.tabId === currentTab.tabId ? plotReturnDraft.draft : null}
-        onOpenPreExportCheck={(focusKey, draft) => {
-          setPlotReturnDraft(draft ? { tabId: currentTab.tabId, draft } : null);
-          openToolPanel('preflight', draft ? `plot:${focusKey ?? ''}` : undefined);
+        plotMemory={plotMemoryHandle}
+        onOpenPreExportCheck={(focusKey, fromPlot) => {
+          openToolPanel('preflight', fromPlot ? `plot:${focusKey ?? ''}` : undefined);
         }}
         onOpenSymbolLibrary={() => runCommandByName('TOOLPALETTES')}
         onOpenStandardParts={(kind) => openModal('v5Studio', kind ? `stdpart:${kind}` : 'stdpart')}

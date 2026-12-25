@@ -39,7 +39,7 @@
         "Use a barra superior de Acesso rápido para criar um novo desenho em branco (+ Novo), abrir um arquivo DWG/DXF/F2D, salvar, exportar DWG/PDF ou desfazer/refazer.",
         "Alterne entre as abas da Faixa de opções (Início, Inserir, Anotar, Paramétrico, Vista, Ferramentas, Edição avançada, Saída) para acessar todas as ferramentas de desenho 2D, ou digite qualquer comando ou atalho diretamente na Linha de comando na parte inferior.",
         "Abra vários desenhos simultaneamente na barra de Abas de desenho acima do viewport.",
-        "Inspecione ou edite a geometria selecionada no painel Propriedades à esquerda e gerencie camadas no Gerenciador de propriedades de camada à direita.",
+        "Inspecione ou edite a geometria selecionada no painel Propriedades à esquerda e gerencie camadas no Gerenciador de propriedades de camada à direita. Quando você seleciona vários objetos do mesmo tipo (seis furos, todos os textos), Propriedades mostra as medidas em comum: uma única alteração muda todos em um só passo de Desfazer, e Filtro limita uma seleção mista a um tipo.",
         "Fechou um painel lateral? Ele deixa uma aba estreita de Propriedades ou Camadas na borda da tela — clique nela para trazer o painel de volta. No cabeçalho do painel, o botão de alfinete alterna entre fixado (acoplado) e ocultar automaticamente (desliza para fora ao apontar para a aba na borda), e o botão de setas move o painel para o outro lado.",
         "Ative ou desative auxiliares de desenho (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) e alterne entre o Espaço do modelo e os layouts do Espaço do papel na Barra de status inferior."
       ],
@@ -121,6 +121,7 @@
         "Mantenha o botão do meio do mouse pressionado e arraste para mover a visualização em panorâmica (ou execute o comando PAN e arraste com o botão esquerdo do mouse).",
         "Clique duas vezes no botão do meio do mouse — ou digite ZE / clique no botão de % de zoom na Barra de status — para executar Zoom extensão e enquadrar todo o desenho.",
         "Digite ZW (Zoom janela) e clique em dois cantos para aproximar com precisão um detalhe específico.",
+        "Digite Z, depois O e selecione objetos para aplicar o zoom neles, ou P para voltar à vista anterior. Até uma peça de 0,001 mm pode preencher a tela; muito longe de 0,0, a linha de comando informa quando as coordenadas limitam o zoom.",
         "Use VPORTS na aba Vista para dividir o Espaço do modelo em 2 ou 4 viewports independentes (por exemplo, a extensão completa ao lado de uma vista de detalhe)."
       ],
       "tips": [

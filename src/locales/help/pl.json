@@ -39,7 +39,7 @@
         "Użyj górnego paska szybkiego dostępu, aby utworzyć nowy pusty rysunek (+ Nowy), otworzyć plik DWG/DXF/F2D, zapisać, wyeksportować DWG/PDF lub cofnąć/ponowić.",
         "Przełączaj karty Wstążki (Start, Wstaw, Opis, Parametryczne, Widok, Narzędzia, Szybka edycja, Wyjście), aby uzyskać dostęp do wszystkich narzędzi kreślarskich 2D, lub wpisuj dowolne polecenie bądź alias bezpośrednio w dolnym Wierszu poleceń.",
         "Otwieraj wiele rysunków jednocześnie na pasku Kart rysunków nad obszarem rysowania.",
-        "Sprawdzaj i edytuj zaznaczoną geometrię w lewym panelu Właściwości oraz zarządzaj warstwami w prawym Menedżerze właściwości warstw.",
+        "Sprawdzaj i edytuj zaznaczoną geometrię w lewym panelu Właściwości oraz zarządzaj warstwami w prawym Menedżerze właściwości warstw. Gdy zaznaczysz kilka obiektów tego samego rodzaju (sześć otworów, wszystkie teksty), panel Właściwości pokaże ich wspólne wymiary: jedna zmiana ustawia je wszystkie w jednym kroku Cofnij, a Filtr zawęża zaznaczenie mieszane do jednego typu.",
         "Zamknąłeś panel boczny? Na krawędzi ekranu pozostaje wąska zakładka Właściwości lub Warstwy — kliknij ją, aby przywrócić panel. W nagłówku panelu przycisk pinezki przełącza tryb przypięty (zadokowany) i autoukrywanie (wysuwanie po najechaniu na zakładkę), a przycisk strzałek przenosi panel na drugą stronę.",
         "Przełączaj pomoce rysunkowe (SIATKA, SKOK, ORTO, BIEGUN, OSNAP, OTRACK, DYN, LWT, ISO) i przełączaj między obszarem modelu a układami obszaru papieru na dolnym Pasku stanu."
       ],
@@ -121,6 +121,7 @@
         "Przytrzymaj środkowy przycisk myszy i przeciągnij, aby przesuwać widok (lub uruchom polecenie PAN i przeciągnij lewym przyciskiem myszy).",
         "Kliknij dwukrotnie środkowy przycisk myszy — albo wpisz ZE / kliknij przycisk skali % na Pasku stanu — aby wykonać Zoom wszystko i dopasować cały rysunek.",
         "Wpisz ZW (Zoom okno) i wskaż dwa narożniki, aby dokładnie zbliżyć wybrany detal.",
+        "Wpisz Z, a potem O i wybierz obiekty, aby je przybliżyć, albo P, aby wrócić do poprzedniego widoku. Nawet część o wielkości 0,001 mm może wypełnić ekran; bardzo daleko od 0,0 wiersz poleceń informuje, kiedy współrzędne ograniczają przybliżenie.",
         "Użyj VPORTS na karcie Widok, aby podzielić obszar modelu na 2 lub 4 niezależne rzutnie (np. pełny widok obok zbliżenia detalu)."
       ],
       "tips": [

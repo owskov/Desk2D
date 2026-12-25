@@ -110,11 +110,13 @@ import {
   PdfUnderlayEntity,
   SplineEntity,
   PolylineEntity,
+  RayEntity,
   RegionEntity,
   TableEntity,
   TextEntity,
   TextStyle,
   UcsState,
+  XLineEntity,
   XrefEntity,
 } from './types';
 import { getLayer, isEntityLocked, isEntityVisible, layerColorAci, resolveEntityLinetype } from './colors';
@@ -1502,7 +1504,8 @@ function resolveStretchThresholds(
   let maxY = block.basePoint.y;
   const pts: Point2D[] = [];
   for (const e of entities) {
-    const bb = entityBBox(e, doc);
+    // The block's finite extents: a construction line (XLINE/RAY) has none.
+    const bb = entityExtentsBBox(e, doc);
     if (isBBoxValid(bb)) {
       pts.push({ x: bb.minX, y: bb.minY }, { x: bb.maxX, y: bb.maxY });
     }
@@ -2753,6 +2756,7 @@ function buildCompiledInsert(ins: InsertEntity, doc: CadDocument): CompiledInser
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
+  let starts = emptyBBox();
 
   for (let i = 0; i < leaves.length; i++) {
     const ch = leaves[i];
@@ -2763,9 +2767,26 @@ function buildCompiledInsert(ins: InsertEntity, doc: CadDocument): CompiledInser
       leafBounds[i4 + 2] = NaN;
       leafBounds[i4 + 3] = NaN;
       infiniteLeafIndices.push(i);
+      starts = bboxUnion(starts, bboxFromPoints([ch.origin]));
       continue;
     }
     const bb = entityBBox(ch, doc, 1);
+    if (ch.type === 'xref' && mayContainConstructionLine(ch, doc)) {
+      // An XREF in the block that draws an XLINE/RAY: its geometry counts, but it is always drawn, picked and snapped.
+      leafBounds[i4] = NaN;
+      leafBounds[i4 + 1] = NaN;
+      leafBounds[i4 + 2] = NaN;
+      leafBounds[i4 + 3] = NaN;
+      infiniteLeafIndices.push(i);
+      starts = bboxUnion(starts, constructionLineStarts(ch, doc));
+      if (isBBoxValid(bb)) {
+        if (bb.minX < minX) minX = bb.minX;
+        if (bb.minY < minY) minY = bb.minY;
+        if (bb.maxX > maxX) maxX = bb.maxX;
+        if (bb.maxY > maxY) maxY = bb.maxY;
+      }
+      continue;
+    }
     if (isBBoxValid(bb)) {
       leafBounds[i4] = bb.minX;
       leafBounds[i4 + 1] = bb.minY;
@@ -2792,7 +2813,204 @@ function buildCompiledInsert(ins: InsertEntity, doc: CadDocument): CompiledInser
         ? { minX, minY, maxX, maxY }
         : emptyBBox();
   const bvh = finiteIds.length > 32 ? new FlatBvh2D(finiteIds, Float64Array.from(finiteCoords)) : null;
-  return { leaves, leafBounds, bbox, bvh, infiniteLeafIndices };
+  return { leaves, leafBounds, bbox, bvh, infiniteLeafIndices, constructionStarts: starts };
+}
+
+// ---------- XLINE / RAY INSIDE BLOCKS AND XREFS (xline-i-blok-udstraekning-01) ----------
+// A construction line reaches to infinity. Like the drawing's own (documentBBox), one inside a block or XREF never
+// counts in the reference's extents, so it cannot push Zoom Extents, PDF Fit or the file extents to its start point.
+// The reference still draws, picks and snaps it everywhere: culling and box tests must not drop it.
+
+const blockConstructionMemo = new WeakMap<CadDocument['blocks'], Map<string, boolean>>();
+const xrefConstructionMemo = new WeakMap<readonly CadEntity[], { blocks: CadDocument['blocks']; value: boolean }>();
+
+function entitiesMayContainConstructionLine(entities: readonly CadEntity[], doc: CadDocument, visiting: Set<string>): boolean {
+  for (let i = 0; i < entities.length; i++) {
+    const e = entities[i];
+    if (e.type === 'xline' || e.type === 'ray') return true;
+    if (e.type === 'insert') {
+      if (!(e.clipPolygon && e.clipPolygon.length >= 3) && blockMayContainConstructionLine(e.blockName, doc, visiting)) return true;
+    } else if (e.type === 'xref') {
+      if (e.loaded && !(e.clipPolygon && e.clipPolygon.length >= 3) && entitiesMayContainConstructionLine(e.entities, doc, visiting)) return true;
+    }
+  }
+  return false;
+}
+
+function blockMayContainConstructionLine(name: string, doc: CadDocument, visiting: Set<string>): boolean {
+  let memo = blockConstructionMemo.get(doc.blocks);
+  if (!memo) {
+    memo = new Map();
+    blockConstructionMemo.set(doc.blocks, memo);
+  }
+  const known = memo.get(name);
+  if (known !== undefined) return known;
+  const block = blockOf(doc, name);
+  if (!block || !Array.isArray(block.entities) || visiting.has(name)) return false;
+  visiting.add(name);
+  const value = entitiesMayContainConstructionLine(block.entities, doc, visiting);
+  visiting.delete(name);
+  memo.set(name, value);
+  return value;
+}
+
+/**
+ * Cheap and cached: can this INSERT or loaded XREF draw an XLINE/RAY that no clip boundary ends (any depth)?
+ * Conservative: layer visibility and dynamic visibility states are not checked here.
+ */
+export function mayContainConstructionLine(entity: CadEntity, doc: CadDocument): boolean {
+  if (entity.type !== 'insert' && entity.type !== 'xref') return false;
+  if (entity.clipPolygon && entity.clipPolygon.length >= 3) return false;
+  if (entity.type === 'insert') return blockMayContainConstructionLine(entity.blockName, doc, new Set());
+  if (!entity.loaded) return false;
+  const hit = xrefConstructionMemo.get(entity.entities);
+  if (hit && hit.blocks === doc.blocks) return hit.value;
+  const value = entitiesMayContainConstructionLine(entity.entities, doc, new Set());
+  xrefConstructionMemo.set(entity.entities, { blocks: doc.blocks, value });
+  return value;
+}
+
+const constructionLinesCache = new WeakMap<CadEntity, { blocks: CadDocument['blocks']; lines: CadEntity[] }>();
+
+/**
+ * The XLINE/RAY objects an INSERT or XREF draws, placed in the drawing (cached per reference). Layer visibility is
+ * left to the caller (`isEntityVisible`): the resolved objects carry their effective layer.
+ */
+export function constructionLinesOf(entity: CadEntity, doc: CadDocument, depth = 0): readonly CadEntity[] {
+  if (depth > MAX_BLOCK_RECURSION_DEPTH || !mayContainConstructionLine(entity, doc)) return [];
+  const hit = constructionLinesCache.get(entity);
+  if (hit && hit.blocks === doc.blocks) return hit.lines;
+  let children: CadEntity[];
+  if (entity.type === 'insert') {
+    children = resolveInsertEntities(entity, doc);
+  } else if (entity.type === 'xref') {
+    const m = matBlockTransform(entity.position, entity.rotation, entity.scaleX, entity.scaleY, { x: 0, y: 0 });
+    children = [];
+    for (const ch of entity.entities) {
+      if (ch.type === 'xline' || ch.type === 'ray' || ch.type === 'xref' || ch.type === 'insert') children.push(transformEntityByMatrix(ch, m));
+    }
+  } else {
+    return [];
+  }
+  const lines: CadEntity[] = [];
+  for (const c of children) {
+    if (c.visible === false) continue;
+    if (c.type === 'xline' || c.type === 'ray') lines.push(c);
+    else if (c.type === 'xref' || c.type === 'insert') lines.push(...constructionLinesOf(c, doc, depth + 1));
+  }
+  constructionLinesCache.set(entity, { blocks: doc.blocks, lines });
+  return lines;
+}
+
+/** Bounds of the start points of the visible construction lines a reference draws (empty when it draws none). */
+export function constructionLineStarts(entity: CadEntity, doc: CadDocument): BBox {
+  if (entity.type === 'xline' || entity.type === 'ray') return isEntityVisible(entity, doc) ? bboxFromPoints([entity.origin]) : emptyBBox();
+  let bb = emptyBBox();
+  for (const c of constructionLinesOf(entity, doc)) {
+    if (isEntityVisible(c, doc)) bb = bboxUnion(bb, bboxFromPoints([(c as XLineEntity | RayEntity).origin]));
+  }
+  return bb;
+}
+
+/** Distance from `p` to the nearest visible construction line a reference draws (Infinity when it draws none). */
+export function constructionLineDistance(entity: CadEntity, p: Point2D, doc: CadDocument): number {
+  let best = Infinity;
+  for (const c of constructionLinesOf(entity, doc)) {
+    if (!isEntityVisible(c, doc)) continue;
+    const d = entityDistanceToPoint(c, p, doc, 1);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+/**
+ * Extents of an object as Zoom Extents, plots and the file extents count them: an XLINE/RAY has none, and a block or
+ * XREF counts only its finite contents. `entityBBox` gives a block of nothing but construction lines their start
+ * points instead, so it can still be framed, but this box stays empty for it.
+ */
+export function entityExtentsBBox(entity: CadEntity, doc: CadDocument, skipSceneIndex = false): BBox {
+  if (entity.type === 'xline' || entity.type === 'ray') return emptyBBox();
+  if (entity.type === 'insert') return insertContentsBBox(entity, doc, 0, skipSceneIndex);
+  if (entity.type === 'xref') return xrefContentsBBox(entity, doc, 0);
+  return entityBBox(entity, doc, 0, skipSceneIndex);
+}
+
+/** The objects of the drawing a box selection must test: in a large drawing, the index hits and every object that
+ * reaches outside its box (XLINE/RAY and references that draw one). */
+export function boxSelectionCandidates(doc: CadDocument, box: BBox, visit: (e: CadEntity) => void): void {
+  if (!isLargeDocumentForIndex(doc)) {
+    for (const e of doc.entities) visit(e);
+    return;
+  }
+  const idx = getDocumentSceneIndex(doc);
+  idx.topBvh.forEachIntersecting(box.minX, box.minY, box.maxX, box.maxY, (i) => visit(doc.entities[i]));
+  for (let k = 0; k < idx.infiniteIndices.length; k++) visit(doc.entities[idx.infiniteIndices[k]]);
+}
+
+/**
+ * Is `p` within `tol` of an entry of `idx.infiniteIndices`? For a block or XREF that draws an XLINE/RAY: near its finite
+ * box or one of its construction lines, so a pick or snap tests the whole reference only where it can hit it.
+ */
+export function nearUnboundedEntry(idx: DocumentSceneIndex, entIdx: number, doc: CadDocument, p: Point2D, tol: number): boolean {
+  const e = doc.entities[entIdx];
+  if (e.type === 'xline' || e.type === 'ray') return entityDistanceToPoint(e, p, doc) <= tol;
+  const i4 = entIdx * 4;
+  const bx = idx.topBounds[i4];
+  if (!Number.isNaN(bx) && p.x >= bx - tol && p.x <= idx.topBounds[i4 + 2] + tol && p.y >= idx.topBounds[i4 + 1] - tol && p.y <= idx.topBounds[i4 + 3] + tol) {
+    return true;
+  }
+  const compiled = e.type === 'insert' ? idx.compiledInserts.get(e.id) : undefined;
+  if (!compiled) return constructionLineDistance(e, p, doc) <= tol;
+  for (let k = 0; k < compiled.infiniteLeafIndices.length; k++) {
+    const leaf = compiled.leaves[compiled.infiniteLeafIndices[k]];
+    const d = leaf.type === 'xref' ? constructionLineDistance(leaf, p, doc) : entityDistanceToPoint(leaf, p, doc, 1);
+    if (d <= tol) return true;
+  }
+  return false;
+}
+
+function insertContentsBBox(entity: InsertEntity, doc: CadDocument, depth: number, skipSceneIndex: boolean): BBox {
+  if (!skipSceneIndex && depth === 0 && isLargeDocumentForIndex(doc)) {
+    const compiled = getDocumentSceneIndex(doc).compiledInserts.get(entity.id);
+    if (compiled) return compiled.bbox;
+  }
+  let children = resolveInsertEntities(entity, doc);
+  if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
+    children = clipEntitiesToPolygon(children, entity.clipPolygon, doc);
+  }
+  if (children.length === 0) return bboxFromPoints([entity.position]);
+  let bb = emptyBBox();
+  for (const c of children) {
+    if (c.type === 'xline' || c.type === 'ray' || !isEntityVisible(c, doc)) continue;
+    bb = bboxUnion(bb, entityBBox(c, doc, depth + 1, true));
+  }
+  return bb;
+}
+
+function xrefContentsBBox(entity: XrefEntity, doc: CadDocument, depth: number): BBox {
+  if (!entity.loaded) {
+    const framePts = xrefFrameCorners(entity, doc, depth + 1);
+    return framePts.length >= 3 ? bboxFromPoints(framePts) : bboxFromPoints([entity.position]);
+  }
+  if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
+    return bboxFromPoints(entity.clipPolygon);
+  }
+  if (entity.entities.length === 0) return bboxFromPoints([entity.position]);
+  const m = matBlockTransform(entity.position, entity.rotation, entity.scaleX, entity.scaleY, { x: 0, y: 0 });
+  let bb = emptyBBox();
+  for (const child of entity.entities) {
+    if (child.type === 'xline' || child.type === 'ray' || !isEntityVisible(child, doc)) continue;
+    const eb = entityBBox(transformEntityByMatrix(child, m), doc, depth + 1);
+    if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
+  }
+  return isBBoxValid(bb) ? bb : emptyBBox();
+}
+
+/** A block or XREF of nothing but construction lines: their start points, so it can still be framed and found. */
+function withConstructionStarts(bb: BBox, entity: CadEntity, doc: CadDocument): BBox {
+  if (isBBoxValid(bb)) return bb;
+  const starts = constructionLineStarts(entity, doc);
+  return isBBoxValid(starts) ? starts : bb;
 }
 
 function blockHasCurvedEntity(blockName: string, doc: CadDocument, visited = new Set<string>()): boolean {
@@ -2886,10 +3104,14 @@ function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, 
     }
 
     let bb: BBox;
+    // A block or XREF that draws an XLINE/RAY reaches outside its box: it joins the infinite list (always drawn,
+    // picked and snapped) instead of the box index. Its finite part still counts in the extents.
+    let unbounded = false;
     if (e.type === 'insert') {
       const compiled = buildCompiledInsert(e, d);
       compiledInserts.set(e.id, compiled);
       bb = compiled.bbox;
+      unbounded = compiled.infiniteLeafIndices.length > 0;
       totalExpandedLeaves += compiled.leaves.length;
       let hasCurve = blockCurvedMemo.get(e.blockName);
       if (hasCurve === undefined) {
@@ -2900,7 +3122,7 @@ function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, 
       insPtOwnerIds.push(i);
       insPtCoords.push(e.position.x, e.position.y, e.position.x, e.position.y);
     } else {
-      bb = entityBBox(e, d, 0, true);
+      bb = entityExtentsBBox(e, d, true);
       totalExpandedLeaves++;
       if (e.type === 'line') {
         lineIndices.push(i);
@@ -2918,6 +3140,7 @@ function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, 
         }
       } else if (e.type === 'xref') {
         if (e.loaded) curvedCompositeIndices.push(i);
+        unbounded = mayContainConstructionLine(e, d);
         insPtOwnerIds.push(i);
         insPtCoords.push(e.position.x, e.position.y, e.position.x, e.position.y);
       } else if (e.type === 'text' || e.type === 'mtext' || e.type === 'table' || e.type === 'tolerance') {
@@ -2935,14 +3158,17 @@ function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, 
       if (bb.minY < docMinY) docMinY = bb.minY;
       if (bb.maxX > docMaxX) docMaxX = bb.maxX;
       if (bb.maxY > docMaxY) docMaxY = bb.maxY;
-      finiteIds.push(i);
-      finiteCoords.push(bb.minX, bb.minY, bb.maxX, bb.maxY);
+      if (!unbounded) {
+        finiteIds.push(i);
+        finiteCoords.push(bb.minX, bb.minY, bb.maxX, bb.maxY);
+      }
     } else {
       topBounds[i4] = NaN;
       topBounds[i4 + 1] = NaN;
       topBounds[i4 + 2] = NaN;
       topBounds[i4 + 3] = NaN;
     }
+    if (unbounded) infiniteIndices.push(i);
   }
 
   yield;
@@ -3147,22 +3373,9 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       });
     }
     case 'xref': {
-      if (!entity.loaded) {
-        const framePts = xrefFrameCorners(entity, doc, depth + 1);
-        return framePts.length >= 3 ? bboxFromPoints(framePts) : bboxFromPoints([entity.position]);
-      }
-      if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
-        return bboxFromPoints(entity.clipPolygon);
-      }
-      if (entity.entities.length === 0) return bboxFromPoints([entity.position]);
-      const m = matBlockTransform(entity.position, entity.rotation, entity.scaleX, entity.scaleY, { x: 0, y: 0 });
-      let bb = emptyBBox();
-      for (const child of entity.entities) {
-        if (!isEntityVisible(child, doc)) continue;
-        const eb = entityBBox(transformEntityByMatrix(child, m), doc, depth + 1);
-        if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
-      }
-      return isBBoxValid(bb) ? bb : emptyBBox();
+      // Its XLINE/RAY objects never count; one with nothing else is framed by their start points (top level only).
+      const bb = xrefContentsBBox(entity, doc, depth);
+      return depth === 0 ? withConstructionStarts(bb, entity, doc) : bb;
     }
     case 'dimension': {
       const ds = resolveDimStyle(entity, doc);
@@ -3255,21 +3468,13 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       return bboxFromPoints(getPdfUnderlayFrameCorners(entity));
     }
     case 'insert': {
+      // Its XLINE/RAY objects never count; one with nothing else is framed by their start points (top level only).
       if (!skipSceneIndex && depth === 0 && isLargeDocumentForIndex(doc)) {
         const compiled = getDocumentSceneIndex(doc).compiledInserts.get(entity.id);
-        if (compiled) return compiled.bbox;
+        if (compiled) return isBBoxValid(compiled.bbox) || !isBBoxValid(compiled.constructionStarts) ? compiled.bbox : compiled.constructionStarts;
       }
-      let children = resolveInsertEntities(entity, doc);
-      if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
-        children = clipEntitiesToPolygon(children, entity.clipPolygon, doc);
-      }
-      if (children.length === 0) return bboxFromPoints([entity.position]);
-      let bb = emptyBBox();
-      for (const c of children) {
-        if (!isEntityVisible(c, doc)) continue;
-        bb = bboxUnion(bb, entityBBox(c, doc, depth + 1, true));
-      }
-      return bb;
+      const bb = insertContentsBBox(entity, doc, depth, true);
+      return depth === 0 ? withConstructionStarts(bb, entity, doc) : bb;
     }
   }
 }
@@ -3281,8 +3486,8 @@ export function documentBBox(doc: CadDocument): BBox {
   let bb = emptyBBox();
   for (const e of doc.entities) {
     if (!isEntityVisible(e, doc)) continue;
-    if (e.type === 'xline' || e.type === 'ray') continue;
-    const eb = entityBBox(e, doc, 0, true);
+    // No XLINE/RAY counts, neither the drawing's own nor those in blocks and XREFs (entityExtentsBBox).
+    const eb = entityExtentsBBox(e, doc, true);
     if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
   }
   return bb;
@@ -3983,6 +4188,7 @@ function xrefFrameCorners(entity: XrefEntity, doc: CadDocument, depth = 0): Poin
   const m = matBlockTransform(entity.position, entity.rotation, entity.scaleX, entity.scaleY, { x: 0, y: 0 });
   let lbb = emptyBBox();
   for (const ch of entity.entities) {
+    if (ch.type === 'xline' || ch.type === 'ray') continue;
     const cb = entityBBox(ch, doc, depth + 1);
     if (isBBoxValid(cb)) lbb = bboxUnion(lbb, cb);
   }
@@ -4785,7 +4991,11 @@ export function pickBestEntity(
     const pad = Math.max(pickTol, 0.5) + 1e-6;
     const hitIndices = idx.topBvh.query(worldPt.x - pad, worldPt.y - pad, worldPt.x + pad, worldPt.y + pad);
     for (let k = 0; k < idx.infiniteIndices.length; k++) {
-      hitIndices.push(idx.infiniteIndices[k]);
+      const entIdx = idx.infiniteIndices[k];
+      const t = doc.entities[entIdx].type;
+      // A block or XREF that draws an XLINE/RAY: only near its finite part or one of its construction lines.
+      if (t !== 'xline' && t !== 'ray' && !nearUnboundedEntry(idx, entIdx, doc, worldPt, pad)) continue;
+      hitIndices.push(entIdx);
     }
     // Sort descending by index to preserve exact topmost-entity tie-breaking order!
     hitIndices.sort((a, b) => b - a);

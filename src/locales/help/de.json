@@ -39,7 +39,7 @@
         "Verwenden Sie die obere Schnellzugriff-Symbolleiste, um eine neue leere Zeichnung (+ Neu) zu erstellen, eine DWG-/DXF-/F2D-Datei zu öffnen, zu speichern, als DWG/PDF zu exportieren oder Schritte rückgängig zu machen bzw. zu wiederholen.",
         "Wechseln Sie zwischen den Registerkarten der Multifunktionsleiste (Start, Einfügen, Beschriften, Parametrisch, Ansicht, Extras, Power-Edit, Ausgabe), um auf alle 2D-Zeichenwerkzeuge zuzugreifen, oder geben Sie einen beliebigen Befehl bzw. Alias direkt in der unteren Befehlszeile ein.",
         "Öffnen Sie mehrere Zeichnungen gleichzeitig in der Leiste mit den Zeichnungsregisterkarten oberhalb des Ansichtsfensters.",
-        "Prüfen oder ändern Sie ausgewählte Geometrie im linken Eigenschaften-Panel und verwalten Sie Layer im rechten Layereigenschaften-Manager.",
+        "Prüfen oder ändern Sie ausgewählte Geometrie im linken Eigenschaften-Panel und verwalten Sie Layer im rechten Layereigenschaften-Manager. Sind mehrere gleichartige Objekte ausgewählt (sechs Bohrungen, alle Texte), zeigt Eigenschaften ihre gemeinsamen Maße: Eine Änderung setzt sie alle in einem Rückgängig-Schritt, und Filter beschränkt eine gemischte Auswahl auf einen Typ.",
         "Ein Seitenpanel versehentlich geschlossen? Am Bildschirmrand bleibt eine schmale Registerkarte „Eigenschaften“ oder „Layer“ stehen — klicken Sie darauf, um das Panel wieder zu öffnen. In der Panel-Kopfzeile wechselt das Stecknadel-Symbol zwischen angeheftet (angedockt) und automatisch ausblenden (gleitet heraus, sobald Sie auf die Rand-Registerkarte zeigen); die Pfeilschaltfläche verschiebt das Panel auf die andere Seite.",
         "Schalten Sie Zeichenhilfen (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) um und wechseln Sie entlang der unteren Statusleiste zwischen Modellbereich und Papierbereich-Layouts."
       ],
@@ -120,6 +120,7 @@
         "Halten Sie die mittlere Maustaste gedrückt und ziehen Sie, um die Ansicht zu verschieben (Pan) — oder starten Sie den Befehl PAN und ziehen Sie mit der linken Maustaste.",
         "Doppelklicken Sie die mittlere Maustaste — oder geben Sie ZE ein bzw. klicken Sie auf die Zoom-%-Schaltfläche in der Statusleiste —, um „Zoom Grenzen“ auszuführen und die gesamte Zeichnung einzupassen.",
         "Geben Sie ZW (Zoom Fenster) ein und klicken Sie zwei Ecken an, um gezielt in ein Detail hineinzuzoomen.",
+        "Geben Sie Z und dann O ein und wählen Sie Objekte, um auf sie zu zoomen, oder P, um zur vorherigen Ansicht zurückzukehren. Selbst ein Teil von 0,001 mm kann den Bildschirm füllen; sehr weit von 0,0 entfernt meldet die Befehlszeile, wenn die Koordinaten das Zoomen begrenzen.",
         "Verwenden Sie VPORTS auf der Registerkarte „Ansicht“, um den Modellbereich in 2 oder 4 unabhängige Ansichtsfenster aufzuteilen (z. B. Gesamtansicht neben einer Detailansicht)."
       ],
       "tips": [
