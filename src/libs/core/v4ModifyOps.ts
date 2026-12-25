@@ -75,6 +75,8 @@ import {
   polylineGeometryKey,
 } from './modifyOps';
 import { isEntityLocked, isEntityVisible } from './colors';
+import { tokenizeCadName } from './cutLayerNames';
+import { layerWordsOf } from './layerNameWords';
 import { flattenDocument2D } from './expressTools';
 import { withLostDimensionValue } from './dimensionLostValue';
 
@@ -852,12 +854,27 @@ function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+const NON_PART_LAYER_NAMES_RE =
+  /^(DEFPOINTS|DIMENSIONS?|DIMS?|CENTER|CENTERLINES?|HATCH|TEXT|ANNOT(ATION)?|NOTES?|TITLEBLOCK|VIEWPORTS?|CONSTRUCTION|GRID)$/i;
+
+/** Dimension, text, centre-line and construction words of the shared 13-language list (COTAS, TEKST, HARTLIJN, 辅助线). */
+const NON_PART_LAYER_WORDS: ReadonlySet<string> = new Set(
+  (['dimension', 'text', 'centerline', 'construction'] as const).flatMap((role) => layerWordsOf(role)),
+);
+
 /**
  * Layers that never hold parts (title blocks, construction / centre lines, annotations…), shared by Geometry
- * Doctor and CNC / CAM. Deliberately NOT FRAME / STOCK / SHEET / BORDER: woodworkers draw real parts on those.
+ * Doctor, 2D Nesting and CNC / CAM: the names above, or a whole name that is one dimension, text, centre-line or
+ * construction word of the shared list in any app language (laser-lagnavne-01). Deliberately NOT FRAME / STOCK /
+ * SHEET / BORDER: woodworkers draw real parts on those.
  */
-export const NON_PART_LAYER_RE =
-  /^(DEFPOINTS|DIMENSIONS?|DIMS?|CENTER|CENTERLINES?|HATCH|TEXT|ANNOT(ATION)?|NOTES?|TITLEBLOCK|VIEWPORTS?|CONSTRUCTION|GRID)$/i;
+export const NON_PART_LAYER_RE: { test(name: string): boolean } = {
+  test: (name) => {
+    if (NON_PART_LAYER_NAMES_RE.test(name)) return true;
+    const tokens = tokenizeCadName(name);
+    return tokens.length === 1 && NON_PART_LAYER_WORDS.has(tokens[0]);
+  },
+};
 
 /** Why loose-line loops were left unjoined (another line touches or crosses them: a shared edge between parts, or a divider). */
 export function GEOMETRY_DOCTOR_BRANCH_NOTE(n: number): string {

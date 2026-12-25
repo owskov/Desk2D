@@ -8,6 +8,7 @@ import {
   entityBBox,
   isEntityVisible,
   Layer,
+  NON_PART_LAYER_RE,
   scaleEntity,
   translateEntity,
 } from '@core/index';
@@ -28,8 +29,8 @@ const UNIT_TO_MM: Record<CadUnit, number> = {
   ft: 304.8,
 };
 
-const NON_CUTTING_LAYER_RE =
-  /^(DEFPOINTS|DIMENSIONS?|DIMS?|CENTER|CENTERLINES?|HATCH|TEXT|ANNOT(ATION)?|NOTES?|TITLEBLOCK|VIEWPORTS?|CONSTRUCTION|GRID)$/i;
+/** The same layer list as 2D Nesting and CNC (core NON_PART_LAYER_RE, 13 languages). */
+const NON_CUTTING_LAYER_RE = NON_PART_LAYER_RE;
 
 export type NestRotationPresetId = '0' | '0-180' | '90' | '45' | '15' | '5';
 export type NestPartRotOverride = 'auto' | NestRotationPresetId;

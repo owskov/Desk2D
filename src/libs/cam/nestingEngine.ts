@@ -4616,7 +4616,8 @@ function extractPartsOnce(
       for (const me of part.markingEntities) {
         const text = textStringOfEntity(me);
         if (!text) continue;
-        const isBendLayer = BEND_LAYER_NAME_RE.test(nestLayerName(me.layer));
+        // The shared 13-language bend words (PLEGADO, BUIGLIJN, 折弯…) besides the short stems this list always had.
+        const isBendLayer = BEND_LAYER_NAME_RE.test(nestLayerName(me.layer)) || classifyCadName(nestLayerName(me.layer)) === 'bend';
         const isBendNote = BEND_OR_DIM_TEXT_RE.test(text);
         const prio = !isBendLayer && !isBendNote ? 0 : !isBendNote ? 1 : !isBendLayer ? 2 : 3;
         if (prio < bestPriority) {

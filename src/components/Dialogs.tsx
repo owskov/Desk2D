@@ -50,6 +50,7 @@ import {
   getFeatureGroupLabel,
   getPreExportCheck,
   isPlotPrecheckIssue,
+  plotPrecheckQuietLaser,
   getRibbonTabLabel,
   getTauriInvoke,
   getLocalizedHelpCategoryLabels,
@@ -1024,6 +1025,8 @@ const PlotModal: React.FC<{
   const paleColorCount = useMemo(() => countPalePlotColors(doc), [doc]);
   const precheckAll = useMemo(() => getPreExportCheck(doc), [doc]);
   const precheckIssues = useMemo(() => precheckAll.filter((c) => isPlotPrecheckIssue(c, doc)), [precheckAll, doc]);
+  // Loose ends or double paths in a drawing that is not plain cut work: one neutral line, never the green tick (K4).
+  const precheckQuiet = useMemo(() => plotPrecheckQuietLaser(precheckAll, doc), [precheckAll, doc]);
   // Printed size of dimension text/arrows at the chosen scale (ISO 3098-1 floor 1.8 mm).
   // Only the fields that change the printed scale (typing a title must not rescan a large drawing).
   const { scale: cfgScale, paperSize: cfgPaper, orientation: cfgOrient, tiledPrint: cfgTiled, tileScale: cfgTileScale, viewports: cfgVps, showTitleBlock: cfgTb } = cfg;
@@ -1176,14 +1179,21 @@ const PlotModal: React.FC<{
           )}
           {(precheckIssues.length > 0 || (!dimCheck && !sheetFit && !printsNothing)) && (
           <div
-            className={`plot-precheck-chip span-2 ${precheckIssues.length > 0 ? 'has-issues' : 'is-clean'}`}
+            className={`plot-precheck-chip span-2 ${precheckIssues.length > 0 ? 'has-issues' : precheckQuiet.length > 0 ? 'is-neutral' : 'is-clean'}`}
             data-testid="plot-precheck-chip"
           >
             <span>
               {precheckIssues.length > 0
                 ? '⚠ ' + trFmt(precheckIssues.length === 1 ? '{count} item to check before export' : '{count} items to check before export', { count: precheckIssues.length })
-                : tr("✓ Drawing passed pre-export check")}
+                : precheckQuiet.length > 0
+                  ? tr("Loose line ends or double paths found. This only matters if the drawing is to be cut.")
+                  : tr("✓ Drawing passed pre-export check")}
             </span>
+            {precheckIssues.length === 0 && precheckQuiet.length > 0 && onOpenPreExportCheck && (
+              <button type="button" className="mini-btn" data-testid="plot-precheck-quiet-open" onClick={() => openPreExportCheck(precheckQuiet[0].key)}>
+                {tr("Pre-Export Check →")}
+              </button>
+            )}
             {precheckIssues.length > 0 && (
               // Name every item. Each opens the check on that item; the way back keeps these choices.
               <span className="plot-precheck-items" data-testid="plot-precheck-items">
