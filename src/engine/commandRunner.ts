@@ -1,5 +1,6 @@
 import { isMutantActive } from '@core/testHooks';
 import { LIST_REPORT_HEADER, overkillScope, overkillSummary, purgeRemovedText } from '@core/commandDisplay';
+import { spaceEntities } from '@core/spaceEntities';
 import {
   angleBetweenPoints,
   angleOf,
@@ -14,11 +15,14 @@ import {
   arcFromStartEndAngle,
   arcFromStartEndDirection,
   arcFromStartEndRadius,
+  arcSweepCCW,
+  arcToBulge,
   bboxExpand,
   bboxFromPoints,
   bboxFromRect,
   bboxIntersects,
   buildRectangFromCorners,
+  bulgeToArc,
   circleFrom2Points,
   circleFrom3Points,
   circleFromTTR,
@@ -37,20 +41,25 @@ import {
   normalizeAngleSigned,
   Point2D,
   type PolylineCornerRefusal,
+  pointInBulgePolyline,
   pointInPolygon,
+  polarPoint,
   polygonArea,
   polygonFromEdge,
   PolylineVertex,
   RAD2DEG,
   rectangAdvancedVertices,
   regularPolygonVertices,
+  sampleArc,
   sub,
+  TWO_PI,
   unitDir,
 } from '@geom/index';
 import {
   getDesignatorPrefix,
   nextFreeDesignator,
   detectFillArea,
+  insertFillInDrawOrder,
   groupSelectedFillAreas,
   matchLoopsToSources,
   normalizeFillLoops,
@@ -60,6 +69,7 @@ import {
   allocateUniqueTableHandle,
   type AppLanguage,
   BlockDefinition,
+  boundaryCandidateEntities,
   breakEntityAtPoints,
   CadDocument,
   CadEntity,
@@ -69,6 +79,7 @@ import {
   createCenterLineBetweenLines,
   createCenterMark,
   createId,
+  detectEnclosedBoundary,
   detectEnclosedLoops,
   detectEnclosedLoopsWithGapTol,
   DimensionalConstraintKind,
@@ -187,6 +198,7 @@ import {
   adaptRulesToMirror,
   adaptRulesToRotation,
   adaptRulesToScale,
+  adaptBoundStretch,
 } from '@parametric/index';
 
 export {
@@ -2530,7 +2542,7 @@ function startCommandInner(
         };
       }
       const lines = [LIST_REPORT_HEADER];
-      for (const e of doc.entities) {
+      for (const e of spaceEntities(doc)) {
         if (selectedIds.has(e.id)) lines.push(...formatEntityListReport(e, doc));
       }
       return { nextState: null, executed: true, logs: lines };
@@ -2759,7 +2771,7 @@ function startCommandInner(
         };
         return {
           nextState: null,
-          docPatch: (d) => ({ ...d, entities: [hEntity, ...d.entities] }),
+          docPatch: (d) => ({ ...d, entities: insertFillInDrawOrder(d, hEntity, assocIds) }),
           pushUndo: true,
           logs: [historyLineCount(selLoops.length, 'HATCH: Filled 1 selected boundary loop with {pattern}{assoc}.',
             'HATCH: Filled {count} selected boundary loops with {pattern}{assoc}.',
@@ -3183,77 +3195,235 @@ function rotateTarget(state: ActiveCommandState, angle: number, precision?: numb
   };
 }
 
-/** Diagnose only an isolated straight chain. Never add the hypothetical closing edge to the drawing. */
+/** Diagnose an isolated open contour of lines and/or arcs. Never add the hypothetical closing edge to the drawing. */
 function boundaryGapHint(doc: CadDocument, click: Point2D, leaks: readonly Point2D[]): Point2D | null {
   if (leaks.length < 2) return null;
-  const key = (p: Point2D) => `${p.x},${p.y}`;
-  const ends = new Set(leaks.map(key));
-  const links = new Map<string, { to: Point2D; source: CadEntity }[]>();
-  const link = (from: Point2D, to: Point2D, source: CadEntity) => {
-    const id = key(from);
-    const neighbors = links.get(id);
-    if (neighbors) neighbors.push({ to, source });
-    else links.set(id, [{ to, source }]);
+  // Weld nearly identical joint endpoints (handles trig rounding on arc endpoints like cos(π/2))
+  // without ever bridging real drafting gaps (>= 1e-4).
+  const jointTol = 1e-5;
+  const nodes: Point2D[] = [];
+  const getNode = (p: Point2D): number => {
+    for (let i = 0; i < nodes.length; i++) {
+      if (Math.abs(nodes[i].x - p.x) <= jointTol && Math.abs(nodes[i].y - p.y) <= jointTol && dist(nodes[i], p) <= jointTol) {
+        return i;
+      }
+    }
+    nodes.push({ x: p.x, y: p.y });
+    return nodes.length - 1;
   };
-  // Exact joints only. Snapping nearby ends here would invent connections the search did not make.
-  for (const e of doc.entities) {
-    if ((e.type !== 'line' && e.type !== 'polyline') || !isEntityVisible(e, doc)) continue;
-    if (e.type === 'polyline' && (e.closed || e.vertices.some(v => v.bulge))) continue;
+
+  const ends = new Set<number>();
+  const leakNodeToPt = new Map<number, Point2D>();
+  for (const lk of leaks) {
+    const id = getNode(lk);
+    ends.add(id);
+    if (!leakNodeToPt.has(id)) leakNodeToPt.set(id, lk);
+  }
+
+  interface GapEdge {
+    to: number;
+    source: CadEntity;
+    bulge: number;
+    arc?: Arc2D;
+  }
+  const links = new Map<number, GapEdge[]>();
+  const link = (from: number, to: number, source: CadEntity, bulge: number, arc?: Arc2D) => {
+    const neighbors = links.get(from);
+    if (neighbors) neighbors.push({ to, source, bulge, arc });
+    else links.set(from, [{ to, source, bulge, arc }]);
+  };
+
+  for (const e of boundaryCandidateEntities(doc)) {
+    if ((e.type !== 'line' && e.type !== 'arc' && e.type !== 'polyline') || !isEntityVisible(e, doc)) continue;
+    if (e.type === 'polyline' && e.closed) continue;
     for (const edge of entityToPrimitives(e, doc)) {
-      if (edge.kind !== 'segment') continue;
-      link(edge.p1, edge.p2, e);
-      link(edge.p2, edge.p1, e);
+      if (edge.kind === 'segment') {
+        const u = getNode(edge.p1);
+        const v = getNode(edge.p2);
+        if (u === v) continue;
+        link(u, v, e, 0);
+        link(v, u, e, 0);
+      } else if (edge.kind === 'arc') {
+        const p1 = polarPoint(edge.center, edge.radius, edge.startAngle);
+        const p2 = polarPoint(edge.center, edge.radius, edge.endAngle);
+        const u = getNode(p1);
+        const v = getNode(p2);
+        if (u === v) continue;
+        const b = arcToBulge(edge.startAngle, edge.endAngle, !!edge.clockwise);
+        const fwdArc: Arc2D = {
+          center: edge.center,
+          radius: edge.radius,
+          startAngle: edge.startAngle,
+          endAngle: edge.endAngle,
+          clockwise: !!edge.clockwise,
+        };
+        const revArc: Arc2D = {
+          center: edge.center,
+          radius: edge.radius,
+          startAngle: edge.endAngle,
+          endAngle: edge.startAngle,
+          clockwise: !edge.clockwise,
+        };
+        link(u, v, e, b, fwdArc);
+        link(v, u, e, -b, revArc);
+      }
     }
   }
 
-  let candidate: { path: Point2D[]; sources: Set<CadEntity> } | undefined;
-  for (const start of leaks) {
-    const first = links.get(key(start));
-    if (!ends.delete(key(start)) || first?.length !== 1) continue;
-    const path = [start];
+  interface GapCandidate {
+    nodeIds: number[];
+    edges: GapEdge[];
+    sources: Set<CadEntity>;
+    closingBulge: number;
+  }
+  const eps = 1e-3;
+
+  const continuationBulge = (
+    endPt: Point2D,
+    neighborPt: Point2D,
+    otherPt: Point2D,
+    edgeFromEndToNeighbor: GapEdge,
+    /** Direction of the returned bulge: true for `endPt -> otherPt`, false for `otherPt -> endPt`. */
+    fromEndToOther: boolean,
+  ): { ok: boolean; bulge: number } => {
+    if (!edgeFromEndToNeighbor.arc) {
+      return { ok: distPointToSegment(endPt, neighborPt, otherPt) <= eps, bulge: 0 };
+    }
+    const arc = edgeFromEndToNeighbor.arc;
+    if (Math.abs(dist(otherPt, arc.center) - arc.radius) > eps) return { ok: false, bulge: 0 };
+    // edgeFromEndToNeighbor leaves endPt toward neighborPt with bulge `b`.
+    // Continuing PAST endPt away from neighborPt goes in the OPPOSITE angular direction of `b`!
+    const continueCCW = edgeFromEndToNeighbor.bulge < 0;
+    const angEnd = angleBetweenPoints(arc.center, endPt);
+    const angOther = angleBetweenPoints(arc.center, otherPt);
+    const da = continueCCW ? arcSweepCCW(angEnd, angOther) : arcSweepCCW(angOther, angEnd);
+    const existingSweep = arc.clockwise
+      ? arcSweepCCW(arc.endAngle, arc.startAngle)
+      : arcSweepCCW(arc.startAngle, arc.endAngle);
+    if (da <= 1e-7 || da >= Math.PI * 0.5 || existingSweep + da >= TWO_PI - 1e-4) {
+      return { ok: false, bulge: 0 };
+    }
+    const rawBulge = Math.tan(da * 0.25) * (continueCCW ? 1 : -1);
+    return { ok: true, bulge: fromEndToOther ? rawBulge : -rawBulge };
+  };
+
+  let candidate: GapCandidate | undefined;
+  for (const startId of Array.from(ends)) {
+    const first = links.get(startId);
+    if (!ends.delete(startId) || first?.length !== 1) continue;
+    const nodeIds = [startId];
+    const chainEdges: GapEdge[] = [];
     const sources = new Set<CadEntity>();
     let edge = first[0];
     while (true) {
-      const previous = path[path.length - 1];
-      path.push(edge.to);
+      const previous = nodeIds[nodeIds.length - 1];
+      nodeIds.push(edge.to);
+      chainEdges.push(edge);
       sources.add(edge.source);
-      const next = links.get(key(edge.to))!;
+      const next = links.get(edge.to)!;
       if (next.length !== 2) break;
-      edge = key(next[0].to) === key(previous) ? next[1] : next[0];
+      edge = next[0].to === previous ? next[1] : next[0];
     }
-    const last = key(path[path.length - 1]);
-    if (links.get(last)!.length !== 1 || !ends.delete(last) || !pointInPolygon(click, path)) continue;
+    const lastId = nodeIds[nodeIds.length - 1];
+    if (links.get(lastId)!.length !== 1 || !ends.delete(lastId)) continue;
+
+    const a = leakNodeToPt.get(nodeIds[0]) ?? nodes[nodeIds[0]];
+    const b = leakNodeToPt.get(lastId) ?? nodes[lastId];
+    const lastEdge = chainEdges[chainEdges.length - 1];
+    const revLastEdge: GapEdge = {
+      to: nodeIds[nodeIds.length - 2],
+      source: lastEdge.source,
+      bulge: -lastEdge.bulge,
+      arc: lastEdge.arc
+        ? { ...lastEdge.arc, startAngle: lastEdge.arc.endAngle, endAngle: lastEdge.arc.startAngle, clockwise: !lastEdge.arc.clockwise }
+        : undefined,
+    };
+    const contA = continuationBulge(a, nodes[nodeIds[1]], b, chainEdges[0], false);
+    const contB = continuationBulge(b, nodes[nodeIds[nodeIds.length - 2]], a, revLastEdge, true);
+    const closingBulge = contB.ok ? contB.bulge : contA.ok ? contA.bulge : 0;
+
+    const closedVerts: PolylineVertex[] = nodeIds.map((nid, idx) => {
+      const pt = nodes[nid];
+      const blg = idx < chainEdges.length ? chainEdges[idx].bulge : closingBulge;
+      return Math.abs(blg) > 1e-9 ? { x: pt.x, y: pt.y, bulge: blg } : { x: pt.x, y: pt.y };
+    });
+    if (!pointInBulgePolyline(click, closedVerts)) continue;
     if (candidate) return null;
-    candidate = { path, sources };
+    candidate = { nodeIds, edges: chainEdges, sources, closingBulge };
   }
   if (!candidate) return null;
 
-  const { path, sources } = candidate;
-  const n = path.length;
+  const { nodeIds, edges: chainEdges, sources, closingBulge } = candidate;
+  const n = nodeIds.length;
+  const hasArc = chainEdges.some((ed) => Math.abs(ed.bulge) > 1e-9);
   // Bound the pairwise simplicity check. A hint is optional on complex outlines.
-  if (n < 4 || n > 256) return null;
-  const a = path[0], b = path[n - 1];
-  const eps = 1e-3;
-  // Require a continuation of an existing edge, not an arbitrary chord across an open U.
-  if (distPointToSegment(a, path[1], b) > eps && distPointToSegment(b, path[n - 2], a) > eps) return null;
+  if ((hasArc ? n < 2 : n < 4) || n > 256) return null;
+  const a = leakNodeToPt.get(nodeIds[0]) ?? nodes[nodeIds[0]];
+  const b = leakNodeToPt.get(nodeIds[n - 1]) ?? nodes[nodeIds[n - 1]];
+
+  // Require a continuation of an existing edge (straight or circular arc), not an arbitrary chord across an open U.
+  const lastEdge = chainEdges[chainEdges.length - 1];
+  const revLastEdge: GapEdge = {
+    to: nodeIds[n - 2],
+    source: lastEdge.source,
+    bulge: -lastEdge.bulge,
+    arc: lastEdge.arc
+      ? { ...lastEdge.arc, startAngle: lastEdge.arc.endAngle, endAngle: lastEdge.arc.startAngle, clockwise: !lastEdge.arc.clockwise }
+      : undefined,
+  };
+  const contA = continuationBulge(a, nodes[nodeIds[1]], b, chainEdges[0], false);
+  const contB = continuationBulge(b, nodes[nodeIds[n - 2]], a, revLastEdge, true);
+  if (!contA.ok && !contB.ok) return null;
+
   const gap = dist(a, b);
   for (const other of leaks) {
-    if (key(other) === key(a) || key(other) === key(b)) continue;
+    if (dist(other, a) <= jointTol || dist(other, b) <= jointTol) continue;
     if (dist(other, a) <= gap + eps || dist(other, b) <= gap + eps) return null;
   }
-  const bounds = bboxExpand(bboxFromPoints(path), eps);
-  for (const e of doc.entities) {
+
+  // Build sampled closed polygon for bbox interference & pairwise simplicity / perimeter checks
+  const sampled: Point2D[] = [];
+  for (let i = 0; i < n; i++) {
+    const p1 = nodes[nodeIds[i]];
+    const p2 = nodes[nodeIds[(i + 1) % n]];
+    const blg = i < chainEdges.length ? chainEdges[i].bulge : closingBulge;
+    if (Math.abs(blg) > 1e-9) {
+      const arc = bulgeToArc(p1, p2, blg);
+      if (arc) {
+        const pts = sampleArc(arc, undefined, 8);
+        for (let k = 0; k < pts.length - 1; k++) sampled.push(pts[k]);
+        continue;
+      }
+    }
+    sampled.push(p1);
+  }
+  const m = sampled.length;
+  if (m < 3 || m > 512) return null;
+
+  const bounds = bboxExpand(bboxFromPoints(sampled), eps);
+  for (const e of boundaryCandidateEntities(doc)) {
     if (sources.has(e) || !isEntityVisible(e, doc)) continue;
     if (bboxIntersects(bounds, entityBBox(e, doc)) && entityToPrimitives(e, doc).length) return null;
   }
-  // Include the closing edge when rejecting crossings, overlaps, and clicks on the perimeter.
+  // Reject clicks on the real/imagined perimeter (exact arc check for curved edges!) and self-crossings.
   for (let i = 0; i < n; i++) {
-    const p = path[i], q = path[(i + 1) % n];
+    const p1 = nodes[nodeIds[i]];
+    const p2 = nodes[nodeIds[(i + 1) % n]];
+    const blg = i < chainEdges.length ? chainEdges[i].bulge : closingBulge;
+    if (Math.abs(blg) > 1e-9) {
+      const arc = bulgeToArc(p1, p2, blg);
+      if (arc && closestPointOnArc(click, arc).dist <= eps) return null;
+    } else if (distPointToSegment(click, p1, p2) <= eps) {
+      return null;
+    }
+  }
+  for (let i = 0; i < m; i++) {
+    const p = sampled[i], q = sampled[(i + 1) % m];
     if (dist(p, q) <= eps || distPointToSegment(click, p, q) <= eps) return null;
-    for (let j = 0; j < n; j++) {
-      if (j === i || j === (i + 1) % n) continue;
-      if (distPointToSegment(path[j], p, q) <= eps) return null;
-      if (j > i + 1 && !(i === 0 && j === n - 1) && intersectSegments(p, q, path[j], path[(j + 1) % n])) return null;
+    for (let j = 0; j < m; j++) {
+      if (j === i || j === (i + 1) % m) continue;
+      if (distPointToSegment(sampled[j], p, q) <= eps) return null;
+      if (j > i + 1 && !(i === 0 && j === m - 1) && intersectSegments(p, q, sampled[j], sampled[(j + 1) % m])) return null;
     }
   }
   return (dist(click, a) - dist(click, b) || a.x - b.x || a.y - b.y) <= 0 ? a : b;
@@ -3671,7 +3841,11 @@ function handleCommandPointInner(
       }, state.name, boxLockedEntities(doc, worldPt, pointMeta.selectBoxTo, !!pointMeta.selectBoxCrossing).length);
       return isPowerBoxPick ? filterPowerEditSelection(state, boxRes, doc) : boxRes;
     }
-    const hit = pickEntityAt(doc, worldPt, pickTol);
+    const selectDoc =
+      state.name === 'LIST' && doc.activeSpace !== 'model'
+        ? { ...doc, entities: [...spaceEntities(doc)] }
+        : doc;
+    const hit = pickEntityAt(selectDoc, worldPt, pickTol);
     if (!hit && state.name === 'SMARTDIM') {
       return { nextState: { ...state, mode: 'SELECT_W', points: [worldPt],
         prompt: 'Click the opposite corner to select objects fully inside the box.' } };
@@ -3685,7 +3859,7 @@ function handleCommandPointInner(
     if (!hit) return { nextState: state, logs: [`${state.name}: No object at click point. Click object or press Enter when done.`] };
     if (isEntityLocked(hit, doc)) return lockedPick(state, state.name, hit, doc);
     const groupIds = hit.groupId
-      ? doc.entities.filter((e) => e.groupId === hit.groupId && isEntityVisible(e, doc) && !isEntityLocked(e, doc)).map((e) => e.id)
+      ? selectDoc.entities.filter((e) => e.groupId === hit.groupId && isEntityVisible(e, doc) && !isEntityLocked(e, doc)).map((e) => e.id)
       : [hit.id];
     // SUBTRACT step 2: the shape to cut FROM stays fixed; clicking it again must not swap the roles.
     if (state.name === 'SUBTRACT' && state.entityIds?.[0] && groupIds.includes(state.entityIds[0])) {
@@ -4628,7 +4802,7 @@ function handleCommandPointInner(
       };
       return {
         nextState: state,
-        docPatch: (d) => ({ ...d, entities: [ent, ...d.entities] }),
+        docPatch: (d) => ({ ...d, entities: insertFillInDrawOrder(d, ent, assocIds) }),
         pushUndo: true,
         logs: [
           `HATCH: Created ${customPatName ?? doc.settings.hatchPattern} hatch (${loops.length} loop${loops.length > 1 ? 's' : ''}${
@@ -5528,15 +5702,39 @@ function handleCommandPointInner(
       const delta = sub(worldPt, state.points[2]);
       const affectedIds =
         state.entityIds && state.entityIds.length > 0 ? state.entityIds : findStretchAffectedIds(doc, [box]);
+      const stretchDoc = (d: CadDocument): CadDocument => {
+        const stretched: CadDocument = {
+          ...d,
+          entities: d.entities.map((e) => (isEntityVisible(e, d) && !isEntityLocked(e, d) ? stretchEntity(e, box, delta) : e)),
+        };
+        return rerouteConnectedWires(healSmartWallOpenings(stretched).doc).doc;
+      };
+      const rawStretched = stretchDoc(doc);
+      const boundStretch = adaptBoundStretch(doc, rawStretched, new Set(affectedIds), 'STRETCH');
+      if (boundStretch.kind === 'blocked') {
+        return {
+          nextState: null,
+          selection: doc.settings.persistentSelection ? new Set(affectedIds) : new Set(),
+          logs: [boundStretch.message],
+        };
+      }
+      if (boundStretch.kind === 'applied') {
+        const solvedDoc = rerouteConnectedWires(healSmartWallOpenings(boundStretch.doc).doc).doc;
+        return {
+          nextState: null,
+          docPatch: () => solvedDoc,
+          preSolved: true,
+          pushUndo: true,
+          selection: doc.settings.persistentSelection ? new Set(affectedIds) : new Set(),
+          logs: [
+            `STRETCH: Stretched ${affectedIds.length} object(s) by (${delta.x.toFixed(prec)}, ${delta.y.toFixed(prec)}).`,
+            ...(boundStretch.message ? [boundStretch.message] : []),
+          ],
+        };
+      }
       return {
         nextState: null,
-        docPatch: (d) => {
-          const stretched: CadDocument = {
-            ...d,
-            entities: d.entities.map((e) => (isEntityVisible(e, d) && !isEntityLocked(e, d) ? stretchEntity(e, box, delta) : e)),
-          };
-          return rerouteConnectedWires(healSmartWallOpenings(stretched).doc).doc;
-        },
+        docPatch: stretchDoc,
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(affectedIds) : new Set(),
         logs: [`STRETCH: Stretched ${affectedIds.length} object(s) by (${delta.x.toFixed(prec)}, ${delta.y.toFixed(prec)}).`],
@@ -5879,9 +6077,9 @@ function handleCommandPointInner(
     }
 
     case 'BOUNDARY': {
-      const detected = detectEnclosedLoopsWithGapTol(doc, worldPt, doc.settings.hatchGapTolerance ?? 0, 'ignore');
-      const loops = detected.loops;
-      if (!loops || loops.length === 0) {
+      const detected = detectEnclosedBoundary(doc, worldPt, doc.settings.hatchGapTolerance ?? 0);
+      const vertices = detected.vertices;
+      if (!vertices || vertices.length < 2) {
         const gap = boundaryGapHint(doc, worldPt, detected.leakPoints);
         const summary = historyLine('BOUNDARY: No enclosed region found at click point.{gap}', {
           gap: gap ? historyPart(' Open gap near ({x}, {y}).', { x: gap.x.toFixed(2), y: gap.y.toFixed(2) }) : '',
@@ -5892,21 +6090,7 @@ function handleCommandPointInner(
           outcome: { cmd: 'BOUNDARY', summary, tone: 'warn', zero: true, gapPoints: gap ? [gap] : undefined },
         };
       }
-      // Sampled closed paths may explicitly return to their start. The closed
-      // flag supplies that edge, so a second grip there would split the corner.
-      const vertices = loops[0].map(({ x, y }) => ({ x, y }));
-      const first = vertices[0];
-      const last = vertices[vertices.length - 1];
-      if (vertices.length >= 4 && first.x === last.x && first.y === last.y) {
-        const second = vertices.find((p) => p.x !== first.x || p.y !== first.y);
-        if (second && vertices.some((p) =>
-          (p.x !== first.x || p.y !== first.y) && (p.x !== second.x || p.y !== second.y),
-        )) {
-          vertices.pop();
-        }
-      }
       const pl: CadEntity = { ...base(), type: 'polyline', vertices, closed: true };
-      // Always 3 vertices or more: no singular line.
       const summary = historyLine('BOUNDARY: Created closed polyline boundary ({count} vertices{bridged}).', {
         count: vertices.length, bridged: detected.usedGapBridge ? historyPart(', gap-bridged') : '',
       });
@@ -5982,6 +6166,27 @@ function handleCommandPointInner(
       const val = state.numbers?.[0] ?? 25;
       const updated = lengthenEntity(hit, mode, val, worldPt);
       if (!updated) return { nextState: state, logs: ['LENGTHEN: Click a Line or Arc.'] };
+      const rawLengthenDoc: CadDocument = {
+        ...doc,
+        entities: doc.entities.map((e) => (e.id === hit.id ? updated : e)),
+      };
+      const boundLengthen = adaptBoundStretch(doc, rawLengthenDoc, new Set([hit.id]), 'LENGTHEN');
+      if (boundLengthen.kind === 'blocked') {
+        return { nextState: state, logs: [boundLengthen.message] };
+      }
+      if (boundLengthen.kind === 'applied') {
+        const solvedDoc = boundLengthen.doc;
+        return {
+          nextState: state,
+          docPatch: () => solvedDoc,
+          preSolved: true,
+          pushUndo: true,
+          logs: [
+            `LENGTHEN (${mode}=${val}): Updated ${hit.type}.`,
+            ...(boundLengthen.message ? [boundLengthen.message] : []),
+          ],
+        };
+      }
       const resolvePairFast = (a: CadEntity, b: CadEntity, includeCenter: boolean): [number, number] =>
         resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, includeCenter);
       const applyLengthen = (d: CadDocument): CadDocument => {
@@ -6729,13 +6934,14 @@ function handleCommandInputInner(
       }, state.name, boxLockedEntities(doc, state.points[0], boxPt.point, isCrossing).length);
     }
     if (upper === 'ALL') {
+      const pool = state.name === 'LIST' && doc.activeSpace !== 'model' ? spaceEntities(doc) : doc.entities;
       // SUBTRACT step 2: the shape to cut FROM (picked in step 1) stays first, whatever the drawing order.
       const subtractBase = state.name === 'SUBTRACT' ? state.entityIds?.[0] : undefined;
-      const allIds = doc.entities
+      const allIds = pool
         .filter((e) => isEntityVisible(e, doc) && !isEntityLocked(e, doc) && e.id !== subtractBase)
         .map((e) => e.id);
       if (subtractBase) allIds.unshift(subtractBase);
-      const lockedAll = doc.entities.filter((e) => isEntityVisible(e, doc) && isEntityLocked(e, doc)).length;
+      const lockedAll = pool.filter((e) => isEntityVisible(e, doc) && isEntityLocked(e, doc)).length;
       return withLockedSkipped({
         nextState: {
           ...state,
@@ -7190,6 +7396,12 @@ function handleCommandInputInner(
       return {
         nextState: null,
         logs: [`AREA: Area = ${a.toFixed(prec)} ${doc.settings.units}² | Perimeter = ${per.toFixed(prec)} ${doc.settings.units}`],
+      };
+    }
+    if (state.name === 'STRETCH' && state.points.length === 2) {
+      return {
+        nextState: state,
+        logs: ['STRETCH: Specify base point (click or type x,y · Esc to cancel).'],
       };
     }
     if (state.name === 'MIRROR' && state.step === 2) {
@@ -7902,6 +8114,18 @@ function handleCommandInputInner(
     if (upper === 'ZERO' && state.points.length === 1) {
       return { nextState: null, docPatch: (d) => ({ ...d, ucs: { origin: state.points[0], rotation: 0 } }), logs: ['UCS origin updated.'] };
     }
+  }
+
+  // STRETCH options: accept C / CROSSING at corner selection step
+  if (state.name === 'STRETCH' && state.points.length === 0 && (upper === 'C' || upper === 'CROSSING')) {
+    return {
+      nextState: {
+        ...state,
+        step: 0,
+        prompt: 'STRETCH Specify first corner of crossing window around vertices to stretch:',
+      },
+      logs: ['STRETCH: Crossing window — specify first corner.'],
+    };
   }
 
   // LENGTHEN options

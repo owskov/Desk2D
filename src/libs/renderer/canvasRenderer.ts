@@ -432,6 +432,27 @@ export const SCREEN_IMAGE_DIM = 0.4;
 const imageCache = new Map<string, HTMLImageElement>();
 const EMPTY_SELECTED_SET: ReadonlySet<string> = new Set();
 
+// Notify subscribed canvases (CadCanvas, Plot preview, Sheets) once an async data-URL image finishes decoding so
+// drawings opened with linked images paint immediately without waiting for a click or pan.
+let rasterImageReadyRev = 0;
+const rasterImageReadyListeners = new Set<() => void>();
+
+export function subscribeRasterImageReady(listener: () => void): () => void {
+  rasterImageReadyListeners.add(listener);
+  return () => {
+    rasterImageReadyListeners.delete(listener);
+  };
+}
+
+export function getRasterImageReadyRev(): number {
+  return rasterImageReadyRev;
+}
+
+function notifyRasterImageReady(): void {
+  rasterImageReadyRev += 1;
+  for (const listener of rasterImageReadyListeners) listener();
+}
+
 const SAFE_CANVAS_RASTER_DATA_URL_RE =
   /^data:image\/(png|jpeg|jpg|webp|gif|bmp);base64,[A-Za-z0-9+/=\s]+$/i;
 
@@ -444,8 +465,12 @@ function getCachedImage(dataUrl: string): HTMLImageElement | null {
     imageCache.delete(dataUrl);
     imageCache.set(dataUrl, img);
   } else {
-    img = new Image();
-    img.src = dataUrl;
+    const fresh = new Image();
+    fresh.onload = () => {
+      if (fresh.naturalWidth > 0) notifyRasterImageReady();
+    };
+    fresh.src = dataUrl;
+    img = fresh;
     imageCache.set(dataUrl, img);
     while (imageCache.size > IMAGE_CACHE_MAX) {
       const oldestKey = imageCache.keys().next().value;

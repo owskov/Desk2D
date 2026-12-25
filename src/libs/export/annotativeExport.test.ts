@@ -307,6 +307,6 @@ describe('annotativ-pdf-stoerrelse: annotative text size parity across PDF, SVG,
     };
     const a = exportDocumentToPdf(doc1, layout);
     const b = exportDocumentToPdf(doc10, layout);
-    expect(Buffer.from(a).equals(Buffer.from(b))).toBe(true);
+    expect(a).toEqual(b);
   });
 });

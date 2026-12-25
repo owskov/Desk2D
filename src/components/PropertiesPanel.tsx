@@ -116,7 +116,8 @@ const DraftTextField: React.FC<{
   placeholder?: string;
   ariaLabel?: string;
   disabled?: boolean;
-}> = ({ value, onCommit, rows, multiline, editField, id, title, placeholder, ariaLabel, disabled }) => {
+  style?: React.CSSProperties;
+}> = ({ value, onCommit, rows, multiline, editField, id, title, placeholder, ariaLabel, disabled, style }) => {
   const [draft, setDraft] = useState<string | null>(null);
   const cancelRef = useRef(false);
   // The typed text is saved before anything can lose it, even without a blur: when the field goes away (its object
@@ -147,6 +148,7 @@ const DraftTextField: React.FC<{
     title,
     placeholder,
     disabled,
+    style,
     'aria-label': ariaLabel,
     'data-dblclick-field': editField,
     value: draft ?? value,
@@ -736,6 +738,13 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     value={newPropKey}
                     onChange={(e) => setNewPropKey(e.target.value)}
                     aria-label={tr("New custom property name")}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        e.currentTarget.blur();
+                      }
+                    }}
                   />
                   <input
                     type="text"
@@ -746,7 +755,13 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     aria-label={tr("New custom property value")}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' && newPropKey.trim()) {
+                        e.preventDefault();
                         tryAddCustomProp();
+                        e.currentTarget.blur();
+                      } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        e.currentTarget.blur();
                       }
                     }}
                   />
@@ -1106,13 +1121,13 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   </div>
                   <div className="prop-row">
                     <label>{tr("Part name")}</label>
-                    <input
-                      type="text"
+                    <DraftTextField
+                      key={`${single.id}:cutPartName`}
                       placeholder={tr("Panel 1, 2, …")}
+                      disabled={singleLocked}
                       value={single.cutListMeta?.partName ?? ''}
-                      onChange={(e) =>
+                      onCommit={(v) =>
                         updateSingle((c) => {
-                          const v = e.target.value;
                           setCutMeta(c, { partName: v.trim() ? v : undefined });
                         })
                       }
@@ -1149,13 +1164,13 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   </div>
                   <div className="prop-row">
                     <label>{tr("Material")}</label>
-                    <input
-                      type="text"
+                    <DraftTextField
+                      key={`${single.id}:cutMaterial`}
                       placeholder={tr("(as chosen in CUTLIST)")}
+                      disabled={singleLocked}
                       value={single.cutListMeta?.material ?? ''}
-                      onChange={(e) =>
+                      onCommit={(v) =>
                         updateSingle((c) => {
-                          const v = e.target.value;
                           setCutMeta(c, { material: v.trim() ? v : undefined });
                         })
                       }
@@ -1180,13 +1195,13 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 <div className="prop-row">
                   <label>{tr("Hyperlink")}</label>
                   <div style={{ display: 'flex', gap: 4, flex: 1 }}>
-                    <input
-                      type="text"
+                    <DraftTextField
+                      key={`${single.id}:url`}
                       disabled={singleLocked}
                       style={{ flex: 1, minWidth: 0 }}
                       placeholder="https://..."
                       value={single.url ?? ''}
-                      onChange={(e) => updateSingle((c) => { c.url = e.target.value.trim() || undefined; })}
+                      onCommit={(v) => updateSingle((c) => { c.url = v.trim() || undefined; })}
                     />
                     {single.url && (() => {
                       const link = normalizeHyperlinkUrl(single.url);
@@ -1562,7 +1577,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       </div>
                       <div className="prop-row">
                         <label>{tr("Tolerance")}</label>
-                        <input type="text" value={single.toleranceValue} onChange={(e) => patchTol((c) => { c.toleranceValue = e.target.value; }, 'tolerance')} />
+                        <DraftTextField key={`${single.id}:tol`} disabled={singleLocked} value={single.toleranceValue} onCommit={(v) => patchTol((c) => { c.toleranceValue = v; }, 'tolerance')} />
                       </div>
                       <div className="prop-row">
                         <label htmlFor={`${checkUid}-9`}>{tr("Diameter Ø")}</label>
@@ -1570,15 +1585,15 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       </div>
                       <div className="prop-row">
                         <label>{tr("Datum 1")}</label>
-                        <input type="text" value={single.datum1 ?? ''} onChange={(e) => patchTol((c) => { c.datum1 = e.target.value.toUpperCase() || undefined; }, 'datum1')} />
+                        <DraftTextField key={`${single.id}:d1`} disabled={singleLocked} value={single.datum1 ?? ''} onCommit={(v) => patchTol((c) => { c.datum1 = v.toUpperCase() || undefined; }, 'datum1')} />
                       </div>
                       <div className="prop-row">
                         <label>{tr("Datum 2")}</label>
-                        <input type="text" value={single.datum2 ?? ''} onChange={(e) => patchTol((c) => { c.datum2 = e.target.value.toUpperCase() || undefined; }, 'datum2')} />
+                        <DraftTextField key={`${single.id}:d2`} disabled={singleLocked} value={single.datum2 ?? ''} onCommit={(v) => patchTol((c) => { c.datum2 = v.toUpperCase() || undefined; }, 'datum2')} />
                       </div>
                       <div className="prop-row">
                         <label>{tr("Datum 3")}</label>
-                        <input type="text" value={single.datum3 ?? ''} onChange={(e) => patchTol((c) => { c.datum3 = e.target.value.toUpperCase() || undefined; }, 'datum3')} />
+                        <DraftTextField key={`${single.id}:d3`} disabled={singleLocked} value={single.datum3 ?? ''} onCommit={(v) => patchTol((c) => { c.datum3 = v.toUpperCase() || undefined; }, 'datum3')} />
                       </div>
                       {numField('Height', single.height, (v) => updateSingle((c) => { if (c.type === 'tolerance' && v > 1) c.height = v; }))}
                     </>
@@ -1589,7 +1604,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   <>
                     <div className="prop-row">
                       <label>{tr("Text")}</label>
-                      <input type="text" value={single.text} onChange={(e) => updateSingle((c) => { if (c.type === 'arctext') c.text = e.target.value; })} />
+                      <DraftTextField key={`${single.id}:arctext`} disabled={singleLocked} value={single.text} onCommit={(v) => updateSingle((c) => { if (c.type === 'arctext') c.text = v; })} />
                     </div>
                     <div className="prop-row">
                       <label>{tr("Side")}</label>
