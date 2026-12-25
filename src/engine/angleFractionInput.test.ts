@@ -225,3 +225,40 @@ describe('<45 typed as an angle lock in LINE', () => {
     expect(r.doc.entities).toHaveLength(0);
   });
 });
+
+describe('LENGTHEN Percent vs Delta/Total fractions', () => {
+  it.each(['in', 'ft', 'mm'] as const)('Percent reads 100-1/2 as 99.5 in %s (never 100.5)', (units) => {
+    const doc = createBlankDocument('Drawing1', units);
+    const line = { ...makeBaseProps(doc), id: 'l1', type: 'line' as const, p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } };
+    doc.entities = [line];
+
+    let st = startCommand('LENGTHEN', doc, new Set()).nextState!;
+    expect(isAngleInputStep(st)).toBe(false);
+    st = handleCommandInput(st, 'P', doc, null, 2).nextState!;
+    expect(isAngleInputStep(st)).toBe(true);
+    const entered = handleCommandInput(st, '100-1/2', doc, null, 2);
+    expect(entered.nextState?.mode).toBe('percent');
+    expect(entered.nextState?.numbers?.[0]).toBeCloseTo(99.5, 9);
+    expect(entered.logs).toContain('100-1/2 was calculated as 100 minus 1/2 = 99.5. For 100 and 1/2, type 100+1/2.');
+
+    const clicked = handleCommandPoint(entered.nextState!, { x: 98, y: 0 }, doc, 5);
+    expect(clicked.docPatch).toBeDefined();
+    const after = clicked.docPatch!(doc).entities[0] as { p1: { x: number; y: number }; p2: { x: number; y: number } };
+    expect(Math.hypot(after.p2.x - after.p1.x, after.p2.y - after.p1.y)).toBeCloseTo(99.5, 9);
+  });
+
+  it.each(['in', 'ft'] as const)('Delta and Total remain unit-aware lengths (6-3/4 = 6.75) in %s', (units) => {
+    const doc = createBlankDocument('Drawing1', units);
+    const base = startCommand('LENGTHEN', doc, new Set()).nextState!;
+
+    const stDe = handleCommandInput(base, 'DE', doc, null, 2).nextState!;
+    expect(isAngleInputStep(stDe)).toBe(false);
+    const rDe = handleCommandInput(stDe, '6-3/4', doc, null, 2);
+    expect(rDe.nextState?.numbers?.[0]).toBeCloseTo(6.75, 9);
+
+    const stTot = handleCommandInput(base, 'T', doc, null, 2).nextState!;
+    expect(isAngleInputStep(stTot)).toBe(false);
+    const rTot = handleCommandInput(stTot, '6-3/4', doc, null, 2);
+    expect(rTot.nextState?.numbers?.[0]).toBeCloseTo(6.75, 9);
+  });
+});

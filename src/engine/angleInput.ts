@@ -26,6 +26,10 @@ export function isAngleInputStep(state: ActiveCommandState | null | undefined): 
       return state.mode === 'A_WAIT';
     case 'PLACEBLOCK':
       return state.mode === 'ROTATE_INPUT';
+    case 'LENGTHEN':
+      // Percentage is a plain number (not an imperial length): 100-1/2 is 99.5 in inches/feet too.
+      // Delta and Total remain length steps.
+      return state.mode === 'WAIT_PERCENT';
     case ENGRAVE_PLACE_COMMAND:
       return true;
     default:
