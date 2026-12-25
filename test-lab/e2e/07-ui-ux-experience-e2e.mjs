@@ -1748,6 +1748,8 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await open();
         await page.getByTestId('feedback-description').fill('Mocked send while asking.');
         await page.getByRole('button', { name: /^Send (Bug Report|Feature Request)$/ }).click();
+        // No email typed: "Add your email?" comes first (7.32); this case sends anonymously on purpose.
+        await page.getByTestId('feedback-email-send-anyway').click();
         await page.keyboard.press('Escape');
         await backdropClick();
         await page.locator('.modal-card .modal-header button[aria-label="Close"]').click();
@@ -1782,6 +1784,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await page.keyboard.press('Escape');
         await confirm.waitFor({ state: 'detached', timeout: 2000 });
         await layer.getByRole('button', { name: /^Send (Bug Report|Feature Request)$/ }).click();
+        await layer.getByTestId('feedback-email-send-anyway').click();
         await page.keyboard.press('Escape');
         assert((await confirm.count()) === 0 && (await layer.count()) === 1, 'While sending, Esc must neither ask nor close the in-tool layer');
         await layer.getByTestId('feedback-success').waitFor({ timeout: 5000 });
@@ -2895,6 +2898,271 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       } finally {
         await context.close();
       }
+    });
+
+    // 7.34 Send without an email first asks "Add your email?" (FeedbackDialog only): alertdialog over the inert form like
+    // "Discard your feedback?", "Add email" focused, Tab stays inside, Esc/backdrop go back with nothing lost, "Add email"
+    // puts the cursor in the field, "Send without email" sends anonymously, an invalid email is sent and rejected as
+    // before. Fits 1280x720 & 900x700, AA contrast Dark/Light, EN/DA, and the in-tool layer. Nothing leaves the machine.
+    await runner.test('7.34 Feedback without email asks "Add your email?": alertdialog, focus, Tab trap, Esc & backdrop keep the text, Add email focuses the field, Send without email, invalid email as before, fit 1280x720 & 900x700, AA contrast, EN/DA, in-tool', async () => {
+      const notes = [];
+      const TEXT = {
+        en: { title: 'Add your email?', add: 'Add email', send: 'Send without email', text: /^Include your email so we can contact you/, invalid: 'Check the email address, or leave the field empty.', sent: /^Your bug report \(\d+ items packaged\) has been sent\.$/ },
+        da: { title: 'Vil du tilføje din e-mail?', add: 'Tilføj e-mail', send: 'Send uden e-mail', text: /^Husk din e-mail, så vi kan kontakte dig/, invalid: 'Tjek e-mailadressen, eller lad feltet stå tomt.', sent: /^Din fejlrapport \(\d+ elementer pakket\) er sendt\.$/ },
+      };
+      for (const lang of ['en', 'da']) {
+        const { context, page, guards } = await openUiPage(browser, srv.baseUrl, { width: 1280, height: 720 });
+        const sent = [];
+        try {
+          if (lang === 'da') {
+            await page.evaluate(() => localStorage.setItem('desk2d_ui_language_v1', 'da'));
+            await page.reload({ waitUntil: 'load' });
+            await waitForDesk2dReady(page, { requireTestHooks: true });
+          }
+          // Local receiver only: the real server's answers (200, or 400 for an invalid contact email).
+          await page.route('**/api/feedback**', async (route) => {
+            const body = route.request().postDataBuffer()?.toString('utf8') ?? '';
+            sent.push(body);
+            const email = /name="contactEmail"\r\n\r\n([^\r]*)/.exec(body)?.[1];
+            if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+              return route.fulfill({ status: 400, contentType: 'application/json', body: '{"ok":false,"error":"Contact email does not look valid."}' });
+            }
+            await new Promise((r) => setTimeout(r, 300));
+            return route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true,"id":"TEST-0032","delivered":["test"]}' });
+          });
+          const t = TEXT[lang];
+          const question = page.getByTestId('feedback-email-question');
+          const sendBtn = page.getByTestId('feedback-submit');
+          const desc = page.getByTestId('feedback-description');
+          const emailField = page.locator('.modal-card input[inputmode="email"]');
+          const closed = () => page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+          const active = () => page.evaluate(() => document.activeElement?.getAttribute('data-testid') || document.activeElement?.tagName);
+          const insideQuestion = () => page.evaluate(() => Boolean(document.querySelector('[data-testid="feedback-email-question"]')?.contains(document.activeElement)));
+          // Focus moves one animation frame after a question closes: wait for it instead of reading it at once.
+          const waitFocus = (fn, arg, msg) => page.waitForFunction(fn, arg, { timeout: 2000 })
+            .catch(async () => { throw new Error(`${msg}, got ${await active()}`); });
+          const testIdFocused = (id) => document.activeElement?.getAttribute('data-testid') === id;
+          const bannerInView = () => page.evaluate(() => {
+            const b = document.querySelector('[data-testid="feedback-error"]');
+            const r = b?.getBoundingClientRect();
+            const top = r ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;
+            return Boolean(r && r.height > 0 && r.top >= 0 && r.bottom <= innerHeight && top && b.contains(top));
+          });
+          const open = async (text) => {
+            await page.getByTestId('ribbon-feedback').click();
+            await desc.waitFor({ timeout: 3000 });
+            await desc.fill(text);
+          };
+          const ask = async () => {
+            await sendBtn.click();
+            await question.waitFor({ timeout: 2000 });
+          };
+          const discard = async () => {
+            await page.keyboard.press('Escape');
+            await page.getByTestId('feedback-discard-confirm').waitFor({ timeout: 2000 });
+            await page.getByTestId('feedback-discard-yes').click();
+            await closed();
+          };
+
+          const sizes = lang === 'en' ? [[1280, 720], [900, 700]] : [[1280, 720]];
+          const themes = lang === 'en' ? ['dark', 'light'] : ['dark'];
+          for (const [width, height] of sizes) {
+            await page.setViewportSize({ width, height });
+            for (const theme of themes) {
+              const label = `${lang} ${width}x${height} ${theme}`;
+              const typed = `Synthetic report ${label}: hatch preview flickers.`;
+              await open(typed);
+              await ask();
+              const st = await page.evaluate(() => {
+                const c = document.querySelector('[data-testid="feedback-email-question"]');
+                const card = document.querySelector('.modal-card');
+                const r = c.getBoundingClientRect();
+                const btns = [...c.querySelectorAll('button')].map((b) => {
+                  const br = b.getBoundingClientRect();
+                  return { text: b.textContent, inside: br.left >= r.left - 1 && br.right <= r.right + 1 && br.top >= r.top - 1 && br.bottom <= r.bottom + 1, h: br.height, clipped: b.scrollWidth > b.clientWidth + 1 };
+                });
+                const top = document.elementFromPoint(r.left + r.width / 2, r.top + 8);
+                return {
+                  role: c.getAttribute('role'),
+                  modal: c.getAttribute('aria-modal'),
+                  title: document.getElementById(c.getAttribute('aria-labelledby') || '')?.textContent,
+                  text: document.getElementById(c.getAttribute('aria-describedby') || '')?.textContent,
+                  focus: document.activeElement?.getAttribute('data-testid'),
+                  formInert: Boolean(card.querySelector('form')?.inert) && Boolean(card.querySelector('.modal-header')?.inert),
+                  fits: r.top >= -1 && r.left >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1 && r.width > 200,
+                  onTop: Boolean(top && c.contains(top)),
+                  btns,
+                };
+              });
+              assert(st.role === 'alertdialog' && st.modal === 'true', `${label}: question ARIA ${JSON.stringify(st)}`);
+              assert(st.title === t.title && t.text.test(st.text || ''), `${label}: question text "${st.title}" / "${st.text}"`);
+              assert(st.focus === 'feedback-email-add', `${label}: "${t.add}" must be focused, got ${st.focus}`);
+              assert(st.formInert, `${label}: the form and header behind the question must be inert`);
+              assert(st.fits && st.onTop, `${label}: question must sit on top and fit the window ${JSON.stringify(st)}`);
+              assert(st.btns.length === 2 && st.btns.every((b) => b.inside && !b.clipped && b.h >= 24), `${label}: buttons clipped ${JSON.stringify(st.btns)}`);
+              assert(st.btns.map((b) => b.text).join('|') === `${t.send}|${t.add}`, `${label}: button labels ${JSON.stringify(st.btns.map((b) => b.text))}`);
+              const contrast = await auditModalContrast(page, theme, [
+                { name: 'email_q_title', sel: '[data-testid="feedback-email-question"] h4', min: 4.5 },
+                { name: 'email_q_text', sel: '[data-testid="feedback-email-question"] p', min: 4.5 },
+                { name: 'email_q_add', sel: '[data-testid="feedback-email-add"]', min: 4.5 },
+                { name: 'email_q_send', sel: '[data-testid="feedback-email-send-anyway"]', min: 4.5 },
+              ]);
+              assert(contrast.failures.length === 0, `${label}: contrast ${contrast.failures.join('; ')}`);
+              // Tab / Shift+Tab never leave the question; a click on its text keeps focus on its buttons.
+              for (const key of ['Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
+                await page.keyboard.press(key);
+                assert(await insideQuestion(), `${label}: ${key} left the "${t.title}" question`);
+              }
+              await page.locator('#feedback-email-question-desc').click();
+              for (const key of ['Shift+Tab', 'Shift+Tab', 'Tab']) {
+                await page.keyboard.press(key);
+                assert(await insideQuestion(), `${label}: ${key} after clicking the question text left the question`);
+              }
+              // Esc goes back to the form: still open, text intact, focus back on Send, nothing sent.
+              await page.keyboard.press('Escape');
+              await question.waitFor({ state: 'detached', timeout: 2000 });
+              await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'feedback-submit', null, { timeout: 2000 })
+                .catch(async () => { throw new Error(`${label}: Esc must return focus to Send, got ${await active()}`); });
+              assert((await page.locator('.modal-card').count()) === 1 && (await desc.inputValue()) === typed, `${label}: Esc lost the dialog or the text`);
+              assert(sent.length === 0, `${label}: Esc on the question must send nothing`);
+              await discard();
+              if (lang === 'en') await page.getByTitle('Toggle Dark/Light Canvas Theme').click();
+              notes.push(label);
+            }
+          }
+          await page.setViewportSize({ width: 1280, height: 720 });
+
+          // Backdrop click on the question = back to the form (like Esc); the dialog stays open.
+          await open('Backdrop keeps my text.');
+          await ask();
+          await page.mouse.click(8, 360);
+          await question.waitFor({ state: 'detached', timeout: 2000 });
+          assert((await page.locator('.modal-card').count()) === 1 && (await desc.inputValue()) === 'Backdrop keeps my text.', 'Backdrop click on the question closed the dialog or lost the text');
+          await waitFocus(testIdFocused, 'feedback-submit', 'Backdrop click on the question must return focus to Send (never behind the dialog)');
+
+          // Closing a question moves focus to its target at once, never via <body> or the card (User Test R3 and R4):
+          // click "Add email", press Esc, and read focus right after React has rendered, before the next animation frame.
+          for (const how of ['add', 'esc']) {
+            await ask();
+            const at = await page.evaluate(async (h) => {
+              if (h === 'add') document.querySelector('[data-testid="feedback-email-add"]').click();
+              else document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+              await new Promise((r) => setTimeout(r, 0));
+              const a = document.activeElement;
+              return a?.matches?.('input[inputmode="email"]') ? 'email' : a?.getAttribute?.('data-testid') || a?.tagName || 'none';
+            }, how);
+            const want = how === 'add' ? 'email' : 'feedback-submit';
+            assert(at === want, `${how}: right after the question closed focus was on ${at}, not ${want}`);
+            await question.waitFor({ state: 'detached', timeout: 2000 });
+            await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+          }
+          await emailField.fill('');
+          // "Add email" closes the question and puts the cursor in the email field; then Send goes straight through.
+          await ask();
+          await page.getByTestId('feedback-email-add').click();
+          await question.waitFor({ state: 'detached', timeout: 2000 });
+          await page.waitForFunction(() => document.activeElement?.matches?.('input[inputmode="email"]'), null, { timeout: 2000 })
+            .catch(async () => { throw new Error(`"${t.add}" must focus the email field, got ${await active()}`); });
+          assert((await desc.inputValue()) === 'Backdrop keeps my text.', `"${t.add}" lost the text`);
+          await page.keyboard.type('reply@example.com');
+          await sendBtn.click();
+          await page.getByTestId('feedback-success').waitFor({ timeout: 5000 });
+          assert(sent.length === 1 && /name="contactEmail"\r\n\r\nreply@example\.com/.test(sent[0]), 'Report with the added email must carry it');
+          await page.keyboard.press('Escape');
+          await closed();
+
+          // An invalid email is not "empty": no question, it is sent and the server's answer is shown as before, now in
+          // view above the buttons with the cursor in the email field (User Test R1 #1, #2); Tab stays in the dialog.
+          for (const [w, h] of [[1280, 720], [900, 700]]) {
+            await page.setViewportSize({ width: w, height: h });
+            const before = sent.length;
+            await open(`Invalid email is handled as before ${w}.`);
+            await emailField.fill('not-an-email');
+            await sendBtn.click();
+            await page.getByTestId('feedback-error').waitFor({ timeout: 4000 });
+            assert((await question.count()) === 0, 'An invalid email must not trigger the "no email" question');
+            const shown = await page.getByTestId('feedback-error').innerText();
+            assert(shown === t.invalid, `Rejected email message must be in the app language: "${shown}"`);
+            assert(sent.length === before + 1, `Invalid email: expected one more request, got ${sent.length - before}`);
+            assert(await bannerInView(), `${w}x${h}: the rejected email message must be visible without scrolling`);
+            await waitFocus(() => document.activeElement?.matches?.('input[inputmode="email"]'), null, `${w}x${h}: after the rejected email the cursor must be in the email field`);
+            assert((await emailField.getAttribute('aria-invalid')) === 'true', 'The rejected email field must be marked invalid');
+            for (let i = 0; i < 6; i++) {
+              await page.keyboard.press('Tab');
+              assert(await page.evaluate(() => Boolean(document.querySelector('.modal-card')?.contains(document.activeElement))), `${w}x${h}: Tab after a failed send left the dialog`);
+            }
+            await discard();
+            // Empty description: the hint is visible and the cursor goes to the description box; nothing is sent.
+            await page.getByTestId('ribbon-feedback').click();
+            await desc.waitFor({ timeout: 3000 });
+            await page.keyboard.press('Tab');
+            await sendBtn.click();
+            await page.getByTestId('feedback-error').waitFor({ timeout: 2000 });
+            assert(await bannerInView(), `${w}x${h}: the empty-description hint must be visible without scrolling`);
+            await waitFocus(testIdFocused, 'feedback-description', `${w}x${h}: empty description must put the cursor in the description box`);
+            assert((await question.count()) === 0 && sent.length === before + 1, 'Empty description must neither ask nor send');
+            await page.keyboard.press('Escape');
+            await closed();
+          }
+          await page.setViewportSize({ width: 1280, height: 720 });
+
+          // "Send without email" sends anonymously as before; focus ends on the success screen's Back button.
+          await open('Anonymous report on purpose.');
+          await ask();
+          await page.getByTestId('feedback-email-send-anyway').click();
+          await page.getByTestId('feedback-success').waitFor({ timeout: 5000 });
+          await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'feedback-success-back', null, { timeout: 2000 })
+            .catch(async () => { throw new Error(`After "${t.send}" focus must end on Back, got ${await active()}`); });
+          const summary = await page.getByTestId('feedback-success-summary').innerText();
+          assert(t.sent.test(summary), `${lang}: thank-you line "${summary}" (User Test R1 #4)`);
+          assert(sent.length === 4 && !/name="contactEmail"/.test(sent[3]) && /Anonymous report on purpose\./.test(sent[3]), `"${t.send}" must send once, without contactEmail`);
+          await page.keyboard.press('Escape');
+          await closed();
+
+          // In-tool layer (Nesting Studio): Esc on the question goes back to the form, not to the tool.
+          if (lang === 'en') {
+            await submitCli(page, 'NEST');
+            await page.getByTestId('nest-apply-btn').waitFor({ timeout: 4000 });
+            await page.getByTestId('ctx-feedback-btn').click();
+            const layer = page.getByTestId('ctx-feedback-overlay');
+            await layer.getByTestId('feedback-description').fill('In-tool report without email.');
+            await layer.getByTestId('feedback-submit').click();
+            await layer.getByTestId('feedback-email-question').waitFor({ timeout: 2000 });
+            await waitFocus(testIdFocused, 'feedback-email-add', 'In-tool: "Add email" must be focused');
+            for (const key of ['Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
+              await page.keyboard.press(key);
+              assert(await insideQuestion(), `In-tool: ${key} left the question`);
+            }
+            await page.keyboard.press('Escape');
+            await layer.getByTestId('feedback-email-question').waitFor({ state: 'detached', timeout: 2000 });
+            assert((await layer.count()) === 1 && (await layer.getByTestId('feedback-description').inputValue()) === 'In-tool report without email.', 'In-tool: Esc on the question must keep the layer and text');
+            await waitFocus(testIdFocused, 'feedback-submit', 'In-tool: Esc must return focus to Send');
+            // "Add email" puts the cursor in the field at once: keys typed straight after the click land there (User Test R4).
+            await layer.getByTestId('feedback-submit').click();
+            await layer.getByTestId('feedback-email-add').click();
+            await page.keyboard.type('fast@example.com');
+            const inToolEmail = layer.locator('input[inputmode="email"]');
+            assert((await inToolEmail.inputValue()) === 'fast@example.com', `In-tool: "Add email" must focus the email field at once; it got "${await inToolEmail.inputValue()}"`);
+            await inToolEmail.fill('');
+            await layer.getByTestId('feedback-submit').click();
+            await layer.getByTestId('feedback-email-send-anyway').click();
+            await layer.getByTestId('feedback-success').waitFor({ timeout: 5000 });
+            assert(await page.evaluate(testIdFocused, 'feedback-success-back'), `In-tool: the thank-you must focus "Back to …" at once, got ${await active()}`);
+            assert(sent.length === 5 && !/name="contactEmail"/.test(sent[4]), 'In-tool: Send without email must send once without contactEmail');
+            await page.keyboard.press('Enter');
+            await layer.waitFor({ state: 'detached', timeout: 3000 });
+            assert((await page.getByTestId('nest-apply-btn').count()) === 1, 'Nesting Studio must stay open');
+            await page.keyboard.press('Escape');
+            await closed();
+            notes.push('in-tool');
+          }
+          await page.unroute('**/api/feedback**');
+          assert(guards.telemetry.pageErrors.length === 0, `${lang}: page errors ${guards.telemetry.pageErrors.join(' | ')}`);
+        } finally {
+          await context.close();
+        }
+      }
+      return notes.join(', ');
     });
   } finally {
     await browser.close();

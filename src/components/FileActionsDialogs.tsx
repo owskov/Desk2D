@@ -1,12 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppLanguage,
+  BLANK_DRAWING_TEMPLATES,
   DefaultDrawingFormat,
+  DrawingTemplateId,
   mixedMonochromeText,
   nothingToPrintInDrawingsText,
   openLayersLabel,
   PAPER_SIZES_MM,
   PaperSizeName,
+  SAMPLE_DRAWING_TEMPLATES,
   sheetsPrintNothingText,
   untouchedSheetsLeftOutText,
 } from '@core/index';
@@ -40,6 +43,8 @@ export interface FileTabSummary {
 
 export interface FileMenuActions {
   onNewBlank: () => void;
+  onNewFromTemplate?: (id: DrawingTemplateId) => void;
+  onOpenTemplateFile?: () => void;
   onOpenFiles: () => void;
   onRestoreAutosave?: () => void;
   onDrawingVersions?: () => void;
@@ -112,8 +117,13 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
 }) => {
   const { tr } = useUiI18n();
   const menuRef = useRef<HTMLDivElement>(null);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
   const da = uiLang === 'da';
   const canPickFolder = useMemo(() => supportsSaveToDirectoryPicker(), []);
+
+  useEffect(() => {
+    if (!open) setTemplatesOpen(false);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -168,10 +178,64 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
         <span className="file-menu-item-label">{tr("New Blank Drawing")}</span>
         <span className="file-menu-shortcut">Ctrl+N</span>
       </button>
+      {actions.onNewFromTemplate && (
+        <>
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="file-menu-new-from-template"
+            aria-expanded={templatesOpen}
+            onClick={() => setTemplatesOpen((prev) => !prev)}
+          >
+            <span className="file-menu-item-label">{tr("New from Template")}</span>
+            <span className="file-menu-shortcut" aria-hidden="true">{templatesOpen ? '▾' : '▸'}</span>
+          </button>
+          {templatesOpen && (
+            <div className="file-menu-submenu" data-testid="file-menu-templates-list" role="group" aria-label={tr("New from Template")}>
+              <div className="file-menu-section-label">{tr("Blank Templates")}</div>
+              {BLANK_DRAWING_TEMPLATES.map((tpl) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  role="menuitem"
+                  data-testid={`file-menu-template-${tpl.id}`}
+                  onClick={run(() => actions.onNewFromTemplate?.(tpl.id))}
+                >
+                  <span className="file-menu-item-label">{tr(tpl.label)}</span>
+                </button>
+              ))}
+              <div className="file-menu-section-label">{tr("Sample Drawings")}</div>
+              {SAMPLE_DRAWING_TEMPLATES.map((tpl) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  role="menuitem"
+                  data-testid={`file-menu-template-${tpl.id}`}
+                  onClick={run(() => actions.onNewFromTemplate?.(tpl.id))}
+                >
+                  <span className="file-menu-item-label">{tr(tpl.label)}</span>
+                </button>
+              ))}
+              {actions.onOpenTemplateFile && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="file-menu-template-open-file"
+                  className="file-menu-submenu-action"
+                  onClick={run(actions.onOpenTemplateFile)}
+                >
+                  <span className="file-menu-item-label">{tr("Open Template File (.dwt / .f2dt)…")}</span>
+                </button>
+              )}
+            </div>
+          )}
+        </>
+      )}
       <button type="button" role="menuitem" data-testid="file-menu-open" data-help-cmd="OPEN" onClick={run(actions.onOpenFiles)}>
         <span className="file-menu-item-label">{tr("Open Files… (Multi-select)")}</span>
         <span className="file-menu-shortcut">Ctrl+O</span>
       </button>
+      {/* Recent drawings will slot cleanly here under Open Files in a follow-up task. */}
       {actions.onDrawingVersions && (
         <button type="button" role="menuitem" data-testid="file-menu-versions" data-help-cmd="VERSIONS" onClick={run(actions.onDrawingVersions)}>
           <span className="file-menu-item-label">{tr("Restore previous version…")}</span>
@@ -320,6 +384,120 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
       >
         <span className="file-menu-item-label">{trFmt("Close All Tabs ({v0})", { v0: tabCount }, uiLang)}</span>
         <span className="file-menu-shortcut">{da ? 'LUK ALLE' : 'CLOSEALL'}</span>
+      </button>
+    </div>
+  );
+};
+
+/* ---------- NEW FROM TEMPLATE MENU (NEXT TO + TAB BUTTON) ---------- */
+
+export interface NewTemplateMenuProps {
+  open: boolean;
+  anchorRect: DOMRect | null;
+  position: { x: number; y: number } | null;
+  uiLang?: AppLanguage;
+  onClose: () => void;
+  onSelectTemplate: (id: DrawingTemplateId) => void;
+  onOpenTemplateFile: () => void;
+}
+
+export const NewTemplateMenu: React.FC<NewTemplateMenuProps> = ({
+  open,
+  anchorRect,
+  position,
+  onClose,
+  onSelectTemplate,
+  onOpenTemplateFile,
+}) => {
+  const { tr } = useUiI18n();
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (menuRef.current?.contains(target)) return;
+      if (target?.closest('[data-testid="tabs-new-template-menu"]')) return;
+      onClose();
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
+      if (e.key === 'F1') onClose();
+    };
+    const onResize = () => onClose();
+    window.addEventListener('mousedown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+  const menuWidth = 276;
+  const pos = position
+    ? {
+        left: Math.max(8, Math.min(position.x, vw - menuWidth - 8)),
+        top: Math.max(8, Math.min(position.y, vh - 300)),
+      }
+    : clampMenuPos(anchorRect, menuWidth, 320, false);
+
+  const run = (fn: () => void) => () => {
+    onClose();
+    fn();
+  };
+
+  return (
+    <div
+      ref={menuRef}
+      className="cad-file-menu cad-template-menu"
+      data-testid="new-template-menu"
+      role="menu"
+      aria-label={tr("New from Template")}
+      style={{ top: pos.top, left: pos.left, width: menuWidth }}
+    >
+      <div className="file-menu-section-label">{tr("Blank Templates")}</div>
+      {BLANK_DRAWING_TEMPLATES.map((tpl) => (
+        <button
+          key={tpl.id}
+          type="button"
+          role="menuitem"
+          data-testid={`new-template-${tpl.id}`}
+          onClick={run(() => onSelectTemplate(tpl.id))}
+        >
+          <span className="file-menu-item-label">{tr(tpl.label)}</span>
+        </button>
+      ))}
+      <div className="ctx-sep" />
+      <div className="file-menu-section-label">{tr("Sample Drawings")}</div>
+      {SAMPLE_DRAWING_TEMPLATES.map((tpl) => (
+        <button
+          key={tpl.id}
+          type="button"
+          role="menuitem"
+          data-testid={`new-template-${tpl.id}`}
+          onClick={run(() => onSelectTemplate(tpl.id))}
+        >
+          <span className="file-menu-item-label">{tr(tpl.label)}</span>
+        </button>
+      ))}
+      <div className="ctx-sep" />
+      <button
+        type="button"
+        role="menuitem"
+        data-testid="new-template-open-file"
+        onClick={run(onOpenTemplateFile)}
+      >
+        <span className="file-menu-item-label">{tr("Open Template File (.dwt / .f2dt)…")}</span>
       </button>
     </div>
   );

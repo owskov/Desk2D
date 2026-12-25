@@ -13,6 +13,7 @@ export * from './modifyOps';
 export * from './findReplace';
 export * from './commands';
 export * from './samples';
+export * from './drawingTemplates';
 export * from './analysisOps';
 export * from './compareOrder';
 export * from './blockTally';
