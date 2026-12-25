@@ -156,6 +156,8 @@ interface GroupWriteState {
   written: Map<string, Array<{ id: string; handle: string }>>;
   /** BLOCK_RECORD handles of model space and the sheets: only their objects can be in a group. */
   spaces: Set<string>;
+  /** Active top-level object being written in one of `spaces`: every DXF record it expands into joins its group. */
+  active?: { groupId?: string; memberId: string };
 }
 
 
@@ -255,14 +257,28 @@ class DxfBuilder {
     }
   }
 
+  /** Scope the active top-level entity's group so every DXF record it expands into joins that group. */
+  beginEntityGroup(e: CadEntity, owner: string): boolean {
+    const groups = this.handleSeq.groups;
+    if (!groups?.spaces.has(owner)) return false;
+    groups.active = { groupId: e.groupId, memberId: e.id };
+    return true;
+  }
+
+  endEntityGroup(): void {
+    if (this.handleSeq.groups) this.handleSeq.groups.active = undefined;
+  }
+
   /** The GROUP handle of a top-level object of model space or a sheet, which then counts as written to it. */
   groupReactor(e: CadEntity, owner: string, handle: string): string | undefined {
     const groups = this.handleSeq.groups;
-    const gh = e.groupId && groups?.spaces.has(owner) ? groups.handle.get(e.groupId) : undefined;
+    if (!groups?.spaces.has(owner)) return;
+    const groupId = groups.active ? groups.active.groupId : e.groupId;
+    const gh = groupId ? groups.handle.get(groupId) : undefined;
     if (!gh) return;
-    const list = groups!.written.get(e.groupId!) ?? [];
-    list.push({ id: e.id, handle });
-    groups!.written.set(e.groupId!, list);
+    const list = groups.written.get(groupId!) ?? [];
+    list.push({ id: groups.active ? groups.active.memberId : e.id, handle });
+    groups.written.set(groupId!, list);
     return gh;
   }
 
@@ -1264,6 +1280,8 @@ function* writeEntity(
   depth = 0,
 ): Generator<void> {
   if (depth > 8) return;
+  const scopedGroup = depth === 0 && b.beginEntityGroup(e, ownerHandle);
+  try {
   const isClipped = activeClips.length > 0;
   switch (e.type) {
     case 'line':
@@ -2317,6 +2335,9 @@ function* writeEntity(
       // underlag-i-dxf-01: a PDF underlay is a reference, never loose lines among the user's own. Desk2D keeps no PDF
       // file to point a PDFUNDERLAY at, so the DXF leaves it out; inspectDxfExport names it before the save.
       break;
+  }
+  } finally {
+    if (scopedGroup) b.endEntityGroup();
   }
 }
 
@@ -3580,8 +3601,9 @@ export function dxfLosses(doc: CadDocument): { xrefs: number; constraints: numbe
 }
 
 /** Keep the decision to warn independent of the translated wording. */
-export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en') {
+export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en', version?: DxfExportVersion) {
   const notes: string[] = [];
+  const info: string[] = [];
   // Large drawings need just one scan and a bounded set of kinds, not a second flat entity list.
   const kinds = new Set<CadEntity['type']>();
   let loaded = 0, unloaded = 0;
@@ -3608,7 +3630,23 @@ export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en') {
   if (kinds.has('mline')) notes.push('MLINEs exported as parallel lines');
   if (wallOpenings) notes.push('MLINE wall openings kept as fixed geometry');
   if (kinds.has('wipeout')) notes.push('WIPEOUTs exported as boundary polylines');
-  if (kinds.has('gradient') || kinds.has('region')) notes.push('gradients/regions exported as solid hatch + outline');
+  // GRADIENT and REGION round-trip intact in Desk2D via DESK2D XDATA; only other programs see a simpler fill.
+  const effectiveVersion: DxfExportVersion = version ?? (
+    Object.keys(sanitizeCustomProperties(doc.customProperties)).length > 0 ||
+    (doc.settings.linetypeUnits === 'drawing' &&
+      doc.settings.linetypeModelScale !== undefined &&
+      Number.isFinite(doc.settings.linetypeModelScale) &&
+      doc.settings.linetypeModelScale > 0 &&
+      Math.abs(doc.settings.linetypeModelScale - 1) > 1e-9)
+      ? 'AC1024'
+      : 'AC1015'
+  );
+  if (kinds.has('gradient') && effectiveVersion === 'AC1015') {
+    info.push('Gradients are kept in Desk2D; other programs show a solid fill');
+  }
+  if (kinds.has('region')) {
+    info.push('Regions are kept in Desk2D; other programs show a solid fill and outline');
+  }
   if (kinds.has('arctext')) notes.push('ARCTEXT exploded to per-glyph TEXT');
   if (multilineAttributes) notes.push(trBi('Multi-line attribute values saved on one line', 'Attributværdier med flere linjer er gemt på én linje', lang));
   for (const issue of titleFieldIssues(doc)) notes.push(describeTitleFieldIssue(issue, lang));
@@ -3653,5 +3691,5 @@ export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en') {
   const arrayNotice = losses.filter(Boolean).join(' ') || undefined;
   // The log wraps each list in a sentence. Keep the dialog's final period out of that list.
   for (const text of losses) if (text) notes.push(text.replace(/[.。]$/, ''));
-  return { notes, arrayNotice };
+  return { notes, info, arrayNotice };
 }
