@@ -10515,7 +10515,9 @@
   "Drawing CTB ({count})": "CTB van tekening ({count})",
   "Drawing STB ({count})": "STB van tekening ({count})",
   "1:1 tiled print would need {cols} × {rows} = {total} {paper} sheets (maximum is {max}). Choose a scale that fits on 1 sheet.": "1:1-tegelafdruk zou {cols} × {rows} = {total} {paper}-vellen vereisen (maximum is {max}). Kies een schaal die op 1 vel past.",
-  "1:1 tiled print needs {cols} × {rows} = {total} {paper} sheets. Did you mean to fit this on 1 sheet instead?": "1:1-tegelafdruk vereist {cols} × {rows} = {total} {paper}-vellen. Wilt u dit liever op 1 vel laten passen?",
+  "1:1 tiled print needs {cols} × {rows} = {total} {paper} sheets. Did you mean to fit this on 1 sheet instead?": "1:1-tegelafdruk vereist {cols} × {rows} = {total} {paper}-vellen. Wil je dit liever op 1 vel laten passen?",
   "Fit on 1 sheet (1:{scale})": "Passend op 1 vel (1:{scale})",
-  "Return to 1 sheet": "Terug naar 1 vel"
+  "Return to 1 sheet": "Terug naar 1 vel",
+  "Plotted Vector PDF {file} ({paper} portrait, {scale}).": "Vector-PDF geplot: {file} ({paper} staand, {scale}).",
+  "Plotted Vector PDF {file} ({paper} landscape, {scale}).": "Vector-PDF geplot: {file} ({paper} liggend, {scale})."
 }

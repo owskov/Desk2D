@@ -10584,5 +10584,7 @@
   "1:1 tiled print would need {cols} × {rows} = {total} {paper} sheets (maximum is {max}). Choose a scale that fits on 1 sheet.": "1:1 parçalı yazdırma {cols} × {rows} = {total} adet {paper} sayfa gerektirir (sınır {max}). 1 sayfaya sığan bir ölçek seçin.",
   "1:1 tiled print needs {cols} × {rows} = {total} {paper} sheets. Did you mean to fit this on 1 sheet instead?": "1:1 parçalı yazdırma {cols} × {rows} = {total} adet {paper} sayfa gerektiriyor. Bunun yerine 1 sayfaya sığdırmak mı istediniz?",
   "Fit on 1 sheet (1:{scale})": "1 sayfaya sığdır (1:{scale})",
-  "Return to 1 sheet": "1 sayfaya dön"
+  "Return to 1 sheet": "1 sayfaya dön",
+  "Plotted Vector PDF {file} ({paper} portrait, {scale}).": "Vektör PDF yazdırıldı: {file} ({paper} dikey, {scale}).",
+  "Plotted Vector PDF {file} ({paper} landscape, {scale}).": "Vektör PDF yazdırıldı: {file} ({paper} yatay, {scale})."
 }

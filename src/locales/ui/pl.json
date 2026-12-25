@@ -10517,5 +10517,7 @@
   "1:1 tiled print would need {cols} × {rows} = {total} {paper} sheets (maximum is {max}). Choose a scale that fits on 1 sheet.": "Wydruk kafelkowy 1:1 wymagałby {cols} × {rows} = {total} arkuszy {paper} (maksimum to {max}). Wybierz skalę mieszczącą się na 1 arkuszu.",
   "1:1 tiled print needs {cols} × {rows} = {total} {paper} sheets. Did you mean to fit this on 1 sheet instead?": "Wydruk kafelkowy 1:1 wymaga {cols} × {rows} = {total} arkuszy {paper}. Czy chcesz zamiast tego zmieścić rysunek na 1 arkuszu?",
   "Fit on 1 sheet (1:{scale})": "Zmieść na 1 arkuszu (1:{scale})",
-  "Return to 1 sheet": "Wróć do 1 arkusza"
+  "Return to 1 sheet": "Wróć do 1 arkusza",
+  "Plotted Vector PDF {file} ({paper} portrait, {scale}).": "Wydrukowano wektorowy PDF: {file} ({paper} pionowo, {scale}).",
+  "Plotted Vector PDF {file} ({paper} landscape, {scale}).": "Wydrukowano wektorowy PDF: {file} ({paper} poziomo, {scale})."
 }

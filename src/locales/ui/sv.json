@@ -10517,5 +10517,7 @@
   "1:1 tiled print would need {cols} × {rows} = {total} {paper} sheets (maximum is {max}). Choose a scale that fits on 1 sheet.": "Kakelutskrift i 1:1 skulle kräva {cols} × {rows} = {total} {paper}-ark (maxgränsen är {max}). Välj en skala som ryms på 1 ark.",
   "1:1 tiled print needs {cols} × {rows} = {total} {paper} sheets. Did you mean to fit this on 1 sheet instead?": "Kakelutskrift i 1:1 kräver {cols} × {rows} = {total} {paper}-ark. Menade du att få plats på 1 ark i stället?",
   "Fit on 1 sheet (1:{scale})": "Få plats på 1 ark (1:{scale})",
-  "Return to 1 sheet": "Tillbaka till 1 ark"
+  "Return to 1 sheet": "Tillbaka till 1 ark",
+  "Plotted Vector PDF {file} ({paper} portrait, {scale}).": "Vektor-PDF plottad: {file} ({paper} stående, {scale}).",
+  "Plotted Vector PDF {file} ({paper} landscape, {scale}).": "Vektor-PDF plottad: {file} ({paper} liggande, {scale})."
 }

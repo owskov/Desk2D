@@ -10585,5 +10585,7 @@
   "1:1 tiled print would need {cols} × {rows} = {total} {paper} sheets (maximum is {max}). Choose a scale that fits on 1 sheet.": "1:1 拼贴打印需要 {cols} × {rows} = {total} 张 {paper} 纸（上限为 {max} 张）。请选择适合 1 张纸的比例。",
   "1:1 tiled print needs {cols} × {rows} = {total} {paper} sheets. Did you mean to fit this on 1 sheet instead?": "1:1 拼贴打印需要 {cols} × {rows} = {total} 张 {paper} 纸。您是否希望改为适配到 1 张纸？",
   "Fit on 1 sheet (1:{scale})": "适配到 1 张纸 (1:{scale})",
-  "Return to 1 sheet": "返回 1 张纸"
+  "Return to 1 sheet": "返回 1 张纸",
+  "Plotted Vector PDF {file} ({paper} portrait, {scale}).": "已打印矢量 PDF：{file}（{paper} 纵向，{scale}）。",
+  "Plotted Vector PDF {file} ({paper} landscape, {scale}).": "已打印矢量 PDF：{file}（{paper} 横向，{scale}）。"
 }
