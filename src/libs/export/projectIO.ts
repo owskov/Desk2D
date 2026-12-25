@@ -1308,6 +1308,18 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
     textStyles: Array.isArray(src.textStyles) && src.textStyles.length > 0 ? (src.textStyles as CadDocument['textStyles']) : blank.textStyles,
     currentTextStyle: typeof src.currentTextStyle === 'string' ? src.currentTextStyle : blank.currentTextStyle,
     layerStates: Array.isArray(src.layerStates) ? (src.layerStates as CadDocument['layerStates']) : [],
+    layerIsolation:
+      isPlainObject(src.layerIsolation) &&
+      Array.isArray(src.layerIsolation.layers) &&
+      src.layerIsolation.layers.every(isValidLayerRecord) &&
+      typeof src.layerIsolation.previousCurrentLayer === 'string' &&
+      typeof src.layerIsolation.isolatedCurrentLayer === 'string'
+        ? ({
+            layers: src.layerIsolation.layers as CadDocument['layers'],
+            previousCurrentLayer: src.layerIsolation.previousCurrentLayer,
+            isolatedCurrentLayer: src.layerIsolation.isolatedCurrentLayer,
+          })
+        : undefined,
     groups: isPlainObject(src.groups) ? (src.groups as CadDocument['groups']) : {},
     constraints: Array.isArray(src.constraints) ? (src.constraints as CadDocument['constraints']) : [],
     parameters: Array.isArray(src.parameters) ? (src.parameters as CadDocument['parameters']) : [],

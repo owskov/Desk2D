@@ -387,7 +387,7 @@
       ],
       "steps": [
         "Otwórz Menedżer właściwości warstw (LA lub przycisk Warstwy), aby tworzyć warstwy, ustawiać warstwę bieżącą oraz przypisywać domyślny kolor, rodzaj linii, szerokość linii i widoczność wydruku.",
-        "Używaj przełączników warstw, aby włączać/wyłączać warstwy (☀), zamrażać/odmrażać (❄), blokować/odblokowywać (🔒) lub izolować jedną warstwę (◎ / LAYISO). Przywracaj odizolowane warstwy za pomocą LAYUNISO lub Włącz wszystkie.",
+        "Użyj przełączników warstw, aby włączać/wyłączać warstwy (☀), zamrażać/odmrażać (❄), blokować/odblokowywać (🔒) lub izolować jedną warstwę (◎ / LAYISO). Przywróć izolowane warstwy poleceniem LAYUNISO (lub przyciskiem Przywróć warstwy na pasku stanu) — wcześniej wyłączone warstwy pozostają wyłączone, a poprzednia warstwa aktywna zostaje przywrócona, chyba że użytkownik zmienił ją w międzyczasie.",
         "Pozostawiaj kolor, rodzaj linii i szerokość linii obiektów ustawione na BYLAYER, aby zmiana warstwy spójnie aktualizowała wszystkie jej obiekty.",
         "Przełącz LWT na Pasku stanu, aby podglądać rzeczywiste milimetrowe szerokości linii na ekranie.",
         "Uruchom PURGE, aby usunąć nieużywane warstwy, bloki i style z ciężkich zaimportowanych rysunków.",

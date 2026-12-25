@@ -108,6 +108,8 @@ import {
   getLayer,
   isEntityLocked,
   isEntityVisible,
+  isolateLayerDoc,
+  unisolateLayersDoc,
   joinEntities,
   lengthenEntity,
   LineEntity,
@@ -2080,25 +2082,42 @@ function startCommandInner(
     case 'LAYON':
       return {
         nextState: null,
-        docPatch: (d) => ({ ...d, layers: d.layers.map((l) => ({ ...l, visible: true, frozen: false })) }),
+        docPatch: (d) => ({
+          ...d,
+          layers: d.layers.map((l) => ({ ...l, visible: true, frozen: false })),
+          layerIsolation: undefined,
+        }),
         pushUndo: !doc.activeTraceId,
         logs: ['LAYON: All layers turned On and Thawed.'],
       };
+    case 'LAYUNISO': {
+      const { doc: nextDoc, restoredFromSnapshot } = unisolateLayersDoc(doc);
+      return {
+        nextState: null,
+        docPatch: () => nextDoc,
+        pushUndo: !doc.activeTraceId,
+        logs: [
+          restoredFromSnapshot
+            ? 'LAYUNISO: Restored layers to pre-isolation state (preserving new layers).'
+            : 'LAYUNISO: All layers turned On.',
+        ],
+      };
+    }
     case 'LAYISO':
     case 'LAYOFF':
     case 'LAYLCK':
     case 'LAYULK': {
       // The layer as the table spells it: an object may name it in another letter case ("Walls" for WALLS).
-      // LAYULK takes the selected object on a locked layer (selEntities leaves those out; laast-lag-besked-01).
+      // LAYULK and LAYISO take a selected object on a locked layer too (selEntities leaves those out; laast-lag-besked-01).
       const pickedForLayer =
-        name === 'LAYULK'
+        name === 'LAYULK' || name === 'LAYISO'
           ? splitLocked(doc, selectedIds).locked[0] ?? selEntities[0]
           : selEntities[0];
       const targetLayer = pickedForLayer ? getLayer(doc, pickedForLayer.layer).name : doc.currentLayer;
       if (name === 'LAYISO') {
         return {
           nextState: null,
-          docPatch: (d) => ({ ...d, currentLayer: targetLayer, layers: d.layers.map((l) => ({ ...l, visible: l.name === targetLayer })) }),
+          docPatch: (d) => isolateLayerDoc(d, targetLayer),
           pushUndo: !doc.activeTraceId,
           logs: [`LAYISO: Isolated layer "${targetLayer}".`],
         };

@@ -414,7 +414,7 @@
       ],
       "steps": [
         "Öppna Lagerhanteraren (LA eller knappen Lager) för att skapa lager, ange aktivt lager och tilldela standardfärg, linjetyp, linjetjocklek och plottsynlighet.",
-        "Använd lagerreglagen för att slå lager På/Av (☀), Frysa/Tina (❄), Låsa/Låsa upp (🔒) eller Isolera ett enskilt lager (◎ / LAYISO). Återställ isolerade lager med LAYUNISO eller Alla på.",
+        "Använd lagerknapparna för att slå på/av lager (☀), frysa/tina (❄), låsa/låsa upp (🔒) eller isolera ett enskilt lager (◎ / LAYISO). Återställ isolerade lager med LAYUNISO (eller knappen Återställ lager i statusfältet) — lager som redan var avstängda förblir avstängda och ditt tidigare aktiva lager återställs, om du inte själv har bytt lager under tiden.",
         "Låt objektens färg, linjetyp och linjetjocklek stå på BYLAYER så att ändringar på ett lager uppdaterar alla objekt på lagret konsekvent.",
         "Slå på LWT i statusfältet för att förhandsgranska verkliga linjetjocklekar i millimeter på skärmen.",
         "Kör PURGE för att rensa oanvända lager, block och stilar ur tunga importerade ritningar.",

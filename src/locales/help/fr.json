@@ -432,7 +432,7 @@
       ],
       "steps": [
         "Ouvrez le Gestionnaire des propriétés des calques (LA ou bouton Calques) pour créer des calques, définir le calque courant et attribuer la couleur, le type de ligne, l'épaisseur de ligne et l'état de tracé par défaut.",
-        "Utilisez les commutateurs de calque pour Activer/Désactiver (☀), Geler/Libérer (❄), Verrouiller/Déverrouiller (🔒) ou Isoler un calque unique (◎ / LAYISO). Restaurez les calques isolés avec LAYUNISO ou Tout activer.",
+        "Utilisez les boutons de calque pour activer/désactiver les calques (☀), geler/libérer (❄), verrouiller/déverrouiller (🔒) ou isoler un seul calque (◎ / LAYISO). Restaurez les calques isolés avec LAYUNISO (ou le bouton Restaurer les calques dans la barre d’état) : les calques déjà désactivés restent désactivés et votre calque actif précédent est restauré, sauf si vous avez changé de calque entre-temps.",
         "Laissez la couleur, le type de ligne et l'épaisseur de ligne des entités définis sur BYLAYER (DuCalque) afin que toute modification du calque mette à jour tous ses objets de manière cohérente.",
         "Activez LWT dans la Barre d'état pour prévisualiser à l'écran les épaisseurs de ligne réelles en millimètres.",
         "Lancez PURGE pour supprimer les calques, blocs et styles inutilisés dans les dessins importés volumineux.",

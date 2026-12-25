@@ -2,8 +2,8 @@ const near = (a, b, tol = 1e-4) => Math.abs(a - b) <= tol;
 
 export default {
   id: 'breakatpoint_layuniso',
-  title: 'BREAKATPOINT two-step with OSNAP & preselection, BREAK First point with OSNAP',
-  commands: ['BREAKATPOINT', 'BREAK'],
+  title: 'BREAKATPOINT two-step with OSNAP & preselection, BREAK First point with OSNAP, LAYISO/LAYUNISO active layer & status restore button',
+  commands: ['BREAKATPOINT', 'BREAK', 'LAYISO', 'LAYUNISO'],
   async run(ctx) {
     const { assert, getActiveDoc, worldToPagePoint, waitRaf, submitCli } = ctx;
     const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 800 }, enablePreview: false });
@@ -109,6 +109,98 @@ export default {
         assert(near(Math.max(horizontal[0].p1.x, horizontal[0].p2.x), 3000, 1e-3), 'First break point must snap exactly to X=3000');
         assert(near(Math.min(horizontal[1].p1.x, horizontal[1].p2.x), 4000, 1e-3), 'Second break point must land at X=4000');
         return 'BREAK [First point] snapped exact crossing (3000,2000) to (4000,2000)';
+      });
+
+      await ctx.recordStep('LAYUNISO', 'Restore active layer, pre-off/locked/frozen layers, status button & Undo', 'Real mouse', async () => {
+        await ctx.startBlankViaRibbon(page);
+        // Set up layers via real commands: 0 (active), EL, VVS, SKJULT (off), LAAST (locked), FROSSET (frozen)
+        for (const cmd of [
+          '-LAYER', 'N', 'EL', 'N', 'VVS', 'N', 'SKJULT', 'N', 'LAAST', 'N', 'FROSSET',
+          'OFF', 'SKJULT', 'LO', 'LAAST', 'F', 'FROSSET', '',
+          'LINE', '0,0', '200,0', '',
+          '-LAYER', 'S', 'EL', '',
+          'LINE', '0,60', '200,60', '',
+          '-LAYER', 'S', 'VVS', '',
+          'LINE', '0,120', '200,120', '',
+          '-LAYER', 'S', '0', '',
+          'ZE',
+        ]) {
+          await submitCli(page, cmd);
+        }
+        await waitRaf(page);
+
+        const restoreBtn = page.locator('[role="status"] button', { hasText: /Restore layers/i });
+        assert((await restoreBtn.count()) === 0, 'Manually off layer must NOT show Restore layers button');
+
+        // Select line on EL with real mouse and run LAYISO
+        await click(100, 60);
+        await submitCli(page, 'LAYISO');
+        await waitRaf(page);
+        let doc = await getActiveDoc(page);
+        assert(doc.currentLayer === 'EL', `LAYISO must activate EL, got ${doc.currentLayer}`);
+        assert((await restoreBtn.count()) === 1, 'Status bar must show Restore layers button after LAYISO');
+
+        // Click Restore layers button with real mouse
+        await restoreBtn.click();
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert(doc.currentLayer === '0', `LAYUNISO must restore active layer 0, got ${doc.currentLayer}`);
+        assert(doc.layers.find((l) => l.name === 'SKJULT')?.visible === false, 'Pre-off layer SKJULT must stay off');
+        assert(doc.layers.find((l) => l.name === 'LAAST')?.locked === true, 'Locked layer LAAST must stay locked');
+        assert(doc.layers.find((l) => l.name === 'FROSSET')?.frozen === true, 'Frozen layer FROSSET must stay frozen');
+        assert((await restoreBtn.count()) === 0, 'Restore layers button must disappear after LAYUNISO');
+
+        // Undo LAYUNISO -> isolation and Restore layers button come back!
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert(doc.currentLayer === 'EL', 'Undo after LAYUNISO must restore isolated state on EL');
+        assert((await restoreBtn.count()) === 1, 'Undo after LAYUNISO must bring Restore layers button back');
+
+        // Undo LAYISO -> back to pre-isolation state, no Restore layers button
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert(doc.currentLayer === '0', 'Second Undo must restore pre-LAYISO active layer 0');
+        assert((await restoreBtn.count()) === 0, 'Undo of LAYISO must remove Restore layers button');
+
+        // Two consecutive isolations (EL then VVS) -> LAYUNISO restores original active layer 0 & keeps SKJULT off
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        await click(100, 60);
+        await submitCli(page, 'LAYISO');
+        await waitRaf(page);
+        for (const cmd of ['-LAYER', 'ON', 'VVS', '']) await submitCli(page, cmd);
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        await click(100, 120);
+        await submitCli(page, 'LAYISO');
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert(doc.currentLayer === 'VVS', 'Second LAYISO must activate VVS');
+        await restoreBtn.click();
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert(doc.currentLayer === '0', 'LAYUNISO after double LAYISO must still restore original active layer 0');
+        assert(doc.layers.find((l) => l.name === 'SKJULT')?.visible === false, 'Pre-off SKJULT stays off after double LAYISO');
+
+        // User switches active layer manually during isolation -> LAYUNISO keeps user choice
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        await click(100, 60);
+        await submitCli(page, 'LAYISO');
+        await waitRaf(page);
+        for (const cmd of ['-LAYER', 'S', 'VVS', '']) await submitCli(page, cmd);
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert(doc.currentLayer === 'VVS', `Expected manual switch to VVS, got ${doc.currentLayer}`);
+        await restoreBtn.click();
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert(doc.currentLayer === 'VVS', `LAYUNISO must keep user-chosen active layer VVS, got ${doc.currentLayer}`);
+        assert(doc.layers.find((l) => l.name === '0')?.visible === true, 'Layer 0 must be visible again');
+        assert(doc.layers.find((l) => l.name === 'SKJULT')?.visible === false, 'SKJULT must stay off');
+        return 'LAYUNISO restored active layer, kept manual choice, handled double LAYISO, undo & status button';
       });
 
       assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Zero page/console errors');

@@ -144,6 +144,8 @@ import {
   INSTANCE_AUTOSAVE_PREFIX,
   isEntityLocked,
   isEntityVisible,
+  isolateLayerDoc,
+  unisolateLayersDoc,
   isHeavyAutosaveDoc,
   getEffectiveRibbonTabs,
   getRibbonTabLabel,
@@ -691,7 +693,6 @@ interface DocTabState {
   beditSession: BeditTabSession | null;
   lastErased: CadEntity[];
   lastErasedConstraints: ParametricConstraint[];
-  preIsolateLayers: Layer[] | null;
   compareOverlay: DwgCompareResult | null;
   /** Finished DWG Compare run shown in the non-blocking result panel (overlay = its filtered view). */
   compareSession?: CompareSession | null;
@@ -1020,7 +1021,6 @@ function makeFreshTab(
     beditSession: null,
     lastErased: [],
     lastErasedConstraints: [],
-    preIsolateLayers: null,
     compareOverlay: null,
     lispCommands: startup.commands,
     lispEnv: startup.env,
@@ -1359,13 +1359,14 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
       : tab.doc.settings;
   const redoSnapshot = historySnapshot(tab.doc, placementView, placementView?.camera);
   const label = moveUndoNameToRedo(previous, redoSnapshot);
+  const isolationChanged = previous.layerIsolation !== tab.doc.layerIsolation;
   // Always preserve the user's CURRENT activeTraceId (including null!) and view-only layer visibility flags (except when undoing an explicit AI layer-flag edit)!
   const undone: DocTabState = {
       ...tab,
       doc: {
         ...previous,
         currentLayer:
-          granular && previous.layers.some((l) => l.name === tab.doc.currentLayer)
+          granular && !isolationChanged && previous.layers.some((l) => l.name === tab.doc.currentLayer)
             ? tab.doc.currentLayer
             : previous.currentLayer,
         layers: preserveViewFlags ? preserveViewLayerFlags(previous.layers, tab.doc.layers) : previous.layers,
@@ -3617,12 +3618,13 @@ export const App: React.FC = () => {
           : tab.doc.settings;
       const undoSnapshot = historySnapshot(tab.doc, placementView);
       moveRedoNameToUndo(next, undoSnapshot);
+      const isolationChanged = next.layerIsolation !== tab.doc.layerIsolation;
       const redone: DocTabState = {
         ...tab,
         doc: {
           ...next,
           currentLayer:
-            granularRedo && next.layers.some((l) => l.name === tab.doc.currentLayer)
+            granularRedo && !isolationChanged && next.layers.some((l) => l.name === tab.doc.currentLayer)
               ? tab.doc.currentLayer
               : next.currentLayer,
           layers: preserveViewFlags ? preserveViewLayerFlags(next.layers, tab.doc.layers) : next.layers,
@@ -7793,32 +7795,13 @@ export const App: React.FC = () => {
         appendLogs([`MEASUREGEOM (Quick Measure): ${nextVal ? 'ON — hover cursor inside geometry for live distances.' : 'OFF.'}`]);
       } else if (res.exportAction === 'layUniso') {
         const isTrace = Boolean(doc.activeTraceId);
-        if (currentTab.preIsolateLayers) {
-          const prevByName = new Map(currentTab.preIsolateLayers.map((l) => [l.name.toLowerCase(), l]));
-          mutateTab((tab) => ({ ...tab, preIsolateLayers: null }));
-          // Restore prior layer visibility/freeze (and lock outside TRACE) while PRESERVING any layers created during isolation!
-          commitDocChange(
-            (d) => ({
-              ...d,
-              layers: d.layers.map((l) => {
-                const saved = prevByName.get(l.name.toLowerCase());
-                return saved
-                  ? {
-                      ...l,
-                      visible: saved.visible,
-                      frozen: saved.frozen,
-                      ...(isTrace ? {} : { locked: saved.locked }),
-                    }
-                  : l;
-              }),
-            }),
-            !isTrace,
-          );
-          appendLogs(['LAYUNISO: Restored layers to pre-isolation state (preserving new layers).']);
-        } else {
-          commitDocChange((d) => ({ ...d, layers: d.layers.map((l) => ({ ...l, visible: true })) }), !isTrace);
-          appendLogs(['LAYUNISO: All layers turned On.']);
-        }
+        const { restoredFromSnapshot } = unisolateLayersDoc(doc);
+        commitDocChange((d) => unisolateLayersDoc(d).doc, !isTrace);
+        appendLogs([
+          restoredFromSnapshot
+            ? 'LAYUNISO: Restored layers to pre-isolation state (preserving new layers).'
+            : 'LAYUNISO: All layers turned On.',
+        ]);
       }
 
       // LA / LAYER and PROPERTIES commands always open the panel (enforcing < 720px drawer mutual exclusion)
@@ -7892,7 +7875,6 @@ export const App: React.FC = () => {
       pasteClipboardPayload,
       currentTab.tabId,
       quickMeasureActive,
-      currentTab.preIsolateLayers,
       openModal,
       openPropsPanel,
       openLayersPanel,
@@ -8126,11 +8108,6 @@ export const App: React.FC = () => {
           showPreviewGateNotice(resolved, rawCmd, previewGroup);
           return;
         }
-      }
-
-      // Only snapshot preIsolateLayers if not already isolated (so double LAYISO keeps original visibility!)
-      if (resolved === 'LAYISO' && !currentTab.preIsolateLayers) {
-        mutateTab((tab) => ({ ...tab, preIsolateLayers: tab.doc.layers.map((l) => ({ ...l })) }));
       }
 
       if (resolved === 'BSAVE') {
@@ -12624,25 +12601,15 @@ export const App: React.FC = () => {
               appendLogs([`Deleted layer "${name}" (all entities moved to layer 0).`]);
             }}
             onIsolateLayer={(name) => {
-              if (!currentTab.preIsolateLayers) {
-                mutateTab((tab) => ({ ...tab, preIsolateLayers: tab.doc.layers.map((l) => ({ ...l })) }));
-              }
-              commitDocChange(
-                (d) => ({
-                  ...d,
-                  currentLayer: name,
-                  layers: d.layers.map((l) => ({ ...l, visible: l.name === name })),
-                }),
-                !doc.activeTraceId,
-              );
+              commitDocChange((d) => isolateLayerDoc(d, name), !doc.activeTraceId);
               appendLogs([`Isolated layer "${name}". (Use LAYUNISO to restore.)`]);
             }}
             onShowAllLayers={() => {
-              mutateTab((tab) => ({ ...tab, preIsolateLayers: null }));
               commitDocChange(
                 (d) => ({
                   ...d,
                   layers: d.layers.map((l) => ({ ...l, visible: true, frozen: false })),
+                  layerIsolation: undefined,
                 }),
                 !doc.activeTraceId,
               );

@@ -426,7 +426,7 @@
       ],
       "steps": [
         "Open Laageigenschappen beheren (LA of de knop Lagen) om lagen aan te maken, de actieve laag te kiezen en standaardkleur, lijntype, lijndikte en plotzichtbaarheid in te stellen.",
-        "Gebruik de laagschakelaars om lagen Aan/Uit te zetten (☀), te Bevriezen/Ontdooien (❄), te Vergrendelen/Ontgrendelen (🔒) of één laag te Isoleren (◎ / LAYISO). Herstel geïsoleerde lagen met LAYUNISO of Alles aan.",
+        "Gebruik de laagknoppen om lagen aan/uit te zetten (☀), te bevriezen/ontdooien (❄), te vergrendelen/ontgrendelen (🔒) of één laag te isoleren (◎ / LAYISO). Herstel geïsoleerde lagen met LAYUNISO (of de knop Lagen herstellen op de statusbalk) — lagen die al uit stonden blijven uit, en je vorige actieve laag wordt hersteld, tenzij je intussen zelf van laag bent gewisseld.",
         "Houd kleur, lijntype en lijndikte van objecten ingesteld op BYLAYER zodat een wijziging aan een laag alle objecten op die laag consequent bijwerkt.",
         "Schakel LWT op de Statusbalk in om echte millimeterlijndikten op het scherm weer te geven.",
         "Voer PURGE uit om ongebruikte lagen, blokken en stijlen uit zware geïmporteerde tekeningen op te schonen.",

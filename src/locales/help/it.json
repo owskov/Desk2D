@@ -382,7 +382,7 @@
       ],
       "steps": [
         "Apri Gestore proprietà layer (LA o pulsante Layer) per creare layer, impostare il layer corrente e assegnare colore, tipo di linea, spessore linea e visibilità di stampa predefiniti.",
-        "Usa i pulsanti del layer per attivare/disattivare (☀), congelare/scongelare (❄), bloccare/sbloccare (🔒) o isolare un singolo layer (◎ / LAYISO). Ripristina i layer isolati con LAYUNISO o Tutto acceso.",
+        "Usa i pulsanti dei layer per accendere/spegnere i layer (☀), congelare/scongelare (❄), bloccare/sbloccare (🔒) o isolare un singolo layer (◎ / LAYISO). Ripristina i layer isolati con LAYUNISO (o il pulsante Ripristina layer nella barra di stato): i layer già spenti restano spenti e il layer attivo precedente viene ripristinato, a meno che tu non abbia cambiato layer nel frattempo.",
         "Mantieni colore, tipo di linea e spessore linea delle entità su BYLAYER così che la modifica di un layer aggiorni in modo coerente tutti gli oggetti contenuti.",
         "Attiva LWT sulla Barra di stato per visualizzare in anteprima sullo schermo gli spessori di linea reali in millimetri.",
         "Esegui PURGE per rimuovere layer, blocchi e stili inutilizzati dai disegni importati più pesanti.",

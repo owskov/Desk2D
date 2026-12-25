@@ -419,7 +419,7 @@
       ],
       "steps": [
         "Åbn Lagstyring (LA eller knappen Lag) for at oprette lag, vælge aktivt lag og tildele standardfarve, stregtype, stregtykkelse og plotsynlighed.",
-        "Brug lagknapperne til at tænde/slukke lag (☀), fryse/optø (❄), låse/låse op (🔒) eller isolere et enkelt lag (◎ / LAYISO). Gendan isolerede lag med LAYUNISO eller Alle tændt.",
+        "Brug lagknapperne til at tænde/slukke lag (☀), fryse/optø (❄), låse/låse op (🔒) eller isolere et enkelt lag (◎ / LAYISO). Gendan isolerede lag med LAYUNISO (eller knappen Gendan lag på statuslinjen) — lag, der allerede var slukket, forbliver slukkede, og det tidligere aktive lag gendannes, medmindre du selv har skiftet lag imens.",
         "Hold objektets farve, stregtype og stregtykkelse sat til BYLAYER, så ændringer på et lag slår konsekvent igennem på alle objekter på laget.",
         "Slå LWT til på statuslinjen for at få vist reelle millimeter-stregtykkelser på skærmen.",
         "Kør PURGE for at fjerne ubrugte lag, blokke og stile fra tunge importerede tegninger.",
