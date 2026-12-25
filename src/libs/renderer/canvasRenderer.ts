@@ -3873,38 +3873,59 @@ function drawDynamicInputHud(
 
 /**
  * Extents of the model geometry visible in one paper viewport (frozen layers excluded), matching the
- * PDF plot's FIT rule. Cached per entity list + frozen set + the drawing's layer state (on, frozen, plot), so the
- * render loop does not re-measure and turning a layer off or on refits at once (zoom-xref-skjult-02). The layers of
- * an XREF live in the XREF object itself: a change there gives a new entity list.
+ * PDF plot's FIT rule. Cached per entity list + block table + styles/scale + frozen set + live layer state (on,
+ * frozen, plot), so the render loop does not re-measure and editing a block (BSAVE) or toggling a layer refits at
+ * once. The layers of an XREF live in the XREF object itself: a change there gives a new entity list.
  */
-const viewportFitCache = new WeakMap<readonly CadEntity[], Map<string, { size: { width: number; height: number }; center: Point2D }>>();
-const viewportFitLayerKeys = new WeakMap<CadDocument['layers'], string>();
+interface ViewportFitCacheEntry {
+  textStyles: CadDocument['textStyles'];
+  dimStyle: CadDocument['dimStyle'];
+  dimStyles: CadDocument['dimStyles'];
+  annotativeScale: number;
+  byKey: Map<string, { size: { width: number; height: number }; center: Point2D }>;
+}
+const viewportFitCache = new WeakMap<readonly CadEntity[], WeakMap<CadDocument['blocks'], ViewportFitCacheEntry>>();
 function viewportFitLayerKey(layers: CadDocument['layers']): string {
-  let key = viewportFitLayerKeys.get(layers);
-  if (key === undefined) {
-    key = '';
-    for (const l of layers) {
-      if (!l.visible || l.frozen || l.printable === false) {
-        key += `${l.name.length}:${l.name}:${l.visible ? '' : 'o'}${l.frozen ? 'f' : ''}${l.printable === false ? 'p' : ''};`;
-      }
+  let key = '';
+  for (let i = 0; i < layers.length; i++) {
+    const l = layers[i];
+    if (!l.visible || l.frozen || l.printable === false) {
+      key += `${l.name.length}:${l.name}:${l.visible ? '' : 'o'}${l.frozen ? 'f' : ''}${l.printable === false ? 'p' : ''};`;
     }
-    viewportFitLayerKeys.set(layers, key);
   }
   return key;
 }
 export function viewportFitBox(doc: CadDocument, frozenLayers: readonly string[]): { size: { width: number; height: number }; center: Point2D } {
   const key = `${frozenLayers.map((n) => n.toLowerCase()).sort().join('|')}#${viewportFitLayerKey(doc.layers)}`;
-  let perDoc = viewportFitCache.get(doc.entities);
-  if (!perDoc) {
-    perDoc = new Map();
-    viewportFitCache.set(doc.entities, perDoc);
+  const annotativeScale = doc.settings.annotativeScale ?? 1;
+  let byBlocks = viewportFitCache.get(doc.entities);
+  if (!byBlocks) {
+    byBlocks = new WeakMap();
+    viewportFitCache.set(doc.entities, byBlocks);
   }
-  const hit = perDoc.get(key);
+  let entry = byBlocks.get(doc.blocks);
+  if (
+    !entry ||
+    entry.textStyles !== doc.textStyles ||
+    entry.dimStyle !== doc.dimStyle ||
+    entry.dimStyles !== doc.dimStyles ||
+    entry.annotativeScale !== annotativeScale
+  ) {
+    entry = {
+      textStyles: doc.textStyles,
+      dimStyle: doc.dimStyle,
+      dimStyles: doc.dimStyles,
+      annotativeScale,
+      byKey: new Map(),
+    };
+    byBlocks.set(doc.blocks, entry);
+  }
+  const hit = entry.byKey.get(key);
   if (hit) return hit;
   // What this viewport prints (the PDF's rule): no Plot-off or viewport-frozen layers.
   const bb = plotExtents(doc, doc.entities, { frozenLayers }) ?? { minX: -50, minY: -50, maxX: 50, maxY: 50 };
   const out = { size: bboxSize(bb), center: bboxCenter(bb) };
-  perDoc.set(key, out);
+  entry.byKey.set(key, out);
   return out;
 }
 

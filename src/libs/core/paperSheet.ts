@@ -393,16 +393,16 @@ export function sheetHasOwnTitleArea(doc: CadDocument, layout: LayoutConfig): bo
   // The screen asks on every redraw: remember the answer per paper content, blocks and sheet size.
   const key = `${layout.paperSize}|${layout.orientation}`;
   const hit = ownTitleAreaCache.get(ents);
-  if (hit && hit.blocks === doc.blocks && hit.key === key) return hit.value;
+  if (hit && hit.blocks === doc.blocks && hit.layers === doc.layers && hit.key === key) return hit.value;
   const z = titleBlockZoneMm(layout);
   const value = ents.some((e) => {
     const b = entityBBox(e, doc, 0, true, true);
     return b.minX < z.x + z.width && b.maxX > z.x && b.minY < z.y + z.height && b.maxY > z.y;
   });
-  ownTitleAreaCache.set(ents, { blocks: doc.blocks, key, value });
+  ownTitleAreaCache.set(ents, { blocks: doc.blocks, layers: doc.layers, key, value });
   return value;
 }
-const ownTitleAreaCache = new WeakMap<readonly unknown[], { blocks: unknown; key: string; value: boolean }>();
+const ownTitleAreaCache = new WeakMap<readonly unknown[], { blocks: unknown; layers: unknown; key: string; value: boolean }>();
 
 /**
  * Imported sheets that carry their own content in the title strip start without Desk2D's title
