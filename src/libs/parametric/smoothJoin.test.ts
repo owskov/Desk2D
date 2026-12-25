@@ -5,11 +5,10 @@ import {
   type ArcEntity,
   type CadDocument,
   type LineEntity,
-  type Point2D,
   type PolylineEntity,
   type SplineEntity,
 } from '../core';
-import { arcEndpoints, dist, sub } from '../geom';
+import { arcEndpoints, dist, sub, type Point2D } from '../geom';
 import { startCommand, handleCommandPoint } from '../../engine/commandRunner';
 import { solveConstraints } from './solver';
 import { solveConstraintsSafe } from './dofAnalyzer';
