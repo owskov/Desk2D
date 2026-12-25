@@ -1,6 +1,6 @@
 import type { PreferenceStorageLike } from './appPreferences';
 import enUiRaw from '../../locales/ui/en.json';
-import daUiRaw from '../../locales/ui/da.json';
+import { identityUiText } from './uiCatalogTrim';
 
 export const SUPPORTED_APP_LANGUAGES = [
   'en',
@@ -81,12 +81,12 @@ export interface HelpLocaleBundle {
   videos?: Record<string, HelpVideoTranslation>;
 }
 
+// The production build leaves out the English entries that only repeat their key (see `uiCatalogTrim.ts`).
 const enDict: Record<string, string> = { ...(enUiRaw as Record<string, string>) };
-const daDict: Record<string, string> = { ...(daUiRaw as Record<string, string>) };
 
 export const UI_TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
   en: enDict,
-  da: daDict,
+  da: {},
   de: {},
   es: {},
   fr: {},
@@ -100,8 +100,9 @@ export const UI_TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
   zh: {},
 };
 
-const loadedUiLangs = new Set<AppLanguage>(['en', 'da']);
-const pendingUiLoads = new Map<AppLanguage, Promise<void>>();
+// Only English is in the main bundle. Every other language is its own chunk, fetched when the user chooses it.
+const loadedUiLangs = new Set<AppLanguage>(['en']);
+const pendingUiLoads = new Map<AppLanguage, Promise<boolean>>();
 
 const helpBundles: Partial<Record<AppLanguage, HelpLocaleBundle>> = {};
 const loadedHelpLangs = new Set<AppLanguage>(['en']);
@@ -136,6 +137,7 @@ type JsonModule = { default: Record<string, string> };
 type HelpJsonModule = { default: HelpLocaleBundle };
 
 const UI_LOCALE_LOADERS: Partial<Record<AppLanguage, () => Promise<JsonModule>>> = {
+  da: () => import('../../locales/ui/da.json'),
   de: () => import('../../locales/ui/de.json'),
   es: () => import('../../locales/ui/es.json'),
   fr: () => import('../../locales/ui/fr.json'),
@@ -188,33 +190,45 @@ export function installUiCatalogs(catalogs: UiCatalogs | null | undefined): void
   }
 }
 
-/** Lazy-load UI strings for a supported language and notify subscribed React trees. */
-export function loadAppLanguage(lang: AppLanguage): Promise<void> {
-  if (loadedUiLangs.has(lang)) return Promise.resolve();
+/**
+ * Lazy-load UI strings for a supported language and notify subscribed React trees.
+ * Resolves `true` once the language can be shown, `false` when its chunk could not be fetched (offline and never
+ * stored). Callers switch to a language only after `true`, so the screen never mixes two languages.
+ */
+export function loadAppLanguage(lang: AppLanguage): Promise<boolean> {
+  if (loadedUiLangs.has(lang)) return Promise.resolve(true);
   const existing = pendingUiLoads.get(lang);
   if (existing) return existing;
   const loader = UI_LOCALE_LOADERS[lang];
   if (!loader) {
     loadedUiLangs.add(lang);
-    return Promise.resolve();
+    return Promise.resolve(true);
   }
   const p = loader()
     .then((mod) => {
       const data = mod?.default ?? (mod as unknown as Record<string, string>);
-      if (data && typeof data === 'object') {
-        Object.assign(UI_TRANSLATIONS[lang], data);
-      }
+      if (!data || typeof data !== 'object') return false;
+      Object.assign(UI_TRANSLATIONS[lang], data);
       loadedUiLangs.add(lang);
       notifyLocaleListeners();
+      return true;
     })
-    .catch(() => {
-      // Keep English fallback gracefully if a chunk fails to load offline.
-    })
+    .catch(() => false)
     .finally(() => {
       pendingUiLoads.delete(lang);
     });
   pendingUiLoads.set(lang, p);
   return p;
+}
+
+/**
+ * True when `lang`'s catalog (or the English one) has `key`. Code that turns an English line into the UI language
+ * uses this to tell a known line from free text. Every loaded catalog holds all keys (`npm run check-i18n`), while
+ * the built English catalog leaves out the entries that only repeat their key.
+ */
+export function hasUiKey(key: string, lang: AppLanguage): boolean {
+  return Object.prototype.hasOwnProperty.call(UI_TRANSLATIONS[lang], key) ||
+    Object.prototype.hasOwnProperty.call(UI_TRANSLATIONS.en, key);
 }
 
 export function getLoadedHelpLocale(lang: AppLanguage): HelpLocaleBundle | null {
@@ -444,7 +458,8 @@ export function tUi(key: string, lang: AppLanguage = 'en', fallback?: string): s
   if (Object.prototype.hasOwnProperty.call(UI_TRANSLATIONS.en, key)) {
     return decodeUiText(UI_TRANSLATIONS.en[key]);
   }
-  return fallback ?? key;
+  // A key whose English entry only repeated it ("ctx::Text" → "Text") is not in the built catalog.
+  return fallback ?? decodeUiText(identityUiText(key));
 }
 
 /**
@@ -490,7 +505,8 @@ export function trBi(en: string, da: string, lang: AppLanguage = 'en'): string {
   const source = decodeUiText(en);
   if (lang === 'en') return source;
   const hit = trUi(en, lang);
-  return hit !== source ? hit : (lang === 'da' ? da : source);
+  // The inline Danish only while the Danish catalog is loaded, so a screen never mixes Danish and English.
+  return hit !== source ? hit : (lang === 'da' && loadedUiLangs.has('da') ? da : source);
 }
 
 export function readAppLanguage(storage?: PreferenceStorageLike | null): AppLanguage {

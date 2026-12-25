@@ -282,6 +282,7 @@ function runHeadlessScreenshotAttempt(
   args: string[],
   pngPath: string,
   timeoutMs: number,
+  armTimeout?: (fire: () => void, ms: number) => () => void,
 ): Promise<{ png: Uint8Array | null; failure: string | null; handedOver: boolean }> {
   return new Promise((resolve) => {
     let settled = false;
@@ -294,11 +295,12 @@ function runHeadlessScreenshotAttempt(
     child.stderr?.on('data', (chunk: Buffer) => {
       stderrTail = (stderrTail + chunk.toString('utf8')).slice(-400);
     });
+    let cancelDeadline: (() => void) | undefined;
     const finish = (png: Uint8Array | null, failure: string | null) => {
       if (settled) return;
       settled = true;
       clearInterval(poll);
-      clearTimeout(deadline);
+      cancelDeadline?.();
       if (graceTimer) clearTimeout(graceTimer);
       const tail = stderrTail.replace(/\s+/g, ' ').trim().slice(-200);
       if (!exited) {
@@ -321,14 +323,20 @@ function runHeadlessScreenshotAttempt(
       if (exited) finish(png, null);
       else graceTimer = setTimeout(() => finish(png, null), PNG_EXIT_GRACE_MS);
     }, 100);
-    const deadline = setTimeout(() => {
+    const onDeadline = () => {
       const png = readCompletePng(pngPath);
       const handover =
         handedOverAfterMs === null
           ? ''
           : ` (the started process exited with code 0 after ${handedOverAfterMs} ms and handed over to another process)`;
       finish(png, png ? null : `timed out after ${timeoutMs} ms without a complete screenshot${handover}`);
-    }, timeoutMs);
+    };
+    cancelDeadline = armTimeout
+      ? armTimeout(onDeadline, timeoutMs)
+      : (() => {
+          const t = setTimeout(onDeadline, timeoutMs);
+          return () => clearTimeout(t);
+        })();
     child.on('error', (err) => finish(null, `could not start: ${err.message}`));
     child.on('exit', (code, signal) => {
       exited = true;
@@ -611,8 +619,13 @@ export async function rasterizeSvgWithLocalBrowser(
   svg: string,
   width: number,
   height: number,
-  /** Test seam only: a stand-in browser executable, leading args and a shorter per-attempt timeout. */
-  testOverrides?: { browserBin: string; argsPrefix?: string[]; attemptTimeoutMs?: number },
+  /** Test seam only: a stand-in browser executable, leading args, timeout and deterministic deadline trigger. */
+  testOverrides?: {
+    browserBin: string;
+    argsPrefix?: string[];
+    attemptTimeoutMs?: number;
+    armTimeout?: (fire: () => void, ms: number, attempt: number) => () => void;
+  },
 ): Promise<Uint8Array | null> {
   const browserBin = testOverrides?.browserBin ?? findLocalChromiumBinary();
   if (!browserBin) {
@@ -679,6 +692,7 @@ export async function rasterizeSvgWithLocalBrowser(
         ],
         pngPath,
         testOverrides?.attemptTimeoutMs ?? PNG_ATTEMPT_TIMEOUT_MS,
+        testOverrides?.armTimeout ? (fire, ms) => testOverrides.armTimeout!(fire, ms, attempt) : undefined,
       );
       if (handedOver) browsersMayRemain = true;
       if (png) {

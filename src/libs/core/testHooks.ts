@@ -8,6 +8,9 @@
  * completely tree-shakes this entire module out of shipped production artifacts.
  */
 
+import type { AppLanguage } from './i18n';
+import type { UiCatalogProbeResult } from './uiCatalogProbe';
+
 export const TEST_HOOKS_ENABLED: boolean =
   typeof __FREE2DCAD_TEST_HOOKS__ !== 'undefined' && __FREE2DCAD_TEST_HOOKS__ === true;
 
@@ -109,6 +112,8 @@ export interface Desk2dTestHookApi {
   isBridgeDebounceHeld: () => boolean;
   getMutant: () => string | null;
   setMutant: (id: string | null) => void;
+  /** Built-version check: every UI text in `lang` with the shipped (trimmed) catalog vs the full source catalog. */
+  probeUiCatalog: (lang: AppLanguage, fullEnglish: Record<string, string>) => Promise<UiCatalogProbeResult>;
 }
 
 export interface TestHookProviders {
@@ -336,6 +341,10 @@ export function ensureWindowTestApi(): void {
     setMutant(id: string | null) {
       if (!MUTANT_HARNESS_ENABLED) return;
       activeMutantId = id && id.trim() ? id.trim() : null;
+    },
+    async probeUiCatalog(lang, fullEnglish) {
+      const { probeShippedUiCatalog } = await import('./uiCatalogProbe');
+      return probeShippedUiCatalog(lang, fullEnglish);
     },
   };
 
