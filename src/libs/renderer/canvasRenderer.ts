@@ -3445,12 +3445,14 @@ function drawEntity(
         ctx.lineTo(br.x, sRow.y);
         ctx.stroke();
         const titleCap = entity.textHeight * TABLE_TITLE_SCALE;
-        const titlePx = Math.max(6, setCadFont(ctx, titleCap * zoom, CAD_SANS, '700'));
-        ctx.font = `700 ${titlePx}px ${CAD_SANS}`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'alphabetic';
-        const titleBase = toScreen({ x: entity.position.x, y: tableTextBaseline(cy, titleH, titleCap) }).y;
-        ctx.fillText(evaluateFieldText(entity.title, doc, entity), (tl.x + br.x) * 0.5, titleBase, Math.max(8, br.x - tl.x - 10));
+        const titleCapPx = titleCap * zoom;
+        if (titleCapPx >= 1.4) {
+          setCadFont(ctx, titleCapPx, CAD_SANS, '700');
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'alphabetic';
+          const titleBase = toScreen({ x: entity.position.x, y: tableTextBaseline(cy, titleH, titleCap) }).y;
+          ctx.fillText(evaluateFieldText(entity.title, doc, entity), (tl.x + br.x) * 0.5, titleBase, Math.max(8, br.x - tl.x - 10));
+        }
         cy -= titleH;
       }
 
@@ -3464,24 +3466,25 @@ function drawEntity(
         ctx.lineTo(br.x, yBot);
         ctx.stroke();
 
-        let cx = entity.position.x;
-        const cellWeight = r === 0 ? '600' : '400';
-        const fontSize = Math.max(5, setCadFont(ctx, cellCapPx, CAD_SANS, cellWeight));
-        ctx.font = `${cellWeight} ${fontSize}px ${CAD_SANS}`;
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'alphabetic';
-        const cellBase = toScreen({ x: cx, y: tableTextBaseline(cy, rh, entity.textHeight) }).y;
-        for (let c = 0; c < entity.cols; c++) {
-          const cw = entity.colWidths[c] ?? 60;
-          const inset = tableCellInset(entity.textHeight, cw);
-          const xL = toScreen({ x: cx + inset, y: cy }).x;
-          const xR = toScreen({ x: cx + cw - inset, y: cy }).x;
-          const maxCellW = Math.max(4, xR - xL);
-          const val = entity.cells[r]?.[c] ?? '';
-          if (val && fontSize >= 5) {
-            ctx.fillText(evaluateFieldText(val, doc, entity), xL, cellBase, maxCellW);
+        if (cellCapPx >= 1.4) {
+          let cx = entity.position.x;
+          const cellWeight = r === 0 ? '600' : '400';
+          setCadFont(ctx, cellCapPx, CAD_SANS, cellWeight);
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'alphabetic';
+          const cellBase = toScreen({ x: cx, y: tableTextBaseline(cy, rh, entity.textHeight) }).y;
+          for (let c = 0; c < entity.cols; c++) {
+            const cw = entity.colWidths[c] ?? 60;
+            const inset = tableCellInset(entity.textHeight, cw);
+            const xL = toScreen({ x: cx + inset, y: cy }).x;
+            const xR = toScreen({ x: cx + cw - inset, y: cy }).x;
+            const maxCellW = Math.max(4, xR - xL);
+            const val = entity.cells[r]?.[c] ?? '';
+            if (val) {
+              ctx.fillText(evaluateFieldText(val, doc, entity), xL, cellBase, maxCellW);
+            }
+            cx += cw;
           }
-          cx += cw;
         }
         cy -= rh;
       }

@@ -65,6 +65,9 @@ import {
   dxfTrueColorToHex,
   EntityColor,
   GdtSymbol,
+  MTextEntity,
+  TableEntity,
+  TextEntity,
   Layer,
   LayoutConfig,
   LinetypeName,
@@ -612,13 +615,105 @@ function assertNotDgnBytes(bytes: Uint8Array): void {
   }
 }
 
+/** Single-byte Latin codepages where raw UTF-8 bytes (`0xC2..0xC5 0x80..0xBF`, or 3/4-byte UTF-8) produce unmistakable mojibake. */
+const SINGLE_BYTE_LATIN_ENCODINGS = new Set([
+  'windows-1250',
+  'windows-1252',
+  'windows-1254',
+  'windows-1257',
+  'windows-1258',
+  'iso-8859-2',
+  'macintosh',
+]);
+
+/** Multi-byte East Asian codepages that must never be overridden by UTF-8 heuristics on pre-R2007 files. */
+const MULTIBYTE_LEGACY_ENCODINGS = new Set(['gbk', 'gb18030', 'shift_jis', 'big5', 'euc-kr']);
+
+function isAsciiWordByte(b: number): boolean {
+  return (b >= 0x41 && b <= 0x5a) || (b >= 0x61 && b <= 0x7a);
+}
+
+/**
+ * Decide whether a pre-R2007 DXF file declaring a legacy `$DWGCODEPAGE` was actually written as UTF-8.
+ * Never guesses: requires the entire file to be 100% valid UTF-8, never overrides multi-byte CJK codepages,
+ * and requires unambiguous UTF-8-in-ANSI evidence so genuine legacy files and ambiguous byte pairs
+ * (e.g. Windows-1252 `Ø°` [D8 B0], `Ø²` [D8 B2], or isolated `Ã©` [C3 A9]) remain strictly codepage-decoded.
+ */
+function isUnambiguousUtf8InLegacyCodepage(bytes: Uint8Array, declaredEncoding: string): boolean {
+  if (MULTIBYTE_LEGACY_ENCODINGS.has(declaredEncoding)) return false;
+  const isLatin = SINGLE_BYTE_LATIN_ENCODINGS.has(declaredEncoding);
+  let seqCount = 0;
+  let strongLatinCount = 0;
+  let latinC2C5Count = 0;
+  let has3or4Byte = false;
+  let i = 0;
+  const n = bytes.length;
+  while (i < n) {
+    const b0 = bytes[i];
+    if (b0 < 0x80) {
+      i++;
+      continue;
+    }
+    if (b0 >= 0xc2 && b0 <= 0xdf) {
+      if (i + 1 >= n) return false;
+      const b1 = bytes[i + 1];
+      if ((b1 & 0xc0) !== 0x80) return false;
+      seqCount++;
+      if (isLatin && b0 >= 0xc2 && b0 <= 0xc5) {
+        latinC2C5Count++;
+        const prev = i > 0 ? bytes[i - 1] : 0;
+        const next = i + 2 < n ? bytes[i + 2] : 0;
+        const cp = ((b0 & 0x1f) << 6) | (b1 & 0x3f);
+        if (
+          (b0 === 0xc2 && b1 >= 0xa0) ||
+          (b0 >= 0xc3 && b1 <= 0x9f) ||
+          (cp >= 0x00c0 && cp <= 0x017f && cp !== 0x00d7 && cp !== 0x00f7 && (isAsciiWordByte(prev) || isAsciiWordByte(next)))
+        ) {
+          strongLatinCount++;
+        }
+      }
+      i += 2;
+      continue;
+    }
+    if (b0 >= 0xe0 && b0 <= 0xef) {
+      if (i + 2 >= n) return false;
+      const b1 = bytes[i + 1];
+      const b2 = bytes[i + 2];
+      if ((b1 & 0xc0) !== 0x80 || (b2 & 0xc0) !== 0x80) return false;
+      if (b0 === 0xe0 && b1 < 0xa0) return false;
+      if (b0 === 0xed && b1 >= 0xa0) return false;
+      seqCount++;
+      has3or4Byte = true;
+      i += 3;
+      continue;
+    }
+    if (b0 >= 0xf0 && b0 <= 0xf4) {
+      if (i + 3 >= n) return false;
+      const b1 = bytes[i + 1];
+      const b2 = bytes[i + 2];
+      const b3 = bytes[i + 3];
+      if ((b1 & 0xc0) !== 0x80 || (b2 & 0xc0) !== 0x80 || (b3 & 0xc0) !== 0x80) return false;
+      if (b0 === 0xf0 && b1 < 0x90) return false;
+      if (b0 === 0xf4 && b1 > 0x8f) return false;
+      seqCount++;
+      has3or4Byte = true;
+      i += 4;
+      continue;
+    }
+    return false;
+  }
+  if (seqCount === 0) return false;
+  if (has3or4Byte) return true;
+  return isLatin && (strongLatinCount > 0 || latinC2C5Count >= 2);
+}
+
 /**
  * Decode raw DXF bytes into a JS string:
  * - Transparently decodes Autodesk Binary DXF (`AutoCAD Binary DXF\r\n\x1a\x00`, R10–R2024) into ASCII DXF text.
  * - Honors UTF-8 BOM when present.
  * - Per Autodesk DXF specification, pre-R2007 files (`$ACADVER < AC1021`) with a declared legacy `$DWGCODEPAGE`
- *   (e.g. `ANSI_1252`, `ANSI_1251`) decode directly under that codepage so valid UTF-8 byte pairs like `C3 A9`
- *   are not misread as UTF-8.
+ *   (e.g. `ANSI_1252`, `ANSI_1251`) decode directly under that codepage unless the byte stream is unambiguously
+ *   UTF-8 written under a single-byte legacy header (e.g. `m²` as `C2 B2` in `AC1015`/`ANSI_1252`).
  * - R2007+ (`AC1021+`) and unversioned files try strict UTF-8 first, falling back to `$DWGCODEPAGE` / `windows-1252`.
  */
 export function decodeDxfBytes(bytes: Uint8Array): string {
@@ -631,7 +726,7 @@ export function decodeDxfBytes(bytes: Uint8Array): string {
     return new TextDecoder('utf-8').decode(bytes.subarray(3));
   }
   const { declaredEncoding, isPreR2007 } = detectDxfHeaderEncodingInfo(bytes);
-  if (isPreR2007 && declaredEncoding) {
+  if (isPreR2007 && declaredEncoding && !isUnambiguousUtf8InLegacyCodepage(bytes, declaredEncoding)) {
     try {
       return decodeWithCodepage(bytes, declaredEncoding);
     } catch {
@@ -818,6 +913,9 @@ export function decodeAutoCadText(raw: string): string {
         return Number.isFinite(n) && n >= 32 ? String.fromCharCode(n) : '';
       })
       .replace(/\u0000PCT\u0000/g, '%');
+  }
+  if (out.includes('\\M+') || out.includes('\\m+')) {
+    out = out.replace(/\\[mM]\+([1-5])([0-9A-Fa-f]{4})/g, (_, cp: string, hex: string) => decodeMifEscape(cp, hex));
   }
   if (out.includes('\\U+') || out.includes('\\u+')) {
     out = out.replace(/\\[uU]\+([0-9A-Fa-f]{4})/g, (_, hex: string) => {
@@ -1289,6 +1387,8 @@ interface ParseEntityCtx {
   budget?: DxfExpansionBudget;
   /** What reading replaced (linetypes, hatch patterns, solid fills), for the note on opening. */
   replaced?: OpenReplacements;
+  /** ACAD_TABLE entities without an explicit group 140 text height, resolved from TABLESTYLE (342) or `*T` block (2) after OBJECTS. */
+  tableStyleRefs?: Map<TableEntity, { styleHandle?: string; blockName?: string }>;
 }
 
 function parseDxfXdataDstyle(pairs: DxfPair[]): { dimTxt?: number; dimScale?: number } {
@@ -2287,6 +2387,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       let inAcDbTable = !hasSubclassMarkers;
       let originX: number | null = null;
       let originY: number | null = null;
+      let tableBlockName = '';
       for (const p of pairs) {
         if (p.code === 100) {
           const sub = p.value.trim();
@@ -2294,7 +2395,8 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
           else if (sub === 'AcDbEntity' || sub === 'AcDbBlockReference') inAcDbTable = false;
           continue;
         }
-        // Origin (10/20) sits in AcDbBlockReference (or directly in minimal records)
+        // Origin (10/20) and generated anonymous block name (2, e.g. `*T1`) sit in AcDbBlockReference
+        if (!inAcDbTable && !tableBlockName && p.code === 2) tableBlockName = decodeDxfSymbolName(p.value.trim());
         if (!inAcDbTable && originX === null && p.code === 10) originX = parseFloat(p.value) || 0;
         if (!inAcDbTable && originY === null && p.code === 20) originY = parseFloat(p.value) || 0;
         if (inAcDbTable) tablePairs.push(p);
@@ -2307,7 +2409,8 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       const rowHeights: number[] = [];
       const colWidths: number[] = [];
       const cellTexts: string[] = [];
-      let textHeight = 8;
+      let explicitTextHeight: number | undefined;
+      let tableStyleHandle = '';
       let inCell = false;
       let cur303Chunks: string[] = [];
       let curPrimaryText = '';
@@ -2321,7 +2424,9 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
         cellTexts.push(cleanAutoCadMText(chosen));
       };
       for (const p of scanPairs) {
-        if (!inCell && p.code === 91 && !foundRows) {
+        if (!inCell && p.code === 342 && !tableStyleHandle) {
+          tableStyleHandle = normalizeObjectHandle(p.value);
+        } else if (!inCell && p.code === 91 && !foundRows) {
           const v = parseInt(p.value, 10);
           if (Number.isFinite(v) && v >= 1 && v <= 2000) {
             rows = v;
@@ -2341,7 +2446,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
           if (Number.isFinite(v) && v > 0) colWidths.push(v);
         } else if (p.code === 140) {
           const v = parseFloat(p.value);
-          if (Number.isFinite(v) && v > 0 && textHeight === 8) textHeight = v;
+          if (Number.isFinite(v) && v > 0 && explicitTextHeight === undefined) explicitTextHeight = v;
         } else if (p.code === 171) {
           if (inCell) flushCell();
           inCell = true;
@@ -2400,7 +2505,9 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       }
       const normCols = Array.from({ length: cols }, (_, ci) => colWidths[ci] ?? colWidths[colWidths.length - 1] ?? 60);
       const normRows = Array.from({ length: rows }, (_, ri) => rowHeights[ri] ?? rowHeights[rowHeights.length - 1] ?? 20);
-      return {
+      const fallbackTextHeight =
+        rowHeights.length > 0 ? Math.max(1e-3, Math.min(...rowHeights) * 0.36) : 8;
+      const tableEntity: TableEntity = {
         ...base,
         type: 'table',
         position: origin,
@@ -2409,8 +2516,15 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
         colWidths: normCols,
         rowHeights: normRows,
         cells,
-        textHeight,
+        textHeight: explicitTextHeight ?? fallbackTextHeight,
       };
+      if (explicitTextHeight === undefined && (tableStyleHandle || tableBlockName) && ctx?.tableStyleRefs) {
+        ctx.tableStyleRefs.set(tableEntity, {
+          ...(tableStyleHandle ? { styleHandle: tableStyleHandle } : {}),
+          ...(tableBlockName ? { blockName: tableBlockName } : {}),
+        });
+      }
+      return tableEntity;
     }
 
     case 'MULTILEADER': {
@@ -3250,6 +3364,9 @@ function* parseDxfCore(
   const objectDimAssocs: Array<{ dimension: string; assoc: FileDimAssoc }> = [];
   // billede-i-dxf-01: IMAGEDEF objects by handle: the picture file each IMAGE links to.
   const objectImageDefs = new Map<string, { file: string }>();
+  // TABLESTYLE data cell text height (group 140) by object handle, plus pending ACAD_TABLE entities lacking explicit group 140.
+  const objectTableStyleHeights = new Map<string, number>();
+  const tableStyleRefs = new Map<TableEntity, { styleHandle?: string; blockName?: string }>();
   const blockPinsByName = new Map<string, NonNullable<BlockDefinition['connectionPins']>>();
   const nativeLayouts: NativeDxfLayoutRecord[] = [];
   const skipped = { count: 0, types: new Set<string>() };
@@ -3293,7 +3410,7 @@ function* parseDxfCore(
       // Additional layouts store their paper entities in BLOCKS, including child records.
       for (const pair of blkSlice) addAuxiliaryHandle(auxiliaryHandles, pair);
       const blkVps: RawDxfViewport[] = [];
-      const pEnts = parseEntitySequence(blkSlice, { viewportsOut: blkVps, budget: docBudget, replaced });
+      const pEnts = parseEntitySequence(blkSlice, { viewportsOut: blkVps, budget: docBudget, replaced, entityCtx: { tableStyleRefs } });
       if (pEnts.length > 0) {
         const prev = paperByBlockName.get(b.upper) ?? [];
         for (let k = 0; k < pEnts.length; k++) prev.push(pEnts[k]);
@@ -3308,7 +3425,7 @@ function* parseDxfCore(
       for (const pair of blkSlice) addAuxiliaryHandle(auxiliaryHandles, pair);
       const m = /^\*P(\d+)$/.exec(b.upper);
       const lIdx = m ? parseInt(m[1], 10) : 0;
-      const pEnts = parseEntitySequence(blkSlice, { budget: docBudget, replaced });
+      const pEnts = parseEntitySequence(blkSlice, { budget: docBudget, replaced, entityCtx: { tableStyleRefs } });
       if (pEnts.length > 0) {
         const prev = ac1004PaperByIdx.get(lIdx) ?? [];
         for (let k = 0; k < pEnts.length; k++) prev.push(pEnts[k]);
@@ -3327,7 +3444,7 @@ function* parseDxfCore(
       // Extract ATTDEF records inside the block definition into `attDefs`
       collectDxfBlockAttDefs(blkSlice, b.bx, b.by, b.attDefs);
       // Count unsupported objects inside blocks too: a re-written file would silently lose them.
-      const blkEntities = parseEntitySequence(blkSlice, { budget: docBudget, skipped, replaced });
+      const blkEntities = parseEntitySequence(blkSlice, { budget: docBudget, skipped, replaced, entityCtx: { tableStyleRefs } });
       for (let k = 0; k < blkEntities.length; k++) b.entities.push(blkEntities[k]);
     }
   };
@@ -3828,6 +3945,7 @@ function* parseDxfCore(
           dimStyles: dimStylesMap,
           defaultDimStyle: { ...doc.dimStyle, ...headerDimPatch },
           budget: docBudget,
+          tableStyleRefs,
         };
         if (firstPart) entities = [];
         const partEntities = parseEntitySequence(secPairs, {
@@ -3900,6 +4018,24 @@ function* parseDxfCore(
                 blockRecHandle,
               });
             }
+          } else if (secPairs[k].code === 0 && secPairs[k].value.trim().toUpperCase() === 'TABLESTYLE') {
+            k++;
+            let handle = '';
+            let seenSubclass = false;
+            let inStyle = true;
+            let dataTextHeight: number | undefined;
+            while (k < secPairs.length && secPairs[k].code !== 0) {
+              const p = secPairs[k++];
+              if (p.code === 5 && !handle) handle = normalizeObjectHandle(p.value);
+              else if (p.code === 100) {
+                seenSubclass = true;
+                inStyle = p.value.trim() === 'AcDbTableStyle';
+              } else if ((inStyle || !seenSubclass) && p.code === 140 && dataTextHeight === undefined) {
+                const v = parseFloat(p.value);
+                if (Number.isFinite(v) && v > 0) dataTextHeight = v;
+              }
+            }
+            if (handle && dataTextHeight !== undefined) objectTableStyleHeights.set(handle, dataTextHeight);
           } else if (secPairs[k].code === 0 && secPairs[k].value.trim().toUpperCase() === 'IMAGEDEF') {
             // billede-i-dxf-01: the picture file an IMAGE links to.
             k++;
@@ -4232,6 +4368,29 @@ function* parseDxfCore(
   putTableRecord(dimStylesMap, { ...doc.dimStyle, name: doc.dimStyle.name || defaultUnitDim.name });
   doc.dimStyle = getTableRecord(dimStylesMap, doc.dimStyle.name || defaultUnitDim.name) ?? doc.dimStyle;
   doc.dimStyles = Array.from(dimStylesMap.values());
+  if (tableStyleRefs.size > 0) {
+    const blocksByUpper = new Map<string, BlockDefinition>();
+    for (const [bName, bDef] of Object.entries(blocks)) blocksByUpper.set(bName.toUpperCase(), bDef);
+    for (const [tbl, ref] of tableStyleRefs) {
+      const styleH = ref.styleHandle ? objectTableStyleHeights.get(ref.styleHandle) : undefined;
+      if (styleH !== undefined && styleH > 0) {
+        tbl.textHeight = styleH;
+        continue;
+      }
+      if (ref.blockName) {
+        const blk = blocks[ref.blockName] ?? blocksByUpper.get(ref.blockName.toUpperCase());
+        if (blk) {
+          const heights = blk.entities
+            .filter((e): e is TextEntity | MTextEntity => (e.type === 'text' || e.type === 'mtext') && Number.isFinite(e.height) && e.height > 0)
+            .map((e) => e.height)
+            .sort((a, b) => a - b);
+          if (heights.length > 0) {
+            tbl.textHeight = heights[Math.floor((heights.length - 1) / 2)];
+          }
+        }
+      }
+    }
+  }
   for (const [sheet, f] of paperToMm) sheet.paperEntities = paperEntitiesToMm(sheet.paperEntities ?? [], f, doc);
   if (textStylesMap.size > 0) {
     doc.textStyles = Array.from(textStylesMap.values());
@@ -4529,7 +4688,7 @@ function dxfByteReaderAttempts(bytes: Uint8Array, fileName: string): Array<() =>
   }
   if (hasUtf8Bom) return [() => byteStreamReader(bytes, 3, utf8ChunkDecoder(false))];
   const { declaredEncoding, isPreR2007 } = detectDxfHeaderEncodingInfo(bytes);
-  if (isPreR2007 && declaredEncoding) {
+  if (isPreR2007 && declaredEncoding && !isUnambiguousUtf8InLegacyCodepage(bytes, declaredEncoding)) {
     const declared = codepageChunkDecoderFactory(declaredEncoding);
     if (declared) return [() => byteStreamReader(bytes, 0, declared())];
   }
