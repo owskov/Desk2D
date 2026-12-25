@@ -106,7 +106,7 @@ import { pickPlotChoiceFields, type PlotMemoryHandle } from '@core/plotChoices';
 import { OwnTitleBlockHint } from './OwnTitleBlockHint';
 import { applyLegibleDimScale, checkDimLegibility, MIN_PRINTED_DIM_TEXT_MM, parsePlotScaleText, TARGET_PRINTED_DIM_TEXT_MM } from '@core/dimLegibility';
 import type { AssociativeArrayMeta } from '@core/index';
-import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, UndoControlMode } from '@scripting/index';
+import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, tableDefaultDecimalSeparator, UndoControlMode } from '@scripting/index';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { checkSheetFit, computeTiledPdfGrid, modelPlotExtents } from '@export/index';
 import { inspectNestExport, nestSheetsOnlyDoc } from '@cam/index';
@@ -5141,7 +5141,9 @@ const TableModal: React.FC<{
               textHeight: effTh,
               title: title.trim() || undefined,
             };
-            const evaluated = evaluateTableFormulas(rawTbl);
+            const evaluated = evaluateTableFormulas(rawTbl, {
+              decimalSeparator: tableDefaultDecimalSeparator(doc.dimStyle?.decimalSeparator, uiLang),
+            });
             const autoColWidths = Array.from({ length: cols }, (_, ci) => {
               const maxChars = Math.max(4, ...evaluated.cells.map((row) => (row[ci] ?? '').length));
               // Shown letters are about 0.77 × height wide (capitals of the text height); keep a quarter more room.

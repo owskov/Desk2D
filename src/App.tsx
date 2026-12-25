@@ -1146,16 +1146,50 @@ function restoreFixedEntityGeometry(prev: CadEntity, next: CadEntity): CadEntity
   };
 }
 
-/** Recalculate live formulas on any TableEntity containing stored formula definitions. */
+/** Recalculate live formulas on any TableEntity containing stored or inline formula definitions. */
 function syncDocumentTableFormulas(doc: CadDocument): CadDocument {
-  let changed = false;
-  const nextEntities = doc.entities.map((e) => {
-    if (e.type !== 'table' || !e.formulas || Object.keys(e.formulas).length === 0) return e;
-    const evaled = evaluateTableFormulas(e);
-    if (evaled !== e) changed = true;
-    return evaled;
+  const evalOpts = doc.dimStyle?.decimalSeparator ? { decimalSeparator: doc.dimStyle.decimalSeparator } : undefined;
+  const syncList = (list: CadEntity[]): { list: CadEntity[]; changed: boolean } => {
+    let changed = false;
+    const next = list.map((e) => {
+      if (e.type !== 'table') return e;
+      const hasFormula =
+        (e.formulas && Object.keys(e.formulas).length > 0) ||
+        e.cells.some((row) => row.some((cell) => cell.trim().startsWith('=')));
+      if (!hasFormula) return e;
+      const evaled = evaluateTableFormulas(e, evalOpts);
+      if (evaled !== e) changed = true;
+      return evaled;
+    });
+    return { list: changed ? next : list, changed };
+  };
+
+  const modelRes = syncList(doc.entities);
+  let layoutsChanged = false;
+  const nextLayouts = doc.layouts.map((l) => {
+    if (!l.paperEntities?.length) return l;
+    const res = syncList(l.paperEntities);
+    if (!res.changed) return l;
+    layoutsChanged = true;
+    return { ...l, paperEntities: res.list };
   });
-  return changed ? { ...doc, entities: nextEntities } : doc;
+  let blocksChanged = false;
+  let nextBlocks = doc.blocks;
+  for (const [k, blk] of Object.entries(doc.blocks)) {
+    const res = syncList(blk.entities);
+    if (res.changed) {
+      if (!blocksChanged) nextBlocks = { ...doc.blocks };
+      blocksChanged = true;
+      nextBlocks[k] = { ...blk, entities: res.list };
+    }
+  }
+  if (!modelRes.changed && !layoutsChanged && !blocksChanged) return doc;
+  return {
+    ...doc,
+    entities: modelRes.list,
+    layouts: layoutsChanged ? nextLayouts : doc.layouts,
+    blocks: blocksChanged ? nextBlocks : doc.blocks,
+  };
 }
 
 /**
