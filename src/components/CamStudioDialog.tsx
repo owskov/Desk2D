@@ -20,6 +20,7 @@ import {
   kerfPlanChangesDoc,
   isCamPartCandidate,
   findCutterInterference,
+  findDuplicateOutlines,
   findLikelySheetBorders,
   moveToDefpoints,
   densifyCurvesForCutFile,
@@ -33,12 +34,12 @@ import { useUiI18n } from './UiLanguageContext';
 import { NumberInput } from './NumberInput';
 import {
   camAddedHolesText, camBordersMovedLog, camBorderWarningText, camChooseDrillCycleText, camCompensationNoteText, camCutFileExportedText,
-  camDoubleCompText, camDrilledText, camExactFitNote, camExportBlockedText, camFileKerfWidthText, camGcodeBlockedText,
+  camDoubleCompText, camDrilledText, camDuplicateOutlinesText, camExactFitNote, camExportBlockedText, camFileKerfWidthText, camGcodeBlockedText,
   camGcodeExportedText, camHiddenKerfText, camInterferenceText, camKerfLayerHintText, camKerfReadyText, camKerfRemovedText,
   camKerfCompLog, camKerfWidthWrongText, camMakeKerfForBitText, camMissingKerfText, camMoveAllBordersText, camMoveBorderText,
   camMovedBordersText, camNoKerfOnTheLineText, camNoToolpathsText, camOnTheLineText, camPartsOnTheLineText,
   camReapplyForBitText, camReferenceLayerText, camRoundedNote, camScopeCountText, camScopeDrilledText, camScopeOutlinesText, camSelectedDrillPointsText,
-  camSimulatedText, camSkippedNarrowText, camStaleKerfText, camTooNarrowNote, camTooSmallText,
+  camSameDepthText, camSimulatedText, camSkippedNarrowText, camStaleKerfText, camTooNarrowNote, camTooSmallText,
 } from './camStudioText';
 
 /**
@@ -410,6 +411,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     interference.length > 0
       ? camInterferenceText(interference.length, uiLang)
       : null;
+  // The same outline drawn twice on top of itself would be cut twice (router and laser file alike)
+  const duplicates = useMemo(() => findDuplicateOutlines(doc, partIds), [doc, partIds.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
+  const duplicateMsg = duplicates.length > 0 ? camDuplicateOutlinesText(duplicates.length, uiLang) : null;
   const staleMsg = staleKerf.length > 0 ? camStaleKerfText(staleKerf.length, uiLang) : null;
   const missingMsg = (n: number) => camMissingKerfText(n, uiLang);
   /** Why the job cannot be cut as shown (null = OK): router G-code … */
@@ -618,6 +622,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     if (tooSmall.skip.length > 0) parts.push(camSkippedNarrowText(tooSmall.skip.length, uiLang));
     if (tooSmall.drill.length > 0) parts.push(camDrilledText(tooSmall.drill.length, camDrill, uiLang));
     if (onTheLine) parts.push(camPartsOnTheLineText(onTheLineMsg, uiLang));
+    if (duplicateMsg) parts.push(`⚠ ${duplicateMsg}`);
     parts.push(tr('Dry-run the exported program above the sheet before the first real cut.', 'Prøvekør det eksporterede program over pladen før første snit.'));
     setCamMsg(parts.join(' '));
     revealResult();
@@ -650,7 +655,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
         exportDocumentToSvg({ ...cutDoc, entities: densifyCurvesForCutFile(doc, cutDoc.entities) }, { theme: 'light', background: false, minCoordinateDecimals: 8 }),
         'image/svg+xml',
       );
-    setCamMsg(camCutFileExportedText(ids.size, kind.toUpperCase(), kerfCount > 0, units, fileSkip.length, uiLang));
+    const exported = camCutFileExportedText(ids.size, kind.toUpperCase(), kerfCount > 0, units, fileSkip.length, uiLang);
+    setCamMsg(duplicateMsg ? `${exported} ⚠ ${duplicateMsg}` : exported);
   };
 
   const applyKerf = (width: number = kerfW) => {
@@ -819,6 +825,14 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 </button>
               </div>
             )}
+            {duplicateMsg && (
+              <div data-testid="cam-duplicate-warning" style={{ color: 'var(--amber)' }}>
+                <strong>⚠ {duplicateMsg}</strong>{' '}
+                <button type="button" className="mini-btn" data-testid="cam-show-duplicates" onClick={() => showOnCanvas(duplicates)}>
+                  {tr('Show them on the canvas', 'Vis dem på tegningen')}
+                </button>
+              </div>
+            )}
             <div>
               {effectiveMode === 'selection' && partIds.length === 0 && openIds.length === 0 && pointIds.length === 0 && (
                 <>
@@ -912,8 +926,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
           </div>
 
           <div className="cam-step-strip" data-testid="cam-step-strip" aria-label={tr('CNC workflow steps', 'CNC-arbejdsgang')}>
-            <span className={`cam-step-pill ${openIds.length > 0 ? 'warn' : 'ready'}`}>
-              1 · {tr('Clean', 'Reparér')} {openIds.length > 0 ? `(${openIds.length} ${tr('open', 'åbne')})` : '✓'}
+            <span className={`cam-step-pill ${openIds.length > 0 || duplicates.length > 0 ? 'warn' : 'ready'}`} data-testid="cam-step-clean">
+              1 · {tr('Clean', 'Reparér')} {openIds.length > 0 ? `(${openIds.length} ${tr('open', 'åbne')})` : duplicates.length > 0 ? '' : '✓'}
             </span>
             <span className="cam-step-arrow" aria-hidden="true">→</span>
             <span className="cam-step-pill">
@@ -1062,6 +1076,12 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 {' '}{tr("Feed and spindle start from the bit's recommended values. Holding tabs keep parts attached to the sheet (0 = off).",
                   'Fremføring og spindelhastighed starter ved værktøjets anbefalede værdier. Holdetappe holder emnerne fast i pladen (0 = slået fra).')}
               </p>
+              {/* One depth for the whole job: a blind hole (hinge cup) or an engraving in it is cut through */}
+              {(holeCount > 0 || (cutOpen && openIds.length > 0)) && cutDepth > 0 && (
+                <p style={{ ...hint, color: 'var(--amber)' }} data-testid="cam-same-depth-note">
+                  ⚠ {camSameDepthText(cutDepth, camGcodeUnit, uiLang)}
+                </p>
+              )}
               <p style={hint}>
                 <strong>{tr('Laser or plasma?', 'Laser eller plasma?')}</strong> {tr('After step 3, export only the cut paths as', 'Efter trin 3 kan du eksportere selve skærebanerne som')}{' '}
                 <button type="button" className="mini-btn" data-testid="cam-export-dxf" onClick={() => exportCutFile('dxf')}>DXF</button>{' '}{tr('or', 'eller')}{' '}

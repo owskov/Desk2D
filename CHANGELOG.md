@@ -131,6 +131,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Sheets: two sheets can no longer have the same name. Renaming a sheet to a name another sheet already has (upper and lower case count as the same), or to "Model", is refused with the note "Name already used.", and so is adding a sheet with such a name. A new sheet's automatic name skips numbers already used, so a delete followed by Add sheet no longer gives two "Sheet 3 (A3)" tabs.
 - Sheets & viewports: a locked viewport keeps its view. Its scale and model centre can no longer be changed in the dialog while Lock is ticked, as the Lock tooltip says. The frame can still be moved and resized.
 - Sheets › Page setup: choosing another paper size renames an automatically named sheet, as Plot already did, so "Layout 1 (A3)" becomes "Layout 1 (A4)" and the tab no longer names the wrong paper. A name you typed stays as it is.
+- **CNC / CAM Studio: a blind hole or an engraving was cut through without a word.** The G-code cuts every outline, hole, drill hole and open path in a job to the one Cut depth, so a Ø35 hinge cup meant to be 13 mm deep in an 18 mm board was cut at 18.3 mm. Step 4 now says so in amber next to the depth whenever the job holds holes or open paths, and tells you how to cut such a hole or engraving on its own: put it on its own layer, turn that layer off for the through-cut file, then select only it and export it with its own depth.
+- CNC / CAM Studio: an outline drawn twice on top of itself was cut twice, in the G-code and in the laser or plasma DXF/SVG. The Studio now warns about it (also after export), offers Show them on the canvas, and no longer ticks step 1 (Clean) until the duplicate is removed, for example with Geometry Doctor.
 
 ### Changed
 
