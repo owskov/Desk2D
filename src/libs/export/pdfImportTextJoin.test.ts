@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CadDocument } from '@core/types';
+import { CJK_PDF_FACE_EM, HELVETICA_CAP_EM } from '@core/textMetrics';
 import { importPdfToCadDocument, PT_TO_MM } from './pdfImporter';
 import { joinPdfTextRuns, type PdfTextRun } from './pdfTextJoin';
 import { helveticaAdvanceEm } from './pdfUnicodeAndImages';
@@ -106,6 +107,8 @@ interface Placed {
   y: number;
   rotationDeg: number;
   widthPt: number;
+  /** Font size in pt. */
+  sizePt: number;
 }
 
 interface GlyphOptions {
@@ -171,7 +174,7 @@ function glyphs(text: string, x: number, y: number, o: GlyphOptions): { content:
     }
     along += w + (o.trackingEm ?? 0) * o.size;
   }
-  return { content: out.join('\n'), placed: { x, y, rotationDeg: o.rotationDeg ?? 0, widthPt: end } };
+  return { content: out.join('\n'), placed: { x, y, rotationDeg: o.rotationDeg ?? 0, widthPt: end, sizePt: o.size } };
 }
 
 interface Fixture {
@@ -283,9 +286,16 @@ const FIXTURES: Fixture[] = [
   ]),
 ];
 
-/** Desk2D's width of a text, as its PDF writer measures it: Helvetica metrics, CJK at 1 em, font size = height × 1.15. */
+/**
+ * Desk2D's width of a text, as its PDF writer draws it. The height is the height of the capitals, so the Helvetica
+ * font size is height / HELVETICA_CAP_EM; Chinese characters are 1 em of a face whose characters are CJK_PDF_FACE_EM
+ * high, so each is height / CJK_PDF_FACE_EM wide.
+ */
 const desk2dWidthMm = (t: Txt) =>
-  Array.from(t.text).reduce((a, ch) => a + (/[\u3000-\u9fff\uff00-\uffef]/.test(ch) ? 1 : helveticaAdvanceEm(ch, t.bold)), 0) * t.height * 1.15 * (t.widthFactor ?? 1);
+  Array.from(t.text).reduce(
+    (a, ch) => a + (/[\u3000-\u9fff\uff00-\uffef]/.test(ch) ? 1 / CJK_PDF_FACE_EM : helveticaAdvanceEm(ch, t.bold) / HELVETICA_CAP_EM),
+    0,
+  ) * t.height * (t.widthFactor ?? 1);
 
 describe('PDF import · letters placed one by one come back as words and lines (pdf-import-bogstaver-01)', () => {
   for (const f of FIXTURES) {
@@ -299,7 +309,10 @@ describe('PDF import · letters placed one by one come back as words and lines (
       for (const [line, p] of Object.entries(f.placed)) {
         if (Array.from(line).length < 2) continue;
         const t = got.find((g) => g.text === line)!;
-        // The first glyph keeps its place, the line keeps its direction, and its width stays within 2 %.
+        // The first glyph keeps its place, the line keeps its direction and the height of its capitals (the fixture
+        // fonts have no CapHeight: Helvetica's; a Chinese line: that of its characters), and its width stays within 2 %.
+        const capEm = /[\u3000-\u9fff\uff00-\uffef]/.test(line) ? CJK_PDF_FACE_EM : HELVETICA_CAP_EM;
+        expect(t.height).toBeCloseTo(p.sizePt * PT_TO_MM * capEm, 5);
         expect(t.position.x).toBeCloseTo(p.x * PT_TO_MM, 2);
         expect(t.position.y).toBeCloseTo(p.y * PT_TO_MM, 2);
         expect(Math.abs(Math.atan2(Math.sin(t.rotation - (p.rotationDeg * Math.PI) / 180), Math.cos(t.rotation - (p.rotationDeg * Math.PI) / 180)))).toBeLessThan(1e-3);
@@ -340,10 +353,20 @@ const SIZE = 3;
 const run = (text: string, x: number, y = 0, extra: Partial<PdfTextRun> & { layer?: string; color?: string; bold?: boolean } = {}): PdfTextRun => {
   const width = Array.from(text).reduce((a, ch) => a + helveticaAdvanceEm(ch, extra.bold), 0) * SIZE;
   return {
-    entity: { text, position: { x, y }, layer: extra.layer ?? 'PDF_Text', color: extra.color ?? '#ffffff', fontFamily: 'sans', bold: extra.bold ?? false, italic: false },
+    entity: {
+      text,
+      position: { x, y },
+      height: (extra.size ?? SIZE) * HELVETICA_CAP_EM,
+      layer: extra.layer ?? 'PDF_Text',
+      color: extra.color ?? '#ffffff',
+      fontFamily: 'sans',
+      bold: extra.bold ?? false,
+      italic: false,
+    },
     page: 0,
     end: { x: x + width, y },
     size: SIZE,
+    capEm: HELVETICA_CAP_EM,
     rotation: 0,
     widthFactor: 1,
     font: extra.bold ? 'Arial-BoldMT' : 'ArialMT',

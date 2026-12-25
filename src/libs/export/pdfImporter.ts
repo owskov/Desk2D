@@ -2467,7 +2467,7 @@ function skipInlineImage(lexer: PdfLexer): void {
  * standard Helvetica that continue exactly where the previous one ended, and that include such a letter, are joined.
  */
 interface WriterTextTail {
-  entity: { text: string; widthFactor?: number; bold?: boolean };
+  entity: { text: string; height: number; widthFactor?: number; bold?: boolean };
   raw: string;
   /** Holds a letter Desk2D drew with strokes (an accent or a whole letter). */
   span: boolean;
@@ -2588,6 +2588,7 @@ class ContentInterpreter {
       ...(glyphEnd ? {} : { blocker: true }),
       end: glyphEnd ? matApply(matMultiply(gs.ctm, glyphEnd), { x: 0, y: gs.rise }) : entity.position,
       size,
+      capEm: gs.font.capEm,
       rotation,
       widthFactor,
       font: gs.font.name ?? '',
@@ -2615,7 +2616,8 @@ class ContentInterpreter {
       type: 'text' as const,
       position: matApply(origin, { x: 0, y: gs.rise }),
       text: clean,
-      height: size / 1.15,
+      // The height of the capitals; Chinese, Japanese and Korean: of the characters (as Desk2D draws them).
+      height: size * (CJK_TEXT_RE.test(clean) ? CJK_PDF_FACE_EM : gs.font.capEm),
       rotation,
       align: 'left' as const,
       fontFamily: gs.font.family,
@@ -3300,6 +3302,8 @@ class ContentInterpreter {
         if (joins) {
           tail.raw += raw;
           tail.entity.text = tail.raw.replace(/[\x00-\x1f]/g, ' ').trimEnd();
+          // A Chinese, Japanese or Korean piece makes it a CJK text, drawn at the height of its characters.
+          if (CJK_TEXT_RE.test(tail.entity.text)) tail.entity.height = tail.size * CJK_PDF_FACE_EM;
           tail.span = tail.span || spanLetters;
           if (!tail.widthKnown && widthKnown) {
             tail.widthKnown = true;
