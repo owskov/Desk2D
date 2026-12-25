@@ -179,6 +179,8 @@
         "origin",
         "dynamic input",
         "f12",
+        "comma",
+        "decimal",
         "fraction",
         "inch"
       ],
@@ -352,7 +354,10 @@
         "Create parallel geometry with OFFSET (O) or patterned copies with ARRAY (Rectangular, Polar, or Path).",
         "Select any entity when idle to reveal blue Grips; click a grip to stretch endpoints, centers, or radii directly.",
         "Use MATCHPROP (MA) to copy layer/color/linetype between objects and OVERKILL to remove duplicate overlapping lines.",
-        "Use OOPS to restore the last erased objects."
+        "Use OOPS to restore the last erased objects.",
+        "Ctrl+V and right-click Paste put the copied objects on the cursor with object snap: click or type x,y for the lower-left corner of the copy, or press Esc to paste nothing. PASTEORIG pastes objects copied in another drawing at the coordinates they were copied from.",
+        "FILLET and CHAMFER also work on a rectangle or closed polyline: pick two of its edges to round or bevel the corner between them (radius 0 makes it sharp again).",
+        "Objects on locked layers are not changed. If everything you chose is on a locked layer, the command names the layer and offers to unlock it; if only some objects are locked, it works on the rest and says how many it skipped."
       ]
     },
     "layers-properties": {
@@ -385,7 +390,8 @@
         "Keep entity color, linetype, and lineweight set to BYLAYER so changing a layer updates all objects on it consistently.",
         "Toggle LWT on the Status Bar to preview real millimeter lineweights on screen.",
         "Run PURGE to remove unused layers, blocks, and styles from heavy imported drawings.",
-        "Insert › Rename (RENAME) gives a block, layer, text style or dimension style a new name, and everything that uses it follows in one Undo step. Names keep the letters you type: Walls stays Walls, and Walls and WALLS count as the same name."
+        "Insert › Rename (RENAME) gives a block, layer, text style or dimension style a new name, and everything that uses it follows in one Undo step. Names keep the letters you type: Walls stays Walls, and Walls and WALLS count as the same name.",
+        "The current layer cannot be frozen; making a frozen layer current thaws it. The filter in the Layers panel finds the layers whose names begin with the text you type; * stands for any characters and ? for one (E-* finds every layer that begins with E-)."
       ]
     },
     "blocks-xrefs": {
@@ -422,7 +428,8 @@
         "Insert › Block Editor (BEDIT) › Edit Geometry in Canvas opens the block. You can draw, erase or move a field label on the canvas. Save Block (BSAVE) updates every copy. Add Grips (DYNBLOCKEDITOR) adds stretch, flip or rotate grips. Click the block where the grip should go. The preview shows what moves.",
         "Insert › Add Field (ATTDEF) places a shared field on the block using its text height. Edit Values (ATTEDIT) or Properties changes the value on one copy and adds a missing value automatically. Sync Fields (ATTSYNC) previews which copies will gain or lose fields before you apply the update.",
         "WBlock saves a block (with its fields and grips), selected objects or the whole drawing as a .DWG file (R2000 format, opens in other CAD programs); without a selection it asks what to save, the base point and the file name.",
-        "Insert › Attach Xref (XATTACH) lets you click where the file goes or press Enter for 0,0. Clip Xref (XCLIP) and Bind Xref (XBIND) prompt you to pick a reference when nothing is selected. In Bind Xref, choose Insert to merge its layers into yours or Bind to keep its layers separate. Name Blocks (RENAMEANONBLOCKS) lets you name *U… blocks from other CAD programs."
+        "Insert › Attach Xref (XATTACH) lets you click where the file goes or press Enter for 0,0. Clip Xref (XCLIP) and Bind Xref (XBIND) prompt you to pick a reference when nothing is selected. In Bind Xref, choose Insert to merge its layers into yours or Bind to keep its layers separate. Name Blocks (RENAMEANONBLOCKS) lets you name *U… blocks from other CAD programs.",
+        "EXPLODE opens a block one level at a time: its own objects become loose objects, and each block inside it stays a block that you can explode next."
       ]
     },
     "find-blocks": {
@@ -544,7 +551,9 @@
         "Insert BOM schedules with TABLE (supports live formulas such as =SUM(C2:C4) and CSV import via DATALINK). TOLERANCE opens a GD&T frame builder: pick the characteristic symbol, diameter, tolerance, material condition and datum references from menus. Add control rows to build a stacked frame; the preview shows every cell before placement.",
         "TABLE, FIELD, TOLERANCE and DATALINK place on the canvas: after the dialog the object follows the cursor as a ghost with OSNAP, click to place (or type x,y), Esc cancels. A GD&T frame can draw a leader arrow — click the hole or edge first, then where the frame goes.",
         "QDIM, DIMSPACE, DIMINSPECT, MLEADERALIGN, TCOUNT and STROKEFONT work with or without a selection: with nothing selected they ask you to pick objects on the canvas and press Enter. QDIM then shows the chained dimensions as a ghost until you click where the dimension line goes. ARCTEXT, DIMJOGGED and DIMBREAK need one object: click it (no Enter needed), or select it first.",
-        "Annotate › Dim, Leader & Data Tools: Dim Break (DIMBREAK, click on a dimension for a manual gap, or choose Automatic to break crossings in the selected dimensions or all visible dimensions). Auto Space (DIMAUTOSPACE) keeps shorter dimensions inside longer ones and moves crowded text or crossing extension lines outward; it previews changes before applying to the whole drawing. Inspect Dim (DIMINSPECT) chooses label, rate and shape; Align Leaders (MLEADERALIGN) aligns to a clicked line; Number Items (TCOUNT) and Worksheet (WORKSHEET) use drawing geometry. Engrave Text (STROKEFONT) keeps an editable copy on a hidden layer."
+        "Annotate › Dim, Leader & Data Tools: Dim Break (DIMBREAK, click on a dimension for a manual gap, or choose Automatic to break crossings in the selected dimensions or all visible dimensions). Auto Space (DIMAUTOSPACE) keeps shorter dimensions inside longer ones and moves crowded text or crossing extension lines outward; it previews changes before applying to the whole drawing. Inspect Dim (DIMINSPECT) chooses label, rate and shape; Align Leaders (MLEADERALIGN) aligns to a clicked line; Number Items (TCOUNT) and Worksheet (WORKSHEET) use drawing geometry. Engrave Text (STROKEFONT) keeps an editable copy on a hidden layer.",
+        "New dimensions go on the layer where the drawing keeps its dimensions, or on the current layer when you made a layer current for them (an empty layer or one with only dimensions or text). In Dim Styles, Layer for new dimensions chooses Automatic, Current layer or a named layer. When a dimension does not go on the current layer, the result bar names the layer and offers Move to current layer.",
+        "Double-click a text, multiline text, dimension, leader or table to type its new text in Properties. Enter or leaving the field saves it as one undo step; Esc keeps the old text."
       ]
     },
     "parametric-constraints": {
@@ -608,7 +617,8 @@
         "Switch from Model to a Layout tab (e.g. Layout1 / Layout2) in the bottom Status Bar to preview your sheet with borders and title block.",
         "Use LAYOUT and MVIEW to configure paper size (A4–A0, ANSI/Arch), orientation, scale (1:1, 1:50, 1:100, Fit), monochrome plot style, and multiple scaled viewports.",
         "Press Ctrl+P or run PLOT to export a crisp, searchable vector PDF directly from the browser or desktop app. At a fixed scale the dialog warns when the drawing would fall off the sheet or under the title block and fixes it in one click: turn the sheet, a larger sheet or a smaller scale. Each pre-export item it names opens the Pre-Export Check on that item; ‹ Back to PDF dialog returns with your choices kept.",
-        "Use PUBLISH to export multiple layouts together, or ETRANSMIT to bundle DWG, DXF, F2D, raster underlays, and a manifest into one ZIP archive."
+        "Use PUBLISH to export multiple layouts together, or ETRANSMIT to bundle DWG, DXF, F2D, raster underlays, and a manifest into one ZIP archive.",
+        "File › Export All as PDF… (EXPORTALLPDF) exports all open drawings: every sheet you have set up becomes its own page, in its own paper size and orientation. Untouched default sheets are left out, and the dialog says how many pages the PDF gets."
       ]
     },
     "sheets-publish-package": {
@@ -878,7 +888,8 @@
         "Use geometry from the current drawing or import multiple .dxf, .dwg, .svg, or .f2d part files in one batch directly inside Nesting Studio.",
         "Edit quantities, allowed rotations, grain lock, priority, and sheet dimensions/margins in the Excel-style parts table.",
         "Run background true-shape nesting (internal bolt holes stay locked to their parent part), then Export Sheet DXF per sheet or click Apply to Drawing.",
-        "After Apply to Drawing the originals stay where they are, so a file of the whole drawing would cut every part twice. For the laser choose Sheets only: the button after Apply, Export DXF/DWG/SVG (also typed as DXFOUT, DWGOUT and SVGOUT), DWG + DXF, Send as ZIP, Batch Export, WBLOCK, Plot and Publish PDF offer it. Sheets only is kept for this nest; Whole drawing applies to that one file only. Split Parts splits the parts on the sheets. Save and Save As still keep the whole drawing."
+        "After Apply to Drawing the originals stay where they are, so a file of the whole drawing would cut every part twice. For the laser choose Sheets only: the button after Apply, Export DXF/DWG/SVG (also typed as DXFOUT, DWGOUT and SVGOUT), DWG + DXF, Send as ZIP, Batch Export, WBLOCK, Plot and Publish PDF offer it. Sheets only is kept for this nest; Whole drawing applies to that one file only. Split Parts splits the parts on the sheets. Save and Save As still keep the whole drawing.",
+        "Check before cutting in the nesting window counts lines and arcs drawn twice (they would be cut twice) and removes them in one click (Remove duplicates). It shows each outline that does not close with the reason, and leaves a title block or drawing frame out of the nest (Nest it as a part brings it back). Export Sheet DXF writes one DXF per sheet, zeroed at 0,0, in one ZIP."
       ]
     },
     "nesting-remnant": {
@@ -1073,11 +1084,11 @@
       "keywords": [
         "box",
         "box maker",
-        "laserbox",
         "finger joint",
         "finger",
         "fingerbox",
         "boxgen",
+        "laserbox",
         "laser",
         "cnc",
         "kerf",
@@ -1136,7 +1147,8 @@
       "tips": [
         "Always dry-run new G-code above the sheet (Z raised) before the first real cut, and check zero point, feed and spindle speed for your material.",
         "G-code is written in mm (G21) for metric drawings and in inches (G20) for inch drawings.",
-        "Order matters: clean → dog-bones → kerf → G-code. Dog-bones added after the kerf step make the kerf toolpaths out of date (Studio blocks export until you apply the kerf again); G-code before the kerf cuts parts half a kerf too small."
+        "Order matters: clean → dog-bones → kerf → G-code. Dog-bones added after the kerf step make the kerf toolpaths out of date (Studio blocks export until you apply the kerf again); G-code before the kerf cuts parts half a kerf too small.",
+        "After 2D Nesting each sheet gets its own file with X0 Y0 at the lower-left corner of the sheet; several files come in one ZIP. The export warns about open path ends and paths the bit would cut twice."
       ]
     },
     "v5-studio-production-tools": {
@@ -1187,7 +1199,8 @@
         "SHEETSET combines multiple .f2d/.dxf files into one auto-numbered package with TOC index table and merged PDF export.",
         "ISOPROJECT projects 2D geometry into Isometric, Dimetric, Cabinet, Cavalier, or Cylindrical views with exact circle-to-ellipse conversion.",
         "STDPART / GEAR inserts parametric ISO/DIN bolts, nuts, washers, holes, and involute spur gears.",
-        "LANGUAGE toggles the core UI between English and Danish while keeping all international CAD commands active."
+        "LANGUAGE switches the user interface to the next of the 13 languages while all international CAD commands stay active.",
+        "An image from IMAGEATTACH is dimmed on screen so the lines you draw on top stay visible. To see a photo or logo at full strength, as it prints, select it and clear Show as underlay in Properties."
       ]
     },
     "split-parts-to-files": {
@@ -1314,7 +1327,8 @@
         "Coordinates are x,y without spaces. An empty line or a space means Enter.",
         "Lines starting with ; are comments.",
         "Example: LINE 0,0 200,0 200,100 0,100 C   draws a closed rectangle with LINE.",
-        "You can put a LISP expression on a line, e.g. (setq r 10) and then use !r as input."
+        "You can put a LISP expression on a line, e.g. (setq r 10) and then use !r as input.",
+        "-ARRAY (or -AR) asks its values one by one, as on the command line: -ARRAY L  R 2 6 1280 456 copies the last object into 2 rows and 6 columns, 1280 and 456 apart. A command that only opens a dialog in Desk2D, such as -PLOT, -INSERT or -VIEW, stops the script on that line and says why."
       ],
       "tips": [
         "If a command name is mistyped, the error says the line number and suggests the closest command (CIRCEL → CIRCLE).",
