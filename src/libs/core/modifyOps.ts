@@ -41,6 +41,7 @@ import {
   PolylineVertex,
   projectPointOnLine,
   sampleAlongPrimitives,
+  type SampleAlongOptions,
   sampleEllipse,
   trimArcByAngles,
   trimCircleByAngles,
@@ -2364,9 +2365,11 @@ export function createPathArray(
   mode: 'count' | 'distance',
   value: number,
   alignToPath = true,
+  /** `legacy`: the places older releases used (see sampleAlongPrimitives) — only to recognise saved arrays. */
+  options: SampleAlongOptions = {},
 ): CadEntity[] {
   const prims = entityToPrimitives(pathEntity, doc);
-  const samples = sampleAlongPrimitives(prims, mode, value);
+  const samples = sampleAlongPrimitives(prims, mode, value, options);
   if (samples.length < 2 || entities.length === 0) return [];
   const baseRef = getEntitySetRefPoint(entities, doc);
   const baseAng = samples[0].tangentAngle;
