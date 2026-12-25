@@ -9971,5 +9971,18 @@
   "{cmd}: Nothing changed — variable \"{name}\" in {rule} is shared with other rules, so it was left unchanged.": "{cmd}: Inget ändrades — variabeln \"{name}\" i {rule} delas med andra regler och lämnades därför oförändrad.",
   "{cmd}: Updated {updates} and solved.": "{cmd}: Uppdaterade {updates} och räknade om.",
   "STRETCH: Crossing window — specify first corner.": "STRETCH: Korsande fönster — ange första hörnet.",
-  "STRETCH: Specify base point (click or type x,y · Esc to cancel).": "STRETCH: Ange baspunkt (klicka eller skriv x,y · Esc avbryter)."
+  "STRETCH: Specify base point (click or type x,y · Esc to cancel).": "STRETCH: Ange baspunkt (klicka eller skriv x,y · Esc avbryter).",
+  "option::First point": "Första punkt",
+  "prompt.break.specifySecondOrFirst": "Ange andra brytpunkt eller {o0}:",
+  "prompt.break.specifyFirstBreak": "Ange första brytpunkt:",
+  "prompt.break.specifySecondOnly": "Ange andra brytpunkt:",
+  "prompt.breakatpoint.selectObject": "Välj objekt att dela:",
+  "prompt.breakatpoint.specifySplitPoint": "Ange delningspunkt:",
+  "BREAK: Select one object at a time — click the object to break.": "BREAK: Välj ett objekt åt gången — klicka på objektet som ska brytas.",
+  "cmd.history::BREAKATPOINT: Select one object at a time — click the object to split.": "BREAKATPOINT: Välj ett objekt åt gången — klicka på objektet som ska delas.",
+  "cmd.history::BREAKATPOINT: Closed circles and full ellipses cannot be split at a single point. Use BREAK with two points.": "BREAKATPOINT: Slutna cirklar och hela ellipser kan inte delas i en enda punkt. Använd BREAK med två punkter.",
+  "cmd.history::BREAKATPOINT: Selected object cannot be split — click a line, polyline, arc, ellipse arc, or spline.": "BREAKATPOINT: Det valda objektet kan inte delas — klicka på en linje, polylinje, båge, ellipsbåge eller spline.",
+  "cmd.history::BREAKATPOINT: No object at click point — click a line, polyline, arc, ellipse arc, or spline.": "BREAKATPOINT: Inget objekt vid klickpunkten — klicka på en linje, polylinje, båge, ellipsbåge eller spline.",
+  "cmd.history::BREAKATPOINT: Split point is outside the selected object — pick a point on the object.": "BREAKATPOINT: Delningspunkten ligger utanför det valda objektet — välj en punkt på objektet.",
+  "cmd.history::BREAKATPOINT: Pick a point between the endpoints of the object.": "BREAKATPOINT: Välj en punkt mellan objektets ändpunkter."
 }

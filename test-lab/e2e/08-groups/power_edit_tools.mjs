@@ -516,6 +516,7 @@ export default {
         let before = (await ents()).length;
         await tool('BREAKATPOINT');
         await clickWorld(30, 0);
+        await clickWorld(30, 0);
         let lines = (await ents()).filter((e) => e.type === 'line' && near(e.p1.y, 0) && near(e.p2.y, 0));
         assert(lines.length === 2, 'Break at Point splits L1 in two');
         await undo();

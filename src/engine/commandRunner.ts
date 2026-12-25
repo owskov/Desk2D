@@ -1078,7 +1078,6 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
       return true;
     case 'SUBTRACT':
       return state.mode === 'PICK_BASE';
-    case 'BREAKATPOINT':
     case 'DIMBREAK':
     case 'NCOPY':
     case 'SYMOFFSET':
@@ -1100,6 +1099,7 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
     case 'CHAMFER':
       return state.mode !== 'D1' && state.mode !== 'D2';
     case 'BREAK':
+    case 'BREAKATPOINT':
     case 'DIVIDE':
     case 'MEASURE':
     case 'EXPLODE':
@@ -2902,7 +2902,49 @@ function startCommandInner(
         selection: new Set(),
       };
 
-    case 'BREAK':
+    case 'BREAK': {
+      const visibleSel = doc.entities.filter((e) => selectedIds.has(e.id) && isEntityVisible(e, doc));
+      if (visibleSel.length === 1) {
+        const ent = visibleSel[0];
+        if (isEntityLocked(ent, doc)) {
+          return lockedRefusal(
+            {
+              name: 'BREAK',
+              step: 0,
+              prompt: 'BREAK Select line, polyline, circle, or arc to break:',
+              options: [],
+              points: [],
+              entityIds: [],
+            },
+            'BREAK',
+            splitLocked(doc, [ent]),
+          );
+        }
+        if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(ent.id))) {
+          return { nextState: null, logs: ['BREAK: Parametric FIX constraint prevents breaking anchored object.'] };
+        }
+        if (
+          ent.type === 'line' ||
+          ent.type === 'polyline' ||
+          ent.type === 'circle' ||
+          ent.type === 'arc' ||
+          ent.type === 'ellipse' ||
+          ent.type === 'spline'
+        ) {
+          return {
+            nextState: {
+              name: 'BREAK',
+              step: 1,
+              mode: 'FIRST',
+              prompt: 'BREAK Specify first break point:',
+              options: [],
+              points: [],
+              entityIds: [ent.id],
+            },
+            selection: new Set([ent.id]),
+          };
+        }
+      }
       return {
         nextState: {
           name: 'BREAK',
@@ -2912,7 +2954,14 @@ function startCommandInner(
           points: [],
           entityIds: [],
         },
+        ...(visibleSel.length > 1
+          ? {
+              selection: new Set(),
+              logs: ['BREAK: Select one object at a time — click the object to break.'],
+            }
+          : {}),
       };
+    }
 
     case 'MATCHPROP':
       return {
@@ -3769,7 +3818,7 @@ function handleCommandPointInner(
   if (bxPt) return bxPt;
   const sketchDimPt = tryHandleSketchDimPoint(state, worldPt, doc, pickTol);
   if (sketchDimPt) return sketchDimPt;
-  const v3Pt = tryHandleV3CommandPoint(state, worldPt, doc, pickTol);
+  const v3Pt = tryHandleV3CommandPoint(state, worldPt, doc, pickTol, pointMeta);
   if (v3Pt) return v3Pt;
   const v4Pt = tryHandleV4CommandPoint(state, worldPt, doc, pickTol, pointMeta);
   if (v4Pt) return v4Pt;
@@ -5591,7 +5640,22 @@ function handleCommandPointInner(
             entityIds: [hit.id],
             points: [worldPt],
             basePoint: worldPt,
-            prompt: 'BREAK Specify second break point (or click same point to split):',
+            options: [{ label: 'First point', keyword: 'F' }],
+            prompt: 'BREAK Specify second break point or [First point]:',
+          },
+          selection: new Set([hit.id]),
+        };
+      }
+      if (state.mode === 'FIRST') {
+        return {
+          nextState: {
+            ...state,
+            mode: undefined,
+            step: 2,
+            points: [worldPt],
+            basePoint: worldPt,
+            options: [],
+            prompt: 'BREAK Specify second break point:',
           },
         };
       }
@@ -5607,6 +5671,7 @@ function handleCommandPointInner(
             entities: [...d.entities.filter((e) => e.id !== target.id), ...pieces],
           }),
         pushUndo: true,
+        selection: new Set(),
         logs: [`BREAK: Resulting pieces: ${pieces.length}.`],
       };
     }
@@ -8193,6 +8258,20 @@ function handleCommandInputInner(
         docPatch: (d) => ({ ...d, settings: { ...d.settings, chamferDist1: d1, chamferDist2: parsed.value } }),
       };
     }
+  }
+
+  // BREAK [First point] option — lets the user specify the first break point with full OSNAP
+  if (state.name === 'BREAK' && (state.entityIds?.length ?? 0) === 1 && state.mode !== 'FIRST' && (upper === 'F' || upper === 'FIRST')) {
+    return {
+      nextState: {
+        ...state,
+        mode: 'FIRST',
+        points: [],
+        basePoint: null,
+        options: [],
+        prompt: 'BREAK Specify first break point:',
+      },
+    };
   }
 
   // ROTATE Copy / Reference / angle in degrees

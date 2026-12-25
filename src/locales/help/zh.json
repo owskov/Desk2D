@@ -348,7 +348,7 @@
         "使用 MOVE (M)、COPY (CO)、ROTATE (RO)、MIRROR (MI)、SCALE (SC)、ALIGN (AL) 和 STRETCH (S) 变换选定对象。",
         "在 TRIM 中，使用“选择剪切边”将下一次剪切限制在一条轮廓上。当原对象和偏移副本都与同一个圆相交时，这很有用。",
         "使用 TRIM (TR)、EXTEND (EX)、FILLET (F)、CHAMFER (CHA)、BREAK (BR) 和 JOIN (J) 整理相交处。",
-        "使用 BREAKATPOINT 在单个拾取点处将对象打断。",
+        "使用 BREAKATPOINT 可在精确单点打断直线、多段线、圆弧、椭圆弧或样条曲线：先选择一个对象（或预先选中），再用 OSNAP 指定打断点。在 BREAK 中，选择对象后选择“第一点 (F)”即可用 OSNAP 精确定位两个打断点。",
         "使用 OFFSET (O) 创建平行图形，或使用 ARRAY（矩形、环形或路径）创建规律排列的副本。",
         "空闲时选择任意对象即可显示蓝色夹点；单击夹点可直接拉伸端点、圆心或半径。",
         "使用 MATCHPROP (MA) 在对象之间复制图层/颜色/线型，使用 OVERKILL 删除重复重叠的直线。",

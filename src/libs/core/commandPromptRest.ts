@@ -187,6 +187,9 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.stretch.objectSSpecify", "({v0} object(s)) Specify second point of displacement:"],
   // BREAK
   ["prompt.break.specifySecondBreak", "Specify second break point (or click same point to split):"],
+  ["prompt.break.specifySecondOrFirst", "Specify second break point or {o0}:"],
+  ["prompt.break.specifyFirstBreak", "Specify first break point:"],
+  ["prompt.break.specifySecondOnly", "Specify second break point:"],
   // MATCHPROP
   ["prompt.matchprop.sourceClickDestination", "Source=\"{t0}\" ({t1}). Click destination objects (Esc to finish):"],
   // ALIGN
@@ -413,6 +416,8 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.splinecv.controlPointSpline", "(control-point spline: the curve is pulled towards the points but does not pass through them): Click the first control point:"],
   // BREAKATPOINT
   ["prompt.breakatpoint.pickObjectSplit", "Pick object and split point:"],
+  ["prompt.breakatpoint.selectObject", "Select object to split:"],
+  ["prompt.breakatpoint.specifySplitPoint", "Specify split point:"],
   // DIMBREAK
   ["prompt.dimbreak.automaticallyBreakCrossings", "Automatically break crossings on {v0} selected dimension, or click the first dimension line for a manual gap:"],
   ["prompt.dimbreak.automaticallyBreakCrossings2", "Automatically break crossings on {v0} selected dimensions, or click the first dimension line for a manual gap:"],

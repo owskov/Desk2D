@@ -364,7 +364,7 @@
         "Transformer valgte objekter med MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) og STRETCH (S).",
         "I TRIM kan du bruke Velg skjærekant for å begrense neste kutt til én kontur. Det hjelper når originalen og en parallell kopi begge krysser den samme sirkelen.",
         "Rydd opp i skjæringspunkter med TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) og JOIN (J).",
-        "Bruk BREAKATPOINT for å dele et objekt i ett enkelt valgt punkt.",
+        "Bruk BREAKATPOINT til å dele en linje, polylinje, bue, ellipsebue eller spline i ett nøyaktig punkt: velg ett objekt (eller forhåndsvelg det), og velg deretter delepunktet med OSNAP. I BREAK velger du Første punkt (F) etter objektvalg for å plassere begge brytepunktene med OSNAP.",
         "Lag parallell geometri med OFFSET (O) eller mønsterkopier med ARRAY (rektangulær, polar eller langs bane).",
         "Velg et objekt når ingen kommando er aktiv for å vise blå grep; klikk på et grep for å strekke endepunkter, sentrum eller radier direkte.",
         "Bruk MATCHPROP (MA) for å overføre lag, farge og linjetype mellom objekter, og OVERKILL for å fjerne dupliserte overlappende linjer.",

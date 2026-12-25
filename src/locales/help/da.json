@@ -380,7 +380,7 @@
         "Transformér valgte objekter med MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) og STRETCH (S).",
         "I TRIM kan du bruge Vælg skærekant til at begrænse næste snit til én kontur. Det hjælper, når originalen og en parallel kopi begge krydser den samme cirkel.",
         "Ryd op i skæringer med TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) og JOIN (J).",
-        "Brug BREAKATPOINT til at opdele et objekt i ét valgt punkt.",
+        "Brug BREAKATPOINT til at opdele en linje, polylinje, bue, ellipsebue eller spline i ét præcist punkt: vælg ét objekt (eller markér det på forhånd), og vælg derefter delepunktet med OSNAP. I BREAK kan du vælge Første punkt (F) efter objektvalg for at placere begge brudpunkter med OSNAP.",
         "Opret parallel geometri med OFFSET (O) eller mønsterkopier med ARRAY (Rektangulær, Polar eller Sti).",
         "Markér et objekt i hviletilstand for at vise blå greb; klik på et greb for at strække endepunkter, centre eller radier direkte.",
         "Brug MATCHPROP (MA) til at overføre lag/farve/stregtype mellem objekter og OVERKILL til at fjerne overlappende dubletlinjer.",

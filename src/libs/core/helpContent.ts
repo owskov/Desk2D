@@ -328,7 +328,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Transform selected objects with MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL), and STRETCH (S).',
       'In TRIM, use Pick boundary to limit the next cut to one contour. This helps when the original and an offset both cross the same circle.',
       'Clean up intersections with TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR), and JOIN (J).',
-      'Use BREAKATPOINT to split an object at a single picked point.',
+      'Use BREAKATPOINT to split a line, polyline, arc, ellipse arc, or spline at one exact point: select one object (or preselect it first), then pick the split point with OSNAP. In BREAK, choose First point (F) after picking an object to place both break points with OSNAP.',
       'Create parallel geometry with OFFSET (O) or patterned copies with ARRAY (Rectangular, Polar, or Path).',
       'Select any entity when idle to reveal blue Grips; click a grip to stretch endpoints, centers, or radii directly.',
       'Use MATCHPROP (MA) to copy layer/color/linetype between objects and OVERKILL to remove duplicate overlapping lines.',

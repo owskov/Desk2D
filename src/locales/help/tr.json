@@ -348,7 +348,7 @@
         "Seçili nesneleri MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) ve STRETCH (S) ile dönüştürün.",
         "TRIM'de bir sonraki kesimi tek bir konturla sınırlamak için Kesme sınırını seç seçeneğini kullanın. Bu, orijinal ve ötelenmiş kopya aynı daireyi kestiğinde işe yarar.",
         "Kesişimleri TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) ve JOIN (J) ile düzenleyin.",
-        "Bir nesneyi seçilen tek bir noktadan bölmek için BREAKATPOINT komutunu kullanın.",
+        "Bir çizgiyi, çoklu çizgiyi, yayı, elips yayını veya spline eğrisini tek bir kesin noktadan bölmek için BREAKATPOINT kullanın: bir nesne seçin (veya önceden seçin), ardından OSNAP ile bölme noktasını belirtin. BREAK komutunda, nesneyi seçtikten sonra her iki bölme noktasını da OSNAP ile yerleştirmek için İlk nokta (F) seçeneğini seçin.",
         "OFFSET (O) ile paralel geometri veya ARRAY (Dikdörtgen, Kutupsal ya da Yol) ile desenli kopyalar oluşturun.",
         "Mavi tutamaçları göstermek için boştayken herhangi bir nesneyi seçin; uç noktaları, merkezleri veya yarıçapları doğrudan esnetmek için bir tutamaca tıklayın.",
         "Nesneler arasında katman/renk/çizgi tipi kopyalamak için MATCHPROP (MA), yinelenen üst üste binen çizgileri kaldırmak için OVERKILL kullanın.",

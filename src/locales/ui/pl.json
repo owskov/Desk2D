@@ -9971,5 +9971,18 @@
   "{cmd}: Nothing changed — variable \"{name}\" in {rule} is shared with other rules, so it was left unchanged.": "{cmd}: Nic nie zmieniono — zmienna „{name}” w {rule} jest współdzielona z innymi regułami, więc pozostawiono ją bez zmian.",
   "{cmd}: Updated {updates} and solved.": "{cmd}: Zaktualizowano {updates} i rozwiązano.",
   "STRETCH: Crossing window — specify first corner.": "STRETCH: Okno przecinające — wskaż pierwszy narożnik.",
-  "STRETCH: Specify base point (click or type x,y · Esc to cancel).": "STRETCH: Wskaż punkt bazowy (kliknij lub wpisz x,y · Esc anuluje)."
+  "STRETCH: Specify base point (click or type x,y · Esc to cancel).": "STRETCH: Wskaż punkt bazowy (kliknij lub wpisz x,y · Esc anuluje).",
+  "option::First point": "Pierwszy punkt",
+  "prompt.break.specifySecondOrFirst": "Wskaż drugi punkt przerwania lub {o0}:",
+  "prompt.break.specifyFirstBreak": "Wskaż pierwszy punkt przerwania:",
+  "prompt.break.specifySecondOnly": "Wskaż drugi punkt przerwania:",
+  "prompt.breakatpoint.selectObject": "Wybierz obiekt do podziału:",
+  "prompt.breakatpoint.specifySplitPoint": "Wskaż punkt podziału:",
+  "BREAK: Select one object at a time — click the object to break.": "BREAK: Wybierz po jednym obiekcie — kliknij obiekt do przerwania.",
+  "cmd.history::BREAKATPOINT: Select one object at a time — click the object to split.": "BREAKATPOINT: Wybierz po jednym obiekcie — kliknij obiekt do podziału.",
+  "cmd.history::BREAKATPOINT: Closed circles and full ellipses cannot be split at a single point. Use BREAK with two points.": "BREAKATPOINT: Zamkniętych okręgów i pełnych elips nie można podzielić w jednym punkcie. Użyj BREAK z dwoma punktami.",
+  "cmd.history::BREAKATPOINT: Selected object cannot be split — click a line, polyline, arc, ellipse arc, or spline.": "BREAKATPOINT: Wybranego obiektu nie można podzielić — kliknij linię, polilinię, łuk, łuk eliptyczny lub splajn.",
+  "cmd.history::BREAKATPOINT: No object at click point — click a line, polyline, arc, ellipse arc, or spline.": "BREAKATPOINT: Brak obiektu w punkcie kliknięcia — kliknij linię, polilinię, łuk, łuk eliptyczny lub splajn.",
+  "cmd.history::BREAKATPOINT: Split point is outside the selected object — pick a point on the object.": "BREAKATPOINT: Punkt podziału znajduje się poza wybranym obiektem — wskaż punkt na obiekcie.",
+  "cmd.history::BREAKATPOINT: Pick a point between the endpoints of the object.": "BREAKATPOINT: Wskaż punkt między końcami obiektu."
 }

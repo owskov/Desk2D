@@ -363,7 +363,7 @@
         "Transforme objetos selecionados com MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) e STRETCH (S).",
         "No TRIM, use Escolher aresta de corte para limitar o próximo corte a um só contorno. Isso ajuda quando o original e uma cópia deslocada cruzam o mesmo círculo.",
         "Limpe interseções com TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) e JOIN (J).",
-        "Use BREAKATPOINT para dividir um objeto em um único ponto clicado.",
+        "Use BREAKATPOINT para dividir uma linha, polilinha, arco, arco de elipse ou spline em um ponto exato: selecione um objeto (ou pré-selecione-o antes) e indique o ponto de divisão com OSNAP. Em BREAK, escolha Primeiro ponto (F) após selecionar um objeto para posicionar ambos os pontos de quebra com OSNAP.",
         "Crie geometria paralela com OFFSET (O) ou cópias padronizadas com ARRAY (Retangular, Polar ou por Caminho).",
         "Selecione qualquer entidade sem comando ativo para exibir as Alças (Grips) azuis; clique em uma alça para esticar extremidades, centros ou raios diretamente.",
         "Use MATCHPROP (MA) para copiar camada/cor/tipo de linha entre objetos e OVERKILL para remover linhas duplicadas sobrepostas.",

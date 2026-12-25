@@ -351,7 +351,7 @@
         "Przekształcaj zaznaczone obiekty poleceniami MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) i STRETCH (S).",
         "W TRIM użyj Wybierz krawędź tnącą, aby ograniczyć następne cięcie do jednego konturu. Pomaga to, gdy oryginał i kopia odsunięta przecinają ten sam okrąg.",
         "Porządkuj przecięcia poleceniami TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) i JOIN (J).",
-        "Użyj BREAKATPOINT, aby rozdzielić obiekt w jednym wskazanym punkcie.",
+        "Użyj BREAKATPOINT, aby podzielić linię, polilinię, łuk, łuk eliptyczny lub splajn w jednym dokładnym punkcie: wybierz jeden obiekt (lub zaznacz go wcześniej), a następnie wskaż punkt podziału z OSNAP. W BREAK wybierz Pierwszy punkt (F) po wskazaniu obiektu, aby umieścić oba punkty przerwania z OSNAP.",
         "Twórz równoległą geometrię poleceniem OFFSET (O) lub powtarzalne kopie poleceniem ARRAY (Prostokątny, Biegunowy lub Ścieżkowy).",
         "Zaznacz dowolny obiekt w stanie bezczynności, aby wyświetlić niebieskie uchwyty; kliknij uchwyt, aby bezpośrednio rozciągnąć końce, środki lub promienie.",
         "Użyj MATCHPROP (MA), aby skopiować warstwę/kolor/rodzaj linii między obiektami, oraz OVERKILL, aby usunąć nakładające się duplikaty linii.",

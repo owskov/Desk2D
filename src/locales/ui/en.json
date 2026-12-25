@@ -9971,5 +9971,18 @@
   "{cmd}: Nothing changed — variable \"{name}\" in {rule} is shared with other rules, so it was left unchanged.": "{cmd}: Nothing changed — variable \"{name}\" in {rule} is shared with other rules, so it was left unchanged.",
   "{cmd}: Updated {updates} and solved.": "{cmd}: Updated {updates} and solved.",
   "STRETCH: Crossing window — specify first corner.": "STRETCH: Crossing window — specify first corner.",
-  "STRETCH: Specify base point (click or type x,y · Esc to cancel).": "STRETCH: Specify base point (click or type x,y · Esc to cancel)."
+  "STRETCH: Specify base point (click or type x,y · Esc to cancel).": "STRETCH: Specify base point (click or type x,y · Esc to cancel).",
+  "option::First point": "First point",
+  "prompt.break.specifySecondOrFirst": "Specify second break point or {o0}:",
+  "prompt.break.specifyFirstBreak": "Specify first break point:",
+  "prompt.break.specifySecondOnly": "Specify second break point:",
+  "prompt.breakatpoint.selectObject": "Select object to split:",
+  "prompt.breakatpoint.specifySplitPoint": "Specify split point:",
+  "BREAK: Select one object at a time — click the object to break.": "BREAK: Select one object at a time — click the object to break.",
+  "cmd.history::BREAKATPOINT: Select one object at a time — click the object to split.": "BREAKATPOINT: Select one object at a time — click the object to split.",
+  "cmd.history::BREAKATPOINT: Closed circles and full ellipses cannot be split at a single point. Use BREAK with two points.": "BREAKATPOINT: Closed circles and full ellipses cannot be split at a single point. Use BREAK with two points.",
+  "cmd.history::BREAKATPOINT: Selected object cannot be split — click a line, polyline, arc, ellipse arc, or spline.": "BREAKATPOINT: Selected object cannot be split — click a line, polyline, arc, ellipse arc, or spline.",
+  "cmd.history::BREAKATPOINT: No object at click point — click a line, polyline, arc, ellipse arc, or spline.": "BREAKATPOINT: No object at click point — click a line, polyline, arc, ellipse arc, or spline.",
+  "cmd.history::BREAKATPOINT: Split point is outside the selected object — pick a point on the object.": "BREAKATPOINT: Split point is outside the selected object — pick a point on the object.",
+  "cmd.history::BREAKATPOINT: Pick a point between the endpoints of the object.": "BREAKATPOINT: Pick a point between the endpoints of the object."
 }
