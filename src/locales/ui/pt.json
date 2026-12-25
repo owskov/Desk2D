@@ -702,6 +702,7 @@
   "cmd.history::SKETCHDIM is a Preview feature. Turn on “Show Preview / Experimental Features” in Settings to use Sketch Dim.": "SKETCHDIM é um recurso de prévia. Ative “Mostrar recursos de prévia / experimentais” nas Configurações para usar Cota esboço.",
   "nest::Running…": "Executando…",
   "script::Running…": "Executando…",
+  "script::Nothing in the drawing was changed.": "Nada foi alterado no desenho.",
   " object": " objeto",
   "call": "chamada",
   "Applying…": "Aplicando…",

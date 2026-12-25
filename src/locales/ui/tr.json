@@ -604,6 +604,7 @@
   "cmd.history::SKETCHDIM is a Preview feature. Turn on “Show Preview / Experimental Features” in Settings to use Sketch Dim.": "SKETCHDIM bir önizleme özelliğidir. Eskiz ölçüsünü kullanmak için Ayarlar'da “Önizleme / Deneysel özellikleri göster” seçeneğini açın.",
   "nest::Running…": "Çalışıyor…",
   "script::Running…": "Çalışıyor…",
+  "script::Nothing in the drawing was changed.": "Çizimde hiçbir şey değiştirilmedi.",
   " object": " nesne",
   "call": "çağrı",
   "Applying…": "Uygulanıyor…",

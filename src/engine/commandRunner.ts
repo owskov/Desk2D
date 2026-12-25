@@ -405,9 +405,13 @@ export function syncCommandStateWithDoc(
   if (!state || state.name !== 'LINE' || !state.lineSegmentIds || state.lineSegmentIds.length === 0) {
     return state;
   }
+  // Look up only this command's own segments, newest first: they sit at the end of the list, so a long script of
+  // LINE commands no longer scans the whole drawing after every input (gns-scripts-01).
+  const wanted = new Set(state.lineSegmentIds);
   const lineById = new Map<string, LineEntity>();
-  for (const e of doc.entities) {
-    if (e.type === 'line') lineById.set(e.id, e);
+  for (let k = doc.entities.length - 1; k >= 0 && lineById.size < wanted.size; k--) {
+    const e = doc.entities[k];
+    if (e.type === 'line' && wanted.has(e.id)) lineById.set(e.id, e);
   }
   let changed = false;
   const nextPoints = state.points.slice();
