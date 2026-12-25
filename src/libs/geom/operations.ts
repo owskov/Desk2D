@@ -1,4 +1,4 @@
-import { Arc2D, Circle2D, DEG2RAD, EPS, Point2D, PolylineVertex, Segment2D, TWO_PI } from './types';
+import { Arc2D, Circle2D, CurvePrimitive, DEG2RAD, EPS, Point2D, PolylineVertex, Segment2D, TWO_PI } from './types';
 import {
   add,
   angleBetweenPoints,
@@ -21,6 +21,130 @@ import {
 import { intersectCircleCircle, intersectInfiniteLineCircle, intersectInfiniteLines } from './intersections';
 import { arcToBulge, bulgeToArc, closestPointOnArc, polygonSignedArea, samplePolyline } from './curves';
 import { bboxFromPoints } from './bbox';
+
+export interface TtrCandidate {
+  center: Point2D;
+  t1: Point2D;
+  t2: Point2D;
+}
+
+/**
+ * Enumerate all circles of `radius` tangent to two primitives (line/ray/xline or circle/arc),
+ * together with their exact tangency points `t1` (on `p1`) and `t2` (on `p2`).
+ */
+export function circleTTRCandidates(
+  p1: CurvePrimitive,
+  p2: CurvePrimitive,
+  radius: number,
+): TtrCandidate[] {
+  if (!Number.isFinite(radius) || radius <= 1e-7) return [];
+
+  const isLin = (p: CurvePrimitive): p is Extract<CurvePrimitive, { kind: 'segment' | 'ray' | 'xline' }> =>
+    p.kind === 'segment' || p.kind === 'ray' || p.kind === 'xline';
+  const isRound = (p: CurvePrimitive): p is Extract<CurvePrimitive, { kind: 'circle' | 'arc' }> =>
+    p.kind === 'circle' || p.kind === 'arc';
+  const linPts = (p: Extract<CurvePrimitive, { kind: 'segment' | 'ray' | 'xline' }>): [Point2D, Point2D] =>
+    p.kind === 'segment' ? [p.p1, p.p2] : [p.origin, add(p.origin, p.dir)];
+
+  const circleTanPoint = (
+    c: Extract<CurvePrimitive, { kind: 'circle' | 'arc' }>,
+    fc: Point2D,
+    isExternal: boolean,
+  ): Point2D | null => {
+    const v = sub(fc, c.center);
+    const dCenter = Math.hypot(v.x, v.y);
+    if (dCenter < EPS) return null;
+    // External (d = r + R) or internal inside (d = r - R, r >= R): tangent lies along +(fc - C).
+    // Enclosing internal (d = R - r, r < R): tangent lies on the opposite side -(fc - C).
+    const dirSign = isExternal || c.radius >= radius ? 1 : -1;
+    return add(c.center, scale(v, (dirSign * c.radius) / dCenter));
+  };
+
+  const out: TtrCandidate[] = [];
+  const pushValid = (center: Point2D, t1: Point2D | null, t2: Point2D | null) => {
+    if (!t1 || !t2) return;
+    const coordScale = Math.max(
+      1,
+      radius,
+      Math.abs(center.x),
+      Math.abs(center.y),
+      Math.abs(t1.x),
+      Math.abs(t1.y),
+      Math.abs(t2.x),
+      Math.abs(t2.y),
+    );
+    const tanTol = Math.max(1e-7, Math.min(1e-3, radius * 1e-4), 256 * Number.EPSILON * coordScale);
+    if (Math.abs(dist(center, t1) - radius) <= tanTol && Math.abs(dist(center, t2) - radius) <= tanTol) {
+      out.push({ center, t1, t2 });
+    }
+  };
+
+  if (isLin(p1) && isLin(p2)) {
+    const [a1, a2] = linPts(p1);
+    const [b1, b2] = linPts(p2);
+    const n1 = perp(norm(sub(a2, a1)));
+    const n2 = perp(norm(sub(b2, b1)));
+    for (const s1 of [-1, 1]) {
+      for (const s2 of [-1, 1]) {
+        const hit = intersectInfiniteLines(
+          add(a1, scale(n1, s1 * radius)),
+          add(a2, scale(n1, s1 * radius)),
+          add(b1, scale(n2, s2 * radius)),
+          add(b2, scale(n2, s2 * radius)),
+        );
+        if (!hit) continue;
+        const t1 = projectPointOnLine(hit.point, a1, a2).point;
+        const t2 = projectPointOnLine(hit.point, b1, b2).point;
+        pushValid(hit.point, t1, t2);
+      }
+    }
+  } else if (isLin(p1) && isRound(p2)) {
+    const [a1, a2] = linPts(p1);
+    const n1 = perp(norm(sub(a2, a1)));
+    const offsets: ReadonlyArray<{ rc: number; isExternal: boolean }> = [
+      { rc: p2.radius + radius, isExternal: true },
+      { rc: Math.abs(p2.radius - radius), isExternal: false },
+    ];
+    for (const s1 of [-1, 1]) {
+      const la = add(a1, scale(n1, s1 * radius));
+      const lb = add(a2, scale(n1, s1 * radius));
+      for (const { rc, isExternal } of offsets) {
+        if (rc < EPS) continue;
+        for (const h of intersectInfiniteLineCircle(la, lb, { center: p2.center, radius: rc })) {
+          const t1 = projectPointOnLine(h.point, a1, a2).point;
+          const t2 = circleTanPoint(p2, h.point, isExternal);
+          pushValid(h.point, t1, t2);
+        }
+      }
+    }
+  } else if (isRound(p1) && isLin(p2)) {
+    for (const c of circleTTRCandidates(p2, p1, radius)) {
+      out.push({ center: c.center, t1: c.t2, t2: c.t1 });
+    }
+  } else if (isRound(p1) && isRound(p2)) {
+    const off1: ReadonlyArray<{ rc: number; isExternal: boolean }> = [
+      { rc: p1.radius + radius, isExternal: true },
+      { rc: Math.abs(p1.radius - radius), isExternal: false },
+    ];
+    const off2: ReadonlyArray<{ rc: number; isExternal: boolean }> = [
+      { rc: p2.radius + radius, isExternal: true },
+      { rc: Math.abs(p2.radius - radius), isExternal: false },
+    ];
+    for (const { rc: r1, isExternal: ext1 } of off1) {
+      if (r1 < EPS) continue;
+      for (const { rc: r2, isExternal: ext2 } of off2) {
+        if (r2 < EPS) continue;
+        for (const fc of intersectCircleCircle({ center: p1.center, radius: r1 }, { center: p2.center, radius: r2 })) {
+          const t1 = circleTanPoint(p1, fc, ext1);
+          const t2 = circleTanPoint(p2, fc, ext2);
+          pushValid(fc, t1, t2);
+        }
+      }
+    }
+  }
+
+  return out;
+}
 
 export interface FilletResult {
   seg1: Segment2D;

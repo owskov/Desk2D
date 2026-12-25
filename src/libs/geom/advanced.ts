@@ -35,12 +35,9 @@ import {
   sampleArc,
 } from './curves';
 import {
-  intersectCircleCircle,
-  intersectInfiniteLineCircle,
   intersectInfiniteLines,
-  intersectSegments,
 } from './intersections';
-import { computeFilletLines } from './operations';
+import { circleTTRCandidates, computeFilletLines } from './operations';
 
 // ---------- ARC VARIANTS (SER, SEA, CSA) ----------
 
@@ -106,8 +103,9 @@ export function arcFromCenterStartAngle(
 // ---------- CIRCLE TANGENT-TANGENT-RADIUS (TTR) ----------
 
 /**
- * Exact Circle TTR solver: finds a circle of radius `r` tangent to two primitives
- * (Segment/Line or Circle/Arc), picking the candidate center closest to the midpoint of `hint1` & `hint2`.
+ * Exact Circle TTR solver: finds a circle of radius `radius` tangent to two primitives
+ * (Segment/Line or Circle/Arc), picking the candidate whose tangency points `t1, t2`
+ * are closest to the user's pick points `hint1` & `hint2` (tie-breaker: center closest to midpoint).
  */
 export function circleFromTTR(
   p1: CurvePrimitive,
@@ -116,58 +114,16 @@ export function circleFromTTR(
   hint1: Point2D,
   hint2: Point2D,
 ): Circle2D | null {
-  if (radius <= 1e-6) return null;
+  const candidates = circleTTRCandidates(p1, p2, radius);
+  if (candidates.length === 0) return null;
   const target = { x: (hint1.x + hint2.x) * 0.5, y: (hint1.y + hint2.y) * 0.5 };
-  const centers: Point2D[] = [];
-
-  const isLin = (p: CurvePrimitive): p is Extract<CurvePrimitive, { kind: 'segment' | 'ray' | 'xline' }> =>
-    p.kind === 'segment' || p.kind === 'ray' || p.kind === 'xline';
-  const linPts = (p: Extract<CurvePrimitive, { kind: 'segment' | 'ray' | 'xline' }>): [Point2D, Point2D] =>
-    p.kind === 'segment' ? [p.p1, p.p2] : [p.origin, add(p.origin, p.dir)];
-
-  if (isLin(p1) && isLin(p2)) {
-    const [a1, a2] = linPts(p1);
-    const [b1, b2] = linPts(p2);
-    const n1 = perp(norm(sub(a2, a1)));
-    const n2 = perp(norm(sub(b2, b1)));
-    for (const s1 of [-1, 1]) {
-      for (const s2 of [-1, 1]) {
-        const hit = intersectInfiniteLines(
-          add(a1, scale(n1, s1 * radius)),
-          add(a2, scale(n1, s1 * radius)),
-          add(b1, scale(n2, s2 * radius)),
-          add(b2, scale(n2, s2 * radius)),
-        );
-        if (hit) centers.push(hit.point);
-      }
-    }
-  } else if (isLin(p1) && (p2.kind === 'circle' || p2.kind === 'arc')) {
-    const [a1, a2] = linPts(p1);
-    const n1 = perp(norm(sub(a2, a1)));
-    for (const s1 of [-1, 1]) {
-      const la = add(a1, scale(n1, s1 * radius));
-      const lb = add(a2, scale(n1, s1 * radius));
-      for (const rc of [p2.radius + radius, Math.abs(p2.radius - radius)]) {
-        if (rc < 1e-6) continue;
-        for (const h of intersectInfiniteLineCircle(la, lb, { center: p2.center, radius: rc })) {
-          centers.push(h.point);
-        }
-      }
-    }
-  } else if ((p1.kind === 'circle' || p1.kind === 'arc') && isLin(p2)) {
-    return circleFromTTR(p2, p1, radius, hint2, hint1);
-  } else if ((p1.kind === 'circle' || p1.kind === 'arc') && (p2.kind === 'circle' || p2.kind === 'arc')) {
-    for (const r1 of [p1.radius + radius, Math.abs(p1.radius - radius)]) {
-      for (const r2 of [p2.radius + radius, Math.abs(p2.radius - radius)]) {
-        if (r1 < 1e-6 || r2 < 1e-6) continue;
-        centers.push(...intersectCircleCircle({ center: p1.center, radius: r1 }, { center: p2.center, radius: r2 }));
-      }
-    }
-  }
-
-  if (centers.length === 0) return null;
-  centers.sort((a, b) => dist(a, target) - dist(b, target));
-  return { center: centers[0], radius };
+  candidates.sort((a, b) => {
+    const sa = dist(a.t1, hint1) + dist(a.t2, hint2);
+    const sb = dist(b.t1, hint1) + dist(b.t2, hint2);
+    if (Math.abs(sa - sb) > 1e-9) return sa - sb;
+    return dist(a.center, target) - dist(b.center, target);
+  });
+  return { center: candidates[0].center, radius };
 }
 
 // ---------- POLYLINE FILLET ALL CORNERS ----------
