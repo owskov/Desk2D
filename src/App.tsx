@@ -505,6 +505,12 @@ import { insertConflicts, prepareInsert } from '@export/myBlocks';
 import { isToolPanelId, type ToolPanelId } from './components/ToolDock';
 import { QuickCalcPanel, ToolDockHost } from './components/Wave1ToolPanels';
 import { CommandOutcomeBar, type CommandOutcomeAction, type CommandOutcomeBanner } from './components/CommandOutcomeBar';
+import {
+  outcomeAfterActiveCommandChange,
+  outcomeAfterCommandStart,
+  outcomeAfterCommandSuccess,
+  outcomeAfterEscape,
+} from '@core/commandOutcomePolicy';
 import { AcademyPanel } from './components/AcademyPanel';
 import { ConfirmDialog, type ConfirmDialogRequest } from './components/ConfirmDialog';
 import { commandStepCommaRole } from './engine/commandStepComma';
@@ -7524,12 +7530,16 @@ export const App: React.FC = () => {
   );
   showLockedRefusalRef.current = showLockedRefusal;
 
-  // The Preview notice belongs to the command that was typed: the next command step replaces it, so it never stays
-  // on screen under a running tool (User Test R1, finding 3).
+  // Refused-command notices belong to the refused attempt: starting another command or ending the active command
+  // clears them so they never linger over the drawing (besked-sluger-01), while committed results with Undo/Move stay.
+  const prevActiveCmdNameRef = useRef<string | undefined>(activeCommand?.name);
   useEffect(() => {
-    if (!activeCommand) return;
-    setCommandOutcome((prev) => (prev?.extraAction?.testId === 'preview-gate-enable-btn' ? null : prev));
-  }, [activeCommand]);
+    const prevName = prevActiveCmdNameRef.current;
+    const nextName = activeCommand?.name;
+    prevActiveCmdNameRef.current = nextName;
+    if (prevName === nextName) return;
+    setCommandOutcome((prev) => outcomeAfterActiveCommandChange(prev, prevName, nextName));
+  }, [activeCommand?.name]);
 
   useEffect(() => {
     if (commandOutcome?.cmd !== 'BOUNDARY' || activeCommand?.name === 'BOUNDARY') return;
@@ -7684,6 +7694,8 @@ export const App: React.FC = () => {
                 },
                 finalDoc ?? doc,
               );
+            } else if (applied && !rejected && !res.outcome) {
+              setCommandOutcome((prev) => outcomeAfterCommandSuccess(prev, restoredPrevCmd?.name));
             }
             if (applied && placementView && windowZoom) {
               handleZoomWindow(...windowZoom.window, { onFrame: (camera) => { placementView.camera = camera; } });
@@ -8062,6 +8074,7 @@ export const App: React.FC = () => {
           cmd,
           summary: msg,
           tone: 'warn',
+          zero: true,
           persistent: true,
           extraAction: {
             label: trFmt('Switch to {tab}', { tab: tUi('status.model', uiLang) }, uiLang),
@@ -8400,6 +8413,7 @@ export const App: React.FC = () => {
       // Academy Mode: a transparent 'ZOOM inside LINE keeps the LINE film.
       if (!isTransparent) showAcademyFilmRef.current(resolved);
       if (!isTransparent) {
+        setCommandOutcome((prev) => outcomeAfterCommandStart(prev));
         pendingWorkflowDoneRef.current = null;
         setLastCommandName(resolved);
         if (suspendedStack.length > 0) setSuspendedStack([]);
@@ -9110,6 +9124,7 @@ export const App: React.FC = () => {
       setRenameTabId(null);
       return;
     }
+    setCommandOutcome((prev) => outcomeAfterEscape(prev));
     if (activeCommand) {
       if (activeCommand.name === 'UX_PICK') {
         endUxPick(activeCommand.mode);

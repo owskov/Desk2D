@@ -1108,8 +1108,11 @@ body {
   white-space: normal;
   overflow-wrap: anywhere;
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+.canvas-command-banner > button,
+.canvas-command-banner > label > select {
   pointer-events: auto;
-  cursor: default;
 }
 .canvas-command-banner .cmd-prompt {
   min-width: 0;
@@ -7563,10 +7566,15 @@ body {
   min-height: 54px;
   overflow: visible;
   z-index: 35;
+  pointer-events: none;
 }
 .cad-cli[data-expanded="false"]:not(:has(> .drawing-open-notice)) .cli-tools [data-testid="file-notice"] {
   height: auto;
   min-height: 54px;
+  pointer-events: none;
+}
+.cad-cli[data-expanded="false"]:not(:has(> .drawing-open-notice)) .cli-tools:has([data-testid="file-notice"]) :is(button, a) {
+  pointer-events: auto;
 }
 .cad-cli[data-expanded="false"]:not(:has(> .drawing-open-notice)) .cli-tools [data-testid="file-notice"] .sw-update-banner__text {
   max-height: min(40vh, 240px);
@@ -11944,8 +11952,11 @@ div.ribbon-smart-wide {
   border-radius: 6px;
   padding: 6px 10px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
-  pointer-events: auto;
+  pointer-events: none;
   font-size: 12px;
+}
+.command-outcome-bar button {
+  pointer-events: auto;
 }
 
 .command-outcome-bar.tone-success {
@@ -13339,4 +13350,15 @@ div.ribbon-smart-wide {
     position: absolute;
     inset: 0 calc(var(--attr-copy-width) + 20px) 0 0;
   }
+}
+
+/* Floating cards over the drawing pass clicks, snap, preview, right-click, wheel and pan through outside controls (besked-sluger-01). */
+.floating-card-slot,
+.desktop-nudge-toast,
+.result-feedback-toast:not(:has(.result-feedback-toast__more)) {
+  pointer-events: none;
+}
+.desktop-nudge-toast :is(button, a),
+.result-feedback-toast :is(button, a, input, textarea, select, label) {
+  pointer-events: auto;
 }
