@@ -1153,16 +1153,50 @@ function restoreFixedEntityGeometry(prev: CadEntity, next: CadEntity): CadEntity
   };
 }
 
-/** Recalculate live formulas on any TableEntity containing stored formula definitions. */
+/** Recalculate live formulas on any TableEntity containing stored or inline formula definitions. */
 function syncDocumentTableFormulas(doc: CadDocument): CadDocument {
-  let changed = false;
-  const nextEntities = doc.entities.map((e) => {
-    if (e.type !== 'table' || !e.formulas || Object.keys(e.formulas).length === 0) return e;
-    const evaled = evaluateTableFormulas(e);
-    if (evaled !== e) changed = true;
-    return evaled;
+  const evalOpts = doc.dimStyle?.decimalSeparator ? { decimalSeparator: doc.dimStyle.decimalSeparator } : undefined;
+  const syncList = (list: CadEntity[]): { list: CadEntity[]; changed: boolean } => {
+    let changed = false;
+    const next = list.map((e) => {
+      if (e.type !== 'table') return e;
+      const hasFormula =
+        (e.formulas && Object.keys(e.formulas).length > 0) ||
+        e.cells.some((row) => row.some((cell) => cell.trim().startsWith('=')));
+      if (!hasFormula) return e;
+      const evaled = evaluateTableFormulas(e, evalOpts);
+      if (evaled !== e) changed = true;
+      return evaled;
+    });
+    return { list: changed ? next : list, changed };
+  };
+
+  const modelRes = syncList(doc.entities);
+  let layoutsChanged = false;
+  const nextLayouts = doc.layouts.map((l) => {
+    if (!l.paperEntities?.length) return l;
+    const res = syncList(l.paperEntities);
+    if (!res.changed) return l;
+    layoutsChanged = true;
+    return { ...l, paperEntities: res.list };
   });
-  return changed ? { ...doc, entities: nextEntities } : doc;
+  let blocksChanged = false;
+  let nextBlocks = doc.blocks;
+  for (const [k, blk] of Object.entries(doc.blocks)) {
+    const res = syncList(blk.entities);
+    if (res.changed) {
+      if (!blocksChanged) nextBlocks = { ...doc.blocks };
+      blocksChanged = true;
+      nextBlocks[k] = { ...blk, entities: res.list };
+    }
+  }
+  if (!modelRes.changed && !layoutsChanged && !blocksChanged) return doc;
+  return {
+    ...doc,
+    entities: modelRes.list,
+    layouts: layoutsChanged ? nextLayouts : doc.layouts,
+    blocks: blocksChanged ? nextBlocks : doc.blocks,
+  };
 }
 
 /**
@@ -2142,6 +2176,18 @@ export const App: React.FC = () => {
   const confirmWelcome = useCallback((prefs: StartupPreferences) => {
     saveDefaults({...prefs, welcomeConfirmed: true});
   }, [saveDefaults]);
+  // A language picked in Quick setup is shown once its texts are loaded. Closing the setup before then (Skip, Start
+  // drawing, Restore, Esc) keeps the choice: it is saved as soon as the texts arrive. Cancel drops it.
+  const welcomeLanguageRef = useRef<{ language: AppLanguage; keep: boolean } | null>(null);
+  const [welcomeLanguage, setWelcomeLanguage] = useState<AppLanguage | null>(null);
+  const keepWelcomeLanguage = useCallback(() => {
+    if (welcomeLanguageRef.current) welcomeLanguageRef.current.keep = true;
+    setWelcomeLanguage(null);
+  }, []);
+  const dropWelcomeLanguage = useCallback(() => {
+    welcomeLanguageRef.current = null;
+    setWelcomeLanguage(null);
+  }, []);
   const propsDockControls = useMemo(
     () =>
       buildDockHeaderControls('props', sidePanelLayout.props.side, panelPinned.props, uiLang, toggleSidePanelPin, swapSidePanelSide),
@@ -11294,7 +11340,10 @@ export const App: React.FC = () => {
       });
       clearAllCommands();
       // Restoring from the start card answers it like Skip: the chosen language stays, nothing else changes.
-      if (welcome && !welcome.manual) saveDefaults({ ...defaults, language: welcome.draft.language });
+      if (welcome && !welcome.manual) {
+        keepWelcomeLanguage();
+        saveDefaults({ ...defaults, language: welcome.draft.language });
+      }
       setRecoveryView('closed');
       setRecoveryStatus(null);
 
@@ -11329,7 +11378,7 @@ export const App: React.FC = () => {
       setRecoveryBusy(false);
     }
   }, [tabs, initialTabId, defaultDrawingFormat, uiLang, buildWindowAutosavePayload, clearAllCommands, appendLogs, welcome, defaults,
-    saveDefaults, recoveryRowsList, refreshRecoveryQueue]);
+    saveDefaults, keepWelcomeLanguage, recoveryRowsList, refreshRecoveryQueue]);
 
   /** Discard one drawing for good (the user confirmed it on the card). The rest of its copy stays recoverable. */
   const discardRecoveryRow = useCallback(async (row: RecoveryRow<AnyRecoverableAutosave>) => {
@@ -12283,22 +12332,39 @@ export const App: React.FC = () => {
       {svgDialog}
       {welcome && showingWelcome && (
         <QuickSetup usageCounterEnabled={usageCounterEnabled} onDisableUsage={() => handleUpdateUsageCounterEnabled(false)}
-          value={welcome.draft} manual={welcome.manual} onChange={draft => {
+          value={welcome.draft} manual={welcome.manual} languageChoice={welcomeLanguage} onChange={draft => {
             // A language from the list is shown once it is loaded, like Settings (handleSelectLanguage).
             const language = draft.language;
-            if (language === welcome.draft.language || isAppLanguageLoaded(language)) return setWelcome({...welcome, draft});
+            if (language === welcome.draft.language || isAppLanguageLoaded(language)) {
+              dropWelcomeLanguage();
+              return setWelcome({...welcome, draft});
+            }
             setWelcome({...welcome, draft: {...draft, language: welcome.draft.language}});
+            if (welcomeLanguageRef.current?.language === language) return;
+            welcomeLanguageRef.current = { language, keep: false };
+            setWelcomeLanguage(language);
             void loadAppLanguage(language).then((loaded) => {
+              const pending = welcomeLanguageRef.current;
+              if (pending?.language !== language) return; // another language or Cancel came first
+              welcomeLanguageRef.current = null;
+              setWelcomeLanguage(null);
               if (!loaded) return setFileNotice(languageUnavailableNotice(language, uiLang));
-              setWelcome((w) => w && {...w, draft: {...w.draft, language}});
               rememberLanguageForOffline(language);
+              if (!pending.keep) return setWelcome((w) => w && {...w, draft: {...w.draft, language}});
+              const saved = { ...defaultsRef.current, language, configured: true };
+              saveStartupPreferences(saved);
+              setDefaults(saved);
             });
           }}
           recovery={recoveryInWelcome ? recoveryPanel() : undefined}
-          onSkip={() => { progress('setup_skip'); laterRecovery(); saveDefaults({ ...defaults, language: welcome.draft.language }); }}
+          onSkip={() => { progress('setup_skip'); laterRecovery(); keepWelcomeLanguage(); saveDefaults({ ...defaults, language: welcome.draft.language }); }}
           onDismiss={() => {
             laterRecovery();
-            if (welcome.manual) return setWelcome(null);
+            if (welcome.manual) {
+              dropWelcomeLanguage();
+              return setWelcome(null);
+            }
+            keepWelcomeLanguage();
             // Escape and continuing into the drawing keep only the language, just like Skip.
             // Statistics choices are applied by their own controls, never by closing the dialog.
             if (welcome.draft.language !== defaults.language) {
@@ -12310,6 +12376,7 @@ export const App: React.FC = () => {
           onAccept={() => {
             const {draft, manual} = welcome;
             laterRecovery();
+            keepWelcomeLanguage();
             progress('setup_done');
             progress(isStartupSampleDrawing(draft.drawing) ? 'sample' : 'blank');
             confirmWelcome(draft);
