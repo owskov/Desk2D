@@ -50,6 +50,19 @@ export function RecoveryPanel({ rows, lang, busy, status, onRestoreAll, onRestor
   useEffect(() => {
     if (confirmKey && !rows.some((r) => r.key === confirmKey)) setConfirmKey(null);
   }, [rows, confirmKey]);
+  useEffect(() => {
+    if (!confirmKey) return;
+    // Esc while the discard question is open closes only the question, wherever the keyboard is: the start card
+    // and the card around the list leave Esc to it (they check for `.recovery-row.confirming`).
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      setConfirmKey(null);
+    };
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
+  }, [confirmKey]);
   const many = rows.length > 1;
   return (
     <section className="recovery-section" data-testid="recovery-section" aria-labelledby="recovery-title"
@@ -129,7 +142,7 @@ export function RecoveryCard(props: Props & { onLater: () => void }) {
       if (outside(e) && !(e.target instanceof Element && e.target.closest('[data-recovery-opener]'))) onLater();
     };
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onLater();
+      if (e.key === 'Escape' && !box.current?.querySelector('.recovery-row.confirming')) onLater();
     };
     window.addEventListener('pointerdown', click, true);
     window.addEventListener('keydown', key);

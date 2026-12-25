@@ -66,6 +66,8 @@ export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSki
       if (outside(e) && !(e.target instanceof Element && e.target.closest('[aria-controls="quick-setup"]'))) onDismiss('outside');
     };
     const key = (e: KeyboardEvent) => {
+      // Esc in the unsaved-work discard question closes only that question (RecoveryPanel handles it).
+      if (e.key === 'Escape' && box.current?.querySelector('.recovery-row.confirming')) return;
       if (e.key === 'Escape') {
         // One Esc closes Quick setup and nothing else (it must not also close the Academy panel behind it).
         e.stopImmediatePropagation();

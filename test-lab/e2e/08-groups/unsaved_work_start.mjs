@@ -176,6 +176,13 @@ export default {
         // The question leaves the drawing's name readable, so the user knows what goes.
         const nameCut = await target.getByTestId('recovery-row-name').evaluate((el) => el.scrollWidth > el.clientWidth + 1 || el.clientWidth < 60);
         assert(!nameCut, 'The drawing name is cut off in the discard question');
+        // On the start card, Esc closes only the question and keeps the card and both lines.
+        await esc(page);
+        assert(await page.locator('.quick-setup').count() === 1 && await rows(page).count() === 2,
+          'Esc in the discard question closed the start card');
+        assert(await page.getByTestId('recovery-discard-confirm').count() === 0, 'Esc did not close the discard question');
+        await target.getByTestId('recovery-discard').click();
+        await page.getByTestId('recovery-discard-confirm').waitFor({ timeout: 3000 });
         await page.getByTestId('recovery-discard-confirm').click();
         await page.waitForFunction(() => document.querySelectorAll('[data-testid="recovery-row"]').length === 1, null, { timeout: 1500 })
           .catch(async () => { throw new Error(`The discarded line stayed in the list: ${JSON.stringify(await rowTexts(page))}`); });
@@ -235,11 +242,8 @@ export default {
         await page.getByTestId('recovery-discard-confirm').waitFor({ timeout: 3000 })
           .catch(() => { throw new Error('Discard did not ask for confirmation'); });
         await esc(page);
-        assert(await rows(page).count() === 1 || await button.isVisible(), 'Esc in the discard question deleted the drawing');
-        if (await section(page).count() === 0) {
-          await button.click();
-          await section(page).waitFor({ timeout: 3000 });
-        }
+        assert(await rows(page).count() === 1, 'Esc in the discard question closed the list or deleted the drawing');
+        assert(await page.getByTestId('recovery-discard-confirm').count() === 0, 'Esc did not close the discard question');
         await rows(page).first().getByTestId('recovery-discard').click();
         await page.getByTestId('recovery-discard-confirm').click();
         await page.waitForFunction(() => !document.querySelector('[data-testid="tabs-restore-autosave"]'), null, { timeout: 4000 })
