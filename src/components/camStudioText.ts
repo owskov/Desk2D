@@ -1,4 +1,5 @@
 import { trFmt, type AppLanguage } from '@core/i18n';
+import type { CutDepthComparison } from '@cam/camDepthCheck';
 
 // CNC / CAM Studio messages with a count, size or name. The English phrase with {v0} placeholders is the
 // catalog key (src/locales/ui/*.json), so every UI language can translate it; English and Danish read exactly
@@ -421,3 +422,82 @@ export const camHoleFileReadyText = (n: number, bit: number, otherBit: number, u
     : f('Separate file: only the {v0} left-out outlines are selected, and the Ø{v1} {v2} bit is chosen. Export G-code to save it. The Ø{v3} {v2} file leaves them out, so everything is cut once.', vars, lang);
   return kerfLayer === null ? ready : `${ready} ${f('Kerf toolpaths for this bit are made on layer {v0}.', { v0: kerfLayer }, lang)}`;
 };
+
+// cnc-standardvaerktoej-01 (A1): visible bit, depth, sheet-thickness comparison and pre-export confirmation.
+
+const camPassLabel = (passes: number, lang: AppLanguage) =>
+  passes === 1 ? f('1 pass', {}, lang) : f('{v0} passes', { v0: passes }, lang);
+
+export function camDepthSummaryText(
+  info: {
+    toolNumber: number;
+    dia: number;
+    cutDepth: number;
+    passes: number;
+    sheetThickness: number | null;
+    units: 'mm' | 'in';
+    cmp: CutDepthComparison;
+  },
+  lang: AppLanguage,
+): string {
+  const vars = {
+    v0: info.toolNumber,
+    v1: n4(info.dia),
+    v2: n4(info.cutDepth),
+    v3: info.units,
+    v4: camPassLabel(info.passes, lang),
+    v5: info.sheetThickness !== null ? n4(info.sheetThickness) : 0,
+    v6: n4(info.cmp.diff),
+  };
+  if (info.cmp.status === 'shallower') {
+    return f('T{v0} Ø{v1} {v3} · cuts {v2} {v3} deep ({v4}) — {v6} {v3} less than the {v5} {v3} sheet (does not cut through).', vars, lang);
+  }
+  if (info.cmp.status === 'deeper') {
+    return info.cmp.excessive
+      ? f('T{v0} Ø{v1} {v3} · cuts {v2} {v3} deep ({v4}) — {v6} {v3} deeper than the {v5} {v3} sheet (cuts deeply into the spoilboard).', vars, lang)
+      : f('T{v0} Ø{v1} {v3} · cuts {v2} {v3} deep ({v4}) — {v6} {v3} deeper than the {v5} {v3} sheet (cuts through).', vars, lang);
+  }
+  if (info.cmp.status === 'equal') {
+    return f('T{v0} Ø{v1} {v3} · cuts {v2} {v3} deep ({v4}) — matches the {v5} {v3} sheet thickness (add a small margin to cut cleanly through).', vars, lang);
+  }
+  return f('T{v0} Ø{v1} {v3} · cuts {v2} {v3} deep ({v4}) — enter sheet thickness to check whether it cuts through.', vars, lang);
+}
+
+export const camSetThroughDepthButtonText = (depth: number, units: 'mm' | 'in', lang: AppLanguage) =>
+  f('Set depth to {v0} {v1} (cut through)', { v0: n4(depth), v1: units }, lang);
+
+export const camConfirmToolDepthLabel = (
+  toolNumber: number,
+  dia: number,
+  cutDepth: number,
+  passes: number,
+  units: 'mm' | 'in',
+  lang: AppLanguage,
+) =>
+  f('Confirm bit and depth before saving: T{v0} Ø{v1} {v3}, cut depth {v2} {v3} ({v4})', {
+    v0: toolNumber,
+    v1: n4(dia),
+    v2: n4(cutDepth),
+    v3: units,
+    v4: camPassLabel(passes, lang),
+  }, lang);
+
+export const camConfirmToolDepthRequiredText = (
+  toolNumber: number,
+  dia: number,
+  cutDepth: number,
+  units: 'mm' | 'in',
+  lang: AppLanguage,
+) =>
+  f('Check and confirm the bit (T{v0} Ø{v1} {v3}) and cut depth ({v2} {v3}) in step 4 before saving the first G-code file.', {
+    v0: toolNumber,
+    v1: n4(dia),
+    v2: n4(cutDepth),
+    v3: units,
+  }, lang);
+
+// cnc-standardvaerktoej-01 (A3): fixed cut direction (climb vs conventional milling).
+export const camCutDirectionText = (mode: 'climb' | 'conventional', lang: AppLanguage) =>
+  mode === 'conventional'
+    ? f('Cut direction: conventional milling (outer outlines CCW, holes CW).', {}, lang)
+    : f('Cut direction: climb milling (outer outlines CW, holes CCW).', {}, lang);

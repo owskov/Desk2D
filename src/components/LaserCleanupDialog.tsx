@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CadDocument } from '@core/index';
 import { BatchFileStudio, type BatchColumn, type BatchOperation } from './batch/BatchFileStudio';
 import { batchItemOutputName, type BatchItem, type BatchSource } from '../libs/batch/batchModel';
+import { appendLaserCleanupToDocument } from '../libs/batch/batchApply';
 import { importUnitsNoteLine, parseExternalCadFileForNesting } from './nestingFileLoader';
 import {
   BUILTIN_LASER_PROFILES,
@@ -695,17 +696,44 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       reportMeta: () => ({ profile, removedLayerKeys: [...removedLayers].sort() }),
       applyToDrawing: {
         label: tr('Apply to Drawing'),
-        canApply: (item) =>
-          item.source.kind === 'custom' && Boolean(item.result?.res) && !bendChoicePending(item.result?.res) && ((item.result?.res?.removedTotal ?? 0) > 0 ||
-            Boolean([...(item.result?.res?.bendLines ?? []), ...(item.result?.res?.bendNotes ?? []), ...(item.result?.res?.engraveItems ?? [])].some((b) => b.entity.layer !== b.layer)) ||
-            (item.result?.res?.joinedSources.length ?? 0) > 0 ||
-            (item.result?.res?.joinedCreated.length ?? 0) > 0 ||
-            Boolean(item.overrides[CORRECT_UNITS] && doc.settings.unsupportedSourceUnits)),
+        allowUploadedFiles: true,
+        canApply: (item) => {
+          const r = item.result?.res;
+          if (!r || bendChoicePending(r)) return false;
+          if (item.source.kind !== 'custom') return r.kept.length > 0 || r.bendLines.length > 0 || (r.engraveItems?.length ?? 0) > 0;
+          return (
+            r.removedTotal > 0 ||
+            Boolean([...(r.bendLines ?? []), ...(r.bendNotes ?? []), ...(r.engraveItems ?? [])].some((b) => b.entity.layer !== b.layer)) ||
+            r.joinedSources.length > 0 ||
+            r.joinedCreated.length > 0 ||
+            Boolean(item.overrides[CORRECT_UNITS] && doc.settings.unsupportedSourceUnits)
+          );
+        },
         apply: (item) => {
           if (!item.result?.res) return;
           const r = item.result.res;
           const unitCorrection = item.overrides[CORRECT_UNITS] && doc.settings.unsupportedSourceUnits;
           const bridgeOnly = r.joinedCreated.filter((e) => e.type === 'line').length;
+          if (item.source.kind !== 'custom') {
+            const srcDoc = parsedCache.current.get(item.id)?.doc;
+            if (!srcDoc) return false;
+            const effectiveSrc = item.overrides[CORRECT_UNITS] && srcDoc.settings.unsupportedSourceUnits ? withCorrectedUnits(srcDoc) : srcDoc;
+            onApplyDoc(
+              (d) => appendLaserCleanupToDocument(d, effectiveSrc, r),
+              laserCleanApplySummary({
+                removed: r.removedTotal,
+                joined: r.joinedSources.length,
+                bridged: bridgeOnly,
+                unitsCorrected: Boolean(item.overrides[CORRECT_UNITS] && srcDoc.settings.unsupportedSourceUnits),
+                bends: r.bendLines.length,
+                open: r.openContours,
+                overlaps: r.overlaps,
+                selected: false,
+              }),
+              { ids: [], openEnds: [] },
+            );
+            return;
+          }
           // Ids fixed before the apply, so what is left (open contours, double cuts) can be selected after it.
           const plan = planLaserCleanupApply(r);
           const ids = [...new Set([...plan.openIds, ...plan.overlapIds])];

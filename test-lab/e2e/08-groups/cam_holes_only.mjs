@@ -184,6 +184,7 @@ export default {
         assert(!(await page.getByTestId('cam-cut-reference-outlines').isChecked()), 'the outline is not cut until the user says yes');
         await applyKerf();
         await shots('holes-only');
+        await page.getByTestId('cam-confirm-tool-depth').check();
         const [f] = await download('cam-export-gcode');
         assert(f.outer === 0 && f.inner === 2 && f.skipped === 0, `holes-only file: ${facts(f)}`);
         await page.getByTestId('cam-cut-reference-outlines').check();
@@ -292,6 +293,7 @@ export default {
         assert(/Left out: 2 × Ø0\.1575 in, 2 × Ø0\.2362 in\./.test(sizes), `inch sizes: "${sizes}"`);
         const label = await page.getByTestId('cam-hole-file').innerText();
         assert(/the 4 holes with the Ø0\.125 in bit/.test(label), `the 1/8" bit: "${label}"`);
+        await page.getByTestId('cam-confirm-tool-depth').check();
         const [f1] = await download('cam-export-gcode');
         assert(f1.g20 && !f1.g21 && f1.outer === 1 && f1.inner === 2 && f1.skipped === 4, `file 1: G20 ${facts(f1)}`);
         assert(/2 x D0\.157 in, 2 x D0\.236 in/.test(f1.notCut), `file 1 names the holes in inches: "${f1.notCut}"`);

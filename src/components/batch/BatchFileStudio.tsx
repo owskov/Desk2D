@@ -17,6 +17,7 @@ import {
   saveClosedText,
   saveFailedText,
   saveStoppedText,
+  skippedBeforeSaveText,
   unsavedCloseText,
   writeFilesTitle,
   zipSavedText,
@@ -31,6 +32,7 @@ import {
   buildBatchCsv,
   batchItemOutputName,
   buildBatchOutputFileName,
+  collectUnsaveableIncludedItems,
   formatBatchBytes,
   nextBatchIndex,
   isBatchItemSaveable,
@@ -1261,13 +1263,13 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     const depsAtStart = saveDepsRef.current;
     const list = itemsRef.current;
     const saveable = list.filter((it) => isBatchItemSaveable(it, effectiveCanSave(op)));
-    const blocked: string[] = [];
-    for (const it of list) {
-      if (!it.include || (it.status !== 'ready' && it.status !== 'warning')) continue;
-      if (op.saveCustomSources === false && it.source.kind === 'custom') continue;
-      const reason = op.saveBlocker?.(it);
-      if (reason) blocked.push(`${it.fileName} (${reason})`);
-    }
+    const blocked = collectUnsaveableIncludedItems(list, {
+      saveCustomSources: op.saveCustomSources,
+      saveBlocker: op.saveBlocker,
+      canSave: op.canSave,
+      formatError: shown,
+      noOutputReason: batchText(BATCH_SAVE_TEXT.noOutput, lang),
+    }).map((s) => `${s.fileName} (${s.reason})`);
     const revs = new Map(saveable.map((it) => [it.id, revRef.current.get(it.id) ?? 0]));
     const names = uniquifyBatchFileNames(saveable.map((it) => buildBatchOutputFileName(batchItemOutputName(it), naming)));
     const files: BatchSaveFile[] = [];
@@ -1777,6 +1779,26 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     it.result && (it.status === 'ready' || it.status === 'warning') ? (operation.saveBlocker?.(it) ?? null) : null;
 
   const processingCount = summary.pending;
+  const skippedBeforeSave = useMemo(
+    () =>
+      collectUnsaveableIncludedItems(items, {
+        saveCustomSources: operation.saveCustomSources,
+        saveBlocker: operation.saveBlocker,
+        canSave: operation.canSave,
+        formatError: (err) => writtenHistoryLine(err, uiLang) ?? err,
+        noOutputReason: batchText(BATCH_SAVE_TEXT.noOutput, lang),
+      }),
+    [items, operation, uiLang, lang],
+  );
+  const jumpToFirstSkipped = () => {
+    const first = skippedBeforeSave[0];
+    if (!first) return;
+    if (!visible.some((v) => v.id === first.id)) {
+      setSearch('');
+      setFilter('all');
+    }
+    pick(first.id);
+  };
   // The Save whose click was lost to a settings change (saveIntentRef): run it when the files are ready again.
   useEffect(() => {
     if (!saveIntentRef.current?.armed || processingCount > 0 || notesPending > 0 || saving || savingRef.current) return;
@@ -2569,6 +2591,15 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           </div>
         )}
 
+        {skippedBeforeSave.length > 0 && processingCount === 0 && (
+          <div className="bfs-banner bfs-banner-warn" role="status" data-testid="bfs-skipped-preview">
+            <span>⚠ {skippedBeforeSaveText(skippedBeforeSave, lang)}</span>
+            <button type="button" className="mini-btn" data-testid="bfs-jump-skipped" onClick={jumpToFirstSkipped}>
+              {batchText(BATCH_SAVE_TEXT.showFirstSkipped, lang)}
+            </button>
+          </div>
+        )}
+
         <div className="modal-footer bfs-footer">
           <div className="bfs-save-opts">
             {operation.downloadOnly ? (
@@ -2635,7 +2666,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                 disabled={!canApplySelected}
                 title={
                   canApplySelected
-                    ? __tr("Apply to the open drawing (one Undo step)")
+                    ? selected?.source.kind === 'file'
+                      ? __tr("Add this file's result to the open drawing (one Undo step)")
+                      : __tr("Apply to the open drawing (one Undo step)")
                     : selected && applyAction.oneShot !== false && applied.has(selected.id)
                       ? __tr("Already applied to the drawing — reopen the tool to clean the drawing again")
                       : selected && blockedReason(selected)

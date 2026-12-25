@@ -7,9 +7,11 @@ import {
   applyKerfToolpathPlan,
   CAM_KERF_LAYER,
   CAM_TOOL_LIBRARY,
+  camPassCount,
   CamCutterComp,
   CamDrillCycle,
   CamPostProcessor,
+  compareCutDepthToSheet,
   expandPartsWithHoles,
   exportDocumentToGcode,
   GcodeSimulationResult,
@@ -18,6 +20,7 @@ import {
   getContourDepths,
   getDefaultCamParamsForUnits,
   getKerfPaths,
+  initialSheetThicknessForCam,
   kerfPlanChangesDoc,
   isCamPartCandidate,
   findCutterInterference,
@@ -67,6 +70,7 @@ import {
   camOffSheetText, camOriginNoteText, camPerFileText, camSavedAsText, camSheetName, camSimSheetLabel, camToolpathCountText,
   camCutPathWarningText, camNestAgainButtonText, camNestGapText, camShowTwoPartsText, camTabClashText, camUseBitButtonText,
   camAlsoCutOutlinesText, camHoleFileButtonText, camHoleFileReadyText, camLeftOutSizesText, camReferenceOutlinesText,
+  camConfirmToolDepthLabel, camConfirmToolDepthRequiredText, camCutDirectionText, camDepthSummaryText, camSetThroughDepthButtonText,
 } from './camStudioText';
 
 /** One file of the cut job: the parts of one nest sheet zeroed at its corner, or (sheet null) the drawing's coordinates. */
@@ -137,6 +141,8 @@ interface StudioSettings {
   comp: CamCutterComp;
   drill: CamDrillCycle;
   cutDepth: number | null;
+  sheetThickness: number | null;
+  confirmedToolDepth: boolean;
   stepDown: number | null;
   feedRate: number | null;
   spindleRpm: number | null;
@@ -249,6 +255,12 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const [camComp, setCamComp] = useState<CamCutterComp>(mem?.comp ?? 'none');
   const [camDrill, setCamDrill] = useState<CamDrillCycle>(mem?.drill ?? 'none');
   const [cutDepth, setCutDepth] = useState(memU?.cutDepth ?? initialCam.cutDepth);
+  const [sheetThickness, setSheetThickness] = useState<number | null>(
+    () => memU?.sheetThickness ?? initialSheetThicknessForCam(doc, [...selectedIds], camGcodeUnit),
+  );
+  const [confirmedToolDepth, setConfirmedToolDepth] = useState<boolean>(memU?.confirmedToolDepth ?? false);
+  const [confirmHighlighted, setConfirmHighlighted] = useState(false);
+  const confirmToolDepthRef = useRef<HTMLInputElement>(null);
   const [stepDown, setStepDown] = useState(memU?.stepDown ?? Number((tool.stepDownMm * toolUnitK).toFixed(3)));
   const [feedRate, setFeedRate] = useState(memU?.feedRate ?? Math.round(tool.feedRateMmMin * toolUnitK));
   const [spindleRpm, setSpindleRpm] = useState(mem?.spindleRpm ?? tool.spindleRpm);
@@ -270,6 +282,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       comp: camComp,
       drill: camDrill,
       cutDepth,
+      sheetThickness,
+      confirmedToolDepth,
       stepDown,
       feedRate,
       spindleRpm,
@@ -672,6 +686,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     units: camGcodeUnit,
     postProcessor: camPost,
     toolNumber: tool.toolNumber,
+    toolName: tool.name,
     toolDiameter: camGcodeUnit === 'in' ? tool.diameterMm / 25.4 : tool.diameterMm,
     plungeRate: Math.round(tool.plungeRateMmMin * toolUnitK),
     cutterComp: camComp,
@@ -738,6 +753,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   // A clash belongs to the job it was found in: changed settings or drawing take it away
   useEffect(() => setTabClash(null), [jobKey]);
   const cutDepthInputRef = useRef<HTMLInputElement>(null);
+  const toolDiaOut = Number((camGcodeUnit === 'in' ? tool.diameterMm / 25.4 : tool.diameterMm).toFixed(4));
+  const plannedPasses = camPassCount(cutDepth, stepDown);
+  const depthCmp = compareCutDepthToSheet(cutDepth, sheetThickness, camGcodeUnit);
   const cutDepthError = Number.isFinite(cutDepth) && cutDepth > 0
     ? ''
     : tr('Enter a cut depth greater than 0.', 'Indtast en skæredybde større end 0.');
@@ -821,6 +839,13 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     const failed = results.find((r) => r.res.error);
     if (failed) {
       setCamMsg(camGcodeBlockedText(explainGcodeError(failed.job, failed.res), uiLang));
+      return;
+    }
+    if (!confirmedToolDepth) {
+      setConfirmHighlighted(true);
+      setCamMsg(camConfirmToolDepthRequiredText(tool.toolNumber, toolDiaOut, cutDepth, camGcodeUnit, uiLang));
+      confirmToolDepthRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+      confirmToolDepthRef.current?.focus();
       return;
     }
     const files = results.map(({ job, res }) => ({ name: jobFileName(baseName, job, gcodeJobs, 'nc'), data: res.gcode }));
@@ -1385,6 +1410,32 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   </label>
                 </div>
                 <div style={field}>
+                  <label htmlFor="cam-sheet-thickness" title={tr('Optional sheet thickness in G-code units, used to check whether the cut goes through.', 'Valgfri pladetykkelse i G-kodens enhed til kontrol af, om snittet skærer igennem.')}>
+                    {__tr('Sheet thickness')} ({camGcodeUnit})
+                  </label>
+                  <NumberInput
+                    id="cam-sheet-thickness"
+                    data-testid="cam-sheet-thickness"
+                    style={control}
+                    min={0}
+                    step={camGcodeUnit === 'in' ? '0.025' : '0.5'}
+                    placeholder={camGcodeUnit === 'in' ? '0.75' : '18'}
+                    value={sheetThickness ?? ''}
+                    onChange={(e) => {
+                      const raw = e.target.value.trim();
+                      if (!raw) {
+                        setSheetThickness(null);
+                        return;
+                      }
+                      const v = Number(raw);
+                      setSheetThickness(Number.isFinite(v) && v > 0 ? v : null);
+                    }}
+                    onDraftChange={(t) => {
+                      if (t.trim() === '') setSheetThickness(null);
+                    }}
+                  />
+                </div>
+                <div style={field}>
                   <label htmlFor="cam-cut-depth" title={`${tr('To cut through: material thickness + about', 'Ved gennemskæring: materialetykkelse plus ca.')} ${camGcodeUnit === 'in' ? tr('0.01 in', '0,01 in') : tr('0.3 mm', '0,3 mm')}`}>
                     {tr('Cut depth', 'Skæredybde')} ({camGcodeUnit})
                   </label>
@@ -1401,6 +1452,82 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   <NumberInput style={control} min={0} max={16} step={1} value={holdingTabs} onChange={(e) => setHoldingTabs(Math.min(16, Math.max(0, Math.floor(Number(e.target.value) || 0))))} onDraftChange={(t) => t.trim() === '' && setHoldingTabs(0)} />
                 </label>
               </div>
+              {cutDepth > 0 && (
+                <div
+                  data-testid="cam-depth-summary"
+                  role="status"
+                  style={{
+                    fontSize: 12,
+                    padding: '7px 10px',
+                    borderRadius: 6,
+                    border: `1px solid ${depthCmp.status === 'shallower' || depthCmp.status === 'equal' || depthCmp.excessive ? 'var(--amber)' : 'var(--border)'}`,
+                    color: depthCmp.status === 'shallower' || depthCmp.status === 'equal' || depthCmp.excessive ? 'var(--amber)' : 'var(--text-main)',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    gap: 8,
+                    alignItems: 'center',
+                  }}
+                >
+                  <span>
+                    {(depthCmp.status === 'shallower' || depthCmp.status === 'equal' || depthCmp.excessive) ? '⚠ ' : ''}
+                    {camDepthSummaryText(
+                      {
+                        toolNumber: tool.toolNumber,
+                        dia: toolDiaOut,
+                        cutDepth,
+                        passes: plannedPasses,
+                        sheetThickness,
+                        units: camGcodeUnit,
+                        cmp: depthCmp,
+                      },
+                      uiLang,
+                    )}
+                  </span>
+                  {(depthCmp.status === 'shallower' || depthCmp.status === 'equal') && depthCmp.throughDepth !== null && (
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      data-testid="cam-set-through-depth"
+                      onClick={() => setCutDepth(depthCmp.throughDepth!)}
+                    >
+                      {camSetThroughDepthButtonText(depthCmp.throughDepth, camGcodeUnit, uiLang)}
+                    </button>
+                  )}
+                </div>
+              )}
+              <label
+                className="check-inline"
+                data-testid="cam-confirm-tool-depth-wrap"
+                style={{
+                  display: 'flex',
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 8,
+                  fontSize: 12,
+                  padding: '7px 10px',
+                  borderRadius: 6,
+                  border: `1px solid ${!confirmedToolDepth && confirmHighlighted ? 'var(--amber)' : 'var(--border)'}`,
+                  color: !confirmedToolDepth && confirmHighlighted ? 'var(--amber)' : 'var(--text-main)',
+                  fontWeight: !confirmedToolDepth ? 600 : 400,
+                }}
+              >
+                <input
+                  ref={confirmToolDepthRef}
+                  type="checkbox"
+                  data-testid="cam-confirm-tool-depth"
+                  checked={confirmedToolDepth}
+                  onChange={(e) => {
+                    setConfirmedToolDepth(e.target.checked);
+                    if (e.target.checked) setConfirmHighlighted(false);
+                  }}
+                />
+                <span>
+                  {camConfirmToolDepthLabel(tool.toolNumber, toolDiaOut, cutDepth, plannedPasses, camGcodeUnit, uiLang)}
+                </span>
+              </label>
+              <p style={hint} data-testid="cam-cut-direction">
+                {camCutDirectionText(camComp === 'G42' && compSupported ? 'conventional' : 'climb', uiLang)}
+              </p>
               <p style={hint}>
                 {tr('To cut through, set the cut depth to the material thickness + about', 'Ved gennemskæring sættes dybden til materialetykkelsen plus ca.')} {camGcodeUnit === 'in' ? tr('0.01 in', '0,01 in') : tr('0.3 mm', '0,3 mm')}.
                 {' '}{tr("Feed and spindle start from the bit's recommended values. Holding tabs keep parts attached to the sheet (0 = off).",
