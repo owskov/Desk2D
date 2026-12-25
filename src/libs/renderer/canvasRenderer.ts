@@ -19,7 +19,7 @@ import {
   Segment2D,
 } from '@geom/index';
 import {
-  applyAutoDarkenDocForPlot,
+  plotDocForSheet,
   CadDocument,
   CadEntity,
   CameraState,
@@ -119,6 +119,7 @@ import {
 } from './advancedDraw';
 import { clearDemoTitleFields, computePaperSheetTransform, fitPlotViewport, resolveSheetTitle, sheetHasOwnTitleArea, sheetScaleLabel, titleBlockLabels } from '@core/paperSheet';
 import type { AppLanguage } from '@core/i18n';
+import { imagePlaceholderLabel } from '@core/imageExchange';
 import { pdfUnderlayLabel } from '@core/pdfClipText';
 import { SCREEN_GUARD_PX, ScreenPath, type PathSink } from './screenPath';
 
@@ -3227,9 +3228,24 @@ function drawEntity(
       // The selection glow would shine through the whole semi-transparent picture; the frame below marks it instead.
       ctx.shadowBlur = 0;
       // A hover on the overlay draws only the frame below; the picture itself stays in the scene, under the lines.
-      const img = dc.highlightOnly ? null : getCachedImage(entity.dataUrl);
+      const img = dc.highlightOnly || !entity.dataUrl ? null : getCachedImage(entity.dataUrl);
       if (img) {
         ctx.drawImage(img, 0, -hPx, wPx, hPx);
+      } else if (!dc.highlightOnly && !entity.dataUrl) {
+        // billede-i-dxf-01: the picture file of a file's IMAGE was not found. A clear placeholder (a dashed, crossed
+        // frame that names the missing file); it is a picture, never a cut line.
+        ctx.globalAlpha = 1;
+        ctx.setLineDash([6, 4]);
+        ctx.strokeRect(0, -hPx, wPx, hPx);
+        ctx.beginPath();
+        ctx.moveTo(0, -hPx);
+        ctx.lineTo(wPx, 0);
+        ctx.moveTo(0, 0);
+        ctx.lineTo(wPx, -hPx);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.font = '11px Inter, sans-serif';
+        ctx.fillText(imagePlaceholderLabel(entity, canvasLabelLang), 6, -hPx + 16);
       } else if (!dc.highlightOnly) {
         ctx.strokeRect(0, -hPx, wPx, hPx);
         ctx.font = '11px Inter, sans-serif';
@@ -3597,18 +3613,13 @@ export function paperSheetPlacement(
   return { sx, sy, sheetW: pw * pxPerMm, sheetH: ph * pxPerMm, pxPerMm, pw, ph };
 }
 
-function renderPaperSpaceLayout(
+export function renderPaperSpaceLayout(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
   doc: CadDocument,
   layout: LayoutConfig,
   paperView?: PaperViewTransform,
-  /**
-   * The PDF dialog's preview: the sheet exactly as the PDF lays it out (22 mm title block, model window 4 pt inside
-   * the border), even when that is only a few pixels. The sheet on the canvas keeps a legible title block instead.
-   */
-  asPrinted = false,
 ): void {
   // Desk backdrop
   ctx.fillStyle = '#242933';
@@ -3629,10 +3640,10 @@ function renderPaperSpaceLayout(
   ctx.restore();
 
   const margin = 10 * pxPerMm;
-  const tbH = layout.showTitleBlock ? (asPrinted ? 22 * pxPerMm : Math.max(22 * pxPerMm, 42)) : 0;
-
-  // Inner drawing area (the PDF's model window lies 4 pt inside the border)
-  const inset = asPrinted ? (4 / 72) * 25.4 * pxPerMm : 4;
+  // The sheet exactly as the PDF lays it out, on the canvas and in the PDF dialog's preview alike: a 22 mm title block
+  // and the model window 4 pt inside the border, also when zoomed out (pdf-alle-ark-01: no taller band on screen).
+  const tbH = layout.showTitleBlock ? 22 * pxPerMm : 0;
+  const inset = (4 / 72) * 25.4 * pxPerMm;
   const drawX = sx + margin + inset;
   const drawY = sy + margin + inset;
   const drawW = sheetW - margin * 2 - 2 * inset;
@@ -4152,7 +4163,7 @@ export interface PlotPreviewTileGrid {
 
 /**
  * Wave 1B: Live paper & tiled-poster preview for Plot PDF modal.
- * Shares `renderPaperSpaceLayout` and `applyAutoDarkenDocForPlot` so preview matches vector PDF output 1:1.
+ * Shares `renderPaperSpaceLayout` and `plotDocForSheet` so preview matches vector PDF output 1:1.
  */
 export function renderPlotPreview(
   ctx: CanvasRenderingContext2D,
@@ -4162,13 +4173,10 @@ export function renderPlotPreview(
   layout: LayoutConfig,
   tileGrid?: PlotPreviewTileGrid | null,
 ): void {
-  const plotDoc =
-    !layout.monochrome && layout.autoDarkenLightColors !== false
-      ? applyAutoDarkenDocForPlot(doc)
-      : doc;
+  const plotDoc = plotDocForSheet(doc, layout);
 
   if (!layout.tiledPrint || !tileGrid) {
-    renderPaperSpaceLayout(ctx, width, height, plotDoc, layout, undefined, true);
+    renderPaperSpaceLayout(ctx, width, height, plotDoc, layout);
     return;
   }
 

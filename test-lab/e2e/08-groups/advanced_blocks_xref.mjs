@@ -570,6 +570,10 @@ export default {
         await page.mouse.click(movedAnchor.x, movedAnchor.y);
         await page.keyboard.press('Control+x');
         await page.keyboard.press('Control+v');
+        // The cut field sits on the cursor (indsaet-med-punkt-01): one click puts it back.
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'PASTECLIP', null, { timeout: 4000 });
+        await page.mouse.move(movedAnchor.x - 15, movedAnchor.y - 10);
+        await page.mouse.click(movedAnchor.x, movedAnchor.y);
         await waitRaf(page);
         const pastedField = await geometry(field.id);
         assert(pastedField?.text === 'PLADS' && await inspector.isVisible(), 'Paste must restore a block field with its original identity');
@@ -577,6 +581,7 @@ export default {
         await page.keyboard.press('Control+v');
         await waitRaf(page);
         assert((await summary()).undoDepth === undoBeforeRepeat, 'Pasting the same field again must not create a duplicate');
+        assert((await summary()).activeCommand === null, 'A paste that cannot happen must say so at once, not put the field on the cursor');
         await clickWorld(800, 0);
         await waitRaf(page);
         const fieldAfterClick = await geometry(field.id);

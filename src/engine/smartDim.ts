@@ -1,4 +1,5 @@
 import { autoDimensionDocument, type AutoDimensionResult } from '../libs/core/partDimensions';
+import { annotationLayerFor, dimLayerOutcome } from '@core/annotationLayer';
 import type { PartStrategy } from '../libs/core/partLayout';
 import { entityBBox, resolveDimStyle, type CadDocument } from '@core/index';
 import { bboxUnion, isBBoxValid } from '@geom/index';
@@ -145,6 +146,8 @@ export function smartDimInput(state: ActiveCommandState, input: string, doc: Cad
     docPatch: d => ({ ...d, entities: result.doc.entities, layers: result.doc.layers, dimStyle: result.doc.dimStyle,
       dimStyles: result.doc.dimStyles }),
     logs: [`Smart Dimension: ${counts(result, ', ')}. Check references and other features. Ctrl+Z undoes.`,
-      ...result.notes.filter((n) => n.startsWith('SMARTDIM: Placed on layer')), ...result.warnings],
+      ...result.notes.filter((n) => n.startsWith('SMARTDIM: Placed on layer') || n.startsWith('SMARTDIM: The layer')), ...result.warnings],
+    // maal-paa-valgt-lag-01: dimensions off the current layer are shown above the command line with a one-click move.
+    ...((o) => (o && result.added ? { outcome: o } : {}))(dimLayerOutcome(doc, 'SMARTDIM', annotationLayerFor(doc, 'dim'))),
   };
 }

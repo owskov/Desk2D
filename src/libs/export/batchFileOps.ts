@@ -14,6 +14,8 @@ import { serializeDrawingDwg } from './drawingDwg';
 import { describeBlockMetaDropped, describeLayoutViewportReport } from '@dwg/r2000Writer';
 import type { AppLanguage } from '@core/i18n';
 import { findOwnTitleBlock, titleBlockIsDefault } from '@core/titleBlockDetect';
+import { isPristineDefaultLayout } from '@core/paperSheet';
+import type { PlotChoiceFields } from '@core/plotChoices';
 import { noteFileWrite } from '@core/savedDrawing';
 import { inspectDxfExport, summarizeDxfExportSimplifications, writeDxf, writeDxfBlobAsync } from '@dxf/writer';
 import { exportMultiDocumentPdf, PdfExportOptions, summarizePdfExportSimplifications } from './multiPagePdf';
@@ -31,6 +33,10 @@ export interface BatchTabSource {
   readonly doc: CadDocument;
   readonly sourceFileName?: string;
   readonly dirty?: boolean;
+  /** Export All as PDF: the choices of the last PDF dialog on this sheet of this drawing (`PlotChoiceMemory`), if any. */
+  readonly plotChoices?: (sheet: LayoutConfig) => PlotChoiceFields | null;
+  /** Desk2D's title block on a drawing without sheets, as last ticked in the PDF dialog or Publish PDF. */
+  readonly modelTitleBlock?: boolean;
 }
 
 export interface SerializedDrawingFile {
@@ -62,6 +68,21 @@ export interface BatchPdfConfig {
   /** Language of Desk2D's title block labels */
   readonly lang?: AppLanguage;
 }
+
+/**
+ * What Export All as PDF starts with: the result a user gets without ticking anything (pdf-alle-ark-01). Every sheet
+ * the user set up is printed on its own paper; the paper here is for drawings without their own sheets.
+ */
+export const BATCH_PDF_DEFAULTS: Omit<BatchPdfConfig, 'archiveBaseName' | 'lang'> = {
+  paperSize: 'A3',
+  orientation: 'landscape',
+  monochrome: false,
+  includeTitleBlock: true,
+  includeLayers: true,
+  pdfA: false,
+  useDocLayoutSettings: false,
+  includeAllLayouts: true,
+};
 
 export interface BatchExportResult {
   readonly bytes: Uint8Array;
@@ -326,20 +347,32 @@ export function buildSaveAllZip(
   };
 }
 
-/** The sheets of one drawing that Batch Export prints (before the chosen paper settings are applied). */
-function batchSheetsOf(doc: CadDocument, includeAllLayouts: boolean): LayoutConfig[] {
-  return doc.layouts && doc.layouts.length > 0
-    ? includeAllLayouts
-      ? doc.layouts
-      : [doc.layouts.find((l) => l.id === doc.activeSpace) ?? doc.layouts[0]]
-    : [createDefaultLayouts()[0]];
+/**
+ * The sheets of one drawing that Export All as PDF prints, before the chosen settings are applied, and how many of its
+ * sheets are left out because nobody has set them up (Desk2D's untouched "Layout 1" and "Layout 2": nothing drawn on
+ * them, default settings, so they would only print the model again). Same rule as Publish PDF (`defaultPublishLayouts`).
+ * A drawing without sheets, or with only untouched ones, prints one page of the model.
+ */
+function batchSheetsOf(doc: CadDocument, includeAllLayouts: boolean): { sheets: LayoutConfig[]; untouchedLeftOut: number } {
+  const layouts = doc.layouts ?? [];
+  if (layouts.length === 0) return { sheets: [createDefaultLayouts(doc.settings.units)[0]], untouchedLeftOut: 0 };
+  const active = layouts.find((l) => l.id === doc.activeSpace);
+  if (!includeAllLayouts) return { sheets: [active ?? layouts[0]], untouchedLeftOut: 0 };
+  const own = layouts.filter((l) => !isPristineDefaultLayout(l));
+  const sheets = own.length > 0 ? own : [active ?? layouts[0]];
+  return { sheets, untouchedLeftOut: layouts.length - sheets.length };
+}
+
+/** How many sheets of one drawing Export All as PDF prints (the dialog's line for that drawing). */
+export function batchPdfSheetCount(doc: CadDocument, includeAllLayouts: boolean): number {
+  return batchSheetsOf(doc, includeAllLayouts).sheets.length;
 }
 
 /** True when every sheet Batch Export would print is empty (all objects on Plot-off, hidden or frozen layers). */
 export function batchPdfPrintsNothing(tabs: ReadonlyArray<Pick<BatchTabSource, 'doc'>>, includeAllLayouts: boolean): boolean {
   let sheets = 0;
   for (const { doc } of tabs) {
-    for (const layout of batchSheetsOf(doc, includeAllLayouts)) {
+    for (const layout of batchSheetsOf(doc, includeAllLayouts).sheets) {
       sheets++;
       if (!sheetPrintsNothing(doc, layout)) return false;
     }
@@ -347,44 +380,92 @@ export function batchPdfPrintsNothing(tabs: ReadonlyArray<Pick<BatchTabSource, '
   return sheets > 0;
 }
 
-function resolveBatchLayoutsForDoc(doc: CadDocument, config: BatchPdfConfig): LayoutConfig[] {
-  const baseLayouts = batchSheetsOf(doc, config.includeAllLayouts);
-
-  return baseLayouts.map((layout, idx) => {
-    const title = layout.title && layout.title !== 'Desk2D Drawing'
-      ? layout.title
-      : baseLayouts.length > 1
-        ? `${doc.name} — ${layout.name || `Sheet ${idx + 1}`}`
-        : doc.name;
-    // Desk2D's title block only by default (no sheets, an untouched auto sheet) on a drawing that has its own: off, the
-    // same rule as the PDF dialog and Publish PDF.
-    const ownTitleOff = titleBlockIsDefault(doc, layout) && findOwnTitleBlock(doc, layout).status === 'found';
-    if (config.useDocLayoutSettings) {
-      return {
-        ...layout,
-        ...(ownTitleOff ? { showTitleBlock: false } : {}),
-        title,
-        includeLayers: config.includeLayers || Boolean(layout.includeLayers),
-        pdfA: config.pdfA || Boolean(layout.pdfA),
-        tiledPrint: false,
-      };
-    }
-    // A sheet drawn on its own paper (its own content or viewports) keeps that paper: forcing another size
-    // would cut its content off. The chosen size applies to Model space and empty sheets.
-    const ownPaper = (layout.paperEntities?.length ?? 0) > 0 || (layout.viewports?.length ?? 0) > 0;
+function resolveBatchSheet(tab: BatchTabSource, layout: LayoutConfig, idx: number, count: number, config: BatchPdfConfig): LayoutConfig {
+  const doc = tab.doc;
+  // The last PDF dialog on this sheet of this drawing (also a drawing without sheets): those are its own choices.
+  const remembered = tab.plotChoices?.(layout) ?? null;
+  const base: LayoutConfig = remembered ? { ...layout, ...remembered } : layout;
+  const title = base.title && base.title !== 'Desk2D Drawing'
+    ? base.title
+    : count > 1
+      ? `${doc.name} — ${base.name || `Sheet ${idx + 1}`}`
+      : doc.name;
+  // Desk2D's title block only by default (no sheets, an untouched auto sheet): the last explicit choice, else off on a
+  // drawing that has its own. The same rule as the PDF dialog and Publish PDF.
+  const tbDefault = titleBlockIsDefault(doc, layout);
+  const chosenTitleBlock = tbDefault ? tab.modelTitleBlock : undefined;
+  const ownTitleOff = tbDefault && chosenTitleBlock === undefined && findOwnTitleBlock(doc, layout).status === 'found';
+  const titleBlock = chosenTitleBlock ?? (!ownTitleOff && base.showTitleBlock !== false);
+  if (config.useDocLayoutSettings) {
     return {
-      ...layout,
-      paperSize: ownPaper ? layout.paperSize : config.paperSize,
-      orientation: ownPaper ? layout.orientation : config.orientation,
-      monochrome: config.monochrome,
-      // Off for all, or each sheet's own choice (a sheet with its own title block stays without Desk2D's).
-      showTitleBlock: config.includeTitleBlock && layout.showTitleBlock !== false && !ownTitleOff,
-      includeLayers: config.includeLayers,
-      pdfA: config.pdfA,
+      ...base,
+      showTitleBlock: titleBlock,
       title,
+      includeLayers: config.includeLayers || Boolean(base.includeLayers),
+      pdfA: config.pdfA || Boolean(base.pdfA),
       tiledPrint: false,
     };
-  });
+  }
+  // A sheet the user set up keeps its paper size and orientation (forcing another would cut its content off or turn it
+  // on its side), and so does a drawing whose PDF dialog was used. The chosen paper is for the rest: Model space and
+  // Desk2D's untouched auto sheets.
+  const ownPaper = Boolean(remembered) || ((doc.layouts?.length ?? 0) > 0 && !isPristineDefaultLayout(layout));
+  return {
+    ...base,
+    paperSize: ownPaper ? base.paperSize : config.paperSize,
+    orientation: ownPaper ? base.orientation : config.orientation,
+    monochrome: config.monochrome,
+    // Off for all, or each sheet's own choice (a sheet with its own title block stays without Desk2D's).
+    showTitleBlock: config.includeTitleBlock && titleBlock,
+    includeLayers: config.includeLayers,
+    pdfA: config.pdfA,
+    title,
+    tiledPrint: false,
+  };
+}
+
+export interface BatchPdfPage {
+  readonly doc: CadDocument;
+  readonly layout: LayoutConfig;
+  readonly baseName: string;
+}
+
+/** What Export All as PDF will write: the dialog shows this, and the export writes exactly these pages. */
+export interface BatchPdfPlan {
+  readonly pages: readonly BatchPdfPage[];
+  /** Desk2D's untouched default sheets left out (nothing drawn or set up on them). */
+  readonly untouchedLeftOut: number;
+  /** Sheets left out because nothing on them prints (every object on a Plot-off, hidden or frozen layer). */
+  readonly emptyLeftOut: readonly string[];
+  /** Pages in black and white when the others are in colour; 0 when every page prints the same way. */
+  readonly mixedMonochromePages: number;
+}
+
+export function planBatchPdf(tabs: ReadonlyArray<BatchTabSource>, config: BatchPdfConfig): BatchPdfPlan {
+  const pages: BatchPdfPage[] = [];
+  const emptyLeftOut: string[] = [];
+  let untouchedLeftOut = 0;
+  for (const tab of tabs) {
+    const { sheets, untouchedLeftOut: untouched } = batchSheetsOf(tab.doc, config.includeAllLayouts);
+    untouchedLeftOut += untouched;
+    sheets.forEach((sheet, idx) => {
+      const layout = resolveBatchSheet(tab, sheet, idx, sheets.length, config);
+      const baseName =
+        sheets.length > 1
+          ? `${sanitizeDrawingBaseName(tab.doc.name)}_${sanitizeDrawingBaseName(layout.name, 'Sheet')}`
+          : sanitizeDrawingBaseName(tab.doc.name);
+      // An empty page helps nobody: leave the sheet out and say so.
+      if (sheetPrintsNothing(tab.doc, layout)) emptyLeftOut.push(baseName);
+      else pages.push({ doc: tab.doc, layout, baseName });
+    });
+  }
+  const bw = pages.filter((p) => p.layout.monochrome).length;
+  return { pages, untouchedLeftOut, emptyLeftOut, mixedMonochromePages: bw > 0 && bw < pages.length ? bw : 0 };
+}
+
+/** The page count the dialog shows: the pages of the PDF. */
+export function batchPdfPageCount(tabs: ReadonlyArray<BatchTabSource>, config: BatchPdfConfig): number {
+  return planBatchPdf(tabs, config).pages.length;
 }
 
 /**
@@ -400,23 +481,10 @@ export function buildBatchPdfExport(
   if (tabs.length === 0) {
     throw new Error('EXPORTALLPDF: Select at least one open drawing to export.');
   }
-  const sheets: Array<{ doc: CadDocument; layout: LayoutConfig; baseName: string }> = [];
-  const notices: string[] = [];
-
+  const plan = planBatchPdf(tabs, config);
+  const sheets = plan.pages;
+  const notices: string[] = plan.emptyLeftOut.map((name) => sheetLeftOutText(name, config.lang ?? 'en'));
   for (const tab of tabs) {
-    const layouts = resolveBatchLayoutsForDoc(tab.doc, config);
-    for (const layout of layouts) {
-      const sheetBase =
-        layouts.length > 1
-          ? `${sanitizeDrawingBaseName(tab.doc.name)}_${sanitizeDrawingBaseName(layout.name, 'Sheet')}`
-          : sanitizeDrawingBaseName(tab.doc.name);
-      // An empty page helps nobody: leave the sheet out and say so.
-      if (sheetPrintsNothing(tab.doc, layout)) {
-        notices.push(sheetLeftOutText(sheetBase, config.lang ?? 'en'));
-        continue;
-      }
-      sheets.push({ doc: tab.doc, layout, baseName: sheetBase });
-    }
     const docNotices = summarizePdfExportSimplifications(tab.doc);
     if (docNotices.length > 0) {
       notices.push(`${tab.doc.name}: ${docNotices.join('; ')}`);

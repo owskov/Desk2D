@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "9ddd1ec690912fcc5287b8e82a3424b2c5fc7bbf207c869812af30a951b01590",
-    "featureRegistry.ts": "c9ad80ed1ddee4b2a948da48a012b72f35c09b1d7cc867c6e3be92c1b36aa7ec"
+    "commands.ts": "89f5858b15aaf59bd8b31102f7d4129f268195e307f63f2bb7c166495f956808",
+    "featureRegistry.ts": "a34f636eceea2b4f80e9b579e63a173ba58b1fce80eb531bdb3f99496033de11"
   },
   "cleanGroups": [
     {
@@ -163,15 +163,15 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-25T05:20:48.942Z",
+  "generatedAt": "2026-12-25T06:09:19.728Z",
   "totals": {
-    "declared": 305,
-    "v1Active": 302,
-    "v2Active": 305,
+    "declared": 306,
+    "v1Active": 303,
+    "v2Active": 306,
     "families": 11,
     "byFamily": {
       "draw": 29,
-      "modify": 46,
+      "modify": 47,
       "annotate": 36,
       "blocks": 24,
       "inquiry": 15,
@@ -184,7 +184,7 @@
     },
     "byMaturity": {
       "L0": 3,
-      "L1": 245,
+      "L1": 246,
       "L2": 33,
       "L3": 24
     }
@@ -2638,6 +2638,31 @@
         "PASTE"
       ],
       "label": "Paste from Clipboard",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "PASTEORIG",
+      "aliases": [],
+      "label": "Paste to Original Coordinates",
       "category": "modify",
       "v1Active": true,
       "v2Active": true,
