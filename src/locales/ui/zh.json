@@ -10006,5 +10006,8 @@
   "1 hole is smaller than the Ø{v2} {v3} router bit and is left out of the G-code (a laser / plasma file still includes it) — use a smaller bit, or widen it in the drawing.": "1 个孔比 Ø{v2} {v3} 铣刀更小，不会写入 G-code（激光 / 等离子文件仍包含它）——请使用更小的刀具，或在图纸中将其加大。",
   "{v0} holes are smaller than the Ø{v2} {v3} router bit and are left out of the G-code (a laser / plasma file still includes them) — use a smaller bit, or widen them in the drawing.": "{v0} 个孔比 Ø{v2} {v3} 铣刀更小，不会写入 G-code（激光 / 等离子文件仍包含它们）——请使用更小的刀具，或在图纸中将其加大。",
   "1 hole is smaller than the cutter and is NOT cut — use a smaller bit, or widen it in the drawing.": "1 个孔比刀具更小，不会被切割——请使用更小的刀具，或在图纸中将其加大。",
-  "{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.": "{v0} 个孔比刀具更小，不会被切割——请使用更小的刀具，或在图纸中将其加大。"
+  "{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.": "{v0} 个孔比刀具更小，不会被切割——请使用更小的刀具，或在图纸中将其加大。",
+  "nestPrep::2 lines cross and extend {length} {units} past the corner.": "有 2 条直线交叉并超出拐角 {length} {units}。",
+  "nestPrep::{count} corners have lines that cross past each other (up to {length} {units}).": "有 {count} 个拐角的直线相互交叉并超出（最多 {length} {units}）。",
+  "nestPrep::Show it on the drawing and trim the crossing ends to the corner (TRIM).": "在图纸中显示它，并将交叉伸出的端点修剪至拐角（TRIM）。"
 }

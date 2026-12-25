@@ -9957,5 +9957,8 @@
   "1 hole is smaller than the Ø{v2} {v3} router bit and is left out of the G-code (a laser / plasma file still includes it) — use a smaller bit, or widen it in the drawing.": "1 agujero es más pequeño que la fresa de Ø{v2} {v3} y queda fuera del G-code (un archivo de láser / plasma sí lo incluye) — use una fresa más pequeña o amplíelo en el dibujo.",
   "{v0} holes are smaller than the Ø{v2} {v3} router bit and are left out of the G-code (a laser / plasma file still includes them) — use a smaller bit, or widen them in the drawing.": "{v0} agujeros son más pequeños que la fresa de Ø{v2} {v3} y quedan fuera del G-code (un archivo de láser / plasma sí los incluye) — use una fresa más pequeña o amplíelos en el dibujo.",
   "1 hole is smaller than the cutter and is NOT cut — use a smaller bit, or widen it in the drawing.": "1 agujero es más pequeño que la herramienta y NO se corta — use una fresa más pequeña o amplíelo en el dibujo.",
-  "{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.": "{v0} agujeros son más pequeños que la herramienta y NO se cortan — use una fresa más pequeña o amplíelos en el dibujo."
+  "{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.": "{v0} agujeros son más pequeños que la herramienta y NO se cortan — use una fresa más pequeña o amplíelos en el dibujo.",
+  "nestPrep::2 lines cross and extend {length} {units} past the corner.": "2 líneas se cruzan y sobresalen {length} {units} más allá de la esquina.",
+  "nestPrep::{count} corners have lines that cross past each other (up to {length} {units}).": "{count} esquinas tienen líneas que se cruzan y sobresalen hasta {length} {units}.",
+  "nestPrep::Show it on the drawing and trim the crossing ends to the corner (TRIM).": "Muéstrelo en el dibujo y recorte los extremos cruzados hasta la esquina (TRIM)."
 }

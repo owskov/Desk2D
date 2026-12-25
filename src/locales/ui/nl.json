@@ -9957,5 +9957,8 @@
   "1 hole is smaller than the Ø{v2} {v3} router bit and is left out of the G-code (a laser / plasma file still includes it) — use a smaller bit, or widen it in the drawing.": "1 gat is kleiner dan de frees Ø{v2} {v3} en ontbreekt in de G-code (een laser- / plasmabestand bevat het nog wel) — gebruik een kleinere frees, of maak het groter in de tekening.",
   "{v0} holes are smaller than the Ø{v2} {v3} router bit and are left out of the G-code (a laser / plasma file still includes them) — use a smaller bit, or widen them in the drawing.": "{v0} gaten zijn kleiner dan de frees Ø{v2} {v3} en ontbreken in de G-code (een laser- / plasmabestand bevat ze nog wel) — gebruik een kleinere frees, of maak ze groter in de tekening.",
   "1 hole is smaller than the cutter and is NOT cut — use a smaller bit, or widen it in the drawing.": "1 gat is kleiner dan het gereedschap en wordt NIET gesneden — gebruik een kleinere frees, of maak het groter in de tekening.",
-  "{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.": "{v0} gaten zijn kleiner dan het gereedschap en worden NIET gesneden — gebruik een kleinere frees, of maak ze groter in de tekening."
+  "{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.": "{v0} gaten zijn kleiner dan het gereedschap en worden NIET gesneden — gebruik een kleinere frees, of maak ze groter in de tekening.",
+  "nestPrep::2 lines cross and extend {length} {units} past the corner.": "2 lijnen kruisen elkaar en steken {length} {units} voorbij de hoek uit.",
+  "nestPrep::{count} corners have lines that cross past each other (up to {length} {units}).": "{count} hoeken hebben lijnen die elkaar kruisen en tot {length} {units} uitsteken.",
+  "nestPrep::Show it on the drawing and trim the crossing ends to the corner (TRIM).": "Toon dit op de tekening en trim de kruisende uiteinden tot aan de hoek (TRIM)."
 }

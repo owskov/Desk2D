@@ -9957,5 +9957,8 @@
   "1 hole is smaller than the Ø{v2} {v3} router bit and is left out of the G-code (a laser / plasma file still includes it) — use a smaller bit, or widen it in the drawing.": "1 hål är mindre än fräsen Ø{v2} {v3} och utelämnas från G-koden (en laser- / plasmafil tar fortfarande med det) — använd en mindre fräs, eller gör det större i ritningen.",
   "{v0} holes are smaller than the Ø{v2} {v3} router bit and are left out of the G-code (a laser / plasma file still includes them) — use a smaller bit, or widen them in the drawing.": "{v0} hål är mindre än fräsen Ø{v2} {v3} och utelämnas från G-koden (en laser- / plasmafil tar fortfarande med dem) — använd en mindre fräs, eller gör dem större i ritningen.",
   "1 hole is smaller than the cutter and is NOT cut — use a smaller bit, or widen it in the drawing.": "1 hål är mindre än verktyget och skärs INTE — använd en mindre fräs, eller gör det större i ritningen.",
-  "{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.": "{v0} hål är mindre än verktyget och skärs INTE — använd en mindre fräs, eller gör dem större i ritningen."
+  "{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.": "{v0} hål är mindre än verktyget och skärs INTE — använd en mindre fräs, eller gör dem större i ritningen.",
+  "nestPrep::2 lines cross and extend {length} {units} past the corner.": "2 linjer korsar varandra och sticker ut {length} {units} förbi hörnet.",
+  "nestPrep::{count} corners have lines that cross past each other (up to {length} {units}).": "{count} hörn har linjer som korsar varandra (upp till {length} {units}).",
+  "nestPrep::Show it on the drawing and trim the crossing ends to the corner (TRIM).": "Visa den på ritningen och trimma de korsande ändarna in till hörnet (TRIM)."
 }

@@ -2809,11 +2809,30 @@ interface TJunctionRepair {
 function splitDanglingTJunctions(
   edges: readonly OpenChainEdge[],
   tol: number,
+  tightTol: number,
+  maxCrossStub: number,
 ): TJunctionRepair {
   // Non-cutting edges neither join, block nor validate a repair; they pass through unchanged.
   const cutting = edges.filter((e) => !NON_CUTTING_LAYER_RE.test(e.layer));
-  if (cutting.length === edges.length) return splitDanglingTJunctionsOnCuttingEdges(edges, tol);
-  const repaired = splitDanglingTJunctionsOnCuttingEdges(cutting, tol);
+  const repairCutting = (list: readonly OpenChainEdge[]): TJunctionRepair => {
+    const crossRep = trimCrossingCornerOverhangsOnCuttingEdges(list, tightTol, maxCrossStub);
+    const tRep = splitDanglingTJunctionsOnCuttingEdges(crossRep.edges, tol);
+    if (crossRep.parentOf.size === 0) return tRep;
+    if (tRep.parentOf.size === 0) return crossRep;
+    const parentOf = new Map<OpenChainEdge, OpenChainEdge>();
+    for (const piece of tRep.edges) {
+      const mid = tRep.parentOf.get(piece) ?? piece;
+      const root = crossRep.parentOf.get(mid) ?? mid;
+      if (root !== piece) parentOf.set(piece, root);
+    }
+    const trimmed = new Map<OpenChainEdge, Point2D[]>(crossRep.trimmed);
+    for (const [k, pts] of tRep.trimmed ?? []) {
+      trimmed.set(crossRep.parentOf.get(k) ?? k, pts);
+    }
+    return { edges: tRep.edges, parentOf, trimmed };
+  };
+  if (cutting.length === edges.length) return repairCutting(edges);
+  const repaired = repairCutting(cutting);
   if (repaired.parentOf.size === 0) return { edges: [...edges], parentOf: repaired.parentOf };
   const piecesOf = new Map<OpenChainEdge, OpenChainEdge[]>();
   for (const piece of repaired.edges) {
@@ -2825,6 +2844,288 @@ function splitDanglingTJunctions(
   const out: OpenChainEdge[] = [];
   for (const e of edges) out.push(...(piecesOf.get(e) ?? [e]));
   return { edges: out, parentOf: repaired.parentOf, trimmed: repaired.trimmed };
+}
+
+/**
+ * Trim small crossing corner overhangs where two straight cutting edges both run slightly past their
+ * corner intersection (up to `maxCrossStub` and < 25% of each edge's length). Uses tight endpoint clustering
+ * so large chaining tolerances never pull two crossed tips into a skewed oversized corner, and verifies via
+ * Tarjan bridges that both trimmed edges close a real loop rather than being a loose X.
+ */
+function trimCrossingCornerOverhangsOnCuttingEdges(
+  edges: readonly OpenChainEdge[],
+  tightTol: number,
+  maxCrossStub: number,
+): TJunctionRepair {
+  const parentOf = new Map<OpenChainEdge, OpenChainEdge>();
+  if (edges.length < 2 || !(tightTol > 0) || !(maxCrossStub > tightTol)) {
+    return { edges: [...edges], parentOf };
+  }
+
+  // 1. Cluster endpoints at tightTol to find genuinely dangling tips.
+  const cell = Math.max(tightTol, 1e-9);
+  const ends: Point2D[] = [];
+  for (const e of edges) ends.push(e.start, e.end);
+  const nodePoints: Point2D[] = [];
+  const nodeGrid = new Map<string, number[]>();
+  const nodeOfEnd = new Int32Array(ends.length);
+  ends.forEach((p, i) => {
+    const cx = Math.floor(p.x / cell);
+    const cy = Math.floor(p.y / cell);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        for (const n of nodeGrid.get(`${cx + dx},${cy + dy}`) ?? []) {
+          if (dist(nodePoints[n], p) <= tightTol) {
+            nodeOfEnd[i] = n;
+            return;
+          }
+        }
+      }
+    }
+    nodeOfEnd[i] = nodePoints.length;
+    const k = `${cx},${cy}`;
+    const list = nodeGrid.get(k);
+    if (list) list.push(nodePoints.length);
+    else nodeGrid.set(k, [nodePoints.length]);
+    nodePoints.push(p);
+  });
+  const clusterSize = new Int32Array(nodePoints.length);
+  for (let i = 0; i < ends.length; i++) clusterSize[nodeOfEnd[i]]++;
+
+  interface StubTip {
+    edgeIdx: number;
+    isEnd: boolean; // false = start (pts[0]), true = end (pts[n-1])
+    endIdx: number;
+    tip: Point2D;
+    next: Point2D;
+    segLen: number;
+    limit: number;
+    stubEnd: Point2D;
+  }
+
+  const stubs: StubTip[] = [];
+  for (let ei = 0; ei < edges.length; ei++) {
+    const e = edges[ei];
+    if (!isStraightOpenEdge(e)) continue;
+    if (dist(e.start, e.end) <= tightTol) continue;
+    const pts = e.sampled;
+    let totalLen = 0;
+    for (let k = 1; k < pts.length; k++) totalLen += dist(pts[k - 1], pts[k]);
+    if (!Number.isFinite(totalLen) || totalLen <= tightTol * 4) continue;
+    const maxEdgeStub = Math.min(maxCrossStub, totalLen * 0.25);
+    if (maxEdgeStub <= tightTol) continue;
+
+    for (const isEnd of [false, true]) {
+      const endIdx = isEnd ? ei * 2 + 1 : ei * 2;
+      if (clusterSize[nodeOfEnd[endIdx]] !== 1) continue;
+      const tip = isEnd ? pts[pts.length - 1] : pts[0];
+      const next = isEnd ? pts[pts.length - 2] : pts[1];
+      if (!Number.isFinite(tip.x) || !Number.isFinite(tip.y) || !Number.isFinite(next.x) || !Number.isFinite(next.y)) continue;
+      const segLen = dist(tip, next);
+      const limit = Math.min(maxEdgeStub, segLen - tightTol);
+      if (!(limit > tightTol)) continue;
+      const frac = limit / segLen;
+      stubs.push({
+        edgeIdx: ei,
+        isEnd,
+        endIdx,
+        tip,
+        next,
+        segLen,
+        limit,
+        stubEnd: { x: tip.x + (next.x - tip.x) * frac, y: tip.y + (next.y - tip.y) * frac },
+      });
+    }
+  }
+  if (stubs.length < 2) return { edges: [...edges], parentOf };
+
+  // 2. Spatial hash grid over only the short stub sub-segments (bounded 3x3 cells per stub).
+  const gridCell = Math.max(maxCrossStub, 1e-6);
+  const cellKeyOf = (cx: number, cy: number) => cx * 1_000_003 + cy;
+  const stubGrid = new Map<number, number[]>();
+  const stubCells = (s: StubTip): number[] => {
+    const minX = Math.min(s.tip.x, s.stubEnd.x) - tightTol;
+    const maxX = Math.max(s.tip.x, s.stubEnd.x) + tightTol;
+    const minY = Math.min(s.tip.y, s.stubEnd.y) - tightTol;
+    const maxY = Math.max(s.tip.y, s.stubEnd.y) + tightTol;
+    const x0 = Math.floor(minX / gridCell);
+    const y0 = Math.floor(minY / gridCell);
+    const nx = Math.min(Math.floor(maxX / gridCell) - x0, 2);
+    const ny = Math.min(Math.floor(maxY / gridCell) - y0, 2);
+    const keys: number[] = [];
+    for (let i = 0; i <= nx; i++) for (let j = 0; j <= ny; j++) keys.push(cellKeyOf(x0 + i, y0 + j));
+    return keys;
+  };
+  stubs.forEach((s, si) => {
+    for (const k of stubCells(s)) {
+      const list = stubGrid.get(k);
+      if (list) list.push(si);
+      else stubGrid.set(k, [si]);
+    }
+  });
+
+  // 3. Find the best crossing partner for each stub (strictly interior crossing on both stubs).
+  interface CrossCandidate {
+    other: number;
+    point: Point2D;
+    cost: number;
+  }
+  const bestFor = new Array<CrossCandidate | null>(stubs.length).fill(null);
+  const tested = new Set<number>();
+  for (let i = 0; i < stubs.length; i++) {
+    const a = stubs[i];
+    const adx = a.next.x - a.tip.x;
+    const ady = a.next.y - a.tip.y;
+    for (const k of stubCells(a)) {
+      const bucket = stubGrid.get(k);
+      if (!bucket) continue;
+      for (const j of bucket) {
+        if (j <= i) continue;
+        const b = stubs[j];
+        if (a.edgeIdx === b.edgeIdx) continue;
+        const pairCode = i * stubs.length + j;
+        if (tested.has(pairCode)) continue;
+        tested.add(pairCode);
+        const bdx = b.next.x - b.tip.x;
+        const bdy = b.next.y - b.tip.y;
+        const denom = adx * bdy - ady * bdx;
+        if (Math.abs(denom) <= 1e-6 * a.segLen * b.segLen) continue;
+        const dx = b.tip.x - a.tip.x;
+        const dy = b.tip.y - a.tip.y;
+        const ta = (dx * bdy - dy * bdx) / denom;
+        const tb = (dx * ady - dy * adx) / denom;
+        const da = ta * a.segLen;
+        const db = tb * b.segLen;
+        if (!(da > tightTol && da <= a.limit && db > tightTol && db <= b.limit)) continue;
+        const point: Point2D = { x: a.tip.x + ta * adx, y: a.tip.y + ta * ady };
+        const cost = da + db;
+        if (!bestFor[i] || cost < bestFor[i]!.cost) bestFor[i] = { other: j, point, cost };
+        if (!bestFor[j] || cost < bestFor[j]!.cost) bestFor[j] = { other: i, point, cost };
+      }
+    }
+  }
+
+  // Mutual best pairs only (clean 1-to-1 corner intersections).
+  const pairs: Array<{ a: number; b: number; point: Point2D; nodeId: number }> = [];
+  const nextNodeBase = nodePoints.length;
+  for (let i = 0; i < stubs.length; i++) {
+    const cand = bestFor[i];
+    if (!cand || cand.other <= i) continue;
+    if (bestFor[cand.other]?.other !== i) continue;
+    pairs.push({ a: i, b: cand.other, point: cand.point, nodeId: nextNodeBase + pairs.length });
+  }
+  if (pairs.length === 0) return { edges: [...edges], parentOf };
+
+  // 4. Tarjan bridge check: accept a crossing corner only when both edges lie on a closed cycle through it.
+  const endNode = new Int32Array(nodeOfEnd);
+  const pairOfEnd = new Map<number, number>();
+  pairs.forEach((p, pi) => {
+    const sa = stubs[p.a];
+    const sb = stubs[p.b];
+    endNode[sa.endIdx] = p.nodeId;
+    endNode[sb.endIdx] = p.nodeId;
+    pairOfEnd.set(sa.endIdx, pi);
+    pairOfEnd.set(sb.endIdx, pi);
+  });
+
+  const totalNodes = nextNodeBase + pairs.length;
+  const adj: number[][] = Array.from({ length: totalNodes }, () => []);
+  const subU: number[] = [];
+  const subV: number[] = [];
+  const edgeToSub = new Int32Array(edges.length).fill(-1);
+  for (let ei = 0; ei < edges.length; ei++) {
+    const u = endNode[ei * 2];
+    const v = endNode[ei * 2 + 1];
+    if (u === v) continue;
+    const si = subU.length;
+    edgeToSub[ei] = si;
+    subU.push(u);
+    subV.push(v);
+    adj[u].push(si);
+    adj[v].push(si);
+  }
+
+  const isBridge = new Uint8Array(subU.length);
+  const disc = new Int32Array(totalNodes).fill(-1);
+  const low = new Int32Array(totalNodes);
+  let time = 0;
+  const stackNode: number[] = [];
+  const stackParentSub: number[] = [];
+  const stackIter: number[] = [];
+  for (let root = 0; root < totalNodes; root++) {
+    if (disc[root] >= 0 || adj[root].length === 0) continue;
+    disc[root] = low[root] = time++;
+    stackNode.push(root);
+    stackParentSub.push(-1);
+    stackIter.push(0);
+    while (stackNode.length > 0) {
+      const top = stackNode.length - 1;
+      const n = stackNode[top];
+      const list = adj[n];
+      if (stackIter[top] < list.length) {
+        const si = list[stackIter[top]++];
+        if (si === stackParentSub[top]) continue;
+        const other = subU[si] === n ? subV[si] : subU[si];
+        if (disc[other] < 0) {
+          disc[other] = low[other] = time++;
+          stackNode.push(other);
+          stackParentSub.push(si);
+          stackIter.push(0);
+        } else if (disc[other] < low[n]) {
+          low[n] = disc[other];
+        }
+      } else {
+        stackNode.pop();
+        stackIter.pop();
+        const parentSub = stackParentSub.pop()!;
+        if (stackNode.length > 0) {
+          const parent = stackNode[stackNode.length - 1];
+          if (low[n] < low[parent]) low[parent] = low[n];
+          if (low[n] > disc[parent]) isBridge[parentSub] = 1;
+        }
+      }
+    }
+  }
+
+  // 5. Trim accepted crossing ends to the exact corner point.
+  const trimStart = new Map<number, Point2D>();
+  const trimEnd = new Map<number, Point2D>();
+  for (const p of pairs) {
+    const sa = stubs[p.a];
+    const sb = stubs[p.b];
+    const subA = edgeToSub[sa.edgeIdx];
+    const subB = edgeToSub[sb.edgeIdx];
+    if (subA < 0 || subB < 0 || isBridge[subA] === 1 || isBridge[subB] === 1) continue;
+    if (sa.isEnd) trimEnd.set(sa.edgeIdx, p.point);
+    else trimStart.set(sa.edgeIdx, p.point);
+    if (sb.isEnd) trimEnd.set(sb.edgeIdx, p.point);
+    else trimStart.set(sb.edgeIdx, p.point);
+  }
+  if (trimStart.size === 0 && trimEnd.size === 0) return { edges: [...edges], parentOf };
+
+  const out: OpenChainEdge[] = [];
+  const trimmed = new Map<OpenChainEdge, Point2D[]>();
+  for (let ei = 0; ei < edges.length; ei++) {
+    const e = edges[ei];
+    const sPt = trimStart.get(ei);
+    const ePt = trimEnd.get(ei);
+    if (!sPt && !ePt) {
+      out.push(e);
+      continue;
+    }
+    const kept = e.sampled.map((q) => ({ x: q.x, y: q.y }));
+    if (sPt) kept[0] = sPt;
+    if (ePt) kept[kept.length - 1] = ePt;
+    const piece = straightEdgePiece(e, kept, 0);
+    if (piece.sampled.length < 2) {
+      out.push(e);
+      continue;
+    }
+    parentOf.set(piece, e);
+    out.push(piece);
+    trimmed.set(e, piece.sampled);
+  }
+  return { edges: out, parentOf, trimmed };
 }
 
 function splitDanglingTJunctionsOnCuttingEdges(
@@ -3193,7 +3494,10 @@ function chainOpenEdgesIntoLoops(
 ): { loops: RawExtractedLoop[]; unusedEdges: OpenChainEdge[]; invalidSelfCrossing: OpenChainEdge[] } {
   if (inputEdges.length === 0) return { loops: [], unusedEdges: [], invalidSelfCrossing: [] };
 
-  const repaired = splitDanglingTJunctions(inputEdges, tol);
+  const mmToDocLocal = (mm: number) => mm / (UNIT_TO_MM[doc.settings.units] ?? 1);
+  const tightTol = Math.min(tol, mmToDocLocal(0.05));
+  const maxCrossStub = mmToDocLocal(5);
+  const repaired = splitDanglingTJunctions(inputEdges, tol, tightTol, maxCrossStub);
   const edges = repaired.edges;
   const toSource = (e: OpenChainEdge): OpenChainEdge => repaired.parentOf.get(e) ?? e;
 
