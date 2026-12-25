@@ -1552,7 +1552,7 @@ const StylesPanel: React.FC<{
   return (
     <ToolDock
       id="styles"
-      focusSeq={focusSeq}
+      focusSeq={`${focusSeq ?? 0}:${tab}`}
       title={tr('Text & Dim Styles', 'Tekst- & målstile')}
       commandBadge={tab === 'dim' ? 'DIMSTYLE' : tab === 'section' ? 'SECTIONSTYLE' : 'STYLE'}
       subtitle={tr('Live changes update directly on the drawing', 'Ændringer vises direkte på tegningen')}

@@ -38,7 +38,7 @@ export function isToolPanelId(id: string | null | undefined): id is ToolPanelId 
 export interface ToolDockProps {
   id: ToolPanelId;
   /** Incremented each time a command explicitly opens or switches into this dock so focus re-enters it. */
-  focusSeq?: number;
+  focusSeq?: number | string;
   title: string;
   commandBadge?: string;
   subtitle?: string;

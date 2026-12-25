@@ -43,7 +43,8 @@
         "Slå tegnehjælpemidler til/fra (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) og skift mellem Modelrum og Papirrum-layouts på statuslinjen nederst."
       ],
       "tips": [
-        "Ctrl+1 viser eller skjuler Egenskaber; dit panellayout (side, fastgjort eller auto-skjul) huskes på denne computer.",
+        "Ctrl+1 viser eller skjuler Egenskaber og flytter tastaturfokus ind i panelet ved åbning; dit panellayout (side, fastgjort eller auto-skjul) huskes på denne computer.",
+        "Brug piletasterne, Home og End til at skifte mellem båndfaner, åbne tegningsfaner samt åbne Filer- og statuslinjemenuer; tryk Esc for at lukke en menu og vende fokus tilbage til knappen.",
         "Tryk Enter eller Mellemrum i hviletilstand for at gentage din seneste CAD-kommando.",
         "Tryk Esc når som helst for at annullere den aktive kommando eller rydde den aktuelle markering."
       ]
@@ -1667,7 +1668,7 @@
       ]
     },
     "Ctrl+1": {
-      "action": "Vis / skjul Egenskaber",
+      "action": "Vis / skjul Egenskaber (flytter fokus ind i Egenskaber ved åbning)",
       "context": "Paneler",
       "keywords": [
         "egenskaber",
@@ -1732,6 +1733,17 @@
         "krydsende",
         "markér",
         "ramme"
+      ]
+    },
+    "Arrow Keys / Home / End": {
+      "action": "Navigér mellem båndfaner, tegningsfaner og åbne menuer",
+      "context": "Navigation",
+      "keywords": [
+        "tastatur",
+        "faner",
+        "menu",
+        "piletaster",
+        "tilgængelighed"
       ]
     }
   },

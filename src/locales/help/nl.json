@@ -49,7 +49,8 @@
         "Schakel tekenhulpmiddelen (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) in of uit en wissel tussen Modelruimte en Papierruimte-lay-outs op de Statusbalk onderaan."
       ],
       "tips": [
-        "Met Ctrl+1 toon of verberg je Eigenschappen; je paneelindeling (zijde, vastgezet of automatisch verbergen) wordt op deze computer onthouden.",
+        "Ctrl+1 toont of verbergt Eigenschappen en verplaatst de toetsenbordfocus naar het paneel bij het openen; je paneelindeling (zijde, vastgezet of automatisch verbergen) wordt op deze computer onthouden.",
+        "Gebruik de pijltjestoetsen, Home en End om tussen linttabbladen, geopende tekeningtabbladen en geopende Bestand- of statusbalkmenu’s te navigeren; druk op Esc om een menu te sluiten en de focus terug te zetten op de knop.",
         "Druk op Enter of de spatiebalk wanneer er geen opdracht actief is om je laatste CAD-opdracht te herhalen.",
         "Druk op elk moment op Esc om de actieve opdracht te annuleren of de huidige selectie te wissen."
       ]
@@ -1679,7 +1680,7 @@
       ]
     },
     "Ctrl+1": {
-      "action": "Eigenschappen tonen / verbergen",
+      "action": "Eigenschappen tonen / verbergen (zet focus in Eigenschappen bij openen)",
       "context": "Panelen",
       "keywords": [
         "eigenschappen",
@@ -1744,6 +1745,17 @@
         "kruisend",
         "selecteren",
         "kader"
+      ]
+    },
+    "Arrow Keys / Home / End": {
+      "action": "Navigeer tussen linttabbladen, tekeningtabbladen en geopende menu’s",
+      "context": "Navigatie",
+      "keywords": [
+        "toetsenbord",
+        "tabbladen",
+        "menu",
+        "pijltjes",
+        "toegankelijkheid"
       ]
     }
   },

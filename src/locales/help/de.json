@@ -44,7 +44,8 @@
         "Schalten Sie Zeichenhilfen (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) um und wechseln Sie entlang der unteren Statusleiste zwischen Modellbereich und Papierbereich-Layouts."
       ],
       "tips": [
-        "Mit Ctrl+1 blenden Sie „Eigenschaften“ ein oder aus; Ihre Panel-Anordnung (Seite, angeheftet oder automatisch ausblenden) wird auf diesem Computer gespeichert.",
+        "Ctrl+1 blendet Eigenschaften ein oder aus und setzt beim Öffnen den Tastaturfokus in das Feld; Ihr Feldlayout (Seite, angeheftet oder automatisch ausblenden) wird auf diesem Computer gespeichert.",
+        "Verwenden Sie die Pfeiltasten, Pos1 und Ende, um zwischen Menüband-Registern, geöffneten Zeichnungs-Tabs und geöffneten Datei- oder Statusleistenmenüs zu wechseln; drücken Sie Esc, um ein Menü zu schließen und den Fokus zurückzusetzen.",
         "Drücken Sie im Leerlauf Enter oder die Leertaste, um den letzten CAD-Befehl zu wiederholen.",
         "Drücken Sie jederzeit Esc, um den aktiven Befehl abzubrechen oder die aktuelle Auswahl aufzuheben."
       ]
@@ -1711,7 +1712,7 @@
       ]
     },
     "Ctrl+1": {
-      "action": "Eigenschaften ein-/ausblenden",
+      "action": "Eigenschaften ein-/ausblenden (setzt Fokus beim Öffnen in Eigenschaften)",
       "context": "Bereiche",
       "keywords": [
         "eigenschaften",
@@ -1779,6 +1780,17 @@
         "kreuzen",
         "auswahl",
         "auswahlrahmen"
+      ]
+    },
+    "Arrow Keys / Home / End": {
+      "action": "Zwischen Menüband-Registern, Zeichnungs-Tabs und offenen Menüs navigieren",
+      "context": "Navigation",
+      "keywords": [
+        "tastatur",
+        "tabs",
+        "menü",
+        "pfeiltasten",
+        "barrierefreiheit"
       ]
     }
   },

@@ -44,7 +44,8 @@
         "Ative ou desative auxiliares de desenho (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) e alterne entre o Espaço do modelo e os layouts do Espaço do papel na Barra de status inferior."
       ],
       "tips": [
-        "Ctrl+1 mostra ou oculta Propriedades; o layout dos seus painéis (lado, fixado ou ocultar automaticamente) é salvo neste computador.",
+        "Ctrl+1 mostra ou oculta Propriedades e move o foco do teclado para o painel ao abrir; seu layout de painéis (lado, fixado ou ocultar automaticamente) é lembrado neste computador.",
+        "Use as teclas de seta, Home e End para navegar entre as abas da faixa de opções, abas de desenho abertas e menus Arquivo ou da barra de status; pressione Esc para fechar um menu e devolver o foco ao botão.",
         "Pressione Enter ou a barra de espaço quando não houver comando ativo para repetir o último comando CAD.",
         "Pressione Esc a qualquer momento para cancelar o comando ativo ou limpar a seleção atual."
       ]
@@ -1652,7 +1653,7 @@
       ]
     },
     "Ctrl+1": {
-      "action": "Mostrar / ocultar Propriedades",
+      "action": "Mostrar / ocultar Propriedades (move o foco para Propriedades ao abrir)",
       "context": "Painéis",
       "keywords": [
         "propriedades",
@@ -1718,6 +1719,17 @@
         "cruzamento",
         "selecionar",
         "caixa"
+      ]
+    },
+    "Arrow Keys / Home / End": {
+      "action": "Navegar entre abas da faixa de opções, abas de desenho e menus abertos",
+      "context": "Navegação",
+      "keywords": [
+        "teclado",
+        "abas",
+        "menu",
+        "setas",
+        "acessibilidade"
       ]
     }
   },

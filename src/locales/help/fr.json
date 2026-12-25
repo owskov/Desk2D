@@ -44,7 +44,8 @@
         "Activez ou désactivez les aides au dessin (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) et basculez entre l'Espace objet et les présentations de l'Espace papier depuis la Barre d'état en bas."
       ],
       "tips": [
-        "Ctrl+1 affiche ou masque le panneau Propriétés ; la disposition de vos panneaux (côté, épinglé ou masquage automatique) est mémorisée sur cet ordinateur.",
+        "Ctrl+1 affiche ou masque Propriétés et déplace le focus clavier dans le panneau à l’ouverture ; votre disposition de panneaux (côté, épinglé ou masquage automatique) est mémorisée sur cet ordinateur.",
+        "Utilisez les touches fléchées, Début et Fin pour naviguer entre les onglets du ruban, les onglets de dessin ouverts et les menus Fichier ou de la barre d’état ; appuyez sur Esc pour fermer un menu et ramener le focus sur son bouton.",
         "Appuyez sur Enter ou sur la barre d'espace lorsqu'aucune commande n'est active pour répéter la dernière commande CAO.",
         "Appuyez sur Esc à tout moment pour annuler la commande active ou effacer la sélection en cours."
       ]
@@ -1722,7 +1723,7 @@
       ]
     },
     "Ctrl+1": {
-      "action": "Afficher / masquer Propriétés",
+      "action": "Afficher / masquer Propriétés (place le focus dans Propriétés à l’ouverture)",
       "context": "Panneaux",
       "keywords": [
         "propriétés",
@@ -1787,6 +1788,17 @@
         "capture",
         "sélection",
         "zone"
+      ]
+    },
+    "Arrow Keys / Home / End": {
+      "action": "Naviguer entre les onglets du ruban, les onglets de dessin et les menus ouverts",
+      "context": "Navigation",
+      "keywords": [
+        "clavier",
+        "onglets",
+        "menu",
+        "flèches",
+        "accessibilité"
       ]
     }
   },

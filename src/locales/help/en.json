@@ -44,7 +44,8 @@
         "Toggle drafting aids (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) and switch between Model Space and Paper Space layouts along the bottom Status Bar."
       ],
       "tips": [
-        "Ctrl+1 shows or hides Properties; your panel layout (side, pinned or auto-hide) is remembered on this computer.",
+        "Ctrl+1 shows or hides Properties and moves keyboard focus into the panel when opening; your panel layout (side, pinned or auto-hide) is remembered on this computer.",
+        "Use Arrow keys, Home, and End to move between Ribbon tabs, open Drawing Tabs, and open File or Status Bar menus; press Esc to close a menu and return focus to its button.",
         "Press Enter or Spacebar when idle to repeat your last CAD command.",
         "Press Esc at any time to cancel the active command or clear the current selection."
       ]
@@ -1615,7 +1616,7 @@
       ]
     },
     "Ctrl+1": {
-      "action": "Show / Hide Properties",
+      "action": "Show / Hide Properties (focuses Properties when opening)",
       "context": "Panels",
       "keywords": [
         "properties",
@@ -1680,6 +1681,17 @@
         "crossing",
         "select",
         "box"
+      ]
+    },
+    "Arrow Keys / Home / End": {
+      "action": "Navigate Ribbon tabs, Drawing tabs, and open menus",
+      "context": "Navigation",
+      "keywords": [
+        "keyboard",
+        "tabs",
+        "menu",
+        "arrow",
+        "accessibility"
       ]
     }
   },
