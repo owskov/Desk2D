@@ -126,6 +126,7 @@ import {
   bindDimensionAssociations,
   closestEndpointIndex,
   closestPolylineEdgeIndices,
+  entityConstraintPoints,
   deleteConstraintsForEntities,
   isEntityCompatibleForConstraint,
   measureDimensionInputValue,
@@ -1174,6 +1175,51 @@ function buildGeomConstraintForSingle(
   };
 }
 
+/** Find an already-shared endpoint pair between `e1` and `e2` (within scale-aware tolerance). When several pairs meet (e.g. a closed loop), choose the one nearest the clicks. */
+function sharedEndpointPair(
+  e1: CadEntity,
+  e2: CadEntity,
+  p1: Point2D,
+  p2: Point2D,
+  includeCenter: boolean,
+): [number, number] | undefined {
+  const pts1 = entityConstraintPoints(e1, includeCenter);
+  const pts2 = entityConstraintPoints(e2, includeCenter);
+  if (pts1.length === 0 || pts2.length === 0) return undefined;
+  let extent = 1;
+  let minSpan = Infinity;
+  for (const pts of [pts1, pts2]) {
+    for (let a = 0; a < pts.length; a++) {
+      const pa = pts[a].point;
+      extent = Math.max(extent, Math.abs(pa.x), Math.abs(pa.y));
+      for (let b = a + 1; b < pts.length; b++) {
+        const d = dist(pa, pts[b].point);
+        if (d > 1e-12 && d < minSpan) minSpan = d;
+      }
+    }
+  }
+  const baseTol = Math.max(1e-6, Math.min(1e-4, extent * 1e-6));
+  const meetTol = Number.isFinite(minSpan) ? Math.min(baseTol, minSpan * 1e-3) : baseTol;
+  const sameEntity = e1.id === e2.id;
+  let bestPair: [number, number] | undefined;
+  let bestClickDist = Infinity;
+  let bestGap = Infinity;
+  for (const a of pts1) {
+    for (const b of pts2) {
+      if (sameEntity && a.index === b.index) continue;
+      const gap = dist(a.point, b.point);
+      if (gap > meetTol) continue;
+      const clickDist = dist(a.point, p1) + dist(b.point, p2);
+      if (clickDist < bestClickDist - 1e-9 || (Math.abs(clickDist - bestClickDist) <= 1e-9 && gap < bestGap)) {
+        bestClickDist = clickDist;
+        bestGap = gap;
+        bestPair = [a.index, b.index];
+      }
+    }
+  }
+  return bestPair;
+}
+
 function buildGeomConstraintForPair(
   kind: GeometricConstraintKind,
   e1: CadEntity,
@@ -1184,17 +1230,55 @@ function buildGeomConstraintForPair(
 ): ParametricConstraint {
   let pointIndices: number[] | undefined;
   if ((kind === 'coincident' || kind === 'smooth') && p1 && p2) {
-    const i1 = closestEndpointIndex(e1, p1, kind === 'coincident');
-    const i2 = closestEndpointIndex(e2, p2, kind === 'coincident');
-    // Two lines clicked somewhere along their length (not clearly at an end): join the nearest pair of ends — a
-    // click in the middle must never swing a line across the drawing to its far end.
+    const includeCenter = kind === 'coincident';
+    const shared = sharedEndpointPair(e1, e2, p1, p2, includeCenter);
+    const i1 = closestEndpointIndex(e1, p1, includeCenter);
+    const i2 = closestEndpointIndex(e2, p2, includeCenter);
+    // Click clearly near a specific endpoint (within 1/4 of the entity's endpoint span).
     const clearlyAtEnd = (e: CadEntity, p: Point2D, i: number | undefined): boolean => {
-      if (e.type !== 'line' || i === undefined) return true;
-      const end = i === 0 ? e.p1 : e.p2;
-      return Math.hypot(p.x - end.x, p.y - end.y) <= Math.hypot(e.p2.x - e.p1.x, e.p2.y - e.p1.y) / 4;
+      if (i === undefined) return false;
+      if (e.type === 'line') {
+        const end = i === 0 ? e.p1 : e.p2;
+        return dist(p, end) <= dist(e.p1, e.p2) / 4;
+      }
+      if (e.type === 'spline' && e.points.length >= 2) {
+        const p0 = e.points[0];
+        const pEnd = e.points[e.points.length - 1];
+        const end = i === 0 ? p0 : pEnd;
+        return dist(p, end) <= dist(p0, pEnd) / 4;
+      }
+      if (e.type === 'arc' && (i === 0 || i === 1)) {
+        const s = { x: e.center.x + e.radius * Math.cos(e.startAngle), y: e.center.y + e.radius * Math.sin(e.startAngle) };
+        const t = { x: e.center.x + e.radius * Math.cos(e.endAngle), y: e.center.y + e.radius * Math.sin(e.endAngle) };
+        const end = i === 0 ? s : t;
+        return dist(p, end) <= Math.max(dist(s, t), e.radius) / 4;
+      }
+      return true;
     };
-    const vague = kind === 'coincident' && e1.type === 'line' && e2.type === 'line' && !(clearlyAtEnd(e1, p1, i1) && clearlyAtEnd(e2, p2, i2));
-    if (i1 !== undefined && i2 !== undefined && !vague) pointIndices = [i1, i2];
+    if (kind === 'smooth') {
+      // Smooth join: if the two curves already meet at a shared endpoint, always use that junction
+      // regardless of where along the line/curve the user clicked; otherwise use the ends nearest the clicks.
+      if (shared) {
+        pointIndices = shared;
+      } else if (i1 !== undefined && i2 !== undefined) {
+        pointIndices = [i1, i2];
+      }
+    } else if (shared) {
+      // Coincident: if the entities already meet at a shared endpoint, use that shared point unless the user
+      // explicitly clicked clearly on BOTH ends of a different pair (e.g. closing the far ends into a loop).
+      const explicitOtherEnds =
+        i1 !== undefined &&
+        i2 !== undefined &&
+        (i1 !== shared[0] || i2 !== shared[1]) &&
+        clearlyAtEnd(e1, p1, i1) &&
+        clearlyAtEnd(e2, p2, i2);
+      pointIndices = explicitOtherEnds ? [i1, i2] : shared;
+    } else {
+      // Two lines clicked somewhere along their length (not clearly at an end): join the nearest pair of ends — a
+      // click in the middle must never swing a line across the drawing to its far end.
+      const vague = e1.type === 'line' && e2.type === 'line' && !(clearlyAtEnd(e1, p1, i1) && clearlyAtEnd(e2, p2, i2));
+      if (i1 !== undefined && i2 !== undefined && !vague) pointIndices = [i1, i2];
+    }
   } else if (
     (kind === 'parallel' || kind === 'perpendicular' || kind === 'collinear' || kind === 'equal' || kind === 'tangent') &&
     (e1.type === 'polyline' || e2.type === 'polyline') &&

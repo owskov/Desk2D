@@ -1,4 +1,5 @@
 import { progress, progressExport, progressPreview } from '@core/progressMetrics';
+import { classifyActiveCommandCtrlZ } from './engine/commandUndoGuard';
 import { DrawingVersions } from './components/DrawingVersions';
 import { openedDxfVersion, verifyDrawingSave } from '@export/verifyDrawingSave';
 import { hasComplexDxf, preserveComplexDxf, rememberComplexDxf } from '@dxf/preserveComplexDxf';
@@ -3444,19 +3445,14 @@ export const App: React.FC = () => {
       const skipActive = skipActiveCheck === true;
     // Mid-command Ctrl+Z:
     // - Multi-point commands with placed vertices undo their last point;
-    // - Other in-progress commands with placed points (e.g. MOVE after base point) cancel cleanly WITHOUT undoing earlier work;
-    // - Commands still at step 0 (no points placed) cancel and perform normal document undo!
+    // - Other in-progress commands with placed points (e.g. MOVE after base point) OR open CLI questions/confirmations
+    //   (e.g. CONSTRAINT_RESOLVE, DELCONSTRAINT confirm, VALUE prompts) cancel cleanly WITHOUT undoing earlier work;
+    // - Idle step-0 drawing/editing tools cancel and perform normal document undo!
     if (activeCommand && skipActive) {
       clearAllCommands();
     } else if (activeCommand && !skipActive) {
-      const hasPlacedSteps =
-        activeCommand.points.length > 0 ||
-        (activeCommand.polyVerts?.length ?? 0) > 1 ||
-        (activeCommand.clickPoints?.length ?? 0) > 0;
-      const STEP_UNDO_CMDS = new Set([
-        'LINE', 'PLINE', 'SPLINE', 'MLINE', 'LEADER', 'REVCLOUD', 'WIPEOUT', 'AREA', 'SKETCH', 'SPLINECV', 'LASSO', 'FENCE', 'MSTRETCH',
-      ]);
-      if (hasPlacedSteps && STEP_UNDO_CMDS.has(activeCommand.name)) {
+      const ctrlZAction = classifyActiveCommandCtrlZ(activeCommand);
+      if (ctrlZAction === 'step_undo') {
         const pickTol = 10 / Math.max(doc.camera.zoom, MIN_CAMERA_ZOOM);
         const res = handleCommandInput(
           activeCommand,
@@ -3490,7 +3486,7 @@ export const App: React.FC = () => {
         });
         return;
       }
-      if (hasPlacedSteps) {
+      if (ctrlZAction === 'cancel_only') {
         if (activeCommand.name === 'STRETCH' || activeCommand.name === 'MSTRETCH') {
           setSelectedIds(new Set());
         }
