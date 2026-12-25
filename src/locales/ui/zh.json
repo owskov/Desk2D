@@ -7067,6 +7067,7 @@
   "cmd.history::NCOPY: Copied {count} objects in place — they lie exactly on top of {source} and are selected (use Move to shift them).": "NCOPY：已原位复制 {count} 个对象——它们与{source}完全重合并已选中（可用“移动”将其移开）。",
   "cmd.history::XBIND: Inserted Xref \"{name}\" as a block — its layers were merged into this drawing's layers (clipping kept).": "XBIND：已将外部参照“{name}”作为块插入——其图层已合并到本图纸的图层中（剪裁保留）。",
   "cmd.history::XBIND: Bound Xref \"{name}\" as a block — its layers are kept apart as \"{name}$0$<layer>\" (clipping kept).": "XBIND：已将外部参照“{name}”作为块绑定——其图层单独保留为“{name}$0$<图层名>”（剪裁保留）。",
+  "cmd.history::XBIND: Xref \"{name}\" was saved without its own layer settings, so its layers got plain settings. To keep its colours, press Ctrl+Z, click \"Reload File\" for it in the XREF manager, choose its file, and bind again.": "XBIND：外部参照“{name}”保存时没有自身的图层设置，因此其图层获得了普通设置。要保留其颜色，请按 Ctrl+Z，在外部参照管理器 (XREF) 中为它单击“重新加载文件”，选择其文件，然后重新绑定。",
   "cmd.history::ATTSYNC: 1 block copy is out of date — review and sync.": "ATTSYNC：1 个块副本已过期——请检查并同步。",
   "cmd.history::ATTSYNC: {count} block copies are out of date — review and sync.": "ATTSYNC：{count} 个块副本已过期——请检查并同步。",
   "cmd.history::{cmd}: There is no Xref or image in this drawing — attach one first (XATTACH / IMAGEATTACH).": "{cmd}：此图纸中没有外部参照或图像——请先附着一个（XATTACH / IMAGEATTACH）。",

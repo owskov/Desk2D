@@ -16,6 +16,7 @@ import {
   XrefEntity,
 } from './types';
 import { tableNameKey } from './tableNames';
+import { applyLayerSymbologyOverride } from './xrefLayers';
 import { computeDimensionGeometry, computeDimensionTextPos, createId, entityBBox, getEntityMetrics, makeBaseProps, resolveDimStyle, resolveInsertEntities, scaleEntity, transformAttributeOverrides } from './entityOps';
 
 // ============================================================================
@@ -1443,16 +1444,5 @@ export function resolveEffectiveLayerStyle(
   layer: Layer,
   overrides?: Record<string, LayerSymbologyOverride>,
 ): Layer {
-  const ov =
-    overrides && Object.prototype.hasOwnProperty.call(overrides, layer.name)
-      ? overrides[layer.name]
-      : undefined;
-  if (!ov) return layer;
-  return {
-    ...layer,
-    color: ov.color ?? layer.color,
-    linetype: ov.linetype ?? layer.linetype,
-    lineweight: ov.lineweight ?? layer.lineweight,
-    visible: ov.visible ?? layer.visible,
-  };
+  return applyLayerSymbologyOverride(layer, overrides);
 }
