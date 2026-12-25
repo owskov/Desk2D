@@ -9910,5 +9910,9 @@
   "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE: Nowe wymiary trafiają na warstwę wybraną automatycznie.",
   "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE: Nowe wymiary trafiają na bieżącą warstwę.",
   "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Nowe wymiary trafiają na warstwę „{layer}”.",
-  "Switch to {tab}": "Przełącz na {tab}"
+  "Switch to {tab}": "Przełącz na {tab}",
+  "{cmd}: Nothing changed — {rule} holds this edge.": "{cmd}: Nic nie zmieniono — {rule} utrzymuje tę krawędź.",
+  "{cmd}: Nothing changed — {rule} is controlled by a formula ({expr}), so it cannot be stretched directly.": "{cmd}: Nic nie zmieniono — {rule} jest sterowany wzorem ({expr}), więc nie można go bezpośrednio rozciągnąć.",
+  "{cmd}: Nothing changed — variable \"{name}\" in {rule} is shared with other rules, so it was left unchanged.": "{cmd}: Nic nie zmieniono — zmienna „{name}” w {rule} jest współdzielona z innymi regułami, więc pozostawiono ją bez zmian.",
+  "{cmd}: Updated {updates} and solved.": "{cmd}: Zaktualizowano {updates} i rozwiązano."
 }

@@ -9910,5 +9910,9 @@
   "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE: New dimensions go on the layer chosen automatically.",
   "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE: New dimensions go on the current layer.",
   "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: New dimensions go on layer \"{layer}\".",
-  "Switch to {tab}": "Switch to {tab}"
+  "Switch to {tab}": "Switch to {tab}",
+  "{cmd}: Nothing changed — {rule} holds this edge.": "{cmd}: Nothing changed — {rule} holds this edge.",
+  "{cmd}: Nothing changed — {rule} is controlled by a formula ({expr}), so it cannot be stretched directly.": "{cmd}: Nothing changed — {rule} is controlled by a formula ({expr}), so it cannot be stretched directly.",
+  "{cmd}: Nothing changed — variable \"{name}\" in {rule} is shared with other rules, so it was left unchanged.": "{cmd}: Nothing changed — variable \"{name}\" in {rule} is shared with other rules, so it was left unchanged.",
+  "{cmd}: Updated {updates} and solved.": "{cmd}: Updated {updates} and solved."
 }

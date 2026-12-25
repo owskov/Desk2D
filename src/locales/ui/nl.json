@@ -9910,5 +9910,9 @@
   "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE: Nieuwe maten komen op de automatisch gekozen laag.",
   "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE: Nieuwe maten komen op de huidige laag.",
   "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Nieuwe maten komen op laag \"{layer}\".",
-  "Switch to {tab}": "Ga naar {tab}"
+  "Switch to {tab}": "Ga naar {tab}",
+  "{cmd}: Nothing changed — {rule} holds this edge.": "{cmd}: Niets gewijzigd — {rule} houdt deze rand vast.",
+  "{cmd}: Nothing changed — {rule} is controlled by a formula ({expr}), so it cannot be stretched directly.": "{cmd}: Niets gewijzigd — {rule} wordt bepaald door een formule ({expr}) en kan niet direct worden uitgerekt.",
+  "{cmd}: Nothing changed — variable \"{name}\" in {rule} is shared with other rules, so it was left unchanged.": "{cmd}: Niets gewijzigd — variabele \"{name}\" in {rule} wordt gedeeld met andere regels en is daarom niet aangepast.",
+  "{cmd}: Updated {updates} and solved.": "{cmd}: {updates} bijgewerkt en opgelost."
 }

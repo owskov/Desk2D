@@ -9910,5 +9910,9 @@
   "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE: Nya mått hamnar på lagret som väljs automatiskt.",
   "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE: Nya mått hamnar på det aktuella lagret.",
   "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Nya mått hamnar på lagret \"{layer}\".",
-  "Switch to {tab}": "Växla till {tab}"
+  "Switch to {tab}": "Växla till {tab}",
+  "{cmd}: Nothing changed — {rule} holds this edge.": "{cmd}: Inget ändrades — {rule} håller denna kant.",
+  "{cmd}: Nothing changed — {rule} is controlled by a formula ({expr}), so it cannot be stretched directly.": "{cmd}: Inget ändrades — {rule} styrs av en formel ({expr}) och kan inte sträckas direkt.",
+  "{cmd}: Nothing changed — variable \"{name}\" in {rule} is shared with other rules, so it was left unchanged.": "{cmd}: Inget ändrades — variabeln \"{name}\" i {rule} delas med andra regler och lämnades därför oförändrad.",
+  "{cmd}: Updated {updates} and solved.": "{cmd}: Uppdaterade {updates} och räknade om."
 }

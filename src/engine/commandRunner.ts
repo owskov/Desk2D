@@ -188,6 +188,7 @@ import {
   adaptRulesToMirror,
   adaptRulesToRotation,
   adaptRulesToScale,
+  adaptBoundStretch,
 } from '@parametric/index';
 
 export {
@@ -5510,15 +5511,39 @@ function handleCommandPointInner(
       const delta = sub(worldPt, state.points[2]);
       const affectedIds =
         state.entityIds && state.entityIds.length > 0 ? state.entityIds : findStretchAffectedIds(doc, [box]);
+      const stretchDoc = (d: CadDocument): CadDocument => {
+        const stretched: CadDocument = {
+          ...d,
+          entities: d.entities.map((e) => (isEntityVisible(e, d) && !isEntityLocked(e, d) ? stretchEntity(e, box, delta) : e)),
+        };
+        return rerouteConnectedWires(healSmartWallOpenings(stretched).doc).doc;
+      };
+      const rawStretched = stretchDoc(doc);
+      const boundStretch = adaptBoundStretch(doc, rawStretched, new Set(affectedIds), 'STRETCH');
+      if (boundStretch.kind === 'blocked') {
+        return {
+          nextState: null,
+          selection: doc.settings.persistentSelection ? new Set(affectedIds) : new Set(),
+          logs: [boundStretch.message],
+        };
+      }
+      if (boundStretch.kind === 'applied') {
+        const solvedDoc = rerouteConnectedWires(healSmartWallOpenings(boundStretch.doc).doc).doc;
+        return {
+          nextState: null,
+          docPatch: () => solvedDoc,
+          preSolved: true,
+          pushUndo: true,
+          selection: doc.settings.persistentSelection ? new Set(affectedIds) : new Set(),
+          logs: [
+            `STRETCH: Stretched ${affectedIds.length} object(s) by (${delta.x.toFixed(prec)}, ${delta.y.toFixed(prec)}).`,
+            ...(boundStretch.message ? [boundStretch.message] : []),
+          ],
+        };
+      }
       return {
         nextState: null,
-        docPatch: (d) => {
-          const stretched: CadDocument = {
-            ...d,
-            entities: d.entities.map((e) => (isEntityVisible(e, d) && !isEntityLocked(e, d) ? stretchEntity(e, box, delta) : e)),
-          };
-          return rerouteConnectedWires(healSmartWallOpenings(stretched).doc).doc;
-        },
+        docPatch: stretchDoc,
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(affectedIds) : new Set(),
         logs: [`STRETCH: Stretched ${affectedIds.length} object(s) by (${delta.x.toFixed(prec)}, ${delta.y.toFixed(prec)}).`],
@@ -5964,6 +5989,27 @@ function handleCommandPointInner(
       const val = state.numbers?.[0] ?? 25;
       const updated = lengthenEntity(hit, mode, val, worldPt);
       if (!updated) return { nextState: state, logs: ['LENGTHEN: Click a Line or Arc.'] };
+      const rawLengthenDoc: CadDocument = {
+        ...doc,
+        entities: doc.entities.map((e) => (e.id === hit.id ? updated : e)),
+      };
+      const boundLengthen = adaptBoundStretch(doc, rawLengthenDoc, new Set([hit.id]), 'LENGTHEN');
+      if (boundLengthen.kind === 'blocked') {
+        return { nextState: state, logs: [boundLengthen.message] };
+      }
+      if (boundLengthen.kind === 'applied') {
+        const solvedDoc = boundLengthen.doc;
+        return {
+          nextState: state,
+          docPatch: () => solvedDoc,
+          preSolved: true,
+          pushUndo: true,
+          logs: [
+            `LENGTHEN (${mode}=${val}): Updated ${hit.type}.`,
+            ...(boundLengthen.message ? [boundLengthen.message] : []),
+          ],
+        };
+      }
       const resolvePairFast = (a: CadEntity, b: CadEntity, includeCenter: boolean): [number, number] =>
         resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, includeCenter);
       const applyLengthen = (d: CadDocument): CadDocument => {
@@ -7175,6 +7221,12 @@ function handleCommandInputInner(
         logs: [`AREA: Area = ${a.toFixed(prec)} ${doc.settings.units}² | Perimeter = ${per.toFixed(prec)} ${doc.settings.units}`],
       };
     }
+    if (state.name === 'STRETCH' && state.points.length === 2) {
+      return {
+        nextState: state,
+        logs: ['STRETCH: Specify base point (click or type x,y · Esc to cancel).'],
+      };
+    }
     if (state.name === 'MIRROR' && state.step === 2) {
       return executeMirror(state, doc, false);
     }
@@ -7885,6 +7937,18 @@ function handleCommandInputInner(
     if (upper === 'ZERO' && state.points.length === 1) {
       return { nextState: null, docPatch: (d) => ({ ...d, ucs: { origin: state.points[0], rotation: 0 } }), logs: ['UCS origin updated.'] };
     }
+  }
+
+  // STRETCH options: accept C / CROSSING at corner selection step
+  if (state.name === 'STRETCH' && state.points.length === 0 && (upper === 'C' || upper === 'CROSSING')) {
+    return {
+      nextState: {
+        ...state,
+        step: 0,
+        prompt: 'STRETCH Specify first corner of crossing window around vertices to stretch:',
+      },
+      logs: ['STRETCH: Crossing window — specify first corner.'],
+    };
   }
 
   // LENGTHEN options

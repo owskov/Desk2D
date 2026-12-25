@@ -9910,5 +9910,9 @@
   "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE: Le nuove quote vanno sul layer scelto automaticamente.",
   "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE: Le nuove quote vanno sul layer corrente.",
   "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Le nuove quote vanno sul layer \"{layer}\".",
-  "Switch to {tab}": "Passa a {tab}"
+  "Switch to {tab}": "Passa a {tab}",
+  "{cmd}: Nothing changed — {rule} holds this edge.": "{cmd}: Nessuna modifica — {rule} blocca questo bordo.",
+  "{cmd}: Nothing changed — {rule} is controlled by a formula ({expr}), so it cannot be stretched directly.": "{cmd}: Nessuna modifica — {rule} è controllato da una formula ({expr}), quindi non può essere stirato direttamente.",
+  "{cmd}: Nothing changed — variable \"{name}\" in {rule} is shared with other rules, so it was left unchanged.": "{cmd}: Nessuna modifica — la variabile \"{name}\" in {rule} è condivisa con altre regole ed è rimasta invariata.",
+  "{cmd}: Updated {updates} and solved.": "{cmd}: Aggiornato {updates} e risolto."
 }

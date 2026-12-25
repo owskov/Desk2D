@@ -9958,5 +9958,9 @@
   "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE: Yeni ölçüler otomatik seçilen katmana yerleştirilir.",
   "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE: Yeni ölçüler geçerli katmana yerleştirilir.",
   "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Yeni ölçüler \"{layer}\" katmanına yerleştirilir.",
-  "Switch to {tab}": "{tab} sekmesine geç"
+  "Switch to {tab}": "{tab} sekmesine geç",
+  "{cmd}: Nothing changed — {rule} holds this edge.": "{cmd}: Hiçbir şey değiştirilmedi — {rule} bu kenarı tutuyor.",
+  "{cmd}: Nothing changed — {rule} is controlled by a formula ({expr}), so it cannot be stretched directly.": "{cmd}: Hiçbir şey değiştirilmedi — {rule} bir formülle ({expr}) kontrol edildiği için doğrudan uzatılamaz.",
+  "{cmd}: Nothing changed — variable \"{name}\" in {rule} is shared with other rules, so it was left unchanged.": "{cmd}: Hiçbir şey değiştirilmedi — {rule} içindeki \"{name}\" değişkeni diğer kurallarla paylaşıldığı için değiştirilmedi.",
+  "{cmd}: Updated {updates} and solved.": "{cmd}: {updates} güncellendi ve çözüldü."
 }

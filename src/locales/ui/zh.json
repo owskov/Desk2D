@@ -9959,5 +9959,9 @@
   "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE：新标注放在自动选择的图层上。",
   "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE：新标注放在当前图层上。",
   "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE：新标注放在图层“{layer}”上。",
-  "Switch to {tab}": "切换到{tab}"
+  "Switch to {tab}": "切换到{tab}",
+  "{cmd}: Nothing changed — {rule} holds this edge.": "{cmd}：未作更改——{rule} 固定了此边。",
+  "{cmd}: Nothing changed — {rule} is controlled by a formula ({expr}), so it cannot be stretched directly.": "{cmd}：未作更改——{rule} 由公式（{expr}）控制，因此无法直接拉伸。",
+  "{cmd}: Nothing changed — variable \"{name}\" in {rule} is shared with other rules, so it was left unchanged.": "{cmd}：未作更改——{rule} 中的变量“{name}”与其他规则共享，因此保持不变。",
+  "{cmd}: Updated {updates} and solved.": "{cmd}：已更新 {updates} 并重新求解。"
 }

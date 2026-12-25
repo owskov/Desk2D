@@ -9910,5 +9910,9 @@
   "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE : Les nouvelles cotes vont sur le calque choisi automatiquement.",
   "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE : Les nouvelles cotes vont sur le calque courant.",
   "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE : Les nouvelles cotes vont sur le calque « {layer} ».",
-  "Switch to {tab}": "Passer à {tab}"
+  "Switch to {tab}": "Passer à {tab}",
+  "{cmd}: Nothing changed — {rule} holds this edge.": "{cmd} : rien n’a été modifié — {rule} maintient cette arête.",
+  "{cmd}: Nothing changed — {rule} is controlled by a formula ({expr}), so it cannot be stretched directly.": "{cmd} : rien n’a été modifié — {rule} est piloté par une formule ({expr}) et ne peut pas être étiré directement.",
+  "{cmd}: Nothing changed — variable \"{name}\" in {rule} is shared with other rules, so it was left unchanged.": "{cmd} : rien n’a été modifié — la variable « {name} » de {rule} est partagée avec d’autres règles et est restée inchangée.",
+  "{cmd}: Updated {updates} and solved.": "{cmd} : {updates} mis à jour et recalculé."
 }

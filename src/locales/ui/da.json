@@ -9950,5 +9950,9 @@
   "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE: Nye mål kommer på det lag, der vælges automatisk.",
   "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE: Nye mål kommer på det aktuelle lag.",
   "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Nye mål kommer på laget \"{layer}\".",
-  "Switch to {tab}": "Skift til {tab}"
+  "Switch to {tab}": "Skift til {tab}",
+  "{cmd}: Nothing changed — {rule} holds this edge.": "{cmd}: Intet er ændret — {rule} holder denne kant.",
+  "{cmd}: Nothing changed — {rule} is controlled by a formula ({expr}), so it cannot be stretched directly.": "{cmd}: Intet er ændret — {rule} styres af en formel ({expr}) og kan derfor ikke strækkes direkte.",
+  "{cmd}: Nothing changed — variable \"{name}\" in {rule} is shared with other rules, so it was left unchanged.": "{cmd}: Intet er ændret — variablen \"{name}\" i {rule} deles med andre regler og er derfor ikke ændret.",
+  "{cmd}: Updated {updates} and solved.": "{cmd}: Opdaterede {updates} og regnede om."
 }

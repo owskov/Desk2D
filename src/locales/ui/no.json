@@ -9910,5 +9910,9 @@
   "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE: Nye mål kommer på laget som velges automatisk.",
   "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE: Nye mål kommer på det gjeldende laget.",
   "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Nye mål kommer på laget \"{layer}\".",
-  "Switch to {tab}": "Bytt til {tab}"
+  "Switch to {tab}": "Bytt til {tab}",
+  "{cmd}: Nothing changed — {rule} holds this edge.": "{cmd}: Ingenting er endret — {rule} holder denne kanten.",
+  "{cmd}: Nothing changed — {rule} is controlled by a formula ({expr}), so it cannot be stretched directly.": "{cmd}: Ingenting er endret — {rule} styres av en formel ({expr}) og kan ikke strekkes direkte.",
+  "{cmd}: Nothing changed — variable \"{name}\" in {rule} is shared with other rules, so it was left unchanged.": "{cmd}: Ingenting er endret — variabelen \"{name}\" i {rule} deles med andre regler og ble ikke endret.",
+  "{cmd}: Updated {updates} and solved.": "{cmd}: Oppdaterte {updates} og regnet om."
 }
