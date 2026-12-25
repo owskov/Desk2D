@@ -1,16 +1,19 @@
 import {
   angleBetweenPoints,
   arcEndpoints,
+  arcSweepCCW,
   arcToBulge,
   blendControlPoints,
   booleanLoops2D,
   BooleanOp,
+  bulgeToArc,
   closestPointOnArc,
   dist,
   distPointToSegment,
   generateHelix2D,
   matBlockTransform,
   Point2D,
+  polylineIsClosedLoop,
   PolylineVertex,
   polygonBooleanArea,
   compactExactLoops,
@@ -22,6 +25,7 @@ import {
   polygonSignedArea,
   samplePolyline,
   simplifyPolylineDP,
+  TWO_PI,
   unitDir,
 } from '@geom/index';
 import {
@@ -87,6 +91,7 @@ import {
   isEntityVisible,
   layerDeleteForce,
   makeBaseProps,
+  mmPerUnit,
   ParametricConstraint,
   pickBestEntity,
   PolylineEntity,
@@ -95,6 +100,9 @@ import {
   resolveDynamicInsertEntities,
   selectEntitiesByFence,
   selectEntitiesByLasso,
+  isTypedCommaModeActive,
+  parseCadInput,
+  parseCommandNumber,
   selectSimilarEntities,
   setDimensionInspection,
   spaceDimensionsEvenly,
@@ -142,9 +150,60 @@ import { annotationLayerFor, createDimInspectOptionsState, createQdimPlaceState,
 import { historyCount, historyJoin, historyLine, historyLineCount, historyPart, type HistoryText } from '@core/historyMessage';
 import { evaluateFieldText } from '@scripting/index';
 
-function entityToClosedLoops(ent: CadEntity): Point2D[][] | null {
-  if (ent.type === 'polyline' && ent.closed && ent.vertices.length >= 3) {
-    return [samplePolyline(ent.vertices, true)];
+/** Max radial chord deviation (sagitta) for polyline arcs in 2D Regions & Booleans: 0.005 mm (5 µm). */
+const BOOLEAN_ARC_MAX_SAGITTA_MM = 0.005;
+/** Hard upper bound per full circle so huge radii stay fast and bounded in vertex count. */
+const BOOLEAN_ARC_MAX_FULL_SEGMENTS = 1024;
+
+function sampleClosedPolylineForRegion(vertices: readonly PolylineVertex[], units: CadUnit): Point2D[] {
+  const n = vertices.length;
+  if (n < 2) return vertices.map((v) => ({ x: v.x, y: v.y }));
+  const maxSagitta = BOOLEAN_ARC_MAX_SAGITTA_MM / mmPerUnit(units);
+  const pts: Point2D[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = vertices[i];
+    const b = vertices[(i + 1) % n];
+    const bulge = a.bulge ?? 0;
+    if (Math.abs(bulge) < 1e-9) {
+      pts.push({ x: a.x, y: a.y });
+      continue;
+    }
+    const arc = bulgeToArc(a, b, bulge);
+    if (!arc) {
+      pts.push({ x: a.x, y: a.y });
+      continue;
+    }
+    const absSweep = arc.clockwise
+      ? arcSweepCCW(arc.endAngle, arc.startAngle)
+      : arcSweepCCW(arc.startAngle, arc.endAngle);
+    const signedSweep = arc.clockwise ? -absSweep : absSweep;
+    const minCircleSteps = Math.max(4, Math.ceil((absSweep / TWO_PI) * REGION_CIRCLE_SEGMENTS));
+    let steps = minCircleSteps;
+    if (arc.radius > maxSagitta && maxSagitta > 0) {
+      const cosHalf = Math.max(-1, Math.min(1, 1 - maxSagitta / arc.radius));
+      const maxDelta = 2 * Math.acos(cosHalf);
+      if (maxDelta > 1e-9) {
+        steps = Math.max(steps, Math.ceil(absSweep / maxDelta));
+      }
+    }
+    const maxSteps = Math.max(minCircleSteps, Math.ceil((absSweep / TWO_PI) * BOOLEAN_ARC_MAX_FULL_SEGMENTS));
+    steps = Math.min(steps, maxSteps);
+    pts.push({ x: a.x, y: a.y });
+    for (let j = 1; j < steps; j++) {
+      const ang = arc.startAngle + (signedSweep * j) / steps;
+      pts.push({
+        x: arc.center.x + arc.radius * Math.cos(ang),
+        y: arc.center.y + arc.radius * Math.sin(ang),
+      });
+    }
+  }
+  return pts;
+}
+
+function entityToClosedLoops(ent: CadEntity, units: CadUnit = 'mm'): Point2D[][] | null {
+  if (ent.type === 'polyline' && polylineIsClosedLoop(ent.vertices, ent.closed)) {
+    const loop = sampleClosedPolylineForRegion(ent.vertices, units);
+    return loop.length >= 3 ? [loop] : null;
   }
   if (ent.type === 'circle') {
     return [
@@ -264,7 +323,7 @@ function runRegion(doc: CadDocument, ids: readonly string[], keep: boolean): Com
   const idSet = new Set(ids);
   for (const e of doc.entities) {
     if (!idSet.has(e.id) || isEntityLocked(e, doc) || e.type === 'region') continue;
-    const loops = entityToClosedLoops(e);
+    const loops = entityToClosedLoops(e, doc.settings.units);
     if (!loops) continue;
     rmIds.add(e.id);
     const exactLoops = operandExactTags(e, loops);
@@ -304,7 +363,7 @@ function runBoolean(cmd: 'UNION' | 'SUBTRACT' | 'INTERSECT', doc: CadDocument, o
   const loopEntities = orderedIds
     .map((id) => byId.get(id))
     .filter((e): e is CadEntity => !!e && !isEntityLocked(e, doc))
-    .map((e) => ({ entity: e, loops: entityToClosedLoops(e) }))
+    .map((e) => ({ entity: e, loops: entityToClosedLoops(e, doc.settings.units) }))
     .filter((x): x is { entity: CadEntity; loops: Point2D[][] } => x.loops !== null);
   if (loopEntities.length < 2) {
     const what =
@@ -3948,7 +4007,7 @@ export function tryHandleV3CommandInput(
     case 'SPIRAL': {
       if (state.mode === 'TURNS') {
         const raw = rawInput.trim();
-        const val = raw === '' ? spiralPrefs.turns : Number(raw);
+        const val = raw === '' ? spiralPrefs.turns : (parseCommandNumber(raw) ?? NaN);
         if (!Number.isFinite(val) || val < 0.25 || val > 500) {
           return { nextState: state, logs: ['SPIRAL: Enter a number of turns between 0.25 and 500 (e.g. 2.5).'] };
         }
@@ -3966,8 +4025,9 @@ export function tryHandleV3CommandInput(
         spiralPrefs.ccw = kw === 'CW' ? false : kw === 'CCW' ? true : !spiralPrefs.ccw;
         return { nextState: { ...state, prompt: spiralStepPrompt(state), options: spiralOptions() } };
       }
-      const val = Number(rawInput.trim());
-      if (Number.isFinite(val) && val > 0) {
+      const spiralParsed = parseCadInput(rawInput.trim());
+      if (spiralParsed.kind === 'number' && Number.isFinite(spiralParsed.value) && spiralParsed.value > 0) {
+        const val = spiralParsed.value;
         if (state.step === 1 && state.points.length >= 1) {
           const next = { ...state, step: 2, numbers: [val] };
           return { nextState: { ...next, prompt: spiralStepPrompt(next) } };
@@ -3994,7 +4054,7 @@ export function tryHandleV3CommandInput(
           logs: [historyLine('CETRANSPARENCY: Kept default object transparency at {percent}%.', { percent: currentPct })],
         };
       }
-      const val = Number(raw);
+      const val = parseCommandNumber(raw) ?? NaN;
       if (!Number.isFinite(val) || val < 0 || val > 90) {
         return { nextState: state, logs: ['Enter a number between 0 and 90.'] };
       }
@@ -4117,7 +4177,7 @@ export function tryHandleV3CommandInput(
       if (!raw) return { nextState: null, logs: [historyLine('CANNOSCALE: Kept 1:{scale}.', { scale: doc.settings.annotativeScale ?? 1 })] };
       if (raw === 'MAKEANNO') return makeSelectedTextAnnotative(state, doc);
       const m = /^(?:1\s*:\s*)?(\d+(?:[.,]\d+)?)$/.exec(raw);
-      const n = m ? Number(m[1].replace(',', '.')) : NaN;
+      const n = m ? (m[1].includes(',') ? (parseCommandNumber(m[1]) ?? NaN) : Number(m[1])) : NaN;
       if (!(n > 0)) return { nextState: state, logs: ['CANNOSCALE: Type a scale such as 1:50, or pick one of the options.'] };
       // Same limit as the project file loader, so a saved drawing always opens again.
       if (n > 1e6) return { nextState: state, logs: ['CANNOSCALE: The largest scale is 1:1000000 — type a smaller one.'] };
@@ -4167,7 +4227,7 @@ export function tryHandleV3CommandInput(
     case 'SKETCH':
       if (state.mode === 'TOL') {
         const raw = rawInput.trim();
-        const val = raw === '' ? sketchPrefs.smooth : Number(raw);
+        const val = raw === '' ? sketchPrefs.smooth : (parseCommandNumber(raw) ?? NaN);
         if (!Number.isFinite(val) || val < 0 || val > 50) {
           return { nextState: state, logs: ['SKETCH: Enter a smoothing between 0 (keep every sample) and 50 screen pixels.'] };
         }
@@ -4374,7 +4434,15 @@ export function tryHandleV3CommandInput(
         }
         const defaultVal = state.numbers?.[0];
         const raw = rawInput.trim();
-        const expr = raw === '' ? (defaultVal !== undefined ? exactValueText(defaultVal) : '') : raw;
+        let normalizedRaw = raw;
+        if (isTypedCommaModeActive() && raw.includes(',') && /^[@#]?[-+\d.,\s]+$/.test(raw)) {
+          const parsedVal = parseCommandNumber(raw, dcSpec.kind === 'angle');
+          if (parsedVal === null) {
+            return { nextState: state, logs: [`${state.name}: ${paramMsg('badFormula', { expr: raw, known: '' })}`] };
+          }
+          normalizedRaw = String(parsedVal);
+        }
+        const expr = normalizedRaw === '' ? (defaultVal !== undefined ? exactValueText(defaultVal) : '') : normalizedRaw;
         if (!expr) return { nextState: null };
         const num = Number(expr);
         const isPlainNum = Number.isFinite(num);

@@ -158,22 +158,16 @@ describe('F6 JOIN', () => {
     expect(len).toBeCloseTo(15, 9);
     expect([...res.consumedIds].sort()).toEqual(['a', 'b']);
   });
-  it('the JOIN command joins two touching arcs of one circle into one polyline over both spans', () => {
-    // The facit said "one arc" (the other program's JOIN keeps arcs as an arc). Desk2D documents JOIN as making one
-    // polyline; the shape must still be exactly the two quarter arcs.
+  it('the JOIN command joins two touching arcs of one circle into one arc over both spans', () => {
     const doc = docWith(arc('a1', 0, 0, 10, 0, deg(90)), arc('a2', 0, 0, 10, deg(90), deg(180)));
     const { doc: out } = run('JOIN', [], doc, ['a1', 'a2']);
     expect(out.entities).toHaveLength(1);
-    const pl = out.entities[0] as PolylineEntity;
-    expect(pl.type).toBe('polyline');
-    expect(pl.closed).toBe(false);
-    const v = pl.vertices;
-    expect(v).toHaveLength(3);
-    expectPoint(v[0], 10, 0);
-    expectPoint(v[1], 0, 10);
-    expectPoint(v[2], -10, 0);
-    expect(v[0].bulge).toBeCloseTo(Math.tan(Math.PI / 8), 12);
-    expect(v[1].bulge).toBeCloseTo(Math.tan(Math.PI / 8), 12);
+    const a = out.entities[0] as ArcEntity;
+    expect(a.type).toBe('arc');
+    expectPoint(a.center, 0, 0);
+    expect(a.radius).toBeCloseTo(10, 9);
+    expect(a.startAngle).toBeCloseTo(0, 9);
+    expect(a.endAngle).toBeCloseTo(Math.PI, 9);
   });
 });
 

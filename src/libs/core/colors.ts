@@ -1,4 +1,4 @@
-import { CadDocument, CadEntity, Layer, LinetypeName } from './types';
+import { CadDocument, CadEntity, Layer, LayoutConfig, LinetypeName, NamedPlotStyleEntry, PlotStyleEntry } from './types';
 import { tableNameKey } from './tableNames';
 
 /**
@@ -341,11 +341,70 @@ function rgbToHex(r: number, g: number, b: number): string {
   return `#${c(r)}${c(g)}${c(b)}`;
 }
 
+function normalizeHexColor(hex: string): string {
+  const [r, g, b] = hexToRgb(hex);
+  return rgbToHex(r, g, b);
+}
+
+function colorLuma(hex: string): number {
+  const [r, g, b] = hexToRgb(hex);
+  return 0.299 * r + 0.587 * g + 0.114 * b;
+}
+
+/** Convert any hex color to luminance grayscale (`L = 0.299R + 0.587G + 0.114B`). */
+export function toGrayscaleHex(hex: string): string {
+  const l = colorLuma(hex);
+  return rgbToHex(l, l, l);
+}
+
+/**
+ * True for area-fill entities (`SOLID` hatches and `gradient` fills) that paint solid/shaded room or region
+ * areas rather than strokes, text, or line hatch patterns (`ANSI31`, custom patterns, etc.).
+ */
+export function isAreaFillEntity(entity: CadEntity): boolean {
+  return (entity.type === 'hatch' && entity.pattern === 'SOLID') || entity.type === 'gradient';
+}
+
+/**
+ * True when an entity's resolved color means adaptive ACI 7 ("white on dark screen, black on white paper"),
+ * rather than an explicit light surface color (ACI 254 `#bebebe`, ACI 255 `#ffffff`, TrueColor pastels, etc.).
+ */
+export function isAdaptiveColor7(
+  entity: CadEntity,
+  doc: CadDocument,
+  parentColor?: string,
+  parentIsColor7?: boolean,
+): boolean {
+  if (entity.color === 'BYBLOCK') {
+    if (parentIsColor7 !== undefined) return parentIsColor7;
+    if (parentColor !== undefined) return parentColor.trim().toLowerCase() === '#e6edf3';
+  }
+  if (entity.color === 'BYLAYER' || entity.color === 'BYBLOCK') {
+    const layer = getLayer(doc, entity.layer);
+    if (!layer) return true;
+    const norm = layer.color.trim().toLowerCase();
+    if (layer.sourceTrueColor && layer.sourceTrueColor.trim().toLowerCase() === norm) return false;
+    if (layer.colorAci !== undefined) {
+      if (layer.colorAci === 7 && (norm === '#e6edf3' || norm === '#ffffff')) return true;
+      if (layer.colorAci !== 7 && aciToHex(layer.colorAci).toLowerCase() === norm) return false;
+    }
+    return norm === '#e6edf3';
+  }
+  if (entity.colorTrueColor) return false;
+  const norm = entity.color.trim().toLowerCase();
+  if (entity.colorAci !== undefined) {
+    if (entity.colorAci === 7 && (norm === '#e6edf3' || norm === '#ffffff')) return true;
+    if (entity.colorAci !== 7 && aciToHex(entity.colorAci).toLowerCase() === norm) return false;
+  }
+  return norm === '#e6edf3';
+}
+
 export function resolveEntityColor(
   entity: CadEntity,
   doc: CadDocument,
   theme: 'dark' | 'light' = 'dark',
   parentColor?: string,
+  parentIsColor7?: boolean,
 ): string {
   let color: string;
   if (entity.color === 'BYBLOCK' && parentColor) {
@@ -358,7 +417,11 @@ export function resolveEntityColor(
   }
 
   // AutoCAD adaptive dark/light contrast: keep light/pale strokes crisp on white paper & light canvas!
+  // Solid area fills keep their lightness (only adaptive Color 7 turns dark on white paper).
   if (theme === 'light') {
+    if (isAreaFillEntity(entity)) {
+      return isAdaptiveColor7(entity, doc, parentColor, parentIsColor7) ? '#111827' : color;
+    }
     const [r, g, b] = hexToRgb(color);
     const luma = 0.299 * r + 0.587 * g + 0.114 * b;
     if (luma > 215) return '#111827';
@@ -722,7 +785,7 @@ export function darkenLightPlotColor(hex: string): string {
   return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
 }
 
-/** Count visible layers / explicit entity colors that would print very pale on white paper (excluding near-white ACI 7). */
+/** Count visible layers / explicit entity colors that would print very pale on white paper (excluding near-white ACI 7 and area fills). */
 export function countPalePlotColors(doc: CadDocument): number {
   let count = 0;
   const isPaleColor = (hex: string): boolean => {
@@ -731,10 +794,20 @@ export function countPalePlotColors(doc: CadDocument): number {
     const luma = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
     return luma > 165 && luma <= 215;
   };
+  const layerHasAny = new Set<string>();
+  const layerHasNonFill = new Set<string>();
+  for (const e of doc.entities) {
+    const k = e.layer.toLowerCase();
+    layerHasAny.add(k);
+    if (!isAreaFillEntity(e)) layerHasNonFill.add(k);
+  }
   for (const l of doc.layers) {
+    const k = l.name.toLowerCase();
+    if (layerHasAny.has(k) && !layerHasNonFill.has(k)) continue;
     if (l.visible && !l.frozen && l.printable !== false && isPaleColor(l.color)) count++;
   }
   for (const e of doc.entities) {
+    if (isAreaFillEntity(e)) continue;
     if (e.color && e.color !== 'BYLAYER' && e.color !== 'BYBLOCK' && isPaleColor(e.color)) count++;
   }
   return count;
@@ -749,17 +822,197 @@ export function sheetDarkensLightColors(sheet: { monochrome?: boolean; autoDarke
   return !sheet.monochrome && sheet.autoDarkenLightColors !== false;
 }
 
+/** Shared sheet plot-style context used by vector PDF export, Paper Space on screen, and Plot Preview. */
+export interface SheetPlotColorContext {
+  ctb?: readonly PlotStyleEntry[];
+  stb?: readonly NamedPlotStyleEntry[];
+  useStb: boolean;
+  monochrome: boolean;
+  grayscale: boolean;
+  autoDarken: boolean;
+}
+
+export function buildSheetPlotColorContext(
+  doc: CadDocument,
+  layout: Pick<LayoutConfig, 'monochrome' | 'autoDarkenLightColors' | 'plotStyleName'>,
+): SheetPlotColorContext {
+  const styleName = (layout.plotStyleName ?? '').toLowerCase();
+  const monochrome = Boolean(layout.monochrome || styleName.startsWith('monochrome'));
+  return {
+    ctb: styleName.startsWith('none') ? undefined : doc.ctbTable,
+    stb: styleName.startsWith('none') ? undefined : doc.stbTable,
+    useStb: doc.plotStyleMode === 'stb' && Boolean(doc.stbTable?.length),
+    monochrome,
+    grayscale: styleName.startsWith('grayscale'),
+    autoDarken: sheetDarkensLightColors({ monochrome, autoDarkenLightColors: layout.autoDarkenLightColors }),
+  };
+}
+
+function applyScreening(hex: string, screening: number): string {
+  const screen = Math.min(100, Math.max(0, screening)) / 100;
+  if (screen >= 1) return hex;
+  const [r, g, b] = hexToRgb(hex);
+  return rgbToHex(255 - (255 - r) * screen, 255 - (255 - g) * screen, 255 - (255 - b) * screen);
+}
+
+/**
+ * Single source of truth for paper/PDF entity color & lineweight across Plot, Publish, Export All,
+ * Tiled Plot, Paper Space on screen, and Plot Preview (including blocks and Xrefs).
+ *
+ * - User CTB and STB rules always win.
+ * - Area fills (`SOLID` hatches & `gradient`s) keep their lightness in color and become luminance gray in monochrome.
+ * - Adaptive Color 7 (`#e6edf3` / ACI 7) on a fill means "black on paper" and stays dark.
+ * - Strokes, text, and line hatch patterns (`ANSI31`, etc.) darken as before.
+ */
+export function resolvePlotEntityColorAndWeight(
+  entity: CadEntity,
+  doc: CadDocument,
+  ctx: SheetPlotColorContext,
+  rawObjectColor: string,
+  rawLineweight: number,
+  parentColor?: string,
+  parentIsColor7?: boolean,
+): { color: string; lineweight: number } {
+  const isFill = isAreaFillEntity(entity);
+  const isColor7 = isAdaptiveColor7(entity, doc, parentColor, parentIsColor7);
+  const normRaw = normalizeHexColor(rawObjectColor);
+  const layerObj = getLayer(doc, entity.layer);
+  const stbStyleName = entity.plotStyleName ?? layerObj?.plotStyleName;
+  const matchedStb =
+    ctx.useStb && stbStyleName
+      ? ctx.stb?.find((s) => s.name.toLowerCase() === stbStyleName.toLowerCase())
+      : undefined;
+
+  if (ctx.useStb && stbStyleName) {
+    const lineweight = matchedStb && matchedStb.lineweightMm >= 0 ? matchedStb.lineweightMm : rawLineweight;
+    const hasExplicitOut = Boolean(matchedStb && matchedStb.outputColor.toUpperCase() !== 'OBJECT');
+    let out: string;
+    if (hasExplicitOut) {
+      out = normalizeHexColor(matchedStb!.outputColor);
+      if (ctx.monochrome && !isFill) out = '#000000';
+    } else if (isFill) {
+      if (isColor7) {
+        out = ctx.monochrome ? '#000000' : '#111827';
+      } else {
+        out = ctx.monochrome ? toGrayscaleHex(normRaw) : normRaw;
+      }
+    } else {
+      const base = ctx.autoDarken && !ctx.monochrome ? darkenLightPlotColor(normRaw) : normRaw;
+      if (ctx.monochrome) out = '#000000';
+      else out = colorLuma(base) > 215 ? '#111827' : base;
+    }
+    if ((matchedStb?.grayscale || ctx.grayscale) && !ctx.monochrome) {
+      out = toGrayscaleHex(out);
+    }
+    if (matchedStb) out = applyScreening(out, matchedStb.screening);
+    return { color: out, lineweight };
+  }
+
+  const matchedCtb = ctx.ctb?.find((e) => normalizeHexColor(e.sourceColor) === normRaw);
+  const lineweight = matchedCtb && matchedCtb.lineweightMm >= 0 ? matchedCtb.lineweightMm : rawLineweight;
+  const hasExplicitCtbOut = Boolean(matchedCtb && matchedCtb.outputColor.toUpperCase() !== 'OBJECT');
+
+  if (isFill) {
+    let out: string;
+    if (hasExplicitCtbOut) {
+      out = normalizeHexColor(matchedCtb!.outputColor);
+    } else if (isColor7) {
+      out = ctx.monochrome ? '#000000' : '#111827';
+    } else {
+      out = ctx.monochrome ? toGrayscaleHex(normRaw) : normRaw;
+    }
+    if (matchedCtb) out = applyScreening(out, matchedCtb.screening);
+    if (ctx.grayscale && !ctx.monochrome) out = toGrayscaleHex(out);
+    return { color: out, lineweight };
+  }
+
+  // Non-fill entities (strokes, text, pattern hatches, dimensions, leaders): preserve existing plot rules.
+  const isExplicitTrueColor = Boolean(entity.colorTrueColor);
+  if (isExplicitTrueColor && !ctx.monochrome && !hasExplicitCtbOut) {
+    const base = ctx.autoDarken && !matchedCtb ? darkenLightPlotColor(normRaw) : normRaw;
+    let out: string;
+    if (entity.colorAci === 255) {
+      out = '#fefefe';
+    } else if (colorLuma(base) / 255 > 0.88) {
+      out = '#000000';
+    } else {
+      out = base;
+    }
+    if (ctx.grayscale) out = toGrayscaleHex(out);
+    return { color: out, lineweight };
+  }
+
+  const inputHex = ctx.autoDarken && !matchedCtb && !ctx.monochrome ? darkenLightPlotColor(normRaw) : normRaw;
+  let out: string;
+  if (hasExplicitCtbOut) {
+    out = normalizeHexColor(matchedCtb!.outputColor);
+  } else if (colorLuma(inputHex) > 215) {
+    out = '#111827';
+  } else {
+    out = inputHex;
+  }
+  if (ctx.monochrome) out = '#000000';
+  if (!ctx.monochrome && !hasExplicitCtbOut && colorLuma(inputHex) / 255 > 0.88) {
+    out = '#000000';
+  }
+  if (matchedCtb) out = applyScreening(out, matchedCtb.screening);
+  if (ctx.grayscale && !ctx.monochrome) out = toGrayscaleHex(out);
+  return { color: out, lineweight };
+}
+
+/**
+ * Resolve one color stop (or PDF midpoint color) of a `gradient` entity under sheet plot rules:
+ * user STB/CTB overrides win; otherwise keeps its lightness in color and converts to luminance gray in monochrome/grayscale.
+ */
+export function resolvePlotGradientColor(
+  entity: CadEntity,
+  doc: CadDocument,
+  ctx: SheetPlotColorContext,
+  stopHex: string,
+): string {
+  const norm = normalizeHexColor(stopHex);
+  const layerObj = getLayer(doc, entity.layer);
+  const stbStyleName = entity.plotStyleName ?? layerObj?.plotStyleName;
+  const matchedStb =
+    ctx.useStb && stbStyleName
+      ? ctx.stb?.find((s) => s.name.toLowerCase() === stbStyleName.toLowerCase())
+      : undefined;
+  if (ctx.useStb && stbStyleName) {
+    let out =
+      matchedStb && matchedStb.outputColor.toUpperCase() !== 'OBJECT'
+        ? normalizeHexColor(matchedStb.outputColor)
+        : ctx.monochrome
+          ? toGrayscaleHex(norm)
+          : norm;
+    if ((matchedStb?.grayscale || ctx.grayscale) && !ctx.monochrome) out = toGrayscaleHex(out);
+    if (matchedStb) out = applyScreening(out, matchedStb.screening);
+    return out;
+  }
+  const matchedCtb = ctx.ctb?.find((e) => normalizeHexColor(e.sourceColor) === norm);
+  let out =
+    matchedCtb && matchedCtb.outputColor.toUpperCase() !== 'OBJECT'
+      ? normalizeHexColor(matchedCtb.outputColor)
+      : ctx.monochrome
+        ? toGrayscaleHex(norm)
+        : norm;
+  if (matchedCtb) out = applyScreening(out, matchedCtb.screening);
+  if (ctx.grayscale && !ctx.monochrome) out = toGrayscaleHex(out);
+  return out;
+}
+
 /** The document a sheet prints: with light colours darkened when the sheet asks for it. */
 export function plotDocForSheet(doc: CadDocument, sheet: { monochrome?: boolean; autoDarkenLightColors?: boolean }): CadDocument {
   return sheetDarkensLightColors(sheet) ? applyAutoDarkenDocForPlot(doc) : doc;
 }
 
 /**
- * Shallow, non-mutating color-darkened document view shared between Plot PDF live preview and vector PDF export.
- * Never clones geometry arrays — only maps layer colors and explicit light entity colors.
+ * Shallow, non-mutating color-darkened document view.
+ * Preserves raw colors on non-Color-7 area fills (`SOLID` hatches & `gradient`s) while darkening pale lines/text.
  */
 export function applyAutoDarkenDocForPlot(doc: CadDocument): CadDocument {
   const ctbSources = new Set((doc.ctbTable ?? []).map((e) => e.sourceColor.trim().toLowerCase()));
+  const origLayerColors = new Map<string, string>();
+  for (const l of doc.layers) origLayerColors.set(l.name.toLowerCase(), l.color);
   let layersChanged = false;
   const layers = doc.layers.map((l) => {
     if (ctbSources.has(l.color.trim().toLowerCase())) return l;
@@ -768,19 +1021,55 @@ export function applyAutoDarkenDocForPlot(doc: CadDocument): CadDocument {
     layersChanged = true;
     return { ...l, color: next };
   });
-  let entitiesChanged = false;
-  const entities = doc.entities.map((e) => {
-    if (!e.color || e.color === 'BYLAYER' || e.color === 'BYBLOCK') return e;
-    if (ctbSources.has(e.color.trim().toLowerCase())) return e;
-    const next = darkenLightPlotColor(e.color);
-    if (next === e.color) return e;
-    entitiesChanged = true;
-    return { ...e, color: next };
+  const mapList = (list: readonly CadEntity[]): { list: CadEntity[]; changed: boolean } => {
+    let changed = false;
+    const out = list.map((e) => {
+      if (isAreaFillEntity(e)) {
+        if (e.color === 'BYLAYER' && !isAdaptiveColor7(e, doc)) {
+          const rawLayerCol = origLayerColors.get(e.layer.toLowerCase());
+          if (rawLayerCol && darkenLightPlotColor(rawLayerCol) !== rawLayerCol && !ctbSources.has(rawLayerCol.trim().toLowerCase())) {
+            changed = true;
+            return { ...e, color: rawLayerCol };
+          }
+        }
+        return e;
+      }
+      if (!e.color || e.color === 'BYLAYER' || e.color === 'BYBLOCK') return e;
+      if (ctbSources.has(e.color.trim().toLowerCase())) return e;
+      const next = darkenLightPlotColor(e.color);
+      if (next === e.color) return e;
+      changed = true;
+      return { ...e, color: next };
+    });
+    return { list: changed ? out : (list as CadEntity[]), changed };
+  };
+  const ents = mapList(doc.entities);
+  let blocksChanged = false;
+  let blocks = doc.blocks;
+  for (const [key, blk] of Object.entries(doc.blocks)) {
+    const mapped = mapList(blk.entities);
+    if (mapped.changed) {
+      if (!blocksChanged) {
+        blocks = { ...doc.blocks };
+        blocksChanged = true;
+      }
+      blocks[key] = { ...blk, entities: mapped.list };
+    }
+  }
+  let layoutsChanged = false;
+  const layouts = doc.layouts.map((l) => {
+    if (!l.paperEntities?.length) return l;
+    const mapped = mapList(l.paperEntities);
+    if (!mapped.changed) return l;
+    layoutsChanged = true;
+    return { ...l, paperEntities: mapped.list };
   });
-  if (!layersChanged && !entitiesChanged) return doc;
+  if (!layersChanged && !ents.changed && !blocksChanged && !layoutsChanged) return doc;
   return {
     ...doc,
     layers: layersChanged ? layers : doc.layers,
-    entities: entitiesChanged ? entities : doc.entities,
+    entities: ents.changed ? ents.list : doc.entities,
+    blocks: blocksChanged ? blocks : doc.blocks,
+    layouts: layoutsChanged ? layouts : doc.layouts,
   };
 }

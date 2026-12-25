@@ -46,6 +46,8 @@ import {
   type SplitCustomerProfile,
   type SplitDetectionMode,
   type SplitExportFormat,
+  type SplitFilteredCategory,
+  type SplitFilteredOutItem,
   type SplitAnalysisResult,
   type SplitManualOverrides,
   type SplitOriginMode,
@@ -71,7 +73,7 @@ import {
   splitAlreadyExistText, splitExportedLog, splitExportedNotice, splitFolderSavedLog, splitFolderSavedNotice, splitLoadedNotice,
 } from './splitPartsSaveText';
 import { NumberInput } from './NumberInput';
-import { trFmt } from '@core/i18n';
+import { formatUi, trFmt, tUi } from '@core/i18n';
 import { commandHistoryLine } from '@core/commandDisplay';
 import { nestSplitPartsNotice, nestSplitPartsScope } from '@cam/nestExport';
 import { noteFileWrite } from '@core/savedDrawing';
@@ -2213,7 +2215,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
         )}
 
         {/* Source Selector & Notice Strip */}
-        {(externalDocs.length > 0 || selectedIds.size > 0 || statusNotice || nestScoped || openOutlineParts.length > 0 || gapUndoPlan || analysis.regexWarnings.length > 0 || analysis.skippedLooseGeoCount > 0 || cleanupPreview.blockedByPropertyLimit) && (
+        {(externalDocs.length > 0 || selectedIds.size > 0 || statusNotice || nestScoped || openOutlineParts.length > 0 || gapUndoPlan || analysis.regexWarnings.length > 0 || analysis.skippedLooseGeoCount > 0 || analysis.filteredOut.length > 0 || cleanupPreview.blockedByPropertyLimit) && (
           <div className="split-subbar">
             <div className="split-source-chips">
               <button
@@ -2259,6 +2261,21 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
             {nestScoped && (
               <div className="split-notice" role="note" data-testid="split-nest-scope">
                 <span>{nestSplitPartsNotice(uiLang)}</span>
+              </div>
+            )}
+            {analysis.filteredOut.length > 0 && (
+              <div className="split-notice" role="status" data-testid="split-filtered-summary">
+                <span>
+                  {formatUi(tUi('split.filteredOut.summary', uiLang), {
+                    items: analysis.filteredOut
+                      .map((item: SplitFilteredOutItem) => {
+                        const label = tUi(`split.filteredOut.cat.${item.category as SplitFilteredCategory}`, uiLang);
+                        const layers = item.layers.length > 0 ? ` (${item.layers.join(', ')})` : '';
+                        return `${item.entityCount} ${label}${layers}`;
+                      })
+                      .join(', '),
+                  })}
+                </span>
               </div>
             )}
             {analysis.skippedLooseGeoCount > 0 && (
