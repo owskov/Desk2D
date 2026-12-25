@@ -69,6 +69,7 @@ import {
   ARC_SYMBOL_CURVE_EM,
   ARC_SYMBOL_STROKE_EM,
   splitArcSymbolRuns,
+  leaderTextPlacement,
 } from '@core/index';
 import {
   ARIAL_CAP_EM,
@@ -812,9 +813,13 @@ function renderEntitySvg(
       if (entity.text && entity.points.length > 0) {
         const last = entity.points[entity.points.length - 1];
         const lText = evaluateFieldText(entity.text, doc, entity, { space: 'model' });
-        const at = leaderTextOrigin(last, entity.textHeight);
+        // Text along a rotated UCS (tekst-i-drejet-ucs-01) turns about the leader's last point; SVG turns clockwise.
+        const placed = leaderTextPlacement(entity);
+        const at = placed?.position ?? leaderTextOrigin(last, entity.textHeight);
+        const rot = placed?.rotation ?? 0;
+        const turn = rot === 0 ? '' : ` transform="rotate(${fmt(-rot * (180 / Math.PI))} ${fmt(at.x)} ${Y(at.y)})"`;
         out.push(
-          `<text x="${fmt(at.x)}" y="${Y(at.y)}" fill="${color}" font-family="${SVG_SANS}" font-size="${fmt(entity.textHeight / ARIAL_CAP_EM)}">${svgTextBody(lText, entity.textHeight)}</text>`,
+          `<text x="${fmt(at.x)}" y="${Y(at.y)}"${turn} fill="${color}" font-family="${SVG_SANS}" font-size="${fmt(entity.textHeight / ARIAL_CAP_EM)}">${svgTextBody(lText, entity.textHeight)}</text>`,
         );
       }
       break;

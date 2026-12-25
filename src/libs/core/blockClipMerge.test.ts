@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { createBlankDocument, documentBBox, makeBaseProps, type CadDocument, type CadEntity, type InsertEntity, type LayoutConfig, type PaperViewport, type PlotAreaChoice } from './index';
 import { withInsertClip } from './blockClip';
-import { plotExtents } from './plotExtents';
+import { plotExtents, sheetPrintsNothing } from './plotExtents';
 import { purgeDocument } from './modifyOps';
 import { syncBlockAttributes } from './blockOps';
 import { computePaperSheetTransform, computeViewportModelTransform, viewportModelToPaperMm } from './paperSheet';
 import { parseDxf, writeDxf } from '@dxf/index';
 import { exportDocumentToPdf } from '@export/pdfExporter';
-import { renderCadScene, renderPaperSpaceLayout } from '../renderer/canvasRenderer';
+import { renderCadScene, renderPaperSpaceLayout, viewportFitBox } from '../renderer/canvasRenderer';
 import type { Point2D } from '@geom/index';
 import { aciToHex, createXrefWithLinetypes, setXrefLayersByName, type Layer, type XrefEntity } from './index';
 import { handleCommandInput, handleCommandPoint, startCommand } from '../../engine/commandRunner';
@@ -290,5 +290,67 @@ describe('a clipped Xref with a layer frozen in the layer list (blok-beskaering-
       && Math.abs(Math.max(...c.map((q) => q.y)) - Math.min(...c.map((q) => q.y)) - 41) < 0.1), `PDF clips: ${JSON.stringify(clips)}`).toBe(true);
     expect(pdf.includes(rg(RED))).toBe(true);
     expect(pdf.includes(rg(BLUE))).toBe(!frozen);
+  });
+
+  it('a clipped Xref with a non-plotting layer extending past the clip boundary agrees on screen, Zoom Extents, FIT viewport and PDF', () => {
+    const x = createBlankDocument('x', 'mm');
+    const ln = (id: string, l: string, x1: number, y1: number, x2: number, y2: number) =>
+      ({ ...makeBaseProps(x), id, layer: l, color: 'BYLAYER', type: 'line', p1: { x: x1, y: y1 }, p2: { x: x2, y: y2 } }) as CadEntity;
+    x.layers = [
+      ...x.layers.filter((l) => l.name === '0'),
+      layer('A', 1),
+      { ...layer('NoPlot', 5), printable: false },
+    ];
+    // Red A extends to x=100; blue NoPlot extends far past the clip to x=9000.
+    x.entities = [ln('a1', 'A', 0, 0, 100, 0), ln('a2', 'A', 0, 0, 0, 20), ln('np1', 'NoPlot', 0, 30, 9000, 30)];
+    const host = createBlankDocument('host', 'mm');
+    // Host has no Plot-off layer of its own (only printable layer 0).
+    host.layers = [{ ...host.layers[0], name: '0', printable: true }];
+    const { xref } = createXrefWithLinetypes(host, x, 'x.dxf', { x: 0, y: 0 });
+    const clipped: XrefEntity = { ...xref, clipPolygon: rect(-1, -1, 50, 40) };
+    const doc: CadDocument = { ...host, entities: [clipped] };
+
+    // Zoom Extents, plotExtents and FIT viewport all frame the clip boundary [-1..50, -1..40] (never pushed out to 9000).
+    const bb = documentBBox(doc);
+    expect([bb.minX, bb.maxX, bb.minY, bb.maxY].map((v) => +v.toFixed(6))).toEqual([-1, 50, -1, 40]);
+    const pe = plotExtents(doc)!;
+    expect([pe.minX, pe.maxX, pe.minY, pe.maxY].map((v) => +v.toFixed(6))).toEqual([-1, 50, -1, 40]);
+    const fit = viewportFitBox(doc, []);
+    expect(fit.size.width).toBeCloseTo(51, 5);
+    expect(fit.size.height).toBeCloseTo(41, 5);
+    expect(sheetPrintsNothing(doc)).toBe(false);
+
+    // Screen (Model Space): clip has 51 × 41 proportions; both red A and blue NoPlot render on screen.
+    const s = screen(doc);
+    expect(s.colors.has(RED)).toBe(true);
+    expect(s.colors.has(BLUE)).toBe(true);
+    expect(s.clips.some(([w, h]) => h > 0 && Math.abs(w / h - 51 / 41) < 0.01), `screen clips: ${JSON.stringify(s.clips)}`).toBe(true);
+
+    // PDF at 1:1: same 51 × 41 mm clip, red A prints, blue NoPlot does NOT print.
+    const pdf = pdfText(doc);
+    const clips = pdfClipPaths(new TextEncoder().encode(pdf));
+    expect(clips.some((c) => c.length === 4 && Math.abs(Math.max(...c.map((q) => q.x)) - Math.min(...c.map((q) => q.x)) - 51) < 0.1
+      && Math.abs(Math.max(...c.map((q) => q.y)) - Math.min(...c.map((q) => q.y)) - 41) < 0.1), `PDF clips: ${JSON.stringify(clips)}`).toBe(true);
+    expect(pdf.includes(rg(RED))).toBe(true);
+    expect(pdf.includes(rg(BLUE))).toBe(false);
+
+    // PDF Fit (scale 0): fills the window with the clipped 51 × 41 area rather than shrinking for the 9000 NoPlot line.
+    const fitPdf = new TextDecoder('latin1').decode(exportDocumentToPdf(doc, {
+      id: 'lay', name: 'Sheet', paperSize: 'A3', orientation: 'landscape', scale: 0, monochrome: false, showTitleBlock: false,
+      title: 'Sheet', author: '', drawingNumber: '', revision: '',
+    }));
+    expect(fitPdf.includes(rg(RED))).toBe(true);
+    expect(fitPdf.includes(rg(BLUE))).toBe(false);
+
+    // When nothing printable remains (only NoPlot in clipped Xref, or clipped Xref unloaded), plotExtents is null and sheetPrintsNothing warns.
+    const onlyNoPlot: CadDocument = {
+      ...host,
+      entities: [{ ...clipped, entities: clipped.entities.filter((e) => e.layer === 'NoPlot') } as XrefEntity],
+    };
+    expect(plotExtents(onlyNoPlot)).toBeNull();
+    expect(sheetPrintsNothing(onlyNoPlot)).toBe(true);
+    const unloaded: CadDocument = { ...host, entities: [{ ...clipped, loaded: false } as XrefEntity] };
+    expect(plotExtents(unloaded)).toBeNull();
+    expect(sheetPrintsNothing(unloaded)).toBe(true);
   });
 });

@@ -591,6 +591,44 @@ describe('Council R4 — Sheet Set load and rename', () => {
     expect(viewportFitBox(doc, ['far'])).toBe(hidden); // cached, case-insensitive
   });
 
+  it('FIT viewport updates immediately when a block is resized via BSAVE (same doc.entities reference)', async () => {
+    const { saveBlockEditorSession } = await import('@core/index');
+    const d = createBlankDocument('Plan', 'mm');
+    const line = (id: string, x1: number, x2: number) =>
+      ({ id, type: 'line', layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, p1: { x: x1, y: 0 }, p2: { x: x2, y: 10 } }) as never;
+    const doc: CadDocument = {
+      ...d,
+      blocks: {
+        ...d.blocks,
+        FRAME: { name: 'FRAME', basePoint: { x: 0, y: 0 }, entities: [line('b1', 0, 100)] },
+      },
+      entities: [
+        { id: 'ins1', type: 'insert', layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, blockName: 'FRAME', position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 } as never,
+      ],
+    };
+
+    const before = viewportFitBox(doc, []);
+    expect(before.size.width).toBeCloseTo(100, 5);
+
+    // BSAVE expands FRAME from 100 to 5000 mm; doc.entities reference stays unchanged.
+    const saved = saveBlockEditorSession(
+      doc,
+      'FRAME',
+      [line('b1', 0, 100), line('b2', 0, 5000)],
+      { x: 0, y: 0 },
+      doc.layers,
+      doc.blocks,
+    );
+    expect(saved.entities).toBe(doc.entities);
+    expect(saved.blocks).not.toBe(doc.blocks);
+
+    const after = viewportFitBox(saved, []);
+    expect(after.size.width).toBeCloseTo(5000, 5);
+    expect(after.center.x).toBeCloseTo(2500, 5);
+    // Original snapshot still caches its own 100 mm extent.
+    expect(viewportFitBox(doc, []).size.width).toBeCloseTo(100, 5);
+  });
+
   it('a loaded .f2dst without the open drawing is left as it is', () => {
     const other = createBlankDocument('Anneks', 'mm');
     const otherSheets: CadDocument = { ...other, layouts: [{ ...other.layouts[0], name: 'A3 Snit', viewports: [vp('v1')] }] };

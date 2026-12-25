@@ -13,22 +13,27 @@ export interface StartTabLike {
   undoStack: readonly unknown[];
   /** A new drawing Desk2D made (Quick setup, + New, after closing the last tab), never opened from or saved to a file. */
   newDrawing?: boolean;
+  /** Template source name (e.g. a `.f2dt`/`.dwt` file or a chosen template). A template tab is never silently replaced. */
+  fromTemplate?: string;
 }
 
 /** True while the only open tab is the start drawing and nothing in it has been changed. */
 export function isUntouchedStartTab(tabs: readonly StartTabLike[], initialTabId: string): boolean {
   const first = tabs[0];
   return tabs.length === 1 && first.tabId === initialTabId && !first.dirty && !first.editRevision &&
-    !first.beditSession && !first.sourceFileName && !first.openedSourceFile && !first.undoStack.length;
+    !first.beditSession && !first.sourceFileName && !first.openedSourceFile && !first.undoStack.length &&
+    !first.fromTemplate;
 }
 
 /**
  * True while the only open tab is a placeholder an opened file may take the place of: the untouched start drawing,
  * or a new drawing nobody has worked in or saved yet. Quick setup's »Empty drawing« and closing the last tab make
  * such a drawing, and it already carries the name its first save will get (Drawing1.f2d), so it is no file.
+ * A drawing started from a template (.f2dt, .dwt, or a chosen template) is never a replaceable placeholder.
  */
 export function isReplaceableOnlyTab(tabs: readonly StartTabLike[], initialTabId: string): boolean {
   const first = tabs[0];
+  if (tabs.length === 1 && first.fromTemplate) return false;
   if (tabs.length === 1 && first.newDrawing) {
     return !first.dirty && !first.editRevision && !first.beditSession && !first.openedSourceFile && !first.undoStack.length;
   }

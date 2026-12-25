@@ -83,36 +83,36 @@ const A6X = { origin: [10, 10], h51: -30, feature: featA6, leader: leadA6X, x: t
 const A6Y = { origin: [10, 10], h51: -30, feature: featA6, leader: leadA6Y, x: false } satisfies OrdOpts;
 
 describe('ordinate dimensions measure from their own origin (facit A)', () => {
-  it('A3/A4: DXF origin 100,50 gives X=30 and Y=30', () => {
+  it('A3/A4: DXF origin 100,50 gives 30.00 (plain value as in received AutoCAD file)', () => {
     let { doc, dim } = openDxf(A3);
-    expect(labelOf(dim, doc)).toBe('X=30.00');
+    expect(labelOf(dim, doc)).toBe('30.00');
     ({ doc, dim } = openDxf(A4));
-    expect(labelOf(dim, doc)).toBe('Y=30.00');
+    expect(labelOf(dim, doc)).toBe('30.00');
   });
 
   it('A5: a feature below and left of the origin shows the distance without a sign', () => {
     let { doc, dim } = openDxf({ ...A3, feature: [70, 20], leader: [70, -20] });
-    expect(labelOf(dim, doc)).toBe('X=30.00');
+    expect(labelOf(dim, doc)).toBe('30.00');
     ({ doc, dim } = openDxf({ ...A4, feature: [70, 20], leader: [30, 20] }));
-    expect(labelOf(dim, doc)).toBe('Y=30.00');
+    expect(labelOf(dim, doc)).toBe('30.00');
   });
 
   it('A6: a rotated UCS (group 51 = -30) measures along the rotated axes', () => {
     let { doc, dim } = openDxf(A6X);
-    expect(labelOf(dim, doc)).toBe('X=40.00');
+    expect(labelOf(dim, doc)).toBe('40.00');
     ({ doc, dim } = openDxf(A6Y));
-    expect(labelOf(dim, doc)).toBe('Y=25.00');
+    expect(labelOf(dim, doc)).toBe('25.00');
   });
 
   it('A7: moved text (group 11 away from the leader, flag 128) keeps the value', () => {
     const { doc, dim } = openDxf({ ...A3, text: [160, 140] });
     expect(dim.ordinateAxis).toBe('x');
-    expect(labelOf(dim, doc)).toBe('X=30.00');
+    expect(labelOf(dim, doc)).toBe('30.00');
   });
 
   it('A8/A9: hand-written text keeps <> as the measured value and plain text as typed', () => {
     let { doc, dim } = openDxf({ ...A3, override: '<> mm' });
-    expect(labelOf(dim, doc)).toBe('X=30.00 mm');
+    expect(labelOf(dim, doc)).toBe('30.00 mm');
     ({ doc, dim } = openDxf({ ...A3, override: 'HUL A' }));
     expect(labelOf(dim, doc)).toBe('HUL A');
   });
@@ -130,7 +130,7 @@ describe('ordinate dimensions measure from their own origin (facit A)', () => {
   it('A1/A2: the public R2018 sample opens with the AutoCAD values', async () => {
     const { doc } = await parseDwg(await readCorpus('dwg/r2018-ac1032-sample.dwg'), 'r2018-ac1032-sample.dwg');
     // The two ordinates use a style with DIMDSEP 44: AutoCAD LT 2027 shows 102,59 and 353,38 (Core Console check).
-    expect(ordinatesOf(doc).map((d) => labelOf(d, doc))).toEqual(['Y=102,59', 'X=353,38']);
+    expect(ordinatesOf(doc).map((d) => labelOf(d, doc))).toEqual(['102,59', '353,38']);
   });
 
   it('A12: without Flags 2 the stored measurement picks the axis from the origin and the rotation', () => {
@@ -159,7 +159,7 @@ describe('ordinate origin survives saving (facit B)', () => {
     return out;
   };
 
-  it.each([['A3', A3, 'X=30.00'], ['A4', A4, 'Y=30.00'], ['A6X', A6X, 'X=40.00'], ['A6Y', A6Y, 'Y=25.00'], ['A7', { ...A3, text: [160, 140] }, 'X=30.00']] as const)(
+  it.each([['A3', A3, '30.00'], ['A4', A4, '30.00'], ['A6X', A6X, '40.00'], ['A6Y', A6Y, '25.00'], ['A7', { ...A3, text: [160, 140] }, '30.00']] as const)(
     'B1/B2 %s: DXF and .f2d round trips keep origin, rotation and value', (_name, o, label) => {
       const { doc } = openDxf(o as OrdOpts);
       const saved = writeDxf(doc);
@@ -193,27 +193,27 @@ describe('ordinate origin survives saving (facit B)', () => {
     const bytes = writeDwgR2000(doc);
     const { doc: back } = await parseDwg(bytes, 'saved.dwg');
     const ords = ordinatesOf(back);
-    if (ords.length) expect(ords.map((d) => labelOf(d, back))).toEqual(['Y=102,59', 'X=353,38']);
+    if (ords.length) expect(ords.map((d) => labelOf(d, back))).toEqual(['102,59', '353,38']);
     else {
       // Written as plain geometry: the ordinate labels are text.
       const labels = [...back.entities, ...Object.values(back.blocks).flatMap((b) => b.entities)]
         .flatMap((e) => (e.type === 'text' || e.type === 'mtext' ? [e.text] : []))
-        .filter((t) => /^[XY]=/.test(t));
-      expect(labels.sort()).toEqual(['X=353,38', 'Y=102,59']);
+        .filter((t) => /^(102,59|353,38)$/.test(t));
+      expect(labels.sort()).toEqual(['102,59', '353,38']);
     }
   });
 
   it('D: SVG export shows the measured value', () => {
     const { doc } = openDxf(A6X);
     const svg = exportDocumentToSvg(doc);
-    expect(svg).toContain('X=40.00');
+    expect(svg).toContain('40.00');
   });
 
   it('D: PDF export (print and Plot) shows the measured value', () => {
     const { doc } = openDxf(A6X);
     const pdf = Array.from(exportMultiLayoutPdf(doc), (b) => String.fromCharCode(b)).join('');
-    expect(pdf).toContain('X=40.00');
-    expect(pdf).not.toContain('X=32.14'); // the old value, measured from 0,0
+    expect(pdf).toContain('(40.00)');
+    expect(pdf).not.toContain('(32.14)'); // the old value, measured from 0,0
   });
 });
 
@@ -297,6 +297,6 @@ describe('making and changing ordinate dimensions (facit C)', () => {
   it('C11/C12: moving only the feature point measures from the same origin', () => {
     const { doc, dim } = openDxf(A3);
     const moved = { ...dim, p1: { x: dim.p1.x + 10, y: dim.p1.y } };
-    expect(labelOf(moved, doc)).toBe('X=40.00');
+    expect(labelOf(moved, doc)).toBe('40.00');
   });
 });

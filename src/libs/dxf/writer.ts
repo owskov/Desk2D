@@ -100,6 +100,8 @@ import {
   testWidePolylineInsidePolygons,
   TextStyle,
   transformEntityByMatrix,
+  leaderTextPlacement,
+  ucsFileAxes,
 } from '@core/index';
 import { blockHasSpaceDependentField, evaluateFieldText, type FieldEvalContext } from '@scripting/index';
 import { isFullEllipseSweep } from './declaredUnits';
@@ -1105,24 +1107,34 @@ const GRADIENT_DXF_NAMES: Record<string, string> = {
   cylindrical: 'CYLINDER',
 };
 
-/** DimStyle override field → [DSTYLE dimvar code, XDATA value code]. */
-const DSTYLE_OVERRIDE_CODES: ReadonlyArray<[Exclude<keyof DimStyleOverrides, 'decimalSeparator'>, number, number]> = [
+/** Numeric/boolean DimStyle override field → [DSTYLE dimvar code, XDATA value code]. */
+const DSTYLE_OVERRIDE_CODES: ReadonlyArray<
+  [Exclude<keyof DimStyleOverrides, 'decimalSeparator' | 'toleranceMode' | 'dimPost' | 'altPost'>, number, number]
+> = [
   ['textHeight', 140, 1040], // DIMTXT
   ['arrowSize', 41, 1040], // DIMASZ
   ['extOffset', 42, 1040], // DIMEXO
   ['extExtend', 44, 1040], // DIMEXE
   ['roundOff', 45, 1040], // DIMRND
-  ['linearFactor', 144, 1040], // DIMLFAC
+  ['toleranceUpper', 47, 1040], // DIMTP
+  ['toleranceLower', 48, 1040], // DIMTM
   ['zeroSuppression', 78, 1070], // DIMZIN
+  ['angularZeroSuppression', 79, 1070], // DIMAZIN
+  ['altScale', 143, 1040], // DIMALTF
+  ['linearFactor', 144, 1040], // DIMLFAC
+  ['altUnits', 170, 1070], // DIMALT
+  ['altPrecision', 171, 1070], // DIMALTD
+  ['lineInside', 172, 1070], // DIMTOFL
+  ['textInside', 174, 1070], // DIMTIX
+  ['angularPrecision', 179, 1070], // DIMADEC
   ['precision', 271, 1070], // DIMDEC
+  ['tolerancePrecision', 272, 1070], // DIMTDEC
+  ['angularUnitFormat', 275, 1070], // DIMAUNIT
   ['unitFormat', 277, 1070], // DIMLUNIT
   ['textMove', 279, 1070], // DIMTMOVE
   ['fit', 289, 1070], // DIMATFIT
-  ['textInside', 174, 1070], // DIMTIX
-  ['lineInside', 172, 1070], // DIMTOFL
 ];
 
-/** Standard AutoCAD per-dimension `ACAD`/`DSTYLE` override XDATA: DIMSCALE, style overrides and kept unknown entries. */
 /**
  * The per-dimension `ACAD`/`DSTYLE` override entries (`[dimvar code, XDATA value code, value]`): DIMSCALE, style
  * overrides and kept unknown entries. Shared by the DXF and DWG writers.
@@ -1132,10 +1144,20 @@ export function dimensionDstyleEntries(e: DimensionEntity): Array<[number, numbe
   if (e.dimScale !== undefined && Number.isFinite(e.dimScale) && e.dimScale > 0) entries.push([40, 1040, e.dimScale]);
   const ov = e.styleOverrides;
   if (ov) {
+    if (ov.dimPost !== undefined) entries.push([3, 1000, ov.dimPost]); // DIMPOST
+    if (ov.altPost !== undefined) entries.push([4, 1000, ov.altPost]); // DIMAPOST
     for (const [field, dimvar, valueCode] of DSTYLE_OVERRIDE_CODES) {
       const raw = ov[field];
       const v = typeof raw === 'boolean' ? Number(raw) : raw;
       if (v !== undefined && Number.isFinite(v)) entries.push([dimvar, valueCode, valueCode === 1070 ? Math.round(v) : v]);
+    }
+    if (ov.toleranceMode === 'symmetrical' && ov.toleranceUpper !== undefined && ov.toleranceLower === undefined) {
+      entries.push([48, 1040, ov.toleranceUpper]); // DIMTM = DIMTP so AutoCAD shows symmetrical ±
+    }
+    if (ov.toleranceMode !== undefined) {
+      const tol = ov.toleranceMode === 'symmetrical' || ov.toleranceMode === 'deviation' ? 1 : 0;
+      const lim = ov.toleranceMode === 'limits' ? 1 : 0;
+      entries.push([71, 1070, tol], [72, 1070, lim]); // DIMTOL, DIMLIM
     }
     if (ov.decimalSeparator) entries.push([278, 1070, dimDecimalSeparatorCode(ov.decimalSeparator)]); // DIMDSEP
   }
@@ -1147,15 +1169,24 @@ export function dimensionDstyleEntries(e: DimensionEntity): Array<[number, numbe
 
 function writeDimensionDstyleXdata(b: DxfBuilder, e: DimensionEntity): void {
   const entries = dimensionDstyleEntries(e);
-  if (entries.length === 0) return;
-  b.pair(1001, 'ACAD');
-  b.pair(1000, 'DSTYLE');
-  b.pair(1002, '{');
-  for (const [dimvar, valueCode, value] of entries) {
-    b.pair(1070, dimvar);
-    b.pair(valueCode, value);
+  const mappedCount = entries.length - (e.dstyleUnmapped?.length ?? 0);
+  if (entries.length > 0) {
+    b.pair(1001, 'ACAD');
+    b.pair(1000, 'DSTYLE');
+    b.pair(1002, '{');
+    for (let idx = 0; idx < entries.length; idx++) {
+      const [dimvar, valueCode, value] = entries[idx];
+      b.pair(1070, dimvar);
+      // Mapped string overrides (DIMPOST/DIMAPOST) hold decoded UTF-8; encode non-ASCII for DXF. Unmapped entries are already raw DXF strings.
+      b.pair(valueCode, valueCode === 1000 && idx < mappedCount ? encodeDxfSpecialChars(String(value)) : value);
+    }
+    b.pair(1002, '}');
   }
-  b.pair(1002, '}');
+  // Desk2D-authored ordinates carry X=/Y=; received CAD files omit this tag and render plain values like AutoCAD.
+  if (e.dimType === 'ordinate' && !e.ordinatePlain) {
+    b.pair(1001, DESK2D_APPID);
+    b.pair(1000, 'ORD_PREFIX');
+  }
 }
 
 function emitDxfGradientColor(b: DxfBuilder, value: number, hex: string): void {
@@ -2316,9 +2347,9 @@ function* writeEntity(
           emitDxfSolidHatch(b, e, loops, ownerHandle, inPaperSpace);
         }
       }
-      if (e.text && e.points.length > 0) {
-        const last = e.points[e.points.length - 1];
-        emitDxfText(b, e, leaderTextOrigin(last, e.textHeight), e.textHeight, evaluateFieldText(e.text, doc, e, fieldCtx), 0, activeClips, ownerHandle, 'left', inPaperSpace);
+      const leaderText = e.text ? leaderTextPlacement(e) : null;
+      if (leaderText) {
+        emitDxfText(b, e, leaderText.position, e.textHeight, evaluateFieldText(e.text, doc, e, fieldCtx), leaderText.rotation, activeClips, ownerHandle, 'left', inPaperSpace);
       }
       break;
     }
@@ -3190,6 +3221,22 @@ function* buildDxfSteps(
   b.pair(70, doc.settings.pdmode);
   b.pair(9, '$PDSIZE');
   b.pair(40, doc.settings.pdsize);
+  // tekst-i-drejet-ucs-01: a rotated or moved UCS is saved; the world UCS writes nothing, as before.
+  const fileUcs = ucsFileAxes(doc.ucs);
+  if (fileUcs) {
+    b.pair(9, '$UCSORG');
+    b.pair(10, fileUcs.origin.x);
+    b.pair(20, fileUcs.origin.y);
+    b.pair(30, 0);
+    b.pair(9, '$UCSXDIR');
+    b.pair(10, fileUcs.xDir.x);
+    b.pair(20, fileUcs.xDir.y);
+    b.pair(30, 0);
+    b.pair(9, '$UCSYDIR');
+    b.pair(10, fileUcs.yDir.x);
+    b.pair(20, fileUcs.yDir.y);
+    b.pair(30, 0);
+  }
   // linjetype-skala-02: the LTSCALE that shows other programs the pattern Desk2D draws (a Desk2D drawing's pattern
   // follows the print scale; written at its reference scale). PSLTSCALE as read, else on (the file default).
   b.pair(9, '$LTSCALE');
@@ -3238,7 +3285,10 @@ function* buildDxfSteps(
   b.pair(40, doc.dimStyle.tickStyle === 'archtick' ? doc.dimStyle.arrowSize * 0.5 : 0);
   b.pair(9, '$DIMBLK');
   b.pair(1, doc.dimStyle.tickStyle === 'dot' ? '_DOT' : doc.dimStyle.tickStyle === 'archtick' ? '_ARCHTICK' : '');
-  if (doc.dimStyle.unitSuffix) {
+  if (doc.dimStyle.dimPost !== undefined) {
+    b.pair(9, '$DIMPOST');
+    b.pair(1, encodeDxfSpecialChars(doc.dimStyle.dimPost));
+  } else if (doc.dimStyle.unitSuffix) {
     b.pair(9, '$DIMPOST');
     b.pair(1, `<> ${encodeDxfSpecialChars(doc.dimStyle.unitSuffix)}`);
   }
@@ -3252,13 +3302,36 @@ function* buildDxfSteps(
   b.pair(40, doc.dimStyle.toleranceUpper ?? 0);
   b.pair(9, '$DIMTM');
   b.pair(40, doc.dimStyle.toleranceLower ?? doc.dimStyle.toleranceUpper ?? 0);
+  if (doc.dimStyle.tolerancePrecision !== undefined) {
+    b.pair(9, '$DIMTDEC');
+    b.pair(70, doc.dimStyle.tolerancePrecision);
+  }
   b.pair(9, '$DIMALT');
   b.pair(70, doc.dimStyle.altUnits ? 1 : 0);
   b.pair(9, '$DIMALTF');
   b.pair(40, doc.dimStyle.altScale ?? (1 / 25.4));
-  if (doc.dimStyle.altSuffix) {
+  if (doc.dimStyle.altPrecision !== undefined) {
+    b.pair(9, '$DIMALTD');
+    b.pair(70, doc.dimStyle.altPrecision);
+  }
+  if (doc.dimStyle.altPost !== undefined) {
     b.pair(9, '$DIMAPOST');
-    b.pair(1, `<> ${encodeDxfSpecialChars(doc.dimStyle.altSuffix)}`);
+    b.pair(1, encodeDxfSpecialChars(doc.dimStyle.altPost));
+  } else if (doc.dimStyle.altSuffix) {
+    b.pair(9, '$DIMAPOST');
+    b.pair(1, ` ${encodeDxfSpecialChars(doc.dimStyle.altSuffix)}`);
+  }
+  if (doc.dimStyle.angularUnitFormat !== undefined && doc.dimStyle.angularUnitFormat !== 0) {
+    b.pair(9, '$DIMAUNIT');
+    b.pair(70, doc.dimStyle.angularUnitFormat);
+  }
+  if (doc.dimStyle.angularPrecision !== undefined) {
+    b.pair(9, '$DIMADEC');
+    b.pair(70, doc.dimStyle.angularPrecision);
+  }
+  if (doc.dimStyle.angularZeroSuppression) {
+    b.pair(9, '$DIMAZIN');
+    b.pair(70, doc.dimStyle.angularZeroSuppression);
   }
   if (customPropEntries.length > 0 && acadVer !== 'AC1015') {
     const encodeHeaderProp = (raw: string): string =>
@@ -3352,6 +3425,21 @@ function* buildDxfSteps(
   b.pair(76, doc.settings.gridVisible ? 1 : 0);
   b.pair(77, 0);
   b.pair(78, 0);
+  if (fileUcs) {
+    // The viewport's own UCS, which the program shows when the file opens (UCSVP on).
+    b.pair(65, 1);
+    b.pair(110, fileUcs.origin.x);
+    b.pair(120, fileUcs.origin.y);
+    b.pair(130, 0);
+    b.pair(111, fileUcs.xDir.x);
+    b.pair(121, fileUcs.xDir.y);
+    b.pair(131, 0);
+    b.pair(112, fileUcs.yDir.x);
+    b.pair(122, fileUcs.yDir.y);
+    b.pair(132, 0);
+    b.pair(79, 0);
+    b.pair(146, 0);
+  }
   b.pair(0, 'ENDTAB');
 
   // LTYPE Table
@@ -3443,10 +3531,11 @@ function* buildDxfSteps(
   b.pair(5, b.nextHandle());
   b.pair(100, 'AcDbSymbolTable');
   b.pair(70, 1 + styleTable.customEntries.length);
-  const emitStyleRecord = (exportedName: string, ts: TextStyle) => {
+  const emitStyleRecord = (exportedName: string, ts: TextStyle): string => {
     const fontInfo = textStyleToDxfFont(ts);
+    const handle = b.nextHandle();
     b.pair(0, 'STYLE');
-    b.pair(5, b.nextHandle());
+    b.pair(5, handle);
     b.pair(100, 'AcDbSymbolTableRecord');
     b.pair(100, 'AcDbTextStyleTableRecord');
     b.pair(2, exportedName);
@@ -3464,8 +3553,9 @@ function* buildDxfSteps(
       b.pair(1000, encodeDxfSymbolName(fontInfo.family));
       b.pair(1071, fontInfo.ttFlags);
     }
+    return handle;
   };
-  emitStyleRecord('Standard', styleTable.standard);
+  const standardTextStyleHandle = emitStyleRecord('Standard', styleTable.standard);
   for (const entry of styleTable.customEntries) {
     emitStyleRecord(entry.exportedName, entry.style);
   }
@@ -3520,8 +3610,10 @@ function* buildDxfSteps(
     b.pair(100, 'AcDbDimStyleTableRecord');
     b.pair(2, written);
     b.pair(70, 0);
-    if (ds.unitSuffix) b.pair(3, `<> ${encodeDxfSpecialChars(ds.unitSuffix)}`);
-    if (ds.altSuffix) b.pair(4, `<> ${encodeDxfSpecialChars(ds.altSuffix)}`);
+    if (ds.dimPost !== undefined) b.pair(3, encodeDxfSpecialChars(ds.dimPost));
+    else if (ds.unitSuffix) b.pair(3, `<> ${encodeDxfSpecialChars(ds.unitSuffix)}`);
+    if (ds.altPost !== undefined) b.pair(4, encodeDxfSpecialChars(ds.altPost));
+    else if (ds.altSuffix) b.pair(4, ` ${encodeDxfSpecialChars(ds.altSuffix)}`);
     b.pair(5, ds.tickStyle === 'dot' ? '_DOT' : ds.tickStyle === 'archtick' ? '_ARCHTICK' : '');
     b.pair(40, ds.scale);
     b.pair(41, ds.arrowSize);
@@ -3534,20 +3626,26 @@ function* buildDxfSteps(
     b.pair(71, dsTol ? 1 : 0);
     b.pair(72, dsLim ? 1 : 0);
     if (ds.zeroSuppression) b.pair(78, ds.zeroSuppression);
+    if (ds.angularZeroSuppression) b.pair(79, ds.angularZeroSuppression);
     b.pair(140, ds.textHeight);
     // Without room: DIMTOFL as Desk2D draws it (missing = a line between the extension lines), DIMTIX, DIMTMOVE
     // and DIMATFIT when set (maal-tekst-udenfor-01).
     b.pair(172, ds.lineInside === false ? 0 : 1);
     if (ds.textInside !== undefined) b.pair(174, ds.textInside ? 1 : 0);
+    if (ds.angularPrecision !== undefined) b.pair(179, ds.angularPrecision);
     if (ds.textMove !== undefined) b.pair(279, ds.textMove);
     if (ds.fit !== undefined) b.pair(289, ds.fit);
     b.pair(142, ds.tickStyle === 'archtick' ? ds.arrowSize * 0.5 : 0);
     b.pair(143, ds.altScale ?? (1 / 25.4));
     if (ds.linearFactor !== undefined && Math.abs(ds.linearFactor - 1) > 1e-9) b.pair(144, ds.linearFactor);
     b.pair(170, ds.altUnits ? 1 : 0);
+    if (ds.altPrecision !== undefined) b.pair(171, ds.altPrecision);
     b.pair(271, ds.precision);
+    b.pair(272, ds.tolerancePrecision ?? ds.precision);
+    if (ds.angularUnitFormat !== undefined && ds.angularUnitFormat !== 0) b.pair(275, ds.angularUnitFormat);
     if (ds.unitFormat && ds.unitFormat !== 2) b.pair(277, ds.unitFormat);
     if (ds.decimalSeparator === ',') b.pair(278, dimDecimalSeparatorCode(ds.decimalSeparator)); // DIMDSEP ('.' is the DXF default)
+    b.pair(340, standardTextStyleHandle); // DIMTXSTY so non-active styles also regenerate text in other CAD programs
   }
   b.pair(0, 'ENDTAB');
 

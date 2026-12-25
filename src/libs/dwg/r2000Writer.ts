@@ -84,6 +84,7 @@ import {
   TextStyle,
   transformEntityByMatrix,
   type XrefEntity,
+  ucsFileAxes,
 } from '@core/index';
 import { toleranceFrameText, toleranceStyleName } from '@core/gdtFrameText';
 import { blockHasSpaceDependentField, evaluateFieldText, type FieldEvalContext } from '@scripting/index';
@@ -732,9 +733,10 @@ function dstyleEed(app: number, entries: ReadonlyArray<[number, number, string |
   for (const [dimvar, code, raw] of entries) {
     const n = Number(raw);
     if (code === 1000) {
-      if (!/^[\x20-\x7e]*$/.test(String(raw))) continue;
+      const encoded = encodeText(String(raw));
+      if (!/^[\x20-\x7e]*$/.test(encoded)) continue;
       int16(dimvar);
-      str(String(raw));
+      str(encoded);
     } else if (code === 1040 && Number.isFinite(n)) {
       int16(dimvar);
       data.push(40);
@@ -2036,7 +2038,10 @@ class R2000Builder {
     block.anonymous = true;
     block.prims = geometry;
     this.anonBlocks.push(block);
-    const eed = dstyleEed(this.H_APPID_ACAD, dimensionDstyleEntries(e));
+    const eeds: EedBlock[] = [];
+    const dstyle = dstyleEed(this.H_APPID_ACAD, dimensionDstyleEntries(e));
+    if (dstyle) eeds.push(dstyle);
+    if (e.dimType === 'ordinate' && !e.ordinatePlain) eeds.push(eedStrings(this.H_APPID_DESK2D, ['ORD_PREFIX']));
     // A moved value keeps its place (maal-tekst-udenfor-01).
     const userPlaced = !!e.userTextPos && (e.dimType === 'linear' || e.dimType === 'aligned' || e.dimType === 'angular');
     out.push({
@@ -2051,7 +2056,7 @@ class R2000Builder {
       tail,
       dimstyle: this.dimstyleHandle(e.styleName),
       block: block.header,
-      ...(eed ? { eed: [eed] } : {}),
+      ...(eeds.length ? { eed: eeds } : {}),
     });
     return true;
   }
@@ -2512,8 +2517,8 @@ class R2000Builder {
     for (const { handle, name, ds } of this.dimstyles) {
       const { w, sizePos } = this.beginObject(T.DIMSTYLE, handle, []);
       this.tableCommon(w, name);
-      w.TV(ds.unitSuffix ? encodeText(`<> ${ds.unitSuffix}`) : '');
-      w.TV(ds.altSuffix ? encodeText(`<> ${ds.altSuffix}`) : '');
+      w.TV(ds.dimPost !== undefined ? encodeText(ds.dimPost) : ds.unitSuffix ? encodeText(`<> ${ds.unitSuffix}`) : '');
+      w.TV(ds.altPost !== undefined ? encodeText(ds.altPost) : ds.altSuffix ? encodeText(` ${ds.altSuffix}`) : '');
       this.writeDimBody(w, ds);
       w.B(0); // unknown
       this.tableHandles(w, sizePos, this.H_DIMSTYLE_CONTROL);
@@ -2570,9 +2575,11 @@ class R2000Builder {
       w.P2RD({ x: snap, y: snap });
       w.B(0); // ucs at origin
       w.B(1); // UCSVP
-      w.P3BD(0, 0, 0);
-      w.P3BD(1, 0, 0);
-      w.P3BD(0, 1, 0);
+      // tekst-i-drejet-ucs-01: the viewport's UCS is the drawing's current UCS (world: as before).
+      const vpUcs = ucsFileAxes(this.doc.ucs);
+      w.P3BD(vpUcs?.origin.x ?? 0, vpUcs?.origin.y ?? 0, 0);
+      w.P3BD(vpUcs?.xDir.x ?? 1, vpUcs?.xDir.y ?? 0, 0);
+      w.P3BD(vpUcs?.yDir.x ?? 0, vpUcs?.yDir.y ?? 1, 0);
       w.BD(0); // UCS elevation
       w.BS(0); // UCSORTHOVIEW
       this.tableHandles(w, sizePos, this.H_VPORT_CONTROL);
@@ -2608,7 +2615,7 @@ class R2000Builder {
     w.BS(1); // DIMTAD
     // DIMZIN as Desk2D shows it (unset = 0: "100.00"), so the dimensions read the same in every program and after reopening.
     w.BS(ds.zeroSuppression ?? 0); // DIMZIN
-    w.BS(0); // DIMAZIN
+    w.BS(ds.angularZeroSuppression ?? 0); // DIMAZIN
     w.BD(txt); // DIMTXT
     w.BD(asz); // DIMCEN
     w.BD(ds.tickStyle === 'archtick' ? asz * 0.5 : 0); // DIMTSZ
@@ -2619,7 +2626,7 @@ class R2000Builder {
     w.BD(txt * 0.25); // DIMGAP
     w.BD(0); // DIMALTRND
     w.B(ds.altUnits ? 1 : 0); // DIMALT
-    w.BS(dec); // DIMALTD
+    w.BS(ds.altPrecision ?? dec); // DIMALTD
     w.B(ds.lineInside === false ? 0 : 1); // DIMTOFL
     w.B(0); // DIMSAH
     w.B(ds.textInside ? 1 : 0); // DIMTIX
@@ -2627,12 +2634,12 @@ class R2000Builder {
     w.CMC(0); // DIMCLRD
     w.CMC(0); // DIMCLRE
     w.CMC(0); // DIMCLRT
-    w.BS(Math.min(dec, 2)); // DIMADEC: Desk2D shows angles with at most 2 decimals
+    w.BS(ds.angularPrecision ?? Math.min(dec, 2)); // DIMADEC
     w.BS(dec); // DIMDEC
-    w.BS(dec); // DIMTDEC
+    w.BS(ds.tolerancePrecision ?? dec); // DIMTDEC
     w.BS(2); // DIMALTU
     w.BS(dec); // DIMALTTD
-    w.BS(0); // DIMAUNIT
+    w.BS(ds.angularUnitFormat ?? 0); // DIMAUNIT
     w.BS(0); // DIMFRAC
     w.BS(ds.unitFormat ?? 2); // DIMLUNIT
     w.BS(dimDecimalSeparatorCode(ds.decimalSeparator)); // DIMDSEP: 44 ',' or 46 '.', as Desk2D shows the dimensions
@@ -3497,17 +3504,19 @@ class R2000Builder {
     w.P2RD({ x: 0, y: 0 }); // LIMMIN
     w.P2RD(this.isMetric ? { x: 420, y: 297 } : { x: 12, y: 9 }); // LIMMAX
     w.BD(0); // ELEVATION
-    w.P3BD(0, 0, 0); // UCSORG
-    w.P3BD(1, 0, 0); // UCSXDIR
-    w.P3BD(0, 1, 0); // UCSYDIR
+    // tekst-i-drejet-ucs-01: a rotated or moved UCS is saved; the world UCS writes the same bytes as before.
+    const fileUcs = ucsFileAxes(doc.ucs);
+    w.P3BD(fileUcs?.origin.x ?? 0, fileUcs?.origin.y ?? 0, 0); // UCSORG
+    w.P3BD(fileUcs?.xDir.x ?? 1, fileUcs?.xDir.y ?? 0, 0); // UCSXDIR
+    w.P3BD(fileUcs?.yDir.x ?? 0, fileUcs?.yDir.y ?? 1, 0); // UCSYDIR
     w.H(5, 0); // UCSNAME
     w.H(5, 0); // UCSORTHOREF
     w.BS(0); // UCSORTHOVIEW
     w.H(5, 0); // UCSBASE
     for (let i = 0; i < 6; i++) w.P3BD(0, 0, 0); // UCSORG TOP/BOTTOM/LEFT/RIGHT/FRONT/BACK
     const ds = doc.dimStyle;
-    w.TV(ds?.unitSuffix ? encodeText(`<> ${ds.unitSuffix}`) : ''); // DIMPOST
-    w.TV(ds?.altSuffix ? encodeText(`<> ${ds.altSuffix}`) : ''); // DIMAPOST
+    w.TV(ds?.dimPost !== undefined ? encodeText(ds.dimPost) : ds?.unitSuffix ? encodeText(`<> ${ds.unitSuffix}`) : ''); // DIMPOST
+    w.TV(ds?.altPost !== undefined ? encodeText(ds.altPost) : ds?.altSuffix ? encodeText(` ${ds.altSuffix}`) : ''); // DIMAPOST
     this.writeDimBody(w, ds, () => {
       w.H(5, this.H_STYLE_STANDARD); // DIMTXSTY
       w.H(5, 0); // DIMLDRBLK

@@ -92,6 +92,7 @@ import {
   tableCellInset,
   transformEntityByMatrix,
   wrapDimLabel,
+  leaderTextPlacement,
 } from '@core/index';
 import { activeCjkPdfCollector, cjkPdfCid, cjkPdfFontObjects, loadCjkPdfFont, withCjkPdfCollector } from './cjkPdfFont';
 import {
@@ -2411,8 +2412,8 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         arrow(branch[0], angleBetweenPoints(branch[0], branch[1]), entity.arrowSize ?? doc.dimStyle.arrowSize);
       }
       if (entity.text && entity.points.length > 0) {
-        const last = entity.points[entity.points.length - 1];
-        text(evaluateFieldText(entity.text, doc, entity, { space: t.fieldSpace ?? 'model' }), leaderTextOrigin(last, entity.textHeight), entity.textHeight, 0);
+        const leaderText = leaderTextPlacement(entity);
+        if (leaderText) text(evaluateFieldText(entity.text, doc, entity, { space: t.fieldSpace ?? 'model' }), leaderText.position, entity.textHeight, leaderText.rotation);
       }
       break;
     }
