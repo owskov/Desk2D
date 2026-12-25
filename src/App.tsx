@@ -465,6 +465,7 @@ import {
   handleCommandInput,
   handleCommandPoint,
   invalidateLengthenState,
+  commandEscapeSummary,
   escapeFirstPick,
   handleCommandStroke,
   startCommand,
@@ -3639,6 +3640,9 @@ export const App: React.FC = () => {
     (res: CommandActionResult, onOutcome?: (outcome: 'ok' | 'empty' | 'blocked_trace') => void) => {
       if (res.undoRedo !== 'undo') {
         setActiveCommand(res.nextState);
+        if (res.selection !== undefined) {
+          setSelectedIds(new Set(res.selection));
+        }
         if (res.logs && res.logs.length > 0) {
           appendLogs(res.logs);
         }
@@ -9584,14 +9588,11 @@ export const App: React.FC = () => {
         }
         const back = sheetCommandCancelResult(activeCommand);
         if (back) commitDocChange(back.docPatch, false);
+        const doneSummary = commandEscapeSummary(activeCommand);
         appendLogs(
           back
             ? ['*Cancel*', back.log]
-            : [activeCommand.name === 'PLACEBLOCK' && activeCommand.step > 0
-              ? `PLACEBLOCK: Done (${activeCommand.step} placed).`
-              : activeCommand.name === PLACE_ENTITIES_CMD && (activeCommand.placeStamp?.placed ?? 0) > 0
-                ? `${activeCommand.pendingText ?? 'PLACE'}: Done — copies placed: ${activeCommand.placeStamp!.placed}.`
-                : '*Cancel*'],
+            : [doneSummary ?? '*Cancel*'],
         );
       }
     } else if (toolPanel?.id === 'array') {
