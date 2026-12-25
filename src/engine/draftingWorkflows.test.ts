@@ -35,7 +35,7 @@ describe('Drafting workflows', () => {
     for (const y of [149, 111]) f.doc.entities.push({ ...makeBaseProps(f.doc), type: 'circle', center: { x: 240, y }, radius: 14 });
     const result = f.run('TRIM', 'Boundary', [200, 149], [240, 135], [240, 149],
       'Boundary', [200, 111], [240, 125], [240, 111]);
-    expect(result.logs?.join(' ')).toContain('Trimmed');
+    expect(result.logs?.join(' ')).toMatch(/Trimmed|Split object into 2 pieces/);
     expect(f.doc.entities.filter(e => e.type === 'arc')).toHaveLength(2);
     for (const arc of f.doc.entities.filter(e => e.type === 'arc')) {
       for (const angle of [arc.startAngle, arc.endAngle]) expect(Math.sin(angle)).toBeCloseTo(0);

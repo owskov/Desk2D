@@ -7487,7 +7487,7 @@ export const App: React.FC = () => {
               cur && (cur.name === 'TRIM' || cur.name === 'EXTEND') ? { ...cur, step: cur.step + 1 } : cur,
             );
             appendLogs([
-              `PowerTrim (${cmd}): ${extendMode ? 'Extended' : 'Trimmed'} ${count} segment(s) in one undoable stroke.`,
+              `PowerTrim (${extendMode ? 'EXTEND' : 'TRIM'}): ${extendMode ? 'Extended' : 'Trimmed'} ${count} segment(s) in one undoable stroke.`,
             ]);
             const activeTabNow = tabsRef.current.find((t) => t.tabId === currentTab.tabId);
             const depthNow = activeTabNow

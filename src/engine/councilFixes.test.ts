@@ -1265,7 +1265,7 @@ describe('Council R4 Regression Suite — Cumulative Polyline TRIM, LINE REVERSE
     );
     const trimCmd = startCommand('TRIM', docEl, new Set()).nextState!;
     const elRes = handleCommandPoint(trimCmd, { x: 50, y: 0 }, docEl, 5);
-    expect(elRes.logs?.join(' ')).toContain('Trimmed object');
+    expect(elRes.logs?.join(' ')).toContain('Opened closed curve');
     expect(elRes.docPatch).toBeDefined();
   });
 

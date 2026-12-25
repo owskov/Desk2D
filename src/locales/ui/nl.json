@@ -10117,7 +10117,7 @@
   "FILLET: Applied radius {radius} between arcs.": "FILLET: Straal {radius} toegepast tussen bogen.",
   "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Straal {radius} toegepast tussen bogen ({removed}).",
   "option:EXTEND::Pick boundary": "Grens kiezen",
-  "prompt.extend.boundary": "Klik op de grens waarnaar u wilt verlengen (of typ x,y):",
+  "prompt.extend.boundary": "Klik op de grens waarnaar je wilt verlengen (of typ x,y):",
   "prompt.extend.oneEdge": "Klik nabij een open uiteinde om alleen tot deze grens te verlengen (of typ x,y · Esc annuleert):",
   "toast.trim.one": "1 segment getrimd.",
   "toast.trim.many": "{v0} segmenten getrimd.",
