@@ -2248,7 +2248,20 @@ export function resolveDimStyle(dim: DimensionEntity, doc: CadDocument): DimStyl
   // Called from render loops: build the merged style once per dimension object and base style.
   const cached = overriddenDimStyles.get(dim);
   if (cached && cached.base === base && cached.overrides === overrides) return cached.style;
-  const style = { ...base, ...overrides };
+  const style: DimStyle = { ...base, ...overrides };
+  // In DXF/DWG a dimension can override DIMTP or DIMTM alone on a toleranced style (changing symmetrical <-> deviation),
+  // or turn DIMTOL on while inheriting DIMTP/DIMTM from the style. Reconcile symmetrical vs deviation when both bounds exist.
+  if (
+    (style.toleranceMode === 'symmetrical' || (style.toleranceMode === 'deviation' && overrides.toleranceMode === undefined)) &&
+    (overrides.toleranceUpper !== undefined || overrides.toleranceLower !== undefined || overrides.toleranceMode !== undefined)
+  ) {
+    const hasBoth = style.toleranceUpper !== undefined && style.toleranceLower !== undefined;
+    if (hasBoth) {
+      const equal = Math.abs(style.toleranceUpper! - style.toleranceLower!) < 1e-9;
+      if (style.toleranceMode === 'symmetrical' && !equal) style.toleranceMode = 'deviation';
+      else if (style.toleranceMode === 'deviation' && overrides.toleranceMode === undefined && equal) style.toleranceMode = 'symmetrical';
+    }
+  }
   overriddenDimStyles.set(dim, { base, overrides, style });
   return style;
 }
@@ -2370,6 +2383,8 @@ function formatNumberWithDimStyle(val: number, ds: CadDocument['dimStyle'], prec
     }
     if (outFeet === 0 && suppressZeroFeet) return `${sign}${inPart}`;
     if (remSteps === 0 && suppressZeroInches) return `${sign}${outFeet}'`;
+    // When feet are shown (e.g. 1'- or 0'-), AutoCAD writes `0 1/2"` for fractional inches under 1".
+    if (wholeIn === 0 && num > 0) inPart = `0 ${inPart}`;
     return `${sign}${outFeet}'-${inPart}`;
   }
   let s = val.toFixed(prec);
@@ -2399,45 +2414,237 @@ function dimensionTolerancePrecision(precision: number, values: readonly number[
   return precision;
 }
 
-function formatDimensionTolerances(precision: number, values: readonly number[], sep?: DimDecimalSeparator): string[] {
+function formatDimensionTolerances(
+  precision: number,
+  values: readonly number[],
+  sep?: DimDecimalSeparator,
+  explicitTolPrec?: number,
+): string[] {
+  if (explicitTolPrec !== undefined) {
+    const digits = Math.max(0, Math.min(8, Math.round(explicitTolPrec)));
+    return values.map((value) => withDimDecimalSeparator(value.toFixed(digits), sep));
+  }
   const digits = dimensionTolerancePrecision(precision, values);
   return values.map((value) =>
     withDimDecimalSeparator(preservesTolerance(value, digits) ? value.toFixed(digits) : value.toExponential(), sep));
 }
 
-function formatDimMeasurement(val: number, ds: CadDocument['dimStyle'], prefix = ''): string {
+function splitDimPost(dimPost: string): { prefix: string; suffix: string } {
+  if (!dimPost) return { prefix: '', suffix: '' };
+  const idx = dimPost.indexOf('<>');
+  if (idx >= 0) return { prefix: dimPost.slice(0, idx), suffix: dimPost.slice(idx + 2) };
+  return { prefix: '', suffix: dimPost };
+}
+
+function formatDeviationPair(
+  rawUp: number,
+  rawLo: number,
+  prec: number,
+  sep: DimDecimalSeparator | undefined,
+  explicitTolPrec: number | undefined,
+  unitTag = '',
+): string {
+  const [u, l] = formatDimensionTolerances(prec, [Math.abs(rawUp), Math.abs(rawLo)], sep, explicitTolPrec);
+  const upSign = rawUp > 1e-12 ? '+' : rawUp < -1e-12 ? '-' : '';
+  const loSign = rawLo > 1e-12 ? '-' : rawLo < -1e-12 ? '+' : '';
+  return `${upSign}${u}${unitTag}/${loSign}${l}${unitTag}`;
+}
+
+const paperDimCache = new WeakMap<readonly CadEntity[], { refs: Set<CadEntity>; ids: Set<string> }>();
+const modelDimRefCache = new WeakMap<readonly CadEntity[], Set<CadEntity>>();
+
+/**
+ * True when `dim` belongs to a layout's `paperEntities` (paper space) rather than model space.
+ * Cached per entity array so hot render/hit-test loops stay O(1) with zero allocations.
+ */
+function isPaperSpaceDimension(dim: DimensionEntity, doc: CadDocument): boolean {
+  const layouts = doc.layouts;
+  if (!layouts?.length) return false;
+  let idCandidate = false;
+  for (let i = 0; i < layouts.length; i++) {
+    const pe = layouts[i].paperEntities;
+    if (!pe?.length) continue;
+    let entry = paperDimCache.get(pe);
+    if (!entry) {
+      const refs = new Set<CadEntity>();
+      const ids = new Set<string>();
+      for (let j = 0; j < pe.length; j++) {
+        const item = pe[j];
+        if (item.type === 'dimension') {
+          refs.add(item);
+          if (item.id) ids.add(item.id);
+        }
+      }
+      entry = { refs, ids };
+      paperDimCache.set(pe, entry);
+    }
+    if (entry.refs.has(dim)) return true;
+    if (dim.id && entry.ids.has(dim.id)) idCandidate = true;
+  }
+  if (!idCandidate) return false;
+  let modelRefs = modelDimRefCache.get(doc.entities);
+  if (!modelRefs) {
+    modelRefs = new Set<CadEntity>();
+    for (let i = 0; i < doc.entities.length; i++) {
+      if (doc.entities[i].type === 'dimension') modelRefs.add(doc.entities[i]);
+    }
+    modelDimRefCache.set(doc.entities, modelRefs);
+  }
+  return !modelRefs.has(dim);
+}
+
+/**
+ * Effective linear measurement scale factor for `DIMLFAC`: positive factors scale both spaces;
+ * negative factors apply `|DIMLFAC|` in paper space only and count as `1` in model space (CAD convention).
+ */
+export function effectiveLinearFactor(linearFactor: number | undefined, inPaperSpace: boolean): number {
+  if (linearFactor === undefined || !Number.isFinite(linearFactor) || Math.abs(linearFactor) <= 1e-9) return 1;
+  if (linearFactor < 0) return inPaperSpace ? Math.abs(linearFactor) : 1;
+  return linearFactor;
+}
+
+function formatDimMeasurement(val: number, ds: CadDocument['dimStyle'], prefix = '', inPaperSpace = false): string {
   const prec = ds.precision;
-  const lfac = ds.linearFactor !== undefined && Number.isFinite(ds.linearFactor) && Math.abs(ds.linearFactor) > 1e-9 ? ds.linearFactor : 1;
+  const lfac = effectiveLinearFactor(ds.linearFactor, inPaperSpace);
   let scaled = val * lfac;
   if (ds.roundOff && ds.roundOff > 1e-9) {
     scaled = Math.round(scaled / ds.roundOff) * ds.roundOff;
   }
-  const suffix = ds.unitSuffix ? ` ${ds.unitSuffix}` : '';
+  const hasDimPost = ds.dimPost !== undefined;
+  const post = hasDimPost ? splitDimPost(ds.dimPost!) : undefined;
+  const suffix = hasDimPost ? '' : ds.unitSuffix ? ` ${ds.unitSuffix}` : '';
   // Tolerances follow the value's unit format; alternate units are always decimal.
   const sep = (ds.unitFormat ?? 2) === 2 || ds.unitFormat === 6 ? ds.decimalSeparator : undefined;
   let main = `${prefix}${formatNumberWithDimStyle(scaled, ds, prec)}${suffix}`;
-  const upper = Math.abs(ds.toleranceUpper ?? 0);
-  const lower = Math.abs(ds.toleranceLower ?? 0);
+  const rawUp = ds.toleranceUpper ?? 0;
+  const rawLo = ds.toleranceLower ?? 0;
+  const upper = Math.abs(rawUp);
   if (ds.toleranceMode === 'symmetrical' && ds.toleranceUpper != null) {
-    const [bound] = formatDimensionTolerances(prec, [upper], sep);
+    const [bound] = formatDimensionTolerances(prec, [upper], sep, ds.tolerancePrecision);
     main += ` ±${bound}`;
   } else if (ds.toleranceMode === 'deviation' && (ds.toleranceUpper != null || ds.toleranceLower != null)) {
-    const [u, l] = formatDimensionTolerances(prec, [upper, lower], sep);
-    main += ` +${u}/-${l}`;
+    main += ` ${formatDeviationPair(rawUp, rawLo, prec, sep, ds.tolerancePrecision)}`;
   } else if (ds.toleranceMode === 'limits' && (ds.toleranceUpper != null || ds.toleranceLower != null)) {
-    const toleranceDigits = dimensionTolerancePrecision(prec, [upper, lower]);
-    const nominalDigits = Math.max(2, toleranceDigits);
-    // Both limits use the same rounded measurement to preserve the width of the tolerance interval.
-    const nominal = Number(scaled.toFixed(nominalDigits));
-    const digits = preservesTolerance(nominal, toleranceDigits) ? toleranceDigits : nominalDigits;
-    const hi = withDimDecimalSeparator((nominal + upper).toFixed(digits), sep);
-    const lo = withDimDecimalSeparator((nominal - lower).toFixed(digits), sep);
+    let hi: string;
+    let lo: string;
+    if (ds.tolerancePrecision !== undefined) {
+      const digits = Math.max(0, Math.min(8, Math.round(ds.tolerancePrecision)));
+      hi = withDimDecimalSeparator((scaled + rawUp).toFixed(digits), sep);
+      lo = withDimDecimalSeparator((scaled - rawLo).toFixed(digits), sep);
+    } else {
+      const toleranceDigits = dimensionTolerancePrecision(prec, [Math.abs(rawUp), Math.abs(rawLo)]);
+      const nominalDigits = Math.max(2, toleranceDigits);
+      // Both limits use the same rounded measurement to preserve the width of the tolerance interval.
+      const nominal = Number(scaled.toFixed(nominalDigits));
+      const digits = preservesTolerance(nominal, toleranceDigits) ? toleranceDigits : nominalDigits;
+      hi = withDimDecimalSeparator((nominal + rawUp).toFixed(digits), sep);
+      lo = withDimDecimalSeparator((nominal - rawLo).toFixed(digits), sep);
+    }
     main = `${prefix}${hi}/${lo}${suffix}`;
+  }
+  if (post) {
+    main = `${post.prefix}${main}${post.suffix}`;
   }
   if (ds.altUnits) {
     const factor = ds.altScale || (1 / 25.4);
-    const altSuffix = ds.altSuffix ? ` ${ds.altSuffix}` : ' in';
-    main += ` [${withDimDecimalSeparator((scaled * factor).toFixed(Math.max(prec, 2)), ds.decimalSeparator)}${altSuffix}]`;
+    const altPrec = ds.altPrecision !== undefined ? Math.max(0, Math.min(8, Math.round(ds.altPrecision))) : Math.max(prec, 2);
+    const altNum = withDimDecimalSeparator((scaled * factor).toFixed(altPrec), ds.decimalSeparator);
+    let altBody: string;
+    if (ds.altPost !== undefined) {
+      if (!ds.altPost) altBody = altNum;
+      else if (ds.altPost.includes('[]')) altBody = ds.altPost.replace('[]', altNum);
+      else altBody = `${altNum}${ds.altPost}`;
+    } else {
+      const altSuffix = ds.altSuffix ? ` ${ds.altSuffix}` : '';
+      altBody = `${altNum}${altSuffix}`;
+    }
+    main += ` [${altBody}]`;
+  }
+  return main;
+}
+
+function applyAngZeroSuppression(s: string, prec: number, azin: number): string {
+  let out = s;
+  if (prec > 0 && (azin & 2) !== 0) {
+    out = out.replace(/(\.\d*?[1-9])0+$/, '$1').replace(/\.0+$/, '');
+  }
+  if ((azin & 1) !== 0) {
+    out = out.replace(/^(-?)0\./, '$1.');
+  }
+  return out;
+}
+
+function formatSingleAngleValue(deg: number, ds: DimStyle, prec: number): string {
+  const aunit = ds.angularUnitFormat ?? 0;
+  const azin = ds.angularZeroSuppression ?? 0;
+  if (aunit === 1) {
+    const sign = deg < 0 ? '-' : '';
+    const absDeg = Math.abs(deg);
+    if (prec <= 0) return `${sign}${Math.round(absDeg + 1e-7)}°`;
+    if (prec <= 2) {
+      const totalMin = Math.round(absDeg * 60 + 1e-6);
+      const d = Math.floor(totalMin / 60);
+      const m = totalMin - d * 60;
+      return `${sign}${d}°${m}'`;
+    }
+    if (prec <= 4) {
+      const totalSec = Math.round(absDeg * 3600 + 1e-5);
+      const d = Math.floor(totalSec / 3600);
+      const rem = totalSec - d * 3600;
+      const m = Math.floor(rem / 60);
+      const s = rem - m * 60;
+      return `${sign}${d}°${m}'${s}"`;
+    }
+    const secDec = Math.min(4, prec - 4);
+    const scale = Math.pow(10, secDec);
+    const totalScaled = Math.round(absDeg * 3600 * scale + 1e-5);
+    const d = Math.floor(totalScaled / (3600 * scale));
+    const rem1 = totalScaled - d * 3600 * scale;
+    const m = Math.floor(rem1 / (60 * scale));
+    const sec = (rem1 - m * 60 * scale) / scale;
+    // AutoCAD keeps a period for decimal seconds in DMS (checked in AutoCAD LT 2027).
+    const secStr = applyAngZeroSuppression(sec.toFixed(secDec), secDec, azin & 2);
+    return `${sign}${d}°${m}'${secStr}"`;
+  }
+  if (aunit === 2) {
+    const g = deg * (10 / 9);
+    return `${withDimDecimalSeparator(applyAngZeroSuppression(g.toFixed(prec), prec, azin), ds.decimalSeparator)}g`;
+  }
+  if (aunit === 3) {
+    const r = deg / RAD2DEG;
+    return `${withDimDecimalSeparator(applyAngZeroSuppression(r.toFixed(prec), prec, azin), ds.decimalSeparator)}r`;
+  }
+  return `${withDimDecimalSeparator(applyAngZeroSuppression(deg.toFixed(prec), prec, azin), ds.decimalSeparator)}°`;
+}
+
+function formatAngularMeasurement(deg: number, ds: DimStyle): string {
+  const aunit = ds.angularUnitFormat ?? 0;
+  const adec =
+    ds.angularPrecision === undefined
+      ? Math.min(ds.precision, 2)
+      : ds.angularPrecision < 0
+        ? Math.max(0, Math.min(8, ds.precision))
+        : Math.max(0, Math.min(8, Math.round(ds.angularPrecision)));
+  let main = formatSingleAngleValue(deg, ds, adec);
+  const rawUp = ds.toleranceUpper ?? 0;
+  const rawLo = ds.toleranceLower ?? 0;
+  const tdec = ds.tolerancePrecision !== undefined ? Math.max(0, Math.min(8, Math.round(ds.tolerancePrecision))) : adec;
+  const unitTag = aunit === 2 ? 'g' : aunit === 3 ? 'r' : '°';
+  if (ds.toleranceMode === 'symmetrical' && ds.toleranceUpper != null) {
+    if (aunit === 1) {
+      main += ` ±${formatSingleAngleValue(Math.abs(rawUp), ds, tdec)}`;
+    } else {
+      const [bound] = formatDimensionTolerances(adec, [Math.abs(rawUp)], ds.decimalSeparator, ds.tolerancePrecision);
+      main += ` ±${bound}${unitTag}`;
+    }
+  } else if (ds.toleranceMode === 'deviation' && (ds.toleranceUpper != null || ds.toleranceLower != null)) {
+    main += ` ${formatDeviationPair(rawUp, rawLo, adec, ds.decimalSeparator, ds.tolerancePrecision, unitTag)}`;
+  } else if (ds.toleranceMode === 'limits' && (ds.toleranceUpper != null || ds.toleranceLower != null)) {
+    main = `${formatSingleAngleValue(deg + rawUp, ds, tdec)}/${formatSingleAngleValue(deg - rawLo, ds, tdec)}`;
+  }
+  if (ds.dimPost !== undefined) {
+    const post = splitDimPost(ds.dimPost);
+    main = `${post.prefix}${main}${post.suffix}`;
   }
   return main;
 }
@@ -2584,8 +2791,14 @@ function movedArcDimensionText(dim: DimensionEntity, ds: DimStyle, sc: number, l
   return { textPoint: baseline, extraLines: [[arcMid, start], [start, end]] };
 }
 
-export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument, showRadialLeader = false): ComputedDimension {
+export function computeDimensionGeometry(
+  dim: DimensionEntity,
+  doc: CadDocument,
+  showRadialLeader = false,
+  inPaperSpace?: boolean,
+): ComputedDimension {
   const ds = resolveDimStyle(dim, doc);
+  const isPaper = inPaperSpace ?? isPaperSpaceDimension(dim, doc);
   const sc = dim.dimScale ?? ds.scale ?? 1;
   const extOff = ds.extOffset * sc;
   const extExt = ds.extExtend * sc;
@@ -2635,7 +2848,7 @@ export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument,
     const ext2Start = dist2 > extOff ? { x: dim.p2.x + dirExt2.x * extOff, y: dim.p2.y + dirExt2.y * extOff } : dim.p2;
     const ext2End = { x: dEnd.x + dirExt2.x * extExt, y: dEnd.y + dirExt2.y * extExt };
 
-    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds));
+    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, '', isPaper));
     const layout = straightDimensionLayout(dim, ds, sc, dStart, dEnd, textAngle, label);
 
     return {
@@ -2662,7 +2875,7 @@ export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument,
     const rim2 = polarPoint(dim.p1, r, ang + Math.PI);
     const val = dim.dimType === 'diameter' ? r * 2 : r;
     const prefix = dim.dimType === 'diameter' ? 'Ø' : 'R';
-    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, prefix));
+    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, prefix, isPaper));
     const dStart = dim.dimType === 'diameter' ? rim2 : dim.dimType === 'jogged' && dim.jogPoint ? dim.jogPoint : dim.p1;
     const dEnd = rim1;
     // The label sits above textPos. A downward leader must stop above the
@@ -2725,8 +2938,7 @@ export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument,
     const radius = Math.max(1e-3, rawR);
     const midA = startAngle + sweep * 0.5;
     const deg = sweep * RAD2DEG;
-    // Decimal degrees (Desk2D writes DIMAUNIT 0), so DIMDSEP applies as in AutoCAD.
-    const label = resolveDimLabel(dim.textOverride, `${withDimDecimalSeparator(deg.toFixed(Math.min(ds.precision, 2)), ds.decimalSeparator)}°`);
+    const label = resolveDimLabel(dim.textOverride, formatAngularMeasurement(deg, ds));
     const moved = movedArcDimensionText(dim, ds, sc, label, polarPoint(dim.p1, radius, midA), 0.7);
     return {
       value: deg,
@@ -2753,7 +2965,7 @@ export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument,
     const len = r * sweep;
     const dimR = Math.max(r + extOff, dist(dim.p1, dim.textPos));
     const midA = a1 + sweep * 0.5;
-    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(len, ds, '⌒'));
+    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(len, ds, '⌒', isPaper));
     const moved = movedArcDimensionText(dim, ds, sc, label, polarPoint(dim.p1, dimR, midA), 0.65);
     return {
       value: len,
@@ -2771,9 +2983,10 @@ export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument,
     };
   }
 
-  // Ordinate: distance from the dimension's own origin along its UCS axes (explicit `ordinateAxis` = DXF group 70 bit 64)
+  // Ordinate: distance from the dimension's own origin along its UCS axes (explicit `ordinateAxis` = DXF group 70 bit 64).
+  // Received DXF/DWG ordinates (`ordinatePlain`) show the bare value as in AutoCAD; new Desk2D ordinates keep `X=`/`Y=`.
   const { isY, value: val } = ordinateMeasurement(dim);
-  const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, isY ? 'Y=' : 'X='));
+  const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, dim.ordinatePlain ? '' : isY ? 'Y=' : 'X=', isPaper));
   return {
     value: val,
     label,

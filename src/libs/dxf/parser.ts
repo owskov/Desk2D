@@ -1200,8 +1200,8 @@ function extractDxfDimPostSuffix(raw: string): string {
   return trimmed;
 }
 
-/** Numeric DimStyle fields a DSTYLE entry can override (DIMDSEP is read on its own). */
-type NumericDimOverride = Exclude<keyof DimStyleOverrides, 'decimalSeparator'>;
+/** Numeric/boolean DimStyle fields a DSTYLE entry can override (DIMDSEP, DIMTOL/DIMLIM, DIMPOST/DIMAPOST are read on their own). */
+type NumericDimOverride = Exclude<keyof DimStyleOverrides, 'decimalSeparator' | 'toleranceMode' | 'dimPost' | 'altPost'>;
 
 /** DSTYLE dimvar code → DimStyle field Desk2D applies per dimension. */
 const DSTYLE_OVERRIDE_FIELDS: Record<number, NumericDimOverride> = {
@@ -1209,15 +1209,24 @@ const DSTYLE_OVERRIDE_FIELDS: Record<number, NumericDimOverride> = {
   41: 'arrowSize', // DIMASZ
   42: 'extOffset', // DIMEXO
   44: 'extExtend', // DIMEXE
-  271: 'precision', // DIMDEC
-  144: 'linearFactor', // DIMLFAC
   45: 'roundOff', // DIMRND
-  277: 'unitFormat', // DIMLUNIT
+  47: 'toleranceUpper', // DIMTP
+  48: 'toleranceLower', // DIMTM
   78: 'zeroSuppression', // DIMZIN
+  79: 'angularZeroSuppression', // DIMAZIN
+  143: 'altScale', // DIMALTF
+  144: 'linearFactor', // DIMLFAC
+  170: 'altUnits', // DIMALT
+  171: 'altPrecision', // DIMALTD
+  172: 'lineInside', // DIMTOFL
+  174: 'textInside', // DIMTIX
+  179: 'angularPrecision', // DIMADEC
+  271: 'precision', // DIMDEC
+  272: 'tolerancePrecision', // DIMTDEC
+  275: 'angularUnitFormat', // DIMAUNIT
+  277: 'unitFormat', // DIMLUNIT
   279: 'textMove', // DIMTMOVE
   289: 'fit', // DIMATFIT
-  174: 'textInside', // DIMTIX
-  172: 'lineInside', // DIMTOFL
 };
 
 /** DIMTMOVE, DIMATFIT, DIMTIX and DIMTOFL as Desk2D keeps them (maal-tekst-udenfor-01); undefined when not valid. */
@@ -1236,15 +1245,29 @@ function dstyleOverrideValue(field: NumericDimOverride, raw: string): DimStyleOv
   switch (field) {
     case 'textHeight':
     case 'arrowSize':
+    case 'altScale':
       return v > 0 ? v : undefined;
     case 'extOffset':
     case 'extExtend':
     case 'roundOff':
       return v >= 0 ? v : undefined;
+    case 'toleranceUpper':
+    case 'toleranceLower':
+      return v;
     case 'linearFactor':
       return Math.abs(v) > 1e-9 ? v : undefined;
+    case 'altUnits':
+      return v === 0 ? false : v === 1 ? true : undefined;
     case 'precision':
+    case 'tolerancePrecision':
+    case 'altPrecision':
       return Number.isInteger(v) && v >= 0 && v <= 8 ? v : undefined;
+    case 'angularPrecision':
+      return Number.isInteger(v) && v >= -1 && v <= 8 ? v : undefined;
+    case 'angularUnitFormat':
+      return v === 0 || v === 1 || v === 2 || v === 3 ? v : undefined;
+    case 'angularZeroSuppression':
+      return Number.isInteger(v) && v >= 0 && v <= 3 ? v : undefined;
     case 'unitFormat':
       return Number.isInteger(v) && v >= 1 && v <= 6 ? v : undefined;
     case 'zeroSuppression':
@@ -1267,6 +1290,8 @@ export function parseDxfDimensionDstyle(pairs: readonly DxfPair[]): Pick<Dimensi
   }
   if (start < 0) return {};
   const out: Pick<DimensionEntity, 'dimScale' | 'styleOverrides' | 'dstyleUnmapped'> = {};
+  let dimTol: number | undefined;
+  let dimLim: number | undefined;
   let depth = 0;
   for (let i = start + 1; i < pairs.length; i++) {
     const p = pairs[i];
@@ -1287,6 +1312,20 @@ export function parseDxfDimensionDstyle(pairs: readonly DxfPair[]): Pick<Dimensi
       if (Number.isFinite(sc) && sc > 0 && out.dimScale === undefined) out.dimScale = sc;
       continue;
     }
+    if (dimvar === 71 || dimvar === 72) {
+      const flag = parseInt(next.value, 10);
+      if (flag === 0 || flag === 1) {
+        if (dimvar === 71) dimTol = flag;
+        else dimLim = flag;
+        continue;
+      }
+    }
+    if ((dimvar === 3 || dimvar === 4) && next.code === 1000) {
+      const decoded = decodeAutoCadText(next.value);
+      const norm = decoded.trim() === '.' ? '' : decoded;
+      (out.styleOverrides ??= {})[dimvar === 3 ? 'dimPost' : 'altPost'] = norm;
+      continue;
+    }
     const sep = dimvar === 278 ? dimDecimalSeparatorFromFile(next.value) : undefined;
     if (sep) {
       (out.styleOverrides ??= {}).decimalSeparator = sep; // DIMDSEP
@@ -1299,6 +1338,16 @@ export function parseDxfDimensionDstyle(pairs: readonly DxfPair[]): Pick<Dimensi
     } else if (next.code !== 1005) {
       (out.dstyleUnmapped ??= []).push([dimvar, next.code, next.value]);
     }
+  }
+  if (dimLim === 1) {
+    (out.styleOverrides ??= {}).toleranceMode = 'limits';
+  } else if (dimTol === 1) {
+    const up = out.styleOverrides?.toleranceUpper;
+    const lo = out.styleOverrides?.toleranceLower;
+    (out.styleOverrides ??= {}).toleranceMode =
+      up !== undefined && lo !== undefined && Math.abs(up - lo) >= 1e-9 ? 'deviation' : 'symmetrical';
+  } else if (dimTol === 0 || dimLim === 0) {
+    (out.styleOverrides ??= {}).toleranceMode = 'none';
   }
   return out;
 }
@@ -2439,12 +2488,14 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       }
       if (dimKind === 6) {
         // AutoCAD DXF kind 6 (Ordinate): bit 64 = X-type ordinate; 10 = origin (UCS origin when made),
-        // 13 = feature, 14 = leader endpoint, 51 = minus the angle of the UCS X axis (degrees)
+        // 13 = feature, 14 = leader endpoint, 51 = minus the angle of the UCS X axis (degrees).
+        // Desk2D-authored ordinates carry DESK2D ORD_PREFIX XDATA; received CAD files show plain values as AutoCAD does.
         const isXType = (rawFlags & 64) !== 0;
         const feat = { x: num(13), y: num(23) };
         const leaderEnd = hasCode(14) ? { x: num(14), y: num(24) } : { x: num(11, feat.x), y: num(21, feat.y) };
         const origin = { x: num(10, 0), y: num(20, 0) };
         const axisRot = normalizeAngle((-num(51, 0) * Math.PI) / 180);
+        const keepDesk2dPrefix = desk2dXdata(pairs)?.tag === 'ORD_PREFIX';
         return {
           ...base,
           ...dimExtra,
@@ -2456,6 +2507,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
           ordinateAxis: isXType ? 'x' : 'y',
           ...(origin.x !== 0 || origin.y !== 0 ? { ordinateOrigin: origin } : {}),
           ...(Number.isFinite(axisRot) && axisRot > 1e-12 && Math.PI * 2 - axisRot > 1e-12 ? { ordinateRotation: axisRot } : {}),
+          ...(!keepDesk2dPrefix ? { ordinatePlain: true } : {}),
           textOverride,
         };
       }
@@ -3867,6 +3919,21 @@ function* parseDxfCore(
           } else if (varName === '$DIMAPOST') {
             const suf = extractDxfDimPostSuffix(valStr);
             if (suf) headerDimPatch.altSuffix = suf;
+          } else if (varName === '$DIMTDEC') {
+            const v = parseInt(valStr, 10);
+            if (Number.isFinite(v) && v >= 0 && v <= 8) headerDimPatch.tolerancePrecision = v;
+          } else if (varName === '$DIMALTD') {
+            const v = parseInt(valStr, 10);
+            if (Number.isFinite(v) && v >= 0 && v <= 8) headerDimPatch.altPrecision = v;
+          } else if (varName === '$DIMAUNIT') {
+            const v = parseInt(valStr, 10);
+            if (v === 1 || v === 2 || v === 3) headerDimPatch.angularUnitFormat = v;
+          } else if (varName === '$DIMADEC') {
+            const v = parseInt(valStr, 10);
+            if (Number.isFinite(v) && v >= -1 && v <= 8) headerDimPatch.angularPrecision = v;
+          } else if (varName === '$DIMAZIN') {
+            const v = parseInt(valStr, 10);
+            if (Number.isFinite(v) && v >= 1 && v <= 3) headerDimPatch.angularZeroSuppression = v;
           } else if (varName === '$CUSTOMPROPERTYTAG') {
             if (valCode === 1 || valCode === 3) {
               const tag = decodeDxfSymbolName(valStr).trim().slice(0, 256);
@@ -3980,15 +4047,26 @@ function* parseDxfCore(
             let dsLim = 0;
             let dsTp: number | undefined;
             let dsTm: number | undefined;
+            let dsTdec: number | undefined;
+            let dsAltd: number | undefined;
+            let dsAdec: number | undefined;
             while (k < secPairs.length && secPairs[k].code !== 0) {
               const p = secPairs[k++];
               if (p.code === 2) dsName = decodeDxfSymbolName(p.value.trim());
               else if (p.code === 3) {
-                const suf = extractDxfDimPostSuffix(p.value);
-                if (suf) ds.unitSuffix = suf;
+                const rawPost = decodeAutoCadText(p.value);
+                const trimmedPost = rawPost.trim();
+                if (trimmedPost && trimmedPost !== '.') {
+                  if (/^<> \S/.test(rawPost)) ds.unitSuffix = rawPost.slice(3).trim();
+                  else ds.dimPost = rawPost;
+                }
               } else if (p.code === 4) {
-                const suf = extractDxfDimPostSuffix(p.value);
-                if (suf) ds.altSuffix = suf;
+                const rawAlt = decodeAutoCadText(p.value);
+                const trimmedAlt = rawAlt.trim();
+                if (trimmedAlt && trimmedAlt !== '.') {
+                  if (!rawAlt.includes('[]') && /^(?:<>)? \S/.test(rawAlt)) ds.altSuffix = extractDxfDimPostSuffix(p.value);
+                  else ds.altPost = rawAlt;
+                }
               } else if (p.code === 5) {
                 const blk = p.value.toUpperCase();
                 if (blk.includes('DOT')) ds.tickStyle = 'dot';
@@ -4024,6 +4102,9 @@ function* parseDxfCore(
               } else if (p.code === 78) {
                 const v = parseInt(p.value, 10);
                 if (Number.isFinite(v) && v >= 0) ds.zeroSuppression = v;
+              } else if (p.code === 79) {
+                const v = parseInt(p.value, 10);
+                if (Number.isFinite(v) && v >= 1 && v <= 3) ds.angularZeroSuppression = v;
               } else if (p.code === 140) {
                 const v = parseFloat(p.value);
                 if (v > 0) ds.textHeight = v;
@@ -4038,13 +4119,25 @@ function* parseDxfCore(
                 if (Number.isFinite(v) && Math.abs(v) > 1e-9) ds.linearFactor = v;
               } else if (p.code === 170) {
                 ds.altUnits = parseInt(p.value, 10) === 1;
+              } else if (p.code === 171) {
+                const v = parseInt(p.value, 10);
+                if (Number.isFinite(v) && v >= 0 && v <= 8) dsAltd = v;
               } else if (p.code === 172 || p.code === 174 || p.code === 279 || p.code === 289) {
                 const field = ({ 172: 'lineInside', 174: 'textInside', 279: 'textMove', 289: 'fit' } as const)[p.code];
                 const v = dimFitStyleValue(field, p.value.trim());
                 if (v !== undefined) (ds as unknown as Record<string, unknown>)[field] = v;
+              } else if (p.code === 179) {
+                const v = parseInt(p.value, 10);
+                if (Number.isFinite(v) && v >= -1 && v <= 8) dsAdec = v;
               } else if (p.code === 271) {
                 const v = parseInt(p.value, 10);
                 if (Number.isFinite(v) && v >= 0 && v <= 8) ds.precision = v;
+              } else if (p.code === 272) {
+                const v = parseInt(p.value, 10);
+                if (Number.isFinite(v) && v >= 0 && v <= 8) dsTdec = v;
+              } else if (p.code === 275) {
+                const v = parseInt(p.value, 10);
+                if (v === 1 || v === 2 || v === 3) ds.angularUnitFormat = v;
               } else if (p.code === 277) {
                 const v = parseInt(p.value, 10);
                 if (Number.isFinite(v) && v >= 1 && v <= 6) ds.unitFormat = v;
@@ -4064,6 +4157,9 @@ function* parseDxfCore(
               }
               if (dsTp !== undefined) ds.toleranceUpper = dsTp;
               if (dsTm !== undefined) ds.toleranceLower = dsTm;
+              if (dsTdec !== undefined && dsTdec !== ds.precision) ds.tolerancePrecision = dsTdec;
+              if (dsAltd !== undefined && dsAltd !== ds.precision) ds.altPrecision = dsAltd;
+              if (dsAdec !== undefined && dsAdec !== -1 && dsAdec !== Math.min(ds.precision, 2)) ds.angularPrecision = dsAdec;
               putTableRecord(dimStylesMap, ds);
             }
           } else if (secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'STYLE') {

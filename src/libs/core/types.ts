@@ -149,10 +149,24 @@ export interface DimStyle {
   altUnits?: boolean;
   altScale?: number;
   altSuffix?: string;
+  /** Explicit decimal places for alternate units ($DIMALTD / DXF 171: 0..8). */
+  altPrecision?: number;
+  /** Raw AutoCAD DIMAPOST template (DXF 4, e.g. `" in"`, `"approx [] in"`, or `""` to clear a style's suffix). */
+  altPost?: string;
+  /** Raw AutoCAD DIMPOST prefix/suffix template (DXF 3, e.g. `"CA. <> mm"`, `"mm"`, or `""` to clear a style's suffix). */
+  dimPost?: string;
   /** Optional plus/minus tolerance display */
   toleranceMode?: 'none' | 'symmetrical' | 'deviation' | 'limits';
   toleranceUpper?: number;
   toleranceLower?: number;
+  /** Explicit decimal places for tolerance/limit values ($DIMTDEC / DXF 272: 0..8). */
+  tolerancePrecision?: number;
+  /** Angular unit format ($DIMAUNIT / DXF 275: 0=decimal deg, 1=DMS, 2=gradians, 3=radians). */
+  angularUnitFormat?: 0 | 1 | 2 | 3;
+  /** Angular precision ($DIMADEC / DXF 179: -1=follow DIMDEC, 0..8). */
+  angularPrecision?: number;
+  /** Angular zero suppression bitmask ($DIMAZIN / DXF 79: 1=leading, 2=trailing). */
+  angularZeroSuppression?: number;
   /**
    * Spacing between stacked baseline dimensions ($DIMDLI / DIMSTYLE group 43), before DIMSCALE. Missing in older
    * drawings: DIMBASELINE then uses a spacing at which text and arrows clear the next dimension.
@@ -189,7 +203,7 @@ export interface DimStyle {
   lineInside?: boolean;
 }
 
-/** DimStyle fields a single dimension may override (DIMTXT, DIMASZ, DIMEXO, DIMEXE, DIMDEC, DIMLFAC, DIMRND, DIMLUNIT, DIMZIN, DIMDSEP). */
+/** DimStyle fields a single dimension may override (`ACAD`/`DSTYLE` XDATA). */
 export type DimStyleOverrides = Partial<
   Pick<
     DimStyle,
@@ -207,6 +221,18 @@ export type DimStyleOverrides = Partial<
     | 'textInside'
     | 'lineInside'
     | 'decimalSeparator'
+    | 'toleranceMode'
+    | 'toleranceUpper'
+    | 'toleranceLower'
+    | 'tolerancePrecision'
+    | 'altUnits'
+    | 'altScale'
+    | 'altPrecision'
+    | 'altPost'
+    | 'dimPost'
+    | 'angularUnitFormat'
+    | 'angularPrecision'
+    | 'angularZeroSuppression'
   >
 >;
 
@@ -770,6 +796,11 @@ export interface DimensionEntity extends BaseEntity {
   ordinateOrigin?: Point2D;
   /** Ordinate axes: angle of the UCS X axis in radians CCW when the dimension was made (= minus DXF group 51). Missing = 0. */
   ordinateRotation?: number;
+  /**
+   * True for ordinate dimensions opened from an external CAD file (DXF/DWG), displayed without Desk2D's `X=`/`Y=`
+   * prefix so received files look as authored. New Desk2D ordinates leave this unset and keep `X=`/`Y=`.
+   */
+  ordinatePlain?: boolean;
   textOverride?: string;
   dimScale?: number;
   /** Per-dimension style overrides (AutoCAD `ACAD`/`DSTYLE` XDATA) applied on top of the named style. */
