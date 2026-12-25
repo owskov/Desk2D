@@ -107,7 +107,7 @@ import {
   isEntityLocked,
   isEntityVisible,
   joinEntitiesForCommand,
-  lengthenEntity,
+  lengthenEntityDetailed,
   LineEntity,
   makeBaseProps,
   maxFiniteTangentError,
@@ -2182,7 +2182,7 @@ function startCommandInner(
           step: 0,
           mode: 'delta',
           numbers: [defDelta],
-          prompt: `LENGTHEN Mode=Delta (+${defDelta}). Click line/arc near end or [Delta/Percent/Total]:`,
+          prompt: `LENGTHEN Mode=Delta (+${defDelta}). Click open line, arc, polyline, or spline near end or [Delta/Percent/Total]:`,
           options: [
             { label: 'Delta', keyword: 'DE' },
             { label: 'Percent', keyword: 'P' },
@@ -6019,8 +6019,18 @@ function handleCommandPointInner(
       }
       const mode = (state.mode as 'delta' | 'percent' | 'total') ?? 'delta';
       const val = state.numbers?.[0] ?? 25;
-      const updated = lengthenEntity(hit, mode, val, worldPt);
-      if (!updated) return { nextState: state, logs: ['LENGTHEN: Click a Line or Arc.'] };
+      const { entity: updated, reason } = lengthenEntityDetailed(hit, mode, val, worldPt);
+      if (!updated) {
+        const msg =
+          reason === 'closed'
+            ? 'LENGTHEN: Closed objects cannot be lengthened — use BREAK first to open it.'
+            : reason === 'too_short'
+              ? 'LENGTHEN: New length must be greater than zero.'
+              : reason === 'arc_full'
+                ? 'LENGTHEN: Arc cannot be lengthened to a full circle.'
+                : 'LENGTHEN: Click an open line, arc, polyline, or spline.';
+        return { nextState: state, logs: [msg] };
+      }
       const resolvePairFast = (a: CadEntity, b: CadEntity, includeCenter: boolean): [number, number] =>
         resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, includeCenter);
       const applyLengthen = (d: CadDocument): CadDocument => {
@@ -6033,10 +6043,14 @@ function handleCommandPointInner(
         ) {
           prunedDoc = pruneInvalidatedCurveEndpointConstraints(prunedDoc, beforeHit, updated, resolvePairFast);
         }
-        return {
+        let nextDoc: CadDocument = {
           ...prunedDoc,
           entities: prunedDoc.entities.map((e) => (e.id === hit.id ? updated : e)),
         };
+        if (beforeHit?.type === 'polyline' && updated.type === 'polyline') {
+          nextDoc = remapPolylineConstraintsByGeometryMatch(nextDoc, beforeHit, updated, resolvePairFast);
+        }
+        return nextDoc;
       };
       const previewLengthenDoc = applyLengthen(doc);
       if (curveEditPreflightFails(doc, previewLengthenDoc, [hit.id])) {
@@ -7961,7 +7975,7 @@ function handleCommandInputInner(
           ...state,
           mode: m,
           numbers: [parsed.value],
-          prompt: `LENGTHEN Mode=${m} (${parsed.value}). Click line or arc near end to lengthen:`,
+          prompt: `LENGTHEN Mode=${m} (${parsed.value}). Click open line, arc, polyline, or spline near end to lengthen:`,
           options: [{ label: 'Delta', keyword: 'DE' }, { label: 'Percent', keyword: 'P' }, { label: 'Total', keyword: 'T' }],
         },
       };
