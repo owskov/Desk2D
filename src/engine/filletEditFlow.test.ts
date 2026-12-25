@@ -144,7 +144,7 @@ describe('bank-f-049 #2: the Polyline option keeps FILLET running', () => {
     expect(res.nextState?.name).toBe('FILLET');
     expect(res.nextState?.step).toBe(0);
     expect(res.nextState?.mode).toBeUndefined();
-    expect(res.nextState?.prompt).toBe('FILLET (R=10) Pick first line/arc/circle [Radius/Polyline/R=0]:');
+    expect(res.nextState?.prompt).toBe('FILLET (R=10) First line/arc/circle [Radius/Polyline/R=0]:');
   });
 
   it('keeps the tool after a refusal too, and R=0 still makes rounded corners sharp', () => {

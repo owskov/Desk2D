@@ -27,7 +27,7 @@ describe('bank-f-049 #5: Esc after the first pick only undoes that pick', () => 
     expect(back.name).toBe('FILLET');
     expect(back.step).toBe(0);
     expect(back.entityIds).toEqual([]);
-    expect(back.prompt).toBe('FILLET (R=12) Pick first line/arc/circle [Radius/Polyline/R=0]:');
+    expect(back.prompt).toBe('FILLET (R=12) First line/arc/circle [Radius/Polyline/R=0]:');
     expect(back.notice).toBe('FILLET: First pick cleared. Press Esc again to leave FILLET.');
     expect(escapeFirstPick(back, doc)).toBeNull(); // the second Esc leaves the tool
   });
