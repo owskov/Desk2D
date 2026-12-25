@@ -87,7 +87,7 @@ import {
   ARC_LENGTH_SYMBOL,
   ARC_SYMBOL_ADVANCE_EM,
   ARC_SYMBOL_ASCENT_EM,
-  ARC_SYMBOL_CURVE_EM,
+  ARC_SYMBOL_ARC_EM,
   ARC_SYMBOL_STROKE_EM,
   splitArcSymbolRuns,
   mtextLinePitch,
@@ -2330,13 +2330,13 @@ function fillTextWithArcSymbol(
     ({ run, advance: run.kind === 'arcSymbol' ? ARC_SYMBOL_ADVANCE_EM * fontSize : ctx.measureText(run.text).width }));
   const total = runs.reduce((sum, r) => sum + r.advance, 0);
   let x = x0 - (align === 'center' ? total / 2 : align === 'right' ? total : 0);
-  const { start, control, end } = ARC_SYMBOL_CURVE_EM;
+  const { cx, cy, radius } = ARC_SYMBOL_ARC_EM;
   for (const { run, advance } of runs) {
     if (run.kind === 'text') ctx.fillText(run.text, x, y);
     else {
       ctx.beginPath();
-      ctx.moveTo(x + start.x * fontSize, y - start.y * fontSize);
-      ctx.quadraticCurveTo(x + control.x * fontSize, y - control.y * fontSize, x + end.x * fontSize, y - end.y * fontSize);
+      // Upper semicircle in y-down canvas coordinates: angle PI (left) clockwise through -PI/2 (top) to 0 (right).
+      ctx.arc(x + cx * fontSize, y - cy * fontSize, radius * fontSize, Math.PI, 0, false);
       ctx.strokeStyle = ctx.fillStyle;
       ctx.lineWidth = Math.max(1, ARC_SYMBOL_STROKE_EM * fontSize);
       ctx.lineCap = 'round';

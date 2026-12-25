@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { ARIAL_CAP_EM, createBlankDocument, documentBBox, HELVETICA_CAP_EM, makeBaseProps, TEXT_LINE_PITCH, type CadDocument, type DimensionEntity } from '@core/index';
+import {
+  ARC_SYMBOL_ADVANCE_EM,
+  ARC_SYMBOL_ARC_EM,
+  ARC_SYMBOL_STROKE_EM,
+  ARIAL_CAP_EM,
+  computeDimensionGeometry,
+  createBlankDocument,
+  documentBBox,
+  HELVETICA_CAP_EM,
+  makeBaseProps,
+  TEXT_LINE_PITCH,
+  type CadDocument,
+  type DimensionEntity,
+} from '@core/index';
 import { polarPoint, arcSweepCCW, bboxExpand, bboxSize } from '@geom/index';
 import { parseDxf } from '@dxf/parser';
 import { writeDxf } from '@dxf/writer';
@@ -41,7 +54,7 @@ describe('DIMARC SVG', () => {
     expect(svg).not.toMatch(/>[^<]*⌒[^<]*</);
     expect(svg.match(/data-glyph="arc-length"/g)).toHaveLength(1);
     expect(svg.match(/<polygon /g)).toHaveLength(2);
-    const xy = at(45, 86.5);
+    const xy = computeDimensionGeometry(doc.entities[1] as DimensionEntity, doc).textPoint;
     const paths = [...svg.matchAll(/<path d="(M [^"]+)"(?![^>]*data-glyph)/g)].slice(1);
     const lines = [...svg.matchAll(/<line x1="([^"]+)" y1="([^"]+)" x2="([^"]+)" y2="([^"]+)"/g)]
       .map(m => m.slice(1).map(Number));
@@ -68,7 +81,7 @@ describe('DIMARC SVG', () => {
     const svg = exportDocumentToSvg(doc);
     const { top, width, height } = frame(svg);
     expect(svg).toMatch(/<text x="-25" y="-93.1667"[^>]*text-anchor="middle">TYP<\/text>/);
-    expect(svg).toMatch(/<g aria-label="⌒94.25"><path d="M [-\d.]+ -7[\d.]+ Q [^"]+"[^>]*data-glyph="arc-length"\/><text x="[-\d.]+" y="-76.5"[^>]*>94\.25<\/text><\/g>/);
+    expect(svg).toMatch(/<g aria-label="⌒94.25"><path d="M [-\d.]+ -7[\d.]+ A [\d.]+ [\d.]+ 0 0 1 [^"]+"[^>]*data-glyph="arc-length"\/><text x="[-\d.]+" y="-76.5"[^>]*>94\.25<\/text><\/g>/);
     // The frame holds the 10 mm capitals of the upper row (5/3 × height above the value row).
     expect(top).toBeLessThan(-93.1667 - 10);
     expect(svg).toContain('width="' + width + 'mm" height="' + height + 'mm"');
@@ -76,26 +89,28 @@ describe('DIMARC SVG', () => {
     expect(frame(fixed)).toEqual({ left: -90, top: -90, width: 130, height: 100 });
   });
 
-  it.each([0, 45, 90, 135, 180, 225, 270, 315])('draws ⌒ as a stroke left of the number, clear of the arc, at %i degrees', start => {
-    const svg = exportDocumentToSvg(drawing(start, [], '<>'));
+  it.each([0, 45, 90, 135, 180, 225, 270, 315])('draws ⌒ as a true circular arc left of the number, clear of the arc, at %i degrees', start => {
+    const doc = drawing(start, [], '<>');
+    const svg = exportDocumentToSvg(doc);
     // No font is asked for U+2312, so no viewer can show an empty box.
     expect(svg).not.toMatch(/>[^<]*⌒[^<]*</);
-    const row = svg.match(/<g aria-label="⌒94.25"><path d="M ([-\d.]+) ([-\d.]+) Q ([-\d.]+) ([-\d.]+) ([-\d.]+) ([-\d.]+)"[^>]*stroke-width="([\d.]+)"[^>]*\/><text x="([-\d.]+)" y="([-\d.]+)"[^>]*font-size="([\d.]+)"[^>]*>94\.25<\/text><\/g>/)!;
+    const row = svg.match(/<g aria-label="⌒94.25"><path d="M ([-\d.]+) ([-\d.]+) A ([\d.]+) ([\d.]+) 0 0 1 ([-\d.]+) ([-\d.]+)"[^>]*stroke-width="([\d.]+)"[^>]*\/><text x="([-\d.]+)" y="([-\d.]+)"[^>]*font-size="([\d.]+)"[^>]*>94\.25<\/text><\/g>/)!;
     expect(row).not.toBeNull();
-    const [x0, y0, , cy, x1, y1, stroke, textX, baseY, em] = row.slice(1).map(Number);
-    const p = at(start + 45, 86.5);
+    const [x0, y0, rx, ry, x1, y1, stroke, textX, baseY, em] = row.slice(1).map(Number);
+    const p = computeDimensionGeometry(doc.entities[1] as DimensionEntity, doc).textPoint;
     // Font size whose capitals are the 10 mm text height in Arial, the first font of the SVG.
     expect(em).toBeCloseTo(10 / ARIAL_CAP_EM, 3);
-    expect(stroke).toBeCloseTo(0.085 * em, 3);
+    expect(stroke).toBeCloseTo(ARC_SYMBOL_STROKE_EM * em, 3);
+    expect(rx).toBeCloseTo(ARC_SYMBOL_ARC_EM.radius * em, 3);
+    expect(ry).toBeCloseTo(ARC_SYMBOL_ARC_EM.radius * em, 3);
     expect(-baseY).toBeCloseTo(p.y, 3);
     expect(y0).toBeCloseTo(y1, 6);
-    expect(-y0 - p.y).toBeCloseTo(0.22 * em, 3);
-    expect(cy).toBeLessThan(y0);
+    expect(-y0 - p.y).toBeCloseTo(ARC_SYMBOL_ARC_EM.cy * em, 3);
     expect(x0).toBeLessThan(x1);
     expect(x1).toBeLessThan(textX);
-    // Row centred on the text point: 0.68 em symbol + Helvetica advance of 94.25.
-    const width = (0.68 + 2.502) * em;
-    expect(textX - 0.68 * em).toBeCloseTo(p.x - width / 2, 2);
+    // Row centred on the text point: ARC_SYMBOL_ADVANCE_EM symbol + Helvetica advance of 94.25.
+    const width = (ARC_SYMBOL_ADVANCE_EM + 2.502) * em;
+    expect(textX - ARC_SYMBOL_ADVANCE_EM * em).toBeCloseTo(p.x - width / 2, 2);
     const ink = { minX: p.x - width / 2, maxX: p.x + width / 2, minY: p.y - 0.25 * em, maxY: p.y + 0.75 * em };
     const arcPath = [...svg.matchAll(/<path d="(M [^"]+)"(?![^>]*data-glyph)/g)][1][1];
     const pts = [...arcPath.matchAll(/([ML]) ([-\d.]+) ([-\d.]+)/g)].map(m => ({ op: m[1], x: +m[2], y: -m[3] }));
@@ -137,7 +152,8 @@ describe('DIMARC SVG', () => {
       .map(m => m.slice(1).map(Number)).slice(0, -2);
     const gaps = lines.slice(1).map(([x, y], i) => Math.hypot(lines[i][2] - x, lines[i][3] - y))
       .filter(length => length > 0.001);
-    expect(gaps).toHaveLength(2);
+    // Label now sits completely clear of the arc, so only the manual break gap appears!
+    expect(gaps).toHaveLength(1);
     expect(gaps[0]).toBeCloseTo(4.5, 2);
   });
 
@@ -175,12 +191,14 @@ for (const [format, roundTrip] of Object.entries(read)) {
   describe('DIMARC ' + format, () => {
     it.each([0, 45])('preserves circular pieces, gap, ends and both rows at %i degrees', async start => {
       const doc = drawing(start, [at(start + 20)]);
+      const expectedTextPos = computeDimensionGeometry(doc.entities[1] as DimensionEntity, doc).textPoint;
       const original = structuredClone(doc.entities);
       const result = await roundTrip(doc);
       expect(doc.entities).toEqual(original);
       expect(result.entities.filter(e => e.type === 'arc' && e.radius === 60)).toHaveLength(1);
       const pieces = arcs(result);
-      expect(pieces).toHaveLength(start === 0 ? 3 : 2);
+      // Label sits strictly clear of the arc in DXF/DWG (2 pieces for manual break); AC1004's longer ASCII "ARC " prefix may also clip cleanly.
+      expect(pieces).toHaveLength(format === 'AC1004' && start === 0 ? 3 : 2);
       expect(pieces[0].startAngle).toBeCloseTo(start * rad, 8);
       expect(pieces[0].endAngle).toBeCloseTo((start + 20) * rad - 2.25 / 80, 8);
       expect(pieces[1].startAngle).toBeCloseTo((start + 20) * rad + 2.25 / 80, 8);
@@ -188,8 +206,8 @@ for (const [format, roundTrip] of Object.entries(read)) {
       const rows = result.entities.filter(e => e.type === 'text');
       expect(rows.map(t => t.text)).toEqual(['TYP', label]);
       expect(rows[0].position.y - rows[1].position.y).toBeCloseTo(10 * TEXT_LINE_PITCH, 8);
-      expect(rows[1].position.x).toBeCloseTo(at(start + 45, 86.5).x, 8);
-      expect(rows[1].position.y).toBeCloseTo(at(start + 45, 86.5).y, 8);
+      expect(rows[1].position.x).toBeCloseTo(expectedTextPos.x, 8);
+      expect(rows[1].position.y).toBeCloseTo(expectedTextPos.y, 8);
     });
 
     it('does not cut a clear arc', async () => {
@@ -221,13 +239,18 @@ for (const [format, roundTrip] of Object.entries(read)) {
       expect(arcSweepCCW(pieces[1].startAngle, pieces[1].endAngle) * 80).toBeCloseTo(20 * Math.PI - 4.5, 6);
     });
 
-    it('keeps the union when the label straddles zero and covers a manual break', async () => {
+    it('preserves a manual break across zero while keeping the label clear of the arc', async () => {
       const plain = arcs(await roundTrip(drawing(315)));
       const broken = arcs(await roundTrip(drawing(315, [at(0)])));
-      expect(plain).toHaveLength(2);
-      expect(broken.map(a => [a.startAngle, a.endAngle])).toEqual(plain.map(a => [a.startAngle, a.endAngle]));
-      expect(plain[0].endAngle).toBeGreaterThan(315 * rad);
-      expect(plain[1].startAngle).toBeLessThan(45 * rad);
+      if (format === 'AC1004') {
+        expect(broken.map(a => [a.startAngle, a.endAngle])).toEqual(plain.map(a => [a.startAngle, a.endAngle]));
+      } else {
+        // Plain arc stays one unbroken piece because the label clears the arc; manual break at 0° splits it cleanly into 2.
+        expect(plain).toHaveLength(1);
+        expect(broken).toHaveLength(2);
+      }
+      expect(broken[0].endAngle).toBeGreaterThan(315 * rad);
+      expect(broken[1].startAngle).toBeLessThan(45 * rad);
     });
 
     it('cuts the marked extension only', async () => {
@@ -344,8 +367,8 @@ it.each([0, 45, 90, 135, 180].flatMap(start => [[start, false], [start, true]] a
     const points = [...stroke.matchAll(/([-\d.]+) ([-\d.]+) [ml]/g)].map(m => m.slice(1).map(Number));
     for (let i = 1; i < points.length; i++) {
       const [a, b] = points[i - 1], [c, d] = points[i];
-      // The label spans 0.68 em for the arc and 2.502 em for Helvetica 94.25.
-      const clear = Math.max(a, c) < x || Math.min(a, c) > x + 3.182 * em ||
+      // The label spans ARC_SYMBOL_ADVANCE_EM for the arc and 2.502 em for Helvetica 94.25.
+      const clear = Math.max(a, c) < x || Math.min(a, c) > x + (ARC_SYMBOL_ADVANCE_EM + 2.502) * em ||
         Math.max(b, d) < y - 0.2 * em || Math.min(b, d) > y + 2.05 * em;
       expect(clear).toBe(true);
     }

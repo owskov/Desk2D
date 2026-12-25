@@ -65,7 +65,7 @@ import {
   wrapDimLabel,
   ARC_LENGTH_SYMBOL,
   ARC_SYMBOL_ADVANCE_EM,
-  ARC_SYMBOL_CURVE_EM,
+  ARC_SYMBOL_ARC_EM,
   ARC_SYMBOL_STROKE_EM,
   splitArcSymbolRuns,
 } from '@core/index';
@@ -260,13 +260,17 @@ function svgTextWithArcSymbol(
     ({ run, advance: (run.kind === 'arcSymbol' ? ARC_SYMBOL_ADVANCE_EM : helveticaAdvanceEm(run.text)) * em }));
   const total = runs.reduce((sum, r) => sum + r.advance, 0);
   let cursor = x - (align === 'center' ? total / 2 : align === 'right' ? total : 0);
-  const { start, control, end } = ARC_SYMBOL_CURVE_EM;
+  const { cx, cy, radius } = ARC_SYMBOL_ARC_EM;
   const parts: string[] = [];
   for (const { run, advance } of runs) {
     if (run.kind === 'text') {
       parts.push(`<text x="${fmt(cursor)}" y="${fmt(ySvg)}" fill="${color}" ${fontAttrs} font-size="${fmt(em)}">${escXml(run.text)}</text>`);
     } else {
-      const d = `M ${fmt(cursor + start.x * em)} ${fmt(ySvg - start.y * em)} Q ${fmt(cursor + control.x * em)} ${fmt(ySvg - control.y * em)} ${fmt(cursor + end.x * em)} ${fmt(ySvg - end.y * em)}`;
+      const r = radius * em;
+      const x0 = cursor + (cx - radius) * em;
+      const x1 = cursor + (cx + radius) * em;
+      const yBase = ySvg - cy * em;
+      const d = `M ${fmt(x0)} ${fmt(yBase)} A ${fmt(r)} ${fmt(r)} 0 0 1 ${fmt(x1)} ${fmt(yBase)}`;
       parts.push(`<path d="${d}" stroke="${color}" stroke-width="${fmt(ARC_SYMBOL_STROKE_EM * em)}" fill="none" stroke-linecap="round" data-glyph="arc-length"/>`);
     }
     cursor += advance;

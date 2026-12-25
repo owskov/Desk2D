@@ -2814,6 +2814,19 @@ export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument,
     const dimR = Math.max(r + extOff, dist(dim.p1, dim.textPos));
     const midA = a1 + sweep * 0.5;
     const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(len, ds, '⌒'));
+    const th = ds.textHeight * sc;
+    const wrapW = ds.multilineWrapWidth && ds.multilineWrapWidth > 0 ? ds.multilineWrapWidth * sc : undefined;
+    const rows = wrapDimLabel(label, wrapW, th);
+    const halfW = Math.max(th * 0.5, ...rows.map((row) => estimateTextWidth(row, th) * 0.5));
+    const asc = (Math.max(1, rows.length) - 1) * th * TEXT_LINE_PITCH + th * TEXT_ASCENT;
+    const desc = th * TEXT_DESCENT;
+    const pad = th * 0.35;
+    // Convex support offset of the horizontal label box along outward radial unit vector at midA:
+    // equals 0.65 * th on top arcs (midA = 90°) and pushes side/bottom labels strictly clear of dimR.
+    const radialOffset = Math.max(
+      th * 0.65,
+      halfW * 1.15 * Math.abs(Math.cos(midA)) + (Math.sin(midA) >= 0 ? desc : asc) * Math.abs(Math.sin(midA)) + pad,
+    );
     return {
       value: len,
       label,
@@ -2823,7 +2836,7 @@ export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument,
       ext1End: polarPoint(dim.p1, dimR + extExt, a1),
       ext2Start: dim.p3,
       ext2End: polarPoint(dim.p1, dimR + extExt, a2),
-      textPoint: polarPoint(dim.p1, dimR + ds.textHeight * sc * 0.65, midA),
+      textPoint: polarPoint(dim.p1, dimR + radialOffset, midA),
       textAngle: 0,
       arc: { center: dim.p1, radius: dimR, startAngle: a1, endAngle: a2 },
     };
