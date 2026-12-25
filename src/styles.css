@@ -11936,7 +11936,9 @@ div.ribbon-smart-wide {
   bottom: 12px;
   transform: translateX(-50%);
   z-index: 22;
-  max-width: min(760px, calc(100% - 28px));
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(760px, calc(100% - 24px));
   background: var(--bg-panel);
   color: var(--text-main);
   border: 1px solid var(--border);
@@ -11946,6 +11948,7 @@ div.ribbon-smart-wide {
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
   pointer-events: auto;
   font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
 .command-outcome-bar.tone-success {
@@ -11996,6 +11999,7 @@ div.ribbon-smart-wide {
 .command-outcome-summary {
   flex: 1 1 180px;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .command-outcome-actions {
@@ -12004,11 +12008,15 @@ div.ribbon-smart-wide {
   align-items: center;
   gap: 5px;
   margin-left: auto;
+  max-width: 100%;
 }
 
 .command-outcome-actions .outcome-btn {
-  flex: 0 0 auto;
-  white-space: nowrap;
+  flex: 0 1 auto;
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.25;
 }
 
 .command-outcome-stale-undo {

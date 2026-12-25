@@ -31,12 +31,16 @@ function fitPart(plan: AutoDimensionResult, preview: boolean): CommandActionResu
     { x: box.maxX, y: box.maxY + (preview ? height * 0.18 : 0) }], onlyIfClipped: !tinyText };
 }
 
-function pickPart(ids: readonly string[] = [], note?: string): CommandActionResult {
+export function startSmartDimPick(ids: readonly string[] = [], note?: string): CommandActionResult {
   const pick = createVerbFirstPickState('SMARTDIM', 'one part including its holes', note, ids);
   if (pick.nextState) pick.nextState.prompt = note
     ? note + ' Choose Done after selecting.'
     : 'Click objects or draw a box around the outline and holes, then choose Done.';
   return pick;
+}
+
+function pickPart(ids: readonly string[] = [], note?: string): CommandActionResult {
+  return startSmartDimPick(ids, note);
 }
 
 function counts(plan: AutoDimensionResult, separator: string) {
@@ -91,9 +95,52 @@ export function startSmartDim(doc: CadDocument, ids: ReadonlySet<string>, strate
     if (plan.canReselect) {
       return pickPart([...ids], message);
     }
-    const tip = plan.skippedDuplicates ? (plan.warnings.length ? ' Nothing added.' : '') +
-      ' To change method, undo Smart Dimension first (Ctrl+Z if it was your last edit).' : '';
-    return { nextState: null, logs: [`Smart Dimension: ${message}${tip}`] };
+    if (doc.activeSpace !== 'model') {
+      return {
+        nextState: null,
+        logs: [`Smart Dimension: ${message}`],
+        outcome: {
+          cmd: 'SMARTDIM',
+          summary: message,
+          tone: 'info',
+          zero: true,
+          persistent: true,
+          smartDimAction: 'switchToModel',
+        },
+      };
+    }
+    if (plan.skippedDuplicates > 0) {
+      const tip = (plan.warnings.length ? ' Nothing added.' : '') +
+        ' To change method, undo Smart Dimension first (Ctrl+Z if it was your last edit).';
+      return {
+        nextState: null,
+        executed: true,
+        logs: [`Smart Dimension: ${message}${tip}`],
+        outcome: {
+          cmd: 'SMARTDIM',
+          summary: plan.warnings.length > 0 ? message : 'All dimensions for this part are already in place.',
+          tone: 'info',
+          scope: selection ? 'selection' : 'drawing',
+          zero: true,
+          persistent: true,
+          smartDimAction: 'alreadyDimensioned',
+        },
+      };
+    }
+    const hasVisibleGeom = doc.entities.some((e) => e.visible !== false);
+    return {
+      nextState: null,
+      logs: [`Smart Dimension: ${message}`],
+      outcome: {
+        cmd: 'SMARTDIM',
+        summary: message,
+        tone: 'info',
+        scope: selection ? 'selection' : 'drawing',
+        zero: true,
+        persistent: true,
+        ...(hasVisibleGeom ? { smartDimAction: 'pickPart' as const } : {}),
+      },
+    };
   }
   const ghost = plan.doc.entities.slice(-count);
   const scope = selection ? `${selection.size} selected` : 'all visible';
@@ -132,7 +179,25 @@ export function smartDimInput(state: ActiveCommandState, input: string, doc: Cad
   const {plan:result,baseCount} = editorPlan(doc,ids,state.mode as PartStrategy);
   if (baseCount !== state.previewBaseCount) return startSmartDim(doc,ids,state.mode as PartStrategy);
   const count = result.added + (result.centerLinesAdded ?? 0);
-  if (!count) return { nextState: null, logs: result.notes };
+  if (!count) {
+    const message = result.notes.join(' ');
+    return {
+      nextState: null,
+      ...(result.skippedDuplicates > 0 ? { executed: true } : {}),
+      logs: result.notes,
+      outcome: {
+        cmd: 'SMARTDIM',
+        summary: result.skippedDuplicates > 0 && result.warnings.length === 0
+          ? 'All dimensions for this part are already in place.'
+          : message,
+        tone: 'info',
+        scope: ids.size ? 'selection' : 'drawing',
+        zero: true,
+        persistent: true,
+        smartDimAction: result.skippedDuplicates > 0 ? 'alreadyDimensioned' : 'pickPart',
+      },
+    };
+  }
   if (result.partialSelection && result.partBounds && result.addedHoleCounts && ids.size) {
     partialSets.set(result.doc.entities,{
       selection:ids,baseCount:result.doc.entities.length-count,holes:holeCount(result),
@@ -141,7 +206,7 @@ export function smartDimInput(state: ActiveCommandState, input: string, doc: Cad
     });
   }
   return {
-    nextState: null, executed: true, pushUndo: true, zoomAction: fitPart(result, false),
+    nextState: null, executed: true, pushUndo: true, undoLabel: 'Smart Dimension', zoomAction: fitPart(result, false),
     selection: new Set(),
     docPatch: d => ({ ...d, entities: result.doc.entities, layers: result.doc.layers, dimStyle: result.doc.dimStyle,
       dimStyles: result.doc.dimStyles }),
