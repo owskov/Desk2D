@@ -2302,15 +2302,29 @@ export function remapPolylineConstraintsAfterTopologyChange(
  * that has a UNIQUE match `j` in `targetVerts` within `tol` in guaranteed O((V1 + V2) log V2) worst-case time
  * (immune to same-X bands, microscopic clusters, and collinear adversarial distributions!).
  */
+let lastVertexMatchWorkSteps = 0;
+
+/** Reset/read deterministic KD-tree build + query work count for `findUniqueVertexMatchMap`. */
+export function resetVertexMatchWorkSteps(): void {
+  lastVertexMatchWorkSteps = 0;
+}
+
+export function getLastVertexMatchWorkSteps(): number {
+  return lastVertexMatchWorkSteps;
+}
+
 export function findUniqueVertexMatchMap(
   sourceVerts: readonly Point2D[],
   targetVerts: readonly Point2D[],
   tol = 1e-6,
 ): Map<number, number> {
+  let workSteps = 0;
   const vertexMap = new Map<number, number>();
   const newN = targetVerts.length;
   const oldN = sourceVerts.length;
-  if (oldN === 0 || newN === 0) return vertexMap;
+  if (oldN === 0 || newN === 0) {
+    return vertexMap;
+  }
 
   const px = new Float64Array(newN);
   const py = new Float64Array(newN);
@@ -2364,6 +2378,7 @@ export function findUniqueVertexMatchMap(
     let minY = Infinity;
     let maxY = -Infinity;
     for (let k = lo; k < hi; k++) {
+      workSteps++;
       const idx = order[k];
       const x = px[idx];
       const y = py[idx];
@@ -2403,6 +2418,7 @@ export function findUniqueVertexMatchMap(
     let sp = 0;
     stack[sp++] = root;
     while (sp > 0 && !ambiguous) {
+      workSteps++;
       const u = stack[--sp];
       // Exact squared Euclidean distance from (vx, vy) to node AABB (prunes diagonal non-matching clusters in O(1)!)
       const dxBox = vx < nodeMinX[u] ? nodeMinX[u] - vx : vx > nodeMaxX[u] ? vx - nodeMaxX[u] : 0;
@@ -2414,6 +2430,7 @@ export function findUniqueVertexMatchMap(
       if (l === -1) {
         const end = nodeEnd[u];
         for (let k = nodeStart[u]; k < end; k++) {
+          workSteps++;
           const j = order[k];
           const dx = vx - px[j];
           const dy = vy - py[j];
@@ -2432,6 +2449,7 @@ export function findUniqueVertexMatchMap(
     }
     if (match !== -1 && !ambiguous) vertexMap.set(i, match);
   }
+  lastVertexMatchWorkSteps += workSteps;
   return vertexMap;
 }
 
