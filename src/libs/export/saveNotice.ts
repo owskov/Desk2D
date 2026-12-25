@@ -557,7 +557,11 @@ function dwgLossParts(notices: readonly string[], lang: AppLanguage): string[] {
   ];
 }
 
-export function dwgLossQuestion(notices: readonly string[], lang: AppLanguage): {
+export function dwgLossQuestion(
+  notices: readonly string[],
+  lang: AppLanguage,
+  options?: { imageNoticeMode?: 'default' | 'etransmit' | 'etransmitUnembedded' },
+): {
   title: string; message: string; detail: string; saveDwg: string; alsoF2d: string; cancel: string;
 } | null {
   const losses = dwgLosses(notices);
@@ -569,7 +573,16 @@ export function dwgLossQuestion(notices: readonly string[], lang: AppLanguage): 
     sentences.push(say(losses.underlays.n === 1 ? 'pdfUnderlayLoss.dwgAsk.one' : 'pdfUnderlayLoss.dwgAsk.many', lang, losses.underlays));
   }
   // Pictures next (billede-i-dxf-01): the DWG leaves them out; DXF and eTransmit keep them as images.
-  if (losses.images) sentences.push(say(losses.images.n === 1 ? 'imageLink.dwgAsk.one' : 'imageLink.dwgAsk.many', lang, losses.images));
+  // Inside eTransmit itself, do not recommend using eTransmit: state what is actually in the ZIP.
+  if (losses.images) {
+    const mode = options?.imageNoticeMode ?? 'default';
+    const prefix = mode === 'etransmit'
+      ? 'imageLink.etransmit'
+      : mode === 'etransmitUnembedded'
+        ? 'imageLink.etransmitMissing'
+        : 'imageLink.dwgAsk';
+    sentences.push(say(losses.images.n === 1 ? `${prefix}.one` : `${prefix}.many`, lang, losses.images));
+  }
   if (lowered) {
     const text = say(loweredTotal(lowered) === 1 ? 'dwgAsk.lowered.one' : 'dwgAsk.lowered.many', lang, { list: loweredList(lowered, lang) });
     sentences.push(text.charAt(0).toUpperCase() + text.slice(1));

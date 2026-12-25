@@ -444,18 +444,54 @@ export default {
           assert(exportedDxfText.includes('K\\U+00F8kken foto \\U+00E5.png'), 'Exported DXF must encode Danish IMAGEDEF path with \\U+XXXX');
           assert(exportedDxfText.includes('\\U+5E73\\U+9762\\U+56FE.png'), 'Exported DXF must encode Chinese IMAGEDEF path with \\U+XXXX');
 
-          // 3. Export eTransmit ZIP via ETRANSMIT and verify DXF inside ZIP also uses 7-bit \U+XXXX
+          // 3. Export eTransmit ZIP via ETRANSMIT and verify DXF inside ZIP uses 7-bit \U+XXXX,
+          //    in-dialog notice does not self-recommend ETRANSMIT, and manifest/result/log counts all match (K2)
           await ctx.submitCli(page, 'ETRANSMIT');
           const pkgRun = page.getByTestId('package-run');
           await pkgRun.waitFor({ state: 'visible', timeout: 5000 });
+          const lossNoticeEl = page.getByTestId('package-dwg-loss-notice');
+          await lossNoticeEl.waitFor({ state: 'visible', timeout: 4000 });
+          const lossNoticeText = await lossNoticeEl.innerText();
+          assert(!/use eTransmit|ETRANSMIT/i.test(lossNoticeText),
+            `eTransmit warning box must not recommend eTransmit inside eTransmit: "${lossNoticeText}"`);
+          assert(lossNoticeText.includes('images/'),
+            `eTransmit warning box should explain DXF links to images/: "${lossNoticeText}"`);
+
           const [zipDl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), pkgRun.click()]);
+          const pkgResult = page.getByTestId('package-result');
+          await pkgResult.waitFor({ state: 'visible', timeout: 5000 });
+          const resultText = await pkgResult.innerText();
           const zipBytes = fs.readFileSync(await zipDl.path());
+          const zipView = new DataView(zipBytes.buffer, zipBytes.byteOffset, zipBytes.byteLength);
+          let eocdEntries = -1;
+          for (let i = zipBytes.length - 22; i >= 0; i--) {
+            if (zipView.getUint32(i, true) === 0x06054b50) {
+              eocdEntries = zipView.getUint16(i + 10, true);
+              break;
+            }
+          }
+          assert(eocdEntries === 6, `eTransmit ZIP with 2 images must have 6 entries, got ${eocdEntries}`);
+          assert(resultText.includes('6 files'), `eTransmit result card must show "6 files", got "${resultText}"`);
+          assert(resultText.includes('images/'), `eTransmit result card must explain images/ unpacking, got "${resultText}"`);
+
           const zipLatin1 = zipBytes.toString('latin1');
           const zipDxfMatch = /0\r?\nSECTION[\s\S]*?\n0\r?\nEOF\r?\n?/.exec(zipLatin1);
           assert(zipDxfMatch, 'eTransmit ZIP must contain the exported DXF');
           assert(!/[^\x09\x0a\x0d\x20-\x7e]/.test(zipDxfMatch[0]), 'DXF inside eTransmit ZIP must be pure 7-bit ASCII');
           assert(zipDxfMatch[0].includes('images/K\\U+00F8kken foto \\U+00E5.png'), 'eTransmit DXF must encode Danish images/ path with \\U+XXXX');
           assert(zipDxfMatch[0].includes('images/\\U+5E73\\U+9762\\U+56FE.png'), 'eTransmit DXF must encode Chinese images/ path with \\U+XXXX');
+
+          const manifestMatch = /Desk2D eTransmit Manifest[\s\S]*?Note: DWG and DXF are exchange copies; the \.f2d file is the complete Desk2D drawing\./.exec(zipBytes.toString('utf8'));
+          assert(manifestMatch, 'eTransmit ZIP must contain manifest');
+          assert(manifestMatch[0].includes('Package files (6)'), `Manifest must report Package files (6), got:\n${manifestMatch[0]}`);
+          assert(manifestMatch[0].includes('Images (2)\r\n'), `Manifest must report Images (2) for 2 images (not 3), got:\n${manifestMatch[0]}`);
+          assert(!manifestMatch[0].includes('Images (3)'), 'Manifest must not count helper note as an image');
+
+          const cmdLogText = await page.locator('.command-history, [data-testid="command-history"], .cli-history').first().innerText().catch(() => '');
+          if (cmdLogText) {
+            assert(cmdLogText.includes('Packaged 6 files'), `Command log must report Packaged 6 files, got "${cmdLogText.slice(-300)}"`);
+          }
+
           await page.keyboard.press('Escape');
           await page.getByTestId('package-export-dialog').waitFor({ state: 'detached', timeout: 3000 }).catch(() => {});
           await clickRibbonTab(page, 'Home');
