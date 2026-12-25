@@ -10122,7 +10122,9 @@ export const App: React.FC = () => {
           } else if (e.shiftKey) {
             handleOpenSaveAs();
           } else {
-            handleSaveProject(undefined, false, undefined, undefined, false, true);
+            // A text typed in Properties was just put in the drawing (see DraftTextField): save the drawing as it is now.
+            const latest = tabsRef.current.find((t) => t.tabId === currentTab.tabId) ?? currentTab;
+            handleSaveProject(undefined, false, undefined, latest, false, true);
           }
           return;
         }

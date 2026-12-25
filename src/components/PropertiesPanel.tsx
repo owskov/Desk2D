@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { DEG2RAD, HatchPatternName, RAD2DEG } from '@geom/index';
 import {
   ALL_LINETYPES,
@@ -83,6 +84,29 @@ const DraftTextField: React.FC<{
 }> = ({ value, onCommit, rows, multiline, editField, id, title, placeholder, ariaLabel, disabled }) => {
   const [draft, setDraft] = useState<string | null>(null);
   const cancelRef = useRef(false);
+  // The typed text is saved before anything can lose it, even without a blur: when the field goes away (its object
+  // or drawing changed), on Ctrl+S, and when the page closes (dobbeltklik-redigerer-02).
+  const live = useRef<{ draft: string | null; value: string; onCommit: (v: string) => void }>({ draft: null, value, onCommit });
+  live.current.value = value;
+  live.current.onCommit = onCommit;
+  const flush = () => {
+    const { draft: typed, value: saved, onCommit: commit } = live.current;
+    live.current.draft = null;
+    if (!cancelRef.current && typed !== null && typed !== saved) commit(typed);
+  };
+  const flushNow = () => flushSync(() => { flush(); setDraft(null); });
+  useEffect(() => () => flush(), []);
+  const pending = draft !== null && draft !== value;
+  useEffect(() => {
+    if (!pending) return;
+    const onLeave = (e: BeforeUnloadEvent) => {
+      flushNow();
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onLeave);
+    return () => window.removeEventListener('beforeunload', onLeave);
+  }, [pending]);
   const common = {
     id,
     title,
@@ -94,16 +118,20 @@ const DraftTextField: React.FC<{
     onFocus: () => {
       cancelRef.current = false;
     },
-    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setDraft(e.target.value),
+    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      live.current.draft = e.target.value;
+      setDraft(e.target.value);
+    },
     onBlur: () => {
-      const typed = draft;
-      const cancelled = cancelRef.current;
+      flush();
       cancelRef.current = false;
       setDraft(null);
-      if (!cancelled && typed !== null && typed !== value) onCommit(typed);
     },
     onKeyDown: (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-      if (e.key === 'Enter' && (!multiline || e.ctrlKey || e.metaKey)) {
+      // Ctrl+S saves the drawing with the typed text in it; the field keeps the cursor.
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        flushNow();
+      } else if (e.key === 'Enter' && (!multiline || e.ctrlKey || e.metaKey)) {
         e.preventDefault();
         e.currentTarget.blur();
       } else if (e.key === 'Escape') {

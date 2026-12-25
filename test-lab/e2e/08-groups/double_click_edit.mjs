@@ -19,6 +19,13 @@
 // Enter (Ctrl+Enter in a multiline text) or leaving the field saves one undo step; Esc leaves it unchanged. A click
 // afterwards never moves anything, and the second press of the double-click never picks up a grip (TEAM 37). Also
 // covered: a title block field on a sheet, a text inside the block editor, overlapping objects and Properties closed.
+//
+// A typed text is never lost (dobbeltklik-redigerer-02): Content (TEXT, MTEXT), Override, Callout Text and a table
+// cell, each left by a click on another object, a click on empty drawing, a double-click on another text, Ctrl+S, a
+// switch of drawing tab, closing Properties and a Ribbon command. The text lands on the object it was typed for, as one
+// undo step, never on the next object; Ctrl+S saves it in the file. Closing the page right after typing in a saved
+// drawing makes the browser ask, and the text is on its object with the drawing marked as changed; after a reload it
+// is in the autosave.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -135,12 +142,17 @@ export default {
       await waitRaf(page);
     };
     const step = async (name, fn) => {
+      if (page.isClosed()) {
+        failures.push(`${name}: not run, the page was closed by an earlier case`);
+        return;
+      }
       const depth = (await summary()).undoDepth;
       try {
         await ctx.recordStep(name, 'Canvas dblclick', 'Edit what was double-clicked', fn);
       } catch (err) {
         failures.push(`${name}: ${String(err?.message || err).split('\n')[0].slice(0, 240)}`);
       }
+      if (page.isClosed()) return;
       await escAll();
       if ((await summary()).activeSpace !== 'model') await page.locator('[data-testid="space-tab-model"]').click();
       for (let i = 0; i < 6 && (await summary()).undoDepth > depth; i++) {
@@ -444,7 +456,8 @@ export default {
 
       // 14. Table (a Preview tool): the double-clicked cell gets the cursor.
       await ctx.ensurePreviewFeaturesEnabled(page);
-      await step('Table: double-click edits that cell', async () => {
+      /** Creates a table with TABLE; returns its id and the middle of row 2, column 2. */
+      const placeTable = async () => {
         await submitCli(page, 'TABLE');
         await modal.waitFor({ state: 'visible', timeout: 3000 });
         await page.locator('.modal-footer .btn-primary').click();
@@ -459,14 +472,21 @@ export default {
           tbl = (await getActiveDoc(page)).entities.find((e) => e.type === 'table');
         }
         assert(tbl, 'TABLE must create a table');
+        const titleH = tbl.title ? tbl.textHeight * 2.2 : 0;
+        return {
+          id: tbl.id,
+          cell: {
+            x: tbl.position.x + tbl.colWidths[0] + tbl.colWidths[1] / 2,
+            y: tbl.position.y - titleH - tbl.rowHeights[0] - tbl.rowHeights[1] / 2,
+          },
+        };
+      };
+      await step('Table: double-click edits that cell', async () => {
+        const { id: tblId, cell } = await placeTable();
+        const tbl = { id: tblId };
         await escAll();
         await submitCli(page, 'ZE');
         await waitRaf(page);
-        const titleH = tbl.title ? tbl.textHeight * 2.2 : 0;
-        const cell = {
-          x: tbl.position.x + tbl.colWidths[0] + tbl.colWidths[1] / 2,
-          y: tbl.position.y - titleH - tbl.rowHeights[0] - tbl.rowHeights[1] / 2,
-        };
         await dbl(cell);
         assert(sameJson((await summary()).selectionIds, [tbl.id]), `The table must be selected (got ${JSON.stringify((await summary()).selectionIds)})`);
         const f = await focus();
@@ -478,6 +498,146 @@ export default {
         assert((await byId(tbl.id)).cells[1][1] === '42', 'Enter must save the cell');
         assert((await summary()).undoDepth === d0 + 1, 'One undo step');
         return 'Row 2, column 2 focused; 42 saved in one step';
+      });
+
+      // 16. A typed text is never lost (dobbeltklik-redigerer-02). The field keeps the typed text until it is left, so
+      // every way of leaving it with the mouse or a shortcut must save the text on the object it was typed for, as one
+      // undo step, and never on the object clicked next. Real clicks and keys only; nothing calls blur() to save.
+      await escAll();
+      // Only the file picker is simulated: Desk2D writes a real file into this context's private browser storage.
+      await page.evaluate(() => Object.defineProperty(window, 'showSaveFilePicker', {
+        configurable: true,
+        value: async ({ suggestedName }) => (await navigator.storage.getDirectory()).getFileHandle(suggestedName, { create: true }),
+      }));
+      /** Waits until object `id` in the saved Rooms.f2d holds `text` (false if it never does). */
+      const savedFileHolds = (id, text) => page.waitForFunction(async ([eid, t]) => {
+        try {
+          const file = await (await (await navigator.storage.getDirectory()).getFileHandle('Rooms.f2d')).getFile();
+          const ent = JSON.parse(await file.text()).document.entities.find((e) => e.id === eid);
+          return JSON.stringify(ent ?? null).includes(t);
+        } catch { return false; }
+      }, [id, text], { timeout: 5000, polling: 200 }).then(() => true, () => false);
+      const activeTitle = async () => (await page.locator('.doc-tab.active').getAttribute('title')) ?? '';
+      /** What the user sees after a save: the last log lines and any open window. */
+      const saveSeen = async () => `log ${(await logLines()).slice(-2).join(' | ')}; window ${(await page.locator('[role="dialog"], .modal-card').first().innerText().catch(() => '')).slice(0, 160)}`;
+      const table = await placeTable();
+      await escAll();
+      await submitCli(page, 'ZE');
+      await waitRaf(page);
+      await page.getByTestId('ribbon-new').click();
+      const roomsTab = page.locator('.doc-tab[title^="Rooms"]').first();
+      const otherTab = page.locator('.doc-tab:not([title^="Rooms"])').first();
+      await roomsTab.click();
+      await page.waitForFunction(() => (window.__DESK2D_TEST__.getStateSummary().entityCountsByType?.insert ?? 0) >= 3, null, { timeout: 4000 });
+      // A table does not survive DXF unchanged, so the drawing is saved once as a Desk2D file; Ctrl+S then writes it.
+      await page.getByTestId('cli-input').press('Control+Shift+s');
+      await page.getByTestId('save-as-filename-input').fill('Rooms');
+      await page.getByTestId('save-as-fmt-f2d').click();
+      await page.getByTestId('save-as-confirm-btn').click();
+      await page.waitForFunction(() => /^Rooms\.f2d(?! \*)/.test(document.querySelector('.doc-tab.active')?.getAttribute('title') ?? ''), null, { timeout: 5000 });
+      await ctx.clickRibbonTab(page, 'Home');
+      await escAll();
+      const ld0 = await byId(ids.leader);
+      const leaderMid = { x: (ld0.points[0].x + ld0.points[1].x) / 2, y: (ld0.points[0].y + ld0.points[1].y) / 2 };
+      const draftFields = [
+        { name: 'TEXT Content', field: 'content', id: ids.text, at: at.text, read: (e) => e.text, other: 'mtext' },
+        { name: 'MTEXT Content', field: 'content', id: ids.mtext, at: at.mtext, read: (e) => e.text, other: 'text' },
+        { name: 'Override', field: 'override', id: ids.dim, at: at.dim, read: (e) => e.textOverride ?? '', other: 'text' },
+        { name: 'Callout Text', field: 'callout', id: ids.leader, at: leaderMid, read: (e) => e.text, other: 'text' },
+        { name: 'Table cell', field: 'cell-1-1', id: table.id, at: table.cell, read: (e) => e.cells[1][1], other: 'text' },
+      ];
+      const ensureProps = async () => {
+        if (await props.isVisible().catch(() => false)) return;
+        await page.locator('[data-testid="cad-viewport"]').hover();
+        await page.keyboard.press('Control+1');
+        await props.waitFor({ state: 'visible', timeout: 3000 });
+      };
+      /** Double-click the object and type; returns the drawing and undo depth from before typing. */
+      const typeInto = async (f, typed) => {
+        await ensureProps();
+        const before = await getActiveDoc(page);
+        const d0 = (await summary()).undoDepth;
+        await dbl(f.at);
+        const fo = await focus();
+        assert(fo.where === 'props' && fo.field === f.field, `${f.name} must get the cursor (got ${JSON.stringify(fo)})`);
+        await page.keyboard.type(typed);
+        assert((await byId(f.id)) && f.read(await byId(f.id)) !== typed, 'The text must not be saved while typing');
+        return { before, d0 };
+      };
+      /** The typed text is on the object it was typed for, as one undo step; nothing else changed. */
+      const assertSavedOnce = async (f, typed, before, d0) => {
+        const after = await getActiveDoc(page);
+        const target = after.entities.find((e) => e.id === f.id);
+        assert(target && f.read(target) === typed, `The text must be saved on the object it was typed for (got ${JSON.stringify(target && f.read(target))})`);
+        const beforeById = new Map(before.entities.map((e) => [e.id, e]));
+        const changed = after.entities.filter((e) => e.id !== f.id && !sameJson(e, beforeById.get(e.id))).map((e) => `${e.type}:${e.id}`);
+        assert(changed.length === 0 && after.entities.length === before.entities.length, `Only that object may change (also changed: ${JSON.stringify(changed)})`);
+        assert((await summary()).undoDepth === d0 + 1, `It must be one undo step (got ${(await summary()).undoDepth - d0})`);
+        // Undo is checked with the keyboard outside any field.
+        await page.locator('[data-testid="cad-viewport"]').hover();
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        assert(sameJson(await byId(f.id), beforeById.get(f.id)), 'One Ctrl+Z must restore the object');
+      };
+      const draftEvents = [
+        { name: 'click on another object', run: async (f) => clickAt(at[f.other]) },
+        { name: 'click on empty drawing', run: async () => clickAt({ x: 200, y: -100 }) },
+        {
+          name: 'double-click on another text',
+          run: async (f) => {
+            await dbl(at[f.other]);
+            const fo = await focus();
+            const otherText = (await byId(ids[f.other])).text;
+            assert(fo.where === 'props' && fo.field === 'content' && fo.value === otherText, `The other text must get the cursor with its own text (got ${JSON.stringify(fo)})`);
+          },
+        },
+        {
+          name: 'Ctrl+S',
+          run: async (f, typed) => {
+            await page.keyboard.press('Control+s');
+            assert(await savedFileHolds(f.id, typed), `The saved file must hold the typed text on that object (${await saveSeen()})`);
+            assert(!(await activeTitle()).includes('*'), `After Ctrl+S the drawing must be saved (${await activeTitle()}; ${await saveSeen()})`);
+          },
+        },
+        {
+          name: 'switch drawing tab',
+          run: async (f, typed) => {
+            await otherTab.click();
+            await waitRaf(page);
+            const other = await getActiveDoc(page);
+            assert(!JSON.stringify(other.entities).includes(typed), 'The text must never go to the other drawing');
+            await roomsTab.click();
+            await waitRaf(page);
+          },
+        },
+        { name: 'close Properties', run: async () => { await props.getByRole('button', { name: /Close Properties/i }).click(); await props.waitFor({ state: 'hidden', timeout: 3000 }); } },
+        { name: 'Ribbon command', run: async () => { await ctx.clickRibbonTool(page, /^Line$/i); assert((await summary()).activeCommand, 'LINE must start'); } },
+      ];
+      for (const [fi, f] of draftFields.entries()) {
+        for (const [ei, ev] of draftEvents.entries()) {
+          await step(`Typed text kept: ${f.name} + ${ev.name}`, async () => {
+            const typed = `Draft ${fi}${ei}`;
+            const { before, d0 } = await typeInto(f, typed);
+            await ev.run(f, typed);
+            await waitRaf(page);
+            await assertSavedOnce(f, typed, before, d0);
+            return `"${typed}" saved on ${f.name} in one step`;
+          });
+        }
+      }
+      // Esc right after typing is still no change.
+      await step('Typed text: Esc changes nothing', async () => {
+        for (const f of draftFields) {
+          const { before, d0 } = await typeInto(f, 'Never saved');
+          await page.keyboard.press('Escape');
+          await waitRaf(page);
+          await clickAt({ x: 200, y: -100 });
+          assert(sameJson(await byId(f.id), before.entities.find((e) => e.id === f.id)), `${f.name}: Esc must change nothing`);
+          assert((await summary()).undoDepth === d0, `${f.name}: Esc must add no undo step`);
+        }
+        return 'Esc kept all five fields unchanged';
       });
 
       // 15. A text inside the block editor.
@@ -505,9 +665,64 @@ export default {
         return 'Content focused on the text in the block editor';
       });
 
-      assert(failures.length === 0, `${failures.length} case(s) failed:\n  ${failures.join('\n  ')}`);
+      // 17. Closing the page right after typing in a saved (clean) drawing: the browser asks before leaving, and the
+      // text is already on its object with the drawing marked as changed. The question is dismissed, so the page stays.
+      const saveClean = async () => {
+        await escAll();
+        await page.locator('[data-testid="cad-viewport"]').hover();
+        await page.keyboard.press('Control+s');
+        await page.waitForFunction(() => !document.querySelector('.doc-tab.active')?.getAttribute('title')?.includes('*'), null, { timeout: 4000 })
+          .catch(async () => { throw new Error(`Ctrl+S must save the drawing first (${await saveSeen()})`); });
+      };
+      /** The type of the first native dialog after `seen` dialogs (null if none comes). */
+      const nextNativeDialog = async (seen) => {
+        for (let i = 0; i < 30 && guards.telemetry.nativeDialogs.length <= seen; i++) await new Promise((r) => setTimeout(r, 100));
+        return guards.telemetry.nativeDialogs[seen]?.type ?? null;
+      };
+      for (const f of draftFields) {
+        await step(`Typed text kept: ${f.name} + closing the page`, async () => {
+          if (page.isClosed()) throw new Error('The page was closed by an earlier case');
+          await saveClean();
+          const typed = `Closing ${f.field}`;
+          const { d0 } = await typeInto(f, typed);
+          // The harness answers native dialogs; it dismisses this one, so the page stays open.
+          const seen = guards.telemetry.nativeDialogs.length;
+          await page.close({ runBeforeUnload: true });
+          const kind = await nextNativeDialog(seen);
+          assert(kind === 'beforeunload' && !page.isClosed(), `The browser must ask before closing (dialog ${kind}, closed ${page.isClosed()})`);
+          await waitRaf(page);
+          assert(f.read(await byId(f.id)) === typed, `The text must be on its object (got ${JSON.stringify(f.read(await byId(f.id)))})`);
+          assert((await activeTitle()).includes('*'), 'The drawing must be marked as changed');
+          assert((await summary()).undoDepth === d0 + 1, 'One undo step');
+          return 'The browser asked; the text was on its object and the drawing marked as changed';
+        });
+      }
+
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, `Console/page errors: ${JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 400)}`);
-      return '16 cases: TEXT, MTEXT, dimension, block fields, block without fields, locked layer, command, Shift, several selected, overlap, leader, sheet, grip, Properties closed, table, block editor';
+
+      // 18. Reloading the page right after typing (the question accepted): the text is in the autosave.
+      try {
+        await ctx.recordStep('Typed text kept: reloading the page', 'Browser reload', 'Text in the autosave', async () => {
+          if (page.isClosed()) throw new Error('The page was closed by an earlier case');
+          await saveClean();
+          const typed = 'Reload draft';
+          await typeInto(draftFields[0], typed);
+          const seen = guards.telemetry.nativeDialogs.length;
+          guards.setNextNativeDialogDecision('accept');
+          await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 });
+          const kind = await nextNativeDialog(seen);
+          await page.waitForFunction(() => !!window.__DESK2D_TEST__, null, { timeout: 60000 });
+          const keys = await page.evaluate((t) => Object.keys(localStorage).filter((k) => (localStorage.getItem(k) ?? '').includes(t)), typed);
+          assert(kind === 'beforeunload', `The browser must ask before reloading (dialog ${kind})`);
+          assert(keys.length > 0, 'The typed text must be in the autosave after the reload');
+          return `The browser asked; the text is in the autosave (${keys.length} record(s))`;
+        });
+      } catch (err) {
+        failures.push(`Reload: ${String(err?.message || err).split('\n')[0].slice(0, 240)}`);
+      }
+
+      assert(failures.length === 0, `${failures.length} case(s) failed:\n  ${failures.join('\n  ')}`);
+      return '16 double-click cases, 35 ways of leaving a typed field, Esc, closing and reloading the page';
     } finally {
       await context.close();
       fs.rmSync(tmpDir, { recursive: true, force: true });
