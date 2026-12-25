@@ -10001,5 +10001,7 @@
   "LENGTHEN ({mode}={value}): Updated polyline.": "LENGTHEN ({mode}={value}): aggiornata la polilinea.",
   "LENGTHEN ({mode}={value}): Updated spline.": "LENGTHEN ({mode}={value}): aggiornata la spline.",
   "LENGTHEN ({mode}={value}): Updated polyline ({removed}).": "LENGTHEN ({mode}={value}): aggiornata la polilinea ({removed}).",
-  "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value}): aggiornata la spline ({removed})."
+  "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value}): aggiornata la spline ({removed}).",
+  "Dynamic Height": "Altezza dinamica",
+  "With comma as x,y separator, type a dot for decimals (e.g. {v0}), or switch to Decimal mark in Settings.": "Con la virgola come separatore di x e y, digita un punto per i decimali (es. {v0}) oppure passa a Separatore decimale nelle Impostazioni."
 }

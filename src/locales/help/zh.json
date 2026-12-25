@@ -193,7 +193,7 @@
         "使用 UCS 移动或旋转工作坐标原点，以处理倾斜的建筑侧翼或旋转的子装配；单击状态栏中的 UCS 按钮可重置为 WCS。"
       ],
       "tips": [
-        "保持启用 DYN (F12)，即可在十字光标旁看到实时长度和角度读数。"
+        "保持开启 DYN (F12)，可在绘制直线时实时查看长度和角度，在 RECTANG 时查看以图纸单位显示的宽度和高度（按 Tab 切换字段，按 Enter 绘制）。"
       ]
     },
     "osnap-precision": {
@@ -266,7 +266,7 @@
       "steps": [
         "LINE (L) 绘制单独的直线段；PLINE (PL) 绘制连续的多段线，支持圆弧凸度和固定宽度。",
         "CIRCLE (C) 支持圆心-半径、直径、2P、3P 和 TTR；ARC (A) 绘制三点或基于圆心的圆弧。",
-        "RECTANG (REC)、POLYGON (POL)、ELLIPSE (EL) 和 SPLINE 用于创建闭合轮廓和平滑的 NURBS 曲线。",
+        "RECTANG (REC) 在指定第一个角点后会在光标旁显示宽度和高度字段（Tab 切换字段，Enter 绘制，无符号数值跟随光标方向，负号指定方向）；POLYGON (POL)、ELLIPSE (EL) 和 SPLINE 用于创建闭合轮廓和平滑 NURBS 曲线。",
         "SPLINECV 通过放置控制点绘制样条曲线。",
         "HATCH (H, BH) 使用标准 CAD 图案（SOLID、ANSI31、ANSI32、ANSI37、CROSS、AR-BRICK、AR-CONC、HEX 等）填充闭合边界，边界移动时填充保持关联。",
         "GRADIENT 用平滑的双色渐变填充您单击的区域内部（区域检测方式与 HATCH 相同）。",

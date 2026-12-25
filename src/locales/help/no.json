@@ -195,7 +195,7 @@
         "Bruk UCS til å flytte eller rotere arbeidsorigo for skrå fløyer eller roterte delsammenstillinger; klikk på UCS-knappen på statuslinjen for å tilbakestille til WCS."
       ],
       "tips": [
-        "Hold DYN (F12) aktivert for å se løpende lengde- og vinkelverdier rett ved trådkorset."
+        "Hold DYN (F12) aktivert for å se løpende lengde og vinkel for linjer, eller Bredde og Høyde i tegningens enhet for RECTANG (Tab bytter felt og Enter tegner)."
       ]
     },
     "osnap-precision": {
@@ -274,7 +274,7 @@
       "steps": [
         "LINE (L) tegner enkeltstående linjesegmenter; PLINE (PL) tegner en sammenhengende polylinje med støtte for buesegmenter og fast bredde.",
         "CIRCLE (C) støtter Sentrum–Radius, Diameter, 2P, 3P og TTR; ARC (A) tegner trepunkts- eller sentrumsbaserte sirkelbuer.",
-        "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) og SPLINE oppretter lukkede profiler og jevne NURBS-kurver.",
+        "RECTANG (REC) viser feltene Bredde og Høyde ved markøren etter første hjørne (Tab bytter felt, Enter tegner, tall uten fortegn følger markøren og minus bestemmer retningen); POLYGON (POL), ELLIPSE (EL) og SPLINE oppretter lukkede profiler og jevne NURBS-kurver.",
         "SPLINECV tegner splines ved å plassere kontrollpunkter (CV).",
         "HATCH (H, BH) fyller lukkede avgrensninger med standard CAD-mønstre (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX osv.) og forblir assosiativ når avgrensningen flyttes.",
         "GRADIENT fyller området du klikker inne i med en jevn tofarget fargeovergang (samme områdegjenkjenning som HATCH).",

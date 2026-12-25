@@ -195,7 +195,7 @@
         "Użyj UCS, aby przesunąć lub obrócić roboczy układ współrzędnych dla ukośnych skrzydeł albo obróconych podzespołów; kliknij przycisk UCS na Pasku stanu, aby wrócić do WCS."
       ],
       "tips": [
-        "Pozostaw włączoną opcję DYN (F12), aby widzieć na żywo odczyty długości i kąta przy krzyżu nitkowym."
+        "Włącz DYN (F12), aby na bieżąco widzieć długość i kąt przy liniach albo Szerokość i Wysokość w jednostce rysunku przy RECTANG (Tab przełącza pole, Enter rysuje)."
       ]
     },
     "osnap-precision": {
@@ -269,7 +269,7 @@
       "steps": [
         "LINE (L) rysuje pojedyncze odcinki linii; PLINE (PL) rysuje ciągłą wielosegmentową polilinię obsługującą segmenty łukowe i stałą szerokość.",
         "CIRCLE (C) obsługuje metody Środek-Promień, Średnica, 2P, 3P i TTR; ARC (A) rysuje łuki kołowe 3-punktowe lub oparte na środku.",
-        "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) i SPLINE tworzą zamknięte profile i gładkie krzywe NURBS.",
+        "RECTANG (REC) wyświetla pola Szerokość i Wysokość przy kursorze po wskazaniu pierwszego narożnika (Tab przełącza pole, Enter rysuje, wartości bez znaku podążają za kursorem, a minus określa kierunek); POLYGON (POL), ELLIPSE (EL) i SPLINE tworzą zamknięte profile i gładkie krzywe NURBS.",
         "SPLINECV rysuje splajny poprzez wskazywanie wierzchołków kontrolnych.",
         "HATCH (H, BH) wypełnia zamknięte obwiednie standardowymi wzorami CAD (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX itd.) i zachowuje asocjatywność po przesunięciu obwiedni.",
         "GRADIENT wypełnia kliknięty obszar płynnym dwukolorowym gradientem (z tym samym wykrywaniem obszaru co HATCH).",

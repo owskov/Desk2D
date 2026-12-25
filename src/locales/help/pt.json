@@ -194,7 +194,7 @@
         "Use UCS para mover ou rotacionar a origem de coordenadas de trabalho em alas inclinadas ou subconjuntos rotacionados; clique no botão UCS na Barra de status para redefinir para WCS."
       ],
       "tips": [
-        "Mantenha DYN (F12) ativado para ver leituras em tempo real de comprimento e ângulo ao lado da mira."
+        "Mantenha DYN (F12) ativado para ver ao vivo comprimento e ângulo em linhas, ou Largura e Altura na unidade do desenho em RECTANG (Tab alterna o campo e Enter desenha)."
       ]
     },
     "osnap-precision": {
@@ -270,7 +270,7 @@
       "steps": [
         "LINE (L) desenha segmentos de linha individuais; PLINE (PL) desenha uma polilinha contínua de vários segmentos com suporte a trechos em arco e largura constante.",
         "CIRCLE (C) oferece suporte a Centro-Raio, Diâmetro, 2P, 3P e TTR; ARC (A) desenha arcos circulares por 3 pontos ou baseados no centro.",
-        "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) e SPLINE criam perfis fechados e curvas NURBS suaves.",
+        "RECTANG (REC) mostra os campos Largura e Altura junto ao cursor após o primeiro canto (Tab alterna o campo, Enter desenha, valores sem sinal seguem o cursor e o sinal de menos define a direção); POLYGON (POL), ELLIPSE (EL) e SPLINE criam perfis fechados e curvas NURBS suaves.",
         "SPLINECV desenha splines posicionando vértices de controle.",
         "HATCH (H, BH) preenche contornos fechados com padrões CAD padrão (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX etc.) e permanece associativa quando os contornos são movidos.",
         "GRADIENT preenche a área clicada com um gradiente suave de duas cores (mesma detecção de área do comando HATCH).",

@@ -193,7 +193,7 @@
         "Açılı kanatlar veya döndürülmüş alt montajlar için çalışma koordinat orijinini taşımak ya da döndürmek üzere UCS komutunu kullanın; WCS'ye sıfırlamak için Durum çubuğundaki UCS düğmesine tıklayın."
       ],
       "tips": [
-        "İmlecin yanında canlı uzunluk ve açı değerlerini görmek için DYN'yi (F12) etkin tutun."
+        "Çizgilerde anlık uzunluk ve açı değerlerini ya da RECTANG komutunda çizim biriminde Genişlik ve Yükseklik alanlarını görmek için DYN (F12) seçeneğini açık tutun (Tab alanı değiştirir, Enter çizer)."
       ]
     },
     "osnap-precision": {
@@ -266,7 +266,7 @@
       "steps": [
         "LINE (L) tek tek çizgi parçaları çizer; PLINE (PL) yay şişkinliklerini ve sabit genişliği destekleyen sürekli, çok parçalı bir çoklu çizgi çizer.",
         "CIRCLE (C) Merkez-Yarıçap, Çap, 2P, 3P ve TTR seçeneklerini destekler; ARC (A) 3 noktalı veya merkez tabanlı dairesel yaylar çizer.",
-        "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) ve SPLINE kapalı profiller ve düzgün NURBS eğrileri oluşturur.",
+        "RECTANG (REC) ilk köşeden sonra imleç yanında Genişlik ve Yükseklik alanlarını gösterir (Tab alanı değiştirir, Enter çizer, işaretsiz değerler imleci izler, eksi işareti yönü belirler); POLYGON (POL), ELLIPSE (EL) ve SPLINE kapalı profiller ve düzgün NURBS eğrileri oluşturur.",
         "SPLINECV, kontrol noktaları yerleştirerek spline eğrileri çizer.",
         "HATCH (H, BH) kapalı sınırları standart CAD desenleriyle (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX vb.) doldurur ve sınırlar taşındığında ilişkili kalır.",
         "GRADIENT, içine tıkladığınız alanı iki renkli yumuşak bir gradyanla doldurur (HATCH ile aynı alan algılama).",

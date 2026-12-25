@@ -10050,5 +10050,7 @@
   "LENGTHEN ({mode}={value}): Updated polyline.": "LENGTHEN ({mode}={value})：已更新多段线。",
   "LENGTHEN ({mode}={value}): Updated spline.": "LENGTHEN ({mode}={value})：已更新样条曲线。",
   "LENGTHEN ({mode}={value}): Updated polyline ({removed}).": "LENGTHEN ({mode}={value})：已更新多段线（{removed}）。",
-  "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value})：已更新样条曲线（{removed}）。"
+  "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value})：已更新样条曲线（{removed}）。",
+  "Dynamic Height": "动态高度",
+  "With comma as x,y separator, type a dot for decimals (e.g. {v0}), or switch to Decimal mark in Settings.": "当逗号用作 x、y 分隔符时，请输入小数点表示小数（例如 {v0}），或在设置中切换为小数点符号。"
 }

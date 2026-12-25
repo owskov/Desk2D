@@ -10041,5 +10041,7 @@
   "LENGTHEN ({mode}={value}): Updated polyline.": "LENGTHEN ({mode}={value}): Opdaterede polylinjen.",
   "LENGTHEN ({mode}={value}): Updated spline.": "LENGTHEN ({mode}={value}): Opdaterede splinen.",
   "LENGTHEN ({mode}={value}): Updated polyline ({removed}).": "LENGTHEN ({mode}={value}): Opdaterede polylinjen ({removed}).",
-  "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value}): Opdaterede splinen ({removed})."
+  "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value}): Opdaterede splinen ({removed}).",
+  "Dynamic Height": "Dynamisk højde",
+  "With comma as x,y separator, type a dot for decimals (e.g. {v0}), or switch to Decimal mark in Settings.": "Når komma adskiller x og y, brug punktum til decimaler (f.eks. {v0}), eller skift til Decimaltegn i Indstillinger."
 }

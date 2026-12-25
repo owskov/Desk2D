@@ -248,7 +248,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Use UCS to move or rotate the working coordinate origin for angled wings or rotated sub-assemblies; click the UCS button in the Status Bar to reset to WCS.',
     ],
     tips: [
-      'Keep DYN (F12) enabled to see live length and angle readouts next to the crosshair.',
+      'Keep DYN (F12) enabled to see live length and angle readouts for lines, or Width and Height in drawing units for RECTANG (press Tab to switch fields and Enter to draw).',
     ],
     relatedCommands: ['UCS', 'UNITS', 'ID', 'DIST'],
   },
@@ -282,7 +282,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     steps: [
       'LINE (L) draws individual line segments; PLINE (PL) draws a continuous multi-segment polyline supporting arc bulges and constant width.',
       'CIRCLE (C) supports Center-Radius, Diameter, 2P, 3P, and TTR; ARC (A) draws 3-point or center-based circular arcs.',
-      'RECTANG (REC), POLYGON (POL), ELLIPSE (EL), and SPLINE create closed profiles and smooth NURBS curves.',
+      'RECTANG (REC) shows Width and Height fields at the cursor after the first corner (Tab switches fields, Enter draws, unsigned values follow the cursor, minus sets the direction); POLYGON (POL), ELLIPSE (EL), and SPLINE create closed profiles and smooth NURBS curves.',
       'SPLINECV draws splines by placing control vertices.',
       'HATCH (H, BH) fills closed boundaries with standard CAD patterns (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) and stays associative when boundaries move.',
       'GRADIENT fills the area you click inside with a smooth two-colour gradient (same area detection as HATCH).',

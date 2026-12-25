@@ -199,7 +199,7 @@
         "Utilisez UCS pour déplacer ou faire pivoter l'origine du système de coordonnées de travail pour des ailes inclinées ou des sous-ensembles pivotés ; cliquez sur le bouton UCS dans la Barre d'état pour revenir au WCS."
       ],
       "tips": [
-        "Gardez DYN (F12) activé pour afficher en direct la longueur et l'angle à côté du réticule."
+        "Gardez DYN (F12) activé pour voir en direct longueur et angle pour les lignes, ou Largeur et Hauteur dans l’unité du dessin pour RECTANG (Tab change de champ et Entrée trace)."
       ]
     },
     "osnap-precision": {
@@ -285,7 +285,7 @@
       "steps": [
         "LINE (L) trace des segments de ligne individuels ; PLINE (PL) trace une polyligne continue à plusieurs segments prenant en charge les arcs (renflements) et une largeur constante.",
         "CIRCLE (C) prend en charge Centre-Rayon, Diamètre, 2P, 3P et TTR ; ARC (A) trace des arcs circulaires par 3 points ou par centre.",
-        "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) et SPLINE créent des profils fermés et des courbes NURBS lisses.",
+        "RECTANG (REC) affiche les champs Largeur et Hauteur près du curseur après le premier coin (Tab change de champ, Entrée trace, les valeurs sans signe suivent le curseur et le signe moins fixe le sens) ; POLYGON (POL), ELLIPSE (EL) et SPLINE créent des profils fermés et des courbes NURBS lisses.",
         "SPLINECV trace des splines en plaçant des sommets de contrôle.",
         "HATCH (H, BH) remplit des contours fermés avec des motifs CAO standard (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) et reste associatif lorsque les contours sont déplacés.",
         "GRADIENT remplit la zone dans laquelle vous cliquez avec un dégradé bicolore lisse (même détection de zone que HATCH).",

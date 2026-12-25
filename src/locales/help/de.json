@@ -195,7 +195,7 @@
         "Verwenden Sie UCS, um den Arbeitskoordinaten-Ursprung für schräge Gebäudeflügel oder gedrehte Baugruppen zu verschieben oder zu drehen; klicken Sie in der Statusleiste auf die UCS-Schaltfläche, um auf das WCS zurückzusetzen."
       ],
       "tips": [
-        "Lassen Sie DYN (F12) aktiviert, um Länge und Winkel live direkt neben dem Fadenkreuz abzulesen."
+        "Lassen Sie DYN (F12) aktiviert, um bei Linien Länge und Winkel oder bei RECTANG Breite und Höhe in der Zeichnungseinheit direkt am Zeiger zu sehen (Tab wechselt das Feld, Eingabe zeichnet)."
       ]
     },
     "osnap-precision": {
@@ -280,7 +280,7 @@
       "steps": [
         "LINE (L) zeichnet einzelne Liniensegmente; PLINE (PL) zeichnet eine durchgehende mehrsegmentige Polylinie mit Unterstützung für Bogensegmente und konstante Breite.",
         "CIRCLE (C) unterstützt Zentrum-Radius, Durchmesser, 2P, 3P und TTR; ARC (A) zeichnet 3-Punkt- oder zentrumsbasierte Kreisbögen.",
-        "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) und SPLINE erstellen geschlossene Profile und glatte NURBS-Kurven.",
+        "RECTANG (REC) zeigt nach der ersten Ecke die Felder Breite und Höhe am Zeiger an (Tab wechselt das Feld, Eingabe zeichnet, Werte ohne Vorzeichen folgen dem Zeiger, ein Minus legt die Richtung fest); POLYGON (POL), ELLIPSE (EL) und SPLINE erstellen geschlossene Profile und glatte NURBS-Kurven.",
         "SPLINECV zeichnet Splines durch Platzieren von Kontrollpunkten.",
         "HATCH (H, BH) füllt geschlossene Umgrenzungen mit Standard-CAD-Mustern (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX usw.) und bleibt assoziativ, wenn sich Umgrenzungen verschieben.",
         "GRADIENT füllt den angeklickten Bereich mit einem weichen Zweifarben-Farbverlauf (gleiche Bereichserkennung wie HATCH).",

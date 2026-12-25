@@ -22,7 +22,7 @@ import { resolveCursorEntry } from './cursorEntry';
 // appears, so a new step cannot be forgotten: add a row with a flow that reaches it.
 
 type Act = ['p', number, number] | ['i', string];
-type Kind = 'factor' | 'angle' | 'width' | 'count' | 'length' | 'point' | 'none';
+type Kind = 'factor' | 'angle' | 'width' | 'count' | 'length' | 'point' | 'rect' | 'none';
 interface Row {
   /** The prompt as written in the source; `*` stands for a `${…}` part. */
   prompt: string;
@@ -63,8 +63,9 @@ const rows: Row[] = [
   { prompt: 'RECTANG Specify length (width X):', kind: 'length', start: 'RECTANG', flow: [P(0, 0), I('D')] },
   { prompt: 'RECTANG (Width=*) Specify height (Y):', kind: 'length', start: 'RECTANG', flow: [P(0, 0), I('D'), I('10')] },
   { prompt: 'ELLIPSE Specify distance to other axis:', kind: 'length', start: 'ELLIPSE', flow: [P(0, 0), P(10, 0)] },
+  // Rectangular box steps: the two fields are Width and Height (rektangel-dyn-felter-01).
+  { prompt: 'RECTANG Specify opposite corner or [Dimensions/Rotation]:', kind: 'rect', start: 'RECTANG', flow: [P(0, 0)] },
   // Point steps: a typed number is a distance along the cursor direction, as before.
-  { prompt: 'RECTANG Specify opposite corner or [Dimensions/Rotation]:', kind: 'point', start: 'RECTANG', flow: [P(0, 0)] },
   { prompt: 'POLYGON (* sides, Edge) Specify second endpoint of edge:', kind: 'point', start: 'POLYGON', flow: [I('6'), I('E'), P(0, 0)] },
   { prompt: 'CALIBRATE (measured *): Enter true target distance:', kind: 'none', untested: 'v4 CALIBRATE is shadowed: startCommand runs the power-edit CALIBRATE first.' },
   // Steps without a base point have no field at the cursor. The number is typed on the command line.
@@ -170,6 +171,17 @@ describe('a number typed at the cursor gives what the command line gives', () =>
         ? row.kind : null;
       expect.soft(cursorValueKind(state)).toBe(expectedKind);
       expect.soft(isRotateAngleStep(state)).toBe(row.field === 'ang');
+      if (row.kind === 'rect') {
+        // RECTANG opposite corner: typing Width alone uses cursor Height; Width + Tab + Height gives exact W x H.
+        const cursor = { x: 77 * Math.cos(Math.PI / 6), y: 77 * Math.sin(Math.PI / 6) };
+        const entry = resolveCursorEntry(state!, '500', '200', {
+          liveDist: 77, liveAngleUcs: 30, liveDx: cursor.x, liveDy: cursor.y, inferConstraints: false, units: doc.settings.units,
+        });
+        expect(entry).toMatchObject({ kind: 'text', meta: 'rect' });
+        const viaCursor = handleCommandInput(state!, (entry as { input: string }).input, doc, cursor, 0.5);
+        expect(viaCursor.logs).toEqual(['RECTANG created (500.00 x 200.00).']);
+        return;
+      }
       for (const [typed, cli] of TYPED) {
         // The canvas shows the degree editor exactly when isRotateAngleStep holds, otherwise the single field.
         const viaCursor = atCursor(state!, doc, typed, isRotateAngleStep(state) ? 'ang' : 'dist');

@@ -10049,5 +10049,7 @@
   "LENGTHEN ({mode}={value}): Updated polyline.": "LENGTHEN ({mode}={value}): Çoklu çizgi güncellendi.",
   "LENGTHEN ({mode}={value}): Updated spline.": "LENGTHEN ({mode}={value}): Spline eğrisi güncellendi.",
   "LENGTHEN ({mode}={value}): Updated polyline ({removed}).": "LENGTHEN ({mode}={value}): Çoklu çizgi güncellendi ({removed}).",
-  "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value}): Spline eğrisi güncellendi ({removed})."
+  "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value}): Spline eğrisi güncellendi ({removed}).",
+  "Dynamic Height": "Dinamik yükseklik",
+  "With comma as x,y separator, type a dot for decimals (e.g. {v0}), or switch to Decimal mark in Settings.": "Virgül x ve y ayırıcısıyken ondalık sayılar için nokta yazın (örn. {v0}) veya Ayarlar bölümünden Ondalık işareti seçeneğine geçin."
 }

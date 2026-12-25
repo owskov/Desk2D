@@ -41,6 +41,8 @@ import {
   parseNumberExpr,
   parseAngleExpr,
   withInputUnits,
+  type CommaReading,
+  type TypedCommaMode,
   pickBestEntity,
   resolveSnap,
   SnapResult,
@@ -99,12 +101,23 @@ import {
   computeCommandPreview,
   isObjectPickStep,
   isPickingRotationReference,
+  isRectSizeStep,
   isRotateAngleStep,
+  rectSizeRotationRad,
   cursorValueKind,
   scaleFactorFromDrag,
 } from '../engine/commandRunner';
 import { pickPaperBlockAt } from '../engine/blockXrefCommands';
-import { cursorCommaText, normalizeCursorNumber, resolveCursorEntry } from '../engine/cursorEntry';
+import {
+  cursorCommaText,
+  formatRectReadout,
+  inspectRectCursorComma,
+  normalizeCursorNumber,
+  placeRectHud,
+  rectLocalDelta,
+  resolveCursorEntry,
+  resolveTypedRectPreviewCorner,
+} from '../engine/cursorEntry';
 import { computePaperSheetTransform, normalizePaperRect, paperMmToScreen, screenToPaperMm, snapPaperPoint, viewportOverlap, VIEWPORT_SCALE_PRESETS } from '@core/paperSheet';
 import { useUiI18n } from './UiLanguageContext';
 import { selectedWireConnection, selectedWireNumbers } from '@niche/index';
@@ -186,6 +199,10 @@ interface CadCanvasProps {
   clearRotationDraft?: () => void;
   onLeaveReferenceAngle?: (value: string, backwards: boolean) => void;
   onCommandInput?: (input: string, inputMeta?: CommandPointMeta) => void;
+  commaMode?: TypedCommaMode | null;
+  onCursorCommaAsk?: (sampleRaw: string, onChosen: (mode: TypedCommaMode) => void) => void;
+  onCursorCommaLog?: (readings: readonly CommaReading[]) => void;
+  onCursorCommaRefuse?: (raw: string, reason: 'decimal' | 'separator') => void;
   onFinishOrRepeat: () => void;
   onCancelCommand: () => void;
   onGripCommit: (entityId: string, gripId: string, newPos: Point2D) => void;
@@ -272,6 +289,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   clearRotationDraft,
   onLeaveReferenceAngle,
   onCommandInput,
+  commaMode,
+  onCursorCommaAsk,
+  onCursorCommaLog,
+  onCursorCommaRefuse,
   onFinishOrRepeat,
   onCancelCommand,
   onGripCommit,
@@ -347,6 +368,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const [dynAnchor, setDynAnchor] = useState<Point2D | null>(null);
   const dynDistRef = useRef<HTMLInputElement>(null);
   const dynAngRef = useRef<HTMLInputElement>(null);
+  const dynHudRef = useRef<HTMLDivElement>(null);
   const cursorScreenRef = useRef<Point2D | null>(null);
   cursorScreenRef.current = cursorScreen;
   const lastPointerTypeRef = useRef<string>('mouse');
@@ -901,6 +923,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const rotateDegrees = isRotateAngleStep(activeCommand);
   // A factor, angle, width or count step: one field, no distance or angle readout that does not apply.
   const cursorKind = rotateDegrees ? null : cursorValueKind(activeCommand);
+  // Two-corner box steps (RECTANG, PDFCLIP, XCLIP, IMAGECLIP, ZOOM): Width and Height fields in drawing units.
+  const rectSize = !rotateDegrees && !cursorKind && isRectSizeStep(activeCommand);
 
   useEffect(() => {
     if (!rotateDegrees) setAngleOrigin(null);
@@ -1265,6 +1289,17 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         const radius = Math.max(1, effectiveCursor ? dist(base, effectiveCursor) : 0);
         const angle = typedRotation * Math.PI / 180;
         previewPoint = { x: base.x + radius * Math.cos(angle), y: base.y + radius * Math.sin(angle) };
+      } else if (rectSize && activeCommand.basePoint && (dynDist.trim() || dynAng.trim())) {
+        const typedCorner = resolveTypedRectPreviewCorner(
+          activeCommand,
+          activeCommand.basePoint,
+          effectiveCursor ?? activeCommand.basePoint,
+          dynDist,
+          dynAng,
+          doc.settings.units,
+          commaMode ?? null,
+        );
+        if (typedCorner) previewPoint = typedCorner;
       }
       // A typed scale factor previews exactly that factor, as Enter or a click will apply it.
       const prev = computeCommandPreview(activeCommand, previewPoint ?? null, doc, viewZoom,
@@ -1613,6 +1648,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     cursorWorld,
     typedRotation,
     typedFactor,
+    rectSize,
+    dynDist,
+    dynAng,
+    commaMode,
     referenceDirection,
     activeCommand,
     theme,
@@ -2875,30 +2914,72 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     setQuickDimPending(null);
   };
 
-  const commitDynInput = (suppressConstraints = false) => {
+  const commitDynInput = (
+    suppressConstraints = false,
+    commaModeOverride?: TypedCommaMode,
+    snapshot?: { dist: string; ang: string; livePt: Point2D },
+  ) => {
     if (!activeCommand?.basePoint || !onCommandInput) return;
-    // "Comma on the command line" (#252): comma text goes the command-line way, so it follows the same choice.
-    const commaText = cursorCommaText(activeCommand, dynDist, dynAng);
-    if (commaText !== null) {
-      onCommandInput(commaText, suppressConstraints || ctrlHeld ? { suppressConstraints: true } : undefined);
+    const distVal = snapshot ? snapshot.dist : dynDist;
+    const angVal = snapshot ? snapshot.ang : dynAng;
+    const effectiveSuppress = suppressConstraints || ctrlHeld;
+    const base = activeCommand.basePoint;
+    const livePt = snapshot
+      ? snapshot.livePt
+      : liveInference ? liveInference.point : snap ? snap.point : cursorWorld ?? base;
+
+    const clearDynFields = () => {
       setDynDist('');
       setDynAng('');
       setDynFieldFocused(null);
       setDynAnchor(null);
       dynDistRef.current?.blur();
       dynAngRef.current?.blur();
+    };
+
+    if (rectSize) {
+      const activeCommaMode: TypedCommaMode | null = commaModeOverride !== undefined ? commaModeOverride : (commaMode ?? null);
+      const commaCheck = inspectRectCursorComma(activeCommand, distVal, angVal, activeCommaMode, doc.settings.units);
+      if (commaCheck.action === 'ask' && onCursorCommaAsk) {
+        const captured = { dist: distVal, ang: angVal, livePt };
+        onCursorCommaAsk(commaCheck.sampleRaw, (chosen) => {
+          commitDynInput(suppressConstraints, chosen, captured);
+        });
+        return;
+      }
+      if (commaCheck.action === 'cli') {
+        onCommandInput(commaCheck.raw, effectiveSuppress ? { suppressConstraints: true } : undefined);
+        clearDynFields();
+        return;
+      }
+      if (commaCheck.action === 'refuse') {
+        onCursorCommaRefuse?.(commaCheck.raw, commaCheck.reason);
+        return;
+      }
+      if (commaCheck.action === 'none' && commaCheck.readings.length > 0) {
+        onCursorCommaLog?.(commaCheck.readings);
+      }
+    }
+
+    // "Comma on the command line" (#252): comma text goes the command-line way, so it follows the same choice.
+    const commaText = cursorCommaText(activeCommand, distVal, angVal);
+    if (commaText !== null) {
+      onCommandInput(commaText, effectiveSuppress ? { suppressConstraints: true } : undefined);
+      clearDynFields();
       return;
     }
-    const effectiveSuppress = suppressConstraints || ctrlHeld;
-    const base = activeCommand.basePoint;
-    const livePt = liveInference ? liveInference.point : snap ? snap.point : cursorWorld ?? base;
     const ucsRotDeg = ((doc.ucs?.rotation || 0) * 180) / Math.PI;
     const curAWorld = ((Math.atan2(livePt.y - base.y, livePt.x - base.x) * 180) / Math.PI + 360) % 360;
+    const rectDelta = rectSize ? rectLocalDelta(base, livePt, rectSizeRotationRad(activeCommand)) : null;
     // One rule for every step: what the command asks for decides what the typed number means (cursorEntry.ts).
-    const entry = resolveCursorEntry(activeCommand, dynDist, dynAng, {
+    const entry = resolveCursorEntry(activeCommand, distVal, angVal, {
       liveDist: dist(base, livePt),
       liveAngleUcs: ((curAWorld - ucsRotDeg) % 360 + 360) % 360,
       inferConstraints: Boolean(doc.settings.inferConstraints),
+      liveDx: rectDelta?.dx,
+      liveDy: rectDelta?.dy,
+      units: doc.settings.units,
+      commaMode: commaModeOverride !== undefined ? commaModeOverride : (commaMode ?? null),
     });
     if (entry.kind === 'none') return;
     const lineLike = activeCommand.name === 'LINE' || (activeCommand.name === 'PLINE' && activeCommand.mode !== 'arc');
@@ -2926,7 +3007,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               ...(effectiveSuppress ? { suppressConstraints: true } : {}),
             }
           : undefined;
-      } else if (entry.meta === 'direct') {
+      } else if (entry.meta === 'rect' || entry.meta === 'direct') {
         meta = effectiveSuppress ? { suppressConstraints: true } : undefined;
       } else if (entry.meta === 'directional') {
         // Direct distance entry with the directional previews (H/V, hover-parallel), without ambient coincidences.
@@ -2935,12 +3016,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }
       onCommandInput(entry.input, meta);
     }
-    setDynDist('');
-    setDynAng('');
-    setDynFieldFocused(null);
-    setDynAnchor(null);
-    dynDistRef.current?.blur();
-    dynAngRef.current?.blur();
+    clearDynFields();
   };
 
   const splitView = doc.activeSpace === 'model' && doc.tiledVports && doc.tiledVports !== 'single';
@@ -3003,40 +3079,69 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           // The Reference chip is outside the viewport. Keep Tab available before the next mouse move.
           const hudPos = dynAnchor ?? (rotateDegrees ? angleOrigin : null) ?? cursorScreen ?? { x: size.width / 2, y: size.height - 70 };
           const hudPoint = liveInference?.point ?? snap?.point ?? cursorWorld;
-          const hudW = rotateDegrees ? angleHud.width : cursorKind ? 110 : 196;
+          const measuredHudW = dynHudRef.current?.offsetWidth;
+          const hudW = rotateDegrees
+            ? angleHud.width
+            : cursorKind
+              ? 110
+              : rectSize
+                ? Math.max(260, measuredHudW ?? 300)
+                : 196;
           const hudH = angleHud.height;
           const gap = rotateDegrees ? angleHud.gap : 20;
           const margin = angleHud.margin;
-          const hudLeft =
-            hudPos.x + gap + hudW <= size.width - margin
-              ? Math.max(margin, hudPos.x + gap)
-              : Math.max(margin, hudPos.x - gap - hudW);
-          // At the top edge the snap label flips below its marker. Allow for the
-          // 14 px snap aperture, 11 px label offset and 17 px label height.
           const below = hudPos.y + gap + hudH <= size.height - margin;
           const yGap = snap?.kind && !dynAnchor && (hudPos.y < 44 || !below) ? 48 : gap;
-          const hudTop = Math.max(margin, Math.min(size.height - margin - hudH,
-            below ? hudPos.y + yGap : hudPos.y - yGap - hudH));
+          const baseScreen = rectSize ? paneWorldToScreen(activeCommand.basePoint, getActivePane()) : null;
+          const rectPos = rectSize
+            ? placeRectHud(hudPos, baseScreen, hudW, hudH, size.width, size.height, gap, margin, yGap)
+            : null;
+          const hudLeft = rectPos
+            ? rectPos.left
+            : hudPos.x + gap + hudW <= size.width - margin
+              ? Math.max(margin, hudPos.x + gap)
+              : Math.max(margin, hudPos.x - gap - hudW);
+          const hudTop = rectPos
+            ? rectPos.top
+            : Math.max(margin, Math.min(size.height - margin - hudH,
+                below ? hudPos.y + yGap : hudPos.y - yGap - hudH));
+          const liveRectDelta = rectSize && hudPoint
+            ? rectLocalDelta(activeCommand.basePoint, hudPoint, rectSizeRotationRad(activeCommand))
+            : null;
+          const liveRectWText = liveRectDelta ? formatRectReadout(Math.abs(liveRectDelta.dx), doc.settings.precision) : '';
+          const liveRectHText = liveRectDelta ? formatRectReadout(Math.abs(liveRectDelta.dy), doc.settings.precision) : '';
+          const isLightHud = theme === 'light';
+          const hudBg = isLightHud ? 'rgba(255, 255, 255, 0.97)' : 'rgba(15, 23, 42, 0.95)';
+          const hudBorder = isLightHud ? '#0284c7' : '#38bdf8';
+          const hudText = isLightHud ? '#0f172a' : '#e2e8f0';
+          const inputBg = isLightHud ? '#f8fafc' : '#0f172a';
+          const inputBorder = isLightHud ? '#94a3b8' : '#334155';
+          const inputFocusBorder = isLightHud ? '#0284c7' : '#38bdf8';
+          const firstFieldColor = isLightHud ? '#0369a1' : '#7dd3fc';
+          const secondFieldColor = isLightHud ? '#1e40af' : '#fde68a';
           return (
           <div
+            ref={dynHudRef}
             data-testid="dyn-input-hud"
+            data-dyn-mode={rectSize ? 'rect' : rotateDegrees ? 'rotate' : cursorKind ?? 'polar'}
             style={{
               position: referenceDirection ? 'relative' : 'absolute',
               flexShrink: 0,
               left: referenceDirection ? undefined : hudLeft,
               top: referenceDirection ? undefined : hudTop,
               display: 'flex',
-              gap: 4,
+              gap: rectSize ? 5 : 4,
               alignItems: 'center',
-              background: 'rgba(15, 23, 42, 0.92)',
-              border: '1px solid #38bdf8',
+              background: hudBg,
+              border: `1px solid ${hudBorder}`,
               borderRadius: 4,
-              padding: '3px 6px',
+              padding: rectSize ? '3px 7px' : '3px 6px',
+              boxShadow: isLightHud ? '0 2px 8px rgba(15, 23, 42, 0.16)' : '0 2px 8px rgba(0, 0, 0, 0.35)',
               zIndex: 35,
               pointerEvents: rotateDegrees || dynFieldFocused ? 'auto' : 'none',
               cursor: rotateDegrees ? 'text' : undefined,
               fontSize: 11,
-              color: '#e2e8f0',
+              color: hudText,
             }}
             onMouseDown={(e) => {
               e.stopPropagation();
@@ -3048,23 +3153,28 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             onMouseUp={(e) => e.stopPropagation()}
             onMouseMove={(e) => e.stopPropagation()}
           >
+            {rectSize && <span style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{__tr("Width", "prop")}</span>}
             {!rotateDegrees && hudPoint && <input
               ref={dynDistRef}
-              aria-label={__tr(cursorKind === 'factor' ? "Dynamic Scale Factor" : cursorKind === 'angle' ? "Dynamic Angle"
+              aria-label={__tr(rectSize ? "Dynamic Width"
+                : cursorKind === 'factor' ? "Dynamic Scale Factor" : cursorKind === 'angle' ? "Dynamic Angle"
                 : cursorKind === 'width' ? "Dynamic Width" : cursorKind === 'count' ? "Dynamic Count" : "Dynamic Distance")}
-              data-cursor-value={cursorKind ?? 'distance'}
+              data-cursor-value={rectSize ? 'width' : (cursorKind ?? 'distance')}
+              placeholder={rectSize ? liveRectWText : undefined}
               value={
                 dynFieldFocused === 'dist' || dynDist
                   ? dynDist
-                  : cursorKind === 'factor'
-                    // The factor a click applies, not the distance it is measured from.
-                    ? scaleFactorFromDrag(activeCommand.basePoint, hudPoint).toFixed(3)
-                    : cursorKind
-                      ? ''
-                      : dist(
-                          activeCommand.basePoint,
-                          hudPoint,
-                        ).toFixed(doc.settings.precision)
+                  : rectSize
+                    ? liveRectWText
+                    : cursorKind === 'factor'
+                      // The factor a click applies, not the distance it is measured from.
+                      ? scaleFactorFromDrag(activeCommand.basePoint, hudPoint).toFixed(3)
+                      : cursorKind
+                        ? ''
+                        : dist(
+                            activeCommand.basePoint,
+                            hudPoint,
+                          ).toFixed(doc.settings.precision)
               }
               onFocus={() => {
                 setDynFieldFocused('dist');
@@ -3100,39 +3210,45 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                 }
               }}
               style={{
-                width: 64,
-                background: '#0f172a',
-                color: '#38bdf8',
-                border: '1px solid #334155',
+                width: rectSize ? 68 : 64,
+                background: inputBg,
+                color: firstFieldColor,
+                border: `1px solid ${dynFieldFocused === 'dist' ? inputFocusBorder : inputBorder}`,
                 borderRadius: 3,
                 padding: '1px 4px',
                 fontFamily: 'ui-monospace, Consolas, monospace',
                 fontSize: 11,
+                outline: 'none',
               }}
             />}
             {cursorKind === 'factor' && <span aria-hidden="true">×</span>}
             {cursorKind === 'angle' && <span aria-hidden="true">°</span>}
-            {!cursorKind && <span style={{ opacity: 0.7 }}>∠</span>}
+            {rectSize && <span style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{__tr("Height", "prop")}</span>}
+            {!cursorKind && !rectSize && <span style={{ opacity: 0.7 }}>∠</span>}
             {!cursorKind && <input
               ref={dynAngRef}
               data-reference-angle={referenceDirection ? true : undefined}
+              data-cursor-value={rectSize ? 'height' : 'angle'}
               title={rotateDegrees ? (uiLang === 'da' ? 'Skriv vinklen og tryk Enter' : 'Type the angle and press Enter') : undefined}
-              aria-label={__tr("Dynamic Angle")}
+              aria-label={__tr(rectSize ? "Dynamic Height" : "Dynamic Angle")}
+              placeholder={rectSize ? liveRectHText : undefined}
               value={
-                cliAngle !== null ? String(cliAngle) : dynFieldFocused === 'ang' || dynAng
-                  ? dynAng
-                  : !hudPoint || (referenceDirection && dist(hudPoint, activeCommand.basePoint) <= 1e-9) ? '' : (
-                      (((((Math.atan2(
-                        hudPoint.y - activeCommand.basePoint.y,
-                        hudPoint.x - activeCommand.basePoint.x,
-                      ) -
-                        (doc.ucs?.rotation || 0)) *
-                        180) /
-                        Math.PI) %
-                        360) +
-                        360) %
-                      360
-                    ).toFixed(1)
+                rectSize
+                  ? (dynFieldFocused === 'ang' || dynAng ? dynAng : liveRectHText)
+                  : cliAngle !== null ? String(cliAngle) : dynFieldFocused === 'ang' || dynAng
+                    ? dynAng
+                    : !hudPoint || (referenceDirection && dist(hudPoint, activeCommand.basePoint) <= 1e-9) ? '' : (
+                        (((((Math.atan2(
+                          hudPoint.y - activeCommand.basePoint.y,
+                          hudPoint.x - activeCommand.basePoint.x,
+                        ) -
+                          (doc.ucs?.rotation || 0)) *
+                          180) /
+                          Math.PI) %
+                          360) +
+                          360) %
+                        360
+                      ).toFixed(1)
               }
               onFocus={() => {
                 if (cliAngle !== null) {
@@ -3185,18 +3301,20 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                 }
               }}
               style={{
-                width: 52,
+                width: rectSize ? 68 : 52,
                 cursor: rotateDegrees ? 'text' : undefined,
-                background: '#0f172a',
-                color: '#fbbf24',
-                border: '1px solid #334155',
+                background: inputBg,
+                color: secondFieldColor,
+                border: `1px solid ${dynFieldFocused === 'ang' ? inputFocusBorder : inputBorder}`,
                 borderRadius: 3,
                 padding: '1px 4px',
                 fontFamily: 'ui-monospace, Consolas, monospace',
                 fontSize: 11,
+                outline: 'none',
               }}
             />}
-            {!cursorKind && <span>°</span>}
+            {rectSize && <span style={{ opacity: 0.85, fontWeight: 600, whiteSpace: 'nowrap' }}>{doc.settings.units}</span>}
+            {!cursorKind && !rectSize && <span>°</span>}
           </div>
           );
         })();

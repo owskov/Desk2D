@@ -10001,5 +10001,7 @@
   "LENGTHEN ({mode}={value}): Updated polyline.": "LENGTHEN ({mode}={value}): De polylijn is bijgewerkt.",
   "LENGTHEN ({mode}={value}): Updated spline.": "LENGTHEN ({mode}={value}): De spline is bijgewerkt.",
   "LENGTHEN ({mode}={value}): Updated polyline ({removed}).": "LENGTHEN ({mode}={value}): De polylijn is bijgewerkt ({removed}).",
-  "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value}): De spline is bijgewerkt ({removed})."
+  "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value}): De spline is bijgewerkt ({removed}).",
+  "Dynamic Height": "Dynamische hoogte",
+  "With comma as x,y separator, type a dot for decimals (e.g. {v0}), or switch to Decimal mark in Settings.": "Als een komma x en y scheidt, typ je een punt voor decimalen (bijv. {v0}) of schakel je in Instellingen over op Decimaalteken."
 }
