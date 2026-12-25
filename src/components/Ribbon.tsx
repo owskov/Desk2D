@@ -1169,12 +1169,17 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                       <ToolBtn cmd="BEDIT" label="Block Editor" icon="BLOCK" />
                       <ToolBtn cmd="DYNBLOCKEDITOR" label="Add Grips" icon="BLOCK" />
                       <ToolBtn cmd="RENAMEANONBLOCKS" label="Name Blocks" icon="BLOCK" />
-                      <ToolBtn cmd="RENAME" label="Rename" icon="BLOCK" desc="Give a block, layer or style a new name" />
                     </div>
                     <div className="ribbon-col">
                       <ToolBtn cmd="ATTDEF" label="Add Field" icon="TEXT" />
                       <ToolBtn cmd="ATTEDIT" label="Edit Values" icon="TEXT" />
                       <ToolBtn cmd="ATTSYNC" label="Sync Fields" icon="TEXT" />
+                    </div>
+                    <div className="ribbon-col">
+                      <ToolBtn cmd="RENAME" label="Rename" icon="BLOCK" desc="Give a block, layer or style a new name" />
+                      {feat('find_blocks') && (
+                        <ToolBtn cmd="FINDBLOCKS" label="Find Blocks" icon="BLOCK" />
+                      )}
                     </div>
                   </>
                 ) : (
@@ -1184,13 +1189,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     <div className="ribbon-col">
                       <ToolBtn cmd="EXPLODE" label="Explode" />
                       <ToolBtn cmd="RENAME" label="Rename" icon="BLOCK" desc="Give a block, layer or style a new name" />
+                      {feat('find_blocks') && (
+                        <ToolBtn cmd="FINDBLOCKS" label="Find Blocks" icon="BLOCK" />
+                      )}
                     </div>
                   </>
-                )}
-                {feat('find_blocks') && (
-                  <div className="ribbon-col">
-                    <ToolBtn cmd="FINDBLOCKS" label="Find Blocks" icon="BLOCK" />
-                  </div>
                 )}
               </div>
               <div className="ribbon-group-title">
