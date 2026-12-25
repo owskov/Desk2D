@@ -48,6 +48,8 @@ export interface AutosaveIndexEntry {
   name: string;
   updatedAt: number;
   drawings?: AutosaveDrawingInfo[];
+  /** Length of the copy's text when it was written (gendan-varig-kopi-01): a copy of another length is not whole. */
+  chars?: number;
 }
 
 /** Valid drawing infos from stored (untrusted) data, or undefined. */
@@ -77,6 +79,10 @@ export interface RecoverableAutosave {
   isLegacy?: boolean;
   isIdb?: boolean;
   drawings?: AutosaveDrawingInfo[];
+  /** Text length recorded when written (localStorage copies; absent on copies from beta.38 and older). */
+  chars?: number;
+  /** Byte size recorded when written (IndexedDB copies; absent on copies from beta.38 and older). */
+  bytes?: number;
 }
 
 /** A heavy-drawing autosave in IndexedDB: its JSON stays in a Blob until the user restores it. */
@@ -434,6 +440,7 @@ export function detachOwnAutosaveForRecovery(
         name: ownEntry?.name ?? 'Autosave_Restored',
         updatedAt: ownEntry?.updatedAt ?? nowMs,
         ...(ownEntry?.drawings ? { drawings: ownEntry.drawings } : {}),
+        ...(ownEntry?.chars !== undefined ? { chars: ownEntry.chars } : {}),
       },
       ...index.filter((e) => e.id !== instanceId),
     ];
@@ -459,7 +466,8 @@ export function readAutosaveIndex(localStore?: StorageLike | null): AutosaveInde
       )
       .map((e) => {
         const drawings = sanitizeDrawingInfos(e.drawings);
-        return drawings ? { id: e.id, name: e.name, updatedAt: e.updatedAt, drawings } : { id: e.id, name: e.name, updatedAt: e.updatedAt };
+        const chars = typeof e.chars === 'number' && Number.isFinite(e.chars) && e.chars >= 0 ? e.chars : undefined;
+        return { id: e.id, name: e.name, updatedAt: e.updatedAt, ...(drawings ? { drawings } : {}), ...(chars !== undefined ? { chars } : {}) };
       })
       .sort((a, b) => b.updatedAt - a.updatedAt);
   } catch {
@@ -671,7 +679,7 @@ export function writeInstanceAutosave(
     }
   }
 
-  let nextIndex: AutosaveIndexEntry[] = [{ id: instanceId, ...labelParts(docName), updatedAt: nowMs }, ...others];
+  let nextIndex: AutosaveIndexEntry[] = [{ id: instanceId, ...labelParts(docName), updatedAt: nowMs, chars: serialized.length }, ...others];
   while (!safeWriteIndex(store, nextIndex)) {
     const tailOthers = nextIndex.slice(1);
     // Also prefer evicting `safeReplaceId` FIRST when only the index write exceeds quota!
@@ -781,7 +789,7 @@ export function rewriteRecoverySlot(
   }
   bumpAutosaveGeneration(slotId);
   if (slotId === LEGACY_AUTOSAVE_KEY) return true;
-  const next = [...readAutosaveIndex(store).filter((e) => e.id !== slotId), { id: slotId, ...labelParts(label), updatedAt }].sort(
+  const next = [...readAutosaveIndex(store).filter((e) => e.id !== slotId), { id: slotId, ...labelParts(label), updatedAt, chars: raw.length }].sort(
     (a, b) => b.updatedAt - a.updatedAt,
   );
   if (safeWriteIndex(store, next)) return true;
@@ -846,7 +854,14 @@ export function listRecoverableAutosaves(
     try {
       const raw = store.getItem(instanceAutosaveKey(entry.id));
       if (raw) {
-        out.push({ id: entry.id, name: entry.name, raw, updatedAt: entry.updatedAt, ...(entry.drawings ? { drawings: entry.drawings } : {}) });
+        out.push({
+          id: entry.id,
+          name: entry.name,
+          raw,
+          updatedAt: entry.updatedAt,
+          ...(entry.drawings ? { drawings: entry.drawings } : {}),
+          ...(entry.chars !== undefined ? { chars: entry.chars } : {}),
+        });
         seen.add(entry.id);
       }
     } catch {
@@ -933,7 +948,18 @@ interface IdBAutosaveRecord {
   raw: string | Blob;
   updatedAt: number;
   drawings?: AutosaveDrawingInfo[];
+  /** Size of `raw` when written (gendan-varig-kopi-01); absent on records from beta.38 and older. */
+  bytes?: number;
 }
+
+/**
+ * gendan-varig-kopi-01: Chromium keeps localStorage changes in memory and writes them to disk later (after a burst
+ * of changes at most about once a minute), so a crash of the whole browser lost the last minute of work. Every
+ * recovery copy is therefore also written to IndexedDB, whose transactions are committed to disk before they
+ * report `complete`. `strict` asks the browser to flush that commit to the disk itself (not only to the operating
+ * system), so it also survives a power cut or a crash of the PC. Browsers without the option ignore it.
+ */
+const DURABLE_TX: IDBTransactionOptions = { durability: 'strict' };
 
 /**
  * Text of a recoverable autosave payload. IndexedDB slots keep their JSON in a Blob so that
@@ -1045,9 +1071,9 @@ async function writeLargeAutosaveIdbNow(
     const liveMap = readLiveInstances(undefined, nowMs);
     const payload = typeof raw === 'string' ? new Blob([raw], { type: 'application/json' }) : raw;
     return await new Promise<boolean>((resolve) => {
-      const tx = db.transaction(IDB_STORE, 'readwrite');
+      const tx = db.transaction(IDB_STORE, 'readwrite', DURABLE_TX);
       const store = tx.objectStore(IDB_STORE);
-      store.put({ id: instanceId, ...labelParts(docName), raw: payload, updatedAt: nowMs } satisfies IdBAutosaveRecord);
+      store.put({ id: instanceId, ...labelParts(docName), raw: payload, updatedAt: nowMs, bytes: payload.size } satisfies IdBAutosaveRecord);
       txCreated();
 
       // Prune oldest inactive IDB recovery slots beyond MAX_INACTIVE_AUTOSAVE_SLOTS
@@ -1173,7 +1199,7 @@ async function deleteLargeAutosaveIdbNow(instanceId: string, txCreated: () => vo
   if (!db) return;
   try {
     await new Promise<void>((resolve) => {
-      const tx = db.transaction(IDB_STORE, 'readwrite');
+      const tx = db.transaction(IDB_STORE, 'readwrite', DURABLE_TX);
       tx.objectStore(IDB_STORE).delete(instanceId);
       txCreated();
       tx.oncomplete = () => {
@@ -1199,28 +1225,38 @@ async function deleteLargeAutosaveIdbNow(instanceId: string, txCreated: () => vo
 }
 
 /**
- * Detach an existing own-window IndexedDB autosave slot on boot into an immutable `rec_idb_*` slot
- * so a fresh reload or new edit never destroys an unrecovered heavy drawing!
+ * Detach an existing own-window IndexedDB autosave slot on boot into an immutable recovery slot so a fresh reload or
+ * new edit never destroys an unrecovered drawing. `targetId` is the slot the localStorage copy of the same window was
+ * detached into at boot (gendan-varig-kopi-01): both copies of one drawing then share one id, so the newest whole
+ * one is chosen and the drawing is never listed twice. Without it a new `rec_idb_*` slot is made.
  */
-export async function detachOwnLargeAutosaveIdb(instanceId: string, nowMs = Date.now()): Promise<boolean> {
+export function detachOwnLargeAutosaveIdb(instanceId: string, nowMs = Date.now(), targetId?: string | null): Promise<boolean> {
+  return enqueueAutosaveIdbOp(instanceId, (txCreated) => detachOwnLargeAutosaveIdbNow(instanceId, nowMs, targetId ?? null, txCreated));
+}
+
+async function detachOwnLargeAutosaveIdbNow(instanceId: string, nowMs: number, targetId: string | null, txCreated: () => void): Promise<boolean> {
   const db = await openAutosaveIdb();
   if (!db) return false;
   try {
     return await new Promise<boolean>((resolve) => {
-      const tx = db.transaction(IDB_STORE, 'readwrite');
+      const tx = db.transaction(IDB_STORE, 'readwrite', DURABLE_TX);
       const store = tx.objectStore(IDB_STORE);
       const getReq = store.get(instanceId);
+      txCreated();
       let detached = false;
       getReq.onsuccess = () => {
         const rec = getReq.result as IdBAutosaveRecord | undefined;
         if (rec && rec.raw) {
-          const recId = `rec_idb_${nowMs.toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+          const recId = targetId && targetId !== instanceId
+            ? targetId
+            : `rec_idb_${nowMs.toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
           store.put({
             id: recId,
             name: rec.name,
             raw: rec.raw,
             updatedAt: rec.updatedAt || nowMs,
             ...(rec.drawings ? { drawings: rec.drawings } : {}),
+            ...(typeof rec.bytes === 'number' ? { bytes: rec.bytes } : {}),
           } satisfies IdBAutosaveRecord);
           store.delete(instanceId);
           detached = true;
@@ -1267,13 +1303,15 @@ export async function listLargeAutosavesIdb(
         for (const r of rows) {
           if (!r || !r.id || !r.raw) continue;
           if (r.id === excludeInstanceId || r.id in liveMap) continue;
+          const drawings = sanitizeDrawingInfos(r.drawings);
           out.push({
             id: r.id,
             name: r.name || 'Autosave_Restored',
             raw: r.raw,
             updatedAt: r.updatedAt || 0,
             isIdb: true,
-            ...(sanitizeDrawingInfos(r.drawings) ? { drawings: sanitizeDrawingInfos(r.drawings) } : {}),
+            ...(drawings ? { drawings } : {}),
+            ...(typeof r.bytes === 'number' && Number.isFinite(r.bytes) ? { bytes: r.bytes } : {}),
           });
         }
         out.sort((a, b) => b.updatedAt - a.updatedAt);
@@ -1293,4 +1331,150 @@ export async function listLargeAutosavesIdb(
     }
     return [];
   }
+}
+
+/* ============================================================================
+ * gendan-varig-kopi-01: every recovery copy is kept twice — in localStorage (synchronous: survives a closed tab
+ * and F5, also when the page is gone before an asynchronous write could finish) and durably in IndexedDB (survives
+ * a crash of the whole browser or the PC; localStorage reaches the disk only up to about a minute later). Both
+ * copies of one window share its slot id; at start the newest whole copy of each slot is shown.
+ * ============================================================================ */
+
+export interface RecoveryCopyWrite {
+  /** The localStorage copy was written (synchronously). */
+  local: boolean;
+  /** Resolves true once the durable IndexedDB copy is committed; false when IndexedDB is missing, blocked or full. */
+  durable: Promise<boolean>;
+}
+
+/**
+ * Write this window's recovery copy to localStorage and, with the same time stamp, durably to IndexedDB.
+ * `replaceSlotId`: a non-live copy being restored, evicted first if localStorage is short of room.
+ */
+export function writeRecoveryCopy(
+  instanceId: string,
+  docName: AutosaveLabel,
+  serialized: string,
+  opts: { replaceSlotId?: string | null; nowMs?: number; localStore?: StorageLike | null } = {},
+): RecoveryCopyWrite {
+  const nowMs = opts.nowMs ?? Date.now();
+  let local = false;
+  try {
+    local = writeInstanceAutosave(instanceId, docName, serialized, opts.localStore, nowMs, opts.replaceSlotId ?? null);
+  } catch {
+    local = false;
+  }
+  const durable = writeLargeAutosaveIdb(instanceId, docName, serialized, nowMs).catch(() => false);
+  return { local, durable };
+}
+
+/** Remove a recovery copy for good from both stores (Discard, or after its drawings were restored). */
+export async function deleteRecoveryCopy(slotId: string, alsoClearMatchingLegacyRaw?: string, localStore?: StorageLike | null): Promise<void> {
+  deleteAutosaveSlot(slotId, localStore, alsoClearMatchingLegacyRaw);
+  if (slotId === LEGACY_AUTOSAVE_KEY) return;
+  await deleteLargeAutosaveIdb(slotId);
+}
+
+/**
+ * Replace a non-live recovery copy with what is left of it (some of its drawings were restored or discarded),
+ * keeping its time. Writes the durable copy first and only then removes the localStorage one, so a crash in between
+ * never leaves only the old copy; without IndexedDB it rewrites the localStorage copy. False: nothing was changed.
+ */
+export async function rewriteRecoveryCopy(
+  slotId: string,
+  label: AutosaveLabel,
+  raw: string,
+  updatedAt: number,
+  localStore?: StorageLike | null,
+): Promise<boolean> {
+  if (slotId === LEGACY_AUTOSAVE_KEY) return rewriteRecoverySlot(slotId, label, raw, updatedAt, localStore);
+  if (await writeLargeAutosaveIdb(slotId, label, raw, updatedAt).catch(() => false)) {
+    releaseInstanceAutosave(slotId, localStore);
+    return true;
+  }
+  if (!rewriteRecoverySlot(slotId, label, raw, updatedAt, localStore)) return false;
+  // An older durable copy of the slot must not come back in place of what is left.
+  await deleteLargeAutosaveIdb(slotId);
+  return true;
+}
+
+/** Copies up to this size are read and parsed to check that they are whole; larger ones are checked by size. */
+export const RECOVERY_PARSE_CHECK_MAX = 8 * 1024 * 1024;
+const wholeCopyCache = new Map<string, boolean>();
+
+function parsesAsCopy(text: string): boolean {
+  try {
+    const v: unknown = JSON.parse(text);
+    return Boolean(v) && typeof v === 'object';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether a recovery copy is whole: its size is the one recorded when it was written (when recorded; copies from
+ * beta.38 and older have none), and a copy that is not very large is readable JSON. Remembered per version of the
+ * copy, so the 10 s refresh never parses a copy twice.
+ */
+export async function isWholeRecoveryCopy(copy: AnyRecoverableAutosave): Promise<boolean> {
+  const size = typeof copy.raw === 'string' ? copy.raw.length : copy.raw.size;
+  const key = `${copy.isIdb ? 'idb' : 'ls'}|${copy.id}|${copy.updatedAt}|${size}|${copy.chars ?? ''}|${copy.bytes ?? ''}`;
+  const known = wholeCopyCache.get(key);
+  if (known !== undefined) return known;
+  let whole: boolean;
+  try {
+    if (typeof copy.raw === 'string') {
+      whole = (copy.chars === undefined || copy.chars === copy.raw.length) && parsesAsCopy(copy.raw);
+    } else {
+      whole = (copy.bytes === undefined || copy.bytes === copy.raw.size) &&
+        (copy.raw.size > RECOVERY_PARSE_CHECK_MAX || parsesAsCopy(await copy.raw.text()));
+    }
+  } catch {
+    whole = false;
+  }
+  if (wholeCopyCache.size > 200) wholeCopyCache.clear();
+  wholeCopyCache.set(key, whole);
+  return whole;
+}
+
+/**
+ * One copy per slot: the newest whole one (on equal time the durable IndexedDB copy, which is written last and
+ * replaces the other when a copy is rewritten). A half-written or damaged copy never wins over an older whole one;
+ * when no copy of a slot is whole, the newest is kept so the user sees it and can discard it. Newest slot first.
+ * Copies of a slot are only checked when there is more than one, so the usual single copy costs nothing.
+ */
+export async function pickNewestWholeCopies(
+  copies: readonly AnyRecoverableAutosave[],
+  isWhole: (copy: AnyRecoverableAutosave) => Promise<boolean> = isWholeRecoveryCopy,
+): Promise<AnyRecoverableAutosave[]> {
+  const bySlot = new Map<string, AnyRecoverableAutosave[]>();
+  for (const c of copies) {
+    const list = bySlot.get(c.id);
+    if (list) list.push(c);
+    else bySlot.set(c.id, [c]);
+  }
+  const out: AnyRecoverableAutosave[] = [];
+  for (const list of bySlot.values()) {
+    if (list.length === 1) {
+      out.push(list[0]);
+      continue;
+    }
+    const ordered = [...list].sort((a, b) => b.updatedAt - a.updatedAt || Number(Boolean(b.isIdb)) - Number(Boolean(a.isIdb)));
+    let chosen: AnyRecoverableAutosave | null = null;
+    for (const c of ordered) {
+      if (await isWhole(c)) {
+        chosen = c;
+        break;
+      }
+    }
+    out.push(chosen ?? ordered[0]);
+  }
+  return out.sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+/** Every recovery copy other windows left behind (crashed, closed or reloaded), newest whole copy per slot. */
+export async function listRecoveryCopies(currentInstanceId: string, nowMs = Date.now()): Promise<AnyRecoverableAutosave[]> {
+  const local = listRecoverableAutosaves(currentInstanceId, undefined, nowMs);
+  const durable = await listLargeAutosavesIdb(currentInstanceId, nowMs);
+  return pickNewestWholeCopies([...local, ...durable]);
 }

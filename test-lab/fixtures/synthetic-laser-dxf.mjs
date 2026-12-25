@@ -22,7 +22,13 @@ export function buildDxf({ units = 4, layers = [], ltypes = [], blocks = [], ent
   p(0, 'ENDSEC');
   p(0, 'SECTION'); p(2, 'TABLES');
   p(0, 'TABLE'); p(2, 'LTYPE');
-  for (const lt of ['CONTINUOUS', ...ltypes]) { p(0, 'LTYPE'); p(2, lt); p(70, 0); p(3, lt); p(72, 65); p(73, 0); p(40, 0); }
+  // A linetype is a name (no pattern) or { name, pattern: [dash, -gap, …] } in drawing units.
+  for (const lt of ['CONTINUOUS', ...ltypes]) {
+    const name = typeof lt === 'string' ? lt : lt.name;
+    const pattern = typeof lt === 'string' ? [] : lt.pattern;
+    p(0, 'LTYPE'); p(2, name); p(70, 0); p(3, name); p(72, 65); p(73, pattern.length); p(40, pattern.reduce((s, v) => s + Math.abs(v), 0));
+    for (const v of pattern) { p(49, v); p(74, 0); }
+  }
   p(0, 'ENDTAB');
   p(0, 'TABLE'); p(2, 'LAYER');
   for (const ly of [{ name: '0', color: 7 }, ...layers]) { p(0, 'LAYER'); p(2, ly.name); p(70, 0); p(62, ly.color ?? 7); p(6, ly.ltype ?? 'CONTINUOUS'); }
@@ -245,4 +251,39 @@ export function makeSyntheticBatch(n = 100) {
     out.push({ name: `plate_${String(i + 1).padStart(3, '0')}_${frame}.dxf`, ...d });
   }
   return out;
+}
+
+/**
+ * laser-keep-felt-01: a 300 × 200 bend part with everything a workshop drawing tells the operator. Outline and five
+ * holes on KONTUR; bend line 1 on BEND (layer DASHED, object ByLayer) and bend line 2 on Buk (object DASHED); the notes
+ * »BEND UP 90 R2« (NOTES) and »Buk 90 grader op« (Tekst) next to them; a dimension on DIM; a centre cross on CENTER.
+ */
+export function makeBendPartDxf() {
+  return buildDxf({
+    layers: [
+      { name: 'KONTUR', color: 7 },
+      { name: 'BEND', color: 3, ltype: 'DASHED' },
+      { name: 'Buk', color: 1, ltype: 'DASHED' },
+      { name: 'NOTES', color: 2 },
+      { name: 'Tekst', color: 2 },
+      { name: 'DIM', color: 4 },
+      { name: 'CENTER', color: 6, ltype: 'CENTER' },
+    ],
+    ltypes: [{ name: 'DASHED', pattern: [10, -5] }, { name: 'CENTER', pattern: [20, -4, 4, -4] }],
+    entities: [
+      { t: 'LWPOLYLINE', layer: 'KONTUR', closed: true, pts: [[0, 0], [300, 0], [300, 200], [0, 200]] },
+      { t: 'CIRCLE', layer: 'KONTUR', c: [20, 20], r: 4 },
+      { t: 'CIRCLE', layer: 'KONTUR', c: [280, 20], r: 4 },
+      { t: 'CIRCLE', layer: 'KONTUR', c: [20, 180], r: 4 },
+      { t: 'CIRCLE', layer: 'KONTUR', c: [280, 180], r: 4 },
+      { t: 'CIRCLE', layer: 'KONTUR', c: [150, 100], r: 15 },
+      { t: 'LINE', layer: 'BEND', a: [0, 50], b: [300, 50] },
+      { t: 'LINE', layer: 'Buk', ltype: 'DASHED', a: [0, 150], b: [300, 150] },
+      { t: 'TEXT', layer: 'NOTES', p: [10, 55], h: 5, text: 'BEND UP 90 R2' },
+      { t: 'TEXT', layer: 'Tekst', p: [10, 155], h: 5, text: 'Buk 90 grader op' },
+      { t: 'DIMLINEAR', layer: 'DIM', a: [0, 0], b: [300, 0], dimLine: [150, -20], textPos: [150, -20] },
+      { t: 'LINE', layer: 'CENTER', a: [150, 80], b: [150, 120] },
+      { t: 'LINE', layer: 'CENTER', a: [130, 100], b: [170, 100] },
+    ],
+  });
 }

@@ -29,6 +29,7 @@ import {
   baseBatchReportRow,
   batchItemMatchesFilter,
   buildBatchCsv,
+  batchItemOutputName,
   buildBatchOutputFileName,
   formatBatchBytes,
   nextBatchIndex,
@@ -566,9 +567,16 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
 
   // Re-process everything when the operation config (profile/output options) changes.
   const firstConfig = useRef(operation.configKey);
+  // A Save pressed just as a settings field commits (it commits when it loses focus to the button): the files are
+  // re-processed, Save is disabled or moves under the pointer and its click never arrives (laser-keep-felt-01).
+  // The press is kept and the Save runs once the files are processed again.
+  const saveIntentRef = useRef<{ at: number; armed: boolean } | null>(null);
+  const savePressAtRef = useRef(-Infinity);
   useEffect(() => {
     if (firstConfig.current === operation.configKey) return;
     firstConfig.current = operation.configKey;
+    const intent = saveIntentRef.current;
+    if (intent && !intent.armed) saveIntentRef.current = performance.now() - intent.at < 1500 ? { ...intent, armed: true } : null;
     // New results must be looked at again before they count as reviewed.
     userPickRef.current = null;
     // New rules → new result: earlier review marks no longer apply.
@@ -1261,7 +1269,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       if (reason) blocked.push(`${it.fileName} (${reason})`);
     }
     const revs = new Map(saveable.map((it) => [it.id, revRef.current.get(it.id) ?? 0]));
-    const names = uniquifyBatchFileNames(saveable.map((it) => buildBatchOutputFileName(it.fileName, naming)));
+    const names = uniquifyBatchFileNames(saveable.map((it) => buildBatchOutputFileName(batchItemOutputName(it), naming)));
     const files: BatchSaveFile[] = [];
     const itemIds: string[] = [];
     const failed: string[] = [];
@@ -1463,6 +1471,12 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     try {
       const built = await buildSnapshot();
       if (closedRef.current) return; // Discard & Close while the outputs were built: nothing happens
+      // The field the user just typed in committed as Save was pressed (its blur re-queues the files): save the new
+      // result once it is processed, instead of asking for Save again.
+      if (built === 'changed' && performance.now() - savePressAtRef.current < 1500) {
+        saveIntentRef.current = { at: savePressAtRef.current, armed: true };
+        return;
+      }
       if (built === 'changed') {
         setBanner({
           kind: 'warn',
@@ -1763,6 +1777,13 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     it.result && (it.status === 'ready' || it.status === 'warning') ? (operation.saveBlocker?.(it) ?? null) : null;
 
   const processingCount = summary.pending;
+  // The Save whose click was lost to a settings change (saveIntentRef): run it when the files are ready again.
+  useEffect(() => {
+    if (!saveIntentRef.current?.armed || processingCount > 0 || notesPending > 0 || saving || savingRef.current) return;
+    saveIntentRef.current = null;
+    void handleSave();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [processingCount, notesPending, saving]);
   const selIdx = selected ? visible.findIndex((v) => v.id === selected.id) : -1;
   const applyAction = operation.applyToDrawing;
   const applyAllowedForSelected = Boolean(
@@ -2645,7 +2666,20 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                         : __tr("Nothing can be saved yet — check the rows under “To check” / “Errors”")
                     : writeFilesTitle(summary.saveable, itemVerb, lang)
               }
-              onClick={() => void handleSave()}
+              onPointerDown={(e) => {
+                if (e.button !== 0) return;
+                savePressAtRef.current = performance.now();
+                saveIntentRef.current = { at: savePressAtRef.current, armed: false };
+              }}
+              onClick={() => {
+                // The click came before the files were queued again for a setting that just changed: save when ready.
+                if (firstConfig.current !== opRef.current.configKey || processingCount > 0) {
+                  saveIntentRef.current = { at: performance.now(), armed: true };
+                  return;
+                }
+                saveIntentRef.current = null;
+                void handleSave();
+              }}
             >
               {saving ? (__tr("Saving…")) : trFmt("Save {v0}", { v0: countFiles(summary.saveable) }, lang)}
             </button>

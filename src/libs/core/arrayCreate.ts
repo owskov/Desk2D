@@ -1,7 +1,18 @@
 import { createId } from './entityOps';
 import { createPathArray, createPolarArray, createRectangularArray } from './modifyOps';
+import { ucsRotation } from './coords';
 import type { Point2D } from '@geom/index';
-import type { AssociativeArrayMeta, CadDocument } from './types';
+import type { AssociativeArrayMeta, CadDocument, CadUnit } from './types';
+
+/**
+ * What a new array uses when nothing else is given: the Array panel's first values and the defaults of the typed
+ * -ARRAY prompts (array-fra-script-01). The spacing follows the drawing units.
+ */
+export const ARRAY_DEFAULTS = { rows: 3, cols: 4, polarCount: 6, fillDeg: 360, rotateItems: true, pathValue: 8, pathAlign: true } as const;
+
+export function defaultArraySpacing(units: CadUnit | null | undefined): number {
+  return units === 'in' || units === 'ft' ? 2 : units === 'm' ? 0.5 : units === 'cm' ? 5 : 50;
+}
 
 /** What the Array panel asks for when it makes a new array. */
 export type ArrayCreateSpec =
@@ -64,8 +75,10 @@ export function buildArrayCreation(
   const sourceIds = src.map((e) => e.id);
   if (spec.kind === 'rect') {
     const { rows, cols, rowSp, colSp } = spec;
-    const meta: AssociativeArrayMeta = { arrayId, kind: 'rect', rows, cols, rowSpacing: rowSp, colSpacing: colSp, sourceIds };
-    const created = createRectangularArray(src, rows, cols, rowSp, colSp).map((e) => ({ ...e, arrayMeta: meta }));
+    // Rows and columns follow the UCS the array is made in, as the copies are drawn in the panel's preview.
+    const angle = ucsRotation(doc.ucs);
+    const meta: AssociativeArrayMeta = { arrayId, kind: 'rect', rows, cols, rowSpacing: rowSp, colSpacing: colSp, ...(angle !== 0 ? { angle } : {}), sourceIds };
+    const created = createRectangularArray(src, rows, cols, rowSp, colSp, angle).map((e) => ({ ...e, arrayMeta: meta }));
     return {
       docPatch: (d) => ({ ...d, entities: [...d.entities.map((e) => (srcIds.has(e.id) ? { ...e, arrayMeta: meta } : e)), ...created] }),
       undoLabel: `Rectangular Array (${rows}×${cols})`,

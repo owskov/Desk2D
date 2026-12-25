@@ -11,6 +11,7 @@ import {
 import { computePaperSheetTransform } from '@core/paperSheet';
 import type { Point2D } from '@geom/index';
 import { renderCadScene, renderPlotPreview } from '../renderer/canvasRenderer';
+import { screenInkColor } from '@core/colors';
 import { layoutModelWindowPt } from './multiPagePdf';
 import { exportDocumentToPdf } from './pdfExporter';
 import { exportDocumentToSvg } from './svgExporter';
@@ -162,7 +163,8 @@ function screenMarks(doc: CadDocument): Mark[] {
     theme: 'light', selectedIds: new Set(), hoveredId: null, hoveredGrip: null, activeGrip: null, previewEntities: [],
     rubberBands: [], selectionBox: null, snap: null, cursorScreen: null, cursorWorld: null,
     basePoint: null, activeCommand: null, showCrosshair: false,
-  } as unknown as Parameters<typeof renderCadScene>[4]), MARK));
+  // sort-paa-moerkt-01: magenta is just under 3 : 1 on the light canvas, so the screen shows it a little darker.
+  } as unknown as Parameters<typeof renderCadScene>[4]), screenInkColor(MARK, 'light')));
 }
 
 describe('point marker shape (PDMODE), as plotted by the reference CAD', () => {

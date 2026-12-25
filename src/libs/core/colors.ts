@@ -364,6 +364,146 @@ export function resolveEntityColor(
   return color;
 }
 
+/**
+ * Model Space backgrounds that screen ink is held against: the lighter of the two dark pane colours and the darker of
+ * the two light ones (`canvasRenderer` draws the active pane in #141820 / #f8fafc and the others in #10141c / #f1f5f9).
+ */
+export const SCREEN_CANVAS_BACKGROUND = { dark: '#141820', light: '#f1f5f9' } as const;
+/** Least contrast (WCAG 2) of a drawing colour against the Model Space background on screen (sort-paa-moerkt-01). */
+export const SCREEN_INK_MIN_CONTRAST = 3;
+/** Adapted colours aim a little higher, so a rounded hex never ends up below the minimum. */
+const SCREEN_INK_TARGET_CONTRAST = 3.2;
+/**
+ * Ends of the mirrored band, in OKLab lightness: black on the dark canvas becomes a light grey (still clearly darker than
+ * white), white on the light canvas a dark grey (still lighter than black). A light colour keeps more of its lightness,
+ * so its hue stays visible: pure yellow becomes dark gold, not black. Colour 7 keeps its paper colour (#111827).
+ */
+const SCREEN_INK_DARK_TOP = 0.82;
+const SCREEN_INK_LIGHT_BOTTOM = 0.3;
+const SCREEN_INK_LIGHT_BOTTOM_CHROMA = 0.45;
+const SCREEN_INK_CACHE_MAX = 4096;
+const HEX_COLOR_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+
+function linearChannel(v: number): number {
+  const c = v / 255;
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+}
+
+/** WCAG 2 relative luminance of an sRGB colour (0 = black, 1 = white). */
+export function relativeLuminance(hex: string): number {
+  const [r, g, b] = hexToRgb(hex);
+  return 0.2126 * linearChannel(r) + 0.7152 * linearChannel(g) + 0.0722 * linearChannel(b);
+}
+
+/** WCAG 2 contrast ratio of two colours, 1 … 21. */
+export function contrastRatio(a: string, b: string): number {
+  const la = relativeLuminance(a);
+  const lb = relativeLuminance(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+/** sRGB hex → OKLCh (lightness 0 … 1, chroma, hue in radians). */
+export function hexToOklch(hex: string): [number, number, number] {
+  const [r8, g8, b8] = hexToRgb(hex);
+  const r = linearChannel(r8), g = linearChannel(g8), b = linearChannel(b8);
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  const L = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s;
+  const A = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+  const B = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+  return [L, Math.hypot(A, B), Math.atan2(B, A)];
+}
+
+/** OKLCh → linear sRGB, or null outside the sRGB gamut. */
+function oklchToLinear(L: number, C: number, h: number): [number, number, number] | null {
+  const A = C * Math.cos(h), B = C * Math.sin(h);
+  const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3;
+  const m = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3;
+  const s = (L - 0.0894841775 * A - 1.291485548 * B) ** 3;
+  const rgb: [number, number, number] = [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+  ];
+  return rgb.every((v) => v >= -1e-6 && v <= 1 + 1e-6) ? rgb : null;
+}
+
+/** The colour of lightness `L` and hue `h`, with chroma `C` or as much of it as sRGB holds there. */
+function oklchToHex(L: number, C: number, h: number): string {
+  let rgb = oklchToLinear(L, C, h);
+  if (!rgb) {
+    let lo = 0, hi = C;
+    for (let i = 0; i < 24; i++) {
+      const mid = (lo + hi) / 2;
+      if (oklchToLinear(L, mid, h)) lo = mid;
+      else hi = mid;
+    }
+    rgb = oklchToLinear(L, lo, h) ?? [L ** 3, L ** 3, L ** 3];
+  }
+  const enc = (v: number) => {
+    const c = Math.max(0, Math.min(1, v));
+    return Math.round(255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055));
+  };
+  return '#' + rgb.map((v) => enc(v).toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * The colour of hue `h` and chroma `C` (or less) at relative luminance `target`, by bisection on lightness: at least
+ * `target` when `atLeast` (dark canvas), at most `target` otherwise (light canvas), so the contrast is never short.
+ */
+function oklchAtLuminance(C: number, h: number, target: number, atLeast: boolean): string {
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 30; i++) {
+    const mid = (lo + hi) / 2;
+    if (relativeLuminance(oklchToHex(mid, C, h)) < target) lo = mid;
+    else hi = mid;
+  }
+  return oklchToHex(atLeast ? hi : lo, C, h);
+}
+
+function computeScreenInk(hex: string, theme: 'dark' | 'light'): string {
+  const bg = SCREEN_CANVAS_BACKGROUND[theme];
+  if (contrastRatio(hex, bg) >= SCREEN_INK_MIN_CONTRAST) return hex;
+  // Colour 7 keeps its paper colour on the light canvas, exactly as before.
+  if (theme === 'light' && hex.toLowerCase() === '#e6edf3') return '#111827';
+  const bgY = relativeLuminance(bg);
+  const [l, chroma, h] = hexToOklch(hex);
+  const C = chroma < 0.01 ? 0 : chroma; // a grey stays a grey
+  // The mirror works in perceived lightness (OKLab), with the hue and chroma kept, so one visible step in the drawing
+  // stays a visible step on screen and two different colours never become one. Like colour 7, the darkest colour
+  // becomes the lightest shade on the dark canvas, the lightest the darkest on the light canvas.
+  let targetL: number;
+  if (theme === 'dark') {
+    const floor = Math.cbrt(SCREEN_INK_TARGET_CONTRAST * (bgY + 0.05) - 0.05);
+    targetL = floor + ((floor - Math.min(l, floor)) / floor) * (SCREEN_INK_DARK_TOP - floor);
+    return oklchAtLuminance(C, h, Math.max(targetL ** 3, floor ** 3), true);
+  }
+  const ceil = Math.cbrt((bgY + 0.05) / SCREEN_INK_TARGET_CONTRAST - 0.05);
+  const bottom = SCREEN_INK_LIGHT_BOTTOM + Math.min(1, C / 0.12) * (SCREEN_INK_LIGHT_BOTTOM_CHROMA - SCREEN_INK_LIGHT_BOTTOM);
+  targetL = ceil - ((Math.max(l, ceil) - ceil) / (1 - ceil)) * (ceil - bottom);
+  return oklchAtLuminance(C, h, Math.min(targetL ** 3, ceil ** 3), false);
+}
+
+const screenInkCache: Record<'dark' | 'light', Map<string, string>> = { dark: new Map(), light: new Map() };
+
+/**
+ * The colour a drawing colour is shown in on the Model Space canvas (sort-paa-moerkt-01). Black and very dark colours
+ * become visible on the dark canvas, white and very light ones on the light canvas, with the same hue and at least
+ * 3 : 1 against the background; colours that already reach that are shown unchanged. Only the screen: the drawing,
+ * Properties, files, PDF, SVG, print, the paper sheet and the print preview keep the colour itself.
+ * Cached per colour and background, so the drawing loop does one map lookup.
+ */
+export function screenInkColor(color: string, theme: 'dark' | 'light'): string {
+  const cache = screenInkCache[theme];
+  const hit = cache.get(color);
+  if (hit !== undefined) return hit;
+  const out = HEX_COLOR_RE.test(color) ? computeScreenInk(color, theme) : color;
+  if (cache.size >= SCREEN_INK_CACHE_MAX) cache.clear();
+  cache.set(color, out);
+  return out;
+}
+
 export function resolveEntityLinetype(
   entity: CadEntity,
   doc: CadDocument,
@@ -496,6 +636,20 @@ export function countPalePlotColors(doc: CadDocument): number {
     if (e.color && e.color !== 'BYLAYER' && e.color !== 'BYBLOCK' && isPaleColor(e.color)) count++;
   }
   return count;
+}
+
+/**
+ * "Darken light colours" for one sheet: on unless the sheet says no, never in black and white. One rule for the PDF
+ * dialog's preview, Plot, Publish PDF and Export All as PDF, so a sheet without the choice (one never opened in the PDF
+ * dialog, an imported sheet) prints the way the dialog shows it (pdf-alle-ark-01).
+ */
+export function sheetDarkensLightColors(sheet: { monochrome?: boolean; autoDarkenLightColors?: boolean }): boolean {
+  return !sheet.monochrome && sheet.autoDarkenLightColors !== false;
+}
+
+/** The document a sheet prints: with light colours darkened when the sheet asks for it. */
+export function plotDocForSheet(doc: CadDocument, sheet: { monochrome?: boolean; autoDarkenLightColors?: boolean }): CadDocument {
+  return sheetDarkensLightColors(sheet) ? applyAutoDarkenDocForPlot(doc) : doc;
 }
 
 /**
