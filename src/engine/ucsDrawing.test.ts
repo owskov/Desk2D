@@ -30,9 +30,13 @@ import {
   handleCommandInput,
   handleCommandPoint,
   startCommand,
+  TEXT_HEIGHT_STEP,
+  TEXT_ROTATION_STEP,
   type ActiveCommandState,
 } from './commandRunner';
 import { pointStyleAfterHistoryStep } from './pointStyleCommand';
+import { classifyActiveCommandCtrlZ } from './commandUndoGuard';
+import { commandStepCommaRole } from './commandStepComma';
 
 /**
  * tekst-i-drejet-ucs-01 (K3 of finde-fejl-20261225-0220, K2 of -0133, K1/K2 of -0319).
@@ -515,5 +519,38 @@ describe('UCS together with what came from udvikling (tekst-i-drejet-ucs-02)', (
     near(dwg.ucs!.origin, MR30.origin);
     expect([dwg.settings.pdmode, dwg.settings.pdsize, dwg.settings.dimLayer]).toEqual([3, 5, 'MAAL10']);
     expect(dwg.entities.some((e) => e.type === 'dimension' && e.layer === 'MAAL10')).toBe(true);
+  });
+});
+
+describe('Ctrl+Z inside the new prompts (udvikling f5d0ca754 with tekst-i-drejet-ucs)', () => {
+  it('Ctrl+Z at a PDMODE, PDSIZE, UCS or TEXT question only closes it and never undoes earlier drawing', () => {
+    const doc = docIn(R30);
+    for (const name of ['PDMODE', 'PDSIZE', 'UCS']) {
+      const s = startCommand(name, doc, new Set()).nextState!;
+      expect([name, classifyActiveCommandCtrlZ(s)]).toEqual([name, 'cancel_only']);
+    }
+    const ucsZ = handleCommandInput(startCommand('UCS', doc, new Set()).nextState!, 'Z', doc, { x: 0, y: 0 }, 1).nextState!;
+    expect(classifyActiveCommandCtrlZ(ucsZ)).toBe('cancel_only');
+    let t = startCommand('TEXT', doc, new Set()).nextState!;
+    t = handleCommandPoint(t, { x: 10, y: 10 }, doc, 1).nextState!;
+    expect(t.step).toBe(TEXT_HEIGHT_STEP);
+    expect(classifyActiveCommandCtrlZ(t)).toBe('cancel_only');
+    t = handleCommandInput(t, '', doc, { x: 0, y: 0 }, 1).nextState!;
+    expect(t.step).toBe(TEXT_ROTATION_STEP);
+    expect(classifyActiveCommandCtrlZ(t)).toBe('cancel_only');
+  });
+});
+
+describe('Comma on the command line in the new prompts (udvikling f681fbd58 with tekst-i-drejet-ucs)', () => {
+  it('TEXT height and rotation take one number or a click; UCS Z, PDMODE and PDSIZE take only one number', () => {
+    const doc = docIn(WORLD);
+    let t = startCommand('TEXT', doc, new Set()).nextState!;
+    t = handleCommandPoint(t, { x: 0, y: 0 }, doc, 1).nextState!;
+    expect(commandStepCommaRole(t)).toBe('number-or-point');
+    t = handleCommandInput(t, '', doc, { x: 0, y: 0 }, 1).nextState!;
+    expect(commandStepCommaRole(t)).toBe('number-or-point');
+    const z = handleCommandInput(startCommand('UCS', doc, new Set()).nextState!, 'Z', doc, { x: 0, y: 0 }, 1).nextState!;
+    expect(commandStepCommaRole(z)).toBe('number-only');
+    for (const n of ['PDMODE', 'PDSIZE']) expect(commandStepCommaRole(startCommand(n, doc, new Set()).nextState!)).toBe('number-only');
   });
 });
