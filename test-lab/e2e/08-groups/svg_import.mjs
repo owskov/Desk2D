@@ -18,6 +18,17 @@ const LOGO = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 120">
 const PLATE = `<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="30mm" viewBox="0 0 80 60">
   <path d="M 0 30 C 0 5 80 5 80 30 S 0 55 0 30 Z" fill="none" stroke="#000"/>
 </svg>`;
+/** A plate of exactly 1.3333 in (33.86582 mm): the field shows 33.87, but Enter without a change keeps the file's size. */
+const SKEW = `<svg xmlns="http://www.w3.org/2000/svg" width="1.3333in" height="1in" viewBox="0 0 100 75">
+  <rect x="0" y="0" width="100" height="75" fill="none" stroke="#000"/>
+</svg>`;
+const SKEW_MM = 1.3333 * 25.4;
+/** Only vertical lines: the width is 0, so the height is the size to type. 80 user units high. */
+const VERTICAL = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <line x1="10" y1="0" x2="10" y2="40" stroke="#000"/><line x1="10" y1="50" x2="10" y2="80" stroke="#000"/>
+</svg>`;
+/** Nothing that can be drawn: a shape only inside defs. */
+const EMPTY = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><defs><rect width="1" height="1"/></defs></svg>`;
 /** User units of LOGO from the drop's left edge (x 20) to the rectangle's right edge (x 190). */
 const LOGO_UNITS = 170;
 const mmAt = (dpi) => (LOGO_UNITS * 25.4) / dpi;
@@ -45,6 +56,12 @@ export default {
     const platePath = path.join(tmp, 'Plate 40 mm.svg');
     fs.writeFileSync(logoPath, LOGO);
     fs.writeFileSync(platePath, PLATE);
+    const skewPath = path.join(tmp, 'Plate 1.3333 in.svg');
+    const verticalPath = path.join(tmp, 'Vertical lines.svg');
+    const emptyPath = path.join(tmp, 'Empty.svg');
+    fs.writeFileSync(skewPath, SKEW);
+    fs.writeFileSync(verticalPath, VERTICAL);
+    fs.writeFileSync(emptyPath, EMPTY);
     const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 800 }, enablePreview: false });
     const dialog = page.getByTestId('svg-import-dialog');
     const width = page.getByTestId('svg-import-width');
@@ -55,6 +72,12 @@ export default {
       return { entityCount: s.entityCount, selected: s.selectionIds.length, tabCount: s.tabCount, logs: s.lastLogs };
     });
     const doc = () => ctx.getActiveDoc(page);
+    /** Objects that a step added, by id. */
+    const added = async (beforeIds) => (await doc()).entities.filter((e) => !beforeIds.has(e.id));
+    const ids = async () => new Set((await doc()).entities.map((e) => e.id));
+    const closeNotice = async () => {
+      if (await notice.isVisible()) await notice.getByRole('button', { name: 'OK' }).click().catch(() => undefined);
+    };
     const startSvgImport = async (file) => {
       await ctx.clickRibbonTab(page, 'Insert');
       const [chooser] = await Promise.all([
@@ -69,6 +92,10 @@ export default {
 
       await recordStep('SVG import size', 'Insert > SVG Import, 0 objects selected', 'Size in mm is shown before placing; typed width; Enter imports', async () => {
         await startSvgImport(logoPath);
+        const box = await dialog.boundingBox();
+        const vp = page.viewportSize();
+        const dx = box.x + box.width / 2 - vp.width / 2, dy = box.y + box.height / 2 - vp.height / 2;
+        assert(Math.abs(dx) < 2 && Math.abs(dy) < 2, `The question must stand in the middle of the window like the DXF open question, centre off by ${dx.toFixed(0)}, ${dy.toFixed(0)} px`);
         const text = await dialog.innerText();
         assert(/Engraving logo\.svg/.test(text), `The question must name the file, got "${text}"`);
         assert(/no physical size/i.test(text) && /96 dpi/.test(text), `A file without a size must say that 96 dpi is assumed, got "${text}"`);
@@ -137,6 +164,60 @@ export default {
         const ext = extents((await doc()).entities);
         assert(Math.abs(ext.width - mmAt(72)) < 0.02, `Imported width at 72 dpi must be ${mmAt(72)}, got ${ext.width}`);
         return `width 0 → Import disabled with a message; 72 dpi → ${ext.width.toFixed(2)} mm`;
+      });
+
+      await recordStep('SVG import unchanged size', 'Insert > SVG Import a 1.3333 in file, Enter', 'Enter without a change keeps the exact file size (not the 2 decimals shown)', async () => {
+        await closeNotice();
+        const before = await ids();
+        await startSvgImport(skewPath);
+        assert(/states its own size/i.test(await dialog.innerText()), 'A file in inches states its own size');
+        const shown = await width.inputValue();
+        await page.keyboard.press('Enter');
+        await dialog.waitFor({ state: 'hidden', timeout: 5000 });
+        await waitRaf(page);
+        const ext = extents(await added(before));
+        assert(Math.abs(ext.width - SKEW_MM) < 1e-6, `Enter without a change must keep ${SKEW_MM} mm, got ${ext.width} (field showed ${shown})`);
+        assert(Math.abs(ext.height - 25.4) < 1e-6, `The height must stay 25.4 mm, got ${ext.height}`);
+        return `field ${shown}, imported ${ext.width.toFixed(6)} × ${ext.height.toFixed(6)} mm`;
+      });
+
+      await recordStep('SVG import vertical lines', 'Insert > SVG Import a file with only vertical lines, type 50, Enter', 'Width 0: the height is the size to type, Import works', async () => {
+        await closeNotice();
+        const before = await ids();
+        await startSvgImport(verticalPath);
+        const height = page.getByTestId('svg-import-height');
+        assert(await height.count() === 1 && await width.count() === 0, 'With width 0 the field must be the height');
+        assert(/Height \(mm\)/.test(await dialog.innerText()), 'The field must be labelled Height (mm)');
+        const shown = Number((await height.inputValue()).replace(',', '.'));
+        assert(Math.abs(shown - (80 * 25.4) / 96) < 0.01, `Height field must show ${((80 * 25.4) / 96).toFixed(2)} mm, got ${shown}`);
+        assert(await page.getByTestId('svg-import-ok').isEnabled(), 'Import must be available for a file with only vertical lines');
+        assert(await height.evaluate((el) => el === document.activeElement), 'The height field must have focus');
+        await height.fill('50');
+        await page.keyboard.press('Enter');
+        await dialog.waitFor({ state: 'hidden', timeout: 5000 });
+        await waitRaf(page);
+        const ents = await added(before);
+        const ext = extents(ents);
+        assert(ents.length === 2 && ents.every((e) => e.type === 'line'), `Expected 2 lines, got ${ents.map((e) => e.type)}`);
+        assert(Math.abs(ext.height - 50) < 1e-6 && ext.width < 1e-9, `Expected 0 × 50 mm, got ${ext.width} × ${ext.height}`);
+        return `Height (mm) field ${shown}; typed 50 → 2 lines, ${ext.height.toFixed(3)} mm high`;
+      });
+
+      await recordStep('SVG import empty file', 'Insert > SVG Import a file without geometry', 'A clear message and an enabled way out instead of a locked button', async () => {
+        await closeNotice();
+        const before = await ids();
+        await startSvgImport(emptyPath);
+        const text = await dialog.innerText();
+        assert(/nothing Desk2D can import/i.test(text), `An empty file must say so, got "${text}"`);
+        assert(await page.getByTestId('svg-import-ok').count() === 0, 'No locked Import button for an empty file');
+        assert(await width.count() === 0, 'No size field for an empty file');
+        const close = page.getByTestId('svg-import-cancel');
+        assert(await close.isEnabled() && /Close/.test(await close.innerText()), 'Close must be available');
+        assert(await close.evaluate((el) => el === document.activeElement), 'Close must have focus');
+        await page.keyboard.press('Enter');
+        await dialog.waitFor({ state: 'hidden', timeout: 4000 });
+        assert((await added(before)).length === 0, 'Nothing may be imported');
+        return `"${text.split('\n').find((l) => /nothing/i.test(l))}"; Close (Enter) closes`;
       });
 
       await recordStep('SVG open with own size', 'File > Open a 40 mm SVG, Enter', "The file's own size is used and said; no dpi choice", async () => {

@@ -48,40 +48,76 @@ export function parseTypedNumber(raw: string): number {
   return /^[+]?(?:\d+\.?\d*|\.\d+)$/.test(s) ? Number(s) : NaN;
 }
 
+/** What the user types: the width, the height when the width is 0 (only vertical lines), nothing when there is no
+ * size to scale (a lone point or text) or nothing to import at all. */
+export type SvgSizeMode = 'width' | 'height' | 'fixed' | 'empty';
+
+export function svgSizeMode(res: Pick<SvgImportResult, 'sizeMm' | 'entityCount'>): SvgSizeMode {
+  if (res.entityCount === 0) return 'empty';
+  const { width, height } = res.sizeMm;
+  const big = Math.max(width, height);
+  if (!(big > 0)) return 'fixed';
+  return width > big * 1e-9 ? 'width' : 'height';
+}
+
+/**
+ * Scale factor for the typed size. Exactly 1 while the field still holds the size the file or the dpi choice put
+ * there (not edited, or typed back as shown), so the 2 decimals shown never round the file's own size. NaN when the
+ * text is not a size greater than 0.
+ */
+export function svgScaleFactor(naturalMm: number, text: string, shown: string, edited: boolean): number {
+  const typed = parseTypedNumber(text);
+  if (!edited || (typed === parseTypedNumber(shown) && Number.isFinite(typed))) return naturalMm > 0 ? 1 : NaN;
+  return Number.isFinite(typed) && typed > 0 && naturalMm > 0 ? typed / naturalMm : NaN;
+}
+
 function SvgImportDialog({ question, finish }: { question: Question; finish: (c: SvgImportChoice | null) => void }) {
   const { tr, trFmt } = useUiI18n();
   const ref = useRef<HTMLDialogElement>(null);
-  const widthRef = useRef<HTMLInputElement>(null);
-  useLayoutEffect(() => {
-    const dialog = ref.current!;
-    dialog.showModal();
-    widthRef.current?.select();
-    return () => dialog.close();
-  }, [question]);
+  const fieldRef = useRef<HTMLInputElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
 
   // One import at 96 dpi gives the geometry size; without a physical size it scales with 96 / dpi.
   const base: SvgImportResult = useMemo(
     () => importSvgToCadDocument(question.text, question.name, { targetUnits: 'mm', dpi: 96 }),
     [question],
   );
+  const mode = svgSizeMode(base);
+  useLayoutEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    if (fieldRef.current) fieldRef.current.select();
+    else closeRef.current?.focus();
+    return () => dialog.close();
+  }, [question]);
+
   const [dpi, setDpi] = useState(96);
   const natural = (d: number) => {
     const f = base.physical ? 1 : 96 / d;
     return { width: base.sizeMm.width * f, height: base.sizeMm.height * f };
   };
-  // No thousands separator: the width field must read back what it shows.
+  const naturalOf = (d: number) => (mode === 'height' ? natural(d).height : natural(d).width);
+  // No thousands separator: the field must read back what it shows.
   const nf = (v: number, digits = 2) => v.toLocaleString(tr('en-US'), { maximumFractionDigits: digits, useGrouping: false });
-  const [widthText, setWidthText] = useState(() => nf(natural(96).width));
+  const [field, setField] = useState(() => ({ text: nf(naturalOf(96)), shown: nf(naturalOf(96)), edited: false }));
   const nat = natural(dpi);
-  const typed = parseTypedNumber(widthText);
-  const valid = Number.isFinite(typed) && typed > 0 && nat.width > 0;
-  const factor = valid ? typed / nat.width : 1;
+  const factor = mode === 'fixed' ? 1 : svgScaleFactor(naturalOf(dpi), field.text, field.shown, field.edited);
+  const valid = mode !== 'empty' && Number.isFinite(factor);
+  const widthMm = nat.width * factor;
   const heightMm = nat.height * factor;
   const unit = question.targetUnits;
 
   const submit = () => {
     if (valid) finish({ dpi, scaleFactor: factor });
   };
+
+  const source = mode === 'empty'
+    ? tr('The file has nothing Desk2D can import: no lines, curves, shapes or text.')
+    : base.physical
+      ? tr('The file states its own size, so it comes in at that size.')
+      : mode === 'height'
+        ? tr('The file has no physical size. 96 dpi is the standard; choose another dpi or type the height you want.')
+        : tr('The file has no physical size. 96 dpi is the standard; choose another dpi or type the width you want.');
 
   return (
     <dialog ref={ref} className="modal-card confirm-dialog-card svg-import-dialog" data-testid="svg-import-dialog"
@@ -95,49 +131,59 @@ function SvgImportDialog({ question, finish }: { question: Question; finish: (c:
         <div className="modal-header"><h3 id="svg-import-title">{tr('Import SVG')}</h3></div>
         <div className="modal-body confirm-dialog-body" id="svg-import-description">
           <strong><bdi>{question.name}</bdi></strong>
-          <p className="confirm-dialog-message" data-testid="svg-import-source">
-            {base.physical
-              ? tr('The file states its own size, so it comes in at that size.')
-              : tr('The file has no physical size. 96 dpi is the standard; choose another dpi or type the width you want.')}
-          </p>
-          <div className="svg-import-fields" style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'end' }}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              {tr('Width (mm)')}
-              <input ref={widthRef} type="text" inputMode="decimal" data-testid="svg-import-width" value={widthText}
-                aria-invalid={!valid} aria-describedby="svg-import-size"
-                onChange={(e) => setWidthText(e.target.value)} style={{ width: 110 }} />
-            </label>
-            {!base.physical && (
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                {tr('Resolution (dpi)')}
-                <select data-testid="svg-import-dpi" value={dpi}
-                  onChange={(e) => {
-                    const d = Number(e.target.value);
-                    setDpi(d);
-                    setWidthText(nf(natural(d).width));
-                  }}>
-                  {SVG_DPI_CHOICES.map((d) => <option key={d} value={d}>{d}</option>)}
-                </select>
-              </label>
-            )}
-          </div>
-          <p className="confirm-dialog-detail" id="svg-import-size" data-testid="svg-import-size" aria-live="polite">
-            {valid
-              ? trFmt('Size: {width} × {height} mm', { width: nf(typed), height: nf(heightMm) })
-              : tr('Enter a width greater than 0.')}
-            {valid && unit !== 'mm' && (
-              <>
-                <br />
-                {trFmt('In this drawing: {width} × {height} {unit}', {
-                  width: nf(typed / UNIT_TO_MM[unit], 4), height: nf(heightMm / UNIT_TO_MM[unit], 4), unit,
-                })}
-              </>
-            )}
-          </p>
+          <p className="confirm-dialog-message" data-testid="svg-import-source">{source}</p>
+          {mode === 'fixed' && (
+            <p className="confirm-dialog-message">{tr('The objects have no size to scale (only points or text), so they come in as they are.')}</p>
+          )}
+          {mode !== 'empty' && (
+            <div className="svg-import-fields">
+              {(mode === 'width' || mode === 'height') && (
+                <label>
+                  {mode === 'height' ? tr('Height (mm)') : tr('Width (mm)')}
+                  <input ref={fieldRef} type="text" inputMode="decimal" data-testid={mode === 'height' ? 'svg-import-height' : 'svg-import-width'}
+                    value={field.text} aria-invalid={!valid} aria-describedby="svg-import-size"
+                    onChange={(e) => { const text = e.target.value; setField((f) => ({ ...f, text, edited: true })); }} />
+                </label>
+              )}
+              {!base.physical && (
+                <label>
+                  {tr('Resolution (dpi)')}
+                  <select data-testid="svg-import-dpi" value={dpi}
+                    onChange={(e) => {
+                      const d = Number(e.target.value);
+                      setDpi(d);
+                      const shown = nf(naturalOf(d));
+                      setField({ text: shown, shown, edited: false });
+                    }}>
+                    {SVG_DPI_CHOICES.map((d) => <option key={d} value={d}>{d}</option>)}
+                  </select>
+                </label>
+              )}
+            </div>
+          )}
+          {mode !== 'empty' && (
+            <p className="confirm-dialog-detail" id="svg-import-size" data-testid="svg-import-size" aria-live="polite">
+              {valid
+                ? trFmt('Size: {width} × {height} mm', { width: nf(widthMm), height: nf(heightMm) })
+                : tr(mode === 'height' ? 'Enter a height greater than 0.' : 'Enter a width greater than 0.')}
+              {valid && unit !== 'mm' && (
+                <>
+                  <br />
+                  {trFmt('In this drawing: {width} × {height} {unit}', {
+                    width: nf(widthMm / UNIT_TO_MM[unit], 4), height: nf(heightMm / UNIT_TO_MM[unit], 4), unit,
+                  })}
+                </>
+              )}
+            </p>
+          )}
         </div>
         <div className="modal-footer confirm-dialog-footer">
-          <button type="button" className="mini-btn" data-testid="svg-import-cancel" onClick={() => finish(null)}>{tr('Cancel')}</button>
-          <button type="submit" className="mini-btn primary-btn" data-testid="svg-import-ok" disabled={!valid}>{tr('Import')}</button>
+          <button ref={closeRef} type="button" className="mini-btn" data-testid="svg-import-cancel" onClick={() => finish(null)}>
+            {mode === 'empty' ? tr('Close') : tr('Cancel')}
+          </button>
+          {mode !== 'empty' && (
+            <button type="submit" className="mini-btn primary-btn" data-testid="svg-import-ok" disabled={!valid}>{tr('Import')}</button>
+          )}
         </div>
       </form>
     </dialog>
