@@ -120,6 +120,7 @@
         "Halten Sie die mittlere Maustaste gedrückt und ziehen Sie, um die Ansicht zu verschieben (Pan) — oder starten Sie den Befehl PAN und ziehen Sie mit der linken Maustaste.",
         "Doppelklicken Sie die mittlere Maustaste — oder geben Sie ZE ein bzw. klicken Sie auf die Zoom-%-Schaltfläche in der Statusleiste —, um „Zoom Grenzen“ auszuführen und die gesamte Zeichnung einzupassen.",
         "Geben Sie ZW (Zoom Fenster) ein und klicken Sie zwei Ecken an, um gezielt in ein Detail hineinzuzoomen.",
+        "Geben Sie Z und dann O ein und wählen Sie Objekte, um auf sie zu zoomen, oder P, um zur vorherigen Ansicht zurückzukehren. Selbst ein Teil von 0,001 mm kann den Bildschirm füllen; sehr weit von 0,0 entfernt meldet die Befehlszeile, wenn die Koordinaten das Zoomen begrenzen.",
         "Verwenden Sie VPORTS auf der Registerkarte „Ansicht“, um den Modellbereich in 2 oder 4 unabhängige Ansichtsfenster aufzuteilen (z. B. Gesamtansicht neben einer Detailansicht)."
       ],
       "tips": [

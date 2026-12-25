@@ -127,6 +127,7 @@
         "Houd de middelste muisknop ingedrukt en sleep om het beeld te pannen (of start de opdracht PAN en sleep met de linkermuisknop).",
         "Dubbelklik op de middelste muisknop — of typ ZE / klik op de zoom-%-knop op de Statusbalk — voor Zoom alles om de volledige tekening in beeld te brengen.",
         "Typ ZW (Zoom venster) en klik op twee hoekpunten om precies op een detail in te zoomen.",
+        "Typ Z en daarna O en selecteer objecten om erop in te zoomen, of P om terug te gaan naar de vorige weergave. Zelfs een onderdeel van 0,001 mm kan het scherm vullen; ver van 0,0 meldt de opdrachtregel wanneer de coördinaten het zoomen begrenzen.",
         "Gebruik VPORTS op het tabblad Beeld om de Modelruimte te splitsen in 2 of 4 onafhankelijke viewports (bijv. het totaaloverzicht naast een detailweergave)."
       ],
       "tips": [

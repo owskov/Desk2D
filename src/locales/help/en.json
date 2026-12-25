@@ -120,6 +120,7 @@
         "Hold the middle mouse button and drag to pan the view (or run the PAN command and drag with the left mouse button).",
         "Double-click the middle mouse button — or type ZE / click the zoom % button on the Status Bar — to run Zoom Extents and fit the entire drawing.",
         "Type ZW (Zoom Window) and click two corners to zoom tightly into a specific detail.",
+        "Type Z, then O and pick objects to zoom to them, or P to return to the previous view. Even a part 0.001 mm wide can fill the screen; very far from 0,0 the Command Line says when the coordinates stop the zoom.",
         "Use VPORTS on the View tab to split Model Space into 2 or 4 independent viewports (e.g. full extents alongside a detail view)."
       ],
       "tips": [

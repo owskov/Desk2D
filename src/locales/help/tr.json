@@ -120,6 +120,7 @@
         "Görünümü kaydırmak için orta fare tuşunu basılı tutup sürükleyin (veya PAN komutunu çalıştırıp sol fare tuşuyla sürükleyin).",
         "Tümünü göster'i çalıştırıp çizimin tamamını ekrana sığdırmak için orta fare tuşuna çift tıklayın — veya ZE yazın / Durum çubuğundaki yakınlaştırma % düğmesine tıklayın.",
         "Belirli bir detaya yakından odaklanmak için ZW (Pencereyle yakınlaştır) yazın ve iki köşeye tıklayın.",
+        "Z, ardından O yazıp nesneleri seçerek onlara yakınlaştırın veya önceki görünüme dönmek için P yazın. 0,001 mm'lik bir parça bile ekranı doldurabilir; 0,0'dan çok uzakta komut satırı, koordinatların yakınlaştırmayı ne zaman sınırladığını bildirir.",
         "Model alanını 2 veya 4 bağımsız görünüm penceresine bölmek için Görünüm sekmesindeki VPORTS komutunu kullanın (ör. tüm çizimin yanında bir detay görünümü)."
       ],
       "tips": [

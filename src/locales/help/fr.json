@@ -122,6 +122,7 @@
         "Maintenez le bouton central de la souris enfoncé et faites glisser pour effectuer un panoramique de la vue (ou lancez la commande PAN et faites glisser avec le bouton gauche).",
         "Double-cliquez sur le bouton central de la souris — ou saisissez ZE / cliquez sur le bouton de pourcentage de zoom dans la Barre d'état — pour lancer Zoom étendu et afficher l'intégralité du dessin.",
         "Saisissez ZW (Zoom fenêtre) et cliquez deux coins pour zoomer précisément sur un détail.",
+        "Saisissez Z puis O et sélectionnez des objets pour zoomer dessus, ou P pour revenir à la vue précédente. Même une pièce de 0,001 mm peut remplir l'écran ; très loin de 0,0, la ligne de commande indique quand les coordonnées limitent le zoom.",
         "Utilisez VPORTS dans l'onglet Vue pour diviser l'Espace objet en 2 ou 4 fenêtres indépendantes (par exemple, la vue d'ensemble à côté d'une vue de détail)."
       ],
       "tips": [

@@ -119,6 +119,7 @@
         "Tieni premuto il tasto centrale del mouse e trascina per eseguire il pan della vista (oppure esegui il comando PAN e trascina con il tasto sinistro).",
         "Fai doppio clic sul tasto centrale del mouse — oppure digita ZE / fai clic sul pulsante % di zoom nella Barra di stato — per eseguire Zoom estensioni e adattare l'intero disegno.",
         "Digita ZW (Zoom finestra) e fai clic su due vertici opposti per ingrandire con precisione un dettaglio specifico.",
+        "Digita Z, poi O e seleziona gli oggetti per fare zoom su di essi, oppure P per tornare alla vista precedente. Anche una parte di 0,001 mm può riempire lo schermo; molto lontano da 0,0, la riga di comando indica quando le coordinate limitano lo zoom.",
         "Usa VPORTS nella scheda Vista per suddividere lo Spazio modello in 2 o 4 finestre indipendenti (ad esempio vista completa accanto a una vista di dettaglio)."
       ],
       "tips": [

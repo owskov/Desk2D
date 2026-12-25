@@ -121,6 +121,7 @@
         "Hold inne midtre museknapp og dra for å panorere visningen (eller kjør kommandoen PAN og dra med venstre museknapp).",
         "Dobbeltklikk på midtre museknapp – eller skriv ZE / klikk på zoom %-knappen på statuslinjen – for å kjøre Zoom alt og tilpasse hele tegningen.",
         "Skriv ZW (Zoom Window) og klikk på to hjørner for å zoome tett inn på en bestemt detalj.",
+        "Skriv Z og deretter O og velg objekter for å zoome til dem, eller P for å gå tilbake til forrige visning. Selv en del på 0,001 mm kan fylle skjermen; svært langt fra 0,0 sier kommandolinjen fra når koordinatene setter grensen.",
         "Bruk VPORTS på Visning-fanen for å dele Modellrom i 2 eller 4 uavhengige visningsvinduer (f.eks. full oversikt ved siden av en detaljvisning)."
       ],
       "tips": [

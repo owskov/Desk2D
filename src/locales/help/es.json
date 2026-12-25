@@ -120,6 +120,7 @@
         "Mantén pulsado el botón central del ratón y arrastra para encuadrar la vista (o ejecuta el comando PAN y arrastra con el botón izquierdo).",
         "Haz doble clic en el botón central del ratón —o escribe ZE / haz clic en el botón de porcentaje de zoom en la Barra de estado— para ejecutar Zoom extensión y encajar todo el dibujo.",
         "Escribe ZW (Zoom ventana) y haz clic en dos esquinas para acercar con precisión un detalle concreto.",
+        "Escriba Z, luego O y seleccione objetos para hacer zoom en ellos, o P para volver a la vista anterior. Incluso una pieza de 0,001 mm puede llenar la pantalla; muy lejos de 0,0, la línea de comandos indica cuándo las coordenadas limitan el zoom.",
         "Usa VPORTS en la pestaña Vista para dividir el Espacio modelo en 2 o 4 ventanas gráficas independientes (por ejemplo, vista general junto a una vista de detalle)."
       ],
       "tips": [
