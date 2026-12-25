@@ -9847,6 +9847,8 @@
   "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…": "Copiar {v0} objetos removidos de “{v1}” de volta para “{v2}” (este desenho)…",
   "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…": "Copiar {v0} objeto adicionado de “{v1}” para “{v2}” (este desenho)…",
   "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Copiar {v0} objetos adicionados de “{v1}” para “{v2}” (este desenho)…",
+  "Show as underlay": "Mostrar como fundo",
+  "On: the image is dimmed on screen so the lines you draw on top stay visible (good for a scan). Off: the image is shown at full strength, as it prints (good for photos and logos).": "Ativado: a imagem fica atenuada na tela para que as linhas que você desenha por cima continuem visíveis (bom para um escaneamento). Desativado: a imagem é mostrada com intensidade total, como é impressa (bom para fotos e logotipos).",
   "Layer for new dimensions": "Camada para novas cotas",
   "Current layer": "Camada atual",
   "(missing)": "(ausente)",

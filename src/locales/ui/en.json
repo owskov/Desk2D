@@ -9847,6 +9847,8 @@
   "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…": "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…",
   "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…": "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…",
   "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…",
+  "Show as underlay": "Show as underlay",
+  "On: the image is dimmed on screen so the lines you draw on top stay visible (good for a scan). Off: the image is shown at full strength, as it prints (good for photos and logos).": "On: the image is dimmed on screen so the lines you draw on top stay visible (good for a scan). Off: the image is shown at full strength, as it prints (good for photos and logos).",
   "Layer for new dimensions": "Layer for new dimensions",
   "Current layer": "Current layer",
   "(missing)": "(missing)",

@@ -9895,6 +9895,8 @@
   "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…": "Kaldırılan {v0} nesneyi “{v1}” çiziminden “{v2}” çizimine (bu çizim) geri kopyala…",
   "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…": "Eklenen {v0} nesneyi “{v1}” çiziminden “{v2}” çizimine (bu çizim) kopyala…",
   "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Eklenen {v0} nesneyi “{v1}” çiziminden “{v2}” çizimine (bu çizim) kopyala…",
+  "Show as underlay": "Altlık olarak göster",
+  "On: the image is dimmed on screen so the lines you draw on top stay visible (good for a scan). Off: the image is shown at full strength, as it prints (good for photos and logos).": "Açık: görüntü ekranda soluklaştırılır, böylece üzerine çizdiğiniz çizgiler görünür kalır (tarama için uygun). Kapalı: görüntü yazdırıldığı gibi tam yoğunlukta gösterilir (fotoğraflar ve logolar için uygun).",
   "Layer for new dimensions": "Yeni ölçülerin katmanı",
   "Current layer": "Geçerli katman",
   "(missing)": "(eksik)",

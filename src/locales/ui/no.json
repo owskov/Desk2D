@@ -9847,6 +9847,8 @@
   "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…": "Kopier {v0} fjernede objekter fra «{v1}» tilbake til «{v2}» (denne tegningen)…",
   "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…": "Kopier {v0} tilføyd objekt fra «{v1}» inn i «{v2}» (denne tegningen)…",
   "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Kopier {v0} tilføyde objekter fra «{v1}» inn i «{v2}» (denne tegningen)…",
+  "Show as underlay": "Vis som underlag",
+  "On: the image is dimmed on screen so the lines you draw on top stay visible (good for a scan). Off: the image is shown at full strength, as it prints (good for photos and logos).": "På: bildet dempes på skjermen, slik at linjene du tegner oppå, synes (bra for en skanning). Av: bildet vises i full styrke, slik det skrives ut (bra for bilder og logoer).",
   "Layer for new dimensions": "Lag for nye mål",
   "Current layer": "Gjeldende lag",
   "(missing)": "(mangler)",

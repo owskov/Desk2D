@@ -888,6 +888,12 @@ export interface ImageEntity extends BaseEntity {
   file?: string;
   /** Pixel size of the linked picture, from the file (kept so the link can be saved again without the picture). */
   pixels?: { w: number; h: number };
+  /**
+   * Shown as an underlay (default, also when missing): dimmed on the Model Space screen so lines drawn on top stay
+   * visible, which suits a scan. `false` shows the picture at its own opacity, as printed (photos, logos).
+   * Screen only: print, PDF, SVG and DXF/DWG use `opacity` either way.
+   */
+  underlay?: boolean;
 }
 
 export interface LayerSymbologyOverride {

@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **PASTEORIG** pastes objects copied in another drawing at the coordinates they were copied from (also "Original position" while placing a paste). In the drawing they came from, it says that the copy would cover the originals.
 - **Choose the layer for new dimensions** in Dim Styles: Automatic (the default), Current layer, or a named layer. The choice is saved in the drawing and read and written as DIMLAYER in DXF and DWG files. A chosen layer that is missing, hidden, frozen or locked is not used: the dimension goes where Automatic puts it, and the result bar says so.
 - When a new dimension or leader does not go on the current layer, the result bar under the command line names the layer and offers **Move to current layer**: one click moves it, and Ctrl+Z moves it back. The bar shows this the first time in a drawing and again when the current layer or the dimension layer changes, so it does not cover the drawing after every dimension; the command history always has the note. A chosen layer that cannot be used is always shown.
+- **Images: a photo or logo at full strength.** In Properties, an image has "Show as underlay". On (the default for new and older images), the image is dimmed on screen so the lines you draw on top stay visible, which suits a scan. Off, the image is shown at full strength, as it prints. The choice is saved in the .f2d file and can be undone. Print, PDF and files use the image's own opacity either way.
 
 ### Changed
 
@@ -195,6 +196,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The sheet on the canvas has Desk2D's title block where the PDF has it.** Zoomed out, or on large paper such as A1 and A0, the canvas drew the title block taller (at least 42 pixels) and the drawing above it smaller than the PDF. The canvas now uses the PDF's 22 mm band and margins, so the title block and the drawing are within 0.5 mm of the PDF on every paper and zoom.
 - "Auto-darken light colors on white paper" has one default everywhere: on, unless a sheet says no, as the PDF dialog shows it. Before, a sheet without the choice was darkened in the PDF dialog's preview but not in its PDF, and Publish PDF and Export All as PDF ignored the choice.
 - A DWG file opens on its own current layer again instead of layer 0.
+- **Black from imported files was almost invisible on the dark canvas.** A black SVG logo, black lines, fills, hatches and text from PDF, AI, DXF and DWG files (1.2 : 1 against the dark canvas) are now shown in a light shade, and very dark colours in a lighter shade of the same hue. On the light canvas, white and very light colours are shown in a darker shade of their own hue (before, white, light grey and yellow all turned the same near-black). Every colour keeps at least 3 : 1 against the canvas and different colours stay different. Only the screen changes: Properties, the file, PDF, SVG, print, the paper sheet and the print preview keep the colours as before.
 
 ## [1.0.0-beta.38] - 2026-12-25
 
