@@ -499,7 +499,7 @@ export function expandPartsWithHoles(doc: CadDocument, ids: readonly string[]): 
 
 /** Geometry-only signature of an outline (ignores id, layer, colour…) so kerf toolpaths can tell when their source changed. */
 export function camGeometrySignature(ent: CadEntity): string {
-  const { id: _id, layer: _l, color: _c, colorAci: _ca, colorTrueColor: _ct, linetype: _lt, lineweight: _lw, ltscale: _ls, visible: _v, transparency: _t, cutListMeta: _m, camKerf: _k, dxfHandle: _h, groupId: _g, url: _u, ...geom } = ent as CadEntity & Record<string, unknown>;
+  const { id: _id, layer: _l, color: _c, colorAci: _ca, colorTrueColor: _ct, linetype: _lt, lineweight: _lw, ltscale: _ls, visible: _v, transparency: _t, cutListMeta: _m, camKerf: _k, camDogbone: _db, dxfHandle: _h, groupId: _g, url: _u, ...geom } = ent as CadEntity & Record<string, unknown>;
   const json = JSON.stringify(geom);
   let h = 5381;
   for (let i = 0; i < json.length; i++) h = ((h << 5) + h + json.charCodeAt(i)) | 0;
@@ -1359,7 +1359,14 @@ export function applyDogBoneFillets(
     return { entity: pl, cornersModified: 0 };
   }
 
-  return { entity: { ...pl, vertices: outVerts }, cornersModified };
+  return {
+    entity: {
+      ...pl,
+      vertices: outVerts,
+      ...(cornersModified > 0 ? { camDogbone: { bitDiameter: toolDiameter, style } } : {}),
+    },
+    cornersModified,
+  };
 }
 
 /**
@@ -1656,7 +1663,10 @@ export interface GcodeExportOptions {
   safeZ?: number;
   feedRate?: number;
   plungeRate?: number;
+  /** Spindle RPM (M3 S<rpm>; 0 skips spindle spin-up dwell). */
   spindleRpm?: number;
+  /** Spindle spin-up dwell in seconds after M3 S<rpm> (default 3 s when spindleRpm > 0; 0 disables). */
+  spindleDwellSec?: number;
   leadInLength?: number;
   holdingTabs?: number;
   tabWidth?: number;
@@ -2206,6 +2216,9 @@ export function exportDocumentToGcode(
       `Tool: ${toolLabel}, diameter ${diaLabel}, depth ${fmtHeaderNum(cutDepth)} ${outUnits}, passes ${passes.length}, units ${outUnits}`,
     ),
   );
+  lines.push(
+    comment('Z0: top surface of material, Z+ above material, Z- cuts down into material'),
+  );
   if (leftOutCount > 0) {
     lines.push(comment(`NOT CUT: ${leftOutCount} outline(s) narrower than the tool were left out (${options.leftOut!.sizes}); cut them in a separate file with a narrower tool`));
   }
@@ -2235,6 +2248,29 @@ export function exportDocumentToGcode(
   }
   lines.push(`G0 Z${fmt(safeZ)}`);
   lines.push(`M3 S${Math.round(rpm)}`);
+  const spindleDwellSec =
+    options.spindleDwellSec !== undefined
+      ? Math.max(0, options.spindleDwellSec)
+      : 3;
+  if (rpm > 0 && spindleDwellSec > 0) {
+    const secLabel = fmtHeaderNum(spindleDwellSec);
+    // Controller-verified G4 spin-up dwell syntax:
+    // - GRBL v1.1: G4 P<seconds>
+    // - Marlin:    G4 S<seconds> (P is milliseconds in Marlin)
+    // - LinuxCNC:  G4 P<seconds>
+    // - Mach3/4:   G4 P<seconds with decimal> (Mach4 requires decimal point for seconds; integer P is ms)
+    // - Fanuc:     G4 P<integer ms> (Fanuc alarms PS0007 on decimal point in P; avoids X word ambiguity)
+    if (postProcessor === 'marlin') {
+      lines.push(withComment(`G4 S${secLabel}`, `Spindle spin-up dwell ${secLabel} s`));
+    } else if (postProcessor === 'mach3') {
+      const machSec = Number.isInteger(spindleDwellSec) ? `${spindleDwellSec}.0` : secLabel;
+      lines.push(withComment(`G4 P${machSec}`, `Spindle spin-up dwell ${secLabel} s`));
+    } else if (postProcessor === 'fanuc') {
+      lines.push(withComment(`G4 P${Math.max(1, Math.round(spindleDwellSec * 1000))}`, `Spindle spin-up dwell ${secLabel} s`));
+    } else {
+      lines.push(withComment(`G4 P${secLabel}`, `Spindle spin-up dwell ${secLabel} s`));
+    }
+  }
   if (options.coolant) lines.push('M8');
 
   const planned: Array<{

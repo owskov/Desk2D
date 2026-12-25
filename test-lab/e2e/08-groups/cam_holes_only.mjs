@@ -232,6 +232,16 @@ export default {
         const label = await btn.innerText();
         assert(/Make a separate file for the 6 holes with the Ø3 mm bit/.test(label), `button: "${label}"`);
         await shots('left-out');
+        // K2 deliberate opt-in gate: clicking Export while outlines are left out pauses until explicitly confirmed
+        let earlyPartial = false;
+        const onEarlyPartial = () => { earlyPartial = true; };
+        page.once('download', onEarlyPartial);
+        await page.getByTestId('cam-export-gcode').click();
+        await waitRaf(page);
+        page.off('download', onEarlyPartial);
+        assert(!earlyPartial, 'partial G-code downloaded without deliberate opt-in');
+        assert(/paused|left out/i.test(await camMsg()), `missing partial-export pause guidance: "${await camMsg()}"`);
+        await page.getByTestId('cam-confirm-left-out').check();
         first = await download('cam-export-gcode');
         assert(first.length === 2, `one file per sheet: ${first.map((f) => f.name).join(', ')}`);
         assert(first[0].outer === 2 && first[0].inner === 8 && first[0].skipped === 4, `sheet 1: ${facts(first[0])}`);
@@ -276,6 +286,7 @@ export default {
         // file 1 again: unchanged, not blocked by the narrower toolpaths of the holes
         await page.getByTestId('cam-scope-sheets').check();
         await page.getByTestId('cam-bit').selectOption('em-6mm');
+        await page.getByTestId('cam-confirm-left-out').check();
         const again = await download('cam-export-gcode');
         assert(again.map(facts).join('|') === first.map(facts).join('|'), `file 1 again: ${again.map(facts).join(' · ')}`);
         await closeModal();
@@ -294,6 +305,7 @@ export default {
         const label = await page.getByTestId('cam-hole-file').innerText();
         assert(/the 4 holes with the Ø0\.125 in bit/.test(label), `the 1/8" bit: "${label}"`);
         await page.getByTestId('cam-confirm-tool-depth').check();
+        await page.getByTestId('cam-confirm-left-out').check();
         const [f1] = await download('cam-export-gcode');
         assert(f1.g20 && !f1.g21 && f1.outer === 1 && f1.inner === 2 && f1.skipped === 4, `file 1: G20 ${facts(f1)}`);
         assert(/2 x D0\.157 in, 2 x D0\.236 in/.test(f1.notCut), `file 1 names the holes in inches: "${f1.notCut}"`);

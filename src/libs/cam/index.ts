@@ -1,4 +1,5 @@
 export * from './camOps';
+export * from './camBitMemory';
 export * from './camDepthCheck';
 export * from './camHoleJob';
 export * from './nestingEngine';

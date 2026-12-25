@@ -1,5 +1,6 @@
 import { trFmt, type AppLanguage } from '@core/i18n';
 import type { CutDepthComparison } from '@cam/camDepthCheck';
+import type { LeftOutDetail } from '@cam/camHoleJob';
 
 // CNC / CAM Studio messages with a count, size or name. The English phrase with {v0} placeholders is the
 // catalog key (src/locales/ui/*.json), so every UI language can translate it; English and Danish read exactly
@@ -501,3 +502,119 @@ export const camCutDirectionText = (mode: 'climb' | 'conventional', lang: AppLan
   mode === 'conventional'
     ? f('Cut direction: conventional milling (outer outlines CCW, holes CW).', {}, lang)
     : f('Cut direction: climb milling (outer outlines CW, holes CCW).', {}, lang);
+
+// fokus-cnc-01 (K1, K2, K3): custom bit, safe Re-apply step 3, real skipped-shape reasons, deliberate partial export, Z0 + spindle dwell.
+
+export const camUseKerfBitText = (dia: number, units: string, lang: AppLanguage) =>
+  f('Use Ø{v0} {v1} in step 4 (keep step 3 paths)', { v0: n4(dia), v1: units }, lang);
+
+export const camUseKerfBitAppliedText = (dia: number, units: string, lang: AppLanguage) =>
+  f('Step 4 bit set to Ø{v0} {v1} to match the step 3 kerf toolpaths (drawing unchanged).', { v0: n4(dia), v1: units }, lang);
+
+export const camReapplyConfirmText = (
+  count: number,
+  oldW: string,
+  newW: number,
+  units: string,
+  layer: string,
+  lang: AppLanguage,
+) => count === 1
+  ? f('This replaces 1 existing Ø{v1} {v3} toolpath on layer {v4} with Ø{v2} {v3}. Your original outlines and selection stay unchanged, and one Ctrl+Z undoes this.', {
+      v1: oldW, v2: n4(newW), v3: units, v4: layer,
+    }, lang)
+  : f('This replaces {v0} existing Ø{v1} {v3} toolpaths on layer {v4} with Ø{v2} {v3}. Your original outlines and selection stay unchanged, and one Ctrl+Z undoes this.', {
+      v0: count, v1: oldW, v2: n4(newW), v3: units, v4: layer,
+    }, lang);
+
+export const camReapplyConfirmBtnText = (dia: number, units: string, lang: AppLanguage) =>
+  f('Replace paths with Ø{v0} {v1}', { v0: n4(dia), v1: units }, lang);
+
+export const camKerfReplacedText = (
+  layer: string,
+  oldW: string,
+  newW: number,
+  units: string,
+  outer: number,
+  holes: number,
+  lang: AppLanguage,
+) => f('Replaced Ø{v1} {v3} toolpaths on layer {v0} with Ø{v2} {v3} ({v4} and {v5}). Selection kept — press Ctrl+Z to undo.', {
+  v0: layer,
+  v1: oldW,
+  v2: n4(newW),
+  v3: units,
+  v4: kerfCount(outer, '1 outer', '{v0} outer', lang),
+  v5: kerfCount(holes, '1 hole', '{v0} holes', lang),
+}, lang);
+
+export const camSwitchFittingBitText = (dia: number, units: string, lang: AppLanguage) =>
+  f('Switch to Ø{v0} {v1} bit (cuts all outlines)', { v0: n4(dia), v1: units }, lang);
+
+export const camSwitchedFittingBitText = (dia: number, units: string, kerfUpdated: boolean, lang: AppLanguage) =>
+  kerfUpdated
+    ? f('Switched to Ø{v0} {v1} bit and updated step 3 toolpaths so all outlines can be cut (one Ctrl+Z undoes).', { v0: n4(dia), v1: units }, lang)
+    : f('Switched to Ø{v0} {v1} bit so all outlines can be cut.', { v0: n4(dia), v1: units }, lang);
+
+/** Detailed human-readable list of skipped shapes with real sizes and true reasons (dog-bone bit mismatch, small hole, narrow cutout). */
+export function camLeftOutDetailsText(
+  details: readonly LeftOutDetail[],
+  bitDia: number,
+  units: string,
+  lang: AppLanguage,
+): string {
+  const items: string[] = [];
+  const round = new Map<string, { dia: number; count: number }>();
+  for (const d of details) {
+    if (d.reason === 'round_hole_smaller' && d.dia !== null) {
+      const k = String(n4(d.dia));
+      const cur = round.get(k) ?? { dia: n4(d.dia), count: 0 };
+      cur.count++;
+      round.set(k, cur);
+    } else if (d.reason === 'dogbone_bit_too_large' && d.dogboneBitDia !== null) {
+      const vars = { v0: n4(d.width), v1: n4(d.height), v2: units, v3: n4(d.dogboneBitDia), v4: n4(bitDia) };
+      items.push(
+        d.isHole
+          ? f('Cutout {v0} × {v1} {v2}: dog-bone corners were made for a Ø{v3} {v2} bit, but Ø{v4} {v2} is selected.', vars, lang)
+          : f('Part {v0} × {v1} {v2}: dog-bone corners were made for a Ø{v3} {v2} bit, but Ø{v4} {v2} is selected.', vars, lang),
+      );
+    } else {
+      const vars = { v0: n4(d.width), v1: n4(d.height), v2: units, v3: n4(bitDia) };
+      items.push(
+        d.isHole
+          ? f('Cutout {v0} × {v1} {v2} has a narrow section the Ø{v3} {v2} bit cannot fit.', vars, lang)
+          : f('Part {v0} × {v1} {v2} has a narrow notch the Ø{v3} {v2} bit cannot fit.', vars, lang),
+      );
+    }
+  }
+  const roundParts = [...round.values()]
+    .sort((a, b) => a.dia - b.dia)
+    .map((r) => f('{v0} × Ø{v1} {v2} hole (smaller than Ø{v3} {v2})', { v0: r.count, v1: r.dia, v2: units, v3: n4(bitDia) }, lang));
+  return [...items, ...roundParts].join(' ');
+}
+
+export const camConfirmLeftOutLabel = (count: number, lang: AppLanguage) => count === 1
+  ? f('Export partial G-code anyway without the 1 left-out outline (deliberate choice)', {}, lang)
+  : f('Export partial G-code anyway without the {v0} left-out outlines (deliberate choice)', { v0: count }, lang);
+
+export const camLeftOutExportBlockedText = (count: number, details: string, lang: AppLanguage) => count === 1
+  ? f('G-code export paused: 1 outline would be left out ({v1}). Switch bit or fix it above, or tick "Export partial G-code anyway" to continue on purpose.', { v1: details }, lang)
+  : f('G-code export paused: {v0} outlines would be left out ({v1}). Switch bit or fix them above, or tick "Export partial G-code anyway" to continue on purpose.', { v0: count, v1: details }, lang);
+
+export const camGcodePartialExportedText = (
+  post: string,
+  format: string,
+  paths: number,
+  passes: number,
+  skipped: number,
+  lang: AppLanguage,
+) => skipped === 1
+  ? f('⚠ Exported partial {v0} G-code ({v1}): {v2} — 1 outline was NOT included.', {
+      v0: post, v1: format, v2: camToolpathCountText(paths, passes, lang),
+    }, lang)
+  : f('⚠ Exported partial {v0} G-code ({v1}): {v2} — {v3} outlines were NOT included.', {
+      v0: post, v1: format, v2: camToolpathCountText(paths, passes, lang), v3: skipped,
+    }, lang);
+
+export const camZ0NoteText = (dia: number, units: 'mm' | 'in', spindleRpm: number, lang: AppLanguage) =>
+  spindleRpm > 0
+    ? f('Z0 is the top surface of the material (Z+ above, Z− cuts down) · File for Ø{v0} {v1} bit · Spindle waits 3 s after M3 to reach speed.', { v0: n4(dia), v1: units }, lang)
+    : f('Z0 is the top surface of the material (Z+ above, Z− cuts down) · File for Ø{v0} {v1} bit.', { v0: n4(dia), v1: units }, lang);
