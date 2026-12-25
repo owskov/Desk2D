@@ -453,6 +453,7 @@ import {
   type NestExportChoice,
   type NestExportInfo,
 } from './libs/cam/nestExport';
+import type { NestAgainRequest } from './libs/cam/nestAgain';
 import {
   applySuperHatchFill,
   conflictResolveState,
@@ -479,6 +480,7 @@ import {
 } from './components/FileActionsDialogs';
 import { CadCanvas } from './components/CadCanvas';
 import { CompareResultsPanel, compareSessionOverlay, type CompareSession } from './components/CompareResultsPanel';
+import type { CompareFileFacts } from '@core/compareOrder';
 import { PropertiesPanel } from './components/PropertiesPanel';
 import { LayerManager } from './components/LayerManager';
 import { DockHeaderControls, SidePanelEdgeRail, useSidePanelAutoHide } from './components/DockChrome';
@@ -520,7 +522,8 @@ import { StatusBar } from './components/StatusBar';
 import { UiLanguageProvider } from './components/UiLanguageContext';
 import { DesktopAppNudge } from './components/DesktopAppNudge';
 import { ResultFeedbackPrompt, type ResultFeedbackCloseReason } from './components/ResultFeedbackPrompt';
-import { ActiveDialog, type BlockCreateDraft, Dialogs, type ModalDialog, type MTextDraft, type PlotDraft } from './components/Dialogs';
+import { ActiveDialog, type BlockCreateDraft, Dialogs, type ModalDialog, type MTextDraft } from './components/Dialogs';
+import { bindPlotMemory, PlotChoiceMemory } from '@core/plotChoices';
 import { ContextFeedbackHost } from './components/ContextFeedback';
 import { interceptFeedbackDismiss } from './components/feedbackDismissGuard';
 import {
@@ -660,6 +663,8 @@ interface DocTabState {
   openedSourceFile?: CapturedSourceFile | null;
   /** Fingerprint of the bytes this tab was opened from, to recognise the same file opened again. */
   openedContentHash?: string;
+  /** When the file was opened and its modification date on disk: DWG Compare tells older from newer with them. */
+  fileFacts?: { openedAtMs: number; fileModifiedMs?: number };
   undoStack: CadDocument[];
   redoStack: CadDocument[];
   undoGroupStarts: number[];
@@ -870,8 +875,33 @@ function untitledTabName(tabs: readonly DocTabState[], lang: AppLanguage): strin
 /** Startup-LISP load errors waiting to be shown once in the command log (see App effect). */
 const pendingStartupLispErrors: string[] = [];
 
+/** The opened file's modification date, kept beside (never inside) the feedback capture (DWG Compare order). */
+const capturedFileModifiedMs = new WeakMap<CapturedSourceFile, number>();
+
+/** What DWG Compare knows about a tab's file: name, date saved in it, its date on disk, when it was opened. */
+function compareFileFacts(tab: DocTabState): CompareFileFacts {
+  const fileName = tab.sourceFileName;
+  const ext = fileName?.split('.').pop()?.toLowerCase();
+  const opened = Boolean(tab.fileFacts);
+  // A .f2d keeps its save time in the drawing; a DXF/DWG in $TDUPDATE. A drawing made here has none.
+  const saved = opened ? Date.parse((ext === 'f2d' ? tab.doc.modifiedAt : tab.doc.sourceSavedAt) ?? '') : NaN;
+  return {
+    ...(fileName ? { fileName } : {}),
+    ...(Number.isFinite(saved) ? { savedAtMs: saved } : {}),
+    ...(tab.fileFacts?.fileModifiedMs !== undefined ? { fileModifiedMs: tab.fileFacts.fileModifiedMs } : {}),
+    ...(tab.fileFacts ? { openedAtMs: tab.fileFacts.openedAtMs } : {}),
+  };
+}
+
 /** Captures an opened file for the opt-in feedback attachment (bytes only up to MAX_CAPTURED_SOURCE_BYTES). */
 async function captureOpenedSourceFile(file: File | DesktopDxf): Promise<CapturedSourceFile | null> {
+  const captured = await captureOpenedSourceFileBytes(file);
+  const modified = (file as { lastModified?: unknown }).lastModified;
+  if (captured && typeof modified === 'number' && Number.isFinite(modified) && modified > 0) capturedFileModifiedMs.set(captured, modified);
+  return captured;
+}
+
+async function captureOpenedSourceFileBytes(file: File | DesktopDxf): Promise<CapturedSourceFile | null> {
   if (/\.(png|jpe?g|webp|gif|bmp)$/i.test(file.name)) return null;
   const base = {
     name: file.name,
@@ -909,6 +939,10 @@ function makeFreshTab(
     saveOrigin: saveOrigin ?? {},
     openedSourceFile,
     ...(openedContentHash ? { openedContentHash } : {}),
+    ...(openedSourceFile && openedSourceFile.relation !== 'split-from' ? { fileFacts: {
+      openedAtMs: Number.isFinite(Date.parse(openedSourceFile.capturedAt)) ? Date.parse(openedSourceFile.capturedAt) : Date.now(),
+      ...(capturedFileModifiedMs.has(openedSourceFile) ? { fileModifiedMs: capturedFileModifiedMs.get(openedSourceFile) } : {}),
+    } } : {}),
     undoStack: [],
     redoStack: [],
     undoGroupStarts: [],
@@ -1488,9 +1522,9 @@ export const App: React.FC = () => {
   const symbolPaletteOpenRef = useRef(false);
   const showLayersPanelRef = useRef(showLayersPanel);
   showLayersPanelRef.current = showLayersPanel;
-  // PDF dialog choices kept while the Pre-Export Check is open from it ("Back to PDF dialog" restores them).
-  // Bound to the drawing's tab id: back on another drawing opens a fresh PDF dialog, never this drawing's choices.
-  const [plotReturnDraft, setPlotReturnDraft] = useState<{ tabId: string; draft: PlotDraft } | null>(null);
+  // The PDF dialog's choices per drawing while the app runs (plotChoices.ts): every way back to the dialog shows them
+  // again on the same drawing, and another drawing never gets them without being told.
+  const [plotMemory] = useState(() => new PlotChoiceMemory());
   const [uxOverlay, setUxOverlay] = useState<UxCanvasOverlay | null>(null);
   const [commandOutcome, setCommandOutcome] = useState<CommandOutcomeBanner | null>(null);
   const outcomeSeqRef = useRef(0);
@@ -1791,6 +1825,11 @@ export const App: React.FC = () => {
   // Drawing tab the ENGRAVETEXT studio was opened on: its "open drawing" row only acts on that tab.
   const [engraveTabId, setEngraveTabId] = useState<string | null>(null);
   const [dialogTab, setDialogTab] = useState<string | undefined>(undefined);
+  // CNC / CAM Studio → 2D Nesting with the router's gap, or the earlier nest to repeat with it (cam-tommer-afstand-01).
+  const [nestRouterStart, setNestRouterStart] = useState<NestAgainRequest | { gap: number } | null>(null);
+  useEffect(() => {
+    if (dialog !== 'nesting') setNestRouterStart(null);
+  }, [dialog]);
   useEffect(() => {
     notifyActiveCommandChanged(activeCommand?.name ?? null);
   }, [activeCommand?.name]);
@@ -1979,6 +2018,13 @@ export const App: React.FC = () => {
 
   const safeIdx = Math.min(activeTabIdx, tabs.length - 1);
   const currentTab = tabs[safeIdx];
+  useEffect(() => {
+    plotMemory.syncTabs(tabs.map((t) => ({ tabId: t.tabId, fileName: t.sourceFileName })));
+  }, [plotMemory, tabs]);
+  const plotMemoryHandle = useMemo(
+    () => bindPlotMemory(plotMemory, { tabId: currentTab.tabId, fileName: currentTab.sourceFileName }),
+    [plotMemory, currentTab.tabId, currentTab.sourceFileName],
+  );
   useEffect(() => { if(currentTab.editRevision>0 && !currentTab.example) progress('edit'); },[currentTab.tabId, currentTab.editRevision>0]);
 
   // File name shown on the active tab (also named in the feedback dialog, bank-f-039).
@@ -11771,6 +11817,7 @@ export const App: React.FC = () => {
                   onCommitDoc={commitDocChange}
                   onLog={appendLogs}
                   onZoomWindow={handleZoomWindow}
+                  onSelectIds={setSelectedIds}
                   onDownloadBlob={(blob, filename) =>
                     downloadBlobWithUsage(blob, filename, filename, 'compare')
                   }
@@ -12240,7 +12287,7 @@ export const App: React.FC = () => {
               if (action === 'dxf') handleExportDxf();
               if (action === 'plot') {
                 closeToolPanel();
-                openModal('plot', plotReturnDraft?.tabId === activeTabIdRef.current ? 'return' : undefined);
+                openModal('plot');
               }
               // The Pre-Export Check hands its laser findings on to Laser Studio (AILASER), which applies the same rules.
               if (action.startsWith('command:')) {
@@ -12618,6 +12665,7 @@ export const App: React.FC = () => {
         otherDocs={tabs.filter((_, i) => i !== safeIdx).map((t) => (t.beditSession ? t.beditSession.savedDoc : t.doc))}
         currentTabIndex={safeIdx}
         otherTabIds={tabs.filter((_, i) => i !== safeIdx).map((t) => t.tabId)}
+        compareFacts={dialog === 'compare' ? { current: compareFileFacts(currentTab), others: tabs.filter((_, i) => i !== safeIdx).map(compareFileFacts) } : undefined}
         previousCompare={dialog === 'compare' && dialogTab === 'retry' ? currentTab.compareSession ?? undefined : undefined}
         selectedIds={selectedIds}
         cursorWorld={cursorWorldRef.current}
@@ -13007,10 +13055,9 @@ export const App: React.FC = () => {
             prompt: trBi("MTEXT: Click placement point on canvas (OSNAP active · Esc to cancel):", "MTEXT: Klik placeringspunkt på tegningen (OSNAP aktiv · Esc fortryd):", uiLang),
           });
         }}
-        plotDraft={plotReturnDraft?.tabId === currentTab.tabId ? plotReturnDraft.draft : null}
-        onOpenPreExportCheck={(focusKey, draft) => {
-          setPlotReturnDraft(draft ? { tabId: currentTab.tabId, draft } : null);
-          openToolPanel('preflight', draft ? `plot:${focusKey ?? ''}` : undefined);
+        plotMemory={plotMemoryHandle}
+        onOpenPreExportCheck={(focusKey, fromPlot) => {
+          openToolPanel('preflight', fromPlot ? `plot:${focusKey ?? ''}` : undefined);
         }}
         onOpenSymbolLibrary={() => runCommandByName('TOOLPALETTES')}
         onOpenStandardParts={(kind) => openModal('v5Studio', kind ? `stdpart:${kind}` : 'stdpart')}
@@ -13284,7 +13331,12 @@ export const App: React.FC = () => {
           }}
           onZoomWindow={handleZoomWindow}
           onSelectEntities={(ids) => setSelectedIds(new Set(ids))}
-          onOpenNesting={() => openModal('nesting')}
+          onOpenNesting={(request) => {
+            // Nest again: the same parts (their originals) are the Studio's selection, with the run's quantities
+            if (request && 'run' in request) setSelectedIds(new Set(request.quantities.flatMap((q) => q.sourceIds)));
+            setNestRouterStart(request ?? null);
+            openModal('nesting');
+          }}
           onClose={() => setDialog(null)}
         />
       )}
@@ -13294,6 +13346,7 @@ export const App: React.FC = () => {
           selectedIds={selectedIds}
           remnantEnabled={isFeatureEnabled('nesting_remnant', showPreviewFeatures)}
           initialTab={dialogTab}
+          routerStart={nestRouterStart}
           onStartRemnantPick={() => {
             if (doc.activeSpace !== 'model') {
               appendLogs(['NESTREMNANT: Switch to Model Space to pick a remnant outline.']);

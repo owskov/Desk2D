@@ -296,6 +296,8 @@ export interface ActiveCommandState {
    * The on-canvas instruction shows it (in the UI language) until the next input (bank-f-049 #3).
    */
   notice?: string;
+  /** DCVERT / DCHORIZ on a whole selected figure: the height or width it binds and that edge's ends, lower / left first. */
+  dimFigurePart?: { part: 'height' | 'width'; pointIndices: [number, number] };
   /** Temporary numeric parameters */
   numbers?: number[];
   /** LAYMRG: the layers being merged away and, once chosen, the layer that stays (layerMergeCommand.ts). */

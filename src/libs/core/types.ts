@@ -1243,6 +1243,11 @@ export interface CadDocument {
   customProperties?: Record<string, string>;
   createdAt: string;
   modifiedAt: string;
+  /**
+   * When the DXF/DWG file this drawing was opened from says it was last saved ($TDUPDATE), ISO time. Only set by
+   * the importers; DWG Compare uses it to tell the older from the newer revision.
+   */
+  sourceSavedAt?: string;
 }
 
 const FORBIDDEN_CUSTOM_PROP_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
