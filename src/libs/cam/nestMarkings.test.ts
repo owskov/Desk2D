@@ -12,6 +12,8 @@ import { runWorkshopTool } from '../agent/workshopTools';
 import { prepareAppliedNestEntitiesAndLayers } from './nestingBatch';
 import { nestLeftOutList, nestMarkingList } from './nestSheetFiles';
 import { checkCutPaths } from '../laser/cutPathCheck';
+import { classifyCadName, classifyLayerAutoRole, isMarkLayerName, layerRoleByName } from '../laser/layerRoles';
+import { hasCutWord } from '../core/cutLayerNames';
 import { nestMarkingDrawing, NEST_MARKING_EXPECT } from '../../../test-lab/fixtures/nest-marking-dxf.mjs';
 import { messyBracketDrawing, platesInFrameDrawing } from '../../../test-lab/fixtures/messy-nesting-dxf.mjs';
 import { buildDxf, makeSheetMetalDrawing } from '../../../test-lab/fixtures/synthetic-laser-dxf.mjs';
@@ -233,28 +235,76 @@ describe('files without marking nest exactly as before (nesting-bukkelinjer-02)'
     });
   }
 
-  it('holes on a layer of their own are asked about, and "Cut" gives the numbers from before', () => {
-    // A plate on PLADE with its holes on HULLER: the names say neither cut nor mark.
+  const holesOn = (holeLayer: string) => {
     const dxf = buildDxf({
       units: 4,
-      layers: [{ name: 'PLADE' }, { name: 'HULLER' }],
+      layers: [{ name: 'PLADE' }, { name: holeLayer }],
       entities: [
         { t: 'LWPOLYLINE', layer: 'PLADE', closed: true, pts: [[0, 0], [200, 0], [200, 100], [0, 100]] },
-        { t: 'CIRCLE', layer: 'HULLER', c: [50, 50], r: 10 },
-        { t: 'CIRCLE', layer: 'HULLER', c: [150, 50], r: 10 },
+        { t: 'CIRCLE', layer: holeLayer, c: [50, 50], r: 10 },
+        { t: 'CIRCLE', layer: holeLayer, c: [150, 50], r: 10 },
       ],
     });
     const doc = parseDxf(dxf, 'plade.dxf');
-    const ids = doc.entities.map((e) => e.id);
+    return { doc, ids: doc.entities.map((e) => e.id) };
+  };
+  const studio = { excludeNonCuttingLayers: true, attachMarkings: true, undecidedLayers: 'mark' } as const;
+
+  it('closed shapes on a layer whose name says nothing are asked about, and "Cut" gives the numbers from before', () => {
+    // A plate on PLADE with closed shapes on DETALJE: the names say neither cut, hole nor mark.
+    const { doc, ids } = holesOn('DETALJE');
     const before = extractNestableParts(doc, ids, { excludeNonCuttingLayers: true });
-    const opts = { excludeNonCuttingLayers: true, attachMarkings: true, undecidedLayers: 'mark' } as const;
-    const pending = extractNestableParts(doc, ids, opts);
-    expect(pending.doubtfulLayers).toEqual([{ layer: 'HULLER', closed: 2, open: 0, texts: 0, choice: undefined }]);
+    const pending = extractNestableParts(doc, ids, studio);
+    expect(pending.doubtfulLayers).toEqual([{ layer: 'DETALJE', closed: 2, open: 0, texts: 0, choice: undefined }]);
     expect(pending.parts[0].holes).toHaveLength(0);
-    const cut = extractNestableParts(doc, ids, { ...opts, layerChoices: { HULLER: 'cut' } });
+    const cut = extractNestableParts(doc, ids, { ...studio, layerChoices: { DETALJE: 'cut' } });
     expect(cut.parts.map((p) => [p.holes.length, p.netArea])).toEqual(before.parts.map((p) => [p.holes.length, p.netArea]));
     expect(cut.parts[0].holes).toHaveLength(2);
     // API, CLI and agents (no answer, default) nest as before.
     expect(extractNestableParts(doc, ids, { excludeNonCuttingLayers: true, attachMarkings: true }).parts[0].holes).toHaveLength(2);
+  });
+
+  it('a layer named for holes (HULLER, HOLES, Bohrung …) is cut without a question (nesting-bukkelinjer-03)', () => {
+    for (const layer of ['HULLER', 'HOLES', 'Bohrung', 'TROU', 'GAT', 'agujeros', 'FURO', 'foro', 'OTWOR', 'Hål', 'HUL_2']) {
+      const { doc, ids } = holesOn(layer);
+      const r = extractNestableParts(doc, ids, studio);
+      expect(r.doubtfulLayers, layer).toEqual([]);
+      expect(r.parts[0].holes, layer).toHaveLength(2);
+    }
+  });
+});
+
+// Hole words are weaker than cut words: they never change what Laser Clean or AI → Laser make of a name
+// (nesting-bukkelinjer-03). Roles and categories below were read on the code before the hole words.
+describe('hole words in the shared layer rule (nesting-bukkelinjer-03)', () => {
+  const BEFORE: Array<[string, string | null, string, boolean]> = [
+    ['HULLER', null, 'cut', false], ['HOLES', null, 'cut', false], ['HOLE', null, 'cut', false], ['Bohrung', null, 'cut', false],
+    ['TROU', null, 'cut', false], ['GAT', null, 'cut', false], ['HOLE_DIM', 'dimension', 'ignore', false],
+    ['DIM_HOLES', 'dimension', 'ignore', false], ['HOLE_TABLE', null, 'cut', false], ['HOLE_CENTERS', null, 'cut', false],
+    ['CENTER_HOLES', null, 'cut', false], ['HOLE_NOTES', 'text', 'ignore', false], ['HOLE_TEXT', 'text', 'ignore', false],
+    ['HOLE_ENGRAVE', null, 'engrave', true], ['BEND_HOLES', 'bend', 'score', true], ['HULLER_MAAL', 'dimension', 'ignore', false],
+    ['HUL_CENTER', null, 'cut', false], ['HOLE_HIDDEN', 'hidden', 'ignore', false], ['HIDDEN_HOLES', 'hidden', 'ignore', false],
+    ['THREAD_HOLES', 'thread', 'cut', false], ['HOLE_HATCH', 'hatch', 'cut', false],
+  ];
+  it('Laser Clean roles, categories and marking stay as before for every name with a hole word', () => {
+    for (const [name, cad, role, mark] of BEFORE) {
+      expect([classifyCadName(name), classifyLayerAutoRole(name, true, undefined, false, {}), isMarkLayerName(name)], name).toEqual([cad, role, mark]);
+      expect(hasCutWord(name), name).toBe(false);
+    }
+  });
+
+  it('a hole word decides only when nothing else in the name does', () => {
+    for (const name of ['HULLER', 'HOLES', 'Bohrung', 'HUL_2', 'HOLE_TABLE', 'CENTER_HOLES']) expect(layerRoleByName(name), name).toEqual({ role: 'cut', byName: true });
+    expect(layerRoleByName('HOLE_DIM')).toEqual({ role: 'ignore', byName: true });
+    expect(layerRoleByName('HOLE_ENGRAVE')).toEqual({ role: 'engrave', byName: true });
+    expect(layerRoleByName('BEND_HOLES')).toEqual({ role: 'score', byName: true });
+    expect(layerRoleByName('HOLE_HATCH')).toEqual({ role: 'cut', byName: false });
+    expect(layerRoleByName('THREAD_HOLES')).toEqual({ role: 'cut', byName: false });
+  });
+
+  it('»hul« and the other hole words never match inside another word', () => {
+    for (const name of ['SCHULTER', 'THULE', 'HULK', 'Hulrum', 'GATE', 'Gatter', 'FORUM', 'Foroyar', 'TROUGH', 'HOLEX', 'Bohrungsbild', 'Furore']) {
+      expect(layerRoleByName(name), name).toEqual({ role: 'cut', byName: false });
+    }
   });
 });

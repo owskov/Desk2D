@@ -4,7 +4,7 @@
  * DXF, no document index), because the Pre-Export Check loads it from the core library.
  */
 import { hexToRgb } from '../core/colors';
-import { CUT_WORDS, hasCutWord, tokenizeCadName } from '../core/cutLayerNames';
+import { CUT_WORDS, hasCutWord, hasHoleWord, tokenizeCadName } from '../core/cutLayerNames';
 
 export type LayerRole = 'cut' | 'score' | 'engrave' | 'ignore';
 
@@ -162,7 +162,8 @@ export function classifyLayerAutoRole(
 export function layerRoleByName(layerName: string): { role: LayerRole; byName: boolean } {
   const role = classifyLayerAutoRole(layerName, true, undefined, false, {});
   if (role !== 'cut') return { role, byName: true };
-  return { role, byName: hasCutWord(layerName) };
+  // A hole word (HULLER, HOLES) says cut too, but only when no other word in the name says what the layer is.
+  return { role, byName: hasCutWord(layerName) || (classifyCadName(layerName) === null && hasHoleWord(layerName)) };
 }
 
 // ---------------------------------------------------------------------------------------------
