@@ -174,19 +174,23 @@ export default {
         assert(pdfRaw.includes('BESLAG_E'), 'Overview PDF contains part names');
 
         // A.5: + Add Files keeps both active drawing (5 parts) and added file (1 part) = 6 parts
-        await page.setInputFiles('[data-testid="nest-add-files-input"]', {
+        await page.setInputFiles('[data-testid="nest-file-input"]', {
           name: 'ekstra-emne.dxf',
           mimeType: 'application/dxf',
           buffer: Buffer.from(buildExtraPartDxf()),
         });
         await page.waitForFunction(() => document.querySelectorAll('[data-testid="nest-part-row"]').length === 6, null, { timeout: 10000 });
-        const scopeAllPressed = await page.getByTestId('nest-scope-all').getAttribute('aria-pressed');
+        const scopeAllPressed = await page.getByRole('button', { name: /Whole Drawing/i }).getAttribute('aria-pressed');
         assert(scopeAllPressed === 'true', `Expected active drawing scope kept on + Add Files, got aria-pressed=${scopeAllPressed}`);
 
         // A.3: Turn on Fill Sheet, close and reopen -> sheet 1000x600, gap 8, and Fill Sheet remembered
         const fillBtn = page.getByRole('button', { name: /Fill Sheet/i });
         await fillBtn.click();
-        await page.waitForFunction(() => document.querySelector('button[aria-pressed="true"]')?.textContent?.includes('Fill Sheet'), null, { timeout: 10000 });
+        await page.waitForFunction(
+          () => [...document.querySelectorAll('button[aria-pressed="true"]')].some((b) => b.textContent?.includes('Fill Sheet')),
+          null,
+          { timeout: 10000 },
+        );
         await closeNesting();
 
         await openNesting();
@@ -204,7 +208,7 @@ export default {
       await recordStep('A.1', 'File › Open overhaeng-kryds.dxf › 2D Nesting', 'Small crossing corner overhangs trimmed to exact 200x100', async () => {
         await openFile('overhaeng-kryds.dxf', buildCrossingDxf());
         await openNesting();
-        const rows = await page.locator('[data-testid="nest-part-row"] .nest-part-sub span').allInnerTexts();
+        const rows = await page.locator('[data-testid="nest-part-row"] .nest-part-sub > span:first-child').allInnerTexts();
         assert(rows.length === 2, `Expected 2 parts from overhaeng-kryds.dxf, got ${rows.length}`);
         for (const r of rows) {
           assert(/200(?:\.0)?\s*×\s*100(?:\.0)?/.test(r), `Expected exact 200x100 part, got "${r}"`);
@@ -216,10 +220,12 @@ export default {
       await recordStep('A.2', 'File › Open plade-med-huller.dxf › 2D Nesting › Keep holes OFF', 'Warning banner + footer chip shown, 1-click re-enable restores holes', async () => {
         await openFile('plade-med-huller.dxf', buildPlateWithHolesDxf());
         await openNesting();
-        await page.getByTestId('nest-options-toggle').click();
-        const keepHoles = page.getByTestId('nest-group-holes-checkbox');
+        await page.getByTestId('nest-options-btn').click();
+        const keepHoles = page.getByLabel(/Keep holes with part/i);
         await keepHoles.waitFor({ state: 'visible', timeout: 5000 });
         await keepHoles.uncheck();
+        // Close the Options popover so the main pane banner is unobstructed
+        await page.getByTestId('nest-options-btn').click();
 
         await page.getByTestId('nest-holes-off-banner').waitFor({ state: 'visible', timeout: 5000 });
         const bannerText = await page.getByTestId('nest-holes-off-banner').innerText();
@@ -228,7 +234,7 @@ export default {
 
         await page.getByTestId('nest-holes-re-enable-btn').click();
         await page.waitForFunction(() => !document.querySelector('[data-testid="nest-holes-off-banner"]'), null, { timeout: 5000 });
-        assert(await keepHoles.isChecked(), 'Keep holes re-enabled via 1-click button');
+        assert((await page.locator('[data-testid="nest-part-row"]').count()) === 1, 'Plate restored to 1 part with holes');
         await closeNesting();
         return `Warning shown ("${bannerText.slice(0, 80)}") and cleared via 1-click re-enable`;
       });
