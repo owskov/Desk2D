@@ -121,6 +121,33 @@ export default {
             await saveAsDownload(page);
             await page.waitForTimeout(400);
             const covered = await coveredButtons(page);
+            // besked-sluger-01 together with the shared place: every button of both cards takes the mouse, and
+            // the cards pass a click beside their buttons through to the drawing.
+            const reach = await page.evaluate(() => {
+              const q = document.querySelector('[data-testid="result-feedback-prompt"]');
+              const n = document.querySelector('[data-testid="file-notice"]');
+              const missed = [];
+              for (const b of [...(q?.querySelectorAll('button') ?? []), ...(n?.querySelectorAll('button') ?? [])]) {
+                const r = b.getBoundingClientRect();
+                if (!r.width) continue;
+                const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+                if (!top || !b.contains(top)) missed.push(b.textContent?.trim());
+              }
+              const title = q?.querySelector('.result-feedback-toast__title, strong, h2, h3, p');
+              const t = (title ?? q)?.getBoundingClientRect();
+              return { missed, cardPe: q ? getComputedStyle(q.closest('.result-feedback-toast') ?? q).pointerEvents : null,
+                noticePe: n ? getComputedStyle(n).pointerEvents : null, beside: t ? { x: t.left + 6, y: t.top + t.height / 2 } : null };
+            });
+            assert(reach.missed.length === 0, `Buttons the mouse cannot reach: ${reach.missed.join(' | ')}`);
+            assert(reach.cardPe === 'none' && reach.noticePe === 'none', `The cards must pass clicks beside their buttons: ${JSON.stringify(reach)}`);
+            const before = (await page.evaluate(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document.entities)).length;
+            await ctx.submitCli(page, 'LINE');
+            await page.mouse.click(reach.beside.x, reach.beside.y);
+            await page.mouse.click(Math.round(viewport.width * 0.3), Math.round(viewport.height * 0.4));
+            await page.keyboard.press('Escape');
+            const after = (await page.evaluate(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document.entities)).length;
+            assert(after === before + 1, `A click on the question beside its buttons did not reach the drawing (${before} → ${after} objects)`);
+            assert(await prompt(page).isVisible(), 'The question should stay up after a click beside it');
             // A real mouse click on the button (Playwright refuses when another element would get the click).
             const clicked = await page.getByTestId('file-notice-download-verified').click({ timeout: 3000 })
               .then(() => null, (e) => String(e.message).split('\n').find((l) => /intercepts pointer events/.test(l)) ?? String(e.message).slice(0, 160));
