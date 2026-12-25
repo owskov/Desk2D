@@ -5,6 +5,7 @@
 import { entityBBox, type CadDocument, type CadEntity, type CadUnit, type PolylineEntity } from '@core/index';
 import { dist, isBBoxValid } from '@geom/index';
 import {
+  analyzeCamContours,
   CAM_TOOL_LIBRARY,
   getContourDepths,
   getContourTree,
@@ -116,11 +117,12 @@ export function describeLeftOutOutlines(
   bitDiaDoc: number,
   _units: CadUnit = doc.settings.units,
 ): LeftOutDetail[] {
+  const analysis = analyzeCamContours(doc);
   const byId = new Map(doc.entities.map((e) => [e.id, e]));
   const depths = getContourDepths(doc);
   const out: LeftOutDetail[] = [];
   for (const id of ids) {
-    const e: CadEntity | undefined = byId.get(id);
+    const e: CadEntity | undefined = analysis.contourById.get(id)?.entity ?? byId.get(id);
     if (!e) continue;
     const isHole = (depths.get(id) ?? 0) % 2 === 1;
     if (e.type === 'circle') {
@@ -181,11 +183,12 @@ export function describeLeftOutOutlines(
 
 /** The left-out outlines by size, round holes first (smallest first), then the other shapes. */
 export function leftOutSizes(doc: CadDocument, ids: readonly string[]): LeftOutSize[] {
+  const analysis = analyzeCamContours(doc);
   const byId = new Map(doc.entities.map((e) => [e.id, e]));
   const round = new Map<string, LeftOutSize>();
   let other = 0;
   for (const id of ids) {
-    const e = byId.get(id);
+    const e = analysis.contourById.get(id)?.entity ?? byId.get(id);
     if (e?.type === 'circle') {
       const dia = Number((e.radius * 2).toPrecision(6));
       const key = String(dia);
