@@ -8,16 +8,22 @@ import {
   type Point2D,
 } from '@geom/index';
 import {
+  breakEntityAtPoints,
   createBlankDocument,
   makeBaseProps,
   mirrorEntity,
   powerTrimAlongStroke,
+  rotateEntity,
+  sampleSplineEntity,
   type CadDocument,
   type CadEntity,
   type CadUnit,
   type EllipseEntity,
   type LineEntity,
+  type SplineEntity,
 } from '@core/index';
+import { commandHistoryLine } from './commandDisplay';
+import { SUPPORTED_APP_LANGUAGES, loadAppLanguage, type AppLanguage } from './i18n';
 import { parseDxf, writeDxf } from '@dxf/index';
 import { parseDwg, writeDwgR2000 } from '@dwg/index';
 import { handleCommandPoint, startCommand } from '../../engine/commandRunner';
@@ -294,6 +300,232 @@ describe('Point 1: TRIM on ellipse and ellipse arc', () => {
         expect(dwgEl.ry).toBeCloseTo(tc.ry, 2);
         expect(arcSweepCCW(dwgEl.startAngle!, dwgEl.endAngle!)).toBeCloseTo(Math.PI, 2);
         expect(dwgEl.layer).toBe('CUT_ELLIPSE');
+      }
+    }
+  });
+});
+
+function styledSpline(doc: CadDocument, id: string, points: Point2D[], closed: boolean): SplineEntity {
+  return {
+    ...makeBaseProps(doc),
+    id,
+    type: 'spline',
+    layer: 'CUT_ELLIPSE',
+    color: '#ff5500',
+    colorAci: 30,
+    colorTrueColor: true,
+    linetype: 'DASHED',
+    linetypeName: 'DASHED_CUSTOM',
+    lineweight: 0.5,
+    ltscale: 2,
+    transparency: 0.25,
+    plotStyleName: 'StyleA',
+    points,
+    closed,
+    mode: 'fit',
+    degree: 3,
+  };
+}
+
+function splineApproxLength(sp: SplineEntity): number {
+  const pts = sampleSplineEntity(sp, 24);
+  let total = 0;
+  const count = sp.closed ? pts.length : pts.length - 1;
+  for (let i = 0; i < count; i++) {
+    total += dist(pts[i], pts[(i + 1) % pts.length]);
+  }
+  return total;
+}
+
+describe('Point 2: BREAK on ellipse and spline (open and closed)', () => {
+  it('breaks a full ellipse and an ellipse arc via BREAK command, preserving exact geometry and style', () => {
+    const doc = makeStyledDoc([]);
+    const fullEl = styledEllipse(doc, 'el-full', { x: 0, y: 0 }, 50, 25, 0);
+    doc.entities = [fullEl];
+
+    const st0 = startCommand('BREAK', doc, new Set()).nextState!;
+    const r1 = handleCommandPoint(st0, { x: 50, y: 0 }, doc, 3);
+    expect(r1.nextState?.step).toBe(1);
+    expect(r1.nextState?.entityIds).toEqual(['el-full']);
+    const r2 = handleCommandPoint(r1.nextState!, { x: 0, y: 25 }, doc, 3);
+    expect(r2.docPatch).toBeDefined();
+    expect(r2.pushUndo).toBe(true);
+    const afterFull = r2.docPatch!(doc);
+    expect(afterFull.entities).toHaveLength(1);
+    const arcEl = afterFull.entities[0] as EllipseEntity;
+    expect(arcEl.type).toBe('ellipse');
+    expectAngleClose(arcEl.startAngle, Math.PI / 2);
+    expectAngleClose(arcEl.endAngle, 0);
+    expect(arcEl.layer).toBe('CUT_ELLIPSE');
+    expect(arcEl.colorAci).toBe(30);
+    expect(arcEl.colorTrueColor).toBe(true);
+    expect(arcEl.linetypeName).toBe('DASHED_CUSTOM');
+    expect(arcEl.plotStyleName).toBe('StyleA');
+
+    // Now break the resulting open ellipse arc (sweep = 3pi/2 from pi/2 to 2pi) at pi and 3pi/2 -> 2 pieces
+    const stArc0 = startCommand('BREAK', afterFull, new Set()).nextState!;
+    const ra1 = handleCommandPoint(stArc0, pointOnEllipse(arcEl, Math.PI), afterFull, 3);
+    expect(ra1.nextState?.step).toBe(1);
+    const ra2 = handleCommandPoint(ra1.nextState!, pointOnEllipse(arcEl, (3 * Math.PI) / 2), afterFull, 3);
+    expect(ra2.docPatch).toBeDefined();
+    const afterArc = ra2.docPatch!(afterFull);
+    expect(afterArc.entities).toHaveLength(2);
+    const [pA, pB] = afterArc.entities as EllipseEntity[];
+    expectAngleClose(pA.startAngle, Math.PI / 2);
+    expectAngleClose(pA.endAngle, Math.PI);
+    expectAngleClose(pB.startAngle, (3 * Math.PI) / 2);
+    expectAngleClose(pB.endAngle, 0);
+  });
+
+  it('rejects single-point BREAK on full ellipse (including 0/2pi wrap) with honest message', () => {
+    const doc = makeStyledDoc([]);
+    const fullEl = styledEllipse(doc, 'el-wrap', { x: 0, y: 0 }, 50, 25, 0);
+    doc.entities = [fullEl];
+
+    // Points straddling angle 0 / 2pi by 1e-5 rad represent the same point
+    const pAbove = pointOnEllipse(fullEl, 1e-5);
+    const pBelow = pointOnEllipse(fullEl, TWO_PI - 1e-5);
+    expect(breakEntityAtPoints(fullEl, pAbove, pBelow)).toBeNull();
+
+    const st0 = startCommand('BREAK', doc, new Set()).nextState!;
+    const r1 = handleCommandPoint(st0, { x: 50, y: 0 }, doc, 3);
+    const r2 = handleCommandPoint(r1.nextState!, { x: 50, y: 0 }, doc, 3);
+    expect(r2.docPatch).toBeUndefined();
+    expect(r2.logs).toEqual(['BREAK: A closed circle or ellipse needs two different break points.']);
+  });
+
+  it('breaks open and closed splines via BREAK command (both two-point gap and single-point split)', () => {
+    const doc = makeStyledDoc([]);
+    const openSp = styledSpline(doc, 'sp-open', [{ x: 0, y: 0 }, { x: 50, y: 30 }, { x: 100, y: 0 }], false);
+    const closedSp = styledSpline(
+      doc,
+      'sp-closed',
+      [{ x: 0, y: 100 }, { x: 50, y: 150 }, { x: 100, y: 100 }, { x: 50, y: 50 }],
+      true,
+    );
+    doc.entities = [openSp, closedSp];
+    const openOrigLen = splineApproxLength(openSp);
+    const closedOrigLen = splineApproxLength(closedSp);
+
+    // Open spline two-point break
+    const st0 = startCommand('BREAK', doc, new Set()).nextState!;
+    const ro1 = handleCommandPoint(st0, { x: 25, y: 18 }, doc, 8);
+    expect(ro1.nextState?.entityIds).toEqual(['sp-open']);
+    const ro2 = handleCommandPoint(ro1.nextState!, { x: 75, y: 18 }, doc, 8);
+    expect(ro2.docPatch).toBeDefined();
+    const afterOpen = ro2.docPatch!(doc);
+    const openPieces = afterOpen.entities.filter((e): e is SplineEntity => e.type === 'spline' && e.id !== 'sp-closed');
+    expect(openPieces).toHaveLength(2);
+    const [leftSp, rightSp] = openPieces;
+    expect(dist(leftSp.points[0], { x: 0, y: 0 })).toBeLessThan(1e-3);
+    expect(dist(rightSp.points[rightSp.points.length - 1], { x: 100, y: 0 })).toBeLessThan(1e-3);
+    expect(splineApproxLength(leftSp) + splineApproxLength(rightSp)).toBeLessThan(openOrigLen - 30);
+    expect(leftSp.layer).toBe('CUT_ELLIPSE');
+    expect(leftSp.colorAci).toBe(30);
+    expect(leftSp.linetypeName).toBe('DASHED_CUSTOM');
+
+    // Open spline single-point split preserves total length
+    const splitOpen = breakEntityAtPoints(openSp, { x: 50, y: 30 }, { x: 50, y: 30 }) as SplineEntity[];
+    expect(splitOpen).toHaveLength(2);
+    expect(splineApproxLength(splitOpen[0]) + splineApproxLength(splitOpen[1])).toBeCloseTo(openOrigLen, 0);
+
+    // Closed spline two-point break -> 1 open spline shorter than original
+    const stC0 = startCommand('BREAK', doc, new Set()).nextState!;
+    const rc1 = handleCommandPoint(stC0, { x: 50, y: 150 }, doc, 8);
+    expect(rc1.nextState?.entityIds).toEqual(['sp-closed']);
+    const rc2 = handleCommandPoint(rc1.nextState!, { x: 100, y: 100 }, doc, 8);
+    expect(rc2.docPatch).toBeDefined();
+    const afterClosed = rc2.docPatch!(doc);
+    const brokenClosed = afterClosed.entities.filter((e): e is SplineEntity => e.type === 'spline' && e.id !== 'sp-open');
+    expect(brokenClosed).toHaveLength(1);
+    expect(brokenClosed[0].closed).toBe(false);
+    expect(splineApproxLength(brokenClosed[0])).toBeLessThan(closedOrigLen - 30);
+    expect(brokenClosed[0].layer).toBe('CUT_ELLIPSE');
+    expect(brokenClosed[0].colorAci).toBe(30);
+
+    // Closed spline single-point break -> opens into 1 open spline with full length
+    const opened = breakEntityAtPoints(closedSp, { x: 50, y: 150 }, { x: 50, y: 150 }) as SplineEntity[];
+    expect(opened).toHaveLength(1);
+    expect(opened[0].closed).toBe(false);
+    expect(splineApproxLength(opened[0])).toBeCloseTo(closedOrigLen, 0);
+  });
+
+  it('breaks rotated, mirrored, negative/large coords across mm/cm/in and round-trips DXF/DWG', async () => {
+    const cases: Array<{ units: CadUnit; ox: number; oy: number; scale: number }> = [
+      { units: 'mm', ox: -300, oy: -200, scale: 1 },
+      { units: 'cm', ox: 15, oy: -10, scale: 0.2 },
+      { units: 'in', ox: -4, oy: 3, scale: 0.05 },
+      { units: 'mm', ox: 1_000_000, oy: -400_000, scale: 2 },
+    ];
+    for (const tc of cases) {
+      const doc = makeStyledDoc([], tc.units);
+      const baseEl = styledEllipse(doc, 'el', { x: tc.ox, y: tc.oy }, 40 * tc.scale, 20 * tc.scale, Math.PI / 5);
+      const rotEl = rotateEntity(baseEl, { x: tc.ox, y: tc.oy }, Math.PI / 6) as EllipseEntity;
+      const mirSp = mirrorEntity(
+        styledSpline(
+          doc,
+          'sp',
+          [
+            { x: tc.ox, y: tc.oy + 50 * tc.scale },
+            { x: tc.ox + 40 * tc.scale, y: tc.oy + 80 * tc.scale },
+            { x: tc.ox + 80 * tc.scale, y: tc.oy + 50 * tc.scale },
+          ],
+          false,
+        ),
+        { x: tc.ox, y: tc.oy },
+        { x: tc.ox, y: tc.oy + 10 },
+      ) as SplineEntity;
+      doc.entities = [rotEl, mirSp];
+
+      // Break ellipse
+      const p1 = pointOnEllipse(rotEl, 0);
+      const p2 = pointOnEllipse(rotEl, Math.PI / 2);
+      const stE = startCommand('BREAK', doc, new Set()).nextState!;
+      const re1 = handleCommandPoint(stE, p1, doc, 5 * tc.scale);
+      const re2 = handleCommandPoint(re1.nextState!, p2, doc, 5 * tc.scale);
+      const afterE = re2.docPatch!(doc);
+
+      // Break mirrored spline
+      const spMid1 = mirSp.points[0];
+      const spMid2 = mirSp.points[1];
+      const q1 = { x: (spMid1.x + spMid2.x) * 0.5, y: (spMid1.y + spMid2.y) * 0.5 };
+      const q2 = { x: (spMid2.x + mirSp.points[2].x) * 0.5, y: (spMid2.y + mirSp.points[2].y) * 0.5 };
+      const stS = startCommand('BREAK', afterE, new Set()).nextState!;
+      const rs1 = handleCommandPoint(stS, q1, afterE, 10 * tc.scale);
+      const rs2 = handleCommandPoint(rs1.nextState!, q2, afterE, 10 * tc.scale);
+      const finalDoc = rs2.docPatch!(afterE);
+
+      const dxfBack = parseDxf(writeDxf(finalDoc), `break-${tc.units}.dxf`);
+      const dxfEl = dxfBack.entities.find((e): e is EllipseEntity => e.type === 'ellipse')!;
+      const dxfSps = dxfBack.entities.filter((e): e is SplineEntity => e.type === 'spline');
+      expect(dxfEl).toBeDefined();
+      expect(arcSweepCCW(dxfEl.startAngle!, dxfEl.endAngle!)).toBeCloseTo((3 * Math.PI) / 2, 2);
+      expect(dxfSps).toHaveLength(2);
+      expect(dxfEl.layer).toBe('CUT_ELLIPSE');
+      expect(dxfSps[0].layer).toBe('CUT_ELLIPSE');
+
+      if (tc.units === 'mm' || tc.units === 'in') {
+        const dwgBack = (await parseDwg(writeDwgR2000(finalDoc), `break-${tc.units}.dwg`)).doc;
+        const dwgEl = dwgBack.entities.find((e): e is EllipseEntity => e.type === 'ellipse')!;
+        // DWG R2000 exports splines as sampled polylines
+        const dwgCurves = dwgBack.entities.filter((e) => e.type === 'spline' || e.type === 'polyline');
+        expect(dwgEl).toBeDefined();
+        expect(arcSweepCCW(dwgEl.startAngle!, dwgEl.endAngle!)).toBeCloseTo((3 * Math.PI) / 2, 2);
+        expect(dwgCurves).toHaveLength(2);
+        expect(dwgCurves[0].layer).toBe('CUT_ELLIPSE');
+      }
+    }
+  });
+
+  it('translates the new BREAK messages in every UI language', async () => {
+    const langs = SUPPORTED_APP_LANGUAGES.filter((l): l is Exclude<AppLanguage, 'en'> => l !== 'en');
+    await Promise.all(langs.map((l) => loadAppLanguage(l)));
+    for (const msg of [
+      'BREAK: Select a line, polyline, circle, arc, ellipse, or spline.',
+      'BREAK: A closed circle or ellipse needs two different break points.',
+    ]) {
+      for (const lang of langs) {
+        expect(commandHistoryLine(msg, lang), `${lang}: ${msg}`).not.toBe(msg);
       }
     }
   });

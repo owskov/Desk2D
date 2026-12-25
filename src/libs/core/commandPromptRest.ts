@@ -124,7 +124,7 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   // STRETCH
   ["prompt.stretch.specifyFirstCorner", "Specify first corner of crossing window around vertices to stretch:"],
   // BREAK
-  ["prompt.break.selectLinePolyline", "Select line, polyline, circle, or arc to break:"],
+  ["prompt.break.selectLinePolyline", "Select line, polyline, circle, arc, ellipse, or spline to break:"],
   // MATCHPROP
   ["prompt.matchprop.selectSourceObject", "Select source object:"],
   // ALIGN

@@ -5471,7 +5471,7 @@
   "prompt.mirror.specifyFirstPoint": "Angiv spejlingslinjens første punkt:",
   "prompt.chamfer.dDSelect": "(D{v0}={v1}, D{v2}={v3}) Vælg første linje eller {o0}:",
   "prompt.stretch.specifyFirstCorner": "Angiv første hjørne af krydsvinduet om de knudepunkter, der skal strækkes:",
-  "prompt.break.selectLinePolyline": "Vælg linje, polylinje, cirkel eller bue, der skal opdeles:",
+  "prompt.break.selectLinePolyline": "Vælg linje, polylinje, cirkel, bue, ellipse eller spline, der skal opdeles:",
   "prompt.matchprop.selectSourceObject": "Vælg kildeobjekt:",
   "prompt.align.selectObjectsAlign": "Vælg objekter, der skal justeres (klik for at vælge, Enter når du er færdig):",
   "prompt.align.specifyFirstSource": "Angiv første kildepunkt:",
@@ -9997,5 +9997,7 @@
   "1 hole is smaller than the Ø{v2} {v3} router bit and is left out of the G-code (a laser / plasma file still includes it) — use a smaller bit, or widen it in the drawing.": "1 hul er mindre end fræseren Ø{v2} {v3} og udelades fra G-koden (en laser- eller plasmafil medtager det stadig). Brug et mindre værktøj, eller gør det bredere på tegningen.",
   "{v0} holes are smaller than the Ø{v2} {v3} router bit and are left out of the G-code (a laser / plasma file still includes them) — use a smaller bit, or widen them in the drawing.": "{v0} huller er mindre end fræseren Ø{v2} {v3} og udelades fra G-koden (en laser- eller plasmafil medtager dem stadig). Brug et mindre værktøj, eller gør dem bredere på tegningen.",
   "1 hole is smaller than the cutter and is NOT cut — use a smaller bit, or widen it in the drawing.": "1 hul er mindre end værktøjet og skæres IKKE. Brug et mindre værktøj, eller gør det bredere på tegningen.",
-  "{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.": "{v0} huller er mindre end værktøjet og skæres IKKE. Brug et mindre værktøj, eller gør dem bredere på tegningen."
+  "{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.": "{v0} huller er mindre end værktøjet og skæres IKKE. Brug et mindre værktøj, eller gør dem bredere på tegningen.",
+  "BREAK: Select a line, polyline, circle, arc, ellipse, or spline.": "BREAK: Vælg en linje, polylinje, cirkel, bue, ellipse eller spline.",
+  "BREAK: A closed circle or ellipse needs two different break points.": "BREAK: En lukket cirkel eller ellipse kræver to forskellige brudpunkter."
 }

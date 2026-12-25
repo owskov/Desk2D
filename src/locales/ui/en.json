@@ -6068,7 +6068,7 @@
   "prompt.mirror.specifyFirstPoint": "Specify first point of mirror line:",
   "prompt.chamfer.dDSelect": "(D{v0}={v1}, D{v2}={v3}) Select first line or {o0}:",
   "prompt.stretch.specifyFirstCorner": "Specify first corner of crossing window around vertices to stretch:",
-  "prompt.break.selectLinePolyline": "Select line, polyline, circle, or arc to break:",
+  "prompt.break.selectLinePolyline": "Select line, polyline, circle, arc, ellipse, or spline to break:",
   "prompt.matchprop.selectSourceObject": "Select source object:",
   "prompt.align.selectObjectsAlign": "Select objects to align (click to pick, Enter when done):",
   "prompt.align.specifyFirstSource": "Specify first source point:",
@@ -9957,5 +9957,7 @@
   "1 hole is smaller than the Ø{v2} {v3} router bit and is left out of the G-code (a laser / plasma file still includes it) — use a smaller bit, or widen it in the drawing.": "1 hole is smaller than the Ø{v2} {v3} router bit and is left out of the G-code (a laser / plasma file still includes it) — use a smaller bit, or widen it in the drawing.",
   "{v0} holes are smaller than the Ø{v2} {v3} router bit and are left out of the G-code (a laser / plasma file still includes them) — use a smaller bit, or widen them in the drawing.": "{v0} holes are smaller than the Ø{v2} {v3} router bit and are left out of the G-code (a laser / plasma file still includes them) — use a smaller bit, or widen them in the drawing.",
   "1 hole is smaller than the cutter and is NOT cut — use a smaller bit, or widen it in the drawing.": "1 hole is smaller than the cutter and is NOT cut — use a smaller bit, or widen it in the drawing.",
-  "{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.": "{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing."
+  "{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.": "{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.",
+  "BREAK: Select a line, polyline, circle, arc, ellipse, or spline.": "BREAK: Select a line, polyline, circle, arc, ellipse, or spline.",
+  "BREAK: A closed circle or ellipse needs two different break points.": "BREAK: A closed circle or ellipse needs two different break points."
 }

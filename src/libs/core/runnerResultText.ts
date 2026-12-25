@@ -119,6 +119,8 @@ const LINES: ReadonlySet<string> = new Set([
   'STRETCH: No stretchable vertices inside crossing window. Drag a crossing window over vertices to stretch.',
   'BREAK: Object is on a locked layer.',
   'BREAK: Select a line, polyline, circle, or arc.',
+  'BREAK: Select a line, polyline, circle, arc, ellipse, or spline.',
+  'BREAK: A closed circle or ellipse needs two different break points.',
   'BREAK: Parametric FIX constraint prevents breaking anchored object.',
   'BREAK: Could not break entity.',
   'AREA: Click a closed circle, polyline, ellipse, region or hatch.',

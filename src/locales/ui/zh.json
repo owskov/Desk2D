@@ -6046,7 +6046,7 @@
   "prompt.mirror.specifyFirstPoint": "指定镜像线的第一点：",
   "prompt.chamfer.dDSelect": "(D{v0}={v1}, D{v2}={v3}) 选择第一条直线或 {o0}：",
   "prompt.stretch.specifyFirstCorner": "指定交叉窗口的第一个角点，框住要拉伸的顶点：",
-  "prompt.break.selectLinePolyline": "选择要打断的直线、多段线、圆或圆弧：",
+  "prompt.break.selectLinePolyline": "选择要打断的直线、多段线、圆、圆弧、椭圆或样条曲线：",
   "prompt.matchprop.selectSourceObject": "选择源对象：",
   "prompt.align.selectObjectsAlign": "选择要对齐的对象（单击以拾取，按 Enter 完成）：",
   "prompt.align.specifyFirstSource": "指定第一个源点：",
@@ -10006,5 +10006,7 @@
   "1 hole is smaller than the Ø{v2} {v3} router bit and is left out of the G-code (a laser / plasma file still includes it) — use a smaller bit, or widen it in the drawing.": "1 个孔比 Ø{v2} {v3} 铣刀更小，不会写入 G-code（激光 / 等离子文件仍包含它）——请使用更小的刀具，或在图纸中将其加大。",
   "{v0} holes are smaller than the Ø{v2} {v3} router bit and are left out of the G-code (a laser / plasma file still includes them) — use a smaller bit, or widen them in the drawing.": "{v0} 个孔比 Ø{v2} {v3} 铣刀更小，不会写入 G-code（激光 / 等离子文件仍包含它们）——请使用更小的刀具，或在图纸中将其加大。",
   "1 hole is smaller than the cutter and is NOT cut — use a smaller bit, or widen it in the drawing.": "1 个孔比刀具更小，不会被切割——请使用更小的刀具，或在图纸中将其加大。",
-  "{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.": "{v0} 个孔比刀具更小，不会被切割——请使用更小的刀具，或在图纸中将其加大。"
+  "{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.": "{v0} 个孔比刀具更小，不会被切割——请使用更小的刀具，或在图纸中将其加大。",
+  "BREAK: Select a line, polyline, circle, arc, ellipse, or spline.": "BREAK：请选择直线、多段线、圆、圆弧、椭圆或样条曲线。",
+  "BREAK: A closed circle or ellipse needs two different break points.": "BREAK：闭合的圆或椭圆需要两个不同的打断点。"
 }

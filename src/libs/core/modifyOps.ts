@@ -125,7 +125,7 @@ function closestEllipseParam(el: EllipseEntity, pt: Point2D): number {
   const dt = sweep / steps;
   let lo = isFull ? bestT - dt : Math.max(start, bestT - dt);
   let hi = isFull ? bestT + dt : Math.min(start + sweep, bestT + dt);
-  for (let iter = 0; iter < 10; iter++) {
+  for (let iter = 0; iter < 24; iter++) {
     const m1 = lo + (hi - lo) / 3;
     const m2 = hi - (hi - lo) / 3;
     if (dist(pt, pointOnEllipse(el, m1)) < dist(pt, pointOnEllipse(el, m2))) hi = m2;
@@ -1284,7 +1284,10 @@ export function breakEntityAtPoints(
   const style = {
     layer: entity.layer,
     color: entity.color,
+    ...(entity.colorAci !== undefined ? { colorAci: entity.colorAci } : {}),
+    ...(entity.colorTrueColor !== undefined ? { colorTrueColor: entity.colorTrueColor } : {}),
     linetype: entity.linetype,
+    ...(entity.linetypeName !== undefined ? { linetypeName: entity.linetypeName } : {}),
     lineweight: entity.lineweight,
     ltscale: entity.ltscale,
     visible: entity.visible,
@@ -1292,6 +1295,7 @@ export function breakEntityAtPoints(
     ...(entity.groupId !== undefined ? { groupId: entity.groupId } : {}),
     ...(entity.url !== undefined ? { url: entity.url } : {}),
     ...(entity.annotative !== undefined ? { annotative: entity.annotative } : {}),
+    ...(entity.plotStyleName !== undefined ? { plotStyleName: entity.plotStyleName } : {}),
   };
 
   if (entity.type === 'line') {
@@ -1312,7 +1316,8 @@ export function breakEntityAtPoints(
   if (entity.type === 'circle') {
     const a1 = normalizeAngle(angleBetweenPoints(entity.center, p1));
     const a2 = normalizeAngle(angleBetweenPoints(entity.center, p2));
-    if (Math.abs(a1 - a2) < 1e-4) return null;
+    const diff = normalizeAngle(a1 - a2);
+    if (diff < 1e-4 || TWO_PI - diff < 1e-4) return null;
     // Remove CCW arc from a1 to a2, keep CCW arc from a2 to a1
     return [
       {
@@ -1498,7 +1503,8 @@ export function breakEntityAtPoints(
     const t2 = closestEllipseParam(entity, p2);
     const { isFull, start, end, sweep } = ellipseSpanInfo(entity);
     if (isFull) {
-      if (Math.abs(t1 - t2) < 1e-4) return null;
+      const diff = normalizeAngle(t1 - t2);
+      if (diff < 1e-4 || TWO_PI - diff < 1e-4) return null;
       return [
         {
           ...style,
