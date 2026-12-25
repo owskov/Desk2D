@@ -5,6 +5,7 @@ import {
   decomposePolyline,
   dist,
   type Point2D,
+  type PolylineVertex,
 } from '@geom/index';
 import {
   createBlankDocument,
@@ -17,7 +18,6 @@ import {
   type CadEntity,
   type CadUnit,
   type PolylineEntity,
-  type PolylineVertex,
   type SplineEntity,
 } from '@core/index';
 import { parseDxf, writeDxf } from '@dxf/index';

@@ -227,7 +227,7 @@ describe('Point 1: TRIM on ellipse and ellipse arc', () => {
     // Whole-entity FIX prevents PowerTrim drag-trim on ellipse
     const fixedDoc: CadDocument = {
       ...doc,
-      constraints: [{ id: 'fix1', kind: 'fix', entityIds: ['elpt'] }],
+      constraints: [{ id: 'fix1', category: 'geometric', kind: 'fix', entityIds: ['elpt'] }],
     };
     const ptFixed = powerTrimAlongStroke(fixedDoc, [{ x: 35, y: -30 }, { x: 65, y: 30 }]);
     expect(ptFixed.modifiedCount).toBe(0);
@@ -241,14 +241,14 @@ describe('Point 1: TRIM on ellipse and ellipse arc', () => {
     doc.entities = [el, circ, cutter];
 
     // FIX rejects TRIM
-    const fixedDoc: CadDocument = { ...doc, constraints: [{ id: 'kfix', kind: 'fix', entityIds: ['elc'] }] };
+    const fixedDoc: CadDocument = { ...doc, constraints: [{ id: 'kfix', category: 'geometric', kind: 'fix', entityIds: ['elc'] }] };
     const stFix = startCommand('TRIM', fixedDoc, new Set()).nextState!;
     const resFix = handleCommandPoint(stFix, { x: 50, y: 0 }, fixedDoc, 3);
     expect(resFix.docPatch).toBeUndefined();
     expect(resFix.logs?.[0]).toContain('FIX');
 
     // Concentric constraint survives TRIM because center and id are preserved
-    const concDoc: CadDocument = { ...doc, constraints: [{ id: 'kconc', kind: 'concentric', entityIds: ['elc', 'cir1'] }] };
+    const concDoc: CadDocument = { ...doc, constraints: [{ id: 'kconc', category: 'geometric', kind: 'concentric', entityIds: ['elc', 'cir1'] }] };
     const stConc = startCommand('TRIM', concDoc, new Set()).nextState!;
     const resConc = handleCommandPoint(stConc, { x: 50, y: 0 }, concDoc, 3);
     expect(resConc.docPatch).toBeDefined();

@@ -5628,7 +5628,7 @@ function handleCommandPointInner(
           (target.type === 'ellipse' &&
             (target.startAngle === undefined ||
               target.endAngle === undefined ||
-              Math.abs(target.endAngle - target.startAngle) >= TWO_PI - 1e-4));
+              Math.abs(target.endAngle - target.startAngle) >= Math.PI * 2 - 1e-4));
         return {
           nextState: null,
           logs: [
