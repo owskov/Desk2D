@@ -10600,5 +10600,9 @@
   "Match dimension style, text and grid to": "Dopasuj styl wymiarów, tekst i siatkę do",
   "Units set to {units}. Existing dimensions were kept unchanged.": "Jednostki ustawiono na {units}. Istniejące wymiary pozostały bez zmian.",
   "Match sizes to {units}": "Dopasuj rozmiary do {units}",
-  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Dopasowano styl wymiarów, wysokość tekstu i siatkę do {units}."
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Dopasowano styl wymiarów, wysokość tekstu i siatkę do {units}.",
+  "This field already exists. Select it in Properties or use another name.": "To pole już istnieje. Edytuj je we Właściwościach lub użyj innej nazwy.",
+  "Place the field, then save the block (BSAVE) to add it to every copy.": "Umieść pole i zapisz blok (BSAVE), aby dodać je do wszystkich kopii.",
+  "Use the block’s field positions and formatting": "Użyj położenia i formatowania pól z bloku",
+  "cmd.history::ATTDEF: Added \"{tag}\". Save the block with BSAVE.": "ATTDEF: dodano „{tag}”. Zapisz blok poleceniem BSAVE."
 }

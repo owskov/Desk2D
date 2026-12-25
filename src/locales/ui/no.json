@@ -10600,5 +10600,9 @@
   "Match dimension style, text and grid to": "Tilpass målstil, tekst og rutenett til",
   "Units set to {units}. Existing dimensions were kept unchanged.": "Enhet satt til {units}. Eksisterende mål ble ikke endret.",
   "Match sizes to {units}": "Tilpass størrelser til {units}",
-  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Tilpasset målstil, teksthøyde og rutenett til {units}."
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Tilpasset målstil, teksthøyde og rutenett til {units}.",
+  "This field already exists. Select it in Properties or use another name.": "Feltet finnes allerede. Rediger det i Egenskaper eller bruk et annet navn.",
+  "Place the field, then save the block (BSAVE) to add it to every copy.": "Plasser feltet og lagre blokken (BSAVE) for å legge det til på alle kopier.",
+  "Use the block’s field positions and formatting": "Bruk feltplassering og formatering fra blokken",
+  "cmd.history::ATTDEF: Added \"{tag}\". Save the block with BSAVE.": "ATTDEF: «{tag}» er lagt til. Lagre blokken med BSAVE."
 }

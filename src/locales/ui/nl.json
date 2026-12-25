@@ -10600,5 +10600,9 @@
   "Match dimension style, text and grid to": "Maatstijl, tekst en raster aanpassen aan",
   "Units set to {units}. Existing dimensions were kept unchanged.": "Eenheden ingesteld op {units}. Bestaande maatvoeringen zijn ongewijzigd gebleven.",
   "Match sizes to {units}": "Groottes aanpassen aan {units}",
-  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Maatstijl, teksthoogte en raster aangepast aan {units}."
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Maatstijl, teksthoogte en raster aangepast aan {units}.",
+  "This field already exists. Select it in Properties or use another name.": "Dit veld bestaat al. Bewerk het in Eigenschappen of kies een andere naam.",
+  "Place the field, then save the block (BSAVE) to add it to every copy.": "Plaats het veld en sla het blok op (BSAVE) om het aan alle kopieën toe te voegen.",
+  "Use the block’s field positions and formatting": "Veldposities en opmaak van het blok gebruiken",
+  "cmd.history::ATTDEF: Added \"{tag}\". Save the block with BSAVE.": "ATTDEF: ‘{tag}’ toegevoegd. Sla het blok op met BSAVE."
 }

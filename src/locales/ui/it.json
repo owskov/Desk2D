@@ -10600,5 +10600,9 @@
   "Match dimension style, text and grid to": "Adatta stile di quota, testo e griglia a",
   "Units set to {units}. Existing dimensions were kept unchanged.": "Unità impostate su {units}. Le quote esistenti sono rimaste invariate.",
   "Match sizes to {units}": "Adatta le dimensioni a {units}",
-  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Stile di quota, altezza testo e griglia adattati a {units}."
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Stile di quota, altezza testo e griglia adattati a {units}.",
+  "This field already exists. Select it in Properties or use another name.": "Il campo esiste già. Modificalo in Proprietà o usa un altro nome.",
+  "Place the field, then save the block (BSAVE) to add it to every copy.": "Posiziona il campo e salva il blocco (BSAVE) per aggiungerlo a tutte le copie.",
+  "Use the block’s field positions and formatting": "Usa le posizioni e la formattazione dei campi del blocco",
+  "cmd.history::ATTDEF: Added \"{tag}\". Save the block with BSAVE.": "ATTDEF: aggiunto «{tag}». Salva il blocco con BSAVE."
 }

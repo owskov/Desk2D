@@ -10668,5 +10668,9 @@
   "Match dimension style, text and grid to": "将标注样式、文字和栅格适配为",
   "Units set to {units}. Existing dimensions were kept unchanged.": "单位已设为 {units}。现有标注保持不变。",
   "Match sizes to {units}": "将尺寸适配为 {units}",
-  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS：已将标注样式、文字高度和栅格适配为 {units}。"
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS：已将标注样式、文字高度和栅格适配为 {units}。",
+  "This field already exists. Select it in Properties or use another name.": "此字段已存在。请在“特性”中编辑它或使用其他名称。",
+  "Place the field, then save the block (BSAVE) to add it to every copy.": "放置字段后保存块 (BSAVE)，即可将其添加到所有副本。",
+  "Use the block’s field positions and formatting": "使用块中字段的位置和格式",
+  "cmd.history::ATTDEF: Added \"{tag}\". Save the block with BSAVE.": "ATTDEF：已添加“{tag}”。请使用 BSAVE 保存块。"
 }

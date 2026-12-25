@@ -295,8 +295,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     [spaceObjects, selectedIds],
   );
   const single = selected.length === 1 ? selected[0] : null;
-  const field = single?.type === 'text' ? blockEditorFields?.get(single.id) : undefined;
-  const hasSelectedField = selected.some((entity) => blockEditorFields?.has(entity.id));
+  const field = blockEditorFields && single?.type === 'text' ? single.attDef ?? blockEditorFields.get(single.id) : undefined;
+  const hasSelectedField = blockEditorFields && selected.some(e => blockEditorFields.has(e.id) || (e.type === 'text' && e.attDef));
   const prec = doc.settings.precision;
   const singleLocked = single ? isEntityLocked(single, doc) : false;
   const imagePixels = useImagePixelSize(single?.type === 'image' ? single.dataUrl : null);
@@ -792,6 +792,15 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
           <div className="prop-section" data-testid="bedit-field-properties">
             <div className="prop-section-title">{tr("Block Field")}</div>
             <div className="prop-kv"><span>{tr("Field name")}</span><strong>{field.tag}</strong></div>
+            {(['defaultValue', 'prompt'] as const).map(key => (
+              <label key={key} style={{ display: 'grid', gap: 3, marginBottom: 6 }}>
+                {key === 'defaultValue' ? tr("Default value") : tr("Prompt (question shown when filling in)")}
+                <DraftTextField id={`bedit-${key}`} value={field[key]} disabled={singleLocked}
+                  onCommit={value => updateSingle(c => {
+                    if (c.type === 'text') c.attDef = { ...(c.attDef ?? field), [key]: value };
+                  })} />
+              </label>
+            ))}
             {textGeometryFields(single, 0)}
             <p className="prop-hint">
               {tr("Move the field with its canvas grip. Use Edit Values on an inserted block to change its value.")}

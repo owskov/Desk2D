@@ -10667,5 +10667,9 @@
   "Match dimension style, text and grid to": "Ölçü stili, metin ve ızgarayı şuna uyarla:",
   "Units set to {units}. Existing dimensions were kept unchanged.": "Birimler {units} olarak ayarlandı. Mevcut ölçüler değiştirilmedi.",
   "Match sizes to {units}": "Boyutları {units} birimine uyarla",
-  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Ölçü stili, metin yüksekliği ve ızgara {units} birimine uyarlandı."
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Ölçü stili, metin yüksekliği ve ızgara {units} birimine uyarlandı.",
+  "This field already exists. Select it in Properties or use another name.": "Bu alan zaten var. Özellikler bölümünde düzenleyin veya başka bir ad kullanın.",
+  "Place the field, then save the block (BSAVE) to add it to every copy.": "Alanı yerleştirin ve tüm kopyalara eklemek için bloğu kaydedin (BSAVE).",
+  "Use the block’s field positions and formatting": "Bloğun alan konumlarını ve biçimlendirmesini kullan",
+  "cmd.history::ATTDEF: Added \"{tag}\". Save the block with BSAVE.": "ATTDEF: “{tag}” eklendi. Bloğu BSAVE ile kaydedin."
 }

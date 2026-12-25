@@ -295,7 +295,7 @@ export function createAttDefPlaceState(
       : `ATTDEF: Click where the new field "${def.tag}" goes on the block (Esc = cancel):`,
     options: [],
     points: [],
-    blockXref: { kind: 'attdef', blockName: free ? '' : blockName, insertId: free ? undefined : insertId, def, ...(free ? { free: true } : {}) },
+    blockXref: { kind: 'attdef', blockName, insertId: free ? undefined : insertId, def, ...(free ? { free: true } : {}) },
   };
 }
 
@@ -545,6 +545,8 @@ export function tryHandleBlockXrefPoint(
         const height = payload.def.height > 0 ? payload.def.height : doc.settings.textHeight || 2.5;
         const def: BlockAttributeDef = { ...payload.def, height, position: { x: pt.x, y: pt.y } };
         const field = freeFieldText(makeBaseProps(doc), def);
+        // Local placement with a named target belongs to the isolated editor until BSAVE.
+        if (payload.blockName) field.blockEditorFieldSourceId = field.id;
         return {
           nextState: {
             ...state,
@@ -557,7 +559,8 @@ export function tryHandleBlockXrefPoint(
           docPatch: (d) => ({ ...d, entities: [...d.entities, field] }),
           pushUndo: true,
           selection: new Set([field.id]),
-          logs: [historyLine('ATTDEF: Placed field "{tag}" (default "{value}"). Select it with the drawing and use BLOCK: it becomes a field of the block.', { tag: def.tag, value: def.defaultValue })],
+          logs: [payload.blockName ? historyLine('ATTDEF: Added "{tag}". Save the block with BSAVE.', { tag: def.tag })
+            : historyLine('ATTDEF: Placed field "{tag}" (default "{value}"). Select it with the drawing and use BLOCK: it becomes a field of the block.', { tag: def.tag, value: def.defaultValue })],
         };
       }
       let blockName = payload.blockName;
@@ -569,7 +572,7 @@ export function tryHandleBlockXrefPoint(
         // The click is the field's position, not an outline pick: same rule as the ghost preview (the smallest
         // block containing the point), so a click near a logo's edge inside a title block still lands in the title block.
         const hit =
-          insertUnder(doc, pt, blockName || undefined) ??
+          insertUnder(doc, pt, blockName || undefined, Boolean(blockName)) ??
           pickContaining(doc, pt, pickTol, (e) => e.type === 'insert' && (!blockName || e.blockName === blockName));
         if (!hit || hit.type !== 'insert') {
           return {
@@ -595,7 +598,7 @@ export function tryHandleBlockXrefPoint(
           blockXref: { ...payload, blockName, insertId: ref.id, def: { ...payload.def, height } },
         },
         expectText: true,
-        docPatch: (d) => syncBlockAttributes(addAttributeDefToBlock(d, blockName, def), blockName),
+        docPatch: (d) => syncBlockAttributes(addAttributeDefToBlock(d, blockName, def), blockName, []),
         pushUndo: true,
         selection: new Set([ref.id]),
         logs: [
@@ -800,7 +803,9 @@ export function tryHandleBlockXrefInput(
         const defaultValue = eq >= 0 ? trimmed.slice(eq + 1).trim() : '?';
         if (!tag) return { nextState: state, logs: ['ATTDEF: Type a field name (e.g. DATE or DATE=2026-12-07).'] };
         const blk = !payload.free && Object.prototype.hasOwnProperty.call(doc.blocks, payload.blockName) ? doc.blocks[payload.blockName] : undefined;
-        if (blk?.attDefs?.some((a) => a.tag.toUpperCase() === tag)) {
+        if (blk?.attDefs?.some((a) => a.tag.toUpperCase() === tag) ||
+            (payload.free && payload.blockName && doc.entities.some(e => e.type === 'text' &&
+              (e.attDef || e.blockEditorFieldSourceId) && e.text.toUpperCase() === tag))) {
           return { nextState: state, logs: [historyLine('ATTDEF: "{name}" already has a field "{tag}" — type another name.', { name: payload.blockName, tag })] };
         }
         const def = { ...payload.def, tag, defaultValue, prompt: tag };
@@ -849,9 +854,9 @@ export function tryComputeBlockXrefPreview(
         const h = payload.def.height > 0 ? payload.def.height : doc.settings.textHeight || 2.5;
         return { entities: [freeFieldText(makeBaseProps(doc), { ...payload.def, height: h, position: { x: cursor.x, y: cursor.y } })], rubberBands: [] };
       }
-      const ref = payload.blockName
+      const ref = payload.insertId
         ? resolveRefInsert(doc, payload.blockName, payload.insertId, cursor)
-        : insertUnder(doc, cursor);
+        : insertUnder(doc, cursor, payload.blockName || undefined, Boolean(payload.blockName));
       const blk = ref && Object.prototype.hasOwnProperty.call(doc.blocks, ref.blockName) ? doc.blocks[ref.blockName] : undefined;
       const scale = ref ? Math.abs(ref.scaleY || 1) : 1;
       const h = payload.def.height > 0 ? payload.def.height : inferBlockAttributeTextHeight(blk, doc.settings.textHeight);
@@ -978,15 +983,23 @@ function computeGripPreview(
 }
 
 /** Smallest visible block copy (optionally of `blockName`) whose extents contain `at`, in the active space. */
-function insertUnder(doc: CadDocument, at: Point2D, blockName?: string): InsertEntity | undefined {
+// Only a named target allows placement beside a copy. Limit that reach to one block span so
+// a distant miss cannot stamp a field far away on every copy. Preview and click share the rule.
+function insertUnder(doc: CadDocument, at: Point2D, blockName?: string, beside = false): InsertEntity | undefined {
+  let nearest = Infinity;
   let best: InsertEntity | undefined;
   let bestArea = Infinity;
   for (const e of spaceEntities(doc)) {
     if (e.type !== 'insert' || (blockName && e.blockName !== blockName) || !isEntityVisible(e, doc)) continue;
     const bb = entityBBox(e, doc);
-    if (!isBBoxValid(bb) || at.x < bb.minX || at.x > bb.maxX || at.y < bb.minY || at.y > bb.maxY) continue;
+    if (!isBBoxValid(bb)) continue;
+    const dx = Math.max(bb.minX - at.x, 0, at.x - bb.maxX);
+    const dy = Math.max(bb.minY - at.y, 0, at.y - bb.maxY);
+    const distance = Math.hypot(dx, dy);
+    if (distance > 0 && (!beside || distance > Math.max(bb.maxX - bb.minX, bb.maxY - bb.minY))) continue;
     const area = (bb.maxX - bb.minX) * (bb.maxY - bb.minY);
-    if (area < bestArea) {
+    if (distance < nearest || (distance === nearest && area < bestArea)) {
+      nearest = distance;
       best = e;
       bestArea = area;
     }
