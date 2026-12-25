@@ -19,7 +19,7 @@ import {
   Segment2D,
 } from '@geom/index';
 import {
-  applyAutoDarkenDocForPlot,
+  plotDocForSheet,
   CadDocument,
   CadEntity,
   CameraState,
@@ -3581,18 +3581,13 @@ export function paperSheetPlacement(
   return { sx, sy, sheetW: pw * pxPerMm, sheetH: ph * pxPerMm, pxPerMm, pw, ph };
 }
 
-function renderPaperSpaceLayout(
+export function renderPaperSpaceLayout(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
   doc: CadDocument,
   layout: LayoutConfig,
   paperView?: PaperViewTransform,
-  /**
-   * The PDF dialog's preview: the sheet exactly as the PDF lays it out (22 mm title block, model window 4 pt inside
-   * the border), even when that is only a few pixels. The sheet on the canvas keeps a legible title block instead.
-   */
-  asPrinted = false,
 ): void {
   // Desk backdrop
   ctx.fillStyle = '#242933';
@@ -3613,10 +3608,10 @@ function renderPaperSpaceLayout(
   ctx.restore();
 
   const margin = 10 * pxPerMm;
-  const tbH = layout.showTitleBlock ? (asPrinted ? 22 * pxPerMm : Math.max(22 * pxPerMm, 42)) : 0;
-
-  // Inner drawing area (the PDF's model window lies 4 pt inside the border)
-  const inset = asPrinted ? (4 / 72) * 25.4 * pxPerMm : 4;
+  // The sheet exactly as the PDF lays it out, on the canvas and in the PDF dialog's preview alike: a 22 mm title block
+  // and the model window 4 pt inside the border, also when zoomed out (pdf-alle-ark-01: no taller band on screen).
+  const tbH = layout.showTitleBlock ? 22 * pxPerMm : 0;
+  const inset = (4 / 72) * 25.4 * pxPerMm;
   const drawX = sx + margin + inset;
   const drawY = sy + margin + inset;
   const drawW = sheetW - margin * 2 - 2 * inset;
@@ -4136,7 +4131,7 @@ export interface PlotPreviewTileGrid {
 
 /**
  * Wave 1B: Live paper & tiled-poster preview for Plot PDF modal.
- * Shares `renderPaperSpaceLayout` and `applyAutoDarkenDocForPlot` so preview matches vector PDF output 1:1.
+ * Shares `renderPaperSpaceLayout` and `plotDocForSheet` so preview matches vector PDF output 1:1.
  */
 export function renderPlotPreview(
   ctx: CanvasRenderingContext2D,
@@ -4146,13 +4141,10 @@ export function renderPlotPreview(
   layout: LayoutConfig,
   tileGrid?: PlotPreviewTileGrid | null,
 ): void {
-  const plotDoc =
-    !layout.monochrome && layout.autoDarkenLightColors !== false
-      ? applyAutoDarkenDocForPlot(doc)
-      : doc;
+  const plotDoc = plotDocForSheet(doc, layout);
 
   if (!layout.tiledPrint || !tileGrid) {
-    renderPaperSpaceLayout(ctx, width, height, plotDoc, layout, undefined, true);
+    renderPaperSpaceLayout(ctx, width, height, plotDoc, layout);
     return;
   }
 

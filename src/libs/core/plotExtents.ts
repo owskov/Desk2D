@@ -164,6 +164,28 @@ export function sheetLeftOutText(name: string, lang: AppLanguage): string {
   return trFmt('{name}: nothing on this sheet prints, so it was left out.', { name }, lang);
 }
 
+/**
+ * Export All as PDF and Publish PDF, before the export: Desk2D's untouched default sheets that are not printed and why
+ * (pdf-alle-ark-01). Nothing is drawn or set up on them, so they would only print the model a second time.
+ */
+export function untouchedSheetsLeftOutText(count: number, lang: AppLanguage): string {
+  return count === 1
+    ? trUi('1 untouched default sheet is left out: nothing is drawn or set up on it, so it would only print the model again.', lang)
+    : trFmt('{count} untouched default sheets are left out: nothing is drawn or set up on them, so they would only print the model again.', { count }, lang);
+}
+
+/** Export All as PDF, before the export: the sheets that are left out because nothing on them prints. */
+export function sheetsPrintNothingText(names: readonly string[], lang: AppLanguage): string {
+  return trFmt('Left out because nothing on them prints: {names}', { names: names.join(', ') }, lang);
+}
+
+/** Before a PDF of several sheets: some pages print in black and white and the others in colour (ark-sorthvid-standard). */
+export function mixedMonochromeText(bw: number, count: number, where: 'batch' | 'publish', lang: AppLanguage): string {
+  return where === 'batch'
+    ? trFmt('{bw} of {count} pages print in black and white and the others in colour, as each sheet is set up. Untick “Use each drawing\'s own layout & paper settings” to print them all the same way.', { bw, count }, lang)
+    : trFmt('{bw} of {count} sheets print in black and white and the others in colour. Change it per sheet with “Black & white” under Page setup.', { bw, count }, lang);
+}
+
 /** Send as ZIP: the package was written without its PDF. */
 export function noPackagePdfText(lang: AppLanguage): string {
   return trUi('No PDF was added to the package.', lang);

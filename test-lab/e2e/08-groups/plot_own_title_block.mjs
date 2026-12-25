@@ -99,7 +99,7 @@ export default {
           const want = /SF-2041_revA/.test(await row.innerText());
           if ((await row.locator('input').isChecked()) !== want) await row.locator('input').click();
         }
-        assert.match(await page.getByTestId('batch-own-paper-hint').innerText(), /keep their paper size/, 'The batch dialog does not say that sheets keep their own paper');
+        assert.match(await page.getByTestId('batch-own-paper-hint').innerText(), /keep their own paper size/, 'The batch dialog does not say that sheets keep their own paper');
         const pdf = await download(() => page.getByTestId('batch-export-confirm-btn').click());
         assert.ok(pdf.text.includes('(CARIMBO FOLHA 1/2)'), 'The customer title block is missing from the batch PDF');
         assert.doesNotMatch(pdf.text, /\(DRAWING TITLE\)/, 'Batch printed Desk2D\'s title block on the customer sheet');

@@ -5421,8 +5421,16 @@ export const App: React.FC = () => {
 
   const tabLabels = useMemo(() => drawingTabLabels(fileTabSummaries), [fileTabSummaries]);
   const batchTabs = useMemo(() => dialog === 'batchExport'
-    ? fileTabSummaries.map((summary, i) => ({ ...summary, source: batchSource(tabs[i]) }))
-    : [], [dialog, fileTabSummaries, tabs]);
+    ? fileTabSummaries.map((summary, i) => {
+      // Export All as PDF prints each drawing with the choices of its last PDF dialog in this tab (PlotChoiceMemory).
+      const ref = { tabId: tabs[i].tabId, fileName: tabs[i].sourceFileName };
+      const recalled = (sheet: LayoutConfig) => {
+        const r = plotMemory.recall(ref, sheet);
+        return r?.from === 'tab' ? r.choices.fields : null;
+      };
+      return { ...summary, source: { ...batchSource(tabs[i]), plotChoices: recalled, modelTitleBlock: plotMemory.modelTitleBlock(ref) } };
+    })
+    : [], [dialog, fileTabSummaries, tabs, plotMemory]);
 
   const dirtyTabCount = useMemo(
     () => fileTabSummaries.reduce((acc, t) => acc + (t.dirty ? 1 : 0), 0),
