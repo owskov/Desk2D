@@ -27,13 +27,28 @@ export function isHostSharedLayer(name: string | undefined): boolean {
 
 /** A layer with an Xref's per-layer override (Xref Manager) applied. */
 export function applyLayerSymbologyOverride(layer: Layer, overrides?: Record<string, LayerSymbologyOverride>): Layer {
-  const ov = overrides && Object.prototype.hasOwnProperty.call(overrides, layer.name) ? overrides[layer.name] : undefined;
+  if (!overrides) return layer;
+  let ov: LayerSymbologyOverride | undefined = Object.prototype.hasOwnProperty.call(overrides, layer.name)
+    ? overrides[layer.name]
+    : undefined;
+  if (!ov) {
+    const key = tableNameKey(layer.name);
+    for (const k in overrides) {
+      if (Object.prototype.hasOwnProperty.call(overrides, k) && tableNameKey(k) === key) {
+        ov = overrides[k];
+        break;
+      }
+    }
+  }
   if (!ov) return layer;
   return {
     ...layer,
     color: ov.color ?? layer.color,
+    ...(ov.color ? { colorAci: undefined, sourceTrueColor: undefined } : {}),
     linetype: ov.linetype ?? layer.linetype,
+    ...(ov.linetype ? { linetypeName: undefined } : {}),
     lineweight: ov.lineweight ?? layer.lineweight,
+    ...(ov.lineweight !== undefined ? { lineweightDefault: undefined } : {}),
     visible: ov.visible ?? layer.visible,
     frozen: ov.frozen ?? layer.frozen,
   };
@@ -128,7 +143,16 @@ export function xrefHasOwnLayers(xref: Pick<XrefEntity, 'layers'>): boolean {
   return Array.isArray(xref.layers) && xref.layers.length > 0;
 }
 
-const childDocCache = new WeakMap<XrefEntity, { doc: CadDocument; out: CadDocument }>();
+interface ChildDocCacheEntry {
+  doc: CadDocument;
+  layers: CadDocument['layers'];
+  blocks: CadDocument['blocks'];
+  entities: CadDocument['entities'];
+  xrefLayers: XrefEntity['layers'];
+  xrefOv: XrefEntity['layerOverrides'];
+  out: CadDocument;
+}
+const childDocCache = new WeakMap<XrefEntity, ChildDocCacheEntry>();
 
 /**
  * The drawing an Xref's objects are drawn, plotted, snapped and picked in: the host drawing with the Xref's own layers
@@ -142,7 +166,17 @@ export function xrefChildDoc(doc: CadDocument, xref: XrefEntity): CadDocument {
   const hasOv = !!ov && Object.keys(ov).length > 0;
   if (!hasOwn && !hasOv) return doc;
   const hit = childDocCache.get(xref);
-  if (hit && hit.doc === doc) return hit.out;
+  if (
+    hit &&
+    hit.doc === doc &&
+    hit.layers === doc.layers &&
+    hit.blocks === doc.blocks &&
+    hit.entities === doc.entities &&
+    hit.xrefLayers === own &&
+    hit.xrefOv === ov
+  ) {
+    return hit.out;
+  }
   let layers: Layer[] = doc.layers;
   if (hasOwn) {
     const byKey = new Map<string, Layer>();
@@ -159,6 +193,6 @@ export function xrefChildDoc(doc: CadDocument, xref: XrefEntity): CadDocument {
   }
   if (hasOv) layers = layers.map((l) => applyLayerSymbologyOverride(l, ov));
   const out: CadDocument = { ...doc, layers };
-  childDocCache.set(xref, { doc, out });
+  childDocCache.set(xref, { doc, layers: doc.layers, blocks: doc.blocks, entities: doc.entities, xrefLayers: own, xrefOv: ov, out });
   return out;
 }

@@ -14,6 +14,7 @@ import { LabSuiteRunner, assert } from '../harness/runner.mjs';
 import { verifyBuildManifestArtifacts } from '../scripts/build-profiles.mjs';
 import { appendHistoryEntry, readAppVersionInfo } from '../harness/historyLedger.mjs';
 import { pointDistance } from '../oracle/geomInvariants.mjs';
+import { checkSuite08Sections, parseSuite08Args, Suite08ArgError } from './suite08Args.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../..');
@@ -346,14 +347,7 @@ export async function runCadWorkflowsSuite({
   only = process.env.SUITE08_ONLY || null,
 } = {}) {
   const groups = await loadGroupSections();
-  const wantedSections = only ? String(only).split(',').map((section) => section.trim()).filter(Boolean) : [];
-  if (only) {
-    if (wantedSections.length === 0) throw new Error('No Suite 08 sections selected');
-    if (wantedSections.includes('groups') && groups.length === 0) throw new Error('No Suite 08 groups found');
-    const validSections = new Set(['core', 'groups', ...groups.map((group) => group.id)]);
-    const unknown = wantedSections.find((section) => !validSections.has(section));
-    if (unknown) throw new Error(`Unknown Suite 08 section: ${unknown}`);
-  }
+  const wantedSections = only ? checkSuite08Sections(only, groups.map((group) => group.id)) : [];
   const verifiedBuild = verifyBuildManifestArtifacts(['v1-test'], {
     requireLiveWorktreeMatch: releaseCandidate,
   });
@@ -2513,10 +2507,13 @@ export async function runCadWorkflowsSuite({
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const recordHistory = process.argv.includes('--record-history');
-  const releaseCandidate = process.argv.includes('--release-candidate');
-  const onlyIdx = process.argv.indexOf('--only');
-  const only = onlyIdx > 0 ? process.argv[onlyIdx + 1] : undefined;
-  const res = await runCadWorkflowsSuite({ recordHistory, releaseCandidate, ...(only ? { only } : {}) });
-  process.exit(res.ok ? 0 : 1);
+  try {
+    const { recordHistory, releaseCandidate, only } = parseSuite08Args(process.argv.slice(2));
+    const res = await runCadWorkflowsSuite({ recordHistory, releaseCandidate, ...(only ? { only } : {}) });
+    process.exit(res.ok ? 0 : 1);
+  } catch (err) {
+    if (!(err instanceof Suite08ArgError)) throw err;
+    console.error(`[Suite 08] ${err.message}`);
+    process.exit(2);
+  }
 }

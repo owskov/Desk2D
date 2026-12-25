@@ -2,6 +2,7 @@ import { booleanLoops2D, dist, filterHatchLoopsByIslandMode, isBBoxValid, Point2
 import type { AssociativeFillBoundary, CadDocument, CadEntity, CircleEntity, GradientStyle, Layer, RegionEntity } from './types';
 import { createId, detectEnclosedLoops, entityBBox, entityDistanceToPoint, exactFillLoopTags, extractClosedLoop, makeBaseProps } from './entityOps';
 import { isEntityVisible } from './colors';
+import { ucsRotationDeg } from './coords';
 import { detectEnclosedLoopsWithGapTol } from './v4ModifyOps';
 
 /**
@@ -556,7 +557,8 @@ export function buildOneShotGapFill(
     loops: detected.loops,
     pattern: doc.settings.hatchPattern,
     scale: doc.settings.hatchScale,
-    angle: doc.settings.hatchAngle,
+    // The pattern angle is from the UCS X axis, as in AutoCAD LT (tekst-i-drejet-ucs-01).
+    angle: doc.settings.hatchAngle + ucsRotationDeg(doc.ucs),
     islandMode: doc.settings.hatchIslandMode ?? 'normal',
     ...(opts.customPatternName ? { customPatternName: opts.customPatternName } : {}),
     ...(hasAnyAssoc ? { associativeIds: assocIds } : {}),

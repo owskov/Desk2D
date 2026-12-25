@@ -23,9 +23,9 @@ describe('DWG ordinate dimensions keep their axis', () => {
   // From R2000 on the example's ISO-25 style holds DIMDSEP 44, so AutoCAD LT 2027 shows 4177,65 (checked in its Core
   // Console). R13 has no DIMDSEP and shows the period.
   const example = (mark: '.' | ',') => [
-    { axis: 'y', label: `Y=4177${mark}65` },
-    { axis: 'x', label: `X=4630${mark}52` },
-    { axis: 'y', label: `Y=4701${mark}85` },
+    { axis: 'y', label: `4177${mark}65` },
+    { axis: 'x', label: `4630${mark}52` },
+    { axis: 'y', label: `4701${mark}85` },
   ];
   it.each([
     ['r13-ac1012-example.dwg', '.'],

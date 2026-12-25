@@ -367,7 +367,8 @@ export function parseCadInput(
   if (!s) return { kind: 'empty' };
 
   const isRelative = s.startsWith('@');
-  const isAbsoluteForced = s.startsWith('#');
+  // '#' and AutoCAD's '*' (before a number) give world coordinates in a UCS: *400,0 is the world point (400, 0).
+  const isAbsoluteForced = s.startsWith('#') || /^\*\s*[-+.\d(]/.test(s);
   const body = isRelative || isAbsoluteForced ? s.slice(1).trim() : s;
   const origin = isRelative && basePoint ? basePoint : { x: 0, y: 0 };
   const ucsRot = !isAbsoluteForced && ucs ? ucs.rotation || 0 : 0;
@@ -496,4 +497,12 @@ export function directDistancePoint(
     x: basePoint.x + (v.x / d) * distance,
     y: basePoint.y + (v.y / d) * distance,
   };
+}
+
+/**
+ * A comma is a decimal mark only when a digit follows it (same rule as command-line decimal input).
+ * Text like "50,", "50,-90", or "12, 5" has a comma not followed by a digit and is not a decimal number.
+ */
+export function hasOnlyDecimalCommas(raw: string): boolean {
+  return !/,(?!\d)/.test(raw);
 }

@@ -15,6 +15,7 @@ import {
   makeBaseProps,
   plotExtents,
   resolveSnap,
+  saveBlockEditorSession,
   setXrefLayerOverride,
   type CadDocument,
   type CadEntity,
@@ -22,6 +23,7 @@ import {
   type XrefEntity,
 } from './index';
 import type { BBox } from '@geom/index';
+import { writeDxf } from '../dxf/writer';
 import { svgDrawingBBox } from '../export/svgConstructionLines';
 import { viewportFitBox } from '../renderer/canvasRenderer';
 import { expectGrowth } from '../../test-support/growth';
@@ -248,6 +250,132 @@ describe('zoom-xref-skjult-02: extents leave out off and frozen layers inside an
       xref(doc),
     );
     expectBox(documentBBox(doc), union(union(HOST, { minX: 400, minY: 0, maxX: 410, maxY: 0 }), { minX: 1000, minY: 0, maxX: 1010, maxY: 0 }));
+  });
+
+  it('a block inside an XREF on a layer turned on later is found by ZE, box selection, SVG and DXF extents (>128 objects)', () => {
+    clearDocumentSceneIndexCache();
+    const doc = host(N);
+    doc.layers.push(layer(doc, 'LATER_ON', { visible: false }));
+    doc.blocks.FAR_BLK = {
+      name: 'FAR_BLK',
+      basePoint: { x: 0, y: 0 },
+      entities: [
+        { ...makeBaseProps(doc), id: 'fb_line', type: 'line', layer: '0', p1: { x: 0, y: 0 }, p2: { x: 50, y: 20 } } as CadEntity,
+      ],
+    };
+    doc.blocks.INNER_HIDE_BLK = {
+      name: 'INNER_HIDE_BLK',
+      basePoint: { x: 0, y: 0 },
+      entities: [
+        { ...makeBaseProps(doc), id: 'ih_line', type: 'line', layer: 'LATER_ON', p1: { x: 0, y: 0 }, p2: { x: 40, y: 10 } } as CadEntity,
+      ],
+    };
+    const xrBlk: XrefEntity = {
+      ...makeBaseProps(doc),
+      id: 'xr_blk',
+      type: 'xref',
+      layer: '0',
+      name: 'XR_BLK',
+      fileName: 'xr_blk.dxf',
+      position: { x: 0, y: 0 },
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      loaded: true,
+      opacity: 0.7,
+      entities: [
+        { ...makeBaseProps(doc), id: 'xr_ins1', type: 'insert', layer: 'LATER_ON', blockName: 'FAR_BLK', position: { x: 2500, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 } as CadEntity,
+        { ...makeBaseProps(doc), id: 'xr_ins2', type: 'insert', layer: '0', blockName: 'INNER_HIDE_BLK', position: { x: 0, y: 1800 }, scaleX: 1, scaleY: 1, rotation: 0 } as CadEntity,
+      ],
+    } as XrefEntity;
+    doc.entities.push(xrBlk);
+    expect(isLargeDocumentForIndex(doc)).toBe(true);
+
+    // Index built while LATER_ON is OFF: both blocks in the XREF are excluded.
+    expectBox(documentBBox(doc), HOST);
+    expectBox(svgDrawingBBox(doc), HOST);
+
+    // Turn LATER_ON on (same doc.entities and doc.blocks -> scene index is reused!).
+    const turnedOn: CadDocument = {
+      ...doc,
+      layers: doc.layers.map((l) => (l.name === 'LATER_ON' ? { ...l, visible: true } : l)),
+    };
+    expect(turnedOn.entities).toBe(doc.entities);
+    expect(turnedOn.blocks).toBe(doc.blocks);
+
+    const expectedOn: BBox = { minX: 0, minY: 0, maxX: 2550, maxY: 1810 };
+    expectBox(documentBBox(turnedOn), expectedOn);
+    expectBox(svgDrawingBBox(turnedOn), expectedOn);
+
+    // DXF $EXTMAX reflects the now-visible block inside the XREF.
+    const dxf = writeDxf(turnedOn);
+    const extMaxMatch = /\$EXTMAX\r?\n\s*10\r?\n([^\r\n]+)\r?\n\s*20\r?\n([^\r\n]+)/.exec(dxf);
+    expect(extMaxMatch).not.toBeNull();
+    expect(Number(extMaxMatch![1])).toBeCloseTo(2550, 3);
+    expect(Number(extMaxMatch![2])).toBeCloseTo(1810, 3);
+
+    // Window and Crossing selection find the XREF at the newly visible block!
+    const pick = (box: BBox, crossing: boolean) => {
+      const ids: string[] = [];
+      boxSelectionCandidates(turnedOn, box, (e, pre) => {
+        if (entityMatchesBox(e, box, crossing, turnedOn, 0, pre)) ids.push(e.id);
+      });
+      return ids;
+    };
+    expect(pick({ minX: -10, minY: -10, maxX: 2600, maxY: 1900 }, false)).toContain('xr_blk');
+    expect(pick({ minX: 2495, minY: -5, maxX: 2555, maxY: 25 }, true)).toContain('xr_blk');
+    expect(pick({ minX: -5, minY: 1795, maxX: 45, maxY: 1815 }, true)).toContain('xr_blk');
+
+    // Editing the block with BSAVE updates extents even when doc.entities is unchanged.
+    const expanded = saveBlockEditorSession(
+      turnedOn,
+      'FAR_BLK',
+      [{ ...makeBaseProps(turnedOn), id: 'fb_line', type: 'line', layer: '0', p1: { x: 0, y: 0 }, p2: { x: 1500, y: 20 } } as CadEntity],
+      { x: 0, y: 0 },
+      turnedOn.layers,
+      turnedOn.blocks,
+    );
+    expect(expanded.entities).toBe(turnedOn.entities);
+    expectBox(documentBBox(expanded), { minX: 0, minY: 0, maxX: 4000, maxY: 1810 });
+  });
+
+  it('a block inside an XREF inside a host block on a layer turned on later is found in a large drawing', () => {
+    clearDocumentSceneIndexCache();
+    const doc = host(N);
+    doc.layers.push(layer(doc, 'LATER_NESTED', { visible: false }));
+    doc.blocks.LEAF_B = {
+      name: 'LEAF_B',
+      basePoint: { x: 0, y: 0 },
+      entities: [{ ...makeBaseProps(doc), id: 'lb1', type: 'line', layer: 'LATER_NESTED', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } } as CadEntity],
+    };
+    doc.blocks.WRAP_XR = {
+      name: 'WRAP_XR',
+      basePoint: { x: 0, y: 0 },
+      entities: [
+        {
+          ...makeBaseProps(doc),
+          id: 'inner_xr',
+          type: 'xref',
+          layer: '0',
+          name: 'INNER_XR',
+          fileName: 'inner.dxf',
+          position: { x: 3000, y: 0 },
+          scaleX: 1,
+          scaleY: 1,
+          rotation: 0,
+          loaded: true,
+          opacity: 0.7,
+          entities: [
+            { ...makeBaseProps(doc), id: 'inner_ins', type: 'insert', layer: '0', blockName: 'LEAF_B', position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 } as CadEntity,
+          ],
+        } as XrefEntity,
+      ],
+    };
+    doc.entities.push({ ...makeBaseProps(doc), id: 'top_ins', type: 'insert', layer: '0', blockName: 'WRAP_XR', position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 } as CadEntity);
+
+    expectBox(documentBBox(doc), HOST);
+    const on: CadDocument = { ...doc, layers: doc.layers.map((l) => (l.name === 'LATER_NESTED' ? { ...l, visible: true } : l)) };
+    expectBox(documentBBox(on), { minX: 0, minY: 0, maxX: 3100, maxY: 33 });
   });
 
   it('Zoom Extents of a large drawing with a hidden XREF layer stays linear in the number of objects', () => {

@@ -192,8 +192,12 @@ export function resolveSelectionAfterKerfReplace(
   const next = new Set<string>();
   for (const id of selectedIds) {
     if (replacedSet.has(id)) {
-      const srcId = byId.get(id)?.camKerf?.sourceId;
-      if (srcId && byId.has(srcId)) next.add(srcId);
+      const k = byId.get(id)?.camKerf;
+      if (k?.sourceIds && k.sourceIds.length > 0) {
+        for (const sid of k.sourceIds) if (byId.has(sid)) next.add(sid);
+      } else if (k?.sourceId && byId.has(k.sourceId)) {
+        next.add(k.sourceId);
+      }
     } else {
       next.add(id);
     }

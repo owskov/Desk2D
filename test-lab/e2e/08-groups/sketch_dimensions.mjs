@@ -487,15 +487,90 @@ export default {
         await click(138, 82);
         await expectStep('VALUE', 'Place the radius');
         assert(/^Radius$/i.test((await boxLabel(placeBox)).trim()), 'The box must say Radius');
-        await page.getByTestId('sketch-dim-place-box-input').fill('12,5');
+        const radiusInput = page.getByTestId('sketch-dim-place-box-input');
+        const question = page.getByTestId('comma-choice-dialog');
+        const decimal = page.getByTestId('comma-choice-decimal');
+        const radiusBefore = entity(await getActiveDoc(page), arcId).radius;
+        const arcDepth = (await state()).undoDepth;
+        const stillTypingRadius = async (label) => {
+          const s = await state();
+          assert(s.activeCommand?.name === 'SKETCHDIM' && s.activeCommand.mode === 'VALUE', `${label}: the radius step must wait, got ${JSON.stringify(s.activeCommand)}`);
+          assert(await placeBox.isVisible() && await radiusInput.inputValue() === '12,5', `${label}: the box must keep 12,5`);
+          assert(near(entity(await getActiveDoc(page), arcId).radius, radiusBefore) && s.undoDepth === arcDepth, `${label}: nothing may change yet`);
+        };
+        await radiusInput.fill('12,5');
         await key('Enter');
+        // The first number with a comma asks once whether it is a point or a number (#252); the dimension waits.
+        await question.waitFor();
+        assert(await decimal.evaluate((el) => el === document.activeElement), 'Decimal mark must have the focus in the comma question');
+        await stillTypingRadius('Comma question open');
+        // Esc closes only the question: the dimension, its box and the typed 12,5 stay.
+        await key('Escape');
+        await question.waitFor({ state: 'hidden' });
+        await stillTypingRadius('Esc in the comma question');
+        // Answer with the mouse: Enter in the box asks again, and Decimal mark applies 12,5 without typing it again.
+        await radiusInput.focus();
+        await key('Enter');
+        await question.waitFor();
+        await decimal.click();
+        await waitRaf(page);
         await expectStep('PICK', 'After the radius');
         doc = await getActiveDoc(page);
         assert(near(entity(doc, arcId).radius, 12.5), 'The arc must get radius 12.5 from "12,5"');
         const rRule = (doc.constraints ?? []).find((c) => c.kind === 'radius' && c.entityIds[0] === arcId);
         assert(rRule?.dimensionId && rRule.expression === '12.5', 'The radius rule must store 12.5, got ' + JSON.stringify(rRule));
+        assert((await state()).undoDepth === arcDepth + 1, 'The radius must be one Undo step');
         await capture('13-arc-12-5');
-        return 'circle Ø30 and arc R12.5 (typed 12,5), one Undo step each';
+        return 'circle Ø30 and arc R12.5 (typed 12,5, comma question: Esc kept everything, Decimal mark by mouse), one Undo step each';
+      });
+
+      await recordStep('Sketch Dim', 'Comma question by keyboard', 'First 12,5 in a new window: Enter answers Decimal mark and places the dimension', async () => {
+        const kb = await ctx.openWorkflowPage({ viewport });
+        const p = kb.page;
+        const kbState = () => p.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
+        const clickAt = async (x, y) => {
+          await waitForMeasuredCanvas(p);
+          const pos = await worldToPagePoint(p, x, y);
+          await p.mouse.move(pos.x, pos.y, { steps: 4 });
+          await waitRaf(p);
+          await p.mouse.click(pos.x, pos.y);
+          await waitRaf(p);
+        };
+        try {
+          await ctx.startBlankViaRibbon(p);
+          for (const input of ['ZOOM', 'W', '-60,-120', '220,160']) await submitCli(p, input);
+          for (const input of ['CIRCLE', '140,100', '12']) await submitCli(p, input);
+          await p.keyboard.press('Escape');
+          const id = (await getActiveDoc(p)).entities.find((e) => e.type === 'circle')?.id;
+          await clickRibbonTab(p, 'Parametric');
+          await clickRibbonTool(p, /^Sketch Dim/i);
+          await clickAt(152, 100);
+          await clickAt(168, 112);
+          const before = await kbState();
+          assert(before.activeCommand?.name === 'SKETCHDIM' && before.activeCommand.mode === 'VALUE', 'Expected the diameter box, got ' + JSON.stringify(before.activeCommand));
+          const box = p.getByTestId('sketch-dim-place-box-input');
+          assert(await box.evaluate((el) => el === document.activeElement), 'The diameter box must have the focus');
+          await p.keyboard.press('Control+A');
+          await p.keyboard.type('12,5');
+          await p.keyboard.press('Enter');
+          const q = p.getByTestId('comma-choice-dialog');
+          await q.waitFor();
+          await p.keyboard.press('Enter');
+          await q.waitFor({ state: 'hidden' });
+          await waitRaf(p);
+          const after = await kbState();
+          assert(after.activeCommand?.name === 'SKETCHDIM' && after.activeCommand.mode === 'PICK', 'Enter in the question must place the dimension, got ' + JSON.stringify(after.activeCommand));
+          const doc = await getActiveDoc(p);
+          assert(near(entity(doc, id).radius, 6.25), 'The circle must get diameter 12.5 from "12,5"');
+          const rule = (doc.constraints ?? []).find((c) => c.kind === 'diameter' && c.entityIds[0] === id);
+          assert(rule?.dimensionId && rule.expression === '12.5', 'The diameter rule must store 12.5, got ' + JSON.stringify(rule));
+          assert(after.undoDepth === before.undoDepth + 1, 'The diameter must be one Undo step');
+          assert(await p.evaluate(() => localStorage.getItem('desk2d_command_comma_v1')) === 'decimal', 'The answer must be remembered');
+          assert(!kb.guards.telemetry.pageErrors.length && !kb.guards.telemetry.consoleErrors.length, 'Console/page errors (keyboard window)');
+        } finally {
+          await kb.context.close();
+        }
+        return 'Ø12.5 from the keyboard alone: 12,5 Enter, Enter on Decimal mark, one Undo step, choice remembered';
       });
 
       await recordStep('Sketch Dim', 'Conflict', 'Names the dimension in the way, outlines it in red, Add as driven in the box', async () => {

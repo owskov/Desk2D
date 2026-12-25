@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 import {
   AppLanguage,
   BLANK_DRAWING_TEMPLATES,
@@ -768,20 +769,27 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
   const [format, setFormat] = useState<SaveAsFormat>(initialFormat);
   const [r2018, setR2018] = useState(false);
   const [renameTab, setRenameTab] = useState(true);
+  const [syncedOpenKey, setSyncedOpenKey] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    setName(sanitizeDrawingBaseName(initialName, 'Drawing1'));
-    setFormat(initialFormat);
-    setR2018(false);
-    setRenameTab(true);
-    const id = window.setTimeout(() => {
-      inputRef.current?.focus();
-      inputRef.current?.select();
-    }, 10);
-    return () => window.clearTimeout(id);
-  }, [open, initialName, initialFormat]);
+  // Sync fields before paint and focus/select synchronously on open (never via a delayed timer that
+  // can fire mid-typing and overwrite the user's filename or steal focus back from format buttons).
+  const openKey = open ? `${initialName}\0${initialFormat}` : null;
+  if (openKey !== syncedOpenKey) {
+    setSyncedOpenKey(openKey);
+    if (open) {
+      setName(sanitizeDrawingBaseName(initialName, 'Drawing1'));
+      setFormat(initialFormat);
+      setR2018(false);
+      setRenameTab(true);
+    }
+  }
+
+  useIsomorphicLayoutEffect(() => {
+    if (!openKey) return;
+    inputRef.current?.focus();
+    inputRef.current?.select();
+  }, [openKey]);
 
   if (!open) return null;
 
@@ -1449,17 +1457,20 @@ export const RenameDrawingDialog: React.FC<RenameDrawingDialogProps> = ({
   const { tr } = useUiI18n();
   const da = uiLang === 'da';
   const [name, setName] = useState(() => sanitizeDrawingBaseName(initialName, 'Drawing1'));
+  const [syncedOpenKey, setSyncedOpenKey] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    setName(sanitizeDrawingBaseName(initialName, 'Drawing1'));
-    const id = window.setTimeout(() => {
-      inputRef.current?.focus();
-      inputRef.current?.select();
-    }, 10);
-    return () => window.clearTimeout(id);
-  }, [open, initialName]);
+  const openKey = open ? initialName : null;
+  if (openKey !== syncedOpenKey) {
+    setSyncedOpenKey(openKey);
+    if (open) setName(sanitizeDrawingBaseName(initialName, 'Drawing1'));
+  }
+
+  useIsomorphicLayoutEffect(() => {
+    if (!openKey) return;
+    inputRef.current?.focus();
+    inputRef.current?.select();
+  }, [openKey]);
 
   if (!open) return null;
 
