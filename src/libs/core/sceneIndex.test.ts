@@ -646,10 +646,10 @@ describe('FlatBvh2D & DocumentSceneIndex performance engine', () => {
     doc.entities.push(
       { ...makeBaseProps(doc), id: 'top_hide_line', type: 'line', layer: 'L_HIDE', p1: { x: 1000, y: 0 }, p2: { x: 1050, y: 0 } },
       { ...makeBaseProps(doc), id: 'top_hide_circle', type: 'circle', layer: 'L_HIDE', center: { x: 1100, y: 0 }, radius: 10 },
-      { ...makeBaseProps(doc), id: 'top_hide_text', type: 'text', layer: 'L_HIDE', position: { x: 1200, y: 0 }, text: 'H', height: 5, rotation: 0 },
+      { ...makeBaseProps(doc), id: 'top_hide_text', type: 'text', layer: 'L_HIDE', position: { x: 1200, y: 0 }, text: 'H', height: 5, rotation: 0, align: 'left' },
       { ...makeBaseProps(doc), id: 'top_freeze_line', type: 'line', layer: 'L_FREEZE', p1: { x: 2000, y: 0 }, p2: { x: 2050, y: 0 } },
       { ...makeBaseProps(doc), id: 'top_freeze_circle', type: 'circle', layer: 'L_FREEZE', center: { x: 2100, y: 0 }, radius: 10 },
-      { ...makeBaseProps(doc), id: 'top_freeze_text', type: 'text', layer: 'L_FREEZE', position: { x: 2200, y: 0 }, text: 'F', height: 5, rotation: 0 },
+      { ...makeBaseProps(doc), id: 'top_freeze_text', type: 'text', layer: 'L_FREEZE', position: { x: 2200, y: 0 }, text: 'F', height: 5, rotation: 0, align: 'left' },
     );
 
     // Mixed block on visible layer L_VIS: contains visible leaf near (3000,0), L_HIDE leaves at (3500,0), L_FREEZE leaves at (4500,0)

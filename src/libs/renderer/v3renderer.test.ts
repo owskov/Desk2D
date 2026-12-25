@@ -1442,8 +1442,8 @@ describe('Sub-pixel LOD for text, mtext, hatch, and dimension without breaking b
       const y = Math.floor(i / 10) * 500;
       doc.entities.push(
         { ...makeBaseProps(doc), id: `ln_${i}`, type: 'line', p1: { x, y }, p2: { x: x + 400, y } },
-        { ...makeBaseProps(doc), id: `tx_${i}`, type: 'text', position: { x, y: y + 20 }, text: `T${i}`, height: 2.5, rotation: 0 },
-        { ...makeBaseProps(doc), id: `mt_${i}`, type: 'mtext', position: { x, y: y + 40 }, text: `M${i}`, height: 2.5, width: 20, rotation: 0 },
+        { ...makeBaseProps(doc), id: `tx_${i}`, type: 'text', position: { x, y: y + 20 }, text: `T${i}`, height: 2.5, rotation: 0, align: 'left' },
+        { ...makeBaseProps(doc), id: `mt_${i}`, type: 'mtext', position: { x, y: y + 40 }, text: `M${i}`, height: 2.5, width: 20, rotation: 0, lineSpacing: 1 },
         {
           ...makeBaseProps(doc),
           id: `ht_${i}`,
@@ -1466,7 +1466,7 @@ describe('Sub-pixel LOD for text, mtext, hatch, and dimension without breaking b
           p1: { x, y: y + 80 },
           p2: { x: x + 10, y: y + 80 },
           textPos: { x: x + 5, y: y + 85 },
-          textHeight: 2.5,
+          styleOverrides: { textHeight: 2.5 },
         },
       );
     }
@@ -1542,7 +1542,7 @@ describe('Sub-pixel LOD for text, mtext, hatch, and dimension without breaking b
       p1: { x: 0, y: 0 },
       p2: { x: 0.5, y: 0 },
       textPos: { x: 0.25, y: 0.2 },
-      textHeight: 20,
+      styleOverrides: { textHeight: 20 },
       textOverride: 'BIG',
     });
     // zoom=0.5 -> measured distance is 0.25px, yet text height is 10px (>= 1.4px)!
@@ -1560,7 +1560,7 @@ describe('Sub-pixel LOD for text, mtext, hatch, and dimension without breaking b
       doc.entities.push({ ...makeBaseProps(doc), id: `ln_${i}`, type: 'line', p1: { x: i * 2, y: 100 }, p2: { x: i * 2 + 1, y: 100 } });
     }
     doc.entities.push(
-      { ...makeBaseProps(doc), id: 'tx_vis', type: 'text', position: { x: 0, y: 0 }, text: 'HELLO', height: 5, rotation: 0 },
+      { ...makeBaseProps(doc), id: 'tx_vis', type: 'text', position: { x: 0, y: 0 }, text: 'HELLO', height: 5, rotation: 0, align: 'left' },
       {
         ...makeBaseProps(doc),
         id: 'ht_vis',
@@ -1583,7 +1583,7 @@ describe('Sub-pixel LOD for text, mtext, hatch, and dimension without breaking b
         p1: { x: 0, y: -15 },
         p2: { x: 30, y: -15 },
         textPos: { x: 15, y: -25 },
-        textHeight: 4,
+        styleOverrides: { textHeight: 4 },
       },
     );
     // Normal zoom: everything >= 10px

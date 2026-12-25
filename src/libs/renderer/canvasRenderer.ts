@@ -1389,8 +1389,8 @@ function drawDocumentEntitiesFast(
           }
           if (entity.type === 'dimension' && spanPx < 4.0) {
             const ds = resolveDimStyle(entity, doc);
-            const sc = (entity.overallScale ?? ds.overallScale) || 1;
-            const dimCapPx = (entity.textHeight ?? ds.textHeight) * sc * z;
+            const sc = entity.dimScale ?? ds.scale ?? 1;
+            const dimCapPx = Math.max(0.1, ds.textHeight * sc) * z;
             if (dimCapPx < 1.4) {
               if (spanPx >= 0.35 || isSelected) {
                 batcher.tryAddSubpixelStub(
