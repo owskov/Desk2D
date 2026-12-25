@@ -1063,10 +1063,16 @@ export default {
 
         const reopenDownload = async (label, mimeType, expectedConstraints) => {
           await clickRibbonTab(page, 'Output');
-          const [download] = await Promise.all([
-            page.waitForEvent('download'),
-            page.locator('.cad-ribbon-strip').getByRole('button', { name: label, exact: true }).click(),
-          ]);
+          const downloaded = page.waitForEvent('download');
+          await page.locator('.cad-ribbon-strip').getByRole('button', { name: label, exact: true }).click();
+          if (mimeType === 'application/dxf') {
+            // A DXF loses the rules and variables: Desk2D asks once per drawing (4dace0c6a). Keep the plain DXF.
+            const question = page.getByTestId('confirm-dialog');
+            await question.waitFor({ state: 'visible', timeout: 4000 });
+            assert(/2 constraints and 1 variable|2 bindinger og 1 variabel/i.test(await question.innerText()), 'The DXF question must name what is lost');
+            await page.getByTestId('confirm-dialog-secondary').click();
+          }
+          const download = await downloaded;
           if (mimeType === 'application/dxf') await visibleLog(/(?:DXF contains the solved geometry.*constraints and variables|DXF indeholder den beregnede geometri.*bindinger og variabler).*\.f2d/i);
           const buffer = await readFile(await download.path());
           await ctx.startBlankViaRibbon(page);
@@ -1768,14 +1774,14 @@ export default {
         assert(cons(await getActiveDoc(page)).length === 9, 'Ctrl+Z after BLOCK must bring back the lines and their 9 rules');
 
         // A preselected ellipse is never skipped in silence.
-        await sketch([['ELLIPSE', '100,0', '140,0', '120,10'], line('0,0', '50,1')], ['-40,-60', '260,140']);
+        await sketch([['ELLIPSE', '100,0', '140,0', '10'], line('0,0', '50,1')], ['-40,-60', '260,140']);
         await clickWorld(120, 10);
         await ribbon('GCHORIZONTAL');
         await visibleLog(/the selected ellipse was skipped|den valgte ellipse blev sprunget over/);
         await escapeAll();
 
         // Join points with a circle uses its centre: the history says so.
-        const [pt, hole] = await sketch([['POINT', '6,1'], circle('0,0', 5)], ['-20,-20', '20,20']);
+        const [pt, hole] = await sketch([['POINT', '6,1', ''], circle('0,0', 5)], ['-20,-20', '20,20']);
         doc = await pick('GCCOINCIDENT', [[6, 1], [-5, 0]]);
         await visibleLog(/joined to the centre of the circle, not to its edge|samlet med cirklens centrum, ikke med dens kant/);
         assert(at(ent(doc, pt).position, ent(doc, hole).center.x, ent(doc, hole).center.y, 1e-6), 'Join points must put the point on the centre');
