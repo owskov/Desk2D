@@ -476,7 +476,8 @@ export function resolveDynamicInsertEntities(
     // Compute auto-wipeout bounds from the EVALUATED world-space entities (after stretch/flip/visibility!)
     let bb = emptyBBox();
     for (const ent of resolved) {
-      if (ent.type === 'wipeout') continue;
+      // A construction line (XLINE/RAY) has no extents: the wipeout covers the block's finite contents only.
+      if (ent.type === 'wipeout' || ent.type === 'xline' || ent.type === 'ray') continue;
       bb = bboxUnion(bb, entityBBox(ent, doc));
     }
     if (isBBoxValid(bb)) {

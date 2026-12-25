@@ -39,6 +39,7 @@ import { isEntityVisible } from './colors';
 import { xrefChildDoc } from './xrefLayers';
 import {
   clipEntitiesToPolygon,
+  constructionLineDistance,
   entityBBox,
   entityDistanceToPoint,
   entityToPrimitives,
@@ -47,6 +48,8 @@ import {
   getPdfUnderlayFrameCorners,
   getPdfUnderlayWorldEntities,
   isLargeDocumentForIndex,
+  mayContainConstructionLine,
+  nearUnboundedEntry,
   transformEntityByMatrix,
 } from './entityOps';
 import { resolveDynamicInsertEntities } from './blockOps';
@@ -905,9 +908,10 @@ export function resolveSnap(
         const entIdx = sceneIdx.infiniteIndices[k];
         const e = doc.entities[entIdx];
         if (excludeEntityIds?.has(e.id)) continue;
-        if (entityDistanceToPoint(e, rawCursor, doc) <= nearbyRadius) {
+        // XLINE/RAY, or a block or XREF that draws one: near its finite part or one of its construction lines.
+        if (nearUnboundedEntry(sceneIdx, entIdx, doc, rawCursor, nearbyRadius)) {
           visitedNearby.add(entIdx);
-          scoreNearbyEntity(e);
+          scoreNearbyEntity(e, e.type === 'insert' ? sceneIdx.compiledInserts.get(e.id) : undefined);
         }
       }
       if (s.osnapModes.center) {
@@ -946,9 +950,11 @@ export function resolveSnap(
         if (excludeEntityIds?.has(e.id)) continue;
         if (!isEntityVisible(e, doc)) continue;
         const isInfinite = e.type === 'xline' || e.type === 'ray';
+        // A block or XREF box leaves its XLINE/RAY out: look for those separately (cached, only references with one).
         const inCursorBox = isInfinite
           ? entityDistanceToPoint(e, rawCursor, doc) <= nearbyRadius
-          : bboxIntersects(cursorBox, entityBBox(e, doc));
+          : bboxIntersects(cursorBox, entityBBox(e, doc)) ||
+            (mayContainConstructionLine(e, doc) && constructionLineDistance(e, rawCursor, doc) <= nearbyRadius);
         if (inCursorBox) {
           scoreNearbyEntity(e);
         } else if (s.osnapModes.center) {

@@ -17,6 +17,7 @@ import {
   applyDynamicGripAction,
   applyEntityGripMove,
   BlockAttributeDef,
+  boxSelectionCandidates,
   CadDocument,
   type CadEntity,
   CameraState,
@@ -28,7 +29,6 @@ import {
   entityDistanceToPoint,
   entityMatchesBox,
   findStretchAffectedIds,
-  getDocumentSceneIndex,
   getDynamicBlockGrips,
   getEntityGrips,
   isEntityLocked,
@@ -1805,14 +1805,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         else directIds.add(ent.id);
       }
     };
-    if (isLargeDocumentForIndex(doc)) {
-      const idx = getDocumentSceneIndex(doc);
-      idx.topBvh.forEachIntersecting(box.minX, box.minY, box.maxX, box.maxY, (entIdx) => {
-        visitEnt(doc.entities[entIdx]);
-      });
-    } else {
-      for (const ent of doc.entities) visitEnt(ent);
-    }
+    // Large drawings: the index hits, plus every XLINE/RAY and block or XREF that draws one (reaching outside its box).
+    boxSelectionCandidates(doc, box, visitEnt);
     for (const id of directIds) {
       if (shiftKey && selectedIds.has(id)) matched.delete(id);
       else matched.add(id);

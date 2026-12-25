@@ -36,6 +36,8 @@ import {
   computeDimensionTicks,
   computeMLineOutlineSegments,
   createDefaultLayouts,
+  constructionLinesOf,
+  constructionLineStarts,
   entityBBox,
   GdtSymbol,
   getPdfUnderlayFrameCorners,
@@ -2704,6 +2706,15 @@ function renderModelWindow(
     // XLINE / RAY origins may sit far outside the window
     if (e.type === 'xline' || e.type === 'ray') {
       const away = Math.hypot(e.origin.x - viewCenter.x, e.origin.y - viewCenter.y);
+      renderEntity({ ...target, reach: target.reach + away }, e);
+    } else if (constructionLinesOf(e, doc).length > 0) {
+      // A block or XREF with an XLINE/RAY: its box leaves the construction line out, so never cull it, and let the
+      // line reach the window from a start point far outside it.
+      const starts = constructionLineStarts(e, doc);
+      const away = isBBoxValid(starts)
+        ? Math.max(Math.abs(starts.minX - viewCenter.x), Math.abs(starts.maxX - viewCenter.x)) +
+          Math.max(Math.abs(starts.minY - viewCenter.y), Math.abs(starts.maxY - viewCenter.y))
+        : 0;
       renderEntity({ ...target, reach: target.reach + away }, e);
     } else {
       // Per-window / per-tile BBox culling keeps multi-sheet tiled PDFs compact!

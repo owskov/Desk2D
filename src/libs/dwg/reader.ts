@@ -1,5 +1,5 @@
 import { importedFont } from '@core/cadExchange';
-import { applyOwnTitleBlockDefault } from '@core/paperSheet';
+import { applyOwnTitleBlockDefault } from '@core/titleBlockDetect';
 import { applySheetFieldsFromFile, restoreFileTitleBlocks } from '@core/titleBlockFile';
 import type {
   DwgArcEntity,
