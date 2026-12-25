@@ -152,6 +152,18 @@ export default {
         const keys = names.map((n) => n.toUpperCase());
         assert(new Set(keys).size === keys.length, `Every name once in any letter case: ${names.join(', ')}`);
         const colorsBefore = JSON.stringify((await layers()).map((l) => [l.name, l.colorAci]).sort());
+        // A browser download asks the user to confirm that it finished; this one did.
+        const t1 = Date.now();
+        while (Date.now() - t1 < 4000) {
+          const verified = page.getByTestId('file-notice-download-verified');
+          if (await verified.isVisible().catch(() => false)) await verified.click().catch(() => {});
+          const dialog = page.getByTestId('confirm-dialog');
+          if (/Did the download finish\?/.test(await dialog.innerText({ timeout: 200 }).catch(() => ''))) {
+            await page.getByTestId('confirm-dialog-confirm').click().catch(() => {});
+          }
+          if (!(await dialog.isVisible().catch(() => false))) break;
+          await page.waitForTimeout(100);
+        }
         await openFile(saved, 'tvillinger gemt');
         const colorsAfter = JSON.stringify((await layers()).map((l) => [l.name, l.colorAci]).sort());
         assert(colorsAfter === colorsBefore, `Reopened layers/colors ${colorsAfter} must equal ${colorsBefore}`);
