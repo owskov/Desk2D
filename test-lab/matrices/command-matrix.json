@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "47c26c19a607da9fd862c6bb052c80df865e2808162461148d916c6968bf6e4d",
-    "featureRegistry.ts": "64dfa95c7daf5cdd4ba29e7f7d632607537f5940d5fc29c8d15c3d451ca190c2"
+    "commands.ts": "83decb58381092d9dff5b731f5c6d96367897e41edf38ecb4d5412bde3d97aea",
+    "featureRegistry.ts": "680625f2fee1e923d8e0980bfdfd78ab583760a979015a0af0eba06e91fa6f17"
   },
   "cleanGroups": [
     {
@@ -163,7 +163,7 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-25T06:48:50.879Z",
+  "generatedAt": "2026-12-25T19:01:55.722Z",
   "totals": {
     "declared": 304,
     "v1Active": 301,
