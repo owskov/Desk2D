@@ -91,7 +91,7 @@
       "tips": [
         "DWG-Speicherungen verwenden R2000. In der Windows-Desktop-App kann „Speichern unter“ mithilfe einer installierten CAD Core Console (accoreconsole.exe) eine verifizierte 2018-Kopie erstellen. Behalten Sie die .f2d-Datei für bearbeitbare Desk2D-Daten.",
         "AIIMPORT bewahrt Adobe-Illustrator-Ebenen (Cut, Engrave, Score…), erkennt glatte Kreisbögen/Kreise fürs Laserschneiden und unterstützt sowohl PDF-kompatible CS+- als auch ältere PostScript-.ai-Dateien. Lassen Sie in Illustrator beim Speichern „PDF-kompatible Datei erstellen“ aktiviert.",
-        "Verwenden Sie AI → Laser Studio (Extras → AI → Laser oder AILASER), um komplexe .ai-Dateien automatisch in 100 % laserschneidfertige DXF/SVG-Dateien umzuwandeln (Lücken automatisch schließen, offene Innendetails auf SCORE legen, doppelte Schnitte zusammenführen, Schablonenstege für schwebende Inseln anfügen und glatte Bögen einpassen).",
+        "Verwenden Sie Illustrator → Laser Studio (Extras → Illustrator → Laser oder AILASER), um komplexe .ai-Dateien automatisch in 100 % laserschneidfertige DXF/SVG-Dateien umzuwandeln (Lücken automatisch schließen, offene Innendetails auf SCORE legen, doppelte Schnitte zusammenführen, Schablonenstege für schwebende Inseln anfügen und glatte Bögen einpassen).",
         "Verwenden Sie TEMPLATE (DWT), um Ihre Firmen-Layer, Textstile, Bemaßungsstile und Schriftfelder als wiederverwendbare Vorlage zu speichern."
       ]
     },
@@ -1054,11 +1054,12 @@
       ]
     },
     "ai-to-laser-studio": {
-      "title": "AI → Laser Studio — Illustrator (.ai) zu laserfertigen Dateien (AILASER)",
+      "title": "Illustrator → Laser Studio — Illustrator-Dateien (.ai) zu laserfertigen Dateien (AILASER)",
       "summary": "Bereiten Sie komplexe Adobe-Illustrator- (.ai), SVG-, PDF- oder geöffnete CAD-Zeichnungen ohne Detailverlust automatisch fürs Laserschneiden auf: Layer-/Bearbeitungszuordnung (CUT / SCORE / ENGRAVE), Schließen von Mikrolücken, Vereinigen überlappender Schnitte, automatische Schablonenstege für schwebende Inseln, tangentiale Bogenanpassung und 1-Klick-DXF/SVG-Export.",
       "keywords": [
         "ai",
         "illustrator",
+        "ai → laser",
         "ailaser",
         "laser",
         "cut",
@@ -1082,7 +1083,7 @@
         "vergleichen"
       ],
       "steps": [
-        "Öffnen Sie Extras → AI → Laser (oder geben Sie AILASER / AILASERSTUDIO ein). Bei geöffneter Zeichnung oder ausgewählten Objekten wird sofort geladen; bei leerer Zeichnung klicken Sie auf + Dateien hinzufügen oder ziehen eine oder mehrere .ai-/.svg-/.pdf-Dateien hinein.",
+        "Öffnen Sie Extras → Illustrator → Laser (oder geben Sie AILASER / AILASERSTUDIO ein). Bei geöffneter Zeichnung oder ausgewählten Objekten wird sofort geladen; bei leerer Zeichnung klicken Sie auf + Dateien hinzufügen oder ziehen eine oder mehrere .ai-/.svg-/.pdf-Dateien hinein.",
         "Vergleichen Sie Vorher und Nachher nebeneinander oder mit dem Schieberegler. „Änderungen anzeigen“ (standardmäßig aktiv) graut alles Unveränderte in „Nachher“ aus und hebt nur die Änderungen hervor — entfernte Doppelschnitte (gestrichelt, ✕), geschlossene Lücken und verbundene Segmente (○), nach SCORE/ENGRAVE verschobene Pfade (◇), reparierte oder vereinigte Konturen (□), hinzugefügte Schablonenstege (■) sowie Stellen, die noch Aufmerksamkeit erfordern (▲) — jeweils mit eigener Farbe, eigenem Linienstil und Symbol. Geglättete Pfade (als Bögen neu eingepasste Kurven, gepunktet) bilden ebenfalls eine eigene Kategorie. Klicken Sie einen Legenden-Chip an, um eine Kategorie ein- oder auszublenden; schalten Sie „Änderungen anzeigen“ aus, um die normalen CUT/SCORE/ENGRAVE-Farben zu sehen. In „Vorher“ erklärt die Legende zusätzlich die gefundenen Problemstellen im Original: schwebende Inseln (violett gestrichelt), offene Enden (rote Punkte) und Kreuzungen (orange Ringe).",
         "Klicken Sie eine beliebige Zeile in der Änderungszusammenfassung an (z. B. „1 Duplikat entfernt…“), um Vorher und Nachher genau auf diese Stelle zu zoomen; ein weiterer Klick springt zur nächsten Stelle (1/3, 2/3 …). Drücken Sie Esc oder „Alles einpassen“, um die Hervorhebung aufzuheben und herauszuzoomen.",
         "Prüfen Sie die Übersichtskennzahlen (Offene Schnitte, Kreuzungen, Inseln, Eingepasste Bögen, Knoten, Größe in mm) und überschreiben Sie bei Bedarf jede Illustrator-Ebenenrolle direkt (Auto / CUT / SCORE / ENGRAVE / Ignorieren).",

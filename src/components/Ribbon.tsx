@@ -1788,11 +1788,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   {feat('ai_laser_studio') && (
                     <ToolBtn
                       cmd="AILASER"
-                      label="AI → Laser"
+                      label="Illustrator → Laser"
                       large
                       onClick={() => props.onOpenDialog('aiToLaser')}
                       title={
-                        tr("AI → Laser Studio: convert one or many Adobe Illustrator (.ai), SVG or PDF files into laser-ready CUT / SCORE / ENGRAVE files without losing detail (AILASER)")
+                        tr("Illustrator → Laser Studio: convert one or many Adobe Illustrator (.ai), SVG or PDF files into laser-ready CUT / SCORE / ENGRAVE files without losing detail (AILASER)")
                       }
                     />
                   )}

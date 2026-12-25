@@ -91,7 +91,7 @@
       "tips": [
         "DWG kayıtları R2000 biçimini kullanır. Windows masaüstü uygulamasında Farklı kaydet, yüklü bir CAD Core Console (accoreconsole.exe) kullanarak doğrulanmış bir 2018 kopyası oluşturabilir. Düzenlenebilir Desk2D verileri için .f2d dosyasını saklayın.",
         "AIIMPORT, Adobe Illustrator katmanlarını (Cut, Engrave, Score…) korur, lazer kesim için düzgün dairesel yayları/daireleri tanır ve hem PDF uyumlu CS+ hem de eski PostScript .ai dosyalarını destekler. Illustrator'da kaydederken \"Create PDF Compatible File\" (PDF uyumlu dosya oluştur) seçeneğini etkin tutun.",
-        "Karmaşık .ai dosyalarını otomatik olarak %100 lazer kesime hazır DXF/SVG dosyalarına dönüştürmek için AI → Lazer stüdyosu'nu (Araçlar → AI → Lazer veya AILASER) kullanın (boşlukları otomatik kapatır, iç açık detayları SCORE'a yönlendirir, üst üste binen kesimleri birleştirir, serbest kalan adalara şablon köprüleri ekler ve düzgün yaylar oturtur).",
+        "Karmaşık .ai dosyalarını otomatik olarak %100 lazer kesime hazır DXF/SVG dosyalarına dönüştürmek için Illustrator → Lazer stüdyosu'nu (Araçlar → Illustrator → Lazer veya AILASER) kullanın (boşlukları otomatik kapatır, iç açık detayları SCORE'a yönlendirir, üst üste binen kesimleri birleştirir, serbest kalan adalara şablon köprüleri ekler ve düzgün yaylar oturtur).",
         "Şirketinizin katmanlarını, yazı stillerini, ölçü stillerini ve antetlerini yeniden kullanılabilir bir şablon olarak kaydetmek için TEMPLATE (DWT) komutunu kullanın."
       ]
     },
@@ -995,11 +995,12 @@
       ]
     },
     "ai-to-laser-studio": {
-      "title": "AI → Lazer stüdyosu — Illustrator (.ai) dosyalarından lazere hazır dosyalar (AILASER)",
+      "title": "Illustrator → Lazer stüdyosu — Illustrator (.ai) dosyalarından lazere hazır dosyalar (AILASER)",
       "summary": "Karmaşık Adobe Illustrator (.ai), SVG, PDF veya açık CAD çizimlerini hiçbir ayrıntı kaybı olmadan lazer kesime otomatik olarak hazırlayın: katman/işlem eşleme (CUT / SCORE / ENGRAVE), mikro boşluk kapatma, çakışma birleştirme, serbest adalarda otomatik şablon köprüleri, düzgün teğet yay uydurma ve tek tıkla DXF/SVG dışa aktarma.",
       "keywords": [
         "ai",
         "illustrator",
+        "ai → laser",
         "ailaser",
         "lazer",
         "kesim",
@@ -1023,7 +1024,7 @@
         "karşılaştır"
       ],
       "steps": [
-        "Araçlar → AI → Lazer öğesini açın (veya AILASER / AILASERSTUDIO yazın). Bir çizim açıkken veya nesneler seçiliyken hemen yüklenir; boş bir çizimde + Dosya ekle'ye tıklayın veya bir ya da daha fazla .ai/.svg/.pdf dosyasını sürükleyip bırakın.",
+        "Araçlar → Illustrator → Lazer öğesini açın (veya AILASER / AILASERSTUDIO yazın). Bir çizim açıkken veya nesneler seçiliyken hemen yüklenir; boş bir çizimde + Dosya ekle'ye tıklayın veya bir ya da daha fazla .ai/.svg/.pdf dosyasını sürükleyip bırakın.",
         "Önce ve Sonra görünümlerini yan yana veya kaydırma çubuğuyla karşılaştırın. Değişiklikleri göster (varsayılan olarak açık), Sonra görünümünde aynı kalan her şeyi griye çevirir ve yalnızca değişenleri vurgular — kaldırılan çift kesimler (kesikli, ✕), kapatılan boşluklar ve birleştirilen parçalar (○), SCORE/ENGRAVE'e taşınan yollar (◇), onarılan veya birleştirilen konturlar (□), eklenen köprü tutucuları (■) ve hâlâ ilgi gerektiren noktalar (▲) — her biri kendi rengi, çizgi stili ve simgesiyle. Yumuşatılmış yollar (yay olarak yeniden uydurulan eğriler, noktalı) da bir kategoridir. Bir kategoriyi gizlemek veya göstermek için gösterge etiketine tıklayın; normal CUT/SCORE/ENGRAVE renkleri için Değişiklikleri göster'i kapatın. Önce görünümünde gösterge, orijinalde bulunan sorun işaretlerini de açıklar: serbest adalar (kesikli mor), açık uçlar (kırmızı noktalar) ve kesişmeler (turuncu halkalar).",
         "Önce ve Sonra görünümlerini tam olarak gerçekleştiği yere yakınlaştırmak için değişiklik özetindeki herhangi bir satıra (örneğin \"1 yinelenen kaldırıldı…\") tıklayın; sonraki noktaya geçmek için tekrar tıklayın (1/3, 2/3 …). Vurgulanan noktayı temizlemek ve uzaklaştırmak için Esc'ye basın veya Tam sığdır'a tıklayın.",
         "Puan tablosunu inceleyin (Açık kesimler, Kesişmeler, Adalar, Uydurulan yaylar, Düğümler, mm cinsinden boyut) ve herhangi bir Illustrator katman rolünü doğrudan geçersiz kılın (Otomatik / CUT / SCORE / ENGRAVE / Yoksay).",

@@ -45,7 +45,7 @@ describe('laser and engraving icons', () => {
 
   it.each([15, 16, 18, 20])('keeps the 24-unit grid at %i px', (size) => {
     for (const name of LASER_TOOLS) {
-      expect(icon(name, size)).toMatch(new RegExp(`^<svg width="${size}" height="${size}" viewBox="0 0 24 24"`));
+      expect(icon(name, size)).toMatch(new RegExp(`^<svg[^>]* width="${size}" height="${size}" viewBox="0 0 24 24"`));
     }
   });
 

@@ -955,7 +955,7 @@ export default {
         // Save → ZIP download.
         assert(downloads === 0 && !fs.existsSync(zipPath), 'nothing was downloaded before Save');
         assert(await page.locator('[data-testid="bfs-save-target"]').count() === 0, 'laser output uses the browser download and cannot write into the source folder');
-        assert(await page.locator('[data-testid="bfs-apply-drawing"]').isVisible() && await page.locator('[data-testid="bfs-apply-drawing"]').isEnabled(), 'batch files keep Apply to Drawing enabled (unified with AI -> Laser and Engrave Name)');
+        assert(await page.locator('[data-testid="bfs-apply-drawing"]').isVisible() && await page.locator('[data-testid="bfs-apply-drawing"]').isEnabled(), 'batch files keep Apply to Drawing enabled (unified with Illustrator -> Laser and Engrave Name)');
         await clickedDownload(zipPath);
         assert(downloads === 1, 'one batch ZIP download');
         await page.locator('[data-testid="bfs-banner"]').filter({ hasText: 'Extract to a folder separate from the source files' }).waitFor({ timeout: 5000 });
