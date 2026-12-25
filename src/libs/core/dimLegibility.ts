@@ -28,6 +28,10 @@ import { type CadDocument, type DimStyle, type DimensionEntity, type LayoutConfi
 export const MIN_PRINTED_DIM_TEXT_MM = 1.8;
 /** Arrowheads/ticks follow the lettering (ISO 129-1); same floor (mm). */
 export const MIN_PRINTED_DIM_ARROW_MM = 1.8;
+/** Upper bound for printed dimension text on paper (mm). Above this the pre-check warns. */
+export const MAX_PRINTED_DIM_TEXT_MM = 8;
+/** Upper bound for printed dimension arrowheads/ticks on paper (mm). */
+export const MAX_PRINTED_DIM_ARROW_MM = 8;
 /** Text height the one-click fix aims for (mm). */
 export const TARGET_PRINTED_DIM_TEXT_MM = 2.5;
 
@@ -57,6 +61,18 @@ export function printedMm(modelLength: number, mmPerUnit: number, scaleDenominat
   return (modelLength * mmPerUnit) / scaleDenominator;
 }
 
+function roundNicePositive(value: number, mode: 'up' | 'nearest'): number {
+  if (!(value > 0) || !Number.isFinite(value)) return 1;
+  if (mode === 'up') {
+    if (value >= 1) return Math.ceil(value - 1e-9);
+    const mag = Math.pow(10, Math.floor(Math.log10(value)) - 1);
+    return Number((Math.ceil(value / mag - 1e-9) * mag).toPrecision(3));
+  }
+  if (value >= 1) return Math.max(1, Math.round(value));
+  const mag = Math.pow(10, Math.floor(Math.log10(value)) - 1);
+  return Number((Math.round(value / mag) * mag).toPrecision(3));
+}
+
 /**
  * Smallest whole overall dimension scale that prints `style` text at ≥ 2.5 mm and arrowheads at
  * ≥ 1.8 mm on paper at 1:N. Returns null when the style has no text and no arrows to size.
@@ -72,6 +88,53 @@ export function legibleDimScaleFactor(
   if (style.arrowSize > 0) needs.push((MIN_PRINTED_DIM_ARROW_MM * scaleDenominator) / (style.arrowSize * mmPerUnit));
   if (!needs.length) return null;
   return Math.max(1, Math.ceil(Math.max(...needs) - 1e-9));
+}
+
+function legibleDimScaleFactorUp(
+  style: Pick<DimStyle, 'textHeight' | 'arrowSize'>,
+  mmPerUnit: number,
+  scaleDenominator: number,
+): number | null {
+  if (!(scaleDenominator > 0) || !(mmPerUnit > 0)) return null;
+  const needs: number[] = [];
+  if (style.textHeight > 0) needs.push((TARGET_PRINTED_DIM_TEXT_MM * scaleDenominator) / (style.textHeight * mmPerUnit));
+  if (style.arrowSize > 0) needs.push((MIN_PRINTED_DIM_ARROW_MM * scaleDenominator) / (style.arrowSize * mmPerUnit));
+  if (!needs.length) return null;
+  const raw = Math.max(...needs);
+  if (raw >= 1) return Math.ceil(raw - 1e-9);
+  return Math.max(1e-4, roundNicePositive(raw, 'up'));
+}
+
+/**
+ * Overall dimension scale that scales down overly large dimensions so text prints near 2.5 mm
+ * (staying within [1.8, 8] mm for both text and arrows where possible).
+ */
+export function legibleDimScaleFactorDown(
+  style: Pick<DimStyle, 'textHeight' | 'arrowSize'>,
+  mmPerUnit: number,
+  scaleDenominator: number,
+): number | null {
+  if (!(scaleDenominator > 0) || !(mmPerUnit > 0)) return null;
+  const textTarget = style.textHeight > 0 ? (TARGET_PRINTED_DIM_TEXT_MM * scaleDenominator) / (style.textHeight * mmPerUnit) : null;
+  const arrowTarget = style.arrowSize > 0 ? (TARGET_PRINTED_DIM_TEXT_MM * scaleDenominator) / (style.arrowSize * mmPerUnit) : null;
+  const maxTextScale = style.textHeight > 0 ? (MAX_PRINTED_DIM_TEXT_MM * scaleDenominator) / (style.textHeight * mmPerUnit) : Infinity;
+  const maxArrowScale = style.arrowSize > 0 ? (MAX_PRINTED_DIM_ARROW_MM * scaleDenominator) / (style.arrowSize * mmPerUnit) : Infinity;
+  const minTextScale = style.textHeight > 0 ? (MIN_PRINTED_DIM_TEXT_MM * scaleDenominator) / (style.textHeight * mmPerUnit) : 0;
+  const minArrowScale = style.arrowSize > 0 ? (MIN_PRINTED_DIM_ARROW_MM * scaleDenominator) / (style.arrowSize * mmPerUnit) : 0;
+  const base = textTarget ?? arrowTarget;
+  if (base === null) return null;
+  const upperBound = Math.min(maxTextScale, maxArrowScale);
+  const lowerBound = Math.max(minTextScale, minArrowScale);
+  const ideal = Math.min(upperBound, Math.max(lowerBound <= upperBound ? lowerBound : 0, base));
+  let candidate = roundNicePositive(ideal, 'nearest');
+  if (candidate > upperBound + EPS) {
+    candidate = ideal >= 1 ? Math.max(1, Math.floor(upperBound)) : Number((upperBound * 0.95).toPrecision(2));
+  }
+  if (lowerBound <= upperBound && candidate < lowerBound - EPS) {
+    candidate = roundNicePositive(lowerBound, 'up');
+    if (candidate > upperBound + EPS) candidate = Number(((lowerBound + upperBound) * 0.5).toPrecision(2));
+  }
+  return candidate > 0 ? candidate : null;
 }
 
 /**
@@ -140,7 +203,7 @@ function estimateFit(
 }
 
 export interface DimLegibilityResult {
-  /** Worst (largest) plot scale denominator considered, e.g. 50 for 1:50. */
+  /** Worst plot scale denominator considered, e.g. 50 for 1:50. */
   scale: number;
   /** True when `scale` is an estimate of Fit to paper. */
   estimated: boolean;
@@ -148,10 +211,15 @@ export interface DimLegibilityResult {
   checked: number;
   /** Dimensions whose text or arrowheads print below the minimum. */
   tooSmall: number;
-  /** Smallest printed text height and arrowhead size among the too-small dimensions (mm). */
+  /** Dimensions whose text or arrowheads print above the maximum. */
+  tooLarge: number;
+  /** Whether the warning is for too-small or too-large printed dimensions. */
+  status: 'tooSmall' | 'tooLarge';
+  /** Worst printed text height among the flagged dimensions (mm). */
   textMm: number;
+  /** Worst printed arrowhead size among the flagged dimensions (mm). */
   arrowMm: number;
-  /** Overall scale the one-click fix sets (largest needed among affected styles), or null. */
+  /** Overall scale the one-click fix sets, or null. */
   fixFactor: number | null;
 }
 
@@ -170,6 +238,7 @@ interface DimSizing {
   textMm: number;
   arrowMm: number;
   small: boolean;
+  large: boolean;
 }
 
 function sizeDims(doc: CadDocument, scale: number): DimSizing[] {
@@ -180,39 +249,81 @@ function sizeDims(doc: CadDocument, scale: number): DimSizing[] {
     const textMm = style.textHeight > 0 ? printedMm(style.textHeight * factor, u, scale) : Infinity;
     const arrowMm = style.arrowSize > 0 ? printedMm(style.arrowSize * factor, u, scale) : Infinity;
     const small = textMm < MIN_PRINTED_DIM_TEXT_MM - EPS || arrowMm < MIN_PRINTED_DIM_ARROW_MM - EPS;
-    return { dim, style, factor, textMm, arrowMm, small };
+    const large =
+      (Number.isFinite(textMm) && textMm > MAX_PRINTED_DIM_TEXT_MM + EPS) ||
+      (Number.isFinite(arrowMm) && arrowMm > MAX_PRINTED_DIM_ARROW_MM + EPS);
+    return { dim, style, factor, textMm, arrowMm, small, large };
   });
 }
 
-/** Check one sheet; null when no dimension prints too small (or there is no scale to judge). */
+/** Check one sheet; null when all dimensions print within [1.8, 8] mm (or there is no scale to judge). */
 export function checkDimLegibility(doc: CadDocument, layout: LayoutConfig, plotArea?: PlotAreaChoice): DimLegibilityResult | null {
   const scales = plotScalesForLayout(doc, layout, plotArea);
   if (!scales.length) return null;
   const { doc: areaDoc, windowBox } = !layout.viewports?.length ? resolvePlotArea(doc, plotArea) : { doc, windowBox: undefined };
-  const worst = scales.reduce((a, b) => (b.scale > a.scale ? b : a));
-  const sized = sizeDims(areaDoc, worst.scale).filter((s) => {
-    if (!windowBox) return true;
-    const eb = entityBBox(s.dim, areaDoc);
-    return isBBoxValid(eb) && eb.maxX >= windowBox.minX && eb.minX <= windowBox.maxX && eb.maxY >= windowBox.minY && eb.minY <= windowBox.maxY;
-  });
-  const small = sized.filter((s) => s.small);
-  if (!small.length) return null;
+  const filterWindow = (items: DimSizing[]) =>
+    items.filter((s) => {
+      if (!windowBox) return true;
+      const eb = entityBBox(s.dim, areaDoc);
+      return isBBoxValid(eb) && eb.maxX >= windowBox.minX && eb.minX <= windowBox.maxX && eb.maxY >= windowBox.minY && eb.minY <= windowBox.maxY;
+    });
+
+  // Check too-small against the largest (most reduced) plot scale denominator.
+  const largestScale = scales.reduce((a, b) => (b.scale > a.scale ? b : a));
+  const sizedSmall = filterWindow(sizeDims(areaDoc, largestScale.scale));
+  const small = sizedSmall.filter((s) => s.small);
   const u = docMmPerUnit(doc);
-  let fixFactor: number | null = null;
-  for (const s of small) {
-    const f = legibleDimScaleFactor(s.style, u, worst.scale);
-    if (f !== null && f > s.factor) fixFactor = Math.max(fixFactor ?? 0, f);
-  }
   const finite = (v: number) => (Number.isFinite(v) ? v : 0);
-  return {
-    scale: worst.scale,
-    estimated: worst.estimated,
-    checked: sized.length,
-    tooSmall: small.length,
-    textMm: finite(Math.min(...small.map((s) => s.textMm))),
-    arrowMm: finite(Math.min(...small.map((s) => s.arrowMm))),
-    fixFactor,
-  };
+
+  if (small.length > 0) {
+    let fixFactor: number | null = null;
+    for (const s of small) {
+      const f = legibleDimScaleFactorUp(s.style, u, largestScale.scale);
+      if (f !== null && f > s.factor) fixFactor = Math.max(fixFactor ?? 0, f);
+    }
+    return {
+      scale: largestScale.scale,
+      estimated: largestScale.estimated,
+      checked: sizedSmall.length,
+      tooSmall: small.length,
+      tooLarge: sizedSmall.filter((s) => s.large).length,
+      status: 'tooSmall',
+      textMm: finite(Math.min(...small.map((s) => s.textMm))),
+      arrowMm: finite(Math.min(...small.map((s) => s.arrowMm))),
+      fixFactor,
+    };
+  }
+
+  // Check too-large against the smallest (most magnified) plot scale denominator.
+  const smallestScale = scales.reduce((a, b) => (b.scale < a.scale ? b : a));
+  const sizedLarge = smallestScale === largestScale ? sizedSmall : filterWindow(sizeDims(areaDoc, smallestScale.scale));
+  const large = sizedLarge.filter((s) => s.large);
+  if (large.length > 0) {
+    let fixFactor: number | null = null;
+    for (const s of large) {
+      const f = legibleDimScaleFactorDown(s.style, u, smallestScale.scale);
+      if (f !== null && f < s.factor - EPS) {
+        fixFactor = fixFactor === null ? f : Math.min(fixFactor, f);
+      }
+    }
+    const maxFinite = (vals: number[]) => {
+      const f = vals.filter(Number.isFinite);
+      return f.length ? Math.max(...f) : 0;
+    };
+    return {
+      scale: smallestScale.scale,
+      estimated: smallestScale.estimated,
+      checked: sizedLarge.length,
+      tooSmall: 0,
+      tooLarge: large.length,
+      status: 'tooLarge',
+      textMm: maxFinite(large.map((s) => s.textMm)),
+      arrowMm: maxFinite(large.map((s) => s.arrowMm)),
+      fixFactor,
+    };
+  }
+
+  return null;
 }
 
 function sameDefinition(a: DimStyle, b: DimStyle): boolean {
@@ -221,23 +332,35 @@ function sameDefinition(a: DimStyle, b: DimStyle): boolean {
 }
 
 /**
- * One-click fix: raise the overall scale (DIMSCALE) of every style used by a too-small dimension
- * (and the own scale of a dimension that overrides it) to the smallest whole value that prints
- * legibly at 1:N. Returns the document unchanged when nothing needs fixing.
+ * One-click fix: adjust the overall scale (DIMSCALE) of every style used by a too-small or
+ * too-large dimension (and the own scale of a dimension that overrides it) so dimensions print
+ * legibly near 2.5 mm at 1:N. Returns the document unchanged when nothing needs fixing.
  */
 export function applyLegibleDimScale(doc: CadDocument, scaleDenominator: number): CadDocument {
   if (!(scaleDenominator > 0)) return doc;
   const u = docMmPerUnit(doc);
-  const small = sizeDims(doc, scaleDenominator).filter((s) => s.small);
-  if (!small.length) return doc;
+  const sized = sizeDims(doc, scaleDenominator);
+  const small = sized.filter((s) => s.small);
+  const large = sized.filter((s) => s.large);
+  if (!small.length && !large.length) return doc;
 
   const styleFactor = new Map<DimStyle, number>();
   const entityFactor = new Map<string, number>();
   for (const s of small) {
-    const f = legibleDimScaleFactor(s.style, u, scaleDenominator);
+    const f = legibleDimScaleFactorUp(s.style, u, scaleDenominator);
     if (f === null || f <= s.factor) continue;
     if (s.dim.dimScale !== undefined) entityFactor.set(s.dim.id, Math.max(entityFactor.get(s.dim.id) ?? 0, f));
     else styleFactor.set(s.style, Math.max(styleFactor.get(s.style) ?? 0, f));
+  }
+  for (const s of large) {
+    const f = legibleDimScaleFactorDown(s.style, u, scaleDenominator);
+    if (f === null || f >= s.factor - EPS) continue;
+    if (s.dim.dimScale !== undefined) {
+      const cur = entityFactor.get(s.dim.id);
+      entityFactor.set(s.dim.id, cur === undefined ? f : Math.min(cur, f));
+    } else if (!styleFactor.has(s.style)) {
+      styleFactor.set(s.style, f);
+    }
   }
   if (!styleFactor.size && !entityFactor.size) return doc;
 

@@ -60,8 +60,8 @@ import {
   cloneEntity,
   createBlankDocument,
   withoutUnusedStarterLayers,
-  createDefaultDimStyle,
-  createDefaultSettings,
+  createLegacyImportDimStyle,
+  createLegacyImportSettings,
   createId,
   DimStyle,
   DrawingSettings,
@@ -2486,7 +2486,7 @@ function convertDwgDatabase(
     hdrSettings.precision = hdr.LUPREC;
   }
   doc.settings = {
-    ...createDefaultSettings(detectedUnits),
+    ...createLegacyImportSettings(detectedUnits),
     ...hdrSettings,
     units: detectedUnits,
     // Patterns of a DWG are drawing units (linetypeScale.ts); PSLTSCALE 0 sizes viewport linetypes like model space.
@@ -2514,7 +2514,7 @@ function convertDwgDatabase(
   for (const rawDs of dimStyleEntries) {
     const dsName = typeof rawDs?.name === 'string' ? decodeDxfSymbolName(rawDs.name.trim()) : '';
     if (!dsName) continue;
-    const ds = createDefaultDimStyle(detectedUnits);
+    const ds = createLegacyImportDimStyle(detectedUnits);
     ds.name = dsName;
     const rawDimTxt = Number(rawDs.DIMTXT ?? rawDs.dimtxt);
     const rawDimScale = Number(rawDs.DIMSCALE ?? rawDs.dimscale);

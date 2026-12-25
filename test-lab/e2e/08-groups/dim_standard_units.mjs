@@ -1,0 +1,123 @@
+// Suite 08 · 8.G[dim_standard_units] — 2.5 mm ISO defaults for blank mm drawings,
+// Quick setup m/cm choices, unit-switch adaptation vs one-click notice when dims exist,
+// DIMSCALE command, and PDF too-large dimension warning + one-click fix.
+export default {
+  id: 'dim_standard_units',
+  title: '2.5 mm dim defaults, m/cm Quick setup, unit switch notice, DIMSCALE & PDF too-large fix',
+  commands: ['DIMLINEAR', 'TEXT', 'LEADER', 'DIMSCALE', 'UNITS', 'PLOT'],
+
+  async run(ctx) {
+    const { assert, submitCli, recordStep, getActiveDoc, waitRaf } = ctx;
+
+    await recordStep('Blank mm drawing starts with 2.5 mm dims, 3.5 mm TEXT and 0 PDF warnings at 1:1', 'Quick setup › Blank Metric (mm) › RECTANG + DIMLINEAR + TEXT + LEADER + PLOT', '1280x720 desktop', async () => {
+      const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 720 }, enablePreview: false });
+      try {
+        const setup = page.locator('#quick-setup');
+        await setup.waitFor({ state: 'visible', timeout: 8000 });
+        const unitOpts = await setup.getByTestId('startup-units-select').locator('option').evaluateAll((els) => els.map((e) => e.value));
+        assert(unitOpts.includes('m') && unitOpts.includes('cm'), `Quick setup must offer m and cm, got ${unitOpts.join(',')}`);
+
+        await setup.getByTestId('welcome-template-blank-mm').click();
+        await setup.locator('.btn-primary').click();
+        await setup.waitFor({ state: 'detached', timeout: 5000 });
+
+        let doc = await getActiveDoc(page);
+        assert(doc.dimStyle.textHeight === 2.5 && doc.dimStyle.arrowSize === 2.5, `Expected 2.5 mm dim defaults, got ${JSON.stringify(doc.dimStyle)}`);
+        assert(doc.settings.textHeight === 3.5, `Expected 3.5 mm default text height, got ${doc.settings.textHeight}`);
+
+        for (const inp of ['RECTANG', '0,0', '90,60']) await submitCli(page, inp);
+        for (const inp of ['DIMLINEAR', '0,0', '90,0', '45,-12']) await submitCli(page, inp);
+        for (const inp of ['TEXT', '10,30', 'PLATE']) await submitCli(page, inp);
+        await submitCli(page, 'PLOT');
+        await page.locator('.modal-card').waitFor({ state: 'visible', timeout: 5000 });
+        const scaleBox = page.getByRole('textbox', { name: /Plot Scale/ });
+        await scaleBox.fill('1:1');
+        await waitRaf(page);
+        assert(await page.getByTestId('plot-dim-legibility').count() === 0, '2.5 mm dims should pass 1:1 PDF legibility without warning');
+        await page.keyboard.press('Escape');
+        await page.locator('.modal-card').waitFor({ state: 'hidden', timeout: 5000 });
+
+        // Unit switch on drawing with existing dimensions keeps dimStyle unchanged and shows one-click banner
+        await submitCli(page, 'UNITS');
+        await page.locator('.modal-card').waitFor({ state: 'visible', timeout: 5000 });
+        await page.getByTestId('settings-units-select').selectOption('m');
+        await page.locator('.modal-card .btn-primary').click();
+        await page.locator('.modal-card').waitFor({ state: 'hidden', timeout: 5000 });
+
+        doc = await getActiveDoc(page);
+        assert(doc.settings.units === 'm', `Expected units=m, got ${doc.settings.units}`);
+        assert(doc.dimStyle.textHeight === 2.5, `Existing dimStyle must stay unchanged without click, got ${doc.dimStyle.textHeight}`);
+
+        const adaptBtn = page.getByTestId('file-notice-adapt-unit-sizes');
+        await adaptBtn.waitFor({ state: 'visible', timeout: 4000 });
+        await adaptBtn.click();
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert(doc.dimStyle.name === 'ISO-M' && doc.dimStyle.textHeight === 0.25, `Expected ISO-M 0.25 after one-click adapt, got ${JSON.stringify(doc.dimStyle)}`);
+
+        // Undo restores previous style
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert(doc.dimStyle.textHeight === 2.5, `Undo did not restore previous dimStyle, got ${doc.dimStyle.textHeight}`);
+
+        assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Unexpected browser errors');
+        return 'Blank mm used 2.5/3.5 mm, passed 1:1 PDF, preserved dims on mm->m until one-click adapt, and Undo restored';
+      } finally {
+        await context.close();
+      }
+    });
+
+    await recordStep('Quick setup in meters, DIMSCALE CLI, and PDF too-large warning + one-click fix', 'Quick setup › m › DIMSCALE › PLOT 1:10 too-large fix', '1280x720 desktop', async () => {
+      const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 720 }, enablePreview: false });
+      try {
+        const setup = page.locator('#quick-setup');
+        await setup.waitFor({ state: 'visible', timeout: 8000 });
+        await setup.getByTestId('startup-units-select').selectOption('m');
+        await setup.locator('.btn-primary').click();
+        await setup.waitFor({ state: 'detached', timeout: 5000 });
+
+        let doc = await getActiveDoc(page);
+        assert(doc.settings.units === 'm', `Expected meter drawing, got ${doc.settings.units}`);
+        assert(doc.dimStyle.name === 'ISO-M' && doc.dimStyle.textHeight === 0.25, `Expected ISO-M 0.25, got ${JSON.stringify(doc.dimStyle)}`);
+        assert(doc.settings.textHeight === 0.35, `Expected 0.35 m textHeight, got ${doc.settings.textHeight}`);
+
+        // DIMSCALE command on CLI
+        await submitCli(page, 'DIMSCALE');
+        await submitCli(page, '2');
+        doc = await getActiveDoc(page);
+        assert(doc.dimStyle.scale === 2, `DIMSCALE 2 did not apply, got ${doc.dimStyle.scale}`);
+        await submitCli(page, 'DIMSCALE');
+        await submitCli(page, '1');
+        doc = await getActiveDoc(page);
+        assert(doc.dimStyle.scale === 1, `DIMSCALE 1 did not apply, got ${doc.dimStyle.scale}`);
+
+        // Draw 20 x 15 m site plan + dimension, check PDF at 1:100 (clean) and 1:20 (tooLarge -> 1-click fix)
+        for (const inp of ['RECTANG', '0,0', '20,15']) await submitCli(page, inp);
+        for (const inp of ['DIMLINEAR', '0,0', '20,0', '10,-2']) await submitCli(page, inp);
+
+        await submitCli(page, 'PLOT');
+        await page.locator('.modal-card').waitFor({ state: 'visible', timeout: 5000 });
+        const scaleBox = page.getByRole('textbox', { name: /Plot Scale/ });
+        await scaleBox.fill('1:100');
+        await waitRaf(page);
+        assert(await page.getByTestId('plot-dim-legibility').count() === 0, 'Meter site plan should pass 1:100 without warning');
+
+        await scaleBox.fill('1:20');
+        const warn = page.getByTestId('plot-dim-legibility');
+        await warn.waitFor({ state: 'visible', timeout: 4000 });
+        assert((await warn.getAttribute('data-dim-status')) === 'tooLarge', 'Expected tooLarge status at 1:20 for 0.25 m text');
+        await page.getByTestId('plot-dim-fix-btn').click();
+        await page.getByTestId('plot-dim-fixed').waitFor({ state: 'visible', timeout: 4000 });
+        assert(await page.getByTestId('plot-dim-legibility').count() === 0, 'Too-large warning must clear after one-click fix');
+        await page.keyboard.press('Escape');
+        await page.locator('.modal-card').waitFor({ state: 'hidden', timeout: 5000 });
+
+        assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Unexpected browser errors');
+        return 'Meter Quick setup, DIMSCALE CLI, 1:100 pass, and 1:20 too-large one-click fix verified';
+      } finally {
+        await context.close();
+      }
+    });
+  },
+};

@@ -10357,5 +10357,19 @@
   "option:OFFSET::Source layer": "Bronlaag",
   "option:OFFSET::Current layer": "Huidige laag",
   "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET: Laag \"{layer}\" staat uit of is bevroren — de nieuwe offsetkopie is pas zichtbaar wanneer je die laag aanzet of ontdooit.",
-  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Voer Source (Bronlaag) of Current (Huidige laag) in voor de offsetlaag."
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Voer Source (Bronlaag) of Current (Huidige laag) in voor de offsetlaag.",
+  "cmdLabel::Dimension Scale": "Maatschaal",
+  "cmdDesc::Set overall scale factor for dimensions (DIMSCALE)": "Algemene schaalfactor voor maatvoeringen instellen (DIMSCALE)",
+  "prompt.dimscale.enterOverall": "Voer de algemene schaalfactor voor maatvoeringen in (huidig {v0}):",
+  "cmd.history::DIMSCALE: Kept {scale}.": "DIMSCALE: {scale} behouden.",
+  "cmd.history::DIMSCALE: Type a positive scale factor such as 1, 0.5 or 50, or pick one of the options.": "DIMSCALE: Typ een positieve schaalfactor zoals 1, 0,5 of 50, of kies een van de opties.",
+  "cmd.history::DIMSCALE: The largest scale is 1000000 — type a smaller one.": "DIMSCALE: De grootste schaal is 1000000 — typ een kleinere waarde.",
+  "cmd.history::DIMSCALE: Dimension scale set to {scale}.": "DIMSCALE: Maatschaal ingesteld op {scale}.",
+  "Dimension text prints larger than {max} mm on paper. The fix sets the overall dimension scale so text prints about {target} mm high.": "Maattekst wordt groter dan {max} mm op papier afgedrukt. De oplossing stelt de algemene maatschaal in zodat tekst ongeveer {target} mm hoog wordt afgedrukt.",
+  "Dimensions print too large at {scale}: text {text} mm, arrows {arrow} mm (maximum {max} mm).": "Maatvoeringen worden te groot afgedrukt op {scale}: tekst {text} mm, pijlen {arrow} mm (maximum {max} mm).",
+  "Empty drawing: dimension style, text height, grid and default lengths will match the new unit.": "Lege tekening: maatstijl, teksthoogte, raster en standaardlengtes worden aangepast aan de nieuwe eenheid.",
+  "Match dimension style, text and grid to": "Maatstijl, tekst en raster aanpassen aan",
+  "Units set to {units}. Existing dimensions were kept unchanged.": "Eenheden ingesteld op {units}. Bestaande maatvoeringen zijn ongewijzigd gebleven.",
+  "Match sizes to {units}": "Groottes aanpassen aan {units}",
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Maatstijl, teksthoogte en raster aangepast aan {units}."
 }

@@ -1,10 +1,10 @@
 import {
   CadDocument,
   createBlankDocument,
-  createDefaultDimStyle,
   createDefaultLayers,
   createDefaultLayouts,
-  createDefaultSettings,
+  createLegacyImportDimStyle,
+  createLegacyImportSettings,
   CUSTOM_PROPERTY_MAX_COUNT,
   CUSTOM_PROPERTY_MAX_KEY_LEN,
   CUSTOM_PROPERTY_MAX_VALUE_LEN,
@@ -1358,6 +1358,12 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
     return changed ? next : blocks;
   };
 
+  const rawUnits =
+    rawSettings.units === 'in' || rawSettings.units === 'ft' || rawSettings.units === 'cm' || rawSettings.units === 'm'
+      ? rawSettings.units
+      : 'mm';
+  const legacyDim = createLegacyImportDimStyle(rawUnits);
+  const legacySettings = createLegacyImportSettings(rawUnits);
   const doc = withLayerTableSpelling(upgradeLegacyAttributeKeys({
     ...blank,
     ...(src as Partial<CadDocument>),
@@ -1366,8 +1372,8 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
     currentLayer: typeof src.currentLayer === 'string' && src.currentLayer.trim() ? src.currentLayer : blank.currentLayer,
     layers: Array.isArray(src.layers) && src.layers.length > 0 ? (src.layers as CadDocument['layers']) : createDefaultLayers(),
     blocks: isPlainObject(src.blocks) ? (src.blocks as CadDocument['blocks']) : {},
-    dimStyle: { ...createDefaultDimStyle(), ...(rawDimStyle as Partial<CadDocument['dimStyle']>) },
-    dimStyles: Array.isArray(src.dimStyles) && src.dimStyles.length > 0 ? (src.dimStyles as CadDocument['dimStyles']) : blank.dimStyles,
+    dimStyle: { ...legacyDim, ...(rawDimStyle as Partial<CadDocument['dimStyle']>) },
+    dimStyles: Array.isArray(src.dimStyles) && src.dimStyles.length > 0 ? (src.dimStyles as CadDocument['dimStyles']) : [legacyDim],
     textStyles: Array.isArray(src.textStyles) && src.textStyles.length > 0 ? (src.textStyles as CadDocument['textStyles']) : blank.textStyles,
     currentTextStyle: typeof src.currentTextStyle === 'string' ? src.currentTextStyle : blank.currentTextStyle,
     layerStates: Array.isArray(src.layerStates) ? (src.layerStates as CadDocument['layerStates']) : [],
@@ -1383,10 +1389,10 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
     customAliases: isPlainObject(src.customAliases) ? (src.customAliases as CadDocument['customAliases']) : {},
     tiledVports: (src.tiledVports as CadDocument['tiledVports']) ?? 'single',
     settings: {
-      ...createDefaultSettings(),
+      ...legacySettings,
       ...(rawSettings as Partial<CadDocument['settings']>),
       osnapModes: {
-        ...createDefaultSettings().osnapModes,
+        ...legacySettings.osnapModes,
         ...(rawOsnapModes as Partial<CadDocument['settings']['osnapModes']>),
       },
     },

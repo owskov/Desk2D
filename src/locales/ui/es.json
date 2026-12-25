@@ -10357,5 +10357,19 @@
   "option:OFFSET::Source layer": "Capa de origen",
   "option:OFFSET::Current layer": "Capa actual",
   "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET: La capa \"{layer}\" está desactivada o inutilizada — la nueva copia desfasada no será visible hasta que usted active o reutilice esa capa.",
-  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Escriba Source (Capa de origen) o Current (Capa actual) para la capa de desfase."
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Escriba Source (Capa de origen) o Current (Capa actual) para la capa de desfase.",
+  "cmdLabel::Dimension Scale": "Escala de cota",
+  "cmdDesc::Set overall scale factor for dimensions (DIMSCALE)": "Establecer el factor de escala general para cotas (DIMSCALE)",
+  "prompt.dimscale.enterOverall": "Introduzca el factor de escala general de cotas (actual {v0}):",
+  "cmd.history::DIMSCALE: Kept {scale}.": "DIMSCALE: Se mantuvo {scale}.",
+  "cmd.history::DIMSCALE: Type a positive scale factor such as 1, 0.5 or 50, or pick one of the options.": "DIMSCALE: Escriba un factor de escala positivo como 1, 0,5 o 50, o elija una de las opciones.",
+  "cmd.history::DIMSCALE: The largest scale is 1000000 — type a smaller one.": "DIMSCALE: La escala máxima es 1000000 — escriba una menor.",
+  "cmd.history::DIMSCALE: Dimension scale set to {scale}.": "DIMSCALE: Escala de cota establecida en {scale}.",
+  "Dimension text prints larger than {max} mm on paper. The fix sets the overall dimension scale so text prints about {target} mm high.": "El texto de cota se imprime con una altura superior a {max} mm en el papel. La corrección ajusta la escala general de cotas para que el texto se imprima a unos {target} mm.",
+  "Dimensions print too large at {scale}: text {text} mm, arrows {arrow} mm (maximum {max} mm).": "Las cotas se imprimen demasiado grandes a {scale}: texto {text} mm, flechas {arrow} mm (máximo {max} mm).",
+  "Empty drawing: dimension style, text height, grid and default lengths will match the new unit.": "Dibujo vacío: el estilo de cota, la altura del texto, la rejilla y las longitudes predeterminadas se adaptarán a la nueva unidad.",
+  "Match dimension style, text and grid to": "Adaptar estilo de cota, texto y rejilla a",
+  "Units set to {units}. Existing dimensions were kept unchanged.": "Unidades establecidas en {units}. Las cotas existentes se mantuvieron sin cambios.",
+  "Match sizes to {units}": "Adaptar tamaños a {units}",
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Estilo de cota, altura de texto y rejilla adaptados a {units}."
 }

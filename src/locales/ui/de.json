@@ -10357,5 +10357,19 @@
   "option:OFFSET::Source layer": "Quelllayer",
   "option:OFFSET::Current layer": "Aktueller Layer",
   "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET: Der Layer \"{layer}\" ist ausgeschaltet oder gefroren — die neue Versatzkopie ist erst sichtbar, wenn Sie diesen Layer einschalten oder auftauen.",
-  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Geben Sie Source (Quelllayer) oder Current (Aktueller Layer) für den Versatzlayer ein."
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Geben Sie Source (Quelllayer) oder Current (Aktueller Layer) für den Versatzlayer ein.",
+  "cmdLabel::Dimension Scale": "Bemaßungsfaktor",
+  "cmdDesc::Set overall scale factor for dimensions (DIMSCALE)": "Gesamt-Skalierfaktor für Bemaßungen festlegen (DIMSCALE)",
+  "prompt.dimscale.enterOverall": "Geben Sie den Gesamt-Skalierfaktor für Bemaßungen ein (aktuell {v0}):",
+  "cmd.history::DIMSCALE: Kept {scale}.": "DIMSCALE: {scale} beibehalten.",
+  "cmd.history::DIMSCALE: Type a positive scale factor such as 1, 0.5 or 50, or pick one of the options.": "DIMSCALE: Geben Sie einen positiven Skalierfaktor wie 1, 0,5 oder 50 ein oder wählen Sie eine der Optionen.",
+  "cmd.history::DIMSCALE: The largest scale is 1000000 — type a smaller one.": "DIMSCALE: Der größte Skalierfaktor ist 1000000 — geben Sie einen kleineren Wert ein.",
+  "cmd.history::DIMSCALE: Dimension scale set to {scale}.": "DIMSCALE: Bemaßungsfaktor auf {scale} gesetzt.",
+  "Dimension text prints larger than {max} mm on paper. The fix sets the overall dimension scale so text prints about {target} mm high.": "Bemaßungstext wird auf dem Papier größer als {max} mm gedruckt. Die Korrektur setzt den Gesamt-Bemaßungsfaktor so, dass der Text etwa {target} mm hoch gedruckt wird.",
+  "Dimensions print too large at {scale}: text {text} mm, arrows {arrow} mm (maximum {max} mm).": "Bemaßungen werden im Maßstab {scale} zu groß gedruckt: Text {text} mm, Pfeile {arrow} mm (Maximum {max} mm).",
+  "Empty drawing: dimension style, text height, grid and default lengths will match the new unit.": "Leere Zeichnung: Bemaßungsstil, Texthöhe, Raster und Standardlängen werden an die neue Einheit angepasst.",
+  "Match dimension style, text and grid to": "Bemaßungsstil, Text und Raster anpassen an",
+  "Units set to {units}. Existing dimensions were kept unchanged.": "Einheit auf {units} gesetzt. Vorhandene Bemaßungen blieben unverändert.",
+  "Match sizes to {units}": "Größen an {units} anpassen",
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Bemaßungsstil, Texthöhe und Raster an {units} angepasst."
 }

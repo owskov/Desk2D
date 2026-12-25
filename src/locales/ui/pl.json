@@ -10357,5 +10357,19 @@
   "option:OFFSET::Source layer": "Warstwa źródłowa",
   "option:OFFSET::Current layer": "Bieżąca warstwa",
   "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET: Warstwa „{layer}” jest wyłączona lub zamrożona — nowa odsunięta kopia nie będzie widoczna, dopóki nie włączysz lub nie odmrozisz tej warstwy.",
-  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Wpisz Source (Warstwa źródłowa) lub Current (Bieżąca warstwa) dla warstwy odsunięcia."
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Wpisz Source (Warstwa źródłowa) lub Current (Bieżąca warstwa) dla warstwy odsunięcia.",
+  "cmdLabel::Dimension Scale": "Skala wymiarów",
+  "cmdDesc::Set overall scale factor for dimensions (DIMSCALE)": "Ustaw ogólny współczynnik skali wymiarów (DIMSCALE)",
+  "prompt.dimscale.enterOverall": "Wpisz ogólny współczynnik skali wymiarów (bieżący {v0}):",
+  "cmd.history::DIMSCALE: Kept {scale}.": "DIMSCALE: Zachowano {scale}.",
+  "cmd.history::DIMSCALE: Type a positive scale factor such as 1, 0.5 or 50, or pick one of the options.": "DIMSCALE: Wpisz dodatni współczynnik skali, np. 1, 0,5 lub 50, albo wybierz jedną z opcji.",
+  "cmd.history::DIMSCALE: The largest scale is 1000000 — type a smaller one.": "DIMSCALE: Maksymalna skala to 1000000 — wpisz mniejszą wartość.",
+  "cmd.history::DIMSCALE: Dimension scale set to {scale}.": "DIMSCALE: Ustawiono skalę wymiarów na {scale}.",
+  "Dimension text prints larger than {max} mm on paper. The fix sets the overall dimension scale so text prints about {target} mm high.": "Tekst wymiarowy drukuje się większy niż {max} mm na papierze. Poprawka ustawia ogólną skalę wymiarów tak, aby tekst miał około {target} mm wysokości.",
+  "Dimensions print too large at {scale}: text {text} mm, arrows {arrow} mm (maximum {max} mm).": "Wymiary drukują się zbyt duże w skali {scale}: tekst {text} mm, strzałki {arrow} mm (maksimum {max} mm).",
+  "Empty drawing: dimension style, text height, grid and default lengths will match the new unit.": "Pusty rysunek: styl wymiarowania, wysokość tekstu, siatka i domyślne długości zostaną dopasowane do nowej jednostki.",
+  "Match dimension style, text and grid to": "Dopasuj styl wymiarów, tekst i siatkę do",
+  "Units set to {units}. Existing dimensions were kept unchanged.": "Jednostki ustawiono na {units}. Istniejące wymiary pozostały bez zmian.",
+  "Match sizes to {units}": "Dopasuj rozmiary do {units}",
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Dopasowano styl wymiarów, wysokość tekstu i siatkę do {units}."
 }

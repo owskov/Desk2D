@@ -94,13 +94,17 @@ import {
   nothingToPrintText,
   openLayersLabel,
   sheetPrintsNothing,
+  createDefaultSettings,
+  defaultTextHeightForUnits,
+  hasExistingDimensions,
+  isDrawingEmpty,
 } from '@core/index';
 import { autoLayoutNameForPaper, clearDemoTitleFields, defaultPublishLayouts, paperLayoutsForPublishing, resolveSheetTitle, viewportScalesSummary } from '@core/paperSheet';
 import { isUserSheetTitle } from '@core/titleBlockFile';
 import { findOwnTitleBlock, titleBlockIsDefault } from '@core/titleBlockDetect';
 import { pickPlotChoiceFields, type PlotMemoryHandle } from '@core/plotChoices';
 import { OwnTitleBlockHint } from './OwnTitleBlockHint';
-import { applyLegibleDimScale, checkDimLegibility, MIN_PRINTED_DIM_TEXT_MM, parsePlotScaleText, TARGET_PRINTED_DIM_TEXT_MM } from '@core/dimLegibility';
+import { applyLegibleDimScale, checkDimLegibility, MAX_PRINTED_DIM_TEXT_MM, MIN_PRINTED_DIM_TEXT_MM, parsePlotScaleText, TARGET_PRINTED_DIM_TEXT_MM } from '@core/dimLegibility';
 import type { AssociativeArrayMeta } from '@core/index';
 import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, UndoControlMode } from '@scripting/index';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
@@ -315,7 +319,7 @@ interface DialogsProps {
   ) => Promise<FileAssociationStatusResponse | null>;
   onOpenWindowsDefaultApps: (keptExts?: readonly string[], pendingExts?: readonly string[]) => void;
   onUpdateSuppressDefaultAppPrompt: (suppressed: boolean) => void;
-  onUpdateSettings: (patch: Partial<DrawingSettings>) => void;
+  onUpdateSettings: (patch: Partial<DrawingSettings>, opts?: { adaptSizes?: boolean }) => void;
   onUpdateDimStyle: (patch: Partial<DimStyle>) => void;
   onOpenDimStyles?: () => void;
   onUxOverlayChange?: (overlay: UxCanvasOverlay | null) => void;
@@ -752,6 +756,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             focusUnits={props.dialogTab === 'drawingUnits'}
             settings={doc.settings}
             dimStyle={doc.dimStyle}
+            isEmptyDrawing={isDrawingEmpty(doc)}
+            hasExistingDims={hasExistingDimensions(doc)}
             defaultDrawingFormat={props.defaultDrawingFormat}
             showPreviewFeatures={props.showPreviewFeatures}
             hiddenRibbonTabs={props.hiddenRibbonTabs}
@@ -1361,20 +1367,35 @@ const PlotModal: React.FC<{
             <div
               className="plot-precheck-chip plot-dim-legibility span-2 has-issues"
               data-testid="plot-dim-legibility"
+              data-dim-status={dimCheck.status}
               role="alert"
-              title={trFmt('ISO 3098-1: the smallest lettering height is {min} mm. The fix sets the overall dimension scale so text prints about {target} mm high.', {
-                min: fmtMm(MIN_PRINTED_DIM_TEXT_MM),
-                target: fmtMm(TARGET_PRINTED_DIM_TEXT_MM),
-              })}
+              title={
+                dimCheck.status === 'tooLarge'
+                  ? trFmt('Dimension text prints larger than {max} mm on paper. The fix sets the overall dimension scale so text prints about {target} mm high.', {
+                      max: fmtMm(MAX_PRINTED_DIM_TEXT_MM),
+                      target: fmtMm(TARGET_PRINTED_DIM_TEXT_MM),
+                    })
+                  : trFmt('ISO 3098-1: the smallest lettering height is {min} mm. The fix sets the overall dimension scale so text prints about {target} mm high.', {
+                      min: fmtMm(MIN_PRINTED_DIM_TEXT_MM),
+                      target: fmtMm(TARGET_PRINTED_DIM_TEXT_MM),
+                    })
+              }
             >
               <span>
                 {'⚠ ' +
-                  trFmt('Dimensions print too small at {scale}: text {text} mm, arrows {arrow} mm (minimum {min} mm).', {
-                    scale: `${dimCheck.estimated ? '≈' : ''}1:${Number(dimCheck.scale.toFixed(dimCheck.estimated ? 0 : 2))}`,
-                    text: fmtMm(dimCheck.textMm),
-                    arrow: fmtMm(dimCheck.arrowMm),
-                    min: fmtMm(MIN_PRINTED_DIM_TEXT_MM),
-                  })}
+                  (dimCheck.status === 'tooLarge'
+                    ? trFmt('Dimensions print too large at {scale}: text {text} mm, arrows {arrow} mm (maximum {max} mm).', {
+                        scale: `${dimCheck.estimated ? '≈' : ''}1:${Number(dimCheck.scale.toFixed(dimCheck.estimated ? 0 : 2))}`,
+                        text: fmtMm(dimCheck.textMm),
+                        arrow: fmtMm(dimCheck.arrowMm),
+                        max: fmtMm(MAX_PRINTED_DIM_TEXT_MM),
+                      })
+                    : trFmt('Dimensions print too small at {scale}: text {text} mm, arrows {arrow} mm (minimum {min} mm).', {
+                        scale: `${dimCheck.estimated ? '≈' : ''}1:${Number(dimCheck.scale.toFixed(dimCheck.estimated ? 0 : 2))}`,
+                        text: fmtMm(dimCheck.textMm),
+                        arrow: fmtMm(dimCheck.arrowMm),
+                        min: fmtMm(MIN_PRINTED_DIM_TEXT_MM),
+                      }))}
                 {onFixDimScale && dimCheck.fixFactor !== null && overlapsAfterFix > overlapsNow && (
                   <span className="plot-dim-overlap-note" data-testid="plot-dim-overlap-note">
                     {' ' + trFmt('Overlapping dimension texts after the fix: {count}. The Pre-Export Check can space them out afterwards.', { count: overlapsAfterFix })}
@@ -2992,11 +3013,15 @@ const UnitsModal: React.FC<{
   ) => Promise<FileAssociationStatusResponse | null>;
   onOpenWindowsDefaultApps: (keptExts?: readonly string[], pendingExts?: readonly string[]) => void;
   onSaveSuppressDefaultAppPrompt: (suppressed: boolean) => void;
-  onSaveSettings: (p: Partial<DrawingSettings>) => void;
+  onSaveSettings: (p: Partial<DrawingSettings>, opts?: { adaptSizes?: boolean }) => void;
   onOpenDimStyles?: () => void;
+  isEmptyDrawing?: boolean;
+  hasExistingDims?: boolean;
 }> = ({
   settings,
   dimStyle,
+  isEmptyDrawing = false,
+  hasExistingDims = false,
   defaultDrawingFormat, startup, onSaveStartup, focusUnits,
   showPreviewFeatures,
   hiddenRibbonTabs,
@@ -3033,6 +3058,7 @@ const UnitsModal: React.FC<{
   const { tr: __tr, lang } = useUiI18n();
   const da = lang === 'da';
   const [s, setS] = useState<DrawingSettings>({ ...settings });
+  const [adaptUnitSizes, setAdaptUnitSizes] = useState(false);
   const [startupDraft, setStartupDraft] = useState(startup);
   const unitsRef = useRef<HTMLSelectElement>(null);
   useEffect(() => {
@@ -3180,7 +3206,7 @@ const UnitsModal: React.FC<{
       onSaveSuppressDefaultAppPrompt(suppressPrompt);
     }
     if (startupDraft && startupDraft !== startup) onSaveStartup?.(startupDraft);
-    onSaveSettings(safeS);
+    onSaveSettings(safeS, adaptUnitSizes ? { adaptSizes: true } : undefined);
   };
 
   return (
@@ -3700,7 +3726,28 @@ const UnitsModal: React.FC<{
         <div className="span-2 prop-section-title" style={{ marginTop: 6 }}>{__tr("Drawing Units & Drafting Aids")}</div>
         <label>
           {__tr("Units")}
-          <select data-autofocus={focusUnits ? 'true' : undefined} ref={unitsRef} value={s.units} onChange={(e) => setS({ ...s, units: e.target.value as CadUnit })}>
+          <select
+            data-autofocus={focusUnits ? 'true' : undefined}
+            data-testid="settings-units-select"
+            ref={unitsRef}
+            value={s.units}
+            onChange={(e) => {
+              const nextUnit = e.target.value as CadUnit;
+              if (isEmptyDrawing && nextUnit !== s.units) {
+                const defs = createDefaultSettings(nextUnit);
+                setS({
+                  ...s,
+                  units: nextUnit,
+                  precision: defs.precision,
+                  gridSpacing: defs.gridSpacing,
+                  snapSpacing: defs.snapSpacing,
+                });
+              } else {
+                setS({ ...s, units: nextUnit });
+              }
+              setAdaptUnitSizes(false);
+            }}
+          >
             <option value="mm">{__tr("Millimeters (mm)")}</option>
             <option value="cm">{__tr("Centimeters (cm)")}</option>
             <option value="m">{__tr("Meters (m)")}</option>
@@ -3711,16 +3758,10 @@ const UnitsModal: React.FC<{
         <label>{__tr("Display Precision (decimals)")}<NumberInput min={0} max={6} value={s.precision} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, precision: Number.isFinite(v) ? Math.max(0, Math.min(6, Math.round(v))) : 2 }); }} /></label>
         {s.units !== settings.units && (() => {
           const unitToMm: Record<CadUnit, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
-          const typicalGrid: Record<CadUnit, { grid: number; snap: number }> = {
-            mm: { grid: 10, snap: 5 },
-            cm: { grid: 1, snap: 0.5 },
-            m: { grid: 0.1, snap: 0.05 },
-            in: { grid: 1, snap: 0.25 },
-            ft: { grid: 1, snap: 0.25 },
-          };
+          const unitDefs = createDefaultSettings(s.units);
+          const typical = { grid: unitDefs.gridSpacing, snap: unitDefs.snapSpacing };
           const factor = unitToMm[settings.units] / unitToMm[s.units];
           const factorText = Number(factor.toPrecision(6)).toString();
-          const typical = typicalGrid[s.units];
           const matchesTypical = s.gridSpacing === typical.grid && s.snapSpacing === typical.snap;
           return (
             <div
@@ -3740,21 +3781,45 @@ const UnitsModal: React.FC<{
               }}
             >
               <div>
-                <strong>{settings.units} → {s.units}</strong> · {__tr("Changing units does not scale geometry.")}
+                <strong>{settings.units} → {s.units}</strong> ·{' '}
+                {isEmptyDrawing
+                  ? __tr("Empty drawing: dimension style, text height, grid and default lengths will match the new unit.")
+                  : __tr("Changing units does not scale geometry.")}
               </div>
-              <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>
-                {__tr("Existing coordinates and grid numbers keep their values. Use SCALE to resize geometry")} (×{factorText}).
-              </div>
-              {!matchesTypical && (
-                <div>
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    style={{ padding: '3px 8px', fontSize: 11 }}
-                    onClick={() => setS({ ...s, gridSpacing: typical.grid, snapSpacing: typical.snap })}
-                  >
-                    {__tr("Set typical grid")} ({typical.grid} / {typical.snap} {s.units})
-                  </button>
+              {!isEmptyDrawing && (
+                <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>
+                  {__tr("Existing coordinates and grid numbers keep their values. Use SCALE to resize geometry")} (×{factorText}).
+                </div>
+              )}
+              {!isEmptyDrawing && (
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                  {hasExistingDims && (
+                    <label className="check-inline" style={{ margin: 0, fontSize: 11 }}>
+                      <input
+                        type="checkbox"
+                        data-testid="settings-adapt-unit-sizes"
+                        checked={adaptUnitSizes}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setAdaptUnitSizes(checked);
+                          if (checked) {
+                            setS({ ...s, gridSpacing: typical.grid, snapSpacing: typical.snap, precision: unitDefs.precision });
+                          }
+                        }}
+                      />
+                      <span>{__tr("Match dimension style, text and grid to")} {s.units}</span>
+                    </label>
+                  )}
+                  {!matchesTypical && !adaptUnitSizes && (
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      style={{ padding: '3px 8px', fontSize: 11 }}
+                      onClick={() => setS({ ...s, gridSpacing: typical.grid, snapSpacing: typical.snap })}
+                    >
+                      {__tr("Set typical grid")} ({typical.grid} / {typical.snap} {s.units})
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -3899,7 +3964,7 @@ const MTextModal: React.FC<{
           : units === 'cm'
             ? 'CENTIMETERS'
             : 'MILLIMETERS';
-  const initH = defaultHeight > 0 ? defaultHeight : units === 'in' ? 0.125 : 12;
+  const initH = defaultHeight > 0 ? defaultHeight : defaultTextHeightForUnits(units);
   const [text, setText] = useState(initialDraft?.text ?? stashed.text ?? `NOTE:\nALL DIMENSIONS IN ${unitWord}`);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [px, setPx] = useState(initialDraft?.px ?? stashed.px ?? Number(defaultPos.x.toFixed(3)));
@@ -4860,7 +4925,7 @@ const TableModal: React.FC<{
   const [cols, setCols] = useState(draft.cols ?? 3);
   const px = Number(defaultPos.x.toFixed(3));
   const py = Number(defaultPos.y.toFixed(3));
-  const initTh = defaultHeight > 0 ? Number((defaultHeight * 0.8).toFixed(4)) : 8;
+  const initTh = defaultHeight > 0 ? Number((defaultHeight * 0.8).toFixed(4)) : Number((defaultTextHeightForUnits(doc.settings.units) * 0.8).toFixed(4));
   const [th, setTh] = useState(draft.th ?? initTh);
   const [cells, setCells] = useState<string[][]>(draft.cells ?? [
     // tekstfejl-samlekort-2 item 12: the default headers in the UI language (Danish keeps POS., BESKRIVELSE, ANTAL).

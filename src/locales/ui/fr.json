@@ -10357,5 +10357,19 @@
   "option:OFFSET::Source layer": "Calque source",
   "option:OFFSET::Current layer": "Calque courant",
   "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET : Le calque « {layer} » est désactivé ou gelé — la nouvelle copie décalée ne sera pas visible tant que vous n'aurez pas activé ou libéré ce calque.",
-  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET : Saisissez Source (Calque source) ou Current (Calque courant) pour le calque de décalage."
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET : Saisissez Source (Calque source) ou Current (Calque courant) pour le calque de décalage.",
+  "cmdLabel::Dimension Scale": "Échelle de cote",
+  "cmdDesc::Set overall scale factor for dimensions (DIMSCALE)": "Définir le facteur d’échelle global des cotes (DIMSCALE)",
+  "prompt.dimscale.enterOverall": "Saisissez le facteur d’échelle global des cotes (actuel {v0}) :",
+  "cmd.history::DIMSCALE: Kept {scale}.": "DIMSCALE : {scale} conservé.",
+  "cmd.history::DIMSCALE: Type a positive scale factor such as 1, 0.5 or 50, or pick one of the options.": "DIMSCALE : Saisissez un facteur d’échelle positif tel que 1, 0,5 ou 50, ou choisissez l’une des options.",
+  "cmd.history::DIMSCALE: The largest scale is 1000000 — type a smaller one.": "DIMSCALE : Le facteur maximal est 1000000 — saisissez une valeur plus petite.",
+  "cmd.history::DIMSCALE: Dimension scale set to {scale}.": "DIMSCALE : Échelle de cote définie sur {scale}.",
+  "Dimension text prints larger than {max} mm on paper. The fix sets the overall dimension scale so text prints about {target} mm high.": "Le texte de cote s’imprime à plus de {max} mm sur le papier. Le correctif règle l’échelle globale des cotes pour imprimer le texte à environ {target} mm.",
+  "Dimensions print too large at {scale}: text {text} mm, arrows {arrow} mm (maximum {max} mm).": "Les cotes s’impriment trop grandes à {scale} : texte {text} mm, flèches {arrow} mm (maximum {max} mm).",
+  "Empty drawing: dimension style, text height, grid and default lengths will match the new unit.": "Dessin vide : le style de cote, la hauteur de texte, la grille et les longueurs par défaut s’adapteront à la nouvelle unité.",
+  "Match dimension style, text and grid to": "Adapter le style de cote, le texte et la grille à",
+  "Units set to {units}. Existing dimensions were kept unchanged.": "Unités définies sur {units}. Les cotes existantes n’ont pas été modifiées.",
+  "Match sizes to {units}": "Adapter les tailles à {units}",
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS : Style de cote, hauteur de texte et grille adaptés à {units}."
 }

@@ -5,6 +5,7 @@ import {
   createBlankDocument,
   type DimStyle,
   type Layer,
+  METRIC_DIM_STYLE_DEFAULTS,
 } from './types';
 
 export type BlankDrawingTemplateId = 'blank-mm' | 'blank-in' | 'floorplan-empty-mm';
@@ -69,6 +70,7 @@ export function isSampleTemplateId(id: DrawingTemplateId): id is SampleDrawingTe
 export function createEmptyFloorPlanSheetMm(name = 'Drawing1'): CadDocument {
   const doc = createBlankDocument(name, 'mm');
   doc.settings.units = 'mm';
+  doc.settings.annotativeScale = 50;
   doc.settings.mlineWidth = 150;
   doc.settings.textHeight = 180;
   doc.settings.hatchScale = 40;
@@ -86,10 +88,7 @@ export function createEmptyFloorPlanSheetMm(name = 'Drawing1'): CadDocument {
 
   const archDimStyle: DimStyle = {
     name: 'ARCH-TICK',
-    textHeight: 3.2,
-    arrowSize: 2.0,
-    extOffset: 1.2,
-    extExtend: 1.6,
+    ...METRIC_DIM_STYLE_DEFAULTS.floorPlanPaper,
     precision: 0,
     unitSuffix: '',
     scale: 50,
@@ -100,7 +99,9 @@ export function createEmptyFloorPlanSheetMm(name = 'Drawing1'): CadDocument {
   doc.dimStyle = { ...archDimStyle };
   doc.dimStyles = [
     { ...archDimStyle },
-    ...(doc.dimStyles ?? []).filter((style) => style.name !== 'ARCH-TICK'),
+    ...(doc.dimStyles ?? [])
+      .filter((style) => style.name !== 'ARCH-TICK')
+      .map((style) => ({ ...style, scale: 50 })),
   ];
 
   doc.layouts[0].paperSize = 'A3';

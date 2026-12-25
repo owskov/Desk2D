@@ -10416,5 +10416,19 @@
   "option:OFFSET::Source layer": "Kildelag",
   "option:OFFSET::Current layer": "Aktivt lag",
   "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET: Laget \"{layer}\" er slukket eller frosset — den nye forskydningskopi kan ikke ses, før du tænder eller tør laget op.",
-  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Skriv Source (Kildelag) eller Current (Aktivt lag) for forskydningslaget."
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Skriv Source (Kildelag) eller Current (Aktivt lag) for forskydningslaget.",
+  "cmdLabel::Dimension Scale": "Målskala",
+  "cmdDesc::Set overall scale factor for dimensions (DIMSCALE)": "Indstil samlet skalafaktor for mål (DIMSCALE)",
+  "prompt.dimscale.enterOverall": "Indtast samlet målskala (aktuel {v0}):",
+  "cmd.history::DIMSCALE: Kept {scale}.": "DIMSCALE: Beholdte {scale}.",
+  "cmd.history::DIMSCALE: Type a positive scale factor such as 1, 0.5 or 50, or pick one of the options.": "DIMSCALE: Skriv en positiv skalafaktor som 1, 0,5 eller 50, eller vælg en af mulighederne.",
+  "cmd.history::DIMSCALE: The largest scale is 1000000 — type a smaller one.": "DIMSCALE: Den største skala er 1000000 — skriv en mindre.",
+  "cmd.history::DIMSCALE: Dimension scale set to {scale}.": "DIMSCALE: Målskala sat til {scale}.",
+  "Dimension text prints larger than {max} mm on paper. The fix sets the overall dimension scale so text prints about {target} mm high.": "Målteksten bliver større end {max} mm på papiret. Retningen indstiller den samlede målskala, så teksten bliver ca. {target} mm høj på papiret.",
+  "Dimensions print too large at {scale}: text {text} mm, arrows {arrow} mm (maximum {max} mm).": "Målene bliver for store ved {scale}: tekst {text} mm, pile {arrow} mm (maksimum {max} mm).",
+  "Empty drawing: dimension style, text height, grid and default lengths will match the new unit.": "Tom tegning: målstil, teksthøjde, gitter og standardlængder tilpasses den nye enhed.",
+  "Match dimension style, text and grid to": "Tilpas målstil, tekst og gitter til",
+  "Units set to {units}. Existing dimensions were kept unchanged.": "Enhed sat til {units}. Eksisterende mål blev ikke ændret.",
+  "Match sizes to {units}": "Tilpas størrelser til {units}",
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Tilpassede målstil, teksthøjde og gitter til {units}."
 }

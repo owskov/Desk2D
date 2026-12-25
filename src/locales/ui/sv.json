@@ -10357,5 +10357,19 @@
   "option:OFFSET::Source layer": "Källager",
   "option:OFFSET::Current layer": "Aktuellt lager",
   "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET: Lagret \"{layer}\" är avstängt eller fruset — den nya förskjutningskopian syns inte förrän du slår på eller tinar lagret.",
-  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Ange Source (Källager) eller Current (Aktuellt lager) för förskjutningslagret."
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Ange Source (Källager) eller Current (Aktuellt lager) för förskjutningslagret.",
+  "cmdLabel::Dimension Scale": "Måttskala",
+  "cmdDesc::Set overall scale factor for dimensions (DIMSCALE)": "Ange övergripande skalfaktor för mått (DIMSCALE)",
+  "prompt.dimscale.enterOverall": "Ange övergripande måttskala (aktuell {v0}):",
+  "cmd.history::DIMSCALE: Kept {scale}.": "DIMSCALE: Behöll {scale}.",
+  "cmd.history::DIMSCALE: Type a positive scale factor such as 1, 0.5 or 50, or pick one of the options.": "DIMSCALE: Skriv en positiv skalfaktor som 1, 0,5 eller 50, eller välj ett av alternativen.",
+  "cmd.history::DIMSCALE: The largest scale is 1000000 — type a smaller one.": "DIMSCALE: Den största skalan är 1000000 — skriv en mindre.",
+  "cmd.history::DIMSCALE: Dimension scale set to {scale}.": "DIMSCALE: Måttskala satt till {scale}.",
+  "Dimension text prints larger than {max} mm on paper. The fix sets the overall dimension scale so text prints about {target} mm high.": "Måtttexten skrivs ut större än {max} mm på papperet. Åtgärden ställer in den övergripande måttskalan så att texten blir cirka {target} mm hög.",
+  "Dimensions print too large at {scale}: text {text} mm, arrows {arrow} mm (maximum {max} mm).": "Måtten blir för stora i {scale}: text {text} mm, pilar {arrow} mm (maximum {max} mm).",
+  "Empty drawing: dimension style, text height, grid and default lengths will match the new unit.": "Tom ritning: måttstil, texthöjd, rutnät och standardlängder anpassas till den nya enheten.",
+  "Match dimension style, text and grid to": "Anpassa måttstil, text och rutnät till",
+  "Units set to {units}. Existing dimensions were kept unchanged.": "Enhet satt till {units}. Befintliga mått lämnades oförändrade.",
+  "Match sizes to {units}": "Anpassa storlekar till {units}",
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Anpassade måttstil, texthöjd och rutnät till {units}."
 }

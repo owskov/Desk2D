@@ -18,6 +18,7 @@ import {
   allocateUniqueTableHandle,
   CadDocument,
   CadEntity,
+  defaultOffsetDistance,
   dxfTrueColorToHex,
   entityBBox,
   entityDistanceToPoint,
@@ -1468,7 +1469,7 @@ function runLispCommand(args: LispValue[], ctx: RuntimeCtx): LispValue {
         if (firstEnt) {
           // For OFFSET object selection (empty entityIds), bind directly to the exact requested ename (never misses hollow shapes or overlapping geometry!)
           if (ctx.activeCmd.name === 'OFFSET' && (!ctx.activeCmd.entityIds || ctx.activeCmd.entityIds.length === 0)) {
-            const distance = ctx.activeCmd.numbers?.[0] ?? ctx.doc.settings.offsetDist ?? (ctx.doc.settings.units === 'in' ? 0.5 : 10);
+            const distance = ctx.activeCmd.numbers?.[0] ?? ctx.doc.settings.offsetDist ?? defaultOffsetDistance(ctx.doc.settings.units);
             ctx.activeCmd = {
               ...ctx.activeCmd,
               step: 1,

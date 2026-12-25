@@ -51,8 +51,10 @@ import {
 import { bboxCenter, bboxFromRect, bboxSize, DEG2RAD, isBBoxValid, Point2D } from '@geom/index';
 import {
   acquireInstanceWebLock,
+  adaptDrawingSizesToUnit,
   allocateUniqueTableHandle,
   applyAppUpdate,
+  applyUnitChange,
   DESK2D_CHANGELOG_URL_DA,
   DESK2D_CHANGELOG_URL_EN,
   openAllowedUpdateUrl,
@@ -6305,6 +6307,7 @@ export const App: React.FC = () => {
   );
 
   const [fileNotice, setFileNotice] = useState<string | null>(null);
+  const unitStyleNoticeRef = useRef<{ notice: string; tabId: string; units: CadUnit } | null>(null);
   useEffect(() => {
     if (!editNotice) return;
     setFileNotice(editNotice);
@@ -11170,16 +11173,28 @@ export const App: React.FC = () => {
 
   // Settings & Layer updaters
   const updateSettings = useCallback(
-    (patch: Partial<DrawingSettings>) => {
+    (patch: Partial<DrawingSettings>, opts?: { adaptSizes?: boolean }) => {
+      let promptUnits: CadUnit | null = null;
+      const changedUnit = patch.units !== undefined && patch.units !== doc.settings.units;
       commitDocChange((d) => {
-        // Units CHANGED by the user (Options / Units dialog): import-time unit provenance no longer applies.
-        if (patch.units === undefined || patch.units === d.settings.units) return { ...d, settings: { ...d.settings, ...patch } };
-        const { unsupportedSourceUnits: _u, unsupportedSourceUnitsCode: _c, importUnitsNote: _n, ...rest } = d.settings;
-        const { unsupportedSourceUnits: _pu, unsupportedSourceUnitsCode: _pc, importUnitsNote: _pn, ...cleanPatch } = patch;
-        return { ...d, settings: { ...rest, ...cleanPatch } };
-      }, false);
+        const res = applyUnitChange(d, patch, opts);
+        if (res.needsStylePrompt && patch.units) {
+          promptUnits = patch.units;
+        }
+        return res.doc;
+      }, changedUnit);
+      if (promptUnits) {
+        const targetUnit = promptUnits as CadUnit;
+        const msg = trFmt(
+          'Units set to {units}. Existing dimensions were kept unchanged.',
+          { units: targetUnit },
+          uiLang,
+        );
+        unitStyleNoticeRef.current = { notice: msg, tabId: currentTab.tabId, units: targetUnit };
+        setFileNotice(msg);
+      }
     },
-    [commitDocChange],
+    [commitDocChange, currentTab.tabId, doc.settings.units, uiLang],
   );
 
   const updateOsnap = useCallback(
@@ -13451,6 +13466,16 @@ export const App: React.FC = () => {
                           void exportNestSheetsDxf();
                         }}>{nestExportSheetsLabel(uiLang)}</button>
                     )}
+                    {fileNotice === unitStyleNoticeRef.current?.notice && unitStyleNoticeRef.current.tabId === currentTab.tabId && (
+                      <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="file-notice-adapt-unit-sizes"
+                        onClick={() => {
+                          const target = unitStyleNoticeRef.current?.units ?? currentTab.doc.settings.units;
+                          unitStyleNoticeRef.current = null;
+                          setFileNotice(null);
+                          commitDocChange((d) => adaptDrawingSizesToUnit(d, target), true);
+                          appendLogs([trFmt('UNITS: Matched dimension style, text height and grid to {units}.', { units: target }, uiLang)]);
+                        }}>{trFmt('Match sizes to {units}', { units: unitStyleNoticeRef.current.units }, uiLang)}</button>
+                    )}
                     {fileNotice === nothingToPrintNotice.current && (
                       <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="file-notice-open-layers"
                         onClick={() => {
@@ -14169,8 +14194,8 @@ export const App: React.FC = () => {
         onApplyFileAssociations={applyFileAssociations}
         onOpenWindowsDefaultApps={openWindowsDefaultApps}
         onUpdateSuppressDefaultAppPrompt={handleUpdateSuppressDefaultAppPrompt}
-        onUpdateSettings={(patch) => {
-          updateSettings(patch);
+        onUpdateSettings={(patch, opts) => {
+          updateSettings(patch, opts);
           if (patch.units && patch.units !== doc.settings.units) {
             appendLogs([`${trUi("Units", uiLang)} ${doc.settings.units} → ${patch.units}. ${trUi("Changing units does not scale geometry.", uiLang)}`]);
           }

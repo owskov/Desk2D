@@ -78,6 +78,9 @@ import {
   cloneEntity,
   cloneEntitySetWithRemap,
   createCenterLineBetweenLines,
+  defaultLengthenDelta,
+  defaultOffsetDistance,
+  defaultTextHeightForUnits,
   createCenterMark,
   createId,
   detectEnclosedBoundary,
@@ -2530,7 +2533,7 @@ function startCommandInner(
         },
       };
     case 'LENGTHEN': {
-      const defDelta = doc.settings.units === 'in' ? 1 : doc.settings.units === 'm' ? 0.25 : 25;
+      const defDelta = defaultLengthenDelta(doc.settings.units);
       return {
         nextState: {
           name: 'LENGTHEN',
@@ -3211,7 +3214,7 @@ function startCommandInner(
     }
 
     case 'OFFSET': {
-      const distVal = doc.settings.offsetDist || 10;
+      const distVal = doc.settings.offsetDist || defaultOffsetDistance(doc.settings.units);
       const fromScript = Boolean(opts?.fromScript);
       const layerMode = resolveInitialOffsetLayer(fromScript ? 'script' : 'interactive');
       return {
@@ -3345,17 +3348,19 @@ function startCommandInner(
       };
 
     // ---- ANNOTATE COMMANDS ----
-    case 'TEXT':
+    case 'TEXT': {
+      const defTextH = doc.settings.textHeight || defaultTextHeightForUnits(doc.settings.units);
       return {
         nextState: {
           name: 'TEXT',
           step: 0,
-          numbers: [doc.settings.textHeight || 12, 0],
-          prompt: `TEXT Specify start point (Height=${doc.settings.textHeight || 12}) or [Height/Center]:`,
+          numbers: [defTextH, 0],
+          prompt: `TEXT Specify start point (Height=${defTextH}) or [Height/Center]:`,
           options: [{ label: 'Height', keyword: 'H' }, { label: 'Center', labelDa: 'Centrér', keyword: 'C' }],
           points: [],
         },
       };
+    }
 
     case 'DIMLINEAR':
     case 'DIMALIGNED':
@@ -5399,7 +5404,7 @@ function handleCommandPointInner(
     }
 
     case 'OFFSET': {
-      const distance = state.numbers?.[0] ?? doc.settings.offsetDist ?? (doc.settings.units === 'in' ? 0.5 : 10);
+      const distance = state.numbers?.[0] ?? doc.settings.offsetDist ?? defaultOffsetDistance(doc.settings.units);
       const layerMode = resolveOffsetLayerMode(state.offsetLayer);
       if (!state.entityIds || state.entityIds.length === 0) {
         const hit = pickEntityAt(doc, worldPt, pickTol);
@@ -7194,7 +7199,7 @@ function handleCommandInputInner(
       prompt: 'TRIM Click the cutting boundary to use for the next cut:' } };
   }
   if (state.name === 'OFFSET' && state.step === 0) {
-    const curDist = state.numbers?.[0] ?? doc.settings.offsetDist ?? (doc.settings.units === 'in' ? 0.5 : 10);
+    const curDist = state.numbers?.[0] ?? doc.settings.offsetDist ?? defaultOffsetDistance(doc.settings.units);
     const curLayer = resolveOffsetLayerMode(state.offsetLayer);
     const chosenLayer = offsetLayerKeyword(rawInput);
     if (chosenLayer) {
@@ -7337,14 +7342,17 @@ function handleCommandInputInner(
 
   if (state.name === 'LEADER' && state.mode === 'TEXT') {
     const dimLayer = newDimLayer(doc, state.name);
+    const dimScale = doc.dimStyle.scale > 0 && Number.isFinite(doc.dimStyle.scale) ? doc.dimStyle.scale : 1;
+    const leaderTextH = Number((doc.dimStyle.textHeight * dimScale).toPrecision(6));
+    const leaderArrowSz = Number((doc.dimStyle.arrowSize * dimScale).toPrecision(6));
     const ent: CadEntity = {
       ...base(),
       layer: dimLayer.layer,
       type: 'leader',
       points: state.points,
       text: trimmed || 'NOTE',
-      textHeight: doc.dimStyle.textHeight,
-      arrowSize: doc.dimStyle.arrowSize,
+      textHeight: leaderTextH,
+      arrowSize: leaderArrowSz,
     };
     return {
       nextState: null,
@@ -8016,7 +8024,7 @@ function handleCommandInputInner(
       return { nextState: state, logs: [`ROTATE: ${hint} Esc cancels.`] };
     }
     if (state.name === 'OFFSET' && state.step === 0 && state.mode !== 'PICK') {
-      const defDist = state.numbers?.[0] ?? doc.settings.offsetDist ?? (doc.settings.units === 'in' ? 0.5 : 10);
+      const defDist = state.numbers?.[0] ?? doc.settings.offsetDist ?? defaultOffsetDistance(doc.settings.units);
       const layerMode = resolveOffsetLayerMode(state.offsetLayer);
       return {
         nextState: offsetStep0State(state, defDist, layerMode, 'select'),
@@ -10031,12 +10039,14 @@ export function computeCommandPreview(
 
     case 'LEADER':
       if (state.points.length >= 1) {
+        const dimScale = doc.dimStyle.scale > 0 && Number.isFinite(doc.dimStyle.scale) ? doc.dimStyle.scale : 1;
         entities.push({
           ...base(),
           type: 'leader',
           points: [...state.points, cursor],
           text: '',
-          textHeight: doc.dimStyle.textHeight,
+          textHeight: Number((doc.dimStyle.textHeight * dimScale).toPrecision(6)),
+          arrowSize: Number((doc.dimStyle.arrowSize * dimScale).toPrecision(6)),
         });
       }
       break;
