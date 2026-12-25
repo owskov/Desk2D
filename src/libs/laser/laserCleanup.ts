@@ -2747,7 +2747,7 @@ export interface LaserCleanupOptions {
    * `removedLayerKeys`. Texts still follow the Texts rule.
    */
   layerChoices?: ReadonlyMap<string, LaserLayerChoice>;
-  /** Texts on an engraving layer: removed by the Texts rule (default) or kept and engraved (laser-lagnavne-01). */
+  /** Texts on an engraving layer: kept and engraved (default) or removed by the Texts rule (laser-lagnavne-01). */
   engraveText?: LaserEngraveTextChoice;
 }
 
@@ -2812,7 +2812,7 @@ export function cleanDocumentForLaser(
   const rules = effectiveLaserRules(profile, options.overrides);
   const units = doc.settings?.units ?? 'mm';
   const tol = Math.max(0, profile.joinToleranceMm) / mmPerUnit(units);
-  const ctx: ClassifyCtx = { doc, rules, profile, tol: Math.max(tol, 1e-9), units, keepEngraveText: options.engraveText === 'keep' };
+  const ctx: ClassifyCtx = { doc, rules, profile, tol: Math.max(tol, 1e-9), units, keepEngraveText: options.engraveText !== 'remove' };
   const notes: string[] = [];
   const flat: FlatItem[] = [];
   const unresolved = new Set<string>();
@@ -3584,12 +3584,12 @@ export function laserCleanupConfigKey(
   profile: LaserCleanupProfile,
   removedLayers: ReadonlySet<string> = new Set(),
   layerChoices: ReadonlyMap<string, LaserLayerChoice> = new Map(),
-  engraveText: LaserEngraveTextChoice = 'remove',
+  engraveText: LaserEngraveTextChoice = 'keep',
 ): string {
   return JSON.stringify({
     ...profile, id: '', name: '', builtIn: false, output: { format: profile.output.format }, removedLayers: [...removedLayers].sort(),
     ...(layerChoices.size ? { layerChoices: [...layerChoices].sort(([a], [b]) => a.localeCompare(b)) } : {}),
-    ...(engraveText === 'keep' ? { engraveText } : {}),
+    ...(engraveText === 'remove' ? { engraveText } : {}),
   });
 }
 

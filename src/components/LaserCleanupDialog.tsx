@@ -443,8 +443,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
   const [removedLayers, setRemovedLayers] = useState<ReadonlySet<string>>(() => new Set());
   // The user's role for a layer, for every file in the batch (Leave out is a removal above).
   const [layerChoices, setLayerChoices] = useState<ReadonlyMap<string, LaserLayerChoice>>(() => new Map());
-  // Texts on engraving layers (a part number on GRABADO): removed by the Texts rule, or kept and engraved.
-  const [engraveText, setEngraveText] = useState<LaserEngraveTextChoice>('remove');
+  // Texts on engraving layers (a part number on GRABADO): engraved with their layer, or removed by the Texts rule.
+  const [engraveText, setEngraveText] = useState<LaserEngraveTextChoice>('keep');
   const chooseLayerRole = useCallback((key: string, role: LaserLayerChoice | 'remove') => {
     setLayerChoices((cur) => {
       const next = new Map(cur);

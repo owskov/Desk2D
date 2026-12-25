@@ -194,12 +194,13 @@ describe('Laser Clean shows what happens to each layer, and the user can change 
   it('engraves an unknown layer with one choice, in the file and in the drawing', () => {
     const { doc } = parseDxfForLaser(dxf(), 'mix.dxf');
     const res = cleanDocumentForLaser(doc, getDefaultLaserProfile(), { layerChoices: new Map([['lag7', 'engrave']]) });
-    expect(row(res, 'LAG7')).toMatchObject({ cut: 0, engrave: 1, removed: 1, byName: true, choice: 'engrave' });
+    expect(row(res, 'LAG7')).toMatchObject({ cut: 0, engrave: 2, removed: 0, byName: true, choice: 'engrave' });
     const profile = getDefaultLaserProfile();
     const written = byLayer(parseDxf(writeLaserDxf(res, profile.output, 'mix').text, 'mix_laser.dxf').entities);
-    expect(written).toEqual({ CUT: ['polyline'], LAG7: ['polyline'], GRAVA__O: ['line'] });
+    // Its text A-1 is engraved with it (engraved text is kept by default).
+    expect(written).toEqual({ CUT: ['polyline'], LAG7: ['polyline', 'text'], GRAVA__O: ['line'] });
     const applied = byLayer(applyLaserCleanupToDocument(doc, res, planLaserCleanupApply(res).childIds).entities);
-    expect(applied).toEqual({ KONTUR: ['polyline'], LAG7: ['polyline'], 'GRAVAÇÃO': ['line'] });
+    expect(applied).toEqual({ KONTUR: ['polyline'], LAG7: ['polyline', 'text'], 'GRAVAÇÃO': ['line'] });
   });
 
   it('cuts a layer the name would leave out, when the user says so', () => {
@@ -232,18 +233,18 @@ describe('Engraved text on a layer named in another language is shown and can be
   });
   const texts = (entities: readonly CadEntity[]) => entities.filter((e) => e.type === 'text').map((e) => `${e.layer}:${(e as { text?: string }).text}`).sort();
 
-  it('by default the Texts rule removes it, and the result says how many', () => {
+  it('»Remove text« hands it to the Texts rule, and the result says how many', () => {
     const { doc } = parseDxfForLaser(dxf(), 'es.dxf');
-    const res = cleanDocumentForLaser(doc, getDefaultLaserProfile());
+    const res = cleanDocumentForLaser(doc, getDefaultLaserProfile(), { engraveText: 'remove' });
     expect(res.engraveText).toEqual({ removed: 1, kept: 0 });
     expect(byLayer(parseDxf(writeLaserDxf(res, getDefaultLaserProfile().output, 'es').text, 'es_laser.dxf').entities)).toEqual({ CUT: ['polyline'], GRABADO: ['line'] });
   });
 
   for (const format of ['R12', 'R2000'] as const) {
-    it(`${format}: »Keep text« engraves the part number on its own layer, in the file and in the drawing; other texts still go`, () => {
+    it(`${format}: by default the part number is engraved on its own layer, in the file and in the drawing; other texts still go`, () => {
       const { doc } = parseDxfForLaser(dxf(), 'es.dxf');
       const profile: LaserCleanupProfile = { ...getDefaultLaserProfile(), output: { ...getDefaultLaserProfile().output, format } };
-      const res = cleanDocumentForLaser(doc, profile, { engraveText: 'keep' });
+      const res = cleanDocumentForLaser(doc, profile);
       expect(res.engraveText).toEqual({ removed: 0, kept: 1 });
       const written = parseDxf(writeLaserDxf(res, profile.output, 'es').text, 'es_laser.dxf').entities;
       expect(byLayer(written)).toEqual({ CUT: ['polyline'], GRABADO: ['line', 'text'] });
@@ -264,7 +265,7 @@ describe('Engraved text on a layer named in another language is shown and can be
   it('the choice is part of the batch settings key', async () => {
     const { laserCleanupConfigKey } = await import('./laserCleanup');
     const p = getDefaultLaserProfile();
-    expect(laserCleanupConfigKey(p, new Set(), new Map(), 'keep')).not.toBe(laserCleanupConfigKey(p));
-    expect(laserCleanupConfigKey(p, new Set(), new Map(), 'remove')).toBe(laserCleanupConfigKey(p));
+    expect(laserCleanupConfigKey(p, new Set(), new Map(), 'remove')).not.toBe(laserCleanupConfigKey(p));
+    expect(laserCleanupConfigKey(p, new Set(), new Map(), 'keep')).toBe(laserCleanupConfigKey(p));
   });
 });

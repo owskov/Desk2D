@@ -1195,11 +1195,14 @@ export default {
           await page.setInputFiles('[data-testid="bfs-file-input"]', [fEngrave, fNearDup, fPlain]);
           await waitAllProcessed(3);
 
-          // 1. Default profile: engrave_part keeps ENGRAVE & GRAVERING geometry on own layers and reports removed texts openly.
+          // 1. Default profile: engrave_part keeps ENGRAVE & GRAVERING geometry on own layers; their two texts are engraved
+          //    with them by default (laser-lagnavne-01), and the layer overview says so.
           await rowFor('k2_engrave.dxf').click();
           const detailsEng = await studio.getByTestId('laser-details').innerText();
           assert(/ENGRAVE/.test(detailsEng) && /GRAVERING/.test(detailsEng), `Details must show engraving layers, got: ${detailsEng}`);
-          assert(/texts & attributes 2/i.test(detailsEng), `Removed texts on engraving layers must be reported openly, got: ${detailsEng}`);
+          assert(/4 engraving objects, not cut/i.test(detailsEng) && !/texts & attributes/i.test(detailsEng), `Texts on engraving layers are engraved, got: ${detailsEng}`);
+          const engravedText = await studio.getByTestId('laser-plan-engrave-text').innerText();
+          assert(engravedText.includes('2 texts on engraving layers are engraved.'), `The overview names the engraved texts, got: ${engravedText}`);
           assert(await studio.getByTestId('laser-legend-engrave-kept').isVisible(), 'Engraving legend item must be visible');
 
           // 2. Near-duplicate file: 2 duplicates removed, no false sub-micron join note.
@@ -1270,7 +1273,14 @@ export default {
           );
           await openStudioViaRibbon();
           await waitAllProcessed(1);
-          await page.locator('[data-testid="bfs-apply-drawing"]').click();
+          // By default the two texts are engraved with their layers, so the drawing is already what the file holds.
+          const applyBtn = page.locator('[data-testid="bfs-apply-drawing"]');
+          assert(await applyBtn.isDisabled() && /nothing to change/.test((await applyBtn.getAttribute('title')) ?? ''), 'Apply has nothing to change while the engraved texts are kept');
+          // »Remove text«: the Texts rule takes them, and Apply gives the same layers as the saved file.
+          await studio.getByTestId('laser-engrave-text-remove').click();
+          await page.waitForFunction(() => (document.querySelector('[data-testid="laser-plan-engrave-text"]')?.textContent ?? '').includes('2 texts on engraving layers are removed'), null, { timeout: 10000 });
+          await waitAllProcessed(1);
+          await applyBtn.click();
           await studio.waitFor({ state: 'detached', timeout: 5000 });
           const appliedDoc = await ctx.getActiveDoc(page);
           const appliedLayers = [...new Set(appliedDoc.entities.map((e) => e.layer))].sort();

@@ -158,11 +158,16 @@ export default {
         await page.waitForFunction(() => (document.querySelector('[data-testid="laser-plan-engrave"]')?.textContent ?? '').includes('LAG7'), null, { timeout: 15000 });
         await waitAllProcessed(DRAWINGS.length);
         assert((await planLine('engrave')).includes('LAG7') && !(await planLine('cut')).includes('LAG7'), `LAG7 is engraved after one click: ${await planLine('engrave')}`);
-        // The engraved part numbers: the overview says the Texts rule removes them; one click engraves them.
+        // The engraved part numbers are engraved by default and said so; »Remove text« and back are one click each.
         const engraveText = page.locator('[data-testid="laser-plan-engrave-text"]');
-        assert((await engraveText.innerText()).includes('7 texts on engraving layers are removed by the rule Texts & attributes.'), `engraved text line: ${await engraveText.innerText()}`);
+        const engraveTextSays = (text) => page.waitForFunction((t) => (document.querySelector('[data-testid="laser-plan-engrave-text"]')?.textContent ?? '').includes(t), text, { timeout: 15000 });
+        assert((await engraveText.innerText()).includes('7 texts on engraving layers are engraved.'), `engraved text line: ${await engraveText.innerText()}`);
+        assert(await page.locator('[data-testid="laser-engrave-text-keep"]').getAttribute('aria-pressed') === 'true', 'Engrave text is the default');
+        await page.locator('[data-testid="laser-engrave-text-remove"]').click();
+        await engraveTextSays('7 texts on engraving layers are removed by the rule Texts & attributes.');
+        await waitAllProcessed(DRAWINGS.length);
         await page.locator('[data-testid="laser-engrave-text-keep"]').click();
-        await page.waitForFunction(() => (document.querySelector('[data-testid="laser-plan-engrave-text"]')?.textContent ?? '').includes('7 texts on engraving layers are engraved.'), null, { timeout: 15000 });
+        await engraveTextSays('7 texts on engraving layers are engraved.');
         await waitAllProcessed(DRAWINGS.length);
         await capture('batch-engraved');
         const zipFile = path.join(tmp, 'names.zip');
@@ -193,7 +198,7 @@ export default {
           reopened.push(`${lang} ${doc.entities.length} objects`);
         }
         await capture('reopened');
-        return `7 languages: cut/engraved/left out named per layer, LAG7 marked and engraved with one click, 7 part numbers engraved with one click; 7 saved files counted per layer; reopened ${reopened.join(', ')}`;
+        return `7 languages: cut/engraved/left out named per layer, LAG7 marked and engraved with one click, 7 part numbers engraved by default (Remove text and back in one click each); 7 saved files counted per layer; reopened ${reopened.join(', ')}`;
       });
 
       // 2 — The open drawing: Apply to Drawing gives the same split on the drawing's own layers; »Change a layer« is
