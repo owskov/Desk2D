@@ -10032,5 +10032,6 @@
   "engrave::the text is inside a closed shape on layer {layer} (a cut-out?) — confirm “Only a frame” in the details or move it": "texten ligger i en sluten form på lagret {layer} (en utskärning?) — bekräfta i detaljerna eller flytta den",
   "engrave::text does not fit — move or shorten it": "texten får inte plats — flytta eller korta av den",
   "Add this file's result to the open drawing (one Undo step)": "Lägg till den här filens resultat i den öppna ritningen (ett Ångra-steg)",
-  "Open drawing: click “Apply to Drawing” or “Place on Canvas” to update in place (one Undo step), or tick “Save” to export a copy.": "Öppen ritning: klicka på ”Tillämpa på ritning” eller ”Placera på ritytan” för att uppdatera direkt (ett Ångra-steg), eller kryssa i ”Spara” för att exportera en kopia."
+  "Open drawing: click “Apply to Drawing” or “Place on Canvas” to update in place (one Undo step), or tick “Save” to export a copy.": "Öppen ritning: klicka på ”Tillämpa på ritning” eller ”Placera på ritytan” för att uppdatera direkt (ett Ångra-steg), eller kryssa i ”Spara” för att exportera en kopia.",
+  "Optional sheet thickness in G-code units, used to check whether the cut goes through.": "Valfri skivtjocklek i G-kodens enheter, används för att kontrollera om snittet går igenom."
 }

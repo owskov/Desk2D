@@ -1139,7 +1139,7 @@
       ],
       "tips": [
         "Zawsze najpierw wykonaj próbny przejazd nowego G-code nad materiałem (uniesiona oś Z) przed pierwszym cięciem i sprawdź punkt zerowy, posuw oraz obroty wrzeciona dla swojego materiału.",
-        "G-code zapisywany jest w mm (G21) dla rysunków metrycznych i w calach (G20) dla rysunków calowych, z bezpiecznym dla sterownika komentarzem na początku pliku zawierającym narzędzie, średnicę, głębokość cięcia, liczbę przejść i jednostkę. Bez G41/G42 zamknięte kontury zawsze frezowane są w stałym kierunku współbieżnym (kontur zewnętrzny zgodnie z ruchem wskazówek zegara, otwór przeciwnie; przeciwbieżnie przy G42) bez zmiany rysunku.",
+        "G-code zapisywany jest w mm (G21) dla rysunków metrycznych i w calach (G20) dla rysunków calowych, z bezpiecznym dla sterownika komentarzem na początku pliku zawierającym narzędzie, średnicę, głębokość cięcia, liczbę przejść i jednostkę. Bez kompensacji promienia w sterowniku zamknięte kontury zawsze frezowane są w stałym kierunku współbieżnym (kontur zewnętrzny zgodnie z ruchem wskazówek zegara, otwór przeciwnie; przeciwbieżnie po wybraniu kompensacji prawostronnej) bez zmiany rysunku.",
         "Kolejność ma znaczenie: czyszczenie → podcięcia narożników → szerokość cięcia → G-code. Podcięcia dodane po kompensacji szerokości cięcia dezaktualizują ścieżki (Studio blokuje eksport do ponownego wyliczenia kompensacji); G-code wygenerowany przed kompensacją wytnie części mniejsze o połowę szerokości cięcia.",
         "Po Nesting 2D każdy arkusz dostaje własny plik z X0 Y0 w lewym dolnym narożniku arkusza; kilka plików trafia do jednego ZIP. Eksport ostrzega przed otwartymi końcami ścieżek i ścieżkami, które frez przeciąłby dwa razy."
       ]

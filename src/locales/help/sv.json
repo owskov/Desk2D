@@ -1180,7 +1180,7 @@
       ],
       "tips": [
         "Torrkör alltid ny G-kod ovanför skivan (upphöjt Z) före det första riktiga snittet och kontrollera nollpunkt, matning och spindelvarvtal för ditt material.",
-        "G-kod skrivs i mm (G21) för metriska ritningar och i tum (G20) för tumritningar, med en styrsystemsäker kommentar överst med verktyg, diameter, skärdjup, antal passeringar och enhet. Utan G41/G42 fräses slutna konturer alltid i fast medfräsningsriktning (ytterkontur medurs, hål moturs; motfräsning vid G42) utan att ritningen ändras.",
+        "G-kod skrivs i mm (G21) för metriska ritningar och i tum (G20) för tumritningar, med en styrsystemsäker kommentar överst med verktyg, diameter, skärdjup, antal passeringar och enhet. Utan radiekompensering i styrsystemet fräses slutna konturer alltid i fast medfräsningsriktning (ytterkontur medurs, hål moturs; motfräsning när högerkompensering väljs) utan att ritningen ändras.",
         "Ordningen spelar roll: rensa → hörnfrigångar → snittbredd → G-kod. Hörnfrigångar som läggs till efter snittbreddssteget gör snittbreddsbanorna inaktuella (Studion blockerar export tills du förskjuter snittbredden igen); G-kod före snittbredd gör detaljer en halv snittbredd för små.",
         "Efter 2D-nästling får varje ark en egen fil med X0 Y0 i arkets nedre vänstra hörn; flera filer kommer i en ZIP. Exporten varnar för öppna banändar och banor som fräsen skulle skära två gånger."
       ]

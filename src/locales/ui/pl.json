@@ -10032,5 +10032,6 @@
   "engrave::the text is inside a closed shape on layer {layer} (a cut-out?) — confirm “Only a frame” in the details or move it": "tekst znajduje się w zamkniętym kształcie na warstwie {layer} (wycięcie?) — potwierdź w szczegółach lub przesuń",
   "engrave::text does not fit — move or shorten it": "tekst nie mieści się — przesuń lub skróć",
   "Add this file's result to the open drawing (one Undo step)": "Dodaj wynik tego pliku do otwartego rysunku (jeden krok Cofnij)",
-  "Open drawing: click “Apply to Drawing” or “Place on Canvas” to update in place (one Undo step), or tick “Save” to export a copy.": "Otwarty rysunek: kliknij „Zastosuj do rysunku” lub „Umieść na płótnie”, aby zaktualizować bezpośrednio (jeden krok Cofnij), albo zaznacz „Zapisz”, aby wyeksportować kopię."
+  "Open drawing: click “Apply to Drawing” or “Place on Canvas” to update in place (one Undo step), or tick “Save” to export a copy.": "Otwarty rysunek: kliknij „Zastosuj do rysunku” lub „Umieść na płótnie”, aby zaktualizować bezpośrednio (jeden krok Cofnij), albo zaznacz „Zapisz”, aby wyeksportować kopię.",
+  "Optional sheet thickness in G-code units, used to check whether the cut goes through.": "Opcjonalna grubość płyty w jednostkach G-code, używana do sprawdzenia, czy cięcie przechodzi na wylot."
 }

@@ -1205,7 +1205,7 @@
       ],
       "tips": [
         "Voer nieuwe G-code altijd eerst droog boven de plaat uit (Z verhoogd) vóór de eerste echte bewerking, en controleer nulpunt, voeding en spiltoerental voor je materiaal.",
-        "G-code wordt geschreven in mm (G21) voor metrische tekeningen en in inch (G20) voor inch-tekeningen, met bovenaan een besturingsveilige opmerking over gereedschap, diameter, snijdiepte, aantal gangen en eenheid. Zonder G41/G42 worden gesloten contouren altijd in vaste meelopende richting gefreesd (buitencontour rechtsom, gat linksom; tegenlopend bij G42) zonder de tekening te wijzigen.",
+        "G-code wordt geschreven in mm (G21) voor metrische tekeningen en in inch (G20) voor inch-tekeningen, met bovenaan een besturingsveilige opmerking over gereedschap, diameter, snijdiepte, aantal gangen en eenheid. Zonder radiuscompensatie in de besturing worden gesloten contouren altijd in vaste meelopende richting gefreesd (buitencontour rechtsom, gat linksom; tegenlopend bij gekozen rechtscompensatie) zonder de tekening te wijzigen.",
         "De volgorde is belangrijk: opschonen → hoekuitsparingen (dogbone) → zaagsnede (kerf) → G-code. Hoekuitsparingen die na de kerf-stap worden toegevoegd maken de kerf-gereedschapspaden verouderd (de Studio blokkeert export totdat je kerf opnieuw toepast); G-code vóór de kerf snijdt onderdelen een halve zaagsnede te klein.",
         "Na 2D Nesting krijgt elke plaat een eigen bestand met X0 Y0 in de linkeronderhoek van de plaat; meerdere bestanden komen in één ZIP. De export waarschuwt voor open baaneinden en banen die de frees dubbel zou snijden."
       ]

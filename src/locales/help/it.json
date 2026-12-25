@@ -1137,7 +1137,7 @@
       ],
       "tips": [
         "Esegui sempre una prova a vuoto del nuovo G-code sopra il pannello (asse Z sollevato) prima del primo taglio reale e verifica punto zero, avanzamento e giri mandrino per il tuo materiale.",
-        "Il G-code è scritto in mm (G21) per disegni metrici e in pollici (G20) per disegni in pollici, con in cima un commento compatibile con il controllo che indica utensile, diametro, profondità, passate e unità. Senza G41/G42 i contorni chiusi vengono sempre fresati in direzione concorde fissa (profilo esterno orario, foro antiorario; discorde con G42) senza cambiare il disegno.",
+        "Il G-code è scritto in mm (G21) per disegni metrici e in pollici (G20) per disegni in pollici, con in cima un commento compatibile con il controllo che indica utensile, diametro, profondità, passate e unità. Senza compensazione raggio sul controllo i contorni chiusi vengono sempre fresati in direzione concorde fissa (profilo esterno orario, foro antiorario; discorde quando si sceglie la compensazione a destra) senza cambiare il disegno.",
         "L'ordine conta: pulizia → scarichi d'angolo → larghezza taglio → G-code. Gli scarichi aggiunti dopo la compensazione taglio rendono obsoleti i percorsi compensati (lo Studio blocca l'esportazione finché non riapplichi la compensazione); generare G-code prima della compensazione produce pezzi più piccoli di mezza larghezza di taglio.",
         "Dopo il Nesting 2D ogni foglio ha il suo file con X0 Y0 nell'angolo in basso a sinistra del foglio; più file arrivano in un unico ZIP. L'esportazione avvisa di estremità di percorso aperte e di percorsi che la fresa taglierebbe due volte."
       ]

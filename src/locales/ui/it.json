@@ -10032,5 +10032,6 @@
   "engrave::the text is inside a closed shape on layer {layer} (a cut-out?) — confirm “Only a frame” in the details or move it": "il testo si trova in una forma chiusa sul layer {layer} (un foro?) — conferma nei dettagli o spostalo",
   "engrave::text does not fit — move or shorten it": "il testo non ci sta — spostalo o accorcialo",
   "Add this file's result to the open drawing (one Undo step)": "Aggiungi il risultato di questo file al disegno aperto (un passaggio Annulla)",
-  "Open drawing: click “Apply to Drawing” or “Place on Canvas” to update in place (one Undo step), or tick “Save” to export a copy.": "Disegno aperto: fai clic su «Applica al disegno» o «Posiziona sul foglio» per aggiornare direttamente (un passaggio Annulla), oppure seleziona «Salva» per esportare una copia."
+  "Open drawing: click “Apply to Drawing” or “Place on Canvas” to update in place (one Undo step), or tick “Save” to export a copy.": "Disegno aperto: fai clic su «Applica al disegno» o «Posiziona sul disegno» per aggiornare direttamente (un passaggio Annulla), oppure seleziona «Salva» per esportare una copia.",
+  "Optional sheet thickness in G-code units, used to check whether the cut goes through.": "Spessore opzionale del pannello in unità G-code, usato per verificare se il taglio attraversa."
 }
