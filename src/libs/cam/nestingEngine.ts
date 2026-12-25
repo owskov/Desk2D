@@ -429,6 +429,8 @@ interface PolyMeta {
   pts: Point2D[];
   bbox: Box2D;
   edgeBoxes: Float64Array; // [minX, minY, maxX, maxY] per edge
+  /** Lazily computed strictly-interior point for zero-clearance overlap & hole-fit tests. */
+  interior?: { x: number; y: number; clearance: number } | null;
 }
 
 function buildPolyMeta(pts: Point2D[]): PolyMeta {
@@ -1755,6 +1757,466 @@ function sampleClosedPolylineWithPad(vertices: readonly PolylineVertex[]): { pts
   return { pts: dedupeRing(pts), curvePad: maxSagitta };
 }
 
+const ZERO_GAP_TOL = 1e-6;
+const ZERO_GAP_TOL_SQ = ZERO_GAP_TOL * ZERO_GAP_TOL;
+const zeroGapSplitTs: number[] = [];
+
+function segmentsCrossProperlyXY(
+  ax1: number,
+  ay1: number,
+  ax2: number,
+  ay2: number,
+  bx1: number,
+  by1: number,
+  bx2: number,
+  by2: number,
+  eps = ZERO_GAP_TOL,
+): boolean {
+  const adx = ax2 - ax1;
+  const ady = ay2 - ay1;
+  const bdx = bx2 - bx1;
+  const bdy = by2 - by1;
+  const o1 = adx * (by1 - ay1) - ady * (bx1 - ax1);
+  const o2 = adx * (by2 - ay1) - ady * (bx2 - ax1);
+  const o3 = bdx * (ay1 - by1) - bdy * (ax1 - bx1);
+  const o4 = bdx * (ay2 - by1) - bdy * (ax2 - bx1);
+  const epsSq = eps * eps;
+  const tolASq = epsSq * (adx * adx + ady * ady);
+  const tolBSq = epsSq * (bdx * bdx + bdy * bdy);
+  const s1 = o1 * o1 <= tolASq ? 0 : o1 > 0 ? 1 : -1;
+  const s2 = o2 * o2 <= tolASq ? 0 : o2 > 0 ? 1 : -1;
+  const s3 = o3 * o3 <= tolBSq ? 0 : o3 > 0 ? 1 : -1;
+  const s4 = o4 * o4 <= tolBSq ? 0 : o4 > 0 ? 1 : -1;
+  return s1 * s2 < 0 && s3 * s4 < 0;
+}
+
+function pointOnPolyBoundaryXY(px: number, py: number, poly: PolyMeta, tol: number, tolSq: number): boolean {
+  const bb = poly.bbox;
+  if (px < bb.minX - tol || px > bb.maxX + tol || py < bb.minY - tol || py > bb.maxY + tol) return false;
+  const pts = poly.pts;
+  const n = pts.length;
+  const eb = poly.edgeBoxes;
+  for (let i = 0; i < n; i++) {
+    const o = i * 4;
+    if (px < eb[o] - tol || px > eb[o + 2] + tol || py < eb[o + 1] - tol || py > eb[o + 3] + tol) continue;
+    const a = pts[i];
+    const b = pts[(i + 1) % n];
+    if (distSqPointToSegment(px, py, a.x, a.y, b.x, b.y) <= tolSq) return true;
+  }
+  return false;
+}
+
+function pointStrictlyInsidePolyXY(px: number, py: number, poly: PolyMeta, tol: number): boolean {
+  const bb = poly.bbox;
+  if (px <= bb.minX + tol || px >= bb.maxX - tol || py <= bb.minY + tol || py >= bb.maxY - tol) return false;
+  if (pointOnPolyBoundaryXY(px, py, poly, tol, tol * tol)) return false;
+  return pointInRingXY(px, py, poly.pts);
+}
+
+function pointInsideOrOnPolyXY(px: number, py: number, poly: PolyMeta, tol: number): boolean {
+  const bb = poly.bbox;
+  if (px < bb.minX - tol || px > bb.maxX + tol || py < bb.minY - tol || py > bb.maxY + tol) return false;
+  if (pointOnPolyBoundaryXY(px, py, poly, tol, tol * tol)) return true;
+  return pointInRingXY(px, py, poly.pts);
+}
+
+/** Lazily computes and caches a guaranteed strictly-interior point of any simple closed polygon. */
+function getPolyInteriorPoint(poly: PolyMeta): { x: number; y: number; clearance: number } | null {
+  if (poly.interior !== undefined) return poly.interior;
+  const pts = poly.pts;
+  const n = pts.length;
+  const h = poly.bbox.maxY - poly.bbox.minY;
+  if (n < 3 || h <= 1e-12) {
+    poly.interior = null;
+    return null;
+  }
+
+  const tryScanY = (scanY: number): { x: number; y: number } | null => {
+    const xs: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const a = pts[i];
+      const b = pts[(i + 1) % n];
+      if ((a.y < scanY) !== (b.y < scanY)) {
+        xs.push(a.x + ((scanY - a.y) * (b.x - a.x)) / (b.y - a.y));
+      }
+    }
+    if (xs.length < 2) return null;
+    xs.sort((u, v) => u - v);
+    let bestSpan = 0;
+    let bestX = 0;
+    for (let k = 0; k + 1 < xs.length; k += 2) {
+      const span = xs[k + 1] - xs[k];
+      if (span > bestSpan) {
+        bestSpan = span;
+        bestX = (xs[k] + xs[k + 1]) * 0.5;
+      }
+    }
+    return bestSpan > 1e-12 ? { x: bestX, y: scanY } : null;
+  };
+
+  // Fast O(n) open y-slab straddling the bbox midpoint (guaranteed vertex-free inside (maxLow, minHigh))
+  const midY = (poly.bbox.minY + poly.bbox.maxY) * 0.5;
+  let maxLow = -Infinity;
+  let minHigh = Infinity;
+  for (let i = 0; i < n; i++) {
+    const y = pts[i].y;
+    if (y <= midY) {
+      if (y > maxLow) maxLow = y;
+    } else if (y < minHigh) {
+      minHigh = y;
+    }
+  }
+  let hit: { x: number; y: number } | null = null;
+  if (Number.isFinite(maxLow) && Number.isFinite(minHigh) && minHigh - maxLow > h * 1e-7) {
+    hit = tryScanY((maxLow + minHigh) * 0.5);
+  }
+
+  if (!hit) {
+    const ys = new Float64Array(n);
+    for (let i = 0; i < n; i++) ys[i] = pts[i].y;
+    ys.sort();
+    let bestGap = 0;
+    let bestY = midY;
+    for (let i = 0; i + 1 < n; i++) {
+      const g = ys[i + 1] - ys[i];
+      if (g > bestGap) {
+        bestGap = g;
+        bestY = (ys[i] + ys[i + 1]) * 0.5;
+      }
+    }
+    if (bestGap > 1e-12) hit = tryScanY(bestY);
+  }
+
+  if (!hit) {
+    poly.interior = null;
+    return null;
+  }
+
+  let minDistSq = Infinity;
+  for (let i = 0; i < n; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % n];
+    const dSq = distSqPointToSegment(hit.x, hit.y, a.x, a.y, b.x, b.y);
+    if (dSq < minDistSq) minDistSq = dSq;
+  }
+  const clearance = Math.sqrt(minDistSq);
+  poly.interior = clearance > 0 ? { x: hit.x, y: hit.y, clearance } : null;
+  return poly.interior;
+}
+
+/** True when any open sub-segment of (ax1,ay1)-(ax2,ay2), split at vertices of `target`, lies strictly inside `target`. */
+function edgeSubsegmentEntersPolyXY(
+  ax1: number,
+  ay1: number,
+  ax2: number,
+  ay2: number,
+  target: PolyMeta,
+  tol: number,
+  tolSq: number,
+): boolean {
+  const dx = ax2 - ax1;
+  const dy = ay2 - ay1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 1e-18) return false;
+  const eMinX = ax1 < ax2 ? ax1 : ax2;
+  const eMaxX = ax1 > ax2 ? ax1 : ax2;
+  const eMinY = ay1 < ay2 ? ay1 : ay2;
+  const eMaxY = ay1 > ay2 ? ay1 : ay2;
+
+  const bPts = target.pts;
+  const nb = bPts.length;
+  zeroGapSplitTs.length = 0;
+  for (let j = 0; j < nb; j++) {
+    const bx = bPts[j].x;
+    const by = bPts[j].y;
+    if (bx < eMinX - tol || bx > eMaxX + tol || by < eMinY - tol || by > eMaxY + tol) continue;
+    if (distSqPointToSegment(bx, by, ax1, ay1, ax2, ay2) <= tolSq) {
+      const t = ((bx - ax1) * dx + (by - ay1) * dy) / lenSq;
+      if (t > 1e-9 && t < 1 - 1e-9) zeroGapSplitTs.push(t);
+    }
+  }
+
+  if (zeroGapSplitTs.length === 0) {
+    return pointStrictlyInsidePolyXY((ax1 + ax2) * 0.5, (ay1 + ay2) * 0.5, target, tol);
+  }
+
+  zeroGapSplitTs.sort((u, v) => u - v);
+  let prevT = 0;
+  for (let k = 0; k <= zeroGapSplitTs.length; k++) {
+    const nextT = k < zeroGapSplitTs.length ? zeroGapSplitTs[k] : 1;
+    if (nextT - prevT > 1e-9) {
+      const midT = (prevT + nextT) * 0.5;
+      if (pointStrictlyInsidePolyXY(ax1 + dx * midT, ay1 + dy * midT, target, tol)) return true;
+    }
+    prevT = nextT;
+  }
+  return false;
+}
+
+/** True when any open sub-segment of (ax1,ay1)-(ax2,ay2), split at vertices of `container`, lies strictly outside `container`. */
+function edgeSubsegmentExitsPolyXY(
+  ax1: number,
+  ay1: number,
+  ax2: number,
+  ay2: number,
+  container: PolyMeta,
+  tol: number,
+  tolSq: number,
+): boolean {
+  const dx = ax2 - ax1;
+  const dy = ay2 - ay1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 1e-18) return false;
+  const eMinX = ax1 < ax2 ? ax1 : ax2;
+  const eMaxX = ax1 > ax2 ? ax1 : ax2;
+  const eMinY = ay1 < ay2 ? ay1 : ay2;
+  const eMaxY = ay1 > ay2 ? ay1 : ay2;
+
+  const bPts = container.pts;
+  const nb = bPts.length;
+  zeroGapSplitTs.length = 0;
+  for (let j = 0; j < nb; j++) {
+    const bx = bPts[j].x;
+    const by = bPts[j].y;
+    if (bx < eMinX - tol || bx > eMaxX + tol || by < eMinY - tol || by > eMaxY + tol) continue;
+    if (distSqPointToSegment(bx, by, ax1, ay1, ax2, ay2) <= tolSq) {
+      const t = ((bx - ax1) * dx + (by - ay1) * dy) / lenSq;
+      if (t > 1e-9 && t < 1 - 1e-9) zeroGapSplitTs.push(t);
+    }
+  }
+
+  if (zeroGapSplitTs.length === 0) {
+    return !pointInsideOrOnPolyXY((ax1 + ax2) * 0.5, (ay1 + ay2) * 0.5, container, tol);
+  }
+
+  zeroGapSplitTs.sort((u, v) => u - v);
+  let prevT = 0;
+  for (let k = 0; k <= zeroGapSplitTs.length; k++) {
+    const nextT = k < zeroGapSplitTs.length ? zeroGapSplitTs[k] : 1;
+    if (nextT - prevT > 1e-9) {
+      const midT = (prevT + nextT) * 0.5;
+      if (!pointInsideOrOnPolyXY(ax1 + dx * midT, ay1 + dy * midT, container, tol)) return true;
+    }
+    prevT = nextT;
+  }
+  return false;
+}
+
+/**
+ * Exact zero-clearance polygon interior overlap test: allows shared edges and touching vertices
+ * (common-line cutting), while catching every positive-area overlap (identical stacked shapes,
+ * partial overlaps, concave interlocking violations, and vertex-grazing cuts).
+ */
+function shiftedPolyCollidesZeroGap(a: PolyMeta, ox: number, oy: number, b: PolyMeta): boolean {
+  const baMinX = a.bbox.minX + ox;
+  const baMinY = a.bbox.minY + oy;
+  const baMaxX = a.bbox.maxX + ox;
+  const baMaxY = a.bbox.maxY + oy;
+  const bb = b.bbox;
+
+  if (
+    baMaxX <= bb.minX + ZERO_GAP_TOL ||
+    bb.maxX <= baMinX + ZERO_GAP_TOL ||
+    baMaxY <= bb.minY + ZERO_GAP_TOL ||
+    bb.maxY <= baMinY + ZERO_GAP_TOL
+  ) {
+    return false;
+  }
+
+  // O(n) early-out for identical/stacked or contained polygons before any O(N*M) edge pass
+  const intA = getPolyInteriorPoint(a);
+  if (intA) {
+    const tolA = Math.min(ZERO_GAP_TOL, intA.clearance * 0.25);
+    if (pointStrictlyInsidePolyXY(intA.x + ox, intA.y + oy, b, tolA)) return true;
+  }
+  const intB = getPolyInteriorPoint(b);
+  if (intB) {
+    const tolB = Math.min(ZERO_GAP_TOL, intB.clearance * 0.25);
+    if (pointStrictlyInsidePolyXY(intB.x - ox, intB.y - oy, a, tolB)) return true;
+  }
+
+  const aPts = a.pts;
+  const bPts = b.pts;
+  const na = aPts.length;
+  const nb = bPts.length;
+  for (let i = 0; i < na; i++) {
+    if (pointStrictlyInsidePolyXY(aPts[i].x + ox, aPts[i].y + oy, b, ZERO_GAP_TOL)) return true;
+  }
+  for (let j = 0; j < nb; j++) {
+    if (pointStrictlyInsidePolyXY(bPts[j].x - ox, bPts[j].y - oy, a, ZERO_GAP_TOL)) return true;
+  }
+
+  const aEB = a.edgeBoxes;
+  const bEB = b.edgeBoxes;
+  for (let i = 0; i < na; i++) {
+    const ao = i * 4;
+    const eMinX = aEB[ao] + ox;
+    const eMinY = aEB[ao + 1] + oy;
+    const eMaxX = aEB[ao + 2] + ox;
+    const eMaxY = aEB[ao + 3] + oy;
+    if (
+      eMaxX < bb.minX - ZERO_GAP_TOL ||
+      bb.maxX < eMinX - ZERO_GAP_TOL ||
+      eMaxY < bb.minY - ZERO_GAP_TOL ||
+      bb.maxY < eMinY - ZERO_GAP_TOL
+    ) {
+      continue;
+    }
+    const a1 = aPts[i];
+    const a2 = aPts[(i + 1) % na];
+    const ax1 = a1.x + ox;
+    const ay1 = a1.y + oy;
+    const ax2 = a2.x + ox;
+    const ay2 = a2.y + oy;
+    for (let j = 0; j < nb; j++) {
+      const bo = j * 4;
+      if (
+        eMaxX < bEB[bo] - ZERO_GAP_TOL ||
+        bEB[bo + 2] < eMinX - ZERO_GAP_TOL ||
+        eMaxY < bEB[bo + 1] - ZERO_GAP_TOL ||
+        bEB[bo + 3] < eMinY - ZERO_GAP_TOL
+      ) {
+        continue;
+      }
+      const b1 = bPts[j];
+      const b2 = bPts[(j + 1) % nb];
+      if (segmentsCrossProperlyXY(ax1, ay1, ax2, ay2, b1.x, b1.y, b2.x, b2.y, ZERO_GAP_TOL)) {
+        return true;
+      }
+    }
+  }
+
+  for (let i = 0; i < na; i++) {
+    const ao = i * 4;
+    if (
+      aEB[ao + 2] + ox < bb.minX - ZERO_GAP_TOL ||
+      bb.maxX < aEB[ao] + ox - ZERO_GAP_TOL ||
+      aEB[ao + 3] + oy < bb.minY - ZERO_GAP_TOL ||
+      bb.maxY < aEB[ao + 1] + oy - ZERO_GAP_TOL
+    ) {
+      continue;
+    }
+    const a1 = aPts[i];
+    const a2 = aPts[(i + 1) % na];
+    if (edgeSubsegmentEntersPolyXY(a1.x + ox, a1.y + oy, a2.x + ox, a2.y + oy, b, ZERO_GAP_TOL, ZERO_GAP_TOL_SQ)) {
+      return true;
+    }
+  }
+  for (let j = 0; j < nb; j++) {
+    const bo = j * 4;
+    if (
+      bEB[bo + 2] < baMinX - ZERO_GAP_TOL ||
+      baMaxX < bEB[bo] - ZERO_GAP_TOL ||
+      bEB[bo + 3] < baMinY - ZERO_GAP_TOL ||
+      baMaxY < bEB[bo + 1] - ZERO_GAP_TOL
+    ) {
+      continue;
+    }
+    const b1 = bPts[j];
+    const b2 = bPts[(j + 1) % nb];
+    if (edgeSubsegmentEntersPolyXY(b1.x - ox, b1.y - oy, b2.x - ox, b2.y - oy, a, ZERO_GAP_TOL, ZERO_GAP_TOL_SQ)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Exact zero-clearance polygon containment test: allows `cand + (ox, oy)` to touch or match `hole`
+ * along shared edges/vertices while rejecting any protrusion outside `hole`.
+ */
+function shiftedPolyFitsInsideHoleZeroGap(cand: PolyMeta, ox: number, oy: number, hole: PolyMeta): boolean {
+  const cMinX = cand.bbox.minX + ox;
+  const cMinY = cand.bbox.minY + oy;
+  const cMaxX = cand.bbox.maxX + ox;
+  const cMaxY = cand.bbox.maxY + oy;
+  const hb = hole.bbox;
+
+  if (
+    cMinX < hb.minX - ZERO_GAP_TOL ||
+    cMaxX > hb.maxX + ZERO_GAP_TOL ||
+    cMinY < hb.minY - ZERO_GAP_TOL ||
+    cMaxY > hb.maxY + ZERO_GAP_TOL
+  ) {
+    return false;
+  }
+
+  const intC = getPolyInteriorPoint(cand);
+  if (!intC) return false;
+  const tolC = Math.min(ZERO_GAP_TOL, intC.clearance * 0.25);
+  if (!pointStrictlyInsidePolyXY(intC.x + ox, intC.y + oy, hole, tolC)) return false;
+
+  const aPts = cand.pts;
+  const bPts = hole.pts;
+  const na = aPts.length;
+  const nb = bPts.length;
+  for (let i = 0; i < na; i++) {
+    if (!pointInsideOrOnPolyXY(aPts[i].x + ox, aPts[i].y + oy, hole, ZERO_GAP_TOL)) return false;
+  }
+  for (let j = 0; j < nb; j++) {
+    if (pointStrictlyInsidePolyXY(bPts[j].x - ox, bPts[j].y - oy, cand, ZERO_GAP_TOL)) return false;
+  }
+
+  const aEB = cand.edgeBoxes;
+  const bEB = hole.edgeBoxes;
+  for (let i = 0; i < na; i++) {
+    const ao = i * 4;
+    const eMinX = aEB[ao] + ox;
+    const eMinY = aEB[ao + 1] + oy;
+    const eMaxX = aEB[ao + 2] + ox;
+    const eMaxY = aEB[ao + 3] + oy;
+    const a1 = aPts[i];
+    const a2 = aPts[(i + 1) % na];
+    const ax1 = a1.x + ox;
+    const ay1 = a1.y + oy;
+    const ax2 = a2.x + ox;
+    const ay2 = a2.y + oy;
+    for (let j = 0; j < nb; j++) {
+      const bo = j * 4;
+      if (
+        eMaxX < bEB[bo] - ZERO_GAP_TOL ||
+        bEB[bo + 2] < eMinX - ZERO_GAP_TOL ||
+        eMaxY < bEB[bo + 1] - ZERO_GAP_TOL ||
+        bEB[bo + 3] < eMinY - ZERO_GAP_TOL
+      ) {
+        continue;
+      }
+      const b1 = bPts[j];
+      const b2 = bPts[(j + 1) % nb];
+      if (segmentsCrossProperlyXY(ax1, ay1, ax2, ay2, b1.x, b1.y, b2.x, b2.y, ZERO_GAP_TOL)) {
+        return false;
+      }
+    }
+  }
+
+  for (let i = 0; i < na; i++) {
+    const a1 = aPts[i];
+    const a2 = aPts[(i + 1) % na];
+    if (edgeSubsegmentExitsPolyXY(a1.x + ox, a1.y + oy, a2.x + ox, a2.y + oy, hole, ZERO_GAP_TOL, ZERO_GAP_TOL_SQ)) {
+      return false;
+    }
+  }
+  for (let j = 0; j < nb; j++) {
+    const bo = j * 4;
+    if (
+      bEB[bo + 2] < cMinX - ZERO_GAP_TOL ||
+      cMaxX < bEB[bo] - ZERO_GAP_TOL ||
+      bEB[bo + 3] < cMinY - ZERO_GAP_TOL ||
+      cMaxY < bEB[bo + 1] - ZERO_GAP_TOL
+    ) {
+      continue;
+    }
+    const b1 = bPts[j];
+    const b2 = bPts[(j + 1) % nb];
+    if (edgeSubsegmentEntersPolyXY(b1.x - ox, b1.y - oy, b2.x - ox, b2.y - oy, cand, ZERO_GAP_TOL, ZERO_GAP_TOL_SQ)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 /**
  * Exact O(N*M) with fast AABB + edge-AABB culling polygon overlap & minimum clearance test.
  * Tests shifted polygon A `(a.pts + (ox, oy))` against stationary placed polygon B `b` with zero allocations.
@@ -1766,6 +2228,9 @@ function shiftedPolyCollides(
   b: PolyMeta,
   minClearance: number,
 ): boolean {
+  if (minClearance <= ZERO_GAP_TOL) {
+    return shiftedPolyCollidesZeroGap(a, ox, oy, b);
+  }
   const pad = Math.max(0, minClearance) - 1e-6;
   const baMinX = a.bbox.minX + ox;
   const baMinY = a.bbox.minY + oy;
@@ -1846,6 +2311,9 @@ function shiftedPolyFitsInsideHole(
   hole: PolyMeta,
   minClearance: number,
 ): boolean {
+  if (minClearance <= ZERO_GAP_TOL) {
+    return shiftedPolyFitsInsideHoleZeroGap(cand, ox, oy, hole);
+  }
   const pad = Math.max(0, minClearance) - 1e-6;
   const cMinX = cand.bbox.minX + ox;
   const cMinY = cand.bbox.minY + oy;
@@ -4265,6 +4733,14 @@ function violatesSheetShape(shape: SheetShape, variant: RotVariant, x: number, y
   const cand = variant.outerMeta;
   const outer = shape.outer;
   const clearance = shape.clearance + variant.curvePad;
+  if (clearance <= ZERO_GAP_TOL) {
+    if (!shiftedPolyFitsInsideHoleZeroGap(cand, x, y, outer)) return true;
+    const holes = shape.holes;
+    for (let h = 0; h < holes.length; h++) {
+      if (shiftedPolyCollidesZeroGap(cand, x, y, holes[h])) return true;
+    }
+    return false;
+  }
   const pad = clearance - 1e-6;
   const ob = outer.bbox;
   const cMinX = cand.bbox.minX + x;
@@ -4324,6 +4800,9 @@ function violatesSheetShape(shape: SheetShape, variant: RotVariant, x: number, y
 
 /** `shiftedPolyCollides` without the two point objects it allocates for the containment test. */
 function shiftedPolyCollidesXY(a: PolyMeta, ox: number, oy: number, b: PolyMeta, minClearance: number): boolean {
+  if (minClearance <= ZERO_GAP_TOL) {
+    return shiftedPolyCollidesZeroGap(a, ox, oy, b);
+  }
   const pad = Math.max(0, minClearance) - 1e-6;
   const bb = b.bbox;
   if (
