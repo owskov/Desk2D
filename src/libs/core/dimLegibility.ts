@@ -21,9 +21,9 @@ import { entityBBox, resolveDimStyle } from './entityOps';
 import { isEntityPlotted, plotExtents } from './plotExtents';
 import { viewportDocument } from './xrefLayerTable';
 import { resolvePlotArea } from './plotArea';
-import { normalizeViewportTwistRad } from './paperSheet';
-import { emptyBBox, isBBoxValid, type BBox } from '@geom/index';
-import { type CadDocument, type DimStyle, type DimensionEntity, type LayoutConfig, PAPER_SIZES_MM, type PlotAreaChoice } from './types';
+import { computeViewportModelTransform, docUnitToMm, fitPlotViewport, normalizeViewportTwistRad } from './paperSheet';
+import { bboxCenter, bboxSize, emptyBBox, isBBoxValid, type BBox } from '@geom/index';
+import { type CadDocument, type DimStyle, type DimensionEntity, type LayoutConfig, PAPER_SIZES_MM, type PaperViewport, type PlotAreaChoice } from './types';
 import { isViewportUnusableForDimScale } from './viewportSheetCheck';
 
 /** ISO 3098-1 smallest nominal lettering height (mm). Below this the pre-check warns. */
@@ -91,6 +91,24 @@ function lowerFrozenSet(frozenLayers?: readonly string[]): ReadonlySet<string> |
   return new Set(frozenLayers.map((l) => l.toLowerCase()));
 }
 
+function viewportPlotScale(
+  doc: CadDocument,
+  layout: LayoutConfig,
+  vp: PaperViewport,
+): { scale: number; estimated: boolean } | null {
+  if (vp.scale > 0) return { scale: vp.scale, estimated: false };
+  const plotVp = fitPlotViewport(layout, vp);
+  const vpDoc = viewportDocument(doc, plotVp);
+  const bb = plotExtents(vpDoc, vpDoc.entities, { frozenLayers: plotVp.frozenLayers }) ?? emptyBBox();
+  if (!isBBoxValid(bb) || plotVp.width <= 0 || plotVp.height <= 0) return null;
+  const vpt = computeViewportModelTransform(plotVp, vpDoc.settings.units, {
+    size: bboxSize(bb),
+    center: bboxCenter(bb),
+  });
+  if (!(vpt.paperMmPerModelUnit > 0)) return null;
+  return { scale: docUnitToMm(vpDoc.settings.units) / vpt.paperMmPerModelUnit, estimated: true };
+}
+
 /**
  * The plot scale denominators that apply to a sheet: tiled scale, each fixed viewport scale,
  * the sheet scale, or (Fit) an estimate of the fitted scale. `estimated` marks a Fit estimate.
@@ -108,11 +126,9 @@ export function plotScalesForLayout(
     // Never derive dimension scale suggestions from tiny, empty or off-paper viewports.
     const usable = layout.viewports.filter((vp) => !isViewportUnusableForDimScale(doc, layout, vp));
     if (!usable.length) return [];
-    return usable.map((vp) => {
-      if (vp.scale > 0) return { scale: vp.scale, estimated: false };
-      const vpDoc = viewportDocument(doc, vp);
-      return estimateFit(vpDoc, vp.width, vp.height, vp.viewTwistAngle, undefined, vp.frozenLayers);
-    }).filter((s): s is { scale: number; estimated: boolean } => s !== null);
+    return usable
+      .map((vp) => viewportPlotScale(doc, layout, vp))
+      .filter((s): s is { scale: number; estimated: boolean } => s !== null);
   }
   if (layout.scale > 0) return [{ scale: layout.scale, estimated: false }];
   const { doc: areaDoc, windowBox } = resolvePlotArea(doc, plotArea);
@@ -259,10 +275,7 @@ export function checkDimLegibility(doc: CadDocument, layout: LayoutConfig, plotA
     const entries: Array<{ scale: number; estimated: boolean; sized: DimSizing[] }> = [];
     for (const vp of usable) {
       const vpDoc = viewportDocument(doc, vp);
-      const vpScale =
-        vp.scale > 0
-          ? { scale: vp.scale, estimated: false }
-          : estimateFit(vpDoc, vp.width, vp.height, vp.viewTwistAngle, undefined, vp.frozenLayers);
+      const vpScale = viewportPlotScale(doc, layout, vp);
       if (!vpScale) continue;
       entries.push({
         scale: vpScale.scale,
