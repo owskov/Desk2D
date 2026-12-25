@@ -89,6 +89,7 @@ import { applyFileObjects } from '@core/fileObjects';
 import { imageFromFileRecord, PENDING_IMAGE_DEF, resolveImageFiles } from '@core/imageExchange';
 import { applyFileDimensionAssociations, type FileDimAssoc, type FileDimAssocRef } from '@core/dimensionAssociation';
 import { fileDimLayer } from '@core/dimLayerFile';
+import { normalizeViewportTwistRad, viewportDcsToWcsCenter } from '@core/paperSheet';
 import {
   adjustMTextAnchorToTopLeft,
   cleanAutoCadMText,
@@ -1786,6 +1787,35 @@ function extractOrdinateAxisMap(libredwg: LibreDwg, dwgPtr: number, horizDir?: M
 }
 
 /**
+ * Extract native DWG VIEWPORT twist angle (`VIEWTWIST`, radians CCW) keyed by uppercase entity handle.
+ * LibreDWG-web's entity converter currently queries `"twist_angle"` instead of `"VIEWTWIST"`, leaving
+ * `viewTwistAngle` undefined on converted VIEWPORT entities; reading `VIEWTWIST` directly keeps the
+ * workaround isolated inside `src/libs/dwg/reader.ts`.
+ */
+function extractViewportTwistMap(libredwg: LibreDwg, dwgPtr: number): Map<string, number> {
+  const map = new Map<string, number>();
+  try {
+    const ld = libredwg as any;
+    const numObjs = Number(ld.dwg_get_num_objects?.(dwgPtr) ?? 0);
+    for (let i = 0; i < numObjs; i++) {
+      const obj = ld.dwg_get_object(dwgPtr, i);
+      if (!obj || ld.dwg_object_get_fixedtype(obj) !== 34) continue; // DWG_TYPE_VIEWPORT = 34
+      const hObj = ld.dwg_object_get_handle_object(obj);
+      const handleKey = hObj && hObj.value !== undefined ? BigInt(hObj.value).toString(16).toUpperCase() : '';
+      const tio = handleKey ? ld.dwg_object_to_entity_tio(obj) : null;
+      const res = tio ? ld.dwg_dynapi_entity_value(tio, 'VIEWTWIST') : null;
+      if (res?.success && typeof res.data === 'number' && Number.isFinite(res.data)) {
+        const rad = normalizeViewportTwistRad(res.data);
+        if (rad !== 0) map.set(handleKey, rad);
+      }
+    }
+  } catch {
+    // Older libredwg-web without dynapi: fall back to rv.viewTwistAngle in convertDwgViewports.
+  }
+  return map;
+}
+
+/**
  * True for an X-datum ordinate. Its own flag decides when known. Otherwise the stored measurement does when it fits
  * only one axis, measured from the origin along the dimension's UCS axes (`horizDir` = DXF 51 in radians, minus the
  * UCS X angle), and only then the converted type bit 64.
@@ -2217,9 +2247,11 @@ function applyDesk2dBlockMetadata(doc: CadDocument, metaMap: Map<string, Record<
               (r.visible === undefined || typeof r.visible === 'boolean')
             );
           });
-        const { clipPolygon: _c, layerOverrides: _l, ...rest } = v;
+        const { clipPolygon: _c, layerOverrides: _l, viewTwistAngle: rawTwist, ...rest } = v;
+        const twistRad = num(rawTwist) ? normalizeViewportTwistRad(rawTwist) : 0;
         return {
           ...rest,
+          ...(twistRad !== 0 ? { viewTwistAngle: twistRad } : {}),
           ...(clipOk ? { clipPolygon: v.clipPolygon } : {}),
           ...(ovOk ? { layerOverrides: ov } : {}),
           locked: Boolean(v.locked),
@@ -2398,6 +2430,7 @@ function convertDwgDatabase(
   ordinateAxisMap?: ReadonlyMap<string, 'x' | 'y'>,
   ordinateHorizDirMap?: ReadonlyMap<string, number>,
   dimAssocs?: ReadonlyArray<{ dimension: string; assoc: FileDimAssoc }>,
+  viewportTwistMap?: ReadonlyMap<string, number>,
 ): { doc: CadDocument; droppedCount: number; droppedTypes: Record<string, number>; tablesLowered: number } {
   // Header units & drafting defaults (rebuilt from createDefaultSettings(units) so Imperial DWGs get inch defaults!)
   const hdr = db.header as any;
@@ -2673,6 +2706,14 @@ function convertDwgDatabase(
         const nm = layerHandleToName.get(String(fid).toUpperCase());
         if (nm) frozen.push(nm);
       }
+      const hKey = String(rv?.handle ?? '').trim().toUpperCase().replace(/^0+(?=[0-9A-F])/, '');
+      const rawTwist = viewportTwistMap?.get(hKey) ?? (typeof rv?.viewTwistAngle === 'number' ? rv.viewTwistAngle : 0);
+      const twistRad = normalizeViewportTwistRad(rawTwist);
+      const centerWcs = viewportDcsToWcsCenter(
+        { x: Number(rv?.targetPoint?.x ?? 0), y: Number(rv?.targetPoint?.y ?? 0) },
+        { x: Number(rv?.displayCenter?.x ?? 0), y: Number(rv?.displayCenter?.y ?? 0) },
+        twistRad,
+      );
       out.push({
         id: createId(),
         x: Number((cxMm - wMm * 0.5).toFixed(3)),
@@ -2680,11 +2721,12 @@ function convertDwgDatabase(
         width: Number(wMm.toFixed(3)),
         height: Number(hMm.toFixed(3)),
         camera: {
-          x: Number(rv?.targetPoint?.x ?? 0) + Number(rv?.displayCenter?.x ?? 0),
-          y: Number(rv?.targetPoint?.y ?? 0) + Number(rv?.displayCenter?.y ?? 0),
+          x: centerWcs.x,
+          y: centerWcs.y,
           zoom: 1,
         },
         scale,
+        ...(twistRad !== 0 ? { viewTwistAngle: twistRad } : {}),
         locked: (flags & 16384) !== 0,
         frozenLayers: frozen,
       });
@@ -3349,6 +3391,7 @@ export function convertLibreDwgPtrToCadDocument(
   const styleExtrasMap = extractStyleExtrasMap(libredwg, dwgPtr);
   const ordinateHorizDirMap = new Map<string, number>();
   const ordinateAxisMap = extractOrdinateAxisMap(libredwg, dwgPtr, ordinateHorizDirMap);
+  const viewportTwistMap = extractViewportTwistMap(libredwg, dwgPtr);
   const { doc: converted, droppedCount, droppedTypes, tablesLowered, replaced } = convertCountingReplacements(
     database,
     name,
@@ -3361,6 +3404,7 @@ export function convertLibreDwgPtrToCadDocument(
     ordinateAxisMap,
     ordinateHorizDirMap,
     extractDimAssocs(libredwg, dwgPtr),
+    viewportTwistMap,
   );
   applyDesk2dBlockMetadata(converted, extractDesk2dBlockMetaMap(libredwg, dwgPtr));
   // Desk2D's title block written for other programs: back into the sheet's fields, off the sheet.

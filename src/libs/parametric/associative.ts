@@ -1,8 +1,13 @@
-import type { CadDocument, CadEntity, DimensionEntity, ParametricConstraint } from '../core/types';
+import type { CadDocument, CadEntity, DimensionEntity, ParametricConstraint, RegionCurveSpan, RegionEntity } from '../core/types';
 import { isEntityLocked } from '../core/colors';
 import { LOST_DIMENSION_VALUE, withLostDimensionValue } from '../core/dimensionLostValue';
 import { exactFillLoopTags, exactTagFromEntity, extractClosedLoop } from '../core/entityOps';
-import { getCachedRegionSnapData } from '../core/regionSnap';
+import {
+  type CompiledRegionSnap,
+  findRegionCorner,
+  findRegionCurve,
+  getCachedRegionSnapData,
+} from '../core/regionSnap';
 import { clipEditedFill, updateCircleFillBoundary } from '../core/fillArea';
 import { add, angleBetweenPoints, arcEndpoints, arcSweepCCW, bulgeToArc, dist, eqPt, normalizeAngle, polarPoint, scale, sub, type ExactLoopArea, type Point2D } from '../geom/index';
 import { polylineSegmentBulge, polylineSegmentEnd, polylineSegmentStart } from './bulgeSegment';
@@ -229,9 +234,88 @@ function isAssociativeHatch(entity: CadEntity): boolean {
   return (entity.type === 'hatch' || entity.type === 'gradient') && Boolean(entity.associativeIds?.length);
 }
 
+function resolveRegionAnchor(source: RegionEntity, ref: Ref): Point2D | undefined {
+  const snapData = getCachedRegionSnapData(source);
+  if (ref.pointRole === 'vertex') {
+    if (ref.loopIndex === undefined || ref.vertexIndex === undefined) return undefined;
+    const corner = findRegionCorner(snapData, ref.loopIndex, ref.vertexIndex);
+    return corner ? { x: corner.x, y: corner.y } : undefined;
+  }
+  if (ref.pointRole === 'center') {
+    if (ref.vertexIndex === undefined) return undefined;
+    const curve = findRegionCurve(snapData, ref.vertexIndex);
+    return curve ? curve.center : undefined;
+  }
+  return undefined;
+}
+
+function sameCurveSpanSlot(prev: RegionCurveSpan, next: RegionCurveSpan): boolean {
+  if (prev.kind === 'smooth' || next.kind === 'smooth') return false;
+  if (prev.loopIndex !== next.loopIndex) return false;
+  const pStart = prev.kind === 'circle' ? undefined : prev.startVertex;
+  const nStart = next.kind === 'circle' ? undefined : next.startVertex;
+  const pCount = prev.kind === 'circle' ? undefined : prev.edgeCount;
+  const nCount = next.kind === 'circle' ? undefined : next.edgeCount;
+  return pStart === nStart && pCount === nCount;
+}
+
+function isExactRegionReversal(prev: RegionEntity, next: RegionEntity): boolean {
+  if (prev.loops.length !== next.loops.length || prev.loops.length === 0) return false;
+  let anyChanged = false;
+  for (let li = 0; li < prev.loops.length; li++) {
+    const pLoop = prev.loops[li];
+    const nLoop = next.loops[li];
+    if (pLoop.length !== nLoop.length || pLoop.length < 2) return false;
+    for (let i = 0; i < pLoop.length; i++) {
+      if (!eqPt(pLoop[i], nLoop[nLoop.length - 1 - i], 1e-6)) return false;
+      if (!anyChanged && !eqPt(pLoop[i], nLoop[i], 1e-6)) anyChanged = true;
+    }
+  }
+  if (!anyChanged) return false;
+  const pCurves = prev.curves ?? [];
+  const nCurves = next.curves ?? [];
+  if (pCurves.length !== nCurves.length) return false;
+  for (let ci = 0; ci < pCurves.length; ci++) {
+    const pc = pCurves[ci];
+    const nc = nCurves[ci];
+    if (pc.kind !== nc.kind || pc.loopIndex !== nc.loopIndex) return false;
+    if (pc.kind !== 'smooth' && nc.kind !== 'smooth' && !eqPt(pc.center, nc.center, 1e-6)) return false;
+  }
+  return true;
+}
+
+function detachRegionDimension(
+  dim: DimensionEntity,
+  prevDim: DimensionEntity | undefined,
+  locked: boolean,
+): DimensionEntity {
+  const { assocRef1: _r1, assocRef2: _r2, assocRef3: _r3, ...rest } = dim;
+  if (!prevDim || locked) return rest as DimensionEntity;
+  const restored: DimensionEntity = {
+    ...(rest as DimensionEntity),
+    p1: { ...prevDim.p1 },
+    p2: { ...prevDim.p2 },
+    textPos: { ...prevDim.textPos },
+  };
+  if (prevDim.p3) restored.p3 = { ...prevDim.p3 };
+  else delete restored.p3;
+  if (prevDim.userTextPos) restored.userTextPos = { ...prevDim.userTextPos };
+  else delete restored.userTextPos;
+  if (prevDim.jogPoint) restored.jogPoint = { ...prevDim.jogPoint };
+  else delete restored.jogPoint;
+  if (prevDim.breaks) restored.breaks = prevDim.breaks.map((b) => ({ ...b }));
+  else delete restored.breaks;
+  if (prevDim.ordinateOrigin) restored.ordinateOrigin = { ...prevDim.ordinateOrigin };
+  else delete restored.ordinateOrigin;
+  if (prevDim.ordinateRotation !== undefined) restored.ordinateRotation = prevDim.ordinateRotation;
+  else delete restored.ordinateRotation;
+  return restored;
+}
+
 /** Where an association ref points on its source entity (no circle-rim refs: ordinates bind to points). */
 function anchorPoint(source: CadEntity | undefined, ref: Ref): Point2D | undefined {
   if (!source) return;
+  if (source.type === 'region') return resolveRegionAnchor(source, ref);
   for (const a of anchors(source)) {
     if (a.ref.pointRole === ref.pointRole && a.ref.loopIndex === ref.loopIndex && a.ref.vertexIndex === ref.vertexIndex) return a.point;
   }
@@ -290,7 +374,11 @@ function remapSegmentStart(prev: CadEntity | undefined, next: CadEntity | undefi
   return undefined;
 }
 
-export function repairDimensionVertexRefs(prevDoc: CadDocument, nextDocIn: CadDocument): CadDocument {
+export function repairDimensionVertexRefs(
+  prevDoc: CadDocument,
+  nextDocIn: CadDocument,
+  onDetach?: (dim: DimensionEntity) => void,
+): CadDocument {
   // Fast-exit with zero Map/Array allocations when no associative dimensions exist in model or paper scopes
   const hasModelAssocDim = nextDocIn.entities.some(isAssociativeDimension);
   const hasLayoutAssocDim = nextDocIn.layouts.some((l) => Boolean(l.paperEntities?.some(isAssociativeDimension)));
@@ -299,13 +387,13 @@ export function repairDimensionVertexRefs(prevDoc: CadDocument, nextDocIn: CadDo
   const prevById = new Map(prevDoc.entities.map((e) => [e.id, e]));
   const nextDoc = hasModelAssocDim ? keepAssociativeOrdinateFrames(prevById, nextDocIn) : nextDocIn;
   const topoChanged = new Map<string, Point2D[]>();
-  const regionTopoChanged = new Map<string, Extract<CadEntity, { type: 'region' }>>();
+  const modifiedRegions = new Map<string, { prev: RegionEntity; next: RegionEntity; nextSnap?: CompiledRegionSnap; exactReversed?: boolean }>();
   const swappedLines = new Set<string>();
   const swappedArcs = new Set<string>();
 
   for (const nextEnt of nextDoc.entities) {
     const prevEnt = prevById.get(nextEnt.id);
-    if (!prevEnt || prevEnt.type !== nextEnt.type) continue;
+    if (!prevEnt || prevEnt === nextEnt || prevEnt.type !== nextEnt.type) continue;
 
     if (nextEnt.type === 'line' && prevEnt.type === 'line') {
       if (
@@ -332,42 +420,9 @@ export function repairDimensionVertexRefs(prevDoc: CadDocument, nextDocIn: CadDo
     }
 
     if (nextEnt.type === 'region' && prevEnt.type === 'region') {
-      let regionChanged = prevEnt.loops.length !== nextEnt.loops.length;
-      if (!regionChanged) {
-        for (let li = 0; li < prevEnt.loops.length; li++) {
-          const pLoop = prevEnt.loops[li];
-          const nLoop = nextEnt.loops[li];
-          if (pLoop.length !== nLoop.length) {
-            regionChanged = true;
-            break;
-          }
-          if (pLoop.length >= 2) {
-            const reversed =
-              pLoop.every((p, i) => eqPt(p, nLoop[nLoop.length - 1 - i], 1e-3)) &&
-              pLoop.some((p, i) => !eqPt(p, nLoop[i], 1e-3));
-            if (reversed) {
-              regionChanged = true;
-              break;
-            }
-          }
-        }
-      }
-      if (!regionChanged) {
-        const pCurves = prevEnt.curves ?? [];
-        const nCurves = nextEnt.curves ?? [];
-        if (pCurves.length !== nCurves.length) {
-          regionChanged = true;
-        } else {
-          for (let ci = 0; ci < pCurves.length; ci++) {
-            if (pCurves[ci].kind !== nCurves[ci].kind || pCurves[ci].loopIndex !== nCurves[ci].loopIndex) {
-              regionChanged = true;
-              break;
-            }
-          }
-        }
-      }
-      if (regionChanged) {
-        regionTopoChanged.set(nextEnt.id, nextEnt);
+      // Only inspect regions whose geometry or curve metadata actually changed (O(1) reference check skips unchanged ones).
+      if (prevEnt.loops !== nextEnt.loops || prevEnt.curves !== nextEnt.curves) {
+        modifiedRegions.set(nextEnt.id, { prev: prevEnt, next: nextEnt });
       }
       continue;
     }
@@ -390,14 +445,96 @@ export function repairDimensionVertexRefs(prevDoc: CadDocument, nextDocIn: CadDo
     }
   }
 
-  if (topoChanged.size === 0 && regionTopoChanged.size === 0 && swappedLines.size === 0 && swappedArcs.size === 0) return nextDoc;
+  if (topoChanged.size === 0 && modifiedRegions.size === 0 && swappedLines.size === 0 && swappedArcs.size === 0) return nextDoc;
   let nextById: Map<string, CadEntity> | null = null;
 
-  const repairScope = (scope: CadEntity[]): { entities: CadEntity[]; changed: boolean } => {
+  const validateRegionRef = (ref: Ref): { ref: Ref | undefined; lost: boolean } => {
+    const entry = modifiedRegions.get(ref.entityId)!;
+    const { prev, next } = entry;
+    const nextSnap = (entry.nextSnap ??= getCachedRegionSnapData(next));
+
+    if (ref.pointRole === 'vertex') {
+      const li = ref.loopIndex;
+      const vi = ref.vertexIndex;
+      if (
+        li !== undefined &&
+        vi !== undefined &&
+        prev.loops.length === next.loops.length &&
+        li >= 0 &&
+        li < next.loops.length &&
+        prev.loops[li].length === next.loops[li].length &&
+        vi >= 0 &&
+        vi < next.loops[li].length
+      ) {
+        const reversed = (entry.exactReversed ??= isExactRegionReversal(prev, next));
+        const mappedVi = reversed ? next.loops[li].length - 1 - vi : vi;
+        if (findRegionCorner(nextSnap, li, mappedVi) !== undefined) {
+          return { ref: mappedVi === vi ? ref : { ...ref, vertexIndex: mappedVi }, lost: false };
+        }
+      }
+      return { ref: undefined, lost: true };
+    }
+
+    if (ref.pointRole === 'center') {
+      const ci = ref.vertexIndex;
+      const prevCurves = prev.curves;
+      const nextCurves = next.curves;
+      if (ci === undefined || !prevCurves || ci < 0 || ci >= prevCurves.length) {
+        return { ref: undefined, lost: true };
+      }
+      const prevCurve = prevCurves[ci];
+      if (
+        prevCurve.kind === 'smooth' ||
+        prev.loops.length !== next.loops.length ||
+        prevCurve.loopIndex < 0 ||
+        prevCurve.loopIndex >= next.loops.length ||
+        prev.loops[prevCurve.loopIndex].length !== next.loops[prevCurve.loopIndex].length
+      ) {
+        return { ref: undefined, lost: true };
+      }
+      // Fast path: same curve slot index with matching structural span identity (loopIndex, startVertex, edgeCount)
+      if (
+        nextCurves &&
+        ci < nextCurves.length &&
+        sameCurveSpanSlot(prevCurve, nextCurves[ci]) &&
+        findRegionCurve(nextSnap, ci) !== undefined
+      ) {
+        return { ref, lost: false };
+      }
+      // Structural index shift (e.g. an unrelated tiny curve shrank below EPS during SCALE): match strictly by span slot, never by coordinate!
+      if (nextCurves && nextCurves.length !== prevCurves.length) {
+        let matchIndex = -1;
+        for (let k = 0; k < nextSnap.curves.length; k++) {
+          const candIdx = nextSnap.curves[k].curveIndex;
+          const candRaw = nextCurves[candIdx];
+          if (candRaw && sameCurveSpanSlot(prevCurve, candRaw)) {
+            if (matchIndex >= 0) {
+              matchIndex = -1;
+              break;
+            }
+            matchIndex = candIdx;
+          }
+        }
+        if (matchIndex >= 0) {
+          return { ref: matchIndex === ci ? ref : { ...ref, vertexIndex: matchIndex }, lost: false };
+        }
+      }
+      return { ref: undefined, lost: true };
+    }
+
+    return { ref: undefined, lost: true };
+  };
+
+  const repairScope = (
+    scope: CadEntity[],
+    prevScopeById: Map<string, CadEntity>,
+  ): { entities: CadEntity[]; changed: boolean } => {
     let anyUpdated = false;
     const nextScope = scope.map((ent) => {
       if (ent.type !== 'dimension') return ent;
+      if (!(ent.assocRef1 || ent.assocRef2 || ent.assocRef3)) return ent;
       let lostArc = false;
+      let lostRegionLink = false;
       const fixRef = (ref: Ref | undefined, currentPt: Point2D | undefined): Ref | undefined => {
         if (!ref) return ref;
         if (swappedLines.has(ref.entityId)) {
@@ -457,29 +594,15 @@ export function repairDimensionVertexRefs(prevDoc: CadDocument, nextDocIn: CadDo
             ? undefined
             : { ...ref, vertexIndex: remapped, ...(nextEdgeSign !== undefined ? { edgeSign: nextEdgeSign } : {}) };
         }
-        if (regionTopoChanged.has(ref.entityId)) {
-          if (!currentPt) {
+        if (modifiedRegions.has(ref.entityId)) {
+          const check = validateRegionRef(ref);
+          if (check.lost) {
+            lostRegionLink = true;
             anyUpdated = true;
             return undefined;
           }
-          const reg = regionTopoChanged.get(ref.entityId)!;
-          let bestRef: Ref | undefined;
-          let bestD = 1e-2;
-          for (const a of anchors(reg)) {
-            if (a.ref.pointRole !== ref.pointRole) continue;
-            const d = dist(currentPt, a.point);
-            if (d <= bestD) {
-              bestD = d;
-              bestRef = a.ref;
-            }
-          }
-          if (bestRef) {
-            if (bestRef.loopIndex === ref.loopIndex && bestRef.vertexIndex === ref.vertexIndex) return ref;
-            anyUpdated = true;
-            return bestRef;
-          }
-          anyUpdated = true;
-          return undefined;
+          if (check.ref !== ref) anyUpdated = true;
+          return check.ref;
         }
         if (ref.pointRole !== 'vertex' || !currentPt) return ref;
         const pts = topoChanged.get(ref.entityId);
@@ -507,6 +630,16 @@ export function repairDimensionVertexRefs(prevDoc: CadDocument, nextDocIn: CadDo
       const r2 = fixRef(ent.assocRef2, ent.p2);
       const r3 = fixRef(ent.assocRef3, ent.p3);
       if (lostArc) return withoutArc(ent);
+      if (lostRegionLink) {
+        const prevEnt = prevScopeById.get(ent.id);
+        const detached = detachRegionDimension(
+          ent,
+          prevEnt?.type === 'dimension' ? prevEnt : undefined,
+          isEntityLocked(ent, nextDoc),
+        );
+        onDetach?.(detached);
+        return detached;
+      }
       if (r1 !== ent.assocRef1 || r2 !== ent.assocRef2 || r3 !== ent.assocRef3) {
         return { ...ent, assocRef1: r1, assocRef2: r2, assocRef3: r3 };
       }
@@ -515,13 +648,15 @@ export function repairDimensionVertexRefs(prevDoc: CadDocument, nextDocIn: CadDo
     return { entities: anyUpdated ? nextScope : scope, changed: anyUpdated };
   };
 
-  const mainRes = repairScope(nextDoc.entities);
+  const mainRes = repairScope(nextDoc.entities, prevById);
   let layouts = nextDoc.layouts;
   let layoutsChanged = false;
   for (let i = 0; i < nextDoc.layouts.length; i++) {
     const pe = nextDoc.layouts[i].paperEntities;
     if (!pe || pe.length === 0) continue;
-    const pRes = repairScope(pe);
+    const prevLayout = prevDoc.layouts.find((l) => l.id === nextDoc.layouts[i].id);
+    const prevPaperById = new Map((prevLayout?.paperEntities ?? []).map((e) => [e.id, e]));
+    const pRes = repairScope(pe, prevPaperById);
     if (pRes.changed) {
       if (!layoutsChanged) {
         layouts = [...nextDoc.layouts];
@@ -720,6 +855,9 @@ export function syncAssociativeDimensions(doc: CadDocument): CadDocument {
         if (ref.pointRole === 'end') return arc.end;
         const ang = ref.angle ?? (fallbackPoint ? angleBetweenPoints(dim.p1, fallbackPoint) : 0);
         return polarPoint(arc.center, arc.radius, ang);
+      }
+      if (source.type === 'region') {
+        return resolveRegionAnchor(source, ref);
       }
       for (const a of anchors(source)) {
         if (a.ref.pointRole === ref.pointRole && a.ref.loopIndex === ref.loopIndex && a.ref.vertexIndex === ref.vertexIndex) return a.point;
