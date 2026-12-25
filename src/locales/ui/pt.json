@@ -10042,5 +10042,8 @@
   "STB ({count})": "STB ({count})",
   "Pick from layer…": "Escolher da camada…",
   "paper sheet": "folha",
-  "paper sheets": "folhas"
+  "paper sheets": "folhas",
+  "app.history::PLOT WINDOW: Cancelled — returned to the PDF dialog with your settings kept.": "PLOT WINDOW: Cancelado — retorno à caixa de diálogo de PDF mantendo suas configurações.",
+  "app.history::PLOT WINDOW: Opposite corner must form a non-empty rectangle — click another corner.": "PLOT WINDOW: O canto oposto deve formar um retângulo não vazio — clique em outro canto.",
+  "app.history::PLOT WINDOW: Area set ({width} × {height} {units}).": "PLOT WINDOW: Área definida ({width} × {height} {units})."
 }

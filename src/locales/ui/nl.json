@@ -10042,5 +10042,8 @@
   "STB ({count})": "STB ({count})",
   "Pick from layer…": "Kies uit laag…",
   "paper sheet": "vel",
-  "paper sheets": "vellen"
+  "paper sheets": "vellen",
+  "app.history::PLOT WINDOW: Cancelled — returned to the PDF dialog with your settings kept.": "PLOT WINDOW: Geannuleerd — terug naar het PDF-venster met je instellingen behouden.",
+  "app.history::PLOT WINDOW: Opposite corner must form a non-empty rectangle — click another corner.": "PLOT WINDOW: De overliggende hoek moet een niet-lege rechthoek vormen — klik op een andere hoek.",
+  "app.history::PLOT WINDOW: Area set ({width} × {height} {units}).": "PLOT WINDOW: Gebied ingesteld ({width} × {height} {units})."
 }

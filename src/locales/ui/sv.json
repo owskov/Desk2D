@@ -10042,5 +10042,8 @@
   "STB ({count})": "STB ({count})",
   "Pick from layer…": "Välj från lager…",
   "paper sheet": "ark",
-  "paper sheets": "ark"
+  "paper sheets": "ark",
+  "app.history::PLOT WINDOW: Cancelled — returned to the PDF dialog with your settings kept.": "PLOT WINDOW: Avbruten — tillbaka till PDF-dialogen med dina inställningar sparade.",
+  "app.history::PLOT WINDOW: Opposite corner must form a non-empty rectangle — click another corner.": "PLOT WINDOW: Motsatt hörn måste bilda en icke-tom rektangel — klicka på ett annat hörn.",
+  "app.history::PLOT WINDOW: Area set ({width} × {height} {units}).": "PLOT WINDOW: Område valt ({width} × {height} {units})."
 }

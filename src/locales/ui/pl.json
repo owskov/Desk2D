@@ -10042,5 +10042,8 @@
   "STB ({count})": "STB ({count})",
   "Pick from layer…": "Wybierz z warstwy…",
   "paper sheet": "arkusz",
-  "paper sheets": "arkusze"
+  "paper sheets": "arkusze",
+  "app.history::PLOT WINDOW: Cancelled — returned to the PDF dialog with your settings kept.": "PLOT WINDOW: Anulowano — powrót do okna PDF z zachowaniem ustawień.",
+  "app.history::PLOT WINDOW: Opposite corner must form a non-empty rectangle — click another corner.": "PLOT WINDOW: Przeciwległy narożnik musi tworzyć niepusty prostokąt — kliknij inny narożnik.",
+  "app.history::PLOT WINDOW: Area set ({width} × {height} {units}).": "PLOT WINDOW: Ustawiono obszar ({width} × {height} {units})."
 }

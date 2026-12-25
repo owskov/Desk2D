@@ -10027,8 +10027,8 @@
   "Selection (none selected)": "Sélection (aucune)",
   "Pick window on canvas →": "Choisir une fenêtre sur le dessin →",
   "Repick window →": "Rechoisir la fenêtre →",
-  "PLOT WINDOW: Click first corner of the area to plot (Esc to cancel):": "FENÊTRE DE TRACÉ : Cliquez sur le premier coin de la zone (Échap pour annuler) :",
-  "PLOT WINDOW: Click opposite corner (Esc to cancel):": "FENÊTRE DE TRACÉ : Cliquez sur le coin opposé (Échap pour annuler) :",
+  "PLOT WINDOW: Click first corner of the area to plot (Esc to cancel):": "FENÊTRE DE TRACÉ : Cliquez sur le premier coin de la zone (Esc pour annuler) :",
+  "PLOT WINDOW: Click opposite corner (Esc to cancel):": "FENÊTRE DE TRACÉ : Cliquez sur le coin opposé (Esc pour annuler) :",
   "Scale is set per viewport ({scales}).": "L'échelle est définie par fenêtre ({scales}).",
   "Edit viewports…": "Modifier les fenêtres…",
   "Set drawing dimension scale to {factor}": "Définir l'échelle des cotes du dessin sur {factor}",
@@ -10042,5 +10042,8 @@
   "STB ({count})": "STB ({count})",
   "Pick from layer…": "Choisir depuis un calque…",
   "paper sheet": "feuille",
-  "paper sheets": "feuilles"
+  "paper sheets": "feuilles",
+  "app.history::PLOT WINDOW: Cancelled — returned to the PDF dialog with your settings kept.": "PLOT WINDOW : Annulé — retour à la boîte de dialogue PDF avec vos paramètres conservés.",
+  "app.history::PLOT WINDOW: Opposite corner must form a non-empty rectangle — click another corner.": "PLOT WINDOW : Le coin opposé doit former un rectangle non vide — cliquez sur un autre coin.",
+  "app.history::PLOT WINDOW: Area set ({width} × {height} {units}).": "PLOT WINDOW : Zone définie ({width} × {height} {units})."
 }

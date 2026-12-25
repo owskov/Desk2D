@@ -10090,5 +10090,8 @@
   "STB ({count})": "STB ({count})",
   "Pick from layer…": "Katmandan seç…",
   "paper sheet": "sayfa",
-  "paper sheets": "sayfa"
+  "paper sheets": "sayfa",
+  "app.history::PLOT WINDOW: Cancelled — returned to the PDF dialog with your settings kept.": "PLOT WINDOW: İptal edildi — ayarlarınız korunarak PDF penceresine dönüldü.",
+  "app.history::PLOT WINDOW: Opposite corner must form a non-empty rectangle — click another corner.": "PLOT WINDOW: Karşı köşe boş olmayan bir dikdörtgen oluşturmalıdır — başka bir köşeye tıklayın.",
+  "app.history::PLOT WINDOW: Area set ({width} × {height} {units}).": "PLOT WINDOW: Alan ayarlandı ({width} × {height} {units})."
 }

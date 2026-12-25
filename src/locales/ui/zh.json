@@ -10091,5 +10091,8 @@
   "STB ({count})": "STB ({count})",
   "Pick from layer…": "从图层选取…",
   "paper sheet": "张纸",
-  "paper sheets": "张纸"
+  "paper sheets": "张纸",
+  "app.history::PLOT WINDOW: Cancelled — returned to the PDF dialog with your settings kept.": "PLOT WINDOW：已取消 — 已返回 PDF 对话框并保留您的设置。",
+  "app.history::PLOT WINDOW: Opposite corner must form a non-empty rectangle — click another corner.": "PLOT WINDOW：对角点必须构成非空矩形 — 请单击另一个角点。",
+  "app.history::PLOT WINDOW: Area set ({width} × {height} {units}).": "PLOT WINDOW：已设置区域（{width} × {height} {units}）。"
 }

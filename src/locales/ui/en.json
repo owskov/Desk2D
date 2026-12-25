@@ -10042,5 +10042,8 @@
   "STB ({count})": "STB ({count})",
   "Pick from layer…": "Pick from layer…",
   "paper sheet": "sheet",
-  "paper sheets": "sheets"
+  "paper sheets": "sheets",
+  "app.history::PLOT WINDOW: Cancelled — returned to the PDF dialog with your settings kept.": "PLOT WINDOW: Cancelled — returned to the PDF dialog with your settings kept.",
+  "app.history::PLOT WINDOW: Opposite corner must form a non-empty rectangle — click another corner.": "PLOT WINDOW: Opposite corner must form a non-empty rectangle — click another corner.",
+  "app.history::PLOT WINDOW: Area set ({width} × {height} {units}).": "PLOT WINDOW: Area set ({width} × {height} {units})."
 }
