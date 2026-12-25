@@ -76,7 +76,9 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.cutlist.clickWherePlace", "({t0}): Click where to place the table (top-left corner) {o0}:"],
   // DOGBONE
   ["prompt.dogbone.tBoneEnter", "({w0}, T-bone, {w1}): Enter your router bit diameter ({t0}) — a round relief this size is cut into each corner so square parts fit snugly:"],
+  ["prompt.dogbone.tBoneEnterDef", "({w0}, T-bone, {w1}): Enter your router bit diameter ({t0}) <{v0}> — a round relief this size is cut into each corner so square parts fit snugly:"],
   ["prompt.dogbone.dogBoneEnter", "({w0}, dog-bone, {w1}): Enter your router bit diameter ({t0}) — a round relief this size is cut into each corner so square parts fit snugly:"],
+  ["prompt.dogbone.dogBoneEnterDef", "({w0}, dog-bone, {w1}): Enter your router bit diameter ({t0}) <{v0}> — a round relief this size is cut into each corner so square parts fit snugly:"],
   ["prompt.dogbone.selectClosedPockets", "Select the closed pockets, slots or part outlines to relieve (click, W/C window, Enter when done):"],
   // PLACETABLE
   ["prompt.placetable.clickWhereTop", "Click where the top-left corner of the {w0} goes (or type x,y) — Esc cancels:"],
@@ -99,7 +101,7 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   // WIPEOUT
   ["prompt.wipeout.specifyFirstCorner", "Specify first corner point of masking polygon (or {o0}):"],
   // LENGTHEN
-  ["prompt.lengthen.modeDeltaClick", "Mode=Delta (+{v0}). Click line/arc near end or {o0}:"],
+  ["prompt.lengthen.modeDeltaClick", "Mode=Delta (+{v0}). Click open line, arc, polyline, or spline near end or {o0}:"],
   // CENTERMARK
   ["prompt.centermark.selectCircleArc", "Select circle or arc to add center mark (Esc to finish):"],
   // CENTERLINE
@@ -129,7 +131,7 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   // STRETCH
   ["prompt.stretch.specifyFirstCorner", "Specify first corner of crossing window around vertices to stretch:"],
   // BREAK
-  ["prompt.break.selectLinePolyline", "Select line, polyline, circle, or arc to break:"],
+  ["prompt.break.selectLinePolyline", "Select line, polyline, circle, arc, ellipse, or spline to break:"],
   // MATCHPROP
   ["prompt.matchprop.selectSourceObject", "Select source object:"],
   // ALIGN
@@ -249,9 +251,9 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.lengthen.enterDeltaLength", "Enter delta length (positive or negative):"],
   ["prompt.lengthen.enterPercentage", "Enter percentage (e.g. {v0} or {v1}):"],
   ["prompt.lengthen.enterDesiredTotal", "Enter desired total length:"],
-  ["prompt.lengthen.modeDeltaClick2", "Mode=delta ({v0}). Click line or arc near end to lengthen:"],
-  ["prompt.lengthen.modePercentClick", "Mode=percent ({v0}). Click line or arc near end to lengthen:"],
-  ["prompt.lengthen.modeTotalClick", "Mode=total ({v0}). Click line or arc near end to lengthen:"],
+  ["prompt.lengthen.modeDeltaClick2", "Mode=delta ({v0}). Click open line, arc, polyline, or spline near end to lengthen:"],
+  ["prompt.lengthen.modePercentClick", "Mode=percent ({v0}). Click open line, arc, polyline, or spline near end to lengthen:"],
+  ["prompt.lengthen.modeTotalClick", "Mode=total ({v0}). Click open line, arc, polyline, or spline near end to lengthen:"],
   // POLYGON
   ["prompt.polygon.sidesEdgeSpecify2", "({v0} sides, Edge) Specify first endpoint of edge:"],
   ["prompt.polygon.sidesCircumscribedSpecify2", "({v0} sides, Circumscribed) Specify radius:"],
@@ -503,6 +505,7 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.geomdoctor.willFixRed", "({w0}) will fix: {w1} Red dashed lines are removed; the preview shows the repaired outlines. Apply? {o0} <{d0}>:"],
   // KERFCOMP
   ["prompt.kerfcomp.enterKerfWidth", "({w0}): Enter the kerf ({t0}) — the width the laser/plasma burns away; for a router it is the bit diameter (e.g. {v0} = a {v1} mm bit). Toolpaths go on layer {t1} (outer outlines +½ kerf, holes −½ kerf); your outlines stay unchanged:"],
+  ["prompt.kerfcomp.enterKerfWidthDef", "({w0}): Enter the kerf ({t0}) <{v0}> — the width the laser/plasma burns away; for a router it is the bit diameter (e.g. {v1} = a {v2} mm bit). Toolpaths go on layer {t1} (outer outlines +½ kerf, holes −½ kerf); your outlines stay unchanged:"],
   // DIMJOGGED
   ["prompt.dimjogged.clickPointSelected", "Click a point on the selected circle's rim:"],
   ["prompt.dimjogged.clickPointSelected2", "Click a point on the selected arc's rim:"],

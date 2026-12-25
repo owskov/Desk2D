@@ -4,9 +4,9 @@
  * DXF, no document index), because the Pre-Export Check loads it from the core library.
  */
 import { hexToRgb } from '../core/colors';
-import { CUT_WORDS, hasCutWord, tokenizeCadName } from '../core/cutLayerNames';
+import { CUT_WORDS, hasCutWord, hasHoleWord, tokenizeCadName } from '../core/cutLayerNames';
 
-type LayerRole = 'cut' | 'score' | 'engrave' | 'ignore';
+export type LayerRole = 'cut' | 'score' | 'engrave' | 'ignore';
 
 // ---------------------------------------------------------------------------------------------
 // Name dictionaries (EN / DA / DE / SV / NO)
@@ -154,6 +154,18 @@ export function classifyLayerAutoRole(
   return 'cut';
 }
 
+/**
+ * The role a layer plays by its NAME alone, with the same words as `classifyLayerAutoRole` (no colour, nothing hidden,
+ * marking layers kept). `byName` is false when nothing in the name decided it and the role is only the default cut.
+ * 2D Nesting reads layers this way, so it can never disagree with Laser Studio about what is engraving or a bend line.
+ */
+export function layerRoleByName(layerName: string): { role: LayerRole; byName: boolean } {
+  const role = classifyLayerAutoRole(layerName, true, undefined, false, {});
+  if (role !== 'cut') return { role, byName: true };
+  // A hole word (HULLER, HOLES) says cut too, but only when no other word in the name says what the layer is.
+  return { role, byName: hasCutWord(layerName) || (classifyCadName(layerName) === null && hasHoleWord(layerName)) };
+}
+
 // ---------------------------------------------------------------------------------------------
 // Bend notes and mark layers (laser-keep-felt-01)
 // ---------------------------------------------------------------------------------------------
@@ -182,4 +194,38 @@ export function isMarkLayerName(name: string | undefined): boolean {
   const tokens = tokenizeCadName(name);
   if (tokens.some((t) => SCORE_WORDS.has(t) || ENGRAVE_WORDS.has(t))) return true;
   return classifyCadName(name) === 'bend';
+}
+
+const ENGRAVE_LAYER_EXTRA_WORDS = new Set(['score', 'scoring', 'crease', 'rids', 'marking', 'etchline', 'kiss']);
+
+/** Compound title-block words that never name a part (TITLE_BLOCK, ISO_TITLEBLOCK, DIN_SCHRIFTFELD…). */
+const STRONG_TITLE_COMPOUNDS = [
+  'titleblock', 'titelblock', 'titelblok', 'schriftfeld', 'tegningshoved',
+  'zeichnungsrahmen', 'formatramme', 'drawingframe',
+];
+
+/**
+ * A block or layer name that is unmistakably a title block (TITLEBLOCK, TITLE_BLOCK, TEGNINGSHOVED,
+ * SCHRIFTFELD, TITLE…, not the ambiguous FRAME/RAMME/TITLE_PLATE). Shared by Laser Clean and Split Parts.
+ */
+export function isStrongTitleBlockName(name: string | undefined): boolean {
+  if (!name || hasCutWord(name)) return false;
+  if (classifyCadName(name, true) === 'titleblock' && tokenizeCadName(name).some((t) => WORD_SETS.titleblock.has(t))) return true;
+  const squashed = name.toLowerCase().replace(/[^a-z0-9æøåäöüß]/g, '');
+  return STRONG_TITLE_COMPOUNDS.some((w) => squashed.includes(w));
+}
+
+/**
+ * A layer explicitly named for engraving, etching, scoring or marking (ENGRAVE, GRAVERING, ETCH, SCORE, RIDS,
+ * MARKING, RASTER …), using the same dictionaries as `classifyLayerAutoRole`. Cut words (`CUT_ENGRAVE`) and
+ * categories with their own Laser Clean rules (bend, hatch, dimension, title block, text, centre line, construction)
+ * stay handled by their own rules.
+ */
+export function isEngraveLayerName(name: string | undefined): boolean {
+  if (!name || hasCutWord(name)) return false;
+  if (classifyCadName(name, false) !== null) return false;
+  const tokens = tokenizeCadName(name);
+  if (tokens.some((t) => ENGRAVE_WORDS.has(t) || ENGRAVE_LAYER_EXTRA_WORDS.has(t))) return true;
+  const lower = name.toLowerCase();
+  return lower.includes('gravering') || lower.includes('engraving') || lower.includes('engrave');
 }

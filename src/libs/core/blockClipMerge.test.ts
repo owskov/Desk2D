@@ -1,0 +1,154 @@
+import { describe, expect, it } from 'vitest';
+import { createBlankDocument, documentBBox, makeBaseProps, type CadDocument, type CadEntity, type InsertEntity, type LayoutConfig, type PaperViewport } from './index';
+import { withInsertClip } from './blockClip';
+import { plotExtents } from './plotExtents';
+import { purgeDocument } from './modifyOps';
+import { syncBlockAttributes } from './blockOps';
+import { computePaperSheetTransform, computeViewportModelTransform, viewportModelToPaperMm } from './paperSheet';
+import { parseDxf, writeDxf } from '@dxf/index';
+import { exportDocumentToPdf } from '@export/pdfExporter';
+import { renderPaperSpaceLayout } from '../renderer/canvasRenderer';
+import type { Point2D } from '@geom/index';
+
+/**
+ * blok-beskaering-03: a clipped block after `udvikling` brought rotated paper viewports, the PURGE/ATTSYNC changes and
+ * the faster Zoom Extents (scene index in drawings with many objects).
+ *
+ * Block PLATE: an outline 0..100 × 0..20. The copy at (0,0) is clipped to x −1..50.
+ */
+const rect = (x1: number, y1: number, x2: number, y2: number): Point2D[] => [{ x: x1, y: y1 }, { x: x2, y: y1 }, { x: x2, y: y2 }, { x: x1, y: y2 }];
+
+function plateDoc(): { doc: CadDocument; a: InsertEntity } {
+  const doc = createBlankDocument('Clip', 'mm');
+  const p = () => makeBaseProps(doc);
+  doc.blocks.PLATE = {
+    name: 'PLATE', basePoint: { x: 0, y: 0 },
+    entities: [{ ...p(), type: 'polyline', closed: true, vertices: rect(0, 0, 100, 20) } as CadEntity],
+  };
+  const a = withInsertClip({ ...p(), type: 'insert', blockName: 'PLATE', position: { x: 0, y: 0 }, rotation: 0, scaleX: 1, scaleY: 1 } as InsertEntity, rect(-1, -1, 50, 21));
+  doc.entities = [a];
+  return { doc, a };
+}
+
+const PT = 72 / 25.4;
+type M = number[];
+const mul = (a: M, b: M): M => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
+
+/** Clip paths set on a canvas while drawing a sheet, in sheet mm (+Y up). */
+function screenClipPaths(layout: LayoutConfig, doc: CadDocument): Point2D[][] {
+  const W = 1200, H = 800;
+  const { pxPerMm, sx, sy, ph } = computePaperSheetTransform(W, H, layout);
+  let m: M = [1, 0, 0, 1, 0, 0];
+  const stack: M[] = [];
+  let path: Point2D[] = [];
+  const clips: Point2D[][] = [];
+  const at = (x: number, y: number): Point2D => {
+    const X = m[0] * x + m[2] * y + m[4], Y = m[1] * x + m[3] * y + m[5];
+    return { x: (X - sx) / pxPerMm, y: ph - (Y - sy) / pxPerMm };
+  };
+  const ctx: Record<string, unknown> = {
+    canvas: { width: W, height: H },
+    save: () => stack.push([...m]), restore: () => { m = stack.pop() ?? m; },
+    setTransform: (...v: number[]) => { m = v.length === 6 ? v : [1, 0, 0, 1, 0, 0]; }, resetTransform: () => { m = [1, 0, 0, 1, 0, 0]; },
+    getTransform: () => ({ a: m[0], b: m[1], c: m[2], d: m[3], e: m[4], f: m[5] }),
+    translate: (x: number, y: number) => { m = mul(m, [1, 0, 0, 1, x, y]); },
+    rotate: (r: number) => { m = mul(m, [Math.cos(r), Math.sin(r), -Math.sin(r), Math.cos(r), 0, 0]); },
+    scale: (x: number, y: number) => { m = mul(m, [x, 0, 0, y, 0, 0]); },
+    transform: (...v: number[]) => { m = mul(m, v); },
+    beginPath: () => { path = []; }, moveTo: (x: number, y: number) => path.push(at(x, y)), lineTo: (x: number, y: number) => path.push(at(x, y)),
+    clip: () => clips.push([...path]),
+    measureText: (t: string) => ({ width: t.length * 6, actualBoundingBoxAscent: 7, actualBoundingBoxDescent: 2, actualBoundingBoxLeft: 0, actualBoundingBoxRight: t.length * 6 }),
+    getLineDash: () => [], createLinearGradient: () => ({ addColorStop: () => {} }), createRadialGradient: () => ({ addColorStop: () => {} }),
+    createPattern: () => null, getImageData: () => ({ data: new Uint8ClampedArray(4) }),
+  };
+  const state: Record<string, unknown> = {};
+  const proxy = new Proxy(ctx, {
+    get: (t, k: string) => (k in t ? t[k] : k in state ? state[k] : () => {}),
+    set: (t, k: string, v) => { if (k in t) t[k] = v; else state[k] = v; return true; },
+  });
+  renderPaperSpaceLayout(proxy as unknown as CanvasRenderingContext2D, W, H, doc, layout);
+  return clips;
+}
+
+/** Clip paths (`… W n`) on the first PDF page, in sheet mm. */
+function pdfClipPaths(bytes: Uint8Array): Point2D[][] {
+  const raw = new TextDecoder('latin1').decode(bytes);
+  const stream = [...raw.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)].map((s) => s[1]).find((s) => / [ml]\b/.test(s)) ?? '';
+  const toks = stream.match(/\((?:\\.|[^\\)])*\)|<[0-9A-Fa-f\s]*>|\[[^\]]*\]|\/[^\s/[\]()<>]+|[^\s[\]()<>/]+/g) ?? [];
+  let ctm: M = [1, 0, 0, 1, 0, 0];
+  const st: M[] = [];
+  let num: number[] = [];
+  let path: Point2D[] = [];
+  const clips: Point2D[][] = [];
+  const P = (x: number, y: number): Point2D => ({ x: (ctm[0] * x + ctm[2] * y + ctm[4]) / PT, y: (ctm[1] * x + ctm[3] * y + ctm[5]) / PT });
+  for (const t of toks) {
+    if (/^-?[\d.]+$/.test(t)) { num.push(Number(t)); continue; }
+    if (t === 'q') st.push([...ctm]);
+    else if (t === 'Q') ctm = st.pop() ?? ctm;
+    else if (t === 'cm') ctm = mul(ctm, num.slice(-6));
+    else if (t === 'm') path = [P(num[num.length - 2], num[num.length - 1])];
+    else if (t === 'l') path.push(P(num[num.length - 2], num[num.length - 1]));
+    else if (t === 'W' || t === 'W*') clips.push([...path]);
+    else if (['S', 's', 'f', 'f*', 'B', 'n'].includes(t)) path = [];
+    num = [];
+  }
+  return clips;
+}
+
+const sameCorners = (got: Point2D[], want: Point2D[], tol = 0.1) =>
+  got.length >= want.length && want.every((w) => got.some((g) => Math.hypot(g.x - w.x, g.y - w.y) < tol));
+
+describe('a clipped block after the merge with rotated viewports, PURGE and the faster Zoom Extents', () => {
+  it.each([0, 30, -90])('a viewport turned %d° clips the block on screen and in PDF at the same place', (deg) => {
+    const { doc } = plateDoc();
+    const vp: PaperViewport = {
+      id: 'vp', x: 100, y: 60, width: 180, height: 140, camera: { x: 40, y: 10, zoom: 1 }, scale: 1,
+      ...(deg ? { viewTwistAngle: (deg * Math.PI) / 180 } : {}), locked: false, frozenLayers: [],
+    };
+    const layout: LayoutConfig = {
+      id: 'lay', name: 'Sheet', paperSize: 'A3', orientation: 'landscape', scale: 0, monochrome: false, showTitleBlock: false,
+      title: 'Sheet', author: '', drawingNumber: '', revision: '', viewports: [vp],
+    };
+    doc.layouts = [layout];
+    const t = computeViewportModelTransform(vp, 'mm');
+    const want = rect(-1, -1, 50, 21).map((q) => viewportModelToPaperMm(q, t));
+    const screen = screenClipPaths(layout, doc);
+    expect(screen.some((c) => sameCorners(c, want)), `screen clips: ${JSON.stringify(screen)}`).toBe(true);
+    const pdf = pdfClipPaths(exportDocumentToPdf(doc, layout));
+    expect(pdf.some((c) => sameCorners(c, want)), `PDF clips: ${JSON.stringify(pdf)}`).toBe(true);
+  });
+
+  it('PURGE keeps a clipped block that is only used inside another block, and its clip; ATTSYNC keeps the clip too', () => {
+    const { doc, a } = plateDoc();
+    const p = () => makeBaseProps(doc);
+    doc.blocks.RACK = { name: 'RACK', basePoint: { x: 0, y: 0 }, entities: [{ ...a, id: 'nested' }] };
+    doc.blocks.UNUSED = { name: 'UNUSED', basePoint: { x: 0, y: 0 }, entities: [{ ...p(), type: 'line', p1: { x: 0, y: 0 }, p2: { x: 1, y: 0 } } as CadEntity] };
+    doc.entities = [{ ...p(), type: 'insert', blockName: 'RACK', position: { x: 200, y: 0 }, rotation: 0, scaleX: 1, scaleY: 1 } as InsertEntity];
+    const { doc: purged, removedBlocks } = purgeDocument(doc);
+    expect(removedBlocks).toEqual(['UNUSED']);
+    expect(Object.keys(purged.blocks).sort()).toEqual(['PLATE', 'RACK']);
+    const nested = purged.blocks.RACK.entities[0] as InsertEntity;
+    expect(nested.clipPolygon).toEqual(a.clipPolygon);
+    expect(nested.clipFilter).toEqual(a.clipFilter);
+    // The nested copy is drawn clipped: the drawing ends at 200 + 50.
+    expect(documentBBox(purged).maxX).toBeCloseTo(250, 6);
+    // ATTSYNC on PLATE (a field added) rewrites the nested copy and keeps its clip.
+    purged.blocks.PLATE = { ...purged.blocks.PLATE, attDefs: [{ tag: 'NO', prompt: 'No', defaultValue: '1', position: { x: 0, y: 0 }, height: 2.5 }] };
+    const synced = syncBlockAttributes(purged, 'PLATE').blocks.RACK.entities[0] as InsertEntity;
+    expect(synced.attributes).toEqual({ NO: '1' });
+    expect(synced.clipPolygon).toEqual(a.clipPolygon);
+    expect(synced.clipFilter).toEqual(a.clipFilter);
+  });
+
+  it.each([['a small drawing', 0], ['a drawing with many objects (scene index)', 400]])('Zoom Extents uses the clipped outline in %s', (_n, count) => {
+    const { doc } = plateDoc();
+    const p = () => makeBaseProps(doc);
+    for (let i = 0; i < count; i++) doc.entities.push({ ...p(), type: 'line', p1: { x: (i % 40), y: 0 }, p2: { x: (i % 40) + 1, y: 1 } } as CadEntity);
+    const bb = documentBBox(doc);
+    expect([bb.minX, bb.maxX, bb.minY, bb.maxY].map((v) => +v.toFixed(6))).toEqual([0, 50, 0, 20]);
+    expect(plotExtents(doc)!.maxX).toBeLessThanOrEqual(50 + 1e-6);
+    // Same after a DXF round trip (the clip is read back from SPATIAL_FILTER).
+    const back = parseDxf(writeDxf(doc, { xrefsAsBlocks: true } as never), 'x.dxf');
+    expect(+documentBBox(back).maxX.toFixed(6)).toBe(50);
+  });
+});

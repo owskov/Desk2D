@@ -264,6 +264,12 @@ export const CompareDialog: React.FC<CompareDataDialogProps> = ({
       </div>
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={onClose}>{tr("Cancel")}</button>
+        {/* §7.1: always a way forward, also while Compare waits for the direction (e.g. a blank drawing and one other). */}
+        {otherDocs.length > 0 && onRunHostAction && (
+          <button type="button" className="btn-secondary" data-testid="compare-open-other-btn" onClick={() => { onClose(); onRunHostAction('open'); }}>
+            {tr("Open drawing to compare →")}
+          </button>
+        )}
         {otherDocs.length > 0 && (
           <button type="button" className="btn-primary" data-testid="compare-run-btn" disabled={!target || !known}
             title={target && !known ? tr("Choose first whether this drawing is the older or the newer revision.") : undefined} onClick={run}>{tr("Compare")}</button>

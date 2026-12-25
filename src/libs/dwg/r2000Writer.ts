@@ -1,3 +1,4 @@
+import { DESK2D_TEXT_CAP_APPID, lineSpacingToDxfFactor, TABLE_TITLE_ROW, TABLE_TITLE_SCALE, tableTextBaseline } from '@core/textMetrics';
 import { resolveTableNameCase } from '@core/tableNames';
 import { isMutantActive } from '@core/testHooks';
 import { filledTitleFields, isDesk2dTitleBlock, sheetFieldsForFile, titleFieldIssues, withFileTitleBlocks, type TitleFieldIssue } from '@core/titleBlockFile';
@@ -55,8 +56,10 @@ import {
   documentBBox,
   effectiveLinearRotation,
   effectiveDimLineIncrement,
+  effectiveMTextWidth,
+  effectiveTextHeight,
   explodeEntity,
-  getToleranceDisplayRows,
+  getAnnotativeScaleFactor,
   aciToHex,
   hexToClosestAci,
   layerColorAci,
@@ -73,12 +76,14 @@ import {
   resolveBlockAttributeTexts,
   resolveDynamicInsertEntities,
   sampleSplineEntity,
+  scaleRichMTextAbsHeights,
   tableCellInset,
   TextEntity,
   TextStyle,
   transformEntityByMatrix,
   type XrefEntity,
 } from '@core/index';
+import { toleranceFrameText, toleranceStyleName } from '@core/gdtFrameText';
 import { evaluateFieldText } from '@scripting/index';
 import { arcLengthPrimitives } from '@export/arcLengthDimension';
 import { dimensionDstyleEntries } from '@dxf/writer';
@@ -419,6 +424,7 @@ const T = {
   DICTIONARY: 42,
   GROUP: 72,
   MTEXT: 44,
+  TOLERANCE: 46,
   BLOCK_CONTROL: 48,
   BLOCK_HEADER: 49,
   LAYER_CONTROL: 50,
@@ -634,12 +640,16 @@ type PrimBody =
   | { k: 'solid'; c1: Point2D; c2: Point2D; c3: Point2D; c4: Point2D }
   | { k: 'insert'; block: number; p: Point2D; sx: number; sy: number; rot: number; attribs: AttribSpec[]; eed?: EedBlock[]; clip?: InsertClipFilter }
   | { k: 'attdef'; t: TextSpec; tag: string; prompt: string; flags: number }
+  /** A GD&T feature control frame (TOLERANCE): its text, direction and dimension style; the frame is drawn by the reader. */
+  | { k: 'tolerance'; p: Point2D; dir: Point2D; text: string; dimstyle: number }
   | {
       k: 'dimension';
       /** Object type (`T.DIMENSION_*`). */
       type: number;
       /** Text middle point (DXF 11). */
       textMid: Point2D;
+      /** The user moved the value to textMid (DXF 70 bit 128; flags 1 bit 0 cleared). */
+      userPlaced?: boolean;
       /** User text (DXF 1); empty for the measured value. */
       userText: string;
       measurement: number;
@@ -971,6 +981,7 @@ class R2000Builder {
   private readonly doc: CadDocument;
   private readonly opts: WriteDwgR2000Options;
   private nextHandle = 0x10;
+  private loweringPaperSpace = false;
   private readonly objects = new Map<number, Uint8Array>();
 
   // Fixed control objects & dictionaries
@@ -997,6 +1008,8 @@ class R2000Builder {
   private H_APPID_ACAD = 0;
   private H_APPID_DESK2D = 0;
   private H_APPID_COLOR = 0;
+  /** Registered only, no data: MTEXT spacing in this file is the AutoCAD factor (see DESK2D_TEXT_CAP_APPID). */
+  private H_APPID_TEXTCAP = 0;
   private H_LT_BYBLOCK = 0;
   private H_LT_BYLAYER = 0;
   private H_LT_CONTINUOUS = 0;
@@ -1190,6 +1203,7 @@ class R2000Builder {
     this.H_APPID_ACAD = this.alloc();
     this.H_APPID_DESK2D = this.alloc();
     this.H_APPID_COLOR = this.alloc();
+    this.H_APPID_TEXTCAP = this.alloc();
 
     // DIMSTYLEs: Standard + active + named document styles
     const usedDim = new Set<string>();
@@ -1429,9 +1443,14 @@ class R2000Builder {
     for (const ad of this.opts.modelSpaceAttDefs ?? []) {
       this.modelSpace.prims.push(this.attDefPrim(ad, { x: 0, y: 0 }));
     }
-    for (const e of this.firstPaperLayout?.paperEntities ?? []) this.lowerTop(this.paperSpace.prims, e);
-    for (const { out, layout } of this.extraPaper) {
-      for (const e of layout?.paperEntities ?? []) this.lowerTop(out.prims, e);
+    this.loweringPaperSpace = true;
+    try {
+      for (const e of this.firstPaperLayout?.paperEntities ?? []) this.lowerTop(this.paperSpace.prims, e);
+      for (const { out, layout } of this.extraPaper) {
+        for (const e of layout?.paperEntities ?? []) this.lowerTop(out.prims, e);
+      }
+    } finally {
+      this.loweringPaperSpace = false;
     }
     for (const out of this.userBlocks) {
       const key = [...this.blockByName.entries()].find(([, v]) => v === out)?.[0] ?? out.name;
@@ -1790,7 +1809,7 @@ class R2000Builder {
           out,
           sty,
           e.position,
-          e.height,
+          effectiveTextHeight(doc, e, this.loweringPaperSpace),
           evaluateFieldText(e.fieldExpr || e.text, doc, e),
           e.rotation,
           e.align,
@@ -1801,17 +1820,21 @@ class R2000Builder {
         return;
       case 'mtext': {
         const resolved = evaluateFieldText(e.fieldExpr || e.text, doc, e);
-        const text = encodeMText(resolved ?? '');
+        const effH = effectiveTextHeight(doc, e, this.loweringPaperSpace);
+        const effW = effectiveMTextWidth(doc, e, this.loweringPaperSpace);
+        const annoScale = this.loweringPaperSpace ? 1 : getAnnotativeScaleFactor(doc, e);
+        const text = encodeMText(scaleRichMTextAbsHeights(resolved ?? '', annoScale));
         if (!text.trim()) return;
         out.push({
           k: 'mtext',
           sty,
           p: e.position,
-          h: e.height > 0 ? e.height : 1,
-          w: e.width > 0 ? e.width : 0,
+          h: effH > 0 ? effH : 1,
+          w: effW > 0 ? effW : 0,
           rot: e.rotation || 0,
           text,
-          spacing: Math.max(0.25, Math.min(4, e.lineSpacing > 0 ? e.lineSpacing : 1.35)),
+          // The AutoCAD line spacing factor: 1.0 = single spacing (Desk2D 1.35).
+          spacing: Math.max(0.25, Math.min(4, lineSpacingToDxfFactor(e.lineSpacing))),
           style: this.styleHandle(e.styleName),
           lines: Math.max(1, (resolved ?? '').split(/\r?\n/).length),
         });
@@ -1841,14 +1864,14 @@ class R2000Builder {
       case 'table': {
         this.noteSimplified(e.type, depth);
         const totalW = e.colWidths.reduce((a, b) => a + b, 0);
-        const titleH = e.title ? e.textHeight * 2.2 : 0;
+        const titleH = e.title ? e.textHeight * TABLE_TITLE_ROW : 0;
         const totalH = titleH + e.rowHeights.reduce((a, b) => a + b, 0);
         const x0 = e.position.x;
         let cy = e.position.y;
         const hline = (y: number) => out.push({ k: 'line', sty, p1: { x: x0, y }, p2: { x: x0 + totalW, y } });
         hline(cy);
         if (e.title) {
-          this.pushText(out, sty, { x: x0 + tableCellInset(e.textHeight, totalW), y: cy - titleH * 0.7 }, e.textHeight * 1.1, evaluateFieldText(e.title, doc, e), 0, 'left');
+          this.pushText(out, sty, { x: x0 + tableCellInset(e.textHeight, totalW), y: tableTextBaseline(cy, titleH, e.textHeight * TABLE_TITLE_SCALE) }, e.textHeight * TABLE_TITLE_SCALE, evaluateFieldText(e.title, doc, e), 0, 'left');
           cy -= titleH;
           hline(cy);
         }
@@ -1858,7 +1881,7 @@ class R2000Builder {
           for (let c = 0; c < e.cols; c++) {
             const cw = e.colWidths[c] ?? 60;
             const val = e.cells[r]?.[c] ?? '';
-            if (val) this.pushText(out, sty, { x: cx + tableCellInset(e.textHeight, cw), y: cy - rh * 0.7 }, e.textHeight, evaluateFieldText(val, doc, e), 0, 'left');
+            if (val) this.pushText(out, sty, { x: cx + tableCellInset(e.textHeight, cw), y: tableTextBaseline(cy, rh, e.textHeight) }, e.textHeight, evaluateFieldText(val, doc, e), 0, 'left');
             cx += cw;
           }
           cy -= rh;
@@ -1873,22 +1896,19 @@ class R2000Builder {
         return;
       }
       case 'tolerance': {
-        this.noteSimplified(e.type, depth);
-        const rows = getToleranceDisplayRows(e);
+        // A real TOLERANCE (dwg-tolerance): the program that opens the file draws the frame, its boxes and GD&T symbols
+        // from the text, in the dimension style it came with. Its height goes along as a DIMTXT override, the same
+        // DSTYLE data a DXF save writes, so the frame keeps its size whatever that style's text height is.
         const rot = e.rotation ?? 0;
-        const sinR = Math.sin(rot);
-        const cosR = Math.cos(rot);
-        rows.forEach((cells, rIdx) => {
-          const off = rIdx * e.height * 2;
-          this.pushText(
-            out,
-            sty,
-            { x: e.position.x + off * sinR, y: e.position.y - off * cosR },
-            e.height,
-            `[${cells.map(gdtCellToText).join('|')}]`,
-            rot,
-            'left',
-          );
+        const eed = Number.isFinite(e.height) && e.height > 0 ? dstyleEed(this.H_APPID_ACAD, [[140, 1040, e.height], [40, 1040, 1]]) : null;
+        out.push({
+          k: 'tolerance',
+          sty,
+          p: e.position,
+          dir: { x: Math.abs(Math.cos(rot)) < 1e-12 ? 0 : Math.cos(rot), y: Math.abs(Math.sin(rot)) < 1e-12 ? 0 : Math.sin(rot) },
+          text: toleranceFrameText(e, encodeText, '\n'),
+          dimstyle: this.dimstyleHandle(toleranceStyleName(e, doc)),
+          ...(eed ? { eed: [eed] } : {}),
         });
         return;
       }
@@ -1985,11 +2005,14 @@ class R2000Builder {
     block.prims = geometry;
     this.anonBlocks.push(block);
     const eed = dstyleEed(this.H_APPID_ACAD, dimensionDstyleEntries(e));
+    // A moved value keeps its place (maal-tekst-udenfor-01).
+    const userPlaced = !!e.userTextPos && (e.dimType === 'linear' || e.dimType === 'aligned' || e.dimType === 'angular');
     out.push({
       k: 'dimension',
       sty,
       type,
-      textMid: g.textPoint,
+      textMid: userPlaced ? e.userTextPos! : g.textPoint,
+      ...(userPlaced ? { userPlaced } : {}),
       userText: e.textOverride ? encodeMText(e.textOverride) : '',
       measurement,
       ...(horizDir ? { horizDir } : {}),
@@ -2325,7 +2348,7 @@ class R2000Builder {
     this.writeControl(T.VIEW_CONTROL, this.H_VIEW_CONTROL, []);
     this.writeControl(T.UCS_CONTROL, this.H_UCS_CONTROL, []);
     this.writeControl(T.VPORT_CONTROL, this.H_VPORT_CONTROL, [this.H_VPORT_ACTIVE]);
-    this.writeControl(T.APPID_CONTROL, this.H_APPID_CONTROL, [this.H_APPID_ACAD, this.H_APPID_DESK2D, this.H_APPID_COLOR]);
+    this.writeControl(T.APPID_CONTROL, this.H_APPID_CONTROL, [this.H_APPID_ACAD, this.H_APPID_DESK2D, this.H_APPID_COLOR, this.H_APPID_TEXTCAP]);
     this.writeControl(
       T.DIMSTYLE_CONTROL,
       this.H_DIMSTYLE_CONTROL,
@@ -2414,6 +2437,7 @@ class R2000Builder {
       [this.H_APPID_ACAD, 'ACAD'],
       [this.H_APPID_DESK2D, DESK2D_DWG_APPID],
       [this.H_APPID_COLOR, DESK2D_COLOR_APPID],
+      [this.H_APPID_TEXTCAP, DESK2D_TEXT_CAP_APPID],
     ] as const) {
       const { w, sizePos } = this.beginObject(T.APPID, handle, []);
       this.tableCommon(w, name);
@@ -2534,9 +2558,9 @@ class R2000Builder {
     w.BD(0); // DIMALTRND
     w.B(ds.altUnits ? 1 : 0); // DIMALT
     w.BS(dec); // DIMALTD
-    w.B(1); // DIMTOFL
+    w.B(ds.lineInside === false ? 0 : 1); // DIMTOFL
     w.B(0); // DIMSAH
-    w.B(0); // DIMTIX
+    w.B(ds.textInside ? 1 : 0); // DIMTIX
     w.B(0); // DIMSOXD
     w.CMC(0); // DIMCLRD
     w.CMC(0); // DIMCLRE
@@ -2550,7 +2574,7 @@ class R2000Builder {
     w.BS(0); // DIMFRAC
     w.BS(ds.unitFormat ?? 2); // DIMLUNIT
     w.BS(46); // DIMDSEP: '.', as Desk2D shows every dimension
-    w.BS(0); // DIMTMOVE
+    w.BS(ds.textMove ?? 0); // DIMTMOVE
     w.BS(0); // DIMJUST
     w.B(0); // DIMSD1
     w.B(0); // DIMSD2
@@ -2559,7 +2583,7 @@ class R2000Builder {
     w.BS(0); // DIMALTZ
     w.BS(0); // DIMALTTZ
     w.B(0); // DIMUPT
-    w.BS(3); // DIMATFIT
+    w.BS(ds.fit ?? 3); // DIMATFIT
     inlineHandles?.();
     w.BS(-2); // DIMLWD (ByBlock)
     w.BS(-2); // DIMLWE (ByBlock)
@@ -3151,6 +3175,19 @@ class R2000Builder {
         this.finish(handle, w);
         return;
       }
+      case 'tolerance': {
+        // Open Design Specification §20.4.70 (R2000): no height or gap fields (R13–R14 only); then the handles.
+        const ctx = this.beginEntity(T.TOLERANCE, handle, sty, entmode, prim.eed);
+        const w = ctx.w;
+        w.P3BD(prim.p.x, prim.p.y, 0); // insertion point (DXF 10)
+        w.P3BD(prim.dir.x, prim.dir.y, 0); // x direction (DXF 11)
+        w.P3BD(0, 0, 1); // extrusion (DXF 210)
+        w.TV(prim.text); // frame text (DXF 1)
+        this.entityHandles(ctx, sty, entmode, owner, prev, next);
+        w.H(5, prim.dimstyle); // DIMSTYLE (DXF 3)
+        this.finish(handle, w);
+        return;
+      }
       case 'ellipse': {
         const ctx = this.beginEntity(T.ELLIPSE, handle, sty, entmode, prim.eed);
         const w = ctx.w;
@@ -3238,7 +3275,8 @@ class R2000Builder {
         w.BD(1);
         w.P2RD(prim.textMid);
         w.BD(0); // elevation
-        w.RC(3); // flags 1: text at its default place (DXF 70 without 128) | block used by this dimension only (32)
+        // flags 1: bit 0 = text at its default place (DXF 70 without 128), bit 1 = block used by this dimension only (32)
+        w.RC(prim.userPlaced ? 2 : 3);
         w.TV(prim.userText);
         w.BD(0); // text rotation (0 = along the dimension line)
         w.BD(prim.horizDir ?? 0); // horizontal direction
@@ -3701,25 +3739,3 @@ function isConvexQuad(q: readonly Point2D[]): boolean {
   return true;
 }
 
-function gdtCellToText(cell: string): string {
-  return cell
-    .replace(/⌖/g, 'position')
-    .replace(/⊥/g, 'perpendicularity')
-    .replace(/∥/g, 'parallelism')
-    .replace(/◎/g, 'concentricity')
-    .replace(/⏥/g, 'flatness')
-    .replace(/⎯/g, 'straightness')
-    .replace(/○/g, 'circularity')
-    .replace(/⌭/g, 'cylindricity')
-    .replace(/⌒/g, 'profileLine')
-    .replace(/⌓/g, 'profileSurface')
-    .replace(/∠/g, 'angularity')
-    .replace(/↗/g, 'runout')
-    .replace(/⌰/g, 'totalRunout')
-    .replace(/⌯/g, 'symmetry')
-    .replace(/⌀/g, 'Ø')
-    .replace(/Ⓜ/g, '(M)')
-    .replace(/Ⓛ/g, '(L)')
-    .replace(/Ⓢ/g, '(S)')
-    .replace(/Ⓟ/g, '(P)');
-}

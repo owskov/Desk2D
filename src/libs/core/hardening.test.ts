@@ -18,7 +18,8 @@ import {
   pruneDocumentSceneIndexCache,
   SCENE_INDEX_LRU_MAX,
 } from './spatialIndex';
-import { getDocumentSceneIndex } from './entityOps';
+import { documentBBox, getDocumentSceneIndex, pickBestEntity } from './entityOps';
+import { isBBoxValid } from '@geom/index';
 import { createBlankDocument, type CadDocument, type LineEntity, type TextEntity } from './types';
 import { parseDxf } from '../dxf/index';
 import { convertLibreDwgPtrToCadDocument, dwgDatabaseToCadDocument } from '../dwg/reader';
@@ -281,12 +282,14 @@ describe('DocumentSceneIndex bounded LRU cache', () => {
     expect(idxText).not.toBe(idx1);
     expect(idxText.topBounds[4 + 2]).toBeGreaterThan(idx1.topBounds[4 + 2] * 2);
 
-    // Changing layer visibility MUST invalidate cache
+    // Changing layer visibility reuses the geometry-based index (visibility is filtered O(1) at query/draw time).
     const hiddenLayerDoc: CadDocument = {
       ...doc,
       layers: doc.layers.map((l) => ({ ...l, visible: false })),
     };
-    expect(getDocumentSceneIndex(hiddenLayerDoc)).not.toBe(idx1);
+    expect(getDocumentSceneIndex(hiddenLayerDoc)).toBe(idx1);
+    expect(isBBoxValid(documentBBox(hiddenLayerDoc))).toBe(false);
+    expect(pickBestEntity(hiddenLayerDoc, { x: 5, y: 0 }, 5)).toBeNull();
   });
 
   it('promotes recently touched entries and bounds cache size to SCENE_INDEX_LRU_MAX', () => {

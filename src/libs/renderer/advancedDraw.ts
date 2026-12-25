@@ -8,6 +8,7 @@
  * Entity functions multiply into the incoming `globalAlpha` so that ghost previews and locked-layer
  * fading set by the caller keep working.
  */
+import { cadFontPx } from './cadText';
 import {
   arcSweepCCW,
   BBox,
@@ -46,6 +47,8 @@ import {
   getToleranceDisplayRows,
   GradientEntity,
   isEntityVisible,
+  layoutToleranceCell,
+  parseToleranceCellTokens,
   xrefChildDoc,
   ParametricConstraint,
   RegionEntity,
@@ -205,6 +208,7 @@ export function drawGradientEntity(
   zoom: number,
   selected: boolean,
   hovered: boolean,
+  colors?: readonly [string, string],
 ): void {
   const loops = screenLoops(entity.loops, toScreen);
   if (loops.length === 0) return;
@@ -236,6 +240,8 @@ export function drawGradientEntity(
   ctx.clip('evenodd');
   ctx.globalAlpha *= clamp01(entity.opacity ?? 1);
 
+  const c1 = colors?.[0] ?? entity.color1;
+  const c2 = colors?.[1] ?? entity.color2;
   let grad: CanvasGradient;
   if (entity.gradientStyle === 'radial' || entity.gradientStyle === 'spherical') {
     const c = toScreen(center);
@@ -245,18 +251,18 @@ export function drawGradientEntity(
         ? toScreen({ x: center.x + u.x * rWorld * 0.4, y: center.y + u.y * rWorld * 0.4 })
         : c;
     grad = ctx.createRadialGradient(focal.x, focal.y, 0, c.x, c.y, rPx);
-    addStop(grad, 0, entity.color1);
-    addStop(grad, 1, entity.color2);
+    addStop(grad, 0, c1);
+    addStop(grad, 1, c2);
   } else {
     const a = toScreen({ x: center.x + u.x * tMin, y: center.y + u.y * tMin });
     const b = toScreen({ x: center.x + u.x * tMax, y: center.y + u.y * tMax });
     grad = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
-    addStop(grad, 0, entity.color1);
+    addStop(grad, 0, c1);
     if (entity.gradientStyle === 'cylindrical') {
-      addStop(grad, 0.5, entity.color2);
-      addStop(grad, 1, entity.color1);
+      addStop(grad, 0.5, c2);
+      addStop(grad, 1, c1);
     } else {
-      addStop(grad, 1, entity.color2);
+      addStop(grad, 1, c2);
     }
   }
   ctx.fillStyle = grad;
@@ -403,23 +409,6 @@ function drawGdtSymbol(ctx: CanvasRenderingContext2D, symbol: GdtSymbol, cx: num
 }
 
 /** `position` is the bottom-left corner of row 0; each stacked row is 2 × height tall (matches entityBBox). */
-const UNICODE_TO_GDT_SYMBOL: Record<string, GdtSymbol> = {
-  '⌖': 'position',
-  '⊥': 'perpendicularity',
-  '∥': 'parallelism',
-  '◎': 'concentricity',
-  '⏥': 'flatness',
-  '⎯': 'straightness',
-  '○': 'circularity',
-  '⌭': 'cylindricity',
-  '⌒': 'profileLine',
-  '⌓': 'profileSurface',
-  '∠': 'angularity',
-  '↗': 'runout',
-  '⌰': 'totalRunout',
-  '⌯': 'symmetry',
-};
-
 export function drawToleranceEntity(
   ctx: CanvasRenderingContext2D,
   entity: ToleranceEntity,
@@ -432,7 +421,8 @@ export function drawToleranceEntity(
   const h = entity.height * zoom;
   const boxH = h * 2;
   if (!isFinitePoint(p) || !(boxH > 0.5) || !Number.isFinite(boxH)) return;
-  const fontSize = h * 1.15;
+  // The value text's capitals are the frame's text height, centred in the 2 × height row.
+  const fontSize = cadFontPx(ctx, h, FONT_SANS, '500');
   const pad = h * 0.45;
   const rot = entity.rotation ?? 0;
 
@@ -468,22 +458,45 @@ export function drawToleranceEntity(
 
   ctx.font = `500 ${fontSize}px ${FONT_SANS}`;
   ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
+  ctx.textBaseline = 'alphabetic';
+  const capMid = h * 0.5;
+
+  const drawModifierCircle = (mx: number, my: number, modR: number, letter: string) => {
+    ctx.beginPath();
+    ctx.arc(mx, my, modR, 0, TWO_PI);
+    ctx.stroke();
+    ctx.font = `500 ${fontSize * 0.82}px ${FONT_SANS}`;
+    ctx.textAlign = 'center';
+    ctx.fillText(letter, mx, my + capMid * 0.82);
+    ctx.font = `500 ${fontSize}px ${FONT_SANS}`;
+  };
+
+  const drawCellContent = (cell: string, cellLeft: number, rowMid: number, minWidthFactor = 1): number => {
+    const tokens = parseToleranceCellTokens(cell);
+    const layout = layoutToleranceCell(tokens, h, (t) => ctx.measureText(t).width, minWidthFactor);
+    for (const item of layout.items) {
+      const tok = item.token;
+      if (tok.kind === 'symbol') {
+        drawGdtSymbol(ctx, tok.symbol, cellLeft + item.x + item.width * 0.5, rowMid, layout.symbolRadius);
+      } else if (tok.kind === 'modifier') {
+        drawModifierCircle(cellLeft + item.x + layout.modRadius, rowMid, layout.modRadius, tok.letter);
+      } else if (tok.text) {
+        ctx.textAlign = 'left';
+        ctx.fillText(tok.text, cellLeft + item.x, rowMid + capMid);
+      }
+    }
+    return layout.cellWidth;
+  };
 
   const drawCellRow = (rowCells: string[], rowTop: number): number => {
     const rowMid = rowTop + h;
     let rx = ox;
-    ctx.textAlign = 'center';
     for (const cell of rowCells) {
-      const sym = UNICODE_TO_GDT_SYMBOL[cell];
-      const cw = sym ? boxH : Math.max(boxH, ctx.measureText(cell).width + pad * 2);
-      ctx.strokeRect(rx, rowTop, cw, boxH);
-      if (sym) {
-        drawGdtSymbol(ctx, sym, rx + cw / 2, rowMid, h * 0.62);
-      } else if (cell) {
-        ctx.fillText(cell, rx + cw / 2, rowMid);
-      }
-      rx += cw;
+      const tokens = parseToleranceCellTokens(cell);
+      const layout = layoutToleranceCell(tokens, h, (t) => ctx.measureText(t).width);
+      ctx.strokeRect(rx, rowTop, layout.cellWidth, boxH);
+      drawCellContent(cell, rx, rowMid);
+      rx += layout.cellWidth;
     }
     return rx - ox;
   };
@@ -505,7 +518,10 @@ export function drawToleranceEntity(
 
     const symbolW = boxH;
     const valueCellW = Math.max(boxH, valueW + modW + pad * 2);
-    const datumWs = datums.map((d) => Math.max(boxH * 0.85, (d ? ctx.measureText(d).width : 0) + pad * 2));
+    const datumLayouts = datums.map((d) =>
+      layoutToleranceCell(parseToleranceCellTokens(d), h, (t) => ctx.measureText(t).width, 0.85),
+    );
+    const datumWs = datumLayouts.map((l) => l.cellWidth);
     const primaryW = symbolW + valueCellW + datumWs.reduce((a, b) => a + b, 0);
 
     // Row 0 (local y in [oy - boxH .. oy])
@@ -517,23 +533,16 @@ export function drawToleranceEntity(
     strokeSegment(ctx, { x, y: top0 }, { x, y: oy });
 
     const contentX = x + (valueCellW - valueW - modW) / 2;
-    if (value) ctx.fillText(value, contentX, midY0);
+    if (value) ctx.fillText(value, contentX, midY0 + capMid);
     if (entity.materialCondition) {
       const mx = contentX + valueW + pad * 0.5 + modR;
-      ctx.beginPath();
-      ctx.arc(mx, midY0, modR, 0, TWO_PI);
-      ctx.stroke();
-      ctx.font = `500 ${fontSize * 0.82}px ${FONT_SANS}`;
-      ctx.textAlign = 'center';
-      ctx.fillText(entity.materialCondition, mx, midY0);
-      ctx.font = `500 ${fontSize}px ${FONT_SANS}`;
+      drawModifierCircle(mx, midY0, modR, entity.materialCondition);
     }
     x += valueCellW;
 
-    ctx.textAlign = 'center';
     datums.forEach((d, i) => {
       strokeSegment(ctx, { x, y: top0 }, { x, y: oy });
-      if (d) ctx.fillText(d, x + datumWs[i] / 2, midY0);
+      if (d) drawCellContent(d, x, midY0, 0.85);
       x += datumWs[i];
     });
 
@@ -568,7 +577,8 @@ export function drawArcTextEntity(
   zoom: number,
   color: string,
 ): void {
-  const fontSize = entity.height * zoom * 1.15;
+  // Capitals of the text height.
+  const fontSize = cadFontPx(ctx, entity.height * zoom, FONT_SANS, '500');
   if (!(fontSize >= 2) || !Number.isFinite(fontSize)) return;
   const glyphs = arctextGlyphs(entity);
   if (glyphs.length === 0) return;
@@ -852,7 +862,7 @@ export function drawDimensionExtras(
 
   // --- DIMINSPECT frame: [ label | value | rate ], laid out in the dimension text's own frame ---
   if (entity.inspection) {
-    const font = (fontHeight: number) => `600 ${Math.max(6, fontHeight * zoom)}px ${FONT_SANS}`;
+    const font = (capHeight: number) => `600 ${Math.max(6, cadFontPx(ctx, capHeight * zoom, FONT_SANS, '600'))}px ${FONT_SANS}`;
     const frame = dimensionInspectionFrame(entity, g, doc);
     if (frame) {
       for (const path of frame.strokes) strokePath(path, false);
@@ -922,12 +932,15 @@ const POINT_KINDS = new Set<ParametricConstraint['kind']>([
 /** Anchor of the constraint's `i`-th entity, following the parametric solver's index conventions. */
 function badgeAnchor(c: ParametricConstraint, e: CadEntity, i: number, doc: CadDocument): Point2D | null {
   const idx = c.pointIndices ?? [];
-  if (e.type === 'arc' && c.entityIds.length === 1 &&
-      (c.kind === 'distance' || c.kind === 'horizontalDist' || c.kind === 'verticalDist')) {
+  const isSingleEntitySpan =
+    c.entityIds.length === 1 &&
+    (c.kind === 'distance' || c.kind === 'horizontalDist' || c.kind === 'verticalDist');
+  if (isSingleEntitySpan && (e.type === 'line' || e.type === 'arc')) {
     const start = idx[0] ?? 0;
-    const end = idx[1] ?? 1;
+    const end = idx.length >= 2 ? idx[1] : idx.length === 1 ? (start === 0 ? 1 : 0) : 1;
     if ((start === 0 && end === 1) || (start === 1 && end === 0)) {
-      // An endpoint-to-endpoint dimension stays on the visible arc, even when REVERSE records the chord explicitly.
+      // A single-entity endpoint-to-endpoint dimension stays on the visible line/arc midpoint,
+      // also for legacy 1-index constraints (`pointIndices: [1]`) and after REVERSE.
       return constraintAnchor(e, doc);
     }
   }

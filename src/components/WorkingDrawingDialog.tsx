@@ -1,8 +1,8 @@
-import React, {useEffect,useMemo,useRef,useState} from 'react';
+import React, {useEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react';
 import {createWorkingDrawing,defaultSheet,denominators,papers,scaleLabel,workingSheetId} from '@core/workingDrawing';
 import {readSheetProfiles,storeSheetProfile} from '@core/sheetProfiles';
 import {drawingBaseName} from '@core/paperSheet';
-import {renderPlotPreview} from '../libs/renderer/canvasRenderer';
+import {getRasterImageReadyRev,renderPlotPreview,subscribeRasterImageReady} from '../libs/renderer/canvasRenderer';
 import type {CadDocument} from '@core/types';
 
 import { compareRevision, draftingStandards, origins, reviewDrawing } from '@core/drawingReview';
@@ -48,6 +48,7 @@ export function WorkingDrawingDialog({doc,otherDocs,otherTabIds,selectedIds,onCl
   const existing=doc.layouts.find(l=>l.id.startsWith(workingSheetId));
   const check=useMemo(()=>reviewDrawing(doc,profile.standards,existing),[doc,profile.standards,existing]);
   const canvas=useRef<HTMLCanvasElement>(null);
+  const rasterImageRev=useSyncExternalStore(subscribeRasterImageReady,getRasterImageReadyRev);
   const plan=useMemo<ReturnType<typeof createWorkingDrawing> | {doc?:undefined;error:string}>(()=>{
     try {
       if(activeBeditBlock || doc.activeTraceId) throw new Error('Close the block or trace editor first.');
@@ -69,7 +70,7 @@ export function WorkingDrawingDialog({doc,otherDocs,otherTabIds,selectedIds,onCl
     observer.observe(node);
     draw();
     return ()=>observer.disconnect();
-  },[plan,existing,doc]);
+  },[plan,existing,doc,rasterImageRev]);
   const save=(remove=false)=>{
     try {
       setProfiles(storeSheetProfile(name,remove?undefined:profile));

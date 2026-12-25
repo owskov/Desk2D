@@ -1,6 +1,6 @@
 {
   "sourceHashes": {
-    "commands.ts": "3500a3dd54d23e8af89b31b0273a4ebc4ebf394e9323c56da831e6246a50b611",
+    "commands.ts": "64c57987d62fb805da54b9366f51fb74e838c1e9d57ca73baad189caecb26905",
     "featureRegistry.ts": "64dfa95c7daf5cdd4ba29e7f7d632607537f5940d5fc29c8d15c3d451ca190c2"
   },
   "cleanGroups": [
@@ -163,7 +163,7 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-25T06:25:45.470Z",
+  "generatedAt": "2026-12-25T18:48:55.187Z",
   "totals": {
     "declared": 304,
     "v1Active": 301,
@@ -8517,7 +8517,7 @@
         "LANG",
         "I18N"
       ],
-      "label": "UI Language (EN/DA)",
+      "label": "UI Language",
       "category": "settings",
       "v1Active": true,
       "v2Active": true,

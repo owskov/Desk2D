@@ -883,17 +883,22 @@ export function clipArcToPolygons(
   return arcs;
 }
 
+/** Font size per unit of text height: capitals are the text height (Segoe UI capHeight 1434/2048; core `TEXT_DISPLAY_FONT_SCALE`). */
+const FONT_PER_TEXT_HEIGHT = 2048 / 1434;
+
 /**
  * Conservative proportional character width factor (relative to text height `h`) matching
- * Canvas sans-serif CAD font rendering (`fontSize = height * 1.15`) so wide glyphs
+ * the shown sans-serif CAD font (capitals as tall as the text height) so wide glyphs
  * (`W`, `M`, `@`, `%`) never protrude past `XCLIP` boundaries.
  */
 function charWidthFactor(ch: string): number {
-  if (ch === ' ') return 0.38;
-  if ('ilIjtfr1.,:;!|\'`'.includes(ch)) return 0.42;
-  if ('WM@%'.includes(ch)) return 1.145;
-  if ('mwGOQDHNUABCEFKLPRSVXYZ&'.includes(ch)) return 0.9;
-  return 0.72;
+  let em: number;
+  if (ch === ' ') em = 0.33;
+  else if ('ilIjtfr1.,:;!|\'`'.includes(ch)) em = 0.365;
+  else if ('WM@%'.includes(ch)) em = 0.996;
+  else if ('mwGOQDHNUABCEFKLPRSVXYZ&'.includes(ch)) em = 0.783;
+  else em = 0.626;
+  return em * FONT_PER_TEXT_HEIGHT;
 }
 
 /**

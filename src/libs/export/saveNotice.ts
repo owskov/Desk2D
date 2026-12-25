@@ -426,7 +426,7 @@ export function saveDetail(note: string, lang: AppLanguage): string {
   const lowered = loweredParts(note);
   if (lowered) return say('dwgLowered.log', lang, { list: loweredList(lowered, lang) });
   if (lang === 'en') return note;
-  if (note === paletteNotice) return say2(note, lang);
+  if (note === paletteNotice || DXF_EXPORT_NOTES.has(note)) return say2(note, lang);
   return writerNote(note, lang);
 }
 
@@ -578,7 +578,11 @@ function dwgLossParts(notices: readonly string[], lang: AppLanguage): string[] {
   ];
 }
 
-export function dwgLossQuestion(notices: readonly string[], lang: AppLanguage): {
+export function dwgLossQuestion(
+  notices: readonly string[],
+  lang: AppLanguage,
+  options?: { imageNoticeMode?: 'default' | 'etransmit' | 'etransmitUnembedded' },
+): {
   title: string; message: string; detail: string; saveDwg: string; alsoF2d: string; cancel: string;
 } | null {
   const losses = dwgLosses(notices);
@@ -590,7 +594,16 @@ export function dwgLossQuestion(notices: readonly string[], lang: AppLanguage): 
     sentences.push(say(losses.underlays.n === 1 ? 'pdfUnderlayLoss.dwgAsk.one' : 'pdfUnderlayLoss.dwgAsk.many', lang, losses.underlays));
   }
   // Pictures next (billede-i-dxf-01): the DWG leaves them out; DXF and eTransmit keep them as images.
-  if (losses.images) sentences.push(say(losses.images.n === 1 ? 'imageLink.dwgAsk.one' : 'imageLink.dwgAsk.many', lang, losses.images));
+  // Inside eTransmit itself, do not recommend using eTransmit: state what is actually in the ZIP.
+  if (losses.images) {
+    const mode = options?.imageNoticeMode ?? 'default';
+    const prefix = mode === 'etransmit'
+      ? 'imageLink.etransmit'
+      : mode === 'etransmitUnembedded'
+        ? 'imageLink.etransmitMissing'
+        : 'imageLink.dwgAsk';
+    sentences.push(say(losses.images.n === 1 ? `${prefix}.one` : `${prefix}.many`, lang, losses.images));
+  }
   // Block clips the opened file had but Desk2D could not read (blok-beskaering-01): the copies are saved whole.
   if (losses.clips) sentences.push(say(losses.clips.n === 1 ? 'blockClip.lost.one' : 'blockClip.lost.many', lang, losses.clips));
   if (lowered) {
@@ -689,7 +702,8 @@ const DXF_EXPORT_NOTES: ReadonlySet<string> = new Set([
   'MLINEs exported as parallel lines',
   'MLINE wall openings kept as fixed geometry',
   'WIPEOUTs exported as boundary polylines',
-  'gradients/regions exported as solid hatch + outline',
+  'Gradients are kept in Desk2D; other programs show a solid fill',
+  'Regions are kept in Desk2D; other programs show a solid fill and outline',
   'ARCTEXT exploded to per-glyph TEXT',
   'arc-length/jogged dimensions exported as primitives',
 ]);

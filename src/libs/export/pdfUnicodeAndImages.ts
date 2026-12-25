@@ -100,6 +100,260 @@ export function helveticaAdvanceEm(str: string, bold = false): number {
   return total;
 }
 
+/** Exact Adobe Core-14 Times-Roman AFM widths (1/1000 em) for WinAnsi 0x20..0xFF. */
+const TIMES_ROMAN_WIDTHS_1000: readonly number[] = [
+  250, 333, 408, 500, 500, 833, 778, 180, 333, 333, 500, 564, 250, 333, 250, 278,
+  500, 500, 500, 500, 500, 500, 500, 500, 500, 500, 278, 278, 564, 564, 564, 444,
+  921, 722, 667, 667, 722, 611, 556, 722, 722, 333, 389, 722, 611, 889, 722, 722,
+  556, 722, 667, 556, 611, 722, 722, 944, 722, 722, 611, 333, 278, 333, 469, 500,
+  333, 444, 500, 444, 500, 444, 333, 500, 500, 278, 278, 500, 278, 778, 500, 500,
+  500, 500, 333, 389, 278, 500, 500, 722, 500, 500, 444, 480, 200, 480, 541, 0,
+  500, 0, 333, 500, 444, 1000, 500, 500, 333, 1000, 556, 333, 889, 0, 611, 0,
+  0, 333, 333, 444, 444, 350, 500, 1000, 333, 980, 389, 333, 722, 0, 444, 722,
+  250, 333, 500, 500, 500, 500, 200, 500, 333, 760, 276, 500, 564, 0, 760, 500,
+  400, 549, 300, 300, 333, 576, 453, 333, 333, 300, 310, 500, 750, 750, 750, 444,
+  722, 722, 722, 722, 722, 722, 889, 667, 611, 611, 611, 611, 333, 333, 333, 333,
+  722, 722, 722, 722, 722, 722, 722, 564, 722, 722, 722, 722, 722, 722, 556, 500,
+  444, 444, 444, 444, 444, 444, 667, 444, 444, 444, 444, 444, 278, 278, 278, 278,
+  500, 500, 500, 500, 500, 500, 500, 549, 500, 500, 500, 500, 500, 500, 500, 500,
+];
+
+/** Exact Adobe Core-14 Times-Bold AFM widths (1/1000 em) for WinAnsi 0x20..0xFF. */
+const TIMES_BOLD_WIDTHS_1000: readonly number[] = [
+  250, 333, 555, 500, 500, 1000, 833, 278, 333, 333, 500, 570, 250, 333, 250, 278,
+  500, 500, 500, 500, 500, 500, 500, 500, 500, 500, 333, 333, 570, 570, 570, 500,
+  930, 722, 667, 722, 722, 667, 611, 778, 778, 389, 500, 778, 667, 944, 722, 778,
+  611, 778, 722, 556, 667, 722, 722, 1000, 722, 722, 667, 333, 278, 333, 581, 500,
+  333, 500, 556, 444, 556, 444, 333, 500, 556, 278, 333, 556, 278, 833, 556, 500,
+  556, 556, 444, 389, 333, 556, 500, 722, 500, 500, 444, 394, 220, 394, 520, 0,
+  500, 0, 333, 500, 500, 1000, 500, 500, 333, 1000, 556, 333, 1000, 0, 667, 0,
+  0, 333, 333, 500, 500, 350, 500, 1000, 333, 1000, 389, 333, 722, 0, 444, 722,
+  250, 333, 500, 500, 500, 500, 220, 500, 333, 747, 300, 500, 570, 0, 747, 500,
+  400, 549, 300, 300, 333, 576, 540, 333, 333, 300, 330, 500, 750, 750, 750, 500,
+  722, 722, 722, 722, 722, 722, 1000, 722, 667, 667, 667, 667, 389, 389, 389, 389,
+  722, 722, 778, 778, 778, 778, 778, 570, 778, 722, 722, 722, 722, 722, 611, 556,
+  500, 500, 500, 500, 500, 500, 722, 444, 444, 444, 444, 444, 278, 278, 278, 278,
+  500, 556, 500, 500, 500, 500, 500, 549, 500, 556, 556, 556, 556, 500, 556, 500,
+];
+
+/** Exact Adobe Core-14 Times-Italic AFM widths (1/1000 em) for WinAnsi 0x20..0xFF. */
+const TIMES_ITALIC_WIDTHS_1000: readonly number[] = [
+  250, 333, 420, 500, 500, 833, 778, 214, 333, 333, 500, 675, 250, 333, 250, 278,
+  500, 500, 500, 500, 500, 500, 500, 500, 500, 500, 333, 333, 675, 675, 675, 500,
+  920, 611, 611, 667, 722, 611, 611, 722, 722, 333, 444, 667, 556, 833, 667, 722,
+  611, 722, 611, 500, 556, 722, 611, 833, 611, 556, 556, 389, 278, 389, 422, 500,
+  333, 500, 500, 444, 500, 444, 278, 500, 500, 278, 278, 444, 278, 722, 500, 500,
+  500, 500, 389, 389, 278, 500, 444, 667, 444, 444, 389, 400, 275, 400, 541, 0,
+  500, 0, 333, 500, 556, 889, 500, 500, 333, 1000, 500, 333, 944, 0, 556, 0,
+  0, 333, 333, 556, 556, 350, 500, 889, 333, 980, 389, 333, 667, 0, 389, 556,
+  250, 389, 500, 500, 500, 500, 275, 500, 333, 760, 276, 500, 675, 0, 760, 500,
+  400, 549, 300, 300, 333, 576, 523, 250, 333, 300, 310, 500, 750, 750, 750, 500,
+  611, 611, 611, 611, 611, 611, 889, 667, 611, 611, 611, 611, 333, 333, 333, 333,
+  722, 667, 722, 722, 722, 722, 722, 675, 722, 722, 722, 722, 722, 556, 611, 500,
+  500, 500, 500, 500, 500, 500, 667, 444, 444, 444, 444, 444, 278, 278, 278, 278,
+  500, 500, 500, 500, 500, 500, 500, 549, 500, 500, 500, 500, 500, 444, 500, 444,
+];
+
+/** Exact Adobe Core-14 Times-BoldItalic AFM widths (1/1000 em) for WinAnsi 0x20..0xFF. */
+const TIMES_BOLD_ITALIC_WIDTHS_1000: readonly number[] = [
+  250, 389, 555, 500, 500, 833, 778, 278, 333, 333, 500, 570, 250, 333, 250, 278,
+  500, 500, 500, 500, 500, 500, 500, 500, 500, 500, 333, 333, 570, 570, 570, 500,
+  832, 667, 667, 667, 722, 667, 667, 722, 778, 389, 500, 667, 611, 889, 722, 722,
+  611, 722, 667, 556, 611, 722, 667, 889, 667, 611, 611, 333, 278, 333, 570, 500,
+  333, 500, 500, 444, 500, 444, 333, 500, 556, 278, 278, 500, 278, 778, 556, 500,
+  500, 500, 389, 389, 278, 556, 444, 667, 500, 444, 389, 348, 220, 348, 570, 0,
+  500, 0, 333, 500, 500, 1000, 500, 500, 333, 1000, 556, 333, 944, 0, 611, 0,
+  0, 333, 333, 500, 500, 350, 500, 1000, 333, 1000, 389, 333, 722, 0, 389, 611,
+  250, 389, 500, 500, 500, 500, 220, 500, 333, 747, 266, 500, 606, 0, 747, 500,
+  400, 549, 300, 300, 333, 576, 500, 250, 333, 300, 300, 500, 750, 750, 750, 500,
+  667, 667, 667, 667, 667, 667, 944, 667, 667, 667, 667, 667, 389, 389, 389, 389,
+  722, 722, 722, 722, 722, 722, 722, 570, 722, 722, 722, 722, 722, 611, 611, 500,
+  500, 500, 500, 500, 500, 500, 722, 444, 444, 444, 444, 444, 278, 278, 278, 278,
+  500, 556, 500, 500, 500, 500, 500, 549, 500, 556, 556, 556, 556, 444, 500, 444,
+];
+
+/** Georgia regular widths (1/1000 em) for WinAnsi 0x20..0xFF (Desk2D's drawn serif face). */
+const GEORGIA_WIDTHS_1000: readonly number[] = [
+  241, 331, 412, 643, 610, 817, 710, 215, 375, 375, 472, 643, 270, 374, 270, 469,
+  614, 430, 559, 552, 565, 528, 566, 502, 596, 566, 313, 313, 643, 643, 643, 479,
+  929, 671, 654, 642, 749, 653, 599, 725, 815, 390, 518, 694, 604, 927, 767, 744,
+  610, 744, 702, 561, 619, 756, 667, 976, 710, 615, 602, 375, 469, 375, 643, 643,
+  500, 504, 560, 454, 574, 483, 325, 509, 582, 293, 292, 536, 286, 881, 591, 539,
+  571, 560, 410, 432, 345, 575, 497, 737, 505, 492, 444, 430, 375, 430, 643, 0,
+  642, 0, 227, 519, 410, 807, 472, 472, 500, 1206, 561, 415, 998, 0, 602, 0,
+  0, 227, 227, 410, 410, 393, 643, 857, 500, 942, 432, 415, 816, 0, 444, 615,
+  241, 331, 555, 622, 571, 615, 375, 500, 500, 942, 500, 581, 643, 0, 942, 643,
+  419, 643, 500, 500, 500, 566, 500, 279, 500, 500, 500, 581, 1050, 1050, 1050, 479,
+  671, 671, 671, 671, 671, 671, 971, 642, 653, 653, 653, 653, 390, 390, 390, 390,
+  749, 767, 744, 744, 744, 744, 744, 643, 744, 756, 756, 756, 756, 615, 614, 548,
+  504, 504, 504, 504, 504, 504, 737, 454, 483, 483, 483, 483, 293, 293, 293, 293,
+  532, 591, 539, 539, 539, 539, 539, 643, 539, 575, 575, 575, 575, 492, 559, 492,
+];
+
+/** Georgia bold widths (1/1000 em) for WinAnsi 0x20..0xFF. */
+const GEORGIA_BOLD_WIDTHS_1000: readonly number[] = [
+  254, 376, 510, 703, 641, 879, 799, 269, 447, 447, 482, 703, 328, 379, 328, 472,
+  701, 490, 626, 625, 649, 599, 648, 554, 676, 648, 367, 367, 703, 703, 703, 548,
+  967, 758, 757, 715, 834, 721, 671, 807, 913, 446, 595, 817, 686, 1023, 839, 820,
+  701, 820, 797, 649, 684, 833, 762, 1126, 809, 732, 689, 447, 472, 447, 703, 703,
+  500, 596, 646, 531, 663, 572, 393, 577, 680, 354, 346, 632, 344, 1016, 690, 636,
+  658, 648, 520, 513, 397, 677, 567, 863, 588, 562, 525, 500, 388, 500, 703, 0,
+  715, 0, 269, 579, 519, 942, 482, 482, 500, 1309, 649, 396, 1101, 0, 689, 0,
+  0, 269, 269, 519, 519, 438, 703, 928, 500, 947, 513, 396, 938, 0, 525, 732,
+  254, 376, 605, 690, 703, 732, 388, 563, 500, 942, 552, 610, 703, 0, 942, 703,
+  420, 703, 552, 552, 500, 668, 549, 338, 500, 552, 552, 610, 1071, 1071, 1071, 548,
+  758, 758, 758, 758, 758, 758, 1070, 715, 721, 721, 721, 721, 446, 446, 446, 446,
+  834, 839, 820, 820, 820, 820, 820, 703, 820, 833, 833, 833, 833, 732, 708, 658,
+  596, 596, 596, 596, 596, 596, 857, 531, 572, 572, 572, 572, 354, 354, 354, 354,
+  638, 690, 636, 636, 636, 636, 636, 703, 636, 677, 677, 677, 677, 562, 645, 562,
+];
+
+/** Georgia italic widths (1/1000 em) for WinAnsi 0x20..0xFF. */
+const GEORGIA_ITALIC_WIDTHS_1000: readonly number[] = [
+  241, 331, 412, 643, 610, 817, 710, 215, 375, 375, 472, 643, 270, 374, 270, 469,
+  614, 430, 559, 552, 565, 528, 566, 497, 596, 566, 384, 384, 643, 643, 643, 479,
+  929, 671, 654, 642, 749, 653, 599, 725, 815, 390, 518, 694, 604, 927, 767, 730,
+  610, 730, 702, 561, 619, 756, 667, 976, 710, 615, 602, 375, 469, 375, 643, 643,
+  500, 573, 554, 454, 575, 472, 329, 573, 563, 297, 291, 528, 285, 879, 590, 537,
+  578, 555, 461, 431, 347, 575, 538, 822, 501, 560, 444, 430, 375, 430, 643, 0,
+  642, 0, 195, 519, 386, 807, 472, 472, 500, 1228, 561, 415, 998, 0, 602, 0,
+  0, 195, 195, 386, 386, 393, 643, 857, 500, 942, 431, 415, 825, 0, 444, 615,
+  241, 331, 555, 622, 571, 615, 375, 500, 500, 942, 500, 581, 643, 0, 942, 596,
+  419, 643, 500, 500, 500, 567, 500, 279, 500, 500, 500, 581, 1050, 1050, 1050, 479,
+  671, 671, 671, 671, 671, 671, 971, 642, 653, 653, 653, 653, 390, 390, 390, 390,
+  749, 767, 730, 744, 730, 730, 744, 643, 744, 756, 756, 756, 756, 615, 614, 542,
+  573, 573, 573, 573, 573, 573, 764, 454, 472, 472, 472, 472, 297, 297, 297, 297,
+  546, 590, 537, 537, 537, 537, 537, 643, 537, 575, 575, 575, 575, 560, 553, 560,
+];
+
+/** Georgia bold-italic widths (1/1000 em) for WinAnsi 0x20..0xFF. */
+const GEORGIA_BOLD_ITALIC_WIDTHS_1000: readonly number[] = [
+  254, 376, 510, 703, 641, 879, 799, 269, 447, 447, 482, 703, 328, 379, 328, 472,
+  701, 490, 626, 625, 649, 599, 648, 566, 676, 648, 367, 367, 703, 703, 703, 548,
+  967, 758, 759, 715, 834, 721, 671, 807, 913, 451, 595, 817, 686, 1033, 830, 820,
+  706, 820, 797, 653, 684, 833, 762, 1126, 802, 732, 689, 447, 472, 447, 703, 703,
+  500, 660, 649, 536, 663, 557, 381, 649, 675, 366, 365, 641, 354, 1002, 690, 636,
+  663, 650, 534, 517, 417, 685, 612, 934, 583, 669, 517, 500, 388, 500, 703, 0,
+  715, 0, 269, 579, 519, 942, 482, 482, 500, 1317, 653, 396, 1105, 0, 689, 0,
+  0, 269, 269, 519, 519, 438, 703, 928, 500, 947, 517, 396, 933, 0, 517, 732,
+  254, 376, 605, 690, 703, 732, 388, 563, 500, 942, 552, 610, 703, 0, 942, 703,
+  420, 703, 552, 552, 500, 677, 622, 338, 500, 552, 552, 610, 1071, 1071, 1071, 548,
+  758, 758, 758, 758, 758, 758, 1075, 715, 721, 721, 721, 721, 446, 446, 446, 451,
+  834, 830, 820, 820, 820, 820, 820, 703, 820, 833, 833, 833, 833, 732, 708, 656,
+  660, 660, 660, 660, 660, 660, 856, 536, 557, 557, 557, 557, 366, 366, 366, 366,
+  637, 690, 636, 636, 636, 636, 636, 703, 636, 685, 685, 685, 685, 669, 647, 669,
+];
+
+export const COURIER_ADVANCE_EM = 0.6;
+export const COURIER_CAP_EM = 0.562;
+export const CONSOLAS_ADVANCE_EM = 1126 / 2048;
+export const CONSOLAS_CAP_EM = 0.6387;
+export const GEORGIA_CAP_EM = 0.6924;
+export const CONSOLAS_PER_CAP = CONSOLAS_ADVANCE_EM / CONSOLAS_CAP_EM;
+export const COURIER_PER_CAP = COURIER_ADVANCE_EM / COURIER_CAP_EM;
+
+function tableAdvanceEm(str: string, table: readonly number[], fallback = 500): number {
+  let total = 0;
+  for (const ch of str) {
+    let code = WIN_ANSI_EXT[ch];
+    if (code === undefined) {
+      const cp = ch.codePointAt(0) ?? 0;
+      if ((cp >= 0x20 && cp <= 0x7e) || (cp >= 0xa0 && cp <= 0xff)) code = cp;
+    }
+    const w = code !== undefined && code >= 0x20 && code <= 0xff ? table[code - 0x20] : fallback;
+    total += (w > 0 ? w : fallback) / 1000;
+  }
+  return total;
+}
+
+/** Exact Adobe Core-14 Times advance width in em units. */
+export function timesAdvanceEm(str: string, bold = false, italic = false): number {
+  const table = bold
+    ? (italic ? TIMES_BOLD_ITALIC_WIDTHS_1000 : TIMES_BOLD_WIDTHS_1000)
+    : (italic ? TIMES_ITALIC_WIDTHS_1000 : TIMES_ROMAN_WIDTHS_1000);
+  return tableAdvanceEm(str, table, 500);
+}
+
+/** Georgia advance width in em units (Desk2D's drawn serif face). */
+export function georgiaAdvanceEm(str: string, bold = false, italic = false): number {
+  const table = bold
+    ? (italic ? GEORGIA_BOLD_ITALIC_WIDTHS_1000 : GEORGIA_BOLD_WIDTHS_1000)
+    : (italic ? GEORGIA_ITALIC_WIDTHS_1000 : GEORGIA_WIDTHS_1000);
+  return tableAdvanceEm(str, table, 550);
+}
+
+/** PDF Core-14 BaseFont name for a Desk2D font family and style. */
+export function pdfBaseFontName(family: 'sans' | 'serif' | 'mono', bold = false, italic = false): string {
+  if (family === 'mono') {
+    return bold && italic ? 'Courier-BoldOblique' : bold ? 'Courier-Bold' : italic ? 'Courier-Oblique' : 'Courier';
+  }
+  if (family === 'serif') {
+    return bold && italic ? 'Times-BoldItalic' : bold ? 'Times-Bold' : italic ? 'Times-Italic' : 'Times-Roman';
+  }
+  return bold && italic ? 'Helvetica-BoldOblique' : bold ? 'Helvetica-Bold' : italic ? 'Helvetica-Oblique' : 'Helvetica';
+}
+
+/** Capital height in em of the PDF Core-14 font for a Desk2D font family and style. */
+export function pdfFontCapEm(family: 'sans' | 'serif' | 'mono', bold = false, italic = false): number {
+  if (family === 'mono') return COURIER_CAP_EM;
+  if (family === 'serif') {
+    return bold && italic ? 0.669 : bold ? 0.676 : italic ? 0.653 : 0.662;
+  }
+  return 0.718;
+}
+
+/** Advance width in em of `str` in the PDF Core-14 font for `family`, `bold`, `italic`. */
+export function pdfFontAdvanceEm(str: string, family: 'sans' | 'serif' | 'mono', bold = false, italic = false): number {
+  if (family === 'mono') return Array.from(str).length * COURIER_ADVANCE_EM;
+  if (family === 'serif') return timesAdvanceEm(str, bold, italic);
+  return helveticaAdvanceEm(str, bold);
+}
+
+export interface StandardPdfFontMetrics {
+  family: 'sans' | 'serif' | 'mono';
+  bold: boolean;
+  italic: boolean;
+  capEm: number;
+  /** Glyph advance in 1/1000 text-space units for a single-byte WinAnsi character code. */
+  width: (code: number) => number;
+}
+
+const STANDARD_14_LATIN: Record<string, { family: 'sans' | 'serif' | 'mono'; bold: boolean; italic: boolean; capEm: number; table: readonly number[] | null; fallback: number }> = {
+  Helvetica: { family: 'sans', bold: false, italic: false, capEm: 0.718, table: HELVETICA_WIDTHS_1000, fallback: 556 },
+  'Helvetica-Bold': { family: 'sans', bold: true, italic: false, capEm: 0.718, table: HELVETICA_BOLD_WIDTHS_1000, fallback: 556 },
+  'Helvetica-Oblique': { family: 'sans', bold: false, italic: true, capEm: 0.718, table: HELVETICA_WIDTHS_1000, fallback: 556 },
+  'Helvetica-BoldOblique': { family: 'sans', bold: true, italic: true, capEm: 0.718, table: HELVETICA_BOLD_WIDTHS_1000, fallback: 556 },
+  'Times-Roman': { family: 'serif', bold: false, italic: false, capEm: 0.662, table: TIMES_ROMAN_WIDTHS_1000, fallback: 500 },
+  'Times-Bold': { family: 'serif', bold: true, italic: false, capEm: 0.676, table: TIMES_BOLD_WIDTHS_1000, fallback: 500 },
+  'Times-Italic': { family: 'serif', bold: false, italic: true, capEm: 0.653, table: TIMES_ITALIC_WIDTHS_1000, fallback: 500 },
+  'Times-BoldItalic': { family: 'serif', bold: true, italic: true, capEm: 0.669, table: TIMES_BOLD_ITALIC_WIDTHS_1000, fallback: 500 },
+  Courier: { family: 'mono', bold: false, italic: false, capEm: COURIER_CAP_EM, table: null, fallback: 600 },
+  'Courier-Bold': { family: 'mono', bold: true, italic: false, capEm: COURIER_CAP_EM, table: null, fallback: 600 },
+  'Courier-Oblique': { family: 'mono', bold: false, italic: true, capEm: COURIER_CAP_EM, table: null, fallback: 600 },
+  'Courier-BoldOblique': { family: 'mono', bold: true, italic: true, capEm: COURIER_CAP_EM, table: null, fallback: 600 },
+};
+
+/** Metrics for the 12 Latin PDF Standard-14 fonts (used when a PDF omits /Widths). */
+export function standardPdfFontMetrics(baseName: string): StandardPdfFontMetrics | null {
+  const clean = baseName.replace(/^[A-Z]{6}\+/, '');
+  const spec = STANDARD_14_LATIN[clean];
+  if (!spec) return null;
+  return {
+    family: spec.family,
+    bold: spec.bold,
+    italic: spec.italic,
+    capEm: spec.capEm,
+    width: (code: number) => {
+      if (!spec.table) return spec.fallback;
+      if (code >= 0x20 && code <= 0xff) {
+        const w = spec.table[code - 0x20];
+        return w > 0 ? w : spec.fallback;
+      }
+      return spec.fallback;
+    },
+  };
+}
+
 /** Map Greek & technical math symbols to PDF Standard `/Symbol` font byte codes. */
 export const PDF_SYMBOL_MAP: Record<string, { code: number; width: number }> = {
   // Uppercase Greek

@@ -35,6 +35,7 @@ import {
   layersWithVisibleObjects,
   normalizeHyperlinkUrl,
   parseCadInput,
+  parseCommandNumber,
   parseNumberExpr,
   pickBestEntity,
   projectEntities2D,
@@ -1103,7 +1104,7 @@ export function tryHandlePowerEditInput(
 
     case 'CALIBRATE': {
       if (state.step === 2) {
-        const target = trimmed ? parseNumberExpr(trimmed) : null;
+        const target = trimmed ? parseCommandNumber(trimmed) : null;
         if (target === null || !(target > 0)) return { nextState: state, logs: ['CALIBRATE: Type a positive distance, e.g. 250.'] };
         const targets = calibrateTargets(doc, state);
         const scopeChange = calibrateScopeChange(doc, state, targets);
@@ -1195,7 +1196,7 @@ export function tryHandlePowerEditInput(
         return isoPlaceState(state, doc, mode, undefined);
       }
       if (state.mode === 'CYLR') {
-        const r = trimmed ? parseNumberExpr(trimmed) : state.numbers?.[0] ?? 100;
+        const r = trimmed ? parseCommandNumber(trimmed) : state.numbers?.[0] ?? 100;
         if (r === null || !(r > 0)) return { nextState: state, logs: ['ISOPROJECT: Type a positive radius.'] };
         return isoPlaceState(state, doc, 'cylinder', r);
       }
