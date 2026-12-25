@@ -114,6 +114,8 @@ export interface Desk2dTestHookApi {
   setMutant: (id: string | null) => void;
   /** Built-version check: every UI text in `lang` with the shipped (trimmed) catalog vs the full source catalog. */
   probeUiCatalog: (lang: AppLanguage, fullEnglish: Record<string, string>) => Promise<UiCatalogProbeResult>;
+  /** Inject passive/background command-history lines (E2E scroll-retention test hook). */
+  appendPassiveLogs: (lines: string[]) => void;
 }
 
 export interface TestHookProviders {
@@ -131,6 +133,7 @@ export interface TestHookProviders {
   getEntityGeometry?: (id: string) => unknown;
   findNonFiniteGeometry?: () => NonFiniteGeometryFinding[];
   serializeActiveProject?: () => string | null;
+  appendPassiveLogs?: (lines: string[]) => void;
   getBridgeLiveRefs?: () => {
     serverEpoch: string | null;
     serverVersion: number | null;
@@ -345,6 +348,9 @@ export function ensureWindowTestApi(): void {
     async probeUiCatalog(lang, fullEnglish) {
       const { probeShippedUiCatalog } = await import('./uiCatalogProbe');
       return probeShippedUiCatalog(lang, fullEnglish);
+    },
+    appendPassiveLogs(lines) {
+      providers.appendPassiveLogs?.(lines);
     },
   };
 
