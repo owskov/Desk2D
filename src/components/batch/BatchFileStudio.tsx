@@ -1055,10 +1055,30 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   }, [selectedId]);
 
   useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const openerWasHeaderBtn = Boolean(opener?.closest?.('.cad-header, .cad-ribbon'));
+    const openerWasKeyboard = Boolean(opener?.matches?.(':focus-visible'));
     cardRef.current?.focus();
     const timers = noteTimers.current;
     return () => {
       for (const t of timers.values()) clearTimeout(t);
+      const isUsable = (el: HTMLElement | null): el is HTMLElement =>
+        el !== null &&
+        el !== document.body &&
+        document.contains(el) &&
+        el.getClientRects().length > 0 &&
+        !el.matches(':disabled') &&
+        !['hidden', 'collapse'].includes(window.getComputedStyle(el).visibility) &&
+        !el.closest('[inert], details:not([open])');
+      requestAnimationFrame(() => {
+        if (document.activeElement && document.activeElement !== document.body) return;
+        if (isUsable(opener) && (!openerWasHeaderBtn || openerWasKeyboard)) {
+          opener.focus({ preventScroll: true });
+          if (document.activeElement === opener) return;
+        }
+        const cli = document.querySelector<HTMLElement>('input.cli-input');
+        if (isUsable(cli)) cli.focus({ preventScroll: true });
+      });
     };
   }, []);
 

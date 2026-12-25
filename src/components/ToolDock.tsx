@@ -37,6 +37,8 @@ export function isToolPanelId(id: string | null | undefined): id is ToolPanelId 
 
 export interface ToolDockProps {
   id: ToolPanelId;
+  /** Incremented each time a command explicitly opens or switches into this dock so focus re-enters it. */
+  focusSeq?: number;
   title: string;
   commandBadge?: string;
   subtitle?: string;
@@ -55,6 +57,7 @@ export interface ToolDockProps {
  */
 export const ToolDock: React.FC<ToolDockProps> = ({
   id,
+  focusSeq,
   title,
   commandBadge,
   subtitle,
@@ -78,7 +81,7 @@ export const ToolDock: React.FC<ToolDockProps> = ({
     } else {
       el.focus({ preventScroll: true });
     }
-  }, [id]);
+  }, [id, focusSeq]);
 
   return (
     <aside

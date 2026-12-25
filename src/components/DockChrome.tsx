@@ -78,7 +78,7 @@ interface SidePanelEdgeRailProps {
   /** Small count shown on a tab (e.g. number of selected objects for Properties); 0 hides it. */
   badges?: Record<SidePanelId, number>;
   uiLang?: AppLanguage;
-  onOpen: (id: SidePanelId) => void;
+  onOpen: (id: SidePanelId, viaKeyboard?: boolean) => void;
 }
 
 const HOVER_OPEN_DELAY_MS = 220;
@@ -118,9 +118,9 @@ export const SidePanelEdgeRail: React.FC<SidePanelEdgeRailProps> = ({ side, tabs
               data-testid={`dock-tab-${id}`}
               aria-expanded={visible[id]}
               title={fullTitle}
-              onClick={() => {
+              onClick={(e) => {
                 clearHover();
-                onOpen(id);
+                onOpen(id, e.detail === 0);
               }}
               onPointerEnter={(e) => {
                 if (e.pointerType !== 'mouse' || pinned[id] || visible[id]) return;

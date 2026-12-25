@@ -1005,6 +1005,18 @@ body {
   border-bottom-color: var(--bg-canvas);
   font-weight: 600;
 }
+.doc-tab-btn {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  margin: 0;
+  cursor: inherit;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 2px;
+}
 .doc-tab-template {
   color: var(--accent);
   border: 1px solid currentColor;

@@ -477,6 +477,13 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
   }, [tab, visibleTabs]);
   useEffect(() => {
     if (!tabMenuOpen) return;
+    const getItems = () =>
+      Array.from(
+        tabMenuRef.current?.querySelectorAll<HTMLElement>('input:not(:disabled), button:not(:disabled)') ?? [],
+      );
+    const raf = requestAnimationFrame(() => {
+      getItems()[0]?.focus({ preventScroll: true });
+    });
     const onPointerDown = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
       if (tabMenuRef.current?.contains(target)) return;
@@ -488,6 +495,20 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
         e.preventDefault();
         e.stopPropagation();
         setTabMenuOpen(false);
+        requestAnimationFrame(() => tabCustomizeBtnRef.current?.focus({ preventScroll: true }));
+        return;
+      }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+        const items = getItems();
+        if (items.length === 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const cur = items.indexOf(document.activeElement as HTMLElement);
+        let nextIdx = 0;
+        if (e.key === 'ArrowDown') nextIdx = cur >= 0 ? (cur + 1) % items.length : 0;
+        else if (e.key === 'ArrowUp') nextIdx = cur >= 0 ? (cur - 1 + items.length) % items.length : items.length - 1;
+        else if (e.key === 'End') nextIdx = items.length - 1;
+        items[nextIdx]?.focus({ preventScroll: true });
       }
     };
     const onResize = () => setTabMenuOpen(false);
@@ -495,6 +516,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
     window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('resize', onResize);
     return () => {
+      cancelAnimationFrame(raf);
       window.removeEventListener('mousedown', onPointerDown, true);
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('resize', onResize);
@@ -1999,6 +2021,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
         open={fileMenuOpen}
         anchorRect={fileMenuAnchor}
         onClose={() => setFileMenuOpen(false)}
+        returnFocusRef={fileMenuBtnRef}
         uiLang={props.uiLang}
         activeSaveFormat={props.activeSaveFormat}
         tabCount={props.tabCount}

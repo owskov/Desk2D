@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ALL_LINETYPES,
   AppLanguage,
@@ -61,6 +61,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
   const [layerFilter, setLayerFilter] = useState('');
   const [newName, setNewName] = useState('');
   const [addError, setAddError] = useState('');
+  const addInputRef = useRef<HTMLInputElement>(null);
   const layerStates = doc.layerStates ?? [];
   const [lsName, setLsName] = useState(`State_${layerStates.length + 1}`);
   const [localStatesOpen, setLocalStatesOpen] = useState(false);
@@ -94,6 +95,10 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
     });
     setLayerFilter('');
     setNewName('');
+    // Hand focus back to the command line after creating a layer so typing the next CAD command works immediately.
+    addInputRef.current?.blur();
+    const cli = document.querySelector<HTMLElement>('[data-testid="cli-input"]');
+    cli?.focus({ preventScroll: true });
   };
 
   const countByLayer = useMemo(() => {
@@ -211,6 +216,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
 
         <form className="layer-add-form" onSubmit={handleCreate}>
           <input
+            ref={addInputRef}
             type="text"
             data-testid="layer-add-input"
             placeholder={tr("New layer name...")}
