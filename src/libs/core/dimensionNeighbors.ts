@@ -57,6 +57,10 @@ interface ObbObstacle {
   uy: number;
   hw: number;
   hh: number;
+  baseX: number;
+  baseY: number;
+  auditHw: number;
+  auditHh: number;
   minX: number;
   minY: number;
   maxX: number;
@@ -157,9 +161,17 @@ function makeObb(
   hh: number,
   owner: number,
   kind: 'text' | 'arrow',
+  baseX = cx,
+  baseY = cy,
+  auditHw = hw,
+  auditHh = hh,
 ): ObbObstacle {
-  const ex = Math.abs(ux) * hw + Math.abs(uy) * hh;
-  const ey = Math.abs(uy) * hw + Math.abs(ux) * hh;
+  const aux = Math.abs(ux);
+  const auy = Math.abs(uy);
+  const ex = aux * hw + auy * hh;
+  const ey = auy * hw + aux * hh;
+  const aex = aux * auditHw + auy * auditHh;
+  const aey = auy * auditHw + aux * auditHh;
   return {
     cx,
     cy,
@@ -167,10 +179,14 @@ function makeObb(
     uy,
     hw,
     hh,
-    minX: cx - ex,
-    minY: cy - ey,
-    maxX: cx + ex,
-    maxY: cy + ey,
+    baseX,
+    baseY,
+    auditHw,
+    auditHh,
+    minX: Math.min(cx - ex, baseX - aex),
+    minY: Math.min(cy - ey, baseY - aey),
+    maxX: Math.max(cx + ex, baseX + aex),
+    maxY: Math.max(cy + ey, baseY + aey),
     owner,
     kind,
   };
@@ -191,21 +207,42 @@ function makeSeg(x1: number, y1: number, x2: number, y2: number, owner: number, 
   };
 }
 
+function satOverlaps(
+  acx: number,
+  acy: number,
+  aux: number,
+  auy: number,
+  ahw: number,
+  ahh: number,
+  bcx: number,
+  bcy: number,
+  bux: number,
+  buy: number,
+  bhw: number,
+  bhh: number,
+): boolean {
+  const dx = bcx - acx;
+  const dy = bcy - acy;
+  // Axis 1: a.u
+  if (Math.abs(dx * aux + dy * auy) >= ahw + bhw * Math.abs(bux * aux + buy * auy) + bhh * Math.abs(-buy * aux + bux * auy) - 1e-7) return false;
+  // Axis 2: a.n
+  if (Math.abs(dx * -auy + dy * aux) >= ahh + bhw * Math.abs(bux * -auy + buy * aux) + bhh * Math.abs(buy * auy + bux * aux) - 1e-7) return false;
+  // Axis 3: b.u
+  if (Math.abs(dx * bux + dy * buy) >= bhw + ahw * Math.abs(aux * bux + auy * buy) + ahh * Math.abs(-auy * bux + aux * buy) - 1e-7) return false;
+  // Axis 4: b.n
+  if (Math.abs(dx * -buy + dy * bux) >= bhh + ahw * Math.abs(aux * -buy + auy * bux) + ahh * Math.abs(auy * buy + aux * bux) - 1e-7) return false;
+  return true;
+}
+
 function obbOverlapsObb(a: ObbObstacle, b: ObbObstacle, pad = 0): boolean {
   if (a.maxX + pad < b.minX || b.maxX + pad < a.minX || a.maxY + pad < b.minY || b.maxY + pad < a.minY) return false;
-  const dx = b.cx - a.cx;
-  const dy = b.cy - a.cy;
-  const ahw = a.hw + pad;
-  const ahh = a.hh + pad;
-  // Axis 1: a.u
-  if (Math.abs(dx * a.ux + dy * a.uy) >= ahw + b.hw * Math.abs(b.ux * a.ux + b.uy * a.uy) + b.hh * Math.abs(-b.uy * a.ux + b.ux * a.uy) - 1e-7) return false;
-  // Axis 2: a.n
-  if (Math.abs(dx * -a.uy + dy * a.ux) >= ahh + b.hw * Math.abs(b.ux * -a.uy + b.uy * a.ux) + b.hh * Math.abs(b.uy * a.uy + b.ux * a.ux) - 1e-7) return false;
-  // Axis 3: b.u
-  if (Math.abs(dx * b.ux + dy * b.uy) >= b.hw + ahw * Math.abs(a.ux * b.ux + a.uy * b.uy) + ahh * Math.abs(-a.uy * b.ux + a.ux * b.uy) - 1e-7) return false;
-  // Axis 4: b.n
-  if (Math.abs(dx * -b.uy + dy * b.ux) >= b.hh + ahw * Math.abs(a.ux * -b.uy + a.uy * b.ux) + ahh * Math.abs(a.uy * b.uy + a.ux * b.ux) - 1e-7) return false;
-  return true;
+  if (satOverlaps(a.cx, a.cy, a.ux, a.uy, a.hw + pad, a.hh + pad, b.cx, b.cy, b.ux, b.uy, b.hw, b.hh)) return true;
+  // For text-vs-text, also respect the exact Pre-Export Check envelope (`v4BlockAndDataOps.ts`)
+  // so staggered/multi-tier auto-lifted labels never trigger false-positive overlap warnings.
+  if (a.kind === 'text' && b.kind === 'text') {
+    return satOverlaps(a.baseX, a.baseY, a.ux, a.uy, a.auditHw, a.auditHh, b.baseX, b.baseY, b.ux, b.uy, b.auditHw, b.auditHh);
+  }
+  return false;
 }
 
 function segIntersectsObb(x1: number, y1: number, x2: number, y2: number, box: ObbObstacle, pad = 0): boolean {
@@ -446,6 +483,7 @@ function buildTextObb(
   h: number,
   visW: number,
   visH: number,
+  labelLen: number,
   owner: number,
   helpers: NeighborResolverHelpers,
 ): ObbObstacle {
@@ -456,7 +494,23 @@ function buildTextObb(
   const ny = ux;
   // Center of visual lettering box above baseline (baseline at 0, cap top at ~1.05h + multiline stack)
   const centerUp = visH * 0.5 - 0.04 * h;
-  return makeObb(base.x + nx * centerUp, base.y + ny * centerUp, ux, uy, visW * 0.5, visH * 0.5, owner, 'text');
+  // Match `v4BlockAndDataOps.ts` Pre-Export Check envelope with small rounding margin
+  const auditHw = h * Math.max(3.5, Math.max(3, labelLen) * 0.9) * 0.5 + 0.04 * h;
+  const auditHh = h * 1.75 * 0.5 + 0.04 * h;
+  return makeObb(
+    base.x + nx * centerUp,
+    base.y + ny * centerUp,
+    ux,
+    uy,
+    visW * 0.5,
+    visH * 0.5,
+    owner,
+    'text',
+    base.x,
+    base.y,
+    auditHw,
+    auditHh,
+  );
 }
 
 function isAutoStraightTextOut(dim: DimensionEntity, ds: DimStyle, sc: number, dStart: Point2D, dEnd: Point2D, label: string, helpers: NeighborResolverHelpers): boolean {
@@ -563,7 +617,7 @@ function buildInlinePlacement(
   const corridor: [Point2D, Point2D] = side === 1
     ? [at(len + eps), at(hi + (visW - tw) * 0.5)]
     : [at(-eps), at(lo - (visW - tw) * 0.5)];
-  const textObb = buildTextObb(textPoint, c.textAngle, h, visW, visH, owner, helpers);
+  const textObb = buildTextObb(textPoint, c.textAngle, h, visW, visH, c.label.length, owner, helpers);
   const layout: StraightNeighborLayout = {
     textPoint,
     ...(extra.length ? { extraLines: extra } : {}),
@@ -599,7 +653,7 @@ function buildLiftedPlacement(
     extra.unshift([at(-asz), at(-2 * asz)]);
     extra.splice(1, 0, [at(len + asz), at(len + 2 * asz)]);
   }
-  const textObb = buildTextObb(textPoint, c.textAngle, h, visW, visH, owner, helpers);
+  const textObb = buildTextObb(textPoint, c.textAngle, h, visW, visH, c.label.length, owner, helpers);
   const layout: StraightNeighborLayout = {
     textPoint,
     ...(extra.length ? { extraLines: extra } : {}),
@@ -807,7 +861,7 @@ function solveSpace(entities: readonly CadEntity[], doc: CadDocument, helpers: N
       const h = ds.textHeight * sc;
       if (h > 0 && base.label) {
         const { visW, visH } = visualTextDimensions(base.label, ds, sc, helpers);
-        grid.addObb(buildTextObb(base.textPoint, base.textAngle, h, visW, visH, i, helpers));
+        grid.addObb(buildTextObb(base.textPoint, base.textAngle, h, visW, visH, base.label.length, i, helpers));
       }
       if (base.extraLines) {
         for (let k = 0; k < base.extraLines.length; k++) {
@@ -838,7 +892,7 @@ function solveSpace(entities: readonly CadEntity[], doc: CadDocument, helpers: N
       ? len + (arrowsOut ? 2 * asz : asz) + tw * 0.5
       : -(arrowsOut ? 2 * asz : asz) - tw * 0.5;
     const textPoint: Point2D = { x: dStart.x + line.x * t, y: dStart.y + line.y * t };
-    const textObb = buildTextObb(textPoint, c.textAngle, h, visW, visH, owner, helpers);
+    const textObb = buildTextObb(textPoint, c.textAngle, h, visW, visH, c.label.length, owner, helpers);
     const pad = 0.1 * h;
     if (textBoxHitsGrid(grid, textObb, pad)) return null;
     const eps = Math.max(1e-3, Math.min(0.05 * h, 0.05 * Math.max(len, 1e-3)));
@@ -895,7 +949,7 @@ function solveSpace(entities: readonly CadEntity[], doc: CadDocument, helpers: N
 
     // For DIMTMOVE 1 and 2, first try their exact single-dim default placement so isolated dims stay identical.
     if (c.move === 1 || c.move === 2) {
-      const baseObb = buildTextObb(c.base.textPoint, c.textAngle, c.h, c.visW, c.visH, c.owner, helpers);
+      const baseObb = buildTextObb(c.base.textPoint, c.textAngle, c.h, c.visW, c.visH, c.label.length, c.owner, helpers);
       const baseExtra = c.base.extraLines ?? [];
       let ok = !textBoxHitsGrid(grid, baseObb, pad);
       if (ok && c.move === 1 && baseExtra.length >= 1) {
@@ -916,11 +970,11 @@ function solveSpace(entities: readonly CadEntity[], doc: CadDocument, helpers: N
       }
     }
 
-    const baseLiftPos = Math.max(c.h * 1.5, c.extExt + c.h * 0.65);
-    const baseLiftNeg = Math.max(c.h * 1.9, c.extExt + c.visH + c.h * 0.65);
-    const tierStep = Math.max(c.h * 1.85, c.visH + c.h * 0.6);
+    const baseLiftPos = Math.max(c.h * 1.9, c.extExt + c.h * 0.75);
+    const baseLiftNeg = Math.max(c.h * 1.95, c.extExt + c.visH + c.h * 0.75);
+    const tierStep = Math.max(c.h * 1.95, c.visH + c.h * 0.85);
     const lean = Math.min(0.45 * c.h, Math.max(0.15 * c.h, 0.35 * c.len));
-    const uStep = c.visW * 0.55 + c.h * 0.45;
+    const uStep = Math.max(c.visW * 0.55 + c.h * 0.45, c.h * 1.8);
 
     type LiftedResult = ReturnType<typeof buildLiftedPlacement>;
     const pick: {
@@ -937,7 +991,7 @@ function solveSpace(entities: readonly CadEntity[], doc: CadDocument, helpers: N
       const textPoint: Point2D = withLeaderLine
         ? { x: endPt.x + c.u.x * side * c.tw * 0.5, y: endPt.y + c.u.y * side * c.tw * 0.5 }
         : { x: endPt.x - c.n.x * c.h * DIM_TEXT_MIDDLE, y: endPt.y - c.n.y * c.h * DIM_TEXT_MIDDLE };
-      const textObb = buildTextObb(textPoint, c.textAngle, c.h, c.visW, c.visH, c.owner, helpers);
+      const textObb = buildTextObb(textPoint, c.textAngle, c.h, c.visW, c.visH, c.label.length, c.owner, helpers);
       if (isFirst && !pick.fallback) pick.fallback = buildLiftedPlacement(c, endPt, side, withLeaderLine, helpers);
 
       if (textBoxHitsGrid(grid, textObb, pad)) return false;

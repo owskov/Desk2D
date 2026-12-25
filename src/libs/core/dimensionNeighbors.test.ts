@@ -513,6 +513,29 @@ describe('narrow neighboring dimension labels (maal-naboer-01)', () => {
     assertNoNeighborCollisions(doc, dims);
     const dimOverlap = runPreExportCheck(doc).find((c) => c.key === 'dimOverlap');
     expect(dimOverlap?.count ?? 0).toBe(0);
+
+    // User Test R2 minimal repro 1: isolated 4.00 at y=28 beside horizontal 3-chain at y=26
+    const docB = isoDoc();
+    docB.entities = [
+      makeDim(docB, { id: 'iso', p1: { x: 0, y: 22 }, p2: { x: 4, y: 22 }, textPos: { x: 2, y: 28 } }),
+      makeDim(docB, { id: 'c1', p1: { x: 10, y: 22 }, p2: { x: 14, y: 22 }, textPos: { x: 12, y: 26 } }),
+      makeDim(docB, { id: 'c2', p1: { x: 14, y: 22 }, p2: { x: 18, y: 22 }, textPos: { x: 16, y: 26 } }),
+      makeDim(docB, { id: 'c3', p1: { x: 18, y: 22 }, p2: { x: 22, y: 22 }, textPos: { x: 20, y: 26 } }),
+    ];
+    assertNoNeighborCollisions(docB, docB.entities as DimensionEntity[]);
+    expect(runPreExportCheck(docB).find((c) => c.key === 'dimOverlap')?.count ?? 0).toBe(0);
+
+    // User Test R2 minimal repro 2: horizontal 3-chain at y=26 beside horizontal 2-chain at y=27
+    const docC = isoDoc();
+    docC.entities = [
+      makeDim(docC, { id: 'c1', p1: { x: 10, y: 22 }, p2: { x: 14, y: 22 }, textPos: { x: 12, y: 26 } }),
+      makeDim(docC, { id: 'c2', p1: { x: 14, y: 22 }, p2: { x: 18, y: 22 }, textPos: { x: 16, y: 26 } }),
+      makeDim(docC, { id: 'c3', p1: { x: 18, y: 22 }, p2: { x: 22, y: 22 }, textPos: { x: 20, y: 26 } }),
+      makeDim(docC, { id: 'c4', p1: { x: 28, y: 22 }, p2: { x: 32, y: 22 }, textPos: { x: 30, y: 27 } }),
+      makeDim(docC, { id: 'c5', p1: { x: 32, y: 22 }, p2: { x: 36, y: 22 }, textPos: { x: 34, y: 27 } }),
+    ];
+    assertNoNeighborCollisions(docC, docC.entities as DimensionEntity[]);
+    expect(runPreExportCheck(docC).find((c) => c.key === 'dimOverlap')?.count ?? 0).toBe(0);
   });
 
   it('scales cleanly to 3,000 dimensions without panning slowdown', () => {
