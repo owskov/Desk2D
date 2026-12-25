@@ -1147,6 +1147,139 @@ export default {
         return 'Warning counted 2, then 1 unsaved file next to saved ones; no warning after Save all or after saving a single file';
       });
 
+      // K1 & K2 (finde-fejl-20261225-0905): engraving layers stay separate from CUT in R12, R2000, batch ZIP
+      // and Apply to Drawing; Keep layers protects texts on those layers; near-duplicate lines (0.00002 mm) and
+      // circles (0.0006 mm) across a rounding boundary are caught with no false sub-micron join note.
+      await recordStep('DXF Laser Cleanup', 'Batch ZIP (R12 + R2000) + Keep layers + Apply with ENGRAVE/GRAVERING & near-duplicates',
+        'Engraving stays on own layers; Keep layers protects texts; near-duplicates caught without false join note; plain part stays CUT-only', async () => {
+          const engraveDxf = buildDxf({
+            layers: [{ name: 'CUT', color: 7 }, { name: 'ENGRAVE', color: 3 }, { name: 'GRAVERING', color: 5 }],
+            entities: [
+              { t: 'LWPOLYLINE', layer: 'CUT', closed: true, pts: [[0, 0], [100, 0], [100, 60], [0, 60]] },
+              { t: 'LWPOLYLINE', layer: 'ENGRAVE', closed: true, pts: [[10, 10], [30, 10], [30, 25], [10, 25]] },
+              { t: 'TEXT', layer: 'ENGRAVE', p: [12, 15], h: 3, text: 'PART-A' },
+              { t: 'LINE', layer: 'GRAVERING', a: [40, 10], b: [80, 10] },
+              { t: 'MTEXT', layer: 'GRAVERING', p: [40, 30], h: 3, text: 'REV 2' },
+            ],
+          });
+          const nearDupDxf = buildDxf({
+            layers: [{ name: 'CUT', color: 7 }],
+            entities: [
+              { t: 'LWPOLYLINE', layer: 'CUT', closed: true, pts: [[0, 0], [100, 0], [100, 60], [0, 60]] },
+              { t: 'LINE', layer: 'CUT', a: [10, 40.00049], b: [90, 40.00049] },
+              { t: 'LINE', layer: 'CUT', a: [10, 40.00051], b: [90, 40.00051] },
+              { t: 'CIRCLE', layer: 'CUT', c: [50, 20], r: 8 },
+              { t: 'CIRCLE', layer: 'CUT', c: [50.0006, 20], r: 8 },
+            ],
+          });
+          const plainDxf = buildDxf({
+            layers: [{ name: 'CUT', color: 7 }],
+            entities: [
+              { t: 'LWPOLYLINE', layer: 'CUT', closed: true, pts: [[0, 0], [80, 0], [80, 50], [0, 50]] },
+              { t: 'CIRCLE', layer: 'CUT', c: [40, 25], r: 6 },
+            ],
+          });
+          const fEngrave = path.join(tmp, 'k2_engrave.dxf');
+          const fNearDup = path.join(tmp, 'k1_neardup.dxf');
+          const fPlain = path.join(tmp, 'k2_plain.dxf');
+          fs.writeFileSync(fEngrave, engraveDxf);
+          fs.writeFileSync(fNearDup, nearDupDxf);
+          fs.writeFileSync(fPlain, plainDxf);
+
+          const entityLayers = (dxfText) => {
+            const ents = dxfText.split(/\r?\nENTITIES\r?\n/)[1]?.split(/\r?\n\s*0\r?\nENDSEC/)[0] ?? '';
+            return [...new Set([...ents.matchAll(/\r?\n\s*8\r?\n([^\r\n]+)/g)].map((m) => m[1].trim()))].sort();
+          };
+
+          await openStudioViaRibbon();
+          await page.setInputFiles('[data-testid="bfs-file-input"]', [fEngrave, fNearDup, fPlain]);
+          await waitAllProcessed(3);
+
+          // 1. Default profile: engrave_part keeps ENGRAVE & GRAVERING geometry on own layers and reports removed texts openly.
+          await rowFor('k2_engrave.dxf').click();
+          const detailsEng = await studio.getByTestId('laser-details').innerText();
+          assert(/ENGRAVE/.test(detailsEng) && /GRAVERING/.test(detailsEng), `Details must show engraving layers, got: ${detailsEng}`);
+          assert(/texts & attributes 2/i.test(detailsEng), `Removed texts on engraving layers must be reported openly, got: ${detailsEng}`);
+          assert(await studio.getByTestId('laser-legend-engrave-kept').isVisible(), 'Engraving legend item must be visible');
+
+          // 2. Near-duplicate file: 2 duplicates removed, no false sub-micron join note.
+          await rowFor('k1_neardup.dxf').click();
+          const detailsDup = await studio.getByTestId('laser-details').innerText();
+          assert(/duplicates 2/i.test(detailsDup), `Both near-duplicate pairs must be removed, got: ${detailsDup}`);
+          assert(!/sub-micron mismatch/i.test(detailsDup), `No false sub-micron join note allowed, got: ${detailsDup}`);
+
+          // 3. Save multi-file ZIP (R12) and verify all 3 cleaned DXFs inside.
+          const zipR12 = path.join(tmp, 'k12-r12.zip');
+          await clickedDownload(zipR12);
+          const filesR12 = readStoredZip(fs.readFileSync(zipR12));
+          const engR12Text = filesR12.get('k2_engrave_laser.dxf').toString('utf8');
+          const dupR12Text = filesR12.get('k1_neardup_laser.dxf').toString('utf8');
+          const plainR12Text = filesR12.get('k2_plain_laser.dxf').toString('utf8');
+          assert(JSON.stringify(entityLayers(engR12Text)) === JSON.stringify(['CUT', 'ENGRAVE', 'GRAVERING']),
+            `R12 ZIP engrave DXF must preserve ENGRAVE & GRAVERING layers, got ${JSON.stringify(entityLayers(engR12Text))}`);
+          const dupR12Types = dxfEntityTypes(dupR12Text);
+          assert((dupR12Types.LINE ?? 0) === 1 && (dupR12Types.CIRCLE ?? 0) === 1,
+            `R12 near-dup DXF must have 1 LINE and 1 CIRCLE, got ${JSON.stringify(dupR12Types)}`);
+          assert(JSON.stringify(entityLayers(plainR12Text)) === JSON.stringify(['CUT']),
+            `Plain part without engraving must stay CUT-only, got ${JSON.stringify(entityLayers(plainR12Text))}`);
+
+          // 4. Keep layers = "ENGRAVE, GRAVERING" + R2000: protects TEXT/MTEXT on those layers and writes them on own layers.
+          const keepInput = studio.getByTestId('laser-keep-layers');
+          await keepInput.fill('ENGRAVE, GRAVERING');
+          await studio.getByTestId('laser-format').selectOption('R2000');
+          await waitAllProcessed(3);
+          await rowFor('k2_engrave.dxf').click();
+          const detailsKeep = await studio.getByTestId('laser-details').innerText();
+          assert(/4 engraving objects/i.test(detailsKeep) && /nothing removed/i.test(detailsKeep),
+            `Keep layers must keep all 4 engraving objects incl. texts, got: ${detailsKeep}`);
+          const zipR2000 = path.join(tmp, 'k12-r2000.zip');
+          await clickedDownload(zipR2000);
+          const filesR2000 = readStoredZip(fs.readFileSync(zipR2000));
+          const engR2000Text = filesR2000.get('k2_engrave_laser.dxf').toString('utf8');
+          assert(JSON.stringify(entityLayers(engR2000Text)) === JSON.stringify(['CUT', 'ENGRAVE', 'GRAVERING']),
+            `R2000 ZIP engrave DXF must keep ENGRAVE & GRAVERING layers, got ${JSON.stringify(entityLayers(engR2000Text))}`);
+          assert(/PART-A/.test(engR2000Text) && /REV 2/.test(engR2000Text), 'R2000 ZIP engrave DXF must include kept TEXT and MTEXT');
+
+          // 5. Turn off Duplicates rule: near-duplicate file warns about overlaps and STILL shows no false sub-micron join note.
+          await keepInput.fill('');
+          await studio.getByTestId('laser-format').selectOption('R12');
+          await studio.getByTestId('laser-rule-duplicates').uncheck();
+          await waitAllProcessed(3);
+          await rowFor('k1_neardup.dxf').click();
+          const warnOv = await page.locator('[data-testid="bfs-warnings"]').innerText();
+          const detailsOv = await studio.getByTestId('laser-details').innerText();
+          assert(/overlapping line/i.test(warnOv), `Near-duplicates with Duplicates off must warn about overlaps, got: ${warnOv}`);
+          assert(!/sub-micron mismatch/i.test(detailsOv + warnOv), `No false sub-micron join note with Duplicates off, got: ${detailsOv}`);
+          // Restore defaults before closing.
+          await studio.getByTestId('laser-rule-duplicates').check();
+          await waitAllProcessed(3);
+          const closeBtn = studio.locator('button.btn-secondary', { hasText: /^Close$/ });
+          await closeBtn.click();
+          const confirmClose = page.locator('[data-testid="bfs-confirm-close"]');
+          if (await confirmClose.isVisible().catch(() => false)) {
+            await confirmClose.getByRole('button', { name: /Discard & Close/i }).click();
+          }
+          await studio.waitFor({ state: 'detached', timeout: 3000 });
+
+          // 6. Open engrave DXF directly in Desk2D and Apply to Drawing: must match saved DXF layers & objects.
+          await page.locator('[data-testid="file-open-input"]').setInputFiles(fEngrave);
+          await page.waitForFunction(
+            () => document.querySelector('.doc-tab.active')?.textContent?.includes('k2_engrave.dxf'),
+            null,
+            { timeout: 10000 },
+          );
+          await openStudioViaRibbon();
+          await waitAllProcessed(1);
+          await page.locator('[data-testid="bfs-apply-drawing"]').click();
+          await studio.waitFor({ state: 'detached', timeout: 5000 });
+          const appliedDoc = await ctx.getActiveDoc(page);
+          const appliedLayers = [...new Set(appliedDoc.entities.map((e) => e.layer))].sort();
+          assert(JSON.stringify(appliedLayers) === JSON.stringify(['CUT', 'ENGRAVE', 'GRAVERING']),
+            `Apply to Drawing must preserve CUT, ENGRAVE, GRAVERING layers, got ${JSON.stringify(appliedLayers)}`);
+          assert(appliedDoc.entities.length === 3, `Apply to Drawing must keep 3 objects (1 cut + 2 engrave), got ${appliedDoc.entities.length}`);
+          return 'R12/R2000 ZIP + Apply preserved ENGRAVE/GRAVERING; Keep layers protected texts; near-dups caught without false join note; plain part stayed CUT-only';
+        });
+
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, `Console/page errors: ${JSON.stringify(guards.telemetry).slice(0, 400)}`);
     } finally {
       await context.close();
