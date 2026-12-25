@@ -23,6 +23,8 @@ Also fixed from beta.38's known issues and earlier versions:
 - **2D Nesting with several sheets** now exports every sheet (one DXF per sheet in a ZIP by default) instead of writing only sheet 1, and checks for duplicates, open contours and title blocks before cutting.
 - **Polylines with arcs (`AREA`, `LIST`, Properties, hatches, BOM, nesting)** now use the exact arc formula instead of straight chords (~0.16 % too small before), **Text to Lines (`TXTEXP`)** engraves accented capitals and lower-case letters at the exact on-screen width, and **Path Array (`ARRAYPATH`)** on closed paths places all `N` items evenly from the source without a hidden double copy.
 
+**Known issue: save before you close the installed Windows app.** The installed Windows app can close without asking you to save, and the last few seconds of work can be lost. Earlier changes are offered under **Unsaved work** the next time you start. The browser edition is not affected. Until this is fixed, press `Ctrl+S` before you close.
+
 ## Downloads
 
 - **Windows x64 Installer (NSIS `.exe`, Ed25519-signed updater):** `Desk2D-v1.0.0-beta.39-win-x64-setup.exe` (also available as `.msi`)

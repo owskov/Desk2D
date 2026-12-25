@@ -20,6 +20,13 @@
           "da": "Ark sat op i tommer åbnes og gemmes i sand størrelse (med ANSI B/C/D). 2D-nesting med gab 0 og skærebredde 0 holder dele adskilt. Laser Clean holder gravering og bukkelinjer væk fra skærelaget. EXTEND forlænger åbne polylinjebuer langs deres sande cirkel. 80,5 ved enkelttal forvælger Decimalkomma (12,5) og gætter aldrig et forkert rektangel."
         },
         {
+          "tagEn": "Known issue",
+          "tagDa": "Kendt fejl",
+          "commands": [],
+          "en": "Known issue: save before you close the installed Windows app. The installed Windows app can close without asking you to save, and the last few seconds of work can be lost. Earlier changes are offered under Unsaved work the next time you start. The browser edition is not affected. Until this is fixed, press Ctrl+S before you close.",
+          "da": "Kendt fejl: gem, før du lukker den installerede Windows-app. Den installerede Windows-app kan lukke uden at spørge, om du vil gemme, og de sidste sekunders arbejde kan gå tabt. Ældre ændringer tilbydes under Ugemt arbejde, næste gang du starter. Browserudgaven er ikke ramt. Tryk Ctrl+S, før du lukker, indtil fejlen er rettet."
+        },
+        {
           "tagEn": "Drafting",
           "tagDa": "Tegning",
           "commands": ["PASTECLIP", "PASTEORIG", "EXPLODE", "ZOOM"],
