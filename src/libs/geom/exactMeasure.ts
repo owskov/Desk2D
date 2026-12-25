@@ -76,6 +76,23 @@ export function polylineSignedArea(vertices: readonly PolylineVertex[], closed =
   return twice * 0.5 + segments;
 }
 
+/**
+ * The polyline is a closed boundary: closed by its flag, or with three vertices or more whose ends meet within
+ * `endTolerance`. Two vertices are enough when a segment is an arc: a circle of two half arcs (how many DXF files
+ * bring circles in) or one arc and its chord (hatch-to-buer-01). Two vertices without an arc enclose nothing.
+ */
+export function polylineIsClosedLoop(vertices: readonly PolylineVertex[], closed: boolean, endTolerance = 1e-3): boolean {
+  const n = vertices.length;
+  if (n >= 3) {
+    if (closed) return true;
+    const a = vertices[0], b = vertices[n - 1];
+    return Math.hypot(a.x - b.x, a.y - b.y) <= endTolerance;
+  }
+  if (n !== 2 || !closed) return false;
+  const [a, b] = vertices;
+  return Math.hypot(a.x - b.x, a.y - b.y) >= SAME_POINT && vertices.some((v) => Number.isFinite(v.bulge) && Math.abs(v.bulge!) > 1e-12);
+}
+
 /** Exact enclosed area of a polyline with bulges (always ≥ 0). */
 export function polylineArea(vertices: readonly PolylineVertex[], closed = true): number {
   return Math.abs(polylineSignedArea(vertices, closed));

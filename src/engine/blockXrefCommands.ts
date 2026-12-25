@@ -26,6 +26,7 @@ import {
 } from '@core/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
 import { historyLine, historyLineCount, historyPart } from '@core/historyMessage';
+import { spaceEntities } from '@core/spaceEntities';
 
 /**
  * Block Editor, Attributes & XREF interactive flows (preview group `advanced_blocks_xref`).
@@ -114,12 +115,6 @@ function xbindResult(doc: CadDocument, xrefId: string, mode: 'bind' | 'insert'):
         : historyLine('XBIND: Bound Xref "{name}" as a block — its layers are kept apart as "{name}$0$<layer>" (clipping kept).', { name: xr.name }),
     ],
   };
-}
-
-/** Entities of the space the user is working in (Model Space or the active layout's paper space). */
-function spaceEntities(doc: CadDocument): readonly CadEntity[] {
-  if (doc.activeSpace === 'model') return doc.entities;
-  return doc.layouts?.find((l) => l.id === doc.activeSpace)?.paperEntities ?? [];
 }
 
 /**

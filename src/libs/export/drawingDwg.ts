@@ -1,4 +1,4 @@
-import { annotativeLossNote, exactPaletteNote, hasLoweredObjects, layerStatesNote, loweredNote, paletteNote, parametricLossNote, standardPaletteNote, wireLossNote, xrefBlocksNote } from './saveNotice';
+import { annotativeLossNote, exactPaletteNote, hasLoweredObjects, layerStatesNote, loweredNote, paletteNote, parametricLossNote, standardPaletteNote, wireLossNote, xrefBlocksNote, xrefLinksLostNote } from './saveNotice';
 import { annotativeObjectCount, inspectDxfExport } from '@dxf/writer';
 import { aciToHex, createDefaultLayers, hasMultilineAttributeValue, hexToClosestAci, type CadDocument, type CadEntity, type Layer } from '@core/index';
 import type { TauriInvokeFn } from '@core/appPreferences';
@@ -7,7 +7,7 @@ import { describeTitleFieldIssue } from '@core/titleBlockFile';
 import { describeBlockMetaDropped, describeLayoutViewportReport, writeDwgR2000WithReport } from '@dwg/r2000Writer';
 import { exportDocumentToDwgModern } from '@dwg/v4Writer';
 import { wireConnectionsLostOnSave } from '@core/wireNetExchange';
-import { dimensionLinkLossNote } from './saveNotice';
+import { arrayLossNote, arraysKeptNote, dimensionLinkLossNote } from './saveNotice';
 
 function changesColor({ color }: { color?: string }) {
   if (!color || color === 'BYLAYER' || color === 'BYBLOCK') return false;
@@ -44,6 +44,10 @@ export function serializeDrawingDwg(doc: CadDocument): { bytes: Uint8Array; noti
   for (const issue of report.titleFields) notices.push(describeTitleFieldIssue(issue));
   // XREFs are blocks on FILE$0$LAYER layers: Desk2D opens them again as XREFs, other programs show blocks.
   if (report.xrefs) notices.push(xrefBlocksNote(report.xrefs));
+  // External references read from a DXF become empty blocks in DWG: the link to the file is lost (gns-lag-blokke-01).
+  const xrefLinks = Object.values(doc.blocks).filter(b => b.xref?.path && !b.name.startsWith('*'))
+    .map(b => b.xref!.path.split(/[\\/]/).pop() || b.xref!.path);
+  if (xrefLinks.length) notices.push(xrefLinksLostNote(xrefLinks));
   // Constraints and variables are named with their count (dwg-xref-tab-01): the DWG has only the solved geometry.
   if (doc.constraints?.length || doc.parameters?.length) notices.push(parametricLossNote(doc.constraints?.length ?? 0, doc.parameters?.length ?? 0));
   if (Object.keys(doc.customProperties ?? {}).length) notices.push('Custom properties omitted');
@@ -60,6 +64,9 @@ export function serializeDrawingDwg(doc: CadDocument): { bytes: Uint8Array; noti
   if (annotative) notices.push(annotativeLossNote(annotative));
   // Associative dimensions the file cannot link to their geometry become fixed dimensions (maal-kobling-dxf-dwg-01).
   if (report.dimensionLinksLost) notices.push(dimensionLinkLossNote(report.dimensionLinksLost));
+  // Associative arrays (dwg-moenster-advarsel-01): the file keeps them as Desk2D data on their objects. Only those it
+  // cannot keep are a loss; the kept ones are said in the command history (other programs show the objects one by one).
+  if (report.arrays.lost) notices.push(arrayLossNote(report.arrays.lost));
   // Name the actual cause: the layers, and the objects with their own color (counted per color), with their colors before
   // and after, whose color has no exact DWG palette match. The user's own empty layers are named too. Empty standard layers that keep their default
   // color are only logged: the user never chose those colors and nothing in the drawing changes appearance.
@@ -96,6 +103,7 @@ export function serializeDrawingDwg(doc: CadDocument): { bytes: Uint8Array; noti
   const keptLayers = changed.filter(l => !fromFile(l) && (used.has(l.name) || !isStandard(l))).map(change);
   if (layers.length || objects.length || empty.length) notices.push(paletteNote(layers, objects, empty));
   const info: string[] = [];
+  if (report.arrays.kept) info.push(arraysKeptNote(report.arrays.kept));
   if (keptLayers.length || keptColors.size) info.push(exactPaletteNote(keptLayers, perColor(keptColors)));
   if (standard.length) info.push(standardPaletteNote(standard));
   return { bytes: report.bytes, notices, info };

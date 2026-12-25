@@ -74,18 +74,20 @@ import {
   entityDistanceToPoint,
   explodeTextToPolylines,
   missingStrokeGlyphs,
+  shownEngravingLines,
   flattenDocument2D,
   flattenDocument2DWithStats,
   GeometricConstraintKind,
   BlockDefinition,
   GradientEntity,
+  getLayer,
   getLayerMap,
   isEntityLocked,
   isEntityVisible,
+  FREEZE_CURRENT_REFUSED,
   layerDeleteForce,
   layerFreezeByEntity,
   layerMakeCurrent,
-  layerMerge,
   layerThawAll,
   makeBaseProps,
   ParametricConstraint,
@@ -138,6 +140,7 @@ import {
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
 import { annotationLayerFor, createDimInspectOptionsState, createQdimPlaceState, createVerbFirstPickState, qdimHasChain, unusableLayerMessage } from './annotatePlacement';
 import { historyCount, historyJoin, historyLine, historyLineCount, historyPart, type HistoryText } from '@core/historyMessage';
+import { evaluateFieldText } from '@scripting/index';
 
 function entityToClosedLoops(ent: CadEntity): Point2D[][] | null {
   if (ent.type === 'polyline' && ent.closed && ent.vertices.length >= 3) {
@@ -2173,49 +2176,42 @@ export function tryStartV3Command(
       };
     case 'LAYFRZ':
     case 'LAYMCUR':
-    case 'LAYMRG':
     case 'LAYDEL': {
       if (selectedIds.size === 0) {
         return { nextState: null, logs: [historyLine('{cmd}: Select an object on the target layer first.', { cmd })] };
       }
       const ent = doc.entities.find((e) => selectedIds.has(e.id));
       if (!ent) return { nextState: null };
+      // The layer as the table spells it: a file may name it "Walls" for the layer WALLS (laymrg-retning-01).
+      const layer = getLayer(doc, ent.layer).name;
       if (cmd === 'LAYFRZ') {
+        if (ent.layer.toLowerCase() === doc.currentLayer.toLowerCase()) {
+          return { nextState: null, logs: [historyLine(FREEZE_CURRENT_REFUSED, { cmd, layer: doc.currentLayer })] };
+        }
         return {
           nextState: null,
-          docPatch: (d) => layerFreezeByEntity(d, ent.layer),
+          docPatch: (d) => layerFreezeByEntity(d, layer),
           pushUndo: true,
           selection: new Set(),
-          logs: [historyLine('LAYFRZ: Froze layer "{layer}".', { layer: ent.layer })],
+          logs: [historyLine('LAYFRZ: Froze layer "{layer}".', { layer })],
         };
       }
       if (cmd === 'LAYMCUR') {
         return {
           nextState: null,
-          docPatch: (d) => layerMakeCurrent(d, ent.layer),
-          logs: [historyLine('LAYMCUR: Current layer set to "{layer}".', { layer: ent.layer })],
+          docPatch: (d) => layerMakeCurrent(d, layer),
+          logs: [historyLine('LAYMCUR: Current layer set to "{layer}".', { layer })],
         };
       }
-      if (cmd === 'LAYMRG') {
-        if (ent.layer === doc.currentLayer) {
-          return { nextState: null, logs: ['LAYMRG: Selected object is already on the current layer. Switch current layer to the destination layer first.'] };
-        }
-        return {
-          nextState: null,
-          docPatch: (d) => layerMerge(d, ent.layer, d.currentLayer),
-          pushUndo: true,
-          logs: [historyLine('LAYMRG: Merged layer "{layer}" into "{target}".', { layer: ent.layer, target: doc.currentLayer })],
-        };
-      }
-      if (ent.layer === '0') {
+      if (layer === '0') {
         return { nextState: null, logs: ['LAYDEL: Layer "0" cannot be deleted. Select an object on the layer you want to delete.'] };
       }
       return {
         nextState: null,
-        docPatch: (d) => layerDeleteForce(d, ent.layer),
+        docPatch: (d) => layerDeleteForce(d, layer),
         pushUndo: true,
         selection: new Set(),
-        logs: [historyLine('LAYDEL: Deleted layer "{layer}" and all entities on it.', { layer: ent.layer })],
+        logs: [historyLine('LAYDEL: Deleted layer "{layer}" and all entities on it.', { layer })],
       };
     }
     case 'SELECTSIMILAR': {
@@ -2396,14 +2392,22 @@ export function tryStartV3Command(
       const rm = new Set<string>();
       const missing = new Set<string>();
       let blank = 0;
+      let stacked = 0;
       for (const t of targets) {
         if (t.type !== 'text' && t.type !== 'mtext') continue;
-        const unsupported = missingStrokeGlyphs(t.text);
+        // Engrave what the drawing shows: field values and MTEXT formatting resolved.
+        const shownText = t.fieldExpr ? { ...t, text: evaluateFieldText(t.fieldExpr, doc, t) } : t;
+        const { lines, stackedFractions } = shownEngravingLines(shownText);
+        if (stackedFractions) {
+          stacked++;
+          continue;
+        }
+        const unsupported = missingStrokeGlyphs(lines.map((l) => l.spans.map((s) => s.text).join('')).join('\n'));
         if (unsupported.length > 0) {
           for (const ch of unsupported) missing.add(ch);
           continue;
         }
-        const converted = explodeTextToPolylines(t);
+        const converted = explodeTextToPolylines(shownText, doc);
         if (converted.length === 0) {
           blank++;
           continue;
@@ -2417,6 +2421,7 @@ export function tryStartV3Command(
         const more = missing.size > 8 ? historyPart(' and {count} more', { count: missing.size - 8 }) : '';
         logs.push(historyLine('TXTEXP: Kept text with unsupported characters ({chars}{more}). Edit those characters and retry.', { chars: shown, more }));
       }
+      if (stacked) logs.push('TXTEXP: Kept MTEXT with a stacked fraction. Write the fraction on one line, such as 1/2, and retry.');
       if (blank) logs.push('TXTEXP: Kept blank text because it has no strokes to draw.');
       if (rm.size === 0) return { nextState: null, logs };
       logs.push(historyLineCount(rm.size,

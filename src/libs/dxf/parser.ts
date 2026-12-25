@@ -51,6 +51,7 @@ import {
   createDefaultSettings,
   entityBBox,
   isEntityVisible,
+  withLayerTableSpelling,
   createId,
   DimensionEntity,
   DimStyle,
@@ -74,6 +75,7 @@ import { paperEntitiesToMm, paperUnitMm } from './paperUnits';
 import { emptyOpenReplacements, noteHatchPattern, noteLinetype, noteSolidFill, type OpenReplacements } from '@core/openReplacements';
 import { applyFileObjects } from '@core/fileObjects';
 import { applyFileDimensionAssociations, type FileDimAssoc, type FileDimAssocRef } from '@core/dimensionAssociation';
+import { parseArrayXdata, restoreArraysFromFile, type ArrayFileTag } from '@core/arrayExchange';
 
 /** Infer font family + bold/italic from a DXF/DWG STYLE font filename and optional ACAD TrueType XDATA (`1000` family / `1071` flags). */
 export function inferTextStyleFontMeta(
@@ -1330,6 +1332,16 @@ function noteWireXdata(ent: CadEntity, pairs: readonly DxfPair[]): void {
   } else if (x?.tag === WIRE_LABEL_XDATA_TAG && ent.type === 'text' && x.strings[0]) {
     dxfWireLabelMeta.set(ent, x.strings[0]);
   }
+}
+
+/** Array data (dwg-moenster-advarsel-01) on model-space objects, restored once the whole file is read. */
+const dxfArrayTags = new WeakMap<CadEntity, ArrayFileTag>();
+
+function noteArrayXdata(ent: CadEntity, pairs: readonly DxfPair[]): void {
+  const x = desk2dXdata(pairs);
+  if (x?.tag !== 'ARRAY' && x?.tag !== 'ARRAY_PATH') return;
+  const tag = parseArrayXdata([x.tag, ...x.strings]);
+  if (tag) dxfArrayTags.set(ent, tag);
 }
 
 /** Connection pins in the Desk2D block data on a BLOCK_RECORD (written by Desk2D, or by AutoCAD from a Desk2D DWG). */
@@ -2682,6 +2694,7 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
       continue;
     }
     if (ent.type === 'polyline' || ent.type === 'text') noteWireXdata(ent, body);
+    if (!isPaper) noteArrayXdata(ent, body);
     if (ent.type === 'insert') {
       // The copy carries exactly the ATTRIBs that follow it (none, when nothing follows), as in AutoCAD.
       ent.exactAttributes = true;
@@ -3145,6 +3158,9 @@ function* parseDxfCore(
     layoutChunks: string[];
     attDefs: NonNullable<BlockDefinition['attDefs']>;
     entities: CadEntity[];
+    /** BLOCK group 70 and group 1 (the path of an external reference). */
+    flags?: number;
+    xrefPath?: string;
   }
   let openBlock: OpenDxfBlock | null = null;
   // *X anonymous blocks can be referenced by INSERT, unlike generated *D dimension graphics.
@@ -3234,7 +3250,10 @@ function* parseDxfCore(
         basePoint: { x: b.bx, y: b.by },
         entities: b.entities,
         ...(b.attDefs.length > 0 ? { attDefs: b.attDefs } : {}),
+        ...((b.flags ?? 0) & 4 && b.xrefPath ? { xref: { path: b.xrefPath, ...((b.flags ?? 0) & 8 ? { overlay: true } : {}) } } : {}),
       };
+      // Opening says which external files are not shown, by file name only (gns-lag-blokke-01).
+      if ((b.flags ?? 0) & 4 && b.xrefPath) (replaced.xrefs ??= []).push(b.xrefPath.split(/[\\/]/).pop() || b.xrefPath);
     }
   };
 
@@ -3628,13 +3647,17 @@ function* parseDxfCore(
             k++;
             let bName = '';
             let bx = 0, by = 0;
+            let flags = 0;
+            let xrefPath = '';
             while (k < n && secPairs[k].code !== 0) {
               const p = secPairs[k++];
               if (p.code === 2) bName = decodeDxfSymbolName(p.value);
               else if (p.code === 10) bx = parseFloat(p.value) || 0;
               else if (p.code === 20) by = parseFloat(p.value) || 0;
+              else if (p.code === 70) flags = parseInt(p.value, 10) || 0;
+              else if (p.code === 1) xrefPath = p.value.trim();
             }
-            openBlock = { name: bName, upper: bName.toUpperCase(), bx, by, layoutChunks: [], attDefs: [], entities: [] };
+            openBlock = { name: bName, upper: bName.toUpperCase(), bx, by, layoutChunks: [], attDefs: [], entities: [], flags, xrefPath };
           }
           const bodyStart = k;
           while (k < n && !(secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'ENDBLK')) {
@@ -4066,6 +4089,8 @@ function* parseDxfCore(
   // Desk2D's title block written for other programs: back into the sheet's fields, off the sheet.
   restoreFileTitleBlocks(doc);
   restoreDxfWireNets(doc, blockPinsByName);
+  // Associative arrays whose members are all still where the array puts them (dwg-moenster-advarsel-01).
+  restoreArraysFromFile(doc, (e) => dxfArrayTags.get(e));
   // Supply missing annotation sizes only. Preserve authored styles, overrides and existing dimensions.
   if (entities.length && (headerSettingsPatch.textHeight === undefined || !hasDimStyles)) {
     // Avoid constructing the scene index during streaming import.
@@ -4095,8 +4120,9 @@ function* parseDxfCore(
     doc.customProperties = headerCustomProperties;
   }
   doc.layers = withoutUnusedStarterLayers(doc, sourceLayerNames);
+  // Group 8 is free text: other programs write "Walls" for the layer WALLS. Use the table's spelling (laymrg-retning-01).
   return {
-    doc,
+    doc: withLayerTableSpelling(doc),
     skippedCount: skipped.count,
     skippedTypes: Array.from(skipped.types),
     replaced,

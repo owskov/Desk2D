@@ -54,10 +54,20 @@ import {
   type NestNonPartSuspect,
   type NestOpenOutline,
   type SkippedNestEntity,
+  nestExportButtonLabel,
+  nestExportFiles,
+  nestExportScopeNote,
+  nestExportScopeOptions,
+  nestExportScopeValue,
+  nestSheetFilesMessage,
+  normalizeNestExportScope,
+  parseNestExportScope,
+  type NestExportScope,
 } from '@cam/index';
 import { NestPrepPanel, type NestSuspectState } from './NestPrepPanel';
 import { historyCount, historyJoin, historyLine } from '@core/historyMessage';
 import { writeDxf } from '@dxf/index';
+import { createZipArchive } from '@export/zipPackager';
 import { bboxFromPoints, type Point2D } from '@geom/index';
 import {
   NESTING_FILE_ACCEPT,
@@ -84,7 +94,8 @@ export interface NestingDialogProps {
     onOutcome?: (applied: boolean) => void,
     zoomExtents?: boolean,
   ) => void;
-  onDownloadText: (fileName: string, content: string, mime?: string) => void;
+  /** Downloads one file: text, or bytes (the ZIP of one cutting file per sheet). */
+  onDownloadText: (fileName: string, content: string | Uint8Array, mime?: string) => void;
   onClose: () => void;
   /** Remnant nesting (Preview / Experimental) is on: shows the Stock sheet / Remnant switch. */
   remnantEnabled?: boolean;
@@ -618,6 +629,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   /** Visible note when a typed or pasted quantity was above the per-part limit and was lowered to it. */
   const [qtyNotice, setQtyNotice] = useState<string | null>(null);
   const [activeSheetIdx, setActiveSheetIdx] = useState<number | 'all'>(0);
+  // What Export Sheet DXF writes. Every sheet by default; one file or a single sheet only when chosen on purpose.
+  const [exportScope, setExportScope] = useState<NestExportScope>('each');
   const [previewZoom, setPreviewZoom] = useState(1);
   const [showPartLabels, setShowPartLabels] = useState(true);
   const [hoveredPartId, setHoveredPartId] = useState<string | null>(null);
@@ -1788,20 +1801,43 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   };
 
   // Export clean, bed-zeroed (0,0) Sheet DXF (with sanitized CAD-legal cutting layers)
+  // Every sheet by default (nesting-alle-plader-01): one DXF per sheet, zeroed at (0, 0), in a ZIP when there are
+  // several; all sheets in one file, or one sheet, only when chosen in the Export list beside the button.
   const handleExportSheetDxf = () => {
     if (!isPreviewFresh || !previewSnapshot || !previewResult) return;
-    const built = buildSheetLocalExportDocument(previewSnapshot.compositeDoc, previewResult, activeSheetIdx, {
-      includeFrames: includeFramesInDxf,
-      includeLabels: includeFramesInDxf,
-    });
-    if (!built) return;
-    const dxfText = writeDxf(built.exportDoc);
+    const sheetCount = previewResult.sheets.length;
+    const scope = normalizeNestExportScope(exportScope, sheetCount);
+    const opts = { includeFrames: includeFramesInDxf, includeLabels: includeFramesInDxf };
     const baseName = doc.name.replace(/\W+/g, '_') || 'desk2d';
-    onDownloadText(`${baseName}_nested_${built.suffix}.dxf`, dxfText, 'application/dxf');
+    const filters: Array<number | 'all'> = scope === 'combined' ? ['all'] : nestExportFiles(scope, sheetCount).map((f) => f[0]);
+    const built = filters.map((filter) => buildSheetLocalExportDocument(previewSnapshot.compositeDoc, previewResult, filter, opts));
+    if (built.length === 0 || built.some((b) => !b)) return;
+    const files = built.map((b) => ({ name: `${baseName}_nested_${b!.suffix}.dxf`, data: writeDxf(b!.exportDoc) }));
+    let fileName: string;
+    if (files.length === 1) {
+      fileName = files[0].name;
+      onDownloadText(fileName, files[0].data, 'application/dxf');
+    } else {
+      fileName = `${baseName}_nested_sheets.zip`;
+      onDownloadText(fileName, createZipArchive(files), 'application/zip');
+    }
     setStatusMsg(
-      `Exported ${built.suffix.replace('_', ' ')} DXF zeroed at (0, 0) (${built.partEntityIds.length} part entities${includeFramesInDxf ? ' + frame' : ''}).`,
+      nestSheetFilesMessage({
+        scope,
+        sheets: previewResult.sheets.map((sh) => ({ parts: sh.placedCount, textsLeft: sh.textsLeft, linesLeft: sh.linesLeft })),
+        unplaced: previewResult.leftOut?.unplaced ?? previewResult.unplacedIds.length,
+        file: fileName,
+        format: 'DXF',
+        remnant: Boolean(previewResult.remnant),
+        lang,
+      }),
     );
   };
+  const exportSheetCount = previewResult?.sheets.length ?? 0;
+  const exportScopeNow = normalizeNestExportScope(exportScope, exportSheetCount);
+  const exportNote = previewResult
+    ? nestExportScopeNote(exportScopeNow, previewResult.sheets.map((sh) => ({ parts: sh.placedCount })), lang)
+    : '';
 
   const renderSheetW = previewResult?.effectiveSheetWidth ?? sheetW;
   const renderSheetH = previewResult?.effectiveSheetHeight ?? sheetH;
@@ -3540,15 +3576,38 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 ⚠ {prepCount(duplicateCount.total + duplicateCount.linked, '1 duplicate is cut twice', '{count} duplicates are cut twice')}
               </span>
             )}
+            {exportSheetCount > 1 && (
+              <>
+                <span
+                  className={`nest-export-note${typeof exportScopeNow === 'number' ? ' warn' : ''}`}
+                  data-testid="nest-export-sheets-note"
+                  role="status"
+                >
+                  {typeof exportScopeNow === 'number' ? '⚠ ' : ''}
+                  {exportNote}
+                </span>
+                <select
+                  className="nest-export-scope"
+                  data-testid="nest-export-scope"
+                  aria-label={__tr('Sheets in the DXF export', 'nestFiles')}
+                  value={nestExportScopeValue(exportScopeNow)}
+                  onChange={(e) => setExportScope(parseNestExportScope(e.target.value))}
+                >
+                  {nestExportScopeOptions(exportSheetCount, lang).map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </select>
+              </>
+            )}
             <button
               type="button"
               data-testid="nest-export-dxf-btn"
               className="mini-btn"
               disabled={applyDisabled}
               onClick={handleExportSheetDxf}
-              title={__tr("Download active sheet zeroed at (0, 0) as clean DXF")}
+              title={__tr('Download the sheets zeroed at (0, 0) as clean DXF', 'nestFiles')}
             >
-              {__tr("Export Sheet DXF")}
+              {nestExportButtonLabel(exportScopeNow, exportSheetCount, lang)}
             </button>
             <button type="button" className="mini-btn" onClick={() => requestClose(false)}>
               {__tr("Cancel")}

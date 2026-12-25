@@ -5944,6 +5944,21 @@ body {
   gap: 7px;
   flex-wrap: wrap;
 }
+/* More than one sheet: what Export Sheet DXF writes, beside the button (nesting-alle-plader-01). */
+.nest-export-note {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-main);
+  align-self: center;
+  max-width: 34ch;
+}
+.nest-export-note.warn {
+  color: var(--amber);
+}
+.nest-export-scope {
+  max-width: 44ch;
+  font-size: 11px;
+}
 .nest-apply-btn {
   font-weight: 700;
   padding: 5px 14px !important;

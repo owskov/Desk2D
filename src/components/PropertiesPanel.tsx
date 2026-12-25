@@ -23,6 +23,7 @@ import {
   GdtSymbol,
   InsertEntity,
   getEntityMetrics,
+  getLayer,
   isEntityLocked,
   LinetypeName,
   sanitizeCustomProperties,
@@ -37,6 +38,7 @@ import { isOpeningBlockInsert, selectedWireConnection, selectedWireNumbers } fro
 import { AttributeValuesEditor } from './BlockXrefPanels';
 import { useUiI18n } from './UiLanguageContext';
 import { trFmt } from '@core/i18n';
+import { spaceEntities } from '@core/spaceEntities';
 import { dockCloseTitle } from './dockCloseTitle';
 import { CommitNumberInput } from './NumberInput';
 
@@ -239,9 +241,11 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   };
   const wire = useMemo(() => selectedWireConnection(doc, selectedIds), [doc, selectedIds]);
   const wireNumbers = useMemo(() => selectedWireNumbers(doc, selectedIds), [doc, selectedIds]);
+  // The objects of the space the selection belongs to: on a layout, the sheet's own objects (a title block).
+  const spaceObjects = spaceEntities(doc);
   const selected = useMemo(
-    () => (selectedIds.size === 0 ? [] : doc.entities.filter((e) => selectedIds.has(e.id))),
-    [doc.entities, selectedIds],
+    () => (selectedIds.size === 0 ? [] : spaceObjects.filter((e) => selectedIds.has(e.id))),
+    [spaceObjects, selectedIds],
   );
   const single = selected.length === 1 ? selected[0] : null;
   const field = single?.type === 'text' ? blockEditorFields?.get(single.id) : undefined;
@@ -259,6 +263,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     }
     return first;
   };
+
+  // The layer as the layer table spells it: a file may name it "Walls" for the layer WALLS (laymrg-retning-01).
+  const layerShown = commonVal((e) => getLayer(doc, e.layer).name);
 
   const updateUnlockedSelected = (updater: (e: CadEntity) => CadEntity) => {
     if (allLocked) return;
@@ -572,15 +579,17 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
               <div className="prop-row">
                 <label>{tr("Layer")}</label>
                 <select
+                  aria-label={tr("Layer")}
+                  data-testid="props-layer"
                   disabled={allLocked}
-                  value={String(commonVal((e) => e.layer))}
+                  value={String(layerShown)}
                   onChange={(e) => {
                     const layer = e.target.value;
                     if (layer === '*VARIES*') return;
                     updateUnlockedSelected((ent) => ({ ...ent, layer }));
                   }}
                 >
-                  {commonVal((e) => e.layer) === '*VARIES*' && <option value="*VARIES*">{tr("*Varies*")}</option>}
+                  {layerShown === '*VARIES*' && <option value="*VARIES*">{tr("*Varies*")}</option>}
                   {doc.layers.map((l) => (
                     <option key={l.name} value={l.name}>{l.name}</option>
                   ))}

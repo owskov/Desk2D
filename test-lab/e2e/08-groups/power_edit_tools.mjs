@@ -588,13 +588,11 @@ export default {
         assert(members.length === 8 && (await page.locator('[data-tool-panel="array"]').count()) === 0, 'Edit Array 2x4 => 8 and panel closed');
         assert(!/arr_/.test((await summary()).lastLogs.join(' ')), 'no internal array id in the log');
         await clickRibbonTab(page, 'Output');
+        // dwg-moenster-advarsel-01: DXF keeps the array editable in Desk2D, so the export saves without a question about it.
         await page.locator('[data-ribbon-cmd="DXFOUT"]:visible').first().click();
-        const warning = page.getByTestId('confirm-dialog');
-        await warning.waitFor();
-        assert(/separate objects.*\.f2d/i.test(await warning.innerText()), 'Explain array editing before DXF export');
-        await page.keyboard.press('Escape');
-        await warning.waitFor({ state: 'hidden' });
-        assert((await ents()).filter(e => e.arrayMeta).length === 8, 'Cancelled export must retain all array members');
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().lastLogs.some((l) => /^Exported ASCII DXF/.test(l)), null, { timeout: 10000 });
+        assert((await page.getByTestId('confirm-dialog').count()) === 0, 'No array question before a DXF export that keeps the array');
+        assert((await ents()).filter(e => e.arrayMeta).length === 8, 'The export must retain all array members');
         await clickRibbonTab(page, 'Power Edit');
         await undo();
         await undo();
@@ -736,13 +734,19 @@ export default {
         await clickWorld(6, -48);
         await enter();
         const t = await ents();
-        const engraving = t.filter((e) => e.type === 'polyline' && e.vertices.every((p) => p.y >= -64 && p.y <= -64 + supported.height));
-        for (let i = 0; i < 'blåbær'.length; i++) {
-          const x = i * supported.height * 0.8;
-          const ys = engraving.flatMap((e) => e.vertices.filter((p) => p.x >= x - 1e-6 && p.x < x + supported.height * 0.7).map((p) => p.y));
-          assert(ys.length > 0 && near(Math.max(...ys) - Math.min(...ys), supported.height),
-            `TXTEXP draws the engraving letter "${'blåbær'[i]}" at full height`);
-        }
+        const engraving = t.filter((e) => e.type === 'polyline' && e.vertices.every((p) => p.y >= -64 - supported.height && p.y <= -64 + 1.3 * supported.height));
+        const xs = engraving.flatMap((e) => e.vertices.map((p) => p.x));
+        // Width of the text as the canvas shows it: the renderer's font at 1.15 x height, measured in this browser.
+        const shownWidth = await page.evaluate(({ text, height }) => {
+          const ctx = document.createElement('canvas').getContext('2d');
+          ctx.font = `500 ${height * 1.15 * 100}px "Inter", "Segoe UI", Arial, sans-serif`;
+          return ctx.measureText(text).width / 100;
+        }, { text: supported.text, height: supported.height });
+        assert(Math.min(...xs) >= -1e-6 && Math.max(...xs) <= shownWidth * 1.03 && Math.max(...xs) - Math.min(...xs) >= shownWidth * 0.85,
+          `TXTEXP engraves in the width the text is shown with (${(Math.max(...xs) - Math.min(...xs)).toFixed(2)} of ${shownWidth.toFixed(2)})`);
+        const tops = engraving.map((e) => Math.max(...e.vertices.map((p) => p.y)) + 64);
+        assert(tops.some((y) => near(y, supported.height)) && tops.filter((y) => y < 0.75 * supported.height).length > 10,
+          'TXTEXP engraves small letters small (ascenders at full height, the rest at x-height)');
         assert(!t.some((e) => e.id === supported.id) && t.some((e) => e.id === unsupported.id),
           'TXTEXP converts Danish text and retains the complete unsupported text');
         assert(t.filter((e) => e.type === 'polyline').length > 15 && /Kept text with unsupported characters \("©"\).*retry/.test(await logLines()),

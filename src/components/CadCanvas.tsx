@@ -24,6 +24,7 @@ import {
   documentBBox,
   DwgCompareResult,
   EntityGrip,
+  entityDistanceToPoint,
   entityMatchesBox,
   findStretchAffectedIds,
   getDocumentSceneIndex,
@@ -1703,6 +1704,18 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     return pickBestEntity(doc, wp, tol)?.id ?? null;
   };
 
+  /** Like findEntityAtWorld, but where a selected object lies exactly under the picked one (two objects on top of
+   *  each other), Shift+click takes the selected one out instead of adding the other one. */
+  const findShiftPickAtWorld = (wp: Point2D, camZoom: number): string | null => {
+    const zoom = Math.max(camZoom, MIN_CAMERA_ZOOM);
+    const best = pickBestEntity(doc, wp, 8 / zoom);
+    if (!best || selectedIds.has(best.id)) return best?.id ?? null;
+    const picked = pickBestEntity(doc, wp, 8 / zoom, (ent) => selectedIds.has(ent.id));
+    const samePlace = picked &&
+      Math.abs(entityDistanceToPoint(picked, wp, doc) - entityDistanceToPoint(best, wp, doc)) <= 1 / zoom;
+    return samePlace ? picked.id : best.id;
+  };
+
   // A sketch dimension's end grip drags the geometry it measures (App onGripCommit), so that geometry must not snap
   // to itself either. Worked out once per grip and drawing, not on every mouse move.
   const sketchGripExclude = useRef<{ doc: CadDocument; entityId: string; gripId: string; ids: Set<string> } | null>(null);
@@ -2142,7 +2155,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const leftPanelField = e.button === 0 && finishSidePanelEdit(document.activeElement as HTMLElement | null);
     const selectedByLastPress = pressSelectedRef.current;
     if (e.button === 0) pressSelectedRef.current = false;
-    const liveGrip = leftPanelField ? null : activeGrip;
+    // Shift+click only changes the selection (shift-klik-fravaelg-01): it never places a grip that is live, so a live
+    // grip is dropped and the object keeps its shape.
+    const shiftPick = e.button === 0 && e.shiftKey;
+    const liveGrip = leftPanelField || shiftPick ? null : activeGrip;
     if (activeGrip && !liveGrip) {
       blockGripPress.current = null;
       setActiveGrip(null);
@@ -2452,6 +2468,17 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }
     }
     if (e.detail >= 2 && selectedByLastPress) return;
+
+    // Shift+click toggles the object under the cursor and never makes a grip live (shift-klik-fravaelg-01). On a grip
+    // of a selected object that object is taken out, also where the grip lies off its outline (a circle's centre).
+    if (shiftPick) {
+      const shiftHit = findGripAtScreen(sp, targetPane)?.entityId ?? findShiftPickAtWorld(wp, paneCam.zoom);
+      if (shiftHit) {
+        pressSelectedRef.current = true;
+        selectHit(shiftHit, true);
+        return;
+      }
+    }
 
     // Check grip pick first (including Dynamic Block grips!)
     const grip = findGripAtScreen(sp, targetPane);

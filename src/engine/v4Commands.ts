@@ -68,20 +68,13 @@ import {
 } from './symbolDomainCommands';
 import { tryComputeCamPreview, tryHandleCamCommandInput, tryHandleCamCommandPoint, tryStartCamCommand } from './camCommands';
 import { handleNestRemnantInput, handleNestRemnantPoint, startNestRemnant } from './nestRemnantCommand';
+import { arrayEditLogs } from '@core/arrayEditLog';
 import { historyCount, historyJoin, historyLine, historyLineCount, historyPart, type HistoryText } from '@core/historyMessage';
 
 /**
  * Start any Desk2D v4.0 command (FR-001 – FR-046). Returns `null` if handled by core/v3 runners.
  */
 
-/** The warning of updateAssociativeArray as a UI-language part (the count stays as a value). */
-function arrayWarningText(warning: string): HistoryText {
-  const attached = /^(\d+) dimension\(s\) or hatch\(es\) were attached to copies that this update removes; they keep their shape, and their link to those copies was removed\.$/.exec(warning);
-  if (!attached) return historyPart(warning);
-  return historyCount(Number(attached[1]),
-    '1 dimension or hatch was attached to a copy that this update removes; it keeps its shape, and its link to that copy was removed.',
-    '{count} dimensions or hatches were attached to copies that this update removes; they keep their shape, and their link to those copies was removed.');
-}
 export function tryStartV4Command(
   cmd: string,
   doc: CadDocument,
@@ -1024,11 +1017,7 @@ export function tryHandleV4CommandInput(
           nextState: null,
           docPatch: check.itemCount > 0 && !check.error ? (d) => updateAssociativeArray(d, arrayId, patch).doc : undefined,
           pushUndo: check.itemCount > 0 && !check.error,
-          logs: [
-            check.error ? historyLine('ARRAYEDIT: {reason}', { reason: historyPart(check.error) })
-              : historyLineCount(check.itemCount, 'ARRAYEDIT: Updated the array (1 item).', 'ARRAYEDIT: Updated the array ({count} items).'),
-            ...(!check.error && check.warning ? [historyLine('ARRAYEDIT: Note — {warning}', { warning: arrayWarningText(check.warning) })] : []),
-          ],
+          logs: check.error ? [historyLine('ARRAYEDIT: {reason}', { reason: historyPart(check.error) })] : arrayEditLogs(check),
         };
       }
       return null;
