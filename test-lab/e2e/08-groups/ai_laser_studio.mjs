@@ -194,7 +194,10 @@ export default {
         assert(/laser-ready|laserklar/i.test(badgeText), `Expected laser-ready badge, got "${badgeText}"`);
 
         const scoreText = await page.locator('[data-testid="ailaser-scorebar"]').innerText();
-        assert(/Open:\s*1→0|Åbne:\s*1→0/i.test(scoreText), `Expected Open 1->0 in scoreboard, got "${scoreText}"`);
+        // kontrol-foer-eksport-laser-01: "Open" counts separate pieces before → after joining (now "Open pieces"); the file
+        // itself is shown by the Pre-Export Check rules (open ends, small gaps, double paths).
+        assert(/Open pieces:\s*1→0|Åbne stykker:\s*1→0/i.test(scoreText), `Expected Open pieces 1->0 in scoreboard, got "${scoreText}"`);
+        assert(/(In the file|I filen):\s*\d+ (open ends|åbne ender) · \d+ (small gaps|små huller) · \d+ (double paths|dobbelte stier)/i.test(scoreText), `Expected the file check in the scoreboard, got "${scoreText}"`);
         assert(/Crossings:\s*1→0|Kryds:\s*1→0/i.test(scoreText), `Expected Crossings 1->0 in scoreboard, got "${scoreText}"`);
         assert(/Islands:\s*1→0|Øer:\s*1→0/i.test(scoreText), `Expected Islands 1->0 in scoreboard, got "${scoreText}"`);
         // "Show changes" is on by default: bridge tabs are drawn as change markers (filled squares) in the After view.
