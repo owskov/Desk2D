@@ -839,41 +839,42 @@ export function extendArcByAngles(
   extendStart: boolean,
   candidateAngles: readonly number[],
 ): Arc2D | null {
-  const start = arc.clockwise ? normalizeAngle(arc.endAngle) : normalizeAngle(arc.startAngle);
-  const end = arc.clockwise ? normalizeAngle(arc.startAngle) : normalizeAngle(arc.endAngle);
-  const sweep = arcSweepCCW(start, end);
+  const ccwStart = arc.clockwise ? normalizeAngle(arc.endAngle) : normalizeAngle(arc.startAngle);
+  const ccwEnd = arc.clockwise ? normalizeAngle(arc.startAngle) : normalizeAngle(arc.endAngle);
+  const sweep = arcSweepCCW(ccwStart, ccwEnd);
   const gap = TWO_PI - sweep;
-  if (gap < 1e-5) return null;
+  if (gap < 1e-4) return null;
 
-  if (!extendStart) {
-    // Extend endAngle forward CCW into the gap
+  // For clockwise arcs, physical startAngle is ccwEnd and physical endAngle is ccwStart.
+  const extendCcwStart = arc.clockwise ? !extendStart : extendStart;
+
+  let newCcwStart = ccwStart;
+  let newCcwEnd = ccwEnd;
+  if (!extendCcwStart) {
+    // Extend ccwEnd forward CCW into the gap
     const offsets = candidateAngles
-      .map((a) => normalizeAngle(normalizeAngle(a) - end))
-      .filter((o) => o > 1e-5 && o < gap - 1e-5)
+      .map((a) => normalizeAngle(normalizeAngle(a) - ccwEnd))
+      .filter((o) => o > 1e-5 && o < gap - 1e-4)
       .sort((a, b) => a - b);
     if (offsets.length === 0) return null;
-    return {
-      center: { ...arc.center },
-      radius: arc.radius,
-      startAngle: start,
-      endAngle: normalizeAngle(end + offsets[0]),
-      clockwise: false,
-    };
+    newCcwEnd = normalizeAngle(ccwEnd + offsets[0]);
   } else {
-    // Extend startAngle backward CW into the gap
+    // Extend ccwStart backward CW into the gap
     const offsets = candidateAngles
-      .map((a) => normalizeAngle(start - normalizeAngle(a)))
-      .filter((o) => o > 1e-5 && o < gap - 1e-5)
+      .map((a) => normalizeAngle(ccwStart - normalizeAngle(a)))
+      .filter((o) => o > 1e-5 && o < gap - 1e-4)
       .sort((a, b) => a - b);
     if (offsets.length === 0) return null;
-    return {
-      center: { ...arc.center },
-      radius: arc.radius,
-      startAngle: normalizeAngle(start - offsets[0]),
-      endAngle: end,
-      clockwise: false,
-    };
+    newCcwStart = normalizeAngle(ccwStart - offsets[0]);
   }
+
+  return {
+    center: { ...arc.center },
+    radius: arc.radius,
+    startAngle: arc.clockwise ? newCcwEnd : newCcwStart,
+    endAngle: arc.clockwise ? newCcwStart : newCcwEnd,
+    clockwise: Boolean(arc.clockwise),
+  };
 }
 
 // ---------- HATCH PATTERN ENGINE (100% Custom Scanline Clipping!) ----------

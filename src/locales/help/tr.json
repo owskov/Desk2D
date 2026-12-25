@@ -348,6 +348,7 @@
         "Seçili nesneleri MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) ve STRETCH (S) ile dönüştürün.",
         "TRIM'de bir sonraki kesimi tek bir konturla sınırlamak için Kesme sınırını seç seçeneğini kullanın. Bu, orijinal ve ötelenmiş kopya aynı daireyi kestiğinde işe yarar.",
         "Kesişimleri TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) ve JOIN (J) ile düzenleyin.",
+        "TRIM ve BREAK elipslerde, elips yaylarında ve açık veya kapalı spline eğrilerinde de çalışır; STRETCH bir yayın tek ucunu diğer ucu ve yay yüksekliğini koruyarak taşır; JOIN doğrusal çizgileri tek çizgide ve aynı dairedeki yayları tek yayda birleştirir; LENGTHEN açık çoklu çizgilerde (uç yayının merkez ve yarıçapını koruyarak) ve açık spline eğrilerinde çalışır.",
         "Bir nesneyi seçilen tek bir noktadan bölmek için BREAKATPOINT komutunu kullanın.",
         "OFFSET (O) ile paralel geometri veya ARRAY (Dikdörtgen, Kutupsal ya da Yol) ile desenli kopyalar oluşturun.",
         "Mavi tutamaçları göstermek için boştayken herhangi bir nesneyi seçin; uç noktaları, merkezleri veya yarıçapları doğrudan esnetmek için bir tutamaca tıklayın.",
@@ -614,7 +615,7 @@
       "steps": [
         "Paftanızı çerçeveler ve antetle önizlemek için alttaki durum çubuğunda Model'den bir Sayfa düzeni sekmesine (ör. Layout1 / Layout2) geçin.",
         "Kâğıt boyutunu (A4–A0, ANSI/Arch), yönlendirmeyi, ölçeği (1:1, 1:50, 1:100, Sığdır), tek renkli yazdırma stilini ve birden çok ölçekli görünüm penceresini yapılandırmak için LAYOUT ve MVIEW'i kullanın.",
-        "Tarayıcıdan veya masaüstü uygulamasından doğrudan keskin, aranabilir vektörel bir PDF dışa aktarmak için Ctrl+P'ye basın veya PLOT komutunu çalıştırın. Sabit ölçekte pencere, çizim paftanın dışına veya antetin altına taşacaksa uyarır ve tek tıkla düzeltir: paftayı çevir, daha büyük pafta veya daha küçük ölçek. Adını verdiği her dışa aktarma öncesi kontrol maddesi, kontrolü o maddede açar; ‹ PDF penceresine dön seçimlerinizi koruyarak geri döner.",
+        "Tarayıcıdan veya masaüstü uygulamasından doğrudan keskin, aranabilir vektörel bir PDF dışa aktarmak için Ctrl+P'ye basın veya PLOT komutunu çalıştırın. Açık renkleri koyulaştırma yalnızca açık renkli çizgileri, metinleri ve çizgi taramalarını koyulaştırır (düz dolgular ve renk geçişleri açıklığını korur; kağıtta koyu kalan Renk 7 hariç) ve Monokrom, oda adlarının okunaklı kalması için alan dolgularını gri tonlamada yazdırır; kendi CTB ve STB kurallarınız her zaman önceliklidir. Sabit ölçekte pencere, çizim paftanın dışına veya antetin altına taşacaksa uyarır ve tek tıkla düzeltir: paftayı çevir, daha büyük pafta veya daha küçük ölçek. Adını verdiği her dışa aktarma öncesi kontrol maddesi, kontrolü o maddede açar; ‹ PDF penceresine dön seçimlerinizi koruyarak geri döner.",
         "Birden çok sayfa düzenini birlikte dışa aktarmak için PUBLISH'i veya DWG, DXF, F2D, raster altlıkları ve bir bildirim dosyasını tek bir ZIP arşivinde paketlemek için ETRANSMIT'i kullanın.",
         "Dosya › Tümünü PDF olarak dışa aktar… (EXPORTALLPDF) açık tüm çizimleri dışa aktarır: ayarladığınız her pafta kendi kâğıt boyutu ve yönünde ayrı bir sayfa olur. Dokunulmamış varsayılan paftalar dışarıda bırakılır ve iletişim kutusu PDF’in kaç sayfa olacağını söyler."
       ]
