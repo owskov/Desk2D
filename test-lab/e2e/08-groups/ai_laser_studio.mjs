@@ -194,7 +194,10 @@ export default {
         assert(/laser-ready|laserklar/i.test(badgeText), `Expected laser-ready badge, got "${badgeText}"`);
 
         const scoreText = await page.locator('[data-testid="ailaser-scorebar"]').innerText();
-        assert(/Open:\s*1→0|Åbne:\s*1→0/i.test(scoreText), `Expected Open 1->0 in scoreboard, got "${scoreText}"`);
+        // kontrol-foer-eksport-laser-01: "Open" counts separate pieces before → after joining (now "Open pieces"); the file
+        // itself is shown by the Pre-Export Check rules (open ends, small gaps, double paths).
+        assert(/Open pieces:\s*1→0|Åbne stykker:\s*1→0/i.test(scoreText), `Expected Open pieces 1->0 in scoreboard, got "${scoreText}"`);
+        assert(/(In the file|I filen):\s*\d+ (open ends|åbne ender) · \d+ (small gaps|små mellemrum) · \d+ (double paths|dobbelte stier)/i.test(scoreText), `Expected the file check in the scoreboard, got "${scoreText}"`);
         assert(/Crossings:\s*1→0|Kryds:\s*1→0/i.test(scoreText), `Expected Crossings 1->0 in scoreboard, got "${scoreText}"`);
         assert(/Islands:\s*1→0|Øer:\s*1→0/i.test(scoreText), `Expected Islands 1->0 in scoreboard, got "${scoreText}"`);
         // "Show changes" is on by default: bridge tabs are drawn as change markers (filled squares) in the After view.
@@ -1114,6 +1117,48 @@ export default {
           { timeout: 5000 },
         );
         return `Applied AILASER to open drawing (CUT + SCORE + ENGRAVE, ${nonBgPixels} visible pixels) and verified 1-step Ctrl+Z Undo & Ctrl+Y Redo`;
+      });
+
+      // kontrol-foer-eksport-laser-01: the Pre-Export Check finds the double path by the Laser Studio rules, and its
+      // button opens Laser Studio on the drawing; with a 3 mm sheet the two Ø1.5 holes are a warning and are kept.
+      await ctx.recordStep('Pre-Export Check → Clean up in Laser Studio: double path, holes under the sheet thickness', 'PREEXPORTAUDIT -> Double paths -> Clean up in Laser Studio… -> Sheet thickness 3', 'PREEXPORTAUDIT / AILASER', async () => {
+        const fx = await page.evaluate(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()));
+        const b = { color: 'BYLAYER', linetype: 'CONTINUOUS', lineweight: -1, ltscale: 1, visible: true, layer: 'KONTUR' };
+        const ln = (id, x1, y1, x2, y2) => ({ ...b, id, type: 'line', p1: { x: x1, y: y1 }, p2: { x: x2, y: y2 } });
+        fx.document.name = 'Plate with a double edge';
+        fx.document.activeSpace = 'model';
+        fx.document.settings.units = 'mm';
+        fx.document.layers = [...fx.document.layers.filter((l) => l.name !== 'KONTUR'), { name: 'KONTUR', color: '#e6edf3', linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: false, locked: false, printable: true }];
+        fx.document.entities = [
+          ln('p1', 0, 0, 120, 0), ln('p2', 120, 0, 120, 60), ln('p3', 120, 60, 0, 60), ln('p4', 0, 60, 0, 0), ln('p5', 30, 0, 90, 0),
+          { ...b, id: 'h1', type: 'circle', center: { x: 30, y: 30 }, radius: 0.75 },
+          { ...b, id: 'h2', type: 'circle', center: { x: 90, y: 30 }, radius: 0.75 },
+        ];
+        await page.getByTestId('file-open-input').setInputFiles({ name: 'Plate with a double edge.f2d', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fx)) });
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeTabName === 'Plate with a double edge', null, { timeout: 5000 });
+        await ctx.submitCli(page, 'PREEXPORTAUDIT');
+        const row = page.getByTestId('preflight-doublePaths');
+        await row.waitFor({ state: 'visible', timeout: 4000 });
+        assert((await row.locator('.preflight-badge').innerText()).trim() === '1', `Expected 1 double path, got ${await row.innerText()}`);
+        await page.getByTestId('preflight-action-doublePaths').click();
+        const studio = page.locator('[data-testid="batch-file-studio"]');
+        await studio.waitFor({ state: 'visible', timeout: 5000 });
+        await page.getByTestId('ailaser-file-check').waitFor({ state: 'visible', timeout: 8000 });
+        const fileCheck = (await page.getByTestId('ailaser-file-check').innerText()).replace(/\s+/g, ' ');
+        assert(/0 open ends · 0 small gaps · 1 double paths/.test(fileCheck), `Laser Studio does not show the same findings as the check: ${fileCheck}`);
+        const thick = page.getByTestId('ailaser-sheet-thickness');
+        await thick.fill('3');
+        await thick.press('Enter');
+        const holes = page.getByTestId('ailaser-small-holes');
+        await holes.waitFor({ state: 'visible', timeout: 8000 });
+        const words = (await holes.innerText()).replace(/\s+/g, ' ');
+        assert(/2 holes are smaller than the 3 mm sheet thickness \(Ø1\.5 mm\)/.test(words), `Missing the small-hole warning: ${words}`);
+        assert(/check warnings/.test(await page.getByTestId('ailaser-ready-badge').innerText()), 'The badge still says ready without a warning');
+        assert(/\b3 CUT\b/.test(await page.getByTestId('ailaser-scorebar').innerText()), 'The plate and both holes must still be cut (3 CUT)');
+        await page.keyboard.press('Escape');
+        await page.getByRole('button', { name: 'Discard & Close' }).click();
+        await studio.waitFor({ state: 'hidden', timeout: 4000 });
+        return `${fileCheck} · ${words.slice(0, 90)}`;
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, `Uncaught errors: ${JSON.stringify(guards.telemetry).slice(0, 400)}`);

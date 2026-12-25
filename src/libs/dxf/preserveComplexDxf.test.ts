@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { createBlankDocument, makeBaseProps, type CadDocument, type SaveOrigin } from '@core/index';
+import { createBlankDocument, createPdfUnderlayEntity, makeBaseProps, type CadDocument, type SaveOrigin } from '@core/index';
 import { verifyDrawingSave } from '@export/verifyDrawingSave';
 import { parseDxfBytesWithStats } from './parser';
 import { preserveComplexDxf, rememberComplexDxf } from './preserveComplexDxf';
@@ -75,4 +75,12 @@ it('does not erase a referenced object or touch the source when edits cannot be 
   expect(await (await preserveComplexDxf(origin,doc))!.text()).toBe(raw);
   origin.protectExisting = true;
   expect(await preserveComplexDxf(origin,doc)).toBeUndefined();
+});
+
+it('never splices a new PDF underlay into the original DXF: the normal save names it first (underlag-i-dxf-01)', async () => {
+  const {origin, doc} = open();
+  const page = [{...makeBaseProps(doc), type:'line' as const, id:'p', p1:{x:0,y:0}, p2:{x:10,y:0}}];
+  const withUnderlay = createPdfUnderlayEntity(doc, {fileName:'plan.pdf', pages:[page], width:10, height:10}).doc;
+  expect(await preserveComplexDxf(origin, withUnderlay)).toBeUndefined();
+  expect(await preserveComplexDxf(origin, addCircle(doc))).toBeDefined();
 });

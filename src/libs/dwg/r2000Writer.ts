@@ -56,7 +56,6 @@ import {
   effectiveLinearRotation,
   effectiveDimLineIncrement,
   explodeEntity,
-  getPdfUnderlayWorldEntities,
   getToleranceDisplayRows,
   aciToHex,
   hexToClosestAci,
@@ -86,6 +85,7 @@ import { dimensionDstyleEntries } from '@dxf/writer';
 import { WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, wireNetRoles, wireNetXdataStrings } from '@core/wireNetExchange';
 import { XREF_LAYER_SEPARATOR, XREF_UNSAFE_NAME, xrefCopyKey, xrefFileForFile, xrefFileMeta, xrefHelperLayer, xrefXdataChunks } from '@core/xrefExchange';
 import { planArrayExchange } from '@core/arrayExchange';
+import { withoutPdfUnderlays } from '@core/pdfUnderlayExchange';
 
 export interface WriteDwgR2000Options {
   /**
@@ -1052,7 +1052,8 @@ class R2000Builder {
     this.opts = opts;
     let bb: BBox | null = null;
     try {
-      const raw = documentBBox(doc);
+      // The extents fit what the file holds: PDF underlays are left out (underlag-i-dxf-01).
+      const raw = documentBBox(withoutPdfUnderlays(doc));
       bb = isBBoxValid(raw) ? raw : null;
     } catch {
       bb = null;
@@ -1896,8 +1897,8 @@ class R2000Builder {
         this.lowerXref(out, e, depth, sty);
         return;
       case 'pdfunderlay':
-        this.noteSimplified(e.type, depth);
-        recurse(getPdfUnderlayWorldEntities(e, true, doc).map((c) => c.entity));
+        // underlag-i-dxf-01: never loose lines among the user's own. R2000 has no PDFUNDERLAY and Desk2D keeps no PDF
+        // file to point at, so the DWG leaves the underlay out; serializeDrawingDwg names it in the question.
         return;
       default:
         if (e.type === 'dimension' && e.dimType === 'arcLength' && e.p3) {

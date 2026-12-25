@@ -299,7 +299,9 @@ export default {
         const offered = await page2.getByTestId('file-menu-restore-autosave').waitFor({ timeout: 4000 }).then(() => true, () => false);
         const restored = {};
         if (offered) {
+          // gendan-besked-01: the File menu opens the list of unsaved drawings; "Restore all" brings them back.
           await page2.getByTestId('file-menu-restore-autosave').click();
+          await page2.getByTestId('recovery-restore-all').click();
           await page2.waitForTimeout(800);
           const names = (await page2.locator('.cad-doc-tabs-scroll .doc-tab > span:first-child').allTextContents()).map((n) => n.trim());
           for (const n of names) {

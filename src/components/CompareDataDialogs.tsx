@@ -42,6 +42,8 @@ import { useUiI18n } from './UiLanguageContext';
 import { NumberInput } from './NumberInput';
 import { trFmt } from '@core/i18n';
 import { historyLine } from '@core/historyMessage';
+import { readShowPreviewFeatures } from '@core/appPreferences';
+import { isCommandVisibleInUi } from '@core/featureRegistry';
 
 /** Bundled sample drawings are never the default "other revision" in DWG Compare. */
 export const SAMPLE_DRAWING_NAMES = ['Studio_FloorPlan', 'Mounting_Flange_DN80'];
@@ -912,6 +914,28 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
   }, [confirmAudit, audit, onUxOverlayChange]);
 
   const problems = cats.filter(isPreExportIssue);
+  // A plan or diagram (not cut work): its open ends and double paths are one short note, not a list of items (K4).
+  const laserNotes = cats.filter((c) => c.laser && c.informational && c.count > 0);
+  const laserNoteCat: PreflightCategory | null = laserNotes.length > 0
+    ? {
+      key: laserNotes[0].key,
+      title: tr('Laser/CNC cutting'),
+      explanation: '',
+      count: laserNotes.reduce((n, c) => n + c.count, 0),
+      entityIds: [...new Set(laserNotes.flatMap((c) => c.entityIds))],
+      points: laserNotes.flatMap((c) => c.points),
+    }
+    : null;
+  // Laser Studio is a Preview feature: offer it only where the user can open it (never a button that does nothing).
+  const canOpenLaserStudio = !!onRunHostAction && isCommandVisibleInUi('AILASER', readShowPreviewFeatures());
+  const openLaserStudio = () => {
+    if (!onRunHostAction) return;
+    // Laser Studio works on the selection when there is one: clear it so the whole drawing is checked.
+    onSelectIds(new Set());
+    onUxOverlayChange?.(null);
+    onRunHostAction('command:AILASER');
+    if (!modeless) onClose();
+  };
 
   const publishCategoryOverlay = (c: PreflightCategory, focusIdx?: number) => {
     if (!onUxOverlayChange) return;
@@ -1041,11 +1065,26 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
           {problems.length === 0
             ? (proposal?.changed
               ? (tr("Review the proposed cleanup below."))
-              : (tr("No pre-export issues found. Use Clean & prepare to check for duplicate geometry.")))
+              : laserNotes.length > 0
+                ? tr("No drawing errors found.")
+                : (tr("No pre-export issues found. Use Clean & prepare to check for duplicate geometry.")))
             : problems.length === 1
               ? trFmt('{count} item to check before you send or export. Nothing changes until you choose a fix.', { count: 1 }, uiLang)
               : trFmt('{count} items to check before you send or export. Nothing changes until you choose a fix.', { count: problems.length }, uiLang)}
         </p>
+        {laserNoteCat && (
+          <div className="prop-hint preflight-laser-note" data-testid="preflight-laser-note" role="note">
+            <span>
+              {trFmt('For laser/CNC cutting: {list}. This is normal in plans and diagrams; check it only if this drawing is to be cut.', {
+                list: laserNotes.map((c) => `${shown(c).title} (${c.count})`).join(', '),
+              }, uiLang)}
+            </span>
+            <span className="mini-row" style={{ flexWrap: 'wrap' }}>
+              <button type="button" className="mini-btn" data-testid="preflight-laser-note-show" onClick={() => show(laserNoteCat)}>{tr("Select & zoom")}</button>
+              {canOpenLaserStudio && <button type="button" className="mini-btn" style={{ whiteSpace: 'nowrap', flex: 'none' }} data-testid="preflight-laser-note-studio" onClick={openLaserStudio}>{tr("Clean up in Laser Studio…")}</button>}
+            </span>
+          </div>
+        )}
         {!traceActive && !confirmAudit && <div className="export-cleanup">
           {!cleaning && <button className="mini-btn accent" onClick={() => setCleaning(true)}>{tr("Clean & prepare…")}</button>}
           {cleanup && <>
@@ -1076,7 +1115,7 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
           </p>
         )}
         <ul className="preflight-list">
-          {cats.map((c) => {
+          {cats.filter((c) => !laserNotes.includes(c)).map((c) => {
             const stepTotal = c.entityIds.length > 0 ? c.entityIds.length : c.points.length;
             const showStepper = modeless && c.key !== 'hidden' && stepTotal > 1;
             const currentPos = activeCatKey === c.key ? Math.min(stepIdx, stepTotal - 1) : 0;
@@ -1106,6 +1145,9 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
                       </div>
                     )}
                     {c.fix && <button type="button" className="mini-btn accent" disabled={traceActive} title={traceActive ? tr('Exit the review trace first') : undefined} onClick={() => fix(c)}>{shown(c).fixLabel}</button>}
+                    {c.action === 'laserStudio' && canOpenLaserStudio && (
+                      <button type="button" className="mini-btn accent" style={{ whiteSpace: 'nowrap', flex: 'none' }} data-testid={`preflight-action-${c.key}`} onClick={openLaserStudio}>{shown(c).actionLabel}</button>
+                    )}
                   </div>
                 )}
               </li>

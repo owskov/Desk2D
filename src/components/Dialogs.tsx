@@ -1,6 +1,7 @@
 import { ProgressSettings } from './ProgressSettings';
 import { progress as trackActivity } from '@core/progressMetrics';
 import { useUiI18n } from './UiLanguageContext';
+import { entityTypeLabel } from './entityTypeLabel';
 import { StartupFields } from './QuickSetup';
 import type { StartupPreferences } from '@core/startupPreferences';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -3461,7 +3462,7 @@ const QSelectModal: React.FC<{
   onClose: () => void;
   onSelect: (ids: Set<string>) => void;
 }> = ({ doc, onClose, onSelect }) => {
-  const { tr } = useUiI18n();
+  const { tr, lang } = useUiI18n();
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
   const [layerFilter, setLayerFilter] = useState<string>('ALL');
 
@@ -3482,7 +3483,7 @@ const QSelectModal: React.FC<{
           {tr("Object Type")}
           <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
             <option value="ALL">{tr("All Object Types")}</option>
-            {ENTITY_TYPES.map((t) => <option key={t} value={t}>{t.toUpperCase()}</option>)}
+            {ENTITY_TYPES.map((t) => <option key={t} value={t}>{entityTypeLabel(t, lang)}</option>)}
           </select>
         </label>
         <label>

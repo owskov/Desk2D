@@ -1451,7 +1451,15 @@ body {
   border: 1px solid var(--border);
   border-radius: 4px;
 }
+.prop-selection-header strong {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .prop-filter {
+  min-width: 0;
+  max-width: 62%;
   background: var(--bg-chrome);
   color: var(--text-main);
   border: 1px solid var(--border-bright);
@@ -12434,6 +12442,45 @@ div.ribbon-smart-wide {
   .progress-questions, .usage-actions { grid-template-columns: minmax(0, 1fr); }
 }
 .quick-actions { display:flex; flex: none; justify-content:flex-end; gap:10px; padding-top:12px; margin-top:12px; border-top:1px solid var(--border); }
+/* gendan-besked-01: unsaved work first on the start card, or on a card of its own. */
+.recovery-card {
+  position: absolute; z-index: 81; top: 50%; left: 50%; transform: translate(-50%,-50%);
+  display: flex; flex-direction: column; width: min(560px, 94vw); max-height: 88vh; overflow: auto; padding: 18px;
+  background: var(--bg-panel); color: var(--text-main); border: 1px solid var(--border-bright);
+  box-shadow: 0 16px 52px #0005; border-radius: 12px;
+}
+@media (max-width: 480px) { .recovery-card { width: calc(100vw - 80px); padding: 12px; overflow-wrap: anywhere; } }
+.recovery-section { margin-bottom: 14px; padding: 12px; border: 1px solid var(--accent); border-radius: 8px; background: var(--bg-panel-alt); }
+.recovery-card .recovery-section { margin-bottom: 0; }
+.recovery-section h3 { margin: 0; font-size: 17px; }
+.recovery-section p.recovery-lead { margin: 4px 0 10px; color: var(--text-main); font-size: 13px; line-height: 1.4; }
+.recovery-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 236px; overflow: auto; }
+.recovery-row { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-panel); }
+.recovery-row.damaged { border-color: var(--red); }
+.recovery-row-info { display: grid; min-width: 0; flex: 1 1 auto; gap: 2px; }
+.recovery-row-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recovery-row-meta { font-size: 12px; color: var(--text-muted); }
+.recovery-row-damaged { font-size: 12px; color: var(--red); }
+.recovery-row-actions { display: flex; flex: none; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.recovery-row.confirming { flex-wrap: wrap; border-color: var(--red); }
+.recovery-row.confirming .recovery-row-info { flex-basis: 100%; }
+.recovery-row-actions.recovery-confirm { flex: 1 1 100%; justify-content: flex-end; }
+.recovery-confirm-text { font-size: 12px; margin-right: auto; }
+.recovery-btn { border: 1px solid var(--border-bright); border-radius: 5px; padding: 6px 10px; background: var(--bg-panel-alt); color: var(--text-main); cursor: pointer; white-space: nowrap; }
+.recovery-btn:hover, .recovery-btn:focus-visible { border-color: var(--accent); }
+.recovery-btn:disabled { opacity: .6; cursor: default; }
+.recovery-btn.primary { background: var(--accent-strong); border-color: var(--accent); color: var(--text-on-strong); font-weight: 600; }
+.recovery-btn.primary:hover:not(:disabled) { background: var(--accent); color: var(--text-on-accent); }
+.mini-btn.tabs-recovery-btn { border-color: var(--accent); color: var(--text-main); font-weight: 600; }
+.recovery-btn.quiet { background: transparent; color: var(--text-muted); }
+.recovery-btn.danger { border-color: var(--red); color: var(--red); }
+.recovery-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.recovery-section p.recovery-status { margin: 8px 0 0; font-size: 12px; font-weight: 600; color: var(--text-main); }
+.recovery-section p.recovery-status.error { color: var(--red); }
+.recovery-section p.recovery-hint { margin: 8px 0 0; font-size: 12px; color: var(--text-muted); }
+.recovery-notice { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 12px; background: var(--bg-panel-alt); border-bottom: 1px solid var(--accent); }
+.recovery-notice button { flex: none; }
+@media (max-width: 480px) { .recovery-row { flex-wrap: wrap; } }
 
 .section-style-fields :is(input, label, .mini-btn, span),
 [data-testid="spell-issue-card"] :is(button, input, span) {

@@ -18,6 +18,7 @@ import {
   createRectangularArray,
   entityBBox,
   type FindMatchItem,
+  FIND_DEFAULTS,
   findReplaceHistoryLines,
   friendlyEntityTypeName,
   replaceAllTextMatches,
@@ -41,6 +42,7 @@ import { SectionStylesPanel } from './SectionStylesPanel';
 import { createVerbFirstPickState, placementBlockedReason } from '../engine/annotatePlacement';
 import type { ActiveCommandState } from '../engine/commandRunner';
 import { useUiI18n } from './UiLanguageContext';
+import { entityTypeLabel } from './entityTypeLabel';
 import { trFmt } from '@core/i18n';
 import { purgeRemovedText } from '@core/commandDisplay';
 import { evaluateQuickCalc, MM_PER_UNIT } from '@core/quickCalcExpr';
@@ -53,7 +55,13 @@ export { findTextMatches, replaceAllTextMatches, replaceSingleTextMatch, type Fi
  * What was typed in Find & Replace, kept for the session. The panel closes when Layers takes its dock on a narrow
  * screen (the locked-layer note sends you there), and reopening Find must not lose the search.
  */
-const lastFindInput = { query: '', replacement: '', matchCase: false };
+const lastFindInput: {
+  query: string;
+  replacement: string;
+  matchCase: boolean;
+  wholeWord: boolean;
+  includeHidden: boolean;
+} = { query: '', replacement: '', matchCase: false, ...FIND_DEFAULTS };
 
 interface FindReplacePanelProps {
   doc: CadDocument;
@@ -79,6 +87,9 @@ interface FindReplacePanelProps {
   blockEditor?: boolean;
 }
 
+const sameSlot = (a: FindMatchItem, b: FindMatchItem) =>
+  a.entityId === b.entityId && a.space === b.space && a.field === b.field && a.rowIdx === b.rowIdx && a.colIdx === b.colIdx && a.attrTag === b.attrTag;
+
 export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
   doc,
   selectedIds,
@@ -98,26 +109,37 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
   const [query, setQuery] = useState(() => lastFindInput.query);
   const [replacement, setReplacement] = useState(() => lastFindInput.replacement);
   const [matchCase, setMatchCase] = useState(() => lastFindInput.matchCase);
+  // On from the start: a match too few is named in the panel, a match too many changes the drawing unseen (K5).
+  const [wholeWord, setWholeWord] = useState(() => lastFindInput.wholeWord);
+  const [includeHidden, setIncludeHidden] = useState(() => lastFindInput.includeHidden);
   const [useSelection, setUseSelection] = useState(false);
+  /** Said after Replace stepped past a match it does not change. Cleared by the next input. */
+  const [stepNote, setStepNote] = useState<string | null>(null);
   useEffect(() => {
     lastFindInput.query = query;
     lastFindInput.replacement = replacement;
     lastFindInput.matchCase = matchCase;
-  }, [query, replacement, matchCase]);
+    lastFindInput.wholeWord = wholeWord;
+    lastFindInput.includeHidden = includeHidden;
+    setStepNote(null);
+  }, [query, replacement, matchCase, wholeWord, includeHidden]);
   const [activeIdx, setActiveIdx] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
 
   const scopeIds = useSelection && selectedIds.size > 0 ? selectedIds : undefined;
-  const findOpts = useMemo(() => ({ modelOnly: blockEditor }), [blockEditor]);
+  const findOpts = useMemo(
+    () => ({ modelOnly: blockEditor, wholeWord, includeHidden, replacement }),
+    [blockEditor, wholeWord, includeHidden, replacement],
+  );
   const search = useMemo(
     () => searchText(doc, query, matchCase, scopeIds, findOpts),
     [doc, query, matchCase, scopeIds, findOpts],
   );
   const matches = search.items;
-  // Replace All changes every match that is not on a locked layer, also those past the list. A match that already
-  // reads as the replacement is not a change (the engine does not count it either).
-  const unchangedListed = matches.filter((m) => !m.locked && m.matchText === replacement).length;
-  const replaceable = Math.max(0, search.total - search.locked - unchangedListed);
+  // Replace All changes every match that is not locked, not a left-out hidden one and not already the replacement,
+  // also those past the list. The engine counts it, so the button and the message say the same number.
+  const replaceable = search.replaceable;
+  const canChange = (m: FindMatchItem) => !m.locked && !(m.hidden && !includeHidden) && m.matchText !== replacement;
   const safeIdx = matches.length > 0 ? Math.min(activeIdx, matches.length - 1) : 0;
   const activeMatch = matches[safeIdx] ?? null;
   const activeSpace = doc.activeSpace ?? 'model';
@@ -145,11 +167,12 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
 
   useEffect(() => () => onUxOverlayChange(null), [onUxOverlayChange]);
 
-  const focusMatch = (idx: number, zoom = true) => {
-    if (matches.length === 0) return;
-    const wrapped = ((idx % matches.length) + matches.length) % matches.length;
+  /** Shows match `idx` of `list` (the current matches unless a Replace just made new ones). */
+  const focusMatch = (idx: number, zoom = true, list: readonly FindMatchItem[] = matches) => {
+    if (list.length === 0) return;
+    const wrapped = ((idx % list.length) + list.length) % list.length;
     setActiveIdx(wrapped);
-    const m = matches[wrapped];
+    const m = list[wrapped];
     if (!m) return;
     if (m.space !== activeSpace) onSwitchSpace?.(m.space);
     onSelectIds(new Set([m.entityId]));
@@ -165,34 +188,73 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
     }
   };
 
+  /** The first match from `from` on (wrapping) that Replace changes, or -1. `skip` leaves out what was just written. */
+  const nextChangeable = (list: readonly FindMatchItem[], from: number, skip?: (m: FindMatchItem) => boolean) => {
+    for (let k = 0; k < list.length; k++) {
+      const i = (from + k) % list.length;
+      if (canChange(list[i]) && !skip?.(list[i])) return i;
+    }
+    return -1;
+  };
+
   /** One message for Replace and Replace All: the history lines and the banner say what was changed and skipped. */
-  const report = (count: number, skippedLocked: number, lockedLayers: readonly string[], changedIds: string[], bounds?: FindMatchItem['bbox']) => {
-    onLog(findReplaceHistoryLines(query, replacement, count, skippedLocked, lockedLayers));
+  const report = (
+    count: number,
+    skippedLocked: number,
+    lockedLayers: readonly string[],
+    changedIds: string[],
+    bounds?: FindMatchItem['bbox'],
+    skippedHidden = 0,
+    hiddenLayers: readonly string[] = [],
+  ) => {
+    onLog(findReplaceHistoryLines(query, replacement, count, skippedLocked, lockedLayers, skippedHidden, hiddenLayers));
     const replaced = count === 1
       ? trFmt("Replaced 1 occurrence of \"{v1}\" with \"{v2}\"", { v1: query, v2: replacement }, uiLang)
       : trFmt("Replaced {v0} occurrences of \"{v1}\" with \"{v2}\"", { v0: count, v1: query, v2: replacement }, uiLang);
-    const skipped = skippedLocked > 0
-      ? trFmt("{v0} on locked layers not changed ({v1}). Unlock the layer in the Layers panel and replace again.", { v0: skippedLocked, v1: lockedLayers.join(', ') }, uiLang)
-      : '';
+    const skipped = [
+      skippedLocked > 0
+        ? trFmt("{v0} on locked layers not changed ({v1}). Unlock the layer in the Layers panel and replace again.", { v0: skippedLocked, v1: lockedLayers.join(', ') }, uiLang)
+        : '',
+      skippedHidden > 0
+        ? trFmt("{v0} not visible (layer off or frozen, or hidden) not changed ({v1}).", { v0: skippedHidden, v1: hiddenLayers.join(', ') }, uiLang)
+        : '',
+    ].filter(Boolean).join(' ');
     onPublishOutcome({
       cmd: 'FIND',
       summary: count > 0 ? (skipped ? `${replaced}. ${skipped}` : replaced) : skipped,
-      tone: count > 0 && !skipped ? 'success' : 'warn',
+      tone: count > 0 && skippedLocked === 0 ? 'success' : 'warn',
       changedIds,
       ...(bounds ? { bounds } : {}),
     });
   };
 
   const handleReplaceOne = () => {
-    if (!activeMatch || activeMatch.locked) return;
+    if (!activeMatch) return;
+    if (!canChange(activeMatch)) {
+      // Replace steps past what it does not change (locked, left out, already the text) by itself, and changes
+      // nothing the user has not seen: the next one is shown first.
+      const next = nextChangeable(matches, safeIdx + 1);
+      if (next < 0) return;
+      setStepNote(tr("Replace went on to the next match that can change. Press Replace again to change it."));
+      focusMatch(next);
+      return;
+    }
     const target = activeMatch;
-    const result = replaceSingleTextMatch(doc, target, replacement);
+    const targetIdx = safeIdx;
+    const result = replaceSingleTextMatch(doc, target, replacement, { includeHidden });
     if (!result.changed) return;
     onCommitDoc((d) => (d === doc ? result.doc : d), true, {
       undoLabel: `Find & Replace ("${query}" → "${replacement}")`,
       onOutcome: (applied) => {
+        if (!applied) return;
+        setStepNote(null);
         // The banner's Zoom works in Model units: give it the box only for a Model match.
-        if (applied) report(1, 0, [], [target.entityId], target.space === 'model' ? target.bbox : undefined);
+        report(1, 0, [], [target.entityId], target.space === 'model' ? target.bbox : undefined);
+        // Go on to the next match that can change, past the text just written (it may contain the query again).
+        const after = searchText(result.doc, query, matchCase, scopeIds, findOpts).items;
+        const written = target.matchStart + replacement.length;
+        const next = nextChangeable(after, Math.min(targetIdx, Math.max(0, after.length - 1)), (m) => sameSlot(m, target) && m.matchStart < written && m.matchStart >= target.matchStart);
+        if (next >= 0) focusMatch(next, true, after);
       },
     });
   };
@@ -201,17 +263,41 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
     if (!query || search.total === 0) return;
     const result = replaceAllTextMatches(doc, query, replacement, matchCase, scopeIds, findOpts);
     if (result.count === 0) {
-      report(0, result.skippedLocked, result.lockedLayers, []);
+      report(0, result.skippedLocked, result.lockedLayers, [], undefined, result.skippedHidden, result.hiddenLayers);
       return;
     }
     // One document for every space: one Ctrl+Z takes the whole Replace All back.
     onCommitDoc((d) => (d === doc ? result.doc : d), true, {
       undoLabel: `Replace All (${result.count} × "${query}")`,
       onOutcome: (applied) => {
-        if (applied) report(result.count, result.skippedLocked, result.lockedLayers, result.changedIds);
+        if (applied) report(result.count, result.skippedLocked, result.lockedLayers, result.changedIds, undefined, result.skippedHidden, result.hiddenLayers);
       },
     });
   };
+
+  const quoted = (words: readonly string[]) => words.map((w) => `"${w}"`).join(', ');
+  const hiddenLeftOut = includeHidden ? 0 : search.hidden;
+  const alreadySame = Math.max(0, search.total - search.locked - hiddenLeftOut - replaceable);
+  /** Why Replace All changes nothing, said in the panel (not only in a tooltip). */
+  const nothingReason = !query || search.total === 0 || replaceable > 0
+    ? null
+    : search.locked === 0 && hiddenLeftOut === 0
+      ? trFmt("Already \"{v0}\": nothing to change.", { v0: replacement }, uiLang)
+      : trFmt("Nothing to change: {v0}.", {
+        v0: [
+          search.locked > 0 ? trFmt("{v0} on locked layers", { v0: search.locked }, uiLang) : '',
+          hiddenLeftOut > 0 ? trFmt("{v0} not visible and left out", { v0: hiddenLeftOut }, uiLang) : '',
+          alreadySame > 0 ? trFmt("{v0} already read \"{v1}\"", { v0: alreadySame, v1: replacement }, uiLang) : '',
+        ].filter(Boolean).join('; '),
+      }, uiLang);
+  /** Why the match on screen is not changed by Replace. */
+  const activeReason = !activeMatch || canChange(activeMatch)
+    ? null
+    : activeMatch.locked
+      ? tr("This match is on a locked layer and is not changed. Replace goes on to the next match that can change.")
+      : activeMatch.hidden && !includeHidden
+        ? tr("This match is not visible in the drawing and is left out. Replace goes on to the next match that can change.")
+        : trFmt("Already \"{v0}\": nothing to change.", { v0: replacement }, uiLang);
 
   return (
     <ToolDock
@@ -225,15 +311,9 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
           <button
             type="button"
             className="mini-btn"
-            disabled={!activeMatch || activeMatch.locked || activeMatch.matchText === replacement}
+            disabled={!activeMatch || replaceable === 0}
             data-testid="find-replace-one"
-            title={
-              activeMatch?.locked
-                ? tr("This match is on a locked layer. Unlock the layer to replace it.")
-                : activeMatch && activeMatch.matchText === replacement
-                  ? trFmt("Already \"{v0}\": nothing to change.", { v0: replacement }, uiLang)
-                  : undefined
-            }
+            title={activeReason ?? undefined}
             onClick={handleReplaceOne}
           >
             {tr("Replace")}
@@ -243,7 +323,7 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
             className="btn-primary"
             disabled={!query || replaceable === 0}
             data-testid="find-replace-all"
-            title={query && replaceable === 0 && unchangedListed > 0 ? trFmt("Already \"{v0}\": nothing to change.", { v0: replacement }, uiLang) : undefined}
+            title={nothingReason ?? undefined}
             onClick={handleReplaceAll}
           >
             {trFmt("Replace All ({v0})", { v0: replaceable }, uiLang)}
@@ -286,6 +366,18 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
             <input type="checkbox" checked={matchCase} onChange={(e) => setMatchCase(e.target.checked)} />
             {tr("Match Case")}
           </label>
+          <label className="check-inline">
+            <input
+              type="checkbox"
+              data-testid="find-whole-word"
+              checked={wholeWord}
+              onChange={(e) => {
+                setWholeWord(e.target.checked);
+                setActiveIdx(0);
+              }}
+            />
+            {tr("Whole words only")}
+          </label>
           <label className="check-inline" title={selectedIds.size === 0 ? 'Select objects on canvas first' : undefined}>
             <input
               type="checkbox"
@@ -304,6 +396,27 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
               : tr("Searches Model and every layout: text, MText, leaders, tables, dimension text and block attributes. Not included: text inside block definitions, field expressions and the engineering title block that Print adds.")}
           </p>
         )}
+        {query && search.partial > 0 && (
+          <p className="prop-hint" role="status" data-testid="find-partial-note">
+            {wholeWord
+              ? trFmt("Part of a longer word, not included: {v0} (e.g. {v1}). Turn off Whole words only to include them.", { v0: search.partial, v1: quoted(search.partialWords) }, uiLang)
+              : trFmt("Part of a longer word: {v0} of these (e.g. {v1}). Replace All changes them too.", { v0: search.partial, v1: quoted(search.partialWords) }, uiLang)}
+          </p>
+        )}
+        {search.hidden > 0 && (
+          <div className="prop-hint" role="status" data-testid="find-hidden-note">
+            {trFmt("Not visible in the drawing (layer off or frozen, or hidden): {v0} ({v1}).", { v0: search.hidden, v1: search.hiddenLayers.join(', ') }, uiLang)}
+            <label className="check-inline">
+              <input
+                type="checkbox"
+                data-testid="find-include-hidden"
+                checked={includeHidden}
+                onChange={(e) => setIncludeHidden(e.target.checked)}
+              />
+              {tr("Replace these too")}
+            </label>
+          </div>
+        )}
         {search.locked > 0 && (
           <p className="prop-hint" role="status" data-testid="find-locked-note">
             {trFmt("{v0} on locked layers will not be changed ({v1}). Unlock the layer in the Layers panel to replace them.", { v0: search.locked, v1: search.lockedLayers.join(', ') }, uiLang)}
@@ -317,10 +430,19 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
             )}
           </p>
         )}
-
-        {activeMatch?.locked && (
-          <p className="prop-hint" data-testid="find-locked-match">
-            {tr("This match is on a locked layer. Unlock the layer to replace it.")}
+        {nothingReason && (
+          <p className="prop-hint" role="status" data-testid="find-nothing-reason">
+            {nothingReason}
+          </p>
+        )}
+        {!nothingReason && activeReason && (
+          <p className="prop-hint" data-testid="find-active-reason">
+            {activeReason}
+          </p>
+        )}
+        {stepNote && !activeReason && (
+          <p className="prop-hint" role="status" data-testid="find-step-note">
+            {stepNote}
           </p>
         )}
         <div className="tool-dock-nav-bar" data-testid="find-match-nav">
@@ -373,6 +495,8 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
                 className={`tool-dock-match-row${i === safeIdx ? ' active' : ''}`}
                 data-testid={`find-match-row-${i}`}
                 data-locked={m.locked ? 'true' : undefined}
+                data-hidden={m.hidden ? 'true' : undefined}
+                data-partial={m.partOf !== undefined ? 'true' : undefined}
                 title={m.locked ? tr("This match is on a locked layer. Unlock the layer to replace it.") : undefined}
                 onClick={() => focusMatch(i, true)}
               >
@@ -380,8 +504,12 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
                   {m.space !== 'model' ? `${m.spaceName} · ` : ''}
                   {m.layer}
                   {m.locked ? ' 🔒' : ''}
+                  {m.hidden ? ` · ${tr("not visible")}` : ''}
                 </span>
-                <span className="tool-dock-match-snippet">{m.snippet}</span>
+                <span className="tool-dock-match-snippet">
+                  {m.snippet}
+                  {m.partOf !== undefined ? ` · ${trFmt("part of \"{v0}\"", { v0: m.partOf }, uiLang)}` : ''}
+                </span>
               </button>
             ))}
           </div>
@@ -846,7 +974,8 @@ interface ArrayPanelProps {
   subscribeCursor?: (listener: (point: Point2D) => void) => () => void;
   onStopPick?: () => void;
   pickingKind?: 'array-center' | 'array-path' | null;
-  onStartPickCenter: () => void;
+  /** Starts the pick on the drawing; `current` is the center in the fields, the base of a typed @dx,dy. */
+  onStartPickCenter: (current?: Point2D) => void;
   onStartPickPath: () => void;
   onPickObjects?: () => void;
   onRect: (rows: number, cols: number, rowSp: number, colSp: number) => void;
@@ -1037,6 +1166,10 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
 
   useEffect(() => () => onUxOverlayChange(null), [onUxOverlayChange]);
 
+  // The center the fields show is the base of a typed @dx,dy at the pick (array-centrum-og-markering-01).
+  const startPickCenter = () =>
+    onStartPickCenter(centerOk(cxText) && centerOk(cyText) ? { x: Number(cxText), y: Number(cyText) } : undefined);
+
   const selectedCount = selectedIds.size;
   const formatCandidate = (c: CadEntity, idx: number) =>
     `${friendlyEntityTypeName(c.type)} #${idx + 1} — ${c.layer}`;
@@ -1089,7 +1222,7 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
           <button type="button" className={mode === 'rect' ? 'active' : ''} disabled={editing && mode !== 'rect'} onClick={() => { onStopPick?.(); setMode('rect'); }}>
             {tr("Rectangular")}
           </button>
-          <button type="button" className={mode === 'polar' ? 'active' : ''} disabled={editing && mode !== 'polar'} onClick={() => { setMode('polar'); if (!editing) onStartPickCenter(); }}>
+          <button type="button" className={mode === 'polar' ? 'active' : ''} disabled={editing && mode !== 'polar'} onClick={() => { setMode('polar'); if (!editing) startPickCenter(); }}>
             {tr("Polar")}
           </button>
           <button type="button" className={mode === 'path' ? 'active' : ''} disabled={editing && mode !== 'path'} onClick={() => { setMode('path'); if (!editing) onStartPickPath(); }}>
@@ -1129,7 +1262,7 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
               className={`mini-btn array-center-pick span-2 ${pickingKind === 'array-center' ? 'accent' : ''}`}
               data-testid="array-pick-center-btn"
               aria-pressed={pickingKind === 'array-center'}
-              onClick={onStartPickCenter}
+              onClick={startPickCenter}
             >
               <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
                 <circle cx="8" cy="8" r="5" />
@@ -1287,7 +1420,7 @@ export const QSelectPanel: React.FC<QSelectPanelProps> = ({
           <select data-testid="qselect-type" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
             <option value="ALL">{tr("All Object Types")}</option>
             {QSELECT_ENTITY_TYPES.map((t) => (
-              <option key={t} value={t}>{t.toUpperCase()}</option>
+              <option key={t} value={t}>{entityTypeLabel(t, uiLang)}</option>
             ))}
           </select>
         </label>
@@ -2048,7 +2181,7 @@ export interface ToolDockHostProps {
   subscribeCursor?: (listener: (point: Point2D) => void) => () => void;
   onStopPick?: () => void;
   pickingKind?: 'array-center' | 'array-path' | null;
-  onStartPickArrayCenter?: () => void;
+  onStartPickArrayCenter?: (current?: Point2D) => void;
   onStartPickArrayPath?: () => void;
   onPickArrayObjects?: () => void;
   onArrayRect?: (rows: number, cols: number, rowSp: number, colSp: number) => void;
