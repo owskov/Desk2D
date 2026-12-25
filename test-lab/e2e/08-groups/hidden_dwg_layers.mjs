@@ -17,7 +17,8 @@ const WALLS_DXF = [
   '0', 'CIRCLE', '8', '0', '10', '50', '20', '50', '40', '10',
   '0', 'ENDSEC', '0', 'EOF', '',
 ].join('\n');
-const STARTER = ['DIMENSIONS', 'TEXT', 'HATCH', 'CENTER', 'HIDDEN'];
+// gns-lag-blokke-01: also no DEFPOINTS the file did not have.
+const STARTER = ['DIMENSIONS', 'TEXT', 'HATCH', 'CENTER', 'HIDDEN', 'DEFPOINTS'];
 
 export default {
   id: 'hidden_dwg_layers',
@@ -110,12 +111,12 @@ export default {
       await recordStep('Opened DXF keeps its own layers', 'Quick Access > Open > walls.dxf', 'Layers panel = open message', async () => {
         await openWithMouse(fixture);
         const s = await summary();
-        assert(JSON.stringify(s.layers) === JSON.stringify(['0', 'DEFPOINTS', 'WALLS']), `Layers: ${s.layers.join(', ')}`);
+        assert(JSON.stringify(s.layers) === JSON.stringify(['0', 'WALLS']), `Layers: ${s.layers.join(', ')}`);
         assert(s.hidden === 1 && s.total === 3, `Hidden ${s.hidden} of ${s.total}`);
         const inPanel = await panelLayers();
         const inMessage = await openedLayers('walls.dxf');
-        assert(inPanel === inMessage && inPanel === 3, `Layers panel ${inPanel}, open message ${inMessage}`);
-        return `Layers 0, DEFPOINTS, WALLS; panel ${inPanel} = message ${inMessage}`;
+        assert(inPanel === inMessage && inPanel === 2, `Layers panel ${inPanel}, open message ${inMessage}`);
+        return `Layers 0, WALLS; panel ${inPanel} = message ${inMessage}`;
       });
 
       await recordStep('Hide one more object and save as DWG twice', 'View > Hide Obj > Ctrl+Shift+S > DWG > reopen ×2', 'Noun-first', async () => {

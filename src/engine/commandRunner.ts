@@ -134,6 +134,8 @@ import {
   translateEntity,
   trimEntityAtPoint,
   UserParameter,
+  FREEZE_CURRENT_REFUSED,
+  layerMakeCurrent,
 } from '@core/index';
 import { auditAndRecoverDocument, auditDrawing, boundsOfEntities, resolveCommandName, type TableEntity } from '@core/index';
 import { lengthReadingLine, withInputUnits } from '@core/index';
@@ -166,6 +168,7 @@ import {
   paramMsg,
   exactValueText,
 } from '@parametric/index';
+
 export {
   getConstraintEntityBounds,
   getRequiredConstraintEntityCount,
@@ -200,7 +203,7 @@ import {
   tryStartSketchDim,
   type SketchDimPayload,
 } from './sketchDimCommands';
-import { createVerbFirstPickState } from './annotatePlacement';
+import { annotationLayerFor, createVerbFirstPickState } from './annotatePlacement';
 import { BOLTHOLES_CMD, boltHolesPicked, startBoltHoles } from './boltHoles';
 import { findBlocksNothingPicked, tryHandleFindBlocksInput, tryStartFindBlocksCommand } from './findBlocksCommand';
 import { isLayerMergePickStep, isLayerMergeTextStep, tryHandleLayerMergeInput, tryHandleLayerMergePoint, tryStartLayerMergeCommand } from './layerMergeCommand';
@@ -240,6 +243,8 @@ import {
   tryHandlePowerEditPoint,
   tryStartPowerEditCommand,
 } from './powerEditCommands';
+/** Objects that can bound a fill when closed; picked open, HATCH names them (hatch-to-buer-01). */
+const OPEN_CURVE_TYPES: ReadonlySet<CadEntity['type']> = new Set(['line', 'arc', 'polyline', 'spline', 'ellipse']);
 
 export interface CommandOptionChip {
   label: string;
@@ -2515,6 +2520,12 @@ export function startCommand(
       };
 
     case 'HATCH': {
+      // Picked lines and curves that enclose nothing are not filled: say so with their count (hatch-to-buer-01).
+      const openPicked = selEntities.filter((e) => OPEN_CURVE_TYPES.has(e.type) && !extractClosedLoop(e)).length;
+      const openNote = openPicked > 0
+        ? [historyLineCount(openPicked, 'HATCH: 1 picked object is not a closed boundary and was not filled.',
+          'HATCH: {count} picked objects are not closed boundaries and were not filled.')]
+        : [];
       const regionLoops = selEntities.flatMap((e) => e.type === 'region' ? e.loops.filter((loop) => loop.length >= 3) : []);
       let selLoops: Point2D[][] = [];
       let assocIds: (string | null)[] = [];
@@ -2564,10 +2575,11 @@ export function startCommand(
           pushUndo: true,
           logs: [historyLineCount(selLoops.length, 'HATCH: Filled 1 selected boundary loop with {pattern}{assoc}.',
             'HATCH: Filled {count} selected boundary loops with {pattern}{assoc}.',
-            { pattern: doc.settings.hatchPattern, assoc: hasAnyAssoc ? historyPart(' (associative)') : '' })],
+            { pattern: doc.settings.hatchPattern, assoc: hasAnyAssoc ? historyPart(' (associative)') : '' }), ...openNote],
         };
       }
       return {
+        ...(openNote.length ? { logs: openNote } : {}),
         nextState: {
           name: 'HATCH',
           step: 0,
@@ -3093,6 +3105,22 @@ function polygonFromTypedRadius(center: Point2D, sides: number, radius: number, 
   const wrapped = ((bottomEdgeStart % step) + step) % step;
   const start = wrapped < 1e-12 || step - wrapped < 1e-12 ? 0 : wrapped;
   return regularPolygonVertices(center, n, radius, start, circumscribed);
+}
+
+/** The history line when a new dimension or leader does not go on the current layer. */
+export const DIM_LAYER_NOTE = '{cmd}: Placed on layer "{layer}", where this drawing keeps its dimensions (current layer: "{current}").';
+
+/**
+ * New dimensions and leaders go where the drawing already keeps its dimensions (a received drawing's own dimension
+ * layer, else a dimension layer by name, else the current layer), and the history says so (gns-lag-blokke-01).
+ */
+function newDimLayer(doc: CadDocument, cmd: string): { layer: string; note: string[] } {
+  const layer = annotationLayerFor(doc, 'dim');
+  return {
+    layer,
+    note: layer.toLowerCase() === doc.currentLayer.toLowerCase()
+      ? [] : [historyLine(DIM_LAYER_NOTE, { cmd, layer, current: doc.currentLayer })],
+  };
 }
 
 export function handleCommandPoint(
@@ -5390,9 +5418,10 @@ function handleCommandPointInner(
       if (state.points.length === 1) {
         return { nextState: { ...state, step: 2, points: [...state.points, worldPt], basePoint: null, prompt: `${state.name} Specify dimension line location:` } };
       }
+      const dimLayer = newDimLayer(doc, state.name);
       const rawDim: DimensionEntity = {
         ...base(),
-        layer: doc.layers.some((l) => l.name === 'DIMENSIONS') ? 'DIMENSIONS' : doc.currentLayer,
+        layer: dimLayer.layer,
         type: 'dimension',
         dimType: state.name === 'DIMALIGNED' ? 'aligned' : 'linear',
         p1: state.points[0],
@@ -5406,7 +5435,7 @@ function handleCommandPointInner(
         nextState: null,
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
         pushUndo: true,
-        logs: [`${state.name} created${ent.assocRef1 || ent.assocRef2 ? ' (associative)' : ''}.`],
+        logs: [`${state.name} created${ent.assocRef1 || ent.assocRef2 ? ' (associative)' : ''}.`, ...dimLayer.note],
       };
     }
 
@@ -5415,9 +5444,10 @@ function handleCommandPointInner(
       if (pts.length === 1) return { nextState: { ...state, step: 1, points: pts, basePoint: worldPt, prompt: 'DIMANGULAR Specify point on first ray:' } };
       if (pts.length === 2) return { nextState: { ...state, step: 2, points: pts, basePoint: pts[0], prompt: 'DIMANGULAR Specify point on second ray:' } };
       if (pts.length === 3) return { nextState: { ...state, step: 3, points: pts, basePoint: pts[0], prompt: 'DIMANGULAR Specify dimension arc location:' } };
+      const dimLayer = newDimLayer(doc, state.name);
       const rawDim: DimensionEntity = {
         ...base(),
-        layer: doc.layers.some((l) => l.name === 'DIMENSIONS') ? 'DIMENSIONS' : doc.currentLayer,
+        layer: dimLayer.layer,
         type: 'dimension',
         dimType: 'angular',
         p1: pts[0],
@@ -5431,7 +5461,7 @@ function handleCommandPointInner(
         nextState: null,
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
         pushUndo: true,
-        logs: ['DIMANGULAR created.'],
+        logs: ['DIMANGULAR created.', ...dimLayer.note],
       };
     }
 
@@ -5463,9 +5493,10 @@ function handleCommandPointInner(
           },
         };
       }
+      const dimLayer = newDimLayer(doc, state.name);
       const rawDim: DimensionEntity = {
         ...base(),
-        layer: doc.layers.some((l) => l.name === 'DIMENSIONS') ? 'DIMENSIONS' : doc.currentLayer,
+        layer: dimLayer.layer,
         type: 'dimension',
         dimType: state.name === 'DIMDIAMETER' ? 'diameter' : 'radius',
         p1: state.points[0],
@@ -5478,7 +5509,7 @@ function handleCommandPointInner(
         nextState: null,
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
         pushUndo: true,
-        logs: [`${state.name} created.`],
+        logs: [`${state.name} created.`, ...dimLayer.note],
       };
     }
 
@@ -5796,9 +5827,10 @@ function handleCommandPointInner(
           },
         };
       }
+      const dimLayer = newDimLayer(doc, state.name);
       const rawDim: DimensionEntity = {
         ...base(),
-        layer: doc.layers.some((l) => l.name === 'DIMENSIONS') ? 'DIMENSIONS' : doc.currentLayer,
+        layer: dimLayer.layer,
         type: 'dimension',
         dimType: 'arcLength',
         p1: state.points[0],
@@ -5812,7 +5844,7 @@ function handleCommandPointInner(
         nextState: null,
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
         pushUndo: true,
-        logs: ['DIMARC created.'],
+        logs: ['DIMARC created.', ...dimLayer.note],
       };
     }
 
@@ -5820,9 +5852,10 @@ function handleCommandPointInner(
       if (state.points.length === 0) {
         return { nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: 'DIMORDINATE Specify leader endpoint (horizontal=Y, vertical=X):' } };
       }
+      const dimLayer = newDimLayer(doc, state.name);
       const rawDim: DimensionEntity = {
         ...base(),
-        layer: doc.layers.some((l) => l.name === 'DIMENSIONS') ? 'DIMENSIONS' : doc.currentLayer,
+        layer: dimLayer.layer,
         type: 'dimension',
         dimType: 'ordinate',
         p1: state.points[0],
@@ -5836,7 +5869,7 @@ function handleCommandPointInner(
         nextState: null,
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
         pushUndo: true,
-        logs: ['DIMORDINATE created.'],
+        logs: ['DIMORDINATE created.', ...dimLayer.note],
       };
     }
 
@@ -5887,9 +5920,10 @@ function handleCommandPointInner(
       }
 
       const inheritedRot = modeKind !== 'aligned' && state.numbers && state.numbers.length >= 3 ? state.numbers[2] : undefined;
+      const dimLayer = newDimLayer(doc, state.name);
       const rawDim: DimensionEntity = {
         ...base(),
-        layer: doc.layers.some((l) => l.name === 'DIMENSIONS') ? 'DIMENSIONS' : doc.currentLayer,
+        layer: dimLayer.layer,
         type: 'dimension',
         dimType: modeKind === 'aligned' ? 'aligned' : 'linear',
         p1: anchor,
@@ -5910,6 +5944,7 @@ function handleCommandPointInner(
         },
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
         pushUndo: true,
+        logs: dimLayer.note,
       };
     }
 
@@ -6093,9 +6128,10 @@ function handleCommandInputInner(
   }
 
   if (state.name === 'LEADER' && state.mode === 'TEXT') {
+    const dimLayer = newDimLayer(doc, state.name);
     const ent: CadEntity = {
       ...base(),
-      layer: doc.layers.some((l) => l.name === 'DIMENSIONS') ? 'DIMENSIONS' : doc.currentLayer,
+      layer: dimLayer.layer,
       type: 'leader',
       points: state.points,
       text: trimmed || 'NOTE',
@@ -6106,7 +6142,7 @@ function handleCommandInputInner(
       nextState: null,
       docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
       pushUndo: true,
-      logs: [`LEADER created: "${ent.text}".`],
+      logs: [`LEADER created: "${ent.text}".`, ...dimLayer.note],
     };
   }
 
@@ -6185,7 +6221,7 @@ function handleCommandInputInner(
         nextState: menuState,
         docPatch: (d) =>
           exists
-            ? { ...d, currentLayer: exists.name }
+            ? layerMakeCurrent(d, exists.name)
             : {
                 ...d,
                 layers: [
@@ -6248,7 +6284,7 @@ function handleCommandInputInner(
       if (!target) return { nextState: menuState, logs: [`-LAYER: Layer "${trimmed}" not found.`] };
       return {
         nextState: menuState,
-        docPatch: (d) => ({ ...d, currentLayer: target.name }),
+        docPatch: (d) => layerMakeCurrent(d, target.name),
         logs: [`-LAYER: Current layer set to "${target.name}".`],
       };
     }
@@ -6311,12 +6347,20 @@ function handleCommandInputInner(
     const targetNames = (trimmed || doc.currentLayer).split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
     const matchAll = targetNames.includes('*');
     const mode = state.mode;
+    // The current layer is never frozen: new objects on it would be invisible (gns-lag-blokke-01).
+    const current = doc.currentLayer.toLowerCase();
+    const freezesCurrent = mode === 'FREEZE' && (matchAll || targetNames.includes(current));
+    const refusal = freezesCurrent ? [historyLine(FREEZE_CURRENT_REFUSED, { cmd: '-LAYER', layer: doc.currentLayer })] : [];
+    if (freezesCurrent && !matchAll && targetNames.every((n) => n === current)) {
+      return { nextState: menuState, logs: refusal };
+    }
     return {
       nextState: menuState,
       docPatch: (d) => ({
         ...d,
         layers: d.layers.map((l) => {
           if (!matchAll && !targetNames.includes(l.name.toLowerCase())) return l;
+          if (mode === 'FREEZE' && l.name.toLowerCase() === d.currentLayer.toLowerCase()) return l;
           if (mode === 'ON') return { ...l, visible: true };
           if (mode === 'OFF') return { ...l, visible: false };
           if (mode === 'FREEZE') return { ...l, frozen: true };
@@ -6327,7 +6371,7 @@ function handleCommandInputInner(
         }),
       }),
       pushUndo: true,
-      logs: [`-LAYER: Applied ${mode} to ${trimmed || doc.currentLayer}.`],
+      logs: [...refusal, `-LAYER: Applied ${mode} to ${trimmed || doc.currentLayer}.`],
     };
   }
 

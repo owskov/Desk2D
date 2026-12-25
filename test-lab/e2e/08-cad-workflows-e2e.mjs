@@ -1531,7 +1531,8 @@ export async function runCadWorkflowsSuite({
         // Verify Export Sheet DXF is enabled and runs cleanly with zero errors
         await page.locator('[data-testid="nest-export-dxf-btn"]').click();
         await waitRaf(page);
-        assert(/Exported .* DXF zeroed/i.test(await page.locator('[data-testid="nest-status"]').innerText()), 'Sheet DXF export did not confirm');
+        // The confirmation counts sheets, files and parts per file (nesting-alle-plader-01).
+        assert(/Exported .*DXF files? .*Parts (per file|in the file)/i.test(await page.locator('[data-testid="nest-status"]').innerText()), 'Sheet DXF export did not confirm');
 
         // Apply to drawing -> verify exact part count & ZERO leaked internal `__nfl:` layers!
         await page.locator('[data-testid="nest-apply-btn"]').click();
