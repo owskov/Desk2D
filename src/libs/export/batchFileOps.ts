@@ -363,6 +363,11 @@ function batchSheetsOf(doc: CadDocument, includeAllLayouts: boolean): { sheets: 
   return { sheets, untouchedLeftOut: layouts.length - sheets.length };
 }
 
+/** How many sheets of one drawing Export All as PDF prints (the dialog's line for that drawing). */
+export function batchPdfSheetCount(doc: CadDocument, includeAllLayouts: boolean): number {
+  return batchSheetsOf(doc, includeAllLayouts).sheets.length;
+}
+
 /** True when every sheet Batch Export would print is empty (all objects on Plot-off, hidden or frozen layers). */
 export function batchPdfPrintsNothing(tabs: ReadonlyArray<Pick<BatchTabSource, 'doc'>>, includeAllLayouts: boolean): boolean {
   let sheets = 0;

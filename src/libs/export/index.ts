@@ -131,6 +131,7 @@ export {
   withSaveAllF2dCopies,
   batchPdfPrintsNothing,
   batchPdfPageCount,
+  batchPdfSheetCount,
   BATCH_PDF_DEFAULTS,
   planBatchPdf,
   buildBatchPdfExport,

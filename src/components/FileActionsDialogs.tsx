@@ -13,6 +13,7 @@ import {
 import {
   BATCH_PDF_DEFAULTS,
   batchPdfPrintsNothing,
+  batchPdfSheetCount,
   BatchExportFormat,
   BatchPdfConfig,
   deduplicateBatchFileNames,
@@ -974,7 +975,11 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
                     </span>
                     <span className="batch-tab-meta">
                       {t.entityCount} {tr("ent.")}
-                      {isPdf && t.layoutCount > 1 ? ` · ${t.layoutCount} ${tr("sheets")}` : ''}
+                      {(() => {
+                        // The sheets this drawing puts in the PDF (untouched default sheets are left out).
+                        const n = isPdf ? batchPdfSheetCount(t.source.doc, includeAllLayouts) : 0;
+                        return n > 1 ? ` · ${n} ${tr("sheets")}` : '';
+                      })()}
                     </span>
                   </label>
                 );

@@ -17,7 +17,7 @@ import { PlotChoiceMemory } from '@core/plotChoices';
 import { parseDxf, writeDxf } from '@dxf/index';
 import { parseDwg } from '@dwg/reader';
 import { serializeDrawingDwg } from './drawingDwg';
-import { BATCH_PDF_DEFAULTS, batchPdfPageCount, buildBatchPdfExport, planBatchPdf, type BatchPdfConfig, type BatchTabSource } from './batchFileOps';
+import { BATCH_PDF_DEFAULTS, batchPdfPageCount, batchPdfSheetCount, buildBatchPdfExport, planBatchPdf, type BatchPdfConfig, type BatchTabSource } from './batchFileOps';
 
 // pdf-alle-ark-01: Export All as PDF, with the dialog's defaults (nothing ticked), prints every sheet the user set up,
 // each on its own paper and orientation. Untouched default sheets are left out, and the dialog's page count is the
@@ -148,6 +148,14 @@ describe('what the dialog says before the export is what the PDF gets', () => {
     expect(plan.emptyLeftOut).toEqual([]);
     // Only the sheet the user is on: nothing is "left out" by the rule then.
     expect(planBatchPdf(docs.map((doc) => ({ doc })), { ...CFG, includeAllLayouts: false }).untouchedLeftOut).toBe(0);
+  });
+
+  it('the line of each drawing counts the sheets it prints, not its untouched default sheets', () => {
+    expect(batchPdfSheetCount(newDrawing('A'), true)).toBe(1);
+    expect(batchPdfSheetCount(drawing('B', [['A3', 'landscape'], ['A4', 'portrait']], { untouchedLayout2: true }), true)).toBe(2);
+    expect(batchPdfSheetCount(drawing('T5', T5), true)).toBe(5);
+    expect(batchPdfSheetCount(drawing('T5', T5), false)).toBe(1);
+    expect(batchPdfSheetCount(modelOnly('C'), true)).toBe(1);
   });
 
   it('a sheet that prints nothing is left out and named, and the count follows', () => {
