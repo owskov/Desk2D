@@ -89,6 +89,7 @@ import {
   nothingToPrintText,
   openLayersLabel,
   sheetPrintsNothing,
+  dialogPointFromWorld,
 } from '@core/index';
 import { autoLayoutNameForPaper, clearDemoTitleFields, defaultPublishLayouts, paperLayoutsForPublishing, resolveSheetTitle, sheetHasOwnTitleArea } from '@core/paperSheet';
 import { isUserSheetTitle } from '@core/titleBlockFile';
@@ -655,7 +656,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         {dialog === 'block' && (
           <BlockCreateModal
             selectedCount={selectedIds.size}
-            defaultBase={() => selectionBase(doc, selectedIds)}
+            defaultBase={() => dialogPointFromWorld(selectionBase(doc, selectedIds), doc.ucs)}
             existingBlockNames={Object.keys(doc.blocks)}
             initialDraft={props.blockCreateDraft ?? null}
             onClose={onClose}
@@ -667,7 +668,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         {dialog === 'insert' && (
           <BlockInsertModal
             doc={doc}
-            defaultPos={cursorWorld}
+            defaultPos={dialogPointFromWorld(cursorWorld, doc.ucs)}
             activeBeditBlock={props.activeBeditBlock ?? null}
             onClose={onClose}
             onInsert={props.onInsertBlock}
@@ -782,7 +783,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         )}
         {dialog === 'mtext' && (
           <MTextModal
-            defaultPos={cursorWorld}
+            defaultPos={dialogPointFromWorld(cursorWorld, doc.ucs)}
             defaultHeight={doc.settings.textHeight}
             units={doc.settings.units}
             initialDraft={props.mtextDraft ?? null}

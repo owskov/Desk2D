@@ -21,7 +21,10 @@ export function isAngleInputStep(state: ActiveCommandState | null | undefined): 
     case 'RECTANG':
       return state.mode === 'WAIT_R';
     case 'UCS':
-      return state.mode === 'ANG';
+      return state.mode === 'ANG' || state.mode === 'ZROT';
+    case 'TEXT':
+      // The rotation question after the height (tekst-i-drejet-ucs-01); TEXT_ROTATION_STEP in commandRunner.ts.
+      return state.step === 3;
     case 'XLINE':
       return state.mode === 'A_WAIT';
     case 'PLACEBLOCK':

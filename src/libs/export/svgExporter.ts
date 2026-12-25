@@ -742,8 +742,11 @@ function renderEntitySvg(
       if (entity.text && entity.points.length > 0) {
         const last = entity.points[entity.points.length - 1];
         const lText = evaluateFieldText(entity.text, doc, entity);
+        const rot = entity.textRotation ?? 0;
+        // Text along a rotated UCS (tekst-i-drejet-ucs-01) turns about the leader's last point; SVG turns clockwise.
+        const turn = rot === 0 ? '' : ` transform="rotate(${fmt(-rot * (180 / Math.PI))} ${fmt(last.x)} ${Y(last.y)})"`;
         out.push(
-          `<text x="${fmt(last.x + entity.textHeight * 0.4)}" y="${Y(last.y - entity.textHeight * 0.3)}" fill="${color}" font-family="Inter, Arial, sans-serif" font-size="${fmt(entity.textHeight * 1.1)}">${escXml(lText)}</text>`,
+          `<text x="${fmt(last.x + entity.textHeight * 0.4)}" y="${Y(last.y - entity.textHeight * 0.3)}"${turn} fill="${color}" font-family="Inter, Arial, sans-serif" font-size="${fmt(entity.textHeight * 1.1)}">${escXml(lText)}</text>`,
         );
       }
       break;

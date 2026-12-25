@@ -2958,7 +2958,17 @@ function drawEntity(
         ctx.font = `500 ${fontSize}px "Inter", "Segoe UI", Arial, sans-serif`;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillText(evaluateFieldText(entity.text, doc, entity), last.x + 6, last.y);
+        const rot = entity.textRotation ?? 0;
+        if (rot === 0) {
+          ctx.fillText(evaluateFieldText(entity.text, doc, entity), last.x + 6, last.y);
+        } else {
+          // Text along a rotated UCS (tekst-i-drejet-ucs-01); the screen's Y axis points down.
+          ctx.save();
+          ctx.translate(last.x, last.y);
+          ctx.rotate(-rot);
+          ctx.fillText(evaluateFieldText(entity.text, doc, entity), 6, 0);
+          ctx.restore();
+        }
       }
       break;
     }

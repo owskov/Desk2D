@@ -185,6 +185,13 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.measure.enterSegmentLength", "Enter segment length interval or {o0}:"],
   // TEXT
   ["prompt.text.typeTextString", "Type text string in command line and press Enter:"],
+  // tekst-i-drejet-ucs-01: TEXT asks height, then rotation; UCS Z and Origin; PDMODE and PDSIZE.
+  ["prompt.text.specifyHeightDefault", "Specify height <{v0}>:"],
+  ["prompt.text.specifyRotationOfText", "Specify rotation angle of text <{v0}>:"],
+  ["prompt.ucs.rotationAboutZ", "Specify rotation angle about Z axis <{v0}>:"],
+  ["prompt.ucs.newOriginDefault", "Specify new origin point <{v0},{v1}>:"],
+  ["prompt.pdmode.enterNewValue", "Enter new value for PDMODE <{v0}>:"],
+  ["prompt.pdsize.enterNewValue", "Enter new value for PDSIZE <{v0}>:"],
   // LEADER
   ["prompt.leader.specifyNextLanding", "Specify next landing point or press Enter to type callout text:"],
   ["prompt.leader.specifyLandingPoint", "Specify landing point:"],

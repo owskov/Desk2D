@@ -16,6 +16,7 @@ import {
   createPathArray,
   createPolarArray,
   createRectangularArray,
+  ucsRotation,
   entityBBox,
   type FindMatchItem,
   findReplaceHistoryLines,
@@ -811,10 +812,10 @@ export function computeArrayGhostPreview(
       const maxCells = Math.max(2, Math.ceil(ARRAY_PREVIEW_CAP / Math.max(1, sources.length)) + 1);
       const boundedCols = Math.min(c, maxCells);
       const boundedRows = Math.min(r, Math.max(1, Math.ceil(maxCells / Math.max(1, boundedCols))));
-      copies = createRectangularArray(sources, boundedRows, boundedCols, params.rowSp, params.colSp).slice(0, ARRAY_PREVIEW_CAP);
+      copies = createRectangularArray(sources, boundedRows, boundedCols, params.rowSp, params.colSp, ucsRotation(doc.ucs)).slice(0, ARRAY_PREVIEW_CAP);
       return { ghosts: copies, totalCopies: totalEst, truncated: true };
     }
-    copies = createRectangularArray(sources, r, c, params.rowSp, params.colSp);
+    copies = createRectangularArray(sources, r, c, params.rowSp, params.colSp, ucsRotation(doc.ucs));
   } else if (params.kind === 'polar') {
     const n = Math.max(2, Math.min(360, Math.round(params.count)));
     if (!Number.isFinite(params.center.x) || !Number.isFinite(params.center.y) || params.fillDeg === 0) {

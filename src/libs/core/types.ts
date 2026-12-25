@@ -333,6 +333,8 @@ export interface AssociativeArrayMeta {
   cols?: number;
   rowSpacing?: number;
   colSpacing?: number;
+  /** Rectangular arrays: angle of the columns in radians CCW, the UCS X axis when it was made. Missing = 0. */
+  angle?: number;
   center?: Point2D;
   count?: number;
   fillAngleDeg?: number;
@@ -739,6 +741,11 @@ export interface LeaderEntity extends BaseEntity {
   extraLeaders?: Point2D[][];
   text: string;
   textHeight: number;
+  /**
+   * Direction of the text in radians CCW (tekst-i-drejet-ucs-01): the UCS X axis when the leader was made in a
+   * rotated UCS, and it turns with ROTATE. Missing = horizontal, as before.
+   */
+  textRotation?: number;
   arrowSize?: number;
   blockName?: string;
 }
@@ -1224,6 +1231,8 @@ export interface CadDocument {
   activeSpace: 'model' | string; // 'model' or layout id
   camera: CameraState;
   ucs: UcsState;
+  /** UCS Previous (tekst-i-drejet-ucs-01): the last UCSs set by the UCS command, newest last, at most 10. Not saved. */
+  ucsPrevious?: UcsState[];
   namedViews: NamedView[];
   /** Named graphic / section styles (FR-015) */
   sectionStyles?: SectionStyle[];

@@ -553,6 +553,7 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         typeof e.text === 'string' &&
         isFiniteNum(e.textHeight) &&
         (e.arrowSize === undefined || isFiniteNum(e.arrowSize)) &&
+        (e.textRotation === undefined || isFiniteNum(e.textRotation)) &&
         (e.blockName === undefined || typeof e.blockName === 'string') &&
         (e.extraLeaders === undefined || (Array.isArray(e.extraLeaders) && e.extraLeaders.every(isValidPointArray)))
       );

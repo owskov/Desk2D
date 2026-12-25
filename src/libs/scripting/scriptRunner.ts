@@ -21,6 +21,8 @@ import {
   handleCommandInput,
   startCommand,
   syncCommandStateWithDoc,
+  TEXT_HEIGHT_STEP,
+  TEXT_ROTATION_STEP,
 } from '../../engine/commandRunner';
 import { isAngleInputStep, readTypedAngle } from '../../engine/angleInput';
 import {
@@ -1105,10 +1107,24 @@ function* runCadScriptSteps(
       }
     }
 
+    // TEXT asks for the height and the rotation after the point (tekst-i-drejet-ucs-01). Scripts written for the
+    // earlier order keep working: a quoted text, or a lone number that ends the TEXT command (`TEXT 10,10 2500` and
+    // then the next command), is the text itself, with the current height and 0°.
+    const textSizeStep = curState.name === 'TEXT' && (curState.step === TEXT_HEIGHT_STEP || curState.step === TEXT_ROTATION_STEP);
+    if (textSizeStep && !tok.isLisp && token.trim() !== '') {
+      const after = i + 1 < tokens.length ? tokens[i + 1] : undefined;
+      const endsCommand = !after || (!after.quoted && !after.isLisp && resolveCommandName(after.value, aliases) !== null);
+      if (tok.quoted || (curState.step === TEXT_HEIGHT_STEP && isPlainNumberToken(tok) && endsCommand)) {
+        const res = handleCommandInput({ ...curState, step: 1, mode: undefined }, token, currentDoc, null, 5, prevSelection);
+        applyResult(res, 'TEXT');
+        continue;
+      }
+    }
+
     // AutoCAD 4-argument `TEXT <pt> <height> <rotDeg> "<text>"` (or unquoted rest-of-line text) compatibility!
     if (
       curState.name === 'TEXT' &&
-      curState.step === 1 &&
+      (curState.step === 1 || curState.step === TEXT_HEIGHT_STEP) &&
       isPlainNumberToken(tok) &&
       Number(tok.value) > 0 &&
       isAngleToken(tokens[i + 1]) &&
@@ -1132,7 +1148,7 @@ function* runCadScriptSteps(
           i++;
         }
       }
-      const tweakedState: ActiveCommandState = { ...curState, numbers: [h, rotDeg] };
+      const tweakedState: ActiveCommandState = { ...curState, step: 1, mode: undefined, numbers: [h, rotDeg] };
       const res = handleCommandInput(tweakedState, txtVal, currentDoc, null, 5, prevSelection);
       applyResult(rot.logs.length ? { ...res, logs: [...rot.logs, ...(res.logs ?? [])] } : res, 'TEXT');
       continue;

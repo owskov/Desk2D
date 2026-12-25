@@ -292,6 +292,11 @@ import {
   type AcademyView,
   type HelpVideoOpenResult,
   attributeDefaultValues,
+  blockEntitiesInUcs,
+  dialogPointFromWorld,
+  dialogPointToWorld,
+  dialogRotationToWorld,
+  ucsRotation,
 } from '@core/index';
 import { pdfUnderlaysInDrawing } from '@core/pdfUnderlayExchange';
 import { previewGateButtonLabel, previewGateLogLine, previewGateSummary } from '@core/previewGate';
@@ -8370,11 +8375,12 @@ export const App: React.FC = () => {
           return;
         }
         if (activeCommand.mode === 'block-base') {
+          const blockBaseAt = dialogPointFromWorld(worldPt, doc.ucs);
           setBlockCreateDraft((prev) => ({
             name: prev?.name ?? '',
             desc: prev?.desc ?? '',
-            bx: worldPt.x,
-            by: worldPt.y,
+            bx: blockBaseAt.x,
+            by: blockBaseAt.y,
             explicitBase: true,
             convert: prev?.convert ?? true,
           }));
@@ -8384,10 +8390,11 @@ export const App: React.FC = () => {
           return;
         }
         if (activeCommand.mode === 'mtext-point') {
+          const mtextAt = dialogPointFromWorld(worldPt, doc.ucs);
           setMtextDraft((prev) => ({
             text: prev?.text ?? 'NOTE:',
-            px: Number(worldPt.x.toFixed(3)),
-            py: Number(worldPt.y.toFixed(3)),
+            px: Number(mtextAt.x.toFixed(3)),
+            py: Number(mtextAt.y.toFixed(3)),
             height: prev?.height ?? (doc.settings.textHeight || 12),
             width: prev?.width ?? 180,
             rot: prev?.rot ?? 0,
@@ -11895,9 +11902,11 @@ export const App: React.FC = () => {
             onArrayRect={(rows, cols, rowSp, colSp) => {
               const arrayId = createId('arr');
               const srcIds = new Set(selectedIds);
-              const meta = { arrayId, kind: 'rect' as const, rows, cols, rowSpacing: rowSp, colSpacing: colSp, sourceIds: doc.entities.filter((e) => srcIds.has(e.id)).map((e) => e.id) };
+              const arrayAngle = ucsRotation(doc.ucs);
+              // Columns along the UCS X axis, rows along its Y axis (tekst-i-drejet-ucs-01).
+              const meta = { arrayId, kind: 'rect' as const, rows, cols, rowSpacing: rowSp, colSpacing: colSp, ...(arrayAngle !== 0 ? { angle: arrayAngle } : {}), sourceIds: doc.entities.filter((e) => srcIds.has(e.id)).map((e) => e.id) };
               const src = doc.entities.filter((e) => srcIds.has(e.id));
-              const created = createRectangularArray(src, rows, cols, rowSp, colSp).map((e) => ({ ...e, arrayMeta: meta }));
+              const created = createRectangularArray(src, rows, cols, rowSp, colSp, arrayAngle).map((e) => ({ ...e, arrayMeta: meta }));
               commitDocChange(
                 (d) => ({
                   ...d,
@@ -12534,9 +12543,11 @@ export const App: React.FC = () => {
         onApplyRectArray={(rows, cols, rowSp, colSp) => {
           const arrayId = createId('arr');
           const srcIds = new Set(selectedIds);
-          const meta = { arrayId, kind: 'rect' as const, rows, cols, rowSpacing: rowSp, colSpacing: colSp, sourceIds: doc.entities.filter((e) => srcIds.has(e.id)).map((e) => e.id) };
+          const arrayAngle = ucsRotation(doc.ucs);
+              // Columns along the UCS X axis, rows along its Y axis (tekst-i-drejet-ucs-01).
+              const meta = { arrayId, kind: 'rect' as const, rows, cols, rowSpacing: rowSp, colSpacing: colSp, ...(arrayAngle !== 0 ? { angle: arrayAngle } : {}), sourceIds: doc.entities.filter((e) => srcIds.has(e.id)).map((e) => e.id) };
           const src = doc.entities.filter((e) => srcIds.has(e.id));
-          const created = createRectangularArray(src, rows, cols, rowSp, colSp).map((e) => ({ ...e, arrayMeta: meta }));
+          const created = createRectangularArray(src, rows, cols, rowSp, colSp, arrayAngle).map((e) => ({ ...e, arrayMeta: meta }));
           commitDocChange(
             (d) => ({
               ...d,
@@ -12614,7 +12625,10 @@ export const App: React.FC = () => {
           );
           appendLogs([`ARRAYPATH: Created ${created.length} associative copies along ${pathEnt.type.toUpperCase()}.`]);
         }}
-        onCreateBlock={(typedName, description, basePoint, convertSelection, allowRedefine = false) => {
+        onCreateBlock={(typedName, description, dialogBase, convertSelection, allowRedefine = false) => {
+          // The dialog's base point is in the current UCS; the definition holds the objects in the UCS axes and the
+          // copy that replaces them turns with the UCS, as in AutoCAD LT (tekst-i-drejet-ucs-01).
+          const basePoint = dialogPointToWorld(dialogBase, doc.ucs);
           // Keep the name as typed; a name that exists in another letter case is that block (redefine, never a twin).
           const name = findTableName(Object.keys(doc.blocks), typedName) ?? typedName.trim();
           if (doc.activeTraceId) {
@@ -12637,7 +12651,7 @@ export const App: React.FC = () => {
             return;
           }
           const finishCreateBlock = () => {
-            const blockEnts = cloneEntitySetWithRemap(src, (e) => cloneEntity(e, false));
+            const blockEnts = blockEntitiesInUcs(cloneEntitySetWithRemap(src, (e) => cloneEntity(e, false)), basePoint, doc.ucs);
             const blockDef = {
               name,
               description,
@@ -12652,7 +12666,7 @@ export const App: React.FC = () => {
               position: basePoint,
               scaleX: 1,
               scaleY: 1,
-              rotation: 0,
+              rotation: ucsRotation(doc.ucs),
             };
             commitDocChange(
               (d) => ({
@@ -12709,10 +12723,11 @@ export const App: React.FC = () => {
             ...makeBaseProps(doc),
             type: 'insert',
             blockName: name,
-            position: pos,
+            // The dialog's position and rotation are in the current UCS (tekst-i-drejet-ucs-01).
+            position: dialogPointToWorld(pos, doc.ucs),
             scaleX,
             scaleY,
-            rotation: rotDeg * DEG2RAD,
+            rotation: dialogRotationToWorld(rotDeg, doc.ucs),
             ...(attributes ? { attributes } : {}),
           };
           commitDocChange((d) => ({ ...d, entities: [...d.entities, ins] }), true, {
@@ -13017,11 +13032,12 @@ export const App: React.FC = () => {
             ...makeBaseProps(doc),
             layer: doc.layers.some((l) => l.name === 'TEXT') ? 'TEXT' : doc.currentLayer,
             type: 'mtext',
-            position: pos,
+            // The dialog's position and rotation are in the current UCS (tekst-i-drejet-ucs-01).
+            position: dialogPointToWorld(pos, doc.ucs),
             text,
             height,
             width,
-            rotation: rotDeg * DEG2RAD,
+            rotation: dialogRotationToWorld(rotDeg, doc.ucs),
             lineSpacing: 1.35,
             ...(styleName ? { styleName } : {}),
             ...(activeStyle?.fontFamily ? { fontFamily: activeStyle.fontFamily } : {}),

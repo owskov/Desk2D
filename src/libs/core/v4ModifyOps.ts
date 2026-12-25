@@ -1370,7 +1370,7 @@ export function updateAssociativeArray(
   type OlderPlaces = 'start' | 'legacy' | undefined;
   const generate = (srcs: CadEntity[], m: AssociativeArrayMeta, older?: OlderPlaces): CadEntity[] | null => {
     if (m.kind === 'rect') {
-      return createRectangularArray(srcs, Math.max(1, m.rows ?? 2), Math.max(1, m.cols ?? 2), m.rowSpacing ?? 20, m.colSpacing ?? 20);
+      return createRectangularArray(srcs, Math.max(1, m.rows ?? 2), Math.max(1, m.cols ?? 2), m.rowSpacing ?? 20, m.colSpacing ?? 20, m.angle ?? 0);
     }
     if (m.kind === 'polar' && m.center) {
       return createPolarArray(srcs, m.center, Math.max(2, m.count ?? 6), m.fillAngleDeg ?? 360, m.rotateItems ?? true, doc);

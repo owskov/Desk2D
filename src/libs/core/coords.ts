@@ -1,5 +1,21 @@
-import { DEG2RAD, dist, Point2D, polarPoint, sub } from '@geom/index';
+import { DEG2RAD, dist, Point2D, polarPoint, RAD2DEG, sub } from '@geom/index';
 import type { CadUnit, UcsState } from './types';
+
+/**
+ * Angle of the current UCS X axis in radians CCW, 0 without a UCS (tekst-i-drejet-ucs-01). Angles typed in a command
+ * and the default direction of new objects (text, blocks, rectangles, polygons, hatch patterns, arrays, construction
+ * lines, leader text) are measured from it, as in AutoCAD LT. Without a rotated UCS it is exactly 0, so nothing changes.
+ */
+export function ucsRotation(ucs?: UcsState | null): number {
+  const r = ucs?.rotation;
+  return typeof r === 'number' && Number.isFinite(r) ? r : 0;
+}
+
+/** {@link ucsRotation} in degrees. */
+export function ucsRotationDeg(ucs?: UcsState | null): number {
+  const r = ucsRotation(ucs);
+  return r === 0 ? 0 : r * RAD2DEG;
+}
 
 function ucsLocalToWorld(p: Point2D, ucs?: UcsState | null): Point2D {
   if (!ucs) return p;
@@ -319,7 +335,8 @@ export function parseCadInput(
   if (!s) return { kind: 'empty' };
 
   const isRelative = s.startsWith('@');
-  const isAbsoluteForced = s.startsWith('#');
+  // '#' and AutoCAD's '*' (before a number) give world coordinates in a UCS: *400,0 is the world point (400, 0).
+  const isAbsoluteForced = s.startsWith('#') || /^\*\s*[-+.\d(]/.test(s);
   const body = isRelative || isAbsoluteForced ? s.slice(1).trim() : s;
   const origin = isRelative && basePoint ? basePoint : { x: 0, y: 0 };
   const ucsRot = !isAbsoluteForced && ucs ? ucs.rotation || 0 : 0;

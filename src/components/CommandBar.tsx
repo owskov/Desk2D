@@ -20,7 +20,7 @@ import {
   type TypedCommaMode,
   VerifiedAutocompleteSuggestion,
 } from '@core/index';
-import { ActiveCommandState, CommandPointMeta, isCommandTextStep, isObjectPickStep, isPickingRotationReference, isRotateAngleStep } from '../engine/commandRunner';
+import { ActiveCommandState, CommandPointMeta, isCommandTextStep, isObjectPickStep, isPickingRotationReference, isRotateAngleStep, TEXT_HEIGHT_STEP, TEXT_ROTATION_STEP } from '../engine/commandRunner';
 import {
   clearCliHint,
   clearRibbonHighlight,
@@ -736,6 +736,10 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                 ? undefined
                 : isCommandTextStep(activeCommand)
                   ? tr("Type text and press Enter...")
+                  : activeCommand.name === 'TEXT' && activeCommand.step === TEXT_HEIGHT_STEP
+                    ? tr("Height and Enter, Enter to keep it, or type the text...")
+                    : activeCommand.name === 'TEXT' && activeCommand.step === TEXT_ROTATION_STEP
+                      ? tr("Angle and Enter, Enter to keep it, or type the text...")
                   : activeCommand.name === 'FILLET' && activeCommand.mode === 'R'
                     ? tr("Type the radius and press Enter, e.g. 25 or 12.5...")
                     : commaMode === 'decimal'
