@@ -9958,5 +9958,22 @@
   "{v0} holes are smaller than the Ø{v2} {v3} router bit and are left out of the G-code (a laser / plasma file still includes them) — use a smaller bit, or widen them in the drawing.": "{v0} trous sont plus petits que la fraise Ø{v2} {v3} et sont omis du G-code (un fichier laser / plasma les inclut toujours) — utilisez une fraise plus petite ou agrandissez-les dans le dessin.",
   "1 hole is smaller than the cutter and is NOT cut — use a smaller bit, or widen it in the drawing.": "1 trou est plus petit que l'outil et n'est PAS découpé — utilisez une fraise plus petite ou agrandissez-le dans le dessin.",
   "{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.": "{v0} trous sont plus petits que l'outil et ne sont PAS découpés — utilisez une fraise plus petite ou agrandissez-les dans le dessin.",
-  "Open drawings": "Dessins ouverts"
+  "Open drawings": "Dessins ouverts",
+  "Drawing workspace": "Espace de dessin",
+  "Model and layouts": "Objet et présentations",
+  "Row {r}, Column {c}": "Ligne {r}, colonne {c}",
+  "Hover to highlight on canvas · Click to zoom": "Survolez pour mettre en surbrillance · Cliquez pour zoomer",
+  "Set layer {v0} as current": "Définir le calque {v0} comme courant",
+  "Color for layer {v0}": "Couleur du calque {v0}",
+  "Hide layer {v0}": "Masquer le calque {v0}",
+  "Show layer {v0}": "Afficher le calque {v0}",
+  "Thaw layer {v0}": "Libérer le calque {v0}",
+  "Freeze layer {v0}": "Geler le calque {v0}",
+  "Unlock layer {v0}": "Déverrouiller le calque {v0}",
+  "Lock layer {v0}": "Verrouiller le calque {v0}",
+  "Isolate layer {v0}": "Isoler le calque {v0}",
+  "Delete layer {v0}": "Supprimer le calque {v0}",
+  "Linetype for layer {v0}": "Type de ligne du calque {v0}",
+  "Lineweight for layer {v0}": "Épaisseur de ligne du calque {v0}",
+  "Plot layer {v0}": "Tracer le calque {v0}"
 }

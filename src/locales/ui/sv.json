@@ -9958,5 +9958,22 @@
   "{v0} holes are smaller than the Ø{v2} {v3} router bit and are left out of the G-code (a laser / plasma file still includes them) — use a smaller bit, or widen them in the drawing.": "{v0} hål är mindre än fräsen Ø{v2} {v3} och utelämnas från G-koden (en laser- / plasmafil tar fortfarande med dem) — använd en mindre fräs, eller gör dem större i ritningen.",
   "1 hole is smaller than the cutter and is NOT cut — use a smaller bit, or widen it in the drawing.": "1 hål är mindre än verktyget och skärs INTE — använd en mindre fräs, eller gör det större i ritningen.",
   "{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.": "{v0} hål är mindre än verktyget och skärs INTE — använd en mindre fräs, eller gör dem större i ritningen.",
-  "Open drawings": "Öppna ritningar"
+  "Open drawings": "Öppna ritningar",
+  "Drawing workspace": "Rityta",
+  "Model and layouts": "Modell och layouter",
+  "Row {r}, Column {c}": "Rad {r}, kolumn {c}",
+  "Hover to highlight on canvas · Click to zoom": "Håll över för att markera på ritningen · Klicka för att zooma",
+  "Set layer {v0} as current": "Gör lager {v0} aktivt",
+  "Color for layer {v0}": "Färg för lager {v0}",
+  "Hide layer {v0}": "Dölj lager {v0}",
+  "Show layer {v0}": "Visa lager {v0}",
+  "Thaw layer {v0}": "Tina lager {v0}",
+  "Freeze layer {v0}": "Frys lager {v0}",
+  "Unlock layer {v0}": "Lås upp lager {v0}",
+  "Lock layer {v0}": "Lås lager {v0}",
+  "Isolate layer {v0}": "Isolera lager {v0}",
+  "Delete layer {v0}": "Ta bort lager {v0}",
+  "Linetype for layer {v0}": "Linjetyp för lager {v0}",
+  "Lineweight for layer {v0}": "Linjebredd för lager {v0}",
+  "Plot layer {v0}": "Plotta lager {v0}"
 }

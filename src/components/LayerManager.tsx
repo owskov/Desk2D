@@ -219,6 +219,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
             ref={addInputRef}
             type="text"
             data-testid="layer-add-input"
+            aria-label={tr("New layer name...")}
             placeholder={tr("New layer name...")}
             value={newName}
             aria-invalid={addError ? true : undefined}
@@ -256,27 +257,31 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                   <button
                     type="button"
                     className={`layer-cur-btn ${isCurrent ? 'active' : ''}`}
+                    aria-pressed={isCurrent}
+                    aria-label={trFmt('Set layer {v0} as current', { v0: layer.name }, uiLang)}
                     onClick={() => onSetCurrentLayer(layer.name)}
                     title={tr("Set as Current Layer")}
                   >
-                    {isCurrent ? '✓' : '○'}
+                    <span aria-hidden="true">{isCurrent ? '✓' : '○'}</span>
                   </button>
 
                   <input
                     type="color"
                     className="layer-color-input"
+                    aria-label={trFmt('Color for layer {v0}', { v0: layer.name }, uiLang)}
                     value={layer.color}
                     onChange={(e) => onUpdateLayer(layer.name, { color: e.target.value })}
                     title={tr("Layer Color")}
                   />
 
-                  <span
+                  <button
+                    type="button"
                     className="layer-name"
                     onClick={() => onSetCurrentLayer(layer.name)}
                     title={layer.description || layer.name}
                   >
                     {layer.name}
-                  </span>
+                  </button>
 
                   <span className="layer-count" title={tr('Model objects on this layer · each insert counts once')}>{count}</span>
 
@@ -284,43 +289,51 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                     <button
                       type="button"
                       className={`ltog ${layer.visible ? 'on' : 'off'}`}
+                      aria-pressed={layer.visible}
+                      aria-label={trFmt(layer.visible ? 'Hide layer {v0}' : 'Show layer {v0}', { v0: layer.name }, uiLang)}
                       onClick={() => onUpdateLayer(layer.name, { visible: !layer.visible })}
                       title={layer.visible ? tr('Hide Layer (On)') : tr('Show Layer (Off)')}
                     >
-                      ☀
+                      <span aria-hidden="true">☀</span>
                     </button>
                     <button
                       type="button"
                       className={`ltog ${layer.frozen ? 'frozen' : ''}`}
+                      aria-pressed={layer.frozen}
+                      aria-label={trFmt(layer.frozen ? 'Thaw layer {v0}' : 'Freeze layer {v0}', { v0: layer.name }, uiLang)}
                       onClick={() => onUpdateLayer(layer.name, { frozen: !layer.frozen })}
                       title={layer.frozen ? tr('Thaw Layer') : tr('Freeze Layer')}
                     >
-                      ❄
+                      <span aria-hidden="true">❄</span>
                     </button>
                     <button
                       type="button"
                       className={`ltog ${layer.locked ? 'locked' : ''}`}
+                      aria-pressed={layer.locked}
+                      aria-label={trFmt(layer.locked ? 'Unlock layer {v0}' : 'Lock layer {v0}', { v0: layer.name }, uiLang)}
                       onClick={() => onUpdateLayer(layer.name, { locked: !layer.locked })}
                       title={layer.locked ? tr('Unlock Layer') : tr('Lock Layer')}
                     >
-                      {layer.locked ? '🔒' : '🔓'}
+                      <span aria-hidden="true">{layer.locked ? '🔒' : '🔓'}</span>
                     </button>
                     <button
                       type="button"
                       className="ltog"
+                      aria-label={trFmt('Isolate layer {v0}', { v0: layer.name }, uiLang)}
                       onClick={() => onIsolateLayer(layer.name)}
                       title={tr("Isolate Only This Layer")}
                     >
-                      ◎
+                      <span aria-hidden="true">◎</span>
                     </button>
                     {layer.name !== '0' && (
                       <button
                         type="button"
                         className="ltog danger"
+                        aria-label={trFmt('Delete layer {v0}', { v0: layer.name }, uiLang)}
                         onClick={() => onDeleteLayer(layer.name)}
                         title={tr("Delete Layer (moves entities to layer 0)")}
                       >
-                        ×
+                        <span aria-hidden="true">×</span>
                       </button>
                     )}
                   </div>
@@ -329,6 +342,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                 <div className="layer-card-meta">
                   <select
                     value={layer.linetype}
+                    aria-label={trFmt('Linetype for layer {v0}', { v0: layer.name }, uiLang)}
                     onChange={(e) =>
                       onUpdateLayer(layer.name, { linetype: e.target.value as Exclude<LinetypeName, 'BYLAYER'> })
                     }
@@ -340,6 +354,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                   </select>
                   <select
                     value={layer.lineweight}
+                    aria-label={trFmt('Lineweight for layer {v0}', { v0: layer.name }, uiLang)}
                     onChange={(e) => onUpdateLayer(layer.name, { lineweight: parseFloat(e.target.value) })}
                     title={tr("Layer Lineweight")}
                   >
@@ -350,6 +365,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                   <label className="print-check" title={tr("Plot / Print this layer to PDF")}>
                     <input
                       type="checkbox"
+                      aria-label={trFmt('Plot layer {v0}', { v0: layer.name }, uiLang)}
                       checked={layer.printable}
                       onChange={(e) => onUpdateLayer(layer.name, { printable: e.target.checked })}
                     />

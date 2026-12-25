@@ -87,6 +87,7 @@ interface HistoryProps {
   // Include width changes in the same snapshot as the rows.
   besideTools: boolean;
   multipleNotices?: boolean;
+  ariaLabel?: string;
 }
 
 // Each pane owns its scroll intent. Snapshot the old DOM before React changes
@@ -167,7 +168,7 @@ class HistoryPane extends React.PureComponent<HistoryProps, {}, ReadingPosition>
   }
 
   render() {
-    const { lines, ids, emptyText } = this.props;
+    const { lines, ids, emptyText, ariaLabel } = this.props;
     const expanded = emptyText !== undefined;
     return (
       <div
@@ -175,6 +176,10 @@ class HistoryPane extends React.PureComponent<HistoryProps, {}, ReadingPosition>
         onScroll={() => this.remember(ids)}
         className={expanded ? 'cli-history-drawer-body' : 'cli-history'}
         data-testid={expanded ? undefined : 'cli-history'}
+        role={expanded ? undefined : 'log'}
+        aria-live={expanded ? undefined : 'polite'}
+        aria-relevant={expanded ? undefined : 'additions'}
+        aria-label={expanded ? undefined : ariaLabel}
       >
         {expanded && !lines.length && <div className="cli-history-empty">{emptyText}</div>}
         {lines.map((line, i) => (
@@ -653,7 +658,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
           {notice}
           {historyExpanded && popup}
         </div>
-        <HistoryPane besideTools={!!notice && !historyExpanded} multipleNotices={multipleNotices} {...compact} reset={logReset} />
+        <HistoryPane besideTools={!!notice && !historyExpanded} multipleNotices={multipleNotices} ariaLabel={tUi('cli.history.title', uiLang)} {...compact} reset={logReset} />
       </div>
 
       {/* Prompt + Clickable Option Chips + Input */}

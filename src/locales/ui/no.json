@@ -9958,5 +9958,22 @@
   "{v0} holes are smaller than the Ø{v2} {v3} router bit and are left out of the G-code (a laser / plasma file still includes them) — use a smaller bit, or widen them in the drawing.": "{v0} hull er mindre enn fresen Ø{v2} {v3} og utelates fra G-koden (en laser- / plasmafil tar dem fortsatt med) — bruk en mindre fres, eller gjør dem større i tegningen.",
   "1 hole is smaller than the cutter and is NOT cut — use a smaller bit, or widen it in the drawing.": "1 hull er mindre enn verktøyet og skjæres IKKE — bruk en mindre fres, eller gjør det større i tegningen.",
   "{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.": "{v0} hull er mindre enn verktøyet og skjæres IKKE — bruk en mindre fres, eller gjør dem større i tegningen.",
-  "Open drawings": "Åpne tegninger"
+  "Open drawings": "Åpne tegninger",
+  "Drawing workspace": "Tegneområde",
+  "Model and layouts": "Modell og oppsett",
+  "Row {r}, Column {c}": "Rad {r}, kolonne {c}",
+  "Hover to highlight on canvas · Click to zoom": "Hold over for å utheve på tegningen · Klikk for å zoome",
+  "Set layer {v0} as current": "Sett lag {v0} som gjeldende",
+  "Color for layer {v0}": "Farge for lag {v0}",
+  "Hide layer {v0}": "Skjul lag {v0}",
+  "Show layer {v0}": "Vis lag {v0}",
+  "Thaw layer {v0}": "Tin lag {v0}",
+  "Freeze layer {v0}": "Frys lag {v0}",
+  "Unlock layer {v0}": "Lås opp lag {v0}",
+  "Lock layer {v0}": "Lås lag {v0}",
+  "Isolate layer {v0}": "Isoler lag {v0}",
+  "Delete layer {v0}": "Slett lag {v0}",
+  "Linetype for layer {v0}": "Linjetype for lag {v0}",
+  "Lineweight for layer {v0}": "Linjetykkelse for lag {v0}",
+  "Plot layer {v0}": "Plott lag {v0}"
 }

@@ -10007,5 +10007,22 @@
   "{v0} holes are smaller than the Ø{v2} {v3} router bit and are left out of the G-code (a laser / plasma file still includes them) — use a smaller bit, or widen them in the drawing.": "{v0} 个孔比 Ø{v2} {v3} 铣刀更小，不会写入 G-code（激光 / 等离子文件仍包含它们）——请使用更小的刀具，或在图纸中将其加大。",
   "1 hole is smaller than the cutter and is NOT cut — use a smaller bit, or widen it in the drawing.": "1 个孔比刀具更小，不会被切割——请使用更小的刀具，或在图纸中将其加大。",
   "{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.": "{v0} 个孔比刀具更小，不会被切割——请使用更小的刀具，或在图纸中将其加大。",
-  "Open drawings": "打开的图纸"
+  "Open drawings": "打开的图纸",
+  "Drawing workspace": "绘图工作区",
+  "Model and layouts": "模型和布局",
+  "Row {r}, Column {c}": "第 {r} 行，第 {c} 列",
+  "Hover to highlight on canvas · Click to zoom": "悬停以在画布上高亮显示 · 点击以缩放",
+  "Set layer {v0} as current": "将图层 {v0} 设为当前",
+  "Color for layer {v0}": "图层 {v0} 的颜色",
+  "Hide layer {v0}": "隐藏图层 {v0}",
+  "Show layer {v0}": "显示图层 {v0}",
+  "Thaw layer {v0}": "解冻图层 {v0}",
+  "Freeze layer {v0}": "冻结图层 {v0}",
+  "Unlock layer {v0}": "解锁图层 {v0}",
+  "Lock layer {v0}": "锁定图层 {v0}",
+  "Isolate layer {v0}": "隔离图层 {v0}",
+  "Delete layer {v0}": "删除图层 {v0}",
+  "Linetype for layer {v0}": "图层 {v0} 的线型",
+  "Lineweight for layer {v0}": "图层 {v0} 的线宽",
+  "Plot layer {v0}": "打印图层 {v0}"
 }

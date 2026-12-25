@@ -9958,5 +9958,22 @@
   "{v0} holes are smaller than the Ø{v2} {v3} router bit and are left out of the G-code (a laser / plasma file still includes them) — use a smaller bit, or widen them in the drawing.": "{v0} furos são menores que a fresa Ø{v2} {v3} e ficam fora do G-code (um arquivo de laser / plasma ainda os inclui) — use uma fresa menor ou amplie-os no desenho.",
   "1 hole is smaller than the cutter and is NOT cut — use a smaller bit, or widen it in the drawing.": "1 furo é menor que a ferramenta e NÃO é cortado — use uma fresa menor ou amplie-o no desenho.",
   "{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.": "{v0} furos são menores que a ferramenta e NÃO são cortados — use uma fresa menor ou amplie-os no desenho.",
-  "Open drawings": "Desenhos abertos"
+  "Open drawings": "Desenhos abertos",
+  "Drawing workspace": "Área de desenho",
+  "Model and layouts": "Modelo e layouts",
+  "Row {r}, Column {c}": "Linha {r}, coluna {c}",
+  "Hover to highlight on canvas · Click to zoom": "Passe o cursor para destacar no desenho · Clique para aproximar",
+  "Set layer {v0} as current": "Definir camada {v0} como atual",
+  "Color for layer {v0}": "Cor da camada {v0}",
+  "Hide layer {v0}": "Ocultar camada {v0}",
+  "Show layer {v0}": "Mostrar camada {v0}",
+  "Thaw layer {v0}": "Descongelar camada {v0}",
+  "Freeze layer {v0}": "Congelar camada {v0}",
+  "Unlock layer {v0}": "Desbloquear camada {v0}",
+  "Lock layer {v0}": "Bloquear camada {v0}",
+  "Isolate layer {v0}": "Isolar camada {v0}",
+  "Delete layer {v0}": "Excluir camada {v0}",
+  "Linetype for layer {v0}": "Tipo de linha da camada {v0}",
+  "Lineweight for layer {v0}": "Espessura de linha da camada {v0}",
+  "Plot layer {v0}": "Plotar camada {v0}"
 }

@@ -1548,7 +1548,7 @@ export const App: React.FC = () => {
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
   }, []);
-  const workspaceRef = useRef<HTMLDivElement>(null);
+  const workspaceRef = useRef<HTMLElement>(null);
   const { tier: workspaceTier } = useWorkspaceLayout(workspaceRef);
   // Properties / Layers docks: side, pinned (docked) vs auto-hide, and open state are remembered per computer.
   // Until the user pins/unpins, Properties docks only on wide screens (Wave 1A laptop space budget).
@@ -12073,7 +12073,7 @@ export const App: React.FC = () => {
       )}
 
       {/* Main Docked Workspace */}
-      <div ref={workspaceRef} className={`cad-workspace tier-${workspaceTier}`}>
+      <main ref={workspaceRef} className={`cad-workspace tier-${workspaceTier}`} aria-label={trUi('Drawing workspace', uiLang)}>
         {(['left', 'right'] as const).map((side) => (
           <SidePanelEdgeRail
             key={side}
@@ -12798,7 +12798,7 @@ export const App: React.FC = () => {
             onClose={() => { setShowAiPanel(false); setLegacyChat(false); }}
           />
         )}
-      </div>
+      </main>
 
       {ENABLE_MCP && agentStatus && (
         <div

@@ -634,26 +634,42 @@ export const BomDialog: React.FC<CompareDataDialogProps> = ({
           <table className="help-table" data-testid="bom-table">
             <thead><tr>{chosenCols.map((c) => <th key={c.key}>{c.kind === 'attribute' ? c.label : columnLabel(c.label)}</th>)}</tr></thead>
             <tbody>
-              {bom.rows.slice(0, 100).map((r) => (
+              {bom.rows.slice(0, 100).map((r) => {
+                const clickable = r.entityIds.length > 0;
+                const zoomToRow = () => {
+                  if (!clickable) return;
+                  onSelectIds(new Set(r.entityIds));
+                  onUxOverlayChange?.({ highlightIds: new Set(r.entityIds) });
+                  const win = boundsOfEntities(doc, r.entityIds);
+                  if (win && onZoomWindow) onZoomWindow(win[0], win[1]);
+                };
+                return (
                 <tr
                   key={String(r.values.item)}
-                  style={{ cursor: r.entityIds.length > 0 ? 'pointer' : undefined }}
-                  title={r.entityIds.length > 0 ? 'Hover to highlight on canvas · Click to zoom' : undefined}
+                  tabIndex={clickable ? 0 : undefined}
+                  role={clickable ? 'button' : undefined}
+                  style={{ cursor: clickable ? 'pointer' : undefined }}
+                  title={clickable ? __tr('Hover to highlight on canvas · Click to zoom') : undefined}
                   onMouseEnter={() => {
-                    if (r.entityIds.length > 0) onUxOverlayChange?.({ highlightIds: new Set(r.entityIds) });
+                    if (clickable) onUxOverlayChange?.({ highlightIds: new Set(r.entityIds) });
                   }}
                   onMouseLeave={() => onUxOverlayChange?.(null)}
-                  onClick={() => {
-                    if (r.entityIds.length === 0) return;
-                    onSelectIds(new Set(r.entityIds));
-                    onUxOverlayChange?.({ highlightIds: new Set(r.entityIds) });
-                    const win = boundsOfEntities(doc, r.entityIds);
-                    if (win && onZoomWindow) onZoomWindow(win[0], win[1]);
+                  onFocus={() => {
+                    if (clickable) onUxOverlayChange?.({ highlightIds: new Set(r.entityIds) });
                   }}
+                  onBlur={() => onUxOverlayChange?.(null)}
+                  onClick={zoomToRow}
+                  onKeyDown={clickable ? (e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      zoomToRow();
+                    }
+                  } : undefined}
                 >
                   {chosenCols.map((c) => <td key={c.key}>{String(r.values[c.key] ?? '')}</td>)}
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

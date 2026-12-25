@@ -81,6 +81,9 @@ const RibbonTabButton: React.FC<{
   return (
     <button
       type="button"
+      role="tab"
+      aria-selected={activeTab === tab}
+      tabIndex={activeTab === tab ? 0 : -1}
       data-ribbon-tab={tab}
       data-cli-tab-highlight={highlighted ? 'true' : undefined}
       className={`ribbon-tab-btn ${activeTab === tab ? 'active' : ''} ${highlighted ? 'cli-tab-match' : ''}`}
@@ -808,6 +811,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             hintLabel="Undo"
             data-testid="ribbon-undo"
             className="qat-btn"
+            aria-label={tr("Undo")}
             disabled={!props.canUndo}
             onClick={props.onUndo}
           >
@@ -818,6 +822,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             hintLabel="Redo"
             data-testid="ribbon-redo"
             className="qat-btn"
+            aria-label={tr("Redo")}
             disabled={!props.canRedo}
             onClick={props.onRedo}
           >
@@ -836,21 +841,44 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             openTabMenuAt(e.clientX, navRect.bottom);
           }}
         >
-          {visibleTabs.map((t) => {
-            const lbl = getRibbonTabLabel(t, uiLang);
-            return (
-              <RibbonTabButton
-                key={t}
-                tab={t}
-                label={lbl}
-                activeTab={activeTab}
-                visibleTabs={visibleTabs}
-                showPreview={showPreview}
-                aiEnabled={aiEnabled}
-                onSelect={setTab}
-              />
-            );
-          })}
+          <div
+            className="cad-ribbon-tablist"
+            role="tablist"
+            aria-label={tr("Ribbon Tabs")}
+            onKeyDown={(e) => {
+              if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return;
+              const list = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+              if (list.length === 0) return;
+              const cur = list.indexOf(e.target as HTMLButtonElement);
+              if (cur < 0) return;
+              e.preventDefault();
+              let nextIdx = cur;
+              if (e.key === 'ArrowLeft') nextIdx = (cur - 1 + list.length) % list.length;
+              else if (e.key === 'ArrowRight') nextIdx = (cur + 1) % list.length;
+              else if (e.key === 'Home') nextIdx = 0;
+              else if (e.key === 'End') nextIdx = list.length - 1;
+              const nextBtn = list[nextIdx];
+              const nextTab = nextBtn?.getAttribute('data-ribbon-tab') as RibbonTab | null;
+              if (nextTab) setTab(nextTab);
+              nextBtn?.focus();
+            }}
+          >
+            {visibleTabs.map((t) => {
+              const lbl = getRibbonTabLabel(t, uiLang);
+              return (
+                <RibbonTabButton
+                  key={t}
+                  tab={t}
+                  label={lbl}
+                  activeTab={activeTab}
+                  visibleTabs={visibleTabs}
+                  showPreview={showPreview}
+                  aiEnabled={aiEnabled}
+                  onSelect={setTab}
+                />
+              );
+            })}
+          </div>
           {props.onUpdateHiddenRibbonTabs && (
             <button
               ref={tabCustomizeBtnRef}
@@ -1118,9 +1146,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <span>{tr("Layers")}</span>
                 </RibbonHintButton>
                 <div className="layer-quick-col">
-                  <label className="mini-label">{tr("Current Layer")}</label>
+                  <label className="mini-label" htmlFor="ribbon-current-layer">{tr("Current Layer")}</label>
                   <select
+                    id="ribbon-current-layer"
                     className="layer-dropdown"
+                    aria-label={tr("Current Layer")}
                     value={getLayer(doc, doc.currentLayer).name}
                     onChange={(e) => props.onSetCurrentLayer(e.target.value)}
                   >

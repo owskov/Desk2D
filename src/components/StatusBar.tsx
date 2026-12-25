@@ -255,6 +255,8 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
       {/* Model / Paper Space Layout Tabs */}
       <div
         className="space-tabs"
+        role="tablist"
+        aria-label={tr('Model and layouts')}
         ref={tabsRef}
         onWheel={(e) => {
           // When more layouts exist than fit (compact widths), the strip scrolls sideways with the mouse wheel.
@@ -281,6 +283,8 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
       >
         <button
           type="button"
+          role="tab"
+          aria-selected={doc.activeSpace === 'model'}
           data-testid="space-tab-model"
           className={`space-tab ${doc.activeSpace === 'model' ? 'active' : ''}`}
           onClick={() => onSwitchSpace('model')}
@@ -291,6 +295,8 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           <button
             key={l.id}
             type="button"
+            role="tab"
+            aria-selected={doc.activeSpace === l.id}
             data-testid={`space-tab-${l.name}`}
             className={`space-tab ${doc.activeSpace === l.id ? 'active' : ''}`}
             onClick={() => onSwitchSpace(l.id)}
@@ -305,6 +311,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         <button
           type="button"
           className={`st-btn ${s.gridVisible ? 'on' : ''}`}
+          aria-pressed={Boolean(s.gridVisible)}
           data-help-cmd="GRID" onClick={() => onUpdateSettings({ gridVisible: !s.gridVisible })}
           title={tr('Display Drawing Grid (F7)')}
         >
@@ -313,6 +320,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         <button
           type="button"
           className={`st-btn ${s.snapEnabled ? 'on' : ''}`}
+          aria-pressed={Boolean(s.snapEnabled)}
           data-help-cmd="SNAP" onClick={() => onUpdateSettings({ snapEnabled: !s.snapEnabled })}
           title={tr('Snap to Grid (F9)')}
         >
@@ -321,6 +329,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         <button
           type="button"
           className={`st-btn ${s.ortho ? 'on' : ''}`}
+          aria-pressed={Boolean(s.ortho)}
           data-help-cmd="ORTHO" onClick={() => onUpdateSettings({ ortho: !s.ortho, polar: s.ortho ? s.polar : false })}
           title={tr('Restrict Cursor Orthogonally (F8)')}
         >
@@ -332,6 +341,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           <button
             type="button"
             className={`st-btn ${s.polar ? 'on' : ''}`}
+            aria-pressed={Boolean(s.polar)}
             data-help-cmd="POLAR" onClick={() => onUpdateSettings({ polar: !s.polar, ortho: s.polar ? s.ortho : false })}
             title={tr('Polar Tracking (F10)')}
           >
@@ -348,6 +358,8 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
               setShowLangMenu(false);
             }}
             title={tr('Polar Angle Increment')}
+            aria-label={tr('Polar Angle Increment')}
+            aria-expanded={showPolarMenu}
           >
             ▾
           </button>
@@ -379,6 +391,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           <button
             type="button"
             className={`st-btn ${s.osnapEnabled ? 'on' : ''}`}
+            aria-pressed={Boolean(s.osnapEnabled)}
             data-help-cmd="OSNAP" onClick={() => onUpdateSettings({ osnapEnabled: !s.osnapEnabled })}
             title={tr('2D Object Snap (F3)')}
           >
@@ -420,6 +433,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         <button
           type="button"
           className={`st-btn ${s.otrack ? 'on' : ''}`}
+          aria-pressed={Boolean(s.otrack)}
           data-help-cmd="OTRACK" onClick={() => onUpdateSettings({ otrack: !s.otrack })}
           title={tr('Object Snap Tracking Alignment Guides (F11)')}
         >
@@ -428,6 +442,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         <button
           type="button"
           className={`st-btn ${s.dynInput ? 'on' : ''}`}
+          aria-pressed={Boolean(s.dynInput)}
           data-help-cmd="DYNMODE" onClick={() => onUpdateSettings({ dynInput: !s.dynInput })}
           title={tr('Dynamic Input HUD near Crosshair (F12)')}
         >
@@ -441,6 +456,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
             type="button"
             data-help-cmd="CONSTRAINTINFER" data-testid="status-constr-toggle"
             className={`st-btn ${s.inferConstraints ? 'on' : ''}`}
+            aria-pressed={Boolean(s.inferConstraints)}
             onClick={() => {
               if (onRunCommand) {
                 onRunCommand('CONSTRAINTINFER');
@@ -486,6 +502,8 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
               setShowLangMenu(false);
             }}
             title={tr('Configure Dynamic Constraints & DOF Status')}
+            aria-label={tr('Configure Dynamic Constraints & DOF Status')}
+            aria-expanded={showConstrMenu}
           >
             ▾
           </button>
@@ -551,6 +569,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         <button
           type="button"
           className={`st-btn ${s.showLineweights ? 'on' : ''}`}
+          aria-pressed={Boolean(s.showLineweights)}
           data-help-cmd="LWT" onClick={() => onUpdateSettings({ showLineweights: !s.showLineweights })}
           title={tr('Show/Hide Lineweights')}
         >
@@ -560,6 +579,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         <button
           type="button"
           className={`st-btn ${s.isometricSnap ? 'on' : ''}`}
+          aria-pressed={Boolean(s.isometricSnap)}
           onClick={() => {
             const order: Array<'top' | 'right' | 'left'> = ['top', 'right', 'left'];
             const cur = s.isoplane ?? 'top';
