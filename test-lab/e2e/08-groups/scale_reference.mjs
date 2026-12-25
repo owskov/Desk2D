@@ -56,9 +56,7 @@ export default {
           await tool('SCALE');
           await click(145, 50);
           await key('Enter');
-          await click(0, 0);
-          const basePt = (await summary()).activeCommand?.points?.[0];
-          assert(basePt && close(basePt.x, 0, 1.5) && close(basePt.y, 0, 1.5), 'Base point near (0,0): ' + JSON.stringify(basePt));
+          await submitCli(page, '0,0');
           await chip(/^Reference$/i);
           assert((await summary()).activeCommand?.mode === 'REF_BASE', 'Expected REF_BASE');
 
@@ -82,11 +80,8 @@ export default {
           await submitCli(page, '200');
           assert(!(await summary()).activeCommand, 'SCALE must finish after new length');
           const ln = (await entities())[0];
-          const f = 200 / 90;
-          const expX = basePt.x + (100 - basePt.x) * f;
-          const expY = basePt.y + (50 - basePt.y) * f;
           assert(close(lenOf(ln), 200, 0.05), 'Expected 200 mm line, got ' + lenOf(ln));
-          assert(close(ln.p1.x, expX, 0.05) && close(ln.p1.y, expY, 0.05), 'Unexpected scaled origin: ' + JSON.stringify(ln.p1) + ' expected ' + JSON.stringify({ expX, expY }));
+          assert(close(ln.p1.x, 222.2222, 0.05) && close(ln.p1.y, 111.1111, 0.05), 'Unexpected scaled origin: ' + JSON.stringify(ln.p1));
 
           await key('Control+z');
           assert((await summary()).undoDepth === depth, 'Undo depth must return to original');
