@@ -1,4 +1,5 @@
 import { ExactLoopArea, HatchPatternName, Point2D, PolylineVertex } from '@geom/index';
+import type { DimDecimalSeparator } from './dimDecimalSeparator';
 
 export type LinetypeName =
   | 'BYLAYER'
@@ -165,6 +166,8 @@ export interface DimStyle {
   unitFormat?: number;
   /** Zero suppression bitmask ($DIMZIN / DXF 78: 4=leading, 8=trailing) */
   zeroSuppression?: number;
+  /** Decimal separator in the dimension text ($DIMDSEP / DXF 278: 44=',', 46='.'). Missing = '.'. */
+  decimalSeparator?: DimDecimalSeparator;
   /** Architectural tick mark extension beyond extension line (FR-024) */
   tickExtend?: number;
   /** Auto-wrap width for multiline dimension text (0 = single line) (FR-024) */
@@ -186,7 +189,7 @@ export interface DimStyle {
   lineInside?: boolean;
 }
 
-/** DimStyle fields a single dimension may override (DIMTXT, DIMASZ, DIMEXO, DIMEXE, DIMDEC, DIMLFAC, DIMRND, DIMLUNIT, DIMZIN). */
+/** DimStyle fields a single dimension may override (DIMTXT, DIMASZ, DIMEXO, DIMEXE, DIMDEC, DIMLFAC, DIMRND, DIMLUNIT, DIMZIN, DIMDSEP). */
 export type DimStyleOverrides = Partial<
   Pick<
     DimStyle,
@@ -203,6 +206,7 @@ export type DimStyleOverrides = Partial<
     | 'fit'
     | 'textInside'
     | 'lineInside'
+    | 'decimalSeparator'
   >
 >;
 
@@ -251,6 +255,8 @@ export interface DrawingSettings {
   otrack: boolean;
   dynInput: boolean;
   showLineweights: boolean;
+  /** XCLIP › Frame (blok-beskaering-01): clip boundaries of blocks and Xrefs drawn on screen (never printed). */
+  clipFrame?: boolean;
   ltscale: number;
   /**
    * How linetype patterns are sized (`linetypeScale.ts`). `drawing`: in drawing units, as in DXF/DWG (set when one is
@@ -887,8 +893,15 @@ export interface InsertEntity extends BaseEntity {
     extraRotation?: number;
     visibilityState?: string;
   };
-  /** Optional world-space clip polygon (preserved from XCLIP -> XBIND) */
+  /** Optional world-space clip polygon (XCLIP, a clip read from a file, or kept from XCLIP -> XBIND): what is shown. */
   clipPolygon?: Point2D[];
+  /**
+   * blok-beskaering-01: the clip as a DWG/DXF file holds it (SPATIAL_FILTER), kept so a save writes it back as it was,
+   * also when it is turned off, inverted or has front/back clip planes. `clipPolygon` stays what is shown.
+   */
+  clipFilter?: InsertClipFilter;
+  /** The opened file clipped this copy, but its clip could not be read: shown whole, and a save asks first. */
+  clipUnreadable?: boolean;
   /** Optional per-ATTRIB geometry/visibility overrides from imported DXF/DWG INSERT records */
   attributeOverrides?: Record<
     string,
@@ -905,6 +918,27 @@ export interface InsertEntity extends BaseEntity {
       color?: EntityColor;
     }
   >;
+}
+
+/**
+ * A block clip as DWG and DXF store it (SPATIAL_FILTER, blok-beskaering-01). The clip in the block's own coordinates is
+ * `inverse · transform⁻¹ · points`, so it moves, turns and scales with the copy without being changed, as in the file.
+ */
+export interface InsertClipFilter {
+  /** The boundary in the clip's own coordinates. Two points are the corners of a rectangle. */
+  points: Point2D[];
+  /** Drawing (at the time of clipping) → block definition: 3 rows of 4 numbers. */
+  inverse: number[];
+  /** Drawing (at the time of clipping) → the clip's own coordinates: 3 rows of 4 numbers (identity unless a turned UCS). */
+  transform: number[];
+  origin?: { x: number; y: number; z: number };
+  normal?: { x: number; y: number; z: number };
+  /** Clipping turned off (XCLIP OFF): the copy shows whole, the boundary is kept. */
+  off?: boolean;
+  front?: number;
+  back?: number;
+  /** An inverted clip: the boundary that was drawn (clip coordinates). `points` is then the outline of what stays visible. */
+  inverted?: Point2D[];
 }
 
 export interface DonutEntity extends BaseEntity {
@@ -1008,6 +1042,8 @@ export interface LayerSymbologyOverride {
   linetype?: Exclude<LinetypeName, 'BYLAYER'>;
   lineweight?: number;
   visible?: boolean;
+  /** xref-lag-i-laglisten-01: an Xref layer frozen in this drawing (`x|A`), or in one viewport. */
+  frozen?: boolean;
 }
 
 export interface XrefEntity extends BaseEntity {

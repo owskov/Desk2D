@@ -338,6 +338,7 @@ interface DialogsProps {
   onSuperHatchFillSelected?: (opts: SuperHatchOptions, pending: Record<string, BlockDefinition>, areas: Point2D[][][]) => void;
   onAttachXrefFile: () => void;
   onReloadXrefFile: (xrefId: string) => void;
+  onReloadAllXrefs?: () => void;
   lispEnv?: Map<string, unknown>;
   /** ALIASEDIT: user-wide shortcuts + loaded LISP commands. */
   userAliases?: Record<string, string>;
@@ -923,6 +924,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onSelectIds={props.onSelectIds}
             onAttachXrefFile={props.onAttachXrefFile}
             onReloadXrefFile={props.onReloadXrefFile}
+            onReloadAllXrefs={props.onReloadAllXrefs}
             lispEnv={props.lispEnv}
             undoStack={props.undoStack}
             redoStack={props.redoStack}

@@ -18,6 +18,7 @@ import {
 } from './entityOps';
 import { resolveDynamicInsertEntities } from './blockOps';
 import { xrefChildDoc } from './xrefLayers';
+import { xrefChildFrozen } from './xrefLayerTable';
 import { trFmt, trUi, type AppLanguage } from './i18n';
 import { historyLine, historyPart } from './historyMessage';
 
@@ -124,17 +125,27 @@ function printedBBox(entity: CadEntity, doc: CadDocument, frozen: ReadonlySet<st
     return bb;
   }
   if (entity.type === 'xref') {
-    // An unloaded reference prints nothing; a clipped one prints its clip area, as entityBBox says.
+    // An unloaded reference prints nothing; a clipped one prints its clip area when any child prints.
     if (!entity.loaded) return emptyBBox();
-    if (entity.clipPolygon && entity.clipPolygon.length >= 3) return entityBBox(entity, doc, depth);
     const xdoc = xrefChildDoc(doc, entity);
+    // The host's A frozen in a viewport is not the Xref's A (`x|A`, xref-lag-i-laglisten-01).
+    const inside = xrefChildFrozen(frozen, entity) ?? frozen;
     const m = matBlockTransform(entity.position, entity.rotation, entity.scaleX, entity.scaleY, { x: 0, y: 0 });
+    if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
+      for (const child of entity.entities) {
+        if (!isEntityPlotted(child, xdoc, inside)) continue;
+        if (child.type === 'xline' || child.type === 'ray') return entityBBox(entity, doc, depth);
+        const eb = printedBBox(transformEntityByMatrix(child, m), xdoc, inside, depth + 1);
+        if (isBBoxValid(eb)) return entityBBox(entity, doc, depth);
+      }
+      return emptyBBox();
+    }
     let bb = emptyBBox();
     for (const child of entity.entities) {
       if (child.type === 'xline' || child.type === 'ray') continue;
-      if (!isEntityPlotted(child, xdoc, frozen)) continue;
+      if (!isEntityPlotted(child, xdoc, inside)) continue;
       const c = transformEntityByMatrix(child, m);
-      const eb = printedBBox(c, xdoc, frozen, depth + 1);
+      const eb = printedBBox(c, xdoc, inside, depth + 1);
       if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
     }
     return bb;

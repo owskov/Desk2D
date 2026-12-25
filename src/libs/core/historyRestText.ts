@@ -91,6 +91,11 @@ const TEMPLATES: readonly Template[] = [
   [re(`${CMD}: Placed (\\d+) point node\\(s\\)\\.`), (m) => one(m[2], '{cmd}: Placed 1 point node.', '{cmd}: Placed {count} point nodes.'), ['cmd', 'count']],
   [re(`${CMD}: Create a Linear or Aligned dimension first\\.`), '{cmd}: Create a Linear or Aligned dimension first.', ['cmd']],
   [re(`${CMD}: (Locked|Unlocked) layer (".*")\\.`, 's'), (m) => `{cmd}: ${m[2]} layer {name}.`, ['cmd', '', 'name']],
+  [re(`${CMD}: Undid last step\\.`), '{cmd}: Undid last step.', ['cmd']],
+  [re(`${CMD}: Nothing to undo in this command\\. Press Esc to exit\\.`), '{cmd}: Nothing to undo in this command. Press Esc to exit.', ['cmd']],
+  [re(`${CMD}: First pick cleared\\.`), '{cmd}: First pick cleared.', ['cmd']],
+  [re(`${CMD}: Base point cleared\\.`), '{cmd}: Base point cleared.', ['cmd']],
+  [re(`${CMD}: Returned to object selection\\.`), '{cmd}: Returned to object selection.', ['cmd']],
   // Other command runner lines.
   [re(`Invalid input (".*") for ${CMD} \\(use ON or OFF\\)\\.`, 's'), 'Invalid input {input} for {cmd} (use ON or OFF).', ['input', 'cmd']],
   [/^Unknown toggle command (".*")\.$/s, 'Unknown toggle command {name}.', ['name']],

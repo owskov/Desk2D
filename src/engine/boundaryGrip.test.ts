@@ -19,7 +19,7 @@ for (const name of ['BO', 'BOUNDARY']) {
       for (const y of [45, 65, 45]) {
         const before = structuredClone(doc);
         const result = handleCommandPoint(state, { x: pick.x, y }, doc, 0);
-        expect(result.nextState).toBe(state);
+        expect(result.nextState).toMatchObject({ name: state.name, step: state.step, prompt: state.prompt });
         expect(result.pushUndo).toBe(true);
         expect(result.selection).toBeUndefined();
         doc = result.docPatch!(doc);
