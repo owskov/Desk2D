@@ -136,6 +136,7 @@ import {
   addRuleKeepingCorners,
   updateRuleKeepingCorners,
   polylineSegmentArc,
+  redundantRuleFeedback,
 } from '@parametric/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
 import { dimLayerNote, dimLayerOutcome } from '@core/annotationLayer';
@@ -938,7 +939,7 @@ function applyDirectConstraintPatch(
   const dof = analyzeParametricDof(withCon);
   const nonRedundant = constraintsToAdd.filter((c) => !dof.redundantConstraintIds.includes(c.id));
   if (nonRedundant.length === 0 && newIds.size > 0) {
-    return { doc: originalDoc, warning: paramMsg('redundantSkip'), rolledBack: true, redundant: true };
+    return { doc: originalDoc, warning: redundantRuleFeedback(originalDoc, inputConstraints[0]).message, rolledBack: true, redundant: true };
   }
   const cleanDoc: CadDocument =
     nonRedundant.length === constraintsToAdd.length
@@ -4297,6 +4298,15 @@ export function tryHandleV3CommandInput(
         // keep their length and direction where they can, and a value that cannot be met changes nothing.
         const res = applyDimensionalKeepingCorners(doc, c);
         if (!res.ok) {
+          if (res.reason === 'redundant') {
+            // Say which hole or edge was picked, show it, and show the holes that are still free (greb-paa-bundet-01).
+            const fb = redundantRuleFeedback(doc, c);
+            return {
+              nextState: state,
+              logs: [`${state.name}: ${fb.message}`],
+              outcome: { cmd: state.name, summary: fb.message, tone: 'warn', zero: true, changedIds: fb.highlightIds },
+            };
+          }
           const resolve = res.reason === 'failed' ? conflictResolveState(state.name, doc, { constraints: [c] }, res.removableIds, { back: state }) : null;
           return {
             nextState: resolve ?? state,
