@@ -15,7 +15,7 @@
  * The model lives in `libs/parametric/sketchDimension.ts`; this file is only the command-line / canvas state machine.
  */
 import type { Point2D } from '@geom/index';
-import { createId, isEntityLocked, isEntityVisible, type CadDocument, type CadEntity } from '@core/index';
+import { createId, isEntityLocked, isEntityVisible, isTypedCommaModeActive, parseCommandNumber, type CadDocument, type CadEntity } from '@core/index';
 import {
   applySketchTarget,
   buildSketchTargetDimension,
@@ -333,7 +333,16 @@ function applyValue(state: ActiveCommandState, raw: string, doc: CadDocument, as
   if (!payload || !target || !payload.place) return { nextState: pickState() };
   const place = payload.place;
   const measured = payload.measured ?? measureSketchTarget(target);
-  const expression = raw.trim() === '' ? exactValueText(measured) : raw.trim();
+  const trimmedRaw = raw.trim();
+  let normalizedRaw = trimmedRaw;
+  if (isTypedCommaModeActive() && trimmedRaw.includes(',') && /^[@#]?[-+\d.,\s]+$/.test(trimmedRaw)) {
+    const parsedVal = parseCommandNumber(trimmedRaw, sketchTargetKind(target) === 'angle');
+    if (parsedVal === null) {
+      return { nextState: state, logs: [`Invalid input "${trimmedRaw}" for ${SKETCHDIM}.`] };
+    }
+    normalizedRaw = String(parsedVal);
+  }
+  const expression = normalizedRaw === '' ? exactValueText(measured) : normalizedRaw;
   const ids = { dimId: createId(), constraintId: createId('con') };
   const lang = paramLang();
   const trial = applySketchTarget(doc, target, place, expression, { ...ids, asDriven, lang });

@@ -10011,5 +10011,8 @@
   "{cmd}: Nothing changed — variable \"{name}\" in {rule} is shared with other rules, so it was left unchanged.": "{cmd}: Intet er ændret — variablen \"{name}\" i {rule} deles med andre regler og er derfor ikke ændret.",
   "{cmd}: Updated {updates} and solved.": "{cmd}: Opdaterede {updates} og regnede om.",
   "STRETCH: Crossing window — specify first corner.": "STRETCH: Krydsende vindue — angiv første hjørne.",
-  "STRETCH: Specify base point (click or type x,y · Esc to cancel).": "STRETCH: Angiv basispunkt (klik eller skriv x,y · Esc annullerer)."
+  "STRETCH: Specify base point (click or type x,y · Esc to cancel).": "STRETCH: Angiv basispunkt (klik eller skriv x,y · Esc annullerer).",
+  "A comma is used for coordinates (x,y). Here one number is needed — type {dot}.": "Komma bruges til koordinater (x,y). Her skal der stå ét tal — skriv {dot}.",
+  "Desk2D expects one number here, not {v0}. Type a number with a dot (e.g. {v1}), or choose Decimal mark in Settings.": "Desk2D venter på ét tal her, ikke {v0}. Skriv et tal med punktum (fx {v1}), eller vælg Decimaltegn i Indstillinger.",
+  "{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).": "{v0} er ikke et gyldigt koordinat. Brug punktum til decimaler ({v1}) eller semikolon mellem x og y ({v2})."
 }

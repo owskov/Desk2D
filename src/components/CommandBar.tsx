@@ -493,8 +493,11 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     // ROOMTAG click prompt: a typed room name may hold spaces; an empty Space still finishes like Enter.
     const isTextStep =
       isCommandTextStep(activeCommand ?? null, text) || (activeCommand?.name === 'ROOMTAG' && text.trim().length > 0);
-    if (e.key === 'Enter' || (e.key === ' ' && !isLispExpr && !isTextStep)) {
-      if (e.key === ' ' && isTextStep) return;
+    // Keep a space typed right after a comma ("100, 50" or "95,5, 52,25") inside the input instead of splitting on
+    // Space and submitting a dangling trailing comma ("95,5," -> komma-forvalg-tal-01).
+    const afterTrailingComma = Boolean(activeCommand) && /,\s*$/.test(text);
+    if (e.key === 'Enter' || (e.key === ' ' && !isLispExpr && !isTextStep && !afterTrailingComma)) {
+      if (e.key === ' ' && (isTextStep || afterTrailingComma)) return;
       e.preventDefault();
       e.stopPropagation();
       const suppressConstraints = Boolean(activeCommand && (e.ctrlKey || e.metaKey));

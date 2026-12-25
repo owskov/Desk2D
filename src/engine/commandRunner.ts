@@ -158,10 +158,13 @@ import {
   resolveCommandName,
   type TableEntity,
   attributeDefaultValues,
+  isTypedCommaModeActive,
   lengthReadingLine,
   parseAngleExpr,
+  parseCommandNumber,
   withInputUnits,
 } from '@core/index';
+import { commandStepCommaRole } from './commandStepComma';
 import { sameTableName, tableNameKey } from '@core/tableNames';
 import { isAngleInputStep, tryHandleAngleLockInput } from './angleInput';
 import { UNAVAILABLE_TEXT } from '@core/commandWords';
@@ -1536,6 +1539,7 @@ function sameFilletArc(a: Extract<CadEntity, { type: 'arc' }>, b: Extract<CadEnt
  */
 function filletRadiusValue(text: string, parsed: ReturnType<typeof parseCadInput>): number | null {
   if (parsed.kind === 'number') return Number.isFinite(parsed.value) && parsed.value >= 0 ? parsed.value : null;
+  if (isTypedCommaModeActive()) return null;
   const comma = /^\+?(\d+),(\d+)$/.exec(text);
   if (!comma || /^[1-9]\d{0,2},\d{3}$/.test(text.replace(/^\+/, ''))) return null;
   return Number(`${comma[1]}.${comma[2]}`);
@@ -7092,9 +7096,15 @@ function handleCommandInputInner(
       return handleCommandInputInner({ ...state, mode: 'PLACE' }, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta);
     }
     if (state.mode === 'ROTATE_INPUT') {
+      if (!trimmed) {
+        return { nextState: { ...state, mode: 'PLACE', prompt: makePrompt(sx, sy, rotDeg, state.step) }, logs: ['PLACEBLOCK: Kept current rotation.'] };
+      }
       // Degrees as everywhere else: 45-1/2 is 44.5, never parseFloat's 45 (vinkel-broek-og-valg-01).
-      const parsedAng = parseAngleExpr(trimmed) ?? NaN;
+      const parsedAng = parseCommandNumber(trimmed, true) ?? NaN;
       if (!Number.isFinite(parsedAng)) {
+        if (isTypedCommaModeActive()) {
+          return { nextState: state, logs: [`Invalid input "${trimmed}" for PLACEBLOCK.`] };
+        }
         return { nextState: { ...state, mode: 'PLACE', prompt: makePrompt(sx, sy, rotDeg, state.step) }, logs: ['PLACEBLOCK: Kept current rotation.'] };
       }
       const nextRot = ((parsedAng % 360) + 360) % 360;
@@ -7104,8 +7114,14 @@ function handleCommandInputInner(
       };
     }
     if (state.mode === 'SCALE_INPUT') {
-      const parsedSc = parseFloat(trimmed);
+      if (!trimmed) {
+        return { nextState: { ...state, mode: 'PLACE', prompt: makePrompt(sx, sy, rotDeg, state.step) }, logs: ['PLACEBLOCK: Kept current scale.'] };
+      }
+      const parsedSc = parseCommandNumber(trimmed) ?? NaN;
       if (!Number.isFinite(parsedSc) || parsedSc <= 0) {
+        if (isTypedCommaModeActive()) {
+          return { nextState: state, logs: [`Invalid input "${trimmed}" for PLACEBLOCK.`] };
+        }
         return { nextState: { ...state, mode: 'PLACE', prompt: makePrompt(sx, sy, rotDeg, state.step) }, logs: ['PLACEBLOCK: Kept current scale.'] };
       }
       const signX = sx < 0 ? -1 : 1;
@@ -7459,7 +7475,7 @@ function handleCommandInputInner(
 
   // DIMLINEAR at the dimension line step: H and V fix the axis, Rotated asks for the angle from the UCS X axis.
   if (state.name === 'DIMLINEAR' && state.points.length === 2) {
-    if (state.mode === 'R_ANGLE' && parsed.kind !== 'point') {
+    if (state.mode === 'R_ANGLE') {
       const deg = !trimmed ? 0 : parsed.kind === 'number' ? parsed.value : NaN;
       if (!Number.isFinite(deg)) return { nextState: state, logs: [`Invalid input "${trimmed}" for DIMLINEAR.`] };
       const shown = Number(deg.toFixed(6));
@@ -8804,6 +8820,15 @@ function handleCommandInputInner(
         nextState: null,
         logs: [`AREA: Area = ${a.toFixed(prec)} ${doc.settings.units}² | Perimeter = ${per.toFixed(prec)} ${doc.settings.units}`],
       };
+    }
+  }
+
+  // Single-number steps must never fall through to handleCommandPoint (which would turn "80,5" or "12,5" into a
+  // wrong rectangle corner, donut center, object click, etc. — komma-forvalg-tal-01).
+  if (parsed.kind === 'point' && commandStepCommaRole(state) === 'number-only') {
+    const scriptPickAllowed = !isTypedCommaModeActive() && (state.name === 'OFFSET' || state.name === 'POLYGON');
+    if (!scriptPickAllowed) {
+      return { nextState: state, logs: [`Invalid input "${trimmed}" for ${state.name}.`] };
     }
   }
 

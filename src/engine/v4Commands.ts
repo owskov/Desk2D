@@ -31,6 +31,7 @@ import {
   selectDuplicateEntities,
   selectOpenCurves,
   selectZeroLengthEntities,
+  parseCommandNumber,
   setViewportLayerOverride,
   stretchEntityMulti,
   switchDocumentUnits,
@@ -909,14 +910,16 @@ export function tryHandleV4CommandInput(
             : up === 'LINE' ? 'SYMOFFSET: Ends set to straight caps. Click the line to offset.' : 'SYMOFFSET: Ends set to round caps. Click the line to offset.'],
         };
       }
-      const val = Number(rawInput.trim());
+      const trimmedSym = rawInput.trim();
+      if (!trimmedSym) return { nextState: null, logs: ['SYMOFFSET finished.'] };
+      const val = parseCommandNumber(trimmedSym) ?? NaN;
       if (Number.isFinite(val) && val > 0) {
         return {
           nextState: { ...state, numbers: [val], prompt: symOffsetPrompt(val, state.mode, false) },
           logs: [historyLine('SYMOFFSET: Distance set to {distance} to each side. Click the line to offset.', { distance: val })],
         };
       }
-      return { nextState: null, logs: ['SYMOFFSET finished.'] };
+      return { nextState: state, logs: [`Invalid input "${trimmedSym}" for SYMOFFSET.`] };
     }
 
     case 'SLOT': {
@@ -927,7 +930,7 @@ export function tryHandleV4CommandInput(
       if (up === 'A' || up === 'ARC') return { nextState: restartSlot(state, 'ARC') };
       if (up === 'S' || up === 'STRAIGHT') return { nextState: restartSlot(state, 'STRAIGHT') };
       if (state.mode === 'WAIT_W' || state.mode === 'WAIT_W_ARC') {
-        const w = Number(rawInput.trim());
+        const w = parseCommandNumber(rawInput.trim()) ?? NaN;
         if (!Number.isFinite(w) || w <= 0) return { nextState: state, logs: ['SLOT: Enter a positive width.'] };
         const mode = state.mode === 'WAIT_W_ARC' ? 'ARC' : 'STRAIGHT';
         if (mode === 'ARC' && state.points.length >= 2 && !validSlotRadius(dist(state.points[0], state.points[1]), w)) {
@@ -939,7 +942,7 @@ export function tryHandleV4CommandInput(
     }
 
     case 'SLOTEQUAL': {
-      const w = Number(rawInput.trim());
+      const w = parseCommandNumber(rawInput.trim()) ?? NaN;
       if (!(w > 0) || !state.entityIds) return { nextState: state, logs: ['SLOTEQUAL: Enter a positive width.'] };
       const ids = state.entityIds;
       const check = equalizeSlotEntities(doc, ids, w);
@@ -954,7 +957,7 @@ export function tryHandleV4CommandInput(
     case 'FILLETRAD': {
       if (state.step === 1 && state.entityIds?.[0]) {
         const trimmed = rawInput.trim();
-        const parsedR = trimmed === '' ? null : parseNumberExpr(trimmed);
+        const parsedR = trimmed === '' ? null : parseCommandNumber(trimmed);
         const newR = parsedR === null ? Number.NaN : parsedR;
         if (!Number.isFinite(newR) || newR < 0) return { nextState: state, logs: ['FILLETRAD: Enter a non-negative radius.'] };
         const fid = state.entityIds[0];
@@ -1061,7 +1064,7 @@ export function tryHandleV4CommandInput(
     }
 
     case 'HPGAPTOL': {
-      const val = Number(rawInput.trim());
+      const val = parseCommandNumber(rawInput.trim()) ?? NaN;
       if (!Number.isFinite(val) || val < 0) return { nextState: state, logs: ['HPGAPTOL: Enter a non-negative number.'] };
       return {
         nextState: null,
@@ -1208,7 +1211,7 @@ export function tryHandleV4CommandInput(
 
     case 'CALIBRATE': {
       if (state.step === 2 && state.points.length >= 2) {
-        const target = Number(rawInput.trim());
+        const target = parseCommandNumber(rawInput.trim()) ?? NaN;
         if (!(target > 0)) return { nextState: state, logs: ['CALIBRATE: Enter a positive target distance.'] };
         const ids = state.entityIds ?? null;
         const p1 = state.points[0];

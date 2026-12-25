@@ -9971,5 +9971,8 @@
   "{cmd}: Nothing changed — variable \"{name}\" in {rule} is shared with other rules, so it was left unchanged.": "{cmd}: Nichts geändert — die Variable „{name}“ in {rule} wird von anderen Regeln mitverwendet und blieb unverändert.",
   "{cmd}: Updated {updates} and solved.": "{cmd}: {updates} aktualisiert und neu berechnet.",
   "STRETCH: Crossing window — specify first corner.": "STRETCH: Kreuzendes Fenster — erste Ecke angeben.",
-  "STRETCH: Specify base point (click or type x,y · Esc to cancel).": "STRETCH: Basispunkt angeben (klicken oder x,y eingeben · Esc zum Abbrechen)."
+  "STRETCH: Specify base point (click or type x,y · Esc to cancel).": "STRETCH: Basispunkt angeben (klicken oder x,y eingeben · Esc zum Abbrechen).",
+  "A comma is used for coordinates (x,y). Here one number is needed — type {dot}.": "Ein Komma wird für Koordinaten (x,y) verwendet. Hier wird eine Zahl benötigt — geben Sie {dot} ein.",
+  "Desk2D expects one number here, not {v0}. Type a number with a dot (e.g. {v1}), or choose Decimal mark in Settings.": "Desk2D erwartet hier eine Zahl, nicht {v0}. Geben Sie eine Zahl mit Punkt ein (z. B. {v1}), oder wählen Sie Dezimalzeichen in den Einstellungen.",
+  "{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).": "{v0} ist keine gültige Koordinate. Verwenden Sie einen Punkt für Dezimalzahlen ({v1}) oder ein Semikolon zwischen x und y ({v2})."
 }

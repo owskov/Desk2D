@@ -10019,5 +10019,8 @@
   "{cmd}: Nothing changed — variable \"{name}\" in {rule} is shared with other rules, so it was left unchanged.": "{cmd}: Hiçbir şey değiştirilmedi — {rule} içindeki \"{name}\" değişkeni diğer kurallarla paylaşıldığı için değiştirilmedi.",
   "{cmd}: Updated {updates} and solved.": "{cmd}: {updates} güncellendi ve çözüldü.",
   "STRETCH: Crossing window — specify first corner.": "STRETCH: Kesişen pencere — ilk köşeyi belirtin.",
-  "STRETCH: Specify base point (click or type x,y · Esc to cancel).": "STRETCH: Taban noktasını belirtin (tıklayın veya x,y yazın · iptal için Esc)."
+  "STRETCH: Specify base point (click or type x,y · Esc to cancel).": "STRETCH: Taban noktasını belirtin (tıklayın veya x,y yazın · iptal için Esc).",
+  "A comma is used for coordinates (x,y). Here one number is needed — type {dot}.": "Virgül koordinatlar (x,y) için kullanılır. Burada tek bir sayı gerekir — {dot} yazın.",
+  "Desk2D expects one number here, not {v0}. Type a number with a dot (e.g. {v1}), or choose Decimal mark in Settings.": "Desk2D burada bir sayı bekliyor, {v0} değil. Noktalı bir sayı yazın (örn. {v1}) veya Ayarlar'dan Ondalık işareti seçeneğini seçin.",
+  "{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).": "{v0} geçerli bir koordinat değil. Ondalık için nokta ({v1}) veya x ile y arasında noktalı virgül ({v2}) kullanın."
 }
