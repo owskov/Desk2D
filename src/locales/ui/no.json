@@ -9583,5 +9583,19 @@
   "not on a sheet: {v0}": "ikke på en plate: {v0}",
   "Toolpaths per file: {v0}.": "Verktøybaner per fil: {v0}.",
   "Cut paths per file: {v0}.": "Kuttbaner per fil: {v0}.",
-  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Plate {v0}: Kuttet går utenfor platen på {v1} × {v2} {v3} (X {v4} til {v5}, Y {v6} til {v7}). Kontroller plasseringen av delene og innløpet før du kutter."
+  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Plate {v0}: Kuttet går utenfor platen på {v1} × {v2} {v3} (X {v4} til {v5}, Y {v6} til {v7}). Kontroller plasseringen av delene og innløpet før du kutter.",
+  "The parts lie {v0} {v3} apart, and the bit is Ø{v1} {v3}. With holding tabs, nest them at least {v2} {v3} apart, or choose a narrower bit.": "Delene ligger {v0} {v3} fra hverandre, og fresen er Ø{v1} {v3}. Med holdetapper må de legges med minst {v2} {v3} imellom, eller velg en smalere fres.",
+  "The parts lie {v0} {v3} apart, and the bit is Ø{v1} {v3}, so it would cut into the part next to it. Nest them at least {v2} {v3} apart, or choose a narrower bit.": "Delene ligger {v0} {v3} fra hverandre, og fresen er Ø{v1} {v3}, så den skjærer inn i delen ved siden av. Legg dem med minst {v2} {v3} imellom, eller velg en smalere fres.",
+  "Nest again {v0} {v1} apart…": "Nest på nytt med {v0} {v1} imellom…",
+  "Use the Ø{v0} {v1} bit": "Bruk fresen Ø{v0} {v1}",
+  "Two outlines lie on top of each other, so one cuts away the holding tabs of the other. Remove the duplicate in step 1, or set holding tabs to 0.": "To omriss ligger oppå hverandre, så det ene skjærer bort holdetappene til det andre. Fjern duplikatet i trinn 1, eller sett holdetapper til 0.",
+  "On sheet {v0}, two outlines lie on top of each other, so one cuts away the holding tabs of the other. Remove the duplicate in step 1, or set holding tabs to 0.": "På plate {v0} ligger to omriss oppå hverandre, så det ene skjærer bort holdetappene til det andre. Fjern duplikatet i trinn 1, eller sett holdetapper til 0.",
+  "The cut next to a part would cut away its holding tabs: the parts are {v0} {v3} apart, and with holding tabs the Ø{v1} {v3} bit needs at least {v2} {v3} between them.": "Snittet ved siden av en del skjærer bort holdetappene dens: Delene ligger {v0} {v3} fra hverandre, og med holdetapper trenger fresen Ø{v1} {v3} minst {v2} {v3} mellom dem.",
+  "On sheet {v4}, the cut next to a part would cut away its holding tabs: the parts are {v0} {v3} apart, and with holding tabs the Ø{v1} {v3} bit needs at least {v2} {v3} between them.": "På plate {v4} skjærer snittet ved siden av en del bort holdetappene dens: Delene ligger {v0} {v3} fra hverandre, og med holdetapper trenger fresen Ø{v1} {v3} minst {v2} {v3} mellom dem.",
+  "Show the 2 parts on the canvas": "Vis de 2 delene på tegningen",
+  "⚠ 1 open end in the cut: that path does not close, so it is cut as an open line without tabs.": "⚠ 1 åpen ende i skjærebanene: Banen er ikke lukket og skjæres som en åpen linje uten holdetapper.",
+  "⚠ {v0} open ends in the cut: those paths do not close, so they are cut as open lines without tabs.": "⚠ {v0} åpne ender i skjærebanene: Banene er ikke lukket og skjæres som åpne linjer uten holdetapper.",
+  "⚠ 1 double path in the cut: the bit cuts there twice.": "⚠ 1 dobbel bane i skjærebanene: Fresen skjærer der to ganger.",
+  "⚠ {v0} double paths in the cut: the bit cuts there twice.": "⚠ {v0} doble baner i skjærebanene: Fresen skjærer der to ganger.",
+  "Nesting again for the router: {v0} {v1} between the parts. Apply to Drawing replaces the earlier nest ({v2} parts) and its kerf toolpaths.": "Nesting på nytt for fresen: {v0} {v1} mellom delene. «Bruk på tegning» erstatter den forrige nestingen ({v2} deler) og de kompenserte banene."
 }

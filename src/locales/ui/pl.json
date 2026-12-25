@@ -9583,5 +9583,19 @@
   "not on a sheet: {v0}": "poza arkuszami: {v0}",
   "Toolpaths per file: {v0}.": "Ścieżki w pliku: {v0}.",
   "Cut paths per file: {v0}.": "Ścieżki cięcia w pliku: {v0}.",
-  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Arkusz {v0}: cięcie wychodzi poza arkusz {v1} × {v2} {v3} (X od {v4} do {v5}, Y od {v6} do {v7}). Przed cięciem sprawdź położenie części i dojazd."
+  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Arkusz {v0}: cięcie wychodzi poza arkusz {v1} × {v2} {v3} (X od {v4} do {v5}, Y od {v6} do {v7}). Przed cięciem sprawdź położenie części i dojazd.",
+  "The parts lie {v0} {v3} apart, and the bit is Ø{v1} {v3}. With holding tabs, nest them at least {v2} {v3} apart, or choose a narrower bit.": "Części leżą {v0} {v3} od siebie, a frez ma Ø{v1} {v3}. Z mostkami trzymającymi rozmieść je co najmniej {v2} {v3} od siebie albo wybierz węższy frez.",
+  "The parts lie {v0} {v3} apart, and the bit is Ø{v1} {v3}, so it would cut into the part next to it. Nest them at least {v2} {v3} apart, or choose a narrower bit.": "Części leżą {v0} {v3} od siebie, a frez ma Ø{v1} {v3}, więc wciąłby się w sąsiednią część. Rozmieść je co najmniej {v2} {v3} od siebie albo wybierz węższy frez.",
+  "Nest again {v0} {v1} apart…": "Rozmieść ponownie co {v0} {v1}…",
+  "Use the Ø{v0} {v1} bit": "Użyj frezu Ø{v0} {v1}",
+  "Two outlines lie on top of each other, so one cuts away the holding tabs of the other. Remove the duplicate in step 1, or set holding tabs to 0.": "Dwa kontury leżą jeden na drugim, więc jeden wycina mostki trzymające drugiego. Usuń duplikat w kroku 1 albo ustaw mostki trzymające na 0.",
+  "On sheet {v0}, two outlines lie on top of each other, so one cuts away the holding tabs of the other. Remove the duplicate in step 1, or set holding tabs to 0.": "Na arkuszu {v0} dwa kontury leżą jeden na drugim, więc jeden wycina mostki trzymające drugiego. Usuń duplikat w kroku 1 albo ustaw mostki trzymające na 0.",
+  "The cut next to a part would cut away its holding tabs: the parts are {v0} {v3} apart, and with holding tabs the Ø{v1} {v3} bit needs at least {v2} {v3} between them.": "Cięcie obok części wycięłoby jej mostki trzymające: części leżą {v0} {v3} od siebie, a z mostkami trzymającymi frez Ø{v1} {v3} potrzebuje co najmniej {v2} {v3} między nimi.",
+  "On sheet {v4}, the cut next to a part would cut away its holding tabs: the parts are {v0} {v3} apart, and with holding tabs the Ø{v1} {v3} bit needs at least {v2} {v3} between them.": "Na arkuszu {v4} cięcie obok części wycięłoby jej mostki trzymające: części leżą {v0} {v3} od siebie, a z mostkami trzymającymi frez Ø{v1} {v3} potrzebuje co najmniej {v2} {v3} między nimi.",
+  "Show the 2 parts on the canvas": "Pokaż 2 części na rysunku",
+  "⚠ 1 open end in the cut: that path does not close, so it is cut as an open line without tabs.": "⚠ 1 otwarty koniec w cięciu: ta ścieżka nie jest zamknięta, więc jest cięta jako otwarta linia bez mostków.",
+  "⚠ {v0} open ends in the cut: those paths do not close, so they are cut as open lines without tabs.": "⚠ Otwarte końce w cięciu: {v0}. Te ścieżki nie są zamknięte, więc są cięte jako otwarte linie bez mostków.",
+  "⚠ 1 double path in the cut: the bit cuts there twice.": "⚠ 1 podwójna ścieżka w cięciu: frez tnie tam dwa razy.",
+  "⚠ {v0} double paths in the cut: the bit cuts there twice.": "⚠ Podwójne ścieżki w cięciu: {v0}. Frez tnie tam dwa razy.",
+  "Nesting again for the router: {v0} {v1} between the parts. Apply to Drawing replaces the earlier nest ({v2} parts) and its kerf toolpaths.": "Ponowne rozmieszczenie dla frezarki: {v0} {v1} między częściami. „Zastosuj do rysunku” zastępuje wcześniejszy nesting ({v2} części) i jego ścieżki z kompensacją."
 }

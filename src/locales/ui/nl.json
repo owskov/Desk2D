@@ -9583,5 +9583,19 @@
   "not on a sheet: {v0}": "niet op een plaat: {v0}",
   "Toolpaths per file: {v0}.": "Gereedschapspaden per bestand: {v0}.",
   "Cut paths per file: {v0}.": "Snijpaden per bestand: {v0}.",
-  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Plaat {v0}: de snede komt buiten de plaat van {v1} × {v2} {v3} (X {v4} tot {v5}, Y {v6} tot {v7}). Controleer de positie van de onderdelen en de aanloop voordat je snijdt."
+  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Plaat {v0}: de snede komt buiten de plaat van {v1} × {v2} {v3} (X {v4} tot {v5}, Y {v6} tot {v7}). Controleer de positie van de onderdelen en de aanloop voordat je snijdt.",
+  "The parts lie {v0} {v3} apart, and the bit is Ø{v1} {v3}. With holding tabs, nest them at least {v2} {v3} apart, or choose a narrower bit.": "De onderdelen liggen {v0} {v3} uit elkaar en de frees is Ø{v1} {v3}. Met bruggetjes nest je ze minstens {v2} {v3} uit elkaar, of kies je een smallere frees.",
+  "The parts lie {v0} {v3} apart, and the bit is Ø{v1} {v3}, so it would cut into the part next to it. Nest them at least {v2} {v3} apart, or choose a narrower bit.": "De onderdelen liggen {v0} {v3} uit elkaar en de frees is Ø{v1} {v3}, dus hij snijdt in het onderdeel ernaast. Nest ze minstens {v2} {v3} uit elkaar, of kies een smallere frees.",
+  "Nest again {v0} {v1} apart…": "Opnieuw nesten met {v0} {v1} tussenruimte…",
+  "Use the Ø{v0} {v1} bit": "Frees Ø{v0} {v1} gebruiken",
+  "Two outlines lie on top of each other, so one cuts away the holding tabs of the other. Remove the duplicate in step 1, or set holding tabs to 0.": "Twee contouren liggen op elkaar, dus de ene snijdt de bruggetjes van de andere weg. Verwijder het duplicaat in stap 1, of zet de bruggetjes op 0.",
+  "On sheet {v0}, two outlines lie on top of each other, so one cuts away the holding tabs of the other. Remove the duplicate in step 1, or set holding tabs to 0.": "Op plaat {v0} liggen twee contouren op elkaar, dus de ene snijdt de bruggetjes van de andere weg. Verwijder het duplicaat in stap 1, of zet de bruggetjes op 0.",
+  "The cut next to a part would cut away its holding tabs: the parts are {v0} {v3} apart, and with holding tabs the Ø{v1} {v3} bit needs at least {v2} {v3} between them.": "De snede naast een onderdeel zou de bruggetjes ervan wegsnijden: de onderdelen liggen {v0} {v3} uit elkaar, en met bruggetjes heeft de frees Ø{v1} {v3} minstens {v2} {v3} ertussen nodig.",
+  "On sheet {v4}, the cut next to a part would cut away its holding tabs: the parts are {v0} {v3} apart, and with holding tabs the Ø{v1} {v3} bit needs at least {v2} {v3} between them.": "Op plaat {v4} zou de snede naast een onderdeel de bruggetjes ervan wegsnijden: de onderdelen liggen {v0} {v3} uit elkaar, en met bruggetjes heeft de frees Ø{v1} {v3} minstens {v2} {v3} ertussen nodig.",
+  "Show the 2 parts on the canvas": "De 2 onderdelen op de tekening tonen",
+  "⚠ 1 open end in the cut: that path does not close, so it is cut as an open line without tabs.": "⚠ 1 open uiteinde in de snede: dat pad is niet gesloten en wordt als open lijn zonder bruggetjes gesneden.",
+  "⚠ {v0} open ends in the cut: those paths do not close, so they are cut as open lines without tabs.": "⚠ {v0} open uiteinden in de snede: die paden zijn niet gesloten en worden als open lijnen zonder bruggetjes gesneden.",
+  "⚠ 1 double path in the cut: the bit cuts there twice.": "⚠ 1 dubbel pad in de snede: de frees snijdt daar twee keer.",
+  "⚠ {v0} double paths in the cut: the bit cuts there twice.": "⚠ {v0} dubbele paden in de snede: de frees snijdt daar twee keer.",
+  "Nesting again for the router: {v0} {v1} between the parts. Apply to Drawing replaces the earlier nest ({v2} parts) and its kerf toolpaths.": "Opnieuw nesten voor de frees: {v0} {v1} tussen de onderdelen. ‘Toepassen op tekening’ vervangt de eerdere nesting ({v2} onderdelen) en de bijbehorende freesbanen."
 }
