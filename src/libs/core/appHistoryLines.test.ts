@@ -257,6 +257,21 @@ describe('Smart Dimension notes, imports and the download check (UT r1)', () => 
     expect(mixed).not.toMatch(/need review|Inspect the preview/);
   });
 
+  it('translates the SVG import summary with its counts and the decimal mark (svg-import-kurver-01)', () => {
+    const lines = [
+      'SVG imported: 3 objects, 44.98 × 25.93 mm.',
+      'Not imported: Fills (outline kept): 1, Images: 2, Links to other files (not loaded): 3.',
+      'Texts as single-line text (font not kept): 4.',
+    ];
+    expect(translatedEverywhere(lines)).toEqual([]);
+    expect(commandHistoryLine(lines[0], 'da')).toBe('SVG importeret: 3 objekter, 44,98 × 25,93 mm.');
+    const de = commandHistoryLine(lines[1], 'de');
+    expect(de).toMatch(/: 1, .*: 2, .*: 3\.$/);
+    expect(de).not.toMatch(/Fills|Images|Links/);
+    expect(commandHistoryLine('Not imported: Something else: 1.', 'de')).toBe('Not imported: Something else: 1.');
+    expect(commandHistoryLine(lines[0], 'en')).toBe(lines[0]);
+  });
+
   it('translates the import summaries with their counts', () => {
     const pdf = commandHistoryLine('PDFIMPORT: Imported "plan.pdf" (1 page(s), 40 vectors, 3 texts).', 'de');
     expect(pdf).toContain('"plan.pdf"');
