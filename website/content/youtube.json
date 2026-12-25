@@ -4913,7 +4913,11 @@
       "posterSm": "/media/yt-task-cnc-plate-scale-dist-dxf-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": [],
+      "commands": [
+        "SCALE",
+        "DIST",
+        "DXFOUT"
+      ],
       "en": {
         "kicker": "Free 2D CAD · 1 min",
         "langBadge": "Audio in 6 languages · Subtitles in 19",

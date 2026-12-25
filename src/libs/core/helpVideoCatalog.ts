@@ -1436,8 +1436,8 @@ export const HELP_TASK_VIDEO_SPECS: readonly HelpVideoSpec[] = [
     title: 'Scale a CNC Plate 1.5x & Verify 150 mm: Scale & Dist',
     summary: 'Scale a 100 × 60 mm CNC mounting plate uniformly by 1.5x to 150 × 90 mm in 36 seconds. Select the plate and drill holes, snap the corner base point with OSNAP in Home → Scale (SCALE), verify the exact 150.00 mm bottom length with Home → Dist (DIST), and export a ready 1:1 cutting DXF via Output → Export DXF (DXFOUT).',
     duration: '0:36',
-    keywords: ['cnc plate scale dist dxf'],
-    relatedCommands: [],
+    keywords: ['cnc plate scale dist dxf', 'scale', 'dist', 'dxfout'],
+    relatedCommands: ['SCALE', 'DIST', 'DXFOUT'],
     articleIds: ['editing-modifying'],
   }),
 ];
