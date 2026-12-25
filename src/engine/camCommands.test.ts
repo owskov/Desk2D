@@ -19,7 +19,8 @@ import {
   isContourInsideAnother,
   simulateGcodeToolpath,
 } from '@cam/index';
-import { computeCommandPreview, handleCommandInput, handleCommandPoint, startCommand } from './commandRunner';
+import { computeCommandPreview, handleCommandInput, handleCommandPoint, isCommandTextStep, startCommand } from './commandRunner';
+import { promptTemplate } from '@core/commandPromptText';
 import { getCamDoctorOptions } from './camCommands';
 
 function poly(doc: CadDocument, pts: Array<[number, number]>, closed = true, layer = doc.currentLayer): PolylineEntity {
@@ -114,6 +115,49 @@ describe('CUTLIST', () => {
     const again = startCommand('CUTLIST', fixed, new Set());
     expect(again.nextState?.mode).toBe('MATERIAL');
     expect(again.nextState?.prompt).toContain('1 panel');
+  });
+
+  it('treats CUTLIST material prompt as a text step (spaces allowed) and uses unit-appropriate examples', () => {
+    const mmDoc = createBlankDocument('d-mm', 'mm');
+    mmDoc.entities.push(rect(mmDoc, 0, 0, 300, 200));
+    const sMm = startCommand('CUTLIST', mmDoc, new Set());
+    expect(sMm.nextState?.mode).toBe('MATERIAL');
+    expect(isCommandTextStep(sMm.nextState!)).toBe(true);
+    expect(sMm.nextState?.prompt).toContain('e.g. "Birch 9"');
+    expect(promptTemplate(sMm.nextState!.prompt)?.key).toBe('prompt.cutlist.materialThicknessBirch');
+
+    const afterMat = handleCommandInput(sMm.nextState!, 'Birch 9', mmDoc, null, 2);
+    expect(afterMat.nextState?.mode).toBe('PLACE');
+    expect(isCommandTextStep(afterMat.nextState!)).toBe(false);
+
+    const inDoc = createBlankDocument('d-in', 'in');
+    inDoc.entities.push(rect(inDoc, 0, 0, 12, 8));
+    const sIn = startCommand('CUTLIST', inDoc, new Set());
+    expect(isCommandTextStep(sIn.nextState!)).toBe(true);
+    expect(sIn.nextState?.prompt).toContain('<Plywood 0.75>, e.g. "Birch 0.5"');
+    expect(promptTemplate(sIn.nextState!.prompt)?.key).toBe('prompt.cutlist.materialThicknessBirch');
+
+    const afterInMat = handleCommandInput(sIn.nextState!, 'Oak 0.5', inDoc, null, 2);
+    expect(afterInMat.nextState?.prompt).toContain('CUTLIST (Oak 0.5 in)');
+  });
+
+  it('treats ROOMTAG opening width prompt as a space-tolerant text step and accepts its unit example', () => {
+    const doc = createBlankDocument('room-mm', 'mm');
+    const s0 = startCommand('ROOMTAG', doc, new Set());
+    const sW = handleCommandInput(s0.nextState!, 'W', doc, null, 2);
+    expect(sW.nextState?.mode).toBe('WIDTH');
+    expect(isCommandTextStep(sW.nextState!, '')).toBe(false);
+    expect(isCommandTextStep(sW.nextState!, '1200')).toBe(true);
+    const sDone = handleCommandInput(sW.nextState!, '1200 mm', doc, null, 2);
+    expect(sDone.nextState?.mode).toBe('PICK');
+    expect(sDone.logs?.join(' ')).toContain('1200 mm');
+
+    const inDoc = createBlankDocument('room-in', 'in');
+    const sIn0 = startCommand('ROOMTAG', inDoc, new Set());
+    const sInW = handleCommandInput(sIn0.nextState!, 'W', inDoc, null, 2);
+    const sInDone = handleCommandInput(sInW.nextState!, '36 in', inDoc, null, 2);
+    expect(sInDone.nextState?.mode).toBe('PICK');
+    expect(sInDone.logs?.join(' ')).toContain('36 in');
   });
 });
 
