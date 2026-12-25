@@ -3863,11 +3863,27 @@ function drawDynamicInputHud(
 
 /**
  * Extents of the model geometry visible in one paper viewport (frozen layers excluded), matching the
- * PDF plot's FIT rule. Cached per entity list + frozen set so the render loop does not re-measure.
+ * PDF plot's FIT rule. Cached per entity list + frozen set + the drawing's layer state (on, frozen, plot), so the
+ * render loop does not re-measure and turning a layer off or on refits at once (zoom-xref-skjult-02). The layers of
+ * an XREF live in the XREF object itself: a change there gives a new entity list.
  */
 const viewportFitCache = new WeakMap<readonly CadEntity[], Map<string, { size: { width: number; height: number }; center: Point2D }>>();
+const viewportFitLayerKeys = new WeakMap<CadDocument['layers'], string>();
+function viewportFitLayerKey(layers: CadDocument['layers']): string {
+  let key = viewportFitLayerKeys.get(layers);
+  if (key === undefined) {
+    key = '';
+    for (const l of layers) {
+      if (!l.visible || l.frozen || l.printable === false) {
+        key += `${l.name.length}:${l.name}:${l.visible ? '' : 'o'}${l.frozen ? 'f' : ''}${l.printable === false ? 'p' : ''};`;
+      }
+    }
+    viewportFitLayerKeys.set(layers, key);
+  }
+  return key;
+}
 export function viewportFitBox(doc: CadDocument, frozenLayers: readonly string[]): { size: { width: number; height: number }; center: Point2D } {
-  const key = frozenLayers.map((n) => n.toLowerCase()).sort().join('|');
+  const key = `${frozenLayers.map((n) => n.toLowerCase()).sort().join('|')}#${viewportFitLayerKey(doc.layers)}`;
   let perDoc = viewportFitCache.get(doc.entities);
   if (!perDoc) {
     perDoc = new Map();
