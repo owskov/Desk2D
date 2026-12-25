@@ -1,5 +1,6 @@
-import { trFmt, trUi, UI_TRANSLATIONS, type AppLanguage } from './i18n';
+import { trFmt, trUi, hasUiKey, type AppLanguage } from './i18n';
 import { fill, NUM, type Template } from './runnerResultText';
+import { UNAVAILABLE_TEXT } from './commandWords';
 
 // #308: the history lines left in English after #297. The engine and the app keep writing English, so scripts,
 // MCP and tests read the same text; the line is translated when it is shown. Command names, the options and
@@ -55,6 +56,8 @@ const LINES: ReadonlySet<string> = new Set([
   'Close Saved Tabs: All open tabs have unsaved changes.',
   'VIEW: Restored saved camera view.',
   'VIEW: Deleted saved view.',
+  // Words for things Desk2D does not have: the closest thing that does the same (commandWords.ts).
+  ...Object.entries(UNAVAILABLE_TEXT).filter(([k]) => k !== 'notAvailable').map(([, line]) => line),
 ]);
 
 const TEMPLATES: readonly Template[] = [
@@ -65,6 +68,8 @@ const TEMPLATES: readonly Template[] = [
   [re(`${CMD}: Object is on a locked layer\\.`), '{cmd}: Object is on a locked layer.', ['cmd']],
   [re(`${CMD}: Click a line, polyline, circle, arc, ellipse, or spline\\.`), '{cmd}: Click a line, polyline, circle, arc, ellipse, or spline.', ['cmd']],
   [re(`${CMD}: Click a Circle or Arc\\.`), '{cmd}: Click a Circle or Arc.', ['cmd']],
+  [re(`${CMD}: That polyline segment is straight\\. Click a circle, an arc or a curved segment\\.`),
+    '{cmd}: That polyline segment is straight. Click a circle, an arc or a curved segment.', ['cmd']],
   // udvikling-opstart-01: SMARTDIM's own select step keeps the wording of smartDimDisplay for more than 1 object.
   [re(`(?!SMARTDIM: Selected all (?!1 ))${CMD}: Selected all (\\d+) unlocked visible object\\(s\\)\\. (Press Enter to continue|Choose Done or press Enter)\\.`),
     (m) => `{cmd}: ${one(m[2], 'Selected the only unlocked visible object.', 'Selected all {count} unlocked visible objects.')} ${m[3]}.`, ['cmd', 'count']],
@@ -89,6 +94,7 @@ const TEMPLATES: readonly Template[] = [
   // Other command runner lines.
   [re(`Invalid input (".*") for ${CMD} \\(use ON or OFF\\)\\.`, 's'), 'Invalid input {input} for {cmd} (use ON or OFF).', ['input', 'cmd']],
   [/^Unknown toggle command (".*")\.$/s, 'Unknown toggle command {name}.', ['name']],
+  [/^(['_.-]*[A-Z][A-Z0-9_]*) is not available in Desk2D\.$/, UNAVAILABLE_TEXT.notAvailable, ['name']],
   [/^Unknown command (".*")\. Type HELP for all commands\.$/s, 'Unknown command {name}. Type HELP for all commands.', ['name']],
   [/^Unknown command (".*")\. Type HELP for all 155\+ commands\.$/s, 'Unknown command {name}. Type HELP for all 155+ commands.', ['name']],
   [re(`(.+) placed at \\(${NUM}, ${NUM}\\) — Ctrl\\+Z to undo\\.`, 's'), '{name} placed at ({x}, {y}) — Ctrl+Z to undo.', ['name', 'x', 'y']],
@@ -106,6 +112,18 @@ const TEMPLATES: readonly Template[] = [
   [/^Invalid input (".*") for -LAYER color\.$/s, 'Invalid input {input} for -LAYER color.', ['input']],
   [/^Invalid input (".*"): specify corner coordinate \(x,y\)\.$/s, 'Invalid input {input}: specify corner coordinate (x,y).', ['input']],
   [/^SPLINE created \((\d+) fit points\)\.$/, 'SPLINE created ({count} fit points).', ['count']],
+  // broek-indtastning-01: which number a length such as 6-3/4 became (lengthReadingLine).
+  [re(`([-+]?\\d+-\\d+/\\d+) was read as (\\d+) and (\\d+/\\d+) = ${NUM}\\. For \\2 minus \\3, type \\(\\2\\)-\\3\\.`),
+    '{raw} was read as {whole} and {frac} = {value}. For {whole} minus {frac}, type ({whole})-{frac}.', ['raw', 'whole', 'frac', 'value']],
+  [re(`([-+]?\\d+ +\\d+/\\d+) was read as (\\d+) and (\\d+/\\d+) = ${NUM}\\.`),
+    '{raw} was read as {whole} and {frac} = {value}.', ['raw', 'whole', 'frac', 'value']],
+  [re(`([-+]?\\d+-\\d+/\\d+) was calculated as (\\d+) minus (\\d+/\\d+) = ${NUM}\\. For \\2 and \\3, type \\2\\+\\3\\.`),
+    '{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.', ['raw', 'whole', 'frac', 'value']],
+  // vinkel-broek-og-valg-01: <45 typed as an angle lock, and the bare number typed after it (angleInput.ts).
+  [/^Invalid input (".*"): there is no angle lock with <\. Type the length and the angle together, for example @10<(.+)\.$/s,
+    'Invalid input {input}: there is no angle lock with <. Type the length and the angle together, for example @10<{angle}.', ['input', 'angle']],
+  [/^(.+?) was not used as a length toward the cursor, because there is no angle lock with <(.+)\. Type @\1<\2\.$/s,
+    '{value} was not used as a length toward the cursor, because there is no angle lock with <{angle}. Type @{value}<{angle}.', ['value', 'angle']],
   // bank-f-033-02: the drawing results. The command, its mode in parentheses (2P, TTR, SER …) and the sizes
   // (R=…, Ø=…, rx=…) stay as written.
   [/^(CIRCLE|ARC)( \([A-Za-z0-9]+\)|) created \(((?:R|Ø)=[^()]*)\)\.$/, (m) => `${m[1]}{mode} created ({size}).`, ['', 'mode', 'size']],
@@ -113,7 +131,7 @@ const TEMPLATES: readonly Template[] = [
   [re(`POLYGON created \\((\\d+) sides, R=${NUM}\\)\\.`), 'POLYGON created ({count} sides, R={radius}).', ['count', 'radius']],
   [re(`POLYGON \\(Edge\\) created \\((\\d+) sides, edge=${NUM}\\)\\.`), 'POLYGON (Edge) created ({count} sides, edge={length}).', ['count', 'length']],
   [/^PLINE (created|closed) \((\d+) vertices\)\.$/, (m) => `PLINE ${m[1]} ({count} vertices).`, ['', 'count']],
-  [/^(DIMANGULAR|DIMARC|DIMORDINATE) created\.$/, '{cmd} created.', ['cmd']],
+  [/^(DIMANGULAR|DIMARC|DIMORDINATE|DIMRADIUS|DIMDIAMETER) created\.$/, '{cmd} created.', ['cmd']],
   [/^Selected (\d+) objects\.$/, (m) => one(m[1], 'Selected 1 object.', 'Selected {count} objects.'), ['count']],
   [/^LEADER created: (".*")\.$/s, 'LEADER created: {text}.', ['text']],
   [/^TEXT created: (".*") (\[.*\])\.$/s, 'TEXT created: {text} {style}.', ['text', 'style']],
@@ -182,7 +200,7 @@ function detailPart(part: string, lang: AppLanguage): string {
     const m = pattern.exec(part);
     if (!m) continue;
     const key = keyOf(m);
-    if (!Object.prototype.hasOwnProperty.call(UI_TRANSLATIONS.en, `opened::${key}`)) return part;
+    if (!hasUiKey(`opened::${key}`, lang)) return part;
     const values: Record<string, string> = {};
     names.forEach((name, i) => { values[name] = m[i + 1]; });
     return trFmt(key, values, lang, 'opened');

@@ -1,4 +1,9 @@
 export { exportDocumentToSvg, type SvgExportOptions } from './svgExporter';
+export {
+  countConstructionLines,
+  svgConstructionLinesLeftOutText,
+  svgConstructionLinesNotice,
+} from './svgConstructionLines';
 export { exportDocumentToPdf } from './pdfExporter';
 export {
   collectChunksToBlob,
@@ -33,10 +38,15 @@ export {
   resolveCtbStyle,
   resolveStbStyle,
   summarizePdfExportSimplifications,
+  checkPdfCjkText,
+  type PdfCjkCheck,
   type PdfExportOptions,
   type TiledPdfOptions,
   type TiledPdfGrid,
 } from './multiPagePdf';
+export { loadCjkPdfFont, setCjkPdfFontBytes } from './cjkPdfFont';
+export { checkSheetFit, sheetFreeAreaMm, type SheetFitIssue } from './sheetFit';
+export { modelPlotExtents } from './multiPagePdf';
 export { createZipArchive, createETransmitPackage, createETransmitPackageWithListing, crc32, type ETransmitOptions } from './zipPackager';
 export {
   serializeTemplate,
@@ -117,6 +127,13 @@ export {
   serializeDrawingForFormat,
   buildSaveAllArtifacts,
   buildSaveAllZip,
+  saveAllDwgLossFiles,
+  withSaveAllF2dCopies,
+  batchPdfPrintsNothing,
+  batchPdfPageCount,
+  batchPdfSheetCount,
+  BATCH_PDF_DEFAULTS,
+  planBatchPdf,
   buildBatchPdfExport,
   buildBatchFormatZip,
   cloneDocumentForDuplicateTab,
@@ -128,6 +145,8 @@ export {
   type SerializedDrawingFile,
   type SaveAllArtifact,
   type BatchPdfConfig,
+  type BatchPdfPage,
+  type BatchPdfPlan,
   type BatchExportResult,
   type BrowserDirectoryHandle,
 } from './batchFileOps';
@@ -175,6 +194,8 @@ export {
   type DetectedFrameCandidate,
   type DetectedSplitPart,
   type SplitLayerStat,
+  type SplitFilteredCategory,
+  type SplitFilteredOutItem,
   type SplitAnalysisResult,
   type ResolvedSplitPartForExport,
   type SplitExportArtifact,

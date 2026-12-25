@@ -1,5 +1,5 @@
 import { trUi, tUi, UI_TRANSLATIONS, type AppLanguage } from './i18n';
-import { HISTORY_CTX } from './historyMessage';
+import { HISTORY_CTX, writtenHistoryLine } from './historyMessage';
 import { PROMPT_KEYS_REST, PROMPT_WORDS } from './commandPromptRest';
 
 // UT bank-f-033-02 F9: the command-line prompt and the canvas banner stayed English in the languages without
@@ -101,20 +101,28 @@ export const PROMPT_KEYS: ReadonlyArray<readonly [key: string, template: string]
   ['prompt.offset.next', '(Dist={v0}) Select next object to offset or type new distance · Layer: Current:'],
   ['prompt.offset.nextSource', '(Dist={v0}) Select next object to offset or type new distance · Layer: Source:'],
   // FILLET
-  ['prompt.fillet.first', '(R={v0}) Select first line or arc {o0}:'],
-  ['prompt.fillet.second', '(R={v0}) Select second line or arc:'],
+  ['prompt.fillet.first', '(R={v0}) First line/arc/circle {o0}:'],
+  ['prompt.fillet.second', '(R={v0}) Second line/arc/circle:'],
   ['prompt.fillet.radius', 'Enter fillet radius ({v0} or more) <{v1}>:'],
   ['prompt.fillet.polyline', '(Polyline R={v0}) Select polyline to round all corners:'],
   // FILLET / CHAMFER after a polyline edge as first pick (bank-f-049). "D1"/"D2" hold numbers, so they are {v0}/{v2}.
   ['prompt.fillet.secondEdge', '(R={v0}) Select second edge of the same polyline:'],
   ['prompt.chamfer.secondEdge', '(D{v0}={v1}, D{v2}={v3}) Select second edge of the same polyline:'],
   // ERASE
-  ['prompt.erase.pick', 'Click objects to erase or type ALL (Esc to finish):'],
+  ['prompt.erase.pick', 'Select objects to erase (Shift+click to remove, Enter to erase):'],
+  ['prompt.erase.selectedOne', '{v0} object selected — press Enter to erase (Shift+click to remove):'],
+  ['prompt.erase.selectedMany', '{v0} objects selected — press Enter to erase (Shift+click to remove):'],
   // DIM*
   ['prompt.dim.firstOrigin', 'Specify first extension line origin:'],
   ['prompt.dim.secondOrigin', 'Specify second extension line origin:'],
   ['prompt.dim.nextOrigin', 'Specify next extension line origin (Esc to finish):'],
   ['prompt.dim.lineLocation', 'Specify dimension line location:'],
+  // DIMLINEAR measurement axis (maal-ucs-og-stabling-01)
+  ['prompt.dim.lineLocationOr', 'Specify dimension line location or {o0}:'],
+  ['prompt.dim.lineLocationHorizontal', '(Horizontal) Specify dimension line location:'],
+  ['prompt.dim.lineLocationVertical', '(Vertical) Specify dimension line location:'],
+  ['prompt.dim.lineAngle', 'Specify angle of dimension line <{v0}>:'],
+  ['prompt.dim.lineLocationAngle', '(Angle={v0}°) Specify dimension line location:'],
   ['prompt.dim.labelLocation', 'Specify dimension label location:'],
   ['prompt.dim.textLocation', 'Specify dimension text location:'],
   ['prompt.dim.circleOrArc', 'Select circle or arc:'],
@@ -259,6 +267,9 @@ function historyWord(word: string, lang: AppLanguage): string | null {
   const catalog = UI_TRANSLATIONS[lang];
   const own = catalog?.[`${HISTORY_CTX}::${word}`];
   if (typeof own === 'string' && own) return own;
+  // A phrase the command wrote with historyWordText (e.g. the GEOMDOCTOR plan with its counts)
+  const written = writtenHistoryLine(word, lang);
+  if (written !== null) return written;
   const count = /-?\d+(?:\.\d+)?/.exec(word);
   if (!count) return null;
   const counted = catalog?.[`${HISTORY_CTX}::${word.replace(count[0], '{count}')}`];

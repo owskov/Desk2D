@@ -195,6 +195,7 @@ const COMMAND_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   DYNBLOCKEDITOR: 'DynBlockEditor',
   RENAMEANONBLOCKS: 'RenameAnonBlocks',
   FINDBLOCKS: 'FindBlocks',
+  RENAME: 'Rename',
 };
 
 export function formatCommandDisplayName(cmdUpper: string): string {
@@ -289,6 +290,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   LAYER: [{ location: 'home' }, { location: 'view' }],
   BLOCK: [{ location: 'home' }, { location: 'insert' }],
   INSERT: [{ location: 'home' }, { location: 'insert' }],
+  RENAME: [{ location: 'insert' }],
   DIST: [{ location: 'home' }, { location: 'view' }],
   AREA: [{ location: 'home' }, { location: 'view' }],
   CAL: [{ location: 'home' }, { location: 'view' }],
@@ -658,13 +660,23 @@ export function isReservedDashLayerToken(token: string): boolean {
   return /^'?[_.]*-(LAYER|LA)$/i.test(token.trim());
 }
 
+/** -ARRAY / -AR: the typed array prompts (array-fra-script-01), not the Array panel that ARRAY opens. */
+export function isDashArrayToken(token: string): boolean {
+  return /^'?[_.]*-(ARRAY|AR)$/i.test(token.trim());
+}
+
+/** The command a dash word names when it is not the same as the word without the dash: -LAYER/-LA or -ARRAY/-AR. */
+export function dashCommandName(token: string): '-LAYER' | '-ARRAY' | null {
+  return isReservedDashLayerToken(token) ? '-LAYER' : isDashArrayToken(token) ? '-ARRAY' : null;
+}
+
 /** Reject untypeable or reserved CLI tokens (whitespace submits CLI early; '(' invokes LISP; '\'' invokes transparent mode; -LAYER/-LA are reserved). */
 export function isTypeableCliToken(token: string): boolean {
   const trimmed = token.trim();
   if (!trimmed) return false;
   if (/\s/.test(trimmed)) return false;
   if (trimmed.startsWith('(') || trimmed.startsWith("'")) return false;
-  if (isReservedDashLayerToken(trimmed)) return false;
+  if (isReservedDashLayerToken(trimmed) || isDashArrayToken(trimmed)) return false;
   return true;
 }
 

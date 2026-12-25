@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isUntouchedStartTab, placeOpenedTab, type StartTabLike } from './startDrawingTab';
+import { isReplaceableOnlyTab, isUntouchedStartTab, placeOpenedTab, type StartTabLike } from './startDrawingTab';
 
 const tab = (tabId: string, extra: Partial<StartTabLike> = {}): StartTabLike => ({
   tabId,
@@ -45,5 +45,36 @@ describe('opening a file next to the start drawing (bank-f-035)', () => {
     const opened = tab('opened');
     expect(placeOpenedTab([start, other], opened, 'start')).toEqual([start, other, opened]);
     expect(placeOpenedTab([other], opened, 'start')).toEqual([other, opened]);
+  });
+});
+
+describe('opening a file while the only tab is a new, empty drawing (faner-samme-navn)', () => {
+  // Quick setup's "Empty drawing", or closing the last tab, makes a new tab that already carries the name of its
+  // first save (Drawing1.f2d). It is no file, so the opened file takes its place, exactly as after "Skip".
+  const fresh = tab('fresh', { newDrawing: true, sourceFileName: 'Drawing1.f2d' });
+
+  it('lets the opened file take the place of the untouched new drawing', () => {
+    const opened = tab('opened', { sourceFileName: 'Drawing1.f2d' });
+    expect(isReplaceableOnlyTab([fresh], 'start')).toBe(true);
+    expect(placeOpenedTab([fresh], opened, 'start')).toEqual([opened]);
+  });
+
+  it.each([
+    ['edited', { editRevision: 1 }],
+    ['unsaved', { dirty: true }],
+    ['with undo history', { undoStack: [{}] }],
+    ['in the Block Editor', { beditSession: {} }],
+    ['holding an opened source file', { openedSourceFile: {} }],
+  ] as const)('keeps a new drawing that is %s, so no work is lost', (_label, change) => {
+    const worked = { ...fresh, ...change };
+    const opened = tab('opened', { sourceFileName: 'Drawing1.f2d' });
+    expect(isReplaceableOnlyTab([worked], 'start')).toBe(false);
+    expect(placeOpenedTab([worked], opened, 'start')).toEqual([worked, opened]);
+  });
+
+  it('keeps a new drawing that is not the only tab', () => {
+    const other = tab('other', { sourceFileName: 'Plan.dxf' });
+    const opened = tab('opened', { sourceFileName: 'Drawing1.f2d' });
+    expect(placeOpenedTab([fresh, other], opened, 'start')).toEqual([fresh, other, opened]);
   });
 });

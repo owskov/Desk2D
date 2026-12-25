@@ -197,6 +197,19 @@ describe('@free2dcad/geom — 2D CAD Geometry Kernel', () => {
     expect(ttr!.center.y).toBeCloseTo(15, 5);
     expect(ttr!.radius).toBeCloseTo(15, 5);
 
+    // CIRCLE TTR between two circles selects by tangent-point distance to user clicks
+    const ttrHubs = circleFromTTR(
+      { kind: 'circle', center: { x: 0, y: 0 }, radius: 20 },
+      { kind: 'circle', center: { x: 120, y: 30 }, radius: 12 },
+      60,
+      { x: 0, y: 20 },
+      { x: 120, y: 42 },
+    );
+    expect(ttrHubs).not.toBeNull();
+    expect(ttrHubs!.center.x).toBeCloseTo(54.078228, 4);
+    expect(ttrHubs!.center.y).toBeCloseTo(58.953755, 4);
+    expect(ttrHubs!.radius).toBeCloseTo(60, 5);
+
     // FILLET Polyline corners into bulges
     const sq = [
       { x: 0, y: 0 },

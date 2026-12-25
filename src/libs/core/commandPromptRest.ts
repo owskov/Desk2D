@@ -52,6 +52,8 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.wblock.clickObjectsSave", "Click the objects to save (click again to deselect), then press Enter:"],
   // ATTDEF
   ["prompt.attdef.clickWhereNew", "Click where the new field \"{t0}\" goes on the block (Esc = cancel):"],
+  ["prompt.attdef.clickWhereFree", "Click where the field \"{t0}\" goes on the drawing (Esc = cancel):"],
+  ["prompt.attdef.nextFreeField", "Next field: type NAME or NAME=default, or press Enter when done:"],
   // DYNBLOCKEDITOR
   ["prompt.dynblockeditor.clickBlockPlace", "Click the block to place the \"{t0}\" grip (above side moves):"],
   ["prompt.dynblockeditor.clickBlockPlace2", "Click the block to place the \"{t0}\" grip (right side moves):"],
@@ -71,7 +73,9 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.cutlist.clickWherePlace", "({t0}): Click where to place the table (top-left corner) {o0}:"],
   // DOGBONE
   ["prompt.dogbone.tBoneEnter", "({w0}, T-bone, {w1}): Enter your router bit diameter ({t0}) — a round relief this size is cut into each corner so square parts fit snugly:"],
+  ["prompt.dogbone.tBoneEnterDef", "({w0}, T-bone, {w1}): Enter your router bit diameter ({t0}) <{v0}> — a round relief this size is cut into each corner so square parts fit snugly:"],
   ["prompt.dogbone.dogBoneEnter", "({w0}, dog-bone, {w1}): Enter your router bit diameter ({t0}) — a round relief this size is cut into each corner so square parts fit snugly:"],
+  ["prompt.dogbone.dogBoneEnterDef", "({w0}, dog-bone, {w1}): Enter your router bit diameter ({t0}) <{v0}> — a round relief this size is cut into each corner so square parts fit snugly:"],
   ["prompt.dogbone.selectClosedPockets", "Select the closed pockets, slots or part outlines to relieve (click, W/C window, Enter when done):"],
   // PLACETABLE
   ["prompt.placetable.clickWhereTop", "Click where the top-left corner of the {w0} goes (or type x,y) — Esc cancels:"],
@@ -94,7 +98,7 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   // WIPEOUT
   ["prompt.wipeout.specifyFirstCorner", "Specify first corner point of masking polygon (or {o0}):"],
   // LENGTHEN
-  ["prompt.lengthen.modeDeltaClick", "Mode=Delta (+{v0}). Click line/arc near end or {o0}:"],
+  ["prompt.lengthen.modeDeltaClick", "Mode=Delta (+{v0}). Click open line, arc, polyline, or spline near end or {o0}:"],
   // CENTERMARK
   ["prompt.centermark.selectCircleArc", "Select circle or arc to add center mark (Esc to finish):"],
   // CENTERLINE
@@ -124,7 +128,7 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   // STRETCH
   ["prompt.stretch.specifyFirstCorner", "Specify first corner of crossing window around vertices to stretch:"],
   // BREAK
-  ["prompt.break.selectLinePolyline", "Select line, polyline, circle, or arc to break:"],
+  ["prompt.break.selectLinePolyline", "Select line, polyline, circle, arc, ellipse, or spline to break:"],
   // MATCHPROP
   ["prompt.matchprop.selectSourceObject", "Select source object:"],
   // ALIGN
@@ -163,6 +167,21 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   // MIRROR
   ["prompt.mirror.specifySecondPoint", "Specify second point of mirror line:"],
   ["prompt.mirror.eraseSourceObjects", "Erase source objects? {o0} <{d0}>:"],
+  // -ARRAY typed prompts (array-fra-script-01)
+  ["prompt.arraycli.type", "Enter array type {o0} <{d0}>:"],
+  ["prompt.arraycli.rows", "Enter the number of rows <{v0}>:"],
+  ["prompt.arraycli.columns", "Enter the number of columns <{v0}>:"],
+  ["prompt.arraycli.rowDistance", "Enter the distance between rows <{v0}>:"],
+  ["prompt.arraycli.columnDistance", "Enter the distance between columns <{v0}>:"],
+  ["prompt.arraycli.center", "Specify center point of array:"],
+  ["prompt.arraycli.count", "Enter the number of items in the array <{v0}>:"],
+  ["prompt.arraycli.fill", "Specify the angle to fill, negative for clockwise <{v0}>:"],
+  ["prompt.arraycli.rotate", "Rotate arrayed objects? {o0} <{d0}>:"],
+  ["prompt.arraycli.path", "Select the path curve (line, arc, circle, polyline or spline):"],
+  ["prompt.arraycli.method", "Enter method {o0} <{d0}>:"],
+  ["prompt.arraycli.pathCount", "Enter the number of items along the path <{v0}>:"],
+  ["prompt.arraycli.pathDistance", "Enter the distance between items <{v0}>:"],
+  ["prompt.arraycli.align", "Align items to the path? {o0} <{d0}>:"],
   // CHAMFER
   ["prompt.chamfer.dDSelect2", "(D{v0}={v1}, D{v2}={v3}) Select second line:"],
   // STRETCH
@@ -229,9 +248,9 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.lengthen.enterDeltaLength", "Enter delta length (positive or negative):"],
   ["prompt.lengthen.enterPercentage", "Enter percentage (e.g. {v0} or {v1}):"],
   ["prompt.lengthen.enterDesiredTotal", "Enter desired total length:"],
-  ["prompt.lengthen.modeDeltaClick2", "Mode=delta ({v0}). Click line or arc near end to lengthen:"],
-  ["prompt.lengthen.modePercentClick", "Mode=percent ({v0}). Click line or arc near end to lengthen:"],
-  ["prompt.lengthen.modeTotalClick", "Mode=total ({v0}). Click line or arc near end to lengthen:"],
+  ["prompt.lengthen.modeDeltaClick2", "Mode=delta ({v0}). Click open line, arc, polyline, or spline near end to lengthen:"],
+  ["prompt.lengthen.modePercentClick", "Mode=percent ({v0}). Click open line, arc, polyline, or spline near end to lengthen:"],
+  ["prompt.lengthen.modeTotalClick", "Mode=total ({v0}). Click open line, arc, polyline, or spline near end to lengthen:"],
   // POLYGON
   ["prompt.polygon.sidesEdgeSpecify2", "({v0} sides, Edge) Specify first endpoint of edge:"],
   ["prompt.polygon.sidesCircumscribedSpecify2", "({v0} sides, Circumscribed) Specify radius:"],
@@ -250,6 +269,8 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.hatch.islandPickInternal", "(Island={t0}) Pick internal point:"],
   ["prompt.hatch.enterCustomPat", "Enter custom .PAT pattern name:"],
   ["prompt.hatch.patternPickInternal", "(Pattern={t0}) Pick internal point:"],
+  // The first HATCH step (commandRunner HATCH start). The [option list] shows the chip words, like every other prompt.
+  ["prompt.hatch.pickInternalPatternIsland", "Pick internal point (Pattern={t0}, Island={t1}, GapTol={t2}) or {o0}:"],
   // CHAMFER
   ["prompt.chamfer.enterFirstChamfer", "Enter first chamfer distance:"],
   // DIVIDE
@@ -481,6 +502,7 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.geomdoctor.willFixRed", "({w0}) will fix: {w1} Red dashed lines are removed; the preview shows the repaired outlines. Apply? {o0} <{d0}>:"],
   // KERFCOMP
   ["prompt.kerfcomp.enterKerfWidth", "({w0}): Enter the kerf ({t0}) — the width the laser/plasma burns away; for a router it is the bit diameter (e.g. {v0} = a {v1} mm bit). Toolpaths go on layer {t1} (outer outlines +½ kerf, holes −½ kerf); your outlines stay unchanged:"],
+  ["prompt.kerfcomp.enterKerfWidthDef", "({w0}): Enter the kerf ({t0}) <{v0}> — the width the laser/plasma burns away; for a router it is the bit diameter (e.g. {v1} = a {v2} mm bit). Toolpaths go on layer {t1} (outer outlines +½ kerf, holes −½ kerf); your outlines stay unchanged:"],
   // DIMJOGGED
   ["prompt.dimjogged.clickPointSelected", "Click a point on the selected circle's rim:"],
   ["prompt.dimjogged.clickPointSelected2", "Click a point on the selected arc's rim:"],
@@ -489,6 +511,9 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
 /** English words and phrases the engine puts into a prompt ({w0} …) → catalog key. */
 export const PROMPT_WORDS: ReadonlyArray<readonly [key: string, template: string]> = [
   ["prompt.word.object", "object"],
+  // PASTECLIP on the cursor (indsaet-med-punkt-01)
+  ["prompt.word.copiedObject", "copied object"],
+  ["prompt.word.copiedObjects", "{v0} copied objects"],
   ["prompt.word.gdtFrame", "GD&T frame"],
   ["prompt.word.table", "table ({v0}×{v1})"],
   ["prompt.word.linkedTable", "linked table ({v0}×{v1})"],

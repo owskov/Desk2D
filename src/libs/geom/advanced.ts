@@ -1,3 +1,4 @@
+import { sampleBulgeLoopForFill, traceEnclosedPolyline } from './boundaryTrace';
 import {
   Arc2D,
   Circle2D,
@@ -34,12 +35,9 @@ import {
   sampleArc,
 } from './curves';
 import {
-  intersectCircleCircle,
-  intersectInfiniteLineCircle,
   intersectInfiniteLines,
-  intersectSegments,
 } from './intersections';
-import { computeFilletLines } from './operations';
+import { circleTTRCandidates, computeFilletLines } from './operations';
 
 // ---------- ARC VARIANTS (SER, SEA, CSA) ----------
 
@@ -105,8 +103,9 @@ export function arcFromCenterStartAngle(
 // ---------- CIRCLE TANGENT-TANGENT-RADIUS (TTR) ----------
 
 /**
- * Exact Circle TTR solver: finds a circle of radius `r` tangent to two primitives
- * (Segment/Line or Circle/Arc), picking the candidate center closest to the midpoint of `hint1` & `hint2`.
+ * Exact Circle TTR solver: finds a circle of radius `radius` tangent to two primitives
+ * (Segment/Line or Circle/Arc), picking the candidate whose tangency points `t1, t2`
+ * are closest to the user's pick points `hint1` & `hint2` (tie-breaker: center closest to midpoint).
  */
 export function circleFromTTR(
   p1: CurvePrimitive,
@@ -115,58 +114,16 @@ export function circleFromTTR(
   hint1: Point2D,
   hint2: Point2D,
 ): Circle2D | null {
-  if (radius <= 1e-6) return null;
+  const candidates = circleTTRCandidates(p1, p2, radius);
+  if (candidates.length === 0) return null;
   const target = { x: (hint1.x + hint2.x) * 0.5, y: (hint1.y + hint2.y) * 0.5 };
-  const centers: Point2D[] = [];
-
-  const isLin = (p: CurvePrimitive): p is Extract<CurvePrimitive, { kind: 'segment' | 'ray' | 'xline' }> =>
-    p.kind === 'segment' || p.kind === 'ray' || p.kind === 'xline';
-  const linPts = (p: Extract<CurvePrimitive, { kind: 'segment' | 'ray' | 'xline' }>): [Point2D, Point2D] =>
-    p.kind === 'segment' ? [p.p1, p.p2] : [p.origin, add(p.origin, p.dir)];
-
-  if (isLin(p1) && isLin(p2)) {
-    const [a1, a2] = linPts(p1);
-    const [b1, b2] = linPts(p2);
-    const n1 = perp(norm(sub(a2, a1)));
-    const n2 = perp(norm(sub(b2, b1)));
-    for (const s1 of [-1, 1]) {
-      for (const s2 of [-1, 1]) {
-        const hit = intersectInfiniteLines(
-          add(a1, scale(n1, s1 * radius)),
-          add(a2, scale(n1, s1 * radius)),
-          add(b1, scale(n2, s2 * radius)),
-          add(b2, scale(n2, s2 * radius)),
-        );
-        if (hit) centers.push(hit.point);
-      }
-    }
-  } else if (isLin(p1) && (p2.kind === 'circle' || p2.kind === 'arc')) {
-    const [a1, a2] = linPts(p1);
-    const n1 = perp(norm(sub(a2, a1)));
-    for (const s1 of [-1, 1]) {
-      const la = add(a1, scale(n1, s1 * radius));
-      const lb = add(a2, scale(n1, s1 * radius));
-      for (const rc of [p2.radius + radius, Math.abs(p2.radius - radius)]) {
-        if (rc < 1e-6) continue;
-        for (const h of intersectInfiniteLineCircle(la, lb, { center: p2.center, radius: rc })) {
-          centers.push(h.point);
-        }
-      }
-    }
-  } else if ((p1.kind === 'circle' || p1.kind === 'arc') && isLin(p2)) {
-    return circleFromTTR(p2, p1, radius, hint2, hint1);
-  } else if ((p1.kind === 'circle' || p1.kind === 'arc') && (p2.kind === 'circle' || p2.kind === 'arc')) {
-    for (const r1 of [p1.radius + radius, Math.abs(p1.radius - radius)]) {
-      for (const r2 of [p2.radius + radius, Math.abs(p2.radius - radius)]) {
-        if (r1 < 1e-6 || r2 < 1e-6) continue;
-        centers.push(...intersectCircleCircle({ center: p1.center, radius: r1 }, { center: p2.center, radius: r2 }));
-      }
-    }
-  }
-
-  if (centers.length === 0) return null;
-  centers.sort((a, b) => dist(a, target) - dist(b, target));
-  return { center: centers[0], radius };
+  candidates.sort((a, b) => {
+    const sa = dist(a.t1, hint1) + dist(a.t2, hint2);
+    const sb = dist(b.t1, hint1) + dist(b.t2, hint2);
+    if (Math.abs(sa - sb) > 1e-9) return sa - sb;
+    return dist(a.center, target) - dist(b.center, target);
+  });
+  return { center: candidates[0].center, radius };
 }
 
 // ---------- POLYLINE FILLET ALL CORNERS ----------
@@ -541,12 +498,47 @@ export interface PathSample {
   tangentAngle: number;
 }
 
-export function sampleAlongPrimitives(
-  primitives: readonly CurvePrimitive[],
-  mode: 'count' | 'distance',
-  value: number,
-): PathSample[] {
-  if (primitives.length === 0 || value <= 0) return [];
+/** Point and direction at parameter t ∈ [0, 1] of one path primitive (in its own direction of travel). */
+function primitiveSampleAt(pr: CurvePrimitive, t: number): PathSample | null {
+  if (pr.kind === 'segment') {
+    return {
+      point: { x: pr.p1.x + (pr.p2.x - pr.p1.x) * t, y: pr.p1.y + (pr.p2.y - pr.p1.y) * t },
+      tangentAngle: angleBetweenPoints(pr.p1, pr.p2),
+    };
+  }
+  if (pr.kind === 'arc') {
+    const sweep = pr.clockwise ? -arcSweepCCW(pr.endAngle, pr.startAngle) : arcSweepCCW(pr.startAngle, pr.endAngle);
+    const a = pr.startAngle + sweep * t;
+    return { point: polarPoint(pr.center, pr.radius, a), tangentAngle: a + (pr.clockwise ? -Math.PI * 0.5 : Math.PI * 0.5) };
+  }
+  if (pr.kind === 'circle') {
+    const a = TWO_PI * t;
+    return { point: polarPoint(pr.center, pr.radius, a), tangentAngle: a + Math.PI * 0.5 };
+  }
+  return null;
+}
+
+export interface SampleAlongOptions {
+  /**
+   * Reproduce the sampling of releases before the closed-path fix (both ends of a closed path, and the incoming
+   * direction at a vertex). Only used to recognise path arrays saved by those releases, never to place new items.
+   */
+  legacy?: boolean;
+}
+
+/** Lengths of a chain of path primitives, and whether it is a loop. */
+interface PathMetrics {
+  segLens: number[];
+  /** Indices of the primitives with a length. */
+  used: number[];
+  totalLen: number;
+  /** Endpoints and places closer than this (relative to the path) are the same. */
+  tol: number;
+  closed: boolean;
+}
+
+function pathMetrics(primitives: readonly CurvePrimitive[], legacy: boolean): PathMetrics | null {
+  if (primitives.length === 0) return null;
   const segLens: number[] = [];
   for (const pr of primitives) {
     if (pr.kind === 'segment') segLens.push(dist(pr.p1, pr.p2));
@@ -555,57 +547,164 @@ export function sampleAlongPrimitives(
     else segLens.push(0);
   }
   const totalLen = segLens.reduce((a, b) => a + b, 0);
-  if (totalLen < EPS) return [];
+  if (totalLen < EPS) return null;
+  const used = primitives.map((_, i) => i).filter((i) => segLens[i] >= EPS);
+  // Endpoints closer than this (relative to the path) close the loop: snapped or imported ends are never exact.
+  const tol = 1e-6 * Math.max(1, totalLen);
+  const first = primitiveSampleAt(primitives[used[0]], 0);
+  const last = primitiveSampleAt(primitives[used[used.length - 1]], 1);
+  const closed =
+    !legacy &&
+    ((used.length === 1 && primitives[used[0]].kind === 'circle') ||
+      (first !== null && last !== null && dist(first.point, last.point) <= tol));
+  return { segLens, used, totalLen, tol, closed };
+}
 
-  const distances: number[] = [];
-  if (mode === 'count') {
-    const n = Math.max(2, Math.min(360, Math.round(value)));
-    for (let i = 0; i < n; i++) distances.push((totalLen * i) / (n - 1));
-  } else {
-    for (let d = 0; d <= totalLen + 1e-6 && distances.length < 360; d += value) {
-      distances.push(Math.min(d, totalLen));
-    }
-  }
-
+/** Point and direction at each arc-length distance along the chain. */
+function sampleAtDistances(primitives: readonly CurvePrimitive[], m: PathMetrics, distances: readonly number[], legacy: boolean): PathSample[] {
   const out: PathSample[] = [];
   for (const targetD of distances) {
     let acc = 0;
-    for (let i = 0; i < primitives.length; i++) {
-      const sl = segLens[i];
-      if (sl < EPS) continue;
-      if (acc + sl >= targetD - 1e-5 || i === primitives.length - 1) {
-        const localT = Math.max(0, Math.min(1, (targetD - acc) / sl));
-        const pr = primitives[i];
-        if (pr.kind === 'segment') {
-          out.push({
-            point: {
-              x: pr.p1.x + (pr.p2.x - pr.p1.x) * localT,
-              y: pr.p1.y + (pr.p2.y - pr.p1.y) * localT,
-            },
-            tangentAngle: angleBetweenPoints(pr.p1, pr.p2),
-          });
-        } else if (pr.kind === 'arc') {
-          const sweep = pr.clockwise
-            ? -arcSweepCCW(pr.endAngle, pr.startAngle)
-            : arcSweepCCW(pr.startAngle, pr.endAngle);
-          const a = pr.startAngle + sweep * localT;
-          out.push({
-            point: polarPoint(pr.center, pr.radius, a),
-            tangentAngle: a + (pr.clockwise ? -Math.PI * 0.5 : Math.PI * 0.5),
-          });
-        } else if (pr.kind === 'circle') {
-          const a = TWO_PI * localT;
-          out.push({
-            point: polarPoint(pr.center, pr.radius, a),
-            tangentAngle: a + Math.PI * 0.5,
-          });
-        }
+    for (let k = 0; k < m.used.length; k++) {
+      const i = m.used[k];
+      const sl = m.segLens[i];
+      // A place on a vertex belongs to the primitive that starts there (legacy: the one that ends there).
+      const here = legacy ? acc + sl >= targetD - 1e-5 : acc + sl > targetD + m.tol;
+      if (here || k === m.used.length - 1) {
+        const s = primitiveSampleAt(primitives[i], Math.max(0, Math.min(1, (targetD - acc) / sl)));
+        if (s) out.push(s);
         break;
       }
       acc += sl;
     }
   }
   return out;
+}
+
+/** Arc-length distance along the chain to the point of the path nearest to `p` (the first one on a tie). */
+function nearestAlong(primitives: readonly CurvePrimitive[], m: PathMetrics, p: Point2D): number {
+  let acc = 0;
+  let best = Infinity;
+  let at = 0;
+  for (const i of m.used) {
+    const pr = primitives[i];
+    const sl = m.segLens[i];
+    let d = Infinity;
+    let local = 0;
+    if (pr.kind === 'segment') {
+      const c = closestPointOnSegment(p, pr.p1, pr.p2);
+      d = c.dist;
+      local = c.t * sl;
+    } else if (pr.kind === 'arc') {
+      const c = closestPointOnArc(p, pr);
+      const sweep = pr.clockwise ? arcSweepCCW(pr.endAngle, pr.startAngle) : arcSweepCCW(pr.startAngle, pr.endAngle);
+      let rel = pr.clockwise ? pr.startAngle - c.angle : c.angle - pr.startAngle;
+      rel = ((rel % TWO_PI) + TWO_PI) % TWO_PI;
+      // Just before the start (within the on-arc tolerance) is the start, not the end.
+      if (rel > sweep) rel = rel - sweep < TWO_PI - rel ? sweep : 0;
+      d = c.dist;
+      local = sweep > 0 ? (rel / sweep) * sl : 0;
+    } else if (pr.kind === 'circle') {
+      const a = ((Math.atan2(p.y - pr.center.y, p.x - pr.center.x) % TWO_PI) + TWO_PI) % TWO_PI;
+      d = Math.abs(dist(p, pr.center) - pr.radius);
+      local = (a / TWO_PI) * sl;
+    }
+    if (d < best - 1e-12) {
+      best = d;
+      at = acc + local;
+    }
+    acc += sl;
+  }
+  return Math.max(0, Math.min(m.totalLen, at));
+}
+
+/**
+ * Places along a chain of primitives for ARRAYPATH. `count` = number of items (the first one is the start point);
+ * `distance` = spacing from the start point. An open path keeps both ends. A closed path (a circle, or a chain that
+ * ends where it starts — also a polyline without the closed flag) is a loop: n items sit L/n apart and no item lands
+ * on the start point again. At a vertex the direction is the one the path goes on in, like at the start point.
+ * (New arrays are placed from the source with `pathArrayPlaces`; this is kept for arrays saved before that.)
+ */
+export function sampleAlongPrimitives(
+  primitives: readonly CurvePrimitive[],
+  mode: 'count' | 'distance',
+  value: number,
+  options: SampleAlongOptions = {},
+): PathSample[] {
+  if (value <= 0) return [];
+  const legacy = options.legacy === true;
+  const m = pathMetrics(primitives, legacy);
+  if (!m) return [];
+  const { totalLen, tol, closed } = m;
+
+  const distances: number[] = [];
+  if (mode === 'count') {
+    const n = Math.max(2, Math.min(360, Math.round(value)));
+    const steps = closed ? n : n - 1;
+    for (let i = 0; i < n; i++) distances.push((totalLen * i) / steps);
+  } else {
+    const end = closed ? totalLen - tol : totalLen + 1e-6;
+    for (let d = 0; (closed ? d < end : d <= end) && distances.length < 360; d += value) {
+      distances.push(Math.min(d, totalLen));
+    }
+  }
+  return sampleAtDistances(primitives, m, distances, legacy);
+}
+
+/** Where the source sits on the path (`anchor`) and the places of its copies, in the order they are made. */
+export interface PathArrayPlaces {
+  anchor: PathSample;
+  places: PathSample[];
+}
+
+/**
+ * The places of ARRAYPATH counted from the source's own place on the path: `from` (the source's reference point) is
+ * taken to the nearest point of the path, s0. The source is item 1 there.
+ * - Closed path: the copies sit at s0 + i·L/n (`count` n), or s0 + i·d for as long as i·d < L (`distance` d), so
+ *   none lands on the source or on another copy.
+ * - Open path: the copies go from the source to the farther end of the path (forward when both are as far): `count`
+ *   divides that stretch into n − 1 equal steps, the last copy on the end; `distance` steps d while on the path.
+ * A source at the path's start gives exactly the places of `sampleAlongPrimitives`.
+ */
+export function pathArrayPlaces(
+  primitives: readonly CurvePrimitive[],
+  mode: 'count' | 'distance',
+  value: number,
+  from: Point2D,
+): PathArrayPlaces | null {
+  if (!(value > 0)) return null;
+  const m = pathMetrics(primitives, false);
+  if (!m) return null;
+  const { totalLen: L, tol, closed } = m;
+  let s0 = nearestAlong(primitives, m, from);
+  if (closed && s0 > L - tol) s0 = 0;
+  const ds: number[] = [];
+  if (closed) {
+    const wrap = (d: number) => {
+      const x = d >= L ? d - L : d;
+      return x > L - tol ? 0 : x;
+    };
+    if (mode === 'count') {
+      const n = Math.max(2, Math.min(360, Math.round(value)));
+      for (let i = 1; i < n; i++) ds.push(wrap(s0 + (L * i) / n));
+    } else {
+      for (let i = 1; i * value < L - tol && ds.length < 359; i++) ds.push(wrap(s0 + i * value));
+    }
+  } else {
+    const forward = L - s0 >= s0 - tol;
+    const span = forward ? L - s0 : s0;
+    const sign = forward ? 1 : -1;
+    const clamp = (d: number) => Math.max(0, Math.min(L, d));
+    if (mode === 'count') {
+      const n = Math.max(2, Math.min(360, Math.round(value)));
+      for (let i = 1; i < n; i++) ds.push(clamp(s0 + (sign * span * i) / (n - 1)));
+    } else {
+      for (let i = 1; i * value <= span + 1e-6 && ds.length < 359; i++) ds.push(clamp(s0 + sign * i * value));
+    }
+  }
+  const [anchor] = sampleAtDistances(primitives, m, [s0], false);
+  if (!anchor) return null;
+  return { anchor, places: sampleAtDistances(primitives, m, ds, false) };
 }
 
 // ---------- PLANAR GRAPH MINIMAL ENCLOSED BOUNDARY TRACER (BOUNDARY + HATCH!) ----------
@@ -621,330 +720,8 @@ export function traceEnclosedCycle(
   seedPoint: Point2D,
   tol = 1e-3,
 ): Point2D[] | null {
-  // Flatten primitives into straight segments (approximating arcs/circles finely)
-  const rawSegs: Segment2D[] = [];
-  for (const pr of primitives) {
-    if (pr.kind === 'segment') {
-      if (dist(pr.p1, pr.p2) > tol) rawSegs.push({ p1: pr.p1, p2: pr.p2 });
-    } else if (pr.kind === 'arc') {
-      const pts = sampleArc(pr, undefined, 16);
-      for (let i = 0; i < pts.length - 1; i++) rawSegs.push({ p1: pts[i], p2: pts[i + 1] });
-    } else if (pr.kind === 'circle') {
-      const steps = 36;
-      for (let i = 0; i < steps; i++) {
-        const a1 = (TWO_PI * i) / steps;
-        const a2 = (TWO_PI * (i + 1)) / steps;
-        rawSegs.push({
-          p1: polarPoint(pr.center, pr.radius, a1),
-          p2: polarPoint(pr.center, pr.radius, a2),
-        });
-      }
-    }
-  }
-  if (rawSegs.length < 3) return null;
-
-  // For massive drawings, focus on the 4,000 segments nearest to seedPoint so HATCH / BOUNDARY
-  // remains fast and responsive instead of aborting at an arbitrary 600-segment ceiling.
-  const MAX_TRACE_SEGMENTS = 4000;
-  let segs: Segment2D[] = rawSegs;
-  if (rawSegs.length > MAX_TRACE_SEGMENTS) {
-    const ranked = rawSegs.map((s, idx) => {
-      const minX = Math.min(s.p1.x, s.p2.x);
-      const maxX = Math.max(s.p1.x, s.p2.x);
-      const minY = Math.min(s.p1.y, s.p2.y);
-      const maxY = Math.max(s.p1.y, s.p2.y);
-      const dx = seedPoint.x < minX ? minX - seedPoint.x : seedPoint.x > maxX ? seedPoint.x - maxX : 0;
-      const dy = seedPoint.y < minY ? minY - seedPoint.y : seedPoint.y > maxY ? seedPoint.y - maxY : 0;
-      return { idx, d2: dx * dx + dy * dy };
-    });
-    ranked.sort((a, b) => a.d2 - b.d2);
-    segs = new Array<Segment2D>(MAX_TRACE_SEGMENTS);
-    for (let i = 0; i < MAX_TRACE_SEGMENTS; i++) segs[i] = rawSegs[ranked[i].idx];
-  }
-
-  // 1. Split every segment at all intersections using a uniform spatial hash grid (near O(N) instead of O(N²))
-  const n = segs.length;
-  const splitParams: number[][] = Array.from({ length: n }, () => [0, 1]);
-  const sMinX = new Float64Array(n);
-  const sMinY = new Float64Array(n);
-  const sMaxX = new Float64Array(n);
-  const sMaxY = new Float64Array(n);
-  let gMinX = Infinity;
-  let gMinY = Infinity;
-  let gMaxX = -Infinity;
-  let gMaxY = -Infinity;
-  let lenSum = 0;
-  for (let i = 0; i < n; i++) {
-    const s = segs[i];
-    const x1 = s.p1.x;
-    const y1 = s.p1.y;
-    const x2 = s.p2.x;
-    const y2 = s.p2.y;
-    const lx = x1 < x2 ? x1 : x2;
-    const hx = x1 > x2 ? x1 : x2;
-    const ly = y1 < y2 ? y1 : y2;
-    const hy = y1 > y2 ? y1 : y2;
-    sMinX[i] = lx;
-    sMaxX[i] = hx;
-    sMinY[i] = ly;
-    sMaxY[i] = hy;
-    if (lx < gMinX) gMinX = lx;
-    if (hx > gMaxX) gMaxX = hx;
-    if (ly < gMinY) gMinY = ly;
-    if (hy > gMaxY) gMaxY = hy;
-    lenSum += Math.hypot(x2 - x1, y2 - y1);
-  }
-  const avgLen = lenSum / n;
-  const span = Math.max(gMaxX - gMinX, gMaxY - gMinY);
-  const cellSize = Math.max(tol * 20, avgLen * 1.5, span / 64, 1e-3);
-  const invCell = 1 / cellSize;
-  const pad = Math.max(tol * 2, 1e-4);
-
-  const grid = new Map<string, number[]>();
-  const segCells: string[][] = new Array(n);
-  const oversizedSegs: number[] = [];
-  const MAX_CELLS_PER_SEG = 256;
-
-  for (let i = 0; i < n; i++) {
-    const cx0 = Math.floor((sMinX[i] - pad) * invCell);
-    const cx1 = Math.floor((sMaxX[i] + pad) * invCell);
-    const cy0 = Math.floor((sMinY[i] - pad) * invCell);
-    const cy1 = Math.floor((sMaxY[i] + pad) * invCell);
-    const cellCount = (cx1 - cx0 + 1) * (cy1 - cy0 + 1);
-    if (cellCount > MAX_CELLS_PER_SEG) {
-      oversizedSegs.push(i);
-      segCells[i] = [];
-      continue;
-    }
-    const keys: string[] = [];
-    for (let cx = cx0; cx <= cx1; cx++) {
-      for (let cy = cy0; cy <= cy1; cy++) {
-        const key = `${cx},${cy}`;
-        keys.push(key);
-        let bucket = grid.get(key);
-        if (!bucket) {
-          bucket = [];
-          grid.set(key, bucket);
-        }
-        bucket.push(i);
-      }
-    }
-    segCells[i] = keys;
-  }
-
-  const testPair = (i: number, j: number) => {
-    if (
-      sMaxX[i] + pad < sMinX[j] ||
-      sMaxX[j] + pad < sMinX[i] ||
-      sMaxY[i] + pad < sMinY[j] ||
-      sMaxY[j] + pad < sMinY[i]
-    ) {
-      return;
-    }
-    const hit = intersectSegments(segs[i].p1, segs[i].p2, segs[j].p1, segs[j].p2, 1e-4);
-    if (hit) {
-      if (hit.t1 > 1e-4 && hit.t1 < 1 - 1e-4) splitParams[i].push(hit.t1);
-      if (hit.t2 > 1e-4 && hit.t2 < 1 - 1e-4) splitParams[j].push(hit.t2);
-    }
-  };
-
-  const seenStamp = new Int32Array(n).fill(-1);
-  for (let i = 0; i < n; i++) {
-    const keys = segCells[i];
-    for (let ki = 0; ki < keys.length; ki++) {
-      const bucket = grid.get(keys[ki]);
-      if (!bucket) continue;
-      for (let bi = 0; bi < bucket.length; bi++) {
-        const j = bucket[bi];
-        if (j <= i || seenStamp[j] === i) continue;
-        seenStamp[j] = i;
-        testPair(i, j);
-      }
-    }
-  }
-  for (let oi = 0; oi < oversizedSegs.length; oi++) {
-    const i = oversizedSegs[oi];
-    for (let j = 0; j < n; j++) {
-      if (j === i) continue;
-      if (segCells[j].length === 0 && j < i) continue; // avoid double-testing oversized-oversized pairs
-      testPair(i, j);
-    }
-  }
-
-  // 2. Build welded vertex table using a spatial hash grid (O(1) amortized) and undirected edge list
-  const vertices: Point2D[] = [];
-  const weldTol = tol * 2;
-  const weldCell = Math.max(weldTol * 2, 1e-6);
-  const invWeldCell = 1 / weldCell;
-  const vertGrid = new Map<string, number[]>();
-
-  const getVertIdx = (p: Point2D): number => {
-    const cx = Math.floor(p.x * invWeldCell);
-    const cy = Math.floor(p.y * invWeldCell);
-    for (let dx = -1; dx <= 1; dx++) {
-      for (let dy = -1; dy <= 1; dy++) {
-        const bucket = vertGrid.get(`${cx + dx},${cy + dy}`);
-        if (!bucket) continue;
-        for (let bi = 0; bi < bucket.length; bi++) {
-          const idx = bucket[bi];
-          if (eqPt(vertices[idx], p, weldTol)) return idx;
-        }
-      }
-    }
-    const idx = vertices.length;
-    vertices.push({ x: p.x, y: p.y });
-    const homeKey = `${cx},${cy}`;
-    let home = vertGrid.get(homeKey);
-    if (!home) {
-      home = [];
-      vertGrid.set(homeKey, home);
-    }
-    home.push(idx);
-    return idx;
-  };
-
-  const edgeSet = new Set<string>();
-  const edges: Array<[number, number]> = [];
-  for (let i = 0; i < n; i++) {
-    const s = segs[i];
-    const ts = splitParams[i].sort((a, b) => a - b);
-    for (let k = 0; k < ts.length - 1; k++) {
-      if (ts[k + 1] - ts[k] < 1e-5) continue;
-      const p1 = { x: s.p1.x + (s.p2.x - s.p1.x) * ts[k], y: s.p1.y + (s.p2.y - s.p1.y) * ts[k] };
-      const p2 = { x: s.p1.x + (s.p2.x - s.p1.x) * ts[k + 1], y: s.p1.y + (s.p2.y - s.p1.y) * ts[k + 1] };
-      const u = getVertIdx(p1);
-      const v = getVertIdx(p2);
-      if (u === v) continue;
-      const key = u < v ? `${u}:${v}` : `${v}:${u}`;
-      if (!edgeSet.has(key)) {
-        edgeSet.add(key);
-        edges.push([u, v]);
-      }
-    }
-  }
-
-  // 3. Prune dangling degree-1 vertices in O(V + E) time via queue peeling
-  const numVerts = vertices.length;
-  const deg = new Int32Array(numVerts);
-  const vertEdges: number[][] = Array.from({ length: numVerts }, () => []);
-  const edgeAlive = new Uint8Array(edges.length).fill(1);
-  for (let ei = 0; ei < edges.length; ei++) {
-    const [u, v] = edges[ei];
-    deg[u]++;
-    deg[v]++;
-    vertEdges[u].push(ei);
-    vertEdges[v].push(ei);
-  }
-  const pruneQueue: number[] = [];
-  for (let vi = 0; vi < numVerts; vi++) {
-    if (deg[vi] === 1) pruneQueue.push(vi);
-  }
-  let qHead = 0;
-  while (qHead < pruneQueue.length) {
-    const u = pruneQueue[qHead++];
-    if (deg[u] !== 1) continue;
-    const incident = vertEdges[u];
-    for (let k = 0; k < incident.length; k++) {
-      const ei = incident[k];
-      if (!edgeAlive[ei]) continue;
-      edgeAlive[ei] = 0;
-      const [a, b] = edges[ei];
-      const other = a === u ? b : a;
-      deg[u]--;
-      deg[other]--;
-      if (deg[other] === 1) pruneQueue.push(other);
-    }
-  }
-  const activeEdges: Array<[number, number]> = [];
-  for (let ei = 0; ei < edges.length; ei++) {
-    if (edgeAlive[ei]) activeEdges.push(edges[ei]);
-  }
-  if (activeEdges.length < 3) return null;
-
-  // 4. Build directed half-edges & angularly sorted adjacency lists
-  interface HalfEdge {
-    id: number;
-    from: number;
-    to: number;
-    angle: number;
-    twin: number;
-    visited: boolean;
-  }
-
-  const halfEdges: HalfEdge[] = [];
-  const adj: number[][] = Array.from({ length: vertices.length }, () => []);
-
-  for (const [u, v] of activeEdges) {
-    const id1 = halfEdges.length;
-    const id2 = id1 + 1;
-    halfEdges.push({
-      id: id1,
-      from: u,
-      to: v,
-      angle: angleBetweenPoints(vertices[u], vertices[v]),
-      twin: id2,
-      visited: false,
-    });
-    halfEdges.push({
-      id: id2,
-      from: v,
-      to: u,
-      angle: angleBetweenPoints(vertices[v], vertices[u]),
-      twin: id1,
-      visited: false,
-    });
-    adj[u].push(id1);
-    adj[v].push(id2);
-  }
-
-  for (const list of adj) {
-    list.sort((a, b) => halfEdges[a].angle - halfEdges[b].angle);
-  }
-
-  // Next half-edge turning LEFT-most (yields minimal CCW bounded faces!)
-  const nextHalfEdge = (he: HalfEdge): number => {
-    const list = adj[he.to];
-    const idx = list.indexOf(he.twin);
-    // Step clockwise one slot from twin = sharpest CCW left turn!
-    return list[(idx - 1 + list.length) % list.length];
-  };
-
-  let bestFace: Point2D[] | null = null;
-  let bestArea = Infinity;
-
-  for (const startHe of halfEdges) {
-    if (startHe.visited) continue;
-    const facePts: Point2D[] = [];
-    let cur: HalfEdge = startHe;
-    let guard = 0;
-    let closedOk = false;
-
-    while (guard++ < halfEdges.length + 2) {
-      if (cur.visited) break;
-      cur.visited = true;
-      facePts.push(vertices[cur.from]);
-      const nxtId = nextHalfEdge(cur);
-      if (nxtId === startHe.id) {
-        closedOk = true;
-        break;
-      }
-      cur = halfEdges[nxtId];
-    }
-
-    if (!closedOk || facePts.length < 3) continue;
-    // Bounded CCW faces have positive signed area; unbounded outer face has negative signed area
-    const signedA = polygonSignedArea(facePts);
-    if (signedA <= 1e-4) continue;
-    if (pointInPolygon(seedPoint, facePts)) {
-      const a = Math.abs(signedA);
-      if (a < bestArea) {
-        bestArea = a;
-        bestFace = facePts;
-      }
-    }
-  }
-
-  return bestFace;
+  const verts = traceEnclosedPolyline(primitives, seedPoint, tol);
+  return verts ? sampleBulgeLoopForFill(verts) : null;
 }
 
 /** Helper to check if two line segments are collinear and overlapping (for OVERKILL) */

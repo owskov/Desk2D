@@ -114,7 +114,7 @@ describe('app history lines in the UI language (oversaet-rest-app-01)', () => {
     'PURGE: Found 1 unused layer(s) and 1 unused block(s) — review in panel.',
     'PURGE: No unused layers or block definitions found.',
     'PURGE is not available inside Block Editor (BEDIT). Save or close the block first.',
-    'TRACE mode active: exit Trace before running PURGE on the base drawing.',
+    'TRACE mode active: click Exit Trace in the blue bar, then run PURGE on the base drawing.',
   ];
   it('translates the share, import, Quick Measure, Smart Dimension and Purge lines (F5, F6, F8)', () => {
     expect(translatedEverywhere(UT_LINES)).toEqual([]);
@@ -257,6 +257,21 @@ describe('Smart Dimension notes, imports and the download check (UT r1)', () => 
     expect(mixed).not.toMatch(/need review|Inspect the preview/);
   });
 
+  it('translates the SVG import summary with its counts and the decimal mark (svg-import-kurver-01)', () => {
+    const lines = [
+      'SVG imported: 3 objects, 44.98 × 25.93 mm.',
+      'Not imported: Fills (outline kept): 1, Images: 2, Links to other files (not loaded): 3.',
+      'Texts as single-line text (font not kept): 4.',
+    ];
+    expect(translatedEverywhere(lines)).toEqual([]);
+    expect(commandHistoryLine(lines[0], 'da')).toBe('SVG importeret: 3 objekter, 44,98 × 25,93 mm.');
+    const de = commandHistoryLine(lines[1], 'de');
+    expect(de).toMatch(/: 1, .*: 2, .*: 3\.$/);
+    expect(de).not.toMatch(/Fills|Images|Links/);
+    expect(commandHistoryLine('Not imported: Something else: 1.', 'de')).toBe('Not imported: Something else: 1.');
+    expect(commandHistoryLine(lines[0], 'en')).toBe(lines[0]);
+  });
+
   it('translates the import summaries with their counts', () => {
     const pdf = commandHistoryLine('PDFIMPORT: Imported "plan.pdf" (1 page(s), 40 vectors, 3 texts).', 'de');
     expect(pdf).toContain('"plan.pdf"');
@@ -264,6 +279,17 @@ describe('Smart Dimension notes, imports and the download check (UT r1)', () => 
     const ai = commandHistoryLine('AIIMPORT: Imported "logo.ai" [Legacy PostScript .ai] (2 artboard(s), 40 vectors (2 circles, 1 arc), 1 texts — 2 layer(s): Cut, Engrave).', 'pl');
     expect(ai).toContain('Cut, Engrave');
     expect(ai).not.toMatch(/artboard|circles|layer\(s\)/);
+    // pdf-import-bogstaver-01: how many pieces the import joined into how many texts, in every language.
+    for (const lang of OTHER_LANGS) {
+      for (const [line, texts] of [['PDFIMPORT: Joined 248 text pieces into 47 texts.', '47'], ['PDFIMPORT: Joined 3 text pieces into 1 text.', '1']] as const) {
+        const shown = commandHistoryLine(line, lang);
+        expect(shown, `${lang}: ${line}`).not.toBe(line);
+        expect(shown, lang).toContain(line.includes('248') ? '248' : '3');
+        expect(shown, lang).toContain(texts);
+        expect(shown, lang).not.toMatch(/Joined|pieces/);
+      }
+    }
+    expect(commandHistoryLine('PDFIMPORT: Joined 248 text pieces into 47 texts.', 'da')).toBe('PDFIMPORT: Samlede 248 tekststykker til 47 tekster.');
     expect(commandHistoryLine('BLOCK "Door" defined (12 entities).', 'de')).toContain('"Door"');
     expect(commandHistoryLine('BLOCK "Door" defined (12 entities).', 'de')).not.toContain('defined');
   });
@@ -318,7 +344,7 @@ describe('UT r2 findings in this card (oversaet-rest-app-01)', () => {
   it('writes the Batch export DXF notes in the UI language (bug 7)', () => {
     const notice = 'Plan.dxf: leaders exported as polyline + solid arrowhead + text; tables exported as grid lines + text';
     expect(batchNotice(notice, 'en')).toBe(notice);
-    expect(batchNotice(notice, 'da')).toBe('Plan.dxf: ledere gemt som polylinje + udfyldt pilespids + tekst; tabeller gemt som gitterlinjer + tekst');
+    expect(batchNotice(notice, 'da')).toBe('Plan.dxf: henvisningslinjer gemt som polylinje + udfyldt pilespids + tekst; tabeller gemt som gitterlinjer + tekst');
     for (const lang of OTHER_LANGS) {
       expect(batchNotice(notice, lang), lang).toMatch(/^Plan\.dxf: /);
       expect(batchNotice(notice, lang), lang).not.toMatch(/leaders exported|grid lines/);
@@ -353,7 +379,7 @@ describe('save notices in the UI language (saveNotice.ts, drawingDwg.ts)', () =>
   });
 
   it('shows the DWG writer notes in every language, keeping type names and counts', () => {
-    const notes = ['Parametric data omitted', 'Custom properties omitted', 'Drawing metadata omitted',
+    const notes = ['Parametric data omitted', 'Custom properties omitted', 'Drawing metadata omitted', 'Multi-line attribute values saved on one line',
       'Omitted 1 hidden object (hidden-only block definitions removed)', 'Omitted 3 hidden objects (hidden-only block definitions removed)',
       'Objects omitted (MESH, 3DSOLID)', 'Converted to plain geometry (ARCTEXT, TABLE)', 'TrueColor mapped to indexed colors',
       'The grips and other Desk2D block data of "Door", "Tag", "Logo" and 2 more were too large to store and are not in the file (geometry and fields are).',
@@ -361,11 +387,42 @@ describe('save notices in the UI language (saveNotice.ts, drawingDwg.ts)', () =>
     for (const lang of OTHER_LANGS) {
       for (const note of notes) expect(saveDetail(note, lang), `${lang}: ${note}`).not.toBe(note);
       expect(saveDetail('Objects omitted (MESH, 3DSOLID)', lang), lang).toContain('MESH, 3DSOLID');
-      expect(saveDetail(notes[8], lang), lang).toContain('"Door", "Tag", "Logo"');
+      expect(saveDetail(notes[9], lang), lang).toContain('"Door", "Tag", "Logo"');
     }
     expect(saveDetail('Parametric data omitted', 'de')).toBe('Parametrische Daten weggelassen');
     expect(saveDetail('Parametric data omitted', 'da')).toBe('Parametriske data er udeladt');
     expect(saveDetail('Objects omitted (MESH)', 'da')).toBe('Udeladte objekter (MESH)');
     expect(saveDetail('Parametric data omitted', 'en')).toBe('Parametric data omitted');
+  });
+});
+
+describe('paste and attach between drawings with other units (kopi-enheder-01)', () => {
+  const LINES = [
+    'PASTE: Scaled 1/25.4: millimeters to inches.',
+    'PASTE: Scaled 25.4: inches to millimeters.',
+    'PASTE: Scaled 1000: meters to millimeters.',
+    'PASTE: Scaled 12: feet to inches.',
+    'PASTE: Scaled 0.3048: feet to meters.',
+    'PASTE: Scaled 1/10: millimeters to centimeters.',
+    'XATTACH: Scaled 1/25.4: millimeters to inches.',
+    'PASTE: Not scaled: the copied drawing does not declare its units.',
+    'PASTE: Not scaled: this drawing does not declare its units.',
+    'XATTACH: Not scaled: the attached drawing does not declare its units.',
+    'XATTACH: Not scaled: this drawing does not declare its units.',
+  ];
+  it('shows the conversion and the no-units note in every UI language, keeping the command and the numbers', () => {
+    expect(translatedEverywhere(LINES)).toEqual([]);
+    for (const lang of OTHER_LANGS) {
+      const shown = commandHistoryLine('PASTE: Scaled 1/25.4: millimeters to inches.', lang);
+      expect(shown, lang).toMatch(/^PASTE/);
+      expect(shown, lang).toMatch(/1\/25[.,]4/);
+      expect(shown, lang).not.toMatch(/millimeters|inches/);
+    }
+    expect(commandHistoryLine('PASTE: Scaled 1/25.4: millimeters to inches.', 'da')).toBe('PASTE: Skaleret 1/25,4: millimeter til tommer.');
+    expect(commandHistoryLine('PASTE: Scaled 0.3048: feet to meters.', 'de')).toBe('PASTE: Skaliert 0,3048: Fuß in Meter.');
+    expect(commandHistoryLine('PASTE: Scaled 1/25.4: millimeters to inches.', 'zh')).toBe('PASTE：已缩放 1/25.4：毫米 转为 英寸。');
+    expect(commandHistoryLine('PASTE: Not scaled: the copied drawing does not declare its units.', 'da'))
+      .toBe('PASTE: Ikke skaleret: den kopierede tegning angiver ingen enhed.');
+    expect(commandHistoryLine('PASTE: Scaled 1/25.4: millimeters to inches.', 'en')).toBe('PASTE: Scaled 1/25.4: millimeters to inches.');
   });
 });

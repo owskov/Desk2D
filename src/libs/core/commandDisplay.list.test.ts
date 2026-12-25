@@ -41,7 +41,7 @@ describe('Danish LIST report and file messages in the command history', () => {
 
   it('translates the Dim Styles results and keeps the style name', () => {
     expect(danishHistoryLine('DIMSTYLE: Saved & activated "ISO-25".')).toBe('DIMSTYLE: Gemte og aktiverede "ISO-25".');
-    expect(danishHistoryLine('DIMSTYLE: Applied "ISO 25 \"A\"" to 3 existing dimension(s).')).toBe('DIMSTYLE: Brugte "ISO 25 \"A\"" på 3 eksisterende mål.');
+    expect(danishHistoryLine('DIMSTYLE: Applied "ISO 25 \"A\"" to 3 existing dimension(s).')).toBe('DIMSTYLE: Anvendte "ISO 25 \"A\"" på 3 eksisterende mål.');
     expect(danishHistoryLine('DIMSTYLE: Active dimension style set to "MECH".')).toBe('DIMSTYLE: Aktuel målstil er nu "MECH".');
   });
 
@@ -55,7 +55,7 @@ describe('Danish LIST report and file messages in the command history', () => {
     expect(danishHistoryLine('EXPORTALLPDF: Exported 2 sheet(s) to "s.pdf" (99 bytes).'))
       .toBe('EXPORTALLPDF: Eksporterede 2 ark til "s.pdf" (99 byte).');
     expect(danishHistoryLine('Batch export notice: leaders exported as polyline + solid arrowhead + text.dxf: leaders exported as polyline + solid arrowhead + text; tables exported as grid lines + text.'))
-      .toBe('Batch-eksport, bemærk: leaders exported as polyline + solid arrowhead + text.dxf: ledere gemt som polylinje + udfyldt pilespids + tekst; tabeller gemt som gitterlinjer + tekst.');
+      .toBe('Batch-eksport, bemærk: leaders exported as polyline + solid arrowhead + text.dxf: henvisningslinjer gemt som polylinje + udfyldt pilespids + tekst; tabeller gemt som gitterlinjer + tekst.');
     expect(commandHistoryLine('Save cancelled ("bracket.dxf").', 'en')).toBe('Save cancelled ("bracket.dxf").');
   });
 

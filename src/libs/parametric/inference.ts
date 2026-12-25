@@ -2833,20 +2833,39 @@ export function measureConstraintDefaultValue(
   return dist(p, q);
 }
 
-/** The rays of a joined corner start at the shared endpoint, regardless of drawing direction. */
-export function measureJoinedLineAngle(entities: readonly CadEntity[]): {
+/**
+ * The ends of the straight edge an angle rule measures: a line, or (only when the clicked segment is known) the
+ * straight polyline segment starting at vertex `index`.
+ */
+function angleEdgeEnds(e: CadEntity | undefined, index: number | undefined): [Point2D, Point2D] | undefined {
+  if (e?.type === 'line') return [e.p1, e.p2];
+  if (e?.type !== 'polyline' || index === undefined) return undefined;
+  const n = e.vertices.length;
+  const p = e.vertices[index];
+  const q = e.vertices[(index + 1) % n];
+  if (!p || !q || (!e.closed && index >= n - 1) || Math.abs(p.bulge ?? 0) > 1e-7) return undefined;
+  return [p, q];
+}
+
+/**
+ * The rays of a joined corner start at the shared endpoint, regardless of drawing direction. Two lines, or (with
+ * `pointIndices`, the clicked segments) a line and a polyline edge or two edges of one polyline that meet.
+ */
+export function measureJoinedLineAngle(entities: readonly CadEntity[], pointIndices?: readonly number[]): {
   value: number;
   reference: NonNullable<ParametricConstraint['angleReference']>;
 } | undefined {
   const [a, b] = entities;
-  if (a?.type !== 'line' || b?.type !== 'line') return undefined;
-  const endsA = [a.p1, a.p2];
-  const endsB = [b.p1, b.p2];
-  const tolerance = 1e-6 * Math.max(1, dist(a.p1, a.p2), dist(b.p1, b.p2));
+  const edgeA = angleEdgeEnds(a, pointIndices?.[0]);
+  const edgeB = angleEdgeEnds(b, pointIndices?.[1]);
+  if (!edgeA || !edgeB || (a.id === b.id && pointIndices?.[0] === pointIndices?.[1])) return undefined;
+  const endsA = edgeA;
+  const endsB = edgeB;
+  const tolerance = 1e-6 * Math.max(1, dist(endsA[0], endsA[1]), dist(endsB[0], endsB[1]));
   const cornerA = endsA.findIndex((p) => endsB.some((q) => dist(p, q) <= tolerance));
   if (cornerA < 0) return undefined;
   const cornerB = endsB.findIndex((q) => dist(endsA[cornerA], q) <= tolerance);
-  const signed = measureConstraintDefaultValue('angle', entities);
+  const signed = measureConstraintDefaultValue('angle', entities, a.type === 'line' && b.type === 'line' ? undefined : pointIndices);
   if (signed === null) return undefined;
   const offset = cornerA === cornerB ? 0 : 180;
   const included = normalizeAngleSigned((signed - offset) * DEG2RAD) * RAD2DEG;
@@ -2859,7 +2878,7 @@ export function measureDimensionInputValue(
   entities: readonly CadEntity[],
   pointIndices?: readonly number[],
 ): number | null {
-  return (kind === 'angle' ? measureJoinedLineAngle(entities)?.value : undefined) ??
+  return (kind === 'angle' ? measureJoinedLineAngle(entities, pointIndices)?.value : undefined) ??
     measureConstraintDefaultValue(kind, entities, pointIndices);
 }
 
@@ -2867,9 +2886,10 @@ export function joinedAngleReference(
   kind: ParametricConstraint['kind'],
   entities: readonly CadEntity[],
   value: number | undefined,
+  pointIndices?: readonly number[],
 ): ParametricConstraint['angleReference'] {
   return kind === 'angle' && value !== undefined && value >= 0 && value <= 180
-    ? measureJoinedLineAngle(entities)?.reference
+    ? measureJoinedLineAngle(entities, pointIndices)?.reference
     : undefined;
 }
 

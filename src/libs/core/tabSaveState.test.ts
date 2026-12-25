@@ -14,6 +14,12 @@ describe('Drawing saves and closing', () => {
     expect(canCloseSavedTabs([saved, a], [b], true)).toBe(false);
   });
 
+  it('makes a new drawing a file once its save has settled (faner-samme-navn)', () => {
+    const fresh = { ...b, newDrawing: true };
+    expect(applyDrawingSave(fresh, { ...receipt, snapshot: fresh }).newDrawing).toBeUndefined();
+    expect(applyDrawingSave(fresh, { ...receipt, snapshot: fresh, confirmed: false }).newDrawing).toBe(true);
+  });
+
   it('keeps recovery for unconfirmed downloads, lossy files and pending block edits', () => {
     for (const change of [{ confirmed: false }, { lossless: false }]) {
       const after = applyDrawingSave(b, { ...receipt, ...change });

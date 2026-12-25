@@ -87,7 +87,9 @@ try {
     await page.getByTestId('settings-preview-features-toggle').setChecked(enabled);
     await page.getByRole('button', { name: 'Save Settings' }).click();
   };
-  await page.goto(server.baseUrl);
+  // The first load of the full app on a cold CI runner can take longer than the 5 s step limit (CI 51652296340,
+  // windows, attempt 1); every later step keeps that limit.
+  await page.goto(server.baseUrl, { timeout: 30_000 });
   await waitForDesk2dReady(page, { requireTestHooks: false });
   assert.equal(await page.getByTestId('ribbon-ai').count(), 0);
   await page.getByTestId('ribbon-file-menu').click();
@@ -121,6 +123,7 @@ try {
     if (language === 'da') {
       await page.getByTestId('lang-toggle-btn').click();
       await page.getByTestId('lang-opt-da').click();
+      await page.waitForFunction(() => document.documentElement.lang === 'da', null, { timeout: 10000 });
     }
     await ui('chat').getByText(language === 'da' ? /Installér eller skift/ : /Install or switch/).waitFor();
     assert.ok(await ui('chat').evaluate(el => {
@@ -618,6 +621,7 @@ try {
   await commandBar.press('Escape');
   await page.getByTestId('lang-toggle-btn').click();
   await page.getByTestId('lang-opt-da').click();
+  await page.waitForFunction(() => document.documentElement.lang === 'da', null, { timeout: 10000 });
   await commandBar.pressSequentially('CIR');
   await commandBar.press('ArrowUp');
   assert.equal(await picked.innerText(), await suggestions.locator('.cli-auto-name').last().innerText());

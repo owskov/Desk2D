@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CadDocument, createBlankDocument, createId, makeBaseProps, type CadEntity } from '@core/index';
 import { closeOutlineGaps, findOpenOutlines } from './openOutlineGaps';
+import { expectGrowth } from '../../test-support/growth';
 
 const addLine = (doc: CadDocument, x1: number, y1: number, x2: number, y2: number, layer = '0'): string => {
   const id = createId();
@@ -351,27 +352,40 @@ describe('findOpenOutlines (nearly closed outlines: detected and offered, never 
   });
 
   it('finds every gapped outline on one large piece of connected lines, without re-tracing it per outline (Opus R2)', () => {
-    // A 30 × 30 grid of LINEs with 30 small U plates drawn on its top edge, each 0.3 mm short of the grid corner
-    const doc = createBlankDocument('Grid', 'mm');
-    const n = 30;
-    for (let i = 0; i <= n; i++) {
-      for (let j = 0; j < n; j++) {
-        addLine(doc, j * 10, i * 10, (j + 1) * 10, i * 10);
-        addLine(doc, i * 10, j * 10, i * 10, (j + 1) * 10);
+    // A grid of LINEs with `plates` small U plates drawn on its top edge, each 0.3 mm short of the grid corner
+    const gridWithPlates = (n: number, plates: number) => {
+      const doc = createBlankDocument('Grid', 'mm');
+      for (let i = 0; i <= n; i++) {
+        for (let j = 0; j < n; j++) {
+          addLine(doc, j * 10, i * 10, (j + 1) * 10, i * 10);
+          addLine(doc, i * 10, j * 10, i * 10, (j + 1) * 10);
+        }
       }
-    }
-    for (let k = 0; k < n; k++) {
-      addLine(doc, k * 10, 300, k * 10, 305);
-      addLine(doc, k * 10, 305, k * 10 + 10, 305);
-      addLine(doc, k * 10 + 10, 305, k * 10 + 10, 300.3);
-    }
-    const t0 = performance.now();
-    const outlines = detect(doc);
-    const ms = performance.now() - t0;
-    expect(outlines).toHaveLength(n);
-    expect(outlines.every((o) => o.gaps.length === 1 && Math.abs(o.gaps[0].length - 0.3) < 1e-9)).toBe(true);
-    // Took about 2.5 s when every outline cost a round of traces over the whole piece; now about 0.2 s
-    expect(ms).toBeLessThan(1500);
+      const top = n * 10;
+      for (let k = 0; k < plates; k++) {
+        addLine(doc, k * 10, top, k * 10, top + 5);
+        addLine(doc, k * 10, top + 5, k * 10 + 10, top + 5);
+        addLine(doc, k * 10 + 10, top + 5, k * 10 + 10, top + 0.3);
+      }
+      return doc;
+    };
+    const expectAllFound = (outlines: ReturnType<typeof detect>, plates: number) => {
+      expect(outlines).toHaveLength(plates);
+      expect(outlines.every((o) => o.gaps.length === 1 && Math.abs(o.gaps[0].length - 0.3) < 1e-9)).toBe(true);
+    };
+    // The original 30 x 30 grid with 30 plates still finds all 30.
+    expectAllFound(detect(gridWithPlates(30, 30)), 30);
+    // One round traces the whole piece once, whatever the number of outlines, so 4x the plates costs only about 2-3
+    // (measured 2.4-2.8). Re-tracing the piece once per outline (one outline per round, as before R2: about 2.5 s at 30
+    // plates) costs one trace per plate, about 8-11 here (real mutant). The limit 4^1.25 (about 5.7) lies between.
+    expectGrowth({
+      label: 'Opus R2 gapped outlines on one 16 x 16 grid',
+      sizes: [4, 16],
+      prepare: (plates) => gridWithPlates(16, plates),
+      measure: (doc) => detect(doc),
+      check: expectAllFound,
+      maxRatio: 4 ** 1.25,
+    });
   });
 
   it.each([false, true])('offers the gap next to an arc whether it is drawn clockwise or not (clockwise: %s, Sol R5)', (clockwise) => {

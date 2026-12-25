@@ -77,8 +77,9 @@ const HELPERS = /\b(historyLine|historyLineCount|historyPart|historyCount)\s*\($
 // udvikling-opstart-01: texts with a translator of their own, which reads the English line back (ROOMTAG sentences,
 // roomTagMessages) or writes it in the UI language already (the batch studio's save texts, the nest export lines of
 // nest-eksport-rest-01). Their arguments are keys
-// of that translator, not lines; OWN_LINES below checks that the lines they make are translated.
-const OWN_HELPERS = /\b(roomTagLine|roomTagSentence|saveClosedText|nestSheetsExportedLog)\s*\($/;
+// of that translator, not lines; OWN_LINES below checks that the lines they make are translated (nothingToPrintLine of
+// pdf-lag-uden-udskrift-01: plotExtents.test.ts).
+const OWN_HELPERS = /\b(roomTagLine|roomTagSentence|saveClosedText|nestSheetsExportedLog|nothingToPrintLine)\s*\($/;
 /**
  * Lines written as before #331 because a translator of their own shows them in the UI language: LASERCLEAN
  * (laserCleanText), ROOMTAG (roomTagMessages), the Box Maker placement steps (commandDisplay templates) and the batch

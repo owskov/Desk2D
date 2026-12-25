@@ -6,15 +6,20 @@ import {
   CadEntity,
   DwgCompareResult,
   compareDrawings,
+  compareResultCounts,
   entityBBox,
+  friendlyEntityTypeName,
   importCompareEntitiesSafe,
   localeCsvSeparator,
+  type ChangeBox,
+  type DwgCompareChangeKind,
 } from '@core/index';
+import type { CompareFileFacts, CompareOrderBasis } from '@core/compareOrder';
 import { CompareFilterKind, compareResultToCsv, filterCompareResult } from '@export/index';
 import { computeTiledViewportRects } from '@renderer/index';
 import { fitWindowAroundPanels, type ScreenRect } from '../libs/ui/fitAroundPanels';
 import { useUiI18n } from './UiLanguageContext';
-import { trBi } from '@core/i18n';
+import { trBi, trFmt, type AppLanguage } from '@core/i18n';
 import { compareCopyLabel } from '@export/compareCopyText';
 
 /** A finished DWG Compare run, kept on the tab so the result panel survives closing the Compare dialog. */
@@ -32,26 +37,67 @@ export interface CompareSession {
   matchDxfSaveMove?: boolean;
   /** Identifies one compare run (the panel zooms to the changes once per run, not on every tab switch). */
   runId?: number;
+  /** The date shown beside each drawing (saved in the file, the file's date or when it was opened). */
+  currentDate?: CompareSideDate;
+  comparedDate?: CompareSideDate;
+  /** What set the older/newer order: a suggestion's basis, or 'chosen' by the user. */
+  orderBasis?: CompareOrderBasis | 'chosen';
+  /** The change picked in the list ("A:id" / "B:id"): marked on the canvas. */
+  focusKey?: string;
 }
 
 export function compareSessionOverlay(session: CompareSession | null | undefined): DwgCompareResult | null {
   if (!session) return null;
   const shown = filterCompareResult(session.raw, session.filter);
-  return session.currentIsNewer ? { ...shown, currentIsNewer: true } : shown;
+  return {
+    ...shown,
+    ...(session.currentIsNewer ? { currentIsNewer: true } : {}),
+    ...(session.focusKey ? { focusKey: session.focusKey } : {}),
+  };
 }
 
-/**
- * Guess whether `current` is the newer revision from the two names ("Plan_rev_B" vs "Plan_rev_A",
- * "v3" vs "v2", dates): natural sort order, later = newer. Returns false when the names give no hint.
- */
-export function guessCurrentIsNewer(currentName: string, otherName: string): boolean {
-  // Words beat sorting: "Plan_old" is older than "Plan", "Plan_final" newer than "Plan_draft".
-  const word = (n: string, words: string) => new RegExp(`(^|[^a-zæøå])(${words})([^a-zæøå]|$)`, 'i').test(n);
-  const rank = (n: string) => (word(n, 'old|older|gammel|previous|forrige|draft|udkast|superseded') ? -1 : word(n, 'new|newer|ny|final|latest|updated|revised') ? 1 : 0);
-  const rc = rank(currentName), ro = rank(otherName);
-  if (rc !== ro) return rc > ro;
-  return currentName.localeCompare(otherName, undefined, { numeric: true, sensitivity: 'base' }) > 0;
+/** The date shown for one side: the date saved in the file, else the file's date on disk, else when it was opened. */
+export interface CompareSideDate { ms: number; kind: 'saved' | 'file-date' | 'opened' }
+export function compareSideDate(facts: CompareFileFacts): CompareSideDate | undefined {
+  if (facts.savedAtMs !== undefined) return { ms: facts.savedAtMs, kind: 'saved' };
+  if (facts.fileModifiedMs !== undefined) return { ms: facts.fileModifiedMs, kind: 'file-date' };
+  if (facts.openedAtMs !== undefined) return { ms: facts.openedAtMs, kind: 'opened' };
+  return undefined;
 }
+
+type Tr = (text: string) => string;
+export function formatCompareSideDate(date: CompareSideDate | undefined, tr: Tr, lang: AppLanguage): string {
+  if (!date) return tr("no date");
+  let when: string;
+  try {
+    when = new Date(date.ms).toLocaleString(tr("en-US"), { dateStyle: 'medium', timeStyle: 'short' });
+  } catch {
+    when = new Date(date.ms).toISOString().slice(0, 16).replace('T', ' ');
+  }
+  const text = date.kind === 'saved' ? 'saved {v0}' : date.kind === 'file-date' ? 'file date {v0}' : 'opened {v0}';
+  return trFmt(text, { v0: when }, lang);
+}
+
+/** One line on why the order is what it is. */
+export function orderBasisText(
+  s: { chosen?: boolean; basis?: CompareOrderBasis; currentIsNewer?: boolean | null; current?: string; other?: string },
+  tr: Tr,
+): string {
+  if (s.chosen) return tr("Order chosen by you.");
+  const codes = s.current && s.other ? (s.currentIsNewer ? `${s.other} → ${s.current}` : `${s.current} → ${s.other}`) : '';
+  switch (s.basis) {
+    case 'revision': return `${tr("Suggested from the revision in the drawings")}${codes ? ` (${codes})` : ''}.`;
+    case 'file-name': return codes ? `${tr("Suggested from the revision in the file names")} (${codes}).` : tr("Suggested from the file names (old, new, final …).");
+    case 'saved': return tr("Suggested from the date saved in the files.");
+    case 'file-date': return tr("Suggested from the dates of the files.");
+    case 'opened': return tr("Suggested from the order they were opened in: the one opened last is newer.");
+    default: return '';
+  }
+}
+
+/** One change in the list: where it is ("A:id" / "B:id" boxes), what to select in this drawing, and its text. */
+interface ChangeRow { key: string; boxKeys: string[]; selectId?: string; text: string }
+const LIST_LIMIT = 200;
 
 const zoomedRuns = new Set<number>();
 
@@ -70,6 +116,7 @@ export function compareChangeWindow(res: DwgCompareResult, current: CadDocument,
   res.onlyInA.forEach((e) => add(e, current));
   res.onlyInB.forEach((e) => add(e, compared));
   (res.moved ?? []).forEach((m) => { add(m.from, current); add(m.to, compared); });
+  (res.changed ?? []).forEach((c) => { add(c.from, current); add(c.to, compared); });
   if (!Number.isFinite(minX)) return null;
   const pad = Math.max((maxX - minX + maxY - minY) * 0.12, 10);
   return [{ x: minX - pad, y: minY - pad }, { x: maxX + pad, y: maxY + pad }];
@@ -87,6 +134,8 @@ interface CompareResultsPanelProps {
   onCommitDoc: (patch: (d: CadDocument) => CadDocument, pushUndo?: boolean, opts?: { onOutcome: (applied: boolean) => void }) => void;
   onLog: (lines: string[]) => void;
   onZoomWindow: (p1: Point2D, p2: Point2D) => void;
+  /** Selects objects in this drawing (a click in the list of changes). */
+  onSelectIds?: (ids: Set<string>) => void;
   onDownloadBlob: (blob: Blob, filename: string) => void;
   onReopenCompare: () => void;
 }
@@ -114,6 +163,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
   onCommitDoc,
   onLog,
   onZoomWindow,
+  onSelectIds,
   onDownloadBlob,
   onReopenCompare,
 }) => {
@@ -124,7 +174,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
   const moved = shown.moved ?? [];
   // The confirmation is bound to the exact list it was computed for; any change (filter, run, drawing) resets it.
   // (Not on doc itself: zoom and pan change doc.camera and must not drop the confirmation.)
-  const previewBasis = [session.raw, session.filter, doc.entities, doc.blocks, doc.layers, comparedDoc?.entities, comparedDoc?.blocks, comparedDoc?.layers] as const;
+  const previewBasis = [session.raw, session.filter, session.currentIsNewer, doc.entities, doc.blocks, doc.layers, comparedDoc?.entities, comparedDoc?.blocks, comparedDoc?.layers] as const;
   const [storedPreview, setImportPreview] = useState<{ res: ReturnType<typeof importCompareEntitiesSafe>; basis: readonly unknown[] } | null>(null);
   useEffect(() => setImportPreview(null), previewBasis);
   // Checked while rendering too, so a stale confirmation is never shown for even one frame after a change.
@@ -246,6 +296,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
     if (!comparedDoc) return;
     const raw = compareDrawings(doc, comparedDoc, 1e-6, {
       detectMoves: true,
+      detectChanges: true,
       skipHiddenLayers: session.raw.skippedHidden !== undefined,
       dxfIdentity,
       matchDxfSaveMove,
@@ -260,18 +311,51 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
       : `DWGCOMPARE: ${matchDxfSaveMove ? `Matched ${saveMatchCount} ${saveMatchCount === 1 ? 'move' : 'moves'} by position.` : 'Kept objects separate.'}`]);
   };
   const formatLocation = ({ x, y }: { x: number; y: number }) => `(${Number(x.toPrecision(10))}, ${Number(y.toPrecision(10))})`;
-  const totalChanges = shown.onlyInA.length + shown.onlyInB.length + moved.length;
+  const changed = shown.changed ?? [];
+  const totalChanges = shown.onlyInA.length + shown.onlyInB.length + moved.length + changed.length;
   const newer = Boolean(session.currentIsNewer);
   const currentLabel = currentTabNumber ? `#${currentTabNumber} ${session.currentName}` : session.currentName;
   const comparedLabel = comparedTabNumber ? `#${comparedTabNumber} ${session.comparedName}` : session.comparedName;
   const olderName = newer ? comparedLabel : currentLabel;
   const newerName = newer ? currentLabel : comparedLabel;
-  const removedCount = newer ? shown.onlyInB.length : shown.onlyInA.length;
-  const addedCount = newer ? shown.onlyInA.length : shown.onlyInB.length;
+  const olderDate = formatCompareSideDate(newer ? session.comparedDate : session.currentDate, tr, lang);
+  const newerDate = formatCompareSideDate(newer ? session.currentDate : session.comparedDate, tr, lang);
+  const counts = compareResultCounts(shown, newer);
+  const removedCount = counts.removed;
+  const addedCount = counts.added;
+  // "+ 0" turns -0 (a zero step mirrored by the swap) into 0, so the list never shows "X -0".
+  const number = (v: number) => (Math.round(v * 1e4) / 1e4 + 0).toLocaleString(tr("en-US"), { maximumFractionDigits: 4 });
+  const value = (v: number | string) => (typeof v === 'number' ? number(v) : `“${v}”`);
+  const typeName = (e: CadEntity) => tr(friendlyEntityTypeName(e.type));
+  const KIND_LABEL: Record<DwgCompareChangeKind, string> = { radius: tr("Radius"), length: tr("Length"), text: tr("Text"), layer: tr("Layer") };
+  const where = (e: CadEntity) => {
+    const p = 'position' in e && e.position ? e.position as Point2D : 'center' in e && e.center ? e.center as Point2D : 'p1' in e && e.p1 ? e.p1 as Point2D : null;
+    return p ? `(${number(p.x)}, ${number(p.y)})` : '';
+  };
+  const label = (e: CadEntity) => {
+    const name = e.type === 'insert' ? e.blockName : 'text' in e && typeof e.text === 'string' ? e.text : '';
+    return [typeName(e), name ? `“${name.length > 40 ? `${name.slice(0, 40)}…` : name}”` : '', where(e)].filter(Boolean).join(' ');
+  };
+  // The list of changes, older → newer. Objects of this drawing are selected on a click; all are marked.
+  const olderOnly = newer ? shown.onlyInB : shown.onlyInA, newerOnly = newer ? shown.onlyInA : shown.onlyInB;
+  const olderSide = newer ? 'B' : 'A', newerSide = newer ? 'A' : 'B';
+  const groups: Array<{ key: string; title: string; glyph: string; rows: ChangeRow[]; detail?: string }> = [
+    { key: 'removed', glyph: '−', title: tr("Removed"), rows: olderOnly.map((e) => ({ key: `${olderSide}:${e.id}`, boxKeys: [`${olderSide}:${e.id}`], ...(olderSide === 'A' ? { selectId: e.id } : {}), text: label(e) })) },
+    { key: 'added', glyph: '+', title: tr("Added"), rows: newerOnly.map((e) => ({ key: `${newerSide}:${e.id}`, boxKeys: [`${newerSide}:${e.id}`], ...(newerSide === 'A' ? { selectId: e.id } : {}), text: label(e) })) },
+    { key: 'moved', glyph: '→', title: tr("Moved"), rows: moved.map((m) => {
+      const sign = newer ? -1 : 1;
+      return { key: `A:${m.from.id}`, boxKeys: [`A:${m.from.id}`, `B:${m.to.id}`], selectId: m.from.id,
+        text: `${label(newer ? m.from : m.to)} · X ${number(sign * m.dx)} / Y ${number(sign * m.dy)}` };
+    }) },
+    { key: 'changed', glyph: 'Δ', title: tr("Changed"), rows: changed.map((c) => {
+      const [before, after] = newer ? [c.valueB, c.valueA] : [c.valueA, c.valueB];
+      return { key: `A:${c.from.id}`, boxKeys: [`A:${c.from.id}`, `B:${c.to.id}`], selectId: c.from.id,
+        text: `${typeName(c.from)} ${where(newer ? c.from : c.to)} · ${KIND_LABEL[c.kind]}: ${value(before)} → ${value(after)}` };
+    }), detail: (Object.keys(counts.changedByKind) as DwgCompareChangeKind[]).filter((k) => counts.changedByKind[k] > 0)
+      .map((k) => `${KIND_LABEL[k]} ${counts.changedByKind[k]}`).join(' · ') },
+  ];
 
-  const zoomToChanges = () => {
-    const win = compareChangeWindow(shown, doc, comparedDoc);
-    if (!win) return;
+  const fitAroundPanel = (win: [Point2D, Point2D]): [Point2D, Point2D] => {
     const card = panelRef.current?.getBoundingClientRect();
     const viewport = panelRef.current?.parentElement;
     const bounds = viewport?.getBoundingClientRect();
@@ -288,7 +372,32 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
       if (parametricDock) obstacles.push(parametricDock.getBoundingClientRect());
       fitted = fitWindowAroundPanels(win, pane, obstacles);
     }
+    return fitted;
+  };
+  const zoomToChanges = () => {
+    const win = compareChangeWindow(shown, doc, comparedDoc);
+    if (!win) return;
+    const fitted = fitAroundPanel(win);
     onZoomWindow(fitted[0], fitted[1]);
+  };
+  /** A click in the list: zoom to the change (before and after), mark it, and select it when it is in this drawing. */
+  const showRow = (row: ChangeRow) => {
+    const boxes = row.boxKeys.map((k) => session.raw.changeBoxes?.[k]).filter((b): b is ChangeBox => Boolean(b));
+    if (boxes.length === 0) return;
+    const minX = Math.min(...boxes.map((b) => b.minX)), minY = Math.min(...boxes.map((b) => b.minY));
+    const maxX = Math.max(...boxes.map((b) => b.maxX)), maxY = Math.max(...boxes.map((b) => b.maxY));
+    const pad = Math.max((maxX - minX + maxY - minY) * 0.6, 5);
+    const fitted = fitAroundPanel([{ x: minX - pad, y: minY - pad }, { x: maxX + pad, y: maxY + pad }]);
+    onZoomWindow(fitted[0], fitted[1]);
+    onSelectIds?.(new Set(row.selectId ? [row.selectId] : []));
+    onChangeSession({ ...session, focusKey: row.key });
+  };
+  /** "2 × Line, 1 × Circle": what the copy adds to this drawing. */
+  const copyTypes = (after: CadDocument) => {
+    const before = new Set(doc.entities.map((e) => e.id));
+    const byType = new Map<string, number>();
+    for (const e of after.entities) if (!before.has(e.id)) byType.set(typeName(e), (byType.get(typeName(e)) ?? 0) + 1);
+    return [...byType].map(([t, n]) => `${n} × ${t}`).join(', ');
   };
   // A new compare run zooms to its changes once (visible outcome, AGENTS.md §7.3) — not again when the user
   // comes back to this tab, so their own view is kept.
@@ -310,13 +419,26 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
         <button type="button" className="cmd-cancel-x" aria-label={tr("Clear compare result")} title={tr("Clear overlay")} onClick={() => { onChangeSession(null); onLog(['DWGCOMPARE: Cleared comparison overlay.']); }}>✕</button>
       </div>
       <div className="compare-results-names">
-        <span title={olderName}>{tr("Older:")} <strong>{olderName}</strong>{newer ? '' : thisDrawing}</span>
-        <span title={newerName}>{tr("Newer:")} <strong>{newerName}</strong>{newer ? thisDrawing : ''}</span>
+        <span title={olderName} data-testid="compare-older-name">{tr("Older:")} <strong>{olderName}</strong>{newer ? '' : thisDrawing} <span className="muted">· {olderDate}</span></span>
+        <span title={newerName} data-testid="compare-newer-name">{tr("Newer:")} <strong>{newerName}</strong>{newer ? thisDrawing : ''} <span className="muted">· {newerDate}</span></span>
+        <button
+          type="button"
+          className="mini-btn"
+          data-testid="compare-panel-swap"
+          title={tr("Swap which drawing is older vs newer")}
+          onClick={() => {
+            onChangeSession({ ...session, currentIsNewer: !newer, orderBasis: 'chosen', focusKey: undefined });
+            onLog([`DWGCOMPARE: Swapped: "${newer ? session.currentName : session.comparedName}" is now the newer drawing.`]);
+          }}
+        >
+          {tr("⇄ Swap")}
+        </button>
       </div>
       <ul className="compare-legend">
-        <li><span className="swatch" style={{ background: '#ef4444' }} />{tr("Removed — only in the older drawing:")} <strong data-testid="compare-count-removed">{removedCount}</strong></li>
-        <li><span className="swatch" style={{ background: '#22c55e' }} />{tr("Added — only in the newer drawing:")} <strong data-testid="compare-count-added">{addedCount}</strong></li>
-        <li><span className="swatch" style={{ background: '#3b82f6' }} />{tr("Moved (faded = old place, arrow = new place):")} <strong data-testid="compare-count-moved">{moved.length}</strong></li>
+        <li><span className="compare-glyph" aria-hidden="true">−</span><span className="swatch" style={{ background: '#ef4444' }} />{tr("Removed — only in the older drawing:")} <strong data-testid="compare-count-removed">{removedCount}</strong></li>
+        <li><span className="compare-glyph" aria-hidden="true">+</span><span className="swatch" style={{ background: '#22c55e' }} />{tr("Added — only in the newer drawing:")} <strong data-testid="compare-count-added">{addedCount}</strong></li>
+        <li><span className="compare-glyph" aria-hidden="true">→</span><span className="swatch" style={{ background: '#3b82f6' }} />{tr("Moved (faded = old place, arrow = new place):")} <strong data-testid="compare-count-moved">{moved.length}</strong></li>
+        <li><span className="compare-glyph" aria-hidden="true">Δ</span><span className="swatch" style={{ background: '#f59e0b' }} />{tr("Changed (faded = before, solid = after):")} <strong data-testid="compare-count-changed">{changed.length}</strong></li>
         <li className="muted">{tr("Unchanged:")} {shown.unchanged.length}{session.raw.skippedHidden ? ` · ${trBi('Ignored on hidden layers:', 'Ignoreret på skjulte lag:', lang)} ${session.raw.skippedHidden}` : ''}</li>
       </ul>
       {incompleteMessage && <p className="warning-box" data-testid="compare-moves-incomplete">{incompleteMessage}</p>}
@@ -391,6 +513,35 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
         </button>
         <button type="button" className="mini-btn" onClick={onReopenCompare}>{tr("Compare again…")}</button>
       </div>
+      {totalChanges > 0 && (
+        <details className="compare-change-list" data-testid="compare-change-list" open>
+          <summary>{trFmt('List of changes ({v0})', { v0: totalChanges }, lang)}</summary>
+          {groups.filter((g) => g.rows.length > 0).map((g) => (
+            <div key={g.key} className="compare-change-group" data-testid={`compare-list-${g.key}`}>
+              <div className="compare-change-group-head">
+                <span className="compare-glyph" aria-hidden="true">{g.glyph}</span> {g.title} <strong data-testid={`compare-list-count-${g.key}`}>{g.rows.length}</strong>
+                {g.detail && <span className="muted"> · {g.detail}</span>}
+              </div>
+              <ul>
+                {g.rows.slice(0, LIST_LIMIT).map((row) => (
+                  <li key={row.key}>
+                    <button
+                      type="button"
+                      className={`compare-change-row${session.focusKey === row.key ? ' active' : ''}`}
+                      aria-pressed={session.focusKey === row.key}
+                      title={row.selectId ? tr("Zoom to it and select it") : tr("Zoom to it and mark it (it is only in the other drawing)")}
+                      onClick={() => showRow(row)}
+                    >
+                      {g.title}: {row.text}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {g.rows.length > LIST_LIMIT && <p className="muted">{trFmt('… and {v0} more — Export CSV lists them all.', { v0: g.rows.length - LIST_LIMIT }, lang)}</p>}
+            </div>
+          ))}
+        </details>
+      )}
       {currentChanged && (
         <p className="compare-copy-note" data-testid="compare-current-changed">{tr("This drawing was changed after the comparison — click \"Compare again…\" to update the colours.")}</p>
       )}
@@ -403,7 +554,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
           title={copyBlockedReason ?? undefined}
           onClick={() => comparedDoc && !copyBlockedReason && setImportPreview({ res: importCompareEntitiesSafe(doc, comparedDoc, shown.onlyInB, session.raw.ignoredLayers), basis: previewBasis })}
         >
-          {compareCopyLabel(shown.onlyInB.length, newer, lang)}
+          {compareCopyLabel(shown.onlyInB.length, newer, lang, { from: comparedLabel, into: currentLabel })}
         </button>
       )}
       {shown.onlyInB.length > 0 && !importPreview && copyBlockedReason && !incompleteMessage &&
@@ -420,13 +571,15 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
             {importPreview.res.renamedBlocks && importPreview.res.renamedBlocks.length > 0 && (
               <> {tr("Blocks that look different here are copied under a new name:")} {importPreview.res.renamedBlocks.map((r) => `${r.from} → ${r.to}`).join(', ')}.</>
             )}
+            {copyTypes(importPreview.res.doc) && <> ({copyTypes(importPreview.res.doc)})</>}
             {moved.length > 0 && <> {tr("Moved objects stay at their current positions. Copies that would stack on them are skipped.")}</>}
+            {changed.length > 0 && <> {trFmt(changed.length === 1 ? '{v0} changed object is not copied: this drawing keeps its own version of it.' : '{v0} changed objects are not copied: this drawing keeps its own version of them.', { v0: changed.length }, lang)}</>}
             {importPreview.res.offDestinationLayers.length > 0 && (
               <strong data-testid="compare-copy-offlayer">
                 {' '}{tr("Some go on layers that are off or frozen in this drawing (")}{importPreview.res.offDestinationLayers.join(', ')}{tr("). Turn those layers on or thaw them to see the copies.")}
               </strong>
             )}
-            {' '}{tr("Undo with Ctrl+Z.")}
+            {' '}{tr("One Ctrl+Z undoes the whole copy.")}
           </p>
           <div className="compare-action-row">
             <button

@@ -460,11 +460,11 @@ export async function runCadWorkflowsSuite({
         await clickRibbonTab(page, 'Tools');
         assert(
           (await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AILASER"]').count()) >= 1,
-          'Graduated AI → Laser missing on Tools in Core mode',
+          'Graduated Illustrator → Laser missing on Tools in Core mode',
         );
         await clickRibbonTab(page, 'Home');
         assert(await page.locator('[data-testid="ribbon-draw-more"]').count() >= 1, 'Graduated Draw · More curves slide-out missing on Home in Core mode');
-        return `Verified default Core top-menu tabs [${coreTabs.join(', ')}]: graduated groups active (incl. AI Import / AI → Laser) & Preview-only groups (CAM, Split Parts, Scripting, Laser Cleanup, GD&T) gated off`;
+        return `Verified default Core top-menu tabs [${coreTabs.join(', ')}]: graduated groups active (incl. AI Import / Illustrator → Laser) & Preview-only groups (CAM, Split Parts, Scripting, Laser Cleanup, GD&T) gated off`;
       });
 
       await ensurePreviewFeaturesEnabled(page);
@@ -1531,7 +1531,8 @@ export async function runCadWorkflowsSuite({
         // Verify Export Sheet DXF is enabled and runs cleanly with zero errors
         await page.locator('[data-testid="nest-export-dxf-btn"]').click();
         await waitRaf(page);
-        assert(/Exported .* DXF zeroed/i.test(await page.locator('[data-testid="nest-status"]').innerText()), 'Sheet DXF export did not confirm');
+        // The confirmation counts sheets, files and parts per file (nesting-alle-plader-01).
+        assert(/Exported .*DXF files? .*Parts (per file|in the file)/i.test(await page.locator('[data-testid="nest-status"]').innerText()), 'Sheet DXF export did not confirm');
 
         // Apply to drawing -> verify exact part count & ZERO leaked internal `__nfl:` layers!
         await page.locator('[data-testid="nest-apply-btn"]').click();
@@ -2063,7 +2064,7 @@ export async function runCadWorkflowsSuite({
         // A. Close both panels with x: each leaves a labelled tab on its own edge, canvas grows
         const wDocked = await viewportWidth();
         await page.locator(`${props} .dock-close[aria-label="Close Properties"]`).click();
-        await page.locator(`${layers} button[title="Close Layers"]`).click();
+        await page.locator(`${layers} button[aria-label="Close Layers"]`).click();
         await page.waitForFunction(() => !document.querySelector('[data-side-panel]'), null, { timeout: 3000 });
         const tabProps = page.locator('[data-dock-tab="props"]');
         const tabLayers = page.locator('[data-dock-tab="layers"]');
@@ -2254,8 +2255,11 @@ export async function runCadWorkflowsSuite({
           await lp.setViewportSize({ width: 1600, height: 900 });
           await lp.waitForSelector(`${props}.left-dock:not(.dock-flyout)`, { timeout: 3000 });
           await lp.setViewportSize({ width: 1280, height: 800 });
-          await lp.waitForFunction(() => !document.querySelector('[data-side-panel="props"]'), null, { timeout: 3000 });
-          assert(await lp.locator('[data-dock-tab="props"]').isVisible(), 'Back below 1400px Properties collapses to its tab');
+          // A panel the user opened stays open when the window narrows again, as a closed one stays closed
+          // (User Test bank-f-056-01 R1 F4): back below 1400px Properties is the overlay drawer again.
+          await lp.waitForSelector(`${props}.dock-flyout`, { timeout: 3000 });
+          await lp.waitForTimeout(700);
+          assert((await lp.locator(props).count()) === 1, 'Back below 1400px the Properties the user opened stay open');
         } finally {
           await laptop.context.close();
         }

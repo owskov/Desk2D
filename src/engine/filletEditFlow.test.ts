@@ -103,7 +103,10 @@ describe('bank-f-049 #1: a Rect is rounded by clicking two of its edges', () => 
     const locked = rectDoc({ layer: 'LOCK' });
     locked.layers = [...locked.layers, { ...locked.layers[0], name: 'LOCK', locked: true }];
     const start = startCommand('FILLET', locked, new Set()).nextState!;
-    expect(handleCommandPoint(start, BOTTOM, locked, 0.5).logs).toEqual(['FILLET: Object is on a locked layer.']);
+    // laast-lag-besked-01: the shared message names the layer.
+    expect(handleCommandPoint(start, BOTTOM, locked, 0.5).logs).toEqual([
+      'FILLET: The object is on the locked layer "LOCK" (read-only). Unlock the layer to edit it.',
+    ]);
     const fixed = rectDoc();
     fixed.constraints = [{ id: 'fx', category: 'geometric', kind: 'fix', entityIds: ['rect'] }];
     const res = run('FILLET', withRadius(fixed, 10), BOTTOM, RIGHT);
@@ -141,7 +144,7 @@ describe('bank-f-049 #2: the Polyline option keeps FILLET running', () => {
     expect(res.nextState?.name).toBe('FILLET');
     expect(res.nextState?.step).toBe(0);
     expect(res.nextState?.mode).toBeUndefined();
-    expect(res.nextState?.prompt).toBe('FILLET (R=10) Select first line or arc [Radius/Polyline/R=0]:');
+    expect(res.nextState?.prompt).toBe('FILLET (R=10) First line/arc/circle [Radius/Polyline/R=0]:');
   });
 
   it('keeps the tool after a refusal too, and R=0 still makes rounded corners sharp', () => {

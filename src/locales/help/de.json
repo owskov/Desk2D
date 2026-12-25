@@ -39,7 +39,7 @@
         "Verwenden Sie die obere Schnellzugriff-Symbolleiste, um eine neue leere Zeichnung (+ Neu) zu erstellen, eine DWG-/DXF-/F2D-Datei zu öffnen, zu speichern, als DWG/PDF zu exportieren oder Schritte rückgängig zu machen bzw. zu wiederholen.",
         "Wechseln Sie zwischen den Registerkarten der Multifunktionsleiste (Start, Einfügen, Beschriften, Parametrisch, Ansicht, Extras, Power-Edit, Ausgabe), um auf alle 2D-Zeichenwerkzeuge zuzugreifen, oder geben Sie einen beliebigen Befehl bzw. Alias direkt in der unteren Befehlszeile ein.",
         "Öffnen Sie mehrere Zeichnungen gleichzeitig in der Leiste mit den Zeichnungsregisterkarten oberhalb des Ansichtsfensters.",
-        "Prüfen oder ändern Sie ausgewählte Geometrie im linken Eigenschaften-Panel und verwalten Sie Layer im rechten Layereigenschaften-Manager.",
+        "Prüfen oder ändern Sie ausgewählte Geometrie im linken Eigenschaften-Panel und verwalten Sie Layer im rechten Layereigenschaften-Manager. Sind mehrere gleichartige Objekte ausgewählt (sechs Bohrungen, alle Texte), zeigt Eigenschaften ihre gemeinsamen Maße: Eine Änderung setzt sie alle in einem Rückgängig-Schritt, und Filter beschränkt eine gemischte Auswahl auf einen Typ.",
         "Ein Seitenpanel versehentlich geschlossen? Am Bildschirmrand bleibt eine schmale Registerkarte „Eigenschaften“ oder „Layer“ stehen — klicken Sie darauf, um das Panel wieder zu öffnen. In der Panel-Kopfzeile wechselt das Stecknadel-Symbol zwischen angeheftet (angedockt) und automatisch ausblenden (gleitet heraus, sobald Sie auf die Rand-Registerkarte zeigen); die Pfeilschaltfläche verschiebt das Panel auf die andere Seite.",
         "Schalten Sie Zeichenhilfen (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) um und wechseln Sie entlang der unteren Statusleiste zwischen Modellbereich und Papierbereich-Layouts."
       ],
@@ -79,8 +79,8 @@
         "ctrl+o"
       ],
       "steps": [
-        "Erstellen Sie eine leere Zeichnung mit + Neu, Ctrl+N (App-Modus), Alt+N (Web-Modus) oder dem Befehl NEW / QNEW.",
-        "Mit der Schnelleinrichtung wählen Sie eine Beispiel- oder leere Zeichnung, das Design, die Sprache und die Einheiten. Sie erscheint beim Start so lange wieder, bis Sie „Willkommensbildschirm beim Start nicht mehr anzeigen“ aktivieren und bestätigen. „Überspringen“ und Esc behalten nur die gewählte Sprache und verwerfen die übrigen Angaben. Über Start → Willkommen (dort bricht Esc ohne Speichern ab) oder Einstellungen → Start & Standards öffnen Sie sie erneut. Deaktivieren Sie das Kontrollkästchen und speichern Sie, um sie wieder beim Start anzuzeigen. Die Standardeinheit gilt nur für neue Zeichnungen; für die aktuelle Zeichnung verwenden Sie UNITS.",
+        "Erstellen Sie eine leere Zeichnung mit +, + Neu, Ctrl+N (App-Modus), Alt+N (Web-Modus) oder dem Befehl NEW / QNEW. Über den Pfeil neben + oder Datei › Neu aus Vorlage wählen Sie eine leere Vorlage (z. B. Leeres Grundrissblatt (mm, 1:50)), öffnen eine .dwt/.f2dt-Vorlagendatei oder öffnen eine Beispielzeichnung. Eine Zeichnung aus einer Vorlage startet unbenannt und fragt beim ersten Speichern nach einem Dateinamen, sodass die Vorlage nie überschrieben wird.",
+        "In der Schnelleinrichtung wählen Sie eine leere Vorlage (einschließlich Leeres Grundrissblatt (mm, 1:50)) oder eine Beispielzeichnung sowie Thema, Sprache und Einheiten. Sie erscheint beim Start so lange wieder, bis Sie „Willkommensbildschirm beim Start nicht mehr anzeigen“ aktivieren und bestätigen. „Überspringen“ und Esc behalten nur die gewählte Sprache und verwerfen die übrigen Angaben. Über Start → Willkommen (dort bricht Esc ohne Speichern ab) oder Einstellungen → Start & Standards öffnen Sie sie erneut. Deaktivieren Sie das Kontrollkästchen und speichern Sie, um sie wieder beim Start anzuzeigen. Die Standardeinheit gilt nur für neue Zeichnungen; für die aktuelle Zeichnung verwenden Sie UNITS.",
         "Neue Zeichnungen werden als verlustfreie Desk2D-Dateien (.f2d) gespeichert, die Bemaßungen und Schraffuren behalten. Geöffnete DWG- und DXF-Dateien behalten ihr eigenes Format. Um neue Zeichnungen stattdessen als .dwg oder .dxf zu beginnen, wählen Sie Einstellungen (⚙ Einstellungen oder OPTIONS) → Standard-Dateityp für neue Zeichnungen.",
         "Öffnen Sie vorhandene Dateien mit Ctrl+O, Dateien öffnen…, Einfügen → PDF-Import / SVG-Import oder per Drag-and-Drop von .dwg-, .dxf-, .f2d-, .dwt-, .pdf-, .svg- oder Rasterbilddateien direkt auf die Zeichenfläche.",
         "Importieren Sie Adobe-Illustrator-Grafiken (.ai) über Einfügen → AI-Import (AIIMPORT) oder per Drag-and-Drop.",
@@ -91,7 +91,7 @@
       "tips": [
         "DWG-Speicherungen verwenden R2000. In der Windows-Desktop-App kann „Speichern unter“ mithilfe einer installierten CAD Core Console (accoreconsole.exe) eine verifizierte 2018-Kopie erstellen. Behalten Sie die .f2d-Datei für bearbeitbare Desk2D-Daten.",
         "AIIMPORT bewahrt Adobe-Illustrator-Ebenen (Cut, Engrave, Score…), erkennt glatte Kreisbögen/Kreise fürs Laserschneiden und unterstützt sowohl PDF-kompatible CS+- als auch ältere PostScript-.ai-Dateien. Lassen Sie in Illustrator beim Speichern „PDF-kompatible Datei erstellen“ aktiviert.",
-        "Verwenden Sie AI → Laser Studio (Extras → AI → Laser oder AILASER), um komplexe .ai-Dateien automatisch in 100 % laserschneidfertige DXF/SVG-Dateien umzuwandeln (Lücken automatisch schließen, offene Innendetails auf SCORE legen, doppelte Schnitte zusammenführen, Schablonenstege für schwebende Inseln anfügen und glatte Bögen einpassen).",
+        "Verwenden Sie Illustrator → Laser Studio (Extras → Illustrator → Laser oder AILASER), um komplexe .ai-Dateien automatisch in 100 % laserschneidfertige DXF/SVG-Dateien umzuwandeln (Lücken automatisch schließen, offene Innendetails auf SCORE legen, doppelte Schnitte zusammenführen, Schablonenstege für schwebende Inseln anfügen und glatte Bögen einpassen).",
         "Verwenden Sie TEMPLATE (DWT), um Ihre Firmen-Layer, Textstile, Bemaßungsstile und Schriftfelder als wiederverwendbare Vorlage zu speichern."
       ]
     },
@@ -120,6 +120,7 @@
         "Halten Sie die mittlere Maustaste gedrückt und ziehen Sie, um die Ansicht zu verschieben (Pan) — oder starten Sie den Befehl PAN und ziehen Sie mit der linken Maustaste.",
         "Doppelklicken Sie die mittlere Maustaste — oder geben Sie ZE ein bzw. klicken Sie auf die Zoom-%-Schaltfläche in der Statusleiste —, um „Zoom Grenzen“ auszuführen und die gesamte Zeichnung einzupassen.",
         "Geben Sie ZW (Zoom Fenster) ein und klicken Sie zwei Ecken an, um gezielt in ein Detail hineinzuzoomen.",
+        "Geben Sie Z und dann O ein und wählen Sie Objekte, um auf sie zu zoomen, oder P, um zur vorherigen Ansicht zurückzukehren. Selbst ein Teil von 0,001 mm kann den Bildschirm füllen; sehr weit von 0,0 entfernt meldet die Befehlszeile, wenn die Koordinaten das Zoomen begrenzen.",
         "Verwenden Sie VPORTS auf der Registerkarte „Ansicht“, um den Modellbereich in 2 oder 4 unabhängige Ansichtsfenster aufzuteilen (z. B. Gesamtansicht neben einer Detailansicht)."
       ],
       "tips": [
@@ -179,14 +180,18 @@
         "wks",
         "ursprung",
         "dynamische eingabe",
-        "f12"
+        "f12",
+        "Bruch",
+        "Zoll"
       ],
       "steps": [
         "Absolute Koordinaten: Geben Sie X,Y ein (z. B. 100,50), um einen Punkt bezogen auf den Ursprung (0,0) zu platzieren.",
         "Relative Koordinaten: Stellen Sie @ voran (z. B. @50,25), um vom vorherigen Punkt aus zu messen.",
         "Polarkoordinaten: Geben Sie @Abstand<Winkel in Grad gegen den Uhrzeigersinn ein (z. B. @120<45).",
         "Direkte Abstandseingabe: Zeigen Sie mit dem Cursor entlang einer Ortho- oder Polar-Hilfslinie, geben Sie eine einzelne Zahl ein (z. B. 250) und drücken Sie Enter.",
-        "Komma in der Befehlszeile: Standardmäßig trennt ein Komma x und y, also ist 12,5 der Punkt x=12, y=5 (geben Sie 12.5 für eine Zahl ein). In den Einstellungen können Sie stattdessen Dezimalzeichen (12,5) wählen: Dann ist 12,5 eine Zahl, und ein Punkt wird als 10,5;20 eingegeben. Wenn Sie zum ersten Mal 12,5 eingeben, wo eine Zahl erwartet wird, fragt Desk2D nach. @ und < funktionieren mit beiden; Skripte, LISP und KI-Befehle lesen ein Komma immer als x,y.",
+        "Komma in der Befehlszeile: Standardmäßig trennt ein Komma x und y, also ist 12,5 der Punkt x=12, y=5 (geben Sie 12.5 für eine Zahl ein). In den Einstellungen können Sie stattdessen Dezimalzeichen (12,5) wählen: Dann ist 12,5 eine Zahl, und ein Punkt wird als 10,5;20 eingegeben. Wenn Sie zum ersten Mal 12,5 eingeben, wo eine Zahl erwartet wird, fragt Desk2D mit vorausgewähltem Dezimalzeichen nach (Enter übernimmt 12,5; Esc behält den Text). Ist „Trennt x und y“ gewählt, wird ein Komma-Paar bei Schritten, die nur eine Zahl annehmen, mit einem Hinweis abgelehnt. @ und < funktionieren mit beiden; Skripte, LISP und KI-Befehle lesen ein Komma immer als x,y.",
+        "Brüche in Zeichnungen in Zoll und Fuß: 6-3/4 und 6 3/4 sind 6,75 und 3/4 ist 0,75, auch in @6-3/4<0, @1-1/2,2-1/4 und in den Zahlenfeldern der Eigenschaften und Dialoge. In Zeichnungen in Millimetern ist 100-3/4 gleich 100 minus 3/4 (geben Sie 100+3/4 für 100,75 ein). Der Befehlsverlauf zeigt, welche Zahl verwendet wurde. In der Befehlszeile beendet ein Leerzeichen die Eingabe wie Enter, geben Sie also 6-3/4 ohne Leerzeichen ein.",
+        "Winkel sind Grad und werden in jeder Zeichnungseinheit gleich gelesen: 45-1/2 ist 45 minus 1/2 = 44,5 (geben Sie 45+1/2 für 45,5 ein) in der Befehlszeile, am Cursor, in @10<45-1/2 und in Skripten, und der Befehlsverlauf zeigt das an. Die Winkelfelder der Eigenschaften und Dialoge nehmen 45-1/2 nicht an; geben Sie 44,5 ein. Mit <45 gibt es keine Winkelsperre: Geben Sie Länge und Winkel zusammen ein (@10<45).",
         "Verwenden Sie UCS, um den Arbeitskoordinaten-Ursprung für schräge Gebäudeflügel oder gedrehte Baugruppen zu verschieben oder zu drehen; klicken Sie in der Statusleiste auf die UCS-Schaltfläche, um auf das WCS zurückzusetzen."
       ],
       "tips": [
@@ -277,7 +282,7 @@
         "CIRCLE (C) unterstützt Zentrum-Radius, Durchmesser, 2P, 3P und TTR; ARC (A) zeichnet 3-Punkt- oder zentrumsbasierte Kreisbögen.",
         "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) und SPLINE erstellen geschlossene Profile und glatte NURBS-Kurven.",
         "SPLINECV zeichnet Splines durch Platzieren von Kontrollpunkten.",
-        "HATCH (H) füllt geschlossene Umgrenzungen mit Standard-CAD-Mustern (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX usw.) und bleibt assoziativ, wenn sich Umgrenzungen verschieben.",
+        "HATCH (H, BH) füllt geschlossene Umgrenzungen mit Standard-CAD-Mustern (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX usw.) und bleibt assoziativ, wenn sich Umgrenzungen verschieben.",
         "GRADIENT füllt den angeklickten Bereich mit einem weichen Zweifarben-Farbverlauf (gleiche Bereichserkennung wie HATCH).",
         "Verwenden Sie MLINE für parallele Doppelwände, WIPEOUT zum Abdecken darunterliegender Geometrie und REVCLOUD für Revisionswolken."
       ]
@@ -327,7 +332,7 @@
       "tips": [
         "Wenn Layer 0 aktuell ist, nutzen Füllungen den Layer HATCH. Freihand, CV-Spline, Ellipsenbogen und Spirale nutzen den aktuellen sichtbaren, entsperrten Layer oder weichen auf CURVES aus. Ist CURVES nicht verfügbar, verwenden sie einen nummerierten CURVES-Layer. Blend übernimmt den Layer der ersten Kurve.",
         "Eine SuperHatch-Füllung ist eine Gruppe: Klicken Sie ein Element an, um die gesamte Füllung auszuwählen. Beim DXF-Export bleiben ganze Elemente Blockreferenzen, während geschnittene Elemente beschnitten exportiert werden.",
-        "Aliase: REG, UNI, SUB, ISECT, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
+        "Aliase: REG, UNI, SUB, SU, ISECT, IN, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
       ]
     },
     "editing-modifying": {
@@ -381,11 +386,16 @@
         "Transformieren Sie ausgewählte Objekte mit MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) und STRETCH (S).",
         "Begrenzen Sie in TRIM mit Schnittkante wählen den nächsten Schnitt auf eine Kontur. Das hilft, wenn das Original und eine versetzte Kopie denselben Kreis schneiden.",
         "Bereinigen Sie Schnittpunkte und Ecken mit TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) und JOIN (J).",
+        "TRIM und BREAK funktionieren auch bei Ellipsen, Ellipsenbögen sowie offenen und geschlossenen Splines; STRETCH verschiebt ein Bogenende unter Beibehaltung des anderen Endes und der Bogenhöhe; JOIN vereint kollineare Linien zu einer Linie und Bögen auf demselben Kreis zu einem Bogen; LENGTHEN funktioniert bei offenen Polylinien (Mittelpunkt und Radius von Endbögen bleiben erhalten) und offenen Splines.",
         "Verwenden Sie BREAKATPOINT, um ein Objekt an einem einzelnen gewählten Punkt aufzutrennen.",
         "Erstellen Sie parallele Geometrie mit OFFSET (O) oder gemusterte Kopien mit ARRAY (Rechteckig, Polar oder Pfad).",
         "Wählen Sie im Leerlauf ein beliebiges Objekt aus, um blaue Griffe einzublenden; klicken Sie auf einen Griff, um Endpunkte, Zentren oder Radien direkt zu strecken.",
         "Verwenden Sie MATCHPROP (MA), um Layer, Farbe und Linientyp zwischen Objekten zu übertragen, und OVERKILL, um doppelte überlappende Linien zu löschen.",
-        "Verwenden Sie OOPS, um die zuletzt gelöschten Objekte wiederherzustellen."
+        "ERASE (E) funktioniert auf beide Arten: Wählen Sie Objekte zuerst aus und drücken Sie Delete oder ERASE, oder starten Sie zuerst ERASE, klicken Sie Objekte an oder ziehen Sie einen Fenster-/Kreuzungsrahmen auf (halten Sie Shift beim Klicken oder Ziehen gedrückt, um sie wieder zu entfernen), und drücken Sie Enter, klicken Sie rechts oder auf Löschen, um alle in einem Rückgängig-Schritt zu löschen (Esc bricht ab). Verwenden Sie OOPS, um die zuletzt gelöschten Objekte wiederherzustellen.",
+        "Ctrl+V und Einfügen im Kontextmenü setzen die kopierten Objekte mit Objektfang an den Cursor: Klicken Sie oder geben Sie x,y für die linke untere Ecke der Kopie ein, oder drücken Sie Esc, um nichts einzufügen. PASTEORIG fügt Objekte, die in einer anderen Zeichnung kopiert wurden, an den Koordinaten ein, von denen sie kopiert wurden.",
+        "FILLET und CHAMFER funktionieren auch an einem Rechteck oder einer geschlossenen Polylinie: Wählen Sie zwei ihrer Kanten, um die Ecke dazwischen abzurunden oder zu fasen (Radius 0 macht sie wieder scharf).",
+        "FILLET rundet auch zwischen Linie und Kreis, zwei Bögen, Bogen und Kreis sowie zwei Kreisen ab (Kreise werden nicht gestutzt; Linien und Bögen werden bis zum Tangentenpunkt gestutzt oder gedehnt).",
+        "Objekte auf gesperrten Layern werden nicht geändert. Liegt alles Gewählte auf einem gesperrten Layer, nennt der Befehl den Layer und bietet an, ihn zu entsperren; sind nur einige Objekte gesperrt, arbeitet er mit den übrigen und meldet, wie viele er übersprungen hat."
       ]
     },
     "layers-properties": {
@@ -419,7 +429,9 @@
         "Nutzen Sie die Layer-Schalter zum Ein-/Ausschalten (☀), Frieren/Tauen (❄), Sperren/Entsperren (🔒) oder Isolieren eines einzelnen Layers (◎ / LAYISO). Stellen Sie isolierte Layer mit LAYUNISO oder „Alle ein“ wieder her.",
         "Belassen Sie Farbe, Linientyp und Linienstärke der Objekte auf BYLAYER (VonLayer), damit Änderungen am Layer alle zugehörigen Objekte konsistent aktualisieren.",
         "Aktivieren Sie LWT in der Statusleiste, um echte Millimeter-Linienstärken direkt am Bildschirm anzuzeigen.",
-        "Führen Sie PURGE aus, um unbenutzte Layer, Blöcke und Stile aus großen importierten Zeichnungen zu bereinigen."
+        "Führen Sie PURGE aus, um unbenutzte Layer, Blöcke und Stile aus großen importierten Zeichnungen zu bereinigen.",
+        "Einfügen › Umbenennen (RENAME) gibt einem Block, Layer, Textstil oder Bemaßungsstil einen neuen Namen, und alles, was ihn verwendet, folgt in einem Rückgängig-Schritt. Namen behalten die Buchstaben, die Sie eingeben: Wände bleibt Wände, und Wände und WÄNDE gelten als derselbe Name.",
+        "Der aktuelle Layer kann nicht gefroren werden; machen Sie einen gefrorenen Layer aktuell, wird er getaut. Der Filter im Bereich Layer findet die Layer, deren Name mit dem eingegebenen Text beginnt; * steht für beliebige Zeichen und ? für eines (E-* findet jeden Layer, der mit E- beginnt)."
       ]
     },
     "blocks-xrefs": {
@@ -457,9 +469,10 @@
       "steps": [
         "Wählen Sie Objekte aus und starten Sie BLOCK (B), um eine wiederverwendbare Blockdefinition mit Basispunkt zu speichern; platzieren Sie anschließend Instanzen mit INSERT (I).",
         "Einfügen › Blockeditor (BEDIT) › Geometrie auf Zeichenfläche bearbeiten öffnet den Block. Sie können auf der Zeichenfläche zeichnen, löschen oder ein Attributfeld verschieben. Block speichern (BSAVE) aktualisiert jede Instanz. Griffe hinzufügen (DYNBLOCKEDITOR) ergänzt Streck-, Spiegel- oder Drehgriffe: Klicken Sie auf die gewünschte Griffposition am Block — die Vorschau zeigt, was sich bewegt.",
-        "Einfügen › Feld hinzufügen (ATTDEF) platziert ein gemeinsames Attributfeld am Block in dessen Texthöhe. Werte bearbeiten (ATTEDIT) oder „Eigenschaften“ ändert den Wert an einer einzelnen Instanz und ergänzt fehlende Werte automatisch. Felder abgleichen (ATTSYNC) zeigt in einer Vorschau an, welche Instanzen Felder erhalten oder verlieren, bevor Sie die Aktualisierung übernehmen.",
+        "Einfügen › Feld hinzufügen (ATTDEF) platziert ein gemeinsames Attributfeld am Block in dessen Texthöhe. Ohne Block wird das Feld auf der Zeichnung platziert und zeigt seinen Namen; wählen Sie es zusammen mit der Zeichnung aus und verwenden Sie BLOCK, dann wird es ein Feld des Blocks. INSERT fragt nach den Werten, bevor Sie die Kopie platzieren, und bei jeder weiteren Kopie in einem kleinen Feld (Enter behält die letzten Werte). Werte bearbeiten (ATTEDIT) oder „Eigenschaften“ ändert den Wert an einer einzelnen Instanz und ergänzt fehlende Werte automatisch. Felder abgleichen (ATTSYNC) zeigt in einer Vorschau an, welche Instanzen Felder erhalten oder verlieren, bevor Sie die Aktualisierung übernehmen.",
         "WBlock speichert einen Block (samt Feldern und Griffen), ausgewählte Objekte oder die gesamte Zeichnung als .DWG-Datei (Format R2000, in anderen CAD-Programmen öffenbar); ohne Auswahl fragt der Befehl nach Inhalt, Basispunkt und Dateiname.",
-        "Einfügen › XREF anhängen (XATTACH) lässt Sie die Einfügeposition anklicken oder mit Enter 0,0 wählen. XREF zuschneiden (XCLIP) und XREF einbinden (XBIND) fordern zur Auswahl einer Referenz auf, wenn nichts markiert ist. Wählen Sie bei „Xref binden“ entweder „Einfügen“ (Layer mit Ihren verschmelzen) oder „Binden“ (Layer getrennt halten). Blöcke benennen (RENAMEANONBLOCKS) ermöglicht das Umbenennen von *U…-Blöcken aus anderen CAD-Programmen."
+        "Einfügen › XREF anhängen (XATTACH) lässt Sie die Einfügeposition anklicken oder mit Enter 0,0 wählen. XREF zuschneiden (XCLIP) und XREF einbinden (XBIND) fordern zur Auswahl einer Referenz auf, wenn nichts markiert ist. Wählen Sie bei „Xref binden“ entweder „Einfügen“ (Layer mit Ihren verschmelzen) oder „Binden“ (Layer getrennt halten). Blöcke benennen (RENAMEANONBLOCKS) ermöglicht das Umbenennen von *U…-Blöcken aus anderen CAD-Programmen.",
+        "EXPLODE löst einen Block Ebene für Ebene auf: Seine eigenen Objekte werden zu einzelnen Objekten, und jeder Block darin bleibt ein Block, den Sie als Nächstes auflösen können."
       ]
     },
     "find-blocks": {
@@ -491,8 +504,7 @@
       ],
       "tips": [
         "Kopien müssen exakt übereinstimmen: dieselben Linien, Polylinien, Bögen, Kreise, Ellipsen und Punkte mit derselben Größe, demselben Layer, derselben Farbe und demselben Linientyp. Gespiegelte oder skalierte Kopien werden nicht umgewandelt. Text, Schraffuren, Bemaßungen und Blöcke können noch nicht verglichen werden.",
-        "Ausgeblendete Objekte, Objekte auf gesperrten Layern und Objekte, die von Abhängigkeiten, assoziativen Bemaßungen, Schraffuren oder Reihen verwendet werden, bleiben unverändert.",
-        "Ähnlich wie Smart Blocks: Search and Convert in AutoCAD, aber ohne KI: Desk2D vergleicht die Geometrie selbst."
+        "Ausgeblendete Objekte, Objekte auf gesperrten Layern und Objekte, die von Abhängigkeiten, assoziativen Bemaßungen, Schraffuren oder Reihen verwendet werden, bleiben unverändert."
       ]
     },
     "symbol-library-domain-tools": {
@@ -578,14 +590,51 @@
         "Firmenvorlage und Referenzen steuern Zeichnungsrahmen, Blattsprache, Hinweisblock und Bemaßungsstil. Ein gewählter XY-Ursprung erzwingt eine Tabelle mit vorzeichenbehafteten Koordinaten entlang der Zeichnungsachsen. P-Zeilen folgen den Kontur-Eckpunkten der Reihe nach. Ein Paar B-Zeilen bezeichnet die Endpunkte einer Linie auf einem Biegelayer — prüfen Sie Biegeangaben separat. Detailvorschläge verwenden Modellkoordinaten.",
         "Beschriften → Lochbild (BOLTHOLES) setzt Mittelpunktsmarkierungen und einen Lochkreis für ein Lochbild in einem Schritt. Bei einem Lochbild zeichnet Beides den Lochkreis durch die Lochmitten, eine radiale Mittellinie durch jedes Loch und eine waagerechte und eine senkrechte Hauptmittellinie durch den Mittelpunkt, wie auf einer technischen Zeichnung. Mittelpunktsmarkierungen setzt ein einfaches Kreuz auf jedes Loch. Mehrere Lochbilder in einer Auswahl, zum Beispiel zwei Flansche, erhalten jeweils einen eigenen Lochkreis und eigene Mittellinien. Wählen Sie die Löcher zuerst aus, oder starten Sie das Werkzeug, klicken Sie die Löcher an oder ziehen Sie einen Rahmen, und drücken Sie Enter. Die Vorschau zeigt das Ergebnis: Wählen Sie Beides, Mittelpunktsmarkierungen oder Lochkreis, klicken Sie ein Loch an, um es hinzuzufügen oder zu entfernen, und drücken Sie Enter zum Anwenden. Eine Mittelbohrung wird beim Lochkreis nicht berücksichtigt. Liegen die Löcher nicht auf einem Kreis, nennt das Werkzeug das abweichende Loch und zeichnet keinen Lochkreis. Alles kommt auf den Layer CENTER, und Ctrl+Z macht es in einem Schritt rückgängig.",
         "Erstellen Sie assoziative Bemaßungen mit DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI) und DIMORDINATE (DOR).",
-        "Konfigurieren Sie Textstile, Bemaßungstexthöhe, Pfeil-/Schrägstrichstile, Toleranzen und Genauigkeit live im Seitenpanel über STYLE und DIMSTYLE (auch erreichbar über Einstellungen → Bemaßungsstile bearbeiten). Dezimalzeichen schreibt den Bemaßungstext als 12.5 oder 12,5; nur die Schreibweise ändert sich, nicht der Wert. Eine Zeichnung aus AutoCAD behält ihre eigene Wahl (DIMDSEP), auch wenn Sie sie wieder als DXF oder DWG speichern. Von Hand geschriebener Bemaßungstext bleibt wie eingegeben.",
-        "Prüfen Sie Zeichnungsbeschriftungen mit dem Live-Panel SPELL auf Tippfehler — klicken Sie auf ein markiertes Wort, um auf der Zeichenfläche dorthin zu zoomen, Werkstattvorschläge zu übernehmen oder Fachbegriffe in Ihr dauerhaftes Benutzerwörterbuch aufzunehmen.",
+        "Konfigurieren Sie Textstile, Bemaßungstexthöhe, Pfeil-/Schrägstrichstile, Toleranzen und Genauigkeit live im Seitenpanel über STYLE und DIMSTYLE (auch erreichbar über Einstellungen → Bemaßungsstile bearbeiten). Dezimalzeichen schreibt den Bemaßungstext als 12.5 oder 12,5; nur die Schreibweise ändert sich, nicht der Wert. Eine geöffnete DXF- oder DWG-Zeichnung behält ihre eigene Wahl (DIMDSEP), auch wenn Sie sie wieder speichern. Von Hand geschriebener Bemaßungstext bleibt wie eingegeben.",
+        "Prüfen Sie englische Zeichnungsnotizen mit dem geöffneten SPELL-Panel auf Tippfehler — das englische Wörterbuch wird erst beim Öffnen von SPELL geladen (und funktioniert in der installierten App auch offline). CAD-Befehle, Werkstoffe, Maße, Teilenummern, Abkürzungen, Tabellen und erzeugte Felder werden übersprungen, und Texte in anderen Sprachen werden als fremdsprachig gemeldet statt als Fehler markiert. Klicken Sie auf ein markiertes Wort, um darauf zu zoomen, wählen Sie einen Vorschlag, geben Sie eine eigene Korrektur ein, ignorieren Sie es oder fügen Sie es Ihrem Benutzerwörterbuch hinzu; Objekte auf gesperrten Layern bleiben schreibgeschützt und Ctrl+Z macht jede Korrektur rückgängig.",
         "Platzieren Sie einzeiligen TEXT (DT), mehrzeiligen Umbruchtext mit MTEXT (MT) oder Führungslinien-Hinweise mit LEADER / MLEADER.",
         "Verwenden Sie ARCTEXT, um Text entlang eines Kreisbogens auszurichten.",
         "Fügen Sie Stücklisten mit TABLE ein (unterstützt Live-Formeln wie =SUM(C2:C4) und CSV-Import über DATALINK). TOLERANCE öffnet einen GD&T-Toleranzrahmen-Assistenten: Wählen Sie Toleranzsymbol, Durchmesserzeichen, Toleranzwert, Materialbedingung und Bezüge aus Menüs. Fügen Sie weitere Zeilen für mehrzeilige Rahmen hinzu; die Vorschau zeigt jede Zelle vor dem Platzieren.",
         "TABLE, FIELD, TOLERANCE und DATALINK werden direkt auf der Zeichenfläche platziert: Nach dem Dialog folgt das Objekt dem Cursor als Geistervorschau mit OSNAP — klicken Sie zum Platzieren (oder geben Sie x,y ein); Esc bricht ab. Ein GD&T-Toleranzrahmen kann eine Führungslinie zeichnen — klicken Sie zuerst die Bohrung oder Kante an, danach die Position des Rahmens.",
         "QDIM, DIMSPACE, DIMINSPECT, MLEADERALIGN, TCOUNT und STROKEFONT funktionieren mit oder ohne Vorauswahl: Ohne Auswahl werden Sie aufgefordert, Objekte auf der Zeichenfläche zu wählen und Enter zu drücken. QDIM zeigt die Kettenbemaßungen anschließend als Geistervorschau, bis Sie die Lage der Maßlinie anklicken. ARCTEXT, DIMJOGGED und DIMBREAK benötigen ein einzelnes Objekt: Klicken Sie es direkt an (kein Enter nötig) oder wählen Sie es vorab aus.",
-        "Beschriften › Bemaßungs-, Führungs- & Datenwerkzeuge: Bemaßungsbruch (DIMBREAK — klicken Sie auf eine Bemaßung für eine manuelle Unterbrechung oder wählen Sie „Automatisch“, um Kreuzungen in ausgewählten oder allen sichtbaren Bemaßungen zu unterbrechen). Auto-Abstand (DIMAUTOSPACE) hält kürzere Bemaßungen innerhalb längerer und rückt gedrängte Texte oder sich kreuzende Maßhilfslinien nach außen — mit Vorschau vor der Übernahme. Bemaßung prüfen (DIMINSPECT) legt Kennzeichnung, Prüfrate und Rahmenform fest; Führungslinien ausrichten (MLEADERALIGN) richtet an einer angeklickten Linie aus; Positionen nummerieren (TCOUNT) und Arbeitsblatt (WORKSHEET) greifen auf die Zeichnungsgeometrie zu. Text gravieren (STROKEFONT) behält eine bearbeitbare Kopie auf einem ausgeblendeten Layer."
+        "Beschriften › Bemaßungs-, Führungs- & Datenwerkzeuge: Bemaßungsbruch (DIMBREAK — klicken Sie auf eine Bemaßung für eine manuelle Unterbrechung oder wählen Sie „Automatisch“, um Kreuzungen in ausgewählten oder allen sichtbaren Bemaßungen zu unterbrechen). Auto-Abstand (DIMAUTOSPACE) hält kürzere Bemaßungen innerhalb längerer und rückt gedrängte Texte oder sich kreuzende Maßhilfslinien nach außen — mit Vorschau vor der Übernahme. Bemaßung prüfen (DIMINSPECT) legt Kennzeichnung, Prüfrate und Rahmenform fest; Führungslinien ausrichten (MLEADERALIGN) richtet an einer angeklickten Linie aus; Positionen nummerieren (TCOUNT) und Arbeitsblatt (WORKSHEET) greifen auf die Zeichnungsgeometrie zu. Text gravieren (STROKEFONT) behält eine bearbeitbare Kopie auf einem ausgeblendeten Layer.",
+        "Neue Bemaßungen kommen auf den Layer, auf dem die Zeichnung ihre Bemaßungen hat, oder auf den aktuellen Layer, wenn Sie einen Layer dafür aktuell gemacht haben (einen leeren Layer oder einen nur mit Bemaßungen oder Text). In Bemaßungsstile wählt Layer für neue Bemaßungen zwischen Automatisch, Aktueller Layer oder einem benannten Layer. Kommt eine Bemaßung nicht auf den aktuellen Layer, nennt die Leiste unter der Befehlszeile den Layer und bietet Auf aktuellen Layer verschieben an.",
+        "Doppelklicken Sie auf einen Text, einen mehrzeiligen Text, eine Bemaßung, eine Führungslinie oder eine Tabelle, um den neuen Text in Eigenschaften einzugeben. Enter oder das Verlassen des Felds speichert ihn als einen Rückgängig-Schritt; Esc behält den alten Text."
+      ]
+    },
+    "dimension-value-place": {
+      "title": "Maßtext verschieben oder nach außen setzen",
+      "summary": "Setzen Sie den Maßtext einer Bemaßung dorthin, wo Sie ihn haben möchten, zum Beispiel außerhalb der Maßlinie, und setzen Sie ihn mit einem Klick zurück.",
+      "coreTitle": "Maßtext verschieben oder nach außen setzen",
+      "coreSummary": "Setzen Sie den Maßtext einer Bemaßung dorthin, wo Sie ihn haben möchten, zum Beispiel außerhalb der Maßlinie, und setzen Sie ihn mit einem Klick zurück.",
+      "keywords": [
+        "bemaßung",
+        "maß",
+        "dim",
+        "maßtext",
+        "maßzahl",
+        "text verschieben",
+        "außen",
+        "pfeile außen",
+        "zurücksetzen",
+        "griff",
+        "führungslinie",
+        "schmal",
+        "dimtedit",
+        "dimtmove",
+        "dimatfit",
+        "linear",
+        "ausgerichtet",
+        "winkel",
+        "bogenlänge"
+      ],
+      "steps": [
+        "Wählen Sie eine lineare, ausgerichtete, Winkel- oder Bogenlängenbemaßung aus. Auf dem Maßtext sitzt ein Griff.",
+        "Klicken Sie auf den Griff auf dem Maßtext und dann dorthin, wo der Maßtext stehen soll, zum Beispiel außerhalb der Maßlinie. Esc bricht ab, Ctrl+Z macht es rückgängig.",
+        "In DIMSTYLE legt „Wenn der Maßtext verschoben wird“ fest, was geschieht: „Die Maßlinie folgt dem Maßtext“, „Eine Linie führt zum Maßtext“ oder „Der Maßtext steht allein, ohne Linie“. „Speichern & als aktuellen Bemaßungsstil festlegen“ verwendet die Wahl für alle Bemaßungen mit diesem Stil. Das gilt auch für Maßtexte, die zwischen den Hilfslinien keinen Platz haben und von selbst außen stehen.",
+        "Um den Maßtext wieder in die Mitte der Maßlinie zu setzen, wählen Sie die Bemaßung aus und wählen Sie in den Eigenschaften „Maßtext zurücksetzen“.",
+        "Ist zwischen den Hilfslinien zu wenig Platz, gehen die Pfeile von selbst nach außen, und der Maßtext ebenfalls, wenn er nicht hineinpasst. Bemaßungen mit genug Platz sehen aus wie zuvor.",
+        "Der Maßtext bleibt, wo Sie ihn hingesetzt haben, wenn Sie als DXF oder DWG speichern und die Datei wieder öffnen, in PDF und SVG und nach MOVE, ROTATE, SCALE, MIRROR, STRETCH und Rückgängig."
       ]
     },
     "parametric-constraints": {
@@ -652,8 +701,9 @@
       "steps": [
         "Wechseln Sie in der unteren Statusleiste von „Modell“ auf eine Layout-Registerkarte (z. B. Layout1 / Layout2), um Ihr Blatt mit Rahmen und Schriftfeld anzuzeigen.",
         "Verwenden Sie LAYOUT und MVIEW, um Papierformat (A4–A0, ANSI/Arch), Ausrichtung, Maßstab (1:1, 1:50, 1:100, Einpassen), Monochrom-Plotstil und mehrere maßstäbliche Ansichtsfenster einzurichten.",
-        "Drücken Sie Ctrl+P oder starten Sie PLOT, um eine gestochen scharfe, durchsuchbare Vektor-PDF direkt aus dem Browser oder der Desktop-App zu exportieren.",
-        "Verwenden Sie PUBLISH, um mehrere Layouts gesammelt auszugeben, oder ETRANSMIT, um DWG, DXF, F2D, Rasterunterlagen und eine Dateiliste in einem ZIP-Archiv zu bündeln."
+        "Drücken Sie Ctrl+P oder führen Sie PLOT aus, um direkt eine scharfe, durchsuchbare Vektor-PDF zu exportieren. Wählen Sie Druckbereich (Ganze Zeichnung, Auswahl oder Fenster auf Zeichnung wählen — Esc bricht nur die Fensterauswahl ab und kehrt mit Ihren Einstellungen zurück) sowie Ränder (Standard 10 mm oder Ganze Seite 0 mm für echte 1:1-Blätter bis zum Rand ohne Desk2D-Außenrahmen). Die Seitenvorschau folgt Ihrer aktiven CTB/STB-Stifttabelle, Monochrom und Graustufen. Helle Farben abdunkeln betrifft nur helle Linien, Texte und Linienschraffuren (Vollflächen und Verläufe behalten ihre Helligkeit, außer Farbe 7), und Monochrom druckt Flächen in Graustufen; eigene CTB-/STB-Regeln haben immer Vorrang. Bei festem Maßstab warnt der Dialog vor Abschneiden und bietet Ein-Klick-Lösungen: Ganze Seite (0 mm Rand), Blatt drehen, größeres Format oder kleinerer Maßstab.",
+        "Verwenden Sie PUBLISH, um mehrere Layouts gesammelt auszugeben, oder ETRANSMIT, um DWG, DXF, F2D, Rasterunterlagen und eine Dateiliste in einem ZIP-Archiv zu bündeln.",
+        "Datei › Alle als PDF exportieren… (EXPORTALLPDF) exportiert alle geöffneten Zeichnungen: Jeder Plan, den Sie eingerichtet haben, wird eine eigene Seite in seinem eigenen Papierformat und seiner Ausrichtung. Unberührte Standardpläne werden ausgelassen, und der Dialog nennt die Seitenzahl der PDF."
       ]
     },
     "sheets-publish-package": {
@@ -688,7 +738,7 @@
         "Ausgabe › Pläne & Publizieren › Pläne (LAYOUT) listet Ihre Blätter auf. Desk2D startet jede Zeichnung mit zwei automatischen Blättern; benennen Sie eines um oder fügen Sie ein Ansichtsfenster hinzu, wird es zu Ihrem eigenen Layout.",
         "MVIEW platziert ein Ansichtsfenster mit der Maus: Klicken Sie zwei Ecken auf dem Blatt an. Die Ecken fangen an Blattrand, Seitenrand, Schriftfeld und anderen Ansichtsfenstern. Geben Sie 50 für 1:50 oder FIT für automatischen Maßstab ein; ARRANGE füllt das Blatt mit gleichmäßigen Ansichtsfenstern. Enter oder Esc beendet.",
         "VPLAYER blendet einen Layer nur in einem einzelnen Ansichtsfenster aus oder ein: Geben Sie den Layernamen ein (z. B. MOEBEL). Eine erneute Eingabe blendet ihn wieder ein. Funktioniert auch aus dem Modellbereich — Desk2D wechselt dann automatisch aufs Blatt.",
-        "PAGESETUP legt Papierformat, Ausrichtung, Maßstab, Schriftfeld, Blatttitel und Zeichnungsnummer fest. PLOTSTYLE definiert die Stifttabelle: Bildschirmfarbe → Papierfarbe und Strichstärke.",
+        "PAGESETUP legt Papierformat, Ausrichtung, Maßstab, Ränder (Standard 10 mm oder Ganze Seite 0 mm), Schriftfeld, Titel und Zeichnungsnummer fest. PLOTSTYLE definiert die Stifttabelle: Bildschirmfarbe → Papierfarbe und Strichstärke.",
         "PUBLISH speichert die angehakten Blätter als eine gemeinsame PDF (mit PDF-Layern). SHEETSET erledigt dasselbe zeichnungsübergreifend für einen Plansatz, nummeriert die Blätter und kann ein Inhaltsverzeichnis auf der Zeichenfläche platzieren.",
         "Paket & Austausch: ETRANSMIT erzeugt eine ZIP-Datei mit Zeichnung, DXF, Stifttabellen und Dateiliste; TEMPLATE speichert eine .dwt-Vorlage (DWG-Vorlage) sowie optional eine .f2dt; SAVEGIT speichert ein Textformat für die Versionskontrolle (führt nie selbst Commits aus); DWGOUTMODERN speichert DWG + DXF und zeigt die geschriebene DWG-Version an."
       ],
@@ -752,10 +802,10 @@
         "audit"
       ],
       "steps": [
-        "Extras › DWG-Vergleich: Öffnen Sie beide Revisionen und klicken Sie auf „Vergleichen“; der Dialog erkennt anhand der Dateinamen automatisch die ältere Zeichnung (bei Bedarf umstellbar). Rot = entfernt, Grün = hinzugefügt, Blau = verschoben, jeweils von der älteren zur neueren Zeichnung gezählt. Die Ergebniskarte bleibt neben der Zeichnung geöffnet — mit Filtern, CSV-Export und „Hinzugefügte Objekte kopieren“ (überspringt Duplikate und Linien der Länge Null).",
-        "Extras › Zählen (COUNT): Zählt die gesamte Zeichnung oder Ihre Auswahl, warnt vor übereinanderliegenden Blöcken („Zusätzliche Kopien auswählen“, dann Delete) und platziert eine Zähltabelle an der angeklickten Stelle.",
-        "Extras › Stückliste (BOM): Eine Zeile pro Block mit Stückzahl und je eine Spalte pro Attribut (z. B. Positionsnummer). Wählen Sie Zeilen, Blocktypen und Spalten aus, laden Sie danach eine CSV herunter (verwenden Sie „;“ für deutsches/europäisches Excel) oder platzieren Sie die Tabelle mit Geistervorschau und Objektfang auf der Zeichenfläche.",
-        "Extras › Prüfung vor Export → Bereinigen & vorbereiten zeigt eine Vorschau von Reparaturen, überlappenden Linien und optionalem Verbinden auf demselben Layer (0,001 mm). Einmal anwenden, mit Ctrl+Z rückgängig machen. Prüfen Sie verbleibende Hinweise vor dem DXF-Export. Die Prüfung listet Zeichnungsfehler, Objekte der Länge Null, Z-Höhenwerte, lose Linienenden, überlappende Bemaßungen und gestapelte Kopien auf — jeweils mit „Auswählen & zoomen“ und direkter Korrektur. „Prüfen & Reparieren“ fragt vor jedem Löschvorgang nach (Ctrl+Z macht rückgängig).",
+        "Extras › DWG-Vergleich: Öffnen Sie beide Revisionen und klicken Sie auf „Vergleichen“; der Dialog schlägt die ältere Zeichnung anhand der Revision, des in der Datei gespeicherten Datums, des Dateidatums oder der Öffnungsreihenfolge vor, fragt nach, wenn nichts davon entscheidet, und „Tauschen“ dreht die Reihenfolge um. Rot − = entfernt, Grün + = hinzugefügt, Blau → = verschoben, Orange Δ = geändert (vorher → nachher; klicken Sie auf eine Zeile in der Liste der Änderungen, um dorthin zu zoomen), jeweils von der älteren zur neueren Zeichnung gezählt. Die Ergebniskarte bleibt neben der Zeichnung geöffnet — mit Filtern, CSV-Export und „Hinzugefügte Objekte kopieren“ (überspringt Duplikate und Linien der Länge Null).",
+        "Extras › Zählen (COUNT): Zählt die gesamte Zeichnung oder Ihre Auswahl, warnt vor übereinanderliegenden Blöcken („Zusätzliche Kopien auswählen“, dann Delete) und platziert eine Zähltabelle an der angeklickten Stelle. Blöcke in anderen Blöcken werden mitgezählt: Eine Zeile zeigt z. B. „HOCKER 4 (1 in der Zeichnung, 3 in anderen Blöcken)“, und Auswählen markiert die einzelnen Kopien und die Blöcke, die die übrigen enthalten.",
+        "Extras › Stückliste (BOM): Eine Zeile pro Block mit Stückzahl und je eine Spalte pro Attribut (z. B. Positionsnummer). Wählen Sie Zeilen, Blocktypen und Spalten aus, laden Sie danach eine CSV herunter (verwenden Sie „;“ für deutsches/europäisches Excel) oder platzieren Sie die Tabelle mit Geistervorschau und Objektfang auf der Zeichenfläche. „Blöcke in anderen Blöcken mitzählen“ ist standardmäßig aktiviert: Ein Block, der andere enthält (z. B. eine Kücheninsel), behält seine eigene Zeile, und jeder Block darin wird einmal in seiner eigenen Zeile gezählt, sodass nichts doppelt gezählt wird. Deaktivieren Sie die Option, um nur die direkt in der Zeichnung platzierten Blöcke aufzulisten. Zählen, Stückliste, deren Tabelle und die CSV liefern dieselben Zahlen. Objekte auf ausgeblendeten oder gefrorenen Layern werden nicht gezählt, auch nicht in Blöcken, außer Sie aktivieren „Objekte auf ausgeblendeten Layern einschließen“.",
+        "Extras › Prüfung vor Export → Bereinigen & vorbereiten zeigt eine Vorschau von Reparaturen, überlappenden Linien und optionalem Verbinden auf demselben Layer (0,001 mm). Einmal anwenden, mit Ctrl+Z rückgängig machen. Prüfen Sie verbleibende Hinweise vor dem DXF-Export. Die Prüfung listet Zeichnungsfehler, Objekte der Länge Null, Z-Höhenwerte, lose Linienenden, überlappende Bemaßungen und gestapelte Kopien auf — jeweils mit „Auswählen & zoomen“ und direkter Korrektur. „Prüfen & Reparieren“ fragt vor jedem Löschvorgang nach (Ctrl+Z macht rückgängig). Aus dem PDF-Dialog geöffnet, nennt die Prüfung den zu prüfenden Punkt und bietet ‹ Zurück zum PDF-Dialog mit Ihrer Auswahl an. Für Laser und CNC gelten für offene Enden und doppelte Pfade dieselben Regeln wie in Laser Studio, mit einem Klick zur Bereinigung in Laser Studio. Eine Zeichnung, die nicht nach Schneidarbeit aussieht, etwa ein Grundriss, erhält stattdessen einen kurzen Hinweis. AUDIT prüft nur die Daten der Zeichnung, nicht, ob die Datei geschnitten werden kann.",
         "Ansicht › Prüf-Band (Trace): Eine rote Kommentarebene über der Zeichnung; die Zeichnung selbst bleibt unverändert. Extras › Zur Prüfung teilen speichert eine offline nutzbare HTML-Seite für Ihren Kunden; dessen gespeicherte .json-Datei kommt über „Markierungen importieren“ als neuer (inaktiver) Prüflayer zurück."
       ]
     },
@@ -782,7 +832,7 @@
       "steps": [
         "Jedes geöffnete Fenster besitzt seinen eigenen isolierten Auto-Speichern-Slot (sicher für mehrere Registerkarten sowie Windows-RDS-Mehrbenutzerserver).",
         "Kleine und mittlere Zeichnungen werden blitzschnell im Browserspeicher automatisch gesichert; große Zeichnungen (ab 4.000 Objekten auf oberster Ebene oder 12.000 Block-Objekten) wechseln automatisch auf asynchrones IndexedDB-Auto-Speichern, sodass Eingaben und Pan niemals stocken.",
-        "Wird ein Fenster unerwartet mit ungesicherten Änderungen geschlossen, klicken Sie beim nächsten Start in der Zeichnungsregisterkarten-Leiste auf „Auto-Speichern wiederherstellen“.",
+        "Wird ein Fenster unerwartet mit ungespeicherten Änderungen geschlossen, zeigt die Startkarte beim nächsten Start zuerst die ungespeicherten Zeichnungen: Klicken Sie auf „Alle wiederherstellen“ oder in einer Zeile auf „Wiederherstellen“. Nichts wird gelöscht, außer Sie wählen „Verwerfen“ und bestätigen; die Schaltfläche in der Zeichnungsregisterkarten-Leiste zeigt die Liste wieder an.",
         "Große Zeichnungen nutzen einen räumlichen 2D-BVH-Index, stilgebündeltes Canvas2D-Rendering, Frustum-Culling und zweischichtige Canvas-Aktualisierungen, damit Zeigen, Fangen, Pan und Zoom stets flüssig bleiben."
       ],
       "tips": [
@@ -871,7 +921,7 @@
     },
     "sketch-dimensions": {
       "title": "Skizzenmaße: grob zeichnen, dann bemaßen (SKETCHDIM)",
-      "summary": "Zeichnen Sie eine grobe Kontur, klicken Sie auf eine Kante, platzieren Sie das Maß und geben Sie die Länge ein: Das Maß steuert die Geometrie. Getriebene Maße stehen in Klammern.",
+      "summary": "Zeichnen Sie eine grobe Kontur, klicken Sie auf eine Kante, einen Kreis, einen Bogen oder zwei Linien, platzieren Sie das Maß und geben Sie den Wert ein: Das Maß steuert die Geometrie. Getriebene Maße stehen in Klammern.",
       "keywords": [
         "skizze",
         "skizzenmaß",
@@ -882,18 +932,25 @@
         "bemaßung",
         "inventor",
         "parametrisch",
-        "länge"
+        "länge",
+        "radius",
+        "durchmesser",
+        "winkel",
+        "referenz"
       ],
       "steps": [
         "Aktivieren Sie in den Einstellungen „Vorschau- / Experimentelle Funktionen anzeigen“, öffnen Sie die Registerkarte Parametrisch und klicken Sie auf Skizzenmaß (oder geben Sie SKETCHDIM ein).",
-        "Zeichnen Sie die Form zuerst grob mit LINE, PLINE oder RECTANG. Die Größen müssen noch nicht stimmen.",
-        "Klicken Sie auf eine Linie oder eine gerade Polylinienkante. Ein Maß folgt dem Cursor: Klicken Sie dort, wo die Maßlinie liegen soll (OSNAP funktioniert). Ausgerichtet, Horizontal und Vertikal in der Befehlszeile wechseln, was gemessen wird.",
-        "Geben Sie die Länge in das Feld im Maß ein und drücken Sie Enter: Die Geometrie ändert sich sofort. Enter ohne neuen Wert behält die aktuelle Länge. Esc bricht das begonnene Maß ab.",
-        "Doppelklicken Sie später auf ein Maß, um einen neuen Wert einzugeben. Strg+Z macht jeweils ein Maß oder eine Änderung rückgängig.",
-        "Wenn andere Regeln eine Länge bereits festlegen, wird das Maß getrieben: Es steht in Klammern und zeigt nur die Länge. Wählen Sie ein Maß und drücken Sie Entf, um es zusammen mit seiner Regel zu entfernen."
+        "Zeichnen Sie die Form zuerst grob mit LINE, PLINE, RECTANG, CIRCLE oder ARC. Die Größen müssen noch nicht stimmen.",
+        "Länge: Klicken Sie auf eine Linie oder eine gerade Polylinienkante. Ein Maß folgt dem Cursor: Klicken Sie dort, wo die Maßlinie liegen soll (OSNAP funktioniert). Ausgerichtet, Horizontal und Vertikal in der Befehlszeile wechseln, was gemessen wird.",
+        "Radius oder Durchmesser: Klicken Sie auf einen Kreis, einen Bogen oder ein gebogenes Polylinien-Segment. Klicken Sie dorthin, wo das Maß liegen soll. Radius und Durchmesser in der Befehlszeile wechseln zwischen R und Ø.",
+        "Winkel: Klicken Sie auf eine Linie und dann auf eine zweite Linie oder gerade Kante, die nicht parallel ist. Bewegen Sie die Maus in den gewünschten Winkel (das Maß zeigt, welcher es ist) und klicken Sie, um ihn zu platzieren.",
+        "Geben Sie den Wert in das Feld im Maß ein und drücken Sie Enter: Die Geometrie ändert sich sofort. Sowohl 12,5 als auch 12.5 funktionieren. Enter ohne neuen Wert behält den aktuellen Wert. Esc im Feld geht zurück, damit Sie ein anderes Objekt anklicken können; ein weiteres Esc beendet das Werkzeug.",
+        "Stehen andere Maße oder Regeln im Weg, nennt das Feld sie in einfachen Worten und umrandet sie in der Zeichnung rot. Ändern oder löschen Sie diese zuerst, oder klicken Sie auf Als getriebenes Maß, um das neue Maß in Klammern zu behalten.",
+        "Doppelklicken Sie später auf ein Maß, um einen neuen Wert einzugeben. Ctrl+Z macht jeweils ein Maß oder eine Änderung rückgängig. Wählen Sie ein Maß und drücken Sie Entf, um es zusammen mit seiner Regel zu entfernen."
       ],
       "tips": [
-        "Wählen Sie vor dem Klick auf Skizzenmaß eine Linie, um direkt ihr Maß zu platzieren. Wählen Sie eine Polylinie, um nur ihre Kanten anklicken zu können.",
+        "Wählen Sie vor dem Klick auf Skizzenmaß eine Linie, einen Kreis oder einen Bogen, um direkt dessen Maß zu platzieren. Wählen Sie zwei Linien, um den Winkel zwischen ihnen zu bemaßen. Wählen Sie eine Polylinie, um nur ihre Kanten und Bögen anklicken zu können.",
+        "Ein Radius an einem gebogenen Polylinien-Segment behält die Krümmung des Segments: Die beiden Endpunkte verschieben sich, sodass der Bogen den neuen Radius erhält.",
         "DWG- und DXF-Dateien erhalten die berechnete Geometrie und die Maße als normale Bemaßungen. Die steuernden Regeln werden in .f2d gespeichert."
       ]
     },
@@ -919,13 +976,17 @@
         "laser",
         "plasma",
         "sperrholz",
-        "tabelle"
+        "tabelle",
+        "nur platten"
       ],
       "steps": [
         "Öffnen Sie Ausgabe → 2D-Verschachtelung (oder geben Sie NEST / NESTING in der Befehlszeile ein).",
         "Verwenden Sie Geometrie aus der aktuellen Zeichnung oder importieren Sie mehrere .dxf-, .dwg-, .svg- oder .f2d-Teiledateien in einem Stapel direkt im Verschachtelungs-Studio.",
         "Bearbeiten Sie Stückzahlen, zulässige Drehungen, Faserrichtungssperre, Priorität sowie Tafelmaße und Ränder in der Excel-ähnlichen Teileliste.",
-        "Starten Sie die Echtform-Verschachtelung im Hintergrund (Innenbohrungen bleiben fest mit ihrem Bauteil verbunden) und exportieren Sie anschließend jede Tafel per „Blatt-DXF exportieren“ oder klicken Sie auf „Apply to Drawing“ (Auf Zeichnung anwenden)."
+        "Starten Sie die Echtform-Verschachtelung im Hintergrund (Innenbohrungen bleiben fest mit ihrem Bauteil verbunden) und exportieren Sie anschließend jede Tafel per „Blatt-DXF exportieren“ oder klicken Sie auf „Apply to Drawing“ (Auf Zeichnung anwenden).",
+        "Nach „Apply to Drawing“ (Auf Zeichnung anwenden) bleiben die Originale liegen, eine Datei der ganzen Zeichnung würde also jedes Teil zweimal schneiden. Wählen Sie für den Laser „Nur Platten“: Die Schaltfläche nach dem Anwenden, DXF/DWG/SVG exportieren (auch als Befehle DXFOUT, DWGOUT und SVGOUT), DWG + DXF, Als ZIP senden, Stapelexport, WBLOCK, Plotten und PDF veröffentlichen bieten es an. „Nur Platten“ wird für dieses Nesting gemerkt; „Gesamte Zeichnung“ gilt nur für diese eine Datei. Teile trennen trennt die Teile auf den Platten. Speichern und Speichern unter behalten weiterhin die ganze Zeichnung.",
+        "Vor dem Schneiden prüfen im Verschachtelungsfenster zählt Linien und Bögen, die doppelt gezeichnet sind (sie würden doppelt geschnitten), und löscht sie mit einem Klick (Duplikate löschen). Es zeigt jede Kontur, die nicht schließt, mit dem Grund und lässt ein Schriftfeld oder einen Zeichnungsrahmen aus der Verschachtelung heraus (Als Teil verschachteln nimmt ihn wieder auf). Platten-DXF exportieren schreibt eine DXF pro Platte, auf 0,0 genullt, in einer ZIP.",
+        "Teile übernehmen den Markierungstext im Inneren oder den Blocknamen und behalten die Zeichnungsreihenfolge bei. Jeder Tafel-Tab zeigt an, welche und wie viele Teile auf dieser Tafel liegen, und PDF exportieren erzeugt eine mehrseitige Tafelübersicht mit Tafelnummern und Teileanzahlen pro Tafel. Tafelgröße, Abstand und Tafel füllen werden beim erneuten Öffnen gemerkt, + Dateien hinzufügen behält die aktive Zeichnung bei, kleine Eckenüberstände werden sauber gekappt, und beim Ausschalten von Löcher behalten erscheint eine deutliche Warnung."
       ]
     },
     "nesting-remnant": {
@@ -982,10 +1043,10 @@
         "Verwenden Sie Dateinamenregeln (+ Links kürzen, + Rechts kürzen, + Ersetzen), um einen Teil jedes Dateinamens zu extrahieren — z. B. 1_1234-rev3_dex2.dxf → 1234-rev3 durch Kürzen links am 1. „_“ von links und rechts am 1. „_“ von rechts. Nutzen Sie „Zu allen Dateien hinzufügen“, um stapelweiten Text (z. B. „Charge 41235“) anzuhängen, voranzustellen oder darunter zu stapeln, oder passen Sie die Vorlage mit Platzhaltern wie {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3} an.",
         "Klicken Sie auf + Dateien hinzufügen oder + Ordner hinzufügen (oder ziehen Sie Dateien hinein), um einen Stapel zu laden. Jede Zeile zeigt Dateiname, den zu gravierenden Text (direkt bearbeitbar), Unterzeile, Höhe, Passform und Warnungen.",
         "Blättern Sie mit den Pfeiltasten oder Zurück/Weiter und vergleichen Sie Vorher / Nachher. Klicken Sie irgendwo in die Vorschau (oder ziehen Sie in „Nachher“), um die Gravur für diese Datei frei zu positionieren; 90° drehen, Auto-Platzieren, exakte X-/Y-Koordinaten und dateispezifische Höhe (H) stehen direkt unter der Vorschau.",
-        "Für die offene Zeichnung klicken Sie auf „Apply to Drawing“ (Auf Zeichnung anwenden) (ein Rückgängig-Schritt) oder „Auf Zeichenfläche platzieren“, um die Position selbst mit Geistervorschau und Objektfang anzuklicken (ein roter Rahmen wird nicht platziert; R dreht, Esc bricht ab und kehrt zum Stapel zurück). Die offene Zeichnung wird nur direkt im Tab geändert. Für Stapeldateien klicken Sie auf „Save“ (Speichern): Zuvor wird nichts geschrieben, Originale werden nie ohne Rückfrage überschrieben und ein Bericht (CSV/JSON) liegt bei."
+        "Klicken Sie für die offene Zeichnung auf Auf Zeichnung anwenden (ändert direkt in einem Rückgängig-Schritt) oder auf Auf Zeichnung platzieren, um die Position mit Vorschau und Objektfang selbst anzuklicken (ein rotes Feld wird nicht platziert; R dreht, Esc bricht ab und kehrt zum Stapel zurück). Auf Zeichnung anwenden funktioniert auch bei jeder geladenen Stapeldatei und fügt das gravierte Teil in einem Rückgängig-Schritt zur offenen Zeichnung hinzu. Beim Hinzufügen von Stapeldateien wird die Zeile der offenen Zeichnung automatisch abgewählt. Klicken Sie auf Speichern, um die ausgewählten Stapeldateien zu exportieren: Vorher wird nichts geschrieben, Originale werden nie ohne Rückfrage überschrieben, und ein Bericht (CSV/JSON) liegt bei."
       ],
       "tips": [
-        "Text, der selbst in Mindesthöhe nicht hineinpasst oder keine geschlossene Kontur findet, wird als „Zu prüfen“ markiert und erst gespeichert, nachdem Sie ihn verschoben oder die Einstellungen angepasst haben.",
+        "Text, der bei Mindesthöhe nicht passt oder keine geschlossene Kontur hat, wird als „Zu prüfen“ markiert und erst gespeichert, wenn Sie ihn verschieben oder die Einstellungen ändern. Alle angehakten Zeilen, die nicht gespeichert werden können, werden mit Grund sowohl vor dem Speichern (mit Schaltfläche Erste zeigen) als auch nach dem Speichern aufgeführt.",
         "Wählen Sie „Aufgelöste Linien“, wenn Ihre Laser-/CAM-Software keine TEXT-Objekte liest. TEXT nutzt die entsprechende SHX-Einlinien-Schriftart (simplex.shx, romans.shx …).",
         "„Alte Gravur ersetzen“ entfernt Text und erkannte Desk2D-Gravurlinien im Teil. Unmarkierte Linien und Polylinien bleiben erhalten, einschließlich Linien aus älteren Exporten.",
         "Der Gravurlayer bleibt strikt vom Schneidlayer getrennt, damit die Maschine ihn einem Markierstift zuordnen kann. Liegt auf diesem Layer bereits eine Schneidkontur, wird die Zeile gesperrt, bis Sie einen anderen Layer wählen.",
@@ -993,11 +1054,12 @@
       ]
     },
     "ai-to-laser-studio": {
-      "title": "AI → Laser Studio — Illustrator (.ai) zu laserfertigen Dateien (AILASER)",
+      "title": "Illustrator → Laser Studio — Illustrator-Dateien (.ai) zu laserfertigen Dateien (AILASER)",
       "summary": "Bereiten Sie komplexe Adobe-Illustrator- (.ai), SVG-, PDF- oder geöffnete CAD-Zeichnungen ohne Detailverlust automatisch fürs Laserschneiden auf: Layer-/Bearbeitungszuordnung (CUT / SCORE / ENGRAVE), Schließen von Mikrolücken, Vereinigen überlappender Schnitte, automatische Schablonenstege für schwebende Inseln, tangentiale Bogenanpassung und 1-Klick-DXF/SVG-Export.",
       "keywords": [
         "ai",
         "illustrator",
+        "ai → laser",
         "ailaser",
         "laser",
         "cut",
@@ -1021,7 +1083,7 @@
         "vergleichen"
       ],
       "steps": [
-        "Öffnen Sie Extras → AI → Laser (oder geben Sie AILASER / AILASERSTUDIO ein). Bei geöffneter Zeichnung oder ausgewählten Objekten wird sofort geladen; bei leerer Zeichnung klicken Sie auf + Dateien hinzufügen oder ziehen eine oder mehrere .ai-/.svg-/.pdf-Dateien hinein.",
+        "Öffnen Sie Extras → Illustrator → Laser (oder geben Sie AILASER / AILASERSTUDIO ein). Bei geöffneter Zeichnung oder ausgewählten Objekten wird sofort geladen; bei leerer Zeichnung klicken Sie auf + Dateien hinzufügen oder ziehen eine oder mehrere .ai-/.svg-/.pdf-Dateien hinein.",
         "Vergleichen Sie Vorher und Nachher nebeneinander oder mit dem Schieberegler. „Änderungen anzeigen“ (standardmäßig aktiv) graut alles Unveränderte in „Nachher“ aus und hebt nur die Änderungen hervor — entfernte Doppelschnitte (gestrichelt, ✕), geschlossene Lücken und verbundene Segmente (○), nach SCORE/ENGRAVE verschobene Pfade (◇), reparierte oder vereinigte Konturen (□), hinzugefügte Schablonenstege (■) sowie Stellen, die noch Aufmerksamkeit erfordern (▲) — jeweils mit eigener Farbe, eigenem Linienstil und Symbol. Geglättete Pfade (als Bögen neu eingepasste Kurven, gepunktet) bilden ebenfalls eine eigene Kategorie. Klicken Sie einen Legenden-Chip an, um eine Kategorie ein- oder auszublenden; schalten Sie „Änderungen anzeigen“ aus, um die normalen CUT/SCORE/ENGRAVE-Farben zu sehen. In „Vorher“ erklärt die Legende zusätzlich die gefundenen Problemstellen im Original: schwebende Inseln (violett gestrichelt), offene Enden (rote Punkte) und Kreuzungen (orange Ringe).",
         "Klicken Sie eine beliebige Zeile in der Änderungszusammenfassung an (z. B. „1 Duplikat entfernt…“), um Vorher und Nachher genau auf diese Stelle zu zoomen; ein weiterer Klick springt zur nächsten Stelle (1/3, 2/3 …). Drücken Sie Esc oder „Alles einpassen“, um die Hervorhebung aufzuheben und herauszuzoomen.",
         "Prüfen Sie die Übersichtskennzahlen (Offene Schnitte, Kreuzungen, Inseln, Eingepasste Bögen, Knoten, Größe in mm) und überschreiben Sie bei Bedarf jede Illustrator-Ebenenrolle direkt (Auto / CUT / SCORE / ENGRAVE / Ignorieren).",
@@ -1034,6 +1096,36 @@
         "Die tangentiale Bogenanpassung ersetzt schwere Splines und dichte Mikrosegmente durch echte Kreisbögen (≤ 0,03 mm Sehnenfehler) und sorgt für schnelles, brandmarkenfreies G02/G03-Laserschneiden sowohl in DXF R12 als auch in SVG.",
         "Geglättete Pfade (als Bögen eingepasste Kurven) betreffen meist fast jeden Pfad; daher startet diese Kategorie in „Änderungen anzeigen“ ausgeblendet — außer Glättung ist die einzige Geometrieänderung der Datei. Klicken Sie auf den Chip, um alle eingepassten Kurven sichtbar zu machen.",
         "Das Abzeichen zeigt nur dann „✓ Laserfertig“, wenn keinerlei Prüfung (Import- oder Bereinigungswarnungen) nötig ist; andernfalls lautet es „⚠ Laserfertig — Warnungen prüfen“, passend zum Prüfstatus in der Dateiliste."
+      ]
+    },
+    "academy-mode": {
+      "title": "Academy-Modus — das kurze Video zum Befehl, den Sie starten (ACADEMY)",
+      "summary": "Eine Lernhilfe in der Vorschau: Solange sie eingeschaltet ist, zeigt jeder Befehl, den Sie über die Multifunktionsleiste oder die Befehlszeile starten, sein kurzes Anleitungsvideo in einer schmalen Spalte neben der Zeichnung, z. B. das LINE-Video, wenn Sie LINE starten.",
+      "keywords": [
+        "academy",
+        "academy-modus",
+        "lernen",
+        "lernmodus",
+        "schulung",
+        "kurs",
+        "video",
+        "film",
+        "anleitung",
+        "tutorial",
+        "youtube"
+      ],
+      "steps": [
+        "Schalten Sie Einstellungen → Vorschau- / Experimentelle Funktionen anzeigen ein, setzen Sie darunter das Häkchen bei Academy-Modus und klicken Sie auf Speichern. Sie können ihn auch mit Ansicht → Academy oder durch Eingabe von ACADEMY ein- und ausschalten.",
+        "Starten Sie einen Befehl wie gewohnt, über eine Schaltfläche der Multifunktionsleiste oder durch Eingabe (z. B. L für LINE). Der Befehl läuft normal; eine schmale Spalte neben der Zeichnung (nie darüber) zeigt das Vorschaubild und den Titel seines kurzen Anleitungsvideos.",
+        "Klicken Sie auf das Vorschaubild, um das Video anzusehen. Es öffnet sich auf YouTube in einem eigenen Browserfenster; lässt Ihr Browser das nicht zu, öffnet es sich wie bisher in einem neuen Tab. Vor Ihrem Klick wird nichts von YouTube geladen.",
+        "Wählen Sie unten in der Spalte, wie sie angezeigt wird. Von selbst ausklappen (Standard): Sie wartet als schmaler Streifen am Rand, öffnet sich von selbst, wenn Sie einen Befehl mit Video starten, und klappt bei einem Befehl ohne Video wieder ein. Sie öffnet sich nie unter dem Mauszeiger oder während Sie eine Maustaste gedrückt halten; sie wartet, bis Sie die Maus wegbewegen. Immer: Sie bleibt offen. Manuell: Sie bleibt ein Streifen, bis Sie darauf klicken.",
+        "Ziehen Sie den linken Rand der offenen Spalte, um sie breiter oder schmaler zu machen, oder verwenden Sie − und + unten. Mit der Tastatur: Mit Tab zum Rand und dann ← und →. Die Zeichnung bleibt, wo sie ist, und die Breite wird gespeichert.",
+        "Klicken Sie auf ›, um die Spalte zum schmalen Streifen einzuklappen; klicken Sie auf den Streifen, um sie auszuklappen. Esc bricht zuerst einen laufenden Befehl ab oder hebt die Auswahl auf; das nächste Esc in der Zeichnung klappt die offene Spalte ein (bei Immer bleibt sie offen). ✕ oder Esc in der Spalte schließt sie und schaltet den Academy-Modus aus, sodass Ansicht → Academy nicht mehr gedrückt aussieht; klicken Sie auf Ansicht → Academy, um sie wieder zu öffnen.",
+        "Befehle ohne eigenes kurzes Video zeigen statt eines Videos einen neutralen Hinweis. Schalten Sie den Academy-Modus mit Ansicht → Academy oder in den Einstellungen wieder aus."
+      ],
+      "tips": [
+        "Das Panel übernimmt nie die Tastatur: Esc in der Zeichnung bricht zuerst den laufenden Befehl ab, und zuvor ausgewählte Objekte bleiben ausgewählt.",
+        "Die Videos sind dieselben wie in der F1-Hilfe unter Videos, daher findet eine Suche dort auch jedes Befehlsvideo."
       ]
     },
     "dxf-laser-cleanup": {
@@ -1066,14 +1158,15 @@
         "Wählen Sie unter „Regeln & Ausgabe“ ein Profil, aktivieren oder deaktivieren Sie Regeln, definieren Sie „Layer behalten“ / „Zusätzlich entfernen (Layer/Farben)“, das Verbinden von Konturen und das Ausgabeformat (DXF R12 oder R2000, ein Layer und eine Farbe); speichern Sie Ihr eigenes Profil.",
         "Drücken Sie „Save“ (Speichern), um eine ZIP-Datei mit den bereinigten DXF-Dateien (Suffix _laser) herunterzuladen und in Ihren Zielordner zu entpacken. Der optionale CSV-/JSON-Bericht protokolliert, was aus jeder Datei entfernt wurde.",
         "Weist eine Datei eine falsche Einheitenangabe auf, obwohl ihre Koordinaten bereits Millimeter darstellen, aktivieren Sie für diese Datei unter „Ausnahmen“ die Option „Quelleinheiten auf mm korrigieren“.",
-        "Für die offene Zeichnung können Sie stattdessen auf „Apply to Drawing“ (Auf Zeichnung anwenden) klicken — die Objekte werden in einem Schritt gelöscht und lassen sich mit einmal Ctrl+Z wiederherstellen."
+        "Klicken Sie bei der offenen Zeichnung auf Auf Zeichnung anwenden, um bereinigte Objekte in einem Rückgängig-Schritt (Ctrl+Z) zu entfernen, oder bei einer geladenen Stapeldatei, um deren bereinigte Geometrie in einem Rückgängig-Schritt zur offenen Zeichnung hinzuzufügen. Angehakte Dateien, die nicht gespeichert werden können, werden mit Grund vor und nach dem Speichern aufgeführt."
       ],
       "tips": [
         "Mit ◆ markierte Regeln verwenden Geometrie-Heuristiken (Rahmenerkennung, Senkung, ¾-Gewindebogen, Biegelinien, Mittelpunktsmarkierungen) — prüfen Sie die Nachher-Vorschau und nutzen Sie „Ausnahmen“, falls etwas nicht passt.",
         "Unklare Fälle markieren die Datei mit „Prüfen“: Senkungsringe oder Gewindebögen ohne CSK-/M8-Angabe an dieser Bohrung, eine einzelne Linie quer durch eine Bohrung, geschlossene Formen mit gestricheltem/Mittel-Linientyp oder auf einem gefrorenen Layer. Das Profil „Konservativ“ schaltet sämtliche Geometrie-Heuristiken aus und nutzt ausschließlich Layer-/Blocknamen, Objekttypen und Linientypen.",
         "Erhaltene Schneidgeometrie wird niemals verschoben oder skaliert; lose Segmente werden nur verbunden, wenn ihre Endpunkte näher als die Verbindungstoleranz (Standard 0,001 mm) liegen.",
         "Endet eine Datei mit „Keine Schneidgeometrie übrig“, tragen Sie deren Bauteillayer unter „Layer behalten“ ein oder deaktivieren Sie die betreffende Regel für diese Datei.",
-        "Eine Zeichnung mit vielen Teilen? Teilen Sie sie zuerst mit „Teile trennen“ (SPLITPARTS) in einzelne DXF-Dateien auf und ziehen Sie diese anschließend in die Laser-Bereinigung."
+        "Eine Zeichnung mit vielen Teilen? Teilen Sie sie zuerst mit „Teile trennen“ (SPLITPARTS) in einzelne DXF-Dateien auf und ziehen Sie diese anschließend in die Laser-Bereinigung.",
+        "Um Biegelinien als Markierung zu behalten, entfernen Sie unter Entfernen das Häkchen bei Biegelinien oder tragen Sie den Biege-Layer unter Layer behalten ein. Sie werden nie geschnitten: Sie bleiben auf ihrem eigenen Layer (BEND oder dem eigenen Namen des Layers) unter Nachher, nach Auf Zeichnung anwenden und in der gespeicherten DXF, sodass das Schneidprogramm diesen Layer überspringen kann. Ist ein Objekt auf einem Biege-Layer keine gerade Linie, fragt Laser Clean vor dem Speichern, ob es eine Biegelinie oder ein Schnitt ist."
       ]
     },
     "finger-joint-box": {
@@ -1102,7 +1195,7 @@
         "Wählen Sie, ob das Maß das Innenmaß (Platz in der Box) oder das Außenmaß ist, und geben Sie Breite (X), Tiefe (Y) und Höhe (Z) ein.",
         "Geben Sie Materialstärke, Schnittspalt (die Breite, die Laserstrahl oder Fräser entfernt, z. B. 0,15 mm bei einem CO2-Laser in 3-mm-Sperrholz) und Zinkenbreite ein. Jede Kante erhält eine ungerade Anzahl gleicher Zinken nahe dieser Breite; die Übersicht zeigt die tatsächlichen Breiten.",
         "Aktivieren Sie Mit Deckel für eine geschlossene Box mit 6 Platten, oder deaktivieren Sie es für eine offene Box mit 5 Platten. Die Vorschau aktualisiert sich beim Tippen; ein Wert, der nicht passt, wird rot markiert, mit einer Meldung, was zu ändern ist.",
-        "Klicken Sie Auf Zeichenfläche platzieren →, bewegen Sie die Maus und klicken Sie, um die Platten zu platzieren (OSNAP funktioniert, oder x,y eingeben). R (oder 90° drehen) dreht die nächste Kopie um 90°. Das Platzieren bleibt aktiv: Klicken Sie erneut für eine weitere Schachtel und beenden Sie mit Enter, Esc oder Fertig. Esc vor dem ersten Klick führt mit Ihren Werten zurück zum Dialog. Jede Kopie ist ein Rückgängig-Schritt (Strg+Z).",
+        "Klicken Sie Auf Zeichenfläche platzieren →, bewegen Sie die Maus und klicken Sie, um die Platten zu platzieren (OSNAP funktioniert, oder x,y eingeben). R (oder 90° drehen) dreht die nächste Kopie um 90°. Das Platzieren bleibt aktiv: Klicken Sie erneut für eine weitere Schachtel und beenden Sie mit Enter, Esc oder Fertig. Esc vor dem ersten Klick führt mit Ihren Werten zurück zum Dialog. Jede Kopie ist ein Rückgängig-Schritt (Ctrl+Z).",
         "Die Platten der letzten Kopie bleiben ausgewählt: Öffnen Sie NEST, um sie auf Ihrer Tafel zu verschachteln, oder exportieren Sie DXF/SVG für den Laser."
       ],
       "tips": [
@@ -1139,15 +1232,16 @@
       "steps": [
         "Öffnen Sie die Registerkarte „Ausgabe“ → Gruppe „CNC, Laser & Verschachtelung“. Die Schaltflächen folgen genau der Arbeitsreihenfolge: Geometrie-Doktor, Freistiche (Dogbone), Schnittspalt-Versatz, CNC / CAM (G-Code) und Zuschnittliste.",
         "1. Geometrie-Doktor (GEOMDOCTOR) — immer zuerst ausführen, besonders bei DXF-Dateien aus Fremdprogrammen: Verbindet lose Linien zu geschlossenen Konturen, schließt winzige Lücken, entfernt Duplikate, Linien der Länge Null sowie doppelte Eckpunkte. Rechtecke und Polygone bleiben scharfkantig. Prüfen Sie die reparierten Konturen und die rot gestrichelten zur Entfernung markierten Objekte und wählen Sie „Anwenden“ oder „Abbrechen“. Ctrl+Z macht den Schritt rückgängig.",
-        "2. Freistiche / Dogbone (DOGBONE) — nur fürs Fräsen, vor dem Schnittspalt-Schritt: Wählen Sie geschlossene Konturen aus und geben Sie Ihren Fräserdurchmesser ein (z. B. 6 für einen 6-mm-Fräser). „Auto-Ecken“ (Standard) versieht Aussparungen und Taschen in jeder Ecke mit einem Freistich, Außenkonturen hingegen nur in Innenecken — Außenecken werden niemals angeschnitten. Für Laser oder Plasma überspringen Sie diesen Schritt.",
-        "3. Schnittspalt-Versatz (KERFCOMP) — vor dem G-Code: Das Werkzeug trägt einen Materialstreifen ab (den Schnittspalt): beim Laser ca. 0,15 mm, beim Plasma ca. 1,2 mm, bei einer Fräse den vollen Fräserdurchmesser. Werkzeugwege werden auf Layer CAM_KERF geschrieben (Außenkonturen +½ Schnittspalt, Innenkonturen −½ Schnittspalt); Ihre Originalkonturen bleiben unverändert und ein erneuter Lauf ersetzt alte Wege. Im Studio übernimmt der Fräs-Schnittspalt automatisch den gewählten Fräser.",
-        "4. CNC / CAM (GCODEOUT) — zuletzt: Wählen Sie die zu schneidenden Teile (Auswahl oder alle Teile), Fräser, Maschine, Schnitttiefe, Zustellung pro Durchgang, Vorschub F, Drehzahl S und Haltestege. „Werkzeugweg simulieren“ zeigt die Bahn (Mausrad zum Zoomen, Ziehen zum Pan) samt geschätzter Maschinenzeit; „G-Code exportieren (.nc)“ schreibt Bögen als G2/G3 und nutzt automatisch die Schnittspalt-Werkzeugwege. Für Laser oder Plasma exportieren Sie stattdessen nach Schritt 3 direkt DXF/SVG.",
+        "2. Freistiche (DOGBONE) — nur Fräser, vor dem Schnittspalt: Wählen Sie geschlossene Konturen und geben Sie Ihren Fräserdurchmesser ein (z. B. 4, 6 oder 1/4\"). Der Durchmesser wird über Freistiche, Schnittspalt und das CNC/CAM-Studio hinweg gemerkt. Auto-Ecken (Standard) entlastet alle Ecken von Löchern/Taschen und nur Innenecken von Außenkonturen. Für Laser und Plasma überspringen.",
+        "3. Schnittspalt-Versatz (KERFCOMP) — vor G-Code: Das Werkzeug entfernt einen Materialstreifen (Laser ca. 0,15 mm, Plasma ca. 1,2 mm, Fräser voller Durchmesser in mm oder Zoll). Werkzeugwege werden auf Layer CAM_KERF geschrieben (+½ außen, −½ innen); Ihre Konturen bleiben unverändert, und erneutes Ausführen ersetzt alte Bahnen in einem Rückgängig-Schritt bei erhaltener Auswahl.",
+        "4. CNC / CAM (GCODEOUT) — zuletzt: Wählen Sie Umfang, Standardfräser oder Eigenen Durchmesser (mm oder in), Maschine, Plattendicke, Schnitttiefe, Zustellung, Vorschub F, Spindel S und Haltestege. Das Studio nennt X0 Y0 und Z0 (Materialoberseite), prüft die Tiefe gegen die Plattendicke, zeigt die Fräsrichtung (Gleich- oder Gegenlauf), warnt mit Ein-Klick-Lösung bei ausgelassenen Ausschnitten (z. B. zu große Fräser für Freistiche) und lässt Sie Werkzeug und Tiefe vor dem ersten Export bestätigen. Export G-Code (.nc) schreibt G2/G3-Bögen und eine steuerungsgerechte Spindelhochlauf-Pause (G4) bei Drehzahl > 0.",
         "Zuschnittliste (CUTLIST) — für die Materialplanung: Wählen Sie Werkstoff und Stärke und klicken Sie, wo die Tabelle platziert werden soll. Bohrungen innerhalb einer Platte werden dieser Platte zugerechnet; offene Konturen bieten eine 1-Klick-Reparatur über den Geometrie-Doktor. Benennen Sie Teile und legen Sie Stückzahl und Faserrichtung im Eigenschaften-Panel (Zuschnittlisten-Teil) fest."
       ],
       "tips": [
         "Führen Sie neuen G-Code vor dem ersten echten Schnitt immer zuerst als Trockenlauf oberhalb des Werkstücks (Z angehoben) aus und prüfen Sie Nullpunkt, Vorschub und Spindeldrehzahl für Ihr Material.",
-        "G-Code wird bei metrischen Zeichnungen in mm (G21) und bei Zoll-Zeichnungen in Zoll (G20) ausgegeben.",
-        "Die Reihenfolge ist entscheidend: Bereinigen → Freistiche → Schnittspalt → G-Code. Nachträglich nach dem Schnittspalt ergänzte Freistiche machen die Schnittspalt-Werkzeugwege veraltet (das Studio sperrt den Export, bis Sie den Schnittspalt erneut anwenden); G-Code ohne vorherigen Schnittspalt fräst Teile um einen halben Schnittspalt zu klein."
+        "G-Code wird bei metrischen Zeichnungen in mm (G21) und bei Zoll-Zeichnungen in Zoll (G20) ausgegeben, mit einem steuerungssicheren Kommentar am Dateianfang zu Werkzeug, Durchmesser, Frästiefe, Durchgängen und Einheit. Ohne Radiuskompensation der Steuerung werden geschlossene Konturen immer in fester Gleichlaufrichtung gefräst (Außenkontur im Uhrzeigersinn, Loch gegen den Uhrzeigersinn; Gegenlauf bei gewählter Rechtskompensation), ohne die Zeichnung zu verändern.",
+        "Die Reihenfolge ist entscheidend: Bereinigen → Freistiche → Schnittspalt → G-Code. Nachträglich nach dem Schnittspalt ergänzte Freistiche machen die Schnittspalt-Werkzeugwege veraltet (das Studio sperrt den Export, bis Sie den Schnittspalt erneut anwenden); G-Code ohne vorherigen Schnittspalt fräst Teile um einen halben Schnittspalt zu klein.",
+        "Nach der 2D-Verschachtelung bekommt jede Platte eine eigene Datei mit X0 Y0 in der linken unteren Ecke der Platte; mehrere Dateien kommen in einer ZIP. Der Export warnt vor offenen Bahnenden und Bahnen, die der Fräser doppelt schneiden würde."
       ]
     },
     "v5-studio-production-tools": {
@@ -1202,7 +1296,8 @@
         "SHEETSET bündelt mehrere .f2d-/.dxf-Dateien zu einem automatisch nummerierten Plansatz samt Inhaltsverzeichnis und zusammengefügtem PDF-Export.",
         "ISOPROJECT projiziert 2D-Geometrie in isometrische, dimetrische, Kabinett-, Kavalier- oder zylindrische Ansichten mit exakter Kreis-zu-Ellipse-Umwandlung.",
         "STDPART / GEAR fügt parametrische ISO/DIN-Schrauben, Muttern, Unterlegscheiben, Bohrungen und Evolventen-Stirnräder ein.",
-        "LANGUAGE schaltet die Kern-Benutzeroberfläche zwischen den verfügbaren Sprachen um, während alle internationalen CAD-Befehle aktiv bleiben."
+        "LANGUAGE schaltet die Kern-Benutzeroberfläche zwischen den verfügbaren Sprachen um, während alle internationalen CAD-Befehle aktiv bleiben.",
+        "Ein Bild aus IMAGEATTACH wird auf dem Bildschirm abgeschwächt angezeigt, damit die Linien, die Sie darauf zeichnen, sichtbar bleiben. Um ein Foto oder Logo in voller Stärke zu sehen, wie es gedruckt wird, wählen Sie es aus und deaktivieren Sie Als Unterlage anzeigen in Eigenschaften."
       ]
     },
     "split-parts-to-files": {
@@ -1334,10 +1429,12 @@
         "Koordinaten werden als x,y ohne Leerzeichen geschrieben. Eine Leerzeile oder ein Leerzeichen entspricht Enter.",
         "Zeilen, die mit ; beginnen, sind Kommentare.",
         "Beispiel: LINE 0,0 200,0 200,100 0,100 C   zeichnet ein geschlossenes Rechteck mit LINE.",
-        "Sie können einen LISP-Ausdruck in eine Zeile setzen, z. B. (setq r 10), und anschließend !r als Eingabe verwenden."
+        "Sie können einen LISP-Ausdruck in eine Zeile setzen, z. B. (setq r 10), und anschließend !r als Eingabe verwenden.",
+        "-ARRAY (oder -AR) fragt seine Werte nacheinander ab, wie in der Befehlszeile: -ARRAY L  R 2 6 1280 456 kopiert das letzte Objekt in 2 Zeilen und 6 Spalten mit 1280 und 456 Abstand. Ein Befehl, der in Desk2D nur einen Dialog öffnet, etwa -PLOT, -INSERT oder -VIEW, hält das Skript in dieser Zeile an und nennt den Grund."
       ],
       "tips": [
-        "Ist ein Befehlsname falsch geschrieben, nennt die Fehlermeldung die Zeilennummer und schlägt den ähnlichsten Befehl vor (CIRCEL → CIRCLE)."
+        "Ist ein Befehlsname falsch geschrieben, nennt die Fehlermeldung die Zeilennummer und schlägt den ähnlichsten Befehl vor (CIRCEL → CIRCLE).",
+        "Ein Skript läuft bis zum Ende, egal wie lang es ist. Ein langes Skript zeigt seinen Fortschritt (Zeile n von m); Esc oder Stopp beendet es zwischen zwei Befehlen. Was bereits lief, bleibt erhalten, ein Ctrl+Z macht es rückgängig, und die Meldung nennt die Zeile. LISP in einem Skript wird nach 10 Sekunden pro Ausdruck gestoppt."
       ]
     },
     "scripts-lisp": {
@@ -1369,7 +1466,7 @@
       ],
       "tips": [
         "Beispiel – ausgewählte Kreise durchnummerieren: (setq ss (ssget \"I\" '((0 . \"CIRCLE\")))) (setq i 0) (repeat (sslength ss) (setq pt (cdr (assoc 10 (entget (ssname ss i))))) (entmake (list '(0 . \"TEXT\") (cons 10 pt) '(40 . 8) (cons 1 (itoa (1+ i))))) (setq i (1+ i)))",
-        "Fehlermeldungen zeigen die Zeilennummer des fehlgeschlagenen Ausdrucks an."
+        "Fehlermeldungen zeigen die Zeilennummer des fehlgeschlagenen Ausdrucks an. Code, der länger als 10 Sekunden läuft (zum Beispiel eine Endlosschleife), wird gestoppt, und an der Zeichnung wird nichts geändert."
       ]
     },
     "scripts-js": {
@@ -1639,6 +1736,28 @@
         "auswahl aufheben"
       ]
     },
+    "Esc (in a side panel)": {
+      "keys": "Esc (in einem Seitenbereich)",
+      "action": "Diesen Bereich schließen (QuickCalc, Layer, Eigenschaften); ein laufender Befehl läuft weiter",
+      "context": "Bereiche",
+      "keywords": [
+        "schließen",
+        "bereich",
+        "escape",
+        "quickcalc",
+        "layer",
+        "eigenschaften"
+      ]
+    },
+    "Ctrl+1": {
+      "action": "Eigenschaften ein-/ausblenden",
+      "context": "Bereiche",
+      "keywords": [
+        "eigenschaften",
+        "bereich",
+        "properties"
+      ]
+    },
     "Enter / Space": {
       "action": "Eingabe bestätigen oder letzten Befehl wiederholen",
       "context": "Befehlszeile",
@@ -1884,7 +2003,7 @@
     "blocks": {
       "categoryLabel": "Layer, Blöcke & Beschriftung",
       "title": "Symbole mit Blöcken wiederverwenden",
-      "summary": "Wandeln Sie Geometrie mit BLOCK in ein wiederverwendbares Symbol um und setzen Sie Instanzen mit INSERT, Live-Geistervorschau und OSNAP ab.",
+      "summary": "Wandeln Sie Geometrie mit BLOCK in ein wiederverwendbares Symbol um und setzen Sie Kopien mit INSERT, Live-Vorschau und OSNAP ab.",
       "langNote": "Ton + Untertitel in 9 Sprachen",
       "keywords": [
         "block",
@@ -1964,7 +2083,7 @@
     "image": {
       "categoryLabel": "Dateien, Layouts & PDF-Plot",
       "title": "Eine gescannte Skizze in CAD umwandeln",
-      "summary": "Fügen Sie einen Scan oder ein Foto mit IMAGEATTACH ein, beschneiden Sie es mit IMAGECLIP, wandeln Sie es per IMAGETRACE in Polylinien um und skalieren Sie es auf das echte Maß.",
+      "summary": "Fügen Sie einen Scan oder ein Foto mit IMAGEATTACH ein, schneiden Sie es mit IMAGECLIP zu, wandeln Sie es per IMAGETRACE in Polylinien um und skalieren Sie es auf Originalgröße.",
       "langNote": "Ton + Untertitel in 9 Sprachen",
       "keywords": [
         "bild",
@@ -2218,7 +2337,7 @@
     "poweredit": {
       "categoryLabel": "Zeichnen & Bearbeiten",
       "title": "Eine Lieferanten-DXF mit Power-Edit-Werkzeugen bereinigen",
-      "summary": "Verwenden Sie Start → Ändern → PowerScale (CALIBRATE), um einen bekannten Abstand in einer Lieferanten-DXF exakt zu kalibrieren. Die Registerkarte „Power-Edit“ bietet außerdem SIMPLIFYCURVES für gezackte PDF-Kurven und SLOT für fehlende Langlöcher.",
+      "summary": "Verwenden Sie Start → Ändern → PowerScale (CALIBRATE), um einen bekannten Abstand in einer Lieferanten-DXF exakt zu kalibrieren. Die Registerkarte „Power-Edit“ bietet außerdem SIMPLIFYCURVES für gezackte PDF-Kurven und SLOT für ein fehlendes Befestigungslangloch.",
       "langNote": "Ton + Untertitel in 9 Sprachen",
       "keywords": [
         "power edit",
@@ -2239,7 +2358,7 @@
     "xref": {
       "categoryLabel": "Layer, Blöcke & Beschriftung",
       "title": "Blöcke bearbeiten & Externe Referenzen (XREF) anhängen",
-      "summary": "Bearbeiten Sie alle Instanzen eines Blocks direkt mit BEDIT, ändern Sie ein einzelnes Attribut mit ATTEDIT, hängen Sie einen externen Grundriss mit XATTACH an und beschneiden Sie ihn sauber mit XCLIP.",
+      "summary": "Bearbeiten Sie alle Instanzen eines Blocks direkt mit BEDIT, ändern Sie ein einzelnes Attribut mit ATTEDIT, hängen Sie einen externen Grundriss mit XATTACH an und schneiden Sie ihn sauber mit XCLIP zu.",
       "langNote": "Ton + Untertitel in 9 Sprachen",
       "keywords": [
         "block",
@@ -2258,7 +2377,7 @@
     },
     "engrave": {
       "categoryLabel": "Dateien, Layouts & PDF-Plot",
-      "title": "Teilenummern aus Dateinamen auf DXF-Teile gravieren (Stapel)",
+      "title": "Teilenamen aus Dateinamen auf DXF-Teile gravieren (Stapel)",
       "summary": "Entfernen Sie Auftrags- und Jahrespräfixe mit Kürzungsregeln aus DXF-Dateinamen, prüfen Sie den automatisch eingepassten Einstrichtext im Vollbild-Vorher/Nachher-Regler, passen Sie die Höhe pro Teil an und exportieren Sie alle DXF-Dateien mit ENGRAVE-Layer über ENGRAVETEXT.",
       "langNote": "Ton in 4 Sprachen + Untertitel in 19",
       "keywords": [
@@ -2445,7 +2564,7 @@
     "scripts": {
       "categoryLabel": "Desktop-App, Leistung & FAQ",
       "title": "LISP, Skripte & JS-Makros",
-      "summary": "Automatisieren Sie wiederkehrende 2D-CAD-Arbeitsschritte mit CAD-LISP (APPLOAD), Befehlsskripten (SCRIPT), isolierten JavaScript-Makros (JSRUN) und eigenen Befehlsaliasen (ALIASEDIT).",
+      "summary": "Automatisieren Sie wiederkehrende 2D-CAD-Arbeitsschritte mit CAD-LISP (APPLOAD), Befehlsskripten (SCRIPT), isolierten JavaScript-Makros (JSRUN) und eigenen Kurzbefehlen (ALIASEDIT).",
       "langNote": "Ton + Untertitel in 9 Sprachen",
       "keywords": [
         "lisp",
@@ -2464,7 +2583,7 @@
     },
     "laserclean": {
       "categoryLabel": "Dateien, Layouts & PDF-Plot",
-      "title": "DXF-Dateien fürs Laserschneiden bereinigen (Stapel)",
+      "title": "Kunden-DXF-Dateien fürs Laserschneiden bereinigen (Stapel)",
       "summary": "Entfernen Sie Schriftfelder, Bemaßungen, Biegelinien und Nicht-Schneidlayer aus einem ganzen Stapel von DXF/DWG-Zeichnungen mit Vorher/Nachher-Prüfung über LASERCLEAN.",
       "langNote": "Ton in 4 Sprachen + Untertitel in 19",
       "keywords": [

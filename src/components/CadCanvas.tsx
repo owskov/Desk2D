@@ -1,8 +1,9 @@
-import { fitDockedCamera } from '../libs/ui/fitAroundPanels';
+import { fitDockedCamera, keepWholeOnShrink } from '../libs/ui/fitAroundPanels';
+import { clampModelZoom, extentsCamera, fitViewToBox } from '@core/viewLimits';
 import { filletBannerSlot, type BannerSlot } from '../libs/ui/commandBannerSlot';
 import { flushSync } from 'react-dom';
 import { commandHistoryLine, commandPrompt } from '@core/commandDisplay';
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   bumpTestOverlayPaintRevision,
   bumpTestPaintRevision,
@@ -16,6 +17,7 @@ import {
   applyDynamicGripAction,
   applyEntityGripMove,
   BlockAttributeDef,
+  boxSelectionCandidates,
   CadDocument,
   type CadEntity,
   CameraState,
@@ -24,10 +26,11 @@ import {
   documentBBox,
   DwgCompareResult,
   EntityGrip,
+  entityDistanceToPoint,
   entityMatchesBox,
   findStretchAffectedIds,
-  getDocumentSceneIndex,
   getDynamicBlockGrips,
+  getEntityById,
   getEntityGrips,
   isEntityLocked,
   isEntityVisible,
@@ -37,6 +40,8 @@ import {
   MIN_CAMERA_ZOOM,
   parseCadInput,
   parseNumberExpr,
+  parseAngleExpr,
+  withInputUnits,
   pickBestEntity,
   resolveSnap,
   SnapResult,
@@ -59,15 +64,18 @@ import {
   exactValueText,
   dimensionValueMustBePositive,
   isDrivenDimension,
-  measureSketchEdge,
-  refreshSketchEdge,
+  measureSketchTarget,
+  sketchConflictBands,
   sketchDimensionConstraint,
   sketchDimensionGripTarget,
   sketchDimensionTextPoint,
-  sketchEdgeFromDimension,
+  sketchTargetAwayPoint,
+  sketchTargetFromDimension,
 } from '@parametric/index';
-import { sketchDimValueAnchor } from '../engine/sketchDimCommands';
+import { sketchDimBoxLabelKey, sketchDimValueBoxInfo } from '../engine/sketchDimCommands';
 import { SketchDimValueBox } from './SketchDimValueBox';
+import { BlockFieldValueBox } from './BlockFieldValueBox';
+import { perCopyBlockFields } from '@core/blockFieldEntry';
 import {
   BADGE_FONT_SANS,
   computeTiledViewportRects,
@@ -79,9 +87,10 @@ import {
   type UxCanvasOverlay,
   PaperViewTransform,
   paperSheetPlacement,
-  darkModelDisplayLayers,
   renderCadOverlay,
   renderCadScene,
+  subscribeRasterImageReady,
+  getRasterImageReadyRev,
   screenToWorld,
   SelectionBoxState,
   TiledPaneRect,
@@ -96,6 +105,7 @@ import {
   isRotateAngleStep,
   cursorValueKind,
   scaleFactorFromDrag,
+  PLACEBLOCK_FIELD_VALUES,
 } from '../engine/commandRunner';
 import { pickPaperBlockAt } from '../engine/blockXrefCommands';
 import { cursorCommaText, normalizeCursorNumber, resolveCursorEntry } from '../engine/cursorEntry';
@@ -103,6 +113,7 @@ import { computePaperSheetTransform, normalizePaperRect, paperMmToScreen, screen
 import { useUiI18n } from './UiLanguageContext';
 import { selectedWireConnection, selectedWireNumbers } from '@niche/index';
 import { trFmt } from '@core/i18n';
+import { finishSidePanelEdit } from '../libs/ui/panelFieldCommit';
 
 function ensureCanvasSize(
   canvas: HTMLCanvasElement,
@@ -137,6 +148,8 @@ interface CadCanvasProps {
   theme: 'dark' | 'light';
   /** True while a blocking modal dialog is open over the canvas (clears transient box selection). */
   modalOpen?: boolean;
+  /** While a card under the canvas takes room, a drawing shown whole stays whole when the canvas gets lower. */
+  keepDrawingWhole?: boolean;
   quickMeasureActive?: boolean;
   compareOverlay?: DwgCompareResult | null;
   uxOverlay?: UxCanvasOverlay | null;
@@ -153,8 +166,12 @@ interface CadCanvasProps {
     p2?: Point2D;
     onlyIfClipped?: boolean;
     onFrame?: (camera: CameraState) => void;
+    /** Paper Space only: p1/p2 are sheet millimetres (as stored on paper entities), not screen pixels. */
+    sheetMm?: boolean;
   } | null;
   onActiveZoomChange?: (zoom: number) => void;
+  /** A zoom stopped short because the coordinates allow no closer steady view here (viewLimits.ts). */
+  onViewLimit?: () => void;
   onSaveBedit?: () => void;
   blockEditorFields?: ReadonlyMap<string, BlockAttributeDef>;
   onCloseBedit?: () => void;
@@ -175,6 +192,10 @@ interface CadCanvasProps {
   onCommandInput?: (input: string, inputMeta?: CommandPointMeta) => void;
   onFinishOrRepeat: () => void;
   onCancelCommand: () => void;
+  /** INSERT's value box at the copy just placed: Enter (or the "ask" tick) writes the values (insert-feltvaerdier-01). */
+  onPlaceFieldValues?: (values: Record<string, string>, stopAsking: boolean) => void;
+  /** Values typed in that box but not yet confirmed, so a click that places the next copy keeps them. */
+  onPlaceFieldDraft?: (values: Record<string, string> | null) => void;
   onGripCommit: (entityId: string, gripId: string, newPos: Point2D) => void;
   onDynamicGripCommit: (entityId: string, gripId: string, newPos: Point2D) => void;
   onUpdateConstraint?: (
@@ -186,7 +207,14 @@ interface CadCanvasProps {
    * SKETCHDIM (Preview, parametric group on): a double-clicked dimension on one line / polyline edge gets a value box
    * in its text; Enter calls this. `true` = applied, a string = the reason it could not be applied.
    */
-  onSketchDimValue?: (dimId: string, expression: string) => boolean | string;
+  onSketchDimValue?: (dimId: string, expression: string) => boolean | string | { message: string; blockers?: string[] };
+  /** SKETCHDIM: make the dimension in the value box a driven one in parentheses (offered on a conflict). */
+  onSketchDimMakeDriven?: (dimId: string) => void;
+  /**
+   * A double-click (no command, no Shift/Ctrl) on an object at `at` (world units, or sheet millimetres on a layout),
+   * `tol` in the same units: opens the edit that object already has (Properties field or ATTEDIT). `true` = handled.
+   */
+  onDoubleClickEdit?: (id: string, at: Point2D, tol: number) => boolean;
   /** Select a constraint badge from outside (e.g. the Parameters list). `nonce` re-triggers the same id. */
   constraintFocusRequest?: { id: string; nonce: number } | null;
   /** Reports the constraint selected on the canvas (badge click / Esc / delete). */
@@ -224,6 +252,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   activeCommand,
   theme,
   modalOpen,
+  keepDrawingWhole,
   quickMeasureActive,
   compareOverlay,
   uxOverlay,
@@ -234,6 +263,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   gripCancelToken,
   zoomSignal,
   onActiveZoomChange,
+  onViewLimit,
   onSaveBedit,
   blockEditorFields,
   onCloseBedit,
@@ -252,11 +282,15 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onCommandInput,
   onFinishOrRepeat,
   onCancelCommand,
+  onPlaceFieldValues,
+  onPlaceFieldDraft,
   onGripCommit,
   onDynamicGripCommit,
   onUpdateConstraint,
   onDeleteConstraint,
   onSketchDimValue,
+  onDoubleClickEdit,
+  onSketchDimMakeDriven,
   constraintFocusRequest,
   onSelectedConstraintChange,
   onShowHiddenConstraints,
@@ -300,7 +334,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const cornerFirstClick = cornerTool ? activeCommand?.clickPoints?.[0] : undefined;
   /** The picked edge of a polyline (a Rect side) as a line, so only that edge is marked and kept clear. */
   const cornerPickEdge = useMemo((): CadEntity | null => {
-    const first = cornerFirstId ? doc.entities.find((e) => e.id === cornerFirstId) : undefined;
+    const first = cornerFirstId ? getEntityById(doc, cornerFirstId) : undefined;
     if (first?.type !== 'polyline' || !cornerFirstClick) return null;
     const k = nearestPolylineSegment(first.vertices, first.closed, cornerFirstClick);
     if (k < 0) return null;
@@ -351,6 +385,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const lastGripCancel = useRef(gripCancelToken);
   const [activeGrip, setActiveGrip] = useState<ActiveGripState | null>(null);
   const blockGripPress = useRef<{ grip: ActiveGripState; screen: Point2D; pane: TiledPaneRect } | null>(null);
+  /** The grip owner as it was when its grip became live: an edit of it elsewhere (Properties, Undo) drops the grip. */
+  const gripOwnerRef = useRef<CadEntity | null>(null);
+  /** The last left press selected an object (so a second press of the same double-click must not pick up its grip). */
+  const pressSelectedRef = useRef(false);
   const [selectionBox, setSelectionBox] = useState<SelectionBoxState | null>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
 
@@ -365,16 +403,32 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const [quickDimPending, setQuickDimPending] = useState<{ kind: ConstraintKind; label: string; value: string; error?: string | null; shown?: string; exact?: string } | null>(null);
   const badgeInputRef = useRef<HTMLInputElement>(null);
   /** SKETCHDIM: the dimension whose value box is open after a double-click. */
-  const [sketchDimEdit, setSketchDimEdit] = useState<{ dimId: string; error: string | null } | null>(null);
+  const [sketchDimEdit, setSketchDimEdit] = useState<{ dimId: string; error: string | null; blockers?: string[] } | null>(null);
   // The double-click that opened the edit selected the dimension. Closing the edit ends that selection too, so the
   // next plain click does not add to it (User Test R3).
+  /** Screen box of the rules in a SKETCHDIM conflict (outlined in red), so the value box does not cover them. */
+  const sketchConflictScreenRect = (ids: readonly string[] | undefined) => {
+    if (!ids?.length) return null;
+    const bands = sketchConflictBands(doc, ids);
+    if (!bands.length) return null;
+    const pane = getActivePane();
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const b of bands) {
+      for (const p of [b.p1, b.p2]) {
+        const sp = paneWorldToScreen(p, pane);
+        minX = Math.min(minX, sp.x); maxX = Math.max(maxX, sp.x);
+        minY = Math.min(minY, sp.y); maxY = Math.max(maxY, sp.y);
+      }
+    }
+    return { minX, minY, maxX, maxY };
+  };
   const closeSketchDimEdit = () => {
     setSketchDimEdit(null);
     onSelectChange(new Set());
   };
   // A started command, a deleted dimension or a switched-off Preview closes the value box.
   const sketchDimEditGone =
-    sketchDimEdit !== null && (Boolean(activeCommand) || !onSketchDimValue || !doc.entities.some((x) => x.id === sketchDimEdit.dimId));
+    sketchDimEdit !== null && (Boolean(activeCommand) || !onSketchDimValue || !getEntityById(doc, sketchDimEdit.dimId));
   useEffect(() => {
     if (sketchDimEditGone) setSketchDimEdit(null);
   }, [sketchDimEditGone]);
@@ -397,8 +451,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   camRef.current = doc.camera;
   const onCamChangeRef = useRef(onCameraChange);
   onCamChangeRef.current = onCameraChange;
+  const onViewLimitRef = useRef(onViewLimit);
+  onViewLimitRef.current = onViewLimit;
   const tiledVportsRef = useRef(doc.tiledVports);
   tiledVportsRef.current = doc.tiledVports;
+  const docRef = useRef(doc);
+  docRef.current = doc;
+  const keepWholeRef = useRef(keepDrawingWhole);
+  keepWholeRef.current = keepDrawingWhole;
 
   // Initialize & freeze secondary pane cameras once when switching tiled VPORTS mode so VP2 never shifts while drawing!
   useEffect(() => {
@@ -442,6 +502,36 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (!zoomSignal || zoomSignal.id === lastZoomSignalRef.current) return;
     lastZoomSignalRef.current = zoomSignal.id;
     if (doc.activeSpace !== 'model') {
+      if (zoomSignal.kind === 'window' && zoomSignal.p1 && zoomSignal.p2 && zoomSignal.sheetMm) {
+        // Sheet millimetres → screen pixels against the view the zoom starts from. Runs as an updater so a
+        // layout switch in the same render (which resets the view first) is taken into account.
+        const layout = doc.layouts?.find((l) => l.id === doc.activeSpace);
+        if (!layout) return;
+        const a = zoomSignal.p1;
+        const b = zoomSignal.p2;
+        setPaperView((prev) => {
+          const pl = paperSheetPlacement(size.width, size.height, layout, prev);
+          const toScreen = (p: Point2D) => ({ x: pl.sx + p.x * pl.pxPerMm, y: pl.sy + pl.sheetH - p.y * pl.pxPerMm });
+          const s1 = toScreen(a);
+          const s2 = toScreen(b);
+          const bw = Math.max(1, Math.abs(s2.x - s1.x));
+          const bh = Math.max(1, Math.abs(s2.y - s1.y));
+          const cx = (s1.x + s2.x) * 0.5;
+          const cy = (s1.y + s2.y) * 0.5;
+          const factor = Math.min(size.width / bw, size.height / bh) * 0.9;
+          const nextZoom = Math.max(0.35, Math.min(8, prev.zoom * factor));
+          const actualScale = nextZoom / prev.zoom;
+          // The sheet is centred in the area between the top and bottom pads, not on the canvas middle.
+          const midX = pl.sx + pl.sheetW * 0.5 - prev.panX;
+          const midY = pl.sy + pl.sheetH * 0.5 - prev.panY;
+          return {
+            zoom: nextZoom,
+            panX: (prev.panX - (cx - midX)) * actualScale,
+            panY: (prev.panY - (cy - midY)) * actualScale,
+          };
+        });
+        return;
+      }
       if (zoomSignal.kind === 'window' && zoomSignal.p1 && zoomSignal.p2) {
         const bw = Math.abs(zoomSignal.p2.x - zoomSignal.p1.x);
         const bh = Math.abs(zoomSignal.p2.y - zoomSignal.p1.y);
@@ -468,19 +558,18 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const pane = zoomSignal.onFrame ? panes[0] : panes[Math.min(activePaneIdx, panes.length - 1)] ?? panes[0];
     if (zoomSignal.kind === 'window' && zoomSignal.p1 && zoomSignal.p2) {
       const bb = bboxFromRect(zoomSignal.p1, zoomSignal.p2);
-      const sz = bboxSize(bb);
-      const c = bboxCenter(bb);
-      if (!(sz.width > 0 && sz.height > 0) || !isBBoxValid(bb)) return;
+      // One rule for every window (ZOOM W, ZOOM O, framed results): fit it, at most as close as the coordinates allow.
+      const fitted = isBBoxValid(bb) ? fitViewToBox(bb, pane.w, pane.h, 0.92) : null;
+      if (!fitted) return;
       if (zoomSignal.onlyIfClipped) {
         const cam = pane.index === 0 ? doc.camera : (paneCameras[pane.index] ?? pane.defaultCamera);
         const topLeft = worldToScreen({ x: bb.minX, y: bb.maxY }, cam, pane.w, pane.h);
         const bottomRight = worldToScreen({ x: bb.maxX, y: bb.minY }, cam, pane.w, pane.h);
         if (topLeft.x >= 2 && topLeft.y >= 2 && bottomRight.x <= pane.w - 2 && bottomRight.y <= pane.h - 2) return;
       }
-      const zoom = Math.max(
-        MIN_CAMERA_ZOOM,
-        Math.min(MAX_CAMERA_ZOOM, Math.min(pane.w / sz.width, pane.h / sz.height) * 0.92),
-      );
+      const { zoom } = fitted;
+      const c = { x: fitted.x, y: fitted.y };
+      if (fitted.limited) onViewLimitRef.current?.();
       if (pane.index === 0) {
         const camera = { x: c.x, y: c.y, zoom };
         if (zoomSignal.onFrame) {
@@ -495,14 +584,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const bb = documentBBox(doc);
     let nextCam: CameraState = { x: 0, y: 0, zoom: 2 };
     if (isBBoxValid(bb)) {
-      const sz = bboxSize(bb);
-      const c = bboxCenter(bb);
-      const zoom = Math.max(
-        MIN_CAMERA_ZOOM,
-        Math.min(MAX_CAMERA_ZOOM, Math.min(pane.w / Math.max(sz.width, 10), pane.h / Math.max(sz.height, 10)) * 0.85),
-      );
       // beta.33 fitDockedCamera reframes between overlapping docks (also covers the candidate's flyout case).
-      nextCam = { x: c.x, y: c.y, zoom };
+      const fit = extentsCamera(bb, pane.w, pane.h);
+      if (fit.limited) onViewLimitRef.current?.();
+      nextCam = { x: fit.x, y: fit.y, zoom: fit.zoom };
       if (panes.length === 1) nextCam = fitDockedCamera(nextCam, canvasRefExternal.current);
     }
     if (pane.index === 0) onCamChangeRef.current(nextCam);
@@ -544,8 +629,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     lastGripCancel.current = gripCancelToken;
     if (!activeGrip) return;
     const { entityId } = activeGrip;
-    // A repeated command owns the next click even when the grip owner stays selected.
-    if (!cancelled && !activeCommand && selectedIds.has(entityId) && doc.entities.some((entity) => entity.id === entityId)) return;
+    const owner = getEntityById(doc, entityId);
+    // A repeated command owns the next click even when the grip owner stays selected. A grip whose object was changed
+    // by something else (an edit in Properties, Undo) no longer matches it: the next click must select, not move it.
+    if (!cancelled && !activeCommand && selectedIds.has(entityId) && owner && (!gripOwnerRef.current || owner === gripOwnerRef.current)) return;
     blockGripPress.current = null;
     setActiveGrip(null);
     setHoveredGrip(null);
@@ -568,7 +655,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const active = panes[Math.min(activePaneIdx, panes.length - 1)] ?? panes[0];
     const cam = active.index === 0 ? doc.camera : (paneCameras[active.index] ?? active.defaultCamera);
     const validHoveredLine =
-      hoveredLineRef.current && doc.entities.some((ent) => ent.id === hoveredLineRef.current?.id)
+      hoveredLineRef.current && getEntityById(doc, hoveredLineRef.current.id)
         ? hoveredLineRef.current
         : null;
     const inf = inferLiveDrawingConstraints({
@@ -771,20 +858,32 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
   }, [activeCommand?.pointModifier]);
 
-  // A drag-box started in a "select objects" step of a command (released on the canvas → handleMouseUp).
+  // A box started in a "select objects" step of a command: drag-release (>12 px) OR click-click (second corner click).
   const commandBoxRef = useRef(false);
+  const commandBoxPinnedRef = useRef(false);
+  const commandBoxShiftRef = useRef(false);
   const startingPartWindow = activeCommand?.name === 'SMARTDIM' &&
     (activeCommand.mode === 'SELECT_W' || activeCommand.mode === 'SELECT_C') && !activeCommand.points.length;
   const startingStretchWindow =
     (activeCommand?.name === 'STRETCH' && activeCommand.points.length === 0) ||
     (activeCommand?.name === 'MSTRETCH' && activeCommand.mode === 'WINDOWS' && (activeCommand.clickPoints?.length ?? 0) % 2 === 0);
   useEffect(() => {
-    // The command ended or moved on (Enter, Esc, chip) while a drag-box was open: drop the box.
-    if (commandBoxRef.current && activeCommand?.mode !== 'SELECT' && !startingPartWindow && !startingStretchWindow) {
+    // The command ended or moved on (Enter, Esc, chip) while a drag/click box was open: drop the box.
+    if ((commandBoxRef.current || commandBoxPinnedRef.current) && activeCommand?.mode !== 'SELECT' && !startingPartWindow && !startingStretchWindow) {
       commandBoxRef.current = false;
+      commandBoxPinnedRef.current = false;
+      commandBoxShiftRef.current = false;
       setSelectionBox(null);
     }
   }, [activeCommand, startingPartWindow, startingStretchWindow]);
+  useEffect(() => {
+    // Clear an open click-click selection box when a CLI/chip pick (ALL/L/P) changes the selection set.
+    if (commandBoxPinnedRef.current) {
+      commandBoxPinnedRef.current = false;
+      commandBoxShiftRef.current = false;
+      setSelectionBox(null);
+    }
+  }, [activeCommand?.entityIds]);
 
   // Clear stuck PowerTrim drag if mouseup occurs outside the canvas
   useEffect(() => {
@@ -796,6 +895,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       // Released outside the canvas (canvas mouseup clears the ref first): cancel the command drag-box.
       if (commandBoxRef.current) {
         commandBoxRef.current = false;
+        commandBoxShiftRef.current = false;
         setSelectionBox(null);
       }
     };
@@ -833,11 +933,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   // Use the same scalar as Enter for the preview, readout and placement click.
   const cliAngle = useMemo(() => {
     if (!rotateDegrees || !rotationDraft || (!referenceDirection && !doc.settings.dynInput)) return null;
-    const input = parseCadInput(rotationDraft);
+    // Degrees as Enter reads them: 45-1/2 is 44.5 in every unit (vinkel-broek-og-valg-01).
+    const input = withInputUnits(doc.settings.units, () => parseCadInput(rotationDraft), true).result;
     return input.kind === 'number' ? input.value : null;
-  }, [rotateDegrees, referenceDirection, rotationDraft, doc.settings.dynInput]);
+  }, [rotateDegrees, referenceDirection, rotationDraft, doc.settings.dynInput, doc.settings.units]);
   const typedRotation = cliAngle ?? (rotateDegrees && dynFieldFocused === 'ang' && doc.settings.dynInput
-    ? parseNumberExpr(dynAng) : null);
+    ? parseAngleExpr(dynAng) : null);
   const typedReference = referenceDirection ? typedRotation : null;
   // A positive factor typed at the cursor. The preview and a click use it, like Enter.
   const typedFactorRaw = cursorKind === 'factor' && dynDist.trim() ? parseNumberExpr(normalizeCursorNumber(dynDist.trim())) : null;
@@ -860,6 +961,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       if (ae === dynDistRef.current || ae === dynAngRef.current) return;
       // Only capture when focus is on the document body or inside the canvas (never hijack buttons, panels, or inputs!)
       if (ae && ae !== document.body && !containerRef.current?.contains(ae)) return;
+      // A text field on the drawing (the value box of a new block copy) keeps its own digits and Tab.
+      if (ae instanceof HTMLInputElement || ae instanceof HTMLTextAreaElement || ae instanceof HTMLSelectElement || (ae instanceof HTMLElement && ae.isContentEditable)) return;
       const isTab = e.key === 'Tab';
       const isNumLead = e.key.length === 1 && /^[0-9.\-]$/.test(e.key);
       if (!isTab && !isNumLead) return;
@@ -868,7 +971,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
       e.preventDefault();
       e.stopPropagation();
-      setDynAnchor((prev) => prev ?? cursorScreenRef.current ?? { x: sizeRef.current.width * 0.5, y: sizeRef.current.height * 0.5 });
+      const anchor = cursorScreenRef.current ?? { x: sizeRef.current.width * 0.5, y: sizeRef.current.height * 0.5 };
+      setDynAnchor((prev) => prev ?? anchor);
       if (isNumLead) {
         if (rotateDegrees) setDynAng(e.key);
         else setDynDist(e.key);
@@ -883,6 +987,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   // A click can arrive after layout changes but before ResizeObserver runs.
   // Share the observer's camera/size calculation with input, before hit testing.
   const syncViewport = useRef<((rect?: DOMRect) => void) | null>(null);
+  const layoutSyncRef = useRef<(() => void) | null>(null);
+  const pendingSizeSyncRef = useRef<{ width: number; height: number } | null>(null);
   useLayoutEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -919,7 +1025,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           resizeBase = { width: windowWidth, height: windowHeight, zoom: cur.zoom, applied: cur.zoom };
         }
         const scale = Math.min(window.innerWidth / resizeBase.width, window.innerHeight / resizeBase.height);
-        const zoom = Math.max(MIN_CAMERA_ZOOM, Math.min(MAX_CAMERA_ZOOM, resizeBase.zoom * scale));
+        const zoom = clampModelZoom(resizeBase.zoom * scale, cur);
         if (Number.isFinite(zoom) && zoom !== cur.zoom) {
           resizeBase.applied = zoom;
           camRef.current = { ...cur, zoom };
@@ -949,8 +1055,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       } else if (prev && !windowResized && next.width === prev.width && next.height !== prev.height) {
         const cur = camRef.current;
         const anchored = { ...cur, y: cur.y + (prev.height - next.height) / (2 * cur.zoom) };
-        camRef.current = anchored;
-        onCamChangeRef.current(anchored);
+        const d = docRef.current;
+        const bb = keepWholeRef.current && d.activeSpace === 'model' && (!d.tiledVports || d.tiledVports === 'single') ? documentBBox(d) : null;
+        const kept = bb && isBBoxValid(bb) ? keepWholeOnShrink(bb, cur, anchored, prev, next) : null;
+        camRef.current = kept ?? anchored;
+        onCamChangeRef.current(camRef.current);
       }
       windowWidth = window.innerWidth;
       windowHeight = window.innerHeight;
@@ -971,13 +1080,38 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       flushSync(() => update(rect));
     };
     syncViewport.current = sync;
+    layoutSyncRef.current = () => {
+      const rect = el.getBoundingClientRect();
+      const prev = prevSizeRef.current;
+      const nextW = Math.max(100, Math.floor(rect.width));
+      const nextH = Math.max(100, Math.floor(rect.height));
+      if (
+        windowWidth === window.innerWidth &&
+        windowHeight === window.innerHeight &&
+        prev?.width === nextW &&
+        prev.height === nextH
+      ) {
+        return;
+      }
+      if (prev && (prev.width !== nextW || prev.height !== nextH)) {
+        pendingSizeSyncRef.current = { width: nextW, height: nextH };
+      }
+      update(rect);
+    };
     const ro = new ResizeObserver(() => sync());
     ro.observe(el);
     return () => {
       syncViewport.current = null;
+      layoutSyncRef.current = null;
       ro.disconnect();
     };
   }, []);
+
+  // Reconcile container size synchronously before PASS 1 paints when document changes mount/unmount bars
+  // (e.g. toggling a layer shows/hides VisibilityStatus), avoiding a stale-size double scene paint.
+  useLayoutEffect(() => {
+    layoutSyncRef.current?.();
+  }, [doc.layers, doc.entities, doc.activeSpace]);
 
   // Pane geometry helpers (identical coordinate system for Single & Split VPORTS!)
   const isHeavySingleModel =
@@ -1059,6 +1193,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         if (!pane) return null;
         return paneScreenToWorld({ x: sx, y: sy }, pane);
       },
+      paperToScreen: (mx: number, my: number) => {
+        const layout = doc.activeSpace !== 'model' ? doc.layouts?.find((l) => l.id === doc.activeSpace) : undefined;
+        if (!layout) return null;
+        const pl = paperSheetPlacement(size.width, size.height, layout, paperView);
+        return { x: pl.sx + mx * pl.pxPerMm, y: pl.sy + pl.sheetH - my * pl.pxPerMm, width: size.width, height: size.height };
+      },
       getPaneRects: () => getPanes().map((p) => ({ index: p.index, x: p.x, y: p.y, w: p.w, h: p.h })),
       getConstraintBadges: () => {
         const pane = getActivePane();
@@ -1095,24 +1235,17 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const lineEnd = useMemo(() => {
     if (!activeGrip || activeCommand || activeGrip.isDynamic || doc.activeSpace !== 'model' ||
         (activeGrip.gripId !== 'p1' && activeGrip.gripId !== 'p2')) return null;
-    const line = doc.entities.find(e => e.id === activeGrip.entityId);
+    const line = getEntityById(doc, activeGrip.entityId);
     if (line?.type !== 'line') return null;
     const moved = applyEntityGripMove(line, activeGrip.gripId, snap?.point ?? activeGrip.point);
     const entities = solveGripPreviewComponent(doc, line, moved);
     const preview = entities.find(e => e.id === line.id);
     return preview?.type === 'line' ? { entities, length: dist(preview.p1, preview.p2) } : null;
-  }, [activeGrip, activeCommand, doc, snap]);
+  }, [activeGrip, activeCommand, doc, snap, paperView, size.width, size.height]);
 
-  // Both the batched scene and hover pass must use the same display colors in dark Model Space.
-  const displayLayers = useMemo(
-    () => theme === 'dark' && doc.activeSpace === 'model'
-      ? darkModelDisplayLayers(doc.layers) : doc.layers,
-    [theme, doc.activeSpace, doc.layers],
-  );
-  const displayDoc = useMemo(
-    () => displayLayers === doc.layers ? doc : { ...doc, layers: displayLayers },
-    [doc, displayLayers],
-  );
+  // Model Space screen colours (black on the dark canvas, white on the light one) are set by the renderer itself
+  // (`screenInkColor`), the same for the batched scene and the hover pass; the drawing keeps its colours.
+  const displayDoc = doc;
 
   // Overlay drawing helper — renders ONLY the lightweight interactive overlay canvas (< 0.3 ms!)
   const selectedWire = useMemo(() => selectedWireConnection(doc, selectedIds), [doc, selectedIds]);
@@ -1149,12 +1282,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (lineEnd) {
       previewEntities = lineEnd.entities;
     } else if (activeGrip && effectiveCursor) {
-      const target = doc.entities.find((e) => e.id === activeGrip.entityId);
+      const target = getEntityById(doc, activeGrip.entityId);
       if (target) {
         if (activeGrip.isDynamic && target.type === 'insert') {
           previewEntities = [applyDynamicGripAction(target, activeGrip.gripId, effectiveCursor, doc)];
         } else {
-          const moved = applyEntityGripMove(target, activeGrip.gripId, effectiveCursor);
+          const moved = applyEntityGripMove(target, activeGrip.gripId, effectiveCursor, doc);
           // Live parametric grip drag preview: component-scoped + compacted solve matching solveConstraintsSafe 1:1!
           previewEntities = solveGripPreviewComponent(doc, target, moved);
         }
@@ -1190,6 +1323,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         typedFactor !== null ? { scaleFactor: typedFactor } : undefined);
       previewEntities = prev.entities;
       rubberBands = prev.rubberBands;
+    } else if (sketchDimEdit?.blockers?.length && doc.activeSpace === 'model') {
+      // SKETCHDIM value box on a placed dimension: outline the dimension or rule in the way in red.
+      rubberBands = sketchConflictBands(doc, sketchDimEdit.blockers);
     }
 
     const qmOverlay =
@@ -1209,12 +1345,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       lassoOrFence = { points: pts, mode: lMode };
     }
 
-    const overlayDoc =
+    const ghostBlocks =
       activeCommand?.pendingBlockDef && activeCommand.pendingText && !renderDoc.blocks[activeCommand.pendingText]
-        ? {
-            ...renderDoc,
-            blocks: { ...renderDoc.blocks, [activeCommand.pendingText]: activeCommand.pendingBlockDef },
-          }
+        ? { ...renderDoc.blocks, [activeCommand.pendingText]: activeCommand.pendingBlockDef }
+        : renderDoc.blocks;
+    // A My Blocks entry also brings the blocks it holds (ghost shows them before the first stamp writes them).
+    const overlayDoc =
+      activeCommand?.pendingBlockDefs || ghostBlocks !== renderDoc.blocks
+        ? { ...renderDoc, blocks: { ...ghostBlocks, ...(activeCommand?.pendingBlockDefs ?? {}) } }
         : renderDoc;
 
     let effectiveSelectionBox = selectionBox;
@@ -1418,9 +1556,17 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   };
 
   const previewBaseCount = activeCommand?.previewBaseCount;
+  const rasterImageRev = useSyncExternalStore(subscribeRasterImageReady, getRasterImageReadyRev);
   // PASS 1: Scene Layer Render Effect — ONLY runs when geometry, camera, selection, theme, or viewport layout changes!
   // Moving the cursor, hovering, snapping, or drawing rubberbands NEVER triggers this pass!
   useEffect(() => {
+    const pendingSize = pendingSizeSyncRef.current;
+    if (pendingSize) {
+      if (pendingSize.width !== size.width || pendingSize.height !== size.height) {
+        return;
+      }
+      pendingSizeSyncRef.current = null;
+    }
     const canvas = canvasRefExternal.current;
     if (!canvas) return;
     liveCameraRef.current = null;
@@ -1498,6 +1644,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     isHeavySingleModel,
     uiLang,
     localeRev, // a lazily loaded language redraws the PDF underlay labels once its texts arrive
+    rasterImageRev, // newly decoded raster image data URLs redraw immediately without waiting for user input
   ]);
 
   // PASS 2: Lightweight Overlay Render Effect (RAF-coalesced) — crosshair, hover, grips, snap, rubberband, box select
@@ -1540,6 +1687,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     selectedConstraintHit,
     uxOverlay,
     wireOverlay,
+    sketchDimEdit,
   ]);
 
   // Smooth fade repaint loop ONLY while a transient post-action flash is active (< 1.5 s)
@@ -1566,8 +1714,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   const findGripAtScreen = (sp: Point2D, pane: TiledPaneRect): ActiveGripState | null => {
     if (selectedIds.size === 0 || selectedIds.size > 40 || activeCommand) return null;
-    for (const e of doc.entities) {
-      if (!selectedIds.has(e.id) || isEntityLocked(e, doc)) continue;
+    for (const selId of selectedIds) {
+      const e = getEntityById(doc, selId);
+      if (!e || isEntityLocked(e, doc)) continue;
       // Check Dynamic Block grips FIRST (cyan diamonds/arrows/circles)
       if (e.type === 'insert') {
         for (const dg of getDynamicBlockGrips(e, doc)) {
@@ -1585,16 +1734,24 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           }
         }
       }
-      for (const g of getEntityGrips(e)) {
+      // Take the nearest grip in reach, not the first: a dimension's value grip can sit close to its line grip.
+      let best: ActiveGripState | null = null;
+      let bestD = 8;
+      for (const g of getEntityGrips(e, doc)) {
         const gs = paneWorldToScreen(g.point, pane);
-        if (Math.hypot(gs.x - sp.x, gs.y - sp.y) <= 8) return g;
+        const d = Math.hypot(gs.x - sp.x, gs.y - sp.y);
+        if (d <= bestD) {
+          best = g;
+          bestD = d;
+        }
       }
+      if (best) return best;
     }
     return null;
   };
 
   const selectHit = (hitId: string, shift: boolean) => {
-    const clicked = doc.entities.find((ent) => ent.id === hitId);
+    const clicked = getEntityById(doc, hitId);
     const idsToToggle =
       clicked?.groupId
         ? doc.entities.filter((ent) => ent.groupId === clicked.groupId).map((ent) => ent.id)
@@ -1615,6 +1772,18 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const findEntityAtWorld = (wp: Point2D, camZoom: number): string | null => {
     const tol = 8 / Math.max(camZoom, MIN_CAMERA_ZOOM);
     return pickBestEntity(doc, wp, tol)?.id ?? null;
+  };
+
+  /** Like findEntityAtWorld, but where a selected object lies exactly under the picked one (two objects on top of
+   *  each other), Shift+click takes the selected one out instead of adding the other one. */
+  const findShiftPickAtWorld = (wp: Point2D, camZoom: number): string | null => {
+    const zoom = Math.max(camZoom, MIN_CAMERA_ZOOM);
+    const best = pickBestEntity(doc, wp, 8 / zoom);
+    if (!best || selectedIds.has(best.id)) return best?.id ?? null;
+    const picked = pickBestEntity(doc, wp, 8 / zoom, (ent) => selectedIds.has(ent.id));
+    const samePlace = picked &&
+      Math.abs(entityDistanceToPoint(picked, wp, doc) - entityDistanceToPoint(best, wp, doc)) <= 1 / zoom;
+    return samePlace ? picked.id : best.id;
   };
 
   // A sketch dimension's end grip drags the geometry it measures (App onGripCommit), so that geometry must not snap
@@ -1695,21 +1864,15 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const matched = new Set<string>(shiftKey ? Array.from(selectedIds) : []);
     const directIds = new Set<string>();
     const hitGroups = new Set<string>();
-    const visitEnt = (ent: CadDocument['entities'][number]) => {
+    const visitEnt = (ent: CadDocument['entities'][number], precomputedBBox?: BBox) => {
       if (!isEntityVisible(ent, doc)) return;
-      if (entityMatchesBox(ent, box, crossing, doc)) {
+      if (entityMatchesBox(ent, box, crossing, doc, 0, precomputedBBox)) {
         if (ent.groupId) hitGroups.add(ent.groupId);
         else directIds.add(ent.id);
       }
     };
-    if (isLargeDocumentForIndex(doc)) {
-      const idx = getDocumentSceneIndex(doc);
-      idx.topBvh.forEachIntersecting(box.minX, box.minY, box.maxX, box.maxY, (entIdx) => {
-        visitEnt(doc.entities[entIdx]);
-      });
-    } else {
-      for (const ent of doc.entities) visitEnt(ent);
-    }
+    // Large drawings: the index hits, plus every XLINE/RAY and block or XREF that draws one (reaching outside its box).
+    boxSelectionCandidates(doc, box, visitEnt);
     for (const id of directIds) {
       if (shiftKey && selectedIds.has(id)) matched.delete(id);
       else matched.add(id);
@@ -1811,14 +1974,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
 
     if (doc.activeSpace !== 'model') {
-      if (paperPanState.current) {
+      const pan = paperPanState.current;
+      if (pan) {
         // Once the pointer has travelled, this is a pan — even if it comes back to where it started.
-        if (Math.hypot(sp.x - paperPanState.current.startScreen.x, sp.y - paperPanState.current.startScreen.y) >= 4) paperPanState.current.moved = true;
-        setPaperView((prev) => ({
-          ...prev,
-          panX: paperPanState.current!.startPanX + (sp.x - paperPanState.current!.startScreen.x),
-          panY: paperPanState.current!.startPanY + (sp.y - paperPanState.current!.startScreen.y),
-        }));
+        if (Math.hypot(sp.x - pan.startScreen.x, sp.y - pan.startScreen.y) >= 4) pan.moved = true;
+        // Compute now: the mouse may be released (ref cleared) before React runs the updater.
+        const panX = pan.startPanX + (sp.x - pan.startScreen.x);
+        const panY = pan.startPanY + (sp.y - pan.startScreen.y);
+        setPaperView((prev) => ({ ...prev, panX, panY }));
       } else if (paperPickCommand) {
         // Live ghost for field placement on a layout: the cursor in paper millimetres.
         const layout = doc.layouts?.find((l) => l.id === doc.activeSpace);
@@ -1916,12 +2079,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (wantParallelRef && !resize) {
       const hitId = findEntityAtWorld(wp, paneCam.zoom);
       if (hitId) {
-        const hitEnt = doc.entities.find((ent) => ent.id === hitId);
+        const hitEnt = getEntityById(doc, hitId);
         if (hitEnt && hitEnt.type === 'line') {
           hoveredLineRef.current = hitEnt;
         }
       }
-      if (hoveredLineRef.current && !doc.entities.some((ent) => ent.id === hoveredLineRef.current?.id)) {
+      if (hoveredLineRef.current && !getEntityById(doc, hoveredLineRef.current.id)) {
         hoveredLineRef.current = null;
       }
     }
@@ -2047,9 +2210,26 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     doc.activeSpace !== 'model' &&
     !!activeCommand &&
     (((activeCommand.name === 'ATTEDIT' || activeCommand.name === 'WBLOCK') && activeCommand.blockXref?.kind === 'pick') ||
-      activeCommand.blockXref?.kind === 'attdef');
+      activeCommand.blockXref?.kind === 'attdef' ||
+      (activeCommand.name === 'LIST' && activeCommand.mode === 'SELECT'));
 
   const handleMouseDown = (e: React.MouseEvent) => {
+    // A field in Properties or another side panel still has the focus: save its value on the object it was typed for
+    // before this press can select something else. The press is then a fresh click on the drawing, never the end of a
+    // grip edit that was live before the user went to the panel (egenskaber-klik-flytter-01).
+    const leftPanelField = e.button === 0 && finishSidePanelEdit(document.activeElement as HTMLElement | null);
+    const selectedByLastPress = pressSelectedRef.current;
+    if (e.button === 0) pressSelectedRef.current = false;
+    // Shift+click only changes the selection (shift-klik-fravaelg-01): it never places a grip that is live, so a live
+    // grip is dropped and the object keeps its shape.
+    const shiftPick = e.button === 0 && e.shiftKey;
+    const liveGrip = leftPanelField || shiftPick ? null : activeGrip;
+    if (activeGrip && !liveGrip) {
+      blockGripPress.current = null;
+      setActiveGrip(null);
+      setSnap(null);
+      trackedPoints.current = [];
+    }
     setContextMenu(null);
     setOsnapMenu(null);
     if (osnapMenu) return;
@@ -2094,11 +2274,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
 
     const clickedPane = getPaneAtScreen(sp);
-    const pane = activeCommand || activeGrip || selectionBox ? getActivePane() : clickedPane;
-    if (clickedPane.index !== activePaneIdx && !activeGrip && !selectionBox) {
+    const pane = activeCommand || liveGrip || selectionBox ? getActivePane() : clickedPane;
+    if (clickedPane.index !== activePaneIdx && !liveGrip && !selectionBox) {
       setActivePaneIdx(clickedPane.index);
     }
-    const targetPane = !activeGrip && !selectionBox ? clickedPane : pane;
+    const targetPane = !liveGrip && !selectionBox ? clickedPane : pane;
     const paneCam = getPaneCamera(targetPane);
 
     // Middle mouse button -> pan (or double-click middle mouse -> Zoom Extents!)
@@ -2126,14 +2306,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (liveCameraRef.current) commitLiveCamera();
 
     // Finish active grip move (standard OR Dynamic Block stretch/rotate!)
-    if (activeGrip) {
+    if (liveGrip) {
       // SKETCHDIM: the first click of a double-click on a selected dimension picks its text grip; the second
       // click (no movement) opens the dimension's value box instead of committing an unchanged grip move.
       if (e.detail >= 2 && onSketchDimValue && doc.activeSpace === 'model' && !activeCommand) {
-        const gripDim = doc.entities.find((x) => x.id === activeGrip.entityId);
-        const gripSp = paneWorldToScreen(activeGrip.point, targetPane);
+        const gripDim = getEntityById(doc, liveGrip.entityId);
+        const gripSp = paneWorldToScreen(liveGrip.point, targetPane);
         if (gripDim?.type === 'dimension' && Math.hypot(gripSp.x - sp.x, gripSp.y - sp.y) <= 6 &&
-            sketchEdgeFromDimension(doc, gripDim)) {
+            sketchTargetFromDimension(doc, gripDim)) {
           blockGripPress.current = null;
           setActiveGrip(null);
           setSnap(null);
@@ -2143,7 +2323,20 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           return;
         }
       }
-      finishGripMove(activeGrip, wp, paneCam);
+      // An object that was already selected: the first press of a double-click on its grip made the grip live. The
+      // second press (no movement) opens the object's edit instead of finishing an unchanged grip move.
+      if (e.detail >= 2 && e.button === 0 && !e.shiftKey && !e.ctrlKey && !e.metaKey && onDoubleClickEdit && !activeCommand) {
+        const gripSp = paneWorldToScreen(liveGrip.point, targetPane);
+        if (Math.hypot(gripSp.x - sp.x, gripSp.y - sp.y) <= 6 && onDoubleClickEdit(liveGrip.entityId, wp, pickTol)) {
+          e.preventDefault();
+          blockGripPress.current = null;
+          setActiveGrip(null);
+          setSnap(null);
+          trackedPoints.current = [];
+          return;
+        }
+      }
+      finishGripMove(liveGrip, wp, paneCam);
       return;
     }
 
@@ -2192,21 +2385,46 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         };
         return;
       }
+      if (selectionBox && commandBoxPinnedRef.current && activeCommand.mode === 'SELECT') {
+        commandBoxPinnedRef.current = false;
+        const wasShift = e.shiftKey || commandBoxShiftRef.current;
+        commandBoxShiftRef.current = false;
+        const startSp = paneWorldToScreen(selectionBox.startWorld, targetPane);
+        const meta: CommandPointMeta | undefined =
+          Math.hypot(sp.x - startSp.x, sp.y - startSp.y) > 3
+            ? {
+                selectBoxTo: wp,
+                selectBoxCrossing: sp.x < startSp.x,
+                ...(wasShift ? { shiftKey: true } : {}),
+              }
+            : wasShift
+              ? { shiftKey: true }
+              : undefined;
+        onCommandPoint(selectionBox.startWorld, pickTol, meta);
+        setSelectionBox(null);
+        return;
+      }
       if (commandBoxRef.current) {
         commandBoxRef.current = false;
+        commandBoxShiftRef.current = false;
         setSelectionBox(null);
       }
       if (startingPartWindow || startingStretchWindow || (activeCommand.mode === 'SELECT' && isObjectPickStep(activeCommand) && !findEntityAtWorld(wp, paneCam.zoom))) {
-        // Empty spot in a "select objects" step (or STRETCH/MSTRETCH window corner): drag = box, plain click = corner/pick.
+        // Empty spot in a "select objects" step (or STRETCH/MSTRETCH window corner): drag = box, plain click = click-click box or corner/pick.
         commandBoxRef.current = true;
+        commandBoxShiftRef.current = e.shiftKey;
         setSelectionBox({ startWorld: wp, endWorld: wp, crossing: startingStretchWindow });
         return;
       }
       const modHeld = e.ctrlKey || e.metaKey;
       if (isObjectPickStep(activeCommand) || activeCommand.name === 'ZOOM') {
         // Object-pick step: pass raw world click coordinate so OSNAP never hijacks rim picks,
-        // while preserving Ctrl/Cmd suppression for FILLET/CHAMFER corner inference!
-        onCommandPoint(wp, pickTol, modHeld ? { suppressConstraints: true } : undefined);
+        // while preserving Ctrl/Cmd suppression for FILLET/CHAMFER corner inference and Shift for deselect!
+        const pickMeta: CommandPointMeta | undefined =
+          modHeld || e.shiftKey
+            ? { ...(modHeld ? { suppressConstraints: true } : {}), ...(e.shiftKey ? { shiftKey: true } : {}) }
+            : undefined;
+        onCommandPoint(wp, pickTol, pickMeta);
       } else {
         // Point-entry step: resolve snap freshly against THIS clicked pane's camera & honor one-shot OSNAP override!
         const cmdSnapDoc = buildSnapDoc(doc, placingLeaderTip);
@@ -2226,7 +2444,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         let inferredPreviews: InferredConstraintPreview[] | undefined;
         if (doc.settings.inferConstraints && !modHeld && !activeCommand.pointModifier) {
           const validHoveredLine =
-            hoveredLineRef.current && doc.entities.some((ent) => ent.id === hoveredLineRef.current?.id)
+            hoveredLineRef.current && getEntityById(doc, hoveredLineRef.current.id)
               ? hoveredLineRef.current
               : null;
           const freshInf = inferLiveDrawingConstraints({
@@ -2286,7 +2504,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (e.detail >= 2 && onSketchDimValue && doc.activeSpace === 'model') {
       const tol = 8 / Math.max(paneCam.zoom, MIN_CAMERA_ZOOM);
       const dimHit = pickBestEntity(doc, wp, tol, (x) => x.type === 'dimension' && isEntityVisible(x, doc));
-      if (dimHit?.type === 'dimension' && sketchEdgeFromDimension(doc, dimHit)) {
+      if (dimHit?.type === 'dimension' && sketchTargetFromDimension(doc, dimHit)) {
         setSelectedConstraintHit(null);
         setSketchDimEdit({ dimId: dimHit.id, error: null });
         onSelectChange(new Set([dimHit.id]));
@@ -2326,6 +2544,32 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     setSelectedConstraintHit(null);
     setBadgeEditError(null);
 
+    // The second press of a double-click on an object the first press just selected: the object is selected, and this
+    // press must not pick up its grip (a short text or a block's insertion point lies right under the cursor). Two
+    // separate clicks still make a grip live on purpose.
+    // A double-click on a text, dimension, leader, table or block field opens the edit it already has (a field in
+    // Properties or ATTEDIT). Shift/Ctrl keep adding to the selection. The press never reaches the grips below.
+    // preventDefault keeps the browser from taking the focus back from that field.
+    if (e.detail >= 2 && e.button === 0 && !e.shiftKey && !e.ctrlKey && !e.metaKey && onDoubleClickEdit) {
+      const editId = findEntityAtWorld(wp, paneCam.zoom);
+      if (editId && onDoubleClickEdit(editId, wp, pickTol)) {
+        e.preventDefault();
+        return;
+      }
+    }
+    if (e.detail >= 2 && selectedByLastPress) return;
+
+    // Shift+click toggles the object under the cursor and never makes a grip live (shift-klik-fravaelg-01). On a grip
+    // of a selected object that object is taken out, also where the grip lies off its outline (a circle's centre).
+    if (shiftPick) {
+      const shiftHit = findGripAtScreen(sp, targetPane)?.entityId ?? findShiftPickAtWorld(wp, paneCam.zoom);
+      if (shiftHit) {
+        pressSelectedRef.current = true;
+        selectHit(shiftHit, true);
+        return;
+      }
+    }
+
     // Check grip pick first (including Dynamic Block grips!)
     const grip = findGripAtScreen(sp, targetPane);
     if (grip) {
@@ -2337,6 +2581,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       if (grip.isDynamic || blockEditorFields?.has(grip.entityId)) {
         blockGripPress.current = { grip, screen: sp, pane: targetPane };
       }
+      gripOwnerRef.current = getEntityById(doc, grip.entityId) ?? null;
       setActiveGrip(grip);
       return;
     }
@@ -2344,6 +2589,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     // Check direct entity click (auto-select entire GROUP if entity belongs to one!)
     const hitId = findEntityAtWorld(wp, paneCam.zoom);
     if (hitId) {
+      if (e.button === 0) pressSelectedRef.current = true;
       selectHit(hitId, e.shiftKey);
       return;
     }
@@ -2391,6 +2637,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         const pl = paperSheetPlacement(size.width, size.height, layout, paperView);
         const mm = { x: (sp.x - pl.sx) / pl.pxPerMm, y: (pl.sy + pl.sheetH - sp.y) / pl.pxPerMm };
         const hit = pickPaperBlockAt(doc, mm, 6 / pl.pxPerMm);
+        // A double-click on a field of a title block on the sheet opens ATTEDIT on that field.
+        if (hit && e.detail >= 2 && !e.shiftKey && !e.ctrlKey && !e.metaKey && onDoubleClickEdit?.(hit.id, mm, 6 / pl.pxPerMm)) return;
         onSelectChange(hit ? new Set([hit.id]) : new Set());
       }
       return;
@@ -2407,15 +2655,30 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       const startSp = paneWorldToScreen(selectionBox.startWorld, pane);
       const paneCam = getPaneCamera(pane);
       const pickTol = 10 / Math.max(paneCam.zoom, 1e-6);
+      const isShiftBox = e.shiftKey || commandBoxShiftRef.current;
       if (Math.hypot(sp.x - startSp.x, sp.y - startSp.y) > 12) {
+        commandBoxShiftRef.current = false;
         onCommandPoint(selectionBox.startWorld, pickTol, {
           selectBoxTo: paneScreenToWorld(sp, pane),
           selectBoxCrossing: startingStretchWindow ? true : sp.x < startSp.x,
+          ...(isShiftBox ? { shiftKey: true } : {}),
         });
+        setSelectionBox(null);
+      } else if (activeCommand?.mode === 'SELECT' && !startingPartWindow && !startingStretchWindow) {
+        const block = pickBestEntity(doc, selectionBox.startWorld, 0, (ent) => ent.type === 'insert', true);
+        if (block) {
+          commandBoxShiftRef.current = false;
+          onCommandPoint(selectionBox.startWorld, pickTol, isShiftBox ? { shiftKey: true } : undefined);
+          setSelectionBox(null);
+        } else {
+          // Plain click on empty space in SELECT mode keeps the box open for click-click Window/Crossing selection.
+          commandBoxPinnedRef.current = true;
+        }
       } else {
-        onCommandPoint(selectionBox.startWorld, pickTol);
+        commandBoxShiftRef.current = false;
+        onCommandPoint(selectionBox.startWorld, pickTol, isShiftBox ? { shiftKey: true } : undefined);
+        setSelectionBox(null);
       }
-      setSelectionBox(null);
       return;
     }
     // Also allow drag-release box selection if dragged > 12px!
@@ -2466,7 +2729,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const pane = getPaneAtScreen(sp);
     const paneCam = getPaneCamera(pane);
     const beforeWorld = paneScreenToWorld(sp, pane);
-    const nextZoom = Math.max(MIN_CAMERA_ZOOM, Math.min(MAX_CAMERA_ZOOM, paneCam.zoom * factor));
+    const nextZoom = clampModelZoom(paneCam.zoom * factor, beforeWorld);
+    if (factor > 1 && nextZoom < paneCam.zoom * factor && nextZoom > MIN_CAMERA_ZOOM) onViewLimitRef.current?.();
     const localX = sp.x - pane.x;
     const localY = sp.y - pane.y;
     const nextX = beforeWorld.x - (localX - pane.w * 0.5) / nextZoom;
@@ -2521,7 +2785,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         const sz = sizeRef.current;
         // Keep the world point under the previous pinch midpoint anchored at the new pinch midpoint!
         const worldUnderPrev = screenToWorld({ x: prevLocalX, y: prevLocalY }, cam, sz.width, sz.height);
-        const nextZoom = Math.max(MIN_CAMERA_ZOOM, Math.min(MAX_CAMERA_ZOOM, cam.zoom * ratio));
+        const nextZoom = clampModelZoom(cam.zoom * ratio, worldUnderPrev);
+        if (ratio > 1 && nextZoom < cam.zoom * ratio) onViewLimitRef.current?.();
         const nextCam: CameraState = {
           x: worldUnderPrev.x - (curLocalX - sz.width * 0.5) / nextZoom,
           y: worldUnderPrev.y + (curLocalY - sz.height * 0.5) / nextZoom,
@@ -2556,6 +2821,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
     setOsnapMenu(null);
     if (activeCommand) {
+      if (commandBoxRef.current || commandBoxPinnedRef.current) {
+        commandBoxRef.current = false;
+        commandBoxPinnedRef.current = false;
+        commandBoxShiftRef.current = false;
+        setSelectionBox(null);
+      }
       onFinishOrRepeat();
       return;
     }
@@ -2835,6 +3106,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     && Math.abs(cursorScreen.x - size.width / 2) < 300;
   const promptName = activeCommand?.name === 'UX_PICK' && activeCommand.mode === 'array-center' ? 'ARRAY'
     : activeCommand?.name === 'UX_PICK' && activeCommand.mode === 'array-path' ? 'ARRAYPATH'
+    : activeCommand?.name === 'UX_PICK' && activeCommand.mode === 'plot-window' ? 'PLOT WINDOW'
     : activeCommand?.name;
   const arrayPrompt = promptName === 'ARRAY' || promptName === 'ARRAYEDIT' || promptName === 'ARRAYPATH';
 
@@ -3236,6 +3508,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           </div>
         )}
 
+        {activeGrip?.gripId === 'text' && !activeCommand && (
+          // The value of a dimension moves click by click: say where the second click goes (maal-tekst-udenfor-01).
+          <div className="canvas-command-banner drafting-prompt" role="status" data-testid="dim-value-grip-prompt">
+            <span className="cmd-prompt">{__tr("Click where the value should go. Esc cancels.")}</span>
+          </div>
+        )}
+
         {activeCommand && doc.activeSpace === 'model' && (
           <div
             className={`canvas-command-banner drafting-prompt${cornerTool && !splitView ? ' fillet-prompt' : ''}${activeCommand.notice ? ' has-notice' : ''}${arrayPrompt ? ' array-prompt' : (nearPrompt && activeCommand.name !== 'ROTATE') || (filletPicked && filletSlot === 'see-through') ? ' clear-target' : ''}`}
@@ -3358,39 +3637,89 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           style={{ left: Math.min(contextMenu.x, size.width - 190), top: Math.min(contextMenu.y, size.height - 240) }}
           onMouseDown={(e) => e.stopPropagation()}
         >
-          <button type="button" onClick={() => { setContextMenu(null); onFinishOrRepeat(); }}>
+          <button type="button" data-help-cmd="REPEAT" onClick={() => { setContextMenu(null); onFinishOrRepeat(); }}>
             {__tr("Repeat Last Command")} <span>Enter</span>
           </button>
-          <button type="button" onClick={() => { setContextMenu(null); onZoomExtents(); }}>
+          <button type="button" data-help-cmd="ZE" onClick={() => { setContextMenu(null); onZoomExtents(); }}>
             {__tr("Zoom Extents")} <span>ZE</span>
           </button>
           <div className="ctx-sep" />
-          <button type="button" disabled={selectedIds.size === 0} onClick={() => { setContextMenu(null); onRunCommand('MOVE'); }}>
+          <button type="button" disabled={selectedIds.size === 0} data-help-cmd="MOVE" onClick={() => { setContextMenu(null); onRunCommand('MOVE'); }}>
             {__tr("Move")} <span>M</span>
           </button>
-          <button type="button" disabled={selectedIds.size === 0} onClick={() => { setContextMenu(null); onRunCommand('COPY'); }}>
+          <button type="button" disabled={selectedIds.size === 0} data-help-cmd="COPY" onClick={() => { setContextMenu(null); onRunCommand('COPY'); }}>
             {__tr("Copy")} <span>CO</span>
           </button>
-          <button type="button" disabled={selectedIds.size === 0} onClick={() => { setContextMenu(null); onRunCommand('ROTATE'); }}>
+          <button type="button" disabled={selectedIds.size === 0} data-help-cmd="ROTATE" onClick={() => { setContextMenu(null); onRunCommand('ROTATE'); }}>
             {__tr("Rotate")} <span>RO</span>
           </button>
-          <button type="button" disabled={selectedIds.size === 0} onClick={() => { setContextMenu(null); onRunCommand('MIRROR'); }}>
+          <button type="button" disabled={selectedIds.size === 0} data-help-cmd="MIRROR" onClick={() => { setContextMenu(null); onRunCommand('MIRROR'); }}>
             {__tr("Mirror")} <span>MI</span>
           </button>
           <div className="ctx-sep" />
-          <button type="button" disabled={selectedIds.size === 0} onClick={() => { setContextMenu(null); onCopyClip(); }}>
+          <button type="button" disabled={selectedIds.size === 0} data-help-cmd="COPYCLIP" onClick={() => { setContextMenu(null); onCopyClip(); }}>
             {__tr("Copy to Clipboard")} <span>Ctrl+C</span>
           </button>
-          <button type="button" onClick={() => { setContextMenu(null); onPasteClip(); }}>
+          <button type="button" data-help-cmd="PASTECLIP" onClick={() => { setContextMenu(null); onPasteClip(); }}>
             {__tr("Paste")} <span>Ctrl+V</span>
           </button>
-          <button type="button" className="danger" disabled={selectedIds.size === 0} onClick={() => { setContextMenu(null); onEraseSelected(); }}>
+          <button type="button" className="danger" disabled={selectedIds.size === 0} data-help-cmd="ERASE" onClick={() => { setContextMenu(null); onEraseSelected(); }}>
             {__tr("Erase Selected")} <span>Del</span>
           </button>
         </div>
       )}
 
       {!referenceDirection && dynamicEditor}
+
+      {doc.activeSpace === 'model' &&
+        !doc.settings.suppressCursorBadges &&
+        cursorScreen &&
+        activeCommand?.name === 'ERASE' &&
+        activeCommand.mode === 'SELECT' && (() => {
+          const eraseCount = activeCommand.entityIds?.length ?? 0;
+          const hintText =
+            eraseCount === 0
+              ? __tr('0 selected · Enter to erase')
+              : eraseCount === 1
+                ? __tr('1 selected · Enter to erase')
+                : trFmt('{count} selected · Enter to erase', { count: eraseCount }, uiLang);
+          const estW = Math.min(260, Math.max(150, hintText.length * 7 + 16));
+          const estH = 24;
+          const gap = 18;
+          const margin = 8;
+          const left =
+            cursorScreen.x + gap + estW <= size.width - margin
+              ? Math.max(margin, cursorScreen.x + gap)
+              : Math.max(margin, cursorScreen.x - gap - estW);
+          const top =
+            cursorScreen.y + gap + estH <= size.height - margin
+              ? Math.max(margin, cursorScreen.y + gap)
+              : Math.max(margin, cursorScreen.y - gap - estH);
+          const isLight = theme === 'light';
+          return (
+            <div
+              data-testid="erase-cursor-hint"
+              style={{
+                position: 'absolute',
+                left,
+                top,
+                zIndex: 35,
+                pointerEvents: 'none',
+                whiteSpace: 'nowrap',
+                background: isLight ? 'rgba(255, 255, 255, 0.94)' : 'rgba(15, 23, 42, 0.92)',
+                color: isLight ? '#0f172a' : '#e2e8f0',
+                border: `1px solid ${eraseCount > 0 ? '#f87171' : '#38bdf8'}`,
+                borderRadius: 4,
+                padding: '2px 7px',
+                fontSize: 11,
+                fontWeight: 500,
+                boxShadow: '0 2px 6px rgba(0,0,0,0.22)',
+              }}
+            >
+              {hintText}
+            </div>
+          );
+        })()}
 
       {/* FR-017: Shift + Right-Click One-Shot OSNAP Override Menu */}
       {osnapMenu && (
@@ -3451,63 +3780,85 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         </div>
       )}
 
-      {/* SKETCHDIM value box while placing a new sketch dimension (VALUE step): Enter applies, Esc cancels. */}
+      {/* SKETCHDIM value box while placing a new sketch dimension (VALUE step): Enter applies, Esc goes back to picking. */}
       {doc.activeSpace === 'model' && activeCommand?.name === 'SKETCHDIM' && activeCommand.step === 2 && (() => {
         const sd = activeCommand.sketchDim;
-        const anchor = sketchDimValueAnchor(activeCommand, doc);
-        if (!sd || !anchor) return null;
-        const s = paneWorldToScreen(anchor, getActivePane());
-        const placedEdge = sd.edge ? refreshSketchEdge(doc, sd.edge) ?? sd.edge : null;
-        const edgeSp = placedEdge
-          ? paneWorldToScreen({ x: (placedEdge.p.x + placedEdge.q.x) / 2, y: (placedEdge.p.y + placedEdge.q.y) / 2 }, getActivePane())
-          : null;
-        const label = paramMsg(
-          sd.orient === 'horizontal' ? 'sdChipHorizontal' : sd.orient === 'vertical' ? 'sdChipVertical' : 'sdBoxLength',
-          undefined,
-          uiLang,
-        );
+        const info = sketchDimValueBoxInfo(activeCommand, doc);
+        if (!sd || !info) return null;
+        const s = paneWorldToScreen(info.anchor, getActivePane());
         return (
           <SketchDimValueBox
-            key={`place:${sd.edge?.entityId}:${sd.place?.x}:${sd.place?.y}:${sd.orient}`}
+            key={info.key}
             x={s.x}
             y={s.y}
             width={size.width}
             height={size.height}
-            awayFrom={edgeSp}
+            awayFrom={paneWorldToScreen(info.away, getActivePane())}
             initialValue={(sd.measured ?? 0).toFixed(doc.settings.precision)}
-            label={label}
+            label={paramMsg(info.labelKey, undefined, uiLang)}
             hint={paramMsg('sdBoxHintPlace', undefined, uiLang)}
             error={sd.error}
             ariaLabel={paramMsg('sdBoxAria', undefined, uiLang)}
             onSubmit={(v, edited) => onCommandInput?.(edited ? v : '')}
-            onCancel={onCancelCommand}
+            onCancel={() => onCommandInput?.('REPICK')}
+            action={sd.error ? { label: paramMsg('sdChipDriven', undefined, uiLang), onClick: () => onCommandInput?.('DRIVEN') } : undefined}
+            avoid={sketchConflictScreenRect(sd.blockers)}
             testId="sketch-dim-place-box"
+          />
+        );
+      })()}
+
+      {/* INSERT value box at the copy just placed (insert-feltvaerdier-01). */}
+      {doc.activeSpace === 'model' && activeCommand?.name === 'PLACEBLOCK' && activeCommand.mode === PLACEBLOCK_FIELD_VALUES &&
+        onPlaceFieldValues && onPlaceFieldDraft && (() => {
+        const id = activeCommand.entityIds?.[0];
+        const ins = id ? doc.entities.find((e) => e.id === id) : undefined;
+        if (!ins || ins.type !== 'insert') return null;
+        const fields = perCopyBlockFields(doc.blocks[ins.blockName]);
+        if (!fields.length) return null;
+        const s = paneWorldToScreen(ins.position, getActivePane());
+        return (
+          <BlockFieldValueBox
+            key={ins.id}
+            x={s.x}
+            y={s.y}
+            width={size.width}
+            height={size.height}
+            copyNumber={activeCommand.step}
+            fields={fields}
+            values={ins.attributes ?? {}}
+            onSubmit={onPlaceFieldValues}
+            onDraft={onPlaceFieldDraft}
+            onCancel={onCancelCommand}
           />
         );
       })()}
 
       {/* SKETCHDIM value box on a double-clicked dimension: a new value drives the geometry. */}
       {sketchDimEdit && onSketchDimValue && !activeCommand && doc.activeSpace === 'model' && (() => {
-        const dim = doc.entities.find((x) => x.id === sketchDimEdit.dimId);
+        const dim = getEntityById(doc, sketchDimEdit.dimId);
         if (!dim || dim.type !== 'dimension') return null;
-        const source = sketchEdgeFromDimension(doc, dim);
+        const source = sketchTargetFromDimension(doc, dim);
         if (!source) return null;
         const link = sketchDimensionConstraint(doc, dim.id);
-        const measured = measureSketchEdge(source.edge, source.orient).toFixed(doc.settings.precision);
+        const measured = measureSketchTarget(source).toFixed(doc.settings.precision);
         const initial = link
           ? link.expression?.trim() || link.parameterName?.trim() || (link.targetValue !== undefined ? String(link.targetValue) : measured)
           : measured;
         const s = paneWorldToScreen(sketchDimensionTextPoint(dim), getActivePane());
-        const edgeSp = paneWorldToScreen(
-          { x: (source.edge.p.x + source.edge.q.x) / 2, y: (source.edge.p.y + source.edge.q.y) / 2 },
-          getActivePane(),
-        );
-        const hintKey = link ? 'sdBoxHintDriving' : isDrivenDimension(dim) ? 'sdBoxHintDriven' : 'sdBoxHintPlain';
-        const label = paramMsg(
-          source.orient === 'horizontal' ? 'sdChipHorizontal' : source.orient === 'vertical' ? 'sdChipVertical' : 'sdBoxLength',
-          undefined,
-          uiLang,
-        );
+        const edgeSp = paneWorldToScreen(sketchTargetAwayPoint(source), getActivePane());
+        const driven = isDrivenDimension(dim);
+        const hintKey = link ? 'sdBoxHintDriving' : driven ? 'sdBoxHintDriven' : 'sdBoxHintPlain';
+        // A conflict offers to keep the dimension as a driven one (in parentheses) right in the box.
+        const action = sketchDimEdit.error && !driven && onSketchDimMakeDriven
+          ? {
+              label: paramMsg(link ? 'sdMakeDriven' : 'sdChipDriven', undefined, uiLang),
+              onClick: () => {
+                onSketchDimMakeDriven(dim.id);
+                closeSketchDimEdit();
+              },
+            }
+          : undefined;
         return (
           <SketchDimValueBox
             key={`edit:${dim.id}`}
@@ -3517,7 +3868,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             height={size.height}
             awayFrom={edgeSp}
             initialValue={initial}
-            label={label}
+            label={paramMsg(sketchDimBoxLabelKey(source), undefined, uiLang)}
             hint={paramMsg(hintKey, undefined, uiLang)}
             error={sketchDimEdit.error}
             ariaLabel={paramMsg('sdBoxAria', undefined, uiLang)}
@@ -3528,9 +3879,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               }
               const res = onSketchDimValue(dim.id, v || initial);
               if (res === true) closeSketchDimEdit();
+              else if (typeof res === 'object') setSketchDimEdit({ dimId: dim.id, error: res.message, blockers: res.blockers });
               else setSketchDimEdit({ dimId: dim.id, error: typeof res === 'string' ? res : paramMsg('dcBadOrConflict', undefined, uiLang) });
             }}
             onCancel={closeSketchDimEdit}
+            action={action}
+            avoid={sketchConflictScreenRect(sketchDimEdit.blockers)}
             testId="sketch-dim-edit-box"
           />
         );

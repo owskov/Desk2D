@@ -14,7 +14,11 @@ import {
 } from '../src/libs/agent/index';
 import { exportDocumentToPdf, exportTiledPdf } from '../src/libs/export/index';
 import { exportDocumentToDwgModern, type DwgExportVersion } from '../src/libs/dwg/index';
-import { createDefaultLayouts } from '../src/libs/core/index';
+import { createDefaultLayouts, type CadDocument } from '../src/libs/core/index';
+import { inspectNestExport, NEST_EXPORT_AGENT_WARNING } from '../src/libs/cam/nestExport';
+
+/** bank-f-054: the CLI never asks; a file of a nested drawing with its originals says that a laser cuts twice. */
+const nestWarnings = (doc: CadDocument): string[] => (inspectNestExport(doc).doubled ? [NEST_EXPORT_AGENT_WARNING.replace(/^Warning:\s*/, '')] : []);
 import { createWorkspaceHostIO, getLastPngRasterFailure, MAX_WORKSPACE_FILE_BYTES, resolveSandboxedPath } from '../mcp-server/workspaceFs';
 
 const execFileAsync = promisify(execFile);
@@ -482,7 +486,7 @@ export async function runCli(argv: string[]): Promise<number> {
             );
         const written = await hostIO.writeBinaryFile!(outFile, pdfBytes);
         const summary = `Exported PDF (${written.bytesWritten} bytes${flags.tiled ? ', tiled 1:1' : ''}${flags['pdf-layers'] ? ', OCG layers' : ''}${flags['pdf-a'] ? ', archival XMP+sRGB' : ''}) -> ${written.resolvedPath}`;
-        emit({ ok: true, summary, path: written.resolvedPath, bytesWritten: written.bytesWritten }, summary, openWarnings);
+        emit({ ok: true, summary, path: written.resolvedPath, bytesWritten: written.bytesWritten }, summary, [...openWarnings, ...nestWarnings(doc)]);
         return 0;
       }
 
@@ -501,9 +505,9 @@ export async function runCli(argv: string[]): Promise<number> {
         const written = await hostIO.writeBinaryFile!(outFile, dwgRes.bytes);
         const summary = `Exported ${dwgRes.actualVersion} DWG via ${dwgRes.encoderBackend} (${written.bytesWritten} bytes) -> ${written.resolvedPath}`;
         emit(
-          { ok: true, summary, path: written.resolvedPath, actualVersion: dwgRes.actualVersion, encoderBackend: dwgRes.encoderBackend, warnings: dwgRes.warnings },
+          { ok: true, summary, path: written.resolvedPath, actualVersion: dwgRes.actualVersion, encoderBackend: dwgRes.encoderBackend, warnings: [...dwgRes.warnings, ...nestWarnings(doc)] },
           summary,
-          [...openWarnings, ...dwgRes.warnings],
+          [...openWarnings, ...dwgRes.warnings, ...nestWarnings(doc)],
         );
         return 0;
       }

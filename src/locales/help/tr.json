@@ -39,7 +39,7 @@
         "Yeni boş bir çizim oluşturmak (+ Yeni), DWG/DXF/F2D dosyası açmak, kaydetmek, DWG/PDF olarak dışa aktarmak veya geri almak/yinelemek için üstteki Hızlı Erişim çubuğunu kullanın.",
         "Tüm 2B çizim araçlarına erişmek için şerit sekmeleri (Ana, Ekle, Açıklama, Parametrik, Görünüm, Araçlar, Power Edit, Çıktı) arasında geçiş yapın ya da herhangi bir komutu veya kısaltmayı doğrudan alttaki Komut satırına yazın.",
         "Görünüm alanının üstündeki Çizim sekmeleri çubuğunda birden fazla çizimi aynı anda açın.",
-        "Seçili geometriyi soldaki Özellikler panelinde inceleyin veya düzenleyin; katmanları sağdaki Katman Özellikleri Yöneticisi'nde yönetin.",
+        "Seçili geometriyi soldaki Özellikler panelinde inceleyin veya düzenleyin; katmanları sağdaki Katman Özellikleri Yöneticisi'nde yönetin. Aynı türden birkaç nesne seçildiğinde (altı delik, tüm metinler) Özellikler ortak ölçüleri gösterir: tek bir değişiklik hepsini tek bir Geri Al adımında ayarlar ve Filtre karışık bir seçimi tek bir türe daraltır.",
         "Bir yan paneli mi kapattınız? Ekran kenarında ince bir Özellikler veya Katmanlar sekmesi kalır — paneli geri getirmek için ona tıklayın. Panel başlığındaki raptiye düğmesi sabitlenmiş (yerleşik) mod ile otomatik gizleme (kenardaki sekmenin üzerine geldiğinizde kayarak açılır) arasında geçiş yapar; ok düğmesi ise paneli diğer tarafa taşır.",
         "Alttaki Durum çubuğunda çizim yardımcılarını (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) açıp kapatın ve Model alanı ile Kâğıt alanı sayfa düzenleri arasında geçiş yapın."
       ],
@@ -79,8 +79,8 @@
         "ctrl+o"
       ],
       "steps": [
-        "+ Yeni, Ctrl+N (Uygulama modu), Alt+N (Web modu) veya NEW / QNEW komutuyla boş bir çizim oluşturun.",
-        "Hızlı kurulum; örnek veya boş çizim, tema, dil ve birim seçmenizi sağlar. “Başlangıçta karşılama ekranını gösterme” seçeneğini seçip onaylayana kadar her başlangıçta yeniden görünür. Atla ve Esc yalnızca seçtiğiniz dili korur, diğer seçimleri iptal eder. Yeniden açmak için Ana → Hoş geldiniz'i (orada Esc kaydetmeden iptal eder) veya Ayarlar → Başlangıç ve varsayılanlar'ı kullanın. Başlangıçta yeniden göstermek için onay kutusunu temizleyip kaydedin. Birim varsayılanı yalnızca yeni çizimleri etkiler. Geçerli çizim için UNITS komutunu kullanın.",
+        "+, + Yeni, Ctrl+N (uygulama modu), Alt+N (web modu) veya NEW / QNEW komutuyla boş bir çizim oluşturun. Boş bir şablon (ör. Boş kat planı paftası (mm, 1:50)) seçmek, bir .dwt/.f2dt şablon dosyası açmak veya örnek bir çizim açmak için + yanındaki oku ya da Dosya › Şablondan yeni menüsünü kullanın. Şablondan başlatılan çizim yeni ve adsız olarak açılır; ilk kaydetmede dosya adı sorulur, böylece şablon hiçbir zaman üzerine yazılmaz.",
+        "Hızlı kurulum; boş şablon (Boş kat planı paftası (mm, 1:50) dahil) veya örnek çizim, tema, dil ve birimleri seçmenizi sağlar. “Başlangıçta karşılama ekranını gösterme” seçeneğini seçip onaylayana kadar her başlangıçta yeniden görünür. Atla ve Esc yalnızca seçtiğiniz dili korur, diğer seçimleri iptal eder. Yeniden açmak için Ana → Hoş geldiniz'i (orada Esc kaydetmeden iptal eder) veya Ayarlar → Başlangıç ve varsayılanlar'ı kullanın. Başlangıçta yeniden göstermek için onay kutusunu temizleyip kaydedin. Birim varsayılanı yalnızca yeni çizimleri etkiler. Geçerli çizim için UNITS komutunu kullanın.",
         "Yeni çizimler, ölçüleri ve taramaları koruyan kayıpsız Desk2D dosyaları (.f2d) olarak kaydedilir. Açılan DWG ve DXF dosyaları kendi biçimlerini korur. Yeni çizimleri .dwg veya .dxf olarak başlatmak için Ayarlar (⚙ Ayarlar veya OPTIONS) -> Varsayılan yeni çizim dosya türü'nü seçin.",
         "Mevcut dosyaları Ctrl+O, Dosyaları aç…, Ekle → PDF içe aktarma / SVG içe aktarma ile ya da .dwg, .dxf, .f2d, .dwt, .pdf, .svg dosyalarını veya raster görüntüleri doğrudan çizim alanına sürükleyip bırakarak açın.",
         "Adobe Illustrator (.ai) çizimlerini Ekle → AI içe aktarma (AIIMPORT) ile veya sürükleyip bırakarak içe aktarın.",
@@ -91,7 +91,7 @@
       "tips": [
         "DWG kayıtları R2000 biçimini kullanır. Windows masaüstü uygulamasında Farklı kaydet, yüklü bir CAD Core Console (accoreconsole.exe) kullanarak doğrulanmış bir 2018 kopyası oluşturabilir. Düzenlenebilir Desk2D verileri için .f2d dosyasını saklayın.",
         "AIIMPORT, Adobe Illustrator katmanlarını (Cut, Engrave, Score…) korur, lazer kesim için düzgün dairesel yayları/daireleri tanır ve hem PDF uyumlu CS+ hem de eski PostScript .ai dosyalarını destekler. Illustrator'da kaydederken \"Create PDF Compatible File\" (PDF uyumlu dosya oluştur) seçeneğini etkin tutun.",
-        "Karmaşık .ai dosyalarını otomatik olarak %100 lazer kesime hazır DXF/SVG dosyalarına dönüştürmek için AI → Lazer stüdyosu'nu (Araçlar → AI → Lazer veya AILASER) kullanın (boşlukları otomatik kapatır, iç açık detayları SCORE'a yönlendirir, üst üste binen kesimleri birleştirir, serbest kalan adalara şablon köprüleri ekler ve düzgün yaylar oturtur).",
+        "Karmaşık .ai dosyalarını otomatik olarak %100 lazer kesime hazır DXF/SVG dosyalarına dönüştürmek için Illustrator → Lazer stüdyosu'nu (Araçlar → Illustrator → Lazer veya AILASER) kullanın (boşlukları otomatik kapatır, iç açık detayları SCORE'a yönlendirir, üst üste binen kesimleri birleştirir, serbest kalan adalara şablon köprüleri ekler ve düzgün yaylar oturtur).",
         "Şirketinizin katmanlarını, yazı stillerini, ölçü stillerini ve antetlerini yeniden kullanılabilir bir şablon olarak kaydetmek için TEMPLATE (DWT) komutunu kullanın."
       ]
     },
@@ -120,6 +120,7 @@
         "Görünümü kaydırmak için orta fare tuşunu basılı tutup sürükleyin (veya PAN komutunu çalıştırıp sol fare tuşuyla sürükleyin).",
         "Tümünü göster'i çalıştırıp çizimin tamamını ekrana sığdırmak için orta fare tuşuna çift tıklayın — veya ZE yazın / Durum çubuğundaki yakınlaştırma % düğmesine tıklayın.",
         "Belirli bir detaya yakından odaklanmak için ZW (Pencereyle yakınlaştır) yazın ve iki köşeye tıklayın.",
+        "Z, ardından O yazıp nesneleri seçerek onlara yakınlaştırın veya önceki görünüme dönmek için P yazın. 0,001 mm'lik bir parça bile ekranı doldurabilir; 0,0'dan çok uzakta komut satırı, koordinatların yakınlaştırmayı ne zaman sınırladığını bildirir.",
         "Model alanını 2 veya 4 bağımsız görünüm penceresine bölmek için Görünüm sekmesindeki VPORTS komutunu kullanın (ör. tüm çizimin yanında bir detay görünümü)."
       ],
       "tips": [
@@ -177,14 +178,18 @@
         "wcs",
         "orijin",
         "dinamik giriş",
-        "f12"
+        "f12",
+        "kesir",
+        "inç"
       ],
       "steps": [
         "Mutlak koordinatlar: bir noktayı orijine (0,0) göre yerleştirmek için X,Y yazın (örneğin 100,50).",
         "Göreli koordinatlar: önceki noktadan ölçmek için başına @ ekleyin (örneğin @50,25).",
         "Kutupsal koordinatlar: @mesafe<açı yazın; açı, saat yönünün tersine derece cinsindendir (örneğin @120<45).",
         "Doğrudan mesafe girişi: imleci bir Ortho veya Kutupsal kılavuz boyunca yönlendirin, tek bir sayı yazın (örneğin 250) ve Enter'a basın.",
-        "Komut satırında virgül: varsayılan olarak virgül x ile y’yi ayırır, yani 12,5 x=12, y=5 noktasıdır (sayı için 12.5 yazın). Ayarlar’da bunun yerine Ondalık işareti (12,5) seçebilirsiniz: o zaman 12,5 bir sayıdır ve nokta 10,5;20 şeklinde yazılır. Tek bir sayı beklenen yere ilk kez 12,5 yazdığınızda Desk2D sorar. @ ve < her iki seçimle de çalışır; betikler, LISP ve yapay zekâ komutları virgülü her zaman x,y olarak okur.",
+        "Komut satırında virgül: varsayılan olarak virgül x ve y değerlerini ayırır, bu nedenle 12,5 ifadesi x=12, y=5 noktasıdır (sayı için 12.5 yazın). Ayarlar'da bunun yerine Ondalık işareti (12,5) seçeneğini seçebilirsiniz: o zaman 12,5 bir sayı olur ve nokta 10,5;20 şeklinde yazılır. Tek bir sayı beklenen bir adımda ilk kez 12,5 yazdığınızda Desk2D, Ondalık işareti önceden seçili olarak sorar (Enter 12,5 değerini kullanır; Esc metni korur). x ve y'yi ayırır seçiliyken yalnızca tek sayı kabul eden adımlarda virgüllü çift bir ipucuyla reddedilir. @ ve < her iki seçenekte de çalışır; betikler, LISP ve yapay zeka komutları virgülü her zaman x,y olarak okur.",
+        "İnç ve fit çizimlerinde kesirler: 6-3/4 ve 6 3/4 değeri 6,75, 3/4 değeri 0,75'tir; @6-3/4<0, @1-1/2,2-1/4 ile Özellikler ve iletişim kutularındaki sayı alanlarında da. Milimetre çizimlerinde 100-3/4, 100 eksi 3/4'tür (100,75 için 100+3/4 yazın). Komut geçmişi hangi sayının kullanıldığını gösterir. Komut satırında boşluk girişi Enter gibi bitirir, bu yüzden 6-3/4 değerini boşluksuz yazın.",
+        "Açılar derecedir ve her çizim biriminde aynı okunur: komut satırında, imleçte, @10<45-1/2 içinde ve betiklerde 45-1/2, 45 eksi 1/2 = 44,5'tir (45,5 için 45+1/2 yazın) ve komut geçmişi bunu gösterir. Özellikler ve iletişim kutularındaki açı alanları 45-1/2 kabul etmez; 44,5 yazın. <45 ile açı kilidi yoktur: uzunluğu ve açıyı birlikte yazın (@10<45).",
         "Açılı kanatlar veya döndürülmüş alt montajlar için çalışma koordinat orijinini taşımak ya da döndürmek üzere UCS komutunu kullanın; WCS'ye sıfırlamak için Durum çubuğundaki UCS düğmesine tıklayın."
       ],
       "tips": [
@@ -263,7 +268,7 @@
         "CIRCLE (C) Merkez-Yarıçap, Çap, 2P, 3P ve TTR seçeneklerini destekler; ARC (A) 3 noktalı veya merkez tabanlı dairesel yaylar çizer.",
         "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) ve SPLINE kapalı profiller ve düzgün NURBS eğrileri oluşturur.",
         "SPLINECV, kontrol noktaları yerleştirerek spline eğrileri çizer.",
-        "HATCH (H) kapalı sınırları standart CAD desenleriyle (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX vb.) doldurur ve sınırlar taşındığında ilişkili kalır.",
+        "HATCH (H, BH) kapalı sınırları standart CAD desenleriyle (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX vb.) doldurur ve sınırlar taşındığında ilişkili kalır.",
         "GRADIENT, içine tıkladığınız alanı iki renkli yumuşak bir gradyanla doldurur (HATCH ile aynı alan algılama).",
         "Paralel çift duvarlar için MLINE, alttaki geometriyi maskelemek için WIPEOUT ve revizyon işaretleme bulutları için REVCLOUD kullanın."
       ]
@@ -307,7 +312,7 @@
       "tips": [
         "Katman 0 etkin olduğunda dolgular HATCH katmanını kullanır. Serbest el, CV spline, Elips yayı ve Spiral görünür ve kilitsiz bir etkin katmanı kullanır, aksi halde CURVES katmanına geçer. CURVES kullanılamıyorsa numaralandırılmış bir CURVES katmanı kullanılır. Geçiş, ilk eğrinin katmanını alır.",
         "Bir SuperHatch dolgusu tek bir gruptur: tüm dolguyu seçmek için bir öğeye tıklayın. DXF'te tam öğeler blok referansı olarak kalır, kesik öğeler kırpılmış olarak dışa aktarılır.",
-        "Kısaltmalar: REG, UNI, SUB, ISECT, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
+        "Kısaltmalar: REG, UNI, SUB, SU, ISECT, IN, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
       ]
     },
     "editing-modifying": {
@@ -343,11 +348,16 @@
         "Seçili nesneleri MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) ve STRETCH (S) ile dönüştürün.",
         "TRIM'de bir sonraki kesimi tek bir konturla sınırlamak için Kesme sınırını seç seçeneğini kullanın. Bu, orijinal ve ötelenmiş kopya aynı daireyi kestiğinde işe yarar.",
         "Kesişimleri TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) ve JOIN (J) ile düzenleyin.",
+        "TRIM ve BREAK elipslerde, elips yaylarında ve açık veya kapalı spline eğrilerinde de çalışır; STRETCH bir yayın tek ucunu diğer ucu ve yay yüksekliğini koruyarak taşır; JOIN doğrusal çizgileri tek çizgide ve aynı dairedeki yayları tek yayda birleştirir; LENGTHEN açık çoklu çizgilerde (uç yayının merkez ve yarıçapını koruyarak) ve açık spline eğrilerinde çalışır.",
         "Bir nesneyi seçilen tek bir noktadan bölmek için BREAKATPOINT komutunu kullanın.",
         "OFFSET (O) ile paralel geometri veya ARRAY (Dikdörtgen, Kutupsal ya da Yol) ile desenli kopyalar oluşturun.",
         "Mavi tutamaçları göstermek için boştayken herhangi bir nesneyi seçin; uç noktaları, merkezleri veya yarıçapları doğrudan esnetmek için bir tutamaca tıklayın.",
         "Nesneler arasında katman/renk/çizgi tipi kopyalamak için MATCHPROP (MA), yinelenen üst üste binen çizgileri kaldırmak için OVERKILL kullanın.",
-        "Son silinen nesneleri geri getirmek için OOPS komutunu kullanın."
+        "ERASE (E) her iki şekilde de çalışır: önce nesneleri seçip Delete veya ERASE komutunu kullanın ya da önce ERASE başlatın, nesne eklemek için tıklayın veya pencere/kesişen çerçeve sürükleyin (çıkarmak için tıklarken veya çerçeve sürüklerken Shift tuşunu basılı tutun), ardından tek bir Geri Al adımında topluca silmek için Enter'a basın, sağ tıklayın veya Sil düğmesine tıklayın (Esc iptal eder). Son silinen nesneleri geri yüklemek için OOPS kullanın.",
+        "Ctrl+V ve sağ tık menüsündeki Yapıştır, kopyalanan nesneleri nesne yakalamayla imlece getirir: kopyanın sol alt köşesi için tıklayın veya x,y yazın; hiçbir şey yapıştırmamak için Esc tuşuna basın. PASTEORIG, başka bir çizimde kopyalanan nesneleri kopyalandıkları koordinatlara yapıştırır.",
+        "FILLET ve CHAMFER bir dikdörtgende veya kapalı bir çoklu çizgide de çalışır: aradaki köşeyi yuvarlatmak veya pahlamak için iki kenarını seçin (yarıçap 0 köşeyi yeniden keskinleştirir).",
+        "FILLET ayrıca bir çizgi ile daire, iki yay, bir yay ile daire veya iki daire arasında da yuvarlatma yapar (daireler kırpılmaz; çizgiler ve yaylar teğet noktasına kadar kırpılır veya uzatılır).",
+        "Kilitli katmanlardaki nesneler değiştirilmez. Seçtiğiniz her şey kilitli bir katmandaysa komut katmanın adını verir ve kilidini açmayı önerir; yalnızca bazı nesneler kilitliyse kalanlar üzerinde çalışır ve kaç tanesini atladığını söyler."
       ]
     },
     "layers-properties": {
@@ -379,7 +389,9 @@
         "Katmanları açmak/kapatmak (☀), dondurmak/çözmek (❄), kilitlemek/kilidini açmak (🔒) veya tek bir katmanı yalıtmak (◎ / LAYISO) için katman anahtarlarını kullanın. Yalıtılmış katmanları LAYUNISO veya Tümünü aç ile geri yükleyin.",
         "Bir katmanı değiştirdiğinizde üzerindeki tüm nesnelerin tutarlı biçimde güncellenmesi için nesne rengini, çizgi tipini ve çizgi kalınlığını BYLAYER olarak bırakın.",
         "Gerçek milimetre çizgi kalınlıklarını ekranda önizlemek için Durum çubuğunda LWT'yi açın.",
-        "Ağır içe aktarılmış çizimlerden kullanılmayan katmanları, blokları ve stilleri kaldırmak için PURGE komutunu çalıştırın."
+        "Ağır içe aktarılmış çizimlerden kullanılmayan katmanları, blokları ve stilleri kaldırmak için PURGE komutunu çalıştırın.",
+        "Ekle › Yeniden adlandır (RENAME) bir bloğa, katmana, metin stiline veya ölçü stiline yeni bir ad verir ve onu kullanan her şey tek bir geri alma adımında güncellenir. Adlar yazdığınız harfleri korur: Duvarlar, Duvarlar olarak kalır; Duvarlar ve DUVARLAR aynı ad sayılır.",
+        "Geçerli katman dondurulamaz; dondurulmuş bir katmanı geçerli yapmak onu çözer. Katmanlar panelindeki filtre, adı yazdığınız metinle başlayan katmanları bulur; * herhangi bir karakter dizisi, ? ise tek bir karakter yerine geçer (E-* E- ile başlayan tüm katmanları bulur)."
       ]
     },
     "blocks-xrefs": {
@@ -414,9 +426,10 @@
       "steps": [
         "Nesneleri seçin ve taban noktası olan yeniden kullanılabilir bir blok tanımı saklamak için BLOCK (B) komutunu çalıştırın, ardından INSERT (I) ile örneklerini yerleştirin.",
         "Ekle › Blok düzenleyici (BEDIT) › Geometriyi çizim alanında düzenle bloğu açar. Çizim alanında çizebilir, silebilir veya bir veri alanı etiketini taşıyabilirsiniz. Bloğu kaydet (BSAVE) her kopyayı günceller. Tutamaç ekle (DYNBLOCKEDITOR) esnetme, çevirme veya döndürme tutamaçları ekler. Tutamacın olacağı yerde bloğa tıklayın. Önizleme neyin hareket edeceğini gösterir.",
-        "Ekle › Alan ekle (ATTDEF), blok üzerine yazı yüksekliğini kullanarak paylaşılan bir veri alanı yerleştirir. Değerleri düzenle (ATTEDIT) veya Özellikler, tek bir kopyadaki değeri değiştirir ve eksik bir değeri otomatik olarak ekler. Alanları eşitle (ATTSYNC), güncellemeyi uygulamadan önce hangi kopyaların veri alanı kazanacağını veya kaybedeceğini önizler.",
+        "Ekle › Alan ekle (ATTDEF), blok üzerine yazı yüksekliğini kullanarak paylaşılan bir veri alanı yerleştirir. Blok yoksa alan çizime yerleştirilir ve adını gösterir; çizimle birlikte seçip BLOCK kullanın, alan bloğun alanı olur. INSERT kopyayı yerleştirmeden önce değerleri sorar ve sonraki her kopyada küçük bir kutuda sorar (Enter son değerleri korur). Değerleri düzenle (ATTEDIT) veya Özellikler, tek bir kopyadaki değeri değiştirir ve eksik bir değeri otomatik olarak ekler. Alanları eşitle (ATTSYNC), güncellemeyi uygulamadan önce hangi kopyaların veri alanı kazanacağını veya kaybedeceğini önizler.",
         "WBlock bir bloğu (veri alanları ve tutamaçlarıyla birlikte), seçili nesneleri veya tüm çizimi .DWG dosyası olarak kaydeder (R2000 biçimi, diğer CAD programlarında açılır); seçim yoksa neyin kaydedileceğini, taban noktasını ve dosya adını sorar.",
-        "Ekle › Xref iliştir (XATTACH), dosyanın yerleşeceği yere tıklamanızı veya 0,0 için Enter'a basmanızı sağlar. Xref'i kırp (XCLIP) ve Xref'i bağla (XBIND), hiçbir şey seçili değilse bir referans seçmenizi ister. Xref bağla'da katmanlarını sizinkilerle birleştirmek için Ekle'yi, katmanlarını ayrı tutmak için Bağla'yı seçin. Blokları adlandır (RENAMEANONBLOCKS), diğer CAD programlarından gelen *U… bloklarını adlandırmanızı sağlar."
+        "Ekle › Xref iliştir (XATTACH), dosyanın yerleşeceği yere tıklamanızı veya 0,0 için Enter'a basmanızı sağlar. Xref'i kırp (XCLIP) ve Xref'i bağla (XBIND), hiçbir şey seçili değilse bir referans seçmenizi ister. Xref bağla'da katmanlarını sizinkilerle birleştirmek için Ekle'yi, katmanlarını ayrı tutmak için Bağla'yı seçin. Blokları adlandır (RENAMEANONBLOCKS), diğer CAD programlarından gelen *U… bloklarını adlandırmanızı sağlar.",
+        "EXPLODE bir bloğu her seferinde bir düzey açar: bloğun kendi nesneleri serbest nesnelere dönüşür, içindeki her blok ise daha sonra parçalayabileceğiniz bir blok olarak kalır."
       ]
     },
     "find-blocks": {
@@ -448,8 +461,7 @@
       ],
       "tips": [
         "Kopyalar tam olarak eşleşmelidir: aynı boyut, katman, renk ve çizgi tipine sahip aynı çizgiler, çoklu çizgiler, yaylar, daireler, elipsler ve noktalar. Aynalanmış veya ölçeklenmiş kopyalar dönüştürülmez. Metinler, taramalar, ölçüler ve bloklar henüz karşılaştırılamaz.",
-        "Gizli nesneler, kilitli katmanlardaki nesneler ve kısıtlamalar, ilişkili ölçüler, taramalar veya diziler tarafından kullanılan nesneler değiştirilmez.",
-        "AutoCAD'deki Smart Blocks: Search and Convert özelliğine benzer, ancak yapay zekâ kullanmaz: Desk2D geometrinin kendisini karşılaştırır."
+        "Gizli nesneler, kilitli katmanlardaki nesneler ve kısıtlamalar, ilişkili ölçüler, taramalar veya diziler tarafından kullanılan nesneler değiştirilmez."
       ]
     },
     "symbol-library-domain-tools": {
@@ -532,14 +544,53 @@
         "Şirket şablonu ve referanslar; çerçeveyi, pafta dilini, not ve ölçü stilini denetler. Seçilen bir XY başlangıç noktası, çizim eksenleri boyunca işaretli kaydırma değerleri kullanan bir tabloyu zorunlu kılar. P satırları dış hat köşelerini sırayla izler. Bir çift B satırı, bir büküm katmanındaki bir çizginin uç noktalarını verir. Büküm bilgilerini ayrıca doğrulayın. Detay önerileri Model koordinatlarını kullanır.",
         "Açıklama → Delikler (BOLTHOLES) bir delik düzenine tek adımda merkez işaretleri ve bölüm dairesi ekler. Bir cıvata düzeninde Her ikisi, delik merkezlerinden geçen bölüm dairesini, her delikten geçen radyal bir eksen çizgisini ve merkezden geçen yatay ve dikey birer ana eksen çizgisini teknik resimdeki gibi çizer. Merkez işaretleri her deliğe basit bir artı koyar. Aynı seçimdeki birden çok düzen, örneğin iki flanş, her biri kendi bölüm dairesini ve eksen çizgilerini alır. Önce delikleri seçin ya da aracı başlatıp deliklere tıklayın veya bir çerçeve çizin, ardından Enter tuşuna basın. Önizleme sonucu gösterir: Her ikisi, Merkez işaretleri veya Bölüm dairesi seçin, bir deliği eklemek ya da çıkarmak için ona tıklayın ve uygulamak için Enter tuşuna basın. Ortadaki merkez delik bölüm dairesine katılmaz. Delikler tek bir daire üzerinde değilse araç hangi deliğin saptığını söyler ve daire eklemez. Hepsi CENTER katmanına konur ve Ctrl+Z tek adımda geri alır.",
         "DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI) ve DIMORDINATE (DOR) ile ilişkisel ölçüler oluşturun.",
-        "Metin stillerini, ölçü metni yüksekliğini, ok/çentik stilini, toleransları ve hassasiyeti yan panelde STYLE ve DIMSTYLE ile canlı olarak yapılandırın (Ayarlar → Ölçü stillerini düzenle yoluyla da erişilebilir). Ondalık işareti ölçü metnini 12.5 veya 12,5 olarak yazar; yalnızca yazılış değişir, değer değişmez. AutoCAD’den gelen bir çizim kendi seçimini (DIMDSEP) korur, DXF veya DWG olarak yeniden kaydettiğinizde de. Elle yazılmış ölçü metni yazıldığı gibi kalır.",
-        "Canlı SPELL paneliyle çizim açıklamalarındaki yazım hatalarını denetleyin — işaretlenen herhangi bir kelimeye tıklayarak çizim alanında ona yakınlaştırın, atölye önerilerini uygulayın veya alan terimlerini kalıcı özel sözlüğünüze ekleyin.",
+        "Metin stillerini, ölçü metni yüksekliğini, ok/çentik stilini, toleransları ve hassasiyeti yan panelde STYLE ve DIMSTYLE ile canlı olarak yapılandırın (Ayarlar → Ölçü stillerini düzenle yoluyla da erişilebilir). Ondalık işareti ölçü metnini 12.5 veya 12,5 olarak yazar; yalnızca yazılış değişir, değer değişmez. Açtığınız bir DXF veya DWG çizimi kendi seçimini (DIMDSEP) korur, yeniden kaydettiğinizde de. Elle yazılmış ölçü metni yazıldığı gibi kalır.",
+        "Canlı SPELL paneliyle çizimdeki İngilizce notları yazım hatalarına karşı denetleyin — İngilizce sözlük yalnızca SPELL açıldığında yüklenir (ve kurulu uygulamada çevrimdışı çalışır). CAD komutları, malzemeler, ölçüler, parça numaraları, kısaltmalar, tablolar ve üretilen alanlar atlanır; başka dillerdeki metinler hata olarak işaretlenmek yerine bildirilir. İşaretli bir sözcüğe tıklayarak üzerine yakınlaşın, bir öneri seçin, kendi düzeltmenizi yazın, yoksayın veya özel sözlüğünüze ekleyin; kilitli katmanlardaki nesneler salt okunur kalır ve Ctrl+Z her düzeltmeyi geri alır.",
         "Tek satırlı TEXT (DT), kaydırılan çok satırlı MTEXT (MT) veya LEADER / MLEADER ile açıklama kılavuz çizgileri yerleştirin.",
         "Metni bir yay boyunca yerleştirmek için ARCTEXT'i kullanın.",
         "TABLE ile BOM listeleri ekleyin (=SUM(C2:C4) gibi canlı formülleri ve DATALINK ile CSV içe aktarmayı destekler). TOLERANCE bir GD&T çerçeve oluşturucusu açar: karakteristik sembolünü, çapı, toleransı, malzeme koşulunu ve referans dayanaklarını menülerden seçin. Yığılmış bir çerçeve oluşturmak için kontrol satırları ekleyin; önizleme, yerleştirmeden önce her hücreyi gösterir.",
         "TABLE, FIELD, TOLERANCE ve DATALINK çizim alanına yerleştirilir: iletişim kutusundan sonra nesne, OSNAP ile birlikte hayalet önizleme olarak imleci takip eder; yerleştirmek için tıklayın (veya x,y yazın), Esc iptal eder. Bir GD&T çerçevesi kılavuz oku çizebilir — önce deliğe veya kenara, ardından çerçevenin yerleşeceği yere tıklayın.",
         "QDIM, DIMSPACE, DIMINSPECT, MLEADERALIGN, TCOUNT ve STROKEFONT seçimle veya seçimsiz çalışır: hiçbir şey seçili değilse çizim alanında nesne seçmenizi ve Enter'a basmanızı isterler. QDIM ardından, ölçü çizgisinin yerleşeceği yere tıklayana kadar zincir ölçüleri hayalet önizleme olarak gösterir. ARCTEXT, DIMJOGGED ve DIMBREAK tek bir nesne gerektirir: nesneye tıklayın (Enter gerekmez) veya önce nesneyi seçin.",
-        "Açıklama › Ölçü, kılavuz çizgi ve veri araçları: Ölçü kesme (DIMBREAK; elle boşluk için bir ölçüye tıklayın veya seçili ölçülerdeki ya da tüm görünür ölçülerdeki kesişmeleri kesmek için Otomatik'i seçin). Otomatik aralık (DIMAUTOSPACE), kısa ölçüleri uzun ölçülerin içinde tutar ve kalabalık metinleri veya kesişen uzatma çizgilerini dışarı taşır; tüm çizime uygulamadan önce değişiklikleri önizler. Ölçü denetle (DIMINSPECT) etiketi, oranı ve şekli seçer; Kılavuz çizgileri hizala (MLEADERALIGN) tıklanan bir çizgiye hizalar; Öğeleri numaralandır (TCOUNT) ve Çalışma sayfası (WORKSHEET) çizim geometrisini kullanır. Metin gravürü (STROKEFONT) düzenlenebilir bir kopyayı gizli bir katmanda tutar."
+        "Açıklama › Ölçü, kılavuz çizgi ve veri araçları: Ölçü kesme (DIMBREAK; elle boşluk için bir ölçüye tıklayın veya seçili ölçülerdeki ya da tüm görünür ölçülerdeki kesişmeleri kesmek için Otomatik'i seçin). Otomatik aralık (DIMAUTOSPACE), kısa ölçüleri uzun ölçülerin içinde tutar ve kalabalık metinleri veya kesişen uzatma çizgilerini dışarı taşır; tüm çizime uygulamadan önce değişiklikleri önizler. Ölçü denetle (DIMINSPECT) etiketi, oranı ve şekli seçer; Kılavuz çizgileri hizala (MLEADERALIGN) tıklanan bir çizgiye hizalar; Öğeleri numaralandır (TCOUNT) ve Çalışma sayfası (WORKSHEET) çizim geometrisini kullanır. Metin gravürü (STROKEFONT) düzenlenebilir bir kopyayı gizli bir katmanda tutar.",
+        "Yeni ölçüler, çizimin ölçülerini tuttuğu katmana ya da onlar için geçerli yaptığınız katmana (boş bir katman veya yalnızca ölçü ya da metin içeren bir katman) yerleşir. Ölçü stilleri içinde Yeni ölçülerin katmanı Otomatik, Geçerli katman veya adı verilen bir katman arasında seçim yapar. Bir ölçü geçerli katmana yerleşmezse komut satırının altındaki çubuk katmanın adını verir ve Geçerli katmana taşı seçeneğini sunar.",
+        "Yeni metnini Özellikler içinde yazmak için bir metne, çok satırlı metne, ölçüye, kılavuz çizgisine veya tabloya çift tıklayın. Enter veya alandan çıkmak bunu tek bir geri alma adımı olarak kaydeder; Esc eski metni korur."
+      ]
+    },
+    "dimension-value-place": {
+      "title": "Ölçü değerini taşıma veya dışarı koyma",
+      "summary": "Bir ölçünün değerini istediğiniz yere, örneğin ölçü çizgisinin dışına koyun ve tek tıkla yerine geri koyun.",
+      "coreTitle": "Ölçü değerini taşıma veya dışarı koyma",
+      "coreSummary": "Bir ölçünün değerini istediğiniz yere, örneğin ölçü çizgisinin dışına koyun ve tek tıkla yerine geri koyun.",
+      "keywords": [
+        "ölçü",
+        "ölçülendirme",
+        "dim",
+        "değer",
+        "ölçü metni",
+        "değeri taşı",
+        "metni taşı",
+        "dışarı",
+        "oklar dışarı",
+        "yerine koy",
+        "sıfırla",
+        "tutamaç",
+        "kılavuz çizgi",
+        "dar",
+        "dimtedit",
+        "dimtmove",
+        "dimatfit",
+        "doğrusal",
+        "hizalı",
+        "açı",
+        "yay uzunluğu"
+      ],
+      "steps": [
+        "Doğrusal, hizalı, açı veya yay uzunluğu ölçüsünü seçin. Değerinin üzerinde bir tutamaç vardır.",
+        "Değerin üzerindeki tutamaca tıklayın, sonra değerin duracağı yere tıklayın, örneğin ölçü çizgisinin dışına. Esc iptal eder, Ctrl+Z geri alır.",
+        "DIMSTYLE içindeki “Değer taşındığında” ne olacağını seçer: “Ölçü çizgisi değeri izler”, “Bir çizgi değere gider” veya “Değer tek başına durur, çizgi olmadan”. “Kaydet ve etkin ölçü stili yap” seçimi o stildeki tüm ölçülere uygular. Bu, uzatma çizgileri arasında yeri olmayan ve kendiliğinden dışarıda duran değerler için de geçerlidir.",
+        "Değeri ölçü çizgisinin ortasına geri koymak için ölçüyü seçin ve Özellikler’de “Değeri yerine koy”u seçin.",
+        "Uzatma çizgileri arasında yeterli yer yoksa oklar kendiliğinden dışarı çıkar; değer sığmazsa o da çıkar. Yeri olan ölçüler eskisi gibi görünür.",
+        "Değer, DXF veya DWG olarak kaydedip dosyayı yeniden açtığınızda, PDF ve SVG’de ve MOVE, ROTATE, SCALE, MIRROR, STRETCH ve geri alma sonrasında koyduğunuz yerde kalır."
       ]
     },
     "parametric-constraints": {
@@ -602,8 +653,9 @@
       "steps": [
         "Paftanızı çerçeveler ve antetle önizlemek için alttaki durum çubuğunda Model'den bir Sayfa düzeni sekmesine (ör. Layout1 / Layout2) geçin.",
         "Kâğıt boyutunu (A4–A0, ANSI/Arch), yönlendirmeyi, ölçeği (1:1, 1:50, 1:100, Sığdır), tek renkli yazdırma stilini ve birden çok ölçekli görünüm penceresini yapılandırmak için LAYOUT ve MVIEW'i kullanın.",
-        "Tarayıcıdan veya masaüstü uygulamasından doğrudan keskin, aranabilir vektörel bir PDF dışa aktarmak için Ctrl+P'ye basın veya PLOT komutunu çalıştırın.",
-        "Birden çok sayfa düzenini birlikte dışa aktarmak için PUBLISH'i veya DWG, DXF, F2D, raster altlıkları ve bir bildirim dosyasını tek bir ZIP arşivinde paketlemek için ETRANSMIT'i kullanın."
+        "Keskin, aranabilir bir vektör PDF dışa aktarmak için Ctrl+P tuşlarına basın veya PLOT komutunu çalıştırın. Çıktı alanı (Tüm çizim, Seçim veya Çizimde pencere seç — Esc yalnızca pencere seçimini iptal eder ve ayarlarınızı koruyarak geri döner) ve Kenar boşlukları (Standart 10 mm veya Desk2D dış çerçevesi olmadan kenardan kenara gerçek 1:1 sayfalar için Tam sayfa 0 mm) seçebilirsiniz. Canlı Sayfa Önizlemesi etkin CTB/STB kalem tablonuzu, Tek Renk ve Gri tonlama ayarlarını izler. Açık renkleri koyulaştırma yalnızca çizgi, metin ve çizgi taramalarına uygulanır (dolu dolgular ve geçişler Renk 7 hariç açıklığını korur); kendi CTB ve STB kurallarınız her zaman önceliklidir. Sabit ölçekte çizim kağıda sığmazsa tek tıkla düzeltme sunulur: Tam sayfa (0 mm kenar boşluğu), sayfayı çevir, daha büyük kağıt veya daha küçük ölçek.",
+        "Birden çok sayfa düzenini birlikte dışa aktarmak için PUBLISH'i veya DWG, DXF, F2D, raster altlıkları ve bir bildirim dosyasını tek bir ZIP arşivinde paketlemek için ETRANSMIT'i kullanın.",
+        "Dosya › Tümünü PDF olarak dışa aktar… (EXPORTALLPDF) açık tüm çizimleri dışa aktarır: ayarladığınız her pafta kendi kâğıt boyutu ve yönünde ayrı bir sayfa olur. Dokunulmamış varsayılan paftalar dışarıda bırakılır ve iletişim kutusu PDF’in kaç sayfa olacağını söyler."
       ]
     },
     "sheets-publish-package": {
@@ -636,7 +688,7 @@
         "Çıktı › Paftalar ve yayımlama › Paftalar (LAYOUT) paftalarınızı listeler. Desk2D her çizime iki otomatik paftayla başlar; birini yeniden adlandırın veya bir görünüm penceresi ekleyin, o pafta sizin kendi paftanız olur.",
         "MVIEW fareyle bir görünüm penceresi yerleştirir: paftada iki köşeye tıklayın. Köşeler pafta kenarına, kenar boşluğuna, antete ve diğer görünüm pencerelerine yapışır. 1:50 için 50, otomatik ölçek için FIT yazın; ARRANGE paftayı eşit görünüm pencereleriyle doldurur. Enter veya Esc sonlandırır.",
         "VPLAYER bir katmanı yalnızca tek bir görünüm penceresinde gizler veya gösterir: katman adını yazın (ör. FURNITURE). Göstermek için adı yeniden yazın. Model alanından da çalışır — Desk2D paftaya geçer.",
-        "PAGESETUP kâğıt boyutunu, yönlendirmeyi, ölçeği, anteti, pafta başlığını ve çizim numarasını ayarlar. PLOTSTYLE kalem tablosunu ayarlar: ekran rengi → kâğıt rengi ve kalem kalınlığı.",
+        "PAGESETUP kağıt boyutu, yön, ölçek, kenar boşlukları (Standart 10 mm veya Tam sayfa 0 mm), antet, başlık ve çizim numarasını ayarlar. PLOTSTYLE kalem tablosunu belirler: ekran rengi → kağıt rengi ve kalem kalınlığı.",
         "PUBLISH işaretlediğiniz paftaları tek bir PDF olarak kaydeder (PDF katmanlarıyla). SHEETSET aynı işlemi birkaç çizim genelinde yapar, paftaları numaralandırır ve çizim alanına bir dizin tablosu yerleştirebilir.",
         "Paketle ve paylaş: ETRANSMIT çizimi, DXF'i, kalem tablolarını ve bir dosya listesini içeren bir ZIP oluşturur; TEMPLATE bir .dwt (DWG şablonu) ve isteğe bağlı olarak bir .f2dt kaydeder; SAVEGIT sürüm denetimi için bir metin biçimi kaydeder (asla commit yapmaz); DWGOUTMODERN DWG + DXF kaydeder ve yazılan DWG sürümünü gösterir."
       ],
@@ -698,10 +750,10 @@
         "audit"
       ],
       "steps": [
-        "Araçlar › DWG karşılaştırma: her iki revizyonu açın ve Karşılaştır'a tıklayın; iletişim kutusu hangi çizimin daha eski olduğunu adlarından tahmin eder (gerekirse değiştirin). Kırmızı = kaldırılan, yeşil = eklenen, mavi = taşınan; eski çizimden yeni çizime doğru sayılır. Sonuç kartı; filtreler, CSV'yi dışa aktar ve \"Eklenen nesneleri kopyala\" (yinelenenleri ve sıfır uzunluklu çizgileri atlar) ile birlikte çizimin yanında kalır.",
-        "Araçlar › Say: tüm çizimi veya seçiminizi sayar, üst üste yığılmış bloklar hakkında uyarır (\"Fazla kopyaları seç\", ardından Delete) ve tıkladığınız yere bir sayım tablosu yerleştirir.",
-        "Araçlar › Parça listesi (BOM): blok başına bir satır, Adet sütunu ve öznitelik başına bir sütun (ör. kalem numarası). Satırları, blok türlerini ve sütunları seçin, ardından CSV indir'e tıklayın (Danca/Avrupa Excel için \";\" kullanın) veya tabloyu hayalet önizleme ve nesne yakalama ile çizim alanına yerleştirin.",
-        "Araçlar › Dışa aktarma öncesi kontrol → Temizle ve hazırla; onarımları, çakışan çizgileri ve isteğe bağlı aynı katmanda Birleştir işlemini (0.001 mm) önizler. Bir kez uygulayın, Ctrl+Z ile geri alın. DXF dışa aktarmadan önce kalan sorunları gözden geçirin. Denetim; çizim hatalarını, sıfır uzunluklu nesneleri, yükseklik (Z) değerlerini, açık kalan çizgi uçlarını, çakışan ölçüleri ve yığılmış kopyaları listeler — her biri \"Seç ve yakınlaştır\" seçeneği ve bir düzeltmeyle birlikte. Denetle ve düzelt, herhangi bir şeyi silmeden önce sorar (Ctrl+Z geri alır).",
+        "Araçlar › DWG karşılaştırma: her iki revizyonu açın ve Karşılaştır'a tıklayın; iletişim kutusu hangi çizimin daha eski olduğunu revizyona, dosyada kayıtlı tarihe, dosya tarihine veya açılma sırasına göre önerir, hiçbiri belirlemiyorsa sorar; Değiştir sırayı tersine çevirir. Kırmızı − = kaldırılan, yeşil + = eklenen, mavi → = taşınan, turuncu Δ = değiştirilen (önce → sonra; yakınlaştırmak için değişiklik listesinde bir satıra tıklayın); eski çizimden yeni çizime doğru sayılır. Sonuç kartı; filtreler, CSV'yi dışa aktar ve \"Eklenen nesneleri kopyala\" (yinelenenleri ve sıfır uzunluklu çizgileri atlar) ile birlikte çizimin yanında kalır.",
+        "Araçlar › Say: tüm çizimi veya seçiminizi sayar, üst üste yığılmış bloklar hakkında uyarır (\"Fazla kopyaları seç\", ardından Delete) ve tıkladığınız yere bir sayım tablosu yerleştirir. Diğer blokların içindeki bloklar da sayılır: bir satır örneğin \"TABURE 4 (1 çizimde, 3 diğer blokların içinde)\" gösterir ve Seç, ayrı kopyaları ve kalanları içeren blokları seçer.",
+        "Araçlar › Parça listesi (BOM): blok başına bir satır, Adet sütunu ve öznitelik başına bir sütun (ör. kalem numarası). Satırları, blok türlerini ve sütunları seçin, ardından CSV indir'e tıklayın (Danca/Avrupa Excel için \";\" kullanın) veya tabloyu hayalet önizleme ve nesne yakalama ile çizim alanına yerleştirin. \"Diğer blokların içindeki blokları say\" varsayılan olarak açıktır: başka blokları içeren bir blok (ör. bir mutfak adası) kendi satırını korur ve içindeki her blok kendi satırında bir kez sayılır; böylece hiçbir şey iki kez sayılmaz. Yalnızca doğrudan çizime yerleştirilen blokları listelemek için kapatın. Say, parça listesi, tablosu ve CSV aynı sayıları verir. Gizli veya dondurulmuş katmanlardaki nesneler, blokların içinde de, \"Gizli katmanlardaki nesneleri dahil et\" işaretlenmedikçe sayılmaz.",
+        "Araçlar › Dışa aktarma öncesi kontrol → Temizle ve hazırla; onarımları, çakışan çizgileri ve isteğe bağlı aynı katmanda Birleştir işlemini (0.001 mm) önizler. Bir kez uygulayın, Ctrl+Z ile geri alın. DXF dışa aktarmadan önce kalan sorunları gözden geçirin. Denetim; çizim hatalarını, sıfır uzunluklu nesneleri, yükseklik (Z) değerlerini, açık kalan çizgi uçlarını, çakışan ölçüleri ve yığılmış kopyaları listeler — her biri \"Seç ve yakınlaştır\" seçeneği ve bir düzeltmeyle birlikte. Denetle ve düzelt, herhangi bir şeyi silmeden önce sorar (Ctrl+Z geri alır). PDF penceresinden açıldığında kontrol edilecek maddeyi adlandırır ve seçimlerinizi koruyarak ‹ PDF penceresine dön seçeneği sunar. Lazer ve CNC için açık uçlar ve çift yollar Lazer stüdyosu ile aynı kurallara uyar; tek tıkla Lazer stüdyosunda temizlenebilir. Kesim işine benzemeyen bir çizim, örneğin bir kat planı, bunun yerine tek bir kısa not alır. AUDIT yalnızca çizim verilerini denetler, dosyanın kesilip kesilemeyeceğini denetlemez.",
         "Görünüm › İnceleme izi (Trace): çizimin üzerinde kırmızı bir yorum katmanı; çizimin kendisi hiçbir zaman değişmez. Araçlar › İnceleme için paylaş, müşteriniz için çevrimdışı bir HTML sayfası kaydeder; müşterinin kaydettiği .json dosyası, İşaretlemeleri içe aktar ile yeni (etkin olmayan) bir inceleme katmanı olarak geri gelir."
       ]
     },
@@ -728,7 +780,7 @@
       "steps": [
         "Açık her pencerenin kendine ait yalıtılmış bir otomatik kaydetme yuvası vardır (birden çok sekme ve Windows RDS çok kullanıcılı sunucular için güvenlidir).",
         "Küçük ve orta boyutlu çizimler tarayıcı depolamasına hızla otomatik kaydedilir; büyük çizimler (4.000+ üst düzey nesne veya 12.000+ blok nesnesi) yazma ve kaydırma hiç takılmasın diye otomatik olarak eşzamansız IndexedDB otomatik kaydetmesine geçer.",
-        "Bir pencere kaydedilmemiş değişikliklerle beklenmedik şekilde kapanırsa, bir sonraki açılışta Çizim sekmeleri çubuğundaki Otomatik kaydı geri yükle'ye tıklayın.",
+        "Bir pencere kaydedilmemiş değişikliklerle beklenmedik şekilde kapanırsa, bir sonraki açılışta başlangıç kartı önce kaydedilmemiş çizimleri gösterir: Tümünü geri yükle’ye veya bir satırdaki Geri yükle’ye tıklayın. Sil’i seçip onaylamadığınız sürece hiçbir şey silinmez; çizim sekmesi çubuğundaki düğme listeyi yeniden gösterir.",
         "Büyük çizimler 2B uzamsal BVH dizini, stile göre gruplanmış Canvas2D çizimi, görüş alanı ayıklama (frustum culling) ve çift katmanlı çizim alanı güncellemeleri kullanır; böylece imleç gezdirme, yakalama, kaydırma ve yakınlaştırma akıcı kalır."
       ],
       "tips": [
@@ -816,7 +868,7 @@
     },
     "sketch-dimensions": {
       "title": "Eskiz ölçüleri: kabaca çizin, sonra ölçülendirin (SKETCHDIM)",
-      "summary": "Kaba bir kontur çizin, bir kenara tıklayın, ölçüyü yerleştirin ve uzunluğu yazın: ölçü geometriyi yönlendirir. Sürülen ölçüler parantez içinde gösterilir.",
+      "summary": "Kaba bir kontur çizin, bir kenara, daireye, yaya veya iki çizgiye tıklayın, ölçüyü yerleştirin ve değeri yazın: ölçü geometriyi yönlendirir. Sürülen ölçüler parantez içinde gösterilir.",
       "keywords": [
         "eskiz",
         "eskiz ölçüsü",
@@ -827,18 +879,24 @@
         "inventor",
         "parametrik",
         "uzunluk",
+        "yarıçap",
+        "çap",
+        "açı",
         "referans"
       ],
       "steps": [
         "Ayarlar'da Önizleme / Deneysel özellikleri göster seçeneğini açın, Parametrik sekmesini açın ve Eskiz ölçüsü'ne tıklayın (veya SKETCHDIM yazın).",
-        "Önce şekli LINE, PLINE veya RECTANG ile kabaca çizin. Ölçülerin doğru olması gerekmez.",
-        "Bir çizgiye veya düz bir çoklu çizgi kenarına tıklayın. Bir ölçü imleci izler: ölçü çizgisinin olacağı yere tıklayın (OSNAP çalışır). Komut satırındaki Hizalı, Yatay ve Dikey neyin ölçüleceğini değiştirir.",
-        "Uzunluğu ölçüdeki kutuya yazıp Enter tuşuna basın: geometri hemen değişir. Yeni değer olmadan Enter geçerli uzunluğu korur. Esc yapılmakta olan ölçüyü iptal eder.",
-        "Yeni bir değer yazmak için daha sonra ölçüye çift tıklayın. Ctrl+Z her seferinde bir ölçüyü veya bir değişikliği geri alır.",
-        "Başka kurallar bir uzunluğu zaten belirliyorsa ölçü sürülen ölçü olur: parantez içinde gösterilir ve yalnızca uzunluğu bildirir. Bir ölçüyü kuralıyla birlikte kaldırmak için ölçüyü seçip Delete tuşuna basın."
+        "Önce şekli LINE, PLINE, RECTANG, CIRCLE veya ARC ile kabaca çizin. Ölçülerin doğru olması gerekmez.",
+        "Uzunluk: bir çizgiye veya düz bir çoklu çizgi kenarına tıklayın. Bir ölçü imleci izler: ölçü çizgisinin olacağı yere tıklayın (OSNAP çalışır). Komut satırındaki Hizalı, Yatay ve Dikey neyin ölçüleceğini değiştirir.",
+        "Yarıçap veya çap: bir daireye, yaya ya da eğri bir çoklu çizgi parçasına tıklayın. Ölçünün olacağı yere tıklayın. Komut satırındaki Yarıçap ve Çap, R ile Ø arasında geçiş yapar.",
+        "Açı: bir çizgiye, sonra paralel olmayan ikinci bir çizgiye veya düz kenara tıklayın. Fareyi istediğiniz açının içine getirin (ölçü hangisi olduğunu gösterir) ve yerleştirmek için tıklayın.",
+        "Değeri ölçüdeki kutuya yazıp Enter tuşuna basın: geometri hemen değişir. Hem 12,5 hem 12.5 çalışır. Yeni değer olmadan Enter geçerli değeri korur. Kutudaki Esc geri döner, böylece başka bir nesneye tıklayabilirsiniz; bir kez daha Esc aracı bitirir.",
+        "Başka ölçüler veya kurallar engel oluyorsa kutu bunları sade sözlerle belirtir ve çizimde kırmızıyla çerçeveler. Önce onu değiştirin veya silin ya da yeni ölçüyü parantez içinde tutmak için Sürülen ölçü olarak ekle'ye tıklayın.",
+        "Yeni bir değer yazmak için daha sonra ölçüye çift tıklayın. Ctrl+Z her seferinde bir ölçüyü veya bir değişikliği geri alır. Bir ölçüyü kuralıyla birlikte kaldırmak için ölçüyü seçip Delete tuşuna basın."
       ],
       "tips": [
-        "Doğrudan ölçüsünü yerleştirmek için Eskiz ölçüsü'ne tıklamadan önce bir çizgi seçin. Yalnızca kenarlarını seçebilmek için bir çoklu çizgi seçin.",
+        "Doğrudan ölçüsünü yerleştirmek için Eskiz ölçüsü'ne tıklamadan önce bir çizgi, daire veya yay seçin. Aralarındaki açıyı ölçülendirmek için iki çizgi seçin. Yalnızca kenarlarını ve yaylarını seçebilmek için bir çoklu çizgi seçin.",
+        "Eğri bir çoklu çizgi parçasındaki yarıçap, parçanın eğimini korur: yay yeni yarıçapı alsın diye iki uç nokta hareket eder.",
         "DWG ve DXF dosyaları hesaplanan geometriyi ve ölçüleri normal ölçüler olarak alır. Yönlendiren kurallar .f2d dosyasına kaydedilir."
       ]
     },
@@ -860,13 +918,17 @@
         "lazer",
         "plazma",
         "kontrplak",
-        "elektronik tablo"
+        "elektronik tablo",
+        "yalnızca levhalar"
       ],
       "steps": [
         "Çıktı -> 2B yerleştirme öğesini açın (veya Komut satırına NEST / NESTING yazın).",
         "Geçerli çizimdeki geometriyi kullanın veya birden çok .dxf, .dwg, .svg ya da .f2d parça dosyasını doğrudan Yerleştirme stüdyosu içinde tek seferde içe aktarın.",
         "Excel tarzı parça tablosunda adetleri, izin verilen döndürmeleri, lif kilidini, önceliği ve levha boyutlarını/kenar boşluklarını düzenleyin.",
-        "Arka planda gerçek şekilli yerleştirmeyi çalıştırın (iç cıvata delikleri ait oldukları parçaya kilitli kalır), ardından her levha için Levha DXF'ini dışa aktar'ı kullanın veya Apply to Drawing (Çizime uygula) düğmesine tıklayın."
+        "Arka planda gerçek şekilli yerleştirmeyi çalıştırın (iç cıvata delikleri ait oldukları parçaya kilitli kalır), ardından her levha için Levha DXF'ini dışa aktar'ı kullanın veya Apply to Drawing (Çizime uygula) düğmesine tıklayın.",
+        "Apply to Drawing (Çizime uygula) sonrasında orijinaller yerinde kalır; bu yüzden çizimin tamamını içeren bir dosya her parçayı iki kez kestirir. Lazer için Yalnızca levhalar seçeneğini seçin: Uygula sonrasındaki düğme, DXF/DWG/SVG dışa aktarma (DXFOUT, DWGOUT ve SVGOUT komutlarıyla da), DWG + DXF, ZIP olarak gönder, Toplu dışa aktarma, WBLOCK, Yazdır ve PDF yayımla bunu sunar. Yalnızca levhalar bu yerleştirme için hatırlanır; Tüm çizim yalnızca o tek dosya için geçerlidir. Parçaları ayır, levhalardaki parçaları ayırır. Kaydet ve Farklı kaydet yine çizimin tamamını kaydeder.",
+        "Yerleştirme penceresindeki Kesimden önce kontrol, iki kez çizilmiş çizgileri ve yayları sayar (iki kez kesilirlerdi) ve bunları tek tıkla kaldırır (Yinelenenleri sil). Kapanmayan her konturu nedeniyle gösterir ve bir antet veya çizim çerçevesini yerleşimin dışında bırakır (Parça olarak yerleştir onu geri alır). Levha DXF'ini dışa aktar her levha için 0,0 noktasına sıfırlanmış bir DXF yazar, hepsi tek bir ZIP içinde.",
+        "Parçalar içerideki markalama metnini veya blok adını kullanır ve çizim sırasını korur. Her levha sekmesi o levhada hangi parçalardan kaç adet bulunduğunu gösterir ve PDF Dışa Aktar, levha numaraları ve levha başına adetlerle çok sayfalı bir özet üretir. Pencere yeniden açıldığında levha boyutu, boşluk ve Levhayı doldur hatırlanır; + Dosya ekle mevcut çizimi eklenen dosyalarla birlikte korur, küçük köşe taşmaları tam köşeye kesilir ve Delikleri koru kapatıldığında açık bir uyarı gösterilir."
       ]
     },
     "nesting-remnant": {
@@ -922,10 +984,10 @@
         "Her dosya adının bir kısmını çıkarmak için Dosya adı kurallarını (+ Soldan kırp, + Sağdan kırp, + Değiştir) kullanın — ör. 1_1234-rev3_dex2.dxf → 1234-rev3 (soldan 1. \"_\" karakterinde soldan ve sağdan 1. \"_\" karakterinde sağdan kırparak). Toplu iş genelinde bir metni (ör. \"charge 41235\") metnin sonuna veya başına eklemek ya da altına yığmak için \"Tüm dosyalara ekle\" seçeneğini kullanın veya şablonu {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3} gibi belirteçlerle özelleştirin.",
         "Toplu iş eklemek için + Dosya ekle veya + Klasör ekle'ye tıklayın (ya da dosyaları sürükleyip bırakın). Her satır dosya adını, gravürlenecek metni (yerinde düzenleyin), alt satırı, yüksekliği, sığmayı ve uyarıları gösterir.",
         "Ok tuşlarıyla veya Önceki/Sonraki ile gezinin ve Önce / Sonra görünümlerini karşılaştırın. O dosyanın gravürünü yerleştirmek için önizlemede herhangi bir yere tıklayın (veya Sonra görünümünde sürükleyin); 90° döndür, Otomatik yerleştir, tam X / Y ve dosya başına yükseklik (H) önizlemenin altındadır.",
-        "Açık çizim için Apply to Drawing (Çizime uygula) düğmesine (tek Geri al adımı) veya konumu hayalet önizleme ve nesne yakalamalarıyla kendiniz tıklamak için Çizim alanına yerleştir'e tıklayın (kırmızı kutu yerleştirilmez; R döndürür, Esc iptal eder ve toplu işi geri getirir). Açık çizim yalnızca yerinde değiştirilir. Toplu iş dosyaları için Save (Kaydet) düğmesine tıklayın: bundan önce hiçbir şey yazılmaz, orijinallerin üzerine sorulmadan asla yazılmaz ve bir rapor (CSV/JSON) eklenir."
+        "Açık çizim için Çizime Uygula (yerinde günceller, tek Geri Al adımı) veya hayalet önizleme ve nesne yakalama ile konumu kendiniz tıklamak için Çizime Yerleştir düğmesine tıklayın (kırmızı kutu yerleştirilmez; R döndürür, Esc iptal eder ve toplu iş listesine döner). Çizime Uygula, yüklenen herhangi bir toplu iş dosyasında da çalışır ve kazınmış parçayı tek Geri Al adımında açık çizime ekler. Toplu iş dosyaları eklendiğinde açık çizim satırının Kaydet işareti otomatik olarak kaldırılır. İşaretli dosyaları dışa aktarmak için Kaydet’e tıklayın: öncesinde hiçbir şey yazılmaz, orijinaller sormadan asla üzerine yazılmaz ve bir rapor (CSV/JSON) eklenir."
       ],
       "tips": [
-        "Minimum yükseklikte sığmayan veya kapalı konturu olmayan metin \"Kontrol edilecek\" olarak işaretlenir ve siz onu taşıyana ya da ayarları değiştirene kadar kaydedilmez.",
+        "Minimum yükseklikte sığmayan veya kapalı konturu olmayan metinler \"Kontrol et\" olarak işaretlenir ve siz taşıyana ya da ayarları değiştirene kadar kaydedilmez. Kaydedilemeyen işaretli satırlar hem Kaydet öncesinde (İlkini göster düğmesiyle) hem de Kaydet sonrasında nedenleriyle listelenir.",
         "Lazer/CAM yazılımı TEXT nesnelerini okumuyorsa \"Parçalanmış çizgiler\" seçeneğini seçin. TEXT, eşleşen SHX tek çizgili yazı tipini kullanır (simplex.shx, romans.shx …).",
         "Eski gravürü değiştir, parçadaki metni ve tanımlanmış Desk2D gravür çizgilerini kaldırır. Etiketlenmemiş çizgiler ve çoklu çizgiler, eski dışa aktarmalardan kalan çizgiler dahil korunur.",
         "Gravür katmanı kesim katmanından ayrı tutulur; böylece makine onu bir markalama kalemine eşleyebilir. Bir çizimin kesim konturu zaten o katmandaysa, siz başka bir katman seçene kadar satır engellenir.",
@@ -933,11 +995,12 @@
       ]
     },
     "ai-to-laser-studio": {
-      "title": "AI → Lazer stüdyosu — Illustrator (.ai) dosyalarından lazere hazır dosyalar (AILASER)",
+      "title": "Illustrator → Lazer stüdyosu — Illustrator (.ai) dosyalarından lazere hazır dosyalar (AILASER)",
       "summary": "Karmaşık Adobe Illustrator (.ai), SVG, PDF veya açık CAD çizimlerini hiçbir ayrıntı kaybı olmadan lazer kesime otomatik olarak hazırlayın: katman/işlem eşleme (CUT / SCORE / ENGRAVE), mikro boşluk kapatma, çakışma birleştirme, serbest adalarda otomatik şablon köprüleri, düzgün teğet yay uydurma ve tek tıkla DXF/SVG dışa aktarma.",
       "keywords": [
         "ai",
         "illustrator",
+        "ai → laser",
         "ailaser",
         "lazer",
         "kesim",
@@ -961,7 +1024,7 @@
         "karşılaştır"
       ],
       "steps": [
-        "Araçlar → AI → Lazer öğesini açın (veya AILASER / AILASERSTUDIO yazın). Bir çizim açıkken veya nesneler seçiliyken hemen yüklenir; boş bir çizimde + Dosya ekle'ye tıklayın veya bir ya da daha fazla .ai/.svg/.pdf dosyasını sürükleyip bırakın.",
+        "Araçlar → Illustrator → Lazer öğesini açın (veya AILASER / AILASERSTUDIO yazın). Bir çizim açıkken veya nesneler seçiliyken hemen yüklenir; boş bir çizimde + Dosya ekle'ye tıklayın veya bir ya da daha fazla .ai/.svg/.pdf dosyasını sürükleyip bırakın.",
         "Önce ve Sonra görünümlerini yan yana veya kaydırma çubuğuyla karşılaştırın. Değişiklikleri göster (varsayılan olarak açık), Sonra görünümünde aynı kalan her şeyi griye çevirir ve yalnızca değişenleri vurgular — kaldırılan çift kesimler (kesikli, ✕), kapatılan boşluklar ve birleştirilen parçalar (○), SCORE/ENGRAVE'e taşınan yollar (◇), onarılan veya birleştirilen konturlar (□), eklenen köprü tutucuları (■) ve hâlâ ilgi gerektiren noktalar (▲) — her biri kendi rengi, çizgi stili ve simgesiyle. Yumuşatılmış yollar (yay olarak yeniden uydurulan eğriler, noktalı) da bir kategoridir. Bir kategoriyi gizlemek veya göstermek için gösterge etiketine tıklayın; normal CUT/SCORE/ENGRAVE renkleri için Değişiklikleri göster'i kapatın. Önce görünümünde gösterge, orijinalde bulunan sorun işaretlerini de açıklar: serbest adalar (kesikli mor), açık uçlar (kırmızı noktalar) ve kesişmeler (turuncu halkalar).",
         "Önce ve Sonra görünümlerini tam olarak gerçekleştiği yere yakınlaştırmak için değişiklik özetindeki herhangi bir satıra (örneğin \"1 yinelenen kaldırıldı…\") tıklayın; sonraki noktaya geçmek için tekrar tıklayın (1/3, 2/3 …). Vurgulanan noktayı temizlemek ve uzaklaştırmak için Esc'ye basın veya Tam sığdır'a tıklayın.",
         "Puan tablosunu inceleyin (Açık kesimler, Kesişmeler, Adalar, Uydurulan yaylar, Düğümler, mm cinsinden boyut) ve herhangi bir Illustrator katman rolünü doğrudan geçersiz kılın (Otomatik / CUT / SCORE / ENGRAVE / Yoksay).",
@@ -974,6 +1037,36 @@
         "Düzgün teğet yay uydurma, ağır spline eğrilerini ve yoğun mikro parçaları gerçek dairesel yaylarla (<= 0.03 mm kiriş hatası) değiştirir; böylece hem DXF R12 hem SVG'de hızlı, yanık izi bırakmayan G02/G03 lazer kesimi sağlanır.",
         "Yumuşatılmış yollar (yay olarak yeniden uydurulan eğriler) genellikle neredeyse her yola dokunur; bu nedenle bu kategori, yumuşatma o dosyanın geometrisindeki tek değişiklik olmadığı sürece Değişiklikleri göster'de gizli başlar. Hangi eğrilerin yeniden uydurulduğunu görmek için etiketine tıklayın.",
         "Rozet, yalnızca kontrol gerektiren hiçbir şey olmadığında (içe aktarma veya temizleme uyarıları) ✓ Lazere hazır gösterir; aksi halde dosya listesindeki Kontrol durumuyla eşleşecek şekilde ⚠ Lazere hazır — uyarıları kontrol edin yazar."
+      ]
+    },
+    "academy-mode": {
+      "title": "Academy modu — başlattığınız komutun kısa videosu (ACADEMY)",
+      "summary": "Önizlemedeki bir öğrenme yardımı: açıkken, şeritten veya komut satırından başlattığınız her komut kısa videosunu çizimin yanındaki dar bir sütunda gösterir; örneğin LINE başlattığınızda LINE videosu.",
+      "keywords": [
+        "academy",
+        "academy modu",
+        "öğren",
+        "öğrenme",
+        "kurs",
+        "eğitim",
+        "video",
+        "film",
+        "rehber",
+        "öğretici",
+        "youtube"
+      ],
+      "steps": [
+        "Ayarlar → Önizleme / Deneysel özellikleri göster seçeneğini açın, altındaki Academy modu kutusunu işaretleyin ve Kaydet'e tıklayın. Görünüm → Academy'ye tıklayarak veya ACADEMY yazarak da açıp kapatabilirsiniz.",
+        "Bir komutu her zamanki gibi şeritteki bir düğmeyle veya yazarak başlatın (örneğin LINE için L). Komut normal çalışır; çizimin yanındaki dar bir sütun (asla üstünde değil) kısa videosunun kapak görselini ve başlığını gösterir.",
+        "Videoyu izlemek için kapak görseline tıklayın. Video YouTube'da ayrı bir tarayıcı penceresinde açılır; tarayıcınız buna izin vermezse eskisi gibi yeni bir sekmede açılır. Siz tıklamadan önce YouTube'dan hiçbir şey yüklenmez.",
+        "Sütunun nasıl görüneceğini altından seçin. Kendiliğinden aç (standart): kenarda dar bir şerit olarak bekler, videosu olan bir komut başlattığınızda kendiliğinden açılır ve videosu olmayan bir komutta yeniden daralır. Fare işaretçisinin altında veya bir fare düğmesini basılı tutarken asla açılmaz; fareyi uzaklaştırmanızı bekler. Her zaman: açık kalır. Elle: siz tıklayana kadar şerit olarak kalır.",
+        "Açık sütunu genişletmek veya daraltmak için sol kenarını sürükleyin ya da alttaki − ve + düğmelerini kullanın. Klavyeyle Tab ile kenara gidin ve ← ile → tuşlarını kullanın. Çizim olduğu yerde kalır ve genişlik hatırlanır.",
+        "Sütunu dar şeride daraltmak için › simgesine tıklayın; açmak için şeride tıklayın. Esc önce çalışan bir komutu iptal eder veya seçimi temizler; çizimdeki sonraki Esc açık sütunu daraltır (Her zaman seçiliyken açık kalır). ✕ veya sütunun içinde Esc onu kapatır ve Academy modunu kapatır; böylece Görünüm → Academy artık basılı görünmez. Yeniden açmak için Görünüm → Academy'ye tıklayın.",
+        "Kendi kısa videosu olmayan komutlar video yerine nötr bir not gösterir. Academy modunu Görünüm → Academy ile veya Ayarlar'dan yeniden kapatın."
+      ],
+      "tips": [
+        "Panel klavyeyi asla almaz: çizimde Esc önce çalışan komutu iptal eder ve önceden seçtiğiniz nesneler seçili kalır.",
+        "Videolar F1 Yardım'daki Videolar bölümündekilerle aynıdır; bu yüzden orada yapılan bir arama her komut videosunu da bulur."
       ]
     },
     "dxf-laser-cleanup": {
@@ -1009,14 +1102,15 @@
         "Kurallar ve çıktı altında bir profil seçin, kuralları açın/kapatın, Tutulacak katmanlar / Ayrıca kaldırılacak katmanlar / renkler, kontur birleştirme ve çıktıyı (DXF R12 veya R2000, tek katman ve renk) ayarlayın; kendi profilinizi kaydedin.",
         "_laser son ekli temizlenmiş DXF'leri içeren bir ZIP indirmek için Save (Kaydet) düğmesine basın. Bunu çıktı klasörünüze çıkarın. İsteğe bağlı CSV/JSON raporu, her dosyadan neyin kaldırıldığını listeler.",
         "Bir dosyanın birim bildirimi yanlışsa ve koordinatları zaten milimetreyi temsil ediyorsa, o dosya için İstisnalar'da Kaynak birimlerini mm olarak düzelt seçeneğini seçin.",
-        "Açık çizim için bunun yerine Apply to Drawing (Çizime uygula) düğmesine tıklayabilirsiniz — nesneler tek adımda silinir ve tek bir Geri al (Ctrl+Z) onları geri getirir."
+        "Açık çizimde temizlenen nesneleri tek Geri Al adımında (Ctrl+Z) kaldırmak için Çizime Uygula’ya tıklayın veya yüklenen bir toplu iş dosyasında temizlenen geometriyi tek Geri Al adımında açık çizime ekleyin. Kaydedilemeyen işaretli dosyalar Kaydet öncesinde ve sonrasında nedenleriyle listelenir."
       ],
       "tips": [
         "◆ ile işaretli kurallar geometrik sezgisel yöntemler kullanır (çerçeve algılama, havşa, diş ¾ yayı, büküm çizgileri, merkez işaretleri) — sonrası önizlemesini kontrol edin ve biri yanlışsa İstisnalar'ı kullanın.",
         "Emin olunamayan durumlar dosyayı “Kontrol” olarak işaretler: o delikte CSK/M8 açıklaması olmayan havşa halkaları veya diş yayları, bir deliğin üzerinden geçen tek bir çizgi, kesikli/eksen çizgi tipinde veya dondurulmuş bir katmandaki kapalı şekiller. Temkinli profil tüm geometri tahminlerini kapatır ve yalnızca katman/blok adlarını, nesne türlerini ve çizgi tiplerini kullanır.",
         "Korunan kesim geometrisi asla taşınmaz veya ölçeklenmez; serbest parçalar yalnızca uç noktaları birleştirme toleransından (varsayılan 0.001 mm) daha yakın olduğunda birleştirilir.",
         "Bir dosya “Kesim geometrisi kalmadı” ile sonuçlanırsa, parça katmanını Tutulacak katmanlar'a ekleyin veya o dosya için eşleşen kuralı kapatın.",
-        "Çok parçalı tek bir çizim mi var? Önce Parçaları ayır (SPLITPARTS) ile bölün ve parçaları DXF dosyaları olarak kaydedin, ardından bu dosyaları Lazer temizliği penceresine bırakın."
+        "Çok parçalı tek bir çizim mi var? Önce Parçaları ayır (SPLITPARTS) ile bölün ve parçaları DXF dosyaları olarak kaydedin, ardından bu dosyaları Lazer temizliği penceresine bırakın.",
+        "Büküm çizgilerini işaret olarak tutmak için Kaldır altında Büküm çizgileri işaretini kaldırın veya büküm katmanını Katmanları koru alanına ekleyin. Asla kesilmezler: Sonra görünümünde, Çizime uygula sonrasında ve kaydedilen DXF dosyasında kendi katmanlarında (BEND veya katmanın kendi adı) kalırlar; böylece kesim programı bu katmanı atlayabilir. Büküm katmanındaki bir nesne düz bir çizgi değilse Laser Clean, kaydetmeden önce bunun bir büküm çizgisi mi yoksa bir kesim mi olduğunu sorar."
       ]
     },
     "finger-joint-box": {
@@ -1079,15 +1173,16 @@
       "steps": [
         "Çıktı sekmesi -> CNC, lazer ve yerleştirme grubunu açın. Düğmeler iş akışını izler: Geometri doktoru, Dogbone köşeler, Kesim aralığı ötelemesi, CNC / CAM (G-code) ve Kesim listesi.",
         "1. Geometri doktoru (GEOMDOCTOR) — özellikle başka programlardan gelen DXF dosyalarında önce bunu kullanın: serbest çizgileri kapalı dış hatlarda birleştirir, küçük boşlukları kapatır, yinelenen ve sıfır uzunluklu çizgileri ve tekrarlanan köşe noktalarını kaldırır. Dikdörtgenler ve çokgenler keskin kalır. Onarılan dış hatları ve kaldırılmak üzere işaretlenen kırmızı kesikli nesneleri inceleyin, ardından Uygula veya İptal'i seçin. Ctrl+Z bunu geri alır.",
-        "2. Dogbone köşeler (DOGBONE) — yalnızca freze için, kesim aralığı adımından önce: kapalı dış hatları seçin, ardından freze ucu çapınızı yazın (ör. 6 = 6 mm freze ucu). Otomatik köşeler (varsayılan) deliklere ve ceplere her köşede, parça dış hatlarına ise yalnızca iç köşelerinde boşaltma verir — dış köşeler asla kesilmez. Lazer veya plazma için bu adımı atlayın.",
-        "3. Kesim aralığı ötelemesi (KERFCOMP) — G-code'dan önce: kesici bir malzeme şeridini (kesim aralığı) kaldırır: lazer yaklaşık 0.15 mm, plazma yaklaşık 1.2 mm, freze ise ucunun tam çapı kadar. Takım yolları CAM_KERF katmanına yazılır (dış hatlar +½ kesim aralığı, delikler −½ kesim aralığı); dış hatlarınız değişmeden kalır ve yeniden çalıştırmak eski yolların yerini alır. Stüdyoda freze kesim aralığı seçili ucu izler.",
-        "4. CNC / CAM (GCODEOUT) — en son: neyin kesileceğini (seçili parçalar veya tüm parçalar), ucu, makineyi, kesme derinliğini, paso başına derinliği, ilerleme F'yi, iş mili S'yi ve tutucu köprüleri seçin. Takım yolunu simüle et, yolu (yakınlaştırmak için fare tekerleğini çevirin, kaydırmak için sürükleyin) ve tahmini makine süresini gösterir; G-code dışa aktar (.nc) eğrileri G2/G3 yayları olarak yazar ve kesim aralığı takım yollarını otomatik olarak kullanır. Lazer veya plazma için bunun yerine 3. adımdan sonra DXF/SVG dışa aktarın.",
+        "2. Dogbone köşeler (DOGBONE) — yalnızca freze için, kesim aralığından önce: kapalı konturları seçin ve freze çapınızı yazın (örn. 4, 6 veya 1/4\"). Çap, DOGBONE, KERFCOMP ve CNC/CAM Stüdyosu boyunca hatırlanır. Otomatik köşeler delik/ceplerde tüm köşelere, dış konturlarda yalnızca iç köşelere boşaltma ekler.",
+        "3. Kesim aralığı ötelemesi (KERFCOMP) — G-code öncesi: lazer ~0,15 mm, plazma ~1,2 mm, freze tüm freze çapı (mm veya inç). Takım yolları CAM_KERF katmanına yazılır (+½ dış, −½ delikler); konturlarınız değişmez ve yeniden çalıştırmak seçiminizi koruyarak tek Geri Al adımında eski yolları değiştirir.",
+        "4. CNC / CAM (GCODEOUT) — son adım: kesilecekleri, kitaplık frezesini veya Özel çapı (mm veya in), makineyi, levha kalınlığını, kesim derinliğini, paso derinliğini, ilerleme F, iş mili S ve tutma köprülerini seçin. Stüdyo X0 Y0 ve Z0 (malzemenin üst yüzeyi) konumunu belirtir, derinliği levha kalınlığıyla karşılaştırır, kesim yönünü gösterir, bir oyuk atlanacaksa (örn. daha küçük freze için yapılan köşeler) tek tıkla çözüm sunar ve ilk .nc öncesi onay ister. Dışa aktarım, S > 0 iken kontrolcüye uygun iş mili beklemesi (G4) ekler.",
         "Kesim listesi (CUTLIST) — malzeme planlarken: malzemeyi ve kalınlığı seçin, ardından tablonun yerleştirileceği yere tıklayın. Bir panelin içindeki delikler o panel için sayılır ve açık dış hatlar tek tıkla Geometri doktoru düzeltmesi alır. Özellikler panelinde (Kesim listesi parçası) parçalara ad verin, adetlerini ve lif yönlerini ayarlayın."
       ],
       "tips": [
         "Yeni G-code'u ilk gerçek kesimden önce her zaman levhanın üzerinde (Z kaldırılmış) kuru çalıştırın ve malzemeniz için sıfır noktasını, ilerlemeyi ve iş mili hızını kontrol edin.",
-        "G-code, metrik çizimler için mm (G21), inç çizimler için inç (G20) cinsinden yazılır.",
-        "Sıra önemlidir: temizle → dogbone köşeler → kesim aralığı → G-code. Kesim aralığı adımından sonra eklenen dogbone köşeler, kesim aralığı takım yollarını güncelliğini yitirmiş hale getirir (Stüdyo, kesim aralığını yeniden uygulayana kadar dışa aktarmayı engeller); kesim aralığından önce oluşturulan G-code parçaları yarım kesim aralığı kadar küçük keser."
+        "G-kodu metrik çizimler için mm (G21), inç çizimler için inç (G20) olarak yazılır ve dosyanın üstünde takım, çap, kesme derinliği, paso sayısı ve birimi belirten kontrolcü uyumlu bir yorum satırı yer alır. Kontrolcüde yarıçap telafisi olmadan kapalı konturlar çizimi değiştirmeden her zaman sabit aynı yönlü frezeleme yönünde kesilir (dış kontur saat yönünde, delik saat yönünün tersinde; sağ taraf telafisi seçildiğinde ters yönlü).",
+        "Sıra önemlidir: temizle → dogbone köşeler → kesim aralığı → G-code. Kesim aralığı adımından sonra eklenen dogbone köşeler, kesim aralığı takım yollarını güncelliğini yitirmiş hale getirir (Stüdyo, kesim aralığını yeniden uygulayana kadar dışa aktarmayı engeller); kesim aralığından önce oluşturulan G-code parçaları yarım kesim aralığı kadar küçük keser.",
+        "2B yerleştirmeden sonra her levha, X0 Y0 noktası levhanın sol alt köşesinde olan kendi dosyasını alır; birden çok dosya tek bir ZIP içinde gelir. Dışa aktarma, açık yol uçları ve takımın iki kez keseceği yollar için uyarır."
       ]
     },
     "v5-studio-production-tools": {
@@ -1138,7 +1233,8 @@
         "SHEETSET, birden çok .f2d/.dxf dosyasını içindekiler dizin tablosu ve birleştirilmiş PDF dışa aktarımıyla otomatik numaralandırılmış tek bir pakette birleştirir.",
         "ISOPROJECT, 2B geometriyi tam daire-elips dönüşümüyle İzometrik, Dimetrik, Kabinet, Kavalye veya Silindirik görünümlere yansıtır.",
         "STDPART / GEAR parametrik ISO/DIN cıvatalar, somunlar, pullar, delikler ve evolvent düz dişliler ekler.",
-        "LANGUAGE, tüm uluslararası CAD komutlarını etkin tutarak temel arayüzü İngilizce ile Danca arasında değiştirir."
+        "LANGUAGE, tüm uluslararası CAD komutlarını etkin tutarak arayüzü 13 dilden bir sonrakine geçirir.",
+        "IMAGEATTACH ile eklenen bir görüntü, üzerine çizdiğiniz çizgiler görünür kalsın diye ekranda soluk gösterilir. Bir fotoğrafı veya logoyu yazdırıldığı gibi tam güçte görmek için onu seçin ve Özellikler'de Altlık olarak göster işaretini kaldırın."
       ]
     },
     "split-parts-to-files": {
@@ -1265,10 +1361,12 @@
         "Koordinatlar boşluksuz x,y biçimindedir. Boş bir satır veya boşluk Enter anlamına gelir.",
         "; ile başlayan satırlar açıklamadır.",
         "Örnek: LINE 0,0 200,0 200,100 0,100 C   LINE ile kapalı bir dikdörtgen çizer.",
-        "Bir satıra LISP ifadesi koyabilirsiniz, örn. (setq r 10), ardından girdi olarak !r kullanabilirsiniz."
+        "Bir satıra LISP ifadesi koyabilirsiniz, örn. (setq r 10), ardından girdi olarak !r kullanabilirsiniz.",
+        "-ARRAY (veya -AR) değerlerini komut satırında olduğu gibi tek tek sorar: -ARRAY L  R 2 6 1280 456 son nesneyi 1280 ve 456 aralıklı 2 satır ve 6 sütuna kopyalar. Desk2D’de yalnızca bir iletişim kutusu açan bir komut, örneğin -PLOT, -INSERT veya -VIEW, betiği o satırda durdurur ve nedenini söyler."
       ],
       "tips": [
-        "Bir komut adı yanlış yazılırsa hata iletisi satır numarasını belirtir ve en yakın komutu önerir (CIRCEL → CIRCLE)."
+        "Bir komut adı yanlış yazılırsa hata iletisi satır numarasını belirtir ve en yakın komutu önerir (CIRCEL → CIRCLE).",
+        "Bir betik, uzunluğu ne olursa olsun sonuna kadar çalışır. Uzun bir betik ilerlemesini gösterir (Satır n / m); Esc veya Durdur onu iki komut arasında sonlandırır. Çalışmış olan kısım korunur, tek bir Ctrl+Z bunu geri alır ve ileti satırı belirtir. Betikteki LISP, ifade başına 10 saniye sonra durdurulur."
       ]
     },
     "scripts-lisp": {
@@ -1300,7 +1398,7 @@
       ],
       "tips": [
         "Örnek – seçili daireleri numaralandırma: (setq ss (ssget \"I\" '((0 . \"CIRCLE\")))) (setq i 0) (repeat (sslength ss) (setq pt (cdr (assoc 10 (entget (ssname ss i))))) (entmake (list '(0 . \"TEXT\") (cons 10 pt) '(40 . 8) (cons 1 (itoa (1+ i))))) (setq i (1+ i)))",
-        "Hatalar, başarısız olan ifadenin satırını gösterir."
+        "Hatalar, başarısız olan ifadenin satırını gösterir. 10 saniyeden uzun süren kod (örneğin sonsuz bir döngü) durdurulur ve çizimde hiçbir şey değişmez."
       ]
     },
     "scripts-js": {
@@ -1538,6 +1636,28 @@
         "temizle"
       ]
     },
+    "Esc (in a side panel)": {
+      "keys": "Esc (bir yan panelde)",
+      "action": "O paneli kapat (QuickCalc, Katmanlar, Özellikler); çalışan komut devam eder",
+      "context": "Paneller",
+      "keywords": [
+        "kapat",
+        "panel",
+        "escape",
+        "quickcalc",
+        "katmanlar",
+        "özellikler"
+      ]
+    },
+    "Ctrl+1": {
+      "action": "Özellikleri göster / gizle",
+      "context": "Paneller",
+      "keywords": [
+        "özellikler",
+        "panel",
+        "properties"
+      ]
+    },
     "Enter / Space": {
       "action": "Girdiyi onayla veya son komutu tekrarla",
       "context": "Komut satırı",
@@ -1641,7 +1761,7 @@
     "layers": {
       "categoryLabel": "Katmanlar, bloklar ve açıklamalar",
       "title": "Bir DWG açın ve katmanlarını yönetin",
-      "summary": "Gelen bir DWG çizimini açın, dikkat dağıtan katmanları kapatın, LAYISO ile tek bir katmanı yalıtın ve LAYON ile her şeyi geri getirin.",
+      "summary": "Gelen bir DWG çizimini açın, dikkat dağıtan katmanları kapatın, LAYISO ile tek bir katmanı izole edin ve LAYON ile her şeyi geri getirin.",
       "langNote": "7 dilde ses + altyazı",
       "keywords": [
         "dwg",
@@ -1989,7 +2109,7 @@
     },
     "select": {
       "categoryLabel": "Çizim ve düzenleme",
-      "title": "İhtiyacınız olanı bulun ve yalıtın",
+      "title": "İhtiyacınız olanı bulun ve izole edin",
       "summary": "QSELECT ile yalnızca tam ihtiyacınız olan nesneleri seçin, ISOLATEOBJECTS ile geri kalan her şeyi gizleyin ve UNISOLATEOBJECTS ile çizimin tamamını geri getirin.",
       "langNote": "9 dilde ses + altyazı",
       "keywords": [
@@ -2127,8 +2247,8 @@
     },
     "engrave": {
       "categoryLabel": "Dosyalar, sayfa düzenleri ve PDF yazdırma",
-      "title": "DXF parçalarına dosya adından parça numarasını toplu kazıyın",
-      "summary": "Kırpma kurallarıyla DXF dosya adlarından iş ve yıl öneklerini kaldırın, otomatik sığdırılan tek çizgili metni tam ekran önce/sonra kaydırıcısıyla kontrol edin, yüksekliği parça başına ayarlayın ve ENGRAVETEXT ile her DXF'i ENGRAVE katmanıyla dışa aktarın.",
+      "title": "DXF parçalarına dosya adlarından parça adlarını toplu kazıyın",
+      "summary": "Kırpma kurallarıyla DXF dosya adlarından iş ve yıl öneklerini kaldırın, otomatik sığdırılan tek satırlık metni tam ekran önce/sonra kaydırıcısıyla kontrol edin, yüksekliği parça başına ayarlayın ve ENGRAVETEXT ile her DXF'i ENGRAVE katmanıyla dışa aktarın.",
       "langNote": "4 dilde ses + 19 dilde altyazı",
       "keywords": [
         "gravür",
@@ -2167,7 +2287,7 @@
     "parametric": {
       "categoryLabel": "Hassasiyet ve teknik çizim",
       "title": "Parametrik 2B kısıtlamalar",
-      "summary": "GEOMCONSTRAINT, DCDISTANCE ile sürücü ölçüler ve PARAMETERS içindeki canlı değişkenleri kullanarak bir parçayı köşelerini veya delik hizasını bozmadan yeniden boyutlandırın.",
+      "summary": "Bir parçayı köşelerini veya delik hizasını bozmadan yeniden boyutlandırın: GEOMCONSTRAINT ile kısıtlamalar, DCDISTANCE ile sürücü ölçüler ve PARAMETERS içinde canlı değişkenler kullanın.",
       "langNote": "9 dilde ses + altyazı",
       "keywords": [
         "parametrik",
@@ -2325,7 +2445,7 @@
     },
     "laserclean": {
       "categoryLabel": "Dosyalar, sayfa düzenleri ve PDF yazdırma",
-      "title": "DXF dosyalarını lazer kesim için temizleyin (toplu)",
+      "title": "Müşteri DXF dosyalarını lazer kesim için toplu temizleyin",
       "summary": "LASERCLEAN ile bütün bir DXF/DWG çizim grubunda antetleri, ölçüleri, büküm çizgilerini ve kesim dışı katmanları önce/sonra incelemesiyle kaldırın.",
       "langNote": "4 dilde ses + 19 dilde altyazı",
       "keywords": [

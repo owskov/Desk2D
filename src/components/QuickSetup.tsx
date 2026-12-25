@@ -1,6 +1,16 @@
 import { ProgressSettings } from './ProgressSettings';
 import React, { useEffect, useRef } from 'react';
-import { startupUnits, type StartupPreferences } from '@core/startupPreferences';
+import {
+  BLANK_DRAWING_TEMPLATES,
+  SAMPLE_DRAWING_TEMPLATES,
+  type DrawingTemplateId,
+} from '@core/drawingTemplates';
+import {
+  normalizeStartupDrawing,
+  startupUnits,
+  type StartupDrawingOption,
+  type StartupPreferences,
+} from '@core/startupPreferences';
 import { APP_LANGUAGES, normalizeAppLanguage, trUi } from '@core/i18n';
 
 interface Props {
@@ -8,16 +18,133 @@ interface Props {
   onChange: (p: StartupPreferences) => void;
 }
 
+function templateToStartupDrawing(id: DrawingTemplateId): StartupDrawingOption {
+  return id === 'floorplan' ? 'sample' : id;
+}
+
+function startupDrawingToOptionValue(value: StartupPreferences): StartupDrawingOption {
+  if (value.drawing === 'blank') {
+    if (value.units === 'mm') return 'blank-mm';
+    if (value.units === 'in') return 'blank-in';
+    return 'blank';
+  }
+  return value.drawing;
+}
+
+function applyDrawingChoice(value: StartupPreferences, next: StartupDrawingOption): StartupPreferences {
+  if (next === 'blank-mm' || next === 'floorplan-empty-mm') {
+    return { ...value, drawing: next, units: 'mm' };
+  }
+  if (next === 'blank-in') {
+    return { ...value, drawing: next, units: 'in' };
+  }
+  return { ...value, drawing: next };
+}
+
+function applyUnitsChoice(value: StartupPreferences, nextUnits: StartupPreferences['units']): StartupPreferences {
+  if (value.drawing === 'blank-mm' && nextUnits === 'in') {
+    return { ...value, drawing: 'blank-in', units: nextUnits };
+  }
+  if (value.drawing === 'blank-in' && nextUnits === 'mm') {
+    return { ...value, drawing: 'blank-mm', units: nextUnits };
+  }
+  if ((value.drawing === 'blank-mm' || value.drawing === 'blank-in') && nextUnits !== 'mm' && nextUnits !== 'in') {
+    return { ...value, drawing: 'blank', units: nextUnits };
+  }
+  return { ...value, units: nextUnits };
+}
+
 export function StartupFields({ value, onChange, compact }: Props & { compact?: boolean }) {
   const lang = value.language;
   const tr = (text: string, ctx?: string) => trUi(text, lang, ctx);
+  const selectedDrawing = startupDrawingToOptionValue(value);
+  const hasCustomBlank = selectedDrawing === 'blank';
+
   return <div className="startup-fields">
-    <label>{tr('Start with')}
-      <select value={value.drawing} onChange={e => onChange({ ...value, drawing: e.target.value === 'blank' ? 'blank' : 'sample' })}>
-        <option value="sample">{tr('Sample drawing')}</option>
-        <option value="blank">{tr('Blank drawing')}</option>
-      </select>
-    </label>
+    {compact ? (
+      <div className="quick-template-picker" data-testid="welcome-start-templates" role="group" aria-label={tr('Start with')}>
+        <div className="quick-template-title">{tr('Start with')}</div>
+        <div className="quick-template-group">
+          <div className="quick-template-group-label">{tr('Blank Templates')}</div>
+          <div className="quick-template-chips">
+            {BLANK_DRAWING_TEMPLATES.map((tpl) => {
+              const opt = templateToStartupDrawing(tpl.id);
+              const active = selectedDrawing === opt;
+              return (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  data-testid={`welcome-template-${tpl.id}`}
+                  className={`quick-template-chip ${active ? 'active' : ''}`}
+                  aria-pressed={active}
+                  onClick={() => onChange(applyDrawingChoice(value, opt))}
+                >
+                  {tr(tpl.label)}
+                </button>
+              );
+            })}
+            {hasCustomBlank && (
+              <button
+                type="button"
+                data-testid="welcome-template-blank-custom"
+                className="quick-template-chip active"
+                aria-pressed={true}
+                onClick={() => onChange({ ...value, drawing: 'blank' })}
+              >
+                {tr('Blank drawing')} ({value.units})
+              </button>
+            )}
+          </div>
+        </div>
+        <div className="quick-template-group">
+          <div className="quick-template-group-label">{tr('Sample Drawings')}</div>
+          <div className="quick-template-chips">
+            {SAMPLE_DRAWING_TEMPLATES.map((tpl) => {
+              const opt = templateToStartupDrawing(tpl.id);
+              const active = selectedDrawing === opt;
+              return (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  data-testid={`welcome-template-${tpl.id}`}
+                  className={`quick-template-chip ${active ? 'active' : ''}`}
+                  aria-pressed={active}
+                  onClick={() => onChange(applyDrawingChoice(value, opt))}
+                >
+                  {tr(tpl.label)}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    ) : (
+      <label>{tr('Start with')}
+        <select
+          data-testid="startup-drawing-select"
+          value={selectedDrawing}
+          onChange={e => onChange(applyDrawingChoice(value, normalizeStartupDrawing(e.target.value)))}
+        >
+          <optgroup label={tr('Blank Templates')}>
+            {BLANK_DRAWING_TEMPLATES.map((tpl) => (
+              <option key={tpl.id} value={templateToStartupDrawing(tpl.id)}>
+                {tr(tpl.label)}
+              </option>
+            ))}
+            {hasCustomBlank && (
+              <option value="blank">{tr('Blank drawing')} ({value.units})</option>
+            )}
+          </optgroup>
+          <optgroup label={tr('Sample Drawings')}>
+            {SAMPLE_DRAWING_TEMPLATES.map((tpl) => (
+              <option key={tpl.id} value={templateToStartupDrawing(tpl.id)}>
+                {tr(tpl.label)}
+              </option>
+            ))}
+          </optgroup>
+        </select>
+      </label>
+    )}
     <label>{tr('Theme')}
       <select value={value.theme} onChange={e => onChange({ ...value, theme: e.target.value === 'light' ? 'light' : 'dark' })}>
         <option value="dark">{tr('Dark')}</option><option value="light">{tr('Light')}</option>
@@ -37,7 +164,7 @@ export function StartupFields({ value, onChange, compact }: Props & { compact?: 
       </select>
     </label>
     <label>{tr('New drawing units')}
-      <select value={value.units} onChange={e => onChange({ ...value, units: e.target.value as StartupPreferences['units'] })}>
+      <select value={value.units} onChange={e => onChange(applyUnitsChoice(value, e.target.value as StartupPreferences['units']))}>
         {startupUnits.filter(u => !compact || u === 'mm' || u === 'in' || u === value.units).map(u => <option key={u} value={u}>{u === 'mm' ? 'mm · A3 / A4' : u === 'in' ? 'in · Letter / Arch D' : u}</option>)}
       </select>
     </label>
@@ -48,15 +175,17 @@ export function StartupFields({ value, onChange, compact }: Props & { compact?: 
   </div>;
 }
 
-export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSkip, usageCounterEnabled, onDisableUsage }: Props & {
+export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSkip, usageCounterEnabled, onDisableUsage, recovery }: Props & {
   usageCounterEnabled: boolean;
+  /** gendan-besked-01: unsaved work found at start, shown first. */
+  recovery?: React.ReactNode;
   onDisableUsage: () => void;
   manual: boolean; onSkip: () => void; onAccept: () => void; onDismiss: (reason: 'outside' | 'cancel') => void }) {
   const box = useRef<HTMLDivElement>(null);
   const lang = value.language;
   const tr = (text: string, ctx?: string) => trUi(text, lang, ctx);
   useEffect(() => {
-    if (manual) box.current?.querySelector('select')?.focus();
+    if (manual) box.current?.querySelector<HTMLElement>('button.quick-template-chip, select')?.focus();
   }, [manual]);
   useEffect(() => {
     const outside = (e: Event) => !box.current?.contains(e.target as Node);
@@ -64,6 +193,8 @@ export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSki
       if (outside(e) && !(e.target instanceof Element && e.target.closest('[aria-controls="quick-setup"]'))) onDismiss('outside');
     };
     const key = (e: KeyboardEvent) => {
+      // Esc in the unsaved-work discard question closes only that question (RecoveryPanel handles it).
+      if (e.key === 'Escape' && box.current?.querySelector('.recovery-row.confirming')) return;
       if (e.key === 'Escape') {
         // One Esc closes Quick setup and nothing else (it must not also close the Academy panel behind it).
         e.stopImmediatePropagation();
@@ -81,11 +212,13 @@ export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSki
   }, [manual, onDismiss]);
   return <div id="quick-setup" className="quick-setup" role="dialog" aria-labelledby="quick-title" ref={box} onKeyDown={e => e.stopPropagation()}>
     <div className="quick-setup-body">
+      {recovery}
       <h3 id="quick-title">{tr('Quick setup')}</h3>
       <p>{manual
         ? tr('Your open drawings will stay unchanged.')
         : tr('Use Welcome on the Home tab to reopen these settings anytime.')}</p>
       {__DESK2D_ENABLE_MCP__ && <p className="quick-ai-hint">{tr('To use AI Chat, go to Settings → Show Preview / Experimental Features.')}</p>}
+      {/* Recent drawings will slot cleanly above StartupFields in a follow-up task. */}
       <StartupFields compact value={value} onChange={onChange} />
       {usageCounterEnabled
         ? <ProgressSettings lang={lang} onDisableUsage={onDisableUsage} />

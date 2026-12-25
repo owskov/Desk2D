@@ -1,0 +1,273 @@
+import { describe, expect, it } from 'vitest';
+import {
+  bomToCsv,
+  bomToTable,
+  buildBom,
+  type CadDocument,
+  type CadEntity,
+  countDrawingObjects,
+  createBlankDocument,
+  createCountTableEntity,
+  type InsertEntity,
+  makeBaseProps,
+} from '@core/index';
+import { parseDxf } from '@dxf/index';
+import { runCountCheck } from '../agent/inspect';
+
+// count-blokke-i-blokke-01: COUNT, the parts list (BOM), its table and its CSV count the blocks that lie inside
+// other blocks. The facit below is worked out by hand from the drawing each test builds (synthetic, no customer data).
+//
+// | Case                                   | Block     | Total | In the drawing | Inside other blocks |
+// |----------------------------------------|-----------|-------|----------------|---------------------|
+// | Kitchen island with 3 stools + 1 stool | STOOL     | 4     | 1              | 3                   |
+// |                                        | ISLAND    | 1     | 1              | 0                   |
+// | 3 levels: KITCHEN ⊃ 2 ISLAND ⊃ 3 STOOL | STOOL     | 7     | 0              | 7 (2×3 + 1)         |
+// |   (+1 STOOL directly in KITCHEN)       | ISLAND    | 2     | 0              | 2                   |
+// | Rows × columns in 2 levels (MINSERT)   | CHAIR     | 24    | 0              | 24 (6 ROW × 4)      |
+// |   ROW = 1×4 CHAIR, drawing 3×2 ROW     | ROW       | 6     | 6              | 0                   |
+// | Mirrored + scaled island               | STOOL     | 3     | 0              | 3                   |
+// | Empty block, loose and 2 inside        | EMPTY     | 3     | 1              | 2                   |
+// | Anonymous *U1 with 2 stools            | STOOL     | 2     | 0              | 2; *U1 is 1         |
+// | Xref holding a stool                   | STOOL     | 0     | the xref is 1 "External reference" object |
+// | Stool on an off / frozen layer inside  | STOOL     | 1     | only the one on a visible layer counts    |
+// | Island on an off layer                 | STOOL     | 0     | nothing inside a hidden block counts      |
+// | Title block on a sheet                 | TITLE     | 0     | sheets are not part of the model count    |
+// | Ring A ⊃ B ⊃ A                         | A 1, B 1  |       | stops; the loop is reported, not followed |
+
+const base = (doc: CadDocument) => makeBaseProps(doc);
+
+function circle(doc: CadDocument, id: string, layer = '0'): CadEntity {
+  return { ...base(doc), id, layer, type: 'circle', center: { x: 0, y: 0 }, radius: 200 } as CadEntity;
+}
+
+function ins(doc: CadDocument, id: string, blockName: string, x = 0, y = 0, extra: Partial<InsertEntity> = {}): InsertEntity {
+  return { ...base(doc), id, layer: '0', type: 'insert', blockName, position: { x, y }, scaleX: 1, scaleY: 1, rotation: 0, ...extra } as InsertEntity;
+}
+
+function def(doc: CadDocument, name: string, entities: CadEntity[]) {
+  doc.blocks[name] = { name, basePoint: { x: 0, y: 0 }, entities };
+}
+
+function layer(doc: CadDocument, name: string, opts: { visible?: boolean; frozen?: boolean } = {}) {
+  doc.layers.push({ name, color: '#888888', linetype: 'CONTINUOUS', lineweight: 0.25, visible: opts.visible ?? true, frozen: opts.frozen ?? false, locked: false, printable: true });
+}
+
+/** The kitchen from the report: an island block with 3 stools inside, plus one loose stool. */
+function kitchen(): CadDocument {
+  const d = createBlankDocument('kitchen', 'mm');
+  def(d, 'STOOL', [circle(d, 'st-c')]);
+  def(d, 'ISLAND', [
+    { ...base(d), id: 'is-top', type: 'polyline', layer: '0', closed: true, vertices: [{ x: 0, y: 0 }, { x: 2000, y: 0 }, { x: 2000, y: 900 }, { x: 0, y: 900 }] } as CadEntity,
+    ins(d, 'is-s1', 'STOOL', 400, -300),
+    ins(d, 'is-s2', 'STOOL', 1000, -300),
+    ins(d, 'is-s3', 'STOOL', 1600, -300),
+  ]);
+  d.entities.push(ins(d, 'island', 'ISLAND', 1000, 1000), ins(d, 'loose', 'STOOL', 5000, 1000));
+  return d;
+}
+
+const item = (doc: CadDocument, name: string, opts?: Parameters<typeof countDrawingObjects>[1]) =>
+  countDrawingObjects(doc, opts).items.find((i) => i.kind === 'block' && i.key === name);
+const bomQty = (doc: CadDocument, name: string, opts: Parameters<typeof buildBom>[1] = {}) =>
+  buildBom(doc, { groupBy: 'block', ...opts }).rows.find((r) => r.values.name === name)?.values.qty;
+
+describe('COUNT counts blocks inside other blocks (facit)', () => {
+  it('K3: an island with 3 stools and 1 loose stool gives STOOL 4 (1 in the drawing, 3 inside other blocks)', () => {
+    const d = kitchen();
+    const stool = item(d, 'STOOL')!;
+    expect(stool.count).toBe(4);
+    expect(stool.looseCount).toBe(1);
+    expect(stool.nestedCount).toBe(3);
+    expect(stool.entityIds).toEqual(['loose']);
+    // A click on the row selects what can be selected: the loose stool and the island that holds the other 3.
+    expect(stool.hostIds).toEqual(['island']);
+    expect(stool.hostNames).toEqual(['ISLAND']);
+    const island = item(d, 'ISLAND')!;
+    expect([island.count, island.looseCount, island.nestedCount]).toEqual([1, 1, 0]);
+    // The number of objects placed in the drawing does not change.
+    expect(countDrawingObjects(d).totalObjects).toBe(2);
+  });
+
+  it('three levels: KITCHEN ⊃ 2 × ISLAND ⊃ 3 × STOOL, plus a stool directly in KITCHEN', () => {
+    const d = kitchen();
+    d.entities = [];
+    def(d, 'KITCHEN', [ins(d, 'k-i1', 'ISLAND', 0, 0), ins(d, 'k-i2', 'ISLAND', 0, 3000), ins(d, 'k-s', 'STOOL', 4000, 0)]);
+    d.entities.push(ins(d, 'kitchen', 'KITCHEN'));
+    expect(item(d, 'STOOL')).toMatchObject({ count: 7, looseCount: 0, nestedCount: 7, hostIds: ['kitchen'] });
+    expect(item(d, 'ISLAND')).toMatchObject({ count: 2, looseCount: 0, nestedCount: 2 });
+    expect(item(d, 'KITCHEN')).toMatchObject({ count: 1, looseCount: 1, nestedCount: 0 });
+  });
+
+  it('rows and columns (MINSERT) in two levels: 3 × 2 ROW, each a 1 × 4 MINSERT of CHAIR, gives 24 chairs', () => {
+    const dxf = [
+      0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1015', 0, 'ENDSEC',
+      0, 'SECTION', 2, 'BLOCKS',
+      0, 'BLOCK', 8, '0', 2, 'CHAIR', 70, 0, 10, 0, 20, 0, 30, 0, 3, 'CHAIR',
+      0, 'CIRCLE', 8, '0', 10, 0, 20, 0, 30, 0, 40, 200,
+      0, 'ENDBLK', 8, '0',
+      0, 'BLOCK', 8, '0', 2, 'ROW', 70, 0, 10, 0, 20, 0, 30, 0, 3, 'ROW',
+      0, 'INSERT', 8, '0', 2, 'CHAIR', 10, 0, 20, 0, 30, 0, 70, 4, 71, 1, 44, 500, 45, 0,
+      0, 'ENDBLK', 8, '0',
+      0, 'ENDSEC',
+      0, 'SECTION', 2, 'ENTITIES',
+      0, 'INSERT', 8, '0', 2, 'ROW', 10, 0, 20, 0, 30, 0, 70, 2, 71, 3, 44, 3000, 45, 1000,
+      0, 'ENDSEC', 0, 'EOF',
+    ].join('\n') + '\n';
+    const d = parseDxf(dxf, 'rows.dxf');
+    expect(item(d, 'ROW')).toMatchObject({ count: 6, looseCount: 6, nestedCount: 0 });
+    expect(item(d, 'CHAIR')).toMatchObject({ count: 24, looseCount: 0, nestedCount: 24 });
+    expect(bomQty(d, 'CHAIR')).toBe(24);
+  });
+
+  it('a mirrored and scaled island still holds 3 stools, and a mirrored stool inside counts', () => {
+    const d = kitchen();
+    d.entities = [ins(d, 'm', 'ISLAND', 0, 0, { scaleX: -1, scaleY: 2.5, rotation: 0.7 })];
+    d.blocks.ISLAND.entities[1] = ins(d, 'is-s1', 'STOOL', 400, -300, { scaleX: -1 });
+    expect(item(d, 'STOOL')).toMatchObject({ count: 3, nestedCount: 3 });
+  });
+
+  it('empty blocks count as copies; anonymous *U blocks count and so do the blocks inside them', () => {
+    const d = kitchen();
+    d.entities = [];
+    def(d, 'EMPTY', []);
+    def(d, 'HOLDER', [ins(d, 'h-e1', 'EMPTY'), ins(d, 'h-e2', 'EMPTY', 100)]);
+    def(d, '*U1', [ins(d, 'u-s1', 'STOOL'), ins(d, 'u-s2', 'STOOL', 500)]);
+    d.entities.push(ins(d, 'e', 'EMPTY'), ins(d, 'h', 'HOLDER', 0, 2000), ins(d, 'u', '*U1', 0, 4000));
+    expect(item(d, 'EMPTY')).toMatchObject({ count: 3, looseCount: 1, nestedCount: 2 });
+    expect(item(d, '*U1')).toMatchObject({ count: 1, looseCount: 1 });
+    expect(item(d, 'STOOL')).toMatchObject({ count: 2, looseCount: 0, nestedCount: 2, hostNames: ['*U1'] });
+  });
+
+  it('blocks inside an external reference belong to the other drawing and are not counted', () => {
+    const d = kitchen();
+    d.entities = [{
+      ...base(d), id: 'x', type: 'xref', name: 'NEIGHBOUR', fileName: 'neighbour.dxf', position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0, opacity: 1, loaded: true,
+      entities: [ins(d, 'x-s', 'STOOL'), ins(d, 'x-i', 'ISLAND')],
+    } as CadEntity];
+    def(d, 'WITHXREF', [d.entities[0]]);
+    d.entities.push(ins(d, 'wx', 'WITHXREF', 0, 5000));
+    expect(item(d, 'STOOL')).toBeUndefined();
+    expect(item(d, 'ISLAND')).toBeUndefined();
+    expect(countDrawingObjects(d).items.find((i) => i.key === 'xref')?.count).toBe(1);
+  });
+
+  it('hidden objects follow the same rule as before: off, frozen or hidden is not counted, also inside a block', () => {
+    const d = kitchen();
+    layer(d, 'OFF', { visible: false });
+    layer(d, 'FROZEN', { frozen: true });
+    layer(d, 'FURNITURE');
+    d.blocks.ISLAND.entities[1] = { ...ins(d, 'is-s1', 'STOOL', 400, -300), layer: 'OFF' } as InsertEntity;
+    d.blocks.ISLAND.entities[2] = { ...ins(d, 'is-s2', 'STOOL', 1000, -300), layer: 'FROZEN' } as InsertEntity;
+    d.blocks.ISLAND.entities[3] = { ...ins(d, 'is-s3', 'STOOL', 1600, -300), visible: false } as InsertEntity;
+    d.entities = [{ ...ins(d, 'island', 'ISLAND'), layer: 'FURNITURE' } as InsertEntity];
+    expect(item(d, 'STOOL')).toBeUndefined();
+    // "Include objects on hidden layers" in the parts list also includes them inside blocks.
+    expect(bomQty(d, 'STOOL', { includeHidden: true })).toBe(3);
+
+    // A stool on layer 0 inside an island on an off layer is hidden with the island.
+    const e = kitchen();
+    layer(e, 'OFF', { visible: false });
+    e.entities = [{ ...ins(e, 'island', 'ISLAND'), layer: 'OFF' } as InsertEntity];
+    expect(item(e, 'STOOL')).toBeUndefined();
+    expect(bomQty(e, 'STOOL')).toBeUndefined();
+    // Layer 0 inside a block takes the layer of the block that holds it: a nested holder on an off layer hides its stools.
+    const f = kitchen();
+    layer(f, 'OFF', { visible: false });
+    def(f, 'OUTER', [{ ...ins(f, 'o-i', 'ISLAND'), layer: 'OFF' } as InsertEntity, ins(f, 'o-s', 'STOOL')]);
+    f.entities = [ins(f, 'outer', 'OUTER')];
+    expect(item(f, 'STOOL')).toMatchObject({ count: 1, nestedCount: 1 });
+    expect(item(f, 'ISLAND')).toBeUndefined();
+  });
+
+  it('blocks drawn on a sheet are not counted; model blocks shown in viewports count once', () => {
+    const d = kitchen();
+    def(d, 'TITLE', [circle(d, 't-c')]);
+    d.layouts[0].paperEntities = [ins(d, 'title', 'TITLE'), ins(d, 'sheet-stool', 'STOOL')];
+    expect(item(d, 'TITLE')).toBeUndefined();
+    expect(item(d, 'STOOL')?.count).toBe(4);
+  });
+
+  it('a ring of blocks (A ⊃ B ⊃ A, C ⊃ C) does not hang and is reported', () => {
+    const d = createBlankDocument('ring', 'mm');
+    def(d, 'A', [circle(d, 'a-c'), ins(d, 'a-b', 'B')]);
+    def(d, 'B', [circle(d, 'b-c'), ins(d, 'b-a', 'A')]);
+    def(d, 'C', [ins(d, 'c-c', 'C'), ins(d, 'c-a', 'A')]);
+    d.entities.push(ins(d, 'a', 'A'), ins(d, 'b', 'B', 1000), ins(d, 'c', 'C', 2000));
+    const r = countDrawingObjects(d);
+    const get = (n: string) => r.items.find((i) => i.key === n);
+    // A: loose 1 + inside B (top-level B) 1 + inside C 1 = 3. B: loose 1 + inside A 1 + inside C→A 1 = 3. C: only loose.
+    expect(get('A')).toMatchObject({ count: 3, looseCount: 1, nestedCount: 2 });
+    expect(get('B')).toMatchObject({ count: 3, looseCount: 1, nestedCount: 2 });
+    expect(get('C')).toMatchObject({ count: 1, looseCount: 1, nestedCount: 0 });
+    expect(r.warnings.join(' ')).toMatch(/contains itself/);
+  });
+});
+
+describe('Parts list, its table and CSV use the same count as COUNT', () => {
+  it('the parts list counts nested blocks by default; COUNT, BOM, the table and the CSV agree', () => {
+    const d = kitchen();
+    const bom = buildBom(d, { groupBy: 'block' });
+    const stool = bom.rows.find((r) => r.values.name === 'STOOL')!;
+    expect(stool.values.qty).toBe(4);
+    expect(stool.values.nested).toBe(3);
+    // The island is its own row: an assembly and its parts are listed separately, each copy once.
+    expect(bom.rows.find((r) => r.values.name === 'ISLAND')?.values.qty).toBe(1);
+    expect(bom.defaultColumnKeys).toContain('nested');
+    // The row selects the loose stool and the island that holds the others.
+    expect(stool.entityIds.sort()).toEqual(['island', 'loose']);
+    const csv = bomToCsv(bom, ['name', 'qty', 'nested'], ';').replace('﻿', '').split('\r\n');
+    expect(csv[0]).toBe('Block;Qty;Inside other blocks');
+    expect(csv).toContain('STOOL;4;3');
+    expect(csv).toContain('ISLAND;1;0');
+    const tbl = bomToTable(bom, ['name', 'qty'], d, { x: 0, y: 0 });
+    expect(tbl.cells).toContainEqual(['STOOL', '4']);
+    expect(item(d, 'STOOL')?.count).toBe(4);
+    const countTbl = createCountTableEntity(d, { x: 0, y: 0 });
+    expect(countTbl.cells[0]).toEqual(['Item', 'Kind', 'Qty', 'In the drawing', 'Inside other blocks']);
+    expect(countTbl.cells).toContainEqual(['STOOL', 'Block', '4', '1', '3']);
+    expect(runCountCheck(d).data.items.find((i) => i.key === 'STOOL')).toMatchObject({ count: 4, inDrawing: 1, insideOtherBlocks: 3 });
+  });
+
+  it('"only blocks placed in the drawing" gives the old list without nested copies', () => {
+    const d = kitchen();
+    const bom = buildBom(d, { groupBy: 'block', nested: false });
+    expect(bom.rows.find((r) => r.values.name === 'STOOL')?.values.qty).toBe(1);
+    expect(bom.defaultColumnKeys).not.toContain('nested');
+  });
+
+  it('nested copies are grouped by their own attribute values and follow the block type filter', () => {
+    const d = kitchen();
+    d.blocks.STOOL.attDefs = [{ tag: 'ITEMNO', prompt: 'Item no.', defaultValue: 'S-1', position: { x: 0, y: 0 }, height: 50, invisible: true }];
+    d.blocks.ISLAND.entities[2] = ins(d, 'is-s2', 'STOOL', 1000, -300, { attributes: { ITEMNO: 'S-2' } });
+    const bom = buildBom(d);
+    const rows = bom.rows.filter((r) => r.values.name === 'STOOL').map((r) => [r.values['attr:ITEMNO'], r.values.qty, r.values.nested]);
+    expect(rows).toEqual([['S-1', 3, 2], ['S-2', 1, 1]]);
+    // Filtering to STOOL still finds the stools inside the island (the island itself is filtered away).
+    const only = buildBom(d, { groupBy: 'block', blockNames: new Set(['STOOL']) });
+    expect(only.rows.map((r) => [r.values.name, r.values.qty])).toEqual([['STOOL', 4]]);
+    expect(only.blockNames).toEqual(['ISLAND', 'STOOL']);
+  });
+
+  it('a selection counts only what is inside the selected blocks', () => {
+    const d = kitchen();
+    expect(item(d, 'STOOL', { ids: new Set(['island']) })).toMatchObject({ count: 3, looseCount: 0, nestedCount: 3 });
+    expect(bomQty(d, 'STOOL', { ids: new Set(['loose']) })).toBe(1);
+  });
+});
+
+describe('Large drawing: the count per block definition is worked out once and reused', () => {
+  it('counts 20 000 rooms with 3 levels of nesting quickly and exactly', () => {
+    const d = createBlankDocument('large', 'mm');
+    def(d, 'CHAIR', [circle(d, 'c')]);
+    def(d, 'TABLE', Array.from({ length: 6 }, (_, i) => ins(d, `t${i}`, 'CHAIR', i * 100)));
+    def(d, 'ROOM', Array.from({ length: 10 }, (_, i) => ins(d, `r${i}`, 'TABLE', 0, i * 1000)));
+    for (let i = 0; i < 20_000; i++) d.entities.push(ins(d, `room${i}`, 'ROOM', i * 10_000));
+    const t0 = performance.now();
+    const chair = item(d, 'CHAIR')!;
+    const bom = buildBom(d, { groupBy: 'block' });
+    const ms = performance.now() - t0;
+    expect(chair.count).toBe(20_000 * 60);
+    expect(bom.rows.find((r) => r.values.name === 'TABLE')?.values.qty).toBe(200_000);
+    expect(ms).toBeLessThan(4000);
+  });
+});

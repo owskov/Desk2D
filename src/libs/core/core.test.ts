@@ -201,7 +201,7 @@ describe('@free2dcad/core + dxf + export — Full CAD Pipeline', () => {
 
     const imported = parseDxf(dxfText, 'FloorPlan.dxf');
     expect(imported.entities.length).toBeGreaterThan(20);
-    expect(Object.keys(imported.blocks)).toContain('DOOR-90');
+    expect(Object.keys(imported.blocks)).toContain('DOOR-900');
     expect(imported.layers.some((l) => l.name === 'A-WALL')).toBe(true);
 
     // Native .f2d JSON Round-trip

@@ -7,9 +7,13 @@ import {
   Layer,
   LinetypeName,
   STANDARD_LINEWEIGHTS,
+  findTableName,
+  isValidTableName,
 } from '@core/index';
 import { useUiI18n } from './UiLanguageContext';
 import { trFmt } from '@core/i18n';
+import { filterByLayerName } from '@core/layerFilter';
+import { dockCloseTitle } from './dockCloseTitle';
 
 interface LayerManagerProps {
   doc: CadDocument;
@@ -56,17 +60,27 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
   const { tr } = useUiI18n();
   const [layerFilter, setLayerFilter] = useState('');
   const [newName, setNewName] = useState('');
+  const [addError, setAddError] = useState('');
   const layerStates = doc.layerStates ?? [];
   const [lsName, setLsName] = useState(`State_${layerStates.length + 1}`);
   const [localStatesOpen, setLocalStatesOpen] = useState(false);
   const statesOpen = onToggleLayerStates ? layerStatesExpanded : localStatesOpen;
   const toggleStates = onToggleLayerStates ?? (() => setLocalStatesOpen((v) => !v));
-  const da = uiLang === 'da';
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
-    const clean = newName.trim().toUpperCase() || `LAYER_${doc.layers.length}`;
-    if (doc.layers.some((l) => l.name.toLowerCase() === clean.toLowerCase())) return;
+    // The name is kept as typed ("Walls"). A name that exists in any letter case is refused with a message.
+    const clean = newName.trim() || `LAYER_${doc.layers.length}`;
+    const existing = findTableName(doc.layers.map((l) => l.name), clean);
+    if (existing !== undefined) {
+      setAddError(trFmt('Layer "{name}" already exists.', { name: existing }, uiLang));
+      return;
+    }
+    if (!isValidTableName(clean)) {
+      setAddError(tr('A name cannot start with * or contain < > / \\ " : ; ? * | , = or `.'));
+      return;
+    }
+    setAddError('');
     const color = CAD_SWATCH_PALETTE[doc.layers.length % CAD_SWATCH_PALETTE.length].hex;
     onAddLayer({
       name: clean,
@@ -80,6 +94,8 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
     });
     setLayerFilter('');
     setNewName('');
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && e.currentTarget.contains(active)) active.blur();
   };
 
   const countByLayer = useMemo(() => {
@@ -109,7 +125,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
             type="button"
             className="dock-close"
             onClick={onClose}
-            title={tr("Close Layers")}
+            title={dockCloseTitle(tr("Layers"), uiLang)}
             aria-label={tr("Close Layers")}
           >
             ✕
@@ -139,6 +155,8 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                     const clean = lsName.trim() || `State_${layerStates.length + 1}`;
                     onSaveLayerState(clean);
                     setLsName(`State_${layerStates.length + 2}`);
+                    const active = document.activeElement;
+                    if (active instanceof HTMLElement && e.currentTarget.contains(active)) active.blur();
                   }}
                 >
                   <input
@@ -201,21 +219,33 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
             data-testid="layer-add-input"
             placeholder={tr("New layer name...")}
             value={newName}
-            onChange={(e) => setNewName(e.target.value)}
+            aria-invalid={addError ? true : undefined}
+            aria-describedby={addError ? 'layer-add-error' : undefined}
+            onChange={(e) => {
+              setNewName(e.target.value);
+              setAddError('');
+            }}
           />
           <button type="submit" data-testid="layer-add-btn" className="mini-btn accent">{tr("+ Add")}</button>
           <button type="button" className="mini-btn" onClick={onShowAllLayers} title={tr("Turn On & Thaw All Layers")}>
             {tr("All On")}
           </button>
         </form>
+        {addError && (
+          <p id="layer-add-error" role="alert" className="prop-hint" data-testid="layer-add-error" style={{ color: 'var(--red)', margin: '4px 0' }}>
+            {addError}
+          </p>
+        )}
 
         {(doc.layers.length > 6 || layerFilter) && (
           <input type="search" className="layer-filter" value={layerFilter}
             aria-label={tr("Filter layers")} placeholder={tr("Filter layers…")}
+            title={tr("Begins with the text. * stands for any characters, ? for one character.")}
+            data-testid="layer-filter"
             onChange={(e) => setLayerFilter(e.currentTarget.value)} />
         )}
         <div className="layer-list">
-          {doc.layers.filter((layer) => layer.name.toLowerCase().includes(layerFilter.trim().toLowerCase())).map((layer) => {
+          {filterByLayerName(doc.layers, layerFilter, (layer) => layer.name).map((layer) => {
             const isCurrent = doc.currentLayer === layer.name;
             const count = countByLayer.get(layer.name.toLowerCase()) ?? 0;
             return (
@@ -246,14 +276,14 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                     {layer.name}
                   </span>
 
-                  <span className="layer-count" title={da ? 'Modelobjekter på laget · hver indsættelse tæller én gang' : 'Model objects on this layer · each insert counts once'}>{count}</span>
+                  <span className="layer-count" title={tr('Model objects on this layer · each insert counts once')}>{count}</span>
 
                   <div className="layer-toggles">
                     <button
                       type="button"
                       className={`ltog ${layer.visible ? 'on' : 'off'}`}
                       onClick={() => onUpdateLayer(layer.name, { visible: !layer.visible })}
-                      title={layer.visible ? 'Hide Layer (On)' : 'Show Layer (Off)'}
+                      title={layer.visible ? tr('Hide Layer (On)') : tr('Show Layer (Off)')}
                     >
                       ☀
                     </button>
@@ -261,7 +291,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                       type="button"
                       className={`ltog ${layer.frozen ? 'frozen' : ''}`}
                       onClick={() => onUpdateLayer(layer.name, { frozen: !layer.frozen })}
-                      title={layer.frozen ? 'Thaw Layer' : 'Freeze Layer'}
+                      title={layer.frozen ? tr('Thaw Layer') : tr('Freeze Layer')}
                     >
                       ❄
                     </button>
@@ -269,7 +299,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                       type="button"
                       className={`ltog ${layer.locked ? 'locked' : ''}`}
                       onClick={() => onUpdateLayer(layer.name, { locked: !layer.locked })}
-                      title={layer.locked ? 'Unlock Layer' : 'Lock Layer'}
+                      title={layer.locked ? tr('Unlock Layer') : tr('Lock Layer')}
                     >
                       {layer.locked ? '🔒' : '🔓'}
                     </button>
@@ -328,7 +358,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                       value={layer.plotStyleName ?? ''}
                       onChange={(e) => onUpdateLayer(layer.name, { plotStyleName: e.target.value || undefined })}
                       title={tr("Named Plot Style (.STB)")}
-                      aria-label={`Plot style for layer ${layer.name}`}
+                      aria-label={trFmt('Plot style for layer {v0}', { v0: layer.name }, uiLang)}
                     >
                       <option value="">{tr("Normal (.STB)")}</option>
                       {(doc.stbTable ?? []).map((st) => (

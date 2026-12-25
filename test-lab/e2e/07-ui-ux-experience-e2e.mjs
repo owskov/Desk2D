@@ -740,6 +740,8 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       assert(selectedAfterEsc === selectedBefore, `Escape in side-dock text input wiped canvas selection (${selectedBefore} -> ${selectedAfterEsc})`);
 
       // Non-text control focus (checkbox in LayerManager) MUST NOT block Ctrl+Z Undo!
+      // Clear the selection from the command line (Esc in the Layers panel now closes it, like its ✕ says).
+      await page.locator('[data-testid="cli-input"]').focus();
       await page.keyboard.press('Escape'); // clear selection cleanly
       const entsBeforeLine = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().entityCount);
       await submitCli(page, 'LINE');
@@ -764,8 +766,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       await page.keyboard.press('Control+f');
       await page.waitForSelector('[data-tool-panel="find"]', { timeout: 3000 });
       assert(/Find/i.test(await page.locator('[data-tool-panel="find"]').innerText()), 'Ctrl+F on canvas did not open Find & Replace panel');
-      await page.keyboard.press('Escape'); // 1st Esc moves focus from search input to panel
-      await page.keyboard.press('Escape'); // 2nd Esc closes panel
+      await page.keyboard.press('Escape'); // One Esc in the search field closes Find (it keeps what was typed)
       await page.waitForFunction(() => !document.querySelector('[data-tool-panel="find"]'), null, { timeout: 3000 });
 
       await page.mouse.click(canvasBox.x + 30, canvasBox.y + 30);
@@ -823,7 +824,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
 
         // FINGERBOX: labels, summary, preview text, the red error and the amber warning must all reach 4.5:1.
-        await submitCli(page, 'FINGERBOX');
+        await submitCliAllowPreview(page, 'FINGERBOX');
         await page.waitForSelector('.modal-card .fbox-preview svg', { timeout: 4000 });
         await page.getByLabel(/^Finger width/).fill('2');
         await page.waitForSelector('.modal-card .fbox-warning', { timeout: 3000 });
@@ -1362,7 +1363,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           buffer: Buffer.from('This is not a DWG file. '.repeat(40)),
         });
         // setInputFiles only dispatches the change event. Wait for the asynchronous reader to finish.
-        await page.locator('.cli-history .cli-log-line', { hasText: 'Error opening "broken-sample.dwg"' }).first()
+        await page.locator('.cli-history .cli-log-line', { hasText: 'Could not open "broken-sample.dwg"' }).first()
           .waitFor({ state: 'attached', timeout: 15000 });
         await openFeedback(page);
         await page.getByTestId('feedback-opt-failed-open').waitFor({ timeout: 8000 });
@@ -1747,6 +1748,8 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await open();
         await page.getByTestId('feedback-description').fill('Mocked send while asking.');
         await page.getByRole('button', { name: /^Send (Bug Report|Feature Request)$/ }).click();
+        // No email typed: "Add your email?" comes first (7.32); this case sends anonymously on purpose.
+        await page.getByTestId('feedback-email-send-anyway').click();
         await page.keyboard.press('Escape');
         await backdropClick();
         await page.locator('.modal-card .modal-header button[aria-label="Close"]').click();
@@ -1781,6 +1784,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await page.keyboard.press('Escape');
         await confirm.waitFor({ state: 'detached', timeout: 2000 });
         await layer.getByRole('button', { name: /^Send (Bug Report|Feature Request)$/ }).click();
+        await layer.getByTestId('feedback-email-send-anyway').click();
         await page.keyboard.press('Escape');
         assert((await confirm.count()) === 0 && (await layer.count()) === 1, 'While sending, Esc must neither ask nor close the in-tool layer');
         await layer.getByTestId('feedback-success').waitFor({ timeout: 5000 });
@@ -2131,7 +2135,11 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         const polarWas = await polar.evaluate((el) => el.classList.contains('on'));
         await polar.click();
         assert((await polar.evaluate((el) => el.classList.contains('on'))) !== polarWas, 'POLAR click did not toggle');
-        await polar.focus();
+        // Keyboard user: reach POLAR with the keys (after a mouse click, Enter belongs to the command line,
+        // lagpanel-fokus-01), then Enter toggles it.
+        await page.keyboard.press('Shift+Tab');
+        await page.keyboard.press('Tab');
+        assert(await polar.evaluate((el) => el === document.activeElement), 'Shift+Tab, Tab must come back to POLAR');
         await page.keyboard.press('Enter');
         assert((await polar.evaluate((el) => el.classList.contains('on'))) === polarWas, 'POLAR Enter did not toggle back');
         const langBtn = page.getByTestId('lang-toggle-btn');
@@ -2382,11 +2390,51 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           });
           await page.reload({ waitUntil: 'load' });
           await waitForDesk2dReady(page, { requireTestHooks: true });
+          const panel = page.locator('[data-testid="academy-panel"]');
+          // Wait until the app has finished starting before the Esc below. With no key or click in its first 350 ms
+          // the app opens Quick setup over the panel, and an Esc then closes Quick setup (the top dialog), not the
+          // panel. A fast PC sent the Esc inside those 350 ms; a busy one did not, and ACADEMY (a toggle) then turned
+          // the mode OFF. On this new profile Quick setup always opens: it is the sign that start-up is over. Close it
+          // with Skip, not Esc: in the first frame after it appears its own Esc listener is not attached yet, and an
+          // Esc would also reach the panel. If Quick setup does not open, carry on.
+          const quickSetup = page.locator('#quick-setup');
+          if (await quickSetup.waitFor({ state: 'visible', timeout: 15000 }).then(() => true, () => false)) {
+            await quickSetup.getByRole('button', { name: 'Skip', exact: true }).click();
+            await quickSetup.waitFor({ state: 'detached', timeout: 5000 });
+          }
+          await panel.waitFor({ state: 'visible', timeout: 15000 });
+          // "Pop out by itself" (the standard view) starts folded after a reload and opens by itself only when Academy
+          // is turned on or a command has a film (F-061). Open it from its strip, as a user would; the strip click does
+          // not take the keyboard focus, so the Esc below still comes from outside the panel.
+          if (await page.getByTestId('academy-expand').count()) await page.getByTestId('academy-expand').click();
+          if (!(await page.getByTestId('academy-collapse').waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false))) {
+            failures.push(`${theme}: the panel did not open from its strip, so the Esc below cannot be judged`);
+            continue;
+          }
           await page.keyboard.press('Escape');
+          // The Esc, with nothing to cancel, must take the open panel out of the way. Either it closes the panel and
+          // turns Academy Mode off (User Test R2-S2: ✕, Esc and View → Academy share one state), or it folds the panel
+          // to its strip and keeps the mode on (F-061 User Test R1-2). An Esc that leaves the open panel as it was fails.
+          const strayEsc = await page
+            .waitForFunction(() => {
+              const mode = localStorage.getItem('desk2d_academy_mode_v1');
+              if (!document.querySelector('[data-testid="academy-panel"]')) return mode === '0' && 'closed';
+              return mode === '1' && Boolean(document.querySelector('[data-testid="academy-expand"]')) && 'folded';
+            }, null, { timeout: 5000 })
+            .then((handle) => handle.jsonValue(), () => null);
+          if (!strayEsc) {
+            const seen = await page.evaluate(() => ({
+              panel: document.querySelectorAll('[data-testid="academy-panel"]').length,
+              folded: Boolean(document.querySelector('[data-testid="academy-expand"]')),
+              mode: localStorage.getItem('desk2d_academy_mode_v1'),
+            }));
+            failures.push(`${theme}: Esc with nothing to cancel neither closed the panel (mode off) nor folded it (mode on): ${JSON.stringify(seen)}`);
+            // Reopening below would only time out; the failure above is the finding.
+            continue;
+          }
           if (theme === 'light') {
             await page.locator('.cad-topbar-right .qat-btn', { hasText: /Light|Dark/ }).first().click();
           }
-          const panel = page.locator('[data-testid="academy-panel"]');
           const runAudit = (label, probes) => page.evaluate(({ label, probes }) => {
             const parse = (str) => {
               const m = /rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i.exec(str || '');
@@ -2440,18 +2488,37 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
             return out;
           }, { label, probes });
 
-          // The Esc above, with nothing to cancel, closed the panel and turned Academy Mode off (User Test R2-S2:
-          // ✕, Esc and View → Academy share one state). Typing ACADEMY turns it on again.
-          if ((await panel.count()) !== 0) failures.push(`${theme}: Esc with nothing to cancel did not close the panel`);
-          if ((await page.evaluate(() => localStorage.getItem('desk2d_academy_mode_v1'))) !== '0') failures.push(`${theme}: closing did not turn Academy Mode off`);
-          await submitCli(page, 'ACADEMY');
-          await panel.waitFor({ state: 'visible', timeout: 5000 });
-          // A command without a guide of its own: the docked panel shows its neutral note.
+          // F-061 User Test R1-2: the Esc above, with nothing to cancel, must fold the panel to its strip and keep
+          // Academy Mode on; only ✕, or Esc inside the panel, closes it (R2-S2). Click the strip to open it again.
+          if (strayEsc !== 'folded') failures.push(`${theme}: Esc with nothing to cancel ${strayEsc} the panel instead of folding it`);
+          if (strayEsc === 'closed') await submitCli(page, 'ACADEMY');
+          else await page.getByTestId('academy-expand').click();
+          await page.getByTestId('academy-view-manual').waitFor({ state: 'visible', timeout: 5000 });
+          // A command without a guide of its own: in the view "Manually" the open panel stays open with its neutral
+          // note and its fold button (the standard view folds it to the strip, F-061).
+          await page.getByTestId('academy-view-manual').click();
           await submitCli(page, 'ID');
           await panel.waitFor({ state: 'visible', timeout: 5000 });
           await page.getByTestId('academy-empty').waitFor({ state: 'visible', timeout: 5000 });
-          failures.push(...(await runAudit(`${theme} empty`, ['.academy-empty', '.academy-kicker', '.academy-cmd-chip', '.academy-icon-btn'])));
+          failures.push(...(await runAudit(`${theme} empty`, ['.academy-empty', '.academy-kicker', '.academy-cmd-chip', '.academy-view-label', '.academy-view-btn.is-on', '.academy-view-btn:not(.is-on)', '.academy-width-btn'])));
           await page.keyboard.press('Escape');
+          await page.getByTestId('academy-view-dynamic').click();
+          // F-061: the width grip is a labelled separator with its value and a visible focus ring.
+          // Keyboard users reach it with Shift+Tab from the fold button.
+          await page.getByTestId('academy-collapse').focus();
+          await page.keyboard.press('Shift+Tab');
+          const grip = await page.getByTestId('academy-resize').evaluate((el) => {
+            const st = getComputedStyle(el);
+            return {
+              role: el.getAttribute('role'), name: el.getAttribute('aria-label') || '', now: Number(el.getAttribute('aria-valuenow')),
+              min: Number(el.getAttribute('aria-valuemin')), max: Number(el.getAttribute('aria-valuemax')),
+              ring: st.outlineStyle !== 'none' && parseFloat(st.outlineWidth) >= 1, focused: document.activeElement === el,
+            };
+          });
+          if (grip.role !== 'separator' || !grip.name.trim()) failures.push(`${theme}: width grip is not a labelled separator`);
+          if (!(grip.min === 200 && grip.max >= grip.min && grip.now >= grip.min && grip.now <= grip.max)) failures.push(`${theme}: width grip values ${JSON.stringify(grip)}`);
+          if (!grip.focused || !grip.ring) failures.push(`${theme}: width grip has no visible keyboard focus ring`);
+          await page.locator('[data-testid="cli-input"]').focus();
 
           await submitCli(page, 'LINE');
           await page.getByTestId('academy-play').waitFor({ state: 'visible', timeout: 5000 });
@@ -2470,8 +2537,9 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           if (ring.id !== 'academy-close') failures.push(`${theme}: Tab from fold did not reach close (${ring.id})`);
           if (!ring.outline && !ring.shadow) failures.push(`${theme}: no visible keyboard focus ring on the close button`);
           await page.keyboard.press('Escape');
-          await page.waitForTimeout(100);
-          if ((await panel.count()) !== 0) failures.push(`${theme}: Esc in the panel did not close it`);
+          // Wait for the close instead of a fixed 100 ms, which a busy PC can overrun; it still fails if Esc does not close.
+          const escInPanelClosed = await panel.waitFor({ state: 'detached', timeout: 5000 }).then(() => true, () => false);
+          if (!escInPanelClosed) failures.push(`${theme}: Esc in the panel did not close it`);
           const after = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
           if (after !== 'cli-input') failures.push(`${theme}: focus after Esc is ${after}, expected the command line`);
           const s = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
@@ -2479,6 +2547,13 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
 
           // Folded tab: one labelled button with aria-expanded=false. Esc closed the panel and turned the mode off.
           await page.keyboard.press('Escape');
+          const modeOffAgain = await page
+            .waitForFunction(() => localStorage.getItem('desk2d_academy_mode_v1') === '0', null, { timeout: 5000 })
+            .then(() => true, () => false);
+          if (!modeOffAgain) {
+            failures.push(`${theme}: Esc in the panel did not turn Academy Mode off`);
+            continue;
+          }
           await submitCli(page, 'ACADEMY');
           await panel.waitFor({ state: 'visible', timeout: 5000 });
           await page.getByTestId('academy-collapse').click();
@@ -2617,6 +2692,103 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       return `widest option / room (px): ${notes.join(', ')}`;
     });
 
+    // 7.32 F1 Help shows each function's button and where it sits the moment it opens (no search needed).
+    await runner.test('7.32 F1 Help opens on the functions with button & place (da, dark+light, 1280 & 1920): keyboard never starts a tool, live answer, contrast, Escape', async () => {
+      const notes = [];
+      for (const viewport of [{ width: 1280, height: 720 }, { width: 1920, height: 1080 }]) {
+        const { context, page, guards } = await openUiPage(browser, srv.baseUrl, viewport);
+        try {
+          await submitCli(page, 'LANGUAGE da');
+          await page.waitForFunction(() => (document.querySelector('[data-testid="lang-toggle-btn"]')?.textContent || '').trim().startsWith('DA'), null, { timeout: 5000 });
+          for (const theme of ['dark', 'light']) {
+            const isLight = await page.evaluate(() => document.querySelector('.cad-app')?.getAttribute('data-theme') === 'light');
+            if ((theme === 'light') !== isLight) {
+              await page.locator('.cad-topbar-right .qat-btn', { hasText: /Lys|Mørk|Light|Dark/ }).first().click();
+              await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+            }
+            const tag = `${viewport.width}/${theme}`;
+            const t0 = Date.now();
+            await page.keyboard.press('F1');
+            await page.waitForSelector('.modal-help .help-fn-row', { timeout: 5000 });
+            const openMs = Date.now() - t0;
+            const first = await page.evaluate(() => {
+              const card = document.querySelector('.modal-card');
+              const r = card.getBoundingClientRect();
+              const tab = document.querySelector('.help-tabs [role="tab"][aria-selected="true"]');
+              const row = document.querySelector('.help-fn-row');
+              // What a sighted user sees: without the hidden commas meant for screen readers.
+              const seen = (el) => {
+                if (!el) return '';
+                const c = el.cloneNode(true);
+                c.querySelectorAll('.help-sr-only').forEach((n) => n.remove());
+                return c.textContent;
+              };
+              return {
+                tab: tab?.textContent ?? '',
+                section: document.querySelector('.help-fn-section-title')?.textContent ?? '',
+                rowPath: seen(row?.querySelector('.help-fn-path')),
+                rowFace: Boolean(row?.querySelector('.help-face')),
+                rowName: row?.getAttribute('aria-label') ?? '',
+                cardWhere: seen(document.querySelector('[data-testid="help-card"] .help-card-where')),
+                map: Boolean(document.querySelector('[data-testid="help-card"] [data-testid="help-map"] .help-map-btn.on')),
+                fits: r.top >= -1 && r.left >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1,
+                hOverflow: document.documentElement.scrollWidth > innerWidth,
+              };
+            });
+            assert(/^Knapper & funktioner/.test(first.tab), `${tag}: F1 must open on »Knapper & funktioner«, got ${first.tab}`);
+            assert(first.section === 'Start › Tegn', `${tag}: first section should be »Start › Tegn«, got ${first.section}`);
+            assert(first.rowFace && /Start › Tegn › Linje/.test(first.rowPath), `${tag}: the first row must show the button and its place: ${JSON.stringify(first)}`);
+            assert(/^Linje\. .+\. Hvor: Start, Tegn, Linje$/.test(first.rowName), `${tag}: a row's accessible name must read »name. text. Hvor: Start, Tegn, Linje«: ${first.rowName}`);
+            assert(/Hvor:\s*Start › Tegn › Linje/.test(first.cardWhere) && first.map, `${tag}: the card must show where the button sits and mark it on the map: ${JSON.stringify(first)}`);
+            assert(first.fits && !first.hOverflow, `${tag}: Help must fit the window: ${JSON.stringify(first)}`);
+
+            const contrast = await auditModalContrast(page, `help-${tag}`, [
+              { name: 'help_fn_name', sel: '.modal-help .help-fn-name', min: 4.5 },
+              { name: 'help_fn_desc', sel: '.modal-help .help-fn-desc', min: 4.5 },
+              { name: 'help_fn_path', sel: '.modal-help .help-fn-path', min: 4.5 },
+              { name: 'help_card_where', sel: '.modal-help .help-card-where', min: 4.5 },
+              { name: 'help_card_show', sel: '.modal-help .help-card-show', min: 4.5 },
+              { name: 'help_section_title', sel: '.modal-help .help-fn-section-title', min: 4.5 },
+            ]);
+            assert(contrast.failures.length === 0, `${tag}: Help contrast: ${contrast.failures.join('; ')}`);
+
+            // Keyboard: type, ↓ to the best answer, Enter only shows where it is — nothing starts.
+            const search = page.locator('.modal-help .help-search');
+            await search.focus();
+            await search.fill('runde hjørner');
+            await page.waitForFunction(() => /Bedste svar: Afrunding\. Start › Redigér › Afrunding/.test(document.querySelector('[data-testid="help-live"]')?.textContent || ''), null, { timeout: 3000 });
+            await page.keyboard.press('Enter');
+            // Focus moves on the next frame; wait for it instead of reading it at once.
+            await page.waitForFunction(() => document.activeElement?.classList.contains('help-fn-row'), null, { timeout: 2000 }).catch(() => {});
+            const afterEnter = await page.evaluate(() => ({
+              focus: document.activeElement?.getAttribute('data-cmd') || document.activeElement?.className || '',
+              cmd: window.__DESK2D_TEST__.getStateSummary().activeCommand?.name ?? null,
+              modal: window.__DESK2D_TEST__.getStateSummary().openModal,
+            }));
+            assert(afterEnter.cmd === null && afterEnter.modal === 'help', `${tag}: Enter in the search must not start a tool: ${JSON.stringify(afterEnter)}`);
+            assert(afterEnter.focus === 'FILLET', `${tag}: Enter in the search should move to the best answer: ${JSON.stringify(afterEnter)}`);
+            await page.keyboard.press('Enter');
+            await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'help-show-on-ribbon', null, { timeout: 2000 }).catch(() => {});
+            const onShow = await page.evaluate(() => ({
+              testid: document.activeElement?.getAttribute('data-testid') ?? '',
+              cmd: window.__DESK2D_TEST__.getStateSummary().activeCommand?.name ?? null,
+            }));
+            assert(onShow.testid === 'help-show-on-ribbon' && onShow.cmd === null, `${tag}: Enter on the answer must focus »Vis på båndet« without starting it: ${JSON.stringify(onShow)}`);
+            await page.keyboard.press('Escape');
+            await page.waitForFunction(() => !document.querySelector('.modal-help'), null, { timeout: 3000 });
+            const afterEsc = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name ?? null);
+            assert(afterEsc === null, `${tag}: closing Help must not leave a tool running (${afterEsc})`);
+            notes.push(`${tag}: F1 ${openMs} ms, ${contrast.elementsChecked} contrast checks`);
+          }
+          assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
+            `Unexpected browser errors: ${[...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors].join(' | ')}`);
+        } finally {
+          await context.close();
+        }
+      }
+      return notes.join('; ');
+    });
+
     // 7.33 Insert -> Find Blocks (FINDBLOCKS, Preview): the Ribbon button has an accessible name, the name step's
     // prompt and option chips fit and pass AA contrast in both themes at 1280 and 1920 px, the 0-found message is
     // readable, and Escape leaves every step without touching the drawing.
@@ -2627,6 +2799,10 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await page.getByTestId('settings-preview-features-toggle').check();
         await page.locator('.modal-footer .btn-primary').click();
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        // A blank drawing: the start drawing is a 9 m floor plan drawn in millimetres, where the 70 × 40 window
+        // below is smaller than the pick aperture at the opening view, so ZOOM W refuses it and the pick hits a wall.
+        await page.locator('[data-testid="ribbon-new"]').click();
+        await page.waitForFunction(() => (window.__DESK2D_TEST__.getStateSummary().entityCount ?? -1) === 0, null, { timeout: 8000 });
         const raf = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
         const summary = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
         const entities = async () => JSON.stringify(JSON.parse(await page.evaluate(() => window.__DESK2D_TEST__.serializeActiveProject())).document.entities);
@@ -2722,6 +2898,271 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       } finally {
         await context.close();
       }
+    });
+
+    // 7.34 Send without an email first asks "Add your email?" (FeedbackDialog only): alertdialog over the inert form like
+    // "Discard your feedback?", "Add email" focused, Tab stays inside, Esc/backdrop go back with nothing lost, "Add email"
+    // puts the cursor in the field, "Send without email" sends anonymously, an invalid email is sent and rejected as
+    // before. Fits 1280x720 & 900x700, AA contrast Dark/Light, EN/DA, and the in-tool layer. Nothing leaves the machine.
+    await runner.test('7.34 Feedback without email asks "Add your email?": alertdialog, focus, Tab trap, Esc & backdrop keep the text, Add email focuses the field, Send without email, invalid email as before, fit 1280x720 & 900x700, AA contrast, EN/DA, in-tool', async () => {
+      const notes = [];
+      const TEXT = {
+        en: { title: 'Add your email?', add: 'Add email', send: 'Send without email', text: /^Include your email so we can contact you/, invalid: 'Check the email address, or leave the field empty.', sent: /^Your bug report \(\d+ items packaged\) has been sent\.$/ },
+        da: { title: 'Vil du tilføje din e-mail?', add: 'Tilføj e-mail', send: 'Send uden e-mail', text: /^Husk din e-mail, så vi kan kontakte dig/, invalid: 'Tjek e-mailadressen, eller lad feltet stå tomt.', sent: /^Din fejlrapport \(\d+ elementer pakket\) er sendt\.$/ },
+      };
+      for (const lang of ['en', 'da']) {
+        const { context, page, guards } = await openUiPage(browser, srv.baseUrl, { width: 1280, height: 720 });
+        const sent = [];
+        try {
+          if (lang === 'da') {
+            await page.evaluate(() => localStorage.setItem('desk2d_ui_language_v1', 'da'));
+            await page.reload({ waitUntil: 'load' });
+            await waitForDesk2dReady(page, { requireTestHooks: true });
+          }
+          // Local receiver only: the real server's answers (200, or 400 for an invalid contact email).
+          await page.route('**/api/feedback**', async (route) => {
+            const body = route.request().postDataBuffer()?.toString('utf8') ?? '';
+            sent.push(body);
+            const email = /name="contactEmail"\r\n\r\n([^\r]*)/.exec(body)?.[1];
+            if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+              return route.fulfill({ status: 400, contentType: 'application/json', body: '{"ok":false,"error":"Contact email does not look valid."}' });
+            }
+            await new Promise((r) => setTimeout(r, 300));
+            return route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true,"id":"TEST-0032","delivered":["test"]}' });
+          });
+          const t = TEXT[lang];
+          const question = page.getByTestId('feedback-email-question');
+          const sendBtn = page.getByTestId('feedback-submit');
+          const desc = page.getByTestId('feedback-description');
+          const emailField = page.locator('.modal-card input[inputmode="email"]');
+          const closed = () => page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+          const active = () => page.evaluate(() => document.activeElement?.getAttribute('data-testid') || document.activeElement?.tagName);
+          const insideQuestion = () => page.evaluate(() => Boolean(document.querySelector('[data-testid="feedback-email-question"]')?.contains(document.activeElement)));
+          // Focus moves one animation frame after a question closes: wait for it instead of reading it at once.
+          const waitFocus = (fn, arg, msg) => page.waitForFunction(fn, arg, { timeout: 2000 })
+            .catch(async () => { throw new Error(`${msg}, got ${await active()}`); });
+          const testIdFocused = (id) => document.activeElement?.getAttribute('data-testid') === id;
+          const bannerInView = () => page.evaluate(() => {
+            const b = document.querySelector('[data-testid="feedback-error"]');
+            const r = b?.getBoundingClientRect();
+            const top = r ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;
+            return Boolean(r && r.height > 0 && r.top >= 0 && r.bottom <= innerHeight && top && b.contains(top));
+          });
+          const open = async (text) => {
+            await page.getByTestId('ribbon-feedback').click();
+            await desc.waitFor({ timeout: 3000 });
+            await desc.fill(text);
+          };
+          const ask = async () => {
+            await sendBtn.click();
+            await question.waitFor({ timeout: 2000 });
+          };
+          const discard = async () => {
+            await page.keyboard.press('Escape');
+            await page.getByTestId('feedback-discard-confirm').waitFor({ timeout: 2000 });
+            await page.getByTestId('feedback-discard-yes').click();
+            await closed();
+          };
+
+          const sizes = lang === 'en' ? [[1280, 720], [900, 700]] : [[1280, 720]];
+          const themes = lang === 'en' ? ['dark', 'light'] : ['dark'];
+          for (const [width, height] of sizes) {
+            await page.setViewportSize({ width, height });
+            for (const theme of themes) {
+              const label = `${lang} ${width}x${height} ${theme}`;
+              const typed = `Synthetic report ${label}: hatch preview flickers.`;
+              await open(typed);
+              await ask();
+              const st = await page.evaluate(() => {
+                const c = document.querySelector('[data-testid="feedback-email-question"]');
+                const card = document.querySelector('.modal-card');
+                const r = c.getBoundingClientRect();
+                const btns = [...c.querySelectorAll('button')].map((b) => {
+                  const br = b.getBoundingClientRect();
+                  return { text: b.textContent, inside: br.left >= r.left - 1 && br.right <= r.right + 1 && br.top >= r.top - 1 && br.bottom <= r.bottom + 1, h: br.height, clipped: b.scrollWidth > b.clientWidth + 1 };
+                });
+                const top = document.elementFromPoint(r.left + r.width / 2, r.top + 8);
+                return {
+                  role: c.getAttribute('role'),
+                  modal: c.getAttribute('aria-modal'),
+                  title: document.getElementById(c.getAttribute('aria-labelledby') || '')?.textContent,
+                  text: document.getElementById(c.getAttribute('aria-describedby') || '')?.textContent,
+                  focus: document.activeElement?.getAttribute('data-testid'),
+                  formInert: Boolean(card.querySelector('form')?.inert) && Boolean(card.querySelector('.modal-header')?.inert),
+                  fits: r.top >= -1 && r.left >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1 && r.width > 200,
+                  onTop: Boolean(top && c.contains(top)),
+                  btns,
+                };
+              });
+              assert(st.role === 'alertdialog' && st.modal === 'true', `${label}: question ARIA ${JSON.stringify(st)}`);
+              assert(st.title === t.title && t.text.test(st.text || ''), `${label}: question text "${st.title}" / "${st.text}"`);
+              assert(st.focus === 'feedback-email-add', `${label}: "${t.add}" must be focused, got ${st.focus}`);
+              assert(st.formInert, `${label}: the form and header behind the question must be inert`);
+              assert(st.fits && st.onTop, `${label}: question must sit on top and fit the window ${JSON.stringify(st)}`);
+              assert(st.btns.length === 2 && st.btns.every((b) => b.inside && !b.clipped && b.h >= 24), `${label}: buttons clipped ${JSON.stringify(st.btns)}`);
+              assert(st.btns.map((b) => b.text).join('|') === `${t.send}|${t.add}`, `${label}: button labels ${JSON.stringify(st.btns.map((b) => b.text))}`);
+              const contrast = await auditModalContrast(page, theme, [
+                { name: 'email_q_title', sel: '[data-testid="feedback-email-question"] h4', min: 4.5 },
+                { name: 'email_q_text', sel: '[data-testid="feedback-email-question"] p', min: 4.5 },
+                { name: 'email_q_add', sel: '[data-testid="feedback-email-add"]', min: 4.5 },
+                { name: 'email_q_send', sel: '[data-testid="feedback-email-send-anyway"]', min: 4.5 },
+              ]);
+              assert(contrast.failures.length === 0, `${label}: contrast ${contrast.failures.join('; ')}`);
+              // Tab / Shift+Tab never leave the question; a click on its text keeps focus on its buttons.
+              for (const key of ['Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
+                await page.keyboard.press(key);
+                assert(await insideQuestion(), `${label}: ${key} left the "${t.title}" question`);
+              }
+              await page.locator('#feedback-email-question-desc').click();
+              for (const key of ['Shift+Tab', 'Shift+Tab', 'Tab']) {
+                await page.keyboard.press(key);
+                assert(await insideQuestion(), `${label}: ${key} after clicking the question text left the question`);
+              }
+              // Esc goes back to the form: still open, text intact, focus back on Send, nothing sent.
+              await page.keyboard.press('Escape');
+              await question.waitFor({ state: 'detached', timeout: 2000 });
+              await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'feedback-submit', null, { timeout: 2000 })
+                .catch(async () => { throw new Error(`${label}: Esc must return focus to Send, got ${await active()}`); });
+              assert((await page.locator('.modal-card').count()) === 1 && (await desc.inputValue()) === typed, `${label}: Esc lost the dialog or the text`);
+              assert(sent.length === 0, `${label}: Esc on the question must send nothing`);
+              await discard();
+              if (lang === 'en') await page.getByTitle('Toggle Dark/Light Canvas Theme').click();
+              notes.push(label);
+            }
+          }
+          await page.setViewportSize({ width: 1280, height: 720 });
+
+          // Backdrop click on the question = back to the form (like Esc); the dialog stays open.
+          await open('Backdrop keeps my text.');
+          await ask();
+          await page.mouse.click(8, 360);
+          await question.waitFor({ state: 'detached', timeout: 2000 });
+          assert((await page.locator('.modal-card').count()) === 1 && (await desc.inputValue()) === 'Backdrop keeps my text.', 'Backdrop click on the question closed the dialog or lost the text');
+          await waitFocus(testIdFocused, 'feedback-submit', 'Backdrop click on the question must return focus to Send (never behind the dialog)');
+
+          // Closing a question moves focus to its target at once, never via <body> or the card (User Test R3 and R4):
+          // click "Add email", press Esc, and read focus right after React has rendered, before the next animation frame.
+          for (const how of ['add', 'esc']) {
+            await ask();
+            const at = await page.evaluate(async (h) => {
+              if (h === 'add') document.querySelector('[data-testid="feedback-email-add"]').click();
+              else document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+              await new Promise((r) => setTimeout(r, 0));
+              const a = document.activeElement;
+              return a?.matches?.('input[inputmode="email"]') ? 'email' : a?.getAttribute?.('data-testid') || a?.tagName || 'none';
+            }, how);
+            const want = how === 'add' ? 'email' : 'feedback-submit';
+            assert(at === want, `${how}: right after the question closed focus was on ${at}, not ${want}`);
+            await question.waitFor({ state: 'detached', timeout: 2000 });
+            await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+          }
+          await emailField.fill('');
+          // "Add email" closes the question and puts the cursor in the email field; then Send goes straight through.
+          await ask();
+          await page.getByTestId('feedback-email-add').click();
+          await question.waitFor({ state: 'detached', timeout: 2000 });
+          await page.waitForFunction(() => document.activeElement?.matches?.('input[inputmode="email"]'), null, { timeout: 2000 })
+            .catch(async () => { throw new Error(`"${t.add}" must focus the email field, got ${await active()}`); });
+          assert((await desc.inputValue()) === 'Backdrop keeps my text.', `"${t.add}" lost the text`);
+          await page.keyboard.type('reply@example.com');
+          await sendBtn.click();
+          await page.getByTestId('feedback-success').waitFor({ timeout: 5000 });
+          assert(sent.length === 1 && /name="contactEmail"\r\n\r\nreply@example\.com/.test(sent[0]), 'Report with the added email must carry it');
+          await page.keyboard.press('Escape');
+          await closed();
+
+          // An invalid email is not "empty": no question, it is sent and the server's answer is shown as before, now in
+          // view above the buttons with the cursor in the email field (User Test R1 #1, #2); Tab stays in the dialog.
+          for (const [w, h] of [[1280, 720], [900, 700]]) {
+            await page.setViewportSize({ width: w, height: h });
+            const before = sent.length;
+            await open(`Invalid email is handled as before ${w}.`);
+            await emailField.fill('not-an-email');
+            await sendBtn.click();
+            await page.getByTestId('feedback-error').waitFor({ timeout: 4000 });
+            assert((await question.count()) === 0, 'An invalid email must not trigger the "no email" question');
+            const shown = await page.getByTestId('feedback-error').innerText();
+            assert(shown === t.invalid, `Rejected email message must be in the app language: "${shown}"`);
+            assert(sent.length === before + 1, `Invalid email: expected one more request, got ${sent.length - before}`);
+            assert(await bannerInView(), `${w}x${h}: the rejected email message must be visible without scrolling`);
+            await waitFocus(() => document.activeElement?.matches?.('input[inputmode="email"]'), null, `${w}x${h}: after the rejected email the cursor must be in the email field`);
+            assert((await emailField.getAttribute('aria-invalid')) === 'true', 'The rejected email field must be marked invalid');
+            for (let i = 0; i < 6; i++) {
+              await page.keyboard.press('Tab');
+              assert(await page.evaluate(() => Boolean(document.querySelector('.modal-card')?.contains(document.activeElement))), `${w}x${h}: Tab after a failed send left the dialog`);
+            }
+            await discard();
+            // Empty description: the hint is visible and the cursor goes to the description box; nothing is sent.
+            await page.getByTestId('ribbon-feedback').click();
+            await desc.waitFor({ timeout: 3000 });
+            await page.keyboard.press('Tab');
+            await sendBtn.click();
+            await page.getByTestId('feedback-error').waitFor({ timeout: 2000 });
+            assert(await bannerInView(), `${w}x${h}: the empty-description hint must be visible without scrolling`);
+            await waitFocus(testIdFocused, 'feedback-description', `${w}x${h}: empty description must put the cursor in the description box`);
+            assert((await question.count()) === 0 && sent.length === before + 1, 'Empty description must neither ask nor send');
+            await page.keyboard.press('Escape');
+            await closed();
+          }
+          await page.setViewportSize({ width: 1280, height: 720 });
+
+          // "Send without email" sends anonymously as before; focus ends on the success screen's Back button.
+          await open('Anonymous report on purpose.');
+          await ask();
+          await page.getByTestId('feedback-email-send-anyway').click();
+          await page.getByTestId('feedback-success').waitFor({ timeout: 5000 });
+          await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'feedback-success-back', null, { timeout: 2000 })
+            .catch(async () => { throw new Error(`After "${t.send}" focus must end on Back, got ${await active()}`); });
+          const summary = await page.getByTestId('feedback-success-summary').innerText();
+          assert(t.sent.test(summary), `${lang}: thank-you line "${summary}" (User Test R1 #4)`);
+          assert(sent.length === 4 && !/name="contactEmail"/.test(sent[3]) && /Anonymous report on purpose\./.test(sent[3]), `"${t.send}" must send once, without contactEmail`);
+          await page.keyboard.press('Escape');
+          await closed();
+
+          // In-tool layer (Nesting Studio): Esc on the question goes back to the form, not to the tool.
+          if (lang === 'en') {
+            await submitCli(page, 'NEST');
+            await page.getByTestId('nest-apply-btn').waitFor({ timeout: 4000 });
+            await page.getByTestId('ctx-feedback-btn').click();
+            const layer = page.getByTestId('ctx-feedback-overlay');
+            await layer.getByTestId('feedback-description').fill('In-tool report without email.');
+            await layer.getByTestId('feedback-submit').click();
+            await layer.getByTestId('feedback-email-question').waitFor({ timeout: 2000 });
+            await waitFocus(testIdFocused, 'feedback-email-add', 'In-tool: "Add email" must be focused');
+            for (const key of ['Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
+              await page.keyboard.press(key);
+              assert(await insideQuestion(), `In-tool: ${key} left the question`);
+            }
+            await page.keyboard.press('Escape');
+            await layer.getByTestId('feedback-email-question').waitFor({ state: 'detached', timeout: 2000 });
+            assert((await layer.count()) === 1 && (await layer.getByTestId('feedback-description').inputValue()) === 'In-tool report without email.', 'In-tool: Esc on the question must keep the layer and text');
+            await waitFocus(testIdFocused, 'feedback-submit', 'In-tool: Esc must return focus to Send');
+            // "Add email" puts the cursor in the field at once: keys typed straight after the click land there (User Test R4).
+            await layer.getByTestId('feedback-submit').click();
+            await layer.getByTestId('feedback-email-add').click();
+            await page.keyboard.type('fast@example.com');
+            const inToolEmail = layer.locator('input[inputmode="email"]');
+            assert((await inToolEmail.inputValue()) === 'fast@example.com', `In-tool: "Add email" must focus the email field at once; it got "${await inToolEmail.inputValue()}"`);
+            await inToolEmail.fill('');
+            await layer.getByTestId('feedback-submit').click();
+            await layer.getByTestId('feedback-email-send-anyway').click();
+            await layer.getByTestId('feedback-success').waitFor({ timeout: 5000 });
+            assert(await page.evaluate(testIdFocused, 'feedback-success-back'), `In-tool: the thank-you must focus "Back to …" at once, got ${await active()}`);
+            assert(sent.length === 5 && !/name="contactEmail"/.test(sent[4]), 'In-tool: Send without email must send once without contactEmail');
+            await page.keyboard.press('Enter');
+            await layer.waitFor({ state: 'detached', timeout: 3000 });
+            assert((await page.getByTestId('nest-apply-btn').count()) === 1, 'Nesting Studio must stay open');
+            await page.keyboard.press('Escape');
+            await closed();
+            notes.push('in-tool');
+          }
+          await page.unroute('**/api/feedback**');
+          assert(guards.telemetry.pageErrors.length === 0, `${lang}: page errors ${guards.telemetry.pageErrors.join(' | ')}`);
+        } finally {
+          await context.close();
+        }
+      }
+      return notes.join(', ');
     });
   } finally {
     await browser.close();

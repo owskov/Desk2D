@@ -186,6 +186,8 @@ export function renderAnnotatedSvgPreview(
     padding: 0,
     background: false,
     viewportBBox: padded,
+    // A picture of the screen: the PDF underlay the user sees is drawn (never in an SVG file).
+    underlays: true,
   });
 
   const coordDecimals = precisionForSpan(Math.min(viewW, viewH));

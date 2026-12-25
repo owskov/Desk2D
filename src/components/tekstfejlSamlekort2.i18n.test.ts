@@ -84,6 +84,7 @@ describe('tekstfejl-samlekort-2', () => {
       'BLOCK "Door" defined (1 entity).', 'BLOCK "Door" defined (3 entities).',
       'BATCHEXPORT: Exported 1 drawing to "plans.zip" (1200 bytes).', 'EXPORTALLPDF: Exported 2 sheets to "set.pdf" (1200 bytes).',
       'PDFIMPORT: Imported "plan.pdf" (1 page, 1 vector, 1 text).', 'PDFIMPORT: Imported "plan.pdf" (2 pages, 30 vectors, 4 texts).',
+      'PDFIMPORT: Joined 248 text pieces into 47 texts.', 'PDFIMPORT: Joined 3 text pieces into 1 text.',
       'Copied 1 object to clipboard.', 'Cut 3 objects to clipboard.', 'Pasted 1 object.', 'Pasted 2 objects into active Trace.',
       'UNDO: Reverted 1 operation.', 'UNDO: Reverted 4 operations.', 'UNDO Back: Reverted 2 operations to mark.',
       'UNDO Back: Reverted 1 operation (no mark set — reverted to start of history).',

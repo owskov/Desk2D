@@ -1,4 +1,4 @@
-import { bboxExpand, bboxUnion, emptyBBox, intersectSegments, isBBoxValid, Point2D, pt } from '@geom/index';
+import { angleBetweenPoints, arcSweepCCW, bboxExpand, bboxUnion, dist, emptyBBox, intersectSegments, isBBoxValid, normalizeAngle, Point2D, polarPoint, pt, type BBox } from '@geom/index';
 import {
   BlockAttrParamLink,
   BlockDefinition,
@@ -15,11 +15,73 @@ import {
   WipeoutEntity,
   XrefEntity,
 } from './types';
-import { computeDimensionGeometry, computeDimensionTextPos, createId, entityBBox, getEntityMetrics, makeBaseProps, resolveDimStyle, scaleEntity, transformAttributeOverrides } from './entityOps';
+import { tableNameKey } from './tableNames';
+import { estimateTextWidth, leaderTextOrigin, TEXT_ASCENT, TEXT_DESCENT } from './textMetrics';
+import { applyLayerSymbologyOverride } from './xrefLayers';
+import { computeDimensionGeometry, computeDimensionTextPos, createId, entityBBox, getEntityMetrics, makeBaseProps, resolveDimStyle, resolveInsertEntities, scaleEntity, transformAttributeOverrides } from './entityOps';
 
 // ============================================================================
 // FR-020: Intelligent Collision-Free Dimensioning (DIMAUTOSPACE)
 // ============================================================================
+
+const OBSTACLE_TYPES = new Set<CadEntity['type']>(['text', 'mtext', 'table', 'arctext', 'tolerance']);
+
+/**
+ * What a dimension text must also keep clear of besides other dimensions: every shown text, note, table, leader and
+ * GD&T frame, the texts and attributes inside blocks, and each block as a whole (a title block) — the whole block
+ * only for dimensions that do not measure something inside it, so a sheet frame drawn as one block does not
+ * block every dimension on the sheet.
+ */
+function dimensionTextObstacles(doc: CadDocument, shown: (layer: string) => boolean): {
+  texts: BBox[]; blocks: BBox[]; segments: Array<[Point2D, Point2D]>;
+} {
+  const texts: BBox[] = [];
+  const blocks: BBox[] = [];
+  const segments: Array<[Point2D, Point2D]> = [];
+  const add = (e: CadEntity) => {
+    if (e.type === 'leader') {
+      // A leader is its lines and its note, not the whole box around them (same note size as entityBBox).
+      for (const branch of [e.points, ...(e.extraLeaders ?? [])]) {
+        for (let i = 1; i < branch.length; i++) segments.push([branch[i - 1], branch[i]]);
+      }
+      const last = e.points[e.points.length - 1];
+      if (e.text && last) {
+        const th = Math.max(0.1, e.textHeight || 2.5);
+        const at = leaderTextOrigin(last, th);
+        texts.push({ minX: last.x, minY: at.y - th * TEXT_DESCENT, maxX: at.x + Math.max(th, estimateTextWidth(e.text, th)), maxY: at.y + th * TEXT_ASCENT });
+      }
+    } else if (OBSTACLE_TYPES.has(e.type)) {
+      const b = entityBBox(e, doc);
+      if (isBBoxValid(b)) texts.push(b);
+    }
+  };
+  for (const e of doc.entities) {
+    if (e.visible === false || !shown(e.layer)) continue;
+    if (e.type === 'insert') {
+      const whole = entityBBox(e, doc);
+      if (isBBoxValid(whole)) blocks.push(whole);
+      for (const c of resolveInsertEntities(e, doc)) if (c.visible !== false) add(c);
+    } else {
+      add(e);
+    }
+  }
+  return { texts, blocks, segments };
+}
+
+const insideBox = (p: Point2D, b: BBox) => p.x >= b.minX && p.x <= b.maxX && p.y >= b.minY && p.y <= b.maxY;
+
+/** Does the segment a–b touch the box (clipped against it, Liang–Barsky)? */
+function segmentTouchesBox(a: Point2D, b: Point2D, box: BBox): boolean {
+  let t0 = 0, t1 = 1;
+  const dx = b.x - a.x, dy = b.y - a.y;
+  for (const [p, q] of [[-dx, a.x - box.minX], [dx, box.maxX - a.x], [-dy, a.y - box.minY], [dy, box.maxY - a.y]]) {
+    if (Math.abs(p) < 1e-12) { if (q < 0) return false; continue; }
+    const r = q / p;
+    if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; }
+    else { if (r < t0) return false; if (r < t1) t1 = r; }
+  }
+  return true;
+}
 
 export function resolveDimensionCollisions(
   doc: CadDocument,
@@ -40,14 +102,43 @@ export function resolveDimensionCollisions(
     const fixedB = movable && !movable(b) ? 1 : 0;
     return fixedB - fixedA || computeDimensionGeometry(a, doc).value - computeDimensionGeometry(b, doc).value;
   });
-  if (dims.length < 2) return { doc, adjustedCount: 0, unresolvedCount: 0, unresolvedIds: [] };
+  if (dims.length === 0) return { doc, adjustedCount: 0, unresolvedCount: 0, unresolvedIds: [] };
+  // Texts, tables, leaders and blocks never move; a dimension text is only placed where it is clear of them too.
+  const obstacles = dimensionTextObstacles(doc, shown);
+  if (dims.length < 2 && obstacles.texts.length === 0 && obstacles.blocks.length === 0 && obstacles.segments.length === 0) {
+    return { doc, adjustedCount: 0, unresolvedCount: 0, unresolvedIds: [] };
+  }
 
   const placed: Array<{ x: number; y: number; w: number; h: number }> = [];
-  const placedLines: Array<{ geometry: ReturnType<typeof computeDimensionGeometry>; direction: Point2D }> = [];
+  const placedLines: Array<{ geometry: ReturnType<typeof computeDimensionGeometry>; direction: Point2D; dim: DimensionEntity }> = [];
   const updates = new Map<string, Point2D>();
   const unresolvedIds: string[] = [];
   let adjustedCount = 0;
   let unresolvedCount = 0;
+
+  const arcChords = (arc: NonNullable<ReturnType<typeof computeDimensionGeometry>['arc']>, steps = 12): Array<[Point2D, Point2D]> => {
+    const sweep = arcSweepCCW(arc.startAngle, arc.endAngle);
+    const segs: Array<[Point2D, Point2D]> = [];
+    let prev = polarPoint(arc.center, arc.radius, arc.startAngle);
+    for (let s = 1; s <= steps; s++) {
+      const next = polarPoint(arc.center, arc.radius, arc.startAngle + (sweep * s) / steps);
+      segs.push([prev, next]);
+      prev = next;
+    }
+    return segs;
+  };
+  const pointInSweptSector = (
+    p: Point2D,
+    arc0: NonNullable<ReturnType<typeof computeDimensionGeometry>['arc']>,
+    arc1: NonNullable<ReturnType<typeof computeDimensionGeometry>['arc']>,
+  ): boolean => {
+    const r = dist(arc1.center, p);
+    if (r <= arc0.radius + 1e-6 || r >= arc1.radius - 1e-6) return false;
+    const sweep = arcSweepCCW(arc1.startAngle, arc1.endAngle);
+    const rel = normalizeAngle(angleBetweenPoints(arc1.center, p) - arc1.startAngle);
+    return rel <= sweep + 1e-6;
+  };
+  const sameCenter = (a: Point2D, b: Point2D) => dist(a, b) < 1e-3;
 
   for (const d of dims) {
     const ds = resolveDimStyle(d, doc);
@@ -59,8 +150,9 @@ export function resolveDimensionCollisions(
     const drawnBox = (x: number, y: number) => {
       const g = computeDimensionGeometry({ ...d, textPos: pt(x, y) }, doc);
       const c = computeDimensionTextPos(g, th);
-      const tw = th * Math.max(3.5, Math.max(3, g.label.length) * 0.72);
-      const tH = th * 1.4;
+      // Shown capitals are the text height; the box keeps the same margin around them as before (×1.75).
+      const tw = th * Math.max(3.5, Math.max(3, g.label.length) * 0.9);
+      const tH = th * 1.75;
       const cs = Math.abs(Math.cos(g.textAngle)), sn = Math.abs(Math.sin(g.textAngle));
       return { x: c.x, y: c.y, w: tw * cs + tH * sn, h: tw * sn + tH * cs };
     };
@@ -68,8 +160,64 @@ export function resolveDimensionCollisions(
     let tx = d.textPos.x;
     let ty = d.textPos.y;
     let box = drawnBox(tx, ty);
+    // Obstacles this dimension can reach (all candidate positions lie within 32 steps of its text).
+    const reach = step * 33 + Math.max(box.w, box.h);
+    const near = (o: BBox) => o.maxX >= d.textPos.x - reach && o.minX <= d.textPos.x + reach && o.maxY >= d.textPos.y - reach && o.minY <= d.textPos.y + reach;
+    const fixedBoxes = [
+      ...obstacles.texts.filter(near),
+      ...obstacles.blocks.filter((o) => near(o) && !insideBox(d.p1, o) && !insideBox(d.p2, o)),
+    ];
+    const fixedSegments = obstacles.segments.filter(([a, b]) => near({ minX: Math.min(a.x, b.x), minY: Math.min(a.y, b.y), maxX: Math.max(a.x, b.x), maxY: Math.max(a.y, b.y) }));
+    const hitsFixed = (b: { x: number; y: number; w: number; h: number }) => {
+      const lb = { minX: b.x - b.w * 0.5, minY: b.y - b.h * 0.5, maxX: b.x + b.w * 0.5, maxY: b.y + b.h * 0.5 };
+      return fixedBoxes.some((o) => lb.maxX > o.minX && lb.minX < o.maxX && lb.maxY > o.minY && lb.minY < o.maxY) ||
+        fixedSegments.some(([p, q]) => segmentTouchesBox(p, q, lb));
+    };
     const collidesAt = (b: { x: number; y: number; w: number; h: number }) =>
-      placed.some((p) => Math.abs(b.x - p.x) < (b.w + p.w) * 0.5 && Math.abs(b.y - p.y) < (b.h + p.h) * 0.5);
+      hitsFixed(b) || placed.some((p) => Math.abs(b.x - p.x) < (b.w + p.w) * 0.5 && Math.abs(b.y - p.y) < (b.h + p.h) * 0.5);
+    // A moved dimension line or arc must not run through a text either (the label alone is not enough).
+    const lineHitsFixed = (g: ReturnType<typeof computeDimensionGeometry>) => {
+      if (!g.arc) return fixedBoxes.some((o) => segmentTouchesBox(g.dimLineStart, g.dimLineEnd, o));
+      const strokes = [...arcChords(g.arc), ...extensions(g)];
+      return fixedBoxes.some((o) => strokes.some(([a, b]) => segmentTouchesBox(a, b, o)));
+    };
+    const arcIntrudesOnNeighbor = (g: ReturnType<typeof computeDimensionGeometry>) => {
+      if (!g.arc || !g0.arc) return false;
+      const gArc = g.arc;
+      const gArcChords = arcChords(gArc);
+      const gStrokes = [...gArcChords, ...extensions(g)];
+      for (let pi = 0; pi < placedLines.length; pi++) {
+        const pl = placedLines[pi];
+        const concentric = Boolean(pl.geometry.arc && sameCenter(pl.geometry.arc.center, gArc.center));
+        const pb = placed[pi];
+        const pBox: BBox = { minX: pb.x - pb.w * 0.5, minY: pb.y - pb.h * 0.5, maxX: pb.x + pb.w * 0.5, maxY: pb.y + pb.h * 0.5 };
+        if (concentric) {
+          // Concentric angular/arc dimensions share radial extension lines from their common vertex; only reject
+          // if the moved arc itself slices through the inner dimension's label box.
+          if (gArcChords.some(([a, b]) => segmentTouchesBox(a, b, pBox))) return true;
+          continue;
+        }
+        if (gStrokes.some(([a, b]) => segmentTouchesBox(a, b, pBox))) return true;
+        if (pointInSweptSector({ x: pb.x, y: pb.y }, g0.arc, gArc)) return true;
+        const pStrokes: Array<[Point2D, Point2D]> = [
+          ...(pl.geometry.arc ? arcChords(pl.geometry.arc) : [[pl.geometry.dimLineStart, pl.geometry.dimLineEnd] as [Point2D, Point2D]]),
+          ...extensions(pl.geometry),
+        ];
+        for (const [a1, b1] of gStrokes) {
+          for (const [a2, b2] of pStrokes) {
+            const hit = intersectSegments(a1, b1, a2, b2);
+            if (hit && hit.t1 > 1e-6 && hit.t1 < 1 - 1e-6 && hit.t2 > 1e-6 && hit.t2 < 1 - 1e-6) return true;
+          }
+        }
+      }
+      // Do not expand an angular/arc dimension across another (non-concentric) dimension's anchor points either.
+      for (const other of dims) {
+        if (other.id === d.id) continue;
+        if (other.dimType === d.dimType && sameCenter(other.p1, gArc.center)) continue;
+        if (pointInSweptSector(other.p1, g0.arc, gArc) || pointInSweptSector(other.p2, g0.arc, gArc)) return true;
+      }
+      return false;
+    };
 
     // Move direction: away from the measured object — the normal of the dimension line (linear/aligned) or
     // radially (angular/arc). The text point also decides what is measured (auto horizontal/vertical, the
@@ -120,7 +268,7 @@ export function resolveDimensionCollisions(
       const g = computeDimensionGeometry({ ...d, textPos: pt(cx, cy) }, doc);
       if (g.label !== g0.label || Math.abs(g.value - g0.value) > 1e-9 * Math.max(1, Math.abs(g0.value))) continue;
       const b = drawnBox(cx, cy);
-      if (collidesAt(b) || crosses(g)) continue;
+      if (collidesAt(b) || crosses(g) || lineHitsFixed(g) || arcIntrudesOnNeighbor(g)) continue;
       tx = cx;
       ty = cy;
       box = b;
@@ -134,7 +282,7 @@ export function resolveDimensionCollisions(
     }
 
     placed.push(box);
-    placedLines.push({ geometry, direction: dir });
+    placedLines.push({ geometry, direction: dir, dim: d });
     if (moved) {
       adjustedCount++;
       updates.set(d.id, pt(tx, ty));
@@ -146,7 +294,13 @@ export function resolveDimensionCollisions(
     const nextPos = updates.get(e.id);
     if (nextPos && e.type === 'dimension') {
       const dx = nextPos.x - e.textPos.x, dy = nextPos.y - e.textPos.y;
-      return { ...e, textPos: nextPos, ...(e.breaks ? { breaks: e.breaks.map((p) => pt(p.x + dx, p.y + dy)) } : {}) };
+      // A moved value goes along with its dimension line (maal-tekst-udenfor-01).
+      return {
+        ...e,
+        textPos: nextPos,
+        ...(e.userTextPos ? { userTextPos: pt(e.userTextPos.x + dx, e.userTextPos.y + dy) } : {}),
+        ...(e.breaks ? { breaks: e.breaks.map((p) => pt(p.x + dx, p.y + dy)) } : {}),
+      };
     }
     return e;
   });
@@ -543,6 +697,7 @@ export function switchDocumentUnits(
     extOffset: scaleNum(ds.extOffset),
     extExtend: scaleNum(ds.extExtend),
     ...(ds.tickExtend !== undefined ? { tickExtend: scaleNum(ds.tickExtend) } : {}),
+    ...(ds.lineIncrement !== undefined ? { lineIncrement: scaleNum(ds.lineIncrement) } : {}),
     ...(ds.multilineWrapWidth !== undefined ? { multilineWrapWidth: scaleNum(ds.multilineWrapWidth) } : {}),
     precision: isImp || targetUnit === 'm' ? 3 : 2,
     unitFormat: targetUnit === 'ft' || targetUnit === 'in' ? 4 : 2,
@@ -1208,20 +1363,22 @@ export function renameAnonymousBlocks(
   const renamedMap: Record<string, string> = {};
   const nextBlocks: Record<string, BlockDefinition> = {};
   let counter = 1;
-  const existingNames = new Set(Object.keys(doc.blocks));
+  // Names are compared without regard to letter case, but the chosen name keeps the user's spelling.
+  const existingNames = new Set(Object.keys(doc.blocks).map(tableNameKey));
+  const taken = (n: string) => existingNames.has(tableNameKey(n));
 
   for (const [name, def] of Object.entries(doc.blocks)) {
     const wanted = customNames ? customNames[name] : undefined;
     if (name.startsWith('*') && (!customNames || wanted !== undefined)) {
-      const cleanWanted = (wanted ?? '').trim().toUpperCase().replace(/[<>/\\":;?*|=,]/g, '_');
+      const cleanWanted = (wanted ?? '').trim().replace(/[<>/\\":;?*|=,`]/g, '_');
       let candidate = cleanWanted || `${prefix}${counter++}`;
-      if (cleanWanted && existingNames.has(candidate)) {
+      if (cleanWanted && taken(candidate)) {
         let n = 2;
-        while (existingNames.has(`${cleanWanted}_${n}`)) n++;
+        while (taken(`${cleanWanted}_${n}`)) n++;
         candidate = `${cleanWanted}_${n}`;
       }
-      while (existingNames.has(candidate)) candidate = `${prefix}${counter++}`;
-      existingNames.add(candidate);
+      while (taken(candidate)) candidate = `${prefix}${counter++}`;
+      existingNames.add(tableNameKey(candidate));
       renamedMap[name] = candidate;
       nextBlocks[candidate] = { ...def, name: candidate };
     } else {
@@ -1360,16 +1517,5 @@ export function resolveEffectiveLayerStyle(
   layer: Layer,
   overrides?: Record<string, LayerSymbologyOverride>,
 ): Layer {
-  const ov =
-    overrides && Object.prototype.hasOwnProperty.call(overrides, layer.name)
-      ? overrides[layer.name]
-      : undefined;
-  if (!ov) return layer;
-  return {
-    ...layer,
-    color: ov.color ?? layer.color,
-    linetype: ov.linetype ?? layer.linetype,
-    lineweight: ov.lineweight ?? layer.lineweight,
-    visible: ov.visible ?? layer.visible,
-  };
+  return applyLayerSymbologyOverride(layer, overrides);
 }

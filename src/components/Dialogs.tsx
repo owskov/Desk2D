@@ -1,13 +1,15 @@
 import { ProgressSettings } from './ProgressSettings';
 import { progress as trackActivity } from '@core/progressMetrics';
 import { useUiI18n } from './UiLanguageContext';
+import { useMyBlocks } from './useMyBlocks';
+import { entityTypeLabel } from './entityTypeLabel';
 import { StartupFields } from './QuickSetup';
 import type { StartupPreferences } from '@core/startupPreferences';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { NumberInput } from './NumberInput';
 import { DataLinkDialog } from './DataLinkDialog';
 import { WorkingDrawingDialog } from './WorkingDrawingDialog';
-import { stashDialogDraft, useDialogDraft } from './dialogDrafts';
+import { clearDialogDraft, stashDialogDraft, useDialogDraft } from './dialogDrafts';
 import { placementBlockedReason, type PlaceEntitiesRequest } from '../engine/annotatePlacement';
 import { HatchPatternName, Point2D } from '@geom/index';
 import {
@@ -37,6 +39,8 @@ import {
   DESK2D_MS_STORE_APP_URL,
   DefaultDrawingFormat,
   describeBlockContents,
+  askedBlockFields,
+  readAskEachCopy,
   DimStyle,
   DrawingSettings,
   DwgCompareResult,
@@ -47,12 +51,13 @@ import {
   getFeatureGraduationSummary,
   getFeatureGroupLabel,
   getPreExportCheck,
-  isPreExportIssue,
+  isPlotPrecheckIssue,
   getRibbonTabLabel,
   getTauriInvoke,
   getLocalizedHelpCategoryLabels,
   getLocalizedHelpQuickTopics,
   getVideosForHelpArticle,
+  getVisibleHelpVideos,
   getVisibleRibbonTabs,
   HELP_CATEGORY_LABELS,
   HELP_QUICK_TOPICS,
@@ -67,8 +72,10 @@ import {
   getManualDownloadSectionUrl,
   openAllowedUpdateUrl,
   openExternalHelpUrl,
+  trFmt,
   PAPER_SIZES_MM,
   PaperSizeName,
+  PlotAreaChoice,
   parseNumberExpr,
   recordUsageHelpArticle,
   RibbonTabId,
@@ -80,16 +87,30 @@ import {
   trBi,
   trUi,
   updateAssociativeArray,
+  isValidTableName,
+  resolveNewTableName,
+  sameTableName,
+  tableNameKey,
+  nothingToPrintText,
+  openLayersLabel,
+  sheetPrintsNothing,
 } from '@core/index';
-import { autoLayoutNameForPaper, clearDemoTitleFields, paperLayoutsForPublishing, resolveSheetTitle } from '@core/paperSheet';
+import { autoLayoutNameForPaper, clearDemoTitleFields, defaultPublishLayouts, paperLayoutsForPublishing, resolveSheetTitle, viewportScalesSummary } from '@core/paperSheet';
+import { isUserSheetTitle } from '@core/titleBlockFile';
+import { findOwnTitleBlock, titleBlockIsDefault } from '@core/titleBlockDetect';
+import { pickPlotChoiceFields, type PlotMemoryHandle } from '@core/plotChoices';
+import { OwnTitleBlockHint } from './OwnTitleBlockHint';
 import { applyLegibleDimScale, checkDimLegibility, MIN_PRINTED_DIM_TEXT_MM, parsePlotScaleText, TARGET_PRINTED_DIM_TEXT_MM } from '@core/dimLegibility';
 import type { AssociativeArrayMeta } from '@core/index';
 import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, UndoControlMode } from '@scripting/index';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
-import { computeTiledPdfGrid } from '@export/index';
-import { renderPlotPreview, type UxCanvasOverlay } from '@renderer/index';
+import { checkSheetFit, computeTiledPdfGrid, modelPlotExtents } from '@export/index';
+import { inspectNestExport, nestSheetsOnlyDoc } from '@cam/index';
+import { NestExportChoice } from './NestExportChoice';
+import { getRasterImageReadyRev, renderPlotPreview, subscribeRasterImageReady, type UxCanvasOverlay } from '@renderer/index';
 import { V3DialogName, V3Dialogs } from './V3Dialogs';
 import type { CompareSession } from './CompareResultsPanel';
+import type { CompareFileFacts } from '@core/compareOrder';
 import { AnonBlocksSection, DynamicGripsSection } from './BlockXrefPanels';
 import type { ActiveCommandState } from '../engine/commandRunner';
 import type { WBlockRequest } from '../engine/blockXrefCommands';
@@ -103,6 +124,18 @@ import { PackageExportDialog } from './PackageExportDialog';
 import { PdfExportButton } from './PdfExportButton';
 import { UpdateDialog } from './UpdateDialog';
 import { buildHatchThumbnailSegments } from '../libs/ui/hatchPreview';
+import {
+  getHelpFunctions,
+  groupHelpFunctions,
+  type HelpFunction,
+  type HelpPlace,
+  type HelpPlaceContext,
+  placeSteps,
+  searchHelpFunctions,
+  withoutEndStop,
+} from '@core/helpButtons';
+import { HelpButtonFace, HelpFunctionCard, HelpFunctionRow, HelpPlacePath } from './HelpButtonsView';
+import { requestRibbonReveal } from './ribbonReveal';
 
 export interface BlockCreateDraft {
   explicitBase?: boolean;
@@ -159,14 +192,14 @@ const V3_DIALOG_SET = new Set<string>([
   'spell', 'aliases', 'field', 'attributes', 'preflight', 'wireReport', 'wblock',
 ]);
 
-export interface MTextDraft {
+export type MTextDraft = {
   text: string;
   px: number;
   py: number;
   height: number;
   width: number;
   rot: number;
-}
+};
 
 interface DialogsProps {
   dialog: ActiveDialog;
@@ -179,10 +212,18 @@ interface DialogsProps {
   otherTabIds?: string[];
   currentTabIndex?: number;
   previousCompare?: CompareSession;
+  /** DWG Compare: what each tab knows about its file (current tab, then the other tabs in otherDocs order). */
+  compareFacts?: { current: CompareFileFacts; others: CompareFileFacts[] };
   selectedIds: Set<string>;
   cursorWorld: Point2D;
   onClose: () => void;
-  onExportPdf: (layout: LayoutConfig) => void;
+  /** `nestChoice`: the Sheets only / Whole drawing answer given in the PDF dialog after 2D Nesting. */
+  onExportPdf: (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice) => void;
+  /** Start interactive 2-corner window pick on Model Space, returning to the PDF dialog on completion or Esc. */
+  onStartPlotWindowPick?: (returnDialogTab?: string) => void;
+  /** Consumed once when returning to the PDF dialog after picking a window on the canvas. */
+  pendingPlotWindow?: { minX: number; minY: number; maxX: number; maxY: number } | null;
+  onConsumePendingPlotWindow?: () => void;
   onSaveLayout: (layout: LayoutConfig) => void;
   onApplyRectArray: (rows: number, cols: number, rowSp: number, colSp: number) => void;
   onApplyPolarArray: (center: Point2D, count: number, fillDeg: number, rotateItems: boolean) => void;
@@ -190,8 +231,16 @@ interface DialogsProps {
   /** ARRAYEDIT: update an existing associative array from the same Array dialog (dialogTab `edit:<arrayId>`). */
   onUpdateArray?: (arrayId: string, patch: Partial<AssociativeArrayMeta>) => void;
   onCreateBlock: (name: string, description: string, basePoint: Point2D, convertSelection: boolean, allowRedefine?: boolean) => void;
-  onInsertBlock: (name: string, pos: Point2D, scaleX: number, scaleY: number, rotDeg: number) => void;
-  onStartPlaceBlock?: (name: string, scaleX: number, scaleY: number, rotDeg: number) => void;
+  onInsertBlock: (name: string, pos: Point2D, scaleX: number, scaleY: number, rotDeg: number, fieldValues?: Record<string, string>) => void;
+  onStartPlaceBlock?: (
+    name: string,
+    scaleX: number,
+    scaleY: number,
+    rotDeg: number,
+    fieldEntry?: { values: Record<string, string>; ask: boolean },
+  ) => void;
+  /** Insert Block › My Blocks: place a block kept on this computer (scale before the unit conversion). */
+  onStartPlaceMyBlock?: (entryId: string, scaleX: number, scaleY: number, rotDeg: number) => void;
   onStartPlaceSymbol?: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number) => void;
   /** Canvas-first placement with ghost + OSNAP for annotation objects built in a dialog. */
   onStartPlaceEntities?: (req: PlaceEntitiesRequest) => void;
@@ -206,7 +255,11 @@ interface DialogsProps {
   blockCreateDraft?: BlockCreateDraft | null;
   mtextDraft?: MTextDraft | null;
   onStartMTextPickPoint?: (draft: MTextDraft) => void;
-  onOpenPreExportCheck?: () => void;
+  /** From the PDF dialog: the item to check and the dialog choices to restore (dialogTab `return`). */
+  /** Open the Pre-Export Check; `fromPlot` shows its way back to the PDF dialog. */
+  onOpenPreExportCheck?: (focusKey?: string, fromPlot?: boolean) => void;
+  /** The PDF dialog's choices for the active drawing (kept per drawing while the app runs). */
+  plotMemory?: PlotMemoryHandle;
   onOpenSymbolLibrary?: () => void;
   onOpenStandardParts?: (kind?: StandardPartKind) => void;
   onOpenCreateBlock?: () => void;
@@ -217,8 +270,6 @@ interface DialogsProps {
   onStartCommandState?: (state: ActiveCommandState) => void;
   /** Write a WBLOCK file (block / selection / drawing) from the WBLOCK dialog. */
   onWBlockExport?: (req: WBlockRequest) => void;
-  /** Restore hidden objects in Model Space (used when user chooses "Show All & Export" in Package & Export). */
-  onRestoreHidden?: () => void;
   /** Currently active in-canvas BEDIT block name (used to prevent self-referencing block inserts) */
   activeBeditBlock?: string | null;
   startup?: StartupPreferences;
@@ -269,9 +320,9 @@ interface DialogsProps {
   onOpenDimStyles?: () => void;
   onUxOverlayChange?: (overlay: UxCanvasOverlay | null) => void;
   onSelectIds: (ids: Set<string>) => void;
+  onSwitchSpace?: (space: string) => void;
   onCreateMText: (text: string, pos: Point2D, height: number, width: number, rotDeg: number) => void;
   onCreateTable: (table: Omit<TableEntity, 'id' | 'type' | 'layer' | 'color' | 'linetype' | 'lineweight' | 'ltscale'>) => void;
-  onFindReplace: (query: string, replacement: string, caseSensitive: boolean) => void;
   onSaveView: (name: string) => void;
   onRestoreView: (cam: CameraState) => void;
   onDeleteView: (id: string) => void;
@@ -307,7 +358,7 @@ interface DialogsProps {
   onSetCompareOverlay: (res: DwgCompareResult | null) => void;
   onSetCompareSession?: (session: CompareSession | null) => void;
   onStartPlaceTable?: (table: TableEntity, label: string) => void;
-  onZoomWindow?: (p1: Point2D, p2: Point2D) => void;
+  onZoomWindow?: (p1: Point2D, p2: Point2D, options?: { onlyIfClipped?: boolean }) => void;
   onStartDialogPick?: (dialog: 'extract' | 'count' | 'workingDrawing') => void;
   onDownloadBlob: (blob: Blob, filename: string) => void;
   onRunHostAction?: (action: string, overrideDoc?: CadDocument, keepDirty?: boolean) => void;
@@ -578,7 +629,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'plot' ? ' modal-plot' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}${dialog === 'palettes' ? ' modal-palettes' : ''}${dialog === 'superhatch' ? ' modal-superhatch' : ''}${dialog === 'update' ? ' modal-update' : ''}${dialog === 'fingerBox' ? ' modal-fingerbox' : ''}${docked ? ' modal-docked' : ''}`}
         role="dialog"
         aria-modal={docked ? 'false' : 'true'}
-        aria-labelledby={dialog === 'workingDrawing' ? 'sheet-heading' : dialog === 'update' ? 'desk2d-modal-title' : undefined}
+        aria-labelledby={dialog === 'workingDrawing' ? 'sheet-heading' : dialog === 'update' ? 'desk2d-modal-title' : dialog === 'help' ? 'help-modal-title' : undefined}
         tabIndex={-1}
         onMouseDown={(e) => e.stopPropagation()}
       >
@@ -588,10 +639,18 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             doc={props.exportDoc ?? doc}
             uiLang={props.uiLang ?? 'en'}
             initialTiled={props.dialogTab === 'tiled'}
+            selectedIds={selectedIds}
+            pendingPlotWindow={props.pendingPlotWindow ?? null}
+            onConsumePendingPlotWindow={props.onConsumePendingPlotWindow}
+            onStartPlotWindowPick={props.onStartPlotWindowPick}
+            memory={props.plotMemory}
             onClose={onClose}
             onSaveLayout={props.onSaveLayout}
             onExportPdf={props.onExportPdf}
             onOpenPreExportCheck={props.onOpenPreExportCheck}
+            onOpenPublish={props.onRunCommand ? () => props.onRunCommand?.('PUBLISH') : undefined}
+            onOpenViewports={props.onRunCommand ? () => props.onRunCommand?.('LAYOUT') : undefined}
+            onOpenLayers={props.onRunCommand ? () => props.onRunCommand?.('LAYER') : undefined}
             // Block editing plots the saved drawing; the fix only applies to the drawing being edited.
             onFixDimScale={
               props.exportDoc && props.exportDoc !== doc
@@ -639,6 +698,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onClose={onClose}
             onInsert={props.onInsertBlock}
             onStartPlace={props.onStartPlaceBlock}
+            onStartPlaceMyBlock={props.onStartPlaceMyBlock}
             onOpenSymbolLibrary={props.onOpenSymbolLibrary}
           />
         )}
@@ -749,11 +809,13 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         )}
         {dialog === 'mtext' && (
           <MTextModal
+            doc={doc}
             defaultPos={cursorWorld}
             defaultHeight={doc.settings.textHeight}
             units={doc.settings.units}
             initialDraft={props.mtextDraft ?? null}
             onClose={onClose}
+            onSwitchToModel={props.onSwitchSpace ? () => props.onSwitchSpace!('model') : undefined}
             onCreate={props.onCreateMText}
             onStartPickPoint={props.onStartMTextPickPoint}
           />
@@ -772,13 +834,6 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onCreate={props.onCreateTable}
           />
         )}
-        {dialog === 'find' && (
-          <FindReplaceModal
-            doc={doc}
-            onClose={onClose}
-            onApply={props.onFindReplace}
-          />
-        )}
         {dialog === 'views' && (
           <NamedViewsModal
             views={doc.namedViews ?? []}
@@ -792,6 +847,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         {dialog === 'help' && (
           <HelpModal
             showPreviewFeatures={props.showPreviewFeatures}
+            hiddenRibbonTabs={props.hiddenRibbonTabs}
             onClose={onClose}
             onRunCommand={props.onRunCommand}
             onOpenFeedback={props.onOpenFeedback}
@@ -847,7 +903,6 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onDownloadBlob={props.onDownloadBlob}
             onLog={props.onLog}
             onConfirmArrayCopy={props.onConfirmArrayCopy}
-            onRestoreHidden={props.onRestoreHidden}
           />
         )}
         {V3_DIALOG_SET.has(dialog) && (
@@ -859,6 +914,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             otherTabIds={props.otherTabIds}
             currentTabIndex={props.currentTabIndex}
             previousCompare={props.previousCompare}
+            compareFacts={props.compareFacts}
             selectedIds={selectedIds}
             cursorWorld={cursorWorld}
             onClose={onClose}
@@ -902,6 +958,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             userAliasesActive={props.userAliasesActive}
             onSetUserAliases={props.onSetUserAliases}
             lispCommands={props.lispCommands}
+            plotMemory={props.plotMemory}
           />
         )}
       </div>
@@ -913,40 +970,140 @@ const PlotModal: React.FC<{
   doc: CadDocument;
   uiLang?: AppLanguage;
   initialTiled?: boolean;
+  selectedIds?: Set<string>;
+  pendingPlotWindow?: { minX: number; minY: number; maxX: number; maxY: number } | null;
+  onConsumePendingPlotWindow?: () => void;
+  onStartPlotWindowPick?: (returnDialogTab?: string) => void;
+  /** The choices of the last PDF dialog on this drawing, and where to keep these. */
+  memory?: PlotMemoryHandle;
   onClose: () => void;
   onSaveLayout: (l: LayoutConfig) => void;
-  onExportPdf: (l: LayoutConfig) => void;
-  onOpenPreExportCheck?: () => void;
+  onExportPdf: (l: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice) => void;
+  onOpenPreExportCheck?: (focusKey?: string, fromPlot?: boolean) => void;
+  /** Open Publish PDF (all sheets in one PDF). */
+  onOpenPublish?: () => void;
+  /** Open Sheets & Viewports to edit viewport scales on a viewport sheet. */
+  onOpenViewports?: () => void;
   /** Raise the dimension overall scale so dimensions print legibly at 1:scale (one undo step). */
   onFixDimScale?: (scale: number, log: string) => void;
-}> = ({ doc, uiLang = 'en', initialTiled = false, onClose, onSaveLayout, onExportPdf, onOpenPreExportCheck, onFixDimScale }) => {
+  /** Open Layers (the way out when nothing on the sheet prints). */
+  onOpenLayers?: () => void;
+}> = ({
+  doc,
+  uiLang = 'en',
+  initialTiled = false,
+  selectedIds,
+  pendingPlotWindow,
+  onConsumePendingPlotWindow,
+  onStartPlotWindowPick,
+  memory,
+  onClose,
+  onSaveLayout,
+  onExportPdf,
+  onOpenPreExportCheck,
+  onOpenPublish,
+  onOpenViewports,
+  onFixDimScale,
+  onOpenLayers,
+}) => {
   const { tr, trFmt } = useUiI18n();
   const initial =
     doc.layouts.find((l) => l.id === doc.activeSpace) ?? paperLayoutsForPublishing(doc)[0];
-  const [cfg, setCfg] = useState<LayoutConfig>({
-    // No demo author/number/revision in the title block; an auto sheet name follows its paper.
-    ...clearDemoTitleFields(initial),
-    name: autoLayoutNameForPaper(initial.name, initial.paperSize),
-    title: resolveSheetTitle(initial, doc.name),
-    includeLayers: initial.includeLayers ?? false,
-    pdfA: initial.pdfA ?? false,
-    tiledPrint: initialTiled ? true : Boolean(initial.tiledPrint),
-    tileOverlapMm: initial.tileOverlapMm ?? 10,
-    tileCropMarks: initial.tileCropMarks ?? true,
-    tileScale: initial.tileScale ?? 1,
-    autoDarkenLightColors: initial.autoDarkenLightColors ?? true,
+  // No sheets, or an auto sheet nobody set up: Desk2D's title block is only a default there, not the user's choice.
+  const tbDefault = titleBlockIsDefault(doc, initial);
+  // The other sheets a PDF of all sheets prints (Publish PDF, Export All as PDF), by colour (ark-sorthvid-standard).
+  const otherPrintedSheets = useMemo(() => defaultPublishLayouts(doc.layouts).filter((l) => l.id !== initial.id), [doc.layouts, initial.id]);
+  // The drawing's own title block (Desk2D's, a block with attributes, lines and text, or the sheet's own band).
+  const ownTitle = useMemo(() => findOwnTitleBlock(doc, initial), [doc, initial]);
+  const freshCfg = (): LayoutConfig => {
+    const c: LayoutConfig = {
+      // No demo author/number/revision in the title block; an auto sheet name follows its paper.
+      ...clearDemoTitleFields(initial),
+      name: autoLayoutNameForPaper(initial.name, initial.paperSize),
+      title: resolveSheetTitle(initial, doc.name),
+      // The title filled in here is not the user's until they change it (no title block in a DWG/DXF for it).
+      autoTitle: isUserSheetTitle(initial, doc.name) ? initial.autoTitle : resolveSheetTitle(initial, doc.name),
+      includeLayers: initial.includeLayers ?? false,
+      pdfA: initial.pdfA ?? false,
+      tiledPrint: initialTiled ? true : Boolean(initial.tiledPrint),
+      tileOverlapMm: initial.tileOverlapMm ?? 10,
+      tileCropMarks: initial.tileCropMarks ?? true,
+      tileScale: initial.tileScale ?? 1,
+      autoDarkenLightColors: initial.autoDarkenLightColors ?? true,
+    };
+    // There, the drawing's own title block turns Desk2D's off (imported sheets got the same rule when read).
+    if (tbDefault) {
+      const chosen = memory?.modelTitleBlock();
+      if (chosen !== undefined) c.showTitleBlock = chosen;
+      else if (ownTitle.status === 'found') c.showTitleBlock = false;
+    }
+    return c;
+  };
+  // Every way out (Download, Cancel, Esc, the check, Layers, Publish PDF, another tab or sheet) keeps the choices; the
+  // way back shows them again on this sheet of this drawing. The sheet's viewports and objects always come from now.
+  const [recall, setRecall] = useState(() => memory?.recall(initial) ?? null);
+  const [cfg, setCfg] = useState<LayoutConfig>(() => {
+    const c = freshCfg();
+    if (!recall) return c;
+    const restored = { ...c, ...recall.choices.fields };
+    if (tbDefault && memory?.modelTitleBlock() !== undefined) restored.showTitleBlock = c.showTitleBlock;
+    if (initialTiled) restored.tiledPrint = true;
+    return restored;
   });
+  const startCfg = useRef(cfg).current;
+  const openedSheet = useRef(initial).current;
+  // Plot makes one sheet; with several sheets, Publish PDF makes them all in one file.
+  const publishSheetCount = defaultPublishLayouts(doc.layouts).length;
+  const openPublish = () => {
+    if (!onOpenPublish) return;
+    // Choices changed here go along (as a PDF download would save them); an untouched sheet is not rewritten.
+    if (doc.layouts.length && JSON.stringify(cfg) !== JSON.stringify(startCfg)) onSaveLayout(cfg);
+    onClose();
+    onOpenPublish();
+  };
+
+  const validSelectedIds = useMemo(() => {
+    if (!selectedIds || selectedIds.size === 0) return [] as string[];
+    const docIds = new Set(doc.entities.map((e) => e.id));
+    const out: string[] = [];
+    for (const id of selectedIds) if (docIds.has(id)) out.push(id);
+    return out;
+  }, [doc.entities, selectedIds]);
+  const [plotArea, setPlotArea] = useState<PlotAreaChoice>(() => {
+    if (pendingPlotWindow) return { kind: 'window', box: pendingPlotWindow };
+    const prev = recall?.from === 'tab' ? recall.choices.plotArea : undefined;
+    if (prev?.kind === 'window') return prev;
+    if (prev?.kind === 'selection') {
+      const docIds = new Set(doc.entities.map((e) => e.id));
+      const kept = prev.ids.filter((id) => docIds.has(id));
+      if (kept.length > 0) return { kind: 'selection', ids: kept };
+    }
+    return { kind: 'extents' };
+  });
+  useEffect(() => {
+    if (pendingPlotWindow) onConsumePendingPlotWindow?.();
+    // Consume the picked window once on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const hasViewports = (cfg.viewports?.length ?? 0) > 0;
+  const effectivePlotArea: PlotAreaChoice | undefined = hasViewports || plotArea.kind === 'extents' ? undefined : plotArea;
+  const viewportScalesText = useMemo(() => viewportScalesSummary(cfg, uiLang), [cfg, uiLang]);
 
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const paleColorCount = useMemo(() => countPalePlotColors(doc), [doc]);
   const precheckAll = useMemo(() => getPreExportCheck(doc), [doc]);
-  const precheckIssues = useMemo(() => precheckAll.filter(isPreExportIssue), [precheckAll]);
+  const precheckIssues = useMemo(() => precheckAll.filter((c) => isPlotPrecheckIssue(c, doc)), [precheckAll, doc]);
   // Printed size of dimension text/arrows at the chosen scale (ISO 3098-1 floor 1.8 mm).
   // Only the fields that change the printed scale (typing a title must not rescan a large drawing).
-  const { scale: cfgScale, paperSize: cfgPaper, orientation: cfgOrient, tiledPrint: cfgTiled, tileScale: cfgTileScale, viewports: cfgVps, showTitleBlock: cfgTb } = cfg;
+  const { scale: cfgScale, paperSize: cfgPaper, orientation: cfgOrient, tiledPrint: cfgTiled, tileScale: cfgTileScale, viewports: cfgVps, showTitleBlock: cfgTb, pageMargin: cfgMargin } = cfg;
   const dimCheck = useMemo(
-    () => checkDimLegibility(doc, { ...initial, scale: cfgScale, paperSize: cfgPaper, orientation: cfgOrient, tiledPrint: cfgTiled, tileScale: cfgTileScale, viewports: cfgVps, showTitleBlock: cfgTb }),
-    [doc, initial, cfgScale, cfgPaper, cfgOrient, cfgTiled, cfgTileScale, cfgVps, cfgTb],
+    () =>
+      checkDimLegibility(
+        doc,
+        { ...initial, scale: cfgScale, paperSize: cfgPaper, orientation: cfgOrient, tiledPrint: cfgTiled, tileScale: cfgTileScale, viewports: cfgVps, showTitleBlock: cfgTb, pageMargin: cfgMargin },
+        effectivePlotArea,
+      ),
+    [doc, initial, cfgScale, cfgPaper, cfgOrient, cfgTiled, cfgTileScale, cfgVps, cfgTb, cfgMargin, effectivePlotArea],
   );
   const [dimFixedTo, setDimFixedTo] = useState<number | null>(null);
   const fmtMm = (mm: number) =>
@@ -960,21 +1117,71 @@ const PlotModal: React.FC<{
     [doc, dimFixScale],
   );
   // The scale field takes "50" or "1:50" as the label says; anything else is flagged, never silently changed.
-  const [scaleText, setScaleText] = useState(() => String(cfg.scale));
-  const scaleInvalid = parsePlotScaleText(scaleText) === null;
+  const [scaleText, setScaleText] = useState(() => recall?.choices.scaleText ?? String(cfg.scale));
+  // Would a fixed scale push part of the drawing off the sheet or under the title block? Same extents and
+  // model window as the PDF writer. The extents are scanned once per drawing, not per keystroke.
+  // After 2D Nesting the dialog shows the Sheets only / Whole drawing choice (Sheets only first, as in Publish PDF and
+  // Send as ZIP), and the warning, the preview and the empty-sheet check measure what that choice writes, not the
+  // originals beside the sheets (User Test R1 F1, R2 N1). Download writes it without asking again.
+  const nestInfo = useMemo(() => inspectNestExport(doc), [doc]);
+  // Always starts on Sheets only: Whole drawing cuts every part twice and is for one file only (User Test R1 B4).
+  const [nestSheetsOnly, setNestSheetsOnly] = useState(true);
+  const latest = useRef({ cfg, scaleText, plotArea });
+  latest.current = { cfg, scaleText, plotArea };
+  useEffect(() => () => {
+    const l = latest.current;
+    memory?.remember(openedSheet, {
+      fields: pickPlotChoiceFields(l.cfg),
+      scaleText: l.scaleText,
+      plotArea: l.plotArea.kind === 'extents' ? undefined : l.plotArea,
+    });
+    // Mounted once per opening; the memory and sheet of that opening.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const resetToDefaults = () => {
+    memory?.forget(openedSheet);
+    const c = freshCfg();
+    setCfg(c);
+    setScaleText(String(c.scale));
+    setPlotArea({ kind: 'extents' });
+    setNestSheetsOnly(true);
+    setRecall(null);
+  };
+  const plotSheetsOnly = nestInfo.ask && nestSheetsOnly;
+  const plotDoc = useMemo(() => (plotSheetsOnly ? nestSheetsOnlyDoc(doc) : doc), [doc, plotSheetsOnly]);
+  const plotExtents = useMemo(() => (effectivePlotArea ? undefined : modelPlotExtents(plotDoc)), [plotDoc, effectivePlotArea]);
+  const sheetFit = useMemo(
+    () => checkSheetFit(plotDoc, { paperSize: cfgPaper, orientation: cfgOrient, showTitleBlock: cfgTb, scale: cfgScale, tiledPrint: cfgTiled, viewports: cfgVps, pageMargin: cfgMargin }, plotExtents, effectivePlotArea),
+    [plotDoc, plotExtents, cfgPaper, cfgOrient, cfgTb, cfgScale, cfgTiled, cfgVps, cfgMargin, effectivePlotArea],
+  );
+  // Every object is on a Plot-off (DEFPOINTS), hidden or frozen layer: the PDF would be an empty sheet.
+  const { paperEntities: cfgPaperEntities } = cfg;
+  const printsNothing = useMemo(
+    () => sheetPrintsNothing(plotDoc, { viewports: cfgVps, paperEntities: cfgPaperEntities, tiledPrint: cfgTiled }, effectivePlotArea),
+    [plotDoc, cfgVps, cfgPaperEntities, cfgTiled, effectivePlotArea],
+  );
+  const openPreExportCheck = (focusKey?: string) => {
+    if (!onOpenPreExportCheck) return;
+    onClose();
+    onOpenPreExportCheck(focusKey, true);
+  };
+  const scaleInvalid = !hasViewports && !cfg.tiledPrint && parsePlotScaleText(scaleText) === null;
 
   const tileGrid = useMemo(
     () =>
       cfg.tiledPrint
-        ? computeTiledPdfGrid(doc, {
+        ? computeTiledPdfGrid(plotDoc, {
             paperSize: cfg.paperSize,
             orientation: cfg.orientation,
             scale: cfg.tileScale && cfg.tileScale > 0 ? cfg.tileScale : 1,
             overlapMm: cfg.tileOverlapMm ?? 10,
+            plotArea: effectivePlotArea,
           })
         : null,
-    [doc, cfg.tiledPrint, cfg.paperSize, cfg.orientation, cfg.tileScale, cfg.tileOverlapMm],
+    [plotDoc, cfg.tiledPrint, cfg.paperSize, cfg.orientation, cfg.tileScale, cfg.tileOverlapMm, effectivePlotArea],
   );
+
+  const rasterImageRev = useSyncExternalStore(subscribeRasterImageReady, getRasterImageReadyRev);
 
   useEffect(() => {
     const canvas = previewCanvasRef.current;
@@ -991,7 +1198,7 @@ const PlotModal: React.FC<{
       ctx,
       cssW,
       cssH,
-      doc,
+      plotDoc,
       cfg,
       tileGrid
         ? {
@@ -1004,8 +1211,9 @@ const PlotModal: React.FC<{
             scale: tileGrid.scale,
           }
         : null,
+      effectivePlotArea,
     );
-  }, [doc, cfg, tileGrid]);
+  }, [plotDoc, cfg, tileGrid, effectivePlotArea, rasterImageRev]);
 
   const paperDim = PAPER_SIZES_MM[cfg.paperSize];
   const sheetDimText =
@@ -1021,7 +1229,33 @@ const PlotModal: React.FC<{
       </div>
       <div className="modal-body plot-modal-split">
         <div className="plot-modal-controls grid-2">
-          {(precheckIssues.length > 0 || !dimCheck) && (
+          {nestInfo.ask && (
+            <div className="span-2">
+              <NestExportChoice info={nestInfo} uiLang={uiLang} sheetsOnly={nestSheetsOnly} onChange={setNestSheetsOnly} name="plot-nest" />
+            </div>
+          )}
+          {recall?.from === 'file' && (
+            // Opened again: the choices may come from another drawing with the same name, so say so (one click back).
+            <div className="plot-precheck-chip span-2" data-testid="plot-choices-recalled" role="status">
+              <span>{trFmt('The choices from your last PDF of “{file}” are back.', { file: recall.fileName ?? doc.name })}</span>
+              <button type="button" className="mini-btn" data-testid="plot-choices-defaults" onClick={resetToDefaults}>
+                {tr('Use the defaults')}
+              </button>
+            </div>
+          )}
+          {printsNothing && (
+            <div className="plot-precheck-chip plot-nothing-to-print span-2 has-issues" data-testid="plot-nothing-to-print" role="alert">
+              <span>{'⚠ ' + nothingToPrintText(uiLang)}</span>
+              {onOpenLayers && (
+                <span className="plot-sheet-fit-fixes">
+                  <button type="button" className="mini-btn accent" data-testid="plot-open-layers" onClick={() => { onClose(); onOpenLayers(); }}>
+                    {openLayersLabel(uiLang)}
+                  </button>
+                </span>
+              )}
+            </div>
+          )}
+          {(precheckIssues.length > 0 || (!dimCheck && !sheetFit && !printsNothing)) && (
           <div
             className={`plot-precheck-chip span-2 ${precheckIssues.length > 0 ? 'has-issues' : 'is-clean'}`}
             data-testid="plot-precheck-chip"
@@ -1031,20 +1265,90 @@ const PlotModal: React.FC<{
                 ? '⚠ ' + trFmt(precheckIssues.length === 1 ? '{count} item to check before export' : '{count} items to check before export', { count: precheckIssues.length })
                 : tr("✓ Drawing passed pre-export check")}
             </span>
+            {precheckIssues.length > 0 && (
+              // Name every item. Each opens the check on that item; the way back keeps these choices.
+              <span className="plot-precheck-items" data-testid="plot-precheck-items">
+                {precheckIssues.map((c) =>
+                  onOpenPreExportCheck ? (
+                    <button key={c.key} type="button" className="mini-btn" data-testid={`plot-precheck-item-${c.key}`} onClick={() => openPreExportCheck(c.key)}>
+                      {`${tr(c.title)} (${c.count})`}
+                    </button>
+                  ) : (
+                    <span key={c.key} data-testid={`plot-precheck-item-${c.key}`}>{`${tr(c.title)} (${c.count})`}</span>
+                  ),
+                )}
+              </span>
+            )}
             {precheckIssues.length > 0 && onOpenPreExportCheck && (
               <button
                 type="button"
                 className="mini-btn accent"
                 data-testid="plot-open-precheck-btn"
-                onClick={() => {
-                  onClose();
-                  onOpenPreExportCheck();
-                }}
+                onClick={() => openPreExportCheck(precheckIssues[0].key)}
               >
                 {tr("Pre-Export Check →")}
               </button>
             )}
           </div>
+          )}
+          {sheetFit && (
+            <div className="plot-precheck-chip plot-sheet-fit span-2 has-issues" data-testid="plot-sheet-fit" role="alert">
+              <span>
+                {'⚠ ' +
+                  trFmt(sheetFit.empty
+                    ? 'At {scale} the drawing needs {need} mm, but the sheet has room for {free} mm. At this scale nothing of the drawing falls on the sheet, so the page would be empty.'
+                    : 'At {scale} the drawing needs {need} mm, but the sheet has room for {free} mm. Part of it would be cut off at the sheet edge or under the title block.', {
+                    scale: `1:${Number(cfg.scale.toFixed(2))}`,
+                    need: `${fmtMm(sheetFit.needMm.width)} × ${fmtMm(sheetFit.needMm.height)}`,
+                    free: `${fmtMm(sheetFit.freeMm.width)} × ${fmtMm(sheetFit.freeMm.height)}`,
+                  })}
+              </span>
+              <span className="plot-sheet-fit-fixes">
+                {sheetFit.fullPage && (
+                  <button
+                    type="button"
+                    className="mini-btn accent"
+                    data-testid="plot-fit-full-page"
+                    onClick={() => setCfg({ ...cfg, pageMargin: 'full' })}
+                  >
+                    {tr('Full page (0 mm margin)')}
+                  </button>
+                )}
+                {sheetFit.turn && (
+                  <button type="button" className="mini-btn accent" data-testid="plot-fit-turn" onClick={() => setCfg({ ...cfg, orientation: sheetFit.turn! })}>
+                    {tr(sheetFit.turn === 'portrait' ? 'Portrait sheet' : 'Landscape sheet')}
+                  </button>
+                )}
+                {sheetFit.larger && (
+                  <button
+                    type="button"
+                    className="mini-btn accent"
+                    data-testid="plot-fit-larger"
+                    onClick={() => {
+                      const { paperSize, orientation } = sheetFit.larger!;
+                      setCfg({ ...cfg, paperSize, orientation, name: autoLayoutNameForPaper(cfg.name, paperSize) });
+                    }}
+                  >
+                    {trFmt('Larger sheet: {paper}', {
+                      paper: sheetFit.larger.orientation === cfg.orientation
+                        ? sheetFit.larger.paperSize
+                        : `${sheetFit.larger.paperSize} ${tr(sheetFit.larger.orientation === 'portrait' ? 'Portrait' : 'Landscape')}`,
+                    })}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="mini-btn accent"
+                  data-testid="plot-fit-scale"
+                  onClick={() => {
+                    setCfg({ ...cfg, scale: sheetFit.scale });
+                    setScaleText(String(sheetFit.scale));
+                  }}
+                >
+                  {trFmt('Smaller scale: {scale}', { scale: `1:${sheetFit.scale}` })}
+                </button>
+              </span>
+            </div>
           )}
           {dimFixedTo !== null && !dimCheck && (
             <div className="plot-dim-fixed span-2" data-testid="plot-dim-fixed" role="status">
@@ -1078,25 +1382,93 @@ const PlotModal: React.FC<{
                 )}
               </span>
               {onFixDimScale && dimCheck.fixFactor !== null && (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="mini-btn accent"
+                    data-testid="plot-dim-fix-btn"
+                    onClick={() => {
+                      const factor = dimCheck.fixFactor!;
+                      onFixDimScale(
+                        dimCheck.scale,
+                        trFmt('PLOT: Dimension scale set to {factor} so dimensions print legibly at {scale}. Undo restores it.', {
+                          factor,
+                          scale: `1:${Number(dimCheck.scale.toFixed(dimCheck.estimated ? 0 : 2))}`,
+                        }),
+                      );
+                      setDimFixedTo(factor);
+                    }}
+                  >
+                    {trFmt('Set drawing dimension scale to {factor}', { factor: dimCheck.fixFactor })}
+                  </button>
+                  <span style={{ fontSize: 11, opacity: 0.85 }}>{tr('Updates the drawing (Ctrl+Z undoes).')}</span>
+                </span>
+              )}
+            </div>
+          )}
+          {publishSheetCount > 1 && onOpenPublish && (
+            <div className="plot-precheck-chip span-2" data-testid="plot-publish-all">
+              <span>{trFmt('This drawing has {count} sheets. Plot makes a PDF of this sheet only.', { count: publishSheetCount })}</span>
+              <button type="button" className="mini-btn accent" data-testid="plot-publish-all-btn" style={{ whiteSpace: 'nowrap' }} disabled={scaleInvalid} onClick={openPublish}>
+                {tr('All sheets in one PDF →')}
+              </button>
+            </div>
+          )}
+          {!hasViewports && (
+            <div className="span-2" data-testid="plot-area-group" role="radiogroup" aria-label={tr('Plot area')} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>{tr('Plot area')}</span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
                 <button
                   type="button"
-                  className="mini-btn accent"
-                  data-testid="plot-dim-fix-btn"
+                  role="radio"
+                  aria-checked={plotArea.kind === 'extents'}
+                  className={`mini-btn ${plotArea.kind === 'extents' ? 'accent' : ''}`}
+                  data-testid="plot-area-extents"
+                  style={{ flex: '0 0 auto' }}
+                  onClick={() => setPlotArea({ kind: 'extents' })}
+                >
+                  {tr('Whole drawing')}
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={plotArea.kind === 'selection'}
+                  disabled={validSelectedIds.length === 0 && plotArea.kind !== 'selection'}
+                  className={`mini-btn ${plotArea.kind === 'selection' ? 'accent' : ''}`}
+                  data-testid="plot-area-selection"
+                  style={{ flex: '0 0 auto' }}
                   onClick={() => {
-                    const factor = dimCheck.fixFactor!;
-                    onFixDimScale(
-                      dimCheck.scale,
-                      trFmt('PLOT: Dimension scale set to {factor} so dimensions print legibly at {scale}. Undo restores it.', {
-                        factor,
-                        scale: `1:${Number(dimCheck.scale.toFixed(dimCheck.estimated ? 0 : 2))}`,
-                      }),
-                    );
-                    setDimFixedTo(factor);
+                    if (validSelectedIds.length > 0) setPlotArea({ kind: 'selection', ids: validSelectedIds });
                   }}
                 >
-                  {trFmt('Set dimension scale to {factor}', { factor: dimCheck.fixFactor })}
+                  {plotArea.kind === 'selection'
+                    ? trFmt('Selection ({count})', { count: plotArea.ids.length })
+                    : validSelectedIds.length > 0
+                      ? trFmt('Selection ({count})', { count: validSelectedIds.length })
+                      : tr('Selection (none selected)')}
                 </button>
-              )}
+                {onStartPlotWindowPick && (
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={plotArea.kind === 'window'}
+                    className={`mini-btn ${plotArea.kind === 'window' ? 'accent' : ''}`}
+                    data-testid="plot-area-pick-window"
+                    style={{ flex: '0 0 auto' }}
+                    onClick={() => {
+                      onClose();
+                      onStartPlotWindowPick(cfg.tiledPrint ? 'tiled' : undefined);
+                    }}
+                  >
+                    {plotArea.kind === 'window' ? tr('Repick window →') : tr('Pick window on canvas →')}
+                  </button>
+                )}
+                {plotArea.kind === 'window' && (
+                  <span className="prop-hint" data-testid="plot-area-window-size" style={{ margin: 0 }}>
+                    {`${fmtMm(plotArea.box.maxX - plotArea.box.minX)} × ${fmtMm(plotArea.box.maxY - plotArea.box.minY)} ${doc.settings.units}`}
+                  </span>
+                )}
+              </div>
             </div>
           )}
           <label>
@@ -1122,27 +1494,60 @@ const PlotModal: React.FC<{
               <option value="portrait">{tr("Portrait")}</option>
             </select>
           </label>
-          <label>
-            {tr("Plot Scale (0 = Fit to Paper, or 1:N)")}
-            <input
-              type="text"
-              inputMode="decimal"
-              value={scaleText}
-              aria-invalid={scaleInvalid || undefined}
-              data-number-invalid={scaleInvalid ? '' : undefined}
-              title={scaleInvalid ? tr('Type the scale as 50 or 1:50 (0 = Fit to paper).') : undefined}
-              onChange={(e) => {
-                setScaleText(e.target.value);
-                const n = parsePlotScaleText(e.target.value);
-                if (n !== null) setCfg({ ...cfg, scale: n });
-              }}
-            />
-            {scaleInvalid && (
-              <span className="field-error" data-testid="plot-scale-invalid">
-                {tr('Type the scale as 50 or 1:50 (0 = Fit to paper).')}
-              </span>
-            )}
-          </label>
+          {hasViewports ? (
+            <div className="span-2" data-testid="plot-viewport-scales" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', fontSize: 12 }}>
+              <span>{trFmt('Scale is set per viewport ({scales}).', { scales: viewportScalesText })}</span>
+              {onOpenViewports && (
+                <button
+                  type="button"
+                  className="mini-btn"
+                  data-testid="plot-edit-viewports"
+                  style={{ flex: '0 0 auto' }}
+                  onClick={() => {
+                    onClose();
+                    onOpenViewports();
+                  }}
+                >
+                  {tr('Edit viewports…')}
+                </button>
+              )}
+            </div>
+          ) : !cfg.tiledPrint ? (
+            <label>
+              {tr("Plot Scale (0 = Fit to Paper, or 1:N)")}
+              <input
+                type="text"
+                inputMode="decimal"
+                value={scaleText}
+                aria-invalid={scaleInvalid || undefined}
+                data-number-invalid={scaleInvalid ? '' : undefined}
+                title={scaleInvalid ? tr('Type the scale as 50 or 1:50 (0 = Fit to paper).') : undefined}
+                onChange={(e) => {
+                  setScaleText(e.target.value);
+                  const n = parsePlotScaleText(e.target.value);
+                  if (n !== null) setCfg({ ...cfg, scale: n });
+                }}
+              />
+              {scaleInvalid && (
+                <span className="field-error" data-testid="plot-scale-invalid">
+                  {tr('Type the scale as 50 or 1:50 (0 = Fit to paper).')}
+                </span>
+              )}
+            </label>
+          ) : null}
+          {!hasViewports && !cfg.tiledPrint && (
+            <label>
+              {tr('Margins')}
+              <select
+                data-testid="plot-page-margin"
+                value={cfg.pageMargin ?? 'standard'}
+                onChange={(e) => setCfg({ ...cfg, pageMargin: e.target.value as 'standard' | 'full' })}
+              >
+                <option value="standard">{tr('Standard (10 mm)')}</option>
+                <option value="full">{tr('Full page (0 mm)')}</option>
+              </select>
+            </label>
+          )}
           <label>
             {tr("Drawing Title")}
             <input type="text" value={cfg.title} onChange={(e) => setCfg({ ...cfg, title: e.target.value })} />
@@ -1155,16 +1560,53 @@ const PlotModal: React.FC<{
             {tr("Author / Designer")}
             <input type="text" value={cfg.author} onChange={(e) => setCfg({ ...cfg, author: e.target.value })} />
           </label>
-          <label className="span-2">
+          <label>
             {tr("Revision")}
             <input type="text" value={cfg.revision} onChange={(e) => setCfg({ ...cfg, revision: e.target.value })} />
           </label>
           <div className="modal-checks span-2">
             <label className="check-inline">
-              <input type="checkbox" checked={cfg.monochrome} onChange={(e) => setCfg({ ...cfg, monochrome: e.target.checked })} />
+              <input
+                type="checkbox"
+                checked={cfg.monochrome}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  const wasGray = (cfg.plotStyleName ?? '').toLowerCase().startsWith('grayscale');
+                  setCfg({ ...cfg, monochrome: checked, ...(checked && wasGray ? { plotStyleName: undefined } : {}) });
+                }}
+              />
               {tr("Monochrome (Black & White CTB)")}
             </label>
-            <label className="check-inline" title={cfg.monochrome ? 'Already black & white in Monochrome mode' : 'Improves legibility of yellow, cyan, and pale colors on white paper'}>
+            <label className="check-inline">
+              <input
+                type="checkbox"
+                data-testid="plot-grayscale"
+                checked={!cfg.monochrome && (cfg.plotStyleName ?? '').toLowerCase().startsWith('grayscale')}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setCfg({
+                    ...cfg,
+                    monochrome: checked ? false : cfg.monochrome,
+                    plotStyleName: checked ? 'grayscale.ctb' : (cfg.plotStyleName ?? '').toLowerCase().startsWith('grayscale') ? undefined : cfg.plotStyleName,
+                  });
+                }}
+              />
+              {tr('Grayscale')}
+            </label>
+            {(() => {
+              // Said before the export: the drawing's other sheets print the other way, so a PDF of all would mix.
+              const other = otherPrintedSheets.filter((l) => Boolean(l.monochrome) !== Boolean(cfg.monochrome));
+              if (other.length === 0) return null;
+              const names = other.map((l) => l.name).join(', ');
+              return (
+                <span className="prop-hint span-2" role="status" data-testid="plot-mixed-colour">
+                  {cfg.monochrome
+                    ? trFmt('Other sheets in this drawing print in colour ({names}), so a PDF of all sheets would mix colour and black and white.', { names })
+                    : trFmt('Other sheets in this drawing print in black and white ({names}), so a PDF of all sheets would mix colour and black and white.', { names })}
+                </span>
+              );
+            })()}
+            <label className="check-inline" title={cfg.monochrome ? tr('Already black & white in Monochrome mode') : tr('Darkens yellow, cyan, and pale lines and text on white paper (solid fills keep their lightness)')}>
               <input
                 type="checkbox"
                 data-testid="plot-auto-darken"
@@ -1178,9 +1620,19 @@ const PlotModal: React.FC<{
               )}
             </label>
             <label className="check-inline">
-              <input type="checkbox" checked={cfg.showTitleBlock} onChange={(e) => setCfg({ ...cfg, showTitleBlock: e.target.checked })} />
+              <input
+                type="checkbox"
+                data-testid="plot-title-block"
+                checked={cfg.showTitleBlock}
+                onChange={(e) => {
+                  setCfg({ ...cfg, showTitleBlock: e.target.checked });
+                  // On a default page Publish PDF shows the same choice.
+                  if (tbDefault) memory?.setModelTitleBlock(e.target.checked);
+                }}
+              />
               {tr("Include Engineering Title Block")}
             </label>
+            <OwnTitleBlockHint finding={ownTitle} on={cfg.showTitleBlock} testId="plot-own-title-block" />
             <label className="check-inline">
               <input type="checkbox" checked={Boolean(cfg.includeLayers)} onChange={(e) => setCfg({ ...cfg, includeLayers: e.target.checked })} />
               {tr("Include Toggleable CAD Layers (PDF OCG)")}
@@ -1220,8 +1672,8 @@ const PlotModal: React.FC<{
                 {tr("Print Registration Crosshairs, Cut Marks & Tile Labels")}
               </label>
               {tileGrid && (
-                <div className="span-2" style={{ fontSize: 12 }}>
-                  {tr("Tiled Poster Grid:")} <strong>{tileGrid.cols} × {tileGrid.rows} = {tileGrid.totalSheets} {cfg.paperSize} {tr("sheet(s)")}</strong> (1:{tileGrid.scale}{tr(", overlap")} {tileGrid.overlapMm} {tr("mm).")}
+                <div className="span-2" data-testid="plot-tiled-grid-summary" style={{ fontSize: 12 }}>
+                  {tr("Tiled Poster Grid:")} <strong>{tileGrid.cols} × {tileGrid.rows} = {tileGrid.totalSheets} {cfg.paperSize} {tileGrid.totalSheets === 1 ? tr('paper sheet') : tr('paper sheets')}</strong> (1:{tileGrid.scale}{tr(", overlap")} {tileGrid.overlapMm} {tr("mm).")}
                 </div>
               )}
             </>
@@ -1234,7 +1686,9 @@ const PlotModal: React.FC<{
             <span data-testid="plot-preview-meta">
               {cfg.tiledPrint && tileGrid
                 ? `${tileGrid.cols}×${tileGrid.rows} ${cfg.paperSize} (1:${tileGrid.scale})`
-                : `${cfg.paperSize} ${cfg.orientation === 'landscape' ? tr('Landscape') : tr('Portrait')} · ${cfg.scale > 0 ? `1:${cfg.scale}` : tr('Fit')}`}
+                : `${cfg.paperSize} ${cfg.orientation === 'landscape' ? tr('Landscape') : tr('Portrait')} · ${
+                    hasViewports ? viewportScalesText : cfg.scale > 0 ? `1:${cfg.scale}` : tr('Fit')
+                  }`}
             </span>
           </div>
           <canvas
@@ -1246,12 +1700,29 @@ const PlotModal: React.FC<{
           />
           <div className="plot-preview-caption">
             <span>{sheetDimText}</span>
-            <span>
-              {cfg.monochrome
-                ? tr('Monochrome')
-                : cfg.autoDarkenLightColors !== false
-                  ? tr("Color (auto-darkened)")
-                  : tr("Color (raw)")}
+            <span data-testid="plot-preview-style">
+              {(() => {
+                const styleName = (cfg.plotStyleName ?? '').toLowerCase();
+                const isMono = cfg.monochrome || styleName.startsWith('monochrome');
+                const isGray = !isMono && styleName.startsWith('grayscale');
+                const modeLabel = isMono
+                  ? tr('Monochrome')
+                  : isGray
+                    ? tr('Grayscale')
+                    : cfg.autoDarkenLightColors !== false
+                      ? tr("Color (auto-darkened)")
+                      : tr("Color (raw)");
+                if (styleName.startsWith('none')) return modeLabel;
+                const stbActive = doc.plotStyleMode === 'stb' && (doc.stbTable?.length ?? 0) > 0;
+                const ctbActive = !stbActive && (doc.ctbTable?.length ?? 0) > 0;
+                if (stbActive) {
+                  return `${modeLabel} · ${trFmt('STB ({count})', { count: doc.stbTable!.length })}`;
+                }
+                if (ctbActive) {
+                  return `${modeLabel} · ${trFmt('CTB ({count})', { count: doc.ctbTable!.length })}`;
+                }
+                return modeLabel;
+              })()}
             </span>
           </div>
         </div>
@@ -1263,9 +1734,9 @@ const PlotModal: React.FC<{
         <button type="button" className="btn-secondary" data-commit="" disabled={scaleInvalid} onClick={() => { onSaveLayout(cfg); onClose(); }}>
           {doc.layouts.length ? tr('Update Layout Sheet') : tr('Add Layout Sheet')}
         </button>
-        <PdfExportButton source={doc} lang={uiLang} disabled={scaleInvalid} onExport={() => {
+        <PdfExportButton source={doc} lang={uiLang} disabled={scaleInvalid || printsNothing} onExport={() => {
           if (doc.layouts.length) onSaveLayout(cfg);
-          onExportPdf(cfg);
+          onExportPdf(cfg, nestInfo.ask ? (nestSheetsOnly ? 'sheets' : 'whole') : undefined, effectivePlotArea);
           onClose();
         }}>
           {cfg.tiledPrint ? tr('Download Tiled PDF') : tr('Download Vector PDF')}
@@ -1385,7 +1856,7 @@ const ArrayModal: React.FC<{
           <label>{tr("Center X")}<NumberInput step="any" aria-invalid={centerOk(cxText) ? undefined : true} value={cxText} onChange={(e) => { setCxText(e.target.value); setCx(Number(e.target.value)); }} /></label>
           <label>{tr("Center Y")}<NumberInput step="any" aria-invalid={centerOk(cyText) ? undefined : true} value={cyText} onChange={(e) => { setCyText(e.target.value); setCy(Number(e.target.value)); }} /></label>
           <label>{tr("Total Items")}<NumberInput min={2} max={360} {...numField('count', count, setCount, (n) => Number.isInteger(n) && n >= 2 && n <= 360)} /></label>
-          <label>{tr("Fill Angle (°)")}<NumberInput step="any" {...numField('fill', fillDeg, setFillDeg, (n) => n !== 0)} /></label>
+          <label>{tr("Fill Angle (°)")}<NumberInput angle step="any" {...numField('fill', fillDeg, setFillDeg, (n) => n !== 0)} /></label>
           <label className="check-inline">
             <input type="checkbox" checked={rotateItems} onChange={(e) => setRotateItems(e.target.checked)} />
             {tr("Rotate items as copied")}
@@ -1489,7 +1960,7 @@ function selectionBase(doc: CadDocument, ids: ReadonlySet<string>): Point2D {
 
 /** The first free default block name in the user's language: BLOK_1, BLOK_2 … in Danish, BLOCK_1 … otherwise. */
 export function defaultBlockName(existing: readonly string[], da: boolean): string {
-  const taken = new Set(existing.map(n => n.toUpperCase()));
+  const taken = new Set(existing.map(tableNameKey));
   const prefix = da ? 'BLOK_' : 'BLOCK_';
   let i = 1;
   while (taken.has(prefix + i)) i++;
@@ -1518,8 +1989,8 @@ const BlockCreateModal: React.FC<{
   const [convert, setConvert] = useState(initialDraft?.convert ?? true);
   const [confirmRedefine, setConfirmRedefine] = useState(false);
 
-  const normalizedName = name.trim().toUpperCase();
-  const alreadyExists = existingBlockNames.includes(normalizedName);
+  // The name is kept as typed ("Manometr"). A name that already exists in another letter case is that block.
+  const { name: normalizedName, existing: alreadyExists } = resolveNewTableName(existingBlockNames, name);
   const nameError = !normalizedName
     ? (da ? 'Skriv et bloknavn.' : 'Enter a block name.')
     : /[<>/\\":;?*|,=]/.test(normalizedName) && !alreadyExists
@@ -1639,21 +2110,37 @@ const BlockInsertModal: React.FC<{
   defaultPos: Point2D;
   activeBeditBlock: string | null;
   onClose: () => void;
-  onInsert: (name: string, pos: Point2D, sx: number, sy: number, rotDeg: number) => void;
-  onStartPlace?: (name: string, sx: number, sy: number, rotDeg: number) => void;
+  onInsert: (name: string, pos: Point2D, sx: number, sy: number, rotDeg: number, fieldValues?: Record<string, string>) => void;
+  onStartPlace?: (name: string, sx: number, sy: number, rotDeg: number, fieldEntry?: { values: Record<string, string>; ask: boolean }) => void;
+  onStartPlaceMyBlock?: (entryId: string, sx: number, sy: number, rotDeg: number) => void;
   onOpenSymbolLibrary?: () => void;
-}> = ({ doc, defaultPos, activeBeditBlock, onClose, onInsert, onStartPlace, onOpenSymbolLibrary }) => {
+}> = ({ doc, defaultPos, activeBeditBlock, onClose, onInsert, onStartPlace, onStartPlaceMyBlock, onOpenSymbolLibrary }) => {
   const { tr, lang } = useUiI18n();
   // Exclude the active BEDIT block (and any block transitively referencing it) so self-referencing cycles cannot be created!
   const names = Object.keys(doc.blocks).filter(
     (n) => !activeBeditBlock || !blockReferencesTarget(doc.blocks, n, activeBeditBlock),
   );
-  const [selected, setSelected] = useState(names[0] ?? '');
+  // My Blocks (kept on this computer, in every drawing): placed on the canvas; values start with MY.
+  const allMyBlocks = useMyBlocks();
+  const myBlocks = onStartPlaceMyBlock ? allMyBlocks : [];
+  const MY = ':my:';
+  const [selected, setSelected] = useState(names[0] ?? (myBlocks[0] ? `${MY}${myBlocks[0].id}` : ''));
+  const myId = selected.startsWith(MY) ? selected.slice(MY.length) : null;
   const [px, setPx] = useState(Number(defaultPos.x.toFixed(2)));
   const [py, setPy] = useState(Number(defaultPos.y.toFixed(2)));
   const [sx, setSx] = useState(1);
   const [sy, setSy] = useState(1);
   const [rot, setRot] = useState(0);
+  // insert-feltvaerdier-01: the block's fields, filled in before placing (constant ones are shown, not asked).
+  const blk = selected ? doc.blocks[selected] : undefined;
+  const fields = askedBlockFields(blk);
+  const constantFields = (blk?.attDefs ?? []).filter((a) => a.constant);
+  const [typed, setTyped] = useState<Record<string, Record<string, string>>>({});
+  const [askEachCopy, setAskEachCopy] = useState(readAskEachCopy);
+  const valuesFor = (name: string) => {
+    const own = typed[name] ?? {};
+    return Object.fromEntries(askedBlockFields(doc.blocks[name]).map((f) => [f.key, own[f.key] ?? f.defaultValue]));
+  };
 
   return (
     <>
@@ -1662,7 +2149,7 @@ const BlockInsertModal: React.FC<{
         <button type="button" onClick={onClose} aria-label={tr("Close dialog")} title={tr("Close (Esc)")}>✕</button>
       </div>
       <div className="modal-body grid-2">
-        {names.length === 0 ? (
+        {names.length === 0 && myBlocks.length === 0 ? (
           <p className="span-2 prop-hint">
             {lang === 'da' ? (activeBeditBlock
               ? `Ingen andre blokke kan indsættes i "${activeBeditBlock}". En blok må ikke indeholde sig selv.`
@@ -1681,19 +2168,61 @@ const BlockInsertModal: React.FC<{
                     {n} ({describeBlockContents(doc.blocks[n], lang)}){doc.blocks[n].description ? ` — ${doc.blocks[n].description}` : ''}
                   </option>
                 ))}
+                {myBlocks.length > 0 && (
+                  <optgroup label={tr('My Blocks', 'tekstfejl')}>
+                    {myBlocks.map((e) => (
+                      <option key={e.id} value={`${MY}${e.id}`}>
+                        {e.name} ({describeBlockContents(e.block, lang)} · {e.unit})
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
             </label>
             <label>{tr("Insert X (for X,Y mode)")}<NumberInput value={px} onChange={(e) => setPx(Number(e.target.value))} /></label>
             <label>{tr("Insert Y (for X,Y mode)")}<NumberInput value={py} onChange={(e) => setPy(Number(e.target.value))} /></label>
             <label>{tr("Scale X")}<NumberInput step={0.1} value={sx} onChange={(e) => setSx(Number(e.target.value))} /></label>
             <label>{tr("Scale Y")}<NumberInput step={0.1} value={sy} onChange={(e) => setSy(Number(e.target.value))} /></label>
-            <label className="span-2">{tr("Rotation (degrees)")}<NumberInput step={15} value={rot} onChange={(e) => setRot(Number(e.target.value))} /></label>
+            <label className="span-2">{tr("Rotation (degrees)")}<NumberInput angle step={15} value={rot} onChange={(e) => setRot(Number(e.target.value))} /></label>
+            {(fields.length > 0 || constantFields.length > 0) && (
+              <fieldset className="span-2 insert-fields" data-testid="insert-fields">
+                <legend>{tr("Field values of the new copy")}</legend>
+                {fields.map((f) => (
+                  <label key={f.key} className="insert-field-row">
+                    <span>
+                      {f.prompt}
+                      {f.prompt !== f.tag && <code className="insert-field-tag"> {f.tag}</code>}
+                      {f.invisible && <em className="insert-field-note"> · {tr("hidden on the drawing", "insert-field")}</em>}
+                    </span>
+                    <input
+                      type="text"
+                      data-testid={`insert-field-${f.key}`}
+                      value={valuesFor(selected)[f.key] ?? ''}
+                      placeholder={f.defaultValue}
+                      onChange={(e) => setTyped((t) => ({ ...t, [selected]: { ...(t[selected] ?? {}), [f.key]: e.target.value } }))}
+                    />
+                  </label>
+                ))}
+                {constantFields.map((a) => (
+                  <div key={`c:${a.tag}`} className="insert-field-row insert-field-fixed">
+                    <span>{a.tag}</span>
+                    <span>{a.defaultValue} <em className="insert-field-note">· {tr("fixed value", "insert-field")}</em></span>
+                  </div>
+                ))}
+                {fields.length > 0 && onStartPlace && (
+                  <label className="check-inline">
+                    <input type="checkbox" data-testid="insert-ask-each-copy" checked={askEachCopy} onChange={(e) => setAskEachCopy(e.target.checked)} />
+                    {tr("Ask for the values at each further copy (Enter keeps the last values)")}
+                  </label>
+                )}
+              </fieldset>
+            )}
           </>
         )}
       </div>
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={onClose}>{tr("Cancel")}</button>
-        {names.length === 0 && onOpenSymbolLibrary ? (
+        {names.length === 0 && myBlocks.length === 0 && onOpenSymbolLibrary ? (
           <button
             type="button"
             data-testid="insert-browse-symbols-btn"
@@ -1721,13 +2250,13 @@ const BlockInsertModal: React.FC<{
                 {tr("Symbol Library →")}
               </button>
             )}
-            {selected && onStartPlace && (
+            {selected && onStartPlace && !myId && (
               <button
                 type="button"
                 className="btn-secondary"
                 data-commit=""
                 onClick={() => {
-                  onInsert(selected, { x: px, y: py }, sx || 1, sy || 1, rot);
+                  onInsert(selected, { x: px, y: py }, sx || 1, sy || 1, rot, fields.length ? valuesFor(selected) : undefined);
                   onClose();
                 }}
               >
@@ -1739,15 +2268,18 @@ const BlockInsertModal: React.FC<{
               className="btn-primary"
               disabled={!selected}
               onClick={() => {
-                if (onStartPlace && selected) {
-                  onStartPlace(selected, sx || 1, sy || 1, rot);
+                const values = fields.length ? valuesFor(selected) : undefined;
+                if (myId && onStartPlaceMyBlock) {
+                  onStartPlaceMyBlock(myId, sx || 1, sy || 1, rot);
+                } else if (onStartPlace && selected) {
+                  onStartPlace(selected, sx || 1, sy || 1, rot, values ? { values, ask: askEachCopy } : undefined);
                 } else {
-                  onInsert(selected, { x: px, y: py }, sx || 1, sy || 1, rot);
+                  onInsert(selected, { x: px, y: py }, sx || 1, sy || 1, rot, values);
                 }
                 onClose();
               }}
             >
-              {onStartPlace ? tr("Place on Canvas →") : tr("Insert Block")}
+              {onStartPlace || myId ? tr("Place on Canvas →") : tr("Insert Block")}
             </button>
           </>
         )}
@@ -1814,7 +2346,7 @@ const HatchModal: React.FC<{
   return (
     <>
       <div className="modal-header">
-        <h3>{showGradient ? 'Hatch & Gradient Settings (HATCH / GRADIENT)' : 'Hatch Pattern Settings (HATCH)'}</h3>
+        <h3>{showGradient ? tr('Hatch & Gradient Settings (HATCH / GRADIENT)') : tr('Hatch Pattern Settings (HATCH)')}</h3>
         <button type="button" onClick={onClose} aria-label={tr("Close dialog")} title={tr("Close (Esc)")}>✕</button>
       </div>
       {showGradient && (
@@ -1853,7 +2385,7 @@ const HatchModal: React.FC<{
           </div>
           <div className="grid-2" style={{ marginTop: 10 }}>
             <label>{tr("Pattern Scale")}<NumberInput step="any" min={0.001} value={scale} onChange={(e) => setScale(Number(e.target.value))} /></label>
-            <label>{tr("Pattern Angle (°)")}<NumberInput step={15} value={angle} onChange={(e) => setAngle(Number(e.target.value))} /></label>
+            <label>{tr("Pattern Angle (°)")}<NumberInput angle step={15} value={angle} onChange={(e) => setAngle(Number(e.target.value))} /></label>
           </div>
         </div>
       ) : (
@@ -1884,7 +2416,7 @@ const HatchModal: React.FC<{
                 <option value="cylindrical">{tr("Cylindrical")}</option>
               </select>
             </label>
-            <label>{tr("Angle (°)")}<NumberInput step={15} value={gAngle} onChange={(e) => setGAngle(Number(e.target.value))} onDraftChange={(t) => t.trim() === '' && setGAngle(0)} /></label>
+            <label>{tr("Angle (°)")}<NumberInput angle step={15} value={gAngle} onChange={(e) => setGAngle(Number(e.target.value))} onDraftChange={(t) => t.trim() === '' && setGAngle(0)} /></label>
             <label>{tr("Colour 1")}<input type="color" value={gColor1} onChange={(e) => setGColor1(e.target.value)} /></label>
             <label>{tr("Colour 2")}<input type="color" value={gColor2} onChange={(e) => setGColor2(e.target.value)} /></label>
             <label>{tr("Opacity (%)")}<NumberInput min={5} max={100} step={5} value={gOpacity} onChange={(e) => setGOpacity(Number(e.target.value))} onDraftChange={(t) => t.trim() === '' && setGOpacity(0)} /></label>
@@ -1915,7 +2447,7 @@ const HatchModal: React.FC<{
             onClose();
           }}
         >
-          {showGradient ? 'Apply' : 'Apply Hatch Settings'}
+          {showGradient ? tr('Apply') : tr('Apply Hatch Settings')}
         </button>
       </div>
     </>
@@ -2144,10 +2676,11 @@ const DefaultAppsModal: React.FC<{
     // The baseline is always known once the first status arrives; the ticks follow it only until the user edits them.
     // Types that just turned green (chosen in Windows) are done: they join the ticks AND the baseline.
     const newly = newlyDesk2DTypes(prevDefaultsRef.current, fileAssocStatus.items);
+    const touched = selectionTouchedRef.current;
     setBaselineKey((prev) =>
-      prev === null || !selectionTouchedRef.current ? mergedKey : selectionKeyWith(prev, newly),
+      prev === null || !touched ? mergedKey : selectionKeyWith(prev, newly),
     );
-    if (!selectionTouchedRef.current) setSelected(merged);
+    if (!touched) setSelected(merged);
     else if (newly.length > 0) setSelected((prev) => withTypes(prev, newly));
     // Keep "applied this selection" true after the merge, so kept-type guidance survives (Sol R8).
     if (newly.length > 0) setAppliedKey((prev) => (prev === null ? prev : selectionKeyWith(prev, newly)));
@@ -2765,8 +3298,8 @@ const UnitsModal: React.FC<{
               </label>
               <p className="prop-hint" style={{ margin: '4px 0 6px' }}>
                 {trBi(
-                  'When you start a command from the Ribbon or the command line, a slim column beside the drawing shows its short guide video (for example the LINE video for LINE). Only the poster is shown; YouTube opens in your browser when you click Play. Fold it away, or close it with ✕, or with Esc once no command is running. Closing turns Academy Mode off; View → Academy turns it on again.',
-                  'Når du starter en kommando fra båndet eller kommandolinjen, viser en smal kolonne ved siden af tegningen kommandoens korte film (fx LINE-filmen ved LINE). Kun plakaten vises; YouTube åbner i din browser, når du klikker Afspil. Fold den sammen, eller luk den med ✕, eller med Esc, når ingen kommando kører. Når du lukker den, slås Academy Mode fra; Visning → Academy slår den til igen.',
+                  'When you start a command from the Ribbon or the command line, a slim column beside the drawing shows its short guide video (for example the LINE video for LINE). Only the poster is shown; YouTube opens in your browser when you click Play. Esc in the drawing folds it away (with Always it stays open). ✕, or Esc inside the column, closes it and turns Academy Mode off; View → Academy turns it on again.',
+                  'Når du starter en kommando fra båndet eller kommandolinjen, viser en smal kolonne ved siden af tegningen kommandoens korte film (fx LINE-filmen ved LINE). Kun plakaten vises; YouTube åbner i din browser, når du klikker Afspil. Esc i tegningen folder den sammen (med Altid bliver den åben). ✕ eller Esc inde i kolonnen lukker den og slår Academy Mode fra; Visning → Academy slår den til igen.',
                   uiLang,
                 )}
               </p>
@@ -3293,7 +3826,7 @@ const QSelectModal: React.FC<{
   onClose: () => void;
   onSelect: (ids: Set<string>) => void;
 }> = ({ doc, onClose, onSelect }) => {
-  const { tr } = useUiI18n();
+  const { tr, lang } = useUiI18n();
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
   const [layerFilter, setLayerFilter] = useState<string>('ALL');
 
@@ -3314,7 +3847,7 @@ const QSelectModal: React.FC<{
           {tr("Object Type")}
           <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
             <option value="ALL">{tr("All Object Types")}</option>
-            {ENTITY_TYPES.map((t) => <option key={t} value={t}>{t.toUpperCase()}</option>)}
+            {ENTITY_TYPES.map((t) => <option key={t} value={t}>{entityTypeLabel(t, lang)}</option>)}
           </select>
         </label>
         <label>
@@ -3344,15 +3877,18 @@ const QSelectModal: React.FC<{
 };
 
 const MTextModal: React.FC<{
+  doc: CadDocument;
   defaultPos: Point2D;
   defaultHeight: number;
   units: CadUnit;
   initialDraft?: MTextDraft | null;
   onClose: () => void;
+  onSwitchToModel?: () => void;
   onCreate: (text: string, pos: Point2D, height: number, width: number, rotDeg: number) => void;
   onStartPickPoint?: (draft: MTextDraft) => void;
-}> = ({ defaultPos, defaultHeight, units, initialDraft, onClose, onCreate, onStartPickPoint }) => {
-  const { tr } = useUiI18n();
+}> = ({ doc, defaultPos, defaultHeight, units, initialDraft, onClose, onSwitchToModel, onCreate, onStartPickPoint }) => {
+  const { tr, lang } = useUiI18n();
+  const stashed = useDialogDraft<MTextDraft>('MTEXT');
   const unitWord =
     units === 'in'
       ? 'INCHES'
@@ -3364,13 +3900,19 @@ const MTextModal: React.FC<{
             ? 'CENTIMETERS'
             : 'MILLIMETERS';
   const initH = defaultHeight > 0 ? defaultHeight : units === 'in' ? 0.125 : 12;
-  const [text, setText] = useState(initialDraft?.text ?? `NOTE:\nALL DIMENSIONS IN ${unitWord}`);
+  const [text, setText] = useState(initialDraft?.text ?? stashed.text ?? `NOTE:\nALL DIMENSIONS IN ${unitWord}`);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const [px, setPx] = useState(initialDraft?.px ?? Number(defaultPos.x.toFixed(3)));
-  const [py, setPy] = useState(initialDraft?.py ?? Number(defaultPos.y.toFixed(3)));
-  const [height, setHeight] = useState(initialDraft?.height ?? initH);
-  const [width, setWidth] = useState(initialDraft?.width ?? Number((initH * 15).toFixed(3)));
-  const [rot, setRot] = useState(initialDraft?.rot ?? 0);
+  const [px, setPx] = useState(initialDraft?.px ?? stashed.px ?? Number(defaultPos.x.toFixed(3)));
+  const [py, setPy] = useState(initialDraft?.py ?? stashed.py ?? Number(defaultPos.y.toFixed(3)));
+  const [height, setHeight] = useState(initialDraft?.height ?? stashed.height ?? initH);
+  const [width, setWidth] = useState(initialDraft?.width ?? stashed.width ?? Number((initH * 15).toFixed(3)));
+  const [rot, setRot] = useState(initialDraft?.rot ?? stashed.rot ?? 0);
+  const [placeBlock, setPlaceBlock] = useState<string | null>(null);
+  useEffect(() => {
+    if (!placementBlockedReason(doc)) setPlaceBlock(null);
+  }, [doc]);
+
+  const currentDraft = (): MTextDraft => ({ text, px, py, height, width, rot });
 
   const wrapSelection = (before: string, after: string, fallbackInner: string) => {
     const el = textareaRef.current;
@@ -3417,8 +3959,14 @@ const MTextModal: React.FC<{
             className="mini-btn span-2"
             data-testid="mtext-pick-point-btn"
             onClick={() => {
+              const blocked = placementBlockedReason(doc);
+              if (blocked) {
+                stashDialogDraft('MTEXT', currentDraft());
+                setPlaceBlock(blocked);
+                return;
+              }
               onClose();
-              onStartPickPoint({ text, px, py, height, width, rot });
+              onStartPickPoint(currentDraft());
             }}
           >
             {tr("⌖ Pick Position on Canvas →")}
@@ -3426,15 +3974,41 @@ const MTextModal: React.FC<{
         )}
         <label>{tr("Text Height")}<NumberInput min={0.001} step="any" value={height} onChange={(e) => setHeight(Number(e.target.value))} /></label>
         <label>{tr("Box Width")}<NumberInput min={0.001} step="any" value={width} onChange={(e) => setWidth(Number(e.target.value))} /></label>
-        <label className="span-2">{tr("Rotation (°)")}<NumberInput step="any" value={rot} onChange={(e) => setRot(Number(e.target.value))} /></label>
+        <label className="span-2">{tr("Rotation (°)")}<NumberInput angle step="any" value={rot} onChange={(e) => setRot(Number(e.target.value))} /></label>
       </div>
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={onClose}>{tr("Cancel")}</button>
+        {placeBlock && (
+          <p className="prop-hint" role="alert" style={{ margin: 0, color: 'var(--red, #ef4444)' }}>
+            {tr(placeBlock)}
+          </p>
+        )}
+        {placeBlock && doc.activeSpace !== 'model' && onSwitchToModel && (
+          <button
+            type="button"
+            className="btn-secondary"
+            data-testid="mtext-switch-model-btn"
+            onClick={() => {
+              stashDialogDraft('MTEXT', currentDraft());
+              onSwitchToModel();
+              setPlaceBlock(null);
+            }}
+          >
+            {trFmt('Switch to {tab}', { tab: tUi('status.model', lang) }, lang)}
+          </button>
+        )}
         <button
           type="button"
           className="btn-primary"
           disabled={!text.trim()}
           onClick={() => {
+            const blocked = placementBlockedReason(doc);
+            if (blocked) {
+              stashDialogDraft('MTEXT', currentDraft());
+              setPlaceBlock(blocked);
+              return;
+            }
+            clearDialogDraft('MTEXT');
             onCreate(text, { x: px, y: py }, Math.max(0.001, height), Math.max(0.001, width), rot);
             onClose();
           }}
@@ -3448,7 +4022,8 @@ const MTextModal: React.FC<{
 
 const HELP_APP_VERSION = typeof __FREE2DCAD_APP_VERSION__ !== 'undefined' ? __FREE2DCAD_APP_VERSION__ : '1.0.0';
 
-type HelpTabId = 'all' | 'guides' | 'videos' | 'commands' | 'shortcuts';
+type HelpTabId = 'functions' | 'guides' | 'videos' | 'commands' | 'shortcuts';
+type HelpFnFilter = 'all' | 'menus' | 'status' | 'command' | `tab:${RibbonTabId}`;
 
 function HelpPlayIcon() {
   return (
@@ -3459,8 +4034,26 @@ function HelpPlayIcon() {
   );
 }
 
+/** Move keyboard focus between the function rows of the open list (↑/↓, Home/End). */
+function moveHelpRowFocus(from: HTMLElement, key: string): boolean {
+  const scope = from.closest('.help-fn-main');
+  if (!scope) return false;
+  const rows = Array.from(scope.querySelectorAll<HTMLElement>('.help-fn-row')).filter((r) => r.offsetParent !== null);
+  const i = rows.indexOf(from);
+  const next = key === 'ArrowDown' ? rows[i + 1] : key === 'ArrowUp' ? rows[i - 1] : key === 'Home' ? rows[0] : key === 'End' ? rows[rows.length - 1] : undefined;
+  if (key === 'ArrowUp' && i === 0) {
+    scope.closest('.modal-card')?.querySelector<HTMLInputElement>('.help-search')?.focus();
+    return true;
+  }
+  if (!next) return false;
+  next.focus();
+  next.scrollIntoView({ block: 'nearest' });
+  return true;
+}
+
 const HelpModal: React.FC<{
   showPreviewFeatures: boolean;
+  hiddenRibbonTabs?: readonly RibbonTabId[];
   onClose: () => void;
   onRunCommand?: (cmd: string) => void;
   onOpenFeedback?: (mode?: 'bug' | 'feature') => void;
@@ -3468,6 +4061,7 @@ const HelpModal: React.FC<{
   initialArticleId?: string;
 }> = ({
   showPreviewFeatures,
+  hiddenRibbonTabs,
   onClose,
   onRunCommand,
   onOpenFeedback,
@@ -3487,13 +4081,17 @@ const HelpModal: React.FC<{
     [helpLang, helpLocaleRev],
   );
   const [q, setQ] = useState('');
-  const [activeTab, setActiveTab] = useState<HelpTabId>('guides');
+  const [activeTab, setActiveTab] = useState<HelpTabId>(initialArticleId ? 'guides' : 'functions');
   const [guideCategory, setGuideCategory] = useState<'all' | HelpArticleCategory>(
     () => HELP_ARTICLES.find((a) => a.id === initialArticleId)?.category ?? 'all',
   );
   const [videoCategory, setVideoCategory] = useState<'all' | HelpArticleCategory>('all');
   const [cmdCategory, setCmdCategory] = useState<string>('all');
-  const [expandedId, setExpandedId] = useState<string | null>(initialArticleId ?? 'getting-started-overview');
+  const [expandedId, setExpandedId] = useState<string | null>(initialArticleId ?? null);
+  const [fnFilter, setFnFilter] = useState<HelpFnFilter>('all');
+  const [picked, setPicked] = useState<{ id: string; place?: HelpPlace } | null>(null);
+  const showBtnRef = useRef<HTMLButtonElement>(null);
+  const asideRef = useRef<HTMLElement>(null);
   // Do not inflate 'getting-started-overview' on generic F1 opens; record only explicit initialArticleId
   // opens, explicit user article expansions (re-armed on collapse), or search-result article interactions.
   const recordedInitialHelpRef = useRef<string | null>(null);
@@ -3504,20 +4102,79 @@ const HelpModal: React.FC<{
     }
   }, [initialArticleId]);
 
+  // Functions with their buttons and places, ordered as the Ribbon (see helpButtons.ts).
+  const narrow = useMemo(() => typeof window !== 'undefined' && window.innerWidth < 1400, []);
+  const placeCtx = useMemo<HelpPlaceContext>(
+    () => ({ lang: helpLang, showPreviewFeatures, hiddenTabs: hiddenRibbonTabs ?? [], narrow }),
+    [helpLang, showPreviewFeatures, hiddenRibbonTabs, narrow],
+  );
+  const functions = useMemo(() => getHelpFunctions(placeCtx), [placeCtx, helpLocaleRev]);
+  const fnById = useMemo(() => new Map(functions.map((f) => [f.id, f])), [functions]);
+  const sections = useMemo(() => groupHelpFunctions(functions, placeCtx), [functions, placeCtx]);
+
   const results = useMemo(
     () => searchHelpContent(q, COMMAND_CATALOG, showPreviewFeatures, helpLang),
     [q, showPreviewFeatures, helpLang, helpLocaleRev],
   );
   const isSearching = q.trim().length > 0;
-  const effectiveTab: HelpTabId = isSearching && activeTab === 'guides' && results.articles.length === 0
-    ? results.videos.length > 0
-      ? 'videos'
-      : results.commands.length > 0
-        ? 'commands'
-        : results.shortcuts.length > 0
-          ? 'shortcuts'
-          : 'all'
-    : activeTab;
+  const fnSearch = useMemo(() => searchHelpFunctions(q, functions, placeCtx), [q, functions, placeCtx]);
+  // With Preview off, say so when the best match is a Preview tool instead of showing nothing.
+  const previewHits = useMemo(() => {
+    if (showPreviewFeatures || !isSearching) return [];
+    const pctx = { ...placeCtx, showPreviewFeatures: true };
+    const extra = getHelpFunctions(pctx).filter((f) => !fnById.has(f.id));
+    const res = searchHelpFunctions(q, extra, pctx);
+    const top = [res.best, ...res.alternatives].filter((h): h is NonNullable<typeof h> => Boolean(h));
+    const bar = fnSearch.best ? fnSearch.best.score * 0.8 : 0;
+    return top.filter((h) => h.score >= bar).slice(0, 3);
+  }, [showPreviewFeatures, isSearching, placeCtx, fnById, q, fnSearch.best]);
+  const allVideos = useMemo(() => getVisibleHelpVideos(showPreviewFeatures, helpLang), [showPreviewFeatures, helpLang, helpLocaleRev]);
+  const videoFor = (id: string) => allVideos.find((v) => v.academyCommand === id) ?? allVideos.find((v) => v.relatedCommands[0] === id);
+
+  const visibleSections = useMemo(() => sections.filter((s) => {
+    if (fnFilter === 'all') return true;
+    if (fnFilter === 'menus') return s.at === 'qat' || s.at === 'file';
+    if (fnFilter === 'status') return s.at === 'status' || s.at === 'context';
+    if (fnFilter === 'command') return s.at === 'command';
+    return s.at === 'ribbon' && `tab:${s.tab}` === fnFilter;
+  }), [sections, fnFilter]);
+
+  // On close, hand focus back to where it was, or else to the command line so keyboard users stay in the
+  // drawing (as the Academy panel does), unless something else took it. Read during the first render: by the
+  // time effects run, the search field already has focus.
+  const [focusBefore] = useState<HTMLElement | null>(() =>
+    typeof document !== 'undefined' && document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null);
+  useEffect(() => () => {
+    requestAnimationFrame(() => {
+      if (document.activeElement !== document.body && document.activeElement !== null) return;
+      const target = focusBefore?.isConnected ? focusBefore : document.querySelector<HTMLInputElement>('[data-testid="cli-input"]');
+      target?.focus({ preventScroll: true });
+    });
+  }, [focusBefore]);
+  // Open fast: draw the first Ribbon sections at once and the remaining ~300 functions one frame later.
+  const [fullList, setFullList] = useState(false);
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setFullList(true));
+    return () => cancelAnimationFrame(id);
+  }, []);
+  const listedSections = fullList ? visibleSections : visibleSections.slice(0, 3);
+
+  // The function shown in the answer card: the user's pick, else the best search answer, else the first in the list.
+  const fallback = isSearching
+    ? fnSearch.best?.fn ?? previewHits[0]?.fn
+    : visibleSections[0]?.items[0]?.fn;
+  const pickedFn = picked ? fnById.get(picked.id) ?? previewHits.find((h) => h.fn.id === picked.id)?.fn : undefined;
+  const cardFnBase = pickedFn ?? fallback;
+  const cardPlace = pickedFn ? picked?.place : (!isSearching ? visibleSections[0]?.items[0]?.place : undefined);
+  const cardFn = cardFnBase && cardPlace && cardFnBase.places.includes(cardPlace)
+    ? { ...cardFnBase, places: [cardPlace, ...cardFnBase.places.filter((p) => p !== cardPlace)] }
+    : cardFnBase;
+  const cardIsPreviewOnly = Boolean(cardFn && !fnById.has(cardFn.id));
+  const cardCtx = cardIsPreviewOnly ? { ...placeCtx, showPreviewFeatures: true } : placeCtx;
+
+  useEffect(() => {
+    setPicked(null);
+  }, [q]);
 
   const visibleArticles = useMemo(() => {
     const listed = guideCategory === 'all' || isSearching
@@ -3564,16 +4221,188 @@ const HelpModal: React.FC<{
   };
 
   const handleExternalLinkClick = (e: React.MouseEvent<HTMLAnchorElement>, url: string) => {
+    trackActivity('guide');
     if (getTauriInvoke()) {
       e.preventDefault();
       void openExternalHelpUrl(url);
     }
   };
 
+  /** Pick a function: the answer card shows it; from a guide or film it switches to the function list. */
+  const pickFunction = (fn: HelpFunction, place?: HelpPlace) => {
+    setPicked({ id: fn.id, place });
+  };
+  const pickCommand = (cmd: string) => {
+    const fn = fnById.get(cmd.toUpperCase());
+    if (!fn) return;
+    setActiveTab('functions');
+    setPicked({ id: fn.id });
+    requestAnimationFrame(() => showBtnRef.current?.focus());
+  };
+
+  /** »Show on the Ribbon«: close Help, switch tab, open the slide-out or File menu, scroll and light the button. */
+  const showOnRibbon = (fn: HelpFunction, place: HelpPlace) => {
+    onClose();
+    void requestRibbonReveal({
+      cmd: place.cmd,
+      place: place.at === 'context' ? 'ribbon' : place.at,
+      tab: place.tab,
+      slideout: narrow && place.narrowSlideId ? place.narrowSlideId : place.slideId,
+    });
+  };
+
+  const onRowKey = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (moveHelpRowFocus(e.currentTarget, e.key)) {
+      e.preventDefault();
+      return;
+    }
+    if (e.key === 'Enter') {
+      // Enter shows the answer and moves to »Show on the Ribbon«; it never starts a tool.
+      e.preventDefault();
+      e.currentTarget.click();
+      requestAnimationFrame(() => (showBtnRef.current ?? asideRef.current)?.focus());
+    }
+  };
+
+  const rowFor = (fn: HelpFunction, place?: HelpPlace, key?: React.Key) => (
+    <HelpFunctionRow
+      key={key ?? fn.id}
+      fn={fn}
+      place={place ?? fn.places[0]}
+      ctx={!fnById.has(fn.id) ? { ...placeCtx, showPreviewFeatures: true } : placeCtx}
+      selected={cardFn?.id === fn.id && (!place || !cardFn.places[0] || cardFn.places[0] === place)}
+      onSelect={pickFunction}
+      onKeyNav={onRowKey}
+    />
+  );
+
+  /** Buttons for the commands a guide or film names: the button, its name and place; a click shows its card. */
+  const relatedButtons = (cmds: readonly string[]) => {
+    const fns = cmds.map((c) => fnById.get(c.toUpperCase())).filter((f): f is HelpFunction => Boolean(f));
+    if (fns.length === 0) return null;
+    return (
+      <div className="help-rel-cmds help-rel-buttons">
+        <span>{__tr("Buttons in this guide:")}</span>
+        {fns.map((fn) => (
+          <button key={fn.id} type="button" className="help-rel-button" data-cmd={fn.id} onClick={() => pickCommand(fn.id)}
+            title={fn.places[0] ? placeSteps(fn.places[0], placeCtx, fn.name).join(' › ') : fn.id}>
+            <HelpButtonFace place={fn.places[0]} fn={fn} lang={helpLang} />
+            <span className="help-rel-button-text">
+              <span className="help-rel-button-name">{fn.name}</span>
+              {fn.places[0] && <HelpPlacePath steps={placeSteps(fn.places[0], placeCtx, fn.name)} className="help-fn-path" />}
+            </span>
+          </button>
+        ))}
+      </div>
+    );
+  };
+
+  const renderArticle = (art: (typeof visibleArticles)[number]) => {
+    const isOpen = expandedId === art.id;
+    const artVideos = getVideosForHelpArticle(art.id, showPreviewFeatures, helpLang);
+    return (
+      <article key={art.id} className={`help-article-card ${isOpen ? 'open' : ''}`}>
+        <button
+          type="button"
+          className="help-article-head"
+          onClick={() => {
+            const nextOpen = isOpen ? null : art.id;
+            if (nextOpen) recordUsageHelpArticle(nextOpen);
+            setExpandedId(nextOpen);
+          }}
+          aria-expanded={isOpen}
+        >
+          <div className="help-article-head-main">
+            <span className="help-cat-badge">{art.categoryLabel}</span>
+            <strong>{art.title}</strong>
+          </div>
+          <span className="help-article-chev">{isOpen ? '▾' : '▸'}</span>
+        </button>
+        <p className="help-article-summary">{art.summary}</p>
+        {artVideos.length > 0 && (
+          <div className="help-article-videos" role="group" aria-label={__tr("YouTube tutorials")}>
+            {artVideos.map((vid) => (
+              <a
+                key={vid.slug}
+                href={vid.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="help-video-inline-link"
+                onClick={(e) => handleExternalLinkClick(e, vid.url)}
+                title={`Open "${vid.title}" on YouTube (${vid.langNote})`}
+                aria-label={`Watch ${vid.title} on YouTube (${vid.duration}, opens in browser)`}
+              >
+                <HelpPlayIcon />
+                <span>{vid.title}</span>
+                <span className="help-link-time">{vid.duration} ↗</span>
+              </a>
+            ))}
+          </div>
+        )}
+        {isOpen && (
+          <div className="help-article-details">
+            <ol className="help-steps">
+              {art.steps.map((step, i) => (
+                <li key={i}>{step}</li>
+              ))}
+            </ol>
+            {art.tips && art.tips.length > 0 && (
+              <div className="help-tip-box">
+                {art.tips.map((tip, i) => (
+                  <div key={i}><strong>{__tr("Tip:")}</strong> {tip}</div>
+                ))}
+              </div>
+            )}
+            {art.relatedCommands && art.relatedCommands.length > 0 && relatedButtons(art.relatedCommands)}
+          </div>
+        )}
+      </article>
+    );
+  };
+
+  const tabButton = (id: HelpTabId, label: React.ReactNode, count: number) => (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={activeTab === id}
+      data-help-tab={id}
+      className={activeTab === id ? 'active' : ''}
+      onClick={() => setActiveTab(id)}
+    >
+      {label}{count})
+    </button>
+  );
+
+  const fnCount = isSearching
+    ? (fnSearch.best ? 1 : 0) + fnSearch.alternatives.length + fnSearch.more.length + previewHits.length
+    : functions.length;
+  const liveText = isSearching
+    ? fnSearch.best
+      ? trFmt('Best answer: {name}. {where}', {
+        name: withoutEndStop(fnSearch.best.fn.name),
+        where: fnSearch.best.fn.places[0] ? placeSteps(fnSearch.best.fn.places[0], placeCtx, fnSearch.best.fn.name).join(' › ') : '',
+      }, helpLang)
+      : previewHits[0]
+        ? trFmt('Only with Preview features: {name}. {where}', {
+          name: withoutEndStop(previewHits[0].fn.name),
+          where: previewHits[0].fn.places[0] ? placeSteps(previewHits[0].fn.places[0], { ...placeCtx, showPreviewFeatures: true }, previewHits[0].fn.name).join(' › ') : '',
+        }, helpLang)
+        : __tr("No function matched.")
+    : '';
+  const filters: Array<[HelpFnFilter, string]> = [
+    ['all', __tr("All")],
+    ...getVisibleRibbonTabs(showPreviewFeatures)
+      .filter((t) => sections.some((s) => s.at === 'ribbon' && s.tab === t))
+      .map((t): [HelpFnFilter, string] => [`tab:${t}`, getRibbonTabLabel(t, helpLang)]),
+    ['menus', __tr("File menu & Quick Access")],
+    ['status', __tr("Status bar & right-click")],
+    ['command', __tr("Only as a command")],
+  ];
+
   return (
     <>
       <div className="modal-header">
-        <h3>{__tr("Desk2D Help Center — Guides, Videos, Commands & Shortcuts")}</h3>
+        <h3 id="help-modal-title">{__tr("Desk2D Help: every function, its button and where it sits")}</h3>
         <button type="button" onClick={onClose} aria-label={__tr("Close Help")} title={__tr("Close (Esc)")}>✕</button>
       </div>
 
@@ -3583,15 +4412,23 @@ const HelpModal: React.FC<{
           <input
             type="text"
             className="help-search"
-            placeholder={__tr("Search guides, video tutorials, CAD commands, aliases, shortcuts, DWG/DXF, plotting...")}
+            placeholder={__tr("What do you want to do? E.g. round corners, save as dwg, dimension, layer…")}
             aria-label={__tr("Search Help")}
+            aria-describedby="help-search-hint"
             value={q}
             onChange={(e) => {
               const next = e.target.value;
+              if (next.trim().length > 0 && q.trim().length === 0) setActiveTab('functions');
               setQ(next);
-              if (next.trim().length > 0 && activeTab !== 'all') {
-                setActiveTab('all');
-              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key !== 'ArrowDown' && e.key !== 'Enter') return;
+              // ↓ or Enter moves to the best answer. Enter never starts a tool.
+              const first = (e.currentTarget.closest('.modal-card')?.querySelector<HTMLElement>('.help-fn-main .help-fn-row')) ?? null;
+              if (!first) return;
+              e.preventDefault();
+              setActiveTab('functions');
+              first.focus();
             }}
           />
           {q && (
@@ -3600,13 +4437,17 @@ const HelpModal: React.FC<{
               className="help-search-clear"
               onClick={() => {
                 setQ('');
-                setActiveTab('guides');
+                setActiveTab('functions');
               }}
               title={__tr("Clear search")}
+              aria-label={__tr("Clear search")}
             >
               ✕
             </button>
           )}
+        </div>
+        <div id="help-search-hint" className="help-sr-only">
+          {__tr("Press the down arrow to go to the answers. Enter shows where the button is; it does not start the tool.")}
         </div>
         <div className="help-quick-chips">
           <span className="help-chip-label">{__tr("Quick topics:")}</span>
@@ -3617,7 +4458,7 @@ const HelpModal: React.FC<{
               className={`help-chip ${q.toLowerCase() === topic.query.toLowerCase() ? 'active' : ''}`}
               onClick={() => {
                 setQ(topic.query);
-                setActiveTab('all');
+                setActiveTab('functions');
               }}
             >
               {topic.label}
@@ -3625,59 +4466,143 @@ const HelpModal: React.FC<{
           ))}
         </div>
       </div>
+      <div className="help-sr-only" aria-live="polite" data-testid="help-live">{liveText}</div>
 
       {/* Section Tabs with Live Match Counts */}
-      <div className="modal-tabs help-tabs">
-        <button
-          type="button"
-          className={effectiveTab === 'all' ? 'active' : ''}
-          onClick={() => setActiveTab('all')}
-        >
-          {__tr("All (")}{results.totalMatches})
-        </button>
-        <button
-          type="button"
-          className={effectiveTab === 'guides' ? 'active' : ''}
-          onClick={() => setActiveTab('guides')}
-        >
-          {__tr("Guides (")}{results.articles.length})
-        </button>
-        <button
-          type="button"
-          className={effectiveTab === 'videos' ? 'active' : ''}
-          onClick={() => setActiveTab('videos')}
-        >
-          <HelpPlayIcon /> {__tr("Videos (")}{results.videos.length})
-        </button>
-        <button
-          type="button"
-          className={effectiveTab === 'commands' ? 'active' : ''}
-          onClick={() => setActiveTab('commands')}
-        >
-          {__tr("Commands (")}{results.commands.length})
-        </button>
-        <button
-          type="button"
-          className={effectiveTab === 'shortcuts' ? 'active' : ''}
-          onClick={() => setActiveTab('shortcuts')}
-        >
-          {__tr("Shortcuts & Mouse (")}{results.shortcuts.length})
-        </button>
+      <div className="modal-tabs help-tabs" role="tablist">
+        {tabButton('functions', __tr("Buttons & functions ("), fnCount)}
+        {tabButton('guides', __tr("Guides ("), results.articles.length)}
+        {tabButton('videos', <><HelpPlayIcon /> {__tr("Videos (")}</>, results.videos.length)}
+        {tabButton('commands', __tr("Commands ("), results.commands.length)}
+        {tabButton('shortcuts', __tr("Shortcuts & Mouse ("), results.shortcuts.length)}
       </div>
 
       <div className="modal-body help-body">
-        {results.totalMatches === 0 && (
-          <div className="help-empty">
-            <p>{__tr("No help guides, commands, or shortcuts matched")} <strong>{__tr("&ldquo;")}{q}{__tr("&rdquo;")}</strong>.</p>
-            <p>{__tr("Try simpler terms like")} <code>dwg</code>, <code>zoom</code>, <code>osnap</code>, <code>layer</code>, <code>block</code>, <code>pdf</code>{__tr(", or")} <code>autosave</code>.</p>
+        {/* BUTTONS & FUNCTIONS: ordered as the Ribbon, each with its button and place; the answer card on the right */}
+        {activeTab === 'functions' && (
+          <div className="help-fn-layout" data-testid="help-functions">
+            <div className="help-fn-main">
+              {!isSearching && (
+                <div className="help-filter-row" role="group" aria-label={__tr("Show functions from")}>
+                  {filters.map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      className={`help-filter-pill ${fnFilter === key ? 'active' : ''}`}
+                      aria-pressed={fnFilter === key}
+                      onClick={() => {
+                        setFnFilter(key);
+                        setPicked(null);
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {!isSearching && listedSections.map((sec) => (
+                <section key={sec.key} className="help-fn-section" aria-label={sec.title}>
+                  <h4 className="help-fn-section-title">{sec.title}</h4>
+                  <div className="help-fn-list">
+                    {sec.items.map((it, i) => rowFor(it.fn, it.place, `${it.fn.id}:${i}`))}
+                  </div>
+                </section>
+              ))}
+              {isSearching && (
+                <>
+                  {fnSearch.best ? (
+                    <section className="help-fn-section help-fn-best" aria-label={__tr("Best answer")}>
+                      <h4 className="help-section-heading">{__tr("Best answer")}</h4>
+                      <div className="help-fn-list single">{rowFor(fnSearch.best.fn)}</div>
+                    </section>
+                  ) : previewHits.length === 0 && (
+                    <div className="help-empty">
+                      <p>{__tr("No function matched")} <strong>“{q}”</strong>.</p>
+                      <p>{__tr("Try another word, e.g. what you want to do: round corners, measure distance, print.")}</p>
+                    </div>
+                  )}
+                  {fnSearch.alternatives.length > 0 && (
+                    <section className="help-fn-section" aria-label={__tr("Or did you mean")}>
+                      <h4 className="help-section-heading">{__tr("Or did you mean")}</h4>
+                      <div className="help-fn-list single">{fnSearch.alternatives.map((h) => rowFor(h.fn))}</div>
+                    </section>
+                  )}
+                  {previewHits.length > 0 && (
+                    <section className="help-fn-section" aria-label={__tr("Only with Preview features (off now)")}>
+                      <h4 className="help-section-heading">{__tr("Only with Preview features (off now)")}</h4>
+                      <p className="help-card-note">{__tr("These tools are Preview features. Turn on Preview features in Settings to get their buttons.")}</p>
+                      <div className="help-fn-list single">{previewHits.map((h) => rowFor(h.fn))}</div>
+                    </section>
+                  )}
+                  {fnSearch.more.length > 0 && (
+                    <details className="help-fold">
+                      <summary>{trFmt('More functions that match ({n})', { n: fnSearch.more.length }, helpLang)}</summary>
+                      <div className="help-fn-list">{fnSearch.more.slice(0, 40).map((h) => rowFor(h.fn))}</div>
+                    </details>
+                  )}
+                  {results.articles.length > 0 && (
+                    <details className="help-fold" open={fnSearch.best ? undefined : true}>
+                      <summary>{trFmt('Guides ({n})', { n: results.articles.length }, helpLang)}</summary>
+                      <div className="help-article-list">{results.articles.map(renderArticle)}</div>
+                    </details>
+                  )}
+                  {results.videos.length > 0 && (
+                    <details className="help-fold">
+                      <summary>{trFmt('Videos ({n})', { n: results.videos.length }, helpLang)}</summary>
+                      <div className="help-article-videos help-fold-videos">
+                        {results.videos.slice(0, 8).map((vid) => (
+                          <a key={vid.slug} href={vid.url} target="_blank" rel="noopener noreferrer" className="help-video-inline-link"
+                            onClick={(e) => handleExternalLinkClick(e, vid.url)}
+                            aria-label={trFmt('Watch {title} on YouTube ({duration}, opens in browser)', { title: vid.title, duration: vid.duration }, helpLang)}>
+                            <HelpPlayIcon />
+                            <span>{vid.title}</span>
+                            <span className="help-link-time">{vid.duration} ↗</span>
+                          </a>
+                        ))}
+                      </div>
+                    </details>
+                  )}
+                  {results.shortcuts.length > 0 && (
+                    <details className="help-fold">
+                      <summary>{trFmt('Shortcuts ({n})', { n: results.shortcuts.length }, helpLang)}</summary>
+                      <table className="help-table">
+                        <tbody>
+                          {results.shortcuts.slice(0, 8).map((sc) => (
+                            <tr key={sc.keys}>
+                              <td><kbd className="help-kbd">{sc.keys}</kbd></td>
+                              <td>{sc.action}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </details>
+                  )}
+                </>
+              )}
+            </div>
+            <aside className="help-fn-aside" ref={asideRef} tabIndex={-1} aria-label={__tr("Where the button is")}>
+              {cardFn && (
+                <HelpFunctionCard
+                  fn={cardFn}
+                  ctx={cardCtx}
+                  badge={isSearching && !picked && fnSearch.best?.fn.id === cardFn.id ? __tr("Best answer") : undefined}
+                  video={videoFor(cardFn.id)}
+                  canRun={Boolean(onRunCommand) && !cardIsPreviewOnly}
+                  previewOff={cardIsPreviewOnly}
+                  onShow={showOnRibbon}
+                  onRun={(fn) => fn.command && launchCmd(fn.command.name)}
+                  onVideo={handleExternalLinkClick}
+                  showRef={showBtnRef}
+                />
+              )}
+            </aside>
           </div>
         )}
 
         {/* GUIDES & WORKFLOWS */}
-        {(effectiveTab === 'guides' || (effectiveTab === 'all' && visibleArticles.length > 0)) && (
+        {activeTab === 'guides' && (
           <section className="help-section">
-            {effectiveTab === 'all' && <h4 className="help-section-heading">{__tr("Guides & Workflows (")}{visibleArticles.length})</h4>}
-            {effectiveTab === 'guides' && !isSearching && (
+            {!isSearching && (
               <div className="help-filter-row">
                 <button
                   type="button"
@@ -3698,115 +4623,31 @@ const HelpModal: React.FC<{
                 ))}
               </div>
             )}
-
-            <div className="help-article-list">
-              {visibleArticles.map((art) => {
-                const isOpen = isSearching || expandedId === art.id;
-                const artVideos = getVideosForHelpArticle(art.id, showPreviewFeatures);
-                return (
-                  <article key={art.id} className={`help-article-card ${isOpen ? 'open' : ''}`}>
-                      <button
-                        type="button"
-                        className="help-article-head"
-                        onClick={() => {
-                          if (isSearching) {
-                            recordUsageHelpArticle(art.id);
-                            setExpandedId(art.id);
-                            return;
-                          }
-                          const nextOpen = isOpen ? null : art.id;
-                          if (nextOpen) recordUsageHelpArticle(nextOpen);
-                          setExpandedId(nextOpen);
-                        }}
-                        aria-expanded={isOpen}
-                      >
-                      <div className="help-article-head-main">
-                        <span className="help-cat-badge">{art.categoryLabel}</span>
-                        <strong>{art.title}</strong>
-                      </div>
-                      <span className="help-article-chev">{isOpen ? '▾' : '▸'}</span>
-                    </button>
-                    <p className="help-article-summary">{art.summary}</p>
-                    {artVideos.length > 0 && (
-                      <div className="help-article-videos" role="group" aria-label={__tr("YouTube tutorials")}>
-                        {artVideos.map((vid) => (
-                          <a
-                            key={vid.slug}
-                            href={vid.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="help-video-inline-link"
-                            onClick={(e) => { trackActivity('guide'); handleExternalLinkClick(e, vid.url); }}
-                            title={`Open "${vid.title}" on YouTube (${vid.langNote})`}
-                            aria-label={`Watch ${vid.title} on YouTube (${vid.duration}, opens in browser)`}
-                          >
-                            <HelpPlayIcon />
-                            <span>{vid.title}</span>
-                            <span className="help-link-time">{vid.duration} ↗</span>
-                          </a>
-                        ))}
-                      </div>
-                    )}
-                    {isOpen && (
-                      <div className="help-article-details">
-                        <ol className="help-steps">
-                          {art.steps.map((step, i) => (
-                            <li key={i}>{step}</li>
-                          ))}
-                        </ol>
-                        {art.tips && art.tips.length > 0 && (
-                          <div className="help-tip-box">
-                            {art.tips.map((tip, i) => (
-                              <div key={i}><strong>{__tr("Tip:")}</strong> {tip}</div>
-                            ))}
-                          </div>
-                        )}
-                        {art.relatedCommands && art.relatedCommands.length > 0 && (
-                          <div className="help-rel-cmds">
-                            <span>{__tr("Related commands:")}</span>
-                            {art.relatedCommands.map((cmd) => (
-                              <button
-                                key={cmd}
-                                type="button"
-                                className="help-cmd-chip"
-                                onClick={() => launchCmd(cmd)}
-                                title={onRunCommand ? `Click to run ${cmd}` : cmd}
-                              >
-                                {cmd}
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </article>
-                );
-              })}
-            </div>
+            {visibleArticles.length === 0 && (
+              <div className="help-empty"><p>{__tr("No help guides, commands, or shortcuts matched")} <strong>“{q}”</strong>.</p></div>
+            )}
+            <div className="help-article-list">{visibleArticles.map(renderArticle)}</div>
           </section>
         )}
 
         {/* YOUTUBE VIDEO TUTORIALS */}
-        {(effectiveTab === 'videos' || (effectiveTab === 'all' && visibleVideos.length > 0)) && (
+        {activeTab === 'videos' && (
           <section className="help-section">
-            {effectiveTab === 'all' && <h4 className="help-section-heading">{__tr("Video Tutorials on YouTube (")}{visibleVideos.length})</h4>}
-            {effectiveTab === 'videos' && (
-              <div className="help-video-banner">
-                <span>
-                  {__tr("Short walkthroughs with multi-language audio &amp; subtitles. Links open YouTube in your browser.")}
-                </span>
-                <a
-                  href={HELP_VIDEO_CHANNEL_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="help-video-channel-link"
-                  onClick={(e) => handleExternalLinkClick(e, HELP_VIDEO_CHANNEL_URL)}
-                >
-                  <HelpPlayIcon /> {__tr("Open YouTube Channel ↗")}
-                </a>
-              </div>
-            )}
-            {effectiveTab === 'videos' && !isSearching && videoCategories.length > 1 && (
+            <div className="help-video-banner">
+              <span>
+                {__tr("Short walkthroughs with multi-language audio &amp; subtitles. Links open YouTube in your browser.")}
+              </span>
+              <a
+                href={HELP_VIDEO_CHANNEL_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="help-video-channel-link"
+                onClick={(e) => handleExternalLinkClick(e, HELP_VIDEO_CHANNEL_URL)}
+              >
+                <HelpPlayIcon /> {__tr("Open YouTube Channel ↗")}
+              </a>
+            </div>
+            {!isSearching && videoCategories.length > 1 && (
               <div className="help-filter-row">
                 <button
                   type="button"
@@ -3847,10 +4688,10 @@ const HelpModal: React.FC<{
                           key={cmd}
                           type="button"
                           className="help-cmd-chip"
-                          onClick={() => launchCmd(cmd)}
-                          title={onRunCommand ? `Click to run ${cmd}` : cmd}
+                          onClick={() => pickCommand(cmd)}
+                          title={__tr("Show where the button is")}
                         >
-                          {cmd}
+                          {fnById.get(cmd)?.name ?? cmd}
                         </button>
                       ))}
                     </div>
@@ -3859,7 +4700,7 @@ const HelpModal: React.FC<{
                       target="_blank"
                       rel="noopener noreferrer"
                       className="help-video-watch-btn"
-                      onClick={(e) => { trackActivity('guide'); handleExternalLinkClick(e, vid.url); }}
+                      onClick={(e) => handleExternalLinkClick(e, vid.url)}
                       aria-label={`Watch ${vid.title} on YouTube (opens in browser)`}
                       title={`Watch "${vid.title}" on YouTube`}
                     >
@@ -3873,10 +4714,9 @@ const HelpModal: React.FC<{
         )}
 
         {/* COMMANDS & ALIASES */}
-        {(effectiveTab === 'commands' || (effectiveTab === 'all' && visibleCommands.length > 0)) && (
+        {activeTab === 'commands' && (
           <section className="help-section">
-            {effectiveTab === 'all' && <h4 className="help-section-heading">{__tr("CAD Commands & Aliases (")}{visibleCommands.length})</h4>}
-            {effectiveTab === 'commands' && !isSearching && (
+            {!isSearching && (
               <div className="help-filter-row">
                 <button
                   type="button"
@@ -3903,32 +4743,42 @@ const HelpModal: React.FC<{
                   <tr>
                     <th>{__tr("Command")}</th>
                     <th>{__tr("Aliases")}</th>
-                    <th>{__tr("Category")}</th>
+                    <th>{__tr("Where:")}</th>
                     <th>{__tr("Description")}</th>
                     {onRunCommand && <th style={{ width: 58 }}>{__tr("Run")}</th>}
                   </tr>
                 </thead>
                 <tbody>
-                  {visibleCommands.map((c) => (
-                    <tr key={c.name}>
-                      <td><code>{c.name}</code></td>
-                      <td><code>{c.aliases.join(', ')}</code></td>
-                      <td>{c.category}</td>
-                      <td>{c.description}</td>
-                      {onRunCommand && (
+                  {visibleCommands.map((c) => {
+                    const fn = fnById.get(c.name);
+                    const where = fn?.places[0];
+                    return (
+                      <tr key={c.name}>
+                        <td><code>{c.name}</code></td>
+                        <td><code>{c.aliases.join(', ')}</code></td>
                         <td>
-                          <button
-                            type="button"
-                            className="mini-btn"
-                            onClick={() => launchCmd(c.name)}
-                            title={`Run ${c.name}`}
-                          >
-                            {__tr("Run")}
-                          </button>
+                          {where ? (
+                            <button type="button" className="help-where-link" onClick={() => pickCommand(c.name)}>
+                              <HelpPlacePath steps={placeSteps(where, placeCtx, fn.name)} />
+                            </button>
+                          ) : <span className="help-fn-path">{__tr("Only as a command")}</span>}
                         </td>
-                      )}
-                    </tr>
-                  ))}
+                        <td>{c.description}</td>
+                        {onRunCommand && (
+                          <td>
+                            <button
+                              type="button"
+                              className="mini-btn"
+                              onClick={() => launchCmd(c.name)}
+                              title={`Run ${c.name}`}
+                            >
+                              {__tr("Run")}
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -3936,9 +4786,8 @@ const HelpModal: React.FC<{
         )}
 
         {/* KEYBOARD & MOUSE SHORTCUTS */}
-        {(effectiveTab === 'shortcuts' || (effectiveTab === 'all' && results.shortcuts.length > 0)) && (
+        {activeTab === 'shortcuts' && (
           <section className="help-section">
-            {effectiveTab === 'all' && <h4 className="help-section-heading">{__tr("Keyboard & Mouse Shortcuts (")}{results.shortcuts.length})</h4>}
             <div className="help-table-wrap">
               <table className="help-table">
                 <thead>
@@ -4124,7 +4973,8 @@ const TableModal: React.FC<{
             const evaluated = evaluateTableFormulas(rawTbl);
             const autoColWidths = Array.from({ length: cols }, (_, ci) => {
               const maxChars = Math.max(4, ...evaluated.cells.map((row) => (row[ci] ?? '').length));
-              return Number(Math.max(effTh * 6, maxChars * effTh * 0.78 + effTh * 2.2).toFixed(4));
+              // Shown letters are about 0.77 × height wide (capitals of the text height); keep a quarter more room.
+              return Number(Math.max(effTh * 6, maxChars * effTh * 0.95 + effTh * 2.2).toFixed(4));
             });
             stashDialogDraft('TABLE', { title, rows, cols, th, cells });
             onCreate({
@@ -4223,9 +5073,13 @@ const BlockEditorModal: React.FC<{
     }
     return () => onUxOverlayChange(null);
   }, [selected, insertCount, onUxOverlayChange]);
-  const normalizedNewName = newName.trim().toUpperCase();
+  // The new name is kept as typed. Only another block with the same name in any letter case is a collision, so a
+  // change of letter case only (MANOMETR → Manometr) is allowed.
+  const normalizedNewName = newName.trim();
   const renameCollision =
-    normalizedNewName.length > 0 && normalizedNewName !== selected && Boolean(doc.blocks[normalizedNewName]);
+    normalizedNewName.length > 0 && normalizedNewName !== selected &&
+    Object.keys(doc.blocks).some((n) => n !== selected && sameTableName(n, normalizedNewName));
+  const renameInvalid = normalizedNewName.length > 0 && normalizedNewName !== selected && !isValidTableName(normalizedNewName);
   const propsChanged =
     Boolean(blk) &&
     (normalizedNewName !== selected || desc !== (blk?.description ?? '') || bx !== blk?.basePoint.x || by !== blk?.basePoint.y);
@@ -4327,6 +5181,11 @@ const BlockEditorModal: React.FC<{
                 {tr("A block named \"")}{normalizedNewName}{tr("\" already exists. Choose a unique name to avoid overwriting it.")}
               </p>
             )}
+            {renameInvalid && (
+              <p className="span-2 prop-hint" role="alert" style={{ color: 'var(--red)' }}>
+                {tr("A name cannot start with * or contain < > / \\ \" : ; ? * | , = or `.")}
+              </p>
+            )}
             <label className="span-2">{tr("Description")}<input type="text" value={desc} onChange={(e) => setDesc(e.target.value)} /></label>
             <label>{tr("Base Point X")}<NumberInput value={bx} onChange={(e) => setBx(Number(e.target.value))} /></label>
             <label>{tr("Base Point Y")}<NumberInput value={by} onChange={(e) => setBy(Number(e.target.value))} /></label>
@@ -4375,10 +5234,10 @@ const BlockEditorModal: React.FC<{
               type="button"
               className="btn-secondary"
               data-testid="bedit-save-props-btn"
-              disabled={!propsChanged || !normalizedNewName || renameCollision}
+              disabled={!propsChanged || !normalizedNewName || renameCollision || renameInvalid}
               title={tr("Save the new name, description or base point")}
               onClick={() => {
-                if (!blk || renameCollision) return;
+                if (!blk || renameCollision || renameInvalid) return;
                 onUpdate(selected, {
                   ...blk,
                   name: normalizedNewName,
@@ -4403,65 +5262,6 @@ const BlockEditorModal: React.FC<{
             </button>
           </>
         )}
-      </div>
-    </>
-  );
-};
-
-const FindReplaceModal: React.FC<{
-  doc: CadDocument;
-  onClose: () => void;
-  onApply: (q: string, r: string, cs: boolean) => void;
-}> = ({ doc, onClose, onApply }) => {
-  const { tr } = useUiI18n();
-  const [query, setQuery] = useState('');
-  const [replacement, setReplacement] = useState('');
-  const [cs, setCs] = useState(false);
-
-  let matchCount = 0;
-  if (query) {
-    const esc = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const re = new RegExp(esc, cs ? 'g' : 'gi');
-    for (const e of doc.entities) {
-      if (e.type === 'text' || e.type === 'mtext' || e.type === 'leader') {
-        matchCount += e.text.match(re)?.length ?? 0;
-      } else if (e.type === 'dimension' && e.textOverride) {
-        matchCount += e.textOverride.match(re)?.length ?? 0;
-      } else if (e.type === 'table') {
-        if (e.title) matchCount += e.title.match(re)?.length ?? 0;
-        for (const r of e.cells) for (const c of r) matchCount += c.match(re)?.length ?? 0;
-      }
-    }
-  }
-
-  return (
-    <>
-      <div className="modal-header">
-        <h3>{tr("Find & Replace Text (FIND)")}</h3>
-        <button type="button" onClick={onClose} aria-label={tr("Close dialog")} title={tr("Close (Esc)")}>✕</button>
-      </div>
-      <div className="modal-body grid-2">
-        <label className="span-2">{tr("Find What")}<input type="text" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={tr("Search TEXT, MTEXT, LEADER, TABLE, DIM...")} /></label>
-        <label className="span-2">{tr("Replace With")}<input type="text" value={replacement} onChange={(e) => setReplacement(e.target.value)} /></label>
-        <label className="check-inline span-2">
-          <input type="checkbox" checked={cs} onChange={(e) => setCs(e.target.checked)} />
-          {tr("Match Case")}
-        </label>
-        <p className="span-2 prop-hint">{tr("Matches found across drawing:")} <strong>{matchCount}</strong></p>
-      </div>
-      <div className="modal-footer">
-        <button type="button" className="btn-secondary" onClick={onClose}>{tr("Cancel")}</button>
-        <button
-          type="button"
-          className="btn-primary"
-          disabled={!query || matchCount === 0}
-          onClick={() => {
-            onApply(query, replacement, cs);
-            onClose();
-          }}
-        >
-          {tr("Replace All (")}{matchCount})
-        </button>
       </div>
     </>
   );

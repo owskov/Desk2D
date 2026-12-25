@@ -35,11 +35,12 @@ import {
   layersWithVisibleObjects,
   normalizeHyperlinkUrl,
   parseCadInput,
+  parseCommandNumber,
   parseNumberExpr,
   pickBestEntity,
   projectEntities2D,
   resolveDynamicInsertEntities,
-  resolveEffectiveLayerStyle,
+  xrefChildDoc,
   scaleEntity,
   selectByLayer,
   selectSimilarByCriteria,
@@ -97,9 +98,10 @@ export const POWER_EDIT_PICK_SPECS: Readonly<Record<string, PickSpec>> = {
   // Objects pinned by a Fix constraint are never scaled (the app restores them), so they are not offered either.
   CALIBRATE: { noun: 'objects to scale', skipWhy: 'on a locked layer or held by a Fix constraint', filter: (e, d) => unlocked(e, d) && !isFixConstrained(e, d), allowAll: true },
   ISOPROJECT: { noun: 'objects to project', filter: (e, d) => isEntityVisible(e, d) },
+  // Hidden polylines (HIDEOBJECTS, layer off or frozen) are never simplified, also not by "Whole drawing" (as OVERKILL).
   SIMPLIFYCURVES: {
     noun: 'imported polylines to clean up',
-    filter: (e, d) => e.type === 'polyline' && unlocked(e, d),
+    filter: (e, d) => e.type === 'polyline' && unlocked(e, d) && isEntityVisible(e, d),
     allowAll: true,
   },
 };
@@ -348,8 +350,7 @@ function nestedWorldChildren(parent: CadEntity, doc: CadDocument): { children: C
     // Same rules as the canvas: nothing is drawn until the reference is loaded, and the xref's own layer overrides apply.
     const m = matBlockTransform(parent.position, parent.rotation, parent.scaleX, parent.scaleY, { x: 0, y: 0 });
     all = parent.entities.map((c) => transformEntityByMatrix(c, m));
-    const overrides = parent.layerOverrides;
-    const xrefDoc = overrides && Object.keys(overrides).length > 0 ? { ...doc, layers: doc.layers.map((l) => resolveEffectiveLayerStyle(l, overrides)) } : doc;
+    const xrefDoc = xrefChildDoc(doc, parent);
     // A copy lands on the child's layer in THIS drawing, so it must be visible there too (else it would vanish).
     visible = parent.loaded ? all.filter((c) => isEntityVisible(c, xrefDoc) && isEntityVisible(c, doc)) : [];
   } else {
@@ -1103,7 +1104,7 @@ export function tryHandlePowerEditInput(
 
     case 'CALIBRATE': {
       if (state.step === 2) {
-        const target = trimmed ? parseNumberExpr(trimmed) : null;
+        const target = trimmed ? parseCommandNumber(trimmed) : null;
         if (target === null || !(target > 0)) return { nextState: state, logs: ['CALIBRATE: Type a positive distance, e.g. 250.'] };
         const targets = calibrateTargets(doc, state);
         const scopeChange = calibrateScopeChange(doc, state, targets);
@@ -1195,7 +1196,7 @@ export function tryHandlePowerEditInput(
         return isoPlaceState(state, doc, mode, undefined);
       }
       if (state.mode === 'CYLR') {
-        const r = trimmed ? parseNumberExpr(trimmed) : state.numbers?.[0] ?? 100;
+        const r = trimmed ? parseCommandNumber(trimmed) : state.numbers?.[0] ?? 100;
         if (r === null || !(r > 0)) return { nextState: state, logs: ['ISOPROJECT: Type a positive radius.'] };
         return isoPlaceState(state, doc, 'cylinder', r);
       }

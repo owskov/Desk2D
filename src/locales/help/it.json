@@ -39,7 +39,7 @@
         "Usa la barra di accesso rapido in alto per creare un nuovo disegno vuoto (+ Nuovo), aprire un file DWG/DXF/F2D, salvare, esportare DWG/PDF o annullare/ripetere.",
         "Passa da una scheda all'altra della barra multifunzione (Inizio, Inserisci, Annota, Parametrico, Vista, Strumenti, Modifica Pro, Output) per accedere a tutti gli strumenti di disegno 2D, oppure digita qualsiasi comando o alias direttamente nella Riga di comando in basso.",
         "Apri più disegni contemporaneamente nella barra delle schede disegno sopra l'area grafica.",
-        "Esamina o modifica la geometria selezionata nel pannello Proprietà a sinistra e gestisci i layer in Gestore proprietà layer a destra.",
+        "Esamina o modifica la geometria selezionata nel pannello Proprietà a sinistra e gestisci i layer in Gestore proprietà layer a destra. Se selezioni più oggetti dello stesso tipo (sei fori, tutti i testi), Proprietà mostra le misure comuni: una sola modifica li cambia tutti in un unico passo di Annulla, e Filtro limita una selezione mista a un tipo.",
         "Hai chiuso un pannello laterale? Rimane una sottile linguetta Proprietà o Layer sul bordo dello schermo: fai clic per riaprirlo. Nell'intestazione del pannello, il pulsante puntina alterna tra fissato (ancorato) e nascondi automaticamente (scorre fuori al passaggio del mouse), mentre il pulsante con le frecce sposta il pannello sul lato opposto.",
         "Attiva o disattiva gli aiuti al disegno (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) e passa tra Spazio modello e i layout di Spazio carta nella Barra di stato in basso."
       ],
@@ -79,8 +79,8 @@
         "ctrl+o"
       ],
       "steps": [
-        "Crea un disegno vuoto con + Nuovo, Ctrl+N (modalità App), Alt+N (modalità Web) oppure con il comando NEW / QNEW.",
-        "La configurazione rapida permette di scegliere un disegno di esempio o vuoto, il tema, la lingua e le unità. Riappare all'avvio finché non selezioni \"Non mostrare la schermata di benvenuto all'avvio\" e confermi. Salta ed Esc mantengono solo la lingua scelta e scartano le altre scelte. Usa Inizio → Benvenuto per riaprirla (lì Esc annulla senza salvare), oppure Impostazioni → Avvio e predefiniti. Deseleziona la casella e salva per mostrarla nuovamente all'avvio. L'unità predefinita riguarda solo i nuovi disegni; usa UNITS per il disegno corrente.",
+        "Crea un disegno vuoto con +, + Nuovo, Ctrl+N (modalità app), Alt+N (modalità web) o il comando NEW / QNEW. Usa la freccia accanto a + oppure File › Nuovo da modello per scegliere un modello vuoto (come Foglio pianta vuoto (mm, 1:50)), aprire un file modello .dwt/.f2dt o aprire un disegno di esempio. Un disegno creato da un modello si apre senza titolo e chiede un nome file al primo salvataggio, così il modello non viene mai sovrascritto.",
+        "La configurazione rapida ti permette di scegliere un modello vuoto (incluso Foglio pianta vuoto (mm, 1:50)) o un disegno di esempio, tema, lingua e unità. Riappare all'avvio finché non selezioni \"Non mostrare la schermata di benvenuto all'avvio\" e confermi. Salta ed Esc mantengono solo la lingua scelta e scartano le altre scelte. Usa Inizio → Benvenuto per riaprirla (lì Esc annulla senza salvare), oppure Impostazioni → Avvio e predefiniti. Deseleziona la casella e salva per mostrarla nuovamente all'avvio. L'unità predefinita riguarda solo i nuovi disegni; usa UNITS per il disegno corrente.",
         "I nuovi disegni vengono salvati come file Desk2D senza perdite (.f2d), che conservano quote e retini. I file DWG e DXF aperti mantengono il proprio formato. Per iniziare i nuovi disegni come .dwg o .dxf, scegli Impostazioni (⚙ Impostazioni o OPTIONS) -> Formato file predefinito per nuovi disegni.",
         "Apri file esistenti con Ctrl+O, Apri file…, Inserisci → Importa PDF / Importa SVG, oppure trascinando file .dwg, .dxf, .f2d, .dwt, .pdf, .svg o immagini raster direttamente sull'area grafica.",
         "Importa grafica Adobe Illustrator (.ai) tramite Inserisci → Importa AI (AIIMPORT) o trascinamento.",
@@ -91,7 +91,7 @@
       "tips": [
         "I salvataggi DWG usano il formato R2000. Nell'app desktop Windows, Salva con nome può creare una copia 2018 verificata utilizzando una CAD Core Console installata (accoreconsole.exe). Conserva il file .f2d per i dati modificabili di Desk2D.",
         "AIIMPORT conserva i layer Adobe Illustrator (Cut, Engrave, Score…), riconosce archi circolari e cerchi fluidi per il taglio laser e supporta sia i file CS+ compatibili PDF sia i file .ai PostScript legacy. In Illustrator, mantieni attiva l'opzione \"Crea file compatibile PDF\" al salvataggio.",
-        "Usa AI → Laser Studio (Strumenti → AI → Laser o AILASER) per trasformare automaticamente file .ai complessi in file DXF/SVG pronti al 100% per il taglio laser (chiusura automatica delle aperture, instradamento dei dettagli interni aperti su SCORE, fusione dei tagli sovrapposti, aggiunta di ponticelli stencil alle isole interne e adattamento di archi fluidi).",
+        "Usa Illustrator → Laser Studio (Strumenti → Illustrator → Laser o AILASER) per trasformare automaticamente file .ai complessi in file DXF/SVG pronti al 100% per il taglio laser (chiusura automatica delle aperture, instradamento dei dettagli interni aperti su SCORE, fusione dei tagli sovrapposti, aggiunta di ponticelli stencil alle isole interne e adattamento di archi fluidi).",
         "Usa TEMPLATE (DWT) per salvare i layer aziendali, gli stili di testo, gli stili di quota e i cartigli come modello riutilizzabile."
       ]
     },
@@ -119,6 +119,7 @@
         "Tieni premuto il tasto centrale del mouse e trascina per eseguire il pan della vista (oppure esegui il comando PAN e trascina con il tasto sinistro).",
         "Fai doppio clic sul tasto centrale del mouse — oppure digita ZE / fai clic sul pulsante % di zoom nella Barra di stato — per eseguire Zoom estensioni e adattare l'intero disegno.",
         "Digita ZW (Zoom finestra) e fai clic su due vertici opposti per ingrandire con precisione un dettaglio specifico.",
+        "Digita Z, poi O e seleziona gli oggetti per fare zoom su di essi, oppure P per tornare alla vista precedente. Anche una parte di 0,001 mm può riempire lo schermo; molto lontano da 0,0, la riga di comando indica quando le coordinate limitano lo zoom.",
         "Usa VPORTS nella scheda Vista per suddividere lo Spazio modello in 2 o 4 finestre indipendenti (ad esempio vista completa accanto a una vista di dettaglio)."
       ],
       "tips": [
@@ -176,14 +177,18 @@
         "wcs",
         "origine",
         "input dinamico",
-        "f12"
+        "f12",
+        "frazione",
+        "pollice"
       ],
       "steps": [
         "Coordinate assolute: digita X,Y (ad esempio 100,50) per posizionare un punto rispetto all'origine (0,0).",
         "Coordinate relative: anteponi @ (ad esempio @50,25) per misurare dal punto precedente.",
         "Coordinate polari: digita @distanza<angolo in gradi in senso antiorario (ad esempio @120<45).",
         "Immissione diretta della distanza: orienta il cursore lungo una guida Orto o Polare, digita un singolo valore (ad esempio 250) e premi Invio.",
-        "Virgola nella riga di comando: per impostazione predefinita la virgola separa x e y, quindi 12,5 è il punto x=12, y=5 (digita 12.5 per un numero). In Impostazioni puoi scegliere Separatore decimale (12,5): allora 12,5 è un numero e un punto si digita 10,5;20. La prima volta che digiti 12,5 dove è atteso un numero, Desk2D lo chiede. @ e < funzionano in entrambi i casi; script, LISP e comandi IA leggono sempre la virgola come x,y.",
+        "Virgola nella riga di comando: per impostazione predefinita una virgola separa x e y, quindi 12,5 è il punto x=12, y=5 (digita 12.5 per un numero). Nelle Impostazioni puoi scegliere Separatore decimale (12,5): 12,5 è un numero e un punto si scrive 10,5;20. La prima volta che digiti 12,5 dove è atteso un numero, Desk2D chiede conferma con Separatore decimale preselezionato (Invio usa 12,5; Esc mantiene il testo). Quando è scelto Separa x e y, una coppia con virgola viene rifiutata con un suggerimento nei passaggi che accettano solo un numero. @ e < funzionano con entrambe le scelte; script, LISP e comandi IA leggono sempre la virgola come x,y.",
+        "Frazioni nei disegni in pollici e piedi: 6-3/4 e 6 3/4 valgono 6,75 e 3/4 vale 0,75, anche in @6-3/4<0, @1-1/2,2-1/4 e nei campi numerici di Proprietà e delle finestre di dialogo. Nei disegni in millimetri 100-3/4 vale 100 meno 3/4 (scrivi 100+3/4 per 100,75). La cronologia dei comandi mostra quale numero è stato usato. Nella riga di comando uno spazio termina l’immissione come Enter, quindi scrivi 6-3/4 senza spazio.",
+        "Gli angoli sono in gradi e si leggono allo stesso modo in tutte le unità di disegno: 45-1/2 vale 45 meno 1/2 = 44,5 (scrivi 45+1/2 per 45,5) nella riga di comando, accanto al cursore, in @10<45-1/2 e negli script, e la cronologia dei comandi lo indica. I campi angolo di Proprietà e delle finestre di dialogo non accettano 45-1/2; scrivi 44,5. Non esiste un blocco dell’angolo con <45: scrivi la lunghezza e l’angolo insieme (@10<45).",
         "Usa UCS per spostare o ruotare l'origine del sistema di coordinate per ali inclinate o sottoassiemi ruotati; fai clic sul pulsante UCS nella Barra di stato per ripristinare WCS."
       ],
       "tips": [
@@ -262,7 +267,7 @@
         "CIRCLE (C) supporta Centro-Raggio, Diametro, 2P, 3P e TTR; ARC (A) disegna archi circolari per 3 punti o tramite centro.",
         "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) e SPLINE creano profili chiusi e curve NURBS fluide.",
         "SPLINECV disegna spline posizionando i vertici di controllo.",
-        "HATCH (H) riempie contorni chiusi con motivi CAD standard (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, ecc.) e rimane associativo quando i contorni vengono spostati.",
+        "HATCH (H, BH) riempie contorni chiusi con motivi CAD standard (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, ecc.) e rimane associativo quando i contorni vengono spostati.",
         "GRADIENT riempie l'area in cui fai clic con una sfumatura uniforme a due colori (stesso rilevamento aree di HATCH).",
         "Usa MLINE per pareti doppie parallele, WIPEOUT per mascherare geometrie sottostanti e REVCLOUD per nuvolette di revisione."
       ]
@@ -306,7 +311,7 @@
       "tips": [
         "Quando il layer corrente è 0, i riempimenti usano HATCH. Mano libera, Spline CV, Arco ellittico e Spirale usano un layer corrente visibile e sbloccato oppure ripiegano su CURVES. Se CURVES non è disponibile, creano un layer CURVES numerato. Blend usa il layer della prima curva.",
         "Un riempimento SuperHatch forma un unico gruppo: fai clic su un elemento per selezionare l'intero riempimento. In DXF gli elementi interi restano riferimenti di blocco, mentre gli elementi tagliati vengono esportati ritagliati.",
-        "Alias: REG, UNI, SUB, ISECT, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
+        "Alias: REG, UNI, SUB, SU, ISECT, IN, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
       ]
     },
     "editing-modifying": {
@@ -340,11 +345,16 @@
         "Trasforma gli oggetti selezionati con MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) e STRETCH (S).",
         "In TRIM, usa Scegli bordo di taglio per limitare il taglio successivo a un solo contorno. È utile quando l'originale e una copia sfalsata attraversano lo stesso cerchio.",
         "Ripulisci le intersezioni con TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) e JOIN (J).",
+        "TRIM e BREAK funzionano anche su ellissi, archi ellittici e spline aperte o chiuse; STRETCH sposta un’estremità di un arco mantenendo l’altra estremità e la freccia; JOIN unisce linee collineari in una sola linea e archi sullo stesso cerchio in un solo arco; LENGTHEN funziona su polilinee aperte (mantenendo centro e raggio degli archi terminali) e spline aperte.",
         "Usa BREAKATPOINT per spezzare un oggetto in un singolo punto indicato.",
         "Crea geometrie parallele con OFFSET (O) o copie in serie con ARRAY (Rettangolare, Polare o Traiettoria).",
         "Seleziona qualsiasi entità a comando inattivo per mostrare i grip blu; fai clic su un grip per stirare direttamente estremità, centri o raggi.",
         "Usa MATCHPROP (MA) per copiare layer, colore e tipo di linea tra oggetti e OVERKILL per rimuovere linee duplicate sovrapposte.",
-        "Usa OOPS per ripristinare gli ultimi oggetti cancellati."
+        "ERASE (E) funziona in entrambi i modi: seleziona prima gli oggetti e premi Delete o ERASE, oppure avvia prima ERASE, fai clic o trascina un riquadro finestra/intersezione per aggiungere oggetti (tieni premuto Shift mentre fai clic o trascini un riquadro per rimuovere), quindi premi Enter, fai clic destro o fai clic su Cancella per eliminarli insieme in un solo passaggio Annulla (Esc annulla). Usa OOPS per ripristinare gli ultimi oggetti cancellati.",
+        "Ctrl+V e Incolla nel menu del tasto destro mettono gli oggetti copiati sul cursore con lo snap ad oggetto: fai clic o digita x,y per l'angolo in basso a sinistra della copia, oppure premi Esc per non incollare nulla. PASTEORIG incolla gli oggetti copiati in un altro disegno alle coordinate da cui sono stati copiati.",
+        "FILLET e CHAMFER funzionano anche su un rettangolo o una polilinea chiusa: scegli due dei suoi lati per raccordare o smussare l'angolo tra di essi (raggio 0 lo rende di nuovo vivo).",
+        "FILLET raccorda anche tra una linea e un cerchio, due archi, un arco e un cerchio o due cerchi (i cerchi non vengono tagliati; linee e archi vengono tagliati o estesi fino al punto di tangenza).",
+        "Gli oggetti su layer bloccati non vengono modificati. Se tutto ciò che hai scelto è su un layer bloccato, il comando nomina il layer e propone di sbloccarlo; se sono bloccati solo alcuni oggetti, lavora sugli altri e dice quanti ne ha saltati."
       ]
     },
     "layers-properties": {
@@ -377,7 +387,9 @@
         "Usa i pulsanti del layer per attivare/disattivare (☀), congelare/scongelare (❄), bloccare/sbloccare (🔒) o isolare un singolo layer (◎ / LAYISO). Ripristina i layer isolati con LAYUNISO o Tutto acceso.",
         "Mantieni colore, tipo di linea e spessore linea delle entità su BYLAYER così che la modifica di un layer aggiorni in modo coerente tutti gli oggetti contenuti.",
         "Attiva LWT sulla Barra di stato per visualizzare in anteprima sullo schermo gli spessori di linea reali in millimetri.",
-        "Esegui PURGE per rimuovere layer, blocchi e stili inutilizzati dai disegni importati più pesanti."
+        "Esegui PURGE per rimuovere layer, blocchi e stili inutilizzati dai disegni importati più pesanti.",
+        "Inserisci › Rinomina (RENAME) dà un nuovo nome a un blocco, un layer, uno stile di testo o uno stile di quota, e tutto ciò che lo usa lo segue in un solo passo di annullamento. I nomi mantengono le lettere che scrivi: Muri resta Muri, e Muri e MURI sono lo stesso nome.",
+        "Il layer corrente non può essere congelato; rendere corrente un layer congelato lo scongela. Il filtro nel pannello Layer trova i layer il cui nome inizia con il testo che digiti; * sta per qualsiasi carattere e ? per uno solo (E-* trova tutti i layer che iniziano con E-)."
       ]
     },
     "blocks-xrefs": {
@@ -412,9 +424,10 @@
       "steps": [
         "Seleziona gli oggetti ed esegui BLOCK (B) per salvare una definizione di blocco riutilizzabile con un punto base, quindi inserisci istanze con INSERT (I).",
         "Inserisci › Editor blocchi (BEDIT) › Modifica geometria nell'area grafica apre il blocco. Puoi disegnare, cancellare o spostare un'etichetta campo nell'area grafica. Salva blocco (BSAVE) aggiorna tutte le copie. Aggiungi grip (DYNBLOCKEDITOR) aggiunge grip di stiramento, ribaltamento o rotazione: fai clic sul blocco dove posizionare il grip e l'anteprima mostra cosa si sposta.",
-        "Inserisci › Aggiungi campo (ATTDEF) inserisce un campo condiviso sul blocco usando la sua altezza testo. Modifica valori (ATTEDIT) o Proprietà cambia il valore su una copia e aggiunge automaticamente eventuali valori mancanti. Sincronizza campi (ATTSYNC) mostra in anteprima quali copie acquisiranno o perderanno campi prima di applicare l'aggiornamento.",
+        "Inserisci › Aggiungi campo (ATTDEF) inserisce un campo condiviso sul blocco usando la sua altezza testo. Senza blocco, il campo viene posizionato nel disegno e mostra il suo nome; selezionalo insieme al disegno e usa BLOCK per farlo diventare un campo del blocco. INSERT ti chiede i valori prima di posizionare la copia e, a ogni copia successiva, in un piccolo riquadro (Enter mantiene gli ultimi valori). Modifica valori (ATTEDIT) o Proprietà cambia il valore su una copia e aggiunge automaticamente eventuali valori mancanti. Sincronizza campi (ATTSYNC) mostra in anteprima quali copie acquisiranno o perderanno campi prima di applicare l'aggiornamento.",
         "WBlock salva un blocco (con i suoi campi e grip), gli oggetti selezionati o l'intero disegno come file .DWG (formato R2000, apribile in altri programmi CAD); senza selezione chiede cosa salvare, il punto base e il nome file.",
-        "Inserisci › Allega XREF (XATTACH) consente di fare clic sul punto di inserimento oppure premere Invio per 0,0. Ritaglia XREF (XCLIP) e Incorpora XREF (XBIND) chiedono di selezionare un riferimento se nulla è selezionato. In Incorpora XREF, scegli Inserisci per fondere i layer nei tuoi oppure Unisci per mantenerli separati. Denomina blocchi (RENAMEANONBLOCKS) permette di assegnare un nome ai blocchi *U… provenienti da altri CAD."
+        "Inserisci › Allega XREF (XATTACH) consente di fare clic sul punto di inserimento oppure premere Invio per 0,0. Ritaglia XREF (XCLIP) e Incorpora XREF (XBIND) chiedono di selezionare un riferimento se nulla è selezionato. In Incorpora XREF, scegli Inserisci per fondere i layer nei tuoi oppure Unisci per mantenerli separati. Denomina blocchi (RENAMEANONBLOCKS) permette di assegnare un nome ai blocchi *U… provenienti da altri CAD.",
+        "EXPLODE scompone un blocco un livello alla volta: i suoi oggetti diventano oggetti sciolti e ogni blocco al suo interno resta un blocco che puoi scomporre dopo."
       ]
     },
     "find-blocks": {
@@ -446,8 +459,7 @@
       ],
       "tips": [
         "Le copie devono corrispondere esattamente: stesse linee, polilinee, archi, cerchi, ellissi e punti con stesse dimensioni, layer, colore e tipo di linea. Le copie specchiate o scalate non vengono convertite. Testi, tratteggi, quote e blocchi non possono ancora essere confrontati.",
-        "Gli oggetti nascosti, quelli su layer bloccati e quelli usati da vincoli, quote associative, tratteggi o serie non vengono modificati.",
-        "Simile a Smart Blocks: Search and Convert di AutoCAD, ma senza IA: Desk2D confronta direttamente la geometria."
+        "Gli oggetti nascosti, quelli su layer bloccati e quelli usati da vincoli, quote associative, tratteggi o serie non vengono modificati."
       ]
     },
     "symbol-library-domain-tools": {
@@ -532,14 +544,53 @@
         "Modello aziendale e riferimenti controlla squadratura, lingua del foglio, note e stile di quota. Un'origine XY scelta forza una tabella con scostamenti con segno lungo gli assi del disegno. Le righe P seguono in ordine i vertici del contorno. Una coppia di righe B indica gli estremi di una linea su un layer di piega. Verifica separatamente i dati di piegatura. I suggerimenti di dettaglio usano le coordinate dello Spazio modello.",
         "Annota → Fori (BOLTHOLES) aggiunge segni di centro e un cerchio dei fori a uno schema di fori in un solo passaggio. Su uno schema di bulloni, Entrambi disegna il cerchio dei fori per i centri dei fori, un asse radiale per ogni foro e un asse principale orizzontale e uno verticale per il centro, come in un disegno tecnico. Segni di centro mette una semplice croce su ogni foro. Più schemi nella stessa selezione, per esempio due flange, ricevono ciascuno il proprio cerchio dei fori e i propri assi. Seleziona prima i fori, oppure avvia lo strumento, fai clic sui fori o trascina un riquadro, e premi Invio. L’anteprima mostra il risultato: scegli Entrambi, Segni di centro o Cerchio dei fori, fai clic su un foro per aggiungerlo o toglierlo e premi Invio per applicare. Un foro centrale al centro viene escluso dal cerchio dei fori. Se i fori non sono su un unico cerchio, lo strumento indica quale foro è fuori posizione e non aggiunge il cerchio. Tutto va sul layer CENTER e Ctrl+Z annulla tutto in un solo passaggio.",
         "Crea quote associative con DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI) e DIMORDINATE (DOR).",
-        "Configura stili di testo, altezza testo quota, stile frecce/trattini, tolleranze e precisione in tempo reale nel pannello laterale con STYLE e DIMSTYLE (accessibile anche da Impostazioni → Modifica stili di quota). Separatore decimale scrive il testo di quota come 12.5 o 12,5; cambia solo il modo di scrivere il numero, non il suo valore. Un disegno di AutoCAD mantiene la propria scelta (DIMDSEP), anche quando lo salvi di nuovo come DXF o DWG. Il testo di quota scritto a mano resta come è stato digitato.",
-        "Controlla eventuali refusi nelle annotazioni del disegno con il pannello SPELL in tempo reale: fai clic su una parola segnalata per centrarla nell'area grafica, applica i suggerimenti tecnici o aggiungi termini specifici al dizionario personalizzato persistente.",
+        "Configura stili di testo, altezza testo quota, stile frecce/trattini, tolleranze e precisione in tempo reale nel pannello laterale con STYLE e DIMSTYLE (accessibile anche da Impostazioni → Modifica stili di quota). Separatore decimale scrive il testo di quota come 12.5 o 12,5; cambia solo il modo di scrivere il numero, non il suo valore. Un disegno DXF o DWG aperto mantiene la propria scelta (DIMDSEP), anche quando lo salvi di nuovo. Il testo di quota scritto a mano resta come è stato digitato.",
+        "Controlla le note del disegno in inglese con il pannello SPELL attivo — il dizionario inglese viene caricato solo quando apri SPELL (e funziona offline nell'app installata). Comandi CAD, materiali, misure, codici articolo, abbreviazioni, tabelle e campi generati vengono saltati, mentre i testi in altre lingue vengono segnalati anziché marcati come errori. Fai clic su una parola segnalata per eseguire lo zoom, scegli un suggerimento, digita la tua correzione, ignorala o aggiungila al dizionario personalizzato; gli oggetti sui layer bloccati restano in sola lettura e Ctrl+Z annulla ogni correzione.",
         "Inserisci testo a riga singola TEXT (DT), testo multiriga con ritorno a capo MTEXT (MT) o direttrici di richiamo con LEADER / MLEADER.",
         "Usa ARCTEXT per disporre testo lungo un arco.",
         "Inserisci distinte BOM con TABLE (supporta formule attive come =SUM(C2:C4) e importazione CSV tramite DATALINK). TOLERANCE apre un compositore di riquadri GD&T: scegli dai menu simbolo caratteristico, diametro, tolleranza, condizione di materiale e riferimenti datum. Aggiungi righe di controllo per creare un riquadro impilato; l'anteprima mostra ogni cella prima del posizionamento.",
         "TABLE, FIELD, TOLERANCE e DATALINK si posizionano sull'area grafica: dopo la finestra di dialogo l'oggetto segue il cursore come anteprima fantasma con OSNAP; fai clic per posizionarlo (o digita x,y), Esc annulla. Un riquadro GD&T può tracciare una freccia direttrice: fai clic prima sul foro o bordo, poi sul punto di posizionamento del riquadro.",
         "QDIM, DIMSPACE, DIMINSPECT, MLEADERALIGN, TCOUNT e STROKEFONT funzionano con o senza selezione: se nulla è selezionato chiedono di scegliere gli oggetti sull'area grafica e premere Invio. QDIM mostra poi le quote concatenate come anteprima fantasma finché non fai clic sulla posizione della linea di quota. ARCTEXT, DIMJOGGED e DIMBREAK richiedono un solo oggetto: fai clic su di esso (senza Invio) oppure selezionalo prima.",
-        "Annota › Strumenti quota, direttrice e dati: Spezza quota (DIMBREAK, fai clic su una quota per un'interruzione manuale o scegli Automatico per interrompere gli incroci nelle quote selezionate o in tutte le quote visibili). Spaziatura auto (DIMAUTOSPACE) mantiene le quote più corte all'interno di quelle più lunghe e sposta all'esterno testi sovrapposti o linee di estensione che si incrociano, con anteprima prima di applicare all'intero disegno. Quota ispez. (DIMINSPECT) imposta etichetta, percentuale e forma; Allinea direttrici (MLEADERALIGN) allinea a una linea selezionata; Numera elementi (TCOUNT) e Foglio di lavoro (WORKSHEET) usano la geometria del disegno. Incidi testo (STROKEFONT) conserva una copia modificabile su un layer nascosto."
+        "Annota › Strumenti quota, direttrice e dati: Spezza quota (DIMBREAK, fai clic su una quota per un'interruzione manuale o scegli Automatico per interrompere gli incroci nelle quote selezionate o in tutte le quote visibili). Spaziatura auto (DIMAUTOSPACE) mantiene le quote più corte all'interno di quelle più lunghe e sposta all'esterno testi sovrapposti o linee di estensione che si incrociano, con anteprima prima di applicare all'intero disegno. Quota ispez. (DIMINSPECT) imposta etichetta, percentuale e forma; Allinea direttrici (MLEADERALIGN) allinea a una linea selezionata; Numera elementi (TCOUNT) e Foglio di lavoro (WORKSHEET) usano la geometria del disegno. Incidi testo (STROKEFONT) conserva una copia modificabile su un layer nascosto.",
+        "Le nuove quote vanno sul layer dove il disegno tiene le sue quote, oppure sul layer corrente se lo hai reso corrente per loro (un layer vuoto o con solo quote o testo). In Stili quota, Layer per le nuove quote sceglie tra Automatico, Layer corrente o un layer con nome. Quando una quota non va sul layer corrente, la barra sotto la riga di comando nomina il layer e propone Sposta sul layer corrente.",
+        "Fai doppio clic su un testo, un testo multilinea, una quota, una direttrice o una tabella per digitare il nuovo testo in Proprietà. Enter o uscire dal campo lo salva come un solo passo di annullamento; Esc mantiene il testo precedente."
+      ]
+    },
+    "dimension-value-place": {
+      "title": "Sposta il valore di una quota o mettilo fuori",
+      "summary": "Metti il valore di una quota dove vuoi, per esempio fuori dalla linea di quota, e rimettilo al suo posto con un clic.",
+      "coreTitle": "Sposta il valore di una quota o mettilo fuori",
+      "coreSummary": "Metti il valore di una quota dove vuoi, per esempio fuori dalla linea di quota, e rimettilo al suo posto con un clic.",
+      "keywords": [
+        "quota",
+        "quotatura",
+        "dim",
+        "valore",
+        "testo di quota",
+        "sposta valore",
+        "sposta testo",
+        "fuori",
+        "frecce fuori",
+        "rimetti a posto",
+        "ripristina",
+        "grip",
+        "linea di richiamo",
+        "stretta",
+        "dimtedit",
+        "dimtmove",
+        "dimatfit",
+        "lineare",
+        "allineata",
+        "angolare",
+        "lunghezza d’arco"
+      ],
+      "steps": [
+        "Seleziona una quota lineare, allineata, angolare o di lunghezza d’arco. Sul suo valore c’è un grip.",
+        "Fai clic sul grip del valore, poi fai clic dove deve andare il valore, per esempio fuori dalla linea di quota. Esc annulla e Ctrl+Z torna indietro.",
+        "In DIMSTYLE, «Quando il valore viene spostato» sceglie cosa succede: «La linea di quota segue il valore», «Una linea porta al valore» o «Il valore resta da solo, senza linea». «Salva e imposta stile di quota corrente» usa la scelta per tutte le quote con quello stile. Vale anche per i valori che non hanno spazio tra le linee di estensione e vanno fuori da soli.",
+        "Per rimettere il valore al centro della linea di quota, seleziona la quota e scegli «Rimetti il valore al suo posto» in Proprietà.",
+        "Se c’è poco spazio tra le linee di estensione, le frecce vanno fuori da sole, e anche il valore se non ci sta. Le quote con spazio restano come prima.",
+        "Il valore resta dove l’hai messo quando salvi in DXF o DWG e riapri il file, in PDF e SVG, e dopo MOVE, ROTATE, SCALE, MIRROR, STRETCH e annulla."
       ]
     },
     "parametric-constraints": {
@@ -602,8 +653,9 @@
       "steps": [
         "Passa da Modello a una scheda Layout (es. Layout1 / Layout2) nella Barra di stato in basso per visualizzare l'anteprima del foglio con squadratura e cartiglio.",
         "Usa LAYOUT e MVIEW per configurare formato carta (A4–A0, ANSI/Arch), orientamento, scala (1:1, 1:50, 1:100, Adatta), stile di stampa monocromatico e più finestre di layout in scala.",
-        "Premi Ctrl+P o esegui PLOT per esportare un PDF vettoriale nitido e ricercabile direttamente dal browser o dall'app desktop.",
-        "Usa PUBLISH per esportare più layout insieme, oppure ETRANSMIT per raccogliere DWG, DXF, F2D, sottoposti raster e manifesto in un unico archivio ZIP."
+        "Premi Ctrl+P o avvia PLOT per esportare un PDF vettoriale nitido e ricercabile. Scegli Area di stampa (Intero disegno, Selezione o Scegli finestra sul disegno — Esc annulla solo la finestra e torna mantenendo le tue scelte) e Margini (Standard 10 mm o Pagina intera 0 mm per fogli 1:1 fino al bordo senza il bordo esterno di Desk2D). L'anteprima segue la tabella penne CTB/STB attiva, Monocromatico e Scala di grigi. Scurisci colori chiari agisce solo su linee, testi e tratteggi a linee (riempimenti pieni e sfumature mantengono la luminosità, tranne il Colore 7), e Monocromatico stampa i riempimenti in scala di grigi; le tue regole CTB/STB hanno sempre la priorità. Con scala fissa, la finestra avvisa se il disegno viene tagliato e offre correzioni in un clic: Pagina intera (margine 0 mm), ruota foglio, formato più grande o scala minore.",
+        "Usa PUBLISH per esportare più layout insieme, oppure ETRANSMIT per raccogliere DWG, DXF, F2D, sottoposti raster e manifesto in un unico archivio ZIP.",
+        "File › Esporta tutto come PDF… (EXPORTALLPDF) esporta tutti i disegni aperti: ogni foglio che hai impostato diventa una pagina a sé, nel suo formato carta e orientamento. I fogli predefiniti mai toccati vengono esclusi, e la finestra dice quante pagine avrà il PDF."
       ]
     },
     "sheets-publish-package": {
@@ -636,7 +688,7 @@
         "Output › Fogli e pubblicazione › Fogli (LAYOUT) elenca i tuoi fogli. Desk2D avvia ogni disegno con due fogli automatici; rinominandone uno o aggiungendo una finestra di layout diventa personalizzato.",
         "MVIEW posiziona una finestra di layout con il mouse: fai clic su due vertici opposti del foglio. Gli angoli si agganciano al bordo foglio, al margine, al cartiglio e ad altre finestre. Digita 50 per 1:50 o FIT per la scala automatica; ARRANGE distribuisce finestre uniformi sul foglio. Invio o Esc termina.",
         "VPLAYER nasconde o mostra un layer in una sola finestra di layout: digita il nome del layer (es. ARREDI) e digitalo di nuovo per mostrarlo. Funziona anche dallo Spazio modello: Desk2D passa automaticamente al foglio.",
-        "PAGESETUP imposta formato carta, orientamento, scala, cartiglio, titolo del foglio e numero di disegno. PLOTSTYLE imposta la tabella penne: colore su schermo → colore su carta e spessore penna.",
+        "PAGESETUP imposta formato carta, orientamento, scala, margini (Standard 10 mm o Pagina intera 0 mm), cartiglio, titolo e numero disegno. PLOTSTYLE imposta la tabella penne: colore schermo → colore e spessore su carta.",
         "PUBLISH salva i fogli selezionati in un unico PDF (con layer PDF). SHEETSET fa lo stesso su più disegni, numera i fogli e può posizionare una tabella indice sull'area grafica.",
         "Pacchetto e scambio: ETRANSMIT crea un archivio ZIP con il disegno, il DXF, le tabelle penne e l'elenco file; TEMPLATE salva un .dwt (modello DWG) e opzionalmente un .f2dt; SAVEGIT salva un formato testuale per il controllo versione (non esegue mai commit); DWGOUTMODERN salva DWG + DXF mostrando la versione DWG scritta."
       ],
@@ -699,10 +751,10 @@
         "audit"
       ],
       "steps": [
-        "Strumenti › Confronto DWG: apri entrambe le revisioni e fai clic su Confronta; la finestra deduce quale disegno è il più vecchio dai nomi (modificalo se necessario). Rosso = rimosso, verde = aggiunto, blu = spostato, conteggiati dal disegno più vecchio a quello più recente. La scheda dei risultati resta accanto al disegno con filtri, Esporta CSV e \"Copia oggetti aggiunti\" (salta i duplicati e le linee di lunghezza zero).",
-        "Strumenti › Conteggio: conta l'intero disegno o la selezione, segnala i blocchi sovrapposti uno sull'altro (\"Seleziona le copie extra\" poi Canc) e posiziona una tabella di conteggio dove fai clic.",
-        "Strumenti › Distinta parti (BOM): una riga per blocco con Qtà e una colonna per attributo (es. codice articolo). Scegli righe, tipi di blocco e colonne, quindi Scarica CSV (usa \";\" per Excel europeo) oppure posiziona la tabella sull'area grafica con anteprima fantasma e snap ad oggetto.",
-        "Strumenti › Controllo pre-esportazione → Pulisci e prepara mostra in anteprima le riparazioni, le linee sovrapposte e l'eventuale Unisci sullo stesso layer (0.001 mm). Applica in un solo passaggio, annulla con Ctrl+Z. Esamina eventuali problemi residui prima di esportare in DXF. Il controllo elenca errori del disegno, oggetti di lunghezza zero, valori quota Z, estremità aperte, quote sovrapposte e copie impilate — ciascuno con \"Seleziona e zoom\" e correzione. Verifica e ripara chiede conferma prima di eliminare qualsiasi oggetto (Ctrl+Z annulla).",
+        "Strumenti › Confronto DWG: apri entrambe le revisioni e fai clic su Confronta; la finestra propone quale disegno è il più vecchio in base alla revisione, alla data salvata nel file, alla data del file o all’ordine di apertura, chiede quando nulla lo indica, e Scambia inverte l’ordine. Rosso − = rimosso, verde + = aggiunto, blu → = spostato, arancione Δ = modificato (prima → dopo; fai clic su una riga dell’elenco delle modifiche per ingrandirla), conteggiati dal disegno più vecchio a quello più recente. La scheda dei risultati resta accanto al disegno con filtri, Esporta CSV e \"Copia oggetti aggiunti\" (salta i duplicati e le linee di lunghezza zero).",
+        "Strumenti › Conteggio: conta l'intero disegno o la selezione, segnala i blocchi sovrapposti uno sull'altro (\"Seleziona le copie extra\" poi Canc) e posiziona una tabella di conteggio dove fai clic. Vengono contati anche i blocchi dentro altri blocchi: una riga mostra ad es. \"SGABELLO 4 (1 nel disegno, 3 dentro altri blocchi)\", e Seleziona sceglie le copie singole e i blocchi che contengono le altre.",
+        "Strumenti › Distinta parti (BOM): una riga per blocco con Qtà e una colonna per attributo (es. codice articolo). Scegli righe, tipi di blocco e colonne, quindi Scarica CSV (usa \";\" per Excel europeo) oppure posiziona la tabella sull'area grafica con anteprima fantasma e snap ad oggetto. \"Conta i blocchi dentro altri blocchi\" è attivo di default: un blocco che ne contiene altri (ad es. un'isola cucina) mantiene la sua riga, e ogni blocco al suo interno viene contato una volta nella propria riga, quindi niente viene contato due volte. Disattivalo per elencare solo i blocchi inseriti direttamente nel disegno. Conteggio, distinta parti, la sua tabella e il CSV danno gli stessi numeri. Gli oggetti su layer nascosti o congelati non vengono contati, nemmeno dentro i blocchi, a meno che tu non spunti \"Includi oggetti sui layer nascosti\".",
+        "Strumenti › Controllo pre-esportazione → Pulisci e prepara mostra in anteprima le riparazioni, le linee sovrapposte e l'eventuale Unisci sullo stesso layer (0.001 mm). Applica in un solo passaggio, annulla con Ctrl+Z. Esamina eventuali problemi residui prima di esportare in DXF. Il controllo elenca errori del disegno, oggetti di lunghezza zero, valori quota Z, estremità aperte, quote sovrapposte e copie impilate — ciascuno con \"Seleziona e zoom\" e correzione. Verifica e ripara chiede conferma prima di eliminare qualsiasi oggetto (Ctrl+Z annulla). Aperto dalla finestra PDF, indica la voce da controllare e offre ‹ Torna alla finestra PDF con le scelte invariate. Per laser e CNC, estremità aperte e percorsi doppi seguono le stesse regole di Studio Laser, con un clic per pulirli in Studio Laser; un disegno che non sembra un lavoro di taglio, come una pianta, riceve invece una breve nota. AUDIT controlla solo i dati del disegno, non se il file si può tagliare.",
         "Vista › Traccia di revisione: un layer di commenti rosso sopra il disegno; il disegno originale non viene mai modificato. Strumenti › Condividi per revisione salva una pagina HTML offline per il cliente; il suo file .json salvato viene reimportato con Importa revisioni come nuovo layer di revisione (inattivo)."
       ]
     },
@@ -729,7 +781,7 @@
       "steps": [
         "Ogni finestra aperta dispone del proprio slot isolato di salvataggio automatico (sicuro con più schede e server Windows RDS multi-utente).",
         "I disegni piccoli e medi eseguono un salvataggio automatico rapido nella memoria del browser; i disegni grandi (oltre 4.000 entità di primo livello o oltre 12.000 entità di blocco) passano automaticamente al salvataggio asincrono su IndexedDB così che digitazione e pan non si blocchino mai.",
-        "Se una finestra si chiude in modo imprevisto con modifiche non salvate, fai clic su Ripristina salvataggio automatico nella barra delle schede disegno al riavvio successivo.",
+        "Se una finestra si chiude in modo imprevisto con modifiche non salvate, al riavvio successivo la scheda iniziale mostra per primi i disegni non salvati: fai clic su Ripristina tutti oppure su Ripristina in una riga. Non viene eliminato nulla a meno che tu non scelga Elimina e confermi; il pulsante nella barra delle schede disegno mostra di nuovo l’elenco.",
         "I disegni di grandi dimensioni usano un indice spaziale BVH 2D, rendering Canvas2D raggruppato per stile, culling del frustum e aggiornamenti canvas a doppio livello per mantenere fluidi passaggio del mouse, snap, pan e zoom."
       ],
       "tips": [
@@ -818,7 +870,7 @@
     },
     "sketch-dimensions": {
       "title": "Quote di schizzo: disegna a grandi linee, poi quota (SKETCHDIM)",
-      "summary": "Disegna un contorno approssimativo, fai clic su un lato, posiziona la quota e digita la lunghezza: la quota comanda la geometria. Le quote condotte sono mostrate tra parentesi.",
+      "summary": "Disegna un contorno approssimativo, poi fai clic su un lato, un cerchio, un arco o due linee, posiziona la quota e digita il valore: la quota comanda la geometria. Le quote condotte sono mostrate tra parentesi.",
       "keywords": [
         "schizzo",
         "quota di schizzo",
@@ -829,18 +881,24 @@
         "inventor",
         "parametrico",
         "lunghezza",
+        "raggio",
+        "diametro",
+        "angolo",
         "riferimento"
       ],
       "steps": [
         "Attiva Mostra funzioni in anteprima / sperimentali nelle Impostazioni, apri la scheda Parametrico e fai clic su Quota schizzo (oppure digita SKETCHDIM).",
-        "Disegna prima la forma a grandi linee con LINE, PLINE o RECTANG. Le misure non devono essere esatte.",
-        "Fai clic su una linea o su un lato rettilineo di polilinea. Una quota segue il cursore: fai clic dove va la linea di quota (OSNAP funziona). Allineata, Orizzontale e Verticale nella riga di comando cambiano ciò che viene misurato.",
-        "Digita la lunghezza nella casella della quota e premi Invio: la geometria cambia subito. Invio senza un nuovo valore mantiene la lunghezza attuale. Esc annulla la quota in corso.",
-        "In seguito fai doppio clic su una quota per digitare un nuovo valore. Ctrl+Z annulla una quota o una modifica alla volta.",
-        "Quando altre regole fissano già una lunghezza, la quota è condotta: è mostrata tra parentesi e riporta solo la lunghezza. Seleziona una quota e premi Canc per rimuoverla insieme alla sua regola."
+        "Disegna prima la forma a grandi linee con LINE, PLINE, RECTANG, CIRCLE o ARC. Le misure non devono essere esatte.",
+        "Lunghezza: fai clic su una linea o su un lato rettilineo di polilinea. Una quota segue il cursore: fai clic dove va la linea di quota (OSNAP funziona). Allineata, Orizzontale e Verticale nella riga di comando cambiano ciò che viene misurato.",
+        "Raggio o diametro: fai clic su un cerchio, un arco o un tratto curvo di polilinea. Fai clic dove va la quota. Raggio e Diametro nella riga di comando passano da R a Ø.",
+        "Angolo: fai clic su una linea, poi su una seconda linea o un lato rettilineo non parallelo. Sposta il mouse nell’angolo che vuoi (la quota mostra quale) e fai clic per posizionarla.",
+        "Digita il valore nella casella della quota e premi Invio: la geometria cambia subito. Funzionano sia 12,5 sia 12.5. Invio senza un nuovo valore mantiene il valore attuale. Esc nella casella torna indietro per poter fare clic su un altro oggetto; un secondo Esc termina lo strumento.",
+        "Se altre quote o regole sono di ostacolo, la casella le nomina con parole semplici e le segna in rosso nel disegno. Modifica o elimina prima quella, oppure fai clic su Aggiungi come condotta per mantenere la nuova quota tra parentesi.",
+        "In seguito fai doppio clic su una quota per digitare un nuovo valore. Ctrl+Z annulla una quota o una modifica alla volta. Seleziona una quota e premi Canc per rimuoverla insieme alla sua regola."
       ],
       "tips": [
-        "Seleziona una linea prima di fare clic su Quota schizzo per passare subito al posizionamento della sua quota. Seleziona una polilinea per poter scegliere solo i suoi lati.",
+        "Seleziona una linea, un cerchio o un arco prima di fare clic su Quota schizzo per passare subito al posizionamento della sua quota. Seleziona due linee per quotare l’angolo tra loro. Seleziona una polilinea per poter scegliere solo i suoi lati e archi.",
+        "Un raggio su un tratto curvo di polilinea mantiene la curvatura del tratto: i due estremi si spostano in modo che l’arco abbia il nuovo raggio.",
         "I file DWG e DXF ricevono la geometria calcolata e le quote come quote normali. Le regole di comando vengono salvate nel file .f2d."
       ]
     },
@@ -863,13 +921,17 @@
         "laser",
         "plasma",
         "compensato",
-        "tabella"
+        "tabella",
+        "solo lamiere"
       ],
       "steps": [
         "Apri Output -> Nesting 2D (oppure digita NEST / NESTING nella Riga di comando).",
         "Usa la geometria del disegno corrente oppure importa più file parte .dxf, .dwg, .svg o .f2d in un solo lotto direttamente dentro Studio Nesting.",
         "Modifica quantità, rotazioni consentite, blocco venatura, priorità e dimensioni/margini del foglio nella tabella parti in stile Excel.",
-        "Avvia il nesting a forma reale in background (i fori bullone interni restano solidali alla parte madre), quindi usa Esporta foglio DXF per ogni foglio oppure fai clic su Apply to Drawing (Applica al disegno)."
+        "Avvia il nesting a forma reale in background (i fori bullone interni restano solidali alla parte madre), quindi usa Esporta foglio DXF per ogni foglio oppure fai clic su Apply to Drawing (Applica al disegno).",
+        "Dopo Apply to Drawing (Applica al disegno) gli originali restano dove sono, quindi un file dell’intero disegno taglierebbe ogni pezzo due volte. Per il laser scegli Solo lamiere: lo offrono il pulsante dopo l’applicazione, Esporta DXF/DWG/SVG (anche con i comandi DXFOUT, DWGOUT e SVGOUT), DWG + DXF, Invia come ZIP, Esportazione in batch, WBLOCK, Stampa e Pubblica PDF. Solo lamiere viene ricordato per questo nesting; Intero disegno vale solo per quel file. Dividi parti divide i pezzi sulle lamiere. Salva e Salva con nome salvano sempre l’intero disegno.",
+        "Controlla prima del taglio, nella finestra di nesting, conta linee e archi disegnati due volte (verrebbero tagliati due volte) e li elimina con un clic (Elimina duplicati). Mostra ogni contorno che non si chiude con il motivo, e lascia fuori dal nesting un cartiglio o una cornice (Nidifica come pezzo lo rimette dentro). Esporta foglio DXF scrive un DXF per foglio, azzerato in 0,0, in un unico ZIP.",
+        "I pezzi usano il testo di marcatura interno o il nome del blocco e mantengono l’ordine del disegno. Ogni scheda lamiera mostra quali e quanti pezzi si trovano su quella lamiera, ed Esporta PDF crea un riepilogo multipagina con numeri di lamiera e quantità per lamiera. Alla riapertura vengono ricordati formato lamiera, distanza e Riempi lamiera, + Aggiungi file mantiene il disegno attivo insieme ai file aggiunti, i piccoli incroci sugli spigoli vengono rifilati allo spigolo esatto e disattivando Mantieni fori appare un avviso chiaro."
       ]
     },
     "nesting-remnant": {
@@ -923,10 +985,10 @@
         "Usa le regole nome file (+ Taglia a sinistra, + Taglia a destra, + Sostituisci) per estrarre parte di ciascun nome file — ad es. 1_1234-rev3_dex2.dxf → 1234-rev3 tagliando a sinistra al 1° \"_\" da sinistra e a destra al 1° \"_\" da destra. Usa \"Aggiungi a tutti i file\" per accodare, anteporre o impilare testo di lotto (es. \"lotto 41235\") dopo o sotto il testo, oppure personalizza il modello con token come {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3}.",
         "Fai clic su + Aggiungi file o + Aggiungi cartella (oppure trascina i file) per caricare un lotto. Ogni riga mostra il nome file, il testo che verrà inciso (modificabile sul posto), la sottoriga, l'altezza, l'adattamento e gli avvisi.",
         "Scorri con i tasti freccia o Prec./Succ. e confronta Prima / Dopo. Fai clic in qualsiasi punto dell'anteprima (o trascina in Dopo) per posizionare l'incisione per quel file; Ruota 90°, Posizione auto, coordinate X / Y esatte e altezza per singolo file (H) si trovano sotto l'anteprima.",
-        "Per il disegno aperto fai clic su Apply to Drawing (Applica al disegno) (un solo passaggio di Annulla) o Posiziona sul disegno per scegliere tu la posizione con anteprima fantasma e snap ad oggetto (un riquadro rosso non viene posizionato; R ruota, Esc annulla e riporta al lotto). Il disegno aperto viene modificato solo sul posto. Per i file del lotto fai clic su Save (Salva): nulla viene scritto prima, gli originali non vengono mai sovrascritti senza conferma e viene incluso un report (CSV/JSON)."
+        "Per il disegno aperto fai clic su Applica al disegno (aggiorna sul posto in un passo di Annulla) o su Posiziona sul disegno per scegliere la posizione con anteprima e snap agli oggetti (un riquadro rosso non viene posizionato; R ruota, Esc annulla e torna al lotto). Applica al disegno funziona anche su qualsiasi file caricato nel lotto per aggiungere il pezzo inciso al disegno aperto in un solo passo di Annulla. Quando aggiungi file al lotto, la riga del disegno aperto viene deselezionata automaticamente per il salvataggio. Fai clic su Salva per esportare i file selezionati: non viene scritto nulla prima, gli originali non vengono mai sovrascritti senza chiedere ed è incluso un report (CSV/JSON)."
       ],
       "tips": [
-        "Il testo che non entra all'altezza minima, o che non ha un contorno chiuso, viene contrassegnato \"Da verificare\" e non viene salvato finché non lo sposti o modifichi le impostazioni.",
+        "Il testo che non entra all’altezza minima o non ha un contorno chiuso viene segnato come \"Da controllare\" e non viene salvato finché non lo sposti o modifichi le impostazioni. Le righe spuntate che non possono essere salvate sono elencate con il motivo sia prima di Salva (con il pulsante Mostra primo) sia dopo Salva.",
         "Scegli \"Linee esplose\" quando il software laser/CAM non legge le entità TEXT. TEXT utilizza il carattere SHX a tratto singolo corrispondente (simplex.shx, romans.shx …).",
         "Sostituisci vecchia incisione rimuove il testo e i tratti di incisione Desk2D riconosciuti nella parte. Linee e polilinee senza tag vengono conservate, inclusi i tratti di esportazioni precedenti.",
         "Il layer di incisione viene mantenuto separato dal layer di taglio così la macchina può assegnarlo a una penna di marcatura. Se un disegno ha già il contorno di taglio su quel layer, la riga rimane bloccata finché non scegli un altro layer.",
@@ -934,11 +996,12 @@
       ]
     },
     "ai-to-laser-studio": {
-      "title": "AI → Laser Studio — Da Illustrator (.ai) a file pronti per il laser (AILASER)",
+      "title": "Illustrator → Laser Studio — Da file Illustrator (.ai) a file pronti per il laser (AILASER)",
       "summary": "Prepara automaticamente file Adobe Illustrator (.ai), SVG, PDF o disegni CAD aperti per il taglio laser senza perdita di dettagli: mappatura layer/operazioni (CUT / SCORE / ENGRAVE), chiusura micro-aperture, unione sovrapposizioni, ponticelli stencil automatici sulle isole flottanti, adattamento archi tangenti fluidi ed esportazione DXF/SVG in 1 clic.",
       "keywords": [
         "ai",
         "illustrator",
+        "ai → laser",
         "ailaser",
         "laser",
         "taglio",
@@ -962,7 +1025,7 @@
         "confronta"
       ],
       "steps": [
-        "Apri Strumenti → AI → Laser (oppure digita AILASER / AILASERSTUDIO). Con un disegno aperto o oggetti selezionati si carica subito; su un disegno vuoto fai clic su + Aggiungi file o trascina uno o più file .ai/.svg/.pdf.",
+        "Apri Strumenti → Illustrator → Laser (oppure digita AILASER / AILASERSTUDIO). Con un disegno aperto o oggetti selezionati si carica subito; su un disegno vuoto fai clic su + Aggiungi file o trascina uno o più file .ai/.svg/.pdf.",
         "Confronta Prima e Dopo affiancati o con lo slider a tendina. Mostra modifiche (attivo per impostazione predefinita) attenua in grigio tutto ciò che è rimasto invariato in Dopo ed evidenzia solo ciò che è cambiato — tagli doppi rimossi (tratteggiato, ✕), aperture chiuse e segmenti uniti (○), percorsi spostati su SCORE/ENGRAVE (◇), contorni riparati o fusi (□), ponticelli aggiunti (■) e punti che richiedono ancora attenzione (▲) — ciascuno con colore, tipo di linea e simbolo dedicati. Anche i percorsi levigati (curve riadattate ad archi, punteggiato) hanno una categoria propria. Fai clic su un chip della legenda per nascondere o mostrare una categoria; disattiva Mostra modifiche per vedere i normali colori CUT/SCORE/ENGRAVE. In Prima, la legenda spiega anche i marcatori di anomalia rilevati nell'originale: isole flottanti (viola tratteggiato), estremità aperte (punti rossi) e incroci (anelli arancioni).",
         "Fai clic su qualsiasi riga del riepilogo modifiche (ad esempio \"Rimosso 1 duplicato…\") per eseguire lo zoom su Prima e Dopo nel punto esatto dell'intervento; fai clic di nuovo per passare al punto successivo (1/3, 2/3 …). Premi Esc o Adatta tutto per rimuovere l'evidenziazione e tornare alla vista completa.",
         "Controlla il riepilogo metriche (Tagli aperti, Incroci, Isole, Archi adattati, Nodi, Dimensioni in mm) e sovrascrivi direttamente il ruolo di qualsiasi layer Illustrator (Auto / CUT / SCORE / ENGRAVE / Ignora).",
@@ -975,6 +1038,36 @@
         "L'adattamento ad archi tangenti sostituisce spline pesanti e fitti micro-segmenti con veri archi circolari (errore di corda <= 0.03 mm), garantendo tagli laser G02/G03 rapidi e senza bruciature sia in DXF R12 sia in SVG.",
         "I percorsi levigati (curve riadattate ad archi) interessano in genere quasi ogni tracciato, quindi tale categoria parte nascosta in Mostra modifiche — a meno che la levigatura non sia l'unica modifica geometrica di quel file. Fai clic sul relativo chip per vedere quali curve sono state riadattate.",
         "Il badge mostra ✓ Pronto per laser solo quando non c'è nulla da verificare (avvisi di importazione o pulizia); altrimenti indica ⚠ Pronto per laser — controlla avvisi, in linea con lo stato Verifica nell'elenco file."
+      ]
+    },
+    "academy-mode": {
+      "title": "Modalità Academy — il breve video del comando che avvii (ACADEMY)",
+      "summary": "Un aiuto all’apprendimento in anteprima: mentre è attiva, ogni comando che avvii dalla barra multifunzione o dalla riga di comando mostra il suo breve video in una colonna stretta accanto al disegno, ad esempio il video di LINE quando avvii LINE.",
+      "keywords": [
+        "academy",
+        "modalità academy",
+        "imparare",
+        "apprendimento",
+        "corso",
+        "formazione",
+        "video",
+        "filmato",
+        "tutorial",
+        "guida",
+        "youtube"
+      ],
+      "steps": [
+        "Attiva Impostazioni → Mostra funzioni in anteprima / sperimentali, seleziona Modalità Academy sotto e fai clic su Salva. Puoi anche fare clic su Vista → Academy, o digitare ACADEMY, per attivarla e disattivarla.",
+        "Avvia un comando come al solito, da un pulsante della barra multifunzione o digitandolo (ad esempio L per LINE). Il comando funziona normalmente; una colonna stretta accanto al disegno (mai sopra) mostra la copertina e il titolo del suo breve video.",
+        "Fai clic sulla copertina per guardare il video. Si apre su YouTube in una finestra del browser separata; se il browser non lo consente, si apre in una nuova scheda come prima. Nulla viene caricato da YouTube prima del clic.",
+        "Scegli in fondo alla colonna come viene mostrata. Aprire da solo (predefinito): attende come una striscia sottile sul bordo, si apre da sola quando avvii un comando con un video e si richiude per un comando senza video. Non si apre mai sotto il puntatore del mouse né mentre tieni premuto un pulsante del mouse; aspetta che ti sposti. Sempre: resta aperta. Manuale: resta una striscia finché non fai clic su di essa.",
+        "Trascina il bordo sinistro della colonna aperta per allargarla o restringerla, oppure usa − e + in basso. Con la tastiera, raggiungi il bordo con Tab e usa ← e →. Il disegno resta dov’è e la larghezza viene ricordata.",
+        "Fai clic su › per comprimere la colonna nella striscia sottile; fai clic sulla striscia per espanderla. Esc prima annulla un comando in corso o cancella la selezione; l’Esc successivo nel disegno comprime la colonna aperta (con Sempre resta aperta). ✕, o Esc nella colonna, la chiude e disattiva la modalità Academy, così Vista → Academy non appare più premuto; fai clic su Vista → Academy per riaprirla.",
+        "I comandi senza un breve video proprio mostrano una nota neutra invece di un video. Disattiva di nuovo la modalità Academy con Vista → Academy o in Impostazioni."
+      ],
+      "tips": [
+        "Il pannello non prende mai la tastiera: Esc nel disegno annulla prima il comando in corso e gli oggetti selezionati in precedenza restano selezionati.",
+        "I video sono gli stessi della Guida F1 in Video, quindi una ricerca lì trova anche ogni video dei comandi."
       ]
     },
     "dxf-laser-cleanup": {
@@ -1005,14 +1098,15 @@
         "In Regole e output scegli un profilo, attiva/disattiva le regole, imposta Mantieni layer / Rimuovi anche layer / colori, unione contorni e output (DXF R12 o R2000, un solo layer e colore); puoi salvare il tuo profilo personale.",
         "Premi Save (Salva) per scaricare un archivio ZIP contenente i DXF ripuliti con suffisso _laser. Estrailo nella cartella di destinazione. Il report CSV/JSON opzionale elenca cosa è stato rimosso da ciascun file.",
         "Se un file ha una dichiarazione di unità errata ma le sue coordinate sono già espresse in millimetri, scegli Correggi unità sorgente in mm in Eccezioni per quel file.",
-        "Per il disegno aperto puoi invece fare clic su Apply to Drawing (Applica al disegno): gli oggetti vengono eliminati in un unico passaggio e un solo Annulla (Ctrl+Z) li ripristina."
+        "Fai clic su Applica al disegno sul disegno aperto per rimuovere gli oggetti puliti in un passo di Annulla (Ctrl+Z), oppure su un file caricato del lotto per aggiungere la sua geometria pulita al disegno aperto in un solo passo di Annulla. I file spuntati che non possono essere salvati sono elencati con il motivo prima e dopo Salva."
       ],
       "tips": [
         "Le regole contrassegnate con ◆ usano euristiche geometriche (rilevamento squadratura, svasatura, arco ¾ di filettatura, linee di piega, segni di centro): controlla l'anteprima Dopo e usa Eccezioni se una regola non è corretta.",
         "I casi incerti contrassegnano il file come \"Verifica\": anelli di svasatura o archi di filettatura privi di richiamo CSK/M8 sul foro, una linea singola che attraversa un foro, forme chiuse con tipo di linea tratteggiato/asse o su layer congelato. Il profilo Conservativo disattiva tutte le stime geometriche e utilizza solo nomi layer/blocchi, tipi di oggetto e tipi di linea.",
         "La geometria di taglio mantenuta non viene mai spostata né scalata; i segmenti sciolti vengono uniti solo quando le loro estremità sono più vicine della tolleranza di unione (predefinita 0.001 mm).",
         "Se un file termina con \"Nessuna geometria di taglio rimasta\", aggiungi il layer delle parti a Mantieni layer oppure disattiva la regola corrispondente per quel file.",
-        "Un solo disegno con molte parti? Dividilo prima con Dividi parti (SPLITPARTS) salvando le parti come file DXF, poi trascina quei file in Pulizia laser."
+        "Un solo disegno con molte parti? Dividilo prima con Dividi parti (SPLITPARTS) salvando le parti come file DXF, poi trascina quei file in Pulizia laser.",
+        "Per mantenere le linee di piega come marcature, togli la spunta a Linee di piega in Rimuovi oppure aggiungi il layer di piega a Mantieni layer. Non vengono mai tagliate: restano sul loro layer (BEND o il nome del layer stesso) in Dopo, dopo Applica al disegno e nel DXF salvato, così il programma di taglio può saltare quel layer. Se un oggetto su un layer di piega non è una linea retta, Laser Clean ti chiede prima di salvare se è una linea di piega o un taglio."
       ]
     },
     "finger-joint-box": {
@@ -1076,15 +1170,16 @@
       "steps": [
         "Apri la scheda Output -> gruppo CNC, Laser e Nesting. I pulsanti seguono l'ordine del flusso: Diagnostica geometria, Scarichi ang., Offset larghezza taglio, CNC / CAM (G-code) e Distinta di taglio.",
         "1. Diagnostica geometria (GEOMDOCTOR) — usalo per primo, soprattutto su file DXF provenienti da altri programmi: unisce linee separate in contorni chiusi, chiude piccole aperture, rimuove linee duplicate o di lunghezza zero e vertici ripetuti. Rettangoli e poligoni mantengono spigoli vivi. Controlla i contorni riparati e gli oggetti rossi tratteggiati da rimuovere, quindi scegli Applica o Annulla. Ctrl+Z revoca l'operazione.",
-        "2. Scarichi ang. / scarichi d'angolo (DOGBONE) — solo per fresa, prima del passaggio larghezza taglio: seleziona i contorni chiusi, poi digita il diametro fresa (es. 6 = fresa da 6 mm). Spigoli automatici (predefinito) inserisce uno scarico in ogni angolo di fori e tasche e solo negli angoli interni dei profili parte — gli spigoli esterni non vengono mai intaccati. Salta questo passaggio per laser o plasma.",
-        "3. Offset larghezza taglio (KERFCOMP) — prima del G-code: l'utensile asporta una striscia di materiale (la larghezza di taglio): circa 0.15 mm per il laser, circa 1.2 mm per il plasma, l'intero diametro fresa per la fresatrice. I percorsi utensile vengono scritti sul layer CAM_KERF (contorni esterni +½ taglio, fori −½ taglio); i tuoi profili originali restano invariati e ripetendo il comando i vecchi percorsi vengono sostituiti. Nello studio la larghezza di taglio della fresa segue automaticamente l'utensile selezionato.",
-        "4. CNC / CAM (GCODEOUT) — ultimo passaggio: scegli cosa tagliare (parti selezionate o tutte), fresa, macchina, profondità di taglio, profondità per passata, avanzamento F, mandrino S e ponticelli di tenuta. Simula percorso utensile mostra la traiettoria (rotella per zoom, trascina per pan) e il tempo macchina stimato; Esporta G-code (.nc) scrive le curve come archi G2/G3 e utilizza automaticamente i percorsi compensati. Per laser o plasma, esporta invece DXF/SVG dopo il passaggio 3.",
+        "2. Scarichi ang. (DOGBONE) — solo fresa, prima della compensazione taglio: seleziona contorni chiusi e inserisci il diametro della fresa (es. 4, 6 o 1/4\"). Il diametro viene ricordato tra DOGBONE, KERFCOMP e Studio CNC/CAM. Gli angoli automatici scaricano tutti gli angoli delle tasche e solo gli angoli interni dei profili esterni.",
+        "3. Offset larghezza taglio (KERFCOMP) — prima del G-code: laser ~0,15 mm, plasma ~1,2 mm, fresa l’intero diametro (mm o pollici). I percorsi vanno sul layer CAM_KERF (+½ esterno, −½ fori); i tuoi contorni restano invariati e riapplicarlo sostituisce i vecchi percorsi in un solo Annulla mantenendo la selezione.",
+        "4. CNC / CAM (GCODEOUT) — per ultimo: scegli cosa tagliare, una fresa di libreria o Diametro personalizzato (mm o in), macchina, spessore pannello, profondità, passata, avanzamento F, mandrino S e ponticelli. Lo studio indica X0 Y0 e Z0 (superficie superiore del materiale), confronta profondità e spessore, mostra la direzione di taglio, avvisa con correzione in un clic se una ritagliatura viene omessa (es. scarichi per una fresa più piccola) e chiede conferma prima del primo .nc. L’esportazione aggiunge la pausa di avvio mandrino (G4) corretta per il controllo quando S > 0.",
         "Distinta di taglio (CUTLIST) — per pianificare il materiale: scegli materiale e spessore, poi fai clic dove posizionare la tabella. I fori dentro un pannello vengono conteggiati per quel pannello e i contorni aperti offrono una correzione in un clic con Dottore geometria. Assegna nome, quantità e direzione venatura alle parti nel pannello Proprietà (Parte lista tagli)."
       ],
       "tips": [
         "Esegui sempre una prova a vuoto del nuovo G-code sopra il pannello (asse Z sollevato) prima del primo taglio reale e verifica punto zero, avanzamento e giri mandrino per il tuo materiale.",
-        "Il G-code viene scritto in mm (G21) per i disegni metrici e in pollici (G20) per i disegni in pollici.",
-        "L'ordine conta: pulizia → scarichi d'angolo → larghezza taglio → G-code. Gli scarichi aggiunti dopo la compensazione taglio rendono obsoleti i percorsi compensati (lo Studio blocca l'esportazione finché non riapplichi la compensazione); generare G-code prima della compensazione produce pezzi più piccoli di mezza larghezza di taglio."
+        "Il G-code è scritto in mm (G21) per disegni metrici e in pollici (G20) per disegni in pollici, con in cima un commento compatibile con il controllo che indica utensile, diametro, profondità, passate e unità. Senza compensazione raggio sul controllo i contorni chiusi vengono sempre fresati in direzione concorde fissa (profilo esterno orario, foro antiorario; discorde quando si sceglie la compensazione a destra) senza cambiare il disegno.",
+        "L'ordine conta: pulizia → scarichi d'angolo → larghezza taglio → G-code. Gli scarichi aggiunti dopo la compensazione taglio rendono obsoleti i percorsi compensati (lo Studio blocca l'esportazione finché non riapplichi la compensazione); generare G-code prima della compensazione produce pezzi più piccoli di mezza larghezza di taglio.",
+        "Dopo il Nesting 2D ogni foglio ha il suo file con X0 Y0 nell'angolo in basso a sinistra del foglio; più file arrivano in un unico ZIP. L'esportazione avvisa di estremità di percorso aperte e di percorsi che la fresa taglierebbe due volte."
       ]
     },
     "v5-studio-production-tools": {
@@ -1135,7 +1230,8 @@
         "SHEETSET combina più file .f2d/.dxf in un unico pacchetto con numerazione automatica, tabella indice dei contenuti ed esportazione PDF unita.",
         "ISOPROJECT proietta geometria 2D in viste Isometrica, Dimetrica, Cabinet, Cavaliera o Cilindrica con conversione esatta da cerchi a ellissi.",
         "STDPART / GEAR inserisce bulloni, dadi, rondelle, fori e ingranaggi cilindrici ad evolvente parametrici ISO/DIN.",
-        "LANGUAGE permette di cambiare la lingua dell'interfaccia principale mantenendo sempre attivi tutti i comandi CAD internazionali."
+        "LANGUAGE permette di cambiare la lingua dell'interfaccia principale mantenendo sempre attivi tutti i comandi CAD internazionali.",
+        "Un'immagine inserita con IMAGEATTACH viene attenuata sullo schermo, così le linee che disegni sopra restano visibili. Per vedere una foto o un logo a piena intensità, come viene stampato, selezionalo e deseleziona Mostra come sottoposto in Proprietà."
       ]
     },
     "split-parts-to-files": {
@@ -1260,10 +1356,12 @@
         "Le coordinate sono nel formato x,y senza spazi. Una riga vuota o uno spazio equivale a Invio.",
         "Le righe che iniziano con ; sono commenti.",
         "Esempio: LINE 0,0 200,0 200,100 0,100 C   disegna un rettangolo chiuso con LINE.",
-        "Puoi inserire un'espressione LISP su una riga, es. (setq r 10) e poi usare !r come input."
+        "Puoi inserire un'espressione LISP su una riga, es. (setq r 10) e poi usare !r come input.",
+        "-ARRAY (o -AR) chiede i suoi valori uno alla volta, come nella riga di comando: -ARRAY L  R 2 6 1280 456 copia l'ultimo oggetto in 2 righe e 6 colonne, distanti 1280 e 456. Un comando che in Desk2D apre solo una finestra di dialogo, come -PLOT, -INSERT o -VIEW, ferma lo script su quella riga e ne spiega il motivo."
       ],
       "tips": [
-        "Se un nome comando contiene un refuso, l'errore indica il numero di riga e suggerisce il comando più vicino (CIRCEL → CIRCLE)."
+        "Se un nome comando contiene un refuso, l'errore indica il numero di riga e suggerisce il comando più vicino (CIRCEL → CIRCLE).",
+        "Uno script viene eseguito fino alla fine, qualunque sia la sua lunghezza. Uno script lungo mostra l'avanzamento (Riga n di m); Esc o Arresta lo termina tra due comandi. Ciò che è stato eseguito resta, un solo Ctrl+Z lo annulla e il messaggio indica la riga. Il LISP in uno script viene interrotto dopo 10 secondi per espressione."
       ]
     },
     "scripts-lisp": {
@@ -1295,7 +1393,7 @@
       ],
       "tips": [
         "Esempio – numera i cerchi selezionati: (setq ss (ssget \"I\" '((0 . \"CIRCLE\")))) (setq i 0) (repeat (sslength ss) (setq pt (cdr (assoc 10 (entget (ssname ss i))))) (entmake (list '(0 . \"TEXT\") (cons 10 pt) '(40 . 8) (cons 1 (itoa (1+ i))))) (setq i (1+ i)))",
-        "Gli errori mostrano la riga dell'espressione non riuscita."
+        "Gli errori mostrano la riga dell'espressione non riuscita. Il codice che dura più di 10 secondi (per esempio un ciclo infinito) viene fermato e nel disegno non cambia nulla."
       ]
     },
     "scripts-js": {
@@ -1536,6 +1634,28 @@
         "esc",
         "interrompi",
         "deseleziona"
+      ]
+    },
+    "Esc (in a side panel)": {
+      "keys": "Esc (in un pannello laterale)",
+      "action": "Chiudi quel pannello (QuickCalc, Layer, Proprietà); un comando in corso continua",
+      "context": "Pannelli",
+      "keywords": [
+        "chiudi",
+        "pannello",
+        "escape",
+        "quickcalc",
+        "layer",
+        "proprietà"
+      ]
+    },
+    "Ctrl+1": {
+      "action": "Mostra / nascondi Proprietà",
+      "context": "Pannelli",
+      "keywords": [
+        "proprietà",
+        "pannello",
+        "properties"
       ]
     },
     "Enter / Space": {
@@ -2106,8 +2226,8 @@
     },
     "poweredit": {
       "categoryLabel": "Disegno e modifica",
-      "title": "Ripulire un DXF fornitore con gli strumenti Power Edit",
-      "summary": "Usa Inizio → Modifica → PowerScale (CALIBRATE) per impostare una distanza nota in un DXF ricevuto. La scheda Modifica Pro offre anche SIMPLIFYCURVES per curve PDF seghettate e SLOT per asole di montaggio mancanti.",
+      "title": "Ripulire un DXF del fornitore con gli strumenti Modifica Pro",
+      "summary": "Usa Inizio → Modifica → PowerScale (CALIBRATE) per impostare una distanza nota in un DXF del fornitore. La scheda Modifica Pro offre anche SIMPLIFYCURVES per curve PDF seghettate e SLOT per un'asola di montaggio mancante.",
       "langNote": "Audio + sottotitoli in 9 lingue",
       "keywords": [
         "power edit",
@@ -2144,8 +2264,8 @@
     },
     "engrave": {
       "categoryLabel": "File, layout e stampa PDF",
-      "title": "Incidere in batch i codici pezzo dal nome file su parti DXF",
-      "summary": "Rimuovi i prefissi di commessa e anno dai nomi file DXF con regole di taglio, controlla il testo a tratto singolo adattato automaticamente con il cursore prima/dopo a schermo intero, regola l'altezza per pezzo ed esporta ogni DXF con un layer ENGRAVE tramite ENGRAVETEXT.",
+      "title": "Incidere in batch i nomi dei pezzi dai nomi file delle parti DXF",
+      "summary": "Rimuovi i prefissi di commessa e anno dai nomi file DXF con regole di rimozione, controlla il testo a tratto singolo adattato automaticamente con il cursore prima/dopo a schermo intero, regola l'altezza per pezzo ed esporta ogni DXF con un layer ENGRAVE tramite ENGRAVETEXT.",
       "langNote": "Audio in 4 lingue + sottotitoli in 19",
       "keywords": [
         "incidi",
@@ -2202,7 +2322,7 @@
     },
     "compare": {
       "categoryLabel": "Layer, blocchi e annotazioni",
-      "title": "Confrontare revisioni ed estrarre distinta parti",
+      "title": "Confrontare revisioni ed estrarre la distinta parti",
       "summary": "Individua geometrie rimosse, aggiunte e spostate tra revisioni con DWGCOMPARE, conta i blocchi con COUNT ed esporta una distinta parti / BOM con DATAEXTRACTION.",
       "langNote": "Audio + sottotitoli in 9 lingue",
       "keywords": [
@@ -2240,7 +2360,7 @@
     },
     "regions": {
       "categoryLabel": "Precisione e disegno tecnico",
-      "title": "Operazioni booleane 2D, SuperHatch e Blend",
+      "title": "Operazioni booleane 2D, SuperHatch e Raccordo curva",
       "summary": "Unisci e sottrai forme con REGION e SUBTRACT, conta le piastrelle di pavimentazione con SUPERHATCH, aggiungi sfumature con GRADIENT e raccorda percorsi curvi con BLEND.",
       "langNote": "Audio + sottotitoli in 9 lingue",
       "keywords": [
@@ -2303,8 +2423,8 @@
     },
     "cam": {
       "categoryLabel": "File, layout e stampa PDF",
-      "title": "Scarichi d'angolo CNC, compensazione taglio, lista tagli e G-Code",
-      "summary": "Aggiungi scarichi sugli spigoli interni con DOGBONE, applica offset ai contorni con KERFCOMP, genera una lista tagli pannelli con CUTLIST ed esporta G-code 2D GRBL con ponticelli di tenuta tramite GCODEOUT.",
+      "title": "Scarichi d'angolo CNC, offset larghezza taglio, distinta di taglio e G-Code",
+      "summary": "Aggiungi scarichi sugli spigoli interni con DOGBONE, applica offset ai contorni con KERFCOMP, genera una distinta di taglio dei pannelli con CUTLIST ed esporta G-code 2D GRBL con ponticelli di tenuta tramite GCODEOUT.",
       "langNote": "Audio + sottotitoli in 9 lingue",
       "keywords": [
         "cam",
@@ -2345,7 +2465,7 @@
     },
     "laserclean": {
       "categoryLabel": "File, layout e stampa PDF",
-      "title": "Ripulire file DXF per il taglio laser (batch)",
+      "title": "Ripulire in batch i file DXF dei clienti per il taglio laser",
       "summary": "Rimuovi cartigli, quote, linee di piega e layer non di taglio su un intero lotto di disegni DXF/DWG con verifica prima/dopo tramite LASERCLEAN.",
       "langNote": "Audio in 4 lingue + sottotitoli in 19",
       "keywords": [

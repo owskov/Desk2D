@@ -70,6 +70,7 @@ const rows: Row[] = [
   // Steps without a base point have no field at the cursor. The number is typed on the command line.
   { prompt: 'UCS Specify new origin point or [World/Angle]:', kind: 'none', start: 'UCS' },
   { prompt: 'UCS Enter Z-axis rotation angle in degrees:', kind: 'none', start: 'UCS', flow: [I('A')] },
+  { prompt: 'DIMLINEAR Specify angle of dimension line <0>:', kind: 'none', start: 'DIMLINEAR', flow: [P(0, 0), P(10, 0), I('R')] },
   { prompt: 'RECTANG Specify first corner point or [Chamfer/Fillet/Rotation]:', kind: 'none', start: 'RECTANG' },
   { prompt: 'RECTANG Specify chamfer distance for rectangles:', kind: 'none', start: 'RECTANG', flow: [I('C')] },
   { prompt: 'RECTANG Specify fillet radius for rectangles:', kind: 'none', start: 'RECTANG', flow: [I('F')] },

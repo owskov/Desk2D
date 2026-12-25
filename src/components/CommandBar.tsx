@@ -37,7 +37,8 @@ const CLI_SHORT_PREFIX_DEBOUNCE_MS = 340;
 
 export interface CommandBarActions {
   clear(): void;
-  submit(): void;
+  /** `viaSpace`: the line was ended with Space (a space ends the input like Enter). */
+  submit(viaSpace?: boolean): void;
   leaveReferenceAngle(value: string, backwards: boolean): void;
   /** Put text back on the line and focus it (Esc in the comma dialog, a refused comma point). */
   restore(value: string): void;
@@ -46,6 +47,8 @@ export interface CommandBarActions {
 /** Where submitted text came from: pasted text is read like a script (comma = x,y, never a dialog, #252). */
 export interface CommandBarSubmitOrigin {
   pasted?: boolean;
+  /** Ended with Space instead of Enter, so the next text may be the rest of "6 3/4" (broek-indtastning-01). */
+  space?: boolean;
 }
 
 interface CommandBarProps {
@@ -98,7 +101,7 @@ class HistoryPane extends React.PureComponent<HistoryProps, {}, ReadingPosition>
 
   private remember(ids: number[]) {
     const pane = this.pane.current;
-    if (!pane || pane.scrollTop === this.scroll) return;
+    if (!pane || pane.clientWidth === 0 || pane.clientHeight === 0 || pane.scrollTop === this.scroll) return;
     // A reflow can clamp scrollTop before ResizeObserver runs.
     if (pane.clientWidth !== this.width || pane.clientHeight !== this.height) return;
     const origin = pane.getBoundingClientRect().top + pane.clientTop;
@@ -114,11 +117,16 @@ class HistoryPane extends React.PureComponent<HistoryProps, {}, ReadingPosition>
   }
 
   private restore(before: number[], anchor: ReadingPosition) {
-    const pane = this.pane.current!;
+    const pane = this.pane.current;
+    if (!pane) return;
+    if (pane.clientWidth === 0 || pane.clientHeight === 0) {
+      if (anchor === null) this.anchor = null;
+      return;
+    }
     const target = resolvePosition(anchor, before, this.props.ids);
     // Clear temporary scroll range before measuring the new natural bottom.
     const tail = pane.lastElementChild as HTMLElement;
-    tail.style.removeProperty('height');
+    if (tail.style.height) tail.style.removeProperty('height');
     if (target.kind === 'bottom') {
       pane.scrollTop = pane.scrollHeight;
       this.anchor = null;
@@ -142,7 +150,7 @@ class HistoryPane extends React.PureComponent<HistoryProps, {}, ReadingPosition>
     this.restore([], null);
     this.observer = new ResizeObserver(() => {
       const pane = this.pane.current;
-      if (pane && (pane.clientWidth !== this.width || pane.clientHeight !== this.height)) {
+      if (pane && pane.clientWidth > 0 && pane.clientHeight > 0 && (pane.clientWidth !== this.width || pane.clientHeight !== this.height)) {
         this.restore(this.props.ids, this.anchor);
       }
     });
@@ -417,7 +425,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     setSelectedAuto(-1);
     setText('');
   };
-  const submitValue = (val: string, suppressConstraints = false) => {
+  const submitValue = (val: string, suppressConstraints = false, viaSpace = false) => {
     if (previewTimerRef.current !== null) {
       window.clearTimeout(previewTimerRef.current);
       previewTimerRef.current = null;
@@ -437,12 +445,15 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     editingLine.current = false;
     const pasted = pastedRef.current;
     clearText();
-    onSubmit(val, suppressConstraints ? { suppressConstraints: true } : undefined, pasted ? { pasted: true } : undefined);
+    const origin: CommandBarSubmitOrigin | undefined = pasted || viaSpace
+      ? { ...(pasted ? { pasted: true } : {}), ...(viaSpace ? { space: true } : {}) }
+      : undefined;
+    onSubmit(val, suppressConstraints ? { suppressConstraints: true } : undefined, origin);
   };
 
   React.useImperativeHandle(actionsRef, () => ({
     clear: clearText,
-    submit: () => submitValue(text),
+    submit: (viaSpace?: boolean) => submitValue(text, false, Boolean(viaSpace)),
     restore(value: string) {
       editor.edit(value);
       inputRef.current?.focus({ preventScroll: true });
@@ -486,9 +497,12 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     }
     // ROOMTAG click prompt: a typed room name may hold spaces; an empty Space still finishes like Enter.
     const isTextStep =
-      isCommandTextStep(activeCommand ?? null) || (activeCommand?.name === 'ROOMTAG' && text.trim().length > 0);
-    if (e.key === 'Enter' || (e.key === ' ' && !isLispExpr && !isTextStep)) {
-      if (e.key === ' ' && isTextStep) return;
+      isCommandTextStep(activeCommand ?? null, text) || (activeCommand?.name === 'ROOMTAG' && text.trim().length > 0);
+    // Keep a space typed right after a comma ("100, 50" or "95,5, 52,25") inside the input instead of splitting on
+    // Space and submitting a dangling trailing comma ("95,5," -> komma-forvalg-tal-01).
+    const afterTrailingComma = Boolean(activeCommand) && /,\s*$/.test(text);
+    if (e.key === 'Enter' || (e.key === ' ' && !isLispExpr && !isTextStep && !afterTrailingComma)) {
+      if (e.key === ' ' && (isTextStep || afterTrailingComma)) return;
       e.preventDefault();
       e.stopPropagation();
       const suppressConstraints = Boolean(activeCommand && (e.ctrlKey || e.metaKey));
@@ -501,7 +515,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       if (userPickedAuto && verifiedSuggestions.length > 0 && e.key === 'Enter' && text.trim().length > 0) {
         submitValue(verifiedSuggestions[selectedAuto]?.submitToken ?? text, suppressConstraints);
       } else {
-        submitValue(text, suppressConstraints);
+        submitValue(text, suppressConstraints, e.key === ' ');
       }
       return;
     }

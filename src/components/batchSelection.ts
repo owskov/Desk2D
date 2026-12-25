@@ -1,4 +1,5 @@
 import type { CadDocument } from '@core/index';
+import type { BatchTabSource } from '@export/batchFileOps';
 
 type Tab = {
   tabId: string;
@@ -15,7 +16,8 @@ export function batchSource(tab: Tab) {
   };
 }
 
-export type BatchSource = ReturnType<typeof batchSource>;
+/** A selected drawing; Export All as PDF also gets its PDF dialog choices (`BatchTabSource`). */
+export type BatchSource = ReturnType<typeof batchSource> & Pick<BatchTabSource, 'plotChoices' | 'modelTitleBlock'>;
 
 // Match the one-based drawing numbers in Batch without changing file names or selection keys.
 export function drawingTabLabels(tabs: readonly { displayFileName: string }[]): string[] {

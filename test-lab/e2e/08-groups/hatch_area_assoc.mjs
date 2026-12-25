@@ -119,6 +119,9 @@ export default {
           assert((await state()).activeCommand?.name === 'MOVE', 'Move button did not start MOVE');
           await ctx.submitCli(page, '0,0');
           await ctx.submitCli(page, '0,200');
+          // submitCli does not wait for the command to finish: wait for MOVE's own history line before reading it.
+          await page.waitForFunction(() => (window.__DESK2D_TEST__.getStateSummary().lastLogs || []).some((l) => /^MOVE: Displaced/.test(l)),
+            null, { timeout: 8000 }).catch(() => {});
           const logs = (await state()).lastLogs || [];
           doc = await getActiveDoc(page);
           const moved = hatches(doc)[0];
