@@ -1,5 +1,6 @@
 import { isMutantActive } from '@core/testHooks';
 import { LIST_REPORT_HEADER, overkillScope, overkillSummary, purgeRemovedText } from '@core/commandDisplay';
+import { spaceEntities } from '@core/spaceEntities';
 import {
   angleBetweenPoints,
   angleOf,
@@ -2523,7 +2524,7 @@ function startCommandInner(
         };
       }
       const lines = [LIST_REPORT_HEADER];
-      for (const e of doc.entities) {
+      for (const e of spaceEntities(doc)) {
         if (selectedIds.has(e.id)) lines.push(...formatEntityListReport(e, doc));
       }
       return { nextState: null, executed: true, logs: lines };
@@ -3648,7 +3649,11 @@ function handleCommandPointInner(
       }, state.name, boxLockedEntities(doc, worldPt, pointMeta.selectBoxTo, !!pointMeta.selectBoxCrossing).length);
       return isPowerBoxPick ? filterPowerEditSelection(state, boxRes, doc) : boxRes;
     }
-    const hit = pickEntityAt(doc, worldPt, pickTol);
+    const selectDoc =
+      state.name === 'LIST' && doc.activeSpace !== 'model'
+        ? { ...doc, entities: [...spaceEntities(doc)] }
+        : doc;
+    const hit = pickEntityAt(selectDoc, worldPt, pickTol);
     if (!hit && state.name === 'SMARTDIM') {
       return { nextState: { ...state, mode: 'SELECT_W', points: [worldPt],
         prompt: 'Click the opposite corner to select objects fully inside the box.' } };
@@ -3662,7 +3667,7 @@ function handleCommandPointInner(
     if (!hit) return { nextState: state, logs: [`${state.name}: No object at click point. Click object or press Enter when done.`] };
     if (isEntityLocked(hit, doc)) return lockedPick(state, state.name, hit, doc);
     const groupIds = hit.groupId
-      ? doc.entities.filter((e) => e.groupId === hit.groupId && isEntityVisible(e, doc) && !isEntityLocked(e, doc)).map((e) => e.id)
+      ? selectDoc.entities.filter((e) => e.groupId === hit.groupId && isEntityVisible(e, doc) && !isEntityLocked(e, doc)).map((e) => e.id)
       : [hit.id];
     // SUBTRACT step 2: the shape to cut FROM stays fixed; clicking it again must not swap the roles.
     if (state.name === 'SUBTRACT' && state.entityIds?.[0] && groupIds.includes(state.entityIds[0])) {
@@ -6706,13 +6711,14 @@ function handleCommandInputInner(
       }, state.name, boxLockedEntities(doc, state.points[0], boxPt.point, isCrossing).length);
     }
     if (upper === 'ALL') {
+      const pool = state.name === 'LIST' && doc.activeSpace !== 'model' ? spaceEntities(doc) : doc.entities;
       // SUBTRACT step 2: the shape to cut FROM (picked in step 1) stays first, whatever the drawing order.
       const subtractBase = state.name === 'SUBTRACT' ? state.entityIds?.[0] : undefined;
-      const allIds = doc.entities
+      const allIds = pool
         .filter((e) => isEntityVisible(e, doc) && !isEntityLocked(e, doc) && e.id !== subtractBase)
         .map((e) => e.id);
       if (subtractBase) allIds.unshift(subtractBase);
-      const lockedAll = doc.entities.filter((e) => isEntityVisible(e, doc) && isEntityLocked(e, doc)).length;
+      const lockedAll = pool.filter((e) => isEntityVisible(e, doc) && isEntityLocked(e, doc)).length;
       return withLockedSkipped({
         nextState: {
           ...state,

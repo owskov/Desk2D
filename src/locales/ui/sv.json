@@ -9909,5 +9909,6 @@
   "cmd.history::{cmd}: The current layer \"{layer}\" is hidden, frozen or locked. Nothing was moved.": "{cmd}: Det aktuella lagret \"{layer}\" är dolt, fruset eller låst. Inget har flyttats.",
   "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE: Nya mått hamnar på lagret som väljs automatiskt.",
   "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE: Nya mått hamnar på det aktuella lagret.",
-  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Nya mått hamnar på lagret \"{layer}\"."
+  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Nya mått hamnar på lagret \"{layer}\".",
+  "Switch to {tab}": "Växla till {tab}"
 }

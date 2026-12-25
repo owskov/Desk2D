@@ -9958,5 +9958,6 @@
   "cmd.history::{cmd}: The current layer \"{layer}\" is hidden, frozen or locked. Nothing was moved.": "{cmd}：当前图层“{layer}”已隐藏、冻结或锁定。未移动任何对象。",
   "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE：新标注放在自动选择的图层上。",
   "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE：新标注放在当前图层上。",
-  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE：新标注放在图层“{layer}”上。"
+  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE：新标注放在图层“{layer}”上。",
+  "Switch to {tab}": "切换到{tab}"
 }

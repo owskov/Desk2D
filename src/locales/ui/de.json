@@ -9909,5 +9909,6 @@
   "cmd.history::{cmd}: The current layer \"{layer}\" is hidden, frozen or locked. Nothing was moved.": "{cmd}: Der aktuelle Layer \"{layer}\" ist ausgeblendet, gefroren oder gesperrt. Es wurde nichts verschoben.",
   "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE: Neue Bemaßungen kommen auf den automatisch gewählten Layer.",
   "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE: Neue Bemaßungen kommen auf den aktuellen Layer.",
-  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Neue Bemaßungen kommen auf Layer \"{layer}\"."
+  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Neue Bemaßungen kommen auf Layer \"{layer}\".",
+  "Switch to {tab}": "Zu {tab} wechseln"
 }

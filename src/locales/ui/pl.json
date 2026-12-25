@@ -9909,5 +9909,6 @@
   "cmd.history::{cmd}: The current layer \"{layer}\" is hidden, frozen or locked. Nothing was moved.": "{cmd}: Bieżąca warstwa „{layer}” jest ukryta, zamrożona lub zablokowana. Nic nie przeniesiono.",
   "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE: Nowe wymiary trafiają na warstwę wybraną automatycznie.",
   "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE: Nowe wymiary trafiają na bieżącą warstwę.",
-  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Nowe wymiary trafiają na warstwę „{layer}”."
+  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Nowe wymiary trafiają na warstwę „{layer}”.",
+  "Switch to {tab}": "Przełącz na {tab}"
 }

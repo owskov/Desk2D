@@ -9957,5 +9957,6 @@
   "cmd.history::{cmd}: The current layer \"{layer}\" is hidden, frozen or locked. Nothing was moved.": "{cmd}: Geçerli katman \"{layer}\" gizli, dondurulmuş veya kilitli. Hiçbir şey taşınmadı.",
   "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE: Yeni ölçüler otomatik seçilen katmana yerleştirilir.",
   "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE: Yeni ölçüler geçerli katmana yerleştirilir.",
-  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Yeni ölçüler \"{layer}\" katmanına yerleştirilir."
+  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Yeni ölçüler \"{layer}\" katmanına yerleştirilir.",
+  "Switch to {tab}": "{tab} sekmesine geç"
 }

@@ -9909,5 +9909,6 @@
   "cmd.history::{cmd}: The current layer \"{layer}\" is hidden, frozen or locked. Nothing was moved.": "{cmd}: De huidige laag \"{layer}\" is verborgen, bevroren of vergrendeld. Er is niets verplaatst.",
   "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE: Nieuwe maten komen op de automatisch gekozen laag.",
   "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE: Nieuwe maten komen op de huidige laag.",
-  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Nieuwe maten komen op laag \"{layer}\"."
+  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Nieuwe maten komen op laag \"{layer}\".",
+  "Switch to {tab}": "Ga naar {tab}"
 }

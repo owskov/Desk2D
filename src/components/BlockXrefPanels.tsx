@@ -732,7 +732,7 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
               <p className="prop-hint">
                 {doc.activeSpace === 'model'
                   ? `"${blkName}" is not placed in the drawing yet — insert a copy first, then add its fields.`
-                  : `"${blkName}" is not on this layout — insert a copy (this switches to Model Space), then add its fields there.`}
+                  : `"${blkName}" is not on this layout — switch to the Model tab to insert a copy, then add its fields there.`}
               </p>
               {onStartCommandState && (
                 <button

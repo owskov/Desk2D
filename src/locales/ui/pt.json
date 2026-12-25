@@ -9909,5 +9909,6 @@
   "cmd.history::{cmd}: The current layer \"{layer}\" is hidden, frozen or locked. Nothing was moved.": "{cmd}: A camada atual \"{layer}\" está oculta, congelada ou bloqueada. Nada foi movido.",
   "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE: Novas cotas vão para a camada escolhida automaticamente.",
   "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE: Novas cotas vão para a camada atual.",
-  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Novas cotas vão para a camada \"{layer}\"."
+  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Novas cotas vão para a camada \"{layer}\".",
+  "Switch to {tab}": "Mudar para {tab}"
 }

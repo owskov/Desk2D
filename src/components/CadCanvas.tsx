@@ -2136,7 +2136,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     doc.activeSpace !== 'model' &&
     !!activeCommand &&
     (((activeCommand.name === 'ATTEDIT' || activeCommand.name === 'WBLOCK') && activeCommand.blockXref?.kind === 'pick') ||
-      activeCommand.blockXref?.kind === 'attdef');
+      activeCommand.blockXref?.kind === 'attdef' ||
+      (activeCommand.name === 'LIST' && activeCommand.mode === 'SELECT'));
 
   const handleMouseDown = (e: React.MouseEvent) => {
     // A field in Properties or another side panel still has the focus: save its value on the object it was typed for

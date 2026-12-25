@@ -467,7 +467,7 @@ import {
 import { annotationLayerFor, cancelPlaceEntities, createVerbFirstPickState, PLACE_ENTITIES_CMD, tableLayerFor } from './engine/annotatePlacement';
 import { createPastePlacementState, PASTE_PLACE_CMD, PASTEORIG_SAME_DRAWING, type PastePlacement } from './engine/pastePlacement';
 import { gapMarksStale, withoutGapMarks } from './engine/hatchGapMarks';
-import { clearDialogDraft } from './components/dialogDrafts';
+import { clearDialogDraft, stashDialogDraft } from './components/dialogDrafts';
 import { createXrefPlaceState, type WBlockRequest } from './engine/blockXrefCommands';
 import { createPlaceEntitiesState, sheetCommandCancelResult, SHEET_PAPER_SPACE_SAFE_COMMANDS } from './engine/sheetCommands';
 import { Ribbon } from './components/Ribbon';
@@ -2873,6 +2873,10 @@ export const App: React.FC = () => {
         clearCliHint();
         clearRibbonHighlight();
         appendLogs(['TRACE is not available inside Block Editor (BEDIT). Save or close the block first.']);
+        return;
+      }
+      if (dlg === 'mtext' && doc.activeSpace !== 'model') {
+        rejectModelCommandInPaperSpaceRef.current?.('MTEXT');
         return;
       }
       if (dlg === 'palettes') {
@@ -7873,6 +7877,39 @@ export const App: React.FC = () => {
     if (space !== doc.activeSpace) setSelectedIds(new Set());
     commitDocChange((d) => ({ ...d, activeSpace: space }), false);
   };
+  const rejectModelCommandInPaperSpaceRef = useRef<((cmd: string, opts?: { logCmdHeader?: boolean }) => void) | null>(null);
+  const rejectModelCommandInPaperSpace = useCallback(
+    (cmd: string, opts?: { logCmdHeader?: boolean }) => {
+      recordUsageFriction('command_rejected');
+      clearCliHint();
+      clearRibbonHighlight();
+      if (selectedIds.size > 0) setSelectedIds(new Set());
+      const layoutName = doc.layouts.find((l) => l.id === doc.activeSpace)?.name ?? 'Paper Space';
+      const msg = `Paper Space is active ("${layoutName}"): "${cmd}" targets Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) first.`;
+      appendLogs(opts?.logCmdHeader ? [`> ${cmd}`, msg] : [msg]);
+      publishOutcome(
+        {
+          cmd,
+          summary: msg,
+          tone: 'warn',
+          persistent: true,
+          extraAction: {
+            label: trFmt('Switch to {tab}', { tab: tUi('status.model', uiLang) }, uiLang),
+            tone: 'primary',
+            testId: 'outcome-switch-model-btn',
+            onClick: () => {
+              setCommandOutcome(null);
+              switchSpace('model');
+            },
+          },
+        },
+        doc,
+      );
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [doc, selectedIds.size, uiLang, appendLogs, publishOutcome],
+  );
+  rejectModelCommandInPaperSpaceRef.current = rejectModelCommandInPaperSpace;
   // A Preview command typed (or repeated) in the Command Line while Preview is off: explain it, and let one click turn
   // Preview on and then start the command. History and notice stay in English and are translated when shown.
   const showPreviewGateNotice = useCallback(
@@ -8180,15 +8217,7 @@ export const App: React.FC = () => {
         return;
       }
       if (doc.activeSpace !== 'model' && !paperSpaceSafe && !(typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M14_PAPER_SPACE_ALLOW_DRAW'))) {
-        recordUsageFriction('command_rejected');
-        clearCliHint();
-        clearRibbonHighlight();
-        if (selectedIds.size > 0) setSelectedIds(new Set());
-        const layoutName = doc.layouts.find((l) => l.id === doc.activeSpace)?.name ?? 'Paper Space';
-        appendLogs([
-          `> ${resolved}`,
-          `Paper Space is active ("${layoutName}"): "${resolved}" targets Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) first.`,
-        ]);
+        rejectModelCommandInPaperSpace(resolved, { logCmdHeader: true });
         return;
       }
       recordUsageCommand(resolved, effectiveSource);
@@ -8786,6 +8815,11 @@ export const App: React.FC = () => {
           return;
         }
         if (activeCommand.mode === 'mtext-point') {
+          if (doc.activeSpace !== 'model') {
+            setActiveCommand(null);
+            rejectModelCommandInPaperSpace('MTEXT');
+            return;
+          }
           setMtextDraft((prev) => ({
             text: prev?.text ?? 'NOTE:',
             px: Number(worldPt.x.toFixed(3)),
@@ -12979,11 +13013,10 @@ export const App: React.FC = () => {
         onEnterBedit={handleEnterBedit}
         onStartCommandState={(state) => {
           pendingWorkflowDoneRef.current = null;
-          // Block copies are placed in Model Space (a layout click pans), so "Insert a Copy" from a layout switches first.
+          // Never silently switch to Model Space when "Insert a Copy" is clicked from a layout sheet.
           if (state.name === 'PLACEBLOCK' && doc.activeSpace !== 'model') {
-            setSelectedIds(new Set());
-            commitDocChange((d) => ({ ...d, activeSpace: 'model' }), false);
-            appendLogs(['Switched to Model Space to place the block copy.']);
+            rejectModelCommandInPaperSpace('INSERT');
+            return;
           }
           setActiveCommand(state);
           appendLogs([state.prompt]);
@@ -13338,6 +13371,12 @@ export const App: React.FC = () => {
         blockCreateDraft={blockCreateDraft}
         mtextDraft={mtextDraft}
         onStartMTextPickPoint={(draft: MTextDraft) => {
+          if (doc.activeSpace !== 'model') {
+            setMtextDraft(draft);
+            stashDialogDraft('MTEXT', draft);
+            rejectModelCommandInPaperSpace('MTEXT');
+            return;
+          }
           setMtextDraft(draft);
           setActiveCommand({
             name: 'UX_PICK',
@@ -13519,7 +13558,17 @@ export const App: React.FC = () => {
         onOpenDimStyles={() => openToolPanel('styles', 'dim')}
         onUxOverlayChange={setUxOverlay}
         onSelectIds={setSelectedIds}
+        onSwitchSpace={switchSpace}
         onCreateMText={(text, pos, height, width, rotDeg) => {
+          if (doc.activeSpace !== 'model') {
+            const draft: MTextDraft = { text, px: pos.x, py: pos.y, height, width, rot: rotDeg };
+            setMtextDraft(draft);
+            stashDialogDraft('MTEXT', draft);
+            rejectModelCommandInPaperSpace('MTEXT');
+            return;
+          }
+          clearDialogDraft('MTEXT');
+          setMtextDraft(null);
           const styleName = doc.currentTextStyle;
           const activeStyle = styleName ? doc.textStyles?.find((s) => s.name === styleName) : undefined;
           const ent: CadEntity = {
