@@ -682,7 +682,7 @@ describe('OSNAP on Region entities (K4: osnap-region-01)', () => {
           curBytes = 0;
         } else if (code >= 1000 && code <= 1071) {
           if (code === 1000 || code === 1001 || code === 1003) {
-            curBytes += 3 + Buffer.byteLength(val, 'utf8') * 2;
+            curBytes += 3 + new TextEncoder().encode(val).length * 2;
           } else if (code === 1002) {
             curBytes += 2;
           } else if (code === 1004) {
