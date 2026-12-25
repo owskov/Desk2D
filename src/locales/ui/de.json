@@ -10586,5 +10586,19 @@
   "cmd.history::SYMOFFSET: Created 1 outward object at {distance} — inward side has no room at this distance.": "SYMOFFSET: 1 äußeres Objekt mit Abstand {distance} erstellt — nach innen ist bei diesem Abstand kein Platz.",
   "cmd.history::SYMOFFSET: Created {count} outward objects at {distance} — inward side has no room at this distance.": "SYMOFFSET: {count} äußere Objekte mit Abstand {distance} erstellt — nach innen ist bei diesem Abstand kein Platz.",
   "cmd.history::SYMOFFSET: Created 1 object on one side at {distance} — the other side has no room at this distance.": "SYMOFFSET: 1 Objekt auf einer Seite mit Abstand {distance} erstellt — auf der anderen Seite ist bei diesem Abstand kein Platz.",
-  "cmd.history::SYMOFFSET: Created {count} objects on one side at {distance} — the other side has no room at this distance.": "SYMOFFSET: {count} Objekte auf einer Seite mit Abstand {distance} erstellt — auf der anderen Seite ist bei diesem Abstand kein Platz."
+  "cmd.history::SYMOFFSET: Created {count} objects on one side at {distance} — the other side has no room at this distance.": "SYMOFFSET: {count} Objekte auf einer Seite mit Abstand {distance} erstellt — auf der anderen Seite ist bei diesem Abstand kein Platz.",
+  "cmdLabel::Dimension Scale": "Bemaßungsfaktor",
+  "cmdDesc::Set overall scale factor for dimensions (DIMSCALE)": "Gesamt-Skalierfaktor für Bemaßungen festlegen (DIMSCALE)",
+  "prompt.dimscale.enterOverall": "Geben Sie den Gesamt-Skalierfaktor für Bemaßungen ein (aktuell {v0}):",
+  "cmd.history::DIMSCALE: Kept {scale}.": "DIMSCALE: {scale} beibehalten.",
+  "cmd.history::DIMSCALE: Type a positive scale factor such as 1, 0.5 or 50, or pick one of the options.": "DIMSCALE: Geben Sie einen positiven Skalierfaktor wie 1, 0,5 oder 50 ein oder wählen Sie eine der Optionen.",
+  "cmd.history::DIMSCALE: The largest scale is 1000000 — type a smaller one.": "DIMSCALE: Der größte Skalierfaktor ist 1000000 — geben Sie einen kleineren Wert ein.",
+  "cmd.history::DIMSCALE: Dimension scale set to {scale}.": "DIMSCALE: Bemaßungsfaktor auf {scale} gesetzt.",
+  "Dimension text prints larger than {max} mm on paper. The fix sets the overall dimension scale so text prints about {target} mm high.": "Bemaßungstext wird auf dem Papier größer als {max} mm gedruckt. Die Korrektur setzt den Gesamt-Bemaßungsfaktor so, dass der Text etwa {target} mm hoch gedruckt wird.",
+  "Dimensions print too large at {scale}: text {text} mm, arrows {arrow} mm (maximum {max} mm).": "Bemaßungen werden im Maßstab {scale} zu groß gedruckt: Text {text} mm, Pfeile {arrow} mm (Maximum {max} mm).",
+  "Empty drawing: dimension style, text height, grid and default lengths will match the new unit.": "Leere Zeichnung: Bemaßungsstil, Texthöhe, Raster und Standardlängen werden an die neue Einheit angepasst.",
+  "Match dimension style, text and grid to": "Bemaßungsstil, Text und Raster anpassen an",
+  "Units set to {units}. Existing dimensions were kept unchanged.": "Einheit auf {units} gesetzt. Vorhandene Bemaßungen blieben unverändert.",
+  "Match sizes to {units}": "Größen an {units} anpassen",
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Bemaßungsstil, Texthöhe und Raster an {units} angepasst."
 }

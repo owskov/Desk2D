@@ -106,6 +106,7 @@ const rows: Row[] = [
   { prompt: 'CALIBRATE (measured *', kind: 'none', start: 'CALIBRATE', select: 'line', flow: [P(0, 0), P(10, 0)] },
   { prompt: 'XATTACH: Enter scale factor <*>:', kind: 'none', untested: 'Needs an attached xref; XATTACH states never carry a base point (blockXrefCommands).' },
   { prompt: 'XATTACH: Enter rotation angle in degrees <*>:', kind: 'none', untested: 'Needs an attached xref; XATTACH states never carry a base point (blockXrefCommands).' },
+  { prompt: 'DIMSCALE: Enter overall dimension scale factor (current *):', kind: 'none', start: 'DIMSCALE' },
 ];
 
 function placeBlock(doc: CadDocument): ActiveCommandState {

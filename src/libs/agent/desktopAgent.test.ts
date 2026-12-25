@@ -411,7 +411,7 @@ describe('autoDimensionDocument — production dimensions without placing each o
     const span = (d: DimensionEntity) => Math.hypot(d.p2.x - d.p1.x, d.p2.y - d.p1.y);
     // A rendered digit is about 0.62 text heights wide.
     const textWidth = (d: DimensionEntity) => span(d).toFixed(style.precision).length * h * 0.62;
-    expect(h).toBe(5); // the 10 mm default would dwarf a 200 mm part
+    expect(h).toBe(2.5); // the 2.5 mm ISO default already fits a 200 mm part without shrinking
 
     // The text height was fitted so every chain label fits inside its own segment.
     for (const d of [...horizontal, ...vertical]) expect(textWidth(d), `label of ${span(d)}`).toBeLessThanOrEqual(span(d));

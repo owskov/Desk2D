@@ -10586,5 +10586,19 @@
   "cmd.history::SYMOFFSET: Created 1 outward object at {distance} — inward side has no room at this distance.": "SYMOFFSET: Criado 1 objeto exterior a {distance} — não há espaço para o interior a esta distância.",
   "cmd.history::SYMOFFSET: Created {count} outward objects at {distance} — inward side has no room at this distance.": "SYMOFFSET: Criados {count} objetos exteriores a {distance} — não há espaço para o interior a esta distância.",
   "cmd.history::SYMOFFSET: Created 1 object on one side at {distance} — the other side has no room at this distance.": "SYMOFFSET: Criado 1 objeto de um lado a {distance} — não há espaço do outro lado a esta distância.",
-  "cmd.history::SYMOFFSET: Created {count} objects on one side at {distance} — the other side has no room at this distance.": "SYMOFFSET: Criados {count} objetos de um lado a {distance} — não há espaço do outro lado a esta distância."
+  "cmd.history::SYMOFFSET: Created {count} objects on one side at {distance} — the other side has no room at this distance.": "SYMOFFSET: Criados {count} objetos de um lado a {distance} — não há espaço do outro lado a esta distância.",
+  "cmdLabel::Dimension Scale": "Escala de cota",
+  "cmdDesc::Set overall scale factor for dimensions (DIMSCALE)": "Definir o fator de escala geral das cotas (DIMSCALE)",
+  "prompt.dimscale.enterOverall": "Digite o fator de escala geral das cotas (atual {v0}):",
+  "cmd.history::DIMSCALE: Kept {scale}.": "DIMSCALE: Mantido {scale}.",
+  "cmd.history::DIMSCALE: Type a positive scale factor such as 1, 0.5 or 50, or pick one of the options.": "DIMSCALE: Digite um fator de escala positivo como 1, 0,5 ou 50, ou escolha uma das opções.",
+  "cmd.history::DIMSCALE: The largest scale is 1000000 — type a smaller one.": "DIMSCALE: A maior escala é 1000000 — digite um valor menor.",
+  "cmd.history::DIMSCALE: Dimension scale set to {scale}.": "DIMSCALE: Escala de cota definida como {scale}.",
+  "Dimension text prints larger than {max} mm on paper. The fix sets the overall dimension scale so text prints about {target} mm high.": "O texto da cota é impresso maior que {max} mm no papel. A correção ajusta a escala geral das cotas para imprimir o texto com cerca de {target} mm.",
+  "Dimensions print too large at {scale}: text {text} mm, arrows {arrow} mm (maximum {max} mm).": "As cotas são impressas grandes demais em {scale}: texto {text} mm, setas {arrow} mm (máximo {max} mm).",
+  "Empty drawing: dimension style, text height, grid and default lengths will match the new unit.": "Desenho vazio: estilo de cota, altura do texto, grade e comprimentos padrão serão ajustados à nova unidade.",
+  "Match dimension style, text and grid to": "Ajustar estilo de cota, texto e grade para",
+  "Units set to {units}. Existing dimensions were kept unchanged.": "Unidades definidas para {units}. As cotas existentes foram mantidas inalteradas.",
+  "Match sizes to {units}": "Ajustar tamanhos para {units}",
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Estilo de cota, altura do texto e grade ajustados para {units}."
 }

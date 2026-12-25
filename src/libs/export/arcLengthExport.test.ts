@@ -16,6 +16,9 @@ const at = (angle: number, radius = 80) => polarPoint(center, radius, angle * ra
 
 function drawing(start: number, breaks: DimensionEntity['breaks'] = [], textOverride = 'TYP\n<>') {
   const doc = createBlankDocument();
+  // Explicit 10 mm / 6 mm fixture style matching the exact expected coordinates in this geometry test.
+  doc.dimStyle = { ...doc.dimStyle, textHeight: 10, arrowSize: 6, extOffset: 3, extExtend: 4 };
+  doc.dimStyles = [{ ...doc.dimStyle }];
   doc.entities = [
     { ...makeBaseProps(doc), type: 'arc', center, radius: 60, startAngle: start * rad, endAngle: (start + 90) * rad },
     { ...makeBaseProps(doc), type: 'dimension', dimType: 'arcLength', p1: center, p2: at(start, 60),

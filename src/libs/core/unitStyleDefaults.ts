@@ -1,0 +1,209 @@
+/**
+ * Unit-matched defaults for dimension styles, text height, grid, snap, and suggested command
+ * lengths when switching drawing units.
+ *
+ * Rules:
+ * - An empty drawing automatically receives unit-appropriate dimension style, text height,
+ *   grid/snap spacing, suggested lengths (OFFSET, FILLET, CHAMFER, MLINE, HATCH), camera zoom,
+ *   and pristine metric/imperial sheet sizes.
+ * - A drawing with geometry but no existing dimensions updates defaults for upcoming dimensions,
+ *   text, and lengths without touching existing coordinates or camera.
+ * - A drawing that already has dimensions NEVER alters its dimension style or existing dimensions
+ *   without an explicit user choice (`needsStylePrompt = true`); `adaptDrawingSizesToUnit` applies
+ *   the one-click choice as a single undoable update.
+ *
+ * Pure functions only (no DOM, no React).
+ */
+import { isPristineDefaultLayout } from './paperSheet';
+import {
+  type CadDocument,
+  type CadUnit,
+  type DimStyle,
+  type DrawingSettings,
+  createDefaultDimStyle,
+  createDefaultLayouts,
+  createDefaultSettings,
+  defaultCameraZoomForUnits,
+} from './types';
+
+const BUILTIN_UNIT_DIM_STYLE_NAMES = new Set(['ISO-25', 'ISO-CM', 'ISO-M', 'ANSI-IN', 'ANSI-FT']);
+
+/** True when the drawing contains at least one dimension entity in model space or any layout sheet. */
+export function hasExistingDimensions(doc: Pick<CadDocument, 'entities' | 'layouts'>): boolean {
+  if (doc.entities.some((e) => e.type === 'dimension')) return true;
+  for (const lay of doc.layouts ?? []) {
+    if (lay.paperEntities?.some((e) => e.type === 'dimension')) return true;
+  }
+  return false;
+}
+
+/** True when the drawing has no entities in model space and no paper-space annotations on layouts. */
+export function isDrawingEmpty(doc: Pick<CadDocument, 'entities' | 'layouts'>): boolean {
+  if (doc.entities.length > 0) return false;
+  for (const lay of doc.layouts ?? []) {
+    if (lay.paperEntities && lay.paperEntities.length > 0) return false;
+  }
+  return true;
+}
+
+function buildUnitDimStyleList(units: CadUnit, existingStyles?: readonly DimStyle[]): { dimStyle: DimStyle; dimStyles: DimStyle[] } {
+  const defDim = createDefaultDimStyle(units);
+  const archTextH = Number((defDim.textHeight * 1.2).toFixed(4));
+  const archArrow = Number((defDim.arrowSize * 0.85).toFixed(4));
+  const tolUpper = units === 'in' ? 0.005 : units === 'm' ? 0.001 : units === 'cm' ? 0.005 : 0.05;
+  const archStyle: DimStyle = { ...defDim, name: 'ARCH-TICK', tickStyle: 'archtick', textHeight: archTextH, arrowSize: archArrow };
+  const mechStyle: DimStyle = { ...defDim, name: 'MECH-TOL', tickStyle: 'arrow', precision: 3, toleranceMode: 'symmetrical', toleranceUpper: tolUpper };
+
+  const customStyles = (existingStyles ?? []).filter((s) => {
+    const upper = s.name.toUpperCase();
+    return !BUILTIN_UNIT_DIM_STYLE_NAMES.has(upper) && upper !== 'ARCH-TICK' && upper !== 'MECH-TOL';
+  });
+
+  return {
+    dimStyle: defDim,
+    dimStyles: [defDim, archStyle, mechStyle, ...customStyles],
+  };
+}
+
+function unitSizedSettingsPatch(units: CadUnit, includeGridAndPrecision: boolean): Partial<DrawingSettings> {
+  const defs = createDefaultSettings(units);
+  return {
+    units,
+    textHeight: defs.textHeight,
+    offsetDist: defs.offsetDist,
+    filletRadius: defs.filletRadius,
+    chamferDist1: defs.chamferDist1,
+    chamferDist2: defs.chamferDist2,
+    hatchScale: defs.hatchScale,
+    pdsize: defs.pdsize,
+    donutInner: defs.donutInner,
+    donutOuter: defs.donutOuter,
+    mlineWidth: defs.mlineWidth,
+    ...(includeGridAndPrecision
+      ? {
+          precision: defs.precision,
+          gridSpacing: defs.gridSpacing,
+          snapSpacing: defs.snapSpacing,
+        }
+      : {}),
+  };
+}
+
+function stripImportUnitProvenance(settings: DrawingSettings): DrawingSettings {
+  const { unsupportedSourceUnits: _u, unsupportedSourceUnitsCode: _c, importUnitsNote: _n, ...rest } = settings;
+  return rest;
+}
+
+function stripPatchProvenance(patch: Partial<DrawingSettings>): Partial<DrawingSettings> {
+  const { unsupportedSourceUnits: _u, unsupportedSourceUnitsCode: _c, importUnitsNote: _n, ...clean } = patch;
+  return clean;
+}
+
+/**
+ * Adapt a drawing's dimension style, text height, grid/snap spacing, and suggested command lengths
+ * to `targetUnits` (defaulting to `doc.settings.units`) without scaling geometry.
+ */
+export function adaptDrawingSizesToUnit(
+  doc: CadDocument,
+  targetUnits?: CadUnit,
+  options?: { includeGrid?: boolean; adaptCameraIfEmpty?: boolean },
+): CadDocument {
+  const units = targetUnits ?? doc.settings.units;
+  const includeGrid = options?.includeGrid ?? true;
+  const empty = isDrawingEmpty(doc);
+  const { dimStyle, dimStyles } = buildUnitDimStyleList(units, doc.dimStyles);
+  const baseSettings = stripImportUnitProvenance(doc.settings);
+  const nextSettings: DrawingSettings = {
+    ...baseSettings,
+    ...unitSizedSettingsPatch(units, includeGrid),
+  };
+
+  let nextLayouts = doc.layouts;
+  if (empty && doc.layouts.length > 0 && doc.layouts.every((l) => isPristineDefaultLayout(l))) {
+    const prevImperial = doc.settings.units === 'in' || doc.settings.units === 'ft';
+    const nextImperial = units === 'in' || units === 'ft';
+    if (prevImperial !== nextImperial) {
+      nextLayouts = createDefaultLayouts(units);
+    }
+  }
+
+  return {
+    ...doc,
+    settings: nextSettings,
+    dimStyle,
+    dimStyles,
+    layouts: nextLayouts,
+    ...(empty && (options?.adaptCameraIfEmpty ?? true)
+      ? { camera: { x: 0, y: 0, zoom: defaultCameraZoomForUnits(units) } }
+      : {}),
+  };
+}
+
+export interface UnitChangeResult {
+  doc: CadDocument;
+  /** True when units changed on a drawing that already has dimensions and styles were left untouched. */
+  needsStylePrompt: boolean;
+  /** True when dimension style, text height, and suggested lengths were automatically adapted. */
+  adapted: boolean;
+}
+
+/**
+ * Apply a settings update that may change `settings.units`.
+ * - Empty drawing: adapts dimension style, text height, grid/snap, command defaults, and camera automatically,
+ *   while honoring any explicit gridSpacing/snapSpacing/precision edit passed in `patch`.
+ * - Drawing with geometry but 0 dimensions: adapts upcoming dimension style, text height, and command defaults
+ *   without touching geometry, camera, or unedited grid.
+ * - Drawing with existing dimensions: keeps existing dimension styles untouched unless `options.adaptSizes` is true,
+ *   and sets `needsStylePrompt = true` so the UI offers a one-click adaptation banner.
+ */
+export function applyUnitChange(
+  doc: CadDocument,
+  patch: Partial<DrawingSettings>,
+  options?: { adaptSizes?: boolean },
+): UnitChangeResult {
+  if (patch.units === undefined || patch.units === doc.settings.units) {
+    return {
+      doc: { ...doc, settings: { ...doc.settings, ...patch } },
+      needsStylePrompt: false,
+      adapted: false,
+    };
+  }
+
+  const nextUnits = patch.units;
+  const cleanBase = stripImportUnitProvenance(doc.settings);
+  const cleanPatch = stripPatchProvenance(patch);
+  const empty = isDrawingEmpty(doc);
+  const hasDims = hasExistingDimensions(doc);
+
+  // Preserve explicit user edits to grid/snap/precision made in the same Settings commit.
+  const userEditedGrid = cleanPatch.gridSpacing !== undefined && cleanPatch.gridSpacing !== doc.settings.gridSpacing;
+  const userEditedSnap = cleanPatch.snapSpacing !== undefined && cleanPatch.snapSpacing !== doc.settings.snapSpacing;
+  const userEditedPrec = cleanPatch.precision !== undefined && cleanPatch.precision !== doc.settings.precision;
+
+  if (options?.adaptSizes || empty || !hasDims) {
+    const includeGrid = Boolean(options?.adaptSizes || empty);
+    const adaptedDoc = adaptDrawingSizesToUnit(
+      { ...doc, settings: { ...cleanBase, ...cleanPatch } },
+      nextUnits,
+      { includeGrid, adaptCameraIfEmpty: empty },
+    );
+    const mergedSettings: DrawingSettings = {
+      ...adaptedDoc.settings,
+      ...(userEditedGrid ? { gridSpacing: cleanPatch.gridSpacing! } : {}),
+      ...(userEditedSnap ? { snapSpacing: cleanPatch.snapSpacing! } : {}),
+      ...(userEditedPrec ? { precision: cleanPatch.precision! } : {}),
+    };
+    return {
+      doc: { ...adaptedDoc, settings: mergedSettings },
+      needsStylePrompt: false,
+      adapted: true,
+    };
+  }
+
+  // Drawing already has dimensions: change nothing on styles without an explicit choice.
+  return {
+    doc: { ...doc, settings: { ...cleanBase, ...cleanPatch } },
+    needsStylePrompt: true,
+    adapted: false,
+  };
+}

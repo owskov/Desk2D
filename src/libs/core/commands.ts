@@ -188,6 +188,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   // ANNOTATE v3
   { name: 'STYLE', aliases: ['ST'], label: 'Text Styles', category: 'annotate', description: 'Manage named CAD Text Styles (font, width factor, oblique)' },
   { name: 'DIMSTYLE', aliases: ['D', 'DDIM', 'DST', 'DIMSTY'], label: 'Dimension Styles', category: 'annotate', description: 'Manage named Dimension Styles, tolerances & alt units' },
+  { name: 'DIMSCALE', aliases: [], label: 'Dimension Scale', category: 'annotate', description: 'Set overall scale factor for dimensions (DIMSCALE)' },
   { name: 'SPELL', aliases: ['SP'], label: 'Spell Check', category: 'annotate', description: 'Check spelling across drawing texts, mtexts, leaders & tables' },
   { name: 'DIMJOGGED', aliases: ['DJO', 'JOG'], label: 'Jogged Radius Dim', category: 'annotate', description: 'Create jogged radius dimension on circle or arc' },
   { name: 'DIMSPACE', aliases: ['DSP'], label: 'Dim Space', category: 'annotate', description: 'Evenly space selected parallel linear dimensions' },

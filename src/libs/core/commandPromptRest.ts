@@ -19,6 +19,8 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.worksheet.rowSObjects2", "{v0} row(s) — objects on the current layer. Click where the table goes:"],
   ["prompt.worksheet.rowSGeometry", "{v0} row(s) — geometry only (no dimensions or text). Click where the table goes, or choose {o0}:"],
   ["prompt.worksheet.rowSGeometry2", "{v0} row(s) — geometry only (no dimensions or text). Click where the table goes:"],
+  // DIMSCALE
+  ["prompt.dimscale.enterOverall", "Enter overall dimension scale factor (current {v0}):"],
   // DIMAUTOSPACE
   ["prompt.dimautospace.dimensionSNeed", "{v0} dimension(s) need spacing or have crossing extension lines (ghost shows the result: shorter inside, longer outside). Move them all outward, or pick which ones:"],
   // place (any command)

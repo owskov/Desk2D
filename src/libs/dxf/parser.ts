@@ -52,8 +52,8 @@ import {
   CadUnit,
   createBlankDocument,
   withoutUnusedStarterLayers,
-  createDefaultDimStyle,
-  createDefaultSettings,
+  createLegacyImportDimStyle,
+  createLegacyImportSettings,
   entityBBox,
   isEntityVisible,
   withLayerTableSpelling,
@@ -4054,7 +4054,7 @@ function* parseDxfCore(
             if (name && pattern) ltypePatterns[name.trim().toUpperCase()] = pattern;
           } else if (secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'DIMSTYLE') {
             k++;
-            const ds: DimStyle = createDefaultDimStyle(resolvedUnitsNow);
+            const ds: DimStyle = createLegacyImportDimStyle(resolvedUnitsNow);
             let dsName = '';
             let dsTol = 0;
             let dsLim = 0;
@@ -4482,7 +4482,7 @@ function* parseDxfCore(
   const unitMm =
     finalUnits === 'in' ? 25.4 : finalUnits === 'ft' ? 304.8 : finalUnits === 'cm' ? 10 : finalUnits === 'm' ? 1000 : 1;
   doc.settings = {
-    ...createDefaultSettings(finalUnits),
+    ...createLegacyImportSettings(finalUnits),
     ...headerSettingsPatch,
     units: finalUnits,
     // Patterns of a DXF are drawing units (linetypeScale.ts).
@@ -4733,7 +4733,7 @@ function* parseDxfCore(
   }
   if (dimStylesMap.size === 0) Object.assign(headerDimPatch, headerFitPatch);
   const hasDimStyles = dimStylesMap.size > 0;
-  const defaultUnitDim = createDefaultDimStyle(finalUnits);
+  const defaultUnitDim = createLegacyImportDimStyle(finalUnits);
   const baseActive =
     getTableRecord(dimStylesMap, headerDimStyleName || defaultUnitDim.name || 'ISO-25') ??
     (dimStylesMap.size > 0 && !headerDimStyleName ? Array.from(dimStylesMap.values())[0] : undefined) ??
