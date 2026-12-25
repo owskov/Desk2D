@@ -1,4 +1,8 @@
 {
+  "Solid fills imported: {count}.": "Zaimportowane pełne wypełnienia: {count}.",
+  "Backgrounds": "Tła",
+  "Letter shapes": "Kształty liter",
+  "Other fills": "Inne wypełnienia",
   " - restored": " - przywrócono",
   " — cutting at the feed rate plus rapid moves; it ignores acceleration, tool changes and spindle start, so the real job usually takes a little longer.": " — cięcie z prędkością posuwu oraz ruchy szybkie; nie uwzględnia przyspieszeń, wymian narzędzia ani rozruchu wrzeciona, więc rzeczywista obróbka trwa zwykle nieco dłużej.",
   " — not on GRBL/Marlin": " — nie dotyczy GRBL/Marlin",

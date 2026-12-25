@@ -125,14 +125,14 @@ export async function parseExternalCadFileForNesting(
 
     if (lower.endsWith('.svg')) {
       const svgText = await file.text();
-      const res = importSvgToCadDocument(svgText, fileName.replace(/\.svg$/i, ''), { targetUnits });
+      const res = importSvgToCadDocument(svgText, fileName.replace(/\.svg$/i, ''), { targetUnits, outlinesOnly: true });
       if (res.warnings.length > 0) warnings.push(...res.warnings);
       return { ok: true, fileName, doc: res.doc, originalUnits: res.doc.settings.units, warnings };
     }
 
     if (lower.endsWith('.pdf')) {
       const buf = await file.arrayBuffer();
-      const res = await importPdfToCadDocument(buf, fileName);
+      const res = await importPdfToCadDocument(buf, fileName, { outlinesOnly: true });
       return { ok: true, fileName, doc: res.doc, originalUnits: res.doc.settings.units, warnings };
     }
 

@@ -1,4 +1,10 @@
+import { clipOpenPolylineToLoops, paintedLoops } from './pdfImporter';
+import { solid } from './solidImport';
 import {
+  booleanLoops2D,
+  sampleArc,
+  sampleBulgeLoopForFill,
+  sampleEllipse,
   Matrix2D,
   matApply,
   matIdentity,
@@ -52,13 +58,17 @@ export interface SvgImportOptions {
   /** Deprecated: curves are fitted to a tolerance now. Kept so old callers still type-check. */
   curveSteps?: number;
   maxEntities?: number;
+  /** Cutting / nesting workflows operate on contours. */
+  outlinesOnly?: boolean;
   /** Largest deviation from the curve in mm at the final size. Default 0.005 (half the 0.01 mm promise). */
   toleranceMm?: number;
 }
 
 /** What the file holds that the import does not bring in (or only as an outline). */
 export interface SvgSkippedCounts {
-  /** Drawn shapes with a fill: they come in as outlines only. */
+  backgrounds: number;
+  glyphs: number;
+  /** Solid paint that could not be represented safely. */
   fills: number;
   /** Shapes painted with a gradient or pattern (`url(...)`). */
   gradients: number;
@@ -87,6 +97,7 @@ export interface SvgImportResult {
   dpi: number;
   skipped: SvgSkippedCounts;
   /** Texts brought in as single-line text (the font is not kept). */
+  fillCount: number;
   textCount: number;
 }
 
@@ -111,7 +122,7 @@ const MAX_USE_DEPTH = 16;
 const MAX_ELEMENT_VISITS = 400_000;
 
 const emptySkipped = (): SvgSkippedCounts => ({
-  fills: 0, gradients: 0, images: 0, masks: 0, clipPaths: 0, textPaths: 0, foreignObjects: 0, scripts: 0, externalRefs: 0,
+  backgrounds: 0, glyphs: 0, fills: 0, gradients: 0, images: 0, masks: 0, clipPaths: 0, textPaths: 0, foreignObjects: 0, scripts: 0, externalRefs: 0,
 });
 
 function decodeXmlEntities(s: string): string {
@@ -230,6 +241,8 @@ function parsePhysicalMm(val: string | undefined, dpi = 96): { mm: number; hasPh
 
 function parseUserCoord(val: string | undefined, dpi = 96): number {
   if (!val) return 0;
+  const numeric = Number(val);
+  if (Number.isFinite(numeric)) return numeric;
   const m = /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*(mm|cm|in|pt|pc|px)?\s*$/i.exec(val);
   if (!m) {
     const fallback = Number(val);
@@ -840,11 +853,104 @@ class Bounds {
   }
 }
 
-interface WalkCtx {
+const namedPaint: Record<string, string> = {
+  black: '#000000', white: '#ffffff', red: '#ff0000', blue: '#0000ff', green: '#008000', lime: '#00ff00',
+  yellow: '#ffff00', orange: '#ffa500', silver: '#c0c0c0', gray: '#808080', grey: '#808080', maroon: '#800000',
+  navy: '#000080', purple: '#800080', aqua: '#00ffff', cyan: '#00ffff', magenta: '#ff00ff', fuchsia: '#ff00ff',
+  teal: '#008080', olive: '#808000',
+};
+function opacity(value: string | undefined, inherited: number) {
+  if (value === undefined) return inherited;
+  const n = value.endsWith('%') ? Number(value.slice(0, -1)) / 100 : Number(value);
+  return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : inherited;
+}
+
+function paintColor(raw: string, current: string): string | null {
+  if (raw === 'none') return null;
+  if (raw.length === 7 && /^#[0-9a-f]{6}$/.test(raw)) return raw;
+  const value = raw.trim().toLowerCase() === 'currentcolor' ? current : raw;
+  const s = value.trim().toLowerCase();
+  if (Object.hasOwn(namedPaint, s)) return namedPaint[s];
+  if (/^#[0-9a-f]{8}$/.test(s)) return s.slice(0, 7);
+  if (/^#[0-9a-f]{4}$/.test(s)) return paintColor(s.slice(0, 4), current);
+  if (/^#[0-9a-f]{3}$/.test(s)) return '#' + s.slice(1).split('').map(v => v + v).join('');
+  const rgb = /^rgba?\(([^)]+)\)$/.exec(s);
+  if (rgb) {
+    const channels = rgb[1].trim().split(/[,\s/]+/).slice(0, 3).map(v => v.endsWith('%') ? Number(v.slice(0, -1)) * 255 / 100 : Number(v));
+    if (channels.length === 3 && channels.every(Number.isFinite)) {
+      return '#' + channels.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
+    }
+  }
+  return sanitizeColor(s);
+}
+
+function paintAlpha(value: string) {
+  if (value.length === 7 && value[0] === '#') return 1;
+  if (/^#[0-9a-f]{8}$/i.test(value)) return parseInt(value.slice(7), 16) / 255;
+  if (/^#[0-9a-f]{4}$/i.test(value)) return parseInt(value[4], 16) / 15;
+  if (/^rgba?\(/i.test(value)) {
+    const parts = value.slice(value.indexOf('(') + 1, -1).trim().split(/[,\s/]+/);
+    if (parts.length === 4) return opacity(parts[3], 1);
+  }
+  return 1;
+}
+
+interface Paint {
+  stroke: string;
+  fill: string;
+  current: string;
+  opacity: number;
+  fillOpacity: number;
+  strokeOpacity: number;
+  strokeWidth: string;
+  rule: 'evenodd' | 'nonzero';
+}
+
+function paints(parent: Paint, attrs: SvgNode['attrs'], style: SvgNode['attrs']): Paint {
+  const prop = (k: string) => {
+    const value = style[k] ?? attrs[k];
+    return value === 'inherit' ? undefined : value;
+  };
+  return {
+    stroke: prop('stroke') ?? parent.stroke,
+    fill: prop('fill') ?? parent.fill,
+    current: prop('color') ?? parent.current,
+    opacity: parent.opacity * opacity(prop('opacity'), 1),
+    fillOpacity: opacity(prop('fill-opacity'), parent.fillOpacity),
+    strokeOpacity: opacity(prop('stroke-opacity'), parent.strokeOpacity),
+    strokeWidth: prop('stroke-width') ?? parent.strokeWidth,
+    rule: (prop('fill-rule') ?? parent.rule) === 'evenodd' ? 'evenodd' : 'nonzero',
+  };
+}
+
+function contour(e: CadEntity, reverse: boolean): Point2D[] {
+  let pts: Point2D[];
+  switch (e.type) {
+    case 'polyline':
+      if (!e.vertices.some(v => v.bulge)) return e.vertices;
+      if (e.vertices.length > 2000) return [];
+      return sampleBulgeLoopForFill(e.vertices);
+    case 'circle':
+      pts = sampleEllipse({ center: e.center, rx: e.radius, ry: e.radius, rotation: 0 }, 192);
+      pts.pop();
+      break;
+    case 'ellipse':
+      pts = sampleEllipse(e, 192);
+      if (e.startAngle === undefined) pts.pop();
+      break;
+    case 'arc': pts = sampleArc(e, undefined, 96); break;
+    case 'line': return [e.p1, e.p2];
+    default: return [];
+  }
+  return reverse ? pts.reverse() : pts;
+}
+
+interface WalkCtx extends Paint {
+  clip?: Point2D[][];
+  clipTarget?: Point2D[][];
   matrix: Matrix2D;
   layer: string;
   color: string;
-  fill: string;
   fontSize?: string;
   fontFamily?: string;
   textAnchor?: string;
@@ -879,12 +985,12 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
     warnings.push('SVG input exceeds 10 MB safety cap; import aborted.');
     return {
       doc: createBlankDocument(name, targetUnits), entityCount: 0, layersCreated: [], warnings,
-      sizeMm: { width: 0, height: 0 }, physical: false, dpi, skipped, textCount: 0,
+      sizeMm: { width: 0, height: 0 }, physical: false, dpi, skipped, fillCount: 0, textCount: 0,
     };
   }
 
   const defaultLayer = options.defaultLayer ?? 'SVG_IMPORT';
-  const maxEntities = Math.max(100, options.maxEntities ?? 50000);
+  const maxEntities = Math.max(100, options.maxEntities ?? 100_000);
   const k = options.scaleFactor && options.scaleFactor > 0 && Number.isFinite(options.scaleFactor) ? options.scaleFactor : 1;
 
   const doc = createBlankDocument(name, targetUnits);
@@ -918,6 +1024,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
   // Desk2D's own SVG keeps the drawing's coordinates (x, −y) so it comes back where it was drawn.
   const ownSvg = Boolean(svgAttrs && svgAttrs['data-desk2d-units'] !== undefined);
 
+  const pageRect = ownSvg ? svgNode?.children.find(ch => ch.tag === 'rect') : undefined;
   const mmToDoc = 1 / UNIT_TO_MM[targetUnits];
   const scaleX = (options.scale ?? vp.userToMmX) * mmToDoc;
   const scaleY = (options.scale ?? vp.userToMmY) * mmToDoc;
@@ -958,9 +1065,15 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
     return true;
   };
 
-  const bounds = new Bounds();
+  const emptyStyle = parseInlineStyle(undefined);
+  const drawing = new Bounds();
+  let bounds = drawing;
+  let fillCount = 0;
+  let fillVertices = 0;
+  const reversed = new WeakSet<CadEntity>();
   type Props = Omit<Extract<CadEntity, { type: 'line' }>, 'type' | 'p1' | 'p2'>;
-  const push = (e: CadEntity) => doc.entities.push(e);
+  let output = doc.entities;
+  const push = (e: CadEntity) => output.push(e);
 
   /** A closed or open contour from exact segments in user space → circle, ellipse, arc, line or bulged polyline. */
   const emitSubpath = (sp: SubPath, m: Matrix2D, props: Props): void => {
@@ -1023,6 +1136,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
       cy = s.y;
     }
     const pushHere = (e: CadEntity) => {
+      if (onlyArcs && arcs.length && arcs[0].dth * arcs[0].e.orient < 0) reversed.add(e);
       bounds.merge(local);
       push(e);
     };
@@ -1088,27 +1202,85 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
     }
   };
 
-  /** Fill, gradient, mask and clip counts for a drawn element (or a group for mask/clip). */
-  const countPaint = (attrs: Record<string, string>, style: Record<string, string>, fill: string, fillable: boolean) => {
-    const mask = style.mask ?? attrs.mask;
-    if (mask && !isNone(mask)) skipped.masks++;
-    const clip = style['clip-path'] ?? attrs['clip-path'];
-    if (clip && !isNone(clip)) skipped.clipPaths++;
-    if (!fillable || isNone(fill)) return;
-    const fillOpacity = Number(style['fill-opacity'] ?? attrs['fill-opacity'] ?? 1);
-    if (fillOpacity === 0) return;
-    skipped.fills++;
-    if (isUrl(fill)) skipped.gradients++;
+  const commit = (e: CadEntity) => {
+    if (doc.entities.length >= maxEntities) {
+      stopped = entityTruncated = true;
+      return;
+    }
+    doc.entities.push(e);
   };
 
-  const walk = (node: SvgNode, ctx: WalkCtx): void => {
-    for (const child of node.children) {
-      if (stopped) return;
-      visitNode(child, ctx);
+  // Collect a complete compound path before painting it. The holes belong to
+  // this one paint operation, never to the next element on the same layer.
+  const paintShape = (ctx: WalkCtx, shapes: CadEntity[], box: Bounds, props: Props) => {
+    const color = paintColor(ctx.fill, ctx.current);
+    const alpha = ctx.opacity * ctx.fillOpacity * paintAlpha(ctx.fill);
+    const stroke = paintColor(ctx.stroke, ctx.current);
+    const drawStroke = stroke && ctx.strokeOpacity * paintAlpha(ctx.stroke) > 0 && parseFloat(ctx.strokeWidth) !== 0;
+    const clip = ctx.clip;
+    const raw: Point2D[][] = [];
+    let points = 0;
+    for (const e of shapes) {
+      const loop = contour(e, reversed.has(e));
+      points += loop.length;
+      if (!loop.length || points > 2000 || raw.length >= 256) {
+        skipped.fills++;
+        if (drawStroke && !clip && !ctx.clipTarget) {
+          shapes.forEach(commit);
+          drawing.merge(box);
+        }
+        return;
+      }
+      raw.push(loop);
+    }
+    const extend = (pts: Point2D[]) => { for (const p of pts) drawing.add(p.x, p.y); };
+    if (ctx.clipTarget) {
+      const loops = paintedLoops(raw, ctx.rule);
+      if (loops && ctx.clipTarget.length + loops.length <= 256) ctx.clipTarget.push(...loops);
+      else skipped.clipPaths++;
+      return;
+    }
+    if (isUrl(ctx.fill) && alpha > 0) skipped.gradients++;
+    else if (!isNone(ctx.fill) && alpha > 0) {
+      const loops = color && !stopped && !vertexTruncated ? paintedLoops(raw, ctx.rule, clip) : null;
+      if (!loops || !color) skipped.fills++;
+      else if (loops.length) {
+        for (const loop of loops) fillVertices += loop.length;
+        if (fillVertices > maxTotalVertices * 8) {
+          vertexTruncated = stopped = true;
+          skipped.fills++;
+          return;
+        }
+        commit({ ...props, transparency: undefined, id: drawStroke ? createId() : shapes[0].id, ...solid(loops, color, alpha) });
+        fillCount++;
+        if (clip) loops.forEach(extend);
+        else drawing.merge(box);
+      }
+    } else if (alpha === 0 && !isNone(ctx.fill)) skipped.fills++;
+    if (drawStroke) {
+      if (!clip) drawing.merge(box);
+      for (let i = 0; i < shapes.length; i++) {
+        const e = shapes[i];
+        if (!clip) { commit(e); continue; }
+        const closed = e.type === 'circle' || (e.type === 'ellipse' && e.startAngle === undefined) || (e.type === 'polyline' && e.closed);
+        const pts = raw[i];
+        if (!pts.length) continue;
+        for (const chain of clipOpenPolylineToLoops(closed ? [...pts, pts[0]] : pts, clip)) {
+          extend(chain);
+          commit({ ...props, id: createId(), type: 'polyline', vertices: chain, closed: false });
+        }
+      }
     }
   };
 
-  const visitNode = (node: SvgNode, parent: WalkCtx): void => {
+  const walk = (node: SvgNode, ctx: WalkCtx): void => {
+    for (let i = 0; i < node.children.length; i++) {
+      if (stopped) return;
+      visitNode(node.children[i], ctx, node.children[i + 1]);
+    }
+  };
+
+  const visitNode = (node: SvgNode, parent: WalkCtx, next?: SvgNode): void => {
     if (stopped) return;
     if (++visits > MAX_ELEMENT_VISITS) {
       stopped = true;
@@ -1121,21 +1293,43 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
       skipped.foreignObjects++;
       return;
     }
-    const style = parseInlineStyle(attrs.style);
-    const localMat = parseSvgTransform(attrs.transform);
-    let mat = matMultiply(parent.matrix, localMat);
+    const style = attrs.style ? parseInlineStyle(attrs.style) : emptyStyle;
+    let mat = attrs.transform ? matMultiply(parent.matrix, parseSvgTransform(attrs.transform)) : parent.matrix;
     const display = (style.display ?? attrs.display)?.trim().toLowerCase();
     if (display === 'none') return;
 
-    const fill = style.fill ?? attrs.fill ?? parent.fill;
-    const resolvedColor =
-      sanitizeColor(style.stroke) ??
-      sanitizeColor(attrs.stroke) ??
-      sanitizeColor(style.fill) ??
-      sanitizeColor(attrs.fill) ??
-      parent.color;
+    // Many plotted files consist of tens of thousands of simple paint cells.
+    // Avoid constructing an intermediate stroke and re-sampling it as a fill.
+    if (tag === 'rect' && node !== pageRect && !options.outlinesOnly && !parent.clip && !parent.clipTarget &&
+        !attrs.style && !attrs.rx && !attrs.ry && !attrs.mask && !attrs['clip-path'] && !attrs.visibility &&
+        !attrs.opacity && !attrs['fill-opacity'] && !attrs.color && isNone(attrs.stroke ?? parent.stroke) &&
+        parent.fillOpacity > 0) {
+      const color = paintColor(attrs.fill ?? parent.fill, parent.current);
+      if (color && color !== '#ffffff' && paintAlpha(attrs.fill ?? parent.fill) === 1) {
+        const x = parseUserCoord(attrs.x, dpi), y = parseUserCoord(attrs.y, dpi);
+        const w = parseUserCoord(attrs.width, dpi), h = parseUserCoord(attrs.height, dpi);
+        if (!(w > 0 && h > 0) || mat.a * mat.d === mat.b * mat.c || !reserveBudget(4)) return;
+        const loop = [toCad(pt(x, y), mat), toCad(pt(x + w, y), mat), toCad(pt(x + w, y + h), mat), toCad(pt(x, y + h), mat)];
+        for (const p of loop) drawing.add(p.x, p.y);
+        commit({ id: createId(), layer: parent.layer, linetype: 'CONTINUOUS', lineweight: -1, ltscale: 1, visible: true,
+          type: 'hatch', pattern: 'SOLID', angle: 0, scale: 1, loops: [loop], color, solidOpacity: parent.opacity * parent.fillOpacity });
+        fillCount++;
+        return;
+      }
+    }
+    const paint = paints(parent, attrs, style);
+    if (!paint.opacity || (style.visibility ?? attrs.visibility) === 'hidden') return;
+    // Skip only explicitly identified glyph outlines. Unmarked artwork may
+    // be a part, regardless of how small it is or how much it resembles text.
+    if (!options.outlinesOnly && (tag === 'path' || tag === 'use') && !isNone(paint.fill) &&
+        isNone(paint.stroke) && (attrs['data-glyph'] || /^#glyph\d+[-_]\d+$/i.test(attrs.href ?? attrs['xlink:href'] ?? ''))) {
+      skipped.glyphs++;
+      return;
+    }
+    const strokeAlpha = paint.opacity * paint.strokeOpacity * paintAlpha(paint.stroke);
+    const resolvedColor = paintColor(paint.stroke, paint.current) ?? paintColor(paint.fill, paint.current) ?? parent.color;
     let layer = parent.layer;
-    if (tag === 'g' && !parent.inUse && (attrs['inkscape:label'] || attrs.id)) {
+    if (tag === 'g' && !parent.clipTarget && !parent.inUse && (attrs['inkscape:label'] || attrs.id)) {
       const raw = attrs['inkscape:label'] || attrs.id;
       layer = ensureLayer(ownSvg && !attrs['inkscape:label'] && raw.startsWith('layer-') ? raw.slice(6) : raw);
     }
@@ -1144,7 +1338,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
       matrix: mat,
       layer,
       color: resolvedColor,
-      fill,
+      ...paint,
       fontSize: style['font-size'] ?? attrs['font-size'] ?? parent.fontSize,
       fontFamily: style['font-family'] ?? attrs['font-family'] ?? parent.fontFamily,
       textAnchor: style['text-anchor'] ?? attrs['text-anchor'] ?? parent.textAnchor,
@@ -1153,13 +1347,60 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
       id: '',
       layer,
       color: resolvedColor,
+      ...(strokeAlpha < 1 ? { transparency: Math.min(0.9, 1 - strokeAlpha) } : {}),
       linetype: 'CONTINUOUS' as const,
       lineweight: -1,
       ltscale: 1,
       visible: true,
     };
-    const fillable = ['rect', 'circle', 'ellipse', 'polygon', 'polyline', 'path'].includes(tag);
-    if (fillable || ['g', 'use', 'svg', 'a', 'line', 'text', 'image'].includes(tag)) countPaint(attrs, style, fill, fillable);
+    const mask = style.mask ?? attrs.mask;
+    if (mask && !isNone(mask)) skipped.masks++;
+    const clip = style['clip-path'] ?? attrs['clip-path'];
+    if (clip && !isNone(clip) && !ctx.clipTarget) {
+      const ref = /^url\(\s*#([^\s)]+)\s*\)$/.exec(clip);
+      const target = ref && ids.get(ref[1]);
+      if (target && target.tag === 'clippath' && target.attrs.clipPathUnits !== 'objectBoundingBox') {
+        const loops: Point2D[][] = [];
+        walk(target, { ...ctx, clipTarget: loops, matrix: matMultiply(mat, parseSvgTransform(target.attrs.transform)),
+          rule: target.attrs['clip-rule'] === 'evenodd' ? 'evenodd' : 'nonzero' });
+        if (loops.reduce((n, loop) => n + loop.length, 0) > 2000) { skipped.clipPaths++; return; }
+        ctx.clip = parent.clip ? booleanLoops2D(parent.clip, loops, 'intersect') : loops;
+        if (!ctx.clip.length) return;
+      } else skipped.clipPaths++;
+    }
+    if (ctx.clipTarget && (attrs['clip-rule'] ?? style['clip-rule']) === 'evenodd') ctx.rule = 'evenodd';
+    if (ctx.clipTarget && (tag === 'text' || tag === 'image')) return;
+    if (!ctx.clipTarget && tag === 'rect' && !options.outlinesOnly && isNone(paint.stroke) &&
+        paintColor(paint.fill, paint.current) === '#ffffff' && !attrs.rx && !attrs.ry) {
+      const p = toCad(pt(parseUserCoord(attrs.x, dpi), parseUserCoord(attrs.y, dpi)), mat);
+      const q = toCad(pt(parseUserCoord(attrs.x, dpi) + parseUserCoord(attrs.width, dpi),
+        parseUserCoord(attrs.y, dpi) + parseUserCoord(attrs.height, dpi)), mat);
+      const top = toCad(pt(vp.vbMinX, vp.vbMinY), matIdentity());
+      const bottom = toCad(pt(vp.vbMinX + vp.vbW, vp.vbMinY + vp.vbH), matIdentity());
+      const text = next?.tag === 'text' && !next.attrs.transform && !attrs.transform
+        ? toCad(pt(firstCoord(next.attrs.x, dpi), firstCoord(next.attrs.y, dpi)), mat) : null;
+      const behindText = text && text.x >= Math.min(p.x, q.x) && text.x <= Math.max(p.x, q.x) &&
+        text.y >= Math.min(p.y, q.y) && text.y <= Math.max(p.y, q.y);
+      if (behindText || Math.hypot(p.x - top.x, p.y - top.y, q.x - bottom.x, q.y - bottom.y) < eps) {
+        skipped.backgrounds++;
+        return;
+      }
+    }
+    if (['path', 'polygon', 'polyline', 'rect', 'circle', 'ellipse', 'line'].includes(tag)) {
+      if (options.outlinesOnly || (!ctx.clip && !ctx.clipTarget && isNone(paint.fill) && !isNone(paint.stroke) &&
+          strokeAlpha && parseFloat(paint.strokeWidth) !== 0)) {
+        drawShape(node, mat, props);
+        return;
+      }
+      const shapes: CadEntity[] = [];
+      output = shapes;
+      const box = bounds = new Bounds();
+      drawShape(node, mat, props);
+      output = doc.entities;
+      bounds = drawing;
+      if (shapes.length) paintShape(ctx, shapes, box, props);
+      return;
+    }
 
     switch (tag) {
       case 'g':
@@ -1203,7 +1444,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
             ...inner,
             matrix: matMultiply(m, parseSvgTransform(target.attrs.transform)),
             color: sanitizeColor(symStyle.stroke) ?? sanitizeColor(target.attrs.stroke) ?? inner.color,
-            fill: symStyle.fill ?? target.attrs.fill ?? inner.fill,
+            ...paints(inner, target.attrs, symStyle),
           });
         } else {
           visitNode(target, { ...inner, matrix: m });
@@ -1219,6 +1460,56 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
       case 'textpath':
         skipped.textPaths++;
         return;
+      case 'text': {
+        let inner = node.inner ?? '';
+        if (/<(?:svg:)?textPath\b/i.test(inner)) {
+          inner = inner.replace(/<(?:svg:)?textPath\b[^>]*?(?:\/>|>[\s\S]*?<\/(?:svg:)?textPath\s*>)/gi, () => {
+            skipped.textPaths++;
+            return '';
+          });
+        }
+        const rawFs = parseUserCoord(ctx.fontSize, dpi) || 12;
+        const anchor = ctx.textAnchor;
+        const lines = svgTextLines(inner, firstCoord(attrs.x, dpi), firstCoord(attrs.y, dpi), rawFs, dpi);
+        const ma = mat.a * scaleX * k;
+        const mb = -mat.b * scaleY * k;
+        const mc = mat.c * scaleX * k;
+        const md = -mat.d * scaleY * k;
+        const xScale = Math.hypot(ma, mb);
+        const yScale = xScale > 1e-12 ? Math.abs(ma * md - mb * mc) / xScale : Math.hypot(mc, md);
+        const minHeight = 0.01 * mmToDoc;
+        for (const line of lines) {
+          if (!reserveBudget(1)) return;
+          const pos = toCad(pt(line.x, line.y), mat);
+          const pRight = toCad(pt(line.x + 10, line.y), mat);
+          const rot = Math.atan2(pRight.y - pos.y, pRight.x - pos.x);
+          const lineFs = line.fontSize ?? rawFs;
+          const capEm = svgCapEm(line.fontFamily ?? ctx.fontFamily);
+          const fontSize = Math.max(minHeight, lineFs * yScale * capEm);
+          textCount++;
+          bounds.add(pos.x, pos.y);
+          push({
+            ...props,
+            id: createId(),
+            type: 'text',
+            position: pos,
+            text: line.text,
+            height: fontSize,
+            rotation: rot,
+            align: anchor === 'middle' ? 'center' : anchor === 'end' ? 'right' : 'left',
+          });
+        }
+        return;
+      }
+      default:
+        // Unknown containers (e.g. editor-specific groups) may still hold drawing elements.
+        walk(node, ctx);
+    }
+  };
+
+  const drawShape = (node: SvgNode, mat: Matrix2D, props: Props) => {
+    const { attrs, tag } = node;
+    switch (tag) {
       case 'line': {
         if (!reserveBudget(2)) return;
         const p1 = toCad(pt(parseUserCoord(attrs.x1, dpi), parseUserCoord(attrs.y1, dpi)), mat);
@@ -1233,10 +1524,10 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
         const w = parseUserCoord(attrs.width, dpi), h = parseUserCoord(attrs.height, dpi);
         if (!(w > 0 && h > 0)) return;
         // Desk2D's page background is not part of the drawing.
-        if (ownSvg && node === svgNode?.children.find((ch) => ch.tag === 'rect') && !attrs.stroke && vp.vbW > 0 &&
+        if (node === pageRect && !attrs.stroke && !attrs.transform && !attrs.style && vp.vbW > 0 &&
           Math.abs(x - vp.vbMinX) <= 1e-6 * vp.vbW && Math.abs(y - vp.vbMinY) <= 1e-6 * vp.vbH &&
           Math.abs(w - vp.vbW) <= 1e-6 * vp.vbW && Math.abs(h - vp.vbH) <= 1e-6 * vp.vbH) {
-          skipped.fills--;
+          skipped.backgrounds++;
           return;
         }
         let rx = attrs.rx !== undefined && attrs.rx !== 'auto' ? parseUserCoord(attrs.rx, dpi) : NaN;
@@ -1335,54 +1626,11 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
         if (parsed.truncated) stopped = true;
         return;
       }
-      case 'text': {
-        let inner = node.inner ?? '';
-        if (/<(?:svg:)?textPath\b/i.test(inner)) {
-          inner = inner.replace(/<(?:svg:)?textPath\b[^>]*?(?:\/>|>[\s\S]*?<\/(?:svg:)?textPath\s*>)/gi, () => {
-            skipped.textPaths++;
-            return '';
-          });
-        }
-        const rawFs = parseUserCoord(ctx.fontSize, dpi) || 12;
-        const anchor = ctx.textAnchor;
-        const lines = svgTextLines(inner, firstCoord(attrs.x, dpi), firstCoord(attrs.y, dpi), rawFs, dpi);
-        const ma = mat.a * scaleX * k;
-        const mb = -mat.b * scaleY * k;
-        const mc = mat.c * scaleX * k;
-        const md = -mat.d * scaleY * k;
-        const xScale = Math.hypot(ma, mb);
-        const yScale = xScale > 1e-12 ? Math.abs(ma * md - mb * mc) / xScale : Math.hypot(mc, md);
-        const minHeight = 0.01 * mmToDoc;
-        for (const line of lines) {
-          if (!reserveBudget(1)) return;
-          const pos = toCad(pt(line.x, line.y), mat);
-          const pRight = toCad(pt(line.x + 10, line.y), mat);
-          const rot = Math.atan2(pRight.y - pos.y, pRight.x - pos.x);
-          const lineFs = line.fontSize ?? rawFs;
-          const capEm = svgCapEm(line.fontFamily ?? ctx.fontFamily);
-          const fontSize = Math.max(minHeight, lineFs * yScale * capEm);
-          textCount++;
-          bounds.add(pos.x, pos.y);
-          push({
-            ...props,
-            id: createId(),
-            type: 'text',
-            position: pos,
-            text: line.text,
-            height: fontSize,
-            rotation: rot,
-            align: anchor === 'middle' ? 'center' : anchor === 'end' ? 'right' : 'left',
-          });
-        }
-        return;
-      }
-      default:
-        // Unknown containers (e.g. editor-specific groups) may still hold drawing elements.
-        walk(node, ctx);
     }
   };
 
   const rootCtx: WalkCtx = {
+    current: 'black', stroke: 'none', rule: 'nonzero', opacity: 1, fillOpacity: 1, strokeOpacity: 1, strokeWidth: '1',
     matrix: matIdentity(),
     layer: defaultLayer,
     color: 'BYLAYER',
@@ -1397,14 +1645,14 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
       ...rootCtx,
       matrix: parseSvgTransform(svgAttrs?.transform),
       color: sanitizeColor(rootStyle.stroke) ?? sanitizeColor(svgAttrs?.stroke) ?? 'BYLAYER',
-      fill: rootStyle.fill ?? svgAttrs?.fill ?? 'black',
+      ...paints(rootCtx, svgNode.attrs, rootStyle),
       fontSize: rootStyle['font-size'] ?? svgAttrs?.['font-size'],
       fontFamily: rootStyle['font-family'] ?? svgAttrs?.['font-family'],
       textAnchor: rootStyle['text-anchor'] ?? svgAttrs?.['text-anchor'],
     });
   }
 
-  if (entityTruncated || doc.entities.length >= maxEntities) {
+  if (entityTruncated) {
     warnings.push(`SVG import reached entity cap (${maxEntities}); remaining elements were truncated.`);
   }
   if (vertexTruncated) {
@@ -1420,6 +1668,6 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
 
   return {
     doc, entityCount: doc.entities.length, layersCreated, warnings,
-    sizeMm, physical: options.scale === undefined && vp.physical, dpi, skipped, textCount,
+    sizeMm, physical: options.scale === undefined && vp.physical, dpi, skipped, fillCount, textCount,
   };
 }

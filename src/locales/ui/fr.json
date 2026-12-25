@@ -1,4 +1,8 @@
 {
+  "Solid fills imported: {count}.": "Aplats importés : {count}.",
+  "Backgrounds": "Arrière-plans",
+  "Letter shapes": "Formes de lettres",
+  "Other fills": "Autres remplissages",
   " - restored": " - restauré",
   " — cutting at the feed rate plus rapid moves; it ignores acceleration, tool changes and spindle start, so the real job usually takes a little longer.": " — découpe à la vitesse d'avance plus déplacements rapides ; n'inclut pas l'accélération, les changements d'outil ni le démarrage de la broche, la durée réelle est donc généralement un peu plus longue.",
   " — not on GRBL/Marlin": " — non pris en charge sur GRBL/Marlin",

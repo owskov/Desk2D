@@ -1,4 +1,8 @@
 {
+  "Solid fills imported: {count}.": "Importerade fyllda ytor: {count}.",
+  "Backgrounds": "Bakgrunder",
+  "Letter shapes": "Bokstavsformer",
+  "Other fills": "Övriga fyllningar",
   " - restored": " - återställd",
   " — cutting at the feed rate plus rapid moves; it ignores acceleration, tool changes and spindle start, so the real job usually takes a little longer.": " — skärning med matningshastighet plus snabbtransport; acceleration, verktygsbyten och spindelstart räknas inte in, så det verkliga jobbet tar oftast lite längre tid.",
   " — not on GRBL/Marlin": " — inte på GRBL/Marlin",

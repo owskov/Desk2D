@@ -1,4 +1,8 @@
 {
+  "Solid fills imported: {count}.": "İçe aktarılan dolu alanlar: {count}.",
+  "Backgrounds": "Arka planlar",
+  "Letter shapes": "Harf şekilleri",
+  "Other fills": "Diğer dolgular",
   " - restored": " - geri yüklendi",
   " — cutting at the feed rate plus rapid moves; it ignores acceleration, tool changes and spindle start, so the real job usually takes a little longer.": " — ilerleme hızında kesim ve hızlı hareketler; ivmelenme, takım değişimi ve iş mili başlatma hesaba katılmaz, bu nedenle gerçek iş genellikle biraz daha uzun sürer.",
   " — not on GRBL/Marlin": " — GRBL/Marlin'de değil",

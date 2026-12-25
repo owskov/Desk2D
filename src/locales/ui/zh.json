@@ -1,4 +1,8 @@
 {
+  "Solid fills imported: {count}.": "已导入的实体填充数量：{count}。",
+  "Backgrounds": "背景",
+  "Letter shapes": "字形",
+  "Other fills": "其他填充",
   " - restored": " - 已恢复",
   " — cutting at the feed rate plus rapid moves; it ignores acceleration, tool changes and spindle start, so the real job usually takes a little longer.": " — 按进给速度切削加快速移动计算；未计入加速度、换刀和主轴启动，因此实际加工通常会稍长一些。",
   " — not on GRBL/Marlin": " — 不适用于 GRBL/Marlin",

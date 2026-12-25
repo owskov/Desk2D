@@ -39,6 +39,7 @@ function extents(entities) {
   const add = (x, y) => { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); };
   for (const e of entities) {
     if (e.type === 'circle') { add(e.center.x - e.radius, e.center.y - e.radius); add(e.center.x + e.radius, e.center.y + e.radius); }
+    else if (e.type === 'hatch') for (const loop of e.loops) for (const p of loop) add(p.x, p.y);
     else if (e.type === 'polyline') for (const v of e.vertices) add(v.x, v.y);
     else if (e.type === 'line') { add(e.p1.x, e.p1.y); add(e.p2.x, e.p2.y); }
   }
@@ -116,16 +117,16 @@ export default {
         assert(await page.locator('.modal-card').count() === 0, 'No modal may cover the result');
         const ents = (await doc()).entities;
         const types = ents.map((e) => e.type).sort().join(',');
-        assert(types === 'circle,polyline,polyline', `Unexpected object types ${types}`);
+        assert(types === 'circle,hatch,polyline', `Unexpected object types ${types}`);
         const curved = ents.filter((e) => e.type === 'polyline');
         assert(curved.every((e) => e.closed && e.vertices.some((v) => Math.abs(v.bulge ?? 0) > 1e-9)),
-          'Drop and rounded rectangle must be closed contours with arcs');
+          'Rounded rectangle must be a closed contour with arcs');
         const ext = extents(ents);
         assert(Math.abs(ext.width - 120) < 0.02, `Imported width must be 120 mm, got ${ext.width}`);
         await notice.waitFor({ state: 'visible', timeout: 4000 });
         const said = await notice.innerText();
-        assert(/Not imported:.*Fills \(outline kept\): 1.*Images: 1/s.test(said), `The notice must count what was left out, got "${said}"`);
-        return `"${sized.split('\n')[0]}" before placing; 3 objects (closed bulged drop + rounded rectangle, circle) ${ext.width.toFixed(3)} mm wide, selected; notice "${said.split('\n').slice(0, 2).join(' / ')}"`;
+        assert(/Solid fills imported: 1.*Not imported:.*Images: 1/s.test(said), `The notice must count what was left out, got "${said}"`);
+        return `"${sized.split('\n')[0]}" before placing; 3 objects (solid drop + rounded rectangle, circle) ${ext.width.toFixed(3)} mm wide, selected; notice "${said.split('\n').slice(0, 2).join(' / ')}"`;
       });
 
       await recordStep('SVG import undo', 'Ctrl+Z', 'One Undo removes the whole import', async () => {

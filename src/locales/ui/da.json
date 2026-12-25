@@ -1,4 +1,8 @@
 {
+  "Solid fills imported: {count}.": "Importerede udfyldte flader: {count}.",
+  "Backgrounds": "Baggrunde",
+  "Letter shapes": "Bogstavformer",
+  "Other fills": "Andre udfyldninger",
   " - restored": " - gendannet",
   " — cutting at the feed rate plus rapid moves; it ignores acceleration, tool changes and spindle start, so the real job usually takes a little longer.": " — snittid ved den valgte fremføring plus hurtige bevægelser. Acceleration, værktøjsskift og spindelstart gør normalt arbejdet lidt længere.",
   " — not on GRBL/Marlin": " — understøttes ikke af GRBL/Marlin",

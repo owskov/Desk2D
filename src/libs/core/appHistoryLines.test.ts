@@ -262,6 +262,8 @@ describe('Smart Dimension notes, imports and the download check (UT r1)', () => 
       'SVG imported: 3 objects, 44.98 × 25.93 mm.',
       'Not imported: Fills (outline kept): 1, Images: 2, Links to other files (not loaded): 3.',
       'Texts as single-line text (font not kept): 4.',
+      'Solid fills imported: 2.',
+      'Not imported: Backgrounds: 1, Other fills: 3, Letter shapes: 5.',
     ];
     expect(translatedEverywhere(lines)).toEqual([]);
     expect(commandHistoryLine(lines[0], 'da')).toBe('SVG importeret: 3 objekter, 44,98 × 25,93 mm.');

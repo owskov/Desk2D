@@ -1,4 +1,8 @@
 {
+  "Solid fills imported: {count}.": "Geïmporteerde effen vullingen: {count}.",
+  "Backgrounds": "Achtergronden",
+  "Letter shapes": "Lettervormen",
+  "Other fills": "Andere vullingen",
   " - restored": " - hersteld",
   " — cutting at the feed rate plus rapid moves; it ignores acceleration, tool changes and spindle start, so the real job usually takes a little longer.": " — snijden op de voedingssnelheid plus ijlgangbewegingen; versnelling, gereedschapswissel en spindelstart worden niet meegeteld, dus de werkelijke klus duurt meestal iets langer.",
   " — not on GRBL/Marlin": " — niet op GRBL/Marlin",

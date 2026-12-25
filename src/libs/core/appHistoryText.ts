@@ -1,6 +1,6 @@
 import { trUi, UI_TRANSLATIONS, formatUi, appLanguageTag, hasUiKey, type AppLanguage } from './i18n';
 import { catalogPrompt } from './commandPromptText';
-import { SVG_SKIPPED_LABELS, SVG_SUMMARY_IMPORTED, SVG_SUMMARY_NOT_IMPORTED, SVG_SUMMARY_TEXTS } from '../export/svgImportLabels';
+import { SOLID_SUMMARY, SVG_SKIPPED_LABELS, SVG_SUMMARY_IMPORTED, SVG_SUMMARY_NOT_IMPORTED, SVG_SUMMARY_TEXTS } from '../export/svgImportLabels';
 
 // oversaet-rest-app-01: the history lines the app writes itself (App.tsx: save and export, share for review,
 // redline import, purge, blocks, paste, PDF/xref import, autosave …), the PREEXPORTAUDIT dialog lines and the
@@ -468,12 +468,14 @@ function uiText(key: string, lang: AppLanguage, values: Record<string, string> =
   return formatUi(trUi(key, lang), values);
 }
 
-const SVG_LABELS: ReadonlySet<string> = new Set(SVG_SKIPPED_LABELS.map(([, label]) => label));
+const SVG_LABELS: ReadonlySet<string> = new Set(['Fills (outline kept)', ...SVG_SKIPPED_LABELS.map(([, label]) => label)]);
 
 /** svg-import-kurver-01: the SVG import summary lines (svgImportSummary), with the import notice's own keys. */
 function svgSummaryLine(line: string, lang: AppLanguage): string | null {
   const mark = new Intl.NumberFormat(appLanguageTag(lang)).formatToParts(1.5).find((p) => p.type === 'decimal')?.value ?? '.';
-  let m = /^SVG imported: (\d+) objects, (\d+(?:\.\d+)?) × (\d+(?:\.\d+)?) mm\.$/.exec(line);
+  let m = /^Solid fills imported: (\d+)\.$/.exec(line);
+  if (m) return uiText(SOLID_SUMMARY, lang, { count: m[1] });
+  m = /^SVG imported: (\d+) objects, (\d+(?:\.\d+)?) × (\d+(?:\.\d+)?) mm\.$/.exec(line);
   if (m) return uiText(SVG_SUMMARY_IMPORTED, lang, { count: m[1], width: m[2].replace('.', mark), height: m[3].replace('.', mark) });
   m = /^Texts as single-line text \(font not kept\): (\d+)\.$/.exec(line);
   if (m) return uiText(SVG_SUMMARY_TEXTS, lang, { count: m[1] });

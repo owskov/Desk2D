@@ -4,7 +4,9 @@
 
 /** Same keys as SvgSkippedCounts in svgImporter.ts. */
 export const SVG_SKIPPED_LABELS = [
-  ['fills', 'Fills (outline kept)'],
+  ['fills', 'Other fills'],
+  ['backgrounds', 'Backgrounds'],
+  ['glyphs', 'Letter shapes'],
   ['gradients', 'Gradients and patterns'],
   ['images', 'Images'],
   ['masks', 'Masks'],
@@ -21,3 +23,5 @@ export type SvgSkippedKey = (typeof SVG_SKIPPED_LABELS)[number][0];
 export const SVG_SUMMARY_IMPORTED = 'SVG imported: {count} objects, {width} × {height} mm.';
 export const SVG_SUMMARY_NOT_IMPORTED = 'Not imported: {list}.';
 export const SVG_SUMMARY_TEXTS = 'Texts as single-line text (font not kept): {count}.';
+
+export const SOLID_SUMMARY = 'Solid fills imported: {count}.';

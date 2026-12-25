@@ -1,4 +1,8 @@
 {
+  "Solid fills imported: {count}.": "Importierte Vollflächen: {count}.",
+  "Backgrounds": "Hintergründe",
+  "Letter shapes": "Buchstabenformen",
+  "Other fills": "Andere Füllungen",
   " - restored": " – wiederhergestellt",
   " — cutting at the feed rate plus rapid moves; it ignores acceleration, tool changes and spindle start, so the real job usually takes a little longer.": " – Schneiden mit Vorschubgeschwindigkeit plus Eilgangbewegungen; Beschleunigung, Werkzeugwechsel und Spindelstart werden ignoriert, daher dauert der reale Auftrag meist etwas länger.",
   " — not on GRBL/Marlin": " – nicht auf GRBL/Marlin",

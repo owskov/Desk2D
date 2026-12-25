@@ -326,7 +326,7 @@ describe('1 · curves within 0.01 mm', () => {
   });
 
   it('circles stay circles and ellipses stay ellipses', () => {
-    const g = geom(imp(svg('<circle cx="20" cy="20" r="7.5"/><ellipse cx="40" cy="40" rx="12" ry="5"/>')).doc);
+    const g = geom(imp(svg('<circle cx="20" cy="20" r="7.5" fill="none" stroke="#000"/><ellipse cx="40" cy="40" rx="12" ry="5" fill="none" stroke="#000"/>')).doc);
     expect(g.map((e) => e.type)).toEqual(['circle', 'ellipse']);
   });
 
@@ -346,7 +346,7 @@ describe('1 · curves within 0.01 mm', () => {
   });
 
   it('polygons that repeat their first point close without a doubled vertex', () => {
-    const g = geom(imp(svg('<polygon points="10,10 50,10 50,40 10,10" fill="none" stroke="#000"/><path d="M 5 5 L 20 5 L 20 20 L 5 5 Z"/>')).doc);
+    const g = geom(imp(svg('<polygon points="10,10 50,10 50,40 10,10" fill="none" stroke="#000"/><path d="M 5 5 L 20 5 L 20 20 L 5 5 Z" fill="none" stroke="#000"/>')).doc);
     expect(g).toHaveLength(2);
     g.forEach(expectCleanClosed);
     expect((g[0] as PolylineEntity).vertices).toHaveLength(3);
@@ -393,13 +393,13 @@ describe('2 · transforms, groups, use/symbol, viewBox', () => {
     const t = Math.tan(Math.PI / 6);
     const ref: Curve = (u) => { const a = u * 2 * Math.PI; const x = 30 + 10 * Math.cos(a), y = 30 + 10 * Math.sin(a); return { x: x + t * y, y: 60 - y }; };
     expect(deviation([ref], skew)).toBeLessThanOrEqual(EXACT);
-    const mirrored = geom(imp(svg('<circle cx="20" cy="30" r="10" transform="scale(-1 1) translate(-60 0)"/>')).doc);
+    const mirrored = geom(imp(svg('<circle cx="20" cy="30" r="10" transform="scale(-1 1) translate(-60 0)" fill="none" stroke="#000"/>')).doc);
     expect(mirrored[0].type).toBe('circle');
   });
 
   it('use with href and xlink:href instantiates defs at x/y, and symbol viewBox scales into the use box', () => {
     const body = `<defs><path id="drop" d="M 10 30 C 10 5 50 5 50 30 S 10 55 10 30 Z" fill="none" stroke="#000"/>
-      <symbol id="sym" viewBox="0 0 60 60"><circle cx="30" cy="30" r="20"/></symbol></defs>
+      <symbol id="sym" viewBox="0 0 60 60"><circle cx="30" cy="30" r="20" fill="none" stroke="#000"/></symbol></defs>
       <use href="#drop" x="2" y="3"/><use xlink:href="#drop" transform="scale(0.5)"/>
       <use href="#sym" x="0" y="0" width="30" height="30"/>`;
     const res = imp(svg(body));
@@ -504,9 +504,9 @@ describe('4 · what is not brought in is counted', () => {
       <text x="5" y="5"><textPath href="#p">curved</textPath></text>
       <foreignObject width="10" height="10"><div xmlns="http://www.w3.org/1999/xhtml">x</div></foreignObject>`;
     const res = imp(svg(body));
-    expect(res.skipped).toMatchObject({ fills: 3, gradients: 1, images: 2, masks: 1, clipPaths: 1, textPaths: 1, foreignObjects: 1, scripts: 1 });
-    // The outlines themselves still come in.
-    expect(geom(res.doc).length).toBeGreaterThanOrEqual(5);
+    expect(res.skipped).toMatchObject({ fills: 0, gradients: 1, images: 2, masks: 1, clipPaths: 0, textPaths: 1, foreignObjects: 1, scripts: 1 });
+    expect(res.fillCount).toBe(2);
+    expect(geom(res.doc).map(e => e.type)).toEqual(['hatch', 'hatch', 'line']);
   });
 });
 
@@ -557,7 +557,7 @@ describe('6 · SVG written by Desk2D comes back with the same sizes and object t
 });
 
 describe('the chosen object type survives .f2d, DXF and DWG', () => {
-  const text = svg('<path d="M 10 30 C 10 5 50 5 50 30 S 10 55 10 30 Z" fill="none" stroke="#000"/><circle cx="30" cy="30" r="5"/>');
+  const text = svg('<path d="M 10 30 C 10 5 50 5 50 30 S 10 55 10 30 Z" fill="none" stroke="#000"/><circle cx="30" cy="30" r="5" fill="none" stroke="#000"/>');
   it('keeps bulges in .f2d and DXF LWPOLYLINE and is not simplified in DWG', () => {
     const res = imp(text);
     const pl = res.doc.entities.find((e) => e.type === 'polyline') as PolylineEntity;

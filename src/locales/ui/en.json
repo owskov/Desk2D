@@ -1,4 +1,8 @@
 {
+  "Solid fills imported: {count}.": "Solid fills imported: {count}.",
+  "Backgrounds": "Backgrounds",
+  "Letter shapes": "Letter shapes",
+  "Other fills": "Other fills",
   " - restored": " - restored",
   " — cutting at the feed rate plus rapid moves; it ignores acceleration, tool changes and spindle start, so the real job usually takes a little longer.": " — cutting at the feed rate plus rapid moves; it ignores acceleration, tool changes and spindle start, so the real job usually takes a little longer.",
   " — not on GRBL/Marlin": " — not on GRBL/Marlin",
