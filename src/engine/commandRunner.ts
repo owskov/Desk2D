@@ -223,6 +223,7 @@ import {
 import { annotationLayerFor, createVerbFirstPickState } from './annotatePlacement';
 import { dimLayerNote } from '@core/annotationLayer';
 import { BOLTHOLES_CMD, boltHolesPicked, startBoltHoles } from './boltHoles';
+import { ARRAY_CLI_CMD, arrayObjectsPicked, handleArrayPromptInput, handleArrayPromptPoint, isArrayPromptPickStep, startArrayPrompts } from './arrayCommandLine';
 import { findBlocksNothingPicked, tryHandleFindBlocksInput, tryStartFindBlocksCommand } from './findBlocksCommand';
 import { isLayerMergePickStep, isLayerMergeTextStep, tryHandleLayerMergeInput, tryHandleLayerMergePoint, tryStartLayerMergeCommand } from './layerMergeCommand';
 import { isRenameTextStep, tryHandleRenameInput, tryStartRenameCommand } from './renameCommand';
@@ -1008,6 +1009,7 @@ const SELECT_STEP_OWNERS: ReadonlySet<string> = new Set(['REGION', 'UNION', 'SUB
 export function isObjectPickStep(state: ActiveCommandState | null): boolean {
   if (!state || state.pointModifier) return false;
   if (state.name === 'UX_PICK' && state.mode === 'array-path') return true;
+  if (isArrayPromptPickStep(state)) return true;
   if (state.mode === 'SELECT' || state.mode === 'PICKOBJ') return true;
   if (isLayerMergePickStep(state)) return true;
   const powerPick = powerEditObjectPick(state);
@@ -1728,6 +1730,7 @@ export function startCommand(
   const v3Start = tryStartV3Command(name, doc, selectedIds);
   if (v3Start) return v3Start;
   if (name === BOLTHOLES_CMD) return startBoltHoles(doc, selectedIds);
+  if (name === ARRAY_CLI_CMD) return startArrayPrompts(doc, selectedIds);
   const v4Start = tryStartV4Command(name, doc, selectedIds);
   if (v4Start) return v4Start;
   const v5Start = tryStartV5Command(name, doc, selectedIds);
@@ -3318,6 +3321,8 @@ function handleCommandPointInner(
 ): CommandActionResult {
   const layerMergePt = tryHandleLayerMergePoint(state, worldPt, doc, pickTol);
   if (layerMergePt) return layerMergePt;
+  const arrayPt = handleArrayPromptPoint(state, worldPt, doc, pickTol);
+  if (arrayPt) return arrayPt;
   if (state.name === 'ROTATE') {
     if (state.mode === 'REF_BASE') {
       return {
@@ -6173,6 +6178,8 @@ function handleCommandInputInner(
 ): CommandActionResult {
   const uxPointIn = tryHandleUxPointPickInput(state, rawInput, doc, cursorWorld);
   if (uxPointIn) return uxPointIn;
+  const arrayIn = handleArrayPromptInput(state, rawInput, doc, cursorWorld, pickTol);
+  if (arrayIn) return arrayIn;
   const sketchDimIn = tryHandleSketchDimInput(state, rawInput, doc);
   if (sketchDimIn) return sketchDimIn;
   // ELLIPSE has no isocircle: answer the I option users know with the half-axes, and keep waiting for the center.
@@ -6750,6 +6757,7 @@ function handleCommandInputInner(
           logs: [`${state.name}: Cancelled (select at least ${minNeeded} object${minNeeded > 1 ? 's' : ''}).`],
         };
       }
+      if (state.name === ARRAY_CLI_CMD) return arrayObjectsPicked(state, doc, chosen);
       return startCommand(state.name, doc, chosen);
     }
     const pickCoord = parseCadInput(trimmed, state.basePoint, cursorWorld, doc.ucs);

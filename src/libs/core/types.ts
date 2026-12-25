@@ -333,6 +333,8 @@ export interface AssociativeArrayMeta {
   cols?: number;
   rowSpacing?: number;
   colSpacing?: number;
+  /** Rectangular arrays: angle of the columns in radians CCW, the UCS X axis when it was made. Missing = 0. */
+  angle?: number;
   center?: Point2D;
   count?: number;
   fillAngleDeg?: number;

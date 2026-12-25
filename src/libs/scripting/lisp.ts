@@ -36,6 +36,7 @@ import {
   remapPolylineConstraintsByGeometryMatch,
   resolveAllTableHandles,
   resolveCommandName,
+  dashCommandName,
   routeAndProtectActiveTrace,
   sampleSplineEntity,
   STYLE_HANDLE_PREFIX,
@@ -68,6 +69,8 @@ import {
   syncCommandStateWithDoc,
 } from '../../engine/commandRunner';
 import { readTypedAngle } from '../../engine/angleInput';
+import { ARRAY_CLI_CMD, scriptArrayPreset, startArrayPrompts } from '../../engine/arrayCommandLine';
+import { isDashWord, scriptDashNoOptionsText, scriptDialogStopText } from '@core/scriptDialogStop';
 
 export interface LispSymbol {
   __sym: string;
@@ -313,7 +316,7 @@ function isDottedPair(v: LispValue): v is LispDottedPair {
  * command (P, L, ALL, or a selection set in LISP) replace the PICKFIRST objects; elsewhere such a letter can be an option (PDFCLIP P = page).
  */
 export const OBJECTS_FIRST_COMMANDS: ReadonlySet<string> = new Set([
-  'MOVE', 'COPY', 'ROTATE', 'SCALE', 'MIRROR', 'ERASE', 'STRETCH', 'ARRAY', 'CHPROP', 'CHANGE', 'EXPLODE',
+  'MOVE', 'COPY', 'ROTATE', 'SCALE', 'MIRROR', 'ERASE', 'STRETCH', 'ARRAY', '-ARRAY', 'CHPROP', 'CHANGE', 'EXPLODE',
 ]);
 
 function isSelectionSet(v: LispValue): v is LispSelectionSet {
@@ -1109,6 +1112,8 @@ function applyUndoOrRedoStep(ctx: RuntimeCtx, dir: 'undo' | 'redo'): boolean {
 }
 
 function applyCmdResult(res: CommandActionResult, ctx: RuntimeCtx, sourceCmdName?: string): boolean {
+  // A dialog opened in the middle of a command (HATCH S, BLOCK after its objects): LISP cannot answer it either.
+  if (res.openDialog) throw new LispError(scriptDialogStopText((sourceCmdName ?? '').replace(/_PICK$/, '') || 'This command', res.openDialog));
   let rejected = false;
   if (res.undoRedo === 'undo') {
     applyUndoOrRedoStep(ctx, 'undo');
@@ -1194,11 +1199,13 @@ function runLispCommand(args: LispValue[], ctx: RuntimeCtx): LispValue {
         continue;
       }
 
-      const isDashLayer = /^'?[_.]*-(LAYER|LA)$/i.test(upper);
-      const resolvedCmd = isDashLayer ? '-LAYER' : resolveCommandName(trimmed);
+      let resolvedCmd = dashCommandName(upper) ?? resolveCommandName(trimmed);
       if (!resolvedCmd) {
         throw new LispError(`command: unknown command "${trimmed}".`);
       }
+      // (command "ARRAYRECT" …) cannot fill in the Array panel either: it answers the -ARRAY prompts (array-fra-script-01).
+      const arrayPreset = resolvedCmd === 'ARRAY' ? scriptArrayPreset(trimmed) : undefined;
+      if (resolvedCmd === 'ARRAY') resolvedCmd = ARRAY_CLI_CMD;
       assertPaperSpaceSafeLispCommand(resolvedCmd, ctx.doc);
 
       // Handle AutoCAD UNDO sub-options (BE/Begin, E/End, G/Group, M/Mark, B/Back, C/Control, A/Auto, integer N)
@@ -1351,14 +1358,23 @@ function runLispCommand(args: LispValue[], ctx: RuntimeCtx): LispValue {
         ctx.activeCmd = res.nextState;
         continue;
       }
-      let res = startCommand(resolvedCmd, ctx.doc, ctx.selection);
+      const startName = resolvedCmd;
+      const begin = (sel: ReadonlySet<string>) =>
+        startName === ARRAY_CLI_CMD ? startArrayPrompts(ctx.doc, sel, arrayPreset) : startCommand(startName, ctx.doc, sel);
+      let res = begin(ctx.selection);
       // Objects selected before the run act as PICKFIRST and skip "Select objects:". When the code passes its
       // own selection right after the command name (`(command "MOVE" ss "" p1 p2)`), ask for it instead.
       if (ctx.selection.size > 0 && OBJECTS_FIRST_COMMANDS.has(resolvedCmd) && res.nextState?.mode !== 'SELECT' && ai + 1 < args.length) {
         const nxt = args[ai + 1];
         if (isSelectionSet(nxt) || (typeof nxt === 'string' && ctx.doc.entities.some((e) => e.id === nxt))) {
-          res = startCommand(resolvedCmd, ctx.doc, new Set<string>());
+          res = begin(new Set<string>());
         }
+      }
+      // A dialog cannot be answered from LISP: stop, so the next arguments never run as commands.
+      if (res.openDialog) throw new LispError(scriptDialogStopText(trimmed, res.openDialog));
+      if (res.nextState === null && isDashWord(trimmed) && ai + 1 < args.length) {
+        const rest = args.slice(ai + 1).map((a) => (typeof a === 'string' ? a : formatLispValue(a, false))).join(' ').trim();
+        if (rest) throw new LispError(scriptDashNoOptionsText(trimmed, rest));
       }
       const unknown = res.logs?.some((l) => l.startsWith('Unknown command'));
       applyCmdResult(res, ctx, resolvedCmd);
@@ -1530,8 +1546,7 @@ function runLispCommand(args: LispValue[], ctx: RuntimeCtx): LispValue {
 
     // If caller started a new multi-letter command directly after forgetting "" on a continuous command
     if (invalid && typeof arg === 'string' && arg.trim().length > 1) {
-      const isDash = /^'?[_.]*-(LAYER|LA)$/i.test(arg.trim().toUpperCase());
-      const maybeCmd = isDash ? '-LAYER' : resolveCommandName(arg.trim());
+      const maybeCmd = dashCommandName(arg.trim()) ?? resolveCommandName(arg.trim());
       if (maybeCmd) {
         flushActiveCommand(ctx);
         ctx.activeCmd = null;

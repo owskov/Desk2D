@@ -5000,7 +5000,8 @@ describe('Council R17 Regression Suite — Layout Plot Rotation/Units, LibreDWG 
     const pDoc = createBlankDocument('PaperLisp', 'mm');
     pDoc.activeSpace = pDoc.layouts[0].id;
     const calRes = runAutoLisp('(command "CAL" "1+1")', pDoc);
-    expect(calRes.error).toMatch(/unknown command "1\+1"/i);
+    // CAL opens its calculator: LISP stops there and says so (array-fra-script-01), so "1+1" never runs as a command.
+    expect(calRes.error).toMatch(/^CAL opens a dialog, which a script cannot fill in\./);
     const msPsRes = runAutoLisp('(progn (command "MSPACE") (command "LINE" \'(0 0) \'(10 0) "") (command "PSPACE"))', pDoc);
     expect(msPsRes.error).toBeUndefined();
     expect(msPsRes.doc.entities).toHaveLength(1);
