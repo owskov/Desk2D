@@ -42,6 +42,30 @@ export default {
 
     try {
       page.setDefaultTimeout(6000);
+      // Verify Quick Setup startup dialog accessibility (User Test R1 regression):
+      // aria-modal="true", initial focus inside dialog, Tab trapped inside, Escape restores focus to cli-input.
+      const setup = page.locator('.quick-setup');
+      if (await setup.isVisible().catch(() => false)) {
+        await ctx.recordStep('Quick Setup (UT R1)', 'Startup dialog aria-modal, focus trap & focus restore', 'Initial focus inside, Tab wraps inside, Escape returns to CLI', async () => {
+          const qs = await page.evaluate(() => ({
+            ariaModal: document.querySelector('#quick-setup')?.getAttribute('aria-modal'),
+            inSetup: Boolean(document.activeElement?.closest('#quick-setup')),
+          }));
+          assert(qs.ariaModal === 'true', `Quick Setup must have aria-modal="true", got ${qs.ariaModal}`);
+          assert(qs.inSetup, 'Quick Setup must place initial focus inside dialog');
+          for (let i = 0; i < 16; i++) {
+            await page.keyboard.press('Tab');
+            const stillIn = await page.evaluate(() => Boolean(document.activeElement?.closest('#quick-setup')));
+            assert(stillIn, `Tab escaped Quick Setup on step ${i + 1}`);
+          }
+          await page.keyboard.press('Escape');
+          await waitRaf(page);
+          await page.waitForTimeout(60);
+          const afterEsc = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
+          assert(afterEsc === 'cli-input', `Closing Quick Setup via Escape must focus cli-input, got ${afterEsc}`);
+          return 'Quick Setup has aria-modal="true", traps Tab, and restores focus to cli-input on Escape';
+        });
+      }
       await dismissSetup(page);
 
       // ─── GROUP A: F1 Menus & Popups ─────────────────────────────────────────

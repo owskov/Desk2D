@@ -57,8 +57,24 @@ export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSki
   const box = useRef<HTMLDivElement>(null);
   const lang = value.language;
   const tr = (text: string, ctx?: string) => trUi(text, lang, ctx);
+  const restoreFocusAfterClose = () => {
+    requestAnimationFrame(() => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      if (manual) {
+        const trigger = document.querySelector<HTMLElement>('[aria-controls="quick-setup"]');
+        if (trigger && trigger.getClientRects().length > 0) {
+          trigger.focus({ preventScroll: true });
+          return;
+        }
+      }
+      document.querySelector<HTMLElement>('[data-testid="cli-input"]')?.focus({ preventScroll: true });
+    });
+  };
   useEffect(() => {
-    if (manual) box.current?.querySelector('select')?.focus();
+    const first = box.current?.querySelector<HTMLElement>(
+      'select:not([disabled]), input:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    );
+    (first ?? box.current)?.focus({ preventScroll: true });
   }, [manual]);
   useEffect(() => {
     const outside = (e: Event) => !box.current?.contains(e.target as Node);
@@ -70,11 +86,35 @@ export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSki
       if (e.key === 'Escape' && box.current?.querySelector('.recovery-row.confirming')) return;
       if (e.key === 'Escape') {
         // One Esc closes Quick setup and nothing else (it must not also close the Academy panel behind it).
+        e.preventDefault();
         e.stopImmediatePropagation();
-        if (!outside(e) && manual) document.querySelector<HTMLElement>('[aria-controls="quick-setup"]')?.focus({ preventScroll: true });
         onDismiss('cancel');
+        restoreFocusAfterClose();
+        return;
       }
-      else if (outside(e) && e.key !== 'Tab') onDismiss('outside');
+      if (e.key === 'Tab') {
+        const focusables = Array.from(
+          box.current?.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+          ) ?? [],
+        ).filter((el) => el.getClientRects().length > 0);
+        if (focusables.length > 0) {
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          const active = document.activeElement as HTMLElement | null;
+          if (e.shiftKey) {
+            if (!active || active === first || !box.current?.contains(active)) {
+              e.preventDefault();
+              last.focus({ preventScroll: true });
+            }
+          } else if (!active || active === last || !box.current?.contains(active)) {
+            e.preventDefault();
+            first.focus({ preventScroll: true });
+          }
+        }
+        return;
+      }
+      if (outside(e)) onDismiss('outside');
     };
     window.addEventListener('pointerdown', click, true);
     window.addEventListener('keydown', key, true);
@@ -83,7 +123,7 @@ export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSki
       window.removeEventListener('keydown', key, true);
     };
   }, [manual, onDismiss]);
-  return <div id="quick-setup" className="quick-setup" role="dialog" aria-labelledby="quick-title" ref={box} onKeyDown={e => e.stopPropagation()}>
+  return <div id="quick-setup" className="quick-setup" role="dialog" aria-modal="true" aria-labelledby="quick-title" tabIndex={-1} ref={box} onKeyDown={e => e.stopPropagation()}>
     <div className="quick-setup-body">
       {recovery}
       <h3 id="quick-title">{tr('Quick setup')}</h3>
@@ -97,8 +137,8 @@ export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSki
         : <p className="progress-status" role="status">{trUi('Usage statistics are off. You can turn them on in Settings.', lang, 'usage')}</p>}
     </div>
     <div className="quick-actions">
-      <button className="btn-secondary" onClick={manual ? () => onDismiss('cancel') : onSkip}>{manual ? tr('Cancel') : tr('Skip')}</button>
-      <button className="btn-primary" onClick={onAccept}>{manual ? tr('Save settings') : tr('Start drawing')}</button>
+      <button type="button" className="btn-secondary" onClick={() => { if (manual) onDismiss('cancel'); else onSkip(); restoreFocusAfterClose(); }}>{manual ? tr('Cancel') : tr('Skip')}</button>
+      <button type="button" className="btn-primary" onClick={() => { onAccept(); restoreFocusAfterClose(); }}>{manual ? tr('Save settings') : tr('Start drawing')}</button>
     </div>
   </div>;
 }

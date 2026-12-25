@@ -280,10 +280,15 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           }
         }}
         onKeyDown={(e) => {
-          // Left and Right arrows move between the layout tabs, like Tab and Shift+Tab.
-          if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+          // Left/Right/Home/End move between the layout tabs.
+          if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return;
           const list = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('.space-tab'));
-          const next = list[list.indexOf(e.target as HTMLElement) + (e.key === 'ArrowLeft' ? -1 : 1)];
+          if (list.length === 0) return;
+          const cur = list.indexOf(e.target as HTMLElement);
+          let next: HTMLElement | undefined;
+          if (e.key === 'Home') next = list[0];
+          else if (e.key === 'End') next = list[list.length - 1];
+          else next = list[cur + (e.key === 'ArrowLeft' ? -1 : 1)];
           if (!next) return;
           e.preventDefault();
           next.focus();
