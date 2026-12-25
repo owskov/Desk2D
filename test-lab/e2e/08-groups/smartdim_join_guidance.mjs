@@ -292,7 +292,7 @@ export default {
           // A) Click U-shape left leg alone -> JOIN -> stays in SELECT (not stopped with "40 mm gap")
           await clickWorld(0, 50);
           const sel1 = await readState(page);
-          assert(sel1.selectedCount === 1, `Expected 1 U-shape selected, got ${sel1.selectedCount}`);
+          assert(sel1.selectionIds.length === 1, `Expected 1 U-shape selected, got ${sel1.selectionIds.length}`);
 
           await ctx.submitCli(page, 'JOIN');
           const stU = await readState(page);
@@ -318,7 +318,7 @@ export default {
           await clickWorld(0, 50);
           await clickWorld(26, 50);
           const selMixed = await readState(page);
-          assert(selMixed.selectedCount === 2, `Expected U-shape + circle selected (2), got ${selMixed.selectedCount}`);
+          assert(selMixed.selectionIds.length === 2, `Expected U-shape + circle selected (2), got ${selMixed.selectionIds.length}`);
 
           await ctx.submitCli(page, 'JOIN');
           const stMixed = await readState(page);
@@ -327,8 +327,8 @@ export default {
             `Expected JOIN SELECT on U-shape + circle, got ${JSON.stringify(stMixed.activeCommand)}`,
           );
           assert(
-            stMixed.selectedCount === 1,
-            `Expected U-shape kept selected (1 object), got selectedCount=${stMixed.selectedCount}`,
+            stMixed.selectionIds.length === 1,
+            `Expected U-shape kept selected (1 object), got selectionIds=${JSON.stringify(stMixed.selectionIds)}`,
           );
           await clickWorld(20, 100);
           await page.keyboard.press('Enter');
@@ -365,7 +365,7 @@ export default {
           await page.getByTestId('outcome-join-pick-btn').click();
           const st = await readState(page);
           assert(st.activeCommand?.name === 'JOIN' && st.activeCommand?.mode === 'SELECT', `Expected JOIN SELECT after Select more objects, got ${JSON.stringify(st.activeCommand)}`);
-          assert(st.selectedCount === 1, `Expected contour to remain selected (1), got ${st.selectedCount}`);
+          assert(st.selectionIds.length === 1, `Expected contour to remain selected (1), got ${st.selectionIds.length}`);
           assert(st.uxMarkers.length === 0, `Expected gap markers cleared when picking more, got ${st.uxMarkers.length}`);
           await page.keyboard.press('Escape');
 
