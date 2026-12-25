@@ -407,7 +407,10 @@ function counted(n: string, singular: string, plural: string, lang: AppLanguage)
   return lookup(one(n, singular, plural), lang, { count: n });
 }
 
-/** "PDFIMPORT: Imported "a.pdf" (2 page(s), 40 vectors, 3 texts)." and the AIIMPORT summary with its curves and layers. */
+/**
+ * "PDFIMPORT: Imported "a.pdf" (2 page(s), 40 vectors, 3 texts).", "PDFIMPORT: Joined 248 text pieces into 47 texts."
+ * and the AIIMPORT summary with its curves and layers.
+ */
 function importSummary(line: string, lang: AppLanguage): string | null {
   let m = /^PDFIMPORT: Imported (".*") \((\d+) pages?(?:\(s\))?, (\d+) vectors?, (\d+) texts?\)\.$/s.exec(line);
   if (m) {
@@ -415,6 +418,12 @@ function importSummary(line: string, lang: AppLanguage): string | null {
     const vectors = counted(m[3], '1 vector', '{count} vectors', lang);
     const texts = counted(m[4], '1 text', '{count} texts', lang);
     return pages && vectors && texts ? lookup('PDFIMPORT: Imported {file} ({pages}, {vectors}, {texts}).', lang, { file: m[1], pages, vectors, texts }) : null;
+  }
+  m = /^PDFIMPORT: Joined (\d+) text pieces into (\d+) texts?\.$/.exec(line);
+  if (m) {
+    const pieces = lookup('{count} text pieces', lang, { count: m[1] });
+    const texts = counted(m[2], '1 text', '{count} texts', lang);
+    return pieces && texts ? lookup('PDFIMPORT: Joined {pieces} into {texts}.', lang, { pieces, texts }) : null;
   }
   m = /^AIIMPORT: Imported (".*?") \[(PDF-compatible \.ai|Legacy PostScript \.ai)\] \((\d+) artboards?(?:\(s\))?, (\d+) vectors?(?: \(([^()]*)\))?, (\d+) texts?(?: — (\d+) layers?(?:\(s\))?: (.*))?\)\.$/s.exec(line);
   if (!m) return null;

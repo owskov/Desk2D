@@ -889,6 +889,8 @@ export function updateRuleKeepingCorners(
   constraintId: string,
   patch: Partial<Pick<ParametricConstraint, 'expression' | 'targetValue' | 'parameterName'>>,
   lang?: AppLanguage,
+  /** Points that stay instead of the rule's first point (a variable change keeps the figure's origin). */
+  anchors?: MinimalChangeAnchors,
 ): RuleKeepingCorners {
   const link = (doc.constraints ?? []).find((c) => c.id === constraintId);
   if (!link) return { ok: false, reason: 'failed', message: paramMsg('unstable', undefined, lang) };
@@ -896,7 +898,7 @@ export function updateRuleKeepingCorners(
   const trial: CadDocument = { ...doc, constraints: (doc.constraints ?? []).map((c) => (c.id === link.id ? updated : c)) };
   const plan = planCornerSolve(trial, updated);
   const joined: CadDocument = plan.joins.length ? { ...trial, constraints: [...trial.constraints!, ...plan.joins] } : trial;
-  const solved = solveKeepingCorners(joined, updated, plan, false);
+  const solved = solveKeepingCorners(joined, updated, plan, false, anchors);
   if (solved === 'corner' || solved === 'tooBig') {
     return { ok: false, reason: solved, message: cornerMessage(solved, link.dimensionId ? 'sketch' : 'rule', lang) };
   }
@@ -923,11 +925,12 @@ function solveKeepingCorners(
   c: ParametricConstraint,
   plan: CornerSolvePlan,
   tilt: boolean,
+  anchors?: MinimalChangeAnchors,
 ): CornerSolve | 'corner' | 'tooBig' | null {
   if (plan.tooBig) return 'tooBig';
   const constraints = doc.constraints ?? [];
   const attempts: Array<{ d: CadDocument; anchors: MinimalChangeAnchors }> = [];
-  const defaults = (d: CadDocument) => anchorsForConstraints([c], d.entities);
+  const defaults = (d: CadDocument) => anchors ?? anchorsForConstraints([c], d.entities);
   const sketchAnchors = (d: CadDocument): MinimalChangeAnchors => {
     const base = defaults(d);
     // An angle inside one polyline keeps both ends of its first (reference) edge, so the second edge turns about

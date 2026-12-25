@@ -392,7 +392,10 @@
         "Maak evenwijdige geometrie met OFFSET (O) of herhaalde patronen met ARRAY (Rechthoekig, Polair of langs Pad).",
         "Selecteer een object wanneer er geen opdracht actief is om blauwe Grips te tonen; klik op een grip om eindpunten, middelpunten of stralen rechtstreeks te verplaatsen of aan te passen.",
         "Gebruik MATCHPROP (MA) om laag, kleur en lijntype tussen objecten over te nemen en OVERKILL om dubbele overlappende lijnen te verwijderen.",
-        "Gebruik OOPS om de laatst gewiste objecten terug te halen."
+        "Gebruik OOPS om de laatst gewiste objecten terug te halen.",
+        "Ctrl+V en Plakken in het rechtermuismenu zetten de gekopieerde objecten aan de cursor met objectsnap: klik of typ x,y voor de linkeronderhoek van de kopie, of druk op Esc om niets te plakken. PASTEORIG plakt objecten die in een andere tekening zijn gekopieerd op de coördinaten waarvandaan ze zijn gekopieerd.",
+        "FILLET en CHAMFER werken ook op een rechthoek of gesloten polylijn: kies twee van de zijden om de hoek ertussen af te ronden of af te schuinen (straal 0 maakt hem weer scherp).",
+        "Objecten op vergrendelde lagen worden niet gewijzigd. Staat alles wat je koos op een vergrendelde laag, dan noemt de opdracht die laag en biedt aan hem te ontgrendelen; zijn maar enkele objecten vergrendeld, dan werkt hij op de rest en zegt hoeveel hij heeft overgeslagen."
       ]
     },
     "layers-properties": {
@@ -427,7 +430,8 @@
         "Houd kleur, lijntype en lijndikte van objecten ingesteld op BYLAYER zodat een wijziging aan een laag alle objecten op die laag consequent bijwerkt.",
         "Schakel LWT op de Statusbalk in om echte millimeterlijndikten op het scherm weer te geven.",
         "Voer PURGE uit om ongebruikte lagen, blokken en stijlen uit zware geïmporteerde tekeningen op te schonen.",
-        "Invoegen › Hernoemen (RENAME) geeft een blok, laag, tekststijl of maatstijl een nieuwe naam, en alles wat hem gebruikt, gaat mee in één ongedaan-maken-stap. Namen houden de letters die je typt: Muren blijft Muren, en Muren en MUREN zijn dezelfde naam."
+        "Invoegen › Hernoemen (RENAME) geeft een blok, laag, tekststijl of maatstijl een nieuwe naam, en alles wat hem gebruikt, gaat mee in één ongedaan-maken-stap. Namen houden de letters die je typt: Muren blijft Muren, en Muren en MUREN zijn dezelfde naam.",
+        "De huidige laag kan niet worden bevroren; maak je een bevroren laag huidig, dan wordt hij ontdooid. Het filter in het paneel Lagen vindt de lagen waarvan de naam begint met de tekst die je typt; * staat voor willekeurige tekens en ? voor één teken (E-* vindt elke laag die met E- begint)."
       ]
     },
     "blocks-xrefs": {
@@ -468,7 +472,8 @@
         "Invoegen › Blokbewerker (BEDIT) › Geometrie op tekenveld bewerken opent het blok. Je kunt direct tekenen, wissen of een veldlabel verplaatsen op het tekenveld. Blok opslaan (BSAVE) werkt elk exemplaar bij. Grepen toevoegen (DYNBLOCKEDITOR) voegt rek-, spiegel- of rotatiegrips toe. Klik op het blok waar de grip moet komen; het voorbeeld toont wat er meebeweegt.",
         "Invoegen › Veld toevoegen (ATTDEF) plaatst een gedeeld veld in het blok met de bijbehorende teksthoogte. Waarden bewerken (ATTEDIT) of Eigenschappen past de waarde van één exemplaar aan en voegt een ontbrekende waarde automatisch toe. Velden synchroniseren (ATTSYNC) toont vooraf bij welke exemplaren velden worden toegevoegd of verwijderd voordat je de update toepast.",
         "WBlock slaat een blok (inclusief velden en grips), geselecteerde objecten of de hele tekening op als .DWG-bestand (R2000-formaat, te openen in andere CAD-programma's); zonder selectie vraagt het wat je wilt opslaan, het basispunt en de bestandsnaam.",
-        "Met Invoegen › XREF koppelen (XATTACH) klik je waar het bestand moet komen of druk je op Enter voor 0,0. XREF bijsnijden (XCLIP) en XREF binden (XBIND) vragen om een referentie aan te wijzen als er niets is geselecteerd. Kies in Xref binden voor Invoegen om de lagen samen te voegen met je eigen lagen, of voor Binden om de lagen apart te houden. Blokken benoemen (RENAMEANONBLOCKS) geeft een naam aan *U…-blokken uit andere CAD-programma's."
+        "Met Invoegen › XREF koppelen (XATTACH) klik je waar het bestand moet komen of druk je op Enter voor 0,0. XREF bijsnijden (XCLIP) en XREF binden (XBIND) vragen om een referentie aan te wijzen als er niets is geselecteerd. Kies in Xref binden voor Invoegen om de lagen samen te voegen met je eigen lagen, of voor Binden om de lagen apart te houden. Blokken benoemen (RENAMEANONBLOCKS) geeft een naam aan *U…-blokken uit andere CAD-programma's.",
+        "EXPLODE valt een blok één niveau tegelijk uiteen: de eigen objecten worden losse objecten, en elk blok daarin blijft een blok dat je daarna kunt exploderen."
       ]
     },
     "find-blocks": {
@@ -595,7 +600,9 @@
         "Voeg stuklijsten in met TABLE (ondersteunt live formules zoals =SUM(C2:C4) en CSV-import via DATALINK). TOLERANCE opent een GD&T-kaderbouwer: kies het kenmerksymbool, diameter, tolerantie, materiaalvoorwaarde en referentieletters via menu's. Voeg controlerijen toe voor een gestapeld kader; het voorbeeld toont elke cel vóór plaatsing.",
         "TABLE, FIELD, TOLERANCE en DATALINK worden op het tekenveld geplaatst: na het dialoogvenster volgt het object de cursor als transparant voorbeeld met OSNAP; klik om te plaatsen (of typ x,y), Esc annuleert. Een GD&T-kader kan een verwijslijn met pijl tekenen — klik eerst op het gat of de rand, en daarna waar het kader moet komen.",
         "QDIM, DIMSPACE, DIMINSPECT, MLEADERALIGN, TCOUNT en STROKEFONT werken mét of zonder voorafgaande selectie: zonder selectie vragen ze om objecten op het tekenveld aan te wijzen en op Enter te drukken. QDIM toont de kettingmaten daarna als voorbeeld totdat je klikt waar de maatlijn moet komen. ARCTEXT, DIMJOGGED en DIMBREAK hebben één object nodig: klik het aan (Enter niet nodig) of selecteer het vooraf.",
-        "Annoteren › Maat-, verwijslijn- & datatools: Maatonderbreking (DIMBREAK: klik op een maatvoering voor een handmatige onderbreking, of kies Automatisch om kruisingen in geselecteerde of alle zichtbare maatvoeringen te onderbreken). Auto-afstand (DIMAUTOSPACE) houdt kortere maten binnen langere en verplaatst krappe tekst of kruisende hulplijnen naar buiten; wijzigingen worden vooraf getoond voordat ze op de hele tekening worden toegepast. Maat inspecteren (DIMINSPECT) kiest label, frequentie en vorm; Verwijslijnen uitlijnen (MLEADERALIGN) lijnt uit op een aangeklikte lijn; Items nummeren (TCOUNT) en Werkblad (WORKSHEET) gebruiken tekeninggeometrie. Tekst graveren (STROKEFONT) bewaart een bewerkbare kopie op een verborgen laag."
+        "Annoteren › Maat-, verwijslijn- & datatools: Maatonderbreking (DIMBREAK: klik op een maatvoering voor een handmatige onderbreking, of kies Automatisch om kruisingen in geselecteerde of alle zichtbare maatvoeringen te onderbreken). Auto-afstand (DIMAUTOSPACE) houdt kortere maten binnen langere en verplaatst krappe tekst of kruisende hulplijnen naar buiten; wijzigingen worden vooraf getoond voordat ze op de hele tekening worden toegepast. Maat inspecteren (DIMINSPECT) kiest label, frequentie en vorm; Verwijslijnen uitlijnen (MLEADERALIGN) lijnt uit op een aangeklikte lijn; Items nummeren (TCOUNT) en Werkblad (WORKSHEET) gebruiken tekeninggeometrie. Tekst graveren (STROKEFONT) bewaart een bewerkbare kopie op een verborgen laag.",
+        "Nieuwe maten komen op de laag waar de tekening haar maten heeft, of op de huidige laag als je die daarvoor huidig hebt gemaakt (een lege laag of een laag met alleen maten of tekst). In Maatstijlen kiest Laag voor nieuwe maten tussen Automatisch, Huidige laag of een laag met naam. Komt een maat niet op de huidige laag, dan noemt de balk onder de opdrachtregel de laag en biedt Naar huidige laag verplaatsen aan.",
+        "Dubbelklik op een tekst, meerregelige tekst, maat, leider of tabel om de nieuwe tekst in Eigenschappen te typen. Enter of het veld verlaten slaat hem op als één ongedaan-stap; Esc houdt de oude tekst."
       ]
     },
     "parametric-constraints": {
@@ -666,7 +673,8 @@
         "Schakel op de Statusbalk onderaan over van Model naar een Lay-out-tabblad (bijv. Layout1 / Layout2) om je blad met kader en onderhoek te bekijken.",
         "Gebruik LAYOUT en MVIEW om papierformaat (A4–A0, ANSI/Arch), afdrukstand, schaal (1:1, 1:50, 1:100, Passend), monochrome plotstijl en meerdere geschaalde viewports in te stellen.",
         "Druk op Ctrl+P of voer PLOT uit om rechtstreeks vanuit de browser of desktop-app een haarscherpe, doorzoekbare vector-PDF te exporteren. Bij een vaste schaal waarschuwt het venster als de tekening buiten het blad of onder het titelblok zou vallen, en lost het met één klik op: blad draaien, groter blad of kleinere schaal. Elk genoemd punt van de controle vóór export opent de controle bij dat punt; ‹ Terug naar het PDF-venster keert terug met je keuzes bewaard.",
-        "Gebruik PUBLISH om meerdere lay-outs samen te exporteren, of ETRANSMIT om DWG, DXF, F2D, rasteronderleggers en een manifest in één ZIP-archief te bundelen."
+        "Gebruik PUBLISH om meerdere lay-outs samen te exporteren, of ETRANSMIT om DWG, DXF, F2D, rasteronderleggers en een manifest in één ZIP-archief te bundelen.",
+        "Bestand › Alles exporteren als PDF… (EXPORTALLPDF) exporteert alle geopende tekeningen: elk blad dat je hebt ingericht wordt een eigen pagina, in een eigen papierformaat en afdrukstand. Onaangeroerde standaardbladen worden weggelaten, en het venster zegt hoeveel pagina’s de PDF krijgt."
       ]
     },
     "sheets-publish-package": {
@@ -948,7 +956,8 @@
         "Gebruik geometrie uit de huidige tekening of importeer meerdere .dxf-, .dwg-, .svg- of .f2d-onderdeelbestanden in één batch rechtstreeks in Nesting Studio.",
         "Bewerk aantallen, toegestane rotaties, nerfvergrendeling, prioriteit en plaatafmetingen/marges in de Excel-achtige onderdelentabel.",
         "Start true-shape nesting op de achtergrond (interne boutgaten blijven gekoppeld aan hun hoofdonderdeel) en klik daarna op Plaat-DXF exporteren per plaat of op Apply to Drawing (Toepassen op tekening).",
-        "Na Apply to Drawing (Toepassen op tekening) blijven de originelen liggen, dus een bestand van de hele tekening zou elk onderdeel twee keer snijden. Kies voor de laser Alleen platen: de knop na het toepassen, DXF/DWG/SVG exporteren (ook met de opdrachten DXFOUT, DWGOUT en SVGOUT), DWG + DXF, Verzenden als ZIP, Batch-export, WBLOCK, Plotten en PDF publiceren bieden het aan. Alleen platen wordt voor deze nesting onthouden; Hele tekening geldt alleen voor dat ene bestand. Onderdelen splitsen splitst de onderdelen op de platen. Opslaan en Opslaan als bewaren nog steeds de hele tekening."
+        "Na Apply to Drawing (Toepassen op tekening) blijven de originelen liggen, dus een bestand van de hele tekening zou elk onderdeel twee keer snijden. Kies voor de laser Alleen platen: de knop na het toepassen, DXF/DWG/SVG exporteren (ook met de opdrachten DXFOUT, DWGOUT en SVGOUT), DWG + DXF, Verzenden als ZIP, Batch-export, WBLOCK, Plotten en PDF publiceren bieden het aan. Alleen platen wordt voor deze nesting onthouden; Hele tekening geldt alleen voor dat ene bestand. Onderdelen splitsen splitst de onderdelen op de platen. Opslaan en Opslaan als bewaren nog steeds de hele tekening.",
+        "Controleren voor het snijden in het nestingvenster telt lijnen en bogen die dubbel getekend zijn (die zouden dubbel gesneden worden) en verwijdert ze met één klik (Duplicaten verwijderen). Het toont elke contour die niet sluit met de reden, en laat een titelblok of tekeningkader buiten de nest (Als onderdeel nesten neemt het weer mee). Plaat-DXF exporteren schrijft één DXF per plaat, op 0,0 genuld, in één ZIP."
       ]
     },
     "nesting-remnant": {
@@ -1196,7 +1205,8 @@
       "tips": [
         "Voer nieuwe G-code altijd eerst droog boven de plaat uit (Z verhoogd) vóór de eerste echte bewerking, en controleer nulpunt, voeding en spiltoerental voor je materiaal.",
         "G-code wordt geschreven in mm (G21) voor metrische tekeningen en in inches (G20) voor inch-tekeningen.",
-        "De volgorde is belangrijk: opschonen → hoekuitsparingen (dogbone) → zaagsnede (kerf) → G-code. Hoekuitsparingen die na de kerf-stap worden toegevoegd maken de kerf-gereedschapspaden verouderd (de Studio blokkeert export totdat je kerf opnieuw toepast); G-code vóór de kerf snijdt onderdelen een halve zaagsnede te klein."
+        "De volgorde is belangrijk: opschonen → hoekuitsparingen (dogbone) → zaagsnede (kerf) → G-code. Hoekuitsparingen die na de kerf-stap worden toegevoegd maken de kerf-gereedschapspaden verouderd (de Studio blokkeert export totdat je kerf opnieuw toepast); G-code vóór de kerf snijdt onderdelen een halve zaagsnede te klein.",
+        "Na 2D Nesting krijgt elke plaat een eigen bestand met X0 Y0 in de linkeronderhoek van de plaat; meerdere bestanden komen in één ZIP. De export waarschuwt voor open baaneinden en banen die de frees dubbel zou snijden."
       ]
     },
     "v5-studio-production-tools": {
@@ -1251,7 +1261,8 @@
         "SHEETSET bundelt meerdere .f2d/.dxf-bestanden in één automatisch genummerd pakket met inhoudsopgave en samengevoegde PDF-export.",
         "ISOPROJECT projecteert 2D-geometrie naar Isometrische, Dimetrische, Kabinet-, Cavalieri- of Cilinderprojecties met exacte cirkel-naar-ellips-conversie.",
         "STDPART / GEAR voegt parametrische ISO/DIN-bouten, moeren, ringen, gaten en evolvente rechte tandwielen in.",
-        "LANGUAGE schakelt de taal van de gebruikersinterface om (tussen Engels en Deens en overige ondersteunde talen) terwijl alle internationale CAD-opdrachten actief blijven."
+        "LANGUAGE schakelt de gebruikersinterface naar de volgende van de 13 talen, terwijl alle internationale CAD-opdrachten actief blijven.",
+        "Een afbeelding uit IMAGEATTACH wordt gedimd getoond, zodat de lijnen die je erop tekent zichtbaar blijven. Wil je een foto of logo op volle sterkte zien, zoals het wordt afgedrukt, selecteer het dan en zet Tonen als onderlegger uit in Eigenschappen."
       ]
     },
     "split-parts-to-files": {
@@ -1376,7 +1387,8 @@
         "Coördinaten noteer je als x,y zonder spaties. Een lege regel of een spatie betekent Enter.",
         "Regels die beginnen met ; zijn opmerkingen.",
         "Voorbeeld: LINE 0,0 200,0 200,100 0,100 C   tekent een gesloten rechthoek met LINE.",
-        "Je kunt een LISP-expressie op een regel zetten, bijv. (setq r 10), en daarna !r als invoer gebruiken."
+        "Je kunt een LISP-expressie op een regel zetten, bijv. (setq r 10), en daarna !r als invoer gebruiken.",
+        "-ARRAY (of -AR) vraagt de waarden één voor één, zoals op de opdrachtregel: -ARRAY L  R 2 6 1280 456 kopieert het laatste object in 2 rijen en 6 kolommen, 1280 en 456 uit elkaar. Een opdracht die in Desk2D alleen een dialoogvenster opent, zoals -PLOT, -INSERT of -VIEW, stopt het script op die regel en zegt waarom."
       ],
       "tips": [
         "Bij een typfout in een opdrachtnaam meldt de foutmelding het regelnummer en stelt de dichtstbijzijnde opdracht voor (CIRCEL → CIRCLE).",
