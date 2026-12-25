@@ -9132,10 +9132,14 @@ body {
   gap: 8px;
   font-size: 12px;
 }
+.symlib-save {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
 .symlib-save summary {
   cursor: pointer;
-  font-size: 11px;
-  color: var(--text-dim);
+  font-size: 12px;
 }
 .symlib-save-body {
   display: grid;

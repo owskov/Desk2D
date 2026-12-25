@@ -595,6 +595,47 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
           )}
         </div>
       )}
+      {onSaveFolder && (
+        <details className="symlib-save">
+          <summary>{tr("Save this drawing’s blocks as “My Blocks”…")}</summary>
+          <div className="symlib-save-body">
+            <p className="symlib-save-hint">{tr('My Blocks are kept on this computer and shown in every drawing.', TF)}</p>
+            <div className="symlib-save-row">
+              {savable > 0 ? (
+                <button type="button" className="mini-btn accent" data-testid="my-blocks-save-btn" onClick={saveDrawingBlocks}>
+                  {tr("Save blocks")}
+                </button>
+              ) : (
+                <span className="symlib-save-hint">{tr('This drawing has no blocks of its own yet.', TF)}</span>
+              )}
+            </div>
+            <div className="symlib-save-row">
+              <button type="button" className="mini-btn" data-testid="my-blocks-export-btn" disabled={myBlocks.length === 0} onClick={exportMyBlocks}>
+                {tr('Save My Blocks to a file…', TF)}
+              </button>
+              <button type="button" className="mini-btn" data-testid="my-blocks-import-btn" onClick={() => importRef.current?.click()}>
+                {tr('Load My Blocks from a file…', TF)}
+              </button>
+              <input
+                ref={importRef}
+                type="file"
+                accept=".json,application/json"
+                hidden
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (file) void importMyBlocks(file);
+                }}
+              />
+            </div>
+            {myStatus && (
+              <p data-testid="my-blocks-status" role={myStatus.error ? 'alert' : 'status'} className={myStatus.error ? 'symlib-my-error' : 'symlib-save-hint'}>
+                {myStatus.text}
+              </p>
+            )}
+          </div>
+        </details>
+      )}
       {shown.length === 0 ? (
         <div className="symlib-empty" data-testid="symbol-empty-state">
           <span>
@@ -707,47 +748,6 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
             );
           })}
         </div>
-      )}
-      {onSaveFolder && (
-        <details className="symlib-save">
-          <summary>{tr("Save this drawing’s blocks as “My Blocks”…")}</summary>
-          <div className="symlib-save-body">
-            <p className="symlib-save-hint">{tr('My Blocks are kept on this computer and shown in every drawing.', TF)}</p>
-            <div className="symlib-save-row">
-              {savable > 0 ? (
-                <button type="button" className="mini-btn accent" data-testid="my-blocks-save-btn" onClick={saveDrawingBlocks}>
-                  {tr("Save blocks")}
-                </button>
-              ) : (
-                <span className="symlib-save-hint">{tr('This drawing has no blocks of its own yet.', TF)}</span>
-              )}
-            </div>
-            <div className="symlib-save-row">
-              <button type="button" className="mini-btn" data-testid="my-blocks-export-btn" disabled={myBlocks.length === 0} onClick={exportMyBlocks}>
-                {tr('Save My Blocks to a file…', TF)}
-              </button>
-              <button type="button" className="mini-btn" data-testid="my-blocks-import-btn" onClick={() => importRef.current?.click()}>
-                {tr('Load My Blocks from a file…', TF)}
-              </button>
-              <input
-                ref={importRef}
-                type="file"
-                accept=".json,application/json"
-                hidden
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  e.target.value = '';
-                  if (file) void importMyBlocks(file);
-                }}
-              />
-            </div>
-            {myStatus && (
-              <p data-testid="my-blocks-status" role={myStatus.error ? 'alert' : 'status'} className={myStatus.error ? 'symlib-my-error' : 'symlib-save-hint'}>
-                {myStatus.text}
-              </p>
-            )}
-          </div>
-        </details>
       )}
       {question && typeof document !== 'undefined' && createPortal(<ConfirmDialog request={question} onDismiss={() => setQuestion(null)} />, document.body)}
     </div>
