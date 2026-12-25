@@ -435,8 +435,8 @@ function visualTextDimensions(label: string, ds: DimStyle, sc: number, helpers: 
     if (ew > maxEst) maxEst = ew;
   }
   const tw = helpers.labelWidth(label, ds, sc);
-  const visW = Math.max(tw * 1.16, maxEst * 1.08) + 0.25 * h;
-  const visH = h * (1.12 + (rows.length - 1) * TEXT_LINE_PITCH);
+  const visW = Math.max(tw, maxEst) + 0.15 * h;
+  const visH = h * (1.08 + (rows.length - 1) * TEXT_LINE_PITCH);
   return { visW, visH };
 }
 
@@ -811,7 +811,7 @@ function solveSpace(entities: readonly CadEntity[], doc: CadDocument, helpers: N
       : -(arrowsOut ? 2 * asz : asz) - tw * 0.5;
     const textPoint: Point2D = { x: dStart.x + line.x * t, y: dStart.y + line.y * t };
     const textObb = buildTextObb(textPoint, c.textAngle, h, visW, visH, owner, helpers);
-    const pad = 0.16 * h;
+    const pad = 0.1 * h;
     if (textBoxHitsGrid(grid, textObb, pad)) return null;
     const eps = Math.max(1e-3, Math.min(0.05 * h, 0.05 * Math.max(len, 1e-3)));
     const endT = side === 1 ? t + tw * 0.5 + (visW - tw) * 0.5 : t - tw * 0.5 - (visW - tw) * 0.5;
@@ -863,7 +863,7 @@ function solveSpace(entities: readonly CadEntity[], doc: CadDocument, helpers: N
     if (resolved[idx]) continue;
     const c = candidates[idx];
     const withLeaderLine = c.move !== 2;
-    const pad = 0.16 * c.h;
+    const pad = 0.1 * c.h;
 
     // For DIMTMOVE 1 and 2, first try their exact single-dim default placement so isolated dims stay identical.
     if (c.move === 1 || c.move === 2) {
@@ -941,7 +941,7 @@ function solveSpace(entities: readonly CadEntity[], doc: CadDocument, helpers: N
 
     for (let tier = 0; tier <= 8; tier++) {
       const lift = prefLift + tier * tierStep;
-      // 1) Try the two tightest symmetric leans on the preferred side first (fast path: 1-2 checks for normal chains).
+      // 1) Try the two tightest symmetric leans on the preferred side (away from the measured part) first.
       const cleanPos = tryCandidate(c.prefN, lift, 1, lean, 0, tier, tier === 0);
       const cleanNeg = tryCandidate(c.prefN, lift, -1, -lean, 0, tier, false);
       if (cleanPos || cleanNeg) break;
@@ -958,20 +958,17 @@ function solveSpace(entities: readonly CadEntity[], doc: CadDocument, helpers: N
         const c2 = tryCandidate(c.prefN, lift, -1, -off, 0, tier, false);
         if (c1 || c2) break;
       }
-      if (pick.clean && pick.clean.score < (tier + 1) * tierStep * 2.2) break;
+      if (pick.clean) break;
+    }
 
-      // 4) Only consider the opposite normal side if preferred side still has no clean placement.
-      if (tier <= 4) {
+    // Only consider the opposite normal side (towards p1..p2) if no collision-free spot exists on the outer side.
+    if (!pick.clean) {
+      const dirPenalty = 3 * tierStep;
+      for (let tier = 0; tier <= 4; tier++) {
         const aLift = altLift + tier * tierStep;
-        const dirPenalty = 2.5 * tierStep;
-        tryCandidate(altN, aLift, 1, lean, dirPenalty, tier, false);
-        tryCandidate(altN, aLift, -1, -lean, dirPenalty, tier, false);
-        if (!pick.clean) {
-          tryCandidate(altN, aLift, 1, 0, dirPenalty, tier, false);
-          tryCandidate(altN, aLift, -1, 0, dirPenalty, tier, false);
-        }
+        if (tryCandidate(altN, aLift, 1, lean, dirPenalty, tier, false) || tryCandidate(altN, aLift, -1, -lean, dirPenalty, tier, false)) break;
+        if (tryCandidate(altN, aLift, 1, 0, dirPenalty, tier, false) || tryCandidate(altN, aLift, -1, 0, dirPenalty, tier, false)) break;
       }
-      if (pick.clean && pick.clean.score < (tier + 1) * tierStep * 2.2) break;
     }
 
     const chosen = pick.clean?.placed ?? pick.soft?.placed ?? pick.fallback!;
