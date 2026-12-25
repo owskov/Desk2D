@@ -1,9 +1,34 @@
-import { CadDocument, CadEntity, getEntityMetrics, TableEntity } from '@core/index';
-import { hasOnlyDecimalCommas } from '@core/coords';
+import { CadDocument, CadEntity, getEntityMetrics, hasOnlyDecimalCommas, insertAttributeSlots, LayoutConfig, TableEntity } from '@core/index';
 
 // ---------- DYNAMIC FIELD EVALUATOR ----------
 
-function resolveLayoutName(doc: CadDocument): string {
+export interface FieldEvalContext {
+  /** Space where the entity (or its containing INSERT) lives: `'model'`, a layout id, or a layout object. */
+  space?: 'model' | string | Pick<LayoutConfig, 'id' | 'name'>;
+  /** When true, space-dependent fields (such as Layout) stay unexpanded instead of baking a layout name in. */
+  preserveSpaceFields?: boolean;
+}
+
+function findEntitySpace(doc: CadDocument, entity: CadEntity): 'model' | LayoutConfig | null {
+  if (doc.entities.some((e) => e === entity || e.id === entity.id)) return 'model';
+  for (const layout of doc.layouts ?? []) {
+    if (layout.paperEntities?.some((e) => e === entity || e.id === entity.id)) return layout;
+  }
+  return null;
+}
+
+function resolveLayoutName(doc: CadDocument, entity?: CadEntity, context?: FieldEvalContext): string {
+  if (context?.space !== undefined) {
+    if (context.space === 'model') return 'Model';
+    if (typeof context.space === 'object') return context.space.name;
+    const found = doc.layouts.find((l) => l.id === context.space);
+    return found ? found.name : context.space;
+  }
+  if (entity) {
+    const owned = findEntitySpace(doc, entity);
+    if (owned === 'model') return 'Model';
+    if (owned) return owned.name;
+  }
   if (doc.activeSpace === 'model') return 'Model';
   const found = doc.layouts.find((l) => l.id === doc.activeSpace);
   return found ? found.name : doc.activeSpace;
@@ -20,6 +45,7 @@ function resolveFieldValue(
   propName: string,
   doc: CadDocument,
   entity?: CadEntity,
+  context?: FieldEvalContext,
 ): string | null {
   const key = propName.trim().toUpperCase();
   const prec = doc.settings.precision ?? 2;
@@ -38,7 +64,8 @@ function resolveFieldValue(
       case 'UNITS':
         return doc.settings.units;
       case 'LAYOUT':
-        return resolveLayoutName(doc);
+        if (context?.preserveSpaceFields) return null;
+        return resolveLayoutName(doc, entity, context);
       case 'CLAYER':
         return doc.currentLayer;
       case 'LAYER':
@@ -70,8 +97,86 @@ function resolveFieldValue(
   }
 }
 
-const AC_FIELD_RE = /%<\\(AcVar|AcObjProp)\s+([^%>]+?)>%/gi;
+const AC_FIELD_RE = /%<\\(AcVar|AcObjProp)\s+((?:(?!>%).)+?)>%/gi;
 const MUSTACHE_FIELD_RE = /\{\{\s*([A-Za-z0-9_]+)\s*\}\}/g;
+
+function extractAcPropName(rawBody: string): string {
+  const withoutFmt = rawBody.split(/\\f\s+/i)[0].trim();
+  const dotIdx = withoutFmt.lastIndexOf('.');
+  return dotIdx >= 0 ? withoutFmt.slice(dotIdx + 1).trim() : withoutFmt;
+}
+
+/**
+ * True when `template` contains a field whose value depends on the space/layout where it stands (currently `Layout`).
+ */
+export function hasSpaceDependentField(template: string | undefined): boolean {
+  if (!template || (!template.includes('%<') && !template.includes('{{'))) return false;
+  AC_FIELD_RE.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = AC_FIELD_RE.exec(template)) !== null) {
+    if (m[1].toLowerCase() === 'acvar' && extractAcPropName(m[2]).toUpperCase() === 'LAYOUT') {
+      AC_FIELD_RE.lastIndex = 0;
+      return true;
+    }
+  }
+  MUSTACHE_FIELD_RE.lastIndex = 0;
+  while ((m = MUSTACHE_FIELD_RE.exec(template)) !== null) {
+    if (m[1].toUpperCase() === 'LAYOUT') {
+      MUSTACHE_FIELD_RE.lastIndex = 0;
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * True when a block definition (directly, via a constant ATTDEF, or via nested blocks/attributes)
+ * renders a space-dependent field that varies per layout insertion.
+ */
+export function blockHasSpaceDependentField(
+  blockName: string,
+  doc: CadDocument,
+  visited: Set<string> = new Set(),
+): boolean {
+  if (!blockName || visited.has(blockName) || !Object.prototype.hasOwnProperty.call(doc.blocks, blockName)) {
+    return false;
+  }
+  const block = doc.blocks[blockName];
+  if (!block) return false;
+  visited.add(blockName);
+  try {
+    for (const att of block.attDefs ?? []) {
+      if (att.constant && hasSpaceDependentField(att.defaultValue)) return true;
+    }
+    for (const ent of block.entities ?? []) {
+      if (ent.type === 'text' || ent.type === 'mtext') {
+        if (hasSpaceDependentField(ent.fieldExpr || ent.text)) return true;
+      } else if (ent.type === 'leader' || ent.type === 'arctext') {
+        if (hasSpaceDependentField(ent.text)) return true;
+      } else if (ent.type === 'dimension') {
+        if (hasSpaceDependentField(ent.textOverride)) return true;
+      } else if (ent.type === 'table') {
+        if (hasSpaceDependentField(ent.title)) return true;
+        for (const row of ent.cells ?? []) {
+          for (const cell of row) {
+            if (hasSpaceDependentField(cell)) return true;
+          }
+        }
+      } else if (ent.type === 'insert') {
+        const childBlk = Object.prototype.hasOwnProperty.call(doc.blocks, ent.blockName)
+          ? doc.blocks[ent.blockName]
+          : undefined;
+        for (const slot of insertAttributeSlots(ent, childBlk)) {
+          if (hasSpaceDependentField(slot.value)) return true;
+        }
+        if (blockHasSpaceDependentField(ent.blockName, doc, visited)) return true;
+      }
+    }
+    return false;
+  } finally {
+    visited.delete(blockName);
+  }
+}
 
 /**
  * Evaluate AutoCAD `%<\AcVar ...>%`, `%<\AcObjProp ...>%`, and shorthand `{{...}}` fields.
@@ -80,25 +185,24 @@ export function evaluateFieldText(
   template: string,
   doc: CadDocument,
   entity?: CadEntity,
+  context?: FieldEvalContext,
 ): string {
-  if (!template) return template;
+  if (!template || (!template.includes('%<') && !template.includes('{{'))) return template;
 
   let result = template.replace(AC_FIELD_RE, (full, rawCat: string, rawBody: string) => {
     const category: 'AcVar' | 'AcObjProp' =
       rawCat.toLowerCase() === 'acobjprop' ? 'AcObjProp' : 'AcVar';
     // Strip optional format flags `\f "..."` and optional `Object(...).Prop` prefix
-    const withoutFmt = rawBody.split(/\\f\s+/i)[0].trim();
-    const dotIdx = withoutFmt.lastIndexOf('.');
-    const propName = dotIdx >= 0 ? withoutFmt.slice(dotIdx + 1).trim() : withoutFmt;
-    const val = resolveFieldValue(category, propName, doc, entity);
+    const propName = extractAcPropName(rawBody);
+    const val = resolveFieldValue(category, propName, doc, entity, context);
     return val !== null ? val : full;
   });
 
   result = result.replace(MUSTACHE_FIELD_RE, (full, rawKey: string) => {
     const key = rawKey.toUpperCase();
-    const varVal = resolveFieldValue('AcVar', key, doc, entity);
+    const varVal = resolveFieldValue('AcVar', key, doc, entity, context);
     if (varVal !== null) return varVal;
-    const objVal = resolveFieldValue('AcObjProp', key, doc, entity);
+    const objVal = resolveFieldValue('AcObjProp', key, doc, entity, context);
     if (objVal !== null) return objVal;
     return full;
   });
@@ -108,13 +212,18 @@ export function evaluateFieldText(
 
 /**
  * Refresh all TEXT and MTEXT entities in `doc` that carry a `fieldExpr`.
+ * Each space (Model and each layout) evaluates against its own layout name;
+ * block definitions refresh non-space fields without writing any layout name into the block definition.
  */
 export function refreshDocumentFields(doc: CadDocument): CadDocument {
-  const updateEntities = (entities: CadEntity[]): { list: CadEntity[]; changed: boolean } => {
+  const updateEntities = (
+    entities: CadEntity[],
+    context: FieldEvalContext,
+  ): { list: CadEntity[]; changed: boolean } => {
     let changed = false;
     const list = entities.map((ent) => {
       if ((ent.type === 'text' || ent.type === 'mtext') && ent.fieldExpr) {
-        const nextText = evaluateFieldText(ent.fieldExpr, doc, ent);
+        const nextText = evaluateFieldText(ent.fieldExpr, doc, ent, context);
         if (nextText !== ent.text) {
           changed = true;
           return { ...ent, text: nextText };
@@ -125,21 +234,38 @@ export function refreshDocumentFields(doc: CadDocument): CadDocument {
     return { list, changed };
   };
 
-  const modelRes = updateEntities(doc.entities);
+  const modelRes = updateEntities(doc.entities, { space: 'model' });
   let layoutsChanged = false;
   const nextLayouts = doc.layouts.map((layout) => {
     if (!layout.paperEntities || layout.paperEntities.length === 0) return layout;
-    const paperRes = updateEntities(layout.paperEntities);
+    const paperRes = updateEntities(layout.paperEntities, { space: layout });
     if (!paperRes.changed) return layout;
     layoutsChanged = true;
     return { ...layout, paperEntities: paperRes.list };
   });
 
-  if (!modelRes.changed && !layoutsChanged) return doc;
+  let blocksChanged = false;
+  const nextBlocks: CadDocument['blocks'] = {};
+  for (const [bName, blk] of Object.entries(doc.blocks ?? {})) {
+    if (!blk.entities || blk.entities.length === 0) {
+      nextBlocks[bName] = blk;
+      continue;
+    }
+    const blkRes = updateEntities(blk.entities, { preserveSpaceFields: true });
+    if (blkRes.changed) {
+      blocksChanged = true;
+      nextBlocks[bName] = { ...blk, entities: blkRes.list };
+    } else {
+      nextBlocks[bName] = blk;
+    }
+  }
+
+  if (!modelRes.changed && !layoutsChanged && !blocksChanged) return doc;
   return {
     ...doc,
     entities: modelRes.list,
     layouts: layoutsChanged ? nextLayouts : doc.layouts,
+    blocks: blocksChanged ? nextBlocks : doc.blocks,
   };
 }
 

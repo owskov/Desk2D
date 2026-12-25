@@ -2,7 +2,8 @@
 // `FILE$0$LAYER`, plus DESK2D XDATA on the INSERT. This turns such INSERTs back into XREFs when Desk2D opens the file.
 // dxf-xref-tab-01: the DXF writer uses the same naming, layers and data (`xrefsToBlocks`), so both files read back alike.
 import { cloneEntity, transformEntityByMatrix } from './entityOps';
-import type { BlockDefinition, CadDocument, CadEntity, InsertEntity, Layer, LayerSymbologyOverride, PaperViewport, XrefEntity } from './types';
+import { aciToHex, ALL_LINETYPES } from './colors';
+import type { BlockDefinition, CadDocument, CadEntity, InsertEntity, Layer, LayerSymbologyOverride, LinetypeName, PaperViewport, XrefEntity } from './types';
 import { matBlockTransform, type Point2D } from '@geom/index';
 import { tableNameKey } from './tableNames';
 import { isHostSharedLayer, nestedXrefLayerName } from './xrefLayers';
@@ -33,6 +34,22 @@ export function xrefCopyKey(e: XrefEntity): string {
 /** Characters a layer or block name in a file may not hold; the source name is then kept in the data. */
 export const XREF_UNSAFE_NAME = /[<>/":;?*|=,`\\]/;
 
+/** Look up a layer override by exact key first, then case-insensitively. */
+function findLayerOverride(
+  overrides: Record<string, LayerSymbologyOverride> | undefined,
+  name: string,
+  fallback?: string,
+): LayerSymbologyOverride | undefined {
+  if (!overrides) return undefined;
+  if (Object.prototype.hasOwnProperty.call(overrides, name)) return overrides[name];
+  if (fallback && fallback !== name && Object.prototype.hasOwnProperty.call(overrides, fallback)) return overrides[fallback];
+  const key = tableNameKey(name);
+  for (const k in overrides) {
+    if (Object.prototype.hasOwnProperty.call(overrides, k) && tableNameKey(k) === key) return overrides[k];
+  }
+  return undefined;
+}
+
 /**
  * The `FILE$0$LAYER` layer of an XREF copy: the layer its objects are drawn with in Desk2D (the XREF's own layer of
  * that name, xbind-lagfarver-01; for an XREF without a layer table the drawing's own layer of that name, else the
@@ -44,17 +61,17 @@ export function xrefHelperLayer(
 ): Layer {
   const key = tableNameKey(src);
   const own = isHostSharedLayer(src) ? undefined : ownLayers?.find((l) => tableNameKey(l.name) === key);
-  const host = own ?? hostLayers.find((l) => l.name === src);
+  const host = own ?? hostLayers.find((l) => l.name === src) ?? hostLayers.find((l) => tableNameKey(l.name) === key);
   const base: Layer = host ?? {
     name: src, color: '#ffffff', linetype: 'CONTINUOUS', lineweight: 0.25, lineweightDefault: true,
     visible: true, frozen: false, locked: false, printable: true,
   };
-  const ov = overrides && Object.prototype.hasOwnProperty.call(overrides, src) ? overrides[src] : undefined;
+  const ov = findLayerOverride(overrides, src, own?.name);
   return {
     ...base,
     name,
     ...(ov?.color ? { color: ov.color, colorAci: undefined, sourceTrueColor: undefined } : {}),
-    ...(ov?.linetype ? { linetype: ov.linetype } : {}),
+    ...(ov?.linetype ? { linetype: ov.linetype, linetypeName: undefined } : {}),
     ...(ov?.lineweight !== undefined ? { lineweight: ov.lineweight, lineweightDefault: undefined } : {}),
     ...(ov?.visible !== undefined ? { visible: ov.visible } : {}),
     ...(ov?.frozen !== undefined ? { frozen: ov.frozen } : {}),
@@ -108,9 +125,67 @@ function viewportsFromFile(viewports: PaperViewport[] | undefined, qualified: Re
   });
 }
 
+const VALID_LAYER_LINETYPES = new Set<string>(ALL_LINETYPES);
+
+/** Compact ASCII-friendly encoding of an XREF's own base layer for DESK2D XDATA (xref-lag-rundtur-01). */
+function encodeBaseLayer(l: Layer): Record<string, unknown> {
+  const out: Record<string, unknown> = { n: l.name };
+  const aci = l.colorAci !== undefined && Number.isInteger(l.colorAci) && l.colorAci >= 1 && l.colorAci <= 255 ? l.colorAci : undefined;
+  const color = typeof l.color === 'string' && l.color ? l.color : '#ffffff';
+  if (aci !== undefined) out.a = aci;
+  const defaultColor = aci !== undefined ? aciToHex(aci) : '#ffffff';
+  if (color.toLowerCase() !== defaultColor.toLowerCase()) out.c = color;
+  if (typeof l.sourceTrueColor === 'string' && l.sourceTrueColor) out.t = l.sourceTrueColor;
+  if (l.linetype && l.linetype !== 'CONTINUOUS') out.lt = l.linetype;
+  if (typeof l.linetypeName === 'string' && l.linetypeName) out.ln = l.linetypeName;
+  if (typeof l.lineweight === 'number' && Number.isFinite(l.lineweight) && l.lineweight !== 0.25) out.lw = l.lineweight;
+  if (l.lineweightDefault) out.ld = 1;
+  if (l.visible === false) out.v = 0;
+  if (l.frozen === true) out.f = 1;
+  if (l.locked === true) out.k = 1;
+  if (l.printable === false) out.p = 0;
+  if (typeof l.transparency === 'number' && Number.isFinite(l.transparency) && l.transparency > 0) out.tr = l.transparency;
+  if (typeof l.description === 'string' && l.description) out.d = l.description;
+  if (typeof l.plotStyleName === 'string' && l.plotStyleName) out.ps = l.plotStyleName;
+  return out;
+}
+
+/** Decode a compact base layer stored in DESK2D XDATA back into a `Layer`, or undefined if malformed. */
+function decodeBaseLayer(raw: unknown): Layer | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.n !== 'string' || !r.n) return undefined;
+  const aci = typeof r.a === 'number' && Number.isInteger(r.a) && r.a >= 1 && r.a <= 255 ? r.a : undefined;
+  const color = typeof r.c === 'string' && /^#[0-9a-f]{3,6}$/i.test(r.c)
+    ? r.c
+    : aci !== undefined
+      ? aciToHex(aci)
+      : '#ffffff';
+  const lt = typeof r.lt === 'string' && VALID_LAYER_LINETYPES.has(r.lt) ? (r.lt as Exclude<LinetypeName, 'BYLAYER'>) : 'CONTINUOUS';
+  const lw = typeof r.lw === 'number' && Number.isFinite(r.lw) && r.lw >= 0 ? r.lw : 0.25;
+  return {
+    name: r.n,
+    color,
+    ...(aci !== undefined ? { colorAci: aci } : {}),
+    ...(typeof r.t === 'string' && /^#[0-9a-f]{3,6}$/i.test(r.t) ? { sourceTrueColor: r.t } : {}),
+    linetype: lt,
+    ...(typeof r.ln === 'string' && r.ln ? { linetypeName: r.ln } : {}),
+    lineweight: lw,
+    ...(r.ld === 1 || r.ld === true ? { lineweightDefault: true as const } : {}),
+    visible: r.v !== 0 && r.v !== false,
+    frozen: r.f === 1 || r.f === true,
+    locked: r.k === 1 || r.k === true,
+    printable: r.p !== 0 && r.p !== false,
+    ...(typeof r.tr === 'number' && Number.isFinite(r.tr) && r.tr > 0 && r.tr <= 0.9 ? { transparency: r.tr } : {}),
+    ...(typeof r.d === 'string' && r.d ? { description: r.d } : {}),
+    ...(typeof r.ps === 'string' && r.ps ? { plotStyleName: r.ps } : {}),
+  };
+}
+
 /** The Desk2D data written on the INSERT of an XREF copy (see {@link XrefFileMeta}). */
 export function xrefFileMeta(e: XrefEntity, block: string, renamed: Record<string, string>): Record<string, unknown> {
   const clip = e.clipPolygon && e.clipPolygon.length >= 3 ? e.clipPolygon : undefined;
+  const baseLayers = (e.layers ?? []).filter((l) => !isHostSharedLayer(l.name)).map(encodeBaseLayer);
   return {
     name: e.name,
     block,
@@ -122,6 +197,7 @@ export function xrefFileMeta(e: XrefEntity, block: string, renamed: Record<strin
     ...(e.visRetain !== undefined ? { visRetain: e.visRetain } : {}),
     ...(e.lastModifiedMs !== undefined ? { lastModifiedMs: e.lastModifiedMs } : {}),
     ...(e.layerOverrides && Object.keys(e.layerOverrides).length ? { layerOverrides: e.layerOverrides } : {}),
+    ...(baseLayers.length ? { baseLayers } : {}),
     ...(clip ? { clip, position: e.position, scaleX: e.scaleX, scaleY: e.scaleY, rotation: e.rotation } : {}),
     ...(Object.keys(renamed).length ? { layers: renamed } : {}),
   };
@@ -129,8 +205,9 @@ export function xrefFileMeta(e: XrefEntity, block: string, renamed: Record<strin
 
 /**
  * The data as XDATA strings (code 1000, at most 255 characters each): ASCII-only JSON, with non-ASCII characters and
- * spaces as `\uXXXX` (a DXF reader trims its values). Very large layer settings or clip outlines that do not fit in
- * one object's XDATA (16 KB) leave out the layer settings, then the data: the copy stays a block.
+ * spaces as `\uXXXX` (a DXF reader trims its values). Very large layer tables that exceed one object's XDATA (16 KB)
+ * keep the overridden base layers (with `basePartial: true`, letting helper layers carry the rest), then fall back to
+ * dropping base layers and overrides so the copy still reopens as an XREF.
  */
 export function xrefXdataChunks(meta: Record<string, unknown>): string[] | null {
   const chunk = (value: Record<string, unknown>): string[] | null => {
@@ -143,7 +220,25 @@ export function xrefXdataChunks(meta: Record<string, unknown>): string[] | null 
     for (let i = 0; i < json.length; i += 255) chunks.push(json.slice(i, i + 255));
     return chunks;
   };
-  return chunk(meta) ?? chunk({ ...meta, layerOverrides: undefined });
+  const full = chunk(meta);
+  if (full) return full;
+  if (Array.isArray(meta.baseLayers) && meta.baseLayers.length > 0) {
+    const overrides = meta.layerOverrides as Record<string, LayerSymbologyOverride> | undefined;
+    const overriddenOnly = overrides
+      ? (meta.baseLayers as Array<Record<string, unknown>>).filter(
+          (l) => typeof l?.n === 'string' && findLayerOverride(overrides, l.n) !== undefined,
+        )
+      : [];
+    const partial = chunk({
+      ...meta,
+      baseLayers: overriddenOnly.length ? overriddenOnly : undefined,
+      basePartial: true,
+    });
+    if (partial) return partial;
+    const withoutBase = chunk({ ...meta, baseLayers: undefined, basePartial: undefined });
+    if (withoutBase) return withoutBase;
+  }
+  return chunk({ ...meta, baseLayers: undefined, basePartial: undefined, layerOverrides: undefined });
 }
 
 /** The Desk2D XDATA strings of each INSERT that {@link xrefsToBlocks} made for an XREF. */
@@ -191,19 +286,21 @@ export function xrefsToBlocks(doc: CadDocument): { doc: CadDocument; count: numb
     const name = unique(fileName(e.name, 'XREF'), usedBlocks);
     const overrides = e.layerOverrides ?? {};
     const layerFor = new Map<string, string>();
+    const mappedKeys = new Set<string>();
     const renamed: Record<string, string> = {};
     const mapLayer = (raw: string | undefined): string => {
       const src = raw || '0';
       // Layer 0 stays 0 (its objects take the INSERT's layer), unless this copy changes how layer 0 looks.
-      if (src === '0' && !Object.prototype.hasOwnProperty.call(overrides, '0')) return '0';
+      if (src === '0' && !findLayerOverride(overrides, '0')) return '0';
       const known = layerFor.get(src);
       if (known) return known;
       const wanted = `${name}${XREF_LAYER_SEPARATOR}${fileName(src, 'LAYER')}`;
       const layerName = unique(wanted, usedLayers);
-      // The drawing already has a layer of that name (an XREF bound earlier): the source name is kept in the data.
-      if (layerName !== wanted || XREF_UNSAFE_NAME.test(src)) renamed[layerName] = src;
+      // Keep the source name whenever the file layer name differs from `BLOCK$0$SOURCE` (collision, unsafe chars, etc.).
+      if (layerName !== wanted || XREF_UNSAFE_NAME.test(src) || src !== src.trim() || src.length > 250) renamed[layerName] = src;
       layers.push(xrefHelperLayer(doc.layers, src, layerName, overrides, e.layers));
       layerFor.set(src, layerName);
+      mappedKeys.add(tableNameKey(src));
       if (!isHostSharedLayer(src)) {
         const q = tableNameKey(nestedXrefLayerName(e.name, src));
         const list = fileLayers.get(q) ?? [];
@@ -215,6 +312,10 @@ export function xrefsToBlocks(doc: CadDocument): { doc: CadDocument; count: numb
     const made = { name, children: [] as CadEntity[], renamed };
     byKey.set(key, made);
     made.children = lowerList(e.entities.map((ch) => ({ ...ch, layer: mapLayer(ch.layer) }) as CadEntity));
+    // Also emit helper layers for own layers with 0 objects (empty Xref layers), without duplicating case variants.
+    for (const l of e.layers ?? []) {
+      if (!isHostSharedLayer(l.name) && !mappedKeys.has(tableNameKey(l.name))) mapLayer(l.name);
+    }
     blocks[name] = { name, basePoint: { x: 0, y: 0 }, entities: made.children };
     return made;
   };
@@ -275,6 +376,10 @@ export interface XrefFileMeta {
   visRetain?: boolean;
   lastModifiedMs?: number;
   layerOverrides?: Record<string, LayerSymbologyOverride>;
+  /** xref-lag-rundtur-01: the XREF's own unmodified base layers (from the referenced file), separate from host overrides. */
+  baseLayers?: Layer[];
+  /** True when `baseLayers` holds only the overridden subset due to the 16 KB XDATA cap and helper layers carry the rest. */
+  basePartial?: boolean;
   /** File layer name → source layer name, for layers that could not be named `FILE$0$LAYER` exactly. */
   layers?: Record<string, string>;
   /** A clipped copy is an INSERT of the clipped picture at 0,0: its own placement and clip are here. */
@@ -317,6 +422,11 @@ export function parseXrefFileMeta(json: string): XrefFileMeta | undefined {
     }
     if (Object.keys(ovs).length) meta.layerOverrides = ovs;
   }
+  if (Array.isArray(x.baseLayers)) {
+    const decoded = x.baseLayers.map(decodeBaseLayer).filter((l): l is Layer => !!l);
+    if (decoded.length) meta.baseLayers = decoded;
+  }
+  if (x.basePartial === true) meta.basePartial = true;
   if (x.layers && typeof x.layers === 'object' && !Array.isArray(x.layers)) {
     const layers: Record<string, string> = {};
     for (const [k, v] of Object.entries(x.layers as Record<string, unknown>)) {
@@ -351,6 +461,7 @@ export function restoreXrefsFromBlocks(
   const prefixes = new Set<string>();
   const helperLayers = new Set<string>();
   let restored = 0;
+  const activeBlocks = new Set<string>();
   const visit = (list: CadEntity[] | undefined): void => {
     if (!list) return;
     for (let i = 0; i < list.length; i++) {
@@ -359,37 +470,97 @@ export function restoreXrefsFromBlocks(
       const meta = metaOf(e);
       if (!meta) continue;
       const blockName = decodeName(meta.block);
+      if (activeBlocks.has(blockName)) continue;
       const block = Object.prototype.hasOwnProperty.call(doc.blocks, blockName) ? doc.blocks[blockName] : undefined;
       if (!block) continue;
+      activeBlocks.add(blockName);
       const prefix = blockName + separator;
+      const prefixUpper = prefix.toUpperCase();
       const own = new Map(Object.entries(meta.layers ?? {}).map(([k, v]) => [decodeName(k), v]));
-      // xbind-lagfarver-01: the `FILE$0$LAYER` layers hold the XREF's own layers: they become its layer table again.
+      const ownUpper = new Map<string, string>();
+      for (const [k, v] of own) ownUpper.set(k.toUpperCase(), v);
+
+      // xref-lag-rundtur-01: base layers stored in DESK2D XDATA keep the XREF's own unmodified layer table (including
+      // empty layers), while helper layers show the host's overrides for other CAD programs. Legacy files without
+      // `baseLayers` fall back to the helper layers (the best data in the file, never guessing silently).
       const table: Layer[] = [];
       const tableKeys = new Set<string>();
+      const baseByKey = new Map<string, Layer>();
+      if (meta.baseLayers) {
+        for (const l of meta.baseLayers) {
+          if (isHostSharedLayer(l.name)) continue;
+          const k = tableNameKey(l.name);
+          if (!baseByKey.has(k)) baseByKey.set(k, l);
+        }
+      }
+      const mappedSources = new Set<string>();
+      for (const [fileLayer, source] of own) {
+        if (isHostSharedLayer(source)) continue;
+        qualifiedOf.set(fileLayer.toUpperCase(), nestedXrefLayerName(meta.name, source));
+        mappedSources.add(tableNameKey(source));
+      }
+      if (!meta.basePartial && meta.baseLayers) {
+        for (const l of baseByKey.values()) {
+          const k = tableNameKey(l.name);
+          tableKeys.add(k);
+          table.push({ ...l });
+          if (!mappedSources.has(k)) {
+            qualifiedOf.set((prefix + l.name).toUpperCase(), nestedXrefLayerName(meta.name, l.name));
+          }
+        }
+      }
       const keep = (fileLayer: string, source: string) => {
-        const k = source.toUpperCase();
         if (isHostSharedLayer(source)) return;
+        const k = tableNameKey(source);
         qualifiedOf.set(fileLayer.toUpperCase(), nestedXrefLayerName(meta.name, source));
         if (tableKeys.has(k)) return;
         tableKeys.add(k);
+        const exactBase = baseByKey.get(k);
+        if (exactBase) {
+          table.push({ ...exactBase });
+          return;
+        }
         const lower = fileLayer.toLowerCase();
         const l = doc.layers.find((x) => x.name === fileLayer) ?? doc.layers.find((x) => x.name.toLowerCase() === lower);
         if (!l) return;
         const { handle: _h, ...values } = l;
         table.push({ ...values, name: source });
       };
+      if (meta.basePartial) {
+        // Recover all layers (including empty ones) in file layer-table order, substituting exact bases for overridden layers.
+        for (const l of doc.layers) {
+          const fromOwn = own.get(l.name) ?? ownUpper.get(l.name.toUpperCase());
+          if (fromOwn !== undefined) {
+            keep(l.name, fromOwn || '0');
+          } else if (l.name.toUpperCase().startsWith(prefixUpper)) {
+            const src = l.name.slice(prefix.length) || '0';
+            keep(l.name, src);
+          }
+        }
+        for (const l of baseByKey.values()) {
+          const k = tableNameKey(l.name);
+          if (tableKeys.has(k)) continue;
+          tableKeys.add(k);
+          table.push({ ...l });
+          if (!mappedSources.has(k)) {
+            qualifiedOf.set((prefix + l.name).toUpperCase(), nestedXrefLayerName(meta.name, l.name));
+          }
+        }
+      }
       const entities = block.entities.map((ch) => {
         const copy = cloneEntity(ch, true);
-        const source = own.get(copy.layer);
+        const source = own.get(copy.layer) ?? ownUpper.get((copy.layer || '').toUpperCase());
         if (source !== undefined) {
           keep(copy.layer, source || '0');
           return { ...copy, layer: source || '0' };
         }
-        if (!copy.layer?.startsWith(prefix)) return copy;
+        if (!copy.layer || !copy.layer.toUpperCase().startsWith(prefixUpper)) return copy;
         const name = copy.layer.slice(prefix.length) || '0';
         keep(copy.layer, name);
         return { ...copy, layer: name };
       });
+      visit(entities);
+      activeBlocks.delete(blockName);
       const file = meta.file;
       const clipped = meta.clip && meta.position;
       const xref: XrefEntity = {

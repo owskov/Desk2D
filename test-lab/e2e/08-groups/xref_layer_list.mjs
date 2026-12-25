@@ -244,13 +244,24 @@ export default {
         const xs = await xrefs();
         assert(xs.length === 2 && xs.every((x) => x.name === 'x'), `Reopened: two insertions of x expected, got ${xs.map((x) => x.name)}`);
         assert(JSON.stringify(await frozenA()) === '[true,true]', `x|A must stay frozen after DXF, got ${await frozenA()}`);
+        assert(xs.every((x) => x.layers?.find((l) => l.name === 'A')?.frozen === false),
+          `Reopened: Xref base layer A must stay thawed (got ${JSON.stringify(xs.map((x) => x.layers?.find((l) => l.name === 'A')?.frozen))})`);
         const doc = await getActiveDoc(page);
         assert(doc.layers.find((l) => l.name === 'A')?.frozen !== true, "The host's A must stay thawed after DXF");
         await zoomAll();
         const xA = await inkAt(10);
         const hostA = await inkAt(-40);
         assert(xA.green === 0 && hostA.red > 3, `Reopened: x|A hidden, host A drawn (got ${JSON.stringify({ xA, hostA })})`);
-        return `${path.basename(file)} reopened: x|A frozen in both insertions, host A drawn`;
+        // Thawing x|A after DXF reopen must clear the override and show the Xref's own green A again (xref-lag-rundtur-01).
+        await openPanel();
+        await expandGroup();
+        await row('x|A').getByTestId('xref-layer-freeze').click();
+        await waitRaf(page);
+        const afterThaw = await xrefs();
+        assert(afterThaw.every((x) => !x.layerOverrides?.A), `Thawing x|A after DXF must clear its override (got ${JSON.stringify(afterThaw.map((x) => x.layerOverrides))})`);
+        const xAThawed = await inkAt(10);
+        assert(xAThawed.green > 3, `Thawed x|A must draw green again after DXF reopen (got ${JSON.stringify(xAThawed)})`);
+        return `${path.basename(file)} reopened: x|A frozen in both insertions, base layer untouched, thaw restores green`;
       });
 
       // xref-lag-i-laglisten-02: in a large drawing (> 128 objects) Zoom Extents uses a fast index; a layer frozen in

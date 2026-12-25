@@ -87,11 +87,13 @@ import {
   ucsFileAxes,
 } from '@core/index';
 import { toleranceFrameText, toleranceStyleName } from '@core/gdtFrameText';
-import { evaluateFieldText } from '@scripting/index';
+import { blockHasSpaceDependentField, evaluateFieldText, type FieldEvalContext } from '@scripting/index';
 import { arcLengthPrimitives } from '@export/arcLengthDimension';
 import { dimensionDstyleEntries } from '@dxf/writer';
 import { WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, wireNetRoles, wireNetXdataStrings } from '@core/wireNetExchange';
 import { XREF_LAYER_SEPARATOR, XREF_UNSAFE_NAME, xrefCopyKey, xrefFileForFile, xrefFileMeta, xrefHelperLayer, xrefXdataChunks } from '@core/xrefExchange';
+import { tableNameKey } from '@core/tableNames';
+import { isHostSharedLayer } from '@core/xrefLayers';
 import { planArrayExchange } from '@core/arrayExchange';
 import { DIM_LAYER_VARIABLE, dimLayerToWrite, VARIABLE_DICTIONARY } from '@core/dimLayerFile';
 import { withoutPdfUnderlays } from '@core/pdfUnderlayExchange';
@@ -1039,6 +1041,9 @@ class R2000Builder {
   /** Anonymous `*U` blocks holding the resolved geometry of dynamic-block copies. */
   private anonBlocks: BlockOut[] = [];
   private readonly anonByKey = new Map<string, BlockOut>();
+  private readonly spaceAnonByKey = new Map<string, BlockOut>();
+  private fieldSpace: FieldEvalContext['space'] | undefined = 'model';
+  private preserveSpaceFields = false;
   private nextAnonIndex = 1;
   private nextDimIndex = 1;
   private readonly usedBlockNames = new Set<string>(['*MODEL_SPACE', '*PAPER_SPACE']);
@@ -1453,27 +1458,37 @@ class R2000Builder {
     }
     this.loweringPaperSpace = true;
     try {
+      this.fieldSpace = this.firstPaperLayout ?? 'model';
       for (const e of this.firstPaperLayout?.paperEntities ?? []) this.lowerTop(this.paperSpace.prims, e);
       for (const { out, layout } of this.extraPaper) {
+        this.fieldSpace = layout ?? 'model';
         for (const e of layout?.paperEntities ?? []) this.lowerTop(out.prims, e);
       }
     } finally {
       this.loweringPaperSpace = false;
+      this.fieldSpace = 'model';
     }
-    for (const out of this.userBlocks) {
-      const key = [...this.blockByName.entries()].find(([, v]) => v === out)?.[0] ?? out.name;
-      const block = doc.blocks[key];
-      // Remember which written objects each block entity became (a patterned hatch becomes many lines).
-      const ranges: [number, number][] = [];
-      for (const e of block.entities) {
-        const start = out.prims.length;
-        this.lowerSource(out.prims, e, key);
-        ranges.push([start, out.prims.length]);
+    this.preserveSpaceFields = true;
+    this.fieldSpace = undefined;
+    try {
+      for (const out of this.userBlocks) {
+        const key = [...this.blockByName.entries()].find(([, v]) => v === out)?.[0] ?? out.name;
+        const block = doc.blocks[key];
+        // Remember which written objects each block entity became (a patterned hatch becomes many lines).
+        const ranges: [number, number][] = [];
+        for (const e of block.entities) {
+          const start = out.prims.length;
+          this.lowerSource(out.prims, e, key);
+          ranges.push([start, out.prims.length]);
+        }
+        for (const ad of block.attDefs ?? []) out.prims.push(this.attDefPrim(ad, block.basePoint ?? { x: 0, y: 0 }));
+        const chunks = desk2dBlockMetaChunks(remapVisibilityStates(block, ranges));
+        if (chunks === 'tooLarge') this.blockMetaDropped.push(key);
+        else if (chunks) out.eed.push(eedStrings(this.H_APPID_DESK2D, chunks));
       }
-      for (const ad of block.attDefs ?? []) out.prims.push(this.attDefPrim(ad, block.basePoint ?? { x: 0, y: 0 }));
-      const chunks = desk2dBlockMetaChunks(remapVisibilityStates(block, ranges));
-      if (chunks === 'tooLarge') this.blockMetaDropped.push(key);
-      else if (chunks) out.eed.push(eedStrings(this.H_APPID_DESK2D, chunks));
+    } finally {
+      this.preserveSpaceFields = false;
+      this.fieldSpace = 'model';
     }
   }
 
@@ -1565,6 +1580,16 @@ class R2000Builder {
     return this.styleDefsByKey.get(name.trim().toLowerCase());
   }
 
+  private fieldContext(): FieldEvalContext {
+    return this.preserveSpaceFields ? { preserveSpaceFields: true } : { space: this.fieldSpace ?? 'model' };
+  }
+
+  private fieldSpaceKey(): string {
+    if (this.preserveSpaceFields) return '__preserve__';
+    const sp = this.fieldSpace ?? 'model';
+    return typeof sp === 'object' ? sp.id : String(sp);
+  }
+
   private attDefPrim(ad: BlockAttributeDef, base: Point2D): Prim {
     const st = this.styleDef(ad.styleName);
     const sty = this.styOf({
@@ -1576,6 +1601,9 @@ class R2000Builder {
     });
     // DWG stores a tag as any string, so a name with a space (from a DXF made by another program) is kept as it is.
     const tag = encodeText(ad.tag || 'TAG');
+    const defVal = ad.constant
+      ? evaluateFieldText(ad.defaultValue ?? '', this.doc, undefined, this.fieldContext())
+      : (ad.defaultValue ?? '');
     return {
       k: 'attdef',
       sty,
@@ -1590,7 +1618,7 @@ class R2000Builder {
         wf: ad.widthFactor ?? st?.widthFactor ?? 1,
         obl: ((ad.obliqueDeg ?? st?.obliqueDeg ?? 0) * Math.PI) / 180,
         style: this.styleHandle(ad.styleName),
-        text: encodeText(ad.defaultValue ?? ''),
+        text: encodeText(defVal),
       },
     };
   }
@@ -1697,7 +1725,7 @@ class R2000Builder {
     }
     for (const part of clip ? clipEntitiesToPolygon(parts, clip, this.doc) : parts) {
       if (part.type === 'text') {
-        this.pushText(out, this.styOf(part), part.position, height, evaluateFieldText(part.text, this.doc, part),
+        this.pushText(out, this.styOf(part), part.position, height, evaluateFieldText(part.text, this.doc, part, this.fieldContext()),
           part.rotation, part.align, part.styleName, part.widthFactor, part.obliqueDeg);
       } else if (part.type === 'hatch' && part.pattern === 'SOLID') {
         // Generated arrowheads and dots belong to the dimension. Only source
@@ -1818,7 +1846,7 @@ class R2000Builder {
           sty,
           e.position,
           effectiveTextHeight(doc, e, this.loweringPaperSpace),
-          evaluateFieldText(e.fieldExpr || e.text, doc, e),
+          evaluateFieldText(e.fieldExpr || e.text, doc, e, this.fieldContext()),
           e.rotation,
           e.align,
           e.styleName,
@@ -1827,7 +1855,7 @@ class R2000Builder {
         );
         return;
       case 'mtext': {
-        const resolved = evaluateFieldText(e.fieldExpr || e.text, doc, e);
+        const resolved = evaluateFieldText(e.fieldExpr || e.text, doc, e, this.fieldContext());
         const effH = effectiveTextHeight(doc, e, this.loweringPaperSpace);
         const effW = effectiveMTextWidth(doc, e, this.loweringPaperSpace);
         const annoScale = this.loweringPaperSpace ? 1 : getAnnotativeScaleFactor(doc, e);
@@ -1879,7 +1907,7 @@ class R2000Builder {
         const hline = (y: number) => out.push({ k: 'line', sty, p1: { x: x0, y }, p2: { x: x0 + totalW, y } });
         hline(cy);
         if (e.title) {
-          this.pushText(out, sty, { x: x0 + tableCellInset(e.textHeight, totalW), y: tableTextBaseline(cy, titleH, e.textHeight * TABLE_TITLE_SCALE) }, e.textHeight * TABLE_TITLE_SCALE, evaluateFieldText(e.title, doc, e), 0, 'left');
+          this.pushText(out, sty, { x: x0 + tableCellInset(e.textHeight, totalW), y: tableTextBaseline(cy, titleH, e.textHeight * TABLE_TITLE_SCALE) }, e.textHeight * TABLE_TITLE_SCALE, evaluateFieldText(e.title, doc, e, this.fieldContext()), 0, 'left');
           cy -= titleH;
           hline(cy);
         }
@@ -1889,7 +1917,7 @@ class R2000Builder {
           for (let c = 0; c < e.cols; c++) {
             const cw = e.colWidths[c] ?? 60;
             const val = e.cells[r]?.[c] ?? '';
-            if (val) this.pushText(out, sty, { x: cx + tableCellInset(e.textHeight, cw), y: tableTextBaseline(cy, rh, e.textHeight) }, e.textHeight, evaluateFieldText(val, doc, e), 0, 'left');
+            if (val) this.pushText(out, sty, { x: cx + tableCellInset(e.textHeight, cw), y: tableTextBaseline(cy, rh, e.textHeight) }, e.textHeight, evaluateFieldText(val, doc, e, this.fieldContext()), 0, 'left');
             cx += cw;
           }
           cy -= rh;
@@ -1922,7 +1950,7 @@ class R2000Builder {
       }
       case 'arctext':
         this.noteSimplified(e.type, depth);
-        for (const g of arctextGlyphs(e, evaluateFieldText(e.text, doc, e))) {
+        for (const g of arctextGlyphs(e, evaluateFieldText(e.text, doc, e, this.fieldContext()))) {
           this.pushText(out, sty, g.pos, e.height, g.char, g.rotation, 'center');
         }
         return;
@@ -2065,7 +2093,9 @@ class R2000Builder {
         ...(eed ? { eed } : {}),
       });
       if (plain) {
-        out.push(clip ? { ...insertPrim(target.header), clip } as Prim : insertPrim(target.header));
+        const needsSpaceBlock = !this.preserveSpaceFields && blockHasSpaceDependentField(e.blockName, doc);
+        const blockHeader = needsSpaceBlock ? this.spaceAnonBlockFor(e.blockName, block).header : target.header;
+        out.push(clip ? { ...insertPrim(blockHeader), clip } as Prim : insertPrim(blockHeader));
         return;
       }
       // Stretched / visibility-state copy: the resolved shape goes into an anonymous `*U` block (how
@@ -2139,6 +2169,7 @@ class R2000Builder {
     out.description = encodeText(xrefFileForFile(e));
     const usedLayers = new Set(this.layers.map((l) => l.name.toUpperCase()));
     const layerFor = new Map<string, string>();
+    const mappedKeys = new Set<string>();
     const renamed: Record<string, string> = {};
     const mapLayer = (raw: string | undefined): string => {
       const src = raw || '0';
@@ -2148,16 +2179,21 @@ class R2000Builder {
       if (known) return known;
       const wanted = `${name}${XREF_LAYER_SEPARATOR}${sanitizeSymbolName(src, 'LAYER')}`;
       const layerName = uniqueName(wanted, usedLayers);
-      // The drawing already has a layer of that name (an XREF bound earlier): the source name is kept in the data.
-      if (layerName !== wanted || XREF_UNSAFE_NAME.test(src)) renamed[layerName] = src;
+      // Keep the source name whenever the file layer name differs from `BLOCK$0$SOURCE` (collision, unsafe chars, etc.).
+      if (layerName !== wanted || XREF_UNSAFE_NAME.test(src) || src !== src.trim() || src.length > 250) renamed[layerName] = src;
       const layer: Layer = xrefHelperLayer(this.doc.layers, src, layerName, overrides, e.layers);
       const h = this.alloc();
       this.layers.push({ handle: h, name: layerName, layer });
       this.layerByKey.set(layerName.toLowerCase(), h);
       layerFor.set(src, layerName);
+      mappedKeys.add(tableNameKey(src));
       return layerName;
     };
     const children = e.entities.map((ch) => ({ ...ch, layer: mapLayer(ch.layer) }) as CadEntity);
+    // Also emit helper layers for own layers with 0 objects (empty Xref layers), without duplicating case variants.
+    for (const l of e.layers ?? []) {
+      if (!isHostSharedLayer(l.name) && !mappedKeys.has(tableNameKey(l.name))) mapLayer(l.name);
+    }
     for (const ch of children) this.lowerSafe(out.prims, ch, 1, name);
     this.xrefBlocks.push(out);
     const made = { out, children, renamed };
@@ -2197,11 +2233,36 @@ class R2000Builder {
           wf: t.widthFactor && t.widthFactor > 0 ? t.widthFactor : st?.widthFactor && st.widthFactor > 0 ? st.widthFactor : 1,
           obl: (((t.obliqueDeg ?? st?.obliqueDeg ?? 0) || 0) * Math.PI) / 180,
           style: this.styleHandle(t.styleName),
-          text: encodeText(String(raw ?? '').replace(/\r?\n/g, ' ')),
+          text: encodeText(evaluateFieldText(String(raw ?? '').replace(/\r?\n/g, ' '), this.doc, t, this.fieldContext())),
         },
       });
     }
     return attribs;
+  }
+
+  /**
+   * Per-space anonymous `*U` block for a shared block that contains a space-dependent field
+   * (such as `%<\AcVar Layout>%`), so each layout and Model Space shows its own evaluated text
+   * without mutating the shared block definition.
+   */
+  private spaceAnonBlockFor(blockName: string, block: BlockDefinition): BlockOut {
+    const key = `${blockName}\u0000${this.fieldSpaceKey()}`;
+    const cached = this.spaceAnonByKey.get(key);
+    if (cached) return cached;
+
+    const bp = block.basePoint ?? { x: 0, y: 0 };
+    let name = '';
+    do name = `*U${this.nextAnonIndex++}`;
+    while (this.usedBlockNames.has(name.toUpperCase()));
+    this.usedBlockNames.add(name.toUpperCase());
+    const out = this.newBlockOut(name, 0, { x: bp.x, y: bp.y });
+    out.anonymous = true;
+    out.hasAttDefs = (block.attDefs?.length ?? 0) > 0;
+    this.spaceAnonByKey.set(key, out);
+    for (const ch of block.entities) this.lowerSource(out.prims, ch, blockName);
+    for (const ad of block.attDefs ?? []) out.prims.push(this.attDefPrim(ad, bp));
+    this.anonBlocks.push(out);
+    return out;
   }
 
   /**
@@ -2213,7 +2274,10 @@ class R2000Builder {
     const dv = e.dynamicValues ?? {};
     const stretchX = dv.stretchX ?? 0;
     const stretchY = dv.stretchY ?? 0;
-    const key = `${e.blockName}\u0000${stretchX}\u0000${stretchY}\u0000${dv.visibilityState ?? ''}`;
+    const spaceSuffix = !this.preserveSpaceFields && blockHasSpaceDependentField(e.blockName, this.doc)
+      ? `\u0000${this.fieldSpaceKey()}`
+      : '';
+    const key = `${e.blockName}\u0000${stretchX}\u0000${stretchY}\u0000${dv.visibilityState ?? ''}${spaceSuffix}`;
     const cached = this.anonByKey.get(key);
     if (cached) return cached;
 
