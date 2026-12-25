@@ -57,3 +57,27 @@ describe('number fields in a millimetre drawing', () => {
     expect(parseNumberDraft('12,5')).toBe(12.5);
   });
 });
+
+// vinkel-broek-og-valg-01: a degree field (Rotation °, Fill Angle, Hatch angle …) never reads 45-1/2 as 45.5. As in
+// beta.38 and in millimetre fields the text is not a number there, so the field keeps its value.
+describe('angle fields', () => {
+  it.each(['in', 'ft', 'mm'] as const)('give no number for 45-1/2, 45 1/2 or 1/2 in %s drawings', (units) => {
+    setActiveInputUnits(units);
+    for (const d of ['45-1/2', '45 1/2', '1/2']) {
+      expect(parseNumberDraft(d, true)).toBeNull();
+      expect(commitNumberDraft(d, true)).toBeNull();
+    }
+    expect(isPartialNumberDraft('45-', true)).toBe(false);
+    // The text stays visible and the field is marked as not a number (NumberInput keeps numberish text).
+    expect(isNumberishDraft('45-1/2')).toBe(true);
+  });
+
+  it('take plain degrees and decimal commas as before', () => {
+    setActiveInputUnits('in');
+    expect(parseNumberDraft('44.5', true)).toBe(44.5);
+    expect(parseNumberDraft('44,5', true)).toBe(44.5);
+    expect(parseNumberDraft('-90', true)).toBe(-90);
+    // A length field in the same inch drawing still reads the fraction.
+    expect(parseNumberDraft('45-1/2')).toBe(45.5);
+  });
+});

@@ -9505,6 +9505,8 @@
   "{raw} was read as {whole} and {frac} = {value}.": "{raw} ble lest som {whole} og {frac} = {value}.",
   "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.": "{raw} ble regnet som {whole} minus {frac} = {value}. Skriv {whole}+{frac} for {whole} og {frac}.",
   "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Ugyldig inntasting \"{input}\" etter \"{whole}\": et mellomrom avslutter inntastingen som Enter. Skriv {suggestion} uten mellomrom.",
+  "Invalid input {input}: there is no angle lock with <. Type the length and the angle together, for example @10<{angle}.": "Ugyldig inndata {input}: det finnes ingen vinkellås med <. Skriv lengden og vinkelen sammen, for eksempel @10<{angle}.",
+  "{value} was not used as a length toward the cursor, because there is no angle lock with <{angle}. Type @{value}<{angle}.": "{value} ble ikke brukt som lengde mot markøren, fordi det ikke finnes noen vinkellås med <{angle}. Skriv @{value}<{angle}.",
   "cmd.history::This object is on the locked layer \"{layer}\". Unlock the layer in the Layers panel to edit it.": "Objektet ligger på det låste laget \"{layer}\". Lås opp laget i Lag-panelet for å redigere det.",
   "1 construction line (XLINE/RAY) is drawn trimmed to the SVG frame.": "1 konstruksjonslinje (XLINE/RAY) er tegnet beskåret til SVG-rammen.",
   "{v0} construction lines (XLINE/RAY) are drawn trimmed to the SVG frame.": "{v0} konstruksjonslinjer (XLINE/RAY) er tegnet beskåret til SVG-rammen.",
