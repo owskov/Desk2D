@@ -662,6 +662,7 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         isFiniteNum(e.opacity) &&
         e.opacity >= 0 &&
         e.opacity <= 1 &&
+        (e.underlay === undefined || typeof e.underlay === 'boolean') &&
         isValidImageDataUrl(e.dataUrl) &&
         // billede-i-dxf-01: the linked picture file and its pixel size, when read from a DXF or DWG.
         (e.file === undefined || typeof e.file === 'string') &&
@@ -889,6 +890,7 @@ function isValidDrawingSettings(s: unknown): boolean {
     if (s[k] !== undefined && (!isFiniteNum(s[k]) || (s[k] as number) < 0 || (s[k] as number) > 1e9)) return false;
   }
   if (s.hatchPattern !== undefined && (typeof s.hatchPattern !== 'string' || isForbiddenKey(s.hatchPattern))) return false;
+  if (s.dimLayer !== undefined && (typeof s.dimLayer !== 'string' || s.dimLayer.length > 255)) return false;
   if (s.hatchScale !== undefined && (!isFiniteNum(s.hatchScale) || s.hatchScale <= 0 || s.hatchScale > 1e6)) return false;
   if (s.hatchAngle !== undefined && !isFiniteNum(s.hatchAngle)) return false;
   if (s.textHeight !== undefined && (!isFiniteNum(s.textHeight) || s.textHeight <= 0 || s.textHeight > 1e9)) return false;
