@@ -11,6 +11,7 @@ import { classifyOpenFile, withOpenProblem } from './libs/core/openFileType';
 import { decodeDrawingText, looksLikeBinaryDwg, looksLikeDxf, utf16ToUtf8 } from './libs/core/drawingSniff';
 import { readDxfFile, type DesktopDxf } from '@core/dxfFileRead';
 import { DXF_CONFIRM_BYTES } from '@core/dxfPreflight';
+import { mapSpaceEntities } from '@core/spaceEntities';
 import { isEarlierBuiltinWord, isOwnCommandWord, unavailableCommandLines } from '@core/commandWords';
 import { useDxfOpenDialog } from './components/DxfOpenDialog';
 import { svgImportHasLosses, svgImportSummary, useSvgImportDialog } from './components/SvgImportDialog';
@@ -152,6 +153,9 @@ import {
   Layer,
   LAYER_HANDLE_PREFIX,
   layerMerge,
+  layerMakeCurrent,
+  FREEZE_CURRENT_REFUSED,
+  hiddenCurrentLayerNote,
   layersStructurallyEqual,
   LayoutConfig,
   LEGACY_AUTOSAVE_KEY,
@@ -287,6 +291,7 @@ import {
   type AcademyPointer,
   type AcademyView,
   type HelpVideoOpenResult,
+  attributeDefaultValues,
 } from '@core/index';
 import { previewGateButtonLabel, previewGateLogLine, previewGateSummary } from '@core/previewGate';
 import { prepareImportedScene } from './libs/core/entityOps';
@@ -422,6 +427,7 @@ import {
   inspectNestExport,
   hasNestedParts,
   nestAppliedNotice,
+  nestAppliedSummary,
   nestExportQuestionText,
   nestExportSheetsLabel,
   nestExportWarning,
@@ -442,7 +448,8 @@ import {
   DIRECT_GEOM_CONSTRAINT_NAMES,
   refreshGradientState,
 } from './engine/v3Commands';
-import { annotationLayerFor, cancelPlaceEntities, createVerbFirstPickState, PLACE_ENTITIES_CMD } from './engine/annotatePlacement';
+import { annotationLayerFor, cancelPlaceEntities, createVerbFirstPickState, PLACE_ENTITIES_CMD, tableLayerFor } from './engine/annotatePlacement';
+import { gapMarksStale, withoutGapMarks } from './engine/hatchGapMarks';
 import { clearDialogDraft } from './components/dialogDrafts';
 import { createXrefPlaceState, type WBlockRequest } from './engine/blockXrefCommands';
 import { createPlaceEntitiesState, sheetCommandCancelResult, SHEET_PAPER_SPACE_SAFE_COMMANDS } from './engine/sheetCommands';
@@ -481,6 +488,7 @@ import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceL
 import { batchNotice, browserDownloadNote, copyWarning, dxfExportNotes, dwgLossQuestion, dwgLossQuestionFiles, foreignDwgNote, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveAllError, saveDetail } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
 import { installMouseFocusMarker, isMouseFocusedPanelControl, isPanelButton } from './libs/ui/mouseFocus';
+import { historyLine } from '@core/historyMessage';
 import { commandHistoryLine, drawingCounts, languageSwitchedLine, purgeFoundText } from '@core/commandDisplay';
 import { openReplacementsLine, pastedReplacementsLine, type OpenReplacements } from '@core/openReplacements';
 import { dwgLossQuestionWithLinks } from './libs/export/saveNotice';
@@ -2822,6 +2830,8 @@ export const App: React.FC = () => {
   const commitSeqRef = useRef(0);
   // Edit warnings that are also shown on screen (wires removed with their symbol), in the current UI language.
   const screenWarningsRef = useRef(new Set<string>());
+  // Tab + layer pairs already told that new objects land on a hidden current layer (hiddenCurrentLayerNote).
+  const hiddenLayerWarnedRef = useRef(new Set<string>());
   const editLangRef = useRef(uiLang);
   editLangRef.current = uiLang;
   const [editNotice, setEditNotice] = useState<string | null>(null);
@@ -3146,6 +3156,13 @@ export const App: React.FC = () => {
               }
             }
             nextDoc = syncDocumentTableFormulas(nextDoc);
+          }
+          // Drawing on a current layer that is off or frozen: say so on screen once per layer (gns-lag-blokke-01).
+          const hiddenNote = hiddenCurrentLayerNote(tab.doc, nextDoc, tab.tabId, hiddenLayerWarnedRef.current);
+          if (hiddenNote) {
+            const text = commandHistoryLine(hiddenNote, editLangRef.current);
+            screenWarningsRef.current.add(text);
+            warningSet.add(text);
           }
           // Manual edits inherit cumulative AI commit IDs but clear single-step AI meta so unrelated Undo never reverts UNITS!
           nextDoc = {
@@ -6844,6 +6861,15 @@ export const App: React.FC = () => {
     setUxOverlay((prev) => (prev?.flash ? { ...prev, flash: null } : prev));
   }, [commandOutcome?.cmd, activeCommand?.name]);
 
+  // The open-gap marks of a failed HATCH / GRADIENT click, and their warning, go with that command in that drawing:
+  // Esc (or any other end of the command) and showing another drawing remove them (gns-maal-tekst-02 b).
+  const gapFor = uxOverlay?.gapFor;
+  useEffect(() => {
+    if (!gapFor || !gapMarksStale(gapFor, activeCommand?.name, currentTab.tabId)) return;
+    setUxOverlay(withoutGapMarks);
+    setCommandOutcome((prev) => (prev && prev.zero && prev.cmd === gapFor.command ? null : prev));
+  }, [gapFor, activeCommand?.name, currentTab.tabId]);
+
   // Clear stale outcome banners & transient flashes when switching tabs
   useEffect(() => {
     setCommandOutcome((prev) => (prev && prev.tabId && prev.tabId !== currentTab.tabId ? null : prev));
@@ -6996,6 +7022,7 @@ export const App: React.FC = () => {
                 ? `${trBi("Gap", "Gab", uiLang)} ~${Number(hatchOffer.measuredGap.toFixed(2))} ${unit}`
                 : trBi("Gap", "Gab", uiLang);
             setUxOverlay({
+              gapFor: { command: hatchOffer.command, tabId: currentTab.tabId },
               markers: res.outcome.gapPoints.slice(0, 12).map((p, idx) => ({
                 point: p,
                 kind: 'gap' as const,
@@ -7003,6 +7030,9 @@ export const App: React.FC = () => {
               })),
               activeIndex: 0,
             });
+          } else if (res.outcome.cmd === 'HATCH' || res.outcome.cmd === 'GRADIENT') {
+            // A later click of the same command (filled, or another message): the old gap marks are stale.
+            setUxOverlay(withoutGapMarks);
           }
           const hatchExtraAction =
             hatchOffer && hatchOffer.canAutoBridge && hatchOffer.suggestedTol != null
@@ -10641,6 +10671,7 @@ export const App: React.FC = () => {
             : currentTab.redoStack.length,
           camera: { ...doc.camera },
           lastLogs: logs.slice(-10),
+          uxMarkers: (uxOverlay?.markers ?? []).map((m) => ({ kind: m.kind, ...(m.label ? { label: m.label } : {}) })),
         };
       },
       getEntityGeometry: (id: string) => doc.entities.find((e) => e.id === id) ?? null,
@@ -11053,7 +11084,7 @@ export const App: React.FC = () => {
         onOpenDialog={(dlg, tab) => openDialog(dlg, tab)}
         onUpdateSettings={updateSettings}
         onSetCurrentLayer={(layerName) => {
-          commitDocChange((d) => ({ ...d, currentLayer: layerName }), false);
+          commitDocChange((d) => layerMakeCurrent(d, layerName), false);
           appendLogs([`Current layer set to "${layerName}".`]);
         }}
         onToggleTheme={() => saveDefaults({...defaults, theme: theme === 'dark' ? 'light' : 'dark'})}
@@ -11215,9 +11246,7 @@ export const App: React.FC = () => {
             selectedIds={selectedIds}
             blockEditorFields={currentTab.beditSession?.fields}
             uiLang={uiLang}
-            onUpdateEntities={(updater) =>
-              commitDocChange((d) => ({ ...d, entities: d.entities.map(updater) }), true)
-            }
+            onUpdateEntities={(updater) => commitDocChange((d) => mapSpaceEntities(d, updater), true)}
             onUpdateDoc={(patch) => commitDocChange(patch, true)}
             onAddBlockField={() => openModal('attributes', 'define')}
             onUpdateCustomProperties={(nextProps) =>
@@ -11569,7 +11598,7 @@ export const App: React.FC = () => {
               );
               appendLogs([`LAYERSTATE: Deleted snapshot "${target?.name ?? id}".`]);
             }}
-            onSetCurrentLayer={(name) => commitDocChange((d) => ({ ...d, currentLayer: name }), false)}
+            onSetCurrentLayer={(name) => commitDocChange((d) => layerMakeCurrent(d, name), false)}
             onAddLayer={(layer: Layer) => {
               if (doc.activeTraceId) {
                 appendLogs(['TRACE mode active: exit Trace before adding layers to the base drawing.']);
@@ -11588,6 +11617,13 @@ export const App: React.FC = () => {
               appendLogs([`Created layer "${layer.name}".`]);
             }}
             onUpdateLayer={(name, patch) => {
+              // The current layer is never frozen: new objects on it would be invisible (gns-lag-blokke-01).
+              if (patch.frozen === true && name.toLowerCase() === doc.currentLayer.toLowerCase()) {
+                const refused = historyLine(FREEZE_CURRENT_REFUSED, { cmd: 'LAYER', layer: doc.currentLayer });
+                appendLogs([refused]);
+                setFileNotice(commandHistoryLine(refused, uiLang));
+                return;
+              }
               const isViewOnly = Object.keys(patch).every((k) => k === 'visible' || k === 'frozen');
               if (doc.activeTraceId && !isViewOnly) {
                 appendLogs(['TRACE mode active: exit Trace before modifying base layer properties (lock/color/linetype).']);
@@ -11859,7 +11895,7 @@ export const App: React.FC = () => {
             }}
             onRunHostAction={handleRunHostAction}
             onRunCommand={runCommandByName}
-            onSetCurrentLayer={(name) => commitDocChange((d) => ({ ...d, currentLayer: name }), false)}
+            onSetCurrentLayer={(name) => commitDocChange((d) => layerMakeCurrent(d, name), false)}
             onRevealEntities={handleRevealEntities}
             onOpenHelp={(articleId) => openModal('help', articleId)}
             onClose={closeScriptConsole}
@@ -12491,10 +12527,7 @@ export const App: React.FC = () => {
             return;
           }
           const blockDef = doc.blocks[name];
-          const attributes =
-            blockDef?.attDefs && blockDef.attDefs.length > 0
-              ? Object.fromEntries(blockDef.attDefs.map((a) => [a.tag, a.defaultValue]))
-              : undefined;
+          const attributes = attributeDefaultValues(blockDef?.attDefs);
           const ins: CadEntity = {
             ...makeBaseProps(doc),
             type: 'insert',
@@ -12825,7 +12858,7 @@ export const App: React.FC = () => {
         onCreateTable={(tableProps: Omit<TableEntity, 'id' | 'type' | 'layer' | 'color' | 'linetype' | 'lineweight' | 'ltscale'>) => {
           const ent: TableEntity = {
             ...makeBaseProps(doc),
-            layer: annotationLayerFor(doc, 'text'),
+            layer: tableLayerFor(doc),
             type: 'table',
             ...tableProps,
           };
@@ -12941,8 +12974,11 @@ export const App: React.FC = () => {
                   if (zoomExtents) handleZoomExtents();
                   // The originals stay where they are: offer the cutting file of the sheets in one click.
                   const nestInfo = nestedDoc ? inspectNestExport(nestedDoc) : undefined;
+                  // How many sheets, the parts on each, and what is not on them (nesting-alle-plader-01).
+                  const sheetsSummary = nestInfo ? nestAppliedSummary(nestInfo, uiLang) : '';
+                  if (sheetsSummary) appendLogs([sheetsSummary]);
                   if (nestInfo?.ask) {
-                    const notice = nestAppliedNotice(uiLang, nestInfo.doubled);
+                    const notice = [nestAppliedNotice(uiLang, nestInfo.doubled), sheetsSummary].filter(Boolean).join(' ');
                     nestSheetsNotice.current = { notice, tabId: nestTabId };
                     setFileNotice(notice);
                   }
@@ -12952,7 +12988,7 @@ export const App: React.FC = () => {
             });
           }}
           onDownloadText={(fileName, content, mime = 'text/plain') => {
-            void downloadBlobWithUsage(new Blob([content], { type: mime }), fileName, fileName, 'nesting');
+            void downloadBlobWithUsage(new Blob([content as BlobPart], { type: mime }), fileName, fileName, 'nesting');
             appendLogs([`Exported "${fileName}".`]);
           }}
           onRepairDoc={(updater, logMsg) => {

@@ -20,8 +20,10 @@ import {
   entityBBox,
   entityToPrimitives,
   getEntityMetrics,
+  insertAttributeSlots,
   isEntityVisible,
   overkillDocument,
+  type InsertEntity,
 } from '@core/index';
 
 function round4(n: number): number {
@@ -30,6 +32,20 @@ function round4(n: number): number {
 
 function compactPoint(p: Point2D): Point2D {
   return { x: round4(p.x), y: round4(p.y) };
+}
+
+/**
+ * A copy's fields in drawing order, by field name (never the internal key). `n` numbers the 2nd, 3rd … field with the
+ * same name, and `drawn: false` marks a value the copy keeps but the drawing does not show.
+ */
+function compactAttributes(insert: InsertEntity, doc: CadDocument) {
+  const blk = Object.prototype.hasOwnProperty.call(doc.blocks, insert.blockName) ? doc.blocks[insert.blockName] : undefined;
+  const seen = new Map<string, number>();
+  return insertAttributeSlots(insert, blk).map((s) => {
+    const n = (seen.get(s.tag) ?? 0) + 1;
+    seen.set(s.tag, n);
+    return { name: s.tag, ...(n > 1 ? { n } : {}), value: s.value, ...(s.shown ? {} : { drawn: false }) };
+  });
 }
 
 function compactBBox(bb: BBox): BBox | null {
@@ -196,16 +212,18 @@ export function summarizeEntityCompact(entity: CadEntity, doc: CadDocument): Com
         textHeight: round4(entity.textHeight),
       };
       break;
-    case 'insert':
+    case 'insert': {
+      const attributes = compactAttributes(entity, doc);
       geometry = {
         blockName: entity.blockName,
         position: compactPoint(entity.position),
         scaleX: round4(entity.scaleX),
         scaleY: round4(entity.scaleY),
         rotationDeg: round4(entity.rotation * RAD2DEG),
-        ...(entity.attributes && Object.keys(entity.attributes).length > 0 ? { attributes: entity.attributes } : {}),
+        ...(attributes.length > 0 ? { attributes } : {}),
       };
       break;
+    }
     case 'donut':
       geometry = {
         center: compactPoint(entity.center),

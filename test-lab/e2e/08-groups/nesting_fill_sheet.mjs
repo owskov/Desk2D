@@ -170,7 +170,12 @@ export default {
         const dxf = await readFile(await download.path(), 'utf8');
         const counts = countDxfPolylines(dxf);
         assert(counts.parts === placed, `sheet DXF holds ${counts.parts} parts, the studio shows ${placed}`);
-        return `${download.suggestedFilename()}: ${counts.parts} part outlines = ${placed} shown`;
+        // One sheet: no sheet choice beside the button, and the message counts the parts in the file (nesting-alle-plader-01).
+        assert((await page.getByTestId('nest-export-scope').count()) === 0, 'one sheet needs no choice of sheets');
+        const msg = await page.getByTestId('nest-status').innerText();
+        assert(msg.startsWith('Exported 1 sheet as DXF file') && msg.includes(`Parts in the file: ${placed}.`) && msg.includes('Nothing else was left out.'),
+          `the message counts the ${placed} parts of the one sheet: "${msg}"`);
+        return `${download.suggestedFilename()}: ${counts.parts} part outlines = ${placed} shown — "${msg}"`;
       });
 
       // 3. Apply: every part lands in the drawing inside the frame and clear of the others; one Ctrl+Z removes the nest.
