@@ -115,7 +115,9 @@ export default {
         const counts = [];
         for (let i = 0; i < 2; i++) {
           const row = rows(page).nth(i);
-          assert((await row.getByTestId('recovery-row-name').innerText()).trim().length > 0, 'A line has no drawing name');
+          const rowName = (await row.getByTestId('recovery-row-name').innerText()).trim();
+          assert(rowName.length > 0, 'A line has no drawing name');
+          assert(/\.(f2d|dxf|dwg)$/i.test(rowName), `Names in the list use one style with the file type, like the tabs: "${rowName}"`);
           assert(/\d/.test(await row.getByTestId('recovery-row-time').innerText()), 'A line has no time');
           counts.push(await rowCount(row));
         }

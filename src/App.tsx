@@ -1836,8 +1836,13 @@ export const App: React.FC = () => {
     void recoveryRowsRev;
     return recoveryRows(bootRecoveryQueue, recoveryCacheRef.current)
       .filter((r) => !dismissedRowKeysRef.current.has(r.key) && !dismissedRecoveryIdsRef.current.has(r.slot.id))
-      .map((r) => (damagedSlotIds.has(r.slot.id) ? { ...r, damaged: true } : r));
-  }, [bootRecoveryQueue, damagedSlotIds, recoveryRowsRev]);
+      // One name style, like the tabs: a drawing without a file gets the default extension (User Test R2).
+      .map((r) => ({
+        ...r,
+        name: /\.(dwg|dxf|f2d|dwt|json)$/i.test(r.name) ? r.name : formatDrawingFileName(r.name, defaultDrawingFormat),
+        ...(damagedSlotIds.has(r.slot.id) ? { damaged: true } : {}),
+      }));
+  }, [bootRecoveryQueue, damagedSlotIds, recoveryRowsRev, defaultDrawingFormat]);
   const hasAutosave = recoveryRowsList.length > 0;
   const hasAutosaveRef = useRef(hasAutosave);
   hasAutosaveRef.current = hasAutosave;
