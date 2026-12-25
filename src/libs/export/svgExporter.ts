@@ -35,10 +35,14 @@ import {
   computeDimensionTextPos,
   computeDimensionTicks,
   computeMLineOutlineSegments,
+  effectiveTextHeight,
+  gdtSymbolPrimitives,
   getToleranceDisplayRows,
   hasRichMTextCodes,
   isEntityVisible,
+  layoutToleranceCell,
   parseRichMText,
+  parseToleranceCellTokens,
   plotPointMarkSizeMm,
   pointMarkerReach,
   pointMarkerShape,
@@ -65,6 +69,21 @@ import {
   ARC_SYMBOL_STROKE_EM,
   splitArcSymbolRuns,
 } from '@core/index';
+import {
+  ARIAL_CAP_EM,
+  CJK_SVG_FACE_EM,
+  CJK_TEXT_RE,
+  leaderTextOrigin,
+  MTEXT_STACK_BOTTOM,
+  MTEXT_STACK_CAP,
+  MTEXT_STACK_TOP,
+  mtextLinePitch,
+  splitCjkRuns,
+  TABLE_TITLE_ROW,
+  TABLE_TITLE_SCALE,
+  tableTextBaseline,
+  TEXT_LINE_PITCH,
+} from '@core/textMetrics';
 import { helveticaAdvanceEm } from './pdfUnicodeAndImages';
 import { clipConstructionLine, constructionLineOrigins, svgDrawingBBox } from './svgConstructionLines';
 import { withoutPdfUnderlays } from '@core/pdfUnderlayExchange';
@@ -176,7 +195,53 @@ type RenderOptions = Required<Pick<SvgExportOptions, 'theme' | 'monochrome' | 'p
 
 // SVG keeps live text. Reserve space per horizontal DIMARC row for fallback
 // glyphs, descenders and round line caps, including rows above the text point.
-const DIM_FONT = 'Inter, Arial, sans-serif';
+// Fonts are listed so the first one an SVG viewer has is a known font: font-size is the text height divided
+// by that font's capital height, so capitals are the text height. Arial is on Windows and macOS.
+const SVG_SANS = 'Arial, Helvetica, sans-serif';
+const SVG_SERIF = 'Georgia, Times New Roman, serif';
+const SVG_MONO = 'Consolas, monospace';
+const SVG_CJK = 'Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif';
+const GEORGIA_CAP_EM = 0.6924;
+const CONSOLAS_CAP_EM = 0.6387;
+const DIM_FONT = SVG_SANS;
+
+/**
+ * `textLength` that squeezes a table text into its cell when it would be wider (as the screen and the PDF do),
+ * so it never runs over the cell's border; empty when it fits.
+ */
+function svgFitLength(text: string, fontSize: number, room: number, bold: boolean): string {
+  if (!(room > 0) || CJK_TEXT_RE.test(text)) return '';
+  const width = helveticaAdvanceEm(text, bold) * fontSize;
+  return width > room ? ` textLength="${fmt(room)}" lengthAdjust="spacingAndGlyphs"` : '';
+}
+
+/** Font list and capital height (em) of a Desk2D font family in SVG. */
+function svgFontOf(fam: string | undefined): { family: string; capEm: number } {
+  if (fam === 'mono') return { family: SVG_MONO, capEm: CONSOLAS_CAP_EM };
+  if (fam === 'serif') return { family: SVG_SERIF, capEm: GEORGIA_CAP_EM };
+  return { family: SVG_SANS, capEm: ARIAL_CAP_EM };
+}
+
+/** Capital height (em) matching the SVG font families Desk2D writes (and Arial for foreign SVGs). */
+export function svgCapEm(fontFamily: string | undefined): number {
+  const first = (fontFamily ?? '').split(',')[0]?.trim().replace(/^['"]|['"]$/g, '').toLowerCase() ?? '';
+  if (first === 'consolas' || first === 'monospace' || first === 'mono' || first === 'courier new' || first === 'courier') {
+    return CONSOLAS_CAP_EM;
+  }
+  if (first === 'georgia' || first === 'serif' || first === 'times new roman' || first === 'times') {
+    return GEORGIA_CAP_EM;
+  }
+  return ARIAL_CAP_EM;
+}
+
+/** Text content of a <text> or <tspan>: Chinese, Japanese and Korean runs become tspans sized by their character height. */
+function svgTextBody(text: string, capHeight: number): string {
+  if (!CJK_TEXT_RE.test(text)) return escXml(text);
+  const cjkSize = fmt(capHeight / CJK_SVG_FACE_EM);
+  return splitCjkRuns(text)
+    .map((r) => (r.cjk ? `<tspan font-family="${SVG_CJK}" font-size="${cjkSize}">${escXml(r.text)}</tspan>` : `<tspan>${escXml(r.text)}</tspan>`))
+    .join('');
+}
 
 // One centred dimension label row in drawing units (baseline at x, y). A row with ⌒
 // draws the symbol as a stroke, like the PDF stroke font, so viewers without the
@@ -231,7 +296,8 @@ function arcLabelBoxes(rows: string[], pos: Point2D, step: number, em: number, l
     const half = advance * em / 2 + pad;
     const y = pos.y + (rows.length - 1 - i) * step;
     const minX = pos.x - half, maxX = pos.x + half;
-    const minY = y - em * 0.3 - pad, maxY = y + em + pad;
+    // A row under another reaches up to that row's box, so no sliver of the arc shows between the rows.
+    const minY = y - em * 0.22 - pad, maxY = i > 0 ? y + step - em * 0.22 - pad : y + em * 0.8 + pad;
     if (opts.autoFrame) opts.autoFrame = bboxUnion(opts.autoFrame, { minX, minY, maxX, maxY });
     boxes.push([{ x: minX, y: minY }, { x: maxX, y: minY }, { x: maxX, y: maxY }, { x: minX, y: maxY }]);
   });
@@ -420,13 +486,10 @@ function renderEntitySvg(
       const tStyle = entity.styleName
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
+      const effH = effectiveTextHeight(doc, entity);
       const effFam = entity.fontFamily ?? tStyle?.fontFamily ?? 'sans';
-      const svgFont =
-        effFam === 'mono'
-          ? 'Consolas, monospace'
-          : effFam === 'serif'
-            ? 'Georgia, Times New Roman, serif'
-            : 'Inter, Arial, sans-serif';
+      const { family: svgFont, capEm } = svgFontOf(effFam);
+      const fontSize = effH / capEm;
       const weightAttr = (entity.bold ?? tStyle?.bold) ? ' font-weight="700"' : '';
       const italicAttr = (entity.italic ?? tStyle?.italic) ? ' font-style="italic"' : '';
       const rotDeg = -(entity.rotation * RAD2DEG);
@@ -441,7 +504,7 @@ function renderEntitySvg(
         const strokes = layoutStrokeTextSegments(
           resolvedText,
           entity.position,
-          entity.height,
+          effH,
           entity.rotation,
           tStyle.strokeFont,
           wf,
@@ -461,7 +524,7 @@ function renderEntitySvg(
         if (hasRot) tfParts.push(`rotate(${fmt(rotDeg)})`);
         if (hasObl) tfParts.push(`skewX(${fmt(-oblDeg)})`);
         if (hasWf) tfParts.push(`scale(${fmt(wf)} 1)`);
-        out.push(svgTextWithArcSymbol(resolvedText, 0, 0, entity.height * 1.15, color, entity.align,
+        out.push(svgTextWithArcSymbol(resolvedText, 0, 0, fontSize, color, entity.align,
           `font-family="${svgFont}"${weightAttr}${italicAttr}`, tfParts.join(' ')));
         break;
       }
@@ -471,12 +534,12 @@ function renderEntitySvg(
         if (hasObl) tfParts.push(`skewX(${fmt(-oblDeg)})`);
         if (hasWf) tfParts.push(`scale(${fmt(wf)} 1)`);
         out.push(
-          `<text x="0" y="0" fill="${color}" font-family="${svgFont}"${weightAttr}${italicAttr} font-size="${fmt(entity.height * 1.15)}" text-anchor="${anchor}" transform="${tfParts.join(' ')}">${escXml(resolvedText)}</text>`,
+          `<text x="0" y="0" fill="${color}" font-family="${svgFont}"${weightAttr}${italicAttr} font-size="${fmt(fontSize)}" text-anchor="${anchor}" transform="${tfParts.join(' ')}">${svgTextBody(resolvedText, effH)}</text>`,
         );
       } else {
         const tf = hasRot ? ` transform="rotate(${fmt(rotDeg)} ${fmt(entity.position.x)} ${Y(entity.position.y)})"` : '';
         out.push(
-          `<text x="${fmt(entity.position.x)}" y="${Y(entity.position.y)}" fill="${color}" font-family="${svgFont}"${weightAttr}${italicAttr} font-size="${fmt(entity.height * 1.15)}" text-anchor="${anchor}"${tf}>${escXml(resolvedText)}</text>`,
+          `<text x="${fmt(entity.position.x)}" y="${Y(entity.position.y)}" fill="${color}" font-family="${svgFont}"${weightAttr}${italicAttr} font-size="${fmt(fontSize)}" text-anchor="${anchor}"${tf}>${svgTextBody(resolvedText, effH)}</text>`,
         );
       }
       break;
@@ -488,12 +551,10 @@ function renderEntitySvg(
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
       const effFam = entity.fontFamily ?? mStyle?.fontFamily ?? 'sans';
-      const svgFont =
-        effFam === 'mono'
-          ? 'Consolas, monospace'
-          : effFam === 'serif'
-            ? 'Georgia, Times New Roman, serif'
-            : 'Inter, Arial, sans-serif';
+      const { family: svgFont, capEm } = svgFontOf(effFam);
+      const h = effectiveTextHeight(doc, entity);
+      const fontSize = h / capEm;
+      const lh = mtextLinePitch(h, entity.lineSpacing);
       const weightAttr = (entity.bold ?? mStyle?.bold) ? ' font-weight="700"' : '';
       const italicAttr = (entity.italic ?? mStyle?.italic) ? ' font-style="italic"' : '';
       if (hasRichMTextCodes(resolvedText)) {
@@ -502,14 +563,16 @@ function renderEntitySvg(
           italic: Boolean(entity.italic ?? mStyle?.italic),
           height: entity.height,
         });
-        const lh = entity.height * (entity.lineSpacing || 1.35);
         const rotDeg = -(entity.rotation * RAD2DEG);
         const gTf = `transform="translate(${fmt(entity.position.x)} ${Y(entity.position.y)})${Math.abs(rotDeg) > 1e-3 ? ` rotate(${fmt(rotDeg)})` : ''}"`;
         const parts: string[] = [];
         for (let idx = 0; idx < richLines.length; idx++) {
           const line = richLines[idx];
-          const yBase = entity.height + idx * lh;
-          const xIndent = (line.indentEm ?? 0) * entity.height;
+          // Capitals hang from the top: the first baseline is one text height below it.
+          const yBase = h + idx * lh;
+          const xIndent = ((line.indentEm ?? 0) + (line.isBullet ? 0.25 : 0)) * fontSize;
+          // dy carried to the next span so it is back on the line's baseline after a stacked fraction.
+          let backDy = 0;
           const tspanStr = line.spans
             .map((sp) => {
               const fw = sp.bold ? ' font-weight="700"' : '';
@@ -528,58 +591,51 @@ function renderEntitySvg(
               }
               const fl = resolvedSpanColor ? ` fill="${resolvedSpanColor}"` : '';
               const ff = sp.fontFamily ? ` font-family="${escXml(sp.fontFamily)}, ${svgFont}"` : '';
-              const fs = Math.abs(sp.heightScale - 1) > 1e-3 ? ` font-size="${fmt(entity.height * 1.15 * sp.heightScale)}"` : '';
+              const runH = h * sp.heightScale;
+              const back = backDy ? ` dy="${fmt(backDy)}"` : '';
+              backDy = 0;
               if (sp.stack) {
-                const fSz = fmt(entity.height * 0.72 * sp.heightScale);
+                const fSz = fmt((runH * MTEXT_STACK_CAP) / capEm);
                 const div = sp.stack.divider === '^' ? ' ' : sp.stack.divider;
-                return `<tspan${fw}${fi}${fl}${ff} font-size="${fSz}" dy="${fmt(-entity.height * 0.25)}">${escXml(sp.stack.top)}</tspan><tspan${fw}${fi}${fl}${ff} font-size="${fSz}" dy="${fmt(entity.height * 0.25)}">${escXml(div)}${escXml(sp.stack.bottom)}</tspan>`;
+                backDy = -runH * MTEXT_STACK_BOTTOM;
+                return `<tspan${fw}${fi}${fl}${ff} font-size="${fSz}" dy="${fmt(backDy - runH * MTEXT_STACK_TOP)}">${escXml(sp.stack.top)}</tspan>` +
+                  `<tspan${fw}${fi}${fl}${ff} font-size="${fSz}" dy="${fmt(runH * (MTEXT_STACK_TOP + MTEXT_STACK_BOTTOM))}">${escXml(div)}${escXml(sp.stack.bottom)}</tspan>`;
               }
-              return `<tspan${fw}${fi}${td}${fl}${ff}${fs}>${escXml(sp.text)}</tspan>`;
+              const fs = Math.abs(sp.heightScale - 1) > 1e-3 ? ` font-size="${fmt(runH / capEm)}"` : '';
+              return `<tspan${back}${fw}${fi}${td}${fl}${ff}${fs}>${svgTextBody(sp.text, runH)}</tspan>`;
             })
             .join('');
-          parts.push(`<text x="${fmt(xIndent)}" y="${fmt(yBase)}" fill="${color}" font-family="${svgFont}" font-size="${fmt(entity.height * 1.15)}">${tspanStr}</text>`);
+          parts.push(`<text x="${fmt(xIndent)}" y="${fmt(yBase)}" fill="${color}" font-family="${svgFont}" font-size="${fmt(fontSize)}">${tspanStr}</text>`);
         }
         out.push(`<g ${gTf}>${parts.join('')}</g>`);
         break;
       }
       const lines = resolvedText.split('\n');
-      const lh = entity.height * (entity.lineSpacing || 1.35);
       const rotDeg = -(entity.rotation * RAD2DEG);
       const wf = mStyle?.widthFactor && mStyle.widthFactor > 0 ? mStyle.widthFactor : 1;
       const oblDeg = mStyle?.obliqueDeg ?? 0;
       const hasWf = Math.abs(wf - 1) > 1e-4;
       const hasObl = Math.abs(oblDeg) > 1e-3;
       const hasRot = Math.abs(rotDeg) > 1e-3;
+      const own = hasWf || hasObl;
+      const x0 = own ? 0 : entity.position.x;
       let tf = '';
-      if (hasWf || hasObl) {
+      if (own) {
         const parts = [`translate(${fmt(entity.position.x)} ${Y(entity.position.y)})`];
         if (hasRot) parts.push(`rotate(${fmt(rotDeg)})`);
         if (hasObl) parts.push(`skewX(${fmt(-oblDeg)})`);
         if (hasWf) parts.push(`scale(${fmt(wf)} 1)`);
         tf = ` transform="${parts.join(' ')}"`;
-        out.push(
-          `<text x="0" y="0" fill="${color}" font-family="${svgFont}"${weightAttr}${italicAttr} font-size="${fmt(entity.height * 1.15)}"${tf}>` +
-            lines
-              .map(
-                (line, idx) =>
-                  `<tspan x="0" dy="${fmt(idx === 0 ? entity.height : lh)}">${escXml(line)}</tspan>`,
-              )
-              .join('') +
-            `</text>`,
-        );
-      } else {
-        tf = hasRot ? ` transform="rotate(${fmt(rotDeg)} ${fmt(entity.position.x)} ${Y(entity.position.y)})"` : '';
-        out.push(
-          `<text x="${fmt(entity.position.x)}" y="${Y(entity.position.y)}" fill="${color}" font-family="${svgFont}"${weightAttr}${italicAttr} font-size="${fmt(entity.height * 1.15)}"${tf}>` +
-            lines
-              .map(
-                (line, idx) =>
-                  `<tspan x="${fmt(entity.position.x)}" dy="${fmt(idx === 0 ? entity.height : lh)}">${escXml(line)}</tspan>`,
-              )
-              .join('') +
-            `</text>`,
-        );
+      } else if (hasRot) {
+        tf = ` transform="rotate(${fmt(rotDeg)} ${fmt(entity.position.x)} ${Y(entity.position.y)})"`;
       }
+      out.push(
+        `<text x="${fmt(x0)}" y="${own ? '0' : Y(entity.position.y)}" fill="${color}" font-family="${svgFont}"${weightAttr}${italicAttr} font-size="${fmt(fontSize)}"${tf}>` +
+          lines
+            .map((line, idx) => `<tspan x="${fmt(x0)}" dy="${fmt(idx === 0 ? h : lh)}">${CJK_TEXT_RE.test(line) ? svgTextBody(line, h) : escXml(line)}</tspan>`)
+            .join('') +
+          `</text>`,
+      );
       break;
     }
 
@@ -638,9 +694,10 @@ function renderEntitySvg(
       const tpos = computeDimensionTextPos(g, th);
       const wrapW = ds.multilineWrapWidth && ds.multilineWrapWidth > 0 ? ds.multilineWrapWidth * sc : undefined;
       const wrappedLines = wrapDimLabel(g.label, wrapW, th);
-      const lineStep = th * 1.2;
+      const lineStep = th * TEXT_LINE_PITCH;
+      const dimEm = th / ARIAL_CAP_EM;
       const boxes = entity.dimType === 'arcLength' && g.arc
-        ? arcLabelBoxes(wrappedLines, tpos, lineStep, th * 1.1, lw, opts) : [];
+        ? arcLabelBoxes(wrappedLines, tpos, lineStep, dimEm, lw, opts) : [];
       if (hasBreaks) {
         const segments = boxes.length
           ? dimensionStrokeBreaks(entity, g, doc).flatMap(cut => {
@@ -698,12 +755,12 @@ function renderEntitySvg(
         const rows = wrappedLines.length ? wrappedLines : [g.label];
         parts.push(
           `<g transform="rotate(${fmt(rotDeg)} ${fmt(tpos.x)} ${Y(tpos.y)})">` +
-          rows.map((ln, li) => svgDimLabelRow(ln, tpos.x, tpos.y + (rows.length - 1 - li) * lineStep, th * 1.1, color)).join('') +
+          rows.map((ln, li) => svgDimLabelRow(ln, tpos.x, tpos.y + (rows.length - 1 - li) * lineStep, dimEm, color)).join('') +
           '</g>',
         );
       } else if (wrappedLines.length <= 1) {
         parts.push(
-          `<text x="${fmt(tpos.x)}" y="${Y(tpos.y)}" fill="${color}" font-family="Inter, Arial, sans-serif" font-size="${fmt(th * 1.1)}" text-anchor="middle" transform="rotate(${fmt(rotDeg)} ${fmt(tpos.x)} ${Y(tpos.y)})">${escXml(wrappedLines[0] ?? g.label)}</text>`,
+          `<text x="${fmt(tpos.x)}" y="${Y(tpos.y)}" fill="${color}" font-family="${DIM_FONT}" font-size="${fmt(dimEm)}" text-anchor="middle" transform="rotate(${fmt(rotDeg)} ${fmt(tpos.x)} ${Y(tpos.y)})">${escXml(wrappedLines[0] ?? g.label)}</text>`,
         );
       } else {
         const tspans = wrappedLines
@@ -713,17 +770,17 @@ function renderEntitySvg(
           )
           .join('');
         parts.push(
-          `<text fill="${color}" font-family="Inter, Arial, sans-serif" font-size="${fmt(th * 1.1)}" text-anchor="middle" transform="rotate(${fmt(rotDeg)} ${fmt(tpos.x)} ${Y(tpos.y)})">${tspans}</text>`,
+          `<text fill="${color}" font-family="${DIM_FONT}" font-size="${fmt(dimEm)}" text-anchor="middle" transform="rotate(${fmt(rotDeg)} ${fmt(tpos.x)} ${Y(tpos.y)})">${tspans}</text>`,
         );
       }
       // DIMINSPECT: the screen's frame; label and rate in the same lettering as the value.
       const inspection = dimensionInspectionFrame(entity, g, doc);
       if (inspection) {
         for (const path of inspection.strokes) parts.push(svgPath(path));
-        const size = (inspection.fontHeight / 1.05) * 1.1;
+        const size = inspection.fontHeight / ARIAL_CAP_EM;
         const deg = -(inspection.angle * RAD2DEG);
         for (const t of inspection.texts) {
-          parts.push(`<text x="${fmt(t.pos.x)}" y="${Y(t.pos.y)}" fill="${color}" font-family="Inter, Arial, sans-serif" font-size="${fmt(size)}" text-anchor="middle" transform="rotate(${fmt(deg)} ${fmt(t.pos.x)} ${Y(t.pos.y)})">${escXml(t.text)}</text>`);
+          parts.push(`<text x="${fmt(t.pos.x)}" y="${Y(t.pos.y)}" fill="${color}" font-family="${DIM_FONT}" font-size="${fmt(size)}" text-anchor="middle" transform="rotate(${fmt(deg)} ${fmt(t.pos.x)} ${Y(t.pos.y)})">${escXml(t.text)}</text>`);
         }
       }
       out.push(`<g>${parts.join('')}</g>`);
@@ -750,8 +807,9 @@ function renderEntitySvg(
       if (entity.text && entity.points.length > 0) {
         const last = entity.points[entity.points.length - 1];
         const lText = evaluateFieldText(entity.text, doc, entity);
+        const at = leaderTextOrigin(last, entity.textHeight);
         out.push(
-          `<text x="${fmt(last.x + entity.textHeight * 0.4)}" y="${Y(last.y - entity.textHeight * 0.3)}" fill="${color}" font-family="Inter, Arial, sans-serif" font-size="${fmt(entity.textHeight * 1.1)}">${escXml(lText)}</text>`,
+          `<text x="${fmt(at.x)}" y="${Y(at.y)}" fill="${color}" font-family="${SVG_SANS}" font-size="${fmt(entity.textHeight / ARIAL_CAP_EM)}">${svgTextBody(lText, entity.textHeight)}</text>`,
         );
       }
       break;
@@ -814,13 +872,15 @@ function renderEntitySvg(
 
     case 'table': {
       const totalW = entity.colWidths.reduce((a, b) => a + b, 0);
-      const titleH = entity.title ? entity.textHeight * 2.2 : 0;
+      const titleH = entity.title ? entity.textHeight * TABLE_TITLE_ROW : 0;
       const totalH = titleH + entity.rowHeights.reduce((a, b) => a + b, 0);
       let cy = entity.position.y;
       out.push(`<rect x="${fmt(entity.position.x)}" y="${Y(entity.position.y)}" width="${fmt(totalW)}" height="${fmt(totalH)}" ${strokeAttrs}/>`);
       if (entity.title) {
         const titleText = evaluateFieldText(entity.title, doc, entity);
-        out.push(`<text x="${fmt(entity.position.x + totalW * 0.5)}" y="${Y(cy - titleH * 0.65)}" fill="${color}" font-family="Inter, Arial, sans-serif" font-weight="700" font-size="${fmt(entity.textHeight * 1.1)}" text-anchor="middle">${escXml(titleText)}</text>`);
+        const titleCap = entity.textHeight * TABLE_TITLE_SCALE;
+        const titleFit = svgFitLength(titleText, titleCap / ARIAL_CAP_EM, totalW - 2 * tableCellInset(titleCap, totalW), true);
+        out.push(`<text x="${fmt(entity.position.x + totalW * 0.5)}" y="${Y(tableTextBaseline(cy, titleH, titleCap))}" fill="${color}" font-family="${SVG_SANS}" font-weight="700" font-size="${fmt(titleCap / ARIAL_CAP_EM)}" text-anchor="middle"${titleFit}>${svgTextBody(titleText, titleCap)}</text>`);
         cy -= titleH;
         out.push(`<line x1="${fmt(entity.position.x)}" y1="${Y(cy)}" x2="${fmt(entity.position.x + totalW)}" y2="${Y(cy)}" ${strokeAttrs}/>`);
       }
@@ -832,7 +892,9 @@ function renderEntitySvg(
           const rawVal = entity.cells[r]?.[c] ?? '';
           const val = rawVal ? evaluateFieldText(rawVal, doc, entity) : '';
           if (val) {
-            out.push(`<text x="${fmt(cx + tableCellInset(entity.textHeight, cw))}" y="${Y(cy - rh * 0.68)}" fill="${color}" font-family="Inter, Arial, sans-serif" font-size="${fmt(entity.textHeight)}">${escXml(val)}</text>`);
+            const inset = tableCellInset(entity.textHeight, cw);
+            const fit = svgFitLength(val, entity.textHeight / ARIAL_CAP_EM, cw - 2 * inset, false);
+            out.push(`<text x="${fmt(cx + inset)}" y="${Y(tableTextBaseline(cy, rh, entity.textHeight))}" fill="${color}" font-family="${SVG_SANS}" font-size="${fmt(entity.textHeight / ARIAL_CAP_EM)}"${fit}>${svgTextBody(val, entity.textHeight)}</text>`);
           }
           cx += cw;
         }
@@ -884,20 +946,66 @@ function renderEntitySvg(
 
     case 'tolerance': {
       const allRows = getToleranceDisplayRows(entity);
-      const h = entity.height * 2;
-      const fontSize = entity.height * 1.15;
+      const eh = entity.height;
+      const boxH = eh * 2;
+      const fontSize = eh / ARIAL_CAP_EM;
+      const modFontSize = fontSize * 0.82;
       const rotDeg = -((entity.rotation ?? 0) * RAD2DEG);
       const cellParts: string[] = [];
+      const measureSvgText = (t: string) => helveticaAdvanceEm(t) * fontSize;
       allRows.forEach((rowCells, rIdx) => {
-        const rowY = entity.position.y - rIdx * h;
+        const rowY = entity.position.y - rIdx * boxH;
+        const rowMidY = rowY + eh;
         let cx = entity.position.x;
         for (const cell of rowCells) {
-          const cw = Math.max(h, Array.from(cell).length * entity.height * 0.72 + entity.height * 0.9);
-          cellParts.push(`<rect x="${fmt(cx)}" y="${Y(rowY + h)}" width="${fmt(cw)}" height="${fmt(h)}" ${strokeAttrs}/>`);
-          if (cell) {
-            cellParts.push(
-              `<text x="${fmt(cx + cw * 0.5)}" y="${Y(rowY + h * 0.32)}" fill="${color}" font-family="Inter, Arial, sans-serif" font-size="${fmt(fontSize)}" text-anchor="middle">${escXml(cell)}</text>`,
-            );
+          const tokens = parseToleranceCellTokens(cell);
+          const layout = layoutToleranceCell(tokens, eh, measureSvgText);
+          const cw = layout.cellWidth;
+          cellParts.push(`<rect x="${fmt(cx)}" y="${Y(rowY + boxH)}" width="${fmt(cw)}" height="${fmt(boxH)}" ${strokeAttrs}/>`);
+          for (const item of layout.items) {
+            const tok = item.token;
+            if (tok.kind === 'symbol') {
+              const scx = cx + item.x + item.width * 0.5;
+              const sr = layout.symbolRadius;
+              const prims = gdtSymbolPrimitives(tok.symbol);
+              for (const c of prims.circles) {
+                cellParts.push(
+                  `<circle cx="${fmt(scx + c.cx * sr)}" cy="${Y(rowMidY + c.cy * sr)}" r="${fmt(c.r * sr)}" ${strokeAttrs}/>`,
+                );
+              }
+              for (const pl of prims.polylines) {
+                if (pl.pts.length === 2 && !pl.closed) {
+                  cellParts.push(
+                    `<line x1="${fmt(scx + pl.pts[0][0] * sr)}" y1="${Y(rowMidY + pl.pts[0][1] * sr)}" x2="${fmt(scx + pl.pts[1][0] * sr)}" y2="${Y(rowMidY + pl.pts[1][1] * sr)}" ${strokeAttrs}/>`,
+                  );
+                } else {
+                  const ptsStr = pl.pts.map(([px, py]) => `${fmt(scx + px * sr)},${Y(rowMidY + py * sr)}`).join(' ');
+                  if (pl.fill) {
+                    cellParts.push(`<polygon points="${ptsStr}" fill="${color}" stroke="none"/>`);
+                  } else {
+                    cellParts.push(`<${pl.closed ? 'polygon' : 'polyline'} points="${ptsStr}" ${strokeAttrs}/>`);
+                  }
+                }
+              }
+              if (prims.semicircle) {
+                const sc = prims.semicircle;
+                const arcR = sc.r * sr;
+                const acx = scx + sc.cx * sr;
+                const acy = rowMidY + sc.cy * sr;
+                const d = `M ${fmt(acx - arcR)} ${Y(acy)} A ${fmt(arcR)} ${fmt(arcR)} 0 0 1 ${fmt(acx + arcR)} ${Y(acy)}${sc.closed ? ' Z' : ''}`;
+                cellParts.push(`<path d="${d}" ${strokeAttrs}/>`);
+              }
+            } else if (tok.kind === 'modifier') {
+              const mx = cx + item.x + layout.modRadius;
+              cellParts.push(`<circle cx="${fmt(mx)}" cy="${Y(rowMidY)}" r="${fmt(layout.modRadius)}" ${strokeAttrs}/>`);
+              cellParts.push(
+                `<text x="${fmt(mx)}" y="${Y(rowMidY - eh * 0.41)}" fill="${color}" font-family="${SVG_SANS}" font-size="${fmt(modFontSize)}" text-anchor="middle">${tok.letter}</text>`,
+              );
+            } else if (tok.text) {
+              cellParts.push(
+                `<text x="${fmt(cx + item.x)}" y="${Y(rowY + eh * 0.5)}" fill="${color}" font-family="${SVG_SANS}" font-size="${fmt(fontSize)}" text-anchor="start">${escXml(tok.text)}</text>`,
+              );
+            }
           }
           cx += cw;
         }
@@ -916,7 +1024,7 @@ function renderEntitySvg(
         const rotDeg = -(glyph.rotation * RAD2DEG);
         const tf = Math.abs(rotDeg) > 1e-3 ? ` transform="rotate(${fmt(rotDeg)} ${fmt(glyph.pos.x)} ${Y(glyph.pos.y)})"` : '';
         out.push(
-          `<text x="${fmt(glyph.pos.x)}" y="${Y(glyph.pos.y)}" fill="${color}" font-family="Inter, Arial, sans-serif" font-size="${fmt(entity.height * 1.15)}" text-anchor="middle"${tf}>${escXml(glyph.char)}</text>`,
+          `<text x="${fmt(glyph.pos.x)}" y="${Y(glyph.pos.y)}" fill="${color}" font-family="${SVG_SANS}" font-size="${fmt(entity.height / (CJK_TEXT_RE.test(glyph.char) ? CJK_SVG_FACE_EM : ARIAL_CAP_EM))}" text-anchor="middle"${tf}>${escXml(glyph.char)}</text>`,
         );
       }
       break;

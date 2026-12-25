@@ -47,7 +47,9 @@ import {
   tagExactLoop,
   eqPt,
   EPS,
+  findBoundaryLeakPoints,
   generateHatchSegments,
+  getTracedLoopExactMeasure,
   isAngleOnArc,
   isArcFullyInsidePolygons,
   isBBoxValid,
@@ -62,6 +64,7 @@ import {
   midpoint,
   mirrorPoint,
   normalizeAngle,
+  pointInBulgePolyline,
   pointInPolygon,
   pointInsideAllPolygons,
   pointOnEllipse,
@@ -76,6 +79,7 @@ import {
   RAD2DEG,
   rotatePoint,
   sampleArc,
+  sampleBulgeLoopForFill,
   sampleCircleWithClipIntersections,
   sampleEllipse,
   sampleEllipticalArc,
@@ -86,6 +90,8 @@ import {
   segmentIntersectsRect,
   sub,
   traceEnclosedCycle,
+  traceEnclosedPolyline,
+  traceEnclosedPolylineWithGapTolerance,
   TWO_PI,
   unitDir,
 } from '@geom/index';
@@ -120,10 +126,27 @@ import {
   XrefEntity,
 } from './types';
 import { getLayer, isEntityLocked, isEntityVisible, layerColorAci, resolveEntityLinetype } from './colors';
+import { layoutToleranceCell, parseToleranceCellTokens } from './gdtFrameText';
 import { xrefChildDoc } from './xrefLayers';
 import { setBlockLinetypeScale } from './linetypeScale';
 import { entityLinetypeName } from './linetypePatterns';
 import { parseRichMText } from './richMtext';
+import {
+  estimateTextWidth,
+  leaderTextOrigin,
+  MTEXT_STACK_CAP,
+  mtextLinePitch,
+  mtextShownHeight,
+  TABLE_TITLE_ROW,
+  TABLE_TITLE_SCALE,
+  tableTextBaseline,
+  TEXT_ASCENT,
+  TEXT_CHAR_WIDTH,
+  TEXT_DESCENT,
+  TEXT_LINE_PITCH,
+  TEXT_DISPLAY_FONT_SCALE,
+  textEmSize,
+} from './textMetrics';
 import {
   CompiledInsert,
   DocumentSceneIndex,
@@ -315,27 +338,118 @@ export function makeBaseProps(doc: CadDocument): Omit<CadEntity, 'type'> {
 
 /** Resolve all child entities of a Block Insert into world space (honoring Dynamic Block values!) */
 /**
+ * Effective height of a `text` or `mtext` entity in drawing units: multiplied by `doc.settings.annotativeScale`
+ * when `entity.annotative` is true in model space, and kept raw (`entity.height`) in paper space.
+ */
+export function effectiveTextHeight(
+  doc: CadDocument,
+  entity: Pick<TextEntity | MTextEntity, 'height' | 'annotative'>,
+  inPaperSpace = false,
+): number {
+  if (inPaperSpace || !entity.annotative) return entity.height;
+  const factor = doc.settings.annotativeScale ?? 1;
+  return Number.isFinite(factor) && factor > 0 ? entity.height * factor : entity.height;
+}
+
+/**
+ * Effective frame width of an `mtext` entity in drawing units: multiplied by `doc.settings.annotativeScale`
+ * when `entity.annotative` is true in model space, and kept raw (`entity.width`) in paper space.
+ */
+export function effectiveMTextWidth(
+  doc: CadDocument,
+  entity: Pick<MTextEntity, 'width' | 'annotative'>,
+  inPaperSpace = false,
+): number {
+  if (inPaperSpace || !entity.annotative) return entity.width;
+  const factor = doc.settings.annotativeScale ?? 1;
+  return Number.isFinite(factor) && factor > 0 ? entity.width * factor : entity.width;
+}
+
+/**
  * Compute world-space bottom-left text baseline positions for each line of a top-anchored `MTextEntity`.
  * Shared across PDF, DWG, clipped DXF, and `clipEntitiesToPolygon` so MTEXT aligns identically to Canvas & SVG!
  */
 export function mtextLineBaselines(
   e: Pick<MTextEntity, 'position' | 'text' | 'height' | 'rotation' | 'lineSpacing'>,
   overrideText?: string,
+  heightOverride?: number,
 ): Array<{ text: string; pos: Point2D }> {
+  const effH = heightOverride ?? e.height;
   const richLines = parseRichMText(overrideText ?? e.text, { height: e.height });
-  const step = e.height * (e.lineSpacing || 1.35);
+  const step = mtextLinePitch(effH, e.lineSpacing);
   const upAngle = e.rotation + Math.PI * 0.5;
   return richLines.map((rl, i) => {
     const plain = rl.spans
       .map((sp) => (sp.stack ? `${sp.stack.top}${sp.stack.divider}${sp.stack.bottom}` : sp.text))
       .join('');
-    const indent = (rl.indentEm ?? 0) * e.height;
-    const basePos = polarPoint(e.position, -(e.height + i * step), upAngle);
+    const indent = ((rl.indentEm ?? 0) + (rl.isBullet ? 0.25 : 0)) * textEmSize(effH);
+    const basePos = polarPoint(e.position, -(effH + i * step), upAngle);
     return {
       text: plain,
       pos: indent !== 0 ? polarPoint(basePos, indent, e.rotation) : basePos,
     };
   });
+}
+
+/**
+ * Corners of the shown text of a TEXT (world, counter-clockwise from bottom left): as wide as the shown font
+ * draws it, from the descenders to the ascenders, sheared by the oblique angle and turned by the rotation.
+ */
+export function textShownCorners(
+  e: Pick<TextEntity, 'position' | 'text' | 'height' | 'rotation' | 'align'>,
+  widthFactor: number | undefined,
+  obliqueDeg: number | undefined,
+): Point2D[] {
+  const wf = widthFactor !== undefined && Number.isFinite(widthFactor) && widthFactor > 0 ? widthFactor : 1;
+  const w = Math.max(e.height * TEXT_CHAR_WIDTH * wf, estimateTextWidth(e.text.normalize('NFC'), e.height, wf));
+  const bottom = -e.height * TEXT_DESCENT;
+  const top = e.height * TEXT_ASCENT;
+  const obl = obliqueDeg ?? 0;
+  const shear = Math.abs(obl) > 1e-4 ? Math.tan((Math.max(-85, Math.min(85, obl)) * Math.PI) / 180) : 0;
+  const x0 = e.position.x + (e.align === 'center' ? -w * 0.5 : e.align === 'right' ? -w : 0);
+  const y0 = e.position.y;
+  return [
+    { x: x0 + shear * bottom, y: y0 + bottom },
+    { x: x0 + w + shear * bottom, y: y0 + bottom },
+    { x: x0 + w + shear * top, y: y0 + top },
+    { x: x0 + shear * top, y: y0 + top },
+  ].map((p) => rotatePoint(p, e.position, e.rotation));
+}
+
+/** Shown width of the widest line of rich MTEXT lines, in drawing units (indents and stacked fractions included). */
+export function mtextShownWidth(richLines: ReturnType<typeof parseRichMText>, height: number): number {
+  let widest = 0;
+  for (const rl of richLines) {
+    let w = ((rl.indentEm ?? 0) + (rl.isBullet ? 0.25 : 0)) * textEmSize(height);
+    for (const sp of rl.spans) {
+      const runH = height * sp.heightScale;
+      if (sp.stack) {
+        const longer = sp.stack.top.length >= sp.stack.bottom.length ? sp.stack.top : sp.stack.bottom;
+        w += estimateTextWidth(longer, runH * MTEXT_STACK_CAP) + runH * 0.3;
+      } else w += estimateTextWidth(sp.text, runH);
+    }
+    widest = Math.max(widest, w);
+  }
+  return widest;
+}
+
+/** Corners of an MTEXT's frame (world): its width or the widest shown line, down to the descenders of the last line. */
+export function mtextShownCorners(
+  e: Pick<MTextEntity, 'position' | 'text' | 'height' | 'rotation' | 'lineSpacing' | 'width'>,
+  heightOverride?: number,
+  widthOverride?: number,
+): Point2D[] {
+  const effH = heightOverride ?? e.height;
+  const effW = widthOverride ?? e.width;
+  const richLines = parseRichMText(e.text, { height: e.height });
+  const w = Math.max(effW, mtextShownWidth(richLines, effH), effH * 3);
+  const h = mtextShownHeight(richLines.length, effH, e.lineSpacing);
+  return [
+    { x: e.position.x, y: e.position.y },
+    { x: e.position.x + w, y: e.position.y },
+    { x: e.position.x + w, y: e.position.y - h },
+    { x: e.position.x, y: e.position.y - h },
+  ].map((p) => rotatePoint(p, e.position, e.rotation));
 }
 
 // ---------- PDF UNDERLAY CACHED WORLD GEOMETRY HELPERS (GAP-07) ----------
@@ -449,8 +563,8 @@ export function arctextGlyphs(
   const offset = e.offsetFromArc ?? 0;
   const r = concave ? e.radius - offset : e.radius + offset;
   if (!(r > 1e-6)) return [];
-  // Normal letter spacing (≈ 0.85 × height per character, measured along the text baseline radius).
-  const advance = (Math.max(1e-9, e.height) * 0.85) / r;
+  // Normal letter spacing (0.74 em of the shown font per character, measured along the text baseline radius).
+  const advance = (Math.max(1e-9, e.height) * 0.74 * TEXT_DISPLAY_FONT_SCALE) / r;
   const natural = advance * chars.length;
   const useFit = !e.align || e.align === 'fit' || natural >= sweep;
   const startOffset = useFit ? 0 : e.align === 'left' ? 0 : e.align === 'right' ? sweep - natural : (sweep - natural) / 2;
@@ -976,7 +1090,7 @@ export function clipEntitiesToPolygon(
         }
         if (e.text && e.points.length > 0) {
           const last = e.points[e.points.length - 1];
-          const textPos = { x: last.x + e.textHeight * 0.4, y: last.y };
+          const textPos = leaderTextOrigin(last, e.textHeight);
           const clipped = clipTextToPolygons(textPos, e.text, e.textHeight, 0, polys, 'left');
           if (clipped) {
             out.push({
@@ -1009,7 +1123,7 @@ export function clipEntitiesToPolygon(
       }
       case 'table': {
         const totalW = e.colWidths.reduce((a, b) => a + b, 0);
-        const totalH = e.rowHeights.reduce((a, b) => a + b, 0) + (e.title ? e.textHeight * 2.2 : 0);
+        const totalH = e.rowHeights.reduce((a, b) => a + b, 0) + (e.title ? e.textHeight * TABLE_TITLE_ROW : 0);
         const corners = [
           e.position,
           { x: e.position.x + totalW, y: e.position.y },
@@ -1365,7 +1479,7 @@ export function resolveBlockAttributeTexts(
 
     const lines = def.multiline || rawVal.includes('\n') ? rawVal.split(/\r?\n/) : [rawVal];
     const downAngle = textRot - Math.PI * 0.5;
-    const lineStep = finalHeight * 1.35;
+    const lineStep = finalHeight * TEXT_LINE_PITCH;
 
     for (let li = 0; li < lines.length; li++) {
       const linePos = li === 0 ? worldPos : polarPoint(worldPos, li * lineStep, downAngle);
@@ -2347,7 +2461,8 @@ export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument,
     if ((showRadialLeader || dim.diameterLeader) && dim.dimType !== 'jogged' && dist(dim.p1, dim.textPos) > r) {
       const h = ds.textHeight * sc;
       const rows = wrapDimLabel(label, (ds.multilineWrapWidth || 0) * sc, h);
-      const verticalGap = (Math.sin(ang) < 0 ? 1.65 : 0.1) + (rows.length - 1) * 0.65;
+      // Capitals reach 0.35 + 1.0 h above textPos; rows stack upward at the multiline pitch.
+      const verticalGap = (Math.sin(ang) < 0 ? 1.85 : 0.1) + (rows.length - 1) * TEXT_LINE_PITCH;
       const sideGap = rows.reduce((longest, row) => Math.max(longest, row.length), 1) * 0.45 + 0.25;
       const gap = h * Math.min(verticalGap / Math.abs(Math.sin(ang)), sideGap / Math.abs(Math.cos(ang)));
       if (dist(dEnd, dim.textPos) > gap) leaderEnd = polarPoint(dim.textPos, gap, ang + Math.PI);
@@ -2501,7 +2616,7 @@ export type DimensionTickShape =
 
 /**
  * Shared multiline dimension label wrapper used consistently across Canvas2D, SVG, and PDF.
- * Estimates character width at ~0.62 * textHeightWorld so wrapping stays identical across backends.
+ * Estimates character width at the shown average (TEXT_CHAR_WIDTH × height) so wrapping stays identical across backends.
  */
 export function wrapDimLabel(
   label: string,
@@ -2510,7 +2625,7 @@ export function wrapDimLabel(
 ): string[] {
   const rawLines = label.split(/\r?\n/);
   if (!wrapWidthWorld || wrapWidthWorld <= 0 || textHeightWorld <= 1e-6) return rawLines;
-  const avgCharW = textHeightWorld * 0.62;
+  const avgCharW = textHeightWorld * TEXT_CHAR_WIDTH;
   const maxChars = Math.max(1, Math.floor(wrapWidthWorld / avgCharW));
   const out: string[] = [];
   for (const rl of rawLines) {
@@ -2745,7 +2860,7 @@ function buildCompiledInsert(ins: InsertEntity, doc: CadDocument): CompiledInser
   }
   const leaves: CadEntity[] = [];
   for (let i = 0; i < children.length; i++) {
-    if (isEntityVisible(children[i], doc)) {
+    if (children[i].visible !== false) {
       leaves.push(children[i]);
     }
   }
@@ -2771,7 +2886,7 @@ function buildCompiledInsert(ins: InsertEntity, doc: CadDocument): CompiledInser
       starts = bboxUnion(starts, bboxFromPoints([ch.origin]));
       continue;
     }
-    const bb = entityBBox(ch, doc, 1);
+    const bb = entityBBox(ch, doc, 1, false, false, true);
     if (ch.type === 'xref' && mayContainConstructionLine(ch, doc)) {
       // An XREF in the block that draws an XLINE/RAY: its geometry counts, but it is always drawn, picked and snapped.
       leafBounds[i4] = NaN;
@@ -2973,23 +3088,49 @@ export function constructionLineDistance(entity: CadEntity, p: Point2D, doc: Cad
  * XREF counts only its finite contents. `entityBBox` gives a block of nothing but construction lines their start
  * points instead, so it can still be framed, but this box stays empty for it.
  */
-export function entityExtentsBBox(entity: CadEntity, doc: CadDocument, skipSceneIndex = false): BBox {
+export function entityExtentsBBox(entity: CadEntity, doc: CadDocument, skipSceneIndex = false, ignoreLayerVis = false): BBox {
   if (entity.type === 'xline' || entity.type === 'ray') return emptyBBox();
   if (entity.type === 'insert') return insertContentsBBox(entity, doc, 0, skipSceneIndex);
-  if (entity.type === 'xref') return xrefContentsBBox(entity, doc, 0);
-  return entityBBox(entity, doc, 0, skipSceneIndex);
+  if (entity.type === 'xref') return xrefContentsBBox(entity, doc, 0, ignoreLayerVis);
+  return entityBBox(entity, doc, 0, skipSceneIndex, false, ignoreLayerVis);
 }
 
 /** The objects of the drawing a box selection must test: in a large drawing, the index hits and every object that
- * reaches outside its box (XLINE/RAY and references that draw one). */
-export function boxSelectionCandidates(doc: CadDocument, box: BBox, visit: (e: CadEntity) => void): void {
+ * reaches outside its box (XLINE/RAY and references that draw one). Passes a reusable cached BBox when available. */
+export function boxSelectionCandidates(
+  doc: CadDocument,
+  box: BBox,
+  visit: (e: CadEntity, precomputedBBox?: BBox) => void,
+): void {
   if (!isLargeDocumentForIndex(doc)) {
-    for (const e of doc.entities) visit(e);
+    for (const e of doc.entities) {
+      if (isEntityVisible(e, doc)) visit(e);
+    }
     return;
   }
   const idx = getDocumentSceneIndex(doc);
-  idx.topBvh.forEachIntersecting(box.minX, box.minY, box.maxX, box.maxY, (i) => visit(doc.entities[i]));
-  for (let k = 0; k < idx.infiniteIndices.length; k++) visit(doc.entities[idx.infiniteIndices[k]]);
+  const tb = idx.topBounds;
+  const anyHidden = hasHiddenOrFrozenLayer(doc);
+  const tmpBBox: BBox = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
+  idx.topBvh.forEachIntersecting(box.minX, box.minY, box.maxX, box.maxY, (i) => {
+    const e = doc.entities[i];
+    if (!isEntityVisible(e, doc)) return;
+    const i4 = i * 4;
+    const bx = tb[i4];
+    if (!Number.isNaN(bx) && (!anyHidden || (e.type !== 'insert' && e.type !== 'xref'))) {
+      tmpBBox.minX = bx;
+      tmpBBox.minY = tb[i4 + 1];
+      tmpBBox.maxX = tb[i4 + 2];
+      tmpBBox.maxY = tb[i4 + 3];
+      visit(e, tmpBBox);
+    } else {
+      visit(e);
+    }
+  });
+  for (let k = 0; k < idx.infiniteIndices.length; k++) {
+    const e = doc.entities[idx.infiniteIndices[k]];
+    if (isEntityVisible(e, doc)) visit(e);
+  }
 }
 
 /**
@@ -2998,6 +3139,7 @@ export function boxSelectionCandidates(doc: CadDocument, box: BBox, visit: (e: C
  */
 export function nearUnboundedEntry(idx: DocumentSceneIndex, entIdx: number, doc: CadDocument, p: Point2D, tol: number): boolean {
   const e = doc.entities[entIdx];
+  if (!isEntityVisible(e, doc)) return false;
   if (e.type === 'xline' || e.type === 'ray') return entityDistanceToPoint(e, p, doc) <= tol;
   const i4 = entIdx * 4;
   const bx = idx.topBounds[i4];
@@ -3008,16 +3150,70 @@ export function nearUnboundedEntry(idx: DocumentSceneIndex, entIdx: number, doc:
   if (!compiled) return constructionLineDistance(e, p, doc) <= tol;
   for (let k = 0; k < compiled.infiniteLeafIndices.length; k++) {
     const leaf = compiled.leaves[compiled.infiniteLeafIndices[k]];
+    if (!isEntityVisible(leaf, doc)) continue;
     const d = leaf.type === 'xref' ? constructionLineDistance(leaf, p, doc) : entityDistanceToPoint(leaf, p, doc, 1);
     if (d <= tol) return true;
   }
   return false;
 }
 
+function hasHiddenOrFrozenLayer(doc: CadDocument): boolean {
+  const layers = doc.layers;
+  for (let i = 0; i < layers.length; i++) {
+    if (!layers[i].visible || layers[i].frozen) return true;
+  }
+  return false;
+}
+
+function compiledInsertVisibleBBox(compiled: CompiledInsert, doc: CadDocument): BBox {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  const lb = compiled.leafBounds;
+  const leaves = compiled.leaves;
+  for (let i = 0; i < leaves.length; i++) {
+    const lf = leaves[i];
+    if (!isEntityVisible(lf, doc)) continue;
+    if (lf.type === 'xref') {
+      const xb = entityExtentsBBox(lf, doc, true);
+      if (isBBoxValid(xb)) {
+        if (xb.minX < minX) minX = xb.minX;
+        if (xb.minY < minY) minY = xb.minY;
+        if (xb.maxX > maxX) maxX = xb.maxX;
+        if (xb.maxY > maxY) maxY = xb.maxY;
+      }
+      continue;
+    }
+    const i4 = i * 4;
+    const bx = lb[i4];
+    if (Number.isNaN(bx)) continue;
+    if (bx < minX) minX = bx;
+    if (lb[i4 + 1] < minY) minY = lb[i4 + 1];
+    if (lb[i4 + 2] > maxX) maxX = lb[i4 + 2];
+    if (lb[i4 + 3] > maxY) maxY = lb[i4 + 3];
+  }
+  return minX <= maxX ? { minX, minY, maxX, maxY } : emptyBBox();
+}
+
+function compiledInsertVisibleConstructionStarts(compiled: CompiledInsert, doc: CadDocument): BBox {
+  let starts = emptyBBox();
+  for (let k = 0; k < compiled.infiniteLeafIndices.length; k++) {
+    const lf = compiled.leaves[compiled.infiniteLeafIndices[k]];
+    if (!isEntityVisible(lf, doc)) continue;
+    if (lf.type === 'xline' || lf.type === 'ray') {
+      starts = bboxUnion(starts, bboxFromPoints([lf.origin]));
+    } else if (lf.type === 'xref') {
+      starts = bboxUnion(starts, constructionLineStarts(lf, doc));
+    }
+  }
+  return starts;
+}
+
 function insertContentsBBox(entity: InsertEntity, doc: CadDocument, depth: number, skipSceneIndex: boolean): BBox {
   if (!skipSceneIndex && depth === 0 && isLargeDocumentForIndex(doc)) {
     const compiled = getDocumentSceneIndex(doc).compiledInserts.get(entity.id);
-    if (compiled) return compiled.bbox;
+    if (compiled) return hasHiddenOrFrozenLayer(doc) ? compiledInsertVisibleBBox(compiled, doc) : compiled.bbox;
   }
   let children = resolveInsertEntities(entity, doc);
   if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
@@ -3032,7 +3228,7 @@ function insertContentsBBox(entity: InsertEntity, doc: CadDocument, depth: numbe
   return bb;
 }
 
-function xrefContentsBBox(entity: XrefEntity, doc: CadDocument, depth: number): BBox {
+function xrefContentsBBox(entity: XrefEntity, doc: CadDocument, depth: number, ignoreLayerVis = false): BBox {
   if (!entity.loaded) {
     const framePts = xrefFrameCorners(entity, doc, depth + 1);
     return framePts.length >= 3 ? bboxFromPoints(framePts) : bboxFromPoints([entity.position]);
@@ -3045,8 +3241,9 @@ function xrefContentsBBox(entity: XrefEntity, doc: CadDocument, depth: number): 
   const xdoc = xrefChildDoc(doc, entity);
   let bb = emptyBBox();
   for (const child of entity.entities) {
-    if (child.type === 'xline' || child.type === 'ray' || !isEntityVisible(child, xdoc)) continue;
-    const eb = entityBBox(transformEntityByMatrix(child, m), xdoc, depth + 1);
+    if (child.type === 'xline' || child.type === 'ray') continue;
+    if (ignoreLayerVis ? child.visible === false : !isEntityVisible(child, xdoc)) continue;
+    const eb = entityBBox(transformEntityByMatrix(child, m), xdoc, depth + 1, false, false, ignoreLayerVis);
     if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
   }
   return isBBoxValid(bb) ? bb : emptyBBox();
@@ -3057,21 +3254,6 @@ function withConstructionStarts(bb: BBox, entity: CadEntity, doc: CadDocument): 
   if (isBBoxValid(bb)) return bb;
   const starts = constructionLineStarts(entity, doc);
   return isBBoxValid(starts) ? starts : bb;
-}
-
-function blockHasCurvedEntity(blockName: string, doc: CadDocument, visited = new Set<string>()): boolean {
-  if (visited.has(blockName)) return false;
-  if (!Object.prototype.hasOwnProperty.call(doc.blocks, blockName)) return false;
-  const blk = doc.blocks[blockName];
-  if (!blk || !Array.isArray(blk.entities)) return false;
-  visited.add(blockName);
-  for (let i = 0; i < blk.entities.length; i++) {
-    const ch = blk.entities[i];
-    if (ch.type === 'circle' || ch.type === 'arc' || ch.type === 'ellipse' || ch.type === 'donut') return true;
-    if (ch.type === 'polyline' && ch.vertices.some((v) => v.bulge && Math.abs(v.bulge) > 1e-6)) return true;
-    if (ch.type === 'insert' && blockHasCurvedEntity(ch.blockName, doc, visited)) return true;
-  }
-  return false;
 }
 
 /**
@@ -3119,7 +3301,6 @@ function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, 
   const insPtOwnerIds: number[] = [];
   const insPtCoords: number[] = [];
   const lineIndices: number[] = [];
-  const blockCurvedMemo = new Map<string, boolean>();
 
   let docMinX = Infinity;
   let docMinY = Infinity;
@@ -3131,7 +3312,7 @@ function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, 
     if (i && i % 2048 === 0) yield;
     const e = entities[i];
     const i4 = i * 4;
-    if (!isEntityVisible(e, d)) {
+    if (e.visible === false) {
       topBounds[i4] = NaN;
       topBounds[i4 + 1] = NaN;
       topBounds[i4 + 2] = NaN;
@@ -3159,16 +3340,27 @@ function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, 
       bb = compiled.bbox;
       unbounded = compiled.infiniteLeafIndices.length > 0;
       totalExpandedLeaves += compiled.leaves.length;
-      let hasCurve = blockCurvedMemo.get(e.blockName);
-      if (hasCurve === undefined) {
-        hasCurve = blockHasCurvedEntity(e.blockName, d);
-        blockCurvedMemo.set(e.blockName, hasCurve);
+      // Index leaf curve centers directly into centerBvh so Center OSNAP is O(log N) instead of scanning all inserts.
+      for (let li = 0; li < compiled.leaves.length; li++) {
+        const lf = compiled.leaves[li];
+        if (lf.type === 'circle' || lf.type === 'arc' || lf.type === 'ellipse' || lf.type === 'donut') {
+          centerOwnerIds.push(i);
+          centerCoords.push(lf.center.x, lf.center.y, lf.center.x, lf.center.y);
+        } else if (lf.type === 'polyline') {
+          const pcs = getCachedPolylinePieces(lf);
+          for (let pi = 0; pi < pcs.length; pi++) {
+            const pc = pcs[pi];
+            if (pc.kind === 'arc') {
+              centerOwnerIds.push(i);
+              centerCoords.push(pc.arc.center.x, pc.arc.center.y, pc.arc.center.x, pc.arc.center.y);
+            }
+          }
+        }
       }
-      if (hasCurve) curvedCompositeIndices.push(i);
       insPtOwnerIds.push(i);
       insPtCoords.push(e.position.x, e.position.y, e.position.x, e.position.y);
     } else {
-      bb = entityExtentsBBox(e, d, true);
+      bb = entityExtentsBBox(e, d, true, true);
       totalExpandedLeaves++;
       if (e.type === 'line') {
         lineIndices.push(i);
@@ -3185,7 +3377,36 @@ function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, 
           }
         }
       } else if (e.type === 'xref') {
-        if (e.loaded) curvedCompositeIndices.push(i);
+        if (e.loaded) {
+          const nonUniform = Math.abs(Math.abs(e.scaleX) - Math.abs(e.scaleY)) > 1e-6;
+          const hasClip = Boolean(e.clipPolygon && e.clipPolygon.length >= 3);
+          if (nonUniform || hasClip) {
+            curvedCompositeIndices.push(i);
+          } else {
+            const xm = matBlockTransform(e.position, e.rotation, e.scaleX, e.scaleY, { x: 0, y: 0 });
+            for (let xi = 0; xi < e.entities.length; xi++) {
+              const ch = e.entities[xi];
+              if (ch.type === 'circle' || ch.type === 'arc' || ch.type === 'ellipse' || ch.type === 'donut') {
+                const c = matApply(xm, ch.center);
+                centerOwnerIds.push(i);
+                centerCoords.push(c.x, c.y, c.x, c.y);
+              } else if (ch.type === 'polyline') {
+                const pcs = getCachedPolylinePieces(ch);
+                for (let pi = 0; pi < pcs.length; pi++) {
+                  const pc = pcs[pi];
+                  if (pc.kind === 'arc') {
+                    const c = matApply(xm, pc.arc.center);
+                    centerOwnerIds.push(i);
+                    centerCoords.push(c.x, c.y, c.x, c.y);
+                  }
+                }
+              } else if (ch.type === 'insert' || ch.type === 'xref') {
+                curvedCompositeIndices.push(i);
+                break;
+              }
+            }
+          }
+        }
         unbounded = mayContainConstructionLine(e, d);
         insPtOwnerIds.push(i);
         insPtCoords.push(e.position.x, e.position.y, e.position.x, e.position.y);
@@ -3247,7 +3468,7 @@ function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, 
   };
 }
 
-export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipSceneIndex = false): BBox {
+export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipSceneIndex = false, inPaperSpace = false, ignoreLayerVis = false): BBox {
   if (depth > MAX_BLOCK_RECURSION_DEPTH) return emptyBBox();
   switch (entity.type) {
     case 'line':
@@ -3325,35 +3546,18 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       const tStyle = entity.styleName
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
-      const rawWf = entity.widthFactor ?? tStyle?.widthFactor ?? 1;
-      const wf = Number.isFinite(rawWf) && rawWf > 0 ? rawWf : 1;
-      const w = Math.max(1, Array.from(entity.text.normalize('NFC')).length) * entity.height * 0.62 * wf;
-      const h = entity.height * 1.2;
-      const oblDeg = entity.obliqueDeg ?? tStyle?.obliqueDeg ?? 0;
-      const shearX = Math.abs(oblDeg) > 1e-4 ? Math.tan((Math.max(-85, Math.min(85, oblDeg)) * Math.PI) / 180) * h : 0;
-      const offsetX = entity.align === 'center' ? -w * 0.5 : entity.align === 'right' ? -w : 0;
-      const corners = [
-        { x: entity.position.x + offsetX, y: entity.position.y },
-        { x: entity.position.x + offsetX + w, y: entity.position.y },
-        { x: entity.position.x + offsetX + w + shearX, y: entity.position.y + h },
-        { x: entity.position.x + offsetX + shearX, y: entity.position.y + h },
-      ].map((p) => rotatePoint(p, entity.position, entity.rotation));
+      const effH = effectiveTextHeight(doc, entity, inPaperSpace);
+      const corners = textShownCorners(
+        effH === entity.height ? entity : { ...entity, height: effH },
+        entity.widthFactor ?? tStyle?.widthFactor,
+        entity.obliqueDeg ?? tStyle?.obliqueDeg,
+      );
       return bboxFromPoints(corners);
     }
     case 'mtext': {
-      const richLines = parseRichMText(entity.text, { height: entity.height });
-      const maxPlainLen = richLines.reduce((acc, rl) => {
-        const len = rl.spans.reduce((s, sp) => s + (sp.stack ? Math.max(sp.stack.top.length, sp.stack.bottom.length) + 1 : sp.text.length) * sp.heightScale, 0);
-        return Math.max(acc, len + (rl.indentEm ?? 0));
-      }, 0);
-      const w = Math.max(entity.width, maxPlainLen * entity.height * 0.62, entity.height * 3);
-      const h = Math.max(1, richLines.length) * entity.height * (entity.lineSpacing || 1.35);
-      const corners = [
-        { x: entity.position.x, y: entity.position.y },
-        { x: entity.position.x + w, y: entity.position.y },
-        { x: entity.position.x + w, y: entity.position.y - h },
-        { x: entity.position.x, y: entity.position.y - h },
-      ].map((p) => rotatePoint(p, entity.position, entity.rotation));
+      const effH = effectiveTextHeight(doc, entity, inPaperSpace);
+      const effW = effectiveMTextWidth(doc, entity, inPaperSpace);
+      const corners = mtextShownCorners(entity, effH, effW);
       return bboxFromPoints(corners);
     }
     case 'hatch':
@@ -3367,7 +3571,13 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       const rowH = entity.height * 2;
       const allRows = getToleranceDisplayRows(entity);
       const rowWidths = allRows.map((cells) =>
-        cells.reduce((acc, cell) => acc + Math.max(rowH, (Array.from(cell).length + 1.2) * entity.height * 0.8), 0),
+        cells.reduce(
+          (acc, cell) =>
+            acc +
+            layoutToleranceCell(parseToleranceCellTokens(cell), entity.height, (t) => estimateTextWidth(t, entity.height))
+              .cellWidth,
+          0,
+        ),
       );
       const maxW = Math.max(entity.height * 9, ...rowWidths);
       const minY = -(Math.max(1, allRows.length) - 1) * rowH;
@@ -3390,9 +3600,9 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       const glyphs = arctextGlyphs(entity);
       if (glyphs.length > 0) {
         const pts: Point2D[] = [];
-        const hw = Math.max(entity.height * 0.34, 1e-4);
-        const hDown = -entity.height * 0.12;
-        const hUp = entity.height * 0.95;
+        const hw = Math.max(entity.height * TEXT_CHAR_WIDTH * 0.5, 1e-4);
+        const hDown = -entity.height * TEXT_DESCENT;
+        const hUp = entity.height * TEXT_ASCENT;
         for (const g of glyphs) {
           const ux = Math.cos(g.rotation);
           const uy = Math.sin(g.rotation);
@@ -3420,7 +3630,7 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
     }
     case 'xref': {
       // Its XLINE/RAY objects never count; one with nothing else is framed by their start points (top level only).
-      const bb = xrefContentsBBox(entity, doc, depth);
+      const bb = xrefContentsBBox(entity, doc, depth, ignoreLayerVis);
       return depth === 0 ? withConstructionStarts(bb, entity, doc) : bb;
     }
     case 'dimension': {
@@ -3429,8 +3639,8 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       const th = Math.max(0.1, ds.textHeight * sc);
       const g = computeDimensionGeometry(entity, doc);
       const tpos = computeDimensionTextPos(g, th);
-      const tw = Math.max(th, g.label.length * th * 0.62);
-      const textCorners = orientedBoxCorners(tpos, g.textAngle, -tw * 0.5, tw * 0.5, -th * 0.12, th * 0.95);
+      const tw = Math.max(th, estimateTextWidth(g.label, th));
+      const textCorners = orientedBoxCorners(tpos, g.textAngle, -tw * 0.5, tw * 0.5, -th * 0.12, th * TEXT_ASCENT);
       const pts: Point2D[] = [
         entity.p1,
         entity.p2,
@@ -3474,10 +3684,11 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       if (entity.text && entity.points.length > 0) {
         const last = entity.points[entity.points.length - 1];
         const th = Math.max(0.1, entity.textHeight || 2.5);
-        const w = Math.max(th, entity.text.length * th * 0.65);
+        const at = leaderTextOrigin(last, th);
+        const w = Math.max(th, estimateTextWidth(entity.text, th));
         pts.push(
-          { x: last.x + w, y: last.y + th * 1.1 },
-          { x: last.x, y: last.y - th * 0.5 },
+          { x: at.x + w, y: at.y + th * TEXT_ASCENT },
+          { x: last.x, y: at.y - th * TEXT_DESCENT },
         );
       }
       return bboxFromPoints(pts);
@@ -3488,7 +3699,7 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       return entity.points.length > 0 ? bboxFromPoints(entity.points) : emptyBBox();
     case 'table': {
       const totalW = entity.colWidths.reduce((a, b) => a + b, 0);
-      const totalH = entity.rowHeights.reduce((a, b) => a + b, 0) + (entity.title ? entity.textHeight * 2.2 : 0);
+      const totalH = entity.rowHeights.reduce((a, b) => a + b, 0) + (entity.title ? entity.textHeight * TABLE_TITLE_ROW : 0);
       return bboxFromPoints([
         entity.position,
         { x: entity.position.x + totalW, y: entity.position.y - totalH },
@@ -3517,7 +3728,18 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       // Its XLINE/RAY objects never count; one with nothing else is framed by their start points (top level only).
       if (!skipSceneIndex && depth === 0 && isLargeDocumentForIndex(doc)) {
         const compiled = getDocumentSceneIndex(doc).compiledInserts.get(entity.id);
-        if (compiled) return isBBoxValid(compiled.bbox) || !isBBoxValid(compiled.constructionStarts) ? compiled.bbox : compiled.constructionStarts;
+        if (compiled) {
+          if (!hasHiddenOrFrozenLayer(doc)) {
+            return isBBoxValid(compiled.bbox) || !isBBoxValid(compiled.constructionStarts) ? compiled.bbox : compiled.constructionStarts;
+          }
+          const visBb = compiledInsertVisibleBBox(compiled, doc);
+          if (isBBoxValid(visBb)) return visBb;
+          if (compiled.infiniteLeafIndices.length > 0) {
+            const visStarts = compiledInsertVisibleConstructionStarts(compiled, doc);
+            if (isBBoxValid(visStarts)) return visStarts;
+          }
+          return visBb;
+        }
       }
       const bb = insertContentsBBox(entity, doc, depth, true);
       return depth === 0 ? withConstructionStarts(bb, entity, doc) : bb;
@@ -3527,7 +3749,54 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
 
 export function documentBBox(doc: CadDocument): BBox {
   if (isLargeDocumentForIndex(doc)) {
-    return getDocumentSceneIndex(doc).docBBox;
+    const idx = getDocumentSceneIndex(doc);
+    if (!hasHiddenOrFrozenLayer(doc)) return idx.docBBox;
+    const sig = computeLayerVisSignature(doc);
+    idx.visibleDocBBoxCache ??= new Map();
+    const cached = idx.visibleDocBBoxCache.get(sig);
+    if (cached) return cached;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    const tb = idx.topBounds;
+    const ents = doc.entities;
+    for (let i = 0; i < ents.length; i++) {
+      const e = ents[i];
+      if (!isEntityVisible(e, doc)) continue;
+      if (e.type === 'insert') {
+        const compiled = idx.compiledInserts.get(e.id);
+        const bb = compiled ? compiledInsertVisibleBBox(compiled, doc) : entityExtentsBBox(e, doc, true);
+        if (isBBoxValid(bb)) {
+          if (bb.minX < minX) minX = bb.minX;
+          if (bb.minY < minY) minY = bb.minY;
+          if (bb.maxX > maxX) maxX = bb.maxX;
+          if (bb.maxY > maxY) maxY = bb.maxY;
+        }
+        continue;
+      }
+      if (e.type === 'xref') {
+        const bb = entityExtentsBBox(e, doc, true);
+        if (isBBoxValid(bb)) {
+          if (bb.minX < minX) minX = bb.minX;
+          if (bb.minY < minY) minY = bb.minY;
+          if (bb.maxX > maxX) maxX = bb.maxX;
+          if (bb.maxY > maxY) maxY = bb.maxY;
+        }
+        continue;
+      }
+      const i4 = i * 4;
+      const bx = tb[i4];
+      if (Number.isNaN(bx)) continue;
+      if (bx < minX) minX = bx;
+      if (tb[i4 + 1] < minY) minY = tb[i4 + 1];
+      if (tb[i4 + 2] > maxX) maxX = tb[i4 + 2];
+      if (tb[i4 + 3] > maxY) maxY = tb[i4 + 3];
+    }
+    const res: BBox = minX <= maxX ? { minX, minY, maxX, maxY } : emptyBBox();
+    if (idx.visibleDocBBoxCache.size > 16) idx.visibleDocBBoxCache.clear();
+    idx.visibleDocBBoxCache.set(sig, res);
+    return res;
   }
   let bb = emptyBBox();
   for (const e of doc.entities) {
@@ -3700,7 +3969,7 @@ export function entityDistanceToPoint(entity: CadEntity, p: Point2D, doc: CadDoc
       if (g.label) {
         const ds = resolveDimStyle(entity, doc);
         const th = Math.max(1e-9, ds.textHeight * (entity.dimScale ?? ds.scale ?? 1));
-        const halfW = Math.max(th, Array.from(g.label).length * th * 0.36);
+        const halfW = Math.max(th, estimateTextWidth(g.label, th) * 0.5);
         const c = Math.cos(-g.textAngle);
         const sn = Math.sin(-g.textAngle);
         const dx = p.x - g.textPoint.x;
@@ -4254,6 +4523,7 @@ export function entityMatchesBox(
   crossing: boolean,
   doc: CadDocument,
   depth = 0,
+  precomputedBBox?: BBox,
 ): boolean {
   if (depth > 8) return false;
   // Handle unbounded XLINE / RAY BEFORE bbox pre-rejection (their entityBBox only stores their origin point!)
@@ -4274,11 +4544,12 @@ export function entityMatchesBox(
   const hasUnclippedUnbounded =
     (entity.type === 'insert' || (entity.type === 'xref' && entity.loaded)) &&
     !(entity.clipPolygon && entity.clipPolygon.length >= 3) &&
+    mayContainConstructionLine(entity, doc) &&
     entityHasUnboundedDescendant(entity, doc);
   if (hasUnclippedUnbounded && !crossing) return false;
   const bypassBBoxForUnbounded = crossing && hasUnclippedUnbounded;
 
-  const eb = entityBBox(entity, doc);
+  const eb = precomputedBBox ?? entityBBox(entity, doc);
   if (!bypassBBoxForUnbounded) {
     if (!isBBoxValid(eb)) return false;
     if (!crossing) {
@@ -4375,35 +4646,18 @@ export function entityMatchesBox(
       const tStyle = entity.styleName
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
-      const rawWf = entity.widthFactor ?? tStyle?.widthFactor ?? 1;
-      const wf = Number.isFinite(rawWf) && rawWf > 0 ? rawWf : 1;
-      const w = Math.max(1, Array.from(entity.text.normalize('NFC')).length) * entity.height * 0.62 * wf;
-      const h = entity.height * 1.2;
-      const oblDeg = entity.obliqueDeg ?? tStyle?.obliqueDeg ?? 0;
-      const shearX = Math.abs(oblDeg) > 1e-4 ? Math.tan((Math.max(-85, Math.min(85, oblDeg)) * Math.PI) / 180) * h : 0;
-      const offsetX = entity.align === 'center' ? -w * 0.5 : entity.align === 'right' ? -w : 0;
-      const corners = [
-        { x: entity.position.x + offsetX, y: entity.position.y },
-        { x: entity.position.x + offsetX + w, y: entity.position.y },
-        { x: entity.position.x + offsetX + w + shearX, y: entity.position.y + h },
-        { x: entity.position.x + offsetX + shearX, y: entity.position.y + h },
-      ].map((p) => rotatePoint(p, entity.position, entity.rotation));
+      const effH = effectiveTextHeight(doc, entity);
+      const corners = textShownCorners(
+        effH === entity.height ? entity : { ...entity, height: effH },
+        entity.widthFactor ?? tStyle?.widthFactor,
+        entity.obliqueDeg ?? tStyle?.obliqueDeg,
+      );
       return loopsIntersectRect([corners], box);
     }
     case 'mtext': {
-      const richLines = parseRichMText(entity.text, { height: entity.height });
-      const maxPlainLen = richLines.reduce((acc, rl) => {
-        const len = rl.spans.reduce((s, sp) => s + (sp.stack ? Math.max(sp.stack.top.length, sp.stack.bottom.length) + 1 : sp.text.length) * sp.heightScale, 0);
-        return Math.max(acc, len + (rl.indentEm ?? 0));
-      }, 0);
-      const w = Math.max(entity.width, maxPlainLen * entity.height * 0.62, entity.height * 3);
-      const h = Math.max(1, richLines.length) * entity.height * (entity.lineSpacing || 1.35);
-      const corners = [
-        { x: entity.position.x, y: entity.position.y },
-        { x: entity.position.x + w, y: entity.position.y },
-        { x: entity.position.x + w, y: entity.position.y - h },
-        { x: entity.position.x, y: entity.position.y - h },
-      ].map((p) => rotatePoint(p, entity.position, entity.rotation));
+      const effH = effectiveTextHeight(doc, entity);
+      const effW = effectiveMTextWidth(doc, entity);
+      const corners = mtextShownCorners(entity, effH, effW);
       return loopsIntersectRect([corners], box);
     }
     case 'circle': {
@@ -4470,9 +4724,9 @@ export function entityMatchesBox(
     case 'arctext': {
       const glyphs = arctextGlyphs(entity);
       if (glyphs.length === 0) return false;
-      const hw = Math.max(entity.height * 0.34, 1e-4);
-      const hDown = -entity.height * 0.12;
-      const hUp = entity.height * 0.95;
+      const hw = Math.max(entity.height * TEXT_CHAR_WIDTH * 0.5, 1e-4);
+      const hDown = -entity.height * TEXT_DESCENT;
+      const hUp = entity.height * TEXT_ASCENT;
       for (const g of glyphs) {
         const obb = orientedBoxCorners(g.pos, g.rotation, -hw, hw, hDown, hUp);
         if (loopsIntersectRect([obb], box)) return true;
@@ -4527,8 +4781,9 @@ export function entityMatchesBox(
       if (entity.text && entity.points.length > 0) {
         const tip = entity.points[entity.points.length - 1];
         const th = Math.max(0.1, entity.textHeight || 2.5);
-        const tw = Math.max(th, entity.text.length * th * 0.65);
-        const tb: BBox = { minX: tip.x, minY: tip.y - th * 0.5, maxX: tip.x + tw, maxY: tip.y + th * 1.1 };
+        const at = leaderTextOrigin(tip, th);
+        const tw = Math.max(th, estimateTextWidth(entity.text, th));
+        const tb: BBox = { minX: tip.x, minY: at.y - th * TEXT_DESCENT, maxX: at.x + tw, maxY: at.y + th * TEXT_ASCENT };
         if (bboxIntersects(box, tb)) return true;
       }
       return false;
@@ -4576,10 +4831,10 @@ export function entityMatchesBox(
       }
       const ds = resolveDimStyle(entity, doc);
       const th = Math.max(0.1, ds.textHeight * (entity.dimScale ?? ds.scale ?? 1));
-      const tw = Math.max(th, g.label.length * th * 0.62);
+      const tw = Math.max(th, estimateTextWidth(g.label, th));
       // Match canvasRenderer computeDimensionTextPos + textAngle (textAlign='center', textBaseline='alphabetic')!
       const tp = computeDimensionTextPos(g, th);
-      const tObb = orientedBoxCorners(tp, g.textAngle, -tw * 0.5, tw * 0.5, -th * 0.12, th * 0.95);
+      const tObb = orientedBoxCorners(tp, g.textAngle, -tw * 0.5, tw * 0.5, -th * 0.12, th * TEXT_ASCENT);
       return loopsIntersectRect([tObb], box);
     }
     case 'insert': {
@@ -4964,6 +5219,7 @@ export function pickBestEntity(
   let bestFillD = pickTol;
 
   const evaluateCandidate = (e: CadEntity, compiledIns?: CompiledInsert) => {
+    if (!isEntityVisible(e, doc)) return;
     if (filter && !filter(e)) return;
     const isFill = AREA_FILL_TYPES.has(e.type);
     let rawD: number;
@@ -4983,16 +5239,22 @@ export function pickBestEntity(
         const qy1 = worldPt.y + pad;
         if (compiledIns.bvh) {
           compiledIns.bvh.forEachIntersecting(qx0, qy0, qx1, qy1, (leafIdx) => {
-            const d = entityDistanceToPoint(compiledIns.leaves[leafIdx], worldPt, doc, 1);
+            const lf = compiledIns.leaves[leafIdx];
+            if (!isEntityVisible(lf, doc)) return;
+            const d = entityDistanceToPoint(lf, worldPt, doc, 1);
             if (d < rawD) rawD = d;
           });
           for (let k = 0; k < compiledIns.infiniteLeafIndices.length; k++) {
-            const d = entityDistanceToPoint(compiledIns.leaves[compiledIns.infiniteLeafIndices[k]], worldPt, doc, 1);
+            const lf = compiledIns.leaves[compiledIns.infiniteLeafIndices[k]];
+            if (!isEntityVisible(lf, doc)) continue;
+            const d = entityDistanceToPoint(lf, worldPt, doc, 1);
             if (d < rawD) rawD = d;
           }
         } else {
           for (let k = 0; k < compiledIns.leaves.length; k++) {
-            const d = entityDistanceToPoint(compiledIns.leaves[k], worldPt, doc, 1);
+            const lf = compiledIns.leaves[k];
+            if (!isEntityVisible(lf, doc)) continue;
+            const d = entityDistanceToPoint(lf, worldPt, doc, 1);
             if (d < rawD) rawD = d;
           }
         }
@@ -5067,7 +5329,7 @@ export function pickBestEntity(
 /** Table outer size, including the title band the renderer adds above the rows. */
 function tableSize(t: TableEntity): { w: number; h: number } {
   const w = t.colWidths.reduce((a, b) => a + b, 0);
-  const h = t.rowHeights.reduce((a, b) => a + b, 0) + (t.title ? t.textHeight * 2.2 : 0);
+  const h = t.rowHeights.reduce((a, b) => a + b, 0) + (t.title ? t.textHeight * TABLE_TITLE_ROW : 0);
   return { w, h };
 }
 
@@ -5076,7 +5338,7 @@ function moveTableCentre(t: TableEntity, map: (p: Point2D) => Point2D, sx = 1, s
   const { w, h } = tableSize(t);
   const c = map({ x: t.position.x + w / 2, y: t.position.y - h / 2 });
   const nw = t.colWidths.reduce((a, b) => a + b * sx, 0);
-  const nh = t.rowHeights.reduce((a, b) => a + b * sy, 0) + (t.title ? t.textHeight * textScale * 2.2 : 0);
+  const nh = t.rowHeights.reduce((a, b) => a + b * sy, 0) + (t.title ? t.textHeight * textScale * TABLE_TITLE_ROW : 0);
   return { x: c.x - nw / 2, y: c.y + nh / 2 };
 }
 
@@ -5496,7 +5758,7 @@ export function mirrorEntity<T extends CadEntity>(
     }
     case 'mtext': {
       const lineCount = Math.max(1, e.text.split('\n').length);
-      const totalH = lineCount * e.height * (e.lineSpacing || 1.35);
+      const totalH = mtextShownHeight(lineCount, e.height, e.lineSpacing);
       const p00 = e.position;
       const p10 = polarPoint(p00, e.width, e.rotation);
       const p01 = polarPoint(p00, totalH, e.rotation - Math.PI * 0.5);
@@ -5594,7 +5856,7 @@ export function mirrorEntity<T extends CadEntity>(
       break;
     case 'table': {
       const totalW = e.colWidths.reduce((a, b) => a + b, 0);
-      const totalH = e.rowHeights.reduce((a, b) => a + b, 0) + (e.title ? e.textHeight * 2.2 : 0);
+      const totalH = e.rowHeights.reduce((a, b) => a + b, 0) + (e.title ? e.textHeight * TABLE_TITLE_ROW : 0);
       const corners = [
         e.position,
         { x: e.position.x + totalW, y: e.position.y },
@@ -6031,7 +6293,7 @@ function transformOwnEntityByMatrix(e: CadEntity, m: Matrix2D, doc?: Pick<CadDoc
     }
     case 'mtext': {
       const lineCount = Math.max(1, e.text.split('\n').length);
-      const totalH = lineCount * e.height * (e.lineSpacing || 1.35);
+      const totalH = mtextShownHeight(lineCount, e.height, e.lineSpacing);
       const p00 = e.position;
       const p10 = polarPoint(p00, e.width, e.rotation);
       const p01 = polarPoint(p00, totalH, e.rotation - Math.PI * 0.5);
@@ -6251,7 +6513,7 @@ function transformOwnEntityByMatrix(e: CadEntity, m: Matrix2D, doc?: Pick<CadDoc
       break;
     case 'table': {
       const totalW = e.colWidths.reduce((a, b) => a + b, 0);
-      const totalH = e.rowHeights.reduce((a, b) => a + b, 0) + (e.title ? e.textHeight * 2.2 : 0);
+      const totalH = e.rowHeights.reduce((a, b) => a + b, 0) + (e.title ? e.textHeight * TABLE_TITLE_ROW : 0);
       if (flipped) {
         const corners = [
           e.position,
@@ -6307,6 +6569,10 @@ export function entityHasStretchPointInBoxes(entity: CadEntity, boxes: readonly 
   switch (entity.type) {
     case 'line':
       return pointInAnyBox(entity.p1, boxes) || pointInAnyBox(entity.p2, boxes);
+    case 'arc': {
+      const { start, end } = arcEndpoints(entity);
+      return pointInAnyBox(start, boxes) || pointInAnyBox(end, boxes) || pointInAnyBox(entity.center, boxes);
+    }
     case 'polyline':
       return entity.vertices.some((v) => pointInAnyBox(v, boxes));
     case 'spline':
@@ -6364,6 +6630,13 @@ export function collectStretchPointsInBoxes(
       pushIf(entity.p1);
       pushIf(entity.p2);
       break;
+    case 'arc': {
+      const { start, end } = arcEndpoints(entity);
+      pushIf(start);
+      pushIf(end);
+      pushIf(entity.center);
+      break;
+    }
     case 'polyline':
       for (const v of entity.vertices) {
         if (out.length >= cap) break;
@@ -6449,6 +6722,34 @@ export function stretchEntityMulti<T extends CadEntity>(
       e.p1 = mvIf(e.p1);
       e.p2 = mvIf(e.p2);
       break;
+    case 'arc': {
+      const { start, end } = arcEndpoints(e);
+      const startIn = pointInAnyBox(start, boxes);
+      const endIn = pointInAnyBox(end, boxes);
+      const centerIn = pointInAnyBox(e.center, boxes);
+      if ((startIn && endIn) || centerIn) {
+        return translateEntity(e, delta.x, delta.y);
+      }
+      if (startIn || endIn) {
+        const oldChord = dist(start, end);
+        const newStart = startIn ? { x: start.x + delta.x, y: start.y + delta.y } : start;
+        const newEnd = endIn ? { x: end.x + delta.x, y: end.y + delta.y } : end;
+        const newChord = dist(newStart, newEnd);
+        if (oldChord > EPS && newChord > EPS) {
+          const oldBulge = arcToBulge(e.startAngle, e.endAngle, !!e.clockwise);
+          const signedSagitta = oldBulge * (oldChord * 0.5);
+          const nextArc = bulgeToArc(newStart, newEnd, (2 * signedSagitta) / newChord);
+          if (nextArc && Number.isFinite(nextArc.radius) && nextArc.radius > EPS) {
+            e.center = nextArc.center;
+            e.radius = nextArc.radius;
+            e.startAngle = nextArc.startAngle;
+            e.endAngle = nextArc.endAngle;
+            e.clockwise = nextArc.clockwise;
+          }
+        }
+      }
+      break;
+    }
     case 'polyline':
       e.vertices = e.vertices.map((v) => {
         const np = mvIf(v);
@@ -6841,7 +7142,7 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
         ...style,
         id: createId(),
         type: 'text',
-        position: { x: last.x + entity.textHeight * 0.4, y: last.y },
+        position: leaderTextOrigin(last, entity.textHeight),
         text: entity.text,
         height: entity.textHeight,
         rotation: 0,
@@ -6890,13 +7191,13 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
   if (entity.type === 'table') {
     const out: CadEntity[] = [];
     const totalW = entity.colWidths.reduce((a, b) => a + b, 0);
-    const titleH = entity.title ? entity.textHeight * 2.2 : 0;
+    const titleH = entity.title ? entity.textHeight * TABLE_TITLE_ROW : 0;
     const totalH = titleH + entity.rowHeights.reduce((a, b) => a + b, 0);
     // Horizontal lines
     let cy = entity.position.y;
     out.push({ ...style, id: createId(), type: 'line', p1: { x: entity.position.x, y: cy }, p2: { x: entity.position.x + totalW, y: cy } });
     if (entity.title) {
-      out.push({ ...style, id: createId(), type: 'text', position: { x: entity.position.x + totalW * 0.5, y: cy - titleH * 0.7 }, text: entity.title, height: entity.textHeight * 1.1, rotation: 0, align: 'center', bold: true });
+      out.push({ ...style, id: createId(), type: 'text', position: { x: entity.position.x + totalW * 0.5, y: tableTextBaseline(cy, titleH, entity.textHeight * TABLE_TITLE_SCALE) }, text: entity.title, height: entity.textHeight * TABLE_TITLE_SCALE, rotation: 0, align: 'center', bold: true });
       cy -= titleH;
       out.push({ ...style, id: createId(), type: 'line', p1: { x: entity.position.x, y: cy }, p2: { x: entity.position.x + totalW, y: cy } });
     }
@@ -6907,7 +7208,7 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
         const cw = entity.colWidths[c] ?? 60;
         const val = entity.cells[r]?.[c] ?? '';
         if (val) {
-          out.push({ ...style, id: createId(), type: 'text', position: { x: cx + tableCellInset(entity.textHeight, cw), y: cy - rh * 0.7 }, text: val, height: entity.textHeight, rotation: 0, align: 'left' });
+          out.push({ ...style, id: createId(), type: 'text', position: { x: cx + tableCellInset(entity.textHeight, cw), y: tableTextBaseline(cy, rh, entity.textHeight) }, text: val, height: entity.textHeight, rotation: 0, align: 'left' });
         }
         cx += cw;
       }
@@ -7707,6 +8008,173 @@ export function joinEntities(
 }
 
 /**
+ * JOIN command wrapper: delegates chain assembly to `joinEntities`, then simplifies open chains
+ * made purely of collinear lines into one `LineEntity` and open chains made purely of cocircular
+ * arcs (< 360°) into one `ArcEntity`. Keeps `joinEntities` untouched for Laser Clean, Nesting,
+ * Hatch, and BOUNDARY.
+ */
+export function joinEntitiesForCommand(
+  entities: readonly CadEntity[],
+  tol = 1e-3,
+): { joined: (PolylineEntity | LineEntity | ArcEntity)[]; consumedIds: Set<string> } {
+  const copyStyle = (tmpl: CadEntity) => ({
+    layer: tmpl.layer,
+    color: tmpl.color,
+    ...(tmpl.colorAci !== undefined ? { colorAci: tmpl.colorAci } : {}),
+    ...(tmpl.colorTrueColor !== undefined ? { colorTrueColor: tmpl.colorTrueColor } : {}),
+    linetype: tmpl.linetype,
+    ...(tmpl.linetypeName !== undefined ? { linetypeName: tmpl.linetypeName } : {}),
+    lineweight: tmpl.lineweight,
+    ltscale: tmpl.ltscale,
+    ...(tmpl.visible !== undefined ? { visible: tmpl.visible } : {}),
+    ...(tmpl.transparency !== undefined ? { transparency: tmpl.transparency } : {}),
+    ...(tmpl.groupId !== undefined ? { groupId: tmpl.groupId } : {}),
+    ...(tmpl.url !== undefined ? { url: tmpl.url } : {}),
+    ...(tmpl.annotative !== undefined ? { annotative: tmpl.annotative } : {}),
+    ...(tmpl.plotStyleName !== undefined ? { plotStyleName: tmpl.plotStyleName } : {}),
+  });
+
+  const { joined: rawJoined, consumedIds: rawConsumed, consumedIdsByChain } = joinEntities(entities, tol, false);
+  const byId = new Map<string, CadEntity>();
+  for (const e of entities) byId.set(e.id, e);
+
+  const consumedIds = new Set<string>(rawConsumed);
+  const out: (PolylineEntity | LineEntity | ArcEntity)[] = [];
+
+  for (let i = 0; i < rawJoined.length; i++) {
+    const poly = rawJoined[i];
+    const chainIds = consumedIdsByChain[i];
+    const sources: CadEntity[] = [];
+    if (chainIds) {
+      for (const id of chainIds) {
+        const s = byId.get(id);
+        if (s) sources.push(s);
+      }
+    }
+    const tmpl = sources[0] ?? poly;
+    const style = copyStyle(tmpl);
+
+    // 1. Open chain made solely of collinear LineEntity pieces -> single LineEntity
+    if (!poly.closed && sources.length >= 2 && sources.every((s) => s.type === 'line') && poly.vertices.length >= 2) {
+      const hasBulge = poly.vertices.some((v) => Math.abs(v.bulge ?? 0) > 1e-7);
+      if (!hasBulge) {
+        const pStart = poly.vertices[0];
+        const pEnd = poly.vertices[poly.vertices.length - 1];
+        const span = dist(pStart, pEnd);
+        if (span > tol) {
+          const ux = (pEnd.x - pStart.x) / span;
+          const uy = (pEnd.y - pStart.y) / span;
+          const perpTol = Math.max(tol, span * 1e-6);
+          let collinear = true;
+          let prevProj = 0;
+          for (let k = 1; k < poly.vertices.length - 1; k++) {
+            const v = poly.vertices[k];
+            const dx = v.x - pStart.x;
+            const dy = v.y - pStart.y;
+            const perp = Math.abs(dx * uy - dy * ux);
+            const proj = dx * ux + dy * uy;
+            if (perp > perpTol || proj < prevProj - tol || proj > span + tol) {
+              collinear = false;
+              break;
+            }
+            prevProj = proj;
+          }
+          if (collinear) {
+            out.push({
+              ...style,
+              id: poly.id,
+              type: 'line',
+              p1: { x: pStart.x, y: pStart.y },
+              p2: { x: pEnd.x, y: pEnd.y },
+            });
+            continue;
+          }
+        }
+      }
+    }
+
+    // 2. Open chain made solely of cocircular ArcEntity pieces (< 360°) -> single ArcEntity
+    if (!poly.closed && sources.length >= 2 && sources.every((s): s is ArcEntity => s.type === 'arc') && poly.vertices.length >= 2) {
+      const ref = sources[0];
+      const sameCircle = sources.every(
+        (a) => dist(a.center, ref.center) <= tol && Math.abs(a.radius - ref.radius) <= tol,
+      );
+      if (sameCircle && ref.radius > EPS) {
+        let sign = 0;
+        let totalSweep = 0;
+        let consistentArcs = true;
+        for (let k = 0; k < poly.vertices.length - 1; k++) {
+          const b = poly.vertices[k].bulge ?? 0;
+          if (Math.abs(b) <= 1e-7) {
+            consistentArcs = false;
+            break;
+          }
+          const s = Math.sign(b);
+          if (sign === 0) sign = s;
+          else if (s !== sign) {
+            consistentArcs = false;
+            break;
+          }
+          totalSweep += 4 * Math.atan(Math.abs(b));
+        }
+        if (consistentArcs && totalSweep > 1e-4 && totalSweep < Math.PI * 2 - 1e-4) {
+          const pStart = poly.vertices[0];
+          const pEnd = poly.vertices[poly.vertices.length - 1];
+          const aStart = normalizeAngle(angleBetweenPoints(ref.center, pStart));
+          const aEnd = normalizeAngle(angleBetweenPoints(ref.center, pEnd));
+          const outStart = sign > 0 ? aStart : aEnd;
+          const outEnd = sign > 0 ? aEnd : aStart;
+          const outSweep = arcSweepCCW(outStart, outEnd);
+          const sweepTol = Math.max(1e-2, (tol / ref.radius) * 4);
+          if (Math.abs(outSweep - totalSweep) <= sweepTol) {
+            out.push({
+              ...style,
+              id: poly.id,
+              type: 'arc',
+              center: { ...ref.center },
+              radius: ref.radius,
+              startAngle: outStart,
+              endAngle: outEnd,
+              clockwise: false,
+            });
+            continue;
+          }
+        }
+      }
+    }
+
+    // 3. Otherwise keep as PolylineEntity (preserving full style metadata from template)
+    out.push({
+      ...style,
+      id: poly.id,
+      type: 'polyline',
+      vertices: poly.vertices,
+      closed: poly.closed,
+    });
+  }
+
+  // 4. Standalone overlapping collinear line groups not chained to any third object
+  const overlapMerged = mergeOverlappingJoinLines(entities, tol);
+  for (const [keepId, merged] of overlapMerged) {
+    if (!merged || consumedIds.has(keepId)) continue;
+    const keepEnt = byId.get(keepId);
+    if (!keepEnt || keepEnt.type !== 'line') continue;
+    if (merged.alsoConsumes.some((id) => consumedIds.has(id))) continue;
+    consumedIds.add(keepId);
+    for (const id of merged.alsoConsumes) consumedIds.add(id);
+    out.push({
+      ...copyStyle(keepEnt),
+      id: createId(),
+      type: 'line',
+      p1: { x: merged.p1.x, y: merged.p1.y },
+      p2: { x: merged.p2.x, y: merged.p2.y },
+    });
+  }
+
+  return { joined: out, consumedIds };
+}
+
+/**
  * JOIN helper: lines that lie on top of a collinear line (overlapping by more than `tol`, or identical) become one
  * line. The map gives, per line id, the merged line (on the first line of a group, with the ids it absorbs) or
  * null for a line absorbed by another. Lines that only touch end to end are not in the map.
@@ -8170,6 +8638,151 @@ export function detectEnclosedLoops(
   return [outer.loop, ...islands];
 }
 
+/**
+ * Extract exact closed `PolylineVertex[]` (preserving true circular arc bulges and original vertices)
+ * from a single closed entity for `BOUNDARY`. Full ellipses and closed splines are sampled finely.
+ */
+export function extractClosedPolylineVertices(entity: CadEntity): PolylineVertex[] | null {
+  if (entity.type === 'polyline') {
+    if (!polylineIsClosedLoop(entity.vertices, entity.closed)) return null;
+    const verts: PolylineVertex[] = entity.vertices.map((v) =>
+      v.bulge && Math.abs(v.bulge) > 1e-9 ? { x: v.x, y: v.y, bulge: v.bulge } : { x: v.x, y: v.y },
+    );
+    const first = verts[0];
+    const last = verts[verts.length - 1];
+    if (verts.length >= 4 && !last.bulge && first.x === last.x && first.y === last.y) {
+      const second = verts.find((p) => p.x !== first.x || p.y !== first.y);
+      if (second && verts.some((p) => (p.x !== first.x || p.y !== first.y) && (p.x !== second.x || p.y !== second.y))) {
+        verts.pop();
+      }
+    }
+    return verts;
+  }
+  if (entity.type === 'circle') {
+    if (!(entity.radius > 1e-7)) return null;
+    return [
+      { x: entity.center.x + entity.radius, y: entity.center.y, bulge: 1 },
+      { x: entity.center.x - entity.radius, y: entity.center.y, bulge: 1 },
+    ];
+  }
+  if (entity.type === 'ellipse' && (entity.startAngle === undefined || (entity.endAngle !== undefined && isFullEllipseSweep(entity.startAngle, entity.endAngle)))) {
+    const pts = sampleEllipse(entity, 256);
+    if (pts.length > 3 && eqPt(pts[0], pts[pts.length - 1], 1e-9)) pts.pop();
+    return pts.map(({ x, y }) => ({ x, y }));
+  }
+  if (entity.type === 'spline' && entity.points.length >= 3 && splineIsClosed(entity)) {
+    const pts = sampleSplineEntity(entity, 24);
+    if (pts.length > 3 && eqPt(pts[0], pts[pts.length - 1], 1e-9)) pts.pop();
+    return pts.map(({ x, y }) => ({ x, y }));
+  }
+  if (entity.type === 'wipeout' && entity.points.length >= 3) {
+    return entity.points.map(({ x, y }) => ({ x, y }));
+  }
+  return null;
+}
+
+/**
+ * Single-pass exact curved boundary detection for `BOUNDARY` (including `HPGAPTOL` gap bridging).
+ * Preserves true circular arcs as polyline bulges and original endpoints across lines, arcs, circles,
+ * polylines with bulges, and blocks, while sampling only elliptical/spline spans finely.
+ */
+export function detectEnclosedBoundary(
+  doc: CadDocument,
+  seedPoint: Point2D,
+  gapTolerance = 0,
+): { vertices: PolylineVertex[] | null; leakPoints: Point2D[]; usedGapBridge: boolean } {
+  const candidates: Array<{ vertices: PolylineVertex[]; area: number; isSingleEntity: boolean }> = [];
+  const allPrims: CurvePrimitive[] = [];
+
+  for (const e of boundaryCandidateEntities(doc)) {
+    if (!isEntityVisible(e, doc)) continue;
+    if (
+      e.type === 'hatch' ||
+      e.type === 'gradient' ||
+      e.type === 'region' ||
+      e.type === 'text' ||
+      e.type === 'mtext' ||
+      e.type === 'dimension' ||
+      e.type === 'image' ||
+      e.type === 'table' ||
+      e.type === 'tolerance' ||
+      e.type === 'leader' ||
+      e.type === 'arctext'
+    ) {
+      continue;
+    }
+
+    const single = extractClosedPolylineVertices(e);
+    if (single && single.length >= 2 && pointInBulgePolyline(seedPoint, single)) {
+      const area = Math.abs(polylineSignedArea(single, true));
+      if (area > 1e-6) {
+        candidates.push({ vertices: single, area, isSingleEntity: true });
+      }
+    }
+
+    // Collect exact primitives in the same pass (finer sampling for ellipses & splines only).
+    if (e.type === 'ellipse') {
+      const pts =
+        e.startAngle !== undefined && e.endAngle !== undefined
+          ? sampleEllipticalArc(e, 128)
+          : sampleEllipse(e, 256);
+      for (let i = 0; i < pts.length - 1; i++) {
+        allPrims.push({ kind: 'segment', p1: pts[i], p2: pts[i + 1] });
+      }
+    } else if (e.type === 'spline') {
+      const pts = sampleSplineEntity(e, 24);
+      for (let i = 0; i < pts.length - 1; i++) {
+        allPrims.push({ kind: 'segment', p1: pts[i], p2: pts[i + 1] });
+      }
+    } else if (e.type === 'wipeout') {
+      for (let i = 0; i < e.points.length; i++) {
+        allPrims.push({ kind: 'segment', p1: e.points[i], p2: e.points[(i + 1) % e.points.length] });
+      }
+    } else {
+      allPrims.push(...entityToPrimitives(e, doc));
+    }
+  }
+
+  const traced = traceEnclosedPolyline(allPrims, seedPoint);
+  if (traced && traced.length >= 2) {
+    const tracedArea = Math.abs(polylineSignedArea(traced, true));
+    const tracedBB = bboxFromPoints(sampleBulgeLoopForFill(traced));
+    const duplicatesSingle = candidates.some((c) => {
+      if (!c.isSingleEntity) return false;
+      const areaDiff = Math.abs(c.area - tracedArea) / Math.max(c.area, 1e-6);
+      if (areaDiff > 0.01) return false;
+      const cb = bboxFromPoints(sampleBulgeLoopForFill(c.vertices));
+      const span = Math.max(cb.maxX - cb.minX, cb.maxY - cb.minY, 1);
+      return (
+        Math.abs(cb.minX - tracedBB.minX) <= span * 0.02 &&
+        Math.abs(cb.maxX - tracedBB.maxX) <= span * 0.02 &&
+        Math.abs(cb.minY - tracedBB.minY) <= span * 0.02 &&
+        Math.abs(cb.maxY - tracedBB.maxY) <= span * 0.02
+      );
+    });
+    if (!duplicatesSingle && tracedArea > 1e-6) {
+      candidates.push({ vertices: traced, area: tracedArea, isSingleEntity: false });
+    }
+  }
+
+  if (candidates.length > 0) {
+    candidates.sort((a, b) => a.area - b.area);
+    return { vertices: candidates[0].vertices, leakPoints: [], usedGapBridge: false };
+  }
+
+  if (gapTolerance > 0) {
+    const bridged = traceEnclosedPolylineWithGapTolerance(allPrims, seedPoint, gapTolerance);
+    if (bridged.loop && bridged.loop.length >= 2) {
+      return { vertices: bridged.loop, leakPoints: [], usedGapBridge: true };
+    }
+    const leakTol = Math.max(1e-3, gapTolerance * 0.1);
+    const leaks = leakTol <= 1.001e-4 ? bridged.leaks : findBoundaryLeakPoints(allPrims, leakTol);
+    return { vertices: null, leakPoints: leaks, usedGapBridge: false };
+  }
+
+  return { vertices: null, leakPoints: findBoundaryLeakPoints(allPrims, 1e-3), usedGapBridge: false };
+}
+
 // ---------- INQUIRY / LIST SUMMARY ----------
 
 export interface EntityMetrics {
@@ -8306,6 +8919,11 @@ export function exactLoopMeasure(
       const m = fromEntity(e);
       if (m) return m;
     }
+  }
+  const tracedExact = getTracedLoopExactMeasure(loop);
+  if (tracedExact) {
+    const sign = sampled < 0 ? -1 : 1;
+    return { signedArea: sign * tracedExact.area, length: tracedExact.length, exact: true };
   }
   return { signedArea: sampled, length: closedPathLength(loop), exact: false };
 }

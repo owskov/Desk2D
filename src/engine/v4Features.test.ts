@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { expectGrowth } from '../test-support/growth';
+import { expectWorkGrowth } from '../test-support/workCount';
+import { getLastTabSubdivisionWorkSteps } from '@cam/camOps';
 import {
   buildArcSlotVertices,
   buildStraightSlotVertices,
@@ -1666,9 +1667,9 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
     expect(gcInc.gcode).toContain('G0 X0 Y0'); // fell back cleanly to startPt!
 
     // 3. O(N + T) holding-tab subdivision handles a 16,384-vertex closed polygon rapidly (no quadratic slowdown!)
-    // A growth check (#203) compares N = 4,096 with N = 16,384, interleaved under the same load, fastest of each, with
-    // a fresh drawing per run. Linear growth gives a ratio near 4 and quadratic near 16; the limit is 8. A fixed time
-    // limit is not used, because it fails whenever the PC is busy.
+    // Deterministic work-count growth check (100% independent of CPU speed/GC load): compares exact loop steps,
+    // vertex reads, and geometry math calls at N = 4,096 vs N = 16,384. Linear O(N + T) gives ~4.00; an O(N^2)
+    // regression gives ~16 and fails the limit of 8.
     const camRing = (n: number) => {
       const camDoc = createBlankDocument(`Cam${n}`, 'mm');
       const verts = Array.from({ length: n }, (_, i) => {
@@ -1679,14 +1680,19 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
       camDoc.entities.push(ring);
       return { camDoc, ring };
     };
-    expectGrowth({
+    const tabWork = expectWorkGrowth({
       label: 'holding-tab subdivision of a closed ring',
       sizes: [4096, 16384],
       prepare: camRing,
       measure: ({ camDoc, ring }) =>
         exportDocumentToGcode(camDoc, [ring.id], { cutDepth: 2, stepDown: 2, holdingTabs: 4, tabWidth: 5, tabHeight: 1 }),
-      check: (gc) => expect(gc.error).toBeUndefined(),
+      readExtraSteps: getLastTabSubdivisionWorkSteps,
+      check: (gc) => {
+        expect(gc.error).toBeUndefined();
+        expect((gc.gcode.match(/; Holding tab/g) ?? []).length).toBeGreaterThanOrEqual(4);
+      },
     });
+    expect(tabWork.big.extra).toBeLessThanOrEqual(16384 * 6);
 
     // 5. Polyline edge-scoped horizontal/vertical DOF does NOT falsely conflict across distinct edges!
     const polyDofDoc = createBlankDocument('PolyHV', 'mm');

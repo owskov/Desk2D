@@ -5,11 +5,11 @@ import { useMyBlocks } from './useMyBlocks';
 import { entityTypeLabel } from './entityTypeLabel';
 import { StartupFields } from './QuickSetup';
 import type { StartupPreferences } from '@core/startupPreferences';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { NumberInput } from './NumberInput';
 import { DataLinkDialog } from './DataLinkDialog';
 import { WorkingDrawingDialog } from './WorkingDrawingDialog';
-import { stashDialogDraft, useDialogDraft } from './dialogDrafts';
+import { clearDialogDraft, stashDialogDraft, useDialogDraft } from './dialogDrafts';
 import { placementBlockedReason, type PlaceEntitiesRequest } from '../engine/annotatePlacement';
 import { HatchPatternName, Point2D } from '@geom/index';
 import {
@@ -104,7 +104,7 @@ import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { checkSheetFit, computeTiledPdfGrid, modelPlotExtents } from '@export/index';
 import { inspectNestExport, nestSheetsOnlyDoc } from '@cam/index';
 import { NestExportChoice } from './NestExportChoice';
-import { renderPlotPreview, type UxCanvasOverlay } from '@renderer/index';
+import { getRasterImageReadyRev, renderPlotPreview, subscribeRasterImageReady, type UxCanvasOverlay } from '@renderer/index';
 import { V3DialogName, V3Dialogs } from './V3Dialogs';
 import type { CompareSession } from './CompareResultsPanel';
 import type { CompareFileFacts } from '@core/compareOrder';
@@ -189,14 +189,14 @@ const V3_DIALOG_SET = new Set<string>([
   'spell', 'aliases', 'field', 'attributes', 'preflight', 'wireReport', 'wblock',
 ]);
 
-export interface MTextDraft {
+export type MTextDraft = {
   text: string;
   px: number;
   py: number;
   height: number;
   width: number;
   rot: number;
-}
+};
 
 interface DialogsProps {
   dialog: ActiveDialog;
@@ -306,6 +306,7 @@ interface DialogsProps {
   onOpenDimStyles?: () => void;
   onUxOverlayChange?: (overlay: UxCanvasOverlay | null) => void;
   onSelectIds: (ids: Set<string>) => void;
+  onSwitchSpace?: (space: string) => void;
   onCreateMText: (text: string, pos: Point2D, height: number, width: number, rotDeg: number) => void;
   onCreateTable: (table: Omit<TableEntity, 'id' | 'type' | 'layer' | 'color' | 'linetype' | 'lineweight' | 'ltscale'>) => void;
   onSaveView: (name: string) => void;
@@ -789,11 +790,13 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         )}
         {dialog === 'mtext' && (
           <MTextModal
+            doc={doc}
             defaultPos={cursorWorld}
             defaultHeight={doc.settings.textHeight}
             units={doc.settings.units}
             initialDraft={props.mtextDraft ?? null}
             onClose={onClose}
+            onSwitchToModel={props.onSwitchSpace ? () => props.onSwitchSpace!('model') : undefined}
             onCreate={props.onCreateMText}
             onStartPickPoint={props.onStartMTextPickPoint}
           />
@@ -1098,6 +1101,8 @@ const PlotModal: React.FC<{
     [plotDoc, cfg.tiledPrint, cfg.paperSize, cfg.orientation, cfg.tileScale, cfg.tileOverlapMm],
   );
 
+  const rasterImageRev = useSyncExternalStore(subscribeRasterImageReady, getRasterImageReadyRev);
+
   useEffect(() => {
     const canvas = previewCanvasRef.current;
     if (!canvas) return;
@@ -1127,7 +1132,7 @@ const PlotModal: React.FC<{
           }
         : null,
     );
-  }, [plotDoc, cfg, tileGrid]);
+  }, [plotDoc, cfg, tileGrid, rasterImageRev]);
 
   const paperDim = PAPER_SIZES_MM[cfg.paperSize];
   const sheetDimText =
@@ -1393,7 +1398,7 @@ const PlotModal: React.FC<{
                 </span>
               );
             })()}
-            <label className="check-inline" title={cfg.monochrome ? 'Already black & white in Monochrome mode' : 'Improves legibility of yellow, cyan, and pale colors on white paper'}>
+            <label className="check-inline" title={cfg.monochrome ? tr('Already black & white in Monochrome mode') : tr('Darkens yellow, cyan, and pale lines and text on white paper (solid fills keep their lightness)')}>
               <input
                 type="checkbox"
                 data-testid="plot-auto-darken"
@@ -3601,15 +3606,18 @@ const QSelectModal: React.FC<{
 };
 
 const MTextModal: React.FC<{
+  doc: CadDocument;
   defaultPos: Point2D;
   defaultHeight: number;
   units: CadUnit;
   initialDraft?: MTextDraft | null;
   onClose: () => void;
+  onSwitchToModel?: () => void;
   onCreate: (text: string, pos: Point2D, height: number, width: number, rotDeg: number) => void;
   onStartPickPoint?: (draft: MTextDraft) => void;
-}> = ({ defaultPos, defaultHeight, units, initialDraft, onClose, onCreate, onStartPickPoint }) => {
-  const { tr } = useUiI18n();
+}> = ({ doc, defaultPos, defaultHeight, units, initialDraft, onClose, onSwitchToModel, onCreate, onStartPickPoint }) => {
+  const { tr, lang } = useUiI18n();
+  const stashed = useDialogDraft<MTextDraft>('MTEXT');
   const unitWord =
     units === 'in'
       ? 'INCHES'
@@ -3621,13 +3629,19 @@ const MTextModal: React.FC<{
             ? 'CENTIMETERS'
             : 'MILLIMETERS';
   const initH = defaultHeight > 0 ? defaultHeight : units === 'in' ? 0.125 : 12;
-  const [text, setText] = useState(initialDraft?.text ?? `NOTE:\nALL DIMENSIONS IN ${unitWord}`);
+  const [text, setText] = useState(initialDraft?.text ?? stashed.text ?? `NOTE:\nALL DIMENSIONS IN ${unitWord}`);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const [px, setPx] = useState(initialDraft?.px ?? Number(defaultPos.x.toFixed(3)));
-  const [py, setPy] = useState(initialDraft?.py ?? Number(defaultPos.y.toFixed(3)));
-  const [height, setHeight] = useState(initialDraft?.height ?? initH);
-  const [width, setWidth] = useState(initialDraft?.width ?? Number((initH * 15).toFixed(3)));
-  const [rot, setRot] = useState(initialDraft?.rot ?? 0);
+  const [px, setPx] = useState(initialDraft?.px ?? stashed.px ?? Number(defaultPos.x.toFixed(3)));
+  const [py, setPy] = useState(initialDraft?.py ?? stashed.py ?? Number(defaultPos.y.toFixed(3)));
+  const [height, setHeight] = useState(initialDraft?.height ?? stashed.height ?? initH);
+  const [width, setWidth] = useState(initialDraft?.width ?? stashed.width ?? Number((initH * 15).toFixed(3)));
+  const [rot, setRot] = useState(initialDraft?.rot ?? stashed.rot ?? 0);
+  const [placeBlock, setPlaceBlock] = useState<string | null>(null);
+  useEffect(() => {
+    if (!placementBlockedReason(doc)) setPlaceBlock(null);
+  }, [doc]);
+
+  const currentDraft = (): MTextDraft => ({ text, px, py, height, width, rot });
 
   const wrapSelection = (before: string, after: string, fallbackInner: string) => {
     const el = textareaRef.current;
@@ -3674,8 +3688,14 @@ const MTextModal: React.FC<{
             className="mini-btn span-2"
             data-testid="mtext-pick-point-btn"
             onClick={() => {
+              const blocked = placementBlockedReason(doc);
+              if (blocked) {
+                stashDialogDraft('MTEXT', currentDraft());
+                setPlaceBlock(blocked);
+                return;
+              }
               onClose();
-              onStartPickPoint({ text, px, py, height, width, rot });
+              onStartPickPoint(currentDraft());
             }}
           >
             {tr("⌖ Pick Position on Canvas →")}
@@ -3687,11 +3707,37 @@ const MTextModal: React.FC<{
       </div>
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={onClose}>{tr("Cancel")}</button>
+        {placeBlock && (
+          <p className="prop-hint" role="alert" style={{ margin: 0, color: 'var(--red, #ef4444)' }}>
+            {tr(placeBlock)}
+          </p>
+        )}
+        {placeBlock && doc.activeSpace !== 'model' && onSwitchToModel && (
+          <button
+            type="button"
+            className="btn-secondary"
+            data-testid="mtext-switch-model-btn"
+            onClick={() => {
+              stashDialogDraft('MTEXT', currentDraft());
+              onSwitchToModel();
+              setPlaceBlock(null);
+            }}
+          >
+            {trFmt('Switch to {tab}', { tab: tUi('status.model', lang) }, lang)}
+          </button>
+        )}
         <button
           type="button"
           className="btn-primary"
           disabled={!text.trim()}
           onClick={() => {
+            const blocked = placementBlockedReason(doc);
+            if (blocked) {
+              stashDialogDraft('MTEXT', currentDraft());
+              setPlaceBlock(blocked);
+              return;
+            }
+            clearDialogDraft('MTEXT');
             onCreate(text, { x: px, y: py }, Math.max(0.001, height), Math.max(0.001, width), rot);
             onClose();
           }}
@@ -4656,7 +4702,8 @@ const TableModal: React.FC<{
             const evaluated = evaluateTableFormulas(rawTbl);
             const autoColWidths = Array.from({ length: cols }, (_, ci) => {
               const maxChars = Math.max(4, ...evaluated.cells.map((row) => (row[ci] ?? '').length));
-              return Number(Math.max(effTh * 6, maxChars * effTh * 0.78 + effTh * 2.2).toFixed(4));
+              // Shown letters are about 0.77 × height wide (capitals of the text height); keep a quarter more room.
+              return Number(Math.max(effTh * 6, maxChars * effTh * 0.95 + effTh * 2.2).toFixed(4));
             });
             stashDialogDraft('TABLE', { title, rows, cols, th, cells });
             onCreate({

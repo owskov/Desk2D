@@ -206,16 +206,18 @@ export const camReferenceLayerText = (n: number, layer: string, lang: AppLanguag
 /**
  * Outlines too narrow for the cutter: `holes` holes or slots and `parts` parts with a narrow notch. With only one kind
  * the count picks the singular or plural sentence; with both, each count is a singular/plural part (context
- * `camTooSmall::`) of a plural sentence. The Danish sentence gives only their total and leaves out the bit size, so
- * Danish keeps its inline wording.
+ * `camTooSmall::`) of a plural sentence. When `roundHolesOnly` is true (every left-out outline is a round hole), the
+ * sentence describes holes smaller than the bit/cutter directly instead of "hole or slot".
  */
-export const camTooSmallText = (holes: number, parts: number, routerOnly: boolean, dia: number, units: string, lang: AppLanguage) => {
-  if (lang === 'da') {
-    const one = holes + parts === 1;
-    return `${holes + parts} omrids har en åbning eller udskæring, der er for smal til værktøjet. ${routerOnly
-      ? `${one ? 'Det' : 'De'} udelades fra G-koden og medtages i laser- eller plasmafilen.`
-      : `${one ? 'Det' : 'De'} udelades fra skærejobbet.`} Brug et mindre værktøj, eller gør ${one ? 'åbningen' : 'åbningerne'} bredere på tegningen.`;
-  }
+export const camTooSmallText = (
+  holes: number,
+  parts: number,
+  routerOnly: boolean,
+  dia: number,
+  units: string,
+  lang: AppLanguage,
+  roundHolesOnly = false,
+) => {
   const vars = { v0: holes, v1: parts, v2: dia, v3: units };
   if (holes > 0 && parts > 0) {
     const both = {
@@ -235,6 +237,11 @@ export const camTooSmallText = (holes: number, parts: number, routerOnly: boolea
         ? f('1 part with a narrow notch is narrower than the Ø{v2} {v3} router bit and is left out of the G-code (a laser / plasma file still includes it) — use a smaller bit, or widen it in the drawing.', vars, lang)
         : f('{v1} parts with a narrow notch are narrower than the Ø{v2} {v3} router bit and are left out of the G-code (a laser / plasma file still includes them) — use a smaller bit, or widen them in the drawing.', vars, lang);
     }
+    if (roundHolesOnly) {
+      return holes === 1
+        ? f('1 hole is smaller than the Ø{v2} {v3} router bit and is left out of the G-code (a laser / plasma file still includes it) — use a smaller bit, or widen it in the drawing.', vars, lang)
+        : f('{v0} holes are smaller than the Ø{v2} {v3} router bit and are left out of the G-code (a laser / plasma file still includes them) — use a smaller bit, or widen them in the drawing.', vars, lang);
+    }
     return holes === 1
       ? f('1 hole or slot is narrower than the Ø{v2} {v3} router bit and is left out of the G-code (a laser / plasma file still includes it) — use a smaller bit, or widen it in the drawing.', vars, lang)
       : f('{v0} holes or slots are narrower than the Ø{v2} {v3} router bit and are left out of the G-code (a laser / plasma file still includes them) — use a smaller bit, or widen them in the drawing.', vars, lang);
@@ -243,6 +250,11 @@ export const camTooSmallText = (holes: number, parts: number, routerOnly: boolea
     return parts === 1
       ? f('1 part with a narrow notch is narrower than the cutter and is NOT cut — use a smaller bit, or widen it in the drawing.', vars, lang)
       : f('{v1} parts with a narrow notch are narrower than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.', vars, lang);
+  }
+  if (roundHolesOnly) {
+    return holes === 1
+      ? f('1 hole is smaller than the cutter and is NOT cut — use a smaller bit, or widen it in the drawing.', vars, lang)
+      : f('{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.', vars, lang);
   }
   return holes === 1
     ? f('1 hole or slot is narrower than the cutter and is NOT cut — use a smaller bit, or widen it in the drawing.', vars, lang)

@@ -1,4 +1,4 @@
-import { UI_TRANSLATIONS, type AppLanguage } from './i18n';
+import { UI_TRANSLATIONS, hasUiKey, type AppLanguage } from './i18n';
 
 // oversaet-rest-kommandoer-01: the history lines the command files write (v3/v4/v5 commands, power edit, blocks and
 // xrefs, symbols, sheets and CAM). The engine keeps writing English, so scripts, MCP and tests read the same text.
@@ -72,7 +72,7 @@ export function commandFileHistoryLine(line: string, lang: AppLanguage): string 
   const written = writtenHistoryLine(line, lang);
   if (written !== null) return written;
   const key = `${HISTORY_CTX}::${line}`;
-  if (!Object.prototype.hasOwnProperty.call(UI_TRANSLATIONS.en, key)) return null;
+  if (!hasUiKey(key, lang)) return null;
   return translatedKey(line, lang);
 }
 

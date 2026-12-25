@@ -189,7 +189,7 @@
         "Relative koordinater: sett @ foran (for eksempel @50,25) for å måle fra forrige punkt.",
         "Polare koordinater: skriv @avstand<vinkel i grader mot klokken (for eksempel @120<45).",
         "Direkte avstandsinntasting: pek med markøren langs en Orto- eller Polar-hjelpelinje, skriv inn ett tall (for eksempel 250) og trykk Enter.",
-        "Komma på kommandolinjen: som standard skiller et komma x og y, så 12,5 er punktet x=12, y=5 (skriv 12.5 for et tall). I Innstillinger kan du i stedet velge Desimaltegn (12,5): da er 12,5 et tall, og et punkt skrives 10,5;20. Første gang du skriver 12,5 der Desk2D venter ett tall, spør Desk2D. @ og < virker med begge valg; skript, LISP og AI-kommandoer leser alltid komma som x,y.",
+        "Komma på kommandolinjen: som standard skiller komma x og y, så 12,5 er punktet x=12, y=5 (skriv 12.5 for et tall). I Innstillinger kan du i stedet velge Desimaltegn (12,5): da er 12,5 et tall, og et punkt skrives 10,5;20. Første gang du skriver 12,5 der ett tall forventes, spør Desk2D med Desimaltegn forhåndsvalgt (Enter bruker 12,5; Esc beholder teksten). Når Skiller x og y er valgt, avvises et komma-par med et tips på trinn som bare tar ett tall. @ og < virker med begge valg; skript, LISP og AI-kommandoer leser alltid komma som x,y.",
         "Brøker i tegninger i tommer og fot: 6-3/4 og 6 3/4 er 6,75, og 3/4 er 0,75, også i @6-3/4<0, @1-1/2,2-1/4 og i tallfeltene i Egenskaper og dialogbokser. I tegninger i millimeter er 100-3/4 lik 100 minus 3/4 (skriv 100+3/4 for 100,75). Kommandohistorikken viser hvilket tall som ble brukt. På kommandolinjen avslutter et mellomrom inntastingen som Enter, så skriv 6-3/4 uten mellomrom.",
         "Vinkler er grader og leses likt i alle tegningsenheter: 45-1/2 er 45 minus 1/2 = 44,5 (skriv 45+1/2 for 45,5) på kommandolinjen, ved markøren, i @10<45-1/2 og i skript, og kommandohistorikken sier det. Vinkelfeltene i Egenskaper og dialogbokser tar ikke 45-1/2; skriv 44,5. Det finnes ingen vinkellås med <45: skriv lengden og vinkelen sammen (@10<45).",
         "Bruk UCS til å flytte eller rotere arbeidsorigo for skrå fløyer eller roterte delsammenstillinger; klikk på UCS-knappen på statuslinjen for å tilbakestille til WCS."
@@ -364,11 +364,16 @@
         "Transformer valgte objekter med MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) og STRETCH (S).",
         "I TRIM kan du bruke Velg skjærekant for å begrense neste kutt til én kontur. Det hjelper når originalen og en parallell kopi begge krysser den samme sirkelen.",
         "Rydd opp i skjæringspunkter med TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) og JOIN (J).",
+        "TRIM og BREAK virker også på ellipser, ellipsebuer og åpne eller lukkede splines; STRETCH flytter ett endepunkt på en bue mens den andre enden og buehøyden beholdes; JOIN slår sammen kollineære linjer til én linje og buer på samme sirkel til én bue; og LENGTHEN virker på åpne polylinjer (med bevart sentrum og radius på endebuer) og åpne splines.",
         "Bruk BREAKATPOINT for å dele et objekt i ett enkelt valgt punkt.",
         "Lag parallell geometri med OFFSET (O) eller mønsterkopier med ARRAY (rektangulær, polar eller langs bane).",
         "Velg et objekt når ingen kommando er aktiv for å vise blå grep; klikk på et grep for å strekke endepunkter, sentrum eller radier direkte.",
         "Bruk MATCHPROP (MA) for å overføre lag, farge og linjetype mellom objekter, og OVERKILL for å fjerne dupliserte overlappende linjer.",
-        "Bruk OOPS for å gjenopprette de sist slettede objektene."
+        "Bruk OOPS for å gjenopprette de sist slettede objektene.",
+        "Ctrl+V og Lim inn i høyreklikkmenyen setter de kopierte objektene på markøren med objektsnap: klikk eller skriv x,y for kopiens nedre venstre hjørne, eller trykk Esc for ikke å lime inn noe. PASTEORIG limer inn objekter som er kopiert i en annen tegning, på koordinatene de ble kopiert fra.",
+        "FILLET og CHAMFER virker også på et rektangel eller en lukket polylinje: velg to av kantene for å avrunde eller fase av hjørnet mellom dem (radius 0 gjør det skarpt igjen).",
+        "FILLET avrunder også mellom en linje og en sirkel, to buer, en bue og en sirkel eller to sirkler (sirkler trimmes ikke; linjer og buer trimmes eller forlenges til tangeringspunktet).",
+        "Objekter på låste lag endres ikke. Ligger alt du valgte på et låst lag, nevner kommandoen laget og tilbyr å låse det opp; er bare noen objekter låst, virker den på resten og sier hvor mange den hoppet over."
       ]
     },
     "layers-properties": {
@@ -403,7 +408,8 @@
         "Hold objektenes farge, linjetype og linjetykkelse satt til BYLAYER, slik at endringer på et lag oppdaterer alle objekter på laget konsekvent.",
         "Slå på LWT på statuslinjen for å forhåndsvise reelle millimeter-linjetykkelser på skjermen.",
         "Kjør PURGE (rydd ubrukte) for å fjerne ubrukte lag, blokker og stiler fra tunge importerte tegninger.",
-        "Sett inn › Gi nytt navn (RENAME) gir en blokk, et lag, en tekststil eller en målstil et nytt navn, og alt som bruker den, følger med i ett angretrinn. Navn beholder bokstavene du skriver: Vegger forblir Vegger, og Vegger og VEGGER er samme navn."
+        "Sett inn › Gi nytt navn (RENAME) gir en blokk, et lag, en tekststil eller en målstil et nytt navn, og alt som bruker den, følger med i ett angretrinn. Navn beholder bokstavene du skriver: Vegger forblir Vegger, og Vegger og VEGGER er samme navn.",
+        "Gjeldende lag kan ikke fryses; gjør du et frosset lag gjeldende, tines det. Filteret i panelet Lag finner lagene der navnet begynner med teksten du skriver; * står for vilkårlige tegn og ? for ett (E-* finner alle lag som begynner med E-)."
       ]
     },
     "blocks-xrefs": {
@@ -442,7 +448,8 @@
         "Sett inn › Blokkredigering (BEDIT) › Rediger geometri på tegneflaten åpner blokken. Du kan tegne, slette eller flytte en feltetikett på tegneflaten. Lagre blokk (BSAVE) oppdaterer hver kopi. Legg til grep (DYNBLOCKEDITOR) legger til strekke-, snu- eller rotasjonsgrep. Klikk på blokken der grepet skal sitte. Forhåndsvisningen viser hva som flyttes.",
         "Sett inn › Legg til felt (ATTDEF) plasserer et felles felt på blokken med blokkens teksthøyde. Rediger verdier (ATTEDIT) eller Egenskaper endrer verdien på én kopi og legger automatisk til manglende verdier. Synkroniser felt (ATTSYNC) forhåndsviser hvilke kopier som får eller mister felt før du bruker oppdateringen.",
         "WBlock lagrer en blokk (med felt og grep), valgte objekter eller hele tegningen som en .DWG-fil (R2000-format, åpnes i andre CAD-programmer); uten et utvalg spør den hva som skal lagres, basispunkt og filnavn.",
-        "Sett inn › Tilknytt XREF (XATTACH) lar deg klikke der filen skal plasseres eller trykke Enter for 0,0. Beskjær Xref (XCLIP) og Bind XREF (XBIND) ber deg velge en referanse når ingenting er valgt. I Bind XREF velger du Sett inn for å slå lagene sammen med dine, eller Bind for å holde lagene atskilt. Navngi blokker (RENAMEANONBLOCKS) lar deg navngi *U…-blokker fra andre CAD-programmer."
+        "Sett inn › Tilknytt XREF (XATTACH) lar deg klikke der filen skal plasseres eller trykke Enter for 0,0. Beskjær Xref (XCLIP) og Bind XREF (XBIND) ber deg velge en referanse når ingenting er valgt. I Bind XREF velger du Sett inn for å slå lagene sammen med dine, eller Bind for å holde lagene atskilt. Navngi blokker (RENAMEANONBLOCKS) lar deg navngi *U…-blokker fra andre CAD-programmer.",
+        "EXPLODE åpner en blokk ett nivå om gangen: blokkens egne objekter blir løse objekter, og hver blokk inni den forblir en blokk som du kan sprenge etterpå."
       ]
     },
     "find-blocks": {
@@ -562,13 +569,15 @@
         "Merknad → Bolthull (BOLTHOLES) legger til sentermerker og en delesirkel på et hullmønster i ett trinn. På et boltmønster tegner Begge delesirkelen gjennom hullenes sentre, en radial senterlinje gjennom hvert hull og en vannrett og en loddrett hovedsenterlinje gjennom sentrum, som på en teknisk tegning. Sentermerker setter et vanlig kryss på hvert hull. Flere mønstre i samme utvalg, for eksempel to flenser, får hver sin delesirkel og sine senterlinjer. Merk hullene først, eller start verktøyet og klikk på hullene eller dra en ramme, og trykk Enter. Forhåndsvisningen viser resultatet: velg Begge, Sentermerker eller Delesirkel, klikk på et hull for å ta det med eller ut, og trykk Enter for å bruke. En senterboring i midten tas ikke med i delesirkelen. Ligger ikke hullene på én sirkel, sier verktøyet hvilket hull som avviker, og tegner ingen delesirkel. Alt legges på laget CENTER, og Ctrl+Z angrer det i ett trinn.",
         "Opprett assosiative målsettinger med DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI) og DIMORDINATE (DOR).",
         "Konfigurer tekststiler, teksthøyde for målsetting, pil-/strekstiler, toleranser og presisjon direkte i sidepanelet med STYLE og DIMSTYLE (også tilgjengelig via Innstillinger → Rediger målsettingsstiler).",
-        "Kontroller tegningsmerknader for skrivefeil i det sanntidsbaserte SPELL-panelet – klikk på et markert ord for å zoome til det på tegneflaten, bruke verkstedforslag eller legge faguttrykk til i din egen ordliste.",
+        "Kontroller engelske tegningsnotater for stavefeil med det åpne SPELL-panelet — den engelske ordlisten lastes først når du åpner SPELL (og virker uten nett i den installerte appen). CAD-kommandoer, materialer, mål, varenumre, forkortelser, tabeller og genererte felter hoppes over, og tekster på andre språk meldes fra om i stedet for å merkes som feil. Klikk på et merket ord for å zoome til det, velg et forslag, skriv din egen rettelse, ignorer det eller legg det til i din egen ordliste; objekter på låste lag er skrivebeskyttet og Ctrl+Z angrer enhver rettelse.",
         "Plasser enkeltlinjetekst med TEXT (DT), tekstbrutt flerlinjetekst med MTEXT (MT), eller henvisningslinjer med LEADER / MLEADER.",
         "Bruk ARCTEXT for å plassere tekst langs en bue.",
         "Sett inn stykklistetabeller med TABLE (støtter levende formler som =SUM(C2:C4) og CSV-import via DATALINK). TOLERANCE åpner en GD&T-rammebygger: velg karakteristikk-symbol, diameter, toleranse, materialbetingelse og referanser fra menyene. Legg til kontrollrader for å bygge en stablet ramme; forhåndsvisningen viser hver celle før plassering.",
         "TABLE, FIELD, TOLERANCE og DATALINK plasseres direkte på tegneflaten: etter dialogen følger objektet markøren som en skyggeforhåndsvisning med OSNAP – klikk for å plassere (eller skriv x,y), Esc avbryter. En GD&T-ramme kan tegne en henvisningspil – klikk først på hullet eller kanten, og deretter der rammen skal stå.",
         "QDIM, DIMSPACE, DIMINSPECT, MLEADERALIGN, TCOUNT og STROKEFONT fungerer med eller uten utvalg: uten valgte objekter ber de deg velge objekter på tegneflaten og trykke Enter. QDIM viser deretter de kjedede målsettingene som forhåndsvisning til du klikker der mållinjen skal ligge. ARCTEXT, DIMJOGGED og DIMBREAK trenger ett objekt: klikk på det (Enter trengs ikke), eller velg det først.",
-        "Merknad › Mål-, henvisnings- og dataverktøy: Målbrudd (DIMBREAK – klikk på en målsetting for manuelt brudd, eller velg Automatisk for å bryte krysninger i valgte eller alle synlige målsettinger). Auto-avstand (DIMAUTOSPACE) holder kortere målsettinger innenfor lengre og flytter tett tekst eller kryssende hjelpelinjer utover; endringer forhåndsvises før de brukes på hele tegningen. Inspiser mål (DIMINSPECT) velger etikett, rate og form; Juster henvisningslinjer (MLEADERALIGN) retter inn langs en klikket linje; Nummerer elementer (TCOUNT) og Arbeidsark (WORKSHEET) bruker tegningsgeometri. Graver tekst (STROKEFONT) beholder en redigerbar kopi på et skjult lag."
+        "Merknad › Mål-, henvisnings- og dataverktøy: Målbrudd (DIMBREAK – klikk på en målsetting for manuelt brudd, eller velg Automatisk for å bryte krysninger i valgte eller alle synlige målsettinger). Auto-avstand (DIMAUTOSPACE) holder kortere målsettinger innenfor lengre og flytter tett tekst eller kryssende hjelpelinjer utover; endringer forhåndsvises før de brukes på hele tegningen. Inspiser mål (DIMINSPECT) velger etikett, rate og form; Juster henvisningslinjer (MLEADERALIGN) retter inn langs en klikket linje; Nummerer elementer (TCOUNT) og Arbeidsark (WORKSHEET) bruker tegningsgeometri. Graver tekst (STROKEFONT) beholder en redigerbar kopi på et skjult lag.",
+        "Nye mål legges på laget der tegningen har sine mål, eller på gjeldende lag når du har gjort et lag gjeldende for dem (et tomt lag eller et lag med bare mål eller tekst). I Målstiler velger Lag for nye mål mellom Automatisk, Gjeldende lag eller et navngitt lag. Når et mål ikke legges på gjeldende lag, nevner linjen under kommandolinjen laget og tilbyr Flytt til gjeldende lag.",
+        "Dobbeltklikk på en tekst, flerlinjet tekst, et mål, en ledelinje eller en tabell for å skrive den nye teksten i Egenskaper. Enter eller å forlate feltet lagrer den som ett angretrinn; Esc beholder den gamle teksten."
       ]
     },
     "parametric-constraints": {
@@ -633,8 +642,9 @@
       "steps": [
         "Bytt fra Modell til en Layout-fane (f.eks. Layout1 / Layout2) på statuslinjen nederst for å forhåndsvise arket med rammer og tittelfelt.",
         "Bruk LAYOUT og MVIEW til å konfigurere papirstørrelse (A4–A0, ANSI/Arch), retning, målestokk (1:1, 1:50, 1:100, Tilpass), monokrom plottestil og flere skalerte visningsvinduer.",
-        "Trykk Ctrl+P eller kjør PLOT for å eksportere en skarp, søkbar vektor-PDF direkte fra nettleseren eller skrivebordsappen. Ved fast målestokk advarer dialogen når tegningen faller utenfor arket eller under tittelfeltet, og retter det med ett klikk: snu arket, større ark eller mindre målestokk. Hvert punkt fra sjekk før eksport som den nevner, åpner sjekken på det punktet; ‹ Tilbake til PDF-dialogen går tilbake med valgene dine beholdt.",
-        "Bruk PUBLISH for å eksportere flere layouter samlet, eller ETRANSMIT for å pakke DWG, DXF, F2D, rasterunderlag og en innholdsliste i ett ZIP-arkiv."
+        "Trykk Ctrl+P eller kjør PLOT for å eksportere en skarp, søkbar vektor-PDF direkte fra nettleseren eller skrivebordsappen. «Gjør lyse farger mørkere» mørkner bare lyse linjer, tekster og linjeskravering (heldekkende fyll og fargeoverganger beholder lysheten, unntatt farge 7 som forblir mørk på papir), og Monokrom skriver ut flatefyll i gråtoner slik at romnavn forblir lesbare; dine egne CTB- og STB-regler vinner alltid. Ved fast målestokk advarer dialogen når tegningen faller utenfor arket eller under tittelfeltet, og retter det med ett klikk: snu arket, større ark eller mindre målestokk. Hvert punkt fra sjekk før eksport som den nevner, åpner sjekken på det punktet; ‹ Tilbake til PDF-dialogen går tilbake med valgene dine beholdt.",
+        "Bruk PUBLISH for å eksportere flere layouter samlet, eller ETRANSMIT for å pakke DWG, DXF, F2D, rasterunderlag og en innholdsliste i ett ZIP-arkiv.",
+        "Fil › Eksporter alle som PDF… (EXPORTALLPDF) eksporterer alle åpne tegninger: hvert ark du har satt opp, blir sin egen side i sin egen papirstørrelse og retning. Urørte standardark utelates, og dialogen sier hvor mange sider PDF-en får."
       ]
     },
     "sheets-publish-package": {
@@ -913,7 +923,9 @@
         "Bruk geometri fra gjeldende tegning, eller importer flere .dxf-, .dwg-, .svg- eller .f2d-delfiler i én operasjon rett inne i Nesting Studio.",
         "Rediger antall, tillatte rotasjoner, låst fiberretning, prioritet og platemål/marginer i den Excel-lignende deletabellen.",
         "Kjør ekte form-nesting i bakgrunnen (innvendige boltehull forblir låst til sin hoveddel), og velg deretter Eksporter plate-DXF per ark eller klikk Apply to Drawing (Bruk på tegning).",
-        "Etter Apply to Drawing (Bruk på tegning) blir originalene liggende, så en fil med hele tegningen ville skjære hver del to ganger. Velg Bare plater til laseren: Knappen etter at du har brukt resultatet, Eksporter DXF/DWG/SVG (også som kommandoene DXFOUT, DWGOUT og SVGOUT), DWG + DXF, Send som ZIP, Satseksport, WBLOCK, Plott og Publiser PDF tilbyr det. Bare plater huskes for denne nestingen; Hele tegningen gjelder bare den ene filen. Del opp deler deler opp delene på platene. Lagre og Lagre som lagrer fortsatt hele tegningen."
+        "Etter Apply to Drawing (Bruk på tegning) blir originalene liggende, så en fil med hele tegningen ville skjære hver del to ganger. Velg Bare plater til laseren: Knappen etter at du har brukt resultatet, Eksporter DXF/DWG/SVG (også som kommandoene DXFOUT, DWGOUT og SVGOUT), DWG + DXF, Send som ZIP, Satseksport, WBLOCK, Plott og Publiser PDF tilbyr det. Bare plater huskes for denne nestingen; Hele tegningen gjelder bare den ene filen. Del opp deler deler opp delene på platene. Lagre og Lagre som lagrer fortsatt hele tegningen.",
+        "Sjekk før skjæring i nesting-vinduet teller linjer og buer som er tegnet to ganger (de ville blitt skåret to ganger), og fjerner dem med ett klikk (Fjern duplikater). Den viser hver kontur som ikke lukker seg, med årsaken, og holder et tittelfelt eller en tegningsramme utenfor nestingen (Nest den som del tar den med igjen). Eksporter plate-DXF skriver én DXF per plate, nullstilt i 0,0, i én ZIP.",
+        "Emner bruker merketeksten inne i emnet eller blokkens navn og beholder rekkefølgen fra tegningen. Hver platefane viser hvilke og hvor mange emner som ligger på platen, og Eksporter PDF lager en flersidig plateoversikt med platenumre og antall pr. plate. Platestørrelse, avstand og Fyll plate huskes ved gjenåpning, + Legg til filer beholder den aktive tegningen sammen med filene, små overkryss i hjørner kappes til riktig hjørne, og å slå av Behold hull viser en tydelig advarsel."
       ]
     },
     "nesting-remnant": {
@@ -1163,7 +1175,8 @@
       "tips": [
         "Kjør alltid ny G-code tørt over platen (hevet Z) før første ekte kutt, og kontroller nullpunkt, mating og spindelhastighet for materialet ditt.",
         "G-code skrives i mm (G21) for metriske tegninger og i tommer (G20) for tommetegninger.",
-        "Rekkefølgen er viktig: rydd → hjørneavlastning (dogbone) → snittbredde → G-code. Hjørneavlastning lagt til etter snittbreddetrinnet gjør snittbreddebanene utdaterte (Studio blokkerer eksport til du kjører snittbredde på nytt); G-code før snittbredde skjærer delene en halv snittbredde for små."
+        "Rekkefølgen er viktig: rydd → hjørneavlastning (dogbone) → snittbredde → G-code. Hjørneavlastning lagt til etter snittbreddetrinnet gjør snittbreddebanene utdaterte (Studio blokkerer eksport til du kjører snittbredde på nytt); G-code før snittbredde skjærer delene en halv snittbredde for små.",
+        "Etter 2D-nesting får hver plate sin egen fil med X0 Y0 i platens nedre venstre hjørne; flere filer kommer i én ZIP. Eksporten advarer om åpne baneender og baner som freseren ville skåret to ganger."
       ]
     },
     "v5-studio-production-tools": {
@@ -1218,7 +1231,8 @@
         "SHEETSET samler flere .f2d-/.dxf-filer i én autonummerert pakke med innholdsfortegnelse og sammenslått PDF-eksport.",
         "ISOPROJECT projiserer 2D-geometri til isometriske, dimetriske, kabinett-, kavalér- eller sylindriske visninger med eksakt sirkel-til-ellipse-konvertering.",
         "STDPART / GEAR setter inn parametriske ISO-/DIN-bolter, muttere, skiver, hull og evolvent-tannhjul.",
-        "LANGUAGE bytter brukergrensesnittet mellom engelsk og dansk mens alle internasjonale CAD-kommandoer forblir aktive."
+        "LANGUAGE bytter brukergrensesnittet til neste av de 13 språkene mens alle internasjonale CAD-kommandoer forblir aktive.",
+        "Et bilde fra IMAGEATTACH vises dempet på skjermen, slik at strekene du tegner oppå, fortsatt synes. Vil du se et foto eller en logo i full styrke, slik det skrives ut, merker du det og fjerner haken i Vis som underlag i Egenskaper."
       ]
     },
     "split-parts-to-files": {
@@ -1346,7 +1360,8 @@
         "Koordinater skrives som x,y uten mellomrom. En tom linje eller et mellomrom betyr Enter.",
         "Linjer som begynner med ; er kommentarer.",
         "Eksempel: LINE 0,0 200,0 200,100 0,100 C   tegner et lukket rektangel med LINE.",
-        "Du kan sette et LISP-uttrykk på en linje, f.eks. (setq r 10), og deretter bruke !r som inndata."
+        "Du kan sette et LISP-uttrykk på en linje, f.eks. (setq r 10), og deretter bruke !r som inndata.",
+        "-ARRAY (eller -AR) spør om verdiene én om gangen, som på kommandolinjen: -ARRAY L  R 2 6 1280 456 kopierer det siste objektet i 2 rader og 6 kolonner med 1280 og 456 mellom. En kommando som bare åpner en dialog i Desk2D, for eksempel -PLOT, -INSERT eller -VIEW, stopper skriptet på den linjen og sier hvorfor."
       ],
       "tips": [
         "Hvis et kommandonavn er feilstavet, viser feilmeldingen linjenummeret og foreslår nærmeste kommando (CIRCEL → CIRCLE).",

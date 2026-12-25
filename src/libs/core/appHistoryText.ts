@@ -1,4 +1,4 @@
-import { trUi, UI_TRANSLATIONS, formatUi, appLanguageTag, type AppLanguage } from './i18n';
+import { trUi, UI_TRANSLATIONS, formatUi, appLanguageTag, hasUiKey, type AppLanguage } from './i18n';
 import { catalogPrompt } from './commandPromptText';
 import { SVG_SKIPPED_LABELS, SVG_SUMMARY_IMPORTED, SVG_SUMMARY_NOT_IMPORTED, SVG_SUMMARY_TEXTS } from '../export/svgImportLabels';
 
@@ -355,7 +355,7 @@ function re(source: string, flags = ''): RegExp {
 
 function lookup(key: string, lang: AppLanguage, values: Record<string, string> = {}): string | null {
   const full = PREFIX + key;
-  if (!Object.prototype.hasOwnProperty.call(UI_TRANSLATIONS.en, full)) return null;
+  if (!hasUiKey(full, lang)) return null;
   const hit = trUi(full, lang);
   return hit === full ? null : formatUi(hit, values);
 }
@@ -413,7 +413,10 @@ function counted(n: string, singular: string, plural: string, lang: AppLanguage)
   return lookup(one(n, singular, plural), lang, { count: n });
 }
 
-/** "PDFIMPORT: Imported "a.pdf" (2 page(s), 40 vectors, 3 texts)." and the AIIMPORT summary with its curves and layers. */
+/**
+ * "PDFIMPORT: Imported "a.pdf" (2 page(s), 40 vectors, 3 texts).", "PDFIMPORT: Joined 248 text pieces into 47 texts."
+ * and the AIIMPORT summary with its curves and layers.
+ */
 function importSummary(line: string, lang: AppLanguage): string | null {
   let m = /^PDFIMPORT: Imported (".*") \((\d+) pages?(?:\(s\))?, (\d+) vectors?, (\d+) texts?\)\.$/s.exec(line);
   if (m) {
@@ -421,6 +424,12 @@ function importSummary(line: string, lang: AppLanguage): string | null {
     const vectors = counted(m[3], '1 vector', '{count} vectors', lang);
     const texts = counted(m[4], '1 text', '{count} texts', lang);
     return pages && vectors && texts ? lookup('PDFIMPORT: Imported {file} ({pages}, {vectors}, {texts}).', lang, { file: m[1], pages, vectors, texts }) : null;
+  }
+  m = /^PDFIMPORT: Joined (\d+) text pieces into (\d+) texts?\.$/.exec(line);
+  if (m) {
+    const pieces = lookup('{count} text pieces', lang, { count: m[1] });
+    const texts = counted(m[2], '1 text', '{count} texts', lang);
+    return pieces && texts ? lookup('PDFIMPORT: Joined {pieces} into {texts}.', lang, { pieces, texts }) : null;
   }
   m = /^AIIMPORT: Imported (".*?") \[(PDF-compatible \.ai|Legacy PostScript \.ai)\] \((\d+) artboards?(?:\(s\))?, (\d+) vectors?(?: \(([^()]*)\))?, (\d+) texts?(?: — (\d+) layers?(?:\(s\))?: (.*))?\)\.$/s.exec(line);
   if (!m) return null;
@@ -448,7 +457,7 @@ function importSummary(line: string, lang: AppLanguage): string | null {
 
 /** A UI catalog key (no history prefix) in the UI language, or null when the catalog does not have it. */
 function uiText(key: string, lang: AppLanguage, values: Record<string, string> = {}): string | null {
-  if (!Object.prototype.hasOwnProperty.call(UI_TRANSLATIONS.en, key)) return null;
+  if (!hasUiKey(key, lang)) return null;
   return formatUi(trUi(key, lang), values);
 }
 

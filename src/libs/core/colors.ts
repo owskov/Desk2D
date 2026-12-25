@@ -1,4 +1,4 @@
-import { CadDocument, CadEntity, Layer, LinetypeName } from './types';
+import { CadDocument, CadEntity, Layer, LayoutConfig, LinetypeName, NamedPlotStyleEntry, PlotStyleEntry } from './types';
 import { tableNameKey } from './tableNames';
 
 /**
@@ -106,15 +106,22 @@ function getAciRgbTable(): Array<{ aci: number; r: number; g: number; b: number 
   return table;
 }
 
+/** A neutral near-white that DXF export writes as colour 7 (and the screen shows as colour 7 on the light canvas). */
+function isNearWhiteRgb(r: number, g: number, b: number, spread: number): boolean {
+  return r >= 220 && g >= 220 && b >= 220 && spread <= 22;
+}
+
+/** A neutral near-black that DXF export writes as colour 7 (and the screen shows as colour 7 on the dark canvas). */
+function isNearBlackRgb(r: number, g: number, b: number, spread: number): boolean {
+  return r <= 28 && g <= 28 && b <= 28 && spread <= 15;
+}
+
 export function hexToClosestAci(hex: string): number {
   const [r, g, b] = hexToRgb(hex);
   const spread = Math.max(r, g, b) - Math.min(r, g, b);
   // Near-white and near-black neutral foreground colors map cleanly to ACI 7 (adaptive white/black)
   // rather than ACI 255 (white-on-white) or ACI 18 (dark red)!
-  if (r >= 220 && g >= 220 && b >= 220 && spread <= 22) {
-    return 7;
-  }
-  if (r <= 28 && g <= 28 && b <= 28 && spread <= 15) {
+  if (isNearWhiteRgb(r, g, b, spread) || isNearBlackRgb(r, g, b, spread)) {
     return 7;
   }
   let bestAci = 7;
@@ -195,28 +202,53 @@ export const ALL_LINETYPES: Exclude<LinetypeName, 'BYLAYER'>[] = [
 
 export const STANDARD_LINEWEIGHTS = [0.09, 0.13, 0.18, 0.25, 0.35, 0.5, 0.7, 1.0, 1.4, 2.0];
 
-const layerMapCache = new WeakMap<CadDocument['layers'], { len: number; map: Map<string, CadDocument['layers'][number]> }>();
+const layerMapCache = new WeakMap<
+  CadDocument['layers'],
+  {
+    len: number;
+    map: Map<string, CadDocument['layers'][number]>;
+    exact: Map<string, CadDocument['layers'][number]>;
+  }
+>();
 
-/** O(1) case-insensitive Layer lookup map cached per `doc.layers` array (safe under in-place layer mutations). */
-export function getLayerMap(doc: CadDocument): Map<string, CadDocument['layers'][number]> {
+function getLayerMaps(doc: CadDocument): {
+  map: Map<string, CadDocument['layers'][number]>;
+  exact: Map<string, CadDocument['layers'][number]>;
+} {
   const layers = doc.layers;
   const cached = layerMapCache.get(layers);
   if (cached && cached.len === layers.length) {
-    return cached.map;
+    return cached;
   }
   const map = new Map<string, CadDocument['layers'][number]>();
+  const exact = new Map<string, CadDocument['layers'][number]>();
   for (let i = 0; i < layers.length; i++) {
     const l = layers[i];
+    if (!exact.has(l.name)) exact.set(l.name, l);
     const k = l.name.toLowerCase();
     if (!map.has(k)) map.set(k, l);
   }
-  layerMapCache.set(layers, { len: layers.length, map });
-  return map;
+  const entry = { len: layers.length, map, exact };
+  layerMapCache.set(layers, entry);
+  return entry;
+}
+
+/** O(1) case-insensitive Layer lookup map cached per `doc.layers` array (safe under in-place layer mutations). */
+export function getLayerMap(doc: CadDocument): Map<string, CadDocument['layers'][number]> {
+  return getLayerMaps(doc).map;
+}
+
+/** O(1) exact-spelling Layer lookup map cached per `doc.layers` array (avoids `toLowerCase()` on hot paths). */
+export function getLayerExactMap(doc: CadDocument): Map<string, CadDocument['layers'][number]> {
+  return getLayerMaps(doc).exact;
 }
 
 export function getLayer(doc: CadDocument, name: string) {
+  const { exact, map } = getLayerMaps(doc);
+  const exactHit = exact.get(name);
+  if (exactHit && exactHit.name === name) return exactHit;
   const lower = name.toLowerCase();
-  const hit = getLayerMap(doc).get(lower);
+  const hit = map.get(lower);
   if (hit && hit.name.toLowerCase() === lower) return hit;
   for (let i = 0; i < doc.layers.length; i++) {
     if (doc.layers[i].name.toLowerCase() === lower) {
@@ -334,11 +366,70 @@ function rgbToHex(r: number, g: number, b: number): string {
   return `#${c(r)}${c(g)}${c(b)}`;
 }
 
+function normalizeHexColor(hex: string): string {
+  const [r, g, b] = hexToRgb(hex);
+  return rgbToHex(r, g, b);
+}
+
+function colorLuma(hex: string): number {
+  const [r, g, b] = hexToRgb(hex);
+  return 0.299 * r + 0.587 * g + 0.114 * b;
+}
+
+/** Convert any hex color to luminance grayscale (`L = 0.299R + 0.587G + 0.114B`). */
+export function toGrayscaleHex(hex: string): string {
+  const l = colorLuma(hex);
+  return rgbToHex(l, l, l);
+}
+
+/**
+ * True for area-fill entities (`SOLID` hatches and `gradient` fills) that paint solid/shaded room or region
+ * areas rather than strokes, text, or line hatch patterns (`ANSI31`, custom patterns, etc.).
+ */
+export function isAreaFillEntity(entity: CadEntity): boolean {
+  return (entity.type === 'hatch' && entity.pattern === 'SOLID') || entity.type === 'gradient';
+}
+
+/**
+ * True when an entity's resolved color means adaptive ACI 7 ("white on dark screen, black on white paper"),
+ * rather than an explicit light surface color (ACI 254 `#bebebe`, ACI 255 `#ffffff`, TrueColor pastels, etc.).
+ */
+export function isAdaptiveColor7(
+  entity: CadEntity,
+  doc: CadDocument,
+  parentColor?: string,
+  parentIsColor7?: boolean,
+): boolean {
+  if (entity.color === 'BYBLOCK') {
+    if (parentIsColor7 !== undefined) return parentIsColor7;
+    if (parentColor !== undefined) return parentColor.trim().toLowerCase() === '#e6edf3';
+  }
+  if (entity.color === 'BYLAYER' || entity.color === 'BYBLOCK') {
+    const layer = getLayer(doc, entity.layer);
+    if (!layer) return true;
+    const norm = layer.color.trim().toLowerCase();
+    if (layer.sourceTrueColor && layer.sourceTrueColor.trim().toLowerCase() === norm) return false;
+    if (layer.colorAci !== undefined) {
+      if (layer.colorAci === 7 && (norm === '#e6edf3' || norm === '#ffffff')) return true;
+      if (layer.colorAci !== 7 && aciToHex(layer.colorAci).toLowerCase() === norm) return false;
+    }
+    return norm === '#e6edf3';
+  }
+  if (entity.colorTrueColor) return false;
+  const norm = entity.color.trim().toLowerCase();
+  if (entity.colorAci !== undefined) {
+    if (entity.colorAci === 7 && (norm === '#e6edf3' || norm === '#ffffff')) return true;
+    if (entity.colorAci !== 7 && aciToHex(entity.colorAci).toLowerCase() === norm) return false;
+  }
+  return norm === '#e6edf3';
+}
+
 export function resolveEntityColor(
   entity: CadEntity,
   doc: CadDocument,
   theme: 'dark' | 'light' = 'dark',
   parentColor?: string,
+  parentIsColor7?: boolean,
 ): string {
   let color: string;
   if (entity.color === 'BYBLOCK' && parentColor) {
@@ -351,7 +442,11 @@ export function resolveEntityColor(
   }
 
   // AutoCAD adaptive dark/light contrast: keep light/pale strokes crisp on white paper & light canvas!
+  // Solid area fills keep their lightness (only adaptive Color 7 turns dark on white paper).
   if (theme === 'light') {
+    if (isAreaFillEntity(entity)) {
+      return isAdaptiveColor7(entity, doc, parentColor, parentIsColor7) ? '#111827' : color;
+    }
     const [r, g, b] = hexToRgb(color);
     const luma = 0.299 * r + 0.587 * g + 0.114 * b;
     if (luma > 215) return '#111827';
@@ -374,13 +469,20 @@ export const SCREEN_INK_MIN_CONTRAST = 3;
 /** Adapted colours aim a little higher, so a rounded hex never ends up below the minimum. */
 const SCREEN_INK_TARGET_CONTRAST = 3.2;
 /**
- * Ends of the mirrored band, in OKLab lightness: black on the dark canvas becomes a light grey (still clearly darker than
- * white), white on the light canvas a dark grey (still lighter than black). A light colour keeps more of its lightness,
- * so its hue stays visible: pure yellow becomes dark gold, not black. Colour 7 keeps its paper colour (#111827).
+ * Light canvas, saturated light colours: the darkest end of the band they are moved into, in OKLab lightness. A light
+ * colour keeps more of its lightness, so its hue stays visible: pure yellow becomes dark gold, not black.
  */
-const SCREEN_INK_DARK_TOP = 0.82;
 const SCREEN_INK_LIGHT_BOTTOM = 0.3;
 const SCREEN_INK_LIGHT_BOTTOM_CHROMA = 0.45;
+/** The ends of the grey ramp sit this close to 3 : 1 (graatoner-laerred-01); the rounded hex still reaches 3 : 1. */
+const SCREEN_INK_RAMP_CONTRAST = 3.01;
+/** Dark canvas: saturated colours of at least this contrast are unchanged; darker ones are lifted below it in order. */
+const SCREEN_INK_CHROMA_KNEE = 4.5;
+/** OKLab chroma below which a colour follows the grey ramp in full, and above which not at all. */
+const SCREEN_INK_GREY_CHROMA = 0.02;
+const SCREEN_INK_COLOUR_CHROMA = 0.06;
+/** Dark canvas: the share of its chroma that the darkest lifted saturated colour keeps (pure hues keep all of it). */
+const SCREEN_INK_MUTE = 0.35;
 const SCREEN_INK_CACHE_MAX = 4096;
 const HEX_COLOR_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 
@@ -453,44 +555,132 @@ function oklchToHex(L: number, C: number, h: number): string {
  * `target` when `atLeast` (dark canvas), at most `target` otherwise (light canvas), so the contrast is never short.
  */
 function oklchAtLuminance(C: number, h: number, target: number, atLeast: boolean): string {
+  const [lo, hi] = oklchAround(C, h, target);
+  return atLeast ? hi : lo;
+}
+
+/** The two hex colours of hue `h` and chroma `C` (or less) just under and at or over relative luminance `target`. */
+function oklchAround(C: number, h: number, target: number): [string, string] {
   let lo = 0, hi = 1;
   for (let i = 0; i < 30; i++) {
     const mid = (lo + hi) / 2;
     if (relativeLuminance(oklchToHex(mid, C, h)) < target) lo = mid;
     else hi = mid;
   }
-  return oklchToHex(atLeast ? hi : lo, C, h);
+  return [oklchToHex(lo, C, h), oklchToHex(hi, C, h)];
+}
+
+/** Log contrast of a luminance against black, ln((Y + 0.05) / 0.05): equal steps are equal WCAG ratios. */
+const logContrast = (y: number) => Math.log((y + 0.05) / 0.05);
+const fromLogContrast = (u: number) => 0.05 * Math.exp(u) - 0.05;
+
+/** A rising curve through `points` (pairs of log contrast in the file and on screen), flat beyond its ends. */
+function rampAt(points: ReadonlyArray<readonly [number, number]>, u: number): number {
+  if (u <= points[0][0]) return points[0][1];
+  for (let i = 1; i < points.length; i++) {
+    const [u0, v0] = points[i - 1];
+    const [u1, v1] = points[i];
+    if (u <= u1) return v0 + ((u - u0) / (u1 - u0)) * (v1 - v0);
+  }
+  return points[points.length - 1][1];
+}
+
+interface ScreenInkRamps { grey: Array<[number, number]>; colour: Array<[number, number]> }
+const screenInkRamps: Partial<Record<'dark' | 'light', ScreenInkRamps>> = {};
+
+/**
+ * The grey ramp of each canvas (graatoner-laerred-01), built once. The steps are the drawing greys ACI 250-254, 8 and 9:
+ * on the screen they keep their order from dark to light with the same WCAG ratio between neighbours (1.25 : 1),
+ * so two greys that differ in the file never look alike, and every grey keeps 3 : 1 against the canvas.
+ * - Dark canvas: 250 starts just above 3 : 1, 254 and lighter are unchanged.
+ * - Light canvas: black to 250 are unchanged, 9 ends just above 3 : 1.
+ * Near-black (dark) and near-white (light) are shown as colour 7 before the ramp is used.
+ */
+function screenInkRampsFor(theme: 'dark' | 'light'): ScreenInkRamps {
+  const done = screenInkRamps[theme];
+  if (done) return done;
+  const bgY = relativeLuminance(SCREEN_CANVAS_BACKGROUND[theme]);
+  const u = (hex: string) => logContrast(relativeLuminance(hex));
+  const steps = [251, 252, 253, 8, 254, 9].map((aci) => u(ACI_STANDARD_COLORS[aci]));
+  const u250 = u(ACI_STANDARD_COLORS[250]);
+  let ramps: ScreenInkRamps;
+  if (theme === 'dark') {
+    const floor = logContrast(SCREEN_INK_RAMP_CONTRAST * (bgY + 0.05) - 0.05);
+    const start = floor + 0.03; // between black and 250 there is only a sliver; near-black is colour 7 anyway
+    const top = steps[4]; // 254
+    const step = (top - start) / 5;
+    const knee = logContrast(SCREEN_INK_CHROMA_KNEE * (bgY + 0.05) - 0.05);
+    ramps = {
+      grey: [[0, floor], [u250, start], ...steps.slice(0, 4).map((s, i) => [s, start + (i + 1) * step] as [number, number]),
+        [top, top], [logContrast(1), logContrast(1)]],
+      colour: [[0, floor], [knee, knee], [logContrast(1), logContrast(1)]],
+    };
+  } else {
+    const ceil = logContrast((bgY + 0.05) / SCREEN_INK_RAMP_CONTRAST - 0.05);
+    const end = ceil - 0.005; // 9; the few light greys above it share the last sliver up to 3 : 1
+    const step = (end - u250) / 6;
+    ramps = {
+      grey: [[0, 0], [u250, u250], ...steps.map((s, i) => [s, u250 + (i + 1) * step] as [number, number]),
+        [u('#dcdcdc'), ceil], [logContrast(1), ceil]],
+      colour: [],
+    };
+  }
+  screenInkRamps[theme] = ramps;
+  return ramps;
+}
+
+/** Light canvas, saturated colours under 3 : 1 (sort-paa-moerkt-01): moved into a darker band of the same hue. */
+function lightColourInk(hex: string, l: number, C: number, h: number, bgY: number): string {
+  if (contrastRatio(hex, SCREEN_CANVAS_BACKGROUND.light) >= SCREEN_INK_MIN_CONTRAST) return hex;
+  const ceil = Math.cbrt((bgY + 0.05) / SCREEN_INK_TARGET_CONTRAST - 0.05);
+  const bottom = SCREEN_INK_LIGHT_BOTTOM + Math.min(1, C / 0.12) * (SCREEN_INK_LIGHT_BOTTOM_CHROMA - SCREEN_INK_LIGHT_BOTTOM);
+  const targetL = ceil - ((Math.max(l, ceil) - ceil) / (1 - ceil)) * (ceil - bottom);
+  return oklchAtLuminance(C, h, Math.min(targetL ** 3, ceil ** 3), false);
 }
 
 function computeScreenInk(hex: string, theme: 'dark' | 'light'): string {
-  const bg = SCREEN_CANVAS_BACKGROUND[theme];
-  if (contrastRatio(hex, bg) >= SCREEN_INK_MIN_CONTRAST) return hex;
-  // Colour 7 keeps its paper colour on the light canvas, exactly as before.
-  if (theme === 'light' && hex.toLowerCase() === '#e6edf3') return '#111827';
-  const bgY = relativeLuminance(bg);
+  const [r, g, b] = hexToRgb(hex);
+  const spread = Math.max(r, g, b) - Math.min(r, g, b);
+  // Black on the dark canvas and white on the light one are shown as colour 7, by the rule DXF export writes as 7.
+  if (theme === 'dark' && isNearBlackRgb(r, g, b, spread)) return ACI_STANDARD_COLORS[7];
+  if (theme === 'light' && isNearWhiteRgb(r, g, b, spread)) return '#111827';
+  const bgY = relativeLuminance(SCREEN_CANVAS_BACKGROUND[theme]);
   const [l, chroma, h] = hexToOklch(hex);
   const C = chroma < 0.01 ? 0 : chroma; // a grey stays a grey
-  // The mirror works in perceived lightness (OKLab), with the hue and chroma kept, so one visible step in the drawing
-  // stays a visible step on screen and two different colours never become one. Like colour 7, the darkest colour
-  // becomes the lightest shade on the dark canvas, the lightest the darkest on the light canvas.
-  let targetL: number;
+  const grey = Math.max(0, Math.min(1, (SCREEN_INK_COLOUR_CHROMA - chroma) / (SCREEN_INK_COLOUR_CHROMA - SCREEN_INK_GREY_CHROMA)));
+  const ramps = screenInkRampsFor(theme);
+  const u = logContrast(relativeLuminance(hex));
+  let colourU: number;
   if (theme === 'dark') {
-    const floor = Math.cbrt(SCREEN_INK_TARGET_CONTRAST * (bgY + 0.05) - 0.05);
-    targetL = floor + ((floor - Math.min(l, floor)) / floor) * (SCREEN_INK_DARK_TOP - floor);
-    return oklchAtLuminance(C, h, Math.max(targetL ** 3, floor ** 3), true);
+    colourU = u >= ramps.colour[1][0] ? u : rampAt(ramps.colour, u);
+  } else {
+    const ink = lightColourInk(hex, l, C, h, bgY);
+    if (grey === 0) return ink;
+    colourU = ink === hex ? u : logContrast(relativeLuminance(ink));
   }
-  const ceil = Math.cbrt((bgY + 0.05) / SCREEN_INK_TARGET_CONTRAST - 0.05);
-  const bottom = SCREEN_INK_LIGHT_BOTTOM + Math.min(1, C / 0.12) * (SCREEN_INK_LIGHT_BOTTOM_CHROMA - SCREEN_INK_LIGHT_BOTTOM);
-  targetL = ceil - ((Math.max(l, ceil) - ceil) / (1 - ceil)) * (ceil - bottom);
-  return oklchAtLuminance(C, h, Math.min(targetL ** 3, ceil ** 3), false);
+  const target = grey * rampAt(ramps.grey, u) + (1 - grey) * colourU;
+  if (Math.abs(target - u) < 1e-9) return hex;
+  // A dark saturated colour lifted on the dark canvas is also muted by how dark it was, so its shades stay apart
+  // (the room between 3 : 1 and the knee is small). The hue is kept, and so is the chroma of every other colour.
+  const knee = ramps.colour.length ? ramps.colour[1][0] : 0;
+  const mute = theme === 'dark' && target > u ? SCREEN_INK_MUTE + (1 - SCREEN_INK_MUTE) * Math.min(1, u / knee) : 1;
+  const outC = C * (grey + (1 - grey) * mute);
+  // The lightness is found for the new luminance: the nearer of the two neighbouring hex colours, never under 3 : 1.
+  const y = fromLogContrast(target);
+  const [darker, lighter] = oklchAround(outC, h, y);
+  const nearer = Math.abs(relativeLuminance(lighter) - y) <= Math.abs(relativeLuminance(darker) - y) ? lighter : darker;
+  const bg = SCREEN_CANVAS_BACKGROUND[theme];
+  if (contrastRatio(nearer, bg) >= SCREEN_INK_MIN_CONTRAST) return nearer;
+  return theme === 'dark' ? lighter : darker;
 }
 
 const screenInkCache: Record<'dark' | 'light', Map<string, string>> = { dark: new Map(), light: new Map() };
 
 /**
- * The colour a drawing colour is shown in on the Model Space canvas (sort-paa-moerkt-01). Black and very dark colours
- * become visible on the dark canvas, white and very light ones on the light canvas, with the same hue and at least
- * 3 : 1 against the background; colours that already reach that are shown unchanged. Only the screen: the drawing,
+ * The colour a drawing colour is shown in on the Model Space canvas (sort-paa-moerkt-01, graatoner-laerred-01). Every
+ * colour keeps at least 3 : 1 against the background, with the same hue. Black on the dark canvas and white on the
+ * light one are shown as colour 7. Greys follow a ramp that keeps their order and a clear step between them; dark
+ * saturated colours are lifted in order; colours that are already clearly visible are shown unchanged. Only the screen: the drawing,
  * Properties, files, PDF, SVG, print, the paper sheet and the print preview keep the colour itself.
  * Cached per colour and background, so the drawing loop does one map lookup.
  */
@@ -620,7 +810,7 @@ export function darkenLightPlotColor(hex: string): string {
   return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
 }
 
-/** Count visible layers / explicit entity colors that would print very pale on white paper (excluding near-white ACI 7). */
+/** Count visible layers / explicit entity colors that would print very pale on white paper (excluding near-white ACI 7 and area fills). */
 export function countPalePlotColors(doc: CadDocument): number {
   let count = 0;
   const isPaleColor = (hex: string): boolean => {
@@ -629,10 +819,20 @@ export function countPalePlotColors(doc: CadDocument): number {
     const luma = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
     return luma > 165 && luma <= 215;
   };
+  const layerHasAny = new Set<string>();
+  const layerHasNonFill = new Set<string>();
+  for (const e of doc.entities) {
+    const k = e.layer.toLowerCase();
+    layerHasAny.add(k);
+    if (!isAreaFillEntity(e)) layerHasNonFill.add(k);
+  }
   for (const l of doc.layers) {
+    const k = l.name.toLowerCase();
+    if (layerHasAny.has(k) && !layerHasNonFill.has(k)) continue;
     if (l.visible && !l.frozen && l.printable !== false && isPaleColor(l.color)) count++;
   }
   for (const e of doc.entities) {
+    if (isAreaFillEntity(e)) continue;
     if (e.color && e.color !== 'BYLAYER' && e.color !== 'BYBLOCK' && isPaleColor(e.color)) count++;
   }
   return count;
@@ -647,17 +847,197 @@ export function sheetDarkensLightColors(sheet: { monochrome?: boolean; autoDarke
   return !sheet.monochrome && sheet.autoDarkenLightColors !== false;
 }
 
+/** Shared sheet plot-style context used by vector PDF export, Paper Space on screen, and Plot Preview. */
+export interface SheetPlotColorContext {
+  ctb?: readonly PlotStyleEntry[];
+  stb?: readonly NamedPlotStyleEntry[];
+  useStb: boolean;
+  monochrome: boolean;
+  grayscale: boolean;
+  autoDarken: boolean;
+}
+
+export function buildSheetPlotColorContext(
+  doc: CadDocument,
+  layout: Pick<LayoutConfig, 'monochrome' | 'autoDarkenLightColors' | 'plotStyleName'>,
+): SheetPlotColorContext {
+  const styleName = (layout.plotStyleName ?? '').toLowerCase();
+  const monochrome = Boolean(layout.monochrome || styleName.startsWith('monochrome'));
+  return {
+    ctb: styleName.startsWith('none') ? undefined : doc.ctbTable,
+    stb: styleName.startsWith('none') ? undefined : doc.stbTable,
+    useStb: doc.plotStyleMode === 'stb' && Boolean(doc.stbTable?.length),
+    monochrome,
+    grayscale: styleName.startsWith('grayscale'),
+    autoDarken: sheetDarkensLightColors({ monochrome, autoDarkenLightColors: layout.autoDarkenLightColors }),
+  };
+}
+
+function applyScreening(hex: string, screening: number): string {
+  const screen = Math.min(100, Math.max(0, screening)) / 100;
+  if (screen >= 1) return hex;
+  const [r, g, b] = hexToRgb(hex);
+  return rgbToHex(255 - (255 - r) * screen, 255 - (255 - g) * screen, 255 - (255 - b) * screen);
+}
+
+/**
+ * Single source of truth for paper/PDF entity color & lineweight across Plot, Publish, Export All,
+ * Tiled Plot, Paper Space on screen, and Plot Preview (including blocks and Xrefs).
+ *
+ * - User CTB and STB rules always win.
+ * - Area fills (`SOLID` hatches & `gradient`s) keep their lightness in color and become luminance gray in monochrome.
+ * - Adaptive Color 7 (`#e6edf3` / ACI 7) on a fill means "black on paper" and stays dark.
+ * - Strokes, text, and line hatch patterns (`ANSI31`, etc.) darken as before.
+ */
+export function resolvePlotEntityColorAndWeight(
+  entity: CadEntity,
+  doc: CadDocument,
+  ctx: SheetPlotColorContext,
+  rawObjectColor: string,
+  rawLineweight: number,
+  parentColor?: string,
+  parentIsColor7?: boolean,
+): { color: string; lineweight: number } {
+  const isFill = isAreaFillEntity(entity);
+  const isColor7 = isAdaptiveColor7(entity, doc, parentColor, parentIsColor7);
+  const normRaw = normalizeHexColor(rawObjectColor);
+  const layerObj = getLayer(doc, entity.layer);
+  const stbStyleName = entity.plotStyleName ?? layerObj?.plotStyleName;
+  const matchedStb =
+    ctx.useStb && stbStyleName
+      ? ctx.stb?.find((s) => s.name.toLowerCase() === stbStyleName.toLowerCase())
+      : undefined;
+
+  if (ctx.useStb && stbStyleName) {
+    const lineweight = matchedStb && matchedStb.lineweightMm >= 0 ? matchedStb.lineweightMm : rawLineweight;
+    const hasExplicitOut = Boolean(matchedStb && matchedStb.outputColor.toUpperCase() !== 'OBJECT');
+    let out: string;
+    if (hasExplicitOut) {
+      out = normalizeHexColor(matchedStb!.outputColor);
+      if (ctx.monochrome && !isFill) out = '#000000';
+    } else if (isFill) {
+      if (isColor7) {
+        out = ctx.monochrome ? '#000000' : '#111827';
+      } else {
+        out = ctx.monochrome ? toGrayscaleHex(normRaw) : normRaw;
+      }
+    } else {
+      const base = ctx.autoDarken && !ctx.monochrome ? darkenLightPlotColor(normRaw) : normRaw;
+      if (ctx.monochrome) out = '#000000';
+      else out = colorLuma(base) > 215 ? '#111827' : base;
+    }
+    if ((matchedStb?.grayscale || ctx.grayscale) && !ctx.monochrome) {
+      out = toGrayscaleHex(out);
+    }
+    if (matchedStb) out = applyScreening(out, matchedStb.screening);
+    return { color: out, lineweight };
+  }
+
+  const matchedCtb = ctx.ctb?.find((e) => normalizeHexColor(e.sourceColor) === normRaw);
+  const lineweight = matchedCtb && matchedCtb.lineweightMm >= 0 ? matchedCtb.lineweightMm : rawLineweight;
+  const hasExplicitCtbOut = Boolean(matchedCtb && matchedCtb.outputColor.toUpperCase() !== 'OBJECT');
+
+  if (isFill) {
+    let out: string;
+    if (hasExplicitCtbOut) {
+      out = normalizeHexColor(matchedCtb!.outputColor);
+    } else if (isColor7) {
+      out = ctx.monochrome ? '#000000' : '#111827';
+    } else {
+      out = ctx.monochrome ? toGrayscaleHex(normRaw) : normRaw;
+    }
+    if (matchedCtb) out = applyScreening(out, matchedCtb.screening);
+    if (ctx.grayscale && !ctx.monochrome) out = toGrayscaleHex(out);
+    return { color: out, lineweight };
+  }
+
+  // Non-fill entities (strokes, text, pattern hatches, dimensions, leaders): preserve existing plot rules.
+  const isExplicitTrueColor = Boolean(entity.colorTrueColor);
+  if (isExplicitTrueColor && !ctx.monochrome && !hasExplicitCtbOut) {
+    const base = ctx.autoDarken && !matchedCtb ? darkenLightPlotColor(normRaw) : normRaw;
+    let out: string;
+    if (entity.colorAci === 255) {
+      out = '#fefefe';
+    } else if (colorLuma(base) / 255 > 0.88) {
+      out = '#000000';
+    } else {
+      out = base;
+    }
+    if (ctx.grayscale) out = toGrayscaleHex(out);
+    return { color: out, lineweight };
+  }
+
+  const inputHex = ctx.autoDarken && !matchedCtb && !ctx.monochrome ? darkenLightPlotColor(normRaw) : normRaw;
+  let out: string;
+  if (hasExplicitCtbOut) {
+    out = normalizeHexColor(matchedCtb!.outputColor);
+  } else if (colorLuma(inputHex) > 215) {
+    out = '#111827';
+  } else {
+    out = inputHex;
+  }
+  if (ctx.monochrome) out = '#000000';
+  if (!ctx.monochrome && !hasExplicitCtbOut && colorLuma(inputHex) / 255 > 0.88) {
+    out = '#000000';
+  }
+  if (matchedCtb) out = applyScreening(out, matchedCtb.screening);
+  if (ctx.grayscale && !ctx.monochrome) out = toGrayscaleHex(out);
+  return { color: out, lineweight };
+}
+
+/**
+ * Resolve one color stop (or PDF midpoint color) of a `gradient` entity under sheet plot rules:
+ * user STB/CTB overrides win; otherwise keeps its lightness in color and converts to luminance gray in monochrome/grayscale.
+ */
+export function resolvePlotGradientColor(
+  entity: CadEntity,
+  doc: CadDocument,
+  ctx: SheetPlotColorContext,
+  stopHex: string,
+): string {
+  const norm = normalizeHexColor(stopHex);
+  const layerObj = getLayer(doc, entity.layer);
+  const stbStyleName = entity.plotStyleName ?? layerObj?.plotStyleName;
+  const matchedStb =
+    ctx.useStb && stbStyleName
+      ? ctx.stb?.find((s) => s.name.toLowerCase() === stbStyleName.toLowerCase())
+      : undefined;
+  if (ctx.useStb && stbStyleName) {
+    let out =
+      matchedStb && matchedStb.outputColor.toUpperCase() !== 'OBJECT'
+        ? normalizeHexColor(matchedStb.outputColor)
+        : ctx.monochrome
+          ? toGrayscaleHex(norm)
+          : norm;
+    if ((matchedStb?.grayscale || ctx.grayscale) && !ctx.monochrome) out = toGrayscaleHex(out);
+    if (matchedStb) out = applyScreening(out, matchedStb.screening);
+    return out;
+  }
+  const matchedCtb = ctx.ctb?.find((e) => normalizeHexColor(e.sourceColor) === norm);
+  let out =
+    matchedCtb && matchedCtb.outputColor.toUpperCase() !== 'OBJECT'
+      ? normalizeHexColor(matchedCtb.outputColor)
+      : ctx.monochrome
+        ? toGrayscaleHex(norm)
+        : norm;
+  if (matchedCtb) out = applyScreening(out, matchedCtb.screening);
+  if (ctx.grayscale && !ctx.monochrome) out = toGrayscaleHex(out);
+  return out;
+}
+
 /** The document a sheet prints: with light colours darkened when the sheet asks for it. */
 export function plotDocForSheet(doc: CadDocument, sheet: { monochrome?: boolean; autoDarkenLightColors?: boolean }): CadDocument {
   return sheetDarkensLightColors(sheet) ? applyAutoDarkenDocForPlot(doc) : doc;
 }
 
 /**
- * Shallow, non-mutating color-darkened document view shared between Plot PDF live preview and vector PDF export.
- * Never clones geometry arrays — only maps layer colors and explicit light entity colors.
+ * Shallow, non-mutating color-darkened document view.
+ * Preserves raw colors on non-Color-7 area fills (`SOLID` hatches & `gradient`s) while darkening pale lines/text.
  */
 export function applyAutoDarkenDocForPlot(doc: CadDocument): CadDocument {
   const ctbSources = new Set((doc.ctbTable ?? []).map((e) => e.sourceColor.trim().toLowerCase()));
+  const origLayerColors = new Map<string, string>();
+  for (const l of doc.layers) origLayerColors.set(l.name.toLowerCase(), l.color);
   let layersChanged = false;
   const layers = doc.layers.map((l) => {
     if (ctbSources.has(l.color.trim().toLowerCase())) return l;
@@ -666,19 +1046,55 @@ export function applyAutoDarkenDocForPlot(doc: CadDocument): CadDocument {
     layersChanged = true;
     return { ...l, color: next };
   });
-  let entitiesChanged = false;
-  const entities = doc.entities.map((e) => {
-    if (!e.color || e.color === 'BYLAYER' || e.color === 'BYBLOCK') return e;
-    if (ctbSources.has(e.color.trim().toLowerCase())) return e;
-    const next = darkenLightPlotColor(e.color);
-    if (next === e.color) return e;
-    entitiesChanged = true;
-    return { ...e, color: next };
+  const mapList = (list: readonly CadEntity[]): { list: CadEntity[]; changed: boolean } => {
+    let changed = false;
+    const out = list.map((e) => {
+      if (isAreaFillEntity(e)) {
+        if (e.color === 'BYLAYER' && !isAdaptiveColor7(e, doc)) {
+          const rawLayerCol = origLayerColors.get(e.layer.toLowerCase());
+          if (rawLayerCol && darkenLightPlotColor(rawLayerCol) !== rawLayerCol && !ctbSources.has(rawLayerCol.trim().toLowerCase())) {
+            changed = true;
+            return { ...e, color: rawLayerCol };
+          }
+        }
+        return e;
+      }
+      if (!e.color || e.color === 'BYLAYER' || e.color === 'BYBLOCK') return e;
+      if (ctbSources.has(e.color.trim().toLowerCase())) return e;
+      const next = darkenLightPlotColor(e.color);
+      if (next === e.color) return e;
+      changed = true;
+      return { ...e, color: next };
+    });
+    return { list: changed ? out : (list as CadEntity[]), changed };
+  };
+  const ents = mapList(doc.entities);
+  let blocksChanged = false;
+  let blocks = doc.blocks;
+  for (const [key, blk] of Object.entries(doc.blocks)) {
+    const mapped = mapList(blk.entities);
+    if (mapped.changed) {
+      if (!blocksChanged) {
+        blocks = { ...doc.blocks };
+        blocksChanged = true;
+      }
+      blocks[key] = { ...blk, entities: mapped.list };
+    }
+  }
+  let layoutsChanged = false;
+  const layouts = doc.layouts.map((l) => {
+    if (!l.paperEntities?.length) return l;
+    const mapped = mapList(l.paperEntities);
+    if (!mapped.changed) return l;
+    layoutsChanged = true;
+    return { ...l, paperEntities: mapped.list };
   });
-  if (!layersChanged && !entitiesChanged) return doc;
+  if (!layersChanged && !ents.changed && !blocksChanged && !layoutsChanged) return doc;
   return {
     ...doc,
     layers: layersChanged ? layers : doc.layers,
-    entities: entitiesChanged ? entities : doc.entities,
+    entities: ents.changed ? ents.list : doc.entities,
+    blocks: blocksChanged ? blocks : doc.blocks,
+    layouts: layoutsChanged ? layouts : doc.layouts,
   };
 }

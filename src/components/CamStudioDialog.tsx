@@ -464,7 +464,13 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     return { drill: drillIds, skip, parts: skip.filter((id) => (depths.get(id) ?? 0) % 2 === 0).length, routerOnly: !kerfMode };
   }, [drillIds, collapsedNoKerf, narrowKerf, depths, kerfMode]);
   /** The left-out outlines by size ("8 × Ø4 mm"), said before the export, and the bit for a separate file of them. */
-  const leftOutSizesMsg = tooSmall.skip.length > 0 ? camLeftOutSizesText(leftOutSizes(doc, tooSmall.skip), units, uiLang) : '';
+  const leftOutSizeList = tooSmall.skip.length > 0 ? leftOutSizes(doc, tooSmall.skip) : [];
+  const leftOutSizesMsg = leftOutSizeList.length > 0 ? camLeftOutSizesText(leftOutSizeList, units, uiLang) : '';
+  const leftOutRoundHolesOnly =
+    tooSmall.skip.length > 0 &&
+    tooSmall.parts === 0 &&
+    leftOutSizeList.length > 0 &&
+    leftOutSizeList.every((s) => s.dia !== null);
   const holeFileBit = useMemo(
     () => (tooSmall.skip.length > 0 ? fitBitForOutlines(doc, tooSmall.skip, tool.diameterMm) : null),
     [doc, tooSmall.skip.join(','), tool.diameterMm], // eslint-disable-line react-hooks/exhaustive-deps
@@ -1199,7 +1205,15 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 <>
                   <strong data-testid="cam-small-holes" style={{ color: 'var(--amber)' }}>
                     {' '}
-                    {camTooSmallText(tooSmall.skip.length - tooSmall.parts, tooSmall.parts, tooSmall.routerOnly, toolDiaDoc, units, uiLang)}
+                    {camTooSmallText(
+                      tooSmall.skip.length - tooSmall.parts,
+                      tooSmall.parts,
+                      tooSmall.routerOnly,
+                      toolDiaDoc,
+                      units,
+                      uiLang,
+                      leftOutRoundHolesOnly,
+                    )}
                     {' '}<span data-testid="cam-left-out-sizes">{leftOutSizesMsg}</span>
                   </strong>
                   {onSelectEntities && (
