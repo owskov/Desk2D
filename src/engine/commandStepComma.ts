@@ -180,6 +180,7 @@ export function commandStepCommaRole(state: ActiveCommandState | null | undefine
       return mode === 'TOL' ? 'number-only' : 'point';
 
     case 'CANNOSCALE':
+    case 'DIMSCALE':
       return 'number-only';
 
     default:

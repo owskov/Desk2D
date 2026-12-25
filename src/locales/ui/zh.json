@@ -10656,5 +10656,19 @@
   "cmd.history::SYMOFFSET: Created 1 outward object at {distance} — inward side has no room at this distance.": "SYMOFFSET: 已在距离 {distance} 处创建 1 个外侧对象 — 此距离下内侧无足够空间。",
   "cmd.history::SYMOFFSET: Created {count} outward objects at {distance} — inward side has no room at this distance.": "SYMOFFSET: 已在距离 {distance} 处创建 {count} 个外侧对象 — 此距离下内侧无足够空间。",
   "cmd.history::SYMOFFSET: Created 1 object on one side at {distance} — the other side has no room at this distance.": "SYMOFFSET: 已在距离 {distance} 处单侧创建 1 个对象 — 此距离下另一侧无足够空间。",
-  "cmd.history::SYMOFFSET: Created {count} objects on one side at {distance} — the other side has no room at this distance.": "SYMOFFSET: 已在距离 {distance} 处单侧创建 {count} 个对象 — 此距离下另一侧无足够空间。"
+  "cmd.history::SYMOFFSET: Created {count} objects on one side at {distance} — the other side has no room at this distance.": "SYMOFFSET: 已在距离 {distance} 处单侧创建 {count} 个对象 — 此距离下另一侧无足够空间。",
+  "cmdLabel::Dimension Scale": "标注比例",
+  "cmdDesc::Set overall scale factor for dimensions (DIMSCALE)": "设置标注的全局比例因子 (DIMSCALE)",
+  "prompt.dimscale.enterOverall": "输入标注全局比例因子（当前 {v0}）：",
+  "cmd.history::DIMSCALE: Kept {scale}.": "DIMSCALE：已保留 {scale}。",
+  "cmd.history::DIMSCALE: Type a positive scale factor such as 1, 0.5 or 50, or pick one of the options.": "DIMSCALE：请输入正数比例因子（例如 1、0.5 或 50），或选择一个选项。",
+  "cmd.history::DIMSCALE: The largest scale is 1000000 — type a smaller one.": "DIMSCALE：最大比例为 1000000 — 请输入更小的数值。",
+  "cmd.history::DIMSCALE: Dimension scale set to {scale}.": "DIMSCALE：标注比例已设为 {scale}。",
+  "Dimension text prints larger than {max} mm on paper. The fix sets the overall dimension scale so text prints about {target} mm high.": "标注文字在纸张上的打印高度超过 {max} mm。修复后将调整全局标注比例，使文字打印高度约为 {target} mm。",
+  "Dimensions print too large at {scale}: text {text} mm, arrows {arrow} mm (maximum {max} mm).": "在 {scale} 比例下标注打印过大：文字 {text} mm，箭头 {arrow} mm（最大 {max} mm）。",
+  "Empty drawing: dimension style, text height, grid and default lengths will match the new unit.": "空图纸：标注样式、文字高度、栅格和默认长度将自动适配新单位。",
+  "Match dimension style, text and grid to": "将标注样式、文字和栅格适配为",
+  "Units set to {units}. Existing dimensions were kept unchanged.": "单位已设为 {units}。现有标注保持不变。",
+  "Match sizes to {units}": "将尺寸适配为 {units}",
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS：已将标注样式、文字高度和栅格适配为 {units}。"
 }

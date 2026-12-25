@@ -1349,7 +1349,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       />
                     </div>
                     {numField('Dim Scale', single.dimScale ?? resolveDimStyle(single, doc).scale, (v) => updateSingle((c) => {
-                      if (c.type !== 'dimension' || !(v > 0.05)) return;
+                      if (c.type !== 'dimension' || !(v >= 0.001)) return;
                       const updated = setDimScaleOverride(c, doc, v);
                       if (updated.dimScale === undefined) delete c.dimScale;
                       else c.dimScale = updated.dimScale;

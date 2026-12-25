@@ -10588,5 +10588,19 @@
   "cmd.history::SYMOFFSET: Created 1 outward object at {distance} — inward side has no room at this distance.": "SYMOFFSET: Opprettet 1 utvendig objekt ved {distance} — det er ikke plass innover ved denne avstanden.",
   "cmd.history::SYMOFFSET: Created {count} outward objects at {distance} — inward side has no room at this distance.": "SYMOFFSET: Opprettet {count} utvendige objekter ved {distance} — det er ikke plass innover ved denne avstanden.",
   "cmd.history::SYMOFFSET: Created 1 object on one side at {distance} — the other side has no room at this distance.": "SYMOFFSET: Opprettet 1 objekt på én side ved {distance} — det er ikke plass på den andre siden ved denne avstanden.",
-  "cmd.history::SYMOFFSET: Created {count} objects on one side at {distance} — the other side has no room at this distance.": "SYMOFFSET: Opprettet {count} objekter på én side ved {distance} — det er ikke plass på den andre siden ved denne avstanden."
+  "cmd.history::SYMOFFSET: Created {count} objects on one side at {distance} — the other side has no room at this distance.": "SYMOFFSET: Opprettet {count} objekter på én side ved {distance} — det er ikke plass på den andre siden ved denne avstanden.",
+  "cmdLabel::Dimension Scale": "Målskala",
+  "cmdDesc::Set overall scale factor for dimensions (DIMSCALE)": "Angi samlet skalfaktor for mål (DIMSCALE)",
+  "prompt.dimscale.enterOverall": "Skriv inn samlet målskala (gjeldende {v0}):",
+  "cmd.history::DIMSCALE: Kept {scale}.": "DIMSCALE: Beholdte {scale}.",
+  "cmd.history::DIMSCALE: Type a positive scale factor such as 1, 0.5 or 50, or pick one of the options.": "DIMSCALE: Skriv inn en positiv skalfaktor som 1, 0,5 eller 50, eller velg et av alternativene.",
+  "cmd.history::DIMSCALE: The largest scale is 1000000 — type a smaller one.": "DIMSCALE: Den største skalaen er 1000000 — skriv en mindre.",
+  "cmd.history::DIMSCALE: Dimension scale set to {scale}.": "DIMSCALE: Målskala satt til {scale}.",
+  "Dimension text prints larger than {max} mm on paper. The fix sets the overall dimension scale so text prints about {target} mm high.": "Målteksten skrives ut større enn {max} mm på papiret. Løsningen setter samlet målskala slik at teksten blir omtrent {target} mm høy.",
+  "Dimensions print too large at {scale}: text {text} mm, arrows {arrow} mm (maximum {max} mm).": "Målene blir for store i {scale}: tekst {text} mm, piler {arrow} mm (maksimum {max} mm).",
+  "Empty drawing: dimension style, text height, grid and default lengths will match the new unit.": "Tom tegning: målstil, teksthøyde, rutenett og standardlengder tilpasses den nye enheten.",
+  "Match dimension style, text and grid to": "Tilpass målstil, tekst og rutenett til",
+  "Units set to {units}. Existing dimensions were kept unchanged.": "Enhet satt til {units}. Eksisterende mål ble ikke endret.",
+  "Match sizes to {units}": "Tilpass størrelser til {units}",
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Tilpasset målstil, teksthøyde og rutenett til {units}."
 }

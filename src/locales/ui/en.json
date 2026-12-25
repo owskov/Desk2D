@@ -10588,5 +10588,19 @@
   "cmd.history::SYMOFFSET: Created 1 outward object at {distance} — inward side has no room at this distance.": "SYMOFFSET: Created 1 outward object at {distance} — inward side has no room at this distance.",
   "cmd.history::SYMOFFSET: Created {count} outward objects at {distance} — inward side has no room at this distance.": "SYMOFFSET: Created {count} outward objects at {distance} — inward side has no room at this distance.",
   "cmd.history::SYMOFFSET: Created 1 object on one side at {distance} — the other side has no room at this distance.": "SYMOFFSET: Created 1 object on one side at {distance} — the other side has no room at this distance.",
-  "cmd.history::SYMOFFSET: Created {count} objects on one side at {distance} — the other side has no room at this distance.": "SYMOFFSET: Created {count} objects on one side at {distance} — the other side has no room at this distance."
+  "cmd.history::SYMOFFSET: Created {count} objects on one side at {distance} — the other side has no room at this distance.": "SYMOFFSET: Created {count} objects on one side at {distance} — the other side has no room at this distance.",
+  "cmdLabel::Dimension Scale": "Dimension Scale",
+  "cmdDesc::Set overall scale factor for dimensions (DIMSCALE)": "Set overall scale factor for dimensions (DIMSCALE)",
+  "prompt.dimscale.enterOverall": "Enter overall dimension scale factor (current {v0}):",
+  "cmd.history::DIMSCALE: Kept {scale}.": "DIMSCALE: Kept {scale}.",
+  "cmd.history::DIMSCALE: Type a positive scale factor such as 1, 0.5 or 50, or pick one of the options.": "DIMSCALE: Type a positive scale factor such as 1, 0.5 or 50, or pick one of the options.",
+  "cmd.history::DIMSCALE: The largest scale is 1000000 — type a smaller one.": "DIMSCALE: The largest scale is 1000000 — type a smaller one.",
+  "cmd.history::DIMSCALE: Dimension scale set to {scale}.": "DIMSCALE: Dimension scale set to {scale}.",
+  "Dimension text prints larger than {max} mm on paper. The fix sets the overall dimension scale so text prints about {target} mm high.": "Dimension text prints larger than {max} mm on paper. The fix sets the overall dimension scale so text prints about {target} mm high.",
+  "Dimensions print too large at {scale}: text {text} mm, arrows {arrow} mm (maximum {max} mm).": "Dimensions print too large at {scale}: text {text} mm, arrows {arrow} mm (maximum {max} mm).",
+  "Empty drawing: dimension style, text height, grid and default lengths will match the new unit.": "Empty drawing: dimension style, text height, grid and default lengths will match the new unit.",
+  "Match dimension style, text and grid to": "Match dimension style, text and grid to",
+  "Units set to {units}. Existing dimensions were kept unchanged.": "Units set to {units}. Existing dimensions were kept unchanged.",
+  "Match sizes to {units}": "Match sizes to {units}",
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Matched dimension style, text height and grid to {units}."
 }

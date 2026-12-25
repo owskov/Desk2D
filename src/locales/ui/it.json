@@ -10588,5 +10588,19 @@
   "cmd.history::SYMOFFSET: Created 1 outward object at {distance} — inward side has no room at this distance.": "SYMOFFSET: Creato 1 oggetto esterno a {distance} — non c’è spazio verso l’interno a questa distanza.",
   "cmd.history::SYMOFFSET: Created {count} outward objects at {distance} — inward side has no room at this distance.": "SYMOFFSET: Creati {count} oggetti esterni a {distance} — non c’è spazio verso l’interno a questa distanza.",
   "cmd.history::SYMOFFSET: Created 1 object on one side at {distance} — the other side has no room at this distance.": "SYMOFFSET: Creato 1 oggetto su un lato a {distance} — non c’è spazio sull’altro lato a questa distanza.",
-  "cmd.history::SYMOFFSET: Created {count} objects on one side at {distance} — the other side has no room at this distance.": "SYMOFFSET: Creati {count} oggetti su un lato a {distance} — non c’è spazio sull’altro lato a questa distanza."
+  "cmd.history::SYMOFFSET: Created {count} objects on one side at {distance} — the other side has no room at this distance.": "SYMOFFSET: Creati {count} oggetti su un lato a {distance} — non c’è spazio sull’altro lato a questa distanza.",
+  "cmdLabel::Dimension Scale": "Scala quota",
+  "cmdDesc::Set overall scale factor for dimensions (DIMSCALE)": "Imposta il fattore di scala globale delle quote (DIMSCALE)",
+  "prompt.dimscale.enterOverall": "Inserisci il fattore di scala globale delle quote (attuale {v0}):",
+  "cmd.history::DIMSCALE: Kept {scale}.": "DIMSCALE: Mantenuto {scale}.",
+  "cmd.history::DIMSCALE: Type a positive scale factor such as 1, 0.5 or 50, or pick one of the options.": "DIMSCALE: Digita un fattore di scala positivo come 1, 0,5 o 50 oppure scegli una delle opzioni.",
+  "cmd.history::DIMSCALE: The largest scale is 1000000 — type a smaller one.": "DIMSCALE: La scala massima è 1000000 — inserisci un valore inferiore.",
+  "cmd.history::DIMSCALE: Dimension scale set to {scale}.": "DIMSCALE: Scala quota impostata su {scale}.",
+  "Dimension text prints larger than {max} mm on paper. The fix sets the overall dimension scale so text prints about {target} mm high.": "Il testo della quota viene stampato più grande di {max} mm su carta. La correzione imposta la scala globale delle quote in modo che il testo venga stampato a circa {target} mm.",
+  "Dimensions print too large at {scale}: text {text} mm, arrows {arrow} mm (maximum {max} mm).": "Le quote vengono stampate troppo grandi a {scale}: testo {text} mm, frecce {arrow} mm (massimo {max} mm).",
+  "Empty drawing: dimension style, text height, grid and default lengths will match the new unit.": "Disegno vuoto: stile di quota, altezza del testo, griglia e lunghezze predefinite si adatteranno alla nuova unità.",
+  "Match dimension style, text and grid to": "Adatta stile di quota, testo e griglia a",
+  "Units set to {units}. Existing dimensions were kept unchanged.": "Unità impostate su {units}. Le quote esistenti sono rimaste invariate.",
+  "Match sizes to {units}": "Adatta le dimensioni a {units}",
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Stile di quota, altezza testo e griglia adattati a {units}."
 }
