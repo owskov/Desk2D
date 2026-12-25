@@ -350,7 +350,7 @@
         "Transform selected objects with MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL), and STRETCH (S).",
         "In TRIM, use Pick boundary to limit the next cut to one contour. This helps when the original and an offset both cross the same circle.",
         "Clean up intersections with TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR), and JOIN (J).",
-        "Use BREAKATPOINT to split an object at a single picked point.",
+        "Use BREAKATPOINT to split a line, polyline, arc, ellipse arc, or spline at one exact point: select one object (or preselect it first), then pick the split point with OSNAP. In BREAK, choose First point (F) after picking an object to place both break points with OSNAP.",
         "Create parallel geometry with OFFSET (O) or patterned copies with ARRAY (Rectangular, Polar, or Path).",
         "Select any entity when idle to reveal blue Grips; click a grip to stretch endpoints, centers, or radii directly.",
         "Use MATCHPROP (MA) to copy layer/color/linetype between objects and OVERKILL to remove duplicate overlapping lines.",
@@ -386,7 +386,7 @@
       ],
       "steps": [
         "Open the Layer Properties Manager (LA or Layers button) to create layers, set the active layer, and assign default color, linetype, lineweight, and plot visibility.",
-        "Use the layer toggles to turn layers On/Off (☀), Freeze/Thaw (❄), Lock/Unlock (🔒), or Isolate a single layer (◎ / LAYISO). Restore isolated layers with LAYUNISO or All On.",
+        "Use the layer toggles to turn layers On/Off (☀), Freeze/Thaw (❄), Lock/Unlock (🔒), or Isolate a single layer (◎ / LAYISO). Restore isolated layers with LAYUNISO (or the Restore layers button on the status bar) — previously off layers stay off and your previous active layer is restored unless you switched layers in the meantime.",
         "Keep entity color, linetype, and lineweight set to BYLAYER so changing a layer updates all objects on it consistently.",
         "Toggle LWT on the Status Bar to preview real millimeter lineweights on screen.",
         "Run PURGE to remove unused layers, blocks, and styles from heavy imported drawings.",
