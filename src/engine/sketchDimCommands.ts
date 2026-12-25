@@ -338,7 +338,7 @@ function applyValue(state: ActiveCommandState, raw: string, doc: CadDocument, as
   if (isTypedCommaModeActive() && trimmedRaw.includes(',') && /^[@#]?[-+\d.,\s]+$/.test(trimmedRaw)) {
     const parsedVal = parseCommandNumber(trimmedRaw, sketchTargetKind(target) === 'angle');
     if (parsedVal === null) {
-      return { nextState: state, logs: [`Invalid input "${trimmedRaw}" for ${SKETCHDIM}.`] };
+      return { nextState: state, logs: [paramMsg('sdFailed', { msg: paramMsg('dcBadOrConflict') })] };
     }
     normalizedRaw = String(parsedVal);
   }

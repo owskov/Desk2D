@@ -674,7 +674,7 @@ export function tryHandleBlockXrefInput(
         const v = parseCommandNumber(trimmed, !isScale) ?? NaN;
         const ok = Number.isFinite(v) && (!isScale || v > 0);
         if (!ok && isTypedCommaModeActive()) {
-          return { nextState: state, logs: [`Invalid input "${trimmed}" for XATTACH.`] };
+          return { nextState: state, logs: [isScale ? 'XATTACH: Kept current scale.' : 'XATTACH: Kept current rotation.'] };
         }
         const nextXr = !ok ? xr : isScale ? { ...xr, scaleX: v, scaleY: v } : { ...xr, rotation: normAngle(v * DEG2RAD) };
         return {

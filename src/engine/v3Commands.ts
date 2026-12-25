@@ -4271,7 +4271,7 @@ export function tryHandleV3CommandInput(
         if (isTypedCommaModeActive() && raw.includes(',') && /^[@#]?[-+\d.,\s]+$/.test(raw)) {
           const parsedVal = parseCommandNumber(raw, dcSpec.kind === 'angle');
           if (parsedVal === null) {
-            return { nextState: state, logs: [`Invalid input "${raw}" for ${state.name}.`] };
+            return { nextState: state, logs: [`${state.name}: ${paramMsg('badFormula', { expr: raw, known: '' })}`] };
           }
           normalizedRaw = String(parsedVal);
         }

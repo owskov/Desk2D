@@ -919,7 +919,7 @@ export function tryHandleV4CommandInput(
           logs: [historyLine('SYMOFFSET: Distance set to {distance} to each side. Click the line to offset.', { distance: val })],
         };
       }
-      return { nextState: state, logs: [`Invalid input "${trimmedSym}" for SYMOFFSET.`] };
+      return null;
     }
 
     case 'SLOT': {
