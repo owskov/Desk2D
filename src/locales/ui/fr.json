@@ -9969,5 +9969,22 @@
   "Confirm bit and depth before saving: T{v0} Ø{v1} {v3}, cut depth {v2} {v3} ({v4})": "Confirmer la fraise et la profondeur avant d’enregistrer : T{v0} Ø{v1} {v3}, profondeur {v2} {v3} ({v4})",
   "Check and confirm the bit (T{v0} Ø{v1} {v3}) and cut depth ({v2} {v3}) in step 4 before saving the first G-code file.": "Vérifiez et confirmez la fraise (T{v0} Ø{v1} {v3}) et la profondeur de coupe ({v2} {v3}) à l’étape 4 avant d’enregistrer le premier fichier G-code.",
   "Cut direction: climb milling (outer outlines CW, holes CCW).": "Sens de fraisage : en avalant (contours extérieurs sens horaire, trous sens antihoraire).",
-  "Cut direction: conventional milling (outer outlines CCW, holes CW).": "Sens de fraisage : en opposition (contours extérieurs sens antihoraire, trous sens horaire)."
+  "Cut direction: conventional milling (outer outlines CCW, holes CW).": "Sens de fraisage : en opposition (contours extérieurs sens antihoraire, trous sens horaire).",
+  "batch::no output to save": "aucune sortie à enregistrer",
+  "batch::Show first": "Afficher le premier",
+  "batch::1 ticked file will not be saved: {reasons}.": "1 fichier coché ne sera pas enregistré : {reasons}.",
+  "batch::{count} ticked files will not be saved: {reasons}.": "{count} fichiers cochés ne seront pas enregistrés : {reasons}.",
+  "batch::{count} ticked files will not be saved: {reasons} (+{more} more).": "{count} fichiers cochés ne seront pas enregistrés : {reasons} (+{more} autres).",
+  "engrave::objects could not be read and would be missing — confirm in the details": "des objets n’ont pas pu être lus et manqueraient — confirmez dans les détails",
+  "engrave::no part remains after excluding reference frames": "aucune pièce ne reste après exclusion des cadres de référence",
+  "engrave::no closed contour — place it manually": "aucun contour fermé — placez-le manuellement",
+  "engrave::no text": "aucun texte",
+  "engrave::characters the font cannot draw — edit the text": "caractères que la police ne peut pas tracer — modifiez le texte",
+  "engrave::unsupported source units — open a corrected file with verified drawing units": "unités source non prises en charge — ouvrez un fichier corrigé avec des unités vérifiées",
+  "engrave::template error — fix the template or type the text": "erreur de modèle — corrigez le modèle ou saisissez le texte",
+  "engrave::closed shapes on layer {layer} could be cuts — confirm they are marks in the details, or pick another engraving layer": "les formes fermées sur le calque {layer} pourraient être des découpes — confirmez dans les détails qu’il s’agit de repères ou choisissez un autre calque de gravure",
+  "engrave::cut geometry is on layer {layer} — pick another engraving layer": "la géométrie de découpe se trouve sur le calque {layer} — choisissez un autre calque de gravure",
+  "engrave::confirm whether the outer contour is a drawing frame or the part": "confirmez si le contour extérieur est un cadre de dessin ou la pièce",
+  "engrave::the text is inside a closed shape on layer {layer} (a cut-out?) — confirm “Only a frame” in the details or move it": "le texte se trouve dans une forme fermée sur le calque {layer} (une découpe ?) — confirmez dans les détails ou déplacez-le",
+  "engrave::text does not fit — move or shorten it": "le texte ne tient pas — déplacez-le ou raccourcissez-le"
 }

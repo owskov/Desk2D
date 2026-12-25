@@ -39,7 +39,7 @@ import {
   FRAME_SHAPE_USED, KEEPS_EXISTING, LOAD_PRESET, MAX_RULES, NO_PRESETS, OUTSIDE_PART, OVERLAPS_EDGE, PREVIEW_AFTER,
   PREVIEW_BEFORE, PREVIEW_CLICK, PREVIEW_CLICK_DRAG, REPLACES_IN_PART, REPLACES_ROW, RULE_COUNT, RULE_DELIMITER,
   RULE_DIRECTION, RULE_DOWN, RULE_FIND, RULE_OCCURRENCE, RULE_REMOVE, RULE_REPLACE, RULE_REPLACE_WITH, RULE_TRIM_LEFT,
-  RULE_TRIM_RIGHT, RULE_TYPE, RULE_UP, engraveAlreadyHasText, engraveFitLabel, engraveHolesAvoidedText, engravePlaceAtLabel,
+  RULE_TRIM_RIGHT, RULE_TYPE, RULE_UP, engraveAlreadyHasText, engraveBlockReasonText, engraveFitLabel, engraveHolesAvoidedText, engravePlaceAtLabel,
   engravePlacementLabel, engraveReadError, engraveTemplateError, engraveText, engraveWarning, unitsAssumedWarning,
 } from '../libs/cam/engraveStudioText';
 import { NumberInput } from './NumberInput';
@@ -622,30 +622,32 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
       const st = item.result?.plan.status;
       // Only the file reader's own warnings mean lost objects (never the placement warnings).
       const lossy = item.source.kind === 'custom' ? null : lossyWarning(docCache.get(item.id)?.warnings ?? []);
-      if (lossy && item.result && !item.fields?.[LOSSY_OK_KEY] && !confirmedLossyIds.has(item.id)) return 'objects could not be read and would be missing — confirm in the details';
+      if (lossy && item.result && !item.fields?.[LOSSY_OK_KEY] && !confirmedLossyIds.has(item.id)) {
+        return engraveBlockReasonText('lossy', lang);
+      }
       if (!st || item.result?.plan.fits) return null;
       switch (st) {
         case 'no-contour':
-          return item.result?.plan.onlyFrames
-            ? 'no part remains after excluding reference frames'
-            : 'no closed contour — place it manually';
+          return engraveBlockReasonText(item.result?.plan.onlyFrames ? 'only-frames' : 'no-contour', lang);
         case 'empty':
-          return 'no text';
+          return engraveBlockReasonText('empty', lang);
         case 'unsupported':
-          return 'characters the font cannot draw — edit the text';
+          return engraveBlockReasonText('unsupported', lang);
         case 'unsupported-units':
-          return 'unsupported source units — open a corrected file with verified drawing units';
+          return engraveBlockReasonText('unsupported-units', lang);
         case 'template-error':
-          return 'template error — fix the template or type the text';
+          return engraveBlockReasonText('template-error', lang);
         case 'layer-conflict':
-          return item.result?.plan.conflictConfirmable
-            ? `closed shapes on layer ${profile.layer} could be cuts — confirm they are marks in the details, or pick another engraving layer`
-            : `cut geometry is on layer ${profile.layer} — pick another engraving layer`;
+          return engraveBlockReasonText(
+            item.result?.plan.conflictConfirmable ? 'layer-conflict-confirmable' : 'layer-conflict',
+            lang,
+            { layer: profile.layer },
+          );
         default:
-          if (item.result?.plan.outerFrame) return 'confirm whether the outer contour is a drawing frame or the part';
+          if (item.result?.plan.outerFrame) return engraveBlockReasonText('outer-frame', lang);
           return item.result?.plan.frameLayer
-            ? `the text is inside a closed shape on layer ${item.result.plan.frameLayer} (a cut-out?) — confirm “Only a frame” in the details or move it`
-            : 'text does not fit — move or shorten it';
+            ? engraveBlockReasonText('frame-layer', lang, { layer: item.result.plan.frameLayer })
+            : engraveBlockReasonText('does-not-fit', lang);
       }
     };
 

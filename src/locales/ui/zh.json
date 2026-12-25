@@ -10018,5 +10018,22 @@
   "Confirm bit and depth before saving: T{v0} Ø{v1} {v3}, cut depth {v2} {v3} ({v4})": "保存前确认刀具与深度：T{v0} Ø{v1} {v3}，切削深度 {v2} {v3}（{v4}）",
   "Check and confirm the bit (T{v0} Ø{v1} {v3}) and cut depth ({v2} {v3}) in step 4 before saving the first G-code file.": "保存第一个 G-code 文件前，请在第 4 步检查并确认刀具（T{v0} Ø{v1} {v3}）和切削深度（{v2} {v3}）。",
   "Cut direction: climb milling (outer outlines CW, holes CCW).": "铣削方向：顺铣（外轮廓顺时针，内孔逆时针）。",
-  "Cut direction: conventional milling (outer outlines CCW, holes CW).": "铣削方向：逆铣（外轮廓逆时针，内孔顺时针）。"
+  "Cut direction: conventional milling (outer outlines CCW, holes CW).": "铣削方向：逆铣（外轮廓逆时针，内孔顺时针）。",
+  "batch::no output to save": "没有可保存的输出",
+  "batch::Show first": "查看第一个",
+  "batch::1 ticked file will not be saved: {reasons}.": "有 1 个已勾选文件不会被保存：{reasons}。",
+  "batch::{count} ticked files will not be saved: {reasons}.": "有 {count} 个已勾选文件不会被保存：{reasons}。",
+  "batch::{count} ticked files will not be saved: {reasons} (+{more} more).": "有 {count} 个已勾选文件不会被保存：{reasons}（另有 {more} 个）。",
+  "engrave::objects could not be read and would be missing — confirm in the details": "部分对象无法读取且会缺失 — 请在详情中确认",
+  "engrave::no part remains after excluding reference frames": "排除参考框后没有剩余零件",
+  "engrave::no closed contour — place it manually": "没有闭合轮廓 — 请手动放置",
+  "engrave::no text": "无文本",
+  "engrave::characters the font cannot draw — edit the text": "包含字体无法绘制的字符 — 请编辑文本",
+  "engrave::unsupported source units — open a corrected file with verified drawing units": "不支持的源单位 — 请打开已修正并确认绘图单位的文件",
+  "engrave::template error — fix the template or type the text": "模板错误 — 请修正模板或直接输入文本",
+  "engrave::closed shapes on layer {layer} could be cuts — confirm they are marks in the details, or pick another engraving layer": "图层 {layer} 上的闭合图形可能是切割轮廓 — 请在详情中确认它们是标记，或选择其他雕刻图层",
+  "engrave::cut geometry is on layer {layer} — pick another engraving layer": "切割几何位于图层 {layer} 上 — 请选择其他雕刻图层",
+  "engrave::confirm whether the outer contour is a drawing frame or the part": "请确认外轮廓是图框还是零件本身",
+  "engrave::the text is inside a closed shape on layer {layer} (a cut-out?) — confirm “Only a frame” in the details or move it": "文本位于图层 {layer} 的闭合图形内（是否为镂空孔？）— 请在详情中确认或移动文本",
+  "engrave::text does not fit — move or shorten it": "文本放不下 — 请移动或缩短文本"
 }

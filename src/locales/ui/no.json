@@ -9969,5 +9969,22 @@
   "Confirm bit and depth before saving: T{v0} Ø{v1} {v3}, cut depth {v2} {v3} ({v4})": "Bekreft verktøy og dybde før lagring: T{v0} Ø{v1} {v3}, skjæredybde {v2} {v3} ({v4})",
   "Check and confirm the bit (T{v0} Ø{v1} {v3}) and cut depth ({v2} {v3}) in step 4 before saving the first G-code file.": "Kontroller og bekreft verktøy (T{v0} Ø{v1} {v3}) og skjæredybde ({v2} {v3}) i trinn 4 før den første G-code-filen lagres.",
   "Cut direction: climb milling (outer outlines CW, holes CCW).": "Freseretning: medløp (ytterkonturer med klokken, hull mot klokken).",
-  "Cut direction: conventional milling (outer outlines CCW, holes CW).": "Freseretning: motløp (ytterkonturer mot klokken, hull med klokken)."
+  "Cut direction: conventional milling (outer outlines CCW, holes CW).": "Freseretning: motløp (ytterkonturer mot klokken, hull med klokken).",
+  "batch::no output to save": "ingen utdata å lagre",
+  "batch::Show first": "Vis første",
+  "batch::1 ticked file will not be saved: {reasons}.": "1 avkrysset fil blir ikke lagret: {reasons}.",
+  "batch::{count} ticked files will not be saved: {reasons}.": "{count} avkryssede filer blir ikke lagret: {reasons}.",
+  "batch::{count} ticked files will not be saved: {reasons} (+{more} more).": "{count} avkryssede filer blir ikke lagret: {reasons} (+{more} flere).",
+  "engrave::objects could not be read and would be missing — confirm in the details": "objekter kunne ikke leses og ville mangle — bekreft i detaljene",
+  "engrave::no part remains after excluding reference frames": "ingen del igjen etter utelukkelse av referanserammer",
+  "engrave::no closed contour — place it manually": "ingen lukket kontur — plasser manuelt",
+  "engrave::no text": "ingen tekst",
+  "engrave::characters the font cannot draw — edit the text": "tegn skrifttypen ikke kan tegne — rediger teksten",
+  "engrave::unsupported source units — open a corrected file with verified drawing units": "ustøttede kildeenheter — åpne en rettet fil med gyldige tegningsenheter",
+  "engrave::template error — fix the template or type the text": "malfeil — rett malen eller skriv teksten",
+  "engrave::closed shapes on layer {layer} could be cuts — confirm they are marks in the details, or pick another engraving layer": "lukkede former på laget {layer} kan være kutt — bekreft i detaljene at de er merker, eller velg et annet graveringslag",
+  "engrave::cut geometry is on layer {layer} — pick another engraving layer": "skjæregeometri ligger på laget {layer} — velg et annet graveringslag",
+  "engrave::confirm whether the outer contour is a drawing frame or the part": "bekreft om ytterkonturen er en tegningsramme eller selve delen",
+  "engrave::the text is inside a closed shape on layer {layer} (a cut-out?) — confirm “Only a frame” in the details or move it": "teksten ligger inni en lukket form på laget {layer} (en utskjæring?) — bekreft i detaljene eller flytt den",
+  "engrave::text does not fit — move or shorten it": "teksten får ikke plass — flytt eller forkort den"
 }

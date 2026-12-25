@@ -9969,5 +9969,22 @@
   "Confirm bit and depth before saving: T{v0} Ø{v1} {v3}, cut depth {v2} {v3} ({v4})": "Conferma fresa e profondità prima di salvare: T{v0} Ø{v1} {v3}, profondità {v2} {v3} ({v4})",
   "Check and confirm the bit (T{v0} Ø{v1} {v3}) and cut depth ({v2} {v3}) in step 4 before saving the first G-code file.": "Controlla e conferma fresa (T{v0} Ø{v1} {v3}) e profondità di taglio ({v2} {v3}) al passo 4 prima di salvare il primo file G-code.",
   "Cut direction: climb milling (outer outlines CW, holes CCW).": "Direzione di fresatura: concorde (contorni esterni in senso orario, fori in senso antiorario).",
-  "Cut direction: conventional milling (outer outlines CCW, holes CW).": "Direzione di fresatura: discorde (contorni esterni in senso antiorario, fori in senso orario)."
+  "Cut direction: conventional milling (outer outlines CCW, holes CW).": "Direzione di fresatura: discorde (contorni esterni in senso antiorario, fori in senso orario).",
+  "batch::no output to save": "nessun output da salvare",
+  "batch::Show first": "Mostra primo",
+  "batch::1 ticked file will not be saved: {reasons}.": "1 file selezionato non verrà salvato: {reasons}.",
+  "batch::{count} ticked files will not be saved: {reasons}.": "{count} file selezionati non verranno salvati: {reasons}.",
+  "batch::{count} ticked files will not be saved: {reasons} (+{more} more).": "{count} file selezionati non verranno salvati: {reasons} (+{more} altri).",
+  "engrave::objects could not be read and would be missing — confirm in the details": "alcuni oggetti non sono stati letti e mancherebbero — conferma nei dettagli",
+  "engrave::no part remains after excluding reference frames": "non rimane nessuna parte dopo aver escluso le cornici di riferimento",
+  "engrave::no closed contour — place it manually": "nessun contorno chiuso — posizionalo manualmente",
+  "engrave::no text": "nessun testo",
+  "engrave::characters the font cannot draw — edit the text": "caratteri che il carattere non può disegnare — modifica il testo",
+  "engrave::unsupported source units — open a corrected file with verified drawing units": "unità di origine non supportate — apri un file corretto con unità verificate",
+  "engrave::template error — fix the template or type the text": "errore nel modello — correggi il modello o digita il testo",
+  "engrave::closed shapes on layer {layer} could be cuts — confirm they are marks in the details, or pick another engraving layer": "le forme chiuse sul layer {layer} potrebbero essere tagli — conferma nei dettagli che sono segni oppure scegli un altro layer di incisione",
+  "engrave::cut geometry is on layer {layer} — pick another engraving layer": "la geometria di taglio è sul layer {layer} — scegli un altro layer di incisione",
+  "engrave::confirm whether the outer contour is a drawing frame or the part": "conferma se il contorno esterno è una cornice del disegno o il pezzo",
+  "engrave::the text is inside a closed shape on layer {layer} (a cut-out?) — confirm “Only a frame” in the details or move it": "il testo si trova in una forma chiusa sul layer {layer} (un foro?) — conferma nei dettagli o spostalo",
+  "engrave::text does not fit — move or shorten it": "il testo non ci sta — spostalo o accorcialo"
 }
