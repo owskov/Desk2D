@@ -9743,5 +9743,7 @@
   "Copy {v0} removed object from “{v1}” back into “{v2}” (this drawing)…": "{v0} entferntes Objekt aus „{v1}“ zurück in „{v2}“ (diese Zeichnung) kopieren…",
   "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…": "{v0} entfernte Objekte aus „{v1}“ zurück in „{v2}“ (diese Zeichnung) kopieren…",
   "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…": "{v0} hinzugefügtes Objekt aus „{v1}“ in „{v2}“ (diese Zeichnung) kopieren…",
-  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "{v0} hinzugefügte Objekte aus „{v1}“ in „{v2}“ (diese Zeichnung) kopieren…"
+  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "{v0} hinzugefügte Objekte aus „{v1}“ in „{v2}“ (diese Zeichnung) kopieren…",
+  "Show as underlay": "Als Unterlage anzeigen",
+  "On: the image is dimmed on screen so the lines you draw on top stay visible (good for a scan). Off: the image is shown at full strength, as it prints (good for photos and logos).": "Ein: Das Bild wird auf dem Bildschirm abgeschwächt, damit die Linien, die Sie darüber zeichnen, sichtbar bleiben (gut für einen Scan). Aus: Das Bild wird in voller Stärke angezeigt, wie es gedruckt wird (gut für Fotos und Logos)."
 }

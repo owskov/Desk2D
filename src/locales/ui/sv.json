@@ -9743,5 +9743,7 @@
   "Copy {v0} removed object from “{v1}” back into “{v2}” (this drawing)…": "Kopiera {v0} borttaget objekt från ”{v1}” tillbaka till ”{v2}” (den här ritningen)…",
   "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…": "Kopiera {v0} borttagna objekt från ”{v1}” tillbaka till ”{v2}” (den här ritningen)…",
   "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…": "Kopiera {v0} tillagt objekt från ”{v1}” till ”{v2}” (den här ritningen)…",
-  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Kopiera {v0} tillagda objekt från ”{v1}” till ”{v2}” (den här ritningen)…"
+  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Kopiera {v0} tillagda objekt från ”{v1}” till ”{v2}” (den här ritningen)…",
+  "Show as underlay": "Visa som underlägg",
+  "On: the image is dimmed on screen so the lines you draw on top stay visible (good for a scan). Off: the image is shown at full strength, as it prints (good for photos and logos).": "På: bilden tonas ned på skärmen så att linjerna du ritar ovanpå syns (bra för en skanning). Av: bilden visas med full styrka, som den skrivs ut (bra för foton och logotyper)."
 }

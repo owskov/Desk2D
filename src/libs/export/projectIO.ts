@@ -662,6 +662,7 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         isFiniteNum(e.opacity) &&
         e.opacity >= 0 &&
         e.opacity <= 1 &&
+        (e.underlay === undefined || typeof e.underlay === 'boolean') &&
         isValidImageDataUrl(e.dataUrl)
       );
     case 'xref':

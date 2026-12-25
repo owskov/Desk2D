@@ -9792,5 +9792,7 @@
   "Copy {v0} removed object from “{v1}” back into “{v2}” (this drawing)…": "将 {v0} 个已删除的对象从“{v1}”复制回“{v2}”（此图纸）…",
   "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…": "将 {v0} 个已删除的对象从“{v1}”复制回“{v2}”（此图纸）…",
   "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…": "将 {v0} 个新增的对象从“{v1}”复制到“{v2}”（此图纸）…",
-  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "将 {v0} 个新增的对象从“{v1}”复制到“{v2}”（此图纸）…"
+  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "将 {v0} 个新增的对象从“{v1}”复制到“{v2}”（此图纸）…",
+  "Show as underlay": "显示为参考底图",
+  "On: the image is dimmed on screen so the lines you draw on top stay visible (good for a scan). Off: the image is shown at full strength, as it prints (good for photos and logos).": "开：图像在屏幕上变淡，以便看清您在上面绘制的线条（适合扫描件）。关：图像以完整强度显示，与打印效果一致（适合照片和徽标）。"
 }

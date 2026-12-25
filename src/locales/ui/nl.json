@@ -9743,5 +9743,7 @@
   "Copy {v0} removed object from “{v1}” back into “{v2}” (this drawing)…": "{v0} verwijderd object uit ‘{v1}’ terugkopiëren naar ‘{v2}’ (deze tekening)…",
   "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…": "{v0} verwijderde objecten uit ‘{v1}’ terugkopiëren naar ‘{v2}’ (deze tekening)…",
   "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…": "{v0} toegevoegd object uit ‘{v1}’ kopiëren naar ‘{v2}’ (deze tekening)…",
-  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "{v0} toegevoegde objecten uit ‘{v1}’ kopiëren naar ‘{v2}’ (deze tekening)…"
+  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "{v0} toegevoegde objecten uit ‘{v1}’ kopiëren naar ‘{v2}’ (deze tekening)…",
+  "Show as underlay": "Tonen als onderlegger",
+  "On: the image is dimmed on screen so the lines you draw on top stay visible (good for a scan). Off: the image is shown at full strength, as it prints (good for photos and logos).": "Aan: de afbeelding wordt op het scherm gedimd, zodat de lijnen die je erop tekent zichtbaar blijven (handig voor een scan). Uit: de afbeelding wordt op volle sterkte getoond, zoals ze wordt afgedrukt (handig voor foto's en logo's)."
 }

@@ -9743,5 +9743,7 @@
   "Copy {v0} removed object from “{v1}” back into “{v2}” (this drawing)…": "Skopiuj {v0} usunięty obiekt z „{v1}” z powrotem do „{v2}” (ten rysunek)…",
   "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…": "Skopiuj usunięte obiekty ({v0}) z „{v1}” z powrotem do „{v2}” (ten rysunek)…",
   "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…": "Skopiuj {v0} dodany obiekt z „{v1}” do „{v2}” (ten rysunek)…",
-  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Skopiuj dodane obiekty ({v0}) z „{v1}” do „{v2}” (ten rysunek)…"
+  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Skopiuj dodane obiekty ({v0}) z „{v1}” do „{v2}” (ten rysunek)…",
+  "Show as underlay": "Pokaż jako podkład",
+  "On: the image is dimmed on screen so the lines you draw on top stay visible (good for a scan). Off: the image is shown at full strength, as it prints (good for photos and logos).": "Włączone: obraz jest przyciemniony na ekranie, aby linie rysowane na nim były widoczne (dobre dla skanu). Wyłączone: obraz jest pokazany w pełnej intensywności, tak jak na wydruku (dobre dla zdjęć i logo)."
 }
