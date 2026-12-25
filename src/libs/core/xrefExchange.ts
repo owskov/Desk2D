@@ -1,8 +1,199 @@
 // dwg-xref-tab-01: an XREF saved to DWG or DXF is an INSERT of a named block that holds its objects, on layers named
 // `FILE$0$LAYER`, plus DESK2D XDATA on the INSERT. This turns such INSERTs back into XREFs when Desk2D opens the file.
-import { cloneEntity } from './entityOps';
-import type { CadDocument, CadEntity, InsertEntity, LayerSymbologyOverride, XrefEntity } from './types';
-import type { Point2D } from '@geom/index';
+// dxf-xref-tab-01: the DXF writer uses the same naming, layers and data (`xrefsToBlocks`), so both files read back alike.
+import { cloneEntity, transformEntityByMatrix } from './entityOps';
+import type { BlockDefinition, CadDocument, CadEntity, InsertEntity, Layer, LayerSymbologyOverride, XrefEntity } from './types';
+import { matBlockTransform, type Point2D } from '@geom/index';
+
+/**
+ * Between the XREF name and the source layer name in the layers of an XREF written as a block, e.g. `slup-S1$0$SLUP`,
+ * as other programs name the layers of a bound XREF. `slup-S1|SLUP` is only allowed for a real attached XREF:
+ * the AUDIT of other programs reports such a name on an ordinary layer as an error.
+ */
+export const XREF_LAYER_SEPARATOR = '$0$';
+
+/**
+ * The source of an XREF as it is written to a file: a relative path as Desk2D stores it, otherwise only the file
+ * name. Never a full path (drive, root or home folder), so no personal folder names end up in the file.
+ */
+export function xrefFileForFile(e: Pick<XrefEntity, 'fileName' | 'relativePath'>): string {
+  const raw = String(e.relativePath || e.fileName || '').trim().replace(/\\/g, '/');
+  const absolute = /^([a-z]:|\/|~)/i.test(raw) || raw.includes('//');
+  const rel = raw.replace(/^(\.\/)+/, '');
+  return absolute || !rel ? raw.split('/').pop() ?? '' : rel;
+}
+
+/** Copies (COPY, ARRAY) have new object ids but the same content and layer settings: they share one block. */
+export function xrefCopyKey(e: XrefEntity): string {
+  return JSON.stringify([e.name, e.entities, e.layerOverrides ?? {}], (k, v) => (k === 'id' ? undefined : v));
+}
+
+/** Characters a layer or block name in a file may not hold; the source name is then kept in the data. */
+export const XREF_UNSAFE_NAME = /[<>/":;?*|=,`\\]/;
+
+/**
+ * The `FILE$0$LAYER` layer of an XREF copy: the layer its objects are drawn with in Desk2D (the drawing's own layer
+ * of that name, else the default), with this copy's layer settings.
+ */
+export function xrefHelperLayer(
+  hostLayers: readonly Layer[], src: string, name: string, overrides: Record<string, LayerSymbologyOverride> | undefined,
+): Layer {
+  const host = hostLayers.find((l) => l.name === src);
+  const base: Layer = host ?? {
+    name: src, color: '#ffffff', linetype: 'CONTINUOUS', lineweight: 0.25, lineweightDefault: true,
+    visible: true, frozen: false, locked: false, printable: true,
+  };
+  const ov = overrides && Object.prototype.hasOwnProperty.call(overrides, src) ? overrides[src] : undefined;
+  return {
+    ...base,
+    name,
+    ...(ov?.color ? { color: ov.color, colorAci: undefined, sourceTrueColor: undefined } : {}),
+    ...(ov?.linetype ? { linetype: ov.linetype } : {}),
+    ...(ov?.lineweight !== undefined ? { lineweight: ov.lineweight, lineweightDefault: undefined } : {}),
+    ...(ov?.visible !== undefined ? { visible: ov.visible } : {}),
+  };
+}
+
+/** The Desk2D data written on the INSERT of an XREF copy (see {@link XrefFileMeta}). */
+export function xrefFileMeta(e: XrefEntity, block: string, renamed: Record<string, string>): Record<string, unknown> {
+  const clip = e.clipPolygon && e.clipPolygon.length >= 3 ? e.clipPolygon : undefined;
+  return {
+    name: e.name,
+    block,
+    file: xrefFileForFile(e),
+    ...(e.pathMode ? { pathMode: e.pathMode } : {}),
+    opacity: e.opacity,
+    ...(e.loaded ? {} : { loaded: false }),
+    ...(e.autoReload !== undefined ? { autoReload: e.autoReload } : {}),
+    ...(e.visRetain !== undefined ? { visRetain: e.visRetain } : {}),
+    ...(e.lastModifiedMs !== undefined ? { lastModifiedMs: e.lastModifiedMs } : {}),
+    ...(e.layerOverrides && Object.keys(e.layerOverrides).length ? { layerOverrides: e.layerOverrides } : {}),
+    ...(clip ? { clip, position: e.position, scaleX: e.scaleX, scaleY: e.scaleY, rotation: e.rotation } : {}),
+    ...(Object.keys(renamed).length ? { layers: renamed } : {}),
+  };
+}
+
+/**
+ * The data as XDATA strings (code 1000, at most 255 characters each): ASCII-only JSON, with non-ASCII characters and
+ * spaces as `\uXXXX` (a DXF reader trims its values). Very large layer settings or clip outlines that do not fit in
+ * one object's XDATA (16 KB) leave out the layer settings, then the data: the copy stays a block.
+ */
+export function xrefXdataChunks(meta: Record<string, unknown>): string[] | null {
+  const chunk = (value: Record<string, unknown>): string[] | null => {
+    const json = JSON.stringify({ v: 1, xref: value }).replace(
+      /[\u0020\u007f-\uffff]/g,
+      (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`,
+    );
+    if (json.length > 15000) return null;
+    const chunks: string[] = [];
+    for (let i = 0; i < json.length; i += 255) chunks.push(json.slice(i, i + 255));
+    return chunks;
+  };
+  return chunk(meta) ?? chunk({ ...meta, layerOverrides: undefined });
+}
+
+/** The Desk2D XDATA strings of each INSERT that {@link xrefsToBlocks} made for an XREF. */
+export const XREF_INSERT_XDATA = new WeakMap<CadEntity, string[]>();
+/** A clipped copy's anonymous block made by {@link xrefsToBlocks} is written clipped to this outline (drawing coordinates). */
+export const XREF_BLOCK_CLIPS = new WeakMap<BlockDefinition, Point2D[]>();
+
+const upper = (s: string) => s.toUpperCase();
+const fileName = (raw: string, fallback: string) => (raw ?? '').trim().replace(new RegExp(XREF_UNSAFE_NAME.source, 'g'), '_').slice(0, 250) || fallback;
+
+/**
+ * dxf-xref-tab-01: the drawing as a DXF writes it, with every XREF as an INSERT of a named block that holds its
+ * objects, on `FILE$0$LAYER` layers, exactly as the DWG writer does (r2000Writer `lowerXref`): copies with the same
+ * objects and layer settings share one block, a clipped copy is an INSERT at 0,0 of an anonymous block with its picture
+ * (written clipped), an unloaded copy an invisible INSERT. `restoreXrefsFromBlocks` turns them back into XREFs.
+ * The drawing itself is not changed.
+ */
+export function xrefsToBlocks(doc: CadDocument): { doc: CadDocument; count: number } {
+  const xdata = XREF_INSERT_XDATA;
+  const clips = XREF_BLOCK_CLIPS;
+  const has = (list: readonly CadEntity[] | undefined) => !!list?.some((e) => e.type === 'xref');
+  if (!has(doc.entities) && !(doc.layouts ?? []).some((l) => has(l.paperEntities)) && !Object.values(doc.blocks).some((b) => has(b?.entities))) {
+    return { doc, count: 0 };
+  }
+  const usedBlocks = new Set(['*MODEL_SPACE', '*PAPER_SPACE', ...Object.keys(doc.blocks).map(upper)]);
+  const usedLayers = new Set(doc.layers.map((l) => upper(l.name)));
+  const unique = (base: string, used: Set<string>) => {
+    let cand = base;
+    for (let n = 2; used.has(upper(cand)); n++) cand = `${base}_${n}`;
+    used.add(upper(cand));
+    return cand;
+  };
+  const layers = [...doc.layers];
+  const blocks: Record<string, BlockDefinition> = { ...doc.blocks };
+  const byKey = new Map<string, { name: string; children: CadEntity[]; renamed: Record<string, string> }>();
+  let anon = 0;
+  let count = 0;
+
+  const blockFor = (e: XrefEntity) => {
+    const key = xrefCopyKey(e);
+    const cached = byKey.get(key);
+    if (cached) return cached;
+    const name = unique(fileName(e.name, 'XREF'), usedBlocks);
+    const overrides = e.layerOverrides ?? {};
+    const layerFor = new Map<string, string>();
+    const renamed: Record<string, string> = {};
+    const mapLayer = (raw: string | undefined): string => {
+      const src = raw || '0';
+      // Layer 0 stays 0 (its objects take the INSERT's layer), unless this copy changes how layer 0 looks.
+      if (src === '0' && !Object.prototype.hasOwnProperty.call(overrides, '0')) return '0';
+      const known = layerFor.get(src);
+      if (known) return known;
+      const wanted = `${name}${XREF_LAYER_SEPARATOR}${fileName(src, 'LAYER')}`;
+      const layerName = unique(wanted, usedLayers);
+      // The drawing already has a layer of that name (an XREF bound earlier): the source name is kept in the data.
+      if (layerName !== wanted || XREF_UNSAFE_NAME.test(src)) renamed[layerName] = src;
+      layers.push(xrefHelperLayer(doc.layers, src, layerName, overrides));
+      layerFor.set(src, layerName);
+      return layerName;
+    };
+    const made = { name, children: [] as CadEntity[], renamed };
+    byKey.set(key, made);
+    made.children = lowerList(e.entities.map((ch) => ({ ...ch, layer: mapLayer(ch.layer) }) as CadEntity));
+    blocks[name] = { name, basePoint: { x: 0, y: 0 }, entities: made.children };
+    return made;
+  };
+
+  const lowerOne = (e: XrefEntity): InsertEntity => {
+    const def = blockFor(e);
+    const clip = e.clipPolygon && e.clipPolygon.length >= 3 ? e.clipPolygon : undefined;
+    let blockName = def.name;
+    let placed = { position: e.position, scaleX: e.scaleX || 1, scaleY: e.scaleY || 1, rotation: e.rotation || 0 };
+    if (clip) {
+      // The clipped picture, in drawing coordinates, in its own anonymous block placed at 0,0.
+      let name = '';
+      do name = `*U${++anon}`;
+      while (usedBlocks.has(name));
+      usedBlocks.add(name);
+      const m = matBlockTransform(e.position, e.rotation, e.scaleX, e.scaleY, { x: 0, y: 0 });
+      const block: BlockDefinition = { name, basePoint: { x: 0, y: 0 }, entities: def.children.map((ch) => transformEntityByMatrix(ch, m)) };
+      blocks[name] = block;
+      clips.set(block, clip);
+      blockName = name;
+      placed = { position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 };
+    }
+    const {
+      name: _n, fileName: _f, pathMode: _p, relativePath: _r, autoReload: _a, visRetain: _v, lastModifiedMs: _m,
+      layerOverrides: _o, opacity: _op, loaded: _l, entities: _e, clipPolygon: _c, type: _t, ...rest
+    } = e;
+    const ins: InsertEntity = { ...rest, type: 'insert', blockName, ...placed, ...(e.loaded ? {} : { visible: false }) };
+    const chunks = xrefXdataChunks(xrefFileMeta(e, def.name, def.renamed));
+    if (chunks) xdata.set(ins, chunks);
+    count++;
+    return ins;
+  };
+
+  const lowerList = (list: readonly CadEntity[]): CadEntity[] =>
+    list.some((e) => e.type === 'xref') ? list.map((e) => (e.type === 'xref' ? lowerOne(e) : e)) : list as CadEntity[];
+
+  const entities = lowerList(doc.entities);
+  const layouts = doc.layouts?.map((l) => (has(l.paperEntities) ? { ...l, paperEntities: lowerList(l.paperEntities!) } : l));
+  for (const [name, b] of Object.entries(doc.blocks)) if (b && has(b.entities)) blocks[name] = { ...b, entities: lowerList(b.entities) };
+  return { doc: { ...doc, entities, layers, blocks, ...(layouts ? { layouts } : {}) }, count };
+}
 
 /** The Desk2D data on the INSERT of an XREF written to a file (`{"v":1,"xref":{…}}`). */
 export interface XrefFileMeta {

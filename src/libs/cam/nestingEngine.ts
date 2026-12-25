@@ -19,6 +19,7 @@ import {
 } from '@geom/index';
 import { removePolylineSpikes } from './nestPrep';
 import { marksOnParts, type NestLeftOut } from './nestLeftOut';
+import { nestSheetSuffix } from './nestSheetFiles';
 import {
   ArcEntity,
   CadDocument,
@@ -3672,7 +3673,7 @@ export function buildSheetLocalExportDocument(
 
   // Create a completely clean sheet-only CadDocument (zero leaked blocks, zero internal __nfl: layers,
   // and EVERY cutting part layer guaranteed visible, thawed, unlocked & printable for DXF/G-code parity!)
-  const suffix = sheetFilter === 'all' ? 'all_sheets' : `sheet_${sheetFilter + 1}`;
+  const suffix = nestSheetSuffix(sheetFilter);
   const cleanDoc = createBlankDocument(`${sourceDoc.name}_${suffix}`, sourceDoc.settings.units);
   cleanDoc.blocks = {};
   cleanDoc.layouts = [];
@@ -5528,6 +5529,8 @@ export function nestParts2D(
     const ox = origin.x + sIdx * (sheetW + sheetGap);
     const oy = origin.y;
     const shUtil = Number(((sh.usedArea / sheetArea) * 100).toFixed(2));
+    // Frames and labels name their sheet, so an export finds the sheet's corner where the frame is now.
+    const frameTag: NestCopyTag = { ...sheetTag, sheet: sIdx };
 
     sheetSummaries.push({
       sheetIndex: sIdx,
@@ -5548,7 +5551,7 @@ export function nestParts2D(
       frames.push({
         ...base,
         id: createId(),
-        nestCopy: sheetTag,
+        nestCopy: frameTag,
         layer: 'DEFPOINTS',
         color: '#64748b',
         linetype: 'DASHED',
@@ -5568,7 +5571,7 @@ export function nestParts2D(
       const labelEnt: TextEntity = {
         ...base,
         id: createId(),
-        nestCopy: sheetTag,
+        nestCopy: frameTag,
         layer: 'DEFPOINTS',
         color: '#94a3b8',
         type: 'text',
@@ -5593,6 +5596,8 @@ export function nestParts2D(
         sourceIds: item.prepared.part.sourceEntityIds,
         place: placements.length,
         sheet: sIdx,
+        // The sheet's corner and size: CNC / CAM Studio zeroes each sheet's file there (cam-plader-nulpunkt-01).
+        sheetBox: { x: ox, y: oy, w: sheetW, h: sheetH },
       };
 
       for (const ent of item.prepared.part.outerEntities) {

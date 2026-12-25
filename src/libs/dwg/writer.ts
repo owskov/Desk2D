@@ -36,13 +36,15 @@ import {
   computeMLineOutlineSegments,
   DimensionEntity,
   effectiveLinearRotation,
+  effectiveDimLineIncrement,
   hexToClosestAci,
   layerColorAci,
   LINETYPE_DASHES,
+  exchangeLinetypePattern,
+  exchangeLtscale,
   makeArrowTriangle,
   mtextLineBaselines,
   resolveDimStyle,
-  getPdfUnderlayWorldEntities,
   resolveDynamicInsertEntities,
   sampleSplineEntity,
   tableCellInset,
@@ -1125,19 +1127,9 @@ export function writeDwg(doc: CadDocument): Uint8Array {
         }
         break;
       }
-      case 'pdfunderlay': {
-        const cached = getPdfUnderlayWorldEntities(e, false, doc);
-        if (cached.length > 0) {
-          const hasClip = Boolean(e.clipPolygon && e.clipPolygon.length >= 3);
-          if (hasClip) activeClips.push(e.clipPolygon!);
-          try {
-            for (const item of cached) emitEntity(item.entity, depth + 1);
-          } finally {
-            if (hasClip) activeClips.pop();
-          }
-        }
+      case 'pdfunderlay':
+        // underlag-i-dxf-01: a PDF underlay is a reference, never loose lines in the file.
         break;
-      }
     }
     } finally {
       curColorAci = prevColor;
@@ -1236,8 +1228,9 @@ export function writeDwg(doc: CadDocument): Uint8Array {
   const LTYPE_REC_SIZE = 187;
   const ltypeAddr = w.pos;
   for (const ltName of orderedLtypes) {
-    const dashes = (LINETYPE_DASHES as Record<string, number[] | undefined>)[ltName] ?? [];
-    const clippedDashes = dashes.slice(0, 12);
+    // linjetype-skala-03: the drawing's own lengths (signed) for each built-in linetype; at most 12 elements here.
+    const known = ltName !== 'CONTINUOUS' && ltName !== 'BYBLOCK' && Object.prototype.hasOwnProperty.call(LINETYPE_DASHES, ltName);
+    const clippedDashes = known ? exchangeLinetypePattern(doc.settings, ltName).slice(0, 12) : [];
     const totalLen = clippedDashes.reduce((acc, v) => acc + Math.abs(v), 0);
     w.u8(0); // flag
     w.fixedAscii(ltName, 32);
@@ -1247,7 +1240,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
     w.f64(totalLen);
     for (let i = 0; i < 12; i++) {
       if (i < clippedDashes.length) {
-        w.f64(i % 2 === 0 ? clippedDashes[i] : -clippedDashes[i]);
+        w.f64(clippedDashes[i]);
       } else {
         w.f64(0);
       }
@@ -1333,7 +1326,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
           : doc.settings.units === 'm'
             ? 6
             : 4);
-  w.patchF64(0x132, doc.settings.ltscale > 0 ? doc.settings.ltscale : 1);
+  w.patchF64(0x132, exchangeLtscale(doc)); // $LTSCALE: the pattern Desk2D shows (linetypeScale.ts)
   w.patchF64(0x13a, doc.settings.textHeight > 0 ? doc.settings.textHeight : 12); // $TEXTSIZE
   w.patchU16(0x164, 2); // $LUNITS = Decimal
   w.patchU16(0x166, dimPrec); // $LUPREC = dimension decimal places (prevents frozen textOverride on reopen!)
@@ -1341,6 +1334,8 @@ export function writeDwg(doc: CadDocument): Uint8Array {
   w.patchF64(0x1a3, doc.dimStyle.scale > 0 ? doc.dimStyle.scale : 1);
   w.patchF64(0x1ab, doc.dimStyle.arrowSize > 0 ? doc.dimStyle.arrowSize : 6);
   w.patchF64(0x1b3, doc.dimStyle.extOffset >= 0 ? doc.dimStyle.extOffset : 3);
+  // $DIMDLI (between DIMEXO and DIMEXE): the value read from the file, or the spacing Desk2D stacks with
+  w.patchF64(0x1bb, doc.dimStyle.lineIncrement !== undefined && doc.dimStyle.lineIncrement >= 0 ? doc.dimStyle.lineIncrement : effectiveDimLineIncrement(doc.dimStyle));
   w.patchF64(0x1c3, doc.dimStyle.extExtend >= 0 ? doc.dimStyle.extExtend : 4);
   w.patchF64(0x1cb, doc.dimStyle.toleranceUpper ?? 0);
   w.patchF64(0x1d3, doc.dimStyle.toleranceLower ?? doc.dimStyle.toleranceUpper ?? 0);

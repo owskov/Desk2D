@@ -432,6 +432,49 @@ export default {
         return '1/2 and 1 1/4 accepted';
       });
 
+      // F4c (after the merge with vinkel-broek-og-valg): fractions and a comma in one and in several selected objects,
+      // in a length field (Diameter) and in a degree field (Rotation °, never read as a fraction).
+      await recordStep('F4c: 1/2, 1 1/4, 22 1/2 and a comma in one and several objects', 'Inch plate > Diameter / Rotation °', 'Noun-first selection', async () => {
+        const holes = async () => (await ofType('circle')).filter((e) => e.layer !== 'LOCKED');
+        await windowSelectAll();
+        await filterTo('circle');
+        await typeInto(field('Diameter'), '22 1/2');
+        assert((await holes()).every((e) => near(e.radius, 11.25)), `Several: 22 1/2" must give r 11.25: ${(await holes()).map((e) => e.radius).join(',')}`);
+        await typeInto(field('Diameter'), '2,5');
+        assert((await holes()).every((e) => near(e.radius, 1.25)), 'Several: 2,5 must give r 1.25');
+        // One hole: the same input, the same result.
+        const hole = (await holes())[0];
+        await clearSelection();
+        await clickOn({ x: hole.center.x + hole.radius, y: hole.center.y });
+        assert((await summary()).selectionIds.length === 1, 'Fixture: one hole picked');
+        const one = async () => (await ofType('circle')).find((e) => e.id === hole.id);
+        for (const [text, r] of [['1/2', 0.25], ['1 1/4', 0.625], ['22 1/2', 11.25], ['1,5', 0.75]]) {
+          await typeInto(field('Diameter'), text);
+          assert(near((await one()).radius, r), `One: ${text}" must give r ${r}, got ${(await one()).radius}`);
+        }
+        // Degrees: a comma works; a fraction is not read in an angle field, so nothing changes and the field says why.
+        await windowSelectAll();
+        await filterTo('text');
+        await typeInto(field('Rotation °'), '22,5');
+        const texts = async () => ofType('text');
+        assert((await texts()).every((t) => near(t.rotation, (22.5 * Math.PI) / 180)), 'Several texts: Rotation 22,5°');
+        const depth = await undoDepth();
+        await typeInto(field('Rotation °'), '22 1/2');
+        const rot = (await texts()).map((t) => Math.round((t.rotation * 180) / Math.PI * 1000) / 1000);
+        const msg = (await notice.isVisible().catch(() => false)) ? ((await notice.textContent()) ?? '').trim() : '';
+        assert(rot.every((d) => near(d, 22.5)) && (await undoDepth()) === depth, `Rotation 22 1/2 must change nothing in a degree field: ${rot.join(',')}°`);
+        assert(/Rotation ° must be a number/.test(msg), `Rotation 22 1/2 must say why: "${msg}"`);
+        await clearSelection();
+        const t0 = (await texts())[0];
+        await clickOn({ x: t0.position.x + 0.05, y: t0.position.y + 0.05 });
+        const oneText = (await summary()).selectionIds.length === 1;
+        if (oneText) {
+          await typeInto(field('Rotation °'), '30,5');
+          assert(near((await texts()).find((t) => t.id === t0.id).rotation, (30.5 * Math.PI) / 180), 'One text: Rotation 30,5°');
+        }
+        return `several + one: 1/2, 1 1/4, 22 1/2, comma; Rotation 22,5 ok, 22 1/2 refused ("${msg}"); one text 30,5: ${oneText ? 'ok' : 'not picked'}`;
+      });
+
       // F5: 5,000 circles stay quick.
       await recordStep('F5: 5,000 circles: select all and change the diameter quickly', 'Ctrl+A > Diameter 6', 'Performance', async () => {
         const big = path.join(tmpDir, 'Grid5000.dxf');

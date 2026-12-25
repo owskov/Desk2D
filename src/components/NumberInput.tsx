@@ -65,6 +65,11 @@ export interface NumberInputProps extends NativeInputProps {
   min?: number | string;
   max?: number | string;
   step?: number | string;
+  /**
+   * The field holds an angle in degrees: 45-1/2 is not read as a fraction (it is in inch length fields), so a degree
+   * field never turns 45-1/2 into 45.5 (vinkel-broek-og-valg-01).
+   */
+  angle?: boolean;
 }
 
 const toNum = (v: number | string | undefined): number | undefined => {
@@ -81,10 +86,10 @@ const toNum = (v: number | string | undefined): number | undefined => {
  * swallowed while typing. The parent only sees complete numbers. On blur the field shows the stored value again.
  */
 export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(function NumberInput(
-  { value, onChange, onDraftChange, onRejectedInput, onBlur, onFocus, onKeyDown, min, max, step, className, ...rest },
+  { value, onChange, onDraftChange, onRejectedInput, onBlur, onFocus, onKeyDown, min, max, step, className, angle = false, ...rest },
   ref,
 ) {
-  const numeric = typeof value === 'number' ? (Number.isFinite(value) ? value : null) : parseNumberDraft(String(value ?? ''));
+  const numeric = typeof value === 'number' ? (Number.isFinite(value) ? value : null) : parseNumberDraft(String(value ?? ''), angle);
   const shown = numeric === null ? String(value ?? '') : formatNumberForInput(numeric);
   const [draft, setDraft] = useState(shown);
   // Set when Enter was pressed on an unfinished draft: the stored value is shown again and the field is flagged.
@@ -96,8 +101,8 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
   // Set when the field was left holding an unfinished number ("1e", "-"): it stays visible and blocks saving,
   // instead of silently falling back to the old value.
   const [leftUnfinished, setLeftUnfinished] = useState(false);
-  const unparsed = draft.trim() !== '' && parseNumberDraft(draft) === null;
-  const bad = unparsed && (leftUnfinished || !isPartialNumberDraft(draft));
+  const unparsed = draft.trim() !== '' && parseNumberDraft(draft, angle) === null;
+  const bad = unparsed && (leftUnfinished || !isPartialNumberDraft(draft, angle));
   const invalid = flagged || bad;
 
   useEffect(() => {
@@ -148,7 +153,7 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
         onFocus?.(e);
       }}
       onChange={(e) => {
-        const step1 = acceptNumberKeystroke(e.target.value);
+        const step1 = acceptNumberKeystroke(e.target.value, angle);
         if (!step1.accept) {
           // Typed letters are rejected. A malformed paste ("1,25.5", "12 mm") is kept and flagged instead of
           // vanishing, so Save cannot silently go on with the old value.
@@ -177,7 +182,7 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
       }}
       onBlur={(e) => {
         focusedRef.current = false;
-        const finished = unparsed ? commitNumberDraft(draft) : null;
+        const finished = unparsed ? commitNumberDraft(draft, angle) : null;
         if (finished !== null) {
           // "12." / "12,": the trailing decimal mark is finished as typed.
           emit(finished);
@@ -192,8 +197,8 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
       }}
       onKeyDown={(e) => {
         // Malformed text ("1,25.5") stays visible and flagged until it is fixed; only an unfinished draft falls back.
-        if (e.key === 'Enter' && parseNumberDraft(draft) === null && !bad) {
-          const finished = commitNumberDraft(draft);
+        if (e.key === 'Enter' && parseNumberDraft(draft, angle) === null && !bad) {
+          const finished = commitNumberDraft(draft, angle);
           if (finished !== null) {
             emit(finished);
             setDraft(formatNumberForInput(finished));
@@ -208,7 +213,7 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
         }
         if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.altKey && !e.ctrlKey && !e.metaKey) {
           e.preventDefault();
-          const base = parseNumberDraft(draft) ?? numeric ?? 0;
+          const base = parseNumberDraft(draft, angle) ?? numeric ?? 0;
           const next = stepNumber(base, toNum(step) ?? 1, e.key === 'ArrowUp' ? 1 : -1, toNum(min), toNum(max));
           setDraft(formatNumberForInput(next));
           setFlagged(false);

@@ -44,7 +44,10 @@ export const SCRIPTING_HELP_ARTICLES: readonly HelpArticle[] = [
       'Example: LINE 0,0 200,0 200,100 0,100 C   draws a closed rectangle with LINE.',
       'You can put a LISP expression on a line, e.g. (setq r 10) and then use !r as input.',
     ],
-    tips: ['If a command name is mistyped, the error says the line number and suggests the closest command (CIRCEL → CIRCLE). A script that runs longer than 10 seconds stops at the line it reached; what ran before is kept, and one Ctrl+Z undoes it.'],
+    tips: [
+      'If a command name is mistyped, the error says the line number and suggests the closest command (CIRCEL → CIRCLE).',
+      'A script runs to its end, however long. A long script shows its progress (Line n of m); Esc or Stop ends it between two commands. What ran is kept, one Ctrl+Z undoes it, and the message names the line. LISP in a script is stopped after 10 seconds per expression.',
+    ],
     relatedCommands: ['SCRIPT'],
   },
   {

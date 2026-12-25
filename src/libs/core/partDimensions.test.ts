@@ -96,7 +96,13 @@ describe('Smart Dimension: synthetic DXF plates', () => {
     for (const doc of [made, parseDxf(writeDxf(made))]) {
       const loose = () => runPreExportCheck(doc).find(c => c.key === 'openEnds')!;
       expect(loose().count).toBe(0);
-      const cut = { ...makeBaseProps(doc), type: 'line' as const, layer: 'CENTER', linetype: 'CONTINUOUS' as const,
+      // kontrol-foer-eksport-laser-01: the check reads layers like Laser Studio, which does not cut layer CENTER, so a
+      // solid line there is no open end; the same loose line on a cut layer still is.
+      const onCenter = { ...makeBaseProps(doc), type: 'line' as const, layer: 'CENTER', linetype: 'CONTINUOUS' as const,
+        p1: {x:4,y:4}, p2: {x:31,y:9} };
+      doc.entities.push(onCenter);
+      expect(loose().count).toBe(0);
+      const cut = { ...makeBaseProps(doc), type: 'line' as const, layer: '0', linetype: 'CONTINUOUS' as const,
         p1: {x:4,y:4}, p2: {x:31,y:9} };
       doc.entities.push(cut);
       expect(loose().count).toBe(2);

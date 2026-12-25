@@ -190,6 +190,7 @@
         "Direkte avstandsinntasting: pek med markøren langs en Orto- eller Polar-hjelpelinje, skriv inn ett tall (for eksempel 250) og trykk Enter.",
         "Komma på kommandolinjen: som standard skiller et komma x og y, så 12,5 er punktet x=12, y=5 (skriv 12.5 for et tall). I Innstillinger kan du i stedet velge Desimaltegn (12,5): da er 12,5 et tall, og et punkt skrives 10,5;20. Første gang du skriver 12,5 der Desk2D venter ett tall, spør Desk2D. @ og < virker med begge valg; skript, LISP og AI-kommandoer leser alltid komma som x,y.",
         "Brøker i tegninger i tommer og fot: 6-3/4 og 6 3/4 er 6,75, og 3/4 er 0,75, også i @6-3/4<0, @1-1/2,2-1/4 og i tallfeltene i Egenskaper og dialogbokser. I tegninger i millimeter er 100-3/4 lik 100 minus 3/4 (skriv 100+3/4 for 100,75). Kommandohistorikken viser hvilket tall som ble brukt. På kommandolinjen avslutter et mellomrom inntastingen som Enter, så skriv 6-3/4 uten mellomrom.",
+        "Vinkler er grader og leses likt i alle tegningsenheter: 45-1/2 er 45 minus 1/2 = 44,5 (skriv 45+1/2 for 45,5) på kommandolinjen, ved markøren, i @10<45-1/2 og i skript, og kommandohistorikken sier det. Vinkelfeltene i Egenskaper og dialogbokser tar ikke 45-1/2; skriv 44,5. Det finnes ingen vinkellås med <45: skriv lengden og vinkelen sammen (@10<45).",
         "Bruk UCS til å flytte eller rotere arbeidsorigo for skrå fløyer eller roterte delsammenstillinger; klikk på UCS-knappen på statuslinjen for å tilbakestille til WCS."
       ],
       "tips": [
@@ -732,7 +733,7 @@
         "Verktøy › DWG-sammenligning: åpne begge revisjonene og klikk på Sammenlign; dialogen gjetter hvilken tegning som er eldst ut fra filnavnene (endre ved behov). Rød = fjernet, grønn = lagt til, blå = flyttet, regnet fra eldre til nyere tegning. Resultatkortet blir liggende ved siden av tegningen med filtre, Eksporter CSV og «Kopier tillagte objekter» (hopper over duplikater og linjer med lengde null).",
         "Verktøy › Tell: teller hele tegningen eller utvalget ditt, advarer om blokker som ligger stablet oppå hverandre («Velg ekstra kopier» og deretter Delete), og plasserer en telletabell der du klikker. Blokker inni andre blokker telles også: en rad viser f.eks. «KRAKK 4 (1 i tegningen, 3 i andre blokker)», og Velg merker de løse kopiene og blokkene som inneholder resten.",
         "Verktøy › Deleliste (BOM): én rad per blokk med Antall og én kolonne per attributt (f.eks. varenummer). Velg rader, blokktyper og kolonner, og velg deretter Last ned CSV (bruk \";\" for norsk/europeisk Excel) eller plasser tabellen på tegneflaten med forhåndsvisning og objektfang. «Tell blokker inni andre blokker» er på som standard: en blokk som inneholder andre (f.eks. en kjøkkenøy), har sin egen rad, og hver blokk inni den telles én gang i sin egen rad, så ingenting telles to ganger. Slå det av for bare å vise blokkene som ligger direkte i tegningen. Tell, delelisten, tabellen og CSV-filen gir de samme tallene. Objekter på skjulte eller frosne lag telles ikke, heller ikke inni blokker, med mindre du huker av for «Inkluder objekter på skjulte lag».",
-        "Verktøy › Kontroll før eksport → Rydd og klargjør forhåndsviser reparasjoner, overlappende linjer og valgfri sammenslåing på samme lag (0,001 mm). Bruk én gang, angre med Ctrl+Z. Gjennomgå eventuelle gjenværende funn før DXF-eksport. Kontrollen lister opp tegningsfeil, objekter med lengde null, høydeverdier (Z), løse linjeender, overlappende målsettinger og stablede kopier – hver med «Velg og zoom» og en rettelse. Kontroller og reparer spør før noe slettes (Ctrl+Z angrer). Åpnet fra PDF-dialogen nevner sjekken punktet som skal ses på, og tilbyr ‹ Tilbake til PDF-dialogen med valgene dine beholdt.",
+        "Verktøy › Kontroll før eksport → Rydd og klargjør forhåndsviser reparasjoner, overlappende linjer og valgfri sammenslåing på samme lag (0,001 mm). Bruk én gang, angre med Ctrl+Z. Gjennomgå eventuelle gjenværende funn før DXF-eksport. Kontrollen lister opp tegningsfeil, objekter med lengde null, høydeverdier (Z), løse linjeender, overlappende målsettinger og stablede kopier – hver med «Velg og zoom» og en rettelse. Kontroller og reparer spør før noe slettes (Ctrl+Z angrer). Åpnet fra PDF-dialogen nevner sjekken punktet som skal ses på, og tilbyr ‹ Tilbake til PDF-dialogen med valgene dine beholdt. For laser og CNC følger åpne ender og doble baner de samme reglene som Laser-studio, med ett klikk videre til opprydding i Laser-studio. En tegning som ikke ser ut som skjærearbeid, for eksempel en plantegning, får i stedet én kort merknad. AUDIT kontrollerer bare tegningens data, ikke om filen kan skjæres.",
         "Visning › Gjennomgå Trace: et rødt kommentarlag oppå tegningen; selve tegningen endres aldri. Verktøy › Del til gjennomgang lagrer en frakoblet HTML-side til kunden; kundens lagrede .json-fil tas inn igjen med Importer merknader som et nytt (inaktivt) gjennomgangslag."
       ]
     },
@@ -760,7 +761,7 @@
       "steps": [
         "Hvert åpent vindu har sin egen isolerte autolagringsplass (trygt for flere faner og Windows RDS flerbrukerservere).",
         "Små og mellomstore tegninger autolagres raskt til nettleserlagring; store tegninger (4 000+ toppnivåobjekter eller 12 000+ blokkobjekter) bytter automatisk til asynkron IndexedDB-autolagring slik at skriving og panorering aldri stopper opp.",
-        "Hvis et vindu lukkes uventet med ulagrede endringer, klikker du på Gjenopprett autolagring i linjen med tegningsfaner ved neste oppstart.",
+        "Hvis et vindu lukkes uventet med ulagrede endringer, viser startkortet de ulagrede tegningene først ved neste oppstart: klikk Gjenopprett alle eller Gjenopprett på én linje. Ingenting slettes med mindre du velger Forkast og bekrefter; knappen i linjen med tegningsfaner viser listen igjen.",
         "Store tegninger bruker en 2D romlig BVH-indeks, stilgruppert Canvas2D-gjengivelse, synsfeltbeskjæring og todelt tegneflateoppdatering slik at peking, fang, panorering og zooming forblir jevn."
       ],
       "tips": [
@@ -1347,7 +1348,8 @@
         "Du kan sette et LISP-uttrykk på en linje, f.eks. (setq r 10), og deretter bruke !r som inndata."
       ],
       "tips": [
-        "Hvis et kommandonavn er feilstavet, viser feilmeldingen linjenummeret og foreslår nærmeste kommando (CIRCEL → CIRCLE). Et skript som kjører lenger enn 10 sekunder, stopper ved linjen det nådde; det som rakk å kjøre, beholdes, og én Ctrl+Z angrer det."
+        "Hvis et kommandonavn er feilstavet, viser feilmeldingen linjenummeret og foreslår nærmeste kommando (CIRCEL → CIRCLE).",
+        "Et skript kjører ferdig uansett lengde. Et langt skript viser hvor langt det har kommet (Linje n av m); Esc eller Stopp stopper det mellom to kommandoer. Det som er kjørt, beholdes, én Ctrl+Z angrer det, og meldingen nevner linjen. LISP i et skript stoppes etter 10 sekunder per uttrykk."
       ]
     },
     "scripts-lisp": {

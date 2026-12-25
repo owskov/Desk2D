@@ -1,5 +1,5 @@
 import { isMutantActive } from '@core/testHooks';
-import { LIST_REPORT_HEADER } from '@core/commandDisplay';
+import { LIST_REPORT_HEADER, overkillScope, overkillSummary, purgeRemovedText } from '@core/commandDisplay';
 import {
   angleBetweenPoints,
   angleOf,
@@ -77,6 +77,8 @@ import {
   divideOrMeasureEntity,
   divideOrMeasureWithBlock,
   effectiveLinearRotation,
+  baselineDimensionSpacing,
+  newLinearDimensionAxis,
   entityBBox,
   entityMatchesBox,
   entityDistanceToPoint,
@@ -137,11 +139,19 @@ import {
   UserParameter,
   FREEZE_CURRENT_REFUSED,
   layerMakeCurrent,
+  auditAndRecoverDocument,
+  auditDrawing,
+  boundsOfEntities,
+  resolveCommandName,
+  type TableEntity,
+  attributeDefaultValues,
+  lengthReadingLine,
+  parseAngleExpr,
+  withInputUnits,
 } from '@core/index';
-import { auditAndRecoverDocument, auditDrawing, boundsOfEntities, resolveCommandName, type TableEntity } from '@core/index';
-import { attributeDefaultValues, lengthReadingLine, withInputUnits } from '@core/index';
+import { sameTableName, tableNameKey } from '@core/tableNames';
+import { isAngleInputStep, tryHandleAngleLockInput } from './angleInput';
 import { UNAVAILABLE_TEXT } from '@core/commandWords';
-import { overkillScope, overkillSummary, purgeRemovedText } from '@core/commandDisplay';
 import { historyLine, historyLineCount, historyPart } from '@core/historyMessage';
 import { healSmartWallOpenings, rerouteConnectedWires } from '@niche/index';
 import {
@@ -320,6 +330,8 @@ export interface ActiveCommandState {
   placeStamp?: { rotation: number; placed: number; shift?: Point2D };
   /** Base point for rubber-band / ortho / polar / direct-distance */
   basePoint?: Point2D | null;
+  /** `<45` was refused at this base point (no angle lock): the next bare number is not a length toward the cursor. */
+  refusedAngleLock?: { angle: string; at: Point2D };
   /** Snap metadata captured at command start (for >400 entity coincident/concentric parity) */
   startSnap?: SnapResult | null;
   /** Snap metadata captured at intermediate endpoint step (e.g. ARC SER/SEA/SED step 1) */
@@ -1219,6 +1231,41 @@ export interface CommandActionResult {
   rejected?: boolean;
   /** For commands asking for a simple text string (TEXT / LEADER) */
   expectText?: boolean;
+  /** A panel or dialog point pick (UX_PICK) got a typed point: the host uses it exactly like a click there. */
+  uxPickPoint?: Point2D;
+  /** Enter alone at a panel or dialog point pick: the pick ends and the point in the fields stays (like Esc). */
+  uxPickEnd?: boolean;
+}
+
+/** UX_PICK steps where a panel or dialog waits for one point on the drawing, with the command named in messages. */
+const UX_POINT_PICK_COMMAND: Readonly<Record<string, string>> = {
+  'array-center': 'ARRAY',
+  'block-base': 'BLOCK',
+  'mtext-point': 'MTEXT',
+};
+
+/**
+ * Typed text at a panel or dialog point pick (array-centrum-og-markering-01): x,y, @dx,dy from the point in the fields
+ * (the state's basePoint), distance<angle and x;y are read by the same parser and comma rules as every other point
+ * prompt, and the host uses the point like a click. Anything else is refused with a short hint, and the pick goes on.
+ */
+function tryHandleUxPointPickInput(state: ActiveCommandState, rawInput: string, doc: CadDocument, cursorWorld: Point2D | null): CommandActionResult | null {
+  const cmd = state.name === 'UX_PICK' && state.mode ? UX_POINT_PICK_COMMAND[state.mode] : undefined;
+  if (!cmd) return null;
+  const typed = rawInput.trim();
+  if (!typed) return { nextState: null, uxPickEnd: true };
+  const parsed = parseCadInput(typed, state.basePoint, cursorWorld, doc.ucs);
+  if (parsed.kind === 'point' && Number.isFinite(parsed.point.x) && Number.isFinite(parsed.point.y)) {
+    return { nextState: null, uxPickPoint: { x: parsed.point.x, y: parsed.point.y } };
+  }
+  return {
+    nextState: state,
+    logs: [
+      // The command is spelled out so the history-translation guard sees each line (historyUndoLines.test.ts).
+      `Invalid input "${typed}" for ${cmd === 'BLOCK' ? 'BLOCK' : cmd === 'MTEXT' ? 'MTEXT' : 'ARRAY'}.`,
+      historyLine('{cmd}: Click the point on the drawing, or type x,y, @dx,dy from the point in the fields, or distance<angle. Esc cancels.', { cmd }),
+    ],
+  };
 }
 
 function trimPickState(): ActiveCommandState {
@@ -2120,6 +2167,7 @@ export function startCommand(
             points: [anchor, lastDim.textPos, lastDim.p1, lastDim.p2],
             mode: 'aligned:aligned',
             numbers: [1, sideSign],
+            entityIds: [lastDim.id], // the base dimension: its style gives the spacing (DIMDLI × DIMSCALE)
             basePoint: anchor,
             prompt: `${name} Specify next extension line origin (Esc to finish):`,
             options: [],
@@ -2144,6 +2192,7 @@ export function startCommand(
           points: [anchor, lastDim.textPos, lastDim.p1, lastDim.p2],
           mode: `linear:${effectiveDir}`,
           numbers: [1, sideSign, rot], // [stacking index, outward sign, rotation radians]
+          entityIds: [lastDim.id], // the base dimension: its style gives the spacing (DIMDLI × DIMSCALE)
           basePoint: anchor,
           prompt: `${name} Specify next extension line origin (Esc to finish):`,
           options: [],
@@ -3123,6 +3172,45 @@ function boundaryGapHint(doc: CadDocument, click: Point2D, leaks: readonly Point
 /**
  * Handle a canvas click at `worldPt` (already snapped!) during an active command.
  */
+/**
+ * DIMLINEAR asks where the dimension line goes and offers the measurement axis (AutoCAD's Horizontal / Vertical /
+ * Rotated, along the current UCS). DIMALIGNED keeps its plain step.
+ */
+function dimLineLocationStep(name: string): Pick<ActiveCommandState, 'prompt' | 'options' | 'mode' | 'numbers'> {
+  if (name !== 'DIMLINEAR') return { prompt: `${name} Specify dimension line location:`, options: [] };
+  return {
+    prompt: 'DIMLINEAR Specify dimension line location or [Horizontal/Vertical/Rotated]:',
+    options: [
+      { label: 'Horizontal', labelDa: 'Vandret', keyword: 'H' },
+      { label: 'Vertical', labelDa: 'Lodret', keyword: 'V' },
+      { label: 'Rotated', labelDa: 'Drejet', keyword: 'R' },
+    ],
+    mode: undefined,
+    numbers: undefined,
+  };
+}
+
+/**
+ * Direction fields of the linear dimension a DIMLINEAR / DIMALIGNED step makes at `textPos`: along the current UCS,
+ * or the axis or angle chosen with H / V / Rotated (state.mode H, V or R with the angle in numbers[0]). The command
+ * and its preview use the same fields, so the ghost is the dimension the click makes.
+ */
+function linearDimAxis(state: ActiveCommandState, doc: CadDocument, textPos: Point2D): Pick<DimensionEntity, 'linearDir' | 'rotation'> {
+  if (state.name !== 'DIMLINEAR') return { linearDir: 'auto' };
+  const angle = state.numbers?.[0];
+  const choice: { axis: 'H' | 'V' } | { angle: number } | undefined =
+    state.mode === 'H' ? { axis: 'H' } : state.mode === 'V' ? { axis: 'V' }
+      : state.mode === 'R' && angle !== undefined && Number.isFinite(angle) ? { angle } : undefined;
+  return newLinearDimensionAxis(state.points[0], state.points[1], textPos, doc.ucs?.rotation ?? 0, choice);
+}
+
+/** The base dimension of a DIMBASELINE / DIMCONTINUE run (its first entity id), if it is still in the drawing. */
+function baselineBaseDim(state: ActiveCommandState, doc: CadDocument): DimensionEntity | undefined {
+  const id = state.entityIds?.[0];
+  const hit = id ? doc.entities.find((e) => e.id === id) : undefined;
+  return hit?.type === 'dimension' ? hit : undefined;
+}
+
 /** AutoCAD DIMORDINATE measures from the current UCS: keep its origin and X axis angle on the new dimension. */
 function ordinateUcsFrame(doc: CadDocument): Pick<DimensionEntity, 'ordinateOrigin' | 'ordinateRotation'> {
   const ucs = doc.ucs;
@@ -5484,7 +5572,7 @@ function handleCommandPointInner(
         return { nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: `${state.name} Specify second extension line origin:` } };
       }
       if (state.points.length === 1) {
-        return { nextState: { ...state, step: 2, points: [...state.points, worldPt], basePoint: null, prompt: `${state.name} Specify dimension line location:` } };
+        return { nextState: { ...state, step: 2, points: [...state.points, worldPt], basePoint: null, ...dimLineLocationStep(state.name) } };
       }
       const dimLayer = newDimLayer(doc, state.name);
       const rawDim: DimensionEntity = {
@@ -5495,7 +5583,7 @@ function handleCommandPointInner(
         p1: state.points[0],
         p2: state.points[1],
         textPos: worldPt,
-        linearDir: 'auto',
+        ...linearDimAxis(state, doc, worldPt),
         ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}),
       };
       const ent = bindDimensionAssociations(rawDim, doc, 1e-2);
@@ -5948,7 +6036,7 @@ function handleCommandPointInner(
       const stackIdx = state.numbers?.[0] ?? 1;
       const sideSign = state.numbers?.[1] ?? 1;
       const [modeKind, modeDir] = (state.mode ?? 'linear:horizontal').split(':');
-      const offsetStep = doc.dimStyle.textHeight * doc.dimStyle.scale * 2.4;
+      const offsetStep = baselineDimensionSpacing(baselineBaseDim(state, doc), doc);
 
       let textPos: Point2D;
       let linearDir: 'auto' | 'horizontal' | 'vertical' = 'auto';
@@ -6033,10 +6121,15 @@ export function handleCommandInput(
   prevSelectionIds?: Set<string>,
   inputMeta?: CommandPointMeta,
 ): CommandActionResult {
+  // `<45` (an angle lock Desk2D does not have) is refused, and so is the bare number typed right after it.
+  const angleLock = tryHandleAngleLockInput(state, rawInput, isCommandTextStep(state, rawInput));
+  if (angleLock) return angleLock;
+  if (state.refusedAngleLock) state = { ...state, refusedAngleLock: undefined };
   // Lengths are read in the drawing's units (6-3/4 is 6.75 in inches, 6 minus 3/4 in millimetres), and the history
-  // says which number an ambiguous length became before the command answers (broek-indtastning-01).
+  // says which number an ambiguous length became before the command answers (broek-indtastning-01). A step that
+  // asks for an angle reads degrees the same way in every unit: 45-1/2 is 44.5 (vinkel-broek-og-valg-01).
   const { result: res, readings } = withInputUnits(doc.settings?.units ?? null, () =>
-    handleCommandInputInner(state, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta));
+    handleCommandInputInner(state, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta), isAngleInputStep(state));
   const out = withCornerNotice(state, isPowerEditSelectState(state) ? filterPowerEditSelection(state, res, doc) : res);
   if (!readings.length) return out;
   return { ...out, logs: [...readings.map(lengthReadingLine), ...(out.logs ?? [])] };
@@ -6051,6 +6144,8 @@ function handleCommandInputInner(
   prevSelectionIds?: Set<string>,
   inputMeta?: CommandPointMeta,
 ): CommandActionResult {
+  const uxPointIn = tryHandleUxPointPickInput(state, rawInput, doc, cursorWorld);
+  if (uxPointIn) return uxPointIn;
   const sketchDimIn = tryHandleSketchDimInput(state, rawInput, doc);
   if (sketchDimIn) return sketchDimIn;
   // ELLIPSE has no isocircle: answer the I option users know with the half-axes, and keep waiting for the center.
@@ -6281,7 +6376,7 @@ function handleCommandInputInner(
     const isValidLayerName = (nm: string): boolean => nm.length > 0 && nm.length <= 255 && !DXF_INVALID_LAYER_NAME_RE.test(nm);
     if (state.mode === 'MAKE') {
       const lName = trimmed || doc.currentLayer;
-      const exists = doc.layers.find((l) => l.name.toLowerCase() === lName.toLowerCase());
+      const exists = doc.layers.find((l) => sameTableName(l.name, lName));
       if (!exists && !isValidLayerName(lName)) {
         return { nextState: menuState, logs: [`Invalid input: layer name "${lName}" contains forbidden DXF characters.`] };
       }
@@ -6319,15 +6414,33 @@ function handleCommandInputInner(
       if (badName) {
         return { nextState: menuState, logs: [`Invalid input: layer name "${badName}" contains forbidden DXF characters.`] };
       }
+      // A name the drawing has in any letter case ("DØR" after "dør") is that layer: nothing is created, and the
+      // history says so instead of "Created" (lag-navne-store-smaa-01).
+      const taken = new Map(doc.layers.map((l) => [tableNameKey(l.name), l.name] as const));
+      const created: string[] = [];
+      const already: string[] = [];
+      for (const nm of names) {
+        const had = taken.get(tableNameKey(nm));
+        if (had !== undefined) {
+          if (!already.includes(had)) already.push(had);
+          continue;
+        }
+        taken.set(tableNameKey(nm), nm);
+        created.push(nm);
+      }
+      const newLogs = [
+        ...(created.length ? [`-LAYER: Created layer(s) ${created.join(', ')}.`] : []),
+        ...already.map((nm) => `-LAYER: Layer "${nm}" already exists. No layer created.`),
+      ];
       return {
         nextState: menuState,
         docPatch: (d) => {
-          const existing = new Set(d.layers.map((l) => l.name.toLowerCase()));
+          const existing = new Set(d.layers.map((l) => tableNameKey(l.name)));
           const nextLayers = [...d.layers];
           let addedCount = 0;
-          for (const nm of names) {
-            if (existing.has(nm.toLowerCase())) continue;
-            existing.add(nm.toLowerCase());
+          for (const nm of created) {
+            if (existing.has(tableNameKey(nm))) continue;
+            existing.add(tableNameKey(nm));
             nextLayers.push({
               name: nm,
               handle: allocateUniqueTableHandle(LAYER_HANDLE_PREFIX, { name: nm }, nextLayers),
@@ -6343,8 +6456,8 @@ function handleCommandInputInner(
           }
           return addedCount > 0 ? { ...d, layers: nextLayers } : d;
         },
-        pushUndo: true,
-        logs: [`-LAYER: Created layer(s) ${names.join(', ')}.`],
+        pushUndo: created.length > 0,
+        logs: newLogs,
       };
     }
     if (state.mode === 'SET') {
@@ -6631,7 +6744,8 @@ function handleCommandInputInner(
       return handleCommandInputInner({ ...state, mode: 'PLACE' }, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta);
     }
     if (state.mode === 'ROTATE_INPUT') {
-      const parsedAng = parseFloat(trimmed);
+      // Degrees as everywhere else: 45-1/2 is 44.5, never parseFloat's 45 (vinkel-broek-og-valg-01).
+      const parsedAng = parseAngleExpr(trimmed) ?? NaN;
       if (!Number.isFinite(parsedAng)) {
         return { nextState: { ...state, mode: 'PLACE', prompt: makePrompt(sx, sy, rotDeg, state.step) }, logs: ['PLACEBLOCK: Kept current rotation.'] };
       }
@@ -6981,6 +7095,30 @@ function handleCommandInputInner(
 
   // Command-specific keyword / number handling (honors active 2D UCS!)
   const parsed = parseCadInput(trimmed, state.basePoint, cursorWorld, doc.ucs);
+
+  // DIMLINEAR at the dimension line step: H and V fix the axis, Rotated asks for the angle from the UCS X axis.
+  if (state.name === 'DIMLINEAR' && state.points.length === 2) {
+    if (state.mode === 'R_ANGLE' && parsed.kind !== 'point') {
+      const deg = !trimmed ? 0 : parsed.kind === 'number' ? parsed.value : NaN;
+      if (!Number.isFinite(deg)) return { nextState: state, logs: [`Invalid input "${trimmed}" for DIMLINEAR.`] };
+      const shown = Number(deg.toFixed(6));
+      return {
+        nextState: { ...state, mode: 'R', numbers: [deg * DEG2RAD], options: [], prompt: `DIMLINEAR (Angle=${shown}°) Specify dimension line location:` },
+      };
+    }
+    if (/^(H|HORIZONTAL|V|VERTICAL)$/.test(upper)) {
+      const axis = upper[0] === 'H' ? 'H' : 'V';
+      return {
+        nextState: {
+          ...state, mode: axis, numbers: undefined, options: [],
+          prompt: `DIMLINEAR (${axis === 'H' ? 'Horizontal' : 'Vertical'}) Specify dimension line location:`,
+        },
+      };
+    }
+    if (upper === 'R' || upper === 'ROTATED') {
+      return { nextState: { ...state, mode: 'R_ANGLE', numbers: undefined, options: [], prompt: 'DIMLINEAR Specify angle of dimension line <0>:' } };
+    }
+  }
 
   // ZOOM options (Extents / All / Window / Scale factor like 2x or 0.5x)
   if (state.name === 'ZOOM') {
@@ -8737,7 +8875,7 @@ export function computeCommandPreview(
           p1: state.points[0],
           p2: state.points[1],
           textPos: cursor,
-          linearDir: 'auto',
+          ...linearDimAxis(state, doc, cursor),
         });
       }
       break;
@@ -8861,7 +8999,7 @@ export function computeCommandPreview(
         const baseTextPos = state.points[1];
         const stackIdx = state.numbers?.[0] ?? 1;
         const sideSign = state.numbers?.[1] ?? 1;
-        const offsetStep = doc.dimStyle.textHeight * doc.dimStyle.scale * 2.4;
+        const offsetStep = baselineDimensionSpacing(baselineBaseDim(state, doc), doc);
         const [modeKind, modeDir] = (state.mode ?? 'linear:horizontal').split(':');
         let textPos: Point2D;
         let linearDir: 'auto' | 'horizontal' | 'vertical' = 'auto';

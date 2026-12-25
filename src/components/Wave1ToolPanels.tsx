@@ -847,7 +847,8 @@ interface ArrayPanelProps {
   subscribeCursor?: (listener: (point: Point2D) => void) => () => void;
   onStopPick?: () => void;
   pickingKind?: 'array-center' | 'array-path' | null;
-  onStartPickCenter: () => void;
+  /** Starts the pick on the drawing; `current` is the center in the fields, the base of a typed @dx,dy. */
+  onStartPickCenter: (current?: Point2D) => void;
   onStartPickPath: () => void;
   onPickObjects?: () => void;
   onRect: (rows: number, cols: number, rowSp: number, colSp: number) => void;
@@ -1038,6 +1039,10 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
 
   useEffect(() => () => onUxOverlayChange(null), [onUxOverlayChange]);
 
+  // The center the fields show is the base of a typed @dx,dy at the pick (array-centrum-og-markering-01).
+  const startPickCenter = () =>
+    onStartPickCenter(centerOk(cxText) && centerOk(cyText) ? { x: Number(cxText), y: Number(cyText) } : undefined);
+
   const selectedCount = selectedIds.size;
   const formatCandidate = (c: CadEntity, idx: number) =>
     `${friendlyEntityTypeName(c.type)} #${idx + 1} — ${c.layer}`;
@@ -1090,7 +1095,7 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
           <button type="button" className={mode === 'rect' ? 'active' : ''} disabled={editing && mode !== 'rect'} onClick={() => { onStopPick?.(); setMode('rect'); }}>
             {tr("Rectangular")}
           </button>
-          <button type="button" className={mode === 'polar' ? 'active' : ''} disabled={editing && mode !== 'polar'} onClick={() => { setMode('polar'); if (!editing) onStartPickCenter(); }}>
+          <button type="button" className={mode === 'polar' ? 'active' : ''} disabled={editing && mode !== 'polar'} onClick={() => { setMode('polar'); if (!editing) startPickCenter(); }}>
             {tr("Polar")}
           </button>
           <button type="button" className={mode === 'path' ? 'active' : ''} disabled={editing && mode !== 'path'} onClick={() => { setMode('path'); if (!editing) onStartPickPath(); }}>
@@ -1130,7 +1135,7 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
               className={`mini-btn array-center-pick span-2 ${pickingKind === 'array-center' ? 'accent' : ''}`}
               data-testid="array-pick-center-btn"
               aria-pressed={pickingKind === 'array-center'}
-              onClick={onStartPickCenter}
+              onClick={startPickCenter}
             >
               <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
                 <circle cx="8" cy="8" r="5" />
@@ -1143,7 +1148,7 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
             <label>{tr("Center X")}<NumberInput step="any" onFocus={onStopPick} aria-invalid={centerOk(cxText) ? undefined : true} value={cxText} onChange={(e) => { setCxText(e.target.value); setCx(Number(e.target.value)); }} onDraftChange={setCxText} /></label>
             <label>{tr("Center Y")}<NumberInput step="any" onFocus={onStopPick} aria-invalid={centerOk(cyText) ? undefined : true} value={cyText} onChange={(e) => { setCyText(e.target.value); setCy(Number(e.target.value)); }} onDraftChange={setCyText} /></label>
             <label>{tr("Total Items")}<NumberInput min={2} max={360} {...numField('count', count, setCount, (n) => Number.isInteger(n) && n >= 2 && n <= 360)} /></label>
-            <label>{tr("Fill Angle (°)")}<NumberInput step="any" {...numField('fill', fillDeg, setFillDeg, (n) => n !== 0)} /></label>
+            <label>{tr("Fill Angle (°)")}<NumberInput angle step="any" {...numField('fill', fillDeg, setFillDeg, (n) => n !== 0)} /></label>
             <label className="check-inline span-2">
               <input type="checkbox" checked={rotateItems} onChange={(e) => setRotateItems(e.target.checked)} />
               {tr("Rotate items as copied")}
@@ -1488,7 +1493,7 @@ const StylesPanel: React.FC<{
             </label>
             <label>
               {__tr("Oblique (°)")}
-              <NumberInput value={tsObl} onChange={(e) => setTsObl(Number(e.target.value) || 0)} />
+              <NumberInput angle value={tsObl} onChange={(e) => setTsObl(Number(e.target.value) || 0)} />
             </label>
             <label className="span-2">
               {__tr("Single-line stroke font (for engraving / STROKEFONT)")}
@@ -2049,7 +2054,7 @@ export interface ToolDockHostProps {
   subscribeCursor?: (listener: (point: Point2D) => void) => () => void;
   onStopPick?: () => void;
   pickingKind?: 'array-center' | 'array-path' | null;
-  onStartPickArrayCenter?: () => void;
+  onStartPickArrayCenter?: (current?: Point2D) => void;
   onStartPickArrayPath?: () => void;
   onPickArrayObjects?: () => void;
   onArrayRect?: (rows: number, cols: number, rowSp: number, colSp: number) => void;

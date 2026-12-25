@@ -118,6 +118,8 @@ import {
   XrefEntity,
 } from './types';
 import { getLayer, isEntityLocked, isEntityVisible, layerColorAci, resolveEntityLinetype } from './colors';
+import { setBlockLinetypeScale } from './linetypeScale';
+import { entityLinetypeName } from './linetypePatterns';
 import { parseRichMText } from './richMtext';
 import {
   CompiledInsert,
@@ -1730,7 +1732,12 @@ function inheritInsertStyle<E extends CadEntity>(child: E, insert: InsertEntity,
     }
   }
   if ((child.linetype as string) === 'BYBLOCK') {
-    styled.linetype = resolveEntityLinetype(insert.layer === layer ? insert : { ...insert, layer }, doc);
+    const from = insert.layer === layer ? insert : { ...insert, layer };
+    styled.linetype = resolveEntityLinetype(from, doc);
+    // linjetype-skala-03: the block's own file linetype (DASHEDX2 …) comes along, so the child keeps its length.
+    const name = doc.settings.linetypeUnits === 'drawing' ? entityLinetypeName(from, doc) : undefined;
+    if (name) styled.linetypeName = name;
+    else delete styled.linetypeName;
   }
   return styled;
 }
@@ -1873,6 +1880,8 @@ function resolveInsertLevel(
   const effParentLayer = ins.layer === '0' && inheritedLayer ? inheritedLayer : ins.layer;
   const { localEntities, m } = insertFrame(ins, block, doc, parentMatrix);
   const conformal = isConformalLinear(m.a, m.b, m.c, m.d);
+  // DXF/DWG linetypes grow with the block (linetypeScale.ts): carry the area scale of the whole insert chain.
+  const linetypeBlockScale = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c));
 
   const out: CadEntity[] = [];
   for (const child of localEntities) {
@@ -1882,6 +1891,7 @@ function resolveInsertLevel(
       for (const line of lines) {
         const t = inheritInsertStyle(transformOwnEntityByMatrix(line, m, doc), ins, effParentLayer, doc);
         if (t.layer === '0') t.layer = effParentLayer;
+        setBlockLinetypeScale(t, linetypeBlockScale);
         out.push(t);
       }
       continue;
@@ -1890,7 +1900,9 @@ function resolveInsertLevel(
       out.push(...(nestedHook?.(child, m, effParentLayer, nextAncestors) ?? resolveNestedInsert(child, ins, doc, depth, nextAncestors, m, effParentLayer, options)));
       continue;
     }
-    out.push(placeBlockChild(child, ins, m, effParentLayer, nextAncestors, doc));
+    const placed = placeBlockChild(child, ins, m, effParentLayer, nextAncestors, doc);
+    setBlockLinetypeScale(placed, linetypeBlockScale);
+    out.push(placed);
   }
 
   // 5. Resolved BlockAttributeDef TextEntity objects (composed with parentMatrix when nested!)
@@ -2137,6 +2149,66 @@ export function effectiveLinearRotation(dim: DimensionEntity): number {
   if (dx < 1e-4) return Math.PI * 0.5;
   if (dy < 1e-4) return 0;
   return ty >= tx ? 0 : Math.PI * 0.5;
+}
+
+/**
+ * Measurement axis of a new linear dimension (maal-ucs-og-stabling-01). AutoCAD measures DIMLINEAR along the X or Y
+ * axis of the current UCS: the side the dimension line is placed on picks the axis, as without a UCS, and H / V /
+ * Rotated fix the axis or give the angle from the UCS X axis. Without a rotated UCS and without a choice the dimension
+ * keeps the automatic direction it always had, so nothing changes in drawings without one.
+ */
+export function newLinearDimensionAxis(
+  p1: Point2D,
+  p2: Point2D,
+  textPos: Point2D,
+  ucsRotation = 0,
+  choice?: { axis: 'H' | 'V' } | { angle: number },
+): Pick<DimensionEntity, 'linearDir' | 'rotation'> {
+  const base = normalizeAngle(Number.isFinite(ucsRotation) ? ucsRotation : 0);
+  let rot: number;
+  if (choice && 'angle' in choice) rot = base + choice.angle;
+  else if (choice) rot = choice.axis === 'H' ? base : base + Math.PI * 0.5;
+  else if (Math.min(base, TWO_PI - base) <= 1e-12) return { linearDir: 'auto' };
+  else {
+    const c = Math.cos(base);
+    const s = Math.sin(base);
+    const along = (p: Point2D) => p.x * c + p.y * s;
+    const across = (p: Point2D) => -p.x * s + p.y * c;
+    const dx = Math.abs(along(p2) - along(p1));
+    const dy = Math.abs(across(p2) - across(p1));
+    const mid = midpoint(p1, p2);
+    const tx = Math.abs(along(textPos) - along(mid));
+    const ty = Math.abs(across(textPos) - across(mid));
+    // The same rule as effectiveLinearRotation, in the UCS
+    const vertical = dx < 1e-4 ? true : dy < 1e-4 ? false : tx > ty;
+    rot = base + (vertical ? Math.PI * 0.5 : 0);
+  }
+  rot = normalizeAngle(rot);
+  const modPi = rot % Math.PI;
+  const linearDir =
+    Math.abs(modPi) < 1e-4 || Math.abs(modPi - Math.PI) < 1e-4
+      ? 'horizontal'
+      : Math.abs(modPi - Math.PI * 0.5) < 1e-4
+        ? 'vertical'
+        : 'auto';
+  return { linearDir, rotation: rot };
+}
+
+/**
+ * Distance between stacked baseline dimensions: DIMDLI × the dimension's whole scale (DIMSCALE), as in AutoCAD.
+ * Without DIMDLI (older drawings, or 0) the step keeps the 2.4 text heights Desk2D always used, but never less than
+ * what keeps the text (0.35 h above its line, about 1.05 h tall) and the arrows (2 × 0.28 × size wide) off the next one.
+ */
+export function baselineDimensionSpacing(dim: DimensionEntity | undefined, doc: CadDocument): number {
+  const ds = dim ? resolveDimStyle(dim, doc) : doc.dimStyle;
+  return effectiveDimLineIncrement(ds) * (dim?.dimScale ?? ds.scale ?? 1);
+}
+
+/** DIMDLI of a style before DIMSCALE: its own value, or the spacing Desk2D uses without one (see above). */
+export function effectiveDimLineIncrement(ds: DimStyle): number {
+  const dli = ds.lineIncrement;
+  if (typeof dli === 'number' && Number.isFinite(dli) && dli > 0) return dli;
+  return Math.max(ds.textHeight * 2.4, ds.textHeight * 1.6 + ds.arrowSize * 0.8);
 }
 
 /**
@@ -3356,15 +3428,21 @@ export function entityDistanceToPoint(entity: CadEntity, p: Point2D, doc: CadDoc
     }
     case 'dimension': {
       const g = computeDimensionGeometry(entity, doc);
-      let best = distPointToSegment(p, g.dimLineStart, g.dimLineEnd);
+      // Only what is drawn can be clicked (vinkel-broek-og-valg-01): an angular or arc length dimension draws its
+      // arc, never the straight chord between the arc's ends, and a jogged radius with a jog point draws its path.
+      let best = Infinity;
+      if (g.arc) {
+        best = closestPointOnArc(p, g.arc).dist;
+      } else if (g.jogPath) {
+        for (let i = 0; i < g.jogPath.length - 1; i++) best = Math.min(best, distPointToSegment(p, g.jogPath[i], g.jogPath[i + 1]));
+      } else {
+        best = distPointToSegment(p, g.dimLineStart, g.dimLineEnd);
+      }
       if (g.ext1Start && g.ext1End) {
         best = Math.min(best, distPointToSegment(p, g.ext1Start, g.ext1End));
       }
       if (g.ext2Start && g.ext2End) {
         best = Math.min(best, distPointToSegment(p, g.ext2Start, g.ext2End));
-      }
-      if (g.arc) {
-        best = Math.min(best, closestPointOnArc(p, g.arc).dist);
       }
       best = Math.min(best, dist(p, g.textPoint));
       // The label is a real click target at any zoom level (e.g. a Ø40 text placed away from its leader line).
@@ -3849,7 +3927,7 @@ function orientedBoxCorners(
  * VISIBLE, UNCLIPPED unbounded XLINE/RAY child.
  * Skips hidden/off/frozen children and stops at any nested `clipPolygon` (since clipping bounds the line!).
  */
-function entityHasUnboundedDescendant(
+export function entityHasUnboundedDescendant(
   entity: CadEntity,
   doc: CadDocument,
   visitedBlocks = new Set<string>(),
@@ -4683,7 +4761,12 @@ export function pickBestEntity(
     }
     if (!isFill) {
       // Strictly `<` when iterating back-to-front so exact ties favor the TOPMOST entity!
-      if (rawD <= pickTol && (!bestCurve || rawD < bestCurveD - 1e-6)) {
+      // Except a dimension against other geometry (vinkel-broek-og-valg-01): where a line lies exactly under a
+      // dimension's extension or dimension line (an angular dimension's legs run along the lines it measures), the
+      // dimension's stroke is hidden there, so the click takes the line. Elsewhere (the arc, the arrows, the text and
+      // extension lines with nothing under them) the nearest stroke still wins, as before.
+      const geometryUnderDimension = bestCurve?.type === 'dimension' && e.type !== 'dimension' && rawD <= bestCurveD + 1e-6;
+      if (rawD <= pickTol && (!bestCurve || rawD < bestCurveD - 1e-6 || geometryUnderDimension)) {
         bestCurveD = rawD;
         bestCurve = e;
       }
