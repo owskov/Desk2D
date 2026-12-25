@@ -3040,6 +3040,8 @@
   "app.history::{cmd} error: {error}": "{cmd} 错误：{error}",
   "app.history::{cmd} warning: {warning}": "{cmd} 警告：{warning}",
   "app.history::SAVEAS cancelled ({file}).": "SAVEAS 已取消（{file}）。",
+  "app.history::SVGIMPORT: {file} was not imported (cancelled).": "SVGIMPORT: 未导入 {file}（已取消）。",
+  "app.history::Opening {file} was cancelled.": "已取消打开 {file}。",
   "app.history::XREF: Reloaded {file} (1 object).": "XREF: 已重新加载 {file}（1 个对象）。",
   "app.history::XREF: Reloaded {file} ({count} objects).": "XREF: 已重新加载 {file}（{count} 个对象）。",
   "app.history::XATTACH: Loaded {file} (1 object). {prompt}": "XATTACH: 已加载 {file}（1 个对象）。{prompt}",

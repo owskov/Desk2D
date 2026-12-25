@@ -3077,6 +3077,8 @@
   "app.history::{cmd} error: {error}": "{cmd}-feil: {error}",
   "app.history::{cmd} warning: {warning}": "{cmd}-advarsel: {warning}",
   "app.history::SAVEAS cancelled ({file}).": "SAVEAS avbrutt ({file}).",
+  "app.history::SVGIMPORT: {file} was not imported (cancelled).": "SVGIMPORT: {file} ble ikke importert (avbrutt).",
+  "app.history::Opening {file} was cancelled.": "Åpning av {file} ble avbrutt.",
   "app.history::XREF: Reloaded {file} (1 object).": "XREF: Lastet inn {file} på nytt (1 objekt).",
   "app.history::XREF: Reloaded {file} ({count} objects).": "XREF: Lastet inn {file} på nytt ({count} objekter).",
   "app.history::XATTACH: Loaded {file} (1 object). {prompt}": "XATTACH: Lastet inn {file} (1 objekt). {prompt}",

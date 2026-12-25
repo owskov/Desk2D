@@ -1,6 +1,7 @@
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CadUnit } from '@core/index';
 import { importSvgToCadDocument, type SvgImportResult } from '@export/svgImporter';
+import { SVG_SKIPPED_LABELS, SVG_SUMMARY_IMPORTED, SVG_SUMMARY_NOT_IMPORTED, SVG_SUMMARY_TEXTS } from '@export/svgImportLabels';
 import { useUiI18n } from './UiLanguageContext';
 
 /** What the user chose for one SVG file: the dpi for files without a physical size and a uniform scale factor. */
@@ -151,24 +152,12 @@ export function svgImportSummary(
   locale: string,
 ): string[] {
   const nf = (v: number) => v.toLocaleString(locale, { maximumFractionDigits: 2, useGrouping: false });
-  const s = res.skipped;
-  const items: Array<[number, string]> = [
-    [s.fills, 'Fills (outline kept)'],
-    [s.gradients, 'Gradients and patterns'],
-    [s.images, 'Images'],
-    [s.masks, 'Masks'],
-    [s.clipPaths, 'Clip paths'],
-    [s.textPaths, 'Text on a path'],
-    [s.foreignObjects, 'Embedded web content'],
-    [s.scripts, 'Scripts (never run)'],
-    [s.externalRefs, 'Links to other files (not loaded)'],
-  ];
-  const list = items.filter(([n]) => n > 0).map(([n, label]) => `${tr(label)}: ${n}`);
-  const lines = [trFmt('SVG imported: {count} objects, {width} × {height} mm.', {
+  const list = SVG_SKIPPED_LABELS.filter(([key]) => res.skipped[key] > 0).map(([key, label]) => `${tr(label)}: ${res.skipped[key]}`);
+  const lines = [trFmt(SVG_SUMMARY_IMPORTED, {
     count: res.entityCount, width: nf(res.sizeMm.width), height: nf(res.sizeMm.height),
   })];
-  if (list.length > 0) lines.push(trFmt('Not imported: {list}.', { list: list.join(', ') }));
-  if (res.textCount > 0) lines.push(trFmt('Texts as single-line text (font not kept): {count}.', { count: res.textCount }));
+  if (list.length > 0) lines.push(trFmt(SVG_SUMMARY_NOT_IMPORTED, { list: list.join(', ') }));
+  if (res.textCount > 0) lines.push(trFmt(SVG_SUMMARY_TEXTS, { count: res.textCount }));
   return lines;
 }
 

@@ -3077,6 +3077,8 @@
   "app.history::{cmd} error: {error}": "{cmd} error: {error}",
   "app.history::{cmd} warning: {warning}": "{cmd} warning: {warning}",
   "app.history::SAVEAS cancelled ({file}).": "SAVEAS cancelled ({file}).",
+  "app.history::SVGIMPORT: {file} was not imported (cancelled).": "SVGIMPORT: {file} was not imported (cancelled).",
+  "app.history::Opening {file} was cancelled.": "Opening {file} was cancelled.",
   "app.history::XREF: Reloaded {file} (1 object).": "XREF: Reloaded {file} (1 object).",
   "app.history::XREF: Reloaded {file} ({count} objects).": "XREF: Reloaded {file} ({count} objects).",
   "app.history::XATTACH: Loaded {file} (1 object). {prompt}": "XATTACH: Loaded {file} (1 object). {prompt}",

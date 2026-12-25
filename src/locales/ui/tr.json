@@ -3040,6 +3040,8 @@
   "app.history::{cmd} error: {error}": "{cmd} hatası: {error}",
   "app.history::{cmd} warning: {warning}": "{cmd} uyarısı: {warning}",
   "app.history::SAVEAS cancelled ({file}).": "SAVEAS iptal edildi ({file}).",
+  "app.history::SVGIMPORT: {file} was not imported (cancelled).": "SVGIMPORT: {file} içe aktarılmadı (iptal edildi).",
+  "app.history::Opening {file} was cancelled.": "{file} dosyasının açılması iptal edildi.",
   "app.history::XREF: Reloaded {file} (1 object).": "XREF: {file} yeniden yüklendi (1 nesne).",
   "app.history::XREF: Reloaded {file} ({count} objects).": "XREF: {file} yeniden yüklendi ({count} nesne).",
   "app.history::XATTACH: Loaded {file} (1 object). {prompt}": "XATTACH: {file} yüklendi (1 nesne). {prompt}",

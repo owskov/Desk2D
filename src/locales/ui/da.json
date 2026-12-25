@@ -2493,6 +2493,8 @@
   "app.history::{cmd} error: {error}": "{cmd}-fejl: {error}",
   "app.history::{cmd} warning: {warning}": "{cmd}-advarsel: {warning}",
   "app.history::SAVEAS cancelled ({file}).": "SAVEAS annulleret ({file}).",
+  "app.history::SVGIMPORT: {file} was not imported (cancelled).": "SVGIMPORT: {file} blev ikke importeret (annulleret).",
+  "app.history::Opening {file} was cancelled.": "Åbning af {file} blev annulleret.",
   "app.history::XREF: Reloaded {file} (1 object).": "XREF: Genindlæste {file} (1 objekt).",
   "app.history::XREF: Reloaded {file} ({count} objects).": "XREF: Genindlæste {file} ({count} objekter).",
   "app.history::XATTACH: Loaded {file} (1 object). {prompt}": "XATTACH: Indlæste {file} (1 objekt). {prompt}",
