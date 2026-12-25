@@ -31,6 +31,7 @@ function plateDxf(d) {
       { t: 'CIRCLE', layer: d.hole, c: [170, 30], r: 6 },
       { t: 'LINE', layer: d.engrave, a: [60, 80], b: [140, 80] },
       { t: 'LINE', layer: d.engrave, a: [60, 90], b: [140, 90] },
+      { t: 'TEXT', layer: d.engrave, p: [60, 70], h: 5, text: `N-${d.lang}` },
       { t: 'LINE', layer: d.bend, a: [100, 0], b: [100, 120] },
       { t: 'LINE', layer: d.dimension, a: [0, -10], b: [200, -10] },
       { t: 'TEXT', layer: d.text, p: [10, 100], h: 4, text: `P-${d.lang}` },
@@ -157,6 +158,12 @@ export default {
         await page.waitForFunction(() => (document.querySelector('[data-testid="laser-plan-engrave"]')?.textContent ?? '').includes('LAG7'), null, { timeout: 15000 });
         await waitAllProcessed(DRAWINGS.length);
         assert((await planLine('engrave')).includes('LAG7') && !(await planLine('cut')).includes('LAG7'), `LAG7 is engraved after one click: ${await planLine('engrave')}`);
+        // The engraved part numbers: the overview says the Texts rule removes them; one click engraves them.
+        const engraveText = page.locator('[data-testid="laser-plan-engrave-text"]');
+        assert((await engraveText.innerText()).includes('7 texts on engraving layers are removed by the rule Texts & attributes.'), `engraved text line: ${await engraveText.innerText()}`);
+        await page.locator('[data-testid="laser-engrave-text-keep"]').click();
+        await page.waitForFunction(() => (document.querySelector('[data-testid="laser-plan-engrave-text"]')?.textContent ?? '').includes('7 texts on engraving layers are engraved.'), null, { timeout: 15000 });
+        await waitAllProcessed(DRAWINGS.length);
         await capture('batch-engraved');
         const zipFile = path.join(tmp, 'names.zip');
         const [download] = await Promise.all([
@@ -170,7 +177,7 @@ export default {
         for (const d of DRAWINGS) {
           const entry = dxfs.find(([n]) => n.includes(`plate-${d.lang}`));
           assert(entry, `saved file for ${d.lang}: ${dxfs.map(([n]) => n)}`);
-          const want = { CUT: ['circle', 'circle', 'polyline'], [d.engrave]: ['line', 'line'], ...(d.unknown ? { [d.unknown]: ['polyline'] } : {}) };
+          const want = { CUT: ['circle', 'circle', 'polyline'], [d.engrave]: ['line', 'line', 'text'], ...(d.unknown ? { [d.unknown]: ['polyline'] } : {}) };
           const got = dxfByLayer(entry[1].toString('utf8'));
           assert(same(got, want), `${d.lang} file: ${JSON.stringify(got)} ≠ ${JSON.stringify(want)}`);
           saved.set(d.lang, { name: entry[0], text: entry[1].toString('utf8'), want });
@@ -186,7 +193,7 @@ export default {
           reopened.push(`${lang} ${doc.entities.length} objects`);
         }
         await capture('reopened');
-        return `7 languages: cut/engraved/left out named per layer, LAG7 marked and engraved with one click; 7 saved files counted per layer; reopened ${reopened.join(', ')}`;
+        return `7 languages: cut/engraved/left out named per layer, LAG7 marked and engraved with one click, 7 part numbers engraved with one click; 7 saved files counted per layer; reopened ${reopened.join(', ')}`;
       });
 
       // 2 — The open drawing: Apply to Drawing gives the same split on the drawing's own layers; »Change a layer« is

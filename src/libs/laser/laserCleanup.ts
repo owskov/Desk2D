@@ -428,6 +428,8 @@ export interface LaserCleanupResult {
   engraveItems: LaserBendLine[];
   /** What happens to each source layer: cut, engraved, kept as bend lines or left out (laser-lagnavne-01). */
   layerPlan: LaserLayerPlanRow[];
+  /** Texts on an engraving layer (a part number on GRABADO): removed by the Texts rule, or kept and engraved. */
+  engraveText: { removed: number; kept: number };
   /** The source drawing's linetype settings (bend layers keep their pattern in the written file). */
   linetypes?: LaserLinetypeSource;
   rules: Record<LaserRuleId, boolean>;
@@ -872,6 +874,8 @@ interface ClassifyCtx {
   profile: LaserCleanupProfile;
   tol: number; // drawing units
   units: CadUnit;
+  /** Texts on an engraving layer are kept and engraved instead of following the Texts rule (laser-lagnavne-01). */
+  keepEngraveText?: boolean;
 }
 
 function isKeepLayer(ctx: ClassifyCtx, layer: string): boolean {
@@ -983,6 +987,8 @@ function classifyByTypeAndName(item: FlatItem, ctx: ClassifyCtx): LaserCategory 
       // Explicit "Keep layers" protects texts on that layer too (e.g. engraved part numbers on ENGRAVE/GRAVERING).
       // A layer choice in the studio does not: its texts follow the Texts rule, as on a layer known by name.
       if (!item.choice && isItemKeep(ctx, item)) return null;
+      // The user chose to keep engraved text (a part number on GRABADO): it goes with the engraving, never on CUT.
+      if (ctx.keepEngraveText && TEXT_TYPES.has(e.type) && engraveByName(item)) return null;
       return rules.text ? 'text' : (classifyByNameRules(item, ctx) ?? null);
     case 'dimension':
     case 'leader':
@@ -2741,7 +2747,11 @@ export interface LaserCleanupOptions {
    * `removedLayerKeys`. Texts still follow the Texts rule.
    */
   layerChoices?: ReadonlyMap<string, LaserLayerChoice>;
+  /** Texts on an engraving layer: removed by the Texts rule (default) or kept and engraved (laser-lagnavne-01). */
+  engraveText?: LaserEngraveTextChoice;
 }
+
+export type LaserEngraveTextChoice = 'keep' | 'remove';
 
 const TEXT_TYPES = new Set(['text', 'mtext']);
 
@@ -2802,7 +2812,7 @@ export function cleanDocumentForLaser(
   const rules = effectiveLaserRules(profile, options.overrides);
   const units = doc.settings?.units ?? 'mm';
   const tol = Math.max(0, profile.joinToleranceMm) / mmPerUnit(units);
-  const ctx: ClassifyCtx = { doc, rules, profile, tol: Math.max(tol, 1e-9), units };
+  const ctx: ClassifyCtx = { doc, rules, profile, tol: Math.max(tol, 1e-9), units, keepEngraveText: options.engraveText === 'keep' };
   const notes: string[] = [];
   const flat: FlatItem[] = [];
   const unresolved = new Set<string>();
@@ -3050,6 +3060,12 @@ export function cleanDocumentForLaser(
     if (profile.removeLayers.trim() && matchesLayerPatterns(name, profile.removeLayers)) return true;
     return layerRoleByName(name).byName || isStrongTitleBlockName(name);
   }, layerChoices);
+  const engraveText = { removed: 0, kept: 0 };
+  for (const it of flat) {
+    if (!TEXT_TYPES.has(it.e.type) || noteSet.has(it) || !engraveByName(it)) continue;
+    if (it.cat === 'text') engraveText.removed += 1;
+    else if (!it.cat) engraveText.kept += 1;
+  }
 
   // Preview.
   const before: LaserPreviewPath[] = [];
@@ -3109,6 +3125,7 @@ export function cleanDocumentForLaser(
     bendNotesChoice,
     engraveItems,
     layerPlan,
+    engraveText,
     linetypes: {
       units: doc.settings.units,
       ltscale: doc.settings.ltscale,
@@ -3567,10 +3584,12 @@ export function laserCleanupConfigKey(
   profile: LaserCleanupProfile,
   removedLayers: ReadonlySet<string> = new Set(),
   layerChoices: ReadonlyMap<string, LaserLayerChoice> = new Map(),
+  engraveText: LaserEngraveTextChoice = 'remove',
 ): string {
   return JSON.stringify({
     ...profile, id: '', name: '', builtIn: false, output: { format: profile.output.format }, removedLayers: [...removedLayers].sort(),
     ...(layerChoices.size ? { layerChoices: [...layerChoices].sort(([a], [b]) => a.localeCompare(b)) } : {}),
+    ...(engraveText === 'keep' ? { engraveText } : {}),
   });
 }
 
