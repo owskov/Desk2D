@@ -92,6 +92,8 @@ export default {
           line('frozen', 0, 40, 100, 40, { layer: 'FROZEN' }),
           text('ru', 0, 10, 'Привет мир', 2.5),
           text('zh', 0, 15, '中文测试', 2.5),
+          text('pl', 0, 25, 'Zażółć gęślą jaźń', 2.5),
+          text('tr', 0, 30, 'Kırmızı ağ ŐŰ', 2.5),
         ],
       });
 
@@ -110,7 +112,7 @@ export default {
         return `${pdf.name}: 297 × 210 mm, line ${(bar.len / PT_PER_MM).toFixed(2)} mm, ${(bar.width / PT_PER_MM).toFixed(3)} mm wide, 1 of 3 lines printed, Cyrillic and Chinese text present`;
       });
 
-      await recordStep('Import the PDF again: the line is still 100 mm and the Cyrillic and Chinese text come back as text', 'Insert › PDF Import › the plotted PDF', 'File → drawing', async () => {
+      await recordStep('Import the PDF again: the line is still 100 mm, and the Cyrillic, Chinese, Polish and Turkish text come back as text, one per line', 'Insert › PDF Import › the plotted PDF', 'File → drawing', async () => {
         assert.ok(roundTripPdf, 'No PDF from the step before');
         await page.getByTestId('pdf-import-input').setInputFiles({ name: 'scale-bar-roundtrip.pdf', mimeType: 'application/pdf', buffer: roundTripPdf.bytes });
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeTabName.startsWith('scale-bar-roundtrip'));
@@ -120,8 +122,18 @@ export default {
         const texts = doc.entities.filter((e) => e.type === 'text' || e.type === 'mtext').map((e) => e.text);
         assert.ok(texts.some((t) => t.includes('Привет')), `The Cyrillic text did not come back as text: ${JSON.stringify(texts)}`);
         assert.ok(texts.some((t) => t.includes('中文测试')), `The Chinese text did not come back as text: ${JSON.stringify(texts)}`);
+        // Desk2D draws the accents of ą, ł, ő … and the Turkish ı as strokes: the line must come back whole.
+        for (const value of ['Zażółć gęślą jaźń', 'Kırmızı ağ ŐŰ']) {
+          assert.ok(texts.includes(value), `"${value}" did not come back as one text: ${JSON.stringify(texts)}`);
+        }
         const shortLines = lines.filter((v) => v < 3).length;
-        assert.ok(shortLines === 0, `${shortLines} short lines came back: the Cyrillic letters were imported as loose strokes as well`);
+        assert.ok(shortLines === 0, `${shortLines} short lines came back: letters or accents were imported as loose strokes as well`);
+        const shortPolylines = doc.entities.filter((e) => e.type === 'polyline').filter((e) => {
+          const xs = e.vertices.map((v) => v.x);
+          const ys = e.vertices.map((v) => v.y);
+          return Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) < 3;
+        }).length;
+        assert.ok(shortPolylines === 0, `${shortPolylines} short polylines came back: accents were imported as loose strokes`);
         return `Line ${lines.find((v) => near(v, 100, 0.1)).toFixed(2)} mm; texts ${JSON.stringify(texts)}`;
       });
 
