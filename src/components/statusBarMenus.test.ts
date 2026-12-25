@@ -1,6 +1,5 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import statusBarSrc from './StatusBar.tsx?raw';
 import {
   ALL_STATUS_BAR_MENUS,
   decideStatusBarKeyDown,
@@ -65,11 +64,10 @@ describe('StatusBar menu dismissal (requirement A)', () => {
   });
 
   it('wires wrapper refs for polar, osnap, constr, and lang popovers in StatusBar.tsx', () => {
-    const src = fs.readFileSync(path.resolve(__dirname, 'StatusBar.tsx'), 'utf8');
-    expect(src).toContain('ref={polarWrapRef}');
-    expect(src).toContain('ref={osnapWrapRef}');
-    expect(src).toContain('ref={constrWrapRef}');
-    expect(src).toContain('ref={langWrapRef}');
-    expect(src).toContain('commandStartSeq');
+    expect(statusBarSrc).toContain('ref={polarWrapRef}');
+    expect(statusBarSrc).toContain('ref={osnapWrapRef}');
+    expect(statusBarSrc).toContain('ref={constrWrapRef}');
+    expect(statusBarSrc).toContain('ref={langWrapRef}');
+    expect(statusBarSrc).toContain('commandStartSeq');
   });
 });

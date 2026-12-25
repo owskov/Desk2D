@@ -143,6 +143,7 @@ import {
   findCornerFilletArcs,
   findFilletArcOtherLine,
   SnapResult,
+  TrackingGuideAnchor,
   findStretchAffectedIds,
   entityHasStretchPointInBoxes,
   stretchEntity,
@@ -736,6 +737,8 @@ export interface CommandPointMeta {
   skipAutoDimLength?: boolean;
   /** Dynamic Input hint: omit cursor-derived angle from Auto-Dim when user did not type angle. */
   skipAutoDimAngle?: boolean;
+  /** Active OTRACK or POLAR tracking ray for Direct Distance Entry (including first point / CIRCLE center). */
+  trackingAnchor?: TrackingGuideAnchor | null;
 }
 
 function buildArcPointMeta(
@@ -8997,13 +9000,30 @@ function handleCommandInputInner(
     return handleCommandPoint(state, parsed.point, doc, pickTol, typedMeta);
   }
 
-  // Direct Distance Entry! (e.g. move cursor right with Ortho on, type "150" or "-10", press Enter!)
-  if (parsed.kind === 'number' && state.basePoint && cursorWorld) {
-    const pt = directDistancePoint(parsed.value, state.basePoint, cursorWorld);
+  // Direct Distance Entry! (e.g. move cursor along an OTRACK, POLAR, or ORTHO guide, type "60" or "-10", press Enter!)
+  const trackingAnchor = inputMeta?.trackingAnchor ?? null;
+  if (
+    parsed.kind === 'number' &&
+    !isObjectPickStep(state) &&
+    commandStepCommaRole(state) !== 'number-only' &&
+    (trackingAnchor || (state.basePoint && cursorWorld))
+  ) {
+    const pt = trackingAnchor
+      ? {
+          x: trackingAnchor.origin.x + trackingAnchor.dir.x * parsed.value,
+          y: trackingAnchor.origin.y + trackingAnchor.dir.y * parsed.value,
+        }
+      : directDistancePoint(parsed.value, state.basePoint!, cursorWorld!);
     const suppressed = Boolean(inputMeta?.suppressConstraints);
     const absLen = Math.abs(parsed.value);
+    const measuresSegment =
+      Boolean(state.basePoint) &&
+      (!trackingAnchor || trackingAnchor.kind === 'polar' || dist(trackingAnchor.origin, state.basePoint!) < 1e-6);
     const autoDim =
-      !suppressed && (state.name === 'LINE' || (state.name === 'PLINE' && state.mode !== 'arc')) && absLen > 1e-6
+      !suppressed &&
+      measuresSegment &&
+      (state.name === 'LINE' || (state.name === 'PLINE' && state.mode !== 'arc')) &&
+      absLen > 1e-6
         ? { length: absLen }
         : undefined;
     const filteredInputMeta = suppressed

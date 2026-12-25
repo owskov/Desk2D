@@ -184,7 +184,10 @@ import {
   COMMAND_COMMA_STORAGE_KEY,
   decideTypedComma,
   draftingToggleLogLines,
+  extractTrackingGuideAnchor,
   isSinglePastedValue,
+  type SnapResult,
+  type TrackingGuideAnchor,
   formatCommaPoint,
   readCommandCommaMode,
   suggestCommaHintExamples,
@@ -1960,13 +1963,20 @@ export const App: React.FC = () => {
   const [layerStatesExpanded, setLayerStatesExpanded] = useState(false);
   const [pickedArrayCenter, setPickedArrayCenter] = useState<{ x: number; y: number; seq: number } | null>(null);
   const [pickedArrayPathId, setPickedArrayPathId] = useState<{ id: string; seq: number } | null>(null);
-  // Keep live cursor coordinates in a ref + subscriber set so mouse movement triggers ZERO root <App /> re-renders!
+  // Keep live cursor coordinates & active tracking ray in refs so mouse movement triggers ZERO root <App /> re-renders!
   const cursorWorldRef = useRef<Point2D>({ x: 0, y: 0 });
+  const trackingAnchorRef = useRef<TrackingGuideAnchor | null>(null);
   const cursorListenersRef = useRef<Set<(pt: Point2D) => void>>(new Set());
-  const handleCursorMove = useCallback((pt: Point2D) => {
+  const handleCursorMove = useCallback((pt: Point2D, snapRes?: SnapResult | null) => {
     cursorWorldRef.current = pt;
+    if (snapRes !== undefined) {
+      trackingAnchorRef.current = extractTrackingGuideAnchor(snapRes, pt);
+    }
     for (const listener of cursorListenersRef.current) listener(pt);
   }, []);
+  useEffect(() => {
+    trackingAnchorRef.current = null;
+  }, [activeCommand?.name, activeCommand?.step, activeCommand?.mode]);
   const subscribeCursorWorld = useCallback((listener: (pt: Point2D) => void) => {
     cursorListenersRef.current.add(listener);
     return () => {
@@ -8593,6 +8603,12 @@ export const App: React.FC = () => {
           return;
         }
         const pickTol = 10 / Math.max(doc.camera.zoom, MIN_CAMERA_ZOOM);
+        const effectiveMeta: CommandPointMeta | undefined =
+          inputMeta?.trackingAnchor !== undefined
+            ? inputMeta
+            : trackingAnchorRef.current
+              ? { ...inputMeta, trackingAnchor: trackingAnchorRef.current }
+              : inputMeta;
         const res = handleCommandInput(
           activeCommand,
           rawInput,
@@ -8600,7 +8616,7 @@ export const App: React.FC = () => {
           cursorWorldRef.current,
           pickTol,
           prevSelectionByTabRef.current.get(currentTab.tabId),
-          inputMeta,
+          effectiveMeta,
         );
         // A point typed where a panel or dialog asks for one (array center, block base point, MTEXT position) is
         // used exactly like a click there; Enter alone ends that pick like Esc (array-centrum-og-markering-01).
@@ -8766,11 +8782,17 @@ export const App: React.FC = () => {
       }
       const mode: TypedCommaMode = saved ?? 'separator';
       // Dry run: what would the command do with the comma? The engine is pure, so nothing is applied here.
+      const effectiveMeta: CommandPointMeta | undefined =
+        inputMeta?.trackingAnchor !== undefined
+          ? inputMeta
+          : trackingAnchorRef.current
+            ? { ...inputMeta, trackingAnchor: trackingAnchorRef.current }
+            : inputMeta;
       const dryRun = (m: TypedCommaMode) => {
         try {
           const pickTol = 10 / Math.max(doc.camera.zoom, MIN_CAMERA_ZOOM);
           const run = withTypedCommaMode(m, () => handleCommandInput(
-            activeCommand, rawInput, doc, cursorWorldRef.current, pickTol, prevSelectionByTabRef.current.get(currentTab.tabId), inputMeta,
+            activeCommand, rawInput, doc, cursorWorldRef.current, pickTol, prevSelectionByTabRef.current.get(currentTab.tabId), effectiveMeta,
           ));
           return { readings: run.readings, refused: (run.result.logs ?? []).some((l) => l.startsWith('Invalid input')) };
         } catch {

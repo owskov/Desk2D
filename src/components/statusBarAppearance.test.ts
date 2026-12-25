@@ -1,5 +1,3 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -82,8 +80,12 @@ describe('StatusBar ON/OFF clarity, ARIA & WCAG AA contrast (requirement B)', ()
     }
   });
 
-  it('defines solid inverted ON fills, distinct focus ring, and WCAG AA+ contrast in styles.css', () => {
-    const css = fs.readFileSync(path.resolve(__dirname, '../styles.css'), 'utf8');
+  it('defines solid inverted ON fills, distinct focus ring, and WCAG AA+ contrast in styles.css', async () => {
+    const fsMod = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fsMod)) as {
+      readFileSync: (p: string, enc: string) => string;
+    };
+    const css = readFileSync('src/styles.css', 'utf8');
     // Dark ON uses solid var(--accent) + var(--text-on-accent) instead of translucent rgba(var(--accent-rgb), 0.22)
     expect(css).not.toMatch(/\.st-btn\.on\s*\{[^}]*rgba\(var\(--accent-rgb\),\s*0\.22\)/);
     expect(css).toMatch(/\.st-btn\.on\s*\{[^}]*background:\s*var\(--accent\)/);
