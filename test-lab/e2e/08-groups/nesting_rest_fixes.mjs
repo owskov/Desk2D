@@ -415,7 +415,7 @@ export default {
           await page.getByTestId('nest-apply-btn').click();
           await page.waitForFunction(() => !document.querySelector('.nest-studio-modal'), null, { timeout: 15000 });
           await waitRaf(page);
-          const shortcutBtn = page.getByTestId('nest-sheets-dxf-btn');
+          const shortcutBtn = page.getByTestId('file-notice-nest-sheets');
           await shortcutBtn.waitFor({ state: 'visible', timeout: 8000 });
           const [shortDl] = await Promise.all([
             page.waitForEvent('download', { timeout: 15000 }),
