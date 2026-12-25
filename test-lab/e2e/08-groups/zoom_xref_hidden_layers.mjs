@@ -47,7 +47,7 @@ export default {
   title: 'Off and frozen layers inside an XREF (plain, rotated, in a block) never count in Zoom Extents, PDF Fit or Window selection of a large drawing',
   commands: ['ZE', 'PLOT'],
   async run(ctx) {
-    const { recordStep, getActiveDoc, clickRibbonTab, waitRaf, worldToPagePoint } = ctx;
+    const { recordStep, getActiveDoc, clickRibbonTab, waitRaf, worldToPagePoint, submitCli } = ctx;
     const { page, context, guards } = await ctx.openWorkflowPage({ enablePreview: false });
     page.setDefaultTimeout(7500);
     const summary = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
@@ -208,7 +208,7 @@ export default {
         const camBefore = (await getActiveDoc(page)).camera;
         assert.ok(Math.abs(camBefore.x - 100) < 5, `Before LAYON, expected centre near x=100, got ${camBefore.x.toFixed(1)}`);
 
-        await ctx.runCommand(page, 'LAYON');
+        await submitCli(page, 'LAYON');
         await waitRaf(page);
         await clickCmd('ZE', 'View');
         const camAfter = (await getActiveDoc(page)).camera;
@@ -236,7 +236,6 @@ export default {
         fixture.document.activeSpace = 'layout-fit';
         fixture.document.settings.units = 'mm';
         fixture.document.blocks = {
-          ...fixture.document.blocks,
           FRAME: {
             name: 'FRAME',
             basePoint: { x: 0, y: 0 },
@@ -290,20 +289,22 @@ export default {
         const beforePx = await redSpanPx();
         assert.ok(beforePx > 100, `Expected red 100 mm line to fill FIT viewport before BSAVE, got ${beforePx} px`);
 
-        // Switch to Model Space, edit FRAME with BEDIT, add a black line to x=5000, BSAVE, and return to Sheet FIT.
+        // Switch to Model Space, edit FRAME with BEDIT, add a line to x=5000, Save Block (BSAVE), and return to Sheet FIT.
         await page.locator('[data-testid="space-tab-model"]').click();
         await waitRaf(page);
-        await ctx.runCommand(page, 'BEDIT');
-        await ctx.runCommand(page, 'FRAME');
+        await submitCli(page, 'BEDIT');
+        const editGeomBtn = page.getByTestId('bedit-edit-geometry-btn');
+        await editGeomBtn.waitFor({ state: 'visible', timeout: 4000 });
+        await editGeomBtn.click();
+        await page.locator('.bedit-banner').first().waitFor({ state: 'visible', timeout: 4000 });
         await waitRaf(page);
-        await ctx.runCommand(page, 'LINE');
-        await ctx.runCommand(page, '0,0');
-        await ctx.runCommand(page, '5000,0');
-        await page.keyboard.press('Enter');
+        await submitCli(page, 'LINE');
+        await submitCli(page, '0,0');
+        await submitCli(page, '5000,0');
+        await submitCli(page, '');
         await waitRaf(page);
-        await ctx.runCommand(page, 'BSAVE');
-        await waitRaf(page);
-        await ctx.runCommand(page, 'BCLOSE');
+        await page.locator('button', { hasText: /^Save Block \(BSAVE\)$/ }).first().click();
+        await page.locator('.bedit-banner').first().waitFor({ state: 'detached', timeout: 4000 });
         await waitRaf(page);
 
         await page.locator('[data-testid="space-tab-Sheet FIT"]').click();
