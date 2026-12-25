@@ -197,6 +197,11 @@ export interface NestOptions {
    */
   fillTimeBudgetMs?: number;
   /**
+   * Clock for both soft budgets, in milliseconds. Default `Date.now`. Tests pass a clock that counts the engine's own
+   * budget checks, so a result never depends on how busy the PC is.
+   */
+  clock?: () => number;
+  /**
    * Remnant nesting (Preview): nest on ONE sheet shaped like this closed contour instead of a W × H rectangle.
    * Parts keep `sheetMargin` clearance to the outline and to every hole, are placed at the contour's own
    * world position, and never spill onto extra sheets. `sheetWidth` / `sheetHeight` / `origin` are ignored.
@@ -5107,7 +5112,7 @@ function tryPlaceInHoleOnSheet(
   let best: { x: number; y: number; variant: RotVariant; hostIdx: number; score: number } | null = null;
 
   for (let hostIdx = 0; hostIdx < sheet.items.length; hostIdx++) {
-    if (Date.now() > deadlineMs) break;
+    if (nestNow() > deadlineMs) break;
     const host = sheet.items[hostIdx];
     if (host.holeMetas.length === 0) continue;
 
@@ -5372,7 +5377,7 @@ function tryPlaceOnSheet(
   const coordMergeTol = Math.max(1e-5, Math.min(sheetW, sheetH) * 0.0008);
 
   // 1. Try nesting inside a hole of an already-placed part (reclaims scrap at 0 sheet area cost!)
-  if (allowPartInHole && sheet.items.length > 0 && Date.now() <= deadlineMs) {
+  if (allowPartInHole && sheet.items.length > 0 && nestNow() <= deadlineMs) {
     const holePlaced = tryPlaceInHoleOnSheet(prepared, sheet, effSpacing, gravity, slideSteps, tol, deadlineMs);
     if (holePlaced) return holePlaced;
   }
@@ -5427,7 +5432,7 @@ function tryPlaceOnSheet(
   };
 
   for (let vi = 0; vi < prepared.variants.length; vi++) {
-    if (vi > 0 && Date.now() > deadlineMs) break;
+    if (vi > 0 && nestNow() > deadlineMs) break;
     const v = prepared.variants[vi];
     const minX = effMargin + v.edgePad;
     const maxX = sheetW - effMargin - v.edgePad - v.w;
@@ -5510,7 +5515,7 @@ function tryPlaceOnSheet(
       i < seeds.length && distinctCompactions < maxDistinctCompactions && totalCompactions < maxTotalCompactions;
       i++
     ) {
-      if ((i & 31) === 31 && Date.now() > deadlineMs) break;
+      if ((i & 31) === 31 && nestNow() > deadlineMs) break;
       const s = seeds[i];
       if (collidesOnSheet(v, s.x, s.y, sheet, effSpacing)) continue;
 
@@ -5543,10 +5548,10 @@ function tryPlaceOnSheet(
     }
 
     // Uncapped primary-edge rescue sweep: if capped grid found nothing on a crowded sheet, check exact edges of placed items within deadline!
-    if (!best && placedItems.length > maxAxisCoords / 2 && Date.now() <= deadlineMs) {
+    if (!best && placedItems.length > maxAxisCoords / 2 && nestNow() <= deadlineMs) {
       let rescueHits = 0;
       for (let k = 0; k < placedItems.length && rescueHits < 3; k++) {
-        if ((k & 7) === 7 && Date.now() > deadlineMs) break;
+        if ((k & 7) === 7 && nestNow() > deadlineMs) break;
         const it = placedItems[k];
         const b = it.outerMeta.bbox;
         const gap = effSpacing + v.curvePad + it.variant.curvePad;
@@ -5577,7 +5582,7 @@ function tryPlaceOnSheet(
   if (!best) {
     // If we broke out of the multi-angle loop due to deadline before reaching cardinal 180°/90°/270°,
     // give the fast cardinal fallback one quick shot on this sheet before spilling to a new sheet!
-    if (Date.now() > deadlineMs) {
+    if (nestNow() > deadlineMs) {
       return tryPlaceFastFallback(prepared, sheet, sheetW, sheetH, effSpacing, effMargin, gravity);
     }
     return null;
@@ -5609,7 +5614,7 @@ function runSingleOrderingStrategy(
       continue;
     }
 
-    const overBudget = Date.now() > deadlineMs;
+    const overBudget = nestNow() > deadlineMs;
     if (overBudget) timedOut = true;
 
     let placedItem: PlacedItem | null = null;
@@ -5647,7 +5652,7 @@ function runSingleOrderingStrategy(
           placedSheetIdx = sIdx;
           break;
         }
-        if (Date.now() > deadlineMs) {
+        if (nestNow() > deadlineMs) {
           timedOut = true;
           // Still check the last open sheet with fast fallback before opening a fresh sheet!
           if (sIdx < sheets.length - 1) {
@@ -5727,12 +5732,30 @@ function isBetterStrategy(cand: StrategyResult, best: StrategyResult): boolean {
 /**
  * Main True-Shape 2D Multi-Sheet Nesting Engine (FR-038).
  */
+/** The clock of the nesting run in progress (see `NestOptions.clock`). Runs are synchronous, so one at a time. */
+let nestNow: () => number = Date.now;
+
 export function nestParts2D(
   doc: CadDocument,
   entityIds: readonly string[],
   options: NestOptions,
 ): NestResult {
-  const startMs = Date.now();
+  const outerClock = nestNow;
+  nestNow = options.clock ?? Date.now;
+  try {
+    return nestParts2DOnClock(doc, entityIds, options);
+  } finally {
+    nestNow = outerClock;
+  }
+}
+
+function nestParts2DOnClock(
+  doc: CadDocument,
+  entityIds: readonly string[],
+  options: NestOptions,
+): NestResult {
+  const wallStartMs = Date.now();
+  const startMs = nestNow();
   const mmToDoc = (mm: number) => mm / (UNIT_TO_MM[doc.settings.units] ?? 1);
   const minSheet = mmToDoc(1);
 
@@ -5829,7 +5852,7 @@ export function nestParts2D(
   let anyTimedOut = false;
 
   for (let si = 0; si < strategies.length; si++) {
-    if (si > 0 && Date.now() > deadlineMs) {
+    if (si > 0 && nestNow() > deadlineMs) {
       anyTimedOut = true;
       break;
     }
@@ -5903,7 +5926,7 @@ export function nestParts2D(
       const copyLimit = explicitLimit ?? NEST_FILL_DEFAULT_LIMIT;
       const maxFillCopies = Math.min(copyLimit, areaBound);
       fillLimit = copyLimit;
-      const fillStartMs = Date.now();
+      const fillStartMs = nestNow();
       fillBudgetMs = Math.max(200, options.fillTimeBudgetMs ?? timeBudgetMs);
       const fillDeadlineMs = Math.max(deadlineMs, fillStartMs + fillBudgetMs);
       let added = 0;
@@ -5939,7 +5962,7 @@ export function nestParts2D(
         let rrIdx = 0;
         let consecutiveMisses = 0;
         while (passAdded < limit && consecutiveMisses < fillCandidates.length) {
-          if (Date.now() > fillDeadlineMs) return { added: passAdded, timedOut: true };
+          if (nestNow() > fillDeadlineMs) return { added: passAdded, timedOut: true };
           const cand = fillCandidates[rrIdx % fillCandidates.length];
           rrIdx++;
           const hit = place(cand, sheet, passAdded);
@@ -5955,7 +5978,7 @@ export function nestParts2D(
               if (sheet.items.length < rival * FILL_PASS_BEHIND_RATIO) return { added: passAdded, timedOut: false };
             }
           } else {
-            if (Date.now() > fillDeadlineMs) return { added: passAdded, timedOut: true };
+            if (nestNow() > fillDeadlineMs) return { added: passAdded, timedOut: true };
             consecutiveMisses++;
           }
         }
@@ -6419,7 +6442,7 @@ export function nestParts2D(
     fillAdded,
     fillLimit,
     fillTimeBudgetMs: fillBudgetMs,
-    durationMs: Date.now() - startMs,
+    durationMs: Date.now() - wallStartMs,
     remnant: remnantFrame && sheetShape
       ? { outerLocal: remnantFrame.outerLocal, holesLocal: remnantFrame.holesLocal, netArea: sheetShape.netArea }
       : undefined,
