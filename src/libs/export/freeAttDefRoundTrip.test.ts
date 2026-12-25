@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CadDocument, InsertEntity, TextEntity } from '@core/index';
-import { newCopyValues, splitBlockSource } from '@core/index';
+import { newCopyValues, planAttributeSync, splitBlockSource, syncAllBlockAttributes } from '@core/index';
 import { parseDxfBytesWithStats } from '@dxf/parser';
 import { writeDxf } from '@dxf/writer';
 import { parseDwg } from '@dwg/reader';
@@ -111,5 +111,40 @@ describe('free ATTDEF (a field before its block exists)', () => {
     const back = open(written);
     expect(back.blocks.SKILT.attDefs?.map((a) => a.tag)).toEqual(['NR', 'PART', 'MAKER']);
     expect((back.entities.find((e) => e.type === 'insert') as InsertEntity).attributes).toMatchObject({ NR: 'Rum 102', PART: 'P-7' });
+  });
+});
+
+/** insert-feltvaerdier-02: the fields next to what udvikling changed meanwhile (legacy DXF codepages, nested ATTSYNC). */
+describe('free fields with the merged DXF codepage and ATTSYNC code', () => {
+  it('a free field with æøå in an older ANSI_1252 DXF opens right and keeps its letters on save → open', () => {
+    const legacyHeader: Pair[] = [[0, 'SECTION'], [2, 'HEADER'], [9, '$ACADVER'], [1, 'AC1015'], [9, '$DWGCODEPAGE'], [3, 'ANSI_1252'], [0, 'ENDSEC']];
+    const text = dxf(legacyHeader, [[0, 'SECTION'], [2, 'ENTITIES'], ...attdef('RUM', 'Rummets nr. på døren', 'Kontor æø', 10, 20, 0), [0, 'ENDSEC']]);
+    // Every character is below 256, so one byte each: Windows-1252 as an older program writes it.
+    const doc = parseDxfBytesWithStats(Uint8Array.from(text, (c) => c.charCodeAt(0)), 'legacy.dxf').doc;
+    const want = [{ text: 'RUM', tag: 'RUM', prompt: 'Rummets nr. på døren', value: 'Kontor æø', invisible: false, constant: false, x: 10, y: 20, height: 2.5 }];
+    expect(fields(doc)).toEqual(want);
+    expect(fields(open(writeDxf(doc)))).toEqual(want);
+  });
+
+  it('ATTSYNC brings a nested copy of a block made from free fields up to date and keeps its typed value', () => {
+    const doc = open(freeFieldsDxf());
+    const { geometry, attDefs } = splitBlockSource(doc.entities, { x: 0, y: 0 });
+    const skilt = { name: 'SKILT', basePoint: { x: 0, y: 0 }, entities: geometry, attDefs };
+    const copy = (id: string, attributes: Record<string, string>): InsertEntity =>
+      ({ ...doc.entities[0], id, type: 'insert', blockName: 'SKILT', position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0, attributes }) as InsertEntity;
+    const withBlocks: CadDocument = {
+      ...doc,
+      // The nested copy was made before PART was added to SKILT.
+      blocks: { ...doc.blocks, SKILT: skilt, DOOR: { name: 'DOOR', basePoint: { x: 0, y: 0 }, entities: [copy('nested', { NR: 'Rum 7' })] } },
+      entities: [copy('top', newCopyValues(skilt, { NR: 'Rum 102' })), { ...copy('door', {}), blockName: 'DOOR', position: { x: 50, y: 0 } }],
+    };
+    // A copy also holds the constant MAKER, as every INSERT in udvikling does (attributeDefaultValues), so ATTSYNC lists it too.
+    const [plan] = planAttributeSync(withBlocks);
+    expect(plan).toMatchObject({ blockName: 'SKILT', missingTags: ['PART'] });
+    expect(plan.outdatedInsertIds).toContain('nested');
+    const synced = syncAllBlockAttributes(withBlocks);
+    expect((synced.blocks.DOOR.entities[0] as InsertEntity).attributes).toMatchObject({ NR: 'Rum 7', PART: 'P-7' });
+    expect((synced.entities[0] as InsertEntity).attributes).toMatchObject({ NR: 'Rum 102', PART: 'P-7' });
+    expect(planAttributeSync(synced)).toEqual([]);
   });
 });

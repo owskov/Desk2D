@@ -250,6 +250,78 @@ export default {
           return 'Unticked: copies get the last values without a box; the choice is remembered';
         });
 
+        // insert-feltvaerdier-02: udvikling lets clicks pass through messages over the drawing. The value box must stay on
+        // top of them, a click on the drawing through a message must still place, and Esc must still end placement.
+        await recordStep('Value box above messages over the drawing', 'copy near the corner > messages shown > click through > Esc', `Mouse + Keyboard ${w}`, async () => {
+          await escAll();
+          await openInsertDialog();
+          await page.getByTestId('insert-ask-each-copy').check();
+          await placeButton().click();
+          await waitNoModal();
+          await waitCmd('PLACEBLOCK');
+          const before = (await signs()).length;
+          await clickWorld(0, 400);
+          const vp = await page.getByTestId('cad-viewport').boundingBox();
+          assert(vp, `${w}: the drawing area must be on the page`);
+          // Copy 2 near the lower right corner, where the box is kept inside the drawing and the notices sit.
+          await page.mouse.move(vp.x + vp.width - 40, vp.y + vp.height - 40, { steps: 3 });
+          await page.mouse.click(vp.x + vp.width - 40, vp.y + vp.height - 40);
+          await box.waitFor({ state: 'visible', timeout: 3000 });
+          // The app's own message elements: the result bar inside the drawing and a notice card at the window corner.
+          await page.evaluate(() => {
+            const bar = document.createElement('div');
+            bar.className = 'command-outcome-bar tone-success';
+            bar.dataset.e2eMessage = '1';
+            // Wider and taller than a real one, so it lies over the box in both window sizes; its layer is the app's own.
+            bar.style.width = '96%';
+            bar.style.maxWidth = 'none';
+            bar.style.minHeight = '90px';
+            bar.innerHTML = '<span class="command-outcome-summary">Placed 2 copies of SKILT — a message over the drawing</span>';
+            document.querySelector('[data-testid="cad-viewport"]').appendChild(bar);
+            const card = document.createElement('div');
+            card.className = 'result-feedback-toast';
+            card.dataset.e2eMessage = '1';
+            card.style.height = '220px';
+            card.textContent = 'A notice card over the lower right corner of the drawing';
+            document.body.appendChild(card);
+          });
+          await waitRaf(page);
+          const bb = await box.boundingBox();
+          const spots = [[0.5, 0.5], [0.1, 0.1], [0.9, 0.1], [0.1, 0.9], [0.9, 0.9]].map(([fx, fy]) => [bb.x + bb.width * fx, bb.y + bb.height * fy]);
+          const covered = await page.evaluate((pts) => pts
+            .map(([x, y]) => [x, y, document.elementFromPoint(x, y)])
+            .filter(([, , el]) => !el?.closest('[data-testid="block-field-box"]'))
+            .map(([x, y, el]) => `${Math.round(x)},${Math.round(y)}: ${el?.className || el?.tagName}`), spots);
+          const overlaps = await page.evaluate((b) => [...document.querySelectorAll('[data-e2e-message]')].map((el) => {
+            const r = el.getBoundingClientRect();
+            return { hit: r.left < b.x + b.width && r.right > b.x && r.top < b.y + b.height && r.bottom > b.y, r: [r.left, r.top, r.right, r.bottom].map(Math.round) };
+          }), bb);
+          assert(overlaps.every((o) => o.hit), `${w}: the test must put both messages over the box (box ${JSON.stringify(bb)}, messages ${JSON.stringify(overlaps)})`);
+          assert(covered.length === 0, `${w}: the value box must not be hidden behind a message: ${covered.join(' · ')}`);
+          // Typing still goes to the box.
+          await boxInput('NR').fill('Rum 30');
+          // A click on the drawing through the message text places the next copy with the values.
+          const summarySpot = await page.locator('[data-e2e-message] .command-outcome-summary').boundingBox();
+          const sx = summarySpot.x + 12;
+          const sy = summarySpot.y + summarySpot.height / 2;
+          assert(!(sx >= bb.x && sx <= bb.x + bb.width && sy >= bb.y && sy <= bb.y + bb.height), `${w}: the click spot must be outside the box`);
+          await page.mouse.move(sx, sy, { steps: 3 });
+          await page.mouse.click(sx, sy);
+          await box.waitFor({ state: 'visible', timeout: 3000 });
+          let copies = await signs();
+          assert(copies.length === before + 3, `${w}: the click through the message places a copy (got ${copies.length - before})`);
+          assert(copies.filter((c) => c.attributes.NR === 'Rum 30').length === 2, `${w}: the boxed copy and the next one get the typed value: ${JSON.stringify(copies.map((c) => c.attributes.NR))}`);
+          // Esc in the box ends placement; the copy it was open for stays.
+          await page.keyboard.press('Escape');
+          await waitNoCmd();
+          assert(await box.count() === 0, `${w}: Esc closes the box`);
+          assert((await signs()).length === before + 3, `${w}: Esc keeps the copies already placed`);
+          await page.evaluate(() => document.querySelectorAll('[data-e2e-message]').forEach((el) => el.remove()));
+          for (let i = 0; i < 3; i++) await undo();
+          assert((await signs()).length === before, `${w}: three undos remove the three copies`);
+          return 'Box stays above the result bar and a notice card; click through a message places; typing and Esc unchanged';
+        });
+
         await recordStep('Symbol library placement unchanged', 'Insert > Symbol Library > Revision tag > click 2×', `Mouse ${w}`, async () => {
           await escAll();
           await clickRibbonTab(page, 'Insert');
