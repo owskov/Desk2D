@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import ribbonSource from '../../components/Ribbon.tsx?raw';
 import { handleCommandInput, handleCommandPoint, startCommand } from '../../engine/commandRunner';
 import { computeDimensionGeometry, entityBBox, resolveDimStyle } from './entityOps';
+import { createEmptyFloorPlanSheetMm, DRAWING_TEMPLATES } from './drawingTemplates';
 import { createFloorPlanSample, createMechanicalFlangeSample } from './samples';
 import { CadDocument, CadUnit, createBlankDocument, LayoutConfig, PaperSizeName } from './types';
 
@@ -70,6 +71,7 @@ const FACIT: Facit[] = [
   },
   { option: 'blank-mm', create: () => createBlankDocument('Blank', 'mm'), unit: 'mm', measures: [], areas: [], lengths: [], doors: [] },
   { option: 'blank-in', create: () => createBlankDocument('Blank', 'in'), unit: 'in', measures: [], areas: [], lengths: [], doors: [] },
+  { option: 'floorplan-empty-mm', create: () => createEmptyFloorPlanSheetMm('Plan'), unit: 'mm', measures: [], areas: [], lengths: [], doors: [] },
 ];
 
 const num = (s: string) => Number(s.replace(',', '.'));
@@ -127,13 +129,15 @@ function areaLog(doc: CadDocument, corners: P[]): number {
 }
 
 describe('built-in templates and examples have real-world sizes (K1 skabelon-kontorplan-enhed)', () => {
-  const options = [...ribbonSource.matchAll(/<option value="([\w-]+)">\{tr\("([^"]+)"\)\}<\/option>/g)].map((m) => ({ value: m[1], label: m[2] }));
+  const options = DRAWING_TEMPLATES.map((t) => ({ value: t.id, label: t.label }));
 
   it('lists every template of the Drawings… menu in the facit, with the unit its label promises', () => {
+    expect(ribbonSource).toContain('BLANK_DRAWING_TEMPLATES');
+    expect(ribbonSource).toContain('SAMPLE_DRAWING_TEMPLATES');
     expect(options.map((o) => o.value).sort()).toEqual(FACIT.map((f) => f.option).sort());
     for (const o of options) {
       const f = FACIT.find((x) => x.option === o.value)!;
-      const promised = /\((mm|cm|m|in|ft)\)\s*$/.exec(o.label)?.[1];
+      const promised = /\((mm|cm|m|in|ft)(?:,[^)]*)?\)\s*$/.exec(o.label)?.[1];
       expect(promised, o.label).toBe(f.unit);
       const doc = f.create();
       expect(doc.settings.units, o.label).toBe(f.unit);

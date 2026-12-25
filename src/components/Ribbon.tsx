@@ -2,11 +2,13 @@ import React, { createContext, useContext, useEffect, useMemo, useRef, useState 
 import {
   AppLanguage,
   AppUpdateState,
+  BLANK_DRAWING_TEMPLATES,
   CadDocument,
   CadUnit,
   canDirectRestartAppUpdate,
   DefaultDrawingFormat,
   DrawingSettings,
+  DrawingTemplateId,
   FeatureGroupId,
   filterVisibleRibbonTabs,
   formatRibbonButtonTitle,
@@ -16,8 +18,10 @@ import {
   getRibbonTabSummary,
   getVisibleRibbonTabs,
   hasActionableAppUpdate,
+  isDrawingTemplateId,
   isFeatureEnabled,
   RibbonTabId,
+  SAMPLE_DRAWING_TEMPLATES,
   setRibbonTabVisibility,
   trBi,
   trUi,
@@ -383,6 +387,8 @@ interface RibbonProps {
   onUndo: () => void;
   onRedo: () => void;
   onNewBlank: (units?: CadUnit) => void;
+  onNewFromTemplate?: (id: DrawingTemplateId) => void;
+  onOpenTemplateFile?: () => void;
   onLoadSample: (which: 'floorplan' | 'flange') => void;
   onOpenFile: () => void;
   onSaveProject: () => void;
@@ -867,12 +873,17 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             className="sample-select"
             value=""
             onChange={(e) => {
-              if (e.target.value === 'floorplan' || e.target.value === 'flange') {
-                props.onLoadSample(e.target.value);
-              } else if (e.target.value === 'blank-mm') {
-                props.onNewBlank('mm');
-              } else if (e.target.value === 'blank-in') {
-                props.onNewBlank('in');
+              const val = e.target.value;
+              if (isDrawingTemplateId(val)) {
+                if (props.onNewFromTemplate) {
+                  props.onNewFromTemplate(val);
+                } else if (val === 'floorplan' || val === 'flange') {
+                  props.onLoadSample(val);
+                } else if (val === 'blank-mm') {
+                  props.onNewBlank('mm');
+                } else if (val === 'blank-in') {
+                  props.onNewBlank('in');
+                }
               }
             }}
             title={tr("Open Sample Drawing or Blank Template")}
@@ -880,10 +891,20 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             <option value="" disabled>
               {tr("Drawings…")}
             </option>
-            <option value="floorplan">{tr("Architectural Floor Plan (mm)")}</option>
-            <option value="flange">{tr("Mechanical Mounting Flange (mm)")}</option>
-            <option value="blank-mm">{tr("Blank Metric (mm)")}</option>
-            <option value="blank-in">{tr("Blank Imperial (in)")}</option>
+            <optgroup label={tr("Blank Templates")}>
+              {BLANK_DRAWING_TEMPLATES.map((tpl) => (
+                <option key={tpl.id} value={tpl.id}>
+                  {tr(tpl.label)}
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label={tr("Sample Drawings")}>
+              {SAMPLE_DRAWING_TEMPLATES.map((tpl) => (
+                <option key={tpl.id} value={tpl.id}>
+                  {tr(tpl.label)}
+                </option>
+              ))}
+            </optgroup>
           </select>
           <button type="button" className="qat-btn" onClick={props.onToggleTheme} title={tr("Toggle Dark/Light Canvas Theme")}>
             <TopbarLabel>{props.theme === 'dark' ? '☀ ' + tr('Light') : '☾ ' + tr('Dark')}</TopbarLabel>
@@ -1169,12 +1190,17 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                       <ToolBtn cmd="BEDIT" label="Block Editor" icon="BLOCK" />
                       <ToolBtn cmd="DYNBLOCKEDITOR" label="Add Grips" icon="BLOCK" />
                       <ToolBtn cmd="RENAMEANONBLOCKS" label="Name Blocks" icon="BLOCK" />
-                      <ToolBtn cmd="RENAME" label="Rename" icon="BLOCK" desc="Give a block, layer or style a new name" />
                     </div>
                     <div className="ribbon-col">
                       <ToolBtn cmd="ATTDEF" label="Add Field" icon="TEXT" />
                       <ToolBtn cmd="ATTEDIT" label="Edit Values" icon="TEXT" />
                       <ToolBtn cmd="ATTSYNC" label="Sync Fields" icon="TEXT" />
+                    </div>
+                    <div className="ribbon-col">
+                      <ToolBtn cmd="RENAME" label="Rename" icon="BLOCK" desc="Give a block, layer or style a new name" />
+                      {feat('find_blocks') && (
+                        <ToolBtn cmd="FINDBLOCKS" label="Find Blocks" icon="BLOCK" />
+                      )}
                     </div>
                   </>
                 ) : (
@@ -1184,13 +1210,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     <div className="ribbon-col">
                       <ToolBtn cmd="EXPLODE" label="Explode" />
                       <ToolBtn cmd="RENAME" label="Rename" icon="BLOCK" desc="Give a block, layer or style a new name" />
+                      {feat('find_blocks') && (
+                        <ToolBtn cmd="FINDBLOCKS" label="Find Blocks" icon="BLOCK" />
+                      )}
                     </div>
                   </>
-                )}
-                {feat('find_blocks') && (
-                  <div className="ribbon-col">
-                    <ToolBtn cmd="FINDBLOCKS" label="Find Blocks" icon="BLOCK" />
-                  </div>
                 )}
               </div>
               <div className="ribbon-group-title">
@@ -1279,7 +1303,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             <div className="ribbon-group">
               <div className="ribbon-group-body">
                 <ToolBtn cmd="TEXT" annotateWord="Enkelt-tekst" label="Single Text" large />
-                <ToolBtn cmd="MTEXT" label="MText" large onClick={() => props.onOpenDialog('mtext')} />
+                <ToolBtn cmd="MTEXT" label="MText" large />
                 {feat('advanced_annotate_gdt') && (
                   <>
                     <ToolBtn cmd="TABLE" label="Table" icon="ARRAY" large onClick={() => props.onOpenDialog('table')} />
@@ -2003,6 +2027,8 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
         closableSavedTabCount={props.closableSavedTabCount}
         hasAutosave={Boolean(props.hasAutosave)}
         onNewBlank={() => props.onNewBlank()}
+        onNewFromTemplate={props.onNewFromTemplate}
+        onOpenTemplateFile={props.onOpenTemplateFile}
         onOpenFiles={props.onOpenFile}
         onRestoreAutosave={props.onRestoreAutosave}
         onDrawingVersions={props.onDrawingVersions}

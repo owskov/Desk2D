@@ -785,12 +785,23 @@ export default {
         const [, from, fromPin, to, toPin] = await list.locator('tbody tr').nth(1).locator('td').allTextContents();
         const endpoints = `${from}:${fromPin} → ${to}:${toPin}`;
         const beforeHover = await ghostPixels();
+        const waitOverlayPixels = (minExclusive, exact, errMsg) =>
+          page.waitForFunction(({ minExclusive, exact }) => {
+            const ov = document.querySelector('[data-testid="cad-overlay-canvas"]');
+            if (!ov) return false;
+            const d = ov.getContext('2d').getImageData(0, 0, ov.width, ov.height).data;
+            let n = 0;
+            for (let i = 3; i < d.length; i += 16) if (d[i] > 20) n++;
+            return exact !== null ? n === exact : n > minExclusive;
+          }, { minExclusive, exact }, { timeout: 5000 }).catch(async () => {
+            const cur = await ghostPixels();
+            const rowClass = await secondWire.evaluate((el) => el.closest('tr')?.className ?? '');
+            throw new Error(`${errMsg} (overlay pixels=${cur}, before=${beforeHover}, rowClass="${rowClass}")`);
+          });
         await secondWire.hover();
-        await waitRaf(page);
-        assert(await ghostPixels() > beforeHover + 20, 'No visible wire highlight before click');
+        await waitOverlayPixels(beforeHover + 20, null, 'No visible wire highlight before click');
         await page.locator('.modal-header h3').hover();
-        await waitRaf(page);
-        assert(await ghostPixels() === beforeHover, 'Wire highlight remained after leaving row');
+        await waitOverlayPixels(null, beforeHover, 'Wire highlight remained after leaving row');
         await secondWire.click();
         await secondWire.click();
         const selectedWire = page.locator('.modal-header [role="status"]');

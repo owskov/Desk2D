@@ -126,8 +126,8 @@ export function removeAttributeDefFromBlock(
  * existing customized attribute values.
  */
 export function syncBlockAttributes(doc: CadDocument, blockName: string, removedTags?: readonly string[]): CadDocument {
-  const blk = doc.blocks[blockName];
-  if (!blk) return doc;
+  const blk = Object.prototype.hasOwnProperty.call(doc.blocks, blockName) ? doc.blocks[blockName] : undefined;
+  if (!blk || blk.xref) return doc;
 
   const syncInsert = (entity: CadEntity): CadEntity => {
     if (entity.type !== 'insert' || entity.blockName !== blockName) return entity;
@@ -140,11 +140,32 @@ export function syncBlockAttributes(doc: CadDocument, blockName: string, removed
       ? { ...layout, paperEntities: layout.paperEntities.map(syncInsert) }
       : layout,
   );
+  let blocksChanged = false;
+  const nextBlocks: CadDocument['blocks'] = {};
+  for (const [name, outerBlk] of Object.entries(doc.blocks)) {
+    if (outerBlk.xref) {
+      nextBlocks[name] = outerBlk;
+      continue;
+    }
+    let changed = false;
+    const mapped = outerBlk.entities.map((e) => {
+      const next = syncInsert(e);
+      if (next !== e) changed = true;
+      return next;
+    });
+    if (changed) {
+      blocksChanged = true;
+      nextBlocks[name] = { ...outerBlk, entities: mapped };
+    } else {
+      nextBlocks[name] = outerBlk;
+    }
+  }
 
   return {
     ...doc,
     entities: nextEntities,
     layouts: nextLayouts,
+    ...(blocksChanged ? { blocks: nextBlocks } : {}),
     modifiedAt: new Date().toISOString(),
   };
 }
@@ -333,6 +354,10 @@ function forEachInsertOfDoc(doc: CadDocument, fn: (ins: InsertEntity) => void): 
   for (const layout of doc.layouts) {
     for (const e of layout.paperEntities ?? []) if (e.type === 'insert') fn(e);
   }
+  for (const blk of Object.values(doc.blocks)) {
+    if (blk.xref) continue;
+    for (const e of blk.entities) if (e.type === 'insert') fn(e);
+  }
 }
 
 /** `ATTSYNC` preview: which blocks have inserts whose attribute set differs from the definition. */
@@ -343,7 +368,7 @@ export function planAttributeSync(doc: CadDocument, blockNames?: readonly string
     if (only && !only.has(ins.blockName)) return;
     if (!Object.prototype.hasOwnProperty.call(doc.blocks, ins.blockName)) return;
     const blk = doc.blocks[ins.blockName];
-    if (!blk) return;
+    if (!blk || blk.xref) return;
     let item = byBlock.get(ins.blockName);
     if (!item) {
       item = { blockName: ins.blockName, insertCount: 0, outdatedInsertIds: [], missingTags: [], obsoleteTags: [], missing: new Set(), obsolete: new Set() };

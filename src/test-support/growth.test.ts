@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeGrowth, expectGrowth, measureGrowth } from './growth';
+import { describeGrowth, expectGrowth, GROWTH_USUAL_PAIRS, measureGrowth } from './growth';
 
 // Self-test of the growth check: a linear operation passes and a quadratic one fails, on any load (#203).
 // Plain arithmetic over a Float64Array, so the cost per item is the same at both sizes.
@@ -27,11 +27,28 @@ describe('growth check (test helper)', () => {
   });
 
   it.skipIf(MUTANT)('fails a quadratic operation', () => {
-    const r = measureGrowth({ label: 'self-test quadratic', sizes: [1_500, 6_000], prepare: makeInput, measure: quadratic, minSampleMs: 3 });
-    expect(r.ratio, describeGrowth('self-test quadratic', [1_500, 6_000], r)).toBeGreaterThanOrEqual(r.maxRatio);
-  });
+    // Use the default 15 ms sample window (not 3 ms, which is shorter than a Windows scheduler tick).
+    // Because timePair only extends past 5 pairs while ratio >= maxRatio, a single burst of OS load on
+    // the small size can stop one run early; if that happens, take two more runs and require the median
+    // (at least 2 of 3 independent runs) to reach maxRatio so a linear function still cannot pass.
+    const run = () => measureGrowth({ label: 'self-test quadratic', sizes: [1_500, 6_000], prepare: makeInput, measure: quadratic });
+    const first = run();
+    expect(first.maxRatio).toBe(8);
+    if (first.ratio >= first.maxRatio) return;
+    const runs = [first, run(), run()].sort((a, b) => a.ratio - b.ratio);
+    const median = runs[1];
+    expect(median.ratio, runs.map((r) => describeGrowth('self-test quadratic', [1_500, 6_000], r)).join(' | ')).toBeGreaterThanOrEqual(
+      median.maxRatio,
+    );
+  }, 15_000);
 
   it('rejects sizes that are not increasing', () => {
     expect(() => measureGrowth({ label: 'bad', sizes: [10, 10], prepare: makeInput, measure: linear })).toThrow(/sizes/);
+  });
+
+  it.skipIf(MUTANT)('collects at least GROWTH_USUAL_PAIRS pairs for linear operations so the pair-ratio median activates', () => {
+    const r = expectGrowth({ label: 'self-test usual pairs', sizes: [50_000, 200_000], prepare: makeInput, measure: linear });
+    expect(r.small.times.length).toBeGreaterThanOrEqual(GROWTH_USUAL_PAIRS);
+    expect(r.big.times.length).toBeGreaterThanOrEqual(GROWTH_USUAL_PAIRS);
   });
 });

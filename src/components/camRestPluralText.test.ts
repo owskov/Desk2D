@@ -19,6 +19,8 @@ const pairs = (lang: AppLanguage): [string, string, string][] => [
   ['holes', camTooSmallText(1, 0, false, 6, 'mm', lang), camTooSmallText(2, 0, false, 6, 'mm', lang)],
   ['parts', camTooSmallText(0, 1, false, 6, 'mm', lang), camTooSmallText(0, 2, false, 6, 'mm', lang)],
   ['router holes', camTooSmallText(1, 0, true, 6, 'mm', lang), camTooSmallText(2, 0, true, 6, 'mm', lang)],
+  ['round holes', camTooSmallText(1, 0, false, 6, 'mm', lang, true), camTooSmallText(2, 0, false, 6, 'mm', lang, true)],
+  ['router round holes', camTooSmallText(1, 0, true, 6, 'mm', lang, true), camTooSmallText(2, 0, true, 6, 'mm', lang, true)],
   ['router parts', camTooSmallText(0, 1, true, 6, 'mm', lang), camTooSmallText(0, 2, true, 6, 'mm', lang)],
   ['both', camTooSmallText(1, 1, false, 6, 'mm', lang), camTooSmallText(2, 2, false, 6, 'mm', lang)],
   ['router both', camTooSmallText(1, 1, true, 6, 'mm', lang), camTooSmallText(2, 2, true, 6, 'mm', lang)],
@@ -46,9 +48,10 @@ describe('CAM Studio counts: singular and plural', () => {
     expect(camHiddenKerfText(2, 'CAM_KERF', 'da')).toBe('2 kompenserede baner er skjult på laget CAM_KERF. Vis laget for at bruge dem.');
     expect(camChooseDrillCycleText(1, 'da')).toBe('Der er valgt 1 borepunkt. Vælg en borecyklus (G81 eller G83) i trin 4.');
     expect(camChooseDrillCycleText(2, 'da')).toBe('Der er valgt 2 borepunkter. Vælg en borecyklus (G81 eller G83) i trin 4.');
-    expect(camTooSmallText(1, 0, true, 6, 'mm', 'da')).toBe('1 omrids har en åbning eller udskæring, der er for smal til værktøjet. Det udelades fra G-koden og medtages i laser- eller plasmafilen. Brug et mindre værktøj, eller gør åbningen bredere på tegningen.');
-    expect(camTooSmallText(0, 1, false, 6, 'mm', 'da')).toBe('1 omrids har en åbning eller udskæring, der er for smal til værktøjet. Det udelades fra skærejobbet. Brug et mindre værktøj, eller gør åbningen bredere på tegningen.');
-    expect(camTooSmallText(1, 1, false, 6, 'mm', 'da')).toBe('2 omrids har en åbning eller udskæring, der er for smal til værktøjet. De udelades fra skærejobbet. Brug et mindre værktøj, eller gør åbningerne bredere på tegningen.');
+    expect(camTooSmallText(1, 0, true, 6, 'mm', 'da')).toBe('1 hul/slids er smallere end fræseren Ø6 mm og udelades fra G-koden (en laser- eller plasmafil medtager det stadig). Brug et mindre værktøj, eller gør det bredere på tegningen.');
+    expect(camTooSmallText(1, 0, true, 6, 'mm', 'da', true)).toBe('1 hul er mindre end fræseren Ø6 mm og udelades fra G-koden (en laser- eller plasmafil medtager det stadig). Brug et mindre værktøj, eller gør det bredere på tegningen.');
+    expect(camTooSmallText(0, 1, false, 6, 'mm', 'da')).toBe('1 emne med en smal udskæring er smallere end værktøjet og skæres IKKE. Brug et mindre værktøj, eller gør det bredere på tegningen.');
+    expect(camTooSmallText(1, 1, false, 6, 'mm', 'da')).toBe('1 hul/slids og 1 emne med en smal udskæring er smallere end værktøjet og skæres IKKE. Brug et mindre værktøj, eller gør dem bredere på tegningen.');
   });
 
   it('has no plural markers, no placeholders and no English in any language, and 1 reads differently from 2', () => {
@@ -60,8 +63,7 @@ describe('CAM Studio counts: singular and plural', () => {
           expect(text, `${lang} ${name}`).not.toMatch(/\{v\d\}/);
           if (lang !== 'en') expect(text, `${lang} ${name}`).not.toBe(text === one ? en[i][1] : en[i][2]);
         }
-        // Danish names only the total of holes and parts (1 + 1 = 2).
-        if (!(lang === 'da' && name.endsWith('both'))) expect(one, `${lang} ${name}`).toMatch(/(^|\D)1(\D|$)/);
+        expect(one, `${lang} ${name}`).toMatch(/(^|\D)1(\D|$)/);
         // Chinese and Turkish do not inflect a noun after a number, so 1 may read like 2 with the number changed.
         if (lang !== 'zh' && lang !== 'tr') expect(one, `${lang} ${name}`).not.toBe(two.replace(/(^|\D)2(?=\D|$)/g, '$11'));
       });

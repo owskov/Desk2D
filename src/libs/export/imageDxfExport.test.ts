@@ -2,7 +2,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { createBlankDocument, makeBaseProps, type CadDocument, type CadEntity, type ImageEntity } from '@core/index';
 import { parseDwg } from '@dwg/reader';
 import { writeDwg } from '@dwg/writer';
-import { inspectDxfExport, parseDxf, writeDxf } from '@dxf/index';
+import { inspectDxfExport, parseDxf, parseDxfBytesWithStats, writeDxf, writeDxfBlob } from '@dxf/index';
+import { fillLinkedImages } from '@core/imageExchange';
 import { exportDocumentToGcode, extractNestableParts } from '@cam/index';
 import { loadAppLanguage, SUPPORTED_APP_LANGUAGES } from '@core/i18n';
 import { AgentSessionManager, executeAgentTool } from '@agent/index';
@@ -175,6 +176,76 @@ describe('billede-i-dxf-01: a picture never becomes a frame among the user\'s ow
     expect(dxf).not.toMatch(/Kunde|Billeder/);
     expect(dxf).toMatch(/\n\s*1\r?\nscan\.png\r?\n/);
     expect(inspectDxfExport(doc, 'en').arrayNotice).not.toMatch(/Kunde|\\/);
+  });
+
+  it('billede-til-kollega D1: encodes non-ASCII image and XREF paths as 7-bit \\U+XXXX in AC1015/ANSI_1252 DXF and eTransmit ZIP (Danish æøå and Chinese)', async () => {
+    const doc = createBlankDocument('Køkken plan øst', 'mm');
+    const base = makeBaseProps(doc);
+    // Distinct 1x1 PNG so eTransmit packages both image files separately instead of deduplicating identical bytes.
+    const PNG_1X1 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const imgDk = picture(doc, { id: 'img-dk', name: 'Køkken foto å.png', position: pt(0, 0) });
+    const imgZh = picture(doc, { id: 'img-zh', name: '平面图.png', position: pt(200, 0), dataUrl: PNG_1X1 });
+    const docWithAll: CadDocument = {
+      ...doc,
+      blocks: {
+        ...doc.blocks,
+        SkabDetalje: {
+          name: 'SkabDetalje',
+          basePoint: pt(0, 0),
+          entities: [],
+          xref: { path: 'Skab detalje ø.dxf' },
+        },
+        ZhRef: {
+          name: 'ZhRef',
+          basePoint: pt(0, 0),
+          entities: [],
+          xref: { path: '详图.dxf' },
+        },
+      },
+      entities: [
+        { ...base, id: 'c1', type: 'circle', center: pt(50, 30), radius: 10 } as CadEntity,
+        imgDk,
+        imgZh,
+      ],
+    };
+
+    // 1. Plain DXF (writeDxf + writeDxfBlob) must be strictly 7-bit ASCII (no raw UTF-8 bytes under ANSI_1252)
+    const plainDxf = writeDxf(docWithAll, { xrefsAsBlocks: true });
+    expect(/[^\x09\x0a\x0d\x20-\x7e]/.test(plainDxf)).toBe(false);
+    expect(plainDxf).toContain('K\\U+00F8kken foto \\U+00E5.png');
+    expect(plainDxf).toContain('\\U+5E73\\U+9762\\U+56FE.png');
+    expect(plainDxf).toContain('Skab detalje \\U+00F8.dxf');
+    expect(plainDxf).toContain('\\U+8BE6\\U+56FE.dxf');
+
+    const blobText = await writeDxfBlob(docWithAll, { xrefsAsBlocks: true }).text();
+    expect(/[^\x09\x0a\x0d\x20-\x7e]/.test(blobText)).toBe(false);
+
+    // Real byte-level round-trip through decodeDxfBytes (AC1015 + ANSI_1252 -> Windows-1252): zero mojibake!
+    const reopenedPlain = parseDxfBytesWithStats(new TextEncoder().encode(plainDxf), 'Køkken plan øst.dxf').doc;
+    const plainImgs = everything(reopenedPlain).filter((e): e is ImageEntity => e.type === 'image');
+    expect(plainImgs.map((e) => e.file).sort()).toEqual(['Køkken foto å.png', '平面图.png']);
+    expect(reopenedPlain.blocks.SkabDetalje?.xref?.path).toBe('Skab detalje ø.dxf');
+    expect(reopenedPlain.blocks.ZhRef?.xref?.path).toBe('详图.dxf');
+    expect(fillLinkedImages(reopenedPlain, 'Køkken foto å.png', pngDataUrl()).filled).toBe(1);
+    expect(fillLinkedImages(reopenedPlain, '平面图.png', pngDataUrl()).filled).toBe(1);
+
+    // 2. eTransmit ZIP: DXF inside ZIP must also be 7-bit ASCII and match the ZIP's images/ entries after ANSI_1252 byte decode
+    const pkg = createETransmitPackageWithListing(docWithAll);
+    expect(pkg.files.map((f) => f.name)).toContain('images/Køkken foto å.png');
+    expect(pkg.files.map((f) => f.name)).toContain('images/平面图.png');
+    // Extract the DXF bytes straight from the stored PKZIP archive
+    const zipStr = new TextDecoder('latin1').decode(pkg.zip);
+    const dxfMatch = /0\r?\nSECTION[\s\S]*?\n0\r?\nEOF\r?\n?/.exec(zipStr);
+    expect(dxfMatch).not.toBeNull();
+    const zipDxf = dxfMatch![0];
+    expect(/[^\x09\x0a\x0d\x20-\x7e]/.test(zipDxf)).toBe(false);
+    expect(zipDxf).toContain('images/K\\U+00F8kken foto \\U+00E5.png');
+    expect(zipDxf).toContain('images/\\U+5E73\\U+9762\\U+56FE.png');
+    const reopenedZip = parseDxfBytesWithStats(new TextEncoder().encode(zipDxf), 'Køkken plan øst.dxf').doc;
+    const zipImgs = everything(reopenedZip).filter((e): e is ImageEntity => e.type === 'image');
+    expect(zipImgs.map((e) => e.file).sort()).toEqual(['images/Køkken foto å.png', 'images/平面图.png']);
+    expect(fillLinkedImages(reopenedZip, 'Køkken foto å.png', pngDataUrl()).filled).toBe(1);
+    expect(fillLinkedImages(reopenedZip, '平面图.png', pngDataUrl()).filled).toBe(1);
   });
 
   it('a DXF save says first that the picture file must go with the DXF, and how', () => {

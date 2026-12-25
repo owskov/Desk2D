@@ -6,6 +6,8 @@ import { useUiI18n } from './UiLanguageContext';
 export interface CommaChoiceRequest {
   /** The typed text, e.g. "12,5". */
   raw: string;
+  /** True when the step also accepts a real point (e.g. CIRCLE radius), false when only one number is valid. */
+  acceptsPoint?: boolean;
 }
 
 interface CommaChoiceDialogProps {
@@ -83,21 +85,25 @@ export const CommaChoiceDialog: React.FC<CommaChoiceDialogProps> = ({ request, o
             <button
               ref={firstRef}
               type="button"
-              className="comma-choice-option"
-              data-testid="comma-choice-separator"
-              onClick={() => onChoose('separator')}
-            >
-              <strong>{tr('Separates x and y (as in most CAD programs)')}</strong>
-              <span>{f('{raw} becomes the point x={x}, y={y}. Type {dot} for the number.')}</span>
-            </button>
-            <button
-              type="button"
-              className="comma-choice-option"
+              className="comma-choice-option comma-choice-option-default"
               data-testid="comma-choice-decimal"
               onClick={() => onChoose('decimal')}
             >
               <strong>{tr('Decimal mark (12,5)')}</strong>
               <span>{f('{raw} becomes the number {dot}. Type a point as {example}, with a semicolon between x and y.')}</span>
+            </button>
+            <button
+              type="button"
+              className="comma-choice-option"
+              data-testid="comma-choice-separator"
+              onClick={() => onChoose('separator')}
+            >
+              <strong>{tr('Separates x and y (as in most CAD programs)')}</strong>
+              <span>
+                {request.acceptsPoint
+                  ? f('{raw} becomes the point x={x}, y={y}. Type {dot} for the number.')
+                  : f('A comma is used for coordinates (x,y). Here one number is needed — type {dot}.')}
+              </span>
             </button>
           </div>
           <p className="prop-hint comma-choice-note">

@@ -168,22 +168,26 @@ export default {
           await closedLook('Esc in the panel');
           assert((await state()).selectionIds.length === 1, `Esc in ${label} must keep the selection`);
           await shot(`en-${id}-closed-by-esc`);
-          // Esc after typing in one of its fields: the first Esc leaves the field, the next closes the panel
-          if (id === 'layers') {
-            await dockToggle(id).click();
-            await panel.waitFor({ state: 'visible', timeout: 4000 });
-            const field = panel.locator('input[type="text"], input:not([type])').first();
-            if (await field.count()) {
-              await field.click();
-              await page.keyboard.press('Escape');
-              await waitRaf(page);
-              assert((await panel.count()) === 1, `The first Esc in a ${label} field only leaves the field`);
-              await page.keyboard.press('Escape');
-              await closedLook('a second Esc after a field');
-            } else {
-              await closeBtn(panel).click();
-            }
+          // Esc in a field of Layers or Properties: 1st Esc leaves the field (selection kept, panel stays open);
+          // 2nd Esc clears the selection (panel stays open), matching DraftTextField and DraftNumberInput everywhere.
+          await dockToggle(id).click();
+          await panel.waitFor({ state: 'visible', timeout: 4000 });
+          const field = panel.locator('input[type="text"], input:not([type])').first();
+          if (await field.count()) {
+            await field.click();
+            await page.keyboard.press('Escape');
+            await waitRaf(page);
+            assert((await panel.count()) === 1, `The first Esc in a ${label} field must keep ${label} open`);
+            assert((await state()).selectionIds.length === 1, `The first Esc in a ${label} field must keep the selection`);
+            await page.keyboard.press('Escape');
+            await waitRaf(page);
+            assert((await panel.count()) === 1, `The second Esc after a ${label} field must keep ${label} open`);
+            assert((await state()).selectionIds.length === 0, `The second Esc after a ${label} field must clear the selection`);
+            await ctx.submitCli(page, 'SELECTALL');
+            await waitRaf(page);
           }
+          await closeBtn(panel).click();
+          await closedLook('✕ after field Esc check');
           // Ribbon button
           await dockToggle(id).click();
           await panel.waitFor({ state: 'visible', timeout: 4000 });
@@ -242,6 +246,121 @@ export default {
           return `${label}: ✕, Esc in the panel and the Ribbon button give the same closed state, also while LINE runs; Esc in the drawing or after a mouse click on a panel button leaves it open`;
         });
       }
+
+      await ctx.recordStep('Properties & Layers', 'Block attribute Enter + Esc and uncommitted Esc + Esc (K4)', 'Enter commits & leaves field so Esc clears selection; uncommitted Esc reverts & leaves field, next Esc clears selection; BOM sees whole drawing', async () => {
+        await ctx.startBlankViaRibbon(page);
+        // Open a synthetic DXF with two attributed DOOR_TAG blocks (D-01 and D-02) to exercise the exact K4 flow.
+        const dxfRows = [
+          [0, 'SECTION'], [2, 'HEADER'], [9, '$ACADVER'], [1, 'AC1009'], [9, '$INSUNITS'], [70, 4], [0, 'ENDSEC'],
+          [0, 'SECTION'], [2, 'BLOCKS'],
+          [0, 'BLOCK'], [8, '0'], [2, 'DOOR_TAG'], [70, 2], [10, 0], [20, 0], [30, 0], [3, 'DOOR_TAG'], [1, ''],
+          [0, 'LINE'], [8, '0'], [10, 0], [20, 0], [30, 0], [11, 40], [21, 0], [31, 0],
+          [0, 'LINE'], [8, '0'], [10, 40], [20, 0], [30, 0], [11, 40], [21, 20], [31, 0],
+          [0, 'LINE'], [8, '0'], [10, 40], [20, 20], [30, 0], [11, 0], [21, 20], [31, 0],
+          [0, 'LINE'], [8, '0'], [10, 0], [20, 20], [30, 0], [11, 0], [21, 0], [31, 0],
+          [0, 'ATTDEF'], [8, '0'], [10, 5], [20, 12], [30, 0], [40, 4], [1, 'D-01'], [3, 'Door mark'], [2, 'MARK'], [70, 0],
+          [0, 'ATTDEF'], [8, '0'], [10, 5], [20, 4], [30, 0], [40, 4], [1, 'EI30'], [3, 'Fire rating'], [2, 'FIRE'], [70, 0],
+          [0, 'ENDBLK'], [8, '0'],
+          [0, 'ENDSEC'],
+          [0, 'SECTION'], [2, 'ENTITIES'],
+          [0, 'INSERT'], [8, '0'], [66, 1], [2, 'DOOR_TAG'], [10, 0], [20, 0], [30, 0],
+          [0, 'ATTRIB'], [8, '0'], [10, 5], [20, 12], [30, 0], [40, 4], [1, 'D-01'], [2, 'MARK'], [70, 0],
+          [0, 'ATTRIB'], [8, '0'], [10, 5], [20, 4], [30, 0], [40, 4], [1, 'EI30'], [2, 'FIRE'], [70, 0],
+          [0, 'SEQEND'], [8, '0'],
+          [0, 'INSERT'], [8, '0'], [66, 1], [2, 'DOOR_TAG'], [10, 100], [20, 0], [30, 0],
+          [0, 'ATTRIB'], [8, '0'], [10, 105], [20, 12], [30, 0], [40, 4], [1, 'D-02'], [2, 'MARK'], [70, 0],
+          [0, 'ATTRIB'], [8, '0'], [10, 105], [20, 4], [30, 0], [40, 4], [1, 'EI30'], [2, 'FIRE'], [70, 0],
+          [0, 'SEQEND'], [8, '0'],
+          [0, 'ENDSEC'], [0, 'EOF'],
+        ];
+        const dxfText = dxfRows.map(([c, v]) => `${String(c).padStart(3)}\n${v}`).join('\n') + '\n';
+        await page.locator('[data-testid="file-open-input"]').setInputFiles({
+          name: 'doors-esc-test.dxf',
+          mimeType: 'application/dxf',
+          buffer: Buffer.from(dxfText, 'utf8'),
+        });
+        await page.waitForFunction(
+          () => document.querySelector('.doc-tab.active')?.textContent?.includes('doors-esc-test.dxf'),
+          null,
+          { timeout: 10000 },
+        );
+        await waitRaf(page);
+        await clickRibbonTab(page, 'View');
+        if (!(await props.count())) await dockToggle('props').click();
+        await props.waitFor({ state: 'visible', timeout: 4000 });
+        if (!(await layers.count())) await dockToggle('layers').click();
+        await layers.waitFor({ state: 'visible', timeout: 4000 });
+
+        // Select door2 via its world position (zoom extents first so both blocks are cleanly clickable).
+        await ctx.submitCli(page, 'ZE');
+        await waitRaf(page);
+        const selectDoor2 = async () => {
+          const pt = await ctx.worldToPagePoint(page, 120, 0);
+          await page.mouse.click(pt.x, pt.y);
+          await waitRaf(page);
+          assert((await state()).selectionIds.length === 1, 'Clicking door2 must select 1 block');
+        };
+        await selectDoor2();
+
+        // 1. Edit FIRE attribute -> Enter -> Esc: value saved, selection MUST be 0, Properties stays open.
+        const fireInput = props.locator('[data-testid="attr-value-FIRE"]');
+        await fireInput.waitFor({ state: 'visible', timeout: 4000 });
+        await fireInput.click();
+        await fireInput.fill('EI60');
+        await page.keyboard.press('Enter');
+        await waitRaf(page);
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        assert((await props.count()) === 1, 'Esc after Enter in block attribute must keep Properties open');
+        const selAfterEnterEsc = (await state()).selectionIds.length;
+        assert(selAfterEnterEsc === 0, `Esc after Enter in block attribute must clear selection (got ${selAfterEnterEsc})`);
+        const docAfterEdit = await ctx.getActiveDoc(page);
+        const door2After = docAfterEdit.entities.find((e) => e.type === 'insert' && e.attributes?.MARK === 'D-02');
+        assert(door2After?.attributes?.FIRE === 'EI60', `FIRE must be saved as EI60, got ${door2After?.attributes?.FIRE}`);
+
+        // Clicking door1 now must select ONLY door1 (not 2 objects!), and BOM must default to whole drawing (2 rows).
+        const pt1 = await ctx.worldToPagePoint(page, 20, 0);
+        await page.mouse.click(pt1.x, pt1.y);
+        await waitRaf(page);
+        assert((await state()).selectionIds.length === 1, `Clicking next block must select 1 object, got ${(await state()).selectionIds.length}`);
+
+        // 2. Uncommitted edit in FIRE -> 1st Esc reverts & leaves field (selection kept); 2nd Esc clears selection.
+        await fireInput.waitFor({ state: 'visible', timeout: 4000 });
+        await fireInput.click();
+        await fireInput.fill('EI90');
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        assert((await props.count()) === 1, '1st Esc on uncommitted attribute must keep Properties open');
+        assert((await state()).selectionIds.length === 1, '1st Esc on uncommitted attribute must keep selection');
+        assert((await fireInput.inputValue()) === 'EI30', `1st Esc must revert uncommitted value to EI30, got "${await fireInput.inputValue()}"`);
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        assert((await props.count()) === 1, '2nd Esc after uncommitted attribute must keep Properties open');
+        assert((await state()).selectionIds.length === 0, `2nd Esc after uncommitted attribute must clear selection (got ${(await state()).selectionIds.length})`);
+
+        // 3. BOM opens on whole drawing (2 blocks), not "Selected objects (1)".
+        await ctx.submitCli(page, 'DATAEXTRACTION');
+        const bomModal = page.locator('.modal-card');
+        await bomModal.waitFor({ state: 'visible', timeout: 5000 });
+        const bomText = await bomModal.innerText();
+        assert(/D-01/.test(bomText) && /D-02/.test(bomText), `BOM must list both doors after Esc cleared selection, got: ${bomText.slice(0, 300)}`);
+        await page.keyboard.press('Escape');
+        await bomModal.waitFor({ state: 'detached', timeout: 3000 }).catch(() => {});
+
+        // 4. Same Enter + Esc consistency in Layers (add layer with Enter, then Esc clears selection, Layers stays open).
+        await selectDoor2();
+        const addLayerInput = layers.locator('[data-testid="layer-add-input"]');
+        await addLayerInput.click();
+        await addLayerInput.fill('DOORS_ESC');
+        await page.keyboard.press('Enter');
+        await waitRaf(page);
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        assert((await layers.count()) === 1, 'Esc after Enter in Layers must keep Layers open');
+        assert((await state()).selectionIds.length === 0, `Esc after Enter in Layers must clear selection (got ${(await state()).selectionIds.length})`);
+
+        return 'Block attribute Enter+Esc clears selection; uncommitted Esc reverts then 2nd Esc clears; BOM counts both doors; Layers Enter+Esc matches';
+      });
 
       await ctx.recordStep('Side panels', 'Properties ✕ at 1280 → 1600 → 1920 → 1280', 'A closed Properties panel stays closed', async () => {
         await clickRibbonTab(page, 'View');

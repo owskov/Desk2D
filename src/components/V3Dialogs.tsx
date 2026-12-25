@@ -19,6 +19,9 @@ import {
   trBi,
   applyTextStyleToDoc,
   bindXrefGroup,
+  buildEditedDimStyle,
+  buildEditedTextStyle,
+  findDimStyleByName,
   BlockDefinition,
   detachXrefGroup,
   setXrefGroupLoaded,
@@ -35,12 +38,18 @@ import {
   PlotStyleEntry,
   restoreLayerState,
   saveLayerState,
+  applySpellWordReplacement,
+  getLoadedEnglishSpellDictionary,
+  loadEnglishSpellDictionary,
   spellCheckDocument,
+  spellCheckDocumentReport,
+  type EnglishSpellDictionary,
   TableEntity,
   TextStyle,
   upsertDimStyle,
   setCurrentDimStyle,
 } from '@core/index';
+import { lockedRefusalLine, lockedSkippedLine, splitLocked } from '@core/lockedLayers';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { evaluateFieldText, HostHistoryState, refreshDocumentFields, UndoControlMode } from '@scripting/index';
 import { ConstraintBuilderPanel, ParametersPanel } from './ParametricPanels';
@@ -202,6 +211,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
   const initTab: StylesTab =
     initialTab === 'dim' ? 'dim' : initialTab === 'states' ? 'layerState' : initialTab === 'ctb' ? 'ctb' : initialTab === 'section' ? 'section' : 'text';
   const [tab, setTab] = useState<StylesTab>(initTab);
+  const [tsBase, setTsBase] = useState<TextStyle | null>(null);
   const [tsName, setTsName] = useState('CustomStyle');
   const [tsFont, setTsFont] = useState<'sans' | 'mono' | 'serif'>('mono');
   const [tsStroke, setTsStroke] = useState<NonNullable<TextStyle['strokeFont']>>('none');
@@ -222,7 +232,8 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
   const [tsObl, setTsObl] = useState(0);
 
   // DimStyle creator / editor state
-  const [dsName, setDsName] = useState('CustomDim');
+  const [dsBase, setDsBase] = useState<DimStyle>(doc.dimStyle);
+  const [dsName, setDsName] = useState(doc.dimStyle.name || 'CustomDim');
   const [dsTextH, setDsTextH] = useState(doc.dimStyle.textHeight);
   const [dsArrow, setDsArrow] = useState(doc.dimStyle.arrowSize);
   const [dsPrec, setDsPrec] = useState(doc.dimStyle.precision);
@@ -231,6 +242,28 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
   const [dsTolUp, setDsTolUp] = useState(doc.dimStyle.toleranceUpper ?? 0.05);
   const [dsTolLo, setDsTolLo] = useState(doc.dimStyle.toleranceLower ?? 0.05);
   const [dsAlt, setDsAlt] = useState(!!doc.dimStyle.altUnits);
+
+  const loadTextStyleIntoForm = (ts: TextStyle) => {
+    setTsBase(ts);
+    setTsName(ts.name);
+    setTsFont(ts.fontFamily);
+    setTsStroke(ts.strokeFont ?? 'none');
+    setTsWf(ts.widthFactor);
+    setTsObl(ts.obliqueDeg);
+  };
+
+  const loadDimStyleIntoForm = (ds: DimStyle) => {
+    setDsBase(ds);
+    setDsName(ds.name);
+    setDsTextH(ds.textHeight);
+    setDsArrow(ds.arrowSize);
+    setDsPrec(ds.precision);
+    setDsTick(ds.tickStyle);
+    setDsTolMode(ds.toleranceMode ?? 'none');
+    setDsTolUp(ds.toleranceUpper ?? 0.05);
+    setDsTolLo(ds.toleranceLower ?? 0.05);
+    setDsAlt(Boolean(ds.altUnits));
+  };
 
   const [lsName, setLsName] = useState(`State_${(doc.layerStates?.length ?? 0) + 1}`);
   const [ctbSrc, setCtbSrc] = useState('#ef4444');
@@ -315,8 +348,10 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
               type="button"
               className="btn-primary span-2"
               onClick={() => {
-                const st: TextStyle = { name: tsName.trim() || 'Style1', fontFamily: tsFont, height: 0, widthFactor: tsWf, obliqueDeg: tsObl, bold: false, italic: false, ...(tsStroke !== 'none' ? { strokeFont: tsStroke } : {}) };
-                onCommitDoc((d) => applyTextStyleToDoc(d, st, true), true);
+                const tsDraft = { fontFamily: tsFont, widthFactor: tsWf, obliqueDeg: tsObl, strokeFont: tsStroke };
+                const st = buildEditedTextStyle(doc, tsBase, tsName, tsDraft);
+                loadTextStyleIntoForm(st);
+                onCommitDoc((d) => applyTextStyleToDoc(d, buildEditedTextStyle(d, tsBase, tsName, tsDraft), true), true);
                 onLog([historyLine('STYLE: Saved & activated Text Style "{style}".', { style: st.name })]);
               }}
             >
@@ -325,7 +360,15 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
             <div className="span-2">
               {textStyles.map((s) => (
                 <div key={s.name} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span><strong>{s.name}</strong> ({s.fontFamily}, W={s.widthFactor}{__tr(", Obl=")}{s.obliqueDeg}°{s.strokeFont && s.strokeFont !== 'none' ? `, stroke ${s.strokeFont}` : ''})</span>
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    style={{ textAlign: 'left', flex: 1, background: 'transparent', border: 'none', padding: 0, color: 'inherit', cursor: 'pointer', fontSize: 12 }}
+                    title={__tr("Load this style's parameters into the form above")}
+                    onClick={() => loadTextStyleIntoForm(s)}
+                  >
+                    <strong>{s.name}</strong> ({s.fontFamily}, W={s.widthFactor}{__tr(", Obl=")}{s.obliqueDeg}°{s.strokeFont && s.strokeFont !== 'none' ? `, stroke ${s.strokeFont}` : ''})
+                  </button>
                   <button
                     type="button"
                     className="mini-btn"
@@ -352,7 +395,10 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
                     type="button"
                     className={`mini-btn ${doc.currentTextStyle === s.name ? 'accent' : ''}`}
                     style={{ flex: '0 0 auto' }}
-                    onClick={() => onCommitDoc((d) => ({ ...d, currentTextStyle: s.name }), false)}
+                    onClick={() => {
+                      loadTextStyleIntoForm(s);
+                      onCommitDoc((d) => ({ ...d, currentTextStyle: s.name }), false);
+                    }}
                   >
                     {doc.currentTextStyle === s.name ? 'Active' : 'Use'}
                   </button>
@@ -386,8 +432,8 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
                 <option value="dot">{__tr("Dot")}</option>
               </select>
             </label>
-            <label>{__tr("Text Height")}<NumberInput min={0.001} step="any" value={dsTextH} onChange={(e) => { const v = Number(e.target.value); setDsTextH(Number.isFinite(v) && v > 0 ? Math.max(0.001, Math.min(1e9, v)) : doc.dimStyle.textHeight); }} /></label>
-            <label>{__tr("Arrow Size")}<NumberInput min={0} step="any" value={dsArrow} onChange={(e) => { const v = Number(e.target.value); setDsArrow(Number.isFinite(v) && v >= 0 ? Math.min(1e9, v) : doc.dimStyle.arrowSize); }} /></label>
+            <label>{__tr("Text Height")}<NumberInput min={0.001} step="any" value={dsTextH} onChange={(e) => { const v = Number(e.target.value); setDsTextH(Number.isFinite(v) && v > 0 ? Math.max(0.001, Math.min(1e9, v)) : dsBase.textHeight); }} /></label>
+            <label>{__tr("Arrow Size")}<NumberInput min={0} step="any" value={dsArrow} onChange={(e) => { const v = Number(e.target.value); setDsArrow(Number.isFinite(v) && v >= 0 ? Math.min(1e9, v) : dsBase.arrowSize); }} /></label>
             <label>{__tr("Precision")}<NumberInput min={0} max={8} value={dsPrec} onChange={(e) => { const v = Number(e.target.value); setDsPrec(Number.isFinite(v) ? Math.max(0, Math.min(8, Math.round(v))) : 0); }} /></label>
             <label>{__tr("Tolerance Mode")}
               <select value={dsTolMode} onChange={(e) => setDsTolMode(e.target.value as NonNullable<DimStyle['toleranceMode']>)}>
@@ -414,21 +460,19 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
               type="button"
               className="btn-primary span-2"
               onClick={() => {
-                const nextStyle: DimStyle = {
-                  ...doc.dimStyle,
-                  name: dsName.trim() || 'CustomDim',
-                  textHeight: Number.isFinite(dsTextH) ? Math.max(0.001, Math.min(1e9, dsTextH)) : doc.dimStyle.textHeight,
-                  arrowSize: Number.isFinite(dsArrow) ? Math.max(0, Math.min(1e9, dsArrow)) : doc.dimStyle.arrowSize,
-                  precision: Number.isFinite(dsPrec) ? Math.max(0, Math.min(8, Math.round(dsPrec))) : 2,
+                const dsDraft = {
+                  textHeight: dsTextH,
+                  arrowSize: dsArrow,
+                  precision: dsPrec,
                   tickStyle: dsTick,
                   toleranceMode: dsTolMode,
                   toleranceUpper: dsTolUp,
                   toleranceLower: dsTolLo,
                   altUnits: dsAlt,
-                  altScale: 1 / 25.4,
-                  altSuffix: 'in',
                 };
-                onCommitDoc((d) => setCurrentDimStyle(d, nextStyle), true);
+                const nextStyle = buildEditedDimStyle(doc, dsBase, dsName, dsDraft);
+                loadDimStyleIntoForm(nextStyle);
+                onCommitDoc((d) => setCurrentDimStyle(d, buildEditedDimStyle(d, dsBase, dsName, dsDraft)), true);
                 onLog([historyLine('DIMSTYLE: Saved & activated "{style}".', { style: nextStyle.name })]);
               }}
             >
@@ -437,7 +481,15 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
             <div className="span-2">
               {dimStyles.map((ds: DimStyle) => (
                 <div key={ds.name} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                  <span><strong>{ds.name}</strong> · H={ds.textHeight} · {ds.tickStyle} {__tr("· Prec=")}{ds.precision}{ds.toleranceMode && ds.toleranceMode !== 'none' ? ` · ${ds.toleranceMode}` : ''}</span>
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    style={{ textAlign: 'left', flex: 1, background: 'transparent', border: 'none', padding: 0, color: 'inherit', cursor: 'pointer', fontSize: 12 }}
+                    title={__tr("Load this style's parameters into the form above")}
+                    onClick={() => loadDimStyleIntoForm(ds)}
+                  >
+                    <strong>{ds.name}</strong> · H={ds.textHeight} · {ds.tickStyle} {__tr("· Prec=")}{ds.precision}{ds.toleranceMode && ds.toleranceMode !== 'none' ? ` · ${ds.toleranceMode}` : ''}
+                  </button>
                   <button
                     type="button"
                     className="mini-btn"
@@ -461,7 +513,8 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
                     className={`mini-btn ${doc.dimStyle.name === ds.name ? 'accent' : ''}`}
                     style={{ flex: '0 0 auto' }}
                     onClick={() => {
-                      onCommitDoc((d) => setCurrentDimStyle(d, ds), true);
+                      loadDimStyleIntoForm(ds);
+                      onCommitDoc((d) => setCurrentDimStyle(d, findDimStyleByName(d, ds.name) ?? ds), true);
                       onLog([historyLine('DIMSTYLE: Active dimension style set to "{style}".', { style: ds.name })]);
                     }}
                   >
@@ -898,59 +951,77 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
 const SpellModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog }) => {
   const { tr } = useUiI18n();
   const [ignored, setIgnored] = useState<string[]>([]);
+  const [englishDict, setEnglishDict] = useState<EnglishSpellDictionary | null>(() => getLoadedEnglishSpellDictionary());
+  const [loadingDict, setLoadingDict] = useState<boolean>(() => !getLoadedEnglishSpellDictionary());
+
+  useEffect(() => {
+    const existing = getLoadedEnglishSpellDictionary();
+    if (existing) {
+      setEnglishDict(existing);
+      setLoadingDict(false);
+      return;
+    }
+    let cancelled = false;
+    void loadEnglishSpellDictionary().then((dict) => {
+      if (cancelled) return;
+      if (dict) setEnglishDict(dict);
+      setLoadingDict(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const report = useMemo(() => {
+    if (loadingDict) {
+      return {
+        issues: [] as ReturnType<typeof spellCheckDocument>,
+        skippedNonEnglishCount: 0,
+        skippedLanguages: [] as string[],
+        checkedTextCount: 0,
+        lockedIssueCount: 0,
+      };
+    }
+    return spellCheckDocumentReport(doc, ignored, englishDict);
+  }, [doc, ignored, englishDict, loadingDict]);
+
   const issues = useMemo(() => {
     const groups = new Map<string, ReturnType<typeof spellCheckDocument>>();
-    for (const issue of spellCheckDocument(doc, ignored)) {
+    for (const issue of report.issues) {
       const key = issue.word.toLowerCase().replace(/’/g, "'");
       const group = groups.get(key);
       if (group) group.push(issue);
       else groups.set(key, [issue]);
     }
     return [...groups.values()];
-  }, [doc, ignored]);
+  }, [report.issues]);
+
   const replaceWord = (group: ReturnType<typeof spellCheckDocument>, fixed: string) => {
-    const ids = new Set(group.map((issue) => issue.entityId));
-    const keys = new Set(group.map((issue) => issue.word.toLowerCase()));
-    const replace = (value: string) => value.replace(
-      /%<[\s\S]*?>%|\\[ACcFfHhQqTtWw][^;]*;|%%[cdop]|\\[LlOoKk~{}]|\\P|(?<![\p{L}\p{N}_])[\p{L}]+(?:['’][\p{L}]+)*(?![\p{L}\p{N}_])/gu,
-      (word) => {
-        if (!keys.has(word.toLowerCase())) return word;
-        if (word === word.toUpperCase()) return fixed.toUpperCase();
-        if (word === word.toLowerCase()) return fixed.toLowerCase();
-        if (word[0] === word[0].toUpperCase() && word.slice(1) === word.slice(1).toLowerCase()) {
-          return fixed[0].toUpperCase() + fixed.slice(1).toLowerCase();
-        }
-        return fixed;
-      },
-    );
+    const spellCmd = 'SPELL';
+    const targetIds = new Set(group.map((issue) => issue.entityId));
+    const lockSplit = splitLocked(doc, targetIds);
+    if (lockSplit.editable.length === 0) {
+      const refusal = lockedRefusalLine(spellCmd, lockSplit);
+      onLog([refusal]);
+      return;
+    }
+    let changedCount = lockSplit.editable.length;
+    let skippedCount = lockSplit.locked.length;
     onCommitDoc(
-      (d) => ({
-        ...d,
-        entities: d.entities.map((e) => {
-          if (!ids.has(e.id)) return e;
-          if (e.type === 'text' || e.type === 'mtext' || e.type === 'leader' || e.type === 'arctext') {
-            return { ...e, text: replace(e.text) };
-          }
-          if (e.type === 'dimension') {
-            return {
-              ...e,
-              ...(e.textOverride ? { textOverride: replace(e.textOverride) } : {}),
-              ...(e.inspection?.label ? { inspection: { ...e.inspection, label: replace(e.inspection.label) } } : {}),
-            };
-          }
-          if (e.type === 'insert' && e.attributes) {
-            const nextAttrs: Record<string, string> = {};
-            for (const [k, v] of Object.entries(e.attributes)) {
-              nextAttrs[k] = replace(v);
-            }
-            return { ...e, attributes: nextAttrs };
-          }
-          return e;
-        }),
-      }),
+      (d) => {
+        const res = applySpellWordReplacement(d, group, fixed);
+        changedCount = res.changedIds.length;
+        skippedCount = res.skippedLockedIds.length;
+        return res.doc;
+      },
       true,
     );
-    onLog([historyLineCount(ids.size, 'SPELL: Replaced "{word}" with "{fixed}" in 1 object.', 'SPELL: Replaced "{word}" with "{fixed}" in {count} objects.', { word: group[0].word, fixed })]);
+    const logs = [historyLineCount(changedCount, 'SPELL: Replaced "{word}" with "{fixed}" in 1 object.', 'SPELL: Replaced "{word}" with "{fixed}" in {count} objects.', { word: group[0].word, fixed })];
+    if (skippedCount > 0) {
+      const skipped = lockedSkippedLine(spellCmd, skippedCount);
+      logs.push(skipped);
+    }
+    onLog(logs);
   };
 
   return (
@@ -1002,7 +1073,7 @@ const SpellModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
                         placeholder={iss.suggestions.length === 0 ? 'No suggestion — type the fix' : 'or type the fix'}
                         style={{ width: 150, padding: '2px 5px', fontSize: 11 }}
                       />
-                      <button type="submit" className="mini-btn" style={{ flex: '0 0 auto' }}>{group.length === 1 ? 'Replace' : 'Replace all'}</button>
+                      <button type="submit" className="mini-btn" style={{ flex: '0 0 auto' }}>{tr('Fix')}</button>
                     </form>
                   </div>
                 </div>

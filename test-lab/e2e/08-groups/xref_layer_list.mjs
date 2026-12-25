@@ -253,6 +253,44 @@ export default {
         return `${path.basename(file)} reopened: x|A frozen in both insertions, host A drawn`;
       });
 
+      // xref-lag-i-laglisten-02: in a large drawing (> 128 objects) Zoom Extents uses a fast index; a layer frozen in
+      // the Layers panel inside an Xref must leave it, and showing the layer again must bring it back.
+      await recordStep('Zoom Extents follows an Xref layer frozen and thawed in the Layers panel (large drawing)', 'Open > Attach Xref > ZE; Layers > far|A ❄ > ZE; ❄ > ZE', 'Extents', async () => {
+        const bigHost = path.join(tmp, 'bighost.dxf');
+        const farFile = path.join(tmp, 'far.dxf');
+        fs.writeFileSync(bigHost, dxf([], Array.from({ length: 150 }, (_, i) => ['0', 'LINE', '8', '0', '10', String((i % 50) * 2), '20', String(Math.floor(i / 50) * 2), '11', String((i % 50) * 2 + 1), '21', String(Math.floor(i / 50) * 2)])));
+        fs.writeFileSync(farFile, dxf([layer('A', 3), layer('Wall', 2)], [line('A', 9000), line('Wall', 5)]));
+        await openFile(bigHost);
+        await page.keyboard.press('Escape');
+        await clickRibbonTab(page, 'Insert');
+        const [chooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), clickRibbonTool(page, /^Attach Xref$/i)]);
+        await chooser.setFiles(farFile);
+        await waitCmd('XATTACH');
+        await page.keyboard.press('Enter');
+        await waitNoCmd();
+        const zoomAfterZe = async () => {
+          await page.keyboard.press('Escape');
+          await submitCli(page, 'ZE');
+          await waitRaf(page);
+          await waitRaf(page);
+          return (await state()).camera.zoom;
+        };
+        const z0 = await zoomAfterZe();
+        await openPanel();
+        const far = page.getByTestId('xref-layer-group-far');
+        await far.getByTestId('xref-layer-group-toggle').click();
+        const freeze = far.locator('[data-testid="xref-layer-row"][data-layer="far|A"] [data-testid="xref-layer-freeze"]');
+        await freeze.click();
+        await waitRaf(page);
+        const z1 = await zoomAfterZe();
+        assert(z1 > z0 * 20, `Zoom Extents must leave out the frozen far|A (zoom ${z0} → ${z1})`);
+        await freeze.click();
+        await waitRaf(page);
+        const z2 = await zoomAfterZe();
+        assert(Math.abs(z2 - z0) / z0 < 0.05, `Zoom Extents must count far|A again once it is thawed (zoom ${z0} → ${z2})`);
+        return `ZE zoom ${z0.toFixed(4)} → frozen ${z1.toFixed(3)} → thawed ${z2.toFixed(4)}`;
+      });
+
       await recordStep('5 Xrefs with 200 layers each: the filter stays fast', 'New > Attach Xref ×5 > Layers > filter "L19"', 'Many Xref layers', async () => {
         await page.getByTestId('ribbon-new').click();
         await waitRaf(page);

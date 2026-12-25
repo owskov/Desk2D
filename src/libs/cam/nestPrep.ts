@@ -591,6 +591,8 @@ export interface NestOpenOutline {
   linkedDuplicates: number;
   /** Largest distance between two open ends that belong together, after the duplicates are gone. */
   gap: { distance: number; at: Point2D } | null;
+  /** Crossing corner overhangs where two lines extend past their intersection instead of leaving a gap. */
+  crossing: { overshoot: number; at: Point2D; count: number } | null;
   /** Points where three or more objects meet (after the duplicates are gone). */
   branchPoints: number;
   fix: NestOpenOutlineFix;
@@ -657,6 +659,39 @@ function bboxOf(ents: readonly CadEntity[]): NestOpenOutline['bbox'] {
     }
   }
   return { minX, minY, maxX, maxY };
+}
+
+/** Strict interior intersection of two straight segments (excludes collinear/parallel and endpoint touches). */
+function properSegmentCrossing(a1: Point2D, a2: Point2D, b1: Point2D, b2: Point2D, tol: number): Point2D | null {
+  const adx = a2.x - a1.x;
+  const ady = a2.y - a1.y;
+  const bdx = b2.x - b1.x;
+  const bdy = b2.y - b1.y;
+  const lenA = Math.hypot(adx, ady);
+  const lenB = Math.hypot(bdx, bdy);
+  if (lenA <= tol || lenB <= tol) return null;
+  const denom = adx * bdy - ady * bdx;
+  if (Math.abs(denom) <= 1e-6 * lenA * lenB) return null;
+  const dx = b1.x - a1.x;
+  const dy = b1.y - a1.y;
+  const ta = (dx * bdy - dy * bdx) / denom;
+  const tb = (dx * ady - dy * adx) / denom;
+  if (!(ta > 0 && ta < 1 && tb > 0 && tb < 1)) return null;
+  const da = Math.min(ta, 1 - ta) * lenA;
+  const db = Math.min(tb, 1 - tb) * lenB;
+  if (da <= tol || db <= tol) return null;
+  return { x: a1.x + ta * adx, y: a1.y + ta * ady };
+}
+
+/** Terminal segment of an open line or straight polyline at its start (endIndex 0) or end (endIndex 1). */
+function terminalStraightSegment(e: CadEntity, endIndex: 0 | 1): [Point2D, Point2D] | null {
+  if (e.type === 'line') return endIndex === 0 ? [e.p1, e.p2] : [e.p2, e.p1];
+  if (e.type === 'polyline' && !e.closed && e.vertices.length >= 2) {
+    const vs = e.vertices;
+    if (endIndex === 0 && !(vs[0].bulge ?? 0)) return [vs[0], vs[1]];
+    if (endIndex === 1 && !(vs[vs.length - 2].bulge ?? 0)) return [vs[vs.length - 1], vs[vs.length - 2]];
+  }
+  return null;
 }
 
 /** Cluster end points within `tol` and count how many object ends meet at each point. */
@@ -736,9 +771,10 @@ export function diagnoseOpenOutlines(
         const la = ents[lineIdx[a]], lb = ents[lineIdx[b]];
         if (la.type === 'line' && lb.type === 'line') {
           if (collinearOverlap(la, lb, DUP_TOL) > 0) unite(lineIdx[a], lineIdx[b]);
-          // An end on the middle of another line (a T) connects them as well.
+          // An end on the middle of another line (a T) or two lines crossing connects them as well.
           else if ([lb.p1, lb.p2].some((p) => distPointToSegment(p, la.p1, la.p2) <= chainTol) ||
-            [la.p1, la.p2].some((p) => distPointToSegment(p, lb.p1, lb.p2) <= chainTol)) unite(lineIdx[a], lineIdx[b]);
+            [la.p1, la.p2].some((p) => distPointToSegment(p, lb.p1, lb.p2) <= chainTol) ||
+            properSegmentCrossing(la.p1, la.p2, lb.p1, lb.p2, chainTol) !== null) unite(lineIdx[a], lineIdx[b]);
         }
       }
     }
@@ -792,14 +828,64 @@ export function diagnoseOpenOutlines(
     }
     // What is left after Overkill (on the whole drawing, so linked copies stay) decides whether the outline closes.
     const after = group.filter((e) => !cleaned.removed.has(e.id)).map((e) => cleaned.kept.get(e.id) ?? e);
-    const nodes = endNodes(after.flatMap((e) => openEnds(e) ?? []), chainTol);
+    const taggedEnds: Array<{ p: Point2D; ent: CadEntity; endIndex: 0 | 1 }> = [];
+    for (const e of after) {
+      const pair = openEnds(e);
+      if (pair) {
+        taggedEnds.push({ p: pair[0], ent: e, endIndex: 0 });
+        taggedEnds.push({ p: pair[1], ent: e, endIndex: 1 });
+      }
+    }
+    const nodes = endNodes(taggedEnds.map((x) => x.p), chainTol);
     const open = nodes.filter((n) => n.degree % 2 === 1);
     const branchPoints = nodes.filter((n) => n.degree >= 3).length;
     if (open.length > 4) continue;
 
-    // Pair the open ends, nearest first; the widest pair is the gap that must be closed.
+    // Detect crossing corner overhangs before measuring gaps: two open ends whose lines cross past each other
+    // do not have a missing piece — they need trimming, not bridging or drawing a gap segment.
+    const openTagged = open.map((n) => ({
+      p: n.p,
+      sources: taggedEnds.filter((te) => dist(te.p, n.p) <= chainTol),
+    }));
+    const usedInCrossing = new Set<number>();
+    let crossing: NestOpenOutline['crossing'] = null;
+    for (let i = 0; i < openTagged.length; i++) {
+      if (usedInCrossing.has(i)) continue;
+      for (let j = i + 1; j < openTagged.length; j++) {
+        if (usedInCrossing.has(j)) continue;
+        let hit: { at: Point2D; overshoot: number } | null = null;
+        for (const sa of openTagged[i].sources) {
+          const segA = terminalStraightSegment(sa.ent, sa.endIndex);
+          if (!segA) continue;
+          for (const sb of openTagged[j].sources) {
+            if (sa.ent.id === sb.ent.id) continue;
+            const segB = terminalStraightSegment(sb.ent, sb.endIndex);
+            if (!segB) continue;
+            const xPt = properSegmentCrossing(segA[0], segA[1], segB[0], segB[1], chainTol);
+            if (!xPt) continue;
+            const ov = Math.max(dist(xPt, segA[0]), dist(xPt, segB[0]));
+            if (!hit || ov < hit.overshoot) hit = { at: xPt, overshoot: ov };
+          }
+        }
+        if (hit) {
+          usedInCrossing.add(i);
+          usedInCrossing.add(j);
+          if (!crossing) crossing = { overshoot: hit.overshoot, at: hit.at, count: 1 };
+          else {
+            crossing.count += 1;
+            if (hit.overshoot > crossing.overshoot) {
+              crossing.overshoot = hit.overshoot;
+              crossing.at = hit.at;
+            }
+          }
+          break;
+        }
+      }
+    }
+
+    // Pair the remaining open ends, nearest first; the widest pair is the gap that must be closed.
     let gap: NestOpenOutline['gap'] = null;
-    const free = open.map((n) => n.p);
+    const free = openTagged.filter((_, idx) => !usedInCrossing.has(idx)).map((n) => n.p);
     while (free.length >= 2) {
       let best = { i: 0, j: 1, d: Infinity };
       for (let i = 0; i < free.length; i++) {
@@ -824,7 +910,7 @@ export function diagnoseOpenOutlines(
     let bridgeTolerance: number | undefined;
     // Remove duplicates is offered only when it removes every copy; a linked copy must be fixed by hand.
     if (duplicates > 0 && linkedDuplicates === 0) fix = 'remove-duplicates';
-    else if (gap && gap.distance <= maxBridge && branchPoints === 0) {
+    else if (gap && !crossing && gap.distance <= maxBridge && branchPoints === 0) {
       fix = 'bridge-gap';
       // Just above the gap, rounded up to 0.01 mm, never below the default.
       const step = mmToDoc(doc, 0.01);
@@ -853,6 +939,7 @@ export function diagnoseOpenOutlines(
       duplicates,
       linkedDuplicates,
       gap,
+      crossing,
       branchPoints,
       fix,
       bridgeTolerance,

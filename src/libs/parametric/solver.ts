@@ -1,5 +1,5 @@
 import type {
-  ArcEntity, CadDocument, CadEntity, CircleEntity, GeometricConstraintKind, ParametricConstraint,
+  ArcEntity, CadDocument, CadEntity, CircleEntity, GeometricConstraintKind, ParametricConstraint, SplineEntity,
 } from '../core/types';
 import { isEntityLocked, isEntityVisible } from '../core/colors';
 import { createId, mirrorEntity, rotateEntity, translateEntity } from '../core/entityOps';
@@ -600,8 +600,16 @@ function tangentAngles(e: CadEntity, index: number): number[] {
       break;
     }
     case 'spline': {
-      const nb = e.points[index === 0 ? 1 : e.points.length - 2];
-      if (nb && dist(p, nb) > 0) pushAngle(angleOf(sub(nb, p)));
+      const n = e.points.length;
+      const start = index === 0 ? 0 : n - 1;
+      const step = index === 0 ? 1 : -1;
+      for (let k = start + step; k >= 0 && k < n; k += step) {
+        const nb = e.points[k];
+        if (nb && dist(p, nb) > 1e-12) {
+          pushAngle(angleOf(sub(nb, p)));
+          break;
+        }
+      }
       break;
     }
     case 'polyline': {
@@ -822,8 +830,208 @@ export function directedConstraintAngle(c: ParametricConstraint, value: number):
   return ref ? ref.direction * value + ref.offset : value;
 }
 
+/** Knot-span and weight curvature coefficient `cK` at start (index=0) or end (index=1) of a CV spline. */
+function cvSplineCurvatureFactor(
+  sp: SplineEntity,
+  index: number,
+): { p: number; cK: number; clamped: boolean } {
+  const n = sp.points.length;
+  const p = Math.max(1, Math.min(Math.round(sp.degree ?? 3), n - 1));
+  if (p < 2 || n < 3) return { p, cK: 0, clamped: false };
+  const wAt = (k: number) => {
+    const w = sp.weights && k < sp.weights.length ? sp.weights[k] : 1;
+    return Number.isFinite(w) && w > 1e-12 ? w : 1;
+  };
+  let clamped = true;
+  let h1 = 1;
+  let h2 = Math.max(1, n - p) > 1 ? 2 : 1;
+  if (sp.knots && sp.knots.length >= n + p + 1) {
+    const K = sp.knots;
+    if (index === 0) {
+      for (let i = 0; i <= p; i++) if (Math.abs(K[i] - K[0]) > 1e-12) clamped = false;
+      h1 = K[p + 1] - K[0];
+      h2 = K[p + 2] - K[0];
+    } else {
+      const end = K[n + p];
+      for (let i = n; i <= n + p; i++) if (Math.abs(K[i] - end) > 1e-12) clamped = false;
+      h1 = end - K[n - 1];
+      h2 = end - K[n - 2];
+    }
+  }
+  if (!clamped || !(h1 > 1e-12) || !(h2 > 1e-12)) return { p, cK: 0, clamped: false };
+  const w0 = index === 0 ? wAt(0) : wAt(n - 1);
+  const w1 = index === 0 ? wAt(1) : wAt(n - 2);
+  const w2 = index === 0 ? wAt(2) : wAt(n - 3);
+  const cK = ((p - 1) / p) * (h1 / h2) * ((w0 * w2) / (w1 * w1));
+  return { p, cK, clamped: Number.isFinite(cK) && cK > 0 };
+}
+
+/** Signed curvature of `e` at endpoint `index` in the frame moving OUT of `e` along unit vector `outDir`. */
+function endCurvatureInOutFrame(e: CadEntity, index: number, outDir: Point2D): number | null {
+  const p = point(e, index);
+  if (!p) return null;
+  if (e.type === 'line') return 0;
+  if (e.type === 'arc') {
+    if (!(e.radius > 0)) return null;
+    return (outDir.x * (e.center.y - p.y) - outDir.y * (e.center.x - p.x)) / (e.radius * e.radius);
+  }
+  if (e.type === 'polyline') {
+    const n = e.vertices.length;
+    if (n < 2) return 0;
+    // Match the incident segment whose inward ray equals `-outDir`.
+    const inDir = pt(-outDir.x, -outDir.y);
+    let bestDot = -Infinity;
+    let bestKappa = 0;
+    const checkSeg = (segStart: number, segEnd: number, atStart: boolean) => {
+      const a = e.vertices[segStart];
+      const b = e.vertices[segEnd];
+      if (!a || !b || dist(a, b) <= 1e-12) return;
+      const bulge = a.bulge ?? 0;
+      const segRayAngle = atStart
+        ? angleOf(sub(b, a)) - (bulge ? 2 * Math.atan(bulge) : 0)
+        : angleOf(sub(a, b)) + (bulge ? 2 * Math.atan(bulge) : 0);
+      const d = dot(direction(segRayAngle), inDir);
+      if (d > bestDot) {
+        bestDot = d;
+        if (Math.abs(bulge) > 1e-7) {
+          const arc = bulgeToArc(a, b, bulge);
+          bestKappa = arc && arc.radius > 0
+            ? (outDir.x * (arc.center.y - p.y) - outDir.y * (arc.center.x - p.x)) / (arc.radius * arc.radius)
+            : 0;
+        } else {
+          bestKappa = 0;
+        }
+      }
+    };
+    if (e.closed || index + 1 < n) checkSeg(index, (index + 1) % n, true);
+    if (e.closed || index - 1 >= 0) checkSeg((index - 1 + n) % n, index, false);
+    return bestDot > -Infinity ? bestKappa : 0;
+  }
+  if (e.type === 'spline' && !e.closed && e.points.length >= 3) {
+    const n = e.points.length;
+    const q0 = index === 0 ? e.points[0] : e.points[n - 1];
+    const q1 = index === 0 ? e.points[1] : e.points[n - 2];
+    const q2 = index === 0 ? e.points[2] : e.points[n - 3];
+    const s = dist(q0, q1);
+    if (s <= 1e-12) return 0;
+    const yPerp = outDir.x * (q2.y - q0.y) - outDir.y * (q2.x - q0.x);
+    if (e.mode === 'cv') {
+      const info = cvSplineCurvatureFactor(e, index);
+      return info.clamped ? (info.cK * yPerp) / (s * s) : null;
+    }
+    const d12 = Math.max(s, 1e-4);
+    const d23 = Math.max(dist(q1, q2), 1e-4);
+    const dt1 = Math.sqrt(d12);
+    const dt2 = Math.sqrt(d23);
+    return (-2 * yPerp) / (d12 * dt2 * (dt1 + dt2));
+  }
+  return null;
+}
+
+/** Solve `-2 * y / (d12 * dt2(y) * (dt1 + dt2(y))) = kappa` for a centripetal Catmull-Rom fit spline. */
+function fitSplineTargetYPerp(kappa: number, d12: number, x12: number): number {
+  if (Math.abs(kappa) < 1e-15) return 0;
+  const dt1 = Math.sqrt(Math.max(d12, 1e-4));
+  const targetMag = Math.abs(kappa);
+  const evalMag = (yAbs: number): number => {
+    const dt2 = Math.sqrt(Math.max(Math.hypot(x12, yAbs), 1e-4));
+    return (2 * yAbs) / (d12 * dt2 * (dt1 + dt2));
+  };
+  let lo = 0;
+  let hi = Math.max(d12 * 0.25, Math.abs(x12) * 0.25, 1e-3);
+  const maxHi = d12 * 1e5;
+  while (evalMag(hi) < targetMag && hi < maxHi) hi *= 2;
+  for (let iter = 0; iter < 52; iter++) {
+    const mid = 0.5 * (lo + hi);
+    if (evalMag(mid) < targetMag) lo = mid;
+    else hi = mid;
+  }
+  const yAbs = 0.5 * (lo + hi);
+  return kappa > 0 ? -yAbs : yAbs;
+}
+
+/**
+ * Locally shape an open spline at endpoint `ib` to match position `pTarget`, inward tangent `outDir`,
+ * and (when `canEnforceG2` and `targetKappa !== null`) curvature `targetKappa` without moving, mirroring,
+ * or rotating the rest of the spline.
+ */
+function solveSplineSmoothLocal(
+  sp: SplineEntity,
+  ib: number,
+  pTarget: Point2D,
+  outDir: Point2D,
+  targetKappa: number | null,
+  canEnforceG2: boolean,
+  put: Put,
+): number {
+  const m = sp.points.length;
+  if (m < 2) return Infinity;
+  const at = (k: number) => (ib === 0 ? k : m - 1 - k);
+  const q0 = sp.points[at(0)];
+  const q1 = sp.points[at(1)];
+  const posErr = dist(pTarget, q0);
+  const v1 = sub(q1, q0);
+  const origS = len(v1);
+  const outAngle = angleOf(outDir);
+  let angErr = 0;
+  if (origS > 1e-12) {
+    angErr = Math.abs(normalizeAngleSigned(outAngle - angleOf(v1))) * RAD2DEG;
+  } else {
+    const betas = tangentAngles(sp, ib);
+    angErr = betas.length > 0 ? Math.abs(normalizeAngleSigned(outAngle - betas[0])) * RAD2DEG : 180;
+  }
+  const nHat = pt(-outDir.y, outDir.x);
+  const fallbackS = m >= 3 ? Math.max(dist(q0, sp.points[at(2)]) * 0.5, 1e-3) : 1;
+  let s = origS > 1e-9 ? origS : fallbackS;
+
+  let curvErr = 0;
+  let newQ2: Point2D | undefined;
+  const g2 = canEnforceG2 && targetKappa !== null && m >= 4;
+  if (g2) {
+    if (sp.mode === 'cv') {
+      const info = cvSplineCurvatureFactor(sp, ib);
+      if (info.clamped && info.p >= 2 && info.cK > 0) {
+        if (Math.abs(targetKappa) > 1e-12) {
+          const maxS = (1.5 * info.cK) / Math.abs(targetKappa);
+          if (s > maxS) s = maxS;
+        }
+        const yTarget = (targetKappa * s * s) / info.cK;
+        const q2 = sp.points[at(2)];
+        const v2 = sub(q2, pTarget);
+        const xAlong = dot(v2, outDir);
+        const yCur = dot(v2, nHat);
+        curvErr = Math.abs(yCur - yTarget);
+        newQ2 = add(add(pTarget, scale(outDir, xAlong)), scale(nHat, yTarget));
+      }
+    } else {
+      if (Math.abs(targetKappa) > 1e-12) {
+        const maxS = 1.0 / Math.abs(targetKappa);
+        if (s > maxS) s = maxS;
+      }
+      const q2 = sp.points[at(2)];
+      const v2 = sub(q2, pTarget);
+      const xAlong = dot(v2, outDir);
+      const yCur = dot(v2, nHat);
+      const yTarget = fitSplineTargetYPerp(targetKappa, Math.max(s, 1e-4), xAlong - s);
+      curvErr = Math.abs(yCur - yTarget);
+      newQ2 = add(add(pTarget, scale(outDir, xAlong)), scale(nHat, yTarget));
+    }
+  }
+
+  const err = Math.max(posErr, angErr, curvErr);
+  if (put !== measure) {
+    const pts = sp.points.slice();
+    pts[at(0)] = { x: pTarget.x, y: pTarget.y };
+    pts[at(1)] = add(pTarget, scale(outDir, s));
+    if (newQ2) pts[at(2)] = newQ2;
+    put({ ...sp, points: pts });
+  }
+  return err;
+}
+
 function compile(c: ParametricConstraint, entities: Map<string, CadEntity>, fixed: Set<string>,
-  values: Record<string, number>, priority?: ReadonlySet<string>, pinned?: ReadonlyMap<string, ReadonlySet<number>>): Rule {
+  values: Record<string, number>, priority?: ReadonlySet<string>, pinned?: ReadonlyMap<string, ReadonlySet<number>>,
+  smoothEnds?: ReadonlyMap<string, ReadonlySet<number>>): Rule {
   const ids = c.entityIds;
   if (!ids.length || ids.some(id => !entities.has(id))) return invalid;
   const first = entities.get(ids[0])!;
@@ -866,9 +1074,19 @@ function compile(c: ParametricConstraint, entities: Map<string, CadEntity>, fixe
     }
   }
   return (write, balanced, relaxPriority = false) => {
+    const preferSplineFollower =
+      c.kind === 'smooth' &&
+      !!second &&
+      first.type === 'spline' &&
+      !first.closed &&
+      second.type !== 'spline' &&
+      !fixed.has(first.id) &&
+      !fixed.has(second.id) &&
+      !(!relaxPriority && !!priority && priority.has(first.id) && !priority.has(second.id));
     const reverse = !!second && (
       (fixed.has(second.id) && !fixed.has(first.id)) ||
-      (!relaxPriority && !!priority && !fixed.has(first.id) && !fixed.has(second.id) && priority.has(second.id) && !priority.has(first.id))
+      (!relaxPriority && !!priority && !fixed.has(first.id) && !fixed.has(second.id) && priority.has(second.id) && !priority.has(first.id)) ||
+      preferSplineFollower
     );
     const a = entities.get(reverse ? ids[1] : ids[0])!;
     const b = entities.get(reverse ? ids[0] : ids[1]);
@@ -1065,12 +1283,25 @@ function compile(c: ParametricConstraint, entities: Map<string, CadEntity>, fixe
         // The rays from the common endpoint into the two curves must point in
         // opposite directions. At an interior polyline vertex (two incident segments),
         // choose the ray pair requiring the smallest turn so reversing vertex order stays invariant.
+        let bestAlpha = alphas[0];
         let turn = normalizeAngleSigned(alphas[0] + Math.PI - betas[0]);
         for (const alpha of alphas) {
           for (const beta of betas) {
             const candidate = normalizeAngleSigned(alpha + Math.PI - beta);
-            if (Math.abs(candidate) < Math.abs(turn)) turn = candidate;
+            if (Math.abs(candidate) < Math.abs(turn)) {
+              turn = candidate;
+              bestAlpha = alpha;
+            }
           }
+        }
+        // When the follower is an open spline, reshape ONLY its junction endpoint and near tangent/curvature
+        // points so the rest of the spline is never mirrored, translated, or rotated.
+        if (b.type === 'spline' && !b.closed && (ib === 0 || ib === 1)) {
+          const outDir = direction(bestAlpha + Math.PI);
+          const targetKappa = endCurvatureInOutFrame(a, ia, outDir);
+          const otherEndSmooth = smoothEnds?.get(b.id)?.has(1 - ib) ?? false;
+          const canEnforceG2 = b.points.length >= 4 && !(b.points.length === 4 && otherEndSmooth);
+          return solveSplineSmoothLocal(b, ib, p, outDir, targetKappa, canEnforceG2, put);
         }
         const delta = sub(p, q);
         if (put !== measure) put(translateEntity(rotateEntity(b, q, turn), delta.x, delta.y));
@@ -1532,7 +1763,24 @@ export function solveConstraints(doc: CadDocument, maxIter = 160, tol = CONSTRAI
     if (!set) pinned.set(p.entityId, set = new Set());
     set.add(p.index);
   }
-  const rules = constraints.map(c => compile(c, entities, fixed, values, options?.priorityEntityIds, pinned));
+  let smoothEnds: Map<string, Set<number>> | undefined;
+  for (const c of constraints) {
+    if (c.kind !== 'smooth' || c.entityIds.length < 2) continue;
+    const e0 = entities.get(c.entityIds[0]);
+    const e1 = entities.get(c.entityIds[1]);
+    if (!e0 || !e1) continue;
+    const sel = closestIndices(e0, e1, c.pointIndices ?? [], false);
+    const mark = (e: CadEntity, idx: number | undefined) => {
+      if (e.type !== 'spline' || (idx !== 0 && idx !== 1)) return;
+      smoothEnds ??= new Map();
+      let set = smoothEnds.get(e.id);
+      if (!set) smoothEnds.set(e.id, set = new Set());
+      set.add(idx);
+    };
+    mark(e0, sel[0]);
+    mark(e1, sel[1]);
+  }
+  const rules = constraints.map(c => compile(c, entities, fixed, values, options?.priorityEntityIds, pinned, smoothEnds));
   const ruleCount = rules.length;
   // The pins' own rules are only needed once a rule has moved something (until then the geometry is the edit).
   let pinsCompiled = pins.length === 0;

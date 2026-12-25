@@ -94,6 +94,13 @@ export interface SuperHatchResult {
 /** Hard cap so a tiny item in a huge area never freezes the app. */
 export const SUPERHATCH_MAX_ITEMS = 20000;
 
+let lastSuperHatchWorkSteps = 0;
+
+/** Deterministic work-step count from the most recent `computeSuperHatch` call (cell/edge/boolean operations). */
+export function getLastSuperHatchWorkSteps(): number {
+  return lastSuperHatchWorkSteps;
+}
+
 /** Grid cells the layout scan visits for an area of w × h (includes the item overhang at every side). */
 export function superHatchCellEstimate(w: number, h: number, itemW: number, itemH: number, pitchX: number, pitchY: number): number {
   if (!(pitchX > 0) || !(pitchY > 0)) return Infinity;
@@ -386,6 +393,7 @@ export function computeSuperHatch(
   let whole = 0;
   let cut = 0;
   let covered = 0;
+  let workSteps = 0;
   const halfW = itemW / 2;
   const halfH = itemH / 2;
 
@@ -400,6 +408,7 @@ export function computeSuperHatch(
     for (let i = iStart; i <= iEnd; i++) {
       const cx = cx0 + offX + i * pitchX;
       if (cx + halfW < minX || cx - halfW > maxX) continue;
+      workSteps++;
       const centre = { x: cx, y: cy };
       const pick =
         items.length === 1
@@ -426,6 +435,7 @@ export function computeSuperHatch(
         const rx0 = cx - hw, rx1 = cx + hw, ry0 = cy - hh, ry1 = cy + hh;
         let touches = false;
         for (const e of edges) {
+          workSteps++;
           if (e.maxX < rx0 || e.minX > rx1 || e.maxY < ry0 || e.minY > ry1) continue;
           if (segmentTouchesBox(e.a, e.b, rx0, ry0, rx1, ry1)) { touches = true; break; }
         }
@@ -438,6 +448,7 @@ export function computeSuperHatch(
             const bb = loopBoxes[k];
             return !(bb.x1 < rx0 || bb.x0 > rx1 || bb.y1 < ry0 || bb.y0 > ry1);
           });
+          for (const nl of near) workSteps += nl.length * 4;
           const inter = booleanLoops2D([rect], near, 'intersect');
           const area = inter.reduce((acc, l) => acc + signedArea(l), 0);
           if (area >= boxArea * (1 - 1e-6)) kind = 'whole';
@@ -502,6 +513,7 @@ export function computeSuperHatch(
     }
   }
 
+  lastSuperHatchWorkSteps = workSteps;
   return {
     inserts,
     stats: {

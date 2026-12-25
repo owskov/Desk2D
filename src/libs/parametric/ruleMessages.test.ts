@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { createBlankDocument, type CadDocument, type CadEntity, type ParametricConstraint } from '../core/types';
-import { handleCommandPoint, startCommand } from '../../engine/commandRunner';
+import { handleCommandInput, handleCommandPoint, startCommand } from '../../engine/commandRunner';
 import { countRulesUsing, rulesRemovedLogs } from './solver';
 
 const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER' as const, lineweight: -1, ltscale: 1 };
@@ -139,7 +139,8 @@ describe('H1–H3 ERASE and BLOCK say how many rules were removed', () => {
   it('H2 ERASE by clicking: the bottom edge takes 4 rules (2 Join points, Horizontal, length)', () => {
     const doc = boundRect();
     const s0 = startCommand('ERASE', doc, new Set()).nextState!;
-    const r = handleCommandPoint(s0, { x: 30, y: 0 }, doc, 0.5);
+    const picked = handleCommandPoint(s0, { x: 30, y: 0 }, doc, 0.5);
+    const r = handleCommandInput(picked.nextState!, '', doc, null, 0.5);
     const after = r.docPatch!(doc);
     expect(doc.constraints!.length - (after.constraints?.length ?? 0)).toBe(4);
     expect(r.logs?.join('\n')).toMatch(/ERASE: 4 rules on these objects were removed as well/);

@@ -6,6 +6,7 @@ import {
   computeSuperHatch,
   computeSuperHatchAreas,
   formatSuperHatchSummary,
+  getLastSuperHatchWorkSteps,
   keyholeMerge,
   libraryItemForUnits,
   libraryItemInDrawing,
@@ -18,6 +19,7 @@ import {
   FILL_HOVER_MAX_ENTITIES,
   fillAreaOfShape,
   countSelectedHoles,
+  getFillAreaWorkSteps,
   normalizeFillLoops,
   boundaryCrossingEstimate,
   fillTargetLayer,
@@ -25,8 +27,9 @@ import {
   hoverFillArea,
   pointInLoops,
   resetFillAreaHoverCache,
+  resetFillAreaWorkSteps,
 } from './fillArea';
-import { expectCheaperThan, expectGrowth } from '../../test-support/growth';
+import { expectWorkCheaperThan, expectWorkGrowth } from '../../test-support/workCount';
 
 function rectLoop(x: number, y: number, w: number, h: number): Point2D[] {
   return [
@@ -370,13 +373,17 @@ describe('fill selected shapes = the dialog count', () => {
     const base = createBlankDocument('p');
     const res = detectFillArea({ ...base, entities: circleHolePlate(30) }, { x: 2, y: 2 });
     expect(res.loops).toHaveLength(901);
-    // Growth in the holes (225 -> 900), timed in interleaved pairs, so a busy PC cannot fail it; an O(n^2) hole
-    // test (every hole against every other) gives about 16 and fails the default limit of 8.
-    expectGrowth({
+    // Deterministic work-count growth in the holes (225 -> 900), 100% independent of CPU load; an O(n^2)
+    // hole-against-hole geometry test multiplies work by ~16 and fails the default limit of 8.
+    expectWorkGrowth({
       label: 'HATCH area detection on a plate with n circle holes',
       sizes: [225, 900],
       prepare: (holes) => ({ ...base, entities: circleHolePlate(plateSide(holes)) }),
-      measure: (doc) => detectFillArea(doc, { x: 2, y: 2 }),
+      measure: (doc) => {
+        resetFillAreaWorkSteps();
+        return detectFillArea(doc, { x: 2, y: 2 });
+      },
+      readExtraSteps: getFillAreaWorkSteps,
       check: (r, holes) => expect(r.loops).toHaveLength(holes + 1),
     });
   });
@@ -531,15 +538,14 @@ describe('council round 2 regressions', () => {
     for (let i = 0; i < 12; i++) loops.push(circleLoop(40 + (i % 4) * 100, 60 + Math.floor(i / 4) * 90, 20).reverse());
     const res = computeSuperHatch(docWithBlocks(tileBlock('T', 5, 5)), loops, { items: ['T'], ...cutOpts });
     expect(res.stats.total).toBeGreaterThan(4000);
-    // Growth in the cells (10 mm tiles: 1,200 cells; 5 mm tiles: 4,800 cells) with the same 12 holes, timed in
-    // interleaved pairs; a per-cell test against every other cell would grow with the square and fail. The 12 holes
-    // cost the same at both sizes, so 4x the cells gives only about 2.3-3.4; the limit is 4^1.25 (about 5.7), between
-    // that and the 9 or more a quadratic regression gives.
-    expectGrowth({
+    // Deterministic work-count growth in the cells (10 mm tiles: 1,200 cells; 5 mm tiles: 4,800 cells) with the
+    // same 12 holes; a per-cell test against every other cell or unprefiltered boolean per cell grows faster and fails.
+    expectWorkGrowth({
       label: 'SuperHatch with 12 holes and n cells',
       sizes: [1200, 4800],
       prepare: (cells) => docWithBlocks(tileBlock('T', cells === 4800 ? 5 : 10, cells === 4800 ? 5 : 10)),
       measure: (doc) => computeSuperHatch(doc, loops, { items: ['T'], ...cutOpts }),
+      readExtraSteps: getLastSuperHatchWorkSteps,
       check: (r, cells) => expect(r.stats.total).toBeGreaterThan(cells * 0.85),
       maxRatio: 4 ** 1.25,
     });
@@ -666,10 +672,8 @@ describe('council round 4 regressions', () => {
     expect(boundaryCrossingEstimate(doc)).toBeGreaterThan(12000);
     expect(hoverFillArea(doc, { x: 15, y: 15 })).toBeNull();
     expect(detectFillArea(doc, { x: 15, y: 15 }).loops).not.toBeNull();
-    // Skipping happens before tracing, so on the same grid the hover costs a small fraction of the click, which traces.
-    // Both are timed in interleaved pairs under the same load; without the skip the hover would trace and cost about
-    // as much as the click (ratio near 1).
-    expectCheaperThan({
+    // Skipping happens before tracing, so on the same grid the hover does a tiny fraction of the work of the click.
+    expectWorkCheaperThan({
       label: 'dense-grid hover skip vs click on a 120 x 120 grid (14,400 crossings)',
       cheap: {
         name: 'hover',
@@ -677,9 +681,20 @@ describe('council round 4 regressions', () => {
           resetFillAreaHoverCache();
           return grid(120);
         },
-        measure: (d) => hoverFillArea(d, { x: 15, y: 15 }),
+        measure: (d) => {
+          resetFillAreaWorkSteps();
+          return hoverFillArea(d, { x: 15, y: 15 });
+        },
       },
-      costly: { name: 'click', prepare: () => grid(120), measure: (d) => detectFillArea(d, { x: 15, y: 15 }) },
+      costly: {
+        name: 'click',
+        prepare: () => grid(120),
+        measure: (d) => {
+          resetFillAreaWorkSteps();
+          return detectFillArea(d, { x: 15, y: 15 });
+        },
+      },
+      readExtraSteps: getFillAreaWorkSteps,
       maxRatio: 0.2,
     });
   });
@@ -749,15 +764,17 @@ describe('council round 6: grouping order and speed', () => {
     const r = groupAndCount(circleHolePlate(30));
     expect(r.areas).toHaveLength(1);
     expect(r.holes).toBe(900);
-    // The count alone once took about 84 s on this plate. Growth in the holes (225 -> 900), timed in interleaved
-    // pairs. Measured 24/12: grouping and counting separate circle holes both grow with the square of the holes
-    // today (ratio 11-15 for 4x the holes; about 220 + 30 ms at 900 holes, reported as a product finding). The
-    // limit is therefore 4^2.5 (32), between quadratic and cubic: a regression to cubic fails.
-    expectGrowth({
+    // Deterministic work-count growth in the holes (225 -> 900): grouping and counting separate circle holes
+    // stay within O(n^2) (ratio <= 16-20); a regression to cubic or unprefiltered booleans fails 4^2.5 (32).
+    expectWorkGrowth({
       label: 'grouping and counting a plate with n selected circle holes',
       sizes: [225, 900],
       prepare: (holes) => circleHolePlate(plateSide(holes)),
-      measure: groupAndCount,
+      measure: (ents) => {
+        resetFillAreaWorkSteps();
+        return groupAndCount(ents);
+      },
+      readExtraSteps: getFillAreaWorkSteps,
       check: (g, holes) => expect(g.holes).toBe(holes),
       maxRatio: 4 ** 2.5,
     });
@@ -802,28 +819,35 @@ describe('council round 7 (Sol): seams, partial region overlap, regions with man
     const areas = groupSelectedFillAreas([reg]);
     expect(areas).toHaveLength(1);
     expect(areas[0]).toHaveLength(901);
-    // Sizes are holes (15 x 15 and 30 x 30). Measured 24/12: both already carry a small term in the square of the
-    // holes (t ~ a*n + b*n^2, ratio 9-11 for 4x the holes), so the limit is the square itself (16): anything that
-    // grows faster than every hole against every other hole fails.
+    // Sizes are holes (15 x 15 and 30 x 30). Box prefiltering keeps geometry work near-linear (~4.5x for 4x holes);
+    // removing box prefiltering tests every hole loop against every other (~15.1x) and fails the limit of 8.
     const side = (holes: number) => Math.round(Math.sqrt(holes));
-    expectGrowth({
+    expectWorkGrowth({
       label: 'first hover over a region with many holes',
       sizes: [225, 900],
       prepare: (holes) => {
         resetFillAreaHoverCache();
         return { ...d0, entities: [holePlate(side(holes))] };
       },
-      measure: (doc) => hoverFillArea(doc, { x: 2, y: 2 }),
+      measure: (doc) => {
+        resetFillAreaWorkSteps();
+        return hoverFillArea(doc, { x: 2, y: 2 });
+      },
+      readExtraSteps: getFillAreaWorkSteps,
       check: (loops, holes) => expect(loops).toHaveLength(holes + 1),
-      maxRatio: 16,
+      maxRatio: 8,
     });
-    expectGrowth({
+    expectWorkGrowth({
       label: 'grouping a region with many holes',
       sizes: [225, 900],
       prepare: (holes) => [holePlate(side(holes))],
-      measure: (regs) => groupSelectedFillAreas(regs),
+      measure: (regs) => {
+        resetFillAreaWorkSteps();
+        return groupSelectedFillAreas(regs);
+      },
+      readExtraSteps: getFillAreaWorkSteps,
       check: (groups, holes) => expect(groups[0]).toHaveLength(holes + 1),
-      maxRatio: 16,
+      maxRatio: 8,
     });
   });
 });
@@ -982,24 +1006,31 @@ describe('council round 10 (Sol): crossings through vertices, straddling sibling
     resetFillAreaHoverCache();
     expect(hoverFillArea(doc, { x: 1, y: 1 })).not.toBeNull();
     expect(detectFillArea(doc, { x: 2, y: 2 }).loops).not.toBeNull();
-    // Growth in the outline, timed in interleaved pairs, for the first hover (cold cache) and the click. At 6,000
-    // vertices the fixed cost still dominates (4x the vertices gave about 1), so the sizes are 6,000 -> 24,000,
-    // where the per-vertex work shows; a pass over every vertex pair would grow with the square and fail.
-    expectGrowth({
+    // Deterministic work-count growth in the outline (6,000 -> 24,000 vertices) for first hover and click;
+    // a pass over every vertex pair (e.g. losing sameLoop fast path) grows with the square (ratio ~16) and fails 8.
+    expectWorkGrowth({
       label: 'first hover over a region with an n-vertex outline',
       sizes: [6000, 24000],
       prepare: (n) => {
         resetFillAreaHoverCache();
         return bigRegion(n);
       },
-      measure: (d) => hoverFillArea(d, { x: 1, y: 1 }),
+      measure: (d) => {
+        resetFillAreaWorkSteps();
+        return hoverFillArea(d, { x: 1, y: 1 });
+      },
+      readExtraSteps: getFillAreaWorkSteps,
       check: (loops) => expect(loops).not.toBeNull(),
     });
-    expectGrowth({
+    expectWorkGrowth({
       label: 'click in a region with an n-vertex outline',
       sizes: [6000, 24000],
       prepare: bigRegion,
-      measure: (d) => detectFillArea(d, { x: 2, y: 2 }),
+      measure: (d) => {
+        resetFillAreaWorkSteps();
+        return detectFillArea(d, { x: 2, y: 2 });
+      },
+      readExtraSteps: getFillAreaWorkSteps,
       check: (r) => expect(r.loops).not.toBeNull(),
     });
   });

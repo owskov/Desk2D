@@ -64,7 +64,21 @@ function attach(host: CadDocument, ref: CadDocument, file = 'x.dxf', at = { x: 0
 }
 
 const xrefsOf = (d: CadDocument) => d.entities.filter((e): e is XrefEntity => e.type === 'xref');
-const pdfStroke = (hex: string) => hexToRgb(hex).map((v) => Number((v / 255).toFixed(3)).toString()).join(' ') + ' RG';
+const rgOps = (pdf: Uint8Array) => new Set(new TextDecoder('latin1').decode(pdf).match(/[\d.]+ [\d.]+ [\d.]+ RG/g) ?? []);
+const inkCache = new Map<string, string>();
+/** The stroke colour a PDF prints for `hex`: light colours are darkened on white paper, so it is read from a one-line PDF. */
+function pdfStroke(hex: string): string {
+  const hit = inkCache.get(hex);
+  if (hit) return hit;
+  const blank = createBlankDocument('ink', 'mm');
+  const base = rgOps(exportMultiLayoutPdf({ ...blank, layouts: [] }));
+  const one = { ...blank, layouts: [], entities: [{ ...line(blank, 'ink', '0', 0), color: hex } as CadEntity] };
+  const ink = [...rgOps(exportMultiLayoutPdf(one))].filter((op) => !base.has(op));
+  const exact = hexToRgb(hex).map((v) => Number((v / 255).toFixed(3)).toString()).join(' ') + ' RG';
+  const out = ink.length === 1 ? ink[0] : exact;
+  inkCache.set(hex, out);
+  return out;
+}
 const strokes = (pdf: Uint8Array, aci: number) => new TextDecoder('latin1').decode(pdf).split(pdfStroke(aciToHex(aci))).length - 1;
 const sheetPdf = (d: CadDocument) => exportMultiLayoutPdf(d, [d.layouts[0].id]);
 const viewports = (d: CadDocument) => d.layouts[0].viewports!;
@@ -284,5 +298,79 @@ describe('xref-lag-i-laglisten-01 · Xref layers in the layer list', () => {
     expect(groups.reduce((n, g) => n + g.layers.length, 0)).toBe(1000);
     expect(hits.length).toBe(5 * 11);
     expect(ms).toBeLessThan(200);
+  });
+});
+
+describe('xref-lag-i-laglisten-02 · with the extents, cleanup and rotated viewports of udvikling', () => {
+  /** A host with `n` short lines on layer 0 near the origin, and the Xref x whose A has a line far away at x = 9000. */
+  function farXref(n: number): CadDocument {
+    const h = createBlankDocument('host', 'mm');
+    h.layers = h.layers.filter((l) => l.name === '0');
+    for (let i = 0; i < n; i++) h.entities.push({ ...line(h, `h${i}`, '0', (i % 100) * 3), p2: { x: (i % 100) * 3, y: 2 } } as CadEntity);
+    const x = xrefDrawing();
+    x.entities = [line(x, 'x-far', 'A', 9000), line(x, 'x-Wall', 'Wall', 5)];
+    return attach(h, x);
+  }
+
+  for (const n of [10, 200]) {
+    it(`Zoom Extents leaves out x|A frozen or off in the host and counts it again when shown (${n} objects)`, () => {
+      const d = farXref(n);
+      expect(core.isLargeDocumentForIndex(d)).toBe(n > 128);
+      const maxX = (doc: CadDocument) => core.documentBBox(doc)!.maxX;
+      expect(maxX(d)).toBeGreaterThanOrEqual(9000);
+      const frozen = core.setXrefLayersByName(d, ['x|A'], { frozen: true });
+      expect(maxX(frozen)).toBeLessThan(1000);
+      expect(maxX(core.setXrefLayersByName(frozen, ['x|A'], { frozen: false }))).toBeGreaterThanOrEqual(9000);
+      const off = core.setXrefLayersByName(d, ['x|A'], { visible: false });
+      expect(maxX(off)).toBeLessThan(1000);
+      expect(maxX(core.setXrefLayersByName(off, ['x|A'], { visible: true }))).toBeGreaterThanOrEqual(9000);
+    });
+  }
+
+  it('PURGE never removes a layer that only exists in the Xref, nor its host settings', () => {
+    let d = attach(hostDrawing(), xrefDrawing());
+    d = { ...d, layers: [...d.layers, layer('Wall', 5)] };
+    d = core.setXrefLayersByName(d, ['x|Wall'], { frozen: true, color: aciToHex(6) });
+    d = core.setXrefLayersByName(d, ['x|B'], { visible: false });
+    d = vplayer(d, 2, 'x|A,,hide').doc;
+    d = vplayer(d, 1, 'x|Wall,#ff00ff').doc;
+    const vpBefore = JSON.stringify(viewports(d).map((v) => [v.frozenLayers, v.layerOverrides ?? null]));
+    const before = core.xrefLayerGroups(d)[0].layers.map((r) => [r.qualified, r.effective.frozen, r.effective.visible, r.effective.color]);
+    const purged = core.purgeDocument(d);
+    expect(purged.removedLayers).toContain('Wall');
+    expect(purged.removedLayers.some((n) => n.includes('|'))).toBe(false);
+    const xr = xrefsOf(purged.doc)[0];
+    expect(xr.layers?.map((l) => l.name)).toEqual(['A', 'Wall', 'B']);
+    expect(xr.layerOverrides).toEqual({ Wall: { frozen: true, color: aciToHex(6) }, B: { visible: false } });
+    expect(core.xrefLayerGroups(purged.doc)[0].layers.map((r) => [r.qualified, r.effective.frozen, r.effective.visible, r.effective.color])).toEqual(before);
+    expect(JSON.stringify(viewports(purged.doc).map((v) => [v.frozenLayers, v.layerOverrides ?? null]))).toBe(vpBefore);
+    expect(vpBefore).toContain('x|A');
+    expect(vpBefore).toContain('x|Wall');
+  });
+
+  it('x|A frozen in a rotated viewport stays frozen there only, and the host A there stays (PDF)', () => {
+    let d = attach(hostDrawing(), xrefDrawing());
+    d = { ...d, layouts: d.layouts.map((l, i) => (i === 0 ? { ...l, viewports: l.viewports!.map((v) => (v.id === 'vp2' ? { ...v, viewTwistAngle: Math.PI / 6 } : v)) } : l)) };
+    expect([strokes(sheetPdf(d), 3), strokes(sheetPdf(d), 1)]).toEqual([2, 2]);
+    d = vplayer(d, 2, 'x|A,,hide').doc;
+    expect(viewports(d)[1].viewTwistAngle).toBeCloseTo(Math.PI / 6);
+    expect([strokes(sheetPdf(d), 3), strokes(sheetPdf(d), 1)]).toEqual([1, 2]);
+  });
+
+  it('a PDF of several sheets follows the host x|A freeze on every sheet and a viewport freeze on its own sheet', () => {
+    let d = attach(hostDrawing(), xrefDrawing());
+    const s1 = d.layouts[0];
+    const s2: LayoutConfig = { ...s1, id: 'sheet-2', name: 'S2', viewports: [vp('vp3', 10)] };
+    d = { ...d, layouts: [s1, s2] };
+    const pdf = (doc: CadDocument) => exportMultiLayoutPdf(doc, ['sheet-2', s1.id].reverse());
+    expect(strokes(pdf(d), 3)).toBe(3);
+    // A viewport freeze on sheet 2 only.
+    const vpFrozen = { ...d, layouts: d.layouts.map((l) => (l.id === 'sheet-2' ? { ...l, viewports: [{ ...l.viewports![0], frozenLayers: ['x|A'] }] } : l)) };
+    expect(strokes(pdf(vpFrozen), 3)).toBe(2);
+    expect(strokes(pdf(vpFrozen), 1)).toBe(3);
+    // The host freeze of x|A: on no sheet.
+    const hostFrozen = core.setXrefLayersByName(d, ['x|A'], { frozen: true });
+    expect(strokes(pdf(hostFrozen), 3)).toBe(0);
+    expect(strokes(pdf(hostFrozen), 1)).toBe(3);
   });
 });
