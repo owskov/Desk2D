@@ -9528,5 +9528,22 @@
   "1 construction line (XLINE/RAY) is drawn trimmed to the SVG frame.": "1 constructielijn (XLINE/RAY) is getekend, bijgesneden tot het SVG-kader.",
   "{v0} construction lines (XLINE/RAY) are drawn trimmed to the SVG frame.": "{v0} constructielijnen (XLINE/RAY) zijn getekend, bijgesneden tot het SVG-kader.",
   "1 construction line (XLINE/RAY) is left out of the cutting file, so it is never cut.": "1 constructielijn (XLINE/RAY) is weggelaten uit het snijbestand, zodat die nooit wordt gesneden.",
-  "{v0} construction lines (XLINE/RAY) are left out of the cutting file, so they are never cut.": "{v0} constructielijnen (XLINE/RAY) zijn weggelaten uit het snijbestand, zodat ze nooit worden gesneden."
+  "{v0} construction lines (XLINE/RAY) are left out of the cutting file, so they are never cut.": "{v0} constructielijnen (XLINE/RAY) zijn weggelaten uit het snijbestand, zodat ze nooit worden gesneden.",
+  "X0 Y0 is the drawing's origin: the file uses the drawing's coordinates.": "X0 Y0 is de oorsprong van de tekening: het bestand gebruikt de coördinaten van de tekening.",
+  "X0 Y0 is the lower-left corner of the sheet (sheet {v0}).": "X0 Y0 is de linkeronderhoek van de plaat (plaat {v0}).",
+  "X0 Y0 is the lower-left corner of each sheet.": "X0 Y0 is de linkeronderhoek van elke plaat.",
+  "{v0} sheets: {v1} files (ZIP).": "{v0} platen: {v1} bestanden (ZIP).",
+  "1 file.": "1 bestand.",
+  "{v0} files (ZIP).": "{v0} bestanden (ZIP).",
+  "1 outline is not on a sheet: it goes in its own file in the drawing's coordinates.": "1 contour ligt op geen enkele plaat: die komt in een eigen bestand met de coördinaten van de tekening.",
+  "{v0} outlines are not on a sheet: they go in their own file in the drawing's coordinates.": "{v0} contouren liggen op geen enkele plaat: die komen in een eigen bestand met de coördinaten van de tekening.",
+  "Sheet {v0}: the sheet corner is not known (nested with an older version), so its file uses the drawing's coordinates. Nest again to zero it.": "Plaat {v0}: de hoek van de plaat is niet bekend (genest met een oudere versie), dus het bestand gebruikt de coördinaten van de tekening. Nest opnieuw om hem op nul te zetten.",
+  "Not on a sheet": "Niet op een plaat",
+  "Sheet {v0}": "Plaat {v0}",
+  "Sheet to simulate": "Plaat om te simuleren",
+  "Saved as “{v0}”.": "Opgeslagen als ‘{v0}’.",
+  "not on a sheet: {v0}": "niet op een plaat: {v0}",
+  "Toolpaths per file: {v0}.": "Gereedschapspaden per bestand: {v0}.",
+  "Cut paths per file: {v0}.": "Snijpaden per bestand: {v0}.",
+  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Plaat {v0}: de snede komt buiten de plaat van {v1} × {v2} {v3} (X {v4} tot {v5}, Y {v6} tot {v7}). Controleer de positie van de onderdelen en de aanloop voordat je snijdt."
 }

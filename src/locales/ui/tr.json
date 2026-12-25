@@ -9576,5 +9576,22 @@
   "1 construction line (XLINE/RAY) is drawn trimmed to the SVG frame.": "1 yardımcı çizgi (XLINE/RAY) SVG çerçevesine kırpılarak çizildi.",
   "{v0} construction lines (XLINE/RAY) are drawn trimmed to the SVG frame.": "{v0} yardımcı çizgi (XLINE/RAY) SVG çerçevesine kırpılarak çizildi.",
   "1 construction line (XLINE/RAY) is left out of the cutting file, so it is never cut.": "1 yardımcı çizgi (XLINE/RAY) kesim dosyasına alınmadı, bu yüzden asla kesilmez.",
-  "{v0} construction lines (XLINE/RAY) are left out of the cutting file, so they are never cut.": "{v0} yardımcı çizgi (XLINE/RAY) kesim dosyasına alınmadı, bu yüzden asla kesilmez."
+  "{v0} construction lines (XLINE/RAY) are left out of the cutting file, so they are never cut.": "{v0} yardımcı çizgi (XLINE/RAY) kesim dosyasına alınmadı, bu yüzden asla kesilmez.",
+  "X0 Y0 is the drawing's origin: the file uses the drawing's coordinates.": "X0 Y0 çizimin orijinidir: dosya çizimin koordinatlarını kullanır.",
+  "X0 Y0 is the lower-left corner of the sheet (sheet {v0}).": "X0 Y0 levhanın sol alt köşesidir (levha {v0}).",
+  "X0 Y0 is the lower-left corner of each sheet.": "X0 Y0 her levhanın sol alt köşesidir.",
+  "{v0} sheets: {v1} files (ZIP).": "{v0} levha: {v1} dosya (ZIP).",
+  "1 file.": "1 dosya.",
+  "{v0} files (ZIP).": "{v0} dosya (ZIP).",
+  "1 outline is not on a sheet: it goes in its own file in the drawing's coordinates.": "1 kontur hiçbir levhada değil: çizimin koordinatlarıyla kendi dosyasına yazılır.",
+  "{v0} outlines are not on a sheet: they go in their own file in the drawing's coordinates.": "{v0} kontur hiçbir levhada değil: çizimin koordinatlarıyla kendi dosyalarına yazılır.",
+  "Sheet {v0}: the sheet corner is not known (nested with an older version), so its file uses the drawing's coordinates. Nest again to zero it.": "Levha {v0}: levhanın köşesi bilinmiyor (eski bir sürümle yerleştirildi), bu yüzden dosyası çizimin koordinatlarını kullanır. Sıfırlamak için yeniden yerleştirin.",
+  "Not on a sheet": "Levha dışında",
+  "Sheet {v0}": "Levha {v0}",
+  "Sheet to simulate": "Simüle edilecek levha",
+  "Saved as “{v0}”.": "“{v0}” olarak kaydedildi.",
+  "not on a sheet: {v0}": "levha dışında: {v0}",
+  "Toolpaths per file: {v0}.": "Dosya başına takım yolları: {v0}.",
+  "Cut paths per file: {v0}.": "Dosya başına kesim yolları: {v0}.",
+  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Levha {v0}: kesim {v1} × {v2} {v3} levhanın dışına çıkıyor (X {v4} - {v5}, Y {v6} - {v7}). Kesmeden önce parçaların konumunu ve giriş hareketini kontrol edin."
 }

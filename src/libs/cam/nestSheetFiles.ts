@@ -16,6 +16,16 @@ export function normalizeNestExportScope(scope: NestExportScope, sheetCount: num
 }
 
 /** The sheets each file holds, in order (0-based sheet numbers). */
+/** File name part of one sheet (0-based) or of every sheet in one file: "sheet_2", "all_sheets". Nesting Studio and CNC / CAM Studio name their files alike. */
+export function nestSheetSuffix(sheet: number | 'all'): string {
+  return sheet === 'all' ? 'all_sheets' : `sheet_${sheet + 1}`;
+}
+
+/** The ZIP that holds one file per sheet: "<base>_sheets.zip". */
+export function nestSheetsZipName(base: string): string {
+  return `${base}_sheets.zip`;
+}
+
 export function nestExportFiles(scope: NestExportScope, sheetCount: number): number[][] {
   const s = normalizeNestExportScope(scope, sheetCount);
   const all = Array.from({ length: sheetCount }, (_, i) => i);

@@ -29,7 +29,15 @@ import {
   planKerfToolpaths,
   simulateGcodeToolpath,
   inspectNestExport,
+  cutExtent,
+  extentOnSheet,
+  nestSheetSuffix,
+  nestSheetsZipName,
+  sheetLocalCutDoc,
+  splitCutByNestSheet,
+  type NestCutSplit,
 } from '@cam/index';
+import { createZipArchive } from '@export/zipPackager';
 import { useUiI18n } from './UiLanguageContext';
 import { NumberInput } from './NumberInput';
 import {
@@ -40,7 +48,31 @@ import {
   camMovedBordersText, camNoKerfOnTheLineText, camNoToolpathsText, camOnTheLineText, camPartsOnTheLineText,
   camReapplyForBitText, camReferenceLayerText, camRoundedNote, camScopeCountText, camScopeDrilledText, camScopeOutlinesText, camSelectedDrillPointsText,
   camSameDepthText, camSimulatedText, camSkippedNarrowText, camStaleKerfText, camTooNarrowNote, camTooSmallText,
+  camOffSheetText, camOriginNoteText, camPerFileText, camSavedAsText, camSheetName, camSimSheetLabel, camToolpathCountText,
 } from './camStudioText';
+
+/** One file of the cut job: the parts of one nest sheet zeroed at its corner, or (sheet null) the drawing's coordinates. */
+interface CutJob {
+  /** 1-based sheet number, null for outlines on no sheet / a drawing without a nest. */
+  sheet: number | null;
+  origin: Point2D | null;
+  size: { w: number; h: number } | null;
+  ids: string[];
+}
+
+/** One job per sheet (in sheet order), then the outlines on no sheet; a drawing without a nest is one job as before. */
+function cutJobs(split: NestCutSplit, allIds: readonly string[]): CutJob[] {
+  if (split.sheets.length === 0) return [{ sheet: null, origin: null, size: null, ids: [...allIds] }];
+  const jobs: CutJob[] = split.sheets.map((s) => ({ sheet: s.sheet + 1, origin: s.origin, size: s.size, ids: s.ids }));
+  if (split.rest.length > 0) jobs.push({ sheet: null, origin: null, size: null, ids: split.rest });
+  return jobs;
+}
+
+/** File name of a job: "<base>_sheet_2.nc"; outlines on no sheet next to sheets: "<base>_drawing.nc"; no nest: "<base>.nc". */
+function jobFileName(base: string, job: CutJob, jobs: readonly CutJob[], ext: string): string {
+  if (job.sheet !== null) return `${base}_${nestSheetSuffix(job.sheet - 1)}.${ext}`;
+  return jobs.length > 1 ? `${base}_drawing.${ext}` : `${base}.${ext}`;
+}
 
 /**
  * CNC / CAM Studio (GCODEOUT) — one guided workflow:
@@ -58,7 +90,8 @@ export interface CamStudioDialogProps {
     nextSelection?: Set<string>,
     onOutcome?: (applied: boolean) => void,
   ) => void;
-  onDownloadText: (fileName: string, content: string, mime?: string) => void;
+  /** Downloads one file: text, or bytes (the ZIP of one file per nest sheet). */
+  onDownloadText: (fileName: string, content: string | Uint8Array, mime?: string) => void;
   /** Close the studio and start a canvas command (GEOMDOCTOR, DOGBONE, CUTLIST). */
   /** Start a canvas command; `scopeIds` (empty = whole drawing) becomes its noun-first selection. */
   onRunCommand: (cmd: string, scopeIds?: readonly string[]) => void;
@@ -202,7 +235,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const [holdingTabs, setHoldingTabs] = useState(mem?.holdingTabs ?? 2);
   const [includeOpen, setIncludeOpen] = useState(mem?.includeOpen ?? false);
   const [arcs, setArcs] = useState(mem?.arcs ?? true);
-  const [camSim, setCamSim] = useState<{ sim: GcodeSimulationResult; key: string; comp: 'G41' | 'G42' | null } | null>(null);
+  const [camSim, setCamSim] = useState<{ sim: GcodeSimulationResult; key: string; comp: 'G41' | 'G42' | null; sheet: number | null } | null>(null);
   const [camSimStep, setCamSimStep] = useState(0);
   const [camMsg, setCamMsg] = useState('');
   const mountedRef = useRef(true);
@@ -537,7 +570,34 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     arcs,
     depthById,
   });
-  const jobKey = JSON.stringify([cutIds, { ...gcodeOptions(), depthById: [...depthById] }, doc.modifiedAt ?? '', doc.entities.length]);
+  // cam-plader-nulpunkt-01: after 2D Nesting every sheet is its own file, zeroed at the sheet's lower-left corner
+  // (the split and the names of Nesting Studio's own sheet export). Without a nest there is one job, exactly as before.
+  const gcodeJobs = useMemo(() => cutJobs(splitCutByNestSheet(doc, cutIds), cutIds), [doc, cutIds]);
+  const fileJobs = useMemo(() => cutJobs(splitCutByNestSheet(doc, fileCutIds), fileCutIds), [doc, fileCutIds]);
+  const [simJobIdx, setSimJobIdx] = useState(0);
+  const simJobIndex = Math.min(simJobIdx, gcodeJobs.length - 1);
+  const simJob = gcodeJobs[simJobIndex];
+  const originNoteOf = (jobs: readonly CutJob[]) => {
+    const sheets = jobs.flatMap((j) => (j.sheet === null ? [] : [j.sheet]));
+    const rest = sheets.length > 0 ? (jobs.find((j) => j.sheet === null)?.ids.length ?? 0) : 0;
+    return camOriginNoteText(sheets, rest, jobs.filter((j) => j.sheet !== null && !j.origin).map((j) => j.sheet!), uiLang);
+  };
+  const originNote = cutIds.length > 0 ? originNoteOf(gcodeJobs) : '';
+  const hasSheetJobs = (jobs: readonly CutJob[]) => jobs.some((j) => j.sheet !== null);
+  const baseName = doc.name.replace(/\W+/g, '_');
+  /** Drawing units → G-code units. */
+  const docToOut = UNIT_TO_MM[units] / (camGcodeUnit === 'in' ? 25.4 : 1);
+  const num = (v: number) => Number(v.toFixed(3));
+  /** One job as G-code: a sheet's parts moved so that its lower-left corner is X0 Y0. */
+  const jobGcode = (job: CutJob) =>
+    exportDocumentToGcode(job.origin ? sheetLocalCutDoc(doc, job.ids, job.origin) : doc, job.ids, gcodeOptions());
+  /** "⚠ Sheet 2: the cut reaches outside …" when a sheet's cut leaves the sheet (`k` converts the sheet size). */
+  const offSheetText = (job: CutJob, ext: ReturnType<typeof cutExtent>, k: number, unitLabel: string, tol: number) => {
+    if (job.sheet === null || !job.origin || !job.size || !ext || extentOnSheet(ext, job.size.w * k, job.size.h * k, tol)) return null;
+    return camOffSheetText(job.sheet, num(job.size.w * k), num(job.size.h * k), unitLabel, num(ext.minX), num(ext.maxX), num(ext.minY), num(ext.maxY), uiLang);
+  };
+  const gcodeTol = camGcodeUnit === 'in' ? 0.0005 : 0.01;
+  const jobKey = JSON.stringify([simJob?.sheet ?? null, simJob?.ids ?? cutIds, { ...gcodeOptions(), depthById: [...depthById] }, doc.modifiedAt ?? '', doc.entities.length]);
   const previewRef = useRef<HTMLDivElement>(null);
   const revealResult = () => requestAnimationFrame(() => previewRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
   const simStale = Boolean(camSim && camSim.key !== jobKey);
@@ -554,10 +614,10 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   };
 
   const compensationNote = (comp: 'G41' | 'G42') => camCompensationNoteText(comp, uiLang);
-  const runSimulation = (gcode: string) => {
+  const runSimulation = (gcode: string, sheet: number | null = null) => {
     const sim = simulateGcodeToolpath(gcode);
     const comp = gcode.match(/^(G41|G42)\b/m)?.[1];
-    setCamSim({ sim, key: jobKey, comp: comp === 'G41' || comp === 'G42' ? comp : null });
+    setCamSim({ sim, key: jobKey, comp: comp === 'G41' || comp === 'G42' ? comp : null, sheet });
     setCamSimStep(sim.segments.length);
     setView(null);
     return sim;
@@ -585,17 +645,28 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       setCamMsg(`${tr('Not simulated', 'Simulering stoppet')}. ${kerfBlocker ?? gcodeBlocker}`);
       return;
     }
-    const res = exportDocumentToGcode(doc, cutIds, gcodeOptions());
+    // After nesting the chosen sheet is simulated on its own: preview, distances and time are for that file
+    const job = simJob;
+    const res = jobGcode(job);
     if (res.error) {
       setCamSim(null);
       setCamMsg(`${tr('Simulation blocked', 'Simulering stoppet')}. ${res.error}`);
       return;
     }
-    const sim = runSimulation(res.gcode);
-    setCamMsg(camSimulatedText(
+    const sim = runSimulation(res.gcode, job.sheet);
+    const text = camSimulatedText(
       res.pathCount, res.passCount, sim.totalCutDistance.toFixed(0), sim.totalRapidDistance.toFixed(0), sim.units, onTheLine ? onTheLineMsg : null, uiLang,
-    ));
+    );
+    const off = offSheetText(job, cutExtent(sim.segments), docToOut, camGcodeUnit, gcodeTol);
+    setCamMsg([hasSheetJobs(gcodeJobs) ? `${camSheetName(job.sheet, uiLang)}: ${text}` : text, ...(off ? [off] : [])].join(' '));
     revealResult();
+  };
+
+  /** Narrow outlines left out, per sheet after nesting (they are in no file). */
+  const skippedNarrowParts = (jobs: readonly CutJob[], skip: readonly string[], text: (n: number) => string) => {
+    if (skip.length === 0) return [] as string[];
+    if (!hasSheetJobs(jobs)) return [text(skip.length)];
+    return cutJobs(splitCutByNestSheet(doc, skip), skip).map((j) => `${camSheetName(j.sheet, uiLang)}: ${text(j.ids.length)}`);
   };
 
   const exportGcode = () => {
@@ -608,21 +679,40 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       setCamMsg(camGcodeBlockedText((kerfBlocker ?? gcodeBlocker)!, uiLang));
       return;
     }
-    const res = exportDocumentToGcode(doc, cutIds, gcodeOptions());
-    if (res.error) {
-      setCamMsg(camGcodeBlockedText(res.error, uiLang));
+    const results = gcodeJobs.map((job) => ({ job, res: jobGcode(job) }));
+    const failed = results.find((r) => r.res.error);
+    if (failed) {
+      setCamMsg(camGcodeBlockedText(failed.res.error!, uiLang));
       return;
     }
-    onDownloadText(`${doc.name.replace(/\W+/g, '_')}.nc`, res.gcode, 'text/plain');
-    // Simulate the exported program using the same interpreter as the Simulate button.
-    runSimulation(res.gcode);
-    const arcCount = (res.gcode.match(/^G[23] /gm) ?? []).length;
+    const files = results.map(({ job, res }) => ({ name: jobFileName(baseName, job, gcodeJobs, 'nc'), data: res.gcode }));
+    const fileName = files.length === 1 ? files[0].name : nestSheetsZipName(baseName);
+    if (files.length === 1) onDownloadText(fileName, files[0].data, 'text/plain');
+    else onDownloadText(fileName, createZipArchive(files), 'application/zip');
+    // Simulate the exported program (the chosen sheet) using the same interpreter as the Simulate button.
+    const shown = results[simJobIndex];
+    runSimulation(shown.res.gcode, shown.job.sheet);
+    const sims = results.map((r) => simulateGcodeToolpath(r.res.gcode));
+    const arcCount = results.reduce((a, r) => a + (r.res.gcode.match(/^G[23] /gm) ?? []).length, 0);
+    const pathCount = results.reduce((a, r) => a + r.res.pathCount, 0);
+    const passCount = Math.max(...results.map((r) => r.res.passCount));
     const format = camGcodeUnit === 'in' ? tr('G20 inch', 'G20 tommer') : 'G21 mm';
-    const parts = [camGcodeExportedText(camPost.toUpperCase(), format, res.pathCount, res.passCount, arcCount, uiLang)];
-    if (tooSmall.skip.length > 0) parts.push(camSkippedNarrowText(tooSmall.skip.length, uiLang));
+    const parts = [camGcodeExportedText(camPost.toUpperCase(), format, pathCount, passCount, arcCount, uiLang)];
+    if (hasSheetJobs(gcodeJobs)) {
+      parts.push(originNoteOf(gcodeJobs), camSavedAsText(fileName, uiLang));
+      parts.push(camPerFileText('gcode', results.map((r, i) => ({
+        n: r.job.sheet,
+        text: `${camToolpathCountText(r.res.pathCount, r.res.passCount, uiLang)}, ≈ ${formatMachineTime(sims[i].estimatedTimeSec)}`,
+      })), uiLang));
+    }
+    parts.push(...skippedNarrowParts(gcodeJobs, tooSmall.skip, (n) => camSkippedNarrowText(n, uiLang)));
     if (tooSmall.drill.length > 0) parts.push(camDrilledText(tooSmall.drill.length, camDrill, uiLang));
     if (onTheLine) parts.push(camPartsOnTheLineText(onTheLineMsg, uiLang));
     if (duplicateMsg) parts.push(`⚠ ${duplicateMsg}`);
+    results.forEach((r, i) => {
+      const off = offSheetText(r.job, cutExtent(sims[i].segments), docToOut, camGcodeUnit, gcodeTol);
+      if (off) parts.push(off);
+    });
     parts.push(tr('Dry-run the exported program above the sheet before the first real cut.', 'Prøvekør det eksporterede program over pladen før første snit.'));
     setCamMsg(parts.join(' '));
     revealResult();
@@ -639,23 +729,46 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       setCamMsg(camExportBlockedText((fileKerfBlocker ?? fileBlocker)!, uiLang));
       return;
     }
-    // Only the cut paths: no paper-space layouts (title blocks, viewports) in a laser / plasma file
-    const cutDoc: CadDocument = {
-      ...doc,
-      entities: doc.entities.filter((e) => ids.has(e.id)),
-      layouts: doc.layouts.map((l) => ({ ...l, paperEntities: [], viewports: [] })),
-      activeSpace: 'model',
-    };
-    const base = `${doc.name.replace(/\W+/g, '_')}_cut`;
-    if (kind === 'dxf') onDownloadText(`${base}.dxf`, writeDxf(cutDoc), 'application/dxf');
-    else
-      onDownloadText(
-        `${base}.svg`,
+    const base = `${baseName}_cut`;
+    // After nesting: one file per sheet, zeroed at the sheet's lower-left corner (as Nesting Studio's own export)
+    const built = fileJobs.map((job) => {
+      const local = job.origin ? sheetLocalCutDoc(doc, job.ids, job.origin) : doc;
+      const keep = new Set(job.ids);
+      // Only the cut paths: no paper-space layouts (title blocks, viewports) in a laser / plasma file
+      const cutDoc: CadDocument = {
+        ...local,
+        entities: local.entities.filter((e) => keep.has(e.id)),
+        layouts: doc.layouts.map((l) => ({ ...l, paperEntities: [], viewports: [] })),
+        activeSpace: 'model',
+      };
+      const data = kind === 'dxf'
+        ? writeDxf(cutDoc)
         // curves within 0.002 mm (the SVG exporter alone flattens big arcs by more than a laser kerf)
-        exportDocumentToSvg({ ...cutDoc, entities: densifyCurvesForCutFile(doc, cutDoc.entities) }, { theme: 'light', background: false, minCoordinateDecimals: 8, constructionLines: false }),
-        'image/svg+xml',
-      );
-    const exported = camCutFileExportedText(ids.size, kind.toUpperCase(), kerfCount > 0, units, fileSkip.length, uiLang);
+        : exportDocumentToSvg({ ...cutDoc, entities: densifyCurvesForCutFile(local, cutDoc.entities) }, { theme: 'light', background: false, minCoordinateDecimals: 8, constructionLines: false });
+      let ext: ReturnType<typeof cutExtent> = null;
+      for (const e of cutDoc.entities) {
+        const bb = entityBBox(e, cutDoc);
+        if (!isBBoxValid(bb)) continue;
+        ext = ext
+          ? { minX: Math.min(ext.minX, bb.minX), minY: Math.min(ext.minY, bb.minY), maxX: Math.max(ext.maxX, bb.maxX), maxY: Math.max(ext.maxY, bb.maxY) }
+          : { minX: bb.minX, minY: bb.minY, maxX: bb.maxX, maxY: bb.maxY };
+      }
+      return { job, name: jobFileName(base, job, fileJobs, kind), data, ext };
+    });
+    const mime = kind === 'dxf' ? 'application/dxf' : 'image/svg+xml';
+    const fileName = built.length === 1 ? built[0].name : nestSheetsZipName(base);
+    if (built.length === 1) onDownloadText(fileName, built[0].data, mime);
+    else onDownloadText(fileName, createZipArchive(built.map((b) => ({ name: b.name, data: b.data }))), 'application/zip');
+    const exportedAll = camCutFileExportedText(ids.size, kind.toUpperCase(), kerfCount > 0, units, fileSkip.length, uiLang);
+    const sheetParts = hasSheetJobs(fileJobs)
+      ? [
+          originNoteOf(fileJobs),
+          camSavedAsText(fileName, uiLang),
+          camPerFileText('cut', built.map((b) => ({ n: b.job.sheet, text: b.job.ids.length })), uiLang),
+          ...built.flatMap((b) => offSheetText(b.job, b.ext, 1, units, 1e-3 / UNIT_TO_MM[units]) ?? []),
+        ]
+      : [];
+    const exported = [exportedAll, ...sheetParts].join(' ');
     // XLINE / RAY are never in the cut scope: say so when the scope holds some, instead of leaving them out silently.
     const construction = doc.entities.filter(
       (e) => (e.type === 'xline' || e.type === 'ray') && isEntityVisible(e, doc) && (effectiveMode !== 'selection' || selectedIds.has(e.id)),
@@ -928,6 +1041,11 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 </>
               )}
             </div>
+            {originNote && (
+              <div data-testid="cam-origin-note">
+                <strong>⌖</strong> {originNote}
+              </div>
+            )}
           </div>
 
           <div className="cam-step-strip" data-testid="cam-step-strip" aria-label={tr('CNC workflow steps', 'CNC-arbejdsgang')}>
@@ -1179,7 +1297,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
               <div ref={previewRef} data-testid="cam-toolpath-preview" style={{ border: '1px solid var(--border-bright)', borderRadius: 8, padding: 8, background: 'var(--bg-panel-alt)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12, marginBottom: 6, color: 'var(--text-main)' }}>
                   <span>
-                    <strong>{camSim.comp ? tr('Programmed contour', 'Programmeret omrids') : tr('Toolpath preview', 'Visning af værktøjsbane')}</strong> — <span style={swatch('var(--accent)')} />{tr('cut', 'snit')} · <span style={swatch('var(--amber)', true)} />{tr('rapid move', 'hurtig bevægelse')} ·{' '}
+                    <strong>{camSim.comp ? tr('Programmed contour', 'Programmeret omrids') : tr('Toolpath preview', 'Visning af værktøjsbane')}</strong>
+                    {camSim.sheet !== null && <strong data-testid="cam-sim-sheet-name"> · {camSheetName(camSim.sheet, uiLang)}</strong>} —<span style={swatch('var(--accent)')} />{tr('cut', 'snit')} · <span style={swatch('var(--amber)', true)} />{tr('rapid move', 'hurtig bevægelse')} ·{' '}
                     <span style={{ ...swatch('var(--green)'), width: 8, height: 8, borderTop: 'none', borderRadius: 4, background: 'var(--green)' }} />{tr('drill. Scroll to zoom, drag to pan.', 'boring. Rul for at zoome, og træk for at flytte visningen.')}
                   </span>
                   <span style={{ display: 'flex', gap: 6 }}>
@@ -1299,6 +1418,16 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
           <button type="button" className="mini-btn" data-testid="cam-apply-kerf" onClick={() => applyKerf()}>
             {tr('Apply Kerf Offset', 'Beregn kompenserede baner')}
           </button>
+          {gcodeJobs.length > 1 && (
+            <label className="check-inline" style={{ display: 'inline-flex', flexDirection: 'row', alignItems: 'center', gap: 4, fontSize: 12, color: 'var(--text-main)' }}>
+              {camSimSheetLabel(uiLang)}
+              <select data-testid="cam-sim-sheet" value={simJobIndex} onChange={(e) => setSimJobIdx(Number(e.target.value))}>
+                {gcodeJobs.map((j, i) => (
+                  <option key={j.sheet ?? 'rest'} value={i}>{camSheetName(j.sheet, uiLang)}</option>
+                ))}
+              </select>
+            </label>
+          )}
           <button type="button" className="mini-btn" data-testid="cam-simulate" onClick={simulate}>
             {tr('Simulate Toolpath', 'Simulér værktøjsbane')}
           </button>

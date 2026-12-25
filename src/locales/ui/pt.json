@@ -9528,5 +9528,22 @@
   "1 construction line (XLINE/RAY) is drawn trimmed to the SVG frame.": "1 linha de construção (XLINE/RAY) é desenhada recortada na moldura do SVG.",
   "{v0} construction lines (XLINE/RAY) are drawn trimmed to the SVG frame.": "{v0} linhas de construção (XLINE/RAY) são desenhadas recortadas na moldura do SVG.",
   "1 construction line (XLINE/RAY) is left out of the cutting file, so it is never cut.": "1 linha de construção (XLINE/RAY) fica fora do arquivo de corte, então nunca é cortada.",
-  "{v0} construction lines (XLINE/RAY) are left out of the cutting file, so they are never cut.": "{v0} linhas de construção (XLINE/RAY) ficam fora do arquivo de corte, então nunca são cortadas."
+  "{v0} construction lines (XLINE/RAY) are left out of the cutting file, so they are never cut.": "{v0} linhas de construção (XLINE/RAY) ficam fora do arquivo de corte, então nunca são cortadas.",
+  "X0 Y0 is the drawing's origin: the file uses the drawing's coordinates.": "X0 Y0 é a origem do desenho: o arquivo usa as coordenadas do desenho.",
+  "X0 Y0 is the lower-left corner of the sheet (sheet {v0}).": "X0 Y0 é o canto inferior esquerdo da chapa (chapa {v0}).",
+  "X0 Y0 is the lower-left corner of each sheet.": "X0 Y0 é o canto inferior esquerdo de cada chapa.",
+  "{v0} sheets: {v1} files (ZIP).": "{v0} chapas: {v1} arquivos (ZIP).",
+  "1 file.": "1 arquivo.",
+  "{v0} files (ZIP).": "{v0} arquivos (ZIP).",
+  "1 outline is not on a sheet: it goes in its own file in the drawing's coordinates.": "1 contorno não está em nenhuma chapa: ele vai para um arquivo próprio, nas coordenadas do desenho.",
+  "{v0} outlines are not on a sheet: they go in their own file in the drawing's coordinates.": "{v0} contornos não estão em nenhuma chapa: eles vão para um arquivo próprio, nas coordenadas do desenho.",
+  "Sheet {v0}: the sheet corner is not known (nested with an older version), so its file uses the drawing's coordinates. Nest again to zero it.": "Chapa {v0}: o canto da chapa não é conhecido (aninhada com uma versão anterior), então o arquivo usa as coordenadas do desenho. Faça o aninhamento de novo para zerá-la.",
+  "Not on a sheet": "Fora das chapas",
+  "Sheet {v0}": "Chapa {v0}",
+  "Sheet to simulate": "Chapa a simular",
+  "Saved as “{v0}”.": "Salvo como «{v0}».",
+  "not on a sheet: {v0}": "fora das chapas: {v0}",
+  "Toolpaths per file: {v0}.": "Percursos por arquivo: {v0}.",
+  "Cut paths per file: {v0}.": "Trajetos de corte por arquivo: {v0}.",
+  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Chapa {v0}: o corte sai da chapa de {v1} × {v2} {v3} (X {v4} a {v5}, Y {v6} a {v7}). Verifique a posição das peças e a entrada antes de cortar."
 }
