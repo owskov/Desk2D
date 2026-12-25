@@ -9,7 +9,7 @@ import {
 } from '@core/index';
 import { parseDwg } from '@dwg/reader';
 import { writeDwg } from '@dwg/writer';
-import { inspectDxfExport, parseDxf, writeDxf } from '@dxf/index';
+import { dxfLosses, inspectDxfExport, parseDxf, writeDxf } from '@dxf/index';
 import { exportDocumentToGcode, extractNestableParts } from '@cam/index';
 import { cleanDocumentForLaser, getDefaultLaserProfile, writeLaserDxf } from '../laser/laserCleanup';
 import { getAiLaserPreset, prepareAiForLaser, writeAiLaserOutput } from '../laser/aiToLaser';
@@ -18,7 +18,7 @@ import { exportDocumentToSvg } from './svgExporter';
 import { analyzeSplitParts, buildSplitPartsExportBatch, createDefaultSplitProfile } from './partSplitter';
 import { buildBatchFormatZip, buildSaveAllArtifacts } from './batchFileOps';
 import { createETransmitPackageWithListing } from './zipPackager';
-import { dwgLossQuestion, dwgLossQuestionFiles, saveDetail } from './saveNotice';
+import { dwgLossQuestion, dwgLossQuestionFiles, dxfLossQuestion, saveDetail, withDxfLossText } from './saveNotice';
 import { exportMultiLayoutPdf } from './multiPagePdf';
 import { loadAppLanguage, SUPPORTED_APP_LANGUAGES, tUi } from '@core/i18n';
 import { pdfUnderlaysInDrawing } from '@core/pdfUnderlayExchange';
@@ -174,6 +174,49 @@ describe('underlag-i-dxf-01: a PDF underlay never becomes loose lines in a saved
       });
     }
   }
+
+  // underlag-i-dxf-02: Save as DXF now writes XREFs as blocks (dxf-xref-tab): an underlay inside one is no block content.
+  for (const variant of VARIANTS) {
+    it(`DXF with XREFs as blocks leaves the underlay out (${variant})`, () => {
+      const dxf = writeDxf(drawing(variant), { xrefsAsBlocks: true });
+      expect(textHasUnderlay(dxf)).toBe(false);
+      const back = parseDxf(dxf, 'Underlag.dxf');
+      expect(hasUnderlay([...back.entities, ...Object.values(back.blocks).flatMap((b) => b.entities)])).toBe(false);
+    });
+  }
+
+  it('a drawing with an XREF, an array and a PDF underlay gets one question before DXF that names all three', () => {
+    const doc = drawing('xref');
+    const base = makeBaseProps(doc);
+    // An array the DXF cannot keep, and the underlay also at the top level.
+    doc.entities.push({ ...base, id: 'arr-a', type: 'line', p1: pt(0, 0), p2: pt(10, 0), arrayMeta: { id: 'arr' } } as unknown as CadEntity);
+    const { arrayNotice } = inspectDxfExport(doc, 'en');
+    const text = withDxfLossText(arrayNotice!, dxfLossQuestion(dxfLosses(doc), 'en'));
+    expect(text).toContain('The PDF underlay plan.pdf is left out of the DXF file.');
+    expect(text).toMatch(/array/i);
+    expect(text).toContain('1 XREF is saved as a block.');
+    expect(text.indexOf('plan.pdf')).toBeLessThan(text.indexOf('XREF'));
+  });
+
+  it('the SVG frame counts neither underlays nor construction lines, also inside blocks', () => {
+    const viewBox = (svg: string) => /viewBox="([^"]+)"/.exec(svg)?.[1];
+    const own = drawing('plain');
+    const bare = { ...own, entities: own.entities.filter((e) => e.type !== 'pdfunderlay') };
+    const base = makeBaseProps(own);
+    const underlay = own.entities.find((e) => e.type === 'pdfunderlay')!;
+    const xline = { ...base, id: 'xl', type: 'xline', origin: pt(900, 900), dir: pt(1, 0) } as CadEntity;
+    const blocked: CadDocument = {
+      ...bare,
+      blocks: { ...bare.blocks, REF: { name: 'REF', basePoint: pt(0, 0), entities: [underlay, xline] } as CadDocument['blocks'][string] },
+      entities: [...bare.entities, underlay, { ...base, id: 'ins', type: 'insert', blockName: 'REF', position: pt(0, 0), scaleX: 1, scaleY: 1, rotation: 0 } as CadEntity],
+    };
+    const expected = viewBox(exportDocumentToSvg(bare, { theme: 'light', background: false }));
+    expect(expected).toBeTruthy();
+    expect(viewBox(exportDocumentToSvg(blocked, { theme: 'light', background: false }))).toBe(expected);
+    expect(viewBox(exportDocumentToSvg(blocked, { theme: 'light', background: false, constructionLines: false }))).toBe(expected);
+    // A picture of the screen draws the underlay, so its frame takes it in.
+    expect(viewBox(exportDocumentToSvg(blocked, { theme: 'light', background: false, underlays: true }))).not.toBe(expected);
+  });
 
   it('Batch, Save All and eTransmit write DXF, DWG and SVG without the underlay; the .f2d keeps it', async () => {
     const doc = drawing('hidden');

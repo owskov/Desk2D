@@ -32,7 +32,13 @@ it('binds visible XREF overrides in both formats without changing the source', a
   };
   doc.entities = [ref, { ...ref, id: 'other', loaded: false }];
   expect(boundXrefChild(ref, { ...ref.entities[0], color: '#008800' })?.color).toBe('#008800');
-  expect(summarizeDxfExportSimplifications(doc, 'da').join(' ')).toContain('1 XREF udeladt');
+  // A drawing saved as DXF keeps both as XREFs, as DWG does (dxf-xref-tab-01).
+  expect(summarizeDxfExportSimplifications(doc, 'da')).toContain('XREFs saved as blocks (2)');
+  expect(parseDxf(writeDxf(doc, { xrefsAsBlocks: true })).entities).toMatchObject([
+    { type: 'xref', name: 'Link', loaded: true, layerOverrides: ref.layerOverrides, position: { x: 10, y: 0 } },
+    { type: 'xref', name: 'Link', loaded: false },
+  ]);
+  // A file for machines binds the visible XREF as loose objects with its layer settings, as before.
   for (const result of [parseDxf(writeDxf(doc))]) {
     expect(result.entities).toHaveLength(1);
     expect(result.entities[0]).toMatchObject({ type: 'line', p1: { x: 10, y: 0 }, lineweight: 0.5 });

@@ -252,7 +252,7 @@ export function createETransmitPackageWithListing(
 
   const files: Array<{ name: string; data: Uint8Array | string }> = [
     { name: dwgName, data: dwg.dwgBytes },
-    { name: `${base}.dxf`, data: writeDxf(pkgDoc) },
+    { name: `${base}.dxf`, data: writeDxf(pkgDoc, { xrefsAsBlocks: true }) },
     { name: `${base}.f2d`, data: serializeProject(pkgDoc) },
   ];
   const used = new Set<string>(files.map((f) => f.name.toLowerCase()));

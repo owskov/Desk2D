@@ -30,7 +30,7 @@ function underlayPdf() {
 export default {
   id: 'pdf_underlay_dxf',
   title: 'A PDF underlay is left out of DXF, DWG and SVG, and the save says so first (PDF import or EXPLODE for its lines)',
-  commands: ['PDFATTACH', 'CIRCLE', 'DXFOUT', 'SAVEAS', 'SVGOUT'],
+  commands: ['PDFATTACH', 'CIRCLE', 'DXFOUT', 'SAVEAS', 'XLINE', 'SVGOUT'],
   async run(ctx) {
     const { assert, recordStep, getActiveDoc, waitRaf, worldToPagePoint, clickRibbonTab } = ctx;
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'd2d-underlay-'));
@@ -166,17 +166,29 @@ export default {
           return `Asked: "${text.split('\n').find((l) => /plan\.pdf/.test(l))?.slice(0, 200)}"; ${path.basename(file)} saved`;
         });
 
-      await recordStep('Export SVG leaves the underlay out and says so; EXPLODE still gives its lines', 'Output > Export SVG; type EXPLODE > click the underlay\'s frame line > Enter',
-        'Visible outcome; the way to lines still works', async () => {
+      await recordStep('Export SVG leaves the underlay out and says so, next to the construction-line note; EXPLODE still gives its lines',
+        'Insert > XLine (2 clicks); Output > Export SVG; type EXPLODE > click the underlay\'s frame line > Enter',
+        'Visible outcome; both SVG notes; the way to lines still works', async () => {
           await esc();
+          // A construction line below the underlay: the SVG draws it trimmed and says so (svg-konstruktionslinjer).
+          await clickRibbonTab(page, 'Insert');
+          await tool('XLINE');
+          await clickWorld(at.x - 60, at.y - 40);
+          await clickWorld(at.x + 60, at.y - 40);
+          await esc();
+          assert((await getActiveDoc(page)).entities.some((e) => e.type === 'xline'), 'XLine with two clicks must draw an XLINE');
           await clickRibbonTab(page, 'Output');
           const from = downloads.length;
           await tool('SVGOUT');
           const file = await takeDownload(from);
           const svg = fs.readFileSync(file, 'utf8');
-          assert((svg.match(/<(?:line|polyline|path|polygon)\b/g) ?? []).length <= 1, `The SVG must hold only the circle, got ${svg.slice(0, 300)}`);
+          // The circle and the trimmed XLINE; the underlay's frame and diagonal would be two more.
+          assert((svg.match(/<(?:line|polyline|path|polygon)\b/g) ?? []).length <= 2, `The SVG must hold only the circle and the XLINE, got ${svg.slice(0, 300)}`);
           const notice = await page.getByTestId('file-notice').innerText({ timeout: 3000 }).catch(() => '');
           assert(/The PDF underlay plan\.pdf is left out of the SVG file\./.test(notice), `Export SVG must say the underlay is left out, got "${notice.slice(0, 200)}"`);
+          const logs = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().lastLogs.join('\n'));
+          assert(/construction line \(XLINE\/RAY\) is drawn trimmed to the SVG frame/.test(logs) &&
+            /The PDF underlay plan\.pdf is left out of the SVG file\./.test(logs), `The history must show both SVG notes, got "${logs.slice(-400)}"`);
           await esc();
           await page.getByTestId('cli-input').fill('EXPLODE');
           await page.getByTestId('cli-input').press('Enter');

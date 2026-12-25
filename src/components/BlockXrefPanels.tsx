@@ -64,6 +64,8 @@ export interface AttributeValuesEditorProps {
   /** Optional one-click "sync every copy of this block" (shown only when some copies are out of date). */
   onSyncBlock?: (blockName: string) => void;
   autoFocus?: boolean;
+  /** With `autoFocus`: the field (row tag) that gets the cursor instead of the first one (a double-clicked field). */
+  autoFocusTag?: string;
   /** Save drafts when focus leaves the editor (Properties panel). Off in the ATTEDIT dialog: Save/Enter only. */
   commitOnBlur?: boolean;
   /**
@@ -84,6 +86,7 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
   onCommit,
   onSyncBlock,
   autoFocus,
+  autoFocusTag,
   commitOnBlur = true,
   sharedRows,
   resetKey,
@@ -162,7 +165,7 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
           <input
             id={`attv-${insert.id}-${idx}`}
             // The dialog focuses this on open and selects it, so typing "4" replaces the "?" default directly.
-            data-autofocus={idx === 0 && autoFocus ? 'select' : undefined}
+            data-autofocus={autoFocus && (autoFocusTag && rows.some((x) => x.tag === autoFocusTag) ? r.tag === autoFocusTag : idx === 0) ? 'select' : undefined}
             type="text"
             disabled={disabled || r.constant}
             title={r.constant ? tr("A constant field has the same value on every copy. Change it in the block.") : undefined}
@@ -333,7 +336,7 @@ const AttributeSyncPanel: React.FC<Pick<AttributesPanelProps, 'doc' | 'onClose' 
 const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
   doc,
   selectedIds,
-  initialTab,
+  initialTab: requestedTab,
   onClose,
   onCommitDoc,
   onLog,
@@ -344,6 +347,9 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
   onZoomWindow,
 }) => {
   const { tr, trFmt } = useUiI18n();
+  // "values:<field>" = opened by a double-click on that field's text: the values tab with the cursor in that field.
+  const focusTag = requestedTab?.startsWith('values:') ? requestedTab.slice('values:'.length) : undefined;
+  const initialTab = focusTag !== undefined ? 'values' : requestedTab;
   // Model Space or the active layout (title blocks usually sit on a layout).
   const spaceEnts = doc.activeSpace === 'model' ? doc.entities : (doc.layouts?.find((l) => l.id === doc.activeSpace)?.paperEntities ?? []);
   // Every selected copy, in drawing order. With several, the dialog shows which one is edited (never a silent pick).
@@ -590,6 +596,7 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
                 doc={doc}
                 insert={selectedInsert}
                 autoFocus={initialTab === 'values'}
+                autoFocusTag={focusTag}
                 commitOnBlur={false}
                 sharedRows={allCopies ? sharedRows ?? undefined : undefined}
                 resetKey={editedKey}
