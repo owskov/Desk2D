@@ -49,7 +49,7 @@ import {
   MODEL_LINETYPE_SPACE,
   resolveDimStyle,
   resolveDynamicInsertEntities,
-  resolveEffectiveLayerStyle,
+  xrefChildDoc,
   resolveEntityColor,
   getPdfUnderlayPageSize,
   getPdfUnderlayWorldEntities,
@@ -909,13 +909,8 @@ function renderEntitySvg(
 
     case 'xref': {
       if (entity.loaded) {
-        const xrefDoc =
-          entity.layerOverrides && Object.keys(entity.layerOverrides).length > 0
-            ? {
-                ...doc,
-                layers: doc.layers.map((l) => resolveEffectiveLayerStyle(l, entity.layerOverrides)),
-              }
-            : doc;
+        // The Xref's own layers and overrides (xbind-lagfarver-01).
+        const xrefDoc = xrefChildDoc(doc, entity);
         const m = matBlockTransform(entity.position, entity.rotation, entity.scaleX, entity.scaleY, { x: 0, y: 0 });
         const childSvg: string[] = [];
         for (const ch of entity.entities) {

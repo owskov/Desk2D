@@ -20,6 +20,7 @@ export * from './blockOps';
 export * from './doubleClickEdit';
 export * from './findBlocks';
 export * from './tableNames';
+export * from './xrefLayers';
 export * from './isoFasteners';
 export * from './symbolLibrary';
 export * from './precisionOps';

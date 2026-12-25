@@ -677,6 +677,7 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         e.opacity <= 1 &&
         typeof e.loaded === 'boolean' &&
         isValidLayerOverrideMap(e.layerOverrides) &&
+        (e.layers === undefined || (Array.isArray(e.layers) && e.layers.every(isValidLayerRecord))) &&
         Array.isArray(e.entities) &&
         e.entities.every((child: unknown) => isValidEntityRecord(child, depth + 1))
       );

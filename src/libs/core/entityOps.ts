@@ -118,6 +118,7 @@ import {
   XrefEntity,
 } from './types';
 import { getLayer, isEntityLocked, isEntityVisible, layerColorAci, resolveEntityLinetype } from './colors';
+import { xrefChildDoc } from './xrefLayers';
 import { setBlockLinetypeScale } from './linetypeScale';
 import { entityLinetypeName } from './linetypePatterns';
 import { parseRichMText } from './richMtext';
@@ -3156,10 +3157,11 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       }
       if (entity.entities.length === 0) return bboxFromPoints([entity.position]);
       const m = matBlockTransform(entity.position, entity.rotation, entity.scaleX, entity.scaleY, { x: 0, y: 0 });
+      const xdoc = xrefChildDoc(doc, entity);
       let bb = emptyBBox();
       for (const child of entity.entities) {
-        if (!isEntityVisible(child, doc)) continue;
-        const eb = entityBBox(transformEntityByMatrix(child, m), doc, depth + 1);
+        if (!isEntityVisible(child, xdoc)) continue;
+        const eb = entityBBox(transformEntityByMatrix(child, m), xdoc, depth + 1);
         if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
       }
       return isBBoxValid(bb) ? bb : emptyBBox();
@@ -3558,10 +3560,11 @@ export function entityDistanceToPoint(entity: CadEntity, p: Point2D, doc: CadDoc
         if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
           children = clipEntitiesToPolygon(children, entity.clipPolygon, doc);
         }
+        const xdoc = xrefChildDoc(doc, entity);
         let best = Infinity;
         for (const c of children) {
-          if (!isEntityVisible(c, doc)) continue;
-          best = Math.min(best, entityDistanceToPoint(c, p, doc, depth + 1));
+          if (!isEntityVisible(c, xdoc)) continue;
+          best = Math.min(best, entityDistanceToPoint(c, p, xdoc, depth + 1));
         }
         if (Number.isFinite(best)) return best;
         if (entity.clipPolygon && entity.clipPolygon.length >= 3 && !pointInPolygon(p, entity.clipPolygon)) {
@@ -4374,8 +4377,9 @@ export function entityMatchesBox(
       if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
         children = clipEntitiesToPolygon(children, entity.clipPolygon, doc);
       }
+      const xdoc = xrefChildDoc(doc, entity);
       for (const ch of children) {
-        if (isEntityVisible(ch, doc) && entityMatchesBox(ch, box, true, doc, depth + 1)) return true;
+        if (isEntityVisible(ch, xdoc) && entityMatchesBox(ch, box, true, xdoc, depth + 1)) return true;
       }
       return false;
     }
@@ -4471,7 +4475,8 @@ export function entityToPrimitives(entity: CadEntity, doc: CadDocument, depth = 
       if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
         children = clipEntitiesToPolygon(children, entity.clipPolygon, doc);
       }
-      return children.filter((c) => isEntityVisible(c, doc)).flatMap((c) => entityToPrimitives(c, doc, depth + 1));
+      const xdoc = xrefChildDoc(doc, entity);
+      return children.filter((c) => isEntityVisible(c, xdoc)).flatMap((c) => entityToPrimitives(c, xdoc, depth + 1));
     }
     case 'pdfunderlay': {
       if (!entity.snapEnabled) return [];

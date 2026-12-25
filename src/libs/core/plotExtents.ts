@@ -8,7 +8,7 @@ import type { CadDocument, CadEntity, LayoutConfig } from './types';
 import { getLayer, isEntityVisible } from './colors';
 import { clipEntitiesToPolygon, entityBBox, transformEntityByMatrix } from './entityOps';
 import { resolveDynamicInsertEntities } from './blockOps';
-import { resolveEffectiveLayerStyle } from './v4BlockAndDataOps';
+import { xrefChildDoc } from './xrefLayers';
 import { trFmt, trUi, type AppLanguage } from './i18n';
 import { historyLine, historyPart } from './historyMessage';
 
@@ -62,9 +62,7 @@ function printedBBox(entity: CadEntity, doc: CadDocument, frozen: ReadonlySet<st
     // An unloaded reference prints nothing; a clipped one prints its clip area, as entityBBox says.
     if (!entity.loaded) return emptyBBox();
     if (entity.clipPolygon && entity.clipPolygon.length >= 3) return entityBBox(entity, doc, depth);
-    const xdoc = entity.layerOverrides && Object.keys(entity.layerOverrides).length > 0
-      ? { ...doc, layers: doc.layers.map((l) => resolveEffectiveLayerStyle(l, entity.layerOverrides)) }
-      : doc;
+    const xdoc = xrefChildDoc(doc, entity);
     const m = matBlockTransform(entity.position, entity.rotation, entity.scaleX, entity.scaleY, { x: 0, y: 0 });
     let bb = emptyBBox();
     for (const child of entity.entities) {

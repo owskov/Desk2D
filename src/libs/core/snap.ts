@@ -36,6 +36,7 @@ import {
 } from '@geom/index';
 import { CadDocument, CadEntity, EllipseEntity, LineEntity, MIN_CAMERA_ZOOM } from './types';
 import { isEntityVisible } from './colors';
+import { xrefChildDoc } from './xrefLayers';
 import {
   clipEntitiesToPolygon,
   entityBBox,
@@ -727,9 +728,10 @@ function collectEntitySnapCandidates(
       if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
         children = clipEntitiesToPolygon(children, entity.clipPolygon, doc);
       }
+      const xdoc = xrefChildDoc(doc, entity);
       for (const ch of children) {
-        if (!isEntityVisible(ch, doc)) continue;
-        collectEntitySnapCandidates(ch, cursor, basePoint, doc, aperture, out, depth + 1);
+        if (!isEntityVisible(ch, xdoc)) continue;
+        collectEntitySnapCandidates(ch, cursor, basePoint, xdoc, aperture, out, depth + 1);
       }
       break;
     }

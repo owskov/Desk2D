@@ -888,6 +888,13 @@ export interface XrefEntity extends BaseEntity {
   visRetain?: boolean;
   lastModifiedMs?: number;
   layerOverrides?: Record<string, LayerSymbologyOverride>;
+  /**
+   * xbind-lagfarver-01: the referenced drawing's own layers that `entities` use (colour, linetype, lineweight, on,
+   * frozen, locked, plot), so its objects are drawn and plotted as in their own drawing and keep these on XBIND.
+   * A nested Xref's layers are named `NESTED|LAYER`. Layer 0 and DEFPOINTS are the host's. Missing in drawings saved
+   * before Desk2D kept it: the children then use the host drawing's layers of the same name.
+   */
+  layers?: Layer[];
   position: Point2D;
   scaleX: number;
   scaleY: number;

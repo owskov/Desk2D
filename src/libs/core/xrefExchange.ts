@@ -4,6 +4,8 @@
 import { cloneEntity, transformEntityByMatrix } from './entityOps';
 import type { BlockDefinition, CadDocument, CadEntity, InsertEntity, Layer, LayerSymbologyOverride, XrefEntity } from './types';
 import { matBlockTransform, type Point2D } from '@geom/index';
+import { tableNameKey } from './tableNames';
+import { isHostSharedLayer } from './xrefLayers';
 
 /**
  * Between the XREF name and the source layer name in the layers of an XREF written as a block, e.g. `slup-S1$0$SLUP`,
@@ -25,20 +27,24 @@ export function xrefFileForFile(e: Pick<XrefEntity, 'fileName' | 'relativePath'>
 
 /** Copies (COPY, ARRAY) have new object ids but the same content and layer settings: they share one block. */
 export function xrefCopyKey(e: XrefEntity): string {
-  return JSON.stringify([e.name, e.entities, e.layerOverrides ?? {}], (k, v) => (k === 'id' ? undefined : v));
+  return JSON.stringify([e.name, e.entities, e.layerOverrides ?? {}, e.layers ?? []], (k, v) => (k === 'id' ? undefined : v));
 }
 
 /** Characters a layer or block name in a file may not hold; the source name is then kept in the data. */
 export const XREF_UNSAFE_NAME = /[<>/":;?*|=,`\\]/;
 
 /**
- * The `FILE$0$LAYER` layer of an XREF copy: the layer its objects are drawn with in Desk2D (the drawing's own layer
- * of that name, else the default), with this copy's layer settings.
+ * The `FILE$0$LAYER` layer of an XREF copy: the layer its objects are drawn with in Desk2D (the XREF's own layer of
+ * that name, xbind-lagfarver-01; for an XREF without a layer table the drawing's own layer of that name, else the
+ * default), with this copy's layer settings. Other programs then show the copy as Desk2D does, as a bound XREF.
  */
 export function xrefHelperLayer(
   hostLayers: readonly Layer[], src: string, name: string, overrides: Record<string, LayerSymbologyOverride> | undefined,
+  ownLayers?: readonly Layer[],
 ): Layer {
-  const host = hostLayers.find((l) => l.name === src);
+  const key = tableNameKey(src);
+  const own = isHostSharedLayer(src) ? undefined : ownLayers?.find((l) => tableNameKey(l.name) === key);
+  const host = own ?? hostLayers.find((l) => l.name === src);
   const base: Layer = host ?? {
     name: src, color: '#ffffff', linetype: 'CONTINUOUS', lineweight: 0.25, lineweightDefault: true,
     visible: true, frozen: false, locked: false, printable: true,
@@ -146,7 +152,7 @@ export function xrefsToBlocks(doc: CadDocument): { doc: CadDocument; count: numb
       const layerName = unique(wanted, usedLayers);
       // The drawing already has a layer of that name (an XREF bound earlier): the source name is kept in the data.
       if (layerName !== wanted || XREF_UNSAFE_NAME.test(src)) renamed[layerName] = src;
-      layers.push(xrefHelperLayer(doc.layers, src, layerName, overrides));
+      layers.push(xrefHelperLayer(doc.layers, src, layerName, overrides, e.layers));
       layerFor.set(src, layerName);
       return layerName;
     };
@@ -295,11 +301,30 @@ export function restoreXrefsFromBlocks(
       if (!block) continue;
       const prefix = blockName + separator;
       const own = new Map(Object.entries(meta.layers ?? {}).map(([k, v]) => [decodeName(k), v]));
+      // xbind-lagfarver-01: the `FILE$0$LAYER` layers hold the XREF's own layers: they become its layer table again.
+      const table: Layer[] = [];
+      const tableKeys = new Set<string>();
+      const keep = (fileLayer: string, source: string) => {
+        const k = source.toUpperCase();
+        if (tableKeys.has(k) || isHostSharedLayer(source)) return;
+        tableKeys.add(k);
+        const lower = fileLayer.toLowerCase();
+        const l = doc.layers.find((x) => x.name === fileLayer) ?? doc.layers.find((x) => x.name.toLowerCase() === lower);
+        if (!l) return;
+        const { handle: _h, ...values } = l;
+        table.push({ ...values, name: source });
+      };
       const entities = block.entities.map((ch) => {
         const copy = cloneEntity(ch, true);
         const source = own.get(copy.layer);
-        if (source !== undefined) return { ...copy, layer: source || '0' };
-        return copy.layer?.startsWith(prefix) ? { ...copy, layer: copy.layer.slice(prefix.length) || '0' } : copy;
+        if (source !== undefined) {
+          keep(copy.layer, source || '0');
+          return { ...copy, layer: source || '0' };
+        }
+        if (!copy.layer?.startsWith(prefix)) return copy;
+        const name = copy.layer.slice(prefix.length) || '0';
+        keep(copy.layer, name);
+        return { ...copy, layer: name };
       });
       const file = meta.file;
       const clipped = meta.clip && meta.position;
@@ -323,6 +348,7 @@ export function restoreXrefsFromBlocks(
         // An unloaded XREF is written as an invisible INSERT.
         visible: meta.loaded === false ? true : e.visible,
         entities,
+        ...(table.length ? { layers: table } : {}),
         ...(clipped ? { clipPolygon: meta.clip!.map((p) => ({ ...p })) } : {}),
       };
       for (const k of ['blockName', 'attributes', 'attributeTags', 'exactAttributes', 'attributeOverrides', 'dynamicValues', 'clipPolygon'] as const) {

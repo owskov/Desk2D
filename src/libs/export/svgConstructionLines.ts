@@ -8,7 +8,7 @@ import {
   entityHasUnboundedDescendant,
   isEntityVisible,
   resolveDynamicInsertEntities,
-  resolveEffectiveLayerStyle,
+  xrefChildDoc,
   transformEntityByMatrix,
   type CadDocument,
   type CadEntity,
@@ -56,10 +56,7 @@ export function countConstructionLines(doc: CadDocument): number {
       if (e.type === 'xline' || e.type === 'ray') n++;
       else if (e.type === 'insert') n += walk(resolveDynamicInsertEntities(e, scope), scope, depth + 1);
       else if (e.type === 'xref' && e.loaded) {
-        const xdoc =
-          e.layerOverrides && Object.keys(e.layerOverrides).length > 0
-            ? { ...scope, layers: scope.layers.map((l) => resolveEffectiveLayerStyle(l, e.layerOverrides)) }
-            : scope;
+        const xdoc = xrefChildDoc(scope, e);
         n += walk(e.entities, xdoc, depth + 1);
       }
     }
@@ -78,9 +75,7 @@ function finiteBBox(e: CadEntity, doc: CadDocument, depth: number): BBox {
   else if (e.type === 'xref') {
     const m = matBlockTransform(e.position, e.rotation, e.scaleX, e.scaleY, { x: 0, y: 0 });
     children = e.entities.map((c) => transformEntityByMatrix(c, m));
-    if (e.layerOverrides && Object.keys(e.layerOverrides).length > 0) {
-      scope = { ...doc, layers: doc.layers.map((l) => resolveEffectiveLayerStyle(l, e.layerOverrides)) };
-    }
+    scope = xrefChildDoc(doc, e);
   }
   let bb = emptyBBox();
   for (const c of children) {

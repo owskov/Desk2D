@@ -2103,7 +2103,7 @@ class R2000Builder {
       const layerName = uniqueName(wanted, usedLayers);
       // The drawing already has a layer of that name (an XREF bound earlier): the source name is kept in the data.
       if (layerName !== wanted || XREF_UNSAFE_NAME.test(src)) renamed[layerName] = src;
-      const layer: Layer = xrefHelperLayer(this.doc.layers, src, layerName, overrides);
+      const layer: Layer = xrefHelperLayer(this.doc.layers, src, layerName, overrides, e.layers);
       const h = this.alloc();
       this.layers.push({ handle: h, name: layerName, layer });
       this.layerByKey.set(layerName.toLowerCase(), h);
