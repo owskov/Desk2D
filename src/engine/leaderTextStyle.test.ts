@@ -361,4 +361,48 @@ describe('LEADER / MLEADER text style inheritance, exports and round-trips', () 
     const [vx, , vw] = vbMatch![1].split(/\s+/).map(Number);
     expect(vx + vw).toBeGreaterThanOrEqual(325);
   });
+
+  it('bounds reopened DXF/DWG styled text entities generously enough for ZE and SVG viewBox (User Test R2 Bug #1)', async () => {
+    let doc = createBlankDocument('BoldSerifWideReopenBounds', 'mm');
+    doc = applyTextStyleToDoc(
+      doc,
+      {
+        name: 'BoldSerifWide',
+        fontFamily: 'serif',
+        height: 0,
+        widthFactor: 1.4,
+        obliqueDeg: 15,
+        bold: true,
+        italic: false,
+      },
+      true,
+    );
+    const base = makeBaseProps(doc);
+    const longCallout = 'SURFACE FINISH Ra 1.6 ALL OVER — BREAK SHARP EDGES 0.5 MAX BEFORE ANODIZING';
+    const longLeader: LeaderEntity = {
+      ...base,
+      id: 'long_ldr',
+      type: 'leader',
+      points: [{ x: 0, y: 0 }, { x: 20, y: 20 }, { x: 40, y: 20 }],
+      text: longCallout,
+      textHeight: 10,
+      arrowSize: 3,
+      styleName: 'BoldSerifWide',
+      fontFamily: 'serif',
+      widthFactor: 1.4,
+      obliqueDeg: 15,
+      bold: true,
+      italic: false,
+    };
+    doc = { ...doc, entities: [longLeader] };
+
+    for (const reopened of [parseDxf(writeDxf(doc)), (await parseDwg(writeDwgR2000(doc))).doc]) {
+      const svg = exportDocumentToSvg(reopened);
+      const vbMatch = svg.match(/viewBox="([^"]+)"/);
+      expect(vbMatch).toBeTruthy();
+      const [vx, , vw] = vbMatch![1].split(/\s+/).map(Number);
+      // Rendered Bold Georgia 14.44pt * 1.4 from x=44 reaches ~1143; viewBox must not clip it
+      expect(vx + vw).toBeGreaterThanOrEqual(1160);
+    }
+  });
 });

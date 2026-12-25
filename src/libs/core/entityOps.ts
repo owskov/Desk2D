@@ -404,25 +404,21 @@ export function resolveLeaderTextStyle(
   };
 }
 
-/**
- * Estimate horizontal span of styled leader callout text, accounting for font family (serif/mono/sans),
- * bold weight, uppercase/wide glyphs, widthFactor, italic overhang, and oblique shear.
- */
-function estimateLeaderTextSpan(
-  text: string,
+function estimateStyledTextWidth(
+  norm: string,
   th: number,
-  rs: ResolvedLeaderTextStyle,
-): { leftPad: number; rightSpan: number } {
-  const norm = text.normalize('NFC');
+  widthFactor: number,
+  style: Pick<ResolvedLeaderTextStyle, 'fontFamily' | 'bold'>,
+): number {
   let units = 0;
-  if (rs.fontFamily === 'mono') {
-    const perChar = rs.bold ? 0.95 : 0.9;
+  if (style.fontFamily === 'mono') {
+    const perChar = style.bold ? 0.95 : 0.9;
     for (const ch of norm) units += CJK_TEXT_RE.test(ch) ? 1.04 : perChar;
   } else {
     const faceScale =
-      rs.fontFamily === 'serif'
-        ? (rs.bold ? 1.18 : 1.08)
-        : (rs.bold ? 1.1 : 1.02);
+      style.fontFamily === 'serif'
+        ? (style.bold ? 1.18 : 1.08)
+        : (style.bold ? 1.1 : 1.02);
     for (const ch of norm) {
       if (CJK_TEXT_RE.test(ch)) {
         units += 1.04;
@@ -437,7 +433,20 @@ function estimateLeaderTextSpan(
       }
     }
   }
-  const baseW = Math.max(th, units * th * rs.widthFactor);
+  return units * th * widthFactor;
+}
+
+/**
+ * Estimate horizontal span of styled leader callout text, accounting for font family (serif/mono/sans),
+ * bold weight, uppercase/wide glyphs, widthFactor, italic overhang, and oblique shear.
+ */
+function estimateLeaderTextSpan(
+  text: string,
+  th: number,
+  rs: ResolvedLeaderTextStyle,
+): { leftPad: number; rightSpan: number } {
+  const norm = text.normalize('NFC');
+  const baseW = Math.max(th, estimateStyledTextWidth(norm, th, rs.widthFactor, rs));
   const shear = Math.abs(rs.obliqueDeg) > 1e-4
     ? Math.tan((Math.max(-85, Math.min(85, rs.obliqueDeg)) * Math.PI) / 180)
     : 0;
@@ -497,19 +506,25 @@ export function textShownCorners(
   e: Pick<TextEntity, 'position' | 'text' | 'height' | 'rotation' | 'align'>,
   widthFactor: number | undefined,
   obliqueDeg: number | undefined,
+  style?: Pick<ResolvedLeaderTextStyle, 'fontFamily' | 'bold' | 'italic'>,
 ): Point2D[] {
   const wf = widthFactor !== undefined && Number.isFinite(widthFactor) && widthFactor > 0 ? widthFactor : 1;
-  const w = Math.max(e.height * TEXT_CHAR_WIDTH * wf, estimateTextWidth(e.text.normalize('NFC'), e.height, wf));
+  const norm = e.text.normalize('NFC');
+  const styledW = style && (style.fontFamily !== 'sans' || style.bold || style.italic)
+    ? estimateStyledTextWidth(norm, e.height, wf, style)
+    : 0;
+  const w = Math.max(e.height * TEXT_CHAR_WIDTH * wf, estimateTextWidth(norm, e.height, wf), styledW);
   const bottom = -e.height * TEXT_DESCENT;
   const top = e.height * TEXT_ASCENT;
   const obl = obliqueDeg ?? 0;
   const shear = Math.abs(obl) > 1e-4 ? Math.tan((Math.max(-85, Math.min(85, obl)) * Math.PI) / 180) : 0;
+  const italicTopPad = style?.italic ? 0.18 * e.height : 0;
   const x0 = e.position.x + (e.align === 'center' ? -w * 0.5 : e.align === 'right' ? -w : 0);
   const y0 = e.position.y;
   return [
     { x: x0 + shear * bottom, y: y0 + bottom },
     { x: x0 + w + shear * bottom, y: y0 + bottom },
-    { x: x0 + w + shear * top, y: y0 + top },
+    { x: x0 + w + shear * top + italicTopPad, y: y0 + top },
     { x: x0 + shear * top, y: y0 + top },
   ].map((p) => rotatePoint(p, e.position, e.rotation));
 }
@@ -3650,14 +3665,13 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
     case 'point':
       return bboxFromPoints([entity.position]);
     case 'text': {
-      const tStyle = entity.styleName
-        ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
-        : undefined;
+      const rs = resolveLeaderTextStyle(doc, entity);
       const effH = effectiveTextHeight(doc, entity, inPaperSpace);
       const corners = textShownCorners(
         effH === entity.height ? entity : { ...entity, height: effH },
-        entity.widthFactor ?? tStyle?.widthFactor,
-        entity.obliqueDeg ?? tStyle?.obliqueDeg,
+        rs.widthFactor,
+        rs.obliqueDeg,
+        rs,
       );
       return bboxFromPoints(corners);
     }
@@ -4751,14 +4765,13 @@ export function entityMatchesBox(
       return false;
     }
     case 'text': {
-      const tStyle = entity.styleName
-        ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
-        : undefined;
+      const rs = resolveLeaderTextStyle(doc, entity);
       const effH = effectiveTextHeight(doc, entity);
       const corners = textShownCorners(
         effH === entity.height ? entity : { ...entity, height: effH },
-        entity.widthFactor ?? tStyle?.widthFactor,
-        entity.obliqueDeg ?? tStyle?.obliqueDeg,
+        rs.widthFactor,
+        rs.obliqueDeg,
+        rs,
       );
       return loopsIntersectRect([corners], box);
     }
