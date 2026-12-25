@@ -619,10 +619,27 @@ export function offsetArc(arc: Arc2D, distance: number, sidePoint: Point2D): Arc
   return { ...arc, center: { ...arc.center }, radius: newR };
 }
 
+import {
+  offsetPolylineDetailed,
+  offsetPolylineSigned,
+  type OffsetPolylinePart,
+  type OffsetPolylineResult,
+  type OffsetPolylineStatus,
+} from './polylineOffset';
+
+export {
+  offsetPolylineDetailed,
+  offsetPolylineSigned,
+  type OffsetPolylinePart,
+  type OffsetPolylineResult,
+  type OffsetPolylineStatus,
+};
+
 /**
  * Mitered parallel offset of an open or closed polyline (supporting both straight segments and true
- * concentric bulge-arc segments, with UTM-safe orientation checks).
- * Determines inward/outward side from `sidePoint` relative to the closest edge/arc.
+ * concentric bulge-arc segments, narrow-neck splitting, notch closing, and UTM-safe precision).
+ * Returns the primary (largest) non-self-intersecting result loop/chain, or `null` if invalid,
+ * self-intersecting, or collapsed. Use `offsetPolylineDetailed` to retrieve all split parts and status.
  */
 export function offsetPolyline(
   vertices: readonly PolylineVertex[],
@@ -630,319 +647,9 @@ export function offsetPolyline(
   distance: number,
   sidePoint: Point2D,
 ): PolylineVertex[] | null {
-  const n = vertices.length;
-  if (n < 2) return null;
-  const absDist = Math.abs(distance);
-  if (absDist < EPS) {
-    return vertices.map((v) => ({ ...v }));
-  }
-  const edgeCount = closed ? n : n - 1;
-
-  // Find closest edge (or bulge arc) to sidePoint to determine offset sign (+1 = left normal, -1 = right normal)
-  let bestDist = Infinity;
-  let bestSign = 1;
-  let hasBulge = false;
-  for (let i = 0; i < edgeCount; i++) {
-    const a = vertices[i];
-    const b = vertices[(i + 1) % n];
-    const arc = a.bulge && Math.abs(a.bulge) >= 1e-7 ? bulgeToArc(a, b, a.bulge) : null;
-    if (arc) {
-      hasBulge = true;
-      const cp = closestPointOnArc(sidePoint, arc);
-      if (cp.dist < bestDist) {
-        bestDist = cp.dist;
-        const rSide = dist(sidePoint, arc.center);
-        // CCW arc (bulge > 0): center lies to the left (+1); CW arc (bulge < 0): center lies to the right (-1)
-        bestSign = a.bulge! > 0 ? (rSide <= arc.radius ? 1 : -1) : rSide >= arc.radius ? 1 : -1;
-      }
-    } else {
-      const proj = projectPointOnLine(sidePoint, a, b);
-      const t = Math.max(0, Math.min(1, proj.t));
-      const cp = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
-      const d = dist(sidePoint, cp);
-      if (d < bestDist) {
-        bestDist = d;
-        const sd = signedDistPointToLine(sidePoint, a, b);
-        bestSign = sd >= 0 ? 1 : -1;
-      }
-    }
-  }
-
-  const off = bestSign * absDist;
-
-  // Fast exact path for purely straight polylines (no bulge arcs).
-  // Note: checks inverted edges and area-sign flips; non-adjacent global self-intersection
-  // trimming (e.g. inward offset through a narrow neck) is intentionally out of v1 scope.
-  if (!hasBulge) {
-    interface StraightOffsetEdge extends Segment2D {
-      origA: Point2D;
-      origB: Point2D;
-      dir: Point2D;
-    }
-    const offsetEdges: StraightOffsetEdge[] = [];
-    for (let i = 0; i < edgeCount; i++) {
-      const a = vertices[i];
-      const b = vertices[(i + 1) % n];
-      if (dist(a, b) <= EPS) continue;
-      const dir = norm(sub(b, a));
-      const nrm = perp(dir);
-      const delta = scale(nrm, off);
-      offsetEdges.push({ p1: add(a, delta), p2: add(b, delta), origA: a, origB: b, dir });
-    }
-
-    const m = offsetEdges.length;
-    if (m === 0 || (closed && m < 3)) return null;
-
-    const joinStraightEdges = (prevEdge: StraightOffsetEdge, currEdge: StraightOffsetEdge): Point2D | null => {
-      const hit = intersectInfiniteLines(prevEdge.p1, prevEdge.p2, currEdge.p1, currEdge.p2);
-      if (hit) return hit.point;
-      // Only collinear edges continuing in the same direction (dot > 0) share their displaced join point
-      const cross = prevEdge.dir.x * currEdge.dir.y - prevEdge.dir.y * currEdge.dir.x;
-      const dot = prevEdge.dir.x * currEdge.dir.x + prevEdge.dir.y * currEdge.dir.y;
-      if (Math.abs(cross) <= 1e-9 && dot > 0) {
-        return {
-          x: (prevEdge.p2.x + currEdge.p1.x) * 0.5,
-          y: (prevEdge.p2.y + currEdge.p1.y) * 0.5,
-        };
-      }
-      return null;
-    };
-
-    const out: PolylineVertex[] = [];
-    if (closed) {
-      for (let i = 0; i < m; i++) {
-        const jp = joinStraightEdges(offsetEdges[(i - 1 + m) % m], offsetEdges[i]);
-        if (!jp) return null;
-        out.push({ x: jp.x, y: jp.y, bulge: 0 });
-      }
-    } else {
-      out.push({ x: offsetEdges[0].p1.x, y: offsetEdges[0].p1.y, bulge: 0 });
-      for (let i = 1; i < m; i++) {
-        const jp = joinStraightEdges(offsetEdges[i - 1], offsetEdges[i]);
-        if (!jp) return null;
-        out.push({ x: jp.x, y: jp.y, bulge: 0 });
-      }
-      const last = offsetEdges[m - 1];
-      out.push({ x: last.p2.x, y: last.p2.y });
-    }
-
-    const outCount = out.length;
-    for (let i = 0; i < m; i++) {
-      const edge = offsetEdges[i];
-      const na = out[i];
-      const nb = out[(i + 1) % outCount];
-      const odx = edge.origB.x - edge.origA.x;
-      const ody = edge.origB.y - edge.origA.y;
-      const oldLen = Math.hypot(odx, ody);
-      const ndx = nb.x - na.x;
-      const ndy = nb.y - na.y;
-      const newLen = Math.hypot(ndx, ndy);
-      if (newLen <= EPS || odx * ndx + ody * ndy <= 1e-9 * oldLen * newLen) {
-        return null;
-      }
-    }
-    if (closed && m >= 3) {
-      const origArea = polygonSignedArea(vertices);
-      const newArea = polygonSignedArea(out);
-      if (
-        Math.abs(origArea) > EPS * EPS &&
-        (origArea * newArea <= 0 || Math.abs(newArea) <= Math.abs(origArea) * 1e-12)
-      ) {
-        return null;
-      }
-    }
-    return out;
-  }
-
-  // Exact geometric offset for polylines with bulge arcs (concentric offset circles + analytic line/arc joins)
-  type OffsetPiece =
-    | {
-        kind: 'line';
-        p1: Point2D;
-        p2: Point2D;
-        origA: Point2D;
-        origB: Point2D;
-        endPt: Point2D;
-        startPt: Point2D;
-      }
-    | {
-        kind: 'arc';
-        center: Point2D;
-        radius: number;
-        clockwise: boolean;
-        origStartAngle: number;
-        origEndAngle: number;
-        origSweep: number;
-        origA: Point2D;
-        origB: Point2D;
-        startPt: Point2D;
-        endPt: Point2D;
-      };
-
-  const pieces: OffsetPiece[] = [];
-  for (let i = 0; i < edgeCount; i++) {
-    const a = vertices[i];
-    const b = vertices[(i + 1) % n];
-    if (dist(a, b) <= EPS) continue;
-    const arc = a.bulge && Math.abs(a.bulge) >= 1e-7 ? bulgeToArc(a, b, a.bulge) : null;
-    if (arc) {
-      const newR = a.bulge! > 0 ? arc.radius - off : arc.radius + off;
-      if (newR <= 1e-6) {
-        // For open polylines, collapsing the start or end arc would silently truncate the geometry
-        if (!closed && (i === 0 || i === edgeCount - 1)) {
-          return null;
-        }
-        // Interior fillet arc collapsed to a point: drop it so adjacent offset edges miter cleanly
-        continue;
-      }
-      const startPt = polarPoint(arc.center, newR, arc.startAngle);
-      const endPt = polarPoint(arc.center, newR, arc.endAngle);
-      const origSweep = arc.clockwise
-        ? arcSweepCCW(arc.endAngle, arc.startAngle)
-        : arcSweepCCW(arc.startAngle, arc.endAngle);
-      pieces.push({
-        kind: 'arc',
-        center: arc.center,
-        radius: newR,
-        clockwise: !!arc.clockwise,
-        origStartAngle: arc.startAngle,
-        origEndAngle: arc.endAngle,
-        origSweep,
-        origA: a,
-        origB: b,
-        startPt,
-        endPt,
-      });
-    } else {
-      const dir = norm(sub(b, a));
-      const nrm = perp(dir);
-      const delta = scale(nrm, off);
-      const p1 = add(a, delta);
-      const p2 = add(b, delta);
-      pieces.push({
-        kind: 'line',
-        p1,
-        p2,
-        origA: a,
-        origB: b,
-        startPt: p1,
-        endPt: p2,
-      });
-    }
-  }
-
-  const m = pieces.length;
-  if (m === 0 || (closed && m < 2)) return null;
-
-  const joinPieces = (prev: OffsetPiece, curr: OffsetPiece): Point2D | null => {
-    const hint: Point2D = {
-      x: (prev.endPt.x + curr.startPt.x) * 0.5,
-      y: (prev.endPt.y + curr.startPt.y) * 0.5,
-    };
-    // Tangent continuity shortcut: when displaced endpoints already coincide, avoid grazing intersection jitter
-    if (dist(prev.endPt, curr.startPt) <= 1e-5 * Math.max(1, absDist)) {
-      return hint;
-    }
-    if (prev.kind === 'line' && curr.kind === 'line') {
-      const hit = intersectInfiniteLines(prev.p1, prev.p2, curr.p1, curr.p2);
-      return hit ? hit.point : null;
-    }
-    if (prev.kind === 'line' && curr.kind === 'arc') {
-      const hits = intersectInfiniteLineCircle(prev.p1, prev.p2, { center: curr.center, radius: curr.radius });
-      if (hits.length > 0) {
-        hits.sort((u, v) => dist(u.point, hint) - dist(v.point, hint));
-        return hits[0].point;
-      }
-      return null;
-    }
-    if (prev.kind === 'arc' && curr.kind === 'line') {
-      const hits = intersectInfiniteLineCircle(curr.p1, curr.p2, { center: prev.center, radius: prev.radius });
-      if (hits.length > 0) {
-        hits.sort((u, v) => dist(u.point, hint) - dist(v.point, hint));
-        return hits[0].point;
-      }
-      return null;
-    }
-    // Both arcs
-    if (prev.kind === 'arc' && curr.kind === 'arc') {
-      const hits = intersectCircleCircle(
-        { center: prev.center, radius: prev.radius },
-        { center: curr.center, radius: curr.radius },
-      );
-      if (hits.length > 0) {
-        hits.sort((u, v) => dist(u, hint) - dist(v, hint));
-        return hits[0];
-      }
-      return null;
-    }
-    return null;
-  };
-
-  const out: PolylineVertex[] = [];
-  if (closed) {
-    for (let i = 0; i < m; i++) {
-      const jp = joinPieces(pieces[(i - 1 + m) % m], pieces[i]);
-      if (!jp) return null;
-      out.push({ x: jp.x, y: jp.y, bulge: 0 });
-    }
-  } else {
-    out.push({ x: pieces[0].startPt.x, y: pieces[0].startPt.y, bulge: 0 });
-    for (let i = 1; i < m; i++) {
-      const jp = joinPieces(pieces[i - 1], pieces[i]);
-      if (!jp) return null;
-      out.push({ x: jp.x, y: jp.y, bulge: 0 });
-    }
-    out.push({ x: pieces[m - 1].endPt.x, y: pieces[m - 1].endPt.y });
-  }
-
-  // Recompute exact arc bulges and verify no segment inverted or collapsed
-  const outCount = out.length;
-  for (let i = 0; i < m; i++) {
-    const pc = pieces[i];
-    const na = out[i];
-    const nb = out[(i + 1) % outCount];
-    if (pc.kind === 'line') {
-      const odx = pc.origB.x - pc.origA.x;
-      const ody = pc.origB.y - pc.origA.y;
-      const oldLen = Math.hypot(odx, ody);
-      const ndx = nb.x - na.x;
-      const ndy = nb.y - na.y;
-      const newLen = Math.hypot(ndx, ndy);
-      if (newLen <= EPS || odx * ndx + ody * ndy <= 1e-9 * oldLen * newLen) {
-        return null;
-      }
-      out[i].bulge = 0;
-    } else {
-      if (dist(na, nb) <= EPS) return null;
-      const sa = normalizeAngle(angleBetweenPoints(pc.center, na));
-      const ea = normalizeAngle(angleBetweenPoints(pc.center, nb));
-      const sweep = pc.clockwise ? arcSweepCCW(ea, sa) : arcSweepCCW(sa, ea);
-      if (sweep <= 1e-6 || sweep >= TWO_PI - 1e-6) {
-        return null;
-      }
-      // Verify endpoints did not cross past each other and wrap onto the complementary arc (valid for any sweep 0..360°)
-      const origDir = pc.clockwise ? -1 : 1;
-      const origMid = normalizeAngle(pc.origStartAngle + origDir * pc.origSweep * 0.5);
-      const newMid = normalizeAngle(sa + origDir * sweep * 0.5);
-      if (Math.abs(normalizeAngleSigned(newMid - origMid)) >= Math.PI * 0.75) {
-        return null;
-      }
-      out[i].bulge = arcToBulge(sa, ea, pc.clockwise);
-    }
-  }
-
-  if (closed) {
-    const origArea = polygonSignedArea(samplePolyline(vertices, true));
-    const newArea = polygonSignedArea(samplePolyline(out, true));
-    if (
-      Math.abs(origArea) > EPS * EPS &&
-      (origArea * newArea <= 0 || Math.abs(newArea) <= Math.abs(origArea) * 1e-12)
-    ) {
-      return null;
-    }
-  }
-
-  return out;
+  const res = offsetPolylineDetailed(vertices, closed, distance, sidePoint);
+  if (res.status !== 'ok' || res.polylines.length === 0) return null;
+  return res.polylines[0].vertices;
 }
 
 // ---------- TRIM & EXTEND ----------

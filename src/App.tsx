@@ -124,6 +124,7 @@ import {
   recordUsageFriction,
   recordUsageWorkflowDone,
   recordUsageWorkflowOpen,
+  resolveDialogDownloadWorkflow,
   type UsageInputSource,
   type UsageWorkflowId,
   skipAvailableAppUpdate,
@@ -535,6 +536,7 @@ import { isToolPanelId, type ToolPanelId } from './components/ToolDock';
 import { QuickCalcPanel, ToolDockHost } from './components/Wave1ToolPanels';
 import { CommandOutcomeBar, type CommandOutcomeAction, type CommandOutcomeBanner } from './components/CommandOutcomeBar';
 import {
+  hasOutcomeDetailsTextSelection,
   outcomeAfterActiveCommandChange,
   outcomeAfterCommandStart,
   outcomeAfterCommandSuccess,
@@ -554,6 +556,7 @@ import { lockedRefusalLine, lockedSkippedLine, splitLocked, unlockedLayersLine, 
 import { commandHistoryLine, drawingCounts, languageSwitchedLine, purgeFoundText } from '@core/commandDisplay';
 import { languageUnavailableNotice, rememberLanguageForOffline, startupLanguageUnavailableNotice } from '@core/localeOffline';
 import { openReplacementsLine, pastedReplacementsLine, pasteNameCaseParts, type OpenReplacements } from '@core/openReplacements';
+import { blockClipOpenNote } from '@core/blockClip';
 import { addPastedTables } from '@core/pasteTables';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
 import {
@@ -1978,6 +1981,10 @@ export const App: React.FC = () => {
   }, []);
   const [showHistory, setShowHistory] = useState(false);
   const [dialog, setDialog] = useState<ActiveDialog>(null);
+  const publishFromPlotRef = useRef(false);
+  useEffect(() => {
+    if (dialog !== 'layouts') publishFromPlotRef.current = false;
+  }, [dialog]);
   /** Read by async handlers that finish after the user may have closed or switched dialogs. */
   const dialogRef = useRef<ActiveDialog>(null);
   dialogRef.current = dialog;
@@ -8545,7 +8552,7 @@ export const App: React.FC = () => {
         'ORTHO', 'GRID', 'SNAP', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT', 'CONSTRAINTINFER',
         'LIST', 'COUNT', 'DIST', 'ID', 'AREA', 'VIEW', 'REGEN', 'REDRAW',
         'DIMSTYLE', 'STYLE', 'LAYERSTATE', 'PLOTSTYLE', 'CTB', 'ALIASEDIT', 'CUI',
-        'COMPARE', 'DWGCOMPARE', 'DATAEXTRACTION', 'DX', ...SHEET_PAPER_SPACE_SAFE_COMMANDS, ...(ENABLE_AI || LOCAL_CHAT ? ['AICHAT'] : []), ...(ENABLE_MCP ? ['AICONNECT', 'AISCRIPT'] : []),
+        'COMPARE', 'DWGCOMPARE', 'DATAEXTRACTION', 'DX', 'PREEXPORTAUDIT', ...SHEET_PAPER_SPACE_SAFE_COMMANDS, ...(ENABLE_AI || LOCAL_CHAT ? ['AICHAT'] : []), ...(ENABLE_MCP ? ['AICONNECT', 'AISCRIPT'] : []),
         // Block fields only change block definitions / attribute values (title blocks usually sit on a layout).
         'ATTDEF', 'ATTEDIT', 'ATTSYNC',
         // Find & Replace searches Model and every layout, and never changes a locked layer.
@@ -10074,12 +10081,15 @@ export const App: React.FC = () => {
         let dwgRecoveryWarning: string | null = null;
         // What reading replaced (linetypes, hatch patterns, solid fills, meshes): one line after "Opened".
         let replacedLine: string | null = null;
+        // Block clips not shown as the file has them, or not read (blok-beskaering-01): said on the file card.
+        let openedReplaced: OpenReplacements | undefined;
         if (!asDxf && lower.endsWith('.dwg')) {
           appendLogs([`Decoding binary DWG "${file.name}"...`]);
           const buf = await file.arrayBuffer();
           const result = await parseDwg(buf, file.name);
           opened = result.doc;
           replacedLine = openReplacementsLine(file.name, result.replaced);
+          openedReplaced = result.replaced;
           // An opened DWG is never overwritten, not even an R2000 one (director, 24/12): it may be a customer's or a
           // supplier's original, and Desk2D does not yet write everything back (such as sheet viewports). The first
           // save goes to a new file; that file is the drawing's own file from then on.
@@ -10175,6 +10185,7 @@ export const App: React.FC = () => {
             const result = await parseDwg(buf, file.name);
             opened = result.doc;
             replacedLine = openReplacementsLine(file.name, result.replaced);
+            openedReplaced = result.replaced;
             const blockCount = Object.keys(opened.blocks).length;
             const paperCount = opened.layouts.reduce((acc, l) => acc + (l.paperEntities?.length ?? 0), 0);
             if (result.recoveredWithError) {
@@ -10199,6 +10210,7 @@ export const App: React.FC = () => {
             if (controller.signal.aborted) throw new DxfImportCancelledError();
             opened = dxfRes.doc;
             replacedLine = openReplacementsLine(file.name, dxfRes.replaced);
+            openedReplaced = dxfRes.replaced;
             const blockCount = Object.keys(opened.blocks).length;
             const paperCount = opened.layouts.reduce((acc, l) => acc + (l.paperEntities?.length ?? 0), 0);
             const parts: string[] = dxfInDwg ? ['DXF detected inside .dwg'] : [];
@@ -10272,6 +10284,7 @@ export const App: React.FC = () => {
         const picturesNote = missingPictures.length
           ? formatUi(tUi(missingPictures.length === 1 ? 'imageLink.open.one' : 'imageLink.open.many', uiLang), { n: missingPictures.length, names: missingPictures.join(', ') })
           : '';
+        const clipNote = blockClipOpenNote(openedReplaced?.blockClips, file.name, uiLang) ?? '';
         // A sheet the file gives no paper for keeps a guessed size, and the user is told (toast-over-gembanner-01, S4).
         const guessedSheets = guessedSheetPapers(opened);
         const paperOf = (name: string) => opened.layouts.find((l) => l.name === name)?.paperSize ?? '';
@@ -10281,13 +10294,14 @@ export const App: React.FC = () => {
             : formatUi(tUi('sheetPaper.guessed.many', uiLang), {
               file: file.name, n: guessedSheets.length, list: guessedSheets.map((n) => `${n} (${paperOf(n)})`).join(', '),
             });
-        const openNotice = [releasedNote, picturesNote, guessedNote].filter(Boolean).join(' ');
+        const openNotice = [releasedNote, picturesNote, clipNote, guessedNote].filter(Boolean).join(' ');
         writeLogs([
           ...(dwgRecoveryWarning ? [dwgRecoveryWarning] : []),
           `Opened "${file.name}" (${drawingCounts(opened.entities.length, opened.layers.length)})${extraMsg}.`,
           ...(replacedLine ? [replacedLine] : []),
           ...(releasedNote ? [releasedNote] : []),
           ...(picturesNote ? [picturesNote] : []),
+          ...(clipNote ? [clipNote] : []),
           ...(guessedNote ? [guessedNote] : []),
         ], true);
         if (openNotice) {
@@ -11554,7 +11568,12 @@ export const App: React.FC = () => {
           }
           return;
         }
-        if (k === 'c' && !blockedByInput) { e.preventDefault(); handleCopyClip(); return; }
+        if (k === 'c' && !blockedByInput) {
+          if (hasOutcomeDetailsTextSelection(window.getSelection())) return;
+          e.preventDefault();
+          handleCopyClip();
+          return;
+        }
         if (k === 'x' && !blockedByInput) { e.preventDefault(); handleCutClip(); return; }
         // While a command waits for an answer, Ctrl+V on the command line pastes the text into it (not drawing objects).
         if (k === 'v' && !blockedByInput && !(inCli && activeCommand)) {
@@ -11612,6 +11631,8 @@ export const App: React.FC = () => {
           }
           return;
         }
+        // Focused outcome details list scrolls natively on Space / Shift+Space instead of repeating the last command.
+        if (e.key === ' ' && target?.closest('.command-outcome-details')) return;
         // Skip Enter/Space when inside CLI since CommandBar's own onKeyDown submits them directly.
         // While a command waits for typed text (TEXT / ARCTEXT / GOTOURL, a field value after NAME=), a space belongs to the text:
         // move focus to the command line and let the space be typed there instead of acting as Enter.
@@ -13750,8 +13771,12 @@ export const App: React.FC = () => {
         onWBlockExport={handleExportWBlock}
         activeBeditBlock={currentTab.beditSession?.blockName ?? null}
         onCommitDoc={commitDocChange}
+        onUndo={handleUndo}
         onLog={appendLogs}
-        onRunCommand={(cmd) => runCommandByName(cmd, false, undefined, dialog === 'help' ? 'help' : 'menu')}
+        onRunCommand={(cmd) => {
+          if (dialog === 'plot' && cmd === 'PUBLISH') publishFromPlotRef.current = true;
+          runCommandByName(cmd, false, undefined, dialog === 'help' ? 'help' : 'menu');
+        }}
         onAttachXrefFile={() => {
           reloadXrefTargetIdRef.current = null;
           xrefInputRef.current?.click();
@@ -13838,7 +13863,7 @@ export const App: React.FC = () => {
           appendLogs([nextCmd.prompt]);
         }}
         onDownloadBlob={(blob, filename) =>
-          downloadBlobWithUsage(blob, filename, filename, dialog)
+          downloadBlobWithUsage(blob, filename, filename, resolveDialogDownloadWorkflow(dialog, filename, publishFromPlotRef.current))
         }
         onConfirmArrayCopy={confirmArrayCopy}
         onRunHostAction={handleRunHostAction}

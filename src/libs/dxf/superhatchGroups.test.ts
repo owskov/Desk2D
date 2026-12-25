@@ -132,7 +132,7 @@ const reopenDxf = (doc: CadDocument, xrefsAsBlocks = true) =>
 
 describe('DXF group preservation for SUPERHATCH and multi-record entities (Requirement A)', () => {
   it('keeps ALL whole and cut SUPERHATCH edge tiles inside SUPERHATCH_1 across save and reopen twice', () => {
-    const { doc, wholeCount } = makeSuperHatchDoc('mm');
+    const { doc, wholeCount, cutCount } = makeSuperHatchDoc('mm');
     const dxf1 = writeDxf(doc, { xrefsAsBlocks: true });
     const dict = rootEntry(dxf1, 'ACAD_GROUP')!;
     const groupEntry = dictionary(dxf1, dict).find(([name]) => name === 'SUPERHATCH_1');
@@ -151,10 +151,12 @@ describe('DXF group preservation for SUPERHATCH and multi-record entities (Requi
       const fillEntities = reopened.entities.filter((e) => e.layer === 'HATCH');
       const ungroupedFill = fillEntities.filter((e) => e.groupId !== gid);
       expect(ungroupedFill).toEqual([]);
-      // Must include both the whole INSERTs and the clipped edge primitives.
-      expect(fillEntities.filter((e) => e.type === 'insert').length).toBe(wholeCount);
-      expect(fillEntities.filter((e) => e.type !== 'insert').length).toBeGreaterThan(0);
-      expect(fillEntities.length).toBeGreaterThan(wholeCount);
+      // Must include both the whole INSERTs and the cut edge tiles.
+      // Since blok-beskaering-01 a cut tile is saved as a clipped INSERT (SPATIAL_FILTER), not as loose pieces: it comes back
+      // as the same clipped block, still in the group.
+      expect(fillEntities.filter((e) => e.type === 'insert' && !e.clipPolygon?.length).length).toBe(wholeCount);
+      expect(fillEntities.filter((e) => e.type === 'insert' && Boolean(e.clipPolygon?.length)).length).toBe(cutCount);
+      expect(fillEntities.length).toBe(wholeCount + cutCount);
       // Boundary polyline outside the fill stays ungrouped.
       const boundary = reopened.entities.find((e) => e.layer === '0');
       expect(boundary?.groupId).toBeUndefined();
@@ -423,8 +425,9 @@ describe('DXF group preservation for SUPERHATCH and multi-record entities (Requi
     const ids = Object.keys(reopened.groups ?? {});
     for (const id of ids) {
       const members = hatchEntities.filter((e) => e.groupId === id);
-      expect(members.some((m) => m.type === 'insert')).toBe(true);
-      expect(members.some((m) => m.type !== 'insert')).toBe(true);
+      expect(members.some((m) => m.type === 'insert' && !m.clipPolygon?.length)).toBe(true);
+      // A cut tile stays a clipped INSERT (blok-beskaering-01).
+      expect(members.some((m) => m.type === 'insert' && Boolean(m.clipPolygon?.length))).toBe(true);
     }
   });
 
@@ -450,10 +453,12 @@ describe('DXF group preservation for SUPERHATCH and multi-record entities (Requi
     const reopened = reopenDxf(sheetDoc);
     const s1 = reopened.layouts.find((l) => l.name === 'Layout1')?.paperEntities ?? [];
     const s2 = reopened.layouts.find((l) => l.name === 'Layout2')?.paperEntities ?? [];
-    expect(s1.length).toBeGreaterThan(fillEntities.length);
+    // Cut tiles stay clipped INSERTs (blok-beskaering-01), so every piece comes back once.
+    expect(s1.length).toBe(fillEntities.length);
+    expect(s1.filter((e) => e.type === 'insert' && Boolean(e.clipPolygon?.length)).length).toBeGreaterThan(0);
     expect(s1.every((e) => Boolean(e.groupId))).toBe(true);
     expect(new Set(s1.map((e) => e.groupId)).size).toBe(1);
-    expect(s2.length).toBeGreaterThan(extraFillEntities.length);
+    expect(s2.length).toBe(extraFillEntities.length);
     expect(s2.every((e) => Boolean(e.groupId))).toBe(true);
     expect(new Set(s2.map((e) => e.groupId)).size).toBe(1);
     expect(s1[0].groupId).not.toBe(s2[0].groupId);
@@ -642,7 +647,7 @@ describe('DWG, eTransmit, cross-drawing Copy/Paste, and beta.38 compatibility (R
 
   it('keeps ALL whole and cut SUPERHATCH edge tiles inside SUPERHATCH_1 in DWG across save and reopen twice (mm, in, locked layer)', async () => {
     for (const units of ['mm', 'in'] as const) {
-      const { doc, wholeCount } = makeSuperHatchDoc(units);
+      const { doc, wholeCount, cutCount } = makeSuperHatchDoc(units);
       const lockedDoc: CadDocument = {
         ...doc,
         layers: doc.layers.map((l) => (l.name === 'HATCH' ? { ...l, locked: true } : l)),
@@ -657,8 +662,9 @@ describe('DWG, eTransmit, cross-drawing Copy/Paste, and beta.38 compatibility (R
         const [gid] = groupEntry!;
         const fill = reopened.entities.filter((e) => e.layer === 'HATCH');
         expect(fill.filter((e) => e.groupId !== gid)).toEqual([]);
-        expect(fill.filter((e) => e.type === 'insert').length).toBe(wholeCount);
-        expect(fill.filter((e) => e.type !== 'insert').length).toBeGreaterThan(0);
+        // Cut tiles stay clipped INSERTs (blok-beskaering-01).
+        expect(fill.filter((e) => e.type === 'insert' && !e.clipPolygon?.length).length).toBe(wholeCount);
+        expect(fill.filter((e) => e.type === 'insert' && Boolean(e.clipPolygon?.length)).length).toBe(cutCount);
       }
     }
   });
@@ -700,10 +706,12 @@ describe('DWG, eTransmit, cross-drawing Copy/Paste, and beta.38 compatibility (R
     const reopenedSheet = await reopenDwg(sheetDoc);
     const s1 = reopenedSheet.layouts.find((l) => l.name === 'Layout1')?.paperEntities ?? [];
     const s2 = reopenedSheet.layouts.find((l) => l.name === 'Layout2')?.paperEntities ?? [];
-    expect(s1.length).toBeGreaterThan(fill1.length);
+    // Cut tiles stay clipped INSERTs (blok-beskaering-01), so every piece comes back once.
+    expect(s1.length).toBe(fill1.length);
+    expect(s1.filter((e) => e.type === 'insert' && Boolean(e.clipPolygon?.length)).length).toBeGreaterThan(0);
     expect(s1.every((e) => Boolean(e.groupId))).toBe(true);
     expect(new Set(s1.map((e) => e.groupId)).size).toBe(1);
-    expect(s2.length).toBeGreaterThan(fill2.length);
+    expect(s2.length).toBe(fill2.length);
     expect(s2.every((e) => Boolean(e.groupId))).toBe(true);
     expect(new Set(s2.map((e) => e.groupId)).size).toBe(1);
 
@@ -730,7 +738,10 @@ describe('DWG, eTransmit, cross-drawing Copy/Paste, and beta.38 compatibility (R
     };
     const reopenedBlk = await reopenDwg(blockHost);
     expect(Object.keys(reopenedBlk.groups ?? {})).toEqual([]);
-    expect(reopenedBlk.blocks.TILED_PANEL.entities.length).toBeGreaterThan(fill1.length);
+    // Cut tiles inside the block stay clipped INSERTs (blok-beskaering-01), so every piece comes back once, clip kept.
+    expect(reopenedBlk.blocks.TILED_PANEL.entities.length).toBe(fill1.length);
+    expect(reopenedBlk.blocks.TILED_PANEL.entities.filter((e) => e.type === 'insert' && Boolean(e.clipPolygon?.length)).length)
+      .toBe(fill1.filter((e) => e.type === 'insert' && Boolean(e.clipPolygon?.length)).length);
   });
 
   it('preserves SUPERHATCH_1 in all three files (.dxf, .dwg, .f2d) inside an eTransmit ZIP package', async () => {
@@ -790,7 +801,9 @@ describe('DWG, eTransmit, cross-drawing Copy/Paste, and beta.38 compatibility (R
       const fromDwg = await reopenDwg(target);
       for (const opened of [fromDxf, fromDwg]) {
         const hatchEnts = opened.entities.filter((e) => e.layer === 'HATCH');
-        expect(hatchEnts.length).toBeGreaterThan(wholeCount + cutCount);
+        // Cut tiles stay clipped INSERTs (blok-beskaering-01), so every piece comes back once.
+        expect(hatchEnts.length).toBe(wholeCount + cutCount);
+        expect(hatchEnts.filter((e) => e.type === 'insert' && Boolean(e.clipPolygon?.length)).length).toBe(cutCount);
         expect(hatchEnts.every((e) => Boolean(e.groupId))).toBe(true);
         expect(new Set(hatchEnts.map((e) => e.groupId)).size).toBe(1);
       }
