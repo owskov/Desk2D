@@ -768,7 +768,7 @@
       "steps": [
         "Varje öppet fönster har en egen isolerad autosparplats (säkert för flera flikar och Windows RDS-fleranvändarservrar).",
         "Små och medelstora ritningar autosparas snabbt till webbläsarlagring; stora ritningar (4 000+ toppnivåobjekt eller 12 000+ blockobjekt) växlar automatiskt till asynkron IndexedDB-autosparning så att skrivning och panorering aldrig hackar.",
-        "Om ett fönster stängs oväntat med osparade ändringar klickar du på Återställ autosparning i ritningsflikfältet vid nästa start.",
+        "Om ett fönster stängs oväntat med osparade ändringar visar startkortet de osparade ritningarna först vid nästa start: klicka på Återställ alla eller Återställ på en rad. Inget raderas om du inte väljer Kassera och bekräftar; knappen i ritningsflikfältet visar listan igen.",
         "Stora ritningar använder ett spatialt 2D BVH-index, stilbatchad Canvas2D-rendering, frustum culling och tvålagers canvasuppdatering så att hovring, snäppning, panorering och zoomning förblir mjuka."
       ],
       "tips": [

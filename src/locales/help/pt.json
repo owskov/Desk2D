@@ -756,7 +756,7 @@
       "steps": [
         "Cada janela aberta possui seu próprio espaço isolado de salvamento automático (seguro para múltiplas abas e servidores multiusuário Windows RDS).",
         "Desenhos pequenos e médios são salvos automaticamente com rapidez no armazenamento do navegador; desenhos grandes (mais de 4.000 entidades de nível superior ou mais de 12.000 entidades em blocos) alternam automaticamente para salvamento automático assíncrono em IndexedDB para que a digitação e a panorâmica nunca travem.",
-        "Se uma janela fechar inesperadamente com alterações não salvas, clique em Restaurar salvamento automático na barra de Abas de desenho na próxima abertura.",
+        "Se uma janela fechar inesperadamente com alterações não salvas, na próxima inicialização o cartão inicial mostra primeiro os desenhos não salvos: clique em Restaurar todos ou em Restaurar em uma linha. Nada é excluído a menos que você escolha Descartar e confirme; o botão na barra de abas de desenho mostra a lista de novo.",
         "Desenhos grandes usam índice espacial BVH 2D, renderização Canvas2D agrupada por estilo, descarte fora do campo de visão (frustum culling) e atualizações em tela de dupla camada para manter o cursor, os snaps, a panorâmica e o zoom sempre fluidos."
       ],
       "tips": [

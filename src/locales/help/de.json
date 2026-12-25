@@ -786,7 +786,7 @@
       "steps": [
         "Jedes geöffnete Fenster besitzt seinen eigenen isolierten Auto-Speichern-Slot (sicher für mehrere Registerkarten sowie Windows-RDS-Mehrbenutzerserver).",
         "Kleine und mittlere Zeichnungen werden blitzschnell im Browserspeicher automatisch gesichert; große Zeichnungen (ab 4.000 Objekten auf oberster Ebene oder 12.000 Block-Objekten) wechseln automatisch auf asynchrones IndexedDB-Auto-Speichern, sodass Eingaben und Pan niemals stocken.",
-        "Wird ein Fenster unerwartet mit ungesicherten Änderungen geschlossen, klicken Sie beim nächsten Start in der Zeichnungsregisterkarten-Leiste auf „Auto-Speichern wiederherstellen“.",
+        "Wird ein Fenster unerwartet mit ungespeicherten Änderungen geschlossen, zeigt die Startkarte beim nächsten Start zuerst die ungespeicherten Zeichnungen: Klicken Sie auf „Alle wiederherstellen“ oder in einer Zeile auf „Wiederherstellen“. Nichts wird gelöscht, außer Sie wählen „Verwerfen“ und bestätigen; die Schaltfläche in der Zeichnungsregisterkarten-Leiste zeigt die Liste wieder an.",
         "Große Zeichnungen nutzen einen räumlichen 2D-BVH-Index, stilgebündeltes Canvas2D-Rendering, Frustum-Culling und zweischichtige Canvas-Aktualisierungen, damit Zeigen, Fangen, Pan und Zoom stets flüssig bleiben."
       ],
       "tips": [

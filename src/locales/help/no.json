@@ -761,7 +761,7 @@
       "steps": [
         "Hvert åpent vindu har sin egen isolerte autolagringsplass (trygt for flere faner og Windows RDS flerbrukerservere).",
         "Små og mellomstore tegninger autolagres raskt til nettleserlagring; store tegninger (4 000+ toppnivåobjekter eller 12 000+ blokkobjekter) bytter automatisk til asynkron IndexedDB-autolagring slik at skriving og panorering aldri stopper opp.",
-        "Hvis et vindu lukkes uventet med ulagrede endringer, klikker du på Gjenopprett autolagring i linjen med tegningsfaner ved neste oppstart.",
+        "Hvis et vindu lukkes uventet med ulagrede endringer, viser startkortet de ulagrede tegningene først ved neste oppstart: klikk Gjenopprett alle eller Gjenopprett på én linje. Ingenting slettes med mindre du velger Forkast og bekrefter; knappen i linjen med tegningsfaner viser listen igjen.",
         "Store tegninger bruker en 2D romlig BVH-indeks, stilgruppert Canvas2D-gjengivelse, synsfeltbeskjæring og todelt tegneflateoppdatering slik at peking, fang, panorering og zooming forblir jevn."
       ],
       "tips": [

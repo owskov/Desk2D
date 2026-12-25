@@ -796,7 +796,7 @@
       "steps": [
         "Elk geopend venster heeft een eigen geïsoleerde autosave-slot (veilig bij meerdere tabbladen en Windows RDS-servers met meerdere gebruikers).",
         "Kleine en middelgrote tekeningen worden snel automatisch opgeslagen in de browseropslag; grote tekeningen (4.000+ hoofdniveau-objecten of 12.000+ blokobjecten) schakelen automatisch over op asynchroon opslaan in IndexedDB zodat typen en pannen nooit blokkeren.",
-        "Sluit een venster onverwacht met niet-opgeslagen wijzigingen, klik dan bij de volgende start op Autosave herstellen in de balk met tekeningtabbladen.",
+        "Sluit een venster onverwacht met niet-opgeslagen wijzigingen, dan toont de startkaart bij de volgende start eerst de niet-opgeslagen tekeningen: klik op Alles herstellen of op Herstellen in één regel. Er wordt niets verwijderd tenzij je Weggooien kiest en bevestigt; de knop in de balk met tekeningtabbladen toont de lijst opnieuw.",
         "Grote tekeningen gebruiken een ruimtelijke 2D BVH-index, per stijl gegroepeerde Canvas2D-rendering, frustum culling en tweelaags canvas-updates zodat aanwijzen, snappen, pannen en zoomen vloeiend blijven."
       ],
       "tips": [

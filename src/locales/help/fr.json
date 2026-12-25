@@ -812,7 +812,7 @@
       "steps": [
         "Chaque fenêtre ouverte dispose de son propre emplacement de sauvegarde auto isolé (sûr pour les onglets multiples et les serveurs multi-utilisateurs Windows RDS).",
         "Les dessins petits et moyens sont enregistrés rapidement dans le stockage du navigateur ; les grands dessins (4 000+ entités de premier niveau ou 12 000+ entités de blocs) basculent automatiquement sur une sauvegarde auto asynchrone via IndexedDB afin que la saisie et le panoramique ne se bloquent jamais.",
-        "Si une fenêtre se ferme de manière inattendue avec des modifications non enregistrées, cliquez sur Restaurer la sauvegarde auto dans la barre des onglets de dessin au lancement suivant.",
+        "Si une fenêtre se ferme de manière inattendue avec des modifications non enregistrées, la carte de démarrage affiche d’abord les dessins non enregistrés au lancement suivant : cliquez sur Tout restaurer, ou sur Restaurer dans une ligne. Rien n’est supprimé tant que vous ne choisissez pas Supprimer et ne confirmez pas ; le bouton de la barre des onglets de dessin affiche de nouveau la liste.",
         "Les grands dessins s'appuient sur un index spatial 2D BVH, un rendu Canvas2D regroupé par style, un découpage hors champ (frustum culling) et des mises à jour de canevas à double couche pour garder le survol, l'accrochage, le panoramique et le zoom parfaitement fluides."
       ],
       "tips": [

@@ -778,7 +778,7 @@
       "steps": [
         "Hvert åbent vindue har sin egen isolerede autosave-plads (sikkert ved flere faner og Windows RDS-flerbruger-servere).",
         "Små og mellemstore tegninger gemmes hurtigt automatisk i browserlageret; store tegninger (4.000+ topniveau-objekter eller 12.000+ blokobjekter) skifter automatisk til asynkron IndexedDB-autosave, så indtastning og panorering aldrig hakker.",
-        "Hvis et vindue lukker uventet med ugemte ændringer, klikker du Gendan Autosave i tegningsfanelinjen ved næste opstart.",
+        "Hvis et vindue lukker uventet med ugemte ændringer, viser startkortet de ugemte tegninger først ved næste opstart: klik Gendan alle eller Gendan på én linje. Intet slettes, medmindre du vælger Kassér og bekræfter; knappen i tegningsfanelinjen viser listen igen.",
         "Store tegninger bruger et 2D rumligt BVH-indeks, stilgrupperet Canvas2D-tegning, frustum-frasortering og tolags-opdatering, så markørbevægelse, snap, panorering og zoom forbliver glidende."
       ],
       "tips": [

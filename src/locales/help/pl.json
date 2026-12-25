@@ -736,7 +736,7 @@
       "steps": [
         "Każde otwarte okno ma własny odizolowany slot autozapisu (bezpieczny przy wielu kartach oraz na wieloużytkownikowych serwerach Windows RDS).",
         "Małe i średnie rysunki zapisują się błyskawicznie w pamięci przeglądarki; duże rysunki (ponad 4 000 obiektów najwyższego poziomu lub 12 000 obiektów w blokach) automatycznie przełączają się na asynchroniczny autozapis w IndexedDB, dzięki czemu wpisywanie i przesuwanie widoku nigdy nie przycina.",
-        "Jeśli okno zamknie się niespodziewanie z niezapisanymi zmianami, kliknij Przywróć autozapis na pasku Kart rysunków przy następnym uruchomieniu.",
+        "Jeśli okno zamknie się nieoczekiwanie z niezapisanymi zmianami, przy następnym uruchomieniu karta startowa najpierw pokaże niezapisane rysunki: kliknij Przywróć wszystkie albo Przywróć w jednym wierszu. Nic nie zostanie usunięte, dopóki nie wybierzesz Odrzuć i nie potwierdzisz; przycisk na pasku kart rysunków ponownie pokaże listę.",
         "Duże rysunki korzystają z przestrzennego indeksu 2D BVH, grupowanego według stylów renderowania Canvas2D, przycinania do widoku oraz dwuwarstwowej aktualizacji płótna, dzięki czemu najeżdżanie kursorem, przyciąganie, przesuwanie i powiększanie pozostają płynne."
       ],
       "tips": [
