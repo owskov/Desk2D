@@ -493,7 +493,7 @@ import { installMouseFocusMarker, isMouseFocusedPanelControl, isPanelButton } fr
 import { historyLine } from '@core/historyMessage';
 import { commandHistoryLine, drawingCounts, languageSwitchedLine, purgeFoundText } from '@core/commandDisplay';
 import { openReplacementsLine, pastedReplacementsLine, type OpenReplacements } from '@core/openReplacements';
-import { dwgLossQuestionWithLinks, dxfLossQuestion, dxfLossQuestionFiles, type DxfLosses } from './libs/export/saveNotice';
+import { dwgLossQuestionWithLinks, dxfLossQuestion, dxfLossQuestionFiles, withDxfLossText, type DxfLosses } from './libs/export/saveNotice';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
 import {
   AiAssistantPanel,
@@ -4711,7 +4711,7 @@ export const App: React.FC = () => {
   /**
    * dxf-xref-tab-01: the same question before a DXF save of a drawing whose DXF keeps XREFs only as blocks or leaves
    * out constraints and variables: save as DXF, also save a .f2d (recommended), or cancel. Asked once per drawing,
-   * never for the command line, scripts or a drawing without loss. Arrays keep their own question.
+   * never for the command line, scripts or a drawing without loss. With arrays the DXF cannot keep, the array question names these losses too (withDxfLossText).
    */
   const askedDxfLoss = useRef(new Set<string>());
   const askDxfLoss = useCallback((tabId: string, doc: CadDocument) => {
@@ -5042,7 +5042,7 @@ export const App: React.FC = () => {
           ? overrideDoc
           : exportableDoc;
       const { notes: simplifications, arrayNotice } = inspectDxfExport(targetDoc, uiLang);
-      if (arrayNotice && !await confirmArrayCopy(arrayNotice)) return false;
+      if (arrayNotice && !await confirmArrayCopy(withDxfLossText(arrayNotice, dxfLossQuestion(dxfLosses(targetDoc), uiLang)))) return false;
       let alsoF2d = false;
       if (interactive && !arrayNotice) {
         const choice = await askDxfLoss(snapshotTab.tabId, targetDoc);
@@ -5349,7 +5349,7 @@ export const App: React.FC = () => {
       };
       if (saveAsBusyRef.current) return;
       const arrayNotice = format === 'dxf' && inspectDxfExport(targetDoc, uiLang).arrayNotice;
-      if (arrayNotice && (!await confirmArrayCopy(arrayNotice) || !isOwnDialogOpen())) return;
+      if (arrayNotice && (!await confirmArrayCopy(withDxfLossText(arrayNotice, dxfLossQuestion(dxfLosses(targetDoc), uiLang))) || !isOwnDialogOpen())) return;
       const tooLargeFailure = (err: unknown) => {
         const msg = isSaveTooLargeError(err)
           ? saveTooLargeMessage(`${sanitizeDrawingBaseName(baseName, 'Drawing1')}.${format}`, uiLang)
@@ -5662,8 +5662,10 @@ export const App: React.FC = () => {
         for (const { doc } of sources) {
           const { arrayNotice } = inspectDxfExport(doc, uiLang);
           if (!arrayNotice) continue;
-          // Declining the static-copy warning is the user's choice, not a failed export.
-          if (!await confirmArrayCopy(arrayNotice)) return true;
+          // Declining the static-copy warning is the user's choice, not a failed export. It also names what the DXF
+          // files lose (dxf-xref-tab-02), so the user gets one question.
+          const files = sources.map(({ doc: d }) => ({ fileName: formatDrawingFileName(d.name, 'dxf'), losses: dxfLosses(d) }));
+          if (!await confirmArrayCopy(withDxfLossText(arrayNotice, dxfLossQuestionFiles(files, uiLang)))) return true;
           if (!batchSelectionIsCurrent(selected, tabsRef.current)) return false;
           dxfArrayAsked = true;
           break;

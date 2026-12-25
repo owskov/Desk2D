@@ -687,6 +687,14 @@ export function dxfLossQuestion(l: DxfLosses, lang: AppLanguage): {
   };
 }
 
+/**
+ * The array question before a DXF save (arrays, wires, annotative objects or dimension links the DXF cannot keep) with
+ * what the DXF question would name added, so a drawing with both gets one question (dxf-xref-tab-02).
+ */
+export function withDxfLossText(arrayNotice: string, question: { message: string } | null): string {
+  return question ? arrayNotice + ' ' + question.message : arrayNotice;
+}
+
 /** The same question for several drawings at once (Batch export to DXF), as {@link dwgLossQuestionFiles} asks it. */
 export function dxfLossQuestionFiles(files: readonly { fileName: string; losses: DxfLosses }[], lang: AppLanguage) {
   const lossy = files.filter((f) => dxfLossQuestion(f.losses, lang));

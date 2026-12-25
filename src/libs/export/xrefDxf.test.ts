@@ -1,12 +1,14 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { createBlankDocument, entityBBox, hexToClosestAci, makeBaseProps, type CadDocument, type CadEntity, type XrefEntity } from '@core/index';
+import { createBlankDocument, createRectangularArray, entityBBox, hexToClosestAci, makeBaseProps, type AssociativeArrayMeta, type CadDocument, type CadEntity, type XrefEntity } from '@core/index';
+import { parseDwg } from '@dwg/reader';
 import { loadAppLanguage, SUPPORTED_APP_LANGUAGES, tUi } from '@core/i18n';
 import { dxfLosses, inspectDxfExport, parseDxf, writeDxf } from '@dxf/index';
 import { cleanDocumentForLaser, getDefaultLaserProfile, writeLaserDxf } from '../laser/laserCleanup';
 import { extractNestableParts } from '@cam/nestingEngine';
 import { buildBatchFormatZip, serializeDrawingForFormat } from './batchFileOps';
 import { createETransmitPackageWithListing } from './zipPackager';
-import { dxfLossQuestion, dxfLossQuestionFiles, dxfExportNotes, saveDetail } from './saveNotice';
+import { serializeDrawingDwg } from './drawingDwg';
+import { dwgLossQuestion, dxfLossQuestion, dxfLossQuestionFiles, dxfExportNotes, saveDetail, withDxfLossText } from './saveNotice';
 import { packageLossNotice } from '../../components/PackageExportDialog';
 
 /**
@@ -269,6 +271,54 @@ describe('The DXF question names what is lost before saving', () => {
     expect(note).toContain('Not kept in the DXF file: 10 constraints and 2 variables.');
     expect(note).toContain('The .f2d file in the ZIP keeps everything.');
     expect(packageLossNotice(createBlankDocument('Plan', 'mm'), 'etransmit', true, 'en')).toBe('');
+  });
+});
+
+describe('An array and an XREF in the same drawing (dxf-xref-tab-02)', () => {
+  beforeAll(async () => { await Promise.all(SUPPORTED_APP_LANGUAGES.map(loadAppLanguage)); });
+
+  /** The four XREFs plus a 2×3 rectangular array of circles. */
+  function both(): CadDocument {
+    const doc = host();
+    const c0 = { ...makeBaseProps(doc), id: 'c0', type: 'circle', center: { x: 0, y: -500 }, radius: 5 } as CadEntity;
+    const meta: AssociativeArrayMeta = { arrayId: 'arr_rect', kind: 'rect', rows: 2, cols: 3, rowSpacing: 40, colSpacing: 50, sourceIds: ['c0'] };
+    doc.entities.push(...[c0, ...createRectangularArray([c0], 2, 3, 40, 50)].map((e) => ({ ...e, arrayMeta: meta }) as CadEntity));
+    return doc;
+  }
+  const check = (doc: CadDocument) => {
+    const xs = doc.entities.filter((e): e is XrefEntity => e.type === 'xref');
+    expect(xs.map((x) => [x.name, x.loaded, x.entities.length])).toEqual([
+      ['slup-S1', true, 3], ['slup-S1', true, 3], ['slup-S1_1', true, 3], ['slup-S1_2', false, 3]]);
+    const members = doc.entities.filter((e) => e.arrayMeta);
+    expect(members).toHaveLength(6);
+    expect(members.every((e) => e.type === 'circle' && e.arrayMeta?.kind === 'rect' && e.arrayMeta.rows === 2 && e.arrayMeta.cols === 3)).toBe(true);
+    expect(doc.entities.filter((e) => e.type !== 'xref' && !e.arrayMeta)).toEqual([]);
+  };
+
+  it('saved as DXF and as DWG, both open again with the array and the XREFs intact', async () => {
+    check(parseDxf(saveAsDxf(both()), 'Hal.dxf'));
+    check((await parseDwg(serializeDrawingDwg(both()).bytes, 'Hal.dwg')).doc);
+  });
+
+  it('asks one question: the XREFs are named, the kept array is not', () => {
+    const doc = both();
+    expect(inspectDxfExport(doc, 'en').arrayNotice).toBeUndefined();
+    expect(dxfLossQuestion(dxfLosses(doc), 'en')!.message).toBe(
+      '4 XREFs are saved as blocks. Desk2D opens them again as XREFs; other CAD programs show blocks without the link to the source file.');
+    const dwg = dwgLossQuestion(serializeDrawingDwg(doc).notices, 'en')!;
+    expect(dwg.message).toContain('4 XREFs are saved as blocks.');
+    expect(dwg.message).not.toMatch(/array/i);
+  });
+
+  it('an array the DXF cannot keep and the XREFs are named in the same question', () => {
+    const doc = host();
+    doc.entities.push({ ...makeBaseProps(doc), id: 'a', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 10, y: 0 }, arrayMeta: { id: 'arr' } } as unknown as CadEntity);
+    const arrayNotice = inspectDxfExport(doc, 'en').arrayNotice!;
+    expect(arrayNotice).toBeTruthy();
+    const text = withDxfLossText(arrayNotice, dxfLossQuestion(dxfLosses(doc), 'en'));
+    expect(text.startsWith(arrayNotice + ' ')).toBe(true);
+    expect(text).toContain('4 XREFs are saved as blocks.');
+    expect(withDxfLossText(arrayNotice, null)).toBe(arrayNotice);
   });
 });
 
