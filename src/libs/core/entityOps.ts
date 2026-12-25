@@ -3169,7 +3169,12 @@ function buildCompiledInsert(ins: InsertEntity, doc: CadDocument): CompiledInser
         ? { minX, minY, maxX, maxY }
         : emptyBBox();
   const bvh = finiteIds.length > 32 ? new FlatBvh2D(finiteIds, Float64Array.from(finiteCoords)) : null;
-  return { leaves, leafBounds, bbox, bvh, infiniteLeafIndices, constructionStarts: starts };
+  const xrefs: XrefEntity[] = [];
+  const seenBlocks = new Set<string>();
+  for (let i = 0; i < leaves.length; i++) {
+    if (leaves[i].type === 'xref') collectXrefs(leaves[i], doc, xrefs, seenBlocks);
+  }
+  return { leaves, leafBounds, bbox, bvh, infiniteLeafIndices, constructionStarts: starts, xrefs };
 }
 
 // ---------- XLINE / RAY INSIDE BLOCKS AND XREFS (xline-i-blok-udstraekning-01) ----------
@@ -3350,7 +3355,9 @@ export function boxSelectionCandidates(
   }
   const idx = getDocumentSceneIndex(doc);
   const tb = idx.topBounds;
-  const anyHidden = hasHiddenOrFrozenLayer(doc);
+  // A block or XREF box in the index counts all its layers: with any layer off or frozen (also one inside an XREF),
+  // Window selection must measure what is drawn instead (zoom-xref-skjult-02).
+  const anyHidden = hasHiddenOrFrozenLayer(doc) || anyXrefHasHiddenLayer(idx.xrefs);
   const tmpBBox: BBox = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
   idx.topBvh.forEachIntersecting(box.minX, box.minY, box.maxX, box.maxY, (i) => {
     const e = doc.entities[i];
@@ -3405,6 +3412,83 @@ function hasHiddenOrFrozenLayer(doc: CadDocument): boolean {
   return false;
 }
 
+// ---------- LAYERS INSIDE XREFS (zoom-xref-skjult-02) ----------
+// The scene index measures every XREF with all its layers, so turning an XREF layer on or off never rebuilds it. An
+// off or frozen layer inside an XREF must still never count in the extents: while one exists, the extents are
+// measured from what is drawn. The XREFs are listed once per index; their layer state is read live on every call.
+
+/**
+ * Adds `e` and every XREF it draws (nested in an XREF, or in a block inside one) to `out`. A block's own XREFs come
+ * from the block definition: their layers are the ones every insert of it draws with.
+ */
+function collectXrefs(e: CadEntity, doc: CadDocument, out: XrefEntity[], seenBlocks: Set<string>, depth = 0): void {
+  if (depth > MAX_BLOCK_RECURSION_DEPTH) return;
+  if (e.type === 'xref') {
+    out.push(e);
+    for (let i = 0; i < e.entities.length; i++) {
+      const c = e.entities[i];
+      if (c.type === 'xref' || c.type === 'insert') collectXrefs(c, doc, out, seenBlocks, depth + 1);
+    }
+  } else if (e.type === 'insert') {
+    if (seenBlocks.has(e.blockName)) return;
+    seenBlocks.add(e.blockName);
+    const ents = doc.blocks[e.blockName]?.entities;
+    if (!ents) return;
+    for (let i = 0; i < ents.length; i++) {
+      const c = ents[i];
+      if (c.type === 'xref' || c.type === 'insert') collectXrefs(c, doc, out, seenBlocks, depth + 1);
+    }
+  }
+}
+
+/** True when an XREF's own layer table or its layer overrides turn a layer off or freeze it. */
+function xrefHasHiddenLayer(x: XrefEntity): boolean {
+  const own = x.layers;
+  if (own) {
+    for (let i = 0; i < own.length; i++) if (!own[i].visible || own[i].frozen) return true;
+  }
+  const ov = x.layerOverrides;
+  if (ov) {
+    for (const k in ov) if (Object.prototype.hasOwnProperty.call(ov, k) && ov[k]?.visible === false) return true;
+  }
+  return false;
+}
+
+function anyXrefHasHiddenLayer(xrefs: readonly XrefEntity[]): boolean {
+  for (let i = 0; i < xrefs.length; i++) if (xrefHasHiddenLayer(xrefs[i])) return true;
+  return false;
+}
+
+/** The off and frozen layers of each listed XREF, read now: '' when every one of them shows all its layers. */
+function hiddenXrefLayerSignature(xrefs: readonly XrefEntity[]): string {
+  let sig = '';
+  for (let i = 0; i < xrefs.length; i++) {
+    const x = xrefs[i];
+    if (!xrefHasHiddenLayer(x)) continue;
+    sig += `${i}[`;
+    const own = x.layers;
+    if (own) {
+      for (let k = 0; k < own.length; k++) {
+        const l = own[k];
+        if (!l.visible || l.frozen) sig += `${l.name.length}:${l.name}:${l.frozen ? 'f' : 'o'};`;
+      }
+    }
+    const ov = x.layerOverrides;
+    if (ov) {
+      for (const k in ov) {
+        if (Object.prototype.hasOwnProperty.call(ov, k) && ov[k]?.visible === false) sig += `${k.length}:${k}:v;`;
+      }
+    }
+    sig += ']';
+  }
+  return sig;
+}
+
+/** The finite box of a compiled insert as drawn now: without off and frozen layers, also those inside its XREFs. */
+function compiledInsertExtents(compiled: CompiledInsert, doc: CadDocument): BBox {
+  return hasHiddenOrFrozenLayer(doc) || anyXrefHasHiddenLayer(compiled.xrefs) ? compiledInsertVisibleBBox(compiled, doc) : compiled.bbox;
+}
+
 function compiledInsertVisibleBBox(compiled: CompiledInsert, doc: CadDocument): BBox {
   let minX = Infinity;
   let minY = Infinity;
@@ -3453,7 +3537,7 @@ function compiledInsertVisibleConstructionStarts(compiled: CompiledInsert, doc: 
 function insertContentsBBox(entity: InsertEntity, doc: CadDocument, depth: number, skipSceneIndex: boolean): BBox {
   if (!skipSceneIndex && depth === 0 && isLargeDocumentForIndex(doc)) {
     const compiled = getDocumentSceneIndex(doc).compiledInserts.get(entity.id);
-    if (compiled) return hasHiddenOrFrozenLayer(doc) ? compiledInsertVisibleBBox(compiled, doc) : compiled.bbox;
+    if (compiled) return compiledInsertExtents(compiled, doc);
   }
   let children = resolveInsertEntities(entity, doc);
   if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
@@ -3541,6 +3625,8 @@ function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, 
   const insPtOwnerIds: number[] = [];
   const insPtCoords: number[] = [];
   const lineIndices: number[] = [];
+  const xrefs: XrefEntity[] = [];
+  const xrefSeenBlocks = new Set<string>();
 
   let docMinX = Infinity;
   let docMinY = Infinity;
@@ -3577,6 +3663,7 @@ function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, 
     if (e.type === 'insert') {
       const compiled = buildCompiledInsert(e, d);
       compiledInserts.set(e.id, compiled);
+      for (let k = 0; k < compiled.xrefs.length; k++) xrefs.push(compiled.xrefs[k]);
       bb = compiled.bbox;
       unbounded = compiled.infiniteLeafIndices.length > 0;
       totalExpandedLeaves += compiled.leaves.length;
@@ -3631,6 +3718,7 @@ function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, 
           centerCoords.push(c.x, c.y, c.x, c.y);
         }
       } else if (e.type === 'xref') {
+        collectXrefs(e, d, xrefs, xrefSeenBlocks);
         if (e.loaded) {
           const nonUniform = Math.abs(Math.abs(e.scaleX) - Math.abs(e.scaleY)) > 1e-6;
           const hasClip = Boolean(e.clipPolygon && e.clipPolygon.length >= 3);
@@ -3720,6 +3808,7 @@ function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, 
     topBvh,
     infiniteIndices,
     docBBox,
+    xrefs,
     compiledInserts,
     centerBvh,
     curvedCompositeIndices,
@@ -4003,7 +4092,7 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       if (!skipSceneIndex && depth === 0 && isLargeDocumentForIndex(doc)) {
         const compiled = getDocumentSceneIndex(doc).compiledInserts.get(entity.id);
         if (compiled) {
-          if (!hasHiddenOrFrozenLayer(doc)) {
+          if (!hasHiddenOrFrozenLayer(doc) && !anyXrefHasHiddenLayer(compiled.xrefs)) {
             return isBBoxValid(compiled.bbox) || !isBBoxValid(compiled.constructionStarts) ? compiled.bbox : compiled.constructionStarts;
           }
           const visBb = compiledInsertVisibleBBox(compiled, doc);
@@ -4024,8 +4113,11 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
 export function documentBBox(doc: CadDocument): BBox {
   if (isLargeDocumentForIndex(doc)) {
     const idx = getDocumentSceneIndex(doc);
-    if (!hasHiddenOrFrozenLayer(doc)) return idx.docBBox;
-    const sig = computeLayerVisSignature(doc);
+    const hostHidden = hasHiddenOrFrozenLayer(doc);
+    // The index box counts every layer of every XREF: it is the answer only while nothing at all is off or frozen.
+    const xrefSig = idx.xrefs.length > 0 ? hiddenXrefLayerSignature(idx.xrefs) : '';
+    if (!hostHidden && xrefSig === '') return idx.docBBox;
+    const sig = xrefSig === '' ? computeLayerVisSignature(doc) : `${computeLayerVisSignature(doc)}#${xrefSig}`;
     idx.visibleDocBBoxCache ??= new Map();
     const cached = idx.visibleDocBBoxCache.get(sig);
     if (cached) return cached;
@@ -4040,7 +4132,7 @@ export function documentBBox(doc: CadDocument): BBox {
       if (!isEntityVisible(e, doc)) continue;
       if (e.type === 'insert') {
         const compiled = idx.compiledInserts.get(e.id);
-        const bb = compiled ? compiledInsertVisibleBBox(compiled, doc) : entityExtentsBBox(e, doc, true);
+        const bb = compiled ? compiledInsertExtents(compiled, doc) : entityExtentsBBox(e, doc, true);
         if (isBBoxValid(bb)) {
           if (bb.minX < minX) minX = bb.minX;
           if (bb.minY < minY) minY = bb.minY;
