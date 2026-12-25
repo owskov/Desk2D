@@ -39,7 +39,7 @@
         "Use a barra superior de Acesso rápido para criar um novo desenho em branco (+ Novo), abrir um arquivo DWG/DXF/F2D, salvar, exportar DWG/PDF ou desfazer/refazer.",
         "Alterne entre as abas da Faixa de opções (Início, Inserir, Anotar, Paramétrico, Vista, Ferramentas, Edição avançada, Saída) para acessar todas as ferramentas de desenho 2D, ou digite qualquer comando ou atalho diretamente na Linha de comando na parte inferior.",
         "Abra vários desenhos simultaneamente na barra de Abas de desenho acima do viewport.",
-        "Inspecione ou edite a geometria selecionada no painel Propriedades à esquerda e gerencie camadas no Gerenciador de propriedades de camada à direita.",
+        "Inspecione ou edite a geometria selecionada no painel Propriedades à esquerda e gerencie camadas no Gerenciador de propriedades de camada à direita. Quando você seleciona vários objetos do mesmo tipo (seis furos, todos os textos), Propriedades mostra as medidas em comum: uma única alteração muda todos em um só passo de Desfazer, e Filtro limita uma seleção mista a um tipo.",
         "Fechou um painel lateral? Ele deixa uma aba estreita de Propriedades ou Camadas na borda da tela — clique nela para trazer o painel de volta. No cabeçalho do painel, o botão de alfinete alterna entre fixado (acoplado) e ocultar automaticamente (desliza para fora ao apontar para a aba na borda), e o botão de setas move o painel para o outro lado.",
         "Ative ou desative auxiliares de desenho (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) e alterne entre o Espaço do modelo e os layouts do Espaço do papel na Barra de status inferior."
       ],

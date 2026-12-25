@@ -39,7 +39,7 @@
         "Yeni boş bir çizim oluşturmak (+ Yeni), DWG/DXF/F2D dosyası açmak, kaydetmek, DWG/PDF olarak dışa aktarmak veya geri almak/yinelemek için üstteki Hızlı Erişim çubuğunu kullanın.",
         "Tüm 2B çizim araçlarına erişmek için şerit sekmeleri (Ana, Ekle, Açıklama, Parametrik, Görünüm, Araçlar, Power Edit, Çıktı) arasında geçiş yapın ya da herhangi bir komutu veya kısaltmayı doğrudan alttaki Komut satırına yazın.",
         "Görünüm alanının üstündeki Çizim sekmeleri çubuğunda birden fazla çizimi aynı anda açın.",
-        "Seçili geometriyi soldaki Özellikler panelinde inceleyin veya düzenleyin; katmanları sağdaki Katman Özellikleri Yöneticisi'nde yönetin.",
+        "Seçili geometriyi soldaki Özellikler panelinde inceleyin veya düzenleyin; katmanları sağdaki Katman Özellikleri Yöneticisi'nde yönetin. Aynı türden birkaç nesne seçildiğinde (altı delik, tüm metinler) Özellikler ortak ölçüleri gösterir: tek bir değişiklik hepsini tek bir Geri Al adımında ayarlar ve Filtre karışık bir seçimi tek bir türe daraltır.",
         "Bir yan paneli mi kapattınız? Ekran kenarında ince bir Özellikler veya Katmanlar sekmesi kalır — paneli geri getirmek için ona tıklayın. Panel başlığındaki raptiye düğmesi sabitlenmiş (yerleşik) mod ile otomatik gizleme (kenardaki sekmenin üzerine geldiğinizde kayarak açılır) arasında geçiş yapar; ok düğmesi ise paneli diğer tarafa taşır.",
         "Alttaki Durum çubuğunda çizim yardımcılarını (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) açıp kapatın ve Model alanı ile Kâğıt alanı sayfa düzenleri arasında geçiş yapın."
       ],

@@ -44,7 +44,7 @@
         "Gebruik de werkbalk Snelle toegang bovenaan om een nieuwe lege tekening te maken (+ Nieuw), een DWG/DXF/F2D-bestand te openen, op te slaan, naar DWG/PDF te exporteren of Ongedaan maken / Opnieuw uit te voeren.",
         "Wissel tussen de Lint-tabbladen (Start, Invoegen, Annoteren, Parametrisch, Beeld, Extra, Power Edit, Uitvoer) voor alle 2D-tekengereedschappen, of typ een opdracht of alias rechtstreeks in de Opdrachtregel onderaan.",
         "Open meerdere tekeningen tegelijk in de balk met tekeningtabbladen boven de viewport.",
-        "Inspecteer of bewerk geselecteerde geometrie in het paneel Eigenschappen links en beheer lagen in Laageigenschappen beheren rechts.",
+        "Inspecteer of bewerk geselecteerde geometrie in het paneel Eigenschappen links en beheer lagen in Laageigenschappen beheren rechts. Als je meerdere objecten van hetzelfde soort selecteert (zes gaten, alle teksten), toont Eigenschappen hun gedeelde maten: één wijziging past ze allemaal aan in één stap Ongedaan maken, en Filter beperkt een gemengde selectie tot één type.",
         "Een zijpaneel gesloten? Er blijft een smal tabblad Eigenschappen of Lagen aan de schermrand staan — klik erop om het paneel terug te halen. Met de punaise in de paneelkop schakel je tussen vastgezet (gedockt) en automatisch verbergen (schuift uit wanneer je het randtabblad aanwijst), en met de pijlknop verplaats je het paneel naar de andere kant.",
         "Schakel tekenhulpmiddelen (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) in of uit en wissel tussen Modelruimte en Papierruimte-lay-outs op de Statusbalk onderaan."
       ],

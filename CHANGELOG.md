@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Sketch dimensions: when other dimensions or rules are in the way, the value box names them in plain words, outlines them in red on the drawing and offers Add as driven (Make driven on a placed dimension).
 - SVG import shows the size in mm before anything is inserted (Insert › SVG Import and File › Open). The width field is selected, so you can type the width you want and press Enter; the height follows. A file that gives its own physical size (mm, cm, in or pt) uses that size. Other files use 96 dpi, and you can choose 72, 90, 150 or 300 dpi instead. In a drawing in inches the dialog also shows the size in inches, and the logo comes in at its true size. Esc cancels. The imported objects are selected and zoomed to, and one Undo removes them.
 - After an SVG import, Desk2D says how many objects came in and what was left out, with counts: fills (the outline is kept), gradients and patterns, images, masks, clip paths, text on a path, embedded web content, scripts and links to other files. Scripts in the file never run, and links to other files or the internet are never loaded.
+- Properties changes several objects of the same kind at once. With six holes, sixteen texts or a row of dimensions selected, the panel shows the fields they share in the same rows as for one object: Radius and Diameter for circles and arcs, Height, Text Style, Width Factor, Rotation and Justify for texts, Dim Style, Text Height and Precision for dimensions, Scale and Rotation for blocks, Global Width for polylines and Pattern, Scale and Angle for hatches. A field shows Varies when the values differ, and an empty entry changes nothing. One entry sets all of them in one Undo step and says how many changed; centres and insertion points stay. Objects on locked layers are skipped with a message, a circle whose diameter rule is a plain number gets the new value in the rule, and a size set by a variable or formula is left alone with an explanation. 0, negative values and a precision outside 0–8 are refused with the reason.
 
 ### Changed
 
@@ -155,6 +156,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Rules: a preselected ellipse is no longer skipped in silence. The history says an ellipse cannot take rules yet, also when you click one.
 - Rules: Join points between a point or a line end and a circle says that it joins the circle's centre, not its edge.
 - ERASE and BLOCK (convert the selection) say in the history how many rules were removed with the objects.
+- Quick Select, the Properties header and its type filter name object types in your language (Kreis, Block, Mehrzeiliger Text) instead of DXF names such as CIRCLE or INSERT, and the Properties color list is translated too (it was English in every language but Danish). Several locked objects now get "The selected objects are on locked layers" instead of the singular text.
+- Properties: "Filter: CIRCLE (6)" in a mixed selection now stays on the chosen type instead of jumping back to "All", and All brings the whole selection back. A mixed selection says to choose a type to edit sizes.
+- Properties: a new Radius or Diameter on a circle with a diameter rule was silently pulled back to the old size by the rule. The rule now takes the new value.
 
 ## [1.0.0-beta.38] - 2026-12-25
 

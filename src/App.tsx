@@ -11601,7 +11601,7 @@ export const App: React.FC = () => {
             blockEditorFields={currentTab.beditSession?.fields}
             uiLang={uiLang}
             onUpdateEntities={(updater) => commitDocChange((d) => mapSpaceEntities(d, updater), true)}
-            onUpdateDoc={(patch) => commitDocChange(patch, true)}
+            onUpdateDoc={(patch, opts) => commitDocChange(patch, true, opts?.onOutcome ? { onOutcome: opts.onOutcome } : undefined)}
             onAddBlockField={() => openModal('attributes', 'define')}
             onUpdateCustomProperties={(nextProps) =>
               commitDocChange(

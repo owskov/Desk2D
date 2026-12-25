@@ -1451,7 +1451,15 @@ body {
   border: 1px solid var(--border);
   border-radius: 4px;
 }
+.prop-selection-header strong {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .prop-filter {
+  min-width: 0;
+  max-width: 62%;
   background: var(--bg-chrome);
   color: var(--text-main);
   border: 1px solid var(--border-bright);
