@@ -20,7 +20,14 @@ import { isEarlierBuiltinWord, isOwnCommandWord, unavailableCommandLines } from 
 import { buildArrayCreation, type ArrayCreateSpec } from '@core/arrayCreate';
 import { useDxfOpenDialog } from './components/DxfOpenDialog';
 import { svgImportHasLosses, svgImportSummary, useSvgImportDialog } from './components/SvgImportDialog';
-import { readStartupPreferences, saveStartupPreferences, type StartupPreferences } from '@core/startupPreferences';
+import {
+  createStartupDocument,
+  isStartupBlankDrawing,
+  isStartupSampleDrawing,
+  readStartupPreferences,
+  saveStartupPreferences,
+  type StartupPreferences,
+} from '@core/startupPreferences';
 import { isUntouchedStartTab, placeOpenedTab } from '@core/startDrawingTab';
 import { agentDrawingTabName, isUntitledDrawingName, nextUntitledDrawingName, untitledDrawingBase } from '@core/untitledDrawing';
 import { fileFingerprint, findOpenDuplicate } from '@core/duplicateOpen';
@@ -78,6 +85,10 @@ import {
   createFloorPlanSample,
   createId,
   createMechanicalFlangeSample,
+  createTemplateDocument,
+  type DrawingTemplateId,
+  getDrawingTemplate,
+  isSampleTemplateId,
   updateAssociativeArray,
   createWBlockDocument,
   getWBlockModelSpaceAttDefs,
@@ -476,6 +487,7 @@ import {
   BatchExportDialog,
   CloseAllConfirmDialog,
   FileTabSummary,
+  NewTemplateMenu,
   RenameDrawingDialog,
   SaveAsDialog,
   TabActionMenu,
@@ -678,6 +690,11 @@ interface DocTabState {
    * `sourceFileName` is only the name its first save will get, so it is never "the same file" as one being opened.
    */
   newDrawing?: boolean;
+  /**
+   * Template source name (e.g. a `.dwt` / `.f2dt` filename or built-in template label) while this new drawing
+   * has not been saved under its own name yet. First Save opens Save As… and never overwrites the template.
+   */
+  fromTemplate?: string;
   /** When the file was opened and its modification date on disk: DWG Compare tells older from newer with them. */
   fileFacts?: { openedAtMs: number; fileModifiedMs?: number };
   undoStack: CadDocument[];
@@ -1376,9 +1393,19 @@ export const App: React.FC = () => {
   );
   const setup = welcome?.draft;
   const [startupReady, setStartupReady] = useState(() => !getTauriInvoke() && !('launchQueue' in window));
-  const [tabs, setTabsState] = useState<DocTabState[]>(() => withSavedCopies([
-    { ...makeFreshTab(defaults.drawing === 'blank' ? createBlankDocument(untitledDrawingBase(defaults.language) + '1', defaults.units) : createFloorPlanSample()), example: defaults.drawing !== 'blank' },
-  ]));
+  const [tabs, setTabsState] = useState<DocTabState[]>(() => {
+    const start = createStartupDocument(
+      defaults.drawing,
+      defaults.units,
+      untitledDrawingBase(defaults.language) + '1',
+    );
+    const fromTemplate = defaults.drawing === 'floorplan-empty-mm'
+      ? getDrawingTemplate('floorplan-empty-mm').label
+      : undefined;
+    return withSavedCopies([
+      { ...makeFreshTab(start.doc), example: start.example, fromTemplate },
+    ]);
+  });
   // Every change of the tab list passes here, so each clean tab always carries its saved copy (see savedDrawing.ts).
   const setTabs = useCallback<React.Dispatch<React.SetStateAction<DocTabState[]>>>(
     (update) => setTabsState((prev) => withSavedCopies(typeof update === 'function' ? update(prev) : update)),
@@ -2002,6 +2029,7 @@ export const App: React.FC = () => {
   /** Late-bound command runner for dialogs/host actions created before `runCommandByName`. */
   const runCommandByNameRef = useRef<((name: string, fromCli?: boolean) => void) | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const templateInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const pdfImportInputRef = useRef<HTMLInputElement>(null);
   const pdfAttachInputRef = useRef<HTMLInputElement>(null);
@@ -2042,6 +2070,12 @@ export const App: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const activeTabElRef = useRef<HTMLDivElement>(null);
   const tabsMenuBtnRef = useRef<HTMLButtonElement>(null);
+  const newTemplateBtnRef = useRef<HTMLButtonElement>(null);
+  const [templateMenuState, setTemplateMenuState] = useState<{
+    open: boolean;
+    anchorRect: DOMRect | null;
+    position: { x: number; y: number } | null;
+  }>({ open: false, anchorRect: null, position: null });
   const [batchExportInitialFormat, setBatchExportInitialFormat] = useState<BatchExportFormat>('pdf-merged');
   /** The tab Rename Drawing was opened for, by id (every entry point binds it; see the effect below). */
   const [renameTabId, setRenameTabId] = useState<string | null>(null);
@@ -4996,6 +5030,12 @@ export const App: React.FC = () => {
         setFileNotice(trBi("The tab changed. Review it before closing.", "Fanen er ændret. Kontrollér tegningen inden lukning.", uiLang));
         return false;
       }
+      // A drawing started from a template (.dwt, .f2dt, or built-in template) is a new untitled drawing:
+      // first Save always asks for a drawing name via Save As… so the template can never be overwritten.
+      if (target.fromTemplate && !forceFormat && !overrideDoc) {
+        openSaveAsFor(target.tabId);
+        return false;
+      }
       const targetDoc = snapshotBedit
         ? snapshotBedit.savedDoc
         : isCadDoc(overrideDoc)
@@ -5768,6 +5808,7 @@ export const App: React.FC = () => {
               // fingerprint must not make the original switch to it: the same name now counts as "cannot tell".
               openedContentHash: undefined,
               newDrawing: undefined,
+              fromTemplate: renameActiveTab ? undefined : t.fromTemplate,
             };
           });
           setTabs(nextTabs);
@@ -9475,8 +9516,9 @@ export const App: React.FC = () => {
         // open tab came from: switch to that tab instead of a numbered copy. Images are placed in the current
         // drawing and a desktop DXF read by the host cannot be fingerprinted here, so neither is compared.
         const isImage = !nativeDxf && /\.(png|jpe?g|webp|gif|bmp)$/i.test(lower);
-        const openedHash = nativeDxf || isImage ? null : await fileFingerprint(file);
-        const duplicate = isImage || openCopy ? null : findOpenDuplicate(tabsRef.current, file.name, openedHash);
+        const isTemplateFile = !nativeDxf && (lower.endsWith('.dwt') || lower.endsWith('.f2dt'));
+        const openedHash = nativeDxf || isImage || isTemplateFile ? null : await fileFingerprint(file);
+        const duplicate = isImage || isTemplateFile || openCopy ? null : findOpenDuplicate(tabsRef.current, file.name, openedHash);
         if (duplicate?.kind === 'same' && !nativeDxf) {
           const open = tabsRef.current[duplicate.index];
           const unsaved = Boolean(open.dirty || open.beditSession?.dirty);
@@ -9732,7 +9774,17 @@ export const App: React.FC = () => {
         }
         if (getAppUpdateState().status === 'installing') return;
         setTabs((prev) => {
-          const next = placeImportedTab(prev, makeFreshTab(opened, file.name, openedSource, origin, openedHash));
+          let nextTab: DocTabState;
+          if (isTemplateFile) {
+            // A .dwt / .f2dt template opens as a brand-new untitled drawing with no link to the template file on disk.
+            const untitledName = untitledTabName(prev, uiLang);
+            const namedDoc: CadDocument = { ...opened, name: untitledName };
+            const fileName = formatDrawingFileName(untitledName, defaultDrawingFormat);
+            nextTab = { ...makeNewDrawingTab(namedDoc, fileName), fromTemplate: file.name };
+          } else {
+            nextTab = makeFreshTab(opened, file.name, openedSource, origin, openedHash);
+          }
+          const next = placeImportedTab(prev, nextTab);
           setActiveTabIdx(next.length - 1);
           return next;
         });
@@ -9803,7 +9855,7 @@ export const App: React.FC = () => {
         );
       }
     },
-    [appendLogs, writeLogs, checkDxf, askSvgSize, clearAllCommands, handleAttachImageFile, handleImportPdfFile, handleImportAiFile, placeImportedTab, uiLang],
+    [appendLogs, writeLogs, checkDxf, askSvgSize, clearAllCommands, defaultDrawingFormat, handleAttachImageFile, handleImportPdfFile, handleImportAiFile, placeImportedTab, setTabs, uiLang],
   );
 
   // billednavn-dxf-01: File > Open, a drop and the desktop app open drawings and picture files chosen together alike.
@@ -11215,6 +11267,26 @@ export const App: React.FC = () => {
     appendLogs([`Opened drawing "${resolvedFileName}".`]);
   };
 
+  const handleNewFromTemplate = (id: DrawingTemplateId) => {
+    if (isSampleTemplateId(id)) {
+      recordUsageFileOpen('sample', { isSample: true });
+      addNewTab(createTemplateDocument(id));
+      return;
+    }
+    const tpl = getDrawingTemplate(id);
+    const name = untitledTabName(tabsRef.current, uiLang);
+    const tplDoc = createTemplateDocument(id, name);
+    const fileName = formatDrawingFileName(tplDoc.name, defaultDrawingFormat);
+    const nextTabs = [...tabsRef.current, { ...makeNewDrawingTab(tplDoc, fileName), fromTemplate: tpl.label }];
+    tabsRef.current = nextTabs;
+    setTabs(nextTabs);
+    setActiveTabIdx(nextTabs.length - 1);
+    clearAllCommands();
+    appendLogs([
+      `NEW: Opened ${tpl.label} "${fileName}" (${tpl.units}).`,
+    ]);
+  };
+
   const executeCloseTab = (idx: number) => {
     const targetTab = tabsRef.current[idx];
     clearAllCommands();
@@ -11586,15 +11658,21 @@ export const App: React.FC = () => {
             const {draft, manual} = welcome;
             laterRecovery();
             progress('setup_done');
-            progress(draft.drawing==='blank'?'blank':'sample');
+            progress(isStartupSampleDrawing(draft.drawing) ? 'sample' : 'blank');
             confirmWelcome(draft);
             if (manual || currentTab.editRevision || currentTab.beditSession || currentTab.sourceFileName ||
                 currentTab.openedSourceFile || currentTab.undoStack.length) return;
-            if (draft.drawing === 'blank') {
-              const blank = createBlankDocument(untitledDrawingBase(draft.language) + '1', draft.units);
-              setTabs([makeNewDrawingTab(blank, formatDrawingFileName(blank.name, defaultDrawingFormat))]);
-            } else if (defaults.drawing === 'blank') {
-              setTabs([{...makeNewDrawingTab(createFloorPlanSample()),example:true}]);
+            if (draft.drawing !== defaults.drawing || draft.units !== defaults.units || draft.language !== defaults.language) {
+              const start = createStartupDocument(
+                draft.drawing,
+                draft.units,
+                untitledDrawingBase(draft.language) + '1',
+              );
+              const fileName = start.example ? undefined : formatDrawingFileName(start.doc.name, defaultDrawingFormat);
+              const fromTemplate = draft.drawing === 'floorplan-empty-mm'
+                ? getDrawingTemplate('floorplan-empty-mm').label
+                : undefined;
+              setTabs([{ ...makeNewDrawingTab(start.doc, fileName), example: start.example, fromTemplate }]);
             }
           }}/>
       )}
@@ -11626,6 +11704,21 @@ export const App: React.FC = () => {
           if (files.length > 0) {
             startNewOpenRef.current();
             void openFilesTogether(files, (f) => f.name, (f) => f, (f, pictures) => loadImportedFile(f, undefined, false, pictures), sameDroppedFile);
+          }
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={templateInputRef}
+        data-testid="template-open-input"
+        type="file"
+        accept=".dwt,.f2dt"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) {
+            startNewOpenRef.current();
+            void loadImportedFile(f);
           }
           e.target.value = '';
         }}
@@ -11828,10 +11921,9 @@ export const App: React.FC = () => {
         onUndo={() => handleUndo()}
         onRedo={() => handleRedo()}
         onNewBlank={handleNewBlankDrawing}
-        onLoadSample={(which) => {
-          recordUsageFileOpen('sample', { isSample: true });
-          addNewTab(which === 'floorplan' ? createFloorPlanSample() : createMechanicalFlangeSample());
-        }}
+        onNewFromTemplate={handleNewFromTemplate}
+        onOpenTemplateFile={() => templateInputRef.current?.click()}
+        onLoadSample={(which) => handleNewFromTemplate(which)}
         onOpenFile={() => fileInputRef.current?.click()}
         onSaveProject={() => handleSaveProject(undefined, false, undefined, undefined, false, true)}
         onOpenSaveAs={() => handleOpenSaveAs(safeIdx)}
@@ -11934,8 +12026,8 @@ export const App: React.FC = () => {
                   {tabFileName}{dirtyMark}
                   {beditSuffix}
                 </span>
-                {/\.(dwt|f2dt)$/i.test(tabFileName) && (
-                  <span className="doc-tab-template">{trBi("From template", "Fra skabelon", uiLang)}</span>
+                {(Boolean(t.fromTemplate) || /\.(dwt|f2dt)$/i.test(tabFileName)) && (
+                  <span className="doc-tab-template" title={t.fromTemplate}>{trUi("From template", uiLang)}</span>
                 )}
                 <button
                   type="button"
@@ -11954,16 +12046,49 @@ export const App: React.FC = () => {
         </div>
         <div className="cad-doc-tabs-actions">
           {!setup && currentTab.example && currentTab.tabId === initialTabId && !currentTab.dirty && !currentTab.editRevision &&
-            <StartupDrawingChoice next={defaults.drawing} lang={uiLang}
+            <StartupDrawingChoice next={isStartupBlankDrawing(defaults.drawing) ? 'blank' : 'sample'} lang={uiLang}
               onChange={(drawing) => saveDefaults({...defaults, drawing})} />}
-          <button
-            type="button"
-            className="doc-tab-add"
-            onClick={() => handleNewBlankDrawing()}
-            title={uiLang === 'da' ? `Ny tom ${defaultDrawingFormat.toUpperCase()}-fane (Ctrl+N i appen · Alt+N i browseren)` : `New Blank ${defaultDrawingFormat.toUpperCase()} Tab (Ctrl+N in App · Alt+N in Web)`}
-          >
-            +
-          </button>
+          <span className="doc-tab-new-split">
+            <button
+              type="button"
+              className="doc-tab-add"
+              onClick={() => handleNewBlankDrawing()}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setTabMenuState({ open: false, position: null, anchorRect: null, targetTabIdx: null });
+                setTemplateMenuState({
+                  open: true,
+                  anchorRect: e.currentTarget.getBoundingClientRect(),
+                  position: { x: e.clientX, y: e.clientY },
+                });
+              }}
+              title={uiLang === 'da' ? `Ny tom ${defaultDrawingFormat.toUpperCase()}-fane (Ctrl+N i appen · Alt+N i browseren)` : `New Blank ${defaultDrawingFormat.toUpperCase()} Tab (Ctrl+N in App · Alt+N in Web)`}
+            >
+              +
+            </button>
+            <button
+              ref={newTemplateBtnRef}
+              type="button"
+              data-testid="tabs-new-template-menu"
+              className={`doc-tab-template-btn ${templateMenuState.open ? 'active' : ''}`}
+              aria-haspopup="menu"
+              aria-expanded={templateMenuState.open}
+              aria-label={trUi("New drawing or choose template", uiLang)}
+              onClick={() => {
+                const anchorRect = newTemplateBtnRef.current?.getBoundingClientRect() ?? null;
+                setTabMenuState({ open: false, position: null, anchorRect: null, targetTabIdx: null });
+                setTemplateMenuState((prev) =>
+                  prev.open
+                    ? { open: false, anchorRect: null, position: null }
+                    : { open: true, anchorRect, position: null },
+                );
+              }}
+              title={trUi("New drawing or choose template", uiLang)}
+            >
+              ▾
+            </button>
+          </span>
           <button
             ref={tabsMenuBtnRef}
             type="button"
@@ -11973,6 +12098,7 @@ export const App: React.FC = () => {
             aria-expanded={tabMenuState.open}
             onClick={() => {
               const anchorRect = tabsMenuBtnRef.current?.getBoundingClientRect() ?? null;
+              setTemplateMenuState({ open: false, anchorRect: null, position: null });
               setTabMenuState((prev) =>
                 prev.open && prev.targetTabIdx === null
                   ? { open: false, position: null, anchorRect: null, targetTabIdx: null }
@@ -11988,7 +12114,7 @@ export const App: React.FC = () => {
               trBi("Tab Actions: Save All, Export All as PDF, Close Others, Close All…", "Fanehandlinger: Gem alle, Eksportér alle som PDF, Luk andre, Luk alle…", uiLang)
             }
           >
-            ▾
+            ⋯
           </button>
           {hasAutosave && (
             <button
@@ -13977,6 +14103,15 @@ export const App: React.FC = () => {
           }}
         />
       )}
+      <NewTemplateMenu
+        open={templateMenuState.open}
+        anchorRect={templateMenuState.anchorRect}
+        position={templateMenuState.position}
+        uiLang={uiLang}
+        onClose={() => setTemplateMenuState({ open: false, anchorRect: null, position: null })}
+        onSelectTemplate={handleNewFromTemplate}
+        onOpenTemplateFile={() => templateInputRef.current?.click()}
+      />
       <TabActionMenu
         open={tabMenuState.open}
         position={tabMenuState.position}
