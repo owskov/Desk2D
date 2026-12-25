@@ -663,7 +663,10 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         e.opacity >= 0 &&
         e.opacity <= 1 &&
         (e.underlay === undefined || typeof e.underlay === 'boolean') &&
-        isValidImageDataUrl(e.dataUrl)
+        isValidImageDataUrl(e.dataUrl) &&
+        // billede-i-dxf-01: the linked picture file and its pixel size, when read from a DXF or DWG.
+        (e.file === undefined || typeof e.file === 'string') &&
+        (e.pixels === undefined || (isPlainObject(e.pixels) && isFiniteNum(e.pixels.w) && e.pixels.w > 0 && isFiniteNum(e.pixels.h) && e.pixels.h > 0))
       );
     case 'xref':
       return (
@@ -678,6 +681,7 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         e.opacity <= 1 &&
         typeof e.loaded === 'boolean' &&
         isValidLayerOverrideMap(e.layerOverrides) &&
+        (e.layers === undefined || (Array.isArray(e.layers) && e.layers.every(isValidLayerRecord))) &&
         Array.isArray(e.entities) &&
         e.entities.every((child: unknown) => isValidEntityRecord(child, depth + 1))
       );

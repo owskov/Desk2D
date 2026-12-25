@@ -60,6 +60,8 @@ const LINES: ReadonlySet<string> = new Set([
   'PASTE: Paste cut block fields back into the Block Editor session they came from.',
   'PASTE: A field from this clipboard is already in the block. Each field name can appear once.',
   'TRACE mode active: cannot import new block definitions while in Trace. Exit Trace to paste external blocks.',
+  // indsaet-med-punkt-01: PASTEORIG where the copy came from.
+  'PASTEORIG: The copy is from this drawing and would land exactly on the originals. Press Ctrl+V and click where it goes.',
   // kopi-enheder-01: objects from a drawing without declared units are pasted or attached unchanged.
   'PASTE: Not scaled: the copied drawing does not declare its units.',
   'PASTE: Not scaled: this drawing does not declare its units.',

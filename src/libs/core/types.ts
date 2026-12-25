@@ -874,6 +874,13 @@ export interface ImageEntity extends BaseEntity {
   /** Optional world-space clip polygon (IMAGECLIP) */
   clipPolygon?: Point2D[];
   /**
+   * billede-i-dxf-01: the picture file a DXF/DWG IMAGE links to, as the file gave it relative to the drawing
+   * (`images/scan.png`), or only its name: never a folder on the user's pc. `dataUrl` is empty while it is not found.
+   */
+  file?: string;
+  /** Pixel size of the linked picture, from the file (kept so the link can be saved again without the picture). */
+  pixels?: { w: number; h: number };
+  /**
    * Shown as an underlay (default, also when missing): dimmed on the Model Space screen so lines drawn on top stay
    * visible, which suits a scan. `false` shows the picture at its own opacity, as printed (photos, logos).
    * Screen only: print, PDF, SVG and DXF/DWG use `opacity` either way.
@@ -899,6 +906,13 @@ export interface XrefEntity extends BaseEntity {
   visRetain?: boolean;
   lastModifiedMs?: number;
   layerOverrides?: Record<string, LayerSymbologyOverride>;
+  /**
+   * xbind-lagfarver-01: the referenced drawing's own layers that `entities` use (colour, linetype, lineweight, on,
+   * frozen, locked, plot), so its objects are drawn and plotted as in their own drawing and keep these on XBIND.
+   * A nested Xref's layers are named `NESTED|LAYER`. Layer 0 and DEFPOINTS are the host's. Missing in drawings saved
+   * before Desk2D kept it: the children then use the host drawing's layers of the same name.
+   */
+  layers?: Layer[];
   position: Point2D;
   scaleX: number;
   scaleY: number;
