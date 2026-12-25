@@ -1306,7 +1306,13 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     <div className="prop-row">
                       <label>{tr("Font")}</label>
                       <select
-                        value={single.fontFamily ?? 'sans'}
+                        value={
+                          single.fontFamily ??
+                          (single.styleName
+                            ? doc.textStyles?.find((s) => s.name.toLowerCase() === single.styleName!.toLowerCase())?.fontFamily
+                            : undefined) ??
+                          'sans'
+                        }
                         onChange={(e) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.fontFamily = e.target.value as any; })}
                       >
                         <option value="sans">{tr("Sans (Inter/Arial)")}</option>

@@ -223,7 +223,7 @@ export default {
         await page.getByTestId('cam-bit').selectOption('em-6mm');
         await applyKerf();
         const s = await status();
-        assert(/6 holes or slots are narrower than the cutter/.test(s), `the dialog counts the 6 left-out holes: "${s}"`);
+        assert(/6 holes are smaller than the cutter/.test(s), `the dialog counts the 6 left-out holes: "${s}"`);
         const sizes = await page.getByTestId('cam-left-out-sizes').innerText();
         assert(/Left out: 6 × Ø4 mm\./.test(sizes), `with their size, before the export: "${sizes}"`);
         const btn = page.getByTestId('cam-hole-file');
