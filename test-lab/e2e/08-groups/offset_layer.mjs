@@ -1,6 +1,7 @@
 // offset-lag-01: real-browser L3 verification for OFFSET default source layer,
 // remembering Current layer across reloads, visible prompt choice before clicking,
 // locked source layer refusal, off-layer visibility warning, and localized UI (DA/DE).
+import { waitForDesk2dReady } from '../../harness/browser.mjs';
 import { selectLanguage } from '../select-language.mjs';
 
 export default {
@@ -109,9 +110,14 @@ export default {
           let doc = await getActiveDoc(page);
           assert(doc.entities.length === 3 && doc.entities[2].layer === 'ACTIVE', `Expected copy on ACTIVE, got ${doc.entities[2]?.layer}`);
 
-          // Reload page to simulate app restart
-          await page.reload({ waitUntil: 'load' });
-          await ctx.waitForDesk2dReady(page, { requireTestHooks: true });
+          // Reload page to simulate app restart (drawing has unsaved offset, so allow beforeunload)
+          guards.setNextNativeDialogDecision('accept');
+          try {
+            await page.reload({ waitUntil: 'load' });
+          } finally {
+            guards.setNextNativeDialogDecision(null);
+          }
+          await waitForDesk2dReady(page, { requireTestHooks: true });
           const setupAgain = page.locator('.quick-setup');
           if (await setupAgain.waitFor({ timeout: 2500 }).then(() => true, () => false)) {
             await setupAgain.locator('.btn-secondary').click();
@@ -198,7 +204,10 @@ export default {
         },
       );
 
-      guards.assertClean();
+      assert(
+        !guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length,
+        `Console/page errors: ${JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 400)}`,
+      );
     } finally {
       await context.close();
     }
