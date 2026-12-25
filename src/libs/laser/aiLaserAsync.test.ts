@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { WorkerAbortError } from '@core/index';
 import { installUiCatalogs, trFmt, uiCatalogsFor, UI_TRANSLATIONS, type UiCatalogs } from '@core/i18n';
-import { getAiLaserPreset, prepareAiForLaser, type AiLaserProgress } from './aiToLaser';
+import { getAiLaserPreset, type AiLaserProgress } from './aiToLaser';
 import { prepareAiForLaserAsync } from './aiLaserAsync';
+import { prepareAiForLaserWithText } from './aiLaserText';
 import { buildStencilFixture, ORDINARY_STENCIL_SPECS } from './stencilFixtures';
 
 type Msg = { data: unknown };
@@ -62,7 +63,8 @@ describe('prepareAiForLaserAsync (F-031: AI → Laser off the UI thread)', () =>
     const res = await prepareAiForLaserAsync(fx.doc, getAiLaserPreset('auto'), null, 'en', {
       onProgress: (p) => seen.push(p),
     });
-    expect(canon(res)).toBe(canon(prepareAiForLaser(fx.doc, getAiLaserPreset('auto'))));
+    // The worker runs the pipeline with engraving text (ailaser-gravyrtekst-01); the fallback must give the same.
+    expect(canon(res)).toBe(canon(prepareAiForLaserWithText(fx.doc, getAiLaserPreset('auto'))));
     expect(seen.length).toBeGreaterThan(0);
     expect(seen[seen.length - 1].step).toBe(12);
   });
