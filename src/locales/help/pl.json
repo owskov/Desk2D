@@ -586,7 +586,7 @@
       ],
       "steps": [
         "Użyj karty Parametryczne, aby nakładać wiązania 2D na żywo (Wspólny punkt, Równolegle, Prostopadle, Poziomo, Pionowo, Równe, Współśrodkowy, Styczna, Utwierdź) i zarządzać zmiennymi w PARAMETERS.",
-        "Uruchom Pomiar (MEASUREGEOM) na karcie Widok, aby przełączać między Odległością (D), Promieniem (R), Kątem (A), Polem (AR) i szybkimi prześwitami na żywo (Q) — także w obróconym LUW, na obiektach w blokach i przez rzutnie arkusza w rzeczywistej skali modelu — aż naciśniesz Esc lub wybierzesz Zakończ (X).",
+        "Uruchom Pomiar (MEASUREGEOM) na karcie Widok, aby przełączać między Odległością (D), Promieniem (R), Kątem (A), Polem (AR) i szybkimi prześwitami na żywo (Q) — także w obróconym UCS, na obiektach w blokach i przez rzutnie arkusza w rzeczywistej skali modelu — aż naciśniesz Esc lub wybierzesz Zakończ (X).",
         "Uruchom DIST (DI) dla odległości/kąta między punktami, AREA (AA) dla obwodu i pola powierzchni, ID dla współrzędnych punktu oraz CAL dla narzędzia Kalkulator, wbudowanego kalkulatora wyrażeń.",
         "Użyj COUNT, aby zliczyć bloki i geometrię na całym rysunku, lub DATAEXTRACTION (DX), aby wyeksportować uporządkowaną tabelę CSV / BOM."
       ]

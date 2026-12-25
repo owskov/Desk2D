@@ -10038,7 +10038,7 @@
   "prompt.measuregeom.areaFirst": "(Area) Specifica il primo vertice o {o0}:",
   "prompt.measuregeom.areaObject": "(Area) Seleziona un oggetto chiuso o {o0}:",
   "prompt.measuregeom.areaNeedThree": "(Area {v0}/{v1}) Scegli almeno tre vertici:",
-  "prompt.measuregeom.areaNext": "(Area {v0} pt) Specifica il vertice successivo (Invio per calcolare):",
+  "prompt.measuregeom.areaNext": "(Area {v0} pt) Specifica il vertice successivo (Enter per calcolare):",
   "MEASUREGEOM: Done.": "MEASUREGEOM: Completato.",
   "MEASUREGEOM (Radius): Click a circle, arc or curved segment.": "MEASUREGEOM (Raggio): Fai clic su un cerchio, un arco o un segmento curvo.",
   "MEASUREGEOM (Radius): That polyline segment is straight. Click a circle, arc or curved segment.": "MEASUREGEOM (Raggio): Quel segmento di polilinea è dritto. Fai clic su un cerchio, un arco o un segmento curvo.",

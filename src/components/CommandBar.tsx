@@ -663,9 +663,15 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       <div className={`cli-input-row${activeCommand ? ' cli-input-row-active' : ''}${activeCommand?.name === 'PLACEBLOCK' ? ' cli-place-block' : ''}${activeCommand?.name === 'VPLAYER' || activeCommand?.name === 'MVIEW' ? ' cli-sheet-command' : ''}${activeCommand?.name === 'MEASUREGEOM' ? ' cli-measure-geom' : ''}`}>
         <span id="cli-prompt" className="cli-prompt" data-testid="cli-prompt">
           {activeCommand
-            ? commaMode === 'decimal'
-              ? commandPrompt(activeCommand, uiLang).replace(/\bx,y\b/g, 'x;y')
-              : commandPrompt(activeCommand, uiLang)
+            ? (() => {
+                let p = commandPrompt(activeCommand, uiLang);
+                if (commaMode === 'decimal') p = p.replace(/\bx,y\b/g, 'x;y');
+                if (activeCommand.name === 'MEASUREGEOM') {
+                  // The MEASUREGEOM chips right beside the prompt carry each option + key letter, so drop the duplicate [list] here to keep 1280px single-line and jitter-free.
+                  p = p.replace(/(?:\s+(?:or|eller|oder|o|ou|oppure|of|albo|lub|veya|ya da)|,\s*eller|，或|\s*或)?\s*\[[^\]]*\]\s*([:：])$/, '$1');
+                }
+                return p;
+              })()
             : uiLang === 'da'
               ? scriptingVisible
                 ? 'Kommando (skriv L, C, PL, TR, F, O, (lisp)...):'
@@ -703,7 +709,9 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                 {opt.colorSwatches?.map((color, i) => (
                   <span key={i} className="cli-color-swatch" style={{ backgroundColor: color }} aria-hidden="true" />
                 ))}
-                {label}
+                {activeCommand.name === 'MEASUREGEOM' && opt.keyword !== 'CALC' && !label.includes('(')
+                  ? `${label} (${opt.keyword})`
+                  : label}
               </button>;
             })}
           </div>

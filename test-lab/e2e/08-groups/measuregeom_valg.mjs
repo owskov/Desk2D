@@ -124,9 +124,9 @@ function buildSyntheticF2d() {
           name: 'Sheet 1',
           paperSize: 'A3',
           orientation: 'landscape',
-          scale: 20,
+          scale: 2,
           showTitleBlock: true,
-          titleBlock: { title: 'Measure Sheet', author: 'Test', date: '2026-12-25', scale: '1:20', revision: 'A' },
+          titleBlock: { title: 'Measure Sheet', author: 'Test', date: '2026-12-25', scale: '1:2', revision: 'A' },
           viewports: [
             {
               id: 'vp-meas-1',
@@ -134,7 +134,7 @@ function buildSyntheticF2d() {
               y: 60,
               width: 200,
               height: 140,
-              scale: 20,
+              scale: 2,
               camera: { x: 50, y: 30, zoom: 1 },
               locked: false,
               frozenLayers: [],
@@ -245,14 +245,14 @@ export default {
           assert((await summary()).activeCommand?.name === 'MEASUREGEOM', `${tag} MEASUREGEOM must stay active after distance measurement`);
 
           // Click Radius chip and click circle inside block (R=12 at 290, 10)
-          await page.locator('.cli-opt-chip', { hasText: /^Radius$/i }).first().click();
+          await page.locator('.cli-opt-chip', { hasText: /^Radius\b/i }).first().click();
           await waitRaf(page);
           await clickWorld(302, 10);
           hist = await logs();
           assert(/12\.00\s*mm/.test(hist) && /24\.00\s*mm/.test(hist), `${tag} Expected block circle radius 12.00 mm / diameter 24.00 mm, got:\n${hist}`);
 
           // Click Angle chip and click 2 perpendicular lines at (0,100)
-          await page.locator('.cli-opt-chip', { hasText: lang === 'da' ? /^Vinkel$/i : /^Angle$/i }).first().click();
+          await page.locator('.cli-opt-chip', { hasText: lang === 'da' ? /^Vinkel\b/i : /^Angle\b/i }).first().click();
           await waitRaf(page);
           await clickWorld(40, 100);
           await clickWorld(0, 140);
@@ -260,16 +260,16 @@ export default {
           assert(/90\.00°/.test(hist), `${tag} Expected 90.00° angle, got:\n${hist}`);
 
           // Click Area -> Object -> click block 40x20 rect at (240, 0)
-          await page.locator('.cli-opt-chip', { hasText: lang === 'da' ? /^Areal$/i : /^Area$/i }).first().click();
+          await page.locator('.cli-opt-chip', { hasText: lang === 'da' ? /^Areal\b/i : /^Area\b/i }).first().click();
           await waitRaf(page);
-          await page.locator('.cli-opt-chip', { hasText: lang === 'da' ? /^Objekt$/i : /^Object$/i }).first().click();
+          await page.locator('.cli-opt-chip', { hasText: lang === 'da' ? /^Objekt\b/i : /^Object\b/i }).first().click();
           await waitRaf(page);
           await clickWorld(240, 0);
           hist = await logs();
           assert(/800\.00\s*mm²/.test(hist) && /120\.00\s*mm/.test(hist), `${tag} Expected block rect area 800.00 mm² & perimeter 120.00 mm, got:\n${hist}`);
 
           // Switch back to Quick, hover, then Esc turns everything cleanly off
-          await page.locator('.cli-opt-chip', { hasText: lang === 'da' ? /^Hurtig$/i : /^Quick$/i }).first().click();
+          await page.locator('.cli-opt-chip', { hasText: lang === 'da' ? /^Hurtig\b/i : /^Quick\b/i }).first().click();
           await waitRaf(page);
           await hoverWorld(35, 25);
           assert((await countOrangeOverlayPixels()) > 30, `${tag} Quick Measure should be visible again before Esc`);
@@ -282,10 +282,10 @@ export default {
         });
 
         await recordStep('MEASUREGEOM', `Rotated UCS & Paper Space viewport ${tag}`, 'True UCS dX/dY and true 1:20 model scale on sheet', async () => {
-          // Rotate UCS 90 deg and measure vertical 60 mm edge -> UCS dX = 60.00, dY = 0.00
+          // Rotate UCS 90 deg (origin 0,0, X-axis through 0,60) and measure vertical 60 mm edge -> UCS dX = 60.00, dY = 0.00
           await submitCli(page, 'UCS');
-          await submitCli(page, 'Z');
-          await submitCli(page, '90');
+          await submitCli(page, '0,0');
+          await submitCli(page, '0,60');
           await waitRaf(page);
           await submitCli(page, 'MEASUREGEOM');
           await submitCli(page, 'D');
@@ -298,7 +298,10 @@ export default {
           await submitCli(page, 'W');
           await waitRaf(page);
 
-          // Switch to Sheet 1 (1:20 viewport) and measure 100 mm edge through viewport -> 100.00 mm (not 5.00 mm)
+          // Switch to Sheet 1 (1:2 viewport) and measure 100 mm edge through viewport -> 100.00 mm (not 50.00 mm paper mm!)
+          // Viewport (x=40,y=60,w=200,h=140, scale=1:2, camera=(50,30)):
+          // Model (0,0) -> paper (40+100 - 50/2, 60+70 - 30/2) = (115, 115)
+          // Model (100,0) -> paper (40+100 + 50/2, 60+70 - 30/2) = (165, 115)
           await page.locator('.space-tab', { hasText: 'Sheet 1' }).first().click();
           await waitRaf(page);
           const viewTab = lang === 'da' ? 'Visning' : 'View';
@@ -308,21 +311,27 @@ export default {
           await submitCli(page, 'D');
           await waitRaf(page);
           const pA = await page.evaluate(() => {
-            const p = window.__DESK2D_TEST__.paperToScreen(137.5, 128.5);
+            const p = window.__DESK2D_TEST__.paperToScreen(115, 115);
             const rect = document.querySelector('[data-testid="cad-viewport"]').getBoundingClientRect();
             return { x: rect.left + p.x, y: rect.top + p.y };
           });
           const pB = await page.evaluate(() => {
-            const p = window.__DESK2D_TEST__.paperToScreen(142.5, 128.5);
+            const p = window.__DESK2D_TEST__.paperToScreen(165, 115);
             const rect = document.querySelector('[data-testid="cad-viewport"]').getBoundingClientRect();
             return { x: rect.left + p.x, y: rect.top + p.y };
           });
+          await page.mouse.move(pA.x, pA.y);
+          await waitRaf(page);
+          const coordA = await page.locator('.status-coords').innerText().catch(() => '');
           await page.mouse.click(pA.x, pA.y);
           await waitRaf(page);
+          await page.mouse.move(pB.x, pB.y);
+          await waitRaf(page);
+          const coordB = await page.locator('.status-coords').innerText().catch(() => '');
           await page.mouse.click(pB.x, pB.y);
           await waitRaf(page);
           hist = await logs();
-          assert(/100\.00\s*mm/.test(hist), `${tag} Expected true model scale 100.00 mm through 1:20 viewport, got:\n${hist}`);
+          assert(/100\.00\s*mm/.test(hist) && /dX\s*=\s*100\.00/.test(hist), `${tag} Expected true model scale 100.00 mm through 1:2 viewport (coordA=${coordA}, coordB=${coordB}), got:\n${hist}`);
           await page.keyboard.press('Escape');
           await waitRaf(page);
           assert((await summary()).activeCommand === null, `${tag} Esc must end MEASUREGEOM on sheet`);
@@ -330,7 +339,7 @@ export default {
           const finalDoc = await getActiveDoc(page);
           assert(finalDoc.entities.length === 5, `${tag} Measuring must not modify drawing entities (expected 5, got ${finalDoc.entities.length})`);
           assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, `${tag} Console/page errors occurred`);
-          return 'UCS + 1:20 viewport OK';
+          return 'UCS + 1:2 viewport OK';
         });
       } finally {
         await context.close();

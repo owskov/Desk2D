@@ -1849,6 +1849,14 @@ body {
   gap: 8px;
   padding: 5px 10px;
   background: var(--bg-panel);
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+.cli-measure-geom .cli-prompt {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .cli-prompt {
   font-family: var(--font-mono);
