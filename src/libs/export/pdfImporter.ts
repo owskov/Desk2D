@@ -24,6 +24,7 @@ import {
   LinetypeName,
 } from '@core/index';
 import { decomposeAccentedGreek, decomposeLatinDiacritic, helveticaAdvanceEm, PDF_SYMBOL_MAP } from './pdfUnicodeAndImages';
+import { joinPdfTextRuns, type PdfTextRun } from './pdfTextJoin';
 
 /**
  * Pure TypeScript PDFIMPORT — ZERO external dependencies!
@@ -48,6 +49,8 @@ const MAX_CMAP_DEST_BYTES = 512;
 const MAX_TOTAL_DECODED_TEXT_CHARS = 2_000_000;
 const MAX_PDF_FONTS = 512;
 const MAX_PDF_OCGS = 512;
+/** A TJ adjustment wider than this (thousandths of an em) is a gap between fields, not a word space. */
+const TJ_FIELD_GAP = 1000;
 const GEOMETRY_LAYER = 'PDF_Geometry';
 const TEXT_LAYER = 'PDF_Text';
 
@@ -69,6 +72,8 @@ export interface PdfImportResult {
   pageCount: number;
   vectorCount: number;
   textCount: number;
+  /** Text pieces (often single letters) joined into words and lines: `pieces` became `texts`. */
+  joinedTexts: { pieces: number; texts: number };
   layers: string[];
   rawTexts: string[];
 }
@@ -721,6 +726,10 @@ interface PdfFont {
   family: 'sans' | 'mono' | 'serif';
   /** The standard Helvetica or Helvetica-Bold without /Widths or ToUnicode, as Desk2D's PDF writer refers to it. */
   standardHelvetica?: boolean;
+  /** BaseFont without a subset prefix. */
+  name?: string;
+  /** The glyph widths come from the PDF (so where a piece ends is known), and the font writes horizontally. */
+  widthsKnown?: boolean;
 }
 
 const DEFAULT_FONT: PdfFont = {
@@ -936,6 +945,10 @@ async function loadFont(file: PdfFile, dict: PdfDict | undefined): Promise<PdfFo
     italic: /italic|oblique/i.test(baseName),
     family,
     standardHelvetica: !composite && !cmapObj && dict.get('Widths') === undefined && /^Helvetica(?:-Bold)?$/.test(baseName),
+    name: baseName.replace(/^[A-Z]{6}\+/, ''),
+    widthsKnown: composite
+      ? !/-V$/.test(encodingName)
+      : file.nameOf(dict.get('Subtype')) !== 'Type3' && dict.get('Widths') !== undefined,
   };
 }
 
@@ -2502,6 +2515,10 @@ function isWriterAccentOverlay(paths: VectorSubPath[], ctm: Matrix2D, overlay: W
 class ContentInterpreter {
   readonly entities: CadEntity[] = [];
   readonly rawTexts: string[] = [];
+  /** Plain text pieces whose glyph widths are known, to be joined into words and lines after the import. */
+  readonly textRuns: PdfTextRun[] = [];
+  /** Index of the page being read. */
+  page = 0;
   readonly discoveredLayers = new Map<string, DiscoveredLayerInfo>();
   private fonts = new Map<PdfDict, PdfFont>();
   private ocgByDict: Map<PdfDict, DiscoveredLayerInfo>;
@@ -2536,6 +2553,64 @@ class ContentInterpreter {
     // Geometry between two text pieces ends the line they could have formed.
     if (ent.type !== 'text') this.lineTail = null;
     this.entities.push(ent);
+  }
+
+  /**
+   * Remembers a text piece for joining pieces into words and lines: with where its last glyph ends, or, when that is
+   * unknown (no glyph widths, /ActualText, Desk2D's own pieces), as a text that nothing joins across.
+   */
+  private recordTextRun(
+    entity: PdfTextRun['entity'],
+    glyphEnd: Matrix2D | null,
+    gs: GraphicsState,
+    size: number,
+    rotation: number,
+    widthFactor: number,
+  ): void {
+    this.textRuns.push({
+      entity,
+      page: this.page,
+      ...(glyphEnd ? {} : { blocker: true }),
+      end: glyphEnd ? matApply(matMultiply(gs.ctm, glyphEnd), { x: 0, y: gs.rise }) : entity.position,
+      size,
+      rotation,
+      widthFactor,
+      font: gs.font.name ?? '',
+    });
+  }
+
+  /** A piece of a TJ that a field gap cut off: a text of its own, in the current state. */
+  private showPlainText(text: string, origin: Matrix2D, glyphEnd: Matrix2D | null, gs: GraphicsState, layer: string | null): void {
+    const clean = text.replace(/[\x00-\x1f]/g, ' ').trimEnd();
+    if (clean.trim() && this.rawTexts.length < 4096) this.rawTexts.push(clean.trim());
+    if (!clean.trim() || gs.renderMode === 3) return;
+    if ((gs.renderMode === 1 ? gs.strokeAlpha : gs.fillAlpha) <= 1e-3) return;
+    const xScale = Math.hypot(origin.a, origin.b);
+    if (xScale < 1e-9) return;
+    const yScale = Math.abs(origin.a * origin.d - origin.b * origin.c) / xScale;
+    const size = Math.abs(gs.fontSize) * yScale;
+    if (size < 1e-9) return;
+    const widthFactor = (xScale * gs.horizScale) / Math.max(1e-9, yScale);
+    const textLayer = layer ?? this.defaultTextLayer;
+    const textColor = gs.renderMode === 1 ? gs.strokeColor : gs.fillColor;
+    if (layer) this.recordLayerColor(textLayer, textColor);
+    const rotation = Math.atan2(origin.b, origin.a);
+    const entity = {
+      ...this.baseProps(textLayer, textColor),
+      type: 'text' as const,
+      position: matApply(origin, { x: 0, y: gs.rise }),
+      text: clean,
+      height: size / 1.15,
+      rotation,
+      align: 'left' as const,
+      fontFamily: gs.font.family,
+      bold: gs.font.bold,
+      italic: gs.font.italic,
+      ...(Math.abs(widthFactor - 1) > 0.02 ? { widthFactor } : {}),
+    };
+    this.pushEntity(entity);
+    this.recordTextRun(entity, glyphEnd, gs, size, rotation, widthFactor);
+    this.lineTail = null;
   }
 
   private recordLayerColor(layerName: string, hexColor: string): void {
@@ -3064,11 +3139,25 @@ class ContentInterpreter {
       pendingOverlay = null;
       // Advance by the standard Helvetica widths (Desk2D's writer measures with them; the font has no /Widths).
       const helvetica = gs.font.standardHelvetica === true;
+      // Plain text in a font with known widths: where its last glyph ends is known, so it can be joined afterwards.
+      const plain = !span && !helvetica && gs.font.widthsKnown === true;
+      /** Text matrix at the end of the last visible glyph. */
+      let glyphEnd: Matrix2D | null = null;
+      /** Pieces of one TJ cut at a field gap, shown as texts of their own. */
+      const splits: Array<{ text: string; origin: Matrix2D; end: Matrix2D | null }> = [];
       let writerAdvance = 0;
       for (const item of items) {
         if (typeof item === 'number') {
           writerAdvance += (-item / 1000) * gs.fontSize * gs.horizScale;
           advance((-item / 1000) * gs.fontSize * gs.horizScale);
+          // A gap of more than an em inside one TJ is the next column or field, not a word space.
+          if (plain && item < -TJ_FIELD_GAP && origin && text.trim()) {
+            splits.push({ text, origin, end: glyphEnd });
+            text = '';
+            origin = null;
+            glyphEnd = null;
+            continue;
+          }
           // A wide kerning gap stands in for a word space
           if (item < -180 && text && !text.endsWith(' ')) {
             this.file.chargeTextChars(1);
@@ -3086,9 +3175,14 @@ class ContentInterpreter {
           text += decodedChar;
           const spacing = gs.charSpacing + (step === 1 && code === 32 ? gs.wordSpacing : 0);
           if (helvetica) writerAdvance += (helveticaAdvanceEm(decodedChar, gs.font.bold) * gs.fontSize + spacing) * gs.horizScale;
+          if (plain && decodedChar.trim()) {
+            glyphEnd = matMultiply(textMatrix, { a: 1, b: 0, c: 0, d: 1, e: (gs.font.width(code) / 1000) * gs.fontSize * gs.horizScale, f: 0 });
+          }
           advance(((gs.font.width(code) / 1000) * gs.fontSize + spacing) * gs.horizScale);
         }
       }
+
+      for (const piece of splits) this.showPlainText(piece.text, piece.origin, piece.end, gs, activeLayer());
 
       let fromSpan = false;
       let spanLetters = false;
@@ -3228,6 +3322,7 @@ class ContentInterpreter {
         ...(Math.abs(widthFactor - 1) > 0.02 ? { widthFactor } : {}),
       };
       this.pushEntity(entity);
+      this.recordTextRun(entity, plain ? glyphEnd : null, gs, size, rotation, widthFactor);
       this.lineTail = writerPiece
         ? {
             entity, raw, span: spanLetters, layer: textLayer, color: textColor, size, rotation, bold: gs.font.bold, font: gs.font,
@@ -3613,7 +3708,8 @@ export async function importPdfToCadDocument(
   const interpreter = new ContentInterpreter(file, options);
   let offsetX = 0;
 
-  for (const page of pages) {
+  for (const [pageIndex, page] of pages.entries()) {
+    interpreter.page = pageIndex;
     const { ctm, width, height } = pageTransform(file, page, offsetX);
     const contents = page.get('Contents');
     const refs = file.arrayOf(contents) ?? (contents !== undefined ? [contents] : []);
@@ -3629,7 +3725,9 @@ export async function importPdfToCadDocument(
     offsetX += width * 1.1;
   }
 
-  const entities = interpreter.entities;
+  // Letters and pieces that a writer placed one by one become words and lines again.
+  const joined = joinPdfTextRuns(interpreter.textRuns);
+  const entities = joined.removed.size > 0 ? interpreter.entities.filter((e) => !joined.removed.has(e)) : interpreter.entities;
   const stripRe = options?.stripExtensionRe ?? /\.pdf$/i;
   const doc = createBlankDocument(fileName.replace(stripRe, '') || 'Imported', 'mm');
   const makeLayer = (name: string, description: string, color = '#e6edf3', visible = true): Layer => ({
@@ -3687,6 +3785,7 @@ export async function importPdfToCadDocument(
     pageCount: pages.length,
     vectorCount: entities.length - textCount,
     textCount,
+    joinedTexts: { pieces: joined.pieces, texts: joined.texts },
     layers: createdLayerNames,
     rawTexts: interpreter.rawTexts,
   };

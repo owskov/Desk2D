@@ -3133,6 +3133,8 @@
   "app.history::1 text": "1 tekst",
   "app.history::{count} texts": "{count} teksten",
   "app.history::PDFIMPORT: Imported {file} ({pages}, {vectors}, {texts}).": "PDFIMPORT: {file} geïmporteerd ({pages}, {vectors}, {texts}).",
+  "app.history::PDFIMPORT: Joined {pieces} into {texts}.": "PDFIMPORT: {pieces} samengevoegd tot {texts}.",
+  "app.history::{count} text pieces": "{count} tekstdelen",
   "app.history::1 artboard": "1 tekengebied",
   "app.history::{count} artboards": "{count} tekengebieden",
   "app.history::{count} layers": "{count} lagen",

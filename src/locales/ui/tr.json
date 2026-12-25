@@ -3096,6 +3096,8 @@
   "app.history::1 text": "1 metin",
   "app.history::{count} texts": "{count} metin",
   "app.history::PDFIMPORT: Imported {file} ({pages}, {vectors}, {texts}).": "PDFIMPORT: {file} içe aktarıldı ({pages}, {vectors}, {texts}).",
+  "app.history::PDFIMPORT: Joined {pieces} into {texts}.": "PDFIMPORT: {pieces} birleştirilerek {texts} oluşturuldu.",
+  "app.history::{count} text pieces": "{count} metin parçası",
   "app.history::1 artboard": "1 çalışma yüzeyi",
   "app.history::{count} artboards": "{count} çalışma yüzeyi",
   "app.history::{count} layers": "{count} katman",

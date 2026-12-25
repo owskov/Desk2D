@@ -3096,6 +3096,8 @@
   "app.history::1 text": "1 个文字对象",
   "app.history::{count} texts": "{count} 个文字对象",
   "app.history::PDFIMPORT: Imported {file} ({pages}, {vectors}, {texts}).": "PDFIMPORT: 已导入 {file}（{pages}，{vectors}，{texts}）。",
+  "app.history::PDFIMPORT: Joined {pieces} into {texts}.": "PDFIMPORT: 已将 {pieces}合并为 {texts}。",
+  "app.history::{count} text pieces": "{count} 个文字片段",
   "app.history::1 artboard": "1 个画板",
   "app.history::{count} artboards": "{count} 个画板",
   "app.history::{count} layers": "{count} 个图层",
