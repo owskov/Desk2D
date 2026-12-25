@@ -54,6 +54,7 @@ import {
   testWidePolylineInsidePolygons,
   TextStyle,
   transformEntityByMatrix,
+  leaderTextPlacement,
 } from '@core/index';
 import { evaluateFieldText } from '@scripting/index';
 
@@ -756,7 +757,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
 
     // Preserve exact formatted label when reopening under AC1004 header defaults would otherwise alter it
     const simWithOverride = computeDimensionGeometry(
-      { ...e, styleName: undefined, textOverride: e.textOverride },
+      { ...e, styleName: undefined, ...(e.dimType === 'ordinate' ? { ordinatePlain: true } : {}), textOverride: e.textOverride },
       ac1004HeaderSimDoc,
     ).label;
     let rawTxt = '';
@@ -919,8 +920,8 @@ export function writeDwg(doc: CadDocument): Uint8Array {
           }
         }
         if (e.text && e.points.length > 0) {
-          const last = e.points[e.points.length - 1];
-          writeText(li, leaderTextOrigin(last, e.textHeight), e.textHeight, evaluateFieldText(e.text, doc, e), 0);
+          const leaderText = leaderTextPlacement(e);
+          if (leaderText) writeText(li, leaderText.position, e.textHeight, evaluateFieldText(e.text, doc, e), leaderText.rotation);
         }
         break;
       }

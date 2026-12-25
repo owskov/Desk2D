@@ -648,18 +648,20 @@ function getFallbackDoc(): CadDocument {
   return fallbackDoc;
 }
 
-// Reference content is an immutable snapshot, so its local extents are cached by array identity.
-const xrefExtentsCache = new WeakMap<CadEntity[], BBox>();
+// Reference content is cached by entity-array identity and host block table (so BSAVE updates unloaded XREF frames).
+const xrefExtentsCache = new WeakMap<CadEntity[], { blocks: CadDocument['blocks']; bbox: BBox }>();
 
-function xrefLocalExtents(entities: CadEntity[]): BBox {
+function xrefLocalExtents(entities: CadEntity[], doc?: CadDocument): BBox {
+  const d = doc ?? getFallbackDoc();
   const cached = xrefExtentsCache.get(entities);
-  if (cached) return cached;
+  if (cached && cached.blocks === d.blocks) return cached.bbox;
   let bb = emptyBBox();
   for (const child of entities) {
-    const cb = entityBBox(child, getFallbackDoc());
+    if (child.type === 'xline' || child.type === 'ray') continue;
+    const cb = entityBBox(child, d, 0, true, false, true);
     if (isBBoxValid(cb)) bb = bboxUnion(bb, cb);
   }
-  xrefExtentsCache.set(entities, bb);
+  xrefExtentsCache.set(entities, { blocks: d.blocks, bbox: bb });
   return bb;
 }
 
@@ -676,7 +678,7 @@ function xrefOutline(entity: XrefEntity, doc?: CadDocument): Point2D[] {
       if (isBBoxValid(cb)) bb = bboxUnion(bb, cb);
     }
   } else {
-    bb = xrefLocalExtents(entity.entities);
+    bb = xrefLocalExtents(entity.entities, doc ? xrefChildDoc(doc, entity) : undefined);
   }
   if (!isBBoxValid(bb)) return [];
   const c = Math.cos(entity.rotation);
