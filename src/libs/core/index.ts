@@ -13,6 +13,7 @@ export * from './analysisOps';
 export * from './blockTally';
 export * from './compareDataQa';
 export * from './expressTools';
+export * from './textMetrics';
 export * from './blockOps';
 export * from './findBlocks';
 export * from './tableNames';

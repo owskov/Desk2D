@@ -60,8 +60,9 @@ export function resolveDimensionCollisions(
     const drawnBox = (x: number, y: number) => {
       const g = computeDimensionGeometry({ ...d, textPos: pt(x, y) }, doc);
       const c = computeDimensionTextPos(g, th);
-      const tw = th * Math.max(3.5, Math.max(3, g.label.length) * 0.72);
-      const tH = th * 1.4;
+      // Shown capitals are the text height; the box keeps the same margin around them as before (×1.75).
+      const tw = th * Math.max(3.5, Math.max(3, g.label.length) * 0.9);
+      const tH = th * 1.75;
       const cs = Math.abs(Math.cos(g.textAngle)), sn = Math.abs(Math.sin(g.textAngle));
       return { x: c.x, y: c.y, w: tw * cs + tH * sn, h: tw * sn + tH * cs };
     };

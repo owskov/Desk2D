@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderCadOverlay } from './canvasRenderer';
+import { SEGOE_UI_CAP_EM } from '../core/textMetrics';
 import { STANDARD_SYMBOL_LIBRARY } from '../core/symbolLibrary';
 import { closestPointOnSegment, type Point2D } from '@geom/index';
 import { createSheetSetProject, generateSheetSetTocTable } from '../export/sheetSetOps';
@@ -790,7 +791,8 @@ describe('drawDimensionExtras', () => {
     const doc = createBlankDocument();
     doc.dimStyle = { ...doc.dimStyle, textHeight: 40 };
     draw(make({ inspection: { shape: 'round', label: 'A' } }), 'dark', doc);
-    expect(rec.named('fillText')[0].state.font).toContain('84px');
+    // Capitals of 40 mm at 2 px/mm; the recording canvas has no measurable capitals, so Segoe UI's are used.
+    expect(rec.named('fillText')[0].state.font).toContain(`${80 / SEGOE_UI_CAP_EM}px`);
   });
 
   it('tolerates zero-length and non-finite dimensions', () => {

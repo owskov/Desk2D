@@ -781,7 +781,8 @@ export function makeReportTable(doc: CadDocument, position: Point2D, cells: stri
   const cols = cells[0]?.length ?? 0;
   const colWidths = Array.from({ length: cols }, (_, c) => {
     const longest = Math.max(1, ...cells.map((row) => (row[c] ?? '').length));
-    return h * Math.min(40, Math.max(4, longest * 0.75 + 1.5));
+    // Shown letters are about 0.77 × height wide (capitals of the text height), with room to spare.
+    return h * Math.min(40, Math.max(4, longest * 0.93 + 1.5));
   });
   return {
     id: createId(),

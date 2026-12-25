@@ -4563,7 +4563,8 @@ const TableModal: React.FC<{
             const evaluated = evaluateTableFormulas(rawTbl);
             const autoColWidths = Array.from({ length: cols }, (_, ci) => {
               const maxChars = Math.max(4, ...evaluated.cells.map((row) => (row[ci] ?? '').length));
-              return Number(Math.max(effTh * 6, maxChars * effTh * 0.78 + effTh * 2.2).toFixed(4));
+              // Shown letters are about 0.77 × height wide (capitals of the text height); keep a quarter more room.
+              return Number(Math.max(effTh * 6, maxChars * effTh * 0.95 + effTh * 2.2).toFixed(4));
             });
             stashDialogDraft('TABLE', { title, rows, cols, th, cells });
             onCreate({

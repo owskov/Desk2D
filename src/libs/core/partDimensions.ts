@@ -6,6 +6,7 @@ import { isCenterGeometry, isCenterLine, planCenters } from './partCenters';
 import { estimateExpandedLeaves } from './spatialIndex';
 import { insideBlank, inspectHoles, inspectProfile, recogniseRoundFeatures, selectionCoverage } from './partReferences';
 import { getLayer } from './colors';
+import { TEXT_CHAR_WIDTH } from './textMetrics';
 
 /**
  * Deterministic production dimensioning for a 2D part: overall size, hole diameters (grouped as
@@ -87,7 +88,7 @@ export function fitTextHeight(size: number): number {
 }
 
 /** Rendered width of one dimension-text character, as a share of the text height (digits in the UI and plot fonts). */
-const CHAR_WIDTH = 0.62;
+const CHAR_WIDTH = TEXT_CHAR_WIDTH;
 
 function labelWidth(value: number, precision: number, textHeight: number, prefixChars = 0): number {
   const digits = Math.abs(value).toFixed(Math.max(0, Math.min(8, Math.round(precision) || 0))).length;

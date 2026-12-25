@@ -1,3 +1,4 @@
+import { DESK2D_TEXT_CAP_APPID, lineSpacingToDxfFactor, TABLE_TITLE_ROW, TABLE_TITLE_SCALE, tableTextBaseline } from '@core/textMetrics';
 import { isMutantActive } from '@core/testHooks';
 import { filledTitleFields, isDesk2dTitleBlock, sheetFieldsForFile, titleFieldIssues, withFileTitleBlocks, type TitleFieldIssue } from '@core/titleBlockFile';
 import { originalFont } from '@core/cadExchange';
@@ -985,6 +986,8 @@ class R2000Builder {
   private H_APPID_ACAD = 0;
   private H_APPID_DESK2D = 0;
   private H_APPID_COLOR = 0;
+  /** Registered only, no data: MTEXT spacing in this file is the AutoCAD factor (see DESK2D_TEXT_CAP_APPID). */
+  private H_APPID_TEXTCAP = 0;
   private H_LT_BYBLOCK = 0;
   private H_LT_BYLAYER = 0;
   private H_LT_CONTINUOUS = 0;
@@ -1169,6 +1172,7 @@ class R2000Builder {
     this.H_APPID_ACAD = this.alloc();
     this.H_APPID_DESK2D = this.alloc();
     this.H_APPID_COLOR = this.alloc();
+    this.H_APPID_TEXTCAP = this.alloc();
 
     // DIMSTYLEs: Standard + active + named document styles
     const usedDim = new Set<string>();
@@ -1769,7 +1773,8 @@ class R2000Builder {
           w: e.width > 0 ? e.width : 0,
           rot: e.rotation || 0,
           text,
-          spacing: Math.max(0.25, Math.min(4, e.lineSpacing > 0 ? e.lineSpacing : 1.35)),
+          // The AutoCAD line spacing factor: 1.0 = single spacing (Desk2D 1.35).
+          spacing: Math.max(0.25, Math.min(4, lineSpacingToDxfFactor(e.lineSpacing))),
           style: this.styleHandle(e.styleName),
           lines: Math.max(1, (resolved ?? '').split(/\r?\n/).length),
         });
@@ -1805,14 +1810,14 @@ class R2000Builder {
       case 'table': {
         this.noteSimplified(e.type, depth);
         const totalW = e.colWidths.reduce((a, b) => a + b, 0);
-        const titleH = e.title ? e.textHeight * 2.2 : 0;
+        const titleH = e.title ? e.textHeight * TABLE_TITLE_ROW : 0;
         const totalH = titleH + e.rowHeights.reduce((a, b) => a + b, 0);
         const x0 = e.position.x;
         let cy = e.position.y;
         const hline = (y: number) => out.push({ k: 'line', sty, p1: { x: x0, y }, p2: { x: x0 + totalW, y } });
         hline(cy);
         if (e.title) {
-          this.pushText(out, sty, { x: x0 + tableCellInset(e.textHeight, totalW), y: cy - titleH * 0.7 }, e.textHeight * 1.1, evaluateFieldText(e.title, doc, e), 0, 'left');
+          this.pushText(out, sty, { x: x0 + tableCellInset(e.textHeight, totalW), y: tableTextBaseline(cy, titleH, e.textHeight * TABLE_TITLE_SCALE) }, e.textHeight * TABLE_TITLE_SCALE, evaluateFieldText(e.title, doc, e), 0, 'left');
           cy -= titleH;
           hline(cy);
         }
@@ -1822,7 +1827,7 @@ class R2000Builder {
           for (let c = 0; c < e.cols; c++) {
             const cw = e.colWidths[c] ?? 60;
             const val = e.cells[r]?.[c] ?? '';
-            if (val) this.pushText(out, sty, { x: cx + tableCellInset(e.textHeight, cw), y: cy - rh * 0.7 }, e.textHeight, evaluateFieldText(val, doc, e), 0, 'left');
+            if (val) this.pushText(out, sty, { x: cx + tableCellInset(e.textHeight, cw), y: tableTextBaseline(cy, rh, e.textHeight) }, e.textHeight, evaluateFieldText(val, doc, e), 0, 'left');
             cx += cw;
           }
           cy -= rh;
@@ -2315,7 +2320,7 @@ class R2000Builder {
     this.writeControl(T.VIEW_CONTROL, this.H_VIEW_CONTROL, []);
     this.writeControl(T.UCS_CONTROL, this.H_UCS_CONTROL, []);
     this.writeControl(T.VPORT_CONTROL, this.H_VPORT_CONTROL, [this.H_VPORT_ACTIVE]);
-    this.writeControl(T.APPID_CONTROL, this.H_APPID_CONTROL, [this.H_APPID_ACAD, this.H_APPID_DESK2D, this.H_APPID_COLOR]);
+    this.writeControl(T.APPID_CONTROL, this.H_APPID_CONTROL, [this.H_APPID_ACAD, this.H_APPID_DESK2D, this.H_APPID_COLOR, this.H_APPID_TEXTCAP]);
     this.writeControl(
       T.DIMSTYLE_CONTROL,
       this.H_DIMSTYLE_CONTROL,
@@ -2403,6 +2408,7 @@ class R2000Builder {
       [this.H_APPID_ACAD, 'ACAD'],
       [this.H_APPID_DESK2D, DESK2D_DWG_APPID],
       [this.H_APPID_COLOR, DESK2D_COLOR_APPID],
+      [this.H_APPID_TEXTCAP, DESK2D_TEXT_CAP_APPID],
     ] as const) {
       const { w, sizePos } = this.beginObject(T.APPID, handle, []);
       this.tableCommon(w, name);

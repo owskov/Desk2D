@@ -36,6 +36,7 @@ import {
   type SplineEntity,
 } from '@core/index';
 import { CUT_WORDS, hasCutWord, tokenizeCadName } from '../core/cutLayerNames';
+import { TEXT_CHAR_WIDTH } from '../core/textMetrics';
 import { encodeDxfSpecialChars, parseDxfWithStats, unsupportedDxfUnitsReason, writeDxf } from '@dxf/index';
 import type { Point2D, PolylineVertex } from '@geom/index';
 
@@ -578,7 +579,7 @@ function entityPoints(e: CadEntity): Point2D[] {
     case 'text':
     case 'mtext': {
       const h = e.height || 1;
-      const w = e.type === 'mtext' && e.width ? e.width : Math.max(h, (e.text?.length ?? 1) * h * 0.6);
+      const w = e.type === 'mtext' && e.width ? e.width : Math.max(h, (e.text?.length ?? 1) * h * TEXT_CHAR_WIDTH);
       return [e.position, { x: e.position.x + w, y: e.position.y + h }];
     }
     case 'hatch':

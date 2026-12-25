@@ -11,6 +11,7 @@ import {
   type LayoutConfig,
 } from '@core/index';
 import type { Point2D } from '@geom/index';
+import { HELVETICA_CAP_EM } from '@core/textMetrics';
 import { renderCadScene, screenToWorld } from '../renderer/canvasRenderer';
 import { exportDocumentToPdf } from './pdfExporter';
 import { helveticaAdvanceEm } from './pdfUnicodeAndImages';
@@ -440,8 +441,9 @@ function labelZone(c: Case): { centre: Point2D; radius: number } {
   const g = computeDimensionGeometry(c.dim, doc, true);
   const p = computeDimensionTextPos(g, th);
   const up = { x: -Math.sin(g.textAngle), y: Math.cos(g.textAngle) };
-  const width = helveticaAdvanceEm(g.label.replace(/⌒/g, 'MM'), true) * th * 1.15;
-  return { centre: { x: p.x + up.x * th * 0.4, y: p.y + up.y * th * 0.4 }, radius: width / 2 + th * 0.6 };
+  // Font size whose capitals are the text height; the capitals' middle is half a height above the baseline.
+  const width = (helveticaAdvanceEm(g.label.replace(/⌒/g, 'MM'), true) * th) / HELVETICA_CAP_EM;
+  return { centre: { x: p.x + up.x * th * 0.5, y: p.y + up.y * th * 0.5 }, radius: width / 2 + th * 0.6 };
 }
 
 /** Longest run of A's ink (in mm) that B does not cover within `tol`. 0 means B covers A. */

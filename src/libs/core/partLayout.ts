@@ -4,6 +4,7 @@ import { computeDimensionGeometry, computeDimensionTextPos, computeDimensionTick
 import { dimensionStrokeSegments } from './dimensionBreaks';
 import { isEntityVisible } from './colors';
 import { isCenterLine, mergeSpans } from './partCenters';
+import { TEXT_DISPLAY_FONT_SCALE, TEXT_LINE_PITCH } from './textMetrics';
 
 export type PartStrategy = 'auto' | 'chain' | 'baseline';
 export interface PartQuality {
@@ -23,16 +24,24 @@ const crosses = ([a, b]: Segment, box: BBox) => segmentIntersectsRect(a, b, box.
 // available, with conservative fallbacks for headless DXF and PDF generation.
 function measureLabels() {
   const ctx = typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d');
-  if (ctx) ctx.font = '600 105px "Inter", "Segoe UI", Arial, sans-serif';
+  // 100 px of capital height: the font size that makes capitals the text height.
+  if (ctx) ctx.font = `600 ${100 * TEXT_DISPLAY_FONT_SCALE}px "Inter", "Segoe UI", Arial, sans-serif`;
   const cache = new Map<string, number>();
   return (label: string) => {
     let width = cache.get(label);
     if (width === undefined) {
-      width = Math.max(label.length * 0.62, ctx ? ctx.measureText(label).width / 100 : label.length * 0.72);
+      width = ctx ? Math.max(label.length * 0.62, ctx.measureText(label).width / 100) : fallbackLabelWidth(label);
       cache.set(label, width);
     }
     return width;
   };
+}
+
+/** Width of a dimension label in text heights without a canvas: semibold digits 0.8, points and commas 0.4, others 0.85. */
+function fallbackLabelWidth(label: string): number {
+  let w = 0;
+  for (const ch of label) w += ch >= '0' && ch <= '9' ? 0.8 : ch === '.' || ch === ',' ? 0.4 : 0.85;
+  return w;
 }
 
 export function dimensionLabelBox(doc: CadDocument, d: DimensionEntity, width = measureLabels()): BBox {
@@ -44,8 +53,9 @@ export function dimensionLabelBox(doc: CadDocument, d: DimensionEntity, width = 
   const w = lines.reduce((max, line) => Math.max(max, width(line)), 1) * h;
   const p = computeDimensionTextPos(g, h);
   const c = Math.cos(g.textAngle), s = Math.sin(g.textAngle);
-  const x = p.x - s * 0.36 * h, y = p.y + c * 0.36 * h;
-  const halfWidth = w / 2 + h * 0.2, halfHeight = (0.72 + (lines.length - 1) * 0.64) * h;
+  // Capitals stand from the baseline to one text height above it; the box is centred on them.
+  const x = p.x - s * 0.5 * h, y = p.y + c * 0.5 * h;
+  const halfWidth = w / 2 + h * 0.2, halfHeight = (0.8 + (lines.length - 1) * TEXT_LINE_PITCH * 0.5) * h;
   const dx = Math.abs(c) * halfWidth + Math.abs(s) * halfHeight;
   const dy = Math.abs(c) * halfHeight + Math.abs(s) * halfWidth;
   return { minX: x - dx, maxX: x + dx, minY: y - dy, maxY: y + dy };

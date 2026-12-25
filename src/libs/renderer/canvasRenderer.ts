@@ -81,8 +81,20 @@ import {
   ARC_SYMBOL_CURVE_EM,
   ARC_SYMBOL_STROKE_EM,
   splitArcSymbolRuns,
-  TEXT_DISPLAY_FONT_SCALE,
+  mtextLinePitch,
+  MTEXT_STACK_BAR,
+  MTEXT_STACK_BOTTOM,
+  MTEXT_STACK_CAP,
+  MTEXT_STACK_TOP,
+  TEXT_DESCENT,
+  TEXT_LINE_PITCH,
+  TABLE_TITLE_ROW,
+  TABLE_TITLE_SCALE,
+  tableCellInset,
+  tableTextBaseline,
+  leaderTextOrigin,
 } from '@core/index';
+import { CAD_MONO, CAD_SANS, CAD_SERIF, cadFontMetrics, cadFontPx, fillCadText, hasCjk, measureCadText, setCadFont } from './cadText';
 import { getCachedParametricDof, type InferredConstraintPreview, type ParametricDofAnalysis } from '@parametric/index';
 import { evaluateFieldText } from '@scripting/index';
 import {
@@ -2407,15 +2419,11 @@ function drawEntity(
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
       const annoScale = getAnnotativeScaleFactor(doc, entity);
-      const fontSize = entity.height * annoScale * zoom * TEXT_DISPLAY_FONT_SCALE;
-      if (fontSize < 2) break;
+      // The text height is the height of the capitals.
+      const capPx = entity.height * annoScale * zoom;
+      if (capPx < 1.4) break;
       const effFam = entity.fontFamily ?? tStyle?.fontFamily ?? 'sans';
-      const fam =
-        effFam === 'mono'
-          ? 'ui-monospace, Consolas, monospace'
-          : effFam === 'serif'
-            ? 'Georgia, "Times New Roman", serif'
-            : '"Inter", "Segoe UI", Arial, sans-serif';
+      const fam = effFam === 'mono' ? CAD_MONO : effFam === 'serif' ? CAD_SERIF : CAD_SANS;
       const weight = (entity.bold ?? tStyle?.bold) ? '700' : '500';
       const italic = (entity.italic ?? tStyle?.italic) ? 'italic ' : '';
       const wf = entity.widthFactor ?? tStyle?.widthFactor ?? 1;
@@ -2453,11 +2461,10 @@ function drawEntity(
       if (Math.abs(wf - 1) > 1e-3 || Math.abs(obl) > 1e-3) {
         ctx.transform(wf, 0, -Math.tan(obl), 1, 0, 0);
       }
-      ctx.font = `${italic}${weight} ${fontSize}px ${fam}`;
-      ctx.textAlign = entity.align;
       ctx.textBaseline = 'alphabetic';
       ctx.setLineDash([]);
-      fillTextWithArcSymbol(ctx, textStr, 0, 0, fontSize, entity.align);
+      fillCadText(ctx, textStr, 0, 0, capPx, fam, weight, italic, entity.align, (t, x, y, px) =>
+        fillTextWithArcSymbol(ctx, t, x, y, px, entity.align));
       ctx.restore();
       break;
     }
@@ -2468,27 +2475,23 @@ function drawEntity(
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
       const annoScale = getAnnotativeScaleFactor(doc, entity);
-      const fontSize = entity.height * annoScale * zoom * TEXT_DISPLAY_FONT_SCALE;
-      if (fontSize < 2) break;
+      // The text height is the height of the capitals; the first line's capitals start at the insertion corner.
+      const capPx = entity.height * annoScale * zoom;
+      if (capPx < 1.4) break;
       const effFam = entity.fontFamily ?? tStyle?.fontFamily ?? 'sans';
-      const fam =
-        effFam === 'mono'
-          ? 'ui-monospace, Consolas, monospace'
-          : effFam === 'serif'
-            ? 'Georgia, "Times New Roman", serif'
-            : '"Inter", "Segoe UI", Arial, sans-serif';
+      const fam = effFam === 'mono' ? CAD_MONO : effFam === 'serif' ? CAD_SERIF : CAD_SANS;
       const weight = (entity.bold ?? tStyle?.bold) ? '700' : '500';
       const italic = (entity.italic ?? tStyle?.italic) ? 'italic ' : '';
       const textStr = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity);
       const isRich = hasRichMTextCodes(textStr);
       const lines = textStr.split('\n');
-      const lh = fontSize * (entity.lineSpacing || 1.35);
+      const lh = mtextLinePitch(capPx, entity.lineSpacing);
+      const fontSize = cadFontPx(ctx, capPx, fam, weight);
       ctx.save();
       ctx.translate(p.x, p.y);
       ctx.rotate(-entity.rotation);
-      ctx.font = `${italic}${weight} ${fontSize}px ${fam}`;
       ctx.textAlign = 'left';
-      ctx.textBaseline = 'top';
+      ctx.textBaseline = 'alphabetic';
       ctx.setLineDash([]);
       if (isRich) {
         const richLines = parseRichMText(textStr, {
@@ -2496,36 +2499,37 @@ function drawEntity(
           italic: Boolean(entity.italic ?? tStyle?.italic),
           height: entity.height,
         });
+        const spanWidth = (sp: (typeof richLines)[number]['spans'][number], spCap: number): number => {
+          const spWeight = sp.bold ? '700' : '500';
+          const spItalic = sp.italic ? 'italic ' : '';
+          if (!sp.stack) return measureCadText(ctx, sp.text, spCap, fam, spWeight, spItalic);
+          const fracCap = spCap * MTEXT_STACK_CAP;
+          const fracPx = cadFontPx(ctx, fracCap, fam, spWeight);
+          const topW = measureCadText(ctx, sp.stack.top, fracCap, fam, spWeight, spItalic);
+          const botW = measureCadText(ctx, sp.stack.bottom, fracCap, fam, spWeight, spItalic);
+          return Math.max(topW, botW) + fracPx * 0.45;
+        };
         if (entity.backgroundMask) {
           let maxLineW = entity.width * zoom;
           for (const rl of richLines) {
             let lineW = (rl.indentEm ?? 0) * fontSize + (rl.isBullet ? fontSize * 0.25 : 0);
-            for (const sp of rl.spans) {
-              const spSize = fontSize * sp.heightScale;
-              ctx.font = `${sp.italic ? 'italic ' : ''}${sp.bold ? '700' : '500'} ${spSize}px ${fam}`;
-              if (sp.stack) {
-                const fracSize = Math.max(2, spSize * 0.62);
-                ctx.font = `${sp.italic ? 'italic ' : ''}${sp.bold ? '700' : '500'} ${fracSize}px ${fam}`;
-                lineW += Math.max(ctx.measureText(sp.stack.top).width, ctx.measureText(sp.stack.bottom).width) + fracSize * 0.45;
-              } else {
-                lineW += ctx.measureText(sp.text).width;
-              }
-            }
+            for (const sp of rl.spans) lineW += spanWidth(sp, capPx * sp.heightScale);
             if (lineW > maxLineW) maxLineW = lineW;
           }
           const mw = Math.max(maxLineW, 40) + 8;
-          const mh = richLines.length * lh + 4;
+          const mh = (richLines.length - 1) * lh + capPx * (1 + TEXT_DESCENT) + 6;
           ctx.save();
           ctx.fillStyle = entity.maskColor ?? (dc.theme === 'dark' ? '#141820' : '#ffffff');
-          ctx.fillRect(-4, -2, mw, mh);
+          ctx.fillRect(-4, -3, mw, mh);
           ctx.restore();
         }
         for (let i = 0; i < richLines.length; i++) {
           const rLine = richLines[i];
           let xCur = (rLine.indentEm ?? 0) * fontSize + (rLine.isBullet ? fontSize * 0.25 : 0);
-          const yTop = i * lh;
+          // Runs of another height share the line's baseline.
+          const baseline = capPx + i * lh;
           for (const sp of rLine.spans) {
-            const spSize = fontSize * sp.heightScale;
+            const spCap = capPx * sp.heightScale;
             const spWeight = sp.bold ? '700' : '500';
             const spItalic = sp.italic ? 'italic ' : '';
             const inlineColor = dc.selected || dc.monochrome || dc.forceColor ? undefined : sp.color;
@@ -2536,42 +2540,41 @@ function drawEntity(
             ctx.fillStyle = spColor;
             ctx.strokeStyle = spColor;
             if (sp.stack) {
-              const fracSize = Math.max(2, spSize * 0.62);
-              ctx.font = `${spItalic}${spWeight} ${fracSize}px ${fam}`;
-              const topW = ctx.measureText(sp.stack.top).width;
-              const botW = ctx.measureText(sp.stack.bottom).width;
-              const boxW = Math.max(topW, botW) + fracSize * 0.25;
-              ctx.fillText(sp.stack.top, xCur + (boxW - topW) * 0.5, yTop - fracSize * 0.08);
+              // A stacked fraction: numerator above, denominator below the bar, each at half the line's height.
+              const fracCap = spCap * MTEXT_STACK_CAP;
+              const fracPx = cadFontPx(ctx, fracCap, fam, spWeight);
+              const topW = measureCadText(ctx, sp.stack.top, fracCap, fam, spWeight, spItalic);
+              const botW = measureCadText(ctx, sp.stack.bottom, fracCap, fam, spWeight, spItalic);
+              const boxW = Math.max(topW, botW) + fracPx * 0.25;
+              fillCadText(ctx, sp.stack.top, xCur + (boxW - topW) * 0.5, baseline - spCap * MTEXT_STACK_TOP, fracCap, fam, spWeight, spItalic, 'left');
               if (sp.stack.divider === '/' || sp.stack.divider === '#') {
-                ctx.lineWidth = Math.max(0.8, fracSize * 0.08);
+                ctx.lineWidth = Math.max(0.8, fracCap * 0.1);
                 ctx.beginPath();
                 if (sp.stack.divider === '#') {
-                  ctx.moveTo(xCur, yTop + spSize * 0.85);
-                  ctx.lineTo(xCur + boxW, yTop + spSize * 0.15);
+                  ctx.moveTo(xCur, baseline - spCap * 0.05);
+                  ctx.lineTo(xCur + boxW, baseline - spCap * 0.95);
                 } else {
-                  ctx.moveTo(xCur, yTop + spSize * 0.52);
-                  ctx.lineTo(xCur + boxW, yTop + spSize * 0.52);
+                  ctx.moveTo(xCur, baseline - spCap * MTEXT_STACK_BAR);
+                  ctx.lineTo(xCur + boxW, baseline - spCap * MTEXT_STACK_BAR);
                 }
                 ctx.stroke();
               }
-              ctx.fillText(sp.stack.bottom, xCur + (boxW - botW) * 0.5, yTop + spSize * 0.54);
-              xCur += boxW + fracSize * 0.2;
+              fillCadText(ctx, sp.stack.bottom, xCur + (boxW - botW) * 0.5, baseline + spCap * MTEXT_STACK_BOTTOM, fracCap, fam, spWeight, spItalic, 'left');
+              xCur += boxW + fracPx * 0.2;
             } else {
-              ctx.font = `${spItalic}${spWeight} ${spSize}px ${fam}`;
-              const w = ctx.measureText(sp.text).width;
-              ctx.fillText(sp.text, xCur, yTop + (fontSize - spSize) * 0.5);
-              if (sp.underline) {
-                ctx.lineWidth = Math.max(0.8, spSize * 0.07);
+              const w = measureCadText(ctx, sp.text, spCap, fam, spWeight, spItalic);
+              fillCadText(ctx, sp.text, xCur, baseline, spCap, fam, spWeight, spItalic, 'left');
+              if (sp.underline || sp.overline) {
+                ctx.lineWidth = Math.max(0.8, spCap * 0.1);
                 ctx.beginPath();
-                ctx.moveTo(xCur, yTop + spSize * 1.05);
-                ctx.lineTo(xCur + w, yTop + spSize * 1.05);
-                ctx.stroke();
-              }
-              if (sp.overline) {
-                ctx.lineWidth = Math.max(0.8, spSize * 0.07);
-                ctx.beginPath();
-                ctx.moveTo(xCur, yTop);
-                ctx.lineTo(xCur + w, yTop);
+                if (sp.underline) {
+                  ctx.moveTo(xCur, baseline + spCap * 0.2);
+                  ctx.lineTo(xCur + w, baseline + spCap * 0.2);
+                }
+                if (sp.overline) {
+                  ctx.moveTo(xCur, baseline - spCap * 1.15);
+                  ctx.lineTo(xCur + w, baseline - spCap * 1.15);
+                }
                 ctx.stroke();
               }
               xCur += w;
@@ -2579,22 +2582,25 @@ function drawEntity(
           }
         }
       } else {
+        const cjkLines = hasCjk(textStr);
+        setCadFont(ctx, capPx, fam, weight, italic);
         if (entity.backgroundMask) {
-          const mw = Math.max(entity.width * zoom, ...lines.map((l) => ctx.measureText(l).width)) + 8;
-          const mh = lines.length * lh + 4;
+          let maxW = entity.width * zoom;
+          for (const l of lines) maxW = Math.max(maxW, cjkLines ? measureCadText(ctx, l, capPx, fam, weight, italic) : ctx.measureText(l).width);
+          const mh = (lines.length - 1) * lh + capPx * (1 + TEXT_DESCENT) + 6;
           ctx.save();
           ctx.fillStyle = entity.maskColor ?? (dc.theme === 'dark' ? '#141820' : '#ffffff');
-          ctx.fillRect(-4, -2, mw, mh);
+          ctx.fillRect(-4, -3, maxW + 8, mh);
           ctx.restore();
         }
         for (let i = 0; i < lines.length; i++) {
-          ctx.fillText(lines[i], 0, i * lh);
+          if (cjkLines) fillCadText(ctx, lines[i], 0, capPx + i * lh, capPx, fam, weight, italic, 'left');
+          else ctx.fillText(lines[i], 0, capPx + i * lh);
         }
       }
       ctx.restore();
       break;
     }
-
     case 'hatch': {
       ctx.setLineDash([]);
       const densePatternFallback = entity.pattern !== 'SOLID' && entity.scale * zoom * 6 < 1.2;
@@ -2730,13 +2736,15 @@ function drawEntity(
         }
       };
 
-      const fontSize = dc.isPaperSpace ? Math.max(2.5, th * zoom * 1.05) : Math.max(6, th * zoom * 1.05);
+      // The dimension text height is the height of the capitals.
+      const dimFontPx = cadFontPx(ctx, th * zoom, CAD_SANS, '600');
+      const fontSize = dc.isPaperSpace ? Math.max(2.5, dimFontPx) : Math.max(6, dimFontPx);
       const tp = toScreen(computeDimensionTextPos(g, th));
       const wrapW = ds.multilineWrapWidth && ds.multilineWrapWidth > 0 ? ds.multilineWrapWidth * sc : undefined;
       const wrappedLines = wrapDimLabel(g.label, wrapW, th);
-      const lineStepPx = fontSize * 1.2;
+      const lineStepPx = (fontSize / dimFontPx) * th * zoom * TEXT_LINE_PITCH;
       ctx.save();
-      ctx.font = `600 ${fontSize}px "Inter", "Segoe UI", Arial, sans-serif`;
+      ctx.font = `600 ${fontSize}px ${CAD_SANS}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'alphabetic';
       const labelArc = entity.dimType === 'arcLength' && g.arc;
@@ -2812,12 +2820,12 @@ function drawEntity(
         for (const branch of entity.extraLeaders) drawBranch(branch);
       }
       if (entity.text && entity.points.length > 0) {
-        const last = toScreen(entity.points[entity.points.length - 1]);
-        const fontSize = dc.isPaperSpace ? Math.max(2.5, entity.textHeight * zoom * 1.1) : Math.max(7, entity.textHeight * zoom * 1.1);
-        ctx.font = `500 ${fontSize}px "Inter", "Segoe UI", Arial, sans-serif`;
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(evaluateFieldText(entity.text, doc, entity), last.x + 6, last.y);
+        // Capitals of the text height, centred on the last point, 0.4 × height after it (as PDF, SVG and DXF).
+        const at = toScreen(leaderTextOrigin(entity.points[entity.points.length - 1], entity.textHeight));
+        const capPx = entity.textHeight * zoom;
+        const minCap = (dc.isPaperSpace ? 2.5 : 7) * cadFontMetrics(ctx, CAD_SANS, '500').cap;
+        ctx.textBaseline = 'alphabetic';
+        fillCadText(ctx, evaluateFieldText(entity.text, doc, entity), at.x, at.y, Math.max(minCap, capPx), CAD_SANS, '500', '', 'left');
       }
       break;
     }
@@ -2959,7 +2967,7 @@ function drawEntity(
 
     case 'table': {
       const totalW = entity.colWidths.reduce((a, b) => a + b, 0);
-      const titleH = entity.title ? entity.textHeight * 2.2 : 0;
+      const titleH = entity.title ? entity.textHeight * TABLE_TITLE_ROW : 0;
       const totalH = titleH + entity.rowHeights.reduce((a, b) => a + b, 0);
       const tl = toScreen(entity.position);
       const br = toScreen({ x: entity.position.x + totalW, y: entity.position.y - totalH });
@@ -2982,18 +2990,20 @@ function drawEntity(
         ctx.moveTo(tl.x, sRow.y);
         ctx.lineTo(br.x, sRow.y);
         ctx.stroke();
-        const fontSize = Math.max(6, entity.textHeight * zoom * 1.15);
-        ctx.font = `700 ${fontSize}px Inter, Arial, sans-serif`;
+        const titleCap = entity.textHeight * TABLE_TITLE_SCALE;
+        const titlePx = Math.max(6, setCadFont(ctx, titleCap * zoom, CAD_SANS, '700'));
+        ctx.font = `700 ${titlePx}px ${CAD_SANS}`;
         ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(evaluateFieldText(entity.title, doc, entity), (tl.x + br.x) * 0.5, (tl.y + sRow.y) * 0.5, Math.max(8, br.x - tl.x - 10));
+        ctx.textBaseline = 'alphabetic';
+        const titleBase = toScreen({ x: entity.position.x, y: tableTextBaseline(cy, titleH, titleCap) }).y;
+        ctx.fillText(evaluateFieldText(entity.title, doc, entity), (tl.x + br.x) * 0.5, titleBase, Math.max(8, br.x - tl.x - 10));
         cy -= titleH;
       }
 
-      const fontSize = Math.max(5, entity.textHeight * zoom * 1.05);
+      // Cell text: capitals of the text height, centred in the row, inset like the PDF and DXF.
+      const cellCapPx = entity.textHeight * zoom;
       for (let r = 0; r < entity.rows; r++) {
         const rh = entity.rowHeights[r] ?? entity.textHeight * 2;
-        const yTop = toScreen({ x: entity.position.x, y: cy }).y;
         const yBot = toScreen({ x: entity.position.x, y: cy - rh }).y;
         ctx.beginPath();
         ctx.moveTo(tl.x, yBot);
@@ -3001,17 +3011,21 @@ function drawEntity(
         ctx.stroke();
 
         let cx = entity.position.x;
-        ctx.font = `${r === 0 ? '600' : '400'} ${fontSize}px Inter, Arial, sans-serif`;
+        const cellWeight = r === 0 ? '600' : '400';
+        const fontSize = Math.max(5, setCadFont(ctx, cellCapPx, CAD_SANS, cellWeight));
+        ctx.font = `${cellWeight} ${fontSize}px ${CAD_SANS}`;
         ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
+        ctx.textBaseline = 'alphabetic';
+        const cellBase = toScreen({ x: cx, y: tableTextBaseline(cy, rh, entity.textHeight) }).y;
         for (let c = 0; c < entity.cols; c++) {
           const cw = entity.colWidths[c] ?? 60;
-          const xL = toScreen({ x: cx, y: cy }).x;
-          const xR = toScreen({ x: cx + cw, y: cy }).x;
-          const maxCellW = Math.max(4, xR - xL - 8);
+          const inset = tableCellInset(entity.textHeight, cw);
+          const xL = toScreen({ x: cx + inset, y: cy }).x;
+          const xR = toScreen({ x: cx + cw - inset, y: cy }).x;
+          const maxCellW = Math.max(4, xR - xL);
           const val = entity.cells[r]?.[c] ?? '';
           if (val && fontSize >= 5) {
-            ctx.fillText(evaluateFieldText(val, doc, entity), xL + 4, (yTop + yBot) * 0.5, maxCellW);
+            ctx.fillText(evaluateFieldText(val, doc, entity), xL, cellBase, maxCellW);
           }
           cx += cw;
         }

@@ -70,6 +70,26 @@ import {
 } from '@core/index';
 import { resolvePlotColorSafe } from './v4Export';
 import { activeCjkPdfCollector, cjkPdfCid, cjkPdfFontObjects, loadCjkPdfFont, withCjkPdfCollector } from './cjkPdfFont';
+import {
+  CJK_PDF_FACE_EM,
+  HELVETICA_CAP_EM,
+  MTEXT_STACK_BAR,
+  MTEXT_STACK_BOTTOM,
+  MTEXT_STACK_CAP,
+  MTEXT_STACK_TOP,
+  SYMBOL_CAP_EM,
+  TABLE_TITLE_ROW,
+  TABLE_TITLE_SCALE,
+  TEXT_LINE_PITCH,
+  leaderTextOrigin,
+  mtextLinePitch,
+  tableTextBaseline,
+} from '@core/textMetrics';
+
+/** Greek and symbols (PDF Symbol font) are drawn larger so their capitals match Helvetica's. */
+const SYMBOL_RUN_SCALE = HELVETICA_CAP_EM / SYMBOL_CAP_EM;
+/** Chinese, Japanese and Korean are drawn so their characters are as tall as the Latin capitals. */
+const CJK_RUN_SCALE = HELVETICA_CAP_EM / CJK_PDF_FACE_EM;
 import { autoLayoutNameForPaper, clearDemoTitleFields, fitPlotViewport, resolveSheetTitle, sheetHasOwnTitleArea, sheetScaleLabel, titleBlockLabels } from '@core/paperSheet';
 import type { AppLanguage } from '@core/i18n';
 import {
@@ -330,11 +350,11 @@ function measurePdfTextEm(text: string, bold = false): number {
     } else if (LIGATURE_EXPANSIONS[cl]) {
       total += helveticaAdvanceEm(LIGATURE_EXPANSIONS[cl], bold);
     } else if (PDF_SYMBOL_MAP[cl]) {
-      total += PDF_SYMBOL_MAP[cl].width;
+      total += PDF_SYMBOL_MAP[cl].width * SYMBOL_RUN_SCALE;
     } else {
       const grk = decomposeAccentedGreek(cl) ?? (cl.length > 1 ? decomposeAccentedGreek(cl.normalize('NFC')) : null);
       if (grk && PDF_SYMBOL_MAP[grk.base]) {
-        total += PDF_SYMBOL_MAP[grk.base].width;
+        total += PDF_SYMBOL_MAP[grk.base].width * SYMBOL_RUN_SCALE;
       } else {
         if (baseCp >= 0x0600 && baseCp <= 0x06ff) {
           // Use stripped base letters of adjacent clusters so combining harakat never disturb Arabic contextual joining width!
@@ -350,7 +370,7 @@ function measurePdfTextEm(text: string, bold = false): number {
         if (g) {
           total += g.w;
         } else if (classifyCjkPdfFont(baseCh, cl)) {
-          total += 1.0;
+          total += CJK_RUN_SCALE;
         } else {
           const diac = decomposeLatinDiacritic(cl, (c) => helveticaAdvanceEm(c, bold));
           if (diac) total += helveticaAdvanceEm(diac.base, bold);
@@ -1387,10 +1407,10 @@ function textOp(
   const runWidths: number[] = runs.map((run, idx) => {
     if (run.kind === 'winansi') return winAnsiAdvanceEm(run.visualOverride ?? run.raw, bold);
     if (run.kind === 'diacritic') return winAnsiAdvanceEm(run.mapped ?? run.raw, bold);
-    if (run.kind === 'symbol') return run.symbolWidth ?? PDF_SYMBOL_MAP[run.visualOverride ?? run.raw]?.width ?? 0;
-    if (run.kind === 'greek-diacritic') return PDF_SYMBOL_MAP[run.mapped ?? 'α']?.width ?? 0;
+    if (run.kind === 'symbol') return (run.symbolWidth ?? PDF_SYMBOL_MAP[run.visualOverride ?? run.raw]?.width ?? 0) * SYMBOL_RUN_SCALE;
+    if (run.kind === 'greek-diacritic') return (PDF_SYMBOL_MAP[run.mapped ?? 'α']?.width ?? 0) * SYMBOL_RUN_SCALE;
     if (run.kind === 'stroke') return strokePlans[idx]?.width ?? 0;
-    return Array.from(run.raw).length * 1.0;
+    return Array.from(run.raw).length * CJK_RUN_SCALE;
   });
 
   // Runs are already in exact UAX #9 L2 visual left-to-right order -> strictly increasing X offsets!
@@ -1491,7 +1511,7 @@ function textOp(
         const painted = run.visualOverride ?? run.raw;
         let localX = baseOff;
         for (const ch of painted) {
-          const adv = ch === ' ' ? 0.25 : (PDF_SYMBOL_MAP[ch]?.width ?? 0.55);
+          const adv = (ch === ' ' ? 0.25 : (PDF_SYMBOL_MAP[ch]?.width ?? 0.55)) * SYMBOL_RUN_SCALE;
           if (!emitTinyGlyph(ch, localX, adv)) {
             allVectorizable = false;
             break;
@@ -1501,7 +1521,7 @@ function textOp(
         if (!allVectorizable) break;
       } else if (run.kind === 'greek-diacritic') {
         const baseChar = run.mapped ?? 'α';
-        const adv = PDF_SYMBOL_MAP[baseChar]?.width ?? 0.55;
+        const adv = (PDF_SYMBOL_MAP[baseChar]?.width ?? 0.55) * SYMBOL_RUN_SCALE;
         if (!emitTinyGlyph(baseChar, baseOff, adv)) {
           allVectorizable = false;
           break;
@@ -1599,14 +1619,14 @@ function textOp(
         if (run.visualOverride && run.visualOverride !== run.raw) {
           // Mirrored RTL symbol (e.g. `≤` -> `≥`): emit visual Symbol byte directly so PDFium mirrors it back to exact logical `≤`!
           parts.push(
-            `BT /F3 ${n(fontPt)} Tf ${squeeze ? `${n(wf * 100)} Tz ` : ''}` +
+            `BT /F3 ${n(fontPt * SYMBOL_RUN_SCALE)} Tf ${squeeze ? `${n(wf * 100)} Tz ` : ''}` +
               `${n(c)} ${n(s)} ${n(mC)} ${n(mD)} ${n(rx)} ${n(ry)} Tm (${escaped}) Tj ${squeeze ? '100 Tz ' : ''}ET`,
           );
         } else {
           const actualHex = encodePdfUtf16BeHex(run.raw, true);
           parts.push(
             `/Span << /ActualText <${actualHex}> >> BDC ` +
-              `BT /F3 ${n(fontPt)} Tf ${squeeze ? `${n(wf * 100)} Tz ` : ''}` +
+              `BT /F3 ${n(fontPt * SYMBOL_RUN_SCALE)} Tf ${squeeze ? `${n(wf * 100)} Tz ` : ''}` +
               `${n(c)} ${n(s)} ${n(mC)} ${n(mD)} ${n(rx)} ${n(ry)} Tm (${escaped}) Tj ${squeeze ? '100 Tz ' : ''}ET EMC`,
           );
         }
@@ -1622,10 +1642,11 @@ function textOp(
             overlayOps.push(poly.map(([px, py], pi) => `${n(px)} ${n(py)} ${pi === 0 ? 'm' : 'l'}`).join(' '));
           }
         }
-        const a = c * fontPt * wf;
-        const b = s * fontPt * wf;
-        const mc = mC * fontPt;
-        const md = mD * fontPt;
+        const symPt = fontPt * SYMBOL_RUN_SCALE;
+        const a = c * symPt * wf;
+        const b = s * symPt * wf;
+        const mc = mC * symPt;
+        const md = mD * symPt;
         const strokeW = bold ? 0.088 : 0.064;
         const overlayPart =
           overlayOps.length > 0
@@ -1633,7 +1654,7 @@ function textOp(
             : '';
         parts.push(
           `/Span << /ActualText <${actualHex}> >> BDC ` +
-            `BT /F3 ${n(fontPt)} Tf ${squeeze ? `${n(wf * 100)} Tz ` : ''}` +
+            `BT /F3 ${n(symPt)} Tf ${squeeze ? `${n(wf * 100)} Tz ` : ''}` +
             `${n(c)} ${n(s)} ${n(mC)} ${n(mD)} ${n(rx)} ${n(ry)} Tm (${pdfEscapeSingleByte(entry.code)}) Tj ${squeeze ? '100 Tz ' : ''}ET` +
             `${overlayPart} EMC`,
         );
@@ -1695,11 +1716,12 @@ function textOp(
         if (last && last.font === font) last.hex += hex;
         else segments.push({ at: k, font, hex });
       });
+      const cjkPt = fontPt * CJK_RUN_SCALE;
       const shows = segments.map(({ at, font, hex }) => {
-        const sx = rx + at * fontPt * wf * c;
-        const sy = ry + at * fontPt * wf * s;
+        const sx = rx + at * cjkPt * wf * c;
+        const sy = ry + at * cjkPt * wf * s;
         return (
-          `BT /${font} ${n(fontPt)} Tf ${squeeze ? `${n(wf * 100)} Tz ` : ''}` +
+          `BT /${font} ${n(cjkPt)} Tf ${squeeze ? `${n(wf * 100)} Tz ` : ''}` +
           `${n(c)} ${n(s)} ${n(mC)} ${n(mD)} ${n(sx)} ${n(sy)} Tm <${hex}> Tj ${squeeze ? '100 Tz ' : ''}ET`
         );
       });
@@ -1946,7 +1968,8 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
     obliqueDeg = 0,
     frameWidth?: number,
   ) => {
-    const fontPt = Math.max(0.25, height * ptPerUnit * 1.15);
+    // The text height is the height of the capitals (Helvetica: 0.718 em).
+    const fontPt = Math.max(0.25, (height * ptPerUnit) / HELVETICA_CAP_EM);
     const frame = frameWidth === undefined ? undefined : { widthPt: frameWidth * ptPerUnit, align };
     const estWidth = frame || align === 'left' ? 0 : measurePdfTextEm(value, bold) * fontPt * widthFactor;
     const dx = align === 'center' ? -estWidth * 0.5 : align === 'right' ? -estWidth : 0;
@@ -2063,16 +2086,17 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         italic: Boolean(entity.italic ?? mStyle?.italic),
         height: entity.height,
       });
-      const step = entity.height * (entity.lineSpacing || 1.35);
+      const step = mtextLinePitch(entity.height, entity.lineSpacing);
       const upAngle = entity.rotation + Math.PI * 0.5;
       const wf = mStyle?.widthFactor ?? 1;
+      const emOf = (h: number) => h / HELVETICA_CAP_EM;
       const baseObl = mStyle?.obliqueDeg ?? 0;
       const baseColor = style.color;
 
       for (let i = 0; i < richLines.length; i++) {
         const rLine = richLines[i];
         const lineOrigin = polarPoint(entity.position, -(entity.height + i * step), upAngle);
-        let xOff = (rLine.indentEm ?? 0) * entity.height + (rLine.isBullet ? entity.height * 0.25 : 0);
+        let xOff = ((rLine.indentEm ?? 0) + (rLine.isBullet ? 0.25 : 0)) * emOf(entity.height);
 
         for (const sp of rLine.spans) {
           const spH = Math.max(1e-3, entity.height * sp.heightScale);
@@ -2088,41 +2112,42 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
           ops.push(colorOps(spColor));
 
           if (sp.stack) {
-            const fracH = spH * 0.62;
-            const topW = Math.max(1, sp.stack.top.length) * fracH * 0.58 * wf;
-            const botW = Math.max(1, sp.stack.bottom.length) * fracH * 0.58 * wf;
-            const boxW = Math.max(topW, botW) + fracH * 0.25;
-            const topOrigin = polarPoint(polarPoint(lineOrigin, xOff + (boxW - topW) * 0.5, entity.rotation), spH * 0.52, upAngle);
-            const botOrigin = polarPoint(polarPoint(lineOrigin, xOff + (boxW - botW) * 0.5, entity.rotation), -spH * 0.08, upAngle);
+            // Numerator above, denominator below the bar, each at half the run's height (as the canvas and SVG).
+            const fracH = spH * MTEXT_STACK_CAP;
+            const topW = measurePdfTextEm(sp.stack.top, sp.bold) * emOf(fracH) * wf;
+            const botW = measurePdfTextEm(sp.stack.bottom, sp.bold) * emOf(fracH) * wf;
+            const boxW = Math.max(topW, botW) + emOf(fracH) * 0.25;
+            const topOrigin = polarPoint(polarPoint(lineOrigin, xOff + (boxW - topW) * 0.5, entity.rotation), spH * MTEXT_STACK_TOP, upAngle);
+            const botOrigin = polarPoint(polarPoint(lineOrigin, xOff + (boxW - botW) * 0.5, entity.rotation), -spH * MTEXT_STACK_BOTTOM, upAngle);
             text(sp.stack.top, topOrigin, fracH, entity.rotation, 'left', sp.bold, wf, spObl);
             text(sp.stack.bottom, botOrigin, fracH, entity.rotation, 'left', sp.bold, wf, spObl);
             if (sp.stack.divider === '/' || sp.stack.divider === '#') {
-              ops.push(`${n(Math.max(0.35, fracH * ptPerUnit * 0.07))} w`);
+              ops.push(`${n(Math.max(0.35, fracH * ptPerUnit * 0.1))} w`);
               if (sp.stack.divider === '#') {
                 const d1 = polarPoint(polarPoint(lineOrigin, xOff, entity.rotation), spH * 0.05, upAngle);
-                const d2 = polarPoint(polarPoint(lineOrigin, xOff + boxW, entity.rotation), spH * 0.85, upAngle);
+                const d2 = polarPoint(polarPoint(lineOrigin, xOff + boxW, entity.rotation), spH * 0.95, upAngle);
                 stroke([d1, d2]);
               } else {
-                const d1 = polarPoint(polarPoint(lineOrigin, xOff, entity.rotation), spH * 0.44, upAngle);
-                const d2 = polarPoint(polarPoint(lineOrigin, xOff + boxW, entity.rotation), spH * 0.44, upAngle);
+                const d1 = polarPoint(polarPoint(lineOrigin, xOff, entity.rotation), spH * MTEXT_STACK_BAR, upAngle);
+                const d2 = polarPoint(polarPoint(lineOrigin, xOff + boxW, entity.rotation), spH * MTEXT_STACK_BAR, upAngle);
                 stroke([d1, d2]);
               }
             }
-            xOff += boxW + fracH * 0.2;
+            xOff += boxW + emOf(fracH) * 0.2;
           } else {
             const spPos = polarPoint(lineOrigin, xOff, entity.rotation);
-            const estW = sp.text.length * spH * 0.58 * wf;
+            const estW = measurePdfTextEm(sp.text, sp.bold) * emOf(spH) * wf;
             if (sp.text.length > 0) {
               text(sp.text, spPos, spH, entity.rotation, 'left', sp.bold, wf, spObl);
               if (sp.underline) {
-                ops.push(`${n(Math.max(0.35, spH * ptPerUnit * 0.06))} w`);
-                const u1 = polarPoint(spPos, -spH * 0.14, upAngle);
+                ops.push(`${n(Math.max(0.35, spH * ptPerUnit * 0.1))} w`);
+                const u1 = polarPoint(spPos, -spH * 0.2, upAngle);
                 const u2 = polarPoint(u1, estW, entity.rotation);
                 stroke([u1, u2]);
               }
               if (sp.overline) {
-                ops.push(`${n(Math.max(0.35, spH * ptPerUnit * 0.06))} w`);
-                const o1 = polarPoint(spPos, spH * 1.08, upAngle);
+                ops.push(`${n(Math.max(0.35, spH * ptPerUnit * 0.1))} w`);
+                const o1 = polarPoint(spPos, spH * 1.15, upAngle);
                 const o2 = polarPoint(o1, estW, entity.rotation);
                 stroke([o1, o2]);
               }
@@ -2190,10 +2215,10 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       const basePos = computeDimensionTextPos(g, th);
       const wrapW = ds.multilineWrapWidth && ds.multilineWrapWidth > 0 ? ds.multilineWrapWidth * sc : undefined;
       const wrapped = wrapDimLabel(g.label, wrapW, th);
-      const lineStep = th * 1.2;
+      const lineStep = th * TEXT_LINE_PITCH;
       if (entity.dimType === 'arcLength' && g.arc && wrapped.some(line => line.trim())) {
         // Same centered advance and font scale as text() below, in PDF points.
-        const font = Math.max(0.25, th * ptPerUnit * 1.15);
+        const font = Math.max(0.25, (th * ptPerUnit) / HELVETICA_CAP_EM);
         const pad = 0.12 * font + lwPt / 2;
         const { x, y } = tx(basePos);
         const w = wrapped.reduce((max, line) => Math.max(max, measurePdfTextEm(line)), 0) * font / 2 + pad;
@@ -2245,7 +2270,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       const inspection = dimensionInspectionFrame(entity, g, doc);
       if (inspection) {
         for (const path of inspection.strokes) stroke(path);
-        for (const t of inspection.texts) text(t.text, t.pos, inspection.fontHeight / 1.05, inspection.angle, 'center');
+        for (const t of inspection.texts) text(t.text, t.pos, inspection.fontHeight, inspection.angle, 'center');
       }
       break;
     }
@@ -2266,11 +2291,12 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         let lx = 0;
         const ly = -rIdx * h;
         for (const cell of rowCells) {
-          const textWorldW = cell ? measurePdfTextEm(cell, false) * entity.height * 1.15 : 0;
+          const textWorldW = cell ? (measurePdfTextEm(cell, false) * entity.height) / HELVETICA_CAP_EM : 0;
           const w = Math.max(h, textWorldW + entity.height * 0.9);
           stroke([toWorld(lx, ly), toWorld(lx + w, ly), toWorld(lx + w, ly + h), toWorld(lx, ly + h)], true);
           if (cell) {
-            text(cell, toWorld(lx + w * 0.5, ly + entity.height * 0.55), entity.height, rot, 'center');
+            // Capitals of the frame's height, centred in the row.
+            text(cell, toWorld(lx + w * 0.5, ly + entity.height * 0.5), entity.height, rot, 'center');
           }
           lx += w;
         }
@@ -2294,7 +2320,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       }
       if (entity.text && entity.points.length > 0) {
         const last = entity.points[entity.points.length - 1];
-        text(evaluateFieldText(entity.text, doc, entity), { x: last.x + entity.textHeight * 0.4, y: last.y }, entity.textHeight, 0);
+        text(evaluateFieldText(entity.text, doc, entity), leaderTextOrigin(last, entity.textHeight), entity.textHeight, 0);
       }
       break;
     }
@@ -2363,15 +2389,15 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
     case 'table': {
       const { x: left, y: top } = entity.position;
       const totalW = entity.colWidths.reduce((a, b) => a + b, 0);
-      const titleH = entity.title ? entity.textHeight * 2.2 : 0;
+      const titleH = entity.title ? entity.textHeight * TABLE_TITLE_ROW : 0;
       const totalH = titleH + entity.rowHeights.reduce((a, b) => a + b, 0);
       let cy = top;
       stroke([entity.position, { x: left + totalW, y: cy }]);
       if (entity.title) {
         const title = evaluateFieldText(entity.title, doc, entity);
-        const height = entity.textHeight * 1.1;
+        const height = entity.textHeight * TABLE_TITLE_SCALE;
         const inset = tableCellInset(height, totalW);
-        text(title, { x: left + totalW * 0.5, y: cy - titleH * 0.7 }, height, 0, 'center', false, 1, 0, totalW - 2 * inset);
+        text(title, { x: left + totalW * 0.5, y: tableTextBaseline(cy, titleH, height) }, height, 0, 'center', false, 1, 0, totalW - 2 * inset);
         cy -= titleH;
         stroke([{ x: left, y: cy }, { x: left + totalW, y: cy }]);
       }
@@ -2384,7 +2410,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
           if (val) {
             const value = evaluateFieldText(val, doc, entity);
             const inset = tableCellInset(entity.textHeight, cw);
-            text(value, { x: cx + inset, y: cy - rh * 0.7 }, entity.textHeight, 0, 'left', false, 1, 0, cw - 2 * inset);
+            text(value, { x: cx + inset, y: tableTextBaseline(cy, rh, entity.textHeight) }, entity.textHeight, 0, 'left', false, 1, 0, cw - 2 * inset);
           }
           cx += cw;
         }
@@ -2525,11 +2551,11 @@ function multilineArcPlotBounds(entity: CadEntity, doc: CadDocument) {
   // DIMARC is horizontal. Match text()'s centered advance and line spacing,
   // reserving an em above the top baseline and space for descenders below.
   const { x, y } = computeDimensionTextPos(g, th);
-  const em = th * 1.15;
+  const em = th / HELVETICA_CAP_EM;
   const width = rows.reduce((max, row) => Math.max(max, measurePdfTextEm(row)), 0);
   const half = em * (0.12 + width / 2);
   points.push({ x: x - half, y: y - 0.3 * em },
-    { x: x + half, y: y + (rows.length - 1) * 1.2 * th + em });
+    { x: x + half, y: y + (rows.length - 1) * TEXT_LINE_PITCH * th + em });
   return bboxUnion(bboxFromArc(g.arc), bboxFromPoints(points));
 }
 
