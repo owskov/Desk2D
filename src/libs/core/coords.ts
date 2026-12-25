@@ -419,12 +419,17 @@ export function parseCadInput(
   // Typed with the decimal comma choice: "12,5" and "-(2,5+1)" are numbers. Comma lists that could only be points
   // ("12,5,3", "@10,5") are refused instead of guessing which comma splits x and y; x;y and dist<angle work above.
   if (typedCommaMode === 'decimal' && body.includes(',') && !body.includes('<') && !body.includes(';')) {
-    const n = !isRelative && !isAbsoluteForced ? (scopedAngleStep ? parseAngleExpr(s) : parseNumberExpr(s)) : null;
+    // A decimal mark is followed by a digit. "50,-90", "50, -90" and "50,(-90)" can only be meant as x,y, never as
+    // the sum 50.-90 = -40, so they are treated like "12,5,3" (startup-cleanup-sprog-01).
+    const decimalCommas = !/,(?!\d)/.test(body);
+    const n = decimalCommas && !isRelative && !isAbsoluteForced ? (scopedAngleStep ? parseAngleExpr(s) : parseNumberExpr(s)) : null;
     if (n !== null) {
       noteCommaReading({ raw: s, as: 'number', value: n });
       return { kind: 'number', value: n };
     }
-    if (/^[-+\d.,\s]+$/.test(body)) {
+    const parts = body.split(',');
+    const onlyPoint = !decimalCommas && (parts.length === 2 || parts.length === 3) && parts.every((p) => parseArithmetic(p) !== null);
+    if (onlyPoint || /^[-+\d.,\s]+$/.test(body)) {
       noteCommaReading({ raw: s, as: 'rejected' });
       return { kind: 'keyword', keyword: s.toUpperCase() };
     }
