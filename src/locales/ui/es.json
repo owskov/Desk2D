@@ -9986,5 +9986,7 @@
   "engrave::cut geometry is on layer {layer} — pick another engraving layer": "la geometría de corte está en la capa {layer} — elija otra capa de grabado",
   "engrave::confirm whether the outer contour is a drawing frame or the part": "confirme si el contorno exterior es un marco de dibujo o la pieza",
   "engrave::the text is inside a closed shape on layer {layer} (a cut-out?) — confirm “Only a frame” in the details or move it": "el texto está dentro de una forma cerrada en la capa {layer} (¿un recorte?) — confirme en los detalles o muévalo",
-  "engrave::text does not fit — move or shorten it": "el texto no cabe — muévalo o acórtelo"
+  "engrave::text does not fit — move or shorten it": "el texto no cabe — muévalo o acórtelo",
+  "Add this file's result to the open drawing (one Undo step)": "Añadir el resultado de este archivo al dibujo abierto (un paso de Deshacer)",
+  "Open drawing: click “Apply to Drawing” or “Place on Canvas” to update in place (one Undo step), or tick “Save” to export a copy.": "Dibujo abierto: haga clic en «Aplicar al dibujo» o «Colocar en el lienzo» para actualizarlo directamente (un paso de Deshacer), o marque «Guardar» para exportar una copia."
 }

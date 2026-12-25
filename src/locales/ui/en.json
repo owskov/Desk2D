@@ -9986,5 +9986,7 @@
   "engrave::cut geometry is on layer {layer} — pick another engraving layer": "cut geometry is on layer {layer} — pick another engraving layer",
   "engrave::confirm whether the outer contour is a drawing frame or the part": "confirm whether the outer contour is a drawing frame or the part",
   "engrave::the text is inside a closed shape on layer {layer} (a cut-out?) — confirm “Only a frame” in the details or move it": "the text is inside a closed shape on layer {layer} (a cut-out?) — confirm “Only a frame” in the details or move it",
-  "engrave::text does not fit — move or shorten it": "text does not fit — move or shorten it"
+  "engrave::text does not fit — move or shorten it": "text does not fit — move or shorten it",
+  "Add this file's result to the open drawing (one Undo step)": "Add this file's result to the open drawing (one Undo step)",
+  "Open drawing: click “Apply to Drawing” or “Place on Canvas” to update in place (one Undo step), or tick “Save” to export a copy.": "Open drawing: click “Apply to Drawing” or “Place on Canvas” to update in place (one Undo step), or tick “Save” to export a copy."
 }

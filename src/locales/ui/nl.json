@@ -9986,5 +9986,7 @@
   "engrave::cut geometry is on layer {layer} — pick another engraving layer": "snijgeometrie staat op laag {layer} — kies een andere graveerlaag",
   "engrave::confirm whether the outer contour is a drawing frame or the part": "bevestig of de buitencontour een tekenkader of het onderdeel is",
   "engrave::the text is inside a closed shape on layer {layer} (a cut-out?) — confirm “Only a frame” in the details or move it": "de tekst staat in een gesloten vorm op laag {layer} (een uitsparing?) — bevestig in de details of verplaats de tekst",
-  "engrave::text does not fit — move or shorten it": "tekst past niet — verplaats of kort in"
+  "engrave::text does not fit — move or shorten it": "tekst past niet — verplaats of kort in",
+  "Add this file's result to the open drawing (one Undo step)": "Resultaat van dit bestand toevoegen aan de geopende tekening (één Ongedaan maken-stap)",
+  "Open drawing: click “Apply to Drawing” or “Place on Canvas” to update in place (one Undo step), or tick “Save” to export a copy.": "Geopende tekening: klik op “Toepassen op tekening” of “Plaatsen op canvas” om direct bij te werken (één Ongedaan maken-stap), of vink “Opslaan” aan om een kopie te exporteren."
 }

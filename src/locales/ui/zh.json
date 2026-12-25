@@ -10035,5 +10035,7 @@
   "engrave::cut geometry is on layer {layer} — pick another engraving layer": "切割几何位于图层 {layer} 上 — 请选择其他雕刻图层",
   "engrave::confirm whether the outer contour is a drawing frame or the part": "请确认外轮廓是图框还是零件本身",
   "engrave::the text is inside a closed shape on layer {layer} (a cut-out?) — confirm “Only a frame” in the details or move it": "文本位于图层 {layer} 的闭合图形内（是否为镂空孔？）— 请在详情中确认或移动文本",
-  "engrave::text does not fit — move or shorten it": "文本放不下 — 请移动或缩短文本"
+  "engrave::text does not fit — move or shorten it": "文本放不下 — 请移动或缩短文本",
+  "Add this file's result to the open drawing (one Undo step)": "将此文件的结果添加到当前打开的图纸（一次撤销）",
+  "Open drawing: click “Apply to Drawing” or “Place on Canvas” to update in place (one Undo step), or tick “Save” to export a copy.": "当前打开的图纸：点击“应用到图纸”或“放置到画布”直接更新（一次撤销），或勾选“保存”导出副本。"
 }

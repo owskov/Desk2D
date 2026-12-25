@@ -10034,5 +10034,7 @@
   "engrave::cut geometry is on layer {layer} — pick another engraving layer": "kesim geometrisi {layer} katmanında — başka bir gravür katmanı seçin",
   "engrave::confirm whether the outer contour is a drawing frame or the part": "dış konturun çizim çerçevesi mi yoksa parça mı olduğunu onaylayın",
   "engrave::the text is inside a closed shape on layer {layer} (a cut-out?) — confirm “Only a frame” in the details or move it": "metin {layer} katmanındaki kapalı bir şeklin içinde (bir boşaltma mı?) — ayrıntılarda onaylayın veya taşıyın",
-  "engrave::text does not fit — move or shorten it": "metin sığmıyor — taşıyın veya kısaltın"
+  "engrave::text does not fit — move or shorten it": "metin sığmıyor — taşıyın veya kısaltın",
+  "Add this file's result to the open drawing (one Undo step)": "Bu dosyanın sonucunu açık çizime ekleyin (tek Geri Al adımı)",
+  "Open drawing: click “Apply to Drawing” or “Place on Canvas” to update in place (one Undo step), or tick “Save” to export a copy.": "Açık çizim: doğrudan güncellemek için “Çizime uygula” veya “Tuvale yerleştir”e tıklayın (tek Geri Al adımı) ya da bir kopya dışa aktarmak için “Kaydet”i işaretleyin."
 }

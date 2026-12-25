@@ -9986,5 +9986,7 @@
   "engrave::cut geometry is on layer {layer} — pick another engraving layer": "skärgeometri ligger på lagret {layer} — välj ett annat graveringslager",
   "engrave::confirm whether the outer contour is a drawing frame or the part": "bekräfta om ytterkonturen är en ritningsram eller själva detaljen",
   "engrave::the text is inside a closed shape on layer {layer} (a cut-out?) — confirm “Only a frame” in the details or move it": "texten ligger i en sluten form på lagret {layer} (en utskärning?) — bekräfta i detaljerna eller flytta den",
-  "engrave::text does not fit — move or shorten it": "texten får inte plats — flytta eller korta av den"
+  "engrave::text does not fit — move or shorten it": "texten får inte plats — flytta eller korta av den",
+  "Add this file's result to the open drawing (one Undo step)": "Lägg till den här filens resultat i den öppna ritningen (ett Ångra-steg)",
+  "Open drawing: click “Apply to Drawing” or “Place on Canvas” to update in place (one Undo step), or tick “Save” to export a copy.": "Öppen ritning: klicka på ”Tillämpa på ritning” eller ”Placera på ritytan” för att uppdatera direkt (ett Ångra-steg), eller kryssa i ”Spara” för att exportera en kopia."
 }

@@ -27,7 +27,9 @@ import {
   engraveViewDoc,
 } from '@cam/engraveText';
 import { BatchFileStudio, type BatchItemApi, type BatchOperation, type BatchPreviewViewport } from './batch/BatchFileStudio';
-import type { BatchItem, BatchSource } from '../libs/batch/batchModel';
+import { batchItemOutputName, type BatchItem, type BatchSource } from '../libs/batch/batchModel';
+import { appendEngraveToDocument } from '../libs/batch/batchApply';
+import { trFmt } from '@core/i18n';
 import { parseExternalCadFileForNesting } from './nestingFileLoader';
 import type { EngravePlacePayload } from '../engine/engraveCommands';
 import { takeLastEngravePlacement } from '../engine/engraveCommands';
@@ -604,18 +606,23 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
     });
   };
 
-  const initialSources = useMemo<BatchSource[]>(
-    () => [
+  const initialSources = useMemo<BatchSource[]>(() => {
+    if (props.doc.entities.length === 0) return [];
+    const scope = props.selectionIds && props.selectionIds.length > 0 ? props.selectionIds : undefined;
+    const label = scope && scope.length > 0
+      ? trFmt('Selection ({v0}) — {v1}', { v0: scope.length, v1: props.drawingFileName }, lang)
+      : trFmt('Current drawing — {v0}', { v0: props.drawingFileName }, lang);
+    return [
       {
         kind: 'custom',
-        label: props.drawingFileName,
-        data: { doc: props.doc, entityIds: props.selectionIds && props.selectionIds.length > 0 ? props.selectionIds : undefined } as DrawingSourceData,
+        label,
+        outputName: props.drawingFileName,
+        data: { doc: props.doc, entityIds: scope } as DrawingSourceData,
       },
-    ],
+    ];
     // The open drawing is captured once when the studio opens; Apply re-plans against the live drawing.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
-  );
+  }, []);
 
   /** Why a row is left out of Save (null = it saves). */
   const blockReason = (item: BatchItem<EngraveResult>): string | null => {
@@ -655,7 +662,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
     const m = readManual(item);
     const data = item.source.kind === 'custom' ? (item.source.data as DrawingSourceData) : null;
     return {
-      fileName: item.fileName,
+      fileName: batchItemOutputName(item),
       index: seq,
       textOverride: item.fields?.text,
       subTextOverride: item.fields?.sub,
@@ -1361,8 +1368,6 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
       const b = engravePreviewBounds(doc, profile, item.result.plan);
       return { width: b.baseW, height: b.baseH };
     },
-    // The open drawing is changed in place (Apply to Drawing / Place on Canvas), never written by batch Save.
-    saveCustomSources: false,
     onRemoveItems: (ids) => {
       for (const id of ids) {
         docCache.delete(id);
@@ -1391,7 +1396,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
       if (!doc) return { error: engraveReadError(item.fileName, undefined, lang) };
       const cached = docCache.get(item.id);
       const plan = planEngraving(doc, inputFor(item, seq), profile, { date: sessionDate });
-      const ctx = { fileName: item.fileName, index: seq, date: sessionDate };
+      const ctx = { fileName: batchItemOutputName(item), index: seq, date: sessionDate };
       const resolved = resolveEngraveProfileTexts(profile, ctx);
       const warnings = [...(cached?.warnings ?? []), ...plan.warnings];
       return {
@@ -1584,7 +1589,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                     awaitingPlaceRef.current = { rotationDeg: p.rotationDeg };
                     props.onStartCanvasPlace(
                       {
-                        fileName: item.fileName,
+                        fileName: batchItemOutputName(item),
                         text: p.text,
                         subText: p.subText,
                         profile,
@@ -1714,7 +1719,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           )}
           {isDrawing && !unknownUnits && (
             <div className="bfs-dim" data-testid="eng-inplace-note">
-              {tr("Open drawing: changed in place with “Apply to Drawing” or “Place on Canvas” (one Undo step) — not part of the batch Save.")}
+              {tr("Open drawing: click “Apply to Drawing” or “Place on Canvas” to update in place (one Undo step), or tick “Save” to export a copy.")}
             </div>
           )}
           {isDrawing && !profile.replaceExisting && liveOwnIds().length > 0 && (
@@ -1797,15 +1802,25 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
     settingsPanel: <PresetRevision.Provider value={presetRevision}>{settingsPanel}</PresetRevision.Provider>,
     applyToDrawing: {
       label: et(APPLY_TO_DRAWING),
-      // With Replace off, a second Apply would add a duplicate engraving next to the one just made.
+      allowUploadedFiles: true,
+      // With Replace off, a second Apply on the open drawing would add a duplicate engraving next to the one just made.
       canApply: (item) =>
-        item.source.kind === 'custom' &&
         props.drawingActive !== false &&
         Boolean(item.result?.plan.fits) &&
-        (profile.replaceExisting || liveOwnIds().length === 0),
+        (item.source.kind !== 'custom' || profile.replaceExisting || liveOwnIds().length === 0),
       // The row re-checks the live drawing after Apply (Replace on replaces, Replace off disables a duplicate).
       oneShot: false,
       apply: (item) => {
+        if (item.source.kind !== 'custom') {
+          const srcDoc = docFor(item);
+          const plan = item.result?.plan;
+          if (!srcDoc || !plan || !plan.fits) return false;
+          props.onApplyDoc(
+            (live) => appendEngraveToDocument(live, srcDoc, plan, profile),
+            `ENGRAVETEXT: Added "${item.fileName}" with "${plan.text}" on layer ${profile.layer} (pen ${profile.aci}). Ctrl+Z undoes it.`,
+          );
+          return true;
+        }
         const seq = item.result?.seq ?? 1;
         const input = inputFor(item, seq);
         // Check against the live drawing and the current settings first: a row result can lag a just-typed setting.
@@ -1847,7 +1862,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           setSelectedSample((prev) => (prev === null ? prev : null));
           return;
         }
-        const nextFileName = sel.fileName;
+        const nextFileName = batchItemOutputName(sel);
         const nextIndex = sel.result?.seq ?? seqRef.current.get(sel.id) ?? 1;
         setSelectedSample((prev) =>
           prev && prev.fileName === nextFileName && prev.index === nextIndex

@@ -9986,5 +9986,7 @@
   "engrave::cut geometry is on layer {layer} — pick another engraving layer": "la geometria di taglio è sul layer {layer} — scegli un altro layer di incisione",
   "engrave::confirm whether the outer contour is a drawing frame or the part": "conferma se il contorno esterno è una cornice del disegno o il pezzo",
   "engrave::the text is inside a closed shape on layer {layer} (a cut-out?) — confirm “Only a frame” in the details or move it": "il testo si trova in una forma chiusa sul layer {layer} (un foro?) — conferma nei dettagli o spostalo",
-  "engrave::text does not fit — move or shorten it": "il testo non ci sta — spostalo o accorcialo"
+  "engrave::text does not fit — move or shorten it": "il testo non ci sta — spostalo o accorcialo",
+  "Add this file's result to the open drawing (one Undo step)": "Aggiungi il risultato di questo file al disegno aperto (un passaggio Annulla)",
+  "Open drawing: click “Apply to Drawing” or “Place on Canvas” to update in place (one Undo step), or tick “Save” to export a copy.": "Disegno aperto: fai clic su «Applica al disegno» o «Posiziona sul foglio» per aggiornare direttamente (un passaggio Annulla), oppure seleziona «Salva» per esportare una copia."
 }

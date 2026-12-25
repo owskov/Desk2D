@@ -2666,7 +2666,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                 disabled={!canApplySelected}
                 title={
                   canApplySelected
-                    ? __tr("Apply to the open drawing (one Undo step)")
+                    ? selected?.source.kind === 'file'
+                      ? __tr("Add this file's result to the open drawing (one Undo step)")
+                      : __tr("Apply to the open drawing (one Undo step)")
                     : selected && applyAction.oneShot !== false && applied.has(selected.id)
                       ? __tr("Already applied to the drawing — reopen the tool to clean the drawing again")
                       : selected && blockedReason(selected)
