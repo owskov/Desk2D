@@ -179,11 +179,16 @@ export default {
         assert.deepEqual(texts1251, ['а«»'], `CP1251 trap misdecoded: ${JSON.stringify(texts1251)}`);
 
         // Two overlapping concentric angular dims (45° and 30° around (0,0)) in standard mm drawing (textHeight 10)
-        await ctx.startBlankViaRibbon(page);
         const proj = await page.evaluate(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()));
         proj.document.name = 'concentric_ang_mm';
         proj.document.units = 'mm';
-        proj.document.dimStyle.textHeight = 10;
+        proj.document.dimStyle = { ...proj.document.dimStyle, textHeight: 10, scale: 1 };
+        if (Array.isArray(proj.document.dimStyles)) {
+          for (const ds of proj.document.dimStyles) {
+            ds.textHeight = 10;
+            ds.scale = 1;
+          }
+        }
         const rad30 = (30 * Math.PI) / 180;
         const rad45 = (45 * Math.PI) / 180;
         proj.document.entities = [
@@ -192,9 +197,10 @@ export default {
             type: 'dimension',
             dimType: 'angular',
             layer: '0',
-            color: 'ByLayer',
-            lineType: 'ByLayer',
-            lineWidth: 'ByLayer',
+            color: 'BYLAYER',
+            linetype: 'BYLAYER',
+            lineweight: -1,
+            ltscale: 1,
             visible: true,
             p1: { x: 0, y: 0 },
             p2: { x: 80, y: 0 },
@@ -206,9 +212,10 @@ export default {
             type: 'dimension',
             dimType: 'angular',
             layer: '0',
-            color: 'ByLayer',
-            lineType: 'ByLayer',
-            lineWidth: 'ByLayer',
+            color: 'BYLAYER',
+            linetype: 'BYLAYER',
+            lineweight: -1,
+            ltscale: 1,
             visible: true,
             p1: { x: 0, y: 0 },
             p2: { x: 80, y: 0 },
@@ -223,11 +230,9 @@ export default {
         });
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeTabName === 'concentric_ang_mm');
         await waitRaf(page);
-        await clickRibbonTab(page, 'Annotate');
-        await ctx.clickRibbonTool(page, /^Auto Space$/i);
-        await ctx.waitForCommand(page, 'DIMAUTOSPACE');
-        await ctx.clickChip(page, /^Move all/);
-        await ctx.waitForNoCommand(page);
+        const row = page.getByTestId('preflight-dimOverlap');
+        await row.waitFor({ state: 'visible', timeout: 5000 });
+        await row.getByRole('button', { name: /Space them out/i }).click();
         await waitRaf(page);
         const spacedDoc = await ctx.getActiveDoc(page);
         const d30 = spacedDoc.entities.find((e) => e.id === 'ang30');
