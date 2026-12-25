@@ -3,9 +3,11 @@ import {
   arcSweepCCW,
   angleBetweenPoints,
   bboxFromPoints,
+  closestPointOnArc,
   decomposePolyline,
   dist,
   distPointToSegment,
+  isAngleOnArc,
   isFullEllipseSweep,
   len,
   normalizeAngle,
@@ -13,6 +15,7 @@ import {
   Point2D,
   pointInPolygon,
   polygonArea,
+  PolylinePiece,
   PolylineVertex,
   pt,
   sampleArc,
@@ -406,6 +409,8 @@ export function isCamPartCandidate(doc: CadDocument, ent: CadEntity): boolean {
   if (layer === CAM_KERF_LAYER || CAM_NON_PART_LAYER_RE.test(layer)) return false;
   // A generated kerf toolpath stays a toolpath even when it is moved to another layer
   if (ent.camKerf) return false;
+  // Marking packed by 2D Nesting (engraving, bend lines) travels with its part and is never cut (nesting-bukkelinjer-02)
+  if (ent.nestCopy?.mark) return false;
   if (!isEntityVisible(ent, doc)) return false;
   const lay = doc.layers.find((l) => l.name === ent.layer);
   return !lay || lay.printable !== false;
@@ -497,7 +502,7 @@ export function expandPartsWithHoles(doc: CadDocument, ids: readonly string[]): 
 
 /** Geometry-only signature of an outline (ignores id, layer, colour…) so kerf toolpaths can tell when their source changed. */
 export function camGeometrySignature(ent: CadEntity): string {
-  const { id: _id, layer: _l, color: _c, colorAci: _ca, colorTrueColor: _ct, linetype: _lt, lineweight: _lw, ltscale: _ls, visible: _v, transparency: _t, cutListMeta: _m, camKerf: _k, dxfHandle: _h, groupId: _g, url: _u, ...geom } = ent as CadEntity & Record<string, unknown>;
+  const { id: _id, layer: _l, color: _c, colorAci: _ca, colorTrueColor: _ct, linetype: _lt, lineweight: _lw, ltscale: _ls, visible: _v, transparency: _t, cutListMeta: _m, camKerf: _k, camDogbone: _db, dxfHandle: _h, groupId: _g, url: _u, ...geom } = ent as CadEntity & Record<string, unknown>;
   const json = JSON.stringify(geom);
   let h = 5381;
   for (let i = 0; i < json.length; i++) h = ((h << 5) + h + json.charCodeAt(i)) | 0;
@@ -644,64 +649,232 @@ export interface KerfCompOptions {
   keepOriginal?: boolean;
 }
 
-/**
- * The cutter-centre path of a cutter of radius |d| running along the left side (d > 0) of the closed ring `pts`.
- * Built from elements: every edge offset by d, plus a round arc (radius |d| about the corner) at every corner the
- * path goes around, so an acute outside corner is never gouged. Neighbouring elements are joined at their true
- * intersection (line–line, line–arc, arc–arc). An element whose join points pass each other (a curve, step or
- * notch tighter than the cutter) is dropped and its neighbours are re-joined, so a step shallower than the cutter
- * radius is followed by the arc around its corner and a tight inside curve comes out at the cutter radius.
- * Returns null when no consistent path exists; the caller validates the result.
- */
-function offsetRingTrimmed(
-  pts: readonly Point2D[],
-  d: number,
-): { vertices: PolylineVertex[]; maxDroppedRun: number; dropped: number } | null {
-  const n = pts.length;
-  if (n < 3) return null;
-  const R = Math.abs(d);
-  type El =
-    | { kind: 'line'; p: Point2D; u: Point2D; len: number; s: number; e: number }
-    | { kind: 'arc'; c: Point2D; a0: number; dir: number; sweep: number; s: number; e: number };
-  const els: El[] = [];
-  const dirs: Point2D[] = [];
-  const lens: number[] = [];
-  for (let i = 0; i < n; i++) {
-    const v = sub(pts[(i + 1) % n], pts[i]);
-    const l = Math.hypot(v.x, v.y);
-    if (l < 1e-12) return null;
-    dirs.push(pt(v.x / l, v.y / l));
-    lens.push(l);
-  }
-  const nrm = (i: number) => pt(-dirs[i].y * d, dirs[i].x * d);
-  // Elements in order: line(edge i), then the arc at the corner pts[i+1] when the path goes around it
-  const srcLen: number[] = [];
-  for (let i = 0; i < n; i++) {
-    const ni = nrm(i);
-    els.push({ kind: 'line', p: pt(pts[i].x + ni.x, pts[i].y + ni.y), u: dirs[i], len: lens[i], s: 0, e: lens[i] });
-    srcLen.push(lens[i]);
-    const j = (i + 1) % n;
-    const nj = nrm(j);
-    const theta = Math.atan2(ni.x * nj.y - ni.y * nj.x, ni.x * nj.x + ni.y * nj.y);
-    // Diverging: the next offset line starts ahead of where this one ends → the cutter swings around the corner
-    const gap = (pts[j].x + nj.x - (pts[j].x + ni.x)) * dirs[i].x + (pts[j].y + nj.y - (pts[j].y + ni.y)) * dirs[i].y;
-    if (gap > R * 1e-9 && Math.abs(theta) > 1e-9) {
-      els.push({ kind: 'arc', c: pts[j], a0: Math.atan2(ni.y, ni.x), dir: Math.sign(theta), sweep: Math.abs(theta), s: 0, e: Math.abs(theta) });
-      srcLen.push(0);
+type OffsetSourcePiece =
+  | { kind: 'line'; p1: Point2D; p2: Point2D }
+  | {
+      kind: 'arc';
+      center: Point2D;
+      radius: number;
+      startAngle: number;
+      endAngle: number;
+      clockwise: boolean;
+      p1: Point2D;
+      p2: Point2D;
+    };
+
+function polylinePiecesToOffsetSource(pieces: readonly PolylinePiece[]): OffsetSourcePiece[] {
+  const out: OffsetSourcePiece[] = [];
+  for (const pc of pieces) {
+    if (pc.kind === 'line') {
+      if (dist(pc.p1, pc.p2) > 1e-12) out.push({ kind: 'line', p1: pc.p1, p2: pc.p2 });
+    } else {
+      const sw = pc.arc.clockwise
+        ? arcSweepCCW(pc.arc.endAngle, pc.arc.startAngle)
+        : arcSweepCCW(pc.arc.startAngle, pc.arc.endAngle);
+      if (pc.arc.radius > 1e-12 && sw > 1e-12) {
+        out.push({
+          kind: 'arc',
+          center: pc.arc.center,
+          radius: pc.arc.radius,
+          startAngle: pc.arc.startAngle,
+          endAngle: pc.arc.endAngle,
+          clockwise: !!pc.arc.clockwise,
+          p1: pc.p1,
+          p2: pc.p2,
+        });
+      }
     }
   }
+  return out;
+}
+
+function ringToOffsetSource(pts: readonly Point2D[]): OffsetSourcePiece[] {
+  const out: OffsetSourcePiece[] = [];
+  const n = pts.length;
+  for (let i = 0; i < n; i++) {
+    const p1 = pts[i];
+    const p2 = pts[(i + 1) % n];
+    if (dist(p1, p2) > 1e-12) out.push({ kind: 'line', p1, p2 });
+  }
+  return out;
+}
+
+/**
+ * The cutter-centre path of a cutter of radius |d| running along the left side (d > 0) of the closed line+arc ring
+ * `pieces`. Built from true geometric elements: straight edges offset by d, circular arcs offset concentrically to
+ * `R_arc - dir * d`, plus round corner-swing arcs (radius |d| about the corner) at every diverging corner so an acute
+ * outside corner is never gouged. Neighbouring elements are joined at their true analytical intersection (line–line,
+ * line–arc, arc–arc). An element whose join points pass each other (a smooth fillet, step or notch tighter than the
+ * cutter) is dropped and its neighbours are re-joined; a non-tangent undercut relief (dog-bone / T-bone / semicircular
+ * pocket) narrower than the cutter is refused (returns null) so the caller reports why the cutter does not fit.
+ */
+function offsetPiecesTrimmed(
+  pieces: readonly OffsetSourcePiece[],
+  d: number,
+  minSegDoc: number,
+  maxDevDoc: number,
+): { vertices: PolylineVertex[]; maxDroppedRun: number; dropped: number } | null {
+  const n = pieces.length;
+  if (n < 2) return null;
+  const R = Math.abs(d);
+  const eps = R * 1e-9 + 1e-12;
+
+  type PieceInfo = {
+    piece: OffsetSourcePiece;
+    uStart: Point2D;
+    uEnd: Point2D;
+    nStart: Point2D;
+    nEnd: Point2D;
+    len: number;
+    arcDir: number;
+    arcSweep: number;
+  };
+  const info: PieceInfo[] = [];
+  for (let i = 0; i < n; i++) {
+    const pc = pieces[i];
+    if (pc.kind === 'line') {
+      const v = sub(pc.p2, pc.p1);
+      const l = Math.hypot(v.x, v.y);
+      if (l < 1e-12) return null;
+      const u = pt(v.x / l, v.y / l);
+      const nrm = pt(-u.y * d, u.x * d);
+      info.push({ piece: pc, uStart: u, uEnd: u, nStart: nrm, nEnd: nrm, len: l, arcDir: 0, arcSweep: 0 });
+    } else {
+      const dir = pc.clockwise ? -1 : 1;
+      const sweep = pc.clockwise
+        ? arcSweepCCW(pc.endAngle, pc.startAngle)
+        : arcSweepCCW(pc.startAngle, pc.endAngle);
+      if (sweep < 1e-12 || pc.radius < 1e-12) return null;
+      const uStart = pt(-dir * Math.sin(pc.startAngle), dir * Math.cos(pc.startAngle));
+      const uEnd = pt(-dir * Math.sin(pc.endAngle), dir * Math.cos(pc.endAngle));
+      const nStart = pt(-uStart.y * d, uStart.x * d);
+      const nEnd = pt(-uEnd.y * d, uEnd.x * d);
+      info.push({ piece: pc, uStart, uEnd, nStart, nEnd, len: pc.radius * sweep, arcDir: dir, arcSweep: sweep });
+    }
+  }
+
+  // Classify every corner between piece i and piece (i + 1) % n before emitting offset elements
+  const cornerTheta: number[] = new Array(n);
+  const cornerSwing: boolean[] = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const ni = info[i].nEnd;
+    const nj = info[j].nStart;
+    const theta = Math.atan2(ni.x * nj.y - ni.y * nj.x, ni.x * nj.x + ni.y * nj.y);
+    const gap = (nj.x - ni.x) * info[i].uEnd.x + (nj.y - ni.y) * info[i].uEnd.y;
+    cornerTheta[i] = theta;
+    cornerSwing[i] = gap > R * 1e-9 && Math.abs(theta) > 1e-9;
+  }
+
+  type El =
+    | { kind: 'line'; p: Point2D; u: Point2D; len: number; s: number; e: number; src: boolean }
+    | { kind: 'arc'; c: Point2D; r: number; a0: number; dir: number; sweep: number; s: number; e: number; src: boolean };
+
+  const els: El[] = [];
+  const srcLen: number[] = [];
+  const preDroppedAfter: number[] = []; // source length dropped between el[k] and el[k+1]
+  let preDroppedCount = 0;
+  let pendingDroppedLen = 0;
+  let leadingDroppedLen = 0;
+
+  for (let i = 0; i < n; i++) {
+    const inf = info[i];
+    const pc = inf.piece;
+    let omittedArc = false;
+    if (pc.kind === 'line') {
+      if (els.length > 0 && pendingDroppedLen > 0) {
+        preDroppedAfter[els.length - 1] += pendingDroppedLen;
+        pendingDroppedLen = 0;
+      }
+      els.push({
+        kind: 'line',
+        p: pt(pc.p1.x + inf.nStart.x, pc.p1.y + inf.nStart.y),
+        u: inf.uStart,
+        len: inf.len,
+        s: 0,
+        e: inf.len,
+        src: true,
+      });
+      srcLen.push(inf.len);
+      preDroppedAfter.push(0);
+    } else {
+      const rOff = pc.radius - inf.arcDir * d;
+      if (rOff > eps) {
+        if (els.length > 0 && pendingDroppedLen > 0) {
+          preDroppedAfter[els.length - 1] += pendingDroppedLen;
+          pendingDroppedLen = 0;
+        }
+        els.push({
+          kind: 'arc',
+          c: pc.center,
+          r: rOff,
+          a0: pc.startAngle,
+          dir: inf.arcDir,
+          sweep: inf.arcSweep,
+          s: 0,
+          e: inf.arcSweep,
+          src: true,
+        });
+        srcLen.push(inf.len);
+        preDroppedAfter.push(0);
+      } else if (Math.abs(rOff) <= eps) {
+        // Exact-radius arc (R_arc == halfKerf): shrinks cleanly to its center point, no rounding error.
+        omittedArc = true;
+      } else {
+        // Concave arc tighter than the cutter radius:
+        // If it is a semicircular/undercut relief (dog-bone, T-bone, narrow slot end) or bounded by sharp reflex
+        // swing corners, the cutter physically cannot enter it — refuse so the caller explains why.
+        const prevCorner = (i - 1 + n) % n;
+        if (inf.arcSweep >= Math.PI - 1e-3 || cornerSwing[prevCorner] || cornerSwing[i]) {
+          return null;
+        }
+        // Smooth tangent inside fillet (e.g. r < halfKerf on a 90° corner): omit it so adjacent walls meet at the
+        // cutter radius and report the outline in `roundedIds`.
+        omittedArc = true;
+        preDroppedCount++;
+        if (els.length === 0) leadingDroppedLen += inf.len;
+        else pendingDroppedLen += inf.len;
+      }
+    }
+
+    if (cornerSwing[i]) {
+      const ni = inf.nEnd;
+      const theta = cornerTheta[i];
+      els.push({
+        kind: 'arc',
+        c: pc.p2,
+        r: R,
+        a0: Math.atan2(ni.y, ni.x),
+        dir: Math.sign(theta),
+        sweep: Math.abs(theta),
+        s: 0,
+        e: Math.abs(theta),
+        src: false,
+      });
+      srcLen.push(0);
+      preDroppedAfter.push(0);
+    }
+  }
+  if (els.length > 0 && (pendingDroppedLen > 0 || leadingDroppedLen > 0)) {
+    preDroppedAfter[els.length - 1] += pendingDroppedLen + leadingDroppedLen;
+  }
+
   const m = els.length;
+  if (m < 2) return null;
+
   const at = (el: El, t: number): Point2D =>
     el.kind === 'line'
       ? pt(el.p.x + el.u.x * t, el.p.y + el.u.y * t)
-      : pt(el.c.x + R * Math.cos(el.a0 + el.dir * t), el.c.y + R * Math.sin(el.a0 + el.dir * t));
+      : pt(el.c.x + el.r * Math.cos(el.a0 + el.dir * t), el.c.y + el.r * Math.sin(el.a0 + el.dir * t));
   const paramOf = (el: El, q: Point2D): number => {
     if (el.kind === 'line') return (q.x - el.p.x) * el.u.x + (q.y - el.p.y) * el.u.y;
     let a = el.dir * (Math.atan2(q.y - el.c.y, q.x - el.c.x) - el.a0) - el.sweep / 2;
     a = Math.atan2(Math.sin(a), Math.cos(a)); // wrap to (−π, π] about the arc middle
     return a + el.sweep / 2;
   };
-  const extent = (el: El) => (el.kind === 'line' ? el.e - el.s : (el.e - el.s) * R);
+  const extent = (el: El) => (el.kind === 'line' ? el.e - el.s : (el.e - el.s) * el.r);
+  const epsOf = (el: El) => (el.kind === 'line' ? eps : eps / Math.max(el.r, 1e-9));
+
   const intersections = (a: El, b: El): Point2D[] => {
     if (a.kind === 'line' && b.kind === 'line') {
       const den = a.u.x * b.u.y - a.u.y * b.u.x;
@@ -710,11 +883,19 @@ function offsetRingTrimmed(
       return [at(a, t)];
     }
     if (a.kind === 'arc' && b.kind === 'arc') {
-      const dx = b.c.x - a.c.x, dy = b.c.y - a.c.y;
+      const dx = b.c.x - a.c.x;
+      const dy = b.c.y - a.c.y;
       const dd = Math.hypot(dx, dy);
-      if (dd < 1e-12 || dd > 2 * R * (1 + 1e-9)) return [];
-      const h = Math.sqrt(Math.max(0, R * R - (dd / 2) * (dd / 2)));
-      const mx = a.c.x + dx / 2, my = a.c.y + dy / 2;
+      const r1 = a.r;
+      const r2 = b.r;
+      const tol = Math.max(r1, r2) * 1e-7 + 1e-10;
+      if (dd < 1e-12 || dd > r1 + r2 + tol || dd < Math.abs(r1 - r2) - tol) return [];
+      const aDist = (r1 * r1 - r2 * r2 + dd * dd) / (2 * dd);
+      const h2 = r1 * r1 - aDist * aDist;
+      const h = Math.sqrt(Math.max(0, h2));
+      const mx = a.c.x + (dx / dd) * aDist;
+      const my = a.c.y + (dy / dd) * aDist;
+      if (h < 1e-12) return [pt(mx, my)];
       return [pt(mx - (dy / dd) * h, my + (dx / dd) * h), pt(mx + (dy / dd) * h, my - (dx / dd) * h)];
     }
     const ln = (a.kind === 'line' ? a : b) as Extract<El, { kind: 'line' }>;
@@ -722,55 +903,75 @@ function offsetRingTrimmed(
     const t0 = (ar.c.x - ln.p.x) * ln.u.x + (ar.c.y - ln.p.y) * ln.u.y;
     const foot = at(ln, t0);
     const off = Math.hypot(foot.x - ar.c.x, foot.y - ar.c.y);
-    if (off > R * (1 + 1e-9)) return [];
-    const h = Math.sqrt(Math.max(0, R * R - off * off));
+    if (off > ar.r * (1 + 1e-7) + 1e-10) return [];
+    const h = Math.sqrt(Math.max(0, ar.r * ar.r - off * off));
+    if (h < 1e-12) return [at(ln, t0)];
     return [at(ln, t0 - h), at(ln, t0 + h)];
   };
+
   const prev = Array.from({ length: m }, (_, i) => (i - 1 + m) % m);
   const next = Array.from({ length: m }, (_, i) => (i + 1) % m);
   const alive = new Array<boolean>(m).fill(true);
-  const eps = R * 1e-9 + 1e-12;
-  // Initial joins: arcs meet their lines exactly; two lines meet at their intersection (a corner the path goes into)
-  const joinLL = (i: number): boolean => {
-    const a = els[i], b = els[next[i]];
+
+  // Re-join two elements at their true intersection: prefer a hit inside both active ranges; otherwise pick the
+  // forward-first hit keeping both alive, else the hit nearest `refPt` so the loop can drop further.
+  const rejoin = (i: number, refPt: Point2D, preferWithinRange = false): boolean => {
+    const a = els[i];
+    const b = els[next[i]];
     const hits = intersections(a, b);
     if (hits.length === 0) return false;
-    a.e = paramOf(a, hits[0]);
-    b.s = paramOf(b, hits[0]);
-    return true;
-  };
-  for (let i = 0; i < m; i++) {
-    const a = els[i], b = els[next[i]];
-    if (a.kind === 'line' && b.kind === 'line') {
-      // a straight continuation (no turn) keeps the nominal ends
-      if (Math.abs(a.u.x * b.u.y - a.u.y * b.u.x) < 1e-12 && a.u.x * b.u.x + a.u.y * b.u.y > 0) continue;
-      if (!joinLL(i)) return null;
-    }
-  }
-  // Re-join two elements after the ones between them were dropped: the first point where `a` meets `b`
-  const rejoin = (i: number, droppedMid: Point2D): boolean => {
-    const a = els[i], b = els[next[i]];
-    const hits = intersections(a, b);
-    if (hits.length === 0) return false;
+    const epsA = epsOf(a);
+    const epsB = epsOf(b);
     let best: Point2D | null = null;
-    let bestT = Infinity;
-    for (const h of hits) {
-      const ta = paramOf(a, h), tb = paramOf(b, h);
-      if (ta >= a.s - eps && tb <= b.e + eps && ta < bestT) {
-        bestT = ta;
-        best = h;
+    if (preferWithinRange && hits.length > 1) {
+      let bestDist = Infinity;
+      for (const h of hits) {
+        const ta = paramOf(a, h);
+        const tb = paramOf(b, h);
+        if (ta >= a.s - epsA && ta <= a.e + epsA && tb >= b.s - epsB && tb <= b.e + epsB) {
+          const dd = dist(h, refPt);
+          if (dd < bestDist) {
+            bestDist = dd;
+            best = h;
+          }
+        }
       }
     }
     if (!best) {
-      // none keeps both alive: take the one nearest the dropped piece and let the loop drop further
-      best = hits.reduce((p, q) => (dist(q, droppedMid) < dist(p, droppedMid) ? q : p));
+      let bestT = Infinity;
+      for (const h of hits) {
+        const ta = paramOf(a, h);
+        const tb = paramOf(b, h);
+        if (ta >= a.s - epsA && tb <= b.e + epsB && ta < bestT) {
+          bestT = ta;
+          best = h;
+        }
+      }
+    }
+    if (!best) {
+      best = hits.reduce((p, q) => (dist(q, refPt) < dist(p, refPt) ? q : p));
     }
     a.e = paramOf(a, best);
     b.s = paramOf(b, best);
     return true;
   };
+
+  // Initial joins: tangent pairs and swing-arc transitions already meet at the same point; converging corners
+  // (line–line, line–arc, arc–arc, or across a dropped smooth fillet) are trimmed to their true intersection.
+  for (let i = 0; i < m; i++) {
+    const a = els[i];
+    const b = els[next[i]];
+    const endA = at(a, a.e);
+    const startB = at(b, b.s);
+    if (dist(endA, startB) <= eps * 10) continue;
+    if (a.kind === 'line' && b.kind === 'line') {
+      if (Math.abs(a.u.x * b.u.y - a.u.y * b.u.x) < 1e-12 && a.u.x * b.u.x + a.u.y * b.u.y > 0) continue;
+    }
+    if (!rejoin(i, pt((endA.x + startB.x) * 0.5, (endA.y + startB.y) * 0.5), true)) return null;
+  }
+
   let active = m;
-  let dropped = 0;
+  let dropped = preDroppedCount;
   for (let guard = 0; guard < 4 * m + 8; guard++) {
     let worst = -1;
     let worstLen = -eps;
@@ -783,44 +984,95 @@ function offsetRingTrimmed(
       }
     }
     if (worst < 0) break;
-    if (active <= 3) return null;
+    if (active <= 2) return null;
     const mid = at(els[worst], (els[worst].s + els[worst].e) / 2);
     alive[worst] = false;
     active--;
-    if (els[worst].kind === 'line') dropped++;
+    if (els[worst].src) dropped++;
     const p = prev[worst];
     const q = next[worst];
     next[p] = q;
     prev[q] = p;
-    if (!rejoin(p, mid)) return null;
+    if (!rejoin(p, mid, false)) return null;
   }
   if (els.some((el, i) => alive[i] && extent(el) < -eps)) return null;
-  // Longest run of consecutive dropped source edges (by source length): a long one means a whole feature is skipped
+
+  // Longest run of consecutive dropped source elements (by source length): a long one means a whole feature is skipped
   let maxDroppedRun = 0;
   const first = alive.indexOf(true);
   if (first < 0) return null;
   let run = 0;
   for (let k = 1; k <= m; k++) {
     const i = (first + k) % m;
-    if (alive[i]) run = 0;
-    else {
-      run += srcLen[i];
+    if (alive[i]) {
+      if (preDroppedAfter[i] > maxDroppedRun) maxDroppedRun = preDroppedAfter[i];
+      run = preDroppedAfter[i];
+    } else {
+      run += srcLen[i] + preDroppedAfter[i];
       if (run > maxDroppedRun) maxDroppedRun = run;
     }
   }
-  const out: PolylineVertex[] = [];
-  let i = first;
+
+  // Assemble clean surviving elements as a closed bulged polyline; collapse sub-0.01 mm residual micro-arcs whose
+  // radius is within maxDevDoc (<= 0.0045 mm) into their center so they never emit sub-0.01 mm moves.
+  const surviving: Array<{ el: El; start: Point2D; end: Point2D; length: number; isMicroArc: boolean }> = [];
+  let idx = first;
   do {
-    const el = els[i];
-    const s = at(el, el.s);
+    const el = els[idx];
+    const l = extent(el);
+    if (l > 1e-9) {
+      const start = at(el, el.s);
+      const end = at(el, el.e);
+      const isMicroArc = el.kind === 'arc' && l < minSegDoc && el.r <= maxDevDoc;
+      surviving.push({ el, start, end, length: l, isMicroArc });
+    }
+    idx = next[idx];
+  } while (idx !== first);
+
+  if (surviving.length < 2) return null;
+
+  // Replace any micro-arc whose radius <= maxDevDoc by meeting its neighbours at its arc center
+  const filtered: typeof surviving = [];
+  for (let k = 0; k < surviving.length; k++) {
+    const cur = surviving[k];
+    if (cur.isMicroArc && cur.el.kind === 'arc') {
+      const center = cur.el.c;
+      const prevIdx = (k - 1 + surviving.length) % surviving.length;
+      const nextIdx = (k + 1) % surviving.length;
+      if (prevIdx !== k && nextIdx !== k) {
+        surviving[prevIdx].end = center;
+        surviving[nextIdx].start = center;
+        continue;
+      }
+    }
+    filtered.push(cur);
+  }
+  if (filtered.length < 2) return null;
+
+  const out: PolylineVertex[] = [];
+  for (const item of filtered) {
+    const { el, start, end } = item;
     if (el.kind === 'arc') {
       const sw = el.e - el.s;
-      if (sw * R > 1e-9) out.push({ x: s.x, y: s.y, bulge: Math.tan((el.dir * sw) / 4) });
-    } else if (el.e - el.s > 1e-9) {
-      out.push({ x: s.x, y: s.y });
+      if (sw * el.r <= 1e-9) continue;
+      if (sw > Math.PI * 1.95) {
+        // Split near-full arcs into two halves so bulge = tan(sweep / 4) stays well-conditioned
+        const half = sw * 0.5;
+        const midPt = at(el, el.s + half);
+        const halfBulge = Math.tan((el.dir * half) / 4);
+        out.push({ x: start.x, y: start.y, bulge: halfBulge });
+        out.push({ x: midPt.x, y: midPt.y, bulge: halfBulge });
+      } else {
+        // Recompute exact bulge if endpoints were snapped to a collapsed micro-arc center
+        const bulge = Math.tan((el.dir * sw) / 4);
+        if (dist(start, end) > 1e-9) {
+          out.push({ x: start.x, y: start.y, bulge });
+        }
+      }
+    } else if (dist(start, end) > 1e-9) {
+      out.push({ x: start.x, y: start.y });
     }
-    i = next[i];
-  } while (i !== first);
+  }
   return out.length >= 2 ? { vertices: out, maxDroppedRun, dropped } : null;
 }
 
@@ -870,20 +1122,86 @@ function ringsCloserThan(a: readonly Point2D[], b: readonly Point2D[], limit: nu
   return false;
 }
 
-/** True when every segment of `path` stays at least `minDist` from every segment of `ring`. */
-function ringClearanceAtLeast(path: readonly Point2D[], ring: readonly Point2D[], minDist: number): boolean {
+/** Analytical distance between straight segment `(a1, a2)` and circular arc `pc`. */
+function distSegmentToArcPiece(a1: Point2D, a2: Point2D, pc: Extract<OffsetSourcePiece, { kind: 'arc' }>): number {
+  const arc = { center: pc.center, radius: pc.radius, startAngle: pc.startAngle, endAngle: pc.endAngle, clockwise: pc.clockwise };
+  const dx = a2.x - a1.x;
+  const dy = a2.y - a1.y;
+  const segLen = Math.hypot(dx, dy);
+  if (segLen < 1e-12) return closestPointOnArc(a1, arc).dist;
+  const ux = dx / segLen;
+  const uy = dy / segLen;
+  const t0 = (pc.center.x - a1.x) * ux + (pc.center.y - a1.y) * uy;
+  const foot = pt(a1.x + ux * t0, a1.y + uy * t0);
+  const off = dist(foot, pc.center);
+  const angTol = Math.min(1e-6, Math.max(1e-12, 1e-7 / Math.max(1, pc.radius)));
+  if (off <= pc.radius + 1e-9) {
+    const h = Math.sqrt(Math.max(0, pc.radius * pc.radius - off * off));
+    for (const t of [t0 - h, t0 + h]) {
+      if (t >= -1e-9 && t <= segLen + 1e-9) {
+        const hit = pt(a1.x + ux * t, a1.y + uy * t);
+        if (isAngleOnArc(angleBetweenPoints(pc.center, hit), pc.startAngle, pc.endAngle, pc.clockwise, angTol)) {
+          return 0;
+        }
+      }
+    }
+  }
+  let best = Math.min(
+    closestPointOnArc(a1, arc).dist,
+    closestPointOnArc(a2, arc).dist,
+    distPointToSegment(pc.p1, a1, a2),
+    distPointToSegment(pc.p2, a1, a2),
+  );
+  if (t0 >= 0 && t0 <= segLen && off > 1e-12) {
+    const ang = angleBetweenPoints(pc.center, foot);
+    if (isAngleOnArc(ang, pc.startAngle, pc.endAngle, pc.clockwise, angTol)) {
+      best = Math.min(best, Math.abs(off - pc.radius));
+    }
+  }
+  return best;
+}
+
+/** True when every segment of `path` stays at least `minDist` from every true line/arc piece of `pieces`. */
+function ringClearanceAtLeastPieces(path: readonly Point2D[], pieces: readonly OffsetSourcePiece[], minDist: number): boolean {
   const np = path.length;
-  const nr = ring.length;
+  const boxes = pieces.map((pc) =>
+    pc.kind === 'line'
+      ? {
+          minX: Math.min(pc.p1.x, pc.p2.x),
+          maxX: Math.max(pc.p1.x, pc.p2.x),
+          minY: Math.min(pc.p1.y, pc.p2.y),
+          maxY: Math.max(pc.p1.y, pc.p2.y),
+        }
+      : {
+          minX: pc.center.x - pc.radius,
+          maxX: pc.center.x + pc.radius,
+          minY: pc.center.y - pc.radius,
+          maxY: pc.center.y + pc.radius,
+        },
+  );
   for (let i = 0; i < np; i++) {
-    const a1 = path[i], a2 = path[(i + 1) % np];
-    const aMinX = Math.min(a1.x, a2.x) - minDist, aMaxX = Math.max(a1.x, a2.x) + minDist;
-    const aMinY = Math.min(a1.y, a2.y) - minDist, aMaxY = Math.max(a1.y, a2.y) + minDist;
-    for (let j = 0; j < nr; j++) {
-      const b1 = ring[j], b2 = ring[(j + 1) % nr];
-      if (Math.max(b1.x, b2.x) < aMinX || Math.min(b1.x, b2.x) > aMaxX || Math.max(b1.y, b2.y) < aMinY || Math.min(b1.y, b2.y) > aMaxY) continue;
-      if (segmentsIntersectInclusive(a1, a2, b1, b2)) return false;
-      const dd = Math.min(distPointToSegment(a1, b1, b2), distPointToSegment(a2, b1, b2), distPointToSegment(b1, a1, a2), distPointToSegment(b2, a1, a2));
-      if (dd < minDist) return false;
+    const a1 = path[i];
+    const a2 = path[(i + 1) % np];
+    const aMinX = Math.min(a1.x, a2.x) - minDist;
+    const aMaxX = Math.max(a1.x, a2.x) + minDist;
+    const aMinY = Math.min(a1.y, a2.y) - minDist;
+    const aMaxY = Math.max(a1.y, a2.y) + minDist;
+    for (let j = 0; j < pieces.length; j++) {
+      const b = boxes[j];
+      if (b.maxX < aMinX || b.minX > aMaxX || b.maxY < aMinY || b.minY > aMaxY) continue;
+      const pc = pieces[j];
+      if (pc.kind === 'line') {
+        if (segmentsIntersectInclusive(a1, a2, pc.p1, pc.p2)) return false;
+        const dd = Math.min(
+          distPointToSegment(a1, pc.p1, pc.p2),
+          distPointToSegment(a2, pc.p1, pc.p2),
+          distPointToSegment(pc.p1, a1, a2),
+          distPointToSegment(pc.p2, a1, a2),
+        );
+        if (dd < minDist) return false;
+      } else {
+        if (distSegmentToArcPiece(a1, a2, pc) < minDist) return false;
+      }
     }
   }
   return true;
@@ -966,11 +1284,16 @@ export function applyKerfCompensation(
     const isCCW = origSignedArea >= 0;
     const outwardSign = isCCW ? -1 : 1;
     const signedOffset = (isOuter ? outwardSign : -outwardSign) * halfKerf;
-    // Validate the path that is actually WRITTEN (never a fallback): same winding, right side of the outline,
-    // no self-crossing, and the cutter keeps half its width from every edge (no gouge anywhere). A curve or notch
-    // tighter than the cutter comes out at the cutter radius; skipping more than half a cutter circumference of
-    // outline (a whole feature the cutter cannot enter) is refused instead.
-    const trimmed = offsetRingTrimmed(pts, signedOffset);
+    // Offset polylines directly on their true line+arc pieces (preserving dog-bones, T-bones, fillets and arcs as
+    // exact circular arcs instead of shattering them into hundreds of micro-chords). Ellipses and splines use their
+    // fine sampled ring. Validate the path that is actually WRITTEN against the true source pieces.
+    const sourcePieces: OffsetSourcePiece[] =
+      ent.type === 'polyline'
+        ? polylinePiecesToOffsetSource(decomposePolyline(ent.vertices, true))
+        : ringToOffsetSource(pts);
+    const minSegDoc = 0.01 * unitScale;
+    const maxDevDoc = 0.0045 * unitScale;
+    const trimmed = offsetPiecesTrimmed(sourcePieces, signedOffset, minSegDoc, maxDevDoc);
     const ring = trimmed ? sampleToolpathRing(trimmed.vertices) : null;
     const nextSignedArea = ring && ring.length >= 3 ? signedPolygonArea(ring) : 0;
     const sameSign =
@@ -985,7 +1308,7 @@ export function applyKerfCompensation(
         ? Math.abs(nextSignedArea) > area + areaEps && pointInPolygon(pts[0], ring)
         : Math.abs(nextSignedArea) < area - areaEps && pointInPolygon(ring[0], pts)) &&
       !hasSelfIntersection(ring) &&
-      ringClearanceAtLeast(ring, pts, halfKerf * (1 - 1e-3));
+      ringClearanceAtLeastPieces(ring, sourcePieces, halfKerf * (1 - 1e-3));
     if (!valid) {
       collapsedIds.push(ent.id);
       continue;
@@ -1357,7 +1680,14 @@ export function applyDogBoneFillets(
     return { entity: pl, cornersModified: 0 };
   }
 
-  return { entity: { ...pl, vertices: outVerts }, cornersModified };
+  return {
+    entity: {
+      ...pl,
+      vertices: outVerts,
+      ...(cornersModified > 0 ? { camDogbone: { bitDiameter: toolDiameter, style } } : {}),
+    },
+    cornersModified,
+  };
 }
 
 /**
@@ -1654,7 +1984,10 @@ export interface GcodeExportOptions {
   safeZ?: number;
   feedRate?: number;
   plungeRate?: number;
+  /** Spindle RPM (M3 S<rpm>; 0 skips spindle spin-up dwell). */
   spindleRpm?: number;
+  /** Spindle spin-up dwell in seconds after M3 S<rpm> (default 3 s when spindleRpm > 0; 0 disables). */
+  spindleDwellSec?: number;
   leadInLength?: number;
   holdingTabs?: number;
   tabWidth?: number;
@@ -1665,6 +1998,8 @@ export interface GcodeExportOptions {
   postProcessor?: CamPostProcessor;
   /** Tool number for T<n> M6 tool-change header (default 1) (GAP-13) */
   toolNumber?: number;
+  /** Human-readable tool name for the top-of-file header comment (sanitized to controller-safe ASCII). */
+  toolName?: string;
   /** Tool diameter in output units (used for drill recognition & header comment) (GAP-13) */
   toolDiameter?: number;
   /** Controller-side cutter radius compensation G41 (left) / G42 (right) with G40 cancel (GAP-13) */
@@ -1689,6 +2024,11 @@ export interface GcodeExportOptions {
    * exporter classifies only the exported subset, so a hole exported on its own would be treated as a part.
    */
   depthById?: ReadonlyMap<string, number>;
+  /**
+   * Outlines of the job that the caller left out because the bit does not fit them (cnc-kun-huller-01): counted in the
+   * header's skipped= and named by size, so the file itself says that something is missing.
+   */
+  leftOut?: { count: number; sizes: string };
 }
 
 type ToolMove = { p: Point2D; isTab: boolean };
@@ -1762,31 +2102,171 @@ export function fitArcMoves(start: Point2D, moves: readonly ToolMove[], tol: num
   return out;
 }
 
-function subdivideLoopWithTabs(
-  pts: readonly Point2D[],
+let lastTabSubdivisionWorkSteps = 0;
+
+/** Exact loop-step count from the most recent `subdivideLoopWithTabs` call (diagnostic/complexity metric). */
+export function getLastTabSubdivisionWorkSteps(): number {
+  return lastTabSubdivisionWorkSteps;
+}
+
+type GcodeSeg =
+  | { kind: 'line'; from: Point2D; to: Point2D; isTab: boolean }
+  | { kind: 'arc'; from: Point2D; to: Point2D; center: Point2D; radius: number; cw: boolean; sweep: number; isTab: boolean };
+
+function gcodeSegLen(s: GcodeSeg): number {
+  return s.kind === 'line' ? dist(s.from, s.to) : s.radius * s.sweep;
+}
+
+function gcodeSegPointAt(s: GcodeSeg, frac: number): Point2D {
+  const t = Math.max(0, Math.min(1, frac));
+  if (s.kind === 'line') {
+    return pt(s.from.x + (s.to.x - s.from.x) * t, s.from.y + (s.to.y - s.from.y) * t);
+  }
+  const a0 = Math.atan2(s.from.y - s.center.y, s.from.x - s.center.x);
+  const ang = a0 + (s.cw ? -1 : 1) * s.sweep * t;
+  return pt(s.center.x + s.radius * Math.cos(ang), s.center.y + s.radius * Math.sin(ang));
+}
+
+function gcodeSegSubSlice(s: GcodeSeg, t0: number, t1: number, isTab: boolean): GcodeSeg {
+  const p0 = t0 <= 1e-12 ? s.from : gcodeSegPointAt(s, t0);
+  const p1 = t1 >= 1 - 1e-12 ? s.to : gcodeSegPointAt(s, t1);
+  if (s.kind === 'line') {
+    return { kind: 'line', from: p0, to: p1, isTab };
+  }
+  return {
+    kind: 'arc',
+    from: p0,
+    to: p1,
+    center: s.center,
+    radius: s.radius,
+    cw: s.cw,
+    sweep: s.sweep * Math.max(0, t1 - t0),
+    isTab,
+  };
+}
+
+function pushSplitArcSeg(
+  out: GcodeSeg[],
+  center: Point2D,
+  radius: number,
+  startAngle: number,
+  sweep: number,
+  cw: boolean,
+  pStart: Point2D,
+  pEnd: Point2D,
+) {
+  if (!(radius > 1e-12) || !(sweep > 1e-12)) return;
+  // Split arcs > 185° into two equal halves so every G2/G3 arc stays <= ~180° (keeping 180° dog-bones as one single arc)
+  const dir = cw ? -1 : 1;
+  if (sweep > Math.PI * 1.03) {
+    const half = sweep * 0.5;
+    const midA = startAngle + dir * half;
+    const mid = pt(center.x + radius * Math.cos(midA), center.y + radius * Math.sin(midA));
+    out.push({ kind: 'arc', from: pStart, to: mid, center, radius, cw, sweep: half, isTab: false });
+    out.push({ kind: 'arc', from: mid, to: pEnd, center, radius, cw, sweep: half, isTab: false });
+  } else {
+    out.push({ kind: 'arc', from: pStart, to: pEnd, center, radius, cw, sweep, isTab: false });
+  }
+}
+
+function reverseGcodeSegs(segs: readonly GcodeSeg[]): GcodeSeg[] {
+  const out: GcodeSeg[] = [];
+  for (let i = segs.length - 1; i >= 0; i--) {
+    const s = segs[i];
+    if (s.kind === 'line') {
+      out.push({ kind: 'line', from: s.to, to: s.from, isTab: s.isTab });
+    } else {
+      out.push({ kind: 'arc', from: s.to, to: s.from, center: s.center, radius: s.radius, cw: !s.cw, sweep: s.sweep, isTab: s.isTab });
+    }
+  }
+  return out;
+}
+
+/** Merge consecutive collinear straight segments (same isTab) with zero geometric deviation. */
+function mergeCollinearSegs(segs: readonly GcodeSeg[], closed: boolean): GcodeSeg[] {
+  if (segs.length < 2) return segs.slice();
+  const canMerge = (a: GcodeSeg, b: GcodeSeg): boolean => {
+    if (a.kind !== 'line' || b.kind !== 'line' || a.isTab !== b.isTab) return false;
+    if (dist(a.to, b.from) > 1e-9) return false;
+    const la = dist(a.from, a.to);
+    const lb = dist(b.from, b.to);
+    if (la < 1e-12 || lb < 1e-12) return true;
+    const ux = (a.to.x - a.from.x) / la;
+    const uy = (a.to.y - a.from.y) / la;
+    const vx = (b.to.x - b.from.x) / lb;
+    const vy = (b.to.y - b.from.y) / lb;
+    const dot = ux * vx + uy * vy;
+    const cross = Math.abs(ux * vy - uy * vx);
+    return dot > 0 && cross < 1e-9 && distPointToSegment(a.to, a.from, b.to) <= 1e-9;
+  };
+  const out: GcodeSeg[] = [];
+  for (const s of segs) {
+    if (out.length > 0 && canMerge(out[out.length - 1], s)) {
+      const prev = out[out.length - 1] as Extract<GcodeSeg, { kind: 'line' }>;
+      out[out.length - 1] = { kind: 'line', from: prev.from, to: s.to, isTab: prev.isTab };
+    } else {
+      out.push(s);
+    }
+  }
+  if (closed && out.length > 1 && canMerge(out[out.length - 1], out[0])) {
+    const last = out.pop() as Extract<GcodeSeg, { kind: 'line' }>;
+    out[0] = { kind: 'line', from: last.from, to: out[0].to, isTab: out[0].isTab };
+  }
+  return out;
+}
+
+/** Sample a GcodeSeg list into fine points for geometric containment / clearance / lead-in validation. */
+function sampleGcodeSegsPoints(segs: readonly GcodeSeg[], closed: boolean, chordTol: number): Point2D[] {
+  const pts: Point2D[] = [];
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i];
+    if (s.kind === 'line') {
+      if (i === 0) pts.push(s.from);
+      pts.push(s.to);
+    } else {
+      const a0 = Math.atan2(s.from.y - s.center.y, s.from.x - s.center.x);
+      const a1 = a0 + (s.cw ? -1 : 1) * s.sweep;
+      const arcPts = sampleArc(
+        { center: s.center, radius: s.radius, startAngle: a0, endAngle: a1, clockwise: s.cw },
+        chordForSagitta(s.radius, chordTol),
+        4,
+      );
+      for (let j = i === 0 ? 0 : 1; j < arcPts.length; j++) pts.push(arcPts[j]);
+    }
+  }
+  return closed ? dedupeRing(pts, 1e-9) : pts;
+}
+
+/**
+ * O(N + T) holding-tab subdivision directly on native line+arc segments: arc segments split at exact angles into
+ * true sub-arcs instead of being flattened into chords.
+ */
+function subdivideSegsWithTabs(
+  segs: readonly GcodeSeg[],
   tabCount: number,
   tabWidth: number,
-): Array<{ p: Point2D; isTab: boolean }> {
-  const closedRing = [...pts, pts[0]];
-  const nSegs = closedRing.length - 1;
+): GcodeSeg[] {
+  let workSteps = 0;
+  const nSegs = segs.length;
   const cumLen = new Float64Array(nSegs + 1);
   cumLen[0] = 0;
   for (let i = 1; i <= nSegs; i++) {
-    cumLen[i] = cumLen[i - 1] + dist(closedRing[i - 1], closedRing[i]);
+    workSteps++;
+    cumLen[i] = cumLen[i - 1] + gcodeSegLen(segs[i - 1]);
   }
   const perim = cumLen[nSegs];
   if (tabCount <= 0 || perim < 1e-3) {
-    return closedRing.slice(1).map((p) => ({ p, isTab: false }));
+    lastTabSubdivisionWorkSteps = workSteps;
+    return segs.map((s) => ({ ...s, isTab: false }));
   }
 
-  // Cap nominal tab span to <= 50% of perimeter; caller verifies exact emitted 0.001-rounded travel <= 50%!
   const maxSafeTabW = (perim / tabCount) * 0.5;
   const effTabWidth = Math.min(tabWidth, maxSafeTabW);
   if (effTabWidth < 1e-3) {
-    return closedRing.slice(1).map((p) => ({ p, isTab: false }));
+    lastTabSubdivisionWorkSteps = workSteps;
+    return segs.map((s) => ({ ...s, isTab: false }));
   }
 
-  // Place tabs evenly along perimeter (strictly inside (0, perim) and strictly separated!)
   const tabRanges: Array<[number, number]> = [];
   const tabBreaks: number[] = [];
   for (let k = 0; k < tabCount; k++) {
@@ -1797,7 +2277,7 @@ function subdivideLoopWithTabs(
     tabBreaks.push(s0, s1);
   }
 
-  // O(N + T) two-pointer merge of already-sorted `cumLen` and `tabBreaks` (zero O(N^2) scans!)
+  // O(N + T) two-pointer merge of already-sorted `cumLen` and `tabBreaks`
   const sorted: number[] = [];
   let ci = 0;
   let ti = 0;
@@ -1807,33 +2287,151 @@ function subdivideLoopWithTabs(
     }
   };
   while (ci <= nSegs && ti < tabBreaks.length) {
+    workSteps++;
     if (cumLen[ci] <= tabBreaks[ti]) pushSorted(cumLen[ci++]);
     else pushSorted(tabBreaks[ti++]);
   }
-  while (ci <= nSegs) pushSorted(cumLen[ci++]);
-  while (ti < tabBreaks.length) pushSorted(tabBreaks[ti++]);
+  while (ci <= nSegs) {
+    workSteps++;
+    pushSorted(cumLen[ci++]);
+  }
+  while (ti < tabBreaks.length) {
+    workSteps++;
+    pushSorted(tabBreaks[ti++]);
+  }
 
-  const moves: Array<{ p: Point2D; isTab: boolean }> = [];
+  const out: GcodeSeg[] = [];
   let segIdx = 0;
   let tabIdx = 0;
   for (let i = 1; i < sorted.length; i++) {
-    const s0 = sorted[i - 1], s1 = sorted[i];
-    if (s1 - s0 < 1e-6) continue;
-    while (segIdx < nSegs - 1 && cumLen[segIdx + 1] < s1) segIdx++;
-    const segLen = Math.max(1e-9, cumLen[segIdx + 1] - cumLen[segIdx]);
-    const t = Math.max(0, Math.min(1, (s1 - cumLen[segIdx]) / segLen));
-    const a = closedRing[segIdx], b = closedRing[segIdx + 1];
-    const p = pt(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+    workSteps++;
+    const s0 = sorted[i - 1];
+    const s1 = sorted[i];
+    if (s1 - s0 < 1e-9) continue;
+    while (segIdx < nSegs - 1 && cumLen[segIdx + 1] <= s0 + 1e-9) {
+      workSteps++;
+      segIdx++;
+    }
+    const segStart = cumLen[segIdx];
+    const segLen = Math.max(1e-12, cumLen[segIdx + 1] - segStart);
+    const t0 = Math.max(0, Math.min(1, (s0 - segStart) / segLen));
+    const t1 = Math.max(0, Math.min(1, (s1 - segStart) / segLen));
 
     const mid = (s0 + s1) * 0.5;
-    while (tabIdx < tabRanges.length && tabRanges[tabIdx][1] < mid - 1e-6) tabIdx++;
+    while (tabIdx < tabRanges.length && tabRanges[tabIdx][1] < mid - 1e-6) {
+      workSteps++;
+      tabIdx++;
+    }
     const isTab =
       tabIdx < tabRanges.length &&
       mid >= tabRanges[tabIdx][0] - 1e-6 &&
       mid <= tabRanges[tabIdx][1] + 1e-6;
-    moves.push({ p, isTab });
+    out.push(gcodeSegSubSlice(segs[segIdx], t0, t1, isTab));
   }
-  return moves;
+  lastTabSubdivisionWorkSteps = workSteps;
+  return out;
+}
+
+/**
+ * Remove micro-segments shorter than `minSegOut` (0.01 mm or inch equivalent) while keeping deviation <= `maxDevOut`
+ * (<= 0.0045 mm) and preserving loop closure and holding-tab transitions.
+ */
+function cleanMicroGcodeSegs(
+  input: readonly GcodeSeg[],
+  closed: boolean,
+  minSegOut: number,
+  maxDevOut: number,
+): GcodeSeg[] {
+  const segs = mergeCollinearSegs(input, closed);
+  if (segs.length <= 1) return segs;
+  const out = segs.slice();
+  let changed = true;
+  let guard = 0;
+  while (changed && out.length > 1 && guard < out.length * 4 + 8) {
+    changed = false;
+    guard++;
+    for (let i = 0; i < out.length; i++) {
+      const cur = out[i];
+      const l = gcodeSegLen(cur);
+      if (l >= minSegOut - 1e-9) continue;
+      // Preserve an entire exact-fit tiny circle (all arcs tiny) as-is so zero-length quantization collapses it cleanly
+      const hasPrev = closed || i > 0;
+      const hasNext = closed || i + 1 < out.length;
+      const prevIdx = (i - 1 + out.length) % out.length;
+      const nextIdx = (i + 1) % out.length;
+      const prev = hasPrev ? out[prevIdx] : null;
+      const next = hasNext ? out[nextIdx] : null;
+
+      // Option 1: merge micro-segment into following straight line (keeping start at cur.from)
+      if (next && next.kind === 'line' && cur.isTab === next.isTab) {
+        const dev = cur.kind === 'line'
+          ? distPointToSegment(cur.to, cur.from, next.to)
+          : Math.max(distPointToSegment(cur.to, cur.from, next.to), cur.radius);
+        if (dev <= maxDevOut) {
+          out[nextIdx] = { kind: 'line', from: cur.from, to: next.to, isTab: next.isTab };
+          out.splice(i, 1);
+          changed = true;
+          break;
+        }
+      }
+      // Option 2: merge micro-segment into preceding straight line (keeping end at cur.to)
+      if (prev && prev.kind === 'line' && cur.isTab === prev.isTab) {
+        const dev = cur.kind === 'line'
+          ? distPointToSegment(cur.from, prev.from, cur.to)
+          : Math.max(distPointToSegment(cur.from, prev.from, cur.to), cur.radius);
+        if (dev <= maxDevOut) {
+          out[prevIdx] = { kind: 'line', from: prev.from, to: cur.to, isTab: prev.isTab };
+          out.splice(i, 1);
+          changed = true;
+          break;
+        }
+      }
+      // Option 3: tiny micro-stub across a tab boundary (or between two arcs): collapse if total span <= maxDevOut
+      if (l <= maxDevOut && prev && next) {
+        if (next.kind === 'line') {
+          out[nextIdx] = { kind: 'line', from: cur.from, to: next.to, isTab: next.isTab };
+          out.splice(i, 1);
+          changed = true;
+          break;
+        }
+        if (prev.kind === 'line') {
+          out[prevIdx] = { kind: 'line', from: prev.from, to: cur.to, isTab: prev.isTab };
+          out.splice(i, 1);
+          changed = true;
+          break;
+        }
+        if (cur.kind === 'arc' && cur.radius <= maxDevOut) {
+          const mid = cur.center;
+          out[prevIdx] = { ...prev, to: mid };
+          out[nextIdx] = { ...next, from: mid };
+          out.splice(i, 1);
+          changed = true;
+          break;
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/** Linearize a true arc segment into chords >= minSegOut with sagitta <= maxDevOut (used when arcs=false). */
+function linearizeArcSeg(seg: Extract<GcodeSeg, { kind: 'arc' }>, minSegOut: number, maxDevOut: number): GcodeSeg[] {
+  const arcLen = seg.radius * seg.sweep;
+  if (arcLen < minSegOut) {
+    return [{ kind: 'line', from: seg.from, to: seg.to, isTab: seg.isTab }];
+  }
+  const maxChord = chordForSagitta(seg.radius, maxDevOut);
+  const maxByMinLen = Math.max(1, Math.floor(arcLen / (minSegOut * 1.02)));
+  const needByTol = Math.max(1, Math.ceil(arcLen / maxChord));
+  const steps = Math.min(maxByMinLen, needByTol);
+  const out: GcodeSeg[] = [];
+  let prev = seg.from;
+  for (let s = 1; s <= steps; s++) {
+    const next = s === steps ? seg.to : gcodeSegPointAt(seg, s / steps);
+    out.push({ kind: 'line', from: prev, to: next, isTab: seg.isTab });
+    prev = next;
+  }
+  return out;
 }
 
 export interface GcodeExportResult {
@@ -1907,10 +2505,14 @@ export function exportDocumentToGcode(
   const noPrintLayers = new Set(doc.layers.filter((l) => !l.printable).map((l) => l.name.toUpperCase()));
   noPrintLayers.add('DEFPOINTS');
 
-  const paths: Array<{ id: string; pts: Point2D[]; closed: boolean; area: number; isOuter: boolean; depth: number }> = [];
+  const paths: Array<{ id: string; pts: Point2D[]; segs: GcodeSeg[]; closed: boolean; area: number; isOuter: boolean; depth: number }> = [];
   const chordTol = camChordTol(doc);
+  const outChordTol = chordTol * docToOut;
+  const minSegOut = outUnits === 'in' ? 0.01 / 25.4 : 0.01;
+  const maxDevOut = outUnits === 'in' ? 0.0045 / 25.4 : 0.0045;
   const drillHoles: Point2D[] = [];
   let skippedCount = 0;
+  const leftOutCount = Math.max(0, Math.floor(options.leftOut?.count ?? 0));
 
   const postProcessor: CamPostProcessor = options.postProcessor ?? 'grbl';
   const postCaps: Record<
@@ -1945,6 +2547,8 @@ export function exportDocumentToGcode(
     if (idSet && !idSet.has(e.id)) continue;
     if (!isEntityVisible(e, doc)) continue;
     if (!options.includeNonPrintableLayers && noPrintLayers.has(e.layer.toUpperCase())) continue;
+    // Marking packed by 2D Nesting is never a toolpath, also when the whole drawing is exported.
+    if (e.nestCopy?.mark) continue;
 
     if (drillCycle !== 'none' && e.type === 'point') {
       drillHoles.push(scalePt(e.position));
@@ -1965,20 +2569,90 @@ export function exportDocumentToGcode(
     }
 
     const closedPts = camClosedRing(e, doc);
-    const open = (pts: Point2D[]) => ({ id: e.id, pts, closed: false, area: 0, isOuter: false, depth: Number.POSITIVE_INFINITY });
+    const ptsToLineSegs = (pts: readonly Point2D[], closed: boolean): GcodeSeg[] => {
+      const segs: GcodeSeg[] = [];
+      const count = closed ? pts.length : pts.length - 1;
+      for (let i = 0; i < count; i++) {
+        const a = pts[i];
+        const b = pts[(i + 1) % pts.length];
+        if (dist(a, b) > 1e-12) segs.push({ kind: 'line', from: a, to: b, isTab: false });
+      }
+      return segs;
+    };
+    const buildEntitySegs = (ent: CadEntity, closed: boolean, fallbackPts: readonly Point2D[]): GcodeSeg[] => {
+      if (ent.type === 'circle') {
+        const c = scalePt(ent.center);
+        const r = ent.radius * docToOut;
+        const p0 = pt(c.x + r, c.y);
+        const p1 = pt(c.x - r, c.y);
+        return [
+          { kind: 'arc', from: p0, to: p1, center: c, radius: r, cw: false, sweep: Math.PI, isTab: false },
+          { kind: 'arc', from: p1, to: p0, center: c, radius: r, cw: false, sweep: Math.PI, isTab: false },
+        ];
+      }
+      if (ent.type === 'arc') {
+        const c = scalePt(ent.center);
+        const r = ent.radius * docToOut;
+        const cw = !!ent.clockwise;
+        const sweep = cw ? arcSweepCCW(ent.endAngle, ent.startAngle) : arcSweepCCW(ent.startAngle, ent.endAngle);
+        const p0 = pt(c.x + r * Math.cos(ent.startAngle), c.y + r * Math.sin(ent.startAngle));
+        const p1 = pt(c.x + r * Math.cos(ent.endAngle), c.y + r * Math.sin(ent.endAngle));
+        const out: GcodeSeg[] = [];
+        pushSplitArcSeg(out, c, r, ent.startAngle, sweep, cw, p0, p1);
+        return out;
+      }
+      if (ent.type === 'polyline' && ent.vertices.length >= 2) {
+        const pieces = decomposePolyline(ent.vertices, closed);
+        const out: GcodeSeg[] = [];
+        for (const pc of pieces) {
+          if (pc.kind === 'line') {
+            const p1 = scalePt(pc.p1);
+            const p2 = scalePt(pc.p2);
+            if (dist(p1, p2) > 1e-12) out.push({ kind: 'line', from: p1, to: p2, isTab: false });
+          } else {
+            const c = scalePt(pc.arc.center);
+            const r = pc.arc.radius * docToOut;
+            const cw = !!pc.arc.clockwise;
+            const sweep = cw
+              ? arcSweepCCW(pc.arc.endAngle, pc.arc.startAngle)
+              : arcSweepCCW(pc.arc.startAngle, pc.arc.endAngle);
+            pushSplitArcSeg(out, c, r, pc.arc.startAngle, sweep, cw, scalePt(pc.p1), scalePt(pc.p2));
+          }
+        }
+        return out.length > 0 ? out : ptsToLineSegs(fallbackPts, closed);
+      }
+      return ptsToLineSegs(fallbackPts, closed);
+    };
+    const open = (pts: Point2D[], segs: GcodeSeg[]) => ({
+      id: e.id,
+      pts,
+      segs,
+      closed: false,
+      area: 0,
+      isOuter: false,
+      depth: Number.POSITIVE_INFINITY,
+    });
     if (closedPts) {
       const sp = closedPts.map(scalePt);
-      paths.push({ id: e.id, pts: sp, closed: true, area: Math.abs(polygonArea(sp)), isOuter: true, depth: 0 });
+      const segs = buildEntitySegs(e, true, sp);
+      if (segs.length > 0) {
+        paths.push({ id: e.id, pts: sp, segs, closed: true, area: Math.abs(polygonArea(sp)), isOuter: true, depth: 0 });
+      }
     } else if (e.type === 'line') {
-      paths.push(open([scalePt(e.p1), scalePt(e.p2)]));
+      const sp = [scalePt(e.p1), scalePt(e.p2)];
+      paths.push(open(sp, ptsToLineSegs(sp, false)));
     } else if (e.type === 'arc') {
-      paths.push(open(sampleArc(e, chordForSagitta(e.radius, chordTol), 8).map(scalePt)));
+      const sp = sampleArc(e, chordForSagitta(e.radius, chordTol), 8).map(scalePt);
+      paths.push(open(sp, buildEntitySegs(e, false, sp)));
     } else if (e.type === 'ellipse') {
-      paths.push(open(sampleCamEllipse(e, chordTol).map(scalePt)));
+      const sp = sampleCamEllipse(e, chordTol).map(scalePt);
+      paths.push(open(sp, ptsToLineSegs(sp, false)));
     } else if (e.type === 'spline' && e.points.length >= 2) {
-      paths.push(open(sampleCamSpline(e, chordTol).map(scalePt)));
+      const sp = sampleCamSpline(e, chordTol).map(scalePt);
+      paths.push(open(sp, ptsToLineSegs(sp, false)));
     } else if (e.type === 'polyline' && e.vertices.length >= 2) {
-      paths.push(open(samplePolylineFine(e.vertices, false, chordTol).map(scalePt)));
+      const sp = samplePolylineFine(e.vertices, false, chordTol).map(scalePt);
+      paths.push(open(sp, buildEntitySegs(e, false, sp)));
     } else {
       skippedCount++;
     }
@@ -2018,35 +2692,55 @@ export function exportDocumentToGcode(
   // Cut open scribe/engraving paths & deepest nested contours FIRST, working outward to outer profiles LAST
   paths.sort((a, b) => b.depth - a.depth || a.area - b.area);
 
-  // Normalize closed loop winding when cutter radius compensation (G41/G42) is active so the
-  // compensated tool center ALWAYS offsets onto the waste side (never gouging the part!):
-  // - G41 (tool LEFT of motion): Outer profile -> CW (waste on left/outside), Inner cutout -> CCW (waste on left/inside)
-  // - G42 (tool RIGHT of motion): Outer profile -> CCW (waste on right/outside), Inner cutout -> CW (waste on right/inside)
-  if (effectiveCutterComp !== 'none') {
-    for (const p of paths) {
-      if (!p.closed || p.pts.length < 3) continue;
-      const isCCW = signedPolygonArea(p.pts) >= 0;
-      const wantCCW = effectiveCutterComp === 'G41' ? !p.isOuter : p.isOuter;
-      if (isCCW !== wantCCW) {
-        p.pts = [p.pts[0], ...p.pts.slice(1).reverse()];
+  // Normalize closed loop winding so identical contours ALWAYS cut in one fixed direction regardless of how they were drawn:
+  // - Climb milling (default when cutterComp is 'none', and required for G41 — tool LEFT of motion, M3 CW spindle):
+  //   Outer profile -> CW (material on right, waste on left/outside), Inner cutout -> CCW (material on right, waste on left/inside)
+  // - Conventional milling (required for G42 — tool RIGHT of motion):
+  //   Outer profile -> CCW (waste on right/outside), Inner cutout -> CW (waste on right/inside)
+  for (const p of paths) {
+    if (!p.closed || p.pts.length < 3) continue;
+    p.segs = mergeCollinearSegs(p.segs, true);
+    const isCCW = signedPolygonArea(p.pts) >= 0;
+    const wantCCW = effectiveCutterComp === 'G42' ? p.isOuter : !p.isOuter;
+    if (isCCW !== wantCCW) {
+      p.pts = [p.pts[0], ...p.pts.slice(1).reverse()];
+      p.segs = reverseGcodeSegs(p.segs);
+    }
+    if (effectiveCutterComp === 'none') {
+      // Keep `pts` aligned with `segs[0].from` so lead-in and closure start at the exact same vertex
+      if (p.segs.length > 0 && dist(p.pts[0], p.segs[0].from) > 1e-6) {
+        p.pts = sampleGcodeSegsPoints(p.segs, true, outChordTol);
       }
-      // Start in the middle of the longest edge: a straight (180°) waste side there, so the perpendicular comp
-      // lead-in never lies along a neighbouring edge (rectangular holes) and the G41 entry / G40 exit never cut
-      // into the corner next to the start (a vertex start would gouge an inside corner).
-      let best = -1;
-      let bestLen = 0;
-      for (let k = 0; k < p.pts.length; k++) {
-        const l = dist(p.pts[k], p.pts[(k + 1) % p.pts.length]);
+      continue;
+    }
+    // Start in the middle of the longest straight edge (or longest segment if all curved): a straight (180°) waste
+    // side there, so the perpendicular comp lead-in never lies along a neighbouring edge (rectangular holes) and the
+    // G41 entry / G40 exit never cut into the corner next to the start (a vertex start would gouge an inside corner).
+    let best = -1;
+    let bestLen = 0;
+    for (let k = 0; k < p.segs.length; k++) {
+      if (p.segs[k].kind !== 'line') continue;
+      const l = gcodeSegLen(p.segs[k]);
+      if (l > bestLen) {
+        bestLen = l;
+        best = k;
+      }
+    }
+    if (best < 0) {
+      for (let k = 0; k < p.segs.length; k++) {
+        const l = gcodeSegLen(p.segs[k]);
         if (l > bestLen) {
           bestLen = l;
           best = k;
         }
       }
-      if (best >= 0 && bestLen > 1e-6) {
-        const a = p.pts[best], b = p.pts[(best + 1) % p.pts.length];
-        const mid = pt((a.x + b.x) / 2, (a.y + b.y) / 2);
-        p.pts = [mid, ...p.pts.slice(best + 1), ...p.pts.slice(0, best + 1)];
-      }
+    }
+    if (best >= 0 && bestLen > 1e-6) {
+      const seg = p.segs[best];
+      const firstHalf = gcodeSegSubSlice(seg, 0, 0.5, seg.isTab);
+      const secondHalf = gcodeSegSubSlice(seg, 0.5, 1, seg.isTab);
+      p.segs = [secondHalf, ...p.segs.slice(best + 1), ...p.segs.slice(0, best), firstHalf];
+      p.pts = sampleGcodeSegsPoints(p.segs, true, outChordTol);
     }
   }
 
@@ -2125,14 +2819,21 @@ export function exportDocumentToGcode(
     };
   }
 
+  const xyDec = outUnits === 'in' ? 4 : 3;
+  const ijDec = outUnits === 'in' ? 5 : 4;
   const fmt = (n: number) => {
     const s = Number(n.toFixed(3)).toString();
     if (caps.requireDecimal && !s.includes('.')) return `${s}.`;
     return s;
   };
-  const qPt = (p: Point2D): Point2D => pt(Number(p.x.toFixed(3)), Number(p.y.toFixed(3)));
-  const fmt4 = (n: number) => {
-    const s = Number(n.toFixed(4)).toString();
+  const fmtXY = (n: number) => {
+    const s = Number(n.toFixed(xyDec)).toString();
+    if (caps.requireDecimal && !s.includes('.')) return `${s}.`;
+    return s;
+  };
+  const qPt = (p: Point2D): Point2D => pt(Number(p.x.toFixed(xyDec)), Number(p.y.toFixed(xyDec)));
+  const fmtIJ = (n: number) => {
+    const s = Number(n.toFixed(ijDec)).toString();
     if (caps.requireDecimal && !s.includes('.')) return `${s}.`;
     return s;
   };
@@ -2149,9 +2850,31 @@ export function exportDocumentToGcode(
   }
   lines.push(
     comment(
-      `Desk2D 2D CAM G-Code [${postProcessor.toUpperCase()}] (${paths.length} paths, ${drillHoles.length} drill(s), ${passes.length} pass(es), skipped=${skippedCount})`,
+      `Desk2D 2D CAM G-Code [${postProcessor.toUpperCase()}] (${paths.length} paths, ${drillHoles.length} drill(s), ${passes.length} pass(es), skipped=${skippedCount + leftOutCount})`,
     ),
   );
+  const sanitizeHeaderText = (txt: string): string =>
+    txt
+      .replace(/"/g, 'in')
+      .replace(/[();%]/g, '')
+      .replace(/[^\x20-\x7E]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const fmtHeaderNum = (n: number): string => String(Number(n.toFixed(outUnits === 'in' ? 4 : 3)));
+  const cleanToolName = options.toolName ? sanitizeHeaderText(options.toolName) : '';
+  const toolLabel = cleanToolName ? `T${toolNumber} ${cleanToolName}` : `T${toolNumber}`;
+  const diaLabel = toolDia !== undefined ? `${fmtHeaderNum(toolDia)} ${outUnits}` : 'not specified';
+  lines.push(
+    comment(
+      `Tool: ${toolLabel}, diameter ${diaLabel}, depth ${fmtHeaderNum(cutDepth)} ${outUnits}, passes ${passes.length}, units ${outUnits}`,
+    ),
+  );
+  lines.push(
+    comment('Z0: top surface of material, Z+ above material, Z- cuts down into material'),
+  );
+  if (leftOutCount > 0) {
+    lines.push(comment(`NOT CUT: ${leftOutCount} outline(s) narrower than the tool were left out (${options.leftOut!.sizes}); cut them in a separate file with a narrower tool`));
+  }
   if (requestedCutterComp !== 'none' && !caps.supportsCutterComp) {
     lines.push(
       comment(`WARNING: ${postProcessor.toUpperCase()} does not support ${requestedCutterComp} cutter compensation; omitted for controller safety`),
@@ -2178,6 +2901,29 @@ export function exportDocumentToGcode(
   }
   lines.push(`G0 Z${fmt(safeZ)}`);
   lines.push(`M3 S${Math.round(rpm)}`);
+  const spindleDwellSec =
+    options.spindleDwellSec !== undefined
+      ? Math.max(0, options.spindleDwellSec)
+      : 3;
+  if (rpm > 0 && spindleDwellSec > 0) {
+    const secLabel = fmtHeaderNum(spindleDwellSec);
+    // Controller-verified G4 spin-up dwell syntax:
+    // - GRBL v1.1: G4 P<seconds>
+    // - Marlin:    G4 S<seconds> (P is milliseconds in Marlin)
+    // - LinuxCNC:  G4 P<seconds>
+    // - Mach3/4:   G4 P<seconds with decimal> (Mach4 requires decimal point for seconds; integer P is ms)
+    // - Fanuc:     G4 P<integer ms> (Fanuc alarms PS0007 on decimal point in P; avoids X word ambiguity)
+    if (postProcessor === 'marlin') {
+      lines.push(withComment(`G4 S${secLabel}`, `Spindle spin-up dwell ${secLabel} s`));
+    } else if (postProcessor === 'mach3') {
+      const machSec = Number.isInteger(spindleDwellSec) ? `${spindleDwellSec}.0` : secLabel;
+      lines.push(withComment(`G4 P${machSec}`, `Spindle spin-up dwell ${secLabel} s`));
+    } else if (postProcessor === 'fanuc') {
+      lines.push(withComment(`G4 P${Math.max(1, Math.round(spindleDwellSec * 1000))}`, `Spindle spin-up dwell ${secLabel} s`));
+    } else {
+      lines.push(withComment(`G4 P${secLabel}`, `Spindle spin-up dwell ${secLabel} s`));
+    }
+  }
   if (options.coolant) lines.push('M8');
 
   const planned: Array<{
@@ -2186,20 +2932,30 @@ export function exportDocumentToGcode(
     startPt: Point2D;
     leadPt: Point2D;
     hasLeadMove: boolean;
-    moves: Array<{ p: Point2D; isTab: boolean }>;
+    segs: GcodeSeg[];
   }> = [];
 
   for (let pIdx = 0; pIdx < paths.length; pIdx++) {
     const path = paths[pIdx];
-    const startPt = path.pts[0];
+    const startPt = path.segs.length > 0 ? path.segs[0].from : path.pts[0];
     const qStart = qPt(startPt);
     const qSelf = qAllPaths.find((q) => q.ref === path)?.pts ?? path.pts.map(qPt);
-    // Waste-side perpendicular lead-in verified at BOTH exact and 3-decimal output precision against ALL contours in the job!
+    // Waste-side perpendicular lead-in verified at BOTH exact and quantized output precision against ALL contours in the job!
     let leadPt = startPt;
     let hasLeadMove = false;
     const pathLeadIn = path.closed ? effectiveLeadIn : leadIn;
     if (pathLeadIn > 0 && path.pts.length >= 2) {
-      const segDir = sub(path.pts[1], startPt);
+      let segDir: Point2D;
+      if (path.segs.length > 0 && path.segs[0].kind === 'arc') {
+        const s0 = path.segs[0];
+        const a0 = Math.atan2(s0.from.y - s0.center.y, s0.from.x - s0.center.x);
+        const dir = s0.cw ? -1 : 1;
+        segDir = pt(-dir * Math.sin(a0), dir * Math.cos(a0));
+      } else if (path.segs.length > 0) {
+        segDir = sub(path.segs[0].to, path.segs[0].from);
+      } else {
+        segDir = sub(path.pts[1], startPt);
+      }
       const sl = len(segDir);
       if (sl > 1e-6) {
         const leftN = scale(perp(segDir), 1 / sl);
@@ -2304,14 +3060,12 @@ export function exportDocumentToGcode(
       }
     }
 
-    const buildRoundedSafeTabMoves = (): { moves: Array<{ p: Point2D; isTab: boolean }>; ok: boolean; error?: string } => {
+    const buildRoundedSafeTabSegs = (): { segs: GcodeSeg[]; ok: boolean; error?: string } => {
       let perim = 0;
-      for (let i = 0; i < path.pts.length; i++) {
-        perim += dist(path.pts[i], path.pts[(i + 1) % path.pts.length]);
-      }
+      for (const s of path.segs) perim += gcodeSegLen(s);
       if (perim < 1e-3) {
         return {
-          moves: [],
+          segs: [],
           ok: false,
           error: `Cannot place ${tabCount} holding tab(s) on outer profile #${pIdx + 1}: perimeter (${fmt(perim)} ${outUnits}) is too small at 0.001 ${outUnits} precision. Set Holding Tabs to 0 or enlarge geometry.`,
         };
@@ -2321,20 +3075,21 @@ export function exportDocumentToGcode(
       const bitDia = toolDia ?? 0;
       // (with an unknown bit the old span-only rule applies)
       const minBridge = bitDia > 0 ? (outUnits === 'in' ? 0.04 : 1) : 0;
+      const minTabSpan = outUnits === 'in' ? 0.003 : 0.05;
       let effW = Math.min(tabWidth + bitDia, (perim / tabCount) * 0.5);
       if (bitDia > 0 && effW - bitDia < minBridge) {
         return {
-          moves: [],
+          segs: [],
           ok: false,
           error: `Outer profile #${pIdx + 1} is too small for ${tabCount} holding tab(s) with a Ø${fmt(bitDia)} ${outUnits} bit (each tab needs the bit diameter + at least ${minBridge} ${outUnits} of bridge). Reduce Holding Tabs or set Holding Tabs to 0.`,
         };
       }
       for (let attempt = 0; attempt < 8; attempt++) {
-        if (effW < 1e-3) break;
-        const candMoves = subdivideLoopWithTabs(path.pts, tabCount, effW);
-        // Verify ACTUAL emitted 3-decimal quantized XY travel AND count distinct raised tab spans
-        // separated by cumulative non-zero full-depth XY runs (allows sub-0.0005 vertex stubs right after a tab end!).
-        let prevQ = qPt(path.pts[0]);
+        if (effW < minTabSpan) break;
+        const candSegs = subdivideSegsWithTabs(path.segs, tabCount, effW);
+        // Verify ACTUAL emitted quantized XY travel AND count distinct raised tab spans separated by cumulative
+        // non-zero full-depth XY runs.
+        let prevQ = qPt(startPt);
         let qTab = 0;
         let qFull = 0;
         let distinctNonZeroTabs = 0;
@@ -2345,10 +3100,10 @@ export function exportDocumentToGcode(
         let sawFullBeforeFirstTab = false;
         let firstTabStartsAtZero = false;
         let hasZeroLengthFullBetweenTabs = false;
-        for (const mv of candMoves) {
-          const nextQ = qPt(mv.p);
-          const segD = dist(prevQ, nextQ);
-          if (mv.isTab) {
+        for (const sg of candSegs) {
+          const nextQ = qPt(sg.to);
+          const segD = sg.kind === 'arc' && dist(prevQ, nextQ) > 1e-9 ? sg.radius * sg.sweep : dist(prevQ, nextQ);
+          if (sg.isTab) {
             qTab += segD;
             if (inFullAfterTab) {
               if (curFullGapLen <= 1e-6) hasZeroLengthFullBetweenTabs = true;
@@ -2393,25 +3148,25 @@ export function exportDocumentToGcode(
           distinctNonZeroTabs >= tabCount &&
           qTab <= qFull + 1e-9
         ) {
-          return { moves: candMoves, ok: true };
+          return { segs: candSegs, ok: true };
         }
         if (qTab > qFull + 1e-9) {
           const excess = qTab - qFull;
-          effW = Math.min(effW * 0.85, effW - excess / Math.max(1, tabCount) - 0.002);
+          effW = Math.min(effW * 0.85, effW - excess / Math.max(1, tabCount) - (outUnits === 'in' ? 0.0002 : 0.002));
         } else {
           break;
         }
       }
       return {
-        moves: [],
+        segs: [],
         ok: false,
         error: `Cannot place ${tabCount} holding tab(s) on outer profile #${pIdx + 1} (perimeter ${fmt(perim)} ${outUnits} cannot hold ${tabCount} distinct tabs separated by full-depth cuts at 0.001 ${outUnits} precision without exceeding 50% tab coverage). Reduce Holding Tabs or set Holding Tabs to 0.`,
       };
     };
 
-    let moves: Array<{ p: Point2D; isTab: boolean }>;
+    let segs: GcodeSeg[];
     if (path.closed && path.isOuter && tabCount > 0) {
-      const tabRes = buildRoundedSafeTabMoves();
+      const tabRes = buildRoundedSafeTabSegs();
       if (!tabRes.ok) {
         return {
           gcode: '',
@@ -2421,12 +3176,12 @@ export function exportDocumentToGcode(
           error: tabRes.error,
         };
       }
-      moves = tabRes.moves;
+      segs = tabRes.segs;
     } else {
-      moves = (path.closed ? [...path.pts.slice(1), path.pts[0]] : path.pts.slice(1)).map((p) => ({ p, isTab: false }));
+      segs = path.segs.map((s) => ({ ...s, isTab: false }));
     }
 
-    planned.push({ pIdx, path, startPt, leadPt, hasLeadMove, moves });
+    planned.push({ pIdx, path, startPt, leadPt, hasLeadMove, segs });
   }
 
   // Requested radius compensation that cannot be applied to a closed profile would cut it ON the line (wrong size):
@@ -2500,21 +3255,31 @@ export function exportDocumentToGcode(
       const fullSegs: Array<[Point2D, Point2D]> = [];
       let prev = qPt(pl.startPt);
       let run: Point2D[] | null = null;
-      for (const mv of pl.moves) {
-        const next = qPt(mv.p);
-        if (dist(prev, next) > 1e-6) {
-          if (mv.isTab) {
-            if (!run) {
-              run = [prev];
-              tabRuns.push(run);
-            }
-            run.push(next);
-          } else {
-            run = null;
-            fullSegs.push([prev, next]);
-          }
+      for (const sg of pl.segs) {
+        let subPts: Point2D[];
+        if (sg.kind === 'line') {
+          subPts = [qPt(sg.to)];
+        } else {
+          const arcSteps = Math.max(2, Math.ceil(sg.sweep / (Math.PI / 18)));
+          subPts = Array.from({ length: arcSteps }, (_, k) =>
+            qPt(k + 1 === arcSteps ? sg.to : gcodeSegPointAt(sg, (k + 1) / arcSteps)),
+          );
         }
-        prev = next;
+        for (const next of subPts) {
+          if (dist(prev, next) > 1e-6) {
+            if (sg.isTab) {
+              if (!run) {
+                run = [prev];
+                tabRuns.push(run);
+              }
+              run.push(next);
+            } else {
+              run = null;
+              fullSegs.push([prev, next]);
+            }
+          }
+          prev = next;
+        }
       }
       // The bridge: each raised run without the first / last half bit
       const tabSegs: Array<[Point2D, Point2D]> = [];
@@ -2609,12 +3374,12 @@ export function exportDocumentToGcode(
     if (caps.supportsCannedDrill) {
       const first = drillHoles[0];
       if (drillCycle === 'G83') {
-        lines.push(`G98 G83 X${fmt(first.x)} Y${fmt(first.y)} Z${fmt(drillZ)} R${fmt(retractZ)} Q${fmt(peckQ)} F${fmt(plunge)}`);
+        lines.push(`G98 G83 X${fmtXY(first.x)} Y${fmtXY(first.y)} Z${fmt(drillZ)} R${fmt(retractZ)} Q${fmt(peckQ)} F${fmt(plunge)}`);
       } else {
-        lines.push(`G98 G81 X${fmt(first.x)} Y${fmt(first.y)} Z${fmt(drillZ)} R${fmt(retractZ)} F${fmt(plunge)}`);
+        lines.push(`G98 G81 X${fmtXY(first.x)} Y${fmtXY(first.y)} Z${fmt(drillZ)} R${fmt(retractZ)} F${fmt(plunge)}`);
       }
       for (let hi = 1; hi < drillHoles.length; hi++) {
-        lines.push(`X${fmt(drillHoles[hi].x)} Y${fmt(drillHoles[hi].y)}`);
+        lines.push(`X${fmtXY(drillHoles[hi].x)} Y${fmtXY(drillHoles[hi].y)}`);
       }
       lines.push('G80');
       lines.push(`G0 Z${fmt(safeZ)}`);
@@ -2622,7 +3387,7 @@ export function exportDocumentToGcode(
       // Mark the first plunge in each expanded cycle so the simulator can count a hole once, even with multiple pecks.
       const drillMarker = comment('Desk2D drill');
       for (const hole of drillHoles) {
-        lines.push(`G0 X${fmt(hole.x)} Y${fmt(hole.y)}`);
+        lines.push(`G0 X${fmtXY(hole.x)} Y${fmtXY(hole.y)}`);
         lines.push(`G0 Z${fmt(retractZ)}`);
         if (drillCycle === 'G83') {
           let curDepth = 0;
@@ -2642,39 +3407,111 @@ export function exportDocumentToGcode(
   }
 
   const arcTol = outUnits === 'in' ? 0.0004 : 0.01;
+  const minArcChord = outUnits === 'in' ? 0.0002 : 0.005;
+  const minArcRadius = outUnits === 'in' ? 0.0001 : 0.0025;
+  const maxArcRadiusDiff = outUnits === 'in' ? 0.00005 : 0.001;
   /**
    * G2/G3 with I/J measured from the ROUNDED start and the centre moved onto the bisector of the rounded end points,
    * so start and end radius are identical for the controller (GRBL error 33 safe). Returns null — caller writes G1 —
    * when rounding collapses the move, the radius vanishes, or the rounded arc would sweep the other way.
    */
-  const formatArcMove = (from: Point2D, to: Point2D, arc: { center: Point2D; cw: boolean }): string | null => {
+  const formatArcMove = (
+    from: Point2D,
+    to: Point2D,
+    arc: { center: Point2D; cw: boolean; sweep?: number },
+  ): string | null => {
     const qa = qPt(from);
     const qb = qPt(to);
     const chord = sub(qb, qa);
     const cl = len(chord);
-    if (cl <= 2e-3) return null;
+    if (cl < minArcChord) return null;
     const mid = pt((qa.x + qb.x) / 2, (qa.y + qb.y) / 2);
     const nrm = scale(perp(chord), 1 / cl);
     const toC = sub(arc.center, mid);
     const c = add(mid, scale(nrm, toC.x * nrm.x + toC.y * nrm.y));
-    const i = Number((c.x - qa.x).toFixed(4));
-    const j = Number((c.y - qa.y).toFixed(4));
-    const r = Math.hypot(i, j);
-    if (!(r > 1e-3) || r < cl / 2 - 1e-4) return null;
-    // Directed sweep of the rounded arc must match the fitted one (same side of the chord)
+    const i = Number((c.x - qa.x).toFixed(ijDec));
+    const j = Number((c.y - qa.y).toFixed(ijDec));
+    const rStart = Math.hypot(i, j);
+    const rEnd = Math.hypot(qb.x - (qa.x + i), qb.y - (qa.y + j));
+    if (!(rStart >= minArcRadius) || rStart < cl / 2 - maxArcRadiusDiff || Math.abs(rStart - rEnd) > maxArcRadiusDiff) {
+      return null;
+    }
     const sweepOf = (center: Point2D, a: Point2D, b: Point2D, cw: boolean) => {
       let d = Math.atan2(b.y - center.y, b.x - center.x) - Math.atan2(a.y - center.y, a.x - center.x);
       if (cw) d = -d;
       while (d <= 0) d += 2 * Math.PI;
       return d;
     };
-    const want = sweepOf(arc.center, from, to, arc.cw);
+    const want = arc.sweep ?? sweepOf(arc.center, from, to, arc.cw);
     const got = sweepOf(pt(qa.x + i, qa.y + j), qa, qb, arc.cw);
-    if (Math.abs(want - got) > 0.05) return null;
-    return `${arc.cw ? 'G2' : 'G3'} X${fmt(qb.x)} Y${fmt(qb.y)} I${fmt4(i)} J${fmt4(j)} F${fmt(feed)}`;
+    // Reject sweep flips (e.g. minor arc flipping to ~2π) while allowing sub-micron quantization on tiny arcs (R=0.0075 mm)
+    if (Math.abs(want - got) > 0.35 || (Math.abs(want - got) > 0.05 && rStart * Math.abs(want - got) > maxDevOut)) {
+      return null;
+    }
+    return `${arc.cw ? 'G2' : 'G3'} X${fmtXY(qb.x)} Y${fmtXY(qb.y)} I${fmtIJ(i)} J${fmtIJ(j)} F${fmt(feed)}`;
   };
-  for (const { pIdx, path, startPt, leadPt, hasLeadMove, moves } of planned) {
-    const emitMoves: EmitMove[] = options.arcs === false ? moves : fitArcMoves(startPt, moves, arcTol);
+  for (const { pIdx, path, startPt, leadPt, hasLeadMove, segs } of planned) {
+    // Prepare emission segments:
+    // - Native arc segments stay true G2/G3 arcs (when arcs !== false), or linearize cleanly with chords >= minSegOut.
+    // - Straight runs (e.g. ellipses, splines, faceted polylines) still run through fitArcMoves when arcs !== false.
+    // - Micro-segments (< 0.01 mm / inch equivalent) are cleaned within <= 0.0045 mm before emission.
+    const preparedSegs: GcodeSeg[] = [];
+    if (options.arcs === false) {
+      for (const sg of segs) {
+        if (sg.kind === 'arc') {
+          preparedSegs.push(...linearizeArcSeg(sg, minSegOut, maxDevOut));
+        } else {
+          preparedSegs.push(sg);
+        }
+      }
+    } else {
+      let i = 0;
+      while (i < segs.length) {
+        if (segs[i].kind === 'arc') {
+          preparedSegs.push(segs[i]);
+          i++;
+          continue;
+        }
+        const runStart = segs[i].from;
+        const runMoves: ToolMove[] = [];
+        const runSegs: GcodeSeg[] = [];
+        while (i < segs.length && segs[i].kind === 'line') {
+          runSegs.push(segs[i]);
+          runMoves.push({ p: segs[i].to, isTab: segs[i].isTab });
+          i++;
+        }
+        if (runMoves.length >= 4) {
+          const fitted = fitArcMoves(runStart, runMoves, arcTol);
+          let cur = runStart;
+          for (const fm of fitted) {
+            if (fm.arc) {
+              const r = dist(cur, fm.arc.center);
+              let sw = Math.atan2(fm.p.y - fm.arc.center.y, fm.p.x - fm.arc.center.x) - Math.atan2(cur.y - fm.arc.center.y, cur.x - fm.arc.center.x);
+              if (fm.arc.cw) sw = -sw;
+              while (sw <= 0) sw += 2 * Math.PI;
+              preparedSegs.push({
+                kind: 'arc',
+                from: cur,
+                to: fm.p,
+                center: fm.arc.center,
+                radius: r,
+                cw: fm.arc.cw,
+                sweep: sw,
+                isTab: fm.isTab,
+              });
+            } else {
+              preparedSegs.push({ kind: 'line', from: cur, to: fm.p, isTab: fm.isTab });
+            }
+            cur = fm.p;
+          }
+        } else {
+          preparedSegs.push(...runSegs);
+        }
+      }
+    }
+    const emitSegs = cleanMicroGcodeSegs(preparedSegs, path.closed, minSegOut, maxDevOut);
+    const emitStart = emitSegs.length > 0 ? emitSegs[0].from : startPt;
+
     lines.push(comment(`Path ${pIdx + 1} (${path.closed ? (path.isOuter ? 'Outer Profile' : 'Inner Cutout') : 'Open'})`));
     const canApplyComp = effectiveCutterComp !== 'none' && path.closed && hasLeadMove && Boolean(toolDia && toolDia > 0);
     if (effectiveCutterComp !== 'none' && !canApplyComp) {
@@ -2688,20 +3525,21 @@ export function exportDocumentToGcode(
     for (let passIdx = 0; passIdx < passes.length; passIdx++) {
       const zMils = -Math.round(passes[passIdx] * 1000);
       const z = zMils / 1000;
+      const effLeadPt = hasLeadMove ? leadPt : emitStart;
       lines.push(`G0 Z${fmt(safeZ)}`);
-      lines.push(`G0 X${fmt(leadPt.x)} Y${fmt(leadPt.y)}`);
+      lines.push(`G0 X${fmtXY(effLeadPt.x)} Y${fmtXY(effLeadPt.y)}`);
       lines.push(`G1 Z${fmt(z)} F${fmt(plunge)}`);
       if (canApplyComp) {
-        lines.push(`${effectiveCutterComp} D${toolNumber} G1 X${fmt(startPt.x)} Y${fmt(startPt.y)} F${fmt(feed)}`);
+        lines.push(`${effectiveCutterComp} D${toolNumber} G1 X${fmtXY(emitStart.x)} Y${fmtXY(emitStart.y)} F${fmt(feed)}`);
       } else if (hasLeadMove) {
-        lines.push(`G1 X${fmt(startPt.x)} Y${fmt(startPt.y)} F${fmt(feed)}`);
+        lines.push(`G1 X${fmtXY(emitStart.x)} Y${fmtXY(emitStart.y)} F${fmt(feed)}`);
       }
 
       let curMils = zMils;
-      let prevXY = startPt;
-      for (const mv of emitMoves) {
+      let curQ = qPt(emitStart);
+      for (const sg of emitSegs) {
         // Lift to tabZ on EVERY pass that cuts deeper than the tab top, and step down in <= maxStepMils increments when exiting tabs!
-        const targetMils = mv.isTab && zMils < tabZMils ? tabZMils : zMils;
+        const targetMils = sg.isTab && zMils < tabZMils ? tabZMils : zMils;
         if (targetMils !== curMils) {
           if (targetMils < curMils && curMils - targetMils > maxStepMils) {
             let stepMils = curMils;
@@ -2711,24 +3549,33 @@ export function exportDocumentToGcode(
             }
           }
           const zMove = `G1 Z${fmt(targetMils / 1000)} F${fmt(plunge)}`;
-          lines.push(mv.isTab ? withComment(zMove, 'Holding tab') : zMove);
+          lines.push(sg.isTab ? withComment(zMove, 'Holding tab') : zMove);
           curMils = targetMils;
         }
-        const arcLine = mv.arc ? formatArcMove(prevXY, mv.p, mv.arc) : null;
-        if (arcLine) {
-          lines.push(arcLine);
-        } else if (mv.arc) {
-          // Not safely expressible as G2/G3 after rounding: cut the original points instead
-          for (const v of mv.arc.via) lines.push(`G1 X${fmt(v.x)} Y${fmt(v.y)} F${fmt(feed)}`);
-          lines.push(`G1 X${fmt(mv.p.x)} Y${fmt(mv.p.y)} F${fmt(feed)}`);
-        } else if (fmt(mv.p.x) !== fmt(prevXY.x) || fmt(mv.p.y) !== fmt(prevXY.y)) {
+        const nextQ = qPt(sg.to);
+        if (sg.kind === 'arc') {
+          const arcLine = formatArcMove(curQ, sg.to, { center: sg.center, cw: sg.cw, sweep: sg.sweep });
+          if (arcLine) {
+            lines.push(arcLine);
+            curQ = nextQ;
+          } else if (nextQ.x !== curQ.x || nextQ.y !== curQ.y) {
+            // Not safely expressible as G2/G3 after rounding: linearize cleanly with chords >= minSegOut (never micro-points)
+            for (const ch of linearizeArcSeg(sg, minSegOut, maxDevOut)) {
+              const chQ = qPt(ch.to);
+              if (chQ.x !== curQ.x || chQ.y !== curQ.y) {
+                lines.push(`G1 X${fmtXY(chQ.x)} Y${fmtXY(chQ.y)} F${fmt(feed)}`);
+                curQ = chQ;
+              }
+            }
+          }
+        } else if (nextQ.x !== curQ.x || nextQ.y !== curQ.y) {
           // (a zero-length move after rounding, e.g. around an exact-fit hole path, is never written)
-          lines.push(`G1 X${fmt(mv.p.x)} Y${fmt(mv.p.y)} F${fmt(feed)}`);
+          lines.push(`G1 X${fmtXY(nextQ.x)} Y${fmtXY(nextQ.y)} F${fmt(feed)}`);
+          curQ = nextQ;
         }
-        prevXY = mv.p;
       }
       if (canApplyComp) {
-        lines.push(`G40 G1 X${fmt(leadPt.x)} Y${fmt(leadPt.y)} F${fmt(feed)}`);
+        lines.push(`G40 G1 X${fmtXY(effLeadPt.x)} Y${fmtXY(effLeadPt.y)} F${fmt(feed)}`);
       }
     }
     lines.push(`G0 Z${fmt(safeZ)}`);
@@ -2749,7 +3596,7 @@ export function exportDocumentToGcode(
     gcode: lines.join('\n') + '\n',
     pathCount: paths.length + drillHoles.length,
     passCount: passes.length,
-    skippedCount,
+    skippedCount: skippedCount + leftOutCount,
   };
 }
 

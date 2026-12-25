@@ -1,4 +1,4 @@
-import { trFmt, trUi, UI_TRANSLATIONS, type AppLanguage } from './i18n';
+import { trFmt, trUi, hasUiKey, type AppLanguage } from './i18n';
 import { fill, NUM, type Template } from './runnerResultText';
 import { UNAVAILABLE_TEXT } from './commandWords';
 
@@ -96,6 +96,11 @@ const TEMPLATES: readonly Template[] = [
   [re(`${CMD}: Placed (\\d+) point node\\(s\\)\\.`), (m) => one(m[2], '{cmd}: Placed 1 point node.', '{cmd}: Placed {count} point nodes.'), ['cmd', 'count']],
   [re(`${CMD}: Create a Linear or Aligned dimension first\\.`), '{cmd}: Create a Linear or Aligned dimension first.', ['cmd']],
   [re(`${CMD}: (Locked|Unlocked) layer (".*")\\.`, 's'), (m) => `{cmd}: ${m[2]} layer {name}.`, ['cmd', '', 'name']],
+  [re(`${CMD}: Undid last step\\.`), '{cmd}: Undid last step.', ['cmd']],
+  [re(`${CMD}: Nothing to undo in this command\\. Press Esc to exit\\.`), '{cmd}: Nothing to undo in this command. Press Esc to exit.', ['cmd']],
+  [re(`${CMD}: First pick cleared\\.`), '{cmd}: First pick cleared.', ['cmd']],
+  [re(`${CMD}: Base point cleared\\.`), '{cmd}: Base point cleared.', ['cmd']],
+  [re(`${CMD}: Returned to object selection\\.`), '{cmd}: Returned to object selection.', ['cmd']],
   // Other command runner lines.
   [re(`Invalid input (".*") for ${CMD} \\(use ON or OFF\\)\\.`, 's'), 'Invalid input {input} for {cmd} (use ON or OFF).', ['input', 'cmd']],
   [/^Unknown toggle command (".*")\.$/s, 'Unknown toggle command {name}.', ['name']],
@@ -209,7 +214,7 @@ function detailPart(part: string, lang: AppLanguage): string {
     const m = pattern.exec(part);
     if (!m) continue;
     const key = keyOf(m);
-    if (!Object.prototype.hasOwnProperty.call(UI_TRANSLATIONS.en, `opened::${key}`)) return part;
+    if (!hasUiKey(`opened::${key}`, lang)) return part;
     const values: Record<string, string> = {};
     names.forEach((name, i) => { values[name] = m[i + 1]; });
     return trFmt(key, values, lang, 'opened');

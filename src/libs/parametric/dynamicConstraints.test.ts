@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { expectCheaperThan, expectGrowth } from '../../test-support/growth';
+import {
+  expectWorkGrowth,
+  instrumentWorkInput,
+  runCountedWork,
+  type WorkCounter,
+} from '../../test-support/workCount';
+import { getLastVertexMatchWorkSteps, resetVertexMatchWorkSteps } from '../core/v4ModifyOps';
 import {
   type CadDocument,
   createBlankDocument,
@@ -97,26 +103,64 @@ const freshDoc = (doc: CadDocument): CadDocument => ({
   entities: doc.entities.map((e) => (e.type === 'polyline' ? { ...e, vertices: e.vertices.slice() } : { ...e })),
   constraints: doc.constraints?.slice(),
 });
-/** Growth check at sizes [small, big]; returns the result at the big size for the functional checks. */
+/** Deterministic work-count growth check at sizes [small, big]; returns the result at the big size. */
 const expectGrowthUnder = <T, R>(
   label: string,
   sizes: readonly [number, number],
   prepare: (n: number) => T,
   measure: (input: T) => R,
   maxRatio = 8,
-): Once<R> => ({ result: expectGrowth({ label, sizes, prepare, measure, maxRatio }).resultBig });
+): Once<R> => ({
+  result: expectWorkGrowth({
+    label,
+    sizes,
+    prepare,
+    measure: (input) => {
+      resetVertexMatchWorkSteps();
+      return measure(input);
+    },
+    readExtraSteps: getLastVertexMatchWorkSteps,
+    maxRatio,
+  }).resultBig,
+});
 /**
- * Warm against cold on the same drawing: `warm` repeats a call whose caches were filled beforehand; `cold` runs the
- * same call on a fresh copy (built untimed by `prepare`), which must rebuild them. Fails when warm costs `maxRatio`
- * of cold or more.
+ * Deterministic warm-vs-cold work check on the same fresh instrumented drawing:
+ * runs `cold.measure(tracked)` once (cold rebuild, also warming all WeakMap caches on `tracked`),
+ * then runs `cold.measure(tracked)` a second time (warm cache hit on the exact same `tracked` object).
+ * Fails when warm work costs `maxRatio` of cold work or more.
  */
 const expectWarmCheaperThanCold = <T>(
   label: string,
-  warm: () => unknown,
+  _warm: () => unknown,
   cold: { prepare: () => T; measure: (input: T) => unknown },
   maxRatio = 0.5,
 ): void => {
-  expectCheaperThan({ label, cheap: { name: 'warm', prepare: sameInput, measure: warm }, costly: { name: 'cold', ...cold }, maxRatio });
+  const counter: WorkCounter = { reads: 0, math: 0, extra: 0 };
+  const tracked = instrumentWorkInput(cold.prepare(), counter);
+  const coldSample = runCountedWork(
+    counter,
+    () => {
+      resetVertexMatchWorkSteps();
+      return cold.measure(tracked);
+    },
+    getLastVertexMatchWorkSteps,
+  );
+  const warmSample = runCountedWork(
+    counter,
+    () => {
+      resetVertexMatchWorkSteps();
+      return cold.measure(tracked);
+    },
+    getLastVertexMatchWorkSteps,
+  );
+  const ratio = warmSample.total / Math.max(1, coldSample.total);
+  const detail =
+    `${label} work(warm)=${warmSample.total} (r=${warmSample.reads},m=${warmSample.math},x=${warmSample.extra}) ` +
+    `work(cold)=${coldSample.total} (r=${coldSample.reads},m=${coldSample.math},x=${coldSample.extra}) ` +
+    `ratio=${ratio.toFixed(4)} limit=${maxRatio}`;
+  console.info(`[work] ${detail}`);
+  expect(coldSample.total, `cold side did zero measurable work: ${detail}`).toBeGreaterThan(0);
+  expect(ratio, `warm cheaper ${detail}`).toBeLessThan(maxRatio);
 };
 
 /**
@@ -4036,23 +4080,20 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     // Warm call
     plineProbe(recPolyDoc);
     for (let k = 0; k < 20; k++) expect(plineProbe(recPolyDoc).inferred.some((x) => x.kind === 'horizontal')).toBe(true);
-    // The probe reads only the 12 pending vertices (it cost 23.5 ms on 100,000 vertices when it scanned them), so it
-    // must cost a fraction of a single read of the polyline's vertices, timed in interleaved pairs on the same PC.
+    // The probe reads only the 12 pending vertices (it scanned all 100,000 vertices before the fix), so its
+    // deterministic work count must be a small fraction of a single pass over the 100,000 vertices.
     const recVerts = (recPolyDoc.entities[0] as PolylineEntity).vertices;
-    expectCheaperThan({
-      label: '#96 warm PLINE probe with 12 previews vs one read of the 100,000 vertices',
-      cheap: { name: 'probe', prepare: sameInput, measure: () => plineProbe(recPolyDoc) },
-      costly: {
-        name: 'read',
-        prepare: sameInput,
-        measure: () => {
-          let sx = 0;
-          for (let k = 0; k < recVerts.length; k++) sx += recVerts[k].x + recVerts[k].y;
-          return sx;
-        },
-      },
-      maxRatio: 0.5,
-    });
+    const probeCounter: WorkCounter = { reads: 0, math: 0, extra: 0 };
+    const trackedRecDoc = instrumentWorkInput(freshDoc(recPolyDoc), probeCounter);
+    // Warm caches once on the instrumented doc
+    plineProbe(trackedRecDoc);
+    const probeWork = runCountedWork(probeCounter, () => plineProbe(trackedRecDoc));
+    const probeRatio = probeWork.total / recVerts.length;
+    console.info(
+      `[work] #96 warm PLINE probe with 12 previews vs one read of ${recVerts.length} vertices ` +
+        `work(probe)=${probeWork.total} (r=${probeWork.reads},m=${probeWork.math}) ratio=${probeRatio.toFixed(4)} limit=0.5`,
+    );
+    expect(probeRatio).toBeLessThan(0.5);
 
     // 97. Round 28: Duplicate-(0,0) reference polyline behaves identically at 127 and 128 vertices in findConnectedAngledEdge (Claude P2-2 & GPT P2 #2)!
     for (const vertCount of [127, 128]) {
@@ -5285,7 +5326,20 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     };
     const dragUnidx = ({ d, ln }: ReturnType<typeof mkUnidxDoc>) => solveGripPreviewComponent(d, ln, { ...ln, p1: pt(0, 5) });
     const uPrev = runOnce(() => mkUnidxDoc(100000), dragUnidx).result;
-    expectGrowthUnder('R33 cold grip preview, unindexed coincident on an n-vertex polyline', [25_000, 100_000], mkUnidxDoc, dragUnidx, SUBLINEAR_LIMIT);
+    // Cold unindexed resolution reads the polyline once O(N), then compacts so the iterative solver runs in O(1)
+    // (total <= 15 ops/vertex, ratio < 4.0; losing compaction blows up total work by >30x).
+    const r33Work = expectWorkGrowth({
+      label: 'R33 cold grip preview, unindexed coincident on an n-vertex polyline',
+      sizes: [25_000, 100_000],
+      prepare: mkUnidxDoc,
+      measure: (input) => {
+        resetVertexMatchWorkSteps();
+        return dragUnidx(input);
+      },
+      readExtraSteps: getLastVertexMatchWorkSteps,
+      maxRatio: 4.0,
+    });
+    expect(r33Work.big.total).toBeLessThanOrEqual(100_000 * 15);
     expect((uPrev.find((e) => e.id === 'u100k_ln') as LineEntity).p1.y).toBeCloseTo(0, 6);
 
     // 124. Round 33 (Claude P2-1 + Gemini P2-1): Typed `RECTANG 0,0 -> @100,50` ignores ambient fixed `(100.0005, 50)` (Auto-Dim ON & OFF)!

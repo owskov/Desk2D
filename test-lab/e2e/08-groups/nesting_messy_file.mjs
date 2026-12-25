@@ -3,7 +3,8 @@
 //   1. A plate of loose lines (bottom edge overlapping 40 mm, top edge drawn twice), a doubled hole and slot arc and a
 //      title block on CARTOUCHE. The window counts the duplicates, shows the outline that does not close with its
 //      numbers and the 6 loose discs inside it, and leaves the title block out with a 1-click "Nest it as a part".
-//      One click removes the duplicates: the plate becomes one part with 5 holes, and one Ctrl+Z restores the file.
+//      One click removes the duplicates: the plate becomes one part with 5 holes (on layer HULLER, cut without a
+//      question), and one Ctrl+Z restores the file.
 //      "Show on Drawing" closes the window, selects the outline and logs why.
 //   2. Three plates inside a frame block: the frame is left out; two outlines with 0.30 / 0.35 mm gaps are closed
 //      for nesting in one click, then all three plates are parts with their holes. A 2 mm gap is too wide: after
@@ -50,11 +51,13 @@ export default {
       page.locator('[data-testid="nest-part-row"]').evaluateAll((rows) =>
         rows.map((r) => {
           const size = (r.querySelector('.nest-part-sub span')?.textContent ?? '').match(/([\d.]+)\s*×\s*([\d.]+)/);
-          const holeTag = [...r.querySelectorAll('.nest-tag')].map((t) => t.textContent ?? '').find((t) => /^\d+h$/.test(t));
+          const holeEl = r.querySelector('.nest-tag[data-holes]');
+          const holeTag = [...r.querySelectorAll('.nest-tag')].map((t) => t.textContent ?? '').find((t) => /^\d+\s*(?:h|holes?)$/i.test(t));
+          const holes = holeEl ? Number(holeEl.getAttribute('data-holes')) : holeTag ? Number(holeTag.match(/^\d+/)?.[0] ?? 0) : 0;
           return {
             w: size ? Math.round(Number(size[1])) : NaN,
             h: size ? Math.round(Number(size[2])) : NaN,
-            holes: holeTag ? Number(holeTag.slice(0, -1)) : 0,
+            holes,
             on: !!r.querySelector('.col-check input')?.checked,
             suspect: !!r.querySelector('[data-testid="nest-part-suspect-tag"]'),
             inOpen: !!r.querySelector('[data-testid="nest-part-in-open-tag"]'),
@@ -122,6 +125,9 @@ export default {
         const s = await summary();
         assert(s.undoDepth === undo0 + 1, `one undo step, got ${s.undoDepth - undo0}`);
         assert(s.entityCount === entitiesBefore - bracket.expect.afterRemove.removedObjects, `removed ${entitiesBefore - s.entityCount} objects`);
+        // The holes are drawn on their own layer HULLER: the name says hole, so they are cut without a question
+        // (nesting-bukkelinjer-03).
+        assert((await page.locator('[data-testid="nest-layer-q"]').count()) === 0, 'no layer question for HULLER');
         const rows = await partRows();
         const plate = findRow(rows, 200, 120, 5);
         const slot = findRow(rows, 80, 30, 0);

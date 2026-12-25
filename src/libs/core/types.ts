@@ -1,4 +1,5 @@
 import { ExactLoopArea, HatchPatternName, Point2D, PolylineVertex } from '@geom/index';
+import type { DimDecimalSeparator } from './dimDecimalSeparator';
 
 export type LinetypeName =
   | 'BYLAYER'
@@ -165,14 +166,30 @@ export interface DimStyle {
   unitFormat?: number;
   /** Zero suppression bitmask ($DIMZIN / DXF 78: 4=leading, 8=trailing) */
   zeroSuppression?: number;
+  /** Decimal separator in the dimension text ($DIMDSEP / DXF 278: 44=',', 46='.'). Missing = '.'. */
+  decimalSeparator?: DimDecimalSeparator;
   /** Architectural tick mark extension beyond extension line (FR-024) */
   tickExtend?: number;
   /** Auto-wrap width for multiline dimension text (0 = single line) (FR-024) */
   multilineWrapWidth?: number;
   annotative?: boolean;
+  /**
+   * What happens when the value is moved away from its place (DIMTMOVE / DIMSTYLE group 279): 0 = the dimension line
+   * moves with it (missing), 1 = a leader is drawn to it, 2 = it moves freely without a line.
+   */
+  textMove?: 0 | 1 | 2;
+  /**
+   * What moves out when value and arrows do not fit between the extension lines (DIMATFIT / group 289): 0 = both,
+   * 1 = the arrows first, 2 = the value first, 3 = whichever fits best (missing).
+   */
+  fit?: 0 | 1 | 2 | 3;
+  /** Keep the value between the extension lines, also when it does not fit (DIMTIX / group 174). Missing = no. */
+  textInside?: boolean;
+  /** Draw the dimension line between the extension lines also when the arrows are outside (DIMTOFL / group 172). Missing = yes. */
+  lineInside?: boolean;
 }
 
-/** DimStyle fields a single dimension may override (DIMTXT, DIMASZ, DIMEXO, DIMEXE, DIMDEC, DIMLFAC, DIMRND, DIMLUNIT, DIMZIN). */
+/** DimStyle fields a single dimension may override (DIMTXT, DIMASZ, DIMEXO, DIMEXE, DIMDEC, DIMLFAC, DIMRND, DIMLUNIT, DIMZIN, DIMDSEP). */
 export type DimStyleOverrides = Partial<
   Pick<
     DimStyle,
@@ -185,6 +202,11 @@ export type DimStyleOverrides = Partial<
     | 'roundOff'
     | 'unitFormat'
     | 'zeroSuppression'
+    | 'textMove'
+    | 'fit'
+    | 'textInside'
+    | 'lineInside'
+    | 'decimalSeparator'
   >
 >;
 
@@ -354,6 +376,15 @@ export interface AssociativeArrayMeta {
 }
 
 /** See `BaseEntity.nestCopy`. */
+/** Objects on the packed parts of one layer that the cutting files leave out (texts, open lines, dimensions …). */
+export interface NestLeftOutLayer {
+  layer: string;
+  texts: number;
+  lines: number;
+  /** Dimensions, leaders, hatches and other annotation. */
+  other: number;
+}
+
 export interface NestCopyTag {
   run: string;
   role: 'part' | 'sheet';
@@ -363,13 +394,20 @@ export interface NestCopyTag {
   place?: number;
   /** The sheet of the run it lies on (0 = sheet 1). Parts, and the sheet frames and labels of newer nests. */
   sheet?: number;
+  /** Part only: human-readable part name (marking text, block name, or label) for sheet summaries and PDFs. */
+  partName?: string;
   /**
    * Part only: that sheet's lower-left corner and size in the drawing when it was nested, so CNC / CAM Studio can zero
    * each sheet's file at its corner also without a sheet frame (remnants, frames switched off).
    */
   sheetBox?: { x: number; y: number; w: number; h: number };
+  /**
+   * Part only: a marking that travels with the packed part (engraving, bend line, its text) on its own layer. It is
+   * never cut: CNC / CAM Studio, G-code and the cut-path check leave it out (nesting-bukkelinjer-02).
+   */
+  mark?: boolean;
   /** Sheet only: what the run left off its sheets (parts that did not fit, text and open lines on the parts). */
-  left?: { unplaced: number; texts: number; lines: number };
+  left?: { unplaced: number; texts: number; lines: number; other?: number; byLayer?: NestLeftOutLayer[] };
 }
 
 export interface BaseEntity {
@@ -413,6 +451,11 @@ export interface BaseEntity {
     pathSig: string;
     /** True when the source was an outer outline (offset outwards); a hole that became a part is out of date. */
     outer: boolean;
+  };
+  /** Dog-bone / T-bone corner relief bookkeeping (DOGBONE): bit diameter in document units used to size the corner arcs. */
+  camDogbone?: {
+    bitDiameter: number;
+    style: 'dogbone' | 'tbone';
   };
   /**
    * 2D Nesting output: the NEST run that made it, whether it is a packed part or the sheet frame/label, and for a
@@ -552,6 +595,21 @@ export interface TextEntity extends BaseEntity {
   fieldExpr?: string;
   /** Source ID of a field label in the isolated Block Editor canvas. */
   blockEditorFieldSourceId?: string;
+  /**
+   * A field made before its block exists (ATTDEF on the drawing). The text shows the field name; BLOCK makes it a
+   * field of the new block. Saved as ATTDEF in DXF and DWG.
+   */
+  attDef?: FreeFieldDef;
+}
+
+/** The field part of a free ATTDEF: its name is the text, its place, size and style are those of the text. */
+export interface FreeFieldDef {
+  tag: string;
+  prompt: string;
+  defaultValue: string;
+  invisible?: boolean;
+  constant?: boolean;
+  otherFlags?: number;
 }
 
 export interface MTextEntity extends BaseEntity {
@@ -614,6 +672,47 @@ export interface GradientEntity extends BaseEntity {
   exactLoops?: (ExactLoopArea | null)[];
 }
 
+export interface RegionArcSpan {
+  kind: 'arc';
+  loopIndex: number;
+  startVertex: number;
+  edgeCount: number;
+  center: Point2D;
+  radius: number;
+  startAngle: number;
+  endAngle: number;
+  clockwise: boolean;
+}
+
+export interface RegionCircleSpan {
+  kind: 'circle';
+  loopIndex: number;
+  center: Point2D;
+  radius: number;
+}
+
+export interface RegionEllipseSpan {
+  kind: 'ellipse';
+  loopIndex: number;
+  startVertex?: number;
+  edgeCount?: number;
+  center: Point2D;
+  rx: number;
+  ry: number;
+  rotation: number;
+  startAngle?: number;
+  endAngle?: number;
+}
+
+export interface RegionSmoothSpan {
+  kind: 'smooth';
+  loopIndex: number;
+  startVertex?: number;
+  edgeCount?: number;
+}
+
+export type RegionCurveSpan = RegionArcSpan | RegionCircleSpan | RegionEllipseSpan | RegionSmoothSpan;
+
 export interface RegionEntity extends BaseEntity {
   type: 'region';
   /** Outer & hole polygon loops (even-odd winding) */
@@ -621,6 +720,8 @@ export interface RegionEntity extends BaseEntity {
   fillOpacity?: number;
   /** Exact area of each loop whose points sample arcs, shared with HATCH. */
   exactLoops?: (ExactLoopArea | null)[];
+  /** Exact source curve spans (circles, circular arcs, ellipses, smooth splines) for accurate OSNAP without guessing. */
+  curves?: RegionCurveSpan[];
 }
 
 export type DimensionKind =
@@ -636,6 +737,8 @@ export type DimensionKind =
 export interface DimensionAssocRef {
   entityId: string;
   pointRole: 'p1' | 'p2' | 'center' | 'start' | 'end' | 'vertex' | 'rim' | 'edge';
+  /** Optional loop index for multi-loop entities such as `region` */
+  loopIndex?: number;
   vertexIndex?: number;
   angle?: number;
 }
@@ -647,6 +750,12 @@ export interface DimensionEntity extends BaseEntity {
   p2: Point2D; // linear/aligned end, angular ray1 point, circle rim / arc start
   p3?: Point2D; // angular ray2 point, arcLength end point
   textPos: Point2D; // dimension line location
+  /**
+   * Where the value was moved to (DXF group 11 with flag 128, DWG text_midpt). Missing = its own place. As in the
+   * file: with DIMTMOVE 0 a point on the dimension line (the value stands on it), with 1 the end of the leader (the
+   * value starts there), with 2 the middle of the value.
+   */
+  userTextPos?: Point2D;
   linearDir?: 'auto' | 'horizontal' | 'vertical';
   /** Explicit measurement axis angle in radians for rotated linear dimensions (AutoCAD DXF group 50) */
   rotation?: number;
@@ -720,6 +829,8 @@ export interface ToleranceEntity extends BaseEntity {
   extraRows?: string[];
   /** Lossless cell matrix (row -> cells) preserving empty symbol cells, empty datum slots, 6-cell rows, trailing empty cells & blank rows */
   rawRows?: string[][];
+  /** The dimension style the frame was read with (DXF 3 / the DWG DIMSTYLE handle), kept when it is saved again. */
+  styleName?: string;
 }
 
 export interface ArcTextEntity extends BaseEntity {
@@ -893,6 +1004,12 @@ export interface ImageEntity extends BaseEntity {
   file?: string;
   /** Pixel size of the linked picture, from the file (kept so the link can be saved again without the picture). */
   pixels?: { w: number; h: number };
+  /**
+   * Shown as an underlay (default, also when missing): dimmed on the Model Space screen so lines drawn on top stay
+   * visible, which suits a scan. `false` shows the picture at its own opacity, as printed (photos, logos).
+   * Screen only: print, PDF, SVG and DXF/DWG use `opacity` either way.
+   */
+  underlay?: boolean;
 }
 
 export interface LayerSymbologyOverride {
@@ -900,6 +1017,8 @@ export interface LayerSymbologyOverride {
   linetype?: Exclude<LinetypeName, 'BYLAYER'>;
   lineweight?: number;
   visible?: boolean;
+  /** xref-lag-i-laglisten-01: an Xref layer frozen in this drawing (`x|A`), or in one viewport. */
+  frozen?: boolean;
 }
 
 export interface XrefEntity extends BaseEntity {
@@ -1128,6 +1247,8 @@ export interface PaperViewport {
   camera: CameraState;
   /** Scale denominator (e.g., 50 means 1:50; 0 = Fit) */
   scale: number;
+  /** View twist angle in radians CCW (DXF VIEWPORT group 51 / DWG VIEWTWIST; missing or 0 = unrotated). */
+  viewTwistAngle?: number;
   locked: boolean;
   frozenLayers: string[];
   clipPolygon?: Point2D[];
@@ -1166,6 +1287,12 @@ export interface TraceOverlay {
 
 export type PaperSizeName = 'A4' | 'A3' | 'A2' | 'A1' | 'A0' | 'Letter' | 'ANSI B' | 'ANSI C' | 'ANSI D' | 'ArchD';
 
+/** Transient plot area choice in the PDF dialog (Whole drawing, current selection, or a mouse-picked model window). */
+export type PlotAreaChoice =
+  | { kind: 'extents' }
+  | { kind: 'selection'; ids: string[] }
+  | { kind: 'window'; box: { minX: number; minY: number; maxX: number; maxY: number } };
+
 export interface LayoutConfig {
   id: string;
   name: string;
@@ -1200,6 +1327,8 @@ export interface LayoutConfig {
   tileScale?: number;
   /** Wave 1B: Automatically darken bright/yellow colors for crisp contrast on white paper (default true when color plotting) */
   autoDarkenLightColors?: boolean;
+  /** Sheet margin mode: 'standard' (10 mm border + 4 pt inset) or 'full' (0 mm edge-to-edge full page, no Desk2D outer border). */
+  pageMargin?: 'standard' | 'full';
 }
 
 /** Model camera scales supported by saved projects and canvas navigation. */

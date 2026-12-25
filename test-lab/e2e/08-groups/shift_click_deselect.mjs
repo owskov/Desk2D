@@ -4,7 +4,7 @@
 export default {
   id: 'shift_click_deselect',
   title: 'Shift+click deselects a selected object (edge, corner, midpoint, grip) and never starts or places a grip edit',
-  commands: ['SELECTALL', 'MOVE', 'COPY'],
+  commands: ['SELECTALL', 'MOVE', 'COPY', 'ERASE'],
   async run(ctx) {
     const { assert, submitCli, recordStep, waitRaf, getActiveDoc, worldToPagePoint } = ctx;
     const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, visible: true };
@@ -258,9 +258,8 @@ export default {
           return 'Both stacked lines deselected, one per Shift+click; nothing added back';
         });
 
-        // 4. A command that asks for objects: Shift+click removes the object from its set. (ERASE has no set: each
-        // click erases at once, so it is not part of this check.)
-        for (const cmd of ['MOVE', 'COPY']) {
+        // 4. A command that asks for objects: Shift+click removes the object from its set (MOVE, COPY, ERASE).
+        for (const cmd of ['MOVE', 'COPY', 'ERASE']) {
           await recordStep(`Shift+click during ${cmd}`, `${cmd} (0 selected), click plate, bore, hole; Shift+click bore`, `Bore leaves the set (${where})`, async () => {
             await key('Escape');
             await key('Escape');
@@ -282,6 +281,13 @@ export default {
               assert(moved.plate.vertices[0].x === 10 && moved.h1.center.x === 40 && moved.cb.center.x === 500,
                 `${where}: MOVE must move only the plate and the hole, got plate ${moved.plate.vertices[0].x}, hole ${moved.h1.center.x}, bore ${moved.cb.center.x}`);
               await key('Escape');
+              await key('Control+z');
+            } else if (cmd === 'ERASE') {
+              await submitCli(page, '');
+              const afterErase = (await getActiveDoc(page)).entities.map((e) => e.id);
+              assert(!afterErase.includes('plate') && !afterErase.includes('h1') && afterErase.includes('cb'),
+                `${where}: ERASE must delete only the plate and the hole while keeping the bore`);
+              assert((await summary()).undoDepth === depth0 + 1, `${where}: ERASE must add exactly one undo step`);
               await key('Control+z');
             }
             await key('Escape');

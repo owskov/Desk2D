@@ -1,4 +1,4 @@
-import { CadDocument, LayoutConfig, plotDocForSheet } from '@core/index';
+import { CadDocument, LayoutConfig } from '@core/index';
 import { exportMultiLayoutPdf, exportTiledPdf, PdfExportOptions } from './multiPagePdf';
 
 /**
@@ -15,17 +15,19 @@ export function exportDocumentToPdf(
   const includeLayers = options?.includeLayers ?? Boolean(layout.includeLayers);
   const pdfA = options?.pdfA ?? Boolean(layout.pdfA);
   if (layout.tiledPrint) {
-    return exportTiledPdf(plotDocForSheet(doc, layout), {
+    return exportTiledPdf(doc, {
       paperSize: layout.paperSize,
       orientation: layout.orientation,
       scale: layout.tileScale && layout.tileScale > 0 ? layout.tileScale : layout.scale > 0 ? layout.scale : 1,
       overlapMm: layout.tileOverlapMm ?? 10,
       cropMarks: layout.tileCropMarks ?? true,
       monochrome: layout.monochrome,
+      autoDarkenLightColors: layout.autoDarkenLightColors,
       plotStyleName: layout.plotStyleName,
       includeLayers,
       pdfA,
       title: options?.title ?? layout.title ?? doc.name,
+      plotArea: options?.plotArea,
     });
   }
   // The page itself darkens light colours like every other PDF of a sheet (exportMultiLayoutPdf).
@@ -38,5 +40,6 @@ export function exportDocumentToPdf(
     pdfA,
     title: options?.title ?? layout.title ?? doc.name,
     lang: options?.lang,
+    plotArea: options?.plotArea,
   });
 }

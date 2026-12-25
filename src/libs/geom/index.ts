@@ -11,3 +11,5 @@ export * from './v4Geom';
 export * from './projections2d';
 export * from './booleanSequential';
 export * from './exactMeasure';
+export * from './boundaryTrace';
+export * from './splineOps';

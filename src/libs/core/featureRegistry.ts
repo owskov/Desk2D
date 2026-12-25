@@ -410,7 +410,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
   },
   {
     id: 'ai_laser_studio',
-    label: 'Adobe Illustrator (.ai) & AI → Laser Studio',
+    label: 'Adobe Illustrator (.ai) & Illustrator → Laser Studio',
     summary: 'Import Adobe Illustrator (.ai) files directly and convert complex .ai, SVG & PDF artwork into laser-ready CUT / SCORE / ENGRAVE files with auto-repair, stencil bridges, layer roles and batch DXF/SVG export.',
     tier: 'preview',
     l3TestLabVerified: true,
@@ -618,8 +618,8 @@ export const RIBBON_TAB_DISPLAY_INFO: Readonly<Record<RibbonTabId, RibbonTabDisp
     id: 'tools',
     labelEn: 'Tools',
     labelDa: 'Værktøjer',
-    summaryEn: 'Measure, Nesting, AI → Laser, Scripts',
-    summaryDa: 'Mål, Nesting, AI → Laser, Scripts',
+    summaryEn: 'Measure, Nesting, Illustrator → Laser, Scripts',
+    summaryDa: 'Mål, Nesting, Illustrator → Laser, Scripts',
   },
   poweredit: {
     id: 'poweredit',

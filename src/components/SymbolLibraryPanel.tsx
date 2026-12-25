@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { NumberInput } from './NumberInput';
 import {
   BlockDefinition,
   CadDocument,
   CadUnit,
+  createId,
   describeSymbolSize,
   ExpandedSymbolCategory,
   ExpandedSymbolItem,
@@ -27,6 +29,25 @@ import { SymbolSvgPreview } from './SymbolPreview';
 import { formatUi } from '../libs/core/i18n';
 import { useUiI18n } from './UiLanguageContext';
 import { dockCloseTitle } from './dockCloseTitle';
+import { ConfirmDialog, type ConfirmDialogRequest } from './ConfirmDialog';
+import { useMyBlocks } from './useMyBlocks';
+import {
+  applySave,
+  deleteEntry,
+  entryFromDrawing,
+  MY_BLOCKS_FILE_NAME,
+  myBlocksFileText,
+  parseMyBlocksFile,
+  planSave,
+  previewBlock,
+  readMyBlocks,
+  renameEntry,
+  savableBlockNames,
+  writeMyBlocks,
+  type MyBlockEntry,
+  type MyBlocksWriteResult,
+} from '@export/myBlocks';
+import { downloadBlob } from '@core/fileDownload';
 
 /**
  * The ONE Symbol Library UI (TOOLPALETTES / SYMBOLS / Insert › Symbol Library / BEDIT & INSERT
@@ -97,7 +118,8 @@ export interface SymbolLibraryBrowserProps {
   /** `scale` already includes the unit conversion (true real-world size) and the Size % factor */
   onPlaceSymbol: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number, symbolId?: string) => void;
   onOpenStandardParts?: (kind?: StandardPartKind) => void;
-  onSaveFolder?: (folderName: string) => void;
+  /** Shows "Save this drawing's blocks as My Blocks"; told the outcome of each save (for the history line). */
+  onSaveFolder?: (result: MyBlocksSaveResult) => void;
   /** Enter or Space on the tile of the symbol on the cursor (keyboard): end placing, as the prompt says (Esc/Enter done). */
   onDoneActive?: () => void;
   /** Block name currently on the cursor (highlights its tile) */
@@ -114,6 +136,23 @@ export interface SymbolLibraryBrowserProps {
   autoFocusSearch?: boolean;
   /** Kept for API compatibility with the Studio tab */
   showPreviewZoomSlider?: boolean;
+}
+
+export type MyBlocksSaveResult = { ok: true; count: number } | { ok: false; reason: 'quota' | 'unavailable' };
+
+/** Library id of a My Blocks tile (`my:<entry id>`). */
+export const MY_BLOCK_ID_PREFIX = 'my:';
+
+function myBlockItem(e: MyBlockEntry): ExpandedSymbolItem {
+  return {
+    id: `${MY_BLOCK_ID_PREFIX}${e.id}`,
+    category: 'Custom',
+    name: e.name,
+    tags: [e.name.toLowerCase(), 'my blocks', 'custom'],
+    description: e.block.description ?? '',
+    block: previewBlock(e),
+    nativeUnit: e.unit,
+  };
 }
 
 function readStarred(): string[] {
@@ -148,6 +187,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
   const units = doc.settings.units;
   // Built-in symbol names in the UI language ("symbol::" keys). Names of the user's own blocks stay as typed.
   const symbolTitle = (item: ExpandedSymbolItem): string => {
+    if (item.id.startsWith(MY_BLOCK_ID_PREFIX)) return item.name;
     const { title } = splitSymbolNameAndSize(item.name);
     if (item.category === 'Custom') return title;
     const key = `symbol::${title}`;
@@ -174,7 +214,13 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
   const [isoSize, setIsoSize] = useState<MetricSize>('M10');
   const [isoView, setIsoView] = useState<'top' | 'side'>('top');
   const [isoLen, setIsoLen] = useState(30);
-  const [customFolderName, setCustomFolderName] = useState('My Blocks');
+  const myBlocks = useMyBlocks();
+  const myItems = useMemo(() => myBlocks.map(myBlockItem), [myBlocks]);
+  const myById = useMemo(() => new Map(myBlocks.map((e) => [`${MY_BLOCK_ID_PREFIX}${e.id}`, e])), [myBlocks]);
+  const [myStatus, setMyStatus] = useState<{ text: string; error: boolean } | null>(null);
+  const [question, setQuestion] = useState<ConfirmDialogRequest | null>(null);
+  const [renaming, setRenaming] = useState<{ id: string; value: string; error?: string } | null>(null);
+  const importRef = useRef<HTMLInputElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -185,7 +231,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
   const hasQuery = query.trim() !== '';
 
   const allStatic = useMemo(() => {
-    const hits = searchSymbolLibrary(query, 'All', doc.paletteFolders);
+    const hits = searchSymbolLibrary(query, 'All', doc.paletteFolders, myItems);
     const q = query.trim().toLowerCase();
     if (!q || lang === 'en') return hits;
     // Also find built-in symbols by their translated name ("puerta", "Tür").
@@ -193,7 +239,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
     const translated = searchSymbolLibrary('', 'All', doc.paletteFolders)
       .filter((it) => !found.has(it.id) && it.category !== 'Custom' && symbolTitle(it).toLowerCase().includes(q));
     return [...hits, ...translated];
-  }, [query, doc.paletteFolders, lang]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [query, doc.paletteFolders, myItems, lang]); // eslint-disable-line react-hooks/exhaustive-deps
   const isoSearch = useMemo(
     () => searchParametricStandardParts(query, { size: isoSize, view: isoView, lengthMm: isoLen }),
     [query, isoSize, isoView, isoLen],
@@ -204,7 +250,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
     return {
       id: item.id,
       title: symbolTitle(item),
-      subtitle: item.category === 'Custom' ? 'My block · drawing units' : item.category,
+      subtitle: item.category !== 'Custom' ? item.category : item.nativeUnit ? formatUi(tr('My block · {unit}', TF), { unit: item.nativeUnit }) : 'My block · drawing units',
       block: item.block,
       nativeUnit: item.nativeUnit,
       sizeReal: size.real,
@@ -291,7 +337,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
     const rec = placedUnitScaleRef.current;
     if (rec && rec.blockName === activeBlockName) return symbolUnitScale(rec.nativeUnit, units);
     // not picked in this palette instance: look it up in the whole library (ignoring the search filter)
-    const item = searchSymbolLibrary('', 'All', doc.paletteFolders).find((it) => it.block.name === activeBlockName);
+    const item = searchSymbolLibrary('', 'All', doc.paletteFolders, myItems).find((it) => it.block.name === activeBlockName);
     if (item) return symbolUnitScale(item.nativeUnit, units);
     const iso = isoTiles.find((t) => t.block.name === activeBlockName);
     return iso ? symbolUnitScale(iso.nativeUnit, units) : null;
@@ -315,6 +361,120 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
       setFavorites((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
     }
   };
+
+  // ---- My Blocks: save the drawing's blocks, rename, delete, file (kept on this computer, see @export/myBlocks)
+  const writeFailedText = (reason: 'quota' | 'unavailable') =>
+    reason === 'quota'
+      ? tr('Not saved: there is no room left for My Blocks on this computer. Delete blocks you no longer use from My Blocks, or save them to a file.', TF)
+      : tr('Not saved: this browser does not allow My Blocks to be stored on this computer.', TF);
+  const write = (next: MyBlockEntry[]): MyBlocksWriteResult => writeMyBlocks(next);
+  const askReplaceOrKeep = (title: string, names: string[], onChoice: (choice: 'replace' | 'keep') => void) =>
+    setQuestion({
+      title,
+      message: formatUi(tr('My Blocks already has a different block called {names}.', TF), { names: names.map((n) => `“${n}”`).join(', ') }),
+      detail: tr('Replace puts the new block in its place. Keep both adds the new block under a new name.', TF),
+      confirmLabel: tr('Keep both', TF),
+      secondaryLabel: tr('Replace'),
+      cancelLabel: tr('Cancel'),
+      onConfirm: () => onChoice('keep'),
+      onSecondary: () => onChoice('replace'),
+    });
+  const saveDrawingBlocks = () => {
+    const now = new Date().toISOString();
+    const incoming = savableBlockNames(doc).map((n) => entryFromDrawing(doc, n, createId('myblk'), now));
+    const finish = (choice: 'replace' | 'keep') => {
+      const library = readMyBlocks();
+      const plan = planSave(library, incoming);
+      const count = plan.fresh.length + plan.conflicts.length;
+      if (count === 0) {
+        setMyStatus({ text: tr('These blocks are already in My Blocks.', TF), error: false });
+        return;
+      }
+      const result = write(applySave(library, plan, choice));
+      if (!result.ok) {
+        setMyStatus({ text: writeFailedText(result.reason), error: true });
+        onSaveFolder?.({ ok: false, reason: result.reason });
+        return;
+      }
+      setMyStatus({
+        text: count === 1 ? tr('Saved 1 block to My Blocks. It is now in every drawing on this computer.', TF)
+          : formatUi(tr('Saved {count} blocks to My Blocks. They are now in every drawing on this computer.', TF), { count }),
+        error: false,
+      });
+      onSaveFolder?.({ ok: true, count });
+    };
+    const plan = planSave(readMyBlocks(), incoming);
+    if (plan.conflicts.length > 0) askReplaceOrKeep(tr('Block name already in My Blocks', TF), plan.conflicts.map((e) => e.name), finish);
+    else finish('keep');
+  };
+  const commitRename = () => {
+    if (!renaming) return;
+    const out = renameEntry(readMyBlocks(), renaming.id, renaming.value);
+    if ('error' in out) {
+      const text =
+        out.error === 'empty' ? tr('Type a name.', TF)
+          : out.error === 'long' ? tr('Use a name with 1 to 255 characters that does not start with *.', TF)
+            : out.error === 'taken' ? tr('My Blocks already has a block with that name.', TF)
+              : tr('A block inside this block already has that name.', TF);
+      setRenaming({ ...renaming, error: text });
+      return;
+    }
+    const result = write(out.entries);
+    if (!result.ok) {
+      setRenaming({ ...renaming, error: writeFailedText(result.reason) });
+      return;
+    }
+    setRenaming(null);
+  };
+  const askDelete = (entry: MyBlockEntry) =>
+    setQuestion({
+      title: tr('Delete from My Blocks?', TF),
+      message: formatUi(tr('Delete “{name}” from My Blocks?', TF), { name: entry.name }),
+      detail: tr('Drawings that already use it keep their own copy.', TF),
+      confirmLabel: tr('Delete'),
+      confirmTone: 'danger',
+      cancelLabel: tr('Cancel'),
+      onConfirm: () => {
+        const result = write(deleteEntry(readMyBlocks(), entry.id));
+        if (!result.ok) setMyStatus({ text: writeFailedText(result.reason), error: true });
+      },
+    });
+  const exportMyBlocks = () => {
+    const blob = new Blob([myBlocksFileText(readMyBlocks())], { type: 'application/json' });
+    void downloadBlob(blob, MY_BLOCKS_FILE_NAME).then((r) => {
+      if (r.saved) setMyStatus({ text: formatUi(tr('Saved My Blocks to {file}.', TF), { file: r.path ?? MY_BLOCKS_FILE_NAME }), error: false });
+      else if (!r.cancelled) setMyStatus({ text: tr('My Blocks could not be saved to a file.', TF), error: true });
+    });
+  };
+  const importMyBlocks = async (file: File) => {
+    let incoming: MyBlockEntry[];
+    try {
+      incoming = parseMyBlocksFile(await file.text(), () => createId('myblk'));
+    } catch {
+      setMyStatus({ text: formatUi(tr('{file} holds no My Blocks that Desk2D can read.', TF), { file: file.name }), error: true });
+      return;
+    }
+    const finish = (choice: 'replace' | 'keep') => {
+      const library = readMyBlocks();
+      const plan = planSave(library, incoming);
+      const count = plan.fresh.length + plan.conflicts.length;
+      if (count === 0) {
+        setMyStatus({ text: tr('These blocks are already in My Blocks.', TF), error: false });
+        return;
+      }
+      const result = write(applySave(library, plan, choice));
+      setMyStatus(
+        result.ok
+          ? { text: count === 1 ? tr('Loaded 1 block into My Blocks.', TF) : formatUi(tr('Loaded {count} blocks into My Blocks.', TF), { count }), error: false }
+          : { text: writeFailedText(result.reason), error: true },
+      );
+      if (result.ok) setCat('Custom');
+    };
+    const plan = planSave(readMyBlocks(), incoming);
+    if (plan.conflicts.length > 0) askReplaceOrKeep(tr('Block name already in My Blocks', TF), plan.conflicts.map((e) => e.name), finish);
+    else finish('keep');
+  };
+  const savable = onSaveFolder ? savableBlockNames(doc).length : 0;
 
   const showIsoBar = (cat === 'ISOParts' || cat === 'Mechanical' || (cat === 'All' && hasQuery)) && isoTiles.length > 0;
   const hasMetric = isoSearch.items.some((i) => i.isMetricFastener);
@@ -435,6 +595,47 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
           )}
         </div>
       )}
+      {onSaveFolder && (
+        <details className="symlib-save">
+          <summary>{tr("Save this drawing’s blocks as “My Blocks”…")}</summary>
+          <div className="symlib-save-body">
+            <p className="symlib-save-hint">{tr('My Blocks are kept on this computer and shown in every drawing.', TF)}</p>
+            <div className="symlib-save-row">
+              {savable > 0 ? (
+                <button type="button" className="mini-btn accent" data-testid="my-blocks-save-btn" onClick={saveDrawingBlocks}>
+                  {tr("Save blocks")}
+                </button>
+              ) : (
+                <span className="symlib-save-hint">{tr('This drawing has no blocks of its own yet.', TF)}</span>
+              )}
+            </div>
+            <div className="symlib-save-row">
+              <button type="button" className="mini-btn" data-testid="my-blocks-export-btn" disabled={myBlocks.length === 0} onClick={exportMyBlocks}>
+                {tr('Save My Blocks to a file…', TF)}
+              </button>
+              <button type="button" className="mini-btn" data-testid="my-blocks-import-btn" onClick={() => importRef.current?.click()}>
+                {tr('Load My Blocks from a file…', TF)}
+              </button>
+              <input
+                ref={importRef}
+                type="file"
+                accept=".json,application/json"
+                hidden
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (file) void importMyBlocks(file);
+                }}
+              />
+            </div>
+            {myStatus && (
+              <p data-testid="my-blocks-status" role={myStatus.error ? 'alert' : 'status'} className={myStatus.error ? 'symlib-my-error' : 'symlib-save-hint'}>
+                {myStatus.text}
+              </p>
+            )}
+          </div>
+        </details>
+      )}
       {shown.length === 0 ? (
         <div className="symlib-empty" data-testid="symbol-empty-state">
           <span>
@@ -494,29 +695,61 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
                 >
                   {starred ? '★' : '☆'}
                 </button>
+                {myById.has(t.id) && renaming?.id === myById.get(t.id)!.id ? (
+                  <div className="symlib-my-rename">
+                    <input
+                      type="text"
+                      autoFocus
+                      data-testid="my-block-rename-input"
+                      aria-label={formatUi(tr('New name for {name}', TF), { name: t.title })}
+                      value={renaming.value}
+                      maxLength={255}
+                      aria-invalid={Boolean(renaming.error)}
+                      onChange={(e) => setRenaming({ ...renaming, value: e.target.value, error: undefined })}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          commitRename();
+                        } else if (e.key === 'Escape') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setRenaming(null);
+                        }
+                      }}
+                      onBlur={() => setRenaming((r) => (r && !r.error ? null : r))}
+                    />
+                    {renaming.error && <span role="alert" className="symlib-my-error">{renaming.error}</span>}
+                  </div>
+                ) : myById.has(t.id) && cat === 'Custom' ? (
+                  <div className="symlib-my-actions">
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      data-testid="my-block-rename-btn"
+                      aria-label={formatUi(tr('Rename {name}', TF), { name: t.title })}
+                      title={tr('Rename')}
+                      onClick={() => setRenaming({ id: myById.get(t.id)!.id, value: t.title })}
+                    >
+                      ✎
+                    </button>
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      data-testid="my-block-delete-btn"
+                      aria-label={formatUi(tr('Delete {name} from My Blocks', TF), { name: t.title })}
+                      title={tr('Delete from My Blocks', TF)}
+                      onClick={() => askDelete(myById.get(t.id)!)}
+                    >
+                      🗑
+                    </button>
+                  </div>
+                ) : null}
               </div>
             );
           })}
         </div>
       )}
-      {onSaveFolder && Object.keys(doc.blocks).length > 0 && (
-        <details className="symlib-save">
-          <summary>{tr("Save this drawing’s blocks as “My Blocks”…")}</summary>
-          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginTop: 6 }}>
-            <input
-              type="text"
-              aria-label={tr("Custom palette folder name")}
-              style={{ width: 150 }}
-              value={customFolderName}
-              onChange={(e) => setCustomFolderName(e.target.value)}
-              placeholder={tr("Folder name")}
-            />
-            <button type="button" className="mini-btn" onClick={() => onSaveFolder(customFolderName.trim() || 'My Blocks')}>
-              {tr("Save blocks")}
-            </button>
-          </div>
-        </details>
-      )}
+      {question && typeof document !== 'undefined' && createPortal(<ConfirmDialog request={question} onDismiss={() => setQuestion(null)} />, document.body)}
     </div>
   );
 };
@@ -529,7 +762,7 @@ export interface SymbolPalettePanelProps {
   onPlaceSymbol: SymbolLibraryBrowserProps['onPlaceSymbol'];
   onActiveSizeChange?: SymbolLibraryBrowserProps['onActiveSizeChange'];
   onOpenStandardParts?: (kind?: StandardPartKind) => void;
-  onSaveFolder?: (folderName: string) => void;
+  onSaveFolder?: (result: MyBlocksSaveResult) => void;
   onRotate: (deltaDeg: number) => void;
   onFlip: () => void;
   onDone: () => void;

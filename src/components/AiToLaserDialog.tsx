@@ -20,7 +20,6 @@ import { readerUnitsMessage } from '../libs/dxf/unitsText';
 import {
   AI_LASER_PRESETS,
   aiLaserSmallHoleWarning,
-  applyAiLaserToDocument,
   getAiLaserPreset,
   writeAiLaserOutput,
   type AiLaserCurveMode,
@@ -42,6 +41,8 @@ import { CommitNumberInput } from './NumberInput';
 import { trFmt } from '@core/i18n';
 import { aiLaserApplySummary, plural } from './aiLaserSummary';
 import { checkCutPaths, sheetThicknessMm, type CutPathCheck } from '../libs/laser/cutPathCheck';
+import { aiLaserLeftOutCount, applyAiLaserKeepingLeftOut } from '../libs/laser/aiLaserText';
+import { AiLaserLeftOutPanel, aiLaserKeptSummary, engraveTextFieldPatch, engraveTextLayersFrom } from './AiLaserLeftOut';
 
 interface AiLaserItemResult {
   res: AiLaserResult;
@@ -645,9 +646,10 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
 
     const cur = optionsRef.current;
     const ov = item.overrides;
-    const effectiveOpts: AiLaserOptions = {
+    const effectiveOpts: AiLaserOptions & { engraveTextLayers: string[] } = {
       ...cur,
       layerRoles: extractLayerOverrides(cur.layerRoles, item.fields),
+      engraveTextLayers: engraveTextLayersFrom(item.fields),
       ignoreHiddenLayers: typeof ov[RULE_SKIP_HIDDEN] === 'boolean' ? ov[RULE_SKIP_HIDDEN] : cur.ignoreHiddenLayers,
       mergeOverlappingCuts:
         typeof ov[RULE_MERGE_OVERLAPS] === 'boolean'
@@ -758,6 +760,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       const hasWarnings = (item.warnings?.length ?? r.warnings.length) > 0;
       const totalChanges = AI_LASER_CHANGE_KINDS.reduce((acc, k) => acc + counts[k], 0);
       const warnList = groups.byKind.warning;
+      const leftOutCount = aiLaserLeftOutCount(r);
       const holeList = warnList.filter((c) => c.sub === 'small-hole');
       const check = item.result.check;
       const focusHere = focusOn(r);
@@ -787,9 +790,12 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
           <div className="ailaser-scorebar" data-testid="ailaser-scorebar">
             {/* Same rule as the file-list status: ANY warning (import or processing) → no "✓". No count here — warning lines and
                 spots count different things (council R6); the summary below lists them. */}
+            {/* ailaser-gravyrtekst-01: »100 %« only when nothing is left out of the laser file. */}
             <span className={`ailaser-badge ${r.ready && !hasWarnings ? 'ready' : 'warn'}`} data-testid="ailaser-ready-badge">
               {r.ready && !hasWarnings
-                ? tr("✓ Laser-ready")
+                ? leftOutCount > 0
+                  ? trFmt("✓ Laser-ready · {count} not included", { count: leftOutCount }, uiLang)
+                  : tr("✓ Laser-ready")
                 : r.ready
                   ? tr("⚠ Laser-ready — check warnings")
                   : tr("⚠ Check warnings")}
@@ -929,7 +935,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               </span>
               {totalChanges === 0 ? (
                 <span className="bfs-dim" data-testid="ailaser-chg-none">
-                  {r.ready && r.notes.length === 0
+                  {r.ready && r.notes.length === 0 && leftOutCount === 0
                     ? tr("No changes — the file was already laser-ready.")
                     : tr("No changes to show in the drawing — see the summary and warnings below.")}
                 </span>
@@ -958,6 +964,13 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               )}
             </div>
           )}
+          <AiLaserLeftOutPanel
+            result={r}
+            lang={uiLang}
+            activeKey={focusHere?.key ?? null}
+            onShow={(key, g) => goToChange(r, key, g.spots.map((sp) => ({ kind: 'warning' as const, sub: 'ignored' as const, at: sp.at, bbox: sp.bbox })), api)}
+            onEngrave={(g) => api.setFields(engraveTextFieldPatch(g, LAYER_FIELD_PREFIX))}
+          />
           {r.layers.length > 0 && (
             <div className="ailaser-layers" data-testid="ailaser-layers">
               <span className="ailaser-layers-title">{tr("Layer mapping:")}</span>
@@ -1034,7 +1047,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   const operation = useMemo<BatchOperation<AiLaserItemResult>>(
     () => ({
       id: 'ai-to-laser',
-      title: tr("AI → Laser Studio (Illustrator to Laser Cut)"),
+      title: tr("Illustrator → Laser Studio (.ai files to laser cut)"),
       subtitle: tr("Convert complex .ai, .svg, or .pdf files into 100% laser-ready CUT / SCORE / ENGRAVE files without losing detail."),
       emptyHint: (
         <>
@@ -1126,6 +1139,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
         const s = item.result.res.stats;
         return {
           ready: item.result.res.ready ? 'yes' : 'no',
+          leftOut: aiLaserLeftOutCount(item.result.res),
           cut: s.cutCount,
           score: s.scoreCount,
           engrave: s.engraveCount,
@@ -1153,9 +1167,11 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
           const scopeIds =
             item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).scopeIds : null;
           const append = item.source.kind !== 'custom';
-          const summary = aiLaserApplySummary(s, da);
+          // ailaser-gravyrtekst-01: Apply removes only what went into the laser file and says what stayed.
+          const kept = append ? '' : aiLaserKeptSummary(r, uiLang);
+          const summary = kept ? `${aiLaserApplySummary(s, da)} ${kept}` : aiLaserApplySummary(s, da);
           onApplyDoc(
-            (d) => applyAiLaserToDocument(d, r, { scopeIds: scopeIds ? new Set(scopeIds) : null, append }),
+            (d) => applyAiLaserKeepingLeftOut(d, r, { scopeIds: scopeIds ? new Set(scopeIds) : null, append }),
             summary,
           );
         },

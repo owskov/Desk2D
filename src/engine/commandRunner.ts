@@ -1,5 +1,7 @@
 import { isMutantActive } from '@core/testHooks';
+import { isRepeatingUndoCommand, STEP_UNDO_CMDS } from './commandUndoGuard';
 import { LIST_REPORT_HEADER, overkillScope, overkillSummary, purgeRemovedText } from '@core/commandDisplay';
+import { spaceEntities } from '@core/spaceEntities';
 import {
   angleBetweenPoints,
   angleOf,
@@ -14,11 +16,14 @@ import {
   arcFromStartEndAngle,
   arcFromStartEndDirection,
   arcFromStartEndRadius,
+  arcSweepCCW,
+  arcToBulge,
   bboxExpand,
   bboxFromPoints,
   bboxFromRect,
   bboxIntersects,
   buildRectangFromCorners,
+  bulgeToArc,
   circleFrom2Points,
   circleFrom3Points,
   circleFromTTR,
@@ -37,20 +42,25 @@ import {
   normalizeAngleSigned,
   Point2D,
   type PolylineCornerRefusal,
+  pointInBulgePolyline,
   pointInPolygon,
+  polarPoint,
   polygonArea,
   polygonFromEdge,
   PolylineVertex,
   RAD2DEG,
   rectangAdvancedVertices,
   regularPolygonVertices,
+  sampleArc,
   sub,
+  TWO_PI,
   unitDir,
 } from '@geom/index';
 import {
   getDesignatorPrefix,
   nextFreeDesignator,
   detectFillArea,
+  insertFillInDrawOrder,
   groupSelectedFillAreas,
   matchLoopsToSources,
   normalizeFillLoops,
@@ -60,6 +70,8 @@ import {
   allocateUniqueTableHandle,
   type AppLanguage,
   BlockDefinition,
+  boundaryCandidateEntities,
+  type Layer,
   breakEntityAtPoints,
   CadDocument,
   CadEntity,
@@ -69,6 +81,7 @@ import {
   createCenterLineBetweenLines,
   createCenterMark,
   createId,
+  detectEnclosedBoundary,
   detectEnclosedLoops,
   detectEnclosedLoopsWithGapTol,
   DimensionalConstraintKind,
@@ -95,8 +108,10 @@ import {
   fillLoopsPerimeter,
   getEntityMetrics,
   filletLineAndArc,
+  filletLineAndCircle,
   sharpenPolylineEntity,
   refilletPolylineEntity,
+  filletTwoCurves,
   filletTwoLines,
   formatEntityListReport,
   fromOffsetPoint,
@@ -106,8 +121,8 @@ import {
   getLayer,
   isEntityLocked,
   isEntityVisible,
-  joinEntities,
-  lengthenEntity,
+  joinEntitiesForCommand,
+  lengthenEntityDetailed,
   LineEntity,
   makeBaseProps,
   maxFiniteTangentError,
@@ -142,6 +157,7 @@ import {
   trimEntityAtPoint,
   UserParameter,
   FREEZE_CURRENT_REFUSED,
+  setAllXrefLayers,
   layerMakeCurrent,
   auditAndRecoverDocument,
   auditDrawing,
@@ -150,10 +166,34 @@ import {
   resolveCommandName,
   type TableEntity,
   attributeDefaultValues,
+  newCopyValues,
+  perCopyBlockFields,
+  isTypedCommaModeActive,
   lengthReadingLine,
   parseAngleExpr,
+  parseCommandNumber,
   withInputUnits,
 } from '@core/index';
+import { commandStepCommaRole } from './commandStepComma';
+import {
+  LENGTHEN_MESSAGES,
+  lengthenModeKeyword,
+  validateLengthenValue,
+  type LengthenMode,
+} from '@core/lengthenText';
+import {
+  applyOffsetLayer,
+  hiddenOffsetLayerName,
+  isOffsetLayerOptionKeyword,
+  OFFSET_HIDDEN_LAYER_WARNING,
+  OFFSET_LAYER_INVALID_INPUT,
+  offsetLayerKeyword,
+  resolveInitialOffsetLayer,
+  resolveOffsetLayerMode,
+  resolveOffsetTargetLayerName,
+  writeOffsetLayerMode,
+  type OffsetLayerMode,
+} from '@core/offsetLayer';
 import { sameTableName, tableNameKey } from '@core/tableNames';
 import { isAngleInputStep, tryHandleAngleLockInput } from './angleInput';
 import { UNAVAILABLE_TEXT } from '@core/commandWords';
@@ -190,6 +230,7 @@ import {
   adaptRulesToMirror,
   adaptRulesToRotation,
   adaptRulesToScale,
+  adaptBoundStretch,
 } from '@parametric/index';
 
 export {
@@ -232,6 +273,7 @@ import { BOLTHOLES_CMD, boltHolesPicked, startBoltHoles } from './boltHoles';
 import { ARRAY_CLI_CMD, arrayObjectsPicked, handleArrayPromptInput, handleArrayPromptPoint, isArrayPromptPickStep, startArrayPrompts } from './arrayCommandLine';
 import { findBlocksNothingPicked, tryHandleFindBlocksInput, tryStartFindBlocksCommand } from './findBlocksCommand';
 import { isLayerMergePickStep, isLayerMergeTextStep, tryHandleLayerMergeInput, tryHandleLayerMergePoint, tryStartLayerMergeCommand } from './layerMergeCommand';
+import { isXrefLayerPickStep, tryHandleXrefLayerPickInput, tryHandleXrefLayerPickPoint, tryStartXrefLayerPick } from './xrefLayerCommands';
 import { isRenameTextStep, tryHandleRenameInput, tryStartRenameCommand } from './renameCommand';
 import { tryHandlePointStyleInput, tryStartPointStyleCommand } from './pointStyleCommand';
 import {
@@ -281,6 +323,30 @@ export interface CommandOptionChip {
   colorSwatches?: readonly string[];
 }
 
+export interface CommandUndoProgress {
+  step?: number;
+  points?: Point2D[];
+  basePoint?: Point2D | null;
+  numbers?: number[];
+  prompt?: string;
+  options?: CommandOptionChip[];
+  placeStampPlaced?: number;
+  roomTagMarks?: ActiveCommandState['roomTagMarks'];
+  pendingText?: string;
+  lineSegmentIds?: string[];
+  lineStartSuppressedHistory?: boolean[];
+  lineStartSnapHistory?: (SnapResult | null)[];
+  lineStartTypedHistory?: boolean[];
+  startSnap?: SnapResult | null;
+  startWasTyped?: boolean;
+  suppressedVertices?: number[];
+}
+
+export interface CommandUndoEntry {
+  before: CommandUndoProgress;
+  after: CommandUndoProgress;
+}
+
 export interface ActiveCommandState {
   name: string;
   step: number;
@@ -313,16 +379,31 @@ export interface ActiveCommandState {
   layerMerge?: { sources: string[]; target?: string };
   /** Pending text content for TEXT/LEADER */
   textCentered?: boolean;
-  offsetLayer?: 'Source' | 'Current';
+  offsetLayer?: OffsetLayerMode;
+  /** True when OFFSET layer toggles should persist to localStorage (false for scripts/LISP). */
+  offsetLayerPersist?: boolean;
+  /** ERASE: objects this command has erased so far, so OOPS restores all of them (see `withEraseSession`). */
+  erasedInCommand?: number;
   pendingText?: string;
   /** CUTLIST table language, captured once for both the canvas ghost and the placed table. */
   cutListLanguage?: AppLanguage;
   /** Deferred block definition for live PLACEBLOCK ghost preview (registered atomically on first stamp!) */
   pendingBlockDef?: BlockDefinition;
+  /**
+   * PLACEBLOCK of a My Blocks entry: the blocks it holds (and, when the user chose Replace, the block itself) and the
+   * layers it needs, written into the drawing with the first stamp, like `pendingBlockDef`.
+   */
+  pendingBlockDefs?: Record<string, BlockDefinition>;
+  pendingLayers?: Layer[];
   /** Template object placed by PLACETABLE (COUNT / BOM table) — shown as ghost at the cursor until clicked. */
   pendingEntity?: CadEntity;
   /** PLACEBLOCK started from the Symbol Library palette: when it ends nothing stays selected (the next smart tool starts verb-first). */
   fromSymbolLibrary?: boolean;
+  /**
+   * PLACEBLOCK from the INSERT dialog (insert-feltvaerdier-01): the field values the next copy gets (the dialog's, then
+   * the last ones typed), and whether the value box asks for them at each further copy.
+   */
+  blockValues?: { values: Record<string, string>; ask: boolean };
   /** Payload for Block Editor / Attributes / XREF canvas flows (blockXrefCommands.ts). */
   blockXref?: BlockXrefPayload;
   /** PLACEENTITIES: prepared annotation entities that follow the cursor as a ghost until clicked.
@@ -391,6 +472,10 @@ export interface ActiveCommandState {
   ghostEntities?: CadEntity[];
   /** Immutable source entities used to build a Power Edit confirmation preview. */
   previewSources?: readonly CadEntity[];
+  /** Repeating commands: per-step snapshots pushed inside this command so Ctrl+Z / U stays in the command. */
+  commandUndoHistory?: CommandUndoEntry[];
+  /** Repeating commands / LINE: entries undone inside this command so an immediate Ctrl+Y keeps command state in sync. */
+  commandRedoHistory?: CommandUndoEntry[];
 }
 
 /**
@@ -494,6 +579,7 @@ export function createPlaceBlockCommandState(
   scaleY = 1,
   rotDeg = 0,
   pendingBlockDef?: BlockDefinition,
+  blockValues?: { values: Record<string, string>; ask: boolean },
 ): ActiveCommandState {
   const sx = Number.isFinite(scaleX) && scaleX !== 0 ? scaleX : 1;
   const sy = Number.isFinite(scaleY) && scaleY !== 0 ? scaleY : 1;
@@ -504,10 +590,65 @@ export function createPlaceBlockCommandState(
     mode: 'PLACE',
     pendingText: blockName,
     ...(pendingBlockDef ? { pendingBlockDef } : {}),
+    ...(blockValues ? { blockValues: { values: { ...blockValues.values }, ask: blockValues.ask } } : {}),
     numbers: [sx, sy, rot],
     points: [],
     prompt: placeBlockPrompt(blockName, sx, sy, rot, 0),
     options: PLACEBLOCK_OPTIONS,
+  };
+}
+
+/** PLACEBLOCK mode while the value box of the copy just placed is open (insert-feltvaerdier-01). */
+export const PLACEBLOCK_FIELD_VALUES = 'FIELD_VALUES';
+
+/**
+ * The value box at the copy just placed: Enter writes the typed values to that copy (part of the same undo step, so one
+ * Ctrl+Z removes the copy with its values) and the next copies get them too. `stopAsking` turns the box off.
+ */
+export function applyPlaceBlockFieldValues(
+  state: ActiveCommandState,
+  values: Readonly<Record<string, string>>,
+  stopAsking = false,
+): CommandActionResult {
+  if (state.name !== 'PLACEBLOCK' || !state.blockValues) return { nextState: state };
+  const insertId = state.mode === PLACEBLOCK_FIELD_VALUES ? state.entityIds?.[0] : undefined;
+  const merged = { ...state.blockValues.values, ...values };
+  const nextState: ActiveCommandState = {
+    ...state,
+    mode: 'PLACE',
+    entityIds: undefined,
+    blockValues: { values: merged, ask: state.blockValues.ask && !stopAsking },
+  };
+  const blockName = state.pendingText ?? '';
+  const logs = stopAsking ? ['PLACEBLOCK: Field values are no longer asked for: new copies get the last values.'] : [];
+  if (!insertId) return { nextState, logs };
+  const changes = Object.entries(values);
+  const summary = changes.map(([k, v]) => `${k} = "${v}"`).join(', ');
+  return {
+    nextState,
+    docPatch: (d) => {
+      const at = d.entities.findIndex((e) => e.id === insertId && e.type === 'insert');
+      if (at < 0 || changes.length === 0) return d;
+      const ins = d.entities[at] as InsertEntity;
+      const asked = new Set(perCopyBlockFields(d.blocks[ins.blockName]).map((f) => f.key));
+      const next = { ...(ins.attributes ?? {}) };
+      let changed = false;
+      for (const [k, v] of changes) {
+        if (!asked.has(k) || next[k] === v) continue;
+        next[k] = v;
+        changed = true;
+      }
+      if (!changed) return d;
+      const entities = d.entities.slice();
+      entities[at] = { ...ins, attributes: next };
+      return { ...d, entities };
+    },
+    pushUndo: false,
+    amendsLastStep: true,
+    logs: [
+      ...(summary ? [historyLine('PLACEBLOCK: Copy {n} of "{name}": {values}.', { n: state.step ?? 0, name: blockName, values: summary })] : []),
+      ...logs,
+    ],
   };
 }
 
@@ -701,6 +842,8 @@ export interface CommandPointMeta {
   /** Object-pick step dragged from an empty spot: select by box from worldPt to this corner (window L→R, crossing R→L). */
   selectBoxTo?: Point2D;
   selectBoxCrossing?: boolean;
+  /** Shift held during an object-pick click or box drag: removes matched objects from the selection set. */
+  shiftKey?: boolean;
   /** Explicit RECTANG classification so commit never treats closed 4-vertex PLINE as RECTANG or attaches cut corners. */
   rectangMode?: 'sharp' | 'cut';
   /** Skip center coincidence/tangent fallbacks for circles/arcs whose center is derived from rim picks. */
@@ -848,8 +991,8 @@ function findCurveEndpointDist(
 
 function inferCornerTransitionConstraints(
   doc: CadDocument,
-  e1: LineEntity | Extract<CadEntity, { type: 'arc' }>,
-  e2: LineEntity | Extract<CadEntity, { type: 'arc' }>,
+  e1: LineEntity | Extract<CadEntity, { type: 'arc' }> | Extract<CadEntity, { type: 'circle' }>,
+  e2: LineEntity | Extract<CadEntity, { type: 'arc' }> | Extract<CadEntity, { type: 'circle' }>,
   bridge: LineEntity | Extract<CadEntity, { type: 'arc' }> | null | undefined,
   addTangency: boolean,
 ): CadDocument {
@@ -860,46 +1003,65 @@ function inferCornerTransitionConstraints(
     const bp1 = bridge.type === 'line' ? bridge.p2 : arcEndpoints(bridge).end;
     const bridgeSpan = dist(bp0, bp1);
     const tol = Math.min(1e-2, Math.max(1e-6, bridgeSpan * 0.45));
-    // Choose the best DISJOINT bridge-endpoint assignment (bp0->e1, bp1->e2) vs (bp1->e1, bp0->e2)
-    // so small fillets/chamfers (R <= 1e-2) never bind both source curves to bridge endpoint 0!
-    const m0_e1 = findCurveEndpointDist(e1, bp0);
-    const m1_e2 = findCurveEndpointDist(e2, bp1);
-    const m1_e1 = findCurveEndpointDist(e1, bp1);
-    const m0_e2 = findCurveEndpointDist(e2, bp0);
-    const costA = m0_e1.dist + m1_e2.dist;
-    const costB = m1_e1.dist + m0_e2.dist;
-    const useA = costA <= costB;
-    const pair1: [number, number] | null = useA
-      ? m0_e1.dist <= tol
-        ? [0, m0_e1.idx]
-        : null
-      : m1_e1.dist <= tol
-        ? [1, m1_e1.idx]
-        : null;
-    const pair2: [number, number] | null = useA
-      ? m1_e2.dist <= tol
-        ? [1, m1_e2.idx]
-        : null
-      : m0_e2.dist <= tol
-        ? [0, m0_e2.idx]
-        : null;
-    if (pair1) {
-      candidates.push({
-        id: createId(),
-        category: 'geometric',
-        kind: 'coincident',
-        entityIds: [bridge.id, e1.id],
-        pointIndices: pair1,
-      });
-    }
-    if (pair2) {
-      candidates.push({
-        id: createId(),
-        category: 'geometric',
-        kind: 'coincident',
-        entityIds: [bridge.id, e2.id],
-        pointIndices: pair2,
-      });
+    if (e1.type !== 'circle' && e2.type !== 'circle') {
+      // Choose the best DISJOINT bridge-endpoint assignment (bp0->e1, bp1->e2) vs (bp1->e1, bp0->e2)
+      // so small fillets/chamfers (R <= 1e-2) never bind both source curves to bridge endpoint 0!
+      const m0_e1 = findCurveEndpointDist(e1, bp0);
+      const m1_e2 = findCurveEndpointDist(e2, bp1);
+      const m1_e1 = findCurveEndpointDist(e1, bp1);
+      const m0_e2 = findCurveEndpointDist(e2, bp0);
+      const costA = m0_e1.dist + m1_e2.dist;
+      const costB = m1_e1.dist + m0_e2.dist;
+      const useA = costA <= costB;
+      const pair1: [number, number] | null = useA
+        ? m0_e1.dist <= tol
+          ? [0, m0_e1.idx]
+          : null
+        : m1_e1.dist <= tol
+          ? [1, m1_e1.idx]
+          : null;
+      const pair2: [number, number] | null = useA
+        ? m1_e2.dist <= tol
+          ? [1, m1_e2.idx]
+          : null
+        : m0_e2.dist <= tol
+          ? [0, m0_e2.idx]
+          : null;
+      if (pair1) {
+        candidates.push({
+          id: createId(),
+          category: 'geometric',
+          kind: 'coincident',
+          entityIds: [bridge.id, e1.id],
+          pointIndices: pair1,
+        });
+      }
+      if (pair2) {
+        candidates.push({
+          id: createId(),
+          category: 'geometric',
+          kind: 'coincident',
+          entityIds: [bridge.id, e2.id],
+          pointIndices: pair2,
+        });
+      }
+    } else {
+      // At least one entity is an untouched circle (no endpoints); bind only any trimmed line/arc endpoint.
+      const openEnt = e1.type !== 'circle' ? e1 : e2.type !== 'circle' ? e2 : null;
+      if (openEnt) {
+        const m0 = findCurveEndpointDist(openEnt, bp0);
+        const m1 = findCurveEndpointDist(openEnt, bp1);
+        const best = m0.dist <= m1.dist ? { bridgeIdx: 0, m: m0 } : { bridgeIdx: 1, m: m1 };
+        if (best.m.dist <= tol) {
+          candidates.push({
+            id: createId(),
+            category: 'geometric',
+            kind: 'coincident',
+            entityIds: [bridge.id, openEnt.id],
+            pointIndices: [best.bridgeIdx, best.m.idx],
+          });
+        }
+      }
     }
     if (addTangency) {
       candidates.push(
@@ -911,6 +1073,7 @@ function inferCornerTransitionConstraints(
   }
 
   // Sharp corner (R=0 fillet or D1=D2=0 chamfer): attach coincident at the meeting endpoints if they touch.
+  if (e1.type === 'circle' || e2.type === 'circle') return doc;
   const pts1 = e1.type === 'line' ? [e1.p1, e1.p2] : [arcEndpoints(e1).start, arcEndpoints(e1).end];
   const pts2 = e2.type === 'line' ? [e2.p1, e2.p2] : [arcEndpoints(e2).start, arcEndpoints(e2).end];
   let bestPair: [number, number] | null = null;
@@ -1014,6 +1177,21 @@ function lockedPick(state: ActiveCommandState, cmd: string, hit: CadEntity, doc:
   return lockedRefusal(state, cmd, splitLocked(doc, [hit]));
 }
 
+const ERASE_PICK_PROMPT = 'ERASE Select objects to erase (Shift+click to remove, Enter to erase):';
+
+function eraseSelectionPrompt(count: number): string {
+  if (count <= 0) return ERASE_PICK_PROMPT;
+  return count === 1
+    ? 'ERASE 1 object selected — press Enter to erase (Shift+click to remove):'
+    : `ERASE ${count} objects selected — press Enter to erase (Shift+click to remove):`;
+}
+
+function selectCountPrompt(state: ActiveCommandState, count: number): string {
+  if (state.name === 'SMARTDIM') return smartSelectionPrompt(count);
+  if (state.name === 'ERASE') return eraseSelectionPrompt(count);
+  return `${state.name} ${count} object(s) selected — click more or press Enter:`;
+}
+
 /** A box or ALL that left out `lockedCount` objects: the count follows the selection line. */
 function withLockedSkipped(res: CommandActionResult, cmd: string, lockedCount: number): CommandActionResult {
   return lockedCount > 0 ? { ...res, logs: [...(res.logs ?? []), lockedSkippedLine(cmd, lockedCount)] } : res;
@@ -1033,8 +1211,11 @@ export function isCommandTextStep(state: ActiveCommandState | null, typed = ''):
     return typed.trim() !== '' && parseCadInput(typed.trim()).kind === 'keyword';
   }
   if (state.name === 'GOTOURL' || state.mode === 'TEXT') return true;
-  // Room names may hold spaces ("Living Room"): the NAME prompt is always free text.
-  if (state.name === 'ROOMTAG' && state.mode === 'NAME') return true;
+  // Room names may hold spaces ("Living Room"): the NAME prompt is always free text;
+  // WIDTH also allows a space before a unit ("1200 mm") once the user has started typing.
+  if (state.name === 'ROOMTAG' && (state.mode === 'NAME' || (state.mode === 'WIDTH' && typed.trim().length > 0))) return true;
+  // CUTLIST material & thickness ("Birch 9", "Oak 0.5") holds a space between name and thickness.
+  if (state.name === 'CUTLIST' && state.mode === 'MATERIAL') return true;
   // FINDBLOCKS block names may hold spaces ("Chair 1"): Space must not end the name early.
   if (state.name === 'FINDBLOCKS' && state.mode === 'FINDBLOCKS_NAME') return true;
   // LAYMRG layer names may hold spaces ("Walls new").
@@ -1052,7 +1233,7 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
   if (state.name === 'UX_PICK' && state.mode === 'array-path') return true;
   if (isArrayPromptPickStep(state)) return true;
   if (state.mode === 'SELECT' || state.mode === 'PICKOBJ') return true;
-  if (isLayerMergePickStep(state)) return true;
+  if (isLayerMergePickStep(state) || isXrefLayerPickStep(state)) return true;
   const powerPick = powerEditObjectPick(state);
   if (powerPick !== undefined) return powerPick;
   // Window / Crossing corners are raw canvas points: no OSNAP, no ORTHO squashing the box into a line.
@@ -1166,6 +1347,11 @@ export interface CommandActionResult {
    */
   preSolved?: boolean;
   pushUndo?: boolean;
+  /**
+   * With pushUndo false: the patch completes the last undo step (the values typed for the copy just placed), so one
+   * Ctrl+Z still removes the copy with its values, and the drawing counts as changed.
+   */
+  amendsLastStep?: boolean;
   /** Descriptive label recorded on the Undo stack so Ctrl+Z / UNDO reports what was undone. */
   undoLabel?: string;
   /** Structured post-action feedback for the Outcome Strip and PASS 2 canvas flash. */
@@ -1174,6 +1360,11 @@ export interface CommandActionResult {
   logs?: string[];
   /** Entities deleted by ERASE so OOPS can restore them per-tab */
   erasedEntities?: CadEntity[];
+  /**
+   * The erased objects join those erased earlier in the same ERASE command (one click at a time), so OOPS brings
+   * back the whole ERASE, not only its last click (erase-oops-alt).
+   */
+  appendErased?: boolean;
   /** Constraints pruned by ERASE so OOPS can restore them when entities return */
   erasedConstraints?: ParametricConstraint[];
   /** Optional initial sub-tab when opening tabbed dialogs like styles / constraints */
@@ -1331,10 +1522,100 @@ function trimPickState(): ActiveCommandState {
   };
 }
 
-const offsetLayerOptions = [
-  { label: 'Source layer', labelDa: 'Kildelag', keyword: 'Source' },
-  { label: 'Current layer', labelDa: 'Aktivt lag', keyword: 'Current' },
-];
+function lengthenOptions(active?: LengthenMode): CommandOptionChip[] {
+  return [
+    { label: 'Delta', labelDa: 'Delta', keyword: 'D', ...(active === 'delta' ? { pressed: true } : {}) },
+    { label: 'Percent', labelDa: 'Procent', keyword: 'P', ...(active === 'percent' ? { pressed: true } : {}) },
+    { label: 'Total', labelDa: 'Total', keyword: 'T', ...(active === 'total' ? { pressed: true } : {}) },
+  ];
+}
+
+function lengthenCurrentMode(state: ActiveCommandState): LengthenMode {
+  if (state.mode === 'WAIT_PERCENT' || state.mode === 'percent') return 'percent';
+  if (state.mode === 'WAIT_TOTAL' || state.mode === 'total') return 'total';
+  return 'delta';
+}
+
+function lengthenWaitState(state: ActiveCommandState, mode: LengthenMode): ActiveCommandState {
+  const waitMode = mode === 'percent' ? 'WAIT_PERCENT' : mode === 'total' ? 'WAIT_TOTAL' : 'WAIT_DELTA';
+  const prompt =
+    mode === 'percent'
+      ? 'LENGTHEN Enter percentage (e.g. 150 or 50):'
+      : mode === 'total'
+        ? 'LENGTHEN Enter desired total length:'
+        : 'LENGTHEN Enter delta length (positive or negative):';
+  return {
+    ...state,
+    mode: waitMode,
+    numbers: [],
+    prompt,
+    options: lengthenOptions(mode),
+  };
+}
+
+function lengthenReadyState(state: ActiveCommandState, mode: LengthenMode, value: number): ActiveCommandState {
+  const prompt =
+    mode === 'percent'
+      ? `LENGTHEN Mode=percent (${value}). Click open line, arc, polyline, or spline near end to lengthen:`
+      : mode === 'total'
+        ? `LENGTHEN Mode=total (${value}). Click open line, arc, polyline, or spline near end to lengthen:`
+        : `LENGTHEN Mode=delta (${value}). Click open line, arc, polyline, or spline near end to lengthen:`;
+  return {
+    ...state,
+    mode,
+    numbers: [value],
+    prompt,
+    options: lengthenOptions(mode),
+  };
+}
+
+/** Clear any active LENGTHEN value after a refused CLI input so the next canvas click cannot apply an old value. */
+export function invalidateLengthenState(state: ActiveCommandState): ActiveCommandState {
+  return state.name === 'LENGTHEN' ? lengthenWaitState(state, lengthenCurrentMode(state)) : state;
+}
+
+function offsetLayerOptions(active: OffsetLayerMode) {
+  return [
+    { label: 'Source layer', labelDa: 'Kildelag', keyword: 'Source', ...(active === 'Source' ? { pressed: true } : {}) },
+    { label: 'Current layer', labelDa: 'Aktivt lag', keyword: 'Current', ...(active === 'Current' ? { pressed: true } : {}) },
+  ];
+}
+
+function offsetStep0State(
+  base: ActiveCommandState,
+  distVal: number,
+  mode: OffsetLayerMode,
+  kind: 'start' | 'selectOrDistance' | 'select' | 'next',
+): ActiveCommandState {
+  const layerText = mode === 'Source' ? 'Source' : 'Current';
+  const prompt =
+    kind === 'start'
+      ? `OFFSET Specify distance <${distVal}> or click object · Layer: ${layerText} [Source/Current]:`
+      : kind === 'selectOrDistance'
+        ? `OFFSET (Dist=${distVal}) Select object or enter distance · Layer: ${layerText} [Source/Current]:`
+        : kind === 'select'
+          ? `OFFSET (Dist=${distVal}) Select object to offset · Layer: ${layerText}:`
+          : `OFFSET (Dist=${distVal}) Select next object to offset or type new distance · Layer: ${layerText}:`;
+  return {
+    ...base,
+    step: 0,
+    mode: kind === 'select' || kind === 'next' ? 'PICK' : undefined,
+    entityIds: [],
+    numbers: [distVal],
+    offsetLayer: mode,
+    prompt,
+    options:
+      kind === 'start'
+        ? [
+            { label: '5', keyword: '5' },
+            { label: '10', keyword: '10' },
+            { label: '25', keyword: '25' },
+            { label: '50', keyword: '50' },
+            ...offsetLayerOptions(mode),
+          ]
+        : offsetLayerOptions(mode),
+  };
+}
 
 /** FILLET waits for its first pick with the same instruction and options at the start, after a radius change and after every corner. */
 function filletFirstPick(state: ActiveCommandState, radius: number): ActiveCommandState {
@@ -1344,7 +1625,7 @@ function filletFirstPick(state: ActiveCommandState, radius: number): ActiveComma
     mode: undefined,
     entityIds: [],
     clickPoints: [],
-    prompt: `FILLET (R=${radius}) Select first line or arc [Radius/Polyline/R=0]:`,
+    prompt: `FILLET (R=${radius}) First line/arc/circle [Radius/Polyline/R=0]:`,
     options: [
       { label: 'Radius', keyword: 'R' },
       { label: 'Polyline', keyword: 'P' },
@@ -1522,6 +1803,7 @@ function sameFilletArc(a: Extract<CadEntity, { type: 'arc' }>, b: Extract<CadEnt
  */
 function filletRadiusValue(text: string, parsed: ReturnType<typeof parseCadInput>): number | null {
   if (parsed.kind === 'number') return Number.isFinite(parsed.value) && parsed.value >= 0 ? parsed.value : null;
+  if (isTypedCommaModeActive()) return null;
   const comma = /^\+?(\d+),(\d+)$/.exec(text);
   if (!comma || /^[1-9]\d{0,2},\d{3}$/.test(text.replace(/^\+/, ''))) return null;
   return Number(`${comma[1]}.${comma[2]}`);
@@ -1726,6 +2008,110 @@ function scaleSelection(d: CadDocument, ids: ReadonlySet<string>, center: Point2
   };
 }
 
+/**
+ * MIRROR reverses every arc's CCW winding (`startAngle` ↔ `endAngle`), so non-arcLength dimension refs
+ * attached to a mirrored arc's `start` or `end` swap roles to keep tracking the mirrored geometric point.
+ * `arcLength` keeps `start`/`end` in CCW order so its sweep stays on the mirrored arc itself.
+ */
+function swapMirroredArcDimRefs(dim: DimensionEntity, mirroredArcIds: ReadonlySet<string>): DimensionEntity {
+  if (mirroredArcIds.size === 0 || dim.dimType === 'arcLength') return dim;
+  const swap = (ref: DimensionEntity['assocRef1']): DimensionEntity['assocRef1'] => {
+    if (!ref || !mirroredArcIds.has(ref.entityId)) return ref;
+    if (ref.pointRole === 'start') return { ...ref, pointRole: 'end' };
+    if (ref.pointRole === 'end') return { ...ref, pointRole: 'start' };
+    return ref;
+  };
+  const r1 = swap(dim.assocRef1);
+  const r2 = swap(dim.assocRef2);
+  const r3 = swap(dim.assocRef3);
+  if (r1 === dim.assocRef1 && r2 === dim.assocRef2 && r3 === dim.assocRef3) return dim;
+  return { ...dim, assocRef1: r1, assocRef2: r2, assocRef3: r3 };
+}
+
+/**
+ * True when an unlocked, unselected associative dimension's entire definition belongs to `ids`, so mirroring
+ * its text/frame/sector along with the geometry keeps angular sectors, radius rim angles, linear orientation
+ * (e.g. across a 45° axis), and arc-length winding exact. Ordinate dimensions stay on their drawing origin.
+ */
+function shouldMirrorAssociatedDim(e: DimensionEntity, d: CadDocument, ids: ReadonlySet<string>): boolean {
+  if (ids.has(e.id) || isEntityLocked(e, d)) return false;
+  if (e.dimType === 'ordinate') return false;
+  const inSet = (ref: DimensionEntity['assocRef1']) => Boolean(ref && ids.has(ref.entityId));
+  switch (e.dimType) {
+    case 'linear':
+    case 'aligned':
+      return inSet(e.assocRef1) && inSet(e.assocRef2);
+    case 'angular':
+      if (e.assocRef2?.pointRole === 'edge' && e.assocRef3?.pointRole === 'edge') {
+        return inSet(e.assocRef2) && inSet(e.assocRef3);
+      }
+      return Boolean(e.p3) && inSet(e.assocRef1) && inSet(e.assocRef2) && inSet(e.assocRef3);
+    case 'radius':
+    case 'diameter':
+    case 'jogged':
+      return inSet(e.assocRef1) && (!e.assocRef2 || inSet(e.assocRef2));
+    case 'arcLength':
+      return Boolean(e.p3) && inSet(e.assocRef1) && inSet(e.assocRef2) && inSet(e.assocRef3);
+    default:
+      return false;
+  }
+}
+
+/** MIRROR with "erase source": transforms in place keeping entity IDs, groups, handles, and live links. */
+function mirrorSelection(
+  d: CadDocument,
+  ids: ReadonlySet<string>,
+  p1: Point2D,
+  p2: Point2D,
+): { doc: CadDocument; logs: string[] } {
+  const mirroredArcIds = new Set<string>();
+  for (const e of d.entities) {
+    if (e.type === 'arc' && ids.has(e.id)) mirroredArcIds.add(e.id);
+  }
+  const entities = d.entities.map((e) => {
+    if (ids.has(e.id)) {
+      const m = mirrorEntity(e, p1, p2);
+      return m.type === 'dimension' ? swapMirroredArcDimRefs(m, mirroredArcIds) : m;
+    }
+    if (e.type === 'dimension') {
+      if (shouldMirrorAssociatedDim(e, d, ids)) {
+        return swapMirroredArcDimRefs(mirrorEntity(e, p1, p2), mirroredArcIds);
+      }
+      if (mirroredArcIds.size > 0) {
+        return swapMirroredArcDimRefs(e, mirroredArcIds);
+      }
+    }
+    return e;
+  });
+  let layouts = d.layouts;
+  if (mirroredArcIds.size > 0) {
+    let layoutsChanged = false;
+    const nextLayouts = d.layouts.map((l) => {
+      if (!l.paperEntities?.length) return l;
+      let paperChanged = false;
+      const paperEntities = l.paperEntities.map((pe) => {
+        if (pe.type !== 'dimension') return pe;
+        const swapped = swapMirroredArcDimRefs(pe, mirroredArcIds);
+        if (swapped !== pe) paperChanged = true;
+        return swapped;
+      });
+      if (!paperChanged) return l;
+      layoutsChanged = true;
+      return { ...l, paperEntities };
+    });
+    if (layoutsChanged) layouts = nextLayouts;
+  }
+  const nextDoc: CadDocument = { ...d, entities, layouts };
+  const moved = rerouteConnectedWires(healSmartWallOpenings(nextDoc).doc, ids).doc;
+  const identity = new Map<string, string>();
+  for (const id of ids) identity.set(id, id);
+  const adapted = adaptRulesToMirror(moved, identity);
+  return {
+    doc: adapted.doc,
+    logs: adapted.removed > 0 ? [paramMsg('mirrorRulesRemoved', { cmd: 'MIRROR', n: adapted.removed })] : [],
+  };
+}
+
 /** ALIGN turns (and with Scale resizes) the objects in place: their axis and size rules follow as for ROTATE / SCALE. */
 function alignSelection(
   d: CadDocument, byId: ReadonlyMap<string, CadEntity>, ids: ReadonlySet<string>, factor: number,
@@ -1757,10 +2143,16 @@ function rotateResultLogs(doc: CadDocument, ids: ReadonlySet<string>, isCopy: bo
   return logs;
 }
 
+export interface StartCommandOptions {
+  /** True when started from a `.scr` script or AutoLISP so interactive UI preferences do not override script defaults. */
+  fromScript?: boolean;
+}
+
 export function startCommand(
   cmdName: string,
   doc: CadDocument,
   selectedIds: ReadonlySet<string>,
+  opts?: StartCommandOptions,
 ): CommandActionResult {
   const name = cmdName.toUpperCase();
   // laast-lag-besked-01: an edit command never asks to select again what is already selected but locked. All locked:
@@ -1771,17 +2163,18 @@ export function startCommand(
     const split = splitLocked(doc, selectedIds);
     if (split.locked.length > 0) {
       if (split.editable.length === 0) return lockedRefusal(null, name, split);
-      const res = startCommandInner(name, doc, new Set(split.editable.map((e) => e.id)));
+      const res = startCommandInner(name, doc, new Set(split.editable.map((e) => e.id)), opts);
       return { ...res, logs: [lockedSkippedLine(name, split.locked.length), ...(res.logs ?? [])] };
     }
   }
-  return startCommandInner(cmdName, doc, selectedIds);
+  return startCommandInner(cmdName, doc, selectedIds, opts);
 }
 
 function startCommandInner(
   cmdName: string,
   doc: CadDocument,
   selectedIds: ReadonlySet<string>,
+  opts?: StartCommandOptions,
 ): CommandActionResult {
   const name = cmdName.toUpperCase();
   const bxStart = tryStartBlockXrefCommand(name, doc, selectedIds);
@@ -1792,6 +2185,8 @@ function startCommandInner(
   if (layerMergeStart) return layerMergeStart;
   const pointStyleStart = tryStartPointStyleCommand(name, doc);
   if (pointStyleStart) return pointStyleStart;
+  const xrefLayerPick = tryStartXrefLayerPick(name, doc, selectedIds);
+  if (xrefLayerPick) return xrefLayerPick;
   const renameStart = tryStartRenameCommand(name, doc, selectedIds);
   if (renameStart) return renameStart;
   const sheetStart = tryStartSheetCommand(name, doc, selectedIds);
@@ -2080,7 +2475,8 @@ function startCommandInner(
     case 'LAYON':
       return {
         nextState: null,
-        docPatch: (d) => ({ ...d, layers: d.layers.map((l) => ({ ...l, visible: true, frozen: false })) }),
+        // The Xref layers (`x|A`) too, as the layer list shows them (xref-lag-i-laglisten-01).
+        docPatch: (d) => setAllXrefLayers({ ...d, layers: d.layers.map((l) => ({ ...l, visible: true, frozen: false })) }, { visible: true, frozen: false }),
         pushUndo: !doc.activeTraceId,
         logs: ['LAYON: All layers turned On and Thawed.'],
       };
@@ -2098,7 +2494,8 @@ function startCommandInner(
       if (name === 'LAYISO') {
         return {
           nextState: null,
-          docPatch: (d) => ({ ...d, currentLayer: targetLayer, layers: d.layers.map((l) => ({ ...l, visible: l.name === targetLayer })) }),
+          // Facit: LAYISO turns the Xref layers (`x|A`) off as well (xref-lag-i-laglisten-01).
+          docPatch: (d) => setAllXrefLayers({ ...d, currentLayer: targetLayer, layers: d.layers.map((l) => ({ ...l, visible: l.name === targetLayer })) }, { visible: false }),
           pushUndo: !doc.activeTraceId,
           logs: [`LAYISO: Isolated layer "${targetLayer}".`],
         };
@@ -2188,12 +2585,8 @@ function startCommandInner(
           step: 0,
           mode: 'delta',
           numbers: [defDelta],
-          prompt: `LENGTHEN Mode=Delta (+${defDelta}). Click line/arc near end or [Delta/Percent/Total]:`,
-          options: [
-            { label: 'Delta', keyword: 'DE' },
-            { label: 'Percent', keyword: 'P' },
-            { label: 'Total', keyword: 'T' },
-          ],
+          prompt: `LENGTHEN Mode=Delta (+${defDelta}). Click open line, arc, polyline, or spline near end or [Delta/Percent/Total]:`,
+          options: lengthenOptions('delta'),
           points: [],
         },
       };
@@ -2362,10 +2755,15 @@ function startCommandInner(
       return {
         nextState: {
           name: 'ERASE',
-          step: 0,
-          prompt: 'ERASE Click objects to erase or type ALL (Esc to finish):',
-          options: [{ label: 'All', keyword: 'ALL' }],
+          step: -1,
+          mode: 'SELECT',
+          prompt: ERASE_PICK_PROMPT,
+          options: [
+            { label: 'Erase', keyword: 'DONE' },
+            { label: 'All', keyword: 'ALL' },
+          ],
           points: [],
+          entityIds: [],
         },
       };
     }
@@ -2422,7 +2820,7 @@ function startCommandInner(
           },
         };
       }
-      const { joined, consumedIds } = joinEntities(selEntities);
+      const { joined, consumedIds } = joinEntitiesForCommand(selEntities);
       const collectOpenEnds = (ents: readonly CadEntity[]): Point2D[] => {
         const pts: Point2D[] = [];
         for (const e of ents) {
@@ -2456,6 +2854,9 @@ function startCommandInner(
       }
       const unjoined = selEntities.filter((e) => !consumedIds.has(e.id));
       const gapPoints = unjoined.length > 0 ? collectOpenEnds(unjoined) : undefined;
+      const allLines = joined.every((e) => e.type === 'line');
+      const allArcs = joined.every((e) => e.type === 'arc');
+      const allPolylines = joined.every((e) => e.type === 'polyline');
       return {
         nextState: null,
         docPatch: (d) =>
@@ -2467,17 +2868,36 @@ function startCommandInner(
         undoLabel: `Join (${consumedIds.size} → ${joined.length})`,
         outcome: {
           cmd: 'JOIN',
-          summary:
-            unjoined.length > 0
-              ? `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'polyline' : 'polylines'} (${unjoined.length} had a gap).`
-              : `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'polyline' : 'polylines'}.`,
+          summary: allLines
+            ? unjoined.length > 0
+              ? `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'line' : 'lines'} (${unjoined.length} had a gap).`
+              : `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'line' : 'lines'}.`
+            : allArcs
+              ? unjoined.length > 0
+                ? `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'arc' : 'arcs'} (${unjoined.length} had a gap).`
+                : `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'arc' : 'arcs'}.`
+              : allPolylines
+                ? unjoined.length > 0
+                  ? `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'polyline' : 'polylines'} (${unjoined.length} had a gap).`
+                  : `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'polyline' : 'polylines'}.`
+                : unjoined.length > 0
+                  ? `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'object' : 'objects'} (${unjoined.length} had a gap).`
+                  : `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'object' : 'objects'}.`,
           tone: 'success',
           scope: 'selection',
           changedIds: joined.map((e) => e.id),
           gapPoints,
         },
         selection: new Set(joined.map((e) => e.id)),
-        logs: [`JOIN: Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'polyline' : 'polylines'}.`],
+        logs: [
+          allLines
+            ? `JOIN: Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'line' : 'lines'}.`
+            : allArcs
+              ? `JOIN: Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'arc' : 'arcs'}.`
+              : allPolylines
+                ? `JOIN: Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'polyline' : 'polylines'}.`
+                : `JOIN: Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'object' : 'objects'}.`,
+        ],
       };
     }
 
@@ -2536,7 +2956,7 @@ function startCommandInner(
         };
       }
       const lines = [LIST_REPORT_HEADER];
-      for (const e of doc.entities) {
+      for (const e of spaceEntities(doc)) {
         if (selectedIds.has(e.id)) lines.push(...formatEntityListReport(e, doc));
       }
       return { nextState: null, executed: true, logs: lines };
@@ -2765,7 +3185,7 @@ function startCommandInner(
         };
         return {
           nextState: null,
-          docPatch: (d) => ({ ...d, entities: [hEntity, ...d.entities] }),
+          docPatch: (d) => ({ ...d, entities: insertFillInDrawOrder(d, hEntity, assocIds) }),
           pushUndo: true,
           logs: [historyLineCount(selLoops.length, 'HATCH: Filled 1 selected boundary loop with {pattern}{assoc}.',
             'HATCH: Filled {count} selected boundary loops with {pattern}{assoc}.',
@@ -2838,23 +3258,28 @@ function startCommandInner(
       };
     }
 
-    case 'OFFSET':
+    case 'OFFSET': {
+      const distVal = doc.settings.offsetDist || 10;
+      const fromScript = Boolean(opts?.fromScript);
+      const layerMode = resolveInitialOffsetLayer(fromScript ? 'script' : 'interactive');
       return {
-        nextState: {
-          name: 'OFFSET',
-          step: 0,
-          numbers: [doc.settings.offsetDist || 10],
-          prompt: `OFFSET Specify distance <${doc.settings.offsetDist || 10}> or click object · Layer: Current [Source/Current]:`,
-          options: [
-            { label: '5', keyword: '5' },
-            { label: '10', keyword: '10' },
-            { label: '25', keyword: '25' },
-            { label: '50', keyword: '50' },
-            ...offsetLayerOptions,
-          ],
-          points: [],
-        },
+        nextState: offsetStep0State(
+          {
+            name: 'OFFSET',
+            step: 0,
+            numbers: [distVal],
+            offsetLayer: layerMode,
+            offsetLayerPersist: !fromScript,
+            prompt: '',
+            options: [],
+            points: [],
+          },
+          distVal,
+          layerMode,
+          'start',
+        ),
       };
+    }
 
     case 'TRIM':
       return { nextState: trimPickState() };
@@ -2910,7 +3335,7 @@ function startCommandInner(
         nextState: {
           name: 'BREAK',
           step: 0,
-          prompt: 'BREAK Select line, polyline, circle, or arc to break:',
+          prompt: 'BREAK Select line, polyline, circle, arc, ellipse, or spline to break:',
           options: [],
           points: [],
           entityIds: [],
@@ -3190,77 +3615,235 @@ function rotateTarget(state: ActiveCommandState, angle: number, precision?: numb
   };
 }
 
-/** Diagnose only an isolated straight chain. Never add the hypothetical closing edge to the drawing. */
+/** Diagnose an isolated open contour of lines and/or arcs. Never add the hypothetical closing edge to the drawing. */
 function boundaryGapHint(doc: CadDocument, click: Point2D, leaks: readonly Point2D[]): Point2D | null {
   if (leaks.length < 2) return null;
-  const key = (p: Point2D) => `${p.x},${p.y}`;
-  const ends = new Set(leaks.map(key));
-  const links = new Map<string, { to: Point2D; source: CadEntity }[]>();
-  const link = (from: Point2D, to: Point2D, source: CadEntity) => {
-    const id = key(from);
-    const neighbors = links.get(id);
-    if (neighbors) neighbors.push({ to, source });
-    else links.set(id, [{ to, source }]);
+  // Weld nearly identical joint endpoints (handles trig rounding on arc endpoints like cos(π/2))
+  // without ever bridging real drafting gaps (>= 1e-4).
+  const jointTol = 1e-5;
+  const nodes: Point2D[] = [];
+  const getNode = (p: Point2D): number => {
+    for (let i = 0; i < nodes.length; i++) {
+      if (Math.abs(nodes[i].x - p.x) <= jointTol && Math.abs(nodes[i].y - p.y) <= jointTol && dist(nodes[i], p) <= jointTol) {
+        return i;
+      }
+    }
+    nodes.push({ x: p.x, y: p.y });
+    return nodes.length - 1;
   };
-  // Exact joints only. Snapping nearby ends here would invent connections the search did not make.
-  for (const e of doc.entities) {
-    if ((e.type !== 'line' && e.type !== 'polyline') || !isEntityVisible(e, doc)) continue;
-    if (e.type === 'polyline' && (e.closed || e.vertices.some(v => v.bulge))) continue;
+
+  const ends = new Set<number>();
+  const leakNodeToPt = new Map<number, Point2D>();
+  for (const lk of leaks) {
+    const id = getNode(lk);
+    ends.add(id);
+    if (!leakNodeToPt.has(id)) leakNodeToPt.set(id, lk);
+  }
+
+  interface GapEdge {
+    to: number;
+    source: CadEntity;
+    bulge: number;
+    arc?: Arc2D;
+  }
+  const links = new Map<number, GapEdge[]>();
+  const link = (from: number, to: number, source: CadEntity, bulge: number, arc?: Arc2D) => {
+    const neighbors = links.get(from);
+    if (neighbors) neighbors.push({ to, source, bulge, arc });
+    else links.set(from, [{ to, source, bulge, arc }]);
+  };
+
+  for (const e of boundaryCandidateEntities(doc)) {
+    if ((e.type !== 'line' && e.type !== 'arc' && e.type !== 'polyline') || !isEntityVisible(e, doc)) continue;
+    if (e.type === 'polyline' && e.closed) continue;
     for (const edge of entityToPrimitives(e, doc)) {
-      if (edge.kind !== 'segment') continue;
-      link(edge.p1, edge.p2, e);
-      link(edge.p2, edge.p1, e);
+      if (edge.kind === 'segment') {
+        const u = getNode(edge.p1);
+        const v = getNode(edge.p2);
+        if (u === v) continue;
+        link(u, v, e, 0);
+        link(v, u, e, 0);
+      } else if (edge.kind === 'arc') {
+        const p1 = polarPoint(edge.center, edge.radius, edge.startAngle);
+        const p2 = polarPoint(edge.center, edge.radius, edge.endAngle);
+        const u = getNode(p1);
+        const v = getNode(p2);
+        if (u === v) continue;
+        const b = arcToBulge(edge.startAngle, edge.endAngle, !!edge.clockwise);
+        const fwdArc: Arc2D = {
+          center: edge.center,
+          radius: edge.radius,
+          startAngle: edge.startAngle,
+          endAngle: edge.endAngle,
+          clockwise: !!edge.clockwise,
+        };
+        const revArc: Arc2D = {
+          center: edge.center,
+          radius: edge.radius,
+          startAngle: edge.endAngle,
+          endAngle: edge.startAngle,
+          clockwise: !edge.clockwise,
+        };
+        link(u, v, e, b, fwdArc);
+        link(v, u, e, -b, revArc);
+      }
     }
   }
 
-  let candidate: { path: Point2D[]; sources: Set<CadEntity> } | undefined;
-  for (const start of leaks) {
-    const first = links.get(key(start));
-    if (!ends.delete(key(start)) || first?.length !== 1) continue;
-    const path = [start];
+  interface GapCandidate {
+    nodeIds: number[];
+    edges: GapEdge[];
+    sources: Set<CadEntity>;
+    closingBulge: number;
+  }
+  const eps = 1e-3;
+
+  const continuationBulge = (
+    endPt: Point2D,
+    neighborPt: Point2D,
+    otherPt: Point2D,
+    edgeFromEndToNeighbor: GapEdge,
+    /** Direction of the returned bulge: true for `endPt -> otherPt`, false for `otherPt -> endPt`. */
+    fromEndToOther: boolean,
+  ): { ok: boolean; bulge: number } => {
+    if (!edgeFromEndToNeighbor.arc) {
+      return { ok: distPointToSegment(endPt, neighborPt, otherPt) <= eps, bulge: 0 };
+    }
+    const arc = edgeFromEndToNeighbor.arc;
+    if (Math.abs(dist(otherPt, arc.center) - arc.radius) > eps) return { ok: false, bulge: 0 };
+    // edgeFromEndToNeighbor leaves endPt toward neighborPt with bulge `b`.
+    // Continuing PAST endPt away from neighborPt goes in the OPPOSITE angular direction of `b`!
+    const continueCCW = edgeFromEndToNeighbor.bulge < 0;
+    const angEnd = angleBetweenPoints(arc.center, endPt);
+    const angOther = angleBetweenPoints(arc.center, otherPt);
+    const da = continueCCW ? arcSweepCCW(angEnd, angOther) : arcSweepCCW(angOther, angEnd);
+    const existingSweep = arc.clockwise
+      ? arcSweepCCW(arc.endAngle, arc.startAngle)
+      : arcSweepCCW(arc.startAngle, arc.endAngle);
+    if (da <= 1e-7 || da >= Math.PI * 0.5 || existingSweep + da >= TWO_PI - 1e-4) {
+      return { ok: false, bulge: 0 };
+    }
+    const rawBulge = Math.tan(da * 0.25) * (continueCCW ? 1 : -1);
+    return { ok: true, bulge: fromEndToOther ? rawBulge : -rawBulge };
+  };
+
+  let candidate: GapCandidate | undefined;
+  for (const startId of Array.from(ends)) {
+    const first = links.get(startId);
+    if (!ends.delete(startId) || first?.length !== 1) continue;
+    const nodeIds = [startId];
+    const chainEdges: GapEdge[] = [];
     const sources = new Set<CadEntity>();
     let edge = first[0];
     while (true) {
-      const previous = path[path.length - 1];
-      path.push(edge.to);
+      const previous = nodeIds[nodeIds.length - 1];
+      nodeIds.push(edge.to);
+      chainEdges.push(edge);
       sources.add(edge.source);
-      const next = links.get(key(edge.to))!;
+      const next = links.get(edge.to)!;
       if (next.length !== 2) break;
-      edge = key(next[0].to) === key(previous) ? next[1] : next[0];
+      edge = next[0].to === previous ? next[1] : next[0];
     }
-    const last = key(path[path.length - 1]);
-    if (links.get(last)!.length !== 1 || !ends.delete(last) || !pointInPolygon(click, path)) continue;
+    const lastId = nodeIds[nodeIds.length - 1];
+    if (links.get(lastId)!.length !== 1 || !ends.delete(lastId)) continue;
+
+    const a = leakNodeToPt.get(nodeIds[0]) ?? nodes[nodeIds[0]];
+    const b = leakNodeToPt.get(lastId) ?? nodes[lastId];
+    const lastEdge = chainEdges[chainEdges.length - 1];
+    const revLastEdge: GapEdge = {
+      to: nodeIds[nodeIds.length - 2],
+      source: lastEdge.source,
+      bulge: -lastEdge.bulge,
+      arc: lastEdge.arc
+        ? { ...lastEdge.arc, startAngle: lastEdge.arc.endAngle, endAngle: lastEdge.arc.startAngle, clockwise: !lastEdge.arc.clockwise }
+        : undefined,
+    };
+    const contA = continuationBulge(a, nodes[nodeIds[1]], b, chainEdges[0], false);
+    const contB = continuationBulge(b, nodes[nodeIds[nodeIds.length - 2]], a, revLastEdge, true);
+    const closingBulge = contB.ok ? contB.bulge : contA.ok ? contA.bulge : 0;
+
+    const closedVerts: PolylineVertex[] = nodeIds.map((nid, idx) => {
+      const pt = nodes[nid];
+      const blg = idx < chainEdges.length ? chainEdges[idx].bulge : closingBulge;
+      return Math.abs(blg) > 1e-9 ? { x: pt.x, y: pt.y, bulge: blg } : { x: pt.x, y: pt.y };
+    });
+    if (!pointInBulgePolyline(click, closedVerts)) continue;
     if (candidate) return null;
-    candidate = { path, sources };
+    candidate = { nodeIds, edges: chainEdges, sources, closingBulge };
   }
   if (!candidate) return null;
 
-  const { path, sources } = candidate;
-  const n = path.length;
+  const { nodeIds, edges: chainEdges, sources, closingBulge } = candidate;
+  const n = nodeIds.length;
+  const hasArc = chainEdges.some((ed) => Math.abs(ed.bulge) > 1e-9);
   // Bound the pairwise simplicity check. A hint is optional on complex outlines.
-  if (n < 4 || n > 256) return null;
-  const a = path[0], b = path[n - 1];
-  const eps = 1e-3;
-  // Require a continuation of an existing edge, not an arbitrary chord across an open U.
-  if (distPointToSegment(a, path[1], b) > eps && distPointToSegment(b, path[n - 2], a) > eps) return null;
+  if ((hasArc ? n < 2 : n < 4) || n > 256) return null;
+  const a = leakNodeToPt.get(nodeIds[0]) ?? nodes[nodeIds[0]];
+  const b = leakNodeToPt.get(nodeIds[n - 1]) ?? nodes[nodeIds[n - 1]];
+
+  // Require a continuation of an existing edge (straight or circular arc), not an arbitrary chord across an open U.
+  const lastEdge = chainEdges[chainEdges.length - 1];
+  const revLastEdge: GapEdge = {
+    to: nodeIds[n - 2],
+    source: lastEdge.source,
+    bulge: -lastEdge.bulge,
+    arc: lastEdge.arc
+      ? { ...lastEdge.arc, startAngle: lastEdge.arc.endAngle, endAngle: lastEdge.arc.startAngle, clockwise: !lastEdge.arc.clockwise }
+      : undefined,
+  };
+  const contA = continuationBulge(a, nodes[nodeIds[1]], b, chainEdges[0], false);
+  const contB = continuationBulge(b, nodes[nodeIds[n - 2]], a, revLastEdge, true);
+  if (!contA.ok && !contB.ok) return null;
+
   const gap = dist(a, b);
   for (const other of leaks) {
-    if (key(other) === key(a) || key(other) === key(b)) continue;
+    if (dist(other, a) <= jointTol || dist(other, b) <= jointTol) continue;
     if (dist(other, a) <= gap + eps || dist(other, b) <= gap + eps) return null;
   }
-  const bounds = bboxExpand(bboxFromPoints(path), eps);
-  for (const e of doc.entities) {
+
+  // Build sampled closed polygon for bbox interference & pairwise simplicity / perimeter checks
+  const sampled: Point2D[] = [];
+  for (let i = 0; i < n; i++) {
+    const p1 = nodes[nodeIds[i]];
+    const p2 = nodes[nodeIds[(i + 1) % n]];
+    const blg = i < chainEdges.length ? chainEdges[i].bulge : closingBulge;
+    if (Math.abs(blg) > 1e-9) {
+      const arc = bulgeToArc(p1, p2, blg);
+      if (arc) {
+        const pts = sampleArc(arc, undefined, 8);
+        for (let k = 0; k < pts.length - 1; k++) sampled.push(pts[k]);
+        continue;
+      }
+    }
+    sampled.push(p1);
+  }
+  const m = sampled.length;
+  if (m < 3 || m > 512) return null;
+
+  const bounds = bboxExpand(bboxFromPoints(sampled), eps);
+  for (const e of boundaryCandidateEntities(doc)) {
     if (sources.has(e) || !isEntityVisible(e, doc)) continue;
     if (bboxIntersects(bounds, entityBBox(e, doc)) && entityToPrimitives(e, doc).length) return null;
   }
-  // Include the closing edge when rejecting crossings, overlaps, and clicks on the perimeter.
+  // Reject clicks on the real/imagined perimeter (exact arc check for curved edges!) and self-crossings.
   for (let i = 0; i < n; i++) {
-    const p = path[i], q = path[(i + 1) % n];
+    const p1 = nodes[nodeIds[i]];
+    const p2 = nodes[nodeIds[(i + 1) % n]];
+    const blg = i < chainEdges.length ? chainEdges[i].bulge : closingBulge;
+    if (Math.abs(blg) > 1e-9) {
+      const arc = bulgeToArc(p1, p2, blg);
+      if (arc && closestPointOnArc(click, arc).dist <= eps) return null;
+    } else if (distPointToSegment(click, p1, p2) <= eps) {
+      return null;
+    }
+  }
+  for (let i = 0; i < m; i++) {
+    const p = sampled[i], q = sampled[(i + 1) % m];
     if (dist(p, q) <= eps || distPointToSegment(click, p, q) <= eps) return null;
-    for (let j = 0; j < n; j++) {
-      if (j === i || j === (i + 1) % n) continue;
-      if (distPointToSegment(path[j], p, q) <= eps) return null;
-      if (j > i + 1 && !(i === 0 && j === n - 1) && intersectSegments(p, q, path[j], path[(j + 1) % n])) return null;
+    for (let j = 0; j < m; j++) {
+      if (j === i || j === (i + 1) % m) continue;
+      if (distPointToSegment(sampled[j], p, q) <= eps) return null;
+      if (j > i + 1 && !(i === 0 && j === m - 1) && intersectSegments(p, q, sampled[j], sampled[(j + 1) % m])) return null;
     }
   }
   return (dist(click, a) - dist(click, b) || a.x - b.x || a.y - b.y) <= 0 ? a : b;
@@ -3456,6 +4039,415 @@ function newDimLayer(doc: CadDocument, cmd: string): { layer: string; note: stri
   return { layer, note: dimLayerNote(doc, cmd, layer), outcome: dimLayerOutcome(doc, cmd, layer) };
 }
 
+function captureCommandProgress(state: ActiveCommandState): CommandUndoProgress {
+  switch (state.name) {
+    case 'DIMCONTINUE':
+      return {
+        points: state.points.slice(),
+        numbers: state.numbers?.slice(),
+        basePoint: state.basePoint ?? null,
+      };
+    case 'DIMBASELINE':
+      return { numbers: state.numbers?.slice() };
+    case 'PLACEBLOCK':
+      return { step: state.step, basePoint: state.basePoint ?? null };
+    case 'PLACEENTITIES':
+      return {
+        placeStampPlaced: state.placeStamp?.placed ?? 0,
+        prompt: state.prompt,
+        options: state.options,
+      };
+    case 'WALLOPENING':
+    case 'ROOMTAG':
+    case 'WIRECONNECT':
+    case 'SKETCH':
+      return {
+        step: state.step,
+        prompt: state.prompt,
+        options: state.options,
+        roomTagMarks: state.roomTagMarks,
+      };
+    case 'MVIEW':
+      return {
+        numbers: state.numbers?.slice(),
+        prompt: state.prompt,
+        options: state.options,
+        pendingText: state.pendingText,
+      };
+    case 'TRIM':
+    case 'EXTEND':
+      return { step: state.step };
+    case 'LINE':
+      return {
+        step: state.step,
+        points: state.points.slice(),
+        basePoint: state.basePoint ?? null,
+        prompt: state.prompt,
+        options: state.options,
+        lineSegmentIds: state.lineSegmentIds?.slice(),
+        lineStartSuppressedHistory: state.lineStartSuppressedHistory?.slice(),
+        lineStartSnapHistory: state.lineStartSnapHistory?.slice(),
+        lineStartTypedHistory: state.lineStartTypedHistory?.slice(),
+        startSnap: state.startSnap ?? null,
+        startWasTyped: state.startWasTyped,
+        suppressedVertices: state.suppressedVertices?.slice(),
+      };
+    default:
+      return {};
+  }
+}
+
+function applyCommandProgress(state: ActiveCommandState, p: CommandUndoProgress): ActiveCommandState {
+  switch (state.name) {
+    case 'DIMCONTINUE':
+      return {
+        ...state,
+        ...(p.points ? { points: p.points.slice() } : {}),
+        ...(p.numbers ? { numbers: p.numbers.slice() } : {}),
+        ...(p.basePoint !== undefined ? { basePoint: p.basePoint } : {}),
+      };
+    case 'DIMBASELINE':
+      return {
+        ...state,
+        ...(p.numbers ? { numbers: p.numbers.slice() } : {}),
+      };
+    case 'PLACEBLOCK': {
+      const nextStep = p.step ?? Math.max(0, (state.step ?? 0) - 1);
+      const [sx = 1, sy = sx, rot = 0] = state.numbers ?? [];
+      return {
+        ...state,
+        step: nextStep,
+        ...(p.basePoint !== undefined ? { basePoint: p.basePoint } : {}),
+        prompt: placeBlockPrompt(state.pendingText ?? '', sx, sy, rot, nextStep),
+      };
+    }
+    case 'PLACEENTITIES':
+      return {
+        ...state,
+        ...(state.placeStamp && p.placeStampPlaced !== undefined
+          ? { placeStamp: { ...state.placeStamp, placed: p.placeStampPlaced } }
+          : {}),
+        ...(p.prompt !== undefined ? { prompt: p.prompt } : {}),
+        ...(p.options !== undefined ? { options: p.options } : {}),
+      };
+    case 'WALLOPENING':
+    case 'ROOMTAG':
+    case 'WIRECONNECT':
+    case 'SKETCH':
+      return {
+        ...state,
+        ...(p.step !== undefined ? { step: p.step } : {}),
+        ...(p.prompt !== undefined ? { prompt: p.prompt } : {}),
+        ...(p.options !== undefined ? { options: p.options } : {}),
+        ...(p.roomTagMarks !== undefined ? { roomTagMarks: p.roomTagMarks } : {}),
+      };
+    case 'MVIEW': {
+      const curScale = state.numbers?.[0] ?? 0;
+      const nextNums = p.numbers ? [curScale, ...p.numbers.slice(1)] : state.numbers;
+      return {
+        ...state,
+        step: 0,
+        points: [],
+        basePoint: null,
+        ...(nextNums ? { numbers: nextNums } : {}),
+        ...(p.prompt !== undefined ? { prompt: p.prompt } : {}),
+        ...(p.options !== undefined ? { options: p.options } : {}),
+        pendingText: p.pendingText,
+      };
+    }
+    case 'TRIM':
+    case 'EXTEND':
+      return p.step !== undefined ? { ...state, step: p.step } : state;
+    case 'LINE':
+      return {
+        ...state,
+        ...(p.step !== undefined ? { step: p.step } : {}),
+        ...(p.points ? { points: p.points.slice() } : {}),
+        ...(p.basePoint !== undefined ? { basePoint: p.basePoint } : {}),
+        ...(p.prompt !== undefined ? { prompt: p.prompt } : {}),
+        ...(p.options !== undefined ? { options: p.options } : {}),
+        ...(p.lineSegmentIds !== undefined ? { lineSegmentIds: p.lineSegmentIds.slice() } : {}),
+        ...(p.lineStartSuppressedHistory !== undefined ? { lineStartSuppressedHistory: p.lineStartSuppressedHistory.slice() } : {}),
+        ...(p.lineStartSnapHistory !== undefined ? { lineStartSnapHistory: p.lineStartSnapHistory.slice() } : {}),
+        ...(p.lineStartTypedHistory !== undefined ? { lineStartTypedHistory: p.lineStartTypedHistory.slice() } : {}),
+        ...(p.startSnap !== undefined ? { startSnap: p.startSnap } : {}),
+        ...(p.startWasTyped !== undefined ? { startWasTyped: p.startWasTyped } : {}),
+        ...(p.suppressedVertices !== undefined ? { suppressedVertices: p.suppressedVertices.slice() } : {}),
+      };
+    default:
+      return state;
+  }
+}
+
+function withCommandUndoTracking(prevState: ActiveCommandState, res: CommandActionResult): CommandActionResult {
+  const next = res.nextState;
+  if (!next || next.name !== prevState.name) return res;
+  if (res.undoRedo === 'undo') return res;
+  if (prevState.name === 'LINE') {
+    if (res.pushUndo && res.docPatch && next.commandRedoHistory) {
+      return { ...res, nextState: { ...next, commandRedoHistory: undefined } };
+    }
+    if (next.commandRedoHistory === undefined && prevState.commandRedoHistory !== undefined && !res.pushUndo) {
+      return { ...res, nextState: { ...next, commandRedoHistory: prevState.commandRedoHistory } };
+    }
+    return res;
+  }
+  const prevUndo = prevState.commandUndoHistory;
+  const prevRedo = prevState.commandRedoHistory;
+  if (res.pushUndo && res.docPatch && isRepeatingUndoCommand(prevState)) {
+    const entry: CommandUndoEntry = {
+      before: captureCommandProgress(prevState),
+      after: captureCommandProgress(next),
+    };
+    const nextHistory = prevUndo ? [...prevUndo, entry] : [entry];
+    return {
+      ...res,
+      nextState: { ...next, commandUndoHistory: nextHistory, commandRedoHistory: undefined },
+    };
+  }
+  if (
+    (prevUndo !== undefined && next.commandUndoHistory === undefined) ||
+    (prevRedo !== undefined && next.commandRedoHistory === undefined)
+  ) {
+    return {
+      ...res,
+      nextState: {
+        ...next,
+        ...(prevUndo !== undefined && next.commandUndoHistory === undefined ? { commandUndoHistory: prevUndo } : {}),
+        ...(prevRedo !== undefined && next.commandRedoHistory === undefined ? { commandRedoHistory: prevRedo } : {}),
+      },
+    };
+  }
+  return res;
+}
+
+/** Record an externally committed step (e.g. PowerTrim drag in App.tsx) on a repeating command's undo stack. */
+export function recordRepeatingCommandStep(state: ActiveCommandState | null): ActiveCommandState | null {
+  if (!state || !isRepeatingUndoCommand(state)) return state;
+  const before = captureCommandProgress(state);
+  const nextStep = state.name === 'TRIM' || state.name === 'EXTEND' ? state.step + 1 : state.step;
+  const after = state.name === 'TRIM' || state.name === 'EXTEND' ? { ...before, step: nextStep } : before;
+  const entry: CommandUndoEntry = { before, after };
+  return {
+    ...state,
+    step: nextStep,
+    commandUndoHistory: state.commandUndoHistory ? [...state.commandUndoHistory, entry] : [entry],
+    commandRedoHistory: undefined,
+  };
+}
+
+/** Sync active repeating/LINE command state after Ctrl+Y / Redo succeeds while the command is still open. */
+export function redoInActiveCommand(
+  state: ActiveCommandState | null,
+  redoneDoc?: CadDocument,
+): ActiveCommandState | null {
+  if (!state || !state.commandRedoHistory || state.commandRedoHistory.length === 0) return state;
+  const entry = state.commandRedoHistory[state.commandRedoHistory.length - 1];
+  const nextRedo = state.commandRedoHistory.slice(0, -1);
+  if (state.name === 'LINE') {
+    const restored = applyCommandProgress(
+      { ...state, commandRedoHistory: nextRedo.length ? nextRedo : undefined },
+      entry.after,
+    );
+    return redoneDoc ? (syncCommandStateWithDoc(restored, redoneDoc) ?? restored) : restored;
+  }
+  const nextUndo = state.commandUndoHistory ? [...state.commandUndoHistory, entry] : [entry];
+  return applyCommandProgress(
+    {
+      ...state,
+      notice: undefined,
+      commandUndoHistory: nextUndo,
+      commandRedoHistory: nextRedo.length ? nextRedo : undefined,
+    },
+    entry.after,
+  );
+}
+
+function tryHandleInCommandUndo(
+  state: ActiveCommandState,
+  doc: CadDocument,
+  fromCtrlZ: boolean,
+): CommandActionResult | null {
+  // Literal text / value sub-modes: typed 'U' is handled by the command's own parser, while Ctrl+Z (with empty CLI)
+  // backs out of the sub-mode cleanly without touching prior drawing history.
+  if (!fromCtrlZ) {
+    if (state.name === 'FILLET' && state.mode === 'R') return null;
+    if (state.name === 'CHAMFER' && (state.mode === 'D1' || state.mode === 'D2')) return null;
+    if (state.name === 'ROOMTAG' && (state.mode === 'NAME' || state.mode === 'WIDTH')) return null;
+    if (state.name === 'PLACEBLOCK' && (state.mode === 'ROTATE_INPUT' || state.mode === 'SCALE_INPUT')) return null;
+    if (state.name === 'SKETCHDIM' && (state.mode === 'VALUE' || state.mode === 'PLACE')) return null;
+  }
+
+  // Point-by-point drawing/selection commands keep their own per-point undo when points/vertices exist;
+  // at 0 placed points (and no committed SKETCH strokes), stay in the command without touching earlier work.
+  if (STEP_UNDO_CMDS.has(state.name)) {
+    if (state.name === 'MSTRETCH' && state.mode === 'WINDOWS') return null;
+    const hasOwnPoints =
+      state.name === 'PLINE'
+        ? (state.polyVerts?.length ?? 0) > 0
+        : state.points.length > 0;
+    if (hasOwnPoints) return null;
+    if (state.name !== 'SKETCH' || !(state.commandUndoHistory?.length)) {
+      const clean = clearCommandPointModifier(state)!;
+      return {
+        nextState: clean,
+        logs: [`${state.name}: Nothing to undo in this command. Press Esc to exit.`],
+      };
+    }
+  }
+
+  if (!isRepeatingUndoCommand(state)) return null;
+  const clean = clearCommandPointModifier(state)!;
+
+  // 1. Clear uncommitted partial picks or sub-modes first (preserving any earlier committed steps in this command).
+  if (clean.name === 'FILLET') {
+    const radius = clean.numbers?.[0] ?? doc.settings.filletRadius;
+    if (clean.step === 1 && (clean.entityIds?.length ?? 0) > 0) {
+      return { nextState: filletFirstPick(clean, radius), logs: ['FILLET: First pick cleared.'] };
+    }
+    if (clean.mode === 'P' || (fromCtrlZ && clean.mode === 'R')) {
+      return { nextState: filletFirstPick(clean, radius), logs: ['FILLET: Returned to object selection.'] };
+    }
+  }
+  if (clean.name === 'CHAMFER') {
+    const d1 = clean.numbers?.[0] ?? doc.settings.chamferDist1;
+    const d2 = clean.numbers?.[1] ?? doc.settings.chamferDist2;
+    if (clean.step === 1 && (clean.entityIds?.length ?? 0) > 0) {
+      return { nextState: chamferFirstPick(clean, d1, d2), logs: ['CHAMFER: First pick cleared.'] };
+    }
+    if (fromCtrlZ && (clean.mode === 'D1' || clean.mode === 'D2')) {
+      return { nextState: chamferFirstPick(clean, d1, d2), logs: ['CHAMFER: Returned to object selection.'] };
+    }
+  }
+  if ((clean.name === 'TRIM' || clean.name === 'EXTEND') && (clean.mode === 'BOUNDARY' || clean.mode === 'LIMITED')) {
+    const baseState = clean.name === 'TRIM' ? trimPickState() : (startCommand('EXTEND', doc, new Set()).nextState ?? clean);
+    const reset: ActiveCommandState = {
+      ...baseState,
+      step: clean.step,
+      commandUndoHistory: clean.commandUndoHistory,
+      commandRedoHistory: clean.commandRedoHistory,
+    };
+    return { nextState: reset, logs: [`${state.name}: Returned to object selection.`] };
+  }
+  if (clean.name === 'OFFSET' && (clean.entityIds?.length ?? 0) > 0) {
+    const distVal = clean.numbers?.[0] ?? doc.settings.offsetDist ?? (doc.settings.units === 'in' ? 0.5 : 10);
+    const layerMode = resolveOffsetLayerMode(clean.offsetLayer);
+    return {
+      nextState: offsetStep0State(clean, distVal, layerMode, 'select'),
+      logs: ['OFFSET: First pick cleared.'],
+    };
+  }
+  if (clean.name === 'OFFSET' && fromCtrlZ && clean.mode === 'LAYER') {
+    const distVal = clean.numbers?.[0] ?? doc.settings.offsetDist ?? (doc.settings.units === 'in' ? 0.5 : 10);
+    const layerMode = resolveOffsetLayerMode(clean.offsetLayer);
+    return {
+      nextState: offsetStep0State(clean, distVal, layerMode, 'selectOrDistance'),
+      logs: ['OFFSET: Returned to object selection.'],
+    };
+  }
+  if (clean.name === 'PLACEBLOCK' && fromCtrlZ && (clean.mode === 'ROTATE_INPUT' || clean.mode === 'SCALE_INPUT')) {
+    const [sx = 1, sy = sx, rot = 0] = clean.numbers ?? [];
+    return {
+      nextState: {
+        ...clean,
+        mode: 'PLACE',
+        prompt: placeBlockPrompt(clean.pendingText ?? '', sx, sy, rot, clean.step ?? 0),
+        options: PLACEBLOCK_OPTIONS,
+      },
+      logs: ['PLACEBLOCK: Returned to object selection.'],
+    };
+  }
+  if (clean.name === 'MVIEW' && clean.points.length > 0) {
+    return {
+      nextState: { ...clean, step: 0, points: [], basePoint: null },
+      logs: ['MVIEW: First pick cleared.'],
+    };
+  }
+  if (clean.name.startsWith('GC') && clean.step >= 1 && (clean.entityIds?.length ?? 0) > 0) {
+    return {
+      nextState: { ...clean, step: 0, entityIds: [], clickPoints: [], options: [] },
+      logs: [`${state.name}: First pick cleared.`],
+    };
+  }
+
+  // 2. Undo the last committed edit made inside this running command and stay active with the same options.
+  const history = clean.commandUndoHistory;
+  if (history && history.length > 0) {
+    const entry = history[history.length - 1];
+    const nextUndo = history.slice(0, -1);
+    const nextRedo = clean.commandRedoHistory ? [...clean.commandRedoHistory, entry] : [entry];
+    const restored = applyCommandProgress(
+      {
+        ...clean,
+        commandUndoHistory: nextUndo.length ? nextUndo : undefined,
+        commandRedoHistory: nextRedo,
+      },
+      entry.before,
+    );
+    return {
+      nextState: restored,
+      undoRedo: 'undo',
+      logs: [`${state.name}: Undid last step.`],
+    };
+  }
+
+  // 3. No committed edits left in this command: clear an uncommitted base/origin/source pick before saying nothing to undo.
+  if (clean.name === 'COPY' && clean.points.length > 0) {
+    return {
+      nextState: { ...clean, step: 0, points: [], basePoint: null, prompt: 'COPY Specify base point:' },
+      logs: ['COPY: Base point cleared.'],
+    };
+  }
+  if (clean.name === 'XLINE' && clean.points.length > 0) {
+    return {
+      nextState: {
+        ...clean,
+        step: 0,
+        points: [],
+        basePoint: null,
+        prompt: 'XLINE Specify point or [Hor/Ver/Ang]:',
+        options: [
+          { label: 'Hor', keyword: 'H' },
+          { label: 'Ver', keyword: 'V' },
+          { label: 'Ang', keyword: 'A' },
+        ],
+      },
+      logs: ['XLINE: Base point cleared.'],
+    };
+  }
+  if (clean.name === 'RAY' && clean.points.length > 0) {
+    return {
+      nextState: { ...clean, step: 0, points: [], basePoint: null, prompt: 'RAY Specify start point:' },
+      logs: ['RAY: Base point cleared.'],
+    };
+  }
+  if (clean.name === 'MATCHPROP' && (clean.entityIds?.length ?? 0) > 0) {
+    return {
+      nextState: { ...clean, step: 0, entityIds: [], prompt: 'MATCHPROP Select source object:' },
+      logs: ['MATCHPROP: First pick cleared.'],
+    };
+  }
+
+  // 4. Nothing to undo inside this command: stay active without modifying earlier drawing history.
+  return {
+    nextState: clean,
+    logs: [`${state.name}: Nothing to undo in this command. Press Esc to exit.`],
+  };
+}
+
+/** Execute Ctrl+Z / Undo button while an active command supports in-command undo. */
+export function undoActiveCommand(
+  state: ActiveCommandState,
+  doc: CadDocument,
+  cursorWorld: Point2D | null,
+  pickTol: number,
+  prevSelectionIds?: Set<string>,
+): CommandActionResult {
+  const direct = tryHandleInCommandUndo(state, doc, true);
+  if (direct) return withCornerNotice(state, direct);
+  return handleCommandInput(state, 'U', doc, cursorWorld, pickTol, prevSelectionIds);
+}
+
 export function handleCommandPoint(
   state: ActiveCommandState,
   worldPt: Point2D,
@@ -3463,7 +4455,26 @@ export function handleCommandPoint(
   pickTol: number,
   pointMeta?: CommandPointMeta,
 ): CommandActionResult {
-  return withCornerNotice(state, handleCommandPointInner(state, worldPt, doc, pickTol, pointMeta));
+  return withCommandUndoTracking(
+    state,
+    withEraseSession(state, withCornerNotice(state, handleCommandPointInner(state, worldPt, doc, pickTol, pointMeta))),
+  );
+}
+
+/**
+ * One ERASE command is one erase for OOPS, however its objects were picked: clicked one at a time (each click erases
+ * at once), by window, or by a keyword after some clicks. The command remembers how many objects it has erased, and
+ * every later erase in it is added to the OOPS buffer instead of replacing it (erase-oops-alt).
+ */
+function withEraseSession(state: ActiveCommandState, res: CommandActionResult): CommandActionResult {
+  if (state.name !== 'ERASE') return res;
+  const erased = res.erasedEntities?.length ?? 0;
+  const before = state.erasedInCommand ?? 0;
+  const next = res.nextState?.name === 'ERASE' && erased > 0
+    ? { ...res.nextState, erasedInCommand: (res.nextState.erasedInCommand ?? before) + erased }
+    : res.nextState;
+  if (erased === 0 || before === 0) return next === res.nextState ? res : { ...res, nextState: next };
+  return { ...res, nextState: next, appendErased: true };
 }
 
 function handleCommandPointInner(
@@ -3475,6 +4486,8 @@ function handleCommandPointInner(
 ): CommandActionResult {
   const layerMergePt = tryHandleLayerMergePoint(state, worldPt, doc, pickTol);
   if (layerMergePt) return layerMergePt;
+  const xrefLayerPt = tryHandleXrefLayerPickPoint(state, worldPt, doc, pickTol);
+  if (xrefLayerPt) return xrefLayerPt;
   const arrayPt = handleArrayPromptPoint(state, worldPt, doc, pickTol);
   if (arrayPt) return arrayPt;
   if (state.name === 'ROTATE') {
@@ -3526,7 +4539,7 @@ function handleCommandPointInner(
       return { nextState: null, logs: ['PLACEBLOCK: Switch to Model Space before placing blocks or symbols.'] };
     }
     const blockName = state.pendingText ?? '';
-    const blockDef = doc.blocks[blockName] ?? state.pendingBlockDef;
+    const blockDef = state.pendingBlockDefs?.[blockName] ?? doc.blocks[blockName] ?? state.pendingBlockDef;
     if (!blockName || !blockDef) {
       return { nextState: null, logs: [`PLACEBLOCK: Block "${blockName}" no longer exists in drawing.`] };
     }
@@ -3555,7 +4568,8 @@ function handleCommandPointInner(
         };
       }
     }
-    const attributes = attributeDefaultValues(blockDef.attDefs);
+    // From the INSERT dialog the copy gets the values typed there (then the last ones typed in the value box).
+    const attributes = state.blockValues ? newCopyValues(blockDef, state.blockValues.values) : attributeDefaultValues(blockDef.attDefs);
     // Electrical symbols get the next free reference designator (F1, S1, H1, H2 …) instead of "H?"
     const designatorPrefix = attributes && attributes.TAG?.endsWith('?') ? getDesignatorPrefix(blockDef) : null;
     const designator = designatorPrefix ? nextFreeDesignator(doc, designatorPrefix) : null;
@@ -3573,22 +4587,33 @@ function handleCommandPointInner(
     };
     const placedCount = (state.step ?? 0) + 1;
     const pendingDef = state.pendingBlockDef;
+    // insert-feltvaerdier-01: the first copy has the dialog's values; each further copy gets a value box at it.
+    const askNow = Boolean(state.blockValues?.ask) && placedCount > 1 && perCopyBlockFields(blockDef).length > 0;
+    const extraDefs = state.pendingBlockDefs;
+    const extraLayers = state.pendingLayers;
     return {
       nextState: {
         ...state,
         step: placedCount,
-        mode: 'PLACE',
+        mode: askNow ? PLACEBLOCK_FIELD_VALUES : 'PLACE',
+        entityIds: askNow ? [ins.id] : undefined,
         basePoint: worldPt,
         prompt: placeBlockPrompt(blockName, sx, sy, rotDeg, placedCount),
       },
-      docPatch: (d) => ({
-        ...d,
+      docPatch: (d) => {
         // Register symbol block definition atomically with first stamp so Esc never leaks orphan blocks & Ctrl+Z undoes cleanly!
-        blocks: d.blocks[blockName]
-          ? d.blocks
-          : { ...d.blocks, [blockName]: { ...(pendingDef ?? blockDef), name: blockName } },
-        entities: [...d.entities, ins],
-      }),
+        let blocks = d.blocks[blockName] ? d.blocks : { ...d.blocks, [blockName]: { ...(pendingDef ?? blockDef), name: blockName } };
+        for (const [n, def] of Object.entries(extraDefs ?? {})) {
+          if (blocks[n] !== def) blocks = { ...blocks, [n]: def };
+        }
+        const missing = (extraLayers ?? []).filter((l) => !d.layers.some((x) => x.name.toLowerCase() === l.name.toLowerCase()));
+        return {
+          ...d,
+          blocks,
+          ...(missing.length ? { layers: [...d.layers, ...missing] } : {}),
+          entities: [...d.entities, ins],
+        };
+      },
       pushUndo: true,
       selection: new Set([ins.id]),
       logs: [`PLACEBLOCK: Placed "${blockName}"${designator ? ` ${designator}` : ''} at (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}), rot ${rotDeg}°, scale ${formatScaleLabel(sx, sy)}.`],
@@ -3707,32 +4732,59 @@ function handleCommandPointInner(
         nextState: { ...state, points: [worldPt], prompt: `${state.name} (${isCrossing ? 'Crossing' : 'Window'}) Specify opposite corner:` },
       };
     }
+    const p1 = state.points[0] ?? worldPt;
+    const p2 = dragEnd ?? worldPt;
+    const removing = Boolean(pointMeta?.shiftKey);
+    const boxIds = boxSelectIds(doc, p1, p2, isCrossing);
+    const lockedInBox = removing ? [] : boxLockedEntities(doc, p1, p2, isCrossing);
+    const resetState: ActiveCommandState = { ...state, mode: 'SELECT', points: [], basePoint: null };
+    if (!removing && boxIds.length === 0 && lockedInBox.length > 0) {
+      return lockedRefusal(resetState, state.name, splitLocked(doc, lockedInBox));
+    }
     const set = new Set(state.entityIds ?? []);
-    for (const id of boxSelectIds(doc, state.points[0] ?? worldPt, dragEnd ?? worldPt, isCrossing)) set.add(id);
+    for (const id of boxIds) {
+      if (removing) set.delete(id);
+      else set.add(id);
+    }
     const arr = Array.from(set);
     return withLockedSkipped({
-      nextState: { ...state, mode: 'SELECT', points: [], basePoint: null, entityIds: arr, prompt: state.name === 'SMARTDIM'
-        ? smartSelectionPrompt(arr.length) : `${state.name} ${arr.length} object(s) selected — click more or press Enter:` },
+      nextState: { ...resetState, entityIds: arr, prompt: selectCountPrompt(state, arr.length) },
       selection: set,
       logs: [`${state.name}: ${arr.length} object(s) selected.`],
-    }, state.name, boxLockedEntities(doc, state.points[0] ?? worldPt, dragEnd ?? worldPt, isCrossing).length);
+    }, state.name, lockedInBox.length);
   }
 
-  // Verb-noun object selection step for MOVE/COPY/ROTATE/SCALE/MIRROR/ALIGN/JOIN/ARRAY/BLOCK_PICK!
+  // Verb-noun object selection step for MOVE/COPY/ROTATE/SCALE/MIRROR/ERASE/ALIGN/JOIN/ARRAY/BLOCK_PICK!
   if (state.mode === 'SELECT') {
     if (pointMeta?.selectBoxTo) {
+      const removing = Boolean(pointMeta.shiftKey);
+      const boxIds = boxSelectIds(doc, worldPt, pointMeta.selectBoxTo, !!pointMeta.selectBoxCrossing);
+      const lockedInBox = removing ? [] : boxLockedEntities(doc, worldPt, pointMeta.selectBoxTo, !!pointMeta.selectBoxCrossing);
+      if (!removing && !isPowerBoxPick && boxIds.length === 0 && lockedInBox.length > 0) {
+        return lockedRefusal(state, state.name, splitLocked(doc, lockedInBox));
+      }
       const set = new Set(state.entityIds ?? []);
-      for (const id of boxSelectIds(doc, worldPt, pointMeta.selectBoxTo, !!pointMeta.selectBoxCrossing)) set.add(id);
+      for (const id of boxIds) {
+        if (removing) set.delete(id);
+        else set.add(id);
+      }
       const arr = Array.from(set);
       const boxRes: CommandActionResult = withLockedSkipped({
-        nextState: { ...state, entityIds: arr, prompt: state.name === 'SMARTDIM'
-          ? smartSelectionPrompt(arr.length) : `${state.name} ${arr.length} object(s) selected — click more or press Enter:` },
+        nextState: { ...state, entityIds: arr, prompt: selectCountPrompt(state, arr.length) },
         selection: set,
         logs: [`${state.name}: ${arr.length} object(s) selected.`],
-      }, state.name, boxLockedEntities(doc, worldPt, pointMeta.selectBoxTo, !!pointMeta.selectBoxCrossing).length);
+      }, state.name, lockedInBox.length);
       return isPowerBoxPick ? filterPowerEditSelection(state, boxRes, doc) : boxRes;
     }
-    const hit = pickEntityAt(doc, worldPt, pickTol);
+    const selectDoc =
+      state.name === 'LIST' && doc.activeSpace !== 'model'
+        ? { ...doc, entities: [...spaceEntities(doc)] }
+        : doc;
+    const current = new Set(state.entityIds ?? []);
+    const removing = Boolean(pointMeta?.shiftKey);
+    const hit = removing
+      ? (pickEntityAt(selectDoc, worldPt, pickTol, (e) => current.has(e.id)) ?? pickEntityAt(selectDoc, worldPt, pickTol))
+      : pickEntityAt(selectDoc, worldPt, pickTol);
     if (!hit && state.name === 'SMARTDIM') {
       return { nextState: { ...state, mode: 'SELECT_W', points: [worldPt],
         prompt: 'Click the opposite corner to select objects fully inside the box.' } };
@@ -3746,7 +4798,7 @@ function handleCommandPointInner(
     if (!hit) return { nextState: state, logs: [`${state.name}: No object at click point. Click object or press Enter when done.`] };
     if (isEntityLocked(hit, doc)) return lockedPick(state, state.name, hit, doc);
     const groupIds = hit.groupId
-      ? doc.entities.filter((e) => e.groupId === hit.groupId && isEntityVisible(e, doc) && !isEntityLocked(e, doc)).map((e) => e.id)
+      ? selectDoc.entities.filter((e) => e.groupId === hit.groupId && isEntityVisible(e, doc) && !isEntityLocked(e, doc)).map((e) => e.id)
       : [hit.id];
     // SUBTRACT step 2: the shape to cut FROM stays fixed; clicking it again must not swap the roles.
     if (state.name === 'SUBTRACT' && state.entityIds?.[0] && groupIds.includes(state.entityIds[0])) {
@@ -3755,10 +4807,8 @@ function handleCommandPointInner(
         logs: ['SUBTRACT: That is the shape you cut FROM (picked first). Click the hole(s), or Esc to start over.'],
       };
     }
-    const current = new Set(state.entityIds ?? []);
-    const allIn = groupIds.every((id) => current.has(id));
     for (const id of groupIds) {
-      if (allIn) current.delete(id);
+      if (removing) current.delete(id);
       else current.add(id);
     }
     const nextIds = Array.from(current);
@@ -3767,8 +4817,10 @@ function handleCommandPointInner(
         ...state,
         entityIds: nextIds,
         prompt:
-          state.name === 'SMARTDIM' ? smartSelectionPrompt(nextIds.length) : v3SelectPrompt(state, nextIds.length) ??
-          `${state.name} (${nextIds.length} selected) Click more objects or press Enter to continue:`,
+          state.name === 'SMARTDIM' ? smartSelectionPrompt(nextIds.length)
+          : state.name === 'ERASE' ? eraseSelectionPrompt(nextIds.length)
+          : v3SelectPrompt(state, nextIds.length) ??
+            `${state.name} (${nextIds.length} selected) Click more objects or press Enter to continue:`,
       },
       selection: current,
     };
@@ -4659,7 +5711,7 @@ function handleCommandPointInner(
             summary,
             tone: 'warn',
             zero: true,
-            persistent: true,
+            persistent: detected.leakPoints.length > 0,
             gapPoints: detected.leakPoints.slice(0, 12),
             hatchGapRepair: {
               command: 'HATCH',
@@ -4690,7 +5742,7 @@ function handleCommandPointInner(
       };
       return {
         nextState: state,
-        docPatch: (d) => ({ ...d, entities: [ent, ...d.entities] }),
+        docPatch: (d) => ({ ...d, entities: insertFillInDrawOrder(d, ent, assocIds) }),
         pushUndo: true,
         logs: [
           `HATCH: Created ${customPatName ?? doc.settings.hatchPattern} hatch (${loops.length} loop${loops.length > 1 ? 's' : ''}${
@@ -4715,26 +5767,6 @@ function handleCommandPointInner(
     }
 
     // ---- MODIFY ----
-    case 'ERASE': {
-      const hit = pickEntityAt(doc, worldPt, pickTol);
-      if (!hit) return { nextState: state };
-      if (isEntityLocked(hit, doc)) return lockedPick(state, 'ERASE', hit, doc);
-      const erasedCons = (doc.constraints ?? []).filter((c) => c.entityIds.includes(hit.id));
-      return {
-        nextState: state,
-        docPatch: (d) => {
-          const cleaned = healSmartWallOpenings(
-            pruneOrphanedConstraints({ ...d, entities: d.entities.filter((e) => e.id !== hit.id) }),
-          ).doc;
-          return rerouteConnectedWires(cleaned).doc;
-        },
-        pushUndo: true,
-        erasedEntities: [cloneEntity(hit)],
-        erasedConstraints: erasedCons,
-        logs: rulesRemovedLogs('ERASE', countRulesUsing(doc, new Set([hit.id]))),
-      };
-    }
-
     case 'EXPLODE': {
       const hit = pickEntityAt(doc, worldPt, pickTol);
       if (!hit) return { nextState: state };
@@ -4902,15 +5934,17 @@ function handleCommandPointInner(
 
     case 'OFFSET': {
       const distance = state.numbers?.[0] ?? doc.settings.offsetDist ?? (doc.settings.units === 'in' ? 0.5 : 10);
+      const layerMode = resolveOffsetLayerMode(state.offsetLayer);
       if (!state.entityIds || state.entityIds.length === 0) {
         const hit = pickEntityAt(doc, worldPt, pickTol);
         if (!hit) return { nextState: state, logs: ['OFFSET: No object at click point.'] };
-        // AutoCAD LT 2027 refuses it too: "The object is on a locked layer."
+        // Refuses objects on locked layers, matching COPY/MOVE/TRIM/EXTEND/FILLET/LENGTHEN.
         if (isEntityLocked(hit, doc)) return lockedPick(state, 'OFFSET', hit, doc);
         return {
           nextState: {
             ...state,
             step: 1,
+            mode: undefined,
             entityIds: [hit.id],
             prompt: `OFFSET (Dist=${distance}) Click side to offset:`,
             options: [],
@@ -4918,23 +5952,30 @@ function handleCommandPointInner(
         };
       }
       const target = doc.entities.find((e) => e.id === state.entityIds![0]);
-      if (!target) return { nextState: { ...state, entityIds: [], step: 0 } };
+      if (!target) return { nextState: offsetStep0State(state, distance, layerMode, 'next') };
+      if (isEntityLocked(target, doc)) {
+        return lockedPick(offsetStep0State(state, distance, layerMode, 'next'), 'OFFSET', target, doc);
+      }
       const res = offsetEntity(target, distance, worldPt);
       if (!res) {
-        return { nextState: { ...state, entityIds: [], step: 0 }, logs: ['OFFSET: Cannot offset this entity or distance too large.'] };
+        return {
+          nextState: offsetStep0State(state, distance, layerMode, 'next'),
+          logs: ['OFFSET: Cannot offset this entity or distance too large.'],
+        };
       }
+      const destLayer = resolveOffsetTargetLayerName(target, layerMode, doc);
+      const hiddenLayer = hiddenOffsetLayerName(doc, destLayer);
+      const hiddenWarning = hiddenLayer ? historyLine(OFFSET_HIDDEN_LAYER_WARNING, { layer: hiddenLayer }) : null;
       return {
-        nextState: {
-          ...state,
-          step: 0,
-          mode: 'PICK',
-          entityIds: [],
-          prompt: `OFFSET (Dist=${distance}) Select next object to offset or type new distance · Layer: ${state.offsetLayer ?? 'Current'}:`,
-          options: offsetLayerOptions,
-        },
-        docPatch: (d) => ({ ...d, entities: [...d.entities, state.offsetLayer === 'Source' ? res : { ...res, layer: d.currentLayer }], settings: { ...d.settings, offsetDist: distance } }),
+        nextState: offsetStep0State(state, distance, layerMode, 'next'),
+        docPatch: (d) => ({
+          ...d,
+          entities: [...d.entities, applyOffsetLayer(res, layerMode, d)],
+          settings: { ...d.settings, offsetDist: distance },
+        }),
         pushUndo: true,
-        logs: [`OFFSET: Created offset copy at distance ${distance}.`],
+        logs: [`OFFSET: Created offset copy at distance ${distance}.`, ...(hiddenWarning ? [hiddenWarning] : [])],
+        ...(hiddenWarning ? { outcome: { cmd: 'OFFSET', summary: hiddenWarning, tone: 'warn' as const } } : {}),
       };
     }
 
@@ -4952,12 +5993,6 @@ function handleCommandPointInner(
       if (isEntityLocked(hit, doc)) return lockedPick(state, 'TRIM', hit, doc);
       if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(hit.id))) {
         return { nextState: state, logs: ['TRIM: Parametric FIX constraint prevents trimming anchored object.'] };
-      }
-      if (hit.type === 'ellipse') {
-        return {
-          nextState: state,
-          logs: ['TRIM: Trimming ELLIPSE entities is not supported directly — use ELLIPSEARC or edit via grips.'],
-        };
       }
       const res = trimEntityAtPoint(doc, hit, worldPt, state.mode === 'LIMITED' ? new Set(state.entityIds) : undefined);
       if (!res) return { nextState: state, logs: ['TRIM: No cutting intersections found on clicked entity.'] };
@@ -5128,7 +6163,7 @@ function handleCommandPointInner(
         worldPt,
         pickTol,
         // Outside the Polyline option a polyline edge can be picked too: two edges round the corner between them.
-        state.mode === 'P' ? (e) => e.type === 'polyline' : (e) => e.type === 'line' || e.type === 'arc' || e.type === 'polyline',
+        state.mode === 'P' ? (e) => e.type === 'polyline' : (e) => e.type === 'line' || e.type === 'arc' || e.type === 'circle' || e.type === 'polyline',
       );
       if (hit && isEntityLocked(hit, doc)) return lockedPick(state, 'FILLET', hit, doc);
       // Polyline option: after one polyline (or a refusal) FILLET waits for the next pick, as after a pair of lines,
@@ -5209,8 +6244,8 @@ function handleCommandPointInner(
           settings: { filletRadius: radius },
         });
       }
-      if (!hit || (hit.type !== 'line' && hit.type !== 'arc')) {
-        return { nextState: state, logs: ['FILLET: Click a Line or Arc entity (or choose Polyline option).'] };
+      if (!hit || (hit.type !== 'line' && hit.type !== 'arc' && hit.type !== 'circle')) {
+        return { nextState: state, logs: ['FILLET: Click a Line, Arc, or Circle entity (or choose Polyline option).'] };
       }
       if (!state.entityIds || state.entityIds.length === 0) {
         return {
@@ -5219,15 +6254,15 @@ function handleCommandPointInner(
             step: 1,
             entityIds: [hit.id],
             clickPoints: [worldPt],
-            prompt: `FILLET (R=${radius}) Select second line or arc:`,
+            prompt: `FILLET (R=${radius}) Second line/arc/circle:`,
           },
         };
       }
       if (hit.id === state.entityIds[0]) {
-        return { nextState: state, logs: ['FILLET: Already selected. Pick a different line or arc.'] };
+        return { nextState: state, logs: ['FILLET: Already selected. Pick a different line, arc, or circle.'] };
       }
       const first = doc.entities.find((e) => e.id === state.entityIds![0]);
-      if (!first || (first.type !== 'line' && first.type !== 'arc')) return { nextState: null };
+      if (!first || (first.type !== 'line' && first.type !== 'arc' && first.type !== 'circle')) return { nextState: null };
       // Two lines: round their corner, or make it sharp with R=0. Also used for R=0 on a fillet arc and one of its lines.
       const filletLinePair = (l1: LineEntity, l2: LineEntity, click1: Point2D, click2: Point2D): CommandActionResult => {
         if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && (c.entityIds.includes(l1.id) || c.entityIds.includes(l2.id)))) {
@@ -5417,9 +6452,190 @@ function handleCommandPointInner(
           ],
         };
       }
+      if ((first.type === 'line' && hit.type === 'circle') || (first.type === 'circle' && hit.type === 'line')) {
+        if (radius <= 1e-7) {
+          return {
+            nextState: filletFirstPick(state, radius),
+            logs: ['FILLET: Radius 0 cannot make a sharp corner on a circle — set a radius greater than 0.'],
+          };
+        }
+        const lineEnt = (first.type === 'line' ? first : hit) as LineEntity;
+        const circleEnt = (first.type === 'circle' ? first : hit) as Extract<CadEntity, { type: 'circle' }>;
+        const clickLine = first.type === 'line' ? state.clickPoints![0] : worldPt;
+        const clickCircle = first.type === 'circle' ? state.clickPoints![0] : worldPt;
+        if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(lineEnt.id))) {
+          return {
+            nextState: filletFirstPick(state, radius),
+            logs: ['FILLET: Parametric FIX constraint prevents filleting anchored line.'],
+          };
+        }
+        const res = filletLineAndCircle(lineEnt, circleEnt, radius, clickLine, clickCircle);
+        if (!res || degenerateFilletSweep(res.filletArc)) {
+          return {
+            nextState: filletFirstPick(state, radius),
+            logs: [`FILLET: Cannot apply radius ${radius} between selected line and circle.`],
+          };
+        }
+        const resolvePairFast = (a: CadEntity, b: CadEntity, includeCenter: boolean): [number, number] =>
+          resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, includeCenter);
+        const applyFilletLineCircleBase = (d: CadDocument): CadDocument => {
+          const beforeLine = d.entities.find((e): e is LineEntity => e.id === lineEnt.id && e.type === 'line');
+          let prunedDoc = d;
+          if (beforeLine) {
+            prunedDoc = pruneInvalidatedCurveEndpointConstraints(prunedDoc, beforeLine, res.updatedLine, resolvePairFast);
+          }
+          return {
+            ...prunedDoc,
+            entities: [
+              ...prunedDoc.entities.map((e) => (e.id === lineEnt.id ? res.updatedLine : e)),
+              res.filletArc,
+            ],
+            settings: { ...prunedDoc.settings, filletRadius: radius },
+          };
+        };
+        const previewFilletLCBase = applyFilletLineCircleBase(doc);
+        if (curveEditPreflightFails(doc, previewFilletLCBase, [lineEnt.id])) {
+          return {
+            nextState: filletFirstPick(state, radius),
+            logs: ['FILLET: Rejected because retained parametric constraints could not be satisfied.'],
+          };
+        }
+        const removedCons = (doc.constraints?.length ?? 0) - (previewFilletLCBase.constraints?.length ?? 0);
+        const applyFilletLC = (d: CadDocument): CadDocument =>
+          pointMeta?.suppressConstraints
+            ? applyFilletLineCircleBase(d)
+            : inferCornerTransitionConstraints(applyFilletLineCircleBase(d), res.updatedLine, circleEnt, res.filletArc, true);
+        return {
+          nextState: filletFirstPick(state, radius),
+          docPatch: applyFilletLC,
+          pushUndo: true,
+          logs: [
+            removedCons > 0
+              ? `FILLET: Applied radius ${radius} between line and circle (removed ${removedCons} invalidated constraint(s)).`
+              : `FILLET: Applied radius ${radius} between line and circle.`,
+          ],
+        };
+      }
+      if ((first.type === 'arc' || first.type === 'circle') && (hit.type === 'arc' || hit.type === 'circle')) {
+        const isCircles = first.type === 'circle' && hit.type === 'circle';
+        const isArcs = first.type === 'arc' && hit.type === 'arc';
+        if (radius <= 1e-7 && (first.type === 'circle' || hit.type === 'circle')) {
+          return {
+            nextState: filletFirstPick(state, radius),
+            logs: ['FILLET: Radius 0 cannot make a sharp corner on a circle — set a radius greater than 0.'],
+          };
+        }
+        const modifiedArcIds = [first, hit].filter((e) => e.type === 'arc').map((e) => e.id);
+        if (modifiedArcIds.length > 0 && (doc.constraints ?? []).some((c) => isWholeEntityFix(c) && modifiedArcIds.some((id) => c.entityIds.includes(id)))) {
+          return {
+            nextState: filletFirstPick(state, radius),
+            logs: ['FILLET: Parametric FIX constraint prevents filleting anchored object.'],
+          };
+        }
+        const res = filletTwoCurves(first, hit, radius, state.clickPoints![0], worldPt);
+        if (radius <= 1e-7 && first.type === 'arc' && hit.type === 'arc') {
+          const [a1s, a1e] = filletArcEnds(first);
+          const [a2s, a2e] = filletArcEnds(hit);
+          const shared = [a1s, a1e].find((p) => sameFilletPoint(p, a2s) || sameFilletPoint(p, a2e));
+          const meet =
+            res?.updated1 && res?.updated2
+              ? filletArcEnds(res.updated1).find((p) => filletArcEnds(res.updated2!).some((q) => sameFilletPoint(p, q)))
+              : undefined;
+          const noChange =
+            res?.updated1 &&
+            res?.updated2 &&
+            sameFilletArc(res.updated1, first) &&
+            sameFilletArc(res.updated2, hit);
+          if (noChange || (shared && (!res || (meet && sameFilletPoint(meet, shared))))) {
+            return {
+              nextState: filletFirstPick(state, radius),
+              logs: ['FILLET: The arcs already meet — nothing changed.'],
+            };
+          }
+        }
+        if (!res || [res.updated1, res.updated2, res.filletArc].some((a) => a && degenerateFilletSweep(a))) {
+          return {
+            nextState: filletFirstPick(state, radius),
+            logs: [
+              isCircles
+                ? `FILLET: Cannot apply radius ${radius} between selected circles.`
+                : isArcs
+                  ? `FILLET: Cannot apply radius ${radius} between selected arcs.`
+                  : `FILLET: Cannot apply radius ${radius} between selected arc and circle.`,
+            ],
+          };
+        }
+        const resolvePairFast = (a: CadEntity, b: CadEntity, includeCenter: boolean): [number, number] =>
+          resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, includeCenter);
+        const applyFilletCurvesBase = (d: CadDocument): CadDocument => {
+          let prunedDoc = d;
+          if (res.updated1) {
+            const before1 = d.entities.find((e): e is Extract<CadEntity, { type: 'arc' }> => e.id === first.id && e.type === 'arc');
+            if (before1) {
+              prunedDoc = pruneInvalidatedCurveEndpointConstraints(prunedDoc, before1, res.updated1, resolvePairFast);
+            }
+          }
+          if (res.updated2) {
+            const before2 = d.entities.find((e): e is Extract<CadEntity, { type: 'arc' }> => e.id === hit.id && e.type === 'arc');
+            if (before2) {
+              prunedDoc = pruneInvalidatedCurveEndpointConstraints(prunedDoc, before2, res.updated2, resolvePairFast);
+            }
+          }
+          return {
+            ...prunedDoc,
+            entities: [
+              ...prunedDoc.entities.map((e) =>
+                e.id === first.id && res.updated1
+                  ? res.updated1
+                  : e.id === hit.id && res.updated2
+                    ? res.updated2
+                    : e,
+              ),
+              ...(res.filletArc ? [res.filletArc] : []),
+            ],
+            settings: { ...prunedDoc.settings, filletRadius: radius },
+          };
+        };
+        const previewFilletCurvesBase = applyFilletCurvesBase(doc);
+        if (modifiedArcIds.length > 0 && curveEditPreflightFails(doc, previewFilletCurvesBase, modifiedArcIds)) {
+          return {
+            nextState: filletFirstPick(state, radius),
+            logs: ['FILLET: Rejected because retained parametric constraints could not be satisfied.'],
+          };
+        }
+        const removedCons = (doc.constraints?.length ?? 0) - (previewFilletCurvesBase.constraints?.length ?? 0);
+        const finalE1 = res.updated1 ?? first;
+        const finalE2 = res.updated2 ?? hit;
+        const applyFilletCurves = (d: CadDocument): CadDocument =>
+          pointMeta?.suppressConstraints
+            ? applyFilletCurvesBase(d)
+            : inferCornerTransitionConstraints(applyFilletCurvesBase(d), finalE1, finalE2, res.filletArc, true);
+        return {
+          nextState: filletFirstPick(state, radius),
+          docPatch: applyFilletCurves,
+          pushUndo: true,
+          logs: [
+            res.filletArc
+              ? isCircles
+                ? removedCons > 0
+                  ? `FILLET: Applied radius ${radius} between circles (removed ${removedCons} invalidated constraint(s)).`
+                  : `FILLET: Applied radius ${radius} between circles.`
+                : isArcs
+                  ? removedCons > 0
+                    ? `FILLET: Applied radius ${radius} between arcs (removed ${removedCons} invalidated constraint(s)).`
+                    : `FILLET: Applied radius ${radius} between arcs.`
+                  : removedCons > 0
+                    ? `FILLET: Applied radius ${radius} between arc and circle (removed ${removedCons} invalidated constraint(s)).`
+                    : `FILLET: Applied radius ${radius} between arc and circle.`
+              : removedCons > 0
+                ? `FILLET: Sharp corner created (removed ${removedCons} invalidated constraint(s)).`
+                : 'FILLET: Sharp corner created.',
+          ],
+        };
+      }
       return {
         nextState: filletFirstPick(state, radius),
-        logs: ['FILLET: Select two lines, a line and an arc, or choose Polyline option.'],
+        logs: ['FILLET: Select two lines, arcs, or circles, or choose Polyline option.'],
       };
     }
 
@@ -5590,15 +6806,39 @@ function handleCommandPointInner(
       const delta = sub(worldPt, state.points[2]);
       const affectedIds =
         state.entityIds && state.entityIds.length > 0 ? state.entityIds : findStretchAffectedIds(doc, [box]);
+      const stretchDoc = (d: CadDocument): CadDocument => {
+        const stretched: CadDocument = {
+          ...d,
+          entities: d.entities.map((e) => (isEntityVisible(e, d) && !isEntityLocked(e, d) ? stretchEntity(e, box, delta) : e)),
+        };
+        return rerouteConnectedWires(healSmartWallOpenings(stretched).doc).doc;
+      };
+      const rawStretched = stretchDoc(doc);
+      const boundStretch = adaptBoundStretch(doc, rawStretched, new Set(affectedIds), 'STRETCH');
+      if (boundStretch.kind === 'blocked') {
+        return {
+          nextState: null,
+          selection: doc.settings.persistentSelection ? new Set(affectedIds) : new Set(),
+          logs: [boundStretch.message],
+        };
+      }
+      if (boundStretch.kind === 'applied') {
+        const solvedDoc = rerouteConnectedWires(healSmartWallOpenings(boundStretch.doc).doc).doc;
+        return {
+          nextState: null,
+          docPatch: () => solvedDoc,
+          preSolved: true,
+          pushUndo: true,
+          selection: doc.settings.persistentSelection ? new Set(affectedIds) : new Set(),
+          logs: [
+            `STRETCH: Stretched ${affectedIds.length} object(s) by (${delta.x.toFixed(prec)}, ${delta.y.toFixed(prec)}).`,
+            ...(boundStretch.message ? [boundStretch.message] : []),
+          ],
+        };
+      }
       return {
         nextState: null,
-        docPatch: (d) => {
-          const stretched: CadDocument = {
-            ...d,
-            entities: d.entities.map((e) => (isEntityVisible(e, d) && !isEntityLocked(e, d) ? stretchEntity(e, box, delta) : e)),
-          };
-          return rerouteConnectedWires(healSmartWallOpenings(stretched).doc).doc;
-        },
+        docPatch: stretchDoc,
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(affectedIds) : new Set(),
         logs: [`STRETCH: Stretched ${affectedIds.length} object(s) by (${delta.x.toFixed(prec)}, ${delta.y.toFixed(prec)}).`],
@@ -5609,8 +6849,16 @@ function handleCommandPointInner(
       if (!state.entityIds || state.entityIds.length === 0) {
         const hit = pickEntityAt(doc, worldPt, pickTol);
         if (hit && isEntityLocked(hit, doc)) return lockedPick(state, 'BREAK', hit, doc);
-        if (!hit || (hit.type !== 'line' && hit.type !== 'polyline' && hit.type !== 'circle' && hit.type !== 'arc')) {
-          return { nextState: state, logs: ['BREAK: Select a line, polyline, circle, or arc.'] };
+        if (
+          !hit ||
+          (hit.type !== 'line' &&
+            hit.type !== 'polyline' &&
+            hit.type !== 'circle' &&
+            hit.type !== 'arc' &&
+            hit.type !== 'ellipse' &&
+            hit.type !== 'spline')
+        ) {
+          return { nextState: state, logs: ['BREAK: Select a line, polyline, circle, arc, ellipse, or spline.'] };
         }
         if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(hit.id))) {
           return { nextState: state, logs: ['BREAK: Parametric FIX constraint prevents breaking anchored object.'] };
@@ -5629,7 +6877,22 @@ function handleCommandPointInner(
       const target = doc.entities.find((e) => e.id === state.entityIds![0]);
       if (!target) return { nextState: null };
       const pieces = breakEntityAtPoints(target, state.points[0], worldPt);
-      if (!pieces) return { nextState: null, logs: ['BREAK: Could not break entity.'] };
+      if (!pieces) {
+        const isClosedConic =
+          target.type === 'circle' ||
+          (target.type === 'ellipse' &&
+            (target.startAngle === undefined ||
+              target.endAngle === undefined ||
+              Math.abs(target.endAngle - target.startAngle) >= Math.PI * 2 - 1e-4));
+        return {
+          nextState: null,
+          logs: [
+            isClosedConic
+              ? 'BREAK: A closed circle or ellipse needs two different break points.'
+              : 'BREAK: Could not break entity.',
+          ],
+        };
+      }
       return {
         nextState: null,
         docPatch: (d) =>
@@ -5934,9 +7197,9 @@ function handleCommandPointInner(
     }
 
     case 'BOUNDARY': {
-      const detected = detectEnclosedLoopsWithGapTol(doc, worldPt, doc.settings.hatchGapTolerance ?? 0, 'ignore');
-      const loops = detected.loops;
-      if (!loops || loops.length === 0) {
+      const detected = detectEnclosedBoundary(doc, worldPt, doc.settings.hatchGapTolerance ?? 0);
+      const vertices = detected.vertices;
+      if (!vertices || vertices.length < 2) {
         const gap = boundaryGapHint(doc, worldPt, detected.leakPoints);
         const summary = historyLine('BOUNDARY: No enclosed region found at click point.{gap}', {
           gap: gap ? historyPart(' Open gap near ({x}, {y}).', { x: gap.x.toFixed(2), y: gap.y.toFixed(2) }) : '',
@@ -5947,21 +7210,7 @@ function handleCommandPointInner(
           outcome: { cmd: 'BOUNDARY', summary, tone: 'warn', zero: true, gapPoints: gap ? [gap] : undefined },
         };
       }
-      // Sampled closed paths may explicitly return to their start. The closed
-      // flag supplies that edge, so a second grip there would split the corner.
-      const vertices = loops[0].map(({ x, y }) => ({ x, y }));
-      const first = vertices[0];
-      const last = vertices[vertices.length - 1];
-      if (vertices.length >= 4 && first.x === last.x && first.y === last.y) {
-        const second = vertices.find((p) => p.x !== first.x || p.y !== first.y);
-        if (second && vertices.some((p) =>
-          (p.x !== first.x || p.y !== first.y) && (p.x !== second.x || p.y !== second.y),
-        )) {
-          vertices.pop();
-        }
-      }
       const pl: CadEntity = { ...base(), type: 'polyline', vertices, closed: true };
-      // Always 3 vertices or more: no singular line.
       const summary = historyLine('BOUNDARY: Created closed polyline boundary ({count} vertices{bridged}).', {
         count: vertices.length, bridged: detected.usedGapBridge ? historyPart(', gap-bridged') : '',
       });
@@ -6035,16 +7284,57 @@ function handleCommandPointInner(
     }
 
     case 'LENGTHEN': {
+      const curMode = lengthenCurrentMode(state);
+      if (state.mode?.startsWith('WAIT_') || state.numbers?.[0] === undefined) {
+        return { nextState: state, logs: [LENGTHEN_MESSAGES.enterFirst[curMode]] };
+      }
+      const val = state.numbers[0];
+      const valErr = validateLengthenValue(curMode, val);
+      if (valErr) {
+        return { nextState: lengthenWaitState(state, curMode), logs: [valErr] };
+      }
       const hit = pickEntityAt(doc, worldPt, pickTol);
       if (!hit) return { nextState: state };
       if (isEntityLocked(hit, doc)) return lockedPick(state, 'LENGTHEN', hit, doc);
       if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(hit.id))) {
         return { nextState: state, logs: ['LENGTHEN: Parametric FIX constraint prevents lengthening anchored object.'] };
       }
-      const mode = (state.mode as 'delta' | 'percent' | 'total') ?? 'delta';
-      const val = state.numbers?.[0] ?? 25;
-      const updated = lengthenEntity(hit, mode, val, worldPt);
-      if (!updated) return { nextState: state, logs: ['LENGTHEN: Click a Line or Arc.'] };
+      const mode = curMode;
+      const { entity: updated, reason } = lengthenEntityDetailed(hit, mode, val, worldPt);
+      if (!updated) {
+        const msg =
+          reason === 'closed'
+            ? 'LENGTHEN: Closed objects cannot be lengthened — use BREAK first to open it.'
+            : reason === 'too_short'
+              ? 'LENGTHEN: New length must be greater than zero.'
+              : reason === 'arc_full'
+                ? 'LENGTHEN: Arc cannot be lengthened to a full circle.'
+                : reason === 'spline_invalid'
+                  ? 'LENGTHEN: This spline cannot be lengthened accurately and was left unchanged.'
+                  : 'LENGTHEN: Click an open line, arc, polyline, or spline.';
+        return { nextState: state, logs: [msg] };
+      }
+      const rawLengthenDoc: CadDocument = {
+        ...doc,
+        entities: doc.entities.map((e) => (e.id === hit.id ? updated : e)),
+      };
+      const boundLengthen = adaptBoundStretch(doc, rawLengthenDoc, new Set([hit.id]), 'LENGTHEN');
+      if (boundLengthen.kind === 'blocked') {
+        return { nextState: state, logs: [boundLengthen.message] };
+      }
+      if (boundLengthen.kind === 'applied') {
+        const solvedDoc = boundLengthen.doc;
+        return {
+          nextState: state,
+          docPatch: () => solvedDoc,
+          preSolved: true,
+          pushUndo: true,
+          logs: [
+            `LENGTHEN (${mode}=${val}): Updated ${hit.type}.`,
+            ...(boundLengthen.message ? [boundLengthen.message] : []),
+          ],
+        };
+      }
       const resolvePairFast = (a: CadEntity, b: CadEntity, includeCenter: boolean): [number, number] =>
         resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, includeCenter);
       const applyLengthen = (d: CadDocument): CadDocument => {
@@ -6057,10 +7347,14 @@ function handleCommandPointInner(
         ) {
           prunedDoc = pruneInvalidatedCurveEndpointConstraints(prunedDoc, beforeHit, updated, resolvePairFast);
         }
-        return {
+        let nextDoc: CadDocument = {
           ...prunedDoc,
           entities: prunedDoc.entities.map((e) => (e.id === hit.id ? updated : e)),
         };
+        if (beforeHit?.type === 'polyline' && updated.type === 'polyline') {
+          nextDoc = remapPolylineConstraintsByGeometryMatch(nextDoc, beforeHit, updated, resolvePairFast);
+        }
+        return nextDoc;
       };
       const previewLengthenDoc = applyLengthen(doc);
       if (curveEditPreflightFails(doc, previewLengthenDoc, [hit.id])) {
@@ -6116,16 +7410,88 @@ function handleCommandPointInner(
     }
 
     case 'CENTERLINE': {
-      const hit = pickEntityAt(doc, worldPt, pickTol, (e) => e.type === 'line');
-      if (!hit || hit.type !== 'line') {
-        return { nextState: state, logs: ['CENTERLINE: Click a Line entity.'] };
+      const pickCenterLineSegment = (
+        entities: readonly CadEntity[],
+      ): { p1: Point2D; p2: Point2D } | null => {
+        let bestDist = pickTol;
+        let bestSeg: { p1: Point2D; p2: Point2D } | null = null;
+        let bestIsArc = false;
+        const considerEntity = (e: CadEntity) => {
+          if (e.type === 'line') {
+            if (dist(e.p1, e.p2) <= 1e-7) return;
+            const d = distPointToSegment(worldPt, e.p1, e.p2);
+            if (d <= bestDist) {
+              bestDist = d;
+              bestSeg = { p1: e.p1, p2: e.p2 };
+              bestIsArc = false;
+            }
+          } else if (e.type === 'polyline') {
+            const verts = e.vertices;
+            const segCount = e.closed ? verts.length : verts.length - 1;
+            for (let i = 0; i < segCount; i++) {
+              const a = verts[i];
+              const b = verts[(i + 1) % verts.length];
+              if (dist(a, b) <= 1e-7) continue;
+              const bulge = a.bulge ?? 0;
+              if (Math.abs(bulge) < 1e-9) {
+                const d = distPointToSegment(worldPt, a, b);
+                if (d <= bestDist) {
+                  bestDist = d;
+                  bestSeg = { p1: { x: a.x, y: a.y }, p2: { x: b.x, y: b.y } };
+                  bestIsArc = false;
+                }
+              } else {
+                const arc = bulgeToArc(a, b, bulge);
+                if (arc) {
+                  const d = closestPointOnArc(worldPt, arc).dist;
+                  if (d < bestDist - 1e-6) {
+                    bestDist = d;
+                    bestSeg = null;
+                    bestIsArc = true;
+                  }
+                }
+              }
+            }
+          }
+        };
+        const subDoc = { ...doc, entities: entities as CadEntity[] };
+        const direct = pickBestEntity(subDoc, worldPt, pickTol, (e) => e.type === 'line' || e.type === 'polyline');
+        if (direct) considerEntity(direct);
+        if (!bestSeg && !bestIsArc) {
+          const block = pickEntityAt(subDoc, worldPt, pickTol, (e) => e.type === 'insert');
+          if (block?.type === 'insert') {
+            for (const child of resolveInsertEntities(block, doc)) {
+              if (child.type === 'line' || child.type === 'polyline') considerEntity(child);
+            }
+          }
+        }
+        return bestSeg;
+      };
+
+      const seg = pickCenterLineSegment(doc.entities);
+      if (!seg) {
+        return {
+          nextState: state,
+          logs: ['CENTERLINE: Click a line or straight polyline segment, including one in a block.'],
+        };
       }
-      if (!state.entityIds || state.entityIds.length === 0) {
-        return { nextState: { ...state, step: 1, entityIds: [hit.id], prompt: 'CENTERLINE Select second line:' } };
+      if (state.points.length < 3) {
+        return {
+          nextState: {
+            ...state,
+            step: 1,
+            points: [seg.p1, seg.p2, worldPt],
+            prompt: 'CENTERLINE Select second line:',
+          },
+        };
       }
-      const l1 = doc.entities.find((e) => e.id === state.entityIds![0]);
-      if (!l1 || l1.type !== 'line' || l1.id === hit.id) return { nextState: state };
-      const cl = createCenterLineBetweenLines(l1, hit, doc);
+      const seg1 = { p1: state.points[0], p2: state.points[1] };
+      const pick1 = state.points[2];
+      const sameSegment =
+        (dist(seg1.p1, seg.p1) < 1e-5 && dist(seg1.p2, seg.p2) < 1e-5) ||
+        (dist(seg1.p1, seg.p2) < 1e-5 && dist(seg1.p2, seg.p1) < 1e-5);
+      if (sameSegment) return { nextState: state };
+      const cl = createCenterLineBetweenLines(seg1, seg, doc, pick1, worldPt);
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, entities: [...d.entities, cl] }),
@@ -6399,7 +7765,10 @@ export function handleCommandInput(
   // asks for an angle reads degrees the same way in every unit: 45-1/2 is 44.5 (vinkel-broek-og-valg-01).
   const { result: res, readings } = withInputUnits(doc.settings?.units ?? null, () =>
     handleCommandInputInner(state, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta), isAngleInputStep(state));
-  const out = withCornerNotice(state, isPowerEditSelectState(state) ? filterPowerEditSelection(state, res, doc) : res);
+  const out = withCommandUndoTracking(
+    state,
+    withEraseSession(state, withCornerNotice(state, isPowerEditSelectState(state) ? filterPowerEditSelection(state, res, doc) : res)),
+  );
   if (!readings.length) return out;
   return { ...out, logs: [...readings.map(lengthReadingLine), ...(out.logs ?? [])] };
 }
@@ -6417,6 +7786,11 @@ function handleCommandInputInner(
   if (uxPointIn) return uxPointIn;
   const arrayIn = handleArrayPromptInput(state, rawInput, doc, cursorWorld, pickTol);
   if (arrayIn) return arrayIn;
+  const trimmedUndoWord = rawInput.trim().toUpperCase();
+  if (trimmedUndoWord === 'U') {
+    const inCmdUndo = tryHandleInCommandUndo(state, doc, false);
+    if (inCmdUndo) return inCmdUndo;
+  }
   const sketchDimIn = tryHandleSketchDimInput(state, rawInput, doc);
   if (sketchDimIn) return sketchDimIn;
   // ELLIPSE has no isocircle: answer the I option users know with the half-axes, and keep waiting for the center.
@@ -6440,10 +7814,31 @@ function handleCommandInputInner(
     return { nextState: { ...trimPickState(), mode: 'BOUNDARY', options: [],
       prompt: 'TRIM Click the cutting boundary to use for the next cut:' } };
   }
-  if (state.name === 'OFFSET' && state.step === 0 && /^(s|source|c|current)$/i.test(rawInput.trim())) {
-    const offsetLayer = /^s/i.test(rawInput.trim()) ? 'Source' : 'Current';
-    return { nextState: { ...state, offsetLayer, options: offsetLayerOptions,
-      prompt: `OFFSET (Dist=${state.numbers?.[0]}) Select object or enter distance · Layer: ${offsetLayer} [Source/Current]:` } };
+  if (state.name === 'OFFSET' && state.step === 0) {
+    const curDist = state.numbers?.[0] ?? doc.settings.offsetDist ?? (doc.settings.units === 'in' ? 0.5 : 10);
+    const curLayer = resolveOffsetLayerMode(state.offsetLayer);
+    const chosenLayer = offsetLayerKeyword(rawInput);
+    if (chosenLayer) {
+      if (state.offsetLayerPersist !== false) writeOffsetLayerMode(chosenLayer);
+      return { nextState: offsetStep0State(state, curDist, chosenLayer, 'selectOrDistance') };
+    }
+    if (state.mode === 'LAYER') {
+      if (!rawInput.trim()) {
+        return { nextState: offsetStep0State(state, curDist, curLayer, 'selectOrDistance') };
+      }
+      return { nextState: state, logs: [historyLine(OFFSET_LAYER_INVALID_INPUT)] };
+    }
+    if (isOffsetLayerOptionKeyword(rawInput)) {
+      const layerText = curLayer === 'Source' ? 'Source' : 'Current';
+      return {
+        nextState: {
+          ...state,
+          mode: 'LAYER',
+          prompt: `OFFSET Enter layer option for offset objects [Source/Current] <${layerText}>:`,
+          options: offsetLayerOptions(curLayer),
+        },
+      };
+    }
   }
   if (state.name === 'PLACETABLE') {
     const t = rawInput.trim();
@@ -6498,6 +7893,8 @@ function handleCommandInputInner(
   if (layerMergeIn) return layerMergeIn;
   const pointStyleIn = tryHandlePointStyleInput(state, rawInput);
   if (pointStyleIn) return pointStyleIn;
+  const xrefLayerIn = tryHandleXrefLayerPickInput(state, rawInput);
+  if (xrefLayerIn) return xrefLayerIn;
   const renameIn = tryHandleRenameInput(state, rawInput, doc);
   if (renameIn) return renameIn;
   const sheetIn = tryHandleSheetCommandInput(state, rawInput, doc);
@@ -6863,44 +8260,55 @@ function handleCommandInputInner(
           },
         };
       }
+      const boxIds = boxSelectIds(doc, state.points[0], boxPt.point, isCrossing);
+      const lockedInBox = boxLockedEntities(doc, state.points[0], boxPt.point, isCrossing);
+      const resetState: ActiveCommandState = { ...state, mode: 'SELECT', points: [], basePoint: null };
+      if (boxIds.length === 0 && lockedInBox.length > 0) {
+        return lockedRefusal(resetState, state.name, splitLocked(doc, lockedInBox));
+      }
       const set = new Set(state.entityIds ?? []);
-      for (const id of boxSelectIds(doc, state.points[0], boxPt.point, isCrossing)) set.add(id);
+      for (const id of boxIds) set.add(id);
       const arr = Array.from(set);
       return withLockedSkipped({
         nextState: {
-          ...state,
-          mode: 'SELECT',
-          points: [],
-          basePoint: null,
+          ...resetState,
           entityIds: arr,
-          prompt: `${state.name} ${arr.length} object(s) selected — click more or press Enter:`,
+          prompt: selectCountPrompt(state, arr.length),
         },
         selection: set,
         logs: [`${state.name}: ${arr.length} object(s) selected.`],
-      }, state.name, boxLockedEntities(doc, state.points[0], boxPt.point, isCrossing).length);
+      }, state.name, lockedInBox.length);
     }
     if (upper === 'ALL') {
+      const pool = state.name === 'LIST' && doc.activeSpace !== 'model' ? spaceEntities(doc) : doc.entities;
       // SUBTRACT step 2: the shape to cut FROM (picked in step 1) stays first, whatever the drawing order.
       const subtractBase = state.name === 'SUBTRACT' ? state.entityIds?.[0] : undefined;
-      const allIds = doc.entities
+      const allIds = pool
         .filter((e) => isEntityVisible(e, doc) && !isEntityLocked(e, doc) && e.id !== subtractBase)
         .map((e) => e.id);
       if (subtractBase) allIds.unshift(subtractBase);
-      const lockedAll = doc.entities.filter((e) => isEntityVisible(e, doc) && isEntityLocked(e, doc)).length;
+      const lockedAll = pool.filter((e) => isEntityVisible(e, doc) && isEntityLocked(e, doc)).length;
+      if (allIds.length === 0 && lockedAll > 0) {
+        return lockedRefusal(state, state.name, splitLocked(doc, pool.filter((e) => isEntityVisible(e, doc))));
+      }
       return withLockedSkipped({
         nextState: {
           ...state,
           entityIds: allIds,
           prompt: state.name === 'SMARTDIM' ? `${allIds.length} selected. Choose Done or press Enter.` :
-            `${state.name} ${allIds.length} object(s) selected — click more or press Enter:`,
+            selectCountPrompt(state, allIds.length),
         },
         selection: new Set(allIds),
-        logs: [`${state.name}: Selected all ${allIds.length} unlocked visible object(s). ${state.name === 'SMARTDIM' ? 'Choose Done or press Enter.' : 'Press Enter to continue.'}`],
+        logs: [`${state.name}: Selected all ${allIds.length} unlocked visible object(s). ${state.name === 'SMARTDIM' ? 'Choose Done or press Enter.' : state.name === 'ERASE' ? 'Press Enter to erase.' : 'Press Enter to continue.'}`],
       }, state.name, lockedAll);
     }
     if (upper === 'L' || upper === 'LAST') {
       const lastEnt = [...doc.entities].reverse().find((e) => isEntityVisible(e, doc) && !isEntityLocked(e, doc));
-      if (!lastEnt) return { nextState: state, logs: [`${state.name}: No unlocked visible objects in drawing.`] };
+      if (!lastEnt) {
+        const lockedVisible = splitLocked(doc, doc.entities.filter((e) => isEntityVisible(e, doc)));
+        if (lockedVisible.locked.length > 0) return lockedRefusal(state, state.name, lockedVisible);
+        return { nextState: state, logs: [`${state.name}: No unlocked visible objects in drawing.`] };
+      }
       const set = new Set(state.entityIds ?? []);
       set.add(lastEnt.id);
       const arr = Array.from(set);
@@ -6908,7 +8316,7 @@ function handleCommandInputInner(
         nextState: {
           ...state,
           entityIds: arr,
-          prompt: `${state.name} ${arr.length} object(s) selected — click more or press Enter:`,
+          prompt: selectCountPrompt(state, arr.length),
         },
         selection: set,
         logs: [`${state.name}: Added last object (${lastEnt.type}).`],
@@ -6926,7 +8334,7 @@ function handleCommandInputInner(
         nextState: {
           ...state,
           entityIds: arr,
-          prompt: `${state.name} ${arr.length} object(s) selected — click more or press Enter:`,
+          prompt: selectCountPrompt(state, arr.length),
         },
         selection: set,
         logs: [`${state.name}: ${arr.length} object(s) in previous selection.`],
@@ -7028,15 +8436,35 @@ function handleCommandInputInner(
     const sy = state.numbers?.[1] ?? sx;
     const rotDeg = state.numbers?.[2] ?? 0;
     const makePrompt = (nsx: number, nsy: number, nrot: number, count: number) => placeBlockPrompt(blockName, nsx, nsy, nrot, count);
+    // ASK turns the value box at each new copy on or off (insert-feltvaerdier-01).
+    if (state.blockValues && (upper === 'ASK' || upper === 'ASKOFF' || upper === 'ASKON')) {
+      const ask = upper === 'ASK' ? !state.blockValues.ask : upper === 'ASKON';
+      return {
+        nextState: { ...state, mode: 'PLACE', entityIds: undefined, blockValues: { ...state.blockValues, ask } },
+        logs: [ask ? 'PLACEBLOCK: Field values are asked for at each new copy.' : 'PLACEBLOCK: Field values are no longer asked for: new copies get the last values.'],
+      };
+    }
+    // The value box of the last copy is open: an empty Enter keeps its values; anything else works as while placing.
+    if (state.mode === PLACEBLOCK_FIELD_VALUES) {
+      const placing: ActiveCommandState = { ...state, mode: 'PLACE', entityIds: undefined };
+      if (!trimmed) return { nextState: placing, logs: [] };
+      return handleCommandInputInner(placing, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta);
+    }
 
     // Palette ⟲ 90° / ⇋ Flip pressed while the Angle…/Scale… prompt is open: leave the prompt and apply them.
     if ((state.mode === 'ROTATE_INPUT' || state.mode === 'SCALE_INPUT') && /^(R|R90|R-90|R270|F|FLIP)$/.test(upper)) {
       return handleCommandInputInner({ ...state, mode: 'PLACE' }, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta);
     }
     if (state.mode === 'ROTATE_INPUT') {
+      if (!trimmed) {
+        return { nextState: { ...state, mode: 'PLACE', prompt: makePrompt(sx, sy, rotDeg, state.step) }, logs: ['PLACEBLOCK: Kept current rotation.'] };
+      }
       // Degrees as everywhere else: 45-1/2 is 44.5, never parseFloat's 45 (vinkel-broek-og-valg-01).
-      const parsedAng = parseAngleExpr(trimmed) ?? NaN;
+      const parsedAng = parseCommandNumber(trimmed, true) ?? NaN;
       if (!Number.isFinite(parsedAng)) {
+        if (isTypedCommaModeActive()) {
+          return { nextState: state, logs: [`Invalid input "${trimmed}" for PLACEBLOCK.`] };
+        }
         return { nextState: { ...state, mode: 'PLACE', prompt: makePrompt(sx, sy, rotDeg, state.step) }, logs: ['PLACEBLOCK: Kept current rotation.'] };
       }
       const nextRot = ((parsedAng % 360) + 360) % 360;
@@ -7046,8 +8474,14 @@ function handleCommandInputInner(
       };
     }
     if (state.mode === 'SCALE_INPUT') {
-      const parsedSc = parseFloat(trimmed);
+      if (!trimmed) {
+        return { nextState: { ...state, mode: 'PLACE', prompt: makePrompt(sx, sy, rotDeg, state.step) }, logs: ['PLACEBLOCK: Kept current scale.'] };
+      }
+      const parsedSc = parseCommandNumber(trimmed) ?? NaN;
       if (!Number.isFinite(parsedSc) || parsedSc <= 0) {
+        if (isTypedCommaModeActive()) {
+          return { nextState: state, logs: [`Invalid input "${trimmed}" for PLACEBLOCK.`] };
+        }
         return { nextState: { ...state, mode: 'PLACE', prompt: makePrompt(sx, sy, rotDeg, state.step) }, logs: ['PLACEBLOCK: Kept current scale.'] };
       }
       const signX = sx < 0 ? -1 : 1;
@@ -7163,8 +8597,8 @@ function handleCommandInputInner(
     return { nextState: state, logs: [`CONSTRAINT: ${paramMsg('pickHelp')}`] };
   }
 
-  // Direct AutoCAD `ALL`, `L`/`LAST`, `P`/`PREVIOUS`, `W`/`WINDOW`, `C`/`CROSSING` keywords for ERASE & EXPLODE
-  if (state.name === 'ERASE' || state.name === 'EXPLODE') {
+  // Direct `ALL`, `L`/`LAST`, `P`/`PREVIOUS`, `W`/`WINDOW`, `C`/`CROSSING` keywords for EXPLODE
+  if (state.name === 'EXPLODE') {
     if (upper === 'W' || upper === 'WINDOW' || upper === 'C' || upper === 'CROSSING') {
       const isCrossing = upper === 'C' || upper === 'CROSSING';
       return {
@@ -7216,14 +8650,9 @@ function handleCommandInputInner(
     }
     if (state.name === 'OFFSET' && state.step === 0 && state.mode !== 'PICK') {
       const defDist = state.numbers?.[0] ?? doc.settings.offsetDist ?? (doc.settings.units === 'in' ? 0.5 : 10);
+      const layerMode = resolveOffsetLayerMode(state.offsetLayer);
       return {
-        nextState: {
-          ...state,
-          mode: 'PICK',
-          numbers: [defDist],
-          prompt: `OFFSET (Dist=${defDist}) Select object to offset · Layer: ${state.offsetLayer ?? 'Current'}:`,
-          options: offsetLayerOptions,
-        },
+        nextState: offsetStep0State(state, defDist, layerMode, 'select'),
         docPatch: (d) => ({ ...d, settings: { ...d.settings, offsetDist: defDist } }),
       };
     }
@@ -7343,6 +8772,12 @@ function handleCommandInputInner(
         logs: [`AREA: Area = ${a.toFixed(prec)} ${doc.settings.units}² | Perimeter = ${per.toFixed(prec)} ${doc.settings.units}`],
       };
     }
+    if (state.name === 'STRETCH' && state.points.length === 2) {
+      return {
+        nextState: state,
+        logs: ['STRETCH: Specify base point (click or type x,y · Esc to cancel).'],
+      };
+    }
     if (state.name === 'MIRROR' && state.step === 2) {
       return executeMirror(state, doc, false);
     }
@@ -7395,7 +8830,7 @@ function handleCommandInputInner(
 
   // DIMLINEAR at the dimension line step: H and V fix the axis, Rotated asks for the angle from the UCS X axis.
   if (state.name === 'DIMLINEAR' && state.points.length === 2) {
-    if (state.mode === 'R_ANGLE' && parsed.kind !== 'point') {
+    if (state.mode === 'R_ANGLE') {
       const deg = !trimmed ? 0 : parsed.kind === 'number' ? parsed.value : NaN;
       if (!Number.isFinite(deg)) return { nextState: state, logs: [`Invalid input "${trimmed}" for DIMLINEAR.`] };
       const shown = Number(deg.toFixed(6));
@@ -7473,25 +8908,33 @@ function handleCommandInputInner(
         const restoredSup = supHist.length > 0 && supHist[supHist.length - 1];
         const restoredSnap = snapHist.length > 0 ? snapHist[snapHist.length - 1] : null;
         const restoredTyped = typedHist.length > 0 && typedHist[typedHist.length - 1];
+        const nextLineState: ActiveCommandState = {
+          ...cleanState,
+          step: pts.length,
+          points: pts,
+          basePoint: pts[pts.length - 1],
+          startSnap: restoredSnap,
+          startWasTyped: restoredTyped,
+          suppressedVertices: restoredSup ? [0] : [],
+          lineStartSuppressedHistory: supHist,
+          lineStartSnapHistory: snapHist,
+          lineStartTypedHistory: typedHist,
+          lineSegmentIds: segIds,
+          prompt: pts.length >= 3 ? 'LINE Specify next point or [Close/Undo]:' : 'LINE Specify next point or [Undo]:',
+          options: [
+            ...(pts.length >= 3 ? [{ label: 'Close', keyword: 'C' }] : []),
+            { label: 'Undo', keyword: 'U' },
+          ],
+        };
+        const redoEntry: CommandUndoEntry = {
+          before: captureCommandProgress(nextLineState),
+          after: captureCommandProgress(cleanState),
+        };
+        nextLineState.commandRedoHistory = cleanState.commandRedoHistory
+          ? [...cleanState.commandRedoHistory, redoEntry]
+          : [redoEntry];
         return {
-          nextState: {
-            ...cleanState,
-            step: pts.length,
-            points: pts,
-            basePoint: pts[pts.length - 1],
-            startSnap: restoredSnap,
-            startWasTyped: restoredTyped,
-            suppressedVertices: restoredSup ? [0] : [],
-            lineStartSuppressedHistory: supHist,
-            lineStartSnapHistory: snapHist,
-            lineStartTypedHistory: typedHist,
-            lineSegmentIds: segIds,
-            prompt: pts.length >= 3 ? 'LINE Specify next point or [Close/Undo]:' : 'LINE Specify next point or [Undo]:',
-            options: [
-              ...(pts.length >= 3 ? [{ label: 'Close', keyword: 'C' }] : []),
-              { label: 'Undo', keyword: 'U' },
-            ],
-          },
+          nextState: nextLineState,
           undoRedo: 'undo',
         };
       }
@@ -8051,28 +9494,36 @@ function handleCommandInputInner(
     }
   }
 
-  // LENGTHEN options
+  // STRETCH options: accept C / CROSSING at corner selection step
+  if (state.name === 'STRETCH' && state.points.length === 0 && (upper === 'C' || upper === 'CROSSING')) {
+    return {
+      nextState: {
+        ...state,
+        step: 0,
+        prompt: 'STRETCH Specify first corner of crossing window around vertices to stretch:',
+      },
+      logs: ['STRETCH: Crossing window — specify first corner.'],
+    };
+  }
+
+  // LENGTHEN options & numeric values (English, legacy DE, and every UI language's displayed option words/initials)
   if (state.name === 'LENGTHEN') {
-    if (upper === 'DE' || upper === 'DELTA') {
-      return { nextState: { ...state, mode: 'WAIT_DELTA', prompt: 'LENGTHEN Enter delta length (positive or negative):', options: [] } };
+    const kwMode = lengthenModeKeyword(trimmed);
+    if (kwMode) {
+      return { nextState: lengthenWaitState(state, kwMode) };
     }
-    if (upper === 'P' || upper === 'PERCENT') {
-      return { nextState: { ...state, mode: 'WAIT_PERCENT', prompt: 'LENGTHEN Enter percentage (e.g. 150 or 50):', options: [] } };
+    const curMode = lengthenCurrentMode(state);
+    if (parsed.kind === 'number') {
+      const err = validateLengthenValue(curMode, parsed.value);
+      if (err) {
+        return { nextState: lengthenWaitState(state, curMode), logs: [err] };
+      }
+      return { nextState: lengthenReadyState(state, curMode, parsed.value) };
     }
-    if (upper === 'T' || upper === 'TOTAL') {
-      return { nextState: { ...state, mode: 'WAIT_TOTAL', prompt: 'LENGTHEN Enter desired total length:', options: [] } };
-    }
-    if (state.mode?.startsWith('WAIT_') && parsed.kind === 'number') {
-      const m = state.mode === 'WAIT_DELTA' ? 'delta' : state.mode === 'WAIT_PERCENT' ? 'percent' : 'total';
-      return {
-        nextState: {
-          ...state,
-          mode: m,
-          numbers: [parsed.value],
-          prompt: `LENGTHEN Mode=${m} (${parsed.value}). Click line or arc near end to lengthen:`,
-          options: [{ label: 'Delta', keyword: 'DE' }, { label: 'Percent', keyword: 'P' }, { label: 'Total', keyword: 'T' }],
-        },
-      };
+    if (parsed.kind === 'point' && !state.mode?.startsWith('WAIT_')) {
+      // Typed coordinates (e.g. 9.5,0 or 9,5;0) and scripts/LISP pick an object after setting Delta/Percent/Total.
+    } else {
+      return { nextState: lengthenWaitState(state, curMode), logs: [LENGTHEN_MESSAGES.invalidInput[curMode]] };
     }
   }
 
@@ -8210,14 +9661,9 @@ function handleCommandInputInner(
 
   // OFFSET distance
   if (state.name === 'OFFSET' && parsed.kind === 'number' && parsed.value > 0) {
+    const layerMode = resolveOffsetLayerMode(state.offsetLayer);
     return {
-      nextState: {
-        ...state,
-        mode: 'PICK',
-        numbers: [parsed.value],
-        prompt: `OFFSET (Dist=${parsed.value}) Select object to offset · Layer: ${state.offsetLayer ?? 'Current'}:`,
-        options: offsetLayerOptions,
-      },
+      nextState: offsetStep0State(state, parsed.value, layerMode, 'select'),
       docPatch: (d) => ({ ...d, settings: { ...d.settings, offsetDist: parsed.value } }),
     };
   }
@@ -8727,6 +10173,19 @@ function handleCommandInputInner(
     }
   }
 
+  // Single-number steps must never fall through to handleCommandPoint (which would turn "80,5" or "12,5" into a
+  // wrong rectangle corner, donut center, object click, etc. — komma-forvalg-tal-01).
+  if (parsed.kind === 'point' && commandStepCommaRole(state) === 'number-only') {
+    const scriptPickAllowed =
+      !isTypedCommaModeActive() &&
+      (state.name === 'OFFSET' ||
+        state.name === 'POLYGON' ||
+        (state.name === 'LENGTHEN' && !state.mode?.startsWith('WAIT_')));
+    if (!scriptPickAllowed) {
+      return { nextState: state, logs: [`Invalid input "${trimmed}" for ${state.name}.`] };
+    }
+  }
+
   // Explicit Coordinate Entry (e.g. "100,50", "@50,0", "@100<45", "@1e3<1/20", "1000<0.05")
   // Intentionally omits hover `inputMeta` previews so typed coordinates never inherit stale hover previews.
   if (parsed.kind === 'point') {
@@ -8805,43 +10264,31 @@ function handleCommandInputInner(
 function executeMirror(state: ActiveCommandState, doc: CadDocument, eraseSource: boolean): CommandActionResult {
   const [p1, p2] = state.points;
   const ids = new Set(state.entityIds ?? []);
+  if (eraseSource) {
+    const count = doc.entities.reduce((n, e) => n + (ids.has(e.id) ? 1 : 0), 0);
+    return {
+      nextState: null,
+      docPatch: (d) => mirrorSelection(d, ids, p1, p2).doc,
+      pushUndo: true,
+      selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
+      logs: [`MIRROR: Mirrored ${count} object(s) (source erased).`, ...mirrorSelection(doc, ids, p1, p2).logs],
+    };
+  }
   const srcEntities = doc.entities.filter((e) => ids.has(e.id));
-  const mirrored = cloneEntitySetWithRemap(srcEntities, (e) => mirrorEntity(e, p1, p2));
-  // Erase source: a wire stays connected to the mirrored symbol (and is rerouted) instead of going with the erased
-  // original. The copies come back in source order.
-  const moved = new Map(eraseSource ? srcEntities.map((e, i) => [e.id, mirrored[i].id] as const) : []);
-  const to = (id: string) => moved.get(id) ?? id;
-  const lostRules = eraseSource
-    ? adaptRulesToMirror({ ...doc, entities: [...doc.entities.filter((e) => !ids.has(e.id)), ...mirrored] }, moved).removed
-    : 0;
+  const rawMirrored = cloneEntitySetWithRemap(srcEntities, (e) => mirrorEntity(e, p1, p2));
+  const copiedArcIds = new Set(rawMirrored.filter((e) => e.type === 'arc').map((e) => e.id));
+  const mirrored = copiedArcIds.size > 0
+    ? rawMirrored.map((e) => (e.type === 'dimension' ? swapMirroredArcDimRefs(e, copiedArcIds) : e))
+    : rawMirrored;
   return {
     nextState: null,
     docPatch: (d) => {
-      const nextDoc: CadDocument = {
-        ...d,
-        entities: [...(eraseSource ? d.entities.filter((e) => !ids.has(e.id)) : d.entities), ...mirrored],
-        ...(moved.size && d.wireNets?.length ? {
-          wireNets: d.wireNets.map((n) => ({
-            ...n,
-            entityId: to(n.entityId),
-            labelEntityId: n.labelEntityId && to(n.labelEntityId),
-            from: { ...n.from, insertId: to(n.from.insertId) },
-            to: { ...n.to, insertId: to(n.to.insertId) },
-          })),
-        } : {}),
-      };
-      const done = rerouteConnectedWires(healSmartWallOpenings(nextDoc).doc).doc;
-      // The originals' rules move to their mirrored copies where they still hold (gns-parametrisk-01).
-      return eraseSource ? adaptRulesToMirror(done, moved).doc : done;
+      const nextDoc: CadDocument = { ...d, entities: [...d.entities, ...mirrored] };
+      return rerouteConnectedWires(healSmartWallOpenings(nextDoc).doc).doc;
     },
     pushUndo: true,
-    selection: doc.settings.persistentSelection
-      ? new Set(eraseSource ? mirrored.map((e) => e.id) : ids)
-      : new Set(),
-    logs: [
-      `MIRROR: Mirrored ${mirrored.length} object(s)${eraseSource ? ' (source erased)' : ''}.`,
-      ...(lostRules > 0 ? [paramMsg('mirrorRulesRemoved', { cmd: 'MIRROR', n: lostRules })] : []),
-    ],
+    selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
+    logs: [`MIRROR: Mirrored ${mirrored.length} object(s).`],
   };
 }
 
@@ -8919,7 +10366,10 @@ export function computeCommandPreview(
   const rubberBands: { p1: Point2D; p2: Point2D; color?: string; dashed?: boolean }[] = [];
 
   // Window / Crossing picked with two clicks: show the box from the first corner to the cursor.
-  if ((state.mode === 'SELECT_W' || state.mode === 'SELECT_C') && state.points.length === 1) {
+  if (
+    ((state.mode === 'SELECT_W' || state.mode === 'SELECT_C') || (state.name === 'UX_PICK' && state.mode === 'plot-window')) &&
+    state.points.length === 1
+  ) {
     const a = state.points[0];
     const crossing = state.mode === 'SELECT_C';
     const color = crossing ? '#22c55e' : '#3b82f6';
@@ -9143,9 +10593,9 @@ export function computeCommandPreview(
     case 'OFFSET':
       if (state.entityIds && state.entityIds.length === 1) {
         const target = doc.entities.find((e) => e.id === state.entityIds![0]);
-        if (target) {
+        if (target && !isEntityLocked(target, doc)) {
           const preview = offsetEntity(target, state.numbers?.[0] ?? doc.settings.offsetDist, cursor);
-          if (preview) entities.push(state.offsetLayer === 'Source' ? preview : { ...preview, layer: doc.currentLayer });
+          if (preview) entities.push(applyOffsetLayer(preview, state.offsetLayer, doc));
         }
       }
       break;
@@ -9357,6 +10807,9 @@ export function computeCommandPreview(
         const sx = state.numbers?.[0] ?? 1;
         const sy = state.numbers?.[1] ?? sx;
         const rotDeg = state.numbers?.[2] ?? 0;
+        // The ghost shows the values the next copy gets (the last ones typed), not the block's defaults.
+        const blockDef = doc.blocks[blockName] ?? state.pendingBlockDef;
+        const attributes = state.blockValues && blockDef ? newCopyValues(blockDef, state.blockValues.values) : undefined;
         entities.push({
           ...base(),
           type: 'insert',
@@ -9365,6 +10818,7 @@ export function computeCommandPreview(
           scaleX: sx,
           scaleY: sy,
           rotation: rotDeg * DEG2RAD + ucsRotation(doc.ucs),
+          ...(attributes ? { attributes } : {}),
         });
       }
       break;

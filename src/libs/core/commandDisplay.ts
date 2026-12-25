@@ -1,5 +1,5 @@
 import { danishBoltHolesLine } from './boltHolesDisplay';
-import { APP_LANGUAGES, trFmt, trUi, tUi, UI_TRANSLATIONS, type AppLanguage } from './i18n';
+import { APP_LANGUAGES, trFmt, trUi, tUi, hasUiKey, type AppLanguage } from './i18n';
 import { roomTagText } from './roomTagMessages';
 import { pdfClipText } from './pdfClipText';
 import { laserCleanHistoryLine } from '../laser/laserCleanSummary';
@@ -108,6 +108,8 @@ export function liveCommandText(text: string, lang: AppLanguage, ctx: 'prompt' |
 
 /** Option chip label. A command-specific `option:CMD::` entry wins, e.g. TEXT Center means aligned text, not an arc centre. */
 export function commandOptionLabel(label: string, command: string, lang: AppLanguage): string {
+  const routerBit = /^Router bit Ø(.+)$/.exec(label);
+  if (routerBit) return trFmt('Router bit Ø{v0}', { v0: routerBit[1] }, lang, 'option');
   const own = `option:${command}::${label}`;
   const hit = trUi(own, lang);
   return hit === own ? trUi(label, lang, 'option') : hit;
@@ -205,7 +207,8 @@ export interface CommandChoice {
 
 /** Text of an option chip. The PLINE prompt uses it too, so prompt and chip always use the same word. */
 export function commandChoiceLabel(opt: CommandChoice, command: string, lang: AppLanguage): string {
-  return lang === 'da' ? opt.labelDa ?? trUi(opt.label, lang, 'option') : commandOptionLabel(opt.label, command, lang);
+  if (lang === 'da' && opt.labelDa) return opt.labelDa;
+  return commandOptionLabel(opt.label, command, lang);
 }
 
 const PLINE_STEP = /^PLINE (Specify next point|Specify arc endpoint) \[[^\]]*\]( \(Enter to finish\))?:$/;
@@ -236,6 +239,7 @@ const PICK_STEP = /^(\S+): Select (.+) on the canvas \(click, or W\/C window\), 
 const PICKED_PROMPT = /^(\S+) (\d+) object\(s\) selected — click more or press Enter:$/;
 const PICKED_LINE = /^(\S+): (\d+) object\(s\) selected\.$/;
 const PICKED_ALL_LINE = /^(\S+): Selected all (\d+) unlocked visible object\(s\)\. Press Enter to continue\.$/;
+const PICKED_ALL_ERASE_LINE = /^(\S+): Selected all (\d+) unlocked visible object\(s\)\. Press Enter to erase\.$/;
 
 function pickStepPrompt(prompt: string, lang: AppLanguage): string | null {
   let m = PICK_STEP.exec(prompt);
@@ -262,6 +266,12 @@ function pickStepHistoryLine(line: string, lang: AppLanguage): string | null {
   if (m) {
     const n = Number(m[2]);
     return `${m[1]}: ${trFmt(n === 1 ? 'Selected the 1 unlocked visible object. Press Enter to continue.' : 'Selected all {count} unlocked visible objects. Press Enter to continue.',
+      { count: n }, lang, 'tekstfejl')}`;
+  }
+  m = PICKED_ALL_ERASE_LINE.exec(line);
+  if (m) {
+    const n = Number(m[2]);
+    return `${m[1]}: ${trFmt(n === 1 ? 'Selected the 1 unlocked visible object. Press Enter to erase.' : 'Selected all {count} unlocked visible objects. Press Enter to erase.',
       { count: n }, lang, 'tekstfejl')}`;
   }
   // REDO logs only the command word; say what it did (#327 punkt 15). UNDO without a label gets the same.
@@ -491,6 +501,8 @@ const COMPILE_ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FRE
 // user input, layer names and file names are copied unchanged into the {placeholders}.
 const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
   'COPYCLIP: No objects selected.',
+  'STRETCH: Crossing window — specify first corner.',
+  'STRETCH: Specify base point (click or type x,y · Esc to cancel).',
   'COPYCLIP: Block fields have unique names. Use Add Field to create another field.',
   'CUTCLIP: No unlocked objects selected.',
   'BOLTHOLES: Select at least one circle.',
@@ -544,6 +556,8 @@ const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
   'FILLET: The corner is already sharp — nothing changed.',
   'FILLET: The lines are parallel — there is no corner to make sharp.',
   'FILLET: The line and arc already meet — nothing changed.',
+  'FILLET: The arcs already meet — nothing changed.',
+  'FILLET: Radius 0 cannot make a sharp corner on a circle — set a radius greater than 0.',
   // Only AI builds show this welcome line. Browser builds must not ship its AI Chat text (verify-release-frontend).
   ...(COMPILE_ENABLE_AI
     ? ['Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.']
@@ -589,9 +603,21 @@ const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: R
   [/^JOIN: Merged (\d+) objects into (\d+) polyline(?:s|\(s\))?\.$/,
     (m) => (m[2] === '1' ? 'JOIN: Merged {count} objects into 1 polyline.' : 'JOIN: Merged {count} objects into {polylines} polylines.'),
     ['count', 'polylines']],
+  [/^JOIN: Merged (\d+) objects into (\d+) (lines?|arcs?|objects?)\.$/,
+    (m) => {
+      const kind = m[3].replace(/s$/, '');
+      return m[2] === '1' ? `JOIN: Merged {count} objects into 1 ${kind}.` : `JOIN: Merged {count} objects into {out} ${kind}s.`;
+    },
+    ['count', 'out']],
   [/^Merged (\d+) objects into (\d+) polyline(?:s|\(s\))?(?: \((\d+) had a gap\))?\.$/,
     (m) => `Merged {count} objects into ${m[2] === '1' ? '1 polyline' : '{polylines} polylines'}${m[3] ? ' ({gaps} had a gap)' : ''}.`,
     ['count', 'polylines', 'gaps']],
+  [/^Merged (\d+) objects into (\d+) (lines?|arcs?|objects?)(?: \((\d+) had a gap\))?\.$/,
+    (m) => {
+      const kind = m[3].replace(/s$/, '');
+      return `Merged {count} objects into ${m[2] === '1' ? `1 ${kind}` : `{out} ${kind}s`}${m[4] ? ' ({gaps} had a gap)' : ''}.`;
+    },
+    ['count', 'out', '', 'gaps']],
   [/^EXPLODE: Exploded (\d+) object\(s\) into (\d+) entities\.$/,
     (m) => (m[1] === '1' ? 'EXPLODE: Exploded 1 object into {entities} entities.' : 'EXPLODE: Exploded {count} objects into {entities} entities.'),
     ['count', 'entities']],
@@ -760,7 +786,7 @@ function floorPlanText(text: string, lang: AppLanguage, templates: ReadonlyArray
   for (const [re, key, names] of templates) {
     const m = re.exec(text);
     if (!m) continue;
-    if (!inCatalog(key)) return null;
+    if (!inCatalog(key, lang)) return null;
     const vars: Record<string, string> = {};
     names.forEach((name, i) => {
       const value = m[i + 1] ?? '';
@@ -811,7 +837,7 @@ function fillCatalogTemplate(
     const m = re.exec(line);
     if (!m) continue;
     const key = typeof template === 'string' ? template : template(m);
-    if (!inCatalog(key)) return null;
+    if (!inCatalog(key, lang)) return null;
     const values: Record<string, string> = {};
     names.forEach((name, i) => { if (name) values[name] = vars(name, m[i + 1]); });
     return trFmt(key, values, lang, 'log');
@@ -819,8 +845,8 @@ function fillCatalogTemplate(
   return null;
 }
 
-function inCatalog(key: string): boolean {
-  return Object.prototype.hasOwnProperty.call(UI_TRANSLATIONS.en, key);
+function inCatalog(key: string, lang: AppLanguage): boolean {
+  return hasUiKey(key, lang);
 }
 
 /** Catalog translation of a known history line, or null when the line is not one of them. */
@@ -1019,8 +1045,8 @@ function danishListLine(line: string): string {
   if (m) return `    Ved (${m[1]})  Højde=${m[2]}  ${m[3]}`;
   m = /^Block="(.*)" {2}At \(([^)]+)\) {2}Scale=\(([^)]+)\) {2}Rot=(\S+)$/.exec(row);
   if (m) return `    Blok="${m[1]}"  Ved (${m[2]})  Skala=(${m[3]})  Rotation=${m[4]}`;
-  m = /^DimType=(\S+) {2}Measured=(\S+)( {2}Override=".*")?$/.exec(row);
-  if (m) return `    Måltype=${m[1]}  Målt=${m[2]}${m[3] ? m[3].replace('  Override=', '  Erstatningstekst=') : ''}`;
+  m = /^DimType=(\S+) {2}Measured=(\S+)(?: {2}Text=(".*?"))?( {2}Override=".*")?$/.exec(row);
+  if (m) return `    Måltype=${m[1]}  Målt=${m[2]}${m[3] ? `  Måltekst=${m[3]}` : ''}${m[4] ? m[4].replace('  Override=', '  Erstatningstekst=') : ''}`;
   m = /^Area=(\S+)$/.exec(row);
   if (m) return `    Areal=${m[1]}`;
   return line;
@@ -1113,13 +1139,13 @@ export function danishHistoryLine(line: string): string {
   if (rotated) return `ROTATE: ${rotated[1] === 'Rotated' ? 'Drejede' : 'Kopierede og drejede'} ${rotated[2]} ${rotated[2] === '1' ? 'objekt' : 'objekter'} ${rotated[3]}°.`;
   // The select step and results shared by MOVE, COPY, ROTATE, SCALE and MIRROR (same wording as ARRAY).
   const objects = (n: string) => `${n} ${n === '1' ? 'objekt' : 'objekter'}`;
-  const miss = /^(MOVE|COPY|ROTATE|SCALE|MIRROR): No object at click point\. Click object or press Enter when done\.$/.exec(line);
+  const miss = /^(MOVE|COPY|ROTATE|SCALE|MIRROR|ERASE): No object at click point\. Click object or press Enter when done\.$/.exec(line);
   if (miss) return `${miss[1]}: Intet objekt her. Klik på et objekt eller afslut med Enter.`;
-  const none = /^(MOVE|COPY|ROTATE|SCALE|MIRROR): Cancelled \(select at least (\d+) objects?\)\.$/.exec(line);
+  const none = /^(MOVE|COPY|ROTATE|SCALE|MIRROR|ERASE): Cancelled \(select at least (\d+) objects?\)\.$/.exec(line);
   if (none) return `${none[1]}: Annulleret (vælg mindst ${objects(none[2])}).`;
-  const chosen = /^(MOVE|COPY|ROTATE|SCALE|MIRROR): (\d+) object\(s\) selected\.$/.exec(line);
+  const chosen = /^(MOVE|COPY|ROTATE|SCALE|MIRROR|ERASE): (\d+) object\(s\) selected\.$/.exec(line);
   if (chosen) return `${chosen[1]}: ${objects(chosen[2])} valgt.`;
-  const help = /^(MOVE|COPY|ROTATE|SCALE|MIRROR): Click objects, type x,y \/ ALL \/ L \/ P \/ W \/ C, then press Enter\.$/.exec(line);
+  const help = /^(MOVE|COPY|ROTATE|SCALE|MIRROR|ERASE): Click objects, type x,y \/ ALL \/ L \/ P \/ W \/ C, then press Enter\.$/.exec(line);
   if (help) return `${help[1]}: Klik på objekter, eller skriv x,y / ALL / L / P / W / C, og tryk Enter.`;
   const moved = /^MOVE: Displaced (\d+) object\(s\) by \((.+)\)\.$/.exec(line);
   if (moved) return `MOVE: Flyttede ${objects(moved[1])} med (${moved[2]}).`;
@@ -1133,11 +1159,20 @@ export function danishHistoryLine(line: string): string {
   const onOff = /^Invalid input (".*") for (\w+) \(use ON or OFF\)\.$/.exec(line);
   if (onOff) return `Ugyldigt input ${onOff[1]} til ${onOff[2]} (brug ON eller OFF).`;
   if (line === LIST_REPORT_HEADER || line.startsWith('  ')) return danishListLine(line);
+  // Dim Styles panel results (Wave1ToolPanels.tsx); the style name stays as written.
+  const dimSaved = /^DIMSTYLE: Saved & activated "(.*)"\.$/.exec(line);
+  if (dimSaved) return `DIMSTYLE: Gemte og aktiverede "${dimSaved[1]}".`;
+  const dimApplied = /^DIMSTYLE: Applied "(.*)" to (\d+) existing dimension\(s\)\.$/.exec(line);
+  if (dimApplied) return `DIMSTYLE: Anvendte "${dimApplied[1]}" på ${dimApplied[2]} eksisterende mål.`;
+  const dimActive = /^DIMSTYLE: Active dimension style set to "(.*)"\.$/.exec(line);
+  if (dimActive) return `DIMSTYLE: Aktuel målstil er nu "${dimActive[1]}".`;
   // Same wording as the "N objekter valgt — klik på flere" prompt above.
   const picked = /^(\w+): (\d+) object\(s\) selected\.$/.exec(line);
   if (picked) return `${picked[1]}: ${objects(picked[2])} valgt.`;
   const all = /^(\w+): Selected all (\d+) unlocked visible object\(s\)\. Press Enter to continue\.$/.exec(line);
   if (all) return `${all[1]}: Valgte alle ${all[2]} ulåste, synlige ${all[2] === '1' ? 'objekt' : 'objekter'}. Tryk Enter for at fortsætte.`;
+  const allErase = /^(\w+): Selected all (\d+) unlocked visible object\(s\)\. Press Enter to erase\.$/.exec(line);
+  if (allErase) return `${allErase[1]}: Valgte alle ${allErase[2]} ulåste, synlige ${allErase[2] === '1' ? 'objekt' : 'objekter'}. Tryk Enter for at slette.`;
   const compared = /^DWGCOMPARE: (".*") \((newer|older)\) compared with (".*"): (?:(\d+) removed, (\d+) added, (\d+) moved, (\d+) unchanged\.|(Move matching incomplete\. Run Compare again with fewer objects\.))$/.exec(line);
   if (compared) {
     const outcome = compared[8]

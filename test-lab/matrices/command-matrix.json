@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "89f5858b15aaf59bd8b31102f7d4129f268195e307f63f2bb7c166495f956808",
-    "featureRegistry.ts": "a34f636eceea2b4f80e9b579e63a173ba58b1fce80eb531bdb3f99496033de11"
+    "commands.ts": "f001da87a63489d39e4b2c6089fe1dfcde2e27d846b29084086dedb44361d81e",
+    "featureRegistry.ts": "680625f2fee1e923d8e0980bfdfd78ab583760a979015a0af0eba06e91fa6f17"
   },
   "cleanGroups": [
     {
@@ -163,11 +163,11 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-25T06:09:19.728Z",
+  "generatedAt": "2026-12-25T19:51:21.303Z",
   "totals": {
-    "declared": 306,
-    "v1Active": 303,
-    "v2Active": 306,
+    "declared": 304,
+    "v1Active": 301,
+    "v2Active": 304,
     "families": 11,
     "byFamily": {
       "draw": 29,
@@ -176,7 +176,7 @@
       "blocks": 24,
       "inquiry": 15,
       "view": 23,
-      "settings": 33,
+      "settings": 31,
       "layers": 16,
       "file": 34,
       "parametric": 25,
@@ -184,7 +184,7 @@
     },
     "byMaturity": {
       "L0": 3,
-      "L1": 246,
+      "L1": 244,
       "L2": 33,
       "L3": 24
     }
@@ -2978,56 +2978,6 @@
       "spacePolicy": {
         "model": "supported",
         "paper": "dialog_or_action"
-      },
-      "inputPaths": [
-        "cli_coords"
-      ],
-      "oracleFamily": "settings",
-      "maturity": {
-        "level": "L1",
-        "l1Engine": true,
-        "l2UiChrome": false,
-        "l3Workflow": false
-      }
-    },
-    {
-      "canonicalName": "PDMODE",
-      "aliases": [],
-      "label": "Point Style Number",
-      "category": "settings",
-      "v1Active": true,
-      "v2Active": true,
-      "entryPoints": [
-        "cli"
-      ],
-      "spacePolicy": {
-        "model": "supported",
-        "paper": "pan_no_op"
-      },
-      "inputPaths": [
-        "cli_coords"
-      ],
-      "oracleFamily": "settings",
-      "maturity": {
-        "level": "L1",
-        "l1Engine": true,
-        "l2UiChrome": false,
-        "l3Workflow": false
-      }
-    },
-    {
-      "canonicalName": "PDSIZE",
-      "aliases": [],
-      "label": "Point Size",
-      "category": "settings",
-      "v1Active": true,
-      "v2Active": true,
-      "entryPoints": [
-        "cli"
-      ],
-      "spacePolicy": {
-        "model": "supported",
-        "paper": "pan_no_op"
       },
       "inputPaths": [
         "cli_coords"
@@ -7852,7 +7802,7 @@
         "LASERAI",
         "AI2LASER"
       ],
-      "label": "AI → Laser Studio",
+      "label": "Illustrator → Laser Studio",
       "category": "express",
       "v1Active": true,
       "v2Active": true,
@@ -8566,7 +8516,7 @@
         "LANG",
         "I18N"
       ],
-      "label": "UI Language (EN/DA)",
+      "label": "UI Language",
       "category": "settings",
       "v1Active": true,
       "v2Active": true,

@@ -91,6 +91,20 @@ under review when changing edition support. Preview and Core retain their existi
   permissions and UI visibility. Test installed Store identity and updates on Windows separately.
   Extend the discovery code and add a negative test when introducing a new registration mechanism.
 
+## Beta Performance Gate
+
+Before cutting or tagging a new beta or stable release, run the beta-to-beta performance gate against the previous release tag to catch structural performance regressions, bundle bloat, and timing slowdowns:
+
+```bash
+node scripts/bench-beta-gate.mjs --base <prev-tag> --cand HEAD
+```
+
+Omit `--base` to automatically compare `HEAD` against the latest `v*` tag whose commit differs from `HEAD`. Prerequisites are `npm ci`, `npm --prefix test-lab ci`, and a local Edge/Chrome/Chromium binary (no private files or fixed paths are required).
+
+- **How it works:** Extracts both revisions via `git archive` into a temporary directory, builds isolated `dist-test` and `dist-prod` outputs, verifies `BUILD_COMMIT.txt` on both local HTTP servers (`127.0.0.1:0`), and generates deterministic SHA-256-verified synthetic drawings on demand via `scripts/bench-fixtures.mjs` (`simple-50k.dxf`, `heavy-50k.f2d`, `heavy-200k.f2d`).
+- **Layer 1 (hard gate, exit code `1` on failure):** Deterministic checks that produce identical results on a busy machine — production bundle gzip sizes (`index-*.js` and `sw.js` `BUILD_PRECACHE_ASSETS`), engine counters (scene index reuse on layer toggle, `O(1)` overlay entity reads, `curvedCompositeIndices`, Canvas2D sub-pixel LOD call counts, box-selection block lookup memoization, DXF handle `Set.add` count), single-paint browser layer toggles, and JS heap after forced GC.
+- **Layer 2 (timing signal, alternating A/B/B/A pairs):** Runs 6 alternating pairs across core CAD actions (`open`, `zoom`, `pan`, `osnapMove`, `windowSelect`, `delete`, `undo`, `layerOff`, `save`). When average host CPU is `>= 40%`, Layer 2 reports `NOT_MEASURED` (busy host) without failing the gate; run on a quiet machine (or pass `--fail-on-layer2`) when you need a clean timing comparison.
+
 ## Step-by-Step Release Checklist
 1. **Bump version:**
    ```bash
@@ -107,6 +121,7 @@ under review when changing edition support. Preview and Core retain their existi
    npm run check-licenses
    npm run build:ai    # verify v2 AI build stays healthy
    npm run build       # verify the standard desktop build with experimental AI
+   node scripts/bench-beta-gate.mjs --base <prev-tag> --cand HEAD
    ```
 4. **Run launcher smoke tests (Windows):**
    ```powershell

@@ -1,6 +1,6 @@
 import { useFieldHistory } from './useFieldHistory';
 import { commandChoiceLabel, commandPrompt, commandHistoryLine, LIST_PEEK_ROWS, LIST_REPORT_HEADER } from '@core/commandDisplay';
-import { localizeCommandMeta, resolveCommandName } from '@core/commands';
+import { COMMAND_CATALOG, localizeCommandMeta, resolveCommandName } from '@core/commands';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppLanguage,
@@ -101,7 +101,7 @@ class HistoryPane extends React.PureComponent<HistoryProps, {}, ReadingPosition>
 
   private remember(ids: number[]) {
     const pane = this.pane.current;
-    if (!pane || pane.scrollTop === this.scroll) return;
+    if (!pane || pane.clientWidth === 0 || pane.clientHeight === 0 || pane.scrollTop === this.scroll) return;
     // A reflow can clamp scrollTop before ResizeObserver runs.
     if (pane.clientWidth !== this.width || pane.clientHeight !== this.height) return;
     const origin = pane.getBoundingClientRect().top + pane.clientTop;
@@ -117,11 +117,16 @@ class HistoryPane extends React.PureComponent<HistoryProps, {}, ReadingPosition>
   }
 
   private restore(before: number[], anchor: ReadingPosition) {
-    const pane = this.pane.current!;
+    const pane = this.pane.current;
+    if (!pane) return;
+    if (pane.clientWidth === 0 || pane.clientHeight === 0) {
+      if (anchor === null) this.anchor = null;
+      return;
+    }
     const target = resolvePosition(anchor, before, this.props.ids);
     // Clear temporary scroll range before measuring the new natural bottom.
     const tail = pane.lastElementChild as HTMLElement;
-    tail.style.removeProperty('height');
+    if (tail.style.height) tail.style.removeProperty('height');
     if (target.kind === 'bottom') {
       pane.scrollTop = pane.scrollHeight;
       this.anchor = null;
@@ -145,7 +150,7 @@ class HistoryPane extends React.PureComponent<HistoryProps, {}, ReadingPosition>
     this.restore([], null);
     this.observer = new ResizeObserver(() => {
       const pane = this.pane.current;
-      if (pane && (pane.clientWidth !== this.width || pane.clientHeight !== this.height)) {
+      if (pane && pane.clientWidth > 0 && pane.clientHeight > 0 && (pane.clientWidth !== this.width || pane.clientHeight !== this.height)) {
         this.restore(this.props.ids, this.anchor);
       }
     });
@@ -493,8 +498,11 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     // ROOMTAG click prompt: a typed room name may hold spaces; an empty Space still finishes like Enter.
     const isTextStep =
       isCommandTextStep(activeCommand ?? null, text) || (activeCommand?.name === 'ROOMTAG' && text.trim().length > 0);
-    if (e.key === 'Enter' || (e.key === ' ' && !isLispExpr && !isTextStep)) {
-      if (e.key === ' ' && isTextStep) return;
+    // Keep a space typed right after a comma ("100, 50" or "95,5, 52,25") inside the input instead of splitting on
+    // Space and submitting a dangling trailing comma ("95,5," -> komma-forvalg-tal-01).
+    const afterTrailingComma = Boolean(activeCommand) && /,\s*$/.test(text);
+    if (e.key === 'Enter' || (e.key === ' ' && !isLispExpr && !isTextStep && !afterTrailingComma)) {
+      if (e.key === ' ' && (isTextStep || afterTrailingComma)) return;
       e.preventDefault();
       e.stopPropagation();
       const suppressConstraints = Boolean(activeCommand && (e.ctrlKey || e.metaKey));
@@ -755,7 +763,15 @@ export const CommandBar: React.FC<CommandBarProps> = ({
           autoComplete="off"
         />
 
-        {formattedCliHint && !text.trim() && (
+        {formattedCliHint && !text.trim() && (() => {
+          const localizedHintLabel =
+            uiLang !== 'en'
+              ? (() => {
+                  const meta = COMMAND_CATALOG.find((c) => c.name.toUpperCase() === formattedCliHint.cmd.toUpperCase());
+                  return meta ? localizeCommandMeta(meta, uiLang).label : null;
+                })()
+              : null;
+          return (
           <span
             id="cli-command-hint"
             className="cli-cmd-hint"
@@ -771,16 +787,25 @@ export const CommandBar: React.FC<CommandBarProps> = ({
               </span>
             ) : formattedCliHint.separateAlias ? (
               <span className="cli-cmd-hint-text">
-                {formattedCliHint.remainder}
+                {localizedHintLabel || formattedCliHint.remainder}
                 <span className="cli-cmd-hint-sep" aria-hidden="true">·</span>
                 <strong className="cli-cmd-hint-alias">{formattedCliHint.separateAlias}</strong>
               </span>
             ) : (
               <span className="cli-cmd-hint-text">
-                <strong className="cli-cmd-hint-alias">
-                  {uiLang === 'da' && formattedCliHint.cmd === 'NEW' ? 'Ny'
-                    : uiLang === 'da' && formattedCliHint.cmd === 'SAVE' ? 'Gem' : formattedCliHint.displayName}
-                </strong>
+                {localizedHintLabel &&
+                localizedHintLabel.toLowerCase() !== formattedCliHint.displayName.toLowerCase() &&
+                !formattedCliHint.shortcut ? (
+                  <>
+                    {localizedHintLabel}
+                    <span className="cli-cmd-hint-sep" aria-hidden="true">·</span>
+                    <strong className="cli-cmd-hint-alias">{formattedCliHint.displayName}</strong>
+                  </>
+                ) : (
+                  <strong className="cli-cmd-hint-alias">
+                    {localizedHintLabel || formattedCliHint.displayName}
+                  </strong>
+                )}
               </span>
             )}
             {formattedCliHint.shortcut &&
@@ -791,7 +816,8 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                 </>
               )}
           </span>
-        )}
+          );
+        })()}
 
         {onToggleHistory && (
           <button

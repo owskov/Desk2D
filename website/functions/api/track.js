@@ -168,6 +168,7 @@ const ALLOWED_USAGE_HELP_ARTICLES = new Set([
   'find-blocks',
   'symbol-library-domain-tools',
   'dimensions-annotation',
+  'dimension-value-place',
   'parametric-constraints',
   'layouts-plotting-pdf',
   'sheets-publish-package',

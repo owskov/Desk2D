@@ -1677,19 +1677,6 @@
    ]
   },
   {
-   "cmd": "RENAME",
-   "at": "ribbon",
-   "label": "Rename",
-   "tab": "insert",
-   "group": "Blocks & Symbols",
-   "icon": "BLOCK",
-   "mode": "both",
-   "order": [
-    73,
-    74
-   ]
-  },
-  {
    "cmd": "ATTDEF",
    "at": "ribbon",
    "label": "Add Field",
@@ -1698,8 +1685,8 @@
    "icon": "TEXT",
    "mode": "both",
    "order": [
-    74,
-    75
+    73,
+    74
    ]
   },
   {
@@ -1711,8 +1698,8 @@
    "icon": "TEXT",
    "mode": "both",
    "order": [
-    75,
-    76
+    74,
+    75
    ]
   },
   {
@@ -1722,6 +1709,19 @@
    "tab": "insert",
    "group": "Blocks & Symbols",
    "icon": "TEXT",
+   "mode": "both",
+   "order": [
+    75,
+    76
+   ]
+  },
+  {
+   "cmd": "RENAME",
+   "at": "ribbon",
+   "label": "Rename",
+   "tab": "insert",
+   "group": "Blocks & Symbols",
+   "icon": "BLOCK",
    "mode": "both",
    "order": [
     76,
@@ -3383,10 +3383,10 @@
   {
    "cmd": "AILASER",
    "at": "ribbon",
-   "label": "AI → Laser",
+   "label": "Illustrator → Laser",
    "tab": "tools",
    "group": "Automation, Compare & Data",
-   "icon": "TRIM",
+   "icon": "AILASER",
    "large": true,
    "mode": "both",
    "order": [
@@ -4223,7 +4223,7 @@
    "label": "Engrave Name",
    "tab": "output",
    "group": "CNC, Laser & Nesting",
-   "icon": "TEXT",
+   "icon": "ENGRAVETEXT",
    "mode": "preview",
    "order": [
     -1,
@@ -4815,7 +4815,7 @@
    "label": "Engrave Name",
    "tab": "output",
    "group": "Parts, Laser & Nesting",
-   "icon": "TEXT",
+   "icon": "ENGRAVETEXT",
    "mode": "core",
    "order": [
     230,

@@ -570,10 +570,13 @@ export function searchSymbolLibrary(
   query: string,
   category?: ExpandedSymbolCategory | 'All',
   customFolders?: Array<{ id: string; name: string; blocks: Record<string, BlockDefinition> }>,
+  /** My Blocks kept on this computer (shown in every drawing), already as library items. */
+  extraItems?: readonly ExpandedSymbolItem[],
 ): ExpandedSymbolItem[] {
   const q = query.trim().toLowerCase();
   const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
   const all = getAllBuiltInSymbols();
+  if (extraItems) all.push(...extraItems);
   if (customFolders) {
     for (const folder of customFolders) {
       for (const [name, blk] of Object.entries(folder.blocks)) {
@@ -696,7 +699,7 @@ export function computeBlockLocalBounds(
     } else if (e.type === 'spline') {
       for (const p of e.points) expand(p.x, p.y);
     } else if (e.type === 'text' || e.type === 'mtext') {
-      const halfW = Math.max(e.height * 0.6, (e.text?.length ?? 1) * e.height * 0.32);
+      const halfW = Math.max(e.height * 0.6, (e.text?.length ?? 1) * e.height * 0.39);
       expand(e.position.x - halfW, e.position.y - e.height * 0.4);
       expand(e.position.x + halfW, e.position.y + e.height * 1.1);
     } else if (e.type === 'point') {
@@ -707,7 +710,7 @@ export function computeBlockLocalBounds(
   if (block.attDefs) {
     for (const att of block.attDefs) {
       if (att.invisible) continue;
-      const halfW = Math.max(att.height * 0.6, (att.defaultValue.length || att.tag.length) * att.height * 0.3);
+      const halfW = Math.max(att.height * 0.6, (att.defaultValue.length || att.tag.length) * att.height * 0.39);
       expand(att.position.x - halfW, att.position.y - att.height * 0.4);
       expand(att.position.x + halfW, att.position.y + att.height * 1.1);
     }

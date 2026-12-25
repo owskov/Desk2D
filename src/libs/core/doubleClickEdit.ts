@@ -3,6 +3,7 @@ import type { CadDocument, CadEntity, InsertEntity, TableEntity } from './types'
 import { getInsertAttributeRows } from './blockOps';
 import { isEntityLocked } from './colors';
 import { entityBBox, resolveBlockAttributeTexts } from './entityOps';
+import { TABLE_TITLE_ROW } from './textMetrics';
 
 /**
  * What a double-click on an object edits (dobbeltklik-redigerer-01). Every target is an edit Desk2D already has:
@@ -23,7 +24,7 @@ function tableTarget(table: TableEntity, at: Point2D): DoubleClickEdit | null {
   let y = table.position.y;
   if (at.x < x0 || at.y > y) return null;
   if (table.title) {
-    y -= table.textHeight * 2.2;
+    y -= table.textHeight * TABLE_TITLE_ROW;
     if (at.y >= y) return { kind: 'field', field: 'title' };
   }
   let row = -1;

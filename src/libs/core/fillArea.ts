@@ -1,6 +1,6 @@
-import { booleanLoops2D, dist, filterHatchLoopsByIslandMode, Point2D, pointInPolygon, polarPoint, polygonArea, polygonBooleanArea, type ExactLoopArea } from '@geom/index';
+import { booleanLoops2D, dist, filterHatchLoopsByIslandMode, isBBoxValid, Point2D, pointInPolygon, polarPoint, polygonArea, polygonBooleanArea, type ExactLoopArea } from '@geom/index';
 import type { AssociativeFillBoundary, CadDocument, CadEntity, CircleEntity, GradientStyle, Layer, RegionEntity } from './types';
-import { createId, detectEnclosedLoops, entityBBox, exactFillLoopTags, extractClosedLoop, makeBaseProps } from './entityOps';
+import { createId, detectEnclosedLoops, entityBBox, entityDistanceToPoint, exactFillLoopTags, extractClosedLoop, makeBaseProps } from './entityOps';
 import { isEntityVisible } from './colors';
 import { ucsRotationDeg } from './coords';
 import { detectEnclosedLoopsWithGapTol } from './v4ModifyOps';
@@ -54,6 +54,17 @@ export function maxSafeAutoHatchGap(units: CadDocument['settings']['units']): nu
   }
 }
 
+let fillAreaWorkSteps = 0;
+
+/** Reset/read deterministic inner-loop work counter for fill-area geometry algorithms. */
+export function resetFillAreaWorkSteps(): void {
+  fillAreaWorkSteps = 0;
+}
+
+export function getFillAreaWorkSteps(): number {
+  return fillAreaWorkSteps;
+}
+
 const refinedFillBoundaries = new WeakSet<Point2D[]>();
 
 /** Even-odd point-in-region test over outer + hole loops. */
@@ -88,6 +99,7 @@ export function matchLoopsToSources(doc: CadDocument, loops: readonly Point2D[][
     const tol = Math.min(0.25, Math.max(1e-9, Math.hypot(lb.x1 - lb.x0, lb.y1 - lb.y0) * 1e-4));
     let best: { id: string; diff: number } | null = null;
     for (const src of closedSources) {
+      fillAreaWorkSteps++;
       if (used.has(src.id)) continue;
       const circleMatch = matchSampledCircles(l, src.loop);
       if (circleMatch !== null) {
@@ -417,6 +429,90 @@ export function detectFillArea(
     fromRegion: !traced && !fromCircle,
     ...(exactLoops ? { exactLoops } : {}),
   };
+}
+
+/**
+ * Insert a newly created hatch or gradient fill into `doc.entities` in CAD draw order:
+ * - Right behind its own boundary (matching AutoCAD LT `HPDRAWORDER=3`), so boundary lines stay crisp on top.
+ * - Never below an older overlapping fill (`hatch`, `gradient`, or `wipeout`), so a new hatch in a received
+ *   drawing with existing room fills is immediately visible instead of hidden underneath them.
+ * Existing drawings are never reordered when opened; this only chooses the insertion index of a new fill.
+ */
+export function insertFillInDrawOrder(
+  doc: CadDocument,
+  fill: CadEntity,
+  boundaryIds?: readonly (string | null)[],
+): CadEntity[] {
+  const entities = doc.entities;
+  if (entities.length === 0) return [fill];
+
+  const fillBox = entityBBox(fill, doc);
+  const hasBox = isBBoxValid(fillBox);
+  const diag = hasBox ? Math.hypot(fillBox.maxX - fillBox.minX, fillBox.maxY - fillBox.minY) : 0;
+  const eps = Math.max(1e-6, diag * 1e-6);
+
+  // 1. Lowest index among the fill's own boundary entities.
+  const explicitIds = new Set<string>();
+  for (const id of boundaryIds ?? []) if (id) explicitIds.add(id);
+  if ((fill.type === 'hatch' || fill.type === 'gradient') && fill.associativeIds) {
+    for (const id of fill.associativeIds) if (id) explicitIds.add(id);
+  }
+
+  let boundaryIdx = entities.length;
+  if (explicitIds.size > 0) {
+    for (let i = 0; i < entities.length; i++) {
+      if (explicitIds.has(entities[i].id)) {
+        boundaryIdx = i;
+        break;
+      }
+    }
+  } else if (hasBox && (fill.type === 'hatch' || fill.type === 'gradient') && fill.loops.length > 0) {
+    // Non-associative boundary (e.g. room enclosed by separate wall lines): locate the earliest boundary curve
+    // touching the outer loop vertices.
+    const outer = fill.loops[0];
+    const samplePts = outer.length <= 16 ? outer : outer.filter((_, idx) => idx % Math.ceil(outer.length / 16) === 0);
+    const touchTol = Math.max(1e-2, diag * 1e-4);
+    for (let i = 0; i < entities.length; i++) {
+      const e = entities[i];
+      if (!isEntityVisible(e, doc)) continue;
+      if (e.type !== 'line' && e.type !== 'polyline' && e.type !== 'arc' && e.type !== 'circle' && e.type !== 'ellipse' && e.type !== 'spline' && e.type !== 'region') {
+        continue;
+      }
+      const eb = entityBBox(e, doc);
+      if (!isBBoxValid(eb)) continue;
+      if (eb.maxX < fillBox.minX - touchTol || eb.minX > fillBox.maxX + touchTol || eb.maxY < fillBox.minY - touchTol || eb.minY > fillBox.maxY + touchTol) {
+        continue;
+      }
+      if (samplePts.some((p) => entityDistanceToPoint(e, p, doc) <= touchTol)) {
+        boundaryIdx = i;
+        break;
+      }
+    }
+  }
+
+  // 2. Highest index among existing visible overlapping fills (hatch, gradient, wipeout).
+  // Require strict interior overlap so adjacent rooms sharing a wall edge do not interfere.
+  let lastOverlappingFillIdx = -1;
+  if (hasBox) {
+    for (let i = 0; i < entities.length; i++) {
+      const e = entities[i];
+      if (e.type !== 'hatch' && e.type !== 'gradient' && e.type !== 'wipeout') continue;
+      if (!isEntityVisible(e, doc)) continue;
+      const eb = entityBBox(e, doc);
+      if (!isBBoxValid(eb)) continue;
+      if (
+        eb.maxX > fillBox.minX + eps &&
+        eb.minX < fillBox.maxX - eps &&
+        eb.maxY > fillBox.minY + eps &&
+        eb.minY < fillBox.maxY - eps
+      ) {
+        lastOverlappingFillIdx = i;
+      }
+    }
+  }
+
+  const insertIdx = Math.max(0, Math.min(entities.length, Math.max(boundaryIdx, lastOverlappingFillIdx + 1)));
+  return [...entities.slice(0, insertIdx), fill, ...entities.slice(insertIdx)];
 }
 
 /**
@@ -771,6 +867,7 @@ function distToSegment(p: Point2D, a: Point2D, b: Point2D): number {
 
 function distToLoop(p: Point2D, loop: readonly Point2D[]): number {
   let best = Infinity;
+  fillAreaWorkSteps += loop.length;
   for (let i = 0; i < loop.length; i++) {
     const d = distToSegment(p, loop[i], loop[(i + 1) % loop.length]);
     if (d < best) best = d;
@@ -804,6 +901,7 @@ function loopBoundaryTolerance(a: readonly Point2D[], b: readonly Point2D[]): nu
 }
 
 function loopInside(inner: readonly Point2D[], outer: readonly Point2D[]): boolean {
+  fillAreaWorkSteps += inner.length + outer.length;
   const tolerance = loopBoundaryTolerance(inner, outer);
   if (!inner.every((p) => pointInPolygon(p, outer) || distToLoop(p, outer) <= tolerance)) return false;
   // Vertices inside are not enough for a concave outer (a rectangle laid across the opening of a U has
@@ -830,6 +928,7 @@ function loopsCross(a: readonly Point2D[], b: readonly Point2D[], tolerance = lo
     const q = a[(i + 1) % na];
     const ax0 = Math.min(p.x, q.x), ax1 = Math.max(p.x, q.x), ay0 = Math.min(p.y, q.y), ay1 = Math.max(p.y, q.y);
     for (let j = 0; j < nb; j++) {
+      fillAreaWorkSteps++;
       const r = b[j];
       const t = b[(j + 1) % nb];
       if (Math.max(r.x, t.x) < ax0 || Math.min(r.x, t.x) > ax1 || Math.max(r.y, t.y) < ay0 || Math.min(r.y, t.y) > ay1) continue;
@@ -865,7 +964,10 @@ function componentsOf(loops: readonly Point2D[][]): FillComponent[] {
     .sort((a, b) => b.area - a.area);
   const comps: FillComponent[] = [];
   // Box prefilter before every point-in-polygon walk (a region with hundreds of holes stays fast).
-  const depthOf = (i: number) => items.slice(0, i).filter((o) => boxContains(o.box, items[i].box) && loopInside(items[i].l, o.l)).length;
+  const depthOf = (i: number) => items.slice(0, i).filter((o) => {
+    fillAreaWorkSteps++;
+    return boxContains(o.box, items[i].box) && loopInside(items[i].l, o.l);
+  }).length;
   items.forEach((it, i) => {
     if (depthOf(i) % 2 === 0) {
       comps.push({ outer: it.l, holes: [], area: it.area, box: it.box });
@@ -1165,9 +1267,15 @@ export function countSelectedHoles(ents: readonly CadEntity[], areas: readonly P
       if (outers.some((o) => matchSampledCircles(o.l, c.outer)
         || (boxContains(o.box, c.box, tol) && boxContains(c.box, o.box, tol) && sameLoop(o.l, c.outer)))) return false;
       if (holes.some((x) => matchSampledCircles(x.h, c.outer))) return true;
-      const around = holes.filter((x) => boxContains(x.box, c.box, tol));
+      const around = holes.filter((x) => {
+        fillAreaWorkSteps++;
+        return boxContains(x.box, c.box, tol);
+      });
       if (around.some((x) => sameLoop(x.h, c.outer))) return true;
-      return around.some((x) => polygonBooleanArea(booleanLoops2D([c.outer], [x.h], 'intersect')) >= 0.99 * c.area);
+      return around.some((x) => {
+        fillAreaWorkSteps += c.outer.length + x.h.length;
+        return polygonBooleanArea(booleanLoops2D([c.outer], [x.h], 'intersect')) >= 0.99 * c.area;
+      });
     });
     if (hit) n++;
   }

@@ -158,10 +158,10 @@ describe('TXTEXP places the strokes where the text is shown', () => {
     const out = explodeTextToPolylines(m).map((s) => s.vertices);
     const first = bounds(out.slice(0, strokes('AB').length).flat());
     const second = bounds(out.slice(strokes('AB').length).flat());
-    // The canvas puts a top-aligned line's baseline 0.776 em (font 1.15 x height) under the corner.
-    expect(first.minY).toBeCloseTo(100 - 0.776 * 1.15 * H, 6);
+    // Capitals hang from the corner: the first baseline is one text height under it, the next 5/3 x height lower.
+    expect(first.minY).toBeCloseTo(100 - H, 6);
     expect(first.maxY - first.minY).toBeCloseTo(H, 6);
-    expect(first.minY - second.minY).toBeCloseTo(H * 1.15 * 1.35, 6);
+    expect(first.minY - second.minY).toBeCloseTo((H * 5) / 3, 6);
   });
 });
 
@@ -218,8 +218,9 @@ describe('TXTEXP on MTEXT with several lines and heights', () => {
     const [smallLow, smallHigh] = yRange(small.flat());
     expect(bigHigh - bigLow).toBeCloseTo(2 * H, 6);
     expect(smallHigh - smallLow).toBeCloseTo(H, 6);
-    expect(smallLow).toBeCloseTo(-H * 1.15 * 1.35 - 0.776 * 1.15 * H, 6);
-    expect(bigLow).toBeCloseTo(0.5 * 1.15 * H - 2 * 0.776 * 1.15 * H, 6);
+    // Runs of another height stand on the line's baseline (one text height under the top), as on the screen.
+    expect(smallLow).toBeCloseTo(-H - (H * 5) / 3, 6);
+    expect(bigLow).toBeCloseTo(-H, 6);
   });
 
   it('engraves the bullet the list shows', () => {

@@ -1291,9 +1291,19 @@ describe('engrave apply + DXF output', () => {
       { x: 180, y: 60, r: 5 },
       { x: 100, y: 40, r: 15 },
     ]);
-    const t0 = performance.now();
-    for (let i = 1; i <= 100; i++) planEngraving(doc, { fileName: `PART-${i}.dxf`, index: i }, P());
-    expect(performance.now() - t0).toBeLessThan(15000);
+    // As growth over the batch size (25 -> 100 files, same load on both), not as a 15 s limit that a busy PC missed:
+    // a batch of n files must cost about n single plans, so no plan may slow down with the files before it.
+    expectGrowth({
+      label: 'engraving plans for a batch of n files',
+      sizes: [25, 100],
+      prepare: (n) => n,
+      measure: (n) => {
+        let fits = 0;
+        for (let i = 1; i <= n; i++) if (planEngraving(doc, { fileName: `PART-${i}.dxf`, index: i }, P()).fits) fits++;
+        return fits;
+      },
+      check: (fits, n) => expect(fits).toBe(n),
+    });
   });
 });
 

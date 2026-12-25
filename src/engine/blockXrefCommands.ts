@@ -2,20 +2,23 @@ import { bboxExpand, DEG2RAD, isBBoxValid, matApply, matBlockTransform, Point2D 
 import {
   addAttributeDefToBlock,
   addDynamicBlockParam,
-  bindXrefIntoDocument,
+  bindXrefGroup,
   BlockAttributeDef,
   CadDocument,
   CadEntity,
   DynamicBlockParam,
   entityBBox,
+  freeFieldText,
   stretchParamAxis,
   findReferenceInsert,
   inferBlockAttributeTextHeight,
   InsertEntity,
   isEntityVisible,
   makeBaseProps,
+  isTypedCommaModeActive,
   parseAngleExpr,
   parseCadInput,
+  parseCommandNumber,
   pickBestEntity,
   getInsertAttributeRows,
   planAttributeSync,
@@ -52,7 +55,8 @@ export interface WBlockRequest {
 export type BlockXrefPayload =
   | { kind: 'pick'; target: 'ATTEDIT' | 'XCLIP' | 'IMAGECLIP' | 'XBIND' | 'WBLOCK' }
   | { kind: 'xbind'; xrefId: string }
-  | { kind: 'attdef'; blockName: string; insertId?: string; def: Omit<BlockAttributeDef, 'position'> }
+  /** `free`: a field before its block exists, placed on the drawing (BLOCK makes it a field, insert-feltvaerdier-01). */
+  | { kind: 'attdef'; blockName: string; insertId?: string; def: Omit<BlockAttributeDef, 'position'>; free?: boolean }
   | {
       kind: 'dyngrip';
       blockName: string;
@@ -122,7 +126,7 @@ function xbindResult(doc: CadDocument, xrefId: string, mode: 'bind' | 'insert'):
   if (!xr) return { nextState: null, logs: ['XBIND: The Xref no longer exists.'] };
   return {
     nextState: null,
-    docPatch: (d) => bindXrefIntoDocument(d, xrefId, mode),
+    docPatch: (d) => bindXrefGroup(d, xrefId, mode),
     pushUndo: true,
     selection: new Set(),
     logs: [
@@ -198,6 +202,11 @@ function startClip(name: 'XCLIP' | 'IMAGECLIP', target: CadEntity): CommandActio
   return { nextState: createClipState(name, target.id), selection: new Set([target.id]) };
 }
 
+/** XCLIP that asks which insertion to clip (the Xref Manager's "Clip" for an Xref inserted more than once). */
+export function createClipPickState(): ActiveCommandState {
+  return pickState('XCLIP');
+}
+
 /** XCLIP on a known Xref/image (used by the Xref Manager's "Clip" button). */
 export function createClipState(name: 'XCLIP' | 'IMAGECLIP', targetId: string): ActiveCommandState {
   return {
@@ -246,15 +255,19 @@ export function createAttDefPlaceState(
   blockName: string,
   def: Omit<BlockAttributeDef, 'position'>,
   insertId?: string,
+  opts?: { free?: boolean },
 ): ActiveCommandState {
+  const free = Boolean(opts?.free);
   return {
     name: 'ATTDEF',
     step: 0,
     mode: 'PLACE',
-    prompt: `ATTDEF: Click where the new field "${def.tag}" goes on the block (Esc = cancel):`,
+    prompt: free
+      ? historyLine('ATTDEF: Click where the field "{tag}" goes on the drawing (Esc = cancel):', { tag: def.tag })
+      : `ATTDEF: Click where the new field "${def.tag}" goes on the block (Esc = cancel):`,
     options: [],
     points: [],
-    blockXref: { kind: 'attdef', blockName, insertId, def },
+    blockXref: { kind: 'attdef', blockName: free ? '' : blockName, insertId: free ? undefined : insertId, def, ...(free ? { free: true } : {}) },
   };
 }
 
@@ -485,6 +498,29 @@ export function tryHandleBlockXrefPoint(
       return { nextState: state, logs: ['XBIND: Choose Insert (Enter) or Bind.'] };
     case 'attdef': {
       if (state.mode === 'NEXT_TAG') return { nextState: state, logs: ['ATTDEF: Type the next field name, or press Enter when done.'] };
+      if (payload.free) {
+        if (doc.activeSpace !== 'model') {
+          return { nextState: null, logs: ['ATTDEF: Switch to Model Space to place a field before its block (BLOCK works in Model Space).'] };
+        }
+        // A field before its block: drawn as its name where clicked; BLOCK with it makes it a field.
+        const height = payload.def.height > 0 ? payload.def.height : doc.settings.textHeight || 2.5;
+        const def: BlockAttributeDef = { ...payload.def, height, position: { x: pt.x, y: pt.y } };
+        const field = freeFieldText(makeBaseProps(doc), def);
+        return {
+          nextState: {
+            ...state,
+            mode: 'NEXT_TAG',
+            prompt: historyLine('ATTDEF: Next field: type NAME or NAME=default, or press Enter when done:'),
+            options: [{ label: 'Done', keyword: 'DONE' }],
+            blockXref: { ...payload, def: { ...payload.def, height } },
+          },
+          expectText: true,
+          docPatch: (d) => ({ ...d, entities: [...d.entities, field] }),
+          pushUndo: true,
+          selection: new Set([field.id]),
+          logs: [historyLine('ATTDEF: Placed field "{tag}" (default "{value}"). Select it with the drawing and use BLOCK: it becomes a field of the block.', { tag: def.tag, value: def.defaultValue })],
+        };
+      }
       let blockName = payload.blockName;
       let ref: InsertEntity | undefined;
       if (payload.insertId) {
@@ -662,9 +698,18 @@ export function tryHandleBlockXrefInput(
       const xr = payload.xref;
       if (state.mode === 'SCALE_INPUT' || state.mode === 'ROT_INPUT') {
         const isScale = state.mode === 'SCALE_INPUT';
+        if (!trimmed) {
+          return {
+            nextState: { ...state, mode: 'PLACE', prompt: xattachPrompt(xr), options: XATTACH_OPTIONS, blockXref: { ...payload, xref: xr } },
+            logs: [isScale ? 'XATTACH: Kept current scale.' : 'XATTACH: Kept current rotation.'],
+          };
+        }
         // A rotation reads degrees as everywhere else: 45-1/2 is 44.5, never parseFloat's 45 (vinkel-broek-og-valg-01).
-        const v = isScale ? parseFloat(trimmed) : parseAngleExpr(trimmed) ?? NaN;
+        const v = parseCommandNumber(trimmed, !isScale) ?? NaN;
         const ok = Number.isFinite(v) && (!isScale || v > 0);
+        if (!ok && isTypedCommaModeActive()) {
+          return { nextState: state, logs: [isScale ? 'XATTACH: Kept current scale.' : 'XATTACH: Kept current rotation.'] };
+        }
         const nextXr = !ok ? xr : isScale ? { ...xr, scaleX: v, scaleY: v } : { ...xr, rotation: normAngle(v * DEG2RAD) };
         return {
           nextState: { ...state, mode: 'PLACE', prompt: xattachPrompt(nextXr), options: XATTACH_OPTIONS, blockXref: { ...payload, xref: nextXr } },
@@ -715,12 +760,12 @@ export function tryHandleBlockXrefInput(
         const tag = (eq >= 0 ? trimmed.slice(0, eq) : trimmed).trim().toUpperCase().replace(/\s+/g, '_');
         const defaultValue = eq >= 0 ? trimmed.slice(eq + 1).trim() : '?';
         if (!tag) return { nextState: state, logs: ['ATTDEF: Type a field name (e.g. DATE or DATE=2026-12-07).'] };
-        const blk = Object.prototype.hasOwnProperty.call(doc.blocks, payload.blockName) ? doc.blocks[payload.blockName] : undefined;
+        const blk = !payload.free && Object.prototype.hasOwnProperty.call(doc.blocks, payload.blockName) ? doc.blocks[payload.blockName] : undefined;
         if (blk?.attDefs?.some((a) => a.tag.toUpperCase() === tag)) {
           return { nextState: state, logs: [historyLine('ATTDEF: "{name}" already has a field "{tag}" — type another name.', { name: payload.blockName, tag })] };
         }
         const def = { ...payload.def, tag, defaultValue, prompt: tag };
-        const next = createAttDefPlaceState(payload.blockName, def, payload.insertId);
+        const next = createAttDefPlaceState(payload.blockName, def, payload.insertId, { free: payload.free });
         return { nextState: next, logs: [next.prompt] };
       }
       if (payload.kind === 'dyngrip') {
@@ -761,6 +806,10 @@ export function tryComputeBlockXrefPreview(
     }
     case 'attdef': {
       if (state.mode === 'NEXT_TAG') return { entities: [], rubberBands: [] };
+      if (payload.free) {
+        const h = payload.def.height > 0 ? payload.def.height : doc.settings.textHeight || 2.5;
+        return { entities: [freeFieldText(makeBaseProps(doc), { ...payload.def, height: h, position: { x: cursor.x, y: cursor.y } })], rubberBands: [] };
+      }
       const ref = payload.blockName
         ? resolveRefInsert(doc, payload.blockName, payload.insertId, cursor)
         : insertUnder(doc, cursor);

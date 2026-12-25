@@ -19,8 +19,10 @@
  */
 import { isEntityVisible } from './colors';
 import { entityBBox, resolveDimStyle } from './entityOps';
-import { bboxUnion, emptyBBox, isBBoxValid } from '@geom/index';
-import { type CadDocument, type DimStyle, type DimensionEntity, type LayoutConfig, PAPER_SIZES_MM } from './types';
+import { resolvePlotArea } from './plotArea';
+import { normalizeViewportTwistRad } from './paperSheet';
+import { bboxUnion, emptyBBox, isBBoxValid, type BBox } from '@geom/index';
+import { type CadDocument, type DimStyle, type DimensionEntity, type LayoutConfig, PAPER_SIZES_MM, type PlotAreaChoice } from './types';
 
 /** ISO 3098-1 smallest nominal lettering height (mm). Below this the pre-check warns. */
 export const MIN_PRINTED_DIM_TEXT_MM = 1.8;
@@ -76,41 +78,62 @@ export function legibleDimScaleFactor(
  * The plot scale denominators that apply to a sheet: tiled scale, each fixed viewport scale,
  * the sheet scale, or (Fit) an estimate of the fitted scale. `estimated` marks a Fit estimate.
  */
-export function plotScalesForLayout(doc: CadDocument, layout: LayoutConfig): Array<{ scale: number; estimated: boolean }> {
+export function plotScalesForLayout(
+  doc: CadDocument,
+  layout: LayoutConfig,
+  plotArea?: PlotAreaChoice,
+): Array<{ scale: number; estimated: boolean }> {
   if (layout.tiledPrint) {
     const s = layout.tileScale && layout.tileScale > 0 ? layout.tileScale : 1;
     return [{ scale: s, estimated: false }];
   }
   if (layout.viewports?.length) {
     return layout.viewports.map((vp) =>
-      vp.scale > 0 ? { scale: vp.scale, estimated: false } : estimateFit(doc, vp.width, vp.height),
+      vp.scale > 0 ? { scale: vp.scale, estimated: false } : estimateFit(doc, vp.width, vp.height, vp.viewTwistAngle),
     ).filter((s): s is { scale: number; estimated: boolean } => s !== null);
   }
   if (layout.scale > 0) return [{ scale: layout.scale, estimated: false }];
+  const { doc: areaDoc, windowBox } = resolvePlotArea(doc, plotArea);
   const paper = PAPER_SIZES_MM[layout.paperSize] ?? PAPER_SIZES_MM.A3;
   const long = Math.max(paper.width, paper.height);
   const short = Math.min(paper.width, paper.height);
   const w = layout.orientation === 'landscape' ? long : short;
   const h = layout.orientation === 'landscape' ? short : long;
+  const isFullPage = layout.pageMargin === 'full';
   const fit = estimateFit(
-    doc,
-    w - 2 * SHEET_MARGIN_MM - 3,
-    h - 2 * SHEET_MARGIN_MM - (layout.showTitleBlock ? TITLE_BLOCK_MM : 0) - 3,
+    areaDoc,
+    isFullPage ? w : w - 2 * SHEET_MARGIN_MM - 3,
+    isFullPage ? h - (layout.showTitleBlock ? TITLE_BLOCK_MM : 0) : h - 2 * SHEET_MARGIN_MM - (layout.showTitleBlock ? TITLE_BLOCK_MM : 0) - 3,
+    undefined,
+    windowBox,
   );
   return fit ? [fit] : [];
 }
 
 /** Fit-to-paper scale as the PDF exporter computes it (90 % of the window, visible model extents). */
-function estimateFit(doc: CadDocument, widthMm: number, heightMm: number): { scale: number; estimated: boolean } | null {
-  let bb = emptyBBox();
-  for (const e of doc.entities) {
-    if (!isEntityVisible(e, doc) || e.type === 'xline' || e.type === 'ray') continue;
-    const eb = entityBBox(e, doc);
-    if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
+function estimateFit(
+  doc: CadDocument,
+  widthMm: number,
+  heightMm: number,
+  viewTwistAngle?: number,
+  windowBox?: BBox,
+): { scale: number; estimated: boolean } | null {
+  let bb = windowBox ?? emptyBBox();
+  if (!windowBox) {
+    for (const e of doc.entities) {
+      if (!isEntityVisible(e, doc) || e.type === 'xline' || e.type === 'ray') continue;
+      const eb = entityBBox(e, doc);
+      if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
+    }
   }
   if (!isBBoxValid(bb) || widthMm <= 0 || heightMm <= 0) return null;
-  const bw = Math.max(1e-3, bb.maxX - bb.minX);
-  const bh = Math.max(1e-3, bb.maxY - bb.minY);
+  const rawW = Math.max(1e-3, bb.maxX - bb.minX);
+  const rawH = Math.max(1e-3, bb.maxY - bb.minY);
+  const twistRad = normalizeViewportTwistRad(viewTwistAngle);
+  const c = twistRad === 0 ? 1 : Math.abs(Math.cos(twistRad));
+  const s = twistRad === 0 ? 0 : Math.abs(Math.sin(twistRad));
+  const bw = Math.max(1e-3, rawW * c + rawH * s);
+  const bh = Math.max(1e-3, rawW * s + rawH * c);
   const mmPerModelUnitOnPaper = Math.min(widthMm / bw, heightMm / bh) * 0.9;
   if (!(mmPerModelUnitOnPaper > 0)) return null;
   return { scale: docMmPerUnit(doc) / mmPerModelUnitOnPaper, estimated: true };
@@ -162,11 +185,16 @@ function sizeDims(doc: CadDocument, scale: number): DimSizing[] {
 }
 
 /** Check one sheet; null when no dimension prints too small (or there is no scale to judge). */
-export function checkDimLegibility(doc: CadDocument, layout: LayoutConfig): DimLegibilityResult | null {
-  const scales = plotScalesForLayout(doc, layout);
+export function checkDimLegibility(doc: CadDocument, layout: LayoutConfig, plotArea?: PlotAreaChoice): DimLegibilityResult | null {
+  const scales = plotScalesForLayout(doc, layout, plotArea);
   if (!scales.length) return null;
+  const { doc: areaDoc, windowBox } = !layout.viewports?.length ? resolvePlotArea(doc, plotArea) : { doc, windowBox: undefined };
   const worst = scales.reduce((a, b) => (b.scale > a.scale ? b : a));
-  const sized = sizeDims(doc, worst.scale);
+  const sized = sizeDims(areaDoc, worst.scale).filter((s) => {
+    if (!windowBox) return true;
+    const eb = entityBBox(s.dim, areaDoc);
+    return isBBoxValid(eb) && eb.maxX >= windowBox.minX && eb.minX <= windowBox.maxX && eb.maxY >= windowBox.minY && eb.minY <= windowBox.maxY;
+  });
   const small = sized.filter((s) => s.small);
   if (!small.length) return null;
   const u = docMmPerUnit(doc);

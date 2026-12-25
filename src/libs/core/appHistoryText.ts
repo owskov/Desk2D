@@ -1,4 +1,4 @@
-import { trUi, UI_TRANSLATIONS, formatUi, appLanguageTag, type AppLanguage } from './i18n';
+import { trUi, UI_TRANSLATIONS, formatUi, appLanguageTag, hasUiKey, type AppLanguage } from './i18n';
 import { catalogPrompt } from './commandPromptText';
 import { SVG_SKIPPED_LABELS, SVG_SUMMARY_IMPORTED, SVG_SUMMARY_NOT_IMPORTED, SVG_SUMMARY_TEXTS } from '../export/svgImportLabels';
 
@@ -46,6 +46,10 @@ const LINES: ReadonlySet<string> = new Set([
   'SYMBOLS: The symbol on the cursor now uses the new size (the tile shows its real size).',
   'TRACE mode active: exit Trace before placing new symbol block definitions.',
   'TRACE mode active: exit Trace before saving custom symbol palette folders.',
+  // mine-blokke-vaek-01: My Blocks are kept on this computer.
+  'TOOLPALETTES: My Blocks were not saved: there is no room left on this computer.',
+  'TOOLPALETTES: My Blocks were not saved: this browser does not allow storing them.',
+  'SYMBOLS: That block is no longer in My Blocks.',
   'Settings: Startup default-app prompt disabled (re-enable anytime in Settings).',
   'Settings: Startup default-app prompt enabled.',
   'TRACE mode active: exit Trace before editing block definitions (BEDIT).',
@@ -54,7 +58,7 @@ const LINES: ReadonlySet<string> = new Set([
   'BSAVE: Exit active TRACE before saving block edits.',
   'BCLOSE: Not currently in Block Editor.',
   'BCLOSE: Kept editing.',
-  'Tip: Open Tools -> AI -> Laser (or type AILASER) to auto-close gaps, merge overlaps, add stencil bridges, fit smooth arcs & export laser-ready DXF/SVG.',
+  'Tip: Open Tools -> Illustrator -> Laser (or type AILASER) to auto-close gaps, merge overlaps, add stencil bridges, fit smooth arcs & export laser-ready DXF/SVG.',
   'COPYCLIP: Block fields have unique names. Use Add Field to create another field.',
   'TRACE mode active: base drawing is protected (read-only). Exit Trace to cut base geometry.',
   'PASTE: Paste cut block fields back into the Block Editor session they came from.',
@@ -102,6 +106,8 @@ const LINES: ReadonlySet<string> = new Set([
   'SAVEALL cancelled.',
   'CLOSE cancelled.',
   'MTEXT placed.',
+  'PLOT WINDOW: Cancelled — returned to the PDF dialog with your settings kept.',
+  'PLOT WINDOW: Opposite corner must form a non-empty rectangle — click another corner.',
 ]);
 
 /** The SMARTDIM notes (partDimensions): a line of their own, or several after "Smart Dimension: ". */
@@ -215,6 +221,7 @@ const TEMPLATES: readonly Template[] = [
   [/^Batch export error: (.*)$/s, 'Batch export error: {error}', ['error']],
   [/^Batch export notice: (.*)$/s, 'Batch export notice: {notice}', ['notice']],
   [/^PDF export notice: (.*)\.$/s, 'PDF export notice: {notice}.', ['notice']],
+  [/^PLOT WINDOW: Area set \(([^×]+) × ([^ ]+) ([^)]+)\)\.$/, 'PLOT WINDOW: Area set ({width} × {height} {units}).', ['width', 'height', 'units']],
   [/^SAVEGIT: Saved deterministic Git-friendly (".*")\.$/s, 'SAVEGIT: Saved deterministic Git-friendly {file}.', ['file']],
   // App: symbols, settings, imports, blocks, paste, xrefs, PDF.
   [/^SYMBOLS: Cannot place (".*") inside (".*") \(circular block reference\)\.$/s, 'SYMBOLS: Cannot place {name} inside {block} (circular block reference).', ['name', 'block']],
@@ -294,6 +301,8 @@ const TEMPLATES: readonly Template[] = [
       : 'TRACE: Exited active review trace. New objects now draw on the base model.'), ['cmd']],
   [/^BEDIT: Moved field (".*")\.$/s, 'BEDIT: Moved field {name}.', ['name']],
   [/^Dynamic Block grip updated on (\S+)\.$/, 'Dynamic Block grip updated on {id}.', ['id']],
+  [/^TOOLPALETTES: Saved (\d+) drawing blocks? to My Blocks on this computer\.$/,
+    (m) => one(m[1], 'TOOLPALETTES: Saved 1 drawing block to My Blocks on this computer.', 'TOOLPALETTES: Saved {count} drawing blocks to My Blocks on this computer.'), ['count']],
   [/^TOOLPALETTES: Saved (\d+) drawing blocks?(?:\(s\))? to (".*") \(My Blocks\)\.$/s,
     (m) => one(m[1], 'TOOLPALETTES: Saved 1 drawing block to {name} (My Blocks).', 'TOOLPALETTES: Saved {count} drawing blocks to {name} (My Blocks).'), ['count', 'name']],
   [re(`${CMD}: Click on the drawing to place \\(OSNAP active, Esc to cancel\\)\\.`), '{cmd}: Click on the drawing to place (OSNAP active, Esc to cancel).', ['cmd']],
@@ -332,6 +341,10 @@ const TEMPLATES: readonly Template[] = [
   [/^Opening (".*") was cancelled\.$/s, 'Opening {file} was cancelled.', ['file']],
   [/^BLOCK (".*") defined \((\d+) entit(?:y|ies)\)\.$/s,
     (m) => one(m[2], 'BLOCK {name} defined (1 entity).', 'BLOCK {name} defined ({count} entities).'), ['name', 'count']],
+  // insert-feltvaerdier-01: fields placed before the block (free ATTDEF) became its fields.
+  [/^BLOCK: (\d+) fields? placed before the block became its fields?\. INSERT asks for (?:its|their) values?\.$/,
+    (m) => one(m[1], 'BLOCK: 1 field placed before the block became its field. INSERT asks for its value.',
+      'BLOCK: {count} fields placed before the block became its fields. INSERT asks for their values.'), ['count']],
   [/^FIND: Replaced (\d+) occurrences?(?:\(s\))? of (".*") with (".*")\.$/s,
     (m) => one(m[1], 'FIND: Replaced 1 occurrence of {query} with {replacement}.', 'FIND: Replaced {count} occurrences of {query} with {replacement}.'),
     ['count', 'query', 'replacement']],
@@ -349,7 +362,7 @@ function re(source: string, flags = ''): RegExp {
 
 function lookup(key: string, lang: AppLanguage, values: Record<string, string> = {}): string | null {
   const full = PREFIX + key;
-  if (!Object.prototype.hasOwnProperty.call(UI_TRANSLATIONS.en, full)) return null;
+  if (!hasUiKey(full, lang)) return null;
   const hit = trUi(full, lang);
   return hit === full ? null : formatUi(hit, values);
 }
@@ -407,7 +420,10 @@ function counted(n: string, singular: string, plural: string, lang: AppLanguage)
   return lookup(one(n, singular, plural), lang, { count: n });
 }
 
-/** "PDFIMPORT: Imported "a.pdf" (2 page(s), 40 vectors, 3 texts)." and the AIIMPORT summary with its curves and layers. */
+/**
+ * "PDFIMPORT: Imported "a.pdf" (2 page(s), 40 vectors, 3 texts).", "PDFIMPORT: Joined 248 text pieces into 47 texts."
+ * and the AIIMPORT summary with its curves and layers.
+ */
 function importSummary(line: string, lang: AppLanguage): string | null {
   let m = /^PDFIMPORT: Imported (".*") \((\d+) pages?(?:\(s\))?, (\d+) vectors?, (\d+) texts?\)\.$/s.exec(line);
   if (m) {
@@ -415,6 +431,12 @@ function importSummary(line: string, lang: AppLanguage): string | null {
     const vectors = counted(m[3], '1 vector', '{count} vectors', lang);
     const texts = counted(m[4], '1 text', '{count} texts', lang);
     return pages && vectors && texts ? lookup('PDFIMPORT: Imported {file} ({pages}, {vectors}, {texts}).', lang, { file: m[1], pages, vectors, texts }) : null;
+  }
+  m = /^PDFIMPORT: Joined (\d+) text pieces into (\d+) texts?\.$/.exec(line);
+  if (m) {
+    const pieces = lookup('{count} text pieces', lang, { count: m[1] });
+    const texts = counted(m[2], '1 text', '{count} texts', lang);
+    return pieces && texts ? lookup('PDFIMPORT: Joined {pieces} into {texts}.', lang, { pieces, texts }) : null;
   }
   m = /^AIIMPORT: Imported (".*?") \[(PDF-compatible \.ai|Legacy PostScript \.ai)\] \((\d+) artboards?(?:\(s\))?, (\d+) vectors?(?: \(([^()]*)\))?, (\d+) texts?(?: — (\d+) layers?(?:\(s\))?: (.*))?\)\.$/s.exec(line);
   if (!m) return null;
@@ -442,7 +464,7 @@ function importSummary(line: string, lang: AppLanguage): string | null {
 
 /** A UI catalog key (no history prefix) in the UI language, or null when the catalog does not have it. */
 function uiText(key: string, lang: AppLanguage, values: Record<string, string> = {}): string | null {
-  if (!Object.prototype.hasOwnProperty.call(UI_TRANSLATIONS.en, key)) return null;
+  if (!hasUiKey(key, lang)) return null;
   return formatUi(trUi(key, lang), values);
 }
 

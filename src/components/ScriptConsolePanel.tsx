@@ -416,6 +416,9 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
   const onLongRunChangeRef = useRef(props.onLongRunChange);
   onLongRunChangeRef.current = props.onLongRunChange;
   const stopBtnRef = useRef<HTMLButtonElement>(null);
+  const runBtnRef = useRef<HTMLButtonElement>(null);
+  const scrReturnFocusRef = useRef<'editor' | 'run' | null>(null);
+  const wasScrRunningRef = useRef(false);
   const endLongRun = () => {
     const wasRunning = scrJobRef.current !== null;
     scrJobRef.current = null;
@@ -434,7 +437,16 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
-    if (scrRun) stopBtnRef.current?.focus({ preventScroll: true });
+    const running = scrRun !== null;
+    if (running) {
+      stopBtnRef.current?.focus({ preventScroll: true });
+    } else if (wasScrRunningRef.current) {
+      const target = scrReturnFocusRef.current;
+      scrReturnFocusRef.current = null;
+      if (target === 'editor') taRef.current?.focus({ preventScroll: true });
+      else if (target === 'run') runBtnRef.current?.focus({ preventScroll: true });
+    }
+    wasScrRunningRef.current = running;
   }, [scrRun !== null]); // eslint-disable-line react-hooks/exhaustive-deps
   // Keyboard first: the editor gets focus when the console opens, so Esc / Ctrl+Enter work at once.
   useEffect(() => {
@@ -501,7 +513,10 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     const ta = taRef.current;
     if (!ta || !line) return;
     const [s, e] = lineRange(ta.value, line);
-    if (focus) ta.focus();
+    if (focus) {
+      scrReturnFocusRef.current = null;
+      ta.focus();
+    }
     ta.setSelectionRange(s, e);
     const lh = parseFloat(getComputedStyle(ta).lineHeight) || 16;
     ta.scrollTop = Math.max(0, (line - 3) * lh);
@@ -642,6 +657,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     }
     // A long script: run it in slices, so the screen keeps updating and Esc / Stop work between two commands. The
     // drawing is locked meanwhile and gets the result only at the end (autosave never sees half a run).
+    scrReturnFocusRef.current = typeof document !== 'undefined' && document.activeElement === taRef.current ? 'editor' : 'run';
     scrJobRef.current = job;
     const slices = sliceScheduler();
     const release = beginScriptRunLock(() => job.requestStop());
@@ -661,7 +677,6 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
       }
       endLongRun();
       setScrRun(null);
-      taRef.current?.focus({ preventScroll: true });
       // Something outside the console (an agent, a sync) changed the drawing: never overwrite that.
       if (drawingChangedSince(baseDoc, liveDocRef.current)) {
         reportErrorRef.current(SCRIPT_DISCARDED, [], 'scr');
@@ -1068,6 +1083,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
         </div>
         <div className="mini-row">
           <button
+            ref={runBtnRef}
             type="button"
             className="btn-primary"
             data-testid="script-run"

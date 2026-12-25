@@ -207,8 +207,9 @@ describe('SPLINE TRIM, EXTEND, and BREAK (modifyOps)', () => {
     };
     const extCv = extendEntityAtPoint(makeDoc([cvSp, wall]), cvSp, { x: 30, y: 0 }) as SplineEntity | null;
     expect(extCv).not.toBeNull();
-    expect(extCv!.mode).toBe('fit');
-    expect(extCv!.knots).toBeUndefined();
+    expect(extCv!.mode).toBe('cv');
+    expect(extCv!.degree).toBe(3);
+    expect(extCv!.knots?.length).toBe(extCv!.points.length + 4);
     expect(extCv!.points[extCv!.points.length - 1].x).toBeCloseTo(50, 3);
   });
 

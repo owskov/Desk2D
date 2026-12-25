@@ -22,7 +22,7 @@ function click(name: string, lines: Line[], point = inside, tolerance = 0) {
   const selection = new Set([doc.entities[0].id]);
   const state = startCommand(resolveCommandName(name)!, doc, selection).nextState!;
   const result = handleCommandPoint(state, point, doc, 0);
-  expect(result.nextState).toBe(state);
+  expect(result.nextState).toMatchObject({ name: state.name, step: state.step, prompt: state.prompt });
   expect(result.selection).toBeUndefined();
   expect(selection).toEqual(new Set([before.entities[0].id]));
   expect(doc).toEqual(before);

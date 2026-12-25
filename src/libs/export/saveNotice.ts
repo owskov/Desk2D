@@ -407,7 +407,7 @@ export function saveDetail(note: string, lang: AppLanguage): string {
   const lowered = loweredParts(note);
   if (lowered) return say('dwgLowered.log', lang, { list: loweredList(lowered, lang) });
   if (lang === 'en') return note;
-  if (note === paletteNotice) return say2(note, lang);
+  if (note === paletteNotice || DXF_EXPORT_NOTES.has(note)) return say2(note, lang);
   return writerNote(note, lang);
 }
 
@@ -463,9 +463,22 @@ export function copyWarning(copies: readonly Copy[], lang: AppLanguage, options:
       lines.push(states.length > 1 || options.zip ? c.fileName + ': ' + text : text);
     }
   }
+  // Sheet viewports kept only for Desk2D are said in the notice too, not only in the command history
+  // (toast-over-gembanner-01, User Test S2): the same sentence as in the DWG question.
+  const sheets = copies.map(c => ({ c, v: c.notices.map(viewportParts).find(Boolean) }))
+    .filter((x): x is { c: Copy; v: { kept: number; dropped: number } } => !!x.v);
+  if (!options.log) {
+    for (const { c, v } of sheets) {
+      const text = [
+        ...(v.kept ? [say(v.kept === 1 ? 'dwgAsk.viewports.one' : 'dwgAsk.viewports.many', lang, { n: v.kept })] : []),
+        ...(v.dropped ? [say(v.dropped === 1 ? 'dwgAsk.viewportsDropped.one' : 'dwgAsk.viewportsDropped.many', lang, { n: v.dropped })] : []),
+      ].join(' ');
+      lines.push(copies.length > 1 || options.zip ? c.fileName + ': ' + text : text);
+    }
+  }
   const block = copies.some(c => c.pendingBlock);
   if (block) lines.push(say2('Pending block edits are excluded. Save the block (BSAVE), then save the drawing again.', lang));
-  if (copies.some(c => c.notices.some(n => !isPalette(n) && !loweredParts(n) && (options.log || !layerStatesParts(n))))) {
+  if (copies.some(c => c.notices.some(n => !isPalette(n) && !loweredParts(n) && (options.log || (!layerStatesParts(n) && !viewportOnly(n)))))) {
     lines.push(say2('Content was changed or omitted. See the command history.', lang));
   }
   if (options.snapshot) lines.push(say2('This is an earlier snapshot. Save again.', lang));
@@ -488,6 +501,11 @@ function viewportParts(note: string): { kept: number; dropped: number } | null {
   const kept = Number(/(\d+) layout viewport\(s\) are kept for reopening in Desk2D/.exec(note)?.[1] ?? 0);
   const dropped = Number(/(\d+) layout viewport\(s\) were too large to store/.exec(note)?.[1] ?? 0);
   return kept || dropped ? { kept, dropped } : null;
+}
+
+/** A note that says only what happened to sheet viewports (every `; ` part is a viewport part). */
+function viewportOnly(note: string): boolean {
+  return note.endsWith('.') && note.slice(0, -1).split('; ').every(part => viewportPart(part, 'en') !== null);
 }
 
 /** `10 constraints`, `2 variables`. */
@@ -557,7 +575,11 @@ function dwgLossParts(notices: readonly string[], lang: AppLanguage): string[] {
   ];
 }
 
-export function dwgLossQuestion(notices: readonly string[], lang: AppLanguage): {
+export function dwgLossQuestion(
+  notices: readonly string[],
+  lang: AppLanguage,
+  options?: { imageNoticeMode?: 'default' | 'etransmit' | 'etransmitUnembedded' },
+): {
   title: string; message: string; detail: string; saveDwg: string; alsoF2d: string; cancel: string;
 } | null {
   const losses = dwgLosses(notices);
@@ -569,7 +591,16 @@ export function dwgLossQuestion(notices: readonly string[], lang: AppLanguage): 
     sentences.push(say(losses.underlays.n === 1 ? 'pdfUnderlayLoss.dwgAsk.one' : 'pdfUnderlayLoss.dwgAsk.many', lang, losses.underlays));
   }
   // Pictures next (billede-i-dxf-01): the DWG leaves them out; DXF and eTransmit keep them as images.
-  if (losses.images) sentences.push(say(losses.images.n === 1 ? 'imageLink.dwgAsk.one' : 'imageLink.dwgAsk.many', lang, losses.images));
+  // Inside eTransmit itself, do not recommend using eTransmit: state what is actually in the ZIP.
+  if (losses.images) {
+    const mode = options?.imageNoticeMode ?? 'default';
+    const prefix = mode === 'etransmit'
+      ? 'imageLink.etransmit'
+      : mode === 'etransmitUnembedded'
+        ? 'imageLink.etransmitMissing'
+        : 'imageLink.dwgAsk';
+    sentences.push(say(losses.images.n === 1 ? `${prefix}.one` : `${prefix}.many`, lang, losses.images));
+  }
   if (lowered) {
     const text = say(loweredTotal(lowered) === 1 ? 'dwgAsk.lowered.one' : 'dwgAsk.lowered.many', lang, { list: loweredList(lowered, lang) });
     sentences.push(text.charAt(0).toUpperCase() + text.slice(1));
@@ -666,7 +697,8 @@ const DXF_EXPORT_NOTES: ReadonlySet<string> = new Set([
   'MLINEs exported as parallel lines',
   'MLINE wall openings kept as fixed geometry',
   'WIPEOUTs exported as boundary polylines',
-  'gradients/regions exported as solid hatch + outline',
+  'Gradients are kept in Desk2D; other programs show a solid fill',
+  'Regions are kept in Desk2D; other programs show a solid fill and outline',
   'ARCTEXT exploded to per-glyph TEXT',
   'arc-length/jogged dimensions exported as primitives',
 ]);
