@@ -424,9 +424,9 @@ function estimateStyledTextWidth(
         units += 1.04;
       } else if (/[ilIjtf1.,:;'|! ]/.test(ch)) {
         units += 0.52 * faceScale;
-      } else if (/[MWÆØÅŒ]/.test(ch)) {
+      } else if (/[MW]/.test(ch)) {
         units += 1.28 * faceScale;
-      } else if (/[A-Z0-9\u00C0-\u00D6\u00D8-\u00DE—–]/.test(ch)) {
+      } else if (/[0-9—–]/.test(ch) || (ch !== ch.toLowerCase() && ch === ch.toUpperCase())) {
         units += 0.98 * faceScale;
       } else {
         units += 0.78 * faceScale;
@@ -510,9 +510,13 @@ export function textShownCorners(
 ): Point2D[] {
   const wf = widthFactor !== undefined && Number.isFinite(widthFactor) && widthFactor > 0 ? widthFactor : 1;
   const norm = e.text.normalize('NFC');
-  const styledW = style && (style.fontFamily !== 'sans' || style.bold || style.italic)
-    ? estimateStyledTextWidth(norm, e.height, wf, style)
-    : 0;
+  const useStyledWidth = Boolean(
+    style &&
+      (style.fontFamily === 'serif' ||
+        (style.fontFamily === 'mono' && wf >= 1) ||
+        (style.bold && wf > 1)),
+  );
+  const styledW = useStyledWidth ? estimateStyledTextWidth(norm, e.height, wf, style!) : 0;
   const w = Math.max(e.height * TEXT_CHAR_WIDTH * wf, estimateTextWidth(norm, e.height, wf), styledW);
   const bottom = -e.height * TEXT_DESCENT;
   const top = e.height * TEXT_ASCENT;
