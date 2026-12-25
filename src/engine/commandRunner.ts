@@ -153,6 +153,7 @@ import {
   trimEntityAtPoint,
   UserParameter,
   FREEZE_CURRENT_REFUSED,
+  setAllXrefLayers,
   layerMakeCurrent,
   auditAndRecoverDocument,
   auditDrawing,
@@ -268,6 +269,7 @@ import { BOLTHOLES_CMD, boltHolesPicked, startBoltHoles } from './boltHoles';
 import { ARRAY_CLI_CMD, arrayObjectsPicked, handleArrayPromptInput, handleArrayPromptPoint, isArrayPromptPickStep, startArrayPrompts } from './arrayCommandLine';
 import { findBlocksNothingPicked, tryHandleFindBlocksInput, tryStartFindBlocksCommand } from './findBlocksCommand';
 import { isLayerMergePickStep, isLayerMergeTextStep, tryHandleLayerMergeInput, tryHandleLayerMergePoint, tryStartLayerMergeCommand } from './layerMergeCommand';
+import { isXrefLayerPickStep, tryHandleXrefLayerPickInput, tryHandleXrefLayerPickPoint, tryStartXrefLayerPick } from './xrefLayerCommands';
 import { isRenameTextStep, tryHandleRenameInput, tryStartRenameCommand } from './renameCommand';
 import {
   tryHandleV5CommandInput,
@@ -1194,7 +1196,7 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
   if (state.name === 'UX_PICK' && state.mode === 'array-path') return true;
   if (isArrayPromptPickStep(state)) return true;
   if (state.mode === 'SELECT' || state.mode === 'PICKOBJ') return true;
-  if (isLayerMergePickStep(state)) return true;
+  if (isLayerMergePickStep(state) || isXrefLayerPickStep(state)) return true;
   const powerPick = powerEditObjectPick(state);
   if (powerPick !== undefined) return powerPick;
   // Window / Crossing corners are raw canvas points: no OSNAP, no ORTHO squashing the box into a line.
@@ -2144,6 +2146,8 @@ function startCommandInner(
   if (findBlocksStart) return findBlocksStart;
   const layerMergeStart = tryStartLayerMergeCommand(name, doc, selectedIds);
   if (layerMergeStart) return layerMergeStart;
+  const xrefLayerPick = tryStartXrefLayerPick(name, doc, selectedIds);
+  if (xrefLayerPick) return xrefLayerPick;
   const renameStart = tryStartRenameCommand(name, doc, selectedIds);
   if (renameStart) return renameStart;
   const sheetStart = tryStartSheetCommand(name, doc, selectedIds);
@@ -2432,7 +2436,8 @@ function startCommandInner(
     case 'LAYON':
       return {
         nextState: null,
-        docPatch: (d) => ({ ...d, layers: d.layers.map((l) => ({ ...l, visible: true, frozen: false })) }),
+        // The Xref layers (`x|A`) too, as the layer list shows them (xref-lag-i-laglisten-01).
+        docPatch: (d) => setAllXrefLayers({ ...d, layers: d.layers.map((l) => ({ ...l, visible: true, frozen: false })) }, { visible: true, frozen: false }),
         pushUndo: !doc.activeTraceId,
         logs: ['LAYON: All layers turned On and Thawed.'],
       };
@@ -2450,7 +2455,8 @@ function startCommandInner(
       if (name === 'LAYISO') {
         return {
           nextState: null,
-          docPatch: (d) => ({ ...d, currentLayer: targetLayer, layers: d.layers.map((l) => ({ ...l, visible: l.name === targetLayer })) }),
+          // Facit: LAYISO turns the Xref layers (`x|A`) off as well (xref-lag-i-laglisten-01).
+          docPatch: (d) => setAllXrefLayers({ ...d, currentLayer: targetLayer, layers: d.layers.map((l) => ({ ...l, visible: l.name === targetLayer })) }, { visible: false }),
           pushUndo: !doc.activeTraceId,
           logs: [`LAYISO: Isolated layer "${targetLayer}".`],
         };
@@ -3956,6 +3962,8 @@ function handleCommandPointInner(
 ): CommandActionResult {
   const layerMergePt = tryHandleLayerMergePoint(state, worldPt, doc, pickTol);
   if (layerMergePt) return layerMergePt;
+  const xrefLayerPt = tryHandleXrefLayerPickPoint(state, worldPt, doc, pickTol);
+  if (xrefLayerPt) return xrefLayerPt;
   const arrayPt = handleArrayPromptPoint(state, worldPt, doc, pickTol);
   if (arrayPt) return arrayPt;
   if (state.name === 'ROTATE') {
@@ -7270,6 +7278,8 @@ function handleCommandInputInner(
   if (findBlocksIn) return findBlocksIn;
   const layerMergeIn = tryHandleLayerMergeInput(state, rawInput, doc);
   if (layerMergeIn) return layerMergeIn;
+  const xrefLayerIn = tryHandleXrefLayerPickInput(state, rawInput);
+  if (xrefLayerIn) return xrefLayerIn;
   const renameIn = tryHandleRenameInput(state, rawInput, doc);
   if (renameIn) return renameIn;
   const sheetIn = tryHandleSheetCommandInput(state, rawInput, doc);

@@ -66,9 +66,11 @@ import {
   DimStyle,
   DrawingSettings,
   dxfTrueColorToHex,
+  dimDecimalSeparatorFromFile,
   EntityColor,
   hexToClosestAci,
   InsertEntity,
+  keepStyleDecimalSeparator,
   Layer,
   LayoutConfig,
   LinetypeName,
@@ -2529,6 +2531,9 @@ function convertDwgDatabase(
     if (Number.isFinite(rawDs.DIMRND) && rawDs.DIMRND >= 0) ds.roundOff = rawDs.DIMRND;
     if (Number.isFinite(rawDs.DIMLUNIT) && rawDs.DIMLUNIT >= 1 && rawDs.DIMLUNIT <= 6) ds.unitFormat = rawDs.DIMLUNIT;
     if (Number.isFinite(rawDs.DIMZIN) && rawDs.DIMZIN >= 0) ds.zeroSuppression = rawDs.DIMZIN;
+    const dsSep = dimDecimalSeparatorFromFile(rawDs.DIMDSEP);
+    // '.' is the default and is kept as no value of its own, as Desk2D writes it.
+    if (dsSep === ',') ds.decimalSeparator = ',';
     if (rawDs.DIMTSZ > 0) ds.tickStyle = 'archtick';
     const blkName = String(rawDs.DIMBLK ?? '').toUpperCase();
     if (blkName.includes('DOT')) ds.tickStyle = 'dot';
@@ -2604,6 +2609,11 @@ function convertDwgDatabase(
     if (hdr?.DIMALTF > 0) doc.dimStyle.altScale = hdr.DIMALTF;
   }
   if (!doc.dimStyle.name) doc.dimStyle.name = 'ISO-25';
+  // DIMDSEP: the header value is the current setting for new dimensions, also when the style says otherwise.
+  const headerDimSep = dimDecimalSeparatorFromFile(hdr?.DIMDSEP);
+  const activeRecordSep = matchedTableStyle ? matchedTableStyle.decimalSeparator : headerDimSep;
+  if (headerDimSep === ',') doc.dimStyle.decimalSeparator = ',';
+  else if (headerDimSep === '.') delete doc.dimStyle.decimalSeparator;
   putTableRecord(dimStylesMap, doc.dimStyle);
   doc.dimStyles = Array.from(dimStylesMap.values());
 
@@ -3114,6 +3124,7 @@ function convertDwgDatabase(
   doc.layers = Array.from(layerMap.values());
   doc.blocks = blocks;
   doc.entities = entities;
+  keepStyleDecimalSeparator(doc, doc.dimStyle.name, activeRecordSep, headerDimSep);
   // An older Desk2D stored its own line spacing in MTEXT; today's registers DESK2D_TEXTCAP and stores the AutoCAD factor.
   if (writtenByDesk2d && !appNames.includes(DESK2D_TEXT_CAP_APPID)) {
     restoreLegacyDesk2dMTextSpacing([
