@@ -332,7 +332,7 @@ export default {
         assert(t.colorAci === PEN, `pen ${t.colorAci} ≠ ${PEN}`);
         assert(t.position.x > 0 && t.position.x < 200 && t.position.y > 0 && t.position.y < 100, 'Text must be inside the plate');
         assert(Math.hypot(t.position.x - 100, t.position.y - 50) > 20, 'Text anchor must not be in the hole');
-        assert(t.text === sourceName.replace(/\.[^.]+$/, '').toUpperCase(), `Open drawing should be engraved with its file base name, got ${t.text}`);
+        assert(t.text === sourceName.replace(/^Current drawing — /, '').replace(/\.[^.]+$/, '').toUpperCase(), `Open drawing should be engraved with its file base name, got ${t.text}`);
         const scenePixels = await canvasColourPixels(page);
         assert(scenePixels - cleanScenePixels > 10, `Applied engraving must be visible on canvas, got ${scenePixels - cleanScenePixels} added pen pixels`);
         await capture('applied');
@@ -521,18 +521,30 @@ export default {
         return 'all three open arcs kept their sweep and new engraving; both closed ellipses stayed out of the ZIP';
       });
 
-      await recordStep('Engrave Name', 'Blank drawing > Engrave Name', 'Actionable error (no contour)', async () => {
+      await recordStep('Engrave Name', 'Blank drawing & open-line drawing > Engrave Name', 'Blank opens empty drop zone; open line reports no-contour', async () => {
         await ctx.startBlankViaRibbon(page);
+        await openStudio();
+        await waitRaf(page);
+        assert((await rowCount()) === 0, `blank drawing should open empty drop zone, got ${await rowCount()} rows`);
+        assert(await page.locator('[data-testid="bfs-add-files"]').isEnabled(), 'Add Files stays available on blank drawing');
+        await page.keyboard.press('Escape');
+        await page.waitForSelector(studio, { state: 'detached', timeout: 3000 });
+        // Non-empty drawing with only an open line (away from viewport center) loads as row 1 and reports no-contour.
+        await submitCli(page, 'LINE');
+        await submitCli(page, '-200,-200');
+        await submitCli(page, '-150,-200');
+        await submitCli(page, '');
+        await page.keyboard.press('Escape');
         await openStudio();
         await waitIdle();
         const fit = await page.locator('[data-testid="eng-fit"]').first().getAttribute('data-fit');
-        assert(fit === 'no-contour', `blank drawing should report no-contour, got ${fit}`);
+        assert(fit === 'no-contour', `open-line drawing should report no-contour, got ${fit}`);
         const warn = await page.locator('[data-testid="bfs-warnings"]').innerText();
         assert(/No closed outer contour/i.test(warn) && /JOIN|PEDIT|Move/i.test(warn), `warning must explain the fix: ${warn}`);
         assert(await page.locator('[data-testid="bfs-apply-drawing"]').isDisabled(), 'Apply must be disabled without a contour');
         assert(await page.locator('[data-testid="eng-place-canvas"]').isEnabled(), 'Place on Canvas stays available as the escape hatch');
         assert(await page.locator('[data-testid="bfs-add-files"]').isEnabled(), 'Add Files stays available');
-        return 'no-contour row with JOIN/PEDIT/Move guidance, Apply disabled, Place on Canvas + Add Files enabled';
+        return 'blank opens empty drop zone; open-line row reports no-contour with JOIN/PEDIT/Move guidance, Apply disabled, Place on Canvas + Add Files enabled';
       });
 
       // ── Batch of 100+ files ──
@@ -735,8 +747,14 @@ export default {
         return `placed on the canvas, studio came back with ${files.length + 1} rows; drawing row now shows the existing engraving`;
       });
 
-      await recordStep('Engrave Name', 'Footer > Save (ZIP)', 'Nothing written before Save; DXF verified', async () => {
+      await recordStep('Engrave Name', 'Footer > Save (ZIP)', 'Skipped files named before & after Save; DXF verified', async () => {
         assert(downloads.length === downloadsBeforeBatch, 'Adding, editing and reviewing files must not download outputs');
+        // B1: before Save, ticked rows that will be skipped (PART-002_ALU.dxf — Doesn't fit) must be named with a Show first jump button.
+        const skippedBefore = page.locator('[data-testid="bfs-skipped-preview"]');
+        await skippedBefore.waitFor({ state: 'visible', timeout: 4000 });
+        const skippedBeforeText = await skippedBefore.innerText();
+        assert(/PART-002_ALU\.dxf/.test(skippedBeforeText) && /text does not fit/i.test(skippedBeforeText), `pre-save skipped notice missing file/reason: ${skippedBeforeText}`);
+        assert(await page.locator('[data-testid="bfs-jump-skipped"]').isVisible(), 'Show first jump button missing on skipped preview');
         const dlPromise = page.waitForEvent('download', { timeout: 30000 });
         await page.locator('[data-testid="bfs-save"]').click();
         const dl = await dlPromise;
@@ -784,13 +802,13 @@ export default {
         assert(p1.includes('ORDER 4711') && p1.includes('S235 4MM'), `PART-001 text/sub line wrong: ${p1}`);
         const banner = await page.locator('[data-testid="bfs-banner"]').innerText();
         assert(/Not saved:.*PART-002_ALU\.dxf \(text does not fit/.test(banner), `banner must name the file that was not saved: ${banner}`);
-        // The open drawing row is changed in place only — never part of the batch ZIP.
+        // B2: The open drawing row uses the unified Save checkbox (auto-unticked when batch files were added) — never silently part of the batch ZIP.
         const drawingRow = page.locator(`${studio} [data-testid="bfs-row"]`).first();
-        assert((await drawingRow.locator('[data-testid="bfs-inplace"]').count()) === 1, 'drawing row must show the in-place marker');
-        assert((await drawingRow.locator('[data-testid="bfs-include"]').count()) === 0, 'drawing row must not have a Save checkbox');
+        assert((await drawingRow.locator('[data-testid="bfs-include"]').count()) === 1, 'drawing row must use the unified Save checkbox');
+        assert(!(await drawingRow.locator('[data-testid="bfs-include"]').isChecked()), 'drawing row Save checkbox must auto-untick when batch files are added');
         const drawingName = await drawingRow.getAttribute('data-file');
         assert(!banner.includes(`${drawingName} (`), `the open drawing must not be listed as a failed save: ${banner}`);
-        return `ZIP with ${dxfNames.length} DXF + CSV/JSON; ${checked} files checked (layer ${LAYER}, pen ${PEN}, inside plate, clear of holes); too-small part reported`;
+        return `ZIP with ${dxfNames.length} DXF + CSV/JSON; ${checked} files checked (layer ${LAYER}, pen ${PEN}, inside plate, clear of holes); too-small part reported before and after Save`;
       });
 
       await recordStep('Engrave Name', 'Rules & Output > Exploded lines > Save', 'Machine-readable strokes, true clearance and cut geometry preserved', async () => {
@@ -854,14 +872,29 @@ export default {
         return `studio hidden during ENGRAVEPLACE, Esc brought it back with ${files.length + 1} rows and the edits intact`;
       });
 
-      await recordStep('Engrave Name', 'Esc', 'Close studio', async () => {
+      await recordStep('Engrave Name', 'Batch row > Apply to Drawing', 'Uploaded batch file appends engraved geometry in one Undo step without discarding batch', async () => {
+        const beforeCount = (await getActiveDoc(page)).entities.length;
+        await page.locator(`[data-testid="bfs-row"][data-file="PART-003_S235.dxf"]`).click({ position: { x: 40, y: 8 } });
+        await waitIdle();
+        const applyBtn = page.locator('[data-testid="bfs-apply-drawing"]');
+        assert(await applyBtn.isVisible() && await applyBtn.isEnabled(), 'Apply to Drawing must be available on an uploaded batch file');
+        await applyBtn.click();
+        await page.waitForFunction((n) => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document.entities.length > n, beforeCount, { timeout: 4000 });
+        assert(await page.locator(studio).isVisible(), 'Apply to Drawing keeps studio open while other batch files are loaded');
+        const afterCount = (await getActiveDoc(page)).entities.length;
+        assert(afterCount > beforeCount, `Apply to Drawing on batch file should add entities (${beforeCount} → ${afterCount})`);
+        // Close studio, then Undo the batch Apply (leaving the earlier canvas placement intact)
+        await page.locator('[data-testid="bfs-list"]').focus();
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('[data-testid="batch-file-studio"]'), null, { timeout: 4000 });
-        assert((await engraveEnts()).length === placedCount(), 'Batch Save must not touch the open drawing (only the canvas placement is there)');
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        assert((await getActiveDoc(page)).entities.length === beforeCount, 'one Ctrl+Z must undo the batch Apply to Drawing');
+        assert((await engraveEnts()).length === placedCount(), 'Batch Save + undone batch Apply must leave only the canvas placement');
         await page.keyboard.press('Control+z');
         await waitRaf(page);
         assert((await engraveEnts()).length === 0, 'one Undo removes the canvas placement');
-        return 'Esc closed the saved studio; open drawing only has the canvas placement, Undo removed it';
+        return `batch row appended ${afterCount - beforeCount} entities while keeping batch open; Esc closed studio; Undo restored cleanly`;
       });
 
       await recordStep('Engrave Name', 'Details > Save anyway for all such files', 'Unreadable objects require confirmation for the current batch', async () => {

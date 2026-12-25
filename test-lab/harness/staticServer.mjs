@@ -91,19 +91,29 @@ export async function startStaticAppServer({
   enforceHeaders = true,
   extraHeaders = null,
 }) {
-  const absDist = path.resolve(distDir);
+  let absDist = path.resolve(distDir);
   const normPrefix = mountPrefix
     ? '/' + mountPrefix.replace(/^\/+|\/+$/g, '')
     : '';
-  const headersFile = path.join(absDist, '_headers');
-  const parsedRules =
-    enforceHeaders && fs.existsSync(headersFile)
+  const readRules = () => {
+    const headersFile = path.join(absDist, '_headers');
+    return enforceHeaders && fs.existsSync(headersFile)
       ? parseCloudflareHeaders(fs.readFileSync(headersFile, 'utf8'))
       : [];
+  };
+  let parsedRules = readRules();
+  // Update and offline tests: deploy another build on the same origin, or drop every connection (or only some
+  // paths) like a lost network, for the page and its Service Worker alike.
+  let networkDown = false;
+  const failPaths = new Set();
 
   const requests = [];
 
   const server = http.createServer((req, res) => {
+    if (networkDown || failPaths.has(new URL(req.url || '/', `http://${host}`).pathname)) {
+      req.socket.destroy();
+      return;
+    }
     const reqUrl = new URL(req.url || '/', `http://${host}`);
     let pathname = decodeURIComponent(reqUrl.pathname);
 
@@ -174,8 +184,20 @@ export async function startStaticAppServer({
     port: actualPort,
     baseUrl,
     origin: `http://${host}:${actualPort}`,
-    rules: parsedRules,
+    get rules() {
+      return parsedRules;
+    },
     requests,
+    /** Serve another build from now on (a new deployment on the same origin). */
+    setDistDir: (dir) => {
+      absDist = path.resolve(dir);
+      parsedRules = readRules();
+    },
+    /** true: every request fails like a lost connection. */
+    setNetworkDown: (down) => {
+      networkDown = Boolean(down);
+    },
+    failPaths,
     close: () =>
       new Promise((resolve) => {
         server.closeAllConnections?.();

@@ -662,12 +662,21 @@ describe('Smart Dimension references and preservation', () => {
 
   it('does not offer an impossible pick step on an empty drawing or blocked dimension layer', () => {
     expect(startSmartDim(raw([]),new Set()).nextState).toBeNull();
-    for (const change of [{locked:true},{printable:false},{visible:false},{frozen:true}]) {
+    // A non-printing dimension layer is still refused with its name.
+    const unprinted = raw(plate);
+    unprinted.layers = [...unprinted.layers.filter(l=>l.name!=='DIMENSIONS'),{...unprinted.layers[0],name:'DIMENSIONS',printable:false}];
+    const refused = startSmartDim(unprinted,new Set());
+    expect(refused.nextState).toBeNull();
+    expect(refused.logs?.join(' ')).toMatch(/DIMENSIONS/);
+    // A locked, hidden or frozen DIMENSIONS layer is skipped, as by the other dimension commands
+    // (annotationLayerFor, explode-et-niveau-01): the dimensions go on a usable layer instead.
+    for (const change of [{locked:true},{visible:false},{frozen:true}]) {
       const doc = raw(plate);
       doc.layers = [...doc.layers.filter(l=>l.name!=='DIMENSIONS'),{...doc.layers[0],name:'DIMENSIONS',...change}];
-      const result = startSmartDim(doc,new Set());
-      expect(result.nextState).toBeNull();
-      expect(result.logs?.join(' ')).toMatch(/DIMENSIONS/);
+      const plan = dimension(doc,{strategy:'auto'});
+      const added = plan.doc.entities.filter(e=>e.type==='dimension');
+      expect(added.length).toBeGreaterThan(0);
+      expect(added.every(e=>e.layer!=='DIMENSIONS')).toBe(true);
     }
   });
 

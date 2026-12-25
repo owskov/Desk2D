@@ -2,7 +2,7 @@ import type { CadDocument, CadEntity, LineEntity } from './types';
 import { applyAuditPlan, applyPreflightFix, getPreExportCheck, hasLiveZ, planAudit } from './compareDataQa';
 import { isEntityLocked, isEntityVisible } from './colors';
 import { joinEntities } from './entityOps';
-import { overkillDocument } from './modifyOps';
+import { linkedEntityIds, overkillDocument } from './modifyOps';
 import { mmPerUnit } from './v4SymbolLibrary';
 import { hasCenterPattern } from './partCenters';
 
@@ -11,22 +11,8 @@ export function planExportCleanup(source: CadDocument, join = false) {
   if (source.activeTraceId || source.activeSpace !== 'model') {
     throw new Error('Return to Model and close any review trace before cleaning.');
   }
-  const linked = new Set(source.constraints?.flatMap(c => c.entityIds));
-  for (const e of source.entities) {
-    if (e.camKerf) linked.add(e.camKerf.sourceId);
-    if (e.arrayMeta?.pathEntityId) linked.add(e.arrayMeta.pathEntityId);
-    for (const id of e.arrayMeta?.sourceIds ?? []) linked.add(id);
-    if ((e.type === 'line' || e.type === 'arc') && e.filletMemory) {
-      linked.add(e.id);
-      linked.add(e.filletMemory.line1Id);
-      linked.add(e.filletMemory.line2Id);
-    }
-    if (e.type === 'line' && e.wallJamb) linked.add(e.id);
-    if (e.type === 'dimension') {
-      for (const ref of [e.assocRef1, e.assocRef2, e.assocRef3]) if (ref) linked.add(ref.entityId);
-    }
-    if ('associativeIds' in e) for (const id of e.associativeIds ?? []) if (id) linked.add(id);
-  }
+  // The same links OVERKILL keeps (constraints, associative dimensions and hatches, CAM, array, nesting, FILLET).
+  const linked = linkedEntityIds(source);
   const editable = (e: CadEntity) => !linked.has(e.id) && !e.groupId && !e.camKerf && !e.cutListMeta &&
     !e.arrayMeta && !e.url && isEntityVisible(e, source) && !isEntityLocked(e, source);
   const editableEntities = source.entities.filter(editable);

@@ -1,4 +1,3 @@
-import { polygonArea } from '@geom/index';
 import { CadDocument, CadEntity, getEntityMetrics, TableEntity } from '@core/index';
 
 // ---------- DYNAMIC FIELD EVALUATOR ----------
@@ -11,16 +10,8 @@ function resolveLayoutName(doc: CadDocument): string {
 
 function getEntityArea(entity: CadEntity | undefined, doc: CadDocument): number | undefined {
   if (!entity) return undefined;
-  const m = getEntityMetrics(entity, doc);
-  if (m.area !== undefined) return m.area;
-  if (entity.type === 'region' && entity.loops.length > 0) {
-    let area = polygonArea(entity.loops[0]);
-    for (let i = 1; i < entity.loops.length; i++) {
-      area -= polygonArea(entity.loops[i]);
-    }
-    return Math.max(0, area);
-  }
-  return undefined;
+  // One net-area rule for every fill (even-odd, as drawn): getEntityMetrics covers hatch, gradient and region.
+  return getEntityMetrics(entity, doc).area;
 }
 
 function resolveFieldValue(

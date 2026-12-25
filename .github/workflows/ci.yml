@@ -18,6 +18,8 @@ jobs:
   verify:
     name: Verify (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    # Took 4-13 minutes in the last 12 runs; Windows is the slower one.
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -51,6 +53,11 @@ jobs:
 
       - name: Verify release catalog and package guard tests
         run: npm run release:check
+
+      # These guards otherwise run only after a release, inside the Store workflows on main.
+      - name: Test the Microsoft Store release guards (Linux)
+        if: runner.os == 'Linux'
+        run: python3 -B -m unittest discover -s scripts -p 'test_*store*.py'
 
       - name: Typecheck app (src/)
         run: npm run typecheck
@@ -107,6 +114,9 @@ jobs:
       - name: Verify website feedback API
         run: npm --prefix website run test:feedback
 
+      - name: Verify privacy-check browser launcher (DevTools endpoint)
+        run: npm --prefix website run test:devtools
+
       - name: Cache website third-party GPL source archives (Linux)
         if: runner.os == 'Linux'
         uses: actions/cache@v4
@@ -121,8 +131,9 @@ jobs:
           npm --prefix website run build
           npm --prefix website run test:audit
 
+      # Also on a manual run, so a beta candidate branch gets the same checks as main before it is tagged.
       - name: Check UI workflows in Edge before tagging a release (Windows)
-        if: runner.os == 'Windows' && github.ref == 'refs/heads/main'
+        if: runner.os == 'Windows' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
         shell: pwsh
         run: |
           node test-lab/scripts/build-profiles.mjs --profiles v1-test,v2-test
@@ -139,11 +150,15 @@ jobs:
           powershell -NoProfile -ExecutionPolicy Bypass -File .\desktop\Launch-Desk2D-App.ps1 -Web -SmokeTest
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      # A mirror download stalled here for 40 minutes (24/12). The script fetches with a time limit and
+      # retries, then installs from the local cache. release.yml uses the same script.
       - name: Install Linux Tauri WebKitGTK dependencies (Linux)
         if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+        timeout-minutes: 20
+        run: >-
+          bash .github/scripts/apt-install.sh
+          libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev
+          libayatana-appindicator3-dev librsvg2-dev
 
       - name: Setup Rust stable toolchain (Windows & Linux)
         uses: dtolnay/rust-toolchain@stable

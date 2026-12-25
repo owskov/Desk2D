@@ -105,6 +105,7 @@ try {
   // Non-English labels include functions for per-client setup and status.
   await page.getByTestId('lang-toggle-btn').click();
   await page.getByTestId('lang-opt-da').click();
+  await page.waitForFunction(() => document.documentElement.lang === 'da', null, { timeout: 10000 });
   const homeStrip = page.locator('.cad-ribbon-strip');
   await page.setViewportSize({ width: 1280, height: 800 });
   assert.ok(await homeStrip.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight + 1),

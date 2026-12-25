@@ -1,23 +1,47 @@
 #!/usr/bin/env node
 /**
- * Deterministic AST extractor for Desk2D i18n catalogs.
+ * Desk2D i18n key extractor. Safe to run at any time: it only adds what is new in the code.
  *
- * Scans `src/` with the TypeScript compiler API and writes:
- *  - `src/locales/ui/en.json`   (all keyed UI strings + all extracted phrases & catalog entries)
- *  - `src/locales/help/en.json` (all F1 Help categories, quick topics, articles, scripting guides, shortcuts, videos)
- * Also harvests existing inline Danish pairs (`trBi`, bilingual helpers, `parametricText.ts`, `featureRegistry.ts`,
- * `AgentConnectDialog.tsx`, `agentConnect.ts`) into `src/locales/ui/da.json` without overwriting manual overrides.
+ * Usage (from the repository root):
+ *   node scripts/extract-i18n.mjs            add the strings that are new in src/ to the English catalogs
+ *   node scripts/extract-i18n.mjs --check    report only, write nothing; exit 1 if a normal run would change a file
+ *   node scripts/extract-i18n.mjs --prune    also delete the keys listed as "looks unused" (from every UI language)
+ *
+ * What a normal run does:
+ *  - `src/locales/ui/en.json`: adds each key that the code uses but the file lacks. Existing keys are never changed,
+ *    moved or deleted, also keys added by hand. A new line goes next to its alphabetical neighbours, and the file keeps
+ *    its order, indentation and line endings, so the Git diff is just the new lines. A second run changes nothing.
+ *  - `src/locales/ui/da.json`: adds the inline Danish of bilingual helpers (`trBi`, `t(lang, en, da)` …) when the file
+ *    lacks the key. Existing Danish is never touched.
+ *  - `src/locales/help/en.json`: mirrors the F1 Help articles, shortcuts and videos of `helpContent.ts` and
+ *    `helpScripting.ts`. Entries no longer in the code stay until `--prune`.
+ *  - Keys that no code seems to use are only listed in the terminal. Check the list before using `--prune`: keys that
+ *    are built at run time (for example from data files) also show up there.
+ *  - The other languages are never written. Afterwards `npm run check-i18n` lists the keys they still need.
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 
+const ARGS = process.argv.slice(2);
+const CHECK = ARGS.includes('--check');
+const PRUNE = ARGS.includes('--prune');
+const unknownArgs = ARGS.filter((a) => a !== '--check' && a !== '--prune');
+if (unknownArgs.length) {
+  console.error(`Unknown option: ${unknownArgs.join(' ')}\nUsage: node scripts/extract-i18n.mjs [--check] [--prune]`);
+  process.exit(2);
+}
+
 const REPO_ROOT = process.cwd();
 const SRC_DIR = path.join(REPO_ROOT, 'src');
-const UI_EN_PATH = path.join(SRC_DIR, 'locales', 'ui', 'en.json');
-const UI_DA_PATH = path.join(SRC_DIR, 'locales', 'ui', 'da.json');
+const UI_DIR = path.join(SRC_DIR, 'locales', 'ui');
+const UI_EN_PATH = path.join(UI_DIR, 'en.json');
+const UI_DA_PATH = path.join(UI_DIR, 'da.json');
 const HELP_EN_PATH = path.join(SRC_DIR, 'locales', 'help', 'en.json');
+const DOTTED_KEY = /^[a-z][a-zA-Z0-9]*\.[a-zA-Z0-9.]+$/;
+// Fixed locale so a new key lands in the same place on every machine.
+const collator = new Intl.Collator('en');
 
 // Files where local `t(da, en)` takes Danish FIRST and English SECOND
 const REVERSED_BI_FILES = new Set([
@@ -72,7 +96,8 @@ function getProp(obj, name) {
 
 function collectFiles(dir) {
   const out = [];
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+  const entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  for (const entry of entries) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       if (entry.name === 'locales') continue;
@@ -84,25 +109,79 @@ function collectFiles(dir) {
   return out;
 }
 
-const existingEn = JSON.parse(fs.readFileSync(UI_EN_PATH, 'utf8'));
-const daDict = JSON.parse(fs.readFileSync(UI_DA_PATH, 'utf8'));
-
-// Preserve all original keyed entries (`foo.bar` style) from en.json
-const enDict = {};
-for (const [k, v] of Object.entries(existingEn)) {
-  if (/^[a-z][a-zA-Z0-9]*\.[a-zA-Z0-9.]+$/.test(k)) {
-    enDict[k] = v;
+/**
+ * A flat `{ "key": "value", … }` catalog with one entry per line. Unchanged entries keep their exact text,
+ * so writing the file back only touches the lines that were added or removed.
+ */
+function readFlatCatalog(filePath) {
+  const text = fs.readFileSync(filePath, 'utf8');
+  const bom = text.startsWith('\uFEFF') ? '\uFEFF' : '';
+  const body = bom ? text.slice(1) : text;
+  const eol = body.includes('\r\n') ? '\r\n' : '\n';
+  const lines = body.split(/\r?\n/);
+  const finalNewline = lines.at(-1) === '';
+  if (finalNewline) lines.pop();
+  const fail = (why) => {
+    throw new Error(`${path.relative(REPO_ROOT, filePath)}: ${why}. Nothing was written; fix the file or add the key by hand.`);
+  };
+  if (lines[0] !== '{' || lines.at(-1) !== '}') fail('expected a flat JSON object starting with "{" and ending with "}"');
+  const entries = [];
+  for (let i = 1; i < lines.length - 1; i++) {
+    const m = /^(\s*)("(?:[^"\\]|\\.)*"):\s*("(?:[^"\\]|\\.)*")(,?)\s*$/.exec(lines[i]);
+    if (!m) fail(`line ${i + 1} is not a single "key": "value" entry`);
+    entries.push({ key: JSON.parse(m[2]), line: lines[i].replace(/,\s*$/, '') });
   }
+  const parsed = JSON.parse(body);
+  if (new Set(entries.map((e) => e.key)).size !== Object.keys(parsed).length) {
+    // Duplicate keys: JSON.parse keeps the last one. check-i18n reports them; never guess which one to keep.
+    fail('it contains duplicate keys (see npm run check-i18n)');
+  }
+  const indent = /^\s*/.exec(entries[0]?.line ?? '  ')[0] || '  ';
+  return { filePath, text, bom, eol, finalNewline, indent, entries, keys: new Set(entries.map((e) => e.key)) };
 }
+
+/**
+ * Insert right after its alphabetical predecessor (the largest key that sorts before it), so a sorted run stays
+ * sorted and two teams adding different keys touch different places in the file.
+ */
+function insertEntry(cat, key, value) {
+  const line = `${cat.indent}${JSON.stringify(key)}: ${JSON.stringify(value)}`;
+  let at = 0;
+  let best = null;
+  cat.entries.forEach((e, i) => {
+    if (collator.compare(e.key, key) < 0 && (best === null || collator.compare(e.key, best) >= 0)) {
+      best = e.key;
+      at = i + 1;
+    }
+  });
+  cat.entries.splice(at, 0, { key, line });
+  cat.keys.add(key);
+}
+
+function removeEntries(cat, keys) {
+  const before = cat.entries.length;
+  cat.entries = cat.entries.filter((e) => !keys.has(e.key));
+  for (const k of keys) cat.keys.delete(k);
+  return before - cat.entries.length;
+}
+
+function renderFlatCatalog(cat) {
+  const lines = ['{', ...cat.entries.map((e, i) => (i < cat.entries.length - 1 ? `${e.line},` : e.line)), '}'];
+  return cat.bom + lines.join(cat.eol) + (cat.finalNewline ? cat.eol : '');
+}
+
+const enCat = readFlatCatalog(UI_EN_PATH);
+const daCat = readFlatCatalog(UI_DA_PATH);
+
+// Everything the code asks for: key -> { en, da?, file }. The first occurrence wins.
+const extracted = new Map();
+let currentFile = '';
 
 function addUi(key, enVal, daVal) {
   if (!key || !enVal) return;
-  if (!Object.prototype.hasOwnProperty.call(enDict, key)) {
-    enDict[key] = enVal;
-  }
-  if (daVal && !Object.prototype.hasOwnProperty.call(daDict, key)) {
-    daDict[key] = daVal;
-  }
+  const hit = extracted.get(key);
+  if (!hit) extracted.set(key, { en: enVal, da: daVal || undefined, file: currentFile });
+  else if (daVal && !hit.da) hit.da = daVal;
 }
 
 function addPhrase(enText, ctx, daText) {
@@ -111,9 +190,30 @@ function addPhrase(enText, ctx, daText) {
   addUi(key, enText, daText);
 }
 
+// Every string, template part and JSX text in src/: a catalog key found nowhere here looks unused.
+const literals = new Set();
+// Static prefixes such as `ribbon.${id}` or "menu." + id keep dotted keys below them in use.
+const keyPrefixes = new Set();
+const KEY_PREFIX = /^[a-z][a-zA-Z0-9.]*\.$/;
+function collectLiteral(node) {
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+    literals.add(node.text);
+    if (KEY_PREFIX.test(node.text)) keyPrefixes.add(node.text);
+  } else if (ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) {
+    literals.add(node.text);
+    if (ts.isTemplateHead(node) && KEY_PREFIX.test(node.text)) keyPrefixes.add(node.text);
+  } else if (ts.isJsxText(node)) {
+    const raw = node.text;
+    literals.add(raw);
+    literals.add(raw.trim());
+    literals.add(raw.replace(/\s+/g, ' ').trim());
+  }
+}
+
 const files = collectFiles(SRC_DIR);
 
 for (const filePath of files) {
+  currentFile = filePath;
   const src = fs.readFileSync(filePath, 'utf8');
   const baseName = path.basename(filePath);
   const sf = ts.createSourceFile(
@@ -127,6 +227,7 @@ for (const filePath of files) {
   const isReversedBi = REVERSED_BI_FILES.has(baseName);
 
   function visit(node) {
+    collectLiteral(node);
     if (ts.isCallExpression(node)) {
       const callee = ts.isIdentifier(node.expression)
         ? node.expression.text
@@ -470,20 +571,105 @@ function extractHelpBundle() {
   return helpOut;
 }
 
-// Sort keys deterministically
-const sortedEn = Object.fromEntries(Object.entries(enDict).sort(([a], [b]) => a.localeCompare(b)));
-const sortedDa = Object.fromEntries(Object.entries(daDict).sort(([a], [b]) => a.localeCompare(b)));
-const helpEn = extractHelpBundle();
+// ---------------------------------------------------------------------------------------------------------------
+// Merge into the catalogs without losing anything that is already there.
 
-fs.writeFileSync(UI_EN_PATH, JSON.stringify(sortedEn, null, 2) + '\n', 'utf8');
-fs.writeFileSync(UI_DA_PATH, JSON.stringify(sortedDa, null, 2) + '\n', 'utf8');
-fs.writeFileSync(HELP_EN_PATH, JSON.stringify(helpEn, null, 2) + '\n', 'utf8');
+const rel = (p) => path.relative(REPO_ROOT, p).split(path.sep).join('/');
+const isUsed = (key) => {
+  if (extracted.has(key)) return true;
+  const sep = key.indexOf('::');
+  const phrase = sep > 0 ? key.slice(sep + 2) : key;
+  if (literals.has(key) || literals.has(phrase)) return true;
+  if (DOTTED_KEY.test(key)) for (const p of keyPrefixes) if (key.startsWith(p)) return true;
+  return false;
+};
 
-const daMissing = Object.keys(sortedEn).filter((k) => !Object.prototype.hasOwnProperty.call(sortedDa, k));
-console.log(`Extracted UI master (en.json): ${Object.keys(sortedEn).length} keys`);
-console.log(`Preserved Danish (da.json):    ${Object.keys(sortedDa).length} keys (${daMissing.length} still need Danish translation)`);
-console.log(
-  `Extracted F1 Help (help/en.json): ${Object.keys(helpEn.articles).length} articles, ` +
-  `${Object.keys(helpEn.shortcuts).length} shortcuts, ${Object.keys(helpEn.videos).length} videos, ` +
-  `${Object.keys(helpEn.categoryLabels).length} categories, ${Object.keys(helpEn.quickTopics).length} quick topics`,
-);
+// 1. UI: add the keys that are new in the code.
+const newEn = [...extracted.keys()].filter((k) => !enCat.keys.has(k)).sort(collator.compare);
+for (const k of newEn) insertEntry(enCat, k, extracted.get(k).en);
+const newDa = [...extracted.keys()].filter((k) => extracted.get(k).da && !daCat.keys.has(k)).sort(collator.compare);
+for (const k of newDa) insertEntry(daCat, k, extracted.get(k).da);
+
+// 2. UI: keys nothing seems to use. Listed always; deleted only with --prune, from every UI language.
+const unusedUi = enCat.entries.map((e) => e.key).filter((k) => !isUsed(k));
+const otherCats = [];
+if (PRUNE && unusedUi.length) {
+  const drop = new Set(unusedUi);
+  removeEntries(enCat, drop);
+  removeEntries(daCat, drop);
+  for (const name of fs.readdirSync(UI_DIR).sort()) {
+    if (!name.endsWith('.json') || name === 'en.json' || name === 'da.json') continue;
+    const cat = readFlatCatalog(path.join(UI_DIR, name));
+    if (removeEntries(cat, drop)) otherCats.push(cat);
+  }
+}
+
+// 3. Help: mirror the code, keeping entries the code no longer has (until --prune).
+const existingHelp = JSON.parse(fs.readFileSync(HELP_EN_PATH, 'utf8').replace(/^\uFEFF/, ''));
+const sourceHelp = extractHelpBundle();
+const helpNew = [];
+const helpUnused = [];
+const helpUpdated = [];
+const mergedHelp = {};
+for (const section of [...new Set([...Object.keys(sourceHelp), ...Object.keys(existingHelp)])]) {
+  const src = sourceHelp[section] ?? {};
+  const old = existingHelp[section] ?? {};
+  const out = {};
+  // Source order first; an entry only the file has stays right after the entry it followed.
+  const order = Object.keys(src);
+  let prev = -1;
+  for (const k of Object.keys(old)) {
+    const at = order.indexOf(k);
+    if (at >= 0) { prev = at; continue; }
+    helpUnused.push(`${section}.${k}`);
+    if (PRUNE) continue;
+    order.splice(prev + 1, 0, k);
+    prev += 1;
+  }
+  for (const k of order) {
+    if (!Object.prototype.hasOwnProperty.call(old, k)) helpNew.push(`${section}.${k}`);
+    else if (Object.prototype.hasOwnProperty.call(src, k) && JSON.stringify(src[k]) !== JSON.stringify(old[k])) helpUpdated.push(`${section}.${k}`);
+    out[k] = Object.prototype.hasOwnProperty.call(src, k) ? src[k] : old[k];
+  }
+  mergedHelp[section] = out;
+}
+const helpText = fs.readFileSync(HELP_EN_PATH, 'utf8');
+const helpEol = helpText.includes('\r\n') ? '\r\n' : '\n';
+const helpChanged = JSON.stringify(mergedHelp) !== JSON.stringify(existingHelp);
+const helpOut = helpChanged ? JSON.stringify(mergedHelp, null, 2).replace(/\n/g, helpEol) + helpEol : helpText;
+
+// 4. Write (or, with --check, only compare).
+const writes = [
+  ...[enCat, daCat, ...otherCats].map((cat) => ({ filePath: cat.filePath, before: cat.text, after: renderFlatCatalog(cat) })),
+  { filePath: HELP_EN_PATH, before: helpText, after: helpOut },
+].filter((w) => w.before !== w.after);
+if (!CHECK) for (const w of writes) fs.writeFileSync(w.filePath, w.after, 'utf8');
+
+// 5. Report.
+const verb = CHECK ? 'would add' : 'added';
+const show = (k) => JSON.stringify(k.length > 110 ? `${k.slice(0, 107)}...` : k);
+console.log(`${CHECK ? 'Check only, nothing written. ' : ''}UI en.json: ${enCat.entries.length} keys, ${newEn.length} new from the code ${verb}`);
+for (const k of newEn) console.log(`  + ${show(k)}  (${rel(extracted.get(k).file)})`);
+console.log(`UI da.json: ${newDa.length} inline Danish ${verb}`);
+for (const k of newDa) console.log(`  + ${show(k)}`);
+console.log(`F1 Help en.json: ${helpNew.length} new from the code ${verb}, ${helpUpdated.length} changed in the code ${CHECK ? 'would be updated' : 'updated'}`);
+for (const k of helpNew) console.log(`  + ${k}`);
+for (const k of helpUpdated) console.log(`  ~ ${k}`);
+if (unusedUi.length || helpUnused.length) {
+  console.log(
+    PRUNE
+      ? `${CHECK ? 'Would delete' : 'Deleted'} with --prune: ${unusedUi.length} UI keys (every UI language) and ${helpUnused.length} Help entries (en.json only):`
+      : `Looks unused, kept (${unusedUi.length} UI keys, ${helpUnused.length} Help entries). Delete with --prune after checking:`,
+  );
+  for (const k of unusedUi) console.log(`  ? ${show(k)}`);
+  for (const k of helpUnused) console.log(`  ? help ${k}`);
+}
+if (newEn.length || helpNew.length) {
+  console.log('Next: add the new keys to the other languages; npm run check-i18n lists what is still missing.');
+}
+if (writes.length) {
+  console.log(`${CHECK ? 'Would change' : 'Changed'}: ${writes.map((w) => rel(w.filePath)).join(', ')}`);
+} else {
+  console.log('No changes: the catalogs already match the code.');
+}
+if (CHECK && writes.length) process.exitCode = 1;

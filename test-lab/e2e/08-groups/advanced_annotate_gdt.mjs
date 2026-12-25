@@ -698,7 +698,7 @@ async function runWorkflow(ctx, page) {
     await cli('RECTANG', '0,0', '300,200', 'ZOOM', 'W', '-80,-210', '610,330');
     const inspector = page.locator('.left-dock .dock-body');
     const title = inspector.getByRole('textbox', { name: 'Title', exact: true });
-    const height = inspector.getByRole('spinbutton', { name: 'Text Height', exact: true });
+    const height = inspector.getByRole('textbox', { name: 'Text Height', exact: true });
     const grid = inspector.getByRole('region', { name: 'Table cells' });
     const exportCsv = inspector.getByRole('button', { name: 'Export Table CSV' });
     const inspect = async (table) => {
@@ -1189,7 +1189,11 @@ async function runWorkflow(ctx, page) {
       assert(tol?.rawRows?.length === 2 && tol.rawRows[0][0] === '⊥' && tol.rawRows[1][0] === '∥' && tol.rawRows[0].includes('CⓂ') && tol.rawRows[1].includes('D'), `Built GD&T rows incorrect: ${JSON.stringify(tol?.rawRows)}`);
       await page.keyboard.press('Escape');
       await waitRaf(page);
-      assert((await renderedText()).some((t) => t.label === 'CⓂ'), 'Built datum cell does not render on canvas');
+      const drawnLabels = (await renderedText()).map((t) => t.label);
+      assert(
+        drawnLabels.includes('C') && drawnLabels.includes('M') && !drawnLabels.some((l) => /[ⓂⓁⓈⓅ]/.test(l)),
+        `Built datum cell CⓂ must render as C + circled M (got ${JSON.stringify(drawnLabels.slice(-12))})`,
+      );
       await screenshot('GDT-builder-placed');
       await page.keyboard.press('Control+Z');
       await waitRaf(page);
@@ -1212,6 +1216,12 @@ export default {
     const width = Number(process.env.ANNOTATE_REVIEW_WIDTH);
     const { page, context, guards } = await ctx.openWorkflowPage(width ? { viewport: { width, height: width === 1280 ? 900 : 1080 } } : {});
     try {
+      // This group types x,y coordinates, also where a distance may be given (ELLIPSE other axis 50,0): it plays a user
+      // who has chosen "Separates x and y" for Comma on the command line, so the one-time question (#252) does not come.
+      await page.evaluate(() => {
+        localStorage.setItem('desk2d_command_comma_v1', 'separator');
+        window.dispatchEvent(new StorageEvent('storage', { key: 'desk2d_command_comma_v1', newValue: 'separator' }));
+      });
       await runWorkflow(ctx, page);
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Console/page errors');
     } finally {

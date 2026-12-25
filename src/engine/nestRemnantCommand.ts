@@ -9,6 +9,7 @@
 import { bboxFromPoints, dist, Point2D, pointInPolygon } from '@geom/index';
 import { CadDocument, CadEntity, isEntityVisible, isFeatureEnabled, pickBestEntity, readShowPreviewFeatures } from '@core/index';
 import { pickRemnantFromSelection } from '@cam/index';
+import { historyLineCount } from '@core/historyMessage';
 import type { ActiveCommandState, CommandActionResult } from './commandRunner';
 
 export const NEST_REMNANT_CMD = 'NESTREMNANT';
@@ -56,7 +57,8 @@ export function startNestRemnant(
       return openWithRemnant(
         id,
         others > 0
-          ? `NESTREMNANT: The largest selected outline is the remnant; the other ${others} selected object(s) are the parts.`
+          ? historyLineCount(others, 'NESTREMNANT: The largest selected outline is the remnant; the other selected object is the part.',
+            'NESTREMNANT: The largest selected outline is the remnant; the other {count} selected objects are the parts.')
           : 'NESTREMNANT: The selected outline is the remnant; every other closed contour in the drawing is a part.',
       );
     }

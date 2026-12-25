@@ -11,6 +11,8 @@ export interface StartTabLike {
   sourceFileName?: string;
   openedSourceFile?: unknown;
   undoStack: readonly unknown[];
+  /** A new drawing Desk2D made (Quick setup, + New, after closing the last tab), never opened from or saved to a file. */
+  newDrawing?: boolean;
 }
 
 /** True while the only open tab is the start drawing and nothing in it has been changed. */
@@ -20,7 +22,20 @@ export function isUntouchedStartTab(tabs: readonly StartTabLike[], initialTabId:
     !first.beditSession && !first.sourceFileName && !first.openedSourceFile && !first.undoStack.length;
 }
 
-/** The tab list after opening a file into `tab`: the untouched start drawing gives way, otherwise `tab` is added. */
+/**
+ * True while the only open tab is a placeholder an opened file may take the place of: the untouched start drawing,
+ * or a new drawing nobody has worked in or saved yet. Quick setup's »Empty drawing« and closing the last tab make
+ * such a drawing, and it already carries the name its first save will get (Drawing1.f2d), so it is no file.
+ */
+export function isReplaceableOnlyTab(tabs: readonly StartTabLike[], initialTabId: string): boolean {
+  const first = tabs[0];
+  if (tabs.length === 1 && first.newDrawing) {
+    return !first.dirty && !first.editRevision && !first.beditSession && !first.openedSourceFile && !first.undoStack.length;
+  }
+  return isUntouchedStartTab(tabs, initialTabId);
+}
+
+/** The tab list after opening a file into `tab`: the untouched placeholder gives way, otherwise `tab` is added. */
 export function placeOpenedTab<T extends StartTabLike>(prev: readonly T[], tab: T, initialTabId: string): T[] {
-  return isUntouchedStartTab(prev, initialTabId) ? [tab] : [...prev, tab];
+  return isReplaceableOnlyTab(prev, initialTabId) ? [tab] : [...prev, tab];
 }

@@ -43,8 +43,12 @@ export const SCRIPTING_HELP_ARTICLES: readonly HelpArticle[] = [
       'Lines starting with ; are comments.',
       'Example: LINE 0,0 200,0 200,100 0,100 C   draws a closed rectangle with LINE.',
       'You can put a LISP expression on a line, e.g. (setq r 10) and then use !r as input.',
+      '-ARRAY (or -AR) asks its values one by one, as on the command line: -ARRAY L  R 2 6 1280 456 copies the last object into 2 rows and 6 columns, 1280 and 456 apart. A command that only opens a dialog in Desk2D, such as -PLOT, -INSERT or -VIEW, stops the script on that line and says why.',
     ],
-    tips: ['If a command name is mistyped, the error says the line number and suggests the closest command (CIRCEL → CIRCLE).'],
+    tips: [
+      'If a command name is mistyped, the error says the line number and suggests the closest command (CIRCEL → CIRCLE).',
+      'A script runs to its end, however long. A long script shows its progress (Line n of m); Esc or Stop ends it between two commands. What ran is kept, one Ctrl+Z undoes it, and the message names the line. LISP in a script is stopped after 10 seconds per expression.',
+    ],
     relatedCommands: ['SCRIPT'],
   },
   {
@@ -66,7 +70,7 @@ export const SCRIPTING_HELP_ARTICLES: readonly HelpArticle[] = [
     ],
     tips: [
       'Example – number the selected circles: (setq ss (ssget "I" \'((0 . "CIRCLE")))) (setq i 0) (repeat (sslength ss) (setq pt (cdr (assoc 10 (entget (ssname ss i))))) (entmake (list \'(0 . "TEXT") (cons 10 pt) \'(40 . 8) (cons 1 (itoa (1+ i))))) (setq i (1+ i)))',
-      'Errors show the line of the expression that failed.',
+      'Errors show the line of the expression that failed. Code that runs longer than 10 seconds (for example an endless loop) is stopped, and nothing in the drawing is changed.',
     ],
     relatedCommands: ['APPLOAD'],
   },

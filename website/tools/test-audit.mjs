@@ -644,7 +644,7 @@ try {
         const GUIDE_LABELS = [
           ['Quick setup'], ['Start with'], ['Blank drawing'], ['Start drawing'], ['+ New'], ['Command'], ['File'], ['Save As…'],
           ['Save {v0}', 'Save Drawing1.f2d', { v0: 'Drawing1.f2d' }], ['Did the download finish?'], ['Download verified'],
-          ['Not verified'], ['Open'], ['ribbonTab::Home', 'Home'], ['Dist'],
+          ['download::Not yet', 'Not yet'], ['Open'], ['ribbonTab::Home', 'Home'], ['Dist'],
         ];
         // Shown in English in every app language (card title and the DIST read-out), plus typed input and values.
         const LITERAL_LABELS = ['Desk2D Project', 'Distance', 'RECTANG', '0,0', '@100,60', '.f2d', 'dX = 100.00', 'dY = 60.00'];
@@ -858,11 +858,16 @@ try {
         ...await stored(app, { ...progress, sector: 'metal', purpose: 'work', counts: { answer: 1 } }),
       ])],
     };
-    // Feedback stores the report manifest, and limits spam by a hash of the IP address (CF-Connecting-IP).
+    // Feedback stores the report manifest, and limits spam by a keyed hash (HMAC) of the IP address (CF-Connecting-IP).
     const feedbackSrc = fs.readFileSync(path.join(SITE, 'functions', 'api', 'feedback.js'), 'utf8');
     const manifestSrc = (feedbackSrc.match(/const manifest = \{([^}]*)\}/) || [, ''])[1];
     records.feedback = [...manifestSrc.matchAll(/^\s*(\w+)\s*[:,]/gm)].map((m) => m[1]);
-    if (/CF-Connecting-IP/.test(feedbackSrc) && /sha256Hex\(`desk2d-feedback-rl:\$\{ip\}`\)/.test(feedbackSrc)) records.feedback.push('ipHash');
+    if (/CF-Connecting-IP/.test(feedbackSrc)) {
+      // An IP-derived key without the secret (the old unsalted SHA-256) can be traced back to the address.
+      if (/desk2d-feedback-rl:\$\{ip\}/.test(feedbackSrc)) throw new Error('feedback spam limit derives a key from the IP address without the secret');
+      if (!/hmacHex\(secret, `desk2d-feedback-rl:v2:\$\{d\}:\$\{ip\}`\)/.test(feedbackSrc)) throw new Error('could not find how the feedback spam limit derives its key');
+      records.feedback.push('ipHash');
+    }
     if (records.feedback.length < 5) throw new Error('could not read the feedback manifest fields');
 
     // Fields that are part of every record and need no words of their own.
@@ -872,7 +877,7 @@ try {
       title: 'first line of the description', cont: 'flag: continues the same day', nr: 'which of the sent counts are new that day',
     };
     const W = (en, da, intro = {}) => ({ en, da, ...intro });
-    const country = W(['country', 'Country'], ['land', 'Land'], { de: ['Land'], es: ['país'], 'pt-br': ['país'], tr: ['Ülke'], zh: ['国家'] });
+    const country = W(['country', 'Country'], ['land', 'Land'], { de: ['Land'], es: ['país'], 'pt-br': ['país'], tr: ['Ülke', 'ülke'], zh: ['国家'] });
     const IP = W(['IP'], ['IP'], { de: ['IP'], es: ['IP'], 'pt-br': ['IP'], tr: ['IP'], zh: ['IP'] });
     const words = {
       site: {

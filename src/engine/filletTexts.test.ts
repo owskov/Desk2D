@@ -9,7 +9,7 @@ import { commandHistoryLine, commandPrompt } from '../libs/core/commandDisplay';
 import { loadAppLanguage, trUi } from '../libs/core/i18n';
 import { handleCommandInput, handleCommandPoint, startCommand, type ActiveCommandState } from './commandRunner';
 
-const FIRST = (r: number | string) => `FILLET (R=${r}) Select first line or arc [Radius/Polyline/R=0]:`;
+const FIRST = (r: number | string) => `FILLET (R=${r}) First line/arc/circle [Radius/Polyline/R=0]:`;
 const OPTIONS = ['R', 'P', 'ZERO'];
 const HINT = 'FILLET: Enter a radius of 0 or more, e.g. 25.';
 
@@ -48,7 +48,7 @@ describe('FILLET asks for the first pick in the same words every time', () => {
     expectFirstPick(handleCommandInput(start, 'ZERO', doc, null, 0.1).nextState, 0);
 
     const first = handleCommandPoint(start, { x: 50, y: 0 }, doc, 0.5).nextState!;
-    expect(first.prompt).toBe('FILLET (R=25) Select second line or arc:');
+    expect(first.prompt).toBe('FILLET (R=25) Second line/arc/circle:');
     const done = handleCommandPoint(first, { x: 120, y: 70 }, doc, 0.5);
     expect(done.pushUndo).toBe(true);
     expectFirstPick(done.nextState, 25);
@@ -71,9 +71,9 @@ describe('FILLET asks for the first pick in the same words every time', () => {
   it('shows the uniform prompt in Danish and keeps English unchanged', () => {
     const start = startCommand('FILLET', corner(), new Set()).nextState!;
     expect(commandPrompt(start, 'en')).toBe(FIRST(25));
-    expect(commandPrompt(start, 'da')).toBe('FILLET (R=25) Vælg første linje eller bue [Radius/Polylinje/R=0]:');
-    expect(commandPrompt({ prompt: FIRST(0) }, 'tr')).toBe('FILLET (R=0) İlk çizgiyi veya yayı seçin [Radius/Polyline/R=0]:');
-    expect(commandPrompt({ prompt: FIRST(12.5) }, 'zh')).toBe('FILLET (R=12.5) 选择第一条直线或圆弧 [Radius/Polyline/R=0]：');
+    expect(commandPrompt(start, 'da')).toBe('FILLET (R=25) Vælg første linje, bue eller cirkel [Radius/Polylinje/R=0]:');
+    expect(commandPrompt({ prompt: FIRST(0) }, 'tr')).toBe('FILLET (R=0) İlk çizgiyi, yayı veya daireyi seçin [Radius/Polyline/R=0]:');
+    expect(commandPrompt({ prompt: FIRST(12.5) }, 'zh')).toBe('FILLET (R=12.5) 选择第一条直线、圆弧或圆 [Radius/Polyline/R=0]：');
   });
 });
 
@@ -104,7 +104,8 @@ describe('FILLET radius prompt', () => {
 
   it.each(['abc', '-5', '-2,5', '1,000', '25,5,1', '25, 5', '@10,0', 'LINE'])('explains a valid radius after %s', input => {
     const res = handleCommandInput(radius, input, doc, null, 0.5);
-    expect(res.nextState).toBe(radius);
+    // The step is unchanged; bank-f-049 #3 also shows the hint on the canvas instruction.
+    expect(res.nextState).toEqual({ ...radius, notice: HINT });
     expect(res.docPatch).toBeUndefined();
     expect(res.logs).toEqual([HINT]);
   });
@@ -171,7 +172,7 @@ describe('RESTORECORNER speaks of the same sharp corner as FILLET', () => {
 
   it('has a translation for every new FILLET and RESTORECORNER text in Danish, Turkish and Chinese', () => {
     const keys = [
-      'prompt::FILLET (R={v0}) Select first line or arc [Radius/Polyline/R=0]:',
+      'prompt::FILLET (R={v0}) First line/arc/circle [Radius/Polyline/R=0]:',
       'prompt::FILLET Enter fillet radius ({v0} or more) <{v1}>:',
       'log::FILLET: Applied radius {v0}. Use RESTORECORNER to restore the sharp corner.',
       'log::FILLET: Applied radius {v0} (removed {v1} invalidated constraint(s)). Use RESTORECORNER to restore the sharp corner.',

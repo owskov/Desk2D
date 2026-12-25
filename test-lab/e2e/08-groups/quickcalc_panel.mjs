@@ -3,8 +3,9 @@ import path from 'node:path';
 
 /**
  * QuickCalc (Core): the Ribbon button, the panel's ✕ and Esc share one state (User Test R1 side finding,
- * academy-luk-tilstand-01). A click on Home → Calc or View → QuickCalc opens the panel and the next click closes it.
- * One Esc in the panel closes it and does not cancel a running command. After closing, no button looks pressed.
+ * academy-luk-tilstand-01). A click on Home → QuickCalc or View → QuickCalc opens the panel and the next click closes it.
+ * One Esc in the panel closes it and does not cancel a running command. Esc in the drawing or on the command line
+ * leaves it open, like Layers and Properties (bank-f-056-01, User Test R2 S1). After closing, no button looks pressed.
  * The calculator keeps what the user typed while it is closed. Set QUICKCALC_REVIEW_DIR to keep screenshots.
  */
 export default {
@@ -17,7 +18,7 @@ export default {
     for (const viewport of [{ width: 1280, height: 800 }, { width: 1920, height: 1080 }]) {
       const { page, context, guards } = await ctx.openWorkflowPage({ viewport, enablePreview: false });
       const panel = page.locator('[data-tool-panel="calc"]');
-      const homeBtn = page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="CAL"]', { hasText: /^Calc$/i }).first();
+      const homeBtn = page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="CAL"]', { hasText: /^QuickCalc$/i }).first();
       const viewBtn = page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="CAL"]', { hasText: /^QuickCalc$/i }).first();
       const pressed = async (btn) => /(^|\s)active(\s|$)/.test((await btn.getAttribute('class')) ?? '');
       const expr = panel.locator('input[data-autofocus="true"]');
@@ -33,16 +34,16 @@ export default {
         await clickRibbonTab(page, 'Home');
 
         await ctx.recordStep('QuickCalc', 'Ribbon > Home > Calc (twice)', `Second click closes (${viewport.width})`, async () => {
-          assert((await panel.count()) === 0 && !(await pressed(homeBtn)), 'Start closed with Calc not pressed');
+          assert((await panel.count()) === 0 && !(await pressed(homeBtn)), 'Start closed with QuickCalc not pressed');
           await homeBtn.click();
           await panel.waitFor({ state: 'visible', timeout: 4000 });
-          assert(await pressed(homeBtn), 'Calc must look pressed while QuickCalc is open');
+          assert(await pressed(homeBtn), 'QuickCalc must look pressed while QuickCalc is open');
           await expr.fill('1250/4');
           await shot('1-open');
           await homeBtn.click();
           await waitRaf(page);
-          assert((await panel.count()) === 0, 'A second click on Calc must close QuickCalc');
-          assert(!(await pressed(homeBtn)), 'After closing with the button, Calc must not look pressed');
+          assert((await panel.count()) === 0, 'A second click on QuickCalc must close QuickCalc');
+          assert(!(await pressed(homeBtn)), 'After closing with the button, QuickCalc must not look pressed');
           await page.mouse.move(5, viewport.height - 5);
           await shot('2-closed-by-button');
           await homeBtn.click();
@@ -57,7 +58,7 @@ export default {
           await page.keyboard.press('Escape');
           await waitRaf(page);
           assert((await panel.count()) === 0, 'One Esc in the expression field must close QuickCalc');
-          assert(!(await pressed(homeBtn)), 'After Esc, Calc must not look pressed');
+          assert(!(await pressed(homeBtn)), 'After Esc, QuickCalc must not look pressed');
           await shot('3-closed-by-esc');
           await homeBtn.click();
           await panel.waitFor({ state: 'visible', timeout: 4000 });
@@ -67,7 +68,7 @@ export default {
           await page.keyboard.press('Escape');
           await waitRaf(page);
           assert((await panel.count()) === 0 && !(await pressed(homeBtn)), 'Esc on a converter field must close QuickCalc too');
-          return 'Esc in the expression field or on the converter closes QuickCalc and releases Calc';
+          return 'Esc in the expression field or on the converter closes QuickCalc and releases QuickCalc';
         });
 
         await ctx.recordStep('QuickCalc', 'Ribbon > Line > Calc > Esc', `Esc closes the panel, not the command (${viewport.width})`, async () => {
@@ -87,35 +88,35 @@ export default {
           return 'Esc closes QuickCalc first and keeps LINE; the next Esc cancels LINE';
         });
 
-        // User Test R1 F1: after a click in the drawing or on the command line, Esc did nothing at all.
-        await ctx.recordStep('QuickCalc', 'Calc > click drawing / command line > Esc', `Esc outside the panel closes it when idle (${viewport.width})`, async () => {
+        // One Esc rule for every side panel (bank-f-056-01, User Test R2 S1): Esc in the drawing or on the command
+        // line cancels the command and clears the selection, and never closes a panel; Esc in the panel closes it.
+        await ctx.recordStep('QuickCalc', 'Calc > click drawing / command line > Esc', `Esc outside the panel leaves it open (${viewport.width})`, async () => {
           const box = await page.locator('[data-testid="cad-viewport"]').boundingBox();
           await homeBtn.click();
           await panel.waitFor({ state: 'visible', timeout: 4000 });
           await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.4);
           await waitRaf(page);
           await page.keyboard.press('Escape');
+          await page.keyboard.press('Escape');
           await waitRaf(page);
-          assert((await panel.count()) === 0 && !(await pressed(homeBtn)), 'Esc after a click in the drawing must close QuickCalc');
-          await homeBtn.click();
-          await panel.waitFor({ state: 'visible', timeout: 4000 });
+          assert((await panel.count()) === 1 && (await pressed(homeBtn)), 'Esc in the drawing must leave QuickCalc open');
           await page.getByTestId('cli-input').click();
           await page.keyboard.press('Escape');
           await waitRaf(page);
-          assert((await panel.count()) === 0 && !(await pressed(homeBtn)), 'Esc on the empty command line must close QuickCalc');
-          // A running command is cancelled first; the next Esc closes QuickCalc.
-          await homeBtn.click();
-          await panel.waitFor({ state: 'visible', timeout: 4000 });
+          assert((await panel.count()) === 1, 'Esc on the empty command line must leave QuickCalc open');
+          // A running command is cancelled by Esc in the drawing; Esc in the panel then closes QuickCalc.
           await ctx.clickRibbonTool(page, /^Line$/i);
           await waitRaf(page);
           assert((await state()).activeCommand?.name === 'LINE', 'LINE must be running');
+          await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.4);
           await page.keyboard.press('Escape');
           await waitRaf(page);
-          assert(!(await state()).activeCommand && (await panel.count()) === 1, 'Esc outside QuickCalc cancels LINE first and keeps QuickCalc');
+          assert(!(await state()).activeCommand && (await panel.count()) === 1, 'Esc in the drawing cancels LINE and keeps QuickCalc');
+          await panel.locator('input').first().click();
           await page.keyboard.press('Escape');
           await waitRaf(page);
-          assert((await panel.count()) === 0 && !(await pressed(homeBtn)), 'The next Esc closes QuickCalc');
-          return 'Esc in the drawing or on the command line closes QuickCalc when nothing else is running; a command is cancelled first';
+          assert((await panel.count()) === 0 && !(await pressed(homeBtn)), 'Esc in the panel closes QuickCalc');
+          return 'Esc in the drawing or on the command line leaves QuickCalc open and cancels a command; Esc in the panel closes it';
         });
 
         await ctx.recordStep('QuickCalc', 'Panel ✕', `✕ closes and releases the button (${viewport.width})`, async () => {
@@ -123,13 +124,13 @@ export default {
           await panel.waitFor({ state: 'visible', timeout: 4000 });
           await panel.locator('.tool-dock-close').click();
           await waitRaf(page);
-          assert((await panel.count()) === 0 && !(await pressed(homeBtn)), '✕ must close QuickCalc and release Calc');
+          assert((await panel.count()) === 0 && !(await pressed(homeBtn)), '✕ must close QuickCalc and release QuickCalc');
           await homeBtn.click();
           await panel.waitFor({ state: 'visible', timeout: 4000 });
           await homeBtn.click();
           await waitRaf(page);
           assert((await panel.count()) === 0, 'Calc must still close QuickCalc after ✕');
-          return '✕ closes and releases Calc; the button keeps toggling afterwards';
+          return '✕ closes and releases QuickCalc; the button keeps toggling afterwards';
         });
 
         await ctx.recordStep('QuickCalc', 'Ribbon > View > QuickCalc (twice)', `View button toggles too (${viewport.width})`, async () => {
@@ -137,12 +138,12 @@ export default {
           assert(!(await pressed(viewBtn)), 'View → QuickCalc must not look pressed while closed');
           await viewBtn.click();
           await panel.waitFor({ state: 'visible', timeout: 4000 });
-          assert(await pressed(viewBtn), 'View → QuickCalc must look pressed while open');
+          assert(await pressed(viewBtn), 'View → QuickQuickCalc must look pressed while open');
           await viewBtn.click();
           await waitRaf(page);
           assert((await panel.count()) === 0 && !(await pressed(viewBtn)), 'A second click on View → QuickCalc must close it');
           await clickRibbonTab(page, 'Home');
-          return 'View → QuickCalc opens and closes QuickCalc like Home → Calc';
+          return 'View → QuickCalc opens and closes QuickCalc like Home → QuickCalc';
         });
 
         assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Console/page errors');

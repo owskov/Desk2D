@@ -1,5 +1,5 @@
 import { useFieldHistory } from './useFieldHistory';
-import { commandOptionLabel, commandPrompt, commandHistoryLine, LIST_PEEK_ROWS, LIST_REPORT_HEADER } from '@core/commandDisplay';
+import { commandChoiceLabel, commandPrompt, commandHistoryLine, LIST_PEEK_ROWS, LIST_REPORT_HEADER } from '@core/commandDisplay';
 import { localizeCommandMeta, resolveCommandName } from '@core/commands';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -17,6 +17,7 @@ import {
   RibbonTabId,
   searchCommands,
   tUi,
+  type TypedCommaMode,
   VerifiedAutocompleteSuggestion,
 } from '@core/index';
 import { ActiveCommandState, CommandPointMeta, isCommandTextStep, isObjectPickStep, isPickingRotationReference, isRotateAngleStep } from '../engine/commandRunner';
@@ -36,8 +37,18 @@ const CLI_SHORT_PREFIX_DEBOUNCE_MS = 340;
 
 export interface CommandBarActions {
   clear(): void;
-  submit(): void;
+  /** `viaSpace`: the line was ended with Space (a space ends the input like Enter). */
+  submit(viaSpace?: boolean): void;
   leaveReferenceAngle(value: string, backwards: boolean): void;
+  /** Put text back on the line and focus it (Esc in the comma dialog, a refused comma point). */
+  restore(value: string): void;
+}
+
+/** Where submitted text came from: pasted text is read like a script (comma = x,y, never a dialog, #252). */
+export interface CommandBarSubmitOrigin {
+  pasted?: boolean;
+  /** Ended with Space instead of Enter, so the next text may be the rest of "6 3/4" (broek-indtastning-01). */
+  space?: boolean;
 }
 
 interface CommandBarProps {
@@ -61,7 +72,9 @@ interface CommandBarProps {
   multipleNotices?: boolean;
   onToggleHistory?: () => void;
   onClearLogs?: () => void;
-  onSubmit: (value: string, inputMeta?: CommandPointMeta) => void;
+  onSubmit: (value: string, inputMeta?: CommandPointMeta, origin?: CommandBarSubmitOrigin) => void;
+  /** "Comma on the command line" choice (#252): with the decimal mark, the prompt shows points as 10,5;20. */
+  commaMode?: TypedCommaMode | null;
   onOptionClick: (keyword: string) => void;
   onCancel: () => void;
 }
@@ -88,7 +101,7 @@ class HistoryPane extends React.PureComponent<HistoryProps, {}, ReadingPosition>
 
   private remember(ids: number[]) {
     const pane = this.pane.current;
-    if (!pane || pane.scrollTop === this.scroll) return;
+    if (!pane || pane.clientWidth === 0 || pane.clientHeight === 0 || pane.scrollTop === this.scroll) return;
     // A reflow can clamp scrollTop before ResizeObserver runs.
     if (pane.clientWidth !== this.width || pane.clientHeight !== this.height) return;
     const origin = pane.getBoundingClientRect().top + pane.clientTop;
@@ -104,11 +117,16 @@ class HistoryPane extends React.PureComponent<HistoryProps, {}, ReadingPosition>
   }
 
   private restore(before: number[], anchor: ReadingPosition) {
-    const pane = this.pane.current!;
+    const pane = this.pane.current;
+    if (!pane) return;
+    if (pane.clientWidth === 0 || pane.clientHeight === 0) {
+      if (anchor === null) this.anchor = null;
+      return;
+    }
     const target = resolvePosition(anchor, before, this.props.ids);
     // Clear temporary scroll range before measuring the new natural bottom.
     const tail = pane.lastElementChild as HTMLElement;
-    tail.style.removeProperty('height');
+    if (tail.style.height) tail.style.removeProperty('height');
     if (target.kind === 'bottom') {
       pane.scrollTop = pane.scrollHeight;
       this.anchor = null;
@@ -132,7 +150,7 @@ class HistoryPane extends React.PureComponent<HistoryProps, {}, ReadingPosition>
     this.restore([], null);
     this.observer = new ResizeObserver(() => {
       const pane = this.pane.current;
-      if (pane && (pane.clientWidth !== this.width || pane.clientHeight !== this.height)) {
+      if (pane && pane.clientWidth > 0 && pane.clientHeight > 0 && (pane.clientWidth !== this.width || pane.clientHeight !== this.height)) {
         this.restore(this.props.ids, this.anchor);
       }
     });
@@ -196,6 +214,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   onToggleHistory,
   onClearLogs,
   onSubmit,
+  commaMode = null,
   onOptionClick,
   onCancel,
 }) => {
@@ -397,13 +416,16 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   }, [text]);
 
   const editor = useFieldHistory(text, setText, true);
+  // Text that came in by paste (a copied command list) keeps the AutoCAD x,y reading (#252).
+  const pastedRef = useRef(false);
   const clearText = () => {
+    pastedRef.current = false;
     editor.reset();
     setHistIdx(-1);
     setSelectedAuto(-1);
     setText('');
   };
-  const submitValue = (val: string, suppressConstraints = false) => {
+  const submitValue = (val: string, suppressConstraints = false, viaSpace = false) => {
     if (previewTimerRef.current !== null) {
       window.clearTimeout(previewTimerRef.current);
       previewTimerRef.current = null;
@@ -421,13 +443,21 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     }
     inputRef.current?.dispatchEvent(new Event('desk2d:cli-submit'));
     editingLine.current = false;
+    const pasted = pastedRef.current;
     clearText();
-    onSubmit(val, suppressConstraints ? { suppressConstraints: true } : undefined);
+    const origin: CommandBarSubmitOrigin | undefined = pasted || viaSpace
+      ? { ...(pasted ? { pasted: true } : {}), ...(viaSpace ? { space: true } : {}) }
+      : undefined;
+    onSubmit(val, suppressConstraints ? { suppressConstraints: true } : undefined, origin);
   };
 
   React.useImperativeHandle(actionsRef, () => ({
     clear: clearText,
-    submit: () => submitValue(text),
+    submit: (viaSpace?: boolean) => submitValue(text, false, Boolean(viaSpace)),
+    restore(value: string) {
+      editor.edit(value);
+      inputRef.current?.focus({ preventScroll: true });
+    },
     leaveReferenceAngle(value: string, backwards: boolean) {
       editor.edit(value);
       const input = inputRef.current;
@@ -467,9 +497,12 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     }
     // ROOMTAG click prompt: a typed room name may hold spaces; an empty Space still finishes like Enter.
     const isTextStep =
-      isCommandTextStep(activeCommand ?? null) || (activeCommand?.name === 'ROOMTAG' && text.trim().length > 0);
-    if (e.key === 'Enter' || (e.key === ' ' && !isLispExpr && !isTextStep)) {
-      if (e.key === ' ' && isTextStep) return;
+      isCommandTextStep(activeCommand ?? null, text) || (activeCommand?.name === 'ROOMTAG' && text.trim().length > 0);
+    // Keep a space typed right after a comma ("100, 50" or "95,5, 52,25") inside the input instead of splitting on
+    // Space and submitting a dangling trailing comma ("95,5," -> komma-forvalg-tal-01).
+    const afterTrailingComma = Boolean(activeCommand) && /,\s*$/.test(text);
+    if (e.key === 'Enter' || (e.key === ' ' && !isLispExpr && !isTextStep && !afterTrailingComma)) {
+      if (e.key === ' ' && (isTextStep || afterTrailingComma)) return;
       e.preventDefault();
       e.stopPropagation();
       const suppressConstraints = Boolean(activeCommand && (e.ctrlKey || e.metaKey));
@@ -482,7 +515,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       if (userPickedAuto && verifiedSuggestions.length > 0 && e.key === 'Enter' && text.trim().length > 0) {
         submitValue(verifiedSuggestions[selectedAuto]?.submitToken ?? text, suppressConstraints);
       } else {
-        submitValue(text, suppressConstraints);
+        submitValue(text, suppressConstraints, e.key === ' ');
       }
       return;
     }
@@ -635,7 +668,9 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       <div className={`cli-input-row${activeCommand ? ' cli-input-row-active' : ''}${activeCommand?.name === 'PLACEBLOCK' ? ' cli-place-block' : ''}${activeCommand?.name === 'VPLAYER' || activeCommand?.name === 'MVIEW' ? ' cli-sheet-command' : ''}`}>
         <span id="cli-prompt" className="cli-prompt" data-testid="cli-prompt">
           {activeCommand
-            ? commandPrompt(activeCommand, uiLang)
+            ? commaMode === 'decimal'
+              ? commandPrompt(activeCommand, uiLang).replace(/\bx,y\b/g, 'x;y')
+              : commandPrompt(activeCommand, uiLang)
             : uiLang === 'da'
               ? scriptingVisible
                 ? 'Kommando (skriv L, C, PL, TR, F, O, (lisp)...):'
@@ -650,7 +685,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
         {activeCommand && activeCommand.options.length > 0 && (
           <div className="cli-options">
             {activeCommand.options.map((opt) => {
-              const label = uiLang === 'da' ? opt.labelDa ?? tr(opt.label, 'option') : commandOptionLabel(opt.label, activeCommand.name, uiLang);
+              const label = commandChoiceLabel(opt, activeCommand.name, uiLang);
               return <button
                 key={opt.keyword}
                 type="button"
@@ -696,6 +731,12 @@ export const CommandBar: React.FC<CommandBarProps> = ({
             setSelectedAuto(-1);
           }}
           onKeyDown={handleKeyDown}
+          onPaste={() => { pastedRef.current = true; }}
+          onInput={(e) => {
+            // Typing or deleting after a paste makes it the person's own text again (#252).
+            const kind = (e.nativeEvent as InputEvent).inputType ?? '';
+            if (!kind.startsWith('insertFromPaste') && !kind.startsWith('insertFromDrop')) pastedRef.current = false;
+          }}
           placeholder={
             activeCommand
               ? isObjectPickStep(activeCommand) || activeCommand.name === 'SMARTDIM' ||
@@ -705,7 +746,9 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                   ? tr("Type text and press Enter...")
                   : activeCommand.name === 'FILLET' && activeCommand.mode === 'R'
                     ? tr("Type the radius and press Enter, e.g. 25 or 12.5...")
-                    : tr("Enter coordinate, M2P, FROM, distance, or option...")
+                    : commaMode === 'decimal'
+                      ? tr("Point as 10,5;20 · number as 12,5 · or an option...")
+                      : tr("Enter coordinate, M2P, FROM, distance, or option...")
               : uiLang !== 'en'
                 ? tUi('cli.placeholder', uiLang)
                 : scriptingVisible

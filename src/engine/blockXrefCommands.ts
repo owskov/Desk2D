@@ -14,16 +14,23 @@ import {
   InsertEntity,
   isEntityVisible,
   makeBaseProps,
+  isTypedCommaModeActive,
+  parseAngleExpr,
   parseCadInput,
+  parseCommandNumber,
   pickBestEntity,
+  getInsertAttributeRows,
   planAttributeSync,
   resolveInsertEntities,
   syncBlockAttributes,
   worldToAttributeLocal,
   worldToBlockLocal,
   XrefEntity,
+  xrefHasOwnLayers,
 } from '@core/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
+import { historyLine, historyLineCount, historyPart } from '@core/historyMessage';
+import { spaceEntities } from '@core/spaceEntities';
 
 /**
  * Block Editor, Attributes & XREF interactive flows (preview group `advanced_blocks_xref`).
@@ -55,7 +62,7 @@ export type BlockXrefPayload =
       param: Omit<DynamicBlockParam, 'id' | 'position'>;
       linkTag?: string;
     }
-  | { kind: 'xattach'; xref: XrefEntity; fileName: string }
+  | { kind: 'xattach'; xref: XrefEntity; fileName: string; linetypePatterns?: Record<string, number[]> }
   | { kind: 'wblock'; request: WBlockRequest };
 
 const PICK_PROMPTS: Record<string, string> = {
@@ -78,6 +85,11 @@ function pickState(target: 'ATTEDIT' | 'XCLIP' | 'IMAGECLIP' | 'XBIND' | 'WBLOCK
   };
 }
 
+/** ATTEDIT's canvas pick (the dialog's "pick a block on the drawing" button starts the same step as the command). */
+export function createAttEditPickState(): ActiveCommandState {
+  return pickState('ATTEDIT');
+}
+
 function xbindChoiceState(xr: XrefEntity): ActiveCommandState {
   return {
     name: 'XBIND',
@@ -93,6 +105,20 @@ function xbindChoiceState(xr: XrefEntity): ActiveCommandState {
   };
 }
 
+/**
+ * xbind-lagfarver-01: an Xref saved before Desk2D kept its layer table cannot give XBIND its layer settings. The
+ * browser cannot read its file again on its own: the history says how to (Reload File), so the user can undo first.
+ */
+export function xbindWithoutLayersLines(xr: XrefEntity): string[] {
+  if (xrefHasOwnLayers(xr) || !xr.entities.some((e) => (e.layer || '0') !== '0')) return [];
+  return [
+    historyLine(
+      'XBIND: Xref "{name}" was saved without its own layer settings, so its layers got plain settings. To keep its colours, press Ctrl+Z, click "Reload File" for it in the XREF manager, choose its file, and bind again.',
+      { name: xr.name },
+    ),
+  ];
+}
+
 function xbindResult(doc: CadDocument, xrefId: string, mode: 'bind' | 'insert'): CommandActionResult {
   const xr = doc.entities.find((e): e is XrefEntity => e.id === xrefId && e.type === 'xref');
   if (!xr) return { nextState: null, logs: ['XBIND: The Xref no longer exists.'] };
@@ -103,16 +129,11 @@ function xbindResult(doc: CadDocument, xrefId: string, mode: 'bind' | 'insert'):
     selection: new Set(),
     logs: [
       mode === 'insert'
-        ? `XBIND: Inserted Xref "${xr.name}" as a block — its layers were merged into this drawing's layers (clipping kept).`
-        : `XBIND: Bound Xref "${xr.name}" as a block — its layers are kept apart as "${xr.name}$0$<layer>" (clipping kept).`,
+        ? historyLine('XBIND: Inserted Xref "{name}" as a block — its layers were merged into this drawing\'s layers (clipping kept).', { name: xr.name })
+        : historyLine('XBIND: Bound Xref "{name}" as a block — its layers are kept apart as "{name}$0$<layer>" (clipping kept).', { name: xr.name }),
+      ...xbindWithoutLayersLines(xr),
     ],
   };
-}
-
-/** Entities of the space the user is working in (Model Space or the active layout's paper space). */
-function spaceEntities(doc: CadDocument): readonly CadEntity[] {
-  if (doc.activeSpace === 'model') return doc.entities;
-  return doc.layouts?.find((l) => l.id === doc.activeSpace)?.paperEntities ?? [];
 }
 
 /**
@@ -289,7 +310,12 @@ function xattachPrompt(xr: XrefEntity): string {
 }
 
 /** Start ghost placement of a freshly loaded XREF (Enter = 0,0, so drawings sharing coordinates line up). */
-export function createXrefPlaceState(xref: XrefEntity, fileName: string): ActiveCommandState {
+export function createXrefPlaceState(
+  xref: XrefEntity,
+  fileName: string,
+  /** The attached drawing's linetype patterns this drawing lacks (linjetype-skala-03), added when it is placed. */
+  linetypePatterns?: Record<string, number[]>,
+): ActiveCommandState {
   return {
     name: 'XATTACH',
     step: 0,
@@ -298,7 +324,7 @@ export function createXrefPlaceState(xref: XrefEntity, fileName: string): Active
     options: XATTACH_OPTIONS,
     points: [],
     basePoint: { x: 0, y: 0 },
-    blockXref: { kind: 'xattach', xref, fileName },
+    blockXref: { kind: 'xattach', xref, fileName, ...(linetypePatterns ? { linetypePatterns } : {}) },
   };
 }
 
@@ -309,12 +335,20 @@ export function tryStartBlockXrefCommand(
 ): CommandActionResult | null {
   switch (cmd) {
     case 'ATTEDIT': {
-      const ins = spaceEntities(doc).find((e) => selectedIds.has(e.id) && e.type === 'insert');
-      if (ins) {
+      const copies = spaceEntities(doc).filter((e) => selectedIds.has(e.id) && e.type === 'insert').length;
+      if (copies > 1) {
+        return {
+          nextState: null,
+          openDialog: 'attributes',
+          dialogTab: 'values',
+          logs: [historyLine('ATTEDIT: {count} copies selected. The marked copy is edited; use Next or Previous, or choose all copies.', { count: copies })],
+        };
+      }
+      if (copies === 1) {
         return { nextState: null, openDialog: 'attributes', dialogTab: 'values', logs: ['ATTEDIT: Edit the values of the selected block (Enter saves).'] };
       }
       const anyWithFields = spaceEntities(doc).some(
-        (e) => e.type === 'insert' && (doc.blocks[e.blockName]?.attDefs?.length ?? 0) > 0,
+        (e) => e.type === 'insert' && ((doc.blocks[e.blockName]?.attDefs?.length ?? 0) > 0 || getInsertAttributeRows(e, doc).length > 0),
       );
       if (!anyWithFields) {
         return { nextState: null, openDialog: 'attributes', logs: ['ATTEDIT: No block in this drawing has fields yet — add one with "Place Field on Canvas".'] };
@@ -327,7 +361,7 @@ export function tryStartBlockXrefCommand(
         return { nextState: null, executed: true, logs: ['ATTSYNC: All block copies already have every field — nothing to sync.'] };
       }
       const n = plan.reduce((s, p) => s + p.outdatedInsertIds.length, 0);
-      return { nextState: null, openDialog: 'attributes', dialogTab: 'sync', logs: [`ATTSYNC: ${n} block cop${n === 1 ? 'y is' : 'ies are'} out of date — review and sync.`] };
+      return { nextState: null, openDialog: 'attributes', dialogTab: 'sync', logs: [historyLineCount(n, 'ATTSYNC: 1 block copy is out of date — review and sync.', 'ATTSYNC: {count} block copies are out of date — review and sync.')] };
     }
     case 'XCLIP':
     case 'IMAGECLIP': {
@@ -337,7 +371,7 @@ export function tryStartBlockXrefCommand(
         doc.entities.find((e) => selectedIds.has(e.id) && e.type === want) ?? doc.entities.find((e) => selectedIds.has(e.id) && isXrefOrImage(e));
       if (target) return startClip(cmd as 'XCLIP' | 'IMAGECLIP', target);
       if (!doc.entities.some(isXrefOrImage)) {
-        return { nextState: null, outcome:{cmd,summary:'Attach an image or Xref first (IMAGEATTACH / XATTACH).',tone:'warn',zero:true}, logs: [`${cmd}: There is no Xref or image in this drawing — attach one first (XATTACH / IMAGEATTACH).`] };
+        return { nextState: null, outcome:{cmd,summary:'Attach an image or Xref first (IMAGEATTACH / XATTACH).',tone:'warn',zero:true}, logs: [historyLine('{cmd}: There is no Xref or image in this drawing — attach one first (XATTACH / IMAGEATTACH).', { cmd })] };
       }
       return { nextState: pickState(cmd) };
     }
@@ -364,7 +398,7 @@ export function tryStartBlockXrefCommand(
         // Layout: click the block on the sheet; objects / whole drawing are saved from Model Space.
         if (spaceEntities(doc).some((e) => e.type === 'insert' && isEntityVisible(e, doc))) {
           const st = pickState('WBLOCK');
-          return { nextState: st, logs: [`${st.prompt} For objects or the whole drawing, click the "Model" tab and run WBLOCK again.`] };
+          return { nextState: st, logs: [historyLine('{prompt} For objects or the whole drawing, click the "Model" tab and run WBLOCK again.', { prompt: st.prompt })] };
         }
         return { nextState: null, logs: ['WBLOCK: There is no block on this layout. For objects or the whole drawing, click the "Model" tab and run WBLOCK again.'] };
       }
@@ -378,7 +412,7 @@ export function tryStartBlockXrefCommand(
       const sel = doc.entities.filter((e) => selectedIds.has(e.id));
       if (sel.length === 1 && sel[0].type === 'insert' && sel[0].blockName.startsWith('*') && Object.prototype.hasOwnProperty.call(doc.blocks, sel[0].blockName)) {
         // Unnamed blocks (*U…) are helper geometry from other programs: name them first, then add grips.
-        return { nextState: null, openDialog: 'bedit', dialogTab: 'anon', logs: [`DYNBLOCKEDITOR: "${sel[0].blockName}" has no name yet — give it a name here, then run Add Grips again.`] };
+        return { nextState: null, openDialog: 'bedit', dialogTab: 'anon', logs: [historyLine('DYNBLOCKEDITOR: "{name}" has no name yet — give it a name here, then run Add Grips again.', { name: sel[0].blockName })] };
       }
       if (sel.length === 1 && sel[0].type === 'insert' && Object.prototype.hasOwnProperty.call(doc.blocks, sel[0].blockName)) {
         const st = createDynGripPlaceState(sel[0].blockName, sel[0].id, GRIP_PRESETS.SX);
@@ -400,7 +434,7 @@ export function tryStartBlockXrefCommand(
       if (anon.length === 0) {
         return { nextState: null, executed: true, logs: ['RENAMEANONBLOCKS: No anonymous blocks (*U…) in this drawing.'] };
       }
-      return { nextState: null, openDialog: 'bedit', dialogTab: 'anon', logs: [`RENAMEANONBLOCKS: ${anon.length} anonymous block(s) — name them or accept the suggestions.`] };
+      return { nextState: null, openDialog: 'bedit', dialogTab: 'anon', logs: [historyLineCount(anon.length, 'RENAMEANONBLOCKS: 1 anonymous block — name it or accept the suggestion.', 'RENAMEANONBLOCKS: {count} anonymous blocks — name them or accept the suggestions.')] };
     }
     default:
       return null;
@@ -446,7 +480,7 @@ export function tryHandleBlockXrefPoint(
       }
       const preferType = payload.target === 'IMAGECLIP' ? 'image' : 'xref';
       const hit = pickContaining(doc, pt, pickTol, (e) => e.type === preferType) ?? pickContaining(doc, pt, pickTol, isXrefOrImage);
-      if (!hit) return { nextState: state, logs: [`${payload.target}: No Xref or image there — click on or inside it.`] };
+      if (!hit) return { nextState: state, logs: [historyLine('{cmd}: No Xref or image there — click on or inside it.', { cmd: payload.target })] };
       return startClip(payload.target, hit);
     }
     case 'xbind':
@@ -467,14 +501,14 @@ export function tryHandleBlockXrefPoint(
         if (!hit || hit.type !== 'insert') {
           return {
             nextState: state,
-            logs: [blockName ? `ATTDEF: Click on a copy of "${blockName}" — that copy is used to position the field.` : 'ATTDEF: Click on the block that should get the new field.'],
+            logs: [blockName ? historyLine('ATTDEF: Click on a copy of "{name}" — that copy is used to position the field.', { name: blockName }) : 'ATTDEF: Click on the block that should get the new field.'],
           };
         }
         ref = hit;
         blockName = hit.blockName;
       }
       const blk = Object.prototype.hasOwnProperty.call(doc.blocks, blockName) ? doc.blocks[blockName] : undefined;
-      if (!blk || !ref) return { nextState: null, logs: [`ATTDEF: Block "${blockName}" no longer exists.`] };
+      if (!blk || !ref) return { nextState: null, logs: [historyLine('ATTDEF: Block "{name}" no longer exists.', { name: blockName })] };
       const local = worldToAttributeLocal(ref, pt);
       const height = payload.def.height > 0 ? payload.def.height : inferBlockAttributeTextHeight(blk, doc.settings.textHeight);
       const def: BlockAttributeDef = { ...payload.def, height, position: { x: round4(local.x), y: round4(local.y) } };
@@ -492,7 +526,9 @@ export function tryHandleBlockXrefPoint(
         pushUndo: true,
         selection: new Set([ref.id]),
         logs: [
-          `ATTDEF: Added field "${def.tag}" to every "${blockName}" (default "${def.defaultValue}"). ${doc.activeSpace === 'model' ? "Edit a copy's value in Properties." : 'Edit its value with ATTEDIT.'}`,
+          doc.activeSpace === 'model'
+            ? historyLine('ATTDEF: Added field "{tag}" to every "{name}" (default "{value}"). Edit a copy\'s value in Properties.', { tag: def.tag, name: blockName, value: def.defaultValue })
+            : historyLine('ATTDEF: Added field "{tag}" to every "{name}" (default "{value}"). Edit its value with ATTEDIT.', { tag: def.tag, name: blockName, value: def.defaultValue }),
         ],
       };
     }
@@ -509,13 +545,13 @@ export function tryHandleBlockXrefPoint(
           nextState: state,
           logs: [
             payload.blockName
-              ? `DYNBLOCKEDITOR: Click on a copy of "${payload.blockName}" — the grip goes where you click on the block.`
+              ? historyLine('DYNBLOCKEDITOR: Click on a copy of "{name}" — the grip goes where you click on the block.', { name: payload.blockName })
               : 'DYNBLOCKEDITOR: Click on the block that should get the grip.',
           ],
         };
       }
       if (clicked.blockName.startsWith('*')) {
-        return { nextState: state, logs: [`DYNBLOCKEDITOR: "${clicked.blockName}" has no name yet — name it with Insert › Name Blocks first, or click another block.`] };
+        return { nextState: state, logs: [historyLine('DYNBLOCKEDITOR: "{name}" has no name yet — name it with Insert › Name Blocks first, or click another block.', { name: clicked.blockName })] };
       }
       const gripBlockName = clicked.blockName;
       const blk = Object.prototype.hasOwnProperty.call(doc.blocks, gripBlockName) ? doc.blocks[gripBlockName] : undefined;
@@ -546,7 +582,18 @@ export function tryHandleBlockXrefPoint(
         pushUndo: true,
         selection: new Set([ref.id]),
         logs: [
-          `DYNBLOCKEDITOR: ${replaced.length ? `Replaced the existing ${param.axis === 'y' ? 'vertical' : 'horizontal'} stretch grip with` : 'Added'} ${param.kind} grip "${param.name}" on "${blockName}" at (${position.x}, ${position.y}). Drag the grip on any copy, or set its value in Properties › Dynamic Block.`,
+          historyLine(
+            !replaced.length
+              ? 'DYNBLOCKEDITOR: Added {grip} "{name}" on "{block}" at ({x}, {y}). Drag the grip on any copy, or set its value in Properties › Dynamic Block.'
+              : param.axis === 'y'
+                ? 'DYNBLOCKEDITOR: Replaced the existing vertical stretch grip with {grip} "{name}" on "{block}" at ({x}, {y}). Drag the grip on any copy, or set its value in Properties › Dynamic Block.'
+                : 'DYNBLOCKEDITOR: Replaced the existing horizontal stretch grip with {grip} "{name}" on "{block}" at ({x}, {y}). Drag the grip on any copy, or set its value in Properties › Dynamic Block.',
+            {
+              grip: {
+                stretch: historyPart('stretch grip'), flip: historyPart('flip grip'), rotate: historyPart('rotate grip'), visibility: historyPart('visibility grip'),
+              }[param.kind] ?? `${param.kind} grip`,
+              name: param.name, block: blockName, x: position.x, y: position.y,
+            }),
           ...(param.kind === 'stretch' &&
           Math.abs((param.axis === 'y' ? position.y - blk.basePoint.y : position.x - blk.basePoint.x)) < 1e-6
             ? ["DYNBLOCKEDITOR: This grip sits on the block's base point, so it stretches from the middle of the block — place it on the edge that should move."]
@@ -556,9 +603,14 @@ export function tryHandleBlockXrefPoint(
     }
     case 'xattach':
       if (state.mode === 'SCALE_INPUT' || state.mode === 'ROT_INPUT') {
-        return { nextState: state, logs: [`XATTACH: Type the ${state.mode === 'SCALE_INPUT' ? 'scale factor' : 'angle'} and press Enter first (Enter = keep).`] };
+        return {
+          nextState: state,
+          logs: [state.mode === 'SCALE_INPUT'
+            ? 'XATTACH: Type the scale factor and press Enter first (Enter = keep).'
+            : 'XATTACH: Type the angle and press Enter first (Enter = keep).'],
+        };
       }
-      return placeXref(payload.xref, pt, payload.fileName);
+      return placeXref(payload.xref, pt, payload.fileName, payload.linetypePatterns);
     case 'wblock':
       return {
         nextState: null,
@@ -568,15 +620,26 @@ export function tryHandleBlockXrefPoint(
   }
 }
 
-function placeXref(xref: XrefEntity, pt: Point2D, fileName: string): CommandActionResult {
+function placeXref(xref: XrefEntity, pt: Point2D, fileName: string, linetypePatterns?: Record<string, number[]>): CommandActionResult {
   const placed: XrefEntity = { ...xref, position: { x: pt.x, y: pt.y } };
   return {
     nextState: null,
-    docPatch: (d) => ({ ...d, entities: [...d.entities, placed] }),
+    docPatch: (d) => ({
+      ...d,
+      ...(linetypePatterns
+        ? { settings: { ...d.settings, linetypePatterns: { ...linetypePatterns, ...d.settings.linetypePatterns } } }
+        : {}),
+      entities: [...d.entities, placed],
+    }),
     pushUndo: true,
     selection: new Set([placed.id]),
     logs: [
-      `XATTACH: Attached "${fileName}" as Xref "${placed.name}" (${placed.entities.length} objects) at (${round4(pt.x)}, ${round4(pt.y)}), scale ${placed.scaleX}, rot ${Math.round((placed.rotation / DEG2RAD) * 1000) / 1000}°.`,
+      historyLineCount(placed.entities.length,
+        'XATTACH: Attached "{file}" as Xref "{name}" (1 object) at ({x}, {y}), scale {scale}, rot {angle}°.',
+        'XATTACH: Attached "{file}" as Xref "{name}" ({count} objects) at ({x}, {y}), scale {scale}, rot {angle}°.', {
+          file: fileName, name: placed.name, x: round4(pt.x), y: round4(pt.y), scale: placed.scaleX,
+          angle: Math.round((placed.rotation / DEG2RAD) * 1000) / 1000,
+        }),
     ],
   };
 }
@@ -600,16 +663,28 @@ export function tryHandleBlockXrefInput(
     case 'xattach': {
       const xr = payload.xref;
       if (state.mode === 'SCALE_INPUT' || state.mode === 'ROT_INPUT') {
-        const v = parseFloat(trimmed);
         const isScale = state.mode === 'SCALE_INPUT';
+        if (!trimmed) {
+          return {
+            nextState: { ...state, mode: 'PLACE', prompt: xattachPrompt(xr), options: XATTACH_OPTIONS, blockXref: { ...payload, xref: xr } },
+            logs: [isScale ? 'XATTACH: Kept current scale.' : 'XATTACH: Kept current rotation.'],
+          };
+        }
+        // A rotation reads degrees as everywhere else: 45-1/2 is 44.5, never parseFloat's 45 (vinkel-broek-og-valg-01).
+        const v = parseCommandNumber(trimmed, !isScale) ?? NaN;
         const ok = Number.isFinite(v) && (!isScale || v > 0);
+        if (!ok && isTypedCommaModeActive()) {
+          return { nextState: state, logs: [isScale ? 'XATTACH: Kept current scale.' : 'XATTACH: Kept current rotation.'] };
+        }
         const nextXr = !ok ? xr : isScale ? { ...xr, scaleX: v, scaleY: v } : { ...xr, rotation: normAngle(v * DEG2RAD) };
         return {
           nextState: { ...state, mode: 'PLACE', prompt: xattachPrompt(nextXr), options: XATTACH_OPTIONS, blockXref: { ...payload, xref: nextXr } },
-          logs: [!ok ? `XATTACH: Kept current ${isScale ? 'scale' : 'rotation'}.` : `XATTACH: ${isScale ? 'Scale' : 'Rotation'} set to ${v}${isScale ? '' : '°'}.`],
+          logs: [!ok
+            ? (isScale ? 'XATTACH: Kept current scale.' : 'XATTACH: Kept current rotation.')
+            : isScale ? historyLine('XATTACH: Scale set to {value}.', { value: v }) : historyLine('XATTACH: Rotation set to {value}°.', { value: v })],
         };
       }
-      if (!upper || upper === 'ORIGIN' || upper === 'O') return placeXref(xr, { x: 0, y: 0 }, payload.fileName);
+      if (!upper || upper === 'ORIGIN' || upper === 'O') return placeXref(xr, { x: 0, y: 0 }, payload.fileName, payload.linetypePatterns);
       if (upper === 'S' || upper === 'SCALE') {
         return { nextState: { ...state, mode: 'SCALE_INPUT', options: [], prompt: `XATTACH: Enter scale factor <${xr.scaleX}>:` }, expectText: true };
       }
@@ -624,7 +699,7 @@ export function tryHandleBlockXrefInput(
       }
       if (upper === 'DONE' || upper === 'CANCEL') return { nextState: null, logs: ['XATTACH: Cancelled.'] };
       const coord = parseCadInput(trimmed, { x: 0, y: 0 }, null, doc.ucs);
-      if (coord.kind === 'point') return placeXref(xr, coord.point, payload.fileName);
+      if (coord.kind === 'point') return placeXref(xr, coord.point, payload.fileName, payload.linetypePatterns);
       return { nextState: state, logs: ['XATTACH: Click a point, type x,y, or press Enter for 0,0.'] };
     }
     case 'wblock': {
@@ -653,7 +728,7 @@ export function tryHandleBlockXrefInput(
         if (!tag) return { nextState: state, logs: ['ATTDEF: Type a field name (e.g. DATE or DATE=2026-12-07).'] };
         const blk = Object.prototype.hasOwnProperty.call(doc.blocks, payload.blockName) ? doc.blocks[payload.blockName] : undefined;
         if (blk?.attDefs?.some((a) => a.tag.toUpperCase() === tag)) {
-          return { nextState: state, logs: [`ATTDEF: "${payload.blockName}" already has a field "${tag}" — type another name.`] };
+          return { nextState: state, logs: [historyLine('ATTDEF: "{name}" already has a field "{tag}" — type another name.', { name: payload.blockName, tag })] };
         }
         const def = { ...payload.def, tag, defaultValue, prompt: tag };
         const next = createAttDefPlaceState(payload.blockName, def, payload.insertId);
@@ -668,13 +743,13 @@ export function tryHandleBlockXrefInput(
           return { nextState: next, logs: [next.prompt] };
         }
       }
-      if (!upper || upper === 'CANCEL') return { nextState: null, logs: [`${state.name}: Cancelled.`] };
+      if (!upper || upper === 'CANCEL') return { nextState: null, logs: [historyLine('{cmd}: Cancelled.', { cmd: state.name })] };
       const coord = parseCadInput(trimmed, null, null, doc.ucs);
       if (coord.kind === 'point') return tryHandleBlockXrefPoint(state, coord.point, doc, 0);
-      return { nextState: state, logs: [`${state.name}: Click on the block, or type x,y.`] };
+      return { nextState: state, logs: [historyLine('{cmd}: Click on the block, or type x,y.', { cmd: state.name })] };
     }
     case 'pick':
-      if (!upper || upper === 'CANCEL') return { nextState: null, logs: [`${state.name}: Cancelled.`] };
+      if (!upper || upper === 'CANCEL') return { nextState: null, logs: [historyLine('{cmd}: Cancelled.', { cmd: state.name })] };
       return { nextState: state, logs: [PICK_PROMPTS[payload.target]] };
   }
 }

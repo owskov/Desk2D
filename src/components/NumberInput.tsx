@@ -3,13 +3,12 @@ import {
   acceptNumberKeystroke,
   commitNumberDraft,
   formatNumberForInput,
+  isNumberishDraft,
   isPartialNumberDraft,
+  numberCommitChanged,
   parseNumberDraft,
   stepNumber,
 } from './numberInputModel';
-
-/** Characters a (possibly mistyped / pasted) number can contain; anything else is rejected outright. */
-const NUMBERISH = /^[\s0-9.,+\-−eE]*$/;
 
 /**
  * While a dialog or a docked tool panel has a number field holding text that is not a number (e.g. a pasted
@@ -61,9 +60,16 @@ export interface NumberInputProps extends NativeInputProps {
    * number. Complete numbers still arrive only through `onChange`.
    */
   onDraftChange?: (text: string) => void;
+  /** Optional: a typed character was refused (a letter), so the parent can say why the field did not change. */
+  onRejectedInput?: (text: string) => void;
   min?: number | string;
   max?: number | string;
   step?: number | string;
+  /**
+   * The field holds an angle in degrees: 45-1/2 is not read as a fraction (it is in inch length fields), so a degree
+   * field never turns 45-1/2 into 45.5 (vinkel-broek-og-valg-01).
+   */
+  angle?: boolean;
 }
 
 const toNum = (v: number | string | undefined): number | undefined => {
@@ -80,10 +86,10 @@ const toNum = (v: number | string | undefined): number | undefined => {
  * swallowed while typing. The parent only sees complete numbers. On blur the field shows the stored value again.
  */
 export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(function NumberInput(
-  { value, onChange, onDraftChange, onBlur, onFocus, onKeyDown, min, max, step, className, ...rest },
+  { value, onChange, onDraftChange, onRejectedInput, onBlur, onFocus, onKeyDown, min, max, step, className, angle = false, ...rest },
   ref,
 ) {
-  const numeric = typeof value === 'number' ? (Number.isFinite(value) ? value : null) : parseNumberDraft(String(value ?? ''));
+  const numeric = typeof value === 'number' ? (Number.isFinite(value) ? value : null) : parseNumberDraft(String(value ?? ''), angle);
   const shown = numeric === null ? String(value ?? '') : formatNumberForInput(numeric);
   const [draft, setDraft] = useState(shown);
   // Set when Enter was pressed on an unfinished draft: the stored value is shown again and the field is flagged.
@@ -95,8 +101,8 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
   // Set when the field was left holding an unfinished number ("1e", "-"): it stays visible and blocks saving,
   // instead of silently falling back to the old value.
   const [leftUnfinished, setLeftUnfinished] = useState(false);
-  const unparsed = draft.trim() !== '' && parseNumberDraft(draft) === null;
-  const bad = unparsed && (leftUnfinished || !isPartialNumberDraft(draft));
+  const unparsed = draft.trim() !== '' && parseNumberDraft(draft, angle) === null;
+  const bad = unparsed && (leftUnfinished || !isPartialNumberDraft(draft, angle));
   const invalid = flagged || bad;
 
   useEffect(() => {
@@ -132,7 +138,7 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
       data-number-input=""
       className={className}
       value={draft}
-      aria-invalid={invalid || undefined}
+      aria-invalid={invalid ? true : rest['aria-invalid']}
       data-number-invalid={bad ? '' : undefined}
       title={
         bad
@@ -147,7 +153,7 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
         onFocus?.(e);
       }}
       onChange={(e) => {
-        const step1 = acceptNumberKeystroke(e.target.value);
+        const step1 = acceptNumberKeystroke(e.target.value, angle);
         if (!step1.accept) {
           // Typed letters are rejected. A malformed paste ("1,25.5", "12 mm") is kept and flagged instead of
           // vanishing, so Save cannot silently go on with the old value.
@@ -156,7 +162,10 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
           // Deleting characters is always allowed, so a pasted "12 mm" can be fixed with Backspace.
           // (Length check only where the browser gives no inputType; typing a letter over a selection stays rejected.)
           const deleting = inputType.startsWith('delete') || (inputType === '' && e.target.value.length < draft.length);
-          if (!NUMBERISH.test(e.target.value) && !pasted && !deleting) return;
+          if (!isNumberishDraft(e.target.value) && !pasted && !deleting) {
+            onRejectedInput?.(e.target.value);
+            return;
+          }
           e.currentTarget.setCustomValidity('');
           setDraft(e.target.value);
           setFlagged(false);
@@ -173,7 +182,7 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
       }}
       onBlur={(e) => {
         focusedRef.current = false;
-        const finished = unparsed ? commitNumberDraft(draft) : null;
+        const finished = unparsed ? commitNumberDraft(draft, angle) : null;
         if (finished !== null) {
           // "12." / "12,": the trailing decimal mark is finished as typed.
           emit(finished);
@@ -188,8 +197,8 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
       }}
       onKeyDown={(e) => {
         // Malformed text ("1,25.5") stays visible and flagged until it is fixed; only an unfinished draft falls back.
-        if (e.key === 'Enter' && parseNumberDraft(draft) === null && !bad) {
-          const finished = commitNumberDraft(draft);
+        if (e.key === 'Enter' && parseNumberDraft(draft, angle) === null && !bad) {
+          const finished = commitNumberDraft(draft, angle);
           if (finished !== null) {
             emit(finished);
             setDraft(formatNumberForInput(finished));
@@ -204,7 +213,7 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
         }
         if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.altKey && !e.ctrlKey && !e.metaKey) {
           e.preventDefault();
-          const base = parseNumberDraft(draft) ?? numeric ?? 0;
+          const base = parseNumberDraft(draft, angle) ?? numeric ?? 0;
           const next = stepNumber(base, toNum(step) ?? 1, e.key === 'ArrowUp' ? 1 : -1, toNum(min), toNum(max));
           setDraft(formatNumberForInput(next));
           setFlagged(false);
@@ -212,6 +221,74 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
           emit(next);
         }
         onKeyDown?.(e);
+      }}
+    />
+  );
+});
+
+export interface CommitNumberInputProps extends Omit<NumberInputProps, 'value' | 'onChange' | 'onDraftChange'> {
+  /** The stored number; null shows an empty field (e.g. an optional width). */
+  value: number | null;
+  /**
+   * Called once when the field is left (blur, Enter) after the text changed: with the typed number, or with null
+   * for an emptied field. Unfinished or malformed text commits nothing. The field then shows the stored value again.
+   */
+  onCommit: (v: number | null) => void;
+  /** Escape restores the stored value without committing, and stops the key there (docked panels). */
+  cancelOnEscape?: boolean;
+}
+
+/**
+ * NumberInput that commits on blur / Enter instead of on every keystroke, for fields that used to read
+ * `e.target.value` of a native `<input type="number">` when they were left. "12,5" and "12.5" give 12.5 in every UI
+ * language (the native field follows <html lang> and drops the comma in English or Chinese).
+ */
+export const CommitNumberInput = React.forwardRef<HTMLInputElement, CommitNumberInputProps>(function CommitNumberInput(
+  { value, onCommit, cancelOnEscape, onFocus, onBlur, onKeyDown, ...rest },
+  ref,
+) {
+  // undefined = untouched since focus; null = emptied; a number = the complete number typed.
+  const pendingRef = useRef<number | null | undefined>(undefined);
+  const cancelRef = useRef(false);
+  // A new key after each edit shows the stored value again (Escape, rejected, unfinished or malformed text).
+  const [resetKey, setResetKey] = useState(0);
+  return (
+    <NumberInput
+      {...rest}
+      key={resetKey}
+      ref={ref}
+      value={value ?? ''}
+      onFocus={(e) => {
+        pendingRef.current = undefined;
+        cancelRef.current = false;
+        onFocus?.(e);
+      }}
+      onChange={(e) => {
+        pendingRef.current = Number(e.target.value);
+      }}
+      onDraftChange={(text) => {
+        pendingRef.current = text.trim() === '' ? null : undefined;
+      }}
+      onBlur={(e) => {
+        const next = pendingRef.current;
+        pendingRef.current = undefined;
+        const cancelled = cancelRef.current;
+        cancelRef.current = false;
+        if (!cancelled && numberCommitChanged(next, value)) onCommit(next);
+        setResetKey((k) => k + 1);
+        onBlur?.(e);
+      }}
+      onKeyDown={(e) => {
+        onKeyDown?.(e);
+        if (e.defaultPrevented) return;
+        if (e.key === 'Enter') {
+          e.currentTarget.blur();
+        } else if (e.key === 'Escape' && cancelOnEscape) {
+          e.preventDefault();
+          e.stopPropagation();
+          cancelRef.current = true;
+          e.currentTarget.blur();
+        }
       }}
     />
   );

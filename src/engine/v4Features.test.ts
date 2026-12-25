@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { expectWorkGrowth } from '../test-support/workCount';
+import { getLastTabSubdivisionWorkSteps } from '@cam/camOps';
 import {
   buildArcSlotVertices,
   buildStraightSlotVertices,
@@ -1529,7 +1531,7 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
     expect(appliedTemp.applied).toBe(true);
     expect(appliedTemp.doc.entities).toHaveLength(1);
 
-    // 8. SVG unified vertex cap enforces <= 250,000 vertices on sheared circles AND warns when geometry follows a full polyline!
+    // 8. SVG unified vertex cap enforces <= 250,000 vertices (sheared circles stay exact ellipses) AND warns when geometry follows a full polyline!
     const shearedCircles = `<svg width="100mm" height="100mm" viewBox="0 0 100 100">${'<circle cx="10" cy="10" r="5" transform="skewX(20)"/>'.repeat(7000)}</svg>`;
     const shearedImp = importSvgToCadDocument(shearedCircles, 'ShearCap', { targetUnits: 'mm' });
     const totalImportedVerts = shearedImp.doc.entities.reduce(
@@ -1537,7 +1539,10 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
       0,
     );
     expect(totalImportedVerts).toBeLessThanOrEqual(250_000);
-    expect(shearedImp.warnings.some((w) => w.toLowerCase().includes('vertex'))).toBe(true);
+    // svg-import-kurver-01: a sheared circle is an exact ellipse now (1 object, not a 36-vertex polyline), so these
+    // no longer reach the cap; the polyline case below still does.
+    expect(shearedImp.doc.entities).toHaveLength(7000);
+    expect(shearedImp.doc.entities.every((e) => e.type === 'ellipse')).toBe(true);
 
     const exactPolyPlusRect = `<svg width="100mm" height="100mm" viewBox="0 0 100 100"><polyline points="${Array.from({ length: 250_000 }, (_, i) => `${i % 100},0`).join(' ')}"/><rect x="0" y="0" width="10" height="10"/></svg>`;
     const afterFullImp = importSvgToCadDocument(exactPolyPlusRect, 'AfterFull', { targetUnits: 'mm' });
@@ -1662,12 +1667,9 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
     expect(gcInc.gcode).toContain('G0 X0 Y0'); // fell back cleanly to startPt!
 
     // 3. O(N + T) holding-tab subdivision handles a 16,384-vertex closed polygon rapidly (no quadratic slowdown!)
-    // Wall-clock on shared CI runners varies with load, so the test measures in two complementary ways:
-    //  - the 1000 ms limit is checked against the best of three runs (load only ever adds time, so the
-    //    fastest run is the closest estimate of the code's own cost);
-    //  - a scaling check compares N = 16,384 with N = 4,096, both best of three and interleaved so they
-    //    share the same load: linear growth gives a ratio near 4, quadratic near 16, so ratio < 8 still
-    //    catches a real O(N^2) regression even on a slow runner.
+    // Deterministic work-count growth check (100% independent of CPU speed/GC load): compares exact loop steps,
+    // vertex reads, and geometry math calls at N = 4,096 vs N = 16,384. Linear O(N + T) gives ~4.00; an O(N^2)
+    // regression gives ~16 and fails the limit of 8.
     const camRing = (n: number) => {
       const camDoc = createBlankDocument(`Cam${n}`, 'mm');
       const verts = Array.from({ length: n }, (_, i) => {
@@ -1678,37 +1680,19 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
       camDoc.entities.push(ring);
       return { camDoc, ring };
     };
-    const timeCam = ({ camDoc, ring }: ReturnType<typeof camRing>) => {
-      const t0 = performance.now();
-      const gc = exportDocumentToGcode(camDoc, [ring.id], {
-        cutDepth: 2,
-        stepDown: 2,
-        holdingTabs: 4,
-        tabWidth: 5,
-        tabHeight: 1,
-      });
-      const ms = performance.now() - t0;
-      expect(gc.error).toBeUndefined();
-      return ms;
-    };
-    const smallCam = camRing(4096);
-    const bigCam = camRing(16384);
-    timeCam(smallCam); // warm-up so JIT compilation is not charged to the first measured run
-    const smallTimes: number[] = [];
-    const bigTimes: number[] = [];
-    for (let run = 0; run < 3; run++) {
-      smallTimes.push(timeCam(smallCam));
-      bigTimes.push(timeCam(bigCam));
-    }
-    const tSmall = Math.min(...smallTimes);
-    const tBig = Math.min(...bigTimes);
-    const camRatio = tBig / Math.max(tSmall, 1e-3);
-    console.info(
-      `[cam-timing] t(4096)=${tSmall.toFixed(1)} ms t(16384)=${tBig.toFixed(1)} ms ratio=${camRatio.toFixed(2)} ` +
-        `runs4096=[${smallTimes.map((t) => t.toFixed(1)).join(',')}] runs16384=[${bigTimes.map((t) => t.toFixed(1)).join(',')}]`,
-    );
-    expect(tBig).toBeLessThan(1000);
-    expect(camRatio).toBeLessThan(8);
+    const tabWork = expectWorkGrowth({
+      label: 'holding-tab subdivision of a closed ring',
+      sizes: [4096, 16384],
+      prepare: camRing,
+      measure: ({ camDoc, ring }) =>
+        exportDocumentToGcode(camDoc, [ring.id], { cutDepth: 2, stepDown: 2, holdingTabs: 4, tabWidth: 5, tabHeight: 1 }),
+      readExtraSteps: getLastTabSubdivisionWorkSteps,
+      check: (gc) => {
+        expect(gc.error).toBeUndefined();
+        expect((gc.gcode.match(/; Holding tab/g) ?? []).length).toBeGreaterThanOrEqual(4);
+      },
+    });
+    expect(tabWork.big.extra).toBeLessThanOrEqual(16384 * 6);
 
     // 5. Polyline edge-scoped horizontal/vertical DOF does NOT falsely conflict across distinct edges!
     const polyDofDoc = createBlankDocument('PolyHV', 'mm');

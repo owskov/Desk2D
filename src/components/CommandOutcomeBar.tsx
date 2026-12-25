@@ -3,11 +3,14 @@ import type { Point2D } from '@geom/index';
 import type { AppLanguage, CadEntity } from '@core/index';
 import { useUiI18n } from './UiLanguageContext';
 import { trFmt } from '@core/i18n';
-import { commandHistoryLine, commandOutcomeDetail } from '@core/commandDisplay';
+import { commandOutcomeDetail } from '@core/commandDisplay';
 import { roomTagSummary } from '@core/roomTagMessages';
+import { commandOutcomeText } from '@core/commandOutcomeText';
 
 export interface CommandOutcomeAction {
   label: string;
+  /** Optional dynamic translator so an open outcome button follows live UI language switches. */
+  labelForLang?: (lang: AppLanguage) => string;
   onClick: () => void;
   tone?: 'primary' | 'default';
   testId?: string;
@@ -81,6 +84,7 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
 
   useEffect(() => {
     setShowDetails(false);
+    setPaused(false);
   }, [outcome?.id]);
 
   useEffect(() => {
@@ -102,10 +106,12 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
         className={`command-outcome-bar tone-${outcome.tone}`}
         style={{ pointerEvents: 'none', width: 'max-content' }}
         role="status"
+        aria-live="polite"
+        aria-atomic="true"
         data-testid="command-outcome-bar"
         data-outcome-cmd={outcome.cmd}
       >
-        {commandHistoryLine(outcome.summary, uiLang)}
+        {commandOutcomeText(outcome.cmd, outcome.summary, uiLang)}
         {outcome.zero && !outcome.gapPoints?.length && ` ${guidance}`}
       </div>
     );
@@ -118,11 +124,14 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
       className={`command-outcome-bar tone-${outcome.tone}${outcome.zero ? ' is-zero' : ''}`}
       role={outcome.tone === 'warn' ? 'alert' : 'status'}
       aria-live={outcome.tone === 'warn' ? 'assertive' : 'polite'}
+      aria-atomic="true"
       data-testid="command-outcome-bar"
       data-outcome-cmd={outcome.cmd}
       onMouseDown={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onContextMenu={(e) => e.stopPropagation()}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onFocus={() => setPaused(true)}
@@ -135,7 +144,7 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
         <span className="command-outcome-cmd">{outcome.cmd}</span>
         {outcome.scopeLabel && <span className="command-outcome-scope">{tr(outcome.scopeLabel)}</span>}
         <span className="command-outcome-summary">
-          {withoutRepeatedWarnSign(withoutCmdPrefix(outcome.cmd === 'ROOMTAG' ? roomTagSummary(outcome.summary, lang) : commandHistoryLine(outcome.summary, lang), outcome.cmd), outcome.tone)}
+          {withoutRepeatedWarnSign(withoutCmdPrefix(outcome.cmd === 'ROOMTAG' ? roomTagSummary(outcome.summary, lang) : commandOutcomeText(outcome.cmd, outcome.summary, lang), outcome.cmd), outcome.tone)}
         </span>
         <div className="command-outcome-actions">
           {outcome.details && outcome.details.length > 0 && (
@@ -167,7 +176,7 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
               onClick={outcome.extraAction.onClick}
               data-testid={outcome.extraAction.testId ?? 'outcome-extra-btn'}
             >
-              {outcome.extraAction.label}
+              {outcome.extraAction.labelForLang ? outcome.extraAction.labelForLang(lang) : outcome.extraAction.label}
             </button>
           )}
           {!outcome.zero && outcome.undoDepth !== undefined && onUndo && (

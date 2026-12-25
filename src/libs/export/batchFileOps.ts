@@ -4,19 +4,24 @@ import {
   DefaultDrawingFormat,
   formatDrawingFileName,
   LayoutConfig,
+  nothingToPrintText,
   PaperSizeName,
   resolveDrawingFileFormat,
+  sheetLeftOutText,
+  sheetPrintsNothing,
 } from '@core/index';
 import { serializeDrawingDwg } from './drawingDwg';
-import { withAllDwgObjectsVisible, type HiddenDwgExportMode } from './hiddenDwgSave';
 import { describeBlockMetaDropped, describeLayoutViewportReport } from '@dwg/r2000Writer';
 import type { AppLanguage } from '@core/i18n';
+import { findOwnTitleBlock, titleBlockIsDefault } from '@core/titleBlockDetect';
+import { isPristineDefaultLayout } from '@core/paperSheet';
+import type { PlotChoiceFields } from '@core/plotChoices';
 import { noteFileWrite } from '@core/savedDrawing';
 import { inspectDxfExport, summarizeDxfExportSimplifications, writeDxf, writeDxfBlobAsync } from '@dxf/writer';
 import { exportMultiDocumentPdf, PdfExportOptions, summarizePdfExportSimplifications } from './multiPagePdf';
 import { exportDocumentToPdf } from './pdfExporter';
 import { deserializeProject, isLargeProject, serializeProject, serializeProjectBlob } from './projectIO';
-import { exportDocumentToSvg } from './svgExporter';
+import { exportDocumentToSvg, svgConstructionLinesNotice } from './svgExporter';
 import { exportTemplateDwt } from './templateIO';
 import { createZipArchive } from './zipPackager';
 
@@ -28,6 +33,10 @@ export interface BatchTabSource {
   readonly doc: CadDocument;
   readonly sourceFileName?: string;
   readonly dirty?: boolean;
+  /** Export All as PDF: the choices of the last PDF dialog on this sheet of this drawing (`PlotChoiceMemory`), if any. */
+  readonly plotChoices?: (sheet: LayoutConfig) => PlotChoiceFields | null;
+  /** Desk2D's title block on a drawing without sheets, as last ticked in the PDF dialog or Publish PDF. */
+  readonly modelTitleBlock?: boolean;
 }
 
 export interface SerializedDrawingFile {
@@ -56,7 +65,24 @@ export interface BatchPdfConfig {
   readonly useDocLayoutSettings: boolean;
   readonly includeAllLayouts: boolean;
   readonly archiveBaseName?: string;
+  /** Language of Desk2D's title block labels */
+  readonly lang?: AppLanguage;
 }
+
+/**
+ * What Export All as PDF starts with: the result a user gets without ticking anything (pdf-alle-ark-01). Every sheet
+ * the user set up is printed on its own paper; the paper here is for drawings without their own sheets.
+ */
+export const BATCH_PDF_DEFAULTS: Omit<BatchPdfConfig, 'archiveBaseName' | 'lang'> = {
+  paperSize: 'A3',
+  orientation: 'landscape',
+  monochrome: false,
+  includeTitleBlock: true,
+  includeLayers: true,
+  pdfA: false,
+  useDocLayoutSettings: false,
+  includeAllLayouts: true,
+};
 
 export interface BatchExportResult {
   readonly bytes: Uint8Array;
@@ -64,6 +90,8 @@ export interface BatchExportResult {
   readonly mimeType: string;
   readonly count: number;
   readonly notices: string[];
+  /** Per file in the archive, what its save left out or changed (the DWG question before a Batch export to DWG). */
+  readonly files?: ReadonlyArray<{ fileName: string; notices: readonly string[] }>;
 }
 
 const textEncoder = new TextEncoder();
@@ -101,6 +129,8 @@ export function serializeDrawingForFormat(
   format: SaveAsFormat,
   customBaseName?: string,
   lang: AppLanguage = 'en',
+  /** SVG only: `cutFile` true means a file for a cutter (no page rectangle, no construction lines). */
+  options: { cutFile?: boolean } = {},
 ): SerializedDrawingFile {
   const baseName = sanitizeDrawingBaseName(customBaseName ?? doc.name, 'Drawing1');
   if (format === 'dwg') {
@@ -117,8 +147,8 @@ export function serializeDrawingForFormat(
   }
   if (format === 'dxf') {
     const dxfDoc = baseName !== doc.name ? { ...doc, name: baseName } : doc;
-    const dxf = writeDxf(dxfDoc);
-    const { notes: notices, arrayNotice } = inspectDxfExport(dxfDoc, lang);
+    const dxf = writeDxf(dxfDoc, { xrefsAsBlocks: true });
+    const { notes: notices, info, arrayNotice } = inspectDxfExport(dxfDoc, lang);
     return {
       fileName: `${baseName}.dxf`,
       bytes: textEncoder.encode(dxf),
@@ -126,17 +156,21 @@ export function serializeDrawingForFormat(
       mimeType: 'application/dxf',
       format: 'dxf',
       notices,
+      info,
     };
   }
   if (format === 'svg') {
-    // After NEST (packed parts tagged by nestCopy) a white page rectangle would be cut too: leave it out then.
-    const svg = exportDocumentToSvg(doc, { theme: 'light', background: !doc.entities.some((e) => e.nestCopy?.role === 'part') });
+    // After NEST (packed parts tagged by nestCopy) the SVG is a cutting file: a white page rectangle would be cut too,
+    // and so would construction lines. Leave both out then.
+    const cutFile = options.cutFile ?? doc.entities.some((e) => e.nestCopy?.role === 'part');
+    const svg = exportDocumentToSvg(doc, { theme: 'light', background: !cutFile, constructionLines: !cutFile, cutFile });
+    const construction = svgConstructionLinesNotice(doc, cutFile, lang);
     return {
       fileName: `${baseName}.svg`,
       bytes: textEncoder.encode(svg),
       mimeType: 'image/svg+xml',
       format: 'svg',
-      notices: [],
+      notices: construction ? [construction] : [],
     };
   }
   if (format === 'dwt') {
@@ -194,12 +228,14 @@ export async function serializeDrawingBlobForFormat(
   const baseName = sanitizeDrawingBaseName(customBaseName ?? doc.name, 'Drawing1');
   const named = baseName !== doc.name ? { ...doc, name: baseName } : doc;
   if (format === 'dxf') {
+    const { notes, info } = inspectDxfExport(named, opts.lang);
     return {
       fileName: `${baseName}.dxf`,
-      blob: await writeDxfBlobAsync(named, { isMemoryExhausted: opts.isMemoryExhausted }),
+      blob: await writeDxfBlobAsync(named, { isMemoryExhausted: opts.isMemoryExhausted, xrefsAsBlocks: true }),
       mimeType: 'application/dxf',
       format: 'dxf',
-      notices: summarizeDxfExportSimplifications(named, opts.lang),
+      notices: notes,
+      info,
     };
   }
   if (format === 'f2d') {
@@ -211,7 +247,7 @@ export async function serializeDrawingBlobForFormat(
       notices: [],
     };
   }
-  const file = serializeDrawingForFormat(doc, format, customBaseName);
+  const file = serializeDrawingForFormat(doc, format, customBaseName, opts.lang);
   return {
     fileName: file.fileName,
     blob: new Blob([file.bytes as unknown as BlobPart], { type: file.mimeType }),
@@ -256,6 +292,38 @@ export function buildSaveAllArtifacts(
   });
 }
 
+/**
+ * Save All (dwg-moenster-advarsel-01): the DWG files that lose something, for one question before anything is written
+ * (`dwgLossQuestionFiles`). `ask` leaves out the drawings that are not asked about: unchanged, or already answered.
+ */
+export function saveAllDwgLossFiles(
+  artifacts: ReadonlyArray<SaveAllArtifact>,
+  ask: (tabIndex: number) => boolean,
+): Array<{ fileName: string; notices: readonly string[]; tabIndex: number }> {
+  return artifacts
+    .filter((a) => a.format === 'dwg' && a.notices.length > 0 && ask(a.tabIndex))
+    .map((a) => ({ fileName: a.fileName, notices: a.notices, tabIndex: a.tabIndex }));
+}
+
+/** The Save All files plus a .f2d of each drawing in `tabIndexes` saved as DWG, with names unique in the save. */
+export function withSaveAllF2dCopies(
+  artifacts: ReadonlyArray<SaveAllArtifact>,
+  tabs: ReadonlyArray<BatchTabSource>,
+  tabIndexes: ReadonlySet<number>,
+): SaveAllArtifact[] {
+  const used = new Set(artifacts.map((a) => a.fileName.toLowerCase()));
+  const copies: SaveAllArtifact[] = [];
+  for (const a of artifacts) {
+    if (a.format !== 'dwg' || !tabIndexes.has(a.tabIndex)) continue;
+    const base = a.fileName.replace(/\.dwg$/i, '');
+    let fileName = `${base}.f2d`;
+    for (let i = 2; used.has(fileName.toLowerCase()); i++) fileName = `${base}_${i}.f2d`;
+    used.add(fileName.toLowerCase());
+    copies.push({ ...serializeDrawingForFormat(tabs[a.tabIndex].doc, 'f2d'), fileName, format: 'f2d', tabIndex: a.tabIndex });
+  }
+  return [...artifacts, ...copies];
+}
+
 /** Package multiple Save All artifacts into a single PKZIP archive. */
 export function buildSaveAllZip(
   artifacts: ReadonlyArray<SaveAllArtifact>,
@@ -282,44 +350,125 @@ export function buildSaveAllZip(
   };
 }
 
-function resolveBatchLayoutsForDoc(doc: CadDocument, config: BatchPdfConfig): LayoutConfig[] {
-  const fallbackLayout = createDefaultLayouts()[0];
-  const baseLayouts =
-    doc.layouts && doc.layouts.length > 0
-      ? config.includeAllLayouts
-        ? doc.layouts
-        : [
-            doc.layouts.find((l) => l.id === doc.activeSpace) ?? doc.layouts[0],
-          ]
-      : [fallbackLayout];
+/**
+ * The sheets of one drawing that Export All as PDF prints, before the chosen settings are applied, and how many of its
+ * sheets are left out because nobody has set them up (Desk2D's untouched "Layout 1" and "Layout 2": nothing drawn on
+ * them, default settings, so they would only print the model again). Same rule as Publish PDF (`defaultPublishLayouts`).
+ * A drawing without sheets, or with only untouched ones, prints one page of the model.
+ */
+function batchSheetsOf(doc: CadDocument, includeAllLayouts: boolean): { sheets: LayoutConfig[]; untouchedLeftOut: number } {
+  const layouts = doc.layouts ?? [];
+  if (layouts.length === 0) return { sheets: [createDefaultLayouts(doc.settings.units)[0]], untouchedLeftOut: 0 };
+  const active = layouts.find((l) => l.id === doc.activeSpace);
+  if (!includeAllLayouts) return { sheets: [active ?? layouts[0]], untouchedLeftOut: 0 };
+  const own = layouts.filter((l) => !isPristineDefaultLayout(l));
+  const sheets = own.length > 0 ? own : [active ?? layouts[0]];
+  return { sheets, untouchedLeftOut: layouts.length - sheets.length };
+}
 
-  return baseLayouts.map((layout, idx) => {
-    const title = layout.title && layout.title !== 'Desk2D Drawing'
-      ? layout.title
-      : baseLayouts.length > 1
-        ? `${doc.name} — ${layout.name || `Sheet ${idx + 1}`}`
-        : doc.name;
-    if (config.useDocLayoutSettings) {
-      return {
-        ...layout,
-        title,
-        includeLayers: config.includeLayers || Boolean(layout.includeLayers),
-        pdfA: config.pdfA || Boolean(layout.pdfA),
-        tiledPrint: false,
-      };
+/** How many sheets of one drawing Export All as PDF prints (the dialog's line for that drawing). */
+export function batchPdfSheetCount(doc: CadDocument, includeAllLayouts: boolean): number {
+  return batchSheetsOf(doc, includeAllLayouts).sheets.length;
+}
+
+/** True when every sheet Batch Export would print is empty (all objects on Plot-off, hidden or frozen layers). */
+export function batchPdfPrintsNothing(tabs: ReadonlyArray<Pick<BatchTabSource, 'doc'>>, includeAllLayouts: boolean): boolean {
+  let sheets = 0;
+  for (const { doc } of tabs) {
+    for (const layout of batchSheetsOf(doc, includeAllLayouts).sheets) {
+      sheets++;
+      if (!sheetPrintsNothing(doc, layout)) return false;
     }
+  }
+  return sheets > 0;
+}
+
+function resolveBatchSheet(tab: BatchTabSource, layout: LayoutConfig, idx: number, count: number, config: BatchPdfConfig): LayoutConfig {
+  const doc = tab.doc;
+  // The last PDF dialog on this sheet of this drawing (also a drawing without sheets): those are its own choices.
+  const remembered = tab.plotChoices?.(layout) ?? null;
+  const base: LayoutConfig = remembered ? { ...layout, ...remembered } : layout;
+  const title = base.title && base.title !== 'Desk2D Drawing'
+    ? base.title
+    : count > 1
+      ? `${doc.name} — ${base.name || `Sheet ${idx + 1}`}`
+      : doc.name;
+  // Desk2D's title block only by default (no sheets, an untouched auto sheet): the last explicit choice, else off on a
+  // drawing that has its own. The same rule as the PDF dialog and Publish PDF.
+  const tbDefault = titleBlockIsDefault(doc, layout);
+  const chosenTitleBlock = tbDefault ? tab.modelTitleBlock : undefined;
+  const ownTitleOff = tbDefault && chosenTitleBlock === undefined && findOwnTitleBlock(doc, layout).status === 'found';
+  const titleBlock = chosenTitleBlock ?? (!ownTitleOff && base.showTitleBlock !== false);
+  if (config.useDocLayoutSettings) {
     return {
-      ...layout,
-      paperSize: config.paperSize,
-      orientation: config.orientation,
-      monochrome: config.monochrome,
-      includeTitleBlock: config.includeTitleBlock,
-      includeLayers: config.includeLayers,
-      pdfA: config.pdfA,
+      ...base,
+      showTitleBlock: titleBlock,
       title,
+      includeLayers: config.includeLayers || Boolean(base.includeLayers),
+      pdfA: config.pdfA || Boolean(base.pdfA),
       tiledPrint: false,
     };
-  });
+  }
+  // A sheet the user set up keeps its paper size and orientation (forcing another would cut its content off or turn it
+  // on its side), and so does a drawing whose PDF dialog was used. The chosen paper is for the rest: Model space and
+  // Desk2D's untouched auto sheets.
+  const ownPaper = Boolean(remembered) || ((doc.layouts?.length ?? 0) > 0 && !isPristineDefaultLayout(layout));
+  return {
+    ...base,
+    paperSize: ownPaper ? base.paperSize : config.paperSize,
+    orientation: ownPaper ? base.orientation : config.orientation,
+    monochrome: config.monochrome,
+    // Off for all, or each sheet's own choice (a sheet with its own title block stays without Desk2D's).
+    showTitleBlock: config.includeTitleBlock && titleBlock,
+    includeLayers: config.includeLayers,
+    pdfA: config.pdfA,
+    title,
+    tiledPrint: false,
+  };
+}
+
+export interface BatchPdfPage {
+  readonly doc: CadDocument;
+  readonly layout: LayoutConfig;
+  readonly baseName: string;
+}
+
+/** What Export All as PDF will write: the dialog shows this, and the export writes exactly these pages. */
+export interface BatchPdfPlan {
+  readonly pages: readonly BatchPdfPage[];
+  /** Desk2D's untouched default sheets left out (nothing drawn or set up on them). */
+  readonly untouchedLeftOut: number;
+  /** Sheets left out because nothing on them prints (every object on a Plot-off, hidden or frozen layer). */
+  readonly emptyLeftOut: readonly string[];
+  /** Pages in black and white when the others are in colour; 0 when every page prints the same way. */
+  readonly mixedMonochromePages: number;
+}
+
+export function planBatchPdf(tabs: ReadonlyArray<BatchTabSource>, config: BatchPdfConfig): BatchPdfPlan {
+  const pages: BatchPdfPage[] = [];
+  const emptyLeftOut: string[] = [];
+  let untouchedLeftOut = 0;
+  for (const tab of tabs) {
+    const { sheets, untouchedLeftOut: untouched } = batchSheetsOf(tab.doc, config.includeAllLayouts);
+    untouchedLeftOut += untouched;
+    sheets.forEach((sheet, idx) => {
+      const layout = resolveBatchSheet(tab, sheet, idx, sheets.length, config);
+      const baseName =
+        sheets.length > 1
+          ? `${sanitizeDrawingBaseName(tab.doc.name)}_${sanitizeDrawingBaseName(layout.name, 'Sheet')}`
+          : sanitizeDrawingBaseName(tab.doc.name);
+      // An empty page helps nobody: leave the sheet out and say so.
+      if (sheetPrintsNothing(tab.doc, layout)) emptyLeftOut.push(baseName);
+      else pages.push({ doc: tab.doc, layout, baseName });
+    });
+  }
+  const bw = pages.filter((p) => p.layout.monochrome).length;
+  return { pages, untouchedLeftOut, emptyLeftOut, mixedMonochromePages: bw > 0 && bw < pages.length ? bw : 0 };
+}
+
+/** The page count the dialog shows: the pages of the PDF. */
+export function batchPdfPageCount(tabs: ReadonlyArray<BatchTabSource>, config: BatchPdfConfig): number {
+  return planBatchPdf(tabs, config).pages.length;
 }
 
 /**
@@ -335,28 +484,23 @@ export function buildBatchPdfExport(
   if (tabs.length === 0) {
     throw new Error('EXPORTALLPDF: Select at least one open drawing to export.');
   }
-  const sheets: Array<{ doc: CadDocument; layout: LayoutConfig; baseName: string }> = [];
-  const notices: string[] = [];
-
+  const plan = planBatchPdf(tabs, config);
+  const sheets = plan.pages;
+  const notices: string[] = plan.emptyLeftOut.map((name) => sheetLeftOutText(name, config.lang ?? 'en'));
   for (const tab of tabs) {
-    const layouts = resolveBatchLayoutsForDoc(tab.doc, config);
-    for (const layout of layouts) {
-      const sheetBase =
-        layouts.length > 1
-          ? `${sanitizeDrawingBaseName(tab.doc.name)}_${sanitizeDrawingBaseName(layout.name, 'Sheet')}`
-          : sanitizeDrawingBaseName(tab.doc.name);
-      sheets.push({ doc: tab.doc, layout, baseName: sheetBase });
-    }
     const docNotices = summarizePdfExportSimplifications(tab.doc);
     if (docNotices.length > 0) {
       notices.push(`${tab.doc.name}: ${docNotices.join('; ')}`);
     }
   }
 
+  if (sheets.length === 0) throw new Error(nothingToPrintText(config.lang ?? 'en'));
+
   const pdfOptions: PdfExportOptions = {
     includeLayers: config.includeLayers,
     pdfA: config.pdfA,
     title: config.archiveBaseName || 'Desk2D Batch PDF',
+    lang: config.lang,
   };
 
   if (mode === 'merged') {
@@ -383,6 +527,7 @@ export function buildBatchPdfExport(
       includeLayers: config.includeLayers,
       pdfA: config.pdfA,
       title: s.layout.title || s.doc.name,
+      lang: config.lang,
     }),
   }));
   const zipBytes = createZipArchive(files);
@@ -402,7 +547,8 @@ export function buildBatchFormatZip(
   format: 'dwg' | 'dxf' | 'f2d' | 'svg',
   archiveBaseName?: string,
   lang: AppLanguage = 'en',
-  options?: { hiddenDwgMode?: HiddenDwgExportMode },
+  /** DWG and DXF: also put each drawing's .f2d in the archive, which keeps everything the file cannot (dwg-xref-tab-01, dxf-xref-tab-01). */
+  options: { alsoF2d?: boolean } = {},
 ): BatchExportResult {
   if (tabs.length === 0) {
     throw new Error(`BATCHEXPORT: Select at least one open drawing to export as .${format}.`);
@@ -412,17 +558,18 @@ export function buildBatchFormatZip(
   );
   const files: Array<{ name: string; data: Uint8Array }> = [];
   const notices: string[] = [];
+  const perFile: Array<{ fileName: string; notices: readonly string[] }> = [];
+  const withF2d = options.alsoF2d && (format === 'dwg' || format === 'dxf');
+  const f2dNames = withF2d ? deduplicateBatchFileNames(tabs.map((t) => ({ baseName: t.doc.name, ext: 'f2d' }))) : [];
 
   for (let i = 0; i < tabs.length; i++) {
-    const docForExport =
-      format === 'dwg' && options?.hiddenDwgMode === 'show-all'
-        ? withAllDwgObjectsVisible(tabs[i].doc)
-        : tabs[i].doc;
-    const serialized = serializeDrawingForFormat(docForExport, format, undefined, lang);
+    const serialized = serializeDrawingForFormat(tabs[i].doc, format, undefined, lang);
     files.push({ name: uniqueNames[i], data: serialized.bytes });
+    perFile.push({ fileName: uniqueNames[i], notices: serialized.notices });
     if (serialized.notices.length > 0) {
       notices.push(`${uniqueNames[i]}: ${serialized.notices.join('; ')}`);
     }
+    if (withF2d) files.push({ name: f2dNames[i], data: serializeDrawingForFormat(tabs[i].doc, 'f2d', undefined, lang).bytes });
   }
 
   const zipBytes = createZipArchive(files);
@@ -431,8 +578,9 @@ export function buildBatchFormatZip(
     bytes: zipBytes,
     fileName: `${sanitizeDrawingBaseName(archiveBaseName || defaultZipBase, defaultZipBase)}.zip`,
     mimeType: 'application/zip',
-    count: files.length,
+    count: tabs.length,
     notices,
+    files: perFile,
   };
 }
 

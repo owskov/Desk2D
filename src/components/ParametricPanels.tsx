@@ -26,8 +26,6 @@ import {
   type InteractiveConstraintPickSpec,
   isEntityCompatibleWithConstraint,
   paramMsg,
-  anchorsForConstraints,
-  explainConstraintFailure,
   resolveParameters,
   solveConstraintsSafe,
   tryApplyConstraintSafely,
@@ -38,6 +36,7 @@ import {
   exprUsesVariable,
   localizeParamErrors,
   planVariableDelete,
+  solveVariableChange,
 } from '@parametric/index';
 
 /**
@@ -634,29 +633,27 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
       onLog([`PARAMETERS: ${clean} = ${exprClean}`]);
       return true;
     }
-    const solved = solveConstraintsSafe(
-      { ...baseDoc, parameters: validation.resolved },
-      driven.length > 0
-        ? { minimalChange: anchorsForConstraints(driven, baseDoc.entities), scopeEntityIds: new Set(driven.flatMap((c) => c.entityIds)) }
-        : undefined,
+    const withParams: CadDocument = { ...baseDoc, parameters: validation.resolved };
+    // A bound figure keeps its origin (greb-paa-bundet-01); one dimension uses the corner plan, several are checked
+    // so that every end that met still meets.
+    const result = solveVariableChange(
+      baseDoc,
+      withParams,
+      driven,
+      trFmt('Could not satisfy the constraints with {v0} = {v1}; drawing left unchanged.', { v0: clean, v1: exprClean }, uiLang),
+      uiLang,
     );
-    if (solved.rolledBack || !Number.isFinite(solved.maxError) || (solved.totalCount > 0 && !solved.converged && solved.maxError > 0.5)) {
-      // Name the rule that blocks the new value (e.g. a Fix or another dimension), like the DC commands do.
-      const explained = explainConstraintFailure({ ...baseDoc, parameters: validation.resolved }, driven.map((c) => c.id), uiLang);
-      if (!removeIds && explained.removableIds[0]) {
-        setFixOffer({ name: clean, expression: exprClean, removeId: explained.removableIds[0], stamp: rulesStamp, source: offerSource });
+    if (!result.ok) {
+      if (!removeIds && result.removableId) {
+        setFixOffer({ name: clean, expression: exprClean, removeId: result.removableId, stamp: rulesStamp, source: offerSource });
       }
-      const msg =
-        explained.message ||
-        solved.warning ||
-        trFmt('Could not satisfy the constraints with {v0} = {v1}; drawing left unchanged.', { v0: clean, v1: exprClean }, uiLang);
-      onError(msg);
-      onLog([`PARAMETERS: ${msg}`]);
+      onError(result.message);
+      onLog([`PARAMETERS: ${result.message}`]);
       return false;
     }
-    const solvedDoc = solved.doc;
+    const solvedDoc = result.doc;
     onCommitDoc(() => solvedDoc, true, { skipConstraintSolve: true });
-    onLog([`PARAMETERS: ${clean} = ${exprClean} ${t(uiLang, '— drawing updated.', '— tegningen er opdateret.')}`]);
+    onLog([`PARAMETERS: ${clean} = ${exprClean} ${t(uiLang, '— drawing updated.', '— tegningen er opdateret.')}`, ...(result.note ? [result.note] : [])]);
     return true;
   };
 

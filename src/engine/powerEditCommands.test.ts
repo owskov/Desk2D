@@ -114,7 +114,7 @@ describe('Power Edit — CALIBRATE never scales the whole drawing silently (RAPP
     let res = input(startCommand('CALIBRATE', doc, new Set()), 'ALL', doc);
     expect(res.nextState?.entityIds).toHaveLength(6);
     expect(res.nextState?.prompt).toMatch(/WHOLE drawing, 6 objects/);
-    expect(res.logs?.join(' ')).toMatch(/6 objects, incl\. 1 on hidden layers, 1 on locked layers skipped/);
+    expect(res.logs?.join(' ')).toMatch(/6 objects, incl\. 1 on hidden layers, 1 on a locked layer skipped/);
     res = handleCommandPoint(res.nextState!, pt(0, 0), doc, 1);
     res = handleCommandPoint(res.nextState!, pt(100, 0), doc, 1);
     res = input(res, '200', doc);
@@ -157,14 +157,14 @@ describe('Power Edit — CALIBRATE never scales the whole drawing silently (RAPP
     doc.layers.push({ ...doc.layers[0], name: 'LOCKED', locked: true });
     add(doc, { id: 'locked', layer: 'LOCKED', type: 'line', p1: pt(0, -20), p2: pt(100, -20) });
     doc.constraints = [{ id: 'fx', kind: 'fix', entityIds: ['l1'] } as never];
-    for (const [id, reason] of [['locked', /on locked layers/], ['l1', /held by a Fix constraint/]] as const) {
+    for (const [id, reason] of [['locked', /on (?:a )?locked layers?/], ['l1', /held by a Fix constraint/]] as const) {
       const rejected = startCommand('CALIBRATE', doc, new Set([id]));
       expect(rejected.logs?.join(' ')).toMatch(reason);
       expect(rejected.nextState?.mode).toBe('SELECT');
       expect(rejected.docPatch).toBeUndefined();
     }
     const mixed = startCommand('CALIBRATE', doc, new Set(['locked', 'l1', 'l2']));
-    expect(mixed.logs?.join(' ')).toMatch(/1 on locked layers and 1 held by a Fix constraint/);
+    expect(mixed.logs?.join(' ')).toMatch(/1 on a locked layer and 1 held by a Fix constraint/);
     expect(mixed.selection).toEqual(new Set(['l2']));
     expect(mixed.nextState?.entityIds).toEqual(['l2']);
   });
@@ -179,9 +179,9 @@ describe('Power Edit — CALIBRATE never scales the whole drawing silently (RAPP
     const added = { ...doc, entities: [...doc.entities, { ...doc.entities[0], id: 'new' }] };
     const moved = { ...doc, entities: [{ ...doc.entities[0], p1: pt(15, 20) }, ...doc.entities.slice(1)] };
     const delayed = input(preview, 'APPLY', doc).docPatch!;
-    expect(input(active, '200', locked).logs?.join(' ')).toMatch(/on locked layers/);
+    expect(input(active, '200', locked).logs?.join(' ')).toMatch(/on (?:a )?locked layers?/);
     for (const [drawing, reason] of [
-      [locked, /on locked layers/],
+      [locked, /on (?:a )?locked layers?/],
       [fixed, /held by a Fix constraint/],
       [added, /objects to scale have changed/],
       [moved, /objects to scale have changed/],
@@ -455,7 +455,7 @@ describe('Power Edit — clear texts (RAPPORT §4)', () => {
     (l1.p2 as { z?: number }).z = 7;
     expect(countZValues(doc.entities)).toEqual({ zValues: 2, objects: 1 });
     const res = startCommand('FLATTEN', doc, new Set());
-    expect(res.logs?.[0]).toMatch(/Removed 2 Z value\(s\) from 1 object/);
+    expect(res.logs?.[0]).toMatch(/Removed 2 Z values from 1 object/);
   });
 
   it('PURE2D logs its prefix, explains the setting, and can turn it off', () => {
@@ -555,17 +555,19 @@ describe('Power Edit — clear texts (RAPPORT §4)', () => {
     expect(startCommand('TXTEXP', doc, new Set(['unsupported'])).docPatch).toBeUndefined();
   });
 
-  it('TXTEXP uses consistent capitals for Danish words and recognises both micro symbols', () => {
+  it('TXTEXP keeps Danish small letters small and recognises both micro symbols', () => {
     const doc = doc0();
     const strokes = (text: string) => explodeTextToPolylines({
       ...makeBaseProps(doc), id: 'to-engrave', type: 'text', text,
       position: pt(0, 0), height: 10, rotation: 0, align: 'left',
     }).map((stroke) => stroke.vertices);
-    expect(strokes('blåbær kør')).toEqual(strokes('BLÅBÆR KØR'));
-    for (const letter of 'blåbær') {
+    expect(strokes('blåbær kør')).not.toEqual(strokes('BLÅBÆR KØR'));
+    for (const letter of 'BLÅBÆR') {
       const ys = strokes(letter).flat().map((p) => p.y);
-      expect(Math.max(...ys) - Math.min(...ys)).toBe(10);
+      expect(Math.min(...ys)).toBe(0);
+      expect(Math.max(...ys)).toBeGreaterThanOrEqual(10);
     }
+    for (const letter of 'æøå') expect(Math.max(...strokes(letter).flat().map((p) => p.y))).toBeLessThan(10);
     expect(strokes('25 μm')).toEqual(strokes('25 µm'));
   });
 
@@ -625,7 +627,7 @@ describe('Power Edit — council round 10 fixes', () => {
     const paperDim = { ...makeBaseProps(doc), id: 'pd', type: 'dimension', dimType: 'radius', p1: pt(40, 0), p2: pt(42, 0), textPos: pt(45, 5), assocRef1: { entityId: 'q2', pointRole: 'center' } } as unknown as CadEntity;
     doc.layouts = [{ ...(doc.layouts[0] ?? {}), paperEntities: [paperDim] } as never, ...doc.layouts.slice(1)];
     const out = updateAssociativeArray(doc, 'arr_l', { cols: 2 });
-    expect(out.warning).toMatch(/1 dimension/);
+    expect(out.detached?.dimensions).toBe(1);
     const pd = out.doc.layouts[0].paperEntities?.[0];
     expect(pd && pd.type === 'dimension' ? pd.assocRef1 : 'x').toBeUndefined();
   });
@@ -693,11 +695,11 @@ describe('Power Edit — council round 7 fixes', () => {
     add(doc, { id: 'dim', type: 'dimension', dimType: 'radius', p1: pt(40, 0), p2: pt(42, 0), textPos: pt(45, 5), assocRef1: { entityId: lastCopy.id, pointRole: 'center' } } as never);
     const same = updateAssociativeArray(doc, 'arr_7', {});
     expect(same.doc.entities.some((e) => e.id === lastCopy.id)).toBe(true);
-    expect(same.warning).toBeUndefined();
+    expect(same.detached).toBeUndefined();
     const grown = updateAssociativeArray(doc, 'arr_7', { cols: 5 });
     expect(grown.doc.entities.some((e) => e.id === lastCopy.id)).toBe(true);
     const shrunk = updateAssociativeArray(doc, 'arr_7', { cols: 2 });
-    expect(shrunk.warning).toMatch(/1 dimension\(s\) or hatch\(es\).*link to those copies was removed/);
+    expect(shrunk.detached).toEqual({ dimensions: 1, hatches: 0, constraints: 0 });
     const dimAfter = shrunk.doc.entities.find((e) => e.id === 'dim');
     expect(dimAfter && dimAfter.type === 'dimension' ? dimAfter.assocRef1 : 'x').toBeUndefined();
   });
@@ -797,7 +799,7 @@ describe('Power Edit — council round 6 fixes', () => {
     add(doc, { id: 'xr', type: 'xref', name: 'R', fileName: 'r.dxf', position: pt(0, 0), scaleX: 1, scaleY: 1, rotation: 0, opacity: 1, loaded: true, layerOverrides: { HOSTOFF: { visible: true } }, entities: [kid, vis] } as never);
     const res = startCommand('NCOPY', doc, new Set(['xr']));
     expect(res.nextState?.ghostEntities?.length).toBe(1);
-    expect(res.logs?.join(' ')).toMatch(/off or frozen are left out/);
+    expect(res.logs?.join(' ')).toMatch(/off or frozen (?:are|is) left out/);
   });
 });
 
@@ -878,7 +880,7 @@ describe('Power Edit — council round 4 fixes', () => {
     const res = startCommand('NCOPY', doc, new Set(['ins']));
     expect(res.nextState?.mode).toBe('BASE');
     expect(res.nextState?.ghostEntities?.map((e) => e.type)).toEqual(['circle']);
-    expect(res.logs?.join(' ')).toMatch(/1 visible object.*1 object\(s\) on layers that are off or frozen are left out/);
+    expect(res.logs?.join(' ')).toMatch(/1 visible object.*1 object on layers that are off or frozen is left out/);
   });
 
   it('SPLINEDIT converts a 48-point spline quickly and exactly (Fit -> CV) without a quadratic check', () => {

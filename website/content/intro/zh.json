@@ -61,7 +61,7 @@
         "heading": "检查文件",
         "paragraphs": [
           "等待下载完成。在你选择的文件夹或“下载”文件夹中找到 <code>.f2d</code> 文件。",
-          "如果出现 <strong lang=\"en\">Did the download finish?</strong> 提示，请在找到文件之后再点击 <strong lang=\"en\">Download verified</strong>。如果不确定，请选择 <strong lang=\"en\">Not verified</strong>，并保持图纸打开。"
+          "如果出现 <strong lang=\"en\">Did the download finish?</strong> 提示，请在找到文件之后再点击 <strong lang=\"en\">Download verified</strong>。如果不确定，请选择 <strong lang=\"en\">Not yet</strong>，并保持图纸打开。"
         ]
       }
     ],

@@ -21,6 +21,8 @@ export interface LaserCleanApplyParts {
   overlaps: number;
   /** The leftovers are selected in the drawing. */
   selected: boolean;
+  /** Bend lines kept on their own layer (not cut). */
+  bends?: number;
 }
 
 const S_REMOVED_ONE = 'LASERCLEAN: Removed 1 object.';
@@ -28,6 +30,7 @@ const S_REMOVED = 'LASERCLEAN: Removed {count} objects.';
 const S_JOINED = 'Joined {count} segment(s) into contours.';
 const S_BRIDGED = 'Closed {count} gap(s) with bridge line(s).';
 const S_UNITS = 'Corrected the source unit declaration to mm.';
+const S_BENDS = 'Kept {count} bend line(s) on their own layer — not cut.';
 const S_CLEAN = 'No open contours or overlapping lines are left.';
 const S_LEFT = '⚠ Left in the drawing: {open} open contour(s), {overlaps} overlapping line(s)/arc(s).';
 const S_SELECTED = 'They are selected so you can find them — Esc clears the selection.';
@@ -46,6 +49,7 @@ export function laserCleanApplySummary(p: LaserCleanApplyParts, lang: AppLanguag
   if (p.joined > 0) parts.push(en ? trFmt(S_JOINED, { count: p.joined }) : lcCount(p.joined, ...LC_SUMMARY.joined, lang));
   else if (p.bridged > 0) parts.push(en ? trFmt(S_BRIDGED, { count: p.bridged }) : lcCount(p.bridged, ...LC_SUMMARY.bridged, lang));
   if (p.unitsCorrected) parts.push(trUi(S_UNITS, lang));
+  if (p.bends && p.bends > 0) parts.push(en ? trFmt(S_BENDS, { count: p.bends }) : lcCount(p.bends, ...LC_SUMMARY.bends, lang));
   // Never let the studio close on "done" while open contours or double cuts are still there.
   if (p.open === 0 && p.overlaps === 0) parts.push(trUi(S_CLEAN, lang));
   else {
@@ -67,6 +71,7 @@ const LINE_RE = new RegExp(
   '^LASERCLEAN: Removed (?:1 object|(\\d+) objects)\\.' +
     '(?: Joined (\\d+) segment\\(s\\) into contours\\.| Closed (\\d+) gap\\(s\\) with bridge line\\(s\\)\\.)?' +
     '( Corrected the source unit declaration to mm\\.)?' +
+    '(?: Kept (\\d+) bend line\\(s\\) on their own layer — not cut\\.)?' +
     '(?: (No open contours or overlapping lines are left\\.)| ⚠ Left in the drawing: (\\d+) open contour\\(s\\), (\\d+) overlapping line\\(s\\)/arc\\(s\\)\\.( They are selected so you can find them — Esc clears the selection\\.)?)' +
     ' Undo with Ctrl\\+Z\\.$',
 );
@@ -80,9 +85,10 @@ export function parseLaserCleanApplySummary(line: string): LaserCleanApplyParts 
     joined: m[2] === undefined ? 0 : Number(m[2]),
     bridged: m[3] === undefined ? 0 : Number(m[3]),
     unitsCorrected: m[4] !== undefined,
-    open: m[6] === undefined ? 0 : Number(m[6]),
-    overlaps: m[7] === undefined ? 0 : Number(m[7]),
-    selected: m[8] !== undefined,
+    ...(m[5] === undefined ? {} : { bends: Number(m[5]) }),
+    open: m[7] === undefined ? 0 : Number(m[7]),
+    overlaps: m[8] === undefined ? 0 : Number(m[8]),
+    selected: m[9] !== undefined,
   };
 }
 

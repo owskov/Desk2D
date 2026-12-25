@@ -338,7 +338,7 @@ export default {
         const discard = page.locator('[data-testid="close-all-discard-btn"]');
         await discard.waitFor({ state: 'visible', timeout: 1500 }).then(() => discard.click(), () => {});
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().tabCount === 1, null, { timeout: 30000 });
-        assert(/CLOSEALL: Closed \d+ drawing tab\(s\)\./.test(await logText()), 'No CLOSEALL confirmation in the log');
+        assert(/CLOSEALL: Closed \d+ drawing tabs?\./.test(await logText()), 'No CLOSEALL confirmation in the log');
         await waitRaf(page);
         await waitRaf(page);
         const closedHeapMb = await heapAfterGcMb();

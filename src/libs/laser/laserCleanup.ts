@@ -16,6 +16,9 @@ import {
   aciToHex,
   createBlankDocument,
   createId,
+  exchangeLinetypeName,
+  exchangeLinetypePattern,
+  exchangeLtscale,
   explodeEntity,
   getCachedEllipsePoints,
   getCachedSplinePoints,
@@ -31,12 +34,20 @@ import {
   type CircleEntity,
   type EllipseEntity,
   type InsertEntity,
+  type Layer,
   type LineEntity,
+  type LinetypeName,
   type PolylineEntity,
   type SplineEntity,
 } from '@core/index';
+import { hasCutWord, tokenizeCadName } from '../core/cutLayerNames';
+import { TEXT_CHAR_WIDTH } from '../core/textMetrics';
 import { encodeDxfSpecialChars, parseDxfWithStats, unsupportedDxfUnitsReason, writeDxf } from '@dxf/index';
-import type { Point2D, PolylineVertex } from '@geom/index';
+import { polylineIsClosedLoop, type Point2D, type PolylineVertex } from '@geom/index';
+
+export { hasCutWord, tokenizeCadName };
+import { classifyCadName, isBendNoteText, isEngraveLayerName, isStrongTitleBlockName, WORD_SETS, type NameCategory } from './layerRoles';
+export { classifyCadName, isStrongTitleBlockName };
 
 // ---------------------------------------------------------------------------------------------
 // Rules, categories & profiles
@@ -223,113 +234,6 @@ export function effectiveLaserRules(
   return rules;
 }
 
-// ---------------------------------------------------------------------------------------------
-// Name dictionaries (EN / DA / DE / SV / NO)
-// ---------------------------------------------------------------------------------------------
-
-type NameCategory = 'titleblock' | 'text' | 'dimension' | 'bend' | 'centerline' | 'countersink' | 'thread' | 'hatch' | 'construction' | 'hidden';
-
-/**
- * Distinctive words: a layer/block name matches when any of its tokens is one of these
- * (`AM_7_DIM_ISO`, `TEKST-1`, `BUKKELINJER`).
- */
-const NAME_WORDS: Record<NameCategory, string[]> = {
-  titleblock: ['title', 'titleblock', 'titel', 'tittel', 'tegningshoved', 'tegnhoved', 'schriftfeld', 'zeichnungsrahmen', 'formatramme', 'blankett', 'titelblok', 'titleblk', 'titelblock', 'drawingframe'],
-  text: ['text', 'texts', 'txt', 'tekst', 'tekster', 'note', 'notes', 'anno', 'annotation', 'beschriftung', 'attrib', 'attribute', 'stykliste', 'bom'],
-  dimension: ['dim', 'dims', 'dimension', 'dimensions', 'dimensioning', 'maal', 'mål', 'maalsaetning', 'målsætning', 'bemaal', 'bemål', 'bemaaling', 'bemåling', 'bemassung', 'bemaßung', 'gdt', 'leader', 'leaders'],
-  bend: ['bend', 'bends', 'bendline', 'bendlines', 'buk', 'bukke', 'bukkelinje', 'bukkelinjer', 'bukning', 'foldline', 'foldlines', 'kantbuk', 'kantbukning', 'biegelinie', 'biegelinien', 'bockning', 'bendup', 'benddown', 'tangent', 'tangents'],
-  centerline: ['centerline', 'centerlines', 'centreline', 'centrelines', 'midtlinje', 'midtlinjer', 'mittellinie', 'mittellinien', 'centermark', 'centermarks', 'centremark'],
-  countersink: ['csk', 'countersink', 'countersinks', 'countersunk', 'undersænk', 'undersaenk', 'undersænkning', 'undersaenkning', 'forsænk', 'forsaenk', 'forsænkning', 'forsaenkning', 'senkung', 'forsenkning', 'försänkning'],
-  thread: ['thread', 'threads', 'gevind', 'gew', 'gewinde', 'cosmetic', 'gänga', 'gjenge'],
-  hatch: ['hatch', 'hatching', 'skravering', 'skravur', 'schraffur'],
-  construction: ['construction', 'constr', 'hjælp', 'hjaelp', 'hjælpelinje', 'hjælpelinjer', 'hjaelpelinje', 'hjaelpelinjer', 'auxiliary', 'defpoints', 'viewport', 'vport', 'hilfslinie', 'hilfslinien', 'xref'],
-  hidden: ['hidden', 'skjult', 'skjulte', 'verdeckt', 'phantom', 'dashed', 'stiplet', 'dold'],
-};
-
-/**
- * Ambiguous words that are also common part names (`DOOR_FRAME`, `CENTER_PLATE`, `RAMME_3MM`,
- * `GUIDE_BAR`): they only match when they are the WHOLE name, ignoring digits and paper sizes
- * (`FRAME`, `A3_RAMME`, `CENTER`, `AXIS`, `TAP`).
- */
-const WHOLE_NAME_WORDS: Record<NameCategory, string[]> = {
-  titleblock: ['frame', 'border', 'ramme', 'rahmen', 'tb', 'stamp', 'stempel'],
-  text: ['label', 'labels'],
-  dimension: ['mass', 'masse', 'measure', 'tol', 'tolerance'],
-  bend: ['fold', 'folds', 'biege', 'bock'],
-  centerline: ['center', 'centre', 'cl', 'axis', 'axes', 'akse', 'akser', 'midt', 'mitte', 'centrum', 'centers', 'centres'],
-  countersink: ['senk', 'cbore', 'counterbore'],
-  thread: ['tap', 'tapping'],
-  hatch: ['fill'],
-  construction: ['const', 'aux', 'ref', 'reference', 'guide', 'guides', 'help'],
-  hidden: [],
-};
-
-/** Long, distinctive words that also match inside compound names (`PLADE_BUKKELINJER2`). */
-const SUBSTRING_WORDS: ReadonlyArray<[string, NameCategory]> = [
-  ['titleblock', 'titleblock'], ['tegningshoved', 'titleblock'], ['schriftfeld', 'titleblock'], ['zeichnungsrahmen', 'titleblock'], ['formatramme', 'titleblock'],
-  ['dimension', 'dimension'], ['maalsaetning', 'dimension'], ['målsætning', 'dimension'], ['bemaaling', 'dimension'], ['bemassung', 'dimension'], ['bemaßung', 'dimension'],
-  ['bukkelinje', 'bend'], ['bendline', 'bend'], ['foldline', 'bend'], ['biegelinie', 'bend'],
-  ['centerline', 'centerline'], ['centreline', 'centerline'], ['midtlinje', 'centerline'], ['mittellinie', 'centerline'],
-  ['countersink', 'countersink'], ['undersænk', 'countersink'], ['undersaenk', 'countersink'], ['forsænk', 'countersink'], ['forsaenk', 'countersink'],
-  ['gewinde', 'thread'],
-  ['skravering', 'hatch'], ['schraffur', 'hatch'],
-  ['hjælpelinje', 'construction'], ['hjaelpelinje', 'construction'], ['hilfslinie', 'construction'], ['defpoints', 'construction'], ['construction', 'construction'],
-];
-
-/** Split a layer/block name into lowercase tokens (handles `_`, `-`, spaces, digits and camelCase). */
-export function tokenizeCadName(name: string): string[] {
-  return name
-    .replace(/([a-zæøå])([A-ZÆØÅ])/g, '$1 $2')
-    .toLowerCase()
-    .split(/[^a-z0-9æøåäöüß]+|(?<=[a-zæøåäöüß])(?=[0-9])|(?<=[0-9])(?=[a-zæøåäöüß])/)
-    .filter(Boolean);
-}
-
-const WORD_SETS: Record<NameCategory, Set<string>> = Object.fromEntries(
-  (Object.keys(NAME_WORDS) as NameCategory[]).map((k) => [k, new Set(NAME_WORDS[k])]),
-) as Record<NameCategory, Set<string>>;
-const WHOLE_SETS: Record<NameCategory, Set<string>> = Object.fromEntries(
-  (Object.keys(WHOLE_NAME_WORDS) as NameCategory[]).map((k) => [k, new Set(WHOLE_NAME_WORDS[k])]),
-) as Record<NameCategory, Set<string>>;
-
-const NAME_ORDER: readonly NameCategory[] = ['titleblock', 'dimension', 'text', 'bend', 'countersink', 'thread', 'centerline', 'hatch', 'construction', 'hidden'];
-
-/** Tokens that mark a layer as cut geometry — they win over every marking word (`CUT_DIMENSIONED`). */
-const CUT_WORDS = new Set(['cut', 'cutting', 'kontur', 'konturen', 'contour', 'contours', 'outline', 'outlines', 'laser', 'schnitt', 'skær', 'skaer', 'skaere', 'skære', 'profil', 'profile']);
-
-/**
- * Which semantic category a layer/block name belongs to (null = looks like cut geometry).
- * `wholeNameOnly` (used for BLOCK names, which are often part names such as `BOM_ARM` or
- * `TITLE_PLATE`): only a name that consists of a single marking word matches (`TITLEBLOCK`, `A3_RAMME`).
- */
-export function classifyCadName(name: string | undefined, wholeNameOnly = false): NameCategory | null {
-  if (!name) return null;
-  const lower = name.toLowerCase();
-  if (lower === '0') return null;
-  const tokens = tokenizeCadName(name);
-  if (tokens.some((t) => CUT_WORDS.has(t))) return null;
-  // Core = tokens without numbers and paper sizes ("A3_RAMME" → ["ramme"]). Other single letters
-  // stay: `H_FRAME`, `U_FOLD` and `T_STAMP` are part names, not a frame / fold / stamp layer.
-  const core: string[] = [];
-  for (let i = 0; i < tokens.length; i++) {
-    const t = tokens[i];
-    if (/^[0-9]+$/.test(t)) continue;
-    if (t === 'a' && /^[0-5]$/.test(tokens[i + 1] ?? '')) continue; // tokenizer splits "A3" → a, 3
-    core.push(t);
-  }
-  if (wholeNameOnly) {
-    if (core.length !== 1) return null;
-    for (const cat of NAME_ORDER) if (WORD_SETS[cat].has(core[0]) || WHOLE_SETS[cat].has(core[0])) return cat;
-    return null;
-  }
-  for (const cat of NAME_ORDER) {
-    if (tokens.some((t) => WORD_SETS[cat].has(t))) return cat;
-    if (core.length === 1 && WHOLE_SETS[cat].has(core[0])) return cat;
-  }
-  for (const [w, cat] of SUBSTRING_WORDS) if (lower.includes(w)) return cat;
-  return null;
-}
-
 /** `*`-wildcard, comma-separated, case-insensitive layer pattern matching. */
 export function matchesLayerPatterns(name: string, patterns: string): boolean {
   const list = patterns
@@ -371,8 +275,8 @@ export function emptyLaserCounts(): LaserCounts {
 export interface LaserPreviewPath {
   /** SVG path data in world coordinates (y up — renderer flips). */
   d: string;
-  /** `keep` for cut geometry, otherwise the removal category. */
-  cat: LaserCategory | 'keep';
+  /** `keep` for cut geometry, `engrave` for kept engraving/marking layers, otherwise the removal category. */
+  cat: LaserCategory | 'keep' | 'engrave';
 }
 
 export interface LaserPreview {
@@ -385,7 +289,36 @@ export interface LaserPreview {
   layers: ReadonlyMap<string, { name: string; path: string }>;
   /** Endpoints of open contours in the cleaned result (highlighted in the preview). */
   openEnds: Point2D[];
+  /** SVG path of the objects on a bend layer that are not straight lines (`uncertainBends`), highlighted in After. */
+  uncertain: string;
 }
+
+/** A kept bend line: written on `layer`, never on the cut layer. */
+export interface LaserBendLine {
+  entity: CadEntity;
+  /** The bend layer's own name when the source layer is one (BEND, BUKKELINJER…), otherwise `BEND`. */
+  layer: string;
+  /** Colour (ACI) of the source object, used for the bend layer unless it equals the cut colour. */
+  aci: number;
+  /** Top-level drawing object it came from. */
+  sourceId: string;
+  /** Linetype the object is drawn with in the source (its own or its layer's), kept on the bend layer. */
+  linetype?: string;
+  /** The file's own name of that linetype, when it differs (see `DrawingSettings.linetypePatterns`). */
+  linetypeName?: string;
+}
+
+/** Keep the bend notes with the kept bend lines (default) or leave them out of the file. */
+export type LaserBendNotesChoice = 'keep' | 'remove';
+
+/** How the source drawing draws its linetypes: the writers give the bend layers the same pattern. */
+export type LaserLinetypeSource = Pick<CadDocument['settings'], 'units' | 'ltscale' | 'linetypeUnits' | 'linetypePatterns' | 'psltscale' | 'linetypeModelScale'>;
+
+/** What to do with objects on a bend layer that are not straight lines. */
+export type LaserUncertainBendChoice = 'bend' | 'cut';
+
+/** Default layer for kept bend lines that are not on a bend layer of their own (e.g. a dashed line on 0). */
+export const LASER_BEND_LAYER = 'BEND';
 
 export interface LaserCleanupResult {
   units: CadUnit;
@@ -414,6 +347,34 @@ export interface LaserCleanupResult {
   leftovers: { open: CadEntity[]; overlapping: CadEntity[] };
   /** Kept source object → id of the top-level drawing object it came from (block children too). */
   keptSourceIds: ReadonlyMap<CadEntity, string>;
+  /**
+   * Bend lines the user keeps (»Bend lines« off under Remove, or the bend layer under Keep layers). They are never
+   * cut: not in `kept`, not joined, not counted as contours, and written on their own layer next to the cut layer.
+   */
+  bendLines: LaserBendLine[];
+  /**
+   * Objects on a bend layer that are not straight lines (a circle, an arc, a closed shape): they may be bend lines or
+   * parts drawn on the wrong layer. Without a choice (`uncertainChoice` null) they are kept as bend lines, not cut.
+   */
+  uncertainBends: CadEntity[];
+  /** The user's choice for `uncertainBends` (`LaserCleanupOptions.uncertainBends`), or null while undecided. */
+  uncertainChoice: LaserUncertainBendChoice | null;
+  /**
+   * Notes for the press brake (»BEND UP 90 R2«) that go with a kept bend line: written on its bend layer, never on the
+   * cut layer. Empty when the user removes them (`LaserCleanupOptions.bendNotes`).
+   */
+  bendNotes: LaserBendLine[];
+  /** Bend notes left out while bend lines are kept (by choice, or because their own bend line was removed). */
+  bendNotesRemoved: number;
+  /** The choice for the bend notes this result was made with. */
+  bendNotesChoice: LaserBendNotesChoice;
+  /**
+   * Engraving / scoring / marking objects (ENGRAVE, GRAVERING, ETCH, SCORE, MARKING, RIDS, RASTER …) and texts
+   * kept via "Keep layers". Kept on their own layer in R12, R2000, batch ZIP and Apply to Drawing — never merged onto CUT.
+   */
+  engraveItems: LaserBendLine[];
+  /** The source drawing's linetype settings (bend layers keep their pattern in the written file). */
+  linetypes?: LaserLinetypeSource;
   rules: Record<LaserRuleId, boolean>;
   preview: LaserPreview;
 }
@@ -554,7 +515,7 @@ function entityPoints(e: CadEntity): Point2D[] {
     case 'text':
     case 'mtext': {
       const h = e.height || 1;
-      const w = e.type === 'mtext' && e.width ? e.width : Math.max(h, (e.text?.length ?? 1) * h * 0.6);
+      const w = e.type === 'mtext' && e.width ? e.width : Math.max(h, (e.text?.length ?? 1) * h * TEXT_CHAR_WIDTH);
       return [e.position, { x: e.position.x + w, y: e.position.y + h }];
     }
     case 'hatch':
@@ -677,6 +638,8 @@ interface FlatItem {
   inheritedLayer?: boolean;
   /** Came from a non-uniformly scaled block reference: how the explode had to convert it. */
   scaled?: 'bulge' | 'wide' | 'curve';
+  /** A dashed line the geometry pass recognised as a bend line (also when the bend rule keeps it). */
+  bendGeo?: boolean;
 }
 
 const CUT_TYPES = new Set(['line', 'arc', 'circle', 'polyline', 'ellipse', 'spline']);
@@ -739,16 +702,9 @@ function taggedBlockDoc(doc: CadDocument, root: InsertEntity) {
       const kind = scaled ? scaledKind(e) : null;
       return { ...e, [PATH_TAG]: p2, [HIDDEN_TAG]: hidden, [LAYERS_TAG]: layers, [INHERITED_LAYER_TAG]: e.layer === '0', ...(kind ? { [SCALE_TAG]: kind } : {}) } as unknown as CadEntity;
     });
-    // ATTRIB records can outlive their ATTDEF. Use their existing overrides for placement and
-    // style, and run every attribute through the shared resolver exactly once.
-    const attDefs = [...(b.attDefs ?? [])];
-    const defined = new Set(attDefs.map((def) => def.tag));
-    for (const [tag, value] of Object.entries(insert.attributes ?? {})) {
-      if (!defined.has(tag) && typeof value === 'string' && value.trim()) {
-        attDefs.push({ tag, prompt: tag, defaultValue: value, position: { x: 0, y: 0 }, height: 2.5 });
-      }
-    }
-    blocks[key] = { ...b, name: key, entities, attDefs };
+    // The block's fields stay as they are: the shared resolver (insertAttributeSlots) draws every attribute the
+    // drawing shows exactly once, also the n-th field with a repeated tag and an opened ATTRIB without its ATTDEF.
+    blocks[key] = { ...b, name: key, entities };
     return key;
   };
   const rootKey = clone(root, []);
@@ -895,21 +851,6 @@ function isItemKeep(ctx: ClassifyCtx, item: FlatItem): boolean {
   return (item.insLayers ?? []).some((l) => isKeepLayer(ctx, l));
 }
 
-/** Compound title-block words that never name a part (TITLE_BLOCK, ISO_TITLEBLOCK, DIN_SCHRIFTFELD…). */
-const STRONG_TITLE_COMPOUNDS = ['titleblock', 'titelblock', 'titelblok', 'schriftfeld', 'tegningshoved', 'zeichnungsrahmen', 'formatramme', 'drawingframe'];
-
-/** A block name that is unmistakably a title block (TITLEBLOCK, TITLE_BLOCK, SCHRIFTFELD…, not the ambiguous FRAME/RAMME/TITLE_PLATE). */
-function isStrongTitleBlockName(name: string): boolean {
-  if (hasCutWord(name)) return false;
-  if (classifyCadName(name, true) === 'titleblock' && tokenizeCadName(name).some((t) => WORD_SETS.titleblock.has(t))) return true;
-  const squashed = name.toLowerCase().replace(/[^a-z0-9æøåäöüß]/g, '');
-  return STRONG_TITLE_COMPOUNDS.some((w) => squashed.includes(w));
-}
-
-/** True when a layer/block name carries an explicit cut word (CUT, KONTUR, LASER…). */
-export function hasCutWord(name: string | undefined): boolean {
-  return !!name && tokenizeCadName(name).some((t) => CUT_WORDS.has(t));
-}
 
 /**
  * The layers that decide an item's fate: its own layer, then the layers of the block references
@@ -979,16 +920,20 @@ function classifyByTypeAndName(item: FlatItem, ctx: ClassifyCtx): LaserCategory 
     case 'mtext':
     case 'arctext':
     case 'table':
+      // Explicit "Keep layers" protects texts on that layer too (e.g. engraved part numbers on ENGRAVE/GRAVERING).
+      if (isItemKeep(ctx, item)) return null;
       return rules.text ? 'text' : (classifyByNameRules(item, ctx) ?? null);
     case 'dimension':
     case 'leader':
     case 'tolerance':
       return rules.dimension ? 'dimension' : (classifyByNameRules(item, ctx) ?? null);
+    case 'image':
+    case 'pdfunderlay':
+      // A raster picture or PDF underlay is a reference, never a cut (underlag-i-dxf-01): it goes also when fills are kept.
+      return rules.hatch ? 'hatch' : 'unsupported';
     case 'hatch':
     case 'gradient':
     case 'wipeout':
-    case 'image':
-    case 'pdfunderlay':
       // A wide polyline in a non-uniformly scaled block is exploded to a filled outline — it is
       // not a hatch the user drew, so it is reported (unsupported) instead of silently dropped.
       if (item.scaled === 'wide') return 'unsupported';
@@ -1116,7 +1061,8 @@ function closedOutline(e: CadEntity): Point2D[] | null {
     for (let i = 0; i < 48; i++) pts.push(arcPoint(e.center, e.radius, (i / 48) * TWO_PI));
     return pts;
   }
-  if (e.type === 'polyline' && e.closed && e.vertices.length >= 3) {
+  // A disc of two half arcs is an outline too (hatch-to-buer-01).
+  if (e.type === 'polyline' && e.closed && polylineIsClosedLoop(e.vertices, true)) {
     const pts: Point2D[] = [];
     const v = e.vertices;
     for (let i = 0; i < v.length; i++) {
@@ -1331,11 +1277,17 @@ function detectFrame(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx): Flat
   const titleTexts = texts.filter((t) => gridBoxes.some((b) => inside((t.e as { position: Point2D }).position, b)));
   if (titleTexts.length < 2) return [];
   // …and they must read like a title block: at least one title-block word (scale, material, drawn,
-  // dato…). Panel labels such as START / STOP / RESET / STATUS never qualify, however many.
-  const titleWord = /\b(scale|skala|ma[aå]lestok|massstab|maßstab|skal|material|materiale|werkstoff|dwg|drawing|tegning|tegn|zeichnung|drawn|tegnet|gezeichnet|checked|kontrol\w*|godkendt|approved|date|dato|datum|sheet|ark|blatt|title|titel|rev|revision|weight|v[æa]gt|gewicht|format|projection|projektion|tolerance|tolerancer?|toleranz|part\s*no|varenr|item|pos|qty|antal)\b/i;
+  // dato, kunde…). Panel labels such as START / STOP / RESET / STATUS never qualify, however many.
+  const titleWord = /\b(scale|skala|ma[aå]lestok|massstab|maßstab|skal|material|materiale|werkstoff|dwg|drawing|tegning|tegn|zeichnung|drawn|tegnet|gezeichnet|checked|kontrol\w*|godkendt|approved|date|dato|datum|sheet|ark|blatt|title|titel|rev|revision|weight|v[æa]gt|gewicht|format|projection|projektion|tolerance|tolerancer?|toleranz|part\s*no|varenr|item|pos|qty|antal|kunde|customer|client|projekt|project)\b/i;
   const textOf = (t: FlatItem) => String((t.e as { text?: string }).text ?? '');
-  if (!titleTexts.some((t) => titleWord.test(textOf(t)))) return [];
+  const matchedTitleWords = new Set<string>();
+  for (const t of titleTexts) {
+    const m = titleWord.exec(textOf(t));
+    if (m) matchedTitleWords.add(m[1].toLowerCase());
+  }
+  if (matchedTitleWords.size === 0) return [];
   score += 2;
+  if (matchedTitleWords.size >= 2) score += 1;
   const ratio = Math.max(W, H) / Math.min(W, H);
   if ([Math.SQRT2, 11 / 8.5, 17 / 11, 22 / 17, 34 / 22, 36 / 24].some((r) => Math.abs(ratio - r) / r < 0.02)) score += 1;
   if (score < 5) return [];
@@ -1401,8 +1353,8 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
   const touchTol = Math.max(tol * 2, mm(0.05));
   /** Reference geometry: every kept cut object, INCLUDING keep layers (they are real outlines). */
   const ref = () => items.filter((it) => it.cat === null && CUT_TYPES.has(it.e.type));
-  /** Objects a heuristic may remove: never on a keep layer. */
-  const removable = () => ref().filter((it) => !isItemKeep(ctx, it));
+  /** Objects a heuristic may remove: never on a keep layer or an explicit engraving/marking layer. */
+  const removable = () => ref().filter((it) => !isItemKeep(ctx, it) && !engraveByName(it));
   const setGeo = (it: FlatItem, cat: LaserCategory) => {
     it.cat = cat;
     it.geo = true;
@@ -1423,18 +1375,26 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
     }
   }
 
-  // 2. Exact duplicates (either direction; closed polylines from any start vertex; a circle drawn
+  // 2. Exact & near duplicates (either direction; closed polylines from any start vertex; a circle drawn
   //    as arcs). Also on keep layers — removing an identical copy never changes the part. The copy
   //    that survives is the most "real" one: keep layer first, then solid, then dashed — never by
   //    file order (a hidden line listed first must not replace the solid outline edge).
   if (rules.duplicates) {
+    const roleKey = (it: FlatItem): string => {
+      const eng = engraveByName(it);
+      if (eng) return `E:${eng.layer.toLowerCase()}`;
+      const bend = bendByName(it);
+      if (bend) return `B:${(bend.layer ?? '').toLowerCase()}`;
+      return 'C';
+    };
     const groups = new Map<string, FlatItem[]>();
     for (const it of ref()) {
       const key = duplicateKey(it.e, eps);
       if (!key) continue;
-      const g = groups.get(key);
+      const rk = `${roleKey(it)}|${key}`;
+      const g = groups.get(rk);
       if (g) g.push(it);
-      else groups.set(key, [it]);
+      else groups.set(rk, [it]);
     }
     const rank = (it: FlatItem) => (isItemKeep(ctx, it) ? 0 : 2) + (it.dashed || it.centerLt ? 1 : 0);
     for (const g of groups.values()) {
@@ -1442,6 +1402,121 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
       let best = g[0];
       for (const it of g) if (rank(it) < rank(best)) best = it;
       for (const it of g) if (it !== best) it.cat = 'duplicates';
+    }
+
+    // Near-duplicates within tolerance across rounding boundaries (e.g. 0.00002 mm line pair or 0.0006 mm
+    // circle pair straddling a 0.0005 mm quantisation boundary) using neighbor-cell spatial bucketing.
+    const dupTol = Math.min(Math.max(tol, eps), mm(0.001));
+    if (dupTol > eps) {
+      const cell = Math.max(dupTol * 2, 1e-6);
+      const remaining = ref().sort((a, b) => rank(a) - rank(b));
+
+      // 2a. Near-duplicate straight lines (either endpoint direction)
+      const lineGrid = new Map<string, Array<{ it: FlatItem; role: string; p1: Point2D; p2: Point2D }>>();
+      for (const it of remaining) {
+        if (it.cat !== null || it.e.type !== 'line') continue;
+        const l = it.e;
+        const role = roleKey(it);
+        const mx = (l.p1.x + l.p2.x) * 0.5;
+        const my = (l.p1.y + l.p2.y) * 0.5;
+        const cx = Math.floor(mx / cell);
+        const cy = Math.floor(my / cell);
+        let isDup = false;
+        outerLine: for (let dx = -1; dx <= 1; dx++) {
+          for (let dy = -1; dy <= 1; dy++) {
+            const bucket = lineGrid.get(`${cx + dx},${cy + dy}`);
+            if (!bucket) continue;
+            for (const prev of bucket) {
+              if (prev.role !== role) continue;
+              const sameDir = dist(l.p1, prev.p1) <= dupTol && dist(l.p2, prev.p2) <= dupTol;
+              const revDir = dist(l.p1, prev.p2) <= dupTol && dist(l.p2, prev.p1) <= dupTol;
+              if (sameDir || revDir) {
+                isDup = true;
+                break outerLine;
+              }
+            }
+          }
+        }
+        if (isDup) {
+          it.cat = 'duplicates';
+        } else {
+          const k = `${cx},${cy}`;
+          const arr = lineGrid.get(k);
+          const entry = { it, role, p1: l.p1, p2: l.p2 };
+          if (arr) arr.push(entry);
+          else lineGrid.set(k, [entry]);
+        }
+      }
+
+      // 2b. Near-duplicate circles and arcs (Hausdorff distance dist(c1,c2) + |r1 - r2| <= dupTol)
+      const circGrid = new Map<string, Array<{ it: FlatItem; role: string; c: Point2D; r: number; full: boolean; a?: Point2D; b?: Point2D; mid?: Point2D; sweep: number }>>();
+      for (const it of remaining) {
+        if (it.cat !== null) continue;
+        let c: Point2D;
+        let r: number;
+        let full = true;
+        let a: Point2D | undefined;
+        let b: Point2D | undefined;
+        let mid: Point2D | undefined;
+        let sweep = TWO_PI;
+        if (it.e.type === 'circle') {
+          c = it.e.center;
+          r = it.e.radius;
+        } else if (it.e.type === 'arc') {
+          c = it.e.center;
+          r = it.e.radius;
+          const ccw = arcCcw(it.e);
+          sweep = ccw.sweep;
+          full = isFullArcSweep(sweep, r);
+          if (!full) {
+            const ends = arcEndpoints(it.e);
+            a = ends.start;
+            b = ends.end;
+            const midAng = ccw.s + sweep * 0.5;
+            mid = { x: c.x + r * Math.cos(midAng), y: c.y + r * Math.sin(midAng) };
+          }
+        } else {
+          continue;
+        }
+        const role = roleKey(it);
+        const cx = Math.floor(c.x / cell);
+        const cy = Math.floor(c.y / cell);
+        const cr = Math.floor(r / cell);
+        let isDup = false;
+        outerCirc: for (let dx = -1; dx <= 1; dx++) {
+          for (let dy = -1; dy <= 1; dy++) {
+            for (let dr = -1; dr <= 1; dr++) {
+              const bucket = circGrid.get(`${cx + dx},${cy + dy},${cr + dr}`);
+              if (!bucket) continue;
+              for (const prev of bucket) {
+                if (prev.role !== role || prev.full !== full) continue;
+                if (dist(c, prev.c) + Math.abs(r - prev.r) > dupTol) continue;
+                if (full) {
+                  isDup = true;
+                  break outerCirc;
+                }
+                // Partial arcs must match CCW start→end AND midpoint (two complementary 180° semicircles share endpoints!).
+                if (a && b && mid && prev.a && prev.b && prev.mid) {
+                  const endsMatch = dist(a, prev.a) <= dupTol && dist(b, prev.b) <= dupTol && dist(mid, prev.mid) <= dupTol;
+                  if (endsMatch && Math.abs(sweep - prev.sweep) <= Math.max(1e-3, (2 * dupTol) / Math.max(r, 1e-6))) {
+                    isDup = true;
+                    break outerCirc;
+                  }
+                }
+              }
+            }
+          }
+        }
+        if (isDup) {
+          it.cat = 'duplicates';
+        } else {
+          const k = `${cx},${cy},${cr}`;
+          const arr = circGrid.get(k);
+          const entry = { it, role, c, r, full, a, b, mid, sweep };
+          if (arr) arr.push(entry);
+          else circGrid.set(k, [entry]);
+        }
+      }
     }
   }
 
@@ -1451,7 +1526,9 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
     const solid = ref().filter((it) => !it.dashed);
     let closedDashed = 0;
     for (const it of items) {
-      if (!it.dashed || it.cat !== null || isItemKeep(ctx, it)) continue;
+      if (!it.dashed || it.cat !== null || isItemKeep(ctx, it) || engraveByName(it)) continue;
+      // On a bend layer with the bend rule off the user keeps it: a bend line, or a question when not straight.
+      if (!rules.bend && bendByName(it)) continue;
       const isLine = it.e.type === 'line';
       let bend = false;
       if (isLine && ctx.profile.useGeometry) {
@@ -1460,7 +1537,8 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
         bend = onOutline(l.p1) && onOutline(l.p2);
       } else if (isLine) bend = true; // names/linetypes only: every dashed straight line is a bend line
       if (bend) {
-        // With the bend rule off a bend line stays (e.g. etched marking).
+        // With the bend rule off a bend line stays — as a bend line on its own layer, never as a cut.
+        it.bendGeo = true;
         if (rules.bend) setGeo(it, 'bend');
       } else if (rules.construction) {
         it.cat = 'construction';
@@ -2187,6 +2265,7 @@ function joinContours(entities: CadEntity[], tol: number, doJoin: boolean, eps =
     const verts: PolylineVertex[] = [];
     const bridges: Array<[Point2D, Point2D]> = [];
     let bridged = 0;
+    let chainNanoJoins = 0;
     for (let i = 0; i < chain.length; i++) {
       verts.push(...pieceVertices(chain[i].p, chain[i].rev));
       const next = i + 1 < chain.length ? chain[i + 1] : isClosed ? chain[0] : null;
@@ -2196,14 +2275,14 @@ function joinContours(entities: CadEntity[], tol: number, doJoin: boolean, eps =
         if (dist(e, startOf(next)) > nano || chain.length === 1) {
           bridges.push([e, startOf(next)]);
           verts.push({ x: e.x, y: e.y, bulge: 0 });
-        } else nanoJoins += 1;
+        } else chainNanoJoins += 1;
         bridged = Math.max(bridged, dist(e, startOf(next)));
       }
     }
     if (!isClosed) verts.push({ x: tail.x, y: tail.y, bulge: 0 });
     // A curve piece (ellipse/spline) is never straight, so a loop containing one always encloses area.
     if (isClosed && !nonDegenerate(verts) && !chain.some((c) => c.p.kind === 'curve')) {
-      // Back-and-forth pieces: keep them as they are (the overlap check reports doubled lines).
+      // Back-and-forth pieces: keep them as they are (the overlap check reports doubled lines); nothing was joined.
       keepSources(chain);
       open += 1;
       openEnds.push(start, tail);
@@ -2217,6 +2296,7 @@ function joinContours(entities: CadEntity[], tol: number, doJoin: boolean, eps =
       keepSources(chain);
       if (!doJoin) return; // Join off: nothing is added (gaps this small were merged exactly)
       // Curves need no vertices, so even a lone self-closing ellipse gets no sub-micron bridge LINE.
+      nanoJoins += chainNanoJoins;
       for (const [a, b] of bridges) {
         if (dist(a, b) <= nano) {
           nanoJoins += 1;
@@ -2234,6 +2314,7 @@ function joinContours(entities: CadEntity[], tol: number, doJoin: boolean, eps =
       keepSources(chain);
       return;
     }
+    nanoJoins += chainNanoJoins;
     maxGap = Math.max(maxGap, bridged);
     joinedSegments += chain.length;
     const src = chain[0].p.src;
@@ -2291,22 +2372,47 @@ function joinContours(entities: CadEntity[], tol: number, doJoin: boolean, eps =
  * (so overlaps are still found after joining). Exact duplicates are handled separately.
  */
 function countOverlaps(entities: CadEntity[], tol: number): { count: number; entities: CadEntity[] } {
-  const groups = new Map<string, Array<[number, number, CadEntity]>>();
-  const segs: Array<[Point2D, Point2D, CadEntity]> = [];
+  const t = Math.max(tol, 1e-6);
   /** Objects taking part in an overlap (both sides), in first-seen order. */
   const involved = new Set<CadEntity>();
+  let overlaps = 0;
+
+  // 1. Straight segments (lines and straight polyline edges) — neighbor-cell spatial bucketing on (angle, offset)
+  //    so pairs straddling a rounding boundary (e.g. y = 40.00049 vs 40.00051) are always compared with exact math.
+  interface SegEntry {
+    idx: number;
+    p1: Point2D;
+    p2: Point2D;
+    ux: number;
+    uy: number;
+    len: number;
+    ang: number;
+    off: number;
+    tMin: number;
+    tMax: number;
+    ent: CadEntity;
+  }
+  const segList: SegEntry[] = [];
+  const rawSegs: Array<[Point2D, Point2D, CadEntity]> = [];
   for (const e of entities) {
-    if (e.type === 'line') segs.push([e.p1, e.p2, e]);
+    if (e.type === 'line') rawSegs.push([e.p1, e.p2, e]);
     else if (e.type === 'polyline') {
       const v = e.vertices;
       const n = e.closed ? v.length : v.length - 1;
-      for (let i = 0; i < n; i++) if (!v[i].bulge) segs.push([v[i], v[(i + 1) % v.length], e]);
+      for (let i = 0; i < n; i++) if (!v[i].bulge) rawSegs.push([v[i], v[(i + 1) % v.length], e]);
     }
   }
-  for (const [p1, p2, ent] of segs) {
-    const e = { p1, p2 };
-    const dx = e.p2.x - e.p1.x;
-    const dy = e.p2.y - e.p1.y;
+  const angStep = 1e-4;
+  const segBuckets = new Map<string, SegEntry[]>();
+  const addSegBucket = (aCell: number, oCell: number, entry: SegEntry) => {
+    const k = `${aCell}|${oCell}`;
+    const arr = segBuckets.get(k);
+    if (arr) arr.push(entry);
+    else segBuckets.set(k, [entry]);
+  };
+  for (const [p1, p2, ent] of rawSegs) {
+    const dx = p2.x - p1.x;
+    const dy = p2.y - p1.y;
     const L = Math.hypot(dx, dy);
     if (L <= tol) continue;
     let ux = dx / L;
@@ -2315,44 +2421,120 @@ function countOverlaps(entities: CadEntity[], tol: number): { count: number; ent
       ux = -ux;
       uy = -uy;
     }
-    const off = -uy * e.p1.x + ux * e.p1.y;
-    const k = `${Math.round(Math.atan2(uy, ux) * 1e6)}|${Math.round(off / Math.max(tol, 1e-6))}`;
-    const t1 = ux * e.p1.x + uy * e.p1.y;
-    const t2 = ux * e.p2.x + uy * e.p2.y;
-    const arr = groups.get(k) ?? [];
-    arr.push([Math.min(t1, t2), Math.max(t1, t2), ent]);
-    groups.set(k, arr);
+    const ang = Math.atan2(uy, ux); // in (-π/2, π/2]
+    const off = -uy * p1.x + ux * p1.y;
+    const t1 = ux * p1.x + uy * p1.y;
+    const t2 = ux * p2.x + uy * p2.y;
+    const entry: SegEntry = {
+      idx: segList.length,
+      p1,
+      p2,
+      ux,
+      uy,
+      len: L,
+      ang,
+      off,
+      tMin: Math.min(t1, t2),
+      tMax: Math.max(t1, t2),
+      ent,
+    };
+    segList.push(entry);
+    const aCell = Math.floor(ang / angStep);
+    const oCell = Math.floor(off / t);
+    addSegBucket(aCell, oCell, entry);
   }
-  let overlaps = 0;
-  for (const arr of groups.values()) {
-    if (arr.length < 2) continue;
-    arr.sort((a, b) => a[0] - b[0]);
-    let end = arr[0][1];
-    let endOwner = arr[0][2];
-    for (let i = 1; i < arr.length; i++) {
-      if (arr[i][0] < end - tol) {
-        overlaps += 1;
-        involved.add(endOwner);
-        involved.add(arr[i][2]);
+  const maxAngCell = Math.floor((Math.PI * 0.5) / angStep);
+  const minAngCell = Math.floor((-Math.PI * 0.5) / angStep);
+  const segMatched = new Set<string>();
+  const perpDistAtT = (a: SegEntry, b: SegEntry, tProj: number): number => {
+    const bt1 = a.ux * b.p1.x + a.uy * b.p1.y;
+    const bt2 = a.ux * b.p2.x + a.uy * b.p2.y;
+    const span = bt2 - bt1;
+    const u = Math.abs(span) > 1e-12 ? Math.max(0, Math.min(1, (tProj - bt1) / span)) : 0.5;
+    const px = b.p1.x + (b.p2.x - b.p1.x) * u;
+    const py = b.p1.y + (b.p2.y - b.p1.y) * u;
+    return Math.abs(-a.uy * px + a.ux * py - a.off);
+  };
+  for (const a of segList) {
+    const aCell = Math.floor(a.ang / angStep);
+    const oCell = Math.floor(a.off / t);
+    const candidateCells: Array<[number, number]> = [];
+    for (let da = -1; da <= 1; da++) {
+      for (let doff = -1; doff <= 1; doff++) candidateCells.push([aCell + da, oCell + doff]);
+    }
+    // Handle ±π/2 vertical wraparound (uy flips sign across ux ≈ 0, which also negates `off`).
+    if (Math.abs(a.ux) < 2 * angStep) {
+      const wrapAng = a.ang >= 0 ? minAngCell : maxAngCell;
+      const wrapOff = Math.floor(-a.off / t);
+      for (let da = -1; da <= 1; da++) {
+        for (let doff = -1; doff <= 1; doff++) candidateCells.push([wrapAng + da, wrapOff + doff]);
       }
-      if (arr[i][1] > end) {
-        end = arr[i][1];
-        endOwner = arr[i][2];
+    }
+    for (const [ca, co] of candidateCells) {
+      const bucket = segBuckets.get(`${ca}|${co}`);
+      if (!bucket) continue;
+      for (const b of bucket) {
+        if (b.idx <= a.idx) continue;
+        const pairKey = `${a.idx}:${b.idx}`;
+        if (segMatched.has(pairKey)) continue;
+        const cross = Math.abs(a.ux * b.uy - a.uy * b.ux);
+        if (cross > Math.max(angStep, (2 * t) / Math.max(a.len, b.len))) continue;
+        const bt1 = a.ux * b.p1.x + a.uy * b.p1.y;
+        const bt2 = a.ux * b.p2.x + a.uy * b.p2.y;
+        const ovMin = Math.max(a.tMin, Math.min(bt1, bt2));
+        const ovMax = Math.min(a.tMax, Math.max(bt1, bt2));
+        if (ovMax - ovMin <= tol) continue;
+        if (perpDistAtT(a, b, ovMin) <= t && perpDistAtT(a, b, ovMax) <= t) {
+          segMatched.add(pairKey);
+          overlaps += 1;
+          involved.add(a.ent);
+          involved.add(b.ent);
+        }
       }
     }
   }
-  // Curved spans on the same circle (circle vs. arcs vs. bulge segments): coincident arcs are cut twice.
-  const t = Math.max(tol, 1e-6);
-  const arcs = new Map<string, { r: number; list: Array<{ s: number; sweep: number; e: CadEntity }> }>();
-  const addSpan = (k: string, r: number, st: number, sweep: number, e: CadEntity) => {
-    const g = arcs.get(k) ?? { r, list: [] };
-    g.list.push({ s: ((st % TWO_PI) + TWO_PI) % TWO_PI, sweep: Math.min(sweep, TWO_PI), e });
-    arcs.set(k, g);
-  };
+
+  // 2. Curved spans on the same circle (circle vs. arcs vs. bulge segments) — 3×3×3 neighbor-cell lookup on (cx, cy, r)
+  //    so circles 0.0006 mm apart across a 0.0005 mm cell edge are always compared by exact Hausdorff distance.
+  interface ArcSpanEntry {
+    idx: number;
+    c: Point2D;
+    r: number;
+    s: number;
+    sweep: number;
+    e: CadEntity;
+  }
+  const arcList: ArcSpanEntry[] = [];
+  const arcGrid = new Map<string, ArcSpanEntry[]>();
   const addArc = (c: Point2D, r: number, st: number, sweep: number, e: CadEntity) => {
     if (r <= t) return;
-    addSpan(`${Math.round(c.x / t)},${Math.round(c.y / t)},${Math.round(r / t)}`, r, st, sweep, e);
+    const entry: ArcSpanEntry = {
+      idx: arcList.length,
+      c,
+      r,
+      s: ((st % TWO_PI) + TWO_PI) % TWO_PI,
+      sweep: Math.min(sweep, TWO_PI),
+      e,
+    };
+    arcList.push(entry);
+    const k = `${Math.floor(c.x / t)},${Math.floor(c.y / t)},${Math.floor(r / t)}`;
+    const arr = arcGrid.get(k);
+    if (arr) arr.push(entry);
+    else arcGrid.set(k, [entry]);
   };
+
+  interface EllipseSpanEntry {
+    idx: number;
+    c: Point2D;
+    major: number;
+    minor: number;
+    rot: number;
+    s: number;
+    sweep: number;
+    e: CadEntity;
+  }
+  const ellipseList: EllipseSpanEntry[] = [];
+  const ellipseGrid = new Map<string, EllipseSpanEntry[]>();
   /** Ellipse spans in a canonical frame (major ≥ minor, axis angle in [0, π)) — parameters shifted to match. */
   const addEllipse = (e: EllipseEntity) => {
     const swap = e.ry > e.rx;
@@ -2374,7 +2556,21 @@ function countOverlaps(entities: CadEntity[], tol: number): { count: number; ent
       addArc(e.center, major, st + rot, sweep, e); // a circle drawn as an ellipse
       return;
     }
-    addSpan(`E${Math.round(e.center.x / t)},${Math.round(e.center.y / t)},${Math.round(major / t)},${Math.round(minor / t)},${Math.round(rot * 1e6)}`, major, st, sweep, e);
+    const entry: EllipseSpanEntry = {
+      idx: ellipseList.length,
+      c: e.center,
+      major,
+      minor,
+      rot,
+      s: ((st % TWO_PI) + TWO_PI) % TWO_PI,
+      sweep: Math.min(sweep, TWO_PI),
+      e,
+    };
+    ellipseList.push(entry);
+    const k = `${Math.floor(e.center.x / t)},${Math.floor(e.center.y / t)}`;
+    const arr = ellipseGrid.get(k);
+    if (arr) arr.push(entry);
+    else ellipseGrid.set(k, [entry]);
   };
   for (const e of entities) {
     if (e.type === 'circle') addArc(e.center, e.radius, 0, TWO_PI, e);
@@ -2391,22 +2587,61 @@ function countOverlaps(entities: CadEntity[], tol: number): { count: number; ent
       }
     }
   }
-  for (const { r, list: arr } of arcs.values()) {
-    if (arr.length < 2) continue;
+  const spansOverlap = (a: { s: number; sweep: number }, b: { s: number; sweep: number }, r: number): boolean => {
     const minAng = Math.max(1e-6, (2 * tol) / Math.max(r, 1e-9));
-    const inside = (a: { s: number; sweep: number }, ang: number) => ((((ang - a.s) % TWO_PI) + TWO_PI) % TWO_PI) < a.sweep - minAng;
-    for (let i = 0; i < arr.length; i++)
-      for (let j = i + 1; j < arr.length; j++) {
-        const a = arr[i];
-        const b = arr[j];
-        // Overlap when either span starts strictly inside the other, or both are full circles.
-        if ((a.sweep >= TWO_PI - ELLIPSE_FULL_EPS && b.sweep >= TWO_PI - ELLIPSE_FULL_EPS) || inside(a, b.s + minAng / 2) || inside(b, a.s + minAng / 2)) {
-          overlaps += 1;
-          involved.add(a.e);
-          involved.add(b.e);
-          break;
+    const inside = (x: { s: number; sweep: number }, ang: number) => ((((ang - x.s) % TWO_PI) + TWO_PI) % TWO_PI) < x.sweep - minAng;
+    return (a.sweep >= TWO_PI - ELLIPSE_FULL_EPS && b.sweep >= TWO_PI - ELLIPSE_FULL_EPS) || inside(a, b.s + minAng / 2) || inside(b, a.s + minAng / 2);
+  };
+  const arcOverlapped = new Set<number>();
+  for (const a of arcList) {
+    if (arcOverlapped.has(a.idx)) continue;
+    const cx = Math.floor(a.c.x / t);
+    const cy = Math.floor(a.c.y / t);
+    const cr = Math.floor(a.r / t);
+    outerArc: for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dr = -1; dr <= 1; dr++) {
+          const bucket = arcGrid.get(`${cx + dx},${cy + dy},${cr + dr}`);
+          if (!bucket) continue;
+          for (const b of bucket) {
+            if (b.idx <= a.idx) continue;
+            if (dist(a.c, b.c) + Math.abs(a.r - b.r) > t) continue;
+            if (spansOverlap(a, b, Math.min(a.r, b.r))) {
+              overlaps += 1;
+              involved.add(a.e);
+              involved.add(b.e);
+              arcOverlapped.add(a.idx);
+              break outerArc;
+            }
+          }
         }
       }
+    }
+  }
+  const ellipseOverlapped = new Set<number>();
+  for (const a of ellipseList) {
+    if (ellipseOverlapped.has(a.idx)) continue;
+    const cx = Math.floor(a.c.x / t);
+    const cy = Math.floor(a.c.y / t);
+    outerEllipse: for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        const bucket = ellipseGrid.get(`${cx + dx},${cy + dy}`);
+        if (!bucket) continue;
+        for (const b of bucket) {
+          if (b.idx <= a.idx) continue;
+          if (dist(a.c, b.c) > t || Math.abs(a.major - b.major) > t || Math.abs(a.minor - b.minor) > t) continue;
+          const dRot = Math.min(Math.abs(a.rot - b.rot), Math.PI - Math.abs(a.rot - b.rot));
+          if (dRot > 1e-4) continue;
+          if (spansOverlap(a, b, a.major)) {
+            overlaps += 1;
+            involved.add(a.e);
+            involved.add(b.e);
+            ellipseOverlapped.add(a.idx);
+            break outerEllipse;
+          }
+        }
+      }
+    }
   }
   // Splines have no span model: identical ones (same duplicate signature, incl. knots / weights) are
   // reported even when the Duplicates rule is off and both stay in the output.
@@ -2436,6 +2671,59 @@ export interface LaserCleanupOptions {
   scopeIds?: ReadonlySet<string> | null;
   /** Exact source-layer keys explicitly removed in this batch (lowercase, no wildcard matching). */
   removedLayerKeys?: ReadonlySet<string>;
+  /** The user's choice for objects on a bend layer that are not straight lines (see `uncertainBends`). */
+  uncertainBends?: LaserUncertainBendChoice;
+  /** Bend notes with kept bend lines: kept on the bend layer (default) or removed. */
+  bendNotes?: LaserBendNotesChoice;
+}
+
+const TEXT_TYPES = new Set(['text', 'mtext']);
+
+function textOf(e: CadEntity): string {
+  return e.type === 'text' || e.type === 'mtext' ? e.text ?? '' : '';
+}
+
+/** A text's anchor point (for the nearest bend line). */
+function textAnchor(e: CadEntity): Point2D | null {
+  return e.type === 'text' || e.type === 'mtext' ? e.position : null;
+}
+
+/** The linetype an object is drawn with (own, else its layer's) and the file's own name for it. */
+function drawnLinetype(e: CadEntity, doc: CadDocument): { linetype: string; linetypeName?: string } {
+  const linetype = resolveEntityLinetype(e, doc);
+  const own = e.linetype !== 'BYLAYER' && (e.linetype as string) !== 'BYBLOCK';
+  const linetypeName = own ? e.linetypeName : getLayer(doc, e.layer)?.linetypeName;
+  return linetypeName && linetypeName !== linetype ? { linetype, linetypeName } : { linetype };
+}
+
+/**
+ * The bend layer an item sits on by name: its own layer or an enclosing reference layer called BEND, BUK,
+ * BUKKELINJER… (`layer`), or a block named like one (`layer` null). A cut word on the own layer wins, as everywhere.
+ */
+function bendByName(item: FlatItem): { layer: string | null } | null {
+  for (const name of decisionLayers(item)) if (classifyCadName(name, false) === 'bend') return { layer: name };
+  if (!hasCutWord(item.e.layer) && item.blocks.some((b) => classifyCadName(b, true) === 'bend')) return { layer: null };
+  return null;
+}
+
+/**
+ * The engraving / scoring / marking layer an item sits on by name (ENGRAVE, GRAVERING, ETCH, SCORE, RIDS,
+ * MARKING, RASTER …), matching `layerRoles.ts`. A cut word on the own layer wins, as everywhere.
+ */
+function engraveByName(item: FlatItem): { layer: string } | null {
+  for (const name of decisionLayers(item)) if (isEngraveLayerName(name)) return { layer: name };
+  return null;
+}
+
+/** A straight line: a LINE, or an open polyline without arcs whose vertices lie on one line. */
+function isStraightLine(e: CadEntity): boolean {
+  if (e.type === 'line') return true;
+  if (e.type !== 'polyline' || e.closed || e.vertices.length < 2 || e.vertices.some((v) => v.bulge)) return false;
+  const a = e.vertices[0];
+  const b = e.vertices[e.vertices.length - 1];
+  const len = dist(a, b);
+  if (len <= 1e-12) return false;
+  return e.vertices.every((v) => Math.abs((b.x - a.x) * (v.y - a.y) - (b.y - a.y) * (v.x - a.x)) / len <= len * 1e-6);
 }
 
 export function cleanDocumentForLaser(
@@ -2470,18 +2758,106 @@ export function cleanDocumentForLaser(
   const keptSourceIds = new Map<CadEntity, string>();
   const removedBySource = new Map<string, number>();
   const sourceExploded = new Set<string>();
+  // Kept bend lines never join the cut: recognised by their layer/block name or as a dashed edge-to-edge line.
+  const bendLines: LaserBendLine[] = [];
+  const engraveItems: LaserBendLine[] = [];
+  const uncertainBends: CadEntity[] = [];
+  const uncertainChoice = options.uncertainBends ?? null;
+  const bendLineOf = (it: FlatItem): LaserBendLine | null => {
+    if (it.cat || !CUT_TYPES.has(it.e.type)) return null;
+    const named = bendByName(it);
+    if (!named && !it.bendGeo) return null;
+    if (!it.bendGeo && !isStraightLine(it.e)) {
+      uncertainBends.push(it.e);
+      if (uncertainChoice === 'cut') return null;
+    }
+    return { entity: it.e, layer: sanitizeLayerName(named?.layer ?? '') || LASER_BEND_LAYER, aci: entityAci(it.e, doc), sourceId: it.sourceId, ...drawnLinetype(it.e, doc) };
+  };
+  const engraveItemOf = (it: FlatItem): LaserBendLine | null => {
+    if (it.cat) return null;
+    const named = engraveByName(it);
+    if (named) {
+      return {
+        entity: it.e,
+        layer: sanitizeLayerName(named.layer) || named.layer,
+        aci: entityAci(it.e, doc),
+        sourceId: it.sourceId,
+        ...drawnLinetype(it.e, doc),
+      };
+    }
+    // Kept text/mtext explicitly protected by "Keep layers" on a non-cut layer stays on its own layer, never CUT.
+    if (TEXT_TYPES.has(it.e.type) && isItemKeep(ctx, it) && it.e.layer !== '0' && !hasCutWord(it.e.layer)) {
+      return {
+        entity: it.e,
+        layer: sanitizeLayerName(it.e.layer) || it.e.layer,
+        aci: entityAci(it.e, doc),
+        sourceId: it.sourceId,
+        ...drawnLinetype(it.e, doc),
+      };
+    }
+    return null;
+  };
+  // Bend notes are decided after the bend lines (they follow the line they belong to).
+  const noteItems = flat.filter((it) => TEXT_TYPES.has(it.e.type) && (isBendNoteText(textOf(it.e)) || bendByName(it) !== null));
+  const noteSet = new Set(noteItems);
+  const removedBendLines: CadEntity[] = [];
   for (const it of flat) {
     if (it.exploded) sourceExploded.add(it.sourceId);
+    if (noteSet.has(it)) continue;
+    if (it.cat === 'bend' && CUT_TYPES.has(it.e.type)) removedBendLines.push(it.e);
     if (it.cat) {
       counts[it.cat] += 1;
       removedBySource.set(it.sourceId, (removedBySource.get(it.sourceId) ?? 0) + 1);
     } else {
-      keptRaw.push(it.e);
+      const bend = bendLineOf(it);
+      const engrave = bend ? null : engraveItemOf(it);
+      if (bend) bendLines.push(bend);
+      else if (engrave) engraveItems.push(engrave);
+      else keptRaw.push(it.e);
       keptSourceIds.set(it.e, it.sourceId);
       const arr = keptBySource.get(it.sourceId) ?? [];
       arr.push(it.e);
       keptBySource.set(it.sourceId, arr);
     }
+  }
+  // A bend note goes with its nearest bend line (kept or removed): on that line's bend layer when it is kept, else out.
+  // It is never cut — also when texts are kept (»Texts & attributes« off).
+  const bendNotesChoice: LaserBendNotesChoice = options.bendNotes === 'remove' ? 'remove' : 'keep';
+  const bendNotes: LaserBendLine[] = [];
+  let bendNotesRemoved = 0;
+  const keptBendByEntity = new Map(bendLines.filter((b) => uncertainChoice !== null || !uncertainBends.includes(b.entity)).map((b) => [b.entity, b]));
+  for (const it of noteItems) {
+    const at = textAnchor(it.e);
+    let owner: LaserBendLine | undefined;
+    const named = bendByName(it);
+    if (named?.layer) owner = [...keptBendByEntity.values()].find((b) => b.layer.toLowerCase() === sanitizeLayerName(named.layer ?? '').toLowerCase());
+    if (!owner && at) {
+      let best = Infinity;
+      let bestEntity: CadEntity | null = null;
+      for (const e of [...keptBendByEntity.keys(), ...removedBendLines]) {
+        const d = distToEntity(at, e);
+        if (d < best) {
+          best = d;
+          bestEntity = e;
+        }
+      }
+      owner = bestEntity ? keptBendByEntity.get(bestEntity) : undefined;
+    }
+    if (owner && bendNotesChoice === 'keep') {
+      bendNotes.push({ entity: it.e, layer: owner.layer, aci: owner.aci, sourceId: it.sourceId, linetype: owner.linetype, linetypeName: owner.linetypeName });
+      it.cat = null;
+      keptSourceIds.set(it.e, it.sourceId);
+      const arr = keptBySource.get(it.sourceId) ?? [];
+      arr.push(it.e);
+      keptBySource.set(it.sourceId, arr);
+      continue;
+    }
+    if (keptBendByEntity.size > 0) bendNotesRemoved += 1;
+    // Out of the file: counted where the text rule counts it, or with the bend lines when texts are kept.
+    const cat: LaserCategory = it.cat ?? 'bend';
+    it.cat = cat;
+    counts[cat] += 1;
+    removedBySource.set(it.sourceId, (removedBySource.get(it.sourceId) ?? 0) + 1);
   }
   const joined = joinContours(keptRaw, ctx.tol, profile.joinContours, exactEps(units));
   const consumedSet = new Set(joined.consumed);
@@ -2520,6 +2896,24 @@ export function cleanDocumentForLaser(
     );
   }
   if (joined.open > 0) warnings.push(`${joined.open} open contour(s) — the laser path will not close (red dots in the preview).`);
+  if (uncertainBends.length > 0 && uncertainChoice === null) {
+    warnings.push(`${uncertainBends.length} object(s) on a bend layer are not straight lines — they may be bend lines or cuts. Choose which before you save or apply.`);
+  }
+  // While undecided the unclear objects are not counted as bend lines yet (they are in the warning).
+  const decidedBends = uncertainChoice === null ? bendLines.filter((b) => !uncertainBends.includes(b.entity)) : bendLines;
+  if (decidedBends.length > 0) {
+    const layers = [...new Set(decidedBends.map((b) => b.layer))].slice(0, 4).join(', ');
+    notes.push(`${decidedBends.length} bend line(s) kept on their own layer (${layers}) — not cut.`);
+  }
+  if (engraveItems.length > 0) {
+    const layers = [...new Set(engraveItems.map((b) => b.layer))].slice(0, 4).join(', ');
+    notes.push(`${engraveItems.length} engraving object(s) kept on their own layer (${layers}) — not cut.`);
+  }
+  if (bendNotes.length > 0) {
+    const layers = [...new Set(bendNotes.map((b) => b.layer))].slice(0, 4).join(', ');
+    notes.push(`${bendNotes.length} bend note(s) kept on the bend layer (${layers}) — not cut.`);
+  }
+  if (bendNotesRemoved > 0) notes.push(`${bendNotesRemoved} bend note(s) removed — they are not in the file.`);
   if (joined.junctionPaths > 0) {
     warnings.push(`${joined.junctionPaths} path(s) run between T/X junctions (shared edges or lines crossing a part) — not simple closed contours; check the preview.`);
   }
@@ -2595,6 +2989,10 @@ export function cleanDocumentForLaser(
   for (const [cat, ds] of byCat) before.push({ cat, d: ds.join('') });
   const afterD = joined.entities.map((e) => entityToSvgPath(e, doc)).join('');
   const after: LaserPreviewPath[] = afterD ? [{ cat: 'keep', d: afterD }] : [];
+  const bendD = bendLines.map((b) => entityToSvgPath(b.entity, doc)).join('');
+  if (bendD) after.push({ cat: 'bend', d: bendD });
+  const engraveD = engraveItems.map((b) => entityToSvgPath(b.entity, doc)).join('');
+  if (engraveD) after.push({ cat: 'engrave', d: engraveD });
 
   return {
     units,
@@ -2615,6 +3013,21 @@ export function cleanDocumentForLaser(
     joinedCreated: joined.created,
     leftovers: { open: joined.openEntities, overlapping: overlapScan.entities },
     keptSourceIds,
+    bendLines,
+    uncertainBends,
+    uncertainChoice,
+    bendNotes,
+    bendNotesRemoved,
+    bendNotesChoice,
+    engraveItems,
+    linetypes: {
+      units: doc.settings.units,
+      ltscale: doc.settings.ltscale,
+      linetypeUnits: doc.settings.linetypeUnits,
+      linetypePatterns: doc.settings.linetypePatterns,
+      psltscale: doc.settings.psltscale,
+      linetypeModelScale: doc.settings.linetypeModelScale,
+    },
     rules,
     preview: {
       bbox,
@@ -2623,6 +3036,7 @@ export function cleanDocumentForLaser(
       after,
       layers: new Map([...byLayer].map(([key, { name, paths }]) => [key, { name, path: paths.join('') }])),
       openEnds: joined.openEnds,
+      uncertain: uncertainBends.map((e) => entityToSvgPath(e, doc)).join(''),
     },
   };
 }
@@ -2675,15 +3089,120 @@ function deg(rad: number): number {
   return ((d % 360) + 360) % 360;
 }
 
-/** Minimal, maximally compatible AutoCAD R12 (AC1009) ASCII DXF writer for cut geometry. */
-export function writeLaserDxfR12(entities: readonly CadEntity[], units: CadUnit, out: LaserOutputOptions): { text: string; approximated: number } {
+/** A non-cut layer written next to the cut layer (kept bend lines and their notes). */
+export interface LaserMarkLayer {
+  name: string;
+  colorAci: number;
+  entities: readonly CadEntity[];
+  /** The layer's linetype: the one its bend lines are drawn with in the source (DASHED …), else CONTINUOUS. */
+  linetype: string;
+  /** The file's own name for it, when it differs. */
+  linetypeName?: string;
+  /** Per entity: its own linetype when it differs from the layer's (written on the object). */
+  entityLinetypes: ReadonlyArray<{ linetype: string; linetypeName?: string } | undefined>;
+}
+
+/**
+ * The layers the kept bend lines are written on: never the cut layer (a bend layer with the cut layer's name gets
+ * `_LINES`), and never in the cut colour. R12 layer names are kept to the characters every R12 reader accepts.
+ */
+export function laserBendLayers(
+  bends: readonly LaserBendLine[],
+  out: LaserOutputOptions,
+  notes: readonly LaserBendLine[] = [],
+  engrave: readonly LaserBendLine[] = [],
+): LaserMarkLayer[] {
+  const cut = (sanitizeLayerName(out.layerName) || 'CUT').toLowerCase();
+  type Layer = { name: string; colorAci: number; entities: CadEntity[]; items: LaserBendLine[]; linetype: string; linetypeName?: string; entityLinetypes: LaserMarkLayer['entityLinetypes'] };
+  const byName = new Map<string, Layer>();
+  const addItems = (list: readonly LaserBendLine[], fallbackName: string, fallbackAci: number) => {
+    for (const b of list) {
+      let name = out.format === 'R12' ? b.layer.replace(/[^A-Za-z0-9_$-]/g, '_').slice(0, 31) || fallbackName : b.layer;
+      if (name.toLowerCase() === cut || name === '0') name = `${name === '0' ? fallbackName : name}_LINES`;
+      const key = name.toLowerCase();
+      const layer: Layer = byName.get(key) ?? {
+        name,
+        colorAci: b.aci >= 1 && b.aci <= 255 && b.aci !== out.colorAci ? b.aci : fallbackAci,
+        entities: [],
+        items: [],
+        linetype: TEXT_TYPES.has(b.entity.type) ? 'CONTINUOUS' : (b.linetype ?? 'CONTINUOUS'),
+        linetypeName: TEXT_TYPES.has(b.entity.type) ? undefined : b.linetypeName,
+        entityLinetypes: [],
+      };
+      // If a text came first and a non-text object follows on the same layer, use the geometry's linetype for the layer.
+      if (!TEXT_TYPES.has(b.entity.type) && layer.items.every((it) => TEXT_TYPES.has(it.entity.type))) {
+        layer.linetype = b.linetype ?? 'CONTINUOUS';
+        layer.linetypeName = b.linetypeName;
+      }
+      layer.entities.push(b.entity);
+      layer.items.push(b);
+      byName.set(key, layer);
+    }
+  };
+  // Lines first: they give the layer its linetype; notes follow; engraving layers get a distinct fallback ACI.
+  addItems(bends, LASER_BEND_LAYER, out.colorAci === 1 ? 3 : 1);
+  addItems(notes, LASER_BEND_LAYER, out.colorAci === 1 ? 3 : 1);
+  addItems(engrave, 'ENGRAVE', out.colorAci === 3 ? 5 : 3);
+  return [...byName.values()].map(({ items, ...layer }) => ({
+    ...layer,
+    // Texts take no linetype; a line drawn with another linetype than its layer carries its own.
+    entityLinetypes: items.map((b) => (TEXT_TYPES.has(b.entity.type) || (b.linetype ?? 'CONTINUOUS') === layer.linetype && b.linetypeName === layer.linetypeName
+      ? undefined
+      : { linetype: b.linetype ?? 'CONTINUOUS', linetypeName: b.linetypeName })),
+  }));
+}
+
+/** Settings that draw `source`'s linetypes (a blank Desk2D drawing when the result has none). */
+function linetypeSettings(source: LaserLinetypeSource | undefined, units: CadUnit): CadDocument['settings'] {
+  const base = createBlankDocument('laser', units).settings;
+  return source ? { ...base, ...source, units } : base;
+}
+
+/** Plain one-line text of an MTEXT (formatting codes dropped) for an R12 TEXT. */
+function plainMText(text: string): string {
+  return text
+    .replace(/\\P/g, ' ')
+    .replace(/\\[A-Za-z][^;\\]*;/g, '')
+    .replace(/\\[A-Za-z]/g, '')
+    .replace(/[{}]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** One TEXT line for an MTEXT, on the first line's baseline (where the MTEXT shows its first line). */
+function mtextAsR12Text(e: Extract<CadEntity, { type: 'mtext' }>): CadEntity {
+  const rot = e.rotation ?? 0;
+  const position = { x: e.position.x + Math.sin(rot) * e.height, y: e.position.y - Math.cos(rot) * e.height };
+  return { ...e, type: 'text', text: plainMText(e.text ?? ''), position, align: 'left', rotation: rot } as unknown as CadEntity;
+}
+
+/** Minimal, maximally compatible AutoCAD R12 (AC1009) ASCII DXF writer for cut geometry (plus non-cut mark layers). */
+export function writeLaserDxfR12(
+  entities: readonly CadEntity[],
+  units: CadUnit,
+  out: LaserOutputOptions,
+  marks: readonly LaserMarkLayer[] = [],
+  linetypes?: LaserLinetypeSource,
+): { text: string; approximated: number } {
+  const ltSettings = linetypeSettings(linetypes, units);
+  // Every linetype the mark layers and their objects use, under the name the file had (DASHED, HIDDEN2 …).
+  const ltName = (lt: string, name?: string) => (lt === 'CONTINUOUS' ? 'CONTINUOUS' : exchangeLinetypeName(ltSettings, lt, name).replace(/[^A-Za-z0-9_$-]/g, '_').slice(0, 31));
+  const usedLinetypes = new Map<string, number[]>();
+  for (const m of marks) {
+    for (const lt of [{ linetype: m.linetype, linetypeName: m.linetypeName }, ...m.entityLinetypes]) {
+      if (!lt || lt.linetype === 'CONTINUOUS') continue;
+      const n = ltName(lt.linetype, lt.linetypeName);
+      if (!usedLinetypes.has(n)) usedLinetypes.set(n, exchangeLinetypePattern(ltSettings, lt.linetypeName && n === lt.linetypeName ? n : lt.linetype));
+    }
+  }
   const L: string[] = [];
   const p = (code: number, value: string | number) => {
     L.push(String(code).padStart(3, ' '));
     L.push(typeof value === 'number' ? num(value) : value);
   };
-  const layer = sanitizeLayerName(out.layerName) || 'CUT';
-  const pts = entities.flatMap(entityPoints);
+  const cutLayer = sanitizeLayerName(out.layerName) || 'CUT';
+  let layer = cutLayer;
+  const pts = [...entities, ...marks.flatMap((m) => m.entities)].flatMap(entityPoints);
   const bb = bboxOfPoints(pts) ?? { minX: 0, minY: 0, maxX: 0, maxY: 0 };
   p(0, 'SECTION');
   p(2, 'HEADER');
@@ -2699,12 +3218,17 @@ export function writeLaserDxfR12(entities: readonly CadEntity[], units: CadUnit,
   p(9, '$EXTMAX');
   p(10, bb.maxX);
   p(20, bb.maxY);
+  if (usedLinetypes.size > 0) {
+    // The pattern length other programs draw the bend layers with: the same as in the source drawing.
+    p(9, '$LTSCALE');
+    p(40, exchangeLtscale({ settings: ltSettings, layouts: [] }));
+  }
   p(0, 'ENDSEC');
   p(0, 'SECTION');
   p(2, 'TABLES');
   p(0, 'TABLE');
   p(2, 'LTYPE');
-  p(70, 1);
+  p(70, 1 + usedLinetypes.size);
   p(0, 'LTYPE');
   p(2, 'CONTINUOUS');
   p(70, 0);
@@ -2712,27 +3236,41 @@ export function writeLaserDxfR12(entities: readonly CadEntity[], units: CadUnit,
   p(72, 65);
   p(73, 0);
   p(40, 0);
+  for (const [name, elements] of usedLinetypes) {
+    p(0, 'LTYPE');
+    p(2, name);
+    p(70, 0);
+    p(3, name);
+    p(72, 65);
+    p(73, elements.length);
+    p(40, elements.reduce((acc, v) => acc + Math.abs(v), 0));
+    for (const v of elements) p(49, v);
+  }
   p(0, 'ENDTAB');
   p(0, 'TABLE');
   p(2, 'LAYER');
-  const layerRecords: Array<[string, number]> = layer === '0' ? [['0', out.colorAci]] : [['0', 7], [layer, out.colorAci]];
+  const layerRecords: Array<[string, number, string]> = [...(layer === '0' ? [['0', out.colorAci, 'CONTINUOUS']] : [['0', 7, 'CONTINUOUS'], [layer, out.colorAci, 'CONTINUOUS']]) as Array<[string, number, string]>,
+    ...marks.map((m): [string, number, string] => [m.name, m.colorAci, ltName(m.linetype, m.linetypeName)])];
   p(70, layerRecords.length);
-  for (const [name, color] of layerRecords) {
+  for (const [name, color, lt] of layerRecords) {
     p(0, 'LAYER');
     p(2, name);
     p(70, 0);
     p(62, color);
-    p(6, 'CONTINUOUS');
+    p(6, lt);
   }
   p(0, 'ENDTAB');
   p(0, 'ENDSEC');
   p(0, 'SECTION');
   p(2, 'ENTITIES');
   let approximated = 0;
+  // A mark object drawn with another linetype than its layer: written on the object (after the colour).
+  let ownLinetype: string | null = null;
   const head = (type: string) => {
     p(0, type);
     p(8, layer);
     p(62, 256);
+    if (ownLinetype) p(6, ownLinetype);
   };
   const writePoly = (verts: readonly PolylineVertex[], closed: boolean) => {
     head('POLYLINE');
@@ -2752,7 +3290,7 @@ export function writeLaserDxfR12(entities: readonly CadEntity[], units: CadUnit,
     p(0, 'SEQEND');
     p(8, layer);
   };
-  for (const e of entities) {
+  const writeEntity = (e: CadEntity) => {
     switch (e.type) {
       case 'line':
         head('LINE');
@@ -2833,31 +3371,47 @@ export function writeLaserDxfR12(entities: readonly CadEntity[], units: CadUnit,
       default:
         break;
     }
+  };
+  for (const e of entities) writeEntity(e);
+  for (const m of marks) {
+    layer = m.name;
+    m.entities.forEach((e, i) => {
+      const own = m.entityLinetypes[i];
+      ownLinetype = own ? ltName(own.linetype, own.linetypeName) : null;
+      // R12 has no MTEXT: a bend note written as MTEXT becomes one TEXT line, so the operator still reads it. The
+      // MTEXT's position is its top-left corner; the TEXT sits on the first line's baseline, one text height below it.
+      writeEntity(e.type === 'mtext' ? mtextAsR12Text(e) : e);
+    });
+    ownLinetype = null;
   }
+  layer = cutLayer;
   p(0, 'ENDSEC');
   p(0, 'EOF');
   return { text: L.join('\r\n') + '\r\n', approximated };
 }
 
-/** Write the cleaned geometry as DXF (R12 or R2000) on one layer / one colour. */
+/** Write the cleaned geometry as DXF (R12 or R2000): the cut on one layer / one colour, kept bend and engraving layers on their own layer. */
 export function writeLaserDxf(result: LaserCleanupResult, out: LaserOutputOptions, name = 'laser'): { text: string; notices: string[] } {
   const notices: string[] = [];
+  const marks = laserBendLayers(result.bendLines ?? [], out, result.bendNotes ?? [], result.engraveItems ?? []);
   if (out.format === 'R12') {
-    const { text, approximated } = writeLaserDxfR12(result.kept, result.units, out);
+    const { text, approximated } = writeLaserDxfR12(result.kept, result.units, out, marks, result.linetypes);
     if (approximated > 0) notices.push(`${approximated} ellipse/spline(s) written as fine polylines (R12 has no ELLIPSE/SPLINE).`);
     return { text, notices };
   }
   const layerName = sanitizeLayerName(out.layerName) || 'CUT';
   const doc = createBlankDocument(name, result.units);
+  // The bend layers draw with the source drawing's pattern lengths (DXF/DWG table, LTSCALE).
+  if (marks.length > 0) doc.settings = linetypeSettings(result.linetypes, result.units);
   const color = aciToHex(out.colorAci);
   const cutLayer = { name: layerName, color, linetype: 'CONTINUOUS' as const, lineweight: 0.25, visible: true, frozen: false, locked: false, printable: true };
   doc.layers = layerName === '0' ? [{ ...doc.layers[0], ...cutLayer }] : [{ ...doc.layers[0], name: '0' }, cutLayer];
+  for (const m of marks) {
+    doc.layers.push({ ...cutLayer, name: m.name, color: aciToHex(m.colorAci), linetype: m.linetype as Layer['linetype'], ...(m.linetypeName ? { linetypeName: m.linetypeName } : {}) });
+  }
   doc.currentLayer = layerName;
   // Model space only: no paper-space layouts/viewports or title-block metadata in a CAM file.
   doc.layouts = [];
-  // Layer colours are stored as hex; a few ACI numbers (e.g. 250–255 greys) do not map back to the
-  // same number — then every entity carries the exact ACI itself.
-  const exactAci = hexToClosestAci(color) === out.colorAci;
   // A near-full arc (sweep within ELLIPSE_FULL_EPS of 2π) is a closed contour everywhere in the
   // engine — write it as the CIRCLE it is, like the R12 writer does.
   const asCircle = (e: CadEntity): CadEntity => {
@@ -2865,17 +3419,31 @@ export function writeLaserDxf(result: LaserCleanupResult, out: LaserOutputOption
     const { startAngle: _s, endAngle: _e, clockwise: _c, ...rest } = e;
     return { ...rest, type: 'circle' } as unknown as CadEntity;
   };
-  doc.entities = result.kept.filter((e) => laserWritable(e, 'R2000')).map(asCircle).map((e) => ({
-    ...e,
-    ...(e.type === 'polyline' ? { width: undefined } : {}),
-    layer: layerName,
-    color: exactAci ? 'BYLAYER' : color,
-    colorAci: exactAci ? undefined : out.colorAci,
-    colorTrueColor: undefined,
-    linetype: 'BYLAYER',
-    lineweight: -1,
-    ltscale: 1,
-  })) as CadEntity[];
+  // Layer colours are stored as hex; a few ACI numbers (e.g. 250–255 greys) do not map back to the
+  // same number — then every entity carries the exact ACI itself.
+  const onLayer = (list: readonly CadEntity[], layer: string, aci: number) => {
+    const hex = aciToHex(aci);
+    const exact = hexToClosestAci(hex) === aci;
+    return list.filter((e) => laserWritable(e, 'R2000')).map(asCircle).map((e) => ({
+      ...e,
+      ...(e.type === 'polyline' ? { width: undefined } : {}),
+      layer,
+      color: exact ? 'BYLAYER' : hex,
+      colorAci: exact ? undefined : aci,
+      colorTrueColor: undefined,
+      linetype: 'BYLAYER',
+      lineweight: -1,
+      ltscale: 1,
+    })) as CadEntity[];
+  };
+  // A mark object drawn with another linetype than its layer keeps its own (and its own linetype scale).
+  const marked = marks.flatMap((m) =>
+    m.entities.flatMap((src, i) => onLayer([src], m.name, m.colorAci).map((e) => {
+      const lt = m.entityLinetypes[i];
+      const ltscale = Number.isFinite(src.ltscale) && src.ltscale > 0 ? src.ltscale : 1;
+      return { ...e, ltscale, ...(lt ? { linetype: lt.linetype, linetypeName: lt.linetypeName } : {}) } as CadEntity;
+    })));
+  doc.entities = [...onLayer(result.kept, layerName, out.colorAci), ...marked];
   return { text: writeDxf(doc, { version: 'AC1015' }), notices };
 }
 
@@ -2909,23 +3477,49 @@ export function applyLaserCleanupToDocument(doc: CadDocument, result: LaserClean
   const removed = new Set(result.removedTopLevelIds);
   const consumed = new Set(result.joinedSources);
   const consumedIds = new Set(result.joinedSources.map((e) => e.id));
+  // Kept bend lines and engraving objects stay on their own layer (and exploded block children land there too),
+  // so Apply to Drawing matches the saved DXF and "After" preview.
+  const marks = [...(result.bendLines ?? []), ...(result.bendNotes ?? []), ...(result.engraveItems ?? [])];
+  const bendLayer = new Map<CadEntity, LaserBendLine>(marks.map((b) => [b.entity, b]));
+  const bendById = new Map(marks.filter((b) => b.sourceId === b.entity.id).map((b) => [b.entity.id, b]));
+  const usedBendLayers = new Map<string, LaserBendLine>();
+  const onBendLayer = <T extends CadEntity>(e: T, b: LaserBendLine | undefined): T => {
+    if (!b) return e;
+    // The first bend line on a new layer gives it its linetype (a note never does).
+    const key = b.layer.toLowerCase();
+    if (!usedBendLayers.has(key) || (TEXT_TYPES.has(usedBendLayers.get(key)!.entity.type) && !TEXT_TYPES.has(e.type))) usedBendLayers.set(key, b);
+    if (e.layer === b.layer) return e;
+    // A ByLayer line keeps the dash it was drawn with on its old layer.
+    const keepDash = !TEXT_TYPES.has(e.type) && e.linetype === 'BYLAYER' && b.linetype && b.linetype !== 'CONTINUOUS';
+    return { ...e, layer: b.layer, ...(keepDash ? { linetype: b.linetype as LinetypeName, ...(b.linetypeName ? { linetypeName: b.linetypeName } : {}) } : {}) };
+  };
   const entities: CadEntity[] = [];
   for (const e of doc.entities) {
     if (removed.has(e.id)) continue;
     const partial = result.partialInserts[e.id];
     if (partial) {
-      for (const c of partial) if (!consumed.has(c)) entities.push({ ...c, id: childIds?.get(c) ?? createId() } as CadEntity);
+      for (const c of partial) if (!consumed.has(c)) entities.push(onBendLayer({ ...c, id: childIds?.get(c) ?? createId() } as CadEntity, bendLayer.get(c)));
       continue;
     }
     // Merged into a joined polyline (same as the "After" preview) — the polyline is added below.
     if (consumed.has(e) || consumedIds.has(e.id)) continue;
-    entities.push(e);
+    entities.push(onBendLayer(e, bendById.get(e.id)));
+  }
+  let layers = doc.layers;
+  for (const [key, b] of usedBendLayers) {
+    if (layers.some((l) => l.name.toLowerCase() === key)) continue;
+    const aci = b.aci >= 1 && b.aci <= 255 && b.aci !== 7 ? b.aci : 1;
+    const linetype = (TEXT_TYPES.has(b.entity.type) ? undefined : b.linetype) ?? 'CONTINUOUS';
+    layers = [...layers, {
+      name: b.layer, color: aciToHex(aci), colorAci: aci, linetype: linetype as Layer['linetype'], ...(b.linetypeName && linetype !== 'CONTINUOUS' ? { linetypeName: b.linetypeName } : {}),
+      lineweight: 0.25, visible: true, frozen: false, locked: false, printable: true,
+    }];
   }
   // Only objects that joining created are new — untouched blocks stay block references. They keep
   // the id the result gave them, so applying the same result twice adds nothing the second time.
   const present = new Set(doc.entities.map((e) => e.id));
   for (const k of result.joinedCreated) if (!present.has(k.id)) entities.push({ ...k } as CadEntity);
-  return { ...doc, entities };
+  return layers === doc.layers ? { ...doc, entities } : { ...doc, layers, entities };
 }
 
 /**
@@ -2944,6 +3538,129 @@ export function planLaserCleanupApply(result: LaserCleanupResult): { childIds: M
   };
   const ids = (list: CadEntity[]) => [...new Set(list.map(idOf))];
   return { childIds, openIds: ids(result.leftovers.open), overlapIds: ids(result.leftovers.overlapping) };
+}
+
+export type SplitLaserEntityCategory =
+  | 'titleblock'
+  | 'dimension'
+  | 'bend'
+  | 'centerline'
+  | 'hatch'
+  | 'construction'
+  | 'hidden';
+
+/**
+ * Shared Laser Clean entity classification for Split Parts (opdel-emner-ramme-03):
+ * reuses the exact same layer-name dictionary (`classifyCadName`) and linetype checks
+ * (`isDashedLinetype`, `isCenterLinetype`) as `cleanDocumentForLaser`.
+ */
+export function classifyEntityForSplit(
+  ent: CadEntity,
+  doc: CadDocument,
+): SplitLaserEntityCategory | null {
+  if (ent.type === 'hatch' || ent.type === 'gradient') return 'hatch';
+  const cat = classifyCadName(ent.layer, false);
+  if (
+    cat === 'titleblock' ||
+    cat === 'dimension' ||
+    cat === 'bend' ||
+    cat === 'centerline' ||
+    cat === 'hatch' ||
+    cat === 'construction' ||
+    cat === 'hidden'
+  ) {
+    return cat;
+  }
+  if (ent.type === 'line' || (ent.type === 'polyline' && !ent.closed)) {
+    const lt = resolveEntityLinetype(ent, doc);
+    if (isCenterLinetype(lt)) return 'centerline';
+    if (isDashedLinetype(lt)) return 'bend';
+  }
+  return null;
+}
+
+/**
+ * Shared Laser Clean geometric drawing-frame & title-block detector for Split Parts (opdel-emner-ramme-03):
+ * runs Laser Clean's own `detectFrame` on the supplied geometry and text entities without duplicating heuristics.
+ */
+export function detectLaserDrawingFrame(
+  doc: CadDocument,
+  geoEntities: readonly CadEntity[],
+  textEntities: readonly CadEntity[],
+): {
+  outerIds: Set<string>;
+  titleIds: Set<string>;
+  allIds: Set<string>;
+  outerBBox: BBox | null;
+  titleBBox: BBox | null;
+} {
+  const empty = {
+    outerIds: new Set<string>(),
+    titleIds: new Set<string>(),
+    allIds: new Set<string>(),
+    outerBBox: null,
+    titleBBox: null,
+  };
+  if (geoEntities.length === 0) return empty;
+  const profile = getDefaultLaserProfile();
+  const units = doc.settings?.units ?? 'mm';
+  const tol = Math.max(0, profile.joinToleranceMm) / mmPerUnit(units);
+  const ctx: ClassifyCtx = {
+    doc,
+    profile,
+    rules: effectiveLaserRules(profile),
+    tol: Math.max(tol, 1e-9),
+    units,
+  };
+  const geoItems: FlatItem[] = geoEntities
+    .filter((e) => CUT_TYPES.has(e.type))
+    .map((e) => ({ e, sourceId: e.id, blocks: [], cat: null, exploded: false, hiddenLayer: false }));
+  const textItems: FlatItem[] = textEntities.map((e) => ({
+    e, sourceId: e.id, blocks: [], cat: 'text', exploded: false, hiddenLayer: false,
+  }));
+  const all: FlatItem[] = [...geoItems, ...textItems];
+  const detected = detectFrame(geoItems, all, ctx);
+  if (detected.length === 0) return empty;
+
+  const rects = findRectangles(geoItems, tol).sort(
+    (a, b) => (b.maxX - b.minX) * (b.maxY - b.minY) - (a.maxX - a.minX) * (a.maxY - a.minY),
+  );
+  const outerRect = rects[0];
+  const outerItemSet = new Set<FlatItem>(outerRect ? outerRect.items : []);
+  if (outerRect) {
+    const W = outerRect.maxX - outerRect.minX;
+    const H = outerRect.maxY - outerRect.minY;
+    const innerRect = rects.find((r) => {
+      if (r === outerRect) return false;
+      const m = [r.minX - outerRect.minX, outerRect.maxX - r.maxX, r.minY - outerRect.minY, outerRect.maxY - r.maxY];
+      if (m.some((v) => v < tol)) return false;
+      const maxM = Math.max(...m);
+      return maxM < 0.12 * Math.min(W, H) && Math.min(...m) > 0.15 * maxM;
+    });
+    if (innerRect) for (const it of innerRect.items) outerItemSet.add(it);
+  }
+  const outerIds = new Set<string>();
+  const titleIds = new Set<string>();
+  const allIds = new Set<string>();
+  const outerPts: Point2D[] = [];
+  const titlePts: Point2D[] = [];
+  for (const it of detected) {
+    allIds.add(it.e.id);
+    if (outerItemSet.has(it)) {
+      outerIds.add(it.e.id);
+      outerPts.push(...entityPoints(it.e));
+    } else {
+      titleIds.add(it.e.id);
+      titlePts.push(...entityPoints(it.e));
+    }
+  }
+  return {
+    outerIds,
+    titleIds,
+    allIds,
+    outerBBox: bboxOfPoints(outerPts),
+    titleBBox: bboxOfPoints(titlePts),
+  };
 }
 
 export type { ArcEntity, EllipseEntity, SplineEntity };

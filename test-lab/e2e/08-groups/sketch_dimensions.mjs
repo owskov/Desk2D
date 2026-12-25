@@ -5,12 +5,16 @@
  * Ribbon > Parametric > Sketch Dim, type the length in the dimension and watch the geometry follow.
  * Covers verb-first and noun-first, OSNAP while placing, the actionable error for a bad value, Esc,
  * a driven (reference) dimension in parentheses, double-click editing, and Undo / Redo.
+ * Phase 2: radius / diameter on a circle and an arc (R/Ø chips, 12,5 typed with a decimal comma), an angle
+ * between two lines with the quadrant chosen by the mouse, a conflict named in plain words and outlined in red
+ * with Add as driven in the box, Esc in the box back to picking, and double-click edits of a diameter and an angle.
  */
 
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 
 const near = (a, b, tol = 1e-6) => Math.abs(a - b) <= tol;
+const lineDeg = (l) => (Math.atan2(l.p2.y - l.p1.y, l.p2.x - l.p1.x) * 180) / Math.PI;
 const lineLen = (l) => Math.hypot(l.p2.x - l.p1.x, l.p2.y - l.p1.y);
 const lineMid = (l) => ({ x: (l.p1.x + l.p2.x) / 2, y: (l.p1.y + l.p2.y) / 2 });
 const edgeOf = (pl, i) => {
@@ -20,6 +24,15 @@ const edgeOf = (pl, i) => {
 };
 /** Same rule as the app's sketchDimensionTextPoint(): the middle of the dimension text. */
 const dimTextPoint = (dim) => {
+  if (dim.dimType === 'radius' || dim.dimType === 'diameter') return { ...dim.textPos };
+  if (dim.dimType === 'angular') {
+    const u = (p) => { const l = Math.hypot(p.x - dim.p1.x, p.y - dim.p1.y); return { x: (p.x - dim.p1.x) / l, y: (p.y - dim.p1.y) / l }; };
+    const u1 = u(dim.p2);
+    const u2 = u(dim.p3);
+    const r = Math.hypot(dim.textPos.x - dim.p1.x, dim.textPos.y - dim.p1.y);
+    const m = Math.hypot(u1.x + u2.x, u1.y + u2.y);
+    return { x: dim.p1.x + ((u1.x + u2.x) / m) * r, y: dim.p1.y + ((u1.y + u2.y) / m) * r };
+  }
   const mx = (dim.p1.x + dim.p2.x) / 2;
   const my = (dim.p1.y + dim.p2.y) / 2;
   if (dim.dimType === 'linear' && dim.linearDir === 'horizontal') return { x: mx, y: dim.textPos.y };
@@ -35,7 +48,7 @@ const dimTextPoint = (dim) => {
 
 export default {
   id: 'sketch_dimensions',
-  title: 'Sketch dimensions: rough sketch, mouse-placed driving dimensions, value in the dimension, driven, double-click edit, Esc & Undo',
+  title: 'Sketch dimensions: rough sketch, mouse-placed driving lengths, radii, diameters and angles, value in the dimension, conflicts, driven, double-click edit, Esc & Undo',
   commands: ['SKETCHDIM'],
   async run(ctx) {
     const { assert, submitCli, recordStep, getActiveDoc, worldToPagePoint, waitForMeasuredCanvas, clickRibbonTab, clickRibbonTool, waitRaf, inspectOpenModalForDeadEnd } = ctx;
@@ -130,12 +143,12 @@ export default {
         await startTool();
         await expectStep('PICK', 'Start');
         const banner = page.locator('.drafting-prompt');
-        assert(await banner.isVisible() && /line or a polyline edge/i.test(await banner.innerText()), 'Missing pick prompt');
+        assert(await banner.isVisible() && /polyline edge, a circle or an arc/i.test(await banner.innerText()), 'Missing pick prompt');
 
         // A click in empty space explains what to do and keeps the tool running.
         await click(40, 120);
         const empty = await expectStep('PICK', 'Empty click');
-        assert(empty.lastLogs.some((l) => /There is no line here/i.test(l)), 'Empty click must explain what to click');
+        assert(empty.lastLogs.some((l) => /There is no line, circle or arc here/i.test(l)), 'Empty click must explain what to click');
 
         const line = entity(await getActiveDoc(page), lineId);
         const mid = lineMid(line);
@@ -177,7 +190,7 @@ export default {
         return 'line driven to 60; zero value refused with a fix';
       });
 
-      await recordStep('Sketch Dim', 'Esc', 'Cancel a dimension in progress', async () => {
+      await recordStep('Sketch Dim', 'Esc', 'Esc in the box goes back to picking, Esc again ends', async () => {
         await expectStep('PICK', 'Still running');
         const depth = (await state()).undoDepth;
         const count = (await getActiveDoc(page)).entities.length;
@@ -187,10 +200,13 @@ export default {
         await click(bottom.x, bottom.y - 10);
         await expectStep('VALUE', 'Place');
         await key('Escape');
-        const s = await state();
-        assert(!s.activeCommand, 'Esc in the value box must end the tool');
-        assert(s.undoDepth === depth && (await getActiveDoc(page)).entities.length === count, 'Esc must not add anything');
-        return 'Esc removed the half-made dimension';
+        const back = await expectStep('PICK', 'Esc in the value box');
+        assert(back.lastLogs.some((l) => /not added/i.test(l)), 'Esc in the box must say the dimension was not added');
+        assert(!(await placeBox.count()), 'Esc must close the value box');
+        assert(back.undoDepth === depth && (await getActiveDoc(page)).entities.length === count, 'Esc must not add anything');
+        await key('Escape');
+        assert(!(await state()).activeCommand, 'Esc again must end the tool');
+        return 'Esc went back to picking without the half-made dimension; Esc again ended the tool';
       });
 
       await recordStep('Sketch Dim', 'Noun-first polyline', 'Horizontal chip, OSNAP while placing', async () => {
@@ -404,8 +420,376 @@ export default {
         assert(/^A length must be greater than 0/.test((await err.innerText()).trim()), 'The whole error text must be readable');
         await capture('08-top-error');
         await key('Escape');
-        assert(!(await state()).activeCommand, 'Esc ends the tool');
+        await expectStep('PICK', 'Esc in the box');
+        await key('Escape');
+        assert(!(await state()).activeCommand, 'Esc again ends the tool');
         return 'box clamped inside the canvas with the full message';
+      });
+
+      // ---------------------------------------------------------------- phase 2: circles, arcs and angles
+      const redPixels = () => page.evaluate(() => {
+        const ov = document.querySelector('[data-testid="cad-overlay-canvas"]');
+        const d = ov.getContext('2d').getImageData(0, 0, ov.width, ov.height).data;
+        let n = 0;
+        for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 120 && d[i] > 200 && d[i + 1] < 110 && d[i + 2] < 110) n++;
+        return n;
+      });
+      const boxLabel = (box) => box.locator('.constraint-inline-kind').innerText();
+      let circleId;
+      let arcId;
+      await recordStep('Sketch Dim', 'Circle and arc', 'Diameter by default on a circle, Radius on an arc, R/Ø chips, decimal comma', async () => {
+        await key('Escape');
+        for (const input of ['ZOOM', 'W', '-60,-120', '220,160']) await submitCli(page, input);
+        for (const input of ['CIRCLE', '140,100', '12']) await submitCli(page, input);
+        await key('Escape');
+        for (const input of ['ARC', '115,60', '125,70', '135,60']) await submitCli(page, input);
+        await key('Escape');
+        const doc0 = await getActiveDoc(page);
+        circleId = doc0.entities.find((e) => e.type === 'circle')?.id;
+        arcId = doc0.entities.find((e) => e.type === 'arc')?.id;
+        assert(circleId && arcId, 'Expected a circle and an arc');
+        const depth = (await state()).undoDepth;
+
+        await startTool();
+        await expectStep('PICK', 'Start');
+        await click(152, 100);
+        const placing = await expectStep('PLACE', 'Pick the circle');
+        assert(/diameter dimension/i.test(placing.activeCommand.prompt), 'A circle must start as a diameter: ' + placing.activeCommand.prompt);
+        assert(await page.locator('.cli-opt-chip', { hasText: /^Radius$/i }).isVisible() &&
+          await page.locator('.cli-opt-chip', { hasText: /^Diameter$/i }).isVisible(), 'Radius and Diameter chips must be offered');
+        await moveTo(168, 112);
+        await capture('11-circle-ghost');
+        await click(168, 112);
+        await expectStep('VALUE', 'Place the diameter');
+        assert(/^Diameter$/i.test((await boxLabel(placeBox)).trim()), 'The box must say Diameter');
+        const input = page.getByTestId('sketch-dim-place-box-input');
+        assert(near(Number(await input.inputValue()), 24, 0.01), 'The box must show the measured diameter');
+        await input.fill('30');
+        await key('Enter');
+        await expectStep('PICK', 'After the diameter');
+        let doc = await getActiveDoc(page);
+        const circle = entity(doc, circleId);
+        assert(near(circle.radius, 15) && near(circle.center.x, 140) && near(circle.center.y, 100), 'The circle must get diameter 30 around the same centre');
+        const dRule = (doc.constraints ?? []).find((c) => c.kind === 'diameter' && c.entityIds[0] === circleId);
+        assert(dRule?.dimensionId && entity(doc, dRule.dimensionId)?.dimType === 'diameter', 'The diameter dimension must own the existing diameter rule');
+        assert((await state()).undoDepth === depth + 1, 'One dimension = one Undo step');
+        await capture('12-circle-30');
+
+        // The arc starts as a radius; 12,5 with a decimal comma is 12.5.
+        await click(125, 70);
+        const arcPlace = await expectStep('PLACE', 'Pick the arc');
+        assert(/radius dimension/i.test(arcPlace.activeCommand.prompt), 'An arc must start as a radius');
+        await page.locator('.cli-opt-chip', { hasText: /^Diameter$/i }).click();
+        await waitRaf(page);
+        assert(/diameter dimension/i.test((await state()).activeCommand.prompt), 'The Diameter chip must switch to Ø');
+        await page.locator('.cli-opt-chip', { hasText: /^Radius$/i }).click();
+        await waitRaf(page);
+        await click(138, 82);
+        await expectStep('VALUE', 'Place the radius');
+        assert(/^Radius$/i.test((await boxLabel(placeBox)).trim()), 'The box must say Radius');
+        await page.getByTestId('sketch-dim-place-box-input').fill('12,5');
+        await key('Enter');
+        await expectStep('PICK', 'After the radius');
+        doc = await getActiveDoc(page);
+        assert(near(entity(doc, arcId).radius, 12.5), 'The arc must get radius 12.5 from "12,5"');
+        const rRule = (doc.constraints ?? []).find((c) => c.kind === 'radius' && c.entityIds[0] === arcId);
+        assert(rRule?.dimensionId && rRule.expression === '12.5', 'The radius rule must store 12.5, got ' + JSON.stringify(rRule));
+        await capture('13-arc-12-5');
+        return 'circle Ø30 and arc R12.5 (typed 12,5), one Undo step each';
+      });
+
+      await recordStep('Sketch Dim', 'Conflict', 'Names the dimension in the way, outlines it in red, Add as driven in the box', async () => {
+        await expectStep('PICK', 'Still running');
+        const depth = (await state()).undoDepth;
+        await click(155, 100);
+        await expectStep('PLACE', 'Pick the dimensioned circle again');
+        await page.locator('.cli-opt-chip', { hasText: /^Radius$/i }).click();
+        await waitRaf(page);
+        await click(150, 128);
+        await expectStep('VALUE', 'Place a radius');
+        const before = await redPixels();
+        await page.getByTestId('sketch-dim-place-box-input').fill('20');
+        await key('Enter');
+        await expectStep('VALUE', 'Conflict keeps the box open');
+        const err = page.getByTestId('sketch-dim-place-box-error');
+        const text = (await err.innerText()).trim();
+        assert(/because of the dimension “.*30”/.test(text) && /marked in red/.test(text), 'The conflict must name the diameter dimension in plain words: ' + text);
+        const after = await redPixels();
+        assert(after > before + 40, `The dimension in the way must be outlined in red (${before} → ${after} red pixels)`);
+        assert((await state()).undoDepth === depth && near(entity(await getActiveDoc(page), circleId).radius, 15), 'A conflict must not change the drawing');
+        // The box moves aside so the outlined diameter dimension stays visible.
+        const dDim = dims(await getActiveDoc(page)).find((d) => d.dimType === 'diameter');
+        const dText = await worldToPagePoint(page, dDim.textPos.x, dDim.textPos.y);
+        const bb = await placeBox.boundingBox();
+        assert(!(dText.x >= bb.x && dText.x <= bb.x + bb.width && dText.y >= bb.y && dText.y <= bb.y + bb.height),
+          `The value box must not cover the dimension in the way: box ${JSON.stringify(bb)}, dimension text ${JSON.stringify(dText)}`);
+        const action = page.getByTestId('sketch-dim-place-box-action');
+        assert(await action.isVisible() && /^Add as driven$/i.test((await action.innerText()).trim()), 'The box must offer Add as driven');
+        await capture('14-conflict');
+        await action.click();
+        await waitRaf(page);
+        await expectStep('PICK', 'After Add as driven');
+        const doc = await getActiveDoc(page);
+        const driven = dims(doc).filter((d) => d.dimType === 'radius' && d.textOverride === '(<>)');
+        assert(driven.length === 1, 'Add as driven must place the radius in parentheses');
+        assert(near(entity(doc, circleId).radius, 15) && (await state()).undoDepth === depth + 1, 'Driven: nothing moves, one Undo step');
+        await key('Escape');
+        return 'conflict named and outlined in red; Add as driven from the box';
+      });
+
+      let lineA;
+      let lineB;
+      await recordStep('Sketch Dim', 'Angle between two lines', 'Two clicks, the mouse picks the quadrant, type the angle', async () => {
+        await key('Escape');
+        for (const input of ['LINE', '0,-90', '50,-90']) await submitCli(page, input);
+        await key('Escape');
+        for (const input of ['LINE', '60,-100', '90,-60']) await submitCli(page, input);
+        await key('Escape');
+        const lines = (await getActiveDoc(page)).entities.filter((e) => e.type === 'line');
+        lineA = lines.at(-2).id;
+        lineB = lines.at(-1).id;
+        const depth = (await state()).undoDepth;
+        await startTool();
+        await click(25, -90);
+        await expectStep('PLACE', 'Pick the first line');
+        await click(75, -80);
+        const anglePlace = await expectStep('PLACE', 'Pick the second line');
+        assert(/into the angle/i.test(anglePlace.activeCommand.prompt), 'The second line must start an angle: ' + anglePlace.activeCommand.prompt);
+        // The obtuse sector between the two drawn lines (between their bodies, left of the crossing point).
+        await moveTo(55, -80);
+        await capture('15-angle-ghost');
+        await click(55, -80);
+        await expectStep('VALUE', 'Place the angle');
+        assert(/^Angle$/i.test((await boxLabel(placeBox)).trim()), 'The box must say Angle');
+        const shown = Number(await page.getByTestId('sketch-dim-place-box-input').inputValue());
+        assert(near(shown, 180 - (Math.atan2(4, 3) * 180) / Math.PI, 0.01), 'The box must show the angle of the chosen sector, got ' + shown);
+        await page.getByTestId('sketch-dim-place-box-input').fill('120');
+        await key('Enter');
+        await expectStep('PICK', 'After the angle');
+        const doc = await getActiveDoc(page);
+        const theta = lineDeg(entity(doc, lineB)) - lineDeg(entity(doc, lineA));
+        assert(near(theta, 60, 1e-4), `The chosen (obtuse) sector must be 120°, so the lines are 60° apart; got ${theta}`);
+        const rule = (doc.constraints ?? []).find((c) => c.kind === 'angle' && c.dimensionId);
+        assert(rule && rule.entityIds.join() === [lineA, lineB].join(), 'The angle dimension must own the existing angle rule on both lines');
+        assert(dims(doc).some((d) => d.dimType === 'angular' && d.id === rule.dimensionId), 'Expected the angular dimension');
+        assert((await state()).undoDepth === depth + 1, 'One dimension = one Undo step');
+        await capture('16-angle-120');
+        await key('Escape');
+        return 'angle in the mouse-chosen sector driven to 120°';
+      });
+
+      await recordStep('Sketch Dim', 'Double-click a diameter and an angle', 'Type the number in the dimension, geometry follows, Undo', async () => {
+        await key('Escape');
+        const doc0 = await getActiveDoc(page);
+        const dDim = dims(doc0).find((d) => d.dimType === 'diameter' && !d.textOverride);
+        const tp = dimTextPoint(dDim);
+        let pos = await worldToPagePoint(page, tp.x, tp.y);
+        await page.mouse.dblclick(pos.x, pos.y);
+        await waitRaf(page);
+        assert(await editBox.isVisible() && /^Diameter$/i.test((await boxLabel(editBox)).trim()), 'Double-click must open the diameter box');
+        assert((await page.getByTestId('sketch-dim-edit-box-input').inputValue()) === '30', 'The box must show 30');
+        await page.getByTestId('sketch-dim-edit-box-input').fill('36');
+        await key('Enter');
+        assert(near(entity(await getActiveDoc(page), circleId).radius, 18), 'The circle must follow the new diameter');
+        assert(!(await editBox.count()), 'The box closes after Enter');
+
+        const aDim = dims(await getActiveDoc(page)).find((d) => d.dimType === 'angular' && !d.textOverride);
+        const at = dimTextPoint(aDim);
+        pos = await worldToPagePoint(page, at.x, at.y);
+        await page.mouse.dblclick(pos.x, pos.y);
+        await waitRaf(page);
+        assert(await editBox.isVisible() && /^Angle$/i.test((await boxLabel(editBox)).trim()), 'Double-click must open the angle box');
+        await page.getByTestId('sketch-dim-edit-box-input').fill('100');
+        await key('Enter');
+        let doc = await getActiveDoc(page);
+        assert(near(lineDeg(entity(doc, lineB)) - lineDeg(entity(doc, lineA)), 80, 1e-4), 'The lines must follow the new angle (100° sector)');
+        await capture('17-edit-angle-100');
+        await key('Control+z');
+        doc = await getActiveDoc(page);
+        assert(near(lineDeg(entity(doc, lineB)) - lineDeg(entity(doc, lineA)), 60, 1e-4), 'Undo must restore 120°');
+        assert(near(entity(doc, circleId).radius, 18), 'Undo takes back one change at a time');
+        return 'Ø30 → Ø36 and 120° → 100° in the dimension; Undo one step';
+      });
+
+      // skitsemaal-hjoerne-01: ends that meet keep meeting (finde-fejl-20261224-1445 K1).
+      await recordStep('Sketch Dim', 'Corners stay together', 'Angle on LINE 0,0 → 50,0 → 50,40 → 90,40, radius on its fillet arc and a length on the corner, one Ctrl+Z each', async () => {
+        await key('Escape');
+        for (const input of ['ZOOM', 'W', '-30,-290', '110,-130']) await submitCli(page, input);
+        for (const input of ['LINE', '0,-200', '50,-200', '50,-160', '90,-160']) await submitCli(page, input);
+        await key('Escape');
+        for (const input of ['LINE', '0,-280', '40,-280']) await submitCli(page, input);
+        await key('Escape');
+        for (const input of ['LINE', '50,-270', '50,-240']) await submitCli(page, input);
+        await key('Escape');
+        const s45 = 10 * Math.SQRT1_2;
+        for (const input of ['ARC', '40,-280', `${40 + s45},${-270 - s45}`, '50,-270']) await submitCli(page, input);
+        await key('Escape');
+        const doc0 = await getActiveDoc(page);
+        const ls = doc0.entities.filter((e) => e.type === 'line');
+        const [ca, cb, cc, fa, fb] = ls.slice(-5).map((e) => e.id);
+        const arc = doc0.entities.filter((e) => e.type === 'arc').at(-1);
+        const meets = (p, q) => near(p.x, q.x, 1e-5) && near(p.y, q.y, 1e-5);
+        const arcEnd = (a, t) => ({ x: a.center.x + a.radius * Math.cos(t), y: a.center.y + a.radius * Math.sin(t) });
+        const depth = (await state()).undoDepth;
+
+        // Angle 60° on the corner: the second line turns about the corner (it used to turn about its middle).
+        await startTool();
+        await click(25, -200);
+        await expectStep('PLACE', 'Pick the first corner line');
+        await click(50, -180);
+        await expectStep('PLACE', 'Pick the second corner line');
+        await moveTo(45, -195);
+        await click(45, -195);
+        await expectStep('VALUE', 'Place the corner angle');
+        await page.getByTestId('sketch-dim-place-box-input').fill('60');
+        await key('Enter');
+        await expectStep('PICK', 'After the corner angle');
+        let doc = await getActiveDoc(page);
+        const a1 = entity(doc, ca);
+        const b1 = entity(doc, cb);
+        assert(meets(a1.p2, b1.p1), `The corner must stay closed, got ${JSON.stringify([a1.p2, b1.p1])}`);
+        assert(meets(a1.p1, { x: 0, y: -200 }) && meets(a1.p2, { x: 50, y: -200 }), 'The first line must stay where it was');
+        assert(near(lineLen(b1), 40, 1e-5), 'The second line must keep its length 40, got ' + lineLen(b1));
+        assert(near(Math.abs(lineDeg(b1) - lineDeg(a1)), 120, 1e-4), 'The corner must be 60°');
+        // The edge after the corner moves along, level and 40 long (User Test R3: it used to tilt by 7,67°).
+        const c1 = entity(doc, cc);
+        assert(meets(b1.p2, c1.p1) && near(c1.p1.y, c1.p2.y, 1e-5) && near(lineLen(c1), 40, 1e-5), 'The next edge must stay level and 40 long, got ' + JSON.stringify([c1.p1, c1.p2]));
+        assert((await state()).undoDepth === depth + 1, 'One angle = one Undo step');
+        await capture('18-corner-angle-60');
+
+        // Radius 20 on the R10 fillet arc: it stays on both lines like a new fillet (it used to let go by 10).
+        await click(40 + s45, -270 - s45);
+        await expectStep('PLACE', 'Pick the fillet arc');
+        await click(60, -290);
+        await expectStep('VALUE', 'Place the fillet radius');
+        await page.getByTestId('sketch-dim-place-box-input').fill('20');
+        await key('Enter');
+        await expectStep('PICK', 'After the fillet radius');
+        doc = await getActiveDoc(page);
+        const f2 = entity(doc, arc.id);
+        const la = entity(doc, fa);
+        const lb = entity(doc, fb);
+        assert(near(f2.radius, 20, 1e-6), 'The arc must get radius 20');
+        assert(meets(arcEnd(f2, f2.startAngle), la.p2) && meets(arcEnd(f2, f2.endAngle), lb.p1), 'The arc must stay on both lines');
+        assert(meets(la.p1, { x: 0, y: -280 }) && meets(lb.p2, { x: 50, y: -240 }), 'The far ends of the lines must stay');
+        assert(meets(la.p2, { x: 30, y: -280 }) && meets(lb.p1, { x: 50, y: -260 }), 'The lines must be trimmed to the new fillet');
+        assert((await state()).undoDepth === depth + 2, 'One radius = one Undo step');
+        await capture('19-fillet-r20');
+
+        // Length 70 on the first corner line: it grows without turning and the turned second line moves along without
+        // turning or changing length (User Test R2 B1: it used to tilt both).
+        const b2 = entity(doc, cb);
+        await click(25, -200);
+        await expectStep('PLACE', 'Pick the first corner line for a length');
+        await click(25, -215);
+        await expectStep('VALUE', 'Place the corner length');
+        await page.getByTestId('sketch-dim-place-box-input').fill('70');
+        await key('Enter');
+        await expectStep('PICK', 'After the corner length');
+        doc = await getActiveDoc(page);
+        const a3 = entity(doc, ca);
+        const b3 = entity(doc, cb);
+        assert(meets(a3.p1, { x: 0, y: -200 }) && meets(a3.p2, { x: 70, y: -200 }), `The first line must grow to 70 without turning, got ${JSON.stringify([a3.p1, a3.p2])}`);
+        assert(meets(a3.p2, b3.p1), 'The corner must stay closed after the length');
+        assert(near(lineLen(b3), 40, 1e-5) && near(lineDeg(b3), lineDeg(b2), 1e-4), 'The second line must move along without turning or stretching');
+        assert((await state()).undoDepth === depth + 3, 'One length = one Undo step');
+        await capture('19b-corner-length-70');
+        await key('Escape');
+
+        // One Ctrl+Z each takes the whole change back.
+        await key('Control+z');
+        doc = await getActiveDoc(page);
+        assert(meets(entity(doc, ca).p2, { x: 50, y: -200 }) && meets(entity(doc, cb).p2, b2.p2), 'Ctrl+Z must restore the corner before the length');
+        await key('Control+z');
+        doc = await getActiveDoc(page);
+        assert(near(entity(doc, arc.id).radius, 10, 1e-9) && meets(entity(doc, fa).p2, { x: 40, y: -280 }), 'Ctrl+Z must restore the R10 fillet and its lines');
+        await key('Control+z');
+        doc = await getActiveDoc(page);
+        assert(meets(entity(doc, cb).p2, { x: 50, y: -160 }) && !(doc.constraints ?? []).some((c) => c.entityIds.includes(ca)), 'Ctrl+Z must restore the corner and remove its rules');
+        assert((await state()).undoDepth === depth, 'Three Ctrl+Z, back to the start');
+        return 'corner closed at 60° with the second line still 40 long; fillet R10 → R20 trimmed both lines; length 70 moved the corner without turning; one Ctrl+Z each';
+      });
+
+      await recordStep('Sketch Dim', 'Command line in all 13 languages at 1280 px', 'Every step fits on one row (User Test R1 bug 1)', async () => {
+        const langs = ['en', 'da', 'de', 'es', 'fr', 'it', 'nl', 'no', 'pl', 'pt', 'sv', 'tr', 'zh'];
+        const lp = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 800 } });
+        const problems = [];
+        try {
+          let p = lp.page;
+          const canvasH = async () => (await p.getByTestId('cad-scene-canvas').boundingBox()).height;
+          const at = async (x, y) => {
+            await waitForMeasuredCanvas(p);
+            const pos = await worldToPagePoint(p, x, y);
+            await p.mouse.move(pos.x, pos.y, { steps: 3 });
+            await waitRaf(p);
+            await p.mouse.click(pos.x, pos.y);
+            await waitRaf(p);
+          };
+          const mode = async () => (await p.evaluate(() => window.__DESK2D_TEST__.getStateSummary())).activeCommand?.mode ?? null;
+          for (const lang of langs) {
+            // A fresh tab per language (same profile, so Preview stays on), the language set before the app loads.
+            await p.close();
+            p = await lp.context.newPage();
+            await p.addInitScript((l) => { try { localStorage.setItem('desk2d_ui_language_v1', l); } catch { /* ignore */ } }, lang);
+            await p.goto(ctx.baseUrl + '/', { waitUntil: 'load' });
+            await p.waitForFunction(() => Boolean(window.__DESK2D_TEST__?.getStateSummary), null, { timeout: 15000 });
+            await ctx.startBlankViaRibbon(p);
+            for (const input of ['ZOOM', 'W', '-20,-40', '160,60', 'LINE', '0,0', '50,0']) await submitCli(p, input);
+            await p.keyboard.press('Escape');
+            for (const input of ['LINE', '60,-10', '90,30']) await submitCli(p, input);
+            await p.keyboard.press('Escape');
+            for (const input of ['CIRCLE', '140,0', '10']) await submitCli(p, input);
+            await p.keyboard.press('Escape');
+            await waitRaf(p);
+            // Start from the Ribbon like a user (User Test R2): the Ribbon adds its "SketchDim · SDIM" chip to the row.
+            await p.locator('.ribbon-tab-btn[data-ribbon-tab="parametric"]').first().click();
+            await waitRaf(p);
+            await p.locator('.cad-ribbon-strip [data-ribbon-cmd="SKETCHDIM"]').first().click();
+            await waitRaf(p);
+            const base = await canvasH();
+            if (!(await p.getByTestId('cli-command-hint').isVisible())) problems.push(`${lang}: the Ribbon command chip is missing`);
+            const check = async (label) => {
+              const h = await canvasH();
+              const prompt = (await p.getByTestId('cli-prompt').innerText()).trim();
+              if (Math.abs(h - base) > 1) problems.push(`${lang} ${label}: canvas ${base}→${h}px, prompt "${prompt}"`);
+            };
+            if ((await mode()) !== 'PICK') { problems.push(`${lang}: SKETCHDIM did not start`); continue; }
+            await at(25, 0);
+            await check('length placement');
+            if (lang === 'en') {
+              // Vertical on a flat line is never a silent no-op (User Test R2 bug 2).
+              await p.locator('.cli-opt-chip', { hasText: /^Vertical$/ }).first().click();
+              await waitRaf(p);
+              const said = await p.getByTestId('cli-history').innerText();
+              if (!/measures 0, so the dimension stays \(aligned\)/.test(said)) problems.push(`en: Vertical on a flat line gave no explanation`);
+              if (!/\(aligned\)/.test(await p.getByTestId('cli-prompt').innerText())) problems.push('en: Vertical on a flat line must stay Aligned');
+            }
+            await at(25, 12);
+            await check('length value');
+            await p.keyboard.press('Escape');
+            await waitRaf(p);
+            await at(25, 0);
+            await at(75, 10);
+            await check('angle placement');
+            await at(55, 8);
+            await check('angle value');
+            await p.keyboard.press('Escape');
+            await waitRaf(p);
+            await at(150, 0);
+            await check('diameter placement');
+            await at(156, 14);
+            await check('diameter value');
+            await p.keyboard.press('Escape');
+            await waitRaf(p);
+            await check('pick');
+            await p.keyboard.press('Escape');
+          }
+          assert(!lp.guards.telemetry.pageErrors.length, 'Page errors (languages)');
+        } finally {
+          await lp.context.close();
+        }
+        assert(problems.length === 0, 'The command line must not wrap:\n' + problems.join('\n'));
+        return `${langs.length} languages × 7 steps fit on one command-line row at 1280 px`;
       });
 
       assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length,

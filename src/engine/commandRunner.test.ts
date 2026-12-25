@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { collectStretchPointsInBoxes, createBlankDocument, findStretchAffectedIds, getEntityMetrics, makeBaseProps, pointInLoops, resolveCommandName } from '@core/index';
 import { syncAssociativeHatches } from '@parametric/index';
+import { commandPrompt } from '../libs/core/commandDisplay';
 import { computeCommandPreview, handleCommandInput, handleCommandPoint, isObjectPickStep, PLACEBLOCK_OPTIONS, startCommand } from './commandRunner';
 
 describe('Command Engine — Interactive AutoCAD Workflows', () => {
@@ -431,9 +432,9 @@ describe('Command Engine — Interactive AutoCAD Workflows', () => {
       expect(state.step).toBe(count);
       expect(state.options.some(o => o.keyword === 'C')).toBe(count >= 3);
       expect(state.prompt.includes('Close')).toBe(count >= 3);
-      expect(state.promptDa?.includes('Luk')).toBe(count >= 3);
+      expect(commandPrompt(state, 'da').includes('Luk (C)')).toBe(count >= 3);
       expect(state.prompt.includes('Enter')).toBe(count >= 2);
-      expect(state.promptDa?.includes('Enter')).toBe(count >= 2);
+      expect(commandPrompt(state, 'da').includes('Enter')).toBe(count >= 2);
       expect(input('abc').logs?.[0]).toContain('10,20');
     };
     expect(input('abc').logs?.[0]).toContain('10,20');

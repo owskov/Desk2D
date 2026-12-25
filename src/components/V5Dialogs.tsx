@@ -36,8 +36,16 @@ import {
   SheetSetProject,
   traceImageUnderlayEntity,
 } from '@export/index';
-import { parseDxf } from '@dxf/index';
+import { parseDxfWithStats } from '@dxf/index';
+import { openReplacementsLine } from '@core/openReplacements';
+import { commandHistoryLine } from '@core/commandDisplay';
 import { drawingBaseName } from '@core/paperSheet';
+import { historyLine, historyLineCount, historyPart } from '@core/historyMessage';
+
+// IMPORTPOINTS: how the points were imported, as the history line says it.
+const POINT_MODE_TEXT: Record<AsciiPointImportMode, string> = {
+  points: 'points', polyline: 'a polyline', 'closed-polyline': 'a closed polyline', 'points-and-labels': 'points with labels',
+};
 import {
   buildStandardPartBlock,
   insertStandardPartInDocument,
@@ -346,7 +354,8 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
     const prevDoc = prevSheetDocRef.current;
     prevSheetDocRef.current = doc;
     if (prevDoc === doc) return;
-    setSheetSet((prev) => refreshSheetSetDocument({ ...prev, sheets: prev.sheets.map((s) => ({ ...s })) }, currentSheetFileRef.current, doc, prevDoc));
+    const sheetFile = currentSheetFileRef.current;
+    setSheetSet((prev) => refreshSheetSetDocument({ ...prev, sheets: prev.sheets.map((s) => ({ ...s })) }, sheetFile, doc, prevDoc));
   }, [doc]);
   const [ssmOcg, setSsmOcg] = useState(() => SHEET_SET_DRAFTS.get(doc.id)?.includeLayers ?? true);
   const [ssmPdfA, setSsmPdfA] = useState(() => SHEET_SET_DRAFTS.get(doc.id)?.pdfA ?? false);
@@ -470,11 +479,21 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
     const next: SheetSetProject = { ...sheetSet, sheets: [...sheetSet.sheets] };
     let added = 0;
     const failedFiles: string[] = [];
+    // dxf-besked-erstattet-01: a DXF says what reading it replaced, as Open does.
+    const replacedNotes: string[] = [];
     for (const f of Array.from(files)) {
       try {
         const text = await f.text();
         const lower = f.name.toLowerCase();
-        const loadedDoc = lower.endsWith('.dxf') ? parseDxf(text, f.name) : deserializeProject(text, f.name);
+        let loadedDoc: CadDocument;
+        if (lower.endsWith('.dxf')) {
+          const read = parseDxfWithStats(text, f.name);
+          loadedDoc = read.doc;
+          const line = openReplacementsLine(f.name, read.replaced);
+          if (line) replacedNotes.push(commandHistoryLine(line, uiLang));
+        } else {
+          loadedDoc = deserializeProject(text, f.name);
+        }
         addDocumentToSheetSet(next, f.name, loadedDoc);
         added++;
       } catch (err) {
@@ -485,9 +504,10 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
       autoNumberSheetSet(next);
       setSheetSet(next);
       setStatusMsg(
-        failedFiles.length > 0
+        (failedFiles.length > 0
           ? `Added ${added} drawing file(s) -> ${next.sheets.length} total sheet(s); ${failedFiles.length} failed: ${failedFiles.join('; ')}`
-          : `Added ${added} drawing file(s) -> ${next.sheets.length} total sheet(s).`,
+          : `Added ${added} drawing file(s) -> ${next.sheets.length} total sheet(s).`)
+        + replacedNotes.map((n) => ` ${n}`).join(''),
       );
     } else if (failedFiles.length > 0) {
       setStatusMsg(`Failed to load ${failedFiles.join('; ')}`);
@@ -871,7 +891,8 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
               className="mini-btn"
               style={{ marginTop: 6 }}
               onClick={() => {
-                setSheetSet((prev) => attachOpenDrawing({ ...prev, sheets: prev.sheets.map((s) => ({ ...s })) }, currentSheetFileRef.current, doc, true));
+                const sheetFile = currentSheetFileRef.current;
+                setSheetSet((prev) => attachOpenDrawing({ ...prev, sheets: prev.sheets.map((s) => ({ ...s })) }, sheetFile, doc, true));
                 setStatusMsg(tss('The set now uses the open drawing and follows its edits.', 'Sættet bruger nu den åbne tegning og følger dens ændringer.'));
               }}
             >
@@ -912,7 +933,8 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                   if (!tracePreview || tracePreview.contourCount === 0) return;
                   const applied = onApplyDoc(
                     () => tracePreview.doc,
-                    `IMAGETRACE: Traced ${tracePreview.contourCount} vector polyline(s) onto layer ${traceLayer}.`,
+                    historyLineCount(tracePreview.contourCount, 'IMAGETRACE: Traced 1 vector polyline onto layer {layer}.',
+                      'IMAGETRACE: Traced {count} vector polylines onto layer {layer}.', { layer: traceLayer }),
                     new Set(tracePreview.createdIds),
                   );
                   if (applied) onClose();
@@ -932,7 +954,8 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                 const res = importAsciiPointsToDocument(doc, parsedPts.points, { mode: ptsMode, layer: ptsLayer });
                 const applied = onApplyDoc(
                   () => res.doc,
-                  `IMPORTPOINTS: Imported ${res.pointCount} point(s) as ${ptsMode} on layer ${ptsLayer}.`,
+                  historyLineCount(res.pointCount, 'IMPORTPOINTS: Imported 1 point as {mode} on layer {layer}.',
+                    'IMPORTPOINTS: Imported {count} points as {mode} on layer {layer}.', { mode: historyPart(POINT_MODE_TEXT[ptsMode]), layer: ptsLayer }),
                   new Set(res.createdIds),
                 );
                 if (applied) onClose();
@@ -1010,7 +1033,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                   try {
                     const source = sheetSetForDownload('pdf');
                     if (!source) return;
-                    const pdf = publishSheetSetToPdf(source, { includeLayers: ssmOcg, pdfA: ssmPdfA });
+                    const pdf = publishSheetSetToPdf(source, { includeLayers: ssmOcg, pdfA: ssmPdfA, lang: uiLang });
                     onDownloadBlob(`${sheetSetPdfBase}.pdf`, pdf, 'application/pdf');
                     setStatusMsg(
                       trFmt(ssmOcg
@@ -1082,7 +1105,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                   );
                   const applied = onApplyDoc(
                     () => res.doc,
-                    `STDPART: Inserted ${res.blockName} at (${partX}, ${partY}).`,
+                    historyLine('STDPART: Inserted {block} at ({x}, {y}).', { block: res.blockName, x: partX, y: partY }),
                     new Set([res.insertId]),
                   );
                   if (applied) onClose();
