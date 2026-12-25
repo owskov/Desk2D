@@ -125,7 +125,7 @@ export function serializeDrawingForFormat(
   }
   if (format === 'dxf') {
     const dxfDoc = baseName !== doc.name ? { ...doc, name: baseName } : doc;
-    const dxf = writeDxf(dxfDoc);
+    const dxf = writeDxf(dxfDoc, { xrefsAsBlocks: true });
     const { notes: notices, arrayNotice } = inspectDxfExport(dxfDoc, lang);
     return {
       fileName: `${baseName}.dxf`,
@@ -207,7 +207,7 @@ export async function serializeDrawingBlobForFormat(
   if (format === 'dxf') {
     return {
       fileName: `${baseName}.dxf`,
-      blob: await writeDxfBlobAsync(named, { isMemoryExhausted: opts.isMemoryExhausted }),
+      blob: await writeDxfBlobAsync(named, { isMemoryExhausted: opts.isMemoryExhausted, xrefsAsBlocks: true }),
       mimeType: 'application/dxf',
       format: 'dxf',
       notices: summarizeDxfExportSimplifications(named, opts.lang),
@@ -471,7 +471,7 @@ export function buildBatchFormatZip(
   format: 'dwg' | 'dxf' | 'f2d' | 'svg',
   archiveBaseName?: string,
   lang: AppLanguage = 'en',
-  /** DWG: also put each drawing's .f2d in the archive, which keeps everything the DWG cannot (dwg-xref-tab-01). */
+  /** DWG and DXF: also put each drawing's .f2d in the archive, which keeps everything the file cannot (dwg-xref-tab-01, dxf-xref-tab-01). */
   options: { alsoF2d?: boolean } = {},
 ): BatchExportResult {
   if (tabs.length === 0) {
@@ -483,7 +483,7 @@ export function buildBatchFormatZip(
   const files: Array<{ name: string; data: Uint8Array }> = [];
   const notices: string[] = [];
   const perFile: Array<{ fileName: string; notices: readonly string[] }> = [];
-  const withF2d = options.alsoF2d && format === 'dwg';
+  const withF2d = options.alsoF2d && (format === 'dwg' || format === 'dxf');
   const f2dNames = withF2d ? deduplicateBatchFileNames(tabs.map((t) => ({ baseName: t.doc.name, ext: 'f2d' }))) : [];
 
   for (let i = 0; i < tabs.length; i++) {

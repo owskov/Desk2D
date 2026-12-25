@@ -9,11 +9,20 @@ import {
 } from '@geom/index';
 import {
   CadDocument,
+  CadEntity,
   CadUnit,
   createBlankDocument,
   createId,
   Layer,
 } from '@core/index';
+import {
+  appendEllipseArc,
+  ellipseEntityAngles,
+  fitCurveToBulges,
+  ParamEllipse,
+  paramEllipse,
+  pushBulgeVertex,
+} from './svgCurveFit';
 
 /**
  * FR-031: Pure TypeScript SVG Importer (SVGIMPORT) — ZERO external dependencies!
@@ -21,15 +30,47 @@ import {
  * physical unit + viewBox SVG 2 viewport transform, <defs>/<clipPath>/<mask> exclusion,
  * XML entity decoding, inline style & <g> stroke/fill inheritance, affine ellipse/text rotation,
  * and strict size/depth/entity caps.
+ *
+ * svg-import-kurver-01: curves (C, S, Q, T, non-circular A, rounded rectangles) become bulged polylines within
+ * 0.01 mm of the mathematical curve at the chosen size (see svgCurveFit.ts); circular arcs are exact; a path that
+ * draws a whole circle or ellipse, or one arc, becomes that object. `use`/`symbol` are expanded from the same
+ * file only. The file is only read as text: nothing is fetched and no script runs.
  */
 
 export interface SvgImportOptions {
+  /** Pixels per inch for files without a physical size (px or plain numbers). Default 96. */
   dpi?: number;
+  /** Fixed drawing units per SVG user unit (overrides the file's own size and the dpi). */
   scale?: number;
+  /** Uniform factor applied after the file's own size (the import dialog's typed width). */
+  scaleFactor?: number;
+  /** Wanted width of the imported geometry in mm; the height follows. */
+  widthMm?: number;
   targetUnits?: CadUnit;
   defaultLayer?: string;
+  /** Deprecated: curves are fitted to a tolerance now. Kept so old callers still type-check. */
   curveSteps?: number;
   maxEntities?: number;
+  /** Largest deviation from the curve in mm at the final size. Default 0.005 (half the 0.01 mm promise). */
+  toleranceMm?: number;
+}
+
+/** What the file holds that the import does not bring in (or only as an outline). */
+export interface SvgSkippedCounts {
+  /** Drawn shapes with a fill: they come in as outlines only. */
+  fills: number;
+  /** Shapes painted with a gradient or pattern (`url(...)`). */
+  gradients: number;
+  images: number;
+  masks: number;
+  clipPaths: number;
+  /** Text set along a path. */
+  textPaths: number;
+  foreignObjects: number;
+  /** Scripts are never run. */
+  scripts: number;
+  /** References to other files or the web: never loaded. */
+  externalRefs: number;
 }
 
 export interface SvgImportResult {
@@ -37,10 +78,40 @@ export interface SvgImportResult {
   entityCount: number;
   layersCreated: string[];
   warnings: string[];
+  /** Size of the imported geometry in mm (after dpi, file size and scale factor). */
+  sizeMm: { width: number; height: number };
+  /** True when the file states its own physical size (mm, cm, in, pt, pc with a viewBox). */
+  physical: boolean;
+  /** The dpi used for px and unit-less sizes. */
+  dpi: number;
+  skipped: SvgSkippedCounts;
+  /** Texts brought in as single-line text (the font is not kept). */
+  textCount: number;
+}
+
+export interface SvgSizeInfo {
+  /** Page (viewport) width and height in mm as the file states them, or at `dpi`. */
+  widthMm: number;
+  heightMm: number;
+  physical: boolean;
+  dpi: number;
 }
 
 const UNIT_TO_MM: Record<CadUnit, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
-const SKIP_CONTAINER_TAGS = new Set(['defs', 'clippath', 'mask', 'symbol', 'pattern', 'marker', 'style', 'script', 'metadata', 'title', 'desc']);
+/** Elements whose content is never drawn where it stands. */
+const NOT_DRAWN_TAGS = new Set([
+  'defs', 'clippath', 'mask', 'symbol', 'pattern', 'marker', 'style', 'script', 'metadata', 'title', 'desc',
+  'lineargradient', 'radialgradient', 'filter', 'font', 'font-face', 'sodipodi:namedview',
+]);
+/** Raw-text elements: their content is skipped up to the closing tag, so `<` inside them never makes a tag. */
+const RAW_TEXT_TAGS = new Set(['script', 'style']);
+const MAX_NODES = 400_000;
+const MAX_USE_DEPTH = 16;
+const MAX_ELEMENT_VISITS = 400_000;
+
+const emptySkipped = (): SvgSkippedCounts => ({
+  fills: 0, gradients: 0, images: 0, masks: 0, clipPaths: 0, textPaths: 0, foreignObjects: 0, scripts: 0, externalRefs: 0,
+});
 
 function decodeXmlEntities(s: string): string {
   return s.replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (_, body: string) => {
@@ -187,86 +258,148 @@ function sanitizeColor(raw: string | undefined): string | null {
   return null;
 }
 
-function sampleSvgArc(
-  x1: number,
-  y1: number,
-  rxIn: number,
-  ryIn: number,
-  xAxisRotDeg: number,
-  largeArc: number,
-  sweep: number,
-  x2: number,
-  y2: number,
-  steps = 16,
-): Point2D[] {
-  let rx = Math.abs(rxIn);
-  let ry = Math.abs(ryIn);
-  if (rx < 1e-9 || ry < 1e-9 || (Math.abs(x1 - x2) < 1e-9 && Math.abs(y1 - y2) < 1e-9)) {
-    return [pt(x2, y2)];
+
+// ---------------------------------------------------------------- element tree
+
+interface SvgNode {
+  tag: string;
+  attrs: Record<string, string>;
+  children: SvgNode[];
+  /** Raw content of a <text> element. */
+  inner?: string;
+}
+
+/** Index of the `>` that ends the tag starting after `from`, skipping quoted attribute values. */
+function tagEnd(text: string, from: number): number {
+  let q = '';
+  for (let i = from; i < text.length; i++) {
+    const ch = text[i];
+    if (q) {
+      if (ch === q) q = '';
+    } else if (ch === '"' || ch === "'") q = ch;
+    else if (ch === '>') return i;
   }
-  const phi = (xAxisRotDeg * Math.PI) / 180;
-  const cosPhi = Math.cos(phi), sinPhi = Math.sin(phi);
-  const dx2 = (x1 - x2) / 2, dy2 = (y1 - y2) / 2;
-  const x1p = cosPhi * dx2 + sinPhi * dy2;
-  const y1p = -sinPhi * dx2 + cosPhi * dy2;
-
-  const lam = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry);
-  if (lam > 1) {
-    const sq = Math.sqrt(lam);
-    rx *= sq;
-    ry *= sq;
-  }
-
-  const rx2 = rx * rx, ry2 = ry * ry;
-  const num = Math.max(0, rx2 * ry2 - rx2 * y1p * y1p - ry2 * x1p * x1p);
-  const den = rx2 * y1p * y1p + ry2 * x1p * x1p;
-  const coef = (largeArc === sweep ? -1 : 1) * (den > 1e-12 ? Math.sqrt(num / den) : 0);
-  const cxp = coef * ((rx * y1p) / ry);
-  const cyp = coef * (-(ry * x1p) / rx);
-
-  const cx = cosPhi * cxp - sinPhi * cyp + (x1 + x2) / 2;
-  const cy = sinPhi * cxp + cosPhi * cyp + (y1 + y2) / 2;
-
-  const vecAngle = (ux: number, uy: number, vx: number, vy: number): number => {
-    const dot = ux * vx + uy * vy;
-    const lenProd = Math.hypot(ux, uy) * Math.hypot(vx, vy);
-    const ratio = lenProd > 1e-12 ? Math.max(-1, Math.min(1, dot / lenProd)) : 1;
-    return (ux * vy - uy * vx < 0 ? -1 : 1) * Math.acos(ratio);
-  };
-
-  const theta1 = vecAngle(1, 0, (x1p - cxp) / rx, (y1p - cyp) / ry);
-  let dTheta = vecAngle((x1p - cxp) / rx, (y1p - cyp) / ry, (-x1p - cxp) / rx, (-y1p - cyp) / ry);
-  if (!sweep && dTheta > 0) dTheta -= Math.PI * 2;
-  if (sweep && dTheta < 0) dTheta += Math.PI * 2;
-
-  const out: Point2D[] = [];
-  for (let i = 1; i <= steps; i++) {
-    const t = theta1 + (dTheta * i) / steps;
-    const xr = rx * Math.cos(t), yr = ry * Math.sin(t);
-    out.push(pt(cosPhi * xr - sinPhi * yr + cx, sinPhi * xr + cosPhi * yr + cy));
-  }
-  return out;
+  return -1;
 }
 
 /**
- * Spec-compliant cursor-based SVG 2 path parser:
+ * Read the markup into a small element tree. Only text is read: entities other than the five XML ones and
+ * character references are dropped, a DOCTYPE's internal subset is skipped, so nothing is ever fetched.
+ */
+function parseSvgTree(text: string, skipped: SvgSkippedCounts, warnings: string[]): { root: SvgNode; ids: Map<string, SvgNode> } {
+  const root: SvgNode = { tag: '#root', attrs: Object.create(null) as Record<string, string>, children: [] };
+  const stack: SvgNode[] = [root];
+  const ids = new Map<string, SvgNode>();
+  const n = text.length;
+  let cursor = 0;
+  let count = 0;
+  while (cursor < n) {
+    const lt = text.indexOf('<', cursor);
+    if (lt < 0) break;
+    if (text.startsWith('<!--', lt)) {
+      const e = text.indexOf('-->', lt + 4);
+      cursor = e < 0 ? n : e + 3;
+      continue;
+    }
+    if (text.startsWith('<![CDATA[', lt)) {
+      const e = text.indexOf(']]>', lt + 9);
+      cursor = e < 0 ? n : e + 3;
+      continue;
+    }
+    if (text.startsWith('<!', lt) || text.startsWith('<?', lt)) {
+      const gt = text.indexOf('>', lt + 2);
+      const bracket = text.indexOf('[', lt + 2);
+      if (bracket >= 0 && (gt < 0 || bracket < gt)) {
+        const close = text.indexOf(']', bracket);
+        const after = close < 0 ? -1 : text.indexOf('>', close);
+        cursor = after < 0 ? n : after + 1;
+      } else cursor = gt < 0 ? n : gt + 1;
+      continue;
+    }
+    const gt = tagEnd(text, lt + 1);
+    if (gt < 0) break;
+    cursor = gt + 1;
+    const inside = text.slice(lt + 1, gt).trim();
+    if (!inside) continue;
+    const isClose = inside.startsWith('/');
+    const selfClosing = inside.endsWith('/');
+    const body = inside.slice(isClose ? 1 : 0, selfClosing ? -1 : undefined).trim();
+    const spaceIdx = body.search(/\s/);
+    let tag = (spaceIdx < 0 ? body : body.slice(0, spaceIdx)).toLowerCase();
+    if (tag.startsWith('svg:')) tag = tag.slice(4);
+    if (isClose) {
+      for (let i = stack.length - 1; i > 0; i--) {
+        if (stack[i].tag === tag) {
+          stack.length = i;
+          break;
+        }
+      }
+      continue;
+    }
+    if (++count > MAX_NODES) {
+      warnings.push(`SVG import reached the element safety cap (${MAX_NODES}); the rest of the file was skipped.`);
+      break;
+    }
+    const node: SvgNode = { tag, attrs: parseAttrs(spaceIdx < 0 ? '' : body.slice(spaceIdx + 1)), children: [] };
+    stack[stack.length - 1].children.push(node);
+    const id = node.attrs.id;
+    if (id && !ids.has(id)) ids.set(id, node);
+    if (tag === 'script') skipped.scripts++;
+    if (selfClosing) continue;
+    if (RAW_TEXT_TAGS.has(tag)) {
+      const re = new RegExp(`</(?:svg:)?${tag}\\s*>`, 'gi');
+      re.lastIndex = cursor;
+      const m = re.exec(text);
+      cursor = m ? m.index + m[0].length : n;
+    } else if (tag === 'text') {
+      const re = /<\/(?:svg:)?text\s*>/gi;
+      re.lastIndex = cursor;
+      const m = re.exec(text);
+      node.inner = text.slice(cursor, m ? m.index : n);
+      cursor = m ? m.index + m[0].length : n;
+    } else {
+      stack.push(node);
+    }
+  }
+  return { root, ids };
+}
+
+// ---------------------------------------------------------------- path data
+
+type PathSeg =
+  | { k: 'L'; x: number; y: number }
+  | { k: 'C'; x1: number; y1: number; x2: number; y2: number; x: number; y: number }
+  | { k: 'Q'; x1: number; y1: number; x: number; y: number }
+  | { k: 'A'; rx: number; ry: number; rot: number; fa: number; fs: number; x: number; y: number };
+
+interface SubPath {
+  x0: number;
+  y0: number;
+  segs: PathSeg[];
+  closed: boolean;
+}
+
+const NUM_RE = /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/y;
+
+/**
+ * Spec-compliant cursor-based SVG 2 path parser into exact segments (no sampling):
  * handles compact arc flags (`A 10 10 0 0120,0`), `[eE]` exponents, and guarantees forward progress on every step.
  */
-function parseSvgPath(
-  d: string,
-  curveSteps: number,
-  maxPoints = 250000,
-): { subpaths: Array<{ points: Point2D[]; closed: boolean }>; truncated: boolean } {
+function parseSvgPathSegments(d: string, maxCmds = 200_000): { subpaths: SubPath[]; truncated: boolean } {
   const n = d.length;
   let pos = 0;
   const skipSep = () => {
-    while (pos < n && (d[pos] === ',' || /\s/.test(d[pos]))) pos++;
+    while (pos < n) {
+      const c = d.charCodeAt(pos);
+      if (c === 44 || c === 32 || c === 9 || c === 10 || c === 13 || c === 12) pos++;
+      else break;
+    }
   };
   const readNum = (): number | null => {
     skipSep();
     if (pos >= n) return null;
-    const sub = d.slice(pos);
-    const m = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/.exec(sub);
+    NUM_RE.lastIndex = pos;
+    const m = NUM_RE.exec(d);
     if (!m) return null;
     const val = Number(m[0]);
     if (!Number.isFinite(val)) return null;
@@ -275,41 +408,32 @@ function parseSvgPath(
   };
   const readFlag = (): number | null => {
     skipSep();
-    if (pos < n && (d[pos] === '0' || d[pos] === '1')) {
-      return Number(d[pos++]);
-    }
+    if (pos < n && (d[pos] === '0' || d[pos] === '1')) return Number(d[pos++]);
     return null;
   };
   const peekIsNum = (): boolean => {
     skipSep();
-    if (pos >= n) return false;
-    return /[0-9.+-]/.test(d[pos]);
+    return pos < n && /[0-9.+-]/.test(d[pos]);
   };
 
-  const subpaths: Array<{ points: Point2D[]; closed: boolean }> = [];
-  let curPts: Point2D[] = [];
+  const subpaths: SubPath[] = [];
+  let cur: SubPath | null = null;
   let cx = 0, cy = 0, sx = 0, sy = 0, lastCtrlX = 0, lastCtrlY = 0;
   let cmd = '';
   let lastCmd = '';
   let guard = 0;
-  const maxCmds = 200000;
-  let emittedPts = 0;
   let truncated = false;
 
   const flush = (closed: boolean) => {
-    if (curPts.length >= 2) {
-      subpaths.push({ points: curPts, closed });
-      emittedPts += curPts.length;
+    if (cur && cur.segs.length > 0) {
+      cur.closed = closed;
+      subpaths.push(cur);
     }
-    curPts = [];
+    cur = null;
   };
-  const pushPt = (p: Point2D): boolean => {
-    if (emittedPts + curPts.length >= maxPoints) {
-      truncated = true;
-      return false;
-    }
-    curPts.push(p);
-    return true;
+  // SVG 2 §9.3.3: a drawing command after Z without an M starts a new subpath at the closed subpath's start.
+  const seg = (s: PathSeg) => {
+    cur?.segs.push(s);
   };
 
   while (pos < n) {
@@ -319,14 +443,7 @@ function parseSvgPath(
       truncated = true;
       break;
     }
-    const nextIsClose = d[pos] === 'Z' || d[pos] === 'z';
-    // A zero-vertex `Z`/`z` close command MUST still execute even when vertex budget is full so closed topology is preserved!
-    if (!nextIsClose && emittedPts + curPts.length >= maxPoints) {
-      truncated = true;
-      break;
-    }
     const beforePos = pos;
-
     if (/[a-zA-Z]/.test(d[pos])) {
       cmd = d[pos++];
     } else if (cmd) {
@@ -336,9 +453,9 @@ function parseSvgPath(
     } else {
       break;
     }
-
     const rel = cmd === cmd.toLowerCase();
     const up = cmd.toUpperCase();
+    const ox = rel ? cx : 0, oy = rel ? cy : 0;
 
     if (up === 'Z') {
       flush(true);
@@ -347,31 +464,25 @@ function parseSvgPath(
       lastCmd = cmd;
       continue;
     }
-
-    // SVG 2 §9.3.3: if a drawing command follows Z without an explicit M, the new subpath
-    // begins at the restored initial point (cx, cy) = (sx, sy) of the closed subpath!
-    const ensureCurSeeded = (): boolean => {
-      if (curPts.length === 0) {
-        sx = cx;
-        sy = cy;
-        return pushPt(pt(cx, cy));
-      }
-      return true;
-    };
-
+    if (up !== 'M' && !cur) {
+      // Seeded before the command moves the current point.
+      cur = { x0: cx, y0: cy, segs: [], closed: false };
+      sx = cx;
+      sy = cy;
+    }
     if (up === 'M') {
       const x = readNum(), y = readNum();
       if (x === null || y === null) break;
       flush(false);
-      cx = x + (rel ? cx : 0);
-      cy = y + (rel ? cy : 0);
+      cx = x + ox;
+      cy = y + oy;
       sx = cx;
       sy = cy;
-      if (!pushPt(pt(cx, cy))) break;
+      cur = { x0: cx, y0: cy, segs: [], closed: false };
       lastCmd = cmd;
       cmd = rel ? 'l' : 'L';
       while (peekIsNum()) {
-        if (emittedPts + curPts.length >= maxPoints) {
+        if (++guard > maxCmds) {
           truncated = true;
           break;
         }
@@ -379,144 +490,249 @@ function parseSvgPath(
         if (lx === null || ly === null) break;
         cx = lx + (rel ? cx : 0);
         cy = ly + (rel ? cy : 0);
-        if (!pushPt(pt(cx, cy))) break;
+        seg({ k: 'L', x: cx, y: cy });
       }
       if (truncated) break;
     } else if (up === 'L') {
       const x = readNum(), y = readNum();
       if (x === null || y === null) break;
-      if (!ensureCurSeeded()) break;
-      cx = x + (rel ? cx : 0);
-      cy = y + (rel ? cy : 0);
-      if (!pushPt(pt(cx, cy))) break;
+      cx = x + ox;
+      cy = y + oy;
+      seg({ k: 'L', x: cx, y: cy });
       lastCmd = cmd;
     } else if (up === 'H') {
       const x = readNum();
       if (x === null) break;
-      if (!ensureCurSeeded()) break;
-      cx = x + (rel ? cx : 0);
-      if (!pushPt(pt(cx, cy))) break;
+      cx = x + ox;
+      seg({ k: 'L', x: cx, y: cy });
       lastCmd = cmd;
     } else if (up === 'V') {
       const y = readNum();
       if (y === null) break;
-      if (!ensureCurSeeded()) break;
-      cy = y + (rel ? cy : 0);
-      if (!pushPt(pt(cx, cy))) break;
+      cy = y + oy;
+      seg({ k: 'L', x: cx, y: cy });
       lastCmd = cmd;
-    } else if (up === 'C') {
-      const x1 = readNum(), y1 = readNum(), x2 = readNum(), y2 = readNum(), x = readNum(), y = readNum();
-      if (x1 === null || y1 === null || x2 === null || y2 === null || x === null || y === null) break;
-      if (!ensureCurSeeded()) break;
-      const ax1 = x1 + (rel ? cx : 0), ay1 = y1 + (rel ? cy : 0);
-      const ax2 = x2 + (rel ? cx : 0), ay2 = y2 + (rel ? cy : 0);
-      const ax = x + (rel ? cx : 0), ay = y + (rel ? cy : 0);
-      for (let s = 1; s <= curveSteps; s++) {
-        const t = s / curveSteps, u = 1 - t;
-        if (
-          !pushPt(
-            pt(
-              u * u * u * cx + 3 * u * u * t * ax1 + 3 * u * t * t * ax2 + t * t * t * ax,
-              u * u * u * cy + 3 * u * u * t * ay1 + 3 * u * t * t * ay2 + t * t * t * ay,
-            ),
-          )
-        ) {
-          break;
-        }
+    } else if (up === 'C' || up === 'S') {
+      let x1: number | null, y1: number | null;
+      if (up === 'C') {
+        x1 = readNum();
+        y1 = readNum();
+        if (x1 === null || y1 === null) break;
+        x1 += ox;
+        y1 += oy;
+      } else {
+        const smooth = lastCmd.toUpperCase() === 'C' || lastCmd.toUpperCase() === 'S';
+        x1 = smooth ? 2 * cx - lastCtrlX : cx;
+        y1 = smooth ? 2 * cy - lastCtrlY : cy;
       }
-      if (truncated) break;
-      lastCtrlX = ax2;
-      lastCtrlY = ay2;
-      cx = ax;
-      cy = ay;
-      lastCmd = cmd;
-    } else if (up === 'S') {
       const x2 = readNum(), y2 = readNum(), x = readNum(), y = readNum();
       if (x2 === null || y2 === null || x === null || y === null) break;
-      if (!ensureCurSeeded()) break;
-      const ax1 = lastCmd.toUpperCase() === 'C' || lastCmd.toUpperCase() === 'S' ? 2 * cx - lastCtrlX : cx;
-      const ay1 = lastCmd.toUpperCase() === 'C' || lastCmd.toUpperCase() === 'S' ? 2 * cy - lastCtrlY : cy;
-      const ax2 = x2 + (rel ? cx : 0), ay2 = y2 + (rel ? cy : 0);
-      const ax = x + (rel ? cx : 0), ay = y + (rel ? cy : 0);
-      for (let s = 1; s <= curveSteps; s++) {
-        const t = s / curveSteps, u = 1 - t;
-        if (
-          !pushPt(
-            pt(
-              u * u * u * cx + 3 * u * u * t * ax1 + 3 * u * t * t * ax2 + t * t * t * ax,
-              u * u * u * cy + 3 * u * u * t * ay1 + 3 * u * t * t * ay2 + t * t * t * ay,
-            ),
-          )
-        ) {
-          break;
-        }
-      }
-      if (truncated) break;
-      lastCtrlX = ax2;
-      lastCtrlY = ay2;
-      cx = ax;
-      cy = ay;
+      const s: PathSeg = { k: 'C', x1, y1, x2: x2 + ox, y2: y2 + oy, x: x + ox, y: y + oy };
+      seg(s);
+      lastCtrlX = s.x2;
+      lastCtrlY = s.y2;
+      cx = s.x;
+      cy = s.y;
       lastCmd = cmd;
-    } else if (up === 'Q') {
-      const x1 = readNum(), y1 = readNum(), x = readNum(), y = readNum();
-      if (x1 === null || y1 === null || x === null || y === null) break;
-      if (!ensureCurSeeded()) break;
-      const ax1 = x1 + (rel ? cx : 0), ay1 = y1 + (rel ? cy : 0);
-      const ax = x + (rel ? cx : 0), ay = y + (rel ? cy : 0);
-      for (let s = 1; s <= curveSteps; s++) {
-        const t = s / curveSteps, u = 1 - t;
-        if (!pushPt(pt(u * u * cx + 2 * u * t * ax1 + t * t * ax, u * u * cy + 2 * u * t * ay1 + t * t * ay))) {
-          break;
-        }
+    } else if (up === 'Q' || up === 'T') {
+      let x1: number | null, y1: number | null;
+      if (up === 'Q') {
+        x1 = readNum();
+        y1 = readNum();
+        if (x1 === null || y1 === null) break;
+        x1 += ox;
+        y1 += oy;
+      } else {
+        const smooth = lastCmd.toUpperCase() === 'Q' || lastCmd.toUpperCase() === 'T';
+        x1 = smooth ? 2 * cx - lastCtrlX : cx;
+        y1 = smooth ? 2 * cy - lastCtrlY : cy;
       }
-      if (truncated) break;
-      lastCtrlX = ax1;
-      lastCtrlY = ay1;
-      cx = ax;
-      cy = ay;
-      lastCmd = cmd;
-    } else if (up === 'T') {
       const x = readNum(), y = readNum();
       if (x === null || y === null) break;
-      if (!ensureCurSeeded()) break;
-      const ax1 = lastCmd.toUpperCase() === 'Q' || lastCmd.toUpperCase() === 'T' ? 2 * cx - lastCtrlX : cx;
-      const ay1 = lastCmd.toUpperCase() === 'Q' || lastCmd.toUpperCase() === 'T' ? 2 * cy - lastCtrlY : cy;
-      const ax = x + (rel ? cx : 0), ay = y + (rel ? cy : 0);
-      for (let s = 1; s <= curveSteps; s++) {
-        const t = s / curveSteps, u = 1 - t;
-        if (!pushPt(pt(u * u * cx + 2 * u * t * ax1 + t * t * ax, u * u * cy + 2 * u * t * ay1 + t * t * ay))) {
-          break;
-        }
-      }
-      if (truncated) break;
-      lastCtrlX = ax1;
-      lastCtrlY = ay1;
-      cx = ax;
-      cy = ay;
+      seg({ k: 'Q', x1, y1, x: x + ox, y: y + oy });
+      lastCtrlX = x1;
+      lastCtrlY = y1;
+      cx = x + ox;
+      cy = y + oy;
       lastCmd = cmd;
     } else if (up === 'A') {
       const rx = readNum(), ry = readNum(), rot = readNum();
-      const large = readFlag(), sweep = readFlag();
+      const fa = readFlag(), fs = readFlag();
       const x = readNum(), y = readNum();
-      if (rx === null || ry === null || rot === null || large === null || sweep === null || x === null || y === null) break;
-      if (!ensureCurSeeded()) break;
-      const ax = x + (rel ? cx : 0), ay = y + (rel ? cy : 0);
-      for (const ap of sampleSvgArc(cx, cy, rx, ry, rot, large, sweep, ax, ay, Math.max(8, curveSteps))) {
-        if (!pushPt(ap)) break;
-      }
-      if (truncated) break;
-      cx = ax;
-      cy = ay;
+      if (rx === null || ry === null || rot === null || fa === null || fs === null || x === null || y === null) break;
+      seg({ k: 'A', rx, ry, rot, fa, fs, x: x + ox, y: y + oy });
+      cx = x + ox;
+      cy = y + oy;
       lastCmd = cmd;
     } else {
       break;
     }
-
     if (pos === beforePos) break; // Guaranteed forward-progress guard
   }
   flush(false);
   return { subpaths, truncated };
 }
+
+/** SVG endpoint arc → centre form in user space (SVG 2 implementation notes B.2.4), or null for a straight line. */
+function arcCenter(x1: number, y1: number, s: Extract<PathSeg, { k: 'A' }>) {
+  let rx = Math.abs(s.rx);
+  let ry = Math.abs(s.ry);
+  if (rx < 1e-12 || ry < 1e-12) return null;
+  const phi = (s.rot * Math.PI) / 180;
+  const cosPhi = Math.cos(phi), sinPhi = Math.sin(phi);
+  const dx2 = (x1 - s.x) / 2, dy2 = (y1 - s.y) / 2;
+  const x1p = cosPhi * dx2 + sinPhi * dy2;
+  const y1p = -sinPhi * dx2 + cosPhi * dy2;
+  const lam = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry);
+  if (lam > 1) {
+    const sq = Math.sqrt(lam);
+    rx *= sq;
+    ry *= sq;
+  }
+  const rx2 = rx * rx, ry2 = ry * ry;
+  const num = Math.max(0, rx2 * ry2 - rx2 * y1p * y1p - ry2 * x1p * x1p);
+  const den = rx2 * y1p * y1p + ry2 * x1p * x1p;
+  const coef = (s.fa === s.fs ? -1 : 1) * (den > 1e-300 ? Math.sqrt(num / den) : 0);
+  const cxp = coef * ((rx * y1p) / ry);
+  const cyp = coef * (-(ry * x1p) / rx);
+  const cx = cosPhi * cxp - sinPhi * cyp + (x1 + s.x) / 2;
+  const cy = sinPhi * cxp + cosPhi * cyp + (y1 + s.y) / 2;
+  const ang = (ux: number, uy: number, vx: number, vy: number) => Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+  const th1 = ang(1, 0, (x1p - cxp) / rx, (y1p - cyp) / ry);
+  let dth = ang((x1p - cxp) / rx, (y1p - cyp) / ry, (-x1p - cxp) / rx, (-y1p - cyp) / ry);
+  if (!s.fs && dth > 0) dth -= Math.PI * 2;
+  if (s.fs && dth < 0) dth += Math.PI * 2;
+  return { cx, cy, rx, ry, cosPhi, sinPhi, th1, dth };
+}
+
+// ---------------------------------------------------------------- viewport
+
+interface Viewport {
+  vbMinX: number;
+  vbMinY: number;
+  vbW: number;
+  vbH: number;
+  userToMmX: number;
+  userToMmY: number;
+  offsetMmX: number;
+  offsetMmY: number;
+  viewportHeightMm: number;
+  pageWidthMm: number;
+  pageHeightMm: number;
+  physical: boolean;
+}
+
+/** SVG 2 viewport transform: physical width/height, viewBox and preserveAspectRatio (default xMidYMid meet) → mm. */
+function svgViewport(svgAttrs: Record<string, string> | null, dpi: number): Viewport {
+  const v: Viewport = {
+    vbMinX: 0, vbMinY: 0, vbW: 0, vbH: 0,
+    userToMmX: 25.4 / dpi, userToMmY: 25.4 / dpi,
+    offsetMmX: 0, offsetMmY: 0, viewportHeightMm: 0,
+    pageWidthMm: 0, pageHeightMm: 0, physical: false,
+  };
+  if (!svgAttrs) return v;
+  const physW = parsePhysicalMm(svgAttrs.width, dpi);
+  const physH = parsePhysicalMm(svgAttrs.height, dpi);
+  const parRaw = (svgAttrs.preserveAspectRatio ?? 'xMidYMid meet').trim().split(/\s+/);
+  const parAlign = parRaw[0] || 'xMidYMid';
+  const parMeetSlice = parRaw[1] || 'meet';
+  const vb = svgAttrs.viewBox ? svgAttrs.viewBox.trim().split(/[\s,]+/).map(Number) : [];
+  if (vb.length === 4 && vb.every(Number.isFinite) && vb[2] > 0 && vb[3] > 0) {
+    [v.vbMinX, v.vbMinY, v.vbW, v.vbH] = vb;
+    v.physical = Boolean(physW?.hasPhysicalUnit || physH?.hasPhysicalUnit);
+    if (physW && physW.mm > 0 && physH && physH.mm > 0) {
+      v.viewportHeightMm = physH.mm;
+      const sx = physW.mm / v.vbW;
+      const sy = physH.mm / v.vbH;
+      if (parAlign === 'none') {
+        v.userToMmX = sx;
+        v.userToMmY = sy;
+      } else {
+        const uniform = parMeetSlice === 'slice' ? Math.max(sx, sy) : Math.min(sx, sy);
+        v.userToMmX = uniform;
+        v.userToMmY = uniform;
+        const extraW = physW.mm - v.vbW * uniform;
+        const extraH = physH.mm - v.vbH * uniform;
+        if (parAlign.startsWith('xMid')) v.offsetMmX = extraW * 0.5;
+        else if (parAlign.startsWith('xMax')) v.offsetMmX = extraW;
+        if (parAlign.endsWith('YMid')) v.offsetMmY = extraH * 0.5;
+        else if (parAlign.endsWith('YMax')) v.offsetMmY = extraH;
+      }
+      v.pageWidthMm = physW.mm;
+      v.pageHeightMm = physH.mm;
+    } else if (physW && physW.mm > 0) {
+      v.userToMmX = v.userToMmY = physW.mm / v.vbW;
+      v.viewportHeightMm = v.vbH * v.userToMmY;
+      v.pageWidthMm = physW.mm;
+      v.pageHeightMm = v.viewportHeightMm;
+    } else if (physH && physH.mm > 0) {
+      v.userToMmX = v.userToMmY = physH.mm / v.vbH;
+      v.viewportHeightMm = physH.mm;
+      v.pageWidthMm = v.vbW * v.userToMmX;
+      v.pageHeightMm = physH.mm;
+    } else {
+      v.viewportHeightMm = v.vbH * v.userToMmY;
+      v.pageWidthMm = v.vbW * v.userToMmX;
+      v.pageHeightMm = v.viewportHeightMm;
+    }
+  } else {
+    // Without a viewBox one user unit is one px; width/height only set the page.
+    if (physH && physH.mm > 0) {
+      v.vbH = parseUserCoord(svgAttrs.height, dpi);
+      v.viewportHeightMm = physH.mm;
+    }
+    v.pageWidthMm = physW?.mm ?? 0;
+    v.pageHeightMm = physH?.mm ?? 0;
+  }
+  return v;
+}
+
+/** Matrix that maps a viewBox into a box of w × h user units (nested <svg>, <symbol> via <use>). */
+function viewBoxMatrix(attrs: Record<string, string>, w: number, h: number): Matrix2D | null {
+  const vb = attrs.viewBox ? attrs.viewBox.trim().split(/[\s,]+/).map(Number) : [];
+  if (vb.length !== 4 || !vb.every(Number.isFinite) || vb[2] <= 0 || vb[3] <= 0 || !(w > 0) || !(h > 0)) return null;
+  const [minX, minY, vw, vh] = vb;
+  const par = (attrs.preserveAspectRatio ?? 'xMidYMid meet').trim().split(/\s+/);
+  const align = par[0] || 'xMidYMid';
+  let sx = w / vw, sy = h / vh, tx = 0, ty = 0;
+  if (align !== 'none') {
+    const s = (par[1] || 'meet') === 'slice' ? Math.max(sx, sy) : Math.min(sx, sy);
+    sx = sy = s;
+    const extraW = w - vw * s, extraH = h - vh * s;
+    if (align.startsWith('xMid')) tx = extraW / 2;
+    else if (align.startsWith('xMax')) tx = extraW;
+    if (align.endsWith('YMid')) ty = extraH / 2;
+    else if (align.endsWith('YMax')) ty = extraH;
+  }
+  return { a: sx, b: 0, c: 0, d: sy, e: tx - minX * sx, f: ty - minY * sy };
+}
+
+function findRootSvg(root: SvgNode): SvgNode | null {
+  for (const c of root.children) if (c.tag === 'svg') return c;
+  return null;
+}
+
+/** Page size of an SVG in mm before it is imported (for the import dialog). */
+export function inspectSvgSize(svgText: string, dpi = 96): SvgSizeInfo {
+  const open = /<(?:svg:)?svg\b/i.exec(svgText);
+  let attrs: Record<string, string> | null = null;
+  if (open) {
+    const gt = tagEnd(svgText, open.index + 1);
+    if (gt > 0) attrs = parseAttrs(svgText.slice(open.index + open[0].length, gt).replace(/\/\s*$/, ''));
+  }
+  const v = svgViewport(attrs, dpi);
+  return { widthMm: v.pageWidthMm, heightMm: v.pageHeightMm, physical: v.physical, dpi };
+}
+
+const isNone = (v: string | undefined) => {
+  const s = v?.trim().toLowerCase();
+  return s === 'none' || s === 'transparent';
+};
+const isUrl = (v: string | undefined) => Boolean(v && /^\s*url\(/i.test(v));
+const isExternalHref = (href: string) => {
+  const h = href.trim();
+  return h.length > 0 && !h.startsWith('#') && !/^data:/i.test(h);
+};
 
 /** First number of an SVG coordinate list (`x="10 20 30"` positions each glyph; the run starts at the first). */
 function firstCoord(val: string | undefined, dpi: number): number {
@@ -558,29 +774,110 @@ function svgTextLines(inner: string, x0: number, y0: number, fontSize: number, d
     .filter((l) => l.text);
 }
 
+
+/** Bounds of the mathematical geometry (not of the fitted arcs, which may stray by the tolerance). */
+class Bounds {
+  minX = Infinity;
+  minY = Infinity;
+  maxX = -Infinity;
+  maxY = -Infinity;
+  add(x: number, y: number): void {
+    if (x < this.minX) this.minX = x;
+    if (x > this.maxX) this.maxX = x;
+    if (y < this.minY) this.minY = y;
+    if (y > this.maxY) this.maxY = y;
+  }
+  merge(o: Bounds): void {
+    if (!Number.isFinite(o.minX)) return;
+    this.add(o.minX, o.minY);
+    this.add(o.maxX, o.maxY);
+  }
+  /** Cubic (or quadratic, with p2 = p1 control) Bézier: end points and the zeros of the derivative. */
+  addCubic(p0: Point2D, p1: Point2D, p2: Point2D, p3: Point2D): void {
+    this.add(p3.x, p3.y);
+    const roots = (a: number, b: number, c: number, d: number): number[] => {
+      // derivative of the cubic polynomial in t: 3(-a + 3b - 3c + d) t² + 6(a - 2b + c) t + 3(b - a)
+      const A = -a + 3 * b - 3 * c + d, B = 2 * (a - 2 * b + c), C = b - a;
+      if (Math.abs(A) < 1e-15) return Math.abs(B) < 1e-15 ? [] : [-C / B];
+      const disc = B * B - 4 * A * C;
+      if (disc < 0) return [];
+      const sq = Math.sqrt(disc);
+      return [(-B + sq) / (2 * A), (-B - sq) / (2 * A)];
+    };
+    for (const t of [...roots(p0.x, p1.x, p2.x, p3.x), ...roots(p0.y, p1.y, p2.y, p3.y)]) {
+      if (t <= 0 || t >= 1) continue;
+      const u = 1 - t, w0 = u * u * u, w1 = 3 * u * u * t, w2 = 3 * u * t * t, w3 = t * t * t;
+      this.add(w0 * p0.x + w1 * p1.x + w2 * p2.x + w3 * p3.x, w0 * p0.y + w1 * p1.y + w2 * p2.y + w3 * p3.y);
+    }
+  }
+  /** Arc θ1 → θ1 + dθ of C + U cos θ + V sin θ: end point and the axis extremes inside the arc. */
+  addEllipseArc(e: ParamEllipse, th1: number, dth: number): void {
+    const at = (th: number) => {
+      this.add(e.c.x + e.u.x * Math.cos(th) + e.v.x * Math.sin(th), e.c.y + e.u.y * Math.cos(th) + e.v.y * Math.sin(th));
+    };
+    at(th1 + dth);
+    const dir = dth >= 0 ? 1 : -1;
+    for (const base of [Math.atan2(e.v.x, e.u.x), Math.atan2(e.v.y, e.u.y)]) {
+      for (const th of [base, base + Math.PI]) {
+        let rel = ((th - th1) * dir) % (Math.PI * 2);
+        if (rel < 0) rel += Math.PI * 2;
+        if (rel <= Math.abs(dth)) at(th);
+      }
+    }
+  }
+}
+
+interface WalkCtx {
+  matrix: Matrix2D;
+  layer: string;
+  color: string;
+  fill: string;
+  fontSize?: string;
+  textAnchor?: string;
+  /** Inside an expanded <use>: no layers are created from ids there. */
+  inUse: boolean;
+  useDepth: number;
+  useChain: SvgNode[];
+}
+
 export function importSvgToCadDocument(
   svgText: string,
   name = 'SVG Import',
   options: SvgImportOptions = {},
 ): SvgImportResult {
+  if (options.widthMm !== undefined && options.widthMm > 0 && options.scale === undefined) {
+    const { widthMm, ...rest } = options;
+    const first = importSvgCore(svgText, name, rest);
+    if (first.sizeMm.width > 1e-12) {
+      return importSvgCore(svgText, name, { ...rest, scaleFactor: (rest.scaleFactor ?? 1) * (widthMm / first.sizeMm.width) });
+    }
+    return first;
+  }
+  return importSvgCore(svgText, name, options);
+}
+
+function importSvgCore(svgText: string, name: string, options: SvgImportOptions): SvgImportResult {
   const warnings: string[] = [];
+  const skipped = emptySkipped();
+  const dpi = options.dpi && options.dpi > 0 ? options.dpi : 96;
+  const targetUnits: CadUnit = options.targetUnits ?? 'mm';
   if (svgText.length > 10_000_000) {
     warnings.push('SVG input exceeds 10 MB safety cap; import aborted.');
-    return { doc: createBlankDocument(name, options.targetUnits ?? 'mm'), entityCount: 0, layersCreated: [], warnings };
+    return {
+      doc: createBlankDocument(name, targetUnits), entityCount: 0, layersCreated: [], warnings,
+      sizeMm: { width: 0, height: 0 }, physical: false, dpi, skipped, textCount: 0,
+    };
   }
 
-  const dpi = options.dpi ?? 96;
-  const targetUnits: CadUnit = options.targetUnits ?? 'mm';
   const defaultLayer = options.defaultLayer ?? 'SVG_IMPORT';
-  const curveSteps = Math.max(4, Math.min(48, options.curveSteps ?? 12));
   const maxEntities = Math.max(100, options.maxEntities ?? 50000);
+  const k = options.scaleFactor && options.scaleFactor > 0 && Number.isFinite(options.scaleFactor) ? options.scaleFactor : 1;
 
   const doc = createBlankDocument(name, targetUnits);
   const layerNames = new Set<string>(doc.layers.map((l) => l.name));
   const layersCreated: string[] = [];
-
   const ensureLayer = (layerName: string): string => {
-    const clean = layerName.replace(/[^\w\-. ]+/g, '_').trim() || defaultLayer;
+    const clean = layerName.replace(/[^\p{L}\p{N}_\-. ]+/gu, '_').trim() || defaultLayer;
     if (!layerNames.has(clean)) {
       layerNames.add(clean);
       layersCreated.push(clean);
@@ -600,170 +897,245 @@ export function importSvgToCadDocument(
   };
   ensureLayer(defaultLayer);
 
-  // SVG 2 viewport transform: combine physical width/height, viewBox, and preserveAspectRatio (default xMidYMid meet) -> mm -> targetUnits
-  let vbMinX = 0, vbMinY = 0, vbW = 0, vbH = 0;
-  let userToMmX = 25.4 / dpi;
-  let userToMmY = 25.4 / dpi;
-  let offsetMmX = 0;
-  let offsetMmY = 0;
-  let viewportHeightMm = 0;
-  const svgOpenMatch = /<svg\b([^>]*)>/i.exec(svgText);
-  if (svgOpenMatch) {
-    const svgAttrs = parseAttrs(svgOpenMatch[1]);
-    const physW = parsePhysicalMm(svgAttrs.width, dpi);
-    const physH = parsePhysicalMm(svgAttrs.height, dpi);
-    const parRaw = (svgAttrs.preserveAspectRatio ?? 'xMidYMid meet').trim().split(/\s+/);
-    const parAlign = parRaw[0] || 'xMidYMid';
-    const parMeetSlice = parRaw[1] || 'meet';
-    if (svgAttrs.viewBox) {
-      const vb = svgAttrs.viewBox.trim().split(/[\s,]+/).map(Number);
-      if (vb.length === 4 && vb.every(Number.isFinite) && vb[2] > 0 && vb[3] > 0) {
-        [vbMinX, vbMinY, vbW, vbH] = vb;
-        if (physW && physW.mm > 0 && physH && physH.mm > 0) {
-          viewportHeightMm = physH.mm;
-          const sx = physW.mm / vbW;
-          const sy = physH.mm / vbH;
-          if (parAlign === 'none') {
-            userToMmX = sx;
-            userToMmY = sy;
-          } else {
-            const uniform = parMeetSlice === 'slice' ? Math.max(sx, sy) : Math.min(sx, sy);
-            userToMmX = uniform;
-            userToMmY = uniform;
-            const extraW = physW.mm - vbW * uniform;
-            const extraH = physH.mm - vbH * uniform;
-            if (parAlign.startsWith('xMid')) offsetMmX = extraW * 0.5;
-            else if (parAlign.startsWith('xMax')) offsetMmX = extraW;
-            if (parAlign.endsWith('YMid')) offsetMmY = extraH * 0.5;
-            else if (parAlign.endsWith('YMax')) offsetMmY = extraH;
-          }
-        } else if (physW && physW.mm > 0) {
-          userToMmX = userToMmY = physW.mm / vbW;
-          viewportHeightMm = vbH * userToMmY;
-        } else if (physH && physH.mm > 0) {
-          userToMmX = userToMmY = physH.mm / vbH;
-          viewportHeightMm = physH.mm;
-        } else {
-          viewportHeightMm = vbH * userToMmY;
-        }
-      }
-    } else if (physH && physH.mm > 0) {
-      vbH = parseUserCoord(svgAttrs.height, dpi);
-      viewportHeightMm = physH.mm;
-    }
-  }
+  const { root, ids } = parseSvgTree(svgText, skipped, warnings);
+  const svgNode = findRootSvg(root);
+  const svgAttrs = svgNode?.attrs ?? null;
+  const vp = svgViewport(svgAttrs, dpi);
+  // Desk2D's own SVG keeps the drawing's coordinates (x, −y) so it comes back where it was drawn.
+  const ownSvg = Boolean(svgAttrs && svgAttrs['data-desk2d-units'] !== undefined);
 
   const mmToDoc = 1 / UNIT_TO_MM[targetUnits];
-  const scaleX = (options.scale ?? userToMmX) * mmToDoc;
-  const scaleY = (options.scale ?? userToMmY) * mmToDoc;
-  const cadOffsetX = options.scale !== undefined ? 0 : offsetMmX * mmToDoc;
-  const cadOffsetY = options.scale !== undefined ? 0 : offsetMmY * mmToDoc;
-  const cadVpH = options.scale !== undefined ? vbH * scaleY : viewportHeightMm * mmToDoc;
+  const scaleX = (options.scale ?? vp.userToMmX) * mmToDoc;
+  const scaleY = (options.scale ?? vp.userToMmY) * mmToDoc;
+  const cadOffsetX = options.scale !== undefined ? 0 : vp.offsetMmX * mmToDoc;
+  const cadOffsetY = options.scale !== undefined ? 0 : vp.offsetMmY * mmToDoc;
+  const cadVpH = options.scale !== undefined ? vp.vbH * scaleY : vp.viewportHeightMm * mmToDoc;
+  const tol = Math.max(1e-9, (options.toleranceMm ?? 0.005) * mmToDoc);
+  const eps = tol * 1e-3;
 
   const toCad = (p: Point2D, m: Matrix2D): Point2D => {
     const tp = matApply(m, p);
-    const sx = (tp.x - vbMinX) * scaleX + cadOffsetX;
+    if (ownSvg) return pt(tp.x * scaleX * k, -tp.y * scaleY * k);
+    const sx = (tp.x - vp.vbMinX) * scaleX + cadOffsetX;
     // Flip Y cleanly around viewport (preserving aspect-ratio alignment offset in CAD Y-up)
-    const sy = cadVpH > 0 ? cadVpH - ((tp.y - vbMinY) * scaleY + cadOffsetY) : -tp.y * scaleY;
-    return pt(sx, sy);
+    const sy = cadVpH > 0 ? cadVpH - ((tp.y - vp.vbMinY) * scaleY + cadOffsetY) : -tp.y * scaleY;
+    return pt(sx * k, sy * k);
   };
-
-  // Text properties are inherited from enclosing groups (`<g font-size="24">`), so the stack carries them.
-  const stack: Array<{ tag: string; matrix: Matrix2D; layer: string; color: string; fontSize?: string; textAnchor?: string }> = [
-    { tag: 'root', matrix: matIdentity(), layer: defaultLayer, color: 'BYLAYER' },
-  ];
-  let skipDepth = 0;
 
   let totalVertices = 0;
   const maxTotalVertices = 250_000;
   let entityTruncated = false;
   let vertexTruncated = false;
+  let stopped = false;
+  let visits = 0;
+  let textCount = 0;
   const reserveBudget = (vertCost: number): boolean => {
     if (doc.entities.length >= maxEntities) {
       entityTruncated = true;
+      stopped = true;
       return false;
     }
     if (totalVertices + vertCost > maxTotalVertices) {
       vertexTruncated = true;
+      stopped = true;
       return false;
     }
     totalVertices += vertCost;
     return true;
   };
-  let cursor = 0;
-  const lenText = svgText.length;
-  while (cursor < lenText) {
-    const lt = svgText.indexOf('<', cursor);
-    if (lt < 0) break;
-    if (svgText.startsWith('<!--', lt)) {
-      const endC = svgText.indexOf('-->', lt + 4);
-      cursor = endC < 0 ? lenText : endC + 3;
-      continue;
-    }
-    if (svgText.startsWith('<?', lt) || svgText.startsWith('<!', lt)) {
-      const endP = svgText.indexOf('>', lt + 2);
-      cursor = endP < 0 ? lenText : endP + 1;
-      continue;
-    }
-    const gt = svgText.indexOf('>', lt + 1);
-    if (gt < 0) break;
-    cursor = gt + 1;
 
-    const inside = svgText.slice(lt + 1, gt).trim();
-    if (!inside) continue;
-    const isClose = inside.startsWith('/');
-    const selfClosing = inside.endsWith('/');
-    const body = inside.slice(isClose ? 1 : 0, selfClosing ? -1 : undefined).trim();
-    const spaceIdx = body.search(/\s/);
-    const tag = (spaceIdx < 0 ? body : body.slice(0, spaceIdx)).toLowerCase();
-    const attrStr = spaceIdx < 0 ? '' : body.slice(spaceIdx + 1);
+  const bounds = new Bounds();
+  type Props = Omit<Extract<CadEntity, { type: 'line' }>, 'type' | 'p1' | 'p2'>;
+  const push = (e: CadEntity) => doc.entities.push(e);
 
-    if (isClose) {
-      if (SKIP_CONTAINER_TAGS.has(tag)) {
-        skipDepth = Math.max(0, skipDepth - 1);
-      } else if (stack.length > 1 && stack[stack.length - 1].tag === tag) {
-        stack.pop();
+  /** A closed or open contour from exact segments in user space → circle, ellipse, arc, line or bulged polyline. */
+  const emitSubpath = (sp: SubPath, m: Matrix2D, props: Props): void => {
+    const c = (x: number, y: number) => toCad(pt(x, y), m);
+    const verts: PolylineVertex[] = [c(sp.x0, sp.y0)];
+    const local = new Bounds();
+    local.add(verts[0].x, verts[0].y);
+    const arcs: Array<{ e: ParamEllipse; th1: number; dth: number }> = [];
+    let onlyArcs = true;
+    let cx = sp.x0, cy = sp.y0;
+    for (const s of sp.segs) {
+      const p0 = c(cx, cy);
+      if (s.k === 'L') {
+        onlyArcs = false;
+        const p = c(s.x, s.y);
+        local.add(p.x, p.y);
+        pushBulgeVertex(verts, p, 0, eps);
+      } else if (s.k === 'C') {
+        onlyArcs = false;
+        const a1 = c(s.x1, s.y1), a2 = c(s.x2, s.y2), a3 = c(s.x, s.y);
+        local.addCubic(p0, a1, a2, a3);
+        fitCurveToBulges(verts, (t, o) => {
+          const u = 1 - t, w0 = u * u * u, w1 = 3 * u * u * t, w2 = 3 * u * t * t, w3 = t * t * t;
+          o.x = w0 * p0.x + w1 * a1.x + w2 * a2.x + w3 * a3.x;
+          o.y = w0 * p0.y + w1 * a1.y + w2 * a2.y + w3 * a3.y;
+          return o;
+        }, 0, 1, p0, a3, tol, eps);
+      } else if (s.k === 'Q') {
+        onlyArcs = false;
+        const a1 = c(s.x1, s.y1), a2 = c(s.x, s.y);
+        local.addCubic(p0, { x: p0.x + (2 / 3) * (a1.x - p0.x), y: p0.y + (2 / 3) * (a1.y - p0.y) },
+          { x: a2.x + (2 / 3) * (a1.x - a2.x), y: a2.y + (2 / 3) * (a1.y - a2.y) }, a2);
+        fitCurveToBulges(verts, (t, o) => {
+          const u = 1 - t, w0 = u * u, w1 = 2 * u * t, w2 = t * t;
+          o.x = w0 * p0.x + w1 * a1.x + w2 * a2.x;
+          o.y = w0 * p0.y + w1 * a1.y + w2 * a2.y;
+          return o;
+        }, 0, 1, p0, a2, tol, eps);
+      } else {
+        const end = c(s.x, s.y);
+        const ac = Math.abs(cx - s.x) < 1e-12 && Math.abs(cy - s.y) < 1e-12 ? null : arcCenter(cx, cy, s);
+        if (!ac) {
+          // Zero radius is a straight line (SVG 2 B.2.5); the same end point draws nothing.
+          if (Math.abs(cx - s.x) >= 1e-12 || Math.abs(cy - s.y) >= 1e-12) {
+            onlyArcs = false;
+            local.add(end.x, end.y);
+            pushBulgeVertex(verts, end, 0, eps);
+          }
+        } else {
+          const cc = c(ac.cx, ac.cy);
+          const ue = c(ac.cx + ac.rx * ac.cosPhi, ac.cy + ac.rx * ac.sinPhi);
+          const ve = c(ac.cx - ac.ry * ac.sinPhi, ac.cy + ac.ry * ac.cosPhi);
+          const e = paramEllipse(cc, { x: ue.x - cc.x, y: ue.y - cc.y }, { x: ve.x - cc.x, y: ve.y - cc.y });
+          local.addEllipseArc(e, ac.th1, ac.dth);
+          appendEllipseArc(verts, e, ac.th1, ac.dth, end, tol, eps);
+          arcs.push({ e, th1: ac.th1, dth: ac.dth });
+        }
       }
-      continue;
+      cx = s.x;
+      cy = s.y;
+    }
+    const pushHere = (e: CadEntity) => {
+      bounds.merge(local);
+      push(e);
+    };
+    let closed = sp.closed;
+    const first = verts[0];
+    const last = verts[verts.length - 1];
+    const meets = verts.length > 2 && Math.abs(first.x - last.x) <= eps && Math.abs(first.y - last.y) <= eps;
+    // A path that ends on its start point is one closed contour (for laser and nesting), with or without Z.
+    if (meets) {
+      verts.pop();
+      closed = true;
     }
 
-    if (SKIP_CONTAINER_TAGS.has(tag)) {
-      if (!selfClosing) skipDepth++;
-      continue;
+    // Whole circle or ellipse drawn as arcs of one curve; one open arc.
+    if (onlyArcs && arcs.length > 0) {
+      const e0 = arcs[0].e;
+      const sameCurve = arcs.every(({ e }) =>
+        Math.hypot(e.c.x - e0.c.x, e.c.y - e0.c.y) <= tol && Math.abs(e.rx - e0.rx) <= tol && Math.abs(e.ry - e0.ry) <= tol &&
+        e.circle === e0.circle &&
+        (e0.circle || Math.abs(Math.sin(e.rotation - e0.rotation)) <= 1e-7) && e.orient === e0.orient);
+      const total = arcs.reduce((acc, a) => acc + a.dth, 0);
+      if (closed && sameCurve && Math.abs(Math.abs(total) - Math.PI * 2) <= 1e-6 && arcs.every((a) => Math.sign(a.dth) === Math.sign(total))) {
+        if (!reserveBudget(1)) return;
+        if (e0.circle) pushHere({ ...props, id: createId(), type: 'circle', center: e0.c, radius: e0.rx });
+        else pushHere({ ...props, id: createId(), type: 'ellipse', center: e0.c, rx: e0.rx, ry: e0.ry, rotation: e0.rotation });
+        return;
+      }
+      if (!closed && arcs.length === 1 && sp.segs.length === 1) {
+        const { e, th1, dth } = arcs[0];
+        if (!reserveBudget(1)) return;
+        if (e.circle) {
+          const p0 = verts[0], p1 = verts[verts.length - 1];
+          const a0 = Math.atan2(p0.y - e.c.y, p0.x - e.c.x), a1 = Math.atan2(p1.y - e.c.y, p1.x - e.c.x);
+          const ccw = e.orient * dth > 0;
+          pushHere({ ...props, id: createId(), type: 'arc', center: e.c, radius: e.rx, startAngle: ccw ? a0 : a1, endAngle: ccw ? a1 : a0 });
+        } else {
+          const { start, end } = ellipseEntityAngles(e, th1, dth);
+          pushHere({ ...props, id: createId(), type: 'ellipse', center: e.c, rx: e.rx, ry: e.ry, rotation: e.rotation, startAngle: start, endAngle: end });
+        }
+        return;
+      }
     }
-    if (skipDepth > 0) continue;
 
-    const attrs = parseAttrs(attrStr);
+    if (verts.length < 2) return;
+    const remaining = maxTotalVertices - totalVertices;
+    if (verts.length > remaining) {
+      vertexTruncated = true;
+      stopped = true;
+      if (remaining >= 2 && doc.entities.length < maxEntities) {
+        const kept = verts.slice(0, remaining);
+        delete kept[kept.length - 1].bulge;
+        totalVertices += kept.length;
+        // Never invent a fake closing chord on a truncated contour: it stays open.
+        pushHere({ ...props, id: createId(), type: 'polyline', vertices: kept, closed: false });
+      }
+      return;
+    }
+    if (!reserveBudget(verts.length)) return;
+    if (verts.length === 2 && !closed && !verts[0].bulge) {
+      pushHere({ ...props, id: createId(), type: 'line', p1: pt(verts[0].x, verts[0].y), p2: pt(verts[1].x, verts[1].y) });
+    } else {
+      pushHere({ ...props, id: createId(), type: 'polyline', vertices: verts, closed });
+    }
+  };
+
+  /** Fill, gradient, mask and clip counts for a drawn element (or a group for mask/clip). */
+  const countPaint = (attrs: Record<string, string>, style: Record<string, string>, fill: string, fillable: boolean) => {
+    const mask = style.mask ?? attrs.mask;
+    if (mask && !isNone(mask)) skipped.masks++;
+    const clip = style['clip-path'] ?? attrs['clip-path'];
+    if (clip && !isNone(clip)) skipped.clipPaths++;
+    if (!fillable || isNone(fill)) return;
+    const fillOpacity = Number(style['fill-opacity'] ?? attrs['fill-opacity'] ?? 1);
+    if (fillOpacity === 0) return;
+    skipped.fills++;
+    if (isUrl(fill)) skipped.gradients++;
+  };
+
+  const walk = (node: SvgNode, ctx: WalkCtx): void => {
+    for (const child of node.children) {
+      if (stopped) return;
+      visitNode(child, ctx);
+    }
+  };
+
+  const visitNode = (node: SvgNode, parent: WalkCtx): void => {
+    if (stopped) return;
+    if (++visits > MAX_ELEMENT_VISITS) {
+      stopped = true;
+      warnings.push(`SVG import reached the element safety cap (${MAX_ELEMENT_VISITS} drawn elements, e.g. from nested <use>); the rest was skipped.`);
+      return;
+    }
+    const { tag, attrs } = node;
+    if (NOT_DRAWN_TAGS.has(tag)) return;
+    if (tag === 'foreignobject') {
+      skipped.foreignObjects++;
+      return;
+    }
     const style = parseInlineStyle(attrs.style);
-    const parent = stack[stack.length - 1];
     const localMat = parseSvgTransform(attrs.transform);
-    const mat = matMultiply(parent.matrix, localMat);
-    const layer =
-      tag === 'g' && (attrs['inkscape:label'] || attrs.id)
-        ? ensureLayer(attrs['inkscape:label'] || attrs.id)
-        : parent.layer;
+    let mat = matMultiply(parent.matrix, localMat);
+    const display = (style.display ?? attrs.display)?.trim().toLowerCase();
+    if (display === 'none') return;
+
+    const fill = style.fill ?? attrs.fill ?? parent.fill;
     const resolvedColor =
       sanitizeColor(style.stroke) ??
       sanitizeColor(attrs.stroke) ??
       sanitizeColor(style.fill) ??
       sanitizeColor(attrs.fill) ??
       parent.color;
-
-    if (!selfClosing && (tag === 'g' || tag === 'svg' || tag === 'a')) {
-      if (stack.length < 64) {
-        stack.push({
-          tag,
-          matrix: mat,
-          layer,
-          color: resolvedColor,
-          fontSize: style['font-size'] ?? attrs['font-size'] ?? parent.fontSize,
-          textAnchor: style['text-anchor'] ?? attrs['text-anchor'] ?? parent.textAnchor,
-        });
-      }
+    let layer = parent.layer;
+    if (tag === 'g' && !parent.inUse && (attrs['inkscape:label'] || attrs.id)) {
+      const raw = attrs['inkscape:label'] || attrs.id;
+      layer = ensureLayer(ownSvg && !attrs['inkscape:label'] && raw.startsWith('layer-') ? raw.slice(6) : raw);
     }
-
-    const props = {
-      id: createId(),
+    const ctx: WalkCtx = {
+      ...parent,
+      matrix: mat,
+      layer,
+      color: resolvedColor,
+      fill,
+      fontSize: style['font-size'] ?? attrs['font-size'] ?? parent.fontSize,
+      textAnchor: style['text-anchor'] ?? attrs['text-anchor'] ?? parent.textAnchor,
+    };
+    const props: Props = {
+      id: '',
       layer,
       color: resolvedColor,
       linetype: 'CONTINUOUS' as const,
@@ -771,115 +1143,203 @@ export function importSvgToCadDocument(
       ltscale: 1,
       visible: true,
     };
+    const fillable = ['rect', 'circle', 'ellipse', 'polygon', 'polyline', 'path'].includes(tag);
+    if (fillable || ['g', 'use', 'svg', 'a', 'line', 'text', 'image'].includes(tag)) countPaint(attrs, style, fill, fillable);
 
-    if (tag === 'line') {
-      if (!reserveBudget(2)) break;
-      const p1 = toCad(pt(parseUserCoord(attrs.x1, dpi), parseUserCoord(attrs.y1, dpi)), mat);
-      const p2 = toCad(pt(parseUserCoord(attrs.x2, dpi), parseUserCoord(attrs.y2, dpi)), mat);
-      doc.entities.push({ ...props, type: 'line', p1, p2 });
-    } else if (tag === 'rect') {
-      const x = parseUserCoord(attrs.x, dpi), y = parseUserCoord(attrs.y, dpi);
-      const w = parseUserCoord(attrs.width, dpi), h = parseUserCoord(attrs.height, dpi);
-      if (w > 0 && h > 0) {
-        if (!reserveBudget(4)) break;
-        const verts: PolylineVertex[] = [
-          toCad(pt(x, y), mat),
-          toCad(pt(x + w, y), mat),
-          toCad(pt(x + w, y + h), mat),
-          toCad(pt(x, y + h), mat),
-        ];
-        doc.entities.push({ ...props, type: 'polyline', vertices: verts, closed: true });
+    switch (tag) {
+      case 'g':
+      case 'a':
+      case 'switch':
+        walk(node, ctx);
+        return;
+      case 'svg': {
+        // Nested viewport: x/y offset and its own viewBox.
+        const x = parseUserCoord(attrs.x, dpi), y = parseUserCoord(attrs.y, dpi);
+        const vbm = viewBoxMatrix(attrs, parseUserCoord(attrs.width, dpi), parseUserCoord(attrs.height, dpi));
+        mat = matMultiply(mat, { a: 1, b: 0, c: 0, d: 1, e: x, f: y });
+        if (vbm) mat = matMultiply(mat, vbm);
+        walk(node, { ...ctx, matrix: mat });
+        return;
       }
-    } else if (tag === 'circle' || tag === 'ellipse') {
-      const cx = parseUserCoord(attrs.cx, dpi), cy = parseUserCoord(attrs.cy, dpi);
-      const rx0 = tag === 'circle' ? parseUserCoord(attrs.r, dpi) : parseUserCoord(attrs.rx, dpi);
-      const ry0 = tag === 'circle' ? rx0 : parseUserCoord(attrs.ry, dpi);
-      if (rx0 > 0 && ry0 > 0) {
-        const c = toCad(pt(cx, cy), mat);
-        const rimX = toCad(pt(cx + rx0, cy), mat);
-        const rimY = toCad(pt(cx, cy + ry0), mat);
-        const ux = rimX.x - c.x, uy = rimX.y - c.y;
-        const vx = rimY.x - c.x, vy = rimY.y - c.y;
-        const rx = Math.hypot(ux, uy), ry = Math.hypot(vx, vy);
-        const dotUV = ux * vx + uy * vy;
-        if (Math.abs(dotUV) > 1e-4 * rx * ry) {
-          if (!reserveBudget(36)) break;
-          // Sheared ellipse -> tessellate cleanly to closed polyline
-          const pts: PolylineVertex[] = Array.from({ length: 36 }, (_, k) => {
-            const a = (k * Math.PI * 2) / 36;
-            return toCad(pt(cx + rx0 * Math.cos(a), cy + ry0 * Math.sin(a)), mat);
+      case 'use': {
+        const href = (attrs.href ?? attrs['xlink:href'] ?? '').trim();
+        if (!href) return;
+        if (isExternalHref(href)) {
+          skipped.externalRefs++;
+          return;
+        }
+        const target = href.startsWith('#') ? ids.get(href.slice(1)) : undefined;
+        if (!target) return;
+        if (parent.useDepth >= MAX_USE_DEPTH || parent.useChain.includes(target)) {
+          const msg = 'SVG <use> references nest too deeply or refer to themselves; those copies were skipped.';
+          if (!warnings.includes(msg)) warnings.push(msg);
+          return;
+        }
+        const x = parseUserCoord(attrs.x, dpi), y = parseUserCoord(attrs.y, dpi);
+        let m = matMultiply(mat, { a: 1, b: 0, c: 0, d: 1, e: x, f: y });
+        const inner: WalkCtx = { ...ctx, inUse: true, useDepth: parent.useDepth + 1, useChain: [...parent.useChain, target] };
+        if (target.tag === 'symbol' || target.tag === 'svg') {
+          const w = parseUserCoord(attrs.width ?? target.attrs.width, dpi);
+          const h = parseUserCoord(attrs.height ?? target.attrs.height, dpi);
+          const vbm = viewBoxMatrix(target.attrs, w, h);
+          if (vbm) m = matMultiply(m, vbm);
+          const symStyle = parseInlineStyle(target.attrs.style);
+          walk(target, {
+            ...inner,
+            matrix: matMultiply(m, parseSvgTransform(target.attrs.transform)),
+            color: sanitizeColor(symStyle.stroke) ?? sanitizeColor(target.attrs.stroke) ?? inner.color,
+            fill: symStyle.fill ?? target.attrs.fill ?? inner.fill,
           });
-          doc.entities.push({ ...props, type: 'polyline', vertices: pts, closed: true });
-        } else if (Math.abs(rx - ry) < 1e-4) {
-          if (!reserveBudget(1)) break;
-          doc.entities.push({ ...props, type: 'circle', center: c, radius: rx });
         } else {
-          if (!reserveBudget(1)) break;
-          doc.entities.push({ ...props, type: 'ellipse', center: c, rx, ry, rotation: Math.atan2(uy, ux) });
+          visitNode(target, { ...inner, matrix: m });
         }
+        return;
       }
-    } else if (tag === 'polyline' || tag === 'polygon') {
-      if (doc.entities.length >= maxEntities) {
-        entityTruncated = true;
-        break;
+      case 'image': {
+        skipped.images++;
+        const href = attrs.href ?? attrs['xlink:href'];
+        if (href && isExternalHref(href)) skipped.externalRefs++;
+        return;
       }
-      const nums = (attrs.points ?? '').trim().split(/[\s,]+/).map(Number).filter(Number.isFinite);
-      const verts: PolylineVertex[] = [];
-      let polyTruncated = false;
-      for (let i = 0; i + 1 < nums.length; i += 2) {
-        if (totalVertices + verts.length >= maxTotalVertices) {
-          polyTruncated = true;
+      case 'textpath':
+        skipped.textPaths++;
+        return;
+      case 'line': {
+        if (!reserveBudget(2)) return;
+        const p1 = toCad(pt(parseUserCoord(attrs.x1, dpi), parseUserCoord(attrs.y1, dpi)), mat);
+        const p2 = toCad(pt(parseUserCoord(attrs.x2, dpi), parseUserCoord(attrs.y2, dpi)), mat);
+        bounds.add(p1.x, p1.y);
+        bounds.add(p2.x, p2.y);
+        push({ ...props, id: createId(), type: 'line', p1, p2 });
+        return;
+      }
+      case 'rect': {
+        const x = parseUserCoord(attrs.x, dpi), y = parseUserCoord(attrs.y, dpi);
+        const w = parseUserCoord(attrs.width, dpi), h = parseUserCoord(attrs.height, dpi);
+        if (!(w > 0 && h > 0)) return;
+        // Desk2D's page background is not part of the drawing.
+        if (ownSvg && node === svgNode?.children.find((ch) => ch.tag === 'rect') && !attrs.stroke && vp.vbW > 0 &&
+          Math.abs(x - vp.vbMinX) <= 1e-6 * vp.vbW && Math.abs(y - vp.vbMinY) <= 1e-6 * vp.vbH &&
+          Math.abs(w - vp.vbW) <= 1e-6 * vp.vbW && Math.abs(h - vp.vbH) <= 1e-6 * vp.vbH) {
+          skipped.fills--;
+          return;
+        }
+        let rx = attrs.rx !== undefined && attrs.rx !== 'auto' ? parseUserCoord(attrs.rx, dpi) : NaN;
+        let ry = attrs.ry !== undefined && attrs.ry !== 'auto' ? parseUserCoord(attrs.ry, dpi) : NaN;
+        if (!(rx > 0)) rx = ry > 0 ? ry : 0;
+        if (!(ry > 0)) ry = rx;
+        rx = Math.min(rx, w / 2);
+        ry = Math.min(ry, h / 2);
+        const segs: PathSeg[] = rx > 0 && ry > 0
+          ? [
+              { k: 'L', x: x + w - rx, y },
+              { k: 'A', rx, ry, rot: 0, fa: 0, fs: 1, x: x + w, y: y + ry },
+              { k: 'L', x: x + w, y: y + h - ry },
+              { k: 'A', rx, ry, rot: 0, fa: 0, fs: 1, x: x + w - rx, y: y + h },
+              { k: 'L', x: x + rx, y: y + h },
+              { k: 'A', rx, ry, rot: 0, fa: 0, fs: 1, x, y: y + h - ry },
+              { k: 'L', x, y: y + ry },
+              { k: 'A', rx, ry, rot: 0, fa: 0, fs: 1, x: x + rx, y },
+            ]
+          : [{ k: 'L', x: x + w, y }, { k: 'L', x: x + w, y: y + h }, { k: 'L', x, y: y + h }];
+        emitSubpath({ x0: x + rx, y0: y, segs, closed: true }, mat, props);
+        return;
+      }
+      case 'circle':
+      case 'ellipse': {
+        const cx = parseUserCoord(attrs.cx, dpi), cy = parseUserCoord(attrs.cy, dpi);
+        const rx0 = tag === 'circle' ? parseUserCoord(attrs.r, dpi) : parseUserCoord(attrs.rx, dpi);
+        const ry0 = tag === 'circle' ? rx0 : parseUserCoord(attrs.ry, dpi);
+        if (!(rx0 > 0 && ry0 > 0)) return;
+        if (!reserveBudget(1)) return;
+        const c = toCad(pt(cx, cy), mat);
+        const ue = toCad(pt(cx + rx0, cy), mat);
+        const ve = toCad(pt(cx, cy + ry0), mat);
+        // The image of an ellipse under any affine transform (also skew) is an exact ellipse.
+        const e = paramEllipse(c, { x: ue.x - c.x, y: ue.y - c.y }, { x: ve.x - c.x, y: ve.y - c.y });
+        bounds.addEllipseArc(e, 0, Math.PI * 2);
+        if (e.circle) push({ ...props, id: createId(), type: 'circle', center: c, radius: e.rx });
+        else push({ ...props, id: createId(), type: 'ellipse', center: c, rx: e.rx, ry: e.ry, rotation: e.rotation });
+        return;
+      }
+      case 'polyline':
+      case 'polygon': {
+        if (doc.entities.length >= maxEntities) {
+          entityTruncated = true;
+          stopped = true;
+          return;
+        }
+        const nums = (attrs.points ?? '').trim().split(/[\s,]+/).map(Number).filter(Number.isFinite);
+        const verts: PolylineVertex[] = [];
+        let polyTruncated = false;
+        for (let i = 0; i + 1 < nums.length; i += 2) {
+          if (totalVertices + verts.length >= maxTotalVertices) {
+            polyTruncated = true;
+            vertexTruncated = true;
+            break;
+          }
+          pushBulgeVertex(verts, toCad(pt(nums[i], nums[i + 1]), mat), 0, eps);
+        }
+        let closed = tag === 'polygon' && !polyTruncated;
+        if (closed && verts.length > 2) {
+          const a = verts[0], b = verts[verts.length - 1];
+          if (Math.abs(a.x - b.x) <= eps && Math.abs(a.y - b.y) <= eps) verts.pop();
+        }
+        if (verts.length < 2) closed = false;
+        if (verts.length >= 2) {
+          totalVertices += verts.length;
+          for (const v of verts) bounds.add(v.x, v.y);
+          // Never invent a fake closing chord on a truncated <polygon>: emit truncated polygons open!
+          push({ ...props, id: createId(), type: 'polyline', vertices: verts, closed });
+        }
+        if (vertexTruncated) stopped = true;
+        return;
+      }
+      case 'path': {
+        if (!attrs.d) return;
+        if (doc.entities.length >= maxEntities) {
+          entityTruncated = true;
+          stopped = true;
+          return;
+        }
+        if (maxTotalVertices - totalVertices < 2) {
           vertexTruncated = true;
-          break;
+          stopped = true;
+          return;
         }
-        verts.push(toCad(pt(nums[i], nums[i + 1]), mat));
-      }
-      if (verts.length >= 2) {
-        totalVertices += verts.length;
-        // Never invent a fake closing chord on a truncated <polygon>: emit truncated polygons open!
-        doc.entities.push({ ...props, type: 'polyline', vertices: verts, closed: tag === 'polygon' && !polyTruncated });
-      }
-      if (vertexTruncated) break;
-    } else if (tag === 'path' && attrs.d) {
-      if (doc.entities.length >= maxEntities) {
-        entityTruncated = true;
-        break;
-      }
-      const remainingVerts = Math.max(0, maxTotalVertices - totalVertices);
-      if (remainingVerts < 2) {
-        vertexTruncated = true;
-        break;
-      }
-      const parsedPath = parseSvgPath(attrs.d, curveSteps, remainingVerts);
-      if (parsedPath.truncated) {
-        vertexTruncated = true;
-        const msg = 'SVG <path> was truncated after hitting command/vertex safety limit.';
-        if (!warnings.includes(msg)) warnings.push(msg);
-      }
-      for (const sp of parsedPath.subpaths) {
-        if (!reserveBudget(sp.points.length)) break;
-        const verts = sp.points.map((p) => toCad(p, mat));
-        if (verts.length === 2 && !sp.closed) {
-          doc.entities.push({ ...props, id: createId(), type: 'line', p1: verts[0], p2: verts[1] });
-        } else if (verts.length >= 2) {
-          doc.entities.push({ ...props, id: createId(), type: 'polyline', vertices: verts, closed: sp.closed });
+        const parsed = parseSvgPathSegments(attrs.d);
+        if (parsed.truncated) {
+          vertexTruncated = true;
+          const msg = 'SVG <path> was truncated after hitting command/vertex safety limit.';
+          if (!warnings.includes(msg)) warnings.push(msg);
         }
+        for (const sp of parsed.subpaths) {
+          if (stopped) break;
+          emitSubpath(sp, mat, props);
+        }
+        if (parsed.truncated) stopped = true;
+        return;
       }
-      if (entityTruncated || vertexTruncated) break;
-    } else if (tag === 'text' && !selfClosing) {
-      const closeIdx = svgText.indexOf('</text>', cursor);
-      if (closeIdx > cursor) {
-        const rawFs = parseUserCoord(style['font-size'] ?? attrs['font-size'] ?? parent.fontSize, dpi) || 12;
-        const anchor = style['text-anchor'] ?? attrs['text-anchor'] ?? parent.textAnchor;
-        const lines = svgTextLines(svgText.slice(cursor, closeIdx), firstCoord(attrs.x, dpi), firstCoord(attrs.y, dpi), rawFs, dpi);
-        cursor = closeIdx + 7;
+      case 'text': {
+        let inner = node.inner ?? '';
+        if (/<(?:svg:)?textPath\b/i.test(inner)) {
+          inner = inner.replace(/<(?:svg:)?textPath\b[^>]*?(?:\/>|>[\s\S]*?<\/(?:svg:)?textPath\s*>)/gi, () => {
+            skipped.textPaths++;
+            return '';
+          });
+        }
+        const rawFs = parseUserCoord(ctx.fontSize, dpi) || 12;
+        const anchor = ctx.textAnchor;
+        const lines = svgTextLines(inner, firstCoord(attrs.x, dpi), firstCoord(attrs.y, dpi), rawFs, dpi);
         for (const line of lines) {
-          if (!reserveBudget(1)) break;
+          if (!reserveBudget(1)) return;
           const pos = toCad(pt(line.x, line.y), mat);
           const pRight = toCad(pt(line.x + 10, line.y), mat);
           const rot = Math.atan2(pRight.y - pos.y, pRight.x - pos.x);
-          const fontSize = Math.max(0.5, rawFs * Math.abs(scaleY));
-          doc.entities.push({
+          const fontSize = Math.max(0.5, rawFs * Math.abs(scaleY) * k);
+          textCount++;
+          bounds.add(pos.x, pos.y);
+          push({
             ...props,
             id: createId(),
             type: 'text',
@@ -890,11 +1350,33 @@ export function importSvgToCadDocument(
             align: anchor === 'middle' ? 'center' : anchor === 'end' ? 'right' : 'left',
           });
         }
+        return;
       }
-    } else if (tag === 'use' || tag === 'image' || tag === 'foreignobject' || tag === 'textpath') {
-      const msg = `Unsupported SVG element <${tag}> skipped during import.`;
-      if (!warnings.includes(msg)) warnings.push(msg);
+      default:
+        // Unknown containers (e.g. editor-specific groups) may still hold drawing elements.
+        walk(node, ctx);
     }
+  };
+
+  const rootCtx: WalkCtx = {
+    matrix: matIdentity(),
+    layer: defaultLayer,
+    color: 'BYLAYER',
+    fill: 'black',
+    inUse: false,
+    useDepth: 0,
+    useChain: [],
+  };
+  if (svgNode) {
+    const rootStyle = parseInlineStyle(svgAttrs?.style);
+    walk(svgNode, {
+      ...rootCtx,
+      matrix: parseSvgTransform(svgAttrs?.transform),
+      color: sanitizeColor(rootStyle.stroke) ?? sanitizeColor(svgAttrs?.stroke) ?? 'BYLAYER',
+      fill: rootStyle.fill ?? svgAttrs?.fill ?? 'black',
+      fontSize: rootStyle['font-size'] ?? svgAttrs?.['font-size'],
+      textAnchor: rootStyle['text-anchor'] ?? svgAttrs?.['text-anchor'],
+    });
   }
 
   if (entityTruncated || doc.entities.length >= maxEntities) {
@@ -905,5 +1387,14 @@ export function importSvgToCadDocument(
     if (!warnings.includes(msg)) warnings.push(msg);
   }
 
-  return { doc, entityCount: doc.entities.length, layersCreated, warnings };
+  let sizeMm = { width: 0, height: 0 };
+  if (Number.isFinite(bounds.minX)) {
+    const toMm = UNIT_TO_MM[targetUnits];
+    sizeMm = { width: (bounds.maxX - bounds.minX) * toMm, height: (bounds.maxY - bounds.minY) * toMm };
+  }
+
+  return {
+    doc, entityCount: doc.entities.length, layersCreated, warnings,
+    sizeMm, physical: options.scale === undefined && vp.physical, dpi, skipped, textCount,
+  };
 }

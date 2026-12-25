@@ -1530,7 +1530,7 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
     expect(appliedTemp.applied).toBe(true);
     expect(appliedTemp.doc.entities).toHaveLength(1);
 
-    // 8. SVG unified vertex cap enforces <= 250,000 vertices on sheared circles AND warns when geometry follows a full polyline!
+    // 8. SVG unified vertex cap enforces <= 250,000 vertices (sheared circles stay exact ellipses) AND warns when geometry follows a full polyline!
     const shearedCircles = `<svg width="100mm" height="100mm" viewBox="0 0 100 100">${'<circle cx="10" cy="10" r="5" transform="skewX(20)"/>'.repeat(7000)}</svg>`;
     const shearedImp = importSvgToCadDocument(shearedCircles, 'ShearCap', { targetUnits: 'mm' });
     const totalImportedVerts = shearedImp.doc.entities.reduce(
@@ -1538,7 +1538,10 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
       0,
     );
     expect(totalImportedVerts).toBeLessThanOrEqual(250_000);
-    expect(shearedImp.warnings.some((w) => w.toLowerCase().includes('vertex'))).toBe(true);
+    // svg-import-kurver-01: a sheared circle is an exact ellipse now (1 object, not a 36-vertex polyline), so these
+    // no longer reach the cap; the polyline case below still does.
+    expect(shearedImp.doc.entities).toHaveLength(7000);
+    expect(shearedImp.doc.entities.every((e) => e.type === 'ellipse')).toBe(true);
 
     const exactPolyPlusRect = `<svg width="100mm" height="100mm" viewBox="0 0 100 100"><polyline points="${Array.from({ length: 250_000 }, (_, i) => `${i % 100},0`).join(' ')}"/><rect x="0" y="0" width="10" height="10"/></svg>`;
     const afterFullImp = importSvgToCadDocument(exactPolyPlusRect, 'AfterFull', { targetUnits: 'mm' });
