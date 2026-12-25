@@ -64,7 +64,9 @@ import {
   pointMarkerShape,
   POINT_DOT_MM,
   parseRichMText,
+  PlotAreaChoice,
   plotExtents,
+  resolvePlotArea,
   isLargeDocumentForIndex,
   LayoutConfig,
   layoutStrokeTextSegments,
@@ -643,6 +645,7 @@ class StrokeBatcher {
   private readonly theme: 'dark' | 'light';
   private readonly monochrome: boolean;
   private readonly plotCtx?: SheetPlotColorContext;
+  private readonly paperPxPerMm?: number;
   private readonly layerMap: Map<string, CadDocument['layers'][number]>;
   private readonly layerExactMap: Map<string, CadDocument['layers'][number]>;
   /** Screen pixels per linetype pattern unit (LTSCALE applied), before the object's own scale. */
@@ -661,6 +664,7 @@ class StrokeBatcher {
     monochrome = false,
     linetypeSpace: LinetypeSpace = MODEL_LINETYPE_SPACE,
     plotCtx?: SheetPlotColorContext,
+    paperPxPerMm?: number,
   ) {
     this.camX = camX;
     this.camY = camY;
@@ -671,6 +675,7 @@ class StrokeBatcher {
     this.theme = theme;
     this.monochrome = monochrome;
     this.plotCtx = plotCtx;
+    this.paperPxPerMm = paperPxPerMm;
     this.layerMap = getLayerMap(doc);
     this.layerExactMap = getLayerExactMap(doc);
     this.dashUnitPx = linetypeUnitLength(doc, linetypeSpace) * zoom;
@@ -710,7 +715,11 @@ class StrokeBatcher {
       color = this.monochrome ? '#111827' : rawColor;
     }
     const lt = resolveEntityLinetype(entity, this.doc);
-    const baseWidth = this.doc.settings.showLineweights ? Math.max(1, lwMm * 4.5) : 1.35;
+    const baseWidth = this.plotCtx
+      ? Math.max(0.7, lwMm * Math.max(this.paperPxPerMm ?? 0, 5.4))
+      : this.doc.settings.showLineweights
+        ? Math.max(1, lwMm * 4.5)
+        : 1.35;
     const lineWidth = baseWidth + widthBoost;
     const exactLayer = this.layerExactMap.get(entity.layer);
     const layerObj = exactLayer && exactLayer.name === entity.layer ? exactLayer : this.layerMap.get(entity.layer.toLowerCase());
@@ -1289,6 +1298,7 @@ function drawDocumentEntitiesFast(
     Boolean(dcBase.monochrome),
     dcBase.linetypeSpace,
     dcBase.plotCtx,
+    dcBase.paperPxPerMm,
   );
   const layerMap = getLayerMap(doc);
   let hiddenLayers: Set<string> | null = null;
@@ -2387,6 +2397,8 @@ interface DrawCtx {
   monochrome?: boolean;
   /** Sheet plot rules (auto-darken, monochrome/grayscale, CTB/STB) shared with vector PDF export. */
   plotCtx?: SheetPlotColorContext;
+  /** Screen pixels per paper millimetre in Paper Space / Plot Preview (scales CTB/STB pen widths). */
+  paperPxPerMm?: number;
   parentColor?: string;
   parentIsColor7?: boolean;
   /** Overlay colour forced onto the object and every nested block child (DWG Compare red/green/blue). */
@@ -2609,9 +2621,11 @@ function drawEntity(
 
   const lt = resolveEntityLinetype(entity, doc);
   const lwMm = plotResolved ? plotResolved.lineweight : rawLwMm;
-  const baseWidth = doc.settings.showLineweights
-    ? Math.max(1, lwMm * 4.5)
-    : 1.35;
+  const baseWidth = dc.plotCtx
+    ? Math.max(0.7, lwMm * Math.max(dc.paperPxPerMm ?? 0, 5.4))
+    : doc.settings.showLineweights
+      ? Math.max(1, lwMm * 4.5)
+      : 1.35;
   const strokeWidth = dc.selected ? Math.max(baseWidth + 1.1, 2.3) : dc.hovered ? baseWidth + 0.9 : baseWidth;
 
   const dashes = entityLinetypeDashes(entity, doc, lt);
@@ -3136,7 +3150,7 @@ function drawEntity(
       const jogLine = dimensionJogLine(entity, g, doc);
 
       if (!dc.selected) ctx.setLineDash([]);
-      ctx.lineWidth = Math.max(1, strokeWidth * 0.9);
+      ctx.lineWidth = Math.max(dc.plotCtx ? 0.65 : 1, strokeWidth * 0.9);
 
       if (!hasBreaks && g.ext1Start && g.ext1End) {
         const a = toScreen(g.ext1Start);
@@ -3933,6 +3947,7 @@ export function renderPaperSpaceLayout(
   doc: CadDocument,
   layout: LayoutConfig,
   paperView?: PaperViewTransform,
+  plotArea?: PlotAreaChoice,
 ): void {
   // Desk backdrop
   ctx.fillStyle = '#242933';
@@ -3952,18 +3967,32 @@ export function renderPaperSpaceLayout(
   ctx.fillRect(sx, sy, sheetW, sheetH);
   ctx.restore();
 
-  const margin = 10 * pxPerMm;
+  const isFullPage = layout.pageMargin === 'full';
+  const margin = isFullPage ? 0 : 10 * pxPerMm;
   // The sheet exactly as the PDF lays it out, on the canvas and in the PDF dialog's preview alike: a 22 mm title block
-  // and the model window 4 pt inside the border, also when zoomed out (pdf-alle-ark-01: no taller band on screen).
+  // and the model window 4 pt inside the border (or edge-to-edge in Full page mode), also when zoomed out.
   const tbH = layout.showTitleBlock ? 22 * pxPerMm : 0;
-  const inset = (4 / 72) * 25.4 * pxPerMm;
+  const inset = isFullPage ? 0 : (4 / 72) * 25.4 * pxPerMm;
   const drawX = sx + margin + inset;
   const drawY = sy + margin + inset;
   const drawW = sheetW - margin * 2 - 2 * inset;
   const drawH = sheetH - margin * 2 - tbH - 2 * inset;
 
   // The sheet frames what prints, exactly as the PDF does (a DEFPOINTS frame far away does not shrink the part).
-  const bb = plotExtents(doc) ?? { minX: -50, minY: -50, maxX: 50, maxY: 50 };
+  const hasViewports = Boolean(layout.viewports && layout.viewports.length > 0);
+  const resolvedArea = hasViewports ? { doc, windowBox: undefined } : resolvePlotArea(doc, plotArea);
+  const windowBox = resolvedArea.windowBox;
+  const areaDoc = windowBox
+    ? {
+        ...resolvedArea.doc,
+        entities: resolvedArea.doc.entities.filter((e) => {
+          if (e.type === 'xline' || e.type === 'ray' || e.type === 'point') return true;
+          const eb = entityBBox(e, resolvedArea.doc);
+          return !isBBoxValid(eb) || (eb.maxX >= windowBox.minX && eb.minX <= windowBox.maxX && eb.maxY >= windowBox.minY && eb.minY <= windowBox.maxY);
+        }),
+      }
+    : resolvedArea.doc;
+  const bb = windowBox ?? plotExtents(areaDoc) ?? { minX: -50, minY: -50, maxX: 50, maxY: 50 };
   const sz = bboxSize(bb);
   const ctr = bboxCenter(bb);
 
@@ -4044,6 +4073,7 @@ export function renderPaperSpaceLayout(
           viewDiagWorld: Math.hypot(sz.width, sz.height) * 2,
           monochrome: sheetPlotCtx.monochrome,
           plotCtx: sheetPlotCtx,
+          paperPxPerMm: pxPerMm,
           isPaperSpace: true,
           linetypeSpace: { kind: 'viewport', paperMmPerUnit: vpt.paperMmPerModelUnit },
           pointPlot: { pxPerMm, windowHeightMm: vh / pxPerMm },
@@ -4079,12 +4109,25 @@ export function renderPaperSpaceLayout(
     ctx.beginPath();
     ctx.rect(drawX, drawY, drawW, drawH);
     ctx.clip();
+    if (windowBox) {
+      const w0 = toScreen({ x: windowBox.minX, y: windowBox.maxY });
+      const w1 = toScreen({ x: windowBox.maxX, y: windowBox.minY });
+      ctx.beginPath();
+      ctx.rect(Math.min(w0.x, w1.x), Math.min(w0.y, w1.y), Math.abs(w1.x - w0.x), Math.abs(w1.y - w0.y));
+      ctx.clip();
+    }
 
-    const pMinW = { x: ctr.x - (drawW * 0.5) / Math.max(zoom, 1e-9), y: ctr.y - (drawH * 0.5) / Math.max(zoom, 1e-9) };
-    const pMaxW = { x: ctr.x + (drawW * 0.5) / Math.max(zoom, 1e-9), y: ctr.y + (drawH * 0.5) / Math.max(zoom, 1e-9) };
+    const pMinW = {
+      x: windowBox ? Math.max(ctr.x - (drawW * 0.5) / Math.max(zoom, 1e-9), windowBox.minX) : ctr.x - (drawW * 0.5) / Math.max(zoom, 1e-9),
+      y: windowBox ? Math.max(ctr.y - (drawH * 0.5) / Math.max(zoom, 1e-9), windowBox.minY) : ctr.y - (drawH * 0.5) / Math.max(zoom, 1e-9),
+    };
+    const pMaxW = {
+      x: windowBox ? Math.min(ctr.x + (drawW * 0.5) / Math.max(zoom, 1e-9), windowBox.maxX) : ctr.x + (drawW * 0.5) / Math.max(zoom, 1e-9),
+      y: windowBox ? Math.min(ctr.y + (drawH * 0.5) / Math.max(zoom, 1e-9), windowBox.maxY) : ctr.y + (drawH * 0.5) / Math.max(zoom, 1e-9),
+    };
     drawDocumentEntitiesFast(
       ctx,
-      doc,
+      areaDoc,
       {
         toScreen,
         zoom,
@@ -4092,6 +4135,7 @@ export function renderPaperSpaceLayout(
         viewDiagWorld: Math.hypot(sz.width, sz.height) * 2,
         monochrome: sheetPlotCtx.monochrome,
         plotCtx: sheetPlotCtx,
+        paperPxPerMm: pxPerMm,
         isPaperSpace: true,
         linetypeSpace: { kind: 'plot', paperMmPerUnit: zoom / pxPerMm },
         pointPlot: { pxPerMm, windowHeightMm: drawH / pxPerMm },
@@ -4126,6 +4170,7 @@ export function renderPaperSpaceLayout(
         viewDiagWorld: Math.hypot(pw, ph) * 2,
         monochrome: sheetPlotCtx.monochrome,
         plotCtx: sheetPlotCtx,
+        paperPxPerMm: pxPerMm,
         paperSpaceEntity: true,
         linetypeSpace: { kind: 'paper' },
         pointPlot: { pxPerMm, windowHeightMm: ph },
@@ -4133,11 +4178,11 @@ export function renderPaperSpaceLayout(
     }
   }
 
-  // Outer engineering border (as on paper: none on a sheet with its own title block and frame)
+  // Outer engineering border (as on paper: none in Full page mode or on a sheet with its own title block and frame)
   ctx.save();
   ctx.strokeStyle = '#1e293b';
   ctx.lineWidth = 1.4;
-  if (layout.showTitleBlock || !sheetHasOwnTitleArea(doc, layout)) {
+  if (!isFullPage && (layout.showTitleBlock || !sheetHasOwnTitleArea(doc, layout))) {
     ctx.strokeRect(sx + margin, sy + margin, sheetW - margin * 2, sheetH - margin * 2);
   }
 
@@ -4436,12 +4481,25 @@ export function renderPlotPreview(
   doc: CadDocument,
   layout: LayoutConfig,
   tileGrid?: PlotPreviewTileGrid | null,
+  plotArea?: PlotAreaChoice,
 ): void {
   if (!layout.tiledPrint || !tileGrid) {
-    renderPaperSpaceLayout(ctx, width, height, doc, layout);
+    renderPaperSpaceLayout(ctx, width, height, doc, layout, undefined, plotArea);
     return;
   }
-  const sheetPlotCtx = buildSheetPlotColorContext(doc, layout);
+  const resolvedArea = resolvePlotArea(doc, plotArea);
+  const windowBox = resolvedArea.windowBox;
+  const areaDoc = windowBox
+    ? {
+        ...resolvedArea.doc,
+        entities: resolvedArea.doc.entities.filter((e) => {
+          if (e.type === 'xline' || e.type === 'ray' || e.type === 'point') return true;
+          const eb = entityBBox(e, resolvedArea.doc);
+          return !isBBoxValid(eb) || (eb.maxX >= windowBox.minX && eb.minX <= windowBox.maxX && eb.maxY >= windowBox.minY && eb.minY <= windowBox.maxY);
+        }),
+      }
+    : resolvedArea.doc;
+  const sheetPlotCtx = buildSheetPlotColorContext(areaDoc, layout);
 
   // Multi-sheet tiled poster preview
   ctx.fillStyle = '#1e2430';
@@ -4473,17 +4531,17 @@ export function renderPlotPreview(
 
   // Draw model geometry scaled at 1:tileGrid.scale centered on tiled poster
   // Same extents as computeTiledPdfGrid and the tiled PDF.
-  const bb = plotExtents(doc) ?? { minX: -50, minY: -50, maxX: 50, maxY: 50 };
+  const bb = windowBox ?? plotExtents(areaDoc) ?? { minX: -50, minY: -50, maxX: 50, maxY: 50 };
   const sz = bboxSize(bb);
   const ctr = bboxCenter(bb);
   const unitToMm =
-    doc.settings.units === 'in'
+    areaDoc.settings.units === 'in'
       ? 25.4
-      : doc.settings.units === 'ft'
+      : areaDoc.settings.units === 'ft'
         ? 304.8
-        : doc.settings.units === 'cm'
+        : areaDoc.settings.units === 'cm'
           ? 10
-          : doc.settings.units === 'm'
+          : areaDoc.settings.units === 'm'
             ? 1000
             : 1;
   const zoom = (unitToMm * pxPerMm) / Math.max(1e-4, tileGrid.scale);
@@ -4498,11 +4556,24 @@ export function renderPlotPreview(
   ctx.beginPath();
   ctx.rect(ox, oy, gridPxW, gridPxH);
   ctx.clip();
-  const minW = { x: ctr.x - (gridPxW * 0.5) / Math.max(zoom, 1e-9), y: ctr.y - (gridPxH * 0.5) / Math.max(zoom, 1e-9) };
-  const maxW = { x: ctr.x + (gridPxW * 0.5) / Math.max(zoom, 1e-9), y: ctr.y + (gridPxH * 0.5) / Math.max(zoom, 1e-9) };
+  if (windowBox) {
+    const w0 = toScreen({ x: windowBox.minX, y: windowBox.maxY });
+    const w1 = toScreen({ x: windowBox.maxX, y: windowBox.minY });
+    ctx.beginPath();
+    ctx.rect(Math.min(w0.x, w1.x), Math.min(w0.y, w1.y), Math.abs(w1.x - w0.x), Math.abs(w1.y - w0.y));
+    ctx.clip();
+  }
+  const minW = {
+    x: windowBox ? Math.max(ctr.x - (gridPxW * 0.5) / Math.max(zoom, 1e-9), windowBox.minX) : ctr.x - (gridPxW * 0.5) / Math.max(zoom, 1e-9),
+    y: windowBox ? Math.max(ctr.y - (gridPxH * 0.5) / Math.max(zoom, 1e-9), windowBox.minY) : ctr.y - (gridPxH * 0.5) / Math.max(zoom, 1e-9),
+  };
+  const maxW = {
+    x: windowBox ? Math.min(ctr.x + (gridPxW * 0.5) / Math.max(zoom, 1e-9), windowBox.maxX) : ctr.x + (gridPxW * 0.5) / Math.max(zoom, 1e-9),
+    y: windowBox ? Math.min(ctr.y + (gridPxH * 0.5) / Math.max(zoom, 1e-9), windowBox.maxY) : ctr.y + (gridPxH * 0.5) / Math.max(zoom, 1e-9),
+  };
   drawDocumentEntitiesFast(
     ctx,
-    doc,
+    areaDoc,
     {
       toScreen,
       zoom,
@@ -4510,6 +4581,7 @@ export function renderPlotPreview(
       viewDiagWorld: Math.hypot(sz.width, sz.height) * 2,
       monochrome: sheetPlotCtx.monochrome,
       plotCtx: sheetPlotCtx,
+      paperPxPerMm: pxPerMm,
       isPaperSpace: true,
       linetypeSpace: { kind: 'plot', paperMmPerUnit: zoom / pxPerMm },
       // The printable height of one tile (10 mm margins, as computeTiledPdfGrid uses by default).
@@ -4553,7 +4625,7 @@ export function renderPlotPreview(
         ctx.fillRect(tx, ty, tw, tileGrid.overlapMm * pxPerMm);
       }
 
-      if (layout.tileCropMarks !== false) {
+      if (layout.tileCropMarks !== false && tw >= 36 && th >= 18) {
         ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
         ctx.font = '600 10px Inter, system-ui, sans-serif';
         ctx.fillText(`R${r + 1}·C${c + 1}`, tx + 5, ty + 13);

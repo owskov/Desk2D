@@ -890,6 +890,17 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                 ))}
               </select>
             </label>
+            <label>
+              {t('Margins', 'Margener')}
+              <select
+                data-testid="sheets-page-margin"
+                value={activeLayout.pageMargin ?? 'standard'}
+                onChange={(e) => updateLayout(activeLayout.id, (l) => ({ ...l, pageMargin: e.target.value as 'standard' | 'full' }))}
+              >
+                <option value="standard">{t('Standard (10 mm)', 'Standard (10 mm)')}</option>
+                <option value="full">{t('Full page (0 mm)', 'Fuld side (0 mm)')}</option>
+              </select>
+            </label>
             <label className="check-inline">
               <input type="checkbox" checked={activeLayout.showTitleBlock} onChange={(e) => updateLayout(activeLayout.id, (l) => ({ ...l, showTitleBlock: e.target.checked }))} />
               {t('Title block', 'Tegningshoved')}
