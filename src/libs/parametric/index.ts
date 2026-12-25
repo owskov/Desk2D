@@ -10,3 +10,4 @@ export * from './parametricText';
 export * from './variableDelete';
 export * from './sketchDimension';
 export * from './curveTarget';
+export * from './transformRules';
