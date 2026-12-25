@@ -35,10 +35,13 @@ import {
   computeDimensionTextPos,
   computeDimensionTicks,
   computeMLineOutlineSegments,
+  gdtSymbolPrimitives,
   getToleranceDisplayRows,
   hasRichMTextCodes,
   isEntityVisible,
+  layoutToleranceCell,
   parseRichMText,
+  parseToleranceCellTokens,
   plotPointMarkSizeMm,
   pointMarkerReach,
   pointMarkerShape,
@@ -929,20 +932,66 @@ function renderEntitySvg(
 
     case 'tolerance': {
       const allRows = getToleranceDisplayRows(entity);
-      const h = entity.height * 2;
-      const fontSize = entity.height / ARIAL_CAP_EM;
+      const eh = entity.height;
+      const boxH = eh * 2;
+      const fontSize = eh / ARIAL_CAP_EM;
+      const modFontSize = fontSize * 0.82;
       const rotDeg = -((entity.rotation ?? 0) * RAD2DEG);
       const cellParts: string[] = [];
+      const measureSvgText = (t: string) => helveticaAdvanceEm(t) * fontSize;
       allRows.forEach((rowCells, rIdx) => {
-        const rowY = entity.position.y - rIdx * h;
+        const rowY = entity.position.y - rIdx * boxH;
+        const rowMidY = rowY + eh;
         let cx = entity.position.x;
         for (const cell of rowCells) {
-          const cw = Math.max(h, (cell ? helveticaAdvanceEm(cell) * fontSize : 0) + entity.height * 0.9);
-          cellParts.push(`<rect x="${fmt(cx)}" y="${Y(rowY + h)}" width="${fmt(cw)}" height="${fmt(h)}" ${strokeAttrs}/>`);
-          if (cell) {
-            cellParts.push(
-              `<text x="${fmt(cx + cw * 0.5)}" y="${Y(rowY + entity.height * 0.5)}" fill="${color}" font-family="${SVG_SANS}" font-size="${fmt(fontSize)}" text-anchor="middle">${escXml(cell)}</text>`,
-            );
+          const tokens = parseToleranceCellTokens(cell);
+          const layout = layoutToleranceCell(tokens, eh, measureSvgText);
+          const cw = layout.cellWidth;
+          cellParts.push(`<rect x="${fmt(cx)}" y="${Y(rowY + boxH)}" width="${fmt(cw)}" height="${fmt(boxH)}" ${strokeAttrs}/>`);
+          for (const item of layout.items) {
+            const tok = item.token;
+            if (tok.kind === 'symbol') {
+              const scx = cx + item.x + item.width * 0.5;
+              const sr = layout.symbolRadius;
+              const prims = gdtSymbolPrimitives(tok.symbol);
+              for (const c of prims.circles) {
+                cellParts.push(
+                  `<circle cx="${fmt(scx + c.cx * sr)}" cy="${Y(rowMidY + c.cy * sr)}" r="${fmt(c.r * sr)}" ${strokeAttrs}/>`,
+                );
+              }
+              for (const pl of prims.polylines) {
+                if (pl.pts.length === 2 && !pl.closed) {
+                  cellParts.push(
+                    `<line x1="${fmt(scx + pl.pts[0][0] * sr)}" y1="${Y(rowMidY + pl.pts[0][1] * sr)}" x2="${fmt(scx + pl.pts[1][0] * sr)}" y2="${Y(rowMidY + pl.pts[1][1] * sr)}" ${strokeAttrs}/>`,
+                  );
+                } else {
+                  const ptsStr = pl.pts.map(([px, py]) => `${fmt(scx + px * sr)},${Y(rowMidY + py * sr)}`).join(' ');
+                  if (pl.fill) {
+                    cellParts.push(`<polygon points="${ptsStr}" fill="${color}" stroke="none"/>`);
+                  } else {
+                    cellParts.push(`<${pl.closed ? 'polygon' : 'polyline'} points="${ptsStr}" ${strokeAttrs}/>`);
+                  }
+                }
+              }
+              if (prims.semicircle) {
+                const sc = prims.semicircle;
+                const arcR = sc.r * sr;
+                const acx = scx + sc.cx * sr;
+                const acy = rowMidY + sc.cy * sr;
+                const d = `M ${fmt(acx - arcR)} ${Y(acy)} A ${fmt(arcR)} ${fmt(arcR)} 0 0 1 ${fmt(acx + arcR)} ${Y(acy)}${sc.closed ? ' Z' : ''}`;
+                cellParts.push(`<path d="${d}" ${strokeAttrs}/>`);
+              }
+            } else if (tok.kind === 'modifier') {
+              const mx = cx + item.x + layout.modRadius;
+              cellParts.push(`<circle cx="${fmt(mx)}" cy="${Y(rowMidY)}" r="${fmt(layout.modRadius)}" ${strokeAttrs}/>`);
+              cellParts.push(
+                `<text x="${fmt(mx)}" y="${Y(rowMidY - eh * 0.41)}" fill="${color}" font-family="${SVG_SANS}" font-size="${fmt(modFontSize)}" text-anchor="middle">${tok.letter}</text>`,
+              );
+            } else if (tok.text) {
+              cellParts.push(
+                `<text x="${fmt(cx + item.x)}" y="${Y(rowY + eh * 0.5)}" fill="${color}" font-family="${SVG_SANS}" font-size="${fmt(fontSize)}" text-anchor="start">${escXml(tok.text)}</text>`,
+              );
+            }
           }
           cx += cw;
         }
