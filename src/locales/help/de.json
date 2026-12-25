@@ -901,7 +901,7 @@
         "Winkel: Klicken Sie auf eine Linie und dann auf eine zweite Linie oder gerade Kante, die nicht parallel ist. Bewegen Sie die Maus in den gewünschten Winkel (das Maß zeigt, welcher es ist) und klicken Sie, um ihn zu platzieren.",
         "Geben Sie den Wert in das Feld im Maß ein und drücken Sie Enter: Die Geometrie ändert sich sofort. Sowohl 12,5 als auch 12.5 funktionieren. Enter ohne neuen Wert behält den aktuellen Wert. Esc im Feld geht zurück, damit Sie ein anderes Objekt anklicken können; ein weiteres Esc beendet das Werkzeug.",
         "Stehen andere Maße oder Regeln im Weg, nennt das Feld sie in einfachen Worten und umrandet sie in der Zeichnung rot. Ändern oder löschen Sie diese zuerst, oder klicken Sie auf Als getriebenes Maß, um das neue Maß in Klammern zu behalten.",
-        "Doppelklicken Sie später auf ein Maß, um einen neuen Wert einzugeben. Strg+Z macht jeweils ein Maß oder eine Änderung rückgängig. Wählen Sie ein Maß und drücken Sie Entf, um es zusammen mit seiner Regel zu entfernen."
+        "Doppelklicken Sie später auf ein Maß, um einen neuen Wert einzugeben. Ctrl+Z macht jeweils ein Maß oder eine Änderung rückgängig. Wählen Sie ein Maß und drücken Sie Entf, um es zusammen mit seiner Regel zu entfernen."
       ],
       "tips": [
         "Wählen Sie vor dem Klick auf Skizzenmaß eine Linie, einen Kreis oder einen Bogen, um direkt dessen Maß zu platzieren. Wählen Sie zwei Linien, um den Winkel zwischen ihnen zu bemaßen. Wählen Sie eine Polylinie, um nur ihre Kanten und Bögen anklicken zu können.",
@@ -1147,7 +1147,7 @@
         "Wählen Sie, ob das Maß das Innenmaß (Platz in der Box) oder das Außenmaß ist, und geben Sie Breite (X), Tiefe (Y) und Höhe (Z) ein.",
         "Geben Sie Materialstärke, Schnittspalt (die Breite, die Laserstrahl oder Fräser entfernt, z. B. 0,15 mm bei einem CO2-Laser in 3-mm-Sperrholz) und Zinkenbreite ein. Jede Kante erhält eine ungerade Anzahl gleicher Zinken nahe dieser Breite; die Übersicht zeigt die tatsächlichen Breiten.",
         "Aktivieren Sie Mit Deckel für eine geschlossene Box mit 6 Platten, oder deaktivieren Sie es für eine offene Box mit 5 Platten. Die Vorschau aktualisiert sich beim Tippen; ein Wert, der nicht passt, wird rot markiert, mit einer Meldung, was zu ändern ist.",
-        "Klicken Sie Auf Zeichenfläche platzieren →, bewegen Sie die Maus und klicken Sie, um die Platten zu platzieren (OSNAP funktioniert, oder x,y eingeben). R (oder 90° drehen) dreht die nächste Kopie um 90°. Das Platzieren bleibt aktiv: Klicken Sie erneut für eine weitere Schachtel und beenden Sie mit Enter, Esc oder Fertig. Esc vor dem ersten Klick führt mit Ihren Werten zurück zum Dialog. Jede Kopie ist ein Rückgängig-Schritt (Strg+Z).",
+        "Klicken Sie Auf Zeichenfläche platzieren →, bewegen Sie die Maus und klicken Sie, um die Platten zu platzieren (OSNAP funktioniert, oder x,y eingeben). R (oder 90° drehen) dreht die nächste Kopie um 90°. Das Platzieren bleibt aktiv: Klicken Sie erneut für eine weitere Schachtel und beenden Sie mit Enter, Esc oder Fertig. Esc vor dem ersten Klick führt mit Ihren Werten zurück zum Dialog. Jede Kopie ist ein Rückgängig-Schritt (Ctrl+Z).",
         "Die Platten der letzten Kopie bleiben ausgewählt: Öffnen Sie NEST, um sie auf Ihrer Tafel zu verschachteln, oder exportieren Sie DXF/SVG für den Laser."
       ],
       "tips": [
