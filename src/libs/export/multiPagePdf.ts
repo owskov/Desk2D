@@ -98,7 +98,7 @@ import {
   TABLE_TITLE_ROW,
   TABLE_TITLE_SCALE,
   TEXT_LINE_PITCH,
-  leaderTextOrigin,
+  leaderTextPlacement,
   mtextLinePitch,
   tableTextBaseline,
 } from '@core/textMetrics';
@@ -2446,8 +2446,8 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         arrow(branch[0], angleBetweenPoints(branch[0], branch[1]), entity.arrowSize ?? doc.dimStyle.arrowSize);
       }
       if (entity.text && entity.points.length > 0) {
-        const last = entity.points[entity.points.length - 1];
-        text(evaluateFieldText(entity.text, doc, entity), leaderTextOrigin(last, entity.textHeight), entity.textHeight, 0);
+        const { origin, align } = leaderTextPlacement(entity.points, entity.textHeight);
+        text(evaluateFieldText(entity.text, doc, entity), origin, entity.textHeight, 0, align);
       }
       break;
     }

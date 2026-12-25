@@ -1,7 +1,6 @@
 import { closestPointOnSegment, dist, type Point2D } from '@geom/index';
 import { buildInspectionFrameLayout, computeDimensionGeometry, resolveDimStyle, type ComputedDimension } from './entityOps';
 import type { CadDocument, DimensionEntity } from './types';
-import { estimateTextWidth } from './textMetrics';
 
 // What a dimension looks like, drawn once for every output: the canvas, the plot preview, the PDF
 // (plot, print and tiled print) and the SVG all take their strokes from here, so a sheet shows
@@ -100,11 +99,6 @@ export interface DimensionInspectionFrame {
   angle: number;
 }
 
-/** Width of dimension lettering for layout, the same estimate as wrapDimLabel (TEXT_CHAR_WIDTH × height per character). */
-function letteringWidth(text: string, fontHeight: number): number {
-  return estimateTextWidth(text, fontHeight);
-}
-
 /**
  * DIMINSPECT: the inspection frame [ label | value | rate ] around the dimension value, in the
  * dimension text's own frame. One width estimate for every output, so the frame is the same on
@@ -114,7 +108,7 @@ export function dimensionInspectionFrame(
   dim: DimensionEntity,
   g: ComputedDimension,
   doc: CadDocument,
-  measureWidth: (text: string, height: number) => number = letteringWidth,
+  measureWidth?: (text: string, height: number) => number,
 ): DimensionInspectionFrame | null {
   if (!dim.inspection) return null;
   // Capitals of the label and rate are the dimension text height, as the value's.

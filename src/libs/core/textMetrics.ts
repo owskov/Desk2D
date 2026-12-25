@@ -105,6 +105,31 @@ export function leaderTextOrigin(last: { x: number; y: number }, textHeight: num
   return { x: last.x + textHeight * 0.4, y: last.y - textHeight * 0.5 };
 }
 
+/**
+ * Insertion point and horizontal alignment of a leader's text, following the final segment's horizontal direction:
+ * right-pointing or vertical leaders stay left-aligned to the right of the landing point; left-pointing leaders
+ * right-align to the left of the landing point so the leader line stops cleanly before the text (as in standard CAD).
+ */
+export function leaderTextPlacement(
+  points: readonly { x: number; y: number }[],
+  textHeight: number,
+): { origin: { x: number; y: number }; align: 'left' | 'right' } {
+  const last = points[points.length - 1];
+  let pointsLeft = false;
+  for (let i = points.length - 2; i >= 0; i--) {
+    const dx = last.x - points[i].x;
+    if (Math.abs(dx) > 1e-6) {
+      pointsLeft = dx < 0;
+      break;
+    }
+  }
+  const gap = textHeight * 0.4;
+  return {
+    origin: { x: last.x + (pointsLeft ? -gap : gap), y: last.y - textHeight * 0.5 },
+    align: pointsLeft ? 'right' : 'left',
+  };
+}
+
 /** Height of an MTEXT of `lineCount` lines: from the top of the first capitals to the descenders of the last line. */
 export function mtextShownHeight(lineCount: number, height: number, lineSpacing: number | undefined): number {
   return (Math.max(1, lineCount) - 1) * mtextLinePitch(height, lineSpacing) + height * (1 + TEXT_DESCENT);

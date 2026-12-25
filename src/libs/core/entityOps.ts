@@ -133,7 +133,7 @@ import { entityLinetypeName } from './linetypePatterns';
 import { parseRichMText } from './richMtext';
 import {
   estimateTextWidth,
-  leaderTextOrigin,
+  leaderTextPlacement,
   MTEXT_STACK_CAP,
   mtextLinePitch,
   mtextShownHeight,
@@ -1055,9 +1055,8 @@ export function clipEntitiesToPolygon(
           }
         }
         if (e.text && e.points.length > 0) {
-          const last = e.points[e.points.length - 1];
-          const textPos = leaderTextOrigin(last, e.textHeight);
-          const clipped = clipTextToPolygons(textPos, e.text, e.textHeight, 0, polys, 'left');
+          const { origin: textPos, align } = leaderTextPlacement(e.points, e.textHeight);
+          const clipped = clipTextToPolygons(textPos, e.text, e.textHeight, 0, polys, align);
           if (clipped) {
             out.push({
               ...baseStyle,
@@ -1067,7 +1066,7 @@ export function clipEntitiesToPolygon(
               text: clipped.text,
               height: e.textHeight,
               rotation: 0,
-              align: 'left',
+              align: clipped.trimmed ? 'left' : align,
             });
           }
         }
@@ -2992,6 +2991,23 @@ export interface InspectionFrameLayout {
 }
 
 /**
+ * Conservative proportional width in drawing units (in multiples of cap height) matching Helvetica/Arial/Segoe UI
+ * so DIMINSPECT compartments stay identical across screen, PDF, SVG, and BBox while keeping dividers clear of
+ * wide glyphs like `%`, `M`, `W`, `Ø`, and uppercase labels.
+ */
+function inspectionLetteringWidth(text: string, fontHeight: number): number {
+  let w = 0;
+  for (const ch of text) {
+    if (ch === '%' || ch === 'W' || ch === 'M' || ch === '@' || ch === 'Ø' || ch === '⌀') w += 1.32;
+    else if (ch >= 'A' && ch <= 'Z') w += 0.96;
+    else if (ch >= '0' && ch <= '9') w += 0.8;
+    else if (ch === '.' || ch === ',' || ch === ':' || ch === ';' || ch === '!' || ch === 'i' || ch === 'l' || ch === 'I' || ch === ' ') w += 0.44;
+    else w += 0.85;
+  }
+  return Math.max(estimateTextWidth(text, fontHeight), w * fontHeight);
+}
+
+/**
  * Shared DIMINSPECT frame geometry `[ label | value | rate ]` in the dimension text's own frame.
  * Used by both `dimensionInspectionFrame` (screen/PDF/SVG) and `entityBBox` so extents match drawn strokes.
  */
@@ -3001,7 +3017,7 @@ export function buildInspectionFrameLayout(
   textPoint: Point2D,
   textAngle: number,
   fontHeight: number,
-  measureWidth: (text: string, height: number) => number = estimateTextWidth,
+  measureWidth: (text: string, height: number) => number = inspectionLetteringWidth,
 ): InspectionFrameLayout | null {
   const f = fontHeight;
   if (!(f > 1e-9) || !Number.isFinite(textPoint.x) || !Number.isFinite(textPoint.y)) return null;
@@ -3939,11 +3955,13 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       if (entity.text && entity.points.length > 0) {
         const last = entity.points[entity.points.length - 1];
         const th = Math.max(0.1, entity.textHeight || 2.5);
-        const at = leaderTextOrigin(last, th);
+        const { origin: at, align } = leaderTextPlacement(entity.points, th);
         const w = Math.max(th, estimateTextWidth(entity.text, th));
+        const textMinX = align === 'right' ? at.x - w : last.x;
+        const textMaxX = align === 'right' ? last.x : at.x + w;
         pts.push(
-          { x: at.x + w, y: at.y + th * TEXT_ASCENT },
-          { x: last.x, y: at.y - th * TEXT_DESCENT },
+          { x: textMaxX, y: at.y + th * TEXT_ASCENT },
+          { x: textMinX, y: at.y - th * TEXT_DESCENT },
         );
       }
       return bboxFromPoints(pts);
@@ -4188,6 +4206,18 @@ export function entityDistanceToPoint(entity: CadEntity, p: Point2D, doc: CadDoc
         for (let i = 0; i < branch.length - 1; i++) {
           best = Math.min(best, distPointToSegment(p, branch[i], branch[i + 1]));
         }
+      }
+      if (entity.text && entity.points.length > 0) {
+        const th = Math.max(0.1, entity.textHeight || 2.5);
+        const { origin: at, align } = leaderTextPlacement(entity.points, th);
+        const w = Math.max(th, estimateTextWidth(entity.text, th));
+        const minX = align === 'right' ? at.x - w : at.x;
+        const maxX = align === 'right' ? at.x : at.x + w;
+        const dx = p.x < minX ? minX - p.x : p.x > maxX ? p.x - maxX : 0;
+        const minY = at.y - th * TEXT_DESCENT;
+        const maxY = at.y + th * TEXT_ASCENT;
+        const dy = p.y < minY ? minY - p.y : p.y > maxY ? p.y - maxY : 0;
+        best = Math.min(best, Math.hypot(dx, dy));
       }
       return best;
     }
@@ -4972,9 +5002,14 @@ export function entityMatchesBox(
       if (entity.text && entity.points.length > 0) {
         const tip = entity.points[entity.points.length - 1];
         const th = Math.max(0.1, entity.textHeight || 2.5);
-        const at = leaderTextOrigin(tip, th);
+        const { origin: at, align } = leaderTextPlacement(entity.points, th);
         const tw = Math.max(th, estimateTextWidth(entity.text, th));
-        const tb: BBox = { minX: tip.x, minY: at.y - th * TEXT_DESCENT, maxX: at.x + tw, maxY: at.y + th * TEXT_ASCENT };
+        const tb: BBox = {
+          minX: align === 'right' ? at.x - tw : tip.x,
+          minY: at.y - th * TEXT_DESCENT,
+          maxX: align === 'right' ? tip.x : at.x + tw,
+          maxY: at.y + th * TEXT_ASCENT,
+        };
         if (bboxIntersects(box, tb)) return true;
       }
       return false;
@@ -7323,16 +7358,16 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
       }
     }
     if (entity.text && entity.points.length > 0) {
-      const last = entity.points[entity.points.length - 1];
+      const { origin, align } = leaderTextPlacement(entity.points, entity.textHeight);
       out.push({
         ...style,
         id: createId(),
         type: 'text',
-        position: leaderTextOrigin(last, entity.textHeight),
+        position: origin,
         text: entity.text,
         height: entity.textHeight,
         rotation: 0,
-        align: 'left',
+        align,
       });
     }
     return out;

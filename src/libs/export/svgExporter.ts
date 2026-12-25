@@ -73,7 +73,7 @@ import {
   ARIAL_CAP_EM,
   CJK_SVG_FACE_EM,
   CJK_TEXT_RE,
-  leaderTextOrigin,
+  leaderTextPlacement,
   MTEXT_STACK_BOTTOM,
   MTEXT_STACK_CAP,
   MTEXT_STACK_TOP,
@@ -796,11 +796,11 @@ function renderEntitySvg(
         }
       }
       if (entity.text && entity.points.length > 0) {
-        const last = entity.points[entity.points.length - 1];
         const lText = evaluateFieldText(entity.text, doc, entity);
-        const at = leaderTextOrigin(last, entity.textHeight);
+        const { origin: at, align } = leaderTextPlacement(entity.points, entity.textHeight);
+        const anchorAttr = align === 'right' ? ' text-anchor="end"' : '';
         out.push(
-          `<text x="${fmt(at.x)}" y="${Y(at.y)}" fill="${color}" font-family="${SVG_SANS}" font-size="${fmt(entity.textHeight / ARIAL_CAP_EM)}">${svgTextBody(lText, entity.textHeight)}</text>`,
+          `<text x="${fmt(at.x)}" y="${Y(at.y)}" fill="${color}" font-family="${SVG_SANS}" font-size="${fmt(entity.textHeight / ARIAL_CAP_EM)}"${anchorAttr}>${svgTextBody(lText, entity.textHeight)}</text>`,
         );
       }
       break;

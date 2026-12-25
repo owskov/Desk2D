@@ -1,5 +1,5 @@
 import { toleranceFrameText, toleranceStyleName } from '@core/gdtFrameText';
-import { DESK2D_TEXT_CAP_APPID, leaderTextOrigin, lineSpacingToDxfFactor, TABLE_TITLE_ROW, TABLE_TITLE_SCALE, tableTextBaseline } from '@core/textMetrics';
+import { DESK2D_TEXT_CAP_APPID, leaderTextPlacement, lineSpacingToDxfFactor, TABLE_TITLE_ROW, TABLE_TITLE_SCALE, tableTextBaseline } from '@core/textMetrics';
 import { resolveTableNameCase } from '@core/tableNames';
 import { formatUi, trBi, tUi, type AppLanguage } from '@core/i18n';
 import { describeTitleFieldIssue, titleFieldIssues, withFileTitleBlocks } from '@core/titleBlockFile';
@@ -1914,8 +1914,8 @@ function* writeEntity(
         }
       }
       if (e.text && e.points.length > 0) {
-        const last = e.points[e.points.length - 1];
-        emitDxfText(b, e, leaderTextOrigin(last, e.textHeight), e.textHeight, evaluateFieldText(e.text, doc, e), 0, activeClips, ownerHandle, 'left', inPaperSpace);
+        const { origin, align } = leaderTextPlacement(e.points, e.textHeight);
+        emitDxfText(b, e, origin, e.textHeight, evaluateFieldText(e.text, doc, e), 0, activeClips, ownerHandle, align, inPaperSpace);
       }
       break;
     }

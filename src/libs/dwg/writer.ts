@@ -1,4 +1,4 @@
-import { leaderTextOrigin, TABLE_TITLE_ROW, TABLE_TITLE_SCALE, tableTextBaseline, TEXT_CHAR_WIDTH } from '@core/textMetrics';
+import { leaderTextPlacement, TABLE_TITLE_ROW, TABLE_TITLE_SCALE, tableTextBaseline, TEXT_CHAR_WIDTH } from '@core/textMetrics';
 import { arcLengthPrimitives } from '@export/arcLengthDimension';
 import {
   angleBetweenPoints,
@@ -917,8 +917,8 @@ export function writeDwg(doc: CadDocument): Uint8Array {
           }
         }
         if (e.text && e.points.length > 0) {
-          const last = e.points[e.points.length - 1];
-          writeText(li, leaderTextOrigin(last, e.textHeight), e.textHeight, evaluateFieldText(e.text, doc, e), 0);
+          const { origin, align } = leaderTextPlacement(e.points, e.textHeight);
+          writeText(li, origin, e.textHeight, evaluateFieldText(e.text, doc, e), 0, align);
         }
         break;
       }
