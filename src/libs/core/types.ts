@@ -1567,7 +1567,8 @@ export function createDefaultLayouts(units: CadUnit = 'mm'): LayoutConfig[] {
       paperSize: sz2,
       orientation: 'landscape',
       scale: 0,
-      monochrome: true,
+      // The same as Layout 1 (ark-sorthvid-standard): a PDF of both sheets must not come out half in black and white.
+      monochrome: false,
       showTitleBlock: true,
       title: 'UNTITLED DRAWING',
       // Empty title-block fields: never print demo text ("Desk2D User / DWG-001 / Rev A") on a real sheet.

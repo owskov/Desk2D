@@ -499,6 +499,20 @@ export function countPalePlotColors(doc: CadDocument): number {
 }
 
 /**
+ * "Darken light colours" for one sheet: on unless the sheet says no, never in black and white. One rule for the PDF
+ * dialog's preview, Plot, Publish PDF and Export All as PDF, so a sheet without the choice (one never opened in the PDF
+ * dialog, an imported sheet) prints the way the dialog shows it (pdf-alle-ark-01).
+ */
+export function sheetDarkensLightColors(sheet: { monochrome?: boolean; autoDarkenLightColors?: boolean }): boolean {
+  return !sheet.monochrome && sheet.autoDarkenLightColors !== false;
+}
+
+/** The document a sheet prints: with light colours darkened when the sheet asks for it. */
+export function plotDocForSheet(doc: CadDocument, sheet: { monochrome?: boolean; autoDarkenLightColors?: boolean }): CadDocument {
+  return sheetDarkensLightColors(sheet) ? applyAutoDarkenDocForPlot(doc) : doc;
+}
+
+/**
  * Shallow, non-mutating color-darkened document view shared between Plot PDF live preview and vector PDF export.
  * Never clones geometry arrays — only maps layer colors and explicit light entity colors.
  */

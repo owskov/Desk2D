@@ -374,8 +374,9 @@ export function isPristineDefaultLayout(layout: LayoutConfig): boolean {
     (!layout.revision || layout.revision === 'A') &&
     (!layout.author || layout.author === 'Desk2D User') &&
     !layout.plotStyleName &&
-    // Desk2D's own defaults: "Layout 1" colour, "Layout 2" black & white.
-    (layout.id === 'layout-2' ? layout.monochrome !== false : layout.id === 'layout-1' ? !layout.monochrome : true)
+    // Desk2D's own defaults: "Layout 1" in colour; "Layout 2" in colour now and in black and white in drawings saved
+    // before (ark-sorthvid-standard). Saved sheets keep their value, and both are still the untouched default.
+    (layout.id === 'layout-1' ? !layout.monochrome : true)
   );
 }
 

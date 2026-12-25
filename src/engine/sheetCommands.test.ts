@@ -317,7 +317,10 @@ describe('Council R2 — locked frames, VPLAYER parsing, live-drawing match, ind
   it('a black & white change on Layout 1 makes it an edited sheet', () => {
     const d = createBlankDocument('Anneks', 'mm');
     expect(isPristineDefaultLayout({ ...d.layouts[0], monochrome: true })).toBe(false);
-    expect(isPristineDefaultLayout({ ...d.layouts[1], monochrome: false })).toBe(false);
+    // ark-sorthvid-standard: Layout 2 is in colour in a new drawing and in black and white in drawings saved before;
+    // both are Desk2D's untouched default.
+    expect(isPristineDefaultLayout({ ...d.layouts[1], monochrome: false })).toBe(true);
+    expect(isPristineDefaultLayout({ ...d.layouts[1], monochrome: true })).toBe(true);
     expect(isPristineDefaultLayout({ ...d.layouts[0], plotStyleName: 'mono.ctb' })).toBe(false);
   });
 });
