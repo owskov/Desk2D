@@ -341,6 +341,10 @@ const TEMPLATES: readonly Template[] = [
   [/^Opening (".*") was cancelled\.$/s, 'Opening {file} was cancelled.', ['file']],
   [/^BLOCK (".*") defined \((\d+) entit(?:y|ies)\)\.$/s,
     (m) => one(m[2], 'BLOCK {name} defined (1 entity).', 'BLOCK {name} defined ({count} entities).'), ['name', 'count']],
+  // insert-feltvaerdier-01: fields placed before the block (free ATTDEF) became its fields.
+  [/^BLOCK: (\d+) fields? placed before the block became its fields?\. INSERT asks for (?:its|their) values?\.$/,
+    (m) => one(m[1], 'BLOCK: 1 field placed before the block became its field. INSERT asks for its value.',
+      'BLOCK: {count} fields placed before the block became its fields. INSERT asks for their values.'), ['count']],
   [/^FIND: Replaced (\d+) occurrences?(?:\(s\))? of (".*") with (".*")\.$/s,
     (m) => one(m[1], 'FIND: Replaced 1 occurrence of {query} with {replacement}.', 'FIND: Replaced {count} occurrences of {query} with {replacement}.'),
     ['count', 'query', 'replacement']],

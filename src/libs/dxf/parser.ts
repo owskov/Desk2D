@@ -2854,6 +2854,8 @@ interface EntitySeqOptions {
   budget?: DxfExpansionBudget;
   /** What reading replaced, for the note on opening (dxf-besked-erstattet-01). */
   replaced?: OpenReplacements;
+  /** Read an ATTDEF outside a block as a free field (shown as its name), as in ENTITIES and on layouts. */
+  freeAttDefs?: boolean;
 }
 
 const IGNORED_AUX_ENTITY_TYPES = new Set([
@@ -3062,7 +3064,7 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
     const isPaper = body.some((p) => p.code === 67 && parseInt(p.value, 10) === 1);
     if (isPaper) body.forEach(recordAuxiliaryHandle);
     const targetList = isPaper && paperOut ? paperOut : entities;
-    const ent = parseEntityRecord({ type, pairs: body }, false, effectiveCtx);
+    const ent = type === 'ATTDEF' && opts.freeAttDefs ? parseFreeAttDef(body, effectiveCtx) : parseEntityRecord({ type, pairs: body }, false, effectiveCtx);
     if (!ent) {
       if (!isPaper) body.forEach(recordAuxiliaryHandle);
       if (skipped && !IGNORED_AUX_ENTITY_TYPES.has(type)) {
@@ -3371,6 +3373,34 @@ function runDxfParseSync(reader: DxfPairReader, fileName: string): DxfParseStats
   }
 }
 
+/**
+ * An ATTDEF outside a block (a field made before its block, insert-feltvaerdier-01): drawn as its field name, with the
+ * question, default and flags kept, so BLOCK can make it a field and a save writes it back as ATTDEF.
+ */
+function parseFreeAttDef(body: DxfPair[], ctx: ParseEntityCtx | undefined): CadEntity | null {
+  const defs: NonNullable<BlockDefinition['attDefs']> = [];
+  collectDxfBlockAttDefs([{ code: 0, value: 'ATTDEF' }, ...body], 0, 0, defs);
+  const def = defs[0];
+  if (!def) return null;
+  // Read as TEXT for layer, colour, style and place: ATTDEF's vertical justification is group 74 (73 is its length).
+  const pairs = body
+    .filter((p) => p.code !== 73 && p.code !== 1)
+    .map((p) => (p.code === 74 ? { ...p, code: 73 } : p));
+  pairs.push({ code: 1, value: def.tag });
+  const asText = parseEntityRecord({ type: 'TEXT', pairs }, false, ctx);
+  if (!asText || asText.type !== 'text') return null;
+  asText.text = def.tag;
+  asText.attDef = {
+    tag: def.tag,
+    prompt: def.prompt,
+    defaultValue: def.defaultValue,
+    ...(def.invisible ? { invisible: true } : {}),
+    ...(def.constant ? { constant: true } : {}),
+    ...(def.otherFlags ? { otherFlags: def.otherFlags } : {}),
+  };
+  return asText;
+}
+
 /** Collect the ATTDEF records of one block-body chunk (each record is whole within the chunk). */
 function collectDxfBlockAttDefs(
   blkSlice: DxfPair[],
@@ -3589,7 +3619,7 @@ function* parseDxfCore(
       // Additional layouts store their paper entities in BLOCKS, including child records.
       for (const pair of blkSlice) addAuxiliaryHandle(auxiliaryHandles, pair);
       const blkVps: RawDxfViewport[] = [];
-      const pEnts = parseEntitySequence(blkSlice, { viewportsOut: blkVps, budget: docBudget, replaced, entityCtx: { tableStyleRefs } });
+      const pEnts = parseEntitySequence(blkSlice, { viewportsOut: blkVps, budget: docBudget, replaced, freeAttDefs: true, entityCtx: { tableStyleRefs } });
       if (pEnts.length > 0) {
         const prev = paperByBlockName.get(b.upper) ?? [];
         for (let k = 0; k < pEnts.length; k++) prev.push(pEnts[k]);
@@ -4135,6 +4165,7 @@ function* parseDxfCore(
           entityCtx,
           budget: docBudget,
           replaced,
+          freeAttDefs: true,
         });
         for (let k = 0; k < partEntities.length; k++) entities.push(partEntities[k]);
       } else if (secName === 'OBJECTS') {
