@@ -10205,5 +10205,12 @@
   "nest::REMNANT — {count} parts · {pct}% of remnant used": "余料 — {count} 个零件 · 余料利用率 {pct}%",
   "nest::SHEET {n} — {w}×{h} {units} · {count} parts · {pct}% used": "板材 {n} — {w}×{h} {units} · {count} 个零件 · 利用率 {pct}%",
   "nestLayers::Answer ↑": "去选择 ↑",
-  "nestLayers::Layer {layer}: cut as holes or keep as marking?": "图层 {layer}：按孔切割还是保留为标记？"
+  "nestLayers::Layer {layer}: cut as holes or keep as marking?": "图层 {layer}：按孔切割还是保留为标记？",
+  "nest::SHEET {n} — {w}×{h} {units} · 1 part · {pct}% used": "板材 {n} — {w}×{h} {units} · 1 个零件 · 已用 {pct}%",
+  "nest::REMNANT — 1 part · {pct}% of remnant used": "余料 — 1 个零件 · 余料已用 {pct}%",
+  "nestLayers::Layer {layer} ({count}): cut as holes.": "图层 {layer}（{count}）：按孔切割。",
+  "nestLayers::Layer {layer} ({count}): kept as marking (not cut).": "图层 {layer}（{count}）：保留为标记（不切割）。",
+  "nestPart::1 hole": "1 个孔",
+  "nestPart::{count} holes": "{count} 个孔",
+  "Show part labels in the preview. To include labels or the sheet edge in the DXF file, turn them on in Options.": "在预览中显示零件标签。若要在 DXF 文件中包含标签或板材边框，请在“选项”中开启。"
 }

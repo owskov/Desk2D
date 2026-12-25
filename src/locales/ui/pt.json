@@ -10137,5 +10137,12 @@
   "nest::REMNANT — {count} parts · {pct}% of remnant used": "RETALHO — {count} peças · {pct}% do retalho usado",
   "nest::SHEET {n} — {w}×{h} {units} · {count} parts · {pct}% used": "CHAPA {n} — {w}×{h} {units} · {count} peças · {pct}% usado",
   "nestLayers::Answer ↑": "Responder ↑",
-  "nestLayers::Layer {layer}: cut as holes or keep as marking?": "Camada {layer}: cortar como furos ou manter como marcação?"
+  "nestLayers::Layer {layer}: cut as holes or keep as marking?": "Camada {layer}: cortar como furos ou manter como marcação?",
+  "nest::SHEET {n} — {w}×{h} {units} · 1 part · {pct}% used": "CHAPA {n} — {w}×{h} {units} · 1 peça · {pct}% usado",
+  "nest::REMNANT — 1 part · {pct}% of remnant used": "RETALHO — 1 peça · {pct}% do retalho usado",
+  "nestLayers::Layer {layer} ({count}): cut as holes.": "Camada {layer} ({count}): cortada como furos.",
+  "nestLayers::Layer {layer} ({count}): kept as marking (not cut).": "Camada {layer} ({count}): mantida como marcação (não cortada).",
+  "nestPart::1 hole": "1 furo",
+  "nestPart::{count} holes": "{count} furos",
+  "Show part labels in the preview. To include labels or the sheet edge in the DXF file, turn them on in Options.": "Mostrar etiquetas das peças na pré-visualização. Para incluir etiquetas ou a borda da chapa no arquivo DXF, ative-as em Opções."
 }

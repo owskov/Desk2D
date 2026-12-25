@@ -10114,7 +10114,7 @@
   "FILLET: Applied radius {radius} between circles ({removed}).": "FILLET: Radius {radius} zwischen Kreisen angewendet ({removed}).",
   "FILLET: Applied radius {radius} between arcs.": "FILLET: Radius {radius} zwischen Bögen angewendet.",
   "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Radius {radius} zwischen Bögen angewendet ({removed}).",
-  "All cuts on one layer (NESTED)": "Alle Schnitte auf einer Ebene (NESTED)",
+  "All cuts on one layer (NESTED)": "Alle Schnitte auf einem Layer (NESTED)",
   "Click to rename part": "Klicken, um das Teil umzubenennen",
   "Dismiss notice": "Hinweis schließen",
   "Include sheet boundary rectangle on its own NEST_SHEET layer in exported DXF": "Plattenbegrenzung auf eigener Ebene NEST_SHEET in der exportierten DXF einbeziehen",
@@ -10137,5 +10137,12 @@
   "nest::REMNANT — {count} parts · {pct}% of remnant used": "RESTPLATTE — {count} Teile · {pct}% der Restplatte genutzt",
   "nest::SHEET {n} — {w}×{h} {units} · {count} parts · {pct}% used": "PLATTE {n} — {w}×{h} {units} · {count} Teile · {pct}% genutzt",
   "nestLayers::Answer ↑": "Antworten ↑",
-  "nestLayers::Layer {layer}: cut as holes or keep as marking?": "Ebene {layer}: als Löcher schneiden oder als Markierung behalten?"
+  "nestLayers::Layer {layer}: cut as holes or keep as marking?": "Ebene {layer}: als Löcher schneiden oder als Markierung behalten?",
+  "nest::SHEET {n} — {w}×{h} {units} · 1 part · {pct}% used": "PLATTE {n} — {w}×{h} {units} · 1 Teil · {pct}% genutzt",
+  "nest::REMNANT — 1 part · {pct}% of remnant used": "RESTPLATTE — 1 Teil · {pct}% der Restplatte genutzt",
+  "nestLayers::Layer {layer} ({count}): cut as holes.": "Layer {layer} ({count}): wird als Löcher geschnitten.",
+  "nestLayers::Layer {layer} ({count}): kept as marking (not cut).": "Layer {layer} ({count}): als Markierung behalten (nicht geschnitten).",
+  "nestPart::1 hole": "1 Loch",
+  "nestPart::{count} holes": "{count} Löcher",
+  "Show part labels in the preview. To include labels or the sheet edge in the DXF file, turn them on in Options.": "Teilebeschriftungen in der Vorschau anzeigen. Für Beschriftungen oder den Plattenrand in der DXF-Datei aktivieren Sie diese unter Optionen."
 }

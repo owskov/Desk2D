@@ -10137,5 +10137,12 @@
   "nest::REMNANT — {count} parts · {pct}% of remnant used": "RITAGLIO — {count} pezzi · {pct}% del ritaglio usato",
   "nest::SHEET {n} — {w}×{h} {units} · {count} parts · {pct}% used": "LASTRA {n} — {w}×{h} {units} · {count} pezzi · {pct}% usato",
   "nestLayers::Answer ↑": "Rispondi ↑",
-  "nestLayers::Layer {layer}: cut as holes or keep as marking?": "Layer {layer}: tagliare come fori o mantenere come marcatura?"
+  "nestLayers::Layer {layer}: cut as holes or keep as marking?": "Layer {layer}: tagliare come fori o mantenere come marcatura?",
+  "nest::SHEET {n} — {w}×{h} {units} · 1 part · {pct}% used": "LASTRA {n} — {w}×{h} {units} · 1 pezzo · {pct}% usato",
+  "nest::REMNANT — 1 part · {pct}% of remnant used": "RITAGLIO — 1 pezzo · {pct}% del ritaglio usato",
+  "nestLayers::Layer {layer} ({count}): cut as holes.": "Layer {layer} ({count}): tagliato come fori.",
+  "nestLayers::Layer {layer} ({count}): kept as marking (not cut).": "Layer {layer} ({count}): mantenuto come marcatura (non tagliato).",
+  "nestPart::1 hole": "1 foro",
+  "nestPart::{count} holes": "{count} fori",
+  "Show part labels in the preview. To include labels or the sheet edge in the DXF file, turn them on in Options.": "Mostra le etichette dei pezzi nell’anteprima. Per includere etichette o bordo lastra nel file DXF, attivali in Opzioni."
 }

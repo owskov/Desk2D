@@ -23,6 +23,7 @@ import {
   diagnoseOpenOutlines,
   disambiguateSourceFileName,
   findNonPartSuspects,
+  formatNestSheetTitle,
   isNonCuttingLayer,
   nestPartGeomSig,
   nestPartStableKey,
@@ -233,7 +234,11 @@ function NestLayerQuestions({
           >
             <span className="nest-layer-q-text">
               {closed
-                ? __trFmt('Layer {layer} has closed shapes inside parts: {count}. Are they cut? Nothing on it is cut until you choose.', { layer: d.layer, count: d.closed }, 'nestLayers')
+                ? choice === 'cut'
+                  ? __trFmt('Layer {layer} ({count}): cut as holes.', { layer: d.layer, count: d.closed }, 'nestLayers')
+                  : choice === 'mark'
+                    ? __trFmt('Layer {layer} ({count}): kept as marking (not cut).', { layer: d.layer, count: d.closed }, 'nestLayers')
+                    : __trFmt('Layer {layer} has closed shapes inside parts: {count}. Are they cut? Nothing on it is cut until you choose.', { layer: d.layer, count: d.closed }, 'nestLayers')
                 : __trFmt('Layer {layer} has text or lines on parts. They are not cut.', { layer: d.layer }, 'nestLayers')}
               {extra ? ` ${extra}` : ''}
             </span>
@@ -395,13 +400,21 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const again: NestAgainRequest | null =
     routerStartRef.current && 'run' in routerStartRef.current ? (routerStartRef.current as NestAgainRequest) : null;
   const routerGapStart = routerStartRef.current?.gap;
-  // The engine names unnamed parts "Part #3", "Disc #4" …; show the kind word and decimal mark in the user's language.
+  // The engine names unnamed parts "Part #3", "Disc #4" …; show the kind word, hole count, and decimal mark in the user's language.
   const showPartLabel = (label: string) => {
     const localized = label.replace(/^(Part|Disc|Ellipse|Spline|Contour|Block) #/, (_m, kind: string) => `${__tr(kind, 'nestPart')} #`);
     const commaMark = formatPrepNumber(1.5, 1, lang).includes(',');
-    return commaMark
-      ? localized.replace(/\((\d+\.\d+)×(\d+\.\d+)\)$/, (_m, a: string, b: string) => `(${a.replace('.', ',')}×${b.replace('.', ',')})`)
-      : localized;
+    return localized.replace(
+      /\((\d+\.\d+)×(\d+\.\d+)(?:,\s*(\d+)H)?\)$/,
+      (_m, a: string, b: string, holesStr?: string) => {
+        const fa = commaMark ? a.replace('.', ',') : a;
+        const fb = commaMark ? b.replace('.', ',') : b;
+        if (!holesStr) return `(${fa}×${fb})`;
+        const hn = Number(holesStr);
+        const hTxt = hn === 1 ? __tr('1 hole', 'nestPart') : __trFmt('{count} holes', { count: hn }, 'nestPart');
+        return `(${fa}×${fb}, ${hTxt})`;
+      },
+    );
   };
   // Settings kept for a remnant pick on the canvas come back once, for the same drawing only.
   const restoredRef = useRef<NestDialogDraft | null | undefined>(undefined);
@@ -2131,6 +2144,26 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       }
     }
 
+    const partIndexById = new Map<string, number>();
+    const partShortById = new Map<string, string>();
+    snap.extractedParts.forEach((p, idx) => {
+      partIndexById.set(p.id, idx);
+      const sn = getEffectiveShortName(p);
+      if (sn) partShortById.set(p.id, sn);
+    });
+    const sheetByIdx = new Map(res.sheets.map((s) => [s.sheetIndex, s]));
+    const sheetBriefByIdx = new Map<number, string>();
+    for (const sh of res.sheets) {
+      const countByName = new Map<string, number>();
+      for (const pl of res.placements) {
+        if (pl.sheetIndex !== sh.sheetIndex) continue;
+        const nm = partShortById.get(pl.partId) || `#${(partIndexById.get(pl.partId) ?? 0) + 1}`;
+        countByName.set(nm, (countByName.get(nm) ?? 0) + 1);
+      }
+      sheetBriefByIdx.set(sh.sheetIndex, [...countByName.entries()].map(([nm, cnt]) => `${nm} ×${cnt}`).join(', '));
+    }
+    const labelIdSet = new Set(res.labelEntityIds);
+
     onApplyDoc(
       (d) => {
         if (d.id !== snap.docId || d.settings.units !== snap.docUnits || d.modifiedAt !== snap.docModifiedAt) {
@@ -2149,6 +2182,22 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         const freshRaw = res.addedEntities
           .filter((e) => !existingIds.has(e.id))
           .map((e) => {
+            if (e.type === 'text' && labelIdSet.has(e.id) && typeof e.nestCopy?.sheet === 'number') {
+              const sh = sheetByIdx.get(e.nestCopy.sheet);
+              if (sh) {
+                const maxChars = Math.max(32, Math.floor((sh.width * 0.96) / Math.max(1e-6, e.height * 0.6)));
+                const title = formatNestSheetTitle(
+                  sh,
+                  snap.docUnits,
+                  dimPrec,
+                  Boolean(res.remnant),
+                  sheetBriefByIdx.get(sh.sheetIndex) ?? '',
+                  lang,
+                  maxChars,
+                );
+                return { ...e, text: title };
+              }
+            }
             const custom = customNameByEntityId.get(e.id);
             if (custom && e.nestCopy) return { ...e, nestCopy: { ...e.nestCopy, partName: custom } };
             return e;
@@ -2589,7 +2638,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 </button>
               )}
             </div>
-            <ContextFeedbackButton toolId="nesting" toolLabel="Nesting Studio" />
+            <ContextFeedbackButton toolId="nesting" toolLabel={__tr('2D Nesting')} />
             <button
               type="button"
               className="icon-btn"
@@ -3469,7 +3518,11 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                                       {part.width.toFixed(dimPrec)} × {part.height.toFixed(dimPrec)} {doc.settings.units}
                                     </span>
                                     {part.holes.length > 0 && (
-                                      <span className="nest-tag">{part.holes.length}h</span>
+                                      <span className="nest-tag">
+                                        {part.holes.length === 1
+                                          ? __tr('1 hole', 'nestPart')
+                                          : __trFmt('{count} holes', { count: part.holes.length }, 'nestPart')}
+                                      </span>
                                     )}
                                     {part.sourceKind === 'chained' && (
                                       <span className="nest-tag chained">{__tr("chained")}</span>
@@ -3850,7 +3903,10 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                   {fillSheetMode && previewInvalidReason !== 'cancelled' ? '✓ ' : '▦ '}
                   {__tr('Fill Sheet')}
                 </button>
-                <label className="nest-check compact">
+                <label
+                  className="nest-check compact"
+                  title={__tr('Show part labels in the preview. To include labels or the sheet edge in the DXF file, turn them on in Options.')}
+                >
                   <input type="checkbox" checked={showPartLabels} onChange={(e) => setShowPartLabels(e.target.checked)} />
                   <span>{__tr("Labels")}</span>
                 </label>
@@ -4144,10 +4200,11 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                             const fullLabel = `${baseTag}${pl.rotationDeg !== 0 ? ` · ${pl.rotationDeg}°` : ''}`;
                             const shortLabel = baseTag;
                             const fallbackLabel = `#${colorIdx + 1}`;
+                            const availW = Math.max(pw * 0.2, 2 * Math.min(cx - pb.minX, pb.maxX - cx));
                             const maxBaseFont = Math.min(Math.max(shW, shH) * 0.018, ph * 0.28);
-                            const fullWidthFont = (pw * 0.84) / Math.max(1, fullLabel.length * 0.64);
-                            const shortWidthFont = (pw * 0.84) / Math.max(1, shortLabel.length * 0.64);
-                            const fallbackWidthFont = (pw * 0.84) / Math.max(1, fallbackLabel.length * 0.64);
+                            const fullWidthFont = (availW * 0.84) / Math.max(1, fullLabel.length * 0.64);
+                            const shortWidthFont = (availW * 0.84) / Math.max(1, shortLabel.length * 0.64);
+                            const fallbackWidthFont = (availW * 0.84) / Math.max(1, fallbackLabel.length * 0.64);
                             const useFull = Math.min(maxBaseFont, fullWidthFont) * previewZoom >= minReadableFont;
                             const useShort = !useFull && Math.min(maxBaseFont, shortWidthFont) * previewZoom >= minReadableFont;
                             const labelText = useFull ? fullLabel : useShort ? shortLabel : fallbackLabel;

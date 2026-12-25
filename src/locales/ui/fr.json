@@ -10137,5 +10137,12 @@
   "nest::REMNANT — {count} parts · {pct}% of remnant used": "CHUTE — {count} pièces · {pct}% de la chute utilisé",
   "nest::SHEET {n} — {w}×{h} {units} · {count} parts · {pct}% used": "PLAQUE {n} — {w}×{h} {units} · {count} pièces · {pct}% utilisé",
   "nestLayers::Answer ↑": "Répondre ↑",
-  "nestLayers::Layer {layer}: cut as holes or keep as marking?": "Calque {layer} : découper comme trous ou garder en marquage ?"
+  "nestLayers::Layer {layer}: cut as holes or keep as marking?": "Calque {layer} : découper comme trous ou garder en marquage ?",
+  "nest::SHEET {n} — {w}×{h} {units} · 1 part · {pct}% used": "TÔLE {n} — {w}×{h} {units} · 1 pièce · {pct}% utilisé",
+  "nest::REMNANT — 1 part · {pct}% of remnant used": "CHUTE — 1 pièce · {pct}% de la chute utilisé",
+  "nestLayers::Layer {layer} ({count}): cut as holes.": "Calque {layer} ({count}) : découpé comme trous.",
+  "nestLayers::Layer {layer} ({count}): kept as marking (not cut).": "Calque {layer} ({count}) : conservé comme marquage (non découpé).",
+  "nestPart::1 hole": "1 trou",
+  "nestPart::{count} holes": "{count} trous",
+  "Show part labels in the preview. To include labels or the sheet edge in the DXF file, turn them on in Options.": "Afficher les étiquettes de pièces dans l’aperçu. Pour inclure les étiquettes ou le cadre de plaque dans le fichier DXF, activez-les dans Options."
 }

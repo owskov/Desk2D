@@ -10137,5 +10137,12 @@
   "nest::REMNANT — {count} parts · {pct}% of remnant used": "RETAZO — {count} piezas · {pct}% del retazo usado",
   "nest::SHEET {n} — {w}×{h} {units} · {count} parts · {pct}% used": "PLANCHA {n} — {w}×{h} {units} · {count} piezas · {pct}% usado",
   "nestLayers::Answer ↑": "Responder ↑",
-  "nestLayers::Layer {layer}: cut as holes or keep as marking?": "Capa {layer}: ¿cortar como orificios o conservar como marcado?"
+  "nestLayers::Layer {layer}: cut as holes or keep as marking?": "Capa {layer}: ¿cortar como orificios o conservar como marcado?",
+  "nest::SHEET {n} — {w}×{h} {units} · 1 part · {pct}% used": "PLANCHA {n} — {w}×{h} {units} · 1 pieza · {pct}% usado",
+  "nest::REMNANT — 1 part · {pct}% of remnant used": "RETAZO — 1 pieza · {pct}% del retazo usado",
+  "nestLayers::Layer {layer} ({count}): cut as holes.": "Capa {layer} ({count}): se corta como agujeros.",
+  "nestLayers::Layer {layer} ({count}): kept as marking (not cut).": "Capa {layer} ({count}): conservada como marcado (no se corta).",
+  "nestPart::1 hole": "1 agujero",
+  "nestPart::{count} holes": "{count} agujeros",
+  "Show part labels in the preview. To include labels or the sheet edge in the DXF file, turn them on in Options.": "Muestre las etiquetas de piezas en la vista previa. Para incluir etiquetas o el borde de la plancha en el archivo DXF, actívelos en Opciones."
 }

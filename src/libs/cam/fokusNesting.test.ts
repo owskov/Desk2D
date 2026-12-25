@@ -485,4 +485,55 @@ describe('fokus-nesting-01 · Red-first regression suite for items 1-6', () => {
       expect(trUi('All cuts on one layer (NESTED)', lang), lang).not.toBe('All cuts on one layer (NESTED)');
     }
   });
+
+  it('Item 7-E1: Sheet DXF title regenerates in active language with live renamed part names and singular/plural even when worker produced English title', async () => {
+    const { loadAppLanguage } = await import('@core/i18n');
+    await Promise.all([loadAppLanguage('fr'), loadAppLanguage('de'), loadAppLanguage('da')]);
+    const doc = createBlankDocument('worker_lang', 'mm');
+    addRect(doc, 0, 0, 190, 110, 'DECOUPE');
+    addText(doc, 20, -24, 'Equerre 1', 'TEXTE', 10);
+
+    // Simulate Web Worker running without loaded non-English locale (produces English SHEET 1 + old name Equerre 1)
+    const workerRes = nestParts2D(doc, doc.entities.map((e) => e.id), {
+      sheetWidth: 600,
+      sheetHeight: 400,
+      spacing: 5,
+      drawSheetLabels: true,
+      quality: 'fast',
+      lang: 'en',
+    });
+    const partId = workerRes.extractedParts[0].id;
+    const partLabelById = new Map([[partId, 'Equerre A']]);
+
+    // Main thread exports DXF in French with live renamed part name
+    const builtFr = buildSheetLocalExportDocument(doc, workerRes, 0, {
+      includeFrames: true,
+      includeLabels: true,
+      lang: 'fr',
+      partLabelById,
+    })!;
+    const frDxf = parseDxfIndependently(writeDxf(builtFr.exportDoc));
+    const frLabels = frDxf.entities.filter((e) => e.layer === 'NEST_LABELS' && e.type === 'TEXT');
+    const titleEnt = frLabels.find((e) => (e.text ?? '').includes('600.0'))!;
+    expect(titleEnt).toBeDefined();
+    expect(titleEnt.text ?? '').not.toContain('SHEET 1');
+    expect(titleEnt.text ?? '').not.toMatch(/\bparts\b/);
+    expect(titleEnt.text ?? '').toContain('Equerre A');
+    expect(titleEnt.text ?? '').not.toContain('Equerre 1');
+    // Singular check for 1 part
+    expect(titleEnt.text ?? '').toMatch(/1 pi(?:è|\\U\+00E8)ce\b/);
+
+    // Singular check in English too (never "1 parts")
+    const builtEn = buildSheetLocalExportDocument(doc, workerRes, 0, {
+      includeFrames: false,
+      includeLabels: true,
+      lang: 'en',
+      partLabelById,
+    })!;
+    const enDxf = parseDxfIndependently(writeDxf(builtEn.exportDoc));
+    const enTitle = enDxf.entities.find((e) => e.layer === 'NEST_LABELS' && e.type === 'TEXT' && (e.text ?? '').includes('600.0'))!;
+    expect(enTitle.text ?? '').toMatch(/1 part\b/);
+    expect(enTitle.text ?? '').not.toMatch(/1 parts\b/);
+    expect(enTitle.text ?? '').toContain('Equerre A');
+  });
 });
