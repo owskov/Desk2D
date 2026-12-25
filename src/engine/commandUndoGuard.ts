@@ -126,6 +126,9 @@ const QUESTION_PROMPT_CMDS: ReadonlySet<string> = new Set([
   'DELCONSTRAINT',
   '-LAYER',
   'UCS',
+  // A value typed on the command line (tekst-i-drejet-ucs-01): Ctrl+Z closes the question, never undoes earlier drawing.
+  'PDMODE',
+  'PDSIZE',
   'PLACEENTS',
   'PLACETABLE',
   'ENGRAVEPLACE',

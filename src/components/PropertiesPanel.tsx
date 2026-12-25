@@ -31,6 +31,8 @@ import {
   STANDARD_LINEWEIGHTS,
   normalizeHyperlinkUrl,
   resolveDimStyle,
+  setDimPropertyOverride,
+  setDimScaleOverride,
   stretchParamAxis,
   type DoubleClickEdit,
 } from '@core/index';
@@ -528,10 +530,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     </>
   );
   const dimStyleOptions = (doc.dimStyles?.length ? doc.dimStyles : [doc.dimStyle]).map((s) => ({ value: s.name, label: s.name }));
-  const dimOverride = (key: 'textHeight' | 'precision', v: number) => (e: CadEntity): CadEntity => {
-    if (e.type !== 'dimension' || unchangedNumber(resolveDimStyle(e, doc)[key], v)) return e;
-    return { ...e, styleOverrides: { ...(e.styleOverrides ?? {}), [key]: v } };
-  };
+  const dimOverride = (key: 'textHeight' | 'precision', v: number) => (e: CadEntity): CadEntity =>
+    e.type === 'dimension' ? setDimPropertyOverride(e, doc, key, v) : e;
   const dimensionFields = () => (
     <>
       {sharedSelect('Dim Style', (e) => (e.type === 'dimension' ? e.styleName ?? doc.dimStyle.name : ''), dimStyleOptions,
@@ -1348,7 +1348,12 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                         onCommit={(v) => updateSingle((c) => { if (c.type === 'dimension') c.textOverride = v || undefined; })}
                       />
                     </div>
-                    {numField('Dim Scale', single.dimScale ?? doc.dimStyle.scale, (v) => updateSingle((c) => { if (c.type === 'dimension' && v > 0.05) c.dimScale = v; }), 0.1)}
+                    {numField('Dim Scale', single.dimScale ?? resolveDimStyle(single, doc).scale, (v) => updateSingle((c) => {
+                      if (c.type !== 'dimension' || !(v > 0.05)) return;
+                      const updated = setDimScaleOverride(c, doc, v);
+                      if (updated.dimScale === undefined) delete c.dimScale;
+                      else c.dimScale = updated.dimScale;
+                    }), 0.1)}
                     {dimensionFields()}
                     {dimensionTextMovable(single) && (
                       <div className="prop-row col" data-testid="props-dim-text-place">

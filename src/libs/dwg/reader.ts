@@ -79,6 +79,7 @@ import {
   TextEntity,
   TextStyle,
   translateEntity,
+  ucsFromFileAxes,
 } from '@core/index';
 import { cleanLinetypePattern } from '@core/linetypePatterns';
 import { DESK2D_COLOR_APPID, DESK2D_DWG_APPID, XREF_LAYER_SEPARATOR } from './r2000Writer';
@@ -1452,6 +1453,7 @@ function convertDwgEntity(
         const leaderEnd = e.subDefinitionPoint2 ? { x: e.subDefinitionPoint2.x, y: e.subDefinitionPoint2.y } : textPos;
         const origin = { x: Number(e.definitionPoint?.x) || 0, y: Number(e.definitionPoint?.y) || 0 };
         const axisRot = normalizeAngle(-horizDir);
+        const keepDesk2dPrefix = desk2dXdataStrings(e.xdata)?.includes('ORD_PREFIX') ?? false;
         return [
           {
             ...base,
@@ -1464,6 +1466,7 @@ function convertDwgEntity(
             ordinateAxis: isXType ? 'x' : 'y',
             ...(origin.x !== 0 || origin.y !== 0 ? { ordinateOrigin: origin } : {}),
             ...(axisRot > 1e-12 && Math.PI * 2 - axisRot > 1e-12 ? { ordinateRotation: axisRot } : {}),
+            ...(!keepDesk2dPrefix ? { ordinatePlain: true } : {}),
             textOverride,
           },
         ];
@@ -2483,6 +2486,8 @@ function convertDwgDatabase(
     hdrSettings.chamferDist2 = hdr.CHAMFERB;
   }
   if (hdr?.PDSIZE && hdr.PDSIZE > 0) hdrSettings.pdsize = hdr.PDSIZE;
+  // PDMODE as in a DXF ($PDMODE): the point style typed with PDMODE or set in Units & Styles comes back on opening.
+  if (Number.isInteger(hdr?.PDMODE) && hdr.PDMODE >= 0 && hdr.PDMODE <= 100) hdrSettings.pdmode = hdr.PDMODE;
   if (hdr?.LUPREC !== undefined && Number.isFinite(hdr.LUPREC) && hdr.LUPREC >= 0 && hdr.LUPREC <= 8) {
     hdrSettings.precision = hdr.LUPREC;
   }
@@ -2495,6 +2500,14 @@ function convertDwgDatabase(
     ...((linetypePatterns) => (linetypePatterns ? { linetypePatterns } : {}))(dwgLinetypePatterns(db)),
     ...(hdr?.PSLTSCALE === 0 || hdr?.PSLTSCALE === false ? { psltscale: false } : {}),
   };
+  // tekst-i-drejet-ucs-01: the file's current UCS (origin and X axis), so a rotated or moved UCS survives a save.
+  const hdrPoint = (v: unknown): { x?: number; y?: number } | undefined => {
+    if (Array.isArray(v)) return { x: Number(v[0]), y: Number(v[1]) };
+    if (v && typeof v === 'object') return { x: Number((v as { x?: unknown }).x), y: Number((v as { y?: unknown }).y) };
+    return undefined;
+  };
+  const fileUcs = ucsFromFileAxes(hdrPoint(hdr?.UCSORG), hdrPoint(hdr?.UCSXDIR));
+  if (fileUcs) doc.ucs = fileUcs;
   // Units provenance (set AFTER the settings are rebuilt above). A declared code Desk2D cannot
   // represent is flagged and kept for save; units that were only inferred / assumed get a note.
   const insCode = typeof hdr?.INSUNITS === 'number' && hdr.INSUNITS !== 0 ? hdr.INSUNITS : hdr?.USERI4 === 0x4632 && typeof hdr?.USERI5 === 'number' ? hdr.USERI5 : null;
@@ -2538,10 +2551,16 @@ function convertDwgDatabase(
     const blkName = String(rawDs.DIMBLK ?? '').toUpperCase();
     if (blkName.includes('DOT')) ds.tickStyle = 'dot';
     else if (blkName.includes('TICK') || blkName.includes('OBLIQUE')) ds.tickStyle = 'archtick';
-    const suf = extractDwgDimPostSuffix(rawDs.DIMPOST);
-    if (suf) ds.unitSuffix = suf;
-    const altSuf = extractDwgDimPostSuffix(rawDs.DIMAPOST);
-    if (altSuf) ds.altSuffix = altSuf;
+    const rawPost = typeof rawDs.DIMPOST === 'string' ? decodeAutoCadText(rawDs.DIMPOST) : '';
+    if (rawPost.trim() && rawPost.trim() !== '.') {
+      if (/^<> \S/.test(rawPost)) ds.unitSuffix = rawPost.slice(3).trim();
+      else ds.dimPost = rawPost;
+    }
+    const rawAlt = typeof rawDs.DIMAPOST === 'string' ? decodeAutoCadText(rawDs.DIMAPOST) : '';
+    if (rawAlt.trim() && rawAlt.trim() !== '.') {
+      if (!rawAlt.includes('[]') && /^(?:<>)? \S/.test(rawAlt)) ds.altSuffix = extractDwgDimPostSuffix(rawDs.DIMAPOST);
+      else ds.altPost = rawAlt;
+    }
     if (rawDs.DIMLIM === 1) {
       ds.toleranceMode = 'limits';
     } else if (rawDs.DIMTOL === 1) {
@@ -2551,8 +2570,19 @@ function convertDwgDatabase(
     }
     if (Number.isFinite(rawDs.DIMTP)) ds.toleranceUpper = rawDs.DIMTP;
     if (Number.isFinite(rawDs.DIMTM)) ds.toleranceLower = rawDs.DIMTM;
+    if (Number.isFinite(rawDs.DIMTDEC) && rawDs.DIMTDEC >= 0 && rawDs.DIMTDEC <= 8 && rawDs.DIMTDEC !== ds.precision) {
+      ds.tolerancePrecision = rawDs.DIMTDEC;
+    }
     if (rawDs.DIMALT === 1) ds.altUnits = true;
     if (rawDs.DIMALTF > 0) ds.altScale = rawDs.DIMALTF;
+    if (Number.isFinite(rawDs.DIMALTD) && rawDs.DIMALTD >= 0 && rawDs.DIMALTD <= 8 && rawDs.DIMALTD !== ds.precision) {
+      ds.altPrecision = rawDs.DIMALTD;
+    }
+    if (rawDs.DIMAUNIT === 1 || rawDs.DIMAUNIT === 2 || rawDs.DIMAUNIT === 3) ds.angularUnitFormat = rawDs.DIMAUNIT;
+    if (Number.isFinite(rawDs.DIMADEC) && rawDs.DIMADEC >= 0 && rawDs.DIMADEC <= 8 && rawDs.DIMADEC !== Math.min(ds.precision, 2)) {
+      ds.angularPrecision = rawDs.DIMADEC;
+    }
+    if (Number.isFinite(rawDs.DIMAZIN) && rawDs.DIMAZIN >= 1 && rawDs.DIMAZIN <= 3) ds.angularZeroSuppression = rawDs.DIMAZIN;
     readDwgDimFitVars(ds, rawDs);
     putTableRecord(dimStylesMap, ds);
   }
@@ -2605,8 +2635,19 @@ function convertDwgDatabase(
     }
     if (Number.isFinite(hdr?.DIMTP)) doc.dimStyle.toleranceUpper = hdr.DIMTP;
     if (Number.isFinite(hdr?.DIMTM)) doc.dimStyle.toleranceLower = hdr.DIMTM;
+    if (Number.isFinite(hdr?.DIMTDEC) && hdr.DIMTDEC >= 0 && hdr.DIMTDEC <= 8 && hdr.DIMTDEC !== doc.dimStyle.precision) {
+      doc.dimStyle.tolerancePrecision = hdr.DIMTDEC;
+    }
     if (hdr?.DIMALT === 1) doc.dimStyle.altUnits = true;
     if (hdr?.DIMALTF > 0) doc.dimStyle.altScale = hdr.DIMALTF;
+    if (Number.isFinite(hdr?.DIMALTD) && hdr.DIMALTD >= 0 && hdr.DIMALTD <= 8 && hdr.DIMALTD !== doc.dimStyle.precision) {
+      doc.dimStyle.altPrecision = hdr.DIMALTD;
+    }
+    if (hdr?.DIMAUNIT === 1 || hdr?.DIMAUNIT === 2 || hdr?.DIMAUNIT === 3) doc.dimStyle.angularUnitFormat = hdr.DIMAUNIT;
+    if (Number.isFinite(hdr?.DIMADEC) && hdr.DIMADEC >= 0 && hdr.DIMADEC <= 8 && hdr.DIMADEC !== Math.min(doc.dimStyle.precision, 2)) {
+      doc.dimStyle.angularPrecision = hdr.DIMADEC;
+    }
+    if (Number.isFinite(hdr?.DIMAZIN) && hdr.DIMAZIN >= 1 && hdr.DIMAZIN <= 3) doc.dimStyle.angularZeroSuppression = hdr.DIMAZIN;
   }
   if (!doc.dimStyle.name) doc.dimStyle.name = 'ISO-25';
   // DIMDSEP: the header value is the current setting for new dimensions, also when the style says otherwise.
