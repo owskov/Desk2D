@@ -64,6 +64,9 @@ import {
   documentBBox,
   effectiveLinearRotation,
   effectiveDimLineIncrement,
+  effectiveMTextWidth,
+  effectiveTextHeight,
+  getAnnotativeScaleFactor,
   getToleranceDisplayRows,
   hexToClosestAci,
   layerColorAci,
@@ -83,6 +86,7 @@ import {
   resolveDynamicInsertEntities,
   sampleSplineEntity,
   sanitizeCustomProperties,
+  scaleRichMTextAbsHeights,
   tableCellInset,
   testWidePolylineInsidePolygons,
   TextStyle,
@@ -96,12 +100,20 @@ import { groupsToWrite, orderGroupHandles, type GroupToWrite } from '@core/drawi
 import { DIM_LAYER_VARIABLE, dimLayerToWrite, VARIABLE_DICTIONARY } from '@core/dimLayerFile';
 import { layerStateToRecord, layerStateXrecordPairs } from '@core/layerStateRecords';
 
+const MAX_SAFE_HANDLE = Number.MAX_SAFE_INTEGER;
+const MAX_SAFE_HANDLE_BIG = BigInt(MAX_SAFE_HANDLE);
+
 /** Per-file writer state shared by every builder of one DXF. */
 interface HandleSeq {
   /** Native gradient HATCH records require R2004+. Keep this local to each concurrent export. */
   version: DxfExportVersion;
-  next: bigint;
-  maxIssued: bigint;
+  /** First sequential handle number; any non-reserved handle in `[seqStart, nextNum)` was issued by `nextHandle`. */
+  seqStart: number;
+  nextNum: number;
+  nextBig: bigint;
+  maxCollisionNum: number;
+  maxIssuedNum: number;
+  maxIssuedBig: bigint;
   reserved: Set<string>;
   used: Set<string>;
   /** Set by `writeDxfBlob`: finished chunks move into Blobs right away instead of staying JS strings. */
@@ -216,12 +228,28 @@ class DxfBuilder {
   }
 
   nextHandle(): string {
-    while (true) {
-      const num = this.handleSeq.next++;
+    const seq = this.handleSeq;
+    while (seq.nextNum <= MAX_SAFE_HANDLE) {
+      const num = seq.nextNum++;
+      if (num > seq.maxCollisionNum) {
+        if (num > seq.maxIssuedNum) seq.maxIssuedNum = num;
+        return num.toString(16).toUpperCase();
+      }
       const h = num.toString(16).toUpperCase();
-      if (!this.handleSeq.reserved.has(h) && !this.handleSeq.used.has(h)) {
-        this.handleSeq.used.add(h);
-        if (num > this.handleSeq.maxIssued) this.handleSeq.maxIssued = num;
+      if (!seq.reserved.has(h) && !seq.used.has(h)) {
+        seq.used.add(h);
+        if (num > seq.maxIssuedNum) seq.maxIssuedNum = num;
+        return h;
+      }
+    }
+    const minBig = BigInt(seq.nextNum);
+    if (seq.nextBig < minBig) seq.nextBig = minBig;
+    while (true) {
+      const num = seq.nextBig++;
+      const h = num.toString(16).toUpperCase();
+      if (!seq.reserved.has(h) && !seq.used.has(h)) {
+        seq.used.add(h);
+        if (num > seq.maxIssuedBig) seq.maxIssuedBig = num;
         return h;
       }
     }
@@ -279,13 +307,34 @@ class DxfBuilder {
 
   claimHandle(preferred?: string): string {
     const norm = normalizeValidDxfHandle(preferred);
-    if (norm && !this.handleSeq.used.has(norm)) {
-      this.handleSeq.used.add(norm);
-      const val = BigInt(`0x${norm}`);
-      if (val > this.handleSeq.maxIssued) {
-        this.handleSeq.maxIssued = val;
+    if (norm) {
+      const seq = this.handleSeq;
+      if (norm.length <= 13) {
+        const val = parseInt(norm, 16);
+        const alreadyUsed =
+          seq.used.has(norm) || (val >= seq.seqStart && val < seq.nextNum && !seq.reserved.has(norm));
+        if (!alreadyUsed) {
+          seq.used.add(norm);
+          if (val > seq.maxCollisionNum) seq.maxCollisionNum = val;
+          if (val > seq.maxIssuedNum) seq.maxIssuedNum = val;
+          return norm;
+        }
+      } else {
+        const val = BigInt(`0x${norm}`);
+        const inFastRange = val <= MAX_SAFE_HANDLE_BIG && Number(val) >= seq.seqStart && Number(val) < seq.nextNum;
+        const alreadyUsed = seq.used.has(norm) || (inFastRange && !seq.reserved.has(norm));
+        if (!alreadyUsed) {
+          seq.used.add(norm);
+          if (val <= MAX_SAFE_HANDLE_BIG) {
+            const num = Number(val);
+            if (num > seq.maxCollisionNum) seq.maxCollisionNum = num;
+            if (num > seq.maxIssuedNum) seq.maxIssuedNum = num;
+          } else if (val > seq.maxIssuedBig) {
+            seq.maxIssuedBig = val;
+          }
+          return norm;
+        }
       }
-      return norm;
     }
     return this.nextHandle();
   }
@@ -301,8 +350,18 @@ class DxfBuilder {
   private finish(): Array<string | Blob> {
     this.flush();
     if (this.hasHandseed) {
-      const maxVal = this.handleSeq.next > this.handleSeq.maxIssued ? this.handleSeq.next : this.handleSeq.maxIssued;
-      const seed = (maxVal + 1n).toString(16).toUpperCase();
+      const seq = this.handleSeq;
+      let seed: string;
+      if (seq.maxIssuedBig > 0n || seq.nextBig > 0n) {
+        const nextBig = seq.nextBig > BigInt(seq.nextNum) ? seq.nextBig : BigInt(seq.nextNum);
+        const maxNumBig = BigInt(seq.maxIssuedNum);
+        const maxIssued = seq.maxIssuedBig > maxNumBig ? seq.maxIssuedBig : maxNumBig;
+        const maxVal = nextBig > maxIssued ? nextBig : maxIssued;
+        seed = (maxVal + 1n).toString(16).toUpperCase();
+      } else {
+        const maxVal = seq.nextNum > seq.maxIssuedNum ? seq.nextNum : seq.maxIssuedNum;
+        seed = (maxVal + 1).toString(16).toUpperCase();
+      }
       // The HEADER comes first, so the first chunk holding the placeholder holds the real one.
       const k = this.chunks.findIndex((c) => typeof c === 'string' && c.includes(HANDSEED_PLACEHOLDER));
       if (k >= 0) this.chunks[k] = (this.chunks[k] as string).replace(HANDSEED_PLACEHOLDER, seed);
@@ -336,7 +395,16 @@ class DxfBuilder {
 
 function formatNum(n: number): string {
   if (!Number.isFinite(n)) return '0';
+  if ((n | 0) === n) return String(n);
   if (Number.isInteger(n)) return String(n);
+  if (n > -4e6 && n < 4e6) {
+    const scaled = n * 1e9;
+    const rounded = Math.round(scaled);
+    const diff = scaled - rounded;
+    if (diff > -0.4999 && diff < 0.4999) {
+      return String(rounded / 1e9);
+    }
+  }
   return Number(n.toFixed(9)).toString();
 }
 
@@ -1505,6 +1573,7 @@ function* writeEntity(
 
     case 'text': {
       const resolved = evaluateFieldText(e.fieldExpr || e.text, doc, e);
+      const effH = effectiveTextHeight(doc, e, inPaperSpace);
       const styleEntry = resolveEntityDxfStyle(styleTable, doc, e);
       const tStyle = styleEntry?.style;
       const effStyle = tStyle ?? styleTable?.standard;
@@ -1514,7 +1583,7 @@ function* writeEntity(
         b,
         e,
         e.position,
-        e.height,
+        effH,
         resolved,
         e.rotation,
         activeClips,
@@ -1535,14 +1604,17 @@ function* writeEntity(
 
     case 'mtext': {
       const resolved = evaluateFieldText(e.fieldExpr || e.text, doc, e);
+      const effH = effectiveTextHeight(doc, e, inPaperSpace);
+      const effW = effectiveMTextWidth(doc, e, inPaperSpace);
+      const annoScale = inPaperSpace ? 1 : getAnnotativeScaleFactor(doc, e);
       const styleEntry = resolveEntityDxfStyle(styleTable, doc, e);
       if (isClipped) {
-        for (const line of mtextLineBaselines(e, resolved)) {
+        for (const line of mtextLineBaselines(e, resolved, effH)) {
           emitDxfText(
             b,
             e,
             line.pos,
-            e.height,
+            effH,
             line.text,
             e.rotation,
             activeClips,
@@ -1563,15 +1635,15 @@ function* writeEntity(
       b.pair(10, e.position.x);
       b.pair(20, e.position.y);
       b.pair(30, 0);
-      b.pair(40, e.height);
-      b.pair(41, e.width);
+      b.pair(40, effH);
+      b.pair(41, effW);
       b.pair(71, 1);
       if (safeStyle) b.pair(7, safeStyle);
       b.pair(50, e.rotation * RAD2DEG);
       b.pair(73, 1);
       // Group 44 is the AutoCAD line spacing factor: 1.0 = single spacing (Desk2D 1.35, 5/3 × height between baselines).
       b.pair(44, Math.max(0.25, Math.min(4.0, lineSpacingToDxfFactor(e.lineSpacing))));
-      const mtextChunks = splitMTextChunks(encodeDxfMText(resolved), 250);
+      const mtextChunks = splitMTextChunks(encodeDxfMText(scaleRichMTextAbsHeights(resolved, annoScale)), 250);
       for (let ci = 0; ci < mtextChunks.length - 1; ci++) {
         b.pair(3, mtextChunks[ci]);
       }
@@ -2254,7 +2326,17 @@ export type DxfExportVersion = 'AC1015' | 'AC1024' | 'AC1032';
 /** Objects marked Annotative: DWG and DXF from Desk2D do not carry the setting (User Test, ledning-dwg-forbindelse-01). */
 /** True when a model-space object is written as exactly one DXF record without other Desk2D XDATA. */
 function writtenAsOneRecord(doc: CadDocument, e: CadEntity): boolean {
-  const b = new DxfBuilder({ version: 'AC1015', next: 0x10n, maxIssued: 0x10n, reserved: new Set(), used: new Set() });
+  const b = new DxfBuilder({
+    version: 'AC1015',
+    seqStart: 0x10,
+    nextNum: 0x10,
+    nextBig: 0n,
+    maxCollisionNum: 0,
+    maxIssuedNum: 0x10,
+    maxIssuedBig: 0n,
+    reserved: new Set(),
+    used: new Set(),
+  });
   for (const _ of writeEntity(b, e, doc, '1F', [], [], false)) { /* one object */ }
   return b.records === 1 && b.desk2dRecord < 0;
 }
@@ -2300,7 +2382,17 @@ export function writeSimpleDxfRecord(doc: CadDocument, entity: CadEntity, versio
       // A wire carries DESK2D XDATA, which the source file may not have registered.
       (entity.type === 'polyline' && wireNetRoles(doc).wires.has(entity.id)) ||
       (entity.type === 'line' && entity.wallJamb) || (entity.type === 'arc' && entity.clockwise)) return;
-  const b = new DxfBuilder({version, next: 1n, maxIssued: 0n, reserved: new Set(), used: new Set()});
+  const b = new DxfBuilder({
+    version,
+    seqStart: 1,
+    nextNum: 1,
+    nextBig: 0n,
+    maxCollisionNum: 0,
+    maxIssuedNum: 0,
+    maxIssuedBig: 0n,
+    reserved: new Set(),
+    used: new Set(),
+  });
   for (const _ of writeEntity(b, {...entity, dxfHandle: handle}, doc, owner)) { /* one record */ }
   return b.toString();
 }
@@ -2393,11 +2485,24 @@ function* buildDxfSteps(
   const needsModelLtScale = modelLtScale !== undefined && Number.isFinite(modelLtScale) && modelLtScale > 0 && Math.abs(modelLtScale - 1) > 1e-9;
   const acadVer: DxfExportVersion = options?.version ?? (customPropEntries.length > 0 || needsModelLtScale ? 'AC1024' : 'AC1015');
   const reservedHandles = new Set<string>();
+  let maxCollisionNum = 0;
   function* reserveList(list?: readonly CadEntity[]) {
     if (!list) return;
     for (const ent of list) {
       const h = normalizeValidDxfHandle(ent.dxfHandle);
-      if (h) reservedHandles.add(h);
+      if (h) {
+        reservedHandles.add(h);
+        if (h.length <= 13) {
+          const val = parseInt(h, 16);
+          if (val > maxCollisionNum) maxCollisionNum = val;
+        } else {
+          const big = BigInt(`0x${h}`);
+          if (big <= MAX_SAFE_HANDLE_BIG) {
+            const val = Number(big);
+            if (val > maxCollisionNum) maxCollisionNum = val;
+          }
+        }
+      }
       if (++processed % 256 === 0) yield;
     }
   }
@@ -2407,8 +2512,12 @@ function* buildDxfSteps(
 
   const handleSeq: HandleSeq = {
     version: acadVer,
-    next: 0x10n,
-    maxIssued: 0x10n,
+    seqStart: 0x10,
+    nextNum: 0x10,
+    nextBig: 0n,
+    maxCollisionNum,
+    maxIssuedNum: 0x10,
+    maxIssuedBig: 0n,
     reserved: reservedHandles,
     used: new Set<string>(),
     ...(spill ? { spill } : {}),

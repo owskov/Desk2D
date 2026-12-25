@@ -2,6 +2,8 @@ import {
   angleBetweenPoints,
   angleOf,
   arcEndpoints,
+  arcLength,
+  arcSweepCCW,
   BBox,
   buildArcSlotVertices,
   buildStraightSlotVertices,
@@ -12,6 +14,7 @@ import {
   decomposePolyline,
   dist,
   distPointToSegment,
+  EPS,
   filterHatchLoopsByIslandMode,
   findBoundaryLeakPoints,
   fitArcsToMicroSegments,
@@ -29,10 +32,12 @@ import {
   PolylineVertex,
   pt,
   sampleArc,
+  sampleEllipse,
   samplePolyline,
   simplifyPolylineDP,
   sub,
   traceEnclosedCycleWithGapTolerance,
+  TWO_PI,
 } from '@geom/index';
 import {
   ArcEntity,
@@ -1749,63 +1754,139 @@ export function divideOrMeasureWithBlock(
   alignWithCurve = true,
 ): InsertEntity[] {
   if (!doc.blocks[blockName] || !(countOrSpacing > 0)) return [];
-  const pts: Point2D[] = [];
-  if (ent.type === 'line') pts.push(ent.p1, ent.p2);
-  else if (ent.type === 'polyline') pts.push(...samplePolyline(ent.vertices, ent.closed));
-  else if (ent.type === 'arc' || ent.type === 'circle') {
-    const steps = 64;
-    const a0 = ent.type === 'arc' ? ent.startAngle : 0;
-    const sweep =
-      ent.type === 'circle'
-        ? Math.PI * 2
-        : ent.clockwise
-          ? -(((ent.startAngle - ent.endAngle) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)
-          : (((ent.endAngle - ent.startAngle) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
-    for (let i = 0; i <= steps; i++) {
-      const a = a0 + (sweep * i) / steps;
-      pts.push(pt(ent.center.x + ent.radius * Math.cos(a), ent.center.y + ent.radius * Math.sin(a)));
+
+  const collectTargets = (total: number, isClosed: boolean): number[] => {
+    const out: number[] = [];
+    if (mode === 'divide') {
+      const n = Math.max(2, Math.round(countOrSpacing));
+      for (let i = isClosed ? 0 : 1; i < n; i++) out.push((total * i) / n);
+    } else {
+      for (let k = 1; ; k++) {
+        const d = k * countOrSpacing;
+        if (d < total - 1e-5) {
+          out.push(d);
+        } else {
+          if (isClosed && Math.abs(d - total) <= 1e-5) out.push(0);
+          break;
+        }
+      }
+    }
+    return out;
+  };
+
+  const placements: Array<{ pos: Point2D; rot: number }> = [];
+
+  if (ent.type === 'line') {
+    const total = dist(ent.p1, ent.p2);
+    if (total < EPS) return [];
+    const rot = alignWithCurve ? angleBetweenPoints(ent.p1, ent.p2) : 0;
+    for (const d of collectTargets(total, false)) {
+      const t = d / total;
+      placements.push({
+        pos: pt(ent.p1.x + (ent.p2.x - ent.p1.x) * t, ent.p1.y + (ent.p2.y - ent.p1.y) * t),
+        rot,
+      });
+    }
+  } else if (ent.type === 'circle') {
+    const total = TWO_PI * ent.radius;
+    if (total < EPS) return [];
+    for (const d of collectTargets(total, true)) {
+      const a = d / ent.radius;
+      placements.push({
+        pos: polarPoint(ent.center, ent.radius, a),
+        rot: alignWithCurve ? a + Math.PI / 2 : 0,
+      });
+    }
+  } else if (ent.type === 'arc') {
+    const total = arcLength(ent);
+    if (total < EPS) return [];
+    const sweep = ent.clockwise
+      ? -arcSweepCCW(ent.endAngle, ent.startAngle)
+      : arcSweepCCW(ent.startAngle, ent.endAngle);
+    const tangentOffset = ent.clockwise ? -Math.PI / 2 : Math.PI / 2;
+    for (const d of collectTargets(total, false)) {
+      const a = ent.startAngle + sweep * (d / total);
+      placements.push({
+        pos: polarPoint(ent.center, ent.radius, a),
+        rot: alignWithCurve ? a + tangentOffset : 0,
+      });
+    }
+  } else if (ent.type === 'polyline') {
+    const pieces = decomposePolyline(ent.vertices, ent.closed);
+    const segLens = pieces.map((pc) => (pc.kind === 'line' ? dist(pc.p1, pc.p2) : arcLength(pc.arc)));
+    const total = segLens.reduce((a, b) => a + b, 0);
+    if (total < EPS) return [];
+    for (const targetD of collectTargets(total, ent.closed)) {
+      let acc = 0;
+      for (let i = 0; i < pieces.length; i++) {
+        const sl = segLens[i];
+        if (sl < EPS && targetD <= 1e-7 && i < pieces.length - 1) continue;
+        if (acc + sl >= targetD - 1e-6) {
+          const localT = sl > EPS ? Math.max(0, Math.min(1, (targetD - acc) / sl)) : 0;
+          const pc = pieces[i];
+          if (pc.kind === 'line') {
+            const pos =
+              targetD <= 1e-7 && ent.vertices.length > 0
+                ? pt(ent.vertices[0].x, ent.vertices[0].y)
+                : pt(pc.p1.x + (pc.p2.x - pc.p1.x) * localT, pc.p1.y + (pc.p2.y - pc.p1.y) * localT);
+            placements.push({ pos, rot: alignWithCurve ? angleBetweenPoints(pc.p1, pc.p2) : 0 });
+          } else {
+            const sweep = pc.arc.clockwise
+              ? -arcSweepCCW(pc.arc.endAngle, pc.arc.startAngle)
+              : arcSweepCCW(pc.arc.startAngle, pc.arc.endAngle);
+            const a = pc.arc.startAngle + sweep * localT;
+            const pos =
+              targetD <= 1e-7 && ent.vertices.length > 0
+                ? pt(ent.vertices[0].x, ent.vertices[0].y)
+                : polarPoint(pc.arc.center, pc.arc.radius, a);
+            const rot = alignWithCurve ? a + (pc.arc.clockwise ? -Math.PI / 2 : Math.PI / 2) : 0;
+            placements.push({ pos, rot });
+          }
+          break;
+        }
+        acc += sl;
+      }
+    }
+  } else if (ent.type === 'ellipse' || ent.type === 'spline') {
+    const isClosed =
+      ent.type === 'spline'
+        ? ent.closed
+        : ent.startAngle === undefined ||
+          ent.endAngle === undefined ||
+          Math.abs(ent.endAngle - ent.startAngle) >= TWO_PI - 1e-4;
+    const pts = ent.type === 'ellipse' ? sampleEllipse(ent, 128) : sampleSplineEntity(ent, 24);
+    if (pts.length < 2) return [];
+    const cumLen = [0];
+    for (let i = 1; i < pts.length; i++) cumLen.push(cumLen[i - 1] + dist(pts[i - 1], pts[i]));
+    const totalLen = cumLen[cumLen.length - 1];
+    if (totalLen < EPS) return [];
+    for (const targetD of collectTargets(totalLen, isClosed)) {
+      let segIdx = 0;
+      while (segIdx < cumLen.length - 2 && cumLen[segIdx + 1] < targetD) segIdx++;
+      const segLen = Math.max(1e-9, cumLen[segIdx + 1] - cumLen[segIdx]);
+      const t = Math.max(0, Math.min(1, (targetD - cumLen[segIdx]) / segLen));
+      const p0 = pts[segIdx];
+      const p1 = pts[segIdx + 1];
+      placements.push({
+        pos: pt(p0.x + (p1.x - p0.x) * t, p0.y + (p1.y - p0.y) * t),
+        rot: alignWithCurve ? angleBetweenPoints(p0, p1) : 0,
+      });
     }
   } else {
     return [];
   }
 
-  if (pts.length < 2) return [];
-  const cumLen = [0];
-  for (let i = 1; i < pts.length; i++) cumLen.push(cumLen[i - 1] + dist(pts[i - 1], pts[i]));
-  const totalLen = cumLen[cumLen.length - 1];
-  if (totalLen < 1e-6) return [];
-
-  const sampleDistances: number[] = [];
-  if (mode === 'divide') {
-    const n = Math.max(2, Math.floor(countOrSpacing));
-    for (let i = 1; i < n; i++) sampleDistances.push((totalLen * i) / n);
-  } else {
-    for (let d = countOrSpacing; d < totalLen - 1e-6; d += countOrSpacing) sampleDistances.push(d);
-  }
-
-  const out: InsertEntity[] = [];
   const base = makeBaseProps(doc);
-  for (const targetD of sampleDistances) {
-    let segIdx = 0;
-    while (segIdx < cumLen.length - 2 && cumLen[segIdx + 1] < targetD) segIdx++;
-    const segLen = Math.max(1e-9, cumLen[segIdx + 1] - cumLen[segIdx]);
-    const t = (targetD - cumLen[segIdx]) / segLen;
-    const p0 = pts[segIdx];
-    const p1 = pts[segIdx + 1];
-    const pos = pt(p0.x + (p1.x - p0.x) * t, p0.y + (p1.y - p0.y) * t);
-    const rot = alignWithCurve ? angleBetweenPoints(p0, p1) : 0;
-    out.push({
-      ...base,
-      id: createId(),
-      type: 'insert',
-      blockName,
-      position: pos,
-      scaleX: 1,
-      scaleY: 1,
-      rotation: rot,
-    });
-  }
-  return out;
+  return placements.map(({ pos, rot }) => ({
+    ...base,
+    id: createId(),
+    type: 'insert',
+    blockName,
+    position: pos,
+    scaleX: 1,
+    scaleY: 1,
+    rotation: rot,
+  }));
 }
 
 const PEDIT_POINT_INDEXED_KINDS = new Set<ParametricConstraint['kind']>([

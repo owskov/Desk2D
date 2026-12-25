@@ -1394,7 +1394,7 @@ const PlotModal: React.FC<{
                 </span>
               );
             })()}
-            <label className="check-inline" title={cfg.monochrome ? 'Already black & white in Monochrome mode' : 'Improves legibility of yellow, cyan, and pale colors on white paper'}>
+            <label className="check-inline" title={cfg.monochrome ? tr('Already black & white in Monochrome mode') : tr('Darkens yellow, cyan, and pale lines and text on white paper (solid fills keep their lightness)')}>
               <input
                 type="checkbox"
                 data-testid="plot-auto-darken"

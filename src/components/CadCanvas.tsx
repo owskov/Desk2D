@@ -30,6 +30,7 @@ import {
   entityMatchesBox,
   findStretchAffectedIds,
   getDynamicBlockGrips,
+  getEntityById,
   getEntityGrips,
   isEntityLocked,
   isEntityVisible,
@@ -324,7 +325,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const cornerFirstClick = cornerTool ? activeCommand?.clickPoints?.[0] : undefined;
   /** The picked edge of a polyline (a Rect side) as a line, so only that edge is marked and kept clear. */
   const cornerPickEdge = useMemo((): CadEntity | null => {
-    const first = cornerFirstId ? doc.entities.find((e) => e.id === cornerFirstId) : undefined;
+    const first = cornerFirstId ? getEntityById(doc, cornerFirstId) : undefined;
     if (first?.type !== 'polyline' || !cornerFirstClick) return null;
     const k = nearestPolylineSegment(first.vertices, first.closed, cornerFirstClick);
     if (k < 0) return null;
@@ -418,7 +419,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   };
   // A started command, a deleted dimension or a switched-off Preview closes the value box.
   const sketchDimEditGone =
-    sketchDimEdit !== null && (Boolean(activeCommand) || !onSketchDimValue || !doc.entities.some((x) => x.id === sketchDimEdit.dimId));
+    sketchDimEdit !== null && (Boolean(activeCommand) || !onSketchDimValue || !getEntityById(doc, sketchDimEdit.dimId));
   useEffect(() => {
     if (sketchDimEditGone) setSketchDimEdit(null);
   }, [sketchDimEditGone]);
@@ -619,7 +620,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     lastGripCancel.current = gripCancelToken;
     if (!activeGrip) return;
     const { entityId } = activeGrip;
-    const owner = doc.entities.find((entity) => entity.id === entityId);
+    const owner = getEntityById(doc, entityId);
     // A repeated command owns the next click even when the grip owner stays selected. A grip whose object was changed
     // by something else (an edit in Properties, Undo) no longer matches it: the next click must select, not move it.
     if (!cancelled && !activeCommand && selectedIds.has(entityId) && owner && (!gripOwnerRef.current || owner === gripOwnerRef.current)) return;
@@ -645,7 +646,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const active = panes[Math.min(activePaneIdx, panes.length - 1)] ?? panes[0];
     const cam = active.index === 0 ? doc.camera : (paneCameras[active.index] ?? active.defaultCamera);
     const validHoveredLine =
-      hoveredLineRef.current && doc.entities.some((ent) => ent.id === hoveredLineRef.current?.id)
+      hoveredLineRef.current && getEntityById(doc, hoveredLineRef.current.id)
         ? hoveredLineRef.current
         : null;
     const inf = inferLiveDrawingConstraints({
@@ -962,6 +963,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   // A click can arrive after layout changes but before ResizeObserver runs.
   // Share the observer's camera/size calculation with input, before hit testing.
   const syncViewport = useRef<((rect?: DOMRect) => void) | null>(null);
+  const layoutSyncRef = useRef<(() => void) | null>(null);
+  const pendingSizeSyncRef = useRef<{ width: number; height: number } | null>(null);
   useLayoutEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -1053,13 +1056,38 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       flushSync(() => update(rect));
     };
     syncViewport.current = sync;
+    layoutSyncRef.current = () => {
+      const rect = el.getBoundingClientRect();
+      const prev = prevSizeRef.current;
+      const nextW = Math.max(100, Math.floor(rect.width));
+      const nextH = Math.max(100, Math.floor(rect.height));
+      if (
+        windowWidth === window.innerWidth &&
+        windowHeight === window.innerHeight &&
+        prev?.width === nextW &&
+        prev.height === nextH
+      ) {
+        return;
+      }
+      if (prev && (prev.width !== nextW || prev.height !== nextH)) {
+        pendingSizeSyncRef.current = { width: nextW, height: nextH };
+      }
+      update(rect);
+    };
     const ro = new ResizeObserver(() => sync());
     ro.observe(el);
     return () => {
       syncViewport.current = null;
+      layoutSyncRef.current = null;
       ro.disconnect();
     };
   }, []);
+
+  // Reconcile container size synchronously before PASS 1 paints when document changes mount/unmount bars
+  // (e.g. toggling a layer shows/hides VisibilityStatus), avoiding a stale-size double scene paint.
+  useLayoutEffect(() => {
+    layoutSyncRef.current?.();
+  }, [doc.layers, doc.entities, doc.activeSpace]);
 
   // Pane geometry helpers (identical coordinate system for Single & Split VPORTS!)
   const isHeavySingleModel =
@@ -1183,7 +1211,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const lineEnd = useMemo(() => {
     if (!activeGrip || activeCommand || activeGrip.isDynamic || doc.activeSpace !== 'model' ||
         (activeGrip.gripId !== 'p1' && activeGrip.gripId !== 'p2')) return null;
-    const line = doc.entities.find(e => e.id === activeGrip.entityId);
+    const line = getEntityById(doc, activeGrip.entityId);
     if (line?.type !== 'line') return null;
     const moved = applyEntityGripMove(line, activeGrip.gripId, snap?.point ?? activeGrip.point);
     const entities = solveGripPreviewComponent(doc, line, moved);
@@ -1230,7 +1258,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (lineEnd) {
       previewEntities = lineEnd.entities;
     } else if (activeGrip && effectiveCursor) {
-      const target = doc.entities.find((e) => e.id === activeGrip.entityId);
+      const target = getEntityById(doc, activeGrip.entityId);
       if (target) {
         if (activeGrip.isDynamic && target.type === 'insert') {
           previewEntities = [applyDynamicGripAction(target, activeGrip.gripId, effectiveCursor, doc)];
@@ -1506,6 +1534,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   // PASS 1: Scene Layer Render Effect — ONLY runs when geometry, camera, selection, theme, or viewport layout changes!
   // Moving the cursor, hovering, snapping, or drawing rubberbands NEVER triggers this pass!
   useEffect(() => {
+    const pendingSize = pendingSizeSyncRef.current;
+    if (pendingSize) {
+      if (pendingSize.width !== size.width || pendingSize.height !== size.height) {
+        return;
+      }
+      pendingSizeSyncRef.current = null;
+    }
     const canvas = canvasRefExternal.current;
     if (!canvas) return;
     liveCameraRef.current = null;
@@ -1653,8 +1688,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   const findGripAtScreen = (sp: Point2D, pane: TiledPaneRect): ActiveGripState | null => {
     if (selectedIds.size === 0 || selectedIds.size > 40 || activeCommand) return null;
-    for (const e of doc.entities) {
-      if (!selectedIds.has(e.id) || isEntityLocked(e, doc)) continue;
+    for (const selId of selectedIds) {
+      const e = getEntityById(doc, selId);
+      if (!e || isEntityLocked(e, doc)) continue;
       // Check Dynamic Block grips FIRST (cyan diamonds/arrows/circles)
       if (e.type === 'insert') {
         for (const dg of getDynamicBlockGrips(e, doc)) {
@@ -1681,7 +1717,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   };
 
   const selectHit = (hitId: string, shift: boolean) => {
-    const clicked = doc.entities.find((ent) => ent.id === hitId);
+    const clicked = getEntityById(doc, hitId);
     const idsToToggle =
       clicked?.groupId
         ? doc.entities.filter((ent) => ent.groupId === clicked.groupId).map((ent) => ent.id)
@@ -1794,9 +1830,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const matched = new Set<string>(shiftKey ? Array.from(selectedIds) : []);
     const directIds = new Set<string>();
     const hitGroups = new Set<string>();
-    const visitEnt = (ent: CadDocument['entities'][number]) => {
+    const visitEnt = (ent: CadDocument['entities'][number], precomputedBBox?: BBox) => {
       if (!isEntityVisible(ent, doc)) return;
-      if (entityMatchesBox(ent, box, crossing, doc)) {
+      if (entityMatchesBox(ent, box, crossing, doc, 0, precomputedBBox)) {
         if (ent.groupId) hitGroups.add(ent.groupId);
         else directIds.add(ent.id);
       }
@@ -2009,12 +2045,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (wantParallelRef && !resize) {
       const hitId = findEntityAtWorld(wp, paneCam.zoom);
       if (hitId) {
-        const hitEnt = doc.entities.find((ent) => ent.id === hitId);
+        const hitEnt = getEntityById(doc, hitId);
         if (hitEnt && hitEnt.type === 'line') {
           hoveredLineRef.current = hitEnt;
         }
       }
-      if (hoveredLineRef.current && !doc.entities.some((ent) => ent.id === hoveredLineRef.current?.id)) {
+      if (hoveredLineRef.current && !getEntityById(doc, hoveredLineRef.current.id)) {
         hoveredLineRef.current = null;
       }
     }
@@ -2240,7 +2276,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       // SKETCHDIM: the first click of a double-click on a selected dimension picks its text grip; the second
       // click (no movement) opens the dimension's value box instead of committing an unchanged grip move.
       if (e.detail >= 2 && onSketchDimValue && doc.activeSpace === 'model' && !activeCommand) {
-        const gripDim = doc.entities.find((x) => x.id === liveGrip.entityId);
+        const gripDim = getEntityById(doc, liveGrip.entityId);
         const gripSp = paneWorldToScreen(liveGrip.point, targetPane);
         if (gripDim?.type === 'dimension' && Math.hypot(gripSp.x - sp.x, gripSp.y - sp.y) <= 6 &&
             sketchTargetFromDimension(doc, gripDim)) {
@@ -2349,7 +2385,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         let inferredPreviews: InferredConstraintPreview[] | undefined;
         if (doc.settings.inferConstraints && !modHeld && !activeCommand.pointModifier) {
           const validHoveredLine =
-            hoveredLineRef.current && doc.entities.some((ent) => ent.id === hoveredLineRef.current?.id)
+            hoveredLineRef.current && getEntityById(doc, hoveredLineRef.current.id)
               ? hoveredLineRef.current
               : null;
           const freshInf = inferLiveDrawingConstraints({
@@ -2486,7 +2522,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       if (grip.isDynamic || blockEditorFields?.has(grip.entityId)) {
         blockGripPress.current = { grip, screen: sp, pane: targetPane };
       }
-      gripOwnerRef.current = doc.entities.find((entity) => entity.id === grip.entityId) ?? null;
+      gripOwnerRef.current = getEntityById(doc, grip.entityId) ?? null;
       setActiveGrip(grip);
       return;
     }
@@ -3636,7 +3672,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
       {/* SKETCHDIM value box on a double-clicked dimension: a new value drives the geometry. */}
       {sketchDimEdit && onSketchDimValue && !activeCommand && doc.activeSpace === 'model' && (() => {
-        const dim = doc.entities.find((x) => x.id === sketchDimEdit.dimId);
+        const dim = getEntityById(doc, sketchDimEdit.dimId);
         if (!dim || dim.type !== 'dimension') return null;
         const source = sketchTargetFromDimension(doc, dim);
         if (!source) return null;

@@ -118,8 +118,8 @@ import {
   getLayer,
   isEntityLocked,
   isEntityVisible,
-  joinEntities,
-  lengthenEntity,
+  joinEntitiesForCommand,
+  lengthenEntityDetailed,
   LineEntity,
   makeBaseProps,
   maxFiniteTangentError,
@@ -159,10 +159,13 @@ import {
   resolveCommandName,
   type TableEntity,
   attributeDefaultValues,
+  isTypedCommaModeActive,
   lengthReadingLine,
   parseAngleExpr,
+  parseCommandNumber,
   withInputUnits,
 } from '@core/index';
+import { commandStepCommaRole } from './commandStepComma';
 import { sameTableName, tableNameKey } from '@core/tableNames';
 import { isAngleInputStep, tryHandleAngleLockInput } from './angleInput';
 import { UNAVAILABLE_TEXT } from '@core/commandWords';
@@ -1042,8 +1045,11 @@ export function isCommandTextStep(state: ActiveCommandState | null, typed = ''):
   if (state.blockXref?.kind === 'attdef' && state.mode === 'NEXT_TAG' && typed.includes('=')) return true;
   if (state.name === 'TEXT' && state.step === 1) return true;
   if (state.name === 'GOTOURL' || state.mode === 'TEXT') return true;
-  // Room names may hold spaces ("Living Room"): the NAME prompt is always free text.
-  if (state.name === 'ROOMTAG' && state.mode === 'NAME') return true;
+  // Room names may hold spaces ("Living Room"): the NAME prompt is always free text;
+  // WIDTH also allows a space before a unit ("1200 mm") once the user has started typing.
+  if (state.name === 'ROOMTAG' && (state.mode === 'NAME' || (state.mode === 'WIDTH' && typed.trim().length > 0))) return true;
+  // CUTLIST material & thickness ("Birch 9", "Oak 0.5") holds a space between name and thickness.
+  if (state.name === 'CUTLIST' && state.mode === 'MATERIAL') return true;
   // FINDBLOCKS block names may hold spaces ("Chair 1"): Space must not end the name early.
   if (state.name === 'FINDBLOCKS' && state.mode === 'FINDBLOCKS_NAME') return true;
   // LAYMRG layer names may hold spaces ("Walls new").
@@ -1536,6 +1542,7 @@ function sameFilletArc(a: Extract<CadEntity, { type: 'arc' }>, b: Extract<CadEnt
  */
 function filletRadiusValue(text: string, parsed: ReturnType<typeof parseCadInput>): number | null {
   if (parsed.kind === 'number') return Number.isFinite(parsed.value) && parsed.value >= 0 ? parsed.value : null;
+  if (isTypedCommaModeActive()) return null;
   const comma = /^\+?(\d+),(\d+)$/.exec(text);
   if (!comma || /^[1-9]\d{0,2},\d{3}$/.test(text.replace(/^\+/, ''))) return null;
   return Number(`${comma[1]}.${comma[2]}`);
@@ -2197,7 +2204,7 @@ function startCommandInner(
           step: 0,
           mode: 'delta',
           numbers: [defDelta],
-          prompt: `LENGTHEN Mode=Delta (+${defDelta}). Click line/arc near end or [Delta/Percent/Total]:`,
+          prompt: `LENGTHEN Mode=Delta (+${defDelta}). Click open line, arc, polyline, or spline near end or [Delta/Percent/Total]:`,
           options: [
             { label: 'Delta', keyword: 'DE' },
             { label: 'Percent', keyword: 'P' },
@@ -2431,7 +2438,7 @@ function startCommandInner(
           },
         };
       }
-      const { joined, consumedIds } = joinEntities(selEntities);
+      const { joined, consumedIds } = joinEntitiesForCommand(selEntities);
       const collectOpenEnds = (ents: readonly CadEntity[]): Point2D[] => {
         const pts: Point2D[] = [];
         for (const e of ents) {
@@ -2465,6 +2472,9 @@ function startCommandInner(
       }
       const unjoined = selEntities.filter((e) => !consumedIds.has(e.id));
       const gapPoints = unjoined.length > 0 ? collectOpenEnds(unjoined) : undefined;
+      const allLines = joined.every((e) => e.type === 'line');
+      const allArcs = joined.every((e) => e.type === 'arc');
+      const allPolylines = joined.every((e) => e.type === 'polyline');
       return {
         nextState: null,
         docPatch: (d) =>
@@ -2476,17 +2486,36 @@ function startCommandInner(
         undoLabel: `Join (${consumedIds.size} → ${joined.length})`,
         outcome: {
           cmd: 'JOIN',
-          summary:
-            unjoined.length > 0
-              ? `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'polyline' : 'polylines'} (${unjoined.length} had a gap).`
-              : `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'polyline' : 'polylines'}.`,
+          summary: allLines
+            ? unjoined.length > 0
+              ? `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'line' : 'lines'} (${unjoined.length} had a gap).`
+              : `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'line' : 'lines'}.`
+            : allArcs
+              ? unjoined.length > 0
+                ? `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'arc' : 'arcs'} (${unjoined.length} had a gap).`
+                : `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'arc' : 'arcs'}.`
+              : allPolylines
+                ? unjoined.length > 0
+                  ? `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'polyline' : 'polylines'} (${unjoined.length} had a gap).`
+                  : `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'polyline' : 'polylines'}.`
+                : unjoined.length > 0
+                  ? `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'object' : 'objects'} (${unjoined.length} had a gap).`
+                  : `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'object' : 'objects'}.`,
           tone: 'success',
           scope: 'selection',
           changedIds: joined.map((e) => e.id),
           gapPoints,
         },
         selection: new Set(joined.map((e) => e.id)),
-        logs: [`JOIN: Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'polyline' : 'polylines'}.`],
+        logs: [
+          allLines
+            ? `JOIN: Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'line' : 'lines'}.`
+            : allArcs
+              ? `JOIN: Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'arc' : 'arcs'}.`
+              : allPolylines
+                ? `JOIN: Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'polyline' : 'polylines'}.`
+                : `JOIN: Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'object' : 'objects'}.`,
+        ],
       };
     }
 
@@ -2919,7 +2948,7 @@ function startCommandInner(
         nextState: {
           name: 'BREAK',
           step: 0,
-          prompt: 'BREAK Select line, polyline, circle, or arc to break:',
+          prompt: 'BREAK Select line, polyline, circle, arc, ellipse, or spline to break:',
           options: [],
           points: [],
           entityIds: [],
@@ -5068,12 +5097,6 @@ function handleCommandPointInner(
       if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(hit.id))) {
         return { nextState: state, logs: ['TRIM: Parametric FIX constraint prevents trimming anchored object.'] };
       }
-      if (hit.type === 'ellipse') {
-        return {
-          nextState: state,
-          logs: ['TRIM: Trimming ELLIPSE entities is not supported directly — use ELLIPSEARC or edit via grips.'],
-        };
-      }
       const res = trimEntityAtPoint(doc, hit, worldPt, state.mode === 'LIMITED' ? new Set(state.entityIds) : undefined);
       if (!res) return { nextState: state, logs: ['TRIM: No cutting intersections found on clicked entity.'] };
       const rm = new Set(res.removeIds);
@@ -5748,8 +5771,16 @@ function handleCommandPointInner(
       if (!state.entityIds || state.entityIds.length === 0) {
         const hit = pickEntityAt(doc, worldPt, pickTol);
         if (hit && isEntityLocked(hit, doc)) return lockedPick(state, 'BREAK', hit, doc);
-        if (!hit || (hit.type !== 'line' && hit.type !== 'polyline' && hit.type !== 'circle' && hit.type !== 'arc')) {
-          return { nextState: state, logs: ['BREAK: Select a line, polyline, circle, or arc.'] };
+        if (
+          !hit ||
+          (hit.type !== 'line' &&
+            hit.type !== 'polyline' &&
+            hit.type !== 'circle' &&
+            hit.type !== 'arc' &&
+            hit.type !== 'ellipse' &&
+            hit.type !== 'spline')
+        ) {
+          return { nextState: state, logs: ['BREAK: Select a line, polyline, circle, arc, ellipse, or spline.'] };
         }
         if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(hit.id))) {
           return { nextState: state, logs: ['BREAK: Parametric FIX constraint prevents breaking anchored object.'] };
@@ -5768,7 +5799,22 @@ function handleCommandPointInner(
       const target = doc.entities.find((e) => e.id === state.entityIds![0]);
       if (!target) return { nextState: null };
       const pieces = breakEntityAtPoints(target, state.points[0], worldPt);
-      if (!pieces) return { nextState: null, logs: ['BREAK: Could not break entity.'] };
+      if (!pieces) {
+        const isClosedConic =
+          target.type === 'circle' ||
+          (target.type === 'ellipse' &&
+            (target.startAngle === undefined ||
+              target.endAngle === undefined ||
+              Math.abs(target.endAngle - target.startAngle) >= Math.PI * 2 - 1e-4));
+        return {
+          nextState: null,
+          logs: [
+            isClosedConic
+              ? 'BREAK: A closed circle or ellipse needs two different break points.'
+              : 'BREAK: Could not break entity.',
+          ],
+        };
+      }
       return {
         nextState: null,
         docPatch: (d) =>
@@ -6169,8 +6215,18 @@ function handleCommandPointInner(
       }
       const mode = (state.mode as 'delta' | 'percent' | 'total') ?? 'delta';
       const val = state.numbers?.[0] ?? 25;
-      const updated = lengthenEntity(hit, mode, val, worldPt);
-      if (!updated) return { nextState: state, logs: ['LENGTHEN: Click a Line or Arc.'] };
+      const { entity: updated, reason } = lengthenEntityDetailed(hit, mode, val, worldPt);
+      if (!updated) {
+        const msg =
+          reason === 'closed'
+            ? 'LENGTHEN: Closed objects cannot be lengthened — use BREAK first to open it.'
+            : reason === 'too_short'
+              ? 'LENGTHEN: New length must be greater than zero.'
+              : reason === 'arc_full'
+                ? 'LENGTHEN: Arc cannot be lengthened to a full circle.'
+                : 'LENGTHEN: Click an open line, arc, polyline, or spline.';
+        return { nextState: state, logs: [msg] };
+      }
       const rawLengthenDoc: CadDocument = {
         ...doc,
         entities: doc.entities.map((e) => (e.id === hit.id ? updated : e)),
@@ -6204,10 +6260,14 @@ function handleCommandPointInner(
         ) {
           prunedDoc = pruneInvalidatedCurveEndpointConstraints(prunedDoc, beforeHit, updated, resolvePairFast);
         }
-        return {
+        let nextDoc: CadDocument = {
           ...prunedDoc,
           entities: prunedDoc.entities.map((e) => (e.id === hit.id ? updated : e)),
         };
+        if (beforeHit?.type === 'polyline' && updated.type === 'polyline') {
+          nextDoc = remapPolylineConstraintsByGeometryMatch(nextDoc, beforeHit, updated, resolvePairFast);
+        }
+        return nextDoc;
       };
       const previewLengthenDoc = applyLengthen(doc);
       if (curveEditPreflightFails(doc, previewLengthenDoc, [hit.id])) {
@@ -6263,16 +6323,88 @@ function handleCommandPointInner(
     }
 
     case 'CENTERLINE': {
-      const hit = pickEntityAt(doc, worldPt, pickTol, (e) => e.type === 'line');
-      if (!hit || hit.type !== 'line') {
-        return { nextState: state, logs: ['CENTERLINE: Click a Line entity.'] };
+      const pickCenterLineSegment = (
+        entities: readonly CadEntity[],
+      ): { p1: Point2D; p2: Point2D } | null => {
+        let bestDist = pickTol;
+        let bestSeg: { p1: Point2D; p2: Point2D } | null = null;
+        let bestIsArc = false;
+        const considerEntity = (e: CadEntity) => {
+          if (e.type === 'line') {
+            if (dist(e.p1, e.p2) <= 1e-7) return;
+            const d = distPointToSegment(worldPt, e.p1, e.p2);
+            if (d <= bestDist) {
+              bestDist = d;
+              bestSeg = { p1: e.p1, p2: e.p2 };
+              bestIsArc = false;
+            }
+          } else if (e.type === 'polyline') {
+            const verts = e.vertices;
+            const segCount = e.closed ? verts.length : verts.length - 1;
+            for (let i = 0; i < segCount; i++) {
+              const a = verts[i];
+              const b = verts[(i + 1) % verts.length];
+              if (dist(a, b) <= 1e-7) continue;
+              const bulge = a.bulge ?? 0;
+              if (Math.abs(bulge) < 1e-9) {
+                const d = distPointToSegment(worldPt, a, b);
+                if (d <= bestDist) {
+                  bestDist = d;
+                  bestSeg = { p1: { x: a.x, y: a.y }, p2: { x: b.x, y: b.y } };
+                  bestIsArc = false;
+                }
+              } else {
+                const arc = bulgeToArc(a, b, bulge);
+                if (arc) {
+                  const d = closestPointOnArc(worldPt, arc).dist;
+                  if (d < bestDist - 1e-6) {
+                    bestDist = d;
+                    bestSeg = null;
+                    bestIsArc = true;
+                  }
+                }
+              }
+            }
+          }
+        };
+        const subDoc = { ...doc, entities: entities as CadEntity[] };
+        const direct = pickBestEntity(subDoc, worldPt, pickTol, (e) => e.type === 'line' || e.type === 'polyline');
+        if (direct) considerEntity(direct);
+        if (!bestSeg && !bestIsArc) {
+          const block = pickEntityAt(subDoc, worldPt, pickTol, (e) => e.type === 'insert');
+          if (block?.type === 'insert') {
+            for (const child of resolveInsertEntities(block, doc)) {
+              if (child.type === 'line' || child.type === 'polyline') considerEntity(child);
+            }
+          }
+        }
+        return bestSeg;
+      };
+
+      const seg = pickCenterLineSegment(doc.entities);
+      if (!seg) {
+        return {
+          nextState: state,
+          logs: ['CENTERLINE: Click a line or straight polyline segment, including one in a block.'],
+        };
       }
-      if (!state.entityIds || state.entityIds.length === 0) {
-        return { nextState: { ...state, step: 1, entityIds: [hit.id], prompt: 'CENTERLINE Select second line:' } };
+      if (state.points.length < 3) {
+        return {
+          nextState: {
+            ...state,
+            step: 1,
+            points: [seg.p1, seg.p2, worldPt],
+            prompt: 'CENTERLINE Select second line:',
+          },
+        };
       }
-      const l1 = doc.entities.find((e) => e.id === state.entityIds![0]);
-      if (!l1 || l1.type !== 'line' || l1.id === hit.id) return { nextState: state };
-      const cl = createCenterLineBetweenLines(l1, hit, doc);
+      const seg1 = { p1: state.points[0], p2: state.points[1] };
+      const pick1 = state.points[2];
+      const sameSegment =
+        (dist(seg1.p1, seg.p1) < 1e-5 && dist(seg1.p2, seg.p2) < 1e-5) ||
+        (dist(seg1.p1, seg.p2) < 1e-5 && dist(seg1.p2, seg.p1) < 1e-5);
+      if (sameSegment) return { nextState: state };
+      const cl = createCenterLineBetweenLines(seg1, seg, doc, pick1, worldPt);
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, entities: [...d.entities, cl] }),
@@ -7094,9 +7226,15 @@ function handleCommandInputInner(
       return handleCommandInputInner({ ...state, mode: 'PLACE' }, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta);
     }
     if (state.mode === 'ROTATE_INPUT') {
+      if (!trimmed) {
+        return { nextState: { ...state, mode: 'PLACE', prompt: makePrompt(sx, sy, rotDeg, state.step) }, logs: ['PLACEBLOCK: Kept current rotation.'] };
+      }
       // Degrees as everywhere else: 45-1/2 is 44.5, never parseFloat's 45 (vinkel-broek-og-valg-01).
-      const parsedAng = parseAngleExpr(trimmed) ?? NaN;
+      const parsedAng = parseCommandNumber(trimmed, true) ?? NaN;
       if (!Number.isFinite(parsedAng)) {
+        if (isTypedCommaModeActive()) {
+          return { nextState: state, logs: [`Invalid input "${trimmed}" for PLACEBLOCK.`] };
+        }
         return { nextState: { ...state, mode: 'PLACE', prompt: makePrompt(sx, sy, rotDeg, state.step) }, logs: ['PLACEBLOCK: Kept current rotation.'] };
       }
       const nextRot = ((parsedAng % 360) + 360) % 360;
@@ -7106,8 +7244,14 @@ function handleCommandInputInner(
       };
     }
     if (state.mode === 'SCALE_INPUT') {
-      const parsedSc = parseFloat(trimmed);
+      if (!trimmed) {
+        return { nextState: { ...state, mode: 'PLACE', prompt: makePrompt(sx, sy, rotDeg, state.step) }, logs: ['PLACEBLOCK: Kept current scale.'] };
+      }
+      const parsedSc = parseCommandNumber(trimmed) ?? NaN;
       if (!Number.isFinite(parsedSc) || parsedSc <= 0) {
+        if (isTypedCommaModeActive()) {
+          return { nextState: state, logs: [`Invalid input "${trimmed}" for PLACEBLOCK.`] };
+        }
         return { nextState: { ...state, mode: 'PLACE', prompt: makePrompt(sx, sy, rotDeg, state.step) }, logs: ['PLACEBLOCK: Kept current scale.'] };
       }
       const signX = sx < 0 ? -1 : 1;
@@ -7461,7 +7605,7 @@ function handleCommandInputInner(
 
   // DIMLINEAR at the dimension line step: H and V fix the axis, Rotated asks for the angle from the UCS X axis.
   if (state.name === 'DIMLINEAR' && state.points.length === 2) {
-    if (state.mode === 'R_ANGLE' && parsed.kind !== 'point') {
+    if (state.mode === 'R_ANGLE') {
       const deg = !trimmed ? 0 : parsed.kind === 'number' ? parsed.value : NaN;
       if (!Number.isFinite(deg)) return { nextState: state, logs: [`Invalid input "${trimmed}" for DIMLINEAR.`] };
       const shown = Number(deg.toFixed(6));
@@ -8151,7 +8295,7 @@ function handleCommandInputInner(
           ...state,
           mode: m,
           numbers: [parsed.value],
-          prompt: `LENGTHEN Mode=${m} (${parsed.value}). Click line or arc near end to lengthen:`,
+          prompt: `LENGTHEN Mode=${m} (${parsed.value}). Click open line, arc, polyline, or spline near end to lengthen:`,
           options: [{ label: 'Delta', keyword: 'DE' }, { label: 'Percent', keyword: 'P' }, { label: 'Total', keyword: 'T' }],
         },
       };
@@ -8806,6 +8950,15 @@ function handleCommandInputInner(
         nextState: null,
         logs: [`AREA: Area = ${a.toFixed(prec)} ${doc.settings.units}² | Perimeter = ${per.toFixed(prec)} ${doc.settings.units}`],
       };
+    }
+  }
+
+  // Single-number steps must never fall through to handleCommandPoint (which would turn "80,5" or "12,5" into a
+  // wrong rectangle corner, donut center, object click, etc. — komma-forvalg-tal-01).
+  if (parsed.kind === 'point' && commandStepCommaRole(state) === 'number-only') {
+    const scriptPickAllowed = !isTypedCommaModeActive() && (state.name === 'OFFSET' || state.name === 'POLYGON');
+    if (!scriptPickAllowed) {
+      return { nextState: state, logs: [`Invalid input "${trimmed}" for ${state.name}.`] };
     }
   }
 

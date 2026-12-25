@@ -19,7 +19,7 @@ import {
   Segment2D,
 } from '@geom/index';
 import {
-  plotDocForSheet,
+  buildSheetPlotColorContext,
   CadDocument,
   CadEntity,
   CameraState,
@@ -36,18 +36,25 @@ import {
   computeMLineOutlineSegments,
   documentBBox,
   DocumentSceneIndex,
+  effectiveMTextWidth,
+  effectiveTextHeight,
   entityBBox,
   EntityGrip,
-  getAnnotativeScaleFactor,
   getCachedEllipsePoints,
   getCachedPolylinePieces,
   getCachedSplineBBox,
   getCachedSplinePoints,
   getDocumentSceneIndex,
   getDynamicBlockGrips,
+  getEntityById,
   getEntityGrips,
+  getLayerExactMap,
   getLayerMap,
   HatchEntity,
+  isAdaptiveColor7,
+  resolvePlotEntityColorAndWeight,
+  resolvePlotGradientColor,
+  SheetPlotColorContext,
   SplineEntity,
   isEntityLocked,
   hasRichMTextCodes,
@@ -615,6 +622,8 @@ export function splineScreenSegmentsPerSpan(
 
 class StrokeBatcher {
   private buckets = new Map<string, StrokeBucket>();
+  private byLayerDefault = new Map<string, StrokeBucket>();
+  private byLayerSelected = new Map<string, StrokeBucket>();
   // Camera-relative transform `(x - camX) * zoom + screenCx` avoids catastrophic float cancellation
   // at large geodetic / UTM coordinates (e.g. X ~ 600,000, Y ~ 6,200,000 at high zoom).
   private readonly camX: number;
@@ -625,7 +634,9 @@ class StrokeBatcher {
   private readonly doc: CadDocument;
   private readonly theme: 'dark' | 'light';
   private readonly monochrome: boolean;
+  private readonly plotCtx?: SheetPlotColorContext;
   private readonly layerMap: Map<string, CadDocument['layers'][number]>;
+  private readonly layerExactMap: Map<string, CadDocument['layers'][number]>;
   /** Screen pixels per linetype pattern unit (LTSCALE applied), before the object's own scale. */
   private readonly dashUnitPx: number;
   /** The drawing's linetype patterns, bound once per frame (linjetype-skala-03). */
@@ -641,6 +652,7 @@ class StrokeBatcher {
     theme: 'dark' | 'light',
     monochrome = false,
     linetypeSpace: LinetypeSpace = MODEL_LINETYPE_SPACE,
+    plotCtx?: SheetPlotColorContext,
   ) {
     this.camX = camX;
     this.camY = camY;
@@ -650,19 +662,50 @@ class StrokeBatcher {
     this.doc = doc;
     this.theme = theme;
     this.monochrome = monochrome;
+    this.plotCtx = plotCtx;
     this.layerMap = getLayerMap(doc);
+    this.layerExactMap = getLayerExactMap(doc);
     this.dashUnitPx = linetypeUnitLength(doc, linetypeSpace) * zoom;
     this.dashesFor = linetypeDashesLookup(doc);
   }
 
   private getBucket(entity: CadEntity, parentColor?: string, overrideColor?: string, widthBoost = 0): StrokeBucket {
-    const rawColor = entityInk(entity, this.doc, this.theme, parentColor);
-    const color = overrideColor ?? (this.monochrome ? '#111827' : rawColor);
+    const isSimpleByLayer =
+      !this.plotCtx &&
+      !parentColor &&
+      entity.color === 'BYLAYER' &&
+      entity.linetype === 'BYLAYER' &&
+      !entity.linetypeName &&
+      entity.lineweight < 0 &&
+      entity.transparency === undefined &&
+      (entity.ltscale === 1 || entity.ltscale === undefined);
+    if (isSimpleByLayer && !overrideColor && widthBoost === 0) {
+      const fast = this.byLayerDefault.get(entity.layer);
+      if (fast) return fast;
+    } else if (isSimpleByLayer && overrideColor === SELECTED_STROKE_COLOR && widthBoost === SELECTED_WIDTH_BOOST) {
+      const fast = this.byLayerSelected.get(entity.layer);
+      if (fast) return fast;
+    }
+
+    const rawLw = resolveEntityLineweight(entity, this.doc);
+    let color: string;
+    let lwMm = rawLw;
+    if (overrideColor) {
+      color = overrideColor;
+    } else if (this.plotCtx) {
+      const rawObjCol = resolveEntityColor(entity, this.doc, 'dark', parentColor);
+      const resolved = resolvePlotEntityColorAndWeight(entity, this.doc, this.plotCtx, rawObjCol, rawLw, parentColor);
+      color = resolved.color;
+      lwMm = resolved.lineweight;
+    } else {
+      const rawColor = entityInk(entity, this.doc, this.theme, parentColor);
+      color = this.monochrome ? '#111827' : rawColor;
+    }
     const lt = resolveEntityLinetype(entity, this.doc);
-    const lwMm = resolveEntityLineweight(entity, this.doc);
     const baseWidth = this.doc.settings.showLineweights ? Math.max(1, lwMm * 4.5) : 1.35;
     const lineWidth = baseWidth + widthBoost;
-    const layerObj = this.layerMap.get(entity.layer.toLowerCase());
+    const exactLayer = this.layerExactMap.get(entity.layer);
+    const layerObj = exactLayer && exactLayer.name === entity.layer ? exactLayer : this.layerMap.get(entity.layer.toLowerCase());
     const effTransparency = entity.transparency ?? layerObj?.transparency ?? 0;
     let alpha = effTransparency > 0 ? Math.max(0.08, 1 - effTransparency) : 1;
     if (layerObj?.locked) alpha *= 0.52;
@@ -689,6 +732,11 @@ class StrokeBatcher {
       const dashes = Number.isFinite(unitQ) ? screenDashes(rawDashes, 2 ** (unitQ / 4096)) : [];
       bucket = { color, lineWidth, alpha, dashes, segs: [], arcs: [], paths: [], ops: 0 };
       this.buckets.set(key, bucket);
+    }
+    if (isSimpleByLayer && !overrideColor && widthBoost === 0) {
+      this.byLayerDefault.set(entity.layer, bucket);
+    } else if (isSimpleByLayer && overrideColor === SELECTED_STROKE_COLOR && widthBoost === SELECTED_WIDTH_BOOST) {
+      this.byLayerSelected.set(entity.layer, bucket);
     }
     return bucket;
   }
@@ -802,6 +850,35 @@ class StrokeBatcher {
     }
   }
 
+  /** Batch a single sub-pixel line stub (keeps zoomed-out dims/selected entities visible without flushing). */
+  tryAddSubpixelStub(
+    ctx: CanvasRenderingContext2D,
+    entity: CadEntity,
+    bboxMinX: number,
+    bboxMinY: number,
+    bboxMaxX: number,
+    bboxMaxY: number,
+    overrideColor?: string,
+    widthBoost = 0,
+  ): void {
+    const z = this.zoom;
+    const cx = this.camX;
+    const cy = this.camY;
+    const scx = this.screenCx;
+    const scy = this.screenCy;
+    const x1 = scx + (bboxMinX - cx) * z;
+    const y1 = scy - (bboxMinY - cy) * z;
+    let x2 = scx + (bboxMaxX - cx) * z;
+    const y2 = scy - (bboxMaxY - cy) * z;
+    if (overrideColor && Math.abs(x2 - x1) < 1 && Math.abs(y2 - y1) < 1) {
+      x2 = x1 + 1;
+    }
+    const b = this.getBucket(entity, undefined, overrideColor, widthBoost);
+    b.segs.push(x1, y1, x2, y2);
+    b.ops++;
+    if (b.ops >= BATCH_FLUSH_THRESHOLD) this.flushBucket(ctx, b);
+  }
+
   /**
    * Attempt to enqueue a plain curve primitive (`line`, `circle`, `arc`, `polyline` w/o wide stroke, `ellipse`, `spline`).
    * Returns `true` if handled by the batcher (including sub-pixel LOD cull); `false` if caller should flush & use `drawEntity`.
@@ -833,6 +910,9 @@ class StrokeBatcher {
       const hPx = (bboxMaxY - bboxMinY) * z;
       spanPx = wPx > hPx ? wPx : hPx;
       if (spanPx < 0.35 && (entity.type === 'line' || entity.type === 'polyline' || entity.type === 'circle' || entity.type === 'arc' || entity.type === 'ellipse' || entity.type === 'spline')) {
+        if (overrideColor === SELECTED_STROKE_COLOR) {
+          this.tryAddSubpixelStub(ctx, entity, bboxMinX, bboxMinY, bboxMaxX, bboxMaxY, overrideColor, widthBoost);
+        }
         return true;
       }
     }
@@ -1058,6 +1138,7 @@ function drawCompiledInsertCulled(
   viewMaxY: number,
   frozenLayers?: ReadonlySet<string>,
   printableOnly = false,
+  hiddenLayers?: ReadonlySet<string> | null,
 ): void {
   const hasClip = !!entity.clipPolygon && entity.clipPolygon.length >= 3;
   if (hasClip) {
@@ -1066,14 +1147,23 @@ function drawCompiledInsertCulled(
     applyClipPolygon(ctx, entity.clipPolygon!, dc.toScreen);
   }
 
-  const ownColor = entityColor(entity, doc, dc.theme, dc.parentColor);
-  const childDc: DrawCtx = { ...dc, parentColor: ownColor };
+  const ownColor = dc.plotCtx
+    ? resolveEntityColor(entity, doc, 'dark', dc.parentColor)
+    : entityColor(entity, doc, dc.theme, dc.parentColor);
+  const ownIsColor7 = isAdaptiveColor7(entity, doc, dc.parentColor, dc.parentIsColor7);
+  const childDc: DrawCtx = { ...dc, parentColor: ownColor, parentIsColor7: ownIsColor7 };
   const layerMap = getLayerMap(doc);
   const canBatch = !dc.selected && !dc.hovered && !dc.ghost;
   const lb = compiled.leafBounds;
 
   const drawLeaf = (idx: number) => {
     const ch = compiled.leaves[idx];
+    if (ch.visible === false) return;
+    if (hiddenLayers !== undefined) {
+      if (hiddenLayers && (hiddenLayers.has(ch.layer) || hiddenLayers.has(ch.layer.toLowerCase()))) return;
+    } else if (!isEntityVisible(ch, doc)) {
+      return;
+    }
     if (frozenLayers && frozenLayers.has(ch.layer.toLowerCase())) return;
     if (printableOnly) {
       const l = layerMap.get(ch.layer.toLowerCase());
@@ -1190,8 +1280,18 @@ function drawDocumentEntitiesFast(
     dcBase.theme,
     Boolean(dcBase.monochrome),
     dcBase.linetypeSpace,
+    dcBase.plotCtx,
   );
   const layerMap = getLayerMap(doc);
+  let hiddenLayers: Set<string> | null = null;
+  for (let i = 0; i < doc.layers.length; i++) {
+    const l = doc.layers[i];
+    if (!l.visible || l.frozen) {
+      hiddenLayers ??= new Set();
+      hiddenLayers.add(l.name);
+      hiddenLayers.add(l.name.toLowerCase());
+    }
+  }
   const useIndex = isLargeDocumentForIndex(doc);
   const sceneIdx: DocumentSceneIndex | null = useIndex ? getDocumentSceneIndex(doc) : null;
   // The batched fast path must honour DOF colours too (previously only `drawEntity` applied them).
@@ -1200,6 +1300,8 @@ function drawDocumentEntitiesFast(
 
   const drawOneTopEntity = (idx: number) => {
     const entity = doc.entities[idx];
+    if (entity.visible === false) return;
+    if (hiddenLayers && (hiddenLayers.has(entity.layer) || hiddenLayers.has(entity.layer.toLowerCase()))) return;
     if (!useIndex && !isEntityVisible(entity, doc)) return;
     if (frozenLayers && frozenLayers.has(entity.layer.toLowerCase())) return;
     if (printableOnly) {
@@ -1226,6 +1328,7 @@ function drawDocumentEntitiesFast(
           viewMaxY,
           frozenLayers,
           printableOnly,
+          hiddenLayers,
         );
         return;
       }
@@ -1250,6 +1353,62 @@ function drawDocumentEntitiesFast(
         ? batcher.tryAddEntity(ctx, entity, undefined, minX, minY, maxX, maxY, SELECTED_STROKE_COLOR, SELECTED_WIDTH_BOOST)
         : batcher.tryAddEntity(ctx, entity, undefined, minX, minY, maxX, maxY, dofEntities ? dofStatusColor(dofEntities[entity.id]?.status) : undefined);
       if (added) return;
+
+      // Early sub-pixel LOD for text, mtext, hatch & dimension in Model Space BEFORE flushing StrokeBatcher.
+      // Paper Space, Plot Preview, single-selected, hovered, and large-text dimensions bypass this completely.
+      if (!dcBase.isPaperSpace) {
+        const z = dcBase.zoom;
+        if (entity.type === 'text' || entity.type === 'mtext') {
+          const capPx = effectiveTextHeight(doc, entity, dcBase.paperSpaceEntity) * z;
+          if (capPx < 1.4) {
+            if (isSelected) {
+              if (minX !== undefined && minY !== undefined && maxX !== undefined && maxY !== undefined) {
+                batcher.tryAddSubpixelStub(ctx, entity, minX, minY, maxX, maxY, SELECTED_STROKE_COLOR, SELECTED_WIDTH_BOOST);
+              } else {
+                batcher.tryAddSubpixelStub(
+                  ctx,
+                  entity,
+                  entity.position.x,
+                  entity.position.y,
+                  entity.position.x,
+                  entity.position.y,
+                  SELECTED_STROKE_COLOR,
+                  SELECTED_WIDTH_BOOST,
+                );
+              }
+            }
+            return;
+          }
+        } else if (minX !== undefined && minY !== undefined && maxX !== undefined && maxY !== undefined) {
+          const spanPx = Math.max(maxX - minX, maxY - minY) * z;
+          if (entity.type === 'hatch' && spanPx < 1.2) {
+            if (isSelected) {
+              batcher.tryAddSubpixelStub(ctx, entity, minX, minY, maxX, maxY, SELECTED_STROKE_COLOR, SELECTED_WIDTH_BOOST);
+            }
+            return;
+          }
+          if (entity.type === 'dimension' && spanPx < 4.0) {
+            const ds = resolveDimStyle(entity, doc);
+            const sc = entity.dimScale ?? ds.scale ?? 1;
+            const dimCapPx = Math.max(0.1, ds.textHeight * sc) * z;
+            if (dimCapPx < 1.4) {
+              if (spanPx >= 0.35 || isSelected) {
+                batcher.tryAddSubpixelStub(
+                  ctx,
+                  entity,
+                  minX,
+                  minY,
+                  maxX,
+                  maxY,
+                  isSelected ? SELECTED_STROKE_COLOR : undefined,
+                  isSelected ? SELECTED_WIDTH_BOOST : 0,
+                );
+              }
+              return;
+            }
+          }
+        }
+      }
     }
 
     batcher.flushAll(ctx);
@@ -1425,6 +1584,7 @@ function renderCadPass(
             selected: true,
             hovered: false,
             ghost: false,
+            paperSpaceEntity: true,
             viewDiagWorld: Math.hypot(pl.pw, pl.ph) * 2,
           });
         }
@@ -1438,6 +1598,7 @@ function renderCadPass(
           selected: false,
           hovered: false,
           ghost: true,
+          paperSpaceEntity: true,
           viewDiagWorld: Math.hypot(pl.pw, pl.ph) * 2,
         });
       }
@@ -1707,7 +1868,7 @@ function renderModelPaneOverlay(
 
   // 3b. Hovered entity highlight on overlay canvas (never triggers a full scene redraw!)
   if (drawHoverHighlight && isActivePane && overlay.hoveredId && !overlay.selectedIds.has(overlay.hoveredId)) {
-    const hoveredEnt = doc.entities.find((e) => e.id === overlay.hoveredId);
+    const hoveredEnt = getEntityById(doc, overlay.hoveredId);
     if (hoveredEnt && isEntityVisible(hoveredEnt, doc)) {
       if (hoveredEnt.type === 'insert' && isLargeDocumentForIndex(doc)) {
         const compiled = getDocumentSceneIndex(doc).compiledInserts.get(hoveredEnt.id);
@@ -1759,7 +1920,7 @@ function renderModelPaneOverlay(
     const targetCon = doc.constraints!.find((c) => c.id === focusConstraintId);
     if (targetCon) {
       for (const eid of targetCon.entityIds) {
-        const ent = doc.entities.find((e) => e.id === eid);
+        const ent = getEntityById(doc, eid);
         if (!ent || !isEntityVisible(ent, doc)) continue;
         drawEntity(ctx, ent, doc, {
           toScreen,
@@ -1807,9 +1968,10 @@ function renderModelPaneOverlay(
       const LIVE_CAP = 500;
       const bulk = so.liveEntityIds.size > 150;
       let drawn = 0;
-      for (const ent of doc.entities) {
-        if (!so.liveEntityIds.has(ent.id) || overlay.selectedIds.has(ent.id)) continue;
-        if (!isEntityVisible(ent, doc)) continue;
+      for (const liveId of so.liveEntityIds) {
+        if (overlay.selectedIds.has(liveId)) continue;
+        const ent = getEntityById(doc, liveId);
+        if (!ent || !isEntityVisible(ent, doc)) continue;
         drawEntity(ctx, ent, doc, {
           toScreen,
           zoom: camera.zoom,
@@ -1961,9 +2123,10 @@ function renderModelPaneOverlay(
 
   // 7. Interactive Blue Grips & Cyan Dynamic Block Grips on Selected Entities
   if (overlay.selectedIds.size > 0 && overlay.selectedIds.size <= 40 && !overlay.activeCommand) {
-    for (const e of doc.entities) {
+    for (const selId of overlay.selectedIds) {
+      const e = getEntityById(doc, selId);
       // A selected object on a locked layer gets no grips: they could not be used (laast-lag-besked-01).
-      if (!overlay.selectedIds.has(e.id) || isEntityLocked(e, doc)) continue;
+      if (!e || isEntityLocked(e, doc)) continue;
       const grips = getEntityGrips(e);
       for (const g of grips) {
         const sp = toScreen(g.point);
@@ -2214,10 +2377,15 @@ interface DrawCtx {
   referenceDirection?: boolean;
   viewDiagWorld: number;
   monochrome?: boolean;
+  /** Sheet plot rules (auto-darken, monochrome/grayscale, CTB/STB) shared with vector PDF export. */
+  plotCtx?: SheetPlotColorContext;
   parentColor?: string;
+  parentIsColor7?: boolean;
   /** Overlay colour forced onto the object and every nested block child (DWG Compare red/green/blue). */
   forceColor?: string;
   isPaperSpace?: boolean;
+  /** True only for entities placed directly on a paper layout (`layout.paperEntities`), never enlarged by model `annotativeScale`. */
+  paperSpaceEntity?: boolean;
   /** Where linetypes are drawn (sheet viewport, plotted sheet, sheet objects); model space when missing. */
   linetypeSpace?: LinetypeSpace;
   /**
@@ -2404,8 +2572,18 @@ function drawEntity(
   const secStyle = entity.sectionStyleId
     ? doc.sectionStyles?.find((s) => s.id === entity.sectionStyleId || s.name === entity.sectionStyleId)
     : undefined;
-  const ownColor = secStyle?.strokeColor ?? entityColor(entity, doc, dc.theme, dc.parentColor);
-  const rawColor = secStyle?.strokeColor ?? inkOf(ownColor, dc.theme);
+  const rawOwnColor = secStyle?.strokeColor ?? resolveEntityColor(entity, doc, 'dark', dc.parentColor);
+  const ownIsColor7 = !secStyle?.strokeColor && isAdaptiveColor7(entity, doc, dc.parentColor, dc.parentIsColor7);
+  const rawLwMm = secStyle?.lineweight ?? resolveEntityLineweight(entity, doc);
+  const plotResolved = dc.plotCtx
+    ? resolvePlotEntityColorAndWeight(entity, doc, dc.plotCtx, rawOwnColor, rawLwMm, dc.parentColor, dc.parentIsColor7)
+    : null;
+  const ownColor = plotResolved
+    ? rawOwnColor
+    : (secStyle?.strokeColor ?? entityColor(entity, doc, dc.theme, dc.parentColor));
+  const rawColor = plotResolved
+    ? plotResolved.color
+    : (secStyle?.strokeColor ?? inkOf(ownColor, dc.theme));
   // FR-019: Color-code constrained entities by parametric DOF status when showConstraints is enabled
   const dofReport = !dc.ghost && !dc.selected && !dc.monochrome ? getCachedDof(doc)?.entities[entity.id] : undefined;
   const dofColor = dofStatusColor(dofReport?.status);
@@ -2415,12 +2593,14 @@ function drawEntity(
       ? '#60a5fa'
       : dc.forceColor
         ? dc.forceColor
-        : dc.monochrome
-          ? '#111827'
-          : dofColor ?? rawColor;
+        : plotResolved
+          ? plotResolved.color
+          : dc.monochrome
+            ? '#111827'
+            : dofColor ?? rawColor;
 
   const lt = resolveEntityLinetype(entity, doc);
-  const lwMm = secStyle?.lineweight ?? resolveEntityLineweight(entity, doc);
+  const lwMm = plotResolved ? plotResolved.lineweight : rawLwMm;
   const baseWidth = doc.settings.showLineweights
     ? Math.max(1, lwMm * 4.5)
     : 1.35;
@@ -2646,10 +2826,26 @@ function drawEntity(
       const tStyle = entity.styleName
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
-      const annoScale = getAnnotativeScaleFactor(doc, entity);
+      const effH = effectiveTextHeight(doc, entity, dc.paperSpaceEntity);
       // The text height is the height of the capitals.
-      const capPx = entity.height * annoScale * zoom;
-      if (capPx < 1.4) break;
+      const capPx = effH * zoom;
+      if (capPx < 1.4) {
+        if (dc.selected || dc.hovered) {
+          const bb = entityBBox(entity, doc);
+          const a = isBBoxValid(bb) ? toScreen({ x: bb.minX, y: bb.minY }) : p;
+          const b = isBBoxValid(bb) ? toScreen({ x: bb.maxX, y: bb.maxY }) : p;
+          ctx.beginPath();
+          if (Math.abs(b.x - a.x) < 2 && Math.abs(b.y - a.y) < 2) {
+            ctx.moveTo(a.x - 1.5, a.y);
+            ctx.lineTo(a.x + 1.5, a.y);
+          } else {
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+          }
+          ctx.stroke();
+        }
+        break;
+      }
       const effFam = entity.fontFamily ?? tStyle?.fontFamily ?? 'sans';
       const fam = effFam === 'mono' ? CAD_MONO : effFam === 'serif' ? CAD_SERIF : CAD_SANS;
       const weight = (entity.bold ?? tStyle?.bold) ? '700' : '500';
@@ -2661,7 +2857,7 @@ function drawEntity(
         const strokes = layoutStrokeTextSegments(
           textStr,
           entity.position,
-          entity.height * annoScale,
+          effH,
           entity.rotation,
           tStyle.strokeFont,
           wf,
@@ -2707,10 +2903,27 @@ function drawEntity(
       const tStyle = entity.styleName
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
-      const annoScale = getAnnotativeScaleFactor(doc, entity);
+      const effH = effectiveTextHeight(doc, entity, dc.paperSpaceEntity);
+      const effW = effectiveMTextWidth(doc, entity, dc.paperSpaceEntity);
       // The text height is the height of the capitals; the first line's capitals start at the insertion corner.
-      const capPx = entity.height * annoScale * zoom;
-      if (capPx < 1.4) break;
+      const capPx = effH * zoom;
+      if (capPx < 1.4) {
+        if (dc.selected || dc.hovered) {
+          const bb = entityBBox(entity, doc);
+          const a = isBBoxValid(bb) ? toScreen({ x: bb.minX, y: bb.minY }) : p;
+          const b = isBBoxValid(bb) ? toScreen({ x: bb.maxX, y: bb.maxY }) : p;
+          ctx.beginPath();
+          if (Math.abs(b.x - a.x) < 2 && Math.abs(b.y - a.y) < 2) {
+            ctx.moveTo(a.x - 1.5, a.y);
+            ctx.lineTo(a.x + 1.5, a.y);
+          } else {
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+          }
+          ctx.stroke();
+        }
+        break;
+      }
       const effFam = entity.fontFamily ?? tStyle?.fontFamily ?? 'sans';
       const fam = effFam === 'mono' ? CAD_MONO : effFam === 'serif' ? CAD_SERIF : CAD_SANS;
       const weight = (entity.bold ?? tStyle?.bold) ? '700' : '500';
@@ -2743,7 +2956,7 @@ function drawEntity(
           return Math.max(topW, botW) + fracPx * 0.45;
         };
         if (entity.backgroundMask) {
-          let maxLineW = entity.width * zoom;
+          let maxLineW = effW * zoom;
           for (const rl of richLines) {
             let lineW = (rl.indentEm ?? 0) * fontSize + (rl.isBullet ? fontSize * 0.25 : 0);
             for (const sp of rl.spans) lineW += spanWidth(sp, capPx * sp.heightScale);
@@ -2819,7 +3032,7 @@ function drawEntity(
         const cjkLines = hasCjk(textStr);
         setCadFont(ctx, capPx, fam, weight, italic);
         if (entity.backgroundMask) {
-          let maxW = entity.width * zoom;
+          let maxW = effW * zoom;
           for (const l of lines) maxW = Math.max(maxW, cjkLines ? measureCadText(ctx, l, capPx, fam, weight, italic) : ctx.measureText(l).width);
           const mh = (lines.length - 1) * lh + capPx * (1 + TEXT_DESCENT) + 6;
           ctx.save();
@@ -3025,10 +3238,12 @@ function drawEntity(
         drawResolvedTicks();
       }
 
-      ctx.translate(tp.x, tp.y);
-      ctx.rotate(-g.textAngle);
-      for (let li = 0; li < wrappedLines.length; li++) {
-        drawDimLabelRow(ctx, wrappedLines[li], (li - (wrappedLines.length - 1)) * lineStepPx, fontSize);
+      if (dc.isPaperSpace || dc.selected || dc.hovered || dimFontPx >= 1.4) {
+        ctx.translate(tp.x, tp.y);
+        ctx.rotate(-g.textAngle);
+        for (let li = 0; li < wrappedLines.length; li++) {
+          drawDimLabelRow(ctx, wrappedLines[li], (li - (wrappedLines.length - 1)) * lineStepPx, fontSize);
+        }
       }
       ctx.restore();
       drawDimensionExtras(ctx, entity, toScreen, zoom, color, dc.theme, doc);
@@ -3092,14 +3307,20 @@ function drawEntity(
       const children = resolveDynamicInsertEntities(entity, doc);
       for (const ch of children) {
         if (!isEntityVisible(ch, doc)) continue;
-        drawEntity(ctx, ch, doc, { ...dc, parentColor: ownColor }, depth + 1);
+        drawEntity(ctx, ch, doc, { ...dc, parentColor: ownColor, parentIsColor7: ownIsColor7 }, depth + 1);
       }
       if (hasClip) ctx.restore();
       break;
     }
 
     case 'gradient': {
-      drawGradientEntity(ctx, entity, toScreen, zoom, dc.selected, dc.hovered);
+      const gradColors: readonly [string, string] | undefined = dc.plotCtx
+        ? [
+            resolvePlotGradientColor(entity, doc, dc.plotCtx, entity.color1),
+            resolvePlotGradientColor(entity, doc, dc.plotCtx, entity.color2),
+          ]
+        : undefined;
+      drawGradientEntity(ctx, entity, toScreen, zoom, dc.selected, dc.hovered, gradColors);
       break;
     }
 
@@ -3739,6 +3960,8 @@ export function renderPaperSpaceLayout(
     y: drawCy - (p.y - ctr.y) * zoom,
   });
 
+  const sheetPlotCtx = buildSheetPlotColorContext(doc, layout);
+
   // Multi-Viewport Paper Space (`MVIEW`) or Default Full-Sheet Viewport
   if (layout.viewports && layout.viewports.length > 0) {
     const unitToMm =
@@ -3798,7 +4021,8 @@ export function renderPaperSpaceLayout(
           zoom: vpZoom,
           theme: 'light',
           viewDiagWorld: Math.hypot(sz.width, sz.height) * 2,
-          monochrome: layout.monochrome,
+          monochrome: sheetPlotCtx.monochrome,
+          plotCtx: sheetPlotCtx,
           isPaperSpace: true,
           linetypeSpace: { kind: 'viewport', paperMmPerUnit: vpZoom / pxPerMm },
           pointPlot: { pxPerMm, windowHeightMm: vh / pxPerMm },
@@ -3845,7 +4069,8 @@ export function renderPaperSpaceLayout(
         zoom,
         theme: 'light',
         viewDiagWorld: Math.hypot(sz.width, sz.height) * 2,
-        monochrome: layout.monochrome,
+        monochrome: sheetPlotCtx.monochrome,
+        plotCtx: sheetPlotCtx,
         isPaperSpace: true,
         linetypeSpace: { kind: 'plot', paperMmPerUnit: zoom / pxPerMm },
         pointPlot: { pxPerMm, windowHeightMm: drawH / pxPerMm },
@@ -3878,7 +4103,9 @@ export function renderPaperSpaceLayout(
         hovered: false,
         ghost: false,
         viewDiagWorld: Math.hypot(pw, ph) * 2,
-        monochrome: layout.monochrome,
+        monochrome: sheetPlotCtx.monochrome,
+        plotCtx: sheetPlotCtx,
+        paperSpaceEntity: true,
         linetypeSpace: { kind: 'paper' },
         pointPlot: { pxPerMm, windowHeightMm: ph },
       });
@@ -4189,12 +4416,11 @@ export function renderPlotPreview(
   layout: LayoutConfig,
   tileGrid?: PlotPreviewTileGrid | null,
 ): void {
-  const plotDoc = plotDocForSheet(doc, layout);
-
   if (!layout.tiledPrint || !tileGrid) {
-    renderPaperSpaceLayout(ctx, width, height, plotDoc, layout);
+    renderPaperSpaceLayout(ctx, width, height, doc, layout);
     return;
   }
+  const sheetPlotCtx = buildSheetPlotColorContext(doc, layout);
 
   // Multi-sheet tiled poster preview
   ctx.fillStyle = '#1e2430';
@@ -4226,17 +4452,17 @@ export function renderPlotPreview(
 
   // Draw model geometry scaled at 1:tileGrid.scale centered on tiled poster
   // Same extents as computeTiledPdfGrid and the tiled PDF.
-  const bb = plotExtents(plotDoc) ?? { minX: -50, minY: -50, maxX: 50, maxY: 50 };
+  const bb = plotExtents(doc) ?? { minX: -50, minY: -50, maxX: 50, maxY: 50 };
   const sz = bboxSize(bb);
   const ctr = bboxCenter(bb);
   const unitToMm =
-    plotDoc.settings.units === 'in'
+    doc.settings.units === 'in'
       ? 25.4
-      : plotDoc.settings.units === 'ft'
+      : doc.settings.units === 'ft'
         ? 304.8
-        : plotDoc.settings.units === 'cm'
+        : doc.settings.units === 'cm'
           ? 10
-          : plotDoc.settings.units === 'm'
+          : doc.settings.units === 'm'
             ? 1000
             : 1;
   const zoom = (unitToMm * pxPerMm) / Math.max(1e-4, tileGrid.scale);
@@ -4255,13 +4481,14 @@ export function renderPlotPreview(
   const maxW = { x: ctr.x + (gridPxW * 0.5) / Math.max(zoom, 1e-9), y: ctr.y + (gridPxH * 0.5) / Math.max(zoom, 1e-9) };
   drawDocumentEntitiesFast(
     ctx,
-    plotDoc,
+    doc,
     {
       toScreen,
       zoom,
       theme: 'light',
       viewDiagWorld: Math.hypot(sz.width, sz.height) * 2,
-      monochrome: layout.monochrome,
+      monochrome: sheetPlotCtx.monochrome,
+      plotCtx: sheetPlotCtx,
       isPaperSpace: true,
       linetypeSpace: { kind: 'plot', paperMmPerUnit: zoom / pxPerMm },
       // The printable height of one tile (10 mm margins, as computeTiledPdfGrid uses by default).
