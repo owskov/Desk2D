@@ -243,8 +243,29 @@ const BETA35_WORDING: ReadonlyArray<readonly [RegExp, string]> = [
   ],
 ];
 const asBeta35 = (x: string): string => BETA35_WORDING.reduce((t, [re, old]) => t.replace(re, old), x);
+/**
+ * kontrol-foer-eksport-laser-01: holes under the hole limit get their own warning with sizes (`small-hole`), where
+ * beta.35 counted them with the tiny islands in one "tiny cutouts" warning. Fold them back into that warning, so the
+ * hash still proves that everything else is identical.
+ */
+function asBeta35Holes(v: unknown): unknown {
+  const res = v as { stats?: Record<string, unknown>; warnings?: string[]; options?: { minFeatureMm: number } };
+  if (!res?.stats || typeof res.stats.smallHolesCount !== 'number' || !res.warnings || !res.options) return v;
+  const { smallHolesCount, smallHoleSizesMm: _s, holeLimitMm: _l, holeLimitFrom: _f, ...stats } = res.stats as Record<string, number>;
+  const tiny = (stats.tinyFeaturesCount as number) + smallHolesCount;
+  const old = `${tiny} tiny cutout${tiny === 1 ? '' : 's'} smaller than ${res.options.minFeatureMm} mm — verify kerf clearance.`;
+  const isHole = (w: string) => /^\d+ holes? (is|are) smaller than /.test(w);
+  const isTiny = (w: string) => / smaller than [\d.]+ mm — verify kerf clearance\.$/.test(w);
+  const at = res.warnings.findIndex((w) => isHole(w) || isTiny(w));
+  const warnings = res.warnings.filter((w) => !isHole(w) && !isTiny(w));
+  if (tiny > 0) warnings.splice(at, 0, old);
+  return { ...res, stats: { ...stats, tinyFeaturesCount: tiny }, warnings };
+}
 function canon(v: unknown): string {
-  return JSON.stringify(v, (k, x) =>
+  return JSON.stringify(asBeta35Holes(v), (k, x) =>
+    k === 'sub' && x === 'small-hole'
+      ? 'tiny'
+      :
     k === 'id' || k === 'holdInnerIslands'
       ? undefined
       : typeof x === 'string'
