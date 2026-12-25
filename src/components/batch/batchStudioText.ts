@@ -129,6 +129,8 @@ export const BATCH_SAVE_TEXT = {
   stale: key('settings, names or files changed during the save'),
   appeared: key('“{name}” appeared in the folder after the check and was NOT overwritten'),
   report: key('Report'),
+  noOutput: key('no output to save'),
+  showFirstSkipped: key('Show first'),
 } as const;
 
 // ---- The open drawing (changed in place, never part of the batch Save) ----
@@ -152,6 +154,26 @@ export function nothingToSaveBlockedText(blocked: readonly string[], lang: AppLa
   return blocked.length > 3
     ? batchText(NOTHING_BLOCKED_MORE, lang, { reasons, count: blocked.length - 3 })
     : batchText(NOTHING_BLOCKED, lang, { reasons });
+}
+
+const SKIPPED_BEFORE_ONE = key('1 ticked file will not be saved: {reasons}.');
+const SKIPPED_BEFORE_MANY = key('{count} ticked files will not be saved: {reasons}.');
+const SKIPPED_BEFORE_MORE = key('{count} ticked files will not be saved: {reasons} (+{more} more).');
+
+/** Visible notice BEFORE Save listing ticked files that will be left out and why (up to 3 named + "+N more"). */
+export function skippedBeforeSaveText(
+  skipped: readonly { fileName: string; reason: string }[],
+  lang: AppLanguage,
+): string {
+  const reasons = skipped
+    .slice(0, 3)
+    .map((s) => `${s.fileName} (${s.reason})`)
+    .join('; ');
+  if (skipped.length === 1) return batchText(SKIPPED_BEFORE_ONE, lang, { reasons });
+  if (skipped.length > 3) {
+    return batchText(SKIPPED_BEFORE_MORE, lang, { count: skipped.length, reasons, more: skipped.length - 3 });
+  }
+  return batchText(SKIPPED_BEFORE_MANY, lang, { count: skipped.length, reasons });
 }
 
 // ---- Close with unsaved work, Save tooltip ----

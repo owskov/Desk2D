@@ -1,0 +1,259 @@
+import { describe, expect, it } from 'vitest';
+import {
+  APP_LANGUAGES,
+  BLANK_DRAWING_TEMPLATES,
+  DRAWING_TEMPLATES,
+  SAMPLE_DRAWING_TEMPLATES,
+  createEmptyFloorPlanSheetMm,
+  createTemplateDocument,
+  loadAppLanguage,
+  makeBaseProps,
+  trUi,
+  type CadEntity,
+} from '@core/index';
+import { checkDimLegibility } from '@core/dimLegibility';
+import {
+  isStartupBlankDrawing,
+  isStartupSampleDrawing,
+  normalizeStartupDrawing,
+  readStartupPreferences,
+  saveStartupPreferences,
+} from '@core/startupPreferences';
+import { checkSheetFit, exportDocumentToPdf } from '@export/index';
+
+const PT_PER_MM = 72 / 25.4;
+
+describe('drawingTemplates catalog & Empty Floor Plan Sheet (mm, 1:50)', () => {
+  it('separates blank templates from sample drawings in one canonical catalog', () => {
+    expect(BLANK_DRAWING_TEMPLATES.map((t) => t.id)).toEqual([
+      'blank-mm',
+      'blank-in',
+      'floorplan-empty-mm',
+    ]);
+    expect(SAMPLE_DRAWING_TEMPLATES.map((t) => t.id)).toEqual([
+      'floorplan',
+      'flange',
+    ]);
+    expect(DRAWING_TEMPLATES.length).toBe(5);
+    expect(BLANK_DRAWING_TEMPLATES.every((t) => t.group === 'blank')).toBe(true);
+    expect(SAMPLE_DRAWING_TEMPLATES.every((t) => t.group === 'sample')).toBe(true);
+
+    // Every blank template produces a genuinely empty drawing (0 entities)
+    for (const tpl of BLANK_DRAWING_TEMPLATES) {
+      const doc = createTemplateDocument(tpl.id, 'TestDoc');
+      expect(doc.entities).toHaveLength(0);
+    }
+    // Every sample drawing contains demo geometry
+    for (const tpl of SAMPLE_DRAWING_TEMPLATES) {
+      const doc = createTemplateDocument(tpl.id);
+      expect(doc.entities.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('creates an empty 1:50 mm floor plan sheet ready to draw walls, doors, text and dimensions', () => {
+    const doc = createEmptyFloorPlanSheetMm('Plan1');
+    expect(doc.entities).toHaveLength(0);
+    expect(doc.settings.units).toBe('mm');
+    expect(doc.settings.mlineWidth).toBe(150);
+    expect(doc.settings.textHeight).toBe(180);
+    expect(doc.settings.hatchScale).toBe(40);
+    expect(doc.settings.gridSpacing).toBe(500);
+    expect(doc.settings.snapSpacing).toBe(250);
+
+    const layerNames = doc.layers.map((l) => l.name);
+    expect(layerNames).toEqual(expect.arrayContaining(['0', 'A-WALL', 'A-DOOR', 'A-GLAZ', 'A-FURN', 'DIMENSIONS', 'TEXT']));
+    expect(doc.currentLayer).toBe('A-WALL');
+
+    expect(doc.dimStyle.name).toBe('ARCH-TICK');
+    expect(doc.dimStyle.scale).toBe(50);
+    expect(doc.dimStyle.textHeight).toBe(3.2);
+    expect(doc.dimStyle.arrowSize).toBe(2.0);
+    expect(doc.dimStyle.precision).toBe(0);
+    expect(doc.dimStyle.tickStyle).toBe('archtick');
+    const archInList = doc.dimStyles?.find((s) => s.name === 'ARCH-TICK');
+    expect(archInList?.scale).toBe(50);
+    expect(archInList?.textHeight).toBe(3.2);
+
+    expect(doc.layouts[0].paperSize).toBe('A3');
+    expect(doc.layouts[0].orientation).toBe('landscape');
+    expect(doc.layouts[0].scale).toBe(50);
+    expect(doc.layouts[1].scale).toBe(50);
+    // Camera is zoomed out to architectural scale so a 5×4 m room is visible from the first click
+    expect(doc.camera.zoom).toBeLessThan(0.2);
+  });
+
+  it('draws a room with wall, door, dimension and text that passes A3 1:50 checks and measures accurately in PDF', () => {
+    const doc = createEmptyFloorPlanSheetMm('Room_Check');
+    const base = makeBaseProps(doc);
+
+    // 900 mm architectural swing door block on A-DOOR
+    doc.blocks['DOOR-900'] = {
+      name: 'DOOR-900',
+      basePoint: { x: 0, y: 0 },
+      entities: [
+        { ...base, id: 'd-leaf', layer: 'A-DOOR', type: 'polyline', vertices: [{ x: 0, y: 0 }, { x: 45, y: 0 }, { x: 45, y: 900 }, { x: 0, y: 900 }], closed: true },
+        { ...base, id: 'd-arc', layer: 'A-DOOR', type: 'arc', center: { x: 0, y: 0 }, radius: 900, startAngle: 0, endAngle: Math.PI / 2 },
+      ],
+    };
+
+    // 5000 × 4000 mm room drawn with the sheet's default wall width (150 mm), door, dimension & room label text
+    const entities: CadEntity[] = [
+      {
+        ...base,
+        id: 'room-wall',
+        layer: doc.currentLayer,
+        type: 'mline',
+        points: [
+          { x: 0, y: 0 },
+          { x: 5000, y: 0 },
+          { x: 5000, y: 4000 },
+          { x: 0, y: 4000 },
+        ],
+        width: doc.settings.mlineWidth,
+        justification: 'zero',
+        closed: true,
+        caps: false,
+      },
+      {
+        ...base,
+        id: 'room-door',
+        layer: 'A-DOOR',
+        type: 'insert',
+        blockName: 'DOOR-900',
+        position: { x: 2000, y: 0 },
+        scaleX: 1,
+        scaleY: 1,
+        rotation: 0,
+      },
+      {
+        ...base,
+        id: 'room-dim-w',
+        layer: 'DIMENSIONS',
+        type: 'dimension',
+        dimType: 'linear',
+        p1: { x: 0, y: 4000 },
+        p2: { x: 5000, y: 4000 },
+        textPos: { x: 2500, y: 4700 },
+        linearDir: 'horizontal',
+      },
+      {
+        ...base,
+        id: 'room-label',
+        layer: 'TEXT',
+        type: 'text',
+        position: { x: 2500, y: 2000 },
+        text: 'STUE',
+        height: doc.settings.textHeight,
+        rotation: 0,
+        align: 'center',
+      },
+    ];
+    doc.entities = entities;
+
+    // 1. Pre-check: dimension text & ticks pass ISO 3098-1 / 129-1 legibility on A3 1:50 with zero warnings
+    expect(checkDimLegibility(doc, doc.layouts[0])).toBeNull();
+
+    // 2. Pre-check: fits cleanly on A3 1:50 with zero clipping warning
+    expect(checkSheetFit(doc, doc.layouts[0])).toBeNull();
+
+    // 3. Export real PDF and measure page size, geometry span, and printed font heights in mm
+    const pdfBytes = exportDocumentToPdf(doc, doc.layouts[0]);
+    const pdfText = new TextDecoder('latin1').decode(pdfBytes);
+    const mediaBox = /\/MediaBox\s*\[\s*(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s*\]/.exec(pdfText);
+    expect(mediaBox).not.toBeNull();
+    const pageW = Number(mediaBox![3]) - Number(mediaBox![1]);
+    const pageH = Number(mediaBox![4]) - Number(mediaBox![2]);
+    expect(pageW / PT_PER_MM).toBeCloseTo(420, 0);
+    expect(pageH / PT_PER_MM).toBeCloseTo(297, 0);
+
+    // Extract model clip region and measure printed strokes + text sizes
+    const clip = /(-?[\d.]+) (-?[\d.]+) ([\d.]+) ([\d.]+) re W n/.exec(pdfText);
+    expect(clip).not.toBeNull();
+    const bodyStart = clip!.index + clip![0].length;
+    const body = pdfText.slice(bodyStart, pdfText.indexOf('\nQ', bodyStart));
+
+    // Room wall (5000 mm + 150 mm wall thickness centered = 5150 mm) at 1:50 = 103.0 mm
+    const xs = [...body.matchAll(/(-?[\d.]+) (-?[\d.]+) [ml]\b/g)].map((m) => Number(m[1]));
+    const printedSpanMm = (Math.max(...xs) - Math.min(...xs)) / PT_PER_MM;
+    expect(printedSpanMm).toBeGreaterThan(100);
+    expect(printedSpanMm).toBeLessThan(115);
+
+    // Both dimension text (5000) and room text (STUE) must appear in the PDF at legible printed heights (≥ 2.5 mm)
+    expect(body).toContain('(5000)');
+    expect(body).toContain('(STUE)');
+    const fontSizesMm = [...body.matchAll(/\/F\d+\s+([\d.]+)\s+Tf/g)].map((m) => Number(m[1]) / PT_PER_MM);
+    expect(fontSizesMm.length).toBeGreaterThanOrEqual(2);
+    // Dimension text: 3.2 mm printed; Room text: 3.6 mm printed (PDF writer may scale cap-height factor ~1.0–1.4)
+    expect(Math.min(...fontSizesMm)).toBeGreaterThanOrEqual(2.5);
+    expect(Math.max(...fontSizesMm)).toBeLessThanOrEqual(6.0);
+  });
+
+  it('has translated labels for all templates and section headings across all 13 languages', async () => {
+    const keys = [
+      'Blank Templates',
+      'Sample Drawings',
+      'New from Template',
+      'Empty Floor Plan Sheet (mm, 1:50)',
+      'Open Template File (.dwt / .f2dt)…',
+      'New drawing or choose template',
+      ...DRAWING_TEMPLATES.map((t) => t.label),
+    ];
+    for (const entry of APP_LANGUAGES) {
+      await loadAppLanguage(entry.code);
+      for (const key of keys) {
+        const translated = trUi(key, entry.code);
+        expect(translated.trim().length, `${entry.code}:${key}`).toBeGreaterThan(0);
+        if (entry.code !== 'en') {
+          expect(translated, `${entry.code}:${key} should not stay English`).not.toBe(key);
+        }
+      }
+    }
+  });
+
+  it('preserves saved startup choices from older versions and supports new template choices', () => {
+    expect(normalizeStartupDrawing('blank')).toBe('blank');
+    expect(normalizeStartupDrawing('sample')).toBe('sample');
+    expect(normalizeStartupDrawing('floorplan-empty-mm')).toBe('floorplan-empty-mm');
+    expect(normalizeStartupDrawing('blank-mm')).toBe('blank-mm');
+    expect(normalizeStartupDrawing('blank-in')).toBe('blank-in');
+    expect(normalizeStartupDrawing('flange')).toBe('flange');
+    expect(normalizeStartupDrawing('floorplan')).toBe('sample');
+    expect(normalizeStartupDrawing('unknown-legacy-value')).toBe('sample');
+    expect(normalizeStartupDrawing(undefined)).toBe('sample');
+
+    expect(isStartupBlankDrawing('blank')).toBe(true);
+    expect(isStartupBlankDrawing('blank-mm')).toBe(true);
+    expect(isStartupBlankDrawing('blank-in')).toBe(true);
+    expect(isStartupBlankDrawing('floorplan-empty-mm')).toBe(true);
+    expect(isStartupBlankDrawing('sample')).toBe(false);
+    expect(isStartupSampleDrawing('sample')).toBe(true);
+    expect(isStartupSampleDrawing('flange')).toBe(true);
+    expect(isStartupSampleDrawing('floorplan-empty-mm')).toBe(false);
+
+    // localStorage round-trip with older saved 'blank' and new 'floorplan-empty-mm'
+    const store = new Map<string, string>();
+    const prevStorage = (globalThis as { localStorage?: Storage }).localStorage;
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => store.set(k, v),
+        removeItem: (k: string) => store.delete(k),
+      },
+    });
+    try {
+      store.set('desk2d_startup_v1', JSON.stringify({ drawing: 'blank', units: 'in', theme: 'light', configured: true }));
+      const legacy = readStartupPreferences();
+      expect(legacy.drawing).toBe('blank');
+      expect(legacy.units).toBe('in');
+      expect(legacy.theme).toBe('light');
+
+      saveStartupPreferences({ ...legacy, drawing: 'floorplan-empty-mm', units: 'mm' });
+      const updated = readStartupPreferences();
+      expect(updated.drawing).toBe('floorplan-empty-mm');
+      expect(updated.units).toBe('mm');
+    } finally {
+      Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: prevStorage });
+    }
+  });
+});

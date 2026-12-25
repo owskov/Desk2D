@@ -14,9 +14,12 @@ import {
   addCustomSpellWord,
   applySpellWordReplacement,
   applyTextStyleToDoc,
+  buildEditedDimStyle,
+  buildEditedTextStyle,
   createPathArray,
   createPolarArray,
   createRectangularArray,
+  findDimStyleByName,
   ucsRotation,
   entityBBox,
   type FindMatchItem,
@@ -1490,6 +1493,7 @@ const StylesPanel: React.FC<{
   }, [initialTab]);
 
   // Text Style state
+  const [tsBase, setTsBase] = useState<TextStyle | null>(null);
   const [tsName, setTsName] = useState('CustomStyle');
   const [tsFont, setTsFont] = useState<'sans' | 'mono' | 'serif'>('mono');
   const [tsStroke, setTsStroke] = useState<NonNullable<TextStyle['strokeFont']>>('none');
@@ -1497,7 +1501,17 @@ const StylesPanel: React.FC<{
   const [tsObl, setTsObl] = useState(0);
   const [applyMsg, setApplyMsg] = useState('');
 
+  const loadTextStyleIntoForm = (ts: TextStyle) => {
+    setTsBase(ts);
+    setTsName(ts.name);
+    setTsFont(ts.fontFamily);
+    setTsStroke(ts.strokeFont ?? 'none');
+    setTsWf(ts.widthFactor);
+    setTsObl(ts.obliqueDeg);
+  };
+
   // Dim Style state
+  const [dsBase, setDsBase] = useState<DimStyle>(doc.dimStyle);
   const [dsName, setDsName] = useState(doc.dimStyle.name || 'CustomDim');
   const [dsTextH, setDsTextH] = useState(doc.dimStyle.textHeight);
   const [dsArrow, setDsArrow] = useState(doc.dimStyle.arrowSize);
@@ -1512,6 +1526,7 @@ const StylesPanel: React.FC<{
   const [dsTextMove, setDsTextMove] = useState<0 | 1 | 2>(doc.dimStyle.textMove ?? 0);
 
   const loadDimStyleIntoForm = (ds: DimStyle) => {
+    setDsBase(ds);
     setDsName(ds.name);
     setDsTextH(ds.textHeight);
     setDsArrow(ds.arrowSize);
@@ -1640,17 +1655,10 @@ const StylesPanel: React.FC<{
               className="btn-primary span-2"
               onClick={() => {
                 if (focusInvalidInput(bodyRef.current)) return;
-                const st: TextStyle = {
-                  name: tsName.trim() || 'Style1',
-                  fontFamily: tsFont,
-                  height: 0,
-                  widthFactor: tsWf,
-                  obliqueDeg: tsObl,
-                  bold: false,
-                  italic: false,
-                  ...(tsStroke !== 'none' ? { strokeFont: tsStroke } : {}),
-                };
-                onCommitDoc((d) => applyTextStyleToDoc(d, st, true), true, { undoLabel: `Text Style: ${st.name}` });
+                const tsDraft = { fontFamily: tsFont, widthFactor: tsWf, obliqueDeg: tsObl, strokeFont: tsStroke };
+                const st = buildEditedTextStyle(doc, tsBase, tsName, tsDraft);
+                loadTextStyleIntoForm(st);
+                onCommitDoc((d) => applyTextStyleToDoc(d, buildEditedTextStyle(d, tsBase, tsName, tsDraft), true), true, { undoLabel: `Text Style: ${st.name}` });
                 onLog([`STYLE: Saved & activated Text Style "${st.name}".`]);
                 setApplyMsg(`Saved & set current text style "${st.name}".`);
               }}
@@ -1661,14 +1669,23 @@ const StylesPanel: React.FC<{
               {textStyles.map((s) => (
                 <div key={s.name} className="layer-card" style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 6 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                    <span style={{ fontSize: 12 }}>
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      style={{ textAlign: 'left', flex: 1, background: 'transparent', border: 'none', padding: 0, color: 'inherit', cursor: 'pointer', fontSize: 12 }}
+                      title={__tr("Load this style's parameters into the form above")}
+                      onClick={() => loadTextStyleIntoForm(s)}
+                    >
                       <strong>{s.name}</strong> ({s.fontFamily}, W={s.widthFactor}{__tr(", Obl=")}{s.obliqueDeg}°{s.strokeFont && s.strokeFont !== 'none' ? `, ${trFmt('stroke {font}', { font: s.strokeFont }, uiLang)}` : ''})
-                    </span>
+                    </button>
                     <button
                       type="button"
                       className={`mini-btn ${doc.currentTextStyle === s.name ? 'accent' : ''}`}
                       style={{ flex: '0 0 auto' }}
-                      onClick={() => onCommitDoc((d) => ({ ...d, currentTextStyle: s.name }), false)}
+                      onClick={() => {
+                        loadTextStyleIntoForm(s);
+                        onCommitDoc((d) => ({ ...d, currentTextStyle: s.name }), false);
+                      }}
                     >
                       {doc.currentTextStyle === s.name ? tr('Active', 'Aktiv') : tr('Use', 'Brug')}
                     </button>
@@ -1760,11 +1777,11 @@ const StylesPanel: React.FC<{
             </label>
             <label>
               {__tr("Text Height")}
-              <NumberInput min={0.001} step="any" value={dsTextH} onChange={(e) => { const v = Number(e.target.value); setDsTextH(Number.isFinite(v) && v > 0 ? Math.max(0.001, Math.min(1e9, v)) : doc.dimStyle.textHeight); }} />
+              <NumberInput min={0.001} step="any" value={dsTextH} onChange={(e) => { const v = Number(e.target.value); setDsTextH(Number.isFinite(v) && v > 0 ? Math.max(0.001, Math.min(1e9, v)) : dsBase.textHeight); }} />
             </label>
             <label>
               {__tr("Arrow Size")}
-              <NumberInput min={0} step="any" value={dsArrow} onChange={(e) => { const v = Number(e.target.value); setDsArrow(Number.isFinite(v) && v >= 0 ? Math.min(1e9, v) : doc.dimStyle.arrowSize); }} />
+              <NumberInput min={0} step="any" value={dsArrow} onChange={(e) => { const v = Number(e.target.value); setDsArrow(Number.isFinite(v) && v >= 0 ? Math.min(1e9, v) : dsBase.arrowSize); }} />
             </label>
             <label>
               {__tr("Precision")}
@@ -1813,24 +1830,22 @@ const StylesPanel: React.FC<{
               className="btn-primary span-2"
               onClick={() => {
                 if (focusInvalidInput(bodyRef.current)) return;
-                const nextStyle: DimStyle = {
-                  ...doc.dimStyle,
-                  name: dsName.trim() || 'CustomDim',
-                  textHeight: Number.isFinite(dsTextH) ? Math.max(0.001, Math.min(1e9, dsTextH)) : doc.dimStyle.textHeight,
-                  arrowSize: Number.isFinite(dsArrow) ? Math.max(0, Math.min(1e9, dsArrow)) : doc.dimStyle.arrowSize,
-                  precision: Number.isFinite(dsPrec) ? Math.max(0, Math.min(8, Math.round(dsPrec))) : 2,
+                const dsDraft = {
+                  textHeight: dsTextH,
+                  arrowSize: dsArrow,
+                  precision: dsPrec,
                   tickStyle: dsTick,
                   unitSuffix: dsSuffix,
-                  scale: Number.isFinite(dsScale) ? Math.max(0.001, Math.min(1e6, dsScale)) : 1,
+                  scale: dsScale,
                   toleranceMode: dsTolMode,
                   toleranceUpper: dsTolUp,
                   toleranceLower: dsTolLo,
                   altUnits: dsAlt,
                   textMove: dsTextMove,
-                  altScale: 1 / 25.4,
-                  altSuffix: 'in',
                 };
-                onCommitDoc((d) => setCurrentDimStyle(d, nextStyle), true, { undoLabel: `Dim Style: ${nextStyle.name}` });
+                const nextStyle = buildEditedDimStyle(doc, dsBase, dsName, dsDraft);
+                loadDimStyleIntoForm(nextStyle);
+                onCommitDoc((d) => setCurrentDimStyle(d, buildEditedDimStyle(d, dsBase, dsName, dsDraft)), true, { undoLabel: `Dim Style: ${nextStyle.name}` });
                 onLog([`DIMSTYLE: Saved & activated "${nextStyle.name}".`]);
                 setApplyMsg(`Saved & activated "${nextStyle.name}".`);
               }}
@@ -1856,7 +1871,7 @@ const StylesPanel: React.FC<{
                       style={{ flex: '0 0 auto' }}
                       onClick={() => {
                         loadDimStyleIntoForm(ds);
-                        onCommitDoc((d) => setCurrentDimStyle(d, ds), true, { undoLabel: `Active Dim Style: ${ds.name}` });
+                        onCommitDoc((d) => setCurrentDimStyle(d, findDimStyleByName(d, ds.name) ?? ds), true, { undoLabel: `Active Dim Style: ${ds.name}` });
                         onLog([`DIMSTYLE: Active dimension style set to "${ds.name}".`]);
                       }}
                     >

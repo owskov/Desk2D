@@ -448,6 +448,11 @@ export interface BaseEntity {
     /** True when the source was an outer outline (offset outwards); a hole that became a part is out of date. */
     outer: boolean;
   };
+  /** Dog-bone / T-bone corner relief bookkeeping (DOGBONE): bit diameter in document units used to size the corner arcs. */
+  camDogbone?: {
+    bitDiameter: number;
+    style: 'dogbone' | 'tbone';
+  };
   /**
    * 2D Nesting output: the NEST run that made it, whether it is a packed part or the sheet frame/label, and for a
    * part the original object(s) it was copied from. Lets an export of the whole drawing see that it would hold both
@@ -1216,6 +1221,8 @@ export interface PaperViewport {
   camera: CameraState;
   /** Scale denominator (e.g., 50 means 1:50; 0 = Fit) */
   scale: number;
+  /** View twist angle in radians CCW (DXF VIEWPORT group 51 / DWG VIEWTWIST; missing or 0 = unrotated). */
+  viewTwistAngle?: number;
   locked: boolean;
   frozenLayers: string[];
   clipPolygon?: Point2D[];
@@ -1254,6 +1261,12 @@ export interface TraceOverlay {
 
 export type PaperSizeName = 'A4' | 'A3' | 'A2' | 'A1' | 'A0' | 'Letter' | 'ANSI B' | 'ANSI C' | 'ANSI D' | 'ArchD';
 
+/** Transient plot area choice in the PDF dialog (Whole drawing, current selection, or a mouse-picked model window). */
+export type PlotAreaChoice =
+  | { kind: 'extents' }
+  | { kind: 'selection'; ids: string[] }
+  | { kind: 'window'; box: { minX: number; minY: number; maxX: number; maxY: number } };
+
 export interface LayoutConfig {
   id: string;
   name: string;
@@ -1288,6 +1301,8 @@ export interface LayoutConfig {
   tileScale?: number;
   /** Wave 1B: Automatically darken bright/yellow colors for crisp contrast on white paper (default true when color plotting) */
   autoDarkenLightColors?: boolean;
+  /** Sheet margin mode: 'standard' (10 mm border + 4 pt inset) or 'full' (0 mm edge-to-edge full page, no Desk2D outer border). */
+  pageMargin?: 'standard' | 'full';
 }
 
 /** Model camera scales supported by saved projects and canvas navigation. */

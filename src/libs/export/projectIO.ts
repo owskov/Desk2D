@@ -332,6 +332,7 @@ function isValidViewportRecord(vp: unknown): boolean {
     return false;
   }
   if (vp.clipPolygon !== undefined && !isValidClipPolygon(vp.clipPolygon)) return false;
+  if (vp.viewTwistAngle !== undefined && !isFiniteNum(vp.viewTwistAngle)) return false;
   return true;
 }
 
@@ -992,6 +993,7 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
           (lay.tileOverlapMm !== undefined && (!isFiniteNum(lay.tileOverlapMm) || lay.tileOverlapMm < 0 || lay.tileOverlapMm > 100)) ||
           (lay.tileCropMarks !== undefined && typeof lay.tileCropMarks !== 'boolean') ||
           (lay.tileScale !== undefined && (!isFiniteNum(lay.tileScale) || lay.tileScale <= 0)) ||
+          (lay.pageMargin !== undefined && lay.pageMargin !== 'standard' && lay.pageMargin !== 'full') ||
           (lay.paperEntities !== undefined &&
             (!Array.isArray(lay.paperEntities) || !lay.paperEntities.every((ent: unknown) => isValidEntityRecord(ent, 0)))) ||
           (lay.viewports !== undefined &&

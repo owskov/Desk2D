@@ -2,11 +2,13 @@ import React, { createContext, useContext, useEffect, useMemo, useRef, useState 
 import {
   AppLanguage,
   AppUpdateState,
+  BLANK_DRAWING_TEMPLATES,
   CadDocument,
   CadUnit,
   canDirectRestartAppUpdate,
   DefaultDrawingFormat,
   DrawingSettings,
+  DrawingTemplateId,
   FeatureGroupId,
   filterVisibleRibbonTabs,
   formatRibbonButtonTitle,
@@ -16,8 +18,10 @@ import {
   getRibbonTabSummary,
   getVisibleRibbonTabs,
   hasActionableAppUpdate,
+  isDrawingTemplateId,
   isFeatureEnabled,
   RibbonTabId,
+  SAMPLE_DRAWING_TEMPLATES,
   setRibbonTabVisibility,
   trBi,
   trUi,
@@ -383,6 +387,8 @@ interface RibbonProps {
   onUndo: () => void;
   onRedo: () => void;
   onNewBlank: (units?: CadUnit) => void;
+  onNewFromTemplate?: (id: DrawingTemplateId) => void;
+  onOpenTemplateFile?: () => void;
   onLoadSample: (which: 'floorplan' | 'flange') => void;
   onOpenFile: () => void;
   onSaveProject: () => void;
@@ -867,12 +873,17 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             className="sample-select"
             value=""
             onChange={(e) => {
-              if (e.target.value === 'floorplan' || e.target.value === 'flange') {
-                props.onLoadSample(e.target.value);
-              } else if (e.target.value === 'blank-mm') {
-                props.onNewBlank('mm');
-              } else if (e.target.value === 'blank-in') {
-                props.onNewBlank('in');
+              const val = e.target.value;
+              if (isDrawingTemplateId(val)) {
+                if (props.onNewFromTemplate) {
+                  props.onNewFromTemplate(val);
+                } else if (val === 'floorplan' || val === 'flange') {
+                  props.onLoadSample(val);
+                } else if (val === 'blank-mm') {
+                  props.onNewBlank('mm');
+                } else if (val === 'blank-in') {
+                  props.onNewBlank('in');
+                }
               }
             }}
             title={tr("Open Sample Drawing or Blank Template")}
@@ -880,10 +891,20 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             <option value="" disabled>
               {tr("Drawings…")}
             </option>
-            <option value="floorplan">{tr("Architectural Floor Plan (mm)")}</option>
-            <option value="flange">{tr("Mechanical Mounting Flange (mm)")}</option>
-            <option value="blank-mm">{tr("Blank Metric (mm)")}</option>
-            <option value="blank-in">{tr("Blank Imperial (in)")}</option>
+            <optgroup label={tr("Blank Templates")}>
+              {BLANK_DRAWING_TEMPLATES.map((tpl) => (
+                <option key={tpl.id} value={tpl.id}>
+                  {tr(tpl.label)}
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label={tr("Sample Drawings")}>
+              {SAMPLE_DRAWING_TEMPLATES.map((tpl) => (
+                <option key={tpl.id} value={tpl.id}>
+                  {tr(tpl.label)}
+                </option>
+              ))}
+            </optgroup>
           </select>
           <button type="button" className="qat-btn" onClick={props.onToggleTheme} title={tr("Toggle Dark/Light Canvas Theme")}>
             <TopbarLabel>{props.theme === 'dark' ? '☀ ' + tr('Light') : '☾ ' + tr('Dark')}</TopbarLabel>
@@ -1788,12 +1809,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   {feat('ai_laser_studio') && (
                     <ToolBtn
                       cmd="AILASER"
-                      label="AI → Laser"
-                      icon="TRIM"
+                      label="Illustrator → Laser"
                       large
                       onClick={() => props.onOpenDialog('aiToLaser')}
                       title={
-                        tr("AI → Laser Studio: convert complex Adobe Illustrator (.ai), SVG, or PDF files into 100% laser-ready CUT / SCORE / ENGRAVE files without losing detail (AILASER)")
+                        tr("Illustrator → Laser Studio: convert one or many Adobe Illustrator (.ai), SVG or PDF files into laser-ready CUT / SCORE / ENGRAVE files without losing detail (AILASER)")
                       }
                     />
                   )}
@@ -1915,7 +1935,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     <ToolBtn cmd="NEST" label="2D Nesting" icon="NEST" onClick={() => props.onOpenDialog('nesting')} title={tr("2D True-Shape Sheet Nesting Studio (NEST)")} />
                   )}
                   {feat('dxf_laser_cleanup') && (
-                    <ToolBtn cmd="LASERCLEAN" label={tr("Laser Clean")} icon="LASERCLEAN" title={tr("DXF Laser Cleanup — strip title block, text, dimensions, bend lines… from one drawing or a batch of files (LASERCLEAN)")} />
+                    <ToolBtn cmd="LASERCLEAN" label={tr("Laser Clean")} icon="LASERCLEAN" title={tr("DXF Laser Cleanup — remove bend lines, title block, text, dimensions… from one drawing or a batch of files before laser cutting (LASERCLEAN)")} />
                   )}
                 </div>
                 {(feat('nesting_remnant') || feat('laser_box_maker')) && (
@@ -1945,7 +1965,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                       </>
                     )}
                     {feat('dxf_engrave_filename') && (
-                      <ToolBtn cmd="ENGRAVETEXT" label={tr("Engrave Name")} icon="TEXT" title={tr("Engrave the file name / free text inside the part on an engraving layer & pen — open drawing or batch of DXF files (ENGRAVETEXT)")} />
+                      <ToolBtn cmd="ENGRAVETEXT" label={tr("Engrave Name")} title={tr("Engrave the file name (e.g. the part number) or free text inside the part on an engraving layer & pen — open drawing or a batch of DXF files (ENGRAVETEXT)")} />
                     )}
                   </div>
                 )}
@@ -2006,6 +2026,8 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
         closableSavedTabCount={props.closableSavedTabCount}
         hasAutosave={Boolean(props.hasAutosave)}
         onNewBlank={() => props.onNewBlank()}
+        onNewFromTemplate={props.onNewFromTemplate}
+        onOpenTemplateFile={props.onOpenTemplateFile}
         onOpenFiles={props.onOpenFile}
         onRestoreAutosave={props.onRestoreAutosave}
         onDrawingVersions={props.onDrawingVersions}

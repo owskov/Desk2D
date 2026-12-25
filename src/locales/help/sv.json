@@ -79,8 +79,8 @@
         "ctrl+o"
       ],
       "steps": [
-        "Skapa en tom ritning med + Ny, Ctrl+N (appläge), Alt+N (webbläge) eller kommandot NEW / QNEW.",
-        "I snabbinställningen väljer du exempelritning eller tom ritning, tema, språk och enheter. Den visas vid start tills du markerar ”Visa inte välkomstskärmen vid start” och bekräftar. Hoppa över och Esc behåller bara språket du valde och förkastar de andra valen. Använd Start → Välkommen för att öppna den igen (där avbryter Esc utan att spara), eller Inställningar → Start och standardvärden. Avmarkera kryssrutan och spara för att visa den vid start igen. Standardenheten påverkar bara nya ritningar. Använd UNITS för den aktuella ritningen.",
+        "Skapa en tom ritning med +, + Ny, Ctrl+N (appläge), Alt+N (webbläge) eller kommandot NEW / QNEW. Använd pilen bredvid + eller Arkiv › Ny från mall för att välja en tom mall (t.ex. Tomt planritningsark (mm, 1:50)), öppna en .dwt/.f2dt-mallfil eller öppna en exempelritning. En ritning som skapas från en mall öppnas som en ny namnlös ritning och frågar efter filnamn vid första sparningen så att mallen aldrig skrivs över.",
+        "Snabbinställningar låter dig välja en tom mall (inklusive Tomt planritningsark (mm, 1:50)) eller en exempelritning, tema, språk och enheter. Den visas vid start tills du markerar ”Visa inte välkomstskärmen vid start” och bekräftar. Hoppa över och Esc behåller bara språket du valde och förkastar de andra valen. Använd Start → Välkommen för att öppna den igen (där avbryter Esc utan att spara), eller Inställningar → Start och standardvärden. Avmarkera kryssrutan och spara för att visa den vid start igen. Standardenheten påverkar bara nya ritningar. Använd UNITS för den aktuella ritningen.",
         "Nya ritningar sparas som förlustfria Desk2D-filer (.f2d), som behåller mått och skrafferingar. Öppnade DWG- och DXF-filer behåller sitt eget format. Vill du starta nya ritningar som .dwg eller .dxf, välj Inställningar (⚙ Inställningar eller OPTIONS) → Standardfiltyp för ny ritning.",
         "Öppna befintliga filer med Ctrl+O, Öppna filer…, Infoga → Importera PDF / SVG-import, eller genom att dra och släppa .dwg-, .dxf-, .f2d-, .dwt-, .pdf-, .svg- eller rasterbilder direkt på ritytan.",
         "Importera Adobe Illustrator-filer (.ai) via Infoga → AI-import (AIIMPORT) eller dra-och-släpp.",
@@ -91,7 +91,7 @@
       "tips": [
         "DWG sparas som R2000. I skrivbordsappen för Windows kan Spara som skapa en verifierad 2018-kopia med en installerad CAD Core Console (accoreconsole.exe). Behåll .f2d-filen för redigerbara Desk2D-data.",
         "AIIMPORT bevarar Adobe Illustrator-lager (Cut, Engrave, Score…), känner igen jämna cirkelbågar/cirklar för laserskärning och stöder både PDF-kompatibla CS+-filer och äldre PostScript-.ai-filer. Låt ”Create PDF Compatible File” vara aktiverat när du sparar i Illustrator.",
-        "Använd AI → Laser Studio (Verktyg → AI → Laser eller AILASER) för att automatiskt förvandla komplexa .ai-filer till 100 % laserfärdiga DXF-/SVG-filer (stänger glipor automatiskt, styr öppna inre detaljer till SCORE, slår ihop överlappande snitt, lägger till schablonbryggor på flytande öar och anpassar mjuka bågar).",
+        "Använd Illustrator → Laser Studio (Verktyg → Illustrator → Laser eller AILASER) för att automatiskt förvandla komplexa .ai-filer till 100 % laserfärdiga DXF-/SVG-filer (stänger glipor automatiskt, styr öppna inre detaljer till SCORE, slår ihop överlappande snitt, lägger till schablonbryggor på flytande öar och anpassar mjuka bågar).",
         "Använd TEMPLATE (DWT) för att spara företagets lager, textstilar, måttstilar och ritningshuvuden som en återanvändbar mall."
       ]
     },
@@ -383,7 +383,7 @@
         "Skapa parallell geometri med OFFSET (O) eller mönsterkopior med ARRAY (rektangulär, polär eller längs bana).",
         "Markera valfritt objekt i viloläge för att visa blå grepp; klicka på ett grepp för att sträcka ändpunkter, centrum eller radier direkt.",
         "Använd MATCHPROP (MA) för att kopiera lager/färg/linjetyp mellan objekt och OVERKILL för att ta bort överlappande dubblettlinjer.",
-        "Använd OOPS för att återställa de senast raderade objekten.",
+        "ERASE (E) fungerar på båda sätten: välj objekt först och tryck Delete eller ERASE, eller starta ERASE först, klicka eller dra en fönster- eller korsningsram för att lägga till (håll ned Shift när du klickar eller drar en ram för att ta bort), och tryck sedan Enter, högerklicka eller klicka på Radera för att ta bort dem tillsammans i ett Ångra-steg (Esc avbryter). Använd OOPS för att återställa de senast raderade objekten.",
         "Ctrl+V och Klistra in i högerklicksmenyn sätter de kopierade objekten på markören med objektsnäpp: klicka eller skriv x,y för kopians nedre vänstra hörn, eller tryck Esc för att inte klistra in något. PASTEORIG klistrar in objekt som kopierats i en annan ritning på de koordinater de kopierades från.",
         "FILLET och CHAMFER fungerar också på en rektangel eller en sluten polylinje: välj två av kanterna för att runda av eller fasa hörnet mellan dem (radie 0 gör det skarpt igen).",
         "FILLET avrundar även mellan en linje och en cirkel, två bågar, en båge och en cirkel eller två cirklar (cirklar trimmas inte; linjer och bågar trimmas eller förlängs till tangeringspunkten).",
@@ -688,7 +688,7 @@
       "steps": [
         "Växla från Modell till en layoutflik (t.ex. Layout1 / Layout2) i statusfältet längst ned för att förhandsgranska bladet med ramar och ritningshuvud.",
         "Använd LAYOUT och MVIEW för att ställa in pappersformat (A4–A0, ANSI/Arch), orientering, skala (1:1, 1:50, 1:100, Anpassa), monokrom plottstil och flera skalade vyfönster.",
-        "Tryck Ctrl+P eller kör PLOT för att exportera en skarp, sökbar vektor-PDF från webbläsaren eller datorappen. Välj Anpassa eller en standardskala (1:1, 1:10, 1:20, 1:50, 1:100), eller skriv en egen skala. Öppnar du Plot från modellrymden visar förhandsgranskningen alltid ritningen även om ett importerat ark har en pytteliten, tom eller felplacerad visningsram, och erbjuder Anpassa vy till arket (ett Ctrl+Z återställer). När måtttexten redan är läsbar och bara pilarna är små förstoras enbart pilarna med Ångra direkt i dialogen. Dina egna CTB- och STB-regler har alltid företräde.",
+        "Tryck Ctrl+P eller kör PLOT för att exportera en skarp, sökbar vektor-PDF. Välj Utskriftsområde (Hela ritningen, Markering eller Välj fönster på ritningen — Esc avbryter bara fönstervalet och återgår med dina val bevarade) och Marginaler (Standard 10 mm eller Hel sida 0 mm för äkta 1:1-ark ända ut till kanten utan Desk2D:s ytterram). Förhandsgranskningen följer din aktiva CTB/STB-penntabell, Monokrom och Gråskala. Mörka ned ljusa färger gäller bara linjer, text och linjeskraffering (fyllningar och övertoningar behåller sin ljushet utom Färg 7), och Monokrom skriver ut fyllningar i gråskala; egna CTB- och STB-regler gäller alltid först. Vid fast skala varnar dialogen om ritningen klipps och åtgärdar med ett klick: Hel sida (0 mm marginal), vänd arket, större papper eller mindre skala. Välj Anpassa eller en standardskala (1:1, 1:10, 1:20, 1:50, 1:100), eller skriv en egen skala. Öppnar du Plot från modellrymden visar förhandsgranskningen alltid ritningen även vid en pytteliten, tom eller felplacerad visningsram, och erbjuder Anpassa vy till arket (ett Ctrl+Z återställer). När måtttexten redan är läsbar och bara pilarna är små förstoras enbart pilarna med Ångra direkt i dialogen.",
         "Använd PUBLISH för att exportera flera layouter samtidigt, eller ETRANSMIT för att paketera DWG, DXF, F2D, rasterunderlag och innehållsförteckning i ett ZIP-arkiv.",
         "Arkiv › Exportera alla som PDF… (EXPORTALLPDF) exporterar alla öppna ritningar: varje inställt ark behåller alltid sitt pappersformat och sin riktning, medan standardpappret bara gäller ritningar utan ark. När bara en ritning är vald används ritningens eget namn som filnamn."
       ]
@@ -724,7 +724,7 @@
         "Utdata › Blad och publicering › Blad (LAYOUT) listar dina blad. Desk2D startar varje ritning med två automatiska blad; byt namn på ett eller lägg till ett vyfönster så blir det ditt eget.",
         "MVIEW placerar ett vyfönster med musen: klicka två hörn på bladet. Hörnen snäpper mot bladkant, marginal, ritningshuvud och andra vyfönster. Skriv 50 för 1:50 eller FIT för automatisk skala; ARRANGE fyller bladet med jämna vyfönster. Enter eller Esc avslutar.",
         "VPLAYER döljer eller visar ett lager i endast ett vyfönster: skriv lagernamnet (t.ex. FURNITURE). Skriv det igen för att visa det. Fungerar även från Modellrymd — Desk2D växlar automatiskt till bladet.",
-        "PAGESETUP ställer in pappersformat, orientering, skala, ritningshuvud, bladtitel och ritningsnummer. PLOTSTYLE ställer in penntabellen: skärmfärg → pappersfärg och pennbredd.",
+        "PAGESETUP anger pappersformat, riktning, skala, marginaler (Standard 10 mm eller Hel sida 0 mm), ritningshuvud, titel och ritningsnummer. PLOTSTYLE anger penntabellen: skärmfärg → pappersfärg och linjetjocklek.",
         "PUBLISH sparar markerade blad som en samlad PDF (med PDF-lager). SHEETSET gör samma sak över flera ritningar, numrerar bladen och kan placera en innehållstabell på ritytan.",
         "Paketera & utbyt: ETRANSMIT skapar en ZIP med ritningen, DXF, penntabeller och en fillista; TEMPLATE sparar en .dwt (DWG-mall) och valfritt en .f2dt; SAVEGIT sparar ett textformat för versionshantering (gör aldrig commit); DWGOUTMODERN sparar DWG + DXF och visar vilken DWG-version som skrevs."
       ],
@@ -1028,10 +1028,10 @@
         "Använd Filnamnsregler (+ Klipp vänster, + Klipp höger, + Ersätt) för att hämta ut en del av varje filnamn — t.ex. 1_1234-rev3_dex2.dxf → 1234-rev3 genom att klippa vänster vid 1:a ”_” från vänster och höger vid 1:a ”_” från höger. Använd ”Lägg till i alla filer” för att lägga till batchgemensam text före, efter eller under (t.ex. ”charge 41235”), eller anpassa mallen med platshållare som {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3}.",
         "Klicka på + Lägg till filer eller + Lägg till mapp (eller släpp filer) för att lägga till en batch. Varje rad visar filnamnet, texten som ska graveras (redigera direkt i raden), underrad, höjd, passform och varningar.",
         "Bläddra med piltangenterna eller Föreg./Nästa och jämför Före / Efter. Klicka var som helst i förhandsvisningen (eller dra i Efter) för att placera graveringen för just den filen; Rotera 90°, Autoplacera, exakt X / Y och individuell höjd (H) finns under förhandsvisningen.",
-        "För den öppna ritningen klickar du på Tillämpa på ritning (ett ångrasteg) eller Placera på ritytan för att själv klicka positionen med spökförhandsvisning och objektfångst (en röd ruta placeras inte; R roterar, Esc avbryter och återgår till batchen). Den öppna ritningen ändras endast på plats. För batchfiler klickar du på Spara: ingenting skrivs innan dess, original skrivs aldrig över utan fråga och en rapport (CSV/JSON) ingår."
+        "För den öppna ritningen klickar du på Använd på ritning (uppdaterar på plats i ett Ångra-steg) eller Placera på ritning för att klicka positionen själv med spökförhandsvisning och objektsnap (en röd ruta placeras inte; R roterar, Esc avbryter och återgår till batchen). Använd på ritning fungerar även på uppladdade batchfiler och lägger till den graverade detaljen i den öppna ritningen i ett Ångra-steg. När du lägger till batchfiler avmarkeras raden för den öppna ritningen automatiskt för spara. Klicka på Spara för att exportera markerade batchfiler: inget skrivs före dess, original skrivs aldrig över utan fråga och en rapport (CSV/JSON) följer med."
       ],
       "tips": [
-        "Text som inte får plats vid minimihöjden, eller saknar sluten kontur, markeras som ”Att kontrollera” och sparas inte förrän du flyttar den eller ändrar inställningarna.",
+        "Text som inte får plats vid minimihöjden, eller som saknar sluten kontur, markeras \"Att granska\" och sparas inte förrän du flyttar den eller ändrar inställningarna. Ikryssade rader som inte kan sparas visas med orsak både före Spara (med knappen Visa första) och efter Spara.",
         "Välj ”Exploderade linjer” om laser-/CAM-programvaran inte läser TEXT-objekt. TEXT använder motsvarande SHX-enlinjesteckensnitt (simplex.shx, romans.shx …).",
         "Ersätt gammal gravering tar bort text och identifierade Desk2D-graveringsstreck i detaljen. Omärkta linjer och polylinjer behålls, inklusive streck från äldre exporter.",
         "Graveringslagret hålls separat från skärlagret så att maskinen kan koppla det till en märkpenna. Om en ritning redan har sin skärkontur på det lagret blockeras raden tills du väljer ett annat lager.",
@@ -1039,11 +1039,12 @@
       ]
     },
     "ai-to-laser-studio": {
-      "title": "AI → Laser Studio — Illustrator (.ai) till laserfärdiga filer (AILASER)",
+      "title": "Illustrator → Laser Studio — Illustrator-filer (.ai) till laserfärdiga filer (AILASER)",
       "summary": "Förbered automatiskt komplexa Adobe Illustrator- (.ai), SVG-, PDF- eller öppna CAD-ritningar för laserskärning utan detaljförlust: lager-/operationsmappning (CUT / SCORE / ENGRAVE), stängning av mikroglipor, sammanslagning av överlappningar, automatiska schablonbryggor på flytande öar, mjuk tangentbåganpassning och DXF-/SVG-export med 1 klick.",
       "keywords": [
         "ai",
         "illustrator",
+        "ai → laser",
         "ailaser",
         "laser",
         "cut",
@@ -1068,7 +1069,7 @@
         "jämför"
       ],
       "steps": [
-        "Öppna Verktyg → AI → Laser (eller skriv AILASER / AILASERSTUDIO). Med en öppen ritning eller markerade objekt laddas den direkt; på en tom ritning klickar du på + Lägg till filer eller släpper en eller flera .ai-/.svg-/.pdf-filer.",
+        "Öppna Verktyg → Illustrator → Laser (eller skriv AILASER / AILASERSTUDIO). Med en öppen ritning eller markerade objekt laddas den direkt; på en tom ritning klickar du på + Lägg till filer eller släpper en eller flera .ai-/.svg-/.pdf-filer.",
         "Jämför Före och Efter sida vid sida eller med svepreglaget. Visa ändringar (på som standard) gråtonar allt oförändrat i Efter och framhäver endast det som ändrats — borttagna dubbelskär (streckat, ✕), stängda glipor och sammanfogade segment (○), banor flyttade till SCORE/ENGRAVE (◇), reparerade eller sammanslagna konturer (□), tillagda schablonbryggor (■) samt punkter som fortfarande kräver uppmärksamhet (▲) — var och en med egen färg, linjestil och symbol. Utjämnade banor (kurvor omanpassade som bågar, prickat) är också en kategori. Klicka på en teckenförklaringsbricka för att dölja eller visa en kategori; stäng av Visa ändringar för normala CUT/SCORE/ENGRAVE-färger. I Före förklarar teckenförklaringen även problemmarkeringarna i originalet: flytande öar (streckat lila), öppna ändar (röda punkter) och korsningar (orange ringar).",
         "Klicka på valfri rad i ändringssammanfattningen (t.ex. ”Tog bort 1 dubblett…”) för att zooma Före och Efter exakt dit det hände; klicka igen för att hoppa till nästa ställe (1/3, 2/3 …). Tryck på Esc eller Anpassa allt för att rensa markeringen och zooma ut.",
         "Granska statuspanelen (Öppna snitt, Korsningar, Öar, Anpassade bågar, Noder, Storlek i mm) och åsidosätt valfri Illustrator-lagerroll direkt (Auto / CUT / SCORE / ENGRAVE / Ignorera).",
@@ -1141,7 +1142,7 @@
         "Under Regler och utdata väljer du profil, slår regler på/av, anger Behåll lager / Ta även bort lager / färger, kontursammanfogning och utdata (DXF R12 eller R2000, ett lager och en färg); spara din egen profil.",
         "Klicka på Spara för att ladda ned en ZIP med de rensade DXF-filerna och suffixet _laser. Packa upp den i din utdatamapp. Den valfria CSV-/JSON-rapporten listar vad som togs bort ur varje fil.",
         "Om en fil har fel enhetsangivelse och koordinaterna redan avser millimeter väljer du Korrigera källenheter till mm under Undantag för den filen.",
-        "För den öppna ritningen kan du i stället klicka på Tillämpa på ritning — objekten raderas i ett steg och ett Ångra (Ctrl+Z) tar tillbaka dem."
+        "Klicka på Använd på ritning på den öppna ritningen för att ta bort de rensade objekten i ett Ångra-steg (Ctrl+Z), eller på en uppladdad batchfil för att lägga till dess rensade geometri i den öppna ritningen i ett Ångra-steg. Ikryssade filer som inte kan sparas visas med orsak före och efter Spara."
       ],
       "tips": [
         "Regler märkta ◆ använder geometriheuristik (ramdetektering, försänkning, gängans ¾-båge, bockningslinjer, centrummarkeringar) — granska efter-förhandsvisningen och använd Undantag om någon träff blev fel.",
@@ -1213,14 +1214,14 @@
       "steps": [
         "Öppna fliken Utdata → gruppen CNC, laser & nästling. Knapparna följer arbetsflödet: Geometridoktor, Hörnfrigång (Dogbone), Snittbreddsförskjutning, CNC / CAM (G-kod) och Kaplista.",
         "1. Geometridoktor (GEOMDOCTOR) — använd först, särskilt på DXF-filer från andra program: sammanfogar lösa linjer till slutna konturer, stänger små glipor, tar bort dubblett- och nolllängdslinjer samt dubbla hörnpunkter. Rektanglar och polygoner förblir skarpa. Granska reparerade konturer och rödstreckade objekt markerade för borttagning, välj sedan Tillämpa eller Avbryt. Ctrl+Z ångrar.",
-        "2. Hörnfrigång (DOGBONE) — endast för fräs, före snittbreddssteget: markera slutna konturer och ange verktygsdiametern (t.ex. 6 = en 6 mm fräs). Auto-hörn (standard) ger hål och fickor frigång i varje hörn men detaljers ytterkonturer bara i invändiga hörn — utvändiga hörn skärs aldrig. Hoppa över detta steg för laser eller plasma.",
-        "3. Snittbreddsförskjutning (KERFCOMP) — före G-kod: verktyget tar bort en materialremsa (snittbredden): en laser ca 0,15 mm, plasma ca 1,2 mm och en fräs hela sin diameter. Verktygsbanor skrivs till lagret CAM_KERF (ytterkonturer +½ snittbredd, hål −½ snittbredd); dina konturer förblir oförändrade och en ny körning ersätter gamla banor. I studion följer fräsens snittbredd valt verktyg.",
-        "4. CNC / CAM (GCODEOUT) — sist: välj vad som ska skäras (markerade eller alla detaljer), verktyg, maskin, skärdjup, djup per passering, matning F, spindel S och hållbryggor. Simulera verktygsbana visar banan (skrolla för zoom, dra för panorering) och uppskattad maskintid; Exportera G-kod (.nc) skriver kurvor som G2/G3-bågar och använder snittbreddsbanorna automatiskt. För laser eller plasma exporterar du i stället DXF/SVG efter steg 3.",
+        "2. Hörnfrigång (DOGBONE) — endast fräs, före snittbredd: markera slutna konturer och ange fräsdiametern (t.ex. 4, 6 eller 1/4\"). Diametern koms ihåg mellan DOGBONE, KERFCOMP och CNC/CAM-studion. Autohörn ger hål och fickor frigång i alla hörn och ytterkonturer bara i invändiga hörn.",
+        "3. Snittbreddsförskjutning (KERFCOMP) — före G-kod: laser ~0,15 mm, plasma ~1,2 mm, fräs hela fräsdiametern (mm eller tum). Verktygsbanor läggs på lagret CAM_KERF (+½ yttre, −½ hål); dina konturer förblir oförändrade och en omkörning ersätter gamla banor i ett Ångra-steg med behållen markering.",
+        "4. CNC / CAM (GCODEOUT) — sist: välj vad som ska skäras, ett standardverktyg eller Egen diameter (mm eller in), maskin, skivtjocklek, skärdjup, djup per pass, matning F, spindel S och hållbryggor. Studion visar X0 Y0 och Z0 (materialets ovansida), jämför djup med skivtjocklek, visar skärriktning, varnar med ett-klickslösning om en utskärning utelämnas (t.ex. hörn gjorda för en mindre fräs) och ber om bekräftelse före första .nc-filen. Exporten lägger till styrningens rätta spindelpaus (G4) när S > 0.",
         "Kaplista (CUTLIST) — vid materialplanering: välj material och tjocklek och klicka sedan där tabellen ska placeras. Hål inuti en skiva räknas till den skivan, och öppna konturer får en 1-klicksfix via Geometridoktor. Namnge detaljer och ange antal samt fiberriktning i panelen Egenskaper (Kaplistedetalj)."
       ],
       "tips": [
         "Torrkör alltid ny G-kod ovanför skivan (upphöjt Z) före det första riktiga snittet och kontrollera nollpunkt, matning och spindelvarvtal för ditt material.",
-        "G-kod skrivs i mm (G21) för metriska ritningar och i tum (G20) för tumritningar.",
+        "G-kod skrivs i mm (G21) för metriska ritningar och i tum (G20) för tumritningar, med en styrsystemsäker kommentar överst med verktyg, diameter, skärdjup, antal passeringar och enhet. Utan radiekompensering i styrsystemet fräses slutna konturer alltid i fast medfräsningsriktning (ytterkontur medurs, hål moturs; motfräsning när högerkompensering väljs) utan att ritningen ändras.",
         "Ordningen spelar roll: rensa → hörnfrigångar → snittbredd → G-kod. Hörnfrigångar som läggs till efter snittbreddssteget gör snittbreddsbanorna inaktuella (Studion blockerar export tills du förskjuter snittbredden igen); G-kod före snittbredd gör detaljer en halv snittbredd för små.",
         "Efter 2D-nästling får varje ark en egen fil med X0 Y0 i arkets nedre vänstra hörn; flera filer kommer i en ZIP. Exporten varnar för öppna banändar och banor som fräsen skulle skära två gånger."
       ]

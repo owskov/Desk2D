@@ -1,5 +1,5 @@
 /**
- * F-031: run `prepareAiForLaser` off the UI thread.
+ * F-031: run `prepareAiForLaser` (with engraving text, `prepareAiForLaserWithText`) off the UI thread.
  *
  * In the browser and the desktop app the job runs in its own CAD worker, reports progress while it runs, and stops
  * at once when `signal` aborts (the worker is terminated). Where there are no workers (Node, tests) it runs
@@ -7,7 +7,8 @@
  */
 import { dispatchWorkerOrFallback, type CadDocument } from '@core/index';
 import { uiCatalogsFor, type AppLanguage } from '@core/i18n';
-import { prepareAiForLaser, type AiLaserOptions, type AiLaserProgress, type AiLaserResult } from './aiToLaser';
+import type { AiLaserProgress } from './aiToLaser';
+import { prepareAiForLaserWithText, type AiLaserTextOptions, type AiLaserTextResult } from './aiLaserText';
 
 export interface PrepareAiForLaserAsyncOptions {
   /** Abort to stop the job (rejects with a `WorkerAbortError` whose reason is 'cancelled'). */
@@ -17,14 +18,15 @@ export interface PrepareAiForLaserAsyncOptions {
 
 export async function prepareAiForLaserAsync(
   doc: CadDocument,
-  options: AiLaserOptions,
+  /** With `engraveTextLayers`: the layers whose texts the user chose to engrave (ailaser-gravyrtekst-01). */
+  options: AiLaserTextOptions,
   scopeIds: readonly string[] | null,
   lang: AppLanguage,
   opts: PrepareAiForLaserAsyncOptions = {},
-): Promise<AiLaserResult> {
-  const { result } = await dispatchWorkerOrFallback<AiLaserResult>(
+): Promise<AiLaserTextResult> {
+  const { result } = await dispatchWorkerOrFallback<AiLaserTextResult>(
     { kind: 'aiLaser', doc, options, scopeIds: scopeIds ? [...scopeIds] : null, lang, catalogs: uiCatalogsFor(lang) },
-    () => prepareAiForLaser(doc, options, scopeIds ? new Set(scopeIds) : null, lang, opts.onProgress),
+    () => prepareAiForLaserWithText(doc, options, scopeIds ? new Set(scopeIds) : null, lang, opts.onProgress),
     {
       // Large drawings can take a while; the user stops a job with the signal, never a timer.
       timeoutMs: 0,

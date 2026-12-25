@@ -168,6 +168,12 @@ import {
   withInputUnits,
 } from '@core/index';
 import { commandStepCommaRole } from './commandStepComma';
+import {
+  LENGTHEN_MESSAGES,
+  lengthenModeKeyword,
+  validateLengthenValue,
+  type LengthenMode,
+} from '@core/lengthenText';
 import { sameTableName, tableNameKey } from '@core/tableNames';
 import { isAngleInputStep, tryHandleAngleLockInput } from './angleInput';
 import { UNAVAILABLE_TEXT } from '@core/commandWords';
@@ -723,6 +729,8 @@ export interface CommandPointMeta {
   /** Object-pick step dragged from an empty spot: select by box from worldPt to this corner (window L→R, crossing R→L). */
   selectBoxTo?: Point2D;
   selectBoxCrossing?: boolean;
+  /** Shift held during an object-pick click or box drag: removes matched objects from the selection set. */
+  shiftKey?: boolean;
   /** Explicit RECTANG classification so commit never treats closed 4-vertex PLINE as RECTANG or attaches cut corners. */
   rectangMode?: 'sharp' | 'cut';
   /** Skip center coincidence/tangent fallbacks for circles/arcs whose center is derived from rim picks. */
@@ -1056,6 +1064,21 @@ function lockedPick(state: ActiveCommandState, cmd: string, hit: CadEntity, doc:
   return lockedRefusal(state, cmd, splitLocked(doc, [hit]));
 }
 
+const ERASE_PICK_PROMPT = 'ERASE Select objects to erase (Shift+click to remove, Enter to erase):';
+
+function eraseSelectionPrompt(count: number): string {
+  if (count <= 0) return ERASE_PICK_PROMPT;
+  return count === 1
+    ? 'ERASE 1 object selected — press Enter to erase (Shift+click to remove):'
+    : `ERASE ${count} objects selected — press Enter to erase (Shift+click to remove):`;
+}
+
+function selectCountPrompt(state: ActiveCommandState, count: number): string {
+  if (state.name === 'SMARTDIM') return smartSelectionPrompt(count);
+  if (state.name === 'ERASE') return eraseSelectionPrompt(count);
+  return `${state.name} ${count} object(s) selected — click more or press Enter:`;
+}
+
 /** A box or ALL that left out `lockedCount` objects: the count follows the selection line. */
 function withLockedSkipped(res: CommandActionResult, cmd: string, lockedCount: number): CommandActionResult {
   return lockedCount > 0 ? { ...res, logs: [...(res.logs ?? []), lockedSkippedLine(cmd, lockedCount)] } : res;
@@ -1375,6 +1398,58 @@ function trimPickState(): ActiveCommandState {
     prompt: 'TRIM Click a segment to trim at the nearest intersections or [Boundary] for one cut:',
     options: [{ label: 'Pick boundary', labelDa: 'Vælg skærekant', keyword: 'Boundary' }],
   };
+}
+
+function lengthenOptions(active?: LengthenMode): CommandOptionChip[] {
+  return [
+    { label: 'Delta', labelDa: 'Delta', keyword: 'D', ...(active === 'delta' ? { pressed: true } : {}) },
+    { label: 'Percent', labelDa: 'Procent', keyword: 'P', ...(active === 'percent' ? { pressed: true } : {}) },
+    { label: 'Total', labelDa: 'Total', keyword: 'T', ...(active === 'total' ? { pressed: true } : {}) },
+  ];
+}
+
+function lengthenCurrentMode(state: ActiveCommandState): LengthenMode {
+  if (state.mode === 'WAIT_PERCENT' || state.mode === 'percent') return 'percent';
+  if (state.mode === 'WAIT_TOTAL' || state.mode === 'total') return 'total';
+  return 'delta';
+}
+
+function lengthenWaitState(state: ActiveCommandState, mode: LengthenMode): ActiveCommandState {
+  const waitMode = mode === 'percent' ? 'WAIT_PERCENT' : mode === 'total' ? 'WAIT_TOTAL' : 'WAIT_DELTA';
+  const prompt =
+    mode === 'percent'
+      ? 'LENGTHEN Enter percentage (e.g. 150 or 50):'
+      : mode === 'total'
+        ? 'LENGTHEN Enter desired total length:'
+        : 'LENGTHEN Enter delta length (positive or negative):';
+  return {
+    ...state,
+    mode: waitMode,
+    numbers: [],
+    prompt,
+    options: lengthenOptions(mode),
+  };
+}
+
+function lengthenReadyState(state: ActiveCommandState, mode: LengthenMode, value: number): ActiveCommandState {
+  const prompt =
+    mode === 'percent'
+      ? `LENGTHEN Mode=percent (${value}). Click open line, arc, polyline, or spline near end to lengthen:`
+      : mode === 'total'
+        ? `LENGTHEN Mode=total (${value}). Click open line, arc, polyline, or spline near end to lengthen:`
+        : `LENGTHEN Mode=delta (${value}). Click open line, arc, polyline, or spline near end to lengthen:`;
+  return {
+    ...state,
+    mode,
+    numbers: [value],
+    prompt,
+    options: lengthenOptions(mode),
+  };
+}
+
+/** Clear any active LENGTHEN value after a refused CLI input so the next canvas click cannot apply an old value. */
+export function invalidateLengthenState(state: ActiveCommandState): ActiveCommandState {
+  return state.name === 'LENGTHEN' ? lengthenWaitState(state, lengthenCurrentMode(state)) : state;
 }
 
 const offsetLayerOptions = [
@@ -2231,11 +2306,7 @@ function startCommandInner(
           mode: 'delta',
           numbers: [defDelta],
           prompt: `LENGTHEN Mode=Delta (+${defDelta}). Click open line, arc, polyline, or spline near end or [Delta/Percent/Total]:`,
-          options: [
-            { label: 'Delta', keyword: 'DE' },
-            { label: 'Percent', keyword: 'P' },
-            { label: 'Total', keyword: 'T' },
-          ],
+          options: lengthenOptions('delta'),
           points: [],
         },
       };
@@ -2404,10 +2475,15 @@ function startCommandInner(
       return {
         nextState: {
           name: 'ERASE',
-          step: 0,
-          prompt: 'ERASE Click objects to erase or type ALL (Esc to finish):',
-          options: [{ label: 'All', keyword: 'ALL' }],
+          step: -1,
+          mode: 'SELECT',
+          prompt: ERASE_PICK_PROMPT,
+          options: [
+            { label: 'Erase', keyword: 'DONE' },
+            { label: 'All', keyword: 'ALL' },
+          ],
           points: [],
+          entityIds: [],
         },
       };
     }
@@ -3882,36 +3958,59 @@ function handleCommandPointInner(
         nextState: { ...state, points: [worldPt], prompt: `${state.name} (${isCrossing ? 'Crossing' : 'Window'}) Specify opposite corner:` },
       };
     }
+    const p1 = state.points[0] ?? worldPt;
+    const p2 = dragEnd ?? worldPt;
+    const removing = Boolean(pointMeta?.shiftKey);
+    const boxIds = boxSelectIds(doc, p1, p2, isCrossing);
+    const lockedInBox = removing ? [] : boxLockedEntities(doc, p1, p2, isCrossing);
+    const resetState: ActiveCommandState = { ...state, mode: 'SELECT', points: [], basePoint: null };
+    if (!removing && boxIds.length === 0 && lockedInBox.length > 0) {
+      return lockedRefusal(resetState, state.name, splitLocked(doc, lockedInBox));
+    }
     const set = new Set(state.entityIds ?? []);
-    for (const id of boxSelectIds(doc, state.points[0] ?? worldPt, dragEnd ?? worldPt, isCrossing)) set.add(id);
+    for (const id of boxIds) {
+      if (removing) set.delete(id);
+      else set.add(id);
+    }
     const arr = Array.from(set);
     return withLockedSkipped({
-      nextState: { ...state, mode: 'SELECT', points: [], basePoint: null, entityIds: arr, prompt: state.name === 'SMARTDIM'
-        ? smartSelectionPrompt(arr.length) : `${state.name} ${arr.length} object(s) selected — click more or press Enter:` },
+      nextState: { ...resetState, entityIds: arr, prompt: selectCountPrompt(state, arr.length) },
       selection: set,
       logs: [`${state.name}: ${arr.length} object(s) selected.`],
-    }, state.name, boxLockedEntities(doc, state.points[0] ?? worldPt, dragEnd ?? worldPt, isCrossing).length);
+    }, state.name, lockedInBox.length);
   }
 
-  // Verb-noun object selection step for MOVE/COPY/ROTATE/SCALE/MIRROR/ALIGN/JOIN/ARRAY/BLOCK_PICK!
+  // Verb-noun object selection step for MOVE/COPY/ROTATE/SCALE/MIRROR/ERASE/ALIGN/JOIN/ARRAY/BLOCK_PICK!
   if (state.mode === 'SELECT') {
     if (pointMeta?.selectBoxTo) {
+      const removing = Boolean(pointMeta.shiftKey);
+      const boxIds = boxSelectIds(doc, worldPt, pointMeta.selectBoxTo, !!pointMeta.selectBoxCrossing);
+      const lockedInBox = removing ? [] : boxLockedEntities(doc, worldPt, pointMeta.selectBoxTo, !!pointMeta.selectBoxCrossing);
+      if (!removing && !isPowerBoxPick && boxIds.length === 0 && lockedInBox.length > 0) {
+        return lockedRefusal(state, state.name, splitLocked(doc, lockedInBox));
+      }
       const set = new Set(state.entityIds ?? []);
-      for (const id of boxSelectIds(doc, worldPt, pointMeta.selectBoxTo, !!pointMeta.selectBoxCrossing)) set.add(id);
+      for (const id of boxIds) {
+        if (removing) set.delete(id);
+        else set.add(id);
+      }
       const arr = Array.from(set);
       const boxRes: CommandActionResult = withLockedSkipped({
-        nextState: { ...state, entityIds: arr, prompt: state.name === 'SMARTDIM'
-          ? smartSelectionPrompt(arr.length) : `${state.name} ${arr.length} object(s) selected — click more or press Enter:` },
+        nextState: { ...state, entityIds: arr, prompt: selectCountPrompt(state, arr.length) },
         selection: set,
         logs: [`${state.name}: ${arr.length} object(s) selected.`],
-      }, state.name, boxLockedEntities(doc, worldPt, pointMeta.selectBoxTo, !!pointMeta.selectBoxCrossing).length);
+      }, state.name, lockedInBox.length);
       return isPowerBoxPick ? filterPowerEditSelection(state, boxRes, doc) : boxRes;
     }
     const selectDoc =
       state.name === 'LIST' && doc.activeSpace !== 'model'
         ? { ...doc, entities: [...spaceEntities(doc)] }
         : doc;
-    const hit = pickEntityAt(selectDoc, worldPt, pickTol);
+    const current = new Set(state.entityIds ?? []);
+    const removing = Boolean(pointMeta?.shiftKey);
+    const hit = removing
+      ? (pickEntityAt(selectDoc, worldPt, pickTol, (e) => current.has(e.id)) ?? pickEntityAt(selectDoc, worldPt, pickTol))
+      : pickEntityAt(selectDoc, worldPt, pickTol);
     if (!hit && state.name === 'SMARTDIM') {
       return { nextState: { ...state, mode: 'SELECT_W', points: [worldPt],
         prompt: 'Click the opposite corner to select objects fully inside the box.' } };
@@ -3934,10 +4033,8 @@ function handleCommandPointInner(
         logs: ['SUBTRACT: That is the shape you cut FROM (picked first). Click the hole(s), or Esc to start over.'],
       };
     }
-    const current = new Set(state.entityIds ?? []);
-    const allIn = groupIds.every((id) => current.has(id));
     for (const id of groupIds) {
-      if (allIn) current.delete(id);
+      if (removing) current.delete(id);
       else current.add(id);
     }
     const nextIds = Array.from(current);
@@ -3946,8 +4043,10 @@ function handleCommandPointInner(
         ...state,
         entityIds: nextIds,
         prompt:
-          state.name === 'SMARTDIM' ? smartSelectionPrompt(nextIds.length) : v3SelectPrompt(state, nextIds.length) ??
-          `${state.name} (${nextIds.length} selected) Click more objects or press Enter to continue:`,
+          state.name === 'SMARTDIM' ? smartSelectionPrompt(nextIds.length)
+          : state.name === 'ERASE' ? eraseSelectionPrompt(nextIds.length)
+          : v3SelectPrompt(state, nextIds.length) ??
+            `${state.name} (${nextIds.length} selected) Click more objects or press Enter to continue:`,
       },
       selection: current,
     };
@@ -4837,7 +4936,7 @@ function handleCommandPointInner(
             summary,
             tone: 'warn',
             zero: true,
-            persistent: true,
+            persistent: detected.leakPoints.length > 0,
             gapPoints: detected.leakPoints.slice(0, 12),
             hatchGapRepair: {
               command: 'HATCH',
@@ -4893,26 +4992,6 @@ function handleCommandPointInner(
     }
 
     // ---- MODIFY ----
-    case 'ERASE': {
-      const hit = pickEntityAt(doc, worldPt, pickTol);
-      if (!hit) return { nextState: state };
-      if (isEntityLocked(hit, doc)) return lockedPick(state, 'ERASE', hit, doc);
-      const erasedCons = (doc.constraints ?? []).filter((c) => c.entityIds.includes(hit.id));
-      return {
-        nextState: state,
-        docPatch: (d) => {
-          const cleaned = healSmartWallOpenings(
-            pruneOrphanedConstraints({ ...d, entities: d.entities.filter((e) => e.id !== hit.id) }),
-          ).doc;
-          return rerouteConnectedWires(cleaned).doc;
-        },
-        pushUndo: true,
-        erasedEntities: [cloneEntity(hit)],
-        erasedConstraints: erasedCons,
-        logs: rulesRemovedLogs('ERASE', countRulesUsing(doc, new Set([hit.id]))),
-      };
-    }
-
     case 'EXPLODE': {
       const hit = pickEntityAt(doc, worldPt, pickTol);
       if (!hit) return { nextState: state };
@@ -6420,14 +6499,22 @@ function handleCommandPointInner(
     }
 
     case 'LENGTHEN': {
+      const curMode = lengthenCurrentMode(state);
+      if (state.mode?.startsWith('WAIT_') || state.numbers?.[0] === undefined) {
+        return { nextState: state, logs: [LENGTHEN_MESSAGES.enterFirst[curMode]] };
+      }
+      const val = state.numbers[0];
+      const valErr = validateLengthenValue(curMode, val);
+      if (valErr) {
+        return { nextState: lengthenWaitState(state, curMode), logs: [valErr] };
+      }
       const hit = pickEntityAt(doc, worldPt, pickTol);
       if (!hit) return { nextState: state };
       if (isEntityLocked(hit, doc)) return lockedPick(state, 'LENGTHEN', hit, doc);
       if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(hit.id))) {
         return { nextState: state, logs: ['LENGTHEN: Parametric FIX constraint prevents lengthening anchored object.'] };
       }
-      const mode = (state.mode as 'delta' | 'percent' | 'total') ?? 'delta';
-      const val = state.numbers?.[0] ?? 25;
+      const mode = curMode;
       const { entity: updated, reason } = lengthenEntityDetailed(hit, mode, val, worldPt);
       if (!updated) {
         const msg =
@@ -7267,21 +7354,24 @@ function handleCommandInputInner(
           },
         };
       }
+      const boxIds = boxSelectIds(doc, state.points[0], boxPt.point, isCrossing);
+      const lockedInBox = boxLockedEntities(doc, state.points[0], boxPt.point, isCrossing);
+      const resetState: ActiveCommandState = { ...state, mode: 'SELECT', points: [], basePoint: null };
+      if (boxIds.length === 0 && lockedInBox.length > 0) {
+        return lockedRefusal(resetState, state.name, splitLocked(doc, lockedInBox));
+      }
       const set = new Set(state.entityIds ?? []);
-      for (const id of boxSelectIds(doc, state.points[0], boxPt.point, isCrossing)) set.add(id);
+      for (const id of boxIds) set.add(id);
       const arr = Array.from(set);
       return withLockedSkipped({
         nextState: {
-          ...state,
-          mode: 'SELECT',
-          points: [],
-          basePoint: null,
+          ...resetState,
           entityIds: arr,
-          prompt: `${state.name} ${arr.length} object(s) selected — click more or press Enter:`,
+          prompt: selectCountPrompt(state, arr.length),
         },
         selection: set,
         logs: [`${state.name}: ${arr.length} object(s) selected.`],
-      }, state.name, boxLockedEntities(doc, state.points[0], boxPt.point, isCrossing).length);
+      }, state.name, lockedInBox.length);
     }
     if (upper === 'ALL') {
       const pool = state.name === 'LIST' && doc.activeSpace !== 'model' ? spaceEntities(doc) : doc.entities;
@@ -7292,20 +7382,27 @@ function handleCommandInputInner(
         .map((e) => e.id);
       if (subtractBase) allIds.unshift(subtractBase);
       const lockedAll = pool.filter((e) => isEntityVisible(e, doc) && isEntityLocked(e, doc)).length;
+      if (allIds.length === 0 && lockedAll > 0) {
+        return lockedRefusal(state, state.name, splitLocked(doc, pool.filter((e) => isEntityVisible(e, doc))));
+      }
       return withLockedSkipped({
         nextState: {
           ...state,
           entityIds: allIds,
           prompt: state.name === 'SMARTDIM' ? `${allIds.length} selected. Choose Done or press Enter.` :
-            `${state.name} ${allIds.length} object(s) selected — click more or press Enter:`,
+            selectCountPrompt(state, allIds.length),
         },
         selection: new Set(allIds),
-        logs: [`${state.name}: Selected all ${allIds.length} unlocked visible object(s). ${state.name === 'SMARTDIM' ? 'Choose Done or press Enter.' : 'Press Enter to continue.'}`],
+        logs: [`${state.name}: Selected all ${allIds.length} unlocked visible object(s). ${state.name === 'SMARTDIM' ? 'Choose Done or press Enter.' : state.name === 'ERASE' ? 'Press Enter to erase.' : 'Press Enter to continue.'}`],
       }, state.name, lockedAll);
     }
     if (upper === 'L' || upper === 'LAST') {
       const lastEnt = [...doc.entities].reverse().find((e) => isEntityVisible(e, doc) && !isEntityLocked(e, doc));
-      if (!lastEnt) return { nextState: state, logs: [`${state.name}: No unlocked visible objects in drawing.`] };
+      if (!lastEnt) {
+        const lockedVisible = splitLocked(doc, doc.entities.filter((e) => isEntityVisible(e, doc)));
+        if (lockedVisible.locked.length > 0) return lockedRefusal(state, state.name, lockedVisible);
+        return { nextState: state, logs: [`${state.name}: No unlocked visible objects in drawing.`] };
+      }
       const set = new Set(state.entityIds ?? []);
       set.add(lastEnt.id);
       const arr = Array.from(set);
@@ -7313,7 +7410,7 @@ function handleCommandInputInner(
         nextState: {
           ...state,
           entityIds: arr,
-          prompt: `${state.name} ${arr.length} object(s) selected — click more or press Enter:`,
+          prompt: selectCountPrompt(state, arr.length),
         },
         selection: set,
         logs: [`${state.name}: Added last object (${lastEnt.type}).`],
@@ -7331,7 +7428,7 @@ function handleCommandInputInner(
         nextState: {
           ...state,
           entityIds: arr,
-          prompt: `${state.name} ${arr.length} object(s) selected — click more or press Enter:`,
+          prompt: selectCountPrompt(state, arr.length),
         },
         selection: set,
         logs: [`${state.name}: ${arr.length} object(s) in previous selection.`],
@@ -7580,8 +7677,8 @@ function handleCommandInputInner(
     return { nextState: state, logs: [`CONSTRAINT: ${paramMsg('pickHelp')}`] };
   }
 
-  // Direct AutoCAD `ALL`, `L`/`LAST`, `P`/`PREVIOUS`, `W`/`WINDOW`, `C`/`CROSSING` keywords for ERASE & EXPLODE
-  if (state.name === 'ERASE' || state.name === 'EXPLODE') {
+  // Direct `ALL`, `L`/`LAST`, `P`/`PREVIOUS`, `W`/`WINDOW`, `C`/`CROSSING` keywords for EXPLODE
+  if (state.name === 'EXPLODE') {
     if (upper === 'W' || upper === 'WINDOW' || upper === 'C' || upper === 'CROSSING') {
       const isCrossing = upper === 'C' || upper === 'CROSSING';
       return {
@@ -8490,28 +8587,24 @@ function handleCommandInputInner(
     };
   }
 
-  // LENGTHEN options
+  // LENGTHEN options & numeric values (English, legacy DE, and every UI language's displayed option words/initials)
   if (state.name === 'LENGTHEN') {
-    if (upper === 'DE' || upper === 'DELTA') {
-      return { nextState: { ...state, mode: 'WAIT_DELTA', prompt: 'LENGTHEN Enter delta length (positive or negative):', options: [] } };
+    const kwMode = lengthenModeKeyword(trimmed);
+    if (kwMode) {
+      return { nextState: lengthenWaitState(state, kwMode) };
     }
-    if (upper === 'P' || upper === 'PERCENT') {
-      return { nextState: { ...state, mode: 'WAIT_PERCENT', prompt: 'LENGTHEN Enter percentage (e.g. 150 or 50):', options: [] } };
+    const curMode = lengthenCurrentMode(state);
+    if (parsed.kind === 'number') {
+      const err = validateLengthenValue(curMode, parsed.value);
+      if (err) {
+        return { nextState: lengthenWaitState(state, curMode), logs: [err] };
+      }
+      return { nextState: lengthenReadyState(state, curMode, parsed.value) };
     }
-    if (upper === 'T' || upper === 'TOTAL') {
-      return { nextState: { ...state, mode: 'WAIT_TOTAL', prompt: 'LENGTHEN Enter desired total length:', options: [] } };
-    }
-    if (state.mode?.startsWith('WAIT_') && parsed.kind === 'number') {
-      const m = state.mode === 'WAIT_DELTA' ? 'delta' : state.mode === 'WAIT_PERCENT' ? 'percent' : 'total';
-      return {
-        nextState: {
-          ...state,
-          mode: m,
-          numbers: [parsed.value],
-          prompt: `LENGTHEN Mode=${m} (${parsed.value}). Click open line, arc, polyline, or spline near end to lengthen:`,
-          options: [{ label: 'Delta', keyword: 'DE' }, { label: 'Percent', keyword: 'P' }, { label: 'Total', keyword: 'T' }],
-        },
-      };
+    if (parsed.kind === 'point' && !isTypedCommaModeActive() && !state.mode?.startsWith('WAIT_')) {
+      // Scripts and LISP pass x,y coordinates to pick an object after setting Delta/Percent/Total.
+    } else {
+      return { nextState: lengthenWaitState(state, curMode), logs: [LENGTHEN_MESSAGES.invalidInput[curMode]] };
     }
   }
 
@@ -9169,7 +9262,11 @@ function handleCommandInputInner(
   // Single-number steps must never fall through to handleCommandPoint (which would turn "80,5" or "12,5" into a
   // wrong rectangle corner, donut center, object click, etc. — komma-forvalg-tal-01).
   if (parsed.kind === 'point' && commandStepCommaRole(state) === 'number-only') {
-    const scriptPickAllowed = !isTypedCommaModeActive() && (state.name === 'OFFSET' || state.name === 'POLYGON');
+    const scriptPickAllowed =
+      !isTypedCommaModeActive() &&
+      (state.name === 'OFFSET' ||
+        state.name === 'POLYGON' ||
+        (state.name === 'LENGTHEN' && !state.mode?.startsWith('WAIT_')));
     if (!scriptPickAllowed) {
       return { nextState: state, logs: [`Invalid input "${trimmed}" for ${state.name}.`] };
     }
@@ -9367,7 +9464,10 @@ export function computeCommandPreview(
   const rubberBands: { p1: Point2D; p2: Point2D; color?: string; dashed?: boolean }[] = [];
 
   // Window / Crossing picked with two clicks: show the box from the first corner to the cursor.
-  if ((state.mode === 'SELECT_W' || state.mode === 'SELECT_C') && state.points.length === 1) {
+  if (
+    ((state.mode === 'SELECT_W' || state.mode === 'SELECT_C') || (state.name === 'UX_PICK' && state.mode === 'plot-window')) &&
+    state.points.length === 1
+  ) {
     const a = state.points[0];
     const crossing = state.mode === 'SELECT_C';
     const color = crossing ? '#22c55e' : '#3b82f6';

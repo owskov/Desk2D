@@ -574,6 +574,47 @@ function buildCompiledRegionSnap(entity: RegionEntity): CompiledRegionSnap {
   };
 }
 
+export function findRegionCorner(
+  snap: CompiledRegionSnap,
+  loopIndex: number,
+  vertexIndex: number,
+): RegionCorner | undefined {
+  const corners = snap.corners;
+  let lo = 0;
+  let hi = corners.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    const c = corners[mid];
+    if (c.loopIndex === loopIndex && c.vertexIndex === vertexIndex) return c;
+    if (c.loopIndex < loopIndex || (c.loopIndex === loopIndex && c.vertexIndex < vertexIndex)) {
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return undefined;
+}
+
+export function findRegionCurve(
+  snap: CompiledRegionSnap,
+  curveIndex: number,
+): CompiledRegionCurve | undefined {
+  const curves = snap.curves;
+  if (curveIndex >= 0 && curveIndex < curves.length && curves[curveIndex].curveIndex === curveIndex) {
+    return curves[curveIndex];
+  }
+  let lo = 0;
+  let hi = curves.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    const ci = curves[mid].curveIndex;
+    if (ci === curveIndex) return curves[mid];
+    if (ci < curveIndex) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  return undefined;
+}
+
 export function getCachedRegionSnapData(entity: RegionEntity): CompiledRegionSnap {
   const loops = entity.loops;
   const loopsLen = loops.length;
@@ -1078,17 +1119,16 @@ export function transformRegionCurvesByMatrix(
 }
 
 /**
- * Update curve metadata during STRETCH / partial vertex shift:
- * - All vertices of a curve span moved identically -> translate its center by `(dx, dy)`.
- * - Zero vertices of a curve span moved -> keep unchanged.
- * - Partially moved (deformed!) -> downgrade to `smooth` so OSNAP never reports a wrong center/radius.
+ * Update curve metadata during STRETCH / partial vertex shift with independent per-vertex X/Y deltas:
+ * - Every vertex of a curve span shifts by the exact same `(sdx, sdy)` -> translate its center by `(sdx, sdy)`.
+ * - Vertices of a curve span shift by different deltas (deformed!) -> downgrade to `smooth` so OSNAP never
+ *   reports a wrong center, radius, or quadrant.
  */
-export function stretchRegionCurves(
+export function stretchRegionCurvesByDelta(
   prevLoops: readonly Point2D[][],
   curves: readonly RegionCurveSpan[] | undefined,
-  isMoved: (p: Point2D) => boolean,
-  dx: number,
-  dy: number,
+  deltaX: (p: Point2D) => number,
+  deltaY: (p: Point2D) => number,
 ): RegionCurveSpan[] | undefined {
   if (!curves || curves.length === 0) return undefined;
   const out: RegionCurveSpan[] = [];
@@ -1102,14 +1142,19 @@ export function stretchRegionCurves(
     const n = loop.length;
     const sv = c.kind === 'circle' || c.startVertex === undefined ? 0 : c.startVertex;
     const vCount = c.kind === 'circle' || c.edgeCount === undefined ? n : c.edgeCount + 1;
-    let movedCount = 0;
-    for (let k = 0; k < vCount; k++) {
-      if (isMoved(loop[(sv + k) % n])) movedCount++;
+    const p0 = loop[sv % n];
+    const sdx0 = deltaX(p0);
+    const sdy0 = deltaY(p0);
+    let uniform = true;
+    for (let k = 1; k < vCount; k++) {
+      const pk = loop[(sv + k) % n];
+      if (Math.abs(deltaX(pk) - sdx0) > 1e-9 || Math.abs(deltaY(pk) - sdy0) > 1e-9) {
+        uniform = false;
+        break;
+      }
     }
-    if (movedCount === 0) {
-      out.push({ ...c, center: { ...c.center } });
-    } else if (movedCount === vCount) {
-      out.push({ ...c, center: { x: c.center.x + dx, y: c.center.y + dy } });
+    if (uniform) {
+      out.push({ ...c, center: { x: c.center.x + sdx0, y: c.center.y + sdy0 } });
     } else {
       // Partially stretched: curve is deformed, never keep a stale circle/ellipse center!
       const sm: RegionSmoothSpan =
@@ -1120,6 +1165,27 @@ export function stretchRegionCurves(
     }
   }
   return out.length > 0 ? out : undefined;
+}
+
+/**
+ * Update curve metadata during STRETCH / partial vertex shift:
+ * - All vertices of a curve span moved identically -> translate its center by `(dx, dy)`.
+ * - Zero vertices of a curve span moved -> keep unchanged.
+ * - Partially moved (deformed!) -> downgrade to `smooth` so OSNAP never reports a wrong center/radius.
+ */
+export function stretchRegionCurves(
+  prevLoops: readonly Point2D[][],
+  curves: readonly RegionCurveSpan[] | undefined,
+  isMoved: (p: Point2D) => boolean,
+  dx: number,
+  dy: number,
+): RegionCurveSpan[] | undefined {
+  return stretchRegionCurvesByDelta(
+    prevLoops,
+    curves,
+    (p) => (isMoved(p) ? dx : 0),
+    (p) => (isMoved(p) ? dy : 0),
+  );
 }
 
 // ---------- SERIALIZATION & VALIDATION (DXF XDATA + .f2d JSON) ----------

@@ -499,7 +499,7 @@ export function expandPartsWithHoles(doc: CadDocument, ids: readonly string[]): 
 
 /** Geometry-only signature of an outline (ignores id, layer, colour…) so kerf toolpaths can tell when their source changed. */
 export function camGeometrySignature(ent: CadEntity): string {
-  const { id: _id, layer: _l, color: _c, colorAci: _ca, colorTrueColor: _ct, linetype: _lt, lineweight: _lw, ltscale: _ls, visible: _v, transparency: _t, cutListMeta: _m, camKerf: _k, dxfHandle: _h, groupId: _g, url: _u, ...geom } = ent as CadEntity & Record<string, unknown>;
+  const { id: _id, layer: _l, color: _c, colorAci: _ca, colorTrueColor: _ct, linetype: _lt, lineweight: _lw, ltscale: _ls, visible: _v, transparency: _t, cutListMeta: _m, camKerf: _k, camDogbone: _db, dxfHandle: _h, groupId: _g, url: _u, ...geom } = ent as CadEntity & Record<string, unknown>;
   const json = JSON.stringify(geom);
   let h = 5381;
   for (let i = 0; i < json.length; i++) h = ((h << 5) + h + json.charCodeAt(i)) | 0;
@@ -1359,7 +1359,14 @@ export function applyDogBoneFillets(
     return { entity: pl, cornersModified: 0 };
   }
 
-  return { entity: { ...pl, vertices: outVerts }, cornersModified };
+  return {
+    entity: {
+      ...pl,
+      vertices: outVerts,
+      ...(cornersModified > 0 ? { camDogbone: { bitDiameter: toolDiameter, style } } : {}),
+    },
+    cornersModified,
+  };
 }
 
 /**
@@ -1656,7 +1663,10 @@ export interface GcodeExportOptions {
   safeZ?: number;
   feedRate?: number;
   plungeRate?: number;
+  /** Spindle RPM (M3 S<rpm>; 0 skips spindle spin-up dwell). */
   spindleRpm?: number;
+  /** Spindle spin-up dwell in seconds after M3 S<rpm> (default 3 s when spindleRpm > 0; 0 disables). */
+  spindleDwellSec?: number;
   leadInLength?: number;
   holdingTabs?: number;
   tabWidth?: number;
@@ -1667,6 +1677,8 @@ export interface GcodeExportOptions {
   postProcessor?: CamPostProcessor;
   /** Tool number for T<n> M6 tool-change header (default 1) (GAP-13) */
   toolNumber?: number;
+  /** Human-readable tool name for the top-of-file header comment (sanitized to controller-safe ASCII). */
+  toolName?: string;
   /** Tool diameter in output units (used for drill recognition & header comment) (GAP-13) */
   toolDiameter?: number;
   /** Controller-side cutter radius compensation G41 (left) / G42 (right) with G40 cancel (GAP-13) */
@@ -2054,35 +2066,35 @@ export function exportDocumentToGcode(
   // Cut open scribe/engraving paths & deepest nested contours FIRST, working outward to outer profiles LAST
   paths.sort((a, b) => b.depth - a.depth || a.area - b.area);
 
-  // Normalize closed loop winding when cutter radius compensation (G41/G42) is active so the
-  // compensated tool center ALWAYS offsets onto the waste side (never gouging the part!):
-  // - G41 (tool LEFT of motion): Outer profile -> CW (waste on left/outside), Inner cutout -> CCW (waste on left/inside)
-  // - G42 (tool RIGHT of motion): Outer profile -> CCW (waste on right/outside), Inner cutout -> CW (waste on right/inside)
-  if (effectiveCutterComp !== 'none') {
-    for (const p of paths) {
-      if (!p.closed || p.pts.length < 3) continue;
-      const isCCW = signedPolygonArea(p.pts) >= 0;
-      const wantCCW = effectiveCutterComp === 'G41' ? !p.isOuter : p.isOuter;
-      if (isCCW !== wantCCW) {
-        p.pts = [p.pts[0], ...p.pts.slice(1).reverse()];
+  // Normalize closed loop winding so identical contours ALWAYS cut in one fixed direction regardless of how they were drawn:
+  // - Climb milling (default when cutterComp is 'none', and required for G41 — tool LEFT of motion, M3 CW spindle):
+  //   Outer profile -> CW (material on right, waste on left/outside), Inner cutout -> CCW (material on right, waste on left/inside)
+  // - Conventional milling (required for G42 — tool RIGHT of motion):
+  //   Outer profile -> CCW (waste on right/outside), Inner cutout -> CW (waste on right/inside)
+  for (const p of paths) {
+    if (!p.closed || p.pts.length < 3) continue;
+    const isCCW = signedPolygonArea(p.pts) >= 0;
+    const wantCCW = effectiveCutterComp === 'G42' ? p.isOuter : !p.isOuter;
+    if (isCCW !== wantCCW) {
+      p.pts = [p.pts[0], ...p.pts.slice(1).reverse()];
+    }
+    if (effectiveCutterComp === 'none') continue;
+    // Start in the middle of the longest edge: a straight (180°) waste side there, so the perpendicular comp
+    // lead-in never lies along a neighbouring edge (rectangular holes) and the G41 entry / G40 exit never cut
+    // into the corner next to the start (a vertex start would gouge an inside corner).
+    let best = -1;
+    let bestLen = 0;
+    for (let k = 0; k < p.pts.length; k++) {
+      const l = dist(p.pts[k], p.pts[(k + 1) % p.pts.length]);
+      if (l > bestLen) {
+        bestLen = l;
+        best = k;
       }
-      // Start in the middle of the longest edge: a straight (180°) waste side there, so the perpendicular comp
-      // lead-in never lies along a neighbouring edge (rectangular holes) and the G41 entry / G40 exit never cut
-      // into the corner next to the start (a vertex start would gouge an inside corner).
-      let best = -1;
-      let bestLen = 0;
-      for (let k = 0; k < p.pts.length; k++) {
-        const l = dist(p.pts[k], p.pts[(k + 1) % p.pts.length]);
-        if (l > bestLen) {
-          bestLen = l;
-          best = k;
-        }
-      }
-      if (best >= 0 && bestLen > 1e-6) {
-        const a = p.pts[best], b = p.pts[(best + 1) % p.pts.length];
-        const mid = pt((a.x + b.x) / 2, (a.y + b.y) / 2);
-        p.pts = [mid, ...p.pts.slice(best + 1), ...p.pts.slice(0, best + 1)];
-      }
+    }
+    if (best >= 0 && bestLen > 1e-6) {
+      const a = p.pts[best], b = p.pts[(best + 1) % p.pts.length];
+      const mid = pt((a.x + b.x) / 2, (a.y + b.y) / 2);
+      p.pts = [mid, ...p.pts.slice(best + 1), ...p.pts.slice(0, best + 1)];
     }
   }
 
@@ -2188,6 +2200,25 @@ export function exportDocumentToGcode(
       `Desk2D 2D CAM G-Code [${postProcessor.toUpperCase()}] (${paths.length} paths, ${drillHoles.length} drill(s), ${passes.length} pass(es), skipped=${skippedCount + leftOutCount})`,
     ),
   );
+  const sanitizeHeaderText = (txt: string): string =>
+    txt
+      .replace(/"/g, 'in')
+      .replace(/[();%]/g, '')
+      .replace(/[^\x20-\x7E]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const fmtHeaderNum = (n: number): string => String(Number(n.toFixed(outUnits === 'in' ? 4 : 3)));
+  const cleanToolName = options.toolName ? sanitizeHeaderText(options.toolName) : '';
+  const toolLabel = cleanToolName ? `T${toolNumber} ${cleanToolName}` : `T${toolNumber}`;
+  const diaLabel = toolDia !== undefined ? `${fmtHeaderNum(toolDia)} ${outUnits}` : 'not specified';
+  lines.push(
+    comment(
+      `Tool: ${toolLabel}, diameter ${diaLabel}, depth ${fmtHeaderNum(cutDepth)} ${outUnits}, passes ${passes.length}, units ${outUnits}`,
+    ),
+  );
+  lines.push(
+    comment('Z0: top surface of material, Z+ above material, Z- cuts down into material'),
+  );
   if (leftOutCount > 0) {
     lines.push(comment(`NOT CUT: ${leftOutCount} outline(s) narrower than the tool were left out (${options.leftOut!.sizes}); cut them in a separate file with a narrower tool`));
   }
@@ -2217,6 +2248,29 @@ export function exportDocumentToGcode(
   }
   lines.push(`G0 Z${fmt(safeZ)}`);
   lines.push(`M3 S${Math.round(rpm)}`);
+  const spindleDwellSec =
+    options.spindleDwellSec !== undefined
+      ? Math.max(0, options.spindleDwellSec)
+      : 3;
+  if (rpm > 0 && spindleDwellSec > 0) {
+    const secLabel = fmtHeaderNum(spindleDwellSec);
+    // Controller-verified G4 spin-up dwell syntax:
+    // - GRBL v1.1: G4 P<seconds>
+    // - Marlin:    G4 S<seconds> (P is milliseconds in Marlin)
+    // - LinuxCNC:  G4 P<seconds>
+    // - Mach3/4:   G4 P<seconds with decimal> (Mach4 requires decimal point for seconds; integer P is ms)
+    // - Fanuc:     G4 P<integer ms> (Fanuc alarms PS0007 on decimal point in P; avoids X word ambiguity)
+    if (postProcessor === 'marlin') {
+      lines.push(withComment(`G4 S${secLabel}`, `Spindle spin-up dwell ${secLabel} s`));
+    } else if (postProcessor === 'mach3') {
+      const machSec = Number.isInteger(spindleDwellSec) ? `${spindleDwellSec}.0` : secLabel;
+      lines.push(withComment(`G4 P${machSec}`, `Spindle spin-up dwell ${secLabel} s`));
+    } else if (postProcessor === 'fanuc') {
+      lines.push(withComment(`G4 P${Math.max(1, Math.round(spindleDwellSec * 1000))}`, `Spindle spin-up dwell ${secLabel} s`));
+    } else {
+      lines.push(withComment(`G4 P${secLabel}`, `Spindle spin-up dwell ${secLabel} s`));
+    }
+  }
   if (options.coolant) lines.push('M8');
 
   const planned: Array<{
