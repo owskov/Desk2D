@@ -170,6 +170,20 @@ export interface DimStyle {
   /** Auto-wrap width for multiline dimension text (0 = single line) (FR-024) */
   multilineWrapWidth?: number;
   annotative?: boolean;
+  /**
+   * What happens when the value is moved away from its place (DIMTMOVE / DIMSTYLE group 279): 0 = the dimension line
+   * moves with it (missing), 1 = a leader is drawn to it, 2 = it moves freely without a line.
+   */
+  textMove?: 0 | 1 | 2;
+  /**
+   * What moves out when value and arrows do not fit between the extension lines (DIMATFIT / group 289): 0 = both,
+   * 1 = the arrows first, 2 = the value first, 3 = whichever fits best (missing).
+   */
+  fit?: 0 | 1 | 2 | 3;
+  /** Keep the value between the extension lines, also when it does not fit (DIMTIX / group 174). Missing = no. */
+  textInside?: boolean;
+  /** Draw the dimension line between the extension lines also when the arrows are outside (DIMTOFL / group 172). Missing = yes. */
+  lineInside?: boolean;
 }
 
 /** DimStyle fields a single dimension may override (DIMTXT, DIMASZ, DIMEXO, DIMEXE, DIMDEC, DIMLFAC, DIMRND, DIMLUNIT, DIMZIN). */
@@ -185,6 +199,10 @@ export type DimStyleOverrides = Partial<
     | 'roundOff'
     | 'unitFormat'
     | 'zeroSuppression'
+    | 'textMove'
+    | 'fit'
+    | 'textInside'
+    | 'lineInside'
   >
 >;
 
@@ -630,6 +648,47 @@ export interface GradientEntity extends BaseEntity {
   exactLoops?: (ExactLoopArea | null)[];
 }
 
+export interface RegionArcSpan {
+  kind: 'arc';
+  loopIndex: number;
+  startVertex: number;
+  edgeCount: number;
+  center: Point2D;
+  radius: number;
+  startAngle: number;
+  endAngle: number;
+  clockwise: boolean;
+}
+
+export interface RegionCircleSpan {
+  kind: 'circle';
+  loopIndex: number;
+  center: Point2D;
+  radius: number;
+}
+
+export interface RegionEllipseSpan {
+  kind: 'ellipse';
+  loopIndex: number;
+  startVertex?: number;
+  edgeCount?: number;
+  center: Point2D;
+  rx: number;
+  ry: number;
+  rotation: number;
+  startAngle?: number;
+  endAngle?: number;
+}
+
+export interface RegionSmoothSpan {
+  kind: 'smooth';
+  loopIndex: number;
+  startVertex?: number;
+  edgeCount?: number;
+}
+
+export type RegionCurveSpan = RegionArcSpan | RegionCircleSpan | RegionEllipseSpan | RegionSmoothSpan;
+
 export interface RegionEntity extends BaseEntity {
   type: 'region';
   /** Outer & hole polygon loops (even-odd winding) */
@@ -637,6 +696,8 @@ export interface RegionEntity extends BaseEntity {
   fillOpacity?: number;
   /** Exact area of each loop whose points sample arcs, shared with HATCH. */
   exactLoops?: (ExactLoopArea | null)[];
+  /** Exact source curve spans (circles, circular arcs, ellipses, smooth splines) for accurate OSNAP without guessing. */
+  curves?: RegionCurveSpan[];
 }
 
 export type DimensionKind =
@@ -652,6 +713,8 @@ export type DimensionKind =
 export interface DimensionAssocRef {
   entityId: string;
   pointRole: 'p1' | 'p2' | 'center' | 'start' | 'end' | 'vertex' | 'rim' | 'edge';
+  /** Optional loop index for multi-loop entities such as `region` */
+  loopIndex?: number;
   vertexIndex?: number;
   angle?: number;
 }
@@ -663,6 +726,12 @@ export interface DimensionEntity extends BaseEntity {
   p2: Point2D; // linear/aligned end, angular ray1 point, circle rim / arc start
   p3?: Point2D; // angular ray2 point, arcLength end point
   textPos: Point2D; // dimension line location
+  /**
+   * Where the value was moved to (DXF group 11 with flag 128, DWG text_midpt). Missing = its own place. As in the
+   * file: with DIMTMOVE 0 a point on the dimension line (the value stands on it), with 1 the end of the leader (the
+   * value starts there), with 2 the middle of the value.
+   */
+  userTextPos?: Point2D;
   linearDir?: 'auto' | 'horizontal' | 'vertical';
   /** Explicit measurement axis angle in radians for rotated linear dimensions (AutoCAD DXF group 50) */
   rotation?: number;

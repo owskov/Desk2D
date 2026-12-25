@@ -37,6 +37,7 @@ export * from './instanceAutosave';
 export * from './appPreferences';
 export * from './windowTitle';
 export * from './spatialIndex';
+export * from './regionSnap';
 export * from './helpContent';
 export * from './v4ModifyOps';
 export * from './v4BlockAndDataOps';

@@ -30,7 +30,8 @@ function ezdxfStylePlan(): string {
     [1070, 41], [1040, 150], // DIMASZ
     [1070, 271], [1070, 0], // DIMDEC
     [1070, 144], [1040, 1], // DIMLFAC
-    [1070, 279], [1070, 1], // DIMTMOVE: not applied by Desk2D, must survive a save
+    [1070, 279], [1070, 1], // DIMTMOVE: applied since maal-tekst-udenfor-01, must survive a save
+    [1070, 280], [1070, 1], // DIMJUST: not applied by Desk2D, must survive a save
     [1070, 341], [1005, '2B'], // DIMLDRBLK handle: handles are renumbered on save, so not written back
     [1002, '}'],
     [0, 'ENDSEC'], [0, 'EOF'],
@@ -69,7 +70,10 @@ describe('DXF per-dimension DSTYLE overrides', () => {
     expect(shown(reopened)).toEqual([{ label: '10000', textHeight: 250, arrowSize: 150 }]);
     expect(dims(reopened)[0].styleName).toBe('EZDXF');
     // Unknown overrides are written back unchanged; handle references are not.
-    expect(dims(reopened)[0].dstyleUnmapped).toEqual([[279, 1070, '1']]);
+    expect(dims(reopened)[0].dstyleUnmapped).toEqual([[280, 1070, '1']]);
+    // DIMTMOVE is applied (maal-tekst-udenfor-01) and written back as an override.
+    expect(dims(reopened)[0].styleOverrides?.textMove).toBe(1);
+    expect(saved).toMatch(/\n\s*1070\r?\n\s*279\r?\n\s*1070\r?\n\s*1\r?\n/);
     expect(saved).not.toMatch(/\n\s*1070\r?\n\s*341\r?\n/);
   });
 

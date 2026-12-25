@@ -1609,3 +1609,72 @@ describe('Sub-pixel LOD for text, mtext, hatch, and dimension without breaking b
     expect(rec.count('fillText')).toBe(paperTexts);
   });
 });
+
+// ---------- 17. A MOVED DIMENSION VALUE ZOOMED OUT AND ON LARGE DRAWINGS (maal-tekst-udenfor-01) ----------
+
+describe('a dimension value moved outside its dimension line, zoomed out and on large drawings', () => {
+  const overlay = {
+    selectedIds: new Set<string>(), hoveredId: null as string | null, hoveredGrip: null, activeGrip: null,
+    previewEntities: [], rubberBands: [], selectionBox: null, snap: null, cursorScreen: null, cursorWorld: null,
+    basePoint: null, activeCommand: null, theme: 'dark' as const, showCrosshair: false,
+  };
+  const W = 800;
+  const H = 600;
+
+  /** 2,000 short lines far away (a large drawing) and one 100 mm dimension whose value was moved to x 400. */
+  function largeDoc(): { doc: CadDocument; dim: DimensionEntity } {
+    const doc = createBlankDocument('MovedValueLarge', 'mm');
+    doc.settings.gridVisible = false;
+    doc.dimStyle = { ...doc.dimStyle, textHeight: 2.5, arrowSize: 2.5 };
+    doc.dimStyles = [doc.dimStyle];
+    for (let i = 0; i < 2000; i++) {
+      const x = 5000 + (i % 50) * 40;
+      const y = 5000 + Math.floor(i / 50) * 40;
+      doc.entities.push({ ...makeBaseProps(doc), id: `ln_${i}`, type: 'line', p1: { x, y }, p2: { x: x + 20, y } } as CadEntity);
+    }
+    const dim = {
+      ...makeBaseProps(doc), id: 'moved', type: 'dimension', dimType: 'linear', linearDir: 'horizontal',
+      p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 }, textPos: { x: 50, y: 10 }, userTextPos: { x: 400, y: 10 },
+    } as DimensionEntity;
+    doc.entities.push(dim);
+    return { doc, dim };
+  }
+  const toScreenX = (doc: CadDocument, x: number) => W / 2 + (x - doc.camera.x) * doc.camera.zoom;
+
+  it('draws the value at its moved place when only the value is in view (the dimension line itself is off screen)', () => {
+    const { doc, dim } = largeDoc();
+    const label = computeDimensionGeometry(dim, doc).label;
+    doc.camera = { x: 400, y: 10, zoom: 8 };
+    resetCtx();
+    renderCadScene(ctx, W, H, doc, overlay);
+    const i = rec.calls.findIndex((c) => c.name === 'fillText' && c.args[0] === label);
+    expect(i, `the moved value "${label}" is not drawn`).toBeGreaterThan(-1);
+    const at = rec.calls.slice(0, i).filter((c) => c.name === 'translate').pop()!;
+    // The value's middle stands on screen near the middle of the view, where x 400 is.
+    expect(Math.abs(at.args[0] - toScreenX(doc, 400))).toBeLessThan(40);
+  });
+
+  it('still draws the continued dimension line out to the moved value when zoomed out so far that the value itself is too small to draw', () => {
+    const { doc } = largeDoc();
+    // Lettering 2.5 mm at zoom 0.4 is 1 px: too small for text, but the dimension spans 160 px.
+    doc.camera = { x: 200, y: 10, zoom: 0.4 };
+    resetCtx();
+    renderCadScene(ctx, W, H, doc, overlay);
+    // With the dimension line following the value, the stored place (y 10) lies on the dimension line.
+    const lineY = H / 2 - (10 - doc.camera.y) * doc.camera.zoom;
+    const xs = rec.calls
+      .filter((c) => (c.name === 'lineTo' || c.name === 'moveTo') && Math.abs((c.args[1] as number) - lineY) < 1)
+      .map((c) => c.args[0] as number);
+    // The dimension line is continued past the second extension line (x 100) to the value at x 400.
+    expect(xs.some((x) => x > toScreenX(doc, 380))).toBe(true);
+  });
+
+  it('keeps a tiny stub that reaches the moved value when the whole dimension is a few pixels wide', () => {
+    const { doc } = largeDoc();
+    doc.camera = { x: 200, y: 10, zoom: 0.008 };
+    resetCtx();
+    renderCadScene(ctx, W, H, doc, { ...overlay, selectedIds: new Set(['moved']) });
+    const sel = rec.named('stroke').filter((s) => s.state.strokeStyle === '#60a5fa');
+    expect(sel.length).toBeGreaterThan(0);
+  });
+});

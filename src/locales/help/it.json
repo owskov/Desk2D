@@ -556,6 +556,43 @@
         "Fai doppio clic su un testo, un testo multilinea, una quota, una direttrice o una tabella per digitare il nuovo testo in Proprietà. Enter o uscire dal campo lo salva come un solo passo di annullamento; Esc mantiene il testo precedente."
       ]
     },
+    "dimension-value-place": {
+      "title": "Sposta il valore di una quota o mettilo fuori",
+      "summary": "Metti il valore di una quota dove vuoi, per esempio fuori dalla linea di quota, e rimettilo al suo posto con un clic.",
+      "coreTitle": "Sposta il valore di una quota o mettilo fuori",
+      "coreSummary": "Metti il valore di una quota dove vuoi, per esempio fuori dalla linea di quota, e rimettilo al suo posto con un clic.",
+      "keywords": [
+        "quota",
+        "quotatura",
+        "dim",
+        "valore",
+        "testo di quota",
+        "sposta valore",
+        "sposta testo",
+        "fuori",
+        "frecce fuori",
+        "rimetti a posto",
+        "ripristina",
+        "grip",
+        "linea di richiamo",
+        "stretta",
+        "dimtedit",
+        "dimtmove",
+        "dimatfit",
+        "lineare",
+        "allineata",
+        "angolare",
+        "lunghezza d’arco"
+      ],
+      "steps": [
+        "Seleziona una quota lineare, allineata, angolare o di lunghezza d’arco. Sul suo valore c’è un grip.",
+        "Fai clic sul grip del valore, poi fai clic dove deve andare il valore, per esempio fuori dalla linea di quota. Esc annulla e Ctrl+Z torna indietro.",
+        "In DIMSTYLE, «Quando il valore viene spostato» sceglie cosa succede: «La linea di quota segue il valore», «Una linea porta al valore» o «Il valore resta da solo, senza linea». «Salva e imposta stile di quota corrente» usa la scelta per tutte le quote con quello stile. Vale anche per i valori che non hanno spazio tra le linee di estensione e vanno fuori da soli.",
+        "Per rimettere il valore al centro della linea di quota, seleziona la quota e scegli «Rimetti il valore al suo posto» in Proprietà.",
+        "Se c’è poco spazio tra le linee di estensione, le frecce vanno fuori da sole, e anche il valore se non ci sta. Le quote con spazio restano come prima.",
+        "Il valore resta dove l’hai messo quando salvi in DXF o DWG e riapri il file, in PDF e SVG, e dopo MOVE, ROTATE, SCALE, MIRROR, STRETCH e annulla."
+      ]
+    },
     "parametric-constraints": {
       "title": "Vincoli parametrici 2D, misure ed estrazione BOM",
       "summary": "Blocca le relazioni geometriche tra entità e misura all'istante distanze, aree e conteggi di oggetti.",

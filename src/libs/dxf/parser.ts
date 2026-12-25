@@ -43,6 +43,8 @@ function createDxfExpansionBudget(): DxfExpansionBudget {
 import {
   aciToHex,
   ALL_LINETYPES,
+  decodeRegionCurvesXdata,
+  mirrorRegionCurves,
   BlockDefinition,
   InsertEntity,
   CadDocument,
@@ -940,9 +942,23 @@ const DSTYLE_OVERRIDE_FIELDS: Record<number, keyof DimStyleOverrides> = {
   45: 'roundOff', // DIMRND
   277: 'unitFormat', // DIMLUNIT
   78: 'zeroSuppression', // DIMZIN
+  279: 'textMove', // DIMTMOVE
+  289: 'fit', // DIMATFIT
+  174: 'textInside', // DIMTIX
+  172: 'lineInside', // DIMTOFL
 };
 
-function dstyleOverrideValue(field: keyof DimStyleOverrides, raw: string): number | undefined {
+/** DIMTMOVE, DIMATFIT, DIMTIX and DIMTOFL as Desk2D keeps them (maal-tekst-udenfor-01); undefined when not valid. */
+export function dimFitStyleValue(field: 'textMove' | 'fit' | 'textInside' | 'lineInside', raw: unknown): DimStyle[typeof field] | undefined {
+  const v = Number(raw);
+  if (!Number.isInteger(v)) return undefined;
+  if (field === 'textMove') return v === 0 || v === 1 || v === 2 ? v : undefined;
+  if (field === 'fit') return v === 0 || v === 1 || v === 2 || v === 3 ? v : undefined;
+  return v === 0 ? false : v === 1 ? true : undefined;
+}
+
+function dstyleOverrideValue(field: keyof DimStyleOverrides, raw: string): DimStyleOverrides[keyof DimStyleOverrides] | undefined {
+  if (field === 'textMove' || field === 'fit' || field === 'textInside' || field === 'lineInside') return dimFitStyleValue(field, raw);
   const v = Number(raw);
   if (!Number.isFinite(v)) return undefined;
   switch (field) {
@@ -1002,7 +1018,7 @@ export function parseDxfDimensionDstyle(pairs: readonly DxfPair[]): Pick<Dimensi
     const field = DSTYLE_OVERRIDE_FIELDS[dimvar];
     const value = field ? dstyleOverrideValue(field, next.value) : undefined;
     if (field && value !== undefined) {
-      (out.styleOverrides ??= {})[field] = value;
+      ((out.styleOverrides ??= {}) as Record<string, unknown>)[field] = value;
     } else if (next.code !== 1005) {
       (out.dstyleUnmapped ??= []).push([dimvar, next.code, next.value]);
     }
@@ -1956,7 +1972,18 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       if (xd?.tag === 'REGION') {
         const { transparency: _t, ...regionBase } = base;
         void _t;
-        return { ...regionBase, type: 'region', loops, fillOpacity: xd.reals[0] ?? 0.18, ...exact };
+        let curves = decodeRegionCurvesXdata(xd.strings);
+        if (flipOcsX && curves) {
+          curves = mirrorRegionCurves(curves, { x: 0, y: 0 }, { x: 0, y: 1 });
+        }
+        return {
+          ...regionBase,
+          type: 'region',
+          loops,
+          fillOpacity: xd.reals[0] ?? 0.18,
+          ...exact,
+          ...(curves ? { curves } : {}),
+        };
       }
       if (xd?.tag === 'GRADIENT') {
         // Desk2D's own gradient settings (exact opacity/angle; also for AC1015 files without native records).
@@ -2024,6 +2051,8 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
         ...parseDxfDimensionDstyle(pairs),
       };
       const hasCode = (c: number) => pairs.some((p) => p.code === c);
+      // A value the user moved (flag 128): group 11 is its place (maal-tekst-udenfor-01).
+      const moved = (rawFlags & 128) !== 0 && hasCode(11) ? { userTextPos: { x: num(11), y: num(21) } } : {};
 
       if (dimKind === 3) {
         // AutoCAD DXF kind 3 (Diameter): group 10 and group 15 are opposite rim points!
@@ -2070,6 +2099,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
           p2: ray1,
           p3: ray2,
           textPos: arcPt,
+          ...moved,
           textOverride,
         };
       }
@@ -2124,6 +2154,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
           p2: { x: vertex.x + bestS1 * u1.x * rayLen, y: vertex.y + bestS1 * u1.y * rayLen },
           p3: { x: vertex.x + bestS2 * u2.x * rayLen, y: vertex.y + bestS2 * u2.y * rayLen },
           textPos: arcPt,
+          ...moved,
           textOverride,
         };
       }
@@ -2183,6 +2214,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
         p1,
         p2,
         textPos,
+        ...moved,
         linearDir,
         ...(rotation !== undefined ? { rotation } : {}),
         textOverride,
@@ -2194,7 +2226,9 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       const p13: Point2D = { x: ocsX(num(13, 0)), y: num(23, 0) };
       const p14: Point2D = { x: ocsX(num(14, 0)), y: num(24, 0) };
       const p10: Point2D = { x: ocsX(num(10, 0)), y: num(20, 0) };
-      const textPos: Point2D = hasCode(11) ? { x: ocsX(num(11, 0)), y: num(21, 0) } : p10;
+      // A moved value (flag 128) leaves group 11 to the value: the arc stays at group 10 (maal-tekst-udenfor-01).
+      const movedArc = (Math.round(num(70, 0)) & 128) !== 0 && hasCode(11) && hasCode(10);
+      const textPos: Point2D = hasCode(11) && !movedArc ? { x: ocsX(num(11, 0)), y: num(21, 0) } : p10;
       const rawOv = str(1, '').trim();
       const textOverride = rawOv && rawOv !== '<>' ? decodeAutoCadText(rawOv) : undefined;
       const styleName = decodeDxfSymbolName(str(3, '').trim()) || undefined;
@@ -2206,7 +2240,10 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
         p2: p13,
         p3: p14,
         textPos,
+        ...(movedArc ? { userTextPos: { x: ocsX(num(11, 0)), y: num(21, 0) } } : {}),
         ...(styleName ? { styleName } : {}),
+        // Per-dimension style overrides (DSTYLE XDATA), as for DIMENSION (maal-tekst-udenfor-01)
+        ...parseDxfDimensionDstyle(pairs),
         ...(textOverride ? { textOverride } : {}),
       };
     }
@@ -3167,6 +3204,7 @@ function* parseDxfCore(
   }
   const starterStyleKeys = new Set(textStylesMap.keys());
   const headerDimPatch: Partial<DimStyle> = {};
+  const headerFitPatch: Partial<DimStyle> = {};
   const headerSettingsPatch: Partial<DrawingSettings> = {};
   let detectedUnits: CadUnit | null = null;
   let rawInsunits: number | null = null;
@@ -3439,6 +3477,13 @@ function* parseDxfCore(
           } else if (varName === '$DIMEXE') {
             const v = parseFloat(valStr);
             if (Number.isFinite(v) && v >= 0) headerDimPatch.extExtend = v;
+          } else if (varName === '$DIMTMOVE' || varName === '$DIMATFIT' || varName === '$DIMTIX' || varName === '$DIMTOFL') {
+            // What moves out without room, and with a moved value (maal-tekst-udenfor-01).
+            // These are the settings for the next dimension: dimensions already drawn follow their style,
+            // so they count only when the file has no DIMSTYLE table.
+            const field = ({ $DIMTMOVE: 'textMove', $DIMATFIT: 'fit', $DIMTIX: 'textInside', $DIMTOFL: 'lineInside' } as const)[varName];
+            const v = dimFitStyleValue(field, valStr.trim());
+            if (v !== undefined) (headerFitPatch as Record<string, unknown>)[field] = v;
           } else if (varName === '$DIMDLI') {
             // Baseline spacing, kept as written so a save gives it back unchanged (maal-ucs-og-stabling-01)
             const v = parseFloat(valStr);
@@ -3654,6 +3699,10 @@ function* parseDxfCore(
                 if (Number.isFinite(v) && Math.abs(v) > 1e-9) ds.linearFactor = v;
               } else if (p.code === 170) {
                 ds.altUnits = parseInt(p.value, 10) === 1;
+              } else if (p.code === 172 || p.code === 174 || p.code === 279 || p.code === 289) {
+                const field = ({ 172: 'lineInside', 174: 'textInside', 279: 'textMove', 289: 'fit' } as const)[p.code];
+                const v = dimFitStyleValue(field, p.value.trim());
+                if (v !== undefined) (ds as unknown as Record<string, unknown>)[field] = v;
               } else if (p.code === 271) {
                 const v = parseInt(p.value, 10);
                 if (Number.isFinite(v) && v >= 0 && v <= 8) ds.precision = v;
@@ -4172,6 +4221,7 @@ function* parseDxfCore(
   if (headerDimPatch.precision === undefined && headerLuprec !== undefined && dimStylesMap.size === 0) {
     headerDimPatch.precision = headerLuprec;
   }
+  if (dimStylesMap.size === 0) Object.assign(headerDimPatch, headerFitPatch);
   const hasDimStyles = dimStylesMap.size > 0;
   const defaultUnitDim = createDefaultDimStyle(finalUnits);
   const baseActive =

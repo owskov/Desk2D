@@ -607,6 +607,43 @@
         "Dubbelklik op een tekst, meerregelige tekst, maat, leider of tabel om de nieuwe tekst in Eigenschappen te typen. Enter of het veld verlaten slaat hem op als één ongedaan-stap; Esc houdt de oude tekst."
       ]
     },
+    "dimension-value-place": {
+      "title": "De waarde van een maat verplaatsen of buiten zetten",
+      "summary": "Zet de waarde van een maat waar je wilt, bijvoorbeeld buiten de maatlijn, en zet hem met één klik terug.",
+      "coreTitle": "De waarde van een maat verplaatsen of buiten zetten",
+      "coreSummary": "Zet de waarde van een maat waar je wilt, bijvoorbeeld buiten de maatlijn, en zet hem met één klik terug.",
+      "keywords": [
+        "maat",
+        "maatvoering",
+        "dim",
+        "waarde",
+        "maattekst",
+        "waarde verplaatsen",
+        "tekst verplaatsen",
+        "buiten",
+        "pijlen buiten",
+        "terugzetten",
+        "herstellen",
+        "grip",
+        "verwijslijn",
+        "smal",
+        "dimtedit",
+        "dimtmove",
+        "dimatfit",
+        "lineair",
+        "uitgelijnd",
+        "hoek",
+        "booglengte"
+      ],
+      "steps": [
+        "Selecteer een lineaire, uitgelijnde, hoek- of booglengtemaat. Op de waarde zit een grip.",
+        "Klik op de grip op de waarde en klik dan waar de waarde moet komen, bijvoorbeeld buiten de maatlijn. Esc annuleert en Ctrl+Z maakt het ongedaan.",
+        "In DIMSTYLE kies je bij ‘Als de waarde wordt verplaatst’ wat er gebeurt: ‘De maatlijn volgt de waarde’, ‘Een lijn leidt naar de waarde’ of ‘De waarde staat alleen, zonder lijn’. ‘Opslaan & instellen als actieve maatstijl’ gebruikt de keuze voor alle maten met die stijl. Dit geldt ook voor waarden die geen ruimte hebben tussen de hulplijnen en vanzelf buiten staan.",
+        "Wil je de waarde terug in het midden van de maatlijn, selecteer dan de maat en kies ‘Waarde terugzetten’ in Eigenschappen.",
+        "Is er te weinig ruimte tussen de hulplijnen, dan gaan de pijlen vanzelf naar buiten, en de waarde ook als die niet past. Maten met ruimte zien eruit als voorheen.",
+        "De waarde blijft waar je hem zette als je opslaat als DXF of DWG en het bestand weer opent, in PDF en SVG, en na MOVE, ROTATE, SCALE, MIRROR, STRETCH en ongedaan maken."
+      ]
+    },
     "parametric-constraints": {
       "title": "2D Parametrische beperkingen, Metingen & Stuklijstextractie (BOM)",
       "summary": "Vergrendel geometrische relaties tussen objecten en meet direct afstanden, oppervlakten en aantallen objecten.",

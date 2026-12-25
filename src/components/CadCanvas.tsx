@@ -1263,7 +1263,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         if (activeGrip.isDynamic && target.type === 'insert') {
           previewEntities = [applyDynamicGripAction(target, activeGrip.gripId, effectiveCursor, doc)];
         } else {
-          const moved = applyEntityGripMove(target, activeGrip.gripId, effectiveCursor);
+          const moved = applyEntityGripMove(target, activeGrip.gripId, effectiveCursor, doc);
           // Live parametric grip drag preview: component-scoped + compacted solve matching solveConstraintsSafe 1:1!
           previewEntities = solveGripPreviewComponent(doc, target, moved);
         }
@@ -1321,12 +1321,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       lassoOrFence = { points: pts, mode: lMode };
     }
 
-    const overlayDoc =
+    const ghostBlocks =
       activeCommand?.pendingBlockDef && activeCommand.pendingText && !renderDoc.blocks[activeCommand.pendingText]
-        ? {
-            ...renderDoc,
-            blocks: { ...renderDoc.blocks, [activeCommand.pendingText]: activeCommand.pendingBlockDef },
-          }
+        ? { ...renderDoc.blocks, [activeCommand.pendingText]: activeCommand.pendingBlockDef }
+        : renderDoc.blocks;
+    // A My Blocks entry also brings the blocks it holds (ghost shows them before the first stamp writes them).
+    const overlayDoc =
+      activeCommand?.pendingBlockDefs || ghostBlocks !== renderDoc.blocks
+        ? { ...renderDoc, blocks: { ...ghostBlocks, ...(activeCommand?.pendingBlockDefs ?? {}) } }
         : renderDoc;
 
     let effectiveSelectionBox = selectionBox;
@@ -1708,10 +1710,18 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           }
         }
       }
-      for (const g of getEntityGrips(e)) {
+      // Take the nearest grip in reach, not the first: a dimension's value grip can sit close to its line grip.
+      let best: ActiveGripState | null = null;
+      let bestD = 8;
+      for (const g of getEntityGrips(e, doc)) {
         const gs = paneWorldToScreen(g.point, pane);
-        if (Math.hypot(gs.x - sp.x, gs.y - sp.y) <= 8) return g;
+        const d = Math.hypot(gs.x - sp.x, gs.y - sp.y);
+        if (d <= bestD) {
+          best = g;
+          bestD = d;
+        }
       }
+      if (best) return best;
     }
     return null;
   };
@@ -3424,6 +3434,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             >
               ✕
             </button>
+          </div>
+        )}
+
+        {activeGrip?.gripId === 'text' && !activeCommand && (
+          // The value of a dimension moves click by click: say where the second click goes (maal-tekst-udenfor-01).
+          <div className="canvas-command-banner drafting-prompt" role="status" data-testid="dim-value-grip-prompt">
+            <span className="cmd-prompt">{__tr("Click where the value should go. Esc cancels.")}</span>
           </div>
         )}
 

@@ -230,7 +230,13 @@ export function resolveDimensionCollisions(
     const nextPos = updates.get(e.id);
     if (nextPos && e.type === 'dimension') {
       const dx = nextPos.x - e.textPos.x, dy = nextPos.y - e.textPos.y;
-      return { ...e, textPos: nextPos, ...(e.breaks ? { breaks: e.breaks.map((p) => pt(p.x + dx, p.y + dy)) } : {}) };
+      // A moved value goes along with its dimension line (maal-tekst-udenfor-01).
+      return {
+        ...e,
+        textPos: nextPos,
+        ...(e.userTextPos ? { userTextPos: pt(e.userTextPos.x + dx, e.userTextPos.y + dy) } : {}),
+        ...(e.breaks ? { breaks: e.breaks.map((p) => pt(p.x + dx, p.y + dy)) } : {}),
+      };
     }
     return e;
   });

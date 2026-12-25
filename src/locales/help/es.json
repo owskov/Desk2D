@@ -563,6 +563,43 @@
         "Haga doble clic en un texto, texto de varias líneas, cota, directriz o tabla para escribir su nuevo texto en Propiedades. Enter o salir del campo lo guarda como un solo paso de deshacer; Esc conserva el texto anterior."
       ]
     },
+    "dimension-value-place": {
+      "title": "Mover el valor de una cota o ponerlo fuera",
+      "summary": "Coloque el valor de una cota donde lo desee, por ejemplo fuera de la línea de cota, y devuélvalo a su sitio con un clic.",
+      "coreTitle": "Mover el valor de una cota o ponerlo fuera",
+      "coreSummary": "Coloque el valor de una cota donde lo desee, por ejemplo fuera de la línea de cota, y devuélvalo a su sitio con un clic.",
+      "keywords": [
+        "cota",
+        "acotación",
+        "dim",
+        "valor",
+        "texto de cota",
+        "mover valor",
+        "mover texto",
+        "fuera",
+        "flechas fuera",
+        "devolver",
+        "restablecer",
+        "pinzamiento",
+        "directriz",
+        "estrecha",
+        "dimtedit",
+        "dimtmove",
+        "dimatfit",
+        "lineal",
+        "alineada",
+        "angular",
+        "longitud de arco"
+      ],
+      "steps": [
+        "Seleccione una cota lineal, alineada, angular o de longitud de arco. Hay un pinzamiento sobre su valor.",
+        "Haga clic en el pinzamiento del valor y luego haga clic donde debe ir el valor, por ejemplo fuera de la línea de cota. Esc cancela y Ctrl+Z deshace.",
+        "En DIMSTYLE, «Cuando se mueve el valor» elige qué ocurre: «La línea de cota sigue al valor», «Una línea lleva hasta el valor» o «El valor queda solo, sin línea». «Guardar y definir estilo de cota actual» aplica la elección a todas las cotas con ese estilo. También vale para los valores que no caben entre las líneas de referencia y quedan fuera por sí solos.",
+        "Para devolver el valor al centro de la línea de cota, seleccione la cota y elija «Devolver el valor a su sitio» en Propiedades.",
+        "Si hay poco espacio entre las líneas de referencia, las flechas salen fuera por sí solas, y el valor también si no cabe. Las cotas con espacio se ven como antes.",
+        "El valor se queda donde lo puso al guardar como DXF o DWG y abrir el archivo de nuevo, en PDF y SVG, y después de MOVE, ROTATE, SCALE, MIRROR, STRETCH y deshacer."
+      ]
+    },
     "parametric-constraints": {
       "title": "Restricciones paramétricas 2D, mediciones y extracción BOM",
       "summary": "Bloquea relaciones geométricas entre entidades y mide distancias, áreas y recuentos de objetos al instante.",
