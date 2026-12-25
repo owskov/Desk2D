@@ -1769,20 +1769,30 @@ export function fitArcMoves(start: Point2D, moves: readonly ToolMove[], tol: num
   return out;
 }
 
+let lastTabSubdivisionWorkSteps = 0;
+
+/** Exact loop-step count from the most recent `subdivideLoopWithTabs` call (diagnostic/complexity metric). */
+export function getLastTabSubdivisionWorkSteps(): number {
+  return lastTabSubdivisionWorkSteps;
+}
+
 function subdivideLoopWithTabs(
   pts: readonly Point2D[],
   tabCount: number,
   tabWidth: number,
 ): Array<{ p: Point2D; isTab: boolean }> {
+  let workSteps = 0;
   const closedRing = [...pts, pts[0]];
   const nSegs = closedRing.length - 1;
   const cumLen = new Float64Array(nSegs + 1);
   cumLen[0] = 0;
   for (let i = 1; i <= nSegs; i++) {
+    workSteps++;
     cumLen[i] = cumLen[i - 1] + dist(closedRing[i - 1], closedRing[i]);
   }
   const perim = cumLen[nSegs];
   if (tabCount <= 0 || perim < 1e-3) {
+    lastTabSubdivisionWorkSteps = workSteps;
     return closedRing.slice(1).map((p) => ({ p, isTab: false }));
   }
 
@@ -1790,6 +1800,7 @@ function subdivideLoopWithTabs(
   const maxSafeTabW = (perim / tabCount) * 0.5;
   const effTabWidth = Math.min(tabWidth, maxSafeTabW);
   if (effTabWidth < 1e-3) {
+    lastTabSubdivisionWorkSteps = workSteps;
     return closedRing.slice(1).map((p) => ({ p, isTab: false }));
   }
 
@@ -1814,32 +1825,47 @@ function subdivideLoopWithTabs(
     }
   };
   while (ci <= nSegs && ti < tabBreaks.length) {
+    workSteps++;
     if (cumLen[ci] <= tabBreaks[ti]) pushSorted(cumLen[ci++]);
     else pushSorted(tabBreaks[ti++]);
   }
-  while (ci <= nSegs) pushSorted(cumLen[ci++]);
-  while (ti < tabBreaks.length) pushSorted(tabBreaks[ti++]);
+  while (ci <= nSegs) {
+    workSteps++;
+    pushSorted(cumLen[ci++]);
+  }
+  while (ti < tabBreaks.length) {
+    workSteps++;
+    pushSorted(tabBreaks[ti++]);
+  }
 
   const moves: Array<{ p: Point2D; isTab: boolean }> = [];
   let segIdx = 0;
   let tabIdx = 0;
   for (let i = 1; i < sorted.length; i++) {
+    workSteps++;
     const s0 = sorted[i - 1], s1 = sorted[i];
     if (s1 - s0 < 1e-6) continue;
-    while (segIdx < nSegs - 1 && cumLen[segIdx + 1] < s1) segIdx++;
+    while (segIdx < nSegs - 1 && cumLen[segIdx + 1] < s1) {
+      workSteps++;
+      segIdx++;
+    }
     const segLen = Math.max(1e-9, cumLen[segIdx + 1] - cumLen[segIdx]);
     const t = Math.max(0, Math.min(1, (s1 - cumLen[segIdx]) / segLen));
     const a = closedRing[segIdx], b = closedRing[segIdx + 1];
     const p = pt(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
 
     const mid = (s0 + s1) * 0.5;
-    while (tabIdx < tabRanges.length && tabRanges[tabIdx][1] < mid - 1e-6) tabIdx++;
+    while (tabIdx < tabRanges.length && tabRanges[tabIdx][1] < mid - 1e-6) {
+      workSteps++;
+      tabIdx++;
+    }
     const isTab =
       tabIdx < tabRanges.length &&
       mid >= tabRanges[tabIdx][0] - 1e-6 &&
       mid <= tabRanges[tabIdx][1] + 1e-6;
     moves.push({ p, isTab });
   }
+  lastTabSubdivisionWorkSteps = workSteps;
   return moves;
 }
 
