@@ -6,6 +6,7 @@ import { ToleranceBuilder } from './ToleranceBuilder';
 import { NumberInput } from './NumberInput';
 import { stashDialogDraft, useDialogDraft } from './dialogDrafts';
 import { SectionStylesPanel } from './SectionStylesPanel';
+import { DEFAULT_FIELD_EXPR, FIELD_SHORTCUTS, insertFieldAtCursor } from './fieldExprInsert';
 import { annotationLayerFor, createVerbFirstPickState, placementBlockedReason, type PlaceEntitiesRequest } from '../engine/annotatePlacement';
 import { DEG2RAD, Point2D } from '@geom/index';
 import {
@@ -1009,8 +1010,31 @@ const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
   const { tr } = useUiI18n();
   const draft = useDialogDraft<{ tpl: string; h: number }>('FIELD');
   const [placeBlock, setPlaceBlock] = useState('');
-  const [tpl, setTpl] = useState(draft.tpl ?? '%<\\AcVar Filename>% — %<\\AcVar Date>%');
+  const [tpl, setTpl] = useState(draft.tpl ?? DEFAULT_FIELD_EXPR);
   const [h, setH] = useState(draft.h ?? (doc.settings.textHeight || 12));
+  const exprInputRef = useRef<HTMLInputElement>(null);
+  const untouchedDefaultRef = useRef(draft.tpl === undefined);
+  const selRef = useRef<{ start: number; end: number }>({ start: tpl.length, end: tpl.length });
+  const syncSelection = (el: HTMLInputElement | null) => {
+    if (!el) return;
+    const len = el.value.length;
+    selRef.current = { start: el.selectionStart ?? len, end: el.selectionEnd ?? len };
+  };
+  const handleShortcutInsert = (token: string, defaultExpr: string) => {
+    const el = exprInputRef.current;
+    const start = el?.selectionStart ?? selRef.current.start;
+    const end = el?.selectionEnd ?? selRef.current.end;
+    const next = insertFieldAtCursor(tpl, start, end, token, defaultExpr, untouchedDefaultRef.current);
+    untouchedDefaultRef.current = false;
+    selRef.current = { start: next.cursor, end: next.cursor };
+    setTpl(next.value);
+    requestAnimationFrame(() => {
+      const inp = exprInputRef.current;
+      if (!inp) return;
+      inp.focus();
+      inp.setSelectionRange(next.cursor, next.cursor);
+    });
+  };
   const px = Math.round(doc.camera.x);
   const py = Math.round(doc.camera.y);
   const preview = evaluateFieldText(tpl, doc);
@@ -1023,17 +1047,41 @@ const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
       </div>
       <div className="modal-body grid-2">
         <div className="span-2 mini-row" style={{ flexWrap: 'wrap' }}>
-          {[
-            ['Date', '%<\\AcVar Date>%'],
-            ['Filename', '%<\\AcVar Filename>%'],
-            ['Object Count', 'Objects: %<\\AcVar EntityCount>%'],
-            ['Units', 'Units: %<\\AcVar Units>%'],
-            ['Layers', 'Layers: %<\\AcVar LayerCount>%'],
-          ].map(([lbl, expr]) => (
-            <button key={lbl} type="button" className="mini-btn" onClick={() => setTpl(expr)}>{lbl}</button>
+          {FIELD_SHORTCUTS.map(({ label: lbl, token, defaultExpr }) => (
+            <button
+              key={lbl}
+              type="button"
+              className="mini-btn"
+              title={tr("Insert at cursor")}
+              onClick={() => handleShortcutInsert(token, defaultExpr)}
+            >
+              {lbl}
+            </button>
           ))}
         </div>
-        <label className="span-2">{tr("Field Expression")}<input type="text" value={tpl} onChange={(e) => setTpl(e.target.value)} /></label>
+        <label className="span-2">
+          {tr("Field Expression")}
+          <input
+            ref={exprInputRef}
+            type="text"
+            value={tpl}
+            onChange={(e) => {
+              untouchedDefaultRef.current = false;
+              setTpl(e.target.value);
+              syncSelection(e.currentTarget);
+            }}
+            onClick={(e) => {
+              untouchedDefaultRef.current = false;
+              syncSelection(e.currentTarget);
+            }}
+            onKeyUp={(e) => {
+              untouchedDefaultRef.current = false;
+              syncSelection(e.currentTarget);
+            }}
+            onSelect={(e) => syncSelection(e.currentTarget)}
+            onBlur={(e) => syncSelection(e.currentTarget)}
+          />
+        </label>
         <label>{tr("Text Height")}<NumberInput min={0.001} step="any" value={h} onChange={(e) => setH(Number(e.target.value) || doc.settings.textHeight || 0.125)} /></label>
         <div className="prop-kv" style={{ alignSelf: 'end', padding: '6px 8px', background: 'var(--bg-chrome)', border: '1px solid var(--border)', borderRadius: 4 }}>
           <span>{tr("Live Value")}</span>
