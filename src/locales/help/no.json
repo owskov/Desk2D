@@ -364,6 +364,7 @@
         "Transformer valgte objekter med MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) og STRETCH (S).",
         "I TRIM kan du bruke Velg skjærekant for å begrense neste kutt til én kontur. Det hjelper når originalen og en parallell kopi begge krysser den samme sirkelen.",
         "Rydd opp i skjæringspunkter med TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) og JOIN (J).",
+        "TRIM og BREAK virker også på ellipser, ellipsebuer og åpne eller lukkede splines; STRETCH flytter ett endepunkt på en bue mens den andre enden og buehøyden beholdes; JOIN slår sammen kollineære linjer til én linje og buer på samme sirkel til én bue; og LENGTHEN virker på åpne polylinjer (med bevart sentrum og radius på endebuer) og åpne splines.",
         "Bruk BREAKATPOINT for å dele et objekt i ett enkelt valgt punkt.",
         "Lag parallell geometri med OFFSET (O) eller mønsterkopier med ARRAY (rektangulær, polar eller langs bane).",
         "Velg et objekt når ingen kommando er aktiv for å vise blå grep; klikk på et grep for å strekke endepunkter, sentrum eller radier direkte.",
@@ -640,7 +641,7 @@
       "steps": [
         "Bytt fra Modell til en Layout-fane (f.eks. Layout1 / Layout2) på statuslinjen nederst for å forhåndsvise arket med rammer og tittelfelt.",
         "Bruk LAYOUT og MVIEW til å konfigurere papirstørrelse (A4–A0, ANSI/Arch), retning, målestokk (1:1, 1:50, 1:100, Tilpass), monokrom plottestil og flere skalerte visningsvinduer.",
-        "Trykk Ctrl+P eller kjør PLOT for å eksportere en skarp, søkbar vektor-PDF direkte fra nettleseren eller skrivebordsappen. Ved fast målestokk advarer dialogen når tegningen faller utenfor arket eller under tittelfeltet, og retter det med ett klikk: snu arket, større ark eller mindre målestokk. Hvert punkt fra sjekk før eksport som den nevner, åpner sjekken på det punktet; ‹ Tilbake til PDF-dialogen går tilbake med valgene dine beholdt.",
+        "Trykk Ctrl+P eller kjør PLOT for å eksportere en skarp, søkbar vektor-PDF direkte fra nettleseren eller skrivebordsappen. «Gjør lyse farger mørkere» mørkner bare lyse linjer, tekster og linjeskravering (heldekkende fyll og fargeoverganger beholder lysheten, unntatt farge 7 som forblir mørk på papir), og Monokrom skriver ut flatefyll i gråtoner slik at romnavn forblir lesbare; dine egne CTB- og STB-regler vinner alltid. Ved fast målestokk advarer dialogen når tegningen faller utenfor arket eller under tittelfeltet, og retter det med ett klikk: snu arket, større ark eller mindre målestokk. Hvert punkt fra sjekk før eksport som den nevner, åpner sjekken på det punktet; ‹ Tilbake til PDF-dialogen går tilbake med valgene dine beholdt.",
         "Bruk PUBLISH for å eksportere flere layouter samlet, eller ETRANSMIT for å pakke DWG, DXF, F2D, rasterunderlag og en innholdsliste i ett ZIP-arkiv.",
         "Fil › Eksporter alle som PDF… (EXPORTALLPDF) eksporterer alle åpne tegninger: hvert ark du har satt opp, blir sin egen side i sin egen papirstørrelse og retning. Urørte standardark utelates, og dialogen sier hvor mange sider PDF-en får."
       ]

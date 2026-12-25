@@ -51,6 +51,7 @@ import {
   computeSuperHatch,
   superHatchWorkEstimate,
   detectFillArea,
+  insertFillInDrawOrder,
   fillAreaOfShape,
   groupSelectedFillAreas,
   matchLoopsToSources,
@@ -1501,7 +1502,7 @@ function makeGradient(
     nextState: null,
     docPatch: (d) => {
       const withLayer = target.createLayer ? ensureLayer(d, target.layer, '#38bdf8') : d;
-      return { ...withLayer, entities: [ent, ...withLayer.entities] };
+      return { ...withLayer, entities: insertFillInDrawOrder(withLayer, ent, associativeIds) };
     },
     pushUndo: true,
     logs: [

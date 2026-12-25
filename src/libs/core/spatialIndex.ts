@@ -174,7 +174,7 @@ const sceneIndexLru: SceneIndexLruEntry[] = [];
 
 export function computeLayerVisSignature(doc: CadDocument): string {
   const layers = doc.layers;
-  let sig = `${layers.length};`;
+  let sig = `${doc.settings.annotativeScale ?? 1}|${layers.length};`;
   for (let i = 0; i < layers.length; i++) {
     const l = layers[i];
     // Length-prefix layer names so Xref names containing `|` or `:` can never collide
