@@ -75,6 +75,7 @@ import {
   TextStyle,
   translateEntity,
 } from '@core/index';
+import { cleanLinetypePattern } from '@core/linetypePatterns';
 import { DESK2D_COLOR_APPID, DESK2D_DWG_APPID, XREF_LAYER_SEPARATOR } from './r2000Writer';
 import { parseXrefFileMeta, restoreXrefsFromBlocks, type XrefFileMeta } from '@core/xrefExchange';
 import { parseArrayXdata, restoreArraysFromFile, type ArrayFileTag } from '@core/arrayExchange';
@@ -144,6 +145,25 @@ function mapLinetype(raw?: string, onLayer = false): LinetypeName {
 // ACAD_ISO02W100 and the other ISO 128 / JIS names were read as CONTINUOUS here but as DASHED etc. from DXF
 // (dxf-besked-erstattet-01): one rule for both formats.
 const mapDwgLinetype = (raw?: string): LinetypeName => mapDxfLinetype(raw?.trim());
+
+/** The file's own linetype name beside the built-in one (linjetype-skala-03), when they differ. */
+function dwgLinetypeName(raw: string | undefined, mapped: LinetypeName): { linetypeName?: string } {
+  if (!raw || mapped === 'BYLAYER' || (mapped as string) === 'BYBLOCK' || mapped === 'CONTINUOUS') return {};
+  const u = raw.trim().toUpperCase();
+  return u && u !== mapped ? { linetypeName: u } : {};
+}
+
+/** The file's own LTYPE pattern lengths (drawing units, signed), by upper-case name. */
+function dwgLinetypePatterns(db: DwgDatabase): Record<string, number[]> | undefined {
+  let out: Record<string, number[]> | undefined;
+  for (const t of (db.tables?.LTYPE?.entries ?? []) as Array<{ name?: unknown; pattern?: Array<{ elementLength?: unknown }> }>) {
+    const name = typeof t.name === 'string' ? t.name.trim().toUpperCase() : '';
+    if (!name || !Array.isArray(t.pattern)) continue;
+    const p = cleanLinetypePattern(t.pattern.map((e) => Number(e?.elementLength)));
+    if (p) (out ??= {})[name] = p;
+  }
+  return out;
+}
 
 /** DESK2D_COLOR XDATA on an object: the exact color Desk2D stored next to its nearest palette index. */
 function desk2dColorOf(xdata: unknown): string | undefined {
@@ -601,6 +621,7 @@ function convertDwgEntity(
     layer: decodeDxfSymbolName(ent.layer || '0') || '0',
     ...dwgEntityColor(ent as { colorIndex?: number; color?: number; xdata?: unknown }),
     linetype: mapLinetype(ent.lineType),
+    ...dwgLinetypeName(ent.lineType, mapDwgLinetype(ent.lineType)),
     lineweight: mapEntityLineweight(ent.lineweight, isPreR2000),
     ltscale: ent.lineTypeScale && ent.lineTypeScale > 0 ? ent.lineTypeScale : 1,
     visible: ent.isVisible !== false,
@@ -2341,6 +2362,10 @@ function convertDwgDatabase(
     ...createDefaultSettings(detectedUnits),
     ...hdrSettings,
     units: detectedUnits,
+    // Patterns of a DWG are drawing units (linetypeScale.ts); PSLTSCALE 0 sizes viewport linetypes like model space.
+    linetypeUnits: 'drawing',
+    ...((linetypePatterns) => (linetypePatterns ? { linetypePatterns } : {}))(dwgLinetypePatterns(db)),
+    ...(hdr?.PSLTSCALE === 0 || hdr?.PSLTSCALE === false ? { psltscale: false } : {}),
   };
   // Units provenance (set AFTER the settings are rebuilt above). A declared code Desk2D cannot
   // represent is flagged and kept for save; units that were only inferred / assumed get a note.
@@ -2533,6 +2558,7 @@ function convertDwgDatabase(
       color: col,
       colorAci: Math.abs(entry.colorIndex || 7),
       linetype: lt === 'BYLAYER' ? 'CONTINUOUS' : lt,
+      ...dwgLinetypeName(entry.lineType, lt),
       lineweight: mapLayerLineweight(entry.lineweight, isPreR2000),
       ...(isDefaultLayerLineweight(entry.lineweight, isPreR2000) ? { lineweightDefault: true as const } : {}),
       visible: !entry.off && (entry.colorIndex ?? 7) >= 0,

@@ -9200,6 +9200,8 @@
   "app.history::PASTE: Not scaled: this drawing does not declare its units.": "PASTE : pas de mise à l’échelle : ce dessin ne déclare pas ses unités.",
   "app.history::XATTACH: Not scaled: the attached drawing does not declare its units.": "XATTACH : pas de mise à l’échelle : le dessin attaché ne déclare pas ses unités.",
   "app.history::XATTACH: Not scaled: this drawing does not declare its units.": "XATTACH : pas de mise à l’échelle : ce dessin ne déclare pas ses unités.",
+  "app.history::PASTE: Dashed lines follow this drawing's own linetype lengths, so they can look different from the copied drawing.": "PASTE : les lignes discontinues suivent les longueurs de type de ligne de ce dessin ; elles peuvent donc différer du dessin copié.",
+  "app.history::XATTACH: Dashed lines follow this drawing's own linetype lengths, so they can look different from the attached drawing.": "XATTACH : les lignes discontinues suivent les longueurs de type de ligne de ce dessin ; elles peuvent donc différer du dessin attaché.",
   "app.history::millimeters": "millimètres",
   "app.history::centimeters": "centimètres",
   "app.history::meters": "mètres",
@@ -9514,6 +9516,8 @@
   "cmd.history::dimension style": "style de cote",
   "cmd.history::PASTE: {list}.": "PASTE : {list}.",
   "-LAYER: Layer {name} already exists. No layer created.": "-LAYER : le calque {name} existe déjà. Aucun calque créé.",
+  "Invalid input {input}: there is no angle lock with <. Type the length and the angle together, for example @10<{angle}.": "Saisie non valide {input} : il n’existe pas de verrouillage d’angle avec <. Saisissez la longueur et l’angle ensemble, par exemple @10<{angle}.",
+  "{value} was not used as a length toward the cursor, because there is no angle lock with <{angle}. Type @{value}<{angle}.": "{value} n’a pas été utilisé comme longueur vers le curseur, car il n’existe pas de verrouillage d’angle avec <{angle}. Saisissez @{value}<{angle}.",
   "cmd.history::This object is on the locked layer \"{layer}\". Unlock the layer in the Layers panel to edit it.": "L’objet se trouve sur le calque verrouillé \"{layer}\". Déverrouillez le calque dans le panneau Calques pour le modifier.",
   "1 construction line (XLINE/RAY) is drawn trimmed to the SVG frame.": "1 droite de construction (XLINE/RAY) est tracée, rognée au cadre du SVG.",
   "{v0} construction lines (XLINE/RAY) are drawn trimmed to the SVG frame.": "{v0} droites de construction (XLINE/RAY) sont tracées, rognées au cadre du SVG.",

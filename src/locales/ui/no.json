@@ -9200,6 +9200,8 @@
   "app.history::PASTE: Not scaled: this drawing does not declare its units.": "PASTE: Ikke skalert: denne tegningen oppgir ingen enhet.",
   "app.history::XATTACH: Not scaled: the attached drawing does not declare its units.": "XATTACH: Ikke skalert: den tilknyttede tegningen oppgir ingen enhet.",
   "app.history::XATTACH: Not scaled: this drawing does not declare its units.": "XATTACH: Ikke skalert: denne tegningen oppgir ingen enhet.",
+  "app.history::PASTE: Dashed lines follow this drawing's own linetype lengths, so they can look different from the copied drawing.": "PASTE: Stiplede linjer følger denne tegningens egne linjetypelengder, så de kan se annerledes ut enn i den kopierte tegningen.",
+  "app.history::XATTACH: Dashed lines follow this drawing's own linetype lengths, so they can look different from the attached drawing.": "XATTACH: Stiplede linjer følger denne tegningens egne linjetypelengder, så de kan se annerledes ut enn i den tilknyttede tegningen.",
   "app.history::millimeters": "millimeter",
   "app.history::centimeters": "centimeter",
   "app.history::meters": "meter",
@@ -9514,6 +9516,8 @@
   "cmd.history::dimension style": "målstil",
   "cmd.history::PASTE: {list}.": "PASTE: {list}.",
   "-LAYER: Layer {name} already exists. No layer created.": "-LAYER: Laget {name} finnes allerede. Ingen lag opprettet.",
+  "Invalid input {input}: there is no angle lock with <. Type the length and the angle together, for example @10<{angle}.": "Ugyldig inndata {input}: det finnes ingen vinkellås med <. Skriv lengden og vinkelen sammen, for eksempel @10<{angle}.",
+  "{value} was not used as a length toward the cursor, because there is no angle lock with <{angle}. Type @{value}<{angle}.": "{value} ble ikke brukt som lengde mot markøren, fordi det ikke finnes noen vinkellås med <{angle}. Skriv @{value}<{angle}.",
   "cmd.history::This object is on the locked layer \"{layer}\". Unlock the layer in the Layers panel to edit it.": "Objektet ligger på det låste laget \"{layer}\". Lås opp laget i Lag-panelet for å redigere det.",
   "1 construction line (XLINE/RAY) is drawn trimmed to the SVG frame.": "1 konstruksjonslinje (XLINE/RAY) er tegnet beskåret til SVG-rammen.",
   "{v0} construction lines (XLINE/RAY) are drawn trimmed to the SVG frame.": "{v0} konstruksjonslinjer (XLINE/RAY) er tegnet beskåret til SVG-rammen.",

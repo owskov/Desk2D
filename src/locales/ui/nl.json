@@ -9200,6 +9200,8 @@
   "app.history::PASTE: Not scaled: this drawing does not declare its units.": "PASTE: Niet geschaald: deze tekening geeft geen eenheden op.",
   "app.history::XATTACH: Not scaled: the attached drawing does not declare its units.": "XATTACH: Niet geschaald: de gekoppelde tekening geeft geen eenheden op.",
   "app.history::XATTACH: Not scaled: this drawing does not declare its units.": "XATTACH: Niet geschaald: deze tekening geeft geen eenheden op.",
+  "app.history::PASTE: Dashed lines follow this drawing's own linetype lengths, so they can look different from the copied drawing.": "PASTE: Gestreepte lijnen volgen de lijntypelengtes van deze tekening en kunnen er dus anders uitzien dan in de gekopieerde tekening.",
+  "app.history::XATTACH: Dashed lines follow this drawing's own linetype lengths, so they can look different from the attached drawing.": "XATTACH: Gestreepte lijnen volgen de lijntypelengtes van deze tekening en kunnen er dus anders uitzien dan in de gekoppelde tekening.",
   "app.history::millimeters": "millimeter",
   "app.history::centimeters": "centimeter",
   "app.history::meters": "meter",
@@ -9514,6 +9516,8 @@
   "cmd.history::dimension style": "maatstijl",
   "cmd.history::PASTE: {list}.": "PASTE: {list}.",
   "-LAYER: Layer {name} already exists. No layer created.": "-LAYER: Laag {name} bestaat al. Er is geen laag gemaakt.",
+  "Invalid input {input}: there is no angle lock with <. Type the length and the angle together, for example @10<{angle}.": "Ongeldige invoer {input}: er is geen hoekvergrendeling met <. Typ de lengte en de hoek samen, bijvoorbeeld @10<{angle}.",
+  "{value} was not used as a length toward the cursor, because there is no angle lock with <{angle}. Type @{value}<{angle}.": "{value} is niet gebruikt als lengte richting de cursor, omdat er geen hoekvergrendeling met <{angle} is. Typ @{value}<{angle}.",
   "cmd.history::This object is on the locked layer \"{layer}\". Unlock the layer in the Layers panel to edit it.": "Het object staat op de vergrendelde laag \"{layer}\". Ontgrendel de laag in het paneel Lagen om het te bewerken.",
   "1 construction line (XLINE/RAY) is drawn trimmed to the SVG frame.": "1 constructielijn (XLINE/RAY) is getekend, bijgesneden tot het SVG-kader.",
   "{v0} construction lines (XLINE/RAY) are drawn trimmed to the SVG frame.": "{v0} constructielijnen (XLINE/RAY) zijn getekend, bijgesneden tot het SVG-kader.",

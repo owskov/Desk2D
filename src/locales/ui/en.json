@@ -9200,6 +9200,8 @@
   "app.history::PASTE: Not scaled: this drawing does not declare its units.": "PASTE: Not scaled: this drawing does not declare its units.",
   "app.history::XATTACH: Not scaled: the attached drawing does not declare its units.": "XATTACH: Not scaled: the attached drawing does not declare its units.",
   "app.history::XATTACH: Not scaled: this drawing does not declare its units.": "XATTACH: Not scaled: this drawing does not declare its units.",
+  "app.history::PASTE: Dashed lines follow this drawing's own linetype lengths, so they can look different from the copied drawing.": "PASTE: Dashed lines follow this drawing's own linetype lengths, so they can look different from the copied drawing.",
+  "app.history::XATTACH: Dashed lines follow this drawing's own linetype lengths, so they can look different from the attached drawing.": "XATTACH: Dashed lines follow this drawing's own linetype lengths, so they can look different from the attached drawing.",
   "app.history::millimeters": "millimeters",
   "app.history::centimeters": "centimeters",
   "app.history::meters": "meters",
@@ -9514,6 +9516,8 @@
   "cmd.history::dimension style": "dimension style",
   "cmd.history::PASTE: {list}.": "PASTE: {list}.",
   "-LAYER: Layer {name} already exists. No layer created.": "-LAYER: Layer {name} already exists. No layer created.",
+  "Invalid input {input}: there is no angle lock with <. Type the length and the angle together, for example @10<{angle}.": "Invalid input {input}: there is no angle lock with <. Type the length and the angle together, for example @10<{angle}.",
+  "{value} was not used as a length toward the cursor, because there is no angle lock with <{angle}. Type @{value}<{angle}.": "{value} was not used as a length toward the cursor, because there is no angle lock with <{angle}. Type @{value}<{angle}.",
   "cmd.history::This object is on the locked layer \"{layer}\". Unlock the layer in the Layers panel to edit it.": "This object is on the locked layer \"{layer}\". Unlock the layer in the Layers panel to edit it.",
   "1 construction line (XLINE/RAY) is drawn trimmed to the SVG frame.": "1 construction line (XLINE/RAY) is drawn trimmed to the SVG frame.",
   "{v0} construction lines (XLINE/RAY) are drawn trimmed to the SVG frame.": "{v0} construction lines (XLINE/RAY) are drawn trimmed to the SVG frame.",
