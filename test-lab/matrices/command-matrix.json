@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "f001da87a63489d39e4b2c6089fe1dfcde2e27d846b29084086dedb44361d81e",
-    "featureRegistry.ts": "680625f2fee1e923d8e0980bfdfd78ab583760a979015a0af0eba06e91fa6f17"
+    "commands.ts": "aaa8c9900687b58092126bdd887e5faf97048a39314d4b89ce319a94605862fa",
+    "featureRegistry.ts": "e0c49dee0cc5830932a55f8610984522e5b341d71cd22b811491a64f6a5cb347"
   },
   "cleanGroups": [
     {
@@ -163,16 +163,16 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-25T19:51:21.303Z",
+  "generatedAt": "2026-12-25T20:53:59.407Z",
   "totals": {
-    "declared": 304,
-    "v1Active": 301,
-    "v2Active": 304,
+    "declared": 305,
+    "v1Active": 302,
+    "v2Active": 305,
     "families": 11,
     "byFamily": {
       "draw": 29,
       "modify": 47,
-      "annotate": 36,
+      "annotate": 37,
       "blocks": 24,
       "inquiry": 15,
       "view": 23,
@@ -184,7 +184,7 @@
     },
     "byMaturity": {
       "L0": 3,
-      "L1": 244,
+      "L1": 245,
       "L2": 33,
       "L3": 24
     }
@@ -4123,6 +4123,31 @@
         "level": "L2",
         "l1Engine": true,
         "l2UiChrome": true,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "DIMSCALE",
+      "aliases": [],
+      "label": "Dimension Scale",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
         "l3Workflow": false
       }
     },
