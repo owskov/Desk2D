@@ -71,6 +71,7 @@ import {
   CadAssociationExt,
   CadDocument,
   CadEntity,
+  PlotAreaChoice,
   CadUnit,
   CameraState,
   triggerRibbonAppUpdateAction,
@@ -312,6 +313,9 @@ import {
   type AcademyView,
   type HelpVideoOpenResult,
   attributeDefaultValues,
+  newCopyValues,
+  splitBlockSource,
+  writeAskEachCopy,
 } from '@core/index';
 import { pdfUnderlaysInDrawing } from '@core/pdfUnderlayExchange';
 import { fillLinkedImages, isPictureFileName, linkedImageNames, missingImageFiles, pictureFileKey, pictureMimeType, planOpenTogether, unmatchedBatchPictures } from '@core/imageExchange';
@@ -439,6 +443,8 @@ import {
   createConstrainPickCommandState,
   createDialogPickCommandState,
   createPlaceBlockCommandState,
+  applyPlaceBlockFieldValues,
+  PLACEBLOCK_FIELD_VALUES,
   createPlaceTableCommandState,
   rescalePlaceBlockState,
   createPlaceEntitiesCommandState,
@@ -2001,6 +2007,9 @@ export const App: React.FC = () => {
     if (dialog === null) setDialog('engrave');
   }, [engraveParked, activeCommand?.name, dialog]);
   const [blockCreateDraft, setBlockCreateDraft] = useState<BlockCreateDraft | null>(null);
+  const [pendingPlotWindow, setPendingPlotWindow] = useState<{ tabId: string; box: { minX: number; minY: number; maxX: number; maxY: number } } | null>(null);
+  const plotWindowReturnRef = useRef<{ tabId: string; returnSpace: string; returnDialogTab?: string } | null>(null);
+  const restorePlotSpaceRef = useRef<((space: string) => void) | null>(null);
   const [mtextDraft, setMtextDraft] = useState<MTextDraft | null>(null);
   const [layerStatesExpanded, setLayerStatesExpanded] = useState(false);
   const [pickedArrayCenter, setPickedArrayCenter] = useState<{ x: number; y: number; seq: number } | null>(null);
@@ -3089,8 +3098,15 @@ export const App: React.FC = () => {
       setActiveCommand(null);
       if (pickMode === 'block-base') openModal('block');
       else if (pickMode === 'mtext-point') openModal('mtext');
+      else if (pickMode === 'plot-window') {
+        const ret = plotWindowReturnRef.current;
+        plotWindowReturnRef.current = null;
+        if (ret && ret.returnSpace !== 'model') restorePlotSpaceRef.current?.(ret.returnSpace);
+        openModal('plot', ret?.returnDialogTab);
+        appendLogs(['PLOT WINDOW: Cancelled — returned to the PDF dialog with your settings kept.']);
+      }
     },
-    [openModal],
+    [openModal, appendLogs],
   );
   /** handleCanvasPoint, for a point typed at a panel or dialog pick (it is declared further down). */
   const canvasPointRef = useRef<((worldPt: Point2D, pickTol: number, pointMeta?: CommandPointMeta) => void) | null>(null);
@@ -3178,6 +3194,8 @@ export const App: React.FC = () => {
         placementView?: PlacementView;
         allowBlockFieldRemoval?: boolean;
         undoLabel?: string;
+        /** Without a new undo step: the change completes the last one (a placed copy's values) and is unsaved work. */
+        amendsLastStep?: boolean;
       },
     ) => {
       if (getAppUpdateState().status === 'installing') {
@@ -3503,7 +3521,7 @@ export const App: React.FC = () => {
         recordOutcome(true, Array.from(warningSet), false, nextDoc);
         if (undoSnapshot) nameUndoStep(undoSnapshot, opts?.undoLabel);
         // A setting or named view changed without undo history is still unsaved work (Undo cannot restore it).
-        const edited = pushUndo || changesSavedContentWithoutUndo(tab.doc, nextDoc);
+        const edited = pushUndo || Boolean(opts?.amendsLastStep) || changesSavedContentWithoutUndo(tab.doc, nextDoc);
         const nextTab: DocTabState = {
           ...tab,
           doc: nextDoc,
@@ -5670,11 +5688,11 @@ export const App: React.FC = () => {
   }, [currentTab, handleExportDxf, appendLogs, uiLang]);
 
   const handleExportPdf = useCallback(
-    (layout: LayoutConfig, overrideDoc?: CadDocument) => {
+    (layout: LayoutConfig, overrideDoc?: CadDocument, plotArea?: PlotAreaChoice) => {
       // Unified with PUBLISH: full v3 entities (GD&T, Regions, Gradients, ArcText, XREFs), MVIEW, paperEntities, FIELD & .ctb!
       const targetDoc = isCadDoc(overrideDoc) ? overrideDoc : exportableDoc;
       // Objects only on Plot-off (DEFPOINTS), hidden or frozen layers: say why and what to do instead of an empty sheet.
-      if (sheetPrintsNothing(targetDoc, layout)) {
+      if (sheetPrintsNothing(targetDoc, layout, plotArea)) {
         const notice = nothingToPrintText(uiLang);
         nothingToPrintNotice.current = notice;
         setFileNotice(notice);
@@ -5683,7 +5701,7 @@ export const App: React.FC = () => {
       }
       let pdfBytes: ReturnType<typeof exportDocumentToPdf>;
       try {
-        pdfBytes = exportDocumentToPdf(targetDoc, layout, { lang: uiLang });
+        pdfBytes = exportDocumentToPdf(targetDoc, layout, { lang: uiLang, plotArea });
       } catch (err) {
         notePdfExportOutcome('failed');
         throw err;
@@ -5706,8 +5724,8 @@ export const App: React.FC = () => {
   );
   // bank-f-054 rest: Plot / PDF after NEST asks like Export DXF (a PDF can go to a laser too).
   const handleExportPdfWithNestChoice = useCallback(
-    (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole') =>
-      void exportWithNestChoice('pdf', (sheets) => handleExportPdf(layout, sheets), undefined, nestChoice),
+    (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice) =>
+      void exportWithNestChoice('pdf', (sheets) => handleExportPdf(layout, sheets, plotArea), undefined, nestChoice),
     [exportWithNestChoice, handleExportPdf],
   );
 
@@ -6820,7 +6838,7 @@ export const App: React.FC = () => {
         const layerList = res.layers.length > 0 ? ` — ${res.layers.length} ${res.layers.length === 1 ? 'layer' : 'layers'}: ${res.layers.slice(0, 8).join(', ')}${res.layers.length > 8 ? '…' : ''}` : '';
         appendLogs([
           `AIIMPORT: Imported "${file.name}" [${formatLabel}] (${res.artboardCount} ${res.artboardCount === 1 ? 'artboard' : 'artboards'}, ${res.vectorCount} ${res.vectorCount === 1 ? 'vector' : 'vectors'}${curveDetail}, ${res.textCount} ${res.textCount === 1 ? 'text' : 'texts'}${layerList}).`,
-          'Tip: Open Tools -> AI -> Laser (or type AILASER) to auto-close gaps, merge overlaps, add stencil bridges, fit smooth arcs & export laser-ready DXF/SVG.',
+          'Tip: Open Tools -> Illustrator -> Laser (or type AILASER) to auto-close gaps, merge overlaps, add stencil bridges, fit smooth arcs & export laser-ready DXF/SVG.',
           ...res.warnings.map((w) => `AIIMPORT warning: ${w}`),
         ]);
         return true;
@@ -7709,6 +7727,7 @@ export const App: React.FC = () => {
           ...(res.preSolved ? { skipConstraintSolve: true } : {}),
           allowBlockFieldRemoval: Boolean(res.erasedEntities?.length),
           undoLabel: res.undoLabel,
+          ...(res.amendsLastStep ? { amendsLastStep: true } : {}),
           onOutcome: (applied, rejected, finalDoc) => {
             if (engravePark && engraveParkRef.current === engravePark) {
               engraveParkRef.current = null;
@@ -9077,6 +9096,8 @@ export const App: React.FC = () => {
     if (q) cliActions.current?.restore(q.raw);
   }, [commaQuestion]);
 
+  /** Values typed in the value box of the copy just placed, not yet confirmed with Enter (insert-feltvaerdier-01). */
+  const placeFieldDraftRef = useRef<Record<string, string> | null>(null);
   const handleCanvasPoint = useCallback(
     (worldPt: Point2D, pickTol: number, pointMeta?: CommandPointMeta) => {
       spaceWholeRef.current = null;
@@ -9139,6 +9160,45 @@ export const App: React.FC = () => {
           appendLogs([`MTEXT: Placement point set to (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}).`]);
           return;
         }
+        if (activeCommand.mode === 'plot-window') {
+          if (activeCommand.points.length === 0) {
+            setActiveCommand({
+              ...activeCommand,
+              step: 1,
+              points: [worldPt],
+              basePoint: worldPt,
+              prompt: trUi('PLOT WINDOW: Click opposite corner (Esc to cancel):', uiLang),
+            });
+            return;
+          }
+          const first = activeCommand.points[0];
+          const minX = Math.min(first.x, worldPt.x);
+          const maxX = Math.max(first.x, worldPt.x);
+          const minY = Math.min(first.y, worldPt.y);
+          const maxY = Math.max(first.y, worldPt.y);
+          if (maxX - minX <= 1e-6 || maxY - minY <= 1e-6) {
+            appendLogs(['PLOT WINDOW: Opposite corner must form a non-empty rectangle — click another corner.']);
+            return;
+          }
+          const ret = plotWindowReturnRef.current;
+          plotWindowReturnRef.current = null;
+          setPendingPlotWindow({ tabId: currentTab.tabId, box: { minX, minY, maxX, maxY } });
+          setActiveCommand(null);
+          if (ret && ret.returnSpace !== 'model') restorePlotSpaceRef.current?.(ret.returnSpace);
+          openModal('plot', ret?.returnDialogTab);
+          appendLogs([`PLOT WINDOW: Area set (${(maxX - minX).toFixed(2)} × ${(maxY - minY).toFixed(2)} ${doc.settings.units}).`]);
+          return;
+        }
+      }
+      // insert-feltvaerdier-01: values typed in the box of the last copy (not yet confirmed with Enter) go to that copy
+      // before the click places the next one.
+      const draft = placeFieldDraftRef.current;
+      placeFieldDraftRef.current = null;
+      if (draft && activeCommand.name === 'PLACEBLOCK' && activeCommand.mode === PLACEBLOCK_FIELD_VALUES) {
+        const typed = applyPlaceBlockFieldValues(activeCommand, draft);
+        applyActionResult(typed);
+        if (typed.nextState) applyActionResult(handleCommandPoint(typed.nextState, worldPt, doc, pickTol, pointMeta));
+        return;
       }
       const res = handleCommandPoint(activeCommand, worldPt, doc, pickTol, pointMeta);
       applyActionResult(res);
@@ -9146,6 +9206,21 @@ export const App: React.FC = () => {
     [activeCommand, doc, selectedIds, applyActionResult, appendLogs, openModal],
   );
   canvasPointRef.current = handleCanvasPoint;
+  restorePlotSpaceRef.current = (space: string) => commitDocChange((d) => ({ ...d, activeSpace: space }), false);
+
+  /** The value box at a new copy: Enter writes the values to that copy (same undo step) and to the next copies. */
+  const handlePlaceFieldValues = useCallback(
+    (values: Record<string, string>, stopAsking: boolean) => {
+      placeFieldDraftRef.current = null;
+      if (!activeCommand || activeCommand.name !== 'PLACEBLOCK') return;
+      applyActionResult(applyPlaceBlockFieldValues(activeCommand, values, stopAsking));
+      if (stopAsking) writeAskEachCopy(false);
+    },
+    [activeCommand, applyActionResult],
+  );
+  const handlePlaceFieldDraft = useCallback((values: Record<string, string> | null) => {
+    placeFieldDraftRef.current = values;
+  }, []);
 
   // Review Trace switched (banner Exit, Trace dialog Draw On / Exit / hide / delete) in the same tab: an unfinished
   // drawing command must not carry on into the other target (e.g. a LINE started on the comment layer).
@@ -12697,6 +12772,8 @@ export const App: React.FC = () => {
          
           onFinishOrRepeat={() => handleCliSubmit('')}
           onCancelCommand={handleCancel}
+          onPlaceFieldValues={handlePlaceFieldValues}
+          onPlaceFieldDraft={handlePlaceFieldDraft}
           onGripCommit={(gripEntityId, gripHandleId, newPos) => {
             if (doc.activeTraceId) {
               appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to edit base geometry.']);
@@ -13515,6 +13592,28 @@ export const App: React.FC = () => {
           setDialogTab(undefined);
         }}
         onExportPdf={handleExportPdfWithNestChoice}
+        pendingPlotWindow={pendingPlotWindow?.tabId === currentTab.tabId ? pendingPlotWindow.box : null}
+        onConsumePendingPlotWindow={() => setPendingPlotWindow(null)}
+        onStartPlotWindowPick={(returnDialogTab?: string) => {
+          plotWindowReturnRef.current = {
+            tabId: currentTab.tabId,
+            returnSpace: doc.activeSpace,
+            returnDialogTab,
+          };
+          if (doc.activeSpace !== 'model') {
+            commitDocChange((d) => ({ ...d, activeSpace: 'model' }), false);
+          }
+          const prompt = trUi('PLOT WINDOW: Click first corner of the area to plot (Esc to cancel):', uiLang);
+          setActiveCommand({
+            name: 'UX_PICK',
+            mode: 'plot-window',
+            step: 0,
+            points: [],
+            options: [],
+            prompt,
+          });
+          appendLogs([prompt]);
+        }}
         onEnterBedit={handleEnterBedit}
         onStartCommandState={(state) => {
           pendingWorkflowDoneRef.current = null;
@@ -13677,13 +13776,17 @@ export const App: React.FC = () => {
             return;
           }
           const finishCreateBlock = () => {
-            const blockEnts = cloneEntitySetWithRemap(src, (e) => cloneEntity(e, false));
+            // Fields placed before the block (free ATTDEF) become the block's fields (insert-feltvaerdier-01).
+            const { geometry, attDefs } = splitBlockSource(src, basePoint);
+            const blockEnts = cloneEntitySetWithRemap(geometry, (e) => cloneEntity(e, false));
             const blockDef = {
               name,
               description,
               basePoint,
               entities: blockEnts,
+              ...(attDefs.length ? { attDefs } : {}),
             };
+            const values = newCopyValues(blockDef);
             const rmIds = new Set(src.map((e) => e.id));
             // The objects become one insert, so their rules go (Ctrl+Z gives them back): say how many.
             const rulesGone = convertSelection ? countRulesUsing(doc, rmIds) : 0;
@@ -13695,6 +13798,7 @@ export const App: React.FC = () => {
               scaleX: 1,
               scaleY: 1,
               rotation: 0,
+              ...(values ? { attributes: values } : {}),
             };
             commitDocChange(
               (d) => ({
@@ -13715,7 +13819,12 @@ export const App: React.FC = () => {
             if (convertSelection) setSelectedIds(new Set([ins.id]));
             setBlockCreateDraft(null);
             appendLogs([
-              `BLOCK "${name}" defined (${src.length} ${src.length === 1 ? 'entity' : 'entities'}).`,
+              `BLOCK "${name}" defined (${geometry.length} ${geometry.length === 1 ? 'entity' : 'entities'}).`,
+              ...(attDefs.length === 1
+                ? ['BLOCK: 1 field placed before the block became its field. INSERT asks for its value.']
+                : attDefs.length > 1
+                  ? [`BLOCK: ${attDefs.length} fields placed before the block became its fields. INSERT asks for their values.`]
+                  : []),
               ...rulesRemovedLogs('BLOCK', rulesGone),
             ]);
           };
@@ -13734,7 +13843,7 @@ export const App: React.FC = () => {
           }
           finishCreateBlock();
         }}
-        onInsertBlock={(name, pos, scaleX, scaleY, rotDeg) => {
+        onInsertBlock={(name, pos, scaleX, scaleY, rotDeg, fieldValues) => {
           if (doc.activeSpace !== 'model') {
             appendLogs(['INSERT: Switch to Model Space before inserting blocks.']);
             return;
@@ -13749,7 +13858,7 @@ export const App: React.FC = () => {
             return;
           }
           const blockDef = doc.blocks[name];
-          const attributes = attributeDefaultValues(blockDef?.attDefs);
+          const attributes = fieldValues ? newCopyValues(blockDef, fieldValues) : attributeDefaultValues(blockDef?.attDefs);
           const ins: CadEntity = {
             ...makeBaseProps(doc),
             type: 'insert',
@@ -13768,7 +13877,7 @@ export const App: React.FC = () => {
           setSelectedIds(new Set([ins.id]));
           appendLogs([`INSERT: Placed block "${name}" at (${pos.x}, ${pos.y}).`]);
         }}
-        onStartPlaceBlock={(name, scaleX, scaleY, rotDeg) => {
+        onStartPlaceBlock={(name, scaleX, scaleY, rotDeg, fieldEntry) => {
           if (doc.activeSpace !== 'model') {
             appendLogs(['INSERT: Switch to Model Space before placing blocks on canvas.']);
             return;
@@ -13783,7 +13892,8 @@ export const App: React.FC = () => {
             return;
           }
           pendingWorkflowDoneRef.current = { cmdName: 'PLACEBLOCK', workflowId: 'insert' };
-          setActiveCommand(createPlaceBlockCommandState(name, scaleX, scaleY, rotDeg));
+          if (fieldEntry) writeAskEachCopy(fieldEntry.ask);
+          setActiveCommand(createPlaceBlockCommandState(name, scaleX, scaleY, rotDeg, undefined, fieldEntry));
           appendLogs([`PLACEBLOCK: Click on the canvas to place "${name}" (R rotate 90° · F flip · Esc/Enter done).`]);
         }}
         onStartPlaceSymbol={(block, displayName, scale, rotDeg) => {

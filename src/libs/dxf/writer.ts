@@ -12,7 +12,8 @@ import { blockPinsXdataStrings, wireConnectionsLostOnSave, WIRE_LABEL_XDATA_TAG,
 import { planArrayExchange, type ArrayExchangePlan } from '@core/arrayExchange';
 import { pdfUnderlaysInDrawing, withoutPdfUnderlays } from '@core/pdfUnderlayExchange';
 import { imageLinkFile, imagePixels, imagesInDrawing, imageToFileRecord } from '@core/imageExchange';
-import type { ImageEntity } from '@core/types';
+import type { ImageEntity, TextEntity } from '@core/types';
+import { freeFieldDef } from '@core/blockFieldEntry';
 import {
   angleBetweenPoints,
   arcSweepCCW,
@@ -1216,6 +1217,40 @@ function emitDxfText(
   b.pair(100, 'AcDbText');
 }
 
+/** A free field (ATTDEF outside a block, insert-feltvaerdier-01), written as AutoCAD writes one in ENTITIES. */
+function emitFreeAttDef(
+  b: DxfBuilder,
+  e: TextEntity,
+  ownerHandle: string,
+  inPaperSpace: boolean,
+  exportedStyleName: string | null,
+): void {
+  const def = freeFieldDef(e);
+  b.pair(0, 'ATTDEF');
+  writeCommonProps(b, e, ownerHandle, inPaperSpace);
+  b.pair(100, 'AcDbText');
+  b.pair(10, e.position.x);
+  b.pair(20, e.position.y);
+  b.pair(30, 0);
+  b.pair(40, Math.max(1e-4, e.height));
+  b.pair(1, encodeDxfSpecialChars(def.defaultValue));
+  b.pair(50, (e.rotation ?? 0) * RAD2DEG);
+  if (def.widthFactor !== undefined) b.pair(41, def.widthFactor);
+  if (def.obliqueDeg !== undefined) b.pair(51, def.obliqueDeg);
+  if (exportedStyleName) b.pair(7, exportedStyleName);
+  const hCode = def.align === 'center' ? 1 : def.align === 'right' ? 2 : 0;
+  if (hCode !== 0) {
+    b.pair(72, hCode);
+    b.pair(11, e.position.x);
+    b.pair(21, e.position.y);
+    b.pair(31, 0);
+  }
+  b.pair(100, 'AcDbAttributeDefinition');
+  b.pair(3, encodeDxfSpecialChars(def.prompt || def.tag));
+  b.pair(2, encodeDxfSymbolName(def.tag));
+  b.pair(70, (def.invisible ? 1 : 0) | (def.constant ? 2 : 0) | ((def.otherFlags ?? 0) & ~3));
+}
+
 interface AnonDimBlockSpec {
   name: string;
   recHandle: string;
@@ -1620,9 +1655,13 @@ function* writeEntity(
       break;
 
     case 'text': {
+      const styleEntry = resolveEntityDxfStyle(styleTable, doc, e);
+      if (e.attDef && !isClipped) {
+        emitFreeAttDef(b, e, ownerHandle, inPaperSpace, styleEntry?.exportedName ?? null);
+        break;
+      }
       const resolved = evaluateFieldText(e.fieldExpr || e.text, doc, e);
       const effH = effectiveTextHeight(doc, e, inPaperSpace);
-      const styleEntry = resolveEntityDxfStyle(styleTable, doc, e);
       const tStyle = styleEntry?.style;
       const effStyle = tStyle ?? styleTable?.standard;
       const forceWf = Boolean(effStyle && Math.abs(effStyle.widthFactor - 1) > 1e-9);
@@ -2665,7 +2704,9 @@ function* buildDxfSteps(
     userBlocksBuilder.pair(2, encBlkName);
     // An external reference read from a DXF keeps its flag and path (gns-lag-blokke-01).
     const xref = !blk.name.startsWith('*') && blk.xref?.path ? blk.xref : undefined;
-    userBlocksBuilder.pair(70, blk.name.startsWith('*') ? 1 : xref ? 4 | (xref.overlay ? 8 : 0) : 0);
+    // Flag 2: the block has fields to ask for, so INSERT in other CAD programs asks for their values.
+    const askedFields = !xref && blk.attDefs?.some((a) => !a.constant) ? 2 : 0;
+    userBlocksBuilder.pair(70, (blk.name.startsWith('*') ? 1 : xref ? 4 | (xref.overlay ? 8 : 0) : 0) | askedFields);
     userBlocksBuilder.pair(10, blk.basePoint.x);
     userBlocksBuilder.pair(20, blk.basePoint.y);
     userBlocksBuilder.pair(30, 0);
