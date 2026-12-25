@@ -9916,5 +9916,7 @@
   "{cmd}: Nothing changed — {rule} holds this edge.": "{cmd}: Nothing changed — {rule} holds this edge.",
   "{cmd}: Nothing changed — {rule} is controlled by a formula ({expr}), so it cannot be stretched directly.": "{cmd}: Nothing changed — {rule} is controlled by a formula ({expr}), so it cannot be stretched directly.",
   "{cmd}: Nothing changed — variable \"{name}\" in {rule} is shared with other rules, so it was left unchanged.": "{cmd}: Nothing changed — variable \"{name}\" in {rule} is shared with other rules, so it was left unchanged.",
-  "{cmd}: Updated {updates} and solved.": "{cmd}: Updated {updates} and solved."
+  "{cmd}: Updated {updates} and solved.": "{cmd}: Updated {updates} and solved.",
+  "STRETCH: Crossing window — specify first corner.": "STRETCH: Crossing window — specify first corner.",
+  "STRETCH: Specify base point (click or type x,y · Esc to cancel).": "STRETCH: Specify base point (click or type x,y · Esc to cancel)."
 }

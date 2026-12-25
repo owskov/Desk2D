@@ -9916,5 +9916,7 @@
   "{cmd}: Nothing changed — {rule} holds this edge.": "{cmd}: No se cambió nada — {rule} sujeta esta arista.",
   "{cmd}: Nothing changed — {rule} is controlled by a formula ({expr}), so it cannot be stretched directly.": "{cmd}: No se cambió nada — {rule} está controlado por una fórmula ({expr}), por lo que no puede estirarse directamente.",
   "{cmd}: Nothing changed — variable \"{name}\" in {rule} is shared with other rules, so it was left unchanged.": "{cmd}: No se cambió nada — la variable «{name}» de {rule} se comparte con otras reglas, por lo que no se modificó.",
-  "{cmd}: Updated {updates} and solved.": "{cmd}: Se actualizó {updates} y se resolvió."
+  "{cmd}: Updated {updates} and solved.": "{cmd}: Se actualizó {updates} y se resolvió.",
+  "STRETCH: Crossing window — specify first corner.": "STRETCH: Ventana de captura — especifique la primera esquina.",
+  "STRETCH: Specify base point (click or type x,y · Esc to cancel).": "STRETCH: Especifique el punto base (haga clic o escriba x,y · Esc para cancelar)."
 }

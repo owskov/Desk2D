@@ -143,9 +143,12 @@ describe('an edit of a bound sketch lands exactly (parametrik-rest-01, P1–P12)
     expect(holds(g.doc)).toBe(true);
   });
 
-  it('P5 STRETCH of the right side by 5: the stretched points land exactly, the length 60 moves the figure along', () => {
+  // stretch-bunden-plade replaces the earlier slide (the whole rectangle moved 5): stretching a plain-number length
+  // rule updates the length to 65 and keeps the figure on its origin.
+  it('P5 STRETCH of the right side by 5: updates plain length 60 → 65 and keeps the origin', () => {
     const r = run(boundRect(), 'STRETCH', { clicks: [[55, -5], [70, 45], [0, 0], [5, 0]] });
-    expectRectAt(r.doc, 5, 0);
+    expectRectAt(r.doc, 0, 0, 65, 40);
+    expect(r.doc.constraints?.find((c) => c.kind === 'distance')?.targetValue).toBe(65);
     expect(holds(r.doc)).toBe(true);
   });
 

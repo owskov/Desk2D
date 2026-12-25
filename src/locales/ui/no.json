@@ -9916,5 +9916,7 @@
   "{cmd}: Nothing changed — {rule} holds this edge.": "{cmd}: Ingenting er endret — {rule} holder denne kanten.",
   "{cmd}: Nothing changed — {rule} is controlled by a formula ({expr}), so it cannot be stretched directly.": "{cmd}: Ingenting er endret — {rule} styres av en formel ({expr}) og kan ikke strekkes direkte.",
   "{cmd}: Nothing changed — variable \"{name}\" in {rule} is shared with other rules, so it was left unchanged.": "{cmd}: Ingenting er endret — variabelen \"{name}\" i {rule} deles med andre regler og ble ikke endret.",
-  "{cmd}: Updated {updates} and solved.": "{cmd}: Oppdaterte {updates} og regnet om."
+  "{cmd}: Updated {updates} and solved.": "{cmd}: Oppdaterte {updates} og regnet om.",
+  "STRETCH: Crossing window — specify first corner.": "STRETCH: Kryssende vindu — angi første hjørne.",
+  "STRETCH: Specify base point (click or type x,y · Esc to cancel).": "STRETCH: Angi basispunkt (klikk eller skriv x,y · Esc avbryter)."
 }
