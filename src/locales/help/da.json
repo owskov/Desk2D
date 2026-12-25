@@ -388,6 +388,7 @@
         "Brug OOPS til at gendanne de senest slettede objekter.",
         "Ctrl+V og Indsæt i højreklikmenuen sætter de kopierede objekter på markøren med objektsnap: klik eller skriv x,y for kopiens nederste venstre hjørne, eller tryk Esc for ikke at indsætte noget. PASTEORIG indsætter objekter, der er kopieret i en anden tegning, på de koordinater, de blev kopieret fra.",
         "FILLET og CHAMFER virker også på et rektangel eller en lukket polylinje: vælg to af dens kanter for at afrunde eller affase hjørnet mellem dem (radius 0 gør det skarpt igen).",
+        "FILLET afrunder også mellem en linje og en cirkel, to buer, en bue og en cirkel eller to cirkler (cirkler klippes ikke; linjer og buer klippes eller forlænges til berøringspunktet).",
         "Objekter på låste lag ændres ikke. Ligger alt det valgte på et låst lag, nævner kommandoen laget og tilbyder at låse det op; er kun nogle objekter låst, virker den på resten og siger, hvor mange den sprang over."
       ]
     },

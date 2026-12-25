@@ -106,8 +106,10 @@ import {
   fillLoopsPerimeter,
   getEntityMetrics,
   filletLineAndArc,
+  filletLineAndCircle,
   sharpenPolylineEntity,
   refilletPolylineEntity,
+  filletTwoCurves,
   filletTwoLines,
   formatEntityListReport,
   fromOffsetPoint,
@@ -861,8 +863,8 @@ function findCurveEndpointDist(
 
 function inferCornerTransitionConstraints(
   doc: CadDocument,
-  e1: LineEntity | Extract<CadEntity, { type: 'arc' }>,
-  e2: LineEntity | Extract<CadEntity, { type: 'arc' }>,
+  e1: LineEntity | Extract<CadEntity, { type: 'arc' }> | Extract<CadEntity, { type: 'circle' }>,
+  e2: LineEntity | Extract<CadEntity, { type: 'arc' }> | Extract<CadEntity, { type: 'circle' }>,
   bridge: LineEntity | Extract<CadEntity, { type: 'arc' }> | null | undefined,
   addTangency: boolean,
 ): CadDocument {
@@ -873,46 +875,65 @@ function inferCornerTransitionConstraints(
     const bp1 = bridge.type === 'line' ? bridge.p2 : arcEndpoints(bridge).end;
     const bridgeSpan = dist(bp0, bp1);
     const tol = Math.min(1e-2, Math.max(1e-6, bridgeSpan * 0.45));
-    // Choose the best DISJOINT bridge-endpoint assignment (bp0->e1, bp1->e2) vs (bp1->e1, bp0->e2)
-    // so small fillets/chamfers (R <= 1e-2) never bind both source curves to bridge endpoint 0!
-    const m0_e1 = findCurveEndpointDist(e1, bp0);
-    const m1_e2 = findCurveEndpointDist(e2, bp1);
-    const m1_e1 = findCurveEndpointDist(e1, bp1);
-    const m0_e2 = findCurveEndpointDist(e2, bp0);
-    const costA = m0_e1.dist + m1_e2.dist;
-    const costB = m1_e1.dist + m0_e2.dist;
-    const useA = costA <= costB;
-    const pair1: [number, number] | null = useA
-      ? m0_e1.dist <= tol
-        ? [0, m0_e1.idx]
-        : null
-      : m1_e1.dist <= tol
-        ? [1, m1_e1.idx]
-        : null;
-    const pair2: [number, number] | null = useA
-      ? m1_e2.dist <= tol
-        ? [1, m1_e2.idx]
-        : null
-      : m0_e2.dist <= tol
-        ? [0, m0_e2.idx]
-        : null;
-    if (pair1) {
-      candidates.push({
-        id: createId(),
-        category: 'geometric',
-        kind: 'coincident',
-        entityIds: [bridge.id, e1.id],
-        pointIndices: pair1,
-      });
-    }
-    if (pair2) {
-      candidates.push({
-        id: createId(),
-        category: 'geometric',
-        kind: 'coincident',
-        entityIds: [bridge.id, e2.id],
-        pointIndices: pair2,
-      });
+    if (e1.type !== 'circle' && e2.type !== 'circle') {
+      // Choose the best DISJOINT bridge-endpoint assignment (bp0->e1, bp1->e2) vs (bp1->e1, bp0->e2)
+      // so small fillets/chamfers (R <= 1e-2) never bind both source curves to bridge endpoint 0!
+      const m0_e1 = findCurveEndpointDist(e1, bp0);
+      const m1_e2 = findCurveEndpointDist(e2, bp1);
+      const m1_e1 = findCurveEndpointDist(e1, bp1);
+      const m0_e2 = findCurveEndpointDist(e2, bp0);
+      const costA = m0_e1.dist + m1_e2.dist;
+      const costB = m1_e1.dist + m0_e2.dist;
+      const useA = costA <= costB;
+      const pair1: [number, number] | null = useA
+        ? m0_e1.dist <= tol
+          ? [0, m0_e1.idx]
+          : null
+        : m1_e1.dist <= tol
+          ? [1, m1_e1.idx]
+          : null;
+      const pair2: [number, number] | null = useA
+        ? m1_e2.dist <= tol
+          ? [1, m1_e2.idx]
+          : null
+        : m0_e2.dist <= tol
+          ? [0, m0_e2.idx]
+          : null;
+      if (pair1) {
+        candidates.push({
+          id: createId(),
+          category: 'geometric',
+          kind: 'coincident',
+          entityIds: [bridge.id, e1.id],
+          pointIndices: pair1,
+        });
+      }
+      if (pair2) {
+        candidates.push({
+          id: createId(),
+          category: 'geometric',
+          kind: 'coincident',
+          entityIds: [bridge.id, e2.id],
+          pointIndices: pair2,
+        });
+      }
+    } else {
+      // At least one entity is an untouched circle (no endpoints); bind only any trimmed line/arc endpoint.
+      const openEnt = e1.type !== 'circle' ? e1 : e2.type !== 'circle' ? e2 : null;
+      if (openEnt) {
+        const m0 = findCurveEndpointDist(openEnt, bp0);
+        const m1 = findCurveEndpointDist(openEnt, bp1);
+        const best = m0.dist <= m1.dist ? { bridgeIdx: 0, m: m0 } : { bridgeIdx: 1, m: m1 };
+        if (best.m.dist <= tol) {
+          candidates.push({
+            id: createId(),
+            category: 'geometric',
+            kind: 'coincident',
+            entityIds: [bridge.id, openEnt.id],
+            pointIndices: [best.bridgeIdx, best.m.idx],
+          });
+        }
+      }
     }
     if (addTangency) {
       candidates.push(
@@ -924,6 +945,7 @@ function inferCornerTransitionConstraints(
   }
 
   // Sharp corner (R=0 fillet or D1=D2=0 chamfer): attach coincident at the meeting endpoints if they touch.
+  if (e1.type === 'circle' || e2.type === 'circle') return doc;
   const pts1 = e1.type === 'line' ? [e1.p1, e1.p2] : [arcEndpoints(e1).start, arcEndpoints(e1).end];
   const pts2 = e2.type === 'line' ? [e2.p1, e2.p2] : [arcEndpoints(e2).start, arcEndpoints(e2).end];
   let bestPair: [number, number] | null = null;
@@ -1361,7 +1383,7 @@ function filletFirstPick(state: ActiveCommandState, radius: number): ActiveComma
     mode: undefined,
     entityIds: [],
     clickPoints: [],
-    prompt: `FILLET (R=${radius}) Select first line or arc [Radius/Polyline/R=0]:`,
+    prompt: `FILLET (R=${radius}) First line/arc/circle [Radius/Polyline/R=0]:`,
     options: [
       { label: 'Radius', keyword: 'R' },
       { label: 'Polyline', keyword: 'P' },
@@ -5263,7 +5285,7 @@ function handleCommandPointInner(
         worldPt,
         pickTol,
         // Outside the Polyline option a polyline edge can be picked too: two edges round the corner between them.
-        state.mode === 'P' ? (e) => e.type === 'polyline' : (e) => e.type === 'line' || e.type === 'arc' || e.type === 'polyline',
+        state.mode === 'P' ? (e) => e.type === 'polyline' : (e) => e.type === 'line' || e.type === 'arc' || e.type === 'circle' || e.type === 'polyline',
       );
       if (hit && isEntityLocked(hit, doc)) return lockedPick(state, 'FILLET', hit, doc);
       // Polyline option: after one polyline (or a refusal) FILLET waits for the next pick, as after a pair of lines,
@@ -5344,8 +5366,8 @@ function handleCommandPointInner(
           settings: { filletRadius: radius },
         });
       }
-      if (!hit || (hit.type !== 'line' && hit.type !== 'arc')) {
-        return { nextState: state, logs: ['FILLET: Click a Line or Arc entity (or choose Polyline option).'] };
+      if (!hit || (hit.type !== 'line' && hit.type !== 'arc' && hit.type !== 'circle')) {
+        return { nextState: state, logs: ['FILLET: Click a Line, Arc, or Circle entity (or choose Polyline option).'] };
       }
       if (!state.entityIds || state.entityIds.length === 0) {
         return {
@@ -5354,15 +5376,15 @@ function handleCommandPointInner(
             step: 1,
             entityIds: [hit.id],
             clickPoints: [worldPt],
-            prompt: `FILLET (R=${radius}) Select second line or arc:`,
+            prompt: `FILLET (R=${radius}) Second line/arc/circle:`,
           },
         };
       }
       if (hit.id === state.entityIds[0]) {
-        return { nextState: state, logs: ['FILLET: Already selected. Pick a different line or arc.'] };
+        return { nextState: state, logs: ['FILLET: Already selected. Pick a different line, arc, or circle.'] };
       }
       const first = doc.entities.find((e) => e.id === state.entityIds![0]);
-      if (!first || (first.type !== 'line' && first.type !== 'arc')) return { nextState: null };
+      if (!first || (first.type !== 'line' && first.type !== 'arc' && first.type !== 'circle')) return { nextState: null };
       // Two lines: round their corner, or make it sharp with R=0. Also used for R=0 on a fillet arc and one of its lines.
       const filletLinePair = (l1: LineEntity, l2: LineEntity, click1: Point2D, click2: Point2D): CommandActionResult => {
         if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && (c.entityIds.includes(l1.id) || c.entityIds.includes(l2.id)))) {
@@ -5552,9 +5574,190 @@ function handleCommandPointInner(
           ],
         };
       }
+      if ((first.type === 'line' && hit.type === 'circle') || (first.type === 'circle' && hit.type === 'line')) {
+        if (radius <= 1e-7) {
+          return {
+            nextState: filletFirstPick(state, radius),
+            logs: ['FILLET: Radius 0 cannot make a sharp corner on a circle — set a radius greater than 0.'],
+          };
+        }
+        const lineEnt = (first.type === 'line' ? first : hit) as LineEntity;
+        const circleEnt = (first.type === 'circle' ? first : hit) as Extract<CadEntity, { type: 'circle' }>;
+        const clickLine = first.type === 'line' ? state.clickPoints![0] : worldPt;
+        const clickCircle = first.type === 'circle' ? state.clickPoints![0] : worldPt;
+        if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(lineEnt.id))) {
+          return {
+            nextState: filletFirstPick(state, radius),
+            logs: ['FILLET: Parametric FIX constraint prevents filleting anchored line.'],
+          };
+        }
+        const res = filletLineAndCircle(lineEnt, circleEnt, radius, clickLine, clickCircle);
+        if (!res || degenerateFilletSweep(res.filletArc)) {
+          return {
+            nextState: filletFirstPick(state, radius),
+            logs: [`FILLET: Cannot apply radius ${radius} between selected line and circle.`],
+          };
+        }
+        const resolvePairFast = (a: CadEntity, b: CadEntity, includeCenter: boolean): [number, number] =>
+          resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, includeCenter);
+        const applyFilletLineCircleBase = (d: CadDocument): CadDocument => {
+          const beforeLine = d.entities.find((e): e is LineEntity => e.id === lineEnt.id && e.type === 'line');
+          let prunedDoc = d;
+          if (beforeLine) {
+            prunedDoc = pruneInvalidatedCurveEndpointConstraints(prunedDoc, beforeLine, res.updatedLine, resolvePairFast);
+          }
+          return {
+            ...prunedDoc,
+            entities: [
+              ...prunedDoc.entities.map((e) => (e.id === lineEnt.id ? res.updatedLine : e)),
+              res.filletArc,
+            ],
+            settings: { ...prunedDoc.settings, filletRadius: radius },
+          };
+        };
+        const previewFilletLCBase = applyFilletLineCircleBase(doc);
+        if (curveEditPreflightFails(doc, previewFilletLCBase, [lineEnt.id])) {
+          return {
+            nextState: filletFirstPick(state, radius),
+            logs: ['FILLET: Rejected because retained parametric constraints could not be satisfied.'],
+          };
+        }
+        const removedCons = (doc.constraints?.length ?? 0) - (previewFilletLCBase.constraints?.length ?? 0);
+        const applyFilletLC = (d: CadDocument): CadDocument =>
+          pointMeta?.suppressConstraints
+            ? applyFilletLineCircleBase(d)
+            : inferCornerTransitionConstraints(applyFilletLineCircleBase(d), res.updatedLine, circleEnt, res.filletArc, true);
+        return {
+          nextState: filletFirstPick(state, radius),
+          docPatch: applyFilletLC,
+          pushUndo: true,
+          logs: [
+            removedCons > 0
+              ? `FILLET: Applied radius ${radius} between line and circle (removed ${removedCons} invalidated constraint(s)).`
+              : `FILLET: Applied radius ${radius} between line and circle.`,
+          ],
+        };
+      }
+      if ((first.type === 'arc' || first.type === 'circle') && (hit.type === 'arc' || hit.type === 'circle')) {
+        const isCircles = first.type === 'circle' && hit.type === 'circle';
+        const isArcs = first.type === 'arc' && hit.type === 'arc';
+        if (radius <= 1e-7 && (first.type === 'circle' || hit.type === 'circle')) {
+          return {
+            nextState: filletFirstPick(state, radius),
+            logs: ['FILLET: Radius 0 cannot make a sharp corner on a circle — set a radius greater than 0.'],
+          };
+        }
+        const modifiedArcIds = [first, hit].filter((e) => e.type === 'arc').map((e) => e.id);
+        if (modifiedArcIds.length > 0 && (doc.constraints ?? []).some((c) => isWholeEntityFix(c) && modifiedArcIds.some((id) => c.entityIds.includes(id)))) {
+          return {
+            nextState: filletFirstPick(state, radius),
+            logs: ['FILLET: Parametric FIX constraint prevents filleting anchored object.'],
+          };
+        }
+        const res = filletTwoCurves(first, hit, radius, state.clickPoints![0], worldPt);
+        if (radius <= 1e-7 && first.type === 'arc' && hit.type === 'arc') {
+          const [a1s, a1e] = filletArcEnds(first);
+          const [a2s, a2e] = filletArcEnds(hit);
+          const shared = [a1s, a1e].find((p) => sameFilletPoint(p, a2s) || sameFilletPoint(p, a2e));
+          const meet =
+            res?.updated1 && res?.updated2
+              ? filletArcEnds(res.updated1).find((p) => filletArcEnds(res.updated2!).some((q) => sameFilletPoint(p, q)))
+              : undefined;
+          const noChange =
+            res?.updated1 &&
+            res?.updated2 &&
+            sameFilletArc(res.updated1, first) &&
+            sameFilletArc(res.updated2, hit);
+          if (noChange || (shared && (!res || (meet && sameFilletPoint(meet, shared))))) {
+            return {
+              nextState: filletFirstPick(state, radius),
+              logs: ['FILLET: The arcs already meet — nothing changed.'],
+            };
+          }
+        }
+        if (!res || [res.updated1, res.updated2, res.filletArc].some((a) => a && degenerateFilletSweep(a))) {
+          return {
+            nextState: filletFirstPick(state, radius),
+            logs: [
+              isCircles
+                ? `FILLET: Cannot apply radius ${radius} between selected circles.`
+                : isArcs
+                  ? `FILLET: Cannot apply radius ${radius} between selected arcs.`
+                  : `FILLET: Cannot apply radius ${radius} between selected arc and circle.`,
+            ],
+          };
+        }
+        const resolvePairFast = (a: CadEntity, b: CadEntity, includeCenter: boolean): [number, number] =>
+          resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, includeCenter);
+        const applyFilletCurvesBase = (d: CadDocument): CadDocument => {
+          let prunedDoc = d;
+          if (res.updated1) {
+            const before1 = d.entities.find((e): e is Extract<CadEntity, { type: 'arc' }> => e.id === first.id && e.type === 'arc');
+            if (before1) {
+              prunedDoc = pruneInvalidatedCurveEndpointConstraints(prunedDoc, before1, res.updated1, resolvePairFast);
+            }
+          }
+          if (res.updated2) {
+            const before2 = d.entities.find((e): e is Extract<CadEntity, { type: 'arc' }> => e.id === hit.id && e.type === 'arc');
+            if (before2) {
+              prunedDoc = pruneInvalidatedCurveEndpointConstraints(prunedDoc, before2, res.updated2, resolvePairFast);
+            }
+          }
+          return {
+            ...prunedDoc,
+            entities: [
+              ...prunedDoc.entities.map((e) =>
+                e.id === first.id && res.updated1
+                  ? res.updated1
+                  : e.id === hit.id && res.updated2
+                    ? res.updated2
+                    : e,
+              ),
+              ...(res.filletArc ? [res.filletArc] : []),
+            ],
+            settings: { ...prunedDoc.settings, filletRadius: radius },
+          };
+        };
+        const previewFilletCurvesBase = applyFilletCurvesBase(doc);
+        if (modifiedArcIds.length > 0 && curveEditPreflightFails(doc, previewFilletCurvesBase, modifiedArcIds)) {
+          return {
+            nextState: filletFirstPick(state, radius),
+            logs: ['FILLET: Rejected because retained parametric constraints could not be satisfied.'],
+          };
+        }
+        const removedCons = (doc.constraints?.length ?? 0) - (previewFilletCurvesBase.constraints?.length ?? 0);
+        const finalE1 = res.updated1 ?? first;
+        const finalE2 = res.updated2 ?? hit;
+        const applyFilletCurves = (d: CadDocument): CadDocument =>
+          pointMeta?.suppressConstraints
+            ? applyFilletCurvesBase(d)
+            : inferCornerTransitionConstraints(applyFilletCurvesBase(d), finalE1, finalE2, res.filletArc, true);
+        return {
+          nextState: filletFirstPick(state, radius),
+          docPatch: applyFilletCurves,
+          pushUndo: true,
+          logs: [
+            res.filletArc
+              ? isCircles
+                ? removedCons > 0
+                  ? `FILLET: Applied radius ${radius} between circles (removed ${removedCons} invalidated constraint(s)).`
+                  : `FILLET: Applied radius ${radius} between circles.`
+                : isArcs
+                  ? removedCons > 0
+                    ? `FILLET: Applied radius ${radius} between arcs (removed ${removedCons} invalidated constraint(s)).`
+                    : `FILLET: Applied radius ${radius} between arcs.`
+                  : removedCons > 0
+                    ? `FILLET: Applied radius ${radius} between arc and circle (removed ${removedCons} invalidated constraint(s)).`
+                    : `FILLET: Applied radius ${radius} between arc and circle.`
+              : removedCons > 0
+                ? `FILLET: Sharp corner created (removed ${removedCons} invalidated constraint(s)).`
+                : 'FILLET: Sharp corner created.',
+          ],
+        };
+      }
       return {
         nextState: filletFirstPick(state, radius),
-        logs: ['FILLET: Select two lines, a line and an arc, or choose Polyline option.'],
+        logs: ['FILLET: Select two lines, arcs, or circles, or choose Polyline option.'],
       };
     }
 

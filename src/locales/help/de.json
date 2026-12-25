@@ -394,6 +394,7 @@
         "Verwenden Sie OOPS, um die zuletzt gelöschten Objekte wiederherzustellen.",
         "Ctrl+V und Einfügen im Kontextmenü setzen die kopierten Objekte mit Objektfang an den Cursor: Klicken Sie oder geben Sie x,y für die linke untere Ecke der Kopie ein, oder drücken Sie Esc, um nichts einzufügen. PASTEORIG fügt Objekte, die in einer anderen Zeichnung kopiert wurden, an den Koordinaten ein, von denen sie kopiert wurden.",
         "FILLET und CHAMFER funktionieren auch an einem Rechteck oder einer geschlossenen Polylinie: Wählen Sie zwei ihrer Kanten, um die Ecke dazwischen abzurunden oder zu fasen (Radius 0 macht sie wieder scharf).",
+        "FILLET rundet auch zwischen Linie und Kreis, zwei Bögen, Bogen und Kreis sowie zwei Kreisen ab (Kreise werden nicht gestutzt; Linien und Bögen werden bis zum Tangentenpunkt gestutzt oder gedehnt).",
         "Objekte auf gesperrten Layern werden nicht geändert. Liegt alles Gewählte auf einem gesperrten Layer, nennt der Befehl den Layer und bietet an, ihn zu entsperren; sind nur einige Objekte gesperrt, arbeitet er mit den übrigen und meldet, wie viele er übersprungen hat."
       ]
     },
