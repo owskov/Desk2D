@@ -77,6 +77,8 @@ import {
   divideOrMeasureEntity,
   divideOrMeasureWithBlock,
   effectiveLinearRotation,
+  baselineDimensionSpacing,
+  newLinearDimensionAxis,
   entityBBox,
   entityMatchesBox,
   entityDistanceToPoint,
@@ -2072,6 +2074,7 @@ export function startCommand(
             points: [anchor, lastDim.textPos, lastDim.p1, lastDim.p2],
             mode: 'aligned:aligned',
             numbers: [1, sideSign],
+            entityIds: [lastDim.id], // the base dimension: its style gives the spacing (DIMDLI × DIMSCALE)
             basePoint: anchor,
             prompt: `${name} Specify next extension line origin (Esc to finish):`,
             options: [],
@@ -2096,6 +2099,7 @@ export function startCommand(
           points: [anchor, lastDim.textPos, lastDim.p1, lastDim.p2],
           mode: `linear:${effectiveDir}`,
           numbers: [1, sideSign, rot], // [stacking index, outward sign, rotation radians]
+          entityIds: [lastDim.id], // the base dimension: its style gives the spacing (DIMDLI × DIMSCALE)
           basePoint: anchor,
           prompt: `${name} Specify next extension line origin (Esc to finish):`,
           options: [],
@@ -3074,6 +3078,45 @@ function boundaryGapHint(doc: CadDocument, click: Point2D, leaks: readonly Point
 /**
  * Handle a canvas click at `worldPt` (already snapped!) during an active command.
  */
+/**
+ * DIMLINEAR asks where the dimension line goes and offers the measurement axis (AutoCAD's Horizontal / Vertical /
+ * Rotated, along the current UCS). DIMALIGNED keeps its plain step.
+ */
+function dimLineLocationStep(name: string): Pick<ActiveCommandState, 'prompt' | 'options' | 'mode' | 'numbers'> {
+  if (name !== 'DIMLINEAR') return { prompt: `${name} Specify dimension line location:`, options: [] };
+  return {
+    prompt: 'DIMLINEAR Specify dimension line location or [Horizontal/Vertical/Rotated]:',
+    options: [
+      { label: 'Horizontal', labelDa: 'Vandret', keyword: 'H' },
+      { label: 'Vertical', labelDa: 'Lodret', keyword: 'V' },
+      { label: 'Rotated', labelDa: 'Drejet', keyword: 'R' },
+    ],
+    mode: undefined,
+    numbers: undefined,
+  };
+}
+
+/**
+ * Direction fields of the linear dimension a DIMLINEAR / DIMALIGNED step makes at `textPos`: along the current UCS,
+ * or the axis or angle chosen with H / V / Rotated (state.mode H, V or R with the angle in numbers[0]). The command
+ * and its preview use the same fields, so the ghost is the dimension the click makes.
+ */
+function linearDimAxis(state: ActiveCommandState, doc: CadDocument, textPos: Point2D): Pick<DimensionEntity, 'linearDir' | 'rotation'> {
+  if (state.name !== 'DIMLINEAR') return { linearDir: 'auto' };
+  const angle = state.numbers?.[0];
+  const choice: { axis: 'H' | 'V' } | { angle: number } | undefined =
+    state.mode === 'H' ? { axis: 'H' } : state.mode === 'V' ? { axis: 'V' }
+      : state.mode === 'R' && angle !== undefined && Number.isFinite(angle) ? { angle } : undefined;
+  return newLinearDimensionAxis(state.points[0], state.points[1], textPos, doc.ucs?.rotation ?? 0, choice);
+}
+
+/** The base dimension of a DIMBASELINE / DIMCONTINUE run (its first entity id), if it is still in the drawing. */
+function baselineBaseDim(state: ActiveCommandState, doc: CadDocument): DimensionEntity | undefined {
+  const id = state.entityIds?.[0];
+  const hit = id ? doc.entities.find((e) => e.id === id) : undefined;
+  return hit?.type === 'dimension' ? hit : undefined;
+}
+
 /** AutoCAD DIMORDINATE measures from the current UCS: keep its origin and X axis angle on the new dimension. */
 function ordinateUcsFrame(doc: CadDocument): Pick<DimensionEntity, 'ordinateOrigin' | 'ordinateRotation'> {
   const ucs = doc.ucs;
@@ -5416,7 +5459,7 @@ function handleCommandPointInner(
         return { nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: `${state.name} Specify second extension line origin:` } };
       }
       if (state.points.length === 1) {
-        return { nextState: { ...state, step: 2, points: [...state.points, worldPt], basePoint: null, prompt: `${state.name} Specify dimension line location:` } };
+        return { nextState: { ...state, step: 2, points: [...state.points, worldPt], basePoint: null, ...dimLineLocationStep(state.name) } };
       }
       const dimLayer = newDimLayer(doc, state.name);
       const rawDim: DimensionEntity = {
@@ -5427,7 +5470,7 @@ function handleCommandPointInner(
         p1: state.points[0],
         p2: state.points[1],
         textPos: worldPt,
-        linearDir: 'auto',
+        ...linearDimAxis(state, doc, worldPt),
         ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}),
       };
       const ent = bindDimensionAssociations(rawDim, doc, 1e-2);
@@ -5880,7 +5923,7 @@ function handleCommandPointInner(
       const stackIdx = state.numbers?.[0] ?? 1;
       const sideSign = state.numbers?.[1] ?? 1;
       const [modeKind, modeDir] = (state.mode ?? 'linear:horizontal').split(':');
-      const offsetStep = doc.dimStyle.textHeight * doc.dimStyle.scale * 2.4;
+      const offsetStep = baselineDimensionSpacing(baselineBaseDim(state, doc), doc);
 
       let textPos: Point2D;
       let linearDir: 'auto' | 'horizontal' | 'vertical' = 'auto';
@@ -6913,6 +6956,30 @@ function handleCommandInputInner(
 
   // Command-specific keyword / number handling (honors active 2D UCS!)
   const parsed = parseCadInput(trimmed, state.basePoint, cursorWorld, doc.ucs);
+
+  // DIMLINEAR at the dimension line step: H and V fix the axis, Rotated asks for the angle from the UCS X axis.
+  if (state.name === 'DIMLINEAR' && state.points.length === 2) {
+    if (state.mode === 'R_ANGLE' && parsed.kind !== 'point') {
+      const deg = !trimmed ? 0 : parsed.kind === 'number' ? parsed.value : NaN;
+      if (!Number.isFinite(deg)) return { nextState: state, logs: [`Invalid input "${trimmed}" for DIMLINEAR.`] };
+      const shown = Number(deg.toFixed(6));
+      return {
+        nextState: { ...state, mode: 'R', numbers: [deg * DEG2RAD], options: [], prompt: `DIMLINEAR (Angle=${shown}°) Specify dimension line location:` },
+      };
+    }
+    if (/^(H|HORIZONTAL|V|VERTICAL)$/.test(upper)) {
+      const axis = upper[0] === 'H' ? 'H' : 'V';
+      return {
+        nextState: {
+          ...state, mode: axis, numbers: undefined, options: [],
+          prompt: `DIMLINEAR (${axis === 'H' ? 'Horizontal' : 'Vertical'}) Specify dimension line location:`,
+        },
+      };
+    }
+    if (upper === 'R' || upper === 'ROTATED') {
+      return { nextState: { ...state, mode: 'R_ANGLE', numbers: undefined, options: [], prompt: 'DIMLINEAR Specify angle of dimension line <0>:' } };
+    }
+  }
 
   // ZOOM options (Extents / All / Window / Scale factor like 2x or 0.5x)
   if (state.name === 'ZOOM') {
@@ -8670,7 +8737,7 @@ export function computeCommandPreview(
           p1: state.points[0],
           p2: state.points[1],
           textPos: cursor,
-          linearDir: 'auto',
+          ...linearDimAxis(state, doc, cursor),
         });
       }
       break;
@@ -8794,7 +8861,7 @@ export function computeCommandPreview(
         const baseTextPos = state.points[1];
         const stackIdx = state.numbers?.[0] ?? 1;
         const sideSign = state.numbers?.[1] ?? 1;
-        const offsetStep = doc.dimStyle.textHeight * doc.dimStyle.scale * 2.4;
+        const offsetStep = baselineDimensionSpacing(baselineBaseDim(state, doc), doc);
         const [modeKind, modeDir] = (state.mode ?? 'linear:horizontal').split(':');
         let textPos: Point2D;
         let linearDir: 'auto' | 'horizontal' | 'vertical' = 'auto';

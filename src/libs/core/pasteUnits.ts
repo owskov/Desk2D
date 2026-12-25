@@ -88,7 +88,7 @@ const scaleP = (p: { x: number; y: number }, f: number) => ({ x: p.x * f, y: p.y
 /** Length fields of a dimension style or of one dimension's overrides. Ratios, precision and formats stay. */
 function scaleDimLengths<T extends Partial<DimStyle>>(s: T, f: number): T {
   const out: Partial<DimStyle> = { ...s };
-  for (const k of ['textHeight', 'arrowSize', 'extOffset', 'extExtend', 'tickExtend', 'multilineWrapWidth', 'roundOff', 'toleranceUpper', 'toleranceLower'] as const) {
+  for (const k of ['textHeight', 'arrowSize', 'extOffset', 'extExtend', 'lineIncrement', 'tickExtend', 'multilineWrapWidth', 'roundOff', 'toleranceUpper', 'toleranceLower'] as const) {
     const v = out[k];
     if (typeof v === 'number') out[k] = v * f;
   }
