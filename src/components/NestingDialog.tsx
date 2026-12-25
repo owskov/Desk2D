@@ -67,6 +67,8 @@ import {
   nestSheetsZipName,
   normalizeNestExportScope,
   parseNestExportScope,
+  recallNestDialogSettings,
+  rememberNestDialogSettings,
   type NestExportScope,
 } from '@cam/index';
 import { formatPrepNumber, NestPrepPanel, type NestSuspectState } from './NestPrepPanel';
@@ -141,6 +143,7 @@ interface NestDialogDraft {
   quality: NestQuality;
   gravity: NestGravity;
   allowPartInHole: boolean;
+  fillSheetMode?: boolean;
   partEnabled: Record<string, boolean>;
   partQty: Record<string, number>;
   partRot: Record<string, NestPartRotOverride>;
@@ -391,6 +394,12 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     keptDraft = null;
   }
   const restored = restoredRef.current;
+  const recalledRef = useRef<ReturnType<typeof recallNestDialogSettings> | undefined>(undefined);
+  if (recalledRef.current === undefined) {
+    recalledRef.current = restored ? null : recallNestDialogSettings(doc.id, doc.settings.units);
+  }
+  const recalled = recalledRef.current;
+  const recalledSheet = recalled?.sheetTouched ? recalled : null;
   const initialRemnantId = initialTab?.startsWith('remnant:') ? initialTab.slice('remnant:'.length) : restored?.remnantId ?? null;
   const hw = useMemo(() => detectHardwareCapabilities(), []);
   const presets = useMemo(() => getSheetPresetsForUnits(doc.settings.units), [doc.settings.units]);
@@ -619,22 +628,26 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
 
   // Sheet & spacing settings
   const againSheet = again?.sheet ?? null;
-  const sheetTouchedRef = useRef(restored?.sheetWStr !== undefined || againSheet !== null);
+  const sheetTouchedRef = useRef(restored?.sheetWStr !== undefined || recalledSheet !== null || againSheet !== null);
   const [presetId, setPresetId] = useState<string>(() => {
-    if (!againSheet) return restored?.presetId ?? initialPreset.id;
+    if (!againSheet) return restored?.presetId ?? recalledSheet?.presetId ?? initialPreset.id;
     const same = presets.find((pr) => Math.abs(pr.width - againSheet.w) < 1e-9 && Math.abs(pr.height - againSheet.h) < 1e-9);
     return same?.id ?? 'custom';
   });
-  const [sheetWStr, setSheetWStr] = useState<string>(againSheet ? String(Number(againSheet.w.toPrecision(10))) : restored?.sheetWStr ?? String(initialPreset.width));
-  const [sheetHStr, setSheetHStr] = useState<string>(againSheet ? String(Number(againSheet.h.toPrecision(10))) : restored?.sheetHStr ?? String(initialPreset.height));
+  const [sheetWStr, setSheetWStr] = useState<string>(
+    againSheet ? String(Number(againSheet.w.toPrecision(10))) : restored?.sheetWStr ?? recalledSheet?.sheetWStr ?? String(initialPreset.width),
+  );
+  const [sheetHStr, setSheetHStr] = useState<string>(
+    againSheet ? String(Number(againSheet.h.toPrecision(10))) : restored?.sheetHStr ?? recalledSheet?.sheetHStr ?? String(initialPreset.height),
+  );
   const [spacingStr, setSpacingStr] = useState<string>(
-    // A gap the user set in this session (kept draft) wins over the router's suggestion; "Nest again" asks for its gap
-    again ? String(again.gap) : restored?.spacingStr ?? String(routerGapStart ?? camDefaults.partSpacing),
+    // A gap the user set in this session (kept draft or remembered settings) wins over the router's suggestion; "Nest again" asks for its gap
+    again ? String(again.gap) : restored?.spacingStr ?? recalled?.spacingStr ?? String(routerGapStart ?? camDefaults.partSpacing),
   );
   const [marginStr, setMarginStr] = useState<string>(
-    again ? String(again.margin) : restored?.marginStr ?? String(routerGapStart ?? camDefaults.partSpacing),
+    again ? String(again.margin) : restored?.marginStr ?? recalled?.marginStr ?? String(routerGapStart ?? camDefaults.partSpacing),
   );
-  const [kerfStr, setKerfStr] = useState<string>(restored?.kerfStr ?? '0');
+  const [kerfStr, setKerfStr] = useState<string>(restored?.kerfStr ?? recalled?.kerfStr ?? '0');
 
   const sheetW = parsePositiveNum(sheetWStr, camDefaults.sheetW);
   const sheetH = parsePositiveNum(sheetHStr, camDefaults.sheetH);
@@ -669,11 +682,44 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   }, [composite.parts, pickBestPresetForParts]);
 
   // Optimization strategy settings
-  const [rotationPreset, setRotationPreset] = useState<NestRotationPresetId>(restored?.rotationPreset ?? '90');
-  const [quality, setQuality] = useState<NestQuality>(restored?.quality ?? 'balanced');
-  const [gravity, setGravity] = useState<NestGravity>(restored?.gravity ?? 'bottom-left');
-  const [allowPartInHole, setAllowPartInHole] = useState(restored?.allowPartInHole ?? true);
-  const [fillSheetMode, setFillSheetMode] = useState(false);
+  const [rotationPreset, setRotationPreset] = useState<NestRotationPresetId>(restored?.rotationPreset ?? recalled?.rotationPreset ?? '90');
+  const [quality, setQuality] = useState<NestQuality>(restored?.quality ?? recalled?.quality ?? 'balanced');
+  const [gravity, setGravity] = useState<NestGravity>(restored?.gravity ?? recalled?.gravity ?? 'bottom-left');
+  const [allowPartInHole, setAllowPartInHole] = useState(restored?.allowPartInHole ?? recalled?.allowPartInHole ?? true);
+  const [fillSheetMode, setFillSheetMode] = useState(again ? false : restored?.fillSheetMode ?? recalled?.fillSheetMode ?? false);
+
+  // Remember sheet size, gap, margin, kerf, Fill Sheet and packing choices for this drawing across reopenings.
+  useEffect(() => {
+    rememberNestDialogSettings(doc.id, {
+      units: doc.settings.units,
+      presetId,
+      sheetWStr,
+      sheetHStr,
+      sheetTouched: sheetTouchedRef.current,
+      spacingStr,
+      marginStr,
+      kerfStr,
+      fillSheetMode,
+      rotationPreset,
+      quality,
+      gravity,
+      allowPartInHole,
+    });
+  }, [
+    doc.id,
+    doc.settings.units,
+    presetId,
+    sheetWStr,
+    sheetHStr,
+    spacingStr,
+    marginStr,
+    kerfStr,
+    fillSheetMode,
+    rotationPreset,
+    quality,
+    gravity,
+    allowPartInHole,
+  ]);
   // "Continue filling" reruns Fill Sheet with a doubled time budget and copy limit for the same settings.
   const [fillRound, setFillRound] = useState<{ signature: string; round: number }>({ signature: '', round: 0 });
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -2092,6 +2138,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       quality,
       gravity,
       allowPartInHole,
+      fillSheetMode,
       partEnabled,
       partQty,
       partRot,
