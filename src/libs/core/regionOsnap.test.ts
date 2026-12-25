@@ -667,4 +667,186 @@ describe('OSNAP on Region entities (K4: osnap-region-01)', () => {
       },
     });
   });
+
+  it('7) DXF XDATA stays strictly under AutoCAD 16383-byte limit per entity for 500 holes and 300 arcs while keeping all geometry', () => {
+    /** Conservative AutoCAD binary XDATA byte count per entity in written DXF text. */
+    const maxEntityXdataBytes = (dxfText: string): number => {
+      const lines = dxfText.split(/\r?\n/);
+      let maxBytes = 0;
+      let curBytes = 0;
+      for (let i = 0; i + 1 < lines.length; i += 2) {
+        const code = Number(lines[i].trim());
+        const val = lines[i + 1];
+        if (code === 0) {
+          if (curBytes > maxBytes) maxBytes = curBytes;
+          curBytes = 0;
+        } else if (code >= 1000 && code <= 1071) {
+          if (code === 1000 || code === 1001 || code === 1003) {
+            curBytes += 3 + Buffer.byteLength(val, 'utf8') * 2;
+          } else if (code === 1002) {
+            curBytes += 2;
+          } else if (code === 1004) {
+            curBytes += 2 + Math.ceil(val.trim().length / 2);
+          } else if (code === 1005 || code === 1040 || code === 1041 || code === 1042) {
+            curBytes += 9;
+          } else if (code >= 1010 && code <= 1033) {
+            curBytes += 9;
+          } else if (code === 1070) {
+            curBytes += 3;
+          } else if (code === 1071) {
+            curBytes += 5;
+          }
+        }
+      }
+      if (curBytes > maxBytes) maxBytes = curBytes;
+      return maxBytes;
+    };
+
+    // 7a: Perforated plate with 500 circular holes
+    const doc500 = makeDoc();
+    const outer500 = [
+      { x: 0, y: 0 },
+      { x: 1000, y: 0 },
+      { x: 1000, y: 1000 },
+      { x: 0, y: 1000 },
+    ];
+    const loops500 = [outer500];
+    const curves500: NonNullable<RegionEntity['curves']> = [];
+    for (let i = 0; i < 500; i++) {
+      const cx = 20 + (i % 25) * 38 + 0.123456789;
+      const cy = 20 + Math.floor(i / 25) * 45 + 0.987654321;
+      const r = 8.123456789;
+      const hole = sampleArc(
+        { center: { x: cx, y: cy }, radius: r, startAngle: 0, endAngle: Math.PI * 2, clockwise: true },
+        undefined,
+        24,
+      ).slice(0, -1);
+      loops500.push(hole);
+      curves500.push({ kind: 'circle', loopIndex: i + 1, center: { x: cx, y: cy }, radius: r });
+    }
+    doc500.entities.push({
+      ...makeBaseProps(doc500),
+      id: 'plate500',
+      type: 'region',
+      loops: loops500,
+      curves: curves500,
+    });
+
+    const dxf500 = writeDxf(doc500);
+    expect(maxEntityXdataBytes(dxf500)).toBeLessThanOrEqual(16_383);
+    const back500 = parseDxf(dxf500);
+    const reg500 = back500.entities.find((e): e is RegionEntity => e.type === 'region')!;
+    expect(reg500).toBeDefined();
+    expect(reg500.loops).toHaveLength(501);
+
+    // 7b: Scalloped outline with 300 circular arcs
+    const doc300 = makeDoc();
+    const arcPts: Array<{ x: number; y: number }> = [];
+    const curves300: NonNullable<RegionEntity['curves']> = [];
+    const bigR = 500;
+    const nArcs = 300;
+    const step = (Math.PI * 2) / nArcs;
+    for (let i = 0; i < nArcs; i++) {
+      const a0 = i * step;
+      const a1 = (i + 1) * step;
+      const p0 = { x: bigR * Math.cos(a0), y: bigR * Math.sin(a0) };
+      const p1 = { x: bigR * Math.cos(a1), y: bigR * Math.sin(a1) };
+      const mid = { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 };
+      const r = Math.hypot(p1.x - p0.x, p1.y - p0.y) * 0.5;
+      const sa = Math.atan2(p0.y - mid.y, p0.x - mid.x);
+      const ea = Math.atan2(p1.y - mid.y, p1.x - mid.x);
+      const sv = arcPts.length;
+      arcPts.push(p0);
+      for (let s = 1; s < 4; s++) {
+        const ang = sa - (Math.PI * s) / 4;
+        arcPts.push({ x: mid.x + r * Math.cos(ang), y: mid.y + r * Math.sin(ang) });
+      }
+      curves300.push({
+        kind: 'arc',
+        loopIndex: 0,
+        startVertex: sv,
+        edgeCount: 4,
+        center: mid,
+        radius: r,
+        startAngle: sa,
+        endAngle: ea,
+        clockwise: true,
+      });
+    }
+    doc300.entities.push({
+      ...makeBaseProps(doc300),
+      id: 'arcs300',
+      type: 'region',
+      loops: [arcPts],
+      curves: curves300,
+    });
+
+    const dxf300 = writeDxf(doc300);
+    expect(maxEntityXdataBytes(dxf300)).toBeLessThanOrEqual(16_383);
+    const back300 = parseDxf(dxf300);
+    const reg300 = back300.entities.find((e): e is RegionEntity => e.type === 'region')!;
+    expect(reg300).toBeDefined();
+    expect(reg300.loops).toHaveLength(1);
+    expect(reg300.loops[0]).toHaveLength(arcPts.length);
+  });
+
+  it('8) .f2d always opens valid regions and strips empty, invalid, stale, or tiny-radius curves instead of rejecting the file', () => {
+    // 8a: curves: [] must NOT reject the file
+    const dEmpty = makeDoc();
+    dEmpty.entities.push({
+      ...makeBaseProps(dEmpty),
+      id: 'reg_empty_curves',
+      type: 'region',
+      loops: [[{ x: 0, y: 0 }, { x: 50, y: 0 }, { x: 50, y: 50 }, { x: 0, y: 50 }]],
+      curves: [],
+    });
+    const rtEmpty = deserializeProject(serializeProject(dEmpty));
+    const eEmpty = rtEmpty.entities.find((e): e is RegionEntity => e.id === 'reg_empty_curves')!;
+    expect(eEmpty).toBeDefined();
+    expect(eEmpty.loops).toHaveLength(1);
+    expect(eEmpty.curves).toBeUndefined();
+
+    // 8b: Region scaled down so radius drops below EPS, saved to .f2d and reopened
+    const dTiny = makeDoc();
+    addCircle(dTiny, 'c_tiny', 10, 10, 1);
+    const { region: cReg } = runBoolCmd('REGION', dTiny, ['c_tiny']);
+    // Scale down twice so radius becomes 1e-10 (< EPS)
+    const shrunk1 = scaleEntity(cReg, { x: 0, y: 0 }, 1e-5);
+    const shrunk2 = scaleEntity(shrunk1, { x: 0, y: 0 }, 1e-5);
+    const dTinySave = makeDoc();
+    dTinySave.entities.push(shrunk2);
+    const rtTiny = deserializeProject(serializeProject(dTinySave));
+    const eTiny = rtTiny.entities.find((e): e is RegionEntity => e.type === 'region')!;
+    expect(eTiny).toBeDefined();
+    expect(eTiny.loops).toHaveLength(1);
+    expect(eTiny.curves).toBeUndefined();
+
+    // 8c: Manually corrupted / stale curves in .f2d JSON (including mixed valid + stale + bogus)
+    const dBad = makeDoc();
+    addRect(dBad, 'p_bad', 0, 0, 100, 100);
+    addCircle(dBad, 'h_bad', 50, 50, 20);
+    const { doc: dBadSub, region: rBad } = runBoolCmd('SUBTRACT', dBad, ['p_bad', 'h_bad']);
+    const rawJson = JSON.parse(serializeProject(dBadSub));
+    const rawReg = rawJson.document.entities.find((e: { id: string }) => e.id === rBad.id);
+    rawReg.curves = [
+      ...rawReg.curves,
+      { kind: 'circle', loopIndex: 1, center: { x: 999, y: 999 }, radius: 20 }, // stale wrong center
+      { kind: 'circle', loopIndex: 99, center: { x: 0, y: 0 }, radius: 5 }, // out-of-bounds loopIndex
+      { kind: 'bogus', loopIndex: 0 }, // unknown kind
+      { kind: 'circle', loopIndex: 1, center: { x: 50, y: 50 }, radius: 1e-12 }, // radius <= EPS
+    ];
+    const rtBad = deserializeProject(JSON.stringify(rawJson));
+    const eBad = rtBad.entities.find((e): e is RegionEntity => e.id === rBad.id)!;
+    expect(eBad).toBeDefined();
+    expect(eBad.loops).toHaveLength(2);
+    expect(eBad.curves).toHaveLength(1);
+    expect(eBad.curves![0].kind).toBe('circle');
+
+    // 8d: Non-array curves value in .f2d JSON (e.g. curves: "corrupt") still opens region cleanly
+    rawReg.curves = 'corrupt';
+    const rtCorrupt = deserializeProject(JSON.stringify(rawJson));
+    const eCorrupt = rtCorrupt.entities.find((e): e is RegionEntity => e.id === rBad.id)!;
+    expect(eCorrupt).toBeDefined();
+    expect(eCorrupt.curves).toBeUndefined();
+  });
 });

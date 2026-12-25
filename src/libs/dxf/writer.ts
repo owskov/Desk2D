@@ -49,6 +49,7 @@ import {
 import {
   aciToHex,
   ALL_LINETYPES,
+  dxfXdataPairBytes,
   encodeRegionCurvesXdata,
   expandOperandEdgeCurves,
   reconstructRegionCurves,
@@ -191,9 +192,16 @@ class DxfBuilder {
   /** Records written so far (`0` pairs), and the last record that got Desk2D XDATA (dwg-moenster-advarsel-01). */
   records = 0;
   desk2dRecord = -1;
+  /** Conservative binary XDATA byte count accumulated on the current DXF record (reset on every `0` pair). */
+  recordXdataBytes = 0;
 
   constructor(handleSeq: HandleSeq) {
     this.handleSeq = handleSeq;
+  }
+
+  /** Remaining XDATA byte budget on the current object, keeping a safe margin below AutoCAD's 16,383-byte limit. */
+  remainingXdataBytes(safeLimit = DXF_XDATA_SAFE_MAX_BYTES): number {
+    return Math.max(0, safeLimit - this.recordXdataBytes);
   }
 
   get version(): DxfExportVersion {
@@ -209,8 +217,13 @@ class DxfBuilder {
   }
 
   pair(code: number, value: string | number): void {
-    if (code === 0) this.records++;
-    else if (code === 1001 && value === DESK2D_APPID) this.desk2dRecord = this.records;
+    if (code === 0) {
+      this.records++;
+      this.recordXdataBytes = 0;
+    } else if (code >= 1000 && code <= 1071) {
+      if (code === 1001 && value === DESK2D_APPID) this.desk2dRecord = this.records;
+      this.recordXdataBytes += dxfXdataPairBytes(code, value);
+    }
     this.lines.push(String(code), typeof value === 'number' ? formatNum(value) : String(value));
     if (this.lines.length >= DXF_BUILDER_FLUSH_LINES) this.flush();
   }
@@ -952,10 +965,22 @@ function writeCommonProps(b: DxfBuilder, e: CadEntity, ownerHandle: string, inPa
 /** Registered application name for Desk2D XDATA (regions survive a DXF round trip). */
 export const DESK2D_APPID = 'DESK2D';
 
+/** Safe per-object XDATA ceiling (strictly below AutoCAD's 16,383-byte hard limit across all APPIDs). */
+const DXF_XDATA_SAFE_MAX_BYTES = 15_000;
+
 function emitDesk2dXdata(b: DxfBuilder, tag: string, reals: readonly number[] = [], strings: readonly string[] = []): void {
+  const headerBytes =
+    dxfXdataPairBytes(1001, DESK2D_APPID) +
+    dxfXdataPairBytes(1000, tag) +
+    reals.reduce((sum, r) => sum + dxfXdataPairBytes(1040, r), 0);
+  const budget = b.remainingXdataBytes();
+  if (headerBytes > budget) return;
+  const stringsBytes = strings.reduce((sum, t) => sum + dxfXdataPairBytes(1000, t), 0);
   b.pair(1001, DESK2D_APPID);
   b.pair(1000, tag);
-  for (const t of strings) b.pair(1000, t);
+  if (headerBytes + stringsBytes <= budget) {
+    for (const t of strings) b.pair(1000, t);
+  }
   for (const r of reals) b.pair(1040, r);
 }
 
@@ -2273,7 +2298,12 @@ function* writeEntity(
         const fillOpacity = e.fillOpacity ?? 0.18;
         const fillEnt: CadEntity = { ...e, transparency: Math.min(0.9, Math.max(0, 1 - fillOpacity)) };
         emitDxfSolidHatch(b, fillEnt, validLoops, ownerHandle, inPaperSpace);
-        emitDesk2dXdata(b, 'REGION', [fillOpacity], encodeRegionCurvesXdata(curvesToWrite));
+        const regionFixedBytes =
+          dxfXdataPairBytes(1001, DESK2D_APPID) +
+          dxfXdataPairBytes(1000, 'REGION') +
+          dxfXdataPairBytes(1040, fillOpacity);
+        const curveBudget = Math.max(0, b.remainingXdataBytes() - regionFixedBytes);
+        emitDesk2dXdata(b, 'REGION', [fillOpacity], encodeRegionCurvesXdata(curvesToWrite, curveBudget));
       }
       for (const loop of validLoops) {
         b.pair(0, 'LWPOLYLINE');

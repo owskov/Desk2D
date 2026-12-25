@@ -875,30 +875,39 @@ export function scaleRegionCurves(
   const f = Math.abs(factor) < 1e-6 ? 1 : factor;
   const absF = Math.abs(f);
   const flipAngle = f < 0 ? Math.PI : 0;
-  return curves.map((c) => {
+  const out: RegionCurveSpan[] = [];
+  for (const c of curves) {
     if (c.kind === 'circle') {
-      return { ...c, center: scalePoint(c.center, center, f, f), radius: c.radius * absF };
+      const r = c.radius * absF;
+      if (Number.isFinite(r) && r > EPS) out.push({ ...c, center: scalePoint(c.center, center, f, f), radius: r });
+    } else if (c.kind === 'arc') {
+      const r = c.radius * absF;
+      if (Number.isFinite(r) && r > EPS) {
+        out.push({
+          ...c,
+          center: scalePoint(c.center, center, f, f),
+          radius: r,
+          startAngle: flipAngle ? normalizeAngle(c.startAngle + flipAngle) : c.startAngle,
+          endAngle: flipAngle ? normalizeAngle(c.endAngle + flipAngle) : c.endAngle,
+        });
+      }
+    } else if (c.kind === 'ellipse') {
+      const rx = c.rx * absF;
+      const ry = c.ry * absF;
+      if (Number.isFinite(rx) && Number.isFinite(ry) && rx > EPS && ry > EPS) {
+        out.push({
+          ...c,
+          center: scalePoint(c.center, center, f, f),
+          rx,
+          ry,
+          rotation: flipAngle ? normalizeAngle(c.rotation + flipAngle) : c.rotation,
+        });
+      }
+    } else {
+      out.push({ ...c });
     }
-    if (c.kind === 'arc') {
-      return {
-        ...c,
-        center: scalePoint(c.center, center, f, f),
-        radius: c.radius * absF,
-        startAngle: flipAngle ? normalizeAngle(c.startAngle + flipAngle) : c.startAngle,
-        endAngle: flipAngle ? normalizeAngle(c.endAngle + flipAngle) : c.endAngle,
-      };
-    }
-    if (c.kind === 'ellipse') {
-      return {
-        ...c,
-        center: scalePoint(c.center, center, f, f),
-        rx: c.rx * absF,
-        ry: c.ry * absF,
-        rotation: flipAngle ? normalizeAngle(c.rotation + flipAngle) : c.rotation,
-      };
-    }
-    return { ...c };
-  });
+  }
+  return out.length > 0 ? out : undefined;
 }
 
 export function mirrorRegionCurves(
@@ -966,17 +975,20 @@ export function transformRegionCurvesByMatrix(
     if (c.kind === 'circle') {
       const nc = tx(c.center);
       if (isConformal) {
-        out.push({ ...c, center: nc, radius: c.radius * avgScale });
+        const r = c.radius * avgScale;
+        if (Number.isFinite(r) && r > EPS) out.push({ ...c, center: nc, radius: r });
       } else {
         const svd = unitCircleImageEllipse2D(m.a * c.radius, m.b * c.radius, m.c * c.radius, m.d * c.radius);
-        out.push({
-          kind: 'ellipse',
-          loopIndex: c.loopIndex,
-          center: nc,
-          rx: svd.rx,
-          ry: svd.ry,
-          rotation: svd.rotation,
-        });
+        if (svd.rx > EPS && svd.ry > EPS) {
+          out.push({
+            kind: 'ellipse',
+            loopIndex: c.loopIndex,
+            center: nc,
+            rx: svd.rx,
+            ry: svd.ry,
+            rotation: svd.rotation,
+          });
+        }
       }
       continue;
     }
@@ -985,14 +997,17 @@ export function transformRegionCurvesByMatrix(
       const ns = tx(polarPoint(c.center, c.radius, c.startAngle));
       const ne = tx(polarPoint(c.center, c.radius, c.endAngle));
       if (isConformal) {
-        out.push({
-          ...c,
-          center: nc,
-          radius: c.radius * avgScale,
-          startAngle: normalizeAngle(angleBetweenPoints(nc, ns)),
-          endAngle: normalizeAngle(angleBetweenPoints(nc, ne)),
-          clockwise: flipped ? !c.clockwise : c.clockwise,
-        });
+        const r = c.radius * avgScale;
+        if (Number.isFinite(r) && r > EPS) {
+          out.push({
+            ...c,
+            center: nc,
+            radius: r,
+            startAngle: normalizeAngle(angleBetweenPoints(nc, ns)),
+            endAngle: normalizeAngle(angleBetweenPoints(nc, ne)),
+            clockwise: flipped ? !c.clockwise : c.clockwise,
+          });
+        }
       } else {
         const svd = unitCircleImageEllipse2D(m.a * c.radius, m.b * c.radius, m.c * c.radius, m.d * c.radius);
         const nm = tx(arcMidpoint(c));
@@ -1109,98 +1124,136 @@ export function stretchRegionCurves(
 
 // ---------- SERIALIZATION & VALIDATION (DXF XDATA + .f2d JSON) ----------
 
+function parseValidRegionCurve(item: unknown, loops?: readonly Point2D[][]): RegionCurveSpan | null {
+  if (!item || typeof item !== 'object') return null;
+  const r = item as Record<string, unknown>;
+  if (!Number.isInteger(r.loopIndex) || (r.loopIndex as number) < 0) return null;
+  const loopIndex = r.loopIndex as number;
+  const loop = loops ? loops[loopIndex] : undefined;
+  if (loops && (!loop || loop.length < 3)) return null;
+
+  if (r.kind === 'circle') {
+    const c = r.center as Point2D | undefined;
+    if (!finitePt(c) || typeof r.radius !== 'number' || !Number.isFinite(r.radius) || r.radius <= EPS) return null;
+    if (loop && !circleSpanFitsLoop(loop, c, r.radius, 0, loop.length)) return null;
+    return { kind: 'circle', loopIndex, center: { x: c.x, y: c.y }, radius: r.radius };
+  }
+  if (r.kind === 'arc') {
+    const c = r.center as Point2D | undefined;
+    if (
+      !finitePt(c) ||
+      typeof r.radius !== 'number' ||
+      !Number.isFinite(r.radius) ||
+      r.radius <= EPS ||
+      !Number.isInteger(r.startVertex) ||
+      (r.startVertex as number) < 0 ||
+      !Number.isInteger(r.edgeCount) ||
+      (r.edgeCount as number) < 1 ||
+      typeof r.startAngle !== 'number' ||
+      !Number.isFinite(r.startAngle) ||
+      typeof r.endAngle !== 'number' ||
+      !Number.isFinite(r.endAngle)
+    ) {
+      return null;
+    }
+    const sv = r.startVertex as number;
+    const ec = r.edgeCount as number;
+    if (loop && (sv >= loop.length || ec >= loop.length || !circleSpanFitsLoop(loop, c, r.radius, sv, ec))) return null;
+    return {
+      kind: 'arc',
+      loopIndex,
+      startVertex: sv,
+      edgeCount: ec,
+      center: { x: c.x, y: c.y },
+      radius: r.radius,
+      startAngle: r.startAngle,
+      endAngle: r.endAngle,
+      clockwise: Boolean(r.clockwise),
+    };
+  }
+  if (r.kind === 'ellipse') {
+    const c = r.center as Point2D | undefined;
+    if (
+      !finitePt(c) ||
+      typeof r.rx !== 'number' ||
+      !Number.isFinite(r.rx) ||
+      r.rx <= EPS ||
+      typeof r.ry !== 'number' ||
+      !Number.isFinite(r.ry) ||
+      r.ry <= EPS ||
+      typeof r.rotation !== 'number' ||
+      !Number.isFinite(r.rotation)
+    ) {
+      return null;
+    }
+    const sp: RegionEllipseSpan = {
+      kind: 'ellipse',
+      loopIndex,
+      center: { x: c.x, y: c.y },
+      rx: r.rx,
+      ry: r.ry,
+      rotation: r.rotation,
+    };
+    const isPartial = r.startVertex !== undefined || r.edgeCount !== undefined;
+    if (isPartial) {
+      if (!Number.isInteger(r.startVertex) || (r.startVertex as number) < 0 || !Number.isInteger(r.edgeCount) || (r.edgeCount as number) < 1) {
+        return null;
+      }
+      sp.startVertex = r.startVertex as number;
+      sp.edgeCount = r.edgeCount as number;
+    }
+    if (r.startAngle !== undefined || r.endAngle !== undefined) {
+      if (typeof r.startAngle !== 'number' || !Number.isFinite(r.startAngle) || typeof r.endAngle !== 'number' || !Number.isFinite(r.endAngle)) {
+        return null;
+      }
+      sp.startAngle = r.startAngle;
+      sp.endAngle = r.endAngle;
+    }
+    if (loop) {
+      const sv = isPartial ? sp.startVertex! : 0;
+      const ec = isPartial ? sp.edgeCount! : loop.length;
+      if ((isPartial && (sv >= loop.length || ec >= loop.length)) || !ellipseSpanFitsLoop(loop, c, r.rx, r.ry, r.rotation, sv, ec)) {
+        return null;
+      }
+    }
+    return sp;
+  }
+  if (r.kind === 'smooth') {
+    const sp: RegionSmoothSpan = { kind: 'smooth', loopIndex };
+    if (r.startVertex !== undefined || r.edgeCount !== undefined) {
+      if (!Number.isInteger(r.startVertex) || (r.startVertex as number) < 0 || !Number.isInteger(r.edgeCount) || (r.edgeCount as number) < 1) {
+        return null;
+      }
+      if (loop && ((r.startVertex as number) >= loop.length || (r.edgeCount as number) >= loop.length)) return null;
+      sp.startVertex = r.startVertex as number;
+      sp.edgeCount = r.edgeCount as number;
+    }
+    return sp;
+  }
+  return null;
+}
+
 export function validateRegionCurves(raw: unknown): RegionCurveSpan[] | undefined {
   if (!Array.isArray(raw) || raw.length === 0) return undefined;
   const out: RegionCurveSpan[] = [];
   for (const item of raw) {
-    if (!item || typeof item !== 'object') return undefined;
-    const r = item as Record<string, unknown>;
-    if (!Number.isInteger(r.loopIndex) || (r.loopIndex as number) < 0) return undefined;
-    const loopIndex = r.loopIndex as number;
-    if (r.kind === 'circle') {
-      const c = r.center as Point2D | undefined;
-      if (!finitePt(c) || typeof r.radius !== 'number' || !Number.isFinite(r.radius) || r.radius <= EPS) return undefined;
-      out.push({ kind: 'circle', loopIndex, center: { x: c.x, y: c.y }, radius: r.radius });
-    } else if (r.kind === 'arc') {
-      const c = r.center as Point2D | undefined;
-      if (
-        !finitePt(c) ||
-        typeof r.radius !== 'number' ||
-        !Number.isFinite(r.radius) ||
-        r.radius <= EPS ||
-        !Number.isInteger(r.startVertex) ||
-        (r.startVertex as number) < 0 ||
-        !Number.isInteger(r.edgeCount) ||
-        (r.edgeCount as number) < 1 ||
-        typeof r.startAngle !== 'number' ||
-        !Number.isFinite(r.startAngle) ||
-        typeof r.endAngle !== 'number' ||
-        !Number.isFinite(r.endAngle)
-      ) {
-        return undefined;
-      }
-      out.push({
-        kind: 'arc',
-        loopIndex,
-        startVertex: r.startVertex as number,
-        edgeCount: r.edgeCount as number,
-        center: { x: c.x, y: c.y },
-        radius: r.radius,
-        startAngle: r.startAngle,
-        endAngle: r.endAngle,
-        clockwise: Boolean(r.clockwise),
-      });
-    } else if (r.kind === 'ellipse') {
-      const c = r.center as Point2D | undefined;
-      if (
-        !finitePt(c) ||
-        typeof r.rx !== 'number' ||
-        !Number.isFinite(r.rx) ||
-        r.rx <= EPS ||
-        typeof r.ry !== 'number' ||
-        !Number.isFinite(r.ry) ||
-        r.ry <= EPS ||
-        typeof r.rotation !== 'number' ||
-        !Number.isFinite(r.rotation)
-      ) {
-        return undefined;
-      }
-      const sp: RegionEllipseSpan = {
-        kind: 'ellipse',
-        loopIndex,
-        center: { x: c.x, y: c.y },
-        rx: r.rx,
-        ry: r.ry,
-        rotation: r.rotation,
-      };
-      if (r.startVertex !== undefined || r.edgeCount !== undefined) {
-        if (!Number.isInteger(r.startVertex) || (r.startVertex as number) < 0 || !Number.isInteger(r.edgeCount) || (r.edgeCount as number) < 1) {
-          return undefined;
-        }
-        sp.startVertex = r.startVertex as number;
-        sp.edgeCount = r.edgeCount as number;
-      }
-      if (r.startAngle !== undefined || r.endAngle !== undefined) {
-        if (typeof r.startAngle !== 'number' || !Number.isFinite(r.startAngle) || typeof r.endAngle !== 'number' || !Number.isFinite(r.endAngle)) {
-          return undefined;
-        }
-        sp.startAngle = r.startAngle;
-        sp.endAngle = r.endAngle;
-      }
-      out.push(sp);
-    } else if (r.kind === 'smooth') {
-      const sp: RegionSmoothSpan = { kind: 'smooth', loopIndex };
-      if (r.startVertex !== undefined || r.edgeCount !== undefined) {
-        if (!Number.isInteger(r.startVertex) || (r.startVertex as number) < 0 || !Number.isInteger(r.edgeCount) || (r.edgeCount as number) < 1) {
-          return undefined;
-        }
-        sp.startVertex = r.startVertex as number;
-        sp.edgeCount = r.edgeCount as number;
-      }
-      out.push(sp);
-    } else {
-      return undefined;
-    }
+    const valid = parseValidRegionCurve(item);
+    if (!valid) return undefined;
+    out.push(valid);
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+/**
+ * Strip empty, malformed, tiny-radius, or stale curve entries from untrusted `.f2d` data without ever rejecting
+ * the region itself (`curves` is optional OSNAP helper metadata; `loops` is the source geometry).
+ */
+export function sanitizeRegionCurves(raw: unknown, loops?: readonly Point2D[][]): RegionCurveSpan[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const out: RegionCurveSpan[] = [];
+  for (const item of raw) {
+    const valid = parseValidRegionCurve(item, loops);
+    if (valid) out.push(valid);
   }
   return out.length > 0 ? out : undefined;
 }
@@ -1208,22 +1261,112 @@ export function validateRegionCurves(raw: unknown): RegionCurveSpan[] | undefine
 const XDATA_PREFIX = 'C1:';
 const XDATA_CHUNK_LEN = 200;
 
-/** Encode `RegionEntity.curves` into DXF-safe <=200-char group 1000 strings. */
-export function encodeRegionCurvesXdata(curves: readonly RegionCurveSpan[] | undefined): string[] {
-  if (!curves || curves.length === 0) return [];
-  const compact = curves.map((c) => {
-    if (c.kind === 'circle') return ['c', c.loopIndex, c.center.x, c.center.y, c.radius];
-    if (c.kind === 'arc') {
-      return ['a', c.loopIndex, c.startVertex, c.edgeCount, c.center.x, c.center.y, c.radius, c.startAngle, c.endAngle, c.clockwise ? 1 : 0];
+/**
+ * Conservative upper bound of AutoCAD's binary XDATA byte count for one DXF group pair (`1000..1071`).
+ * Counts UTF-16 string storage (`3 + 2 * utf8Bytes`) so both R2000 ANSI and R2007+ Unicode databases stay safely
+ * below the 16,383-byte hard limit per object.
+ */
+export function dxfXdataPairBytes(code: number, value: string | number): number {
+  if (code < 1000 || code > 1071) return 0;
+  if (code === 1000 || code === 1001 || code === 1003) {
+    const s = String(value);
+    // ASCII strings have utf8Len === s.length; non-ASCII conservatively bounded by 3 bytes/char
+    let chars = s.length;
+    for (let i = 0; i < s.length; i++) {
+      if (s.charCodeAt(i) > 0x7f) chars++;
     }
-    if (c.kind === 'ellipse') {
-      return c.startVertex !== undefined
-        ? ['e', c.loopIndex, c.center.x, c.center.y, c.rx, c.ry, c.rotation, c.startVertex, c.edgeCount, c.startAngle ?? null, c.endAngle ?? null]
-        : ['e', c.loopIndex, c.center.x, c.center.y, c.rx, c.ry, c.rotation];
+    return 3 + chars * 2;
+  }
+  if (code === 1002) return 2;
+  if (code === 1004) return 2 + Math.ceil(String(value).trim().length / 2);
+  if (code === 1005 || code === 1040 || code === 1041 || code === 1042) return 9;
+  if (code >= 1010 && code <= 1033) return 9;
+  if (code === 1070) return 3;
+  if (code === 1071) return 5;
+  return 9;
+}
+
+/** Round curve numbers compactly while staying orders of magnitude tighter than `circleSpanFitsLoop` self-check. */
+function compactCurveNum(n: number): number {
+  if (n === 0) return 0;
+  const a = Math.abs(n);
+  if (a < 1) return Number(n.toPrecision(7));
+  if (a < 1e9) return Math.round(n * 1e6) / 1e6;
+  return Number(n.toPrecision(12));
+}
+
+function xdataChunksByteCost(payloadLen: number): number {
+  if (payloadLen <= 0) return 0;
+  const chunks = Math.ceil(payloadLen / XDATA_CHUNK_LEN);
+  return chunks * 3 + payloadLen * 2;
+}
+
+/**
+ * Encode `RegionEntity.curves` into DXF-safe <=200-char group 1000 strings that strictly fit within `maxXdataBytes`.
+ * When a region has more curves than fit in the remaining per-object XDATA budget, keeps the prefix of valid curves
+ * that fits (or returns `[]` if none fit) so the DXF file never exceeds AutoCAD's 16,383-byte XDATA limit.
+ */
+export function encodeRegionCurvesXdata(
+  curves: readonly RegionCurveSpan[] | undefined,
+  maxXdataBytes = 14_500,
+): string[] {
+  if (!curves || curves.length === 0 || maxXdataBytes < 32) return [];
+  const rows: string[] = [];
+  // Wrapper is `C1:[` + rows joined by `,` + `]` -> base length = 5
+  let payloadLen = XDATA_PREFIX.length + 2;
+  for (const c of curves) {
+    let row: unknown[];
+    if (c.kind === 'circle') {
+      row = ['c', c.loopIndex, compactCurveNum(c.center.x), compactCurveNum(c.center.y), compactCurveNum(c.radius)];
+    } else if (c.kind === 'arc') {
+      row = [
+        'a',
+        c.loopIndex,
+        c.startVertex,
+        c.edgeCount,
+        compactCurveNum(c.center.x),
+        compactCurveNum(c.center.y),
+        compactCurveNum(c.radius),
+        compactCurveNum(c.startAngle),
+        compactCurveNum(c.endAngle),
+        c.clockwise ? 1 : 0,
+      ];
+    } else if (c.kind === 'ellipse') {
+      row =
+        c.startVertex !== undefined
+          ? [
+              'e',
+              c.loopIndex,
+              compactCurveNum(c.center.x),
+              compactCurveNum(c.center.y),
+              compactCurveNum(c.rx),
+              compactCurveNum(c.ry),
+              compactCurveNum(c.rotation),
+              c.startVertex,
+              c.edgeCount,
+              c.startAngle !== undefined ? compactCurveNum(c.startAngle) : null,
+              c.endAngle !== undefined ? compactCurveNum(c.endAngle) : null,
+            ]
+          : [
+              'e',
+              c.loopIndex,
+              compactCurveNum(c.center.x),
+              compactCurveNum(c.center.y),
+              compactCurveNum(c.rx),
+              compactCurveNum(c.ry),
+              compactCurveNum(c.rotation),
+            ];
+    } else {
+      row = c.startVertex !== undefined ? ['s', c.loopIndex, c.startVertex, c.edgeCount] : ['s', c.loopIndex];
     }
-    return c.startVertex !== undefined ? ['s', c.loopIndex, c.startVertex, c.edgeCount] : ['s', c.loopIndex];
-  });
-  const payload = XDATA_PREFIX + JSON.stringify(compact);
+    const rowJson = JSON.stringify(row);
+    const nextLen = payloadLen + rowJson.length + (rows.length > 0 ? 1 : 0);
+    if (xdataChunksByteCost(nextLen) > maxXdataBytes) break;
+    rows.push(rowJson);
+    payloadLen = nextLen;
+  }
+  if (rows.length === 0) return [];
+  const payload = `${XDATA_PREFIX}[${rows.join(',')}]`;
   const chunks: string[] = [];
   for (let i = 0; i < payload.length; i += XDATA_CHUNK_LEN) {
     chunks.push(payload.slice(i, i + XDATA_CHUNK_LEN));
