@@ -264,3 +264,12 @@ export const camNoKerfOnTheLineText = (onTheLine: string, lang: AppLanguage) =>
 
 export const camMakeKerfForBitText = (dia: number, units: string, lang: AppLanguage) =>
   f('Make Ø{v0} {v1} kerf toolpaths', { v0: dia, v1: units }, lang);
+
+/** gns-cam-laser-01: a part outline or hole drawn twice on top of itself is cut twice (router G-code and laser file). */
+export const camDuplicateOutlinesText = (n: number, lang: AppLanguage) => n === 1
+  ? f('1 outline is drawn twice on top of itself, so it would be cut twice. Run step 1 (Geometry Doctor) to remove the duplicate.', {}, lang)
+  : f('{v0} outlines are drawn twice on top of themselves, so they would be cut twice. Run step 1 (Geometry Doctor) to remove the duplicates.', { v0: n }, lang);
+
+/** gns-cam-laser-01: the whole job has one cut depth, so a blind hole or an engraving is cut through. */
+export const camSameDepthText = (depth: number, units: string, lang: AppLanguage) =>
+  f('Holes and open paths are cut to the same depth as the parts: {v0} {v1}. A hole or engraving that must stop part way (e.g. a hinge cup) would be cut through. Put it on its own layer and turn that layer off for this file. Then turn it on, select only it, and export it as a separate file with its own depth.', { v0: depth, v1: units }, lang);

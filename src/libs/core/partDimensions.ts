@@ -7,6 +7,7 @@ import { estimateExpandedLeaves } from './spatialIndex';
 import { insideBlank, inspectHoles, inspectProfile, recogniseRoundFeatures, selectionCoverage } from './partReferences';
 import { getLayer } from './colors';
 import { TEXT_CHAR_WIDTH } from './textMetrics';
+import { annotationLayerFor, dimLayerNote } from './annotationLayer';
 
 /**
  * Deterministic production dimensioning for a 2D part: overall size, hole diameters (grouped as
@@ -24,7 +25,11 @@ export interface AutoDimensionOptions {
   symmetryAxes?: boolean;
   /** Scope the measurement to selected model geometry. Other objects remain obstacles. */
   selection?: ReadonlySet<string>;
-  /** Layer for the new dimensions (created when missing). Default "DIMENSIONS". */
+  /**
+   * Layer for the new dimensions (created when missing). Default: where the drawing keeps its dimensions, as for the
+   * other dimension commands (`annotationLayerFor`): its own dimension layer, else a dimension layer by name
+   * (DIMENSIONS in a new drawing), else the current layer.
+   */
   layer?: string;
   /** Overall width and height. Default true. */
   overall?: boolean;
@@ -187,7 +192,7 @@ function isDuplicate(existing: readonly DimensionEntity[], candidate: DimensionE
 export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOptions = {}): AutoDimensionResult {
   const notes: string[] = [];
   const smart = options.strategy !== undefined;
-  const layerName = (options.layer ?? 'DIMENSIONS').trim().slice(0, 128) || 'DIMENSIONS';
+  const layerName = (options.layer ?? '').trim().slice(0, 128) || annotationLayerFor(doc, 'dim');
 
   const empty = (reason: string, canReselect = false): AutoDimensionResult => ({
     doc,
@@ -727,6 +732,7 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
     : `${quality.unresolved.length} dimension labels need review. Inspect the preview before export.`);
   if (quality && warnings.length) quality.reviewRequired = true;
   if (created.length || !smart) notes.push(...styleNotes);
+  if (created.length && !options.layer?.trim()) notes.push(...dimLayerNote(doc, 'SMARTDIM', layerName));
   let fitBounds = bbox;
   if (options.interactive) {
     // Both definition points must belong to this part. A neighbouring part

@@ -144,6 +144,7 @@ export function smartDimInput(state: ActiveCommandState, input: string, doc: Cad
     selection: new Set(),
     docPatch: d => ({ ...d, entities: result.doc.entities, layers: result.doc.layers, dimStyle: result.doc.dimStyle,
       dimStyles: result.doc.dimStyles }),
-    logs: [`Smart Dimension: ${counts(result, ', ')}. Check references and other features. Ctrl+Z undoes.`, ...result.warnings],
+    logs: [`Smart Dimension: ${counts(result, ', ')}. Check references and other features. Ctrl+Z undoes.`,
+      ...result.notes.filter((n) => n.startsWith('SMARTDIM: Placed on layer')), ...result.warnings],
   };
 }

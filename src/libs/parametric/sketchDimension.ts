@@ -20,6 +20,7 @@ import { isEntityLocked, isEntityVisible } from '../core/colors';
 import { computeDimensionGeometry, createId, makeBaseProps, pickBestEntity, resolveDimStyle } from '../core/entityOps';
 import { parseNumberExpr } from '../core/coords';
 import { TEXT_CHAR_WIDTH } from '../core/textMetrics';
+import { annotationLayerFor } from '../core/annotationLayer';
 import type { AppLanguage } from '../core/i18n';
 import { edgeOfRef, isSketchAngleDimension, polylineSegmentArc, syncAssociativeDimensions } from './associative';
 import { polylineSegmentEnd, polylineSegmentStart } from './bulgeSegment';
@@ -325,7 +326,7 @@ function dimBase(doc: CadDocument, id: string): Omit<DimensionEntity, 'dimType' 
   return {
     ...(makeBaseProps(doc) as Omit<DimensionEntity, 'type'>),
     id,
-    layer: doc.layers.some((l) => l.name === 'DIMENSIONS') ? 'DIMENSIONS' : doc.currentLayer,
+    layer: annotationLayerFor(doc, 'dim'),
     type: 'dimension',
     ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}),
   };

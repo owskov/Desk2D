@@ -77,12 +77,15 @@ import {
   divideOrMeasureEntity,
   divideOrMeasureWithBlock,
   effectiveLinearRotation,
+  baselineDimensionSpacing,
+  newLinearDimensionAxis,
   entityBBox,
   entityMatchesBox,
   entityDistanceToPoint,
   entityToPrimitives,
   LAYER_HANDLE_PREFIX,
   explodeEntity,
+  explodeInsertOneLevel,
   resolveInsertEntities,
   extendEntityAtPoint,
   extractClosedLoop,
@@ -138,7 +141,7 @@ import {
   layerMakeCurrent,
 } from '@core/index';
 import { auditAndRecoverDocument, auditDrawing, boundsOfEntities, resolveCommandName, type TableEntity } from '@core/index';
-import { lengthReadingLine, withInputUnits } from '@core/index';
+import { attributeDefaultValues, lengthReadingLine, withInputUnits } from '@core/index';
 import { UNAVAILABLE_TEXT } from '@core/commandWords';
 import { overkillScope, overkillSummary, purgeRemovedText } from '@core/commandDisplay';
 import { historyLine, historyLineCount, historyPart } from '@core/historyMessage';
@@ -167,7 +170,11 @@ import {
   measureBuilderDimensionValue,
   paramMsg,
   exactValueText,
+  adaptRulesToMirror,
+  adaptRulesToRotation,
+  adaptRulesToScale,
 } from '@parametric/index';
+
 export {
   getConstraintEntityBounds,
   getRequiredConstraintEntityCount,
@@ -203,6 +210,7 @@ import {
   type SketchDimPayload,
 } from './sketchDimCommands';
 import { annotationLayerFor, createVerbFirstPickState } from './annotatePlacement';
+import { dimLayerNote } from '@core/annotationLayer';
 import { BOLTHOLES_CMD, boltHolesPicked, startBoltHoles } from './boltHoles';
 import { findBlocksNothingPicked, tryHandleFindBlocksInput, tryStartFindBlocksCommand } from './findBlocksCommand';
 import { isLayerMergePickStep, isLayerMergeTextStep, tryHandleLayerMergeInput, tryHandleLayerMergePoint, tryStartLayerMergeCommand } from './layerMergeCommand';
@@ -242,6 +250,8 @@ import {
   tryHandlePowerEditPoint,
   tryStartPowerEditCommand,
 } from './powerEditCommands';
+/** Objects that can bound a fill when closed; picked open, HATCH names them (hatch-to-buer-01). */
+const OPEN_CURVE_TYPES: ReadonlySet<CadEntity['type']> = new Set(['line', 'arc', 'polyline', 'spline', 'ellipse']);
 
 export interface CommandOptionChip {
   label: string;
@@ -397,9 +407,13 @@ export function syncCommandStateWithDoc(
   if (!state || state.name !== 'LINE' || !state.lineSegmentIds || state.lineSegmentIds.length === 0) {
     return state;
   }
+  // Look up only this command's own segments, newest first: they sit at the end of the list, so a long script of
+  // LINE commands no longer scans the whole drawing after every input (gns-scripts-01).
+  const wanted = new Set(state.lineSegmentIds);
   const lineById = new Map<string, LineEntity>();
-  for (const e of doc.entities) {
-    if (e.type === 'line') lineById.set(e.id, e);
+  for (let k = doc.entities.length - 1; k >= 0 && lineById.size < wanted.size; k--) {
+    const e = doc.entities[k];
+    if (e.type === 'line' && wanted.has(e.id)) lineById.set(e.id, e);
   }
   let changed = false;
   const nextPoints = state.points.slice();
@@ -1592,6 +1606,45 @@ function mlineDrawOptions(pointCount: number): Array<{ label: string; keyword: s
 }
 
 /**
+ * ROTATE / SCALE of the selection (not the Copy variant): the moved objects' axis and size rules follow the edit
+ * (`transformRules.ts`), so the re-solve after the commit does not pull the objects back. `logs` says what changed.
+ */
+function rotateSelection(d: CadDocument, ids: ReadonlySet<string>, center: Point2D, ang: number): { doc: CadDocument; logs: string[] } {
+  const rotated: CadDocument = { ...d, entities: d.entities.map((e) => (ids.has(e.id) ? rotateEntity(e, center, ang) : e)) };
+  const moved = rerouteConnectedWires(healSmartWallOpenings(rotated).doc, ids).doc;
+  const adapted = adaptRulesToRotation(moved, ids);
+  return { doc: adapted.doc, logs: adapted.removed > 0 ? [paramMsg('rotateRulesRemoved', { cmd: 'ROTATE', n: adapted.removed })] : [] };
+}
+
+function scaleSelection(d: CadDocument, ids: ReadonlySet<string>, center: Point2D, factor: number): { doc: CadDocument; logs: string[] } {
+  const scaled: CadDocument = { ...d, entities: d.entities.map((e) => (ids.has(e.id) ? scaleEntity(e, center, factor) : e)) };
+  const moved = rerouteConnectedWires(healSmartWallOpenings(scaled).doc, ids).doc;
+  const adapted = adaptRulesToScale(moved, ids, factor);
+  return {
+    doc: adapted.doc,
+    logs: adapted.rescaled > 0 ? [paramMsg('scaleRulesScaled', { cmd: 'SCALE', n: adapted.rescaled, k: Number(factor.toPrecision(6)) })] : [],
+  };
+}
+
+/** ALIGN turns (and with Scale resizes) the objects in place: their axis and size rules follow as for ROTATE / SCALE. */
+function alignSelection(
+  d: CadDocument, byId: ReadonlyMap<string, CadEntity>, ids: ReadonlySet<string>, factor: number,
+): { doc: CadDocument; logs: string[] } {
+  const nextDoc: CadDocument = { ...d, entities: d.entities.map((e) => byId.get(e.id) ?? e) };
+  const moved = rerouteConnectedWires(healSmartWallOpenings(nextDoc).doc, ids).doc;
+  // Sizes first, so a scaled horizontal / vertical distance is then judged with its new value.
+  const sized = adaptRulesToScale(moved, ids, factor);
+  const turned = adaptRulesToRotation(sized.doc, ids);
+  return {
+    doc: turned.doc,
+    logs: [
+      ...(turned.removed > 0 ? [paramMsg('rotateRulesRemoved', { cmd: 'ALIGN', n: turned.removed })] : []),
+      ...(sized.rescaled > 0 ? [paramMsg('scaleRulesScaled', { cmd: 'ALIGN', n: sized.rescaled, k: Number(factor.toPrecision(6)) })] : []),
+    ],
+  };
+}
+
+/**
  * ROTATE result lines. gns-rediger-01 (G4): a table cannot turn (it stays horizontal and only moves with the rotation),
  * so it is not counted as rotated, and one extra line says so.
  */
@@ -2069,6 +2122,7 @@ export function startCommand(
             points: [anchor, lastDim.textPos, lastDim.p1, lastDim.p2],
             mode: 'aligned:aligned',
             numbers: [1, sideSign],
+            entityIds: [lastDim.id], // the base dimension: its style gives the spacing (DIMDLI × DIMSCALE)
             basePoint: anchor,
             prompt: `${name} Specify next extension line origin (Esc to finish):`,
             options: [],
@@ -2093,6 +2147,7 @@ export function startCommand(
           points: [anchor, lastDim.textPos, lastDim.p1, lastDim.p2],
           mode: `linear:${effectiveDir}`,
           numbers: [1, sideSign, rot], // [stacking index, outward sign, rotation radians]
+          entityIds: [lastDim.id], // the base dimension: its style gives the spacing (DIMDLI × DIMSCALE)
           basePoint: anchor,
           prompt: `${name} Specify next extension line origin (Esc to finish):`,
           options: [],
@@ -2188,8 +2243,9 @@ export function startCommand(
       }
       const removeIds = new Set<string>();
       const added: CadEntity[] = [];
+      const nested = { kept: 0, skewed: 0, clipped: 0 };
       for (const e of selEntities) {
-        const res = explodeEntity(e, doc);
+        const res = explodeOneLevel(e, doc, nested);
         if (res && res.length > 0) {
           removeIds.add(e.id);
           added.push(...res);
@@ -2207,7 +2263,7 @@ export function startCommand(
           }),
         pushUndo: true,
         selection: new Set(added.filter((e) => isEntityVisible(e, doc)).map((e) => e.id)),
-        logs: [`EXPLODE: Exploded ${removeIds.size} object(s) into ${added.length} entities.`],
+        logs: [`EXPLODE: Exploded ${removeIds.size} object(s) into ${added.length} entities.`, ...nestedBlockNotes(nested)],
       };
     }
 
@@ -2517,6 +2573,12 @@ export function startCommand(
       };
 
     case 'HATCH': {
+      // Picked lines and curves that enclose nothing are not filled: say so with their count (hatch-to-buer-01).
+      const openPicked = selEntities.filter((e) => OPEN_CURVE_TYPES.has(e.type) && !extractClosedLoop(e)).length;
+      const openNote = openPicked > 0
+        ? [historyLineCount(openPicked, 'HATCH: 1 picked object is not a closed boundary and was not filled.',
+          'HATCH: {count} picked objects are not closed boundaries and were not filled.')]
+        : [];
       const regionLoops = selEntities.flatMap((e) => e.type === 'region' ? e.loops.filter((loop) => loop.length >= 3) : []);
       let selLoops: Point2D[][] = [];
       let assocIds: (string | null)[] = [];
@@ -2566,10 +2628,11 @@ export function startCommand(
           pushUndo: true,
           logs: [historyLineCount(selLoops.length, 'HATCH: Filled 1 selected boundary loop with {pattern}{assoc}.',
             'HATCH: Filled {count} selected boundary loops with {pattern}{assoc}.',
-            { pattern: doc.settings.hatchPattern, assoc: hasAnyAssoc ? historyPart(' (associative)') : '' })],
+            { pattern: doc.settings.hatchPattern, assoc: hasAnyAssoc ? historyPart(' (associative)') : '' }), ...openNote],
         };
       }
       return {
+        ...(openNote.length ? { logs: openNote } : {}),
         nextState: {
           name: 'HATCH',
           step: 0,
@@ -3064,6 +3127,45 @@ function boundaryGapHint(doc: CadDocument, click: Point2D, leaks: readonly Point
 /**
  * Handle a canvas click at `worldPt` (already snapped!) during an active command.
  */
+/**
+ * DIMLINEAR asks where the dimension line goes and offers the measurement axis (AutoCAD's Horizontal / Vertical /
+ * Rotated, along the current UCS). DIMALIGNED keeps its plain step.
+ */
+function dimLineLocationStep(name: string): Pick<ActiveCommandState, 'prompt' | 'options' | 'mode' | 'numbers'> {
+  if (name !== 'DIMLINEAR') return { prompt: `${name} Specify dimension line location:`, options: [] };
+  return {
+    prompt: 'DIMLINEAR Specify dimension line location or [Horizontal/Vertical/Rotated]:',
+    options: [
+      { label: 'Horizontal', labelDa: 'Vandret', keyword: 'H' },
+      { label: 'Vertical', labelDa: 'Lodret', keyword: 'V' },
+      { label: 'Rotated', labelDa: 'Drejet', keyword: 'R' },
+    ],
+    mode: undefined,
+    numbers: undefined,
+  };
+}
+
+/**
+ * Direction fields of the linear dimension a DIMLINEAR / DIMALIGNED step makes at `textPos`: along the current UCS,
+ * or the axis or angle chosen with H / V / Rotated (state.mode H, V or R with the angle in numbers[0]). The command
+ * and its preview use the same fields, so the ghost is the dimension the click makes.
+ */
+function linearDimAxis(state: ActiveCommandState, doc: CadDocument, textPos: Point2D): Pick<DimensionEntity, 'linearDir' | 'rotation'> {
+  if (state.name !== 'DIMLINEAR') return { linearDir: 'auto' };
+  const angle = state.numbers?.[0];
+  const choice: { axis: 'H' | 'V' } | { angle: number } | undefined =
+    state.mode === 'H' ? { axis: 'H' } : state.mode === 'V' ? { axis: 'V' }
+      : state.mode === 'R' && angle !== undefined && Number.isFinite(angle) ? { angle } : undefined;
+  return newLinearDimensionAxis(state.points[0], state.points[1], textPos, doc.ucs?.rotation ?? 0, choice);
+}
+
+/** The base dimension of a DIMBASELINE / DIMCONTINUE run (its first entity id), if it is still in the drawing. */
+function baselineBaseDim(state: ActiveCommandState, doc: CadDocument): DimensionEntity | undefined {
+  const id = state.entityIds?.[0];
+  const hit = id ? doc.entities.find((e) => e.id === id) : undefined;
+  return hit?.type === 'dimension' ? hit : undefined;
+}
+
 /** AutoCAD DIMORDINATE measures from the current UCS: keep its origin and X axis angle on the new dimension. */
 function ordinateUcsFrame(doc: CadDocument): Pick<DimensionEntity, 'ordinateOrigin' | 'ordinateRotation'> {
   const ucs = doc.ucs;
@@ -3097,8 +3199,41 @@ function polygonFromTypedRadius(center: Point2D, sides: number, radius: number, 
   return regularPolygonVertices(center, n, radius, start, circumscribed);
 }
 
-/** The history line when a new dimension or leader does not go on the current layer. */
-export const DIM_LAYER_NOTE = '{cmd}: Placed on layer "{layer}", where this drawing keeps its dimensions (current layer: "{current}").';
+/**
+ * EXPLODE opens one level of a block (explode-et-niveau-01): nested blocks stay blocks. Other objects explode as
+ * before. Counts what happened to the nested blocks for the history.
+ */
+function explodeOneLevel(e: CadEntity, doc: CadDocument, nested: { kept: number; skewed: number; clipped: number }): CadEntity[] | null {
+  if (e.type !== 'insert') return explodeEntity(e, doc);
+  const res = explodeInsertOneLevel(e, doc);
+  nested.kept += res.keptBlocks;
+  nested.skewed += res.skewedBlocks;
+  nested.clipped += res.clippedBlocks;
+  return res.entities;
+}
+
+/** History lines saying how many nested blocks stayed blocks and which were broken up, and why. */
+function nestedBlockNotes(nested: { kept: number; skewed: number; clipped: number }): string[] {
+  const out: string[] = [];
+  if (nested.kept > 0) {
+    out.push(historyLineCount(nested.kept,
+      'EXPLODE: 1 nested block stays a block. Run EXPLODE on it to break it up further.',
+      'EXPLODE: {count} nested blocks stay blocks. Run EXPLODE on them to break them up further.'));
+  }
+  if (nested.skewed > 0) {
+    out.push(historyLineCount(nested.skewed,
+      'EXPLODE: 1 nested block was broken up completely: with different X and Y scales and a rotation it cannot stay a block.',
+      'EXPLODE: {count} nested blocks were broken up completely: with different X and Y scales and a rotation they cannot stay blocks.'));
+  }
+  if (nested.clipped > 0) {
+    out.push(historyLineCount(nested.clipped,
+      'EXPLODE: 1 nested block was broken up completely, because the clipping boundary cuts it.',
+      'EXPLODE: {count} nested blocks were broken up completely, because the clipping boundary cuts them.'));
+  }
+  return out;
+}
+
+export { DIM_LAYER_NOTE } from '@core/annotationLayer';
 
 /**
  * New dimensions and leaders go where the drawing already keeps its dimensions (a received drawing's own dimension
@@ -3106,11 +3241,7 @@ export const DIM_LAYER_NOTE = '{cmd}: Placed on layer "{layer}", where this draw
  */
 function newDimLayer(doc: CadDocument, cmd: string): { layer: string; note: string[] } {
   const layer = annotationLayerFor(doc, 'dim');
-  return {
-    layer,
-    note: layer.toLowerCase() === doc.currentLayer.toLowerCase()
-      ? [] : [historyLine(DIM_LAYER_NOTE, { cmd, layer, current: doc.currentLayer })],
-  };
+  return { layer, note: dimLayerNote(doc, cmd, layer) };
 }
 
 export function handleCommandPoint(
@@ -3210,10 +3341,7 @@ function handleCommandPointInner(
         };
       }
     }
-    const attributes =
-      blockDef.attDefs && blockDef.attDefs.length > 0
-        ? Object.fromEntries(blockDef.attDefs.map((a) => [a.tag, a.defaultValue]))
-        : undefined;
+    const attributes = attributeDefaultValues(blockDef.attDefs);
     // Electrical symbols get the next free reference designator (F1, S1, H1, H2 …) instead of "H?"
     const designatorPrefix = attributes && attributes.TAG?.endsWith('?') ? getDesignatorPrefix(blockDef) : null;
     const designator = designatorPrefix ? nextFreeDesignator(doc, designatorPrefix) : null;
@@ -4395,7 +4523,8 @@ function handleCommandPointInner(
     case 'EXPLODE': {
       const hit = pickEntityAt(doc, worldPt, pickTol);
       if (!hit || isEntityLocked(hit, doc)) return { nextState: state };
-      const res = explodeEntity(hit, doc);
+      const nested = { kept: 0, skewed: 0, clipped: 0 };
+      const res = explodeOneLevel(hit, doc, nested);
       if (!res) return { nextState: state, logs: ['Cannot explode this entity type.'] };
       return {
         nextState: null,
@@ -4405,7 +4534,7 @@ function handleCommandPointInner(
             entities: [...d.entities.filter((e) => e.id !== hit.id), ...res],
           }),
         pushUndo: true,
-        logs: [`Exploded into ${res.length} objects.`],
+        logs: [`Exploded into ${res.length} objects.`, ...nestedBlockNotes(nested)],
       };
     }
 
@@ -4478,15 +4607,11 @@ function handleCommandPointInner(
             const copies = cloneEntitySetWithRemap(src, (e) => rotateEntity(e, center, ang));
             return { ...d, entities: [...d.entities, ...copies] };
           }
-          const rotated: CadDocument = {
-            ...d,
-            entities: d.entities.map((e) => (ids.has(e.id) ? rotateEntity(e, center, ang) : e)),
-          };
-          return rerouteConnectedWires(healSmartWallOpenings(rotated).doc, ids).doc;
+          return rotateSelection(d, ids, center, ang).doc;
         },
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-        logs: rotateResultLogs(doc, ids, isCopy, (ang * RAD2DEG).toFixed(2)),
+        logs: [...rotateResultLogs(doc, ids, isCopy, (ang * RAD2DEG).toFixed(2)), ...(isCopy ? [] : rotateSelection(doc, ids, center, ang).logs)],
       };
     }
 
@@ -4530,15 +4655,11 @@ function handleCommandPointInner(
             const copies = cloneEntitySetWithRemap(src, (e) => scaleEntity(e, center, factor));
             return { ...d, entities: [...d.entities, ...copies] };
           }
-          const scaled: CadDocument = {
-            ...d,
-            entities: d.entities.map((e) => (ids.has(e.id) ? scaleEntity(e, center, factor) : e)),
-          };
-          return rerouteConnectedWires(healSmartWallOpenings(scaled).doc, ids).doc;
+          return scaleSelection(d, ids, center, factor).doc;
         },
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-        logs: [`SCALE: ${isCopy ? 'Copied & scaled' : 'Scaled'} ${ids.size} object(s) by ${factor.toFixed(3)}x.`],
+        logs: [`SCALE: ${isCopy ? 'Copied & scaled' : 'Scaled'} ${ids.size} object(s) by ${factor.toFixed(3)}x.`, ...(isCopy ? [] : scaleSelection(doc, ids, center, factor).logs)],
       };
     }
 
@@ -5406,7 +5527,7 @@ function handleCommandPointInner(
         return { nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: `${state.name} Specify second extension line origin:` } };
       }
       if (state.points.length === 1) {
-        return { nextState: { ...state, step: 2, points: [...state.points, worldPt], basePoint: null, prompt: `${state.name} Specify dimension line location:` } };
+        return { nextState: { ...state, step: 2, points: [...state.points, worldPt], basePoint: null, ...dimLineLocationStep(state.name) } };
       }
       const dimLayer = newDimLayer(doc, state.name);
       const rawDim: DimensionEntity = {
@@ -5417,7 +5538,7 @@ function handleCommandPointInner(
         p1: state.points[0],
         p2: state.points[1],
         textPos: worldPt,
-        linearDir: 'auto',
+        ...linearDimAxis(state, doc, worldPt),
         ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}),
       };
       const ent = bindDimensionAssociations(rawDim, doc, 1e-2);
@@ -5870,7 +5991,7 @@ function handleCommandPointInner(
       const stackIdx = state.numbers?.[0] ?? 1;
       const sideSign = state.numbers?.[1] ?? 1;
       const [modeKind, modeDir] = (state.mode ?? 'linear:horizontal').split(':');
-      const offsetStep = doc.dimStyle.textHeight * doc.dimStyle.scale * 2.4;
+      const offsetStep = baselineDimensionSpacing(baselineBaseDim(state, doc), doc);
 
       let textPos: Point2D;
       let linearDir: 'auto' | 'horizontal' | 'vertical' = 'auto';
@@ -6904,6 +7025,30 @@ function handleCommandInputInner(
   // Command-specific keyword / number handling (honors active 2D UCS!)
   const parsed = parseCadInput(trimmed, state.basePoint, cursorWorld, doc.ucs);
 
+  // DIMLINEAR at the dimension line step: H and V fix the axis, Rotated asks for the angle from the UCS X axis.
+  if (state.name === 'DIMLINEAR' && state.points.length === 2) {
+    if (state.mode === 'R_ANGLE' && parsed.kind !== 'point') {
+      const deg = !trimmed ? 0 : parsed.kind === 'number' ? parsed.value : NaN;
+      if (!Number.isFinite(deg)) return { nextState: state, logs: [`Invalid input "${trimmed}" for DIMLINEAR.`] };
+      const shown = Number(deg.toFixed(6));
+      return {
+        nextState: { ...state, mode: 'R', numbers: [deg * DEG2RAD], options: [], prompt: `DIMLINEAR (Angle=${shown}°) Specify dimension line location:` },
+      };
+    }
+    if (/^(H|HORIZONTAL|V|VERTICAL)$/.test(upper)) {
+      const axis = upper[0] === 'H' ? 'H' : 'V';
+      return {
+        nextState: {
+          ...state, mode: axis, numbers: undefined, options: [],
+          prompt: `DIMLINEAR (${axis === 'H' ? 'Horizontal' : 'Vertical'}) Specify dimension line location:`,
+        },
+      };
+    }
+    if (upper === 'R' || upper === 'ROTATED') {
+      return { nextState: { ...state, mode: 'R_ANGLE', numbers: undefined, options: [], prompt: 'DIMLINEAR Specify angle of dimension line <0>:' } };
+    }
+  }
+
   // ZOOM options (Extents / All / Window / Scale factor like 2x or 0.5x)
   if (state.name === 'ZOOM') {
     if (upper === 'E' || upper === 'EXTENTS') return { nextState: null, zoomAction: 'extents', logs: ['Zoomed to Extents.'] };
@@ -7784,15 +7929,11 @@ function handleCommandInputInner(
             const copies = cloneEntitySetWithRemap(src, (e) => rotateEntity(e, center, angRad));
             return { ...d, entities: [...d.entities, ...copies] };
           }
-          const rotated: CadDocument = {
-            ...d,
-            entities: d.entities.map((e) => (ids.has(e.id) ? rotateEntity(e, center, angRad) : e)),
-          };
-          return rerouteConnectedWires(healSmartWallOpenings(rotated).doc, ids).doc;
+          return rotateSelection(d, ids, center, angRad).doc;
         },
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-        logs: rotateResultLogs(doc, ids, isCopy, deltaDeg.toFixed(2)),
+        logs: [...rotateResultLogs(doc, ids, isCopy, deltaDeg.toFixed(2)), ...(isCopy ? [] : rotateSelection(doc, ids, center, angRad).logs)],
       };
     }
   }
@@ -7831,15 +7972,11 @@ function handleCommandInputInner(
             const copies = cloneEntitySetWithRemap(src, (e) => scaleEntity(e, center, factor));
             return { ...d, entities: [...d.entities, ...copies] };
           }
-          const scaled: CadDocument = {
-            ...d,
-            entities: d.entities.map((e) => (ids.has(e.id) ? scaleEntity(e, center, factor) : e)),
-          };
-          return rerouteConnectedWires(healSmartWallOpenings(scaled).doc, ids).doc;
+          return scaleSelection(d, ids, center, factor).doc;
         },
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-        logs: [`SCALE: ${isCopy ? 'Copied & scaled' : 'Scaled'} ${ids.size} object(s) by ${factor.toFixed(4)}x.`],
+        logs: [`SCALE: ${isCopy ? 'Copied & scaled' : 'Scaled'} ${ids.size} object(s) by ${factor.toFixed(4)}x.`, ...(isCopy ? [] : scaleSelection(doc, ids, center, factor).logs)],
       };
     }
   }
@@ -8298,6 +8435,9 @@ function executeMirror(state: ActiveCommandState, doc: CadDocument, eraseSource:
   // original. The copies come back in source order.
   const moved = new Map(eraseSource ? srcEntities.map((e, i) => [e.id, mirrored[i].id] as const) : []);
   const to = (id: string) => moved.get(id) ?? id;
+  const lostRules = eraseSource
+    ? adaptRulesToMirror({ ...doc, entities: [...doc.entities.filter((e) => !ids.has(e.id)), ...mirrored] }, moved).removed
+    : 0;
   return {
     nextState: null,
     docPatch: (d) => {
@@ -8314,13 +8454,18 @@ function executeMirror(state: ActiveCommandState, doc: CadDocument, eraseSource:
           })),
         } : {}),
       };
-      return rerouteConnectedWires(healSmartWallOpenings(nextDoc).doc).doc;
+      const done = rerouteConnectedWires(healSmartWallOpenings(nextDoc).doc).doc;
+      // The originals' rules move to their mirrored copies where they still hold (gns-parametrisk-01).
+      return eraseSource ? adaptRulesToMirror(done, moved).doc : done;
     },
     pushUndo: true,
     selection: doc.settings.persistentSelection
       ? new Set(eraseSource ? mirrored.map((e) => e.id) : ids)
       : new Set(),
-    logs: [`MIRROR: Mirrored ${mirrored.length} object(s)${eraseSource ? ' (source erased)' : ''}.`],
+    logs: [
+      `MIRROR: Mirrored ${mirrored.length} object(s)${eraseSource ? ' (source erased)' : ''}.`,
+      ...(lostRules > 0 ? [paramMsg('mirrorRulesRemoved', { cmd: 'MIRROR', n: lostRules })] : []),
+    ],
   };
 }
 
@@ -8330,15 +8475,14 @@ function executeAlign(state: ActiveCommandState, doc: CadDocument, doScale: bool
   const srcList = doc.entities.filter((e) => ids.has(e.id));
   const aligned = alignEntities2Point(srcList, s1, d1, s2, d2, doScale);
   const byId = new Map(aligned.map((e) => [e.id, e]));
+  const srcLen = Math.hypot(s2.x - s1.x, s2.y - s1.y);
+  const alignFactor = doScale && srcLen > 1e-9 ? Math.hypot(d2.x - d1.x, d2.y - d1.y) / srcLen : 1;
   return {
     nextState: null,
-    docPatch: (d) => {
-      const nextDoc: CadDocument = { ...d, entities: d.entities.map((e) => byId.get(e.id) ?? e) };
-      return rerouteConnectedWires(healSmartWallOpenings(nextDoc).doc, ids).doc;
-    },
+    docPatch: (d) => alignSelection(d, byId, ids, alignFactor).doc,
     pushUndo: true,
     selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-    logs: [`ALIGN: Aligned ${aligned.length} object(s)${doScale ? ' with scaling' : ''}.`],
+    logs: [`ALIGN: Aligned ${aligned.length} object(s)${doScale ? ' with scaling' : ''}.`, ...alignSelection(doc, byId, ids, alignFactor).logs],
   };
 }
 
@@ -8660,7 +8804,7 @@ export function computeCommandPreview(
           p1: state.points[0],
           p2: state.points[1],
           textPos: cursor,
-          linearDir: 'auto',
+          ...linearDimAxis(state, doc, cursor),
         });
       }
       break;
@@ -8784,7 +8928,7 @@ export function computeCommandPreview(
         const baseTextPos = state.points[1];
         const stackIdx = state.numbers?.[0] ?? 1;
         const sideSign = state.numbers?.[1] ?? 1;
-        const offsetStep = doc.dimStyle.textHeight * doc.dimStyle.scale * 2.4;
+        const offsetStep = baselineDimensionSpacing(baselineBaseDim(state, doc), doc);
         const [modeKind, modeDir] = (state.mode ?? 'linear:horizontal').split(':');
         let textPos: Point2D;
         let linearDir: 'auto' | 'horizontal' | 'vertical' = 'auto';

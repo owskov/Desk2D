@@ -1,5 +1,6 @@
 export * from './types';
 export * from './colors';
+export * from './pointMarker';
 export * from './coords';
 export * from './lengthFractions';
 export * from './commandComma';

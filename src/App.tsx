@@ -11,6 +11,7 @@ import { classifyOpenFile, withOpenProblem } from './libs/core/openFileType';
 import { decodeDrawingText, looksLikeBinaryDwg, looksLikeDxf, utf16ToUtf8 } from './libs/core/drawingSniff';
 import { readDxfFile, type DesktopDxf } from '@core/dxfFileRead';
 import { DXF_CONFIRM_BYTES } from '@core/dxfPreflight';
+import { mapSpaceEntities } from '@core/spaceEntities';
 import { isEarlierBuiltinWord, isOwnCommandWord, unavailableCommandLines } from '@core/commandWords';
 import { useDxfOpenDialog } from './components/DxfOpenDialog';
 import { readStartupPreferences, saveStartupPreferences, type StartupPreferences } from '@core/startupPreferences';
@@ -289,6 +290,7 @@ import {
   type AcademyPointer,
   type AcademyView,
   type HelpVideoOpenResult,
+  attributeDefaultValues,
 } from '@core/index';
 import { previewGateButtonLabel, previewGateLogLine, previewGateSummary } from '@core/previewGate';
 import { prepareImportedScene } from './libs/core/entityOps';
@@ -326,6 +328,8 @@ import {
   buildBatchFormatZip,
   buildBatchPdfExport,
   buildSaveAllArtifacts,
+  saveAllDwgLossFiles,
+  withSaveAllF2dCopies,
   supportsSaveToDirectoryPicker,
   buildSaveAllZip,
   cloneDocumentForDuplicateTab,
@@ -445,7 +449,8 @@ import {
   DIRECT_GEOM_CONSTRAINT_NAMES,
   refreshGradientState,
 } from './engine/v3Commands';
-import { annotationLayerFor, cancelPlaceEntities, createVerbFirstPickState, PLACE_ENTITIES_CMD } from './engine/annotatePlacement';
+import { annotationLayerFor, cancelPlaceEntities, createVerbFirstPickState, PLACE_ENTITIES_CMD, tableLayerFor } from './engine/annotatePlacement';
+import { gapMarksStale, withoutGapMarks } from './engine/hatchGapMarks';
 import { clearDialogDraft } from './components/dialogDrafts';
 import { createXrefPlaceState, type WBlockRequest } from './engine/blockXrefCommands';
 import { createPlaceEntitiesState, sheetCommandCancelResult, SHEET_PAPER_SPACE_SAFE_COMMANDS } from './engine/sheetCommands';
@@ -5450,6 +5455,26 @@ export const App: React.FC = () => {
       if (!artifacts.length) return false;
       const arrayNotice = artifacts.find(a => a.arrayNotice)?.arrayNotice;
       if (arrayNotice && !await confirmArrayCopy(arrayNotice)) return false;
+      // The DWG files that lose something are named in one question before anything is written (dwg-moenster-advarsel-01).
+      // A drawing without changes, or whose user already answered for it, is not asked about again.
+      const dwgLoss = saveAllDwgLossFiles(artifacts, i => {
+        const tab = snapshots[i];
+        return Boolean(tab.dirty || tab.beditSession?.dirty) && !askedDwgLoss.current.has(tab.tabId);
+      });
+      let alsoF2d = false;
+      if (dwgLoss.length) {
+        const choice = await askDwgLossFiles(dwgLoss);
+        if (choice === 'cancel') {
+          setFileNotice(null);
+          appendLogs(['SAVEALL cancelled.']);
+          return false;
+        }
+        for (const f of dwgLoss) askedDwgLoss.current.add(snapshots[f.tabIndex].tabId);
+        alsoF2d = choice === 'both';
+      }
+      // "Also add .f2d files": in the same folder or ZIP; a single drawing gets its .f2d saved after the DWG.
+      const written = alsoF2d && (options?.folder || artifacts.length > 1)
+        ? withSaveAllF2dCopies(artifacts, sources, new Set(dwgLoss.map(f => f.tabIndex))) : artifacts;
       const complete = artifacts.every(a => !a.notices.length && !snapshots[a.tabIndex].beditSession?.dirty);
       let confirmed = false;
       let partialVerify = false;
@@ -5474,13 +5499,13 @@ export const App: React.FC = () => {
           appendLogs([message]);
           return false;
         }
-        await writeArtifactsToDirectory(dir, artifacts);
+        await writeArtifactsToDirectory(dir, written);
         destination = dir.name ?? 'folder';
         confirmed = true;
-        for (const a of artifacts) recordUsageFileExport(a.fileName);
+        for (const a of written) recordUsageFileExport(a.fileName);
       } else {
         zip = artifacts.length > 1;
-        const output = artifacts.length === 1 ? artifacts[0] : buildSaveAllZip(artifacts);
+        const output = artifacts.length === 1 ? artifacts[0] : buildSaveAllZip(written);
         const origin = artifacts.length === 1 ? { ...snapshots[artifacts[0].tabIndex].saveOrigin, copy: true } : undefined;
         if (origin && arrayNotice) origin.protectExisting = true;
         const result = await downloadBlob(new Blob([output.bytes as unknown as BlobPart], { type: output.mimeType }),
@@ -5488,6 +5513,7 @@ export const App: React.FC = () => {
         if (result.cancelled) { progress('export_cancel'); setFileNotice(interruptedSave(uiLang, !getTauriInvoke())); appendLogs(['SAVEALL cancelled.']); return false; }
         if (!result.saved) throw new Error(result.error ?? 'Could not write file.');
         recordUsageFileExport(output.fileName);
+        if (alsoF2d && artifacts.length === 1) saveF2dAfter(snapshots[artifacts[0].tabIndex].tabId);
         destination = result.path ? basenameFromPath(result.path) : output.fileName;
         // Drawings copied in full can be confirmed after a plain download; converted ones stay marked.
         const verifiable = artifacts.filter(a => !a.notices.length && !snapshots[a.tabIndex].beditSession?.dirty);
@@ -5537,7 +5563,7 @@ export const App: React.FC = () => {
       appendLogs([message]);
       return false;
     }
-  }), [runSave, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, confirmArrayCopy]);
+  }), [runSave, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, confirmArrayCopy, askDwgLossFiles, saveF2dAfter]);
 
   const handleSaveAllToFolder = useCallback(() => handleSaveAll({ folder: true }), [handleSaveAll]);
 
@@ -6813,6 +6839,15 @@ export const App: React.FC = () => {
     setUxOverlay((prev) => (prev?.flash ? { ...prev, flash: null } : prev));
   }, [commandOutcome?.cmd, activeCommand?.name]);
 
+  // The open-gap marks of a failed HATCH / GRADIENT click, and their warning, go with that command in that drawing:
+  // Esc (or any other end of the command) and showing another drawing remove them (gns-maal-tekst-02 b).
+  const gapFor = uxOverlay?.gapFor;
+  useEffect(() => {
+    if (!gapFor || !gapMarksStale(gapFor, activeCommand?.name, currentTab.tabId)) return;
+    setUxOverlay(withoutGapMarks);
+    setCommandOutcome((prev) => (prev && prev.zero && prev.cmd === gapFor.command ? null : prev));
+  }, [gapFor, activeCommand?.name, currentTab.tabId]);
+
   // Clear stale outcome banners & transient flashes when switching tabs
   useEffect(() => {
     setCommandOutcome((prev) => (prev && prev.tabId && prev.tabId !== currentTab.tabId ? null : prev));
@@ -6965,6 +7000,7 @@ export const App: React.FC = () => {
                 ? `${trBi("Gap", "Gab", uiLang)} ~${Number(hatchOffer.measuredGap.toFixed(2))} ${unit}`
                 : trBi("Gap", "Gab", uiLang);
             setUxOverlay({
+              gapFor: { command: hatchOffer.command, tabId: currentTab.tabId },
               markers: res.outcome.gapPoints.slice(0, 12).map((p, idx) => ({
                 point: p,
                 kind: 'gap' as const,
@@ -6972,6 +7008,9 @@ export const App: React.FC = () => {
               })),
               activeIndex: 0,
             });
+          } else if (res.outcome.cmd === 'HATCH' || res.outcome.cmd === 'GRADIENT') {
+            // A later click of the same command (filled, or another message): the old gap marks are stale.
+            setUxOverlay(withoutGapMarks);
           }
           const hatchExtraAction =
             hatchOffer && hatchOffer.canAutoBridge && hatchOffer.suggestedTol != null
@@ -10598,6 +10637,7 @@ export const App: React.FC = () => {
             : currentTab.redoStack.length,
           camera: { ...doc.camera },
           lastLogs: logs.slice(-10),
+          uxMarkers: (uxOverlay?.markers ?? []).map((m) => ({ kind: m.kind, ...(m.label ? { label: m.label } : {}) })),
         };
       },
       getEntityGeometry: (id: string) => doc.entities.find((e) => e.id === id) ?? null,
@@ -11192,9 +11232,7 @@ export const App: React.FC = () => {
             selectedIds={selectedIds}
             blockEditorFields={currentTab.beditSession?.fields}
             uiLang={uiLang}
-            onUpdateEntities={(updater) =>
-              commitDocChange((d) => ({ ...d, entities: d.entities.map(updater) }), true)
-            }
+            onUpdateEntities={(updater) => commitDocChange((d) => mapSpaceEntities(d, updater), true)}
             onUpdateDoc={(patch) => commitDocChange(patch, true)}
             onAddBlockField={() => openModal('attributes', 'define')}
             onUpdateCustomProperties={(nextProps) =>
@@ -12475,10 +12513,7 @@ export const App: React.FC = () => {
             return;
           }
           const blockDef = doc.blocks[name];
-          const attributes =
-            blockDef?.attDefs && blockDef.attDefs.length > 0
-              ? Object.fromEntries(blockDef.attDefs.map((a) => [a.tag, a.defaultValue]))
-              : undefined;
+          const attributes = attributeDefaultValues(blockDef?.attDefs);
           const ins: CadEntity = {
             ...makeBaseProps(doc),
             type: 'insert',
@@ -12809,7 +12844,7 @@ export const App: React.FC = () => {
         onCreateTable={(tableProps: Omit<TableEntity, 'id' | 'type' | 'layer' | 'color' | 'linetype' | 'lineweight' | 'ltscale'>) => {
           const ent: TableEntity = {
             ...makeBaseProps(doc),
-            layer: annotationLayerFor(doc, 'text'),
+            layer: tableLayerFor(doc),
             type: 'table',
             ...tableProps,
           };

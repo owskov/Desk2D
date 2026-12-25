@@ -7,6 +7,7 @@ import {
   Matrix2D,
   matApply,
   matIdentity,
+  matInvert,
   matMultiply,
   Point2D,
   pointInPolygon,
@@ -721,6 +722,8 @@ interface PdfFont {
   family: 'sans' | 'mono' | 'serif';
   /** Capital height in em: an imported text's height is the height of its capitals. */
   capEm: number;
+  /** The standard Helvetica or Helvetica-Bold without /Widths or ToUnicode, as Desk2D's PDF writer refers to it. */
+  standardHelvetica?: boolean;
 }
 
 const DEFAULT_FONT: PdfFont = {
@@ -947,6 +950,7 @@ async function loadFont(file: PdfFile, dict: PdfDict | undefined): Promise<PdfFo
     italic: /italic|oblique/i.test(baseName),
     family,
     capEm: fontCapEm(file, dict, symbolFont, family),
+    standardHelvetica: !composite && !cmapObj && dict.get('Widths') === undefined && /^Helvetica(?:-Bold)?$/.test(baseName),
   };
 }
 
@@ -2443,6 +2447,73 @@ function skipInlineImage(lexer: PdfLexer): void {
   lexer.pos = end.exec(lexer.src) ? end.lastIndex : lexer.src.length;
 }
 
+/**
+ * The last text pushed, while it may still continue. Desk2D's PDF writer splits one line into several text pieces:
+ * a Polish, Czech, Hungarian or Turkish letter is a visible base letter in its own /ActualText span (ą shown as a),
+ * and a letter without a WinAnsi base (Turkish ı) is invisible text in a span of its own BT. Only pieces in the
+ * standard Helvetica that continue exactly where the previous one ended, and that include such a letter, are joined.
+ */
+interface WriterTextTail {
+  entity: { text: string; widthFactor?: number; bold?: boolean };
+  raw: string;
+  /** Holds a letter Desk2D drew with strokes (an accent or a whole letter). */
+  span: boolean;
+  layer: string;
+  color: string;
+  size: number;
+  rotation: number;
+  /** Bold of the visible pieces, and the font of the last piece (a piece in the same BT must use it too). */
+  bold: boolean;
+  font: PdfFont;
+  /**
+   * False while every piece is an invisible span: its anchors are always the regular Helvetica, and their Tz is
+   * stretched to the drawn letters, so they say nothing about bold or the width factor.
+   */
+  widthKnown: boolean;
+  widthFactor: number;
+  /** Text matrix of the piece's own BT origin, the text-space advance since it, and the BT's sequence number. */
+  origin: Matrix2D;
+  advance: number;
+  btSeq: number;
+  btCursor: number;
+  rise: number;
+  /** How far before its computed end the next piece may start (an anchor run stretched to its 20 % minimum). */
+  slack: number;
+}
+
+/** Accent strokes that Desk2D's writer draws right after a BT, in the text's own em space. */
+interface WriterAccentOverlay {
+  /** Expected user space of the strokes: the BT's text matrix scaled by font size and Tz. */
+  space: Matrix2D;
+  /** Em ranges of the letters whose accents were drawn, from the BT's origin. */
+  zones: Array<readonly [number, number]>;
+}
+
+const ACCENT_ZONE_X_EM = 0.2;
+const ACCENT_ZONE_Y_EM: readonly [number, number] = [-0.3, 1.3];
+
+/** True when every stroke lies on one accented letter of the BT, in exactly the space the writer uses. */
+function isWriterAccentOverlay(paths: VectorSubPath[], ctm: Matrix2D, overlay: WriterAccentOverlay): boolean {
+  const e = overlay.space;
+  const scale = Math.hypot(e.a, e.b);
+  if (!(scale > 1e-9) || paths.length === 0) return false;
+  const lin = 2e-3 * scale;
+  const pos = 1e-3 * scale + 1e-6;
+  if (
+    Math.abs(ctm.a - e.a) > lin || Math.abs(ctm.b - e.b) > lin || Math.abs(ctm.c - e.c) > lin || Math.abs(ctm.d - e.d) > lin ||
+    Math.abs(ctm.e - e.e) > pos || Math.abs(ctm.f - e.f) > pos
+  ) return false;
+  const inv = matInvert(ctm);
+  if (!inv) return false;
+  return paths.every((path) => {
+    if (path.segments.length === 0 || path.segments.some((sg) => sg.kind !== 'line')) return false;
+    const pts = path.segments.flatMap((sg) => [matApply(inv, sg.p0), matApply(inv, sg.p1)]);
+    return overlay.zones.some(([x0, x1]) =>
+      pts.every((p) => p.x >= x0 - ACCENT_ZONE_X_EM && p.x <= x1 + ACCENT_ZONE_X_EM && p.y >= ACCENT_ZONE_Y_EM[0] && p.y <= ACCENT_ZONE_Y_EM[1]),
+    );
+  });
+}
+
 class ContentInterpreter {
   readonly entities: CadEntity[] = [];
   readonly rawTexts: string[] = [];
@@ -2453,6 +2524,7 @@ class ContentInterpreter {
   private defaultTextLayer: string;
   private curveToleranceMm: number;
   private recognizeArcsAndCircles: boolean;
+  private lineTail: WriterTextTail | null = null;
 
   constructor(
     private file: PdfFile,
@@ -2476,6 +2548,8 @@ class ContentInterpreter {
     if (this.file.remainingEntities < 0) {
       throw new Error(`PDF geometry exceeds total entity budget (${MAX_TOTAL_IMPORT_ENTITIES}).`);
     }
+    // Geometry between two text pieces ends the line they could have formed.
+    if (ent.type !== 'text') this.lineTail = null;
     this.entities.push(ent);
   }
 
@@ -2867,6 +2941,14 @@ class ContentInterpreter {
       if (strokes === 'geometry') for (const h of span.held) this.paint(h.paths, h.gs, h.stroke, h.fill, h.close, h.layer, h.fillRule);
       span.held = [];
     };
+    // The current BT object, for Desk2D's accent strokes drawn right after its ET. `cursor` is the text-space
+    // advance from the BT's first piece by the standard Helvetica widths; `broken` once anything repositions it.
+    type BtState = { seq: number; origin: Matrix2D | null; font: PdfFont | null; fontSize: number; horizScale: number; cursor: number; zones: Array<readonly [number, number]>; moved: boolean; broken: boolean };
+    let btSeq = 0;
+    const newBt = (): BtState => ({ seq: ++btSeq, origin: null, font: null, fontSize: 0, horizScale: 1, cursor: 0, zones: [], moved: false, broken: false });
+    let bt = newBt();
+    let pendingOverlay: WriterAccentOverlay | null = null;
+    this.lineTail = null;
     const lexer = new PdfLexer(content);
     let operands: PdfValue[] = [];
 
@@ -2925,6 +3007,14 @@ class ContentInterpreter {
       }
     };
     const endPath = (stroke: boolean, fill: boolean, close = false, fillRule: 'nonzero' | 'evenodd' = 'nonzero') => {
+      // Accent strokes Desk2D drew after the ET of a BT with accented letters, each on its own letter: part of the text.
+      const overlay = pendingOverlay;
+      pendingOverlay = null;
+      if (overlay && stroke && !fill && pendingClip === null && gs.dash.length === 0 && isWriterAccentOverlay(paths, gs.ctm, overlay)) {
+        paths = [];
+        current = null;
+        return;
+      }
       // The drawn letters and accents of a span whose text was imported from its /ActualText are not geometry.
       const span = pendingClip === null ? actualSpan() : null;
       if (span && span.strokes !== 'geometry') {
@@ -2986,8 +3076,13 @@ class ContentInterpreter {
       let text = '';
       let origin: Matrix2D | null = null;
       const span = actualSpan();
+      pendingOverlay = null;
+      // Advance by the standard Helvetica widths (Desk2D's writer measures with them; the font has no /Widths).
+      const helvetica = gs.font.standardHelvetica === true;
+      let writerAdvance = 0;
       for (const item of items) {
         if (typeof item === 'number') {
+          writerAdvance += (-item / 1000) * gs.fontSize * gs.horizScale;
           advance((-item / 1000) * gs.fontSize * gs.horizScale);
           // A wide kerning gap stands in for a word space
           if (item < -180 && text && !text.endsWith(' ')) {
@@ -3005,11 +3100,14 @@ class ContentInterpreter {
           this.file.chargeTextChars(decodedChar.length);
           text += decodedChar;
           const spacing = gs.charSpacing + (step === 1 && code === 32 ? gs.wordSpacing : 0);
+          if (helvetica) writerAdvance += (helveticaAdvanceEm(decodedChar, gs.font.bold) * gs.fontSize + spacing) * gs.horizScale;
           advance(((gs.font.width(code) / 1000) * gs.fontSize + spacing) * gs.horizScale);
         }
       }
 
       let fromSpan = false;
+      let spanLetters = false;
+      let repeated = false;
       if (span) {
         const shown = text.replace(/[\x00-\x1f\uFFFD]/g, '').trim();
         // Invisible text (Desk2D's scripts drawn as strokes) and a visible base letter whose accent Desk2D drew
@@ -3017,17 +3115,54 @@ class ContentInterpreter {
         // Any other visible text keeps its own decoding, and the span's paths stay geometry.
         const letters = gs.renderMode === 3 || (shown !== '' && text !== span.text && writerBaseLetters(span.text) === text);
         settleSpan(span, letters ? 'letters' : 'geometry');
+        spanLetters = letters && shown !== '';
         if (letters || shown === '') {
-          if (span.emitted) return;
-          span.emitted = true;
-          this.file.chargeTextChars(span.text.length);
-          text = span.text;
-          fromSpan = gs.renderMode === 3;
+          if (span.emitted) repeated = true;
+          else {
+            span.emitted = true;
+            this.file.chargeTextChars(span.text.length);
+            text = span.text;
+            fromSpan = gs.renderMode === 3;
+          }
         }
       }
-      const clean = text.replace(/[\x00-\x1f]/g, ' ').trimEnd();
+
+      // Desk2D's writer pieces in the standard Helvetica: where this one starts in its BT, and the accented letters.
+      const writerPiece = helvetica && origin !== null;
+      let btCursorBefore = Number.NaN;
+      if (writerPiece) {
+        if (bt.origin === null && !bt.moved) {
+          bt.origin = origin;
+          bt.font = gs.font;
+          bt.fontSize = gs.fontSize;
+          bt.horizScale = gs.horizScale;
+        } else if (bt.origin === null || bt.moved || bt.font !== gs.font || bt.fontSize !== gs.fontSize || bt.horizScale !== gs.horizScale) {
+          bt.broken = true;
+        }
+        if (gs.charSpacing !== 0 || gs.wordSpacing !== 0 || gs.rise !== 0) bt.broken = true;
+        btCursorBefore = bt.cursor;
+        const em = Math.abs(bt.fontSize * bt.horizScale);
+        if (spanLetters && gs.renderMode !== 3 && !bt.broken && em > 1e-9) bt.zones.push([bt.cursor / em, (bt.cursor + writerAdvance) / em]);
+        bt.cursor += writerAdvance;
+      } else if (bt.origin !== null) {
+        bt.broken = true;
+      }
+      if (repeated) return;
+
+      const raw = text.replace(/[\x00-\x1f]/g, ' ');
+      const clean = raw.trimEnd();
       if (clean.trim() && this.rawTexts.length < 4096) {
         this.rawTexts.push(clean.trim());
+      }
+      const tail = this.lineTail;
+      // A Desk2D piece that continues the previous one in the same BT, with nothing shown in between.
+      const sameBt = writerPiece && !bt.broken && tail !== null && tail.btSeq === bt.seq && tail.btCursor === btCursorBefore && tail.font === gs.font;
+      if (!clean.trim() && origin && sameBt && tail && raw) {
+        // The spaces between the letters of a Desk2D line keep their place.
+        tail.raw += raw;
+        tail.advance += writerAdvance;
+        tail.btCursor = bt.cursor;
+        return;
       }
       // Render mode 3 is invisible text (e.g. OCR layers)
       if (!origin || !clean.trim() || (gs.renderMode === 3 && !fromSpan)) return;
@@ -3046,21 +3181,74 @@ class ContentInterpreter {
       const textLayer = activeLayer() ?? this.defaultTextLayer;
       const textColor = gs.renderMode === 1 || (fromSpan && gs.renderMode === 3) ? gs.strokeColor : gs.fillColor;
       if (activeLayer()) this.recordLayerColor(textLayer, textColor);
+      const rotation = Math.atan2(origin.b, origin.a);
+      const widthKnown = !fromSpan;
+      // An anchor run at Desk2D's 20 % Tz minimum is wider than its drawn letters: the next piece may start inside it.
+      const slack = fromSpan && Math.abs(gs.horizScale - 0.2) < 1e-3 ? Math.abs(writerAdvance) * xScale : 0;
 
-      this.pushEntity({
+      if (writerPiece && tail && (tail.span || spanLetters) && tail.layer === textLayer && tail.color === textColor &&
+        (!tail.widthKnown || !widthKnown || tail.bold === gs.font.bold) &&
+        Math.abs(tail.size - size) <= 1e-4 * size && Math.abs(Math.atan2(Math.sin(tail.rotation - rotation), Math.cos(tail.rotation - rotation))) <= 1e-3 &&
+        (!tail.widthKnown || !widthKnown || Math.abs(tail.widthFactor - widthFactor) <= 0.01)) {
+        let joins = sameBt;
+        if (!joins && tail.btSeq !== bt.seq) {
+          // The next BT of the same line starts exactly where the previous piece ended.
+          const end = matApply(tail.origin, { x: tail.advance, y: tail.rise });
+          const ux = Math.cos(rotation);
+          const uy = Math.sin(rotation);
+          const dx = position.x - end.x;
+          const dy = position.y - end.y;
+          const along = dx * ux + dy * uy;
+          const across = -dx * uy + dy * ux;
+          const tol = Math.max(0.01, 0.005 * size);
+          joins = Math.abs(across) <= tol && along <= tol && along >= -(tail.slack + tol);
+        }
+        if (joins) {
+          tail.raw += raw;
+          tail.entity.text = tail.raw.replace(/[\x00-\x1f]/g, ' ').trimEnd();
+          tail.span = tail.span || spanLetters;
+          if (!tail.widthKnown && widthKnown) {
+            tail.widthKnown = true;
+            tail.widthFactor = widthFactor;
+            tail.bold = gs.font.bold;
+            tail.entity.bold = gs.font.bold;
+            if (Math.abs(widthFactor - 1) > 0.02) tail.entity.widthFactor = widthFactor;
+          }
+          if (!sameBt) {
+            tail.origin = origin;
+            tail.advance = 0;
+            tail.rise = gs.rise;
+            tail.btSeq = bt.seq;
+          }
+          tail.advance += writerAdvance;
+          tail.btCursor = bt.cursor;
+          tail.font = gs.font;
+          tail.slack = slack;
+          return;
+        }
+      }
+
+      const entity = {
         ...this.baseProps(textLayer, textColor),
-        type: 'text',
+        type: 'text' as const,
         position,
         text: clean,
         // The height of the capitals; Chinese, Japanese and Korean: of the characters (as Desk2D draws them).
         height: size * (CJK_TEXT_RE.test(clean) ? CJK_PDF_FACE_EM : gs.font.capEm),
-        rotation: Math.atan2(origin.b, origin.a),
-        align: 'left',
+        rotation,
+        align: 'left' as const,
         fontFamily: gs.font.family,
         bold: gs.font.bold,
         italic: gs.font.italic,
         ...(Math.abs(widthFactor - 1) > 0.02 ? { widthFactor } : {}),
-      });
+      };
+      this.pushEntity(entity);
+      this.lineTail = writerPiece
+        ? {
+            entity, raw, span: spanLetters, layer: textLayer, color: textColor, size, rotation, bold: gs.font.bold, font: gs.font,
+            widthKnown, widthFactor, origin, advance: writerAdvance, btSeq: bt.seq, btCursor: bt.cursor, rise: gs.rise, slack,
+          }
+        : null;
     };
 
     let token: PdfValue | undefined;
@@ -3244,6 +3432,14 @@ class ContentInterpreter {
         case 'BT':
           textMatrix = matIdentity();
           lineMatrix = matIdentity();
+          bt = newBt();
+          pendingOverlay = null;
+          break;
+        case 'ET':
+          pendingOverlay =
+            bt.origin && bt.zones.length > 0 && !bt.broken
+              ? { space: matMultiply(bt.origin, { a: bt.fontSize * bt.horizScale, b: 0, c: 0, d: bt.fontSize, e: 0, f: 0 }), zones: bt.zones }
+              : null;
           break;
         case 'Tf': {
           const name = operands[0];
@@ -3256,16 +3452,20 @@ class ContentInterpreter {
             lineMatrix = { a: v[0], b: v[1], c: v[2], d: v[3], e: v[4], f: v[5] };
             textMatrix = lineMatrix;
           }
+          if (bt.origin) bt.moved = true;
           break;
         case 'Td':
           nextLine(v[0] ?? 0, v[1] ?? 0);
+          if (bt.origin) bt.moved = true;
           break;
         case 'TD':
           gs.leading = -(v[1] ?? 0);
           nextLine(v[0] ?? 0, v[1] ?? 0);
+          if (bt.origin) bt.moved = true;
           break;
         case 'T*':
           nextLine(0, -gs.leading);
+          if (bt.origin) bt.moved = true;
           break;
         case 'TL':
           gs.leading = v[0] ?? 0;
@@ -3293,12 +3493,14 @@ class ContentInterpreter {
           break;
         case "'":
           nextLine(0, -gs.leading);
+          if (bt.origin) bt.moved = true;
           showText(operands);
           break;
         case '"':
           gs.wordSpacing = v[0] ?? 0;
           gs.charSpacing = v[1] ?? 0;
           nextLine(0, -gs.leading);
+          if (bt.origin) bt.moved = true;
           showText(operands.slice(2));
           break;
 
@@ -3318,7 +3520,9 @@ class ContentInterpreter {
             this.discoveredLayers.set(formOcg.name, { ...formOcg });
           }
           const inheritedLayer = formOcg?.name ?? activeLayer();
+          pendingOverlay = null;
           await this.run(bytesToLatin1(data), formResources, { ...gs, ctm, activeLayer: inheritedLayer }, depth + 1, artboardBBox);
+          this.lineTail = null;
           break;
         }
         case 'ID':

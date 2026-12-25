@@ -76,6 +76,7 @@ import { paperEntitiesToMm, paperUnitMm } from './paperUnits';
 import { emptyOpenReplacements, noteHatchPattern, noteLinetype, noteSolidFill, type OpenReplacements } from '@core/openReplacements';
 import { applyFileObjects } from '@core/fileObjects';
 import { applyFileDimensionAssociations, type FileDimAssoc, type FileDimAssocRef } from '@core/dimensionAssociation';
+import { parseArrayXdata, restoreArraysFromFile, type ArrayFileTag } from '@core/arrayExchange';
 
 /** Infer font family + bold/italic from a DXF/DWG STYLE font filename and optional ACAD TrueType XDATA (`1000` family / `1071` flags). */
 export function inferTextStyleFontMeta(
@@ -1331,6 +1332,16 @@ function noteWireXdata(ent: CadEntity, pairs: readonly DxfPair[]): void {
   } else if (x?.tag === WIRE_LABEL_XDATA_TAG && ent.type === 'text' && x.strings[0]) {
     dxfWireLabelMeta.set(ent, x.strings[0]);
   }
+}
+
+/** Array data (dwg-moenster-advarsel-01) on model-space objects, restored once the whole file is read. */
+const dxfArrayTags = new WeakMap<CadEntity, ArrayFileTag>();
+
+function noteArrayXdata(ent: CadEntity, pairs: readonly DxfPair[]): void {
+  const x = desk2dXdata(pairs);
+  if (x?.tag !== 'ARRAY' && x?.tag !== 'ARRAY_PATH') return;
+  const tag = parseArrayXdata([x.tag, ...x.strings]);
+  if (tag) dxfArrayTags.set(ent, tag);
 }
 
 /** Connection pins in the Desk2D block data on a BLOCK_RECORD (written by Desk2D, or by AutoCAD from a Desk2D DWG). */
@@ -2684,6 +2695,7 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
       continue;
     }
     if (ent.type === 'polyline' || ent.type === 'text') noteWireXdata(ent, body);
+    if (!isPaper) noteArrayXdata(ent, body);
     if (ent.type === 'insert') {
       // The copy carries exactly the ATTRIBs that follow it (none, when nothing follows), as in AutoCAD.
       ent.exactAttributes = true;
@@ -3352,6 +3364,10 @@ function* parseDxfCore(
           } else if (varName === '$DIMEXE') {
             const v = parseFloat(valStr);
             if (Number.isFinite(v) && v >= 0) headerDimPatch.extExtend = v;
+          } else if (varName === '$DIMDLI') {
+            // Baseline spacing, kept as written so a save gives it back unchanged (maal-ucs-og-stabling-01)
+            const v = parseFloat(valStr);
+            if (Number.isFinite(v) && v >= 0) headerDimPatch.lineIncrement = v;
           } else if (varName === '$DIMLFAC') {
             const v = parseFloat(valStr);
             if (Number.isFinite(v) && Math.abs(v) > 1e-9) headerDimPatch.linearFactor = v;
@@ -3522,6 +3538,9 @@ function* parseDxfCore(
               } else if (p.code === 44) {
                 const v = parseFloat(p.value);
                 if (Number.isFinite(v) && v >= 0) ds.extExtend = v;
+              } else if (p.code === 43) {
+                const v = parseFloat(p.value);
+                if (Number.isFinite(v) && v >= 0) ds.lineIncrement = v; // DIMDLI
               } else if (p.code === 45) {
                 const v = parseFloat(p.value);
                 if (Number.isFinite(v) && v >= 0) ds.roundOff = v;
@@ -4091,6 +4110,8 @@ function* parseDxfCore(
   // Desk2D's title block written for other programs: back into the sheet's fields, off the sheet.
   restoreFileTitleBlocks(doc);
   restoreDxfWireNets(doc, blockPinsByName);
+  // Associative arrays whose members are all still where the array puts them (dwg-moenster-advarsel-01).
+  restoreArraysFromFile(doc, (e) => dxfArrayTags.get(e));
   // Supply missing annotation sizes only. Preserve authored styles, overrides and existing dimensions.
   if (entities.length && (headerSettingsPatch.textHeight === undefined || !hasDimStyles)) {
     // Avoid constructing the scene index during streaming import.

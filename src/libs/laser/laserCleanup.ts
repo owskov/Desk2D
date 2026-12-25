@@ -38,7 +38,7 @@ import {
 import { CUT_WORDS, hasCutWord, tokenizeCadName } from '../core/cutLayerNames';
 import { TEXT_CHAR_WIDTH } from '../core/textMetrics';
 import { encodeDxfSpecialChars, parseDxfWithStats, unsupportedDxfUnitsReason, writeDxf } from '@dxf/index';
-import type { Point2D, PolylineVertex } from '@geom/index';
+import { polylineIsClosedLoop, type Point2D, type PolylineVertex } from '@geom/index';
 
 export { hasCutWord, tokenizeCadName };
 
@@ -766,16 +766,9 @@ function taggedBlockDoc(doc: CadDocument, root: InsertEntity) {
       const kind = scaled ? scaledKind(e) : null;
       return { ...e, [PATH_TAG]: p2, [HIDDEN_TAG]: hidden, [LAYERS_TAG]: layers, [INHERITED_LAYER_TAG]: e.layer === '0', ...(kind ? { [SCALE_TAG]: kind } : {}) } as unknown as CadEntity;
     });
-    // ATTRIB records can outlive their ATTDEF. Use their existing overrides for placement and
-    // style, and run every attribute through the shared resolver exactly once.
-    const attDefs = [...(b.attDefs ?? [])];
-    const defined = new Set(attDefs.map((def) => def.tag));
-    for (const [tag, value] of Object.entries(insert.attributes ?? {})) {
-      if (!defined.has(tag) && typeof value === 'string' && value.trim()) {
-        attDefs.push({ tag, prompt: tag, defaultValue: value, position: { x: 0, y: 0 }, height: 2.5 });
-      }
-    }
-    blocks[key] = { ...b, name: key, entities, attDefs };
+    // The block's fields stay as they are: the shared resolver (insertAttributeSlots) draws every attribute the
+    // drawing shows exactly once, also the n-th field with a repeated tag and an opened ATTRIB without its ATTDEF.
+    blocks[key] = { ...b, name: key, entities };
     return key;
   };
   const rootKey = clone(root, []);
@@ -1139,7 +1132,8 @@ function closedOutline(e: CadEntity): Point2D[] | null {
     for (let i = 0; i < 48; i++) pts.push(arcPoint(e.center, e.radius, (i / 48) * TWO_PI));
     return pts;
   }
-  if (e.type === 'polyline' && e.closed && e.vertices.length >= 3) {
+  // A disc of two half arcs is an outline too (hatch-to-buer-01).
+  if (e.type === 'polyline' && e.closed && polylineIsClosedLoop(e.vertices, true)) {
     const pts: Point2D[] = [];
     const v = e.vertices;
     for (let i = 0; i < v.length; i++) {
