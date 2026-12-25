@@ -79,6 +79,7 @@ import {
   TextEntity,
   TextStyle,
   translateEntity,
+  ucsFromFileAxes,
 } from '@core/index';
 import { cleanLinetypePattern } from '@core/linetypePatterns';
 import { DESK2D_COLOR_APPID, DESK2D_DWG_APPID, XREF_LAYER_SEPARATOR } from './r2000Writer';
@@ -2485,6 +2486,8 @@ function convertDwgDatabase(
     hdrSettings.chamferDist2 = hdr.CHAMFERB;
   }
   if (hdr?.PDSIZE && hdr.PDSIZE > 0) hdrSettings.pdsize = hdr.PDSIZE;
+  // PDMODE as in a DXF ($PDMODE): the point style typed with PDMODE or set in Units & Styles comes back on opening.
+  if (Number.isInteger(hdr?.PDMODE) && hdr.PDMODE >= 0 && hdr.PDMODE <= 100) hdrSettings.pdmode = hdr.PDMODE;
   if (hdr?.LUPREC !== undefined && Number.isFinite(hdr.LUPREC) && hdr.LUPREC >= 0 && hdr.LUPREC <= 8) {
     hdrSettings.precision = hdr.LUPREC;
   }
@@ -2497,6 +2500,14 @@ function convertDwgDatabase(
     ...((linetypePatterns) => (linetypePatterns ? { linetypePatterns } : {}))(dwgLinetypePatterns(db)),
     ...(hdr?.PSLTSCALE === 0 || hdr?.PSLTSCALE === false ? { psltscale: false } : {}),
   };
+  // tekst-i-drejet-ucs-01: the file's current UCS (origin and X axis), so a rotated or moved UCS survives a save.
+  const hdrPoint = (v: unknown): { x?: number; y?: number } | undefined => {
+    if (Array.isArray(v)) return { x: Number(v[0]), y: Number(v[1]) };
+    if (v && typeof v === 'object') return { x: Number((v as { x?: unknown }).x), y: Number((v as { y?: unknown }).y) };
+    return undefined;
+  };
+  const fileUcs = ucsFromFileAxes(hdrPoint(hdr?.UCSORG), hdrPoint(hdr?.UCSXDIR));
+  if (fileUcs) doc.ucs = fileUcs;
   // Units provenance (set AFTER the settings are rebuilt above). A declared code Desk2D cannot
   // represent is flagged and kept for save; units that were only inferred / assumed get a note.
   const insCode = typeof hdr?.INSUNITS === 'number' && hdr.INSUNITS !== 0 ? hdr.INSUNITS : hdr?.USERI4 === 0x4632 && typeof hdr?.USERI5 === 'number' ? hdr.USERI5 : null;

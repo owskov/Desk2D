@@ -78,6 +78,7 @@ import {
   PaperViewport,
   attributeKey,
   TextStyle,
+  ucsFromFileAxes,
 } from '@core/index';
 import { isFullEllipseSweep, unsupportedInsunitsReason } from './declaredUnits';
 import { DxfPairReader, type DxfPair } from './pairReader';
@@ -3595,6 +3596,9 @@ function* parseDxfCore(
   let headerMsltscale: number | undefined;
   let headerCannoscale: number | undefined;
   let headerClayer = '';
+  // tekst-i-drejet-ucs-01: the current UCS (origin, X axis) of the file.
+  let headerUcsOrg: { x?: number; y?: number } | undefined;
+  let headerUcsXDir: { x?: number; y?: number } | undefined;
   let headerSavedAt: string | undefined;
   let headerUserI4: number | undefined;
   let headerUserI5: number | undefined;
@@ -3802,6 +3806,15 @@ function* parseDxfCore(
           } else if (varName === '$CLAYER') {
             const ln = decodeDxfSymbolName(valStr.trim());
             if (ln) headerClayer = ln;
+          } else if (varName === '$UCSORG' || varName === '$UCSXDIR') {
+            const pt: { x?: number; y?: number } = {};
+            for (let q = valIdx; q < secPairs.length && secPairs[q].code !== 9; q++) {
+              const n = parseFloat(secPairs[q].value);
+              if (secPairs[q].code === 10 && Number.isFinite(n)) pt.x = n;
+              else if (secPairs[q].code === 20 && Number.isFinite(n)) pt.y = n;
+            }
+            if (varName === '$UCSORG') headerUcsOrg = pt;
+            else headerUcsXDir = pt;
           } else if (varName === '$PDMODE') {
             const v = parseInt(valStr, 10);
             if (Number.isFinite(v)) headerSettingsPatch.pdmode = Math.max(0, Math.min(100, v));
@@ -4761,6 +4774,10 @@ function* parseDxfCore(
   }
 
   doc.layers = Array.from(layersMap.values());
+  if (headerUcsOrg || headerUcsXDir) {
+    const fileUcs = ucsFromFileAxes(headerUcsOrg, headerUcsXDir);
+    if (fileUcs) doc.ucs = fileUcs;
+  }
   if (headerSavedAt) doc.sourceSavedAt = headerSavedAt;
   if (headerClayer) {
     const matchedLayer = getTableRecord(layersMap, headerClayer);

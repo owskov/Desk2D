@@ -113,6 +113,7 @@ import {
   tableCellInset,
   tableTextBaseline,
   leaderTextOrigin,
+  leaderTextPlacement,
 } from '@core/index';
 import { CAD_MONO, CAD_SANS, CAD_SERIF, cadFontMetrics, cadFontPx, fillCadText, hasCjk, measureCadText, setCadFont } from './cadText';
 /** Desk2D's title block is printed in Helvetica; on screen the same metrics family. */
@@ -3327,11 +3328,22 @@ function drawEntity(
       }
       if (entity.text && entity.points.length > 0) {
         // Capitals of the text height, centred on the last point, 0.4 × height after it (as PDF, SVG and DXF).
-        const at = toScreen(leaderTextOrigin(entity.points[entity.points.length - 1], entity.textHeight));
+        // In a rotated UCS the text turns about the last point (tekst-i-drejet-ucs-01); the screen's Y axis points down.
+        const placed = leaderTextPlacement(entity);
+        const at = toScreen(placed?.position ?? leaderTextOrigin(entity.points[entity.points.length - 1], entity.textHeight));
+        const rot = placed?.rotation ?? 0;
         const capPx = entity.textHeight * zoom;
         const minCap = (dc.isPaperSpace ? 2.5 : 7) * cadFontMetrics(ctx, CAD_SANS, '500').cap;
         ctx.textBaseline = 'alphabetic';
-        fillCadText(ctx, evaluateFieldText(entity.text, doc, entity), at.x, at.y, Math.max(minCap, capPx), CAD_SANS, '500', '', 'left');
+        if (rot === 0) {
+          fillCadText(ctx, evaluateFieldText(entity.text, doc, entity), at.x, at.y, Math.max(minCap, capPx), CAD_SANS, '500', '', 'left');
+        } else {
+          ctx.save();
+          ctx.translate(at.x, at.y);
+          ctx.rotate(-rot);
+          fillCadText(ctx, evaluateFieldText(entity.text, doc, entity), 0, 0, Math.max(minCap, capPx), CAD_SANS, '500', '', 'left');
+          ctx.restore();
+        }
       }
       break;
     }

@@ -100,6 +100,8 @@ import {
   testWidePolylineInsidePolygons,
   TextStyle,
   transformEntityByMatrix,
+  leaderTextPlacement,
+  ucsFileAxes,
 } from '@core/index';
 import { evaluateFieldText } from '@scripting/index';
 import { isFullEllipseSweep } from './declaredUnits';
@@ -2215,9 +2217,9 @@ function* writeEntity(
           emitDxfSolidHatch(b, e, loops, ownerHandle, inPaperSpace);
         }
       }
-      if (e.text && e.points.length > 0) {
-        const last = e.points[e.points.length - 1];
-        emitDxfText(b, e, leaderTextOrigin(last, e.textHeight), e.textHeight, evaluateFieldText(e.text, doc, e), 0, activeClips, ownerHandle, 'left', inPaperSpace);
+      const leaderText = e.text ? leaderTextPlacement(e) : null;
+      if (leaderText) {
+        emitDxfText(b, e, leaderText.position, e.textHeight, evaluateFieldText(e.text, doc, e), leaderText.rotation, activeClips, ownerHandle, 'left', inPaperSpace);
       }
       break;
     }
@@ -3119,6 +3121,22 @@ function* buildDxfSteps(
   b.pair(70, doc.settings.pdmode);
   b.pair(9, '$PDSIZE');
   b.pair(40, doc.settings.pdsize);
+  // tekst-i-drejet-ucs-01: a rotated or moved UCS is saved; the world UCS writes nothing, as before.
+  const fileUcs = ucsFileAxes(doc.ucs);
+  if (fileUcs) {
+    b.pair(9, '$UCSORG');
+    b.pair(10, fileUcs.origin.x);
+    b.pair(20, fileUcs.origin.y);
+    b.pair(30, 0);
+    b.pair(9, '$UCSXDIR');
+    b.pair(10, fileUcs.xDir.x);
+    b.pair(20, fileUcs.xDir.y);
+    b.pair(30, 0);
+    b.pair(9, '$UCSYDIR');
+    b.pair(10, fileUcs.yDir.x);
+    b.pair(20, fileUcs.yDir.y);
+    b.pair(30, 0);
+  }
   // linjetype-skala-02: the LTSCALE that shows other programs the pattern Desk2D draws (a Desk2D drawing's pattern
   // follows the print scale; written at its reference scale). PSLTSCALE as read, else on (the file default).
   b.pair(9, '$LTSCALE');
@@ -3307,6 +3325,21 @@ function* buildDxfSteps(
   b.pair(76, doc.settings.gridVisible ? 1 : 0);
   b.pair(77, 0);
   b.pair(78, 0);
+  if (fileUcs) {
+    // The viewport's own UCS, which the program shows when the file opens (UCSVP on).
+    b.pair(65, 1);
+    b.pair(110, fileUcs.origin.x);
+    b.pair(120, fileUcs.origin.y);
+    b.pair(130, 0);
+    b.pair(111, fileUcs.xDir.x);
+    b.pair(121, fileUcs.xDir.y);
+    b.pair(131, 0);
+    b.pair(112, fileUcs.yDir.x);
+    b.pair(122, fileUcs.yDir.y);
+    b.pair(132, 0);
+    b.pair(79, 0);
+    b.pair(146, 0);
+  }
   b.pair(0, 'ENDTAB');
 
   // LTYPE Table
