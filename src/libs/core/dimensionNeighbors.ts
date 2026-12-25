@@ -705,9 +705,37 @@ function solveSpace(entities: readonly CadEntity[], doc: CadDocument, helpers: N
   const candidates: CandidateDim[] = [];
   const isCandidate = new Uint8Array(visibleDims.length);
 
+  // Exclude exact coincident duplicate dimensions (identical dimLineStart & dimLineEnd) from
+  // automatic side-by-side separation so Pre-Export Check ("Space them out") still detects stacked duplicates.
+  const sameSegment = (a: BaseDimensionInfo, b: BaseDimensionInfo) =>
+    (dist(a.dimLineStart, b.dimLineStart) < 1e-3 && dist(a.dimLineEnd, b.dimLineEnd) < 1e-3) ||
+    (dist(a.dimLineStart, b.dimLineEnd) < 1e-3 && dist(a.dimLineEnd, b.dimLineStart) < 1e-3);
+  const segCounts = new Map<string, number>();
+  const segKey = (g: BaseDimensionInfo) => {
+    const a = g.dimLineStart;
+    const b = g.dimLineEnd;
+    const [p, q] = (a.x < b.x - 1e-3 || (Math.abs(a.x - b.x) <= 1e-3 && a.y <= b.y)) ? [a, b] : [b, a];
+    return `${Math.round(p.x * 1e2)},${Math.round(p.y * 1e2)}:${Math.round(q.x * 1e2)},${Math.round(q.y * 1e2)}`;
+  };
+  for (let i = 0; i < visibleDims.length; i++) {
+    if (!visibleDims[i].isAuto) continue;
+    const k = segKey(visibleDims[i].base);
+    segCounts.set(k, (segCounts.get(k) ?? 0) + 1);
+  }
+
   for (let i = 0; i < visibleDims.length; i++) {
     const { dim, ds, sc, base, isAuto } = visibleDims[i];
     if (!isAuto) continue;
+    if ((segCounts.get(segKey(base)) ?? 0) > 1) {
+      let dup = false;
+      for (let j = 0; j < visibleDims.length; j++) {
+        if (i !== j && visibleDims[j].isAuto && sameSegment(base, visibleDims[j].base)) {
+          dup = true;
+          break;
+        }
+      }
+      if (dup) continue;
+    }
     isCandidate[i] = 1;
     const h = ds.textHeight * sc;
     const asz = ds.arrowSize * sc;

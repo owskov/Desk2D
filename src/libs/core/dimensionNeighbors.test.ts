@@ -9,6 +9,7 @@ import {
   getEntityGrips,
   makeBaseProps,
   resolveDimStyle,
+  runPreExportCheck,
   type CadDocument,
   type CadEntity,
   type ComputedDimension,
@@ -477,6 +478,41 @@ describe('narrow neighboring dimension labels (maal-naboer-01)', () => {
     expect(computeDimensionGeometry(pd1, pDoc).textPoint.x).toBeLessThan(20);
     expect(computeDimensionGeometry(pd2, pDoc).textPoint.x).toBeGreaterThan(30);
     assertNoNeighborCollisions(pDoc, [pd1, pd2]);
+  });
+
+  it('reports zero overlapping dimension texts in Pre-Export Check for horizontal, vertical, and oblique narrow chains (User Test R1)', () => {
+    const doc = isoDoc();
+    const rad = Math.atan2(10, 12);
+    const ux = Math.cos(rad);
+    const uy = Math.sin(rad);
+    const nx = -uy;
+    const ny = ux;
+    const step = Math.hypot(12, 10) / 3;
+    const dims: DimensionEntity[] = [
+      // Horizontal 3-chain
+      makeDim(doc, { id: 'h1', p1: { x: 14, y: 22 }, p2: { x: 18, y: 22 }, textPos: { x: 16, y: 28 } }),
+      makeDim(doc, { id: 'h2', p1: { x: 18, y: 22 }, p2: { x: 22, y: 22 }, textPos: { x: 20, y: 28 } }),
+      makeDim(doc, { id: 'h3', p1: { x: 22, y: 22 }, p2: { x: 26, y: 22 }, textPos: { x: 24, y: 28 } }),
+      // Vertical 3-chain
+      makeDim(doc, { id: 'v1', linearDir: 'vertical', p1: { x: 52, y: 10 }, p2: { x: 52, y: 14 }, textPos: { x: 58, y: 12 } }),
+      makeDim(doc, { id: 'v2', linearDir: 'vertical', p1: { x: 52, y: 14 }, p2: { x: 52, y: 18 }, textPos: { x: 58, y: 16 } }),
+      makeDim(doc, { id: 'v3', linearDir: 'vertical', p1: { x: 52, y: 18 }, p2: { x: 52, y: 22 }, textPos: { x: 58, y: 20 } }),
+      // Oblique 3-chain (~39.8 deg)
+      ...[0, 1, 2].map((i) =>
+        makeDim(doc, {
+          id: `a${i}`,
+          dimType: 'aligned',
+          linearDir: undefined,
+          p1: { x: 40 + ux * i * step, y: uy * i * step },
+          p2: { x: 40 + ux * (i + 1) * step, y: uy * (i + 1) * step },
+          textPos: { x: 40 + ux * (i + 0.5) * step - nx * 6, y: uy * (i + 0.5) * step - ny * 6 },
+        }),
+      ),
+    ];
+    doc.entities = dims;
+    assertNoNeighborCollisions(doc, dims);
+    const dimOverlap = runPreExportCheck(doc).find((c) => c.key === 'dimOverlap');
+    expect(dimOverlap?.count ?? 0).toBe(0);
   });
 
   it('scales cleanly to 3,000 dimensions without panning slowdown', () => {
