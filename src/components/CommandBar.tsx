@@ -101,7 +101,7 @@ class HistoryPane extends React.PureComponent<HistoryProps, {}, ReadingPosition>
 
   private remember(ids: number[]) {
     const pane = this.pane.current;
-    if (!pane || pane.scrollTop === this.scroll) return;
+    if (!pane || pane.clientWidth === 0 || pane.clientHeight === 0 || pane.scrollTop === this.scroll) return;
     // A reflow can clamp scrollTop before ResizeObserver runs.
     if (pane.clientWidth !== this.width || pane.clientHeight !== this.height) return;
     const origin = pane.getBoundingClientRect().top + pane.clientTop;
@@ -117,11 +117,16 @@ class HistoryPane extends React.PureComponent<HistoryProps, {}, ReadingPosition>
   }
 
   private restore(before: number[], anchor: ReadingPosition) {
-    const pane = this.pane.current!;
+    const pane = this.pane.current;
+    if (!pane) return;
+    if (pane.clientWidth === 0 || pane.clientHeight === 0) {
+      if (anchor === null) this.anchor = null;
+      return;
+    }
     const target = resolvePosition(anchor, before, this.props.ids);
     // Clear temporary scroll range before measuring the new natural bottom.
     const tail = pane.lastElementChild as HTMLElement;
-    tail.style.removeProperty('height');
+    if (tail.style.height) tail.style.removeProperty('height');
     if (target.kind === 'bottom') {
       pane.scrollTop = pane.scrollHeight;
       this.anchor = null;
@@ -145,7 +150,7 @@ class HistoryPane extends React.PureComponent<HistoryProps, {}, ReadingPosition>
     this.restore([], null);
     this.observer = new ResizeObserver(() => {
       const pane = this.pane.current;
-      if (pane && (pane.clientWidth !== this.width || pane.clientHeight !== this.height)) {
+      if (pane && pane.clientWidth > 0 && pane.clientHeight > 0 && (pane.clientWidth !== this.width || pane.clientHeight !== this.height)) {
         this.restore(this.props.ids, this.anchor);
       }
     });
