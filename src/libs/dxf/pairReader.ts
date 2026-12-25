@@ -124,7 +124,12 @@ export class DxfPairReader {
         }
       }
 
-      const preserveSpaces = code === 1 || code === 3 || code === 4 || (code >= 300 && code <= 309) || code === 1000;
+      const preserveSpaces =
+        code === 1 ||
+        code === 3 ||
+        code === 4 ||
+        (code >= 300 && code <= 309) ||
+        (code === 1000 && this.prevCode === 1070 && (this.prevValue === '3' || this.prevValue === '4'));
       let value: string;
       if (this.lookahead.length > 0) {
         const raw = this.lookahead.shift()!;
