@@ -60,6 +60,7 @@ import {
   nestExportScopeOptions,
   nestExportScopeValue,
   nestSheetFilesMessage,
+  nestSheetsZipName,
   normalizeNestExportScope,
   parseNestExportScope,
   type NestExportScope,
@@ -1818,7 +1819,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       fileName = files[0].name;
       onDownloadText(fileName, files[0].data, 'application/dxf');
     } else {
-      fileName = `${baseName}_nested_sheets.zip`;
+      fileName = nestSheetsZipName(`${baseName}_nested`);
       onDownloadText(fileName, createZipArchive(files), 'application/zip');
     }
     setStatusMsg(
