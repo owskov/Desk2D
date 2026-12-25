@@ -3,6 +3,7 @@ import {
   appendBatchSources,
   baseBatchReportRow,
   batchItemMatchesFilter,
+  batchItemOutputName,
   buildBatchCsv,
   buildBatchOutputFileName,
   countUnsavedOutput,
@@ -107,5 +108,15 @@ describe('batchModel', () => {
     ];
     expect(countUnsavedOutput(other)).toBe(1);
     expect(countUnsavedOutput(other, (it) => it.fileName !== 'j.dxf')).toBe(0);
+  });
+
+  it('names the open drawing\'s file after the drawing, not after the list label (laser-keep-felt-01)', () => {
+    const custom = createBatchItem({ kind: 'custom', label: 'Aktuel tegning — Tegning1', outputName: 'Tegning1.dxf', data: null });
+    expect(custom.fileName).toBe('Aktuel tegning — Tegning1');
+    const name = buildBatchOutputFileName(batchItemOutputName(custom), { mode: 'suffix', suffix: '_laser', ext: '.dxf' });
+    expect(name).toBe('Tegning1_laser.dxf');
+    // A file the user added keeps its own name; a custom source without an output name keeps the old behaviour.
+    expect(batchItemOutputName(createBatchItem(fileSrc('plate.dxf')))).toBe('plate.dxf');
+    expect(batchItemOutputName(createBatchItem({ kind: 'custom', label: 'drawing.dxf', data: null }))).toBe('drawing.dxf');
   });
 });

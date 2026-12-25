@@ -45,14 +45,13 @@ describe('remaining trBi texts outside App.tsx in every UI language', () => {
       expect(trBi(en, da, 'da')).toBe(da);
       expect(UI_TRANSLATIONS.da[en], `[da] ${en}`).toBe(da);
     }
-    expect(compareCopyLabel(1, true, 'en')).toBe('Copy 1 removed object back into this drawing…');
-    expect(compareCopyLabel(4, true, 'en')).toBe('Copy 4 removed objects back into this drawing…');
-    expect(compareCopyLabel(1, false, 'en')).toBe('Copy 1 added object into this drawing…');
-    expect(compareCopyLabel(4, false, 'en')).toBe('Copy 4 added objects into this drawing…');
-    expect(compareCopyLabel(1, true, 'da')).toBe('Kopiér 1 objekt, der er fjernet, tilbage til denne tegning…');
-    expect(compareCopyLabel(4, true, 'da')).toBe('Kopiér 4 objekter, der er fjernet, tilbage til denne tegning…');
-    expect(compareCopyLabel(1, false, 'da')).toBe('Kopiér 1 objekt, der er tilføjet, ind i denne tegning…');
-    expect(compareCopyLabel(4, false, 'da')).toBe('Kopiér 4 objekter, der er tilføjet, ind i denne tegning…');
+    const names = { from: 'rev A', into: 'rev B' };
+    expect(compareCopyLabel(1, true, 'en', names)).toBe('Copy 1 removed object from “rev A” back into “rev B” (this drawing)…');
+    expect(compareCopyLabel(4, true, 'en', names)).toBe('Copy 4 removed objects from “rev A” back into “rev B” (this drawing)…');
+    expect(compareCopyLabel(1, false, 'en', names)).toBe('Copy 1 added object from “rev A” into “rev B” (this drawing)…');
+    expect(compareCopyLabel(4, false, 'en', names)).toBe('Copy 4 added objects from “rev A” into “rev B” (this drawing)…');
+    expect(compareCopyLabel(1, true, 'da', names)).toBe('Kopiér 1 objekt, der er fjernet, fra »rev A« tilbage til »rev B« (denne tegning)…');
+    expect(compareCopyLabel(4, false, 'da', names)).toBe('Kopiér 4 objekter, der er tilføjet, fra »rev A« ind i »rev B« (denne tegning)…');
   });
 
   it('translates every text in the other UI languages', () => {
@@ -65,9 +64,12 @@ describe('remaining trBi texts outside App.tsx in every UI language', () => {
       }
       for (const count of [1, 3]) {
         for (const newer of [true, false]) {
-          const label = compareCopyLabel(count, newer, lang);
-          expect(label, `[${lang}] compare ${count} ${newer}`).not.toBe(compareCopyLabel(count, newer, 'en'));
+          const names = { from: 'X1', into: 'Y2' };
+          const label = compareCopyLabel(count, newer, lang, names);
+          expect(label, `[${lang}] compare ${count} ${newer}`).not.toBe(compareCopyLabel(count, newer, 'en', names));
           expect(label).toContain(String(count));
+          expect(label).toContain('X1');
+          expect(label).toContain('Y2');
           expect(label).toMatch(/…$/);
         }
       }

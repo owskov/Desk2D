@@ -39,7 +39,7 @@ import {
   pickBestEntity,
   projectEntities2D,
   resolveDynamicInsertEntities,
-  resolveEffectiveLayerStyle,
+  xrefChildDoc,
   scaleEntity,
   selectByLayer,
   selectSimilarByCriteria,
@@ -349,8 +349,7 @@ function nestedWorldChildren(parent: CadEntity, doc: CadDocument): { children: C
     // Same rules as the canvas: nothing is drawn until the reference is loaded, and the xref's own layer overrides apply.
     const m = matBlockTransform(parent.position, parent.rotation, parent.scaleX, parent.scaleY, { x: 0, y: 0 });
     all = parent.entities.map((c) => transformEntityByMatrix(c, m));
-    const overrides = parent.layerOverrides;
-    const xrefDoc = overrides && Object.keys(overrides).length > 0 ? { ...doc, layers: doc.layers.map((l) => resolveEffectiveLayerStyle(l, overrides)) } : doc;
+    const xrefDoc = xrefChildDoc(doc, parent);
     // A copy lands on the child's layer in THIS drawing, so it must be visible there too (else it would vanish).
     visible = parent.loaded ? all.filter((c) => isEntityVisible(c, xrefDoc) && isEntityVisible(c, doc)) : [];
   } else {

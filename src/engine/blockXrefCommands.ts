@@ -24,6 +24,7 @@ import {
   worldToAttributeLocal,
   worldToBlockLocal,
   XrefEntity,
+  xrefHasOwnLayers,
 } from '@core/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
 import { historyLine, historyLineCount, historyPart } from '@core/historyMessage';
@@ -102,6 +103,20 @@ function xbindChoiceState(xr: XrefEntity): ActiveCommandState {
   };
 }
 
+/**
+ * xbind-lagfarver-01: an Xref saved before Desk2D kept its layer table cannot give XBIND its layer settings. The
+ * browser cannot read its file again on its own: the history says how to (Reload File), so the user can undo first.
+ */
+export function xbindWithoutLayersLines(xr: XrefEntity): string[] {
+  if (xrefHasOwnLayers(xr) || !xr.entities.some((e) => (e.layer || '0') !== '0')) return [];
+  return [
+    historyLine(
+      'XBIND: Xref "{name}" was saved without its own layer settings, so its layers got plain settings. To keep its colours, press Ctrl+Z, click "Reload File" for it in the XREF manager, choose its file, and bind again.',
+      { name: xr.name },
+    ),
+  ];
+}
+
 function xbindResult(doc: CadDocument, xrefId: string, mode: 'bind' | 'insert'): CommandActionResult {
   const xr = doc.entities.find((e): e is XrefEntity => e.id === xrefId && e.type === 'xref');
   if (!xr) return { nextState: null, logs: ['XBIND: The Xref no longer exists.'] };
@@ -114,6 +129,7 @@ function xbindResult(doc: CadDocument, xrefId: string, mode: 'bind' | 'insert'):
       mode === 'insert'
         ? historyLine('XBIND: Inserted Xref "{name}" as a block — its layers were merged into this drawing\'s layers (clipping kept).', { name: xr.name })
         : historyLine('XBIND: Bound Xref "{name}" as a block — its layers are kept apart as "{name}$0$<layer>" (clipping kept).', { name: xr.name }),
+      ...xbindWithoutLayersLines(xr),
     ],
   };
 }

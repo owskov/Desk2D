@@ -27,6 +27,7 @@ import {
   pickDefaultCompareIndex,
   pickDefaultCompareTarget,
   resolveDynamicInsertEntities,
+  suggestCompareOrder,
   runPreExportCheck,
   isPlotPrecheckIssue,
   isPreExportIssue,
@@ -34,7 +35,6 @@ import {
 import { compareResultToCsv, deserializeProject, filterCompareResult, serializeProject } from '@export/index';
 import { parseDxf, writeDxf } from '@dxf/index';
 import { dwgRawElevation } from '@dwg/index';
-import { guessCurrentIsNewer } from '../../components/CompareResultsPanel';
 import { renderCadScene, RenderOverlayState } from '@renderer/index';
 import { exportShareableRedlineHtml, importRedlinesToTrace } from '@niche/index';
 import {
@@ -717,9 +717,13 @@ describe('Council round 2 regressions', () => {
   });
 
   it('older/newer guess understands old/new words; height inside blocks is found; DWG Z is read', () => {
-    expect(guessCurrentIsNewer('Plan', 'Plan_old')).toBe(true);
-    expect(guessCurrentIsNewer('Plan_draft', 'Plan_final')).toBe(false);
-    expect(guessCurrentIsNewer('rev B', 'rev A')).toBe(true);
+    const blank = createBlankDocument('n', 'mm');
+    const newer = (a: string, b: string) => suggestCompareOrder({ name: a, doc: blank }, { name: b, doc: blank }).currentIsNewer;
+    expect(newer('Plan', 'Plan_old')).toBe(true);
+    expect(newer('Plan_draft', 'Plan_final')).toBe(false);
+    expect(newer('rev B', 'rev A')).toBe(true);
+    // No hint in the names: ask, never sort the alphabet (sammenlign-retning-01).
+    expect(newer('from-supplier', 'revA')).toBeNull();
     const d = withBlocks(createBlankDocument('z', 'mm'));
     d.blocks.PLANTE = { ...d.blocks.PLANTE, entities: [{ ...d.blocks.PLANTE.entities[0], importedZ: 120 } as CadEntity] };
     d.entities = [plant(d, 'pz', 0, 0), chair(d, 'flat', 1000, 0)];

@@ -91,16 +91,17 @@ export default {
         assert.equal(await paper().inputValue(), 'A4', 'Paper not kept');
         assert.equal(await scaleBox().inputValue(), '1:2', 'Scale not kept');
         assert.equal(await titleBox().inputValue(), 'FLANGE K3 REV B', 'Title not kept');
-        // Opening the PDF dialog again later starts from the drawing, not from an old draft.
+        // Opening the PDF dialog again later on the same drawing keeps the choices too (pdf-dialog-skriftfelt-02).
         await page.keyboard.press('Escape');
         await waitRaf(page);
         await openPlot();
-        assert.equal(await titleBox().inputValue(), 'FLANGE', 'A later PDF dialog reused the old draft');
+        assert.equal(await titleBox().inputValue(), 'FLANGE K3 REV B', 'A later PDF dialog on the same drawing lost the title');
+        assert.equal(await scaleBox().inputValue(), '1:2', 'A later PDF dialog on the same drawing lost the scale');
         await page.keyboard.press('Escape');
         assert.equal((await getActiveDoc(page)).entities.length, 2, 'The round trip changed the drawing');
         assert.deepEqual(guards.telemetry.pageErrors, []);
         assert.deepEqual(guards.telemetry.consoleErrors, []);
-        return 'Chip names "Zero-length objects (1)"; the check says so and highlights it; back restores A4, 1:2 and the edited title';
+        return 'Chip names "Zero-length objects (1)"; the check says so and highlights it; back restores A4, 1:2 and the edited title, also when the dialog is opened again';
       });
 
       await recordStep('Back on another drawing never brings this drawing\'s choices', 'Plot PDF › item › new tab › ‹ Back to PDF dialog', 'Dialog → tool panel → other tab → dialog', async () => {

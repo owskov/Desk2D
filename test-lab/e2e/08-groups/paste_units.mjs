@@ -27,12 +27,18 @@ export default {
       const count = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().entityCount ?? -1);
       const waitCount = (n) => page.waitForFunction((want) => window.__DESK2D_TEST__.getStateSummary().entityCount === want, n, { timeout: 8000 });
       const logText = () => page.evaluate(() => Array.from(document.querySelectorAll('.cli-log-line')).map((n) => n.textContent || '').join('\n'));
-      const pressPaste = async () => {
+      // Desk2D's own copy sits on the cursor after Ctrl+V and is placed with one click (indsaet-med-punkt-01);
+      // DXF text from another program keeps its coordinates and is pasted at once.
+      const pressPaste = async ({ place = true } = {}) => {
         const viewport = page.locator('[data-testid="cad-viewport"]');
         const box = await viewport.boundingBox();
         await page.mouse.click(box.x + box.width - 40, box.y + box.height / 2);
         await page.keyboard.press('Escape');
         await page.keyboard.press('Control+V');
+        if (!place) return;
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'PASTECLIP', null, { timeout: 8000 });
+        await page.mouse.move(box.x + box.width / 2 - 20, box.y + box.height / 2 - 20);
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
       };
       // A user starts a drawing in the units they want from the top bar (Drawings… > Blank Metric / Imperial).
       const newDrawing = async (unit) => {
@@ -105,10 +111,10 @@ export default {
         await waitCount(3);
         const { line, circle, dim } = shapes(await ctx.getActiveDoc(page));
         const dx = line.p1.x - 1000;
-        assert(line.p2.x - line.p1.x === 100 && circle.radius === 10 && circle.center.x === 1050 + dx && dim.p2.x === 1100 + dx,
+        assert(close(line.p2.x - line.p1.x, 100, 1e-9) && circle.radius === 10 && close(circle.center.x, 1050 + dx, 1e-9) && close(dim.p2.x, 1100 + dx, 1e-9),
           `Same-unit paste must be exact, got line ${JSON.stringify(line.p1)}-${JSON.stringify(line.p2)}, r ${circle.radius}`);
         assert(!(await logText()).slice(before).includes('Scaled'), 'No conversion line for the same units');
-        return `Exact: line 100, radius 10, only the paste offset ${dx}`;
+        return `Exact: line 100, radius 10, moved only to where it was clicked (${dx.toFixed(3)})`;
       });
 
       await recordStep('No units declared: not converted, said in the history', 'Open DXF without $INSUNITS, Ctrl+V', 'Target drawing has no declared units', async () => {
@@ -129,7 +135,7 @@ export default {
       await recordStep('DXF text from another program', 'Copy DXF text ($INSUNITS mm) elsewhere, Ctrl+V in an inch drawing', 'System clipboard', async () => {
         await newDrawing('in');
         await page.evaluate((t) => navigator.clipboard.writeText(t), dxf(true, LINE_200));
-        await pressPaste();
+        await pressPaste({ place: false });
         await waitCount(1);
         const { line } = shapes(await ctx.getActiveDoc(page));
         assert(close(line.p2.x - line.p1.x, 200 / MM), `The 200 mm DXF line must be ${200 / MM} in, got ${line.p2.x - line.p1.x}`);

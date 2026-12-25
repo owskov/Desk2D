@@ -13,6 +13,7 @@ import {
 import { serializeDrawingDwg } from './drawingDwg';
 import { describeBlockMetaDropped, describeLayoutViewportReport } from '@dwg/r2000Writer';
 import type { AppLanguage } from '@core/i18n';
+import { findOwnTitleBlock, titleBlockIsDefault } from '@core/titleBlockDetect';
 import { noteFileWrite } from '@core/savedDrawing';
 import { inspectDxfExport, summarizeDxfExportSimplifications, writeDxf, writeDxfBlobAsync } from '@dxf/writer';
 import { exportMultiDocumentPdf, PdfExportOptions, summarizePdfExportSimplifications } from './multiPagePdf';
@@ -140,7 +141,7 @@ export function serializeDrawingForFormat(
     // After NEST (packed parts tagged by nestCopy) the SVG is a cutting file: a white page rectangle would be cut too,
     // and so would construction lines. Leave both out then.
     const cutFile = options.cutFile ?? doc.entities.some((e) => e.nestCopy?.role === 'part');
-    const svg = exportDocumentToSvg(doc, { theme: 'light', background: !cutFile, constructionLines: !cutFile });
+    const svg = exportDocumentToSvg(doc, { theme: 'light', background: !cutFile, constructionLines: !cutFile, cutFile });
     const construction = svgConstructionLinesNotice(doc, cutFile, lang);
     return {
       fileName: `${baseName}.svg`,
@@ -355,9 +356,13 @@ function resolveBatchLayoutsForDoc(doc: CadDocument, config: BatchPdfConfig): La
       : baseLayouts.length > 1
         ? `${doc.name} — ${layout.name || `Sheet ${idx + 1}`}`
         : doc.name;
+    // Desk2D's title block only by default (no sheets, an untouched auto sheet) on a drawing that has its own: off, the
+    // same rule as the PDF dialog and Publish PDF.
+    const ownTitleOff = titleBlockIsDefault(doc, layout) && findOwnTitleBlock(doc, layout).status === 'found';
     if (config.useDocLayoutSettings) {
       return {
         ...layout,
+        ...(ownTitleOff ? { showTitleBlock: false } : {}),
         title,
         includeLayers: config.includeLayers || Boolean(layout.includeLayers),
         pdfA: config.pdfA || Boolean(layout.pdfA),
@@ -373,7 +378,7 @@ function resolveBatchLayoutsForDoc(doc: CadDocument, config: BatchPdfConfig): La
       orientation: ownPaper ? layout.orientation : config.orientation,
       monochrome: config.monochrome,
       // Off for all, or each sheet's own choice (a sheet with its own title block stays without Desk2D's).
-      showTitleBlock: config.includeTitleBlock && layout.showTitleBlock !== false,
+      showTitleBlock: config.includeTitleBlock && layout.showTitleBlock !== false && !ownTitleOff,
       includeLayers: config.includeLayers,
       pdfA: config.pdfA,
       title,

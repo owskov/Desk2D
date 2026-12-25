@@ -6,9 +6,9 @@
 import { bboxFromPoints, bboxUnion, emptyBBox, isBBoxValid, matBlockTransform, type BBox } from '@geom/index';
 import type { CadDocument, CadEntity, LayoutConfig } from './types';
 import { getLayer, isEntityVisible } from './colors';
-import { clipEntitiesToPolygon, constructionLinesOf, entityBBox, entityExtentsBBox, transformEntityByMatrix } from './entityOps';
+import { clipEntitiesToPolygon, entityBBox, entityExtentsBBox, someConstructionLine, transformEntityByMatrix } from './entityOps';
 import { resolveDynamicInsertEntities } from './blockOps';
-import { resolveEffectiveLayerStyle } from './v4BlockAndDataOps';
+import { xrefChildDoc } from './xrefLayers';
 import { trFmt, trUi, type AppLanguage } from './i18n';
 import { historyLine, historyPart } from './historyMessage';
 
@@ -63,9 +63,7 @@ function printedBBox(entity: CadEntity, doc: CadDocument, frozen: ReadonlySet<st
     // An unloaded reference prints nothing; a clipped one prints its clip area, as entityBBox says.
     if (!entity.loaded) return emptyBBox();
     if (entity.clipPolygon && entity.clipPolygon.length >= 3) return entityBBox(entity, doc, depth);
-    const xdoc = entity.layerOverrides && Object.keys(entity.layerOverrides).length > 0
-      ? { ...doc, layers: doc.layers.map((l) => resolveEffectiveLayerStyle(l, entity.layerOverrides)) }
-      : doc;
+    const xdoc = xrefChildDoc(doc, entity);
     const m = matBlockTransform(entity.position, entity.rotation, entity.scaleX, entity.scaleY, { x: 0, y: 0 });
     let bb = emptyBBox();
     for (const child of entity.entities) {
@@ -116,7 +114,7 @@ export function plotsAnything(doc: CadDocument, entities: readonly CadEntity[] =
     (e.type === 'xline' || e.type === 'ray')
       ? isEntityPlotted(e, doc, frozen)
       : (e.type === 'insert' || e.type === 'xref') && isEntityPlotted(e, doc, frozen) &&
-        constructionLinesOf(e, doc).some((c) => isEntityPlotted(c, doc, frozen)));
+        someConstructionLine(e, doc, (c, scope) => isEntityPlotted(c, scope, frozen)));
 }
 
 /**

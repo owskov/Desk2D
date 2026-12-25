@@ -119,7 +119,7 @@ function parseMeta(raw: unknown): AssociativeArrayMeta | undefined {
   const m = raw as Record<string, unknown> | null;
   if (!m || typeof m !== 'object' || (m.kind !== 'rect' && m.kind !== 'polar' && m.kind !== 'path')) return undefined;
   if (!Array.isArray(m.sourceIds) || !m.sourceIds.length || !m.sourceIds.every((s) => typeof s === 'string')) return undefined;
-  for (const k of ['rows', 'cols', 'rowSpacing', 'colSpacing', 'count', 'fillAngleDeg', 'pathSpacing']) {
+  for (const k of ['rows', 'cols', 'rowSpacing', 'colSpacing', 'angle', 'count', 'fillAngleDeg', 'pathSpacing']) {
     if (m[k] !== undefined && !finite(m[k])) return undefined;
   }
   const c = m.center as { x?: unknown; y?: unknown } | undefined;
