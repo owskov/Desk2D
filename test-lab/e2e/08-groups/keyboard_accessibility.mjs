@@ -698,9 +698,19 @@ export default {
         await page.keyboard.type('100 mm OK');
         await page.keyboard.press('Enter');
         await waitRaf(page);
+        const afterOverrideEnter = await page.evaluate(() => ({
+          tag: document.activeElement?.tagName,
+          inProps: Boolean(document.activeElement?.closest('[data-side-panel="props"]')),
+        }));
+        assert(afterOverrideEnter.tag !== 'BODY' && afterOverrideEnter.inProps,
+          `WF2/R3: Enter in Override must keep focus in Properties (not BODY), got ${JSON.stringify(afterOverrideEnter)}`);
         const doc2 = await ctx.getActiveDoc(page);
         const dim = doc2.entities.find((e) => e.type === 'dimension');
         assert(dim?.textOverride === '100 mm OK', `WF2: Dimension override must update to "100 mm OK", got "${dim?.textOverride}"`);
+        await page.keyboard.press('Control+1');
+        await waitRaf(page);
+        const afterPropsClose = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
+        assert(afterPropsClose === 'cli-input', `WF2/R3: Ctrl+1 after Override Enter must close Properties and focus cli-input, got ${afterPropsClose}`);
         await page.keyboard.press('Escape');
         await waitRaf(page);
 

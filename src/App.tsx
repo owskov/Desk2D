@@ -10987,7 +10987,7 @@ export const App: React.FC = () => {
           const wasInProps = Boolean(target?.closest('[data-side-panel="props"]'));
           togglePropsPanel();
           if (willOpen) focusSidePanel('props');
-          else if (wasInProps) cliInputRef.current?.focus({ preventScroll: true });
+          else if (wasInProps || !target || target === document.body) cliInputRef.current?.focus({ preventScroll: true });
           return;
         }
         if (k === '8' && !blockedByInput) { e.preventDefault(); openModal('calc'); return; }
