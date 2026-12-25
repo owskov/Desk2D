@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { DEG2RAD, HatchPatternName, RAD2DEG } from '@geom/index';
 import {
   ALL_LINETYPES,
@@ -29,6 +30,7 @@ import {
   STANDARD_LINEWEIGHTS,
   normalizeHyperlinkUrl,
   stretchParamAxis,
+  type DoubleClickEdit,
 } from '@core/index';
 import { evaluateTableFormulas, exportTableToCsv } from '@scripting/index';
 import { isCamPartCandidate, isContourInsideAnother } from '@cam/index';
@@ -49,12 +51,15 @@ const DraftNumberInput: React.FC<{
   step: number;
   label?: string;
   disabled?: boolean;
+  /** Degrees (Rotation °, Start Deg, Grain (°)): 45-1/2 is never read as a fraction there. */
+  angle?: boolean;
   onCommit: (v: number) => void;
-}> = ({ value, step, label, disabled, onCommit }) => (
+}> = ({ value, step, label, disabled, angle, onCommit }) => (
   <CommitNumberInput
     aria-label={label}
     step={step}
     disabled={disabled}
+    angle={angle}
     value={Number(value.toFixed(4))}
     cancelOnEscape
     onCommit={(v) => {
@@ -62,6 +67,88 @@ const DraftNumberInput: React.FC<{
     }}
   />
 );
+
+/**
+ * A text field that keeps what is typed until Enter (Ctrl+Enter in a multiline field) or until the field is left, so a
+ * typed word is one undo step; Esc leaves the field without a change (dobbeltklik-redigerer-01). `editField` names
+ * the field for a double-click on the drawing, which puts the cursor here.
+ */
+const DraftTextField: React.FC<{
+  value: string;
+  onCommit: (v: string) => void;
+  /** A text box with `rows` lines (else a one-line field). */
+  rows?: number;
+  /** Enter starts a new line (a multiline text); Ctrl+Enter saves. */
+  multiline?: boolean;
+  editField?: string;
+  id?: string;
+  title?: string;
+  placeholder?: string;
+  ariaLabel?: string;
+  disabled?: boolean;
+}> = ({ value, onCommit, rows, multiline, editField, id, title, placeholder, ariaLabel, disabled }) => {
+  const [draft, setDraft] = useState<string | null>(null);
+  const cancelRef = useRef(false);
+  // The typed text is saved before anything can lose it, even without a blur: when the field goes away (its object
+  // or drawing changed), on Ctrl+S, and when the page closes (dobbeltklik-redigerer-02).
+  const live = useRef<{ draft: string | null; value: string; onCommit: (v: string) => void }>({ draft: null, value, onCommit });
+  live.current.value = value;
+  live.current.onCommit = onCommit;
+  const flush = () => {
+    const { draft: typed, value: saved, onCommit: commit } = live.current;
+    live.current.draft = null;
+    if (!cancelRef.current && typed !== null && typed !== saved) commit(typed);
+  };
+  const flushNow = () => flushSync(() => { flush(); setDraft(null); });
+  useEffect(() => () => flush(), []);
+  const pending = draft !== null && draft !== value;
+  useEffect(() => {
+    if (!pending) return;
+    const onLeave = (e: BeforeUnloadEvent) => {
+      flushNow();
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onLeave);
+    return () => window.removeEventListener('beforeunload', onLeave);
+  }, [pending]);
+  const common = {
+    id,
+    title,
+    placeholder,
+    disabled,
+    'aria-label': ariaLabel,
+    'data-dblclick-field': editField,
+    value: draft ?? value,
+    onFocus: () => {
+      cancelRef.current = false;
+    },
+    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      live.current.draft = e.target.value;
+      setDraft(e.target.value);
+    },
+    onBlur: () => {
+      flush();
+      cancelRef.current = false;
+      setDraft(null);
+    },
+    onKeyDown: (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      // Ctrl+S saves the drawing with the typed text in it; the field keeps the cursor.
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        flushNow();
+      } else if (e.key === 'Enter' && (!multiline || e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        e.currentTarget.blur();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        cancelRef.current = true;
+        e.currentTarget.blur();
+      }
+    },
+  };
+  return rows ? <textarea rows={rows} {...common} /> : <input type="text" {...common} />;
+};
 
 interface PropertiesPanelProps {
   doc: CadDocument;
@@ -84,6 +171,8 @@ interface PropertiesPanelProps {
   dockControls?: React.ReactNode;
   /** Show the woodworking "Cut list part" fields (CNC / CAM preview group enabled). */
   showCutListMeta?: boolean;
+  /** A double-click on the drawing: put the cursor in this object's field (a new `nonce` asks again). */
+  editFocusRequest?: { id: string; edit: DoubleClickEdit; nonce: number } | null;
 }
 
 const HATCH_PATTERNS: HatchPatternName[] = [
@@ -117,8 +206,11 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   dockFlyout = false,
   dockControls,
   showCutListMeta = false,
+  editFocusRequest = null,
 }) => {
   const { tr } = useUiI18n();
+  const panelRef = useRef<HTMLElement>(null);
+  const handledFocusRef = useRef<number | null>(null);
   // A click on the word next to a checkbox (Closed, Bold, End Caps …) works like a click on the box.
   const checkUid = useId();
   const da = uiLang === 'da';
@@ -238,7 +330,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     return (
       <div className="prop-row" key={label} title={title}>
         <label>{shown}</label>
-        <DraftNumberInput value={val} step={step} label={shown} disabled={singleLocked} onCommit={onChange} />
+        <DraftNumberInput value={val} step={step} label={shown} disabled={singleLocked} angle={/°|\bDeg$/.test(label)} onCommit={onChange} />
       </div>
     );
   };
@@ -258,8 +350,33 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
 
   const metrics = single ? getEntityMetrics(single, doc) : null;
 
+  // A double-click on the drawing: the cursor goes into the object's field with its text selected, so typing replaces
+  // it. Once per request; the panel may just have opened, so the field is looked for over a few frames.
+  useEffect(() => {
+    const req = editFocusRequest;
+    if (!req || handledFocusRef.current === req.nonce || single?.id !== req.id) return undefined;
+    const name = req.edit.kind === 'cell' ? `cell-${req.edit.row}-${req.edit.col}` : req.edit.kind === 'field' ? req.edit.field : null;
+    if (!name) return undefined;
+    handledFocusRef.current = req.nonce;
+    let raf = 0;
+    let tries = 0;
+    const put = () => {
+      const el = panelRef.current?.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[data-dblclick-field="${name}"]`);
+      if (el && !el.disabled) {
+        el.focus({ preventScroll: true });
+        el.select();
+        el.scrollIntoView({ block: 'nearest' });
+      } else if (++tries < 6) {
+        raf = requestAnimationFrame(put);
+      }
+    };
+    put();
+    return () => cancelAnimationFrame(raf);
+  }, [editFocusRequest, single?.id]);
+
   return (
     <aside
+      ref={panelRef}
       className={`cad-dock-panel ${dockSide}-dock props-dock${dockFlyout ? ' dock-flyout' : ''}`}
       data-side-panel="props"
       aria-label={tr("Properties")}
@@ -759,6 +876,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     <DraftNumberInput
                       value={single.cutListMeta?.grainAngleDeg ?? 0}
                       step={90}
+                      angle
                       disabled={singleLocked}
                       onCommit={(v) =>
                         updateSingle((c) => {
@@ -896,10 +1014,15 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   <>
                     <div className="prop-row col">
                       <label>{tr("Content")}</label>
-                      <textarea
+                      <DraftTextField
+                        key={single.id}
+                        multiline={single.type === 'mtext'}
                         rows={single.type === 'mtext' ? 3 : 2}
+                        editField="content"
+                        ariaLabel={tr("Content")}
+                        disabled={singleLocked}
                         value={single.text}
-                        onChange={(e) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.text = e.target.value; })}
+                        onCommit={(v) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.text = v; })}
                       />
                     </div>
                     {textGeometryFields(single)}
@@ -942,11 +1065,14 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     <div className="prop-kv"><span>{tr("Dim Type")}</span><strong>{single.dimType.toUpperCase()}</strong></div>
                     <div className="prop-row">
                       <label>{tr("Override")}</label>
-                      <input
-                        type="text"
+                      <DraftTextField
+                        key={single.id}
+                        editField="override"
+                        ariaLabel={tr("Override")}
+                        disabled={singleLocked}
                         placeholder={tr("Auto value")}
                         value={single.textOverride ?? ''}
-                        onChange={(e) => updateSingle((c) => { if (c.type === 'dimension') c.textOverride = e.target.value || undefined; })}
+                        onCommit={(v) => updateSingle((c) => { if (c.type === 'dimension') c.textOverride = v || undefined; })}
                       />
                     </div>
                     {numField('Dim Scale', single.dimScale ?? doc.dimStyle.scale, (v) => updateSingle((c) => { if (c.type === 'dimension' && v > 0.05) c.dimScale = v; }), 0.1)}
@@ -957,10 +1083,13 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   <>
                     <div className="prop-row col">
                       <label>{tr("Callout Text")}</label>
-                      <input
-                        type="text"
+                      <DraftTextField
+                        key={single.id}
+                        editField="callout"
+                        ariaLabel={tr("Callout Text")}
+                        disabled={singleLocked}
                         value={single.text}
-                        onChange={(e) => updateSingle((c) => { if (c.type === 'leader') c.text = e.target.value; })}
+                        onCommit={(v) => updateSingle((c) => { if (c.type === 'leader') c.text = v; })}
                       />
                     </div>
                     {numField('Text Height', single.textHeight, (v) => updateSingle((c) => { if (c.type === 'leader' && v > 0.5) c.textHeight = v; }))}
@@ -1020,7 +1149,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   <>
                     <div className="prop-row col">
                       <label htmlFor="prop-table-title">{tr("Title")}</label>
-                      <input id="prop-table-title" type="text" value={single.title ?? ''} title={single.title} onChange={(e) => updateSingle((c) => { if (c.type === 'table') c.title = e.target.value; })} />
+                      <DraftTextField key={single.id} id="prop-table-title" editField="title" disabled={singleLocked} value={single.title ?? ''} title={single.title} onCommit={(v) => updateSingle((c) => { if (c.type === 'table') c.title = v; })} />
                     </div>
                     {numField('Text Height', single.textHeight, (v) => updateSingle((c) => { if (c.type === 'table' && v > 1) c.textHeight = v; }))}
                     <div className="prop-kv"><span>{tr("Grid")}</span><strong>{single.rows} × {single.cols}</strong></div>
@@ -1032,15 +1161,14 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                             const fKey = `${ri},${ci}`;
                             const display = single.formulas?.[fKey] ?? val;
                             return (
-                              <input
+                              <DraftTextField
                                 key={ci}
-                                type="text"
-                                aria-label={trFmt('Row {v0}, column {v1}', { v0: ri + 1, v1: ci + 1 }, uiLang)}
+                                editField={`cell-${ri}-${ci}`}
+                                ariaLabel={trFmt('Row {v0}, column {v1}', { v0: ri + 1, v1: ci + 1 }, uiLang)}
                                 disabled={singleLocked}
                                 value={display}
-                                onChange={(e) => {
+                                onCommit={(nextVal) => {
                                   if (singleLocked) return;
-                                  const nextVal = e.target.value;
                                   onUpdateEntities((ent) => {
                                     if (ent.id !== single.id || ent.type !== 'table' || isEntityLocked(ent, doc)) return ent;
                                     const nextCells = ent.cells.map((r, rIdx) =>

@@ -623,6 +623,7 @@ export function switchDocumentUnits(
     extOffset: scaleNum(ds.extOffset),
     extExtend: scaleNum(ds.extExtend),
     ...(ds.tickExtend !== undefined ? { tickExtend: scaleNum(ds.tickExtend) } : {}),
+    ...(ds.lineIncrement !== undefined ? { lineIncrement: scaleNum(ds.lineIncrement) } : {}),
     ...(ds.multilineWrapWidth !== undefined ? { multilineWrapWidth: scaleNum(ds.multilineWrapWidth) } : {}),
     precision: isImp || targetUnit === 'm' ? 3 : 2,
     unitFormat: targetUnit === 'ft' || targetUnit === 'in' ? 4 : 2,

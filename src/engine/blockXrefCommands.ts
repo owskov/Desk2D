@@ -14,6 +14,7 @@ import {
   InsertEntity,
   isEntityVisible,
   makeBaseProps,
+  parseAngleExpr,
   parseCadInput,
   pickBestEntity,
   getInsertAttributeRows,
@@ -633,8 +634,9 @@ export function tryHandleBlockXrefInput(
     case 'xattach': {
       const xr = payload.xref;
       if (state.mode === 'SCALE_INPUT' || state.mode === 'ROT_INPUT') {
-        const v = parseFloat(trimmed);
         const isScale = state.mode === 'SCALE_INPUT';
+        // A rotation reads degrees as everywhere else: 45-1/2 is 44.5, never parseFloat's 45 (vinkel-broek-og-valg-01).
+        const v = isScale ? parseFloat(trimmed) : parseAngleExpr(trimmed) ?? NaN;
         const ok = Number.isFinite(v) && (!isScale || v > 0);
         const nextXr = !ok ? xr : isScale ? { ...xr, scaleX: v, scaleY: v } : { ...xr, rotation: normAngle(v * DEG2RAD) };
         return {

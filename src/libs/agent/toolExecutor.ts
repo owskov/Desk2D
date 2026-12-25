@@ -1363,7 +1363,7 @@ export async function executeAgentTool(
           if (format === 'f2d') {
             text = serializeProject(session.doc);
           } else if (format === 'dxf') {
-            text = writeDxf(session.doc);
+            text = writeDxf(session.doc, { xrefsAsBlocks: true });
           } else {
             text = exportDocumentToSvg(session.doc, {
               theme: args.theme === 'dark' ? 'dark' : 'light',

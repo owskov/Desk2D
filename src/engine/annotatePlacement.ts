@@ -15,6 +15,7 @@ import {
   CadEntity,
   createArcTextEntity,
   createQuickDimensions,
+  ucsAxes,
   entityDistanceToPoint,
   isEntityVisible,
   setDimensionInspection,
@@ -403,15 +404,22 @@ function countDistinctAxisPositions(doc: CadDocument, ids: readonly string[]): {
   return { x: hx > 1 ? hx : 0, y: vy > 1 ? vy : 0 };
 }
 
+/** Box around the picked objects, in the UCS (the corners of each world box, turned into the UCS). */
 function selectionBox(doc: CadDocument, ids: readonly string[]) {
   const set = new Set(ids);
+  const { turned, toLocal } = ucsAxes(doc);
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const e of doc.entities) {
     if (!set.has(e.id)) continue;
     const b = entityBBox(e, doc);
     if (!isBBoxValid(b)) continue;
-    minX = Math.min(minX, b.minX); minY = Math.min(minY, b.minY);
-    maxX = Math.max(maxX, b.maxX); maxY = Math.max(maxY, b.maxY);
+    const corners = turned
+      ? [toLocal({ x: b.minX, y: b.minY }), toLocal({ x: b.maxX, y: b.minY }), toLocal({ x: b.minX, y: b.maxY }), toLocal({ x: b.maxX, y: b.maxY })]
+      : [{ x: b.minX, y: b.minY }, { x: b.maxX, y: b.maxY }];
+    for (const c of corners) {
+      minX = Math.min(minX, c.x); minY = Math.min(minY, c.y);
+      maxX = Math.max(maxX, c.x); maxY = Math.max(maxY, c.y);
+    }
   }
   return Number.isFinite(minX) ? { minX, minY, maxX, maxY } : null;
 }
@@ -426,6 +434,7 @@ export function qdimOrientation(state: ActiveCommandState, doc: CadDocument, cur
   if (axes.y > 0 && axes.x === 0) return 'vertical';
   const box = selectionBox(doc, state.entityIds ?? []);
   if (!box) return 'horizontal';
+  cursor = ucsAxes(doc).toLocal(cursor);
   const outX = cursor.x < box.minX ? box.minX - cursor.x : cursor.x > box.maxX ? cursor.x - box.maxX : 0;
   const outY = cursor.y < box.minY ? box.minY - cursor.y : cursor.y > box.maxY ? cursor.y - box.maxY : 0;
   return outX > outY ? 'vertical' : 'horizontal';
@@ -437,12 +446,18 @@ export function buildQdimAt(state: ActiveCommandState, doc: CadDocument, cursor:
   const orientation = qdimOrientation(state, doc, cursor);
   const layer = annotationLayerFor(doc, 'dim');
   const raw = createQuickDimensions(doc, ids, 1, orientation);
-  return raw.map((dim) => ({
-    ...dim,
-    layer,
-    textPos: orientation === 'horizontal' ? { x: dim.textPos.x, y: cursor.y } : { x: cursor.x, y: dim.textPos.y },
-    ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}),
-  }));
+  // The dimension line goes through the cursor, measured across the UCS axis the chain runs along.
+  const { toLocal, toWorld } = ucsAxes(doc);
+  const at = toLocal(cursor);
+  return raw.map((dim) => {
+    const t = toLocal(dim.textPos);
+    return {
+      ...dim,
+      layer,
+      textPos: toWorld(orientation === 'horizontal' ? { x: t.x, y: at.y } : { x: at.x, y: t.y }),
+      ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}),
+    };
+  });
 }
 
 export function handleQdimPoint(state: ActiveCommandState, worldPt: Point2D, doc: CadDocument): CommandActionResult {
