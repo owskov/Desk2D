@@ -138,7 +138,7 @@ import {
   layerMakeCurrent,
 } from '@core/index';
 import { auditAndRecoverDocument, auditDrawing, boundsOfEntities, resolveCommandName, type TableEntity } from '@core/index';
-import { lengthReadingLine, withInputUnits } from '@core/index';
+import { attributeDefaultValues, lengthReadingLine, withInputUnits } from '@core/index';
 import { sameTableName, tableNameKey } from '@core/tableNames';
 import { UNAVAILABLE_TEXT } from '@core/commandWords';
 import { overkillScope, overkillSummary, purgeRemovedText } from '@core/commandDisplay';
@@ -3263,10 +3263,7 @@ function handleCommandPointInner(
         };
       }
     }
-    const attributes =
-      blockDef.attDefs && blockDef.attDefs.length > 0
-        ? Object.fromEntries(blockDef.attDefs.map((a) => [a.tag, a.defaultValue]))
-        : undefined;
+    const attributes = attributeDefaultValues(blockDef.attDefs);
     // Electrical symbols get the next free reference designator (F1, S1, H1, H2 …) instead of "H?"
     const designatorPrefix = attributes && attributes.TAG?.endsWith('?') ? getDesignatorPrefix(blockDef) : null;
     const designator = designatorPrefix ? nextFreeDesignator(doc, designatorPrefix) : null;

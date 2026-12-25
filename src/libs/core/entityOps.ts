@@ -1118,6 +1118,12 @@ export function attributeDefKeys(defs: readonly BlockAttributeDef[] | undefined)
   });
 }
 
+/** The values of a new copy: each block field's default under its own key (see attributeDefKeys). Undefined for a block without fields. */
+export function attributeDefaultValues(defs: readonly BlockAttributeDef[] | undefined): Record<string, string> | undefined {
+  if (!defs || defs.length === 0) return undefined;
+  return Object.fromEntries(attributeDefKeys(defs).map(({ key, def }) => [key, def.defaultValue]));
+}
+
 /**
  * Development builds after beta.38 keyed the n-th field with the same tag `TAG (n)` in .f2d files, which a real field
  * name can equal.

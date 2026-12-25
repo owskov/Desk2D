@@ -765,16 +765,9 @@ function taggedBlockDoc(doc: CadDocument, root: InsertEntity) {
       const kind = scaled ? scaledKind(e) : null;
       return { ...e, [PATH_TAG]: p2, [HIDDEN_TAG]: hidden, [LAYERS_TAG]: layers, [INHERITED_LAYER_TAG]: e.layer === '0', ...(kind ? { [SCALE_TAG]: kind } : {}) } as unknown as CadEntity;
     });
-    // ATTRIB records can outlive their ATTDEF. Use their existing overrides for placement and
-    // style, and run every attribute through the shared resolver exactly once.
-    const attDefs = [...(b.attDefs ?? [])];
-    const defined = new Set(attDefs.map((def) => def.tag));
-    for (const [tag, value] of Object.entries(insert.attributes ?? {})) {
-      if (!defined.has(tag) && typeof value === 'string' && value.trim()) {
-        attDefs.push({ tag, prompt: tag, defaultValue: value, position: { x: 0, y: 0 }, height: 2.5 });
-      }
-    }
-    blocks[key] = { ...b, name: key, entities, attDefs };
+    // The block's fields stay as they are: the shared resolver (insertAttributeSlots) draws every attribute the
+    // drawing shows exactly once, also the n-th field with a repeated tag and an opened ATTRIB without its ATTDEF.
+    blocks[key] = { ...b, name: key, entities };
     return key;
   };
   const rootKey = clone(root, []);
