@@ -628,6 +628,41 @@ describe('drawXrefFrame / applyClipPolygon', () => {
     expect(rec.texts()).toHaveLength(1);
   });
 
+  it('refreshes an unloaded XREF frame when a block inside it changes via BSAVE', () => {
+    const doc = createBlankDocument('mm');
+    doc.blocks.PART = {
+      name: 'PART',
+      basePoint: { x: 0, y: 0 },
+      entities: [line('b1', { x: 0, y: 0 }, { x: 20, y: 10 })],
+    };
+    const xr = make({
+      loaded: false,
+      position: { x: 0, y: 0 },
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      entities: [{ ...base(), id: 'xi', type: 'insert', blockName: 'PART', position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 } as CadEntity],
+    });
+    run(() => drawXrefFrame(ctx, xr, toScreen, '#ccc', false, false, doc));
+    const beforePath = rec.calls.filter((c) => c.name === 'moveTo' || c.name === 'lineTo').slice(0, 4).map((c) => c.args);
+    const updatedDoc: CadDocument = {
+      ...doc,
+      blocks: {
+        ...doc.blocks,
+        PART: {
+          name: 'PART',
+          basePoint: { x: 0, y: 0 },
+          entities: [line('b1', { x: 0, y: 0 }, { x: 80, y: 10 })],
+        },
+      },
+    };
+    run(() => drawXrefFrame(ctx, xr, toScreen, '#ccc', false, false, updatedDoc));
+    const afterPath = rec.calls.filter((c) => c.name === 'moveTo' || c.name === 'lineTo').slice(-4).map((c) => c.args);
+    // Corner 1 moves from world x=20 (screen 440) to world x=80 (screen 560).
+    expect(beforePath[1][0]).toBeCloseTo(440);
+    expect(afterPath[1][0]).toBeCloseTo(560);
+  });
+
   it('applyClipPolygon clips the current state without touching the stack', () => {
     expect(applyClipPolygon(ctx, square(10), toScreen)).toBe(true);
     expect(rec.count('clip')).toBe(1);
