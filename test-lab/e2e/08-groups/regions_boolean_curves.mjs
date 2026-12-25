@@ -1168,6 +1168,11 @@ export default {
         assert(h1Dim.assocRef2?.pointRole === 'center' && Math.abs(h1Dim.p2.x - 40) < 1e-3, 'Intact hole dim lost center link');
         assert(!h2Dim.assocRef1 && !h2Dim.assocRef2, `Deformed hole dim should be detached: ${JSON.stringify({ r1: h2Dim.assocRef1, r2: h2Dim.assocRef2 })}`);
         assert(Math.abs(h2Dim.p2.x - 130) < 1e-3 && Math.abs(h2Dim.p2.y - 60) < 1e-3, `Deformed hole dim did not keep its old value & place: ${JSON.stringify(h2Dim.p2)}`);
+        await page.waitForFunction(
+          () => window.__DESK2D_TEST__.getStateSummary().lastLogs.some((l) => /no longer linked|ikke længere koblet/i.test(l)),
+          null,
+          { timeout: 5000 },
+        );
         const logsAfterStretch = (await summary()).lastLogs;
         const noticeCount1 = logsAfterStretch.filter((l) => /no longer linked|ikke længere koblet/i.test(l)).length;
         assert(noticeCount1 === 1, `Expected 1 detached-dimension notice after STRETCH, got ${noticeCount1}: ${JSON.stringify(logsAfterStretch.slice(-5))}`);
@@ -1177,6 +1182,12 @@ export default {
         await submitCli(page, 'MOVE');
         await submitCli(page, '0,0');
         await submitCli(page, '10,5');
+        await page.waitForFunction(
+          () => window.__DESK2D_TEST__.getStateSummary().lastLogs.some((l) => /^MOVE: Displaced/.test(l)),
+          null,
+          { timeout: 5000 },
+        );
+        await waitRaf(page);
         const afterMoveDims = await ents('dimension');
         assert(Math.abs(byId(afterMoveDims, stepId).p2.x - 250) < 1e-3, 'Stepped corner dim did not follow subsequent MOVE');
         assert(Math.abs(byId(afterMoveDims, h1Id).p2.x - 50) < 1e-3, 'Intact hole dim did not follow subsequent MOVE');
