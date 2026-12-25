@@ -615,96 +615,262 @@ function assertNotDgnBytes(bytes: Uint8Array): void {
   }
 }
 
-/** Single-byte Latin codepages where raw UTF-8 bytes (`0xC2..0xC5 0x80..0xBF`, or 3/4-byte UTF-8) produce unmistakable mojibake. */
-const SINGLE_BYTE_LATIN_ENCODINGS = new Set([
+/** Single-byte codepages where `0xC2` is `Â` (making repeated `Â²`/`Â°`/`Â±`/`Â«`/`Â»` unmistakable UTF-8 mojibake). */
+const C2_ACIRC_ENCODINGS = new Set(['windows-1250', 'windows-1252', 'windows-1254', 'windows-1258', 'iso-8859-2']);
+
+/** Single-byte Latin codepages where `0xC3..0xC5` UTF-8 lead bytes produce classic Latin mojibake (`Ã¦`, `Ã¸`, `Ã¥`, `Ä™`, etc.). */
+const LATIN_MOJIBAKE_ENCODINGS = new Set([
   'windows-1250',
   'windows-1252',
   'windows-1254',
   'windows-1257',
   'windows-1258',
   'iso-8859-2',
-  'macintosh',
 ]);
 
-/** Multi-byte East Asian codepages that must never be overridden by UTF-8 heuristics on pre-R2007 files. */
+/** Multi-byte East Asian codepages where valid codepage bytes must always take precedence over UTF-8 heuristics. */
 const MULTIBYTE_LEGACY_ENCODINGS = new Set(['gbk', 'gb18030', 'shift_jis', 'big5', 'euc-kr']);
 
-function isAsciiWordByte(b: number): boolean {
-  return (b >= 0x41 && b <= 0x5a) || (b >= 0x61 && b <= 0x7a);
+const BIT_ILLEGAL = 1;
+const BIT_CAD_PUNCT = 2;
+const BIT_EXTRA_AMBIG = 4;
+const BIT_C3_PUNCT_AMBIG = 8;
+
+const CAD_PUNCT_BYTES = [
+  0x85, 0x91, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97,
+  0xa0, 0xa7, 0xab, 0xb0, 0xb1, 0xb2, 0xb3, 0xb5, 0xb7, 0xbb,
+];
+const C3_PUNCT_AMBIG_BYTES = [0x96, 0x97, 0xab, 0xb0, 0xb1, 0xb2, 0xbb];
+
+function buildCodepageByteTable(illegal: number[], extraAmbig: number[]): Uint8Array {
+  const tbl = new Uint8Array(256);
+  for (const b of CAD_PUNCT_BYTES) tbl[b] |= BIT_CAD_PUNCT;
+  for (const b of C3_PUNCT_AMBIG_BYTES) tbl[b] |= BIT_C3_PUNCT_AMBIG;
+  for (const b of illegal) tbl[b] |= BIT_ILLEGAL;
+  for (const b of extraAmbig) tbl[b] |= BIT_EXTRA_AMBIG;
+  return tbl;
+}
+
+const DEFAULT_BYTE_TABLE = buildCodepageByteTable([], []);
+const ISO_C1_ILLEGAL = Array.from({ length: 32 }, (_, idx) => 0x80 + idx);
+const CODEPAGE_BYTE_TABLES: Record<string, Uint8Array> = {
+  'windows-1250': buildCodepageByteTable(
+    [0x81, 0x83, 0x88, 0x90, 0x98],
+    [0x8a, 0x8c, 0x8d, 0x8e, 0x8f, 0x9a, 0x9c, 0x9d, 0x9e, 0x9f, 0xa3, 0xa5, 0xaa, 0xaf, 0xb3, 0xb9, 0xba, 0xbc, 0xbe, 0xbf],
+  ),
+  'windows-1251': buildCodepageByteTable([0x98], []),
+  'windows-1252': buildCodepageByteTable([0x81, 0x8d, 0x8f, 0x90, 0x9d], [0x8a, 0x8c, 0x8e, 0x9a, 0x9c, 0x9e, 0x9f]),
+  'windows-1253': buildCodepageByteTable(
+    [0x81, 0x88, 0x8a, 0x8c, 0x8d, 0x8e, 0x8f, 0x90, 0x98, 0x9a, 0x9c, 0x9d, 0x9e, 0x9f, 0xaa, 0xd2, 0xff],
+    [],
+  ),
+  'windows-1254': buildCodepageByteTable([0x81, 0x8d, 0x8e, 0x8f, 0x90, 0x9d, 0x9e], [0x8a, 0x8c, 0x9a, 0x9c, 0x9f]),
+  'windows-1257': buildCodepageByteTable(
+    [0x81, 0x83, 0x88, 0x8a, 0x8c, 0x90, 0x98, 0x9a, 0x9c, 0x9f, 0xa1, 0xa5],
+    [0xa8, 0xaa, 0xaf, 0xb8, 0xba, 0xbf],
+  ),
+  'windows-1258': buildCodepageByteTable([0x81, 0x8a, 0x8d, 0x8e, 0x8f, 0x90, 0x9a, 0x9d, 0x9e], []),
+  'iso-8859-2': buildCodepageByteTable(ISO_C1_ILLEGAL, []),
+  'iso-8859-5': buildCodepageByteTable(ISO_C1_ILLEGAL, []),
+  'iso-8859-7': buildCodepageByteTable(ISO_C1_ILLEGAL, []),
+};
+
+function isContraUtf8Codepoint(cp: number, declaredEncoding: string): boolean {
+  // C1 controls, surrogates, Private Use Area, and Unicode non-characters never occur in genuine UTF-8 CAD text.
+  if (cp >= 0x0080 && cp <= 0x009f) return true;
+  if (cp >= 0xd800 && cp <= 0xf8ff) return true;
+  if ((cp >= 0xfdd0 && cp <= 0xfdef) || (cp & 0xffff) >= 0xfffe) return true;
+  // Accidental 2-byte/3-byte/4-byte legacy collisions land in combining marks, obscure/historic ranges, or alien scripts.
+  if (cp >= 0x0250 && cp <= 0x036f) return true;
+  if (cp >= 0x0370 && cp <= 0x0385) return true;
+  if (cp >= 0x03d0 && cp <= 0x03ff) return true;
+  if (cp >= 0x0460 && cp <= 0x04ff) return true;
+  if (cp >= 0x0530 && cp <= 0x1fff) {
+    if (declaredEncoding === 'windows-1255' && cp >= 0x0590 && cp <= 0x05ff) return false;
+    if (declaredEncoding === 'windows-1256' && cp >= 0x0600 && cp <= 0x06ff) return false;
+    if (declaredEncoding === 'windows-874' && cp >= 0x0e00 && cp <= 0x0e7f) return false;
+    if (declaredEncoding === 'windows-1258' && cp >= 0x1e00 && cp <= 0x1eff) return false;
+    return true;
+  }
+  if (cp >= 0x20d0 && cp <= 0x20ff) return true;
+  if (cp >= 0x2c00 && cp <= 0x2fff) return true;
+  if (cp >= 0x3400 && cp <= 0x4dbf) return true;
+  if (cp >= 0xa000 && cp <= 0xabff) return true;
+  if (cp >= 0xfb00 && cp <= 0xfeff) return true;
+  if (cp >= 0x10000 && (cp < 0x1f300 || cp > 0x1faff)) return true;
+  return false;
 }
 
 /**
- * Decide whether a pre-R2007 DXF file declaring a legacy `$DWGCODEPAGE` was actually written as UTF-8.
- * Never guesses: requires the entire file to be 100% valid UTF-8, never overrides multi-byte CJK codepages,
- * and requires unambiguous UTF-8-in-ANSI evidence so genuine legacy files and ambiguous byte pairs
- * (e.g. Windows-1252 `Ø°` [D8 B0], `Ø²` [D8 B2], or isolated `Ã©` [C3 A9]) remain strictly codepage-decoded.
+ * Decide ONCE per file whether a pre-R2007 DXF file declaring a legacy `$DWGCODEPAGE` was actually written as UTF-8.
+ * Declared codepage always wins whenever the bytes can reasonably be read as the declared codepage (including
+ * accidental valid-UTF-8 legacy pairs like CP1252 `BLÅ–HVID` [C5 96], `MÅ²` [C5 B2], `Å° Å°` [C5 B0], `Ø°` [D8 B0],
+ * CP1250 `Äš` [C4 9A], CP1251 `а«»` [E0 AB BB], or isolated `Ã©` [C3 A9]).
+ * Returns true only when the entire file is 100% valid UTF-8 with zero contra-evidence and strong whole-file UTF-8
+ * proof (repeated mojibake / codepage-illegal bytes, or invalid/PUA decoding in a declared multi-byte CJK codepage).
  */
 function isUnambiguousUtf8InLegacyCodepage(bytes: Uint8Array, declaredEncoding: string): boolean {
-  if (MULTIBYTE_LEGACY_ENCODINGS.has(declaredEncoding)) return false;
-  const isLatin = SINGLE_BYTE_LATIN_ENCODINGS.has(declaredEncoding);
+  const isMultibyte = MULTIBYTE_LEGACY_ENCODINGS.has(declaredEncoding);
+  const tbl = CODEPAGE_BYTE_TABLES[declaredEncoding] ?? DEFAULT_BYTE_TABLE;
+  const c2IsAcirc = C2_ACIRC_ENCODINGS.has(declaredEncoding);
+  const isLatinMojibake = LATIN_MOJIBAKE_ENCODINGS.has(declaredEncoding);
+  const isCp1252 = declaredEncoding === 'windows-1252';
+
   let seqCount = 0;
-  let strongLatinCount = 0;
-  let latinC2C5Count = 0;
-  let has3or4Byte = false;
+  let strongCount = 0;
+  let illegalCount = 0;
+  let suspectCount = 0;
+  let cyrRun = 0;
+  let cyrNonPunct = 0;
+  let cyrStrong = 0;
+  let grkRun = 0;
+  let grkNonPunct = 0;
+  let grkStrong = 0;
+  let cjkRun = 0;
+  let cjkStrong = 0;
+  let activeRun = 0;
+
+  const flushRuns = () => {
+    if (cyrRun > 0) {
+      if (cyrRun >= 2 && cyrNonPunct >= 2) cyrStrong += cyrRun;
+      cyrRun = 0;
+      cyrNonPunct = 0;
+    }
+    if (grkRun > 0) {
+      if (grkRun >= 2 && grkNonPunct >= 2) grkStrong += grkRun;
+      grkRun = 0;
+      grkNonPunct = 0;
+    }
+    if (cjkRun > 0) {
+      if (cjkRun >= 2) cjkStrong += cjkRun;
+      else suspectCount++;
+      cjkRun = 0;
+    }
+    activeRun = 0;
+  };
+
   let i = 0;
   const n = bytes.length;
   while (i < n) {
-    const b0 = bytes[i];
-    if (b0 < 0x80) {
+    if (bytes[i] < 0x80) {
+      if (activeRun !== 0) flushRuns();
       i++;
+      while (i < n && bytes[i] < 0x80) i++;
       continue;
     }
+    const b0 = bytes[i];
+    let cp = 0;
+    let len = 0;
+    let b1 = 0;
+    let b2 = 0;
+    let b3 = 0;
     if (b0 >= 0xc2 && b0 <= 0xdf) {
       if (i + 1 >= n) return false;
-      const b1 = bytes[i + 1];
+      b1 = bytes[i + 1];
       if ((b1 & 0xc0) !== 0x80) return false;
-      seqCount++;
-      if (isLatin && b0 >= 0xc2 && b0 <= 0xc5) {
-        latinC2C5Count++;
-        const prev = i > 0 ? bytes[i - 1] : 0;
-        const next = i + 2 < n ? bytes[i + 2] : 0;
-        const cp = ((b0 & 0x1f) << 6) | (b1 & 0x3f);
-        if (
-          (b0 === 0xc2 && b1 >= 0xa0) ||
-          (b0 >= 0xc3 && b1 <= 0x9f) ||
-          (cp >= 0x00c0 && cp <= 0x017f && cp !== 0x00d7 && cp !== 0x00f7 && (isAsciiWordByte(prev) || isAsciiWordByte(next)))
-        ) {
-          strongLatinCount++;
-        }
-      }
-      i += 2;
-      continue;
-    }
-    if (b0 >= 0xe0 && b0 <= 0xef) {
+      cp = ((b0 & 0x1f) << 6) | (b1 & 0x3f);
+      len = 2;
+    } else if (b0 >= 0xe0 && b0 <= 0xef) {
       if (i + 2 >= n) return false;
-      const b1 = bytes[i + 1];
-      const b2 = bytes[i + 2];
+      b1 = bytes[i + 1];
+      b2 = bytes[i + 2];
       if ((b1 & 0xc0) !== 0x80 || (b2 & 0xc0) !== 0x80) return false;
       if (b0 === 0xe0 && b1 < 0xa0) return false;
       if (b0 === 0xed && b1 >= 0xa0) return false;
-      seqCount++;
-      has3or4Byte = true;
-      i += 3;
-      continue;
-    }
-    if (b0 >= 0xf0 && b0 <= 0xf4) {
+      cp = ((b0 & 0x0f) << 12) | ((b1 & 0x3f) << 6) | (b2 & 0x3f);
+      len = 3;
+    } else if (b0 >= 0xf0 && b0 <= 0xf4) {
       if (i + 3 >= n) return false;
-      const b1 = bytes[i + 1];
-      const b2 = bytes[i + 2];
-      const b3 = bytes[i + 3];
+      b1 = bytes[i + 1];
+      b2 = bytes[i + 2];
+      b3 = bytes[i + 3];
       if ((b1 & 0xc0) !== 0x80 || (b2 & 0xc0) !== 0x80 || (b3 & 0xc0) !== 0x80) return false;
       if (b0 === 0xf0 && b1 < 0x90) return false;
       if (b0 === 0xf4 && b1 > 0x8f) return false;
-      seqCount++;
-      has3or4Byte = true;
-      i += 4;
-      continue;
+      cp = ((b0 & 0x07) << 18) | ((b1 & 0x3f) << 12) | ((b2 & 0x3f) << 6) | (b3 & 0x3f);
+      len = 4;
+    } else {
+      return false;
     }
-    return false;
+    if (isContraUtf8Codepoint(cp, declaredEncoding)) return false;
+    seqCount++;
+
+    if (!isMultibyte) {
+      const m0 = tbl[b0];
+      const m1 = tbl[b1];
+      const m2 = len >= 3 ? tbl[b2] : 0;
+      const m3 = len === 4 ? tbl[b3] : 0;
+      const hasIllegal = ((m0 | m1 | m2 | m3) & BIT_ILLEGAL) !== 0;
+      if (hasIllegal) illegalCount++;
+
+      const isE2Punct = len === 3 && b0 === 0xe2 && (b1 === 0x80 || b1 === 0x82 || (b1 >= 0x84 && b1 <= 0x89));
+      if (len === 3 && !isE2Punct && (m1 & BIT_CAD_PUNCT) !== 0 && (m2 & BIT_CAD_PUNCT) !== 0) {
+        return false;
+      }
+
+      if (len === 2 && (b0 === 0xd0 || b0 === 0xd1) && (cp === 0x0401 || cp === 0x0451 || (cp >= 0x0410 && cp <= 0x044f))) {
+        if (activeRun !== 0 && activeRun !== 1) flushRuns();
+        cyrRun++;
+        if ((m1 & BIT_CAD_PUNCT) === 0) cyrNonPunct++;
+        activeRun = 1;
+      } else if (len === 2 && (b0 === 0xce || b0 === 0xcf) && cp >= 0x0386 && cp <= 0x03ce) {
+        if (activeRun !== 0 && activeRun !== 2) flushRuns();
+        grkRun++;
+        if ((m1 & BIT_CAD_PUNCT) === 0) grkNonPunct++;
+        activeRun = 2;
+      } else if (
+        len === 3 &&
+        ((cp >= 0x3000 && cp <= 0x30ff) || (cp >= 0x4e00 && cp <= 0x9fff) || (cp >= 0xac00 && cp <= 0xd7a3))
+      ) {
+        if (activeRun !== 0 && activeRun !== 3) flushRuns();
+        cjkRun++;
+        activeRun = 3;
+      } else {
+        if (activeRun !== 0) flushRuns();
+        if (isE2Punct) {
+          strongCount += 2;
+        } else if (len === 2 && b0 === 0xc2 && b1 >= 0xa0) {
+          if (c2IsAcirc) strongCount++;
+        } else if (len === 2 && b0 === 0xc3 && isLatinMojibake) {
+          if ((m1 & BIT_C3_PUNCT_AMBIG) === 0) strongCount++;
+        } else if (len === 2 && (b0 === 0xc4 || b0 === 0xc5) && isLatinMojibake) {
+          if (hasIllegal) {
+            strongCount++;
+          } else if ((m1 & (BIT_CAD_PUNCT | BIT_EXTRA_AMBIG)) !== 0) {
+            if (isCp1252) suspectCount++;
+          } else {
+            strongCount++;
+          }
+        } else if (hasIllegal) {
+          strongCount++;
+        }
+      }
+    }
+    i += len;
   }
+  if (activeRun !== 0) flushRuns();
   if (seqCount === 0) return false;
-  if (has3or4Byte) return true;
-  return isLatin && (strongLatinCount > 0 || latinC2C5Count >= 2);
+  if (isMultibyte) {
+    // For multi-byte East Asian codepages (Shift-JIS, GBK, Big5, EUC-KR), the declared codepage wins whenever the
+    // bytes decode cleanly without error or Private Use Area corruption; only provably invalid/PUA files switch to UTF-8.
+    try {
+      const decoded = new TextDecoder(declaredEncoding, { fatal: true }).decode(bytes);
+      if (seqCount >= 2) {
+        for (let k = 0; k < decoded.length; k++) {
+          const c = decoded.charCodeAt(k);
+          if (c >= 0xe000 && c <= 0xf8ff) return true;
+        }
+      }
+      return false;
+    } catch {
+      return true;
+    }
+  }
+  const totalStrong = strongCount + cyrStrong + grkStrong + cjkStrong;
+  if (totalStrong < 2) return false;
+  if (illegalCount >= 2) return true;
+  if (illegalCount >= 1 && totalStrong > suspectCount) return true;
+  return totalStrong >= suspectCount * 2;
 }
 
 /**
