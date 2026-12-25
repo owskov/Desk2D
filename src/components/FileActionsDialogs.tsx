@@ -1284,6 +1284,7 @@ export const WindowCloseConfirmDialog: React.FC<WindowCloseConfirmDialogProps> =
   onDiscardAndClose,
 }) => {
   const { tr } = useUiI18n();
+  const dialogRef = useRef<HTMLDivElement>(null);
   const stayBtnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -1301,6 +1302,31 @@ export const WindowCloseConfirmDialog: React.FC<WindowCloseConfirmDialogProps> =
         e.preventDefault();
         e.stopPropagation();
         onStay();
+        return;
+      }
+      if (e.key === 'Tab') {
+        const root = dialogRef.current;
+        if (!root) return;
+        const focusables = Array.from(
+          root.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          ),
+        ).filter((el) => !el.hasAttribute('hidden') && el.getAttribute('aria-hidden') !== 'true');
+        if (focusables.length === 0) {
+          e.preventDefault();
+          return;
+        }
+        const active = document.activeElement as HTMLElement | null;
+        const idx = active ? focusables.indexOf(active) : -1;
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.shiftKey) {
+          const prev = idx <= 0 ? focusables[focusables.length - 1] : focusables[idx - 1];
+          prev.focus();
+        } else {
+          const next = idx < 0 || idx >= focusables.length - 1 ? focusables[0] : focusables[idx + 1];
+          next.focus();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
@@ -1326,6 +1352,7 @@ export const WindowCloseConfirmDialog: React.FC<WindowCloseConfirmDialogProps> =
       }}
     >
       <div
+        ref={dialogRef}
         className="modal-card modal-file-action"
         data-testid="window-close-confirm-dialog"
         role="alertdialog"
