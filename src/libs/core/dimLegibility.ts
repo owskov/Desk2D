@@ -19,6 +19,7 @@
  */
 import { isEntityVisible } from './colors';
 import { entityBBox, resolveDimStyle } from './entityOps';
+import { normalizeViewportTwistRad } from './paperSheet';
 import { bboxUnion, emptyBBox, isBBoxValid } from '@geom/index';
 import { type CadDocument, type DimStyle, type DimensionEntity, type LayoutConfig, PAPER_SIZES_MM } from './types';
 
@@ -83,7 +84,7 @@ export function plotScalesForLayout(doc: CadDocument, layout: LayoutConfig): Arr
   }
   if (layout.viewports?.length) {
     return layout.viewports.map((vp) =>
-      vp.scale > 0 ? { scale: vp.scale, estimated: false } : estimateFit(doc, vp.width, vp.height),
+      vp.scale > 0 ? { scale: vp.scale, estimated: false } : estimateFit(doc, vp.width, vp.height, vp.viewTwistAngle),
     ).filter((s): s is { scale: number; estimated: boolean } => s !== null);
   }
   if (layout.scale > 0) return [{ scale: layout.scale, estimated: false }];
@@ -101,7 +102,7 @@ export function plotScalesForLayout(doc: CadDocument, layout: LayoutConfig): Arr
 }
 
 /** Fit-to-paper scale as the PDF exporter computes it (90 % of the window, visible model extents). */
-function estimateFit(doc: CadDocument, widthMm: number, heightMm: number): { scale: number; estimated: boolean } | null {
+function estimateFit(doc: CadDocument, widthMm: number, heightMm: number, viewTwistAngle?: number): { scale: number; estimated: boolean } | null {
   let bb = emptyBBox();
   for (const e of doc.entities) {
     if (!isEntityVisible(e, doc) || e.type === 'xline' || e.type === 'ray') continue;
@@ -109,8 +110,13 @@ function estimateFit(doc: CadDocument, widthMm: number, heightMm: number): { sca
     if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
   }
   if (!isBBoxValid(bb) || widthMm <= 0 || heightMm <= 0) return null;
-  const bw = Math.max(1e-3, bb.maxX - bb.minX);
-  const bh = Math.max(1e-3, bb.maxY - bb.minY);
+  const rawW = Math.max(1e-3, bb.maxX - bb.minX);
+  const rawH = Math.max(1e-3, bb.maxY - bb.minY);
+  const twistRad = normalizeViewportTwistRad(viewTwistAngle);
+  const c = twistRad === 0 ? 1 : Math.abs(Math.cos(twistRad));
+  const s = twistRad === 0 ? 0 : Math.abs(Math.sin(twistRad));
+  const bw = Math.max(1e-3, rawW * c + rawH * s);
+  const bh = Math.max(1e-3, rawW * s + rawH * c);
   const mmPerModelUnitOnPaper = Math.min(widthMm / bw, heightMm / bh) * 0.9;
   if (!(mmPerModelUnitOnPaper > 0)) return null;
   return { scale: docMmPerUnit(doc) / mmPerModelUnitOnPaper, estimated: true };

@@ -110,7 +110,19 @@ import {
 const SYMBOL_RUN_SCALE = HELVETICA_CAP_EM / SYMBOL_CAP_EM;
 /** Chinese, Japanese and Korean are drawn so their characters are as tall as the Latin capitals. */
 const CJK_RUN_SCALE = HELVETICA_CAP_EM / CJK_PDF_FACE_EM;
-import { autoLayoutNameForPaper, clearDemoTitleFields, fitPlotViewport, resolveSheetTitle, sheetHasOwnTitleArea, sheetScaleLabel, titleBlockLabels, titleBlockTexts } from '@core/paperSheet';
+import {
+  autoLayoutNameForPaper,
+  clearDemoTitleFields,
+  computeViewportModelTransform,
+  fitPlotViewport,
+  normalizeViewportTwistRad,
+  resolveSheetTitle,
+  sheetHasOwnTitleArea,
+  sheetScaleLabel,
+  titleBlockLabels,
+  titleBlockTexts,
+  viewportModelCullBounds,
+} from '@core/paperSheet';
 import { trUi, type AppLanguage } from '@core/i18n';
 import {
   classifyCjkPdfFont,
@@ -2694,14 +2706,16 @@ function renderModelWindow(
   ocgByLayer?: Map<string, string>,
   /** A sheet viewport sizes DXF/DWG linetypes by PSLTSCALE; a plotted model window as model space. */
   linetypeKind: 'plot' | 'viewport' = 'plot',
+  viewTwistAngle = 0,
 ): void {
   const { doc } = ctx;
   const frozen = lowerLayerSet(frozenLayers);
+  const twistRad = normalizeViewportTwistRad(viewTwistAngle);
 
   // The same extents the PDF dialog checks against the sheet (modelPlotExtents).
   let bb = modelPlotExtents(doc, frozenLayers) ?? emptyBBox();
   let painted: typeof bb | undefined;
-  const fitSheet = scale === 0 && !center && !clipPolygonPt;
+  const fitSheet = scale === 0 && !center && !clipPolygonPt && twistRad === 0;
   if (fitSheet) {
     // A multiline DIMARC paints its own bounds instead of the generic entity box.
     let anyArc = false;
@@ -2717,35 +2731,36 @@ function renderModelWindow(
   }
   if (!isBBoxValid(bb)) bb = { minX: -50, minY: -50, maxX: 50, maxY: 50 };
 
-  let ptPerUnit: number;
-  let viewCenter: Point2D;
-  if (scale > 0) {
-    ptPerUnit = (unitToMm(doc) * MM_TO_PT) / scale;
-    viewCenter = center ?? bboxCenter(bb);
-  } else {
-    const size = bboxSize(bb);
-    // Point marks at the edge of the drawing stay whole; a drawing of one point is plotted 1:1.
-    const pad = pointMarkPadPt(doc, frozen, rect.height);
-    ptPerUnit = size.width <= 1e-9 && size.height <= 1e-9
-      ? unitToMm(doc) * MM_TO_PT
-      : Math.min(
-          Math.max(1, rect.width - 2 * pad) / Math.max(1e-3, size.width),
-          Math.max(1, rect.height - 2 * pad) / Math.max(1e-3, size.height),
-        ) * 0.9;
-    viewCenter = bboxCenter(bb);
-    if (painted && isBBoxValid(painted)) {
-      // Use spare space on the opposite edge first. Only refit an automatic
-      // sheet if the complete drawing cannot fit at the original scale.
-      const span = bboxSize(painted);
-      const available = Math.min((rect.width - 4) / span.width, (rect.height - 4) / span.height);
-      if (available < ptPerUnit) ptPerUnit = available * 0.9;
-      const halfW = (rect.width - 4) / (2 * ptPerUnit);
-      const halfH = (rect.height - 4) / (2 * ptPerUnit);
-      viewCenter = {
-        x: Math.max(painted.maxX - halfW, Math.min(viewCenter.x, painted.minX + halfW)),
-        y: Math.max(painted.maxY - halfH, Math.min(viewCenter.y, painted.minY + halfH)),
-      };
-    }
+  const size = bboxSize(bb);
+  const padMm = scale > 0 ? 0 : pointMarkPadPt(doc, frozen, rect.height) / MM_TO_PT;
+  const rectMm = { x: rect.x / MM_TO_PT, y: rect.y / MM_TO_PT, width: rect.width / MM_TO_PT, height: rect.height / MM_TO_PT };
+  const baseCenter = center ?? bboxCenter(bb);
+  const vpt = computeViewportModelTransform(
+    {
+      ...rectMm,
+      camera: { x: baseCenter.x, y: baseCenter.y, zoom: 1 },
+      scale,
+      viewTwistAngle: twistRad,
+    },
+    doc.settings.units,
+    { size, center: bboxCenter(bb) },
+    padMm,
+  );
+  let ptPerUnit = vpt.paperMmPerModelUnit * MM_TO_PT;
+  let viewCenter: Point2D = { x: vpt.modelCx, y: vpt.modelCy };
+
+  if (scale <= 0 && painted && isBBoxValid(painted)) {
+    // Use spare space on the opposite edge first. Only refit an automatic
+    // sheet if the complete drawing cannot fit at the original scale.
+    const span = bboxSize(painted);
+    const available = Math.min((rect.width - 4) / span.width, (rect.height - 4) / span.height);
+    if (available < ptPerUnit) ptPerUnit = available * 0.9;
+    const halfW = (rect.width - 4) / (2 * ptPerUnit);
+    const halfH = (rect.height - 4) / (2 * ptPerUnit);
+    viewCenter = {
+      x: Math.max(painted.maxX - halfW, Math.min(viewCenter.x, painted.minX + halfW)),
+      y: Math.max(painted.maxY - halfH, Math.min(viewCenter.y, painted.minY + halfH)),
+    };
   }
 
   const cx = rect.x + rect.width * 0.5;
@@ -2753,6 +2768,13 @@ function renderModelWindow(
 
   ops.push('q', `${n(rect.x)} ${n(rect.y)} ${n(rect.width)} ${n(rect.height)} re W n`);
   if (clipPolygonPt && clipPolygonPt.length >= 3) ops.push(`${pathOps(clipPolygonPt)} h W n`);
+  // Rotate model content CCW around the viewport centre in PDF (+Y up) page space after paper clipping.
+  if (vpt.twistRad !== 0) {
+    const r6 = (v: number) => (Number.isFinite(v) ? Number(v.toFixed(6)).toString() : '0');
+    const e = cx - cx * vpt.cos + cy * vpt.sin;
+    const f = cy - cx * vpt.sin - cy * vpt.cos;
+    ops.push(`${r6(vpt.cos)} ${r6(vpt.sin)} ${r6(-vpt.sin)} ${r6(vpt.cos)} ${n(e)} ${n(f)} cm`);
+  }
 
   const target: RenderTarget = {
     ctx,
@@ -2766,13 +2788,15 @@ function renderModelWindow(
     ocgByLayer,
     windowHeightPt: rect.height,
   };
-  const padWorld = 24 / Math.max(1e-6, ptPerUnit);
-  const winHalfW = (rect.width * 0.5) / Math.max(1e-6, ptPerUnit) + padWorld;
-  const winHalfH = (rect.height * 0.5) / Math.max(1e-6, ptPerUnit) + padWorld;
-  const winMinX = viewCenter.x - winHalfW;
-  const winMaxX = viewCenter.x + winHalfW;
-  const winMinY = viewCenter.y - winHalfH;
-  const winMaxY = viewCenter.y + winHalfH;
+  const cull = viewportModelCullBounds(
+    rectMm,
+    { ...vpt, modelCx: viewCenter.x, modelCy: viewCenter.y, paperMmPerModelUnit: ptPerUnit / MM_TO_PT },
+    24 / MM_TO_PT,
+  );
+  const winMinX = cull.minX;
+  const winMaxX = cull.maxX;
+  const winMinY = cull.minY;
+  const winMaxY = cull.maxY;
 
   for (const e of doc.entities) {
     // XLINE / RAY origins may sit far outside the window
@@ -2907,7 +2931,7 @@ function renderLayoutPage(
               doc: { ...doc, layers: doc.layers.map((l) => resolveEffectiveLayerStyle(l, vp.layerOverrides)) },
             }
           : ctx;
-      renderModelWindow(vpCtx, ops, rect, vp.scale, vp.camera, vp.frozenLayers ?? [], clip, imageRegistry, ocgByLayer, 'viewport');
+      renderModelWindow(vpCtx, ops, rect, vp.scale, vp.camera, vp.frozenLayers ?? [], clip, imageRegistry, ocgByLayer, 'viewport', vp.viewTwistAngle ?? 0);
 
       ops.push('0.55 0.58 0.62 RG [] 0 d 0.35 w');
       ops.push(

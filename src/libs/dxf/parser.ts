@@ -89,6 +89,7 @@ import { applyFileDimensionAssociations, type FileDimAssoc, type FileDimAssocRef
 import { fileDimLayer } from '@core/dimLayerFile';
 import { parseArrayXdata, restoreArraysFromFile, type ArrayFileTag } from '@core/arrayExchange';
 import { imageFromFileRecord, PENDING_IMAGE_DEF, resolveImageFiles } from '@core/imageExchange';
+import { normalizeViewportTwistRad, viewportDcsToWcsCenter } from '@core/paperSheet';
 
 /** Infer font family + bold/italic from a DXF/DWG STYLE font filename and optional ACAD TrueType XDATA (`1000` family / `1071` flags). */
 export function inferTextStyleFontMeta(
@@ -2831,6 +2832,7 @@ interface RawDxfViewport {
   targetX: number;
   targetY: number;
   viewHeight: number;
+  viewTwistDeg: number;
   statusFlags: number;
   frozenLayerHandles: string[];
   frozenLayerNames: string[];
@@ -2999,6 +3001,7 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
         let tx = 0;
         let ty = 0;
         let viewH = 0;
+        let viewTwistDeg = 0;
         let statusFlags = 0;
         const frozenLayerHandles: string[] = [];
         const frozenLayerNames: string[] = [];
@@ -3015,6 +3018,7 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
           else if (p.code === 17) tx = parseFloat(p.value) || 0;
           else if (p.code === 27) ty = parseFloat(p.value) || 0;
           else if (p.code === 45) viewH = parseFloat(p.value) || 0;
+          else if (p.code === 51) viewTwistDeg = parseFloat(p.value) || 0;
           else if (p.code === 90) statusFlags = parseInt(p.value, 10) || 0;
           else if (p.code === 331 || p.code === 341) {
             // DXF spec & ezdxf use 331 for VP-frozen layer handles (keep 341 as legacy fallback)
@@ -3039,6 +3043,7 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
           targetX: tx,
           targetY: ty,
           viewHeight: viewH,
+          viewTwistDeg,
           statusFlags,
           frozenLayerHandles,
           frozenLayerNames,
@@ -4332,14 +4337,21 @@ function* parseDxfCore(
         const nm = layerHandleToName.get(lh);
         if (nm) frozenSet.add(nm);
       }
+      const twistRad = normalizeViewportTwistRad((rv.viewTwistDeg * Math.PI) / 180);
+      const centerWcs = viewportDcsToWcsCenter(
+        { x: rv.targetX, y: rv.targetY },
+        { x: rv.dispCenterX, y: rv.dispCenterY },
+        twistRad,
+      );
       out.push({
         id: createId(),
         x: Number(xMm.toFixed(3)),
         y: Number(yMm.toFixed(3)),
         width: Number(wMm.toFixed(3)),
         height: Number(hMm.toFixed(3)),
-        camera: { x: rv.targetX + rv.dispCenterX, y: rv.targetY + rv.dispCenterY, zoom: 1 },
+        camera: { x: centerWcs.x, y: centerWcs.y, zoom: 1 },
         scale,
+        ...(twistRad !== 0 ? { viewTwistAngle: twistRad } : {}),
         locked: (rv.statusFlags & 16384) !== 0,
         frozenLayers: Array.from(frozenSet),
       });
@@ -4375,6 +4387,15 @@ function* parseDxfCore(
       ...l,
       id: l.id || `layout-${idx + 1}`,
       paperEntities: [],
+      ...(l.viewports
+        ? {
+            viewports: l.viewports.map((vp) => {
+              const twistRad = normalizeViewportTwistRad(vp.viewTwistAngle);
+              const { viewTwistAngle: _t, ...restVp } = vp;
+              return twistRad !== 0 ? { ...restVp, viewTwistAngle: twistRad } : restVp;
+            }),
+          }
+        : {}),
     }));
     const reqPrimary =
       storedLayoutMeta.primaryLayoutIdx !== undefined &&
