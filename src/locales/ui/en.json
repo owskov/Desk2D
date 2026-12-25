@@ -9967,5 +9967,12 @@
   "1 hole cut separately (plates without holes)": "1 hole cut separately (plates without holes)",
   "{count} holes cut separately (plates without holes)": "{count} holes cut separately (plates without holes)",
   "Holes off: plates cut without holes": "Holes off: plates cut without holes",
-  "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).": "Nesting stopped: calculated utilization exceeded 100% (invalid overlap)."
+  "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).": "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).",
+  "Parts on this sheet": "Parts on this sheet",
+  "+{count} more": "+{count} more",
+  "Parts per sheet": "Parts per sheet",
+  "Download sheet overview PDF with sheet numbers and part counts": "Download sheet overview PDF with sheet numbers and part counts",
+  "Exported sheet overview PDF ({file}) with sheet numbers and per-sheet part counts.": "Exported sheet overview PDF ({file}) with sheet numbers and per-sheet part counts.",
+  "Export PDF": "Export PDF",
+  "used": "used"
 }

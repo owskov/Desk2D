@@ -9967,5 +9967,12 @@
   "1 hole cut separately (plates without holes)": "1 otwór cięty osobno (płyty bez otworów)",
   "{count} holes cut separately (plates without holes)": "{count} otworów ciętych osobno (płyty bez otworów)",
   "Holes off: plates cut without holes": "Otwory wył.: płyty cięte bez otworów",
-  "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).": "Rozmieszczanie zatrzymane: obliczone wykorzystanie przekroczyło 100% (nieprawidłowe nakładanie)."
+  "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).": "Rozmieszczanie zatrzymane: obliczone wykorzystanie przekroczyło 100% (nieprawidłowe nakładanie).",
+  "Parts on this sheet": "Elementy na tym arkuszu",
+  "+{count} more": "+{count} więcej",
+  "Parts per sheet": "Elementy na arkusz",
+  "Download sheet overview PDF with sheet numbers and part counts": "Pobierz zestawienie arkuszy PDF z numerami arkuszy i liczbą elementów",
+  "Exported sheet overview PDF ({file}) with sheet numbers and per-sheet part counts.": "Wyeksportowano zestawienie arkuszy PDF ({file}) z numerami arkuszy i liczbą elementów na arkusz.",
+  "Export PDF": "Eksportuj PDF",
+  "used": "wykorzystano"
 }

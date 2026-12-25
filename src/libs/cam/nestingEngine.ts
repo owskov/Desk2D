@@ -236,6 +236,8 @@ export interface ExtractedNestPart {
   id: string;
   /** Human-friendly label shown in the Nesting Studio part table. */
   label: string;
+  /** Own part name discovered from marking text inside the part, block name, or inner label text (absent if unnamed). */
+  partName?: string;
   /** Original entity IDs from `doc.entities` that belong to this part (outer + holes). */
   sourceEntityIds: string[];
   /** Primary entity type / origin tag (`polyline`, `circle`, `ellipse`, `spline`, `chained`, `block`). */
@@ -318,6 +320,14 @@ export interface NestedPartPlacement {
   previewMarks?: Point2D[][];
 }
 
+export interface NestSheetPartCount {
+  partId: string;
+  label: string;
+  width: number;
+  height: number;
+  count: number;
+}
+
 export interface NestSheetSummary {
   sheetIndex: number;
   originX: number;
@@ -325,6 +335,8 @@ export interface NestSheetSummary {
   width: number;
   height: number;
   placedCount: number;
+  /** Per-part counts placed on this sheet, in the parts' original drawing/file order. */
+  parts: NestSheetPartCount[];
   usedArea: number;
   utilizationPct: number;
   wastePct: number;
@@ -2751,6 +2763,8 @@ interface RawExtractedLoop {
   /** Source LINE / open POLYLINE ids whose overshoot was cut off, with the kept points. */
   trimmedSourceGeometry?: Record<string, Point2D[]>;
   blockNames?: readonly string[];
+  /** Extraction order prior to area-descending hole-grouping sort (tie-breaker for preserving file order). */
+  extractOrder?: number;
 }
 
 /**
@@ -3903,6 +3917,55 @@ function makePartLabel(
   return `${kindMap[kind]} #${index + 1} (${dims}${holeCount > 0 ? `, ${holeCount}H` : ''})`;
 }
 
+const BEND_LAYER_NAME_RE = /\b(buk|bukke|bend|fold|crease|kante|bieg|pli|plie|dobr|pieg|vouw|bock|buig)\b/i;
+const BEND_OR_DIM_TEXT_RE = /^(?:(?:buk|bend|fold|up|down|op|ned)\s*)?\d+(?:[.,]\d+)?\s*(?:°|deg|mm|cm|m|in|ft)?$|^[røØ∅]\s*\d+(?:[.,]\d+)?$/i;
+const ANON_BLOCK_NAME_RE = /^(?:\*|a\$c|_)/i;
+const MAX_PART_NAME_LEN = 48;
+
+function cleanPartNameText(raw: string): string | undefined {
+  if (!raw) return undefined;
+  let s = raw
+    .replace(/\\P/gi, ' ')
+    .replace(/\\~/g, ' ')
+    .replace(/\\[fFHWCQAaT][^;]*;/g, '')
+    .replace(/\\[LlOoKk]/g, '')
+    .replace(/[{}]/g, '')
+    .replace(/\\\\/g, '\\')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!s || s.length > MAX_PART_NAME_LEN) return undefined;
+  // Strip wrapping quotes if any
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    s = s.slice(1, -1).trim();
+  }
+  return s || undefined;
+}
+
+function textStringOfEntity(ent: CadEntity): string | undefined {
+  if (ent.type === 'text' || ent.type === 'mtext' || ent.type === 'arctext') {
+    return cleanPartNameText(ent.text);
+  }
+  return undefined;
+}
+
+function resolveBlockPartName(blockNames?: readonly string[]): string | undefined {
+  if (!blockNames || blockNames.length === 0) return undefined;
+  // `blockNames` stores [blockName0, insertLayer0, blockName1, insertLayer1, ...] outermost first.
+  const lastEven = (blockNames.length - 1) & ~1;
+  for (let i = lastEven; i >= 0; i -= 2) {
+    const raw = blockNames[i];
+    if (!raw) continue;
+    const stripped = raw.replace(/^__nfb:[^:]+:/, '').trim();
+    if (!stripped || ANON_BLOCK_NAME_RE.test(stripped)) continue;
+    const clean = cleanPartNameText(stripped);
+    if (clean) return clean;
+  }
+  return undefined;
+}
+
+const SKIP_NAME_TEXT_LAYER_RE = /(?:^|[\s_\-.])(dim|dims|dimension|dimensions|title|titleblock|border|frame|defpoints|viewport|hatch)(?:$|[\s_\-.])/i;
+
 /**
  * Extract all nestable 2D parts (with O(E) half-edge LINE/ARC loop chaining, resolved INSERT blocks,
  * topology validation, exact curve sagitta padding, and parent-hole grouping) from a CAD document.
@@ -4229,6 +4292,9 @@ function extractPartsOnce(
     return colon > 5 ? entityId.slice(0, colon) : '__base__';
   };
 
+  const docOrderById = new Map<string, number>();
+  for (let i = 0; i < doc.entities.length; i++) docOrderById.set(doc.entities[i].id, i);
+
   for (const ent of doc.entities) {
     if (idSet && !idSet.has(ent.id)) continue;
     collectEntity(ent, ent.id, false);
@@ -4279,6 +4345,9 @@ function extractPartsOnce(
       }
     }
   }
+
+  // Record extraction order before area-descending sort (which is only needed for parent-hole containment)
+  for (let i = 0; i < rawLoops.length; i++) rawLoops[i].extractOrder = i;
 
   // Build parent-hole containment hierarchy (sorted by area desc so parents always precede potential children)
   rawLoops.sort((a, b) => b.area - a.area);
@@ -4415,6 +4484,7 @@ function extractPartsOnce(
   }
 
   const parts: ExtractedNestPart[] = [];
+  const partOrderMeta = new Map<string, { docOrder: number; extractOrder: number }>();
   for (let i = 0; i < rawLoops.length; i++) {
     if (attached.has(i) || (groupHoles && depth[i] % 2 === 1)) continue;
     const loop = rawLoops[i];
@@ -4458,9 +4528,16 @@ function extractPartsOnce(
       if (h.trimmedSourceGeometry) trimmedSourceGeometry = { ...trimmedSourceGeometry, ...h.trimmedSourceGeometry };
     }
 
+    let minDocOrder = Number.MAX_SAFE_INTEGER;
+    for (const sid of loop.sourceEntityIds) {
+      const ord = docOrderById.get(sid);
+      if (ord !== undefined && ord < minDocOrder) minDocOrder = ord;
+    }
+    partOrderMeta.set(loop.id, { docOrder: minDocOrder, extractOrder: loop.extractOrder ?? i });
+
     parts.push({
       id: loop.id,
-      label: makePartLabel(loop.sourceKind, parts.length, sz.width, sz.height, holes.length, doc.settings.units),
+      label: '',
       sourceEntityIds: [...srcIds],
       sourceKind: loop.sourceKind,
       layer: loop.layer,
@@ -4495,6 +4572,76 @@ function extractPartsOnce(
       }
       (part.markingEntities ??= []).push(ent);
       if (!part.sourceEntityIds.includes(originId)) part.sourceEntityIds.push(originId);
+    }
+  }
+
+  // Restore original drawing/file order (rather than size-sorted order used internally for hole containment)
+  parts.sort((a, b) => {
+    const oa = partOrderMeta.get(a.id);
+    const ob = partOrderMeta.get(b.id);
+    const da = oa?.docOrder ?? Number.MAX_SAFE_INTEGER;
+    const db = ob?.docOrder ?? Number.MAX_SAFE_INTEGER;
+    if (da !== db) return da - db;
+    return (oa?.extractOrder ?? 0) - (ob?.extractOrder ?? 0);
+  });
+
+  // Discover own part names (read-only: never converts text or bend lines into cutting geometry!).
+  // Priority: 1. text on a marking layer inside the part, 2. block name, 3. visible inner text on non-dim layers.
+  const innerFallbackTextByPartId = new Map<string, string>();
+  if (parts.length > 0) {
+    const locate = partLocator(parts);
+    for (const ent of doc.entities) {
+      if (idSet && !idSet.has(ent.id)) continue;
+      if (ent.nestCopy) continue;
+      if (!NEST_TEXT_TYPES.has(ent.type)) continue;
+      if (!isEntityVisible(ent, doc)) continue;
+      const cleanLayer = nestLayerName(ent.layer);
+      if (SKIP_NAME_TEXT_LAYER_RE.test(cleanLayer)) continue;
+      const text = textStringOfEntity(ent);
+      if (!text || BEND_OR_DIM_TEXT_RE.test(text)) continue;
+      const c = entityCentre(ent, doc);
+      const part = c ? locate(c) : null;
+      if (!part || innerFallbackTextByPartId.has(part.id)) continue;
+      innerFallbackTextByPartId.set(part.id, text);
+    }
+  }
+
+  for (let idx = 0; idx < parts.length; idx++) {
+    const part = parts[idx];
+    let discoveredName: string | undefined;
+
+    // 1. Marking texts inside this part (prefer non-bend marking layer and non-bend-angle text)
+    if (part.markingEntities && part.markingEntities.length > 0) {
+      let bestPriority = 99;
+      for (const me of part.markingEntities) {
+        const text = textStringOfEntity(me);
+        if (!text) continue;
+        const isBendLayer = BEND_LAYER_NAME_RE.test(nestLayerName(me.layer));
+        const isBendNote = BEND_OR_DIM_TEXT_RE.test(text);
+        const prio = !isBendLayer && !isBendNote ? 0 : !isBendNote ? 1 : !isBendLayer ? 2 : 3;
+        if (prio < bestPriority) {
+          bestPriority = prio;
+          discoveredName = text;
+          if (prio === 0) break;
+        }
+      }
+    }
+
+    // 2. Block name (innermost non-anonymous block)
+    if (!discoveredName) {
+      discoveredName = resolveBlockPartName(part.blockNames);
+    }
+
+    // 3. Visible inner text strictly inside the part (read-only; never cut or added to markingEntities)
+    if (!discoveredName) {
+      discoveredName = innerFallbackTextByPartId.get(part.id);
+    }
+
+    if (discoveredName) {
+      part.partName = discoveredName;
+      part.label = discoveredName;
+    } else {
+      part.label = makePartLabel(part.sourceKind, idx, part.width, part.height, part.holes.length, doc.settings.units);
     }
   }
 
@@ -6545,6 +6692,9 @@ function nestParts2DOnClock(
   const sheetArea = Math.max(1e-12, sheetShape ? sheetShape.netArea : sheetW * sheetH);
   const dimPrec = doc.settings.units === 'm' || doc.settings.units === 'ft' ? 3 : doc.settings.units === 'in' ? 2 : 1;
 
+  const partOrderById = new Map<string, number>();
+  extraction.parts.forEach((p, idx) => partOrderById.set(p.id, idx));
+
   for (let sIdx = 0; sIdx < finalPlan.sheets.length; sIdx++) {
     const sh = finalPlan.sheets[sIdx];
     const ox = origin.x + sIdx * (sheetW + sheetGap);
@@ -6553,6 +6703,27 @@ function nestParts2DOnClock(
     // Frames and labels name their sheet, so an export finds the sheet's corner where the frame is now.
     const frameTag: NestCopyTag = { ...sheetTag, sheet: sIdx };
 
+    const shPartCounts = new Map<string, NestSheetPartCount>();
+    for (const item of sh.items) {
+      const p = item.prepared.part;
+      const existing = shPartCounts.get(p.id);
+      if (existing) {
+        existing.count++;
+      } else {
+        shPartCounts.set(p.id, {
+          partId: p.id,
+          label: p.partName ?? p.label,
+          width: p.width,
+          height: p.height,
+          count: 1,
+        });
+      }
+    }
+    const shParts = [...shPartCounts.values()].sort(
+      (a, b) => (partOrderById.get(a.partId) ?? 999999) - (partOrderById.get(b.partId) ?? 999999),
+    );
+    const shPartsBrief = shParts.map((p) => `${p.label} ×${p.count}`).join(', ');
+
     sheetSummaries.push({
       sheetIndex: sIdx,
       originX: ox,
@@ -6560,6 +6731,7 @@ function nestParts2DOnClock(
       width: sheetW,
       height: sheetH,
       placedCount: sh.items.length,
+      parts: shParts,
       usedArea: sh.usedArea,
       utilizationPct: shUtil,
       wastePct: Number(Math.max(0, 100 - shUtil).toFixed(2)),
@@ -6591,6 +6763,7 @@ function nestParts2DOnClock(
 
     if (options.drawSheetLabels) {
       const textH = Math.max(mmToDoc(8), Math.min(sheetH * 0.035, mmToDoc(32)));
+      const partsSuffix = shPartsBrief ? ` · ${shPartsBrief}` : '';
       const labelEnt: TextEntity = {
         ...base,
         id: createId(),
@@ -6600,8 +6773,8 @@ function nestParts2DOnClock(
         type: 'text',
         position: { x: ox, y: oy + sheetH + textH * 0.6 },
         text: sheetShape
-          ? `REMNANT — ${sh.items.length} parts · ${shUtil.toFixed(1)}% of remnant used`
-          : `SHEET ${sIdx + 1} — ${sheetW.toFixed(dimPrec)}×${sheetH.toFixed(dimPrec)} ${doc.settings.units} · ${sh.items.length} parts · ${shUtil.toFixed(1)}% used`,
+          ? `REMNANT — ${sh.items.length} parts · ${shUtil.toFixed(1)}% of remnant used${partsSuffix}`
+          : `SHEET ${sIdx + 1} — ${sheetW.toFixed(dimPrec)}×${sheetH.toFixed(dimPrec)} ${doc.settings.units} · ${sh.items.length} parts · ${shUtil.toFixed(1)}% used${partsSuffix}`,
         height: textH,
         rotation: 0,
         align: 'left',
@@ -6619,6 +6792,7 @@ function nestParts2DOnClock(
         sourceIds: item.prepared.part.sourceEntityIds,
         place: placements.length,
         sheet: sIdx,
+        partName: item.prepared.part.partName ?? item.prepared.part.label,
         // The sheet's corner and size: CNC / CAM Studio zeroes each sheet's file there (cam-plader-nulpunkt-01).
         sheetBox: { x: ox, y: oy, w: sheetW, h: sheetH },
       };

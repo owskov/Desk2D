@@ -9967,5 +9967,12 @@
   "1 hole cut separately (plates without holes)": "1 agujero cortado aparte (chapas sin agujeros)",
   "{count} holes cut separately (plates without holes)": "{count} agujeros cortados aparte (chapas sin agujeros)",
   "Holes off: plates cut without holes": "Agujeros desactivados: chapas sin agujeros",
-  "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).": "Anidado detenido: el aprovechamiento calculado superó el 100 % (solapamiento no válido)."
+  "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).": "Anidado detenido: el aprovechamiento calculado superó el 100 % (solapamiento no válido).",
+  "Parts on this sheet": "Piezas en esta chapa",
+  "+{count} more": "+{count} más",
+  "Parts per sheet": "Piezas por chapa",
+  "Download sheet overview PDF with sheet numbers and part counts": "Descargue el resumen de chapas en PDF con números de chapa y cantidades de piezas",
+  "Exported sheet overview PDF ({file}) with sheet numbers and per-sheet part counts.": "Se exportó el resumen de chapas en PDF ({file}) con números de chapa y cantidades por chapa.",
+  "Export PDF": "Exportar PDF",
+  "used": "usado"
 }

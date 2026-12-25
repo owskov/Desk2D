@@ -9967,5 +9967,12 @@
   "1 hole cut separately (plates without holes)": "1 hål skärs separat (plåtar utan hål)",
   "{count} holes cut separately (plates without holes)": "{count} hål skärs separat (plåtar utan hål)",
   "Holes off: plates cut without holes": "Hål av: plåtar skärs utan hål",
-  "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).": "Nestning stoppad: det beräknade utnyttjandet översteg 100 % (ogiltigt överlapp)."
+  "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).": "Nestning stoppad: det beräknade utnyttjandet översteg 100 % (ogiltigt överlapp).",
+  "Parts on this sheet": "Detaljer på denna plåt",
+  "+{count} more": "+{count} fler",
+  "Parts per sheet": "Detaljer per plåt",
+  "Download sheet overview PDF with sheet numbers and part counts": "Ladda ned plåtöversikt som PDF med plåtnummer och antal detaljer",
+  "Exported sheet overview PDF ({file}) with sheet numbers and per-sheet part counts.": "Exporterade plåtöversikt som PDF ({file}) med plåtnummer och antal detaljer per plåt.",
+  "Export PDF": "Exportera PDF",
+  "used": "utnyttjat"
 }

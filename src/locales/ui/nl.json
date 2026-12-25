@@ -9967,5 +9967,12 @@
   "1 hole cut separately (plates without holes)": "1 gat los gesneden (platen zonder gaten)",
   "{count} holes cut separately (plates without holes)": "{count} gaten los gesneden (platen zonder gaten)",
   "Holes off: plates cut without holes": "Gaten uit: platen zonder gaten",
-  "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).": "Nesting gestopt: de berekende benutting kwam boven 100% uit (ongeldige overlap)."
+  "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).": "Nesting gestopt: de berekende benutting kwam boven 100% uit (ongeldige overlap).",
+  "Parts on this sheet": "Onderdelen op deze plaat",
+  "+{count} more": "+{count} meer",
+  "Parts per sheet": "Onderdelen per plaat",
+  "Download sheet overview PDF with sheet numbers and part counts": "Download plaatoverzicht als PDF met plaatnummers en aantallen onderdelen",
+  "Exported sheet overview PDF ({file}) with sheet numbers and per-sheet part counts.": "Plaatoverzicht geëxporteerd als PDF ({file}) met plaatnummers en aantallen per plaat.",
+  "Export PDF": "PDF exporteren",
+  "used": "gebruikt"
 }

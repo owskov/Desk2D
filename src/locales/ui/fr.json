@@ -9967,5 +9967,12 @@
   "1 hole cut separately (plates without holes)": "1 trou découpé à part (tôles sans trous)",
   "{count} holes cut separately (plates without holes)": "{count} trous découpés à part (tôles sans trous)",
   "Holes off: plates cut without holes": "Trous désactivés : tôles sans trous",
-  "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).": "Imbrication arrêtée : le taux d’utilisation calculé a dépassé 100 % (chevauchement non valide)."
+  "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).": "Imbrication arrêtée : le taux d’utilisation calculé a dépassé 100 % (chevauchement non valide).",
+  "Parts on this sheet": "Pièces sur cette tôle",
+  "+{count} more": "+{count} de plus",
+  "Parts per sheet": "Pièces par tôle",
+  "Download sheet overview PDF with sheet numbers and part counts": "Téléchargez l’aperçu des tôles en PDF avec les numéros de tôle et les quantités de pièces",
+  "Exported sheet overview PDF ({file}) with sheet numbers and per-sheet part counts.": "Aperçu des tôles exporté en PDF ({file}) avec les numéros de tôle et les quantités par tôle.",
+  "Export PDF": "Exporter en PDF",
+  "used": "utilisé"
 }

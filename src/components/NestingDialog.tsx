@@ -14,6 +14,7 @@ import {
 } from '@core/index';
 import {
   buildCompositeNestDocument,
+  buildNestOverviewPdf,
   buildSheetLocalExportDocument,
   closeRemnantPolyline,
   countNestDuplicates,
@@ -1436,7 +1437,14 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
           ...pl,
           partLabel: labelByPartId.get(pl.partId) ?? pl.partLabel,
         }));
-        const relabeledResult: NestResult = { ...res, placements: relabeledPlacements };
+        const relabeledSheets = res.sheets.map((sh) => ({
+          ...sh,
+          parts: (sh.parts ?? []).map((entry) => ({
+            ...entry,
+            label: labelByPartId.get(entry.partId) ?? entry.label,
+          })),
+        }));
+        const relabeledResult: NestResult = { ...res, placements: relabeledPlacements, sheets: relabeledSheets };
 
         setHoveredPlacement(null);
         setPreviewInvalidReason(null);
@@ -2033,6 +2041,35 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         format: 'DXF',
         remnant: Boolean(previewResult.remnant),
         lang,
+      }),
+    );
+  };
+
+  const handleExportOverviewPdf = () => {
+    if (!isPreviewFresh || !previewSnapshot || !previewResult) return;
+    const sheetCount = previewResult.sheets.length;
+    const scope = normalizeNestExportScope(exportScope, sheetCount);
+    const sheetFilter: number | 'all' = typeof scope === 'number' ? scope : 'all';
+    const baseName = doc.name.replace(/\W+/g, '_') || 'desk2d';
+    const fileName =
+      typeof sheetFilter === 'number'
+        ? `${baseName}_nested_sheet-${sheetFilter + 1}.pdf`
+        : `${baseName}_nested_sheets.pdf`;
+    const displayLabelByPartId = new Map<string, string>();
+    for (const p of previewSnapshot.extractedParts) {
+      displayLabelByPartId.set(p.id, showPartLabel(p.label));
+    }
+    const pdfBytes = buildNestOverviewPdf(previewResult, {
+      docName: doc.name || 'Desk2D',
+      units: doc.settings.units,
+      lang,
+      sheetFilter,
+      displayLabelByPartId,
+    });
+    onDownloadText(fileName, pdfBytes, 'application/pdf');
+    setStatusMsg(
+      __trFmt('Exported sheet overview PDF ({file}) with sheet numbers and per-sheet part counts.', {
+        file: fileName,
       }),
     );
   };
@@ -3568,6 +3605,50 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
               </div>
             </div>
 
+            {/* Per-sheet part breakdown strip */}
+            {previewResult && visibleSheets.length > 0 && (
+              <div className="nest-sheet-parts" data-testid="nest-sheet-parts" aria-label={__tr('Parts per sheet')}>
+                {visibleSheets.map((sh) => (
+                  <div
+                    key={sh.sheetIndex}
+                    className="nest-sheet-parts-row"
+                    data-testid={`nest-sheet-parts-${sh.sheetIndex}`}
+                  >
+                    <button
+                      type="button"
+                      className="nest-sheet-parts-head"
+                      onClick={() => setActiveSheetIdx(sh.sheetIndex)}
+                    >
+                      {previewResult.remnant
+                        ? __tr('Remnant')
+                        : `${__tr('Sheet', 'nest')} ${sh.sheetIndex + 1}`}
+                      <span> ({sh.placedCount}):</span>
+                    </button>
+                    <div className="nest-sheet-parts-chips">
+                      {(sh.parts ?? []).map((entry) => {
+                        const cIdx = partColorMap.get(entry.partId) ?? 0;
+                        const isHi = hoveredPartId === entry.partId;
+                        return (
+                          <span
+                            key={entry.partId}
+                            data-testid="nest-sheet-part-chip"
+                            className={`nest-sheet-part-chip nest-color-${cIdx % PALETTE_COUNT} ${isHi ? 'highlighted' : ''}`}
+                            onMouseEnter={() => setHoveredPartId(entry.partId)}
+                            onMouseLeave={() => setHoveredPartId((prev) => (prev === entry.partId ? null : prev))}
+                            title={`${showPartLabel(entry.label)} · ${entry.width.toFixed(dimPrec)}×${entry.height.toFixed(dimPrec)} ${doc.settings.units}`}
+                          >
+                            <span className="nest-sheet-part-dot" aria-hidden="true" />
+                            <span className="nest-sheet-part-name">{showPartLabel(entry.label)}</span>
+                            <strong className="nest-sheet-part-qty">×{entry.count}</strong>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
             {/* Interactive SVG Sheet Viewport */}
             <div
               id="nest-sheet-tabpanel"
@@ -3753,14 +3834,27 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                             const pw = pb.maxX - pb.minX;
                             const ph = pb.maxY - pb.minY;
 
-                            const fullLabel = `#${colorIdx + 1}${pl.rotationDeg !== 0 ? ` · ${pl.rotationDeg}°` : ''}`;
-                            const shortLabel = `#${colorIdx + 1}`;
+                            const extractedPart = previewSnapshot?.extractedParts.find((p) => p.id === pl.partId);
+                            const rawOwnName = extractedPart?.partName?.trim();
+                            const baseTag = rawOwnName
+                              ? rawOwnName.length > 16
+                                ? `${rawOwnName.slice(0, 15)}…`
+                                : rawOwnName
+                              : `#${colorIdx + 1}`;
+                            const fullLabel = `${baseTag}${pl.rotationDeg !== 0 ? ` · ${pl.rotationDeg}°` : ''}`;
+                            const shortLabel = baseTag;
+                            const fallbackLabel = `#${colorIdx + 1}`;
                             const maxBaseFont = Math.min(Math.max(shW, shH) * 0.018, ph * 0.28);
                             const fullWidthFont = (pw * 0.84) / Math.max(1, fullLabel.length * 0.64);
                             const shortWidthFont = (pw * 0.84) / Math.max(1, shortLabel.length * 0.64);
+                            const fallbackWidthFont = (pw * 0.84) / Math.max(1, fallbackLabel.length * 0.64);
                             const useFull = Math.min(maxBaseFont, fullWidthFont) * previewZoom >= minReadableFont;
-                            const labelText = useFull ? fullLabel : shortLabel;
-                            const partFontSize = Math.min(maxBaseFont, useFull ? fullWidthFont : shortWidthFont);
+                            const useShort = !useFull && Math.min(maxBaseFont, shortWidthFont) * previewZoom >= minReadableFont;
+                            const labelText = useFull ? fullLabel : useShort ? shortLabel : fallbackLabel;
+                            const partFontSize = Math.min(
+                              maxBaseFont,
+                              useFull ? fullWidthFont : useShort ? shortWidthFont : fallbackWidthFont,
+                            );
                             const showThisLabel = showPartLabels && partFontSize * previewZoom >= minReadableFont;
 
                             return (
@@ -3914,6 +4008,16 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 </select>
               </>
             )}
+            <button
+              type="button"
+              data-testid="nest-export-pdf-btn"
+              className="mini-btn"
+              disabled={applyDisabled}
+              onClick={handleExportOverviewPdf}
+              title={__tr('Download sheet overview PDF with sheet numbers and part counts')}
+            >
+              {__tr('Export PDF')}
+            </button>
             <button
               type="button"
               data-testid="nest-export-dxf-btn"

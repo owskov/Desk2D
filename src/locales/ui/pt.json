@@ -9967,5 +9967,12 @@
   "1 hole cut separately (plates without holes)": "1 furo cortado separado (chapas sem furos)",
   "{count} holes cut separately (plates without holes)": "{count} furos cortados separados (chapas sem furos)",
   "Holes off: plates cut without holes": "Furos desativados: chapas sem furos",
-  "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).": "Nesting interrompido: o aproveitamento calculado ultrapassou 100% (sobreposição inválida)."
+  "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).": "Nesting interrompido: o aproveitamento calculado ultrapassou 100% (sobreposição inválida).",
+  "Parts on this sheet": "Peças nesta chapa",
+  "+{count} more": "+{count} mais",
+  "Parts per sheet": "Peças por chapa",
+  "Download sheet overview PDF with sheet numbers and part counts": "Baixe o resumo das chapas em PDF com números das chapas e quantidades de peças",
+  "Exported sheet overview PDF ({file}) with sheet numbers and per-sheet part counts.": "Resumo das chapas exportado em PDF ({file}) com números das chapas e quantidades por chapa.",
+  "Export PDF": "Exportar PDF",
+  "used": "usado"
 }

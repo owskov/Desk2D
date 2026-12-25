@@ -5771,6 +5771,84 @@ body {
   border-bottom: 1px solid var(--border);
   flex-wrap: wrap;
 }
+.nest-sheet-parts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 12px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+  max-height: 82px;
+  overflow-y: auto;
+  font-size: 11.5px;
+}
+.nest-sheet-parts-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.nest-sheet-parts-head {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--text-primary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.nest-sheet-parts-head span {
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.nest-sheet-parts-chips {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.nest-sheet-part-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-topbar);
+  color: var(--text-primary);
+  line-height: 1.4;
+  cursor: default;
+}
+.nest-sheet-part-chip.highlighted {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.nest-sheet-part-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.85;
+}
+.nest-sheet-part-chip.nest-color-0 .nest-sheet-part-dot { background: #38bdf8; }
+.nest-sheet-part-chip.nest-color-1 .nest-sheet-part-dot { background: #34d399; }
+.nest-sheet-part-chip.nest-color-2 .nest-sheet-part-dot { background: #fbbf24; }
+.nest-sheet-part-chip.nest-color-3 .nest-sheet-part-dot { background: #a78bfa; }
+.nest-sheet-part-chip.nest-color-4 .nest-sheet-part-dot { background: #fb7185; }
+.nest-sheet-part-chip.nest-color-5 .nest-sheet-part-dot { background: #2dd4bf; }
+.nest-sheet-part-chip.nest-color-6 .nest-sheet-part-dot { background: #f97316; }
+.nest-sheet-part-chip.nest-color-7 .nest-sheet-part-dot { background: #60a5fa; }
+.nest-sheet-part-name {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nest-sheet-part-qty {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
 .nest-sheet-tabs {
   display: flex;
   align-items: center;

@@ -10015,5 +10015,12 @@
   "1 hole cut separately (plates without holes)": "1 delik ayrı kesiliyor (plakalar deliksiz)",
   "{count} holes cut separately (plates without holes)": "{count} delik ayrı kesiliyor (plakalar deliksiz)",
   "Holes off: plates cut without holes": "Delikler kapalı: plakalar deliksiz kesilir",
-  "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).": "Yerleşim durduruldu: hesaplanan kullanım oranı %100’ü aştı (geçersiz çakışma)."
+  "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).": "Yerleşim durduruldu: hesaplanan kullanım oranı %100’ü aştı (geçersiz çakışma).",
+  "Parts on this sheet": "Bu levhadaki parçalar",
+  "+{count} more": "+{count} daha",
+  "Parts per sheet": "Levha başına parçalar",
+  "Download sheet overview PDF with sheet numbers and part counts": "Levha numaraları ve parça adetleriyle levha özeti PDF’ini indir",
+  "Exported sheet overview PDF ({file}) with sheet numbers and per-sheet part counts.": "Levha numaraları ve levha başına parça adetleriyle levha özeti PDF’i ({file}) dışa aktarıldı.",
+  "Export PDF": "PDF Dışa Aktar",
+  "used": "kullanılan"
 }

@@ -9967,5 +9967,12 @@
   "1 hole cut separately (plates without holes)": "1 Loch separat geschnitten (Platten ohne Löcher)",
   "{count} holes cut separately (plates without holes)": "{count} Löcher separat geschnitten (Platten ohne Löcher)",
   "Holes off: plates cut without holes": "Löcher aus: Platten ohne Löcher",
-  "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).": "Schachtelung gestoppt: Die berechnete Ausnutzung überschritt 100 % (ungültige Überlappung)."
+  "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).": "Schachtelung gestoppt: Die berechnete Ausnutzung überschritt 100 % (ungültige Überlappung).",
+  "Parts on this sheet": "Teile auf dieser Tafel",
+  "+{count} more": "+{count} weitere",
+  "Parts per sheet": "Teile pro Tafel",
+  "Download sheet overview PDF with sheet numbers and part counts": "Tafelübersicht als PDF mit Tafelnummern und Teileanzahlen herunterladen",
+  "Exported sheet overview PDF ({file}) with sheet numbers and per-sheet part counts.": "Tafelübersicht als PDF ({file}) mit Tafelnummern und Teileanzahlen pro Tafel exportiert.",
+  "Export PDF": "PDF exportieren",
+  "used": "genutzt"
 }

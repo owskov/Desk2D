@@ -657,7 +657,12 @@ export function buildCompositeNestDocument(
     const idx = (seenIdxBySource.get(sid) ?? 0) + 1;
     seenIdxBySource.set(sid, idx);
     const totalFromFile = partCountBySourceId.get(sid) ?? 1;
-    const displayLabel = totalFromFile > 1 ? `${ext.fileName} #${idx}` : ext.fileName;
+    const displayLabel =
+      totalFromFile > 1
+        ? p.partName
+          ? `${ext.fileName} · ${p.partName}`
+          : `${ext.fileName} #${idx}`
+        : ext.fileName;
     const unitConvertedFrom = ext.originalUnits !== targetUnits ? ext.originalUnits : undefined;
     partMetaById.set(p.id, {
       partId: p.id,

@@ -10007,5 +10007,12 @@
   "1 hole cut separately (plates without holes)": "1 hul skæres separat (plader uden huller)",
   "{count} holes cut separately (plates without holes)": "{count} huller skæres separat (plader uden huller)",
   "Holes off: plates cut without holes": "Huller fra: plader skæres uden huller",
-  "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).": "Nesting stoppet: den beregnede udnyttelse oversteg 100 % (ugyldigt overlap)."
+  "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).": "Nesting stoppet: den beregnede udnyttelse oversteg 100 % (ugyldigt overlap).",
+  "Parts on this sheet": "Emner på denne plade",
+  "+{count} more": "+{count} flere",
+  "Parts per sheet": "Emner pr. plade",
+  "Download sheet overview PDF with sheet numbers and part counts": "Download pladeoversigt som PDF med pladenumre og emneantal",
+  "Exported sheet overview PDF ({file}) with sheet numbers and per-sheet part counts.": "Eksporterede pladeoversigt som PDF ({file}) med pladenumre og emneantal pr. plade.",
+  "Export PDF": "Eksporter PDF",
+  "used": "udnyttet"
 }

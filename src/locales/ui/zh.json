@@ -10016,5 +10016,12 @@
   "1 hole cut separately (plates without holes)": "1 个孔单独切割（板件无孔）",
   "{count} holes cut separately (plates without holes)": "{count} 个孔单独切割（板件无孔）",
   "Holes off: plates cut without holes": "内孔已关：板件不含孔切割",
-  "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).": "排料已停止：计算出的利用率超过 100%（存在无效重叠）。"
+  "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).": "排料已停止：计算出的利用率超过 100%（存在无效重叠）。",
+  "Parts on this sheet": "此板材上的零件",
+  "+{count} more": "+{count} 项",
+  "Parts per sheet": "每张板材的零件",
+  "Download sheet overview PDF with sheet numbers and part counts": "下载带板材编号和零件数量的板材总览 PDF",
+  "Exported sheet overview PDF ({file}) with sheet numbers and per-sheet part counts.": "已导出带板材编号和每张板材零件数量的板材总览 PDF（{file}）。",
+  "Export PDF": "导出 PDF",
+  "used": "已用"
 }

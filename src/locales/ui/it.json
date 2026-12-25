@@ -9967,5 +9967,12 @@
   "1 hole cut separately (plates without holes)": "1 foro tagliato a parte (piastre senza fori)",
   "{count} holes cut separately (plates without holes)": "{count} fori tagliati a parte (piastre senza fori)",
   "Holes off: plates cut without holes": "Fori disattivati: piastre senza fori",
-  "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).": "Disposizione interrotta: l’utilizzo calcolato ha superato il 100% (sovrapposizione non valida)."
+  "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).": "Disposizione interrotta: l’utilizzo calcolato ha superato il 100% (sovrapposizione non valida).",
+  "Parts on this sheet": "Pezzi su questa lamiera",
+  "+{count} more": "+{count} altri",
+  "Parts per sheet": "Pezzi per lamiera",
+  "Download sheet overview PDF with sheet numbers and part counts": "Scarica il riepilogo lamiere in PDF con numeri di lamiera e quantità di pezzi",
+  "Exported sheet overview PDF ({file}) with sheet numbers and per-sheet part counts.": "Esportato il riepilogo lamiere in PDF ({file}) con numeri di lamiera e quantità per lamiera.",
+  "Export PDF": "Esporta PDF",
+  "used": "usato"
 }
