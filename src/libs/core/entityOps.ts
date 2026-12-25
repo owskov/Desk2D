@@ -16,6 +16,7 @@ import {
   bboxIntersects,
   bboxUnion,
   booleanLoops2D,
+  booleanLoopsWithCurves2D,
   bulgeToArc,
   clipArcToPolygons,
   clipCircleToPolygons,
@@ -155,6 +156,19 @@ import {
   computeLayerVisSignature,
   getOrCreateDocumentSceneIndex,
 } from './spatialIndex';
+import {
+  cloneRegionCurves,
+  expandOperandEdgeCurves,
+  getCachedRegionSnapData,
+  mirrorRegionCurves,
+  reconstructRegionCurves,
+  RegionSourceCurve,
+  rotateRegionCurves,
+  scaleRegionCurves,
+  stretchRegionCurves,
+  transformRegionCurvesByMatrix,
+  translateRegionCurves,
+} from './regionSnap';
 
 let _idCounter = 1;
 
@@ -255,6 +269,13 @@ function fastDeepCloneEntity<T extends CadEntity>(entity: T): T {
         } } : {}),
       };
     }
+    case 'region':
+      return {
+        ...entity,
+        loops: entity.loops.map((loop) => loop.map((p) => ({ x: p.x, y: p.y }))),
+        ...(entity.exactLoops ? { exactLoops: entity.exactLoops.map((t) => (t ? { ...t, f: t.f.slice(), ...(t.g ? { g: t.g.slice() } : {}) } : null)) } : {}),
+        ...(entity.curves ? { curves: cloneRegionCurves(entity.curves) } : {}),
+      };
     case 'wipeout':
       return {
         ...entity,
@@ -986,11 +1007,27 @@ export function clipEntitiesToPolygon(
         }
         break;
       }
-      case 'gradient':
-      case 'region': {
+      case 'gradient': {
         const clippedLoops = booleanLoops2D(e.loops, [clipLoop], 'intersect');
         if (clippedLoops.length > 0) {
           out.push({ ...e, loops: clippedLoops });
+        }
+        break;
+      }
+      case 'region': {
+        if (e.curves && e.curves.length > 0) {
+          const sourceTable: RegionSourceCurve[] = [];
+          const edgeCurvesA = expandOperandEdgeCurves(e.loops, e.curves, sourceTable);
+          const clipped = booleanLoopsWithCurves2D(e.loops, edgeCurvesA, [clipLoop], [undefined], 'intersect');
+          if (clipped.loops.length > 0) {
+            const curves = reconstructRegionCurves(clipped.loops, clipped.edgeCurves, sourceTable);
+            out.push({ ...e, loops: clipped.loops, ...(curves ? { curves } : { curves: undefined }) });
+          }
+        } else {
+          const clippedLoops = booleanLoops2D(e.loops, [clipLoop], 'intersect');
+          if (clippedLoops.length > 0) {
+            out.push({ ...e, loops: clippedLoops });
+          }
         }
         break;
       }
@@ -1687,9 +1724,22 @@ function stretchLocalBlockEntity(
       break;
     case 'hatch':
     case 'gradient':
-    case 'region':
       transformFillLoops(e, shiftPt);
       break;
+    case 'region': {
+      if (e.curves && e.curves.length > 0) {
+        const prevLoops = e.loops;
+        e.curves = stretchRegionCurves(
+          prevLoops,
+          e.curves,
+          (p) => shouldShiftX(p.x) || shouldShiftY(p.y),
+          dx,
+          dy,
+        );
+      }
+      transformFillLoops(e, shiftPt);
+      break;
+    }
     case 'leader':
     case 'wipeout':
     case 'mline':
@@ -3517,6 +3567,13 @@ function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, 
               centerCoords.push(pc.arc.center.x, pc.arc.center.y, pc.arc.center.x, pc.arc.center.y);
             }
           }
+        } else if (lf.type === 'region' && lf.curves && lf.curves.length > 0) {
+          const rCurves = getCachedRegionSnapData(lf).curves;
+          for (let ri = 0; ri < rCurves.length; ri++) {
+            const c = rCurves[ri].center;
+            centerOwnerIds.push(i);
+            centerCoords.push(c.x, c.y, c.x, c.y);
+          }
         }
       }
       insPtOwnerIds.push(i);
@@ -3537,6 +3594,13 @@ function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, 
             centerOwnerIds.push(i);
             centerCoords.push(pc.arc.center.x, pc.arc.center.y, pc.arc.center.x, pc.arc.center.y);
           }
+        }
+      } else if (e.type === 'region' && e.curves && e.curves.length > 0) {
+        const rCurves = getCachedRegionSnapData(e).curves;
+        for (let ri = 0; ri < rCurves.length; ri++) {
+          const c = rCurves[ri].center;
+          centerOwnerIds.push(i);
+          centerCoords.push(c.x, c.y, c.x, c.y);
         }
       } else if (e.type === 'xref') {
         if (e.loaded) {
@@ -3561,6 +3625,13 @@ function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, 
                     centerOwnerIds.push(i);
                     centerCoords.push(c.x, c.y, c.x, c.y);
                   }
+                }
+              } else if (ch.type === 'region' && ch.curves && ch.curves.length > 0) {
+                const rCurves = getCachedRegionSnapData(ch).curves;
+                for (let ri = 0; ri < rCurves.length; ri++) {
+                  const c = matApply(xm, rCurves[ri].center);
+                  centerOwnerIds.push(i);
+                  centerCoords.push(c.x, c.y, c.x, c.y);
                 }
               } else if (ch.type === 'insert' || ch.type === 'xref') {
                 curvedCompositeIndices.push(i);
@@ -3725,9 +3796,21 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
     case 'hatch':
     case 'gradient':
     case 'region': {
-      const pts: Point2D[] = [];
-      for (const loop of entity.loops) pts.push(...loop);
-      return pts.length > 0 ? bboxFromPoints(pts) : emptyBBox();
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (let li = 0; li < entity.loops.length; li++) {
+        const loop = entity.loops[li];
+        for (let pi = 0; pi < loop.length; pi++) {
+          const p = loop[pi];
+          if (p.x < minX) minX = p.x;
+          if (p.y < minY) minY = p.y;
+          if (p.x > maxX) maxX = p.x;
+          if (p.y > maxY) maxY = p.y;
+        }
+      }
+      return minX <= maxX ? { minX, minY, maxX, maxY } : emptyBBox();
     }
     case 'tolerance': {
       const rowH = entity.height * 2;
@@ -5321,8 +5404,11 @@ export function translateEntity<T extends CadEntity>(entity: T, dx: number, dy: 
       break;
     case 'hatch':
     case 'gradient':
+      transformFillLoops(e, mv);
+      break;
     case 'region':
       transformFillLoops(e, mv);
+      if (e.curves) e.curves = translateRegionCurves(e.curves, dx, dy);
       break;
     case 'tolerance':
       e.position = mv(e.position);
@@ -5575,6 +5661,7 @@ export function rotateEntity<T extends CadEntity>(
       break;
     case 'region':
       transformFillLoops(e, rt);
+      if (e.curves) e.curves = rotateRegionCurves(e.curves, center, angleRad);
       break;
     case 'tolerance':
       e.position = rt(e.position);
@@ -5708,8 +5795,11 @@ export function scaleEntity<T extends CadEntity>(
       e.scale *= absF;
       break;
     case 'gradient':
+      transformFillLoops(e, sc);
+      break;
     case 'region':
       transformFillLoops(e, sc);
+      if (e.curves) e.curves = scaleRegionCurves(e.curves, center, f);
       break;
     case 'tolerance':
       e.position = sc(e.position);
@@ -5959,6 +6049,7 @@ export function mirrorEntity<T extends CadEntity>(
       break;
     case 'region':
       transformFillLoops(e, mr);
+      if (e.curves) e.curves = mirrorRegionCurves(e.curves, axisP1, axisP2);
       break;
     case 'tolerance':
       e.position = mr(e.position);
@@ -6638,6 +6729,7 @@ function transformOwnEntityByMatrix(e: CadEntity, m: Matrix2D, doc?: Pick<CadDoc
     }
     case 'region':
       transformFillLoops(e, tx);
+      if (e.curves) e.curves = transformRegionCurvesByMatrix(e.curves, m);
       break;
     case 'tolerance': {
       e.position = tx(e.position);
@@ -6935,7 +7027,12 @@ export function stretchEntityMulti<T extends CadEntity>(
       break;
     case 'hatch':
     case 'gradient':
+      transformFillLoops(e, mvIf);
+      break;
     case 'region':
+      if (e.curves && e.curves.length > 0) {
+        e.curves = stretchRegionCurves(e.loops, e.curves, (p) => pointInAnyBox(p, boxes), delta.x, delta.y);
+      }
       transformFillLoops(e, mvIf);
       break;
     case 'dimension':
