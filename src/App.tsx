@@ -673,6 +673,11 @@ interface DocTabState {
   openedSourceFile?: CapturedSourceFile | null;
   /** Fingerprint of the bytes this tab was opened from, to recognise the same file opened again. */
   openedContentHash?: string;
+  /**
+   * A new drawing Desk2D made (Quick setup, + New, after closing the last tab) and nobody has saved yet. Its
+   * `sourceFileName` is only the name its first save will get, so it is never "the same file" as one being opened.
+   */
+  newDrawing?: boolean;
   /** When the file was opened and its modification date on disk: DWG Compare tells older from newer with them. */
   fileFacts?: { openedAtMs: number; fileModifiedMs?: number };
   undoStack: CadDocument[];
@@ -989,6 +994,41 @@ function makeFreshTab(
     dirty: false,
     editRevision: 0,
   };
+}
+
+/** A tab for a new drawing (see `newDrawing`): an opened file may take its place while nobody has worked in it. */
+function makeNewDrawingTab(doc: CadDocument, fileName?: string): DocTabState {
+  return { ...makeFreshTab(doc, fileName), newDrawing: true };
+}
+
+/**
+ * Opening a file named like a new drawing (Drawing1.f2d opened while the unsaved Drawing1 has work in it): the new
+ * drawing takes the next free name, as "+ New" would have named it after the file, so the two tabs can be told apart
+ * and its first save never goes to the opened file's name. A name the user gave it is kept.
+ */
+function renameNewDrawingsNamedLike(tabs: DocTabState[], opened: DocTabState, lang: AppLanguage): { tabs: DocTabState[]; renamed: [string, string][] } {
+  const name = opened.sourceFileName?.trim().toLowerCase();
+  const renamed: [string, string][] = [];
+  if (!name) return { tabs, renamed };
+  let out = tabs;
+  for (let i = 0; i < out.length; i++) {
+    const t = out[i];
+    const own = t.sourceFileName ?? '';
+    if (t === opened || !t.newDrawing || own.trim().toLowerCase() !== name || !isUntitledDrawingName(t.doc.name)) continue;
+    const base = nextUntitledDrawingName(out.flatMap((x) => [x.doc.name, (x.sourceFileName ?? '').replace(/\.[^.]+$/, '')]), lang);
+    const fileName = base + (/\.[^.]+$/.exec(own)?.[0] ?? '');
+    const next: DocTabState = {
+      ...t,
+      doc: { ...t.doc, name: base },
+      sourceFileName: fileName,
+      beditSession: t.beditSession ? { ...t.beditSession, savedDoc: { ...t.beditSession.savedDoc, name: base } } : t.beditSession,
+      // Unsaved work: the recovery copy takes the new name with it.
+      ...(t.dirty || t.beditSession?.dirty ? { editRevision: t.editRevision + 1 } : {}),
+    };
+    renamed.push([own, fileName]);
+    out = out.map((x, j) => (j === i ? next : x));
+  }
+  return { tabs: out, renamed };
 }
 
 function isCadDoc(v: unknown): v is CadDocument {
@@ -2482,7 +2522,7 @@ export const App: React.FC = () => {
         // The agent wrote this drawing to disk: it is no longer unsaved work (and needs no crash-recovery copy).
         if (!tabsRef.current.some((t) => t.tabId === tabId && !t.beditSession)) return;
         // The window never sees the bytes the agent wrote, so the same name no longer counts as the same file.
-        const nextTabs = tabsRef.current.map((t) => (t.tabId === tabId ? { ...t, dirty: false, sourceFileName: fileName, openedContentHash: undefined } : t));
+        const nextTabs = tabsRef.current.map((t) => (t.tabId === tabId ? { ...t, dirty: false, sourceFileName: fileName, openedContentHash: undefined, newDrawing: undefined } : t));
         tabsRef.current = nextTabs;
         setTabs(nextTabs);
         agentTabOpsRef.current.reconcileAutosave(nextTabs);
@@ -2492,7 +2532,7 @@ export const App: React.FC = () => {
         const only = tabsRef.current.length === 1 ? tabsRef.current[0] : null;
         if (!only || only.dirty || only.editRevision !== 0 || only.beditSession) return;
         const blank = createBlankDocument(untitledTabName([], uiLang), 'mm');
-        const fresh = makeFreshTab(blank, formatDrawingFileName(blank.name, defaultDrawingFormat));
+        const fresh = makeNewDrawingTab(blank, formatDrawingFileName(blank.name, defaultDrawingFormat));
         tabsRef.current = [fresh];
         activeTabIdRef.current = fresh.tabId;
         setTabs([fresh]);
@@ -4167,7 +4207,7 @@ export const App: React.FC = () => {
       const name = untitledTabName(tabsRef.current, uiLang);
       const blankDoc = createBlankDocument(name, targetUnits);
       const fileName = formatDrawingFileName(blankDoc.name, defaultDrawingFormat);
-      const nextTabs = [...tabsRef.current, makeFreshTab(blankDoc, fileName)];
+      const nextTabs = [...tabsRef.current, makeNewDrawingTab(blankDoc, fileName)];
       tabsRef.current = nextTabs;
       setTabs(nextTabs);
       setActiveTabIdx(nextTabs.length - 1);
@@ -5725,6 +5765,7 @@ export const App: React.FC = () => {
               // The tab now belongs to the place just chosen, perhaps a same-name file in another folder. Its old
               // fingerprint must not make the original switch to it: the same name now counts as "cannot tell".
               openedContentHash: undefined,
+              newDrawing: undefined,
             };
           });
           setTabs(nextTabs);
@@ -6121,16 +6162,24 @@ export const App: React.FC = () => {
    * Place an opened file's tab. When a tab with the same name is already open but the file could not be shown
    * to be the same (other bytes, or no fingerprint), the file still gets its own tab and the notice says why.
    */
+  const renamedNewTold = useRef(new Set<string>());
   const placeImportedTab = useCallback((prev: DocTabState[], tab: DocTabState) => {
-    const next = importTabs(prev, tab);
-    const duplicate = tab.sourceFileName ? findOpenDuplicate(prev, tab.sourceFileName, tab.openedContentHash ?? null) : null;
+    const placed = renameNewDrawingsNamedLike(importTabs(prev, tab), tab, uiLang);
+    const next = placed.tabs;
+    for (const [from, to] of placed.renamed) {
+      // Said once in the history, also when React runs this update twice.
+      if (renamedNewTold.current.has(`${tab.tabId}|${to}`)) continue;
+      renamedNewTold.current.add(`${tab.tabId}|${to}`);
+      appendLogs([formatUi(tUi('openDuplicate.renamedNew', uiLang), { from, to, file: tab.sourceFileName ?? '' })]);
+    }
+    const duplicate = tab.sourceFileName ? findOpenDuplicate(next.filter((t) => t !== tab), tab.sourceFileName, tab.openedContentHash ?? null) : null;
     if (duplicate && duplicate.kind !== 'same') {
       const index = next.indexOf(tab);
       setFileNotice(formatUi(tUi(duplicate.kind === 'differs' ? 'openDuplicate.differs' : 'openDuplicate.unknown', uiLang),
         { file: tab.sourceFileName ?? '', tab: `${index + 1}. ${tab.sourceFileName}` }));
     }
     return next;
-  }, [importTabs, uiLang]);
+  }, [importTabs, uiLang, appendLogs]);
   const updatedNotice = trFmt("Desk2D updated to v{v0}.", { v0: appUpdate.currentVersion }, uiLang);
   const submittedNotice = trBi("If Desk2D does not restart after installation, open it from Start.", "Hvis Desk2D ikke genstarter efter installationen, så åbn appen fra Start.", uiLang);
   const unchangedNotice = trBi("The same version is still running. Check the update in Microsoft Store.", "Samme version kører stadig. Tjek opdateringen i Microsoft Store.", uiLang);
@@ -11135,7 +11184,7 @@ export const App: React.FC = () => {
     }
     if (tabsRef.current.length <= 1) {
       const freshDoc = createBlankDocument(untitledDrawingBase(uiLang) + '1', defaults.units);
-      setTabs([makeFreshTab(freshDoc, formatDrawingFileName(freshDoc.name, defaultDrawingFormat))]);
+      setTabs([makeNewDrawingTab(freshDoc, formatDrawingFileName(freshDoc.name, defaultDrawingFormat))]);
       setActiveTabIdx(0);
       return;
     }
@@ -11199,7 +11248,7 @@ export const App: React.FC = () => {
     releaseInstanceAutosave(instanceIdRef.current);
     void deleteLargeAutosaveIdb(instanceIdRef.current);
     const freshDoc = createBlankDocument(untitledDrawingBase(uiLang) + '1', defaults.units);
-    const freshTab = makeFreshTab(freshDoc, formatDrawingFileName(freshDoc.name, defaultDrawingFormat));
+    const freshTab = makeNewDrawingTab(freshDoc, formatDrawingFileName(freshDoc.name, defaultDrawingFormat));
     setTabs([freshTab]);
     setActiveTabIdx(0);
     setCloseConfirmState(null);
@@ -11278,7 +11327,7 @@ export const App: React.FC = () => {
       releaseInstanceAutosave(instanceIdRef.current);
       void deleteLargeAutosaveIdb(instanceIdRef.current);
       const freshDoc = createBlankDocument(untitledDrawingBase(uiLang) + '1', defaults.units);
-      setTabs([makeFreshTab(freshDoc, formatDrawingFileName(freshDoc.name, defaultDrawingFormat))]);
+      setTabs([makeNewDrawingTab(freshDoc, formatDrawingFileName(freshDoc.name, defaultDrawingFormat))]);
       setActiveTabIdx(0);
     } else {
       const activeId = prevTabs[safeIdx]?.tabId;
@@ -11509,9 +11558,9 @@ export const App: React.FC = () => {
                 currentTab.openedSourceFile || currentTab.undoStack.length) return;
             if (draft.drawing === 'blank') {
               const blank = createBlankDocument(untitledDrawingBase(draft.language) + '1', draft.units);
-              setTabs([makeFreshTab(blank, formatDrawingFileName(blank.name, defaultDrawingFormat))]);
+              setTabs([makeNewDrawingTab(blank, formatDrawingFileName(blank.name, defaultDrawingFormat))]);
             } else if (defaults.drawing === 'blank') {
-              setTabs([{...makeFreshTab(createFloorPlanSample()),example:true}]);
+              setTabs([{...makeNewDrawingTab(createFloorPlanSample()),example:true}]);
             }
           }}/>
       )}

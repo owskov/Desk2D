@@ -9245,6 +9245,7 @@
   "openDuplicate.openCopy": "Åpne en kopi i ny fane",
   "openDuplicate.differs": "\"{file}\" er allerede åpen, men denne filen har et annet innhold (en annen fil med samme navn, eller filen er endret). Den åpnes i en ny fane: \"{tab}\".",
   "openDuplicate.unknown": "\"{file}\" er allerede åpen, men Desk2D kan ikke avgjøre om det er den samme filen. Den åpnes i en ny fane: \"{tab}\".",
+  "openDuplicate.renamedNew": "Den nye tegningen \"{from}\" heter nå \"{to}\", så den kan skilles fra den åpnede filen \"{file}\". Den er ikke lagret ennå.",
   "Already open: {file}. Switched to its tab.": "Allerede åpen: {file}. Byttet til fanen.",
   "{cmd} is a Preview feature ({group}). Preview is turned off: click “Turn on Preview”, or turn on “Show Preview / Experimental Features” in Settings.": "{cmd} er en forhåndsvisningsfunksjon ({group}). Forhåndsvisning er slått av: klikk på “Slå på forhåndsvisning”, eller slå på “Vis forhåndsvisning / eksperimentelle funksjoner” under Innstillinger.",
   "Preview feature: {group}. Preview is turned off.": "Forhåndsvisningsfunksjon: {group}. Forhåndsvisning er slått av.",

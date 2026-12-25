@@ -9245,6 +9245,7 @@
   "openDuplicate.openCopy": "Abrir una segunda copia",
   "openDuplicate.differs": "«{file}» ya está abierto, pero este archivo tiene otro contenido (otro archivo con el mismo nombre, o el archivo ha cambiado). Se abre en una pestaña nueva: «{tab}».",
   "openDuplicate.unknown": "«{file}» ya está abierto, pero Desk2D no puede saber si es el mismo archivo. Se abre en una pestaña nueva: «{tab}».",
+  "openDuplicate.renamedNew": "El dibujo nuevo «{from}» ahora se llama «{to}», para que usted pueda distinguirlo del archivo abierto «{file}». Aún no se ha guardado.",
   "Already open: {file}. Switched to its tab.": "Ya abierto: {file}. Se cambió a su pestaña.",
   "{cmd} is a Preview feature ({group}). Preview is turned off: click “Turn on Preview”, or turn on “Show Preview / Experimental Features” in Settings.": "{cmd} es una función preliminar ({group}). Las funciones preliminares están desactivadas: haga clic en “Activar funciones preliminares” o active “Mostrar funciones preliminares / experimentales” en Ajustes.",
   "Preview feature: {group}. Preview is turned off.": "Función preliminar: {group}. Las funciones preliminares están desactivadas.",

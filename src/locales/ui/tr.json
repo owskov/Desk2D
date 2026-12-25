@@ -9293,6 +9293,7 @@
   "openDuplicate.openCopy": "İkinci bir kopya aç",
   "openDuplicate.differs": "\"{file}\" zaten açık, ancak bu dosyanın içeriği farklı (aynı adlı başka bir dosya veya dosya değişmiş). Yeni bir sekmede açılıyor: \"{tab}\".",
   "openDuplicate.unknown": "\"{file}\" zaten açık, ancak Desk2D bunun aynı dosya olup olmadığını belirleyemiyor. Yeni bir sekmede açılıyor: \"{tab}\".",
+  "openDuplicate.renamedNew": "Yeni çizim \"{from}\" artık \"{to}\" olarak adlandırılıyor, böylece açılan \"{file}\" dosyasından ayırt edilebilir. Henüz kaydedilmedi.",
   "Already open: {file}. Switched to its tab.": "Zaten açık: {file}. Sekmesine geçildi.",
   "{cmd} is a Preview feature ({group}). Preview is turned off: click “Turn on Preview”, or turn on “Show Preview / Experimental Features” in Settings.": "{cmd} bir önizleme özelliğidir ({group}). Önizleme kapalı: “Önizlemeyi aç” düğmesine tıklayın veya Ayarlar’da “Önizleme / Deneysel özellikleri göster” seçeneğini açın.",
   "Preview feature: {group}. Preview is turned off.": "Önizleme özelliği: {group}. Önizleme kapalı.",

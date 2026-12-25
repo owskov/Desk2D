@@ -9245,6 +9245,7 @@
   "openDuplicate.openCopy": "Open a second copy",
   "openDuplicate.differs": "\"{file}\" is already open, but this file has different contents (another file with the same name, or the file has changed). It opens in a new tab: \"{tab}\".",
   "openDuplicate.unknown": "\"{file}\" is already open, but Desk2D cannot tell whether this is the same file. It opens in a new tab: \"{tab}\".",
+  "openDuplicate.renamedNew": "The new drawing \"{from}\" is now called \"{to}\", so it can be told apart from the opened file \"{file}\". It has not been saved yet.",
   "Already open: {file}. Switched to its tab.": "Already open: {file}. Switched to its tab.",
   "{cmd} is a Preview feature ({group}). Preview is turned off: click “Turn on Preview”, or turn on “Show Preview / Experimental Features” in Settings.": "{cmd} is a Preview feature ({group}). Preview is turned off: click “Turn on Preview”, or turn on “Show Preview / Experimental Features” in Settings.",
   "Preview feature: {group}. Preview is turned off.": "Preview feature: {group}. Preview is turned off.",

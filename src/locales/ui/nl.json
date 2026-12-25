@@ -9245,6 +9245,7 @@
   "openDuplicate.openCopy": "Tweede kopie openen",
   "openDuplicate.differs": "\"{file}\" is al geopend, maar dit bestand heeft een andere inhoud (een ander bestand met dezelfde naam, of het bestand is gewijzigd). Het wordt geopend in een nieuw tabblad: \"{tab}\".",
   "openDuplicate.unknown": "\"{file}\" is al geopend, maar Desk2D kan niet bepalen of dit hetzelfde bestand is. Het wordt geopend in een nieuw tabblad: \"{tab}\".",
+  "openDuplicate.renamedNew": "De nieuwe tekening \"{from}\" heet nu \"{to}\", zodat je hem kunt onderscheiden van het geopende bestand \"{file}\". Hij is nog niet opgeslagen.",
   "Already open: {file}. Switched to its tab.": "Al geopend: {file}. Overgeschakeld naar het tabblad.",
   "{cmd} is a Preview feature ({group}). Preview is turned off: click “Turn on Preview”, or turn on “Show Preview / Experimental Features” in Settings.": "{cmd} is een voorvertoningsfunctie ({group}). Voorvertoning staat uit: klik op “Voorvertoning aanzetten” of zet “Voorvertoning / Experimentele functies tonen” aan in Instellingen.",
   "Preview feature: {group}. Preview is turned off.": "Voorvertoningsfunctie: {group}. Voorvertoning staat uit.",

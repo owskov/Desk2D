@@ -9245,6 +9245,7 @@
   "openDuplicate.openCopy": "Abrir uma segunda cópia",
   "openDuplicate.differs": "\"{file}\" já está aberto, mas este arquivo tem outro conteúdo (outro arquivo com o mesmo nome, ou o arquivo foi alterado). Ele abre em uma nova aba: \"{tab}\".",
   "openDuplicate.unknown": "\"{file}\" já está aberto, mas o Desk2D não consegue saber se é o mesmo arquivo. Ele abre em uma nova aba: \"{tab}\".",
+  "openDuplicate.renamedNew": "O novo desenho \"{from}\" agora se chama \"{to}\", para que você possa distingui-lo do arquivo aberto \"{file}\". Ele ainda não foi salvo.",
   "Already open: {file}. Switched to its tab.": "Já aberto: {file}. Mudou para a sua aba.",
   "{cmd} is a Preview feature ({group}). Preview is turned off: click “Turn on Preview”, or turn on “Show Preview / Experimental Features” in Settings.": "{cmd} é um recurso de prévia ({group}). A prévia está desativada: clique em “Ativar prévia” ou ative “Mostrar recursos de prévia / experimentais” nas Configurações.",
   "Preview feature: {group}. Preview is turned off.": "Recurso de prévia: {group}. A prévia está desativada.",

@@ -9294,6 +9294,7 @@
   "openDuplicate.openCopy": "打开第二个副本",
   "openDuplicate.differs": "\"{file}\" 已打开，但此文件内容不同（同名的另一个文件，或文件已更改）。将在新选项卡中打开：\"{tab}\"。",
   "openDuplicate.unknown": "\"{file}\" 已打开，但 Desk2D 无法确定是否为同一文件。将在新选项卡中打开：\"{tab}\"。",
+  "openDuplicate.renamedNew": "新图纸\"{from}\"现已更名为\"{to}\"，以便与已打开的文件\"{file}\"区分。它尚未保存。",
   "Already open: {file}. Switched to its tab.": "已打开：{file}。已切换到其选项卡。",
   "{cmd} is a Preview feature ({group}). Preview is turned off: click “Turn on Preview”, or turn on “Show Preview / Experimental Features” in Settings.": "{cmd} 是预览功能（{group}）。预览已关闭：请点击“打开预览”，或在“设置”中打开“显示预览 / 实验性功能”。",
   "Preview feature: {group}. Preview is turned off.": "预览功能：{group}。预览已关闭。",

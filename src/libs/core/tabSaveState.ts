@@ -48,6 +48,8 @@ interface DrawingTab extends TabSaveSnapshot {
   beditSession?: { dirty?: boolean } | null;
   /** Fingerprint of the file bytes the tab holds (`fileFingerprint`), used to recognise the same file opened again. */
   openedContentHash?: string;
+  /** Set until the drawing is first saved: a new drawing that is no file yet (see `startDrawingTab.ts`). */
+  newDrawing?: boolean;
 }
 
 export interface DrawingSave {
@@ -69,7 +71,7 @@ export function applyDrawingSave<T extends DrawingTab>(tab: T, save: DrawingSave
   if (!confirmed || !lossless || tab.tabId !== snapshot.tabId ||
       tab.editRevision !== snapshot.editRevision || tab.sourceFileName !== snapshot.sourceFileName ||
       tab.beditSession?.dirty || snapshot.beditSession?.dirty) return tab;
-  return { ...tab, ...tabStateAfterSave(tab, snapshot, fileName), openedContentHash: save.contentHash ?? undefined };
+  return { ...tab, ...tabStateAfterSave(tab, snapshot, fileName), openedContentHash: save.contentHash ?? undefined, newDrawing: undefined };
 }
 
 /** A close-all request must not consume a new tab opened during the write. */
