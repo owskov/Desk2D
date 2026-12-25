@@ -23,7 +23,7 @@ export default {
     const url = `${baseUrl}/?notrack=1`;
 
     const openApp = async (page) => {
-      await page.goto(url, { waitUntil: 'load' });
+      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       await waitForDesk2dReady(page, { requireTestHooks: true, timeoutMs: 60_000 });
     };
     const skipSetup = async (page) => {
@@ -189,7 +189,7 @@ export default {
     };
 
     const withSession = async (fn) => {
-      const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, acceptDownloads: true });
+      const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, acceptDownloads: true, serviceWorkers: 'block' });
       try { return await fn(context); }
       finally { await context.close().catch(() => {}); }
     };
@@ -394,7 +394,7 @@ export default {
       const text = (await notice.innerText()).trim();
       assert(/Ctrl\+S/.test(text), `The message does not say how to save: "${text}"`);
       page.once('dialog', (d) => d.accept().catch(() => {}));
-      await page.reload({ waitUntil: 'load' });
+      await page.reload({ waitUntil: 'domcontentloaded', timeout: 60_000 });
       await waitForDesk2dReady(page, { requireTestHooks: true, timeoutMs: 60_000 });
       const got = await offered(page, 1);
       assert(got.length === 1 && got[0] === total, `Without IndexedDB F5 did not offer the drawing: ${JSON.stringify(got)}`);
@@ -433,7 +433,7 @@ export default {
           db.close();
         });
         page.once('dialog', (d) => d.accept().catch(() => {}));
-        await page.reload({ waitUntil: 'load' });
+        await page.reload({ waitUntil: 'domcontentloaded', timeout: 60_000 });
         await waitForDesk2dReady(page, { requireTestHooks: true, timeoutMs: 60_000 });
         const got = await offered(page, 3);
         // The old large copy has no object list (beta.38): its line shows no count until it is restored.
