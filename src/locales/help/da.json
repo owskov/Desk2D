@@ -782,7 +782,9 @@
         "tung",
         "stor",
         "rds",
-        "flere vinduer"
+        "flere vinduer",
+        "autogem",
+        "lukning"
       ],
       "steps": [
         "Hvert åbent vindue har sin egen isolerede autosave-plads (sikkert ved flere faner og Windows RDS-flerbruger-servere).",
