@@ -39,6 +39,7 @@ import {
   getToleranceDisplayRows,
   hasRichMTextCodes,
   isEntityVisible,
+  joggedDimensionSegments,
   layoutToleranceCell,
   parseRichMText,
   parseToleranceCellTokens,
@@ -695,8 +696,9 @@ function renderEntitySvg(
           parts.push(`<line x1="${fmt(start.x)}" y1="${Y(start.y)}" x2="${fmt(end.x)}" y2="${Y(end.y)}" ${strokeAttrs}/>`);
         }
       } else if (g.jogPath && g.jogPath.length >= 2) {
-        const d = `M ${fmt(g.jogPath[0].x)} ${Y(g.jogPath[0].y)} ` + g.jogPath.slice(1).map((p) => `L ${fmt(p.x)} ${Y(p.y)}`).join(' ');
-        parts.push(`<path d="${d}" ${strokeAttrs}/>`);
+        for (const [a, b] of joggedDimensionSegments(entity, g, doc)) {
+          parts.push(`<path d="M ${fmt(a.x)} ${Y(a.y)} L ${fmt(b.x)} ${Y(b.y)}" ${strokeAttrs}/>`);
+        }
       } else if (g.arc) {
         const pts = sampleArc(g.arc, undefined, 24);
         const commands: string[] = [];

@@ -2238,19 +2238,86 @@ export function computeJoggedRadiusPath(dim: DimensionEntity, arrowWorld: number
   const tj = along(jog);
   const vj = (jog.x - p1.x) * n.x + (jog.y - p1.y) * n.y;
   const span = r - tj;
+  const absSpan = Math.abs(span);
+  if (!(absSpan > 1e-9)) return undefined;
   const dir = span < 0 ? -1 : 1;
   const inline = Math.abs(vj) < arrowWorld * 0.5;
-  const half = Math.min(inline ? arrowWorld * 0.5 : Math.abs(vj) / 2, Math.abs(span) / 2);
-  const lo = Math.min(tj, r) + half;
-  const hi = Math.max(tj, r) - half;
-  const tm = Math.max(lo, Math.min(hi, along(textPos)));
+  // Always keep a non-zero radial stub at both rim and override-center ends so the arrowhead leg never collapses.
+  const minStub = Math.min(absSpan * 0.2, Math.max(arrowWorld * 1.5, 1e-3));
+  const maxHalf = Math.max(0, absSpan * 0.5 - minStub);
+  const half = Math.min(inline ? arrowWorld * 0.5 : Math.abs(vj) / 2, maxHalf);
+  const lo = Math.min(tj, r) + half + minStub;
+  const hi = Math.max(tj, r) - half - minStub;
+  const tm = lo <= hi ? Math.max(lo, Math.min(hi, along(textPos))) : (tj + r) * 0.5;
 
   const path = [at(r, 0), at(tm + dir * half, 0)];
-  if (inline) {
+  if (inline && half > 1e-6) {
     path.push(at(tm + dir * half * 0.35, half * 1.5), at(tm - dir * half * 0.35, -half * 1.5));
   }
   path.push(at(tm - dir * half, vj), { x: jog.x, y: jog.y });
   return path;
+}
+
+/** Axis-aligned clearance box (polygon + bounds) around a horizontal radial/jogged dimension label. */
+function joggedLabelClearanceBox(
+  label: string,
+  textPos: Point2D,
+  ds: DimStyle,
+  sc: number,
+): { minX: number; minY: number; maxX: number; maxY: number; poly: Point2D[]; center: Point2D } {
+  const th = Math.max(1e-6, ds.textHeight * sc);
+  const wrapW = ds.multilineWrapWidth && ds.multilineWrapWidth > 0 ? ds.multilineWrapWidth * sc : undefined;
+  const rows = wrapDimLabel(label, wrapW, th);
+  const maxW = Math.max(th, ...rows.map((row) => estimateTextWidth(row, th)));
+  const halfW = maxW * 0.5;
+  const pad = th * 0.35;
+  const baseY = textPos.y + th * 0.35;
+  const minX = textPos.x - halfW - pad;
+  const maxX = textPos.x + halfW + pad;
+  const minY = baseY - th * TEXT_DESCENT - pad;
+  const maxY = baseY + (Math.max(1, rows.length) - 1) * th * TEXT_LINE_PITCH + th * TEXT_ASCENT + pad;
+  return {
+    minX,
+    minY,
+    maxX,
+    maxY,
+    poly: [
+      { x: minX, y: minY },
+      { x: maxX, y: minY },
+      { x: maxX, y: maxY },
+      { x: minX, y: maxY },
+    ],
+    center: { x: (minX + maxX) * 0.5, y: (minY + maxY) * 0.5 },
+  };
+}
+
+/**
+ * Visible segments of a DIMJOGGED path, clipped cleanly outside the label clearance box so
+ * the jogged line never draws through the radius text (shared by Canvas, PDF, SVG, DXF, DWG).
+ */
+export function joggedDimensionSegments(
+  dim: DimensionEntity,
+  g: ComputedDimension,
+  doc: CadDocument,
+): Array<[Point2D, Point2D]> {
+  if (!g.jogPath || g.jogPath.length < 2) return [];
+  const ds = resolveDimStyle(dim, doc);
+  const sc = dim.dimScale ?? ds.scale ?? 1;
+  const box = joggedLabelClearanceBox(g.label, g.textPoint, ds, sc);
+  const out: Array<[Point2D, Point2D]> = [];
+  for (let i = 1; i < g.jogPath.length; i++) {
+    const a = g.jogPath[i - 1];
+    const b = g.jogPath[i];
+    if (dist(a, b) <= 1e-9) continue;
+    const [inside] = clipSegmentToPolygons(a, b, [box.poly]);
+    if (!inside) {
+      out.push([a, b]);
+    } else {
+      if (dist(a, inside.p1) > 1e-6) out.push([a, inside.p1]);
+      if (dist(inside.p2, b) > 1e-6) out.push([inside.p2, b]);
+    }
+  }
+  return out;
 }
 
 function formatNumberWithDimStyle(val: number, ds: CadDocument['dimStyle'], prec: number): string {
@@ -2627,6 +2694,49 @@ export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument,
     const arcSpan = resolveRadialArcSpan(dim, doc);
     const extensionArc = arcSpan && r > 1e-6 ? computeRadialExtensionArc(dim.p1, r, rimAng, arcSpan, extOff, extExt) : undefined;
     const jogPath = dim.dimType === 'jogged' && dim.jogPoint ? computeJoggedRadiusPath(dim, arrWorld) : undefined;
+    // When DIMJOGGED text is placed outside the rim, beyond the override center, or off to the side,
+    // connect it cleanly to the jogged path and stop at the outer edge of the label clearance box.
+    let jogLeaderStart: Point2D | undefined;
+    let jogLeaderEnd: Point2D | undefined;
+    if (showRadialLeader && dim.dimType === 'jogged' && jogPath && jogPath.length >= 2 && dim.jogPoint && r > 1e-6) {
+      const box = joggedLabelClearanceBox(label, dim.textPos, ds, sc);
+      const th = ds.textHeight * sc;
+      let intersectsBox = false;
+      let nearestPt = jogPath[0];
+      let nearestDist = Infinity;
+      for (let i = 1; i < jogPath.length; i++) {
+        if (segmentIntersectsRect(jogPath[i - 1], jogPath[i], box.minX, box.minY, box.maxX, box.maxY)) {
+          intersectsBox = true;
+          break;
+        }
+        const proj = closestPointOnSegment(box.center, jogPath[i - 1], jogPath[i]);
+        if (proj.dist < nearestDist) {
+          nearestDist = proj.dist;
+          nearestPt = proj.point;
+        }
+      }
+      if (!intersectsBox) {
+        const u = unitDir(dim.p1, dim.p2);
+        const alongText = (dim.textPos.x - dim.p1.x) * u.x + (dim.textPos.y - dim.p1.y) * u.y;
+        const alongJog = (dim.jogPoint.x - dim.p1.x) * u.x + (dim.jogPoint.y - dim.p1.y) * u.y;
+        const loAlong = Math.min(r, alongJog);
+        const hiAlong = Math.max(r, alongJog);
+        const anchor =
+          alongText > hiAlong
+            ? (r >= alongJog ? jogPath[0] : jogPath[jogPath.length - 1])
+            : alongText < loAlong
+              ? (r <= alongJog ? jogPath[0] : jogPath[jogPath.length - 1])
+              : nearestPt;
+        const [inside] = clipSegmentToPolygons(anchor, box.center, [box.poly]);
+        const endPt = inside ? inside.p1 : undefined;
+        // Connect whenever detached outside the clearance box by at least 0.35 × textHeight (or beyond either end).
+        const farEnough = endPt && (dist(anchor, endPt) > th * 0.35 || alongText > hiAlong || alongText < loAlong);
+        if (farEnough && dist(anchor, endPt) > 1e-4) {
+          jogLeaderStart = anchor;
+          jogLeaderEnd = endPt;
+        }
+      }
+    }
     return {
       value: val,
       label,
@@ -2634,7 +2744,11 @@ export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument,
       dimLineEnd: dEnd,
       textPoint: dim.textPos,
       textAngle: 0,
-      ...(leaderEnd ? { ext1Start: dEnd, ext1End: leaderEnd } : {}),
+      ...(jogLeaderStart && jogLeaderEnd
+        ? { ext1Start: jogLeaderStart, ext1End: jogLeaderEnd }
+        : leaderEnd
+          ? { ext1Start: dEnd, ext1End: leaderEnd }
+          : {}),
       ...(oppositeTail ?? {}),
       ...(extensionArc ? { extensionArc } : {}),
       ...(textOutside ? { radialArrowOutside: true } : {}),
@@ -2757,9 +2871,16 @@ export function computeDimensionArrowheads(
   if (dim.dimType === 'radius' || dim.dimType === 'jogged') {
     // Radius & jogged dimensions place ONE arrowhead on the circle rim (never at the circle center!)
     if (g.jogPath && g.jogPath.length >= 2) {
-      const span = Math.abs(dist(dim.p1, dim.p2) - ((dim.jogPoint ? (dim.jogPoint.x - dim.p1.x) * unitDir(dim.p1, dim.p2).x + (dim.jogPoint.y - dim.p1.y) * unitDir(dim.p1, dim.p2).y : 0)));
-      const sz = Math.min(arrSize, Math.max(1e-3, span * 0.4));
-      return [make(g.jogPath[0], angleBetweenPoints(g.jogPath[0], g.jogPath[1]), sz)];
+      const r = dist(dim.p1, dim.p2);
+      if (r <= 1e-9) return [];
+      const u = unitDir(dim.p1, dim.p2);
+      const tj = dim.jogPoint ? (dim.jogPoint.x - dim.p1.x) * u.x + (dim.jogPoint.y - dim.p1.y) * u.y : 0;
+      const span = r - tj;
+      const rimAng = angleBetweenPoints(dim.p1, dim.p2);
+      // Always align arrowhead along the true radial axis (never degenerate when jogPath[0]≈jogPath[1]).
+      const dir = span >= 0 ? rimAng + Math.PI : rimAng;
+      const sz = Math.min(arrSize, Math.max(1e-3, Math.abs(span) * 0.45));
+      return [make(g.jogPath[0], dir, sz)];
     }
     if (dist(g.dimLineStart, g.dimLineEnd) <= 1e-4) return [];
     const dir = g.radialArrowOutside
@@ -7102,13 +7223,9 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
     const th = ds.textHeight * sc;
     const out: CadEntity[] = [];
     if (g.jogPath && g.jogPath.length >= 2) {
-      out.push({
-        ...style,
-        id: createId(),
-        type: 'polyline',
-        vertices: g.jogPath.map((p) => ({ x: p.x, y: p.y })),
-        closed: false,
-      } as PolylineEntity);
+      for (const [a, b] of joggedDimensionSegments(entity, g, doc)) {
+        out.push({ ...style, id: createId(), type: 'line', p1: a, p2: b });
+      }
     } else if (g.arc) {
       out.push({
         ...style,

@@ -53,6 +53,7 @@ import {
   CadDocument,
   CadEntity,
   computeDimensionGeometry,
+  joggedDimensionSegments,
   computeDimensionTextPos,
   computeDimensionTicks,
   computeMLineOutlineSegments,
@@ -1116,15 +1117,8 @@ function emitDimensionPrimitives(
   const th = ds.textHeight * sc;
   const dimArc = e.dimType === 'arcLength' && g.arc ? arcLengthPrimitives(e, g, doc) : undefined;
   if (g.jogPath && g.jogPath.length >= 2) {
-    if (isClipped) {
-      emitClippedPath(b, e, g.jogPath, false, activeClips, ownerHandle, inPaperSpace);
-    } else {
-      b.pair(0, 'LWPOLYLINE');
-      writeCommonProps(b, e, ownerHandle, inPaperSpace);
-      b.pair(100, 'AcDbPolyline');
-      b.pair(90, g.jogPath.length);
-      b.pair(70, 0);
-      for (const p of g.jogPath) { b.pair(10, p.x); b.pair(20, p.y); }
+    for (const [a, z] of joggedDimensionSegments(e, g, doc)) {
+      emitDxfLine(b, e, a, z, activeClips, ownerHandle, inPaperSpace);
     }
   } else if (g.arc) {
     if (isClipped && !dimArc) {

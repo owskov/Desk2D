@@ -31,6 +31,7 @@ import {
   CadDocument,
   CadEntity,
   computeDimensionGeometry,
+  joggedDimensionSegments,
   computeDimensionTextPos,
   getToleranceDisplayRows,
   computeDimensionTicks,
@@ -648,7 +649,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
     if (dimArc) {
       for (const arc of dimArc.arcs) writeArc(layerIdx, arc.center, arc.radius, arc.startAngle, arc.endAngle);
     } else if (g.jogPath && g.jogPath.length >= 2) {
-      writePolyline(layerIdx, g.jogPath, false);
+      for (const [a, z] of joggedDimensionSegments(e, g, doc)) writeLine(layerIdx, a, z);
     } else if (g.arc) {
       writeArc(layerIdx, g.arc.center, g.arc.radius, g.arc.startAngle, g.arc.endAngle);
     } else {

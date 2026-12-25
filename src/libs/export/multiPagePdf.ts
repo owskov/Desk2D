@@ -49,6 +49,7 @@ import {
   hexToRgb,
   isEntityPlotted,
   isEntityVisible,
+  joggedDimensionSegments,
   layoutToleranceCell,
   parseToleranceCellTokens,
   plotPointMarkSizeMm,
@@ -2325,7 +2326,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       } else if (hasBreaks) {
         for (const segment of openJogGap(dimensionStrokeSegments(entity, g, doc), jogLine)) stroke(segment);
       } else if (g.jogPath && g.jogPath.length >= 2) {
-        stroke(g.jogPath);
+        for (const seg of joggedDimensionSegments(entity, g, doc)) stroke(seg);
       } else if (g.arc) {
         stroke(sampleArc(g.arc, undefined, 24));
       } else {

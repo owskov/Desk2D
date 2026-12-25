@@ -3287,12 +3287,24 @@ export function tryHandleV3CommandPoint(
               logs: ['DIMJOGGED: Click on the rim of the selected circle/arc (Esc to start over and pick another).'],
             };
           }
+          const rimAng = angleBetweenPoints(hit.e.center, pt);
+          const rimPt = {
+            x: hit.e.center.x + hit.e.radius * Math.cos(rimAng),
+            y: hit.e.center.y + hit.e.radius * Math.sin(rimAng),
+          };
+          const arcSpan =
+            hit.e.type === 'arc'
+              ? hit.e.clockwise
+                ? { startAngle: hit.e.endAngle, endAngle: hit.e.startAngle }
+                : { startAngle: hit.e.startAngle, endAngle: hit.e.endAngle }
+              : undefined;
           return {
             nextState: {
               ...state,
               step: 1,
               entityIds: [hit.e.id],
-              points: [hit.e.center, pt],
+              ...(arcSpan ? { arcSpan } : {}),
+              points: [hit.e.center, rimPt],
               prompt: 'DIMJOGGED: Specify jogged override center location:',
             },
           };
