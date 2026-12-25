@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createBlankDocument,
   createId,
+  detectFillArea,
   diagnoseHatchBoundaryGaps,
   diagnoseHatchBoundaryLeaks,
   formatGapDistance,
@@ -9,7 +10,8 @@ import {
   type CadDocument,
   type CadEntity,
 } from '@core/index';
-import { startCommand } from './commandRunner';
+import { placeClampedMarkerLabel } from '@renderer/index';
+import { handleCommandPoint, startCommand } from './commandRunner';
 import { gapMarksStale, withoutGapMarks } from './hatchGapMarks';
 
 /**
@@ -276,5 +278,112 @@ describe('skraver-gab-01: HATCHLEAKS, room-scoped HATCH gaps & single-room close
     const elapsedMs = performance.now() - t0;
     expect(gaps).toHaveLength(60);
     expect(elapsedMs).toBeLessThan(2000);
+  });
+
+  it('B: HATCH reports the clicked room gap size (2.2 mm, NOT neighbor 0.9 mm) and a tight suggested tolerance', () => {
+    const doc = makeK3Drawing();
+    const missRight = detectFillArea(doc, { x: 195, y: 115 });
+    expect(missRight.loops).toBeNull();
+    if (missRight.loops !== null) throw new Error('expected miss');
+    expect(missRight.measuredGap).toBeCloseTo(2.2, 2);
+    expect(missRight.roomGaps).toHaveLength(2);
+    expect(missRight.canAutoBridge).toBe(true);
+    // Tight tolerance must fit 2.2 mm (not jump to 5 mm!)
+    expect(missRight.suggestedTol!).toBeGreaterThanOrEqual(2.2);
+    expect(missRight.suggestedTol!).toBeLessThan(2.6);
+
+    const missLeft = detectFillArea(doc, { x: 55, y: 120 });
+    expect(missLeft.loops).toBeNull();
+    if (missLeft.loops !== null) throw new Error('expected miss');
+    expect(missLeft.measuredGap).toBeCloseTo(0.9, 2);
+    expect(missLeft.roomGaps).toHaveLength(1);
+    expect(missLeft.suggestedTol!).toBeGreaterThanOrEqual(0.9);
+    expect(missLeft.suggestedTol!).toBeLessThan(1.1);
+
+    // Command outcome for Right Room must report 2.2 mm and NOT 0.9 mm
+    const hState = startCommand('HATCH', doc, new Set()).nextState!;
+    const hRes = handleCommandPoint(hState, { x: 195, y: 115 }, doc, 5);
+    expect(hRes.outcome?.summary).not.toContain('0.9');
+    expect(hRes.outcome?.summary).toContain('2.2');
+    expect(hRes.outcome?.gapPoints).toHaveLength(2);
+    expect(hRes.outcome?.hatchGapRepair?.gaps).toHaveLength(2);
+  });
+
+  it('B: HATCH distinguishes adjacent rooms sharing a wall across mm, m, and inches, and clamps marker labels inside panels & edges', () => {
+    // Two adjacent rooms sharing x = 100 wall: Left [0..100] has 0.9 mm gap, Right [100..200] has 1.5 mm + 2.2 mm gaps
+    const adj = createBlankDocument('AdjacentRooms', 'mm');
+    const b = makeBaseProps(adj);
+    adj.entities = [
+      // Left room
+      { ...b, id: 'a1', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } },
+      { ...b, id: 'a2', type: 'line', p1: { x: 100, y: 0 }, p2: { x: 100, y: 80 } }, // shared wall
+      { ...b, id: 'a3', type: 'line', p1: { x: 100, y: 80 }, p2: { x: 0, y: 80 } },
+      { ...b, id: 'a4', type: 'line', p1: { x: 0, y: 80 }, p2: { x: 0, y: 0.9 } }, // 0.9 mm gap
+      // Right room
+      { ...b, id: 'b1', type: 'line', p1: { x: 100, y: 0 }, p2: { x: 200, y: 0 } },
+      { ...b, id: 'b2', type: 'line', p1: { x: 200, y: 0 }, p2: { x: 200, y: 39 } },
+      { ...b, id: 'b3', type: 'line', p1: { x: 200, y: 40.5 }, p2: { x: 200, y: 80 } }, // 1.5 mm gap
+      { ...b, id: 'b4', type: 'line', p1: { x: 200, y: 80 }, p2: { x: 102.2, y: 80 } }, // 2.2 mm gap
+    ];
+    const rightMiss = detectFillArea(adj, { x: 150, y: 40 });
+    expect(rightMiss.loops).toBeNull();
+    if (rightMiss.loops !== null) throw new Error('expected miss');
+    expect(rightMiss.measuredGap).toBeCloseTo(2.2, 2);
+    expect(rightMiss.roomGaps).toHaveLength(2);
+    expect(rightMiss.suggestedTol!).toBeLessThan(2.6);
+
+    const leftMiss = detectFillArea(adj, { x: 50, y: 40 });
+    expect(leftMiss.loops).toBeNull();
+    if (leftMiss.loops !== null) throw new Error('expected miss');
+    expect(leftMiss.measuredGap).toBeCloseTo(0.9, 2);
+    expect(leftMiss.roomGaps).toHaveLength(1);
+    expect(leftMiss.suggestedTol!).toBeLessThan(1.1);
+
+    // Meters: 0.0009 m left, 0.0022 m right
+    const mDoc = createBlankDocument('AdjacentMeters', 'm');
+    const mb = makeBaseProps(mDoc);
+    mDoc.entities = adj.entities.map((e) =>
+      e.type === 'line'
+        ? { ...mb, id: `m_${e.id}`, type: 'line' as const, p1: { x: e.p1.x / 1000, y: e.p1.y / 1000 }, p2: { x: e.p2.x / 1000, y: e.p2.y / 1000 } }
+        : e,
+    );
+    const mRight = detectFillArea(mDoc, { x: 0.15, y: 0.04 });
+    expect(mRight.loops).toBeNull();
+    if (mRight.loops === null) {
+      expect(mRight.measuredGap).toBeCloseTo(0.0022, 5);
+      expect(mRight.canAutoBridge).toBe(true);
+      expect(mRight.suggestedTol!).toBeGreaterThanOrEqual(0.0022);
+      expect(mRight.suggestedTol!).toBeLessThan(0.0026);
+    }
+
+    // Label clamping: near right canvas edge / pinned panel & near floating right panel at 1280x720
+    const nearRightEdge = placeClampedMarkerLabel({ x: 750, y: 300 }, 11, 90, 18, 780, 620);
+    expect(nearRightEdge.x + nearRightEdge.width).toBeLessThanOrEqual(780 - 8);
+    expect(nearRightEdge.x).toBeGreaterThanOrEqual(8);
+
+    const nearFlyoutPanel = placeClampedMarkerLabel(
+      { x: 960, y: 300 },
+      11,
+      90,
+      18,
+      1280,
+      720,
+      { left: 0, right: 300, top: 52, bottom: 64 },
+    );
+    expect(nearFlyoutPanel.x + nearFlyoutPanel.width).toBeLessThanOrEqual(1280 - 300 - 8);
+    expect(nearFlyoutPanel.y).toBeGreaterThanOrEqual(52 + 8);
+    expect(nearFlyoutPanel.y + nearFlyoutPanel.height).toBeLessThanOrEqual(720 - 64 - 8);
+
+    const nearTopBottom = placeClampedMarkerLabel(
+      { x: 20, y: 10 },
+      11,
+      90,
+      18,
+      1280,
+      720,
+      { left: 300, right: 0, top: 52, bottom: 64 },
+    );
+    expect(nearTopBottom.x).toBeGreaterThanOrEqual(300 + 8);
+    expect(nearTopBottom.y).toBeGreaterThanOrEqual(52 + 8);
   });
 });

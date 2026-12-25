@@ -1,8 +1,31 @@
-import { booleanLoops2D, dist, filterHatchLoopsByIslandMode, isBBoxValid, Point2D, pointInPolygon, polarPoint, polygonArea, polygonBooleanArea, type ExactLoopArea } from '@geom/index';
+import {
+  booleanLoops2D,
+  type BoundaryGap,
+  bulgeToArc,
+  closestPointOnArc,
+  dist,
+  distPointToSegment,
+  filterHatchLoopsByIslandMode,
+  isBBoxValid,
+  Point2D,
+  pointInPolygon,
+  polarPoint,
+  polygonArea,
+  polygonBooleanArea,
+  type PolylineVertex,
+  traceEnclosedPolyline,
+  type ExactLoopArea,
+} from '@geom/index';
 import type { AssociativeFillBoundary, CadDocument, CadEntity, CircleEntity, GradientStyle, Layer, RegionEntity } from './types';
 import { createId, detectEnclosedLoops, entityBBox, entityDistanceToPoint, exactFillLoopTags, extractClosedLoop, makeBaseProps } from './entityOps';
 import { isEntityVisible } from './colors';
-import { detectEnclosedLoopsWithGapTol } from './v4ModifyOps';
+import {
+  collectBoundaryGapPrimitives,
+  detectEnclosedLoopsWithGapTol,
+  diagnoseHatchBoundaryGaps,
+  suggestTightGapTolerance,
+  unitConnectEps,
+} from './v4ModifyOps';
 
 /**
  * Shared click-inside area detection for HATCH, GRADIENT and SUPERHATCH.
@@ -26,9 +49,11 @@ export interface FillAreaResult {
 export interface FillAreaMiss {
   loops: null;
   leakPoints: Point2D[];
-  /** Nearest measured gap distance (drawing units) near the pick point, when detectable. */
+  /** Boundary gap(s) belonging specifically to the clicked room (sorted largest first). */
+  roomGaps?: readonly BoundaryGap[];
+  /** Largest measured gap distance (drawing units) on the clicked room's boundary, when detectable. */
   measuredGap?: number | null;
-  /** Verified safe one-shot gap tolerance that closes the area around `pt` without mutating HPGAPTOL. */
+  /** Verified tight one-shot gap tolerance that closes the clicked room around `pt` without mutating HPGAPTOL. */
   suggestedTol?: number | null;
   /** True only when `suggestedTol` stays within the unit safety cap AND produces a closed area around `pt`. */
   canAutoBridge?: boolean;
@@ -347,60 +372,117 @@ export function detectFillArea(
   const region = withRegion(view, pt, detected.loops);
   const picked = withCircularShape(view, pt, region, region !== detected.loops);
   if (!picked) {
-    const sortedLeaks = detected.leakPoints
-      .slice()
-      .sort((a, b) => dist(a, pt) - dist(b, pt));
-    if (gapToleranceOverride !== undefined || sortedLeaks.length === 0) {
+    if (gapToleranceOverride !== undefined) {
+      const sortedLeaks = detected.leakPoints.slice().sort((a, b) => dist(a, pt) - dist(b, pt));
       return {
         loops: null,
         leakPoints: sortedLeaks,
+        roomGaps: [],
         measuredGap: null,
         suggestedTol: null,
         canAutoBridge: false,
       };
     }
 
-    const cap = maxSafeAutoHatchGap(doc.settings.units);
-    const nearLeaks = sortedLeaks.slice(0, 16);
-    let nearestPairGap = Infinity;
-    for (let i = 0; i < nearLeaks.length; i++) {
-      for (let j = i + 1; j < nearLeaks.length; j++) {
-        const d = dist(nearLeaks[i], nearLeaks[j]);
-        if (d > 1e-4 && d < nearestPairGap) nearestPairGap = d;
-      }
-    }
-    const measuredGap = Number.isFinite(nearestPairGap) ? Number(nearestPairGap.toFixed(3)) : null;
+    const units = doc.settings.units || 'mm';
+    const cap = maxSafeAutoHatchGap(units);
+    const connectEps = unitConnectEps(units);
+    const baseItems = collectBoundaryGapPrimitives(view);
+    const basePrims = baseItems.map((it) => it.prim);
+    const traceTol = Math.max(connectEps, 1e-4);
 
-    // Build verified candidate one-shot tolerances strictly within the unit safety cap
-    const candidates: number[] = [];
-    if (measuredGap !== null && measuredGap > gapTol && measuredGap <= cap) {
-      const padded = Math.min(cap, Number((measuredGap * 1.15 + Math.max(cap * 0.002, measuredGap * 0.05)).toFixed(3)));
-      candidates.push(padded);
-    }
-    const scale = cap / 25;
-    for (const baseStep of [0.5, 1.5, 5, 12, 25]) {
-      const step = Number((baseStep * scale).toFixed(4));
-      if (step > gapTol && step <= cap && !candidates.some((c) => Math.abs(c - step) < 1e-6)) {
-        candidates.push(step);
+    const distPointToBulgeLoop = (p: Point2D, verts: readonly PolylineVertex[]): number => {
+      let best = Infinity;
+      const n = verts.length;
+      for (let i = 0; i < n; i++) {
+        const a = verts[i];
+        const b = verts[(i + 1) % n];
+        const bulge = a.bulge ?? 0;
+        let d: number;
+        if (Math.abs(bulge) < 1e-9) {
+          d = distPointToSegment(p, a, b);
+        } else {
+          const arc = bulgeToArc(a, b, bulge);
+          d = arc ? closestPointOnArc(p, arc).dist : distPointToSegment(p, a, b);
+        }
+        if (d < best) best = d;
       }
-    }
-    candidates.sort((a, b) => a - b);
+      return best;
+    };
 
-    let suggestedTol: number | null = null;
-    for (const cand of candidates) {
-      const retry = detectEnclosedLoopsWithGapTol(view, pt, cand, islandMode);
-      if (retry.loops && retry.loops.length > 0) {
-        suggestedTol = cand;
-        break;
+    const findRoomGapsForLimit = (gaps: readonly BoundaryGap[], limit: number): BoundaryGap[] | null => {
+      const eligible = gaps.filter((g) => g.size <= limit + connectEps);
+      if (eligible.length === 0) return null;
+      const bridged = [
+        ...basePrims,
+        ...eligible.map((g) => ({ kind: 'segment' as const, p1: g.p1, p2: g.p2 })),
+      ];
+      const traced = traceEnclosedPolyline(bridged, pt, traceTol);
+      if (!traced || traced.length < 2) return null;
+      const onRoom: BoundaryGap[] = [];
+      for (const g of eligible) {
+        const matchTol = Math.max(connectEps * 25, traceTol * 5, g.size * 0.02);
+        if (
+          distPointToBulgeLoop(g.point, traced) <= matchTol &&
+          distPointToBulgeLoop(g.p1, traced) <= matchTol &&
+          distPointToBulgeLoop(g.p2, traced) <= matchTol
+        ) {
+          onRoom.push(g);
+        }
       }
+      if (onRoom.length === 0) return null;
+      onRoom.sort((a, b) => b.size - a.size || a.point.x - b.point.x || a.point.y - b.point.y);
+      return onRoom;
+    };
+
+    // 1. Try gaps within the safe auto-bridge cap first — scoped strictly to the clicked room's traced boundary!
+    const autoGaps = diagnoseHatchBoundaryGaps(view, { gapTolerance: gapTol, maxGap: cap });
+    const roomAutoGaps = findRoomGapsForLimit(autoGaps, cap);
+    if (roomAutoGaps && roomAutoGaps.length > 0) {
+      const measuredGap = roomAutoGaps[0].size;
+      const suggestedTol = suggestTightGapTolerance(measuredGap, cap);
+      // Confirm that bridging ONLY this room's gaps closes an area around `pt`
+      const verifyBridged = [
+        ...basePrims,
+        ...roomAutoGaps.map((g) => ({ kind: 'segment' as const, p1: g.p1, p2: g.p2 })),
+      ];
+      const verified = traceEnclosedPolyline(verifyBridged, pt, traceTol);
+      if (verified && verified.length >= 2) {
+        return {
+          loops: null,
+          leakPoints: roomAutoGaps.flatMap((g) => [g.p1, g.p2]),
+          roomGaps: roomAutoGaps,
+          measuredGap,
+          suggestedTol,
+          canAutoBridge: true,
+        };
+      }
+    }
+
+    // 2. Wider openings (> safety cap, e.g. doorways): still identify the clicked room's opening so we report
+    //    its true width and refuse auto-bridging cleanly.
+    const wideLimit = cap * 20;
+    const wideGaps = diagnoseHatchBoundaryGaps(view, { gapTolerance: gapTol, maxGap: wideLimit });
+    const roomWideGaps = findRoomGapsForLimit(wideGaps, wideLimit);
+    if (roomWideGaps && roomWideGaps.length > 0) {
+      const measuredGap = roomWideGaps[0].size;
+      return {
+        loops: null,
+        leakPoints: roomWideGaps.flatMap((g) => [g.p1, g.p2]),
+        roomGaps: roomWideGaps,
+        measuredGap,
+        suggestedTol: null,
+        canAutoBridge: false,
+      };
     }
 
     return {
       loops: null,
-      leakPoints: sortedLeaks,
-      measuredGap: measuredGap ?? suggestedTol,
-      suggestedTol,
-      canAutoBridge: suggestedTol !== null,
+      leakPoints: [],
+      roomGaps: [],
+      measuredGap: null,
+      suggestedTol: null,
+      canAutoBridge: false,
     };
   }
   const loops = normalizeFillLoops(picked);

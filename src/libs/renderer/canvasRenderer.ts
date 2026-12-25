@@ -191,6 +191,13 @@ export interface UxOutcomeFlash {
   durationMs: number;
 }
 
+export interface UxSafeInsets {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
 export interface UxCanvasOverlay {
   /**
    * The space the marks belong to ('model' or a layout id). Set: drawn only while that space is shown, also on a
@@ -276,6 +283,8 @@ export interface RenderOverlayState {
   hoveredConstraintId?: string | null;
   /** Non-mutating PASS 2 inspection highlights, markers, and post-action flashes */
   uxOverlay?: UxCanvasOverlay | null;
+  /** Viewport edge insets occupied by floating/flyout side panels or bottom/top HUD bars so labels never clip. */
+  uxSafeInsets?: UxSafeInsets;
   /** STRETCH / MSTRETCH live selection highlight and caught-vertex markers (PASS 2) */
   stretchOverlay?: StretchCommandOverlay | null;
   selectedConstraintId?: string | null;
@@ -1961,7 +1970,18 @@ function renderModelPaneOverlay(
 
   // 3c. Wave 1A non-mutating UX inspection markers, highlights, and post-action flashes (PASS 2 only)
   if (overlay.uxOverlay && (overlay.uxOverlay.space ?? 'model') === 'model') {
-    drawUxCanvasOverlay(ctx, doc, overlay.uxOverlay, toScreen, camera.zoom, overlay.theme, viewDiagWorld, width, height);
+    drawUxCanvasOverlay(
+      ctx,
+      doc,
+      overlay.uxOverlay,
+      toScreen,
+      camera.zoom,
+      overlay.theme,
+      viewDiagWorld,
+      width,
+      height,
+      overlay.uxSafeInsets,
+    );
   }
 
   // 3d. STRETCH / MSTRETCH live selection highlight & caught-vertex markers (PASS 2)
@@ -4157,6 +4177,41 @@ export function renderPaperSpaceLayout(
 const UX_OVERLAY_ENTITY_CAP = 150;
 const UX_OVERLAY_MARKER_CAP = 200;
 
+/**
+ * Place a canvas inspection marker label cleanly inside the visible safe area (flipping left when near the right
+ * edge or a side panel, and clamping inside window edges and floating panel insets).
+ */
+export function placeClampedMarkerLabel(
+  sp: Point2D,
+  markerRadius: number,
+  labelWidth: number,
+  labelHeight: number,
+  canvasWidth: number,
+  canvasHeight: number,
+  safeInsets?: UxSafeInsets,
+  terminal = false,
+): { x: number; y: number; width: number; height: number } {
+  const margin = Math.max(LABEL_MARGIN, 8);
+  const insetL = Math.max(0, safeInsets?.left ?? 0);
+  const insetR = Math.max(0, safeInsets?.right ?? 0);
+  const insetT = Math.max(0, safeInsets?.top ?? 0);
+  const insetB = Math.max(0, safeInsets?.bottom ?? 0);
+  const minLx = insetL + margin;
+  const maxLx = Math.max(minLx + labelWidth, canvasWidth - insetR - margin);
+  const minLy = insetT + margin;
+  const maxLy = Math.max(minLy + labelHeight, canvasHeight - insetB - margin);
+
+  const offset = markerRadius + 5;
+  let bx = terminal ? sp.x - labelWidth / 2 : sp.x + offset;
+  let by = terminal ? sp.y + markerRadius + 4 : sp.y - labelHeight / 2;
+  if (!terminal && bx + labelWidth > maxLx) {
+    bx = sp.x - offset - labelWidth;
+  }
+  bx = Math.max(minLx, Math.min(maxLx - labelWidth, bx));
+  by = Math.max(minLy, Math.min(maxLy - labelHeight, by));
+  return { x: bx, y: by, width: labelWidth, height: labelHeight };
+}
+
 function drawUxCanvasOverlay(
   ctx: CanvasRenderingContext2D,
   doc: CadDocument,
@@ -4167,6 +4222,7 @@ function drawUxCanvasOverlay(
   viewDiagWorld: number,
   width: number,
   height: number,
+  safeInsets?: UxSafeInsets,
 ): void {
   const isDark = theme === 'dark';
   const accentCyan = isDark ? '#38bdf8' : '#0284c7';
@@ -4284,10 +4340,10 @@ function drawUxCanvasOverlay(
     };
 
     const margin = Math.max(LABEL_MARGIN, 8);
-    const minLx = margin;
-    const maxLx = Math.max(margin + 20, width - margin);
-    const minLy = margin;
-    const maxLy = Math.max(margin + 20, height - margin);
+    const minLx = Math.max(0, safeInsets?.left ?? 0) + margin;
+    const maxLx = Math.max(minLx + 20, width - Math.max(0, safeInsets?.right ?? 0) - margin);
+    const minLy = Math.max(0, safeInsets?.top ?? 0) + margin;
+    const maxLy = Math.max(minLy + 20, height - Math.max(0, safeInsets?.bottom ?? 0) - margin);
 
     for (let oi = 0; oi < drawOrder.length; oi++) {
       const i = drawOrder[oi];
@@ -4360,17 +4416,20 @@ function drawUxCanvasOverlay(
           const tw = ctx.measureText(m.label).width + 10;
           const bh = 18;
           const offset = r + 5;
-          let bx = m.terminal ? sp.x - tw / 2 : sp.x + offset;
-          let by = m.terminal ? sp.y + r + 4 : sp.y - bh / 2;
+          let bx: number;
+          let by: number;
           if (m.stackWithSnap) {
+            bx = m.terminal ? sp.x - tw / 2 : sp.x + offset;
             if (bx + tw > maxLx) bx = Math.max(minLx, sp.x - offset - tw);
             const top = snapLabelTop(sp.y, height);
             const below = Math.max(sp.y + 5, top + SNAP_LABEL_HEIGHT + 5);
             by = below + bh <= maxLy ? below : top - 5 - bh;
-          } else {
-            if (bx + tw > maxLx) bx = sp.x - offset - tw;
             bx = Math.max(minLx, Math.min(maxLx - tw, bx));
             by = Math.max(minLy, Math.min(maxLy - bh, by));
+          } else {
+            const placed = placeClampedMarkerLabel(sp, r, tw, bh, width, height, safeInsets, Boolean(m.terminal));
+            bx = placed.x;
+            by = placed.y;
           }
           const skipForOverlap = !isActive && m.kind === 'gap' && overlapsAnyLabel(bx, by, bx + tw, by + bh);
           if (!skipForOverlap) {

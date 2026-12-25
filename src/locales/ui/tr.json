@@ -10078,5 +10078,7 @@
   "cmd.history::No boundary gaps found — all contours are closed.": "Sınır boşluğu bulunamadı — tüm konturlar kapalı.",
   "cmd.history::1 boundary gap found ({size}).": "1 sınır boşluğu bulundu ({size}).",
   "cmd.history::{count} boundary gaps found ({size}).": "{count} sınır boşluğu bulundu ({size}).",
-  "cmd.history::{count} boundary gaps found ({min}–{max} {unit}).": "{count} sınır boşluğu bulundu ({min}–{max} {unit})."
+  "cmd.history::{count} boundary gaps found ({min}–{max} {unit}).": "{count} sınır boşluğu bulundu ({min}–{max} {unit}).",
+  "cmd.history::Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.": "Sınır açık ({count} boşluk, en fazla {gap}) — boşluklar çizimde işaretlendi.",
+  "cmd.history::GRADIENT: Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.": "GRADIENT: Sınır açık ({count} boşluk, en fazla {gap}) — boşluklar çizimde işaretlendi."
 }

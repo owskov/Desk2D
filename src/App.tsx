@@ -59,6 +59,7 @@ import {
   boundsOfEntities,
   buildOneShotGapFill,
   formatGapDistance,
+  formatGapNumber,
   maxLeakGapForUnits,
   insertFillInDrawOrder,
   CadAssociationExt,
@@ -7672,21 +7673,36 @@ export const App: React.FC = () => {
             } else {
               setUxOverlay(withoutGapMarks);
             }
-          } else if (hatchOffer && res.outcome.gapPoints && res.outcome.gapPoints.length > 0) {
+          } else if (hatchOffer && ((hatchOffer.gaps && hatchOffer.gaps.length > 0) || (res.outcome.gapPoints && res.outcome.gapPoints.length > 0))) {
             const unit = doc.settings.units || 'mm';
-            const gapLabel =
-              hatchOffer.measuredGap != null
-                ? `${trUi('Gap', uiLang)} ~${Number(hatchOffer.measuredGap.toFixed(2))} ${unit}`
-                : trUi('Gap', uiLang);
-            setUxOverlay({
-              gapFor: { command: hatchOffer.command, tabId: currentTab.tabId },
-              markers: res.outcome.gapPoints.slice(0, 12).map((p, idx) => ({
-                point: p,
-                kind: 'gap' as const,
-                label: idx === 0 ? gapLabel : undefined,
-              })),
-              activeIndex: 0,
-            });
+            const gapWord = trUi('Gap', uiLang);
+            const roomGaps = hatchOffer.gaps ?? [];
+            if (roomGaps.length > 0) {
+              setUxOverlay({
+                gapFor: { command: hatchOffer.command, tabId: currentTab.tabId },
+                markers: roomGaps.slice(0, 24).map((g) => ({
+                  point: g.point,
+                  span: [g.p1, g.p2] as const,
+                  kind: 'gap' as const,
+                  label: `${gapWord} ${formatGapDistance(g.size, unit)}`,
+                })),
+                activeIndex: 0,
+              });
+            } else {
+              const gapLabel =
+                hatchOffer.measuredGap != null
+                  ? `${gapWord} ~${formatGapDistance(hatchOffer.measuredGap, unit)}`
+                  : gapWord;
+              setUxOverlay({
+                gapFor: { command: hatchOffer.command, tabId: currentTab.tabId },
+                markers: (res.outcome.gapPoints ?? []).slice(0, 12).map((p, idx) => ({
+                  point: p,
+                  kind: 'gap' as const,
+                  label: idx === 0 ? gapLabel : undefined,
+                })),
+                activeIndex: 0,
+              });
+            }
           } else if (res.outcome.cmd === 'HATCH' || res.outcome.cmd === 'GRADIENT') {
             // A later click of the same command (filled, or another message): the old gap marks are stale.
             setUxOverlay(withoutGapMarks);
@@ -7696,7 +7712,7 @@ export const App: React.FC = () => {
               ? (() => {
                   const tol = hatchOffer.suggestedTol;
                   const unit = doc.settings.units || 'mm';
-                  const tolStr = Number(tol.toFixed(2));
+                  const tolStr = formatGapNumber(tol, unit);
                   const verb =
                     hatchOffer.command === 'GRADIENT'
                       ? trBi("fill gradient", "fyld gradient", uiLang)
@@ -12319,6 +12335,22 @@ export const App: React.FC = () => {
           quickMeasureActive={quickMeasureActive}
           compareOverlay={currentTab.compareOverlay}
           uxOverlay={uxOverlay}
+          uxSafeInsets={{
+            left:
+              !isNarrowViewport &&
+              ((showPropsPanel && !panelPinned.props && sidePanelLayout.props.side === 'left') ||
+                (showLayersPanel && !panelPinned.layers && sidePanelLayout.layers.side === 'left'))
+                ? 300
+                : 0,
+            right:
+              !isNarrowViewport &&
+              ((showLayersPanel && !panelPinned.layers && sidePanelLayout.layers.side === 'right') ||
+                (showPropsPanel && !panelPinned.props && sidePanelLayout.props.side === 'right'))
+                ? 300
+                : 0,
+            top: activeCommand ? 52 : 8,
+            bottom: commandOutcome ? 64 : 8,
+          }}
           overlayPanels={
             <>
               {currentTab.compareSession ? (

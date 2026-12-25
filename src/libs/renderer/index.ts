@@ -7,6 +7,7 @@ export {
   computeWheelZoomFactor,
   computeTiledViewportRects,
   paperSheetPlacement,
+  placeClampedMarkerLabel,
   renderPlotPreview,
   subscribeRasterImageReady,
   getRasterImageReadyRev,
@@ -19,5 +20,6 @@ export {
   type UxCanvasOverlay,
   type UxInspectMarker,
   type UxOutcomeFlash,
+  type UxSafeInsets,
 } from './canvasRenderer';
 export * from './advancedDraw';

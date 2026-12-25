@@ -10030,5 +10030,7 @@
   "cmd.history::No boundary gaps found — all contours are closed.": "Nie znaleziono przerw obwiedni — wszystkie kontury są zamknięte.",
   "cmd.history::1 boundary gap found ({size}).": "Znaleziono 1 przerwę obwiedni ({size}).",
   "cmd.history::{count} boundary gaps found ({size}).": "Znaleziono {count} przerw obwiedni ({size}).",
-  "cmd.history::{count} boundary gaps found ({min}–{max} {unit}).": "Znaleziono {count} przerw obwiedni ({min}–{max} {unit})."
+  "cmd.history::{count} boundary gaps found ({min}–{max} {unit}).": "Znaleziono {count} przerw obwiedni ({min}–{max} {unit}).",
+  "cmd.history::Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.": "Obwiednia jest otwarta ({count} przerw, maks. {gap}) — przerwy oznaczone na rysunku.",
+  "cmd.history::GRADIENT: Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.": "GRADIENT: Obwiednia jest otwarta ({count} przerw, maks. {gap}) — przerwy oznaczone na rysunku."
 }

@@ -57,6 +57,7 @@ import {
   unitDir,
 } from '@geom/index';
 import {
+  formatGapDistance,
   getDesignatorPrefix,
   nextFreeDesignator,
   detectFillArea,
@@ -1147,6 +1148,8 @@ export interface HatchGapRepairOffer {
   measuredGap: number | null;
   suggestedTol: number | null;
   canAutoBridge: boolean;
+  /** Exact boundary gap(s) belonging to the clicked room (for accurate markers & single-room close). */
+  gaps?: readonly BoundaryGap[];
   customPatternName?: string;
   gradientStyle?: GradientStyle;
 }
@@ -4785,16 +4788,23 @@ function handleCommandPointInner(
       const detected = detectFillArea(doc, worldPt);
       if (!detected.loops) {
         const unit = doc.settings.units || 'mm';
-        const gapText =
-          detected.measuredGap != null
-            ? ` (~${Number(detected.measuredGap.toFixed(2))} ${unit})`
-            : '';
-        const summary =
-          detected.leakPoints.length > 0
-            ? detected.canAutoBridge
-              ? `Boundary is open${gapText} — gap marked on canvas.`
-              : `Open gap${gapText} is too wide to bridge automatically — close the opening first.`
-            : 'No closed boundary found around click point.';
+        const roomGaps = detected.roomGaps ?? [];
+        const gapStr = detected.measuredGap != null ? formatGapDistance(detected.measuredGap, unit) : '';
+        const gapText = gapStr ? ` (~${gapStr})` : '';
+        const hasGaps = roomGaps.length > 0 || detected.leakPoints.length > 0;
+        const summary = hasGaps
+          ? detected.canAutoBridge
+            ? roomGaps.length > 1 && gapStr
+              ? historyLine('Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.', {
+                  count: roomGaps.length,
+                  gap: gapStr,
+                })
+              : historyLine('Boundary is open{gap} — gap marked on canvas.', { gap: gapText })
+            : historyLine('Open gap{gap} is too wide to bridge automatically — close the opening first.', {
+                gap: gapText,
+              })
+          : 'No closed boundary found around click point.';
+        const markerPts = roomGaps.length > 0 ? roomGaps.map((g) => g.point) : detected.leakPoints.slice(0, 12);
         return {
           nextState: state,
           logs: [`HATCH: ${summary}`],
@@ -4804,13 +4814,15 @@ function handleCommandPointInner(
             tone: 'warn',
             zero: true,
             persistent: true,
-            gapPoints: detected.leakPoints.slice(0, 12),
+            gapPoints: markerPts,
+            boundaryGaps: roomGaps,
             hatchGapRepair: {
               command: 'HATCH',
               point: worldPt,
               measuredGap: detected.measuredGap ?? null,
               suggestedTol: detected.suggestedTol ?? null,
               canAutoBridge: Boolean(detected.canAutoBridge),
+              gaps: roomGaps,
               ...(state.pendingText ? { customPatternName: state.pendingText } : {}),
             },
           },

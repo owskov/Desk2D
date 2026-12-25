@@ -10030,5 +10030,7 @@
   "cmd.history::No boundary gaps found — all contours are closed.": "No boundary gaps found — all contours are closed.",
   "cmd.history::1 boundary gap found ({size}).": "1 boundary gap found ({size}).",
   "cmd.history::{count} boundary gaps found ({size}).": "{count} boundary gaps found ({size}).",
-  "cmd.history::{count} boundary gaps found ({min}–{max} {unit}).": "{count} boundary gaps found ({min}–{max} {unit})."
+  "cmd.history::{count} boundary gaps found ({min}–{max} {unit}).": "{count} boundary gaps found ({min}–{max} {unit}).",
+  "cmd.history::Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.": "Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.",
+  "cmd.history::GRADIENT: Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.": "GRADIENT: Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas."
 }

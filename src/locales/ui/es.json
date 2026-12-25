@@ -10030,5 +10030,7 @@
   "cmd.history::No boundary gaps found — all contours are closed.": "No se encontraron huecos en el contorno — todos los contornos están cerrados.",
   "cmd.history::1 boundary gap found ({size}).": "1 hueco de contorno encontrado ({size}).",
   "cmd.history::{count} boundary gaps found ({size}).": "{count} huecos de contorno encontrados ({size}).",
-  "cmd.history::{count} boundary gaps found ({min}–{max} {unit}).": "{count} huecos de contorno encontrados ({min}–{max} {unit})."
+  "cmd.history::{count} boundary gaps found ({min}–{max} {unit}).": "{count} huecos de contorno encontrados ({min}–{max} {unit}).",
+  "cmd.history::Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.": "El contorno está abierto ({count} huecos, máx. {gap}) — huecos marcados en el dibujo.",
+  "cmd.history::GRADIENT: Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.": "GRADIENT: El contorno está abierto ({count} huecos, máx. {gap}) — huecos marcados en el dibujo."
 }

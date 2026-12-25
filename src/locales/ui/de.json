@@ -10030,5 +10030,7 @@
   "cmd.history::No boundary gaps found — all contours are closed.": "Keine Umgrenzungslücken gefunden — alle Konturen sind geschlossen.",
   "cmd.history::1 boundary gap found ({size}).": "1 Umgrenzungslücke gefunden ({size}).",
   "cmd.history::{count} boundary gaps found ({size}).": "{count} Umgrenzungslücken gefunden ({size}).",
-  "cmd.history::{count} boundary gaps found ({min}–{max} {unit}).": "{count} Umgrenzungslücken gefunden ({min}–{max} {unit})."
+  "cmd.history::{count} boundary gaps found ({min}–{max} {unit}).": "{count} Umgrenzungslücken gefunden ({min}–{max} {unit}).",
+  "cmd.history::Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.": "Umgrenzung ist offen ({count} Lücken, max. {gap}) — Lücken in der Zeichnung markiert.",
+  "cmd.history::GRADIENT: Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.": "GRADIENT: Umgrenzung ist offen ({count} Lücken, max. {gap}) — Lücken in der Zeichnung markiert."
 }
