@@ -850,6 +850,35 @@ class StrokeBatcher {
     }
   }
 
+  /** Batch a single sub-pixel line stub (keeps zoomed-out dims/selected entities visible without flushing). */
+  tryAddSubpixelStub(
+    ctx: CanvasRenderingContext2D,
+    entity: CadEntity,
+    bboxMinX: number,
+    bboxMinY: number,
+    bboxMaxX: number,
+    bboxMaxY: number,
+    overrideColor?: string,
+    widthBoost = 0,
+  ): void {
+    const z = this.zoom;
+    const cx = this.camX;
+    const cy = this.camY;
+    const scx = this.screenCx;
+    const scy = this.screenCy;
+    const x1 = scx + (bboxMinX - cx) * z;
+    const y1 = scy - (bboxMinY - cy) * z;
+    let x2 = scx + (bboxMaxX - cx) * z;
+    const y2 = scy - (bboxMaxY - cy) * z;
+    if (overrideColor && Math.abs(x2 - x1) < 1 && Math.abs(y2 - y1) < 1) {
+      x2 = x1 + 1;
+    }
+    const b = this.getBucket(entity, undefined, overrideColor, widthBoost);
+    b.segs.push(x1, y1, x2, y2);
+    b.ops++;
+    if (b.ops >= BATCH_FLUSH_THRESHOLD) this.flushBucket(ctx, b);
+  }
+
   /**
    * Attempt to enqueue a plain curve primitive (`line`, `circle`, `arc`, `polyline` w/o wide stroke, `ellipse`, `spline`).
    * Returns `true` if handled by the batcher (including sub-pixel LOD cull); `false` if caller should flush & use `drawEntity`.
@@ -881,6 +910,9 @@ class StrokeBatcher {
       const hPx = (bboxMaxY - bboxMinY) * z;
       spanPx = wPx > hPx ? wPx : hPx;
       if (spanPx < 0.35 && (entity.type === 'line' || entity.type === 'polyline' || entity.type === 'circle' || entity.type === 'arc' || entity.type === 'ellipse' || entity.type === 'spline')) {
+        if (overrideColor === SELECTED_STROKE_COLOR) {
+          this.tryAddSubpixelStub(ctx, entity, bboxMinX, bboxMinY, bboxMaxX, bboxMaxY, overrideColor, widthBoost);
+        }
         return true;
       }
     }
@@ -1302,6 +1334,62 @@ function drawDocumentEntitiesFast(
         ? batcher.tryAddEntity(ctx, entity, undefined, minX, minY, maxX, maxY, SELECTED_STROKE_COLOR, SELECTED_WIDTH_BOOST)
         : batcher.tryAddEntity(ctx, entity, undefined, minX, minY, maxX, maxY, dofEntities ? dofStatusColor(dofEntities[entity.id]?.status) : undefined);
       if (added) return;
+
+      // Early sub-pixel LOD for text, mtext, hatch & dimension in Model Space BEFORE flushing StrokeBatcher.
+      // Paper Space, Plot Preview, single-selected, hovered, and large-text dimensions bypass this completely.
+      if (!dcBase.isPaperSpace) {
+        const z = dcBase.zoom;
+        if (entity.type === 'text' || entity.type === 'mtext') {
+          const capPx = effectiveTextHeight(doc, entity, dcBase.paperSpaceEntity) * z;
+          if (capPx < 1.4) {
+            if (isSelected) {
+              if (minX !== undefined && minY !== undefined && maxX !== undefined && maxY !== undefined) {
+                batcher.tryAddSubpixelStub(ctx, entity, minX, minY, maxX, maxY, SELECTED_STROKE_COLOR, SELECTED_WIDTH_BOOST);
+              } else {
+                batcher.tryAddSubpixelStub(
+                  ctx,
+                  entity,
+                  entity.position.x,
+                  entity.position.y,
+                  entity.position.x,
+                  entity.position.y,
+                  SELECTED_STROKE_COLOR,
+                  SELECTED_WIDTH_BOOST,
+                );
+              }
+            }
+            return;
+          }
+        } else if (minX !== undefined && minY !== undefined && maxX !== undefined && maxY !== undefined) {
+          const spanPx = Math.max(maxX - minX, maxY - minY) * z;
+          if (entity.type === 'hatch' && spanPx < 1.2) {
+            if (isSelected) {
+              batcher.tryAddSubpixelStub(ctx, entity, minX, minY, maxX, maxY, SELECTED_STROKE_COLOR, SELECTED_WIDTH_BOOST);
+            }
+            return;
+          }
+          if (entity.type === 'dimension' && spanPx < 4.0) {
+            const ds = resolveDimStyle(entity, doc);
+            const sc = (entity.overallScale ?? ds.overallScale) || 1;
+            const dimCapPx = (entity.textHeight ?? ds.textHeight) * sc * z;
+            if (dimCapPx < 1.4) {
+              if (spanPx >= 0.35 || isSelected) {
+                batcher.tryAddSubpixelStub(
+                  ctx,
+                  entity,
+                  minX,
+                  minY,
+                  maxX,
+                  maxY,
+                  isSelected ? SELECTED_STROKE_COLOR : undefined,
+                  isSelected ? SELECTED_WIDTH_BOOST : 0,
+                );
+              }
+              return;
+            }
+          }
+        }
+      }
     }
 
     batcher.flushAll(ctx);
@@ -2722,7 +2810,23 @@ function drawEntity(
       const effH = effectiveTextHeight(doc, entity, dc.paperSpaceEntity);
       // The text height is the height of the capitals.
       const capPx = effH * zoom;
-      if (capPx < 1.4) break;
+      if (capPx < 1.4) {
+        if (dc.selected || dc.hovered) {
+          const bb = entityBBox(entity, doc);
+          const a = isBBoxValid(bb) ? toScreen({ x: bb.minX, y: bb.minY }) : p;
+          const b = isBBoxValid(bb) ? toScreen({ x: bb.maxX, y: bb.maxY }) : p;
+          ctx.beginPath();
+          if (Math.abs(b.x - a.x) < 2 && Math.abs(b.y - a.y) < 2) {
+            ctx.moveTo(a.x - 1.5, a.y);
+            ctx.lineTo(a.x + 1.5, a.y);
+          } else {
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+          }
+          ctx.stroke();
+        }
+        break;
+      }
       const effFam = entity.fontFamily ?? tStyle?.fontFamily ?? 'sans';
       const fam = effFam === 'mono' ? CAD_MONO : effFam === 'serif' ? CAD_SERIF : CAD_SANS;
       const weight = (entity.bold ?? tStyle?.bold) ? '700' : '500';
@@ -2784,7 +2888,23 @@ function drawEntity(
       const effW = effectiveMTextWidth(doc, entity, dc.paperSpaceEntity);
       // The text height is the height of the capitals; the first line's capitals start at the insertion corner.
       const capPx = effH * zoom;
-      if (capPx < 1.4) break;
+      if (capPx < 1.4) {
+        if (dc.selected || dc.hovered) {
+          const bb = entityBBox(entity, doc);
+          const a = isBBoxValid(bb) ? toScreen({ x: bb.minX, y: bb.minY }) : p;
+          const b = isBBoxValid(bb) ? toScreen({ x: bb.maxX, y: bb.maxY }) : p;
+          ctx.beginPath();
+          if (Math.abs(b.x - a.x) < 2 && Math.abs(b.y - a.y) < 2) {
+            ctx.moveTo(a.x - 1.5, a.y);
+            ctx.lineTo(a.x + 1.5, a.y);
+          } else {
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+          }
+          ctx.stroke();
+        }
+        break;
+      }
       const effFam = entity.fontFamily ?? tStyle?.fontFamily ?? 'sans';
       const fam = effFam === 'mono' ? CAD_MONO : effFam === 'serif' ? CAD_SERIF : CAD_SANS;
       const weight = (entity.bold ?? tStyle?.bold) ? '700' : '500';
@@ -3093,10 +3213,12 @@ function drawEntity(
         drawResolvedTicks();
       }
 
-      ctx.translate(tp.x, tp.y);
-      ctx.rotate(-g.textAngle);
-      for (let li = 0; li < wrappedLines.length; li++) {
-        drawDimLabelRow(ctx, wrappedLines[li], (li - (wrappedLines.length - 1)) * lineStepPx, fontSize);
+      if (dc.isPaperSpace || dc.selected || dc.hovered || dimFontPx >= 1.4) {
+        ctx.translate(tp.x, tp.y);
+        ctx.rotate(-g.textAngle);
+        for (let li = 0; li < wrappedLines.length; li++) {
+          drawDimLabelRow(ctx, wrappedLines[li], (li - (wrappedLines.length - 1)) * lineStepPx, fontSize);
+        }
       }
       ctx.restore();
       drawDimensionExtras(ctx, entity, toScreen, zoom, color, dc.theme, doc);

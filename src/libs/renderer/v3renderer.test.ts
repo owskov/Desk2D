@@ -1,10 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderCadOverlay } from './canvasRenderer';
+import { BULK_SELECTION_DRAW_THRESHOLD, renderCadOverlay, renderCadScene, renderPaperSpaceLayout, renderPlotPreview } from './canvasRenderer';
 import { SEGOE_UI_CAP_EM } from '../core/textMetrics';
 import { STANDARD_SYMBOL_LIBRARY } from '../core/symbolLibrary';
 import { closestPointOnSegment, type Point2D } from '@geom/index';
 import { createSheetSetProject, generateSheetSetTocTable } from '../export/sheetSetOps';
-import { renderCadScene } from './canvasRenderer';
 import { screenInkColor } from '../core/colors';
 import {
   ArcTextEntity,
@@ -1412,5 +1411,201 @@ describe('StrokeBatcher per-layer bucket cache and exact getLayer lookup', () =>
 
     // BYBLOCK insert child inherits #ef4444 from parent insert
     expect(strokes.some((s) => s.state.strokeStyle === '#ef4444')).toBe(true);
+  });
+});
+
+// ---------- 16. SUB-PIXEL LOD & BATCHER PRESERVATION (CAUSE 1) ----------
+
+describe('Sub-pixel LOD for text, mtext, hatch, and dimension without breaking batching or visibility', () => {
+  const emptyOverlay = {
+    selectedIds: new Set<string>(),
+    hoveredId: null as string | null,
+    hoveredGrip: null,
+    activeGrip: null,
+    previewEntities: [],
+    rubberBands: [],
+    selectionBox: null,
+    snap: null,
+    cursorScreen: null,
+    cursorWorld: null,
+    basePoint: null,
+    activeCommand: null,
+    theme: 'dark' as const,
+    showCrosshair: false,
+  };
+
+  function makeMixedHeavyDoc(): CadDocument {
+    const doc = createBlankDocument('SubpixelLodTest', 'mm');
+    doc.settings.gridVisible = false;
+    for (let i = 0; i < 100; i++) {
+      const x = (i % 10) * 500;
+      const y = Math.floor(i / 10) * 500;
+      doc.entities.push(
+        { ...makeBaseProps(doc), id: `ln_${i}`, type: 'line', p1: { x, y }, p2: { x: x + 400, y } },
+        { ...makeBaseProps(doc), id: `tx_${i}`, type: 'text', position: { x, y: y + 20 }, text: `T${i}`, height: 2.5, rotation: 0 },
+        { ...makeBaseProps(doc), id: `mt_${i}`, type: 'mtext', position: { x, y: y + 40 }, text: `M${i}`, height: 2.5, width: 20, rotation: 0 },
+        {
+          ...makeBaseProps(doc),
+          id: `ht_${i}`,
+          type: 'hatch',
+          loops: [[
+            { x, y: y + 60 },
+            { x: x + 5, y: y + 60 },
+            { x: x + 5, y: y + 65 },
+            { x, y: y + 65 },
+          ]],
+          pattern: 'SOLID',
+          scale: 1,
+          angle: 0,
+        },
+        {
+          ...makeBaseProps(doc),
+          id: `dm_${i}`,
+          type: 'dimension',
+          dimType: 'linear',
+          p1: { x, y: y + 80 },
+          p2: { x: x + 10, y: y + 80 },
+          textPos: { x: x + 5, y: y + 85 },
+          textHeight: 2.5,
+        },
+      );
+    }
+    return doc;
+  }
+
+  it('keeps batched stroke/fill/save/fillText counts O(1) when zoomed far out in Model Space', () => {
+    const doc = makeMixedHeavyDoc();
+    // zoom=0.1 -> text capPx=0.25 (<1.4), hatch spanPx=0.5 (<1.2), dim spanPx~1.0 (<4) & dimCapPx=0.25 (<1.4)
+    doc.camera = { x: 2500, y: 2500, zoom: 0.1 };
+
+    resetCtx();
+    renderCadScene(ctx, 800, 600, doc, emptyOverlay);
+
+    expect(rec.count('stroke')).toBeLessThan(30);
+    expect(rec.count('fill')).toBe(0);
+    // Only the two origin axis labels ("X", "Y") may call fillText — none of the 200 tiny texts/mtexts or 100 tiny dims.
+    expect(rec.count('fillText')).toBeLessThanOrEqual(2);
+    expect(rec.count('save')).toBeLessThan(40);
+  });
+
+  it('always keeps selected and hovered tiny objects visible when zoomed far out (single and bulk selection)', () => {
+    const doc = makeMixedHeavyDoc();
+    doc.camera = { x: 2500, y: 2500, zoom: 0.1 };
+
+    // Single selected tiny text must still emit a visible selection stroke (#60a5fa)
+    resetCtx();
+    renderCadScene(ctx, 800, 600, doc, { ...emptyOverlay, selectedIds: new Set(['tx_0']) });
+    expect(rec.named('stroke').some((s) => s.state.strokeStyle === '#60a5fa')).toBe(true);
+
+    // Single selected tiny hatch & dimension remain visible
+    resetCtx();
+    renderCadScene(ctx, 800, 600, doc, { ...emptyOverlay, selectedIds: new Set(['ht_0', 'dm_0']) });
+    expect(rec.named('stroke').some((s) => s.state.strokeStyle === '#60a5fa')).toBe(true);
+
+    // Single hovered tiny text on overlay remains visible
+    resetCtx();
+    renderCadOverlay(ctx, 800, 600, doc, { ...emptyOverlay, hoveredId: 'tx_0' });
+    expect(rec.count('stroke')).toBeGreaterThan(0);
+
+    // Bulk selection (>= BULK_SELECTION_DRAW_THRESHOLD entities) stays batched AND draws selection strokes
+    const bulkDoc = makeMixedHeavyDoc();
+    for (let i = bulkDoc.entities.length; i < BULK_SELECTION_DRAW_THRESHOLD + 20; i++) {
+      bulkDoc.entities.push({
+        ...makeBaseProps(bulkDoc),
+        id: `bulk_ln_${i}`,
+        type: 'line',
+        p1: { x: (i % 50) * 100, y: Math.floor(i / 50) * 100 },
+        p2: { x: (i % 50) * 100 + 80, y: Math.floor(i / 50) * 100 },
+      });
+    }
+    bulkDoc.camera = { x: 2500, y: 2500, zoom: 0.1 };
+    const allIds = new Set(bulkDoc.entities.map((e) => e.id));
+    resetCtx();
+    renderCadScene(ctx, 800, 600, bulkDoc, { ...emptyOverlay, selectedIds: allIds });
+    expect(rec.count('stroke')).toBeLessThan(30);
+    expect(rec.count('fillText')).toBeLessThanOrEqual(2);
+    expect(rec.named('stroke').some((s) => s.state.strokeStyle === '#60a5fa')).toBe(true);
+  });
+
+  it('never hides a dimension with large text and small measured span', () => {
+    const doc = createBlankDocument('LargeTextSmallSpanDim', 'mm');
+    doc.settings.gridVisible = false;
+    // Add 350 dummy lines so indexed fast path is active
+    for (let i = 0; i < 350; i++) {
+      doc.entities.push({ ...makeBaseProps(doc), id: `bg_${i}`, type: 'line', p1: { x: i * 10, y: -500 }, p2: { x: i * 10 + 5, y: -500 } });
+    }
+    doc.entities.push({
+      ...makeBaseProps(doc),
+      id: 'big_text_dim',
+      type: 'dimension',
+      dimType: 'linear',
+      p1: { x: 0, y: 0 },
+      p2: { x: 0.5, y: 0 },
+      textPos: { x: 0.25, y: 0.2 },
+      textHeight: 20,
+      textOverride: 'BIG',
+    });
+    // zoom=0.5 -> measured distance is 0.25px, yet text height is 10px (>= 1.4px)!
+    doc.camera = { x: 0, y: 0, zoom: 0.5 };
+
+    resetCtx();
+    renderCadScene(ctx, 800, 600, doc, emptyOverlay);
+    expect(rec.named('fillText').some((c) => String(c.args[0]).includes('BIG'))).toBe(true);
+  });
+
+  it('keeps normal zoom, Paper Space, and Plot Preview rendering unchanged', () => {
+    const doc = createBlankDocument('NormalAndPaperParity', 'mm');
+    doc.settings.gridVisible = false;
+    for (let i = 0; i < 320; i++) {
+      doc.entities.push({ ...makeBaseProps(doc), id: `ln_${i}`, type: 'line', p1: { x: i * 2, y: 100 }, p2: { x: i * 2 + 1, y: 100 } });
+    }
+    doc.entities.push(
+      { ...makeBaseProps(doc), id: 'tx_vis', type: 'text', position: { x: 0, y: 0 }, text: 'HELLO', height: 5, rotation: 0 },
+      {
+        ...makeBaseProps(doc),
+        id: 'ht_vis',
+        type: 'hatch',
+        loops: [[
+          { x: 10, y: 0 },
+          { x: 20, y: 0 },
+          { x: 20, y: 10 },
+          { x: 10, y: 10 },
+        ]],
+        pattern: 'SOLID',
+        scale: 1,
+        angle: 0,
+      },
+      {
+        ...makeBaseProps(doc),
+        id: 'dm_vis',
+        type: 'dimension',
+        dimType: 'linear',
+        p1: { x: 0, y: -15 },
+        p2: { x: 30, y: -15 },
+        textPos: { x: 15, y: -25 },
+        textHeight: 4,
+      },
+    );
+    // Normal zoom: everything >= 10px
+    doc.camera = { x: 15, y: 0, zoom: 5 };
+    resetCtx();
+    renderCadScene(ctx, 800, 600, doc, emptyOverlay);
+    expect(rec.named('fillText').some((c) => String(c.args[0]) === 'HELLO')).toBe(true);
+    expect(rec.named('fillText').some((c) => String(c.args[0]).includes('30'))).toBe(true);
+    expect(rec.count('fill')).toBeGreaterThanOrEqual(1);
+
+    // Paper Space / Plot Preview: even tiny hatches & dimensions stay rendered (never Model-Space LOD culled)
+    const layout = doc.layouts[0];
+    resetCtx();
+    renderPaperSpaceLayout(ctx, 800, 600, doc, layout);
+    const paperFills = rec.count('fill');
+    const paperTexts = rec.count('fillText');
+    expect(paperFills).toBeGreaterThanOrEqual(1);
+    expect(paperTexts).toBeGreaterThanOrEqual(1);
+
+    resetCtx();
+    renderPlotPreview(ctx, 800, 600, doc, layout);
+    expect(rec.count('fill')).toBe(paperFills);
+    expect(rec.count('fillText')).toBe(paperTexts);
   });
 });
