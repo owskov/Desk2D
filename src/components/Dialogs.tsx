@@ -1500,7 +1500,7 @@ const PlotModal: React.FC<{
                 </button>
               )}
             </div>
-          ) : (
+          ) : !cfg.tiledPrint ? (
             <label>
               {tr("Plot Scale (0 = Fit to Paper, or 1:N)")}
               <input
@@ -1522,7 +1522,7 @@ const PlotModal: React.FC<{
                 </span>
               )}
             </label>
-          )}
+          ) : null}
           {!hasViewports && !cfg.tiledPrint && (
             <label>
               {tr('Margins')}
@@ -1554,8 +1554,32 @@ const PlotModal: React.FC<{
           </label>
           <div className="modal-checks span-2">
             <label className="check-inline">
-              <input type="checkbox" checked={cfg.monochrome} onChange={(e) => setCfg({ ...cfg, monochrome: e.target.checked })} />
+              <input
+                type="checkbox"
+                checked={cfg.monochrome}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  const wasGray = (cfg.plotStyleName ?? '').toLowerCase().startsWith('grayscale');
+                  setCfg({ ...cfg, monochrome: checked, ...(checked && wasGray ? { plotStyleName: undefined } : {}) });
+                }}
+              />
               {tr("Monochrome (Black & White CTB)")}
+            </label>
+            <label className="check-inline">
+              <input
+                type="checkbox"
+                data-testid="plot-grayscale"
+                checked={!cfg.monochrome && (cfg.plotStyleName ?? '').toLowerCase().startsWith('grayscale')}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setCfg({
+                    ...cfg,
+                    monochrome: checked ? false : cfg.monochrome,
+                    plotStyleName: checked ? 'grayscale.ctb' : (cfg.plotStyleName ?? '').toLowerCase().startsWith('grayscale') ? undefined : cfg.plotStyleName,
+                  });
+                }}
+              />
+              {tr('Grayscale')}
             </label>
             {(() => {
               // Said before the export: the drawing's other sheets print the other way, so a PDF of all would mix.
@@ -1664,12 +1688,29 @@ const PlotModal: React.FC<{
           />
           <div className="plot-preview-caption">
             <span>{sheetDimText}</span>
-            <span>
-              {cfg.monochrome
-                ? tr('Monochrome')
-                : cfg.autoDarkenLightColors !== false
-                  ? tr("Color (auto-darkened)")
-                  : tr("Color (raw)")}
+            <span data-testid="plot-preview-style">
+              {(() => {
+                const styleName = (cfg.plotStyleName ?? '').toLowerCase();
+                const isMono = cfg.monochrome || styleName.startsWith('monochrome');
+                const isGray = !isMono && styleName.startsWith('grayscale');
+                const modeLabel = isMono
+                  ? tr('Monochrome')
+                  : isGray
+                    ? tr('Grayscale')
+                    : cfg.autoDarkenLightColors !== false
+                      ? tr("Color (auto-darkened)")
+                      : tr("Color (raw)");
+                if (styleName.startsWith('none')) return modeLabel;
+                const stbActive = doc.plotStyleMode === 'stb' && (doc.stbTable?.length ?? 0) > 0;
+                const ctbActive = !stbActive && (doc.ctbTable?.length ?? 0) > 0;
+                if (stbActive) {
+                  return `${modeLabel} · ${trFmt('STB ({count})', { count: doc.stbTable!.length })}`;
+                }
+                if (ctbActive) {
+                  return `${modeLabel} · ${trFmt('CTB ({count})', { count: doc.ctbTable!.length })}`;
+                }
+                return modeLabel;
+              })()}
             </span>
           </div>
         </div>

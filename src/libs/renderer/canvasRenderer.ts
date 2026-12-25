@@ -637,6 +637,7 @@ class StrokeBatcher {
   private readonly theme: 'dark' | 'light';
   private readonly monochrome: boolean;
   private readonly plotCtx?: SheetPlotColorContext;
+  private readonly paperPxPerMm?: number;
   private readonly layerMap: Map<string, CadDocument['layers'][number]>;
   private readonly layerExactMap: Map<string, CadDocument['layers'][number]>;
   /** Screen pixels per linetype pattern unit (LTSCALE applied), before the object's own scale. */
@@ -655,6 +656,7 @@ class StrokeBatcher {
     monochrome = false,
     linetypeSpace: LinetypeSpace = MODEL_LINETYPE_SPACE,
     plotCtx?: SheetPlotColorContext,
+    paperPxPerMm?: number,
   ) {
     this.camX = camX;
     this.camY = camY;
@@ -665,6 +667,7 @@ class StrokeBatcher {
     this.theme = theme;
     this.monochrome = monochrome;
     this.plotCtx = plotCtx;
+    this.paperPxPerMm = paperPxPerMm;
     this.layerMap = getLayerMap(doc);
     this.layerExactMap = getLayerExactMap(doc);
     this.dashUnitPx = linetypeUnitLength(doc, linetypeSpace) * zoom;
@@ -704,7 +707,11 @@ class StrokeBatcher {
       color = this.monochrome ? '#111827' : rawColor;
     }
     const lt = resolveEntityLinetype(entity, this.doc);
-    const baseWidth = this.doc.settings.showLineweights ? Math.max(1, lwMm * 4.5) : 1.35;
+    const baseWidth = this.plotCtx
+      ? Math.max(0.65, lwMm * Math.max(this.paperPxPerMm ?? 0, 3.6))
+      : this.doc.settings.showLineweights
+        ? Math.max(1, lwMm * 4.5)
+        : 1.35;
     const lineWidth = baseWidth + widthBoost;
     const exactLayer = this.layerExactMap.get(entity.layer);
     const layerObj = exactLayer && exactLayer.name === entity.layer ? exactLayer : this.layerMap.get(entity.layer.toLowerCase());
@@ -1283,6 +1290,7 @@ function drawDocumentEntitiesFast(
     Boolean(dcBase.monochrome),
     dcBase.linetypeSpace,
     dcBase.plotCtx,
+    dcBase.paperPxPerMm,
   );
   const layerMap = getLayerMap(doc);
   let hiddenLayers: Set<string> | null = null;
@@ -2381,6 +2389,8 @@ interface DrawCtx {
   monochrome?: boolean;
   /** Sheet plot rules (auto-darken, monochrome/grayscale, CTB/STB) shared with vector PDF export. */
   plotCtx?: SheetPlotColorContext;
+  /** Screen pixels per paper millimetre in Paper Space / Plot Preview (scales CTB/STB pen widths). */
+  paperPxPerMm?: number;
   parentColor?: string;
   parentIsColor7?: boolean;
   /** Overlay colour forced onto the object and every nested block child (DWG Compare red/green/blue). */
@@ -2603,9 +2613,11 @@ function drawEntity(
 
   const lt = resolveEntityLinetype(entity, doc);
   const lwMm = plotResolved ? plotResolved.lineweight : rawLwMm;
-  const baseWidth = doc.settings.showLineweights
-    ? Math.max(1, lwMm * 4.5)
-    : 1.35;
+  const baseWidth = dc.plotCtx
+    ? Math.max(0.65, lwMm * Math.max(dc.paperPxPerMm ?? 0, 3.6))
+    : doc.settings.showLineweights
+      ? Math.max(1, lwMm * 4.5)
+      : 1.35;
   const strokeWidth = dc.selected ? Math.max(baseWidth + 1.1, 2.3) : dc.hovered ? baseWidth + 0.9 : baseWidth;
 
   const dashes = entityLinetypeDashes(entity, doc, lt);
@@ -3130,7 +3142,7 @@ function drawEntity(
       const jogLine = dimensionJogLine(entity, g, doc);
 
       if (!dc.selected) ctx.setLineDash([]);
-      ctx.lineWidth = Math.max(1, strokeWidth * 0.9);
+      ctx.lineWidth = Math.max(dc.plotCtx ? 0.65 : 1, strokeWidth * 0.9);
 
       if (!hasBreaks && g.ext1Start && g.ext1End) {
         const a = toScreen(g.ext1Start);
@@ -4033,6 +4045,7 @@ export function renderPaperSpaceLayout(
           viewDiagWorld: Math.hypot(sz.width, sz.height) * 2,
           monochrome: sheetPlotCtx.monochrome,
           plotCtx: sheetPlotCtx,
+          paperPxPerMm: pxPerMm,
           isPaperSpace: true,
           linetypeSpace: { kind: 'viewport', paperMmPerUnit: vpZoom / pxPerMm },
           pointPlot: { pxPerMm, windowHeightMm: vh / pxPerMm },
@@ -4094,6 +4107,7 @@ export function renderPaperSpaceLayout(
         viewDiagWorld: Math.hypot(sz.width, sz.height) * 2,
         monochrome: sheetPlotCtx.monochrome,
         plotCtx: sheetPlotCtx,
+        paperPxPerMm: pxPerMm,
         isPaperSpace: true,
         linetypeSpace: { kind: 'plot', paperMmPerUnit: zoom / pxPerMm },
         pointPlot: { pxPerMm, windowHeightMm: drawH / pxPerMm },
@@ -4128,6 +4142,7 @@ export function renderPaperSpaceLayout(
         viewDiagWorld: Math.hypot(pw, ph) * 2,
         monochrome: sheetPlotCtx.monochrome,
         plotCtx: sheetPlotCtx,
+        paperPxPerMm: pxPerMm,
         paperSpaceEntity: true,
         linetypeSpace: { kind: 'paper' },
         pointPlot: { pxPerMm, windowHeightMm: ph },
@@ -4538,6 +4553,7 @@ export function renderPlotPreview(
       viewDiagWorld: Math.hypot(sz.width, sz.height) * 2,
       monochrome: sheetPlotCtx.monochrome,
       plotCtx: sheetPlotCtx,
+      paperPxPerMm: pxPerMm,
       isPaperSpace: true,
       linetypeSpace: { kind: 'plot', paperMmPerUnit: zoom / pxPerMm },
       // The printable height of one tile (10 mm margins, as computeTiledPdfGrid uses by default).
