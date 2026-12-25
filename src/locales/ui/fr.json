@@ -9520,7 +9520,7 @@
   "AREA shows the area and perimeter of a closed object or region.": "AREA affiche l’aire et le périmètre d’un objet fermé ou d’une région.",
   "To change the text of a dimension, select it and type the text in Override in Properties. Oblique extension lines are not available.": "Pour changer le texte d’une cote, sélectionnez-la et saisissez le texte dans Remplacer dans Propriétés. Les lignes d’attache obliques ne sont pas disponibles.",
   "Oblique extension lines are not available. DIMALIGNED measures along a sloped edge, with extension lines at right angles.": "Les lignes d’attache obliques ne sont pas disponibles. DIMALIGNED mesure le long d’une arête inclinée, avec des lignes d’attache à angle droit.",
-  "To move the value of a dimension, select the dimension and drag the grip on the value. Put value back in place, in Properties, puts it back.": "Pour déplacer la valeur d’une cote, sélectionnez la cote et faites glisser la poignée de la valeur. « Remettre la valeur en place », dans Propriétés, la remet en place.",
+  "To move the value of a dimension, select the dimension, click the grip on the value, then click where it should go. Put value back in place, in Properties, puts it back.": "Pour déplacer la valeur d’une cote, sélectionnez la cote, cliquez sur la poignée de la valeur, puis cliquez là où elle doit aller. « Remettre la valeur en place », dans Propriétés, la remet en place.",
   "Click the Model tab or a layout tab, or type MSPACE (model) or PSPACE (layout).": "Cliquez sur l’onglet Modèle ou sur un onglet de présentation, ou tapez MSPACE (modèle) ou PSPACE (présentation).",
   "With nothing selected, Properties (PROPERTIES or Ctrl+1) shows the drawing overview and its custom properties.": "Quand rien n’est sélectionné, Propriétés (PROPERTIES ou Ctrl+1) affiche la vue d’ensemble du dessin et ses propriétés personnalisées.",
   "There is no command that does the same.": "Aucune commande ne fait la même chose.",
@@ -9912,6 +9912,6 @@
   "A line leads to the value": "Une ligne mène à la valeur",
   "The value stands alone, without a line": "La valeur est seule, sans ligne",
   "Put value back in place": "Remettre la valeur en place",
-  "The value has been moved. Drag its grip to move it again.": "La valeur a été déplacée. Faites glisser sa poignée pour la déplacer à nouveau.",
-  "Drag the grip on the value to move it, for example outside the dimension line.": "Faites glisser la poignée de la valeur pour la déplacer, par exemple hors de la ligne de cote."
+  "The value has been moved. Click its grip, then click where it should go.": "La valeur a été déplacée. Cliquez sur sa poignée, puis cliquez là où elle doit aller.",
+  "Click the grip on the value, then click where it should go, for example outside the dimension line.": "Cliquez sur la poignée de la valeur, puis cliquez là où elle doit aller, par exemple hors de la ligne de cote."
 }

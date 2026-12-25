@@ -544,7 +544,6 @@
         "Plantilla de empresa y referencias controla el marco, el idioma de la hoja, las notas y el estilo de cota. Un origen XY elegido fuerza una tabla con desfases con signo a lo largo de los ejes del dibujo. Las filas P siguen los vértices del contorno en orden. Un par de filas B indica los extremos de una línea en una capa de plegado; verifica la información de plegado aparte. Las sugerencias de detalle usan coordenadas de Espacio modelo.",
         "Anotar → Agujeros (BOLTHOLES) añade marcas de centro y un círculo de taladros a un patrón de agujeros en un solo paso. En un patrón de pernos, Ambos dibuja el círculo de taladros por los centros de los agujeros, una línea de centro radial por cada agujero y una línea de centro principal horizontal y otra vertical por el centro, como en un plano técnico. Marcas de centro pone una cruz sencilla en cada agujero. Si la selección tiene varios patrones, por ejemplo dos bridas, cada uno recibe su propio círculo de taladros y sus líneas de centro. Seleccione primero los agujeros, o inicie la herramienta y haga clic en los agujeros o arrastre un rectángulo, y pulse Intro. La vista previa muestra el resultado: elija Ambos, Marcas de centro o Círculo de taladros, haga clic en un agujero para añadirlo o quitarlo y pulse Intro para aplicar. Un taladro central en el medio queda fuera del círculo de taladros. Si los agujeros no están en un mismo círculo, la herramienta indica qué agujero se desvía y no añade el círculo. Todo va a la capa CENTER y Ctrl+Z lo deshace en un solo paso.",
         "Crea cotas asociativas con DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI) y DIMORDINATE (DOR).",
-        "Para mover el valor de una cota lineal, alineada, angular o de longitud de arco, seleccione la cota y arrastre el pinzamiento del valor, por ejemplo fuera de la línea de cota. En DIMSTYLE, «Cuando se mueve el valor» elige si la línea de cota sigue al valor, si una línea lleva hasta él o si queda solo. «Devolver el valor a su sitio», en Propiedades, lo devuelve. Si hay poco espacio entre las líneas de referencia, las flechas salen fuera por sí solas, y el valor también si no cabe.",
         "Configura estilos de texto, altura de texto de cota, estilo de flecha o trazo, tolerancias y precisión en directo desde el panel lateral con STYLE y DIMSTYLE (también accesible desde Ajustes → Editar estilos de cota).",
         "Revisa erratas en las anotaciones del dibujo con el panel SPELL en vivo: haz clic en cualquier palabra marcada para hacer zoom sobre ella en el lienzo, aplicar sugerencias de taller o añadir términos técnicos a tu diccionario personalizado persistente.",
         "Coloca texto de una línea con TEXT (DT), texto multilínea ajustado con MTEXT (MT) o llamadas con directriz mediante LEADER / MLEADER.",
@@ -553,6 +552,43 @@
         "TABLE, FIELD, TOLERANCE y DATALINK se colocan sobre el lienzo: tras el diálogo, el objeto sigue al cursor como vista previa fantasma con OSNAP; haz clic para colocar (o escribe x,y) y Esc cancela. Un marco GD&T puede dibujar una flecha directriz: haz clic primero en el taladro o arista y luego donde irá el marco.",
         "QDIM, DIMSPACE, DIMINSPECT, MLEADERALIGN, TCOUNT y STROKEFONT funcionan con o sin selección previa: sin selección te piden designar objetos en el lienzo y pulsar Enter. QDIM muestra entonces las cotas encadenadas como vista previa fantasma hasta que haces clic en la línea de cota. ARCTEXT, DIMJOGGED y DIMBREAK requieren un objeto: haz clic en él (sin necesidad de Enter) o selecciónalo primero.",
         "Anotar › Cotas, directrices y datos: Corte de cota (DIMBREAK: haz clic en una cota para abrir un hueco manual o elige Automático para cortar cruces en las cotas seleccionadas o en todas las visibles). Espaciar auto. (DIMAUTOSPACE) mantiene las cotas cortas dentro de las largas y separa textos apiñados o líneas de referencia que se cruzan, con vista previa antes de aplicarlo a todo el dibujo. Cota insp. (DIMINSPECT) define etiqueta, tasa y forma; Alinear directrices (MLEADERALIGN) alinea a una línea designada; Numerar elementos (TCOUNT) y Hoja de cálculo (WORKSHEET) usan geometría del dibujo. Grabar texto (STROKEFONT) guarda una copia editable en una capa oculta."
+      ]
+    },
+    "dimension-value-place": {
+      "title": "Mover el valor de una cota o ponerlo fuera",
+      "summary": "Coloque el valor de una cota donde lo desee, por ejemplo fuera de la línea de cota, y devuélvalo a su sitio con un clic.",
+      "coreTitle": "Mover el valor de una cota o ponerlo fuera",
+      "coreSummary": "Coloque el valor de una cota donde lo desee, por ejemplo fuera de la línea de cota, y devuélvalo a su sitio con un clic.",
+      "keywords": [
+        "cota",
+        "acotación",
+        "dim",
+        "valor",
+        "texto de cota",
+        "mover valor",
+        "mover texto",
+        "fuera",
+        "flechas fuera",
+        "devolver",
+        "restablecer",
+        "pinzamiento",
+        "directriz",
+        "estrecha",
+        "dimtedit",
+        "dimtmove",
+        "dimatfit",
+        "lineal",
+        "alineada",
+        "angular",
+        "longitud de arco"
+      ],
+      "steps": [
+        "Seleccione una cota lineal, alineada, angular o de longitud de arco. Hay un pinzamiento sobre su valor.",
+        "Haga clic en el pinzamiento del valor y luego haga clic donde debe ir el valor, por ejemplo fuera de la línea de cota. Esc cancela y Ctrl+Z deshace.",
+        "En DIMSTYLE, «Cuando se mueve el valor» elige qué ocurre: «La línea de cota sigue al valor», «Una línea lleva hasta el valor» o «El valor queda solo, sin línea». «Guardar y definir estilo de cota actual» aplica la elección a todas las cotas con ese estilo.",
+        "Para devolver el valor al centro de la línea de cota, seleccione la cota y elija «Devolver el valor a su sitio» en Propiedades.",
+        "Si hay poco espacio entre las líneas de referencia, las flechas salen fuera por sí solas, y el valor también si no cabe. Las cotas con espacio se ven como antes.",
+        "El valor se queda donde lo puso al guardar como DXF o DWG y abrir el archivo de nuevo, en PDF y SVG, y después de MOVE, ROTATE, SCALE, MIRROR, STRETCH y deshacer."
       ]
     },
     "parametric-constraints": {

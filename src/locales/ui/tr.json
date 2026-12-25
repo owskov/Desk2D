@@ -9568,7 +9568,7 @@
   "AREA shows the area and perimeter of a closed object or region.": "AREA kapalı bir nesnenin veya bölgenin alanını ve çevresini gösterir.",
   "To change the text of a dimension, select it and type the text in Override in Properties. Oblique extension lines are not available.": "Bir ölçünün metnini değiştirmek için ölçüyü seçin ve metni Özellikler’de Geçersiz kıl alanına yazın. Eğik uzatma çizgileri yoktur.",
   "Oblique extension lines are not available. DIMALIGNED measures along a sloped edge, with extension lines at right angles.": "Eğik uzatma çizgileri yoktur. DIMALIGNED eğik bir kenar boyunca, dik açılı uzatma çizgileriyle ölçer.",
-  "To move the value of a dimension, select the dimension and drag the grip on the value. Put value back in place, in Properties, puts it back.": "Bir ölçünün değerini taşımak için ölçüyü seçin ve değerin üzerindeki tutamacı sürükleyin. Özellikler’deki “Değeri yerine koy” onu geri koyar.",
+  "To move the value of a dimension, select the dimension, click the grip on the value, then click where it should go. Put value back in place, in Properties, puts it back.": "Bir ölçünün değerini taşımak için ölçüyü seçin, değerin üzerindeki tutamaca tıklayın, sonra durması gereken yere tıklayın. Özellikler’deki “Değeri yerine koy” onu geri koyar.",
   "Click the Model tab or a layout tab, or type MSPACE (model) or PSPACE (layout).": "Model sekmesine veya bir düzen sekmesine tıklayın ya da MSPACE (model) veya PSPACE (düzen) yazın.",
   "With nothing selected, Properties (PROPERTIES or Ctrl+1) shows the drawing overview and its custom properties.": "Hiçbir şey seçili değilken Özellikler (PROPERTIES veya Ctrl+1) çizime genel bakışı ve özel özelliklerini gösterir.",
   "There is no command that does the same.": "Aynı işi yapan bir komut yok.",
@@ -9960,6 +9960,6 @@
   "A line leads to the value": "Bir çizgi değere gider",
   "The value stands alone, without a line": "Değer tek başına durur, çizgi olmadan",
   "Put value back in place": "Değeri yerine koy",
-  "The value has been moved. Drag its grip to move it again.": "Değer taşındı. Yeniden taşımak için tutamacını sürükleyin.",
-  "Drag the grip on the value to move it, for example outside the dimension line.": "Değeri taşımak için üzerindeki tutamacı sürükleyin, örneğin ölçü çizgisinin dışına."
+  "The value has been moved. Click its grip, then click where it should go.": "Değer taşındı. Tutamacına tıklayın, sonra durması gereken yere tıklayın.",
+  "Click the grip on the value, then click where it should go, for example outside the dimension line.": "Değerin üzerindeki tutamaca tıklayın, sonra durması gereken yere tıklayın, örneğin ölçü çizgisinin dışına."
 }

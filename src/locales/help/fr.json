@@ -595,7 +595,6 @@
         "Gabarit d'entreprise et références contrôle le cadre, la langue de la feuille, la note et le style de cote. Une origine XY choisie force un tableau avec des décalages signés le long des axes du dessin. Les lignes P suivent les sommets du contour dans l'ordre. Une paire de lignes B donne les extrémités d'une ligne sur un calque de pliage ; vérifiez les informations de pliage séparément. Les suggestions de détail utilisent les coordonnées de l'Espace objet.",
         "Annoter → Trous (BOLTHOLES) ajoute des marques centrales et un cercle de perçage à un motif de trous en une seule étape. Sur un motif de boulons, Les deux trace le cercle de perçage par les centres des trous, un axe radial par chaque trou et un axe principal horizontal et un vertical par le centre, comme sur un dessin technique. Marques centrales place une simple croix sur chaque trou. Plusieurs motifs dans une même sélection, par exemple deux brides, reçoivent chacun leur propre cercle de perçage et leurs axes. Sélectionnez d’abord les trous, ou lancez l’outil, cliquez sur les trous ou tracez un cadre, puis appuyez sur Entrée. L’aperçu montre le résultat : choisissez Les deux, Marques centrales ou Cercle de perçage, cliquez sur un trou pour l’ajouter ou le retirer, puis appuyez sur Entrée pour appliquer. Un alésage central est exclu du cercle de perçage. Si les trous ne sont pas sur un même cercle, l’outil indique le trou décalé et n’ajoute pas de cercle. Tout est placé sur le calque CENTER, et Ctrl+Z annule l’ensemble en une seule étape.",
         "Créez des cotes associatives avec DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI) et DIMORDINATE (DOR).",
-        "Pour déplacer la valeur d’une cote linéaire, alignée, angulaire ou de longueur d’arc, sélectionnez la cote et faites glisser la poignée de la valeur, par exemple hors de la ligne de cote. Dans DIMSTYLE, « Quand la valeur est déplacée » indique si la ligne de cote suit la valeur, si une ligne mène à elle ou si elle reste seule. « Remettre la valeur en place », dans Propriétés, la remet en place. Quand il y a trop peu de place entre les lignes d’attache, les flèches passent dehors d’elles-mêmes, et la valeur aussi si elle ne tient pas.",
         "Configurez en direct les styles de texte, la hauteur de texte de cote, le style de flèche/marque, les tolérances et la précision dans le panneau latéral avec STYLE et DIMSTYLE (également accessible via Paramètres → Modifier les styles de cote).",
         "Vérifiez les fautes de frappe dans les annotations avec le panneau SPELL en direct : cliquez sur un mot signalé pour zoomer dessus dans le dessin, appliquez les suggestions d'atelier ou ajoutez vos termes métier à votre dictionnaire personnalisé persistant.",
         "Placez du texte monoligne avec TEXT (DT), du texte multiligne avec MTEXT (MT) ou des lignes de repère avec LEADER / MLEADER.",
@@ -604,6 +603,43 @@
         "TABLE, FIELD, TOLERANCE et DATALINK se placent sur la zone de dessin : après la boîte de dialogue, l'objet suit le curseur sous forme d'aperçu fantôme avec OSNAP ; cliquez pour placer (ou saisissez x,y), Esc annule. Un cadre GD&T peut tracer une flèche de ligne de repère : cliquez d'abord le perçage ou l'arête, puis l'emplacement du cadre.",
         "QDIM, DIMSPACE, DIMINSPECT, MLEADERALIGN, TCOUNT et STROKEFONT fonctionnent avec ou sans sélection préalable : sans sélection, ils invitent à choisir des objets sur le dessin puis à appuyer sur Enter. QDIM affiche ensuite les cotes en chaîne en aperçu fantôme jusqu'à ce que vous cliquiez la position de la ligne de cote. ARCTEXT, DIMJOGGED et DIMBREAK demandent un seul objet : cliquez dessus (sans besoin d'Enter) ou sélectionnez-le au préalable.",
         "Annoter › Cotes, lignes de repère & données : Coupure cote (DIMBREAK : cliquez sur une cote pour une coupure manuelle, ou choisissez Automatique pour couper les croisements sur les cotes sélectionnées ou toutes les cotes visibles). Espacement auto (DIMAUTOSPACE) garde les cotes courtes à l'intérieur des plus longues et décale vers l'extérieur les textes encombrés ou lignes d'attache croisées, avec aperçu avant application à tout le dessin. Cote contr. (DIMINSPECT) définit libellé, taux et forme ; Aligner les lignes de repère (MLEADERALIGN) aligne sur une ligne cliquée ; Numéroter les éléments (TCOUNT) et Feuille de calcul (WORKSHEET) exploitent la géométrie du dessin. Graver le texte (STROKEFONT) conserve une copie modifiable sur un calque masqué."
+      ]
+    },
+    "dimension-value-place": {
+      "title": "Déplacer la valeur d’une cote ou la mettre dehors",
+      "summary": "Placez la valeur d’une cote où vous voulez, par exemple hors de la ligne de cote, et remettez-la en place d’un clic.",
+      "coreTitle": "Déplacer la valeur d’une cote ou la mettre dehors",
+      "coreSummary": "Placez la valeur d’une cote où vous voulez, par exemple hors de la ligne de cote, et remettez-la en place d’un clic.",
+      "keywords": [
+        "cote",
+        "cotation",
+        "dim",
+        "valeur",
+        "texte de cote",
+        "déplacer la valeur",
+        "déplacer le texte",
+        "dehors",
+        "flèches dehors",
+        "remettre en place",
+        "réinitialiser",
+        "poignée",
+        "ligne de repère",
+        "étroite",
+        "dimtedit",
+        "dimtmove",
+        "dimatfit",
+        "linéaire",
+        "alignée",
+        "angulaire",
+        "longueur d’arc"
+      ],
+      "steps": [
+        "Sélectionnez une cote linéaire, alignée, angulaire ou de longueur d’arc. Une poignée se trouve sur sa valeur.",
+        "Cliquez sur la poignée de la valeur, puis cliquez là où la valeur doit aller, par exemple hors de la ligne de cote. Échap annule et Ctrl+Z défait.",
+        "Dans DIMSTYLE, « Quand la valeur est déplacée » choisit ce qui se passe : « La ligne de cote suit la valeur », « Une ligne mène à la valeur » ou « La valeur est seule, sans ligne ». « Enregistrer et définir comme style de cote courant » applique ce choix à toutes les cotes de ce style.",
+        "Pour remettre la valeur au milieu de la ligne de cote, sélectionnez la cote et choisissez « Remettre la valeur en place » dans Propriétés.",
+        "Quand il y a trop peu de place entre les lignes d’attache, les flèches passent dehors d’elles-mêmes, et la valeur aussi si elle ne tient pas. Les cotes qui ont la place restent comme avant.",
+        "La valeur reste là où vous l’avez mise quand vous enregistrez en DXF ou DWG et rouvrez le fichier, en PDF et SVG, et après MOVE, ROTATE, SCALE, MIRROR, STRETCH et l’annulation."
       ]
     },
     "parametric-constraints": {

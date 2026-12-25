@@ -570,7 +570,6 @@
         "Företagsmall och referenser styr ritningsram, bladspråk, anteckning och måttstil. Ett valt XY-origo tvingar fram en tabell med teckenförsedda avstånd längs ritningens axlar. P-rader följer konturens brytpunkter i ordning. Ett par B-rader anger ändpunkter för en linje på ett bockningslager. Verifiera bockningsuppgifter separat. Detaljförslag använder modellkoordinater.",
         "Anteckna → Bulthål (BOLTHOLES) lägger till centrummarkeringar och en delningscirkel för ett hålmönster i ett steg. På ett bultmönster ritar Båda delningscirkeln genom hålens centrum, en radiell centrumlinje genom varje hål och en vågrät och en lodrät huvudcentrumlinje genom mitten, som på en teknisk ritning. Centrummarkeringar sätter ett vanligt kors på varje hål. Flera mönster i samma markering, till exempel två flänsar, får var sin delningscirkel och sina centrumlinjer. Markera hålen först, eller starta verktyget och klicka på hålen eller dra en ruta, och tryck Enter. Förhandsvisningen visar resultatet: välj Båda, Centrummarkeringar eller Delningscirkel, klicka på ett hål för att ta med eller utesluta det och tryck Enter för att tillämpa. Ett centrumhål i mitten tas inte med i delningscirkeln. Om hålen inte ligger på en cirkel anger verktyget vilket hål som avviker och ritar ingen delningscirkel. Allt hamnar på lagret CENTER och Ctrl+Z ångrar det i ett steg.",
         "Skapa associativa måttsättningar med DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI) och DIMORDINATE (DOR).",
-        "Du flyttar talet på ett linjärt, justerat, vinkel- eller båglängdsmått genom att markera måttet och dra i greppet på talet, till exempel utanför måttlinjen. I DIMSTYLE väljer ”När måttalet flyttas” om måttlinjen följer med talet, om en linje leder till det eller om det står ensamt. ”Sätt tillbaka talet” i Egenskaper sätter tillbaka det. Finns det för lite plats mellan hjälplinjerna går pilarna själva utanför, och talet också om det inte får plats.",
         "Konfigurera textstilar, måttexthöjd, pil-/streckstil, toleranser och precision direkt i sidopanelen med STYLE och DIMSTYLE (nås även via Inställningar → Redigera måttstilar).",
         "Kontrollera stavfel i ritningsannoteringar med den levande SPELL-panelen — klicka på ett markerat ord för att zooma till det på ritytan, välj verkstadsförslag eller lägg till facktermer i din bestående egna ordlista.",
         "Placera enradig TEXT (DT), radbruten flerradig MTEXT (MT) eller hänvisningslinjer med LEADER / MLEADER.",
@@ -579,6 +578,44 @@
         "TABLE, FIELD, TOLERANCE och DATALINK placeras direkt på ritytan: efter dialogen följer objektet markören som en spökförhandsvisning med OSNAP — klicka för att placera (eller skriv x,y), Esc avbryter. En GD&T-ram kan ha en hänvisningspil — klicka först på hålet eller kanten, sedan där ramen ska ligga.",
         "QDIM, DIMSPACE, DIMINSPECT, MLEADERALIGN, TCOUNT och STROKEFONT fungerar med eller utan markering: utan markering ombeds du välja objekt på ritytan och trycka Enter. QDIM visar sedan kedjemåtten som en spökförhandsvisning tills du klickar där måttlinjen ska gå. ARCTEXT, DIMJOGGED och DIMBREAK kräver ett objekt: klicka på det (inget Enter behövs), eller markera det först.",
         "Anteckna › Mått-, hänvisnings- och dataverktyg: Måttbrytning (DIMBREAK — klicka på ett mått för manuell glipa eller välj Automatisk för att bryta korsningar i markerade eller alla synliga måttsättningar). Auto-avstånd (DIMAUTOSPACE) placerar kortare mått innanför längre och flyttar ut trång text eller korsande måttgränslinjer; ändringar förhandsgranskas innan de tillämpas på hela ritningen. Kontrollmått (DIMINSPECT) anger etikett, frekvens och form; Justera hänvisningslinjer (MLEADERALIGN) justerar mot en klickad linje; Numrera objekt (TCOUNT) och Kalkylblad (WORKSHEET) använder ritningsgeometri. Gravera text (STROKEFONT) behåller en redigerbar kopia på ett dolt lager."
+      ]
+    },
+    "dimension-value-place": {
+      "title": "Flytta ett måttal eller sätt det utanför",
+      "summary": "Sätt talet på ett mått där du vill ha det, till exempel utanför måttlinjen, och sätt tillbaka det med ett klick.",
+      "coreTitle": "Flytta ett måttal eller sätt det utanför",
+      "coreSummary": "Sätt talet på ett mått där du vill ha det, till exempel utanför måttlinjen, och sätt tillbaka det med ett klick.",
+      "keywords": [
+        "måttsättning",
+        "mått",
+        "dim",
+        "måttal",
+        "tal",
+        "måttext",
+        "flytta tal",
+        "flytta text",
+        "utanför",
+        "pilar utanför",
+        "sätt tillbaka",
+        "återställ",
+        "grepp",
+        "hänvisningslinje",
+        "smal",
+        "dimtedit",
+        "dimtmove",
+        "dimatfit",
+        "linjär",
+        "justerad",
+        "vinkel",
+        "båglängd"
+      ],
+      "steps": [
+        "Markera ett linjärt, justerat, vinkel- eller båglängdsmått. Det sitter ett grepp på talet.",
+        "Klicka på greppet på talet och klicka sedan där talet ska stå, till exempel utanför måttlinjen. Esc avbryter och Ctrl+Z ångrar.",
+        "I DIMSTYLE väljer ”När måttalet flyttas” vad som händer: ”Måttlinjen följer med talet”, ”En linje leder till talet” eller ”Talet står ensamt, utan linje”. ”Spara och ange som aktiv måttstil” använder valet för alla mått med den stilen.",
+        "Vill du ha tillbaka talet mitt på måttlinjen markerar du måttet och väljer ”Sätt tillbaka talet” i Egenskaper.",
+        "Finns det för lite plats mellan hjälplinjerna går pilarna själva utanför, och talet också om det inte får plats. Mått med plats ser ut som förut.",
+        "Talet stannar där du satte det när du sparar som DXF eller DWG och öppnar filen igen, i PDF och SVG och efter MOVE, ROTATE, SCALE, MIRROR, STRETCH och ångra."
       ]
     },
     "parametric-constraints": {

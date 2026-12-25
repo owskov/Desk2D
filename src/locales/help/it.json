@@ -537,7 +537,6 @@
         "Modello aziendale e riferimenti controlla squadratura, lingua del foglio, note e stile di quota. Un'origine XY scelta forza una tabella con scostamenti con segno lungo gli assi del disegno. Le righe P seguono in ordine i vertici del contorno. Una coppia di righe B indica gli estremi di una linea su un layer di piega. Verifica separatamente i dati di piegatura. I suggerimenti di dettaglio usano le coordinate dello Spazio modello.",
         "Annota → Fori (BOLTHOLES) aggiunge segni di centro e un cerchio dei fori a uno schema di fori in un solo passaggio. Su uno schema di bulloni, Entrambi disegna il cerchio dei fori per i centri dei fori, un asse radiale per ogni foro e un asse principale orizzontale e uno verticale per il centro, come in un disegno tecnico. Segni di centro mette una semplice croce su ogni foro. Più schemi nella stessa selezione, per esempio due flange, ricevono ciascuno il proprio cerchio dei fori e i propri assi. Seleziona prima i fori, oppure avvia lo strumento, fai clic sui fori o trascina un riquadro, e premi Invio. L’anteprima mostra il risultato: scegli Entrambi, Segni di centro o Cerchio dei fori, fai clic su un foro per aggiungerlo o toglierlo e premi Invio per applicare. Un foro centrale al centro viene escluso dal cerchio dei fori. Se i fori non sono su un unico cerchio, lo strumento indica quale foro è fuori posizione e non aggiunge il cerchio. Tutto va sul layer CENTER e Ctrl+Z annulla tutto in un solo passaggio.",
         "Crea quote associative con DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI) e DIMORDINATE (DOR).",
-        "Per spostare il valore di una quota lineare, allineata, angolare o di lunghezza d’arco, seleziona la quota e trascina il grip sul valore, per esempio fuori dalla linea di quota. In DIMSTYLE, «Quando il valore viene spostato» sceglie se la linea di quota segue il valore, se una linea porta al valore o se resta da solo. «Rimetti il valore al suo posto», in Proprietà, lo rimette a posto. Se c’è poco spazio tra le linee di estensione, le frecce vanno fuori da sole, e anche il valore se non ci sta.",
         "Configura stili di testo, altezza testo quota, stile frecce/trattini, tolleranze e precisione in tempo reale nel pannello laterale con STYLE e DIMSTYLE (accessibile anche da Impostazioni → Modifica stili di quota).",
         "Controlla eventuali refusi nelle annotazioni del disegno con il pannello SPELL in tempo reale: fai clic su una parola segnalata per centrarla nell'area grafica, applica i suggerimenti tecnici o aggiungi termini specifici al dizionario personalizzato persistente.",
         "Inserisci testo a riga singola TEXT (DT), testo multiriga con ritorno a capo MTEXT (MT) o direttrici di richiamo con LEADER / MLEADER.",
@@ -546,6 +545,43 @@
         "TABLE, FIELD, TOLERANCE e DATALINK si posizionano sull'area grafica: dopo la finestra di dialogo l'oggetto segue il cursore come anteprima fantasma con OSNAP; fai clic per posizionarlo (o digita x,y), Esc annulla. Un riquadro GD&T può tracciare una freccia direttrice: fai clic prima sul foro o bordo, poi sul punto di posizionamento del riquadro.",
         "QDIM, DIMSPACE, DIMINSPECT, MLEADERALIGN, TCOUNT e STROKEFONT funzionano con o senza selezione: se nulla è selezionato chiedono di scegliere gli oggetti sull'area grafica e premere Invio. QDIM mostra poi le quote concatenate come anteprima fantasma finché non fai clic sulla posizione della linea di quota. ARCTEXT, DIMJOGGED e DIMBREAK richiedono un solo oggetto: fai clic su di esso (senza Invio) oppure selezionalo prima.",
         "Annota › Strumenti quota, direttrice e dati: Spezza quota (DIMBREAK, fai clic su una quota per un'interruzione manuale o scegli Automatico per interrompere gli incroci nelle quote selezionate o in tutte le quote visibili). Spaziatura auto (DIMAUTOSPACE) mantiene le quote più corte all'interno di quelle più lunghe e sposta all'esterno testi sovrapposti o linee di estensione che si incrociano, con anteprima prima di applicare all'intero disegno. Quota ispez. (DIMINSPECT) imposta etichetta, percentuale e forma; Allinea direttrici (MLEADERALIGN) allinea a una linea selezionata; Numera elementi (TCOUNT) e Foglio di lavoro (WORKSHEET) usano la geometria del disegno. Incidi testo (STROKEFONT) conserva una copia modificabile su un layer nascosto."
+      ]
+    },
+    "dimension-value-place": {
+      "title": "Sposta il valore di una quota o mettilo fuori",
+      "summary": "Metti il valore di una quota dove vuoi, per esempio fuori dalla linea di quota, e rimettilo al suo posto con un clic.",
+      "coreTitle": "Sposta il valore di una quota o mettilo fuori",
+      "coreSummary": "Metti il valore di una quota dove vuoi, per esempio fuori dalla linea di quota, e rimettilo al suo posto con un clic.",
+      "keywords": [
+        "quota",
+        "quotatura",
+        "dim",
+        "valore",
+        "testo di quota",
+        "sposta valore",
+        "sposta testo",
+        "fuori",
+        "frecce fuori",
+        "rimetti a posto",
+        "ripristina",
+        "grip",
+        "linea di richiamo",
+        "stretta",
+        "dimtedit",
+        "dimtmove",
+        "dimatfit",
+        "lineare",
+        "allineata",
+        "angolare",
+        "lunghezza d’arco"
+      ],
+      "steps": [
+        "Seleziona una quota lineare, allineata, angolare o di lunghezza d’arco. Sul suo valore c’è un grip.",
+        "Fai clic sul grip del valore, poi fai clic dove deve andare il valore, per esempio fuori dalla linea di quota. Esc annulla e Ctrl+Z torna indietro.",
+        "In DIMSTYLE, «Quando il valore viene spostato» sceglie cosa succede: «La linea di quota segue il valore», «Una linea porta al valore» o «Il valore resta da solo, senza linea». «Salva e imposta stile di quota corrente» usa la scelta per tutte le quote con quello stile.",
+        "Per rimettere il valore al centro della linea di quota, seleziona la quota e scegli «Rimetti il valore al suo posto» in Proprietà.",
+        "Se c’è poco spazio tra le linee di estensione, le frecce vanno fuori da sole, e anche il valore se non ci sta. Le quote con spazio restano come prima.",
+        "Il valore resta dove l’hai messo quando salvi in DXF o DWG e riapri il file, in PDF e SVG, e dopo MOVE, ROTATE, SCALE, MIRROR, STRETCH e annulla."
       ]
     },
     "parametric-constraints": {

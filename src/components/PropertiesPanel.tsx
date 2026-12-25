@@ -1330,7 +1330,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     {dimensionTextMovable(single) && (
                       <div className="prop-row col" data-testid="props-dim-text-place">
                         <p className="prop-hint" style={{ margin: '2px 0 4px' }}>
-                          {single.userTextPos ? tr("The value has been moved. Drag its grip to move it again.") : tr("Drag the grip on the value to move it, for example outside the dimension line.")}
+                          {single.userTextPos ? tr("The value has been moved. Click its grip, then click where it should go.") : tr("Click the grip on the value, then click where it should go, for example outside the dimension line.")}
                         </p>
                         {single.userTextPos && (
                           <button

@@ -6,8 +6,8 @@
 // Every visible change is checked on the canvas pixels. Synthetic drawing only; files stay in this browser's storage.
 export default {
   id: 'dim_text_outside',
-  title: 'Drag a dimension value outside with its grip (dimension line follows or a leader), put it back from Properties, MOVE, DXF/DWG reopen, narrow dimension arrows outside',
-  commands: ['DIMLINEAR', 'DIMSTYLE', 'PROPERTIES', 'MOVE', 'SAVEAS', 'OPEN'],
+  title: 'Move a dimension value outside with its grip (dimension line follows or a leader), put it back from Properties, MOVE, DXF/DWG reopen, narrow dimension arrows outside',
+  commands: ['DIMLINEAR', 'DIMARC', 'ARC', 'DIMSTYLE', 'PROPERTIES', 'MOVE', 'SAVEAS', 'OPEN'],
   async run(ctx) {
     const { assert, submitCli, recordStep, waitRaf, worldToPagePoint, getActiveDoc, clickRibbonTab } = ctx;
     const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1440, height: 900 }, enablePreview: false });
@@ -117,6 +117,7 @@ export default {
         let d = await main();
         assert(!d.userTextPos, 'The value was not put back');
         near(d.textPos.y, lineY, 1e-6, 'Putting the value back moved the dimension line');
+        near(d.textPos.x, 50, 1e-6, 'The grip of the dimension line was left out where the value had been');
         assert(!await inkAt(108, lineY), 'The line past the extension line is still drawn');
         assert(await btn.count() === 0, 'The button is still offered after the value is back');
         await page.mouse.move(700, 120);
@@ -246,6 +247,45 @@ export default {
         // Just past the left tail (one arrow long) nothing is drawn.
         assert(!await inkAt(10 - 2 * asz - 1.5, y), 'The tail beyond the left arrow is longer than one arrow');
         return `Arrows outside the 3 mm dimension, tails drawn at ${(10 - 1.5 * asz).toFixed(2)} and ${(13 + 1.5 * asz).toFixed(2)}`;
+      });
+
+      await recordStep('Zoomed out, a click on an arc length value takes the value grip, not the arc grip beside it', 'ARC › DIMARC › zoom out › click the dimension › click the grip on the value › click beside it', 'Mouse on canvas', async () => {
+        await key('Escape');
+        for (const t of ['ARC', 'C', '200,0', '250,0', '200,50']) await submitCli(page, t);
+        await key('Escape');
+        for (const t of ['ZOOM', 'W', '140,-30', '330,110']) await submitCli(page, t);
+        await key('Escape');
+        await submitCli(page, 'DIMARC');
+        await click(200 + 50 * Math.SQRT1_2, 50 * Math.SQRT1_2);
+        await click(245, 45);
+        await key('Escape');
+        const arcDim = async () => (await dims()).find((d) => d.dimType === 'arcLength');
+        const d0 = await arcDim();
+        assert(d0, 'DIMARC made no arc length dimension');
+        const r = Math.hypot(d0.textPos.x - 200, d0.textPos.y);
+        const a0 = Math.atan2(d0.textPos.y, d0.textPos.x - 200);
+        // So far out that the value grip (about 9 units from the arc grip with lettering 10 high) is in reach of both.
+        for (const t of ['ZOOM', 'W', '-450,-500', '850,500']) await submitCli(page, t);
+        await key('Escape');
+        const a70 = 70 * Math.PI / 180;
+        await click(200 + r * Math.cos(a70), r * Math.sin(a70));
+        assert((await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds)).includes(d0.id), 'Clicking the dimension arc did not select it');
+        // The value's middle stands beyond the arc grip, outward and a little along the arc (as the canvas grip shows).
+        const valueGrip = { x: d0.textPos.x + 4.6, y: d0.textPos.y + 8.1 };
+        const s0 = await worldToPagePoint(page, d0.textPos.x, d0.textPos.y);
+        const s1 = await worldToPagePoint(page, valueGrip.x, valueGrip.y);
+        assert(Math.hypot(s1.x - s0.x, s1.y - s0.y) < 8, 'The view is not zoomed out far enough for the two grips to be in reach of one click');
+        await click(valueGrip.x, valueGrip.y);
+        const grip = await page.evaluate(() => window.__DESK2D_TEST__.getOverlayState().activeGrip);
+        assert(grip && Math.hypot(grip.point.x - d0.textPos.x, grip.point.y - d0.textPos.y) > 1,
+          `The click on the value took ${grip ? `the grip at ${grip.point.x.toFixed(2)},${grip.point.y.toFixed(2)} (the arc's)` : 'no grip'}`);
+        await click(330, 40);
+        await key('Escape');
+        const d1 = await arcDim();
+        assert(d1.userTextPos, 'The arc length value was not moved');
+        near(Math.atan2(d1.textPos.y, d1.textPos.x - 200), a0, 1e-6, 'The arc moved to another angle');
+        near(d1.p2.x, d0.p2.x, 1e-9, 'The measured arc changed');
+        return `Value grip taken at ${Math.hypot(s1.x - s0.x, s1.y - s0.y).toFixed(1)} px from the arc grip; value moved to ${d1.userTextPos.x.toFixed(1)},${d1.userTextPos.y.toFixed(1)}, arc kept at ${(a0 * 180 / Math.PI).toFixed(0)}°`;
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,

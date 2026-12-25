@@ -561,7 +561,6 @@
         "Bedriftsmal og referanser styrer ramme, arkspråk, merknad og målsettingsstil. Et valgt XY-origo tvinger frem en tabell med fortegnsavstander langs tegningsaksene. P-rader følger konturhjørnene i rekkefølge. Et par B-rader angir endepunktene til en linje på et knekklinjelag. Kontroller knekkeinformasjon separat. Detaljforslag bruker Modell-koordinater.",
         "Merknad → Bolthull (BOLTHOLES) legger til sentermerker og en delesirkel på et hullmønster i ett trinn. På et boltmønster tegner Begge delesirkelen gjennom hullenes sentre, en radial senterlinje gjennom hvert hull og en vannrett og en loddrett hovedsenterlinje gjennom sentrum, som på en teknisk tegning. Sentermerker setter et vanlig kryss på hvert hull. Flere mønstre i samme utvalg, for eksempel to flenser, får hver sin delesirkel og sine senterlinjer. Merk hullene først, eller start verktøyet og klikk på hullene eller dra en ramme, og trykk Enter. Forhåndsvisningen viser resultatet: velg Begge, Sentermerker eller Delesirkel, klikk på et hull for å ta det med eller ut, og trykk Enter for å bruke. En senterboring i midten tas ikke med i delesirkelen. Ligger ikke hullene på én sirkel, sier verktøyet hvilket hull som avviker, og tegner ingen delesirkel. Alt legges på laget CENTER, og Ctrl+Z angrer det i ett trinn.",
         "Opprett assosiative målsettinger med DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI) og DIMORDINATE (DOR).",
-        "Du flytter tallet på et rett, justert, vinkel- eller buelengdemål ved å merke målet og dra i grepet på tallet, for eksempel utenfor mållinjen. I DIMSTYLE velger «Når måltallet flyttes» om mållinjen følger med tallet, om en linje fører til det, eller om det står alene. «Sett tallet tilbake på plass» i Egenskaper setter det tilbake. Er det for lite plass mellom hjelpelinjene, går pilene selv utenfor, og tallet også hvis det ikke får plass.",
         "Konfigurer tekststiler, teksthøyde for målsetting, pil-/strekstiler, toleranser og presisjon direkte i sidepanelet med STYLE og DIMSTYLE (også tilgjengelig via Innstillinger → Rediger målsettingsstiler).",
         "Kontroller tegningsmerknader for skrivefeil i det sanntidsbaserte SPELL-panelet – klikk på et markert ord for å zoome til det på tegneflaten, bruke verkstedforslag eller legge faguttrykk til i din egen ordliste.",
         "Plasser enkeltlinjetekst med TEXT (DT), tekstbrutt flerlinjetekst med MTEXT (MT), eller henvisningslinjer med LEADER / MLEADER.",
@@ -570,6 +569,44 @@
         "TABLE, FIELD, TOLERANCE og DATALINK plasseres direkte på tegneflaten: etter dialogen følger objektet markøren som en skyggeforhåndsvisning med OSNAP – klikk for å plassere (eller skriv x,y), Esc avbryter. En GD&T-ramme kan tegne en henvisningspil – klikk først på hullet eller kanten, og deretter der rammen skal stå.",
         "QDIM, DIMSPACE, DIMINSPECT, MLEADERALIGN, TCOUNT og STROKEFONT fungerer med eller uten utvalg: uten valgte objekter ber de deg velge objekter på tegneflaten og trykke Enter. QDIM viser deretter de kjedede målsettingene som forhåndsvisning til du klikker der mållinjen skal ligge. ARCTEXT, DIMJOGGED og DIMBREAK trenger ett objekt: klikk på det (Enter trengs ikke), eller velg det først.",
         "Merknad › Mål-, henvisnings- og dataverktøy: Målbrudd (DIMBREAK – klikk på en målsetting for manuelt brudd, eller velg Automatisk for å bryte krysninger i valgte eller alle synlige målsettinger). Auto-avstand (DIMAUTOSPACE) holder kortere målsettinger innenfor lengre og flytter tett tekst eller kryssende hjelpelinjer utover; endringer forhåndsvises før de brukes på hele tegningen. Inspiser mål (DIMINSPECT) velger etikett, rate og form; Juster henvisningslinjer (MLEADERALIGN) retter inn langs en klikket linje; Nummerer elementer (TCOUNT) og Arbeidsark (WORKSHEET) bruker tegningsgeometri. Graver tekst (STROKEFONT) beholder en redigerbar kopi på et skjult lag."
+      ]
+    },
+    "dimension-value-place": {
+      "title": "Flytt et måltall eller sett det utenfor",
+      "summary": "Sett tallet på et mål der du vil ha det, for eksempel utenfor mållinjen, og sett det tilbake med ett klikk.",
+      "coreTitle": "Flytt et måltall eller sett det utenfor",
+      "coreSummary": "Sett tallet på et mål der du vil ha det, for eksempel utenfor mållinjen, og sett det tilbake med ett klikk.",
+      "keywords": [
+        "målsetting",
+        "mål",
+        "dim",
+        "måltall",
+        "tall",
+        "måltekst",
+        "flytt tall",
+        "flytt tekst",
+        "utenfor",
+        "piler utenfor",
+        "sett tilbake",
+        "tilbakestill",
+        "grep",
+        "henvisningslinje",
+        "smal",
+        "dimtedit",
+        "dimtmove",
+        "dimatfit",
+        "lineær",
+        "justert",
+        "vinkel",
+        "buelengde"
+      ],
+      "steps": [
+        "Merk et rett, justert, vinkel- eller buelengdemål. Det sitter et grep på tallet.",
+        "Klikk på grepet på tallet, og klikk deretter der tallet skal stå, for eksempel utenfor mållinjen. Esc avbryter, og Ctrl+Z angrer.",
+        "I DIMSTYLE velger «Når måltallet flyttes» hva som skjer: «Mållinjen følger med tallet», «En linje fører til tallet» eller «Tallet står alene, uten linje». «Lagre og angi gjeldende målsettingsstil» bruker valget på alle mål med den stilen.",
+        "Vil du ha tallet tilbake midt på mållinjen, merker du målet og velger «Sett tallet tilbake på plass» i Egenskaper.",
+        "Er det for lite plass mellom hjelpelinjene, går pilene selv utenfor, og tallet også hvis det ikke får plass. Mål med plass ser ut som før.",
+        "Tallet blir der du satte det når du lagrer som DXF eller DWG og åpner filen igjen, i PDF og SVG og etter MOVE, ROTATE, SCALE, MIRROR, STRETCH og angre."
       ]
     },
     "parametric-constraints": {

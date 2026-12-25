@@ -537,7 +537,6 @@
         "Şirket şablonu ve referanslar; çerçeveyi, pafta dilini, not ve ölçü stilini denetler. Seçilen bir XY başlangıç noktası, çizim eksenleri boyunca işaretli kaydırma değerleri kullanan bir tabloyu zorunlu kılar. P satırları dış hat köşelerini sırayla izler. Bir çift B satırı, bir büküm katmanındaki bir çizginin uç noktalarını verir. Büküm bilgilerini ayrıca doğrulayın. Detay önerileri Model koordinatlarını kullanır.",
         "Açıklama → Delikler (BOLTHOLES) bir delik düzenine tek adımda merkez işaretleri ve bölüm dairesi ekler. Bir cıvata düzeninde Her ikisi, delik merkezlerinden geçen bölüm dairesini, her delikten geçen radyal bir eksen çizgisini ve merkezden geçen yatay ve dikey birer ana eksen çizgisini teknik resimdeki gibi çizer. Merkez işaretleri her deliğe basit bir artı koyar. Aynı seçimdeki birden çok düzen, örneğin iki flanş, her biri kendi bölüm dairesini ve eksen çizgilerini alır. Önce delikleri seçin ya da aracı başlatıp deliklere tıklayın veya bir çerçeve çizin, ardından Enter tuşuna basın. Önizleme sonucu gösterir: Her ikisi, Merkez işaretleri veya Bölüm dairesi seçin, bir deliği eklemek ya da çıkarmak için ona tıklayın ve uygulamak için Enter tuşuna basın. Ortadaki merkez delik bölüm dairesine katılmaz. Delikler tek bir daire üzerinde değilse araç hangi deliğin saptığını söyler ve daire eklemez. Hepsi CENTER katmanına konur ve Ctrl+Z tek adımda geri alır.",
         "DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI) ve DIMORDINATE (DOR) ile ilişkisel ölçüler oluşturun.",
-        "Doğrusal, hizalı, açı veya yay uzunluğu ölçüsünün değerini taşımak için ölçüyü seçin ve değerin üzerindeki tutamacı sürükleyin, örneğin ölçü çizgisinin dışına. DIMSTYLE içindeki “Değer taşındığında” seçeneği, ölçü çizgisinin değeri izleyip izlemeyeceğini, değere bir çizginin gidip gitmeyeceğini veya değerin tek başına durup durmayacağını belirler. Özellikler’deki “Değeri yerine koy” onu geri koyar. Uzatma çizgileri arasında yeterli yer yoksa oklar kendiliğinden dışarı çıkar; değer sığmazsa o da çıkar.",
         "Metin stillerini, ölçü metni yüksekliğini, ok/çentik stilini, toleransları ve hassasiyeti yan panelde STYLE ve DIMSTYLE ile canlı olarak yapılandırın (Ayarlar → Ölçü stillerini düzenle yoluyla da erişilebilir).",
         "Canlı SPELL paneliyle çizim açıklamalarındaki yazım hatalarını denetleyin — işaretlenen herhangi bir kelimeye tıklayarak çizim alanında ona yakınlaştırın, atölye önerilerini uygulayın veya alan terimlerini kalıcı özel sözlüğünüze ekleyin.",
         "Tek satırlı TEXT (DT), kaydırılan çok satırlı MTEXT (MT) veya LEADER / MLEADER ile açıklama kılavuz çizgileri yerleştirin.",
@@ -546,6 +545,43 @@
         "TABLE, FIELD, TOLERANCE ve DATALINK çizim alanına yerleştirilir: iletişim kutusundan sonra nesne, OSNAP ile birlikte hayalet önizleme olarak imleci takip eder; yerleştirmek için tıklayın (veya x,y yazın), Esc iptal eder. Bir GD&T çerçevesi kılavuz oku çizebilir — önce deliğe veya kenara, ardından çerçevenin yerleşeceği yere tıklayın.",
         "QDIM, DIMSPACE, DIMINSPECT, MLEADERALIGN, TCOUNT ve STROKEFONT seçimle veya seçimsiz çalışır: hiçbir şey seçili değilse çizim alanında nesne seçmenizi ve Enter'a basmanızı isterler. QDIM ardından, ölçü çizgisinin yerleşeceği yere tıklayana kadar zincir ölçüleri hayalet önizleme olarak gösterir. ARCTEXT, DIMJOGGED ve DIMBREAK tek bir nesne gerektirir: nesneye tıklayın (Enter gerekmez) veya önce nesneyi seçin.",
         "Açıklama › Ölçü, kılavuz çizgi ve veri araçları: Ölçü kesme (DIMBREAK; elle boşluk için bir ölçüye tıklayın veya seçili ölçülerdeki ya da tüm görünür ölçülerdeki kesişmeleri kesmek için Otomatik'i seçin). Otomatik aralık (DIMAUTOSPACE), kısa ölçüleri uzun ölçülerin içinde tutar ve kalabalık metinleri veya kesişen uzatma çizgilerini dışarı taşır; tüm çizime uygulamadan önce değişiklikleri önizler. Ölçü denetle (DIMINSPECT) etiketi, oranı ve şekli seçer; Kılavuz çizgileri hizala (MLEADERALIGN) tıklanan bir çizgiye hizalar; Öğeleri numaralandır (TCOUNT) ve Çalışma sayfası (WORKSHEET) çizim geometrisini kullanır. Metin gravürü (STROKEFONT) düzenlenebilir bir kopyayı gizli bir katmanda tutar."
+      ]
+    },
+    "dimension-value-place": {
+      "title": "Ölçü değerini taşıma veya dışarı koyma",
+      "summary": "Bir ölçünün değerini istediğiniz yere, örneğin ölçü çizgisinin dışına koyun ve tek tıkla yerine geri koyun.",
+      "coreTitle": "Ölçü değerini taşıma veya dışarı koyma",
+      "coreSummary": "Bir ölçünün değerini istediğiniz yere, örneğin ölçü çizgisinin dışına koyun ve tek tıkla yerine geri koyun.",
+      "keywords": [
+        "ölçü",
+        "ölçülendirme",
+        "dim",
+        "değer",
+        "ölçü metni",
+        "değeri taşı",
+        "metni taşı",
+        "dışarı",
+        "oklar dışarı",
+        "yerine koy",
+        "sıfırla",
+        "tutamaç",
+        "kılavuz çizgi",
+        "dar",
+        "dimtedit",
+        "dimtmove",
+        "dimatfit",
+        "doğrusal",
+        "hizalı",
+        "açı",
+        "yay uzunluğu"
+      ],
+      "steps": [
+        "Doğrusal, hizalı, açı veya yay uzunluğu ölçüsünü seçin. Değerinin üzerinde bir tutamaç vardır.",
+        "Değerin üzerindeki tutamaca tıklayın, sonra değerin duracağı yere tıklayın, örneğin ölçü çizgisinin dışına. Esc iptal eder, Ctrl+Z geri alır.",
+        "DIMSTYLE içindeki “Değer taşındığında” ne olacağını seçer: “Ölçü çizgisi değeri izler”, “Bir çizgi değere gider” veya “Değer tek başına durur, çizgi olmadan”. “Kaydet ve etkin ölçü stili yap” seçimi o stildeki tüm ölçülere uygular.",
+        "Değeri ölçü çizgisinin ortasına geri koymak için ölçüyü seçin ve Özellikler’de “Değeri yerine koy”u seçin.",
+        "Uzatma çizgileri arasında yeterli yer yoksa oklar kendiliğinden dışarı çıkar; değer sığmazsa o da çıkar. Yeri olan ölçüler eskisi gibi görünür.",
+        "Değer, DXF veya DWG olarak kaydedip dosyayı yeniden açtığınızda, PDF ve SVG’de ve MOVE, ROTATE, SCALE, MIRROR, STRETCH ve geri alma sonrasında koyduğunuz yerde kalır."
       ]
     },
     "parametric-constraints": {

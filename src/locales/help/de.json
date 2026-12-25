@@ -583,7 +583,6 @@
         "Firmenvorlage und Referenzen steuern Zeichnungsrahmen, Blattsprache, Hinweisblock und Bemaßungsstil. Ein gewählter XY-Ursprung erzwingt eine Tabelle mit vorzeichenbehafteten Koordinaten entlang der Zeichnungsachsen. P-Zeilen folgen den Kontur-Eckpunkten der Reihe nach. Ein Paar B-Zeilen bezeichnet die Endpunkte einer Linie auf einem Biegelayer — prüfen Sie Biegeangaben separat. Detailvorschläge verwenden Modellkoordinaten.",
         "Beschriften → Lochbild (BOLTHOLES) setzt Mittelpunktsmarkierungen und einen Lochkreis für ein Lochbild in einem Schritt. Bei einem Lochbild zeichnet Beides den Lochkreis durch die Lochmitten, eine radiale Mittellinie durch jedes Loch und eine waagerechte und eine senkrechte Hauptmittellinie durch den Mittelpunkt, wie auf einer technischen Zeichnung. Mittelpunktsmarkierungen setzt ein einfaches Kreuz auf jedes Loch. Mehrere Lochbilder in einer Auswahl, zum Beispiel zwei Flansche, erhalten jeweils einen eigenen Lochkreis und eigene Mittellinien. Wählen Sie die Löcher zuerst aus, oder starten Sie das Werkzeug, klicken Sie die Löcher an oder ziehen Sie einen Rahmen, und drücken Sie Enter. Die Vorschau zeigt das Ergebnis: Wählen Sie Beides, Mittelpunktsmarkierungen oder Lochkreis, klicken Sie ein Loch an, um es hinzuzufügen oder zu entfernen, und drücken Sie Enter zum Anwenden. Eine Mittelbohrung wird beim Lochkreis nicht berücksichtigt. Liegen die Löcher nicht auf einem Kreis, nennt das Werkzeug das abweichende Loch und zeichnet keinen Lochkreis. Alles kommt auf den Layer CENTER, und Ctrl+Z macht es in einem Schritt rückgängig.",
         "Erstellen Sie assoziative Bemaßungen mit DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI) und DIMORDINATE (DOR).",
-        "Um den Maßtext einer linearen, ausgerichteten, Winkel- oder Bogenlängenbemaßung zu verschieben, wählen Sie die Bemaßung aus und ziehen Sie den Griff auf dem Maßtext, zum Beispiel außerhalb der Maßlinie. In DIMSTYLE legt „Wenn der Maßtext verschoben wird“ fest, ob die Maßlinie dem Maßtext folgt, eine Linie zu ihm führt oder er allein steht. „Maßtext zurücksetzen“ in den Eigenschaften setzt ihn zurück. Ist zwischen den Hilfslinien zu wenig Platz, gehen die Pfeile von selbst nach außen, und der Maßtext ebenfalls, wenn er nicht hineinpasst.",
         "Konfigurieren Sie Textstile, Bemaßungstexthöhe, Pfeil-/Schrägstrichstile, Toleranzen und Genauigkeit live im Seitenpanel über STYLE und DIMSTYLE (auch erreichbar über Einstellungen → Bemaßungsstile bearbeiten).",
         "Prüfen Sie Zeichnungsbeschriftungen mit dem Live-Panel SPELL auf Tippfehler — klicken Sie auf ein markiertes Wort, um auf der Zeichenfläche dorthin zu zoomen, Werkstattvorschläge zu übernehmen oder Fachbegriffe in Ihr dauerhaftes Benutzerwörterbuch aufzunehmen.",
         "Platzieren Sie einzeiligen TEXT (DT), mehrzeiligen Umbruchtext mit MTEXT (MT) oder Führungslinien-Hinweise mit LEADER / MLEADER.",
@@ -592,6 +591,41 @@
         "TABLE, FIELD, TOLERANCE und DATALINK werden direkt auf der Zeichenfläche platziert: Nach dem Dialog folgt das Objekt dem Cursor als Geistervorschau mit OSNAP — klicken Sie zum Platzieren (oder geben Sie x,y ein); Esc bricht ab. Ein GD&T-Toleranzrahmen kann eine Führungslinie zeichnen — klicken Sie zuerst die Bohrung oder Kante an, danach die Position des Rahmens.",
         "QDIM, DIMSPACE, DIMINSPECT, MLEADERALIGN, TCOUNT und STROKEFONT funktionieren mit oder ohne Vorauswahl: Ohne Auswahl werden Sie aufgefordert, Objekte auf der Zeichenfläche zu wählen und Enter zu drücken. QDIM zeigt die Kettenbemaßungen anschließend als Geistervorschau, bis Sie die Lage der Maßlinie anklicken. ARCTEXT, DIMJOGGED und DIMBREAK benötigen ein einzelnes Objekt: Klicken Sie es direkt an (kein Enter nötig) oder wählen Sie es vorab aus.",
         "Beschriften › Bemaßungs-, Führungs- & Datenwerkzeuge: Bemaßungsbruch (DIMBREAK — klicken Sie auf eine Bemaßung für eine manuelle Unterbrechung oder wählen Sie „Automatisch“, um Kreuzungen in ausgewählten oder allen sichtbaren Bemaßungen zu unterbrechen). Auto-Abstand (DIMAUTOSPACE) hält kürzere Bemaßungen innerhalb längerer und rückt gedrängte Texte oder sich kreuzende Maßhilfslinien nach außen — mit Vorschau vor der Übernahme. Bemaßung prüfen (DIMINSPECT) legt Kennzeichnung, Prüfrate und Rahmenform fest; Führungslinien ausrichten (MLEADERALIGN) richtet an einer angeklickten Linie aus; Positionen nummerieren (TCOUNT) und Arbeitsblatt (WORKSHEET) greifen auf die Zeichnungsgeometrie zu. Text gravieren (STROKEFONT) behält eine bearbeitbare Kopie auf einem ausgeblendeten Layer."
+      ]
+    },
+    "dimension-value-place": {
+      "title": "Maßtext verschieben oder nach außen setzen",
+      "summary": "Setzen Sie den Maßtext einer Bemaßung dorthin, wo Sie ihn haben möchten, zum Beispiel außerhalb der Maßlinie, und setzen Sie ihn mit einem Klick zurück.",
+      "coreTitle": "Maßtext verschieben oder nach außen setzen",
+      "coreSummary": "Setzen Sie den Maßtext einer Bemaßung dorthin, wo Sie ihn haben möchten, zum Beispiel außerhalb der Maßlinie, und setzen Sie ihn mit einem Klick zurück.",
+      "keywords": [
+        "bemaßung",
+        "maß",
+        "dim",
+        "maßtext",
+        "maßzahl",
+        "text verschieben",
+        "außen",
+        "pfeile außen",
+        "zurücksetzen",
+        "griff",
+        "führungslinie",
+        "schmal",
+        "dimtedit",
+        "dimtmove",
+        "dimatfit",
+        "linear",
+        "ausgerichtet",
+        "winkel",
+        "bogenlänge"
+      ],
+      "steps": [
+        "Wählen Sie eine lineare, ausgerichtete, Winkel- oder Bogenlängenbemaßung aus. Auf dem Maßtext sitzt ein Griff.",
+        "Klicken Sie auf den Griff auf dem Maßtext und dann dorthin, wo der Maßtext stehen soll, zum Beispiel außerhalb der Maßlinie. Esc bricht ab, Strg+Z macht es rückgängig.",
+        "In DIMSTYLE legt „Wenn der Maßtext verschoben wird“ fest, was geschieht: „Die Maßlinie folgt dem Maßtext“, „Eine Linie führt zum Maßtext“ oder „Der Maßtext steht allein, ohne Linie“. „Speichern & als aktuellen Bemaßungsstil festlegen“ verwendet die Wahl für alle Bemaßungen mit diesem Stil.",
+        "Um den Maßtext wieder in die Mitte der Maßlinie zu setzen, wählen Sie die Bemaßung aus und wählen Sie in den Eigenschaften „Maßtext zurücksetzen“.",
+        "Ist zwischen den Hilfslinien zu wenig Platz, gehen die Pfeile von selbst nach außen, und der Maßtext ebenfalls, wenn er nicht hineinpasst. Bemaßungen mit genug Platz sehen aus wie zuvor.",
+        "Der Maßtext bleibt, wo Sie ihn hingesetzt haben, wenn Sie als DXF oder DWG speichern und die Datei wieder öffnen, in PDF und SVG und nach MOVE, ROTATE, SCALE, MIRROR, STRETCH und Rückgängig."
       ]
     },
     "parametric-constraints": {

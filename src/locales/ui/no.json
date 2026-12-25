@@ -9520,7 +9520,7 @@
   "AREA shows the area and perimeter of a closed object or region.": "AREA viser areal og omkrets for et lukket objekt eller en region.",
   "To change the text of a dimension, select it and type the text in Override in Properties. Oblique extension lines are not available.": "Merk målet, og skriv teksten i Overstyr i Egenskaper for å endre målteksten. Skrå hjelpelinjer finnes ikke.",
   "Oblique extension lines are not available. DIMALIGNED measures along a sloped edge, with extension lines at right angles.": "Skrå hjelpelinjer finnes ikke. DIMALIGNED måler langs en skrå kant med hjelpelinjer i rett vinkel.",
-  "To move the value of a dimension, select the dimension and drag the grip on the value. Put value back in place, in Properties, puts it back.": "Merk målet, og dra i grepet på måltallet for å flytte tallet. «Sett tallet tilbake på plass» i Egenskaper setter det tilbake.",
+  "To move the value of a dimension, select the dimension, click the grip on the value, then click where it should go. Put value back in place, in Properties, puts it back.": "Du flytter tallet på et mål ved å merke målet, klikke på grepet på tallet og deretter klikke der det skal stå. «Sett tallet tilbake på plass» i Egenskaper setter det tilbake.",
   "Click the Model tab or a layout tab, or type MSPACE (model) or PSPACE (layout).": "Klikk på fanen Modell eller en layoutfane, eller skriv MSPACE (modell) eller PSPACE (layout).",
   "With nothing selected, Properties (PROPERTIES or Ctrl+1) shows the drawing overview and its custom properties.": "Når ingenting er merket, viser Egenskaper (PROPERTIES eller Ctrl+1) tegningsoversikten og de egendefinerte egenskapene.",
   "There is no command that does the same.": "Det finnes ingen kommando som gjør det samme.",
@@ -9912,6 +9912,6 @@
   "A line leads to the value": "En linje fører til tallet",
   "The value stands alone, without a line": "Tallet står alene, uten linje",
   "Put value back in place": "Sett tallet tilbake på plass",
-  "The value has been moved. Drag its grip to move it again.": "Tallet er flyttet. Dra i grepet for å flytte det igjen.",
-  "Drag the grip on the value to move it, for example outside the dimension line.": "Dra i grepet på tallet for å flytte det, for eksempel utenfor mållinjen."
+  "The value has been moved. Click its grip, then click where it should go.": "Tallet er flyttet. Klikk på grepet, og klikk deretter der det skal stå.",
+  "Click the grip on the value, then click where it should go, for example outside the dimension line.": "Klikk på grepet på tallet, og klikk deretter der det skal stå, for eksempel utenfor mållinjen."
 }

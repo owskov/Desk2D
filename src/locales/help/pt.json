@@ -558,7 +558,6 @@
         "Modelo da empresa e referências controlam a moldura, o idioma da folha, a nota e o estilo de cota. Uma origem XY escolhida força uma tabela com deslocamentos com sinal ao longo dos eixos do desenho. Linhas P seguem os vértices do contorno em ordem. Um par de linhas B fornece as extremidades de uma linha em uma camada de dobra. Verifique as informações de dobra separadamente. Sugestões de detalhe usam coordenadas do Espaço do modelo.",
         "Anotar → Furos (BOLTHOLES) adiciona marcas de centro e um círculo de furação a um padrão de furos num só passo. Num padrão de parafusos, Ambos desenha o círculo de furação pelos centros dos furos, uma linha de centro radial por cada furo e uma linha de centro principal horizontal e outra vertical pelo centro, como num desenho técnico. Marcas de centro coloca uma cruz simples em cada furo. Vários padrões na mesma seleção, por exemplo duas flanges, recebem cada um o seu círculo de furação e as suas linhas de centro. Selecione primeiro os furos, ou inicie a ferramenta, clique nos furos ou arraste uma janela, e prima Enter. A pré-visualização mostra o resultado: escolha Ambos, Marcas de centro ou Círculo de furação, clique num furo para o adicionar ou retirar e prima Enter para aplicar. Um furo central no meio fica fora do círculo de furação. Se os furos não estiverem num só círculo, a ferramenta indica o furo desviado e não adiciona o círculo. Tudo vai para a camada CENTER e Ctrl+Z anula tudo num só passo.",
         "Crie cotas associativas com DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI) e DIMORDINATE (DOR).",
-        "Para mover o valor de uma cota linear, alinhada, angular ou de comprimento de arco, selecione a cota e arraste o grip do valor, por exemplo para fora da linha de cota. Em DIMSTYLE, “Quando o valor é movido” escolhe se a linha de cota acompanha o valor, se uma linha leva até ele ou se ele fica sozinho. “Voltar o valor ao lugar”, em Propriedades, o coloca de volta. Quando há pouco espaço entre as linhas de chamada, as setas vão para fora sozinhas, e o valor também, se não couber.",
         "Configure estilos de texto, altura do texto de cota, estilo de seta/traço, tolerâncias e precisão em tempo real no painel lateral com STYLE e DIMSTYLE (também acessível em Configurações → Editar estilos de cota).",
         "Verifique erros de digitação nas anotações do desenho com o painel SPELL em tempo real — clique em qualquer palavra sinalizada para aplicar zoom até ela na tela, aplicar sugestões técnicas ou adicionar termos específicos ao seu dicionário personalizado persistente.",
         "Insira texto de linha única com TEXT (DT), texto multilinha com quebra de linha com MTEXT (MT) ou linhas de chamada com LEADER / MLEADER.",
@@ -567,6 +566,43 @@
         "TABLE, FIELD, TOLERANCE e DATALINK posicionam na tela: após a caixa de diálogo, o objeto acompanha o cursor como prévia fantasma com OSNAP; clique para posicionar (ou digite x,y) e Esc cancela. Um quadro GD&T pode desenhar uma seta de linha de chamada — clique primeiro no furo ou na aresta e depois onde o quadro deve ficar.",
         "QDIM, DIMSPACE, DIMINSPECT, MLEADERALIGN, TCOUNT e STROKEFONT funcionam com ou sem seleção: sem nada selecionado, pedem para selecionar objetos na tela e pressionar Enter. QDIM exibe então as cotas encadeadas como prévia fantasma até você clicar onde a linha de cota deve ficar. ARCTEXT, DIMJOGGED e DIMBREAK exigem um objeto: clique nele (não precisa de Enter) ou selecione-o primeiro.",
         "Anotar › Cotas, linhas de chamada e dados: Quebra cota (DIMBREAK — clique em uma cota para criar uma folga manual ou escolha Automático para quebrar cruzamentos nas cotas selecionadas ou em todas as cotas visíveis). Espaçamento automático (DIMAUTOSPACE) mantém cotas menores dentro das maiores e move textos apertados ou linhas de chamada que se cruzam para fora, exibindo prévia antes de aplicar ao desenho inteiro. Inspec. cota (DIMINSPECT) escolhe rótulo, taxa e formato; Alinhar chamadas (MLEADERALIGN) alinha a uma linha clicada; Numerar itens (TCOUNT) e Folha de trabalho (WORKSHEET) utilizam a geometria do desenho. Gravar texto (STROKEFONT) mantém uma cópia editável em uma camada oculta."
+      ]
+    },
+    "dimension-value-place": {
+      "title": "Mover o valor de uma cota ou colocá-lo fora",
+      "summary": "Coloque o valor de uma cota onde você quiser, por exemplo fora da linha de cota, e volte-o ao lugar com um clique.",
+      "coreTitle": "Mover o valor de uma cota ou colocá-lo fora",
+      "coreSummary": "Coloque o valor de uma cota onde você quiser, por exemplo fora da linha de cota, e volte-o ao lugar com um clique.",
+      "keywords": [
+        "cota",
+        "cotagem",
+        "dim",
+        "valor",
+        "texto da cota",
+        "mover valor",
+        "mover texto",
+        "fora",
+        "setas fora",
+        "voltar ao lugar",
+        "redefinir",
+        "grip",
+        "linha de chamada",
+        "estreita",
+        "dimtedit",
+        "dimtmove",
+        "dimatfit",
+        "linear",
+        "alinhada",
+        "angular",
+        "comprimento de arco"
+      ],
+      "steps": [
+        "Selecione uma cota linear, alinhada, angular ou de comprimento de arco. Há um grip no valor.",
+        "Clique no grip do valor e depois clique onde o valor deve ficar, por exemplo fora da linha de cota. Esc cancela e Ctrl+Z desfaz.",
+        "Em DIMSTYLE, “Quando o valor é movido” escolhe o que acontece: “A linha de cota acompanha o valor”, “Uma linha leva até o valor” ou “O valor fica sozinho, sem linha”. “Salvar e definir estilo de cota atual” usa a escolha em todas as cotas com esse estilo.",
+        "Para voltar o valor ao meio da linha de cota, selecione a cota e escolha “Voltar o valor ao lugar” em Propriedades.",
+        "Quando há pouco espaço entre as linhas de chamada, as setas vão para fora sozinhas, e o valor também, se não couber. As cotas com espaço ficam como antes.",
+        "O valor fica onde você o colocou ao salvar como DXF ou DWG e abrir o arquivo de novo, em PDF e SVG, e depois de MOVE, ROTATE, SCALE, MIRROR, STRETCH e desfazer."
       ]
     },
     "parametric-constraints": {

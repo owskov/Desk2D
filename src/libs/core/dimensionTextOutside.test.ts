@@ -11,6 +11,9 @@ import { writeDxf } from '@dxf/writer';
 import { writeDwgR2000 } from '../dwg/r2000Writer';
 import { parseDwg } from '../dwg/reader';
 import { deserializeProject, serializeProject } from '../export/projectIO';
+import { searchHelpContent } from './helpContent';
+import { COMMAND_CATALOG } from './commands';
+import { loadAppLanguage, loadHelpLocale } from './i18n';
 
 /**
  * maal-tekst-udenfor-01: the value of a straight dimension may stand outside its dimension line. Facit measured in
@@ -145,6 +148,36 @@ describe('dimension value outside its dimension line (maal-tekst-udenfor-01)', (
     }
   });
 
+  it('keeps the grip of the dimension line in the middle of the line when the line follows the value (User Test B2)', () => {
+    const doc = isoDoc({ textMove: 0 });
+    const moved = applyEntityGripMove(dim(doc, {}), 'text', { x: 140, y: 30 }, doc) as DimensionEntity;
+    const g = computeDimensionGeometry(moved, doc);
+    const lineGrip = getEntityGrips(moved, doc).find((gr) => gr.gripId === 'textPos')!;
+    // The line moved up with the value, but its grip stays between the extension lines, not out at the value.
+    expect(R(lineGrip.point.x)).toBe(50);
+    expect(R(lineGrip.point.y)).toBe(R(g.dimLineStart.y));
+    expect(R(g.dimLineStart.y)).toBe(R(30 - 0.7 * H));
+    // Put back: the value returns to the middle of the line, and no grip is left at its old place.
+    const back = resetDimensionTextPosition(moved);
+    const grips = getEntityGrips(back, doc).map((gr) => P(gr.point));
+    expect(grips.some(([x]) => x > 100)).toBe(false);
+  });
+
+  it('keeps an angle and an arc length on their side when their value is moved (User Test B1)', () => {
+    const doc = isoDoc({ textMove: 0 });
+    const angle = dim(doc, { dimType: 'angular', p1: { x: 0, y: 0 }, p2: { x: 50, y: 0 }, p3: { x: 0, y: 50 }, textPos: { x: 21.2132, y: 21.2132 } });
+    const arc = dim(doc, { dimType: 'arcLength', p1: { x: 0, y: 0 }, p2: { x: 50, y: 0 }, p3: { x: 0, y: 50 }, textPos: { x: 42.4264, y: 42.4264 } });
+    for (const e of [angle, arc]) {
+      const before = computeDimensionGeometry(e, doc).arc!;
+      const moved = applyEntityGripMove(e, 'text', { x: 80, y: 20 }, doc) as DimensionEntity;
+      expect(moved.userTextPos, e.dimType).toBeDefined();
+      const a = Math.atan2(moved.textPos.y, moved.textPos.x);
+      expect(R(a), e.dimType).toBe(R(Math.PI / 4));
+      const after = computeDimensionGeometry(moved, doc).arc!;
+      expect(R(after.startAngle), e.dimType).toBe(R(before.startAngle));
+    }
+  });
+
   it('moves the value with MOVE, ROTATE, SCALE and MIRROR, and with STRETCH only when it is in the window', () => {
     const doc = isoDoc({ textMove: 1 });
     const e = dim(doc, { userTextPos: { x: 130, y: 20 } });
@@ -244,5 +277,18 @@ describe('the place of the value in files (maal-tekst-udenfor-01)', () => {
     expect(P(d.userTextPos!)).toEqual([130, 20]);
     const st = back.dimStyles?.find((s) => s.name === 'ISO-25') ?? back.dimStyle;
     expect([st.textMove, st.fit, st.textInside, st.lineInside]).toEqual([1, 2, true, false]);
+  });
+});
+
+describe('help for moving a dimension value (maal-tekst-udenfor-01, User Test B3)', () => {
+  it('has its own article that a plain search finds first, in English and Danish, in the default view', async () => {
+    await Promise.all([loadAppLanguage('da'), loadHelpLocale('da')]);
+    for (const [lang, q] of [['en', 'move dimension value outside'], ['en', 'put value back'], ['da', 'flyt måltal'], ['da', 'tal udenfor'], ['da', 'sæt tallet tilbage']] as const) {
+      const hits = searchHelpContent(q, COMMAND_CATALOG, false, lang).articles;
+      expect(hits[0]?.id, `${lang}: ${q}`).toBe('dimension-value-place');
+    }
+    const da = searchHelpContent('flyt måltal', COMMAND_CATALOG, false, 'da').articles[0];
+    expect(da.title).toBe('Flyt et måltal eller sæt det udenfor');
+    expect(da.steps.join(' ')).toMatch(/Klik på grebet på tallet, og klik derefter/);
   });
 });

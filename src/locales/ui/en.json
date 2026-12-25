@@ -9520,7 +9520,7 @@
   "AREA shows the area and perimeter of a closed object or region.": "AREA shows the area and perimeter of a closed object or region.",
   "To change the text of a dimension, select it and type the text in Override in Properties. Oblique extension lines are not available.": "To change the text of a dimension, select it and type the text in Override in Properties. Oblique extension lines are not available.",
   "Oblique extension lines are not available. DIMALIGNED measures along a sloped edge, with extension lines at right angles.": "Oblique extension lines are not available. DIMALIGNED measures along a sloped edge, with extension lines at right angles.",
-  "To move the value of a dimension, select the dimension and drag the grip on the value. Put value back in place, in Properties, puts it back.": "To move the value of a dimension, select the dimension and drag the grip on the value. Put value back in place, in Properties, puts it back.",
+  "To move the value of a dimension, select the dimension, click the grip on the value, then click where it should go. Put value back in place, in Properties, puts it back.": "To move the value of a dimension, select the dimension, click the grip on the value, then click where it should go. Put value back in place, in Properties, puts it back.",
   "Click the Model tab or a layout tab, or type MSPACE (model) or PSPACE (layout).": "Click the Model tab or a layout tab, or type MSPACE (model) or PSPACE (layout).",
   "With nothing selected, Properties (PROPERTIES or Ctrl+1) shows the drawing overview and its custom properties.": "With nothing selected, Properties (PROPERTIES or Ctrl+1) shows the drawing overview and its custom properties.",
   "There is no command that does the same.": "There is no command that does the same.",
@@ -9912,6 +9912,6 @@
   "A line leads to the value": "A line leads to the value",
   "The value stands alone, without a line": "The value stands alone, without a line",
   "Put value back in place": "Put value back in place",
-  "The value has been moved. Drag its grip to move it again.": "The value has been moved. Drag its grip to move it again.",
-  "Drag the grip on the value to move it, for example outside the dimension line.": "Drag the grip on the value to move it, for example outside the dimension line."
+  "The value has been moved. Click its grip, then click where it should go.": "The value has been moved. Click its grip, then click where it should go.",
+  "Click the grip on the value, then click where it should go, for example outside the dimension line.": "Click the grip on the value, then click where it should go, for example outside the dimension line."
 }

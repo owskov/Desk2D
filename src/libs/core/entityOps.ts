@@ -8011,7 +8011,8 @@ export function moveDimensionText(entity: DimensionEntity, doc: CadDocument, mid
       const r = Math.max(1e-3, dist(entity.p1, base) - h * out);
       const p = polarPoint(entity.p1, r, angleBetweenPoints(entity.p1, base));
       e.userTextPos = p;
-      e.textPos = { ...p };
+      // The arc's own grip keeps its angle, so it stays on the arc (and an angle keeps its side); only its radius follows.
+      e.textPos = polarPoint(entity.p1, r, angleBetweenPoints(entity.p1, entity.textPos));
     }
     return e;
   }
@@ -8021,8 +8022,14 @@ export function moveDimensionText(entity: DimensionEntity, doc: CadDocument, mid
   }
   const onLine = polarPoint(middle, -h * DIM_TEXT_MIDDLE, up);
   if (move === 0) {
+    // The dimension line moves through the value. Its own grip (textPos) stays in the middle of the line, so no grip
+    // is left out at the value's old place once it is put back, and a linear dimension keeps its direction.
     e.userTextPos = onLine;
-    e.textPos = { ...onLine };
+    const mid0 = midpoint(g.dimLineStart, g.dimLineEnd);
+    const len = dist(g.dimLineStart, g.dimLineEnd);
+    const dir = len > 1e-9 ? { x: (g.dimLineEnd.x - g.dimLineStart.x) / len, y: (g.dimLineEnd.y - g.dimLineStart.y) / len } : { x: Math.cos(g.textAngle), y: Math.sin(g.textAngle) };
+    const across = (onLine.x - mid0.x) * -dir.y + (onLine.y - mid0.y) * dir.x;
+    e.textPos = { x: mid0.x - dir.y * across, y: mid0.y + dir.x * across };
     return e;
   }
   // DIMTMOVE 1: the value stands on the line under it, beside the end of the leader.

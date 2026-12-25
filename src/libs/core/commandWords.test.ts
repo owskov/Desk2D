@@ -166,7 +166,7 @@ describe('command words CAD users type', () => {
 
   it('describes what the app really does (user test round 1)', () => {
     // The value has its own grip (maal-tekst-udenfor-01), and Properties puts it back.
-    expect(UNAVAILABLE_TEXT.dimTextEdit).toMatch(/drag the grip on the value/);
+    expect(UNAVAILABLE_TEXT.dimTextEdit).toMatch(/click the grip on the value, then click where it should go/);
     expect(UNAVAILABLE_TEXT.dimTextEdit).toMatch(/Put value back in place/);
     // Properties with nothing selected shows the drawing overview and custom properties.
     expect(UNAVAILABLE_TEXT.dwgProps).toMatch(/PROPERTIES/);
