@@ -6,7 +6,8 @@
 // Mouse-first: Export Sheet DXF starts on all sheets (one file per sheet, in a ZIP), "one file" and a single sheet
 // are chosen on purpose, the message counts sheets, files and parts and names what is not in the files, also in
 // Dutch. After Apply, the notice says the same, and Export sheets only (DXF), SVGOUT and Plot PDF hold all 12 parts.
-// Every file is read back without the Desk2D parser: outlines, holes and outer size per sheet.
+// Every file is read back without the Desk2D parser: outlines, holes and outer size per sheet. The bend line travels
+// with plate B as marking on its own layer BEND (nesting-bukkelinjer-02); the text on layer 0 is left out and named.
 
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -45,6 +46,8 @@ function readDxf(dxf) {
   const start = pairs.findIndex(([c, v], i) => c === '2' && v === 'ENTITIES' && pairs[i - 1]?.[1] === 'SECTION');
   const contours = [];
   const other = {};
+  /** The other objects by type and layer: "LINE@BEND". */
+  const otherAt = {};
   let cur = null;
   const flush = () => {
     if (!cur) return;
@@ -56,6 +59,8 @@ function readDxf(dxf) {
       contours.push({ kind: 'circle', r: cur.r, minX: x - cur.r, maxX: x + cur.r, minY: y - cur.r, maxY: y + cur.r });
     } else {
       other[cur.type] = (other[cur.type] ?? 0) + 1;
+      const at = `${cur.type}@${cur.layer ?? '0'}`;
+      otherAt[at] = (otherAt[at] ?? 0) + 1;
     }
     cur = null;
   };
@@ -69,9 +74,10 @@ function readDxf(dxf) {
     else if (cur && c === '20') cur.ys.push(Number(v));
     else if (cur && c === '40' && cur.type === 'CIRCLE') cur.r = Number(v);
     else if (cur && c === '70') cur.flags = Number(v);
+    else if (cur && c === '8') cur.layer = v;
   }
   flush();
-  return { contours, other };
+  return { contours, other, otherAt };
 }
 
 const inside = (a, b) => a !== b && a.minX >= b.minX - 1e-6 && a.maxX <= b.maxX + 1e-6 && a.minY >= b.minY - 1e-6 && a.maxY <= b.maxY + 1e-6;
@@ -234,19 +240,24 @@ export default {
         const entries = [...unzipStored(bytes)].sort(([a], [b]) => a.localeCompare(b, 'en', { numeric: true }));
         assert(entries.length === 2 && entries.every(([n]) => /\.dxf$/i.test(n)), `2 DXF files: ${entries.map(([n]) => n).join(', ')}`);
         const seen = [];
+        let bendLines = 0;
         for (const [i, [entry, data]] of entries.entries()) {
           const read = readDxf(data.toString('utf8'));
           const facts = sheetFacts(read.contours);
           assert(new RegExp(`sheet_${i + 1}\\.dxf$`).test(entry), `file ${i + 1} is named after its sheet: ${entry}`);
           expectSheet(facts, FACIT[i], entry);
           expectZeroed(facts, entry);
-          assert(!read.other.TEXT && !read.other.LINE, `${entry}: no text and no bend line is cut: ${JSON.stringify(read.other)}`);
+          // No text in a cutting file; the bend line travels as marking on its own layer, never on the cutting layer.
+          assert(!read.other.TEXT && Object.keys(read.otherAt).every((k) => k === 'LINE@BEND'), `${entry}: no text, lines only on BEND: ${JSON.stringify(read.otherAt)}`);
+          bendLines += read.otherAt['LINE@BEND'] ?? 0;
           seen.push(`${entry}: ${facts.parts} parts, ${facts.contours} contours (${facts.holes} holes), ${boxText(facts.box)}`);
         }
+        assert(bendLines === 4, `the 4 bend lines travel with plate B, got ${bendLines}`);
         const msg = await status();
-        for (const want of [/2 sheets/, /2 DXF files/, /sheet 1: 11/, /sheet 2: 1\b/, /engraving texts: 4/, /bend lines\)?: 4/]) {
+        for (const want of [/2 sheets/, /2 DXF files/, /sheet 1: 11/, /sheet 2: 1\b/, /texts on layer 0: 4/]) {
           assert(want.test(msg), `the message says ${want}: "${msg}"`);
         }
+        assert(!/BEND|bend/.test(msg), `the bend lines are in the files, so the message does not call them left out: "${msg}"`);
         assert(!/unplaced/i.test(msg), `nothing is unplaced, so the message does not mention it: "${msg}"`);
         await shots('all-sheets');
         return `${name} → ${seen.join(' · ')} — "${msg}"`;
@@ -309,7 +320,7 @@ export default {
         await page.waitForFunction(() => !document.querySelector('.nest-studio-modal'), null, { timeout: 15000 });
         await waitRaf(page);
         const notice = await page.getByTestId('file-notice').innerText();
-        assert(/2 platen/.test(notice) && /11/.test(notice) && /graveerteksten: 4/.test(notice), `Dutch notice after Apply: "${notice}"`);
+        assert(/2 platen/.test(notice) && /11/.test(notice) && /teksten op laag 0: 4/.test(notice), `Dutch notice after Apply: "${notice}"`);
         await selectLanguage(page, 'en');
         return `"${notice.replace(/\s+/g, ' ').slice(0, 300)}"`;
       });
@@ -324,7 +335,7 @@ export default {
         groups.forEach((g, i) => expectSheet(sheetFacts(g), FACIT[i], `${dxf.suggestedFilename()} sheet ${i + 1}`));
         const log = await lastLogs();
         assert(/2 sheets/.test(log) && /sheet 1: 11/.test(log) && /sheet 2: 1\b/.test(log), `the log counts the sheets: ${log.slice(-500)}`);
-        assert(/engraving texts: 4/.test(log), `the log names the engraving text that is not in the file: ${log.slice(-500)}`);
+        assert(/texts on layer 0: 4/.test(log), `the log names the text that is not in the file, with its layer: ${log.slice(-500)}`);
 
         const [svg] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), (async () => {
           await submitCli(page, 'SVGOUT');
@@ -340,11 +351,12 @@ export default {
         const download = page.locator('.modal-card').getByRole('button', { name: /^Download Vector PDF$/ });
         await download.waitFor({ state: 'visible', timeout: 5000 });
         assert(await page.getByTestId('plot-nest-sheets').isChecked(), 'Plot PDF starts on Sheets only');
-        // For the laser: no title block, so every subpath in the PDF is a contour of a part.
+        // For the laser: no title block, so every subpath in the PDF is a contour of a part or its bend line.
         if (await page.getByTestId('plot-title-block').isChecked()) await page.getByTestId('plot-title-block').uncheck();
         const [pdf] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), download.click()]);
         const subpaths = countPdfSubpaths(await bytesOf(pdf));
-        assert(subpaths === 16, `${pdf.suggestedFilename()}: 16 contours, got ${subpaths}`);
+        // 16 contours of the parts and the 4 bend lines that travel with plate B as marking (nesting-bukkelinjer-02).
+        assert(subpaths === 16 + 4, `${pdf.suggestedFilename()}: 16 contours + 4 bend lines, got ${subpaths}`);
         return `${dxf.suggestedFilename()} ${groups.map((g) => sheetFacts(g).parts).join(' + ')} parts; ${svg.suggestedFilename()} ${circles + shapes} contours; ${pdf.suggestedFilename()} ${subpaths} subpaths`;
       });
 

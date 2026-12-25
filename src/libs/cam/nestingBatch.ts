@@ -15,6 +15,7 @@ import {
   extractNestableParts,
   NEST_MAX_PART_QTY,
   type ExtractedNestPart,
+  type NestDoubtfulLayer,
   type NestOptions,
   type SkippedNestEntity,
 } from './nestingEngine';
@@ -100,6 +101,8 @@ export interface CompositeNestBuildResult {
   partMetaById: Map<string, NestPartSourceMeta>;
   partCountBySourceId: Map<string, number>;
   skippedCountBySourceId: Map<string, number>;
+  /** Layers whose role nesting cannot tell from the name (see `extractNestableParts`). */
+  doubtfulLayers: NestDoubtfulLayer[];
 }
 
 const EXT_ENTITY_PREFIX = '__nf:';
@@ -263,7 +266,14 @@ export function buildCompositeNestDocument(
   externalSources: readonly NestExternalSource[],
   extractOpts: Pick<
     NestOptions,
-    'attachMarkings' | 'groupHoles' | 'autoChainOpenContours' | 'chainTolerance' | 'resolveBlocks' | 'excludeNonCuttingLayers'
+    | 'attachMarkings'
+    | 'groupHoles'
+    | 'autoChainOpenContours'
+    | 'chainTolerance'
+    | 'resolveBlocks'
+    | 'excludeNonCuttingLayers'
+    | 'layerChoices'
+    | 'undecidedLayers'
   >,
 ): CompositeNestBuildResult {
   const targetUnits = baseDoc.settings.units;
@@ -276,7 +286,7 @@ export function buildCompositeNestDocument(
     const entityIds = includeBaseDoc ? [...baseEntityIds] : [];
     const extraction = includeBaseDoc
       ? extractNestableParts(baseDoc, entityIds, extractOpts)
-      : { parts: [], skipped: [] };
+      : { parts: [], skipped: [], doubtfulLayers: [] };
     const partMetaById = new Map<string, NestPartSourceMeta>();
     for (const p of extraction.parts) {
       partMetaById.set(p.id, {
@@ -298,6 +308,7 @@ export function buildCompositeNestDocument(
       partMetaById,
       partCountBySourceId,
       skippedCountBySourceId,
+      doubtfulLayers: extraction.doubtfulLayers ?? [],
     };
   }
 
@@ -650,6 +661,7 @@ export function buildCompositeNestDocument(
     partMetaById,
     partCountBySourceId,
     skippedCountBySourceId,
+    doubtfulLayers: extraction.doubtfulLayers ?? [],
   };
 }
 

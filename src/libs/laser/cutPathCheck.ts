@@ -12,7 +12,8 @@
  *
  * Same inputs as Laser Studio: blocks are read through (nested too), hidden/frozen layers and hidden objects are left
  * out, text/dimensions are no paths, and layers Laser Studio treats as marking or help (SCORE, BEND, DIM, CENTER…) are
- * not cut. Non-printing layers count: DXF export writes them and a laser cuts them. Everything is O(n) with grids.
+ * not cut, nor is marking that 2D Nesting carries with a part. Non-printing layers count: DXF export writes them and a
+ * laser cuts them. Everything is O(n) with grids.
  */
 import type { Point2D, CurvePrimitive } from '@geom/index';
 import type { CadDocument, CadEntity } from '@core/types';
@@ -143,6 +144,8 @@ function collectPaths(doc: CadDocument, scopeIds?: ReadonlySet<string> | null): 
   };
   const out: CutPath[] = [];
   const add = (e: CadEntity, ownerId: string) => {
+    // Marking packed by 2D Nesting (engraving, bend lines on their own layer) is never cut.
+    if (e.nestCopy?.mark) return;
     if (!PATH_TYPES.has(e.type) || !isEntityVisible(e, doc) || !isCutLayer(e.layer) || hasCenterPattern(e, doc)) return;
     const prims = entityToPrimitives(e, doc).filter((p) => p.kind === 'segment' || p.kind === 'arc' || p.kind === 'circle');
     if (prims.length === 0) return;
