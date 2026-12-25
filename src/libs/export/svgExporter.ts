@@ -26,6 +26,10 @@ import {
   CadDocument,
   CadEntity,
   computeDimensionGeometry,
+  dimensionDisplayGeometry,
+  dimensionInspectionFrame,
+  dimensionJogLine,
+  openJogGap,
   dimensionStrokeBreaks,
   dimensionStrokeSegments,
   sampleDimensionStrokes,
@@ -37,6 +41,9 @@ import {
   hasRichMTextCodes,
   isEntityVisible,
   parseRichMText,
+  plotPointMarkSizeMm,
+  pointMarkerReach,
+  pointMarkerShape,
   layoutStrokeTextSegments,
   LINETYPE_DASHES,
   resolveDimStyle,
@@ -141,6 +148,8 @@ function fmt(n: number, minDecimals = activeMinDecimals): string {
 
 type RenderOptions = Required<Pick<SvgExportOptions, 'theme' | 'monochrome' | 'padding' | 'background'>> & {
   autoFrame?: BBox;
+  /** Height of the exported frame (drawing units): the window that relative point sizes refer to. */
+  frameHeight?: number;
 };
 
 // SVG keeps live text. Reserve space per horizontal DIMARC row for fallback
@@ -336,13 +345,21 @@ function renderEntitySvg(
     }
 
     case 'point': {
-      const sz = doc.settings.pdsize * 0.5;
-      out.push(
-        `<g stroke="${color}" stroke-width="${fmt(lw)}" fill="none">` +
-          `<line x1="${fmt(entity.position.x - sz)}" y1="${Y(entity.position.y)}" x2="${fmt(entity.position.x + sz)}" y2="${Y(entity.position.y)}"/>` +
-          `<line x1="${fmt(entity.position.x)}" y1="${Y(entity.position.y - sz)}" x2="${fmt(entity.position.x)}" y2="${Y(entity.position.y + sz)}"/>` +
-          `</g>`,
-      );
+      // The mark of the screen (PDMODE), sized like a plot of this frame (PDSIZE). The SVG is about 600
+      // stroke units across, so the smallest mark matches the 4 px the screen never goes below.
+      const shape = pointMarkerShape(doc.settings.pdmode);
+      if (!shape) break;
+      const s = plotPointMarkSizeMm(doc.settings.pdsize, 1, opts.frameHeight ?? 600 * strokeScale, 4 * strokeScale);
+      const { x, y } = entity.position;
+      const parts = shape.lines.map(([a, b]) =>
+        `<line x1="${fmt(x + a.x * s)}" y1="${Y(y + a.y * s)}" x2="${fmt(x + b.x * s)}" y2="${Y(y + b.y * s)}"/>`);
+      if (shape.circle) parts.push(`<circle cx="${fmt(x)}" cy="${Y(y)}" r="${fmt(shape.circle * s)}"/>`);
+      if (shape.square) {
+        const h = shape.square * s;
+        parts.push(`<rect x="${fmt(x - h)}" y="${Y(y + h)}" width="${fmt(2 * h)}" height="${fmt(2 * h)}"/>`);
+      }
+      if (shape.dot) parts.push(`<circle cx="${fmt(x)}" cy="${Y(y)}" r="${fmt(Math.max(lw / 2, 2 * strokeScale))}" fill="${color}" stroke="none"/>`);
+      out.push(`<g stroke="${color}" stroke-width="${fmt(lw)}" fill="none" stroke-linecap="round">${parts.join('')}</g>`);
       break;
     }
 
@@ -558,7 +575,9 @@ function renderEntitySvg(
 
     case 'dimension': {
       const ds = resolveDimStyle(entity, doc);
-      const g = computeDimensionGeometry(entity, doc);
+      // The screen's own geometry (dimensionDisplay.ts): radial leaders, jog lines and inspection frames.
+      const g = dimensionDisplayGeometry(entity, doc);
+      const jogLine = dimensionJogLine(entity, g, doc);
       const sc = entity.dimScale ?? ds.scale ?? 1;
       const th = ds.textHeight * sc;
 
@@ -576,7 +595,7 @@ function renderEntitySvg(
               const lines = sampleDimensionStrokes([cut]);
               return cut.stroke.kind === 'arc' ? lines.flatMap(([a, b]) => outsideArcText(a, b, boxes)) : lines;
             })
-          : dimensionStrokeSegments(entity, g, doc);
+          : openJogGap(dimensionStrokeSegments(entity, g, doc), jogLine);
         for (const [start, end] of segments) {
           parts.push(`<line x1="${fmt(start.x)}" y1="${Y(start.y)}" x2="${fmt(end.x)}" y2="${Y(end.y)}" ${strokeAttrs}/>`);
         }
@@ -596,8 +615,13 @@ function renderEntitySvg(
         }
         if (commands.length) parts.push(`<path d="${commands.join(' ')}" ${strokeAttrs}/>`);
       } else {
-        parts.push(`<line x1="${fmt(g.dimLineStart.x)}" y1="${Y(g.dimLineStart.y)}" x2="${fmt(g.dimLineEnd.x)}" y2="${Y(g.dimLineEnd.y)}" ${strokeAttrs}/>`);
+        for (const [start, end] of openJogGap([[g.dimLineStart, g.dimLineEnd]], jogLine)) {
+          parts.push(`<line x1="${fmt(start.x)}" y1="${Y(start.y)}" x2="${fmt(end.x)}" y2="${Y(end.y)}" ${strokeAttrs}/>`);
+        }
       }
+      const svgPath = (pts: readonly Point2D[]) =>
+        `<path d="${pts.map((p, i) => `${i ? 'L' : 'M'} ${fmt(p.x)} ${Y(p.y)}`).join(' ')}" ${strokeAttrs}/>`;
+      if (jogLine) parts.push(svgPath(jogLine.zigzag));
       for (const tk of computeDimensionTicks(entity, g, doc)) {
         if (tk.kind === 'archtick') {
           parts.push(`<line x1="${fmt(tk.p1.x)}" y1="${Y(tk.p1.y)}" x2="${fmt(tk.p2.x)}" y2="${Y(tk.p2.y)}" ${strokeAttrs}/>`);
@@ -639,6 +663,16 @@ function renderEntitySvg(
         parts.push(
           `<text fill="${color}" font-family="Inter, Arial, sans-serif" font-size="${fmt(th * 1.1)}" text-anchor="middle" transform="rotate(${fmt(rotDeg)} ${fmt(tpos.x)} ${Y(tpos.y)})">${tspans}</text>`,
         );
+      }
+      // DIMINSPECT: the screen's frame; label and rate in the same lettering as the value.
+      const inspection = dimensionInspectionFrame(entity, g, doc);
+      if (inspection) {
+        for (const path of inspection.strokes) parts.push(svgPath(path));
+        const size = (inspection.fontHeight / 1.05) * 1.1;
+        const deg = -(inspection.angle * RAD2DEG);
+        for (const t of inspection.texts) {
+          parts.push(`<text x="${fmt(t.pos.x)}" y="${Y(t.pos.y)}" fill="${color}" font-family="Inter, Arial, sans-serif" font-size="${fmt(size)}" text-anchor="middle" transform="rotate(${fmt(deg)} ${fmt(t.pos.x)} ${Y(t.pos.y)})">${escXml(t.text)}</text>`);
+        }
       }
       out.push(`<g>${parts.join('')}</g>`);
       break;
@@ -925,6 +959,11 @@ export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions 
   if (!isBBoxValid(bb)) {
     bb = { minX: -100, minY: -100, maxX: 100, maxY: 100 };
   }
+  const markShape = pointMarkerShape(doc.settings.pdmode);
+  if (!options.viewportBBox && markShape && doc.settings.pdsize > 0 && doc.entities.some((e) => e.type === 'point' && isEntityVisible(e, doc))) {
+    // An absolute point size is part of the drawing: keep whole marks inside the frame.
+    bb = bboxExpand(bb, doc.settings.pdsize * pointMarkerReach(markShape));
+  }
   const sz = bboxSize(bb);
   const span = Math.max(sz.width, sz.height);
   const pad = options.viewportBBox
@@ -937,6 +976,7 @@ export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions 
   // Keep the original stroke scale and precision even if text needs more paper.
   const size = bboxSize(initial);
   const strokeScale = Math.max(1e-9, Math.max(size.width, size.height) / 600);
+  opts.frameHeight = size.height > 0 ? size.height : undefined;
   const prevMinDecimals = activeMinDecimals;
   activeMinDecimals = Math.max(precisionForSpan(Math.max(1e-9, Math.min(size.width, size.height))), options.minCoordinateDecimals ?? 0);
 

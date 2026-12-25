@@ -17,11 +17,14 @@ import {
   sampleEllipticalArc,
   samplePolyline,
 } from '@geom/index';
+import { removePolylineSpikes } from './nestPrep';
+import { marksOnParts, type NestLeftOut } from './nestLeftOut';
 import {
   ArcEntity,
   CadDocument,
   CadEntity,
   CadUnit,
+  closedEntityMeasure,
   createBlankDocument,
   createId,
   EllipseEntity,
@@ -46,6 +49,14 @@ const UNIT_TO_MM: Record<CadUnit, number> = {
 
 const NON_CUTTING_LAYER_RE =
   /^(DEFPOINTS|DIMENSIONS?|DIMS?|CENTER|CENTERLINES?|HATCH|TEXT|ANNOT(ATION)?|NOTES?|TITLEBLOCK|VIEWPORTS?|CONSTRUCTION|GRID)$/i;
+
+/** Bend, fold, score and engraving layers: their paths travel with the part they lie in and are not cut through. */
+const MARKING_LAYER_RE = /(?:^|[_ -])(?:crease|fold|bend|engrave|engraving|score|etch|buk|bukke|gravering)(?:$|[_ -])/i;
+
+/** Whether a layer holds marking paths (bend, fold, score, engrave …) rather than cut outlines. */
+export function isMarkingLayer(name: string): boolean {
+  return MARKING_LAYER_RE.test(name);
+}
 
 /** Whether a layer name marks non-cutting linework (dimensions, centre lines, hatch, text, construction). */
 export function isNonCuttingLayer(name: string): boolean {
@@ -212,6 +223,11 @@ export interface ExtractedNestPart {
   curvePad: number;
   /** Analytic circle metadata when outer contour is an exact circle (enables O(1) exact circle-circle & exact cardinal bounds). */
   exactCircle?: { center: Point2D; radius: number };
+  /**
+   * Names of the blocks (and their insert layers), outermost first, that every object of the outer contour comes
+   * from; absent for geometry outside blocks. A title block drawn as a block's lines is recognised by them.
+   */
+  blockNames?: readonly string[];
 }
 
 export interface SkippedNestEntity {
@@ -264,6 +280,10 @@ export interface NestSheetSummary {
   usedArea: number;
   utilizationPct: number;
   wastePct: number;
+  /** Text objects on the parts of this sheet (engraving) that its cutting file does not hold. */
+  textsLeft: number;
+  /** Open lines on the parts of this sheet (bend lines) that its cutting file does not hold. */
+  linesLeft: number;
 }
 
 export interface NestResult {
@@ -275,6 +295,8 @@ export interface NestResult {
   unplacedIds: string[];
   /** Detailed per-part unplaced reasons keyed by partId. */
   unplacedReasons: Record<string, string>;
+  /** What the cutting files leave out: parts that did not fit, and text and open lines on the placed parts. */
+  leftOut: NestLeftOut;
   placements: NestedPartPlacement[];
   sheets: NestSheetSummary[];
   addedEntities: CadEntity[];
@@ -2003,6 +2025,8 @@ interface OpenChainEdge {
   curvePad: number;
   forwardVerts: PolylineVertex[];
   backwardVerts: PolylineVertex[];
+  /** Block names and insert layers (outermost first) when the edge comes from a resolved block. */
+  blockNames?: readonly string[];
 }
 
 function arcToPolylineVerts(arc: ArcEntity): {
@@ -2204,6 +2228,7 @@ interface RawExtractedLoop {
   entities: CadEntity[];
   /** Source LINE / open POLYLINE ids whose overshoot was cut off, with the kept points. */
   trimmedSourceGeometry?: Record<string, Point2D[]>;
+  blockNames?: readonly string[];
 }
 
 /**
@@ -2802,6 +2827,7 @@ function chainOpenEdgesIntoLoops(
             area,
             curvePad: e.curvePad,
             entities: [polyEnt],
+            blockNames: e.blockNames,
           });
           usedSources.add(toSource(e));
         }
@@ -2986,6 +3012,12 @@ function chainOpenEdgesIntoLoops(
     }
 
     for (const h of cycle) uEdges[h.edgeIdx].usedInFace = true;
+    // The block names every edge of the face shares (a face of a block's lines and loose lines has none).
+    let blockNames: readonly string[] | undefined = uEdges[cycle[0].edgeIdx].edge.blockNames;
+    for (let k = 1; k < cycle.length && blockNames; k++) {
+      const other = uEdges[cycle[k].edgeIdx].edge.blockNames;
+      if (other !== blockNames) blockNames = other ? blockNames.filter((n) => other.includes(n)) : undefined;
+    }
     const sortedIds = [...srcIds].sort();
     const firstEdge = uEdges[cycle[0].edgeIdx].edge;
     const polyEnt: PolylineEntity = {
@@ -3010,6 +3042,7 @@ function chainOpenEdgesIntoLoops(
       curvePad: maxPad,
       entities: [polyEnt],
       trimmedSourceGeometry,
+      blockNames: blockNames?.length ? blockNames : undefined,
     });
   }
 
@@ -3083,7 +3116,7 @@ export function extractNestableParts(
     return unique;
   };
 
-  const collectEntity = (ent: CadEntity, originId: string, fromBlock: boolean): void => {
+  const collectEntity = (ent: CadEntity, originId: string, fromBlock: boolean, blockNames?: readonly string[]): void => {
     if (excludeNonCutting) {
       if (!isEntityVisible(ent, doc)) {
         skipped.push({ entityId: originId, entityType: ent.type, layer: ent.layer, reason: 'Hidden or frozen layer' });
@@ -3100,13 +3133,16 @@ export function extractNestableParts(
         skipped.push({ entityId: originId, entityType: ent.type, layer: ent.layer, reason: 'Block insert (block resolution disabled)' });
         return;
       }
-      const exploded = explodeEntity(ent, doc);
+      const nestedPaths = new Map<CadEntity, readonly string[]>();
+      const exploded = explodeEntity(ent, doc, { blockPaths: nestedPaths });
       if (!exploded || exploded.length === 0) {
         skipped.push({ entityId: originId, entityType: ent.type, layer: ent.layer, reason: 'Empty block reference' });
         return;
       }
+      const inner = [...(blockNames ?? []), ent.blockName, ent.layer];
       for (const child of exploded) {
-        collectEntity(child, originId, true);
+        const nested = nestedPaths.get(child);
+        collectEntity(child, originId, true, nested ? [...inner, ...nested] : inner);
       }
       return;
     }
@@ -3123,7 +3159,7 @@ export function extractNestableParts(
           color: ent.color,
           polygon: outerPts,
           meta: buildPolyMeta(outerPts),
-          area: outerArea,
+          area: Math.PI * ent.outerRadius * ent.outerRadius,
           curvePad: outerPad,
           exactCircle: { center: { ...ent.center }, radius: ent.outerRadius },
           entities: [
@@ -3151,7 +3187,7 @@ export function extractNestableParts(
             color: ent.color,
             polygon: innerPts,
             meta: buildPolyMeta(innerPts),
-            area: innerArea,
+            area: Math.PI * ent.innerRadius * ent.innerRadius,
             curvePad: innerPad,
             exactCircle: { center: { ...ent.center }, radius: ent.innerRadius },
             entities: [
@@ -3171,6 +3207,12 @@ export function extractNestableParts(
       return;
     }
 
+    // A closed polyline that runs straight back over itself (an old JOIN over an overlap, then Closed in
+    // Properties) is cut along its real outline, once.
+    if (ent.type === 'polyline' && ent.closed) {
+      const clean = removePolylineSpikes(ent.vertices, true, Math.max(1e-9, chainTol * 1e-4));
+      if (clean) ent = { ...ent, vertices: clean };
+    }
     const closedRes = directClosedEntityToPoints(ent, chainTol);
     if (closedRes) {
       if (
@@ -3180,11 +3222,14 @@ export function extractNestableParts(
         skipped.push({ entityId: originId, entityType: ent.type, layer: ent.layer, reason: 'Self-intersecting contour' });
         return;
       }
-      const area = Math.abs(polygonArea(closedRes.topoPts ?? closedRes.pts));
-      if (area <= minArea) {
+      const sampledArea = Math.abs(polygonArea(closedRes.topoPts ?? closedRes.pts));
+      if (sampledArea <= minArea) {
         skipped.push({ entityId: originId, entityType: ent.type, layer: ent.layer, reason: 'Zero or degenerate area' });
         return;
       }
+      // Part area (utilization) along the exact arcs, not the sampled chords (area-polylinjebuer-01).
+      const exact = closedEntityMeasure(closedRes.normalizedEntity);
+      const area = exact ? Math.abs(exact.signedArea) : sampledArea;
       const kind: ExtractedNestPart['sourceKind'] = fromBlock
         ? 'block'
         : ent.type === 'circle'
@@ -3212,6 +3257,7 @@ export function extractNestableParts(
         holeCurvePad: closedRes.holeCurvePad,
         exactCircle: closedRes.exactCircle,
         entities: [closedRes.normalizedEntity],
+        blockNames,
       });
       return;
     }
@@ -3219,6 +3265,7 @@ export function extractNestableParts(
     if (autoChain) {
       const edge = entityToOpenEdge(ent, originId);
       if (edge) {
+        if (blockNames) edge.blockNames = blockNames;
         openEdges.push(edge);
         return;
       }
@@ -3313,9 +3360,8 @@ export function extractNestableParts(
   const markings = new Map<number, RawExtractedLoop[]>();
   const markIndices = new Set<number>();
   if (options?.attachMarkings) {
-    const markingLayer = /(?:^|[_ -])(?:crease|fold|bend|engrave|engraving|score|etch|buk|bukke|gravering)(?:$|[_ -])/i;
     for (let i = 0; i < rawLoops.length; i++) {
-      if (markingLayer.test(rawLoops[i].layer)) markIndices.add(i);
+      if (MARKING_LAYER_RE.test(rawLoops[i].layer)) markIndices.add(i);
     }
   }
   const attached = new Set<number>();
@@ -3491,6 +3537,7 @@ export function extractNestableParts(
       ),
       curvePad: loop.curvePad,
       exactCircle: loop.exactCircle,
+      blockNames: loop.blockNames,
     });
   }
 
@@ -5448,7 +5495,26 @@ export function nestParts2D(
   const base = makeBaseProps(doc);
   // One tag per run: an export can tell the packed copies (and their originals) from the rest of the drawing.
   const nestRun = createId();
-  const sheetTag: NestCopyTag = { run: nestRun, role: 'sheet' };
+  // Text (engraving) and open lines (bend lines) on a part are not cut with it: count them for every copy placed.
+  const marks = marksOnParts(doc, extraction.parts);
+  const sheetMarks = finalPlan.sheets.map((sh) => {
+    let texts = 0;
+    let lines = 0;
+    for (const item of sh.items) {
+      const m = marks.get(item.prepared.part.id);
+      if (m) {
+        texts += m.texts;
+        lines += m.lines;
+      }
+    }
+    return { texts, lines };
+  });
+  const leftOut: NestLeftOut = {
+    unplaced: finalPlan.unplaced.length,
+    texts: sheetMarks.reduce((a, m) => a + m.texts, 0),
+    lines: sheetMarks.reduce((a, m) => a + m.lines, 0),
+  };
+  const sheetTag: NestCopyTag = { run: nestRun, role: 'sheet', left: leftOut };
   const placements: NestedPartPlacement[] = [];
   const placedEntities: CadEntity[] = [];
   const frames: CadEntity[] = [];
@@ -5473,6 +5539,8 @@ export function nestParts2D(
       usedArea: sh.usedArea,
       utilizationPct: shUtil,
       wastePct: Number(Math.max(0, 100 - shUtil).toFixed(2)),
+      textsLeft: sheetMarks[sIdx].texts,
+      linesLeft: sheetMarks[sIdx].lines,
     });
 
     // A remnant needs no frame: its own outline in the drawing is the sheet boundary.
@@ -5524,6 +5592,7 @@ export function nestParts2D(
         role: 'part',
         sourceIds: item.prepared.part.sourceEntityIds,
         place: placements.length,
+        sheet: sIdx,
       };
 
       for (const ent of item.prepared.part.outerEntities) {
@@ -5614,11 +5683,18 @@ export function nestParts2D(
   const addedEntities = [...frames, ...labels, ...placedEntities];
 
   let nextLayers = doc.layers;
+  // Sheet frames and labels go on DEFPOINTS (never printed). An opened file may not have that layer (gns-lag-blokke-01).
+  if ([...frames, ...labels].some((e) => e.layer === 'DEFPOINTS') && !doc.layers.some((l) => l.name.toUpperCase() === 'DEFPOINTS')) {
+    nextLayers = [
+      ...nextLayers,
+      { name: 'DEFPOINTS', color: '#64748b', linetype: 'CONTINUOUS', lineweight: 0.13, visible: true, frozen: false, locked: false, printable: false },
+    ];
+  }
   if (options.outputLayer && options.outputLayer.trim()) {
     const layerName = options.outputLayer.trim();
-    if (!doc.layers.some((l) => l.name.toLowerCase() === layerName.toLowerCase())) {
+    if (!nextLayers.some((l) => l.name.toLowerCase() === layerName.toLowerCase())) {
       nextLayers = [
-        ...doc.layers,
+        ...nextLayers,
         {
           name: layerName,
           color: '#38bdf8',
@@ -5641,6 +5717,7 @@ export function nestParts2D(
     placedCount: placements.length,
     unplacedIds,
     unplacedReasons,
+    leftOut,
     placements,
     sheets: sheetSummaries,
     addedEntities,

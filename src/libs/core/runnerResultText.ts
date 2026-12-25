@@ -57,6 +57,10 @@ const LINES: ReadonlySet<string> = new Set([
   'PLINE: Line mode is already on. Click the next point.',
   'PLINE: Arc mode is already on. Type L for lines or C to close.',
   'PLINE: Arc mode is already on. Type L for lines.',
+  'PLINE: Zero-length segment ignored — specify a distinct next point.',
+  'SPLINE: Fit point ignored — it is the same as the previous point.',
+  'XLINE: Pick a through point away from the first point.',
+  'RAY: Pick a through point away from the start point.',
   'M2P: Mid Between 2 Points — pick or type two points.',
   'FROM: Pick base point, then enter relative offset @dx,dy.',
   'ROTATE: Pick a different second point to define a direction.',
@@ -97,6 +101,16 @@ const LINES: ReadonlySet<string> = new Set([
   'FILLET: Select two lines, a line and an arc, or choose Polyline option.',
   'FILLET: Sharp corner created.',
   'FILLET (Polyline): No rounded corners to make sharp — polyline unchanged.',
+  // FILLET / CHAMFER on two edges of one polyline, and Esc after the first pick (bank-f-049).
+  'FILLET: Pick a straight edge of the polyline.',
+  'FILLET: Pick a second edge of the same polyline.',
+  'FILLET: Pick an edge that meets the first one at a corner.',
+  'FILLET: First pick cleared. Press Esc again to leave FILLET.',
+  'CHAMFER: Pick a straight edge of the polyline.',
+  'CHAMFER: Pick a second edge of the same polyline.',
+  'CHAMFER: Pick an edge that meets the first one at a corner.',
+  'CHAMFER: The corner is already sharp — nothing changed.',
+  'CHAMFER: First pick cleared. Press Esc again to leave CHAMFER.',
   'CHAMFER: Object is on a locked layer.',
   'CHAMFER: Please click a Line entity.',
   'CHAMFER: Parametric FIX constraint prevents chamfering anchored line.',
@@ -119,6 +133,7 @@ const LINES: ReadonlySet<string> = new Set([
   'CENTERLINE: Click a Line entity.',
   'CENTERLINE: Added centerline bisector.',
   'DIMARC: Click an Arc entity.',
+  'DIMARC: That polyline segment is straight. Click an arc or a curved segment.',
   'AUDIT: Kept the objects — nothing deleted.',
   'AUDIT: Type Show, Delete or Keep (Enter = Show).',
   'AUDIT: Nothing deleted — the listed objects are gone or now on locked layers.',
@@ -141,7 +156,7 @@ const LINES: ReadonlySet<string> = new Set([
 const hatchDetail: Fill = (flag, lang) => trUi(flag === 'gap' ? 'HATCH detail: gap-bridged' : 'HATCH detail: associative', lang, 'log');
 
 const TEMPLATES: readonly Template[] = [
-  [/^(ORTHO|GRID|POLAR|OSNAP|OTRACK|DYNMODE|LWT): (ON|OFF)\.$/, (m) => `{cmd}: ${m[2]}.`, ['cmd']],
+  [/^(ORTHO|GRID|SNAP|POLAR|OSNAP|OTRACK|DYNMODE|LWT): (ON|OFF)\.$/, (m) => `{cmd}: ${m[2]}.`, ['cmd']],
   [/^LAYISO: Isolated layer (".*")\.$/s, 'LAYISO: Isolated layer {name}.', ['name']],
   [/^LAYOFF: Turned off layer (".*")\.$/s, 'LAYOFF: Turned off layer {name}.', ['name']],
   [/^PURGE: Removed (\d+) unused layer\(s\) and (\d+) unused block\(s\)\.$/,
@@ -175,6 +190,9 @@ const TEMPLATES: readonly Template[] = [
   [/^COPY: Placed (\d+) copied object\(s\)\.$/, (m) => one(m[1], 'COPY: Placed 1 copied object.', 'COPY: Placed {count} copied objects.'), ['count']],
   [re(`ROTATE: (Rotated|Copied & rotated) (\\d+) object\\(s\\) by ${NUM}°\\.`),
     (m) => `ROTATE: ${m[1]} ${one(m[2], '1 object', '{count} objects')} by {angle}°.`, ['', 'count', 'angle']],
+  [/^ROTATE: (\d+) table\(s\) moved but not turned — tables always stay horizontal\.$/,
+    (m) => one(m[1], 'ROTATE: 1 table moved but not turned — tables always stay horizontal.',
+      'ROTATE: {count} tables moved but not turned — tables always stay horizontal.'), ['count']],
   [re(`SCALE: (Scaled|Copied & scaled) (\\d+) object\\(s\\) by ${NUM}x\\.`),
     (m) => `SCALE: ${m[1]} ${one(m[2], '1 object', '{count} objects')} by {factor}x.`, ['', 'count', 'factor']],
   [/^MIRROR: Mirrored (\d+) object\(s\)( \(source erased\))?\.$/,
@@ -193,6 +211,7 @@ const TEMPLATES: readonly Template[] = [
   [re(`FILLET: Cannot apply radius ${NUM} \\(radius too large for segments or lines are parallel\\)\\.`),
     'FILLET: Cannot apply radius {radius} (radius too large for segments or lines are parallel).', ['radius']],
   [re(`FILLET: Cannot apply radius ${NUM} between selected line and arc\\.`), 'FILLET: Cannot apply radius {radius} between selected line and arc.', ['radius']],
+  [re(`FILLET: Cannot apply radius ${NUM} — it is too large for these edges\\.`), 'FILLET: Cannot apply radius {radius} — it is too large for these edges.', ['radius']],
   [re(`FILLET: Applied radius ${NUM} between line and arc(?:${REMOVED})?\\.`),
     (m) => (m[2] ? 'FILLET: Applied radius {radius} between line and arc ({removed}).' : 'FILLET: Applied radius {radius} between line and arc.'),
     ['radius', 'removed'], { removed: removedFragment('invalidated') }],
@@ -295,10 +314,24 @@ function hatchCreated(line: string, lang: AppLanguage): string | null {
   return trFmt(key, { pattern: m[1], count: m[2], details }, lang, 'log');
 }
 
+const OVERKILL_HIDDEN: readonly Template[] = [
+  [/^(\d+) hidden objects? (?:was|were) skipped\.$/,
+    (m) => one(m[1], '1 hidden object was skipped.', '{count} hidden objects were skipped.'), ['count']],
+];
+
+/** An OVERKILL summary, with the optional " N hidden objects were skipped." sentence translated on its own. */
+function overkillSummaryText(text: string, lang: AppLanguage): string | null {
+  const hidden = / (\d+ hidden objects? (?:was|were) skipped\.)$/.exec(text);
+  if (!hidden) return fill(text, OVERKILL_SUMMARY, lang);
+  const head = fill(text.slice(0, hidden.index), OVERKILL_SUMMARY, lang);
+  const tail = fill(hidden[1], OVERKILL_HIDDEN, lang);
+  return head === null || tail === null ? null : `${head} ${tail}`;
+}
+
 function overkillLine(line: string, lang: AppLanguage): string | null {
   const m = /^OVERKILL \((whole drawing|selection, (\d+) objects?)\): (.+)$/s.exec(line);
-  if (!m) return fill(line, OVERKILL_SUMMARY, lang);
-  const summary = fill(m[3], OVERKILL_SUMMARY, lang);
+  if (!m) return overkillSummaryText(line, lang);
+  const summary = overkillSummaryText(m[3], lang);
   if (summary === null) return null;
   const key = m[2] === undefined ? 'OVERKILL (whole drawing): {summary}'
     : one(m[2], 'OVERKILL (selection, 1 object): {summary}', 'OVERKILL (selection, {count} objects): {summary}');

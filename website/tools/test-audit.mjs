@@ -644,7 +644,7 @@ try {
         const GUIDE_LABELS = [
           ['Quick setup'], ['Start with'], ['Blank drawing'], ['Start drawing'], ['+ New'], ['Command'], ['File'], ['Save As…'],
           ['Save {v0}', 'Save Drawing1.f2d', { v0: 'Drawing1.f2d' }], ['Did the download finish?'], ['Download verified'],
-          ['Not verified'], ['Open'], ['ribbonTab::Home', 'Home'], ['Dist'],
+          ['download::Not yet', 'Not yet'], ['Open'], ['ribbonTab::Home', 'Home'], ['Dist'],
         ];
         // Shown in English in every app language (card title and the DIST read-out), plus typed input and values.
         const LITERAL_LABELS = ['Desk2D Project', 'Distance', 'RECTANG', '0,0', '@100,60', '.f2d', 'dX = 100.00', 'dY = 60.00'];

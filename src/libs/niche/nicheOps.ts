@@ -27,6 +27,7 @@ import {
   entityBBox,
   entityToPrimitives,
   extractClosedLoop,
+  exactLoopMeasure,
   getDesignatorPrefix,
   InsertEntity,
   isEntityLocked,
@@ -1685,12 +1686,12 @@ export function createOutlineRoomTag(
   if (!e || e.type !== 'polyline' || !e.closed || e.vertices.length < 3) {
     return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null, mode: 'invalid' };
   }
-  // arcs (bulges) are measured along the curve, not the chord
+  // arcs (bulges) are measured along the curve, not the chord (exact, area-polylinjebuer-01)
   const poly = samplePolyline(e.vertices, true);
   const asDrawn = (): RoomTagResult & { mode: 'outline' | 'invalid' } => {
     const inner = interiorPointOf(poly);
     if (!inner) return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null, mode: 'invalid' };
-    return { ...stampRoomTag(doc, [poly], inner, roomName, options), mode: 'outline' };
+    return { ...stampRoomTag(doc, [poly], inner, roomName, options, [e]), mode: 'outline' };
   };
   if (options?.useOutlineArea) return asDrawn();
   // only the drawing near the outline: room detection (openings, columns, crossed outlines) stays local
@@ -2309,13 +2310,17 @@ function stampRoomTag(
   seedPt: Point2D,
   roomName: string,
   options?: { decimalComma?: boolean; skipIfTagged?: boolean },
+  /** The outline entity the outer loop samples, when known. */
+  sources?: readonly (CadEntity | null)[],
 ): RoomTagResult {
   if (options?.skipIfTagged && roomAlreadyTagged(doc, loops)) {
     return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null, alreadyTagged: true };
   }
+  // Each loop exactly when it is the outline of a polyline with arcs, a circle or an ellipse (area-polylinjebuer-01).
+  const measured = loops.map((l, i) => exactLoopMeasure(doc, l, sources?.[i] ?? null));
   const rawArea = Math.max(
     0,
-    polygonArea(loops[0] as Point2D[]) - loops.slice(1).reduce((s, l) => s + polygonArea(l as Point2D[]), 0),
+    Math.abs(measured[0].signedArea) - measured.slice(1).reduce((s, m) => s + Math.abs(m.signedArea), 0),
   );
   const unit = doc.settings.units;
   let displayVal = rawArea;
@@ -2330,9 +2335,7 @@ function stampRoomTag(
   }
   const formattedArea = `${formatDecimal(displayVal, 2, Boolean(options?.decimalComma))} ${unitLbl}`;
   // the outer boundary along the wall faces (closed openings included), in m or ft like the area
-  const outer = loops[0];
-  let rawPerimeter = 0;
-  for (let i = 0; i < outer.length; i++) rawPerimeter += dist(outer[i], outer[(i + 1) % outer.length]);
+  const rawPerimeter = measured[0].length;
   const perimeter = unit === 'in' ? rawPerimeter / 12 : unit === 'ft' ? rawPerimeter : (rawPerimeter * mmPerUnit(unit)) / 1000;
   const formattedPerimeter = `${formatDecimal(perimeter, 2, Boolean(options?.decimalComma))} ${unit === 'in' || unit === 'ft' ? 'ft' : 'm'}`;
 
@@ -2794,6 +2797,7 @@ export function rerouteConnectedWires(
   let reroutedCount = 0;
   let prunedCount = 0;
   let removedWithComponentCount = 0; // wires that still existed but lost a component (not erased wires)
+  let renamedCount = 0;
 
   for (const net of nets) {
     const wireExists = entitiesById.has(net.entityId);
@@ -2809,16 +2813,21 @@ export function rerouteConnectedWires(
       }
       continue;
     }
-    keptNets.push(net);
+    // The number written on the drawing is the wire's number (as when the drawing is opened again): an edited label
+    // renames the wire in the wire list at once.
+    const label = net.labelEntityId ? entitiesById.get(net.labelEntityId) : undefined;
+    const shown = label?.type === 'text' ? label.text.trim() : '';
+    if (shown && shown !== net.wireNumber) renamedCount++;
+    keptNets.push(shown && shown !== net.wireNumber ? { ...net, wireNumber: shown } : net);
     if (movedInsertIds && !movedInsertIds.has(net.from.insertId) && !movedInsertIds.has(net.to.insertId)) continue;
     const route = buildOrthogonalRoute(rA.point, rB.point, rA.direction, rB.direction, doc.settings.units);
     routeMap.set(net.entityId, route);
     reroutedCount++;
   }
 
-  if (reroutedCount === 0 && prunedCount === 0) return { doc, reroutedCount: 0, prunedCount: 0, removedWithComponentCount: 0 };
+  if (reroutedCount === 0 && prunedCount === 0 && renamedCount === 0) return { doc, reroutedCount: 0, prunedCount: 0, removedWithComponentCount: 0 };
   const entities: CadEntity[] = [];
-  let changed = prunedCount > 0;
+  let changed = prunedCount > 0 || renamedCount > 0;
   for (const e of doc.entities) {
     if (removeLabels.has(e.id)) {
       changed = true;
@@ -2835,7 +2844,7 @@ export function rerouteConnectedWires(
     }
     entities.push(e);
   }
-  const rerouted = changed ? { ...doc, entities, wireNets: prunedCount > 0 ? keptNets : nets } : doc;
+  const rerouted = changed ? { ...doc, entities, wireNets: prunedCount > 0 || renamedCount > 0 ? keptNets : nets } : doc;
   return { doc: layoutWireLabels(rerouted), reroutedCount, prunedCount, removedWithComponentCount };
 }
 
@@ -2845,14 +2854,27 @@ export function autoNumberWireNets(
   prefix = 'W',
   start = 1,
   pad = 3,
-): { doc: CadDocument; count: number } {
+): { doc: CadDocument; count: number; last: string; skipped: string[] } {
   const nets = doc.wireNets ?? [];
   const labels = new Map<string, TextEntity>();
   const entitiesById = new Map(doc.entities.map((entity) => [entity.id, entity]));
   const newLabels: TextEntity[] = [];
   let layers = doc.layers;
-  const updated = nets.map((n, i) => {
-    const wireNumber = `${prefix}${String(start + i).padStart(pad, '0')}`;
+  // A number already written as plain text (e.g. the label of a wire released on opening a DWG/DXF) is skipped,
+  // so no two wires on the drawing read the same.
+  const netLabelIds = new Set(nets.map((n) => n.labelEntityId).filter((id): id is string => !!id));
+  const taken = new Set<string>();
+  for (const e of doc.entities) if (e.type === 'text' && !netLabelIds.has(e.id)) taken.add(e.text.trim());
+  const skipped: string[] = [];
+  let next = start;
+  let last = '';
+  const updated = nets.map((n) => {
+    let wireNumber = `${prefix}${String(next++).padStart(pad, '0')}`;
+    while (taken.has(wireNumber)) {
+      skipped.push(wireNumber);
+      wireNumber = `${prefix}${String(next++).padStart(pad, '0')}`;
+    }
+    last = wireNumber;
     const existing = n.labelEntityId ? entitiesById.get(n.labelEntityId) : undefined;
     const wire = entitiesById.get(n.entityId);
     if (existing?.type === 'text') {
@@ -2881,7 +2903,7 @@ export function autoNumberWireNets(
       ? doc.entities.map((e) => labels.get(e.id) ?? e)
       : doc.entities;
   const entities = newLabels.length > 0 ? [...relabeled, ...newLabels] : relabeled;
-  return { doc: layoutWireLabels({ ...doc, layers, entities, wireNets: updated }), count: updated.length };
+  return { doc: layoutWireLabels({ ...doc, layers, entities, wireNets: updated }), count: updated.length, last, skipped };
 }
 
 /** Designators used by more than one component (e.g. after COPY/ARRAY/MIRROR of a tagged symbol). */

@@ -30,7 +30,21 @@ import {
   dist,
   distPointToSegment,
   ellipsePerimeter,
+  ellipseArcSweep,
+  ellipseArea,
+  ellipticalArcLength,
   emptyBBox,
+  exactLoopLength,
+  exactLoopTagFits,
+  ExactLoopArea,
+  compactExactLoops,
+  CurveMeasure,
+  isFullEllipseSweep,
+  measureSampledCurve,
+  polygonSignedArea,
+  polylineIsClosedLoop,
+  polylineSignedArea,
+  tagExactLoop,
   eqPt,
   EPS,
   generateHatchSegments,
@@ -97,7 +111,9 @@ import {
   SplineEntity,
   PolylineEntity,
   RegionEntity,
+  TableEntity,
   TextEntity,
+  TextStyle,
   UcsState,
   XrefEntity,
 } from './types';
@@ -1073,32 +1089,202 @@ export function clipEntitiesToPolygon(
 const EXTRA_ATTRIBUTE_HEIGHT = 2.5;
 
 /**
- * The attributes an INSERT carries, in file order: the block's ATTDEFs, then every other tag the INSERT holds.
- * AutoCAD keeps an ATTRIB on existing copies when its field is removed from or renamed in the block (no ATTSYNC),
- * and writes a multi-line attribute in older formats under a new tag such as `NOTE_001`. Such an extra
- * attribute is described by its own ATTRIB values (`attributeOverrides`); the block definition is not changed.
+ * Separates the tag from the number in the key of a repeated field. A control character, so no field name from a
+ * drawing can look like a key (a tag such as `POS (2)` is just a tag). A tag that holds it gets a number too.
  */
-export function insertAttributeDefs(insert: InsertEntity, blockDef: BlockDefinition | undefined): BlockAttributeDef[] {
-  const defs = blockDef?.attDefs ?? [];
-  const values = insert.attributes;
-  if (!values) return defs;
-  const known = new Set(defs.map(d => d.tag));
-  const extra: BlockAttributeDef[] = [];
-  for (const tag of Object.keys(values)) {
-    if (known.has(tag)) continue;
-    const ov = insert.attributeOverrides && Object.prototype.hasOwnProperty.call(insert.attributeOverrides, tag)
-      ? insert.attributeOverrides[tag]
-      : undefined;
-    extra.push({ tag, prompt: tag, defaultValue: '', position: { x: 0, y: 0 }, height: ov?.height ?? EXTRA_ATTRIBUTE_HEIGHT, rotation: 0 });
-  }
-  return extra.length > 0 ? [...defs, ...extra] : defs;
+const ATTRIBUTE_KEY_MARK = '\u0001';
+
+/**
+ * Key of the n-th attribute with the tag `tag` on one copy, in `InsertEntity.attributes`: the tag itself for the first,
+ * `TAG␁n` for the n-th (n ≥ 2). It depends only on the tag and n, and two different fields never share a key.
+ */
+export function attributeKey(tag: string, n: number): string {
+  return n === 1 && !tag.includes(ATTRIBUTE_KEY_MARK) ? tag : `${tag}${ATTRIBUTE_KEY_MARK}${n}`;
+}
+
+/** The tag a key stands for (see attributeKey), when the copy's `attributeTags` does not name it. */
+export function attributeKeyTag(key: string): string {
+  const at = key.lastIndexOf(ATTRIBUTE_KEY_MARK);
+  return at >= 0 && /^\d+$/.test(key.slice(at + 1)) ? key.slice(0, at) : key;
+}
+
+/** The key of each block field in `InsertEntity.attributes` (see attributeKey), the same key the DXF and DWG readers give. */
+export function attributeDefKeys(defs: readonly BlockAttributeDef[] | undefined): Array<{ key: string; def: BlockAttributeDef }> {
+  const seen = new Map<string, number>();
+  return (defs ?? []).map(def => {
+    const n = (seen.get(def.tag) ?? 0) + 1;
+    seen.set(def.tag, n);
+    return { key: attributeKey(def.tag, n), def };
+  });
 }
 
 /**
- * Render each `BlockAttributeDef` + `InsertEntity` value into positioned, rotated,
+ * Development builds after beta.38 keyed the n-th field with the same tag `TAG (n)` in .f2d files, which a real field
+ * name can equal.
+ * Give such a copy the keys of attributeKey. A key the DXF/DWG reader made is named in `attributeTags`; a value typed
+ * in Desk2D for the n-th field of the block had no entry there and no ATTRIB of its own (an opened copy keeps the
+ * position of each ATTRIB in `attributeOverrides`). Every other key is a real tag and is kept.
+ */
+function upgradeInsertAttributeKeys(ins: InsertEntity, defs: readonly BlockAttributeDef[] | undefined): InsertEntity {
+  const values = ins.attributes;
+  if (!values) return ins;
+  const own = (obj: Record<string, unknown> | undefined, k: string) => !!obj && Object.prototype.hasOwnProperty.call(obj, k);
+  const tags = ins.attributeTags;
+  const defTags = new Set((defs ?? []).map(d => d.tag));
+  const oldDefKeys = new Map<string, { tag: string; n: number }>();
+  const count = new Map<string, number>();
+  for (const d of defs ?? []) {
+    const n = (count.get(d.tag) ?? 0) + 1;
+    count.set(d.tag, n);
+    if (n > 1 && !oldDefKeys.has(`${d.tag} (${n})`)) oldDefKeys.set(`${d.tag} (${n})`, { tag: d.tag, n });
+  }
+  const plan: Array<{ k: string; tag: string; key?: string }> = Object.keys(values).map(k => {
+    if (k.includes(ATTRIBUTE_KEY_MARK)) return { k, tag: own(tags, k) ? tags![k] : attributeKeyTag(k), key: k };
+    if (own(tags, k) && tags![k] !== k) return { k, tag: tags![k] };
+    const def = !defTags.has(k) && (!ins.exactAttributes || !own(ins.attributeOverrides, k)) ? oldDefKeys.get(k) : undefined;
+    return def ? { k, tag: def.tag, key: attributeKey(def.tag, def.n) } : { k, tag: k, key: k };
+  });
+  if (plan.every(p => p.key === p.k)) return ins;
+  // Kept keys and the typed values' keys first; the reader's keys then take the next free number in file order.
+  const used = new Set(plan.flatMap(p => (p.key ? [p.key] : [])));
+  const next = new Map<string, number>();
+  const renamed = plan.map(p => {
+    if (p.key) return { ...p, key: p.key };
+    let n = (next.get(p.tag) ?? 0) + 1;
+    while (used.has(attributeKey(p.tag, n))) n++;
+    next.set(p.tag, n);
+    const key = attributeKey(p.tag, n);
+    used.add(key);
+    return { ...p, key };
+  });
+  const attributes: Record<string, string> = {};
+  const attributeTags: Record<string, string> = {};
+  const overrides: NonNullable<InsertEntity['attributeOverrides']> = {};
+  for (const { k, tag, key } of renamed) {
+    attributes[key] = values[k];
+    if (key !== tag) attributeTags[key] = tag;
+    if (own(ins.attributeOverrides, k)) overrides[key] = ins.attributeOverrides![k];
+  }
+  for (const [k, ov] of Object.entries(ins.attributeOverrides ?? {})) if (!own(values, k) && !own(overrides, k)) overrides[k] = ov;
+  const out: InsertEntity = { ...ins, attributes };
+  if (Object.keys(attributeTags).length > 0) out.attributeTags = attributeTags;
+  else delete out.attributeTags;
+  if (ins.attributeOverrides) out.attributeOverrides = overrides;
+  return out;
+}
+
+/** upgradeInsertAttributeKeys for every copy of a document read from an .f2d file (model, paper space and blocks). */
+export function upgradeLegacyAttributeKeys(doc: CadDocument): CadDocument {
+  let changed = false;
+  const upgrade = <T extends CadEntity>(ents: T[]): T[] => {
+    let any = false;
+    const out = ents.map(e => {
+      if (e.type !== 'insert' || !e.attributes) return e;
+      const blk = Object.prototype.hasOwnProperty.call(doc.blocks ?? {}, e.blockName) ? doc.blocks[e.blockName] : undefined;
+      const up = upgradeInsertAttributeKeys(e, blk?.attDefs);
+      if (up !== e) any = true;
+      return up as T;
+    });
+    if (any) changed = true;
+    return any ? out : ents;
+  };
+  const entities = upgrade(doc.entities);
+  const layouts = doc.layouts.map(l => {
+    const paper = l.paperEntities ? upgrade(l.paperEntities) : undefined;
+    return paper && paper !== l.paperEntities ? { ...l, paperEntities: paper } : l;
+  });
+  const blocks = Object.fromEntries(
+    Object.entries(doc.blocks ?? {}).map(([name, b]) => {
+      const ents = Array.isArray(b?.entities) ? upgrade(b.entities) : b?.entities;
+      return [name, ents !== b?.entities ? { ...b, entities: ents } : b];
+    }),
+  ) as CadDocument['blocks'];
+  return changed ? { ...doc, entities, layouts, blocks } : doc;
+}
+
+/** One attribute of a copy, as the drawing shows it. */
+export interface InsertAttributeSlot {
+  /** Key in `attributes` / `attributeOverrides` (see attributeKey). */
+  key: string;
+  /** Tag written to DXF/DWG. */
+  tag: string;
+  /** The block field, or a field made from the copy's own ATTRIB for an attribute without one. */
+  def: BlockAttributeDef;
+  /** The text the drawing shows. */
+  value: string;
+  /** The copy holds its own value (false: block default or constant). */
+  stored: boolean;
+  /** No field in the block. */
+  extra: boolean;
+  /** Constant field: the block's value on every copy, never one of its own. */
+  constant: boolean;
+  /** Drawn. False only for a leftover value of a removed field on a copy made in Desk2D, which is kept but not drawn. */
+  shown: boolean;
+}
+
+/**
+ * The attributes a copy carries, in file order: the block's fields, then every value without a field. The n-th field
+ * with the same tag uses the key attributeKey(tag, n). On an opened DXF/DWG copy (`exactAttributes`) a field without a value has
+ * no text, as in AutoCAD; otherwise it shows its default. AutoCAD keeps an ATTRIB on existing copies when its field is
+ * removed from or renamed in the block (no ATTSYNC), and writes a multi-line attribute in older formats under a new tag
+ * such as `NOTE_001`: such an attribute is described by its own ATTRIB values (`attributeOverrides`) and is shown on an
+ * opened copy. A block whose `attDefs` is an explicit empty list draws no attribute text at all (Split Parts strips
+ * block text this way).
+ */
+export function insertAttributeSlots(insert: InsertEntity, blockDef: BlockDefinition | undefined): InsertAttributeSlot[] {
+  const defs = blockDef?.attDefs ?? [];
+  const values = insert.attributes;
+  const own = (obj: Record<string, unknown> | undefined, k: string) => !!obj && Object.prototype.hasOwnProperty.call(obj, k);
+  const exact = insert.exactAttributes === true;
+  const out: InsertAttributeSlot[] = [];
+  const used = new Set<string>();
+  for (const { key, def } of attributeDefKeys(defs)) {
+    used.add(key);
+    const base = { key, tag: def.tag, def, extra: false, shown: true };
+    if (def.constant) out.push({ ...base, value: def.defaultValue, stored: false, constant: true });
+    else if (own(values, key)) out.push({ ...base, value: values![key], stored: true, constant: false });
+    else if (!exact) out.push({ ...base, value: def.defaultValue, stored: false, constant: false });
+  }
+  if (!values || (blockDef?.attDefs && blockDef.attDefs.length === 0)) return out;
+  const start = out.length;
+  for (const key of Object.keys(values)) {
+    if (used.has(key)) continue;
+    const tag = own(insert.attributeTags, key) ? insert.attributeTags![key] : attributeKeyTag(key);
+    const ov = own(insert.attributeOverrides, key) ? insert.attributeOverrides![key] : undefined;
+    out.push({
+      key,
+      tag,
+      def: { tag: key, prompt: tag, defaultValue: '', position: { x: 0, y: 0 }, height: ov?.height ?? EXTRA_ATTRIBUTE_HEIGHT, rotation: 0 },
+      value: values[key],
+      stored: true,
+      extra: true,
+      constant: false,
+      shown: exact,
+    });
+  }
+  if (exact && out.length - start > 0) {
+    // An opened copy keeps the order of its ATTRIBs in the file (also two with the same tag); constant fields stay put.
+    const order = new Map(Object.keys(values).map((k, i) => [k, i]));
+    const at = out.map((s, i) => (s.constant ? -1 : i)).filter(i => i >= 0);
+    const sorted = at.map(i => out[i]).sort((a, b) => (order.get(a.key) ?? 0) - (order.get(b.key) ?? 0));
+    at.forEach((i, n) => { out[i] = sorted[n]; });
+  }
+  return out;
+}
+
+/**
+ * True when one of the insert's attribute values has more than one line. A DXF or DWG ATTRIB holds one line, so the
+ * writers put the lines on one line, separated by spaces, and the save says so.
+ */
+export function hasMultilineAttributeValue(insert: InsertEntity, blockDef: BlockDefinition | undefined): boolean {
+  return insertAttributeSlots(insert, blockDef).some(s => !s.constant && /[\r\n]/.test(s.value));
+}
+
+/**
+ * Render each attribute slot of an `InsertEntity` (see insertAttributeSlots) into positioned, rotated,
  * and scaled world-space `TextEntity` objects (handling mirrored, negative-scale,
- * flipped, and arbitrarily nested inserts via exact 2×3 affine composition).
- * `includeExtraAttributes` adds the copy's attributes that have no field in the block (see insertAttributeDefs);
+ * flipped, and arbitrarily nested inserts via exact 2×3 affine composition). Text ids are `${insert.id}_att_${key}`.
+ * `includeExtraAttributes` also adds the values that are kept but not drawn (see `InsertAttributeSlot.shown`);
  * the DXF and DWG writers use it so those values are saved.
  */
 export function resolveBlockAttributeTexts(
@@ -1107,8 +1293,8 @@ export function resolveBlockAttributeTexts(
   parentMatrix?: Matrix2D,
   options?: { includeExtraAttributes?: boolean },
 ): TextEntity[] {
-  const attDefs = options?.includeExtraAttributes ? insertAttributeDefs(insert, blockDef) : blockDef.attDefs ?? [];
-  if (attDefs.length === 0) return [];
+  const slots = insertAttributeSlots(insert, blockDef).filter(s => s.shown || options?.includeExtraAttributes);
+  if (slots.length === 0) return [];
 
   const dyn = insert.dynamicValues ?? {};
   const extraRot = dyn.extraRotation ?? 0;
@@ -1119,17 +1305,15 @@ export function resolveBlockAttributeTexts(
   const mLocal = matBlockTransform(insert.position, totalRot, effSx, effSy, { x: 0, y: 0 });
   const m = parentMatrix ? matMultiply(parentMatrix, mLocal) : mLocal;
   const absScale = (Math.hypot(m.a, m.b) + Math.hypot(m.c, m.d)) * 0.5 || 1;
+  const mConformal = isConformalLinear(m.a, m.b, m.c, m.d);
+  const parentConformal = !parentMatrix || isConformalLinear(parentMatrix.a, parentMatrix.b, parentMatrix.c, parentMatrix.d);
 
   const out: TextEntity[] = [];
-  for (const def of attDefs) {
+  for (const { key, def, value: rawVal } of slots) {
     const ov =
-      insert.attributeOverrides && Object.prototype.hasOwnProperty.call(insert.attributeOverrides, def.tag)
-        ? insert.attributeOverrides[def.tag]
+      insert.attributeOverrides && Object.prototype.hasOwnProperty.call(insert.attributeOverrides, key)
+        ? insert.attributeOverrides[key]
         : undefined;
-    const rawVal =
-      insert.attributes && Object.prototype.hasOwnProperty.call(insert.attributes, def.tag)
-        ? insert.attributes[def.tag]
-        : def.defaultValue;
 
     const isInvisible = ov?.invisible ?? def.invisible ?? false;
     const worldPos = ov?.position ? (parentMatrix ? matApply(parentMatrix, ov.position) : ov.position) : matApply(m, def.position);
@@ -1138,10 +1322,12 @@ export function resolveBlockAttributeTexts(
     const rotationMatrix = ov?.rotation === undefined ? m : parentMatrix;
     let textRot = normalizeAngle(localRot);
     let align = ov?.align ?? def.align ?? 'left';
+    const cosRot = Math.cos(localRot);
+    const sinRot = Math.sin(localRot);
     if (rotationMatrix) {
       const { a, b, c, d } = rotationMatrix;
-      const dx = a * Math.cos(localRot) + c * Math.sin(localRot);
-      const dy = b * Math.cos(localRot) + d * Math.sin(localRot);
+      const dx = a * cosRot + c * sinRot;
+      const dy = b * cosRot + d * sinRot;
       textRot = normalizeAngle(Math.atan2(dy, dx));
       if (a * d - b * c < 0 && textRot > Math.PI * 0.5 + 1e-4 && textRot <= Math.PI * 1.5 + 1e-4) {
         textRot = normalizeAngle(textRot + Math.PI);
@@ -1149,9 +1335,21 @@ export function resolveBlockAttributeTexts(
       }
     }
     const effStyleName = ov?.styleName ?? def.styleName;
-    const effWf = ov?.widthFactor ?? def.widthFactor;
-    const effObl = ov?.obliqueDeg ?? def.obliqueDeg;
-    const effHeight = ov?.height !== undefined ? ov.height * (parentMatrix ? absScale : 1) : def.height * absScale;
+    let effWf = ov?.widthFactor ?? def.widthFactor;
+    let effObl = ov?.obliqueDeg ?? def.obliqueDeg;
+    let effHeight = ov?.height !== undefined ? ov.height * (parentMatrix ? absScale : 1) : def.height * absScale;
+    // Different X and Y scales: height across the text direction, width factor along it (as TEXT, `mapTextFrame`).
+    const frameMatrix = ov?.height !== undefined ? parentMatrix : m;
+    if (
+      frameMatrix &&
+      !(frameMatrix === m ? mConformal : parentConformal) &&
+      frameMatrix === rotationMatrix &&
+      mapTextFrame(frameMatrix.a, frameMatrix.b, frameMatrix.c, frameMatrix.d, cosRot, sinRot, ov?.height ?? def.height, effWf ?? 1, effObl ?? 0)
+    ) {
+      effHeight = textFrame.height;
+      effWf = textFrame.widthFactor;
+      effObl = textFrame.obliqueDeg;
+    }
     const finalHeight = Math.max(1e-4, effHeight);
 
     const lines = def.multiline || rawVal.includes('\n') ? rawVal.split(/\r?\n/) : [rawVal];
@@ -1161,7 +1359,7 @@ export function resolveBlockAttributeTexts(
     for (let li = 0; li < lines.length; li++) {
       const linePos = li === 0 ? worldPos : polarPoint(worldPos, li * lineStep, downAngle);
       out.push({
-        id: li === 0 ? `${insert.id}_att_${def.tag}` : `${insert.id}_att_${def.tag}_L${li}`,
+        id: li === 0 ? `${insert.id}_att_${key}` : `${insert.id}_att_${key}_L${li}`,
         type: 'text',
         layer: ov?.layer ?? def.layer ?? insert.layer ?? '0',
         color: ov?.color ?? def.color ?? insert.color,
@@ -1421,7 +1619,7 @@ function stretchLocalBlockEntity(
 }
 
 /** Shared visibility-state entity filter used identically by block rendering and pin deformation. */
-function getVisibleBlockEntities(block: BlockDefinition, ins: InsertEntity): readonly CadEntity[] {
+export function getVisibleBlockEntities(block: BlockDefinition, ins: Pick<InsertEntity, 'dynamicValues'>): readonly CadEntity[] {
   const dyn = ins.dynamicValues ?? {};
   if (dyn.visibilityState !== undefined) {
     const visParam = (block.dynamicParams ?? []).find((p) => p.kind === 'visibility' && p.states);
@@ -1481,6 +1679,11 @@ export interface ResolveInsertOptions {
   onUnresolvedBlock?: (insert: InsertEntity) => void;
   /** Lets consumers preserve provenance on text generated from attributes. */
   mapAttributeText?: (text: TextEntity, insert: InsertEntity) => TextEntity;
+  /**
+   * When given, receives for every resolved entity that comes from a nested INSERT the names of those nested blocks
+   * with their effective insert layers, outermost first (the resolved INSERT itself is not included).
+   */
+  blockPaths?: Map<CadEntity, readonly string[]>;
 }
 
 /**
@@ -1588,9 +1791,20 @@ export function resolveInsertEntities(
     block.basePoint,
   );
   const m = parentMatrix ? matMultiply(parentMatrix, mLocal) : mLocal;
+  const conformal = isConformalLinear(m.a, m.b, m.c, m.d);
 
   const out: CadEntity[] = [];
   for (const child of localEntities) {
+    // With different X and Y scales MTEXT is drawn (and exploded) as TEXT lines with a width factor, as in AutoCAD.
+    const lines = !conformal && child.type === 'mtext' ? mtextAsTextLines(child) : undefined;
+    if (lines) {
+      for (const line of lines) {
+        const t = inheritInsertStyle(transformOwnEntityByMatrix(line, m, doc), ins, effParentLayer, doc);
+        if (t.layer === '0') t.layer = effParentLayer;
+        out.push(t);
+      }
+      continue;
+    }
     if (child.type === 'insert') {
       const effChildLayer = child.layer === '0' ? effParentLayer : child.layer;
       const nestedHidden =
@@ -1603,10 +1817,12 @@ export function resolveInsertEntities(
         const transformedClip = child.clipPolygon.map((p) => matApply(m, p));
         nested = clipEntitiesToPolygon(nested, transformedClip, doc);
       }
+      const paths = options?.blockPaths;
+      if (paths) for (const n of nested) paths.set(n, [child.blockName, effChildLayer, ...(paths.get(n) ?? [])]);
       out.push(...nested);
       continue;
     }
-    const transformed = inheritInsertStyle(transformEntityByMatrix(child, m), ins, effParentLayer, doc);
+    const transformed = inheritInsertStyle(transformEntityByMatrix(child, m, doc), ins, effParentLayer, doc);
     if (transformed.type === 'xref' && nextAncestors.size > 0) {
       transformed.entities = stripAncestorBlockRefs(transformed.entities, nextAncestors);
     }
@@ -1975,7 +2191,10 @@ export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument,
 
   if (dim.dimType === 'radius' || dim.dimType === 'diameter' || dim.dimType === 'jogged') {
     const r = dist(dim.p1, dim.p2);
-    const ang = angleBetweenPoints(dim.p1, dim.textPos);
+    // Text at the center (as in many DXF diameters) gives no direction: use the stored rim point. Otherwise the
+    // round-off of a save decides the side, and the dimension flips to the opposite rim on the next save.
+    const centered = dist(dim.p1, dim.textPos) <= Math.max(r, 1) * 1e-6;
+    const ang = angleBetweenPoints(dim.p1, centered ? dim.p2 : dim.textPos);
     const rim1 = dim.dimType === 'jogged' ? dim.p2 : polarPoint(dim.p1, r, ang);
     const rim2 = polarPoint(dim.p1, r, ang + Math.PI);
     const val = dim.dimType === 'diameter' ? r * 2 : r;
@@ -4442,6 +4661,22 @@ export function pickBestEntity(
   return bestCurve ?? bestFill ?? interior;
 }
 
+/** Table outer size, including the title band the renderer adds above the rows. */
+function tableSize(t: TableEntity): { w: number; h: number } {
+  const w = t.colWidths.reduce((a, b) => a + b, 0);
+  const h = t.rowHeights.reduce((a, b) => a + b, 0) + (t.title ? t.textHeight * 2.2 : 0);
+  return { w, h };
+}
+
+/** New top-left corner of a horizontal table whose centre is mapped by `map` and whose size is scaled by sx/sy. */
+function moveTableCentre(t: TableEntity, map: (p: Point2D) => Point2D, sx = 1, sy = 1, textScale = 1): Point2D {
+  const { w, h } = tableSize(t);
+  const c = map({ x: t.position.x + w / 2, y: t.position.y - h / 2 });
+  const nw = t.colWidths.reduce((a, b) => a + b * sx, 0);
+  const nh = t.rowHeights.reduce((a, b) => a + b * sy, 0) + (t.title ? t.textHeight * textScale * 2.2 : 0);
+  return { x: c.x - nw / 2, y: c.y + nh / 2 };
+}
+
 export function rotateEntity<T extends CadEntity>(
   entity: T,
   center: Point2D,
@@ -4557,7 +4792,9 @@ export function rotateEntity<T extends CadEntity>(
       e.points = e.points.map(rt);
       break;
     case 'table':
-      e.position = rt(e.position);
+      // gns-rediger-01 (G4): a table has no rotation and always stays horizontal and readable. Its centre follows the
+      // rotation, so it stays with the rotated drawing instead of swinging around its top-left corner.
+      e.position = moveTableCentre(e, rt);
       break;
     case 'image':
     case 'pdfunderlay':
@@ -4987,8 +5224,135 @@ export function mirrorEntity<T extends CadEntity>(
   return e;
 }
 
-export function transformEntityByMatrix(entity: CadEntity, m: Matrix2D): CadEntity {
-  const e = cloneEntity(entity);
+/** True when the linear part `a b c d` is a rotation, mirror and uniform scale (a circle stays a circle). */
+function isConformalLinear(a: number, b: number, c: number, d: number): boolean {
+  const sx = Math.sqrt(a * a + b * b);
+  const sy = Math.sqrt(c * c + d * d);
+  const maxS = Math.max(sx, sy);
+  return maxS < 1e-12 || (Math.abs(sx - sy) <= 1e-6 * maxS && Math.abs(a * c + b * d) <= 1e-6 * sx * sy);
+}
+
+/** Result of `mapTextFrame`. One shared object, so mapping a text allocates nothing (block drawing is a hot loop). */
+const textFrame = { height: 0, widthFactor: 1, obliqueDeg: 0 };
+
+/**
+ * Height, width factor and obliquing of a single-line text after the linear part `a b c d` of a block transform with
+ * different X and Y scales, as AutoCAD's EXPLODE computes them (AutoCAD LT 2027): the height is the part of the
+ * transformed, slanted up-vector across the new text direction, so it follows the Y scale and the width factor the
+ * X scale, seen in the text's own direction. Scale 2,1 keeps height 2.5 and gives width factor 2. A mirror keeps the
+ * obliquing. `cu`, `su`: cosine and sine of the text rotation; the new direction is its image, as for any other
+ * transform. False when degenerate.
+ */
+function mapTextFrame(
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  cu: number,
+  su: number,
+  height: number,
+  widthFactor: number,
+  obliqueDeg: number,
+): boolean {
+  const lux = a * cu + c * su;
+  const luy = b * cu + d * su;
+  const ru = Math.sqrt(lux * lux + luy * luy);
+  const det = a * d - b * c;
+  const phi = (obliqueDeg * Math.PI) / 180;
+  const cp = obliqueDeg === 0 ? 1 : Math.cos(phi);
+  const sp = obliqueDeg === 0 ? 0 : Math.sin(phi);
+  if (ru < 1e-12 || Math.abs(det) < 1e-12 || cp < 1e-9 || !(height > 0)) return false;
+  const h = (height * Math.abs(det) * cp) / ru;
+  textFrame.height = h;
+  textFrame.widthFactor = (widthFactor * height * ru) / h;
+  if (det > 0) {
+    // Slanted up-vector cos φ·v + sin φ·u, mapped, measured against the new direction u' and its normal v'.
+    const yx = cu * sp - su * cp;
+    const yy = su * sp + cu * cp;
+    const lyx = a * yx + c * yy;
+    const lyy = b * yx + d * yy;
+    const ux = lux / ru;
+    const uy = luy / ru;
+    textFrame.obliqueDeg = Math.atan2(lyx * ux + lyy * uy, lyy * ux - lyx * uy) * RAD2DEG;
+  } else {
+    textFrame.obliqueDeg = obliqueDeg;
+  }
+  return true;
+}
+
+const textStyleMaps = new WeakMap<readonly TextStyle[], Map<string, TextStyle>>();
+
+/** The named text style, case-insensitive like the renderers, from a map built once per style table. */
+function findTextStyle(doc: Pick<CadDocument, 'textStyles'> | undefined, name: string | undefined): TextStyle | undefined {
+  const styles = doc?.textStyles;
+  if (!styles || !name) return undefined;
+  let map = textStyleMaps.get(styles);
+  if (!map) {
+    map = new Map();
+    for (let i = styles.length - 1; i >= 0; i--) map.set(styles[i].name.toLowerCase(), styles[i]);
+    for (let i = styles.length - 1; i >= 0; i--) map.set(styles[i].name, styles[i]);
+    textStyleMaps.set(styles, map);
+  }
+  return map.get(name) ?? map.get(name.toLowerCase());
+}
+
+/**
+ * The lines of a plain MTEXT as TEXT, placed as Desk2D draws them (`mtextLineBaselines`). AutoCAD's EXPLODE does the
+ * same in a block with different X and Y scales, where a paragraph cannot carry a width factor. Undefined for MTEXT
+ * that a TEXT cannot hold: formatting codes, a field or a background mask.
+ */
+function mtextAsTextLines(e: MTextEntity): TextEntity[] | undefined {
+  if (e.fieldExpr || e.backgroundMask) return undefined;
+  // Every copy of the block has the same lines: parse them once per block entity. The checked fields guard against
+  // a block entity changed in place.
+  let hit = mtextLineCache.get(e);
+  if (
+    !hit ||
+    hit.text !== e.text ||
+    hit.height !== e.height ||
+    hit.rotation !== e.rotation ||
+    hit.lineSpacing !== e.lineSpacing ||
+    hit.x !== e.position.x ||
+    hit.y !== e.position.y
+  ) {
+    hit = {
+      text: e.text,
+      height: e.height,
+      rotation: e.rotation,
+      lineSpacing: e.lineSpacing,
+      x: e.position.x,
+      y: e.position.y,
+      lines: /[\\{}]/.test(e.text) ? undefined : mtextLineBaselines(e),
+    };
+    mtextLineCache.set(e, hit);
+  }
+  if (!hit.lines) return undefined;
+  const { type: _t, position: _p, text: _x, width: _w, lineSpacing: _l, backgroundMask: _b, maskColor: _m, fieldExpr: _f, ...rest } = e;
+  return hit.lines.map((line, i) => ({
+    ...rest,
+    id: i === 0 ? e.id : `${e.id}_L${i}`,
+    type: 'text',
+    position: line.pos,
+    text: line.text,
+    align: 'left',
+  }));
+}
+
+const mtextLineCache = new WeakMap<
+  MTextEntity,
+  { text: string; height: number; rotation: number; lineSpacing: number; x: number; y: number; lines: Array<{ text: string; pos: Point2D }> | undefined }
+>();
+
+/**
+ * `doc` (optional) gives the text styles: a text without its own width factor or obliquing uses its style's, as it is
+ * drawn, when a block with different X and Y scales gives it a width factor of its own.
+ */
+export function transformEntityByMatrix(entity: CadEntity, m: Matrix2D, doc?: Pick<CadDocument, 'textStyles'>): CadEntity {
+  return transformOwnEntityByMatrix(cloneEntity(entity), m, doc);
+}
+
+/** `transformEntityByMatrix` on an entity the caller owns (a new object nobody else holds): it may be changed. */
+function transformOwnEntityByMatrix(e: CadEntity, m: Matrix2D, doc?: Pick<CadDocument, 'textStyles'>): CadEntity {
   const tx = (p: Point2D) => matApply(m, p);
   const sx = Math.hypot(m.a, m.b);
   const sy = Math.hypot(m.c, m.d);
@@ -5238,9 +5602,20 @@ export function transformEntityByMatrix(entity: CadEntity, m: Matrix2D): CadEnti
       break;
     case 'text': {
       e.position = tx(e.position);
-      e.height *= avgScale;
       const dx = Math.cos(e.rotation);
       const dy = Math.sin(e.rotation);
+      const style =
+        isConformal || (e.widthFactor !== undefined && e.obliqueDeg !== undefined) ? undefined : findTextStyle(doc, e.styleName);
+      if (
+        !isConformal &&
+        mapTextFrame(m.a, m.b, m.c, m.d, dx, dy, e.height, e.widthFactor ?? style?.widthFactor ?? 1, e.obliqueDeg ?? style?.obliqueDeg ?? 0)
+      ) {
+        e.height = textFrame.height;
+        e.widthFactor = textFrame.widthFactor;
+        if (e.obliqueDeg !== undefined || Math.abs(textFrame.obliqueDeg) > 1e-9) e.obliqueDeg = textFrame.obliqueDeg;
+      } else {
+        e.height *= avgScale;
+      }
       let newRot = normalizeAngle(Math.atan2(m.b * dx + m.d * dy, m.a * dx + m.c * dy));
       // AutoCAD MIRRTEXT=0 readable-orientation rule: mirrored text stays upright and flips horizontal alignment!
       if (flipped && newRot > Math.PI * 0.5 + 1e-4 && newRot <= Math.PI * 1.5 + 1e-4) {
@@ -5260,10 +5635,13 @@ export function transformEntityByMatrix(entity: CadEntity, m: Matrix2D): CadEnti
       const q00 = tx(p00);
       const q10 = tx(p10);
       const q01 = tx(p01);
-      e.height *= avgScale;
-      e.width = Math.max(1e-3, dist(q00, q10));
+      // A paragraph has no width factor: with different scales its height follows the scale across its lines (a block
+      // draws such MTEXT as TEXT lines, see `resolveInsertEntities`).
       const dx = Math.cos(e.rotation);
       const dy = Math.sin(e.rotation);
+      if (!isConformal && mapTextFrame(m.a, m.b, m.c, m.d, dx, dy, e.height, 1, 0)) e.height = textFrame.height;
+      else e.height *= avgScale;
+      e.width = Math.max(1e-3, dist(q00, q10));
       let newRot = normalizeAngle(Math.atan2(m.b * dx + m.d * dy, m.a * dx + m.c * dy));
       if (flipped) {
         if (newRot > Math.PI * 0.5 + 1e-4 && newRot <= Math.PI * 1.5 + 1e-4) {
@@ -5280,6 +5658,9 @@ export function transformEntityByMatrix(entity: CadEntity, m: Matrix2D): CadEnti
     }
     case 'hatch': {
       transformFillLoops(e, tx);
+      // One pattern scale and angle cannot show a pattern stretched by different X and Y scales. As AutoCAD's EXPLODE,
+      // the pattern then keeps its scale and angle; only the boundary follows the block.
+      if (!isConformal) break;
       e.scale *= avgScale;
       const ha = (e.angle * Math.PI) / 180;
       const hx = Math.cos(ha);
@@ -5344,7 +5725,7 @@ export function transformEntityByMatrix(entity: CadEntity, m: Matrix2D): CadEnti
       // Compose full 2x3 affine matrix m * mInner directly onto child geometry so mirrored & non-uniformly scaled nested XREFs are exact!
       const mInner = matBlockTransform(e.position, e.rotation, e.scaleX, e.scaleY, { x: 0, y: 0 });
       const mTotal = matMultiply(m, mInner);
-      e.entities = e.entities.map((ch) => transformEntityByMatrix(ch, mTotal));
+      e.entities = e.entities.map((ch) => transformEntityByMatrix(ch, mTotal, doc));
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(tx);
       e.position = { x: 0, y: 0 };
       e.rotation = 0;
@@ -5480,7 +5861,7 @@ export function transformEntityByMatrix(entity: CadEntity, m: Matrix2D): CadEnti
           y: Math.max(...corners.map((c) => c.y)),
         };
       } else {
-        e.position = tx(e.position);
+        e.position = moveTableCentre(e, tx, sx, sy, avgScale);
       }
       e.colWidths = e.colWidths.map((w) => w * sx);
       e.rowHeights = e.rowHeights.map((h) => h * sy);
@@ -5543,7 +5924,8 @@ export function entityHasStretchPointInBoxes(entity: CadEntity, boxes: readonly 
         pointInAnyBox(entity.p1, boxes) ||
         pointInAnyBox(entity.p2, boxes) ||
         (entity.p3 ? pointInAnyBox(entity.p3, boxes) : false) ||
-        pointInAnyBox(entity.textPos, boxes)
+        pointInAnyBox(entity.textPos, boxes) ||
+        (entity.jogPoint ? pointInAnyBox(entity.jogPoint, boxes) : false)
       );
     case 'leader':
       if (entity.points.some((p) => pointInAnyBox(p, boxes))) return true;
@@ -5606,6 +5988,7 @@ export function collectStretchPointsInBoxes(
       pushIf(entity.p2);
       if (entity.p3) pushIf(entity.p3);
       pushIf(entity.textPos);
+      if (entity.jogPoint) pushIf(entity.jogPoint);
       break;
     case 'leader':
       for (const p of entity.points) {
@@ -5682,6 +6065,9 @@ export function stretchEntityMulti<T extends CadEntity>(
       e.p2 = mvIf(e.p2);
       if (e.p3) e.p3 = mvIf(e.p3);
       e.textPos = mvIf(e.textPos);
+      // gns-rediger-01 (G5): the jog vertex and the break marks inside the window move with the dimension.
+      if (e.jogPoint) e.jogPoint = mvIf(e.jogPoint);
+      if (e.breaks) e.breaks = e.breaks.map(mvIf);
       transformOrdinateFrame(e, mvIf);
       break;
     case 'leader':
@@ -5754,9 +6140,12 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
     if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
       children = clipEntitiesToPolygon(children, entity.clipPolygon, doc);
     }
+    const paths = options?.blockPaths;
     return children.map((c) => {
       const next = { ...c, id: createId() } as CadEntity;
       if ('dxfHandle' in next) delete (next as { dxfHandle?: string }).dxfHandle;
+      const path = paths?.get(c);
+      if (path) paths!.set(next, path);
       return next;
     });
   }
@@ -6554,6 +6943,8 @@ export function joinEntities(
     start: Point2D;
     end: Point2D;
     template: CadEntity;
+    /** Lines merged into this one because they overlap it: consumed with it. */
+    alsoConsumes?: string[];
   }
 
   const reverseOpenVerts = (verts: readonly PolylineVertex[]): PolylineVertex[] => {
@@ -6569,16 +6960,25 @@ export function joinEntities(
     return out;
   };
 
+  // An edge drawn as two overlapping lines (0→120 and 80→200) or drawn twice must not make a path that runs back
+  // over itself: lines lying on top of each other join as one line, so an outline that meets is closed.
+  const overlapMerged = mergeOverlappingJoinLines(entities, tol);
+
   // Keep each open polyline as ONE atomic unit so JOIN never tears off one segment and deletes the rest!
   const units: ChainUnit[] = [];
   for (const e of entities) {
     if (e.type === 'line') {
+      const m = overlapMerged.get(e.id);
+      if (m === null) continue;
+      const p1 = m?.p1 ?? e.p1;
+      const p2 = m?.p2 ?? e.p2;
       units.push({
         sourceId: e.id,
-        verts: [{ x: e.p1.x, y: e.p1.y }, { x: e.p2.x, y: e.p2.y }],
-        start: e.p1,
-        end: e.p2,
+        verts: [{ x: p1.x, y: p1.y }, { x: p2.x, y: p2.y }],
+        start: p1,
+        end: p2,
         template: e,
+        alsoConsumes: m?.alsoConsumes,
       });
     } else if (e.type === 'arc') {
       const { start, end } = arcEndpoints(e);
@@ -6734,12 +7134,106 @@ export function joinEntities(
         vertices,
         closed,
       });
+      for (const u of ordered) for (const extra of u.alsoConsumes ?? []) sourceIds.add(extra);
       for (const sid of sourceIds) consumedIds.add(sid);
       consumedIdsByChain.push(sourceIds);
     }
   }
 
   return { joined, consumedIds, consumedIdsByChain };
+}
+
+/**
+ * JOIN helper: lines that lie on top of a collinear line (overlapping by more than `tol`, or identical) become one
+ * line. The map gives, per line id, the merged line (on the first line of a group, with the ids it absorbs) or
+ * null for a line absorbed by another. Lines that only touch end to end are not in the map.
+ */
+function mergeOverlappingJoinLines(
+  entities: readonly CadEntity[],
+  tol: number,
+): Map<string, { p1: Point2D; p2: Point2D; alsoConsumes: string[] } | null> {
+  type JoinLine = { id: string; order: number; p1: Point2D; p2: Point2D; s: number; t: number };
+  const out = new Map<string, { p1: Point2D; p2: Point2D; alsoConsumes: string[] } | null>();
+  const buckets = new Map<string, { ux: number; uy: number; lines: JoinLine[] }>();
+  const cell = Math.max(tol, 1e-9) * 100;
+  let order = 0;
+  for (const e of entities) {
+    order++;
+    if (e.type !== 'line') continue;
+    const dx = e.p2.x - e.p1.x;
+    const dy = e.p2.y - e.p1.y;
+    if (Math.hypot(dx, dy) <= tol) continue;
+    let theta = Math.atan2(dy, dx);
+    if (theta < 0) theta += Math.PI;
+    if (theta >= Math.PI - 1e-9) theta = 0;
+    const offset = -Math.sin(theta) * e.p1.x + Math.cos(theta) * e.p1.y;
+    const key = `${Math.round(theta * 1e4)}:${Math.round(offset / cell)}`;
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      bucket = { ux: Math.cos(theta), uy: Math.sin(theta), lines: [] };
+      buckets.set(key, bucket);
+    }
+    const a = e.p1.x * bucket.ux + e.p1.y * bucket.uy;
+    const b = e.p2.x * bucket.ux + e.p2.y * bucket.uy;
+    bucket.lines.push({ id: e.id, order, p1: e.p1, p2: e.p2, s: Math.min(a, b), t: Math.max(a, b) });
+  }
+  // Sweep each bucket by start along the line: only groups still reaching past the current start can overlap it,
+  // so a long touching chain keeps one open group and stays O(n log n).
+  type Group = { lines: JoinLine[]; base: Point2D; gx: number; gy: number; glen: number; lo: number; hi: number };
+  for (const bucket of buckets.values()) {
+    if (bucket.lines.length < 2) continue;
+    bucket.lines.sort((l, m) => l.s - m.s || l.order - m.order);
+    let open: Group[] = [];
+    const groups: Group[] = [];
+    for (const line of bucket.lines) {
+      open = open.filter((g) => g.hi > line.s + tol);
+      let into: Group | null = null;
+      for (const g of open) {
+        const off = (p: Point2D) => Math.abs(g.gx * (p.y - g.base.y) - g.gy * (p.x - g.base.x)) / g.glen;
+        if (off(line.p1) > tol || off(line.p2) > tol) continue;
+        if (Math.min(g.hi, line.t) - Math.max(g.lo, line.s) <= tol) continue;
+        into = g;
+        break;
+      }
+      if (into) {
+        into.lines.push(line);
+        into.lo = Math.min(into.lo, line.s);
+        into.hi = Math.max(into.hi, line.t);
+      } else {
+        const gx = line.p2.x - line.p1.x;
+        const gy = line.p2.y - line.p1.y;
+        const g: Group = { lines: [line], base: line.p1, gx, gy, glen: Math.hypot(gx, gy), lo: line.s, hi: line.t };
+        open.push(g);
+        groups.push(g);
+      }
+    }
+    for (const g of groups) {
+      if (g.lines.length < 2) continue;
+      const keep = g.lines.reduce((m, l) => (l.order < m.order ? l : m));
+      // Extend the kept line along its own direction to cover the whole group.
+      const ux = g.gx / g.glen;
+      const uy = g.gy / g.glen;
+      const along = (p: Point2D) => (p.x - g.base.x) * ux + (p.y - g.base.y) * uy;
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (const l of g.lines) for (const p of [l.p1, l.p2]) {
+        const v = along(p);
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+      }
+      const ends = [
+        { x: g.base.x + ux * lo, y: g.base.y + uy * lo },
+        { x: g.base.x + ux * hi, y: g.base.y + uy * hi },
+      ];
+      // Keep the kept line's own orientation.
+      const kDir = (keep.p2.x - keep.p1.x) * ux + (keep.p2.y - keep.p1.y) * uy;
+      const [p1, p2] = kDir >= 0 ? ends : [ends[1], ends[0]];
+      const others = g.lines.filter((l) => l !== keep).sort((l, m) => l.order - m.order);
+      out.set(keep.id, { p1, p2, alsoConsumes: others.map((l) => l.id) });
+      for (const l of others) out.set(l.id, null);
+    }
+  }
+  return out;
 }
 
 // ---------- INTERACTIVE AUTOCAD GRIPS ----------
@@ -6981,11 +7475,9 @@ export function applyEntityGripMove(entity: CadEntity, gripId: string, newPos: P
 // ---------- HATCH BOUNDARY HELPERS ----------
 
 export function extractClosedLoop(entity: CadEntity): Point2D[] | null {
-  if (entity.type === 'polyline' && entity.vertices.length >= 3) {
-    const isClosed =
-      entity.closed ||
-      eqPt(entity.vertices[0], entity.vertices[entity.vertices.length - 1], 1e-3);
-    if (!isClosed) return null;
+  if (entity.type === 'polyline') {
+    // Also a circle of two half arcs, or one arc and its chord (hatch-to-buer-01): the rule of closedEntityMeasure.
+    if (!polylineIsClosedLoop(entity.vertices, entity.closed)) return null;
     return samplePolyline(entity.vertices, true);
   }
   if (entity.type === 'circle') {
@@ -7009,19 +7501,56 @@ export function extractClosedLoop(entity: CadEntity): Point2D[] | null {
   return null;
 }
 
+const boundaryCandidateCache = new WeakMap<readonly CadEntity[], { blocks: CadDocument['blocks']; list: readonly CadEntity[] }>();
+
+/**
+ * The objects that can be a closed boundary or an island of a fill: the drawing's own objects, and the visible
+ * objects inside block references in their place in the drawing (hatch-to-buer-01: a hole drawn inside a block is
+ * an island, as a loose one is). Block references themselves are left out. Callers still test visibility.
+ */
+export function boundaryCandidateEntities(doc: CadDocument): readonly CadEntity[] {
+  if (!doc.entities.some((e) => e.type === 'insert')) return doc.entities;
+  const hit = boundaryCandidateCache.get(doc.entities);
+  if (hit && hit.blocks === doc.blocks) return hit.list;
+  const list: CadEntity[] = [];
+  const add = (e: CadEntity, depth: number, nested: boolean) => {
+    if (e.type !== 'insert') {
+      list.push(e);
+      return;
+    }
+    // Same children, depth limit and clipping as entityToPrimitives, so islands and traced edges agree.
+    if (depth > 8 || (nested && !isEntityVisible(e, doc))) return;
+    let children = resolveInsertEntities(e, doc);
+    if (e.clipPolygon && e.clipPolygon.length >= 3) children = clipEntitiesToPolygon(children, e.clipPolygon, doc);
+    for (const c of children) if (isEntityVisible(c, doc)) add(c, depth + 1, true);
+  };
+  for (const e of doc.entities) if (e.type !== 'insert' || isEntityVisible(e, doc)) add(e, 0, false);
+  boundaryCandidateCache.set(doc.entities, { blocks: doc.blocks, list });
+  return list;
+}
+
 /**
  * Find smallest closed boundary containing `seedPoint` (for HATCH & BOUNDARY!).
  * Uses BOTH closed single entities AND planar-graph minimal cycle tracing across intersecting
  * LINEs, ARCs, POLYLINEs, and CIRCLEs — just like real AutoCAD!
  */
-export function detectEnclosedLoops(doc: CadDocument, seedPoint: Point2D): Point2D[][] | null {
-  const candidates: Array<{ loop: Point2D[]; area: number; isSingleEntity: boolean }> = [];
-  for (const e of doc.entities) {
+export function detectEnclosedLoops(
+  doc: CadDocument,
+  seedPoint: Point2D,
+  /** Filled with the closed entity each returned loop samples (null for a traced loop), for exact areas. */
+  sources?: (CadEntity | null)[],
+): Point2D[][] | null {
+  const candidates: Array<{ loop: Point2D[]; area: number; isSingleEntity: boolean; source: CadEntity | null }> = [];
+  // Each closed object sampled once: outer candidates first, islands below.
+  const closedLoops: Array<{ e: CadEntity; loop: Point2D[]; inside: boolean }> = [];
+  for (const e of boundaryCandidateEntities(doc)) {
     if (!isEntityVisible(e, doc)) continue;
     const loop = extractClosedLoop(e);
     if (!loop || loop.length < 3) continue;
-    if (pointInPolygon(seedPoint, loop)) {
-      candidates.push({ loop, area: polygonArea(loop), isSingleEntity: true });
+    const inside = pointInPolygon(seedPoint, loop);
+    closedLoops.push({ e, loop, inside });
+    if (inside) {
+      candidates.push({ loop, area: polygonArea(loop), isSingleEntity: true, source: e });
     }
   }
 
@@ -7051,7 +7580,7 @@ export function detectEnclosedLoops(doc: CadDocument, seedPoint: Point2D): Point
       );
     });
     if (!duplicatesSingle) {
-      candidates.push({ loop: traced, area: tracedArea, isSingleEntity: false });
+      candidates.push({ loop: traced, area: tracedArea, isSingleEntity: false, source: null });
     }
   }
 
@@ -7061,15 +7590,17 @@ export function detectEnclosedLoops(doc: CadDocument, seedPoint: Point2D): Point
 
   // Also detect interior islands (closed loops strictly inside outer and NOT containing seedPoint!)
   const islands: Point2D[][] = [];
+  if (sources) {
+    sources.length = 0;
+    sources.push(outer.source);
+  }
   const outerBB = bboxFromPoints(outer.loop);
-  for (const e of doc.entities) {
-    if (!isEntityVisible(e, doc)) continue;
-    const loop = extractClosedLoop(e);
-    if (!loop || loop.length < 3) continue;
-    if (pointInPolygon(seedPoint, loop)) continue;
+  for (const { e, loop, inside } of closedLoops) {
+    if (inside) continue;
     const lb = bboxFromPoints(loop);
     if (bboxContainsBBox(outerBB, lb) && pointInPolygon(loop[0], outer.loop)) {
       islands.push(loop);
+      sources?.push(e);
     }
   }
 
@@ -7089,6 +7620,216 @@ export interface EntityMetrics {
   deltaY?: number;
 }
 
+// ---------- EXACT AREA & LENGTH (area-polylinjebuer-01) ----------
+// One formula for every number the user sees: bulge arcs, circles and ellipses exactly, splines to
+// SPLINE_MEASURE_TOLERANCE. Sampled loops (fills, detected boundaries) are measured through the entity they sample.
+
+export interface ClosedMeasure {
+  /** Signed area (positive counter-clockwise). */
+  signedArea: number;
+  length: number;
+}
+
+const splineMeasureCache = new WeakMap<readonly Point2D[], { key: string; m: CurveMeasure }>();
+
+/** Length (and, closed, signed area) of a spline, refined until within SPLINE_MEASURE_TOLERANCE; cached. */
+export function splineMeasure(e: Pick<SplineEntity, 'points' | 'closed' | 'mode' | 'degree' | 'knots' | 'weights'>): CurveMeasure & { closed: boolean } {
+  let sx = 0;
+  for (let i = 0; i < e.points.length; i++) sx += e.points[i].x * (i + 1) + e.points[i].y * (i + 7);
+  const key = `${e.closed}|${e.mode}|${e.degree}|${e.knots?.join(',')}|${e.weights?.join(',')}|${e.points.length}|${sx}`;
+  const hit = splineMeasureCache.get(e.points);
+  const closed = splineIsClosed(e);
+  if (hit && hit.key === key) return { ...hit.m, closed };
+  const m = measureSampledCurve((k) => sampleSplineEntity(e, k), closed);
+  splineMeasureCache.set(e.points, { key, m });
+  return { ...m, closed };
+}
+
+/** A closed spline, or one whose ends meet (a clamped NURBS circle). */
+function splineIsClosed(e: Pick<SplineEntity, 'points' | 'closed' | 'mode' | 'degree' | 'knots' | 'weights'>): boolean {
+  if (e.closed) return true;
+  if (e.points.length < 3) return false;
+  const pts = sampleSplineEntity(e, 2);
+  const a = pts[0], b = pts[pts.length - 1];
+  const box = bboxFromPoints(e.points);
+  const size = Math.max(box.maxX - box.minX, box.maxY - box.minY);
+  return size > 0 && Math.hypot(a.x - b.x, a.y - b.y) <= size * 1e-9;
+}
+
+/** Exact signed area and length of a closed curve entity, or null when it encloses nothing. */
+export function closedEntityMeasure(entity: CadEntity): ClosedMeasure | null {
+  switch (entity.type) {
+    case 'polyline': {
+      const v = entity.vertices;
+      if (!polylineIsClosedLoop(v, entity.closed)) return null;
+      return { signedArea: polylineSignedArea(v, true), length: polylineLength(v, entity.closed) };
+    }
+    case 'circle':
+      return { signedArea: Math.PI * entity.radius * entity.radius, length: TWO_PI * entity.radius };
+    case 'ellipse':
+      if (entity.startAngle !== undefined && entity.endAngle !== undefined && !isFullEllipseSweep(entity.startAngle, entity.endAngle)) return null;
+      return { signedArea: ellipseArea(entity.rx, entity.ry), length: ellipsePerimeter(entity.rx, entity.ry) };
+    case 'spline': {
+      if (entity.points.length < 3) return null;
+      const m = splineMeasure(entity);
+      return m.closed ? { signedArea: m.signedArea, length: m.length } : null;
+    }
+    case 'wipeout':
+      if (entity.points.length < 3) return null;
+      return { signedArea: polygonSignedArea(entity.points), length: closedPathLength(entity.points) };
+    default:
+      return null;
+  }
+}
+
+function closedPathLength(loop: readonly Point2D[]): number {
+  let s = 0;
+  for (let i = 0; i < loop.length; i++) s += dist(loop[i], loop[(i + 1) % loop.length]);
+  return s;
+}
+
+/** The two loops are the same samples (same points in cyclic order, either direction). */
+function sameSampledLoop(a: readonly Point2D[], b: readonly Point2D[]): boolean {
+  const n = a.length;
+  if (n !== b.length || n < 3) return false;
+  const box = bboxFromPoints(a);
+  const mag = Math.max(Math.abs(box.minX), Math.abs(box.maxX), Math.abs(box.minY), Math.abs(box.maxY));
+  const tol = Math.max(1e-9 * Math.hypot(box.maxX - box.minX, box.maxY - box.minY), mag * 1e-13);
+  const near = (p: Point2D, q: Point2D) => Math.abs(p.x - q.x) <= tol && Math.abs(p.y - q.y) <= tol;
+  for (let j = 0; j < n; j++) {
+    if (!near(a[j], b[0])) continue;
+    let fwd = true, back = true;
+    for (let k = 1; k < n && (fwd || back); k++) {
+      if (fwd && !near(a[(j + k) % n], b[k])) fwd = false;
+      if (back && !near(a[(j - k + n) % n], b[k])) back = false;
+    }
+    if (fwd || back) return true;
+  }
+  return false;
+}
+
+/**
+ * Exact signed area (sign of the loop's own direction) and length of a sampled loop: through `source` when the loop
+ * is that entity's outline, else through the closed entity in `doc` whose outline it is, else the loop itself.
+ */
+export function exactLoopMeasure(
+  doc: CadDocument | null,
+  loop: readonly Point2D[],
+  source?: CadEntity | null,
+  /** The caller made `loop` with extractClosedLoop(source) (detectEnclosedLoops' sources): no need to compare. */
+  fromSource = false,
+): ClosedMeasure & { exact: boolean } {
+  const sampled = polygonSignedArea(loop);
+  const fromEntity = (e: CadEntity): (ClosedMeasure & { exact: boolean }) | null => {
+    const m = closedEntityMeasure(e);
+    if (!m) return null;
+    const sign = sampled < 0 ? -1 : 1;
+    return { signedArea: sign * Math.abs(m.signedArea), length: m.length, exact: true };
+  };
+  if (source) {
+    const own = fromSource ? loop : extractClosedLoop(source);
+    if (own && (own === loop || sameSampledLoop(own, loop))) {
+      const m = fromEntity(source);
+      if (m) return m;
+    }
+  }
+  if (doc && loop.length >= 3) {
+    const box = bboxFromPoints(loop as Point2D[]);
+    const tol = 1e-6 * Math.max(1e-9, Math.hypot(box.maxX - box.minX, box.maxY - box.minY));
+    for (const e of boundaryCandidateEntities(doc)) {
+      if (!closedCurveNear(e, box, tol)) continue;
+      const own = extractClosedLoop(e);
+      if (!own || !sameSampledLoop(own, loop)) continue;
+      const m = fromEntity(e);
+      if (m) return m;
+    }
+  }
+  return { signedArea: sampled, length: closedPathLength(loop), exact: false };
+}
+
+/** Cheap test: a closed curve entity whose extent can hold `box` (the chord samples lie inside the curve). */
+function closedCurveNear(e: CadEntity, box: BBox, tol: number): boolean {
+  switch (e.type) {
+    case 'circle':
+      return Math.abs(e.center.x - e.radius - box.minX) <= e.radius * 0.1 + tol && Math.abs(e.center.x + e.radius - box.maxX) <= e.radius * 0.1 + tol
+        && Math.abs(e.center.y - e.radius - box.minY) <= e.radius * 0.1 + tol && Math.abs(e.center.y + e.radius - box.maxY) <= e.radius * 0.1 + tol;
+    case 'ellipse':
+      return Math.abs(e.center.x - (box.minX + box.maxX) / 2) <= Math.max(e.rx, e.ry) * 0.1 + tol
+        && Math.abs(e.center.y - (box.minY + box.maxY) / 2) <= Math.max(e.rx, e.ry) * 0.1 + tol;
+    case 'polyline':
+    case 'spline':
+    case 'wipeout': {
+      const pts = e.type === 'polyline' ? e.vertices : e.points;
+      if (pts.length < 2) return false;
+      const p = pts[0];
+      // The first vertex is one of the samples (polyline, wipeout) or near the outline (spline).
+      const pad = (box.maxX - box.minX + box.maxY - box.minY) * (e.type === 'spline' ? 0.5 : 0) + tol;
+      return p.x >= box.minX - pad && p.x <= box.maxX + pad && p.y >= box.minY - pad && p.y <= box.maxY + pad;
+    }
+    default:
+      return false;
+  }
+}
+
+/** Net area of an outer loop minus its islands (ROOMTAG, quick measure), each loop measured exactly when it can be. */
+export function exactLoopsNetArea(
+  doc: CadDocument | null,
+  loops: readonly Point2D[][],
+  /** Sources from detectEnclosedLoops (each loop is that entity's outline). */
+  sources?: readonly (CadEntity | null)[],
+): number {
+  if (!loops.length) return 0;
+  // With sources, a loop without one was traced from loose lines and arcs: no entity to look up.
+  const one = (i: number) => Math.abs(exactLoopMeasure(sources ? null : doc, loops[i], sources?.[i], Boolean(sources?.[i])).signedArea);
+  let area = one(0);
+  for (let i = 1; i < loops.length; i++) area -= one(i);
+  return Math.max(0, area);
+}
+
+/** Exact-area tags for the loops of a new HATCH, GRADIENT or REGION (undefined when no loop samples a known curve). */
+export function exactFillLoopTags(
+  doc: CadDocument | null,
+  loops: readonly Point2D[][],
+  sources?: readonly (CadEntity | null | undefined)[],
+  /** Tags of fills the loops were copied from: a tag fits any loop of the same shape (up to an affine map). */
+  known?: readonly (ExactLoopArea | null | undefined)[],
+): (ExactLoopArea | null)[] | undefined {
+  if (!loops.length) return undefined;
+  const tags = loops.map((loop, i) => {
+    if (loop.length < 3) return null;
+    const m = exactLoopMeasure(doc, loop, sources?.[i] ?? null);
+    if (m.exact) return tagExactLoop(loop, m.signedArea, m.length);
+    return known?.find((t) => t && exactLoopTagFits(loop, t)) ?? null;
+  });
+  return compactExactLoops(tags);
+}
+
+/** Tag for a loop known to sample the whole outline of closed entity `e` (at any resolution). */
+export function exactTagFromEntity(loop: readonly Point2D[], e: CadEntity): ExactLoopArea | null {
+  const m = closedEntityMeasure(e);
+  if (!m || loop.length < 3) return null;
+  const sign = polygonSignedArea(loop) < 0 ? -1 : 1;
+  return tagExactLoop(loop, sign * Math.abs(m.signedArea), m.length);
+}
+
+/** The exact tags of every HATCH, GRADIENT and REGION among `entities`, to carry over to fills copied from them. */
+export function fillExactTags(entities: readonly CadEntity[]): ExactLoopArea[] {
+  const out: ExactLoopArea[] = [];
+  for (const e of entities) {
+    if ((e.type === 'hatch' || e.type === 'gradient' || e.type === 'region') && e.exactLoops) {
+      for (const t of e.exactLoops) if (t) out.push(t);
+    }
+  }
+  return out;
+}
+
+/** Perimeter of every loop of a fill (holes included), exact where the loop's tag vouches for it. */
+export function fillLoopsPerimeter(entity: HatchEntity | GradientEntity | RegionEntity): number {
+  let s = 0;
+  entity.loops.forEach((l, i) => (s += exactLoopLength(l, entity.exactLoops?.[i])));
+  return s;
+}
+
 export function getEntityMetrics(entity: CadEntity, doc: CadDocument): EntityMetrics {
   switch (entity.type) {
     case 'line': {
@@ -7102,7 +7843,6 @@ export function getEntityMetrics(entity: CadEntity, doc: CadDocument): EntityMet
     }
     case 'polyline': {
       const len = polylineLength(entity.vertices, entity.closed);
-      const pts = samplePolyline(entity.vertices, entity.closed);
       const isClosed =
         entity.closed ||
         (entity.vertices.length >= 3 &&
@@ -7110,7 +7850,8 @@ export function getEntityMetrics(entity: CadEntity, doc: CadDocument): EntityMet
       return {
         length: len,
         perimeter: isClosed ? len : undefined,
-        area: isClosed ? polygonArea(pts) : undefined,
+        // Exact bulge segments (area-polylinjebuer-01); a self-crossing outline keeps the signed sum of its lobes.
+        area: isClosed ? Math.abs(polylineSignedArea(entity.vertices, true)) : undefined,
       };
     }
     case 'circle':
@@ -7130,17 +7871,35 @@ export function getEntityMetrics(entity: CadEntity, doc: CadDocument): EntityMet
             ? arcSweepCCW(entity.endAngle, entity.startAngle)
             : arcSweepCCW(entity.startAngle, entity.endAngle)) * RAD2DEG,
       };
-    case 'ellipse':
+    case 'ellipse': {
+      const full = entity.startAngle === undefined || entity.endAngle === undefined || isFullEllipseSweep(entity.startAngle, entity.endAngle);
+      if (!full) {
+        // An elliptical arc has a length, not an area or perimeter.
+        const start = entity.startAngle!;
+        return {
+          length: ellipticalArcLength(entity.rx, entity.ry, start, start + ellipseArcSweep(start, entity.endAngle!)),
+          angleDeg: entity.rotation * RAD2DEG,
+        };
+      }
       return {
         perimeter: ellipsePerimeter(entity.rx, entity.ry),
-        area: Math.PI * entity.rx * entity.ry,
+        area: ellipseArea(entity.rx, entity.ry),
         angleDeg: entity.rotation * RAD2DEG,
       };
+    }
+    case 'spline': {
+      if (entity.points.length < 2) return {};
+      const m = splineMeasure(entity);
+      return m.closed
+        ? { length: m.length, perimeter: m.length, area: Math.abs(m.signedArea) }
+        : { length: m.length };
+    }
     case 'hatch':
     case 'gradient':
     case 'region':
-      // As drawn (even-odd): islands on any level, separate pieces, loops in any order (skravering-areal-01).
-      return entity.loops.length ? { area: fillLoopsArea(entity.loops) } : {};
+      // As drawn (even-odd): islands on any level, separate pieces, loops in any order (skravering-areal-01),
+      // each loop exact when it samples a known curve (area-polylinjebuer-01).
+      return entity.loops.length ? { area: fillLoopsArea(entity.loops, entity.exactLoops) } : {};
     case 'dimension': {
       const g = computeDimensionGeometry(entity, doc);
       return { length: g.value };
@@ -7177,6 +7936,18 @@ export function formatEntityListReport(entity: CadEntity, doc: CadDocument): str
   } else if (entity.type === 'polyline') {
     lines.push(
       `    Vertices=${entity.vertices.length}  Closed=${entity.closed}  Length=${m.length?.toFixed(p)}${m.area !== undefined ? `  Area=${m.area.toFixed(p)}` : ''}`,
+    );
+  } else if (entity.type === 'spline') {
+    // Same exact length as Properties (gns-maal-tekst-02 d).
+    lines.push(
+      `    Points=${entity.points.length}  Closed=${entity.closed}  Length=${m.length?.toFixed(p)}${m.area !== undefined ? `  Area=${m.area.toFixed(p)}` : ''}`,
+    );
+  } else if (entity.type === 'ellipse') {
+    lines.push(
+      `    Center (${entity.center.x.toFixed(p)}, ${entity.center.y.toFixed(p)})  ` +
+        (m.perimeter !== undefined
+          ? `Circumference=${m.perimeter.toFixed(p)}  Area=${m.area?.toFixed(p)}`
+          : `ArcLen=${m.length?.toFixed(p)}`),
     );
   } else if (entity.type === 'text' || entity.type === 'mtext') {
     lines.push(`    At (${entity.position.x.toFixed(p)}, ${entity.position.y.toFixed(p)})  Height=${entity.height.toFixed(p)}  "${entity.text}"`);

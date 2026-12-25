@@ -12,6 +12,7 @@ import {
   formatRibbonButtonTitle,
   formatPowerEditTooltip,
   getRibbonTabLabel,
+  getLayer,
   getRibbonTabSummary,
   getVisibleRibbonTabs,
   hasActionableAppUpdate,
@@ -35,6 +36,7 @@ import {
 import { FileMenuDropdown } from './FileActionsDialogs';
 import { useUiI18n } from './UiLanguageContext';
 import { requestSymbolLibraryCategory } from './SymbolLibraryPanel';
+import { getRibbonReveal, isRibbonInventoryMode, isRibbonInventoryNarrow, useRibbonReveal } from './ribbonReveal';
 
 export type RibbonTab = RibbonTabId;
 
@@ -247,7 +249,7 @@ const ToolBtn: React.FC<{
 /** True below 1400 px wide: the full Annotate tab no longer fits, so Wiring collapses to a slide-out. */
 function useNarrowRibbon(): boolean {
   const query = '(max-width: 1399px)';
-  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(query).matches);
+  const [narrow, setNarrow] = useState(() => isRibbonInventoryNarrow() ?? (typeof window !== 'undefined' && !!window.matchMedia?.(query).matches));
   const restoreFocus = useRef<HTMLElement | null>(null);
   useEffect(() => {
     const mq = window.matchMedia?.(query);
@@ -279,6 +281,11 @@ const RibbonSlideOut: React.FC<{
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
+  // F1 Help »Show on the Ribbon« opens the slide-out that holds the button.
+  const reveal = useRibbonReveal();
+  useEffect(() => {
+    if (reveal?.slideout === testId && btnRef.current) setAnchor(btnRef.current.getBoundingClientRect());
+  }, [reveal?.seq, reveal?.slideout, testId]);
   useEffect(() => {
     if (!anchor) return;
     const onDown = (e: PointerEvent) => {
@@ -301,6 +308,13 @@ const RibbonSlideOut: React.FC<{
       window.removeEventListener('keydown', onKey, true);
     };
   }, [anchor]);
+  if (isRibbonInventoryMode()) {
+    return (
+      <div data-inventory-slideout={testId} data-inventory-title={title}>
+        {children}
+      </div>
+    );
+  }
   return (
     <>
       <button
@@ -416,8 +430,9 @@ interface RibbonProps {
   onRibbonUpdateClick?: () => void;
 }
 
-/** Home and Output may narrow their tool rows to this share of their width before they overflow (Home then shows scroll buttons). */
-const HOME_MIN_FIT = 0.8;
+/** Home and Output may narrow their tool rows to this share of their width before they overflow (Home then shows scroll buttons).
+ *  0.78: the Home button carries the full name QuickCalc, so Portuguese Home needs just under 0.8 with Linux font metrics. */
+const HOME_MIN_FIT = 0.78;
 
 const COMPILE_ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true;
 const COMPILE_ENABLE_MCP = typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true;
@@ -425,7 +440,7 @@ const COMPILE_ENABLE_MCP = typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK
 export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
   const { tr, localeRev } = useUiI18n();
   const da = props.uiLang === 'da';
-  const [tab, setTab] = useState<RibbonTab>('home');
+  const [tab, setTab] = useState<RibbonTab>(() => getRibbonReveal()?.tab ?? 'home');
   const [fileMenuOpen, setFileMenuOpen] = useState(false);
   const [fileMenuAnchor, setFileMenuAnchor] = useState<DOMRect | null>(null);
   const fileMenuBtnRef = useRef<HTMLButtonElement>(null);
@@ -445,6 +460,16 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
   const visibleTabSet = useMemo(() => new Set<RibbonTab>(visibleTabs), [visibleTabs]);
   const hiddenAvailableCount = availableTabs.length - visibleTabs.length;
   const activeTab: RibbonTab = visibleTabs.includes(tab) ? tab : (visibleTabs[0] ?? 'home');
+  const reveal = useRibbonReveal();
+  useEffect(() => {
+    if (!reveal) return;
+    if (reveal.place === 'ribbon' && reveal.tab && visibleTabs.includes(reveal.tab)) setTab(reveal.tab);
+    if (reveal.place === 'file' && fileMenuBtnRef.current) {
+      setFileMenuAnchor(fileMenuBtnRef.current.getBoundingClientRect());
+      setFileMenuOpen(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reveal?.seq]);
   useEffect(() => {
     if (!visibleTabs.includes(tab)) {
       setTab(visibleTabs[0] ?? 'home');
@@ -718,7 +743,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
           </RibbonHintButton>
           <button
             type="button"
-            data-testid="ribbon-open"
+            data-testid="ribbon-open" data-help-cmd="OPEN"
             className="qat-btn"
             onClick={(e) => {
               props.onOpenFile();
@@ -1074,7 +1099,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <label className="mini-label">{tr("Current Layer")}</label>
                   <select
                     className="layer-dropdown"
-                    value={doc.currentLayer}
+                    value={getLayer(doc, doc.currentLayer).name}
                     onChange={(e) => props.onSetCurrentLayer(e.target.value)}
                   >
                     {doc.layers.map((l) => (
@@ -1113,7 +1138,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <div className="ribbon-col">
                   <ToolBtn cmd="DIST" label="Dist" />
                   <ToolBtn cmd="AREA" label="Area" />
-                  <ToolBtn cmd="CAL" label="Calc" icon="DIST" open={props.quickCalcOpen} suppressHintOnClick={props.quickCalcOpen} onClick={props.onToggleQuickCalc} />
+                  <ToolBtn cmd="CAL" label="QuickCalc" icon="DIST" open={props.quickCalcOpen} suppressHintOnClick={props.quickCalcOpen} onClick={props.onToggleQuickCalc} />
                 </div>
                 <div className="ribbon-col">
                   <ToolBtn cmd="GROUP" label="Group" icon="BLOCK" />
@@ -1144,6 +1169,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                       <ToolBtn cmd="BEDIT" label="Block Editor" icon="BLOCK" />
                       <ToolBtn cmd="DYNBLOCKEDITOR" label="Add Grips" icon="BLOCK" />
                       <ToolBtn cmd="RENAMEANONBLOCKS" label="Name Blocks" icon="BLOCK" />
+                      <ToolBtn cmd="RENAME" label="Rename" icon="BLOCK" desc="Give a block, layer or style a new name" />
                     </div>
                     <div className="ribbon-col">
                       <ToolBtn cmd="ATTDEF" label="Add Field" icon="TEXT" />
@@ -1157,6 +1183,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     <ToolBtn cmd="BLOCK" label="Create Block" large />
                     <div className="ribbon-col">
                       <ToolBtn cmd="EXPLODE" label="Explode" />
+                      <ToolBtn cmd="RENAME" label="Rename" icon="BLOCK" desc="Give a block, layer or style a new name" />
                     </div>
                   </>
                 )}
@@ -1167,7 +1194,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 )}
               </div>
               <div className="ribbon-group-title">
-                {feat('symbol_library') ? (da ? 'Blokke og symboler' : 'Blocks & Symbols') : (da ? 'Blokke' : 'Blocks')} ({Object.keys(doc.blocks).length})
+                {feat('symbol_library') ? tr('Blocks & Symbols', 'ribbonGroup') : tr('Blocks')} ({Object.keys(doc.blocks).length})
               </div>
             </div>
             <div className="ribbon-group">
@@ -1191,7 +1218,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 </div>
               </div>
               <div className="ribbon-group-title">
-                {feat('regions_boolean_curves') ? (da ? 'Fyld og regioner' : 'Fills & Regions') : (da ? 'Fyld og grænser' : 'Fills & Boundaries')}
+                {tr(feat('regions_boolean_curves') ? 'Fills & Regions' : 'Fills & Boundaries', 'ribbonGroup')}
               </div>
             </div>
             <div className="ribbon-group">
@@ -1239,11 +1266,9 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 </div>
               </div>
               <div className="ribbon-group-title">
-                {da ? [feat('advanced_blocks_xref') && 'Xref', feat('ai_laser_studio') ? 'PDF/AI' : 'PDF',
-                  !feat('advanced_blocks_xref') && 'billede', 'sporing og emner'].filter(Boolean).join(', ')
-                  : feat('advanced_blocks_xref')
+                {tr(feat('advanced_blocks_xref')
                   ? (feat('ai_laser_studio') ? 'Xref, PDF/AI, Trace & Parts' : 'Xref, PDF, Trace & Parts')
-                  : (feat('ai_laser_studio') ? 'PDF/AI, Image, Trace & Parts' : 'PDF, Image, Trace & Parts')}
+                  : (feat('ai_laser_studio') ? 'PDF/AI, Image, Trace & Parts' : 'PDF, Image, Trace & Parts'), 'ribbonGroup')}
               </div>
             </div>
           </>
@@ -1273,7 +1298,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 </div>
               </div>
               <div className="ribbon-group-title">
-                {feat('advanced_annotate_gdt') ? (da ? 'Tekst, tabeller og GD&T' : 'Text, Tables & GD&T') : (da ? 'Tekst og henvisninger' : 'Text & Leaders')}
+                {tr(feat('advanced_annotate_gdt') ? 'Text, Tables & GD&T' : 'Text & Leaders', 'ribbonGroup')}
               </div>
             </div>
             <div className="ribbon-group">
@@ -1361,7 +1386,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 </div>
               </div>
               <div className="ribbon-group-title">
-                {feat('annotation_styles_qa') || feat('advanced_annotate_gdt') ? (da ? 'Stile og kontrol' : 'Styles & QA') : (da ? 'Tekstsøgning' : 'Text Search')}
+                {tr(feat('annotation_styles_qa') || feat('advanced_annotate_gdt') ? 'Styles & QA' : 'Text Search', 'ribbonGroup')}
               </div>
             </div>
             {feat('symbol_library') && (
@@ -1499,8 +1524,8 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     icon="DIMALIGNED"
                     large
                     desc={L(
-                      'Click a line or polyline edge, place the dimension and type the length: the geometry follows. Double-click the dimension later to change it.',
-                      'Klik på en linje eller polylinjekant, placér målet, og skriv længden: geometrien følger med. Dobbeltklik på målet senere for at ændre det.',
+                      'Click a line, polyline edge, circle or arc (or two lines for an angle), place the dimension and type the value: the geometry follows. Double-click the dimension later to change it.',
+                      'Klik på en linje, polylinjekant, cirkel eller bue (eller to linjer for en vinkel), placér målet, og skriv værdien: geometrien følger med. Dobbeltklik på målet senere for at ændre det.',
                     )}
                   />
                 )}

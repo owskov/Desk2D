@@ -5,9 +5,12 @@ import {
   resolveCommandName,
   routeAndProtectActiveTrace,
   suggestCommands,
+  withScriptCommaReading,
+  spaceSplitFraction,
 } from '@core/index';
 import { hasCollapsedConstrainedEntity } from '@parametric/index';
 import { isPdfClipInput } from '@core/pdfClipText';
+import { unavailableCommandHint } from '@core/commandWords';
 import {
   ActiveCommandState,
   applyDraftingToggle,
@@ -279,14 +282,14 @@ const PAPER_SPACE_SAFE_SCRIPT_COMMANDS = new Set([
   'PLOT', 'PUBLISH', 'TILEDPLOT', 'SHEETSET', 'LANGUAGE', 'LAYOUT', 'MVIEW', 'PSPACE', 'MSPACE', 'PAGESETUP',
   'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE', 'HELP', 'TEXTSCR', 'GRAPHSCR', 'UNITS', 'LAYER', '-LAYER', 'PROPERTIES', 'CAL',
   'UNDO', 'REDO', 'ZE', 'ZA', 'ZW', 'ZOOM', 'PAN', 'ISOPLANE',
-  'ORTHO', 'GRID', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT',
+  'ORTHO', 'GRID', 'SNAP', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT',
   'LIST', 'COUNT', 'DIST', 'ID', 'AREA', 'VIEW', 'REGEN', 'REDRAW',
   'DIMSTYLE', 'STYLE', 'LAYERSTATE', 'PLOTSTYLE', 'CTB', 'ALIASEDIT', 'CUI',
   'COMPARE', 'DWGCOMPARE', 'DATAEXTRACTION', 'DX',
 ]);
 
 const TRANSPARENT_SCRIPT_COMMANDS = new Set([
-  'ORTHO', 'GRID', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT',
+  'ORTHO', 'GRID', 'SNAP', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT',
   'ZE', 'ZA', 'ZW', 'ZOOM', 'PAN', 'LAYER', '-LAYER', 'CAL', 'TEXTSCR', 'GRAPHSCR',
 ]);
 
@@ -323,14 +326,22 @@ function formatScriptLispFeed(raw: unknown): string | null {
 }
 
 function unknownCommandMessage(token: string, lispNames: Iterable<string>): string {
+  // A word for something Desk2D does not have names the closest thing that does the same, never a look-alike.
+  const hint = unavailableCommandHint(token);
+  if (hint) return `Unknown command "${token}". ${hint}`;
   const sugg = suggestCommands(token, lispNames);
   return `Unknown command "${token}".${sugg.length ? ` Did you mean ${sugg.join(' or ')}?` : ''}`;
 }
 
 /**
  * Execute an AutoCAD `.scr` batch script against Free2dCad's command engine.
+ * A comma is always x,y here, whatever the "Comma on the command line" choice (#252).
  */
-export function runCadScript(
+export function runCadScript(...args: Parameters<typeof runCadScriptInner>): CadScriptResult {
+  return withScriptCommaReading(() => runCadScriptInner(...args));
+}
+
+function runCadScriptInner(
   scriptText: string,
   doc: CadDocument,
   hostHistory?: HostHistoryState,
@@ -1031,6 +1042,17 @@ export function runCadScript(
         const substituted = formatScriptLispFeed(lispEnv.get(varName));
         if (substituted !== null) resolvedToken = substituted;
       }
+    }
+
+    // "6 3/4": the space ends the input, so 6 and 3/4 would become two inputs (two points). Stop before either is
+    // used and show how to write it (broek-indtastning-01).
+    const nextTok = i + 1 < tokens.length ? tokens[i + 1] : undefined;
+    const split = !isLiteralTextStep && !tok.quoted && nextTok && !nextTok.quoted && !nextTok.isLisp && nextTok.lineIdx === tok.lineIdx
+      ? spaceSplitFraction(resolvedToken, nextTok.value, currentDoc.settings?.units ?? null) : null;
+    if (split) {
+      errTokIdx = i + 1;
+      error = `Invalid input "${split.rest}" after "${split.whole}": a space ends the input like Enter. Type ${split.suggestion} without a space.`;
+      break;
     }
 
     const res = handleCommandInput(curState, resolvedToken, currentDoc, null, 5, prevSelection);

@@ -73,6 +73,8 @@ export interface TestStateSummary {
   redoDepth: number;
   camera: { x: number; y: number; zoom: number };
   lastLogs: string[];
+  /** Marks drawn on the canvas by the result feedback (e.g. the open gap of a failed HATCH click). */
+  uxMarkers?: Array<{ kind: string; label?: string }>;
   bridgeState: TestBridgeState;
   overlayState: TestOverlayState;
 }
@@ -94,6 +96,8 @@ export interface Desk2dTestHookApi {
   getAutosaveRevision: () => TestAutosaveRevision;
   worldToScreen: (wx: number, wy: number, paneIdx?: number) => { x: number; y: number } | null;
   screenToWorld: (sx: number, sy: number, paneIdx?: number) => { x: number; y: number } | null;
+  /** On a layout: sheet millimetres → canvas pixels, with the canvas size (null in Model). */
+  paperToScreen: (mx: number, my: number) => { x: number; y: number; width: number; height: number } | null;
   getPaneRects: () => Array<{ index: number; x: number; y: number; w: number; h: number }>;
   /** Constraint badges of the active pane in viewport-element coordinates (Suite 08 badge clicks). */
   getConstraintBadges: () => Array<{ constraintId: string; text: string; x: number; y: number; w: number; h: number; overflowCount?: number }>;
@@ -116,6 +120,7 @@ export interface TestHookProviders {
   syncViewport?: () => void;
   worldToScreen?: (wx: number, wy: number, paneIdx?: number) => { x: number; y: number } | null;
   screenToWorld?: (sx: number, sy: number, paneIdx?: number) => { x: number; y: number } | null;
+  paperToScreen?: (mx: number, my: number) => { x: number; y: number; width: number; height: number } | null;
   getPaneRects?: () => Array<{ index: number; x: number; y: number; w: number; h: number }>;
   getConstraintBadges?: () => Array<{ constraintId: string; text: string; x: number; y: number; w: number; h: number; overflowCount?: number }>;
   getEntityGeometry?: (id: string) => unknown;
@@ -310,6 +315,7 @@ export function ensureWindowTestApi(): void {
       providers.syncViewport?.();
       return providers.screenToWorld?.(sx, sy, paneIdx) ?? null;
     },
+    paperToScreen: (mx, my) => providers.paperToScreen?.(mx, my) ?? null,
     // Raw published pane state, deliberately not synced: 8.G[viewport_placement] uses it to see a pending resize.
     getPaneRects: () => providers.getPaneRects?.() ?? [],
     getConstraintBadges: () => providers.getConstraintBadges?.() ?? [],

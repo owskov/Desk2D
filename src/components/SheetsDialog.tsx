@@ -3,22 +3,31 @@ import {
   type AppLanguage,
   trBi,
   trFmt,
+  tUi,
   type CadDocument,
   createId,
   type LayoutConfig,
   PAPER_SIZES_MM,
   type PaperSizeName,
   type PaperViewport,
+  nothingToPrintLine,
+  nothingToPrintText,
+  openLayersLabel,
+  sheetPrintsNothing,
 } from '@core/index';
 import {
   arrangeViewports,
+  autoLayoutNameForPaper,
   isLayerHiddenInViewport,
   setLayerHiddenInViewport,
   defaultPublishLayouts,
   drawingBaseName,
   isPristineDefaultLayout,
+  nextSheetName,
   paperLayoutsForPublishing,
   resolveSheetTitle,
+  sheetHasOwnTitleArea,
+  sheetNameTaken,
   viewportsOffPaper,
   VIEWPORT_SCALE_PRESETS,
 } from '@core/paperSheet';
@@ -28,6 +37,8 @@ import { exportMultiLayoutPdf, summarizePdfExportSimplifications } from '@export
 import { notePdfExportOutcome } from '@core/resultFeedback';
 import { DecimalInput } from './DecimalInput';
 import { PdfExportButton } from './PdfExportButton';
+import { NestExportChoice } from './NestExportChoice';
+import { inspectNestExport, nestExportWarningLine, nestSheetsExportedLog, nestSheetsOnlyDoc } from '@cam/index';
 import { useUiI18n } from './UiLanguageContext';
 import { historyCount, historyLine, historyLineCount, historyPart, renderHistoryText } from '@core/historyMessage';
 
@@ -194,12 +205,16 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   const activeLayout = doc.layouts.find((l) => l.id === selId) ?? doc.layouts[0];
   const [renameDraft, setRenameDraft] = useState(activeLayout?.name ?? '');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  // A sheet name is used once: a rename or new sheet with a name another sheet (or the Model tab) has is refused.
+  const [nameTakenFor, setNameTakenFor] = useState<'rename' | 'add' | null>(null);
+  const reservedNames = [tUi('status.model', uiLang)];
   const [openDetails, setOpenDetails] = useState<Record<string, boolean>>({});
   const layerPanelId = initialTab?.startsWith('vp-layers:') ? initialTab.slice('vp-layers:'.length) : undefined;
 
   useEffect(() => {
     setRenameDraft(activeLayout?.name ?? '');
     setConfirmDeleteId(null);
+    setNameTakenFor((p) => (p === 'rename' ? null : p));
   }, [activeLayout?.id, activeLayout?.name]);
 
   // ---- Publish state ----
@@ -232,7 +247,12 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   }, [defaultSelection]);
   const [publishName, setPublishName] = useState(sanitizeFileBase(drawingBaseName(publishDoc.name)));
   const [publishLayers, setPublishLayers] = useState(true);
+  // Model only: the page is not a saved sheet, so the choice lives in the dialog (like Plot without sheets).
+  const [modelTitleBlock, setModelTitleBlock] = useState<boolean | null>(null);
   const [publishResult, setPublishResult] = useState<string | null>(null);
+  // After NEST: Publish offers the sheets only like Export DXF and starts on it (nest-eksport-rest User Test R1 B2).
+  const nestInfo = useMemo(() => inspectNestExport(sourceDoc), [sourceDoc]);
+  const [nestSheetsOnly, setNestSheetsOnly] = useState(nestInfo.ask);
   // Arrange outcome shown in the dialog itself (the command log is hidden behind the modal).
   const [arrangeMsg, setArrangeMsg] = useState<string | null>(null);
   useEffect(() => setArrangeMsg(null), [selId, section]);
@@ -253,7 +273,14 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
       setRenameDraft(activeLayout.name);
       return;
     }
+    // Unchanged (also the blur right after Enter on a refused name): keep any note as it is.
     if (trimmed === activeLayout.name) return;
+    if (sheetNameTaken(doc.layouts, trimmed, activeLayout.id, reservedNames)) {
+      setRenameDraft(activeLayout.name);
+      setNameTakenFor('rename');
+      return;
+    }
+    setNameTakenFor(null);
     updateLayout(activeLayout.id, (l) => ({ ...l, name: trimmed }));
     onLog([historyLine('LAYOUT: Renamed sheet "{from}" to "{to}".', { from: activeLayout.name, to: trimmed })]);
   };
@@ -282,7 +309,13 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   };
 
   const addLayout = () => {
-    const name = newName.trim() || `${t('Sheet', 'Ark')} ${doc.layouts.length + 1} (${newSize})`;
+    const typed = newName.trim();
+    if (typed && sheetNameTaken(doc.layouts, typed, undefined, reservedNames)) {
+      setNameTakenFor('add');
+      return;
+    }
+    setNameTakenFor(null);
+    const name = typed || nextSheetName(doc.layouts, t('Sheet', 'Ark'), newSize, reservedNames);
     const nl: LayoutConfig = {
       id: createId('layout'),
       name,
@@ -302,6 +335,15 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
     onLog([historyLine('LAYOUT: Created sheet "{name}" ({paper} {orientation}).', {
       name: nl.name, paper: nl.paperSize, orientation: historyPart(nl.orientation === 'portrait' ? 'portrait' : 'landscape'),
     })]);
+  };
+
+  // An auto-named sheet ("Layout 1 (A3)") follows its paper, as in Plot, so the tab never names the wrong paper.
+  // A typed name stays, and so does the name when the new one is already used by another sheet.
+  const changePaperSize = (paperSize: PaperSizeName) => {
+    if (!activeLayout) return;
+    const name = autoLayoutNameForPaper(activeLayout.name, paperSize);
+    const keep = name === activeLayout.name || sheetNameTaken(doc.layouts, name, activeLayout.id, reservedNames);
+    updateLayout(activeLayout.id, (l) => ({ ...l, paperSize, name: keep ? l.name : name }));
   };
 
   const startViewportPlacement = () => {
@@ -346,18 +388,50 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   };
 
   const selectedSheetIds = publishDoc.layouts.filter(l => publishIds.has(l.id)).map(l => l.id);
+  // Desk2D's title block: the same per-sheet choice as Plot and Page setup (saved with the drawing).
+  const titleBlockOn = (l: LayoutConfig) => (modelOnly && modelTitleBlock !== null ? modelTitleBlock : l.showTitleBlock !== false);
+  const selectedSheets = publishDoc.layouts.filter((l) => publishIds.has(l.id));
+  // Every chosen sheet would be empty: its objects are all on Plot-off (DEFPOINTS), hidden or frozen layers.
+  // publishDoc is rebuilt from sourceDoc on each render, so the memo follows sourceDoc.
+  const publishSheetsOnly = nestInfo.ask && nestSheetsOnly;
+  const publishPrintsNothing = useMemo(() => {
+    const d = publishSheetsOnly ? nestSheetsOnlyDoc(publishDoc, '') : publishDoc;
+    const chosen = d.layouts.filter((l) => publishIds.has(l.id));
+    return chosen.length > 0 && chosen.every((l) => sheetPrintsNothing(d, l));
+  }, [sourceDoc, modelOnly, publishIds, publishSheetsOnly]); // eslint-disable-line react-hooks/exhaustive-deps
+  const titleBlockCount = selectedSheets.filter(titleBlockOn).length;
+  const ownTitleSheets = selectedSheets.filter((l) => sheetHasOwnTitleArea(publishDoc, l));
+  const setPublishTitleBlock = (on: boolean) => {
+    if (modelOnly) {
+      setModelTitleBlock(on);
+      return;
+    }
+    const ids = new Set(selectedSheetIds);
+    onCommitDoc((d) => ({ ...d, layouts: d.layouts.map((l) => (ids.has(l.id) ? { ...l, showTitleBlock: on } : l)) }), true);
+  };
+  const titleBlockBoxRef = React.useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (titleBlockBoxRef.current) titleBlockBoxRef.current.indeterminate = titleBlockCount > 0 && titleBlockCount < selectedSheets.length;
+  });
   const publish = () => {
     const ids = selectedSheetIds;
     if (ids.length === 0) return;
+    if (publishPrintsNothing) {
+      onLog([nothingToPrintLine('PUBLISH')]);
+      return;
+    }
+    const sheetsOnly = nestInfo.ask && nestSheetsOnly;
+    // Sheets only: the viewports show the packed parts only (no originals, sheet frames or labels).
+    const plotDoc = sheetsOnly ? nestSheetsOnlyDoc(publishDoc, '') : publishDoc;
     // Same title rule as Sheet Set: never print the "UNTITLED DRAWING" placeholder in the title block.
     const titledDoc: CadDocument = {
-      ...publishDoc,
-      layouts: publishDoc.layouts.map((l) => ({ ...l, title: resolveSheetTitle(l, publishDoc.name) })),
+      ...plotDoc,
+      layouts: plotDoc.layouts.map((l) => ({ ...l, title: resolveSheetTitle(l, publishDoc.name), showTitleBlock: titleBlockOn(l) })),
     };
-    const fileName = `${sanitizeFileBase(publishName)}.pdf`;
+    const fileName = `${sanitizeFileBase(publishName)}${sheetsOnly ? '_sheets' : ''}.pdf`;
     try {
       // Same PDF engine as Sheet Set → identical result incl. toggleable PDF layers (OCG).
-      const bytes = exportMultiLayoutPdf(titledDoc, ids, { includeLayers: publishLayers, title: drawingBaseName(publishDoc.name) });
+      const bytes = exportMultiLayoutPdf(titledDoc, ids, { includeLayers: publishLayers, title: drawingBaseName(publishDoc.name), lang: uiLang });
       const notices = summarizePdfExportSimplifications(publishDoc);
       onDownloadBlob(new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' }), fileName);
       const msg = trFmt(publishLayers
@@ -370,6 +444,8 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
           file: fileName, layers: publishLayers ? historyPart(' with PDF layers (OCG)') : '',
         }),
         ...(notices.length > 0 ? [historyLine('PDF export notice: {notices}.', { notices: notices.join('; ') })] : []),
+        ...(sheetsOnly ? [nestSheetsExportedLog(fileName, nestInfo, uiLang)] : []),
+        ...(nestInfo.doubled && !sheetsOnly ? [nestExportWarningLine('publish')] : []),
       ]);
     } catch (err) {
       const m = err instanceof Error ? err.message : String(err);
@@ -514,7 +590,10 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                 placeholder={t('New sheet name…', 'Navn på nyt ark…')}
                 style={{ flex: '1 1 140px', minWidth: 0 }}
                 value={newName}
-                onChange={(e) => setNewName(e.target.value)}
+                onChange={(e) => {
+                  setNewName(e.target.value);
+                  if (nameTakenFor === 'add') setNameTakenFor(null);
+                }}
               />
               <select aria-label={t('Paper size', 'Papirformat')} value={newSize} onChange={(e) => setNewSize(e.target.value as PaperSizeName)}>
                 {(Object.keys(PAPER_SIZES_MM) as PaperSizeName[]).map((s) => <option key={s} value={s}>{s}</option>)}
@@ -524,6 +603,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                 <option value="portrait">{t('Portrait', 'Stående')}</option>
               </select>
               <button type="button" className="btn-secondary" onClick={addLayout}>{t('+ Add sheet', '+ Tilføj ark')}</button>
+              {nameTakenFor === 'add' && <span role="alert" data-testid="sheets-name-taken" className="prop-hint" style={{ flexBasis: '100%' }}>{tr('Name already used.')}</span>}
             </div>
 
             {activeLayout && (
@@ -548,6 +628,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                     <span style={{ fontSize: 11, color: 'var(--text-dim)', whiteSpace: 'nowrap' }}>
                       {activeLayout.paperSize} · {activeLayout.orientation === 'landscape' ? t('landscape', 'liggende') : t('portrait', 'stående')}
                     </span>
+                    {nameTakenFor === 'rename' && <span role="alert" data-testid="sheets-name-taken" className="prop-hint">{tr('Name already used.')}</span>}
                   </div>
                   <div style={{ display: 'flex', gap: 4, flexShrink: 0, flexWrap: 'wrap' }}>
                     {doc.layouts.length > 1 && (
@@ -601,8 +682,11 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                             <select
                               aria-label={trFmt('Viewport {v0} scale', { v0: idx + 1 }, uiLang)}
                               value={vp.scale}
-                              onChange={(e) => updateViewport(vp.id, (v) => ({ ...v, scale: Number(e.target.value) }))}
-                              title={t('Fit = zoom automatically so the whole model fits', 'Tilpas = zoom automatisk, så hele modellen er med')}
+                              disabled={vp.locked}
+                              onChange={(e) => updateViewport(vp.id, (v) => (v.locked ? v : { ...v, scale: Number(e.target.value) }))}
+                              title={vp.locked
+                                ? t('Locked viewports keep their scale and position', 'Låste visningsvinduer beholder målestok og placering')
+                                : t('Fit = zoom automatically so the whole model fits', 'Tilpas = zoom automatisk, så hele modellen er med')}
                             >
                               {scaleOptions.map((sc) => <option key={sc} value={sc}>{scaleText(sc)}</option>)}
                             </select>
@@ -654,11 +738,11 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                             ))}
                             <label title={t('The model point shown in the middle of this viewport', 'Det punkt i modellen, der vises midt i visningsvinduet')}>
                               {t('Model centre X', 'Modellens midte X')}
-                              <DecimalInput value={vp.camera.x} min={-1e9} max={1e9} step={10} onChange={(n) => updateViewport(vp.id, (v) => ({ ...v, camera: { ...v.camera, x: n } }))} />
+                              <DecimalInput value={vp.camera.x} min={-1e9} max={1e9} step={10} disabled={vp.locked} onChange={(n) => updateViewport(vp.id, (v) => (v.locked ? v : { ...v, camera: { ...v.camera, x: n } }))} />
                             </label>
                             <label title={t('The model point shown in the middle of this viewport', 'Det punkt i modellen, der vises midt i visningsvinduet')}>
                               {t('Model centre Y', 'Modellens midte Y')}
-                              <DecimalInput value={vp.camera.y} min={-1e9} max={1e9} step={10} onChange={(n) => updateViewport(vp.id, (v) => ({ ...v, camera: { ...v.camera, y: n } }))} />
+                              <DecimalInput value={vp.camera.y} min={-1e9} max={1e9} step={10} disabled={vp.locked} onChange={(n) => updateViewport(vp.id, (v) => (v.locked ? v : { ...v, camera: { ...v.camera, y: n } }))} />
                             </label>
                           </div>
                         )}
@@ -732,7 +816,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
           <div className="grid-2" data-testid="sheets-page-setup">
             <label>
               {t('Paper size', 'Papirformat')}
-              <select value={activeLayout.paperSize} onChange={(e) => updateLayout(activeLayout.id, (l) => ({ ...l, paperSize: e.target.value as PaperSizeName }))}>
+              <select value={activeLayout.paperSize} onChange={(e) => changePaperSize(e.target.value as PaperSizeName)}>
                 {(Object.keys(PAPER_SIZES_MM) as PaperSizeName[]).map((s) => <option key={s} value={s}>{s}</option>)}
               </select>
             </label>
@@ -832,6 +916,35 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
               <input type="checkbox" checked={publishLayers} onChange={(e) => setPublishLayers(e.target.checked)} />
               {t('PDF layers — CAD layers can be switched on/off in the PDF reader', 'PDF-lag — CAD-lag kan slås til/fra i PDF-læseren')}
             </label>
+            <label className="check-inline">
+              <input
+                type="checkbox"
+                ref={titleBlockBoxRef}
+                data-testid="sheets-publish-title-block"
+                disabled={selectedSheets.length === 0}
+                checked={selectedSheets.length > 0 && titleBlockCount === selectedSheets.length}
+                onChange={(e) => setPublishTitleBlock(e.target.checked)}
+              />
+              {tr('Include Engineering Title Block')}
+            </label>
+            {ownTitleSheets.length > 0 && (
+              <span className="prop-hint" role="status" data-testid="sheets-publish-own-title-block">
+                {ownTitleSheets.some(titleBlockOn)
+                  ? tr("Desk2D's title block will be printed over the sheet's own content.")
+                  : tr("Sheets that already have their own title block are printed without Desk2D's.")}
+              </span>
+            )}
+            <NestExportChoice info={nestInfo} uiLang={uiLang} sheetsOnly={nestSheetsOnly} onChange={setNestSheetsOnly} name="publish-nest" />
+            {publishPrintsNothing && (
+              <p className="prop-hint" role="alert" data-testid="sheets-publish-nothing" style={{ color: 'var(--amber)', margin: 0 }}>
+                {'⚠ ' + nothingToPrintText(uiLang)}{' '}
+                {onRunCommand && (
+                  <button type="button" className="mini-btn accent" data-testid="sheets-publish-open-layers" onClick={() => { onClose(); onRunCommand('LAYER'); }}>
+                    {openLayersLabel(uiLang)}
+                  </button>
+                )}
+              </p>
+            )}
             {publishResult && <p className="prop-hint" role="status" style={{ color: 'var(--green)', margin: 0 }}>{publishResult}</p>}
             {onRunCommand && (
               <p className="prop-hint" style={{ margin: 0 }}>
@@ -848,7 +961,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
         {section === 'publish' && (
           <PdfExportButton
             source={sourceDoc} lang={uiLang} data-testid="sheets-publish-btn"
-            disabled={selectedSheetIds.length === 0} onExport={publish}
+            disabled={selectedSheetIds.length === 0 || publishPrintsNothing} onExport={publish}
           >
             {trFmt(selectedSheetIds.length === 1 ? 'Publish {v0} sheet to PDF' : 'Publish {v0} sheets to PDF', { v0: selectedSheetIds.length }, uiLang)}
           </PdfExportButton>

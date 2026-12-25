@@ -28,7 +28,10 @@ import {
   CompiledInsert,
   computeDimensionArrowheads,
   computeDimensionGeometry,
+  dimensionDisplayGeometry,
+  dimensionJogLine,
   dimensionStrokeSegments,
+  openJogGap,
   computeDimensionTextPos,
   computeDimensionTicks,
   computeMLineOutlineSegments,
@@ -51,7 +54,11 @@ import {
   isEntityLocked,
   hasRichMTextCodes,
   isEntityVisible,
+  plotPointMarkSizeMm,
+  pointMarkerShape,
+  POINT_DOT_MM,
   parseRichMText,
+  plotExtents,
   isLargeDocumentForIndex,
   LayoutConfig,
   layoutStrokeTextSegments,
@@ -77,6 +84,7 @@ import {
   ARC_SYMBOL_CURVE_EM,
   ARC_SYMBOL_STROKE_EM,
   splitArcSymbolRuns,
+  TEXT_DISPLAY_FONT_SCALE,
 } from '@core/index';
 import { getCachedParametricDof, type InferredConstraintPreview, type ParametricDofAnalysis } from '@parametric/index';
 import { evaluateFieldText } from '@scripting/index';
@@ -103,7 +111,7 @@ import {
   LassoMode,
   QuickMeasureOverlay,
 } from './advancedDraw';
-import { clearDemoTitleFields, computePaperSheetTransform, fitPlotViewport, resolveSheetTitle, sheetScaleLabel } from '@core/paperSheet';
+import { clearDemoTitleFields, computePaperSheetTransform, fitPlotViewport, resolveSheetTitle, sheetHasOwnTitleArea, sheetScaleLabel, titleBlockLabels } from '@core/paperSheet';
 import type { AppLanguage } from '@core/i18n';
 import { pdfUnderlayLabel } from '@core/pdfClipText';
 
@@ -152,6 +160,16 @@ export interface UxOutcomeFlash {
 }
 
 export interface UxCanvasOverlay {
+  /**
+   * The space the marks belong to ('model' or a layout id). Set: drawn only while that space is shown, also on a
+   * layout sheet. Unset: Model Space only, as before.
+   */
+  space?: string;
+  /**
+   * Set when the marks show the open gap of a failed HATCH / GRADIENT click: they belong to that command in that
+   * drawing tab, and go away when the command ends (Esc) or another drawing is shown.
+   */
+  gapFor?: { command: string; tabId: string };
   markers?: readonly UxInspectMarker[];
   activeIndex?: number;
   highlightIds?: ReadonlySet<string>;
@@ -166,6 +184,8 @@ export interface StretchCommandOverlay {
   liveEntityIds?: ReadonlySet<string>;
   /** World coordinates of stretchable vertices/anchors caught inside the stretch window(s). */
   vertices?: readonly Point2D[];
+  /** Shapes that are not in the drawing, drawn as selected: the picked edge of a polyline in FILLET / CHAMFER. */
+  extraEntities?: readonly CadEntity[];
 }
 
 export interface RenderOverlayState {
@@ -1182,7 +1202,9 @@ function renderCadInternal(
       renderPaperSpaceLayout(ctx, width, height, doc, activeLayout, overlay.paperView);
     }
     const hasSelection = overlay.selectedIds.size > 0 && (activeLayout.paperEntities?.length ?? 0) > 0;
-    if (pass !== 'scene' && (overlay.previewEntities.length > 0 || hasSelection)) {
+    // Marks set for this sheet (e.g. the copy ATTEDIT is editing on a title block).
+    const sheetUx = overlay.uxOverlay?.space === activeLayout.id ? overlay.uxOverlay : null;
+    if (pass !== 'scene' && (overlay.previewEntities.length > 0 || hasSelection || sheetUx)) {
       const pl = paperSheetPlacement(width, height, activeLayout, overlay.paperView);
       const paperToScreen = (p: Point2D) => ({ x: pl.sx + p.x * pl.pxPerMm, y: pl.sy + pl.sheetH - p.y * pl.pxPerMm });
       // Selected objects on the sheet (e.g. a title block clicked before ATTEDIT / WBLOCK) are highlighted.
@@ -1211,6 +1233,10 @@ function renderCadInternal(
           ghost: true,
           viewDiagWorld: Math.hypot(pl.pw, pl.ph) * 2,
         });
+      }
+      if (sheetUx) {
+        const sheetDoc = { ...doc, entities: activeLayout.paperEntities ?? [] };
+        drawUxCanvasOverlay(ctx, sheetDoc, sheetUx, paperToScreen, pl.pxPerMm, 'light', Math.hypot(pl.pw, pl.ph) * 2, width, height);
       }
     }
     return;
@@ -1558,7 +1584,7 @@ function renderModelPaneOverlay(
   }
 
   // 3c. Wave 1A non-mutating UX inspection markers, highlights, and post-action flashes (PASS 2 only)
-  if (overlay.uxOverlay) {
+  if (overlay.uxOverlay && (overlay.uxOverlay.space ?? 'model') === 'model') {
     drawUxCanvasOverlay(ctx, doc, overlay.uxOverlay, toScreen, camera.zoom, overlay.theme, viewDiagWorld, width, height);
   }
 
@@ -1584,6 +1610,17 @@ function renderModelPaneOverlay(
         });
         if (++drawn >= LIVE_CAP) break;
       }
+    }
+    for (const ent of so.extraEntities ?? []) {
+      drawEntity(ctx, ent, doc, {
+        toScreen,
+        zoom: camera.zoom,
+        theme: overlay.theme,
+        selected: true,
+        hovered: false,
+        ghost: false,
+        viewDiagWorld,
+      });
     }
     if (so.vertices && so.vertices.length > 0) {
       ctx.save();
@@ -1964,6 +2001,11 @@ interface DrawCtx {
   forceColor?: string;
   isPaperSpace?: boolean;
   /**
+   * Drawn as on paper (plot preview, sheet tab): point marks take their printed size, as in the PDF.
+   * `windowHeightMm` is the height of the model area, viewport or sheet the point is printed in.
+   */
+  pointPlot?: { pxPerMm: number; windowHeightMm: number };
+  /**
    * The selection is large (`BULK_SELECTION_DRAW_THRESHOLD`+ objects, e.g. Ctrl+A on a huge drawing):
    * selected objects are highlighted in batched strokes without the per-object glow and spline
    * control polygons, which otherwise cost seconds to minutes per frame.
@@ -2337,33 +2379,34 @@ function drawEntity(
     }
 
     case 'point': {
+      // One mark for screen, PNG, plot preview, PDF and SVG (pointMarkerShape). On screen it keeps a
+      // fixed size in pixels; drawn as on paper it takes the printed size (plotPointMarkSizeMm).
+      const shape = pointMarkerShape(doc.settings.pdmode);
+      if (!shape) break;
       const p = toScreen(entity.position);
-      const sz = Math.max(4, Math.min(14, doc.settings.pdsize * 0.8));
-      const mode = doc.settings.pdmode;
+      const plot = dc.pointPlot;
+      const sz = plot
+        ? plotPointMarkSizeMm(doc.settings.pdsize, zoom / plot.pxPerMm, plot.windowHeightMm) * plot.pxPerMm
+        : Math.max(4, Math.min(14, doc.settings.pdsize * 0.8));
       ctx.setLineDash([]);
-      if (mode === 0) {
+      ctx.beginPath();
+      for (const [a, b] of shape.lines) {
+        ctx.moveTo(p.x + a.x * sz, p.y - a.y * sz);
+        ctx.lineTo(p.x + b.x * sz, p.y - b.y * sz);
+      }
+      if (shape.circle) {
+        ctx.moveTo(p.x + shape.circle * sz, p.y);
+        ctx.arc(p.x, p.y, shape.circle * sz, 0, Math.PI * 2);
+      }
+      if (shape.square) {
+        const h = shape.square * sz;
+        ctx.rect(p.x - h, p.y - h, 2 * h, 2 * h);
+      }
+      if (shape.lines.length || shape.circle || shape.square) ctx.stroke();
+      if (shape.dot) {
         ctx.beginPath();
-        ctx.arc(p.x, p.y, 2, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, plot ? Math.max(1, (POINT_DOT_MM / 2) * plot.pxPerMm) : 2, 0, Math.PI * 2);
         ctx.fill();
-      } else if (mode === 2 || mode === 34) {
-        ctx.beginPath();
-        ctx.moveTo(p.x - sz, p.y);
-        ctx.lineTo(p.x + sz, p.y);
-        ctx.moveTo(p.x, p.y - sz);
-        ctx.lineTo(p.x, p.y + sz);
-        ctx.stroke();
-        if (mode === 34) {
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, sz * 0.65, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-      } else if (mode === 3) {
-        ctx.beginPath();
-        ctx.moveTo(p.x - sz, p.y - sz);
-        ctx.lineTo(p.x + sz, p.y + sz);
-        ctx.moveTo(p.x - sz, p.y + sz);
-        ctx.lineTo(p.x + sz, p.y - sz);
-        ctx.stroke();
       }
       break;
     }
@@ -2378,7 +2421,7 @@ function drawEntity(
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
       const annoScale = getAnnotativeScaleFactor(doc, entity);
-      const fontSize = entity.height * annoScale * zoom * 1.15;
+      const fontSize = entity.height * annoScale * zoom * TEXT_DISPLAY_FONT_SCALE;
       if (fontSize < 2) break;
       const effFam = entity.fontFamily ?? tStyle?.fontFamily ?? 'sans';
       const fam =
@@ -2439,7 +2482,7 @@ function drawEntity(
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
       const annoScale = getAnnotativeScaleFactor(doc, entity);
-      const fontSize = entity.height * annoScale * zoom * 1.15;
+      const fontSize = entity.height * annoScale * zoom * TEXT_DISPLAY_FONT_SCALE;
       if (fontSize < 2) break;
       const effFam = entity.fontFamily ?? tStyle?.fontFamily ?? 'sans';
       const fam =
@@ -2637,11 +2680,13 @@ function drawEntity(
 
     case 'dimension': {
       const ds = resolveDimStyle(entity, doc);
-      const g = computeDimensionGeometry(entity, doc, true);
+      // One geometry for the screen, the plot preview, PDF and SVG (dimensionDisplay.ts).
+      const g = dimensionDisplayGeometry(entity, doc);
       const sc = entity.dimScale ?? ds.scale ?? 1;
       const th = ds.textHeight * sc;
       const arr = ds.arrowSize * sc;
       const hasBreaks = !!entity.breaks?.length;
+      const jogLine = dimensionJogLine(entity, g, doc);
 
       if (!dc.selected) ctx.setLineDash([]);
       ctx.lineWidth = Math.max(1, strokeWidth * 0.9);
@@ -2718,7 +2763,7 @@ function drawEntity(
         // Draw only surviving stroke pieces. Background overpainting would also erase
         // the geometry crossing the dimension and make exports disagree with canvas.
         ctx.beginPath();
-        for (const [start, end] of dimensionStrokeSegments(entity, g, doc)) {
+        for (const [start, end] of openJogGap(dimensionStrokeSegments(entity, g, doc), jogLine)) {
           const a = toScreen(start);
           const b = toScreen(end);
           ctx.moveTo(a.x, a.y);
@@ -2735,11 +2780,13 @@ function drawEntity(
         if (labelArc) ctx.restore();
         drawResolvedTicks();
       } else if (!(entity.dimType === 'jogged' && entity.jogPoint)) {
-        const a = toScreen(g.dimLineStart);
-        const b = toScreen(g.dimLineEnd);
         ctx.beginPath();
-        ctx.moveTo(a.x, a.y);
-        ctx.lineTo(b.x, b.y);
+        for (const [start, end] of openJogGap([[g.dimLineStart, g.dimLineEnd]], jogLine)) {
+          const a = toScreen(start);
+          const b = toScreen(end);
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+        }
         ctx.stroke();
         drawResolvedTicks();
       }
@@ -3356,15 +3403,8 @@ export function viewportFitBox(doc: CadDocument, frozenLayers: readonly string[]
   }
   const hit = perDoc.get(key);
   if (hit) return hit;
-  const frozen = new Set(frozenLayers.map((n) => n.toLowerCase()));
-  let bb = emptyBBox();
-  for (const e of doc.entities) {
-    if (!isEntityVisible(e, doc) || frozen.has(e.layer.toLowerCase())) continue;
-    if (e.type === 'xline' || e.type === 'ray') continue;
-    const eb = entityBBox(e, doc);
-    if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
-  }
-  if (!isBBoxValid(bb)) bb = { minX: -50, minY: -50, maxX: 50, maxY: 50 };
+  // What this viewport prints (the PDF's rule): no Plot-off or viewport-frozen layers.
+  const bb = plotExtents(doc, doc.entities, { frozenLayers }) ?? { minX: -50, minY: -50, maxX: 50, maxY: 50 };
   const out = { size: bboxSize(bb), center: bboxCenter(bb) };
   perDoc.set(key, out);
   return out;
@@ -3423,8 +3463,8 @@ function renderPaperSpaceLayout(
   const drawW = sheetW - margin * 2 - 8;
   const drawH = sheetH - margin * 2 - tbH - 8;
 
-  let bb = documentBBox(doc);
-  if (!isBBoxValid(bb)) bb = { minX: -50, minY: -50, maxX: 50, maxY: 50 };
+  // The sheet frames what prints, exactly as the PDF does (a DEFPOINTS frame far away does not shrink the part).
+  const bb = plotExtents(doc) ?? { minX: -50, minY: -50, maxX: 50, maxY: 50 };
   const sz = bboxSize(bb);
   const ctr = bboxCenter(bb);
 
@@ -3513,6 +3553,7 @@ function renderPaperSpaceLayout(
           viewDiagWorld: Math.hypot(sz.width, sz.height) * 2,
           monochrome: layout.monochrome,
           isPaperSpace: true,
+          pointPlot: { pxPerMm, windowHeightMm: vh / pxPerMm },
         },
         vpCenter.x,
         vpCenter.y,
@@ -3558,6 +3599,7 @@ function renderPaperSpaceLayout(
         viewDiagWorld: Math.hypot(sz.width, sz.height) * 2,
         monochrome: layout.monochrome,
         isPaperSpace: true,
+        pointPlot: { pxPerMm, windowHeightMm: drawH / pxPerMm },
       },
       ctr.x,
       ctr.y,
@@ -3588,18 +3630,22 @@ function renderPaperSpaceLayout(
         ghost: false,
         viewDiagWorld: Math.hypot(pw, ph) * 2,
         monochrome: layout.monochrome,
+        pointPlot: { pxPerMm, windowHeightMm: ph },
       });
     }
   }
 
-  // Outer engineering border
+  // Outer engineering border (as on paper: none on a sheet with its own title block and frame)
   ctx.save();
   ctx.strokeStyle = '#1e293b';
   ctx.lineWidth = 1.4;
-  ctx.strokeRect(sx + margin, sy + margin, sheetW - margin * 2, sheetH - margin * 2);
+  if (layout.showTitleBlock || !sheetHasOwnTitleArea(doc, layout)) {
+    ctx.strokeRect(sx + margin, sy + margin, sheetW - margin * 2, sheetH - margin * 2);
+  }
 
   // Title Block
   if (layout.showTitleBlock) {
+    const L = titleBlockLabels(canvasLabelLang);
     const tbY = sy + sheetH - margin - tbH;
     const tbW = sheetW - margin * 2;
     ctx.lineWidth = 1;
@@ -3631,7 +3677,7 @@ function renderPaperSpaceLayout(
     ctx.textBaseline = 'top';
     ctx.fillStyle = '#475569';
     ctx.font = `600 ${smallPx}px Inter, sans-serif`;
-    ctx.fillText('DRAWING TITLE', sx + margin + 7, tbY + 3, titleMaxW);
+    ctx.fillText(L.title, sx + margin + 7, tbY + 3, titleMaxW);
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#0f172a';
     ctx.font = `700 ${titlePx}px Inter, sans-serif`;
@@ -3670,12 +3716,12 @@ function renderPaperSpaceLayout(
     const w3 = sx + margin + tbW - c3;
     // Same fields as the PDF: no demo author/number/revision on the sheet.
     const fields = clearDemoTitleFields(layout);
-    cell(c1, tbY, w1, 'DWG NO.', fields.drawingNumber || '');
-    cell(c1, tbY + halfRow, w1, 'AUTHOR', fields.author || '');
-    cell(c2, tbY, w2, 'SCALE', sheetScaleLabel(layout));
-    cell(c2, tbY + halfRow, w2, 'UNITS', doc.settings.units.toUpperCase());
-    cell(c3, tbY, w3, 'SHEET', fields.revision ? `${layout.paperSize} REV ${fields.revision}` : layout.paperSize);
-    cell(c3, tbY + halfRow, w3, 'DATE', new Date().toISOString().slice(0, 10));
+    cell(c1, tbY, w1, L.number, fields.drawingNumber || '');
+    cell(c1, tbY + halfRow, w1, L.author, fields.author || '');
+    cell(c2, tbY, w2, L.scale, sheetScaleLabel(layout, canvasLabelLang));
+    cell(c2, tbY + halfRow, w2, L.units, doc.settings.units.toUpperCase());
+    cell(c3, tbY, w3, L.sheet, fields.revision ? `${layout.paperSize} ${L.rev} ${fields.revision}` : layout.paperSize);
+    cell(c3, tbY + halfRow, w3, L.date, new Date().toISOString().slice(0, 10));
   }
   ctx.restore();
 }
@@ -3977,8 +4023,8 @@ export function renderPlotPreview(
   ctx.restore();
 
   // Draw model geometry scaled at 1:tileGrid.scale centered on tiled poster
-  let bb = documentBBox(plotDoc);
-  if (!isBBoxValid(bb)) bb = { minX: -50, minY: -50, maxX: 50, maxY: 50 };
+  // Same extents as computeTiledPdfGrid and the tiled PDF.
+  const bb = plotExtents(plotDoc) ?? { minX: -50, minY: -50, maxX: 50, maxY: 50 };
   const sz = bboxSize(bb);
   const ctr = bboxCenter(bb);
   const unitToMm =
@@ -4015,6 +4061,8 @@ export function renderPlotPreview(
       viewDiagWorld: Math.hypot(sz.width, sz.height) * 2,
       monochrome: layout.monochrome,
       isPaperSpace: true,
+      // The printable height of one tile (10 mm margins, as computeTiledPdfGrid uses by default).
+      pointPlot: { pxPerMm, windowHeightMm: Math.max(20, tileGrid.sheetH - 20) },
     },
     ctr.x,
     ctr.y,

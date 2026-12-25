@@ -1,11 +1,13 @@
-import { exactPaletteNote, hasLoweredObjects, loweredNote, paletteNote, standardPaletteNote } from './saveNotice';
-import { inspectDxfExport } from '@dxf/writer';
-import { aciToHex, createDefaultLayers, hexToClosestAci, type CadDocument, type Layer } from '@core/index';
+import { annotativeLossNote, exactPaletteNote, hasLoweredObjects, layerStatesNote, loweredNote, paletteNote, parametricLossNote, standardPaletteNote, wireLossNote, xrefBlocksNote, xrefLinksLostNote } from './saveNotice';
+import { annotativeObjectCount, inspectDxfExport } from '@dxf/writer';
+import { aciToHex, createDefaultLayers, hasMultilineAttributeValue, hexToClosestAci, type CadDocument, type CadEntity, type Layer } from '@core/index';
 import type { TauriInvokeFn } from '@core/appPreferences';
 import { tUi, type AppLanguage } from '@core/i18n';
+import { describeTitleFieldIssue } from '@core/titleBlockFile';
 import { describeBlockMetaDropped, describeLayoutViewportReport, writeDwgR2000WithReport } from '@dwg/r2000Writer';
 import { exportDocumentToDwgModern } from '@dwg/v4Writer';
-import { hiddenDwgObjects, prepareVisibleOnlyDwgDoc } from './hiddenDwgSave';
+import { wireConnectionsLostOnSave } from '@core/wireNetExchange';
+import { dimensionLinkLossNote } from './saveNotice';
 
 function changesColor({ color }: { color?: string }) {
   if (!color || color === 'BYLAYER' || color === 'BYBLOCK') return false;
@@ -17,26 +19,51 @@ function changesColor({ color }: { color?: string }) {
 const STANDARD_LAYERS = new Map(createDefaultLayers().map(l => [l.name, l.color.toLowerCase()]));
 const isStandard = (l: Layer) => STANDARD_LAYERS.get(l.name) === l.color.trim().toLowerCase();
 
+/** A DWG ATTRIB holds one line: the writer puts the lines of a multi-line value on one line. */
+function hasMultilineAttributes(doc: CadDocument): boolean {
+  const any = (entities: readonly CadEntity[] | undefined) => (entities ?? []).some(e => e.type === 'insert' &&
+    hasMultilineAttributeValue(e, Object.prototype.hasOwnProperty.call(doc.blocks, e.blockName) ? doc.blocks[e.blockName] : undefined));
+  return any(doc.entities) || Object.values(doc.blocks).some(b => any(b.entities)) || (doc.layouts ?? []).some(l => any(l.paperEntities));
+}
+
 /**
  * All ordinary DWG saves use the same encoder and loss checks, including batch saves.
  * `notices` are losses the user is told about. `info` lines only go in the command history and do not make the save lossy.
  */
 export function serializeDrawingDwg(doc: CadDocument): { bytes: Uint8Array; notices: string[]; info: string[] } {
-  const hiddenCount = hiddenDwgObjects(doc);
-  const safeDoc = hiddenCount > 0 ? prepareVisibleOnlyDwgDoc(doc) : doc;
-  const report = writeDwgR2000WithReport(safeDoc);
+  // Hidden objects are written hidden (DXF 60), so nothing is left out.
+  const report = writeDwgR2000WithReport(doc);
   const notices: string[] = [];
-  if (hiddenCount > 0) {
-    notices.push(`Omitted ${hiddenCount} hidden object${hiddenCount === 1 ? '' : 's'} (hidden-only block definitions removed)`);
-  }
   if (report.skipped) notices.push('Objects omitted (' + Object.keys(report.skippedByType).join(', ') + ')');
   if (Object.keys(report.simplified).length) notices.push(loweredNote(report.simplified));
   for (const note of [describeLayoutViewportReport(report.layoutViewports), describeBlockMetaDropped(report.blockMetaDropped)]) {
     if (note) notices.push(note);
   }
-  if (doc.constraints?.length || doc.parameters?.length) notices.push('Parametric data omitted');
+  if (hasMultilineAttributes(doc)) notices.push('Multi-line attribute values saved on one line');
+  // Title-block fields other programs will not show as the user sees them, named per sheet and field.
+  for (const issue of report.titleFields) notices.push(describeTitleFieldIssue(issue));
+  // XREFs are blocks on FILE$0$LAYER layers: Desk2D opens them again as XREFs, other programs show blocks.
+  if (report.xrefs) notices.push(xrefBlocksNote(report.xrefs));
+  // External references read from a DXF become empty blocks in DWG: the link to the file is lost (gns-lag-blokke-01).
+  const xrefLinks = Object.values(doc.blocks).filter(b => b.xref?.path && !b.name.startsWith('*'))
+    .map(b => b.xref!.path.split(/[\\/]/).pop() || b.xref!.path);
+  if (xrefLinks.length) notices.push(xrefLinksLostNote(xrefLinks));
+  // Constraints and variables are named with their count (dwg-xref-tab-01): the DWG has only the solved geometry.
+  if (doc.constraints?.length || doc.parameters?.length) notices.push(parametricLossNote(doc.constraints?.length ?? 0, doc.parameters?.length ?? 0));
   if (Object.keys(doc.customProperties ?? {}).length) notices.push('Custom properties omitted');
-  if (doc.traces?.length || doc.layerStates?.length || Object.keys(doc.groups ?? {}).length) notices.push('Drawing metadata omitted');
+  // Groups are real DWG groups. Saved layer states are not written to DWG: they are named, so the user knows which.
+  if (doc.traces?.length) notices.push('Drawing metadata omitted');
+  const states = (doc.layerStates ?? []).map(s => s.name);
+  if (states.length) notices.push(layerStatesNote(states));
+  // Wire and pipe connections are kept as XDATA; one whose wire no longer ends on its pins, or whose symbol becomes
+  // loose geometry, cannot come back when the file is opened again.
+  const lostWires = wireConnectionsLostOnSave(doc, ins => Boolean(ins.clipPolygon && ins.clipPolygon.length >= 3) ||
+    !Object.prototype.hasOwnProperty.call(doc.blocks, ins.blockName) || report.blockMetaDropped.includes(ins.blockName));
+  if (lostWires) notices.push(wireLossNote(lostWires));
+  const annotative = annotativeObjectCount(doc);
+  if (annotative) notices.push(annotativeLossNote(annotative));
+  // Associative dimensions the file cannot link to their geometry become fixed dimensions (maal-kobling-dxf-dwg-01).
+  if (report.dimensionLinksLost) notices.push(dimensionLinkLossNote(report.dimensionLinksLost));
   // Name the actual cause: the layers, and the objects with their own color (counted per color), with their colors before
   // and after, whose color has no exact DWG palette match. The user's own empty layers are named too. Empty standard layers that keep their default
   // color are only logged: the user never chose those colors and nothing in the drawing changes appearance.

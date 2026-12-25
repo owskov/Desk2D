@@ -1,4 +1,5 @@
 import { appLanguageTag, formatUi, trBi, tUi, type AppLanguage } from '@core/i18n';
+import { translateTitleFieldNote } from '@core/titleBlockFile';
 
 /** oversaet-rest-app-01: the save notices in every UI language (catalog keys under "app.history::", English as the key). */
 const say2 = (english: string, lang: AppLanguage, vars: Record<string, string | number> = {}) =>
@@ -12,6 +13,52 @@ export const paletteNotice = 'TrueColor mapped to indexed colors';
 export const exactPaletteNotice = 'TrueColor kept for Desk2D, indexed colors for other programs';
 /** Log-only note: empty layers from the default drawing template that keep their default color. Not a loss on screen. */
 export const standardPaletteNotice = 'TrueColor mapped to indexed colors on empty standard layers';
+
+/** e.g. `Wire connections not kept (2)`: connections a DWG save cannot bring back on open (wireNetExchange.ts). */
+export function wireLossNote(count: number): string {
+  return 'Wire connections not kept (' + count + ')';
+}
+const wireLossCount = (note: string) => Number(/^Wire connections not kept \((\d+)\)$/.exec(note)?.[1] ?? 0);
+
+/** Objects marked Annotative lose that setting in DWG (the drawing keeps their current size). */
+export function annotativeLossNote(count: number): string {
+  return 'Annotative setting not kept (' + count + ')';
+}
+const annotativeLossCount = (note: string) => Number(/^Annotative setting not kept \((\d+)\)$/.exec(note)?.[1] ?? 0);
+
+/** e.g. `XREFs saved as blocks (6)` (dwg-xref-tab-01): Desk2D opens them again as XREFs, other programs show blocks. */
+export function xrefBlocksNote(count: number): string {
+  return 'XREFs saved as blocks (' + count + ')';
+}
+const xrefBlocksCount = (note: string) => Number(/^XREFs saved as blocks \((\d+)\)$/.exec(note)?.[1] ?? 0);
+
+/**
+ * e.g. `External references saved as empty blocks (2: grund.dwg, el.dwg)` (gns-lag-blokke-01): references read from a
+ * DXF (BLOCK 70 bit 4) are written to DWG as empty ordinary blocks, so the DWG loses the link. DXF and .f2d keep it.
+ */
+export function xrefLinksLostNote(names: readonly string[]): string {
+  return 'External references saved as empty blocks (' + names.length + ': ' + names.join(', ') + ')';
+}
+const xrefLinksLost = (note: string): { n: number; names: string } | null => {
+  const m = /^External references saved as empty blocks \((\d+): (.*)\)$/s.exec(note);
+  return m ? { n: Number(m[1]), names: m[2] } : null;
+};
+const xrefLinksSentence = (l: { n: number; names: string }, lang: AppLanguage) =>
+  say(l.n === 1 ? 'dwgAsk.xrefLinks.one' : 'dwgAsk.xrefLinks.many', lang, { n: l.n, names: l.names });
+
+/** e.g. `Parametric data omitted (constraints × 10, variables × 2)`: a DWG file keeps only the solved geometry. */
+export function parametricLossNote(constraints: number, variables: number): string {
+  const parts = [...(constraints ? ['constraints × ' + constraints] : []), ...(variables ? ['variables × ' + variables] : [])];
+  return 'Parametric data omitted (' + parts.join(', ') + ')';
+}
+/** The counts in a parametric note. The older note without counts gives null (it is said as "other Desk2D data"). */
+function parametricParts(note: string): { constraints: number; variables: number } | null {
+  const m = /^Parametric data omitted \((.+)\)$/.exec(note);
+  if (!m) return null;
+  const constraints = Number(/constraints × (\d+)/.exec(m[1])?.[1] ?? 0);
+  const variables = Number(/variables × (\d+)/.exec(m[1])?.[1] ?? 0);
+  return constraints || variables ? { constraints, variables } : null;
+}
 
 /** DWG R2000 writes these objects as loose lines, fills and text, so they can no longer be edited as such. */
 export const loweredNotice = 'Converted to plain geometry';
@@ -233,8 +280,25 @@ function describePalette(d: PaletteDetail, lang: AppLanguage, room: Room) {
   return sentences.join(' ');
 }
 
+/** The DWG note for saved layer states, which DWG files from Desk2D do not hold: `Layer states omitted ("A", "B")`. */
+export function layerStatesNote(names: readonly string[]): string {
+  return 'Layer states omitted (' + names.map(n => JSON.stringify(n)).join(', ') + ')';
+}
+/** The names in a layer state note, or null for any other note. */
+export function layerStatesParts(note: string): string[] | null {
+  const m = /^Layer states omitted \((".*")\)$/s.exec(note);
+  if (!m) return null;
+  try {
+    return JSON.parse('[' + m[1] + ']') as string[];
+  } catch {
+    return null;
+  }
+}
+const quoted = (items: readonly string[], lang: AppLanguage) => joinAnd(items.map(n => '"' + n + '"'), lang);
+
 // The notes the DWG writer adds (drawingDwg.ts, r2000Writer.ts). Type names, counts and block names stay as written.
-const FIXED_NOTES: ReadonlySet<string> = new Set(['Custom properties omitted', 'Drawing metadata omitted', 'Parametric data omitted']);
+const FIXED_NOTES: ReadonlySet<string> = new Set(['Custom properties omitted', 'Drawing metadata omitted', 'Parametric data omitted',
+  'Multi-line attribute values saved on one line']);
 const one = (n: string, singular: string, plural: string) => (n === '1' ? singular : plural);
 
 /** One part of the layout viewport note ("2 layout viewport(s) are kept … (1 without …)", "1 layout viewport(s) were too large …"). */
@@ -253,6 +317,20 @@ function viewportPart(part: string, lang: AppLanguage): string | null {
 /** A DWG writer note in the UI language. Unknown notes stay as written. */
 function writerNote(note: string, lang: AppLanguage): string {
   if (FIXED_NOTES.has(note)) return say2(note, lang);
+  const states = layerStatesParts(note);
+  if (states) return say2('Layer states omitted ({names})', lang, { names: quoted(states, lang) });
+  const wires = wireLossCount(note);
+  if (wires) return say(wires === 1 ? 'wireExchange.log.one' : 'wireExchange.log.many', lang, { n: wires });
+  const annotative = annotativeLossCount(note);
+  if (annotative) return say(annotative === 1 ? 'annotativeLoss.log.one' : 'annotativeLoss.log.many', lang, { n: annotative });
+  const xrefs = xrefBlocksCount(note);
+  if (xrefs) return say(xrefs === 1 ? 'dwgAsk.xrefs.one' : 'dwgAsk.xrefs.many', lang, { n: xrefs });
+  const links = xrefLinksLost(note);
+  if (links) return xrefLinksSentence(links, lang);
+  const parametric = parametricParts(note);
+  if (parametric) return say('dwgAsk.notKept', lang, { list: joinAnd(parametricItems(parametric, lang), lang) });
+  const titleNote = translateTitleFieldNote(note, lang);
+  if (titleNote) return titleNote;
   let m = /^Omitted (\d+) hidden objects? \(hidden-only block definitions removed\)$/.exec(note);
   if (m) return say2(one(m[1], 'Omitted 1 hidden object (hidden-only block definitions removed)', 'Omitted {count} hidden objects (hidden-only block definitions removed)'), lang, { count: m[1] });
   m = /^Objects omitted \((.*)\)$/s.exec(note);
@@ -272,6 +350,8 @@ function writerNote(note: string, lang: AppLanguage): string {
 }
 
 export function saveDetail(note: string, lang: AppLanguage): string {
+  const links = dimensionLinkLossCount(note);
+  if (links) return say(links === 1 ? 'dimLinkLoss.log.one' : 'dimLinkLoss.log.many', lang, { n: links });
   if (isExactPaletteNote(note)) {
     const kept = paletteParts(paletteNotice + note.slice(exactPaletteNotice.length));
     if (kept) return say('dwgPalette.log', lang, { text: say('dwgPalette.exactKept', lang) + ' ' + describePalette(kept, lang, FULL) });
@@ -330,9 +410,18 @@ export function copyWarning(copies: readonly Copy[], lang: AppLanguage, options:
     if (palette.length === 1) lines.push(say('dwgPalette.file', lang, { file: palette[0].fileName }) + ' ' + what(palette[0], ONE_FILE));
     else lines.push([say('dwgPalette.files', lang), ...palette.map(c => c.fileName + ': ' + what(c, PER_FILE))].join(' '));
   }
+  // Saved layer states the DWG lacks are named, not only "see the command history" (grupper-lagtilstande-gem-01 User Test r1).
+  const states = copies.map(c => ({ c, names: c.notices.map(layerStatesParts).find(Boolean) }))
+    .filter((x): x is { c: Copy; names: string[] } => !!x.names);
+  if (!options.log) {
+    for (const { c, names } of states) {
+      const text = say(names.length === 1 ? 'dwgAsk.layerStates.one' : 'dwgAsk.layerStates.many', lang, { list: quoted(names, lang) });
+      lines.push(states.length > 1 || options.zip ? c.fileName + ': ' + text : text);
+    }
+  }
   const block = copies.some(c => c.pendingBlock);
   if (block) lines.push(say2('Pending block edits are excluded. Save the block (BSAVE), then save the drawing again.', lang));
-  if (copies.some(c => c.notices.some(n => !isPalette(n) && !loweredParts(n)))) {
+  if (copies.some(c => c.notices.some(n => !isPalette(n) && !loweredParts(n) && (options.log || !layerStatesParts(n))))) {
     lines.push(say2('Content was changed or omitted. See the command history.', lang));
   }
   if (options.snapshot) lines.push(say2('This is an earlier snapshot. Save again.', lang));
@@ -357,23 +446,90 @@ function viewportParts(note: string): { kept: number; dropped: number } | null {
   return kept || dropped ? { kept, dropped } : null;
 }
 
+/** `10 constraints`, `2 variables`. */
+function parametricItems(p: { constraints: number; variables: number }, lang: AppLanguage): string[] {
+  return [
+    ...(p.constraints ? [say(p.constraints === 1 ? 'dwgAsk.constraints.one' : 'dwgAsk.constraints.many', lang, { n: p.constraints })] : []),
+    ...(p.variables ? [say(p.variables === 1 ? 'dwgAsk.variables.one' : 'dwgAsk.variables.many', lang, { n: p.variables })] : []),
+  ];
+}
+
+/** What a DWG file of this drawing loses, sorted by kind. Colors (the palette) are not a loss here. */
+function dwgLosses(notices: readonly string[]) {
+  const parametric = notices.map(parametricParts).find(Boolean) ?? null;
+  const custom = notices.includes('Custom properties omitted');
+  const metadata = notices.includes('Drawing metadata omitted');
+  const named = (n: string) => isPalette(n) || !!loweredParts(n) || !!viewportParts(n) || !!wireLossCount(n) || !!annotativeLossCount(n) ||
+    !!layerStatesParts(n) || !!xrefBlocksCount(n) || !!xrefLinksLost(n) || !!parametricParts(n) || n === 'Custom properties omitted' ||
+    n === 'Drawing metadata omitted';
+  return {
+    lowered: notices.map(loweredParts).find(Boolean) ?? null,
+    xrefs: notices.map(xrefBlocksCount).find(Boolean) ?? 0,
+    xrefLinks: notices.map(xrefLinksLost).find(Boolean) ?? null,
+    viewports: notices.map(viewportParts).find(Boolean) ?? null,
+    states: notices.map(layerStatesParts).find(Boolean) ?? null,
+    wires: notices.map(wireLossCount).find(Boolean) ?? 0,
+    annotative: notices.map(annotativeLossCount).find(Boolean) ?? 0,
+    parametric, custom, metadata,
+    other: notices.some(n => !named(n)),
+  };
+}
+type DwgLosses = ReturnType<typeof dwgLosses>;
+const anyLoss = (l: DwgLosses) => !!(l.lowered || l.xrefs || l.xrefLinks || l.viewports || l.states || l.wires || l.annotative || l.parametric ||
+  l.custom || l.metadata || l.other);
+
+/** Constraints, variables, custom properties and drawing metadata: named in one list, so the question stays short. */
+function notKeptItems(l: DwgLosses, lang: AppLanguage): string[] {
+  return [
+    ...(l.parametric ? parametricItems(l.parametric, lang) : []),
+    ...(l.custom ? [say('dwgAsk.part.customProperties', lang)] : []),
+    ...(l.metadata ? [say('dwgAsk.part.metadata', lang)] : []),
+  ];
+}
+
+/** The losses of one file as short items, e.g. `6 XREFs as blocks`, `10 constraints`, `1 table as loose lines`. */
+function dwgLossParts(notices: readonly string[], lang: AppLanguage): string[] {
+  const l = dwgLosses(notices);
+  const viewports = (l.viewports?.kept ?? 0) + (l.viewports?.dropped ?? 0);
+  return [
+    ...(l.xrefs ? [say(l.xrefs === 1 ? 'dwgAsk.part.xrefs.one' : 'dwgAsk.part.xrefs.many', lang, { n: l.xrefs })] : []),
+    ...(l.xrefLinks ? [say(l.xrefLinks.n === 1 ? 'dwgAsk.part.xrefLinks.one' : 'dwgAsk.part.xrefLinks.many', lang, { n: l.xrefLinks.n })] : []),
+    ...(l.lowered ? [say('dwgAsk.part.lowered', lang, { list: loweredList(l.lowered, lang) })] : []),
+    ...notKeptItems(l, lang),
+    ...(l.states ? [say(l.states.length === 1 ? 'dwgAsk.part.layerStates.one' : 'dwgAsk.part.layerStates.many', lang, { list: quoted(l.states, lang) })] : []),
+    ...(l.wires ? [say(l.wires === 1 ? 'dwgAsk.part.wires.one' : 'dwgAsk.part.wires.many', lang, { n: l.wires })] : []),
+    ...(l.annotative ? [say(l.annotative === 1 ? 'dwgAsk.part.annotative.one' : 'dwgAsk.part.annotative.many', lang, { n: l.annotative })] : []),
+    ...(viewports ? [say(viewports === 1 ? 'dwgAsk.part.viewports.one' : 'dwgAsk.part.viewports.many', lang, { n: viewports })] : []),
+    ...(l.other ? [say('dwgAsk.part.other', lang)] : []),
+  ];
+}
+
 export function dwgLossQuestion(notices: readonly string[], lang: AppLanguage): {
   title: string; message: string; detail: string; saveDwg: string; alsoF2d: string; cancel: string;
 } | null {
-  const lowered = notices.map(loweredParts).find(Boolean) ?? null;
-  const viewports = notices.map(viewportParts).find(Boolean) ?? null;
-  const other = notices.some(n => !isPalette(n) && !loweredParts(n) && !viewportParts(n));
-  if (!lowered && !viewports && !other) return null;
+  const losses = dwgLosses(notices);
+  if (!anyLoss(losses)) return null;
+  const { lowered, viewports, states, wires, annotative, other } = losses;
   const sentences: string[] = [];
   if (lowered) {
     const text = say(loweredTotal(lowered) === 1 ? 'dwgAsk.lowered.one' : 'dwgAsk.lowered.many', lang, { list: loweredList(lowered, lang) });
     sentences.push(text.charAt(0).toUpperCase() + text.slice(1));
   }
+  // XREFs (dwg-xref-tab-01): Desk2D keeps them, other programs get blocks without the link to the source file.
+  if (losses.xrefs) sentences.push(say(losses.xrefs === 1 ? 'dwgAsk.xrefs.one' : 'dwgAsk.xrefs.many', lang, { n: losses.xrefs }));
+  if (losses.xrefLinks) sentences.push(xrefLinksSentence(losses.xrefLinks, lang));
+  const notKept = notKeptItems(losses, lang);
+  if (notKept.length) sentences.push(say('dwgAsk.notKept', lang, { list: joinAnd(notKept, lang) }));
   // Viewports on the sheets are named on their own (director, 24/12): other CAD programs show the sheets without them.
   if (viewports?.kept) sentences.push(say(viewports.kept === 1 ? 'dwgAsk.viewports.one' : 'dwgAsk.viewports.many', lang, { n: viewports.kept }));
   if (viewports?.dropped) {
     sentences.push(say(viewports.dropped === 1 ? 'dwgAsk.viewportsDropped.one' : 'dwgAsk.viewportsDropped.many', lang, { n: viewports.dropped }));
   }
+  // Saved layer states are named (grupper-lagtilstande-gem-01): DXF and .f2d keep them.
+  if (states) sentences.push(say(states.length === 1 ? 'dwgAsk.layerStates.one' : 'dwgAsk.layerStates.many', lang, { list: quoted(states, lang) }));
+  // Wire and pipe connections are named with their count (ledning-dwg-forbindelse-01): .f2d keeps them.
+  if (wires) sentences.push(say(wires === 1 ? 'wireExchange.dwgAsk.one' : 'wireExchange.dwgAsk.many', lang, { n: wires }));
+  if (annotative) sentences.push(say(annotative === 1 ? 'annotativeLoss.dwgAsk.one' : 'annotativeLoss.dwgAsk.many', lang, { n: annotative }));
   if (other) sentences.push(say('dwgAsk.other', lang));
   return {
     title: say('dwgAsk.title', lang),
@@ -385,12 +541,28 @@ export function dwgLossQuestion(notices: readonly string[], lang: AppLanguage): 
   };
 }
 
+/**
+ * The same question for a save of several drawings at once (Batch export to DWG): each file that loses something is
+ * named with what it loses, in one short sentence; after three files the rest are counted. Null when no file loses
+ * anything but colors. With one such file it is that file's question.
+ */
+export function dwgLossQuestionFiles(files: readonly { fileName: string; notices: readonly string[] }[], lang: AppLanguage) {
+  const lossy = files.filter(f => anyLoss(dwgLosses(f.notices)));
+  if (!lossy.length) return null;
+  const first = dwgLossQuestion(lossy[0].notices, lang)!;
+  const message = lossy.length === 1 ? lossy[0].fileName + ': ' + first.message : say('dwgAsk.files', lang, {
+    list: [...lossy.slice(0, 3).map(f => f.fileName + ' (' + joinAnd(dwgLossParts(f.notices, lang), lang) + ')'),
+      ...(lossy.length > 3 ? [say(lossy.length === 4 ? 'dwgAsk.moreFiles.one' : 'dwgAsk.moreFiles.many', lang, { n: lossy.length - 3 })] : [])].join('; '),
+  });
+  return { ...first, message, detail: say('dwgAsk.detailFiles', lang), alsoF2d: say('dwgAsk.alsoF2dFiles', lang) };
+}
+
 const FOREIGN_3D = new Set(['3DSOLID', 'REGION', 'BODY', 'MESH', 'HELIX', 'LIGHT', 'SURFACE', 'PLANESURFACE', 'EXTRUDEDSURFACE',
   'LOFTEDSURFACE', 'REVOLVEDSURFACE', 'SWEPTSURFACE', 'POLYLINEMESH', 'POLYLINEPFACE']);
 
 /**
  * Said once per drawing, on its first DWG save, when it was opened from a DWG another program may have written
- * (director, 24/12): the new DWG has what Desk2D shows, some data from the original file is not included, and the original is
+ * (director, 24/12): the new DWG has what Desk2D shows, some DWG-specific data is not included, and the original is
  * unchanged. What reading the file left out is named with counts: images, PDF underlays, shapes, 3D objects, other
  * objects, and tables that became lines and text.
  */
@@ -444,8 +616,43 @@ export function batchNotice(notice: string, lang: AppLanguage): string {
   return `${m[1]}: ${m[2].split('; ').map((note) => (DXF_EXPORT_NOTES.has(note) ? say2(note, lang) : note)).join('; ')}`;
 }
 
+/** The DXF export simplifications of one save, joined with "; ", each known one in the UI language. */
+export function dxfExportNotes(notes: readonly string[], lang: AppLanguage): string {
+  return notes.map((note) => (lang !== 'en' && DXF_EXPORT_NOTES.has(note) ? say2(note, lang) : note)).join('; ');
+}
+
 /** SAVEALL to a folder failed: "<file> already exists" (export/batchFileOps.ts) in the UI language, anything else as written. */
 export function saveAllError(err: unknown, lang: AppLanguage): string {
   const exists = /^(.+) already exists\. Choose an empty folder\.$/s.exec((err as Error)?.message ?? '');
   return exists ? say2('SAVEALL: {file} already exists. Choose an empty folder.', lang, { file: exists[1] }) : 'SAVEALL: ' + String(err);
+}
+
+/**
+ * maal-kobling-dxf-dwg-01: e.g. `Dimension links not kept (2)`: associative dimensions a DWG file keeps as fixed
+ * dimensions, because it cannot point to their geometry (in a block, or a kind of point the file has no link for).
+ */
+export function dimensionLinkLossNote(count: number): string {
+  return 'Dimension links not kept (' + count + ')';
+}
+function dimensionLinkLossCount(note: string): number {
+  return Number(/^Dimension links not kept \((\d+)\)$/.exec(note)?.[1] ?? 0);
+}
+
+/**
+ * The question before a DWG save ({@link dwgLossQuestion}), with the dimensions that become fixed dimensions named in
+ * it: one question, never a second dialog.
+ */
+export function dwgLossQuestionWithLinks(notices: readonly string[], lang: AppLanguage): ReturnType<typeof dwgLossQuestion> {
+  const links = notices.map(dimensionLinkLossCount).find(Boolean) ?? 0;
+  if (!links) return dwgLossQuestion(notices, lang);
+  const q = dwgLossQuestion(notices.filter((n) => !dimensionLinkLossCount(n)), lang);
+  const sentence = say(links === 1 ? 'dimLinkLoss.dwgAsk.one' : 'dimLinkLoss.dwgAsk.many', lang, { n: links });
+  return q ? { ...q, message: q.message + ' ' + sentence } : {
+    title: say('dwgAsk.title', lang),
+    message: sentence,
+    detail: say('dwgAsk.detail', lang),
+    saveDwg: say('dwgAsk.saveDwg', lang),
+    alsoF2d: say('dwgAsk.alsoF2d', lang),
+    cancel: say('dwgAsk.cancel', lang),
+  };
 }

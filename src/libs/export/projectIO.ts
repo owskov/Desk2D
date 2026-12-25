@@ -11,6 +11,8 @@ import {
   MAX_CAMERA_ZOOM,
   MIN_CAMERA_ZOOM,
   sanitizeCustomProperties,
+  upgradeLegacyAttributeKeys,
+  withLayerTableSpelling,
 } from '@core/index';
 import { isMutantActive } from '@core/testHooks';
 import { SaveTooLargeError } from '@core/memoryGuard';
@@ -240,7 +242,7 @@ function isValidAssociativeBoundary(value: unknown): boolean {
 }
 
 const VALID_UNITS = new Set(['mm', 'cm', 'm', 'in', 'ft']);
-const VALID_PAPER_SIZES = new Set(['A4', 'A3', 'A2', 'A1', 'A0', 'Letter', 'ArchD']);
+const VALID_PAPER_SIZES = new Set(['A4', 'A3', 'A2', 'A1', 'A0', 'Letter', 'ANSI B', 'ANSI C', 'ANSI D', 'ArchD']);
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 function isForbiddenKey(k: string): boolean {
   return FORBIDDEN_KEYS.has(k) || k in Object.prototype;
@@ -562,6 +564,9 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         isFiniteNum(e.rotation) &&
         (e.attributes === undefined ||
           (isPlainObject(e.attributes) && Object.values(e.attributes).every((v) => typeof v === 'string'))) &&
+        (e.attributeTags === undefined ||
+          (isPlainObject(e.attributeTags) && Object.values(e.attributeTags).every((v) => typeof v === 'string'))) &&
+        (e.exactAttributes === undefined || typeof e.exactAttributes === 'boolean') &&
         (e.attributeOverrides === undefined ||
           (isPlainObject(e.attributeOverrides) &&
             Object.values(e.attributeOverrides).every(
@@ -753,6 +758,8 @@ function isValidBlockAttDef(ad: unknown): boolean {
     (ad.rotation === undefined || isFiniteNum(ad.rotation)) &&
     (ad.align === undefined || ad.align === 'left' || ad.align === 'center' || ad.align === 'right') &&
     (ad.invisible === undefined || typeof ad.invisible === 'boolean') &&
+    (ad.constant === undefined || typeof ad.constant === 'boolean') &&
+    (ad.otherFlags === undefined || (Number.isInteger(ad.otherFlags) && (ad.otherFlags as number) >= 0)) &&
     (ad.layer === undefined || typeof ad.layer === 'string') &&
     (ad.styleName === undefined || typeof ad.styleName === 'string') &&
     (ad.widthFactor === undefined || (isFiniteNum(ad.widthFactor) && ad.widthFactor > 0)) &&
@@ -1266,7 +1273,9 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
   const rawUcs = isPlainObject(src.ucs) && isValidPoint(src.ucs.origin) && isFiniteNum(src.ucs.rotation)
     ? ({ origin: { x: (src.ucs.origin as { x: number; y: number }).x, y: (src.ucs.origin as { x: number; y: number }).y }, rotation: src.ucs.rotation as number })
     : blank.ucs;
-  return {
+  // Attribute keys of a repeated field saved by a development build after beta.38 (`TAG (n)`) get today's keys.
+  // A layer reference saved in another letter case than its layer gets the layer's spelling (laymrg-retning-01).
+  return withLayerTableSpelling(upgradeLegacyAttributeKeys({
     ...blank,
     ...(src as Partial<CadDocument>),
     name: typeof src.name === 'string' && src.name.trim() ? src.name : blank.name,
@@ -1308,5 +1317,5 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
         })()
       : undefined,
     camera: validCamera,
-  };
+  }));
 }

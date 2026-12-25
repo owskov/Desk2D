@@ -7,14 +7,18 @@ import { mmPerUnit } from './v4SymbolLibrary';
  * compared objects, and picking the most likely revision to compare against.
  */
 import type { Point2D } from '@geom/index';
-import type { CadDocument, CadEntity, TableEntity } from './types';
+import type { CadDocument, CadEntity, InsertEntity, TableEntity } from './types';
+import { createBlockTally, type NestedBlockCopy } from './blockTally';
 import { auditAndRecoverDocument, countDrawingObjects, entitiesEquivalent, friendlyEntityTypeName, hideBlockPartsOnLayers } from './analysisOps';
-import { createId, entityBBox, getEntityMetrics } from './entityOps';
+import { attributeDefKeys, createId, entityBBox, getEntityMetrics } from './entityOps';
+import { getInsertAttributeRows } from './blockOps';
 import { getLayerMap, isEntityLocked, isEntityVisible } from './colors';
 import { enforcePure2DDocument, diagnoseHatchBoundaryLeaks, selectZeroLengthEntities } from './v4ModifyOps';
 import { resolveDimensionCollisions } from './v4BlockAndDataOps';
 import { cloneEntitySetWithRemap } from './modifyOps';
 import { hasCenterPattern } from './partCenters';
+import { hasCutWord } from './cutLayerNames';
+import { trFmt, trUi, type AppLanguage } from './i18n';
 
 /** Excel CSV separator for this computer: ';' where decimals are written with a comma (da, de, nl, fr…). */
 export function localeCsvSeparator(): ',' | ';' {
@@ -129,6 +133,9 @@ function plainAuditText(raw: string, doc: CadDocument): AuditIssue {
         : `${what} has too few points to be drawn.`;
   } else if (/^missing block (.*)$/i.test(reason)) {
     text = `${what} points to a block definition that does not exist.`;
+  } else if (/^layer (.*) is spelled (.*)$/i.test(reason)) {
+    const [, from, to] = /^layer (.*) is spelled (.*)$/i.exec(reason)!;
+    text = `${what} names layer "${from}" in another letter case — it is set to "${to}".`;
   } else if (/^missing layer (.*)$/i.test(reason)) {
     text = `${what} uses a layer that does not exist — it is moved to layer "0".`;
   } else if (/^non-finite /i.test(reason)) {
@@ -202,6 +209,15 @@ export interface PreflightCategory {
 
 export function isPreExportIssue(category: PreflightCategory): boolean {
   return category.count > 0 && !category.informational;
+}
+
+/**
+ * What the PDF dialog asks to check. Loose line ends are normal in wiring and piping diagrams and plans
+ * (K3, finde-ux-20261224-1626), so printing asks about them only in visible laser work. The Pre-Export Check,
+ * DXF export and Clean & prepare always list them: they prepare the drawing for cutting.
+ */
+export function isPlotPrecheckIssue(category: PreflightCategory, doc: CadDocument): boolean {
+  return isPreExportIssue(category) && (category.key !== 'openEnds' || openEndsMatter(doc));
 }
 
 function hasNonZeroZ(obj: unknown, depth = 0): boolean {
@@ -296,8 +312,21 @@ function entitiesTouchingPoints(doc: CadDocument, points: readonly Point2D[], to
   return [...ids];
 }
 
-/** PREEXPORTAUDIT: check the drawing before sending/exporting it. Read-only; every finding names its objects. */
-export function runPreExportCheck(doc: CadDocument): PreflightCategory[] {
+/**
+ * Laser/CNC work that is plain to see: a drawing with nested parts, or with objects on a cut layer (CUT, KONTUR,
+ * LASER…). Many laser drawings are on layer 0 with no such sign, so only the PDF dialog uses this (K3).
+ */
+export function openEndsMatter(doc: CadDocument): boolean {
+  const cutLayers = new Set(doc.layers.filter((l) => hasCutWord(l.name)).map((l) => l.name.toLowerCase()));
+  return doc.entities.some((e) => e.nestCopy?.role === 'part' || (cutLayers.size > 0 && cutLayers.has(e.layer.toLowerCase())));
+}
+
+/**
+ * PREEXPORTAUDIT: check the drawing before sending/exporting it. Read-only; every finding names its objects.
+ * `lang` only changes the wording of titles, explanations and fix buttons (English by default); the findings,
+ * counts, objects and fixes are the same in every language.
+ */
+export function runPreExportCheck(doc: CadDocument, lang: AppLanguage = 'en'): PreflightCategory[] {
   const audit = auditDrawing(doc);
   const zeros = selectZeroLengthEntities(doc);
   // Zero-length lines have their own category below; do not count them twice as "drawing errors".
@@ -331,92 +360,94 @@ export function runPreExportCheck(doc: CadDocument): PreflightCategory[] {
     if (excludedByLayer || e.visible === false) hiddenIds.push(e.id);
   }
   const reasons = [];
-  if (hiddenObjects) reasons.push(`Hidden objects: ${hiddenObjects}. Use Show All in Model to restore them without changing layers.`);
-  if (affectedLayers.size) reasons.push(`Layers that are off, frozen or set not to print: ${[...affectedLayers].map(n => `"${n}"`).join(', ')}.`);
+  if (hiddenObjects) reasons.push(trFmt('Hidden objects: {count}. Use Show All in Model to restore them without changing layers.', { count: hiddenObjects }, lang));
+  if (affectedLayers.size) reasons.push(trFmt('Layers that are off, frozen or set not to print: {layers}.', { layers: [...affectedLayers].map(n => `"${n}"`).join(', ') }, lang));
   const stacked = countDrawingObjects(doc).duplicates;
   const stackedExtra = stacked.flatMap((d) => d.extraIds);
   // Fix buttons never delete objects on locked layers (same rule as Delete); say how many are left alone.
   const lockedIds = new Set(doc.entities.filter((e) => isEntityLocked(e, doc)).map((e) => e.id));
   const lockedNote = (ids: readonly string[]) => {
     const n = ids.filter((id) => lockedIds.has(id)).length;
-    return n > 0 ? ` ${n} of them are on locked layers and are not deleted — unlock the layer first.` : '';
+    return n > 0 ? ' ' + trFmt('{count} of them are on locked layers and are not deleted — unlock the layer first.', { count: n }, lang) : '';
   };
   const cats: PreflightCategory[] = [
     {
       key: 'database',
-      title: 'Drawing errors',
+      title: trUi('Drawing errors', lang),
       explanation: dbIssues.length > 0
         ? dbIssues.slice(0, 3).map((i) => i.text).join(' ')
-          + (dbLocked.length > 0 ? ` ${dbLocked.length} of them are on locked layers and are not deleted — unlock the layer first.` : '')
-        : 'No broken objects, missing layers or invalid numbers.',
+          + (dbLocked.length > 0 ? ' ' + trFmt('{count} of them are on locked layers and are not deleted — unlock the layer first.', { count: dbLocked.length }, lang) : '')
+        : trUi('No broken objects, missing layers or invalid numbers.', lang),
       count: dbIssues.length,
       entityIds: dbIds,
       points: [],
       fix: 'audit',
-      fixLabel: 'Repair (AUDIT)…',
+      fixLabel: trUi('Repair (AUDIT)…', lang),
     },
     {
       key: 'zeroLength',
-      title: 'Zero-length objects',
-      explanation: 'Lines, arcs or polylines with no length. They are invisible but can confuse CNC/laser and other programs.' + lockedNote(zeros),
+      title: trUi('Zero-length objects', lang),
+      explanation: trUi('Lines, arcs or polylines with no length. They are invisible but can confuse CNC/laser and other programs.', lang) + lockedNote(zeros),
       count: zeros.length,
       entityIds: zeros,
       points: [],
       fix: 'deleteZeroLength',
-      fixLabel: 'Delete them',
+      fixLabel: trUi('Delete them', lang),
     },
     {
       key: 'zDrift',
-      title: 'Height (Z) values',
+      title: trUi('Height (Z) values', lang),
       explanation: zIds.length > 0 && !liveZ
-        ? 'The imported file had objects that were not flat (Z ≠ 0). Desk2D flattened them on import — check that they still sit where you expect.'
-        : 'Objects with a height (Z) value. Other programs may show them out of place.',
+        ? trUi('The imported file had objects that were not flat (Z ≠ 0). Desk2D flattened them on import — check that they still sit where you expect.', lang)
+        : trUi('Objects with a height (Z) value. Other programs may show them out of place.', lang),
       count: zIds.length,
       entityIds: zIds,
       points: [],
       fix: 'flattenZ',
       // Already flat after import: the button only clears the note, so say that.
-      fixLabel: liveZ ? 'Flatten to Z = 0' : 'Mark as checked',
+      fixLabel: liveZ ? trUi('Flatten to Z = 0', lang) : trUi('Mark as checked', lang),
     },
     {
       key: 'openEnds',
-      title: 'Loose line ends',
-      explanation: `Places where an outline is not closed (gap larger than 0.001 mm). Fine for walls and door openings; for laser/CNC parts every outline must be closed.`,
+      title: trUi('Loose line ends', lang),
+      explanation: trUi('Places where a line ends without meeting another (gap larger than 0.001 mm). This only matters for laser/CNC cutting and for hatching an area, where every outline must be closed. In diagrams and plans it is normal. Select & zoom shows where the ends are.', lang),
       count: leakPts.length,
       entityIds: leakIds,
       points: leakPts,
     },
     {
       key: 'dimOverlap',
-      title: 'Overlapping dimension texts',
-      explanation: 'Dimension texts that lie on top of each other and are hard to read.'
-        + (lockedDimCount > 0 ? ` ${lockedDimCount} on locked layers cannot be moved. Unlock the layer first.` : '')
-        + (dimRes.unresolvedCount > 0 ? ` Automatic spacing cannot move ${dimRes.unresolvedCount} clear. Select and zoom to move the remaining labels with their grips.` : ''),
+      title: trUi('Overlapping dimension texts', lang),
+      explanation: trUi('Dimension texts that lie on top of each other and are hard to read.', lang)
+        + (lockedDimCount > 0 ? ' ' + trFmt('{count} on locked layers cannot be moved. Unlock the layer first.', { count: lockedDimCount }, lang) : '')
+        + (dimRes.unresolvedCount > 0 ? ' ' + trFmt('Automatic spacing cannot move {count} clear. Select and zoom to move the remaining labels with their grips.', { count: dimRes.unresolvedCount }, lang) : ''),
       count: dimIds.length,
       entityIds: dimIds,
       points: [],
-      ...(dimRes.adjustedCount > 0 ? { fix: 'spaceDims', fixLabel: 'Space them out' } as const : {}),
+      ...(dimRes.adjustedCount > 0 ? { fix: 'spaceDims', fixLabel: trUi('Space them out', lang) } as const : {}),
     },
     {
       key: 'stackedBlocks',
-      title: 'Stacked block copies',
+      title: trUi('Stacked block copies', lang),
       explanation: stacked.length > 0
-        ? stacked.map((d) => `${d.extraIds.length + 1} × ${d.blockName} at (${round2(d.position.x)}, ${round2(d.position.y)})`).join('; ') + ' — copies on top of each other inflate counts and parts lists.' + lockedNote(stackedExtra)
-        : 'No blocks lie exactly on top of each other.',
+        ? trFmt('{list} — copies on top of each other inflate counts and parts lists.', {
+          list: stacked.map((d) => trFmt('{count} × {block} at ({x}, {y})', { count: d.extraIds.length + 1, block: d.blockName, x: round2(d.position.x), y: round2(d.position.y) }, lang)).join('; '),
+        }, lang) + lockedNote(stackedExtra)
+        : trUi('No blocks lie exactly on top of each other.', lang),
       count: stackedExtra.length,
       entityIds: stackedExtra,
       points: [],
       fix: 'deleteStackedCopies',
-      fixLabel: 'Delete the extra copies',
+      fixLabel: trUi('Delete the extra copies', lang),
     },
     {
       key: 'hidden',
       // Layer-only exclusions are intentional print settings. Explicit hides need review.
       informational: hiddenObjects === 0,
-      title: 'Hidden or non-printing objects',
+      title: trUi('Hidden or non-printing objects', lang),
       explanation: hiddenIds.length
-        ? `These objects are omitted from PDF/print. ${reasons.join(' ')}`
-        : 'No objects are excluded by visibility or layer settings.',
+        ? `${trUi('These objects are omitted from PDF/print.', lang)} ${reasons.join(' ')}`
+        : trUi('No objects are excluded by visibility or layer settings.', lang),
       count: hiddenIds.length,
       entityIds: hiddenIds,
       points: [],
@@ -426,13 +457,16 @@ export function runPreExportCheck(doc: CadDocument): PreflightCategory[] {
 }
 
 // Command feedback and the dialog inspect the same immutable document revision.
-const preflightCache = new WeakMap<CadDocument, readonly PreflightCategory[]>();
+// One result per language, so the dialog in the UI language and the English command feedback never mix.
+const preflightCache = new WeakMap<CadDocument, Map<AppLanguage, readonly PreflightCategory[]>>();
 
-export function getPreExportCheck(doc: CadDocument): readonly PreflightCategory[] {
-  const cached = preflightCache.get(doc);
+export function getPreExportCheck(doc: CadDocument, lang: AppLanguage = 'en'): readonly PreflightCategory[] {
+  let byLang = preflightCache.get(doc);
+  if (!byLang) preflightCache.set(doc, byLang = new Map());
+  const cached = byLang.get(lang);
   if (cached) return cached;
-  const categories = runPreExportCheck(doc);
-  preflightCache.set(doc, categories);
+  const categories = runPreExportCheck(doc, lang);
+  byLang.set(lang, categories);
   return categories;
 }
 
@@ -497,6 +531,12 @@ export interface BomOptions {
   /** Limit to these block names. */
   blockNames?: ReadonlySet<string>;
   groupBy?: BomGroupBy;
+  /**
+   * Also count the blocks inside other blocks (default true): a block that holds others keeps its own row, and every
+   * copy inside it is counted once in its own row (column "Inside other blocks"). False lists only the blocks placed
+   * directly in the drawing.
+   */
+  nested?: boolean;
 }
 
 export interface BomColumn {
@@ -523,6 +563,8 @@ export interface BomResult {
   hasBlocks: boolean;
   /** Extra copies stacked exactly on top of another listed block (they are counted in Qty). */
   stackedCopyIds: string[];
+  /** Block copies inside other blocks that are counted in Qty. */
+  nestedQty: number;
 }
 
 const ATTR_PREFIX = 'attr:';
@@ -542,64 +584,107 @@ export function buildBom(doc: CadDocument, opts: BomOptions = {}): BomResult {
   const hasBlocks = blockNameSet.size > 0;
   const blocksOnly = opts.blocksOnly ?? hasBlocks;
   const groupBy = opts.groupBy ?? 'blockAndAttributes';
+  const withNested = opts.nested ?? true;
 
   const kept: CadEntity[] = [];
+  // Visible block copies in scope, whatever the filters: the blocks inside them are listed by their own name.
+  const hosts: InsertEntity[] = [];
   for (const e of scope) {
     if (!opts.includeHidden && !isEntityVisible(e, doc)) { skipped.hidden++; continue; }
+    if (e.type === 'insert') hosts.push(e);
     if (isEmptyGeometry(e)) { skipped.empty++; continue; }
     if (blocksOnly && e.type !== 'insert') { skipped.notBlock++; continue; }
     if (opts.blockNames && e.type === 'insert' && !opts.blockNames.has(e.blockName)) { skipped.otherBlock++; continue; }
     kept.push(e);
   }
 
-  const attrTags: string[] = [];
-  const tagSeen = new Set<string>();
-  const addTag = (t: string) => { if (!tagSeen.has(t)) { tagSeen.add(t); attrTags.push(t); } };
-  for (const e of kept) {
-    if (e.type !== 'insert') continue;
-    for (const def of doc.blocks[e.blockName]?.attDefs ?? []) addTag(def.tag);
-    for (const t of Object.keys(e.attributes ?? {})) addTag(t);
+  // Blocks inside other blocks (count-blokke-i-blokke-01): the same shared count as COUNT. Copies of one block on one
+  // layer share a single lookup; with one row per object each copy in the drawing gets its own rows.
+  interface NestedEntry { copy: NestedBlockCopy; hosts: InsertEntity[] }
+  const nestedEntries: NestedEntry[] = [];
+  if (withNested && hosts.length > 0) {
+    const tally = createBlockTally(doc, { includeHidden: opts.includeHidden });
+    const byKind = new Map<string, InsertEntity[]>();
+    for (const h of hosts) {
+      const key = groupBy === 'none' ? h.id : `${h.blockName}\u0000${h.layer}\u0000${h.dynamicValues?.visibilityState ?? ''}`;
+      const list = byKind.get(key);
+      if (list) list.push(h); else byKind.set(key, [h]);
+    }
+    for (const list of byKind.values()) {
+      for (const copy of tally.contentsOf(list[0])) {
+        blockNameSet.add(copy.insert.blockName);
+        if (opts.blockNames && !opts.blockNames.has(copy.insert.blockName)) continue;
+        nestedEntries.push({ copy, hosts: list });
+      }
+    }
   }
 
-  interface Group { name: string; attrs: Record<string, string>; attrValues: Map<string, Set<string>>; layers: Set<string>; length: number; area: number; text: string; ids: string[]; isBlock: boolean }
+  // One column per attribute key; its heading is the field name (a repeated tag has its own key, the same name).
+  const attrTags: string[] = [];
+  const tagNames = new Map<string, string>();
+  const addTag = (t: string, name: string) => { if (!tagNames.has(t)) { tagNames.set(t, name); attrTags.push(t); } };
+  const attrRows = new Map<InsertEntity, ReturnType<typeof getInsertAttributeRows>>();
+  const rowsOf = (e: InsertEntity) => {
+    let r = attrRows.get(e);
+    if (!r) { r = getInsertAttributeRows(e, doc); attrRows.set(e, r); }
+    return r;
+  };
+  const tagsOf = (e: InsertEntity) => {
+    for (const { key, def } of attributeDefKeys(doc.blocks[e.blockName]?.attDefs)) addTag(key, def.tag);
+    for (const row of rowsOf(e)) addTag(row.tag, row.name);
+  };
+  for (const e of kept) if (e.type === 'insert') tagsOf(e);
+  const tagged = new Set<InsertEntity>();
+  for (const { copy } of nestedEntries) if (!tagged.has(copy.insert)) { tagged.add(copy.insert); tagsOf(copy.insert); }
+
+  interface Group { name: string; attrs: Record<string, string>; attrValues: Map<string, Set<string>>; layers: Set<string>; length: number; area: number; text: string; ids: string[]; hostIds: Set<string>; qty: number; nested: number; isBlock: boolean }
   const groups = new Map<string, Group>();
-  for (const e of kept) {
+  const copyIndex = new Map<InsertEntity, number>();
+  const groupFor = (e: CadEntity, layer: string, rowKey?: string): Group => {
     const isBlock = e.type === 'insert';
     const name = isBlock ? e.blockName : friendlyEntityTypeName(e.type);
-    // Effective values: a tag left at the block's default counts as that default (same item → same row).
+    // Effective values: the values the drawing shows. A tag left at the block's default counts as that default (same
+    // item → same row); a deliberately blank value stays blank (blank ≠ "use the default").
     const attrs: Record<string, string> = {};
     if (isBlock) {
-      for (const def of doc.blocks[e.blockName]?.attDefs ?? []) if (def.defaultValue) attrs[def.tag] = def.defaultValue;
-      // A value typed on the insert wins — also a deliberately blank one (blank ≠ "use the default").
-      for (const [k, v] of Object.entries(e.attributes ?? {})) {
-        if (v === undefined) continue;
-        if (v === '') delete attrs[k];
-        else attrs[k] = v;
-      }
+      for (const row of rowsOf(e)) if (row.value !== '') attrs[row.tag] = row.value;
     }
     const text = 'text' in e && typeof e.text === 'string' ? e.text : '';
     let key: string;
-    if (groupBy === 'none') key = e.id;
+    if (groupBy === 'none') key = rowKey ?? e.id;
     else if (isBlock) key = groupBy === 'block' ? `B|${name}` : `B|${name}|${JSON.stringify(Object.keys(attrs).sort().map((k) => [k, attrs[k]]))}`;
     else key = `O|${e.type}|${e.layer}|${text}`;
-    const m = getEntityMetrics(e, doc);
     let g = groups.get(key);
     if (!g) {
-      g = { name, attrs: groupBy === 'block' ? {} : attrs, attrValues: new Map(), layers: new Set(), length: 0, area: 0, text, ids: [], isBlock };
+      g = { name, attrs: groupBy === 'block' ? {} : attrs, attrValues: new Map(), layers: new Set(), length: 0, area: 0, text, ids: [], hostIds: new Set(), qty: 0, nested: 0, isBlock };
       groups.set(key, g);
     }
     if (groupBy === 'block') {
-      if (e.type === 'insert') for (const def of doc.blocks[e.blockName]?.attDefs ?? []) if (!(def.tag in attrs)) attrs[def.tag] = '';
+      if (e.type === 'insert') for (const { key: k } of attributeDefKeys(doc.blocks[e.blockName]?.attDefs)) if (!(k in attrs)) attrs[k] = '';
       for (const [k, v] of Object.entries(attrs)) {
         const set = g.attrValues.get(k) ?? new Set<string>();
         set.add(v);
         g.attrValues.set(k, set);
       }
     }
-    g.layers.add(e.layer);
+    g.layers.add(layer);
+    return g;
+  };
+  for (const e of kept) {
+    const g = groupFor(e, e.layer);
+    const m = getEntityMetrics(e, doc);
     g.length += m.length ?? m.perimeter ?? 0;
     g.area += m.area ?? 0;
     g.ids.push(e.id);
+    g.qty++;
+  }
+  for (const { copy, hosts: list } of nestedEntries) {
+    let index = copyIndex.get(copy.insert);
+    if (index === undefined) { index = copyIndex.size; copyIndex.set(copy.insert, index); }
+    const g = groupFor(copy.insert, copy.layer, `N|${list[0].id}|${index}|${copy.layer}`);
+    g.qty += copy.count * list.length;
+    g.nested += copy.count * list.length;
+    for (const h of list) g.hostIds.add(h.id);
   }
 
   // One row per block name: show the shared value, or the different values when the instances differ.
@@ -618,11 +703,13 @@ export function buildBom(doc: CadDocument, opts: BomOptions = {}): BomResult {
   const unit = doc.settings.units ?? 'mm';
   const anyNonBlock = sorted.some((g) => !g.isBlock);
   const anyText = sorted.some((g) => g.text);
+  const anyNested = sorted.some((g) => g.nested > 0);
   const columns: BomColumn[] = [
     { key: 'item', label: 'Item', kind: 'standard' },
     { key: 'name', label: hasBlocks && !anyNonBlock ? 'Block' : 'Block / object', kind: 'standard' },
     { key: 'qty', label: 'Qty', kind: 'standard' },
-    ...attrTags.map((t) => ({ key: ATTR_PREFIX + t, label: t, kind: 'attribute' as const })),
+    ...(withNested && hasBlocks ? [{ key: 'nested', label: 'Inside other blocks', kind: 'standard' as const }] : []),
+    ...attrTags.map((t) => ({ key: ATTR_PREFIX + t, label: tagNames.get(t) ?? t, kind: 'attribute' as const })),
     { key: 'layer', label: 'Layer', kind: 'standard' },
     { key: 'length', label: `Total length (${unit})`, kind: 'standard' },
     { key: 'area', label: `Total area (${unit}²)`, kind: 'standard' },
@@ -632,24 +719,28 @@ export function buildBom(doc: CadDocument, opts: BomOptions = {}): BomResult {
     const values: Record<string, string | number> = {
       item: i + 1,
       name: g.name,
-      qty: g.ids.length,
+      qty: g.qty,
+      ...(withNested && hasBlocks ? { nested: g.isBlock ? g.nested : '' } : {}),
       layer: [...g.layers].join(', '),
       length: g.length > 0 ? round2(g.length) : '',
       area: g.area > 0 ? round2(g.area) : '',
       text: g.text,
     };
     for (const t of attrTags) values[ATTR_PREFIX + t] = g.attrs[t] ?? '';
-    return { values, entityIds: g.ids };
+    // A click selects the copies in the drawing and the blocks that hold the others.
+    const entityIds = g.hostIds.size > 0 ? [...new Set([...g.ids, ...g.hostIds])] : g.ids;
+    return { values, entityIds };
   });
   const defaultColumnKeys = [
     'item', 'name', 'qty',
+    ...(anyNested ? ['nested'] : []),
     ...attrTags.map((t) => ATTR_PREFIX + t),
     ...(anyNonBlock ? ['length', 'area'] : []),
     ...(anyText ? ['text'] : []),
   ];
   const keptIds = new Set(kept.map((e) => e.id));
   const stackedCopyIds = countDrawingObjects(doc, { ids: keptIds }).duplicates.flatMap((d) => d.extraIds);
-  return { columns, defaultColumnKeys, rows, scopeCount: scope.length, skipped, blockNames: [...blockNameSet].sort(), hasBlocks, stackedCopyIds };
+  return { columns, defaultColumnKeys, rows, scopeCount: scope.length, skipped, blockNames: [...blockNameSet].sort(), hasBlocks, stackedCopyIds, nestedQty: nestedEntries.reduce((n, x) => n + x.copy.count * x.hosts.length, 0) };
 }
 
 function bomCell(v: string | number | undefined): string {

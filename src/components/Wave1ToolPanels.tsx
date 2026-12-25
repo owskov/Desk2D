@@ -17,7 +17,12 @@ import {
   createPolarArray,
   createRectangularArray,
   entityBBox,
+  type FindMatchItem,
+  findReplaceHistoryLines,
   friendlyEntityTypeName,
+  replaceAllTextMatches,
+  replaceSingleTextMatch,
+  searchText,
   loadCustomSpellDictionary,
   purgeDocument,
   removeCustomSpellWord,
@@ -40,227 +45,15 @@ import { trFmt } from '@core/i18n';
 import { purgeRemovedText } from '@core/commandDisplay';
 import { evaluateQuickCalc, MM_PER_UNIT } from '@core/quickCalcExpr';
 
-export interface FindMatchItem {
-  key: string;
-  entityId: string;
-  layer: string;
-  entityType: string;
-  field: 'text' | 'dimOverride' | 'tableTitle' | 'tableCell' | 'attribute';
-  rowIdx?: number;
-  colIdx?: number;
-  attrTag?: string;
-  occurrenceIdx: number;
-  matchStart: number;
-  matchLength: number;
-  fullText: string;
-  snippet: string;
-  bbox: { minX: number; minY: number; maxX: number; maxY: number } | null;
-}
-
-function makeSnippet(text: string, start: number, len: number): string {
-  const flat = text.replace(/\s+/g, ' ');
-  if (flat.length <= 46) return flat;
-  const from = Math.max(0, start - 14);
-  const to = Math.min(flat.length, start + len + 20);
-  return `${from > 0 ? '…' : ''}${flat.slice(from, to)}${to < flat.length ? '…' : ''}`;
-}
+// Find & Replace runs on the core engine, so the panel, findAndReplaceText and the tests count and change the same
+// text (find-erstat-alt-01). Re-exported for the tests that import them from here.
+export { findTextMatches, replaceAllTextMatches, replaceSingleTextMatch, type FindMatchItem } from '@core/index';
 
 /**
- * Pure, testable text match collector used by FindReplacePanel.
- * Returns one addressable entry per occurrence across TEXT, MTEXT, LEADER, DIMENSION overrides, TABLE cells, and INSERT attributes.
+ * What was typed in Find & Replace, kept for the session. The panel closes when Layers takes its dock on a narrow
+ * screen (the locked-layer note sends you there), and reopening Find must not lose the search.
  */
-export function findTextMatches(
-  doc: CadDocument,
-  query: string,
-  matchCase: boolean,
-  scopeIds?: ReadonlySet<string>,
-): FindMatchItem[] {
-  if (!query) return [];
-  const esc = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp(esc, matchCase ? 'g' : 'gi');
-  const matches: FindMatchItem[] = [];
-
-  const scanString = (
-    ent: CadEntity,
-    field: FindMatchItem['field'],
-    str: string,
-    extra: { rowIdx?: number; colIdx?: number; attrTag?: string } = {},
-  ) => {
-    if (!str) return;
-    re.lastIndex = 0;
-    let occ = 0;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(str)) !== null) {
-      if (m[0].length === 0) {
-        re.lastIndex++;
-        continue;
-      }
-      const bbox = entityBBox(ent, doc);
-      matches.push({
-        key: `${ent.id}:${field}:${extra.rowIdx ?? ''}:${extra.colIdx ?? ''}:${extra.attrTag ?? ''}:${occ}`,
-        entityId: ent.id,
-        layer: ent.layer,
-        entityType: ent.type.toUpperCase(),
-        field,
-        rowIdx: extra.rowIdx,
-        colIdx: extra.colIdx,
-        attrTag: extra.attrTag,
-        occurrenceIdx: occ,
-        matchStart: m.index,
-        matchLength: m[0].length,
-        fullText: str,
-        snippet: makeSnippet(str, m.index, m[0].length),
-        bbox,
-      });
-      occ++;
-      if (matches.length >= 2000) return;
-    }
-  };
-
-  for (const e of doc.entities) {
-    if (scopeIds && scopeIds.size > 0 && !scopeIds.has(e.id)) continue;
-    if (e.type === 'text' || e.type === 'mtext' || e.type === 'leader') {
-      scanString(e, 'text', e.text);
-    } else if (e.type === 'dimension' && e.textOverride) {
-      scanString(e, 'dimOverride', e.textOverride);
-    } else if (e.type === 'table') {
-      if (e.title) scanString(e, 'tableTitle', e.title);
-      for (let r = 0; r < e.cells.length; r++) {
-        for (let c = 0; c < e.cells[r].length; c++) {
-          scanString(e, 'tableCell', e.cells[r][c], { rowIdx: r, colIdx: c });
-        }
-      }
-    } else if (e.type === 'insert' && e.attributes) {
-      for (const [tag, val] of Object.entries(e.attributes)) {
-        if (typeof val === 'string') {
-          scanString(e, 'attribute', val, { attrTag: tag });
-        }
-      }
-    }
-    if (matches.length >= 2000) break;
-  }
-  return matches;
-}
-
-/**
- * Pure single-occurrence replacement preserving all other occurrences and entities.
- */
-export function replaceSingleTextMatch(
-  doc: CadDocument,
-  item: FindMatchItem,
-  replacement: string,
-): { doc: CadDocument; changed: boolean } {
-  let changed = false;
-  const splice = (src: string): string => {
-    if (item.matchStart < 0 || item.matchStart + item.matchLength > src.length) return src;
-    changed = true;
-    return src.slice(0, item.matchStart) + replacement + src.slice(item.matchStart + item.matchLength);
-  };
-
-  const entities = doc.entities.map((e) => {
-    if (e.id !== item.entityId) return e;
-    if (item.field === 'text' && (e.type === 'text' || e.type === 'mtext' || e.type === 'leader')) {
-      return { ...e, text: splice(e.text) };
-    }
-    if (item.field === 'dimOverride' && e.type === 'dimension' && e.textOverride) {
-      return { ...e, textOverride: splice(e.textOverride) };
-    }
-    if (item.field === 'tableTitle' && e.type === 'table' && e.title) {
-      return { ...e, title: splice(e.title) };
-    }
-    if (
-      item.field === 'tableCell' &&
-      e.type === 'table' &&
-      item.rowIdx !== undefined &&
-      item.colIdx !== undefined &&
-      e.cells[item.rowIdx]?.[item.colIdx] !== undefined
-    ) {
-      const cells = e.cells.map((row, ri) =>
-        ri === item.rowIdx ? row.map((cell, ci) => (ci === item.colIdx ? splice(cell) : cell)) : row,
-      );
-      return { ...e, cells };
-    }
-    if (item.field === 'attribute' && e.type === 'insert' && item.attrTag && e.attributes?.[item.attrTag] !== undefined) {
-      return {
-        ...e,
-        attributes: {
-          ...e.attributes,
-          [item.attrTag]: splice(e.attributes[item.attrTag]),
-        },
-      };
-    }
-    return e;
-  });
-
-  return { doc: changed ? { ...doc, entities } : doc, changed };
-}
-
-/**
- * Pure replace-all helper sharing the exact same entity/field coverage as `findTextMatches`.
- */
-export function replaceAllTextMatches(
-  doc: CadDocument,
-  query: string,
-  replacement: string,
-  matchCase: boolean,
-  scopeIds?: ReadonlySet<string>,
-): { doc: CadDocument; count: number; changedIds: string[] } {
-  if (!query) return { doc, count: 0, changedIds: [] };
-  const esc = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp(esc, matchCase ? 'g' : 'gi');
-  let count = 0;
-  const changedIdSet = new Set<string>();
-
-  const replaceIn = (str: string, id: string): string => {
-    const found = str.match(re)?.length ?? 0;
-    if (found === 0) return str;
-    count += found;
-    changedIdSet.add(id);
-    return str.replace(re, () => replacement);
-  };
-
-  const entities = doc.entities.map((e) => {
-    if (scopeIds && scopeIds.size > 0 && !scopeIds.has(e.id)) return e;
-    if (e.type === 'text' || e.type === 'mtext' || e.type === 'leader') {
-      const next = replaceIn(e.text, e.id);
-      return next === e.text ? e : { ...e, text: next };
-    }
-    if (e.type === 'dimension' && e.textOverride) {
-      const next = replaceIn(e.textOverride, e.id);
-      return next === e.textOverride ? e : { ...e, textOverride: next };
-    }
-    if (e.type === 'table') {
-      const nextTitle = e.title ? replaceIn(e.title, e.id) : e.title;
-      let cellChanged = false;
-      const nextCells = e.cells.map((row) =>
-        row.map((c) => {
-          const nc = replaceIn(c, e.id);
-          if (nc !== c) cellChanged = true;
-          return nc;
-        }),
-      );
-      if (nextTitle === e.title && !cellChanged) return e;
-      return { ...e, title: nextTitle, cells: nextCells };
-    }
-    if (e.type === 'insert' && e.attributes) {
-      let attrChanged = false;
-      const nextAttrs: Record<string, string> = { ...e.attributes };
-      for (const [tag, val] of Object.entries(e.attributes)) {
-        if (typeof val === 'string') {
-          const nv = replaceIn(val, e.id);
-          if (nv !== val) {
-            nextAttrs[tag] = nv;
-            attrChanged = true;
-          }
-        }
-      }
-      return attrChanged ? { ...e, attributes: nextAttrs } : e;
-    }
-    return e;
-  });
-
-  return { doc: count > 0 ? { ...doc, entities } : doc, count, changedIds: [...changedIdSet] };
-}
+const lastFindInput = { query: '', replacement: '', matchCase: false };
 
 interface FindReplacePanelProps {
   doc: CadDocument;
@@ -268,11 +61,22 @@ interface FindReplacePanelProps {
   uiLang: AppLanguage;
   onClose: () => void;
   onSelectIds: (ids: Set<string>) => void;
-  onZoomWindow: (p1: Point2D, p2: Point2D) => void;
-  onCommitDoc: (patch: (d: CadDocument) => CadDocument, pushUndo?: boolean, undoLabel?: string) => void;
+  /** `sheetMm`: the window is in sheet millimetres on a layout (paper entities), not model units. */
+  onZoomWindow: (p1: Point2D, p2: Point2D, options?: { sheetMm?: boolean }) => void;
+  onCommitDoc: (
+    patch: (d: CadDocument) => CadDocument,
+    pushUndo?: boolean,
+    opts?: { onOutcome?: (applied: boolean) => void; undoLabel?: string },
+  ) => void;
   onLog: (lines: string[]) => void;
   onUxOverlayChange: (overlay: UxCanvasOverlay | null) => void;
   onPublishOutcome: (outcome: Omit<CommandOutcomeBanner, 'id'>) => void;
+  /** Shows a match on another layout or in Model space. */
+  onSwitchSpace?: (space: string) => void;
+  /** Opens the Layers panel, to unlock a layer. */
+  onOpenLayers?: () => void;
+  /** In the Block Editor only the block is searched. */
+  blockEditor?: boolean;
 }
 
 export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
@@ -286,42 +90,58 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
   onLog,
   onUxOverlayChange,
   onPublishOutcome,
+  onSwitchSpace,
+  onOpenLayers,
+  blockEditor = false,
 }) => {
   const { tr } = useUiI18n();
-  const [query, setQuery] = useState('');
-  const [replacement, setReplacement] = useState('');
-  const [matchCase, setMatchCase] = useState(false);
+  const [query, setQuery] = useState(() => lastFindInput.query);
+  const [replacement, setReplacement] = useState(() => lastFindInput.replacement);
+  const [matchCase, setMatchCase] = useState(() => lastFindInput.matchCase);
   const [useSelection, setUseSelection] = useState(false);
+  useEffect(() => {
+    lastFindInput.query = query;
+    lastFindInput.replacement = replacement;
+    lastFindInput.matchCase = matchCase;
+  }, [query, replacement, matchCase]);
   const [activeIdx, setActiveIdx] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
 
   const scopeIds = useSelection && selectedIds.size > 0 ? selectedIds : undefined;
-  const matches = useMemo(
-    () => findTextMatches(doc, query, matchCase, scopeIds),
-    [doc, query, matchCase, scopeIds],
+  const findOpts = useMemo(() => ({ modelOnly: blockEditor }), [blockEditor]);
+  const search = useMemo(
+    () => searchText(doc, query, matchCase, scopeIds, findOpts),
+    [doc, query, matchCase, scopeIds, findOpts],
   );
+  const matches = search.items;
+  // Replace All changes every match that is not on a locked layer, also those past the list. A match that already
+  // reads as the replacement is not a change (the engine does not count it either).
+  const unchangedListed = matches.filter((m) => !m.locked && m.matchText === replacement).length;
+  const replaceable = Math.max(0, search.total - search.locked - unchangedListed);
   const safeIdx = matches.length > 0 ? Math.min(activeIdx, matches.length - 1) : 0;
   const activeMatch = matches[safeIdx] ?? null;
+  const activeSpace = doc.activeSpace ?? 'model';
 
   useEffect(() => {
-    if (matches.length === 0) {
+    // Only the matches drawn in the space on screen get a box; the others are in the list with their layout name.
+    const here = matches.filter((m) => m.space === activeSpace);
+    if (here.length === 0) {
       onUxOverlayChange(null);
       return;
     }
-    const highlightIds = new Set(matches.map((m) => m.entityId));
-    const markers: UxInspectMarker[] = matches.slice(0, 120).map((m, idx) => ({
+    const markers: UxInspectMarker[] = here.slice(0, 120).map((m) => ({
       id: m.entityId,
       box: m.bbox ?? undefined,
       kind: 'match',
-      label: idx === safeIdx ? `${idx + 1}/${matches.length}` : undefined,
+      label: m === activeMatch ? `${safeIdx + 1}/${search.total}` : undefined,
     }));
     onUxOverlayChange({
-      highlightIds,
-      activeHighlightId: activeMatch?.entityId ?? null,
+      highlightIds: new Set(here.map((m) => m.entityId)),
+      activeHighlightId: activeMatch && activeMatch.space === activeSpace ? activeMatch.entityId : null,
       markers,
-      activeIndex: safeIdx,
+      activeIndex: Math.max(0, here.indexOf(activeMatch as FindMatchItem)),
     });
-  }, [matches, safeIdx, activeMatch?.entityId, onUxOverlayChange]);
+  }, [matches, safeIdx, activeMatch, activeSpace, search.total, onUxOverlayChange]);
 
   useEffect(() => () => onUxOverlayChange(null), [onUxOverlayChange]);
 
@@ -331,47 +151,65 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
     setActiveIdx(wrapped);
     const m = matches[wrapped];
     if (!m) return;
+    if (m.space !== activeSpace) onSwitchSpace?.(m.space);
     onSelectIds(new Set([m.entityId]));
     if (zoom && m.bbox) {
-      const win = fitWindowInCurrentCanvas(boundsToPaddedWindow(m.bbox, 24));
-      onZoomWindow(win[0], win[1]);
+      if (m.space === 'model') {
+        const win = fitWindowInCurrentCanvas(boundsToPaddedWindow(m.bbox, 24));
+        onZoomWindow(win[0], win[1]);
+      } else {
+        // Paper text is a few millimetres high: frame some of the sheet around it, in sheet millimetres.
+        const win = fitWindowInCurrentCanvas(boundsToPaddedWindow(m.bbox, 80));
+        onZoomWindow(win[0], win[1], { sheetMm: true });
+      }
     }
   };
 
-  const handleReplaceOne = () => {
-    if (!activeMatch) return;
-    const target = activeMatch;
-    onCommitDoc(
-      (d) => replaceSingleTextMatch(d, target, replacement).doc,
-      true,
-      `Find & Replace ("${query}" → "${replacement}")`,
-    );
-    onLog([`FIND: Replaced 1 occurrence of "${query}" with "${replacement}".`]);
+  /** One message for Replace and Replace All: the history lines and the banner say what was changed and skipped. */
+  const report = (count: number, skippedLocked: number, lockedLayers: readonly string[], changedIds: string[], bounds?: FindMatchItem['bbox']) => {
+    onLog(findReplaceHistoryLines(query, replacement, count, skippedLocked, lockedLayers));
+    const replaced = count === 1
+      ? trFmt("Replaced 1 occurrence of \"{v1}\" with \"{v2}\"", { v1: query, v2: replacement }, uiLang)
+      : trFmt("Replaced {v0} occurrences of \"{v1}\" with \"{v2}\"", { v0: count, v1: query, v2: replacement }, uiLang);
+    const skipped = skippedLocked > 0
+      ? trFmt("{v0} on locked layers not changed ({v1}). Unlock the layer in the Layers panel and replace again.", { v0: skippedLocked, v1: lockedLayers.join(', ') }, uiLang)
+      : '';
     onPublishOutcome({
       cmd: 'FIND',
-      summary: trFmt("Replaced 1 occurrence of \"{v0}\"", { v0: query }, uiLang),
-      tone: 'success',
-      changedIds: [target.entityId],
-      bounds: target.bbox,
+      summary: count > 0 ? (skipped ? `${replaced}. ${skipped}` : replaced) : skipped,
+      tone: count > 0 && !skipped ? 'success' : 'warn',
+      changedIds,
+      ...(bounds ? { bounds } : {}),
+    });
+  };
+
+  const handleReplaceOne = () => {
+    if (!activeMatch || activeMatch.locked) return;
+    const target = activeMatch;
+    const result = replaceSingleTextMatch(doc, target, replacement);
+    if (!result.changed) return;
+    onCommitDoc((d) => (d === doc ? result.doc : d), true, {
+      undoLabel: `Find & Replace ("${query}" → "${replacement}")`,
+      onOutcome: (applied) => {
+        // The banner's Zoom works in Model units: give it the box only for a Model match.
+        if (applied) report(1, 0, [], [target.entityId], target.space === 'model' ? target.bbox : undefined);
+      },
     });
   };
 
   const handleReplaceAll = () => {
-    if (!query || matches.length === 0) return;
-    const snap = replaceAllTextMatches(doc, query, replacement, matchCase, scopeIds);
-    if (snap.count === 0) return;
-    onCommitDoc(
-      (d) => replaceAllTextMatches(d, query, replacement, matchCase, scopeIds).doc,
-      true,
-      `Replace All (${snap.count} × "${query}")`,
-    );
-    onLog([`FIND: Replaced ${snap.count} occurrence(s) of "${query}" with "${replacement}".`]);
-    onPublishOutcome({
-      cmd: 'FIND',
-      summary:
-        trFmt("Replaced {v0} occurrence(s) of \"{v1}\" with \"{v2}\"", { v0: snap.count, v1: query, v2: replacement }, uiLang),
-      tone: 'success',
-      changedIds: snap.changedIds,
+    if (!query || search.total === 0) return;
+    const result = replaceAllTextMatches(doc, query, replacement, matchCase, scopeIds, findOpts);
+    if (result.count === 0) {
+      report(0, result.skippedLocked, result.lockedLayers, []);
+      return;
+    }
+    // One document for every space: one Ctrl+Z takes the whole Replace All back.
+    onCommitDoc((d) => (d === doc ? result.doc : d), true, {
+      undoLabel: `Replace All (${result.count} × "${query}")`,
+      onOutcome: (applied) => {
+        if (applied) report(result.count, result.skippedLocked, result.lockedLayers, result.changedIds);
+      },
     });
   };
 
@@ -387,8 +225,15 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
           <button
             type="button"
             className="mini-btn"
-            disabled={!activeMatch}
+            disabled={!activeMatch || activeMatch.locked || activeMatch.matchText === replacement}
             data-testid="find-replace-one"
+            title={
+              activeMatch?.locked
+                ? tr("This match is on a locked layer. Unlock the layer to replace it.")
+                : activeMatch && activeMatch.matchText === replacement
+                  ? trFmt("Already \"{v0}\": nothing to change.", { v0: replacement }, uiLang)
+                  : undefined
+            }
             onClick={handleReplaceOne}
           >
             {tr("Replace")}
@@ -396,11 +241,12 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
           <button
             type="button"
             className="btn-primary"
-            disabled={!query || matches.length === 0}
+            disabled={!query || replaceable === 0}
             data-testid="find-replace-all"
+            title={query && replaceable === 0 && unchangedListed > 0 ? trFmt("Already \"{v0}\": nothing to change.", { v0: replacement }, uiLang) : undefined}
             onClick={handleReplaceAll}
           >
-            {trFmt("Replace All ({v0})", { v0: matches.length }, uiLang)}
+            {trFmt("Replace All ({v0})", { v0: replaceable }, uiLang)}
           </button>
         </div>
       }
@@ -450,14 +296,40 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
             {trFmt("Selection ({v0})", { v0: selectedIds.size }, uiLang)}
           </label>
         </div>
+        {/* What is searched: before a search and when nothing is found. With matches the list names each sheet. */}
+        {(!query || search.total === 0) && (
+          <p className="prop-hint" data-testid="find-scope-hint">
+            {blockEditor
+              ? tr("Searches the block you are editing: text, MText, leaders, tables, dimension text and attributes of blocks in it.")
+              : tr("Searches Model and every layout: text, MText, leaders, tables, dimension text and block attributes. Not included: text inside block definitions, field expressions and the engineering title block that Print adds.")}
+          </p>
+        )}
+        {search.locked > 0 && (
+          <p className="prop-hint" role="status" data-testid="find-locked-note">
+            {trFmt("{v0} on locked layers will not be changed ({v1}). Unlock the layer in the Layers panel to replace them.", { v0: search.locked, v1: search.lockedLayers.join(', ') }, uiLang)}
+            {onOpenLayers && (
+              <>
+                {' '}
+                <button type="button" className="mini-btn" data-testid="find-open-layers" onClick={onOpenLayers}>
+                  {tr("Layers")}
+                </button>
+              </>
+            )}
+          </p>
+        )}
 
+        {activeMatch?.locked && (
+          <p className="prop-hint" data-testid="find-locked-match">
+            {tr("This match is on a locked layer. Unlock the layer to replace it.")}
+          </p>
+        )}
         <div className="tool-dock-nav-bar" data-testid="find-match-nav">
           <span className="tool-dock-nav-count" data-testid="find-match-count">
             {matches.length === 0
               ? query
                 ? tr("0 matches")
                 : tr("Type to search")
-              : `${safeIdx + 1} / ${matches.length}`}
+              : `${safeIdx + 1} / ${search.total}`}
           </span>
           <div className="tool-dock-nav-btns">
             <button
@@ -500,9 +372,15 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
                 type="button"
                 className={`tool-dock-match-row${i === safeIdx ? ' active' : ''}`}
                 data-testid={`find-match-row-${i}`}
+                data-locked={m.locked ? 'true' : undefined}
+                title={m.locked ? tr("This match is on a locked layer. Unlock the layer to replace it.") : undefined}
                 onClick={() => focusMatch(i, true)}
               >
-                <span className="tool-dock-match-layer">{m.layer}</span>
+                <span className="tool-dock-match-layer">
+                  {m.space !== 'model' ? `${m.spaceName} · ` : ''}
+                  {m.layer}
+                  {m.locked ? ' 🔒' : ''}
+                </span>
                 <span className="tool-dock-match-snippet">{m.snippet}</span>
               </button>
             ))}
@@ -634,7 +512,15 @@ export const QuickCalcPanel = React.memo(function QuickCalcPanel({
       <div className="tool-dock-form">
         <label>
           {tr("Expression (e.g. 1250/4 + 32.5 or 3.75 in + 10 mm)")}
-          <input type="text" data-autofocus="true" placeholder="3.75 in + 10 mm" value={expr} onChange={(e) => setExpr(e.target.value)} />
+          <input
+            type="text"
+            data-autofocus="true"
+            placeholder={tr("3.75 in + 10 mm")}
+            value={expr}
+            onChange={(e) => setExpr(e.target.value)}
+            // The result is already shown; Enter selects the sum, so typing the next one replaces it.
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.select(); } }}
+          />
         </label>
         <div className="prop-kv" style={{ background: 'var(--bg-chrome)', padding: '8px 10px', borderRadius: 4, flexWrap: 'wrap', gap: '4px 8px' }}>
           <span>{tr("Result")}</span>
@@ -1512,8 +1398,12 @@ const StylesPanel: React.FC<{
   const scopeEnts = (selectedEnts.length ? selectedEnts : doc.entities).filter((e) => editableLayer(e.layer));
   const textTargets = scopeEnts.filter((e) => e.type === 'text' || e.type === 'mtext');
   const dimTargets = selectedEnts.filter((e) => e.type === 'dimension' && editableLayer(e.layer));
-  const scopeWord = selectedEnts.length ? 'selected' : 'all';
-  const scopeLabel = (n: number) => (selectedEnts.length ? `Apply to ${n} selected` : `Apply to all ${n} in drawing`);
+  const scopeLabel = (n: number) => (selectedEnts.length
+    ? trFmt('Apply to {count} selected', { count: n }, uiLang)
+    : trFmt('Apply to all {count} in drawing', { count: n }, uiLang));
+  const giveStyleTitle = (n: number) => (selectedEnts.length
+    ? trFmt('Give selected existing text ({count}) this style', { count: n }, uiLang)
+    : trFmt('Give all existing text ({count}) this style', { count: n }, uiLang));
 
   const dimStyles = doc.dimStyles ?? [doc.dimStyle];
   const textStyles = doc.textStyles ?? [];
@@ -1636,7 +1526,7 @@ const StylesPanel: React.FC<{
                 <div key={s.name} className="layer-card" style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 6 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                     <span style={{ fontSize: 12 }}>
-                      <strong>{s.name}</strong> ({s.fontFamily}, W={s.widthFactor}{__tr(", Obl=")}{s.obliqueDeg}°{s.strokeFont && s.strokeFont !== 'none' ? `, stroke ${s.strokeFont}` : ''})
+                      <strong>{s.name}</strong> ({s.fontFamily}, W={s.widthFactor}{__tr(", Obl=")}{s.obliqueDeg}°{s.strokeFont && s.strokeFont !== 'none' ? `, ${trFmt('stroke {font}', { font: s.strokeFont }, uiLang)}` : ''})
                     </span>
                     <button
                       type="button"
@@ -1644,7 +1534,7 @@ const StylesPanel: React.FC<{
                       style={{ flex: '0 0 auto' }}
                       onClick={() => onCommitDoc((d) => ({ ...d, currentTextStyle: s.name }), false)}
                     >
-                      {doc.currentTextStyle === s.name ? 'Active' : 'Use'}
+                      {doc.currentTextStyle === s.name ? tr('Active', 'Aktiv') : tr('Use', 'Brug')}
                     </button>
                   </div>
                   <div style={{ display: 'flex', gap: 4 }}>
@@ -1652,7 +1542,7 @@ const StylesPanel: React.FC<{
                       type="button"
                       className="mini-btn"
                       disabled={textTargets.length === 0}
-                      title={`Give ${scopeWord} existing text (${textTargets.length}) this style`}
+                      title={giveStyleTitle(textTargets.length)}
                       onClick={() => {
                         const ids = new Set(textTargets.map((e) => e.id));
                         onCommitDoc(
@@ -1738,7 +1628,7 @@ const StylesPanel: React.FC<{
             </label>
             <label>
               {__tr("Unit Suffix")}
-              <input type="text" placeholder={doc.settings.units === 'in' ? 'e.g. in' : 'e.g. mm'} value={dsSuffix} onChange={(e) => setDsSuffix(e.target.value)} />
+              <input type="text" placeholder={doc.settings.units === 'in' ? tr('e.g. in', 'fx in') : tr('e.g. mm', 'fx mm')} value={dsSuffix} onChange={(e) => setDsSuffix(e.target.value)} />
             </label>
             <label>
               {__tr("Tolerance Mode")}
@@ -1761,8 +1651,8 @@ const StylesPanel: React.FC<{
                 </label>
                 <p className="prop-hint span-2" style={{ margin: 0 }}>
                   {dsTolMode === 'limits'
-                    ? 'Both limits use the same rounded measurement, retaining a second decimal when needed. Extra digits preserve the entered tolerances.'
-                    : 'Tolerances use Precision, with extra digits when needed to show the entered tolerances accurately.'}
+                    ? tr('Both limits use the same rounded measurement, retaining a second decimal when needed. Extra digits preserve the entered tolerances.', 'Begge grænser bruger den samme afrundede måling og beholder en ekstra decimal, når det er nødvendigt. Ekstra cifre bevarer de indtastede tolerancer.')
+                    : tr('Tolerances use Precision, with extra digits when needed to show the entered tolerances accurately.', 'Tolerancer bruger Præcision med ekstra cifre, når det er nødvendigt for at vise de indtastede tolerancer nøjagtigt.')}
                 </p>
               </>
             )}
@@ -1821,7 +1711,7 @@ const StylesPanel: React.FC<{
                         onLog([`DIMSTYLE: Active dimension style set to "${ds.name}".`]);
                       }}
                     >
-                      {doc.dimStyle.name === ds.name ? 'Active' : 'Set Current'}
+                      {doc.dimStyle.name === ds.name ? tr('Active', 'Aktiv') : tr('Set Current', 'Gør aktuel')}
                     </button>
                   </div>
                   <div style={{ display: 'flex', gap: 4 }}>
@@ -1850,7 +1740,7 @@ const StylesPanel: React.FC<{
                         });
                       }}
                     >
-                      {dimTargets.length ? `Apply to ${dimTargets.length} selected` : 'Apply to selection'}
+                      {dimTargets.length ? trFmt('Apply to {count} selected', { count: dimTargets.length }, uiLang) : tr('Apply to selection', 'Anvend på markering')}
                     </button>
                   </div>
                 </div>
@@ -2173,7 +2063,7 @@ export interface ToolDockHostProps {
   ) => void;
   onLog: (lines: string[]) => void;
   onSelectIds: (ids: Set<string>) => void;
-  onZoomWindow: (p1: Point2D, p2: Point2D) => void;
+  onZoomWindow: (p1: Point2D, p2: Point2D, options?: { sheetMm?: boolean }) => void;
   onRestoreCamera: (cam: CameraState) => void;
   onSaveNamedView: (name: string) => void;
   onDeleteNamedView: (id: string) => void;
@@ -2184,6 +2074,10 @@ export interface ToolDockHostProps {
   onRunHostAction: (action: string) => void;
   onUxOverlayChange: (overlay: UxCanvasOverlay | null) => void;
   onPublishOutcome: (outcome: Omit<CommandOutcomeBanner, 'id'>) => void;
+  /** Switches between Model and a layout (Find & Replace shows a match on another sheet). */
+  onSwitchSpace?: (space: string) => void;
+  /** The tab is in the Block Editor. */
+  blockEditor?: boolean;
 }
 
 export const ToolDockHost: React.FC<ToolDockHostProps> = ({
@@ -2221,6 +2115,8 @@ export const ToolDockHost: React.FC<ToolDockHostProps> = ({
   onRunHostAction,
   onUxOverlayChange,
   onPublishOutcome,
+  onSwitchSpace,
+  blockEditor = false,
 }) => {
   const { tr } = useUiI18n();
   const simpleCommit = (patch: (d: CadDocument) => CadDocument, pushUndo = true, undoLabel?: string) => {
@@ -2328,10 +2224,13 @@ export const ToolDockHost: React.FC<ToolDockHostProps> = ({
         onClose={onClose}
         onSelectIds={onSelectIds}
         onZoomWindow={onZoomWindow}
-        onCommitDoc={simpleCommit}
+        onCommitDoc={onCommitDoc}
         onLog={onLog}
         onUxOverlayChange={onUxOverlayChange}
         onPublishOutcome={onPublishOutcome}
+        onSwitchSpace={onSwitchSpace}
+        onOpenLayers={() => onRunHostAction('layers')}
+        blockEditor={blockEditor}
       />
     );
   }

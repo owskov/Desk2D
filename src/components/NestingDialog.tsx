@@ -9,13 +9,19 @@ import {
   documentBBox,
   extractDroppedFiles,
   hasFileDragPayload,
+  isEntityVisible,
   WorkerAbortError,
 } from '@core/index';
 import {
   buildCompositeNestDocument,
   buildSheetLocalExportDocument,
   closeRemnantPolyline,
+  countNestDuplicates,
+  diagnoseOpenOutlines,
   disambiguateSourceFileName,
+  findNonPartSuspects,
+  isNonCuttingLayer,
+  removeNestDuplicates,
   getDefaultCamParamsForUnits,
   getSheetPresetsForUnits,
   NEST_FILL_BASE_BUDGET_MS,
@@ -45,9 +51,23 @@ import {
   type NestQuality,
   type NestResult,
   type NestRotationPresetId,
+  type NestNonPartSuspect,
+  type NestOpenOutline,
   type SkippedNestEntity,
+  nestExportButtonLabel,
+  nestExportFiles,
+  nestExportScopeNote,
+  nestExportScopeOptions,
+  nestExportScopeValue,
+  nestSheetFilesMessage,
+  normalizeNestExportScope,
+  parseNestExportScope,
+  type NestExportScope,
 } from '@cam/index';
+import { NestPrepPanel, type NestSuspectState } from './NestPrepPanel';
+import { historyCount, historyJoin, historyLine } from '@core/historyMessage';
 import { writeDxf } from '@dxf/index';
+import { createZipArchive } from '@export/zipPackager';
 import { bboxFromPoints, type Point2D } from '@geom/index';
 import {
   NESTING_FILE_ACCEPT,
@@ -74,7 +94,8 @@ export interface NestingDialogProps {
     onOutcome?: (applied: boolean) => void,
     zoomExtents?: boolean,
   ) => void;
-  onDownloadText: (fileName: string, content: string, mime?: string) => void;
+  /** Downloads one file: text, or bytes (the ZIP of one cutting file per sheet). */
+  onDownloadText: (fileName: string, content: string | Uint8Array, mime?: string) => void;
   onClose: () => void;
   /** Remnant nesting (Preview / Experimental) is on: shows the Stock sheet / Remnant switch. */
   remnantEnabled?: boolean;
@@ -84,6 +105,8 @@ export interface NestingDialogProps {
   onStartRemnantPick?: () => void;
   /** Undoable drawing repair that is not a nesting result (e.g. closing an open remnant outline). */
   onRepairDoc?: (updater: (d: CadDocument) => CadDocument, logMsg: string) => void;
+  /** Close the Studio, select these objects and zoom to p1–p2 (an outline that does not close), with a history line. */
+  onShowOnDrawing?: (ids: readonly string[], p1: Point2D, p2: Point2D, logLine: string) => void;
 }
 
 type SourceScope = 'selection' | 'all' | 'files-only';
@@ -95,6 +118,10 @@ interface NestDialogDraft {
   sheetSource: SheetSource;
   remnantId: string | null;
   scope: SourceScope;
+  /** The stock sheet (preset and size), so a round trip to the drawing keeps it. */
+  presetId?: string;
+  sheetWStr?: string;
+  sheetHStr?: string;
   spacingStr: string;
   marginStr: string;
   kerfStr: string;
@@ -105,8 +132,16 @@ interface NestDialogDraft {
   partEnabled: Record<string, boolean>;
   partQty: Record<string, number>;
   partRot: Record<string, NestPartRotOverride>;
+  /** Check before cutting: the gap tolerance and the title block / frame choices. */
+  bridgeTol?: number | null;
+  nonPartChoice?: Record<string, NestSuspectState>;
+  /** "Show on Drawing": the next opening of the Studio for this drawing before this time brings the settings back. */
+  returnUntil?: number;
 }
 let keptDraft: NestDialogDraft | null = null;
+const NEST_UNIT_TO_MM: Record<string, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
+/** How long settings wait for the return after "Show on Drawing". */
+const SHOW_ON_DRAWING_KEEP_MS = 30 * 60 * 1000;
 
 /** Plain-language reason (and remedy) for an outline that cannot be used as a remnant. */
 function remnantProblemText(
@@ -129,6 +164,12 @@ function remnantProblemText(
     default:
       return tr('The picked remnant is no longer in the drawing. Pick its outline again.');
   }
+}
+
+/** "2500 × 1250 mm (Euro Metal)": the size stays, the name in brackets is shown in the UI language (tekstfejl-samlekort-2). */
+export function sheetPresetLabel(label: string, tr: (text: string, ctx?: string) => string): string {
+  const m = /^(.+) \((.+)\)$/.exec(label);
+  return m ? `${m[1]} (${tr(m[2], 'nestPreset')})` : label;
 }
 
 const PALETTE_COUNT = 10;
@@ -247,6 +288,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   initialTab,
   onStartRemnantPick,
   onRepairDoc,
+  onShowOnDrawing,
 }) => {
   const { tr: __tr, trFmt: __trFmt, lang } = useUiI18n();
   // The engine names unnamed parts "Part #3", "Disc #4" …; show the kind word in the user's language.
@@ -255,7 +297,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   // Settings kept for a remnant pick on the canvas come back once, for the same drawing only.
   const restoredRef = useRef<NestDialogDraft | null | undefined>(undefined);
   if (restoredRef.current === undefined) {
-    const back = initialTab === 'resume' || initialTab?.startsWith('remnant:');
+    const back = initialTab === 'resume' || initialTab?.startsWith('remnant:') || (keptDraft?.returnUntil ?? 0) > Date.now();
     restoredRef.current = back && keptDraft?.docId === doc.id ? keptDraft : null;
     keptDraft = null;
   }
@@ -295,6 +337,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const [importNotices, setImportNotices] = useState<ImportNotice[]>([]);
   const [removedUndo, setRemovedUndo] = useState<RemovedSourceUndo | null>(null);
   const [confirmClosePending, setConfirmClosePending] = useState(false);
+  /** Remove duplicates changed the drawing in this session: closing keeps that change (Ctrl+Z undoes it). */
+  const [drawingCleaned, setDrawingCleaned] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
 
   const activeImportBatchesRef = useRef(0);
@@ -350,17 +394,95 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       .map((e) => e.id);
   }, [doc.entities, effectiveScope, includeBaseDoc, remnantEntityIds, selectedPartIds]);
 
-  const composite = useMemo(
-    () =>
-      buildCompositeNestDocument(doc, baseEntityIds, includeBaseDoc, externalSources, {
-        groupHoles,
-        attachMarkings: true,
-        autoChainOpenContours: autoChain,
-        resolveBlocks,
-        excludeNonCuttingLayers: excludeNonCutting,
-      }),
-    [doc, baseEntityIds, includeBaseDoc, externalSources, groupHoles, autoChain, resolveBlocks, excludeNonCutting],
+  // Check before cutting (nesting-rodet-fil-01). bridgeTol: chaining tolerance chosen with "Close gaps up to …".
+  const defaultChainTol = useMemo(() => 0.05 / (NEST_UNIT_TO_MM[doc.settings.units] ?? 1), [doc.settings.units]);
+  const [bridgeTol, setBridgeTol] = useState<number | null>(restored?.bridgeTol ?? null);
+  const [nonPartChoice, setNonPartChoice] = useState<Record<string, NestSuspectState>>(restored?.nonPartChoice ?? {});
+  const [prepFailed, setPrepFailed] = useState<{ kind: 'duplicates' | 'bridge'; ids: string[] } | null>(null);
+  const [prepNotice, setPrepNotice] = useState<string | null>(null);
+  /** The drawing before the last Remove duplicates: its result is shown only while that change stands. */
+  const prepDocRef = useRef<CadDocument | null>(null);
+  const suspectState = useCallback(
+    (s: NestNonPartSuspect): NestSuspectState => nonPartChoice[s.key] ?? (s.certain ? 'left-out' : 'included'),
+    [nonPartChoice],
   );
+
+  // A title block or drawing frame is never a part without a word: a sure one is left out (it can be nested with one
+  // click), an unsure one stays with a warning. Leaving a frame out can free the parts it held, so look again.
+  const { composite, suspects } = useMemo(() => {
+    const opts = {
+      groupHoles,
+      attachMarkings: true,
+      autoChainOpenContours: autoChain,
+      chainTolerance: bridgeTol ?? undefined,
+      resolveBlocks,
+      excludeNonCuttingLayers: excludeNonCutting,
+    };
+    let ids = baseEntityIds;
+    let comp = buildCompositeNestDocument(doc, ids, includeBaseDoc, externalSources, opts);
+    const found: NestNonPartSuspect[] = [];
+    const seen = new Set<string>();
+    for (let round = 0; includeBaseDoc && round < 4; round++) {
+      const drawingParts = comp.parts.filter((p) => comp.partMetaById.get(p.id)?.sourceKind === 'drawing');
+      const fresh = findNonPartSuspects(comp.compositeDoc, drawingParts).filter((x) => !seen.has(x.key));
+      if (fresh.length === 0) break;
+      for (const x of fresh) {
+        seen.add(x.key);
+        found.push(x);
+      }
+      const drop = new Set(fresh.filter((x) => x.outerIds.length > 0 && suspectState(x) === 'left-out').flatMap((x) => x.outerIds));
+      if (drop.size === 0) break;
+      ids = ids.filter((id) => !drop.has(id));
+      comp = buildCompositeNestDocument(doc, ids, includeBaseDoc, externalSources, opts);
+    }
+    return { composite: comp, suspects: found };
+  }, [doc, baseEntityIds, includeBaseDoc, externalSources, groupHoles, autoChain, bridgeTol, resolveBlocks, excludeNonCutting, suspectState]);
+  // A sure title block inside a block that also holds real parts cannot be left out by id: its row starts unticked.
+  const defaultOffParts = useMemo(
+    () => new Set(suspects.filter((x) => x.outerIds.length === 0 && suspectState(x) === 'left-out').map((x) => x.partId)),
+    [suspects, suspectState],
+  );
+
+  // The geometry that feeds the parts: every visible line, arc, circle and polyline of the drawing in scope.
+  const prepScopeIds = useMemo(() => {
+    if (!includeBaseDoc) return [];
+    const inScope = new Set(composite.activeDocEntityIds);
+    return doc.entities
+      .filter((e) =>
+        inScope.has(e.id) &&
+        (e.type === 'line' || e.type === 'arc' || e.type === 'circle' || e.type === 'polyline') &&
+        isEntityVisible(e, doc) &&
+        !(excludeNonCutting && isNonCuttingLayer(e.layer)),
+      )
+      .map((e) => e.id);
+  }, [composite.activeDocEntityIds, doc, excludeNonCutting, includeBaseDoc]);
+  // The parts tell which lines close an outline: those are never a copy of the polyline edge they lie on.
+  const drawingParts = useMemo(
+    () => composite.parts.filter((p) => composite.partMetaById.get(p.id)?.sourceKind === 'drawing'),
+    [composite],
+  );
+  const duplicateCount = useMemo(() => countNestDuplicates(doc, prepScopeIds, { parts: drawingParts }), [doc, drawingParts, prepScopeIds]);
+  const openOutlines = useMemo<NestOpenOutline[]>(
+    () =>
+      includeBaseDoc && autoChain
+        ? diagnoseOpenOutlines(
+            doc,
+            composite.skipped.filter((sk) => composite.activeDocEntityIds.has(sk.entityId)),
+            drawingParts,
+            { chainTolerance: bridgeTol ?? defaultChainTol, scopeIds: prepScopeIds },
+          )
+        : [],
+    [autoChain, bridgeTol, composite, defaultChainTol, doc, drawingParts, includeBaseDoc, prepScopeIds],
+  );
+  const prepFailedByKey = useMemo(() => {
+    const m = new Map<string, 'duplicates' | 'bridge'>();
+    if (!prepFailed) return m;
+    const tried = new Set(prepFailed.ids);
+    for (const o of openOutlines) if (o.entityIds.some((id) => tried.has(id))) m.set(o.key, prepFailed.kind);
+    return m;
+  }, [openOutlines, prepFailed]);
+  const discsInOpenOutline = useMemo(() => new Set(openOutlines.flatMap((o) => o.discPartIds)), [openOutlines]);
+  const suspectByPart = useMemo(() => new Map(suspects.map((x) => [x.partId, x])), [suspects]);
 
   // Pick a sensible initial sheet preset that fits BOTH the largest part AND total part area (~1.35x)
   const pickBestPresetForParts = useCallback(
@@ -389,10 +511,10 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const initialPreset = useMemo(() => pickBestPresetForParts(composite.parts), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Sheet & spacing settings
-  const sheetTouchedRef = useRef(false);
-  const [presetId, setPresetId] = useState<string>(initialPreset.id);
-  const [sheetWStr, setSheetWStr] = useState<string>(String(initialPreset.width));
-  const [sheetHStr, setSheetHStr] = useState<string>(String(initialPreset.height));
+  const sheetTouchedRef = useRef(restored?.sheetWStr !== undefined);
+  const [presetId, setPresetId] = useState<string>(restored?.presetId ?? initialPreset.id);
+  const [sheetWStr, setSheetWStr] = useState<string>(restored?.sheetWStr ?? String(initialPreset.width));
+  const [sheetHStr, setSheetHStr] = useState<string>(restored?.sheetHStr ?? String(initialPreset.height));
   const [spacingStr, setSpacingStr] = useState<string>(restored?.spacingStr ?? String(camDefaults.partSpacing));
   const [marginStr, setMarginStr] = useState<string>(restored?.marginStr ?? String(camDefaults.partSpacing));
   const [kerfStr, setKerfStr] = useState<string>(restored?.kerfStr ?? '0');
@@ -449,6 +571,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
 
   // Per-part spreadsheet overrides
   const [partEnabled, setPartEnabled] = useState<Record<string, boolean>>(restored?.partEnabled ?? {});
+  const isPartOn = useCallback((id: string) => partEnabled[id] ?? !defaultOffParts.has(id), [partEnabled, defaultOffParts]);
   const [partQty, setPartQty] = useState<Record<string, number>>(restored?.partQty ?? {});
   const [qtyDrafts, setQtyDrafts] = useState<Record<string, string>>({});
   const [partRot, setPartRot] = useState<Record<string, NestPartRotOverride>>(restored?.partRot ?? {});
@@ -506,6 +629,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   /** Visible note when a typed or pasted quantity was above the per-part limit and was lowered to it. */
   const [qtyNotice, setQtyNotice] = useState<string | null>(null);
   const [activeSheetIdx, setActiveSheetIdx] = useState<number | 'all'>(0);
+  // What Export Sheet DXF writes. Every sheet by default; one file or a single sheet only when chosen on purpose.
+  const [exportScope, setExportScope] = useState<NestExportScope>('each');
   const [previewZoom, setPreviewZoom] = useState(1);
   const [showPartLabels, setShowPartLabels] = useState(true);
   const [hoveredPartId, setHoveredPartId] = useState<string | null>(null);
@@ -907,7 +1032,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     const partKeyTokens: string[] = [];
 
     for (const p of composite.parts) {
-      const enabled = partEnabled[p.id] ?? true;
+      const enabled = isPartOn(p.id);
       const q = enabled ? Math.max(1, partQty[p.id] ?? 1) : 0;
       quantities[p.id] = q;
       reqMap.set(p.id, q);
@@ -935,6 +1060,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       allowPartInHole,
       groupHoles,
       autoChainOpenContours: autoChain,
+      chainTolerance: bridgeTol ?? undefined,
       resolveBlocks,
       excludeNonCuttingLayers: excludeNonCutting,
       outputLayer: useDedicatedLayer ? 'NESTED' : undefined,
@@ -962,6 +1088,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       allowPartInHole,
       groupHoles,
       autoChain,
+      bridgeTol ?? '-',
       resolveBlocks,
       excludeNonCutting,
       placementMode,
@@ -977,6 +1104,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   }, [
     allowPartInHole,
     autoChain,
+    bridgeTol,
+    isPartOn,
     composite.parts,
     composite.sourceEntityIds.length,
     computeOrigin,
@@ -1173,7 +1302,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                   sheets: relabeledResult.sheetsUsed,
                   pct: relabeledResult.utilizationPct.toFixed(1),
                   ms: relabeledResult.durationMs,
-                  engine: usedWorker ? ' · Worker' : '',
+                  engine: usedWorker ? ` · ${__tr('in background', 'nestEngine')}` : '',
                 },
               )}${fillNote}${budgetNote}.`
             : __trFmt('0 parts placed — check sheet size vs part dimensions ({count} oversized).', {
@@ -1265,8 +1394,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
 
   // Master select-all checkbox state
   const enabledVisibleCount = useMemo(
-    () => visibleParts.filter((p) => partEnabled[p.id] ?? true).length,
-    [partEnabled, visibleParts],
+    () => visibleParts.filter((p) => isPartOn(p.id)).length,
+    [isPartOn, visibleParts],
   );
   const allVisibleEnabled = visibleParts.length > 0 && enabledVisibleCount === visibleParts.length;
   const someVisibleEnabled = enabledVisibleCount > 0 && enabledVisibleCount < visibleParts.length;
@@ -1361,7 +1490,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       if (idx < 0 || idx >= visibleParts.length - 1) return;
       const targets = visibleParts.slice(idx + 1);
       if (col === 'qty') {
-        const srcEnabled = partEnabled[partId] ?? true;
+        const srcEnabled = isPartOn(partId);
         const srcQty = Math.max(1, partQty[partId] ?? 1);
         setFillSheetMode(false);
         setPartEnabled((prev) => {
@@ -1393,7 +1522,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         setStatusMsg(`Filled Rotation (${label}) down ${targets.length} row(s).`);
       }
     },
-    [partEnabled, partQty, partRot, visibleParts],
+    [isPartOn, partEnabled, partQty, partRot, visibleParts],
   );
 
   const handleSpreadsheetPaste = useCallback(
@@ -1672,20 +1801,43 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   };
 
   // Export clean, bed-zeroed (0,0) Sheet DXF (with sanitized CAD-legal cutting layers)
+  // Every sheet by default (nesting-alle-plader-01): one DXF per sheet, zeroed at (0, 0), in a ZIP when there are
+  // several; all sheets in one file, or one sheet, only when chosen in the Export list beside the button.
   const handleExportSheetDxf = () => {
     if (!isPreviewFresh || !previewSnapshot || !previewResult) return;
-    const built = buildSheetLocalExportDocument(previewSnapshot.compositeDoc, previewResult, activeSheetIdx, {
-      includeFrames: includeFramesInDxf,
-      includeLabels: includeFramesInDxf,
-    });
-    if (!built) return;
-    const dxfText = writeDxf(built.exportDoc);
+    const sheetCount = previewResult.sheets.length;
+    const scope = normalizeNestExportScope(exportScope, sheetCount);
+    const opts = { includeFrames: includeFramesInDxf, includeLabels: includeFramesInDxf };
     const baseName = doc.name.replace(/\W+/g, '_') || 'desk2d';
-    onDownloadText(`${baseName}_nested_${built.suffix}.dxf`, dxfText, 'application/dxf');
+    const filters: Array<number | 'all'> = scope === 'combined' ? ['all'] : nestExportFiles(scope, sheetCount).map((f) => f[0]);
+    const built = filters.map((filter) => buildSheetLocalExportDocument(previewSnapshot.compositeDoc, previewResult, filter, opts));
+    if (built.length === 0 || built.some((b) => !b)) return;
+    const files = built.map((b) => ({ name: `${baseName}_nested_${b!.suffix}.dxf`, data: writeDxf(b!.exportDoc) }));
+    let fileName: string;
+    if (files.length === 1) {
+      fileName = files[0].name;
+      onDownloadText(fileName, files[0].data, 'application/dxf');
+    } else {
+      fileName = `${baseName}_nested_sheets.zip`;
+      onDownloadText(fileName, createZipArchive(files), 'application/zip');
+    }
     setStatusMsg(
-      `Exported ${built.suffix.replace('_', ' ')} DXF zeroed at (0, 0) (${built.partEntityIds.length} part entities${includeFramesInDxf ? ' + frame' : ''}).`,
+      nestSheetFilesMessage({
+        scope,
+        sheets: previewResult.sheets.map((sh) => ({ parts: sh.placedCount, textsLeft: sh.textsLeft, linesLeft: sh.linesLeft })),
+        unplaced: previewResult.leftOut?.unplaced ?? previewResult.unplacedIds.length,
+        file: fileName,
+        format: 'DXF',
+        remnant: Boolean(previewResult.remnant),
+        lang,
+      }),
     );
   };
+  const exportSheetCount = previewResult?.sheets.length ?? 0;
+  const exportScopeNow = normalizeNestExportScope(exportScope, exportSheetCount);
+  const exportNote = previewResult
+    ? nestExportScopeNote(exportScopeNow, previewResult.sheets.map((sh) => ({ parts: sh.placedCount })), lang)
+    : '';
 
   const renderSheetW = previewResult?.effectiveSheetWidth ?? sheetW;
   const renderSheetH = previewResult?.effectiveSheetHeight ?? sheetH;
@@ -1774,13 +1926,14 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const initialSignature = useRef(configSignature);
   unappliedRef.current = !applyDisabled && initialSignature.current !== configSignature;
 
-  const startRemnantPick = () => {
-    if (!onStartRemnantPick) return;
-    keptDraft = {
+  const makeDraft = (sheet: SheetSource): NestDialogDraft => ({
       docId: doc.id,
-      sheetSource: 'remnant',
+      sheetSource: sheet,
       remnantId,
       scope,
+      presetId,
+      sheetWStr,
+      sheetHStr,
       spacingStr,
       marginStr,
       kerfStr,
@@ -1791,9 +1944,76 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       partEnabled,
       partQty,
       partRot,
-    };
+      bridgeTol,
+      nonPartChoice,
+  });
+  const startRemnantPick = () => {
+    if (!onStartRemnantPick) return;
+    keptDraft = makeDraft('remnant');
     onStartRemnantPick();
   };
+
+  // --- Check before cutting -------------------------------------------------------------------------------------
+  const prepCount = (count: number, one: string, many: string) => __trFmt(count === 1 ? one : many, { count }, 'nestPrep');
+  const prepFmt = (v: number) => {
+    const t = v.toFixed(Math.max(dimPrec, 2));
+    return t.includes('.') ? t.replace(/0+$/, '').replace(/\.$/, '') : t;
+  };
+  const removeDuplicatesFromParts = () => {
+    if (!onRepairDoc || duplicateCount.total === 0) return;
+    const ids = prepScopeIds;
+    const c = duplicateCount;
+    const list = historyJoin([
+      ...(c.lines ? [historyCount(c.lines, '1 line', '{count} lines')] : []),
+      ...(c.arcs ? [historyCount(c.arcs, '1 arc', '{count} arcs')] : []),
+      ...(c.circles ? [historyCount(c.circles, '1 circle', '{count} circles')] : []),
+      ...(c.other ? [historyCount(c.other, '1 other object', '{count} other objects')] : []),
+    ]);
+    const tried = openOutlines.filter((o) => o.fix === 'remove-duplicates').flatMap((o) => o.entityIds);
+    onRepairDoc(
+      (d) => {
+        const res = removeNestDuplicates(d, ids, { parts: d === doc ? drawingParts : undefined });
+        return res.count.total > 0 ? { ...res.doc, modifiedAt: new Date().toISOString() } : d;
+      },
+      historyLine('NEST: Removed duplicates: {list} (Ctrl+Z undoes).', { list }),
+    );
+    setPrepFailed(tried.length ? { kind: 'duplicates', ids: tried } : null);
+    prepDocRef.current = doc;
+    setPrepNotice(prepCount(c.total, 'Removed 1 duplicate. Ctrl+Z undoes it.', 'Removed {count} duplicates. Ctrl+Z undoes it.'));
+    setDrawingCleaned(true);
+  };
+  const bridgeGaps = (tol: number, outlines: readonly NestOpenOutline[]) => {
+    setBridgeTol((prev) => Math.max(prev ?? 0, tol));
+    setPrepFailed({ kind: 'bridge', ids: outlines.flatMap((o) => o.entityIds) });
+    setPrepNotice(null);
+  };
+  const resetBridge = () => {
+    setBridgeTol(null);
+    setPrepFailed(null);
+  };
+  const showOutlineOnDrawing = (o: NestOpenOutline) => {
+    if (!onShowOnDrawing) return;
+    keptDraft = { ...makeDraft(sheetSource), returnUntil: Date.now() + SHOW_ON_DRAWING_KEEP_MS };
+    const { minX, minY, maxX, maxY } = o.bbox;
+    const pad = Math.max(maxX - minX, maxY - minY) * 0.15;
+    onShowOnDrawing(
+      o.entityIds,
+      { x: minX - pad, y: minY - pad },
+      { x: maxX + pad, y: maxY + pad },
+      historyLine(
+        'NEST: Selected the outline that does not close ({w} × {h} {units}, {count} objects). Fix it, then open 2D Nesting again: your settings are kept.',
+        { w: prepFmt(maxX - minX), h: prepFmt(maxY - minY), units: doc.settings.units, count: o.objects },
+      ),
+    );
+  };
+  const setSuspect = (x: NestNonPartSuspect, next: NestSuspectState) => {
+    setNonPartChoice((prev) => ({ ...prev, [x.key]: next }));
+    if (x.outerIds.length === 0) setPartEnabled((prev) => ({ ...prev, [x.partId]: next === 'included' }));
+  };
+  // A cleanup that was undone (Ctrl+Z) or replaced is no longer reported.
+  const duplicatesTried = prepDocRef.current !== null && prepDocRef.current !== doc && prepDocRef.current.modifiedAt !== doc.modifiedAt;
+  const visiblePrepFailed = prepFailed?.kind === 'bridge' ? (bridgeTol !== null ? prepFailedByKey : new Map()) : duplicatesTried ? prepFailedByKey : new Map();
+  const prepSuspects = suspects.map((x) => ({ suspect: x, state: suspectState(x), label: showPartLabel(x.label) }));
   const remnantFix = remnant && !remnant.ok ? remnant.fix : undefined;
   const closeRemnantOutline = () => {
     if (!remnantFix || !onRepairDoc) return;
@@ -1934,6 +2154,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 : externalSources.length > 0
                   ? __trFmt('Discard {count} added file(s) and your Qty/Rotation changes?', { count: externalSources.length })
                   : __tr('Discard your Qty/Rotation changes?')}
+              {drawingCleaned && (
+                <> {__tr('The removed duplicates stay removed from the drawing; Ctrl+Z after closing brings them back.', 'nestPrep')}</>
+              )}
             </span>
             <div className="nest-confirm-close-actions">
               {!applyDisabled && <button type="button" className="mini-btn accent" onClick={handleApplyToDrawing}>{lang === 'da' ? 'Overfør til tegning' : __tr("Apply to Drawing")}</button>}
@@ -2040,7 +2263,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 >
                   {presets.map((pr) => (
                     <option key={pr.id} value={pr.id}>
-                      {pr.label}
+                      {sheetPresetLabel(pr.label, __tr)}
                     </option>
                   ))}
                   <option value="custom">{__tr("Custom Size")}</option>
@@ -2295,6 +2518,22 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         <div className="nest-studio-body">
           {/* LEFT PANE: File Intake + Excel-Style Parts Spreadsheet */}
           <section className="nest-parts-pane" aria-label={__tr("Parts and Files Spreadsheet")}>
+            <NestPrepPanel
+              doc={doc}
+              dimPrec={dimPrec}
+              duplicates={duplicateCount}
+              outlines={openOutlines}
+              failed={visiblePrepFailed}
+              suspects={prepSuspects}
+              bridgeTolerance={bridgeTol}
+              defaultTolerance={defaultChainTol}
+              notice={duplicatesTried ? prepNotice : null}
+              onRemoveDuplicates={removeDuplicatesFromParts}
+              onBridge={bridgeGaps}
+              onResetBridge={resetBridge}
+              onShowOnDrawing={onShowOnDrawing ? showOutlineOnDrawing : undefined}
+              onSuspect={setSuspect}
+            />
             {/* File Intake / Dropzone Bar */}
             {composite.parts.length === 0 && externalSources.length === 0 ? (
               <div data-testid="nest-dropzone" className="nest-dropzone prominent-full">
@@ -2580,7 +2819,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                       {visibleParts.map((part, rowIdx) => {
                         const colorIdx = partColorMap.get(part.id) ?? rowIdx;
                         const meta = composite.partMetaById.get(part.id);
-                        const enabled = partEnabled[part.id] ?? true;
+                        const enabled = isPartOn(part.id);
                         const qty = Math.max(1, partQty[part.id] ?? 1);
                         const qtyDisplay =
                           qtyDrafts[part.id] !== undefined ? qtyDrafts[part.id] : enabled ? String(qty) : '0';
@@ -2643,6 +2882,18 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                                     )}
                                     {part.sourceKind === 'chained' && (
                                       <span className="nest-tag chained">{__tr("chained")}</span>
+                                    )}
+                                    {suspectByPart.has(part.id) && (
+                                      <span className="nest-tag warn" data-testid="nest-part-suspect-tag">
+                                        {suspectByPart.get(part.id)!.kind === 'frame'
+                                          ? __tr('frame?', 'nestPrep')
+                                          : suspectByPart.get(part.id)!.kind === 'marking'
+                                            ? __tr('bend or marking layer', 'nestPrep')
+                                            : __tr('title block?', 'nestPrep')}
+                                      </span>
+                                    )}
+                                    {discsInOpenOutline.has(part.id) && (
+                                      <span className="nest-tag warn" data-testid="nest-part-in-open-tag">{__tr('in open outline', 'nestPrep')}</span>
                                     )}
                                     {meta?.unitConvertedFrom && (
                                       <span
@@ -2943,7 +3194,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 <span className="nest-kpi-label">{__tr("Solver")}</span>
                 <strong className="nest-kpi-val mono">
                   {busy
-                    ? __tr('Running…')
+                    ? __tr('Running…', 'nest')
                     : previewInvalidReason === 'error'
                       ? __tr('Failed', 'tekstfejl')
                       : previewInvalidReason === 'cancelled'
@@ -3320,15 +3571,43 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
             {statusMsg || (composite.parts.length > 0 && totalRequestedCopies > 0 && !previewResult && previewInvalidReason === null ? __tr('Preparing sheet preview…') : __tr('Ready.', 'nest'))}
           </div>
           <div className="nest-footer-actions">
+            {duplicateCount.total + duplicateCount.linked > 0 && (
+              <span className="nest-prep-chip" data-testid="nest-prep-chip" role="status">
+                ⚠ {prepCount(duplicateCount.total + duplicateCount.linked, '1 duplicate is cut twice', '{count} duplicates are cut twice')}
+              </span>
+            )}
+            {exportSheetCount > 1 && (
+              <>
+                <span
+                  className={`nest-export-note${typeof exportScopeNow === 'number' ? ' warn' : ''}`}
+                  data-testid="nest-export-sheets-note"
+                  role="status"
+                >
+                  {typeof exportScopeNow === 'number' ? '⚠ ' : ''}
+                  {exportNote}
+                </span>
+                <select
+                  className="nest-export-scope"
+                  data-testid="nest-export-scope"
+                  aria-label={__tr('Sheets in the DXF export', 'nestFiles')}
+                  value={nestExportScopeValue(exportScopeNow)}
+                  onChange={(e) => setExportScope(parseNestExportScope(e.target.value))}
+                >
+                  {nestExportScopeOptions(exportSheetCount, lang).map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </select>
+              </>
+            )}
             <button
               type="button"
               data-testid="nest-export-dxf-btn"
               className="mini-btn"
               disabled={applyDisabled}
               onClick={handleExportSheetDxf}
-              title={__tr("Download active sheet zeroed at (0, 0) as clean DXF")}
+              title={__tr('Download the sheets zeroed at (0, 0) as clean DXF', 'nestFiles')}
             >
-              {__tr("Export Sheet DXF")}
+              {nestExportButtonLabel(exportScopeNow, exportSheetCount, lang)}
             </button>
             <button type="button" className="mini-btn" onClick={() => requestClose(false)}>
               {__tr("Cancel")}

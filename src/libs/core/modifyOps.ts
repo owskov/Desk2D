@@ -41,6 +41,7 @@ import {
   PolylineVertex,
   projectPointOnLine,
   sampleAlongPrimitives,
+  type SampleAlongOptions,
   sampleEllipse,
   trimArcByAngles,
   trimCircleByAngles,
@@ -2156,7 +2157,56 @@ export function polylineGeometryKey(e: PolylineEntity, tol: number, exactBulges 
   return `P:1:${f <= r ? f : r}`;
 }
 
-/** AutoCAD OVERKILL: Remove duplicate overlapping entities & merge collinear lines (respects locked layers & visual properties!) */
+/** Object types OVERKILL compares. Everything else (text, blocks, hatches …) is always kept unchanged. */
+const OVERKILL_TYPES: ReadonlySet<CadEntity['type']> = new Set(['line', 'circle', 'arc', 'point', 'polyline']);
+
+/**
+ * The one OVERKILL rule for "same style": two objects are only duplicates when every property that changes how
+ * they look, plot or export is equal (layer, colour incl. ACI/truecolor, linetype and its scale, lineweight,
+ * polyline width, transparency, annotative, plot style, section style and the Z flattened away on import).
+ */
+export function overkillStyleKey(e: CadEntity): string {
+  return JSON.stringify([e.layer, e.color, e.colorAci, e.colorTrueColor, e.linetype, e.lineweight, e.ltscale,
+    e.type === 'polyline' ? e.width ?? 0 : 0, e.transparency, e.annotative, e.plotStyleName, e.sectionStyleId,
+    e.importedZ]);
+}
+
+/**
+ * IDs that other data points to: parametric constraints, associative dimensions and hatches, CAM kerf and array
+ * sources, nesting sources and FILLET/CHAMFER memory and wall jambs. Deleting or reshaping one breaks that link.
+ */
+export function linkedEntityIds(doc: CadDocument): Set<string> {
+  const linked = new Set(doc.constraints?.flatMap((c) => c.entityIds));
+  for (const e of doc.entities) {
+    if (e.camKerf) linked.add(e.camKerf.sourceId);
+    if (e.arrayMeta?.pathEntityId) linked.add(e.arrayMeta.pathEntityId);
+    for (const id of e.arrayMeta?.sourceIds ?? []) linked.add(id);
+    for (const id of e.nestCopy?.sourceIds ?? []) linked.add(id);
+    if ((e.type === 'line' || e.type === 'arc') && e.filletMemory) {
+      linked.add(e.id);
+      linked.add(e.filletMemory.line1Id);
+      linked.add(e.filletMemory.line2Id);
+    }
+    if (e.type === 'line' && e.wallJamb) linked.add(e.id);
+    if (e.type === 'dimension') {
+      for (const ref of [e.assocRef1, e.assocRef2, e.assocRef3]) if (ref) linked.add(ref.entityId);
+    }
+    if ('associativeIds' in e) for (const id of e.associativeIds ?? []) if (id) linked.add(id);
+  }
+  return linked;
+}
+
+/** Objects that belong to a group, carry a hyperlink, or were made by nesting, CAM, cut list, array, slot or engraving. */
+function hasOwnAssociation(e: CadEntity): boolean {
+  return Boolean(e.groupId || e.url || e.nestCopy || e.camKerf || e.cutListMeta || e.arrayMeta ||
+    (e.type === 'polyline' && (e.slotMeta || e.nestedOutput || e.engravingStroke)));
+}
+
+/**
+ * AutoCAD OVERKILL: remove duplicate objects and merge overlapping collinear lines.
+ * Only visible, unlocked, unassociated objects in scope take part, as the deleted copy or as the kept one. Hidden
+ * objects (HIDEOBJECTS, layer off or frozen) are never deleted or changed; `hiddenSkipped` counts them.
+ */
 export function overkillDocument(
   doc: CadDocument,
   tol = 1e-3,
@@ -2168,37 +2218,45 @@ export function overkillDocument(
   mergedCount: number;
   removedEntities: CadEntity[];
   mergedIds: string[];
+  /** Hidden lines, circles, arcs, points and polylines in scope that were left out of the comparison. */
+  hiddenSkipped: number;
 } {
   let removedCount = 0;
   let mergedCount = 0;
+  let hiddenSkipped = 0;
   const kept: CadEntity[] = [];
   const removedEntities: CadEntity[] = [];
   const mergedIdSet = new Set<string>();
   const polylines = new Set<string>();
   const hasScope = Boolean(scopeIds && scopeIds.size > 0);
   const inScope = (id: string) => !hasScope || scopeIds!.has(id);
-
-  const sameProps = (a: CadEntity, b: CadEntity): boolean =>
-    a.layer === b.layer &&
-    a.color === b.color &&
-    a.linetype === b.linetype &&
-    a.lineweight === b.lineweight;
+  const linked = linkedEntityIds(doc);
+  // Indices into `kept` of the comparable objects, per type and style: only these can be kept or merged into.
+  const buckets = new Map<string, number[]>();
 
   for (const e of doc.entities) {
     // Never delete or modify entities outside requested scope or on locked layers!
-    if (!inScope(e.id) || isEntityLocked(e, doc)) {
+    if (!inScope(e.id) || isEntityLocked(e, doc) || !OVERKILL_TYPES.has(e.type)) {
       kept.push(e);
       continue;
     }
+    if (!isEntityVisible(e, doc)) {
+      hiddenSkipped++;
+      kept.push(e);
+      continue;
+    }
+    if (hasOwnAssociation(e) || linked.has(e.id)) {
+      kept.push(e);
+      continue;
+    }
+    const style = overkillStyleKey(e);
 
-    // RECTANG creates a closed polyline. Keep the first matching contour in scope,
-    // and leave associated parts, groups and generated toolpaths alone.
-    if (e.type === 'polyline' && e.vertices.length >= 2 && isEntityVisible(e, doc) &&
-        !e.slotMeta && !e.cutListMeta && !e.arrayMeta && !e.camKerf && !e.groupId &&
-        !e.nestedOutput && !e.engravingStroke && !e.url) {
-      const style = JSON.stringify([e.layer, e.color, e.colorAci, e.colorTrueColor, e.linetype,
-        e.lineweight, e.ltscale, e.width ?? 0, e.transparency, e.annotative, e.plotStyleName,
-        e.sectionStyleId, e.importedZ]);
+    // RECTANG creates a closed polyline. Keep the first matching contour in scope.
+    if (e.type === 'polyline') {
+      if (e.vertices.length < 2) {
+        kept.push(e);
+        continue;
+      }
       const key = style + polylineGeometryKey(e, tol, true);
       if (polylines.has(key)) {
         removedCount++;
@@ -2210,11 +2268,22 @@ export function overkillDocument(
       continue;
     }
 
+    const bucketKey = `${e.type}\u0000${style}`;
+    let bucket = buckets.get(bucketKey);
+    if (!bucket) {
+      bucket = [];
+      buckets.set(bucketKey, bucket);
+    }
+    const keep = () => {
+      bucket!.push(kept.length);
+      kept.push(e);
+    };
+
     if (e.type === 'line') {
       let merged = false;
-      for (let i = 0; i < kept.length; i++) {
+      for (const i of bucket) {
         const k = kept[i];
-        if (k.type !== 'line' || !inScope(k.id) || isEntityLocked(k, doc) || !sameProps(k, e)) continue;
+        if (k.type !== 'line') continue;
         // Exact duplicate
         if (
           (eqPt(k.p1, e.p1, tol) && eqPt(k.p2, e.p2, tol)) ||
@@ -2246,59 +2315,36 @@ export function overkillDocument(
           break;
         }
       }
-      if (!merged) kept.push(e);
+      if (!merged) keep();
       continue;
     }
 
+    let dup = false;
     if (e.type === 'circle') {
-      const dup = kept.some(
-        (k) =>
-          k.type === 'circle' &&
-          inScope(k.id) &&
-          !isEntityLocked(k, doc) &&
-          sameProps(k, e) &&
-          eqPt(k.center, e.center, tol) &&
-          Math.abs(k.radius - e.radius) <= tol,
-      );
-      if (dup) {
-        removedCount++;
-        removedEntities.push(e);
-      } else kept.push(e);
-      continue;
-    }
-
-    if (e.type === 'arc') {
-      const dup = kept.some(
-        (k) =>
-          k.type === 'arc' &&
-          inScope(k.id) &&
-          !isEntityLocked(k, doc) &&
-          sameProps(k, e) &&
+      dup = bucket.some((i) => {
+        const k = kept[i];
+        return k.type === 'circle' && eqPt(k.center, e.center, tol) && Math.abs(k.radius - e.radius) <= tol;
+      });
+    } else if (e.type === 'arc') {
+      dup = bucket.some((i) => {
+        const k = kept[i];
+        return k.type === 'arc' &&
           Boolean(k.clockwise) === Boolean(e.clockwise) &&
           eqPt(k.center, e.center, tol) &&
           Math.abs(k.radius - e.radius) <= tol &&
           Math.abs(normalizeAngle(k.startAngle) - normalizeAngle(e.startAngle)) <= 1e-3 &&
-          Math.abs(normalizeAngle(k.endAngle) - normalizeAngle(e.endAngle)) <= 1e-3,
-      );
-      if (dup) {
-        removedCount++;
-        removedEntities.push(e);
-      } else kept.push(e);
-      continue;
+          Math.abs(normalizeAngle(k.endAngle) - normalizeAngle(e.endAngle)) <= 1e-3;
+      });
+    } else if (e.type === 'point') {
+      dup = bucket.some((i) => {
+        const k = kept[i];
+        return k.type === 'point' && eqPt(k.position, e.position, tol);
+      });
     }
-
-    if (e.type === 'point') {
-      const dup = kept.some(
-        (k) => k.type === 'point' && inScope(k.id) && !isEntityLocked(k, doc) && sameProps(k, e) && eqPt(k.position, e.position, tol),
-      );
-      if (dup) {
-        removedCount++;
-        removedEntities.push(e);
-      } else kept.push(e);
-      continue;
-    }
-
-    kept.push(e);
+    if (dup) {
+      removedCount++;
+      removedEntities.push(e);
+    } else keep();
   }
 
   return {
@@ -2307,6 +2353,7 @@ export function overkillDocument(
     mergedCount,
     removedEntities,
     mergedIds: [...mergedIdSet],
+    hiddenSkipped,
   };
 }
 
@@ -2318,9 +2365,11 @@ export function createPathArray(
   mode: 'count' | 'distance',
   value: number,
   alignToPath = true,
+  /** `legacy`: the places older releases used (see sampleAlongPrimitives) — only to recognise saved arrays. */
+  options: SampleAlongOptions = {},
 ): CadEntity[] {
   const prims = entityToPrimitives(pathEntity, doc);
-  const samples = sampleAlongPrimitives(prims, mode, value);
+  const samples = sampleAlongPrimitives(prims, mode, value, options);
   if (samples.length < 2 || entities.length === 0) return [];
   const baseRef = getEntitySetRefPoint(entities, doc);
   const baseAng = samples[0].tangentAngle;
@@ -2400,53 +2449,6 @@ export function createCenterLineBetweenLines(
     p1: { x: m1.x - dir.x * ext, y: m1.y - dir.y * ext },
     p2: { x: m2.x + dir.x * ext, y: m2.y + dir.y * ext },
   };
-}
-
-/** AutoCAD FIND & REPLACE across TEXT, MTEXT, LEADER, DIMENSION overrides, and TABLE cells */
-export function findAndReplaceText(
-  doc: CadDocument,
-  query: string,
-  replacement: string,
-  caseSensitive = false,
-): { doc: CadDocument; matchCount: number } {
-  if (!query) return { doc, matchCount: 0 };
-  const esc = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp(esc, caseSensitive ? 'g' : 'gi');
-  let matchCount = 0;
-
-  const replaceStr = (s: string): string => {
-    const matches = s.match(re);
-    if (!matches) return s;
-    matchCount += matches.length;
-    return s.replace(re, replacement);
-  };
-
-  const nextEntities = doc.entities.map((e) => {
-    if (e.type === 'text' || e.type === 'mtext' || e.type === 'leader') {
-      const next = replaceStr(e.text);
-      return next === e.text ? e : { ...e, text: next };
-    }
-    if (e.type === 'dimension' && e.textOverride) {
-      const next = replaceStr(e.textOverride);
-      return next === e.textOverride ? e : { ...e, textOverride: next };
-    }
-    if (e.type === 'table') {
-      let changed = false;
-      const title = e.title ? replaceStr(e.title) : e.title;
-      if (title !== e.title) changed = true;
-      const cells = e.cells.map((row) =>
-        row.map((cell) => {
-          const nc = replaceStr(cell);
-          if (nc !== cell) changed = true;
-          return nc;
-        }),
-      );
-      return changed ? { ...e, title, cells } : e;
-    }
-    return e;
-  });
-
-  return { doc: { ...doc, entities: nextEntities }, matchCount };
 }
 
 export interface PowerTrimOptions {

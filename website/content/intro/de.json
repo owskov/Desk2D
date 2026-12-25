@@ -61,7 +61,7 @@
         "heading": "Datei prüfen",
         "paragraphs": [
           "Warten Sie, bis der Download fertig ist. Suchen Sie die <code>.f2d</code>-Datei im gewählten Ordner oder unter Downloads.",
-          "Erscheint die Frage <strong>Wurde der Download abgeschlossen?</strong>, klicken Sie erst auf <strong>Download bestätigt</strong>, wenn Sie die Datei gefunden haben. Sind Sie unsicher, wählen Sie <strong>Nicht verifiziert</strong> und lassen Sie die Zeichnung geöffnet."
+          "Erscheint die Frage <strong>Wurde der Download abgeschlossen?</strong>, klicken Sie erst auf <strong>Download bestätigt</strong>, wenn Sie die Datei gefunden haben. Sind Sie unsicher, wählen Sie <strong>Noch nicht</strong> und lassen Sie die Zeichnung geöffnet."
         ]
       }
     ],

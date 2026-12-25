@@ -3,14 +3,12 @@ import {
   acceptNumberKeystroke,
   commitNumberDraft,
   formatNumberForInput,
+  isNumberishDraft,
   isPartialNumberDraft,
   numberCommitChanged,
   parseNumberDraft,
   stepNumber,
 } from './numberInputModel';
-
-/** Characters a (possibly mistyped / pasted) number can contain; anything else is rejected outright. */
-const NUMBERISH = /^[\s0-9.,+\-−eE]*$/;
 
 /**
  * While a dialog or a docked tool panel has a number field holding text that is not a number (e.g. a pasted
@@ -157,7 +155,7 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
           // Deleting characters is always allowed, so a pasted "12 mm" can be fixed with Backspace.
           // (Length check only where the browser gives no inputType; typing a letter over a selection stays rejected.)
           const deleting = inputType.startsWith('delete') || (inputType === '' && e.target.value.length < draft.length);
-          if (!NUMBERISH.test(e.target.value) && !pasted && !deleting) return;
+          if (!isNumberishDraft(e.target.value) && !pasted && !deleting) return;
           e.currentTarget.setCustomValidity('');
           setDraft(e.target.value);
           setFlagged(false);

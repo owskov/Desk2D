@@ -10,6 +10,7 @@ export {
   inferPaperSizeFromMm,
   inferTextStyleFontMeta,
   isBinaryDxfBytes,
+  mapDxfLinetype,
   parseDxf,
   parseDxfBytesAsync,
   parseDxfBytesWithStats,

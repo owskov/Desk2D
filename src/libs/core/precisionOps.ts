@@ -21,6 +21,7 @@ import {
 import type { CurvePrimitive, Point2D } from '@geom/index';
 import { freezeNonDefaultTableHandles, isEntityVisible, LAYER_HANDLE_PREFIX } from './colors';
 import { remapDynamicVisibilityIndices } from './blockOps';
+import { tableNameKey } from './tableNames';
 import {
   clipEntitiesToPolygon,
   computeDimensionGeometry,
@@ -35,6 +36,7 @@ import {
 import type { SnapResult } from './snap';
 import { MIN_CAMERA_ZOOM } from './types';
 import type { CadDocument, CadEntity, Layer, LineEntity } from './types';
+import { historyLine } from './historyMessage';
 
 export type ExtendedSnapKind = 'extension' | 'parallel' | 'insertion';
 export type ExtendedSnapResult = Omit<SnapResult, 'kind'> & { kind: ExtendedSnapKind };
@@ -411,7 +413,7 @@ export function getEntitiesAtPointOrdered(doc: CadDocument, worldPt: Point2D, to
 }
 
 function layerKey(name: string): string {
-  return name.toLowerCase();
+  return tableNameKey(name);
 }
 
 export function saveLayerState(doc: CadDocument, name: string): CadDocument {
@@ -419,9 +421,16 @@ export function saveLayerState(doc: CadDocument, name: string): CadDocument {
   if (!label) return doc;
   const states = doc.layerStates ?? [];
   const existing = states.find((state) => layerKey(state.name) === layerKey(label));
-  const state = { id: existing?.id ?? createId('layerstate'), name: label, layers: doc.layers.map((layer) => ({ ...layer })), createdAt: new Date().toISOString() };
+  // Saving under an existing name in another spelling updates that state and keeps its name.
+  const state = { id: existing?.id ?? createId('layerstate'), name: existing?.name ?? label, layers: doc.layers.map((layer) => ({ ...layer })), createdAt: new Date().toISOString() };
   return { ...doc, layerStates: existing ? states.map((item) => item === existing ? state : item) : [...states, state] };
 }
+
+/** The layer properties each bit of a DXF/DWG layer state mask restores. */
+const LAYER_STATE_MASK_PROPS: ReadonlyArray<readonly [number, readonly (keyof Layer)[]]> = [
+  [1, ['visible']], [2, ['frozen']], [4, ['locked']], [8, ['printable']], [32, ['color', 'colorAci', 'sourceTrueColor']],
+  [64, ['linetype']], [128, ['lineweight', 'lineweightDefault']], [256, ['plotStyleName']], [1024, ['transparency']],
+];
 
 export function restoreLayerState(doc: CadDocument, stateIdOrName: string): CadDocument {
   const states = doc.layerStates ?? [];
@@ -435,14 +444,55 @@ export function restoreLayerState(doc: CadDocument, stateIdOrName: string): CadD
     const saved = savedLayers.get(key);
     if (!saved) return layer;
     const { handle: _savedHandle, ...savedProps } = saved;
+    // A layer state read from a DXF/DWG file may set only some properties (its mask). Desk2D's own set all.
+    let props: Omit<Layer, 'handle'> = savedProps;
+    if (state.mask !== undefined) {
+      const { handle: _handle, ...own } = layer;
+      const next: Record<string, unknown> = { ...own };
+      for (const [bit, keys] of LAYER_STATE_MASK_PROPS) {
+        if (!(state.mask & bit)) continue;
+        for (const k of keys) {
+          if (Object.prototype.hasOwnProperty.call(savedProps, k)) next[k] = savedProps[k as keyof typeof savedProps];
+          else delete next[k];
+        }
+      }
+      props = next as Omit<Layer, 'handle'>;
+    }
     return {
-      ...savedProps,
+      ...props,
       name: layer.name,
       ...(layer.handle ? { handle: layer.handle } : {}),
-      frozen: key === current ? false : savedProps.frozen,
+      frozen: key === current ? false : props.frozen,
     };
   });
   return { ...doc, layers };
+}
+
+/** History line when someone tries to freeze the current layer (gns-lag-blokke-01). Values: cmd, layer. */
+export const FREEZE_CURRENT_REFUSED =
+  '{cmd}: The current layer "{layer}" cannot be frozen: new objects on it would not be shown. Make another layer current first.';
+
+/** History line when new objects land on a current layer that is off or frozen (gns-lag-blokke-01). Value: layer. */
+export const DRAWN_ON_HIDDEN_LAYER =
+  'The current layer "{layer}" is turned off or frozen: new objects on it are drawn but not shown. Turn it on or thaw it in the Layers panel.';
+
+/**
+ * The line to show when an edit adds model objects to a current layer that is off or frozen, once per `scope`
+ * (the drawing tab) and layer until the layer is shown again. `warned` keeps that state between edits.
+ */
+export function hiddenCurrentLayerNote(prev: CadDocument, next: CadDocument, scope: string, warned: Set<string>): string | null {
+  const name = next.currentLayer.toLowerCase();
+  const key = scope + '\u0000' + name;
+  const layer = next.layers.find((l) => l.name.toLowerCase() === name);
+  if (!layer || (layer.visible !== false && !layer.frozen)) {
+    warned.delete(key);
+    return null;
+  }
+  if (warned.has(key) || next.entities === prev.entities || next.activeSpace !== 'model') return null;
+  const before = new Set(prev.entities.map((e) => e.id));
+  if (!next.entities.some((e) => !before.has(e.id) && (e.layer || '0').toLowerCase() === name)) return null;
+  warned.add(key);
+  return historyLine(DRAWN_ON_HIDDEN_LAYER, { layer: layer.name });
 }
 
 export function layerFreezeByEntity(doc: CadDocument, layerName: string): CadDocument {

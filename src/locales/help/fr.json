@@ -183,13 +183,17 @@
         "scu général",
         "origine",
         "saisie dynamique",
-        "f12"
+        "f12",
+        "fraction",
+        "pouce"
       ],
       "steps": [
         "Coordonnées absolues : saisissez X,Y (par exemple 100,50) pour placer un point par rapport à l'origine (0,0).",
         "Coordonnées relatives : préfixez avec @ (par exemple @50,25) pour mesurer depuis le point précédent.",
         "Coordonnées polaires : saisissez @distance<angle en degrés dans le sens antihoraire (par exemple @120<45).",
         "Saisie directe de distance : orientez le curseur le long d'un guide Ortho ou Polaire, saisissez une valeur unique (par exemple 250), puis appuyez sur Enter.",
+        "Virgule dans la ligne de commande : par défaut, une virgule sépare x et y, donc 12,5 est le point x=12, y=5 (tapez 12.5 pour un nombre). Dans Paramètres, vous pouvez choisir Séparateur décimal (12,5) : 12,5 est alors un nombre et un point se tape 10,5;20. La première fois que vous tapez 12,5 là où un nombre est attendu, Desk2D vous le demande. @ et < fonctionnent dans les deux cas ; les scripts, LISP et les commandes IA lisent toujours la virgule comme x,y.",
+        "Fractions dans les dessins en pouces et en pieds : 6-3/4 et 6 3/4 valent 6,75 et 3/4 vaut 0,75, aussi dans @6-3/4<0, @1-1/2,2-1/4 et dans les champs numériques des Propriétés et des boîtes de dialogue. Dans les dessins en millimètres, 100-3/4 vaut 100 moins 3/4 (saisissez 100+3/4 pour 100,75). L’historique des commandes indique le nombre utilisé. Sur la ligne de commande, un espace termine la saisie comme Enter : saisissez donc 6-3/4 sans espace.",
         "Utilisez UCS pour déplacer ou faire pivoter l'origine du système de coordonnées de travail pour des ailes inclinées ou des sous-ensembles pivotés ; cliquez sur le bouton UCS dans la Barre d'état pour revenir au WCS."
       ],
       "tips": [
@@ -281,7 +285,7 @@
         "CIRCLE (C) prend en charge Centre-Rayon, Diamètre, 2P, 3P et TTR ; ARC (A) trace des arcs circulaires par 3 points ou par centre.",
         "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) et SPLINE créent des profils fermés et des courbes NURBS lisses.",
         "SPLINECV trace des splines en plaçant des sommets de contrôle.",
-        "HATCH (H) remplit des contours fermés avec des motifs CAO standard (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) et reste associatif lorsque les contours sont déplacés.",
+        "HATCH (H, BH) remplit des contours fermés avec des motifs CAO standard (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) et reste associatif lorsque les contours sont déplacés.",
         "GRADIENT remplit la zone dans laquelle vous cliquez avec un dégradé bicolore lisse (même détection de zone que HATCH).",
         "Utilisez MLINE pour des doubles murs parallèles, WIPEOUT (Nettoyer / Masque) pour masquer la géométrie sous-jacente et REVCLOUD pour des nuages de révision."
       ]
@@ -322,7 +326,7 @@
         "UNION combine des formes, INTERSECT ne conserve que leur recouvrement. Lancez la commande et cliquez sur les formes (ou sélectionnez-les d'abord), puis appuyez sur Enter.",
         "SUBTRACT découpe des trous : cliquez d'abord sur la forme de base, puis sur les trous, et appuyez sur Enter. Si l'ordre aboutissait à un résultat vide, SUBTRACT revient à la première étape pour vous permettre de sélectionner à nouveau.",
         "Le bouton Terminer indique ce qu'il advient des formes choisies. Activez « Conserver les originaux » pour ajouter le résultat tout en gardant ces formes pour cette opération. Chaque nouvelle opération redémarre sur « Remplacer les originaux ».",
-        "SUPERHATCH (Insertion › Fills & Regions › SuperHachures) remplit une zone avec des éléments : blocs du dessin, symboles de la bibliothèque ou votre propre géométrie (Votre propre géométrie › Choisir des objets sur la zone de dessin — un bloc est créé automatiquement).",
+        "SUPERHATCH (Insertion › Remplissages et régions › SuperHachures) remplit une zone avec des éléments : blocs du dessin, symboles de la bibliothèque ou votre propre géométrie (Votre propre géométrie › Choisir des objets sur la zone de dessin — un bloc est créé automatiquement).",
         "Choisissez Joint (jeu entre éléments) ou Entraxe en unités de dessin, Grille / Joints décalés / Appareillage au tiers, la rotation et le comportement en bordure : éléments découpés (carrelage), éléments entiers uniquement, ou tout élément dont le centre est à l'intérieur (plantes). Utilisez Ctrl+clic sur plusieurs éléments pour les mélanger.",
         "Cliquez à l'intérieur des zones sur le dessin : les trous et îlots restent vides, l'aperçu affiche d'abord le résultat et la Ligne de commande indique le décompte (entiers + découpés) ainsi que l'aire — utilisez « Copier la liste de matériaux » dans la boîte de dialogue pour un tableur.",
         "GRADIENT utilise la même détection de zone que HATCH : le contour en pointillés montre ce qui sera rempli, les trous sont préservés et le remplissage suit son contour lorsque la forme est modifiée. Les couleurs et l'angle se règlent dans l'onglet Dégradé des paramètres Hachures et dégradé.",
@@ -332,7 +336,7 @@
       "tips": [
         "Lorsque le calque 0 est actif, les remplissages utilisent le calque HATCH. Main levée, Spline CV, Arc ellip. et Spirale utilisent le calque courant s'il est visible et déverrouillé, ou basculent sur CURVES. Si CURVES est indisponible, un calque CURVES numéroté est utilisé. Blend reprend le calque de la première courbe.",
         "Un remplissage SuperHatch forme un seul groupe : cliquez sur un élément pour sélectionner tout le remplissage. En DXF, les éléments entiers restent des références de bloc et les éléments coupés sont exportés découpés.",
-        "Alias : REG, UNI, SUB, ISECT, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
+        "Alias : REG, UNI, SUB, SU, ISECT, IN, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
       ]
     },
     "editing-modifying": {
@@ -426,7 +430,8 @@
         "Utilisez les commutateurs de calque pour Activer/Désactiver (☀), Geler/Libérer (❄), Verrouiller/Déverrouiller (🔒) ou Isoler un calque unique (◎ / LAYISO). Restaurez les calques isolés avec LAYUNISO ou Tout activer.",
         "Laissez la couleur, le type de ligne et l'épaisseur de ligne des entités définis sur BYLAYER (DuCalque) afin que toute modification du calque mette à jour tous ses objets de manière cohérente.",
         "Activez LWT dans la Barre d'état pour prévisualiser à l'écran les épaisseurs de ligne réelles en millimètres.",
-        "Lancez PURGE pour supprimer les calques, blocs et styles inutilisés dans les dessins importés volumineux."
+        "Lancez PURGE pour supprimer les calques, blocs et styles inutilisés dans les dessins importés volumineux.",
+        "Insertion › Renommer (RENAME) donne un nouveau nom à un bloc, un calque, un style de texte ou un style de cote, et tout ce qui l'utilise suit en une seule étape d'annulation. Les noms gardent les lettres que vous tapez : Murs reste Murs, et Murs et MURS sont le même nom."
       ]
     },
     "blocks-xrefs": {
@@ -631,7 +636,7 @@
       "steps": [
         "Utilisez l'onglet Paramétrique pour appliquer des contraintes 2D dynamiques (Coïncident, Parallèle, Perpendiculaire, Horizontal, Vertical, Égal, Concentrique, Tangente, Fixe) et gérer vos variables dans PARAMETERS.",
         "Activez Mesure rapide (MEASUREGEOM) dans l'onglet Vue pour contrôler en direct les jeux et les angles en survolant simplement l'intérieur des pièces ou des intervalles.",
-        "Lancez DIST (DI) pour la distance et l'angle entre deux points, AREA (AA) pour le périmètre et l'aire, ID pour les coordonnées d'un point et CAL pour la calculatrice d'expressions QuickCalc intégrée.",
+        "Lancez DIST (DI) pour la distance et l'angle entre deux points, AREA (AA) pour le périmètre et l'aire, ID pour les coordonnées d'un point et CAL pour Calcul rapide, la calculatrice d'expressions intégrée.",
         "Utilisez COUNT pour dénombrer les blocs et géométries du dessin, ou DATAEXTRACTION (DX) pour exporter un tableau CSV / BOM structuré."
       ]
     },
@@ -666,7 +671,7 @@
       "steps": [
         "Passez de l'Espace objet à un onglet de Présentation (par ex. Layout1 / Layout2) dans la Barre d'état en bas pour prévisualiser votre feuille avec ses bordures et son cartouche.",
         "Utilisez LAYOUT et MVIEW pour configurer le format papier (A4–A0, ANSI/Arch), l'orientation, l'échelle (1:1, 1:50, 1:100, Ajuster), le style de tracé monochrome et plusieurs fenêtres de présentation à l'échelle.",
-        "Appuyez sur Ctrl+P ou lancez PLOT (Tracer) pour exporter un PDF vectoriel net et indexable directement depuis le navigateur ou l'application de bureau.",
+        "Appuyez sur Ctrl+P ou lancez PLOT (Tracer) pour exporter un PDF vectoriel net et indexable directement depuis le navigateur ou l'application de bureau. À échelle fixe, la boîte prévient si le dessin sortirait de la feuille ou passerait sous le cartouche, et corrige en un clic : tourner la feuille, une feuille plus grande ou une échelle plus petite. Chaque point de la vérification avant export qu'elle cite ouvre la vérification sur ce point ; ‹ Retour à la boîte PDF revient avec vos choix conservés.",
         "Utilisez PUBLISH pour exporter plusieurs présentations ensemble, ou ETRANSMIT pour regrouper DWG, DXF, F2D, images en sous-couche et manifeste dans une seule archive ZIP."
       ]
     },
@@ -774,9 +779,9 @@
       ],
       "steps": [
         "Outils › Comparer DWG : ouvrez les deux révisions et cliquez sur Comparer ; la boîte de dialogue déduit le dessin le plus ancien à partir des noms (modifiez-le si nécessaire). Rouge = supprimé, vert = ajouté, bleu = déplacé, comptés du dessin ancien vers le nouveau. La fiche de résultats reste à côté du dessin avec filtres, Exporter CSV et « Copier les objets ajoutés » (ignore les doublons et les lignes de longueur nulle).",
-        "Outils › Compter : compte l'ensemble du dessin ou votre sélection, avertit en cas de blocs superposés (« Sélectionner les copies en trop » puis Delete) et place un tableau de comptage à l'endroit où vous cliquez.",
-        "Outils › Nomenclature (BOM) : une ligne par bloc avec Qté et une colonne par attribut (ex. numéro d'article). Choisissez les lignes, types de blocs et colonnes, puis Télécharger CSV (utilisez « ; » pour Excel européen) ou placez le tableau sur la zone de dessin avec aperçu fantôme et accrochages aux objets (OSNAP).",
-        "Outils › Vérification pré-export → Nettoyer et préparer prévisualise les réparations, les lignes superposées et la jonction optionnelle sur un même calque (0,001 mm). Appliquez en une fois, annulez avec Ctrl+Z. Vérifiez les problèmes restants avant l'exportation DXF. La vérification recense les erreurs de dessin, objets de longueur nulle, valeurs d'altitude (Z), extrémités de lignes libres, cotes superposées et copies empilées — chacun avec « Sélectionner et zoomer » et un correctif. Contrôler et réparer demande confirmation avant toute suppression (Ctrl+Z annule).",
+        "Outils › Compter : compte l'ensemble du dessin ou votre sélection, avertit en cas de blocs superposés (« Sélectionner les copies en trop » puis Delete) et place un tableau de comptage à l'endroit où vous cliquez. Les blocs contenus dans d’autres blocs sont aussi comptés : une ligne affiche par ex. « TABOURET 4 (1 dans le dessin, 3 dans d’autres blocs) », et Sélectionner choisit les copies isolées et les blocs qui contiennent les autres.",
+        "Outils › Nomenclature (BOM) : une ligne par bloc avec Qté et une colonne par attribut (ex. numéro d'article). Choisissez les lignes, types de blocs et colonnes, puis Télécharger CSV (utilisez « ; » pour Excel européen) ou placez le tableau sur la zone de dessin avec aperçu fantôme et accrochages aux objets (OSNAP). « Compter les blocs contenus dans d’autres blocs » est activé par défaut : un bloc qui en contient d’autres (par ex. un îlot de cuisine) garde sa propre ligne, et chaque bloc qu’il contient est compté une fois sur sa propre ligne, donc rien n’est compté deux fois. Désactivez l’option pour ne lister que les blocs placés directement dans le dessin. Compter, la nomenclature, son tableau et le CSV donnent les mêmes chiffres. Les objets sur des calques masqués ou gelés ne sont pas comptés, même dans les blocs, sauf si vous cochez « Inclure les objets sur les calques masqués ».",
+        "Outils › Vérification pré-export → Nettoyer et préparer prévisualise les réparations, les lignes superposées et la jonction optionnelle sur un même calque (0,001 mm). Appliquez en une fois, annulez avec Ctrl+Z. Vérifiez les problèmes restants avant l'exportation DXF. La vérification recense les erreurs de dessin, objets de longueur nulle, valeurs d'altitude (Z), extrémités de lignes libres, cotes superposées et copies empilées — chacun avec « Sélectionner et zoomer » et un correctif. Contrôler et réparer demande confirmation avant toute suppression (Ctrl+Z annule). Ouverte depuis la boîte PDF, elle cite le point à vérifier et propose ‹ Retour à la boîte PDF avec vos choix conservés.",
         "Vue › Calque de révision : un calque de commentaires rouge superposé au dessin ; le dessin lui-même n'est jamais modifié. Outils › Partager pour révision enregistre une page HTML hors ligne pour votre client ; son fichier .json enregistré revient via Importer les annotations sous forme d'un nouveau calque de révision (inactif)."
       ]
     },
@@ -853,7 +858,7 @@
       ],
       "tips": [
         "Si un fichier s'ouvre toujours dans un autre programme, Windows demande votre confirmation : cliquez sur Ouvrir les paramètres Windows, choisissez Desk2D pour ce type de fichier, puis Définir par défaut.",
-        "Les statistiques de mise à jour anonymes (OS, version, pays — jamais de dessins ni d'adresse IP) font l'objet d'une case distincte et facultative ; les mises à jour automatiques fonctionnent sans elles.",
+        "Les statistiques de mise à jour anonymes (OS, version, pays, région et fuseau horaire — jamais de dessins ni d'adresse IP) font l'objet d'une case distincte et facultative ; les mises à jour automatiques fonctionnent sans elles.",
         "Version installateur : pour rétablir un type de fichier, décochez-le et cliquez sur Appliquer les modifications : il revient au programme utilisé précédemment. Si vous avez sélectionné Desk2D dans les paramètres Windows, modifiez-le au même endroit (Applications par défaut -> Définir une valeur par défaut pour un type de fichier)."
       ]
     },
@@ -898,7 +903,7 @@
     },
     "sketch-dimensions": {
       "title": "Cotes d’esquisse : dessiner grossièrement, puis coter (SKETCHDIM)",
-      "summary": "Dessinez un contour approximatif, cliquez sur un segment, placez la cote et saisissez la longueur : la cote pilote la géométrie. Les cotes pilotées s’affichent entre parenthèses.",
+      "summary": "Dessinez un contour approximatif, puis cliquez sur un segment, un cercle, un arc ou deux lignes, placez la cote et saisissez la valeur : la cote pilote la géométrie. Les cotes pilotées s’affichent entre parenthèses.",
       "keywords": [
         "esquisse",
         "cote d’esquisse",
@@ -909,18 +914,24 @@
         "inventor",
         "paramétrique",
         "longueur",
+        "rayon",
+        "diamètre",
+        "angle",
         "référence"
       ],
       "steps": [
         "Activez « Afficher les fonctionnalités en aperçu / expérimentales » dans les Paramètres, ouvrez l’onglet Paramétrique et cliquez sur Cote d’esquisse (ou tapez SKETCHDIM).",
-        "Dessinez d’abord la forme grossièrement avec LINE, PLINE ou RECTANG. Les dimensions n’ont pas besoin d’être justes.",
-        "Cliquez sur une ligne ou un segment droit de polyligne. Une cote suit le curseur : cliquez à l’emplacement de la ligne de cote (l’OSNAP fonctionne). Alignée, Horizontale et Verticale dans la ligne de commande changent ce qui est mesuré.",
-        "Saisissez la longueur dans la case de la cote et appuyez sur Entrée : la géométrie change aussitôt. Entrée sans nouvelle valeur conserve la longueur actuelle. Échap annule la cote en cours.",
-        "Double-cliquez plus tard sur une cote pour saisir une nouvelle valeur. Ctrl+Z annule une cote ou une modification à la fois.",
-        "Lorsque d’autres règles fixent déjà une longueur, la cote est pilotée : elle s’affiche entre parenthèses et indique seulement la longueur. Sélectionnez une cote et appuyez sur Suppr pour la supprimer avec sa règle."
+        "Dessinez d’abord la forme grossièrement avec LINE, PLINE, RECTANG, CIRCLE ou ARC. Les dimensions n’ont pas besoin d’être justes.",
+        "Longueur : cliquez sur une ligne ou un segment droit de polyligne. Une cote suit le curseur : cliquez à l’emplacement de la ligne de cote (l’OSNAP fonctionne). Alignée, Horizontale et Verticale dans la ligne de commande changent ce qui est mesuré.",
+        "Rayon ou diamètre : cliquez sur un cercle, un arc ou un segment courbe de polyligne. Cliquez à l’endroit où placer la cote. Rayon et Diamètre dans la ligne de commande basculent entre R et Ø.",
+        "Angle : cliquez sur une ligne, puis sur une seconde ligne ou un segment droit non parallèle. Déplacez la souris dans l’angle voulu (la cote indique lequel) et cliquez pour la placer.",
+        "Saisissez la valeur dans la case de la cote et appuyez sur Entrée : la géométrie change aussitôt. 12,5 comme 12.5 fonctionnent. Entrée sans nouvelle valeur conserve la valeur actuelle. Échap dans la case revient en arrière pour cliquer sur un autre objet ; Échap une seconde fois termine l’outil.",
+        "Si d’autres cotes ou règles gênent, la case les nomme en termes simples et les entoure en rouge sur le dessin. Modifiez ou supprimez d’abord celle-ci, ou cliquez sur Ajouter comme pilotée pour garder la nouvelle cote entre parenthèses.",
+        "Double-cliquez plus tard sur une cote pour saisir une nouvelle valeur. Ctrl+Z annule une cote ou une modification à la fois. Sélectionnez une cote et appuyez sur Suppr pour la supprimer avec sa règle."
       ],
       "tips": [
-        "Sélectionnez une ligne avant de cliquer sur Cote d’esquisse pour passer directement au placement de sa cote. Sélectionnez une polyligne pour ne pouvoir choisir que ses segments.",
+        "Sélectionnez une ligne, un cercle ou un arc avant de cliquer sur Cote d’esquisse pour passer directement au placement de sa cote. Sélectionnez deux lignes pour coter l’angle entre elles. Sélectionnez une polyligne pour ne pouvoir choisir que ses segments et arcs.",
+        "Un rayon sur un segment courbe de polyligne conserve la courbure du segment : les deux extrémités se déplacent pour que l’arc prenne le nouveau rayon.",
         "Les fichiers DWG et DXF reçoivent la géométrie calculée et les cotes comme des cotes ordinaires. Les règles pilotantes sont enregistrées dans le .f2d."
       ]
     },
@@ -947,13 +958,15 @@
         "laser",
         "plasma",
         "contreplaqué",
-        "tableur"
+        "tableur",
+        "tôles uniquement"
       ],
       "steps": [
         "Ouvrez Sortie -> Imbrication 2D (ou tapez NEST / NESTING dans la ligne de commande).",
         "Utilisez la géométrie du dessin actif ou importez plusieurs fichiers de pièces .dxf, .dwg, .svg ou .f2d en un seul lot directement dans le Studio d'imbrication.",
         "Modifiez les quantités, rotations autorisées, verrouillage du sens du fil, priorités et dimensions/marges de feuille dans le tableau de pièces de type Excel.",
-        "Lancez l'imbrication à forme réelle en arrière-plan (les perçages internes restent solidaires de leur pièce parente), puis cliquez sur Exporter la feuille en DXF par feuille ou sur Apply to Drawing (Appliquer au dessin)."
+        "Lancez l'imbrication à forme réelle en arrière-plan (les perçages internes restent solidaires de leur pièce parente), puis cliquez sur Exporter la feuille en DXF par feuille ou sur Apply to Drawing (Appliquer au dessin).",
+        "Après Apply to Drawing (Appliquer au dessin), les originaux restent en place : un fichier du dessin entier ferait donc découper chaque pièce deux fois. Pour le laser, choisissez Tôles uniquement : le bouton après l’application, Exporter DXF/DWG/SVG (aussi avec les commandes DXFOUT, DWGOUT et SVGOUT), DWG + DXF, Envoyer en ZIP, Export par lot, WBLOCK, Tracer et Publier PDF le proposent. Tôles uniquement est retenu pour cette imbrication ; Tout le dessin ne vaut que pour ce fichier. Séparer les pièces sépare les pièces des tôles. Enregistrer et Enregistrer sous conservent toujours le dessin entier."
       ]
     },
     "nesting-remnant": {
@@ -1067,6 +1080,36 @@
         "Le badge affiche ✓ Prêt pour le laser uniquement lorsque rien ne requiert de vérification (avertissements d'import ou de nettoyage) ; sinon il indique ⚠ Prêt pour le laser — vérifier les avertissements, conformément à l'état Vérifier dans la liste de fichiers."
       ]
     },
+    "academy-mode": {
+      "title": "Mode Academy — la courte vidéo de la commande que vous lancez (ACADEMY)",
+      "summary": "Une aide à l’apprentissage en aperçu : tant qu’elle est activée, chaque commande lancée depuis le ruban ou la ligne de commande affiche sa courte vidéo dans une colonne étroite à côté du dessin, par exemple la vidéo LINE quand vous lancez LINE.",
+      "keywords": [
+        "academy",
+        "mode academy",
+        "apprendre",
+        "apprentissage",
+        "formation",
+        "cours",
+        "vidéo",
+        "video",
+        "tutoriel",
+        "guide",
+        "youtube"
+      ],
+      "steps": [
+        "Activez Paramètres → Afficher les fonctionnalités en aperçu / expérimentales, cochez Mode Academy en dessous et cliquez sur Enregistrer. Vous pouvez aussi cliquer sur Vue → Academy, ou taper ACADEMY, pour l’activer et le désactiver.",
+        "Lancez une commande comme d’habitude, depuis un bouton du ruban ou en la tapant (par exemple L pour LINE). La commande fonctionne normalement ; une colonne étroite à côté du dessin (jamais par-dessus) affiche l’affiche et le titre de sa courte vidéo.",
+        "Cliquez sur l’affiche pour regarder la vidéo. Elle s’ouvre sur YouTube dans une fenêtre de navigateur séparée ; si votre navigateur ne le permet pas, elle s’ouvre dans un nouvel onglet comme avant. Rien n’est chargé depuis YouTube avant votre clic.",
+        "Choisissez en bas de la colonne comment elle s’affiche. S’ouvrir tout seul (standard) : elle attend sous forme de bande étroite au bord, s’ouvre d’elle-même quand vous lancez une commande qui a une vidéo et se replie pour une commande sans vidéo. Elle ne s’ouvre jamais sous le pointeur de la souris ni pendant que vous maintenez un bouton de la souris ; elle attend que vous vous éloigniez. Toujours : elle reste ouverte. Manuel : elle reste une bande jusqu’à ce que vous cliquiez dessus.",
+        "Faites glisser le bord gauche de la colonne ouverte pour l’élargir ou la rétrécir, ou utilisez − et + en bas. Au clavier, allez au bord avec Tab et utilisez ← et →. Le dessin reste où il est et la largeur est mémorisée.",
+        "Cliquez sur › pour replier la colonne en bande étroite ; cliquez sur la bande pour la déplier. Esc annule d’abord une commande en cours ou efface la sélection ; l’Esc suivant dans le dessin replie la colonne ouverte (avec Toujours, elle reste ouverte). ✕, ou Esc dans la colonne, la ferme et désactive le mode Academy, si bien que Vue → Academy ne paraît plus enfoncé ; cliquez sur Vue → Academy pour la rouvrir.",
+        "Les commandes sans courte vidéo propre affichent une note neutre à la place d’une vidéo. Désactivez de nouveau le mode Academy avec Vue → Academy ou dans Paramètres."
+      ],
+      "tips": [
+        "Le panneau ne prend jamais le clavier : Esc dans le dessin annule d’abord la commande en cours, et les objets sélectionnés auparavant restent sélectionnés.",
+        "Les vidéos sont les mêmes que dans l’aide F1 sous Vidéos, donc une recherche là-bas trouve aussi chaque vidéo de commande."
+      ]
+    },
     "dxf-laser-cleanup": {
       "title": "Nettoyage laser DXF — un dessin ou un lot (LASERCLEAN)",
       "summary": "Supprimez le cartouche, les textes, les cotes, les lignes de pliage, les symboles de fraisage et de taraudage, les traits d'axe et les hachures pour ne conserver que la géométrie de découpe — pour le dessin ouvert ou plus de 100 fichiers DXF/DWG avec liste, notes et revue avant/après avant enregistrement.",
@@ -1105,7 +1148,8 @@
         "Les cas incertains marquent le fichier « Vérifier » : cercles de fraisage ou arcs de filetage sans repère CSK/M8 sur le trou, ligne unique traversant un trou, formes fermées en type de ligne pointillé/axe ou sur un calque gelé. Le profil Conservateur désactive toutes les heuristiques géométriques et s'appuie uniquement sur les noms de calques/blocs, les types d'objets et les types de lignes.",
         "La géométrie de découpe conservée n'est jamais déplacée ni mise à l'échelle ; les segments libres ne sont joints que si leurs extrémités sont plus proches que la tolérance de jonction (0,001 mm par défaut).",
         "Si un fichier affiche « Aucune géométrie de découpe restante », ajoutez le calque de la pièce dans Calques à conserver ou désactivez la règle correspondante pour ce fichier.",
-        "Un dessin contient plusieurs pièces ? Séparez-le d'abord avec Séparer les pièces (SPLITPARTS), enregistrez les pièces en DXF, puis déposez ces fichiers dans Nettoyage laser."
+        "Un dessin contient plusieurs pièces ? Séparez-le d'abord avec Séparer les pièces (SPLITPARTS), enregistrez les pièces en DXF, puis déposez ces fichiers dans Nettoyage laser.",
+        "Pour garder les lignes de pliage comme marquage, décochez Lignes de pliage sous Supprimer ou ajoutez le calque de pliage à Conserver les calques. Elles ne sont jamais découpées : elles restent sur leur propre calque (BEND, ou le nom du calque) dans Après, après Appliquer au dessin et dans le DXF enregistré, afin que le programme de découpe puisse ignorer ce calque. Si un objet d’un calque de pliage n’est pas une ligne droite, Laser Clean vous demande avant l’enregistrement s’il s’agit d’une ligne de pliage ou d’une découpe."
       ]
     },
     "finger-joint-box": {
@@ -1647,6 +1691,28 @@
         "esc",
         "arrêter",
         "désélectionner"
+      ]
+    },
+    "Esc (in a side panel)": {
+      "keys": "Esc (dans un panneau latéral)",
+      "action": "Fermer ce panneau (Calcul rapide, Calques, Propriétés) ; une commande en cours continue",
+      "context": "Panneaux",
+      "keywords": [
+        "fermer",
+        "panneau",
+        "échap",
+        "calcul rapide",
+        "calques",
+        "propriétés"
+      ]
+    },
+    "Ctrl+1": {
+      "action": "Afficher / masquer Propriétés",
+      "context": "Panneaux",
+      "keywords": [
+        "propriétés",
+        "panneau",
+        "properties"
       ]
     },
     "Enter / Space": {
@@ -2219,8 +2285,8 @@
     },
     "poweredit": {
       "categoryLabel": "Dessin et modification",
-      "title": "Nettoyer un DXF fournisseur avec les outils Power Edit",
-      "summary": "Utilisez Début → Modifier → PowerScale (CALIBRATE) pour définir une distance connue dans un DXF fournisseur. L'onglet Édition avancée propose aussi SIMPLIFYCURVES pour les courbes PDF crénelées et SLOT pour ajouter un trou oblong.",
+      "title": "Nettoyer un DXF fournisseur avec les outils d'Édition avancée",
+      "summary": "Utilisez Début → Modifier → PowerScale (CALIBRATE) pour définir une distance connue dans un DXF fournisseur. L'onglet Édition avancée propose aussi SIMPLIFYCURVES pour les courbes PDF crénelées et SLOT pour ajouter un trou oblong de fixation manquant.",
       "langNote": "Audio + sous-titres en 9 langues",
       "keywords": [
         "power edit",
@@ -2257,8 +2323,8 @@
     },
     "engrave": {
       "categoryLabel": "Fichiers, présentations et tracé PDF",
-      "title": "Graver en lot les références depuis le nom de fichier sur des pièces DXF",
-      "summary": "Supprimez les préfixes de commande et d'année des noms de fichiers DXF avec des règles de coupe, vérifiez le texte monotrait ajusté automatiquement avec le curseur avant/après en plein écran, ajustez la hauteur par pièce et exportez chaque DXF avec un calque ENGRAVE via ENGRAVETEXT.",
+      "title": "Graver en lot les noms de pièces depuis le nom de fichier sur des pièces DXF",
+      "summary": "Supprimez les préfixes de commande et d'année des noms de fichiers DXF avec des règles de rognage, vérifiez le texte monotrait ajusté automatiquement avec le curseur avant/après en plein écran, ajustez la hauteur par pièce et exportez chaque DXF avec un calque ENGRAVE via ENGRAVETEXT.",
       "langNote": "Audio en 4 langues + sous-titres en 19",
       "keywords": [
         "graver",
@@ -2318,7 +2384,7 @@
     "compare": {
       "categoryLabel": "Calques, blocs et annotations",
       "title": "Comparer des révisions et exporter une nomenclature",
-      "summary": "Repérez les géométries supprimées, ajoutées ou déplacées entre deux révisions avec DWGCOMPARE, comptez les blocs avec COUNT et exportez une liste de pièces / BOM avec DATAEXTRACTION.",
+      "summary": "Repérez les géométries supprimées, ajoutées ou déplacées entre deux révisions avec DWGCOMPARE, comptez les blocs avec COUNT et exportez une nomenclature (BOM) avec DATAEXTRACTION.",
       "langNote": "Audio + sous-titres en 9 langues",
       "keywords": [
         "comparer",
@@ -2356,7 +2422,7 @@
     },
     "regions": {
       "categoryLabel": "Précision et dessin",
-      "title": "Booléens 2D, SuperHatch et Raccordement",
+      "title": "Booléens 2D, SuperHachures et Raccord fondu",
       "summary": "Combinez et soustrayez des formes avec REGION et SUBTRACT, comptez les dalles avec SUPERHATCH, ajoutez des remplissages GRADIENT lisses et reliez des courbes avec BLEND.",
       "langNote": "Audio + sous-titres en 9 langues",
       "keywords": [
@@ -2464,7 +2530,7 @@
     },
     "laserclean": {
       "categoryLabel": "Fichiers, présentations et tracé PDF",
-      "title": "Nettoyer des fichiers DXF pour la découpe laser (en lot)",
+      "title": "Nettoyer en lot les fichiers DXF des clients pour la découpe laser",
       "summary": "Supprimez les cartouches, cotes, lignes de pliage et calques hors découpe sur tout un lot de dessins DXF/DWG avec contrôle avant/après grâce à LASERCLEAN.",
       "langNote": "Audio en 4 langues + sous-titres en 19",
       "keywords": [

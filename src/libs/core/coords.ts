@@ -1,5 +1,5 @@
 import { DEG2RAD, dist, Point2D, polarPoint, sub } from '@geom/index';
-import type { UcsState } from './types';
+import type { CadUnit, UcsState } from './types';
 
 function ucsLocalToWorld(p: Point2D, ucs?: UcsState | null): Point2D {
   if (!ucs) return p;
@@ -18,10 +18,103 @@ export type CoordinateParseResult =
   | { kind: 'empty' };
 
 /**
+ * How a length such as 6-3/4 was read (broek-indtastning-01). `fraction`: 6 and 3/4 = 6.75 (inch and foot drawings,
+ * and 6 3/4 written with a space, which has no other meaning). `subtraction`: 6 minus 3/4 = 5.25 (millimetre
+ * drawings, and improper fractions such as 6-5/4). Text with only one meaning (10-3, 6+3/4, -6-3/4) is not listed.
+ */
+export type LengthReading = { raw: string; as: 'fraction' | 'subtraction'; value: number };
+
+/** Inch and foot drawings read 6-3/4 as a fraction, as people who draw in inches write it. */
+export function isImperialUnits(units: CadUnit | null | undefined): boolean {
+  return units === 'in' || units === 'ft';
+}
+
+let activeInputUnits: CadUnit | null = null;
+let scopedInputUnits: CadUnit | null | undefined;
+let lengthReadings: LengthReading[] | null = null;
+
+/** The units of the drawing on screen, for the number fields and previews that read typed text outside a command. */
+export function setActiveInputUnits(units: CadUnit | null): void {
+  activeInputUnits = units;
+}
+
+/** Units that typed lengths are read in right now: the command's drawing, else the drawing on screen, else none. */
+export function currentInputUnits(): CadUnit | null {
+  return scopedInputUnits !== undefined ? scopedInputUnits : activeInputUnits;
+}
+
+/**
+ * Read typed lengths in `fn` (one synchronous engine call) with the units of the drawing it works on, and collect
+ * which ambiguous lengths were read how, so the history can show the number that was used.
+ */
+export function withInputUnits<T>(units: CadUnit | null, fn: () => T): { result: T; readings: LengthReading[] } {
+  const prevUnits = scopedInputUnits;
+  const prevReadings = lengthReadings;
+  scopedInputUnits = units;
+  lengthReadings = [];
+  try {
+    const result = fn();
+    return { result, readings: lengthReadings };
+  } finally {
+    scopedInputUnits = prevUnits;
+    lengthReadings = prevReadings;
+  }
+}
+
+function noteLengthReading(r: LengthReading) {
+  if (lengthReadings && !lengthReadings.some((x) => x.raw === r.raw)) lengthReadings.push(r);
+}
+
+const MIXED_NUMBER = /^([-+]?)(\d+)(-| +)(\d+)\/(\d+)$/;
+
+/**
+ * A whole number, a hyphen or spaces, and a fraction: "6-3/4", "6 3/4", "-6-3/4". Returns undefined for any other
+ * text, so it is read as arithmetic as before. Only a proper fraction follows a whole number, as in CAD input.
+ */
+function readMixedNumber(s: string): number | null | undefined {
+  const m = MIXED_NUMBER.exec(s);
+  if (!m) return undefined;
+  const [, sign, wholeText, gap, numText, denText] = m;
+  const whole = Number(wholeText);
+  const num = Number(numText);
+  const den = Number(denText);
+  if (den === 0) return undefined;
+  const proper = num < den;
+  const asFraction = (sign === '-' ? -1 : 1) * (whole + num / den);
+  if (gap !== '-') {
+    // "6 3/4": only a fraction can be meant. "6 5/4" means nothing and is refused rather than guessed.
+    if (!proper) return null;
+    noteLengthReading({ raw: s, as: 'fraction', value: asFraction });
+    return asFraction;
+  }
+  // "-6-3/4" is -6.75 read either way.
+  if (sign === '-') return undefined;
+  if (proper && isImperialUnits(currentInputUnits())) {
+    noteLengthReading({ raw: s, as: 'fraction', value: asFraction });
+    return asFraction;
+  }
+  const difference = whole - num / den;
+  noteLengthReading({ raw: s, as: 'subtraction', value: difference });
+  return difference;
+}
+
+/**
  * Safely evaluate arithmetic expressions with parentheses, operator precedence, unary signs,
  * European decimal commas (e.g. "12,5", "-(25,4 + 12,7) / 2"), and scientific notation — zero eval().
+ * A length written as a whole number and a fraction ("6-3/4", "6 3/4") follows the drawing's units, see
+ * `readMixedNumber`.
  */
 export function parseNumberExpr(raw: string): number | null {
+  const mixed = readMixedNumber(raw.trim());
+  return mixed !== undefined ? mixed : parseArithmetic(raw);
+}
+
+/** Degrees: arithmetic only, as before ("45-1/2" is 44.5). */
+function parseAngleExpr(raw: string): number | null {
+  return parseArithmetic(raw);
+}
+
+function parseArithmetic(raw: string): number | null {
   const s = raw.trim();
   if (!s) return null;
   if (!/^[0-9eE.,+\-*/()\s]+$/.test(s)) return null;
@@ -133,6 +226,61 @@ export function parseNumberExpr(raw: string): number | null {
 }
 
 /**
+ * How a comma typed by a person on the command line or in the dynamic input field is read (#252).
+ * - `separator`: x,y as in AutoCAD (also the behaviour when nothing is set, and always for scripts, LISP and AI).
+ * - `decimal`: 12,5 is the number 12.5; a point is written 10,5;20 (semicolon between x and y).
+ * Only `withTypedCommaMode` sets it, around one synchronous call for typed input, so automation never sees it.
+ */
+export type TypedCommaMode = 'separator' | 'decimal';
+
+/** What `parseCadInput` did with comma text while a typed comma mode was active. */
+export type CommaReading =
+  | { raw: string; as: 'point'; point: Point2D; ambiguous: boolean }
+  | { raw: string; as: 'number'; value: number }
+  | { raw: string; as: 'rejected' };
+
+let typedCommaMode: TypedCommaMode | null = null;
+let commaReadings: CommaReading[] = [];
+
+/** True for text that is both a valid x,y point and a number with a decimal comma: "12,5", "-2,5", "1,250". */
+export function isAmbiguousCommaNumber(raw: string): boolean {
+  return /^[-+]?\d+,\d+$/.test(raw.trim());
+}
+
+/**
+ * Run `fn` (one synchronous engine call for text a person typed) with the given comma reading and collect what
+ * `parseCadInput` did with comma text. Nested or later calls without this wrapper keep the AutoCAD x,y reading.
+ */
+export function withTypedCommaMode<T>(mode: TypedCommaMode, fn: () => T): { result: T; readings: CommaReading[] } {
+  const prevMode = typedCommaMode;
+  const prevReadings = commaReadings;
+  typedCommaMode = mode;
+  commaReadings = [];
+  try {
+    const result = fn();
+    return { result, readings: commaReadings };
+  } finally {
+    typedCommaMode = prevMode;
+    commaReadings = prevReadings;
+  }
+}
+
+/** Run scripts, LISP and AI tool calls with the AutoCAD x,y reading, even when started from typed input. */
+export function withScriptCommaReading<T>(fn: () => T): T {
+  const prevMode = typedCommaMode;
+  typedCommaMode = null;
+  try {
+    return fn();
+  } finally {
+    typedCommaMode = prevMode;
+  }
+}
+
+function noteCommaReading(r: CommaReading) {
+  if (!commaReadings.some((x) => x.raw === r.raw && x.as === r.as)) commaReadings.push(r);
+}
+
+/**
  * Parse authentic AutoCAD CLI coordinate / distance / keyword input:
  * - "100,50" -> absolute point (100, 50)
  * - "#100,50" -> absolute point (100, 50)
@@ -162,7 +310,7 @@ export function parseCadInput(
     const parts = body.split('<');
     if (parts.length === 2) {
       const d = parseNumberExpr(parts[0]);
-      const angDeg = parseNumberExpr(parts[1]);
+      const angDeg = parseAngleExpr(parts[1]);
       if (d !== null && angDeg !== null) {
         if (isRelative && basePoint) {
           return {
@@ -206,28 +354,39 @@ export function parseCadInput(
     }
   }
 
+  // Typed with the decimal comma choice: "12,5" and "-(2,5+1)" are numbers. Comma lists that could only be points
+  // ("12,5,3", "@10,5") are refused instead of guessing which comma splits x and y; x;y and dist<angle work above.
+  if (typedCommaMode === 'decimal' && body.includes(',') && !body.includes('<') && !body.includes(';')) {
+    const n = !isRelative && !isAbsoluteForced ? parseNumberExpr(s) : null;
+    if (n !== null) {
+      noteCommaReading({ raw: s, as: 'number', value: n });
+      return { kind: 'number', value: n };
+    }
+    if (/^[-+\d.,\s]+$/.test(body)) {
+      noteCommaReading({ raw: s, as: 'rejected' });
+      return { kind: 'keyword', keyword: s.toUpperCase() };
+    }
+  }
+
   // Cartesian: x,y (UCS when plain, WCS when prefixed with '#', rotated delta when '@')
   if (body.includes(',')) {
     const parts = body.split(',');
-    if (parts.length >= 2) {
+    // x,y or x,y,z (z ignored in 2D). Four or more parts are no coordinate: "20,5,3,25" typed with decimal commas
+    // must not quietly become the point (20, 5) (gns-tegn-01).
+    if (parts.length === 2 || parts.length === 3) {
       const x = parseNumberExpr(parts[0]);
       const y = parseNumberExpr(parts[1]);
       if (x !== null && y !== null) {
+        let point: Point2D;
         if (isRelative && basePoint) {
           const c = Math.cos(ucsRot);
           const sn = Math.sin(ucsRot);
-          return {
-            kind: 'point',
-            point: {
-              x: origin.x + x * c - y * sn,
-              y: origin.y + x * sn + y * c,
-            },
-          };
+          point = { x: origin.x + x * c - y * sn, y: origin.y + x * sn + y * c };
+        } else {
+          point = isAbsoluteForced ? { x, y } : ucsLocalToWorld({ x, y }, ucs);
         }
-        return {
-          kind: 'point',
-          point: isAbsoluteForced ? { x, y } : ucsLocalToWorld({ x, y }, ucs),
-        };
+        if (typedCommaMode) noteCommaReading({ raw: s, as: 'point', point, ambiguous: isAmbiguousCommaNumber(s) });
+        return { kind: 'point', point };
       }
     }
   }

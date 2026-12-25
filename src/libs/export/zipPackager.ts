@@ -2,12 +2,6 @@ import { CadDocument, CadEntity, ImageEntity } from '@core/index';
 import { describeLayoutViewportReport } from '@dwg/r2000Writer';
 import { writeDxf } from '@dxf/writer';
 import { describeDwgVersion, exportDwgExchange, type DwgExchangeResult } from './dwgExchange';
-import {
-  hiddenDwgObjects,
-  prepareVisibleOnlyDwgDoc,
-  withAllDwgObjectsVisible,
-  type HiddenDwgExportMode,
-} from './hiddenDwgSave';
 import { serializeCtbFile, serializeStbFile } from './plotStyleIO';
 import { serializeProject } from './projectIO';
 
@@ -177,7 +171,6 @@ function buildManifest(
   packaged: string[],
   dwgName: string,
   dwg: Pick<DwgExchangeResult, 'dwgVersion' | 'report'>,
-  hiddenOmittedFromDwg = 0,
 ): string {
   const typeCounts = new Map<string, number>();
   for (const e of doc.entities) typeCounts.set(e.type, (typeCounts.get(e.type) ?? 0) + 1);
@@ -200,9 +193,6 @@ function buildManifest(
     `Packaged:  ${new Date().toISOString()}`,
     `Model space entities: ${doc.entities.length}`,
     `${dwgName}: ${describeDwgVersion(dwg.dwgVersion)}`,
-    ...(hiddenOmittedFromDwg > 0
-      ? [`${dwgName}: omits ${hiddenOmittedFromDwg} hidden object(s) (hidden-only block definitions removed).`]
-      : []),
     ...(viewportNote ? [viewportNote, 'Use the accompanying DXF for native paper-space viewports.'] : []),
     ...section('Package files', packaged),
     ...section('Entity types', [...typeCounts].map(([type, count]) => `${type}: ${count}`)),
@@ -232,8 +222,6 @@ export interface ETransmitOptions {
   includePlotStyles?: boolean;
   /** Extra ready-made files (e.g. a published sheet PDF) to place in the ZIP root. */
   extraFiles?: ReadonlyArray<{ name: string; data: Uint8Array | string }>;
-  /** How hidden Model Space objects are handled for the packaged DWG (`show-all` restores them; `visible-only` omits them and strips hidden-only block definitions). */
-  hiddenDwgMode?: HiddenDwgExportMode;
 }
 
 export function createETransmitPackage(doc: CadDocument, options: ETransmitOptions = {}): Uint8Array {
@@ -250,14 +238,11 @@ export function createETransmitPackageWithListing(
   dwgName: string;
   dwgVersion: DwgExchangeResult['dwgVersion'];
   dwgReport: DwgExchangeResult['report'];
-  hiddenOmittedFromDwg: number;
 } {
-  const pkgDoc = options.hiddenDwgMode === 'show-all' ? withAllDwgObjectsVisible(doc) : doc;
-  const hiddenOmittedFromDwg = hiddenDwgObjects(pkgDoc);
-  const dwgDoc = hiddenOmittedFromDwg > 0 ? prepareVisibleOnlyDwgDoc(pkgDoc) : pkgDoc;
+  const pkgDoc = doc;
   const base = (pkgDoc.name || 'Drawing').replace(/\.(dwg|dxf|f2d)$/i, '').replace(/[\\/<>:"|?*\x00-\x1f]/g, '_').trim() || 'Drawing';
   const dwgName = `${base}.dwg`;
-  const dwg = exportDwgExchange(dwgDoc, { includeDxf: false });
+  const dwg = exportDwgExchange(pkgDoc, { includeDxf: false });
 
   const files: Array<{ name: string; data: Uint8Array | string }> = [
     { name: dwgName, data: dwg.dwgBytes },
@@ -299,7 +284,7 @@ export function createETransmitPackageWithListing(
 
   const manifestName = `${base}_manifest.txt`;
   const packaged = [...files.map((f) => f.name), manifestName];
-  files.push({ name: manifestName, data: buildManifest(pkgDoc, entities, imageRows, packaged, dwgName, dwg, hiddenOmittedFromDwg) });
+  files.push({ name: manifestName, data: buildManifest(pkgDoc, entities, imageRows, packaged, dwgName, dwg) });
 
   const enc = new TextEncoder();
   return {
@@ -308,6 +293,5 @@ export function createETransmitPackageWithListing(
     dwgName,
     dwgVersion: dwg.dwgVersion,
     dwgReport: dwg.report,
-    hiddenOmittedFromDwg,
   };
 }

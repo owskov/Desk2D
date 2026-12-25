@@ -62,3 +62,27 @@ describe('FILLET instruction place', () => {
     expect(filletBannerSlot(doc, ['arc'], banner, pane.height, toWorld)).toBe('bottom');
   });
 });
+
+// bank-f-049 #6: a constraint badge on the top edge was hidden by the instruction before any click.
+describe('FILLET instruction place and constraint badges', () => {
+  const topEdge = worldToScreen({ x: 100, y: 100 }, camera, pane.width, pane.height);
+  const badgeOnTop = { x: topEdge.x - 10, y: topEdge.y - 8, w: 20, h: 16 };
+  const bottomPlace = { ...banner, y: pane.height - banner.y - banner.h };
+  const badgeAtBottom = { x: 600, y: bottomPlace.y + 10, w: 20, h: 16 };
+
+  it('moves to the bottom before the first pick when a badge lies under the top place', () => {
+    expect(filletBannerSlot(plate(), [], banner, pane.height, toWorld, [badgeOnTop])).toBe('bottom');
+    expect(filletBannerSlot(plate(), [], banner, pane.height, toWorld, [])).toBe('top');
+    expect(filletBannerSlot(plate(), [], banner, pane.height, toWorld, [{ x: 10, y: 300, w: 20, h: 16 }])).toBe('top');
+  });
+
+  it('turns see-through when badges lie under both places', () => {
+    expect(filletBannerSlot(plate(), [], banner, pane.height, toWorld, [badgeOnTop, badgeAtBottom])).toBe('see-through');
+  });
+
+  it('keeps a picked line clear first: bottom even when only a badge lies there', () => {
+    expect(filletBannerSlot(plate(), ['top'], banner, pane.height, toWorld, [badgeAtBottom])).toBe('bottom');
+    const tall = { ...plate(), entities: [line('tall', 100, -60, 100, 160)] };
+    expect(filletBannerSlot(tall, ['tall'], banner, pane.height, toWorld, [badgeOnTop])).toBe('see-through');
+  });
+});

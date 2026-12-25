@@ -6,6 +6,7 @@ import {
   createBlankDocument,
   createWBlockDocument,
   getInsertAttributeRows,
+  getSharedAttributeRows,
   getWBlockModelSpaceAttDefs,
   inferBlockAttributeTextHeight,
   InsertEntity,
@@ -19,7 +20,9 @@ import {
   applyDynamicGripAction,
   resolveInsertEntities,
 } from '@core/index';
-import { handleCommandInput, handleCommandPoint, startCommand, computeCommandPreview, isObjectPickStep } from './commandRunner';
+import { handleCommandInput, handleCommandPoint, startCommand, computeCommandPreview, isCommandTextStep, isObjectPickStep } from './commandRunner';
+import { parseDxfBytesWithStats } from '@dxf/parser';
+import { writeDxf } from '@dxf/writer';
 import { paperSheetPlacement } from '@renderer/index';
 import { createAttDefPlaceState, createDynGripPlaceState, createWBlockSelectState, createXrefPlaceState, pickPaperBlockAt } from './blockXrefCommands';
 
@@ -142,6 +145,83 @@ describe('advanced_blocks_xref — attributes without extra clicks', () => {
     expect(handleCommandInput(nextField.nextState!, '', next, null, 1).nextState).toBeNull();
     expect(handleCommandInput(res.nextState!, 'REV', next, null, 1).nextState?.mode).toBe('NEXT_TAG'); // duplicate name refused
     expect(handleCommandInput(res.nextState!, '', next, null, 1).nextState).toBeNull();
+  });
+
+  it('ATTEDIT on several selected copies: says so, shares only equal values and saves all copies in one change', () => {
+    const { doc } = makeOffice();
+    doc.blocks.SKRIVEBORD.attDefs!.push({ tag: 'AREA', prompt: 'Area', defaultValue: '?', position: { x: 100, y: 100 }, height: 120 });
+    doc.entities = doc.entities.map((e) =>
+      e.type === 'insert' && e.id !== 't4' ? { ...e, attributes: { ...(e.attributes ?? {}), AREA: '12' } } : e,
+    );
+    const start = startCommand('ATTEDIT', doc, new Set(['t1', 't2']));
+    expect(start.openDialog).toBe('attributes');
+    expect(start.logs?.[0]).toMatch(/^ATTEDIT: 2 copies selected\. The marked copy is edited/);
+    const copies = doc.entities.filter((e): e is InsertEntity => e.id === 't1' || e.id === 't2');
+    const shared = getSharedAttributeRows(copies, doc)!;
+    expect(shared.map((r) => [r.tag, r.value, r.varies, r.values])).toEqual([
+      ['PLADS', '', true, ['1', '2']],
+      ['AREA', '12', false, ['12', '12']],
+    ]);
+    // One copy, or copies of different blocks, cannot be edited together.
+    expect(getSharedAttributeRows([copies[0]], doc)).toBeNull();
+    const other: InsertEntity = { ...copies[1], id: 'o1', blockName: 'OTHER' };
+    doc.blocks.OTHER = { ...doc.blocks.SKRIVEBORD, name: 'OTHER' };
+    expect(getSharedAttributeRows([copies[0], other], doc)).toBeNull();
+    // Only the changed field is written, on exactly the given copies; the differing PLADS values stay.
+    const next = updateInsertAttributes(doc, ['t1', 't2'], { AREA: '15' });
+    const attrs = (id: string) => (next.entities.find((e) => e.id === id) as InsertEntity).attributes;
+    expect([attrs('t1'), attrs('t2'), attrs('t3')]).toEqual([
+      { PLADS: '1', AREA: '15' },
+      { PLADS: '2', AREA: '15' },
+      { PLADS: '3', AREA: '12' },
+    ]);
+    // The single-copy form is unchanged.
+    expect((updateInsertAttributes(doc, 't3', { PLADS: '9' }).entities.find((e) => e.id === 't3') as InsertEntity).attributes?.PLADS).toBe('9');
+  });
+
+  it('keeps the whole NAME=value of a chained field (spaces, æøå, ², =, empty) and treats the value as free text', () => {
+    const { doc } = makeOffice();
+    const st = createAttDefPlaceState('SKRIVEBORD', { tag: 'REV', prompt: 'Rev', defaultValue: 'A', height: 120 }, 't1');
+    const placed = handleCommandPoint(st, { x: 300, y: 300 }, doc, 1);
+    let cur = apply(doc, placed);
+    const nextTag = placed.nextState!;
+    expect(nextTag.mode).toBe('NEXT_TAG');
+    // Space ends the line only while no value is typed: a name, or an empty line, still works like Enter.
+    expect(isCommandTextStep(nextTag, 'NR=Rum')).toBe(true);
+    expect(isCommandTextStep(nextTag, 'NR=')).toBe(true);
+    expect(isCommandTextStep(nextTag, 'NR')).toBe(false);
+    expect(isCommandTextStep(nextTag, '')).toBe(false);
+    expect(isCommandTextStep(nextTag)).toBe(false);
+    // Other prompts are unchanged by a typed "=".
+    expect(isCommandTextStep(st, 'NR=Rum')).toBe(false);
+    expect(isCommandTextStep(startCommand('CIRCLE', doc, new Set()).nextState!, 'A=B')).toBe(false);
+    const cases: Array<[string, string, string]> = [
+      ['NR=Rum 101', 'NR', 'Rum 101'],
+      ['yta=14 m²', 'YTA', '14 m²'],
+      ['NAVN=Æble ø å', 'NAVN', 'Æble ø å'],
+      ['FORMULA=a=b c', 'FORMULA', 'a=b c'],
+      ['EMPTY=', 'EMPTY', ''],
+      ['room no=Kontor 3', 'ROOM_NO', 'Kontor 3'],
+    ];
+    let state = nextTag;
+    for (const [typed, tag, value] of cases) {
+      const place = handleCommandInput(state, typed, cur, null, 1);
+      expect(place.nextState?.mode).toBe('PLACE');
+      expect(place.nextState?.blockXref).toEqual(expect.objectContaining({ def: expect.objectContaining({ tag, defaultValue: value }) }));
+      const done = handleCommandPoint(place.nextState!, { x: 400, y: 200 }, cur, 1);
+      cur = apply(cur, done);
+      state = done.nextState!;
+    }
+    for (const [, tag, value] of cases) {
+      expect(cur.blocks.SKRIVEBORD.attDefs!.find((a) => a.tag === tag)?.defaultValue).toBe(value);
+      for (const e of cur.entities) if (e.type === 'insert' && e.blockName === 'SKRIVEBORD') expect(e.attributes?.[tag]).toBe(value);
+    }
+    // The values survive Save as DXF and reopening.
+    const reopened = parseDxfBytesWithStats(new TextEncoder().encode(writeDxf(cur))).doc;
+    for (const [, tag, value] of cases) {
+      expect(reopened.blocks.SKRIVEBORD.attDefs!.find((a) => a.tag === tag)?.defaultValue).toBe(value);
+      for (const e of reopened.entities) if (e.type === 'insert' && e.blockName === 'SKRIVEBORD') expect(e.attributes?.[tag]).toBe(value);
+    }
   });
 
   it('without a chosen copy, ATTDEF only accepts a click ON a copy of the block (no silent fallback copy)', () => {
@@ -516,11 +596,15 @@ describe('advanced_blocks_xref — WBLOCK & anonymous blocks', () => {
     expect(start.openDialog).toBe('bedit');
     expect(start.dialogTab).toBe('anon');
     const res = renameAnonymousBlocks(doc, 'BLOCK_', { '*U1': 'reol' });
-    expect(res.renamedMap).toEqual({ '*U1': 'REOL' });
-    expect(res.doc.blocks.REOL).toBeDefined();
+    expect(res.renamedMap).toEqual({ '*U1': 'reol' });
+    // The name keeps the letters the user typed (blok-navn-store-bogstaver-01).
+    expect(res.doc.blocks.reol).toBeDefined();
+    expect(res.doc.blocks.REOL).toBeUndefined();
     expect(res.doc.blocks['*D2']).toBeDefined();
-    expect((res.doc.entities.find((e) => e.id === 'u') as InsertEntity).blockName).toBe('REOL');
+    expect((res.doc.entities.find((e) => e.id === 'u') as InsertEntity).blockName).toBe('reol');
     // name collision gets a suffix instead of overwriting
     expect(renameAnonymousBlocks(doc, 'BLOCK_', { '*U1': 'SKRIVEBORD' }).renamedMap['*U1']).toBe('SKRIVEBORD_2');
+    // … also when only the letter case differs.
+    expect(renameAnonymousBlocks(doc, 'BLOCK_', { '*U1': 'Skrivebord' }).renamedMap['*U1']).toBe('Skrivebord_2');
   });
 });

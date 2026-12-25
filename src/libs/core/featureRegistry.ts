@@ -109,7 +109,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'DIMDIAMETER', 'DIMARC', 'DIMORDINATE', 'DIMCONTINUE', 'DIMBASELINE',
       'CENTERMARK', 'CENTERLINE', 'BOLTHOLES', 'LEADER', 'FIND', 'SMARTDIM',
       // Basic Blocks
-      'BLOCK', 'INSERT',
+      'BLOCK', 'INSERT', 'RENAME',
       // Inquiry & View
       'DIST', 'AREA', 'ID', 'LIST', 'MEASUREGEOM',
       'PAN', 'ZOOM', 'ZE', 'ZW', 'ZA', 'VIEW', 'UCS', 'MSPACE', 'PSPACE',
@@ -119,7 +119,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'LAYER', 'LAYISO', 'LAYUNISO', 'LAYOFF', 'LAYON', 'LAYLCK', 'LAYULK',
       'LAYFRZ', 'LAYTHW', 'LAYMCUR', 'LAYMRG', 'LAYDEL', 'CETRANSPARENCY', 'PURGE',
       'PROPERTIES', 'UNITS', 'OPTIONS', 'DEFAULTAPPS', 'LANGUAGE', 'CAL', 'HELP', 'TEXTSCR', 'GRAPHSCR', 'FEEDBACK', 'CHECKUPDATE',
-      'ORTHO', 'GRID', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT',
+      'ORTHO', 'GRID', 'SNAP', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT',
       'PERSISTSEL', 'GRANULARUNDO', 'HPGAPTOL', 'HATCHLEAKS', 'UNITSWITCH',
       'NEW', 'PLOT', 'TILEDPLOT', 'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE',
       'SAVEAS', 'SAVEALL', 'EXPORTALLPDF', 'BATCHEXPORT', 'RENAMEDWG', 'DUPLICATETAB',
@@ -434,8 +434,8 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
   },
   {
     id: 'sketch_dimensions',
-    label: 'Sketch Dimensions (Inventor-style driving dimensions)',
-    summary: 'Draw roughly, click a line or polyline edge, place the dimension and type the length: the dimension drives the geometry through the parametric solver. Driven dimensions in parentheses, double-click to change.',
+    label: 'Sketch Dimensions (driving dimensions)',
+    summary: 'Draw roughly, click a line, polyline edge, circle or arc (or two lines for an angle), place the dimension and type the value: the dimension drives the geometry through the parametric solver. Driven dimensions in parentheses, double-click to change.',
     tier: 'preview',
     l3TestLabVerified: true,
     ownerApproved: false,

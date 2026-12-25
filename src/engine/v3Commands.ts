@@ -13,8 +13,11 @@ import {
   Point2D,
   PolylineVertex,
   polygonBooleanArea,
-  reversePoints,
+  compactExactLoops,
+  fillLoopsArea,
+  type ExactLoopArea,
   reversePolylineVertices,
+  reverseSpline,
   sampleArc,
   polygonSignedArea,
   samplePolyline,
@@ -55,6 +58,9 @@ import {
   describeFillLoops,
   ensureLayer,
   entityFillLoops,
+  exactFillLoopTags,
+  exactTagFromEntity,
+  fillExactTags,
   fillTargetLayer,
   formatFillArea,
   formatSuperHatchSummary,
@@ -68,18 +74,20 @@ import {
   entityDistanceToPoint,
   explodeTextToPolylines,
   missingStrokeGlyphs,
+  shownEngravingLines,
   flattenDocument2D,
   flattenDocument2DWithStats,
   GeometricConstraintKind,
   BlockDefinition,
   GradientEntity,
+  getLayer,
   getLayerMap,
   isEntityLocked,
   isEntityVisible,
+  FREEZE_CURRENT_REFUSED,
   layerDeleteForce,
   layerFreezeByEntity,
   layerMakeCurrent,
-  layerMerge,
   layerThawAll,
   makeBaseProps,
   ParametricConstraint,
@@ -125,10 +133,14 @@ import {
   evalParamExpr,
   resolveParameters,
   dimensionValueMustBePositive,
+  addRuleKeepingCorners,
+  updateRuleKeepingCorners,
+  polylineSegmentArc,
 } from '@parametric/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
 import { annotationLayerFor, createDimInspectOptionsState, createQdimPlaceState, createVerbFirstPickState, qdimHasChain, unusableLayerMessage } from './annotatePlacement';
 import { historyCount, historyJoin, historyLine, historyLineCount, historyPart, type HistoryText } from '@core/historyMessage';
+import { evaluateFieldText } from '@scripting/index';
 
 function entityToClosedLoops(ent: CadEntity): Point2D[][] | null {
   if (ent.type === 'polyline' && ent.closed && ent.vertices.length >= 3) {
@@ -147,6 +159,12 @@ function entityToClosedLoops(ent: CadEntity): Point2D[][] | null {
   if (ent.type === 'hatch' || ent.type === 'gradient') return null;
   // Regions keep their holes; closed splines, full ellipses and wipeouts use the shared sampler.
   return entityFillLoops(ent);
+}
+
+/** Exact-area tags of an operand's loops: its own curve (a closed polyline, circle, …) or a region's stored tags. */
+function operandExactTags(ent: CadEntity, loops: readonly Point2D[][]): (ExactLoopArea | null)[] | undefined {
+  if (ent.type === 'region') return ent.exactLoops;
+  return loops.length === 1 ? compactExactLoops([exactTagFromEntity(loops[0], ent)]) : undefined;
 }
 
 function isRegionOperand(entity: CadEntity): boolean {
@@ -249,7 +267,11 @@ function runRegion(doc: CadDocument, ids: readonly string[], keep: boolean): Com
     const loops = entityToClosedLoops(e);
     if (!loops) continue;
     rmIds.add(e.id);
-    created.push({ ...makeBaseProps(doc), layer: e.layer, color: e.color, type: 'region', loops, fillOpacity: 0.16 });
+    const exactLoops = operandExactTags(e, loops);
+    created.push({
+      ...makeBaseProps(doc), layer: e.layer, color: e.color, type: 'region', loops, fillOpacity: 0.16,
+      ...(exactLoops ? { exactLoops } : {}),
+    });
   }
   if (created.length === 0) {
     return {
@@ -317,7 +339,10 @@ function runBoolean(cmd: 'UNION' | 'SUBTRACT' | 'INTERSECT', doc: CadDocument, o
     }
     return { nextState: null, logs: [historyLine('{cmd}: The result is empty. Nothing was changed.', { cmd })], selection: new Set() };
   }
-  const resultArea = polygonBooleanArea(resultLoops);
+  // Result loops that are an operand's loop unchanged keep its exact area (area-polylinjebuer-01).
+  const operandTags = loopEntities.flatMap((x) => operandExactTags(x.entity, x.loops) ?? []);
+  const exactLoops = exactFillLoopTags(null, resultLoops, undefined, operandTags);
+  const resultArea = exactLoops ? fillLoopsArea(resultLoops, exactLoops) : polygonBooleanArea(resultLoops);
   // "Nothing cut away" only when no cutter overlaps the base at all (a relative area test would refuse a
   // Ø10 mm bolt hole in a 10 m slab).
   if (
@@ -338,6 +363,7 @@ function runBoolean(cmd: 'UNION' | 'SUBTRACT' | 'INTERSECT', doc: CadDocument, o
     type: 'region',
     loops: resultLoops,
     fillOpacity: 0.18,
+    ...(exactLoops ? { exactLoops } : {}),
   };
   // Boolean output: CCW outer loops (positive area) each followed by their CW holes.
   const pieces = resultLoops.filter((l) => polygonSignedArea(l) > 0).length;
@@ -931,6 +957,19 @@ function applyDirectConstraintPatch(
   return { doc: solved.doc, rolledBack: false };
 }
 
+/**
+ * One new dimensional rule (DC commands) with the sketch-dimension corner plan (`addRuleKeepingCorners`); the
+ * constraint badges are switched on as for every other direct constraint.
+ */
+function applyDimensionalKeepingCorners(
+  doc: CadDocument,
+  c: ParametricConstraint,
+): { ok: true; doc: CadDocument; note?: string } | { ok: false; reason: string; message: string; removableIds?: string[] } {
+  const res = addRuleKeepingCorners(doc, c);
+  if (!res.ok) return res.reason === 'redundant' ? { ...res, message: paramMsg('redundantSkip') } : res;
+  return { ...res, doc: { ...res.doc, settings: { ...res.doc.settings, showConstraints: true } } };
+}
+
 function delConstraintPickState(total: number, entityIds: string[] = [], affected = 0): ActiveCommandState {
   const da = paramLang() === 'da';
   return {
@@ -1124,6 +1163,11 @@ function deriveDimPointIndices(
     if (e.type === 'polyline' && (kind === 'distance' || kind === 'horizontalDist' || kind === 'verticalDist' || kind === 'angle')) {
       return closestPolylineEdgeIndices(e, clicks[0]);
     }
+    // A radius / diameter on the curved segment of a polyline (a polyline fillet), as SKETCHDIM measures it.
+    if (e.type === 'polyline' && (kind === 'radius' || kind === 'diameter')) {
+      const pair = closestPolylineEdgeIndices(e, clicks[0]);
+      return pair && polylineSegmentArc(e, pair[0]) ? pair : undefined;
+    }
     return undefined;
   }
   if (entities.length === 2 && clicks.length >= 2) {
@@ -1132,6 +1176,7 @@ function deriveDimPointIndices(
       const i2 = closestEndpointIndex(entities[1], clicks[1], true);
       if (i1 !== undefined && i2 !== undefined) return [i1, i2];
     } else if (kind === 'angle' && (entities[0].type === 'polyline' || entities[1].type === 'polyline')) {
+      // Two edges of one polyline are two entries of the same object, each with its own clicked segment.
       const i1 = entities[0].type === 'polyline' ? (closestPolylineEdgeIndices(entities[0], clicks[0])?.[0] ?? 0) : 0;
       const i2 = entities[1].type === 'polyline' ? (closestPolylineEdgeIndices(entities[1], clicks[1])?.[0] ?? 0) : 0;
       return [i1, i2];
@@ -1280,6 +1325,10 @@ function makeGradient(
     opacity: g.opacity,
     ...(hasAssoc ? { associativeIds } : {}),
   };
+  // Exact loop areas from the source curves (area-polylinjebuer-01).
+  const byId = new Map(doc.entities.map((e) => [e.id, e] as const));
+  const exactLoops = exactFillLoopTags(doc, loops, associativeIds.map((id) => (id ? byId.get(id) ?? null : null)), fillExactTags(doc.entities));
+  if (exactLoops) ent.exactLoops = exactLoops;
   return {
     nextState: null,
     docPatch: (d) => {
@@ -2127,49 +2176,42 @@ export function tryStartV3Command(
       };
     case 'LAYFRZ':
     case 'LAYMCUR':
-    case 'LAYMRG':
     case 'LAYDEL': {
       if (selectedIds.size === 0) {
         return { nextState: null, logs: [historyLine('{cmd}: Select an object on the target layer first.', { cmd })] };
       }
       const ent = doc.entities.find((e) => selectedIds.has(e.id));
       if (!ent) return { nextState: null };
+      // The layer as the table spells it: a file may name it "Walls" for the layer WALLS (laymrg-retning-01).
+      const layer = getLayer(doc, ent.layer).name;
       if (cmd === 'LAYFRZ') {
+        if (ent.layer.toLowerCase() === doc.currentLayer.toLowerCase()) {
+          return { nextState: null, logs: [historyLine(FREEZE_CURRENT_REFUSED, { cmd, layer: doc.currentLayer })] };
+        }
         return {
           nextState: null,
-          docPatch: (d) => layerFreezeByEntity(d, ent.layer),
+          docPatch: (d) => layerFreezeByEntity(d, layer),
           pushUndo: true,
           selection: new Set(),
-          logs: [historyLine('LAYFRZ: Froze layer "{layer}".', { layer: ent.layer })],
+          logs: [historyLine('LAYFRZ: Froze layer "{layer}".', { layer })],
         };
       }
       if (cmd === 'LAYMCUR') {
         return {
           nextState: null,
-          docPatch: (d) => layerMakeCurrent(d, ent.layer),
-          logs: [historyLine('LAYMCUR: Current layer set to "{layer}".', { layer: ent.layer })],
+          docPatch: (d) => layerMakeCurrent(d, layer),
+          logs: [historyLine('LAYMCUR: Current layer set to "{layer}".', { layer })],
         };
       }
-      if (cmd === 'LAYMRG') {
-        if (ent.layer === doc.currentLayer) {
-          return { nextState: null, logs: ['LAYMRG: Selected object is already on the current layer. Switch current layer to the destination layer first.'] };
-        }
-        return {
-          nextState: null,
-          docPatch: (d) => layerMerge(d, ent.layer, d.currentLayer),
-          pushUndo: true,
-          logs: [historyLine('LAYMRG: Merged layer "{layer}" into "{target}".', { layer: ent.layer, target: doc.currentLayer })],
-        };
-      }
-      if (ent.layer === '0') {
-        return { nextState: null, logs: ['LAYDEL: Layer "0" cannot be deleted.'] };
+      if (layer === '0') {
+        return { nextState: null, logs: ['LAYDEL: Layer "0" cannot be deleted. Select an object on the layer you want to delete.'] };
       }
       return {
         nextState: null,
-        docPatch: (d) => layerDeleteForce(d, ent.layer),
+        docPatch: (d) => layerDeleteForce(d, layer),
         pushUndo: true,
         selection: new Set(),
-        logs: [historyLine('LAYDEL: Deleted layer "{layer}" and all entities on it.', { layer: ent.layer })],
+        logs: [historyLine('LAYDEL: Deleted layer "{layer}" and all entities on it.', { layer })],
       };
     }
     case 'SELECTSIMILAR': {
@@ -2186,6 +2228,8 @@ export function tryStartV3Command(
     case 'AUTOCONSTRAINT': {
       const targetIds =
         selectedIds.size > 0 ? [...selectedIds] : doc.entities.filter((e) => isEntityVisible(e, doc)).map((e) => e.id);
+      // An empty drawing has nothing to describe: say what to draw instead of "already described".
+      if (targetIds.length === 0) return { nextState: null, logs: [`AUTOCONSTRAINT: ${paramMsg('autoEmpty')}`] };
       const plan = planMinimalAutoConstraints(doc, targetIds);
       const floatingNote =
         plan.floatingRoundIds.length > 0
@@ -2280,7 +2324,7 @@ export function tryStartV3Command(
           }
           if (e.type === 'spline') {
             reversedBefore.push(e);
-            return { ...e, points: reversePoints(e.points) };
+            return reverseSpline(e);
           }
           return e;
         });
@@ -2348,14 +2392,22 @@ export function tryStartV3Command(
       const rm = new Set<string>();
       const missing = new Set<string>();
       let blank = 0;
+      let stacked = 0;
       for (const t of targets) {
         if (t.type !== 'text' && t.type !== 'mtext') continue;
-        const unsupported = missingStrokeGlyphs(t.text);
+        // Engrave what the drawing shows: field values and MTEXT formatting resolved.
+        const shownText = t.fieldExpr ? { ...t, text: evaluateFieldText(t.fieldExpr, doc, t) } : t;
+        const { lines, stackedFractions } = shownEngravingLines(shownText);
+        if (stackedFractions) {
+          stacked++;
+          continue;
+        }
+        const unsupported = missingStrokeGlyphs(lines.map((l) => l.spans.map((s) => s.text).join('')).join('\n'));
         if (unsupported.length > 0) {
           for (const ch of unsupported) missing.add(ch);
           continue;
         }
-        const converted = explodeTextToPolylines(t);
+        const converted = explodeTextToPolylines(shownText, doc);
         if (converted.length === 0) {
           blank++;
           continue;
@@ -2369,6 +2421,7 @@ export function tryStartV3Command(
         const more = missing.size > 8 ? historyPart(' and {count} more', { count: missing.size - 8 }) : '';
         logs.push(historyLine('TXTEXP: Kept text with unsupported characters ({chars}{more}). Edit those characters and retry.', { chars: shown, more }));
       }
+      if (stacked) logs.push('TXTEXP: Kept MTEXT with a stacked fraction. Write the fraction on one line, such as 1/2, and retry.');
       if (blank) logs.push('TXTEXP: Kept blank text because it has no strokes to draw.');
       if (rm.size === 0) return { nextState: null, logs };
       logs.push(historyLineCount(rm.size,
@@ -3181,12 +3234,39 @@ export function tryHandleV3CommandPoint(
           .map((id) => doc.entities.find((e) => e.id === id))
           .filter((e): e is CadEntity => Boolean(e));
         const slotIdx = prevEnts.length;
+        const radial = dcSpec.kind === 'radius' || dcSpec.kind === 'diameter';
+        const hasArcSegment = (e: CadEntity) => e.type === 'polyline' && e.vertices.some((_, k) => polylineSegmentArc(e, k) !== null);
         const hit = pickBestEntity(
           doc,
           pt,
           pickTol,
-          (e) => !isEntityLocked(e, doc) && isEntityCompatibleForConstraint(dcSpec.kind, e, slotIdx, prevEnts),
+          (e) => !isEntityLocked(e, doc) &&
+            (isEntityCompatibleForConstraint(dcSpec.kind, e, slotIdx, prevEnts) || (radial && hasArcSegment(e))),
         );
+        if (hit && radial && hit.type === 'polyline') {
+          // Only the curved segment of a polyline has a radius: a straight one gets a clear way on, nothing else.
+          const pair = closestPolylineEdgeIndices(hit, pt);
+          const arc = pair ? polylineSegmentArc(hit, pair[0]) : null;
+          if (!arc) {
+            return {
+              nextState: state,
+              logs: [paramMsg('dcCurvedSegment', { cmd: state.name, label: constraintKindName(dcSpec.kind) })],
+            };
+          }
+          const val = dcSpec.kind === 'diameter' ? arc.radius * 2 : arc.radius;
+          return {
+            nextState: {
+              ...state,
+              step: 2,
+              mode: 'VALUE',
+              entityIds: [hit.id],
+              clickPoints: [pt],
+              numbers: [val],
+              prompt: paramMsg('dcValue', { cmd: state.name, label: constraintKindName(dcSpec.kind), val: val.toFixed(prec) }),
+              options: [{ label: paramMsg('lockChip', { val: val.toFixed(prec) }), keyword: exactValueText(val) }],
+            },
+          };
+        }
         if (!hit) {
           return {
             nextState: state,
@@ -3242,7 +3322,11 @@ export function tryHandleV3CommandPoint(
           };
         }
         if (prevIds.length === 1 && dcSpec.allowTwo) {
-          if (prevIds[0] === hit.id) {
+          // An angle between two edges of one polyline: the second click picks another segment of the same object.
+          const firstClick = state.clickPoints?.[0];
+          const otherEdge = dcSpec.kind === 'angle' && hit.type === 'polyline' && firstClick &&
+            closestPolylineEdgeIndices(hit, firstClick)?.[0] !== closestPolylineEdgeIndices(hit, pt)?.[0];
+          if (prevIds[0] === hit.id && !otherEdge) {
             return { nextState: state, logs: [paramMsg('dcOtherSecond', { cmd: state.name })] };
           }
           const e1 = doc.entities.find((e) => e.id === prevIds[0]);
@@ -3415,6 +3499,13 @@ export function tryHandleV3CommandInput(
           ...doc,
           constraints: (doc.constraints ?? []).filter((c) => c.id !== removeId).map((c) => (c.id === id ? patched : c)),
         };
+        if (patched.category === 'dimensional') {
+          // A new value on a dimensional rule keeps corners together, as when it was placed.
+          const kept = updateRuleKeepingCorners(trial, id, {});
+          if (!kept.ok) return { nextState: pending.next ?? null, logs: [`${cmd}: ${kept.message}`] };
+          const keptDoc = kept.doc;
+          return { nextState: pending.next ?? null, docPatch: () => keptDoc, preSolved: true, pushUndo: true, logs: [doneLog, ...(kept.note ? [kept.note] : [])] };
+        }
         // Only the edited rule's sketch is re-solved: an independent sketch elsewhere never moves or blocks the fix.
         const solved = solveConstraintsSafe(trial, {
           scopeEntityIds: new Set(patched.entityIds),
@@ -3431,6 +3522,12 @@ export function tryHandleV3CommandInput(
         ...d,
         constraints: (d.constraints ?? []).filter((c) => c.id !== removeId),
       });
+      if (constraints.length === 1 && constraints[0].category === 'dimensional') {
+        const kept = applyDimensionalKeepingCorners(withoutBlocking(doc), constraints[0]);
+        if (!kept.ok) return { nextState: pending.next ?? null, logs: [`${cmd}: ${kept.message}`] };
+        const keptDoc = kept.doc;
+        return { nextState: pending.next ?? null, docPatch: () => keptDoc, preSolved: true, pushUndo: true, logs: [doneLog, ...(kept.note ? [kept.note] : [])] };
+      }
       const res = applyDirectConstraintPatch(withoutBlocking(doc), constraints);
       if (res.rolledBack) {
         return { nextState: pending.next ?? null, logs: [`${cmd}: ${res.warning ?? ''}`] };
@@ -3558,22 +3655,7 @@ export function tryHandleV3CommandInput(
             if (!target || target.type !== 'spline') return d;
             const reversedDoc: CadDocument = {
               ...d,
-              entities: d.entities.map((e) => {
-                if (e.id !== id || e.type !== 'spline') return e;
-                const revPoints = reversePoints(e.points);
-                const revWeights = e.weights ? reversePoints(e.weights) : undefined;
-                let revKnots: number[] | undefined;
-                if (e.knots && e.knots.length >= 2) {
-                  const kSum = e.knots[0] + e.knots[e.knots.length - 1];
-                  revKnots = reversePoints(e.knots).map((k) => kSum - k);
-                }
-                return {
-                  ...e,
-                  points: revPoints,
-                  ...(revWeights ? { weights: revWeights } : {}),
-                  ...(revKnots ? { knots: revKnots } : {}),
-                };
-              }),
+              entities: d.entities.map((e) => (e.id === id && e.type === 'spline' ? reverseSpline(e) : e)),
             };
             return remapConstraintsAfterReverse(reversedDoc, [target]);
           },
@@ -3917,7 +3999,7 @@ export function tryHandleV3CommandInput(
           .map((id) => doc.entities.find((e) => e.id === id))
           .filter((e): e is CadEntity => Boolean(e));
         const pointIndices = deriveDimPointIndices(dcSpec.kind, pickedEnts, state.clickPoints);
-        const angleReference = joinedAngleReference(dcSpec.kind, pickedEnts, evaluated);
+        const angleReference = joinedAngleReference(dcSpec.kind, pickedEnts, evaluated, pointIndices);
         const c: ParametricConstraint = {
           id: createId('con'),
           category: 'dimensional',
@@ -3928,20 +4010,26 @@ export function tryHandleV3CommandInput(
           ...(pointIndices ? { pointIndices } : {}),
           ...(angleReference ? { angleReference } : {}),
         };
-        const res = applyDirectConstraintPatch(doc, [c]);
-        if (res.rolledBack) {
-          const resolve = conflictResolveState(state.name, doc, { constraints: [c] }, res.removableIds, { back: state });
+        // The same corner plan as a sketch dimension (dc-maal-hjoerner-01): ends that meet keep meeting, other edges
+        // keep their length and direction where they can, and a value that cannot be met changes nothing.
+        const res = applyDimensionalKeepingCorners(doc, c);
+        if (!res.ok) {
+          const resolve = res.reason === 'failed' ? conflictResolveState(state.name, doc, { constraints: [c] }, res.removableIds, { back: state }) : null;
           return {
             nextState: resolve ?? state,
-            logs: [`${state.name}: ${res.warning ?? paramMsg('dcBadOrConflict')}`],
+            logs: [`${state.name}: ${res.message || paramMsg('dcBadOrConflict')}`],
           };
         }
+        const solvedDoc = res.doc;
         return {
           nextState: null,
-          docPatch: (d) => applyDirectConstraintPatch(d, [c]).doc,
+          docPatch: (d) => (d === doc ? solvedDoc : (() => {
+            const again = applyDimensionalKeepingCorners(d, c);
+            return again.ok ? again.doc : d;
+          })()),
           preSolved: true,
           pushUndo: true,
-          logs: [paramMsg('dcApplied', { cmd: state.name, label: constraintKindName(dcSpec.kind), v: expr })],
+          logs: [paramMsg('dcApplied', { cmd: state.name, label: constraintKindName(dcSpec.kind), v: expr }), ...(res.note ? [res.note] : [])],
         };
       }
 

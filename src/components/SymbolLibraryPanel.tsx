@@ -26,6 +26,7 @@ import {
 import { SymbolSvgPreview } from './SymbolPreview';
 import { formatUi } from '../libs/core/i18n';
 import { useUiI18n } from './UiLanguageContext';
+import { dockCloseTitle } from './dockCloseTitle';
 
 /**
  * The ONE Symbol Library UI (TOOLPALETTES / SYMBOLS / Insert › Symbol Library / BEDIT & INSERT
@@ -97,6 +98,8 @@ export interface SymbolLibraryBrowserProps {
   onPlaceSymbol: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number, symbolId?: string) => void;
   onOpenStandardParts?: (kind?: StandardPartKind) => void;
   onSaveFolder?: (folderName: string) => void;
+  /** Enter or Space on the tile of the symbol on the cursor (keyboard): end placing, as the prompt says (Esc/Enter done). */
+  onDoneActive?: () => void;
   /** Block name currently on the cursor (highlights its tile) */
   activeBlockName?: string | null;
   /**
@@ -136,6 +139,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
   onSaveFolder,
   activeBlockName,
   onActiveSizeChange,
+  onDoneActive,
   previewRotationDeg = 0,
   docked = false,
   autoFocusSearch = false,
@@ -467,7 +471,11 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
                   data-testid={`symbol-place-${t.id}`}
                   aria-label={`Place ${t.title}, ${t.sizeReal}${t.sizeInDrawing ? ` (${t.sizeInDrawing} in this drawing)` : ''}`}
                   aria-pressed={isActive}
-                  onClick={() => place(t)}
+                  onClick={(e) => {
+                    // A key press (Enter/Space, detail 0) on the pressed tile ends placing; a mouse click keeps placing it.
+                    if (isActive && e.detail === 0 && onDoneActive) onDoneActive();
+                    else place(t);
+                  }}
                 >
                   <SymbolSvgPreview block={t.block} height={docked ? 44 : 52} rotationDeg={previewRotationDeg} />
                   <span className="symlib-tile-title">{t.title}</span>
@@ -556,7 +564,7 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
   <aside className="cad-dock-panel right-dock symbol-palette" data-testid="symbol-palette" aria-label={tr("Symbol Library")}>
     <div className="dock-header">
       <span>{tr("Symbol Library")}</span>
-      <button type="button" className="dock-close" onClick={onClose} title={tr("Close Symbol Library")} aria-label={tr("Close Symbol Library")}>
+      <button type="button" className="dock-close" onClick={onClose} title={dockCloseTitle(tr("Symbol Library"), lang)} aria-label={tr("Close Symbol Library")}>
         ✕
       </button>
     </div>
@@ -598,6 +606,7 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
         onActiveSizeChange={onActiveSizeChange}
         onOpenStandardParts={onOpenStandardParts}
         onSaveFolder={onSaveFolder}
+        onDoneActive={onDone}
       />
     </div>
     {onRunCommand && (

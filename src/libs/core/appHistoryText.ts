@@ -1,4 +1,5 @@
 import { trUi, UI_TRANSLATIONS, formatUi, appLanguageTag, type AppLanguage } from './i18n';
+import { catalogPrompt } from './commandPromptText';
 
 // oversaet-rest-app-01: the history lines the app writes itself (App.tsx: save and export, share for review,
 // redline import, purge, blocks, paste, PDF/xref import, autosave …), the PREEXPORTAUDIT dialog lines and the
@@ -32,7 +33,7 @@ const LINES: ReadonlySet<string> = new Set([
   // F8: PURGE from the Ribbon.
   'PURGE: No unused layers or block definitions found.',
   'PURGE is not available inside Block Editor (BEDIT). Save or close the block first.',
-  'TRACE mode active: exit Trace before running PURGE on the base drawing.',
+  'TRACE mode active: click Exit Trace in the blue bar, then run PURGE on the base drawing.',
   // F4: save and export.
   'SAVEAS cancelled. The drawing was closed.',
   'SAVEAS cancelled. No drawing was chosen, so nothing was saved.',
@@ -200,9 +201,9 @@ const TEMPLATES: readonly Template[] = [
   [/^SAVEALL: Saved (.+)$/s, 'SAVEALL: Saved {destination}', ['destination']],
   [/^SAVEALL: Download started for (.+)$/s, 'SAVEALL: Download started for {destination}', ['destination']],
   [/^Save error \((.+?)\): (.*)$/s, 'Save error ({file}): {error}', ['file', 'error']],
-  [/^(DWGOUT|WBLOCK): Cancelled — (".*") has (\d+) hidden object\(s\)\.$/s,
+  [/^(DWGOUT|WBLOCK): Cancelled — (".*") has (\d+) hidden objects?(?:\(s\))?\.$/s,
     (m) => one(m[3], '{cmd}: Cancelled — {name} has 1 hidden object.', '{cmd}: Cancelled — {name} has {count} hidden objects.'), ['cmd', 'name', 'count']],
-  [/^(EXPORTALLPDF|BATCHEXPORT): Exported (\d+) (sheet|drawing)\(s\) to (".*") \((\d+) bytes\)\.$/s,
+  [/^(EXPORTALLPDF|BATCHEXPORT): Exported (\d+) (sheet|drawing)(?:s|\(s\))? to (".*") \((\d+) bytes\)\.$/s,
     (m) => `{cmd}: Exported ${one(m[2], `1 ${m[3]}`, `{count} ${m[3]}s`)} to {file} ({bytes} bytes).`, ['cmd', 'count', '', 'file', 'bytes']],
   [/^Batch export error: (.*)$/s, 'Batch export error: {error}', ['error']],
   [/^Batch export notice: (.*)$/s, 'Batch export notice: {notice}', ['notice']],
@@ -234,7 +235,7 @@ const TEMPLATES: readonly Template[] = [
   [/^PDFIMPORT: Extracting vector paths & text from (".*")\.\.\.$/s, 'PDFIMPORT: Extracting vector paths & text from {file}...', ['file']],
   [/^AIIMPORT: Extracting vector paths, curves & layers from (".*")\.\.\.$/s, 'AIIMPORT: Extracting vector paths, curves & layers from {file}...', ['file']],
   [/^PDFATTACH: Parsing (".*") for live PDF underlay\.\.\.$/s, 'PDFATTACH: Parsing {file} for live PDF underlay...', ['file']],
-  [/^PDFATTACH: Attached live PDF underlay (".*") \((\d+) page\(s\), (\d+)×(\d+) mm\) with OSNAP enabled\. Use PDFCLIP to clip or switch pages\.$/s,
+  [/^PDFATTACH: Attached live PDF underlay (".*") \((\d+) pages?(?:\(s\))?, (\d+)×(\d+) mm\) with OSNAP enabled\. Use PDFCLIP to clip or switch pages\.$/s,
     (m) => one(m[2], 'PDFATTACH: Attached live PDF underlay {file} (1 page, {width}×{height} mm) with OSNAP enabled. Use PDFCLIP to clip or switch pages.',
       'PDFATTACH: Attached live PDF underlay {file} ({count} pages, {width}×{height} mm) with OSNAP enabled. Use PDFCLIP to clip or switch pages.'),
     ['file', 'count', 'width', 'height']],
@@ -248,7 +249,7 @@ const TEMPLATES: readonly Template[] = [
     'XATTACH: {file} loaded, but another command was started meanwhile — run XATTACH again to place it.', ['file']],
   [/^PASTE: Cannot paste objects referencing (".*") inside its own Block Editor \(circular reference\)\.$/s,
     'PASTE: Cannot paste objects referencing {name} inside its own Block Editor (circular reference).', ['name']],
-  [/^Pasted (\d+) object\(s\) into active Trace\.$/, (m) => one(m[1], 'Pasted 1 object into active Trace.', 'Pasted {count} objects into active Trace.'), ['count']],
+  [/^Pasted (\d+) objects?(?:\(s\))? into active Trace\.$/, (m) => one(m[1], 'Pasted 1 object into active Trace.', 'Pasted {count} objects into active Trace.'), ['count']],
   [re(`${CMD}: Could not bridge gap — close the outline manually\\.`), '{cmd}: Could not bridge gap — close the outline manually.', ['cmd']],
   [re(`${CMD}: Filled area using one-shot ${NUM} (\\S+) gap tolerance \\(permanent HPGAPTOL unchanged\\)\\.`),
     '{cmd}: Filled area using one-shot {gap} {unit} gap tolerance (permanent HPGAPTOL unchanged).', ['cmd', 'gap', 'unit']],
@@ -274,7 +275,7 @@ const TEMPLATES: readonly Template[] = [
       : 'TRACE: Exited active review trace. New objects now draw on the base model.'), ['cmd']],
   [/^BEDIT: Moved field (".*")\.$/s, 'BEDIT: Moved field {name}.', ['name']],
   [/^Dynamic Block grip updated on (\S+)\.$/, 'Dynamic Block grip updated on {id}.', ['id']],
-  [/^TOOLPALETTES: Saved (\d+) drawing block\(s\) to (".*") \(My Blocks\)\.$/s,
+  [/^TOOLPALETTES: Saved (\d+) drawing blocks?(?:\(s\))? to (".*") \(My Blocks\)\.$/s,
     (m) => one(m[1], 'TOOLPALETTES: Saved 1 drawing block to {name} (My Blocks).', 'TOOLPALETTES: Saved {count} drawing blocks to {name} (My Blocks).'), ['count', 'name']],
   [re(`${CMD}: Click on the drawing to place \\(OSNAP active, Esc to cancel\\)\\.`), '{cmd}: Click on the drawing to place (OSNAP active, Esc to cancel).', ['cmd']],
   [/^BLOCK: Cannot redefine (".*") while editing it in BEDIT \(circular reference\)\.$/s, 'BLOCK: Cannot redefine {name} while editing it in BEDIT (circular reference).', ['name']],
@@ -287,9 +288,9 @@ const TEMPLATES: readonly Template[] = [
     'PLACEBLOCK: Click on the canvas to place {name} (R rotate 90° · F flip · Esc/Enter done).', ['name']],
   [/^BEDIT: Block (".*") already exists\. Choose a unique name to avoid overwriting it\.$/s, 'BEDIT: Block {name} already exists. Choose a unique name to avoid overwriting it.', ['name']],
   [/^BEDIT: Cannot save (".*") because it contains a circular block reference\.$/s, 'BEDIT: Cannot save {name} because it contains a circular block reference.', ['name']],
-  [/^BEDIT: Updated block definition (".*") \((\d+) entities\)\.$/s,
+  [/^BEDIT: Updated block definition (".*") \((\d+) entit(?:y|ies)\)\.$/s,
     (m) => one(m[2], 'BEDIT: Updated block definition {name} (1 entity).', 'BEDIT: Updated block definition {name} ({count} entities).'), ['name', 'count']],
-  [/^BEDIT: Deleted block (".*") and (\d+) model insertion\(s\)\.$/s,
+  [/^BEDIT: Deleted block (".*") and (\d+) model insertions?(?:\(s\))?\.$/s,
     (m) => one(m[2], 'BEDIT: Deleted block {name} and 1 model insertion.', 'BEDIT: Deleted block {name} and {count} model insertions.'), ['name', 'count']],
   [/^BEDIT: Cancelled deletion of block (".*")\.$/s, 'BEDIT: Cancelled deletion of block {name}.', ['name']],  // UT r1: the short App.tsx lines. An error or warning text from a reader is passed on as written.
   [/^(SAVEAS|WBLOCK|PDFIMPORT|AIIMPORT|PDFATTACH|XREF|SVGIMPORT) error: (.*)$/s, '{cmd} error: {error}', ['cmd', 'error']],
@@ -299,20 +300,23 @@ const TEMPLATES: readonly Template[] = [
     (m) => one(m[2], 'XREF: Reloaded {file} (1 object).', 'XREF: Reloaded {file} ({count} objects).'), ['file', 'count']],
   [/^XATTACH: Loaded (".*?") \((\d+) objects\)\. (.*)$/s,
     (m) => one(m[2], 'XATTACH: Loaded {file} (1 object). {prompt}', 'XATTACH: Loaded {file} ({count} objects). {prompt}'), ['file', 'count', 'prompt']],
-  [/^Copied (\d+) object\(s\) to clipboard\.$/, (m) => one(m[1], 'Copied 1 object to clipboard.', 'Copied {count} objects to clipboard.'), ['count']],
-  [/^Cut (\d+) object\(s\) to clipboard\.$/, (m) => one(m[1], 'Cut 1 object to clipboard.', 'Cut {count} objects to clipboard.'), ['count']],
-  [/^Pasted (\d+) object\(s\)\.$/, (m) => one(m[1], 'Pasted 1 object.', 'Pasted {count} objects.'), ['count']],
+  [/^Copied (\d+) objects?(?:\(s\))? to clipboard\.$/, (m) => one(m[1], 'Copied 1 object to clipboard.', 'Copied {count} objects to clipboard.'), ['count']],
+  [/^Cut (\d+) objects?(?:\(s\))? to clipboard\.$/, (m) => one(m[1], 'Cut 1 object to clipboard.', 'Cut {count} objects to clipboard.'), ['count']],
+  [/^Pasted (\d+) objects?(?:\(s\))?\.$/, (m) => one(m[1], 'Pasted 1 object.', 'Pasted {count} objects.'), ['count']],
   [/^CAD LISP c:(\S+) finished\.$/, 'CAD LISP c:{name} finished.', ['name']],
   [re(`${CMD}: Finished — starting ${CMD}\\.`), '{cmd}: Finished — starting {next}.', ['cmd', 'next']],
   [/^PLACEBLOCK: Done \((\d+) placed\)\.$/, 'PLACEBLOCK: Done ({count} placed).', ['count']],
   [re(`PLACEBLOCK: Done \\((\\d+) placed\\) — starting ${CMD}\\.`), 'PLACEBLOCK: Done ({count} placed) — starting {cmd}.', ['count', 'cmd']],
   [/^SVGIMPORT: Imported (".*") \((\d+) entit(?:y|ies), (\d+) layers?\)\.$/s,
     (m) => `SVGIMPORT: Imported {file} (${one(m[2], '1 entity', '{count} entities')}, ${one(m[3], '1 layer', '{layers} layers')}).`, ['file', 'count', 'layers']],
-  [/^BLOCK (".*") defined \((\d+) entities\)\.$/s,
+  [/^BLOCK (".*") defined \((\d+) entit(?:y|ies)\)\.$/s,
     (m) => one(m[2], 'BLOCK {name} defined (1 entity).', 'BLOCK {name} defined ({count} entities).'), ['name', 'count']],
   [/^FIND: Replaced (\d+) occurrences?(?:\(s\))? of (".*") with (".*")\.$/s,
     (m) => one(m[1], 'FIND: Replaced 1 occurrence of {query} with {replacement}.', 'FIND: Replaced {count} occurrences of {query} with {replacement}.'),
     ['count', 'query', 'replacement']],
+  // find-erstat-alt-01: Find & Replace never changes a locked layer and says so. {layers} are the layer names.
+  [/^FIND: (\d+) on locked layers not changed \((.*)\)\. Unlock the layer in the Layers panel and replace again\.$/s,
+    'FIND: {count} on locked layers not changed ({layers}). Unlock the layer in the Layers panel and replace again.', ['count', 'layers']],
 ];
 
 function re(source: string, flags = ''): RegExp {
@@ -335,6 +339,8 @@ function fill(line: string, lang: AppLanguage): string | null {
     names.forEach((name, i) => { if (name && m[i + 1] !== undefined) values[name] = m[i + 1]; });
     // A reason the app knows (the redline import errors) is shown in the UI language too.
     if (values.error !== undefined) values.error = lookup(values.error, lang) ?? values.error;
+    // The XATTACH line ends with the placement prompt, in the UI language like the prompt itself (oversaet-prompter-rest).
+    if (values.prompt !== undefined) values.prompt = catalogPrompt(values.prompt, lang) ?? values.prompt;
     return lookup(key, lang, values);
   }
   return null;
@@ -379,14 +385,14 @@ function counted(n: string, singular: string, plural: string, lang: AppLanguage)
 
 /** "PDFIMPORT: Imported "a.pdf" (2 page(s), 40 vectors, 3 texts)." and the AIIMPORT summary with its curves and layers. */
 function importSummary(line: string, lang: AppLanguage): string | null {
-  let m = /^PDFIMPORT: Imported (".*") \((\d+) page\(s\), (\d+) vectors, (\d+) texts\)\.$/s.exec(line);
+  let m = /^PDFIMPORT: Imported (".*") \((\d+) pages?(?:\(s\))?, (\d+) vectors?, (\d+) texts?\)\.$/s.exec(line);
   if (m) {
     const pages = counted(m[2], '1 page', '{count} pages', lang);
     const vectors = counted(m[3], '1 vector', '{count} vectors', lang);
     const texts = counted(m[4], '1 text', '{count} texts', lang);
     return pages && vectors && texts ? lookup('PDFIMPORT: Imported {file} ({pages}, {vectors}, {texts}).', lang, { file: m[1], pages, vectors, texts }) : null;
   }
-  m = /^AIIMPORT: Imported (".*?") \[(PDF-compatible \.ai|Legacy PostScript \.ai)\] \((\d+) artboard\(s\), (\d+) vectors(?: \(([^()]*)\))?, (\d+) texts(?: — (\d+) layer\(s\): (.*))?\)\.$/s.exec(line);
+  m = /^AIIMPORT: Imported (".*?") \[(PDF-compatible \.ai|Legacy PostScript \.ai)\] \((\d+) artboards?(?:\(s\))?, (\d+) vectors?(?: \(([^()]*)\))?, (\d+) texts?(?: — (\d+) layers?(?:\(s\))?: (.*))?\)\.$/s.exec(line);
   if (!m) return null;
   const curves = m[5] === undefined ? '' : m[5].split(', ').map((part) => {
     const c = /^(\d+) (circle|arc|spline)s?$/.exec(part);

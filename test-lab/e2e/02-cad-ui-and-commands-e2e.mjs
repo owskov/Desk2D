@@ -547,6 +547,10 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
       await page.locator('[data-testid="cad-viewport"]').click({ position: { x: 20, y: 20 } });
       await page.keyboard.press('F1');
       await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().openModal === 'help', null, { timeout: 5000 });
+      // F1 opens on the functions with their buttons and places; the guides are one tab away.
+      await page.waitForSelector('.modal-help .help-fn-row', { timeout: 5000 });
+      assert(await page.locator('[data-testid="help-card"]').isVisible(), 'F1 must open with a function card');
+      await page.locator('.help-tabs button').filter({ hasText: 'Guides (' }).click();
 
       // The guide itself stays collapsed while its video links work independently.
       // Capture the real link activation without leaving the test or contacting YouTube.
@@ -872,7 +876,7 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
       // so `PROPERTIES` and `LAYER` genuinely transition UI panels open and emit real paint/layout signals!
       await startBlankDrawing(page);
       await page.keyboard.press('Control+1');
-      const closeLayersBtn = page.locator('[data-testid="layer-manager"] button[title="Close Layers"]');
+      const closeLayersBtn = page.locator('[data-testid="layer-manager"] button[aria-label="Close Layers"]');
       if ((await closeLayersBtn.count()) > 0) {
         await closeLayersBtn.click();
       }

@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { paperPoint } from './mview_position.mjs';
 
 const sha256 = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
-const FOREIGN = /Some data from the original file is not included, such as groups, named views and styles\./;
+const FOREIGN = /Some DWG-specific data is not included, such as named views and styles\./;
 const ORIGINAL_KEPT = /Your original file is not changed\./;
 
 // Saving as DWG never loses editable content without the user knowing. A Desk2D drawing with linear dimensions and
@@ -412,7 +412,7 @@ export default {
           await page.waitForFunction((n) => window.__pickerCalls.length === n + 1, calls, { timeout: 8000 });
           await page.waitForTimeout(1200);
           let notice = await h.noticesSince(seen);
-          assert(/Original protected/.test(notice) && /Choose a new name/.test(notice), `Ctrl+S must say the original is protected, got "${notice.slice(0, 400)}"`);
+          assert(/original file is protected/.test(notice) && /Choose a new name/.test(notice), `Ctrl+S must say the original is protected, got "${notice.slice(0, 400)}"`);
           assert(await pickedHash('Bracket.dwg') === sha256(original), 'Keeping the suggested name must leave the original byte for byte unchanged');
           assert((await h.title()).includes('*'), 'Picker: nothing was saved, so the tab stays marked *');
           // The user picks a new name: the drawing is saved there and the tab shows that file.
@@ -512,7 +512,7 @@ export default {
           await page.waitForFunction(() => window.__deskDialogs.length === 1, null, { timeout: 8000 });
           await page.waitForTimeout(1200);
           let notice = await h.noticesSince(seen);
-          assert(/Original protected/.test(notice), `Ctrl+S must say the original is protected, got "${notice.slice(0, 400)}"`);
+          assert(/original file is protected/.test(notice), `Ctrl+S must say the original is protected, got "${notice.slice(0, 400)}"`);
           assert(/Existing drawings are protected|new file name/i.test(notice), `Keeping the name must be refused, got "${notice.slice(0, 400)}"`);
           assert(await deskHash(at) === sha256(original), 'Keeping the suggested name must leave the original byte for byte unchanged');
           assert((await h.title()).includes('*'), 'Desktop: nothing was saved, so the tab stays marked *');

@@ -39,9 +39,8 @@ export default {
       // "Download verified" and only then binds the tab to the file. It asks once it has fingerprinted the bytes,
       // which on a busy PC comes well after the download event. Wait for that question, as the user sees it, instead
       // of looking once: a missed question leaves the tab unbound, and reopening the file then adds a new tab
-      // instead of offering "Open a copy". DWG saves are not waited for here: a lossless DWG Save As asks
-      // "Did the download finish?" instead (below), a lossy one asks nothing.
-      const saveWith = async (trigger, { verify }) => {
+      // instead of offering "Open a copy". A lossless Save As that renames the tab asks in a dialog instead (`ask`).
+      const saveWith = async (trigger, { verify = false, ask = false } = {}) => {
         const [download] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), trigger()]);
         const name = download.suggestedFilename();
         const file = path.join(tmp, name);
@@ -49,15 +48,13 @@ export default {
         if (verify) {
           await page.getByTestId('file-notice-download-verified').click({ timeout: 15000 });
           await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().dirty === false, null, { timeout: 15000 });
-        } else {
-          const verified = page.getByTestId('file-notice-download-verified');
-          if (await verified.isVisible().catch(() => false)) await verified.click();
         }
-        // A lossless DWG Save As takes over the tab, so it asks whether the download finished; it did.
-        const dialog = page.getByTestId('confirm-dialog');
-        await dialog.waitFor({ timeout: 1500 }).catch(() => {});
-        if (/Did the download finish\?/.test(await dialog.innerText({ timeout: 200 }).catch(() => ''))) {
-          await page.getByTestId('confirm-dialog-confirm').click();
+        if (ask) {
+          // A lossless Save As that takes over the tab asks in a dialog whether the download finished; it did.
+          const dialog = page.getByTestId('confirm-dialog').filter({ hasText: 'Did the download finish?' });
+          await dialog.waitFor({ state: 'visible', timeout: 15000 });
+          await dialog.getByTestId('confirm-dialog-confirm').click();
+          await dialog.waitFor({ state: 'hidden', timeout: 15000 });
         }
         return { name, file };
       };
@@ -120,7 +117,7 @@ export default {
         // DWG can lose other content, so the dialog must not promise to switch this tab to the DWG.
         const rename = await page.locator('.check-row', { hasText: 'Bracket.dwg' }).innerText();
         assert(/if nothing is lost/i.test(rename), `The rename option must say it only applies without loss, got "${rename}"`);
-        const saved = await saveWith(() => page.getByTestId('save-as-confirm-btn').click(), { verify: false });
+        const saved = await saveWith(() => page.getByTestId('save-as-confirm-btn').click(), { ask: true });
         assert(saved.name === 'Bracket.dwg', `Save As DWG downloaded "${saved.name}"`);
         const notice = await page.getByTestId('file-notice').innerText().catch(() => '');
         assert(!/loose lines/i.test(notice), `A linear dimension stays a dimension in DWG, got "${notice.slice(0, 300)}"`);

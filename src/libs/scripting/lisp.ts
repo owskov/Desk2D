@@ -40,6 +40,7 @@ import {
   sampleSplineEntity,
   STYLE_HANDLE_PREFIX,
   TextStyle,
+  withScriptCommaReading,
 } from '@core/index';
 import {
   computeSolveScope,
@@ -1129,7 +1130,7 @@ const PAPER_SPACE_SAFE_LISP_COMMANDS = new Set([
   'PLOT', 'PUBLISH', 'LAYOUT', 'MVIEW', 'PSPACE', 'MSPACE', 'PAGESETUP',
   'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE', 'HELP', 'TEXTSCR', 'GRAPHSCR', 'UNITS', 'LAYER', '-LAYER', 'PROPERTIES', 'CAL',
   'UNDO', 'REDO', 'ZE', 'ZA', 'ZW', 'ZOOM', 'PAN', 'ISOPLANE',
-  'ORTHO', 'GRID', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT',
+  'ORTHO', 'GRID', 'SNAP', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT',
   'LIST', 'COUNT', 'DIST', 'ID', 'AREA', 'VIEW', 'REGEN', 'REDRAW',
   'DIMSTYLE', 'STYLE', 'LAYERSTATE', 'PLOTSTYLE', 'CTB', 'ALIASEDIT', 'CUI',
   'COMPARE', 'DWGCOMPARE', 'DATAEXTRACTION', 'DX',
@@ -4174,7 +4175,12 @@ export interface LispRunOptions {
   selection?: Iterable<string>;
 }
 
-export function runAutoLisp(
+/** Comma is always x,y in LISP, whatever the "Comma on the command line" choice (#252). */
+export function runAutoLisp(...args: Parameters<typeof runAutoLispInner>): LispRunResult {
+  return withScriptCommaReading(() => runAutoLispInner(...args));
+}
+
+function runAutoLispInner(
   code: string,
   doc: CadDocument,
   customEnv?: LispEnv,

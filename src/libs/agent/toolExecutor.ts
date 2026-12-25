@@ -27,6 +27,7 @@ import {
 } from '@core/index';
 import { paperLayoutsForPublishing } from '@core/paperSheet';
 import {
+  checkPdfCjkText,
   deserializeProject,
   deserializeTemplate,
   exportDocumentToPdf,
@@ -1351,7 +1352,8 @@ export async function executeAgentTool(
         }
         const returnInline = args.returnInline === true || !outPath;
         // bank-f-054: never ask; keep writing the whole drawing and say that a laser would cut the nested parts twice.
-        const nestWarning = format !== 'f2d' && format !== 'pdf' && inspectNestExport(session.doc).doubled
+        // A PDF can go to a laser as well (bank-f-054 rest); only .f2d, which keeps the nest, never warns.
+        const nestWarning = format !== 'f2d' && inspectNestExport(session.doc).doubled
           ? NEST_EXPORT_AGENT_WARNING : '';
         const withNestWarning = (summary: string) => (nestWarning ? `${summary} ${nestWarning}` : summary);
 
@@ -1402,6 +1404,7 @@ export async function executeAgentTool(
         }
 
         let bytes: Uint8Array;
+        let cjkWarning: string | undefined;
         if (format === 'dwg') {
           bytes = dwgCodec.writeDwg(session.doc);
         } else {
@@ -1418,6 +1421,13 @@ export async function executeAgentTool(
           }
           const effectiveLayout =
             args.monochrome !== undefined ? { ...layout, monochrome: args.monochrome === true } : layout;
+          // Chinese/Japanese/Korean text: load the bundled font first so its glyphs are embedded.
+          const cjk = await checkPdfCjkText([session.doc]);
+          if (!cjk.ok) {
+            cjkWarning = cjk.fontUnavailable
+              ? `The font for Chinese, Japanese and Korean could not be loaded; ${cjk.texts.length} text(s) are only readable where such fonts are installed.`
+              : `${cjk.texts.length} text(s) contain characters the PDF font does not include: ${cjk.texts.flatMap((t) => t.missing).slice(0, 40).join(' ')}.`;
+          }
           bytes = exportDocumentToPdf(session.doc, effectiveLayout);
         }
 
@@ -1445,7 +1455,7 @@ export async function executeAgentTool(
           data: {
             format,
             bytes: bytesWritten,
-            ...(nestWarning ? { warnings: [nestWarning] } : {}),
+            ...(nestWarning || cjkWarning ? { warnings: [nestWarning, cjkWarning].filter((w): w is string => Boolean(w)) } : {}),
             ...(savedPath ? { path: savedPath } : {}),
             ...(returnInline ? { content: bytesToBase64(bytes), encoding: 'base64' } : {}),
           },
@@ -2956,7 +2966,7 @@ export async function executeAgentTool(
         }
 
         let applied = false;
-        if (args.apply !== false && (result.removedTotal > 0 || result.joinedCreated.length > 0)) {
+        if (args.apply !== false && (result.removedTotal > 0 || result.joinedCreated.length > 0 || result.bendLines.length > 0)) {
           sessionMgr.setSessionDocument(sessionId, applyLaserCleanupToDocument(session.doc, result), { recordUndo: true });
           applied = true;
         }
@@ -2973,6 +2983,7 @@ export async function executeAgentTool(
           mutated: applied,
           summary:
             `Laser cleanup: removed ${result.removedTotal} object(s) (${summarizeLaserCounts(result.counts)}); ${result.kept.length} cut object(s), ${contourNote}.` +
+            (result.bendLines.length > 0 ? ` ${result.bendLines.length} bend line(s) kept on their own layer — not cut.` : '') +
             (warnings.length > 0 ? ` ${warnings.length} warning(s).` : '') +
             (exported ? ` Wrote cutter-ready DXF (${exported.format}) to "${exported.path}".` : '') +
             (args.apply === false ? ' Drawing not changed (apply=false).' : ''),
@@ -2983,6 +2994,8 @@ export async function executeAgentTool(
             cutObjects: result.kept.length,
             closedContours: result.closedContours,
             openContours: result.openContours,
+            ...(result.bendLines.length > 0 ? { bendLines: result.bendLines.length } : {}),
+            ...(result.uncertainBends.length > 0 ? { uncertainBendObjects: result.uncertainBends.length } : {}),
             joinedSegments: result.joinedSegments,
             overlaps: result.overlaps,
             ...(warnings.length > 0 ? { warnings } : {}),

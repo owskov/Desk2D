@@ -1,7 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { type AppLanguage, type CadDocument, trBi, trFmt } from '@core/index';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { type AppLanguage, type CadDocument, noPackagePdfText, nothingToPrintLine, nothingToPrintText, sheetPrintsNothing, trBi, trFmt } from '@core/index';
 import { noteFileWrite } from '@core/savedDrawing';
-import { historyCount, historyLine, historyLineCount, historyPart, renderHistoryText } from '@core/historyMessage';
+import { historyLine, historyLineCount, historyPart, renderHistoryText } from '@core/historyMessage';
 import { defaultPublishLayouts, drawingBaseName, paperLayoutsForPublishing, resolveSheetTitle } from '@core/paperSheet';
 import {
   createETransmitPackageWithListing,
@@ -11,17 +11,14 @@ import {
   serializeTemplate,
 } from '@export/index';
 import { describeDwgVersion, exportDwgExchange } from '@export/dwgExchange';
-import {
-  hiddenDwgObjects,
-  prepareVisibleOnlyDwgDoc,
-  withAllDwgObjectsVisible,
-  type HiddenDwgExportMode,
-} from '@export/hiddenDwgSave';
 import { exportTemplateDwt } from '@export/templateIO';
+import { serializeDrawingDwg } from '@export/drawingDwg';
+import { dwgLossQuestion } from '@export/saveNotice';
+import { tUi } from '@core/i18n';
 import { inspectDxfExport } from '@dxf/index';
-import { inspectNestExport, nestExportQuestionText, nestExportWarning, nestSheetsExportedLog, nestSheetsOnlyDoc } from '@cam/index';
+import { inspectNestExport, nestExportQuestionText, nestExportWarning, nestExportWarningLine, nestSheetsExportedLog, nestSheetsOnlyDoc } from '@cam/index';
+import { NestExportChoice } from './NestExportChoice';
 import type { DwgR2000WriteReport } from '@dwg/r2000Writer';
-import { DwgHiddenGuardDialog } from './DwgHiddenGuardDialog';
 import { PdfExportButton } from './PdfExportButton';
 
 /**
@@ -58,7 +55,6 @@ export interface PackageExportDialogProps {
   onDownloadBlob: (blob: Blob, filename: string) => void;
   onLog: (lines: string[]) => void;
   onConfirmArrayCopy?: (message: string) => Promise<boolean>;
-  onRestoreHidden?: () => void;
 }
 
 function sanitizeBase(name: string): string {
@@ -109,7 +105,7 @@ type SaveFilePicker = (options: {
   createWritable(): Promise<{ write(blob: Blob): Promise<void>; close(): Promise<void>; abort(): Promise<void> }>;
 }>;
 
-export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, initialTab, uiLang = 'en', onClose, onDownloadBlob, onLog, onConfirmArrayCopy, onRestoreHidden }) => {
+export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, initialTab, uiLang = 'en', onClose, onDownloadBlob, onLog, onConfirmArrayCopy }) => {
   const da = uiLang === 'da';
   const t = (en: string, dk: string) => trBi(en, dk, uiLang);
   const [mode, setMode] = useState<PackageMode>(resolvePackageMode(initialTab));
@@ -119,24 +115,20 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
   const [includePdf, setIncludePdf] = useState(false);
   const [includeF2dt, setIncludeF2dt] = useState(true);
   const [includeDxf, setIncludeDxf] = useState(true);
-  // After NEST the drawing holds originals + packed copies (or sheet frames): DWG + DXF offers the sheets only, as the
-  // ribbon export does, and starts on it (User Test R2b B-1). The drawing itself is never changed.
+  // After NEST the drawing holds originals + packed copies (or sheet frames): DWG + DXF and Send as ZIP offer the sheets
+  // only, as the ribbon export does, and start on it (bank-f-054 R2b B-1, nest-eksport-rest R1 B3). The drawing itself
+  // is never changed.
   const nestInfo = inspectNestExport(doc);
   const [nestSheetsOnly, setNestSheetsOnly] = useState(nestInfo.ask);
   const nestText = nestInfo.ask ? nestExportQuestionText(nestInfo, uiLang) : undefined;
   const [result, setResult] = useState<{ mode: PackageMode; rows: ResultRow[]; notes: string[]; savedToFile?: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
-  const [pendingDwgGuard, setPendingDwgGuard] = useState(false);
   const saveFilePicker = (window as Window & { showSaveFilePicker?: SaveFilePicker }).showSaveFilePicker;
-
-  const hiddenCount = hiddenDwgObjects(doc);
-  const needsDwgGuard = (mode === 'dwg' || mode === 'etransmit') && hiddenCount > 0;
 
   useEffect(() => {
     setResult(null);
     setError(null);
-    setPendingDwgGuard(false);
   }, [mode]);
 
   const MULTI_DOWNLOAD_NOTE = () =>
@@ -147,6 +139,17 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
   const hasPlotStyles = (doc.ctbTable?.length ?? 0) > 0 || (doc.stbTable?.length ?? 0) > 0;
   const base = sanitizeBase(baseName);
   const dxfArrayNotice = packageDxfArrayNotice(doc, mode, includeDxf, uiLang);
+  // What the DWG in the package cannot keep is named before it is saved (dwg-xref-tab-01), as the DWG question does.
+  const wantsDwg = mode === 'etransmit' || mode === 'dwg';
+  const dwgLossText = useMemo(() => {
+    if (!wantsDwg) return '';
+    try {
+      const q = dwgLossQuestion(serializeDrawingDwg(doc).notices, uiLang);
+      return q ? q.message + ' ' + tUi(mode === 'etransmit' ? 'dwgAsk.inZip' : 'dwgAsk.detailFiles', uiLang) : '';
+    } catch {
+      return '';
+    }
+  }, [doc, mode, uiLang, wantsDwg]);
 
   // Every written file can be downloaded again from the result card (e.g. if the browser blocked file 2).
   const savedBlobs = useRef(new Map<string, Blob>());
@@ -155,30 +158,31 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
     onDownloadBlob(blob, name);
   };
 
-  const run = async (chooseFile = false, hiddenDwgMode?: HiddenDwgExportMode) => {
+  const run = async (chooseFile = false) => {
     setError(null);
-    if ((mode === 'dwg' || mode === 'etransmit') && hiddenCount > 0 && !hiddenDwgMode) {
-      setPendingDwgGuard(true);
-      return;
-    }
     setRunning(true);
     try {
       if (mode === 'etransmit') {
-        if (hiddenDwgMode === 'show-all' && hiddenCount > 0) {
-          onRestoreHidden?.();
-        }
-        const effectiveDoc = hiddenDwgMode === 'show-all' ? withAllDwgObjectsVisible(doc) : doc;
-        const namedDoc = { ...effectiveDoc, name: base };
+        // Sheets only: every file in the package (DWG, DXF, .f2d and the optional PDF) holds the packed parts only.
+        const sheetsOnly = nestInfo.ask && nestSheetsOnly;
+        const pkgBase = sheetsOnly ? `${base}_sheets` : base;
+        const namedDoc = sheetsOnly ? nestSheetsOnlyDoc({ ...doc, name: pkgBase }, '') : { ...doc, name: base };
         const extraFiles: Array<{ name: string; data: Uint8Array }> = [];
+        // The sheets would print as empty pages (all objects on Plot-off, hidden or frozen layers): no PDF, and say why.
+        let pdfLeftOut = false;
         if (includePdf) {
           // Choose the sheets first (same default as Publish), then give them real titles.
           const layouts = paperLayoutsForPublishing(namedDoc);
           const ids = defaultPublishLayouts(layouts).map((l) => l.id);
           const titled = { ...namedDoc, layouts: layouts.map((l) => ({ ...l, title: resolveSheetTitle(l, base) })) };
-          if (ids.length > 0) extraFiles.push({ name: `${base}_sheets.pdf`, data: exportMultiLayoutPdf(titled, ids, { includeLayers: true, title: base }) });
+          // After NEST "_sheets" means the packed parts only (nest-eksport-rest-01 R3 S3): the PDF of a nested drawing is
+          // named like the package, so a whole-drawing PDF is never called "…_sheets.pdf". Other drawings keep the name.
+          const pdfName = nestInfo.ask ? `${pkgBase}.pdf` : `${base}_sheets.pdf`;
+          pdfLeftOut = ids.length > 0 && titled.layouts.filter((l) => ids.includes(l.id)).every((l) => sheetPrintsNothing(titled, l));
+          if (ids.length > 0 && !pdfLeftOut) extraFiles.push({ name: pdfName, data: exportMultiLayoutPdf(titled, ids, { includeLayers: true, title: base, lang: uiLang }) });
         }
-        const pkg = createETransmitPackageWithListing(namedDoc, { includePlotStyles, extraFiles, hiddenDwgMode });
-        const zipName = `${base}_eTransmit.zip`;
+        const pkg = createETransmitPackageWithListing(namedDoc, { includePlotStyles, extraFiles });
+        const zipName = `${pkgBase}_eTransmit.zip`;
         save(new Blob([pkg.zip as unknown as BlobPart], { type: 'application/zip' }), zipName);
         setResult({
           mode,
@@ -190,19 +194,21 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
             })),
           ],
           notes: [
-            t('The .f2d file is the complete Desk2D drawing. Use the DXF for paper-space viewports in other CAD programs.', '.f2d-filen er hele Desk2D-tegningen. Brug DXF-filen til viewports på arkene i andre CAD-programmer.'),
-            ...(pkg.hiddenOmittedFromDwg > 0
-              ? [trFmt('DWG omits {v0} hidden object(s) (hidden-only block definitions removed).', { v0: pkg.hiddenOmittedFromDwg }, uiLang)]
-              : []),
+            sheetsOnly && nestText
+              ? nestText.detail
+              : t('The .f2d file is the complete Desk2D drawing. Use the DXF for paper-space viewports in other CAD programs.', '.f2d-filen er hele Desk2D-tegningen. Brug DXF-filen til viewports på arkene i andre CAD-programmer.'),
             ...dwgNotes(pkg.dwgReport, uiLang),
+            ...(pdfLeftOut ? [`${noPackagePdfText(uiLang)} ${nothingToPrintText(uiLang)}`] : []),
           ],
         });
         onLog([
           historyLineCount(pkg.files.length, 'ETRANSMIT: Packaged 1 file into "{zip}" ({bytes} bytes){hidden}.',
             'ETRANSMIT: Packaged {count} files into "{zip}" ({bytes} bytes){hidden}.', {
-              zip: zipName, bytes: pkg.zip.length,
-              hidden: pkg.hiddenOmittedFromDwg > 0 ? historyCount(pkg.hiddenOmittedFromDwg, ' — DWG omits 1 hidden object', ' — DWG omits {count} hidden objects') : '',
+              zip: zipName, bytes: pkg.zip.length, hidden: '',
             }),
+          ...(sheetsOnly ? [nestSheetsExportedLog(zipName, nestInfo, uiLang)] : []),
+          ...(nestInfo.doubled && !sheetsOnly ? [nestExportWarningLine('etransmit')] : []),
+          ...(pdfLeftOut ? [nothingToPrintLine('ETRANSMIT')] : []),
         ]);
       } else if (mode === 'template') {
         const namedDoc = { ...doc, name: base };
@@ -281,19 +287,9 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
         if (includeDxf && dxfArrayNotice && onConfirmArrayCopy && !(await onConfirmArrayCopy(dxfArrayNotice))) {
           return;
         }
-        if (hiddenDwgMode === 'show-all' && hiddenCount > 0) {
-          onRestoreHidden?.();
-        }
-        const effectiveDoc =
-          hiddenDwgMode === 'show-all'
-            ? withAllDwgObjectsVisible(doc)
-            : hiddenCount > 0
-              ? prepareVisibleOnlyDwgDoc(doc)
-              : doc;
-        const omittedCount = hiddenDwgMode === 'visible-only' ? hiddenCount : 0;
         const sheetsOnly = nestInfo.ask && nestSheetsOnly;
         const outBase = sheetsOnly ? `${base}_sheets` : base;
-        const exportDoc = sheetsOnly ? nestSheetsOnlyDoc({ ...effectiveDoc, name: outBase }, '') : { ...effectiveDoc, name: base };
+        const exportDoc = sheetsOnly ? nestSheetsOnlyDoc({ ...doc, name: outBase }, '') : { ...doc, name: base };
         const out = exportDwgExchange(exportDoc, { includeDxf });
         save(new Blob([out.dwgBytes as unknown as BlobPart], { type: 'application/octet-stream' }), `${outBase}.dwg`);
         const rows: ResultRow[] = [{ name: `${outBase}.dwg`, detail: `${formatBytes(out.dwgBytes.length)} · ${describeDwgVersion(out.dwgVersion)}` }];
@@ -307,9 +303,6 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
           rows,
           notes: [
             ...(out.dxfText && dxfArrayNotice ? [dxfArrayNotice] : []),
-            ...(omittedCount > 0
-              ? [trFmt('Omitted {v0} hidden object(s) (hidden-only block definitions removed).', { v0: omittedCount }, uiLang)]
-              : []),
             ...dwgNotes(out.report, uiLang),
             ...(out.dxfText ? [MULTI_DOWNLOAD_NOTE()] : []),
           ],
@@ -318,7 +311,7 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
           historyLine('DWGOUTMODERN: Saved "{name}.dwg" ({version}){dxf}{omitted}.', {
             name: outBase, version: out.dwgVersion ?? 'DWG',
             dxf: out.dxfText ? historyPart(' + "{name}_{version}.dxf"', { name: outBase, version: out.dxfVersion ?? '' }) : '',
-            omitted: omittedCount > 0 ? historyCount(omittedCount, ' — omitted 1 hidden object', ' — omitted {count} hidden objects') : '',
+            omitted: '',
           }),
           ...(sheetsOnly ? [nestSheetsExportedLog(`${outBase}.dwg`, nestInfo, uiLang)] : []),
           ...(nestInfo.doubled && !sheetsOnly ? [`DWG + DXF: ${nestExportWarning(uiLang)}`] : []),
@@ -408,6 +401,7 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
                 <input type="checkbox" checked={includePdf} onChange={(e) => setIncludePdf(e.target.checked)} />
                 {t('Include a PDF of the sheets', 'Medtag en PDF af arkene')}
               </label>
+              <NestExportChoice info={nestInfo} uiLang={uiLang} sheetsOnly={nestSheetsOnly} onChange={setNestSheetsOnly} name="package-nest" />
             </>
           )}
           {mode === 'template' && (
@@ -422,20 +416,7 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
                 <input type="checkbox" checked={includeDxf} onChange={(e) => setIncludeDxf(e.target.checked)} />
                 {t('Also save DXF (AC1015 — R2000 and newer)', 'Gem også DXF (AC1015 — R2000 og nyere)')}
               </label>
-              {nestText && (
-                <div className="file-action-notice warning" role="group" data-testid="package-nest-choice" style={{ marginTop: 6, marginBottom: 0 }}>
-                  <div>{nestText.message}</div>
-                  <label className="check-inline">
-                    <input type="radio" name="package-nest" data-testid="package-nest-sheets" checked={nestSheetsOnly} onChange={() => setNestSheetsOnly(true)} />
-                    {nestText.sheets}
-                  </label>
-                  <label className="check-inline">
-                    <input type="radio" name="package-nest" data-testid="package-nest-whole" checked={!nestSheetsOnly} onChange={() => setNestSheetsOnly(false)} />
-                    {nestText.whole}
-                  </label>
-                  {nestSheetsOnly && <div className="prop-hint">{nestText.detail}</div>}
-                </div>
-              )}
+              <NestExportChoice info={nestInfo} uiLang={uiLang} sheetsOnly={nestSheetsOnly} onChange={setNestSheetsOnly} name="package-nest" />
               {dxfArrayNotice && (
                 <div className="file-action-notice warning" role="note" data-testid="package-dxf-array-notice" style={{ marginTop: 6, marginBottom: 0 }}>
                   {dxfArrayNotice}
@@ -444,12 +425,9 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
             </>
           )}
         </div>
-        {needsDwgGuard && (
-          <div role="note" className="file-action-notice warning" style={{ marginTop: 8 }}>
-            {trFmt(hiddenCount === 1
-              ? '{v0} hidden object in Model Space. You will choose whether to show all objects or export visible objects only before writing the DWG.'
-              : '{v0} hidden objects in Model Space. You will choose whether to show all objects or export visible objects only before writing the DWG.',
-            { v0: hiddenCount }, uiLang)}
+        {dwgLossText && (
+          <div className="file-action-notice warning" role="note" data-testid="package-dwg-loss-notice" style={{ marginTop: 8, marginBottom: 0 }}>
+            {dwgLossText}
           </div>
         )}
         {error && <p className="prop-hint" role="alert" style={{ color: 'var(--red)' }}>{error}</p>}
@@ -487,24 +465,13 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
           <button type="button" className="btn-secondary" disabled={running} onClick={() => void run(true)}>{t('Save to file…', 'Gem i fil…')}</button>
         )}
         <PdfExportButton
-          source={mode === 'etransmit' && includePdf && !needsDwgGuard ? doc : null}
+          source={mode === 'etransmit' && includePdf ? doc : null}
           lang={uiLang} disabled={running} data-testid="package-run" onExport={() => void run()}
         >
           {primaryLabel}
         </PdfExportButton>
         <button type="button" className="btn-secondary" onClick={onClose}>{t('Close', 'Luk')}</button>
       </div>
-      <DwgHiddenGuardDialog
-        open={pendingDwgGuard}
-        items={needsDwgGuard ? [{ name: base, count: hiddenCount }] : []}
-        lang={uiLang}
-        kind={mode === 'etransmit' ? 'etransmit' : 'dwg'}
-        onCancel={() => setPendingDwgGuard(false)}
-        onChoose={(chosen) => {
-          setPendingDwgGuard(false);
-          void run(false, chosen);
-        }}
-      />
     </>
   );
 };

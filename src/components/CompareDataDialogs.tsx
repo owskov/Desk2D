@@ -40,6 +40,7 @@ import type { CommandOutcomeBanner } from './CommandOutcomeBar';
 import { useUiI18n } from './UiLanguageContext';
 import { NumberInput } from './NumberInput';
 import { trFmt } from '@core/i18n';
+import { historyLine } from '@core/historyMessage';
 
 /** Bundled sample drawings are never the default "other revision" in DWG Compare. */
 export const SAMPLE_DRAWING_NAMES = ['Studio_FloorPlan', 'Mounting_Flange_DN80'];
@@ -265,7 +266,7 @@ const OpenDrawingButton: React.FC<{ doc: CadDocument; onClose: () => void; onRun
 export const CountDialog: React.FC<StandaloneCompareToolProps> = ({
   doc, selectedIds, modeless, onClose, onLog, onSelectIds, onStartPlaceTable, onCommitDoc, onZoomWindow, onStartDialogPick, onRunHostAction, onUxOverlayChange,
 }) => {
-  const { tr: __tr } = useUiI18n();
+  const { tr: __tr, lang: uiLang } = useUiI18n();
   const hasSelection = selectedIds.size > 0;
   const [useSelection, setUseSelection] = useState(hasSelection);
   const internalSelectRef = useRef(false);
@@ -282,6 +283,7 @@ export const CountDialog: React.FC<StandaloneCompareToolProps> = ({
   const scopeIds = useSelection && hasSelection ? selectedIds : undefined;
   const report = useMemo(() => countDrawingObjects(doc, { ids: scopeIds }), [doc, scopeIds]);
   const extraIds = report.duplicates.flatMap((d) => d.extraIds);
+  const nestedTotal = report.items.reduce((n, it) => n + (it.nestedCount ?? 0), 0);
 
   const selectFromPanel = (ids: string[], logLine: string, zoom = false) => {
     internalSelectRef.current = true;
@@ -327,6 +329,20 @@ export const CountDialog: React.FC<StandaloneCompareToolProps> = ({
           )}
         </div>
         <p className="prop-hint">{__tr("Visible objects counted:")} <strong data-testid="count-total">{report.totalObjects}</strong> (objects on hidden layers are not counted).</p>
+        {nestedTotal > 0 && (
+          <p className="prop-hint" data-testid="count-nested-note">
+            {nestedTotal === 1
+              ? trFmt('Qty also counts {count} block inside other blocks.', { count: nestedTotal }, uiLang)
+              : trFmt('Qty also counts {count} blocks inside other blocks.', { count: nestedTotal }, uiLang)}
+          </p>
+        )}
+        {report.rings.length > 0 && (
+          <div className="warning-box" role="status" data-testid="count-ring-warning">
+            {report.rings.map((name) => (
+              <div key={name}>{trFmt('⚠ Block {name} contains itself through other blocks. Each copy is counted once; the loop is not followed.', { name }, uiLang)}</div>
+            ))}
+          </div>
+        )}
         {report.duplicates.length > 0 && (
           <div className="warning-box" role="alert">
             {report.duplicates.map((d) => (
@@ -354,20 +370,36 @@ export const CountDialog: React.FC<StandaloneCompareToolProps> = ({
           <table className="help-table">
             <thead><tr><th>{__tr("Item")}</th><th>{__tr("Kind")}</th><th>{__tr("Qty")}</th><th /></tr></thead>
             <tbody>
-              {report.items.map((it) => (
-                <tr key={`${it.kind}:${it.key}`}>
+              {report.items.map((it) => {
+                const nested = it.nestedCount ?? 0;
+                const loose = it.looseCount ?? it.count;
+                const hosts = (it.hostNames ?? []).join(', ');
+                // Copies inside other blocks cannot be selected on their own: select the blocks that hold them.
+                const ids = nested > 0 ? [...new Set([...it.entityIds, ...(it.hostIds ?? [])])] : it.entityIds;
+                return (
+                <tr key={`${it.kind}:${it.key}`} data-testid={`count-row-${it.key}`}>
                   <td><strong>{it.kind === 'block' ? it.key : it.label}</strong>{it.warning ? <span className="warn-chip" title={it.warning}> ⚠</span> : null}</td>
                   <td>{it.kind === 'block' ? 'Block' : 'Object'}</td>
-                  <td>{it.count}</td>
+                  <td>
+                    <strong>{it.count}</strong>
+                    {nested > 0 && (
+                      <div className="prop-hint" data-testid="count-split">
+                        {trFmt('({loose} in the drawing, {nested} inside other blocks)', { loose, nested }, uiLang)}
+                      </div>
+                    )}
+                  </td>
                   <td>
                     <button
                       type="button"
                       className="mini-btn"
+                      title={nested > 0 ? trFmt('Selects the {loose} in the drawing and the blocks that hold the other {nested}: {hosts}', { loose, nested, hosts }, uiLang) : undefined}
                       onClick={() =>
                         selectFromPanel(
-                          it.entityIds,
-                          `COUNT: Selected ${it.count} × ${it.kind === 'block' ? `block ${it.key}` : it.label}.`,
-                          Boolean(modeless),
+                          ids,
+                          nested > 0
+                            ? historyLine('COUNT: Selected {loose} × block {name} and the blocks that hold the other {nested}: {hosts}.', { loose, name: it.key, nested, hosts })
+                            : `COUNT: Selected ${it.count} × ${it.kind === 'block' ? `block ${it.key}` : it.label}.`,
+                          Boolean(modeless) || (nested > 0 && loose === 0),
                         )
                       }
                     >
@@ -375,7 +407,8 @@ export const CountDialog: React.FC<StandaloneCompareToolProps> = ({
                     </button>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -406,6 +439,8 @@ export const BomDialog: React.FC<CompareDataDialogProps> = ({
   useEffect(() => { if (selectedIds.size > 0) setUseSelection(true); }, [selectedIds]);
   const [groupBy, setGroupBy] = useState<BomGroupBy>('blockAndAttributes');
   const [includeHidden, setIncludeHidden] = useState(false);
+  // A parts list normally counts every copy, also the ones inside other blocks (each copy once, in its own row).
+  const [countNested, setCountNested] = useState(true);
   const [blocksOnlyChoice, setBlocksOnlyChoice] = useState<boolean | null>(null);
   const [blockFilter, setBlockFilter] = useState<Set<string> | null>(null);
   const defaultSep = useDefaultSeparator();
@@ -418,10 +453,11 @@ export const BomDialog: React.FC<CompareDataDialogProps> = ({
       ids: scopeIds,
       includeHidden,
       groupBy,
+      nested: countNested,
       ...(blocksOnlyChoice !== null ? { blocksOnly: blocksOnlyChoice } : {}),
       ...(blockFilter ? { blockNames: blockFilter } : {}),
     }),
-    [doc, scopeIds, includeHidden, groupBy, blocksOnlyChoice, blockFilter],
+    [doc, scopeIds, includeHidden, groupBy, countNested, blocksOnlyChoice, blockFilter],
   );
   const [tableHeight, setTableHeight] = useState(String(doc.settings.textHeight));
   const blocksOnly = blocksOnlyChoice ?? bom.hasBlocks;
@@ -445,6 +481,8 @@ export const BomDialog: React.FC<CompareDataDialogProps> = ({
     bom.skipped.otherBlock > 0 ? `${bom.skipped.otherBlock} other blocks` : '',
   ].filter(Boolean);
   const totalQty = bom.rows.reduce((n, r) => n + Number(r.values.qty || 0), 0);
+  // The new column is shown in the UI language; the others keep their names as before (CSV and table stay English).
+  const columnLabel = (label: string) => (label === 'Inside other blocks' ? __tr('Inside other blocks') : label);
   const fileBase = doc.name.replace(/[\\/:*?"<>|]+/g, '_');
 
   return (
@@ -478,10 +516,20 @@ export const BomDialog: React.FC<CompareDataDialogProps> = ({
               <input type="checkbox" checked={blocksOnly} onChange={(e) => setBlocksOnlyChoice(e.target.checked)} /> {__tr("Blocks only (skip lines, walls, text…)")}
             </label>
           )}
+          {bom.hasBlocks && (
+            <label className="checkbox-row">
+              <input type="checkbox" data-testid="bom-count-nested" checked={countNested} onChange={(e) => setCountNested(e.target.checked)} /> {__tr("Count blocks inside other blocks")}
+            </label>
+          )}
           <label className="checkbox-row">
             <input type="checkbox" checked={includeHidden} onChange={(e) => setIncludeHidden(e.target.checked)} /> {__tr("Include objects on hidden layers")}
           </label>
         </div>
+        {bom.hasBlocks && countNested && bom.nestedQty > 0 && (
+          <p className="prop-hint" data-testid="bom-nested-note">
+            {__tr("A block that holds other blocks has its own row, and each block inside it is counted once in its own row (column “Inside other blocks”). Nothing is counted twice.")}
+          </p>
+        )}
         {bom.blockNames.length > 1 && (
           <fieldset className="bom-fieldset">
             <legend>{__tr("Block types")}</legend>
@@ -507,7 +555,7 @@ export const BomDialog: React.FC<CompareDataDialogProps> = ({
           {bom.columns.map((c) => (
             <label key={c.key} className="chip-check">
               <input type="checkbox" checked={chosen.includes(c.key)} onChange={() => toggleColumn(c.key)} />
-              {c.kind === 'attribute' ? <em>{c.label}</em> : c.label}
+              {c.kind === 'attribute' ? <em>{c.label}</em> : columnLabel(c.label)}
             </label>
           ))}
         </fieldset>
@@ -543,11 +591,11 @@ export const BomDialog: React.FC<CompareDataDialogProps> = ({
         {bom.rows.length > 100 && <p className="prop-hint">{__tr("The preview below shows the first 100 rows.")}</p>}
         <div style={{ maxHeight: 220, overflowY: 'auto' }}>
           <table className="help-table" data-testid="bom-table">
-            <thead><tr>{chosenCols.map((c) => <th key={c.key}>{c.label}</th>)}</tr></thead>
+            <thead><tr>{chosenCols.map((c) => <th key={c.key}>{c.kind === 'attribute' ? c.label : columnLabel(c.label)}</th>)}</tr></thead>
             <tbody>
               {bom.rows.slice(0, 100).map((r) => (
                 <tr
-                  key={r.entityIds[0]}
+                  key={String(r.values.item)}
                   style={{ cursor: r.entityIds.length > 0 ? 'pointer' : undefined }}
                   title={r.entityIds.length > 0 ? 'Hover to highlight on canvas · Click to zoom' : undefined}
                   onMouseEnter={() => {
@@ -767,12 +815,6 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
   doc, modeless, initialTab, onClose, onCommitDoc, onLog, onSelectIds, onZoomWindow, onUxOverlayChange, onPublishOutcome, onRunHostAction, uiLang,
 }) => {
   const { tr } = useUiI18n();
-  const da = uiLang === 'da';
-  const reviewNames = {
-    database: 'tegningsfejl', zeroLength: 'nullængder', zDrift: 'højdeværdier',
-    openEnds: 'løse linjeender', dimOverlap: 'overlappende måltekster', stackedBlocks: 'blokdubletter',
-    hidden: 'skjulte objekter',
-  };
   const [cleaning, setCleaning] = useState(false);
   const [join, setJoin] = useState(false);
   const cleanup = useMemo(() => {
@@ -802,8 +844,21 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
     });
   };
   const cats = useMemo(() => getPreExportCheck(doc), [doc]);
+  // The same findings worded in the UI language, for display only. Logs, undo labels and fixes keep the English
+  // categories above, which the history display translates on its own.
+  const shownCats = useMemo(() => new Map(getPreExportCheck(doc, uiLang).map((c) => [c.key, c])), [doc, uiLang]);
+  const shown = (c: PreflightCategory) => shownCats.get(c.key) ?? c;
+  // Opened from the PDF dialog (tab `plot:<item>`): name the item, show it first and offer the way back.
+  const fromPlot = initialTab?.startsWith('plot:') ? initialTab.slice(5) : null;
+  const plotItem = fromPlot ? cats.find((c) => c.key === fromPlot) : undefined;
+  const plotItemRef = useRef<HTMLLIElement | null>(null);
   const [confirmAudit, setConfirmAudit] = useState(initialTab === 'audit');
-  const [activeCatKey, setActiveCatKey] = useState<string | null>(initialTab === 'audit' ? 'audit' : null);
+  const [activeCatKey, setActiveCatKey] = useState<string | null>(initialTab === 'audit' ? 'audit' : fromPlot || null);
+  useEffect(() => {
+    if (!fromPlot) return;
+    setActiveCatKey(fromPlot);
+    plotItemRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [fromPlot]);
   const [stepIdx, setStepIdx] = useState(0);
   const traceActive = Boolean(doc.activeTraceId);
   // One plan for both the confirmation text and the repair: exactly the listed objects are deleted.
@@ -931,13 +986,32 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
         </div>
       )}
       <div className={modeless ? 'tool-dock-inner preflight-body' : 'modal-body preflight-body'}>
+        {fromPlot !== null && onRunHostAction && (
+          <div className="preflight-from-plot warning-box" data-testid="preflight-from-plot" role="status">
+            <span>
+              {plotItem
+                ? trFmt('From the PDF dialog: {item} ({count})', { item: tr(plotItem.title), count: plotItem.count }, uiLang)
+                : tr('From the PDF dialog')}
+            </span>
+            <button
+              type="button"
+              className="mini-btn accent"
+              data-testid="preflight-back-to-plot"
+              title={tr('Your paper, scale and title block choices are kept.')}
+              onClick={() => onRunHostAction('plot')}
+            >
+              {tr('‹ Back to PDF dialog')}
+            </button>
+          </div>
+        )}
         <p className="prop-hint" data-testid="preflight-summary">
           {problems.length === 0
             ? (proposal?.changed
               ? (tr("Review the proposed cleanup below."))
               : (tr("No pre-export issues found. Use Clean & prepare to check for duplicate geometry.")))
-            : da ? `${problems.length} ${problems.length === 1 ? 'punkt' : 'punkter'} skal kontrolleres. Intet ændres, før du vælger en rettelse.`
-            : `${problems.length} ${problems.length === 1 ? 'item' : 'items'} to check before you send or export. Nothing changes until you choose a fix.`}
+            : problems.length === 1
+              ? trFmt('{count} item to check before you send or export. Nothing changes until you choose a fix.', { count: 1 }, uiLang)
+              : trFmt('{count} items to check before you send or export. Nothing changes until you choose a fix.', { count: problems.length }, uiLang)}
         </p>
         {!traceActive && !confirmAudit && <div className="export-cleanup">
           {!cleaning && <button className="mini-btn accent" onClick={() => setCleaning(true)}>{tr("Clean & prepare…")}</button>}
@@ -956,7 +1030,7 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
               </div>
               <label><input type="checkbox" checked={join} onChange={e => setJoin(e.target.checked)}/> {tr("Join matching lines on the same layer (0.001 mm)")}</label>
               {cleanup.skipped.map(note => <div key={note}>{note}</div>)}
-              <div>{cleanup.remaining.length ? (tr("Still to review: ")) + cleanup.remaining.map(c => (da ? reviewNames[c.key] : c.title) + ' (' + c.count + ')').join(', ') : (tr("No remaining pre-export findings."))}</div>
+              <div>{cleanup.remaining.length ? (tr("Still to review: ")) + cleanup.remaining.map(c => tr(c.title, 'preflightRemaining') + ' (' + c.count + ')').join(', ') : (tr("No remaining pre-export findings."))}</div>
               {cleanup.changed ? <button className="mini-btn accent" onClick={applyCleanup}>{tr("Apply cleanup")}</button> : <span>{tr("Nothing to change.")}</span>}
             </>}
             <button className="mini-btn" onClick={() => {setCleaning(false); setJoin(false);}}>{tr("Cancel preview")}</button>
@@ -974,12 +1048,18 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
             const showStepper = modeless && c.key !== 'hidden' && stepTotal > 1;
             const currentPos = activeCatKey === c.key ? Math.min(stepIdx, stepTotal - 1) : 0;
             return (
-              <li key={c.key} className={isPreExportIssue(c) ? 'has-issue' : ''} data-testid={`preflight-${c.key}`}>
+              <li
+                key={c.key}
+                ref={c.key === fromPlot ? plotItemRef : undefined}
+                className={`${isPreExportIssue(c) ? 'has-issue' : ''}${c.key === fromPlot ? ' is-focused' : ''}`}
+                data-testid={`preflight-${c.key}`}
+                aria-current={c.key === fromPlot ? 'true' : undefined}
+              >
                 <div className="preflight-head">
                   <span className="preflight-badge">{c.count > 0 ? c.count : '✓'}</span>
-                  <strong>{c.title}</strong>
+                  <strong>{tr(c.title)}</strong>
                 </div>
-                <div className="preflight-text">{c.explanation}</div>
+                <div className="preflight-text">{shown(c).explanation}</div>
                 {c.count > 0 && (
                   <div className="mini-row" style={{ flexWrap: 'wrap' }}>
                     {c.key !== 'hidden' && (c.entityIds.length > 0 || c.points.length > 0) && (
@@ -992,7 +1072,7 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
                         <button type="button" className="mini-btn" onClick={() => stepCategory(c, currentPos + 1)} aria-label={tr("Next item")}>›</button>
                       </div>
                     )}
-                    {c.fix && <button type="button" className="mini-btn accent" disabled={traceActive} title={traceActive ? 'Exit the review trace first' : undefined} onClick={() => fix(c)}>{c.fixLabel}</button>}
+                    {c.fix && <button type="button" className="mini-btn accent" disabled={traceActive} title={traceActive ? tr('Exit the review trace first') : undefined} onClick={() => fix(c)}>{shown(c).fixLabel}</button>}
                   </div>
                 )}
               </li>

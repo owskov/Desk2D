@@ -27,10 +27,13 @@ import {
 } from './types';
 import { isEntityVisible } from './colors';
 import {
+  attributeDefKeys,
+  attributeKeyTag,
   clipEntitiesToPolygon,
   cloneEntity,
   createId,
   entityBBox,
+  insertAttributeSlots,
   makeBaseProps,
   resolveInsertEntities,
   ResolveInsertOptions,
@@ -107,13 +110,13 @@ export function removeAttributeDefFromBlock(
  * adding missing tags with their `defaultValue`, removing deleted tags, and preserving
  * existing customized attribute values.
  */
-export function syncBlockAttributes(doc: CadDocument, blockName: string): CadDocument {
+export function syncBlockAttributes(doc: CadDocument, blockName: string, removedTags?: readonly string[]): CadDocument {
   const blk = doc.blocks[blockName];
   if (!blk) return doc;
 
   const syncInsert = (entity: CadEntity): CadEntity => {
     if (entity.type !== 'insert' || entity.blockName !== blockName) return entity;
-    return syncInsertAttributes(entity, blk);
+    return syncInsertAttributes(entity, blk, removedTags);
   };
 
   const nextEntities = doc.entities.map(syncInsert);
@@ -131,24 +134,48 @@ export function syncBlockAttributes(doc: CadDocument, blockName: string): CadDoc
   };
 }
 
-/** `ATTSYNC` for one insert: add missing tags with their default, drop tags the block no longer defines. */
-export function syncInsertAttributes(entity: InsertEntity, blk: BlockDefinition): InsertEntity {
+/**
+ * `ATTSYNC` for one insert: add missing fields with their default, drop values the block no longer defines (on a copy
+ * made in Desk2D; an opened copy keeps its own attributes without a field, except those with a tag in `removedTags`,
+ * the fields just removed from the block). A constant field gets no value of its own;
+ * the n-th field with the same tag keeps its key (attributeKey).
+ */
+export function syncInsertAttributes(entity: InsertEntity, blk: BlockDefinition, removedTags?: readonly string[]): InsertEntity {
   const prevAttrs = entity.attributes ?? {};
   const nextAttrs: Record<string, string> = {};
-  for (const def of blk.attDefs ?? []) {
-    nextAttrs[def.tag] = Object.prototype.hasOwnProperty.call(prevAttrs, def.tag) ? prevAttrs[def.tag] : def.defaultValue;
+  const defKeys = attributeDefKeys(blk.attDefs);
+  for (const { key, def } of defKeys) {
+    if (def.constant) continue;
+    nextAttrs[key] = Object.prototype.hasOwnProperty.call(prevAttrs, key) ? prevAttrs[key] : def.defaultValue;
   }
-  return { ...cloneEntity(entity), attributes: nextAttrs };
+  // An opened copy's own attributes without a field (shown on the drawing) are kept, never removed silently.
+  if (entity.exactAttributes) {
+    for (const [key, value] of Object.entries(prevAttrs)) {
+      const tag = Object.prototype.hasOwnProperty.call(entity.attributeTags ?? {}, key) ? entity.attributeTags![key] : attributeKeyTag(key);
+      if (!defKeys.some((d) => d.key === key) && !removedTags?.includes(tag)) nextAttrs[key] = value;
+    }
+  }
+  const next: InsertEntity = { ...cloneEntity(entity), attributes: nextAttrs };
+  if (next.attributeTags) {
+    const tags = Object.fromEntries(Object.entries(next.attributeTags).filter(([k]) => Object.prototype.hasOwnProperty.call(nextAttrs, k)));
+    if (Object.keys(tags).length > 0) next.attributeTags = tags;
+    else delete next.attributeTags;
+  }
+  return next;
 }
 
-/** `ATTEDIT`: Update attribute tag values on a specific `InsertEntity` by ID. */
+/**
+ * `ATTEDIT`: Update attribute tag values on one `InsertEntity` by ID, or on several copies at once (ATTEDIT with
+ * "all selected copies"): one document change, so one undo step. Only the given keys change on each copy.
+ */
 export function updateInsertAttributes(
   doc: CadDocument,
-  insertId: string,
+  insertId: string | readonly string[],
   attrs: Record<string, string>,
 ): CadDocument {
+  const ids = new Set<string>(typeof insertId === 'string' ? [insertId] : insertId);
   const updateEntity = (entity: CadEntity): CadEntity => {
-    if (entity.id !== insertId || entity.type !== 'insert') return entity;
+    if (!ids.has(entity.id) || entity.type !== 'insert') return entity;
     const blk = Object.prototype.hasOwnProperty.call(doc.blocks, entity.blockName) ? doc.blocks[entity.blockName] : undefined;
     return applyInsertAttributeValues(entity, blk, attrs);
   };
@@ -167,10 +194,11 @@ export function updateInsertAttributes(
 
 /**
  * Single source of truth for writing attribute values onto one insert (used by ATTEDIT, the
- * Properties panel and the ATTDEF placement flow). Missing tags (e.g. an insert created from an
- * older block version without the ATTRIB) are filled with the definition defaults first, so editing
- * a value also syncs that insert — no separate ATTSYNC step is needed. Linked dynamic parameters
- * follow the new values.
+ * Properties panel and the ATTDEF placement flow). Keys are those of `insertAttributeSlots`. On a copy made in
+ * Desk2D, missing fields (e.g. an insert created from an older block version) are filled with the definition defaults
+ * first, so editing a value also syncs that insert — no separate ATTSYNC step is needed. A copy opened from DXF/DWG
+ * (`exactAttributes`) keeps exactly the attributes it has, so a save adds no empty ones. A constant field takes no
+ * value. Linked dynamic parameters follow the new values.
  */
 export function applyInsertAttributeValues(
   insert: InsertEntity,
@@ -178,16 +206,25 @@ export function applyInsertAttributeValues(
   attrs: Record<string, string>,
 ): InsertEntity {
   const defaults: Record<string, string> = {};
-  for (const def of blk?.attDefs ?? []) defaults[def.tag] = def.defaultValue;
+  const constants = new Set<string>();
+  for (const { key, def } of attributeDefKeys(blk?.attDefs)) {
+    if (def.constant) constants.add(key);
+    else if (!insert.exactAttributes) defaults[key] = def.defaultValue;
+  }
+  const values: Record<string, string> = { ...defaults, ...(insert.attributes ?? {}) };
+  for (const [k, v] of Object.entries(attrs)) if (!constants.has(k)) values[k] = v;
   const nextInsert: InsertEntity = {
     ...cloneEntity(insert),
-    attributes: { ...defaults, ...(insert.attributes ?? {}), ...attrs },
+    attributes: values,
   };
   return blk?.attrParamLinks?.length ? syncBlockAttrParamLinks(nextInsert, blk, 'attrToParam') : nextInsert;
 }
 
 export interface InsertAttributeRow {
+  /** Key of the value (`InsertEntity.attributes`): the tag, or its own key for a repeated tag (attributeKey). */
   tag: string;
+  /** The field name to show: the tag in the file (also for a repeated tag). */
+  name: string;
   prompt: string;
   defaultValue: string;
   /** Value shown on the drawing (stored value, or the default when the insert has no ATTRIB yet). */
@@ -195,23 +232,72 @@ export interface InsertAttributeRow {
   /** True when this insert has no stored value for the tag (older block version / not synced). */
   missing: boolean;
   invisible: boolean;
+  /** The copy's own attribute without a field in the block. */
+  extra?: boolean;
+  /** Constant field: the same value on every copy, edited in the block. */
+  constant?: boolean;
 }
 
-/** Rows for every attribute definition of the insert's block — identical in ATTEDIT and Properties. */
+/**
+ * Rows for every attribute the drawing shows on the insert, plus every block field it has no value for (so one can be
+ * typed) — identical in ATTEDIT and Properties. On an opened DXF/DWG copy such a field shows nothing: its row value is
+ * empty.
+ */
 export function getInsertAttributeRows(insert: InsertEntity, doc: CadDocument): InsertAttributeRow[] {
   if (!Object.prototype.hasOwnProperty.call(doc.blocks, insert.blockName)) return [];
   const blk = doc.blocks[insert.blockName];
-  const stored = insert.attributes ?? {};
-  return (blk?.attDefs ?? []).map((def) => {
-    const has = Object.prototype.hasOwnProperty.call(stored, def.tag);
-    return {
-      tag: def.tag,
-      prompt: def.prompt,
-      defaultValue: def.defaultValue,
-      value: has ? stored[def.tag] : def.defaultValue,
-      missing: !has,
-      invisible: Boolean(def.invisible),
-    };
+  const slots = insertAttributeSlots(insert, blk);
+  const slotByKey = new Map(slots.map((s) => [s.key, s]));
+  const ordered = [
+    ...attributeDefKeys(blk?.attDefs).map(({ key, def }) =>
+      slotByKey.get(key) ?? { key, tag: def.tag, def, value: '', stored: false, extra: false, constant: false, shown: true },
+    ),
+    ...slots.filter((s) => s.extra),
+  ];
+  return ordered
+    .filter((s) => s.shown)
+    .map((s) => {
+      const ov = insert.attributeOverrides && Object.prototype.hasOwnProperty.call(insert.attributeOverrides, s.key)
+        ? insert.attributeOverrides[s.key]
+        : undefined;
+      return {
+        tag: s.key,
+        name: s.tag,
+        prompt: s.def.prompt,
+        defaultValue: s.def.defaultValue,
+        value: s.value,
+        missing: !s.stored && !s.constant,
+        invisible: Boolean(ov?.invisible ?? s.def.invisible),
+        ...(s.extra ? { extra: true } : {}),
+        ...(s.constant ? { constant: true } : {}),
+      };
+    });
+}
+
+/** One field across several copies of the same block (ATTEDIT on all selected copies). */
+export interface SharedAttributeRow extends InsertAttributeRow {
+  /** The value of each copy, in the order the copies were given. */
+  values: string[];
+  /** True when the copies show different values: the editor shows none, and keeps them unless a new one is typed. */
+  varies: boolean;
+}
+
+/**
+ * Rows for editing several copies together, or null when that is not possible: the copies belong to different blocks
+ * or do not show the same fields (e.g. one has an extra attribute of its own). `value` is the shared value, or ''
+ * when the copies differ.
+ */
+export function getSharedAttributeRows(inserts: readonly InsertEntity[], doc: CadDocument): SharedAttributeRow[] | null {
+  if (inserts.length < 2 || inserts.some((e) => e.blockName !== inserts[0].blockName)) return null;
+  const perCopy = inserts.map((e) => getInsertAttributeRows(e, doc));
+  const first = perCopy[0];
+  if (first.length === 0) return null;
+  const sameFields = perCopy.every((rows) => rows.length === first.length && rows.every((r, i) => r.tag === first[i].tag));
+  if (!sameFields) return null;
+  return first.map((row, i) => {
+    const values = perCopy.map((rows) => rows[i].value);
+    const varies = values.some((v) => v !== values[0]);
+    return { ...row, value: varies ? '' : values[0], missing: perCopy.some((rows) => rows[i].missing), values, varies };
   });
 }
 
@@ -250,17 +336,18 @@ export function planAttributeSync(doc: CadDocument, blockNames?: readonly string
     }
     item.insertCount++;
     const stored = ins.attributes ?? {};
-    const defs = blk.attDefs ?? [];
+    const defKeys = attributeDefKeys(blk.attDefs);
     let outdated = false;
-    for (const def of defs) {
-      if (!Object.prototype.hasOwnProperty.call(stored, def.tag)) {
+    for (const { key, def } of defKeys) {
+      if (!def.constant && !Object.prototype.hasOwnProperty.call(stored, key)) {
         item.missing.add(def.tag);
         outdated = true;
       }
     }
-    for (const tag of Object.keys(stored)) {
-      if (!defs.some((d) => d.tag === tag)) {
-        item.obsolete.add(tag);
+    // An opened copy's own attributes without a field are shown and kept by ATTSYNC, so they are not out of date.
+    for (const key of ins.exactAttributes ? [] : Object.keys(stored)) {
+      if (!defKeys.some((d) => d.key === key && !d.def.constant)) {
+        item.obsolete.add(Object.prototype.hasOwnProperty.call(ins.attributeTags ?? {}, key) ? ins.attributeTags![key] : attributeKeyTag(key));
         outdated = true;
       }
     }

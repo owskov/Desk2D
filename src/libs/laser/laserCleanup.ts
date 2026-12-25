@@ -35,8 +35,11 @@ import {
   type PolylineEntity,
   type SplineEntity,
 } from '@core/index';
+import { CUT_WORDS, hasCutWord, tokenizeCadName } from '../core/cutLayerNames';
 import { encodeDxfSpecialChars, parseDxfWithStats, unsupportedDxfUnitsReason, writeDxf } from '@dxf/index';
-import type { Point2D, PolylineVertex } from '@geom/index';
+import { polylineIsClosedLoop, type Point2D, type PolylineVertex } from '@geom/index';
+
+export { hasCutWord, tokenizeCadName };
 
 // ---------------------------------------------------------------------------------------------
 // Rules, categories & profiles
@@ -276,14 +279,6 @@ const SUBSTRING_WORDS: ReadonlyArray<[string, NameCategory]> = [
   ['hjælpelinje', 'construction'], ['hjaelpelinje', 'construction'], ['hilfslinie', 'construction'], ['defpoints', 'construction'], ['construction', 'construction'],
 ];
 
-/** Split a layer/block name into lowercase tokens (handles `_`, `-`, spaces, digits and camelCase). */
-export function tokenizeCadName(name: string): string[] {
-  return name
-    .replace(/([a-zæøå])([A-ZÆØÅ])/g, '$1 $2')
-    .toLowerCase()
-    .split(/[^a-z0-9æøåäöüß]+|(?<=[a-zæøåäöüß])(?=[0-9])|(?<=[0-9])(?=[a-zæøåäöüß])/)
-    .filter(Boolean);
-}
 
 const WORD_SETS: Record<NameCategory, Set<string>> = Object.fromEntries(
   (Object.keys(NAME_WORDS) as NameCategory[]).map((k) => [k, new Set(NAME_WORDS[k])]),
@@ -294,8 +289,6 @@ const WHOLE_SETS: Record<NameCategory, Set<string>> = Object.fromEntries(
 
 const NAME_ORDER: readonly NameCategory[] = ['titleblock', 'dimension', 'text', 'bend', 'countersink', 'thread', 'centerline', 'hatch', 'construction', 'hidden'];
 
-/** Tokens that mark a layer as cut geometry — they win over every marking word (`CUT_DIMENSIONED`). */
-const CUT_WORDS = new Set(['cut', 'cutting', 'kontur', 'konturen', 'contour', 'contours', 'outline', 'outlines', 'laser', 'schnitt', 'skær', 'skaer', 'skaere', 'skære', 'profil', 'profile']);
 
 /**
  * Which semantic category a layer/block name belongs to (null = looks like cut geometry).
@@ -385,7 +378,26 @@ export interface LaserPreview {
   layers: ReadonlyMap<string, { name: string; path: string }>;
   /** Endpoints of open contours in the cleaned result (highlighted in the preview). */
   openEnds: Point2D[];
+  /** SVG path of the objects on a bend layer that are not straight lines (`uncertainBends`), highlighted in After. */
+  uncertain: string;
 }
+
+/** A kept bend line: written on `layer`, never on the cut layer. */
+export interface LaserBendLine {
+  entity: CadEntity;
+  /** The bend layer's own name when the source layer is one (BEND, BUKKELINJER…), otherwise `BEND`. */
+  layer: string;
+  /** Colour (ACI) of the source object, used for the bend layer unless it equals the cut colour. */
+  aci: number;
+  /** Top-level drawing object it came from. */
+  sourceId: string;
+}
+
+/** What to do with objects on a bend layer that are not straight lines. */
+export type LaserUncertainBendChoice = 'bend' | 'cut';
+
+/** Default layer for kept bend lines that are not on a bend layer of their own (e.g. a dashed line on 0). */
+export const LASER_BEND_LAYER = 'BEND';
 
 export interface LaserCleanupResult {
   units: CadUnit;
@@ -414,6 +426,18 @@ export interface LaserCleanupResult {
   leftovers: { open: CadEntity[]; overlapping: CadEntity[] };
   /** Kept source object → id of the top-level drawing object it came from (block children too). */
   keptSourceIds: ReadonlyMap<CadEntity, string>;
+  /**
+   * Bend lines the user keeps (»Bend lines« off under Remove, or the bend layer under Keep layers). They are never
+   * cut: not in `kept`, not joined, not counted as contours, and written on their own layer next to the cut layer.
+   */
+  bendLines: LaserBendLine[];
+  /**
+   * Objects on a bend layer that are not straight lines (a circle, an arc, a closed shape): they may be bend lines or
+   * parts drawn on the wrong layer. Without a choice (`uncertainChoice` null) they are kept as bend lines, not cut.
+   */
+  uncertainBends: CadEntity[];
+  /** The user's choice for `uncertainBends` (`LaserCleanupOptions.uncertainBends`), or null while undecided. */
+  uncertainChoice: LaserUncertainBendChoice | null;
   rules: Record<LaserRuleId, boolean>;
   preview: LaserPreview;
 }
@@ -677,6 +701,8 @@ interface FlatItem {
   inheritedLayer?: boolean;
   /** Came from a non-uniformly scaled block reference: how the explode had to convert it. */
   scaled?: 'bulge' | 'wide' | 'curve';
+  /** A dashed line the geometry pass recognised as a bend line (also when the bend rule keeps it). */
+  bendGeo?: boolean;
 }
 
 const CUT_TYPES = new Set(['line', 'arc', 'circle', 'polyline', 'ellipse', 'spline']);
@@ -906,10 +932,6 @@ function isStrongTitleBlockName(name: string): boolean {
   return STRONG_TITLE_COMPOUNDS.some((w) => squashed.includes(w));
 }
 
-/** True when a layer/block name carries an explicit cut word (CUT, KONTUR, LASER…). */
-export function hasCutWord(name: string | undefined): boolean {
-  return !!name && tokenizeCadName(name).some((t) => CUT_WORDS.has(t));
-}
 
 /**
  * The layers that decide an item's fate: its own layer, then the layers of the block references
@@ -1116,7 +1138,8 @@ function closedOutline(e: CadEntity): Point2D[] | null {
     for (let i = 0; i < 48; i++) pts.push(arcPoint(e.center, e.radius, (i / 48) * TWO_PI));
     return pts;
   }
-  if (e.type === 'polyline' && e.closed && e.vertices.length >= 3) {
+  // A disc of two half arcs is an outline too (hatch-to-buer-01).
+  if (e.type === 'polyline' && e.closed && polylineIsClosedLoop(e.vertices, true)) {
     const pts: Point2D[] = [];
     const v = e.vertices;
     for (let i = 0; i < v.length; i++) {
@@ -1452,6 +1475,8 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
     let closedDashed = 0;
     for (const it of items) {
       if (!it.dashed || it.cat !== null || isItemKeep(ctx, it)) continue;
+      // On a bend layer with the bend rule off the user keeps it: a bend line, or a question when not straight.
+      if (!rules.bend && bendByName(it)) continue;
       const isLine = it.e.type === 'line';
       let bend = false;
       if (isLine && ctx.profile.useGeometry) {
@@ -1460,7 +1485,8 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
         bend = onOutline(l.p1) && onOutline(l.p2);
       } else if (isLine) bend = true; // names/linetypes only: every dashed straight line is a bend line
       if (bend) {
-        // With the bend rule off a bend line stays (e.g. etched marking).
+        // With the bend rule off a bend line stays — as a bend line on its own layer, never as a cut.
+        it.bendGeo = true;
         if (rules.bend) setGeo(it, 'bend');
       } else if (rules.construction) {
         it.cat = 'construction';
@@ -2436,6 +2462,29 @@ export interface LaserCleanupOptions {
   scopeIds?: ReadonlySet<string> | null;
   /** Exact source-layer keys explicitly removed in this batch (lowercase, no wildcard matching). */
   removedLayerKeys?: ReadonlySet<string>;
+  /** The user's choice for objects on a bend layer that are not straight lines (see `uncertainBends`). */
+  uncertainBends?: LaserUncertainBendChoice;
+}
+
+/**
+ * The bend layer an item sits on by name: its own layer or an enclosing reference layer called BEND, BUK,
+ * BUKKELINJER… (`layer`), or a block named like one (`layer` null). A cut word on the own layer wins, as everywhere.
+ */
+function bendByName(item: FlatItem): { layer: string | null } | null {
+  for (const name of decisionLayers(item)) if (classifyCadName(name, false) === 'bend') return { layer: name };
+  if (!hasCutWord(item.e.layer) && item.blocks.some((b) => classifyCadName(b, true) === 'bend')) return { layer: null };
+  return null;
+}
+
+/** A straight line: a LINE, or an open polyline without arcs whose vertices lie on one line. */
+function isStraightLine(e: CadEntity): boolean {
+  if (e.type === 'line') return true;
+  if (e.type !== 'polyline' || e.closed || e.vertices.length < 2 || e.vertices.some((v) => v.bulge)) return false;
+  const a = e.vertices[0];
+  const b = e.vertices[e.vertices.length - 1];
+  const len = dist(a, b);
+  if (len <= 1e-12) return false;
+  return e.vertices.every((v) => Math.abs((b.x - a.x) * (v.y - a.y) - (b.y - a.y) * (v.x - a.x)) / len <= len * 1e-6);
 }
 
 export function cleanDocumentForLaser(
@@ -2470,13 +2519,29 @@ export function cleanDocumentForLaser(
   const keptSourceIds = new Map<CadEntity, string>();
   const removedBySource = new Map<string, number>();
   const sourceExploded = new Set<string>();
+  // Kept bend lines never join the cut: recognised by their layer/block name or as a dashed edge-to-edge line.
+  const bendLines: LaserBendLine[] = [];
+  const uncertainBends: CadEntity[] = [];
+  const uncertainChoice = options.uncertainBends ?? null;
+  const bendLineOf = (it: FlatItem): LaserBendLine | null => {
+    if (it.cat || !CUT_TYPES.has(it.e.type)) return null;
+    const named = bendByName(it);
+    if (!named && !it.bendGeo) return null;
+    if (!it.bendGeo && !isStraightLine(it.e)) {
+      uncertainBends.push(it.e);
+      if (uncertainChoice === 'cut') return null;
+    }
+    return { entity: it.e, layer: sanitizeLayerName(named?.layer ?? '') || LASER_BEND_LAYER, aci: entityAci(it.e, doc), sourceId: it.sourceId };
+  };
   for (const it of flat) {
     if (it.exploded) sourceExploded.add(it.sourceId);
     if (it.cat) {
       counts[it.cat] += 1;
       removedBySource.set(it.sourceId, (removedBySource.get(it.sourceId) ?? 0) + 1);
     } else {
-      keptRaw.push(it.e);
+      const bend = bendLineOf(it);
+      if (bend) bendLines.push(bend);
+      else keptRaw.push(it.e);
       keptSourceIds.set(it.e, it.sourceId);
       const arr = keptBySource.get(it.sourceId) ?? [];
       arr.push(it.e);
@@ -2520,6 +2585,15 @@ export function cleanDocumentForLaser(
     );
   }
   if (joined.open > 0) warnings.push(`${joined.open} open contour(s) — the laser path will not close (red dots in the preview).`);
+  if (uncertainBends.length > 0 && uncertainChoice === null) {
+    warnings.push(`${uncertainBends.length} object(s) on a bend layer are not straight lines — they may be bend lines or cuts. Choose which before you save or apply.`);
+  }
+  // While undecided the unclear objects are not counted as bend lines yet (they are in the warning).
+  const decidedBends = uncertainChoice === null ? bendLines.filter((b) => !uncertainBends.includes(b.entity)) : bendLines;
+  if (decidedBends.length > 0) {
+    const layers = [...new Set(decidedBends.map((b) => b.layer))].slice(0, 4).join(', ');
+    notes.push(`${decidedBends.length} bend line(s) kept on their own layer (${layers}) — not cut.`);
+  }
   if (joined.junctionPaths > 0) {
     warnings.push(`${joined.junctionPaths} path(s) run between T/X junctions (shared edges or lines crossing a part) — not simple closed contours; check the preview.`);
   }
@@ -2595,6 +2669,8 @@ export function cleanDocumentForLaser(
   for (const [cat, ds] of byCat) before.push({ cat, d: ds.join('') });
   const afterD = joined.entities.map((e) => entityToSvgPath(e, doc)).join('');
   const after: LaserPreviewPath[] = afterD ? [{ cat: 'keep', d: afterD }] : [];
+  const bendD = bendLines.map((b) => entityToSvgPath(b.entity, doc)).join('');
+  if (bendD) after.push({ cat: 'bend', d: bendD });
 
   return {
     units,
@@ -2615,6 +2691,9 @@ export function cleanDocumentForLaser(
     joinedCreated: joined.created,
     leftovers: { open: joined.openEntities, overlapping: overlapScan.entities },
     keptSourceIds,
+    bendLines,
+    uncertainBends,
+    uncertainChoice,
     rules,
     preview: {
       bbox,
@@ -2623,6 +2702,7 @@ export function cleanDocumentForLaser(
       after,
       layers: new Map([...byLayer].map(([key, { name, paths }]) => [key, { name, path: paths.join('') }])),
       openEnds: joined.openEnds,
+      uncertain: uncertainBends.map((e) => entityToSvgPath(e, doc)).join(''),
     },
   };
 }
@@ -2675,15 +2755,46 @@ function deg(rad: number): number {
   return ((d % 360) + 360) % 360;
 }
 
-/** Minimal, maximally compatible AutoCAD R12 (AC1009) ASCII DXF writer for cut geometry. */
-export function writeLaserDxfR12(entities: readonly CadEntity[], units: CadUnit, out: LaserOutputOptions): { text: string; approximated: number } {
+/** A non-cut layer written next to the cut layer (kept bend lines). */
+export interface LaserMarkLayer {
+  name: string;
+  colorAci: number;
+  entities: readonly CadEntity[];
+}
+
+/**
+ * The layers the kept bend lines are written on: never the cut layer (a bend layer with the cut layer's name gets
+ * `_LINES`), and never in the cut colour. R12 layer names are kept to the characters every R12 reader accepts.
+ */
+export function laserBendLayers(bends: readonly LaserBendLine[], out: LaserOutputOptions): LaserMarkLayer[] {
+  const cut = (sanitizeLayerName(out.layerName) || 'CUT').toLowerCase();
+  const byName = new Map<string, { name: string; colorAci: number; entities: CadEntity[] }>();
+  for (const b of bends) {
+    let name = out.format === 'R12' ? b.layer.replace(/[^A-Za-z0-9_$-]/g, '_').slice(0, 31) || LASER_BEND_LAYER : b.layer;
+    if (name.toLowerCase() === cut || name === '0') name = `${name === '0' ? LASER_BEND_LAYER : name}_LINES`;
+    const key = name.toLowerCase();
+    const layer = byName.get(key) ?? { name, colorAci: b.aci >= 1 && b.aci <= 255 && b.aci !== out.colorAci ? b.aci : out.colorAci === 1 ? 3 : 1, entities: [] };
+    layer.entities.push(b.entity);
+    byName.set(key, layer);
+  }
+  return [...byName.values()];
+}
+
+/** Minimal, maximally compatible AutoCAD R12 (AC1009) ASCII DXF writer for cut geometry (plus non-cut mark layers). */
+export function writeLaserDxfR12(
+  entities: readonly CadEntity[],
+  units: CadUnit,
+  out: LaserOutputOptions,
+  marks: readonly LaserMarkLayer[] = [],
+): { text: string; approximated: number } {
   const L: string[] = [];
   const p = (code: number, value: string | number) => {
     L.push(String(code).padStart(3, ' '));
     L.push(typeof value === 'number' ? num(value) : value);
   };
-  const layer = sanitizeLayerName(out.layerName) || 'CUT';
-  const pts = entities.flatMap(entityPoints);
+  const cutLayer = sanitizeLayerName(out.layerName) || 'CUT';
+  let layer = cutLayer;
+  const pts = [...entities, ...marks.flatMap((m) => m.entities)].flatMap(entityPoints);
   const bb = bboxOfPoints(pts) ?? { minX: 0, minY: 0, maxX: 0, maxY: 0 };
   p(0, 'SECTION');
   p(2, 'HEADER');
@@ -2715,7 +2826,8 @@ export function writeLaserDxfR12(entities: readonly CadEntity[], units: CadUnit,
   p(0, 'ENDTAB');
   p(0, 'TABLE');
   p(2, 'LAYER');
-  const layerRecords: Array<[string, number]> = layer === '0' ? [['0', out.colorAci]] : [['0', 7], [layer, out.colorAci]];
+  const layerRecords: Array<[string, number]> = [...(layer === '0' ? [['0', out.colorAci]] : [['0', 7], [layer, out.colorAci]]) as Array<[string, number]>,
+    ...marks.map((m): [string, number] => [m.name, m.colorAci])];
   p(70, layerRecords.length);
   for (const [name, color] of layerRecords) {
     p(0, 'LAYER');
@@ -2752,7 +2864,7 @@ export function writeLaserDxfR12(entities: readonly CadEntity[], units: CadUnit,
     p(0, 'SEQEND');
     p(8, layer);
   };
-  for (const e of entities) {
+  const writeEntity = (e: CadEntity) => {
     switch (e.type) {
       case 'line':
         head('LINE');
@@ -2833,17 +2945,24 @@ export function writeLaserDxfR12(entities: readonly CadEntity[], units: CadUnit,
       default:
         break;
     }
+  };
+  for (const e of entities) writeEntity(e);
+  for (const m of marks) {
+    layer = m.name;
+    for (const e of m.entities) writeEntity(e);
   }
+  layer = cutLayer;
   p(0, 'ENDSEC');
   p(0, 'EOF');
   return { text: L.join('\r\n') + '\r\n', approximated };
 }
 
-/** Write the cleaned geometry as DXF (R12 or R2000) on one layer / one colour. */
+/** Write the cleaned geometry as DXF (R12 or R2000): the cut on one layer / one colour, kept bend lines on their own layer. */
 export function writeLaserDxf(result: LaserCleanupResult, out: LaserOutputOptions, name = 'laser'): { text: string; notices: string[] } {
   const notices: string[] = [];
+  const marks = laserBendLayers(result.bendLines ?? [], out);
   if (out.format === 'R12') {
-    const { text, approximated } = writeLaserDxfR12(result.kept, result.units, out);
+    const { text, approximated } = writeLaserDxfR12(result.kept, result.units, out, marks);
     if (approximated > 0) notices.push(`${approximated} ellipse/spline(s) written as fine polylines (R12 has no ELLIPSE/SPLINE).`);
     return { text, notices };
   }
@@ -2852,12 +2971,10 @@ export function writeLaserDxf(result: LaserCleanupResult, out: LaserOutputOption
   const color = aciToHex(out.colorAci);
   const cutLayer = { name: layerName, color, linetype: 'CONTINUOUS' as const, lineweight: 0.25, visible: true, frozen: false, locked: false, printable: true };
   doc.layers = layerName === '0' ? [{ ...doc.layers[0], ...cutLayer }] : [{ ...doc.layers[0], name: '0' }, cutLayer];
+  for (const m of marks) doc.layers.push({ ...cutLayer, name: m.name, color: aciToHex(m.colorAci) });
   doc.currentLayer = layerName;
   // Model space only: no paper-space layouts/viewports or title-block metadata in a CAM file.
   doc.layouts = [];
-  // Layer colours are stored as hex; a few ACI numbers (e.g. 250–255 greys) do not map back to the
-  // same number — then every entity carries the exact ACI itself.
-  const exactAci = hexToClosestAci(color) === out.colorAci;
   // A near-full arc (sweep within ELLIPSE_FULL_EPS of 2π) is a closed contour everywhere in the
   // engine — write it as the CIRCLE it is, like the R12 writer does.
   const asCircle = (e: CadEntity): CadEntity => {
@@ -2865,17 +2982,24 @@ export function writeLaserDxf(result: LaserCleanupResult, out: LaserOutputOption
     const { startAngle: _s, endAngle: _e, clockwise: _c, ...rest } = e;
     return { ...rest, type: 'circle' } as unknown as CadEntity;
   };
-  doc.entities = result.kept.filter((e) => laserWritable(e, 'R2000')).map(asCircle).map((e) => ({
-    ...e,
-    ...(e.type === 'polyline' ? { width: undefined } : {}),
-    layer: layerName,
-    color: exactAci ? 'BYLAYER' : color,
-    colorAci: exactAci ? undefined : out.colorAci,
-    colorTrueColor: undefined,
-    linetype: 'BYLAYER',
-    lineweight: -1,
-    ltscale: 1,
-  })) as CadEntity[];
+  // Layer colours are stored as hex; a few ACI numbers (e.g. 250–255 greys) do not map back to the
+  // same number — then every entity carries the exact ACI itself.
+  const onLayer = (list: readonly CadEntity[], layer: string, aci: number) => {
+    const hex = aciToHex(aci);
+    const exact = hexToClosestAci(hex) === aci;
+    return list.filter((e) => laserWritable(e, 'R2000')).map(asCircle).map((e) => ({
+      ...e,
+      ...(e.type === 'polyline' ? { width: undefined } : {}),
+      layer,
+      color: exact ? 'BYLAYER' : hex,
+      colorAci: exact ? undefined : aci,
+      colorTrueColor: undefined,
+      linetype: 'BYLAYER',
+      lineweight: -1,
+      ltscale: 1,
+    })) as CadEntity[];
+  };
+  doc.entities = [...onLayer(result.kept, layerName, out.colorAci), ...marks.flatMap((m) => onLayer(m.entities, m.name, m.colorAci))];
   return { text: writeDxf(doc, { version: 'AC1015' }), notices };
 }
 
@@ -2909,23 +3033,38 @@ export function applyLaserCleanupToDocument(doc: CadDocument, result: LaserClean
   const removed = new Set(result.removedTopLevelIds);
   const consumed = new Set(result.joinedSources);
   const consumedIds = new Set(result.joinedSources.map((e) => e.id));
+  // Kept bend lines go to their bend layer (a dashed line on 0 → BEND), so the drawing matches "After".
+  const bendLayer = new Map<CadEntity, LaserBendLine>((result.bendLines ?? []).map((b) => [b.entity, b]));
+  const bendById = new Map((result.bendLines ?? []).filter((b) => b.sourceId === b.entity.id).map((b) => [b.entity.id, b]));
+  const usedBendLayers = new Map<string, LaserBendLine>();
+  const onBendLayer = <T extends CadEntity>(e: T, b: LaserBendLine | undefined): T => {
+    if (!b) return e;
+    usedBendLayers.set(b.layer.toLowerCase(), b);
+    return e.layer === b.layer ? e : { ...e, layer: b.layer };
+  };
   const entities: CadEntity[] = [];
   for (const e of doc.entities) {
     if (removed.has(e.id)) continue;
     const partial = result.partialInserts[e.id];
     if (partial) {
-      for (const c of partial) if (!consumed.has(c)) entities.push({ ...c, id: childIds?.get(c) ?? createId() } as CadEntity);
+      for (const c of partial) if (!consumed.has(c)) entities.push(onBendLayer({ ...c, id: childIds?.get(c) ?? createId() } as CadEntity, bendLayer.get(c)));
       continue;
     }
     // Merged into a joined polyline (same as the "After" preview) — the polyline is added below.
     if (consumed.has(e) || consumedIds.has(e.id)) continue;
-    entities.push(e);
+    entities.push(onBendLayer(e, bendById.get(e.id)));
+  }
+  let layers = doc.layers;
+  for (const [key, b] of usedBendLayers) {
+    if (layers.some((l) => l.name.toLowerCase() === key)) continue;
+    const aci = b.aci >= 1 && b.aci <= 255 && b.aci !== 7 ? b.aci : 1;
+    layers = [...layers, { name: b.layer, color: aciToHex(aci), colorAci: aci, linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: false, locked: false, printable: true }];
   }
   // Only objects that joining created are new — untouched blocks stay block references. They keep
   // the id the result gave them, so applying the same result twice adds nothing the second time.
   const present = new Set(doc.entities.map((e) => e.id));
   for (const k of result.joinedCreated) if (!present.has(k.id)) entities.push({ ...k } as CadEntity);
-  return { ...doc, entities };
+  return layers === doc.layers ? { ...doc, entities } : { ...doc, layers, entities };
 }
 
 /**

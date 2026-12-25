@@ -235,12 +235,14 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     categoryLabel: HELP_CATEGORY_LABELS['drafting'],
     title: 'Exact Coordinates, Relative & Polar Input, and Custom UCS',
     summary: 'Type exact CAD coordinates or distances while drawing lines, circles, arcs, moves, and copies.',
-    keywords: ['coordinates', 'coord', 'absolute', 'relative', 'polar', 'angle', 'distance', 'direct distance', 'ucs', 'wcs', 'origin', 'dynamic input', 'f12'],
+    keywords: ['coordinates', 'coord', 'absolute', 'relative', 'polar', 'angle', 'distance', 'direct distance', 'ucs', 'wcs', 'origin', 'dynamic input', 'f12', 'comma', 'decimal', 'fraction', 'inch'],
     steps: [
       'Absolute coordinates: type X,Y (for example 100,50) to place a point relative to the origin (0,0).',
       'Relative coordinates: prefix with @ (for example @50,25) to measure from the previous point.',
       'Polar coordinates: type @distance<angle in degrees CCW (for example @120<45).',
       'Direct Distance Entry: point the cursor along an Ortho or Polar guide and type a single number (for example 250) then press Enter.',
+      'Comma on the command line: by default a comma separates x and y, so 12,5 is the point x=12, y=5 (type 12.5 for a number). In Settings you can choose Decimal mark (12,5) instead: then 12,5 is a number and a point is typed 10,5;20. The first time you type 12,5 where one number is expected, Desk2D asks. @ and < work with both choices; scripts, LISP and AI commands always read a comma as x,y.',
+      'Fractions in inch and foot drawings: 6-3/4 and 6 3/4 are 6.75 and 3/4 is 0.75, also in @6-3/4<0, @1-1/2,2-1/4 and in the number fields of Properties and dialogs. In millimetre drawings 100-3/4 is 100 minus 3/4 (type 100+3/4 for 100.75). The command history says which number was used. On the command line Space ends the input like Enter, so type 6-3/4 without a space.',
       'Use UCS to move or rotate the working coordinate origin for angled wings or rotated sub-assemblies; click the UCS button in the Status Bar to reset to WCS.',
     ],
     tips: [
@@ -266,7 +268,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     tips: [
       'You can toggle drafting aids transparently mid-command by pressing F3/F7/F8/F9/F10/F11/F12 or typing \'ORTHO / \'OSNAP.',
     ],
-    relatedCommands: ['OSNAP', 'ORTHO', 'POLAR', 'GRID', 'OTRACK', 'ISOPLANE'],
+    relatedCommands: ['OSNAP', 'ORTHO', 'POLAR', 'GRID', 'SNAP', 'OTRACK', 'ISOPLANE'],
   },
   {
     id: 'drawing-geometry',
@@ -280,7 +282,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'CIRCLE (C) supports Center-Radius, Diameter, 2P, 3P, and TTR; ARC (A) draws 3-point or center-based circular arcs.',
       'RECTANG (REC), POLYGON (POL), ELLIPSE (EL), and SPLINE create closed profiles and smooth NURBS curves.',
       'SPLINECV draws splines by placing control vertices.',
-      'HATCH (H) fills closed boundaries with standard CAD patterns (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) and stays associative when boundaries move.',
+      'HATCH (H, BH) fills closed boundaries with standard CAD patterns (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) and stays associative when boundaries move.',
       'GRADIENT fills the area you click inside with a smooth two-colour gradient (same area detection as HATCH).',
       'Use MLINE for parallel double walls, WIPEOUT to mask underlying geometry, and REVCLOUD for revision markup clouds.',
     ],
@@ -308,7 +310,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     tips: [
       'When layer 0 is current, fills use HATCH. Freehand, CV Spline, Ellip Arc and Spiral use a visible, unlocked current layer or fall back to CURVES. If CURVES is unavailable, they use a numbered CURVES layer. Blend takes the layer of the first curve.',
       'A SuperHatch fill is one group: click one item to select the whole fill. In DXF, whole items stay block references and cut items are exported clipped.',
-      'Aliases: REG, UNI, SUB, ISECT, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD.',
+      'Aliases: REG, UNI, SUB, SU, ISECT, IN, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD.',
     ],
     relatedCommands: ['REGION', 'UNION', 'SUBTRACT', 'INTERSECT', 'SUPERHATCH', 'GRADIENT', 'SKETCH', 'SPLINECV', 'ELLIPSEARC', 'BLEND', 'SPIRAL'],
     requiresFeatures: ['regions_boolean_curves'],
@@ -346,8 +348,9 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Keep entity color, linetype, and lineweight set to BYLAYER so changing a layer updates all objects on it consistently.',
       'Toggle LWT on the Status Bar to preview real millimeter lineweights on screen.',
       'Run PURGE to remove unused layers, blocks, and styles from heavy imported drawings.',
+      'Insert › Rename (RENAME) gives a block, layer, text style or dimension style a new name, and everything that uses it follows in one Undo step. Names keep the letters you type: Walls stays Walls, and Walls and WALLS count as the same name.',
     ],
-    relatedCommands: ['LAYER', 'LAYISO', 'LAYUNISO', 'PROPERTIES', 'PURGE', 'LAYERSTATE'],
+    relatedCommands: ['LAYER', 'LAYISO', 'LAYUNISO', 'PROPERTIES', 'PURGE', 'LAYERSTATE', 'RENAME'],
   },
   {
     id: 'blocks-xrefs',
@@ -365,7 +368,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'WBlock saves a block (with its fields and grips), selected objects or the whole drawing as a .DWG file (R2000 format, opens in other CAD programs); without a selection it asks what to save, the base point and the file name.',
       'Insert › Attach Xref (XATTACH) lets you click where the file goes or press Enter for 0,0. Clip Xref (XCLIP) and Bind Xref (XBIND) prompt you to pick a reference when nothing is selected. In Bind Xref, choose Insert to merge its layers into yours or Bind to keep its layers separate. Name Blocks (RENAMEANONBLOCKS) lets you name *U… blocks from other CAD programs.',
     ],
-    relatedCommands: ['BLOCK', 'INSERT', 'BEDIT', 'ATTDEF', 'ATTEDIT', 'ATTSYNC', 'DYNBLOCKEDITOR', 'WBLOCK', 'XREF', 'XATTACH', 'XCLIP', 'XBIND', 'RENAMEANONBLOCKS', 'NCOPY', 'BURST'],
+    relatedCommands: ['BLOCK', 'INSERT', 'BEDIT', 'ATTDEF', 'ATTEDIT', 'ATTSYNC', 'DYNBLOCKEDITOR', 'WBLOCK', 'XREF', 'XATTACH', 'XCLIP', 'XBIND', 'RENAMEANONBLOCKS', 'RENAME', 'NCOPY', 'BURST'],
   },
   {
     id: 'find-blocks',
@@ -468,7 +471,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     steps: [
       'Switch from Model to a Layout tab (e.g. Layout1 / Layout2) in the bottom Status Bar to preview your sheet with borders and title block.',
       'Use LAYOUT and MVIEW to configure paper size (A4–A0, ANSI/Arch), orientation, scale (1:1, 1:50, 1:100, Fit), monochrome plot style, and multiple scaled viewports.',
-      'Press Ctrl+P or run PLOT to export a crisp, searchable vector PDF directly from the browser or desktop app.',
+      'Press Ctrl+P or run PLOT to export a crisp, searchable vector PDF directly from the browser or desktop app. At a fixed scale the dialog warns when the drawing would fall off the sheet or under the title block and fixes it in one click: turn the sheet, a larger sheet or a smaller scale. Each pre-export item it names opens the Pre-Export Check on that item; ‹ Back to PDF dialog returns with your choices kept.',
       'Use PUBLISH to export multiple layouts together, or ETRANSMIT to bundle DWG, DXF, F2D, raster underlays, and a manifest into one ZIP archive.',
     ],
     relatedCommands: ['LAYOUT', 'MVIEW', 'PLOT', 'PUBLISH', 'SVGOUT', 'PNG', 'ETRANSMIT'],
@@ -521,9 +524,9 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['compare', 'dwgcompare', 'revision', 'moved', 'count', 'bom', 'parts list', 'stykliste', 'dataextraction', 'csv', 'attributes', 'trace', 'review', 'redline', 'markup', 'shareviewer', 'importredlines', 'preexportaudit', 'preflight', 'audit'],
     steps: [
       'Tools › DWG Compare: open both revisions and click Compare; the dialog guesses which drawing is older from the names (change it if needed). Red = removed, green = added, blue = moved, counted from the older to the newer drawing. The result card stays beside the drawing with filters, Export CSV and "Copy added objects" (skips duplicates and zero-length lines).',
-      'Tools › Count: counts the whole drawing or your selection, warns about blocks stacked on top of each other ("Select the extra copies" then Delete), and places a count table where you click.',
-      'Tools › Parts List (BOM): one row per block with Qty and one column per attribute (e.g. item number). Choose rows, block types and columns, then Download CSV (use ";" for Danish/European Excel) or place the table on the canvas with ghost preview and object snaps.',
-      'Tools › Pre-Export Check → Clean & prepare previews repairs, overlapping lines and optional same-layer Join (0.001 mm). Apply once, undo with Ctrl+Z. Review any remaining issues before DXF export. The check lists drawing errors, zero-length objects, height (Z) values, loose line ends, overlapping dimensions and stacked copies — each with "Select & zoom" and a fix. Audit & Fix asks before it deletes anything (Ctrl+Z undoes).',
+      'Tools › Count: counts the whole drawing or your selection, warns about blocks stacked on top of each other ("Select the extra copies" then Delete), and places a count table where you click. Blocks inside other blocks are counted too: a row shows e.g. "STOOL 4 (1 in the drawing, 3 inside other blocks)", and Select picks the loose copies and the blocks that hold the others.',
+      'Tools › Parts List (BOM): one row per block with Qty and one column per attribute (e.g. item number). Choose rows, block types and columns, then Download CSV (use ";" for Danish/European Excel) or place the table on the canvas with ghost preview and object snaps. "Count blocks inside other blocks" is on by default: a block that holds others (e.g. a kitchen island) keeps its own row, and each block inside it is counted once in its own row, so nothing is counted twice. Turn it off to list only the blocks placed directly in the drawing. Count, the parts list, its table and the CSV give the same numbers. Objects on hidden or frozen layers are not counted, also inside blocks, unless you tick "Include objects on hidden layers".',
+      'Tools › Pre-Export Check → Clean & prepare previews repairs, overlapping lines and optional same-layer Join (0.001 mm). Apply once, undo with Ctrl+Z. Review any remaining issues before DXF export. The check lists drawing errors, zero-length objects, height (Z) values, loose line ends, overlapping dimensions and stacked copies — each with "Select & zoom" and a fix. Audit & Fix asks before it deletes anything (Ctrl+Z undoes). Opened from the PDF dialog, it names the item to check and offers ‹ Back to PDF dialog with your choices kept.',
       'View › Review Trace: a red comment layer on top of the drawing; the drawing itself never changes. Tools › Share for Review saves an offline HTML page for your client; their saved .json comes back with Import Markups as a new (inactive) review layer.',
     ],
     relatedCommands: ['DWGCOMPARE', 'COUNT', 'DATAEXTRACTION', 'PREEXPORTAUDIT', 'AUDIT', 'TRACE', 'SHAREVIEWER', 'IMPORTREDLINES'],
@@ -565,7 +568,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     ],
     tips: [
       'If a file still opens in another program, Windows wants you to confirm the change: click Open Windows Settings, choose Desk2D for that file type, then Set default.',
-      'Anonymous update statistics (OS, version, country — never drawings or IP) are a separate, optional checkbox; automatic updates work without them.',
+      'Anonymous update statistics (OS, version, country, region and time zone — never drawings or IP address) are a separate, optional checkbox; automatic updates work without them.',
       'Installer version: to switch a file type back, untick it and click Apply changes: it goes back to the program it used before. If you picked Desk2D for it in Windows Settings, change it there instead (Default apps -> Set a default for a file type).',
     ],
     relatedCommands: ['OPTIONS', 'CHECKUPDATE', 'NEW', 'SAVE', 'DWGOUT'],
@@ -601,21 +604,24 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     category: 'drafting',
     categoryLabel: HELP_CATEGORY_LABELS.drafting,
     title: 'Sketch Dimensions: Draw Roughly, Then Dimension (SKETCHDIM)',
-    summary: 'Draw a rough outline, click an edge, place the dimension and type the length: the dimension drives the geometry. Driven dimensions are shown in parentheses.',
-    keywords: ['sketch', 'sketchdim', 'driving', 'driven', 'dimension', 'inventor', 'parametric', 'length', 'reference'],
+    summary: 'Draw a rough outline, then click an edge, a circle, an arc or two lines, place the dimension and type the value: the dimension drives the geometry. Driven dimensions are shown in parentheses.',
+    keywords: ['sketch', 'sketchdim', 'driving', 'driven', 'dimension', 'inventor', 'parametric', 'length', 'radius', 'diameter', 'angle', 'reference'],
     steps: [
       'Turn on Show Preview / Experimental Features in Settings, open the Parametric tab and click Sketch Dim (or type SKETCHDIM).',
-      'Draw the shape roughly first with LINE, PLINE or RECTANG. The sizes do not need to be right.',
-      'Click a line or a straight polyline edge. A dimension follows the cursor: click where the dimension line goes (OSNAP works). Aligned, Horizontal and Vertical on the command line switch what is measured.',
-      'Type the length in the box in the dimension and press Enter: the geometry changes at once. Enter without a new value keeps the current length. Esc cancels the dimension in progress.',
-      'Double-click a dimension later to type a new value. Ctrl+Z undoes one dimension or one change at a time.',
-      'When other rules already fix a length, the dimension is driven: it is shown in parentheses and only reports the length. Select a dimension and press Delete to remove it together with its rule.',
+      'Draw the shape roughly first with LINE, PLINE, RECTANG, CIRCLE or ARC. The sizes do not need to be right.',
+      'Length: click a line or a straight polyline edge. A dimension follows the cursor: click where the dimension line goes (OSNAP works). Aligned, Horizontal and Vertical on the command line switch what is measured.',
+      'Radius or diameter: click a circle, an arc or a curved polyline segment. Click where the dimension goes. Radius and Diameter on the command line switch between R and Ø.',
+      'Angle: click a line, then a second line or straight edge that is not parallel. Move the mouse into the angle you want (the dimension shows which one) and click to place it.',
+      'Type the value in the box in the dimension and press Enter: the geometry changes at once. Both 12,5 and 12.5 work. Enter without a new value keeps the current value. Esc in the box goes back so you can click another object; Esc again ends the tool.',
+      'If other dimensions or rules are in the way, the box names them in plain words and outlines them in red on the drawing. Change or delete that one first, or click Add as driven to keep the new dimension in parentheses.',
+      'Double-click a dimension later to type a new value. Ctrl+Z undoes one dimension or one change at a time. Select a dimension and press Delete to remove it together with its rule.',
     ],
     tips: [
-      'Select one line before you click Sketch Dim to go straight to placing its dimension. Select one polyline to pick only its edges.',
+      'Select one line, circle or arc before you click Sketch Dim to go straight to placing its dimension. Select two lines to dimension the angle between them. Select one polyline to pick only its edges and arcs.',
+      'A radius on a curved polyline segment keeps the segment\'s bend: the two end points move so the arc gets the new radius.',
       'DWG and DXF files get the solved geometry and the dimensions as ordinary dimensions. The driving rules are saved in .f2d.',
     ],
-    relatedCommands: ['SKETCHDIM', 'DCDISTANCE', 'PARAMETERS', 'DOFCHECK', 'LINE', 'PLINE'],
+    relatedCommands: ['SKETCHDIM', 'DCDISTANCE', 'DCRADIUS', 'DCDIAMETER', 'DCANGLE', 'PARAMETERS', 'DOFCHECK', 'LINE', 'PLINE', 'CIRCLE'],
   },
   {
     id: '2d-sheet-nesting',
@@ -623,12 +629,13 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
     title: '2D Sheet Nesting Studio (NEST)',
     summary: 'Pack closed 2D parts onto stock sheets with multi-file batch import, an Excel-style parts spreadsheet, grain/rotation controls, and per-sheet DXF export.',
-    keywords: ['nest', 'nesting', 'sheet', 'layout', 'parts', 'batch', 'dxf', 'dwg', 'svg', 'grain', 'kerf', 'laser', 'plasma', 'plywood', 'spreadsheet'],
+    keywords: ['nest', 'nesting', 'sheet', 'layout', 'parts', 'batch', 'dxf', 'dwg', 'svg', 'grain', 'kerf', 'laser', 'plasma', 'plywood', 'spreadsheet', 'sheets only'],
     steps: [
       'Open Output -> 2D Nesting (or type NEST / NESTING in the Command Line).',
       'Use geometry from the current drawing or import multiple .dxf, .dwg, .svg, or .f2d part files in one batch directly inside Nesting Studio.',
       'Edit quantities, allowed rotations, grain lock, priority, and sheet dimensions/margins in the Excel-style parts table.',
       'Run background true-shape nesting (internal bolt holes stay locked to their parent part), then Export Sheet DXF per sheet or click Apply to Drawing.',
+      'After Apply to Drawing the originals stay where they are, so a file of the whole drawing would cut every part twice. For the laser choose Sheets only: the button after Apply, Export DXF/DWG/SVG (also typed as DXFOUT, DWGOUT and SVGOUT), DWG + DXF, Send as ZIP, Batch Export, WBLOCK, Plot and Publish PDF offer it. Sheets only is kept for this nest; Whole drawing applies to that one file only. Split Parts splits the parts on the sheets. Save and Save As still keep the whole drawing.',
     ],
     relatedCommands: ['NEST', 'DXFOUT', 'OVERKILL', 'JOIN', 'BOUNDARY'],
   },
@@ -714,8 +721,10 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     steps: [
       'Turn on Settings → Show Preview / Experimental Features, tick Academy Mode below it and click Save. You can also click View → Academy, or type ACADEMY, to switch it on and off.',
       'Start a command as usual, from a Ribbon button or by typing it (for example L for LINE). The command runs normally; a slim column beside the drawing (never on top of it) shows the poster and title of its short guide video.',
-      'Click the poster to watch the video. It opens on YouTube in your browser; nothing is loaded from YouTube before you click.',
-      'Click › to fold the column to a slim strip that stays folded for the next commands; click the strip to unfold it. ✕ or Esc closes the column and turns Academy Mode off, so View → Academy no longer looks pressed; click View → Academy to open it again. Esc first cancels a running command or clears the selection, and the next Esc closes the column.',
+      'Click the poster to watch the video. It opens on YouTube in a separate browser window; if your browser does not allow that, it opens in a new tab as before. Nothing is loaded from YouTube before you click.',
+      'Choose how the column shows at the bottom of it. Pop out by itself (standard): it waits as a slim strip at the edge, opens by itself when you start a command with a video, and folds again for a command without one. It never opens under the mouse pointer or while you hold a mouse button; it waits until you move away. Always: it stays open. Manually: it stays a strip until you click it.',
+      'Drag the left edge of the open column to make it wider or narrower, or use − and + at the bottom. With the keyboard, Tab to the edge and use ← and →. The drawing stays where it is, and the width is remembered.',
+      'Click › to fold the column to the slim strip; click the strip to unfold it. Esc first cancels a running command or clears the selection; the next Esc in the drawing folds the open column (in Always it stays open). ✕, or Esc inside the column, closes it and turns Academy Mode off, so View → Academy no longer looks pressed; click View → Academy to open it again.',
       'Commands without a short guide of their own show a neutral note instead of a video. Turn Academy Mode off again with View → Academy or in Settings.',
     ],
     tips: [
@@ -748,6 +757,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Kept cut geometry is never moved or scaled; loose segments are only joined when their end points are closer than the join tolerance (default 0.001 mm).',
       'If a file ends with “No cut geometry left”, add its part layer to Keep layers or switch the matching rule off for that file.',
       'One drawing with many parts? Split it first with Split Parts (SPLITPARTS) and save the parts as DXF files, then drop those files into Laser Clean.',
+      'To keep bend lines as markings, clear Bend lines under Remove or add the bend layer to Keep layers. They are never cut: they stay on their own layer (BEND, or the layer’s own name) in After, after Apply to Drawing and in the saved DXF, so the cutting program can skip that layer. If an object on a bend layer is not a straight line, Laser Clean asks whether it is a bend line or a cut before you save.',
     ],
     relatedCommands: ['LASERCLEAN', 'SPLITPARTS', 'NEST', 'DXFOUT', 'OVERKILL', 'JOIN'],
   },
@@ -1004,6 +1014,93 @@ export async function openExternalHelpUrl(url: string, win?: Window | null): Pro
   return false;
 }
 
+/** Size of the separate browser window a film opens in (Academy Mode, F-061). */
+export const HELP_VIDEO_WINDOW_SIZE = { width: 960, height: 600 } as const;
+
+/**
+ * Only Desk2D's own film addresses (https://desk2d.com/v/<slug>) may open in a separate window. The slug is
+ * lowercase letters, digits and dashes and cannot start with a dash, so the address can never carry a
+ * command-line option or a shell character on any platform. The desktop app checks the same rule in Rust.
+ */
+const HELP_VIDEO_WINDOW_URL_RE = /^https:\/\/(?:www\.)?desk2d\.com\/v\/[a-z0-9][a-z0-9-]{0,63}$/;
+
+export function isHelpVideoWindowUrl(url: string): boolean {
+  return typeof url === 'string' && HELP_VIDEO_WINDOW_URL_RE.test(url);
+}
+
+/**
+ * `window`: a separate window opened. `browser`: the desktop app handed the film to the default browser the
+ * usual way (an unknown browser, or an older desktop app). `tab`: the web browser did not allow a separate
+ * window, so the film was sent to a new tab as before; whether that opened cannot be known. `failed`: nothing
+ * could be opened.
+ */
+export type HelpVideoOpenResult = 'window' | 'browser' | 'tab' | 'failed';
+
+function helpVideoWindowFeatures(win: Window): string {
+  const { width, height } = HELP_VIDEO_WINDOW_SIZE;
+  const parts = ['popup=yes', `width=${width}`, `height=${height}`];
+  const sx = Number(win.screenX);
+  const sy = Number(win.screenY);
+  const ow = Number(win.outerWidth);
+  const oh = Number(win.outerHeight);
+  if ([sx, sy, ow, oh].every(Number.isFinite) && ow > 0 && oh > 0) {
+    parts.push(`left=${Math.max(0, Math.round(sx + (ow - width) / 2))}`, `top=${Math.max(0, Math.round(sy + (oh - height) / 2))}`);
+  }
+  return parts.join(',');
+}
+
+/**
+ * Open a film in a separate browser window (Academy Mode).
+ *
+ * Desktop: the Rust command `open_video_window` starts the user's default browser with its own new-window
+ * option, or falls back to the usual default-browser open; an older desktop app without that command uses
+ * `open_external_url` as before. Web: a sized pop-up window. `noopener` is not passed, because with it
+ * window.open always returns null, also when the window opened, so a blocked window could not be told from an
+ * opened one; instead the new window's link back to the app is cut at once (the app sends no referrer). If the
+ * browser blocks the window, the film goes to a new tab exactly as before.
+ */
+export async function openHelpVideoWindow(url: string, win?: Window | null): Promise<HelpVideoOpenResult> {
+  const trimmed = typeof url === 'string' ? url.trim() : '';
+  if (!isHelpVideoWindowUrl(trimmed)) return 'failed';
+  const targetWin = win !== undefined ? win : typeof window !== 'undefined' ? window : null;
+  const tauriInvoke = getTauriInvoke(targetWin);
+  if (tauriInvoke) {
+    try {
+      const how = await tauriInvoke('open_video_window', { url: trimmed });
+      if (how === 'window' || how === 'browser') return how;
+    } catch {
+      // An older desktop app without the command: open the film the way it always did.
+    }
+    try {
+      if ((await tauriInvoke('open_external_url', { url: trimmed })) === true) return 'browser';
+    } catch {
+      // Fall through: report that nothing opened rather than opening a web window inside the desktop app.
+    }
+    return 'failed';
+  }
+  if (!targetWin || typeof targetWin.open !== 'function') return 'failed';
+  let popup: Window | null = null;
+  try {
+    popup = targetWin.open(trimmed, '_blank', helpVideoWindowFeatures(targetWin));
+  } catch {
+    popup = null;
+  }
+  if (popup) {
+    try {
+      popup.opener = null;
+    } catch {
+      // A browser that already separated the window: nothing to cut.
+    }
+    return 'window';
+  }
+  try {
+    targetWin.open(trimmed, '_blank', 'noopener,noreferrer');
+  } catch {
+    return 'failed';
+  }
+  return 'tab';
+}
+
 function makeVideo(
   spec: Omit<HelpVideoTutorial, 'url' | 'categoryLabel'>,
 ): HelpVideoTutorial {
@@ -1021,7 +1118,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'getting-started',
     title: 'Get to Know Desk2D in 3 Minutes — One Floor Plan, Six Stops',
     summary: 'Walk through the built-in floor plan: navigate the workspace, measure a wall with DIST and OSNAP, toggle layers, open F1 Help, and export a clean vector PDF.',
-    duration: '3:39',
+    duration: '3:40',
     langNote: 'Audio + subtitles in 7 languages',
     keywords: ['tour', 'overview', 'start', 'getting started', 'beginner', 'intro', 'floor plan', 'workspace', 'zoom', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['ZOOM', 'DIST', 'LAYER', 'PLOT'],
@@ -1065,7 +1162,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'editing',
     title: 'Draw Exact Lines and Rectangles',
     summary: 'Turn on ORTHO, draw exact lengths with LINE, and place sized rooms or furniture with RECTANG.',
-    duration: '1:14',
+    duration: '1:15',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['draw', 'line', 'rectang', 'rectangle', 'ortho', 'exact', 'coordinates', 'length', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['LINE', 'RECTANG', 'ORTHO'],
@@ -1076,7 +1173,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'editing',
     title: 'Offset, Trim and Round Corners',
     summary: 'Create parallel edges with OFFSET, clean intersecting corners with TRIM, and round corners smoothly with FILLET.',
-    duration: '1:08',
+    duration: '1:09',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['offset', 'trim', 'fillet', 'round', 'corner', 'radius', 'parallel', 'modify', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['OFFSET', 'TRIM', 'FILLET'],
@@ -1087,7 +1184,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'layers-blocks',
     title: 'Dimension a Drawing',
     summary: 'Place linear dimensions with DIMLINEAR, chain them cleanly with DIMCONTINUE, and call out rounded corners with DIMRADIUS.',
-    duration: '1:14',
+    duration: '1:15',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['dimension', 'dimensions', 'dim', 'dimlinear', 'dimcontinue', 'dimradius', 'annotate', 'chain', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['DIMLINEAR', 'DIMCONTINUE', 'DIMRADIUS'],
@@ -1098,7 +1195,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'editing',
     title: 'Hatch an Area and Find the Leak',
     summary: 'Fill closed regions with HATCH, locate tiny boundary gaps with HATCHLEAKS, and bridge small openings with HPGAPTOL.',
-    duration: '1:09',
+    duration: '1:10',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['hatch', 'hatchleaks', 'hpgaptol', 'fill', 'pattern', 'gap', 'leak', 'boundary', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['HATCH', 'HATCHLEAKS', 'HPGAPTOL'],
@@ -1109,7 +1206,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'layers-blocks',
     title: 'Add Text and Notes',
     summary: 'Label rooms with TEXT, point to details using LEADER callouts, and add multi-line notes with MTEXT.',
-    duration: '1:13',
+    duration: '1:14',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['text', 'mtext', 'leader', 'notes', 'label', 'callout', 'annotation', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['TEXT', 'MTEXT', 'LEADER'],
@@ -1120,7 +1217,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'layers-blocks',
     title: 'Reuse Symbols with Blocks',
     summary: 'Turn geometry into a reusable symbol with BLOCK and stamp copies with INSERT, live ghost preview, and OSNAP.',
-    duration: '1:14',
+    duration: '1:15',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['block', 'blocks', 'insert', 'symbol', 'reuse', 'stamp', 'library', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['BLOCK', 'INSERT'],
@@ -1131,7 +1228,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'editing',
     title: 'Copy, Mirror and Array',
     summary: 'Duplicate items with COPY, flip symmetrical layouts with MIRROR, and space repeating elements evenly with ARRAY.',
-    duration: '1:12',
+    duration: '1:13',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['copy', 'mirror', 'array', 'duplicate', 'flip', 'repeat', 'pattern', 'modify', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['COPY', 'MIRROR', 'ARRAY'],
@@ -1142,7 +1239,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'files-plot',
     title: 'Open a PDF Drawing and Measure It',
     summary: 'Import a vector PDF as editable CAD geometry with PDFIMPORT, calibrate it to full size with SCALE, and measure with DIST.',
-    duration: '1:12',
+    duration: '1:13',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['pdfimport', 'pdf', 'import', 'scale', 'measure', 'dist', 'vector', 'open', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['PDFIMPORT', 'SCALE', 'DIST'],
@@ -1153,7 +1250,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'files-plot',
     title: 'Send a Drawing as DWG, DXF or SVG',
     summary: 'Export your finished drawing as binary DWG, laser-ready DXF, or crisp SVG straight from the Output tab.',
-    duration: '1:10',
+    duration: '1:11',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['export', 'dwgout', 'dxfout', 'svgout', 'dwg', 'dxf', 'svg', 'save', 'share', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['DWGOUT', 'DXFOUT', 'SVGOUT'],
@@ -1164,7 +1261,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'files-plot',
     title: 'Turn a Scanned Sketch into CAD',
     summary: 'Attach a scan or photo with IMAGEATTACH, crop with IMAGECLIP, trace into polylines with IMAGETRACE, and scale to true size.',
-    duration: '1:13',
+    duration: '1:14',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['image', 'imageattach', 'imageclip', 'imagetrace', 'scan', 'sketch', 'trace', 'bitmap', 'photo', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['IMAGEATTACH', 'IMAGECLIP', 'IMAGETRACE'],
@@ -1175,7 +1272,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'layers-blocks',
     title: 'Change Many Objects at Once',
     summary: 'Filter matching objects with QSELECT, edit them together in PROPERTIES, and copy styling with MATCHPROP.',
-    duration: '1:13',
+    duration: '1:14',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['qselect', 'properties', 'matchprop', 'select', 'bulk', 'layer', 'style', 'batch', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['QSELECT', 'PROPERTIES', 'MATCHPROP'],
@@ -1186,7 +1283,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'files-plot',
     title: 'Insert Standard Bolts and Spur Gears',
     summary: 'Insert parametric ISO/DIN hex bolts with STDPART, place them with INSERT, and generate involute spur gears with GEAR.',
-    duration: '1:15',
+    duration: '1:16',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['stdpart', 'gear', 'bolt', 'bolts', 'nut', 'washer', 'iso', 'din', 'spur gear', 'standard parts', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['STDPART', 'INSERT', 'GEAR'],
@@ -1197,7 +1294,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'editing',
     title: 'Stretch, Scale and Align',
     summary: 'Resize shapes cleanly with STRETCH, fix drawing scale with SCALE, and align objects onto angled edges with ALIGN.',
-    duration: '1:13',
+    duration: '1:14',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['stretch', 'scale', 'align', 'resize', 'rotate', 'angle', 'modify', 'edit', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['STRETCH', 'SCALE', 'ALIGN'],
@@ -1208,7 +1305,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'layers-blocks',
     title: 'Mark Up a Drawing',
     summary: 'Highlight changes with a REVCLOUD, point straight at an issue with LEADER, and leave a clear review note with TEXT.',
-    duration: '1:10',
+    duration: '1:11',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['markup', 'review', 'revcloud', 'cloud', 'revision', 'leader', 'text', 'redline', 'annotate', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['REVCLOUD', 'LEADER', 'TEXT'],
@@ -1219,7 +1316,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'files-plot',
     title: 'Print a Large Drawing on Several A4 Sheets',
     summary: 'Split a full-size 1:1 drawing across multiple A4 pages with overlap, alignment marks, and sheet labels using TILEDPLOT.',
-    duration: '1:08',
+    duration: '1:09',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['tiledplot', 'tiled', 'tiles', 'poster', 'a4', 'print', 'plot', '1:1', 'template', 'full size', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['TILEDPLOT'],
@@ -1230,7 +1327,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'editing',
     title: 'Join, Break and Edit Polylines',
     summary: 'Merge loose lines into one closed polyline with JOIN, cut openings with BREAK, and set polyline width with PEDIT.',
-    duration: '1:07',
+    duration: '1:08',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['polyline', 'pline', 'join', 'break', 'pedit', 'width', 'closed', 'boundary', 'edit', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['JOIN', 'BREAK', 'PEDIT'],
@@ -1241,7 +1338,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'editing',
     title: 'Find and Isolate What You Need',
     summary: 'Pick only the exact objects you need with QSELECT, hide everything else with ISOLATEOBJECTS, and restore the full drawing with UNISOLATEOBJECTS.',
-    duration: '1:09',
+    duration: '1:10',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['select', 'qselect', 'isolate', 'isolateobjects', 'unisolateobjects', 'filter', 'hide', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['QSELECT', 'ISOLATEOBJECTS', 'UNISOLATEOBJECTS'],
@@ -1252,7 +1349,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'files-plot',
     title: 'Import Survey Points from a CSV or TXT File',
     summary: 'Bring in survey coordinates from CSV or TXT with IMPORTPOINTS, draw boundaries directly on the points with PLINE and OSNAP, and add new points with POINT.',
-    duration: '1:12',
+    duration: '1:13',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['points', 'survey', 'csv', 'txt', 'coordinates', 'importpoints', 'pline', 'point', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['IMPORTPOINTS', 'PLINE', 'POINT'],
@@ -1263,7 +1360,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'getting-started',
     title: 'Convert an Inch Drawing to Millimeters',
     summary: 'Check drawing units with UNITS, convert the entire drawing scale cleanly with UNITSWITCH, and run quick calculations with CAL.',
-    duration: '1:14',
+    duration: '1:15',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['units', 'unitswitch', 'inch', 'inches', 'mm', 'millimeters', 'metric', 'imperial', 'convert', 'cal', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['UNITS', 'UNITSWITCH', 'CAL'],
@@ -1274,7 +1371,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'files-plot',
     title: 'Nest Parts on One Sheet and Cut Less Scrap',
     summary: 'Pack parts onto a sheet with minimal scrap using 2D Nesting (NEST) on the Output tab, check sheet utilization, and export a clean DXF.',
-    duration: '1:12',
+    duration: '1:13',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['nest', 'nesting', 'sheet', 'scrap', 'cnc', 'laser', 'wood', 'dxf', 'pack', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['NEST'],
@@ -1285,7 +1382,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'files-plot',
     title: '2D Nesting in Depth — Sheet Size, Gap, Rotation and DXF',
     summary: 'Walk through a multi-part workshop nesting job step by step: selection, open outlines, quantities, sheet size, gap and margin, grain rotation, and clean DXF export.',
-    duration: '3:27',
+    duration: '3:28',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['nest', 'nesting', 'deep', 'grain', 'rotation', 'gap', 'margin', 'quantities', 'sheet', 'cnc', 'dxf', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['NEST'],
@@ -1296,7 +1393,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'editing',
     title: 'Clean Up a Supplier DXF with Power Edit Tools',
     summary: 'Use Home → Modify → PowerScale (CALIBRATE) to set a known distance in a supplier DXF. The Power Edit tab also offers SIMPLIFYCURVES for jagged PDF curves and SLOT for a missing mounting slot.',
-    duration: '1:18',
+    duration: '1:19',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['power edit', 'poweredit', 'calibrate', 'simplifycurves', 'slot', 'cleanup', 'supplier', 'dxf', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['CALIBRATE', 'SIMPLIFYCURVES', 'SLOT'],
@@ -1320,7 +1417,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'files-plot',
     title: 'Batch-Engrave Part Names from Filenames on DXF Parts',
     summary: 'Strip job and year prefixes from DXF filenames with trim rules, check the auto-fitted single-line text in the fullscreen before/after slider, adjust the height per part, and export every DXF with an ENGRAVE layer using ENGRAVETEXT.',
-    duration: '0:46',
+    duration: '0:47',
     langNote: 'Audio in 4 languages + subtitles in 19',
     keywords: ['engrave', 'engravetext', 'part name', 'filename', 'trim', 'batch', 'stroke font', 'laser', 'dxf', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['ENGRAVETEXT'],
@@ -1344,7 +1441,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'drafting',
     title: 'Parametric 2D Constraints',
     summary: 'Resize a part without breaking its corners or hole alignment using GEOMCONSTRAINT, driving dimensions with DCDISTANCE, and live variables in PARAMETERS.',
-    duration: '1:13',
+    duration: '1:14',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['parametric', 'constraints', 'geomconstraint', 'dcdistance', 'parameters', 'dimensions', 'solver', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['GEOMCONSTRAINT', 'DCDISTANCE', 'PARAMETERS'],
@@ -1356,7 +1453,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'layers-blocks',
     title: 'Compare Revisions & Parts List',
     summary: 'Spot removed, added and moved geometry between revisions with DWGCOMPARE, count blocks with COUNT, and export a parts list / BOM with DATAEXTRACTION.',
-    duration: '1:10',
+    duration: '1:11',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['compare', 'dwgcompare', 'revision', 'diff', 'count', 'bom', 'parts list', 'dataextraction', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['DWGCOMPARE', 'COUNT', 'DATAEXTRACTION'],
@@ -1380,7 +1477,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'drafting',
     title: '2D Booleans, SuperHatch & Blend',
     summary: 'Combine and subtract shapes with REGION and SUBTRACT, count paving tiles with SUPERHATCH, add smooth GRADIENT fills, and join curved paths with BLEND.',
-    duration: '1:28',
+    duration: '1:29',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['regions', 'boolean', 'union', 'subtract', 'intersect', 'superhatch', 'gradient', 'blend', 'curves', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['REGION', 'SUBTRACT', 'SUPERHATCH', 'GRADIENT', 'BLEND'],
@@ -1392,7 +1489,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'files-plot',
     title: 'Fix Illustrator (.ai) Files for Laser Cutting in 1 Click',
     summary: 'Import Adobe Illustrator (.ai) files with AIIMPORT and prepare laser-ready CUT, SCORE and ENGRAVE output in AILASER: close micro-gaps, fix overlaps, add 2 mm stencil bridges and compare before/after in fullscreen.',
-    duration: '0:51',
+    duration: '0:52',
     langNote: 'Audio in 4 languages + subtitles in 19',
     keywords: ['ai', 'illustrator', 'aiimport', 'ailaser', 'laser', 'stencil', 'bridge', 'cut', 'score', 'engrave', 'dxf', 'svg', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['AIIMPORT', 'AILASER'],
@@ -1404,7 +1501,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'files-plot',
     title: 'Split One Multi-Part DXF Sheet Into Part Files',
     summary: 'Group outer contours with their inner holes, move material and quantity text into DXF properties, and export individual part files plus a CSV BOM with SPLITPARTS.',
-    duration: '1:14',
+    duration: '1:15',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['split', 'splitparts', 'multi-part', 'sheet', 'bom', 'zip', 'dxf', 'laser', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['SPLITPARTS'],
@@ -1416,7 +1513,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'files-plot',
     title: 'CNC Dogbones, Kerf Offset, Cut List and G-Code',
     summary: 'Add inside corner reliefs with DOGBONE, offset contours with KERFCOMP, generate a panel CUTLIST, and export 2D GRBL G-code with holding tabs via GCODEOUT.',
-    duration: '1:32',
+    duration: '1:33',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['cam', 'cnc', 'dogbone', 'kerf', 'kerfcomp', 'cutlist', 'gcode', 'gcodeout', 'grbl', 'router', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['DOGBONE', 'KERFCOMP', 'CUTLIST', 'GCODEOUT'],
@@ -1428,7 +1525,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'desktop-tips',
     title: 'LISP, Scripts & JS Macros',
     summary: 'Automate repetitive 2D CAD steps with CAD LISP (APPLOAD), command scripts (SCRIPT), isolated JavaScript macros (JSRUN), and custom shortcuts (ALIASEDIT).',
-    duration: '1:25',
+    duration: '1:26',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['lisp', 'appload', 'script', 'scripts', 'jsrun', 'javascript', 'macro', 'aliasedit', 'automation', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['APPLOAD', 'SCRIPT', 'JSRUN', 'ALIASEDIT'],
@@ -1474,6 +1571,8 @@ export const HELP_SHORTCUTS: readonly HelpShortcut[] = [
   { keys: 'Ctrl+A', action: 'Select All Visible Unlocked Entities', context: 'Selection', keywords: ['select', 'all'] },
   { keys: 'Delete', action: 'Erase Selected Entities', context: 'Edit', keywords: ['delete', 'erase', 'remove'] },
   { keys: 'Esc', action: 'Cancel Active Command / Clear Selection', context: 'Global', keywords: ['cancel', 'escape', 'stop', 'clear'] },
+  { keys: 'Esc (in a side panel)', action: 'Close That Panel (QuickCalc, Layers, Properties); a Running Command Keeps Going', context: 'Panels', keywords: ['close', 'panel', 'escape', 'quickcalc', 'layers', 'properties'] },
+  { keys: 'Ctrl+1', action: 'Show / Hide Properties', context: 'Panels', keywords: ['properties', 'panel', 'inspector'] },
   { keys: 'Enter / Space', action: 'Confirm Input or Repeat Last Command', context: 'Command Line', keywords: ['confirm', 'repeat', 'enter', 'space'] },
   { keys: 'Scroll Wheel', action: 'Zoom In / Out Around Cursor', context: 'Mouse', keywords: ['zoom', 'wheel', 'mouse'] },
   { keys: 'Middle Mouse Drag', action: 'Pan Viewport Smoothly', context: 'Mouse', keywords: ['pan', 'move', 'middle', 'mouse'] },
@@ -1661,6 +1760,7 @@ function localizeHelpShortcut(sc: HelpShortcut, lang: AppLanguage): HelpShortcut
   if (!tr) return sc;
   return {
     ...sc,
+    keys: tr.keys ?? sc.keys,
     action: tr.action ?? sc.action,
     context: tr.context ?? sc.context,
     keywords: tr.keywords && tr.keywords.length > 0 ? [...tr.keywords, ...sc.keywords] : sc.keywords,

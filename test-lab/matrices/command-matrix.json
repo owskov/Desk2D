@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "1a58d0875ecb0cd7642957a5572b67fad433d3e20498f3caa5ae7964664fc2b7",
-    "featureRegistry.ts": "06cdd2e2a045b3196fd404d819a17f0b0bc8eef37946c73985c081504da0f6f1"
+    "commands.ts": "fc93bad144e3a7ee3e7c4381733537982762a6e131c0f94adae05991fb40105a",
+    "featureRegistry.ts": "726660d71bc9dc01ce2a360c676f1662e6a49c63c2770a9c69b11d09adac34ff"
   },
   "cleanGroups": [
     {
@@ -163,18 +163,18 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-24T09:01:01.604Z",
+  "generatedAt": "2026-12-25T00:07:13.323Z",
   "totals": {
-    "declared": 301,
-    "v1Active": 298,
-    "v2Active": 301,
+    "declared": 303,
+    "v1Active": 300,
+    "v2Active": 303,
     "families": 11,
     "byFamily": {
       "draw": 29,
       "modify": 46,
       "annotate": 36,
-      "blocks": 23,
-      "inquiry": 14,
+      "blocks": 24,
+      "inquiry": 15,
       "view": 23,
       "settings": 31,
       "layers": 16,
@@ -184,7 +184,7 @@
     },
     "byMaturity": {
       "L0": 3,
-      "L1": 241,
+      "L1": 243,
       "L2": 33,
       "L3": 24
     }
@@ -554,7 +554,8 @@
       "canonicalName": "HATCH",
       "aliases": [
         "H",
-        "BHATCH"
+        "BHATCH",
+        "BH"
       ],
       "label": "Hatch",
       "category": "draw",
@@ -696,7 +697,8 @@
       "canonicalName": "IMAGEATTACH",
       "aliases": [
         "IM",
-        "IMAGE"
+        "IMAGE",
+        "IAT"
       ],
       "label": "Image Underlay",
       "category": "draw",
@@ -1349,7 +1351,8 @@
     {
       "canonicalName": "MATCHPROP",
       "aliases": [
-        "MA"
+        "MA",
+        "PAINTER"
       ],
       "label": "Match Prop",
       "category": "modify",
@@ -1835,7 +1838,9 @@
     {
       "canonicalName": "CENTERMARK",
       "aliases": [
-        "CM"
+        "CM",
+        "DIMCENTER",
+        "DCE"
       ],
       "label": "Center Mark",
       "category": "annotate",
@@ -1916,7 +1921,9 @@
       "canonicalName": "LEADER",
       "aliases": [
         "LE",
-        "MLEADER"
+        "MLEADER",
+        "QLEADER",
+        "MLD"
       ],
       "label": "Leader",
       "category": "annotate",
@@ -2489,7 +2496,11 @@
     {
       "canonicalName": "REGEN",
       "aliases": [
-        "RE"
+        "RE",
+        "REGENALL",
+        "REA",
+        "REDRAW",
+        "REDRAWALL"
       ],
       "label": "Regen",
       "category": "view",
@@ -2898,7 +2909,9 @@
       "aliases": [
         "PR",
         "MO",
-        "CH"
+        "CH",
+        "CHPROP",
+        "PROPS"
       ],
       "label": "Properties",
       "category": "settings",
@@ -2925,7 +2938,9 @@
     {
       "canonicalName": "UNITS",
       "aliases": [
-        "UN"
+        "UN",
+        "DDPTYPE",
+        "PTYPE"
       ],
       "label": "Units & Styles",
       "category": "settings",
@@ -3015,8 +3030,8 @@
         "QC",
         "QUICKCALC"
       ],
-      "label": "Calculator",
-      "category": "settings",
+      "label": "QuickCalc",
+      "category": "inquiry",
       "v1Active": true,
       "v2Active": true,
       "entryPoints": [
@@ -3030,7 +3045,7 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "settings",
+      "oracleFamily": "inquiry",
       "maturity": {
         "level": "L2",
         "l1Engine": true,
@@ -3731,7 +3746,8 @@
     {
       "canonicalName": "SUBTRACT",
       "aliases": [
-        "SUB"
+        "SUB",
+        "SU"
       ],
       "label": "Boolean Subtract",
       "category": "modify",
@@ -3758,7 +3774,8 @@
     {
       "canonicalName": "INTERSECT",
       "aliases": [
-        "ISECT"
+        "ISECT",
+        "IN"
       ],
       "label": "Boolean Intersect",
       "category": "modify",
@@ -4057,7 +4074,9 @@
       "canonicalName": "DIMSTYLE",
       "aliases": [
         "D",
-        "DDIM"
+        "DDIM",
+        "DST",
+        "DIMSTY"
       ],
       "label": "Dimension Styles",
       "category": "annotate",
@@ -4112,7 +4131,8 @@
     {
       "canonicalName": "DIMJOGGED",
       "aliases": [
-        "DJO"
+        "DJO",
+        "JOG"
       ],
       "label": "Jogged Radius Dim",
       "category": "annotate",
@@ -5066,7 +5086,9 @@
     {
       "canonicalName": "ISOPLANE",
       "aliases": [
-        "ISO"
+        "ISO",
+        "ISODRAFT",
+        "ISOMETRIC"
       ],
       "label": "Isometric Snap",
       "category": "settings",
@@ -6279,7 +6301,8 @@
       "canonicalName": "APPLOAD",
       "aliases": [
         "LISP",
-        "VLIDE"
+        "VLIDE",
+        "AP"
       ],
       "label": "CAD LISP Console",
       "category": "express",
@@ -6668,6 +6691,34 @@
         "GRIDMODE"
       ],
       "label": "Toggle Grid",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "SNAP",
+      "aliases": [
+        "SN",
+        "SNAPMODE"
+      ],
+      "label": "Toggle Grid Snap",
       "category": "settings",
       "v1Active": true,
       "v2Active": true,
@@ -7563,6 +7614,33 @@
         "RENANON"
       ],
       "label": "Name Anonymous Blocks",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "RENAME",
+      "aliases": [
+        "REN"
+      ],
+      "label": "Rename",
       "category": "blocks",
       "v1Active": true,
       "v2Active": true,

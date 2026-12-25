@@ -1,4 +1,4 @@
-import { HatchPatternName, Point2D, PolylineVertex } from '@geom/index';
+import { ExactLoopArea, HatchPatternName, Point2D, PolylineVertex } from '@geom/index';
 
 export type LinetypeName =
   | 'BYLAYER'
@@ -47,6 +47,25 @@ export interface LayerState {
   name: string;
   layers: Layer[];
   createdAt: string;
+  /** Description read from a DXF/DWG layer state. */
+  description?: string;
+  /**
+   * Which layer properties a restore sets, as in a DXF/DWG layer state (1 on, 2 frozen, 4 locked, 8 plot, 32 color,
+   * 64 linetype, 128 lineweight, 256 plot style, 1024 transparency). Missing: all of them (a Desk2D layer state).
+   */
+  mask?: number;
+}
+
+/** Name and details of a group (GROUP). Its objects are the ones whose `groupId` is the key of this record. */
+export interface GroupInfo {
+  name: string;
+  description?: string;
+  /** False: picking one object of the group does not pick the whole group (DXF/DWG GROUP flag 71 = 0). */
+  selectable?: boolean;
+  /** An unnamed group (`*A1` in DXF/DWG). */
+  unnamed?: boolean;
+  /** Order of the objects in the group as read from a file, when it differs from the drawing order (object ids). */
+  members?: string[];
 }
 
 export interface TextStyle {
@@ -208,7 +227,8 @@ export interface DrawingSettings {
   dynInput: boolean;
   showLineweights: boolean;
   ltscale: number;
-  pdmode: number; // 0=dot, 1=none, 2=plus, 3=X, 34=circle+plus (supports full AutoCAD PDMODE bitmasks)
+  pdmode: number; // 0=dot, 1=none, 2=plus, 3=X, 4=tick, +32 circle, +64 square (see pointMarker.ts)
+  /** > 0: size in drawing units; 0 and < 0: relative, see plotPointMarkSizeMm in pointMarker.ts */
   pdsize: number;
   filletRadius: number;
   chamferDist1: number;
@@ -312,6 +332,10 @@ export interface NestCopyTag {
   sourceIds?: readonly string[];
   /** Part only: placement number within the run (one placed part can be several objects). */
   place?: number;
+  /** Part only: the sheet of the run it lies on (0 = sheet 1). */
+  sheet?: number;
+  /** Sheet only: what the run left off its sheets (parts that did not fit, text and open lines on the parts). */
+  left?: { unplaced: number; texts: number; lines: number };
 }
 
 export interface BaseEntity {
@@ -527,6 +551,8 @@ export interface HatchEntity extends BaseEntity {
   associativeIds?: (string | null)[];
   /** Source loops and their original hole ownership when the displayed loops need clipping. */
   associativeBoundary?: AssociativeFillBoundary;
+  /** Exact area of each loop whose points sample arcs (null = the points are the outline). */
+  exactLoops?: (ExactLoopArea | null)[];
   /** Gap tolerance used when detecting boundaries (HPGAPTOL, FR-014) */
   gapTolerance?: number;
   /** Island detection mode (FR-014) */
@@ -548,6 +574,8 @@ export interface GradientEntity extends BaseEntity {
   /** Associative boundary source entity IDs per loop (null = loop traced from loose segments), shared with HATCH. */
   associativeIds?: (string | null)[];
   associativeBoundary?: AssociativeFillBoundary;
+  /** Exact area of each loop whose points sample arcs, shared with HATCH. */
+  exactLoops?: (ExactLoopArea | null)[];
 }
 
 export interface RegionEntity extends BaseEntity {
@@ -555,6 +583,8 @@ export interface RegionEntity extends BaseEntity {
   /** Outer & hole polygon loops (even-odd winding) */
   loops: Point2D[][];
   fillOpacity?: number;
+  /** Exact area of each loop whose points sample arcs, shared with HATCH. */
+  exactLoops?: (ExactLoopArea | null)[];
 }
 
 export type DimensionKind =
@@ -566,6 +596,13 @@ export type DimensionKind =
   | 'ordinate'
   | 'arcLength'
   | 'jogged';
+
+export interface DimensionAssocRef {
+  entityId: string;
+  pointRole: 'p1' | 'p2' | 'center' | 'start' | 'end' | 'vertex' | 'rim' | 'edge';
+  vertexIndex?: number;
+  angle?: number;
+}
 
 export interface DimensionEntity extends BaseEntity {
   type: 'dimension';
@@ -604,10 +641,14 @@ export interface DimensionEntity extends BaseEntity {
   breaks?: Point2D[];
   /** Inspection pill box (DIMINSPECT) */
   inspection?: { shape: 'round' | 'angular'; label?: string; rate?: string };
-  /** Associative attachment refs so dimension updates when geometry moves */
-  assocRef1?: { entityId: string; pointRole: 'p1' | 'p2' | 'center' | 'start' | 'end' | 'vertex' | 'rim'; vertexIndex?: number; angle?: number };
-  assocRef2?: { entityId: string; pointRole: 'p1' | 'p2' | 'center' | 'start' | 'end' | 'vertex' | 'rim'; vertexIndex?: number; angle?: number };
-  assocRef3?: { entityId: string; pointRole: 'p1' | 'p2' | 'center' | 'start' | 'end' | 'vertex' | 'rim'; vertexIndex?: number; angle?: number };
+  /**
+   * Associative attachment refs so dimension updates when geometry moves. On a polyline, `center` / `rim` with a
+   * `vertexIndex` mean the curved segment starting at that vertex, and `edge` means a straight edge (line, or the
+   * polyline segment starting at `vertexIndex`): a sketch angle dimension (SKETCHDIM) keeps its rays on two edges.
+   */
+  assocRef1?: DimensionAssocRef;
+  assocRef2?: DimensionAssocRef;
+  assocRef3?: DimensionAssocRef;
 }
 
 export type GdtSymbol =
@@ -681,7 +722,19 @@ export interface InsertEntity extends BaseEntity {
   scaleX: number;
   scaleY: number;
   rotation: number; // radians CCW
+  /**
+   * Attribute values by key. The key is the tag, except for a second (third, ...) attribute with the same tag on one
+   * copy: it gets its own key, never a field name (see `attributeKey` and `attributeTags`).
+   */
   attributes?: Record<string, string>;
+  /** The tag written to DXF/DWG for a key that is not the tag itself (a repeated tag on one copy). */
+  attributeTags?: Record<string, string>;
+  /**
+   * Set by DXF/DWG import: the copy carries exactly the attributes in `attributes`, as AutoCAD does. A block field
+   * without a value then shows no text and is not saved, and an attribute without a field in the block is shown.
+   * Without it (older .f2d files, copies made in Desk2D) a missing field shows and saves its default value.
+   */
+  exactAttributes?: boolean;
   /** Dynamic block parameter overrides */
   dynamicValues?: {
     stretchX?: number;
@@ -900,6 +953,10 @@ export interface BlockAttributeDef {
   /** Multiline attribute support (FR-027) */
   multiline?: boolean;
   width?: number;
+  /** DXF/DWG group 70 bit 2: constant. Every copy shows `defaultValue`; copies carry no value of their own. */
+  constant?: boolean;
+  /** The other DXF/DWG group 70 bits of the field (verify 4, preset 8, lock position 16), kept so a save writes them back. */
+  otherFlags?: number;
 }
 
 export interface DynamicBlockParam {
@@ -933,6 +990,11 @@ export interface BlockDefinition {
   entities: CadEntity[];
   description?: string;
   attDefs?: BlockAttributeDef[];
+  /**
+   * An external reference read from DXF (BLOCK group 70 bit 4, path in group 1, bit 8 = overlay). Kept so a save
+   * writes the reference back instead of an empty ordinary block (gns-lag-blokke-01).
+   */
+  xref?: { path: string; overlay?: boolean };
   dynamicParams?: DynamicBlockParam[];
   /** Auto-generated background wipeout mask behind block (FR-026) */
   autoWipeout?: boolean;
@@ -1047,7 +1109,7 @@ export interface TraceOverlay {
   entities: CadEntity[];
 }
 
-export type PaperSizeName = 'A4' | 'A3' | 'A2' | 'A1' | 'A0' | 'Letter' | 'ArchD';
+export type PaperSizeName = 'A4' | 'A3' | 'A2' | 'A1' | 'A0' | 'Letter' | 'ANSI B' | 'ANSI C' | 'ANSI D' | 'ArchD';
 
 export interface LayoutConfig {
   id: string;
@@ -1061,6 +1123,8 @@ export interface LayoutConfig {
   author: string;
   drawingNumber: string;
   revision: string;
+  /** The title a reader or dialog filled in by itself (the file or drawing name). A title equal to it is not one the user typed. */
+  autoTitle?: string;
   /** Multiple custom Paper Space viewports (MVIEW) */
   viewports?: PaperViewport[];
   /** Entities drawn directly in Paper Space */
@@ -1113,7 +1177,7 @@ export interface CadDocument {
   textStyles?: TextStyle[];
   currentTextStyle?: string;
   layerStates?: LayerState[];
-  groups?: Record<string, { name: string; description?: string }>;
+  groups?: Record<string, GroupInfo>;
   constraints?: ParametricConstraint[];
   parameters?: UserParameter[];
   traces?: TraceOverlay[];
@@ -1178,6 +1242,10 @@ export const PAPER_SIZES_MM: Record<PaperSizeName, { width: number; height: numb
   A1: { width: 594, height: 841 },
   A0: { width: 841, height: 1189 },
   Letter: { width: 215.9, height: 279.4 },
+  // ark-tommer-forkert-01: US sheets keep their size (ANSI B is not A3, ANSI D is not A1).
+  'ANSI B': { width: 279.4, height: 431.8 },
+  'ANSI C': { width: 431.8, height: 558.8 },
+  'ANSI D': { width: 558.8, height: 863.6 },
   ArchD: { width: 609.6, height: 914.4 },
 };
 
@@ -1393,6 +1461,36 @@ export function createDefaultLayers(): Layer[] {
       description: 'Non-printing Construction Geometry',
     },
   ];
+}
+
+/** The layers a new Desk2D drawing has besides 0. Tools that need one create it when it is missing. */
+const STARTER_LAYERS = new Set(['DIMENSIONS', 'CENTER', 'HIDDEN', 'HATCH', 'TEXT', 'DEFPOINTS']);
+
+/**
+ * An opened DXF or DWG is read into a blank drawing. Leave out the starter layers the file did not have and nothing
+ * uses, so the drawing keeps the layers it came with (also DEFPOINTS, gns-lag-blokke-01). Layer 0 stays.
+ * `sourceLayers` are upper case.
+ */
+export function withoutUnusedStarterLayers(doc: CadDocument, sourceLayers: ReadonlySet<string>): Layer[] {
+  const candidates = doc.layers.filter((l) => STARTER_LAYERS.has(l.name) && !sourceLayers.has(l.name.toUpperCase()));
+  if (!candidates.length) return doc.layers;
+  const used = new Set<string>([doc.currentLayer.toUpperCase()]);
+  const scan = (list: readonly CadEntity[] | undefined, depth = 0): void => {
+    if (!list || depth > 16) return;
+    for (const e of list) {
+      used.add((e.layer || '0').toUpperCase());
+      const nested = (e as { entities?: unknown }).entities;
+      if (Array.isArray(nested)) scan(nested as CadEntity[], depth + 1);
+    }
+  };
+  scan(doc.entities);
+  for (const layout of doc.layouts) scan(layout.paperEntities);
+  for (const block of Object.values(doc.blocks)) {
+    scan(block.entities);
+    for (const ad of block.attDefs ?? []) if (ad.layer) used.add(ad.layer.toUpperCase());
+  }
+  const drop = new Set(candidates.filter((l) => !used.has(l.name.toUpperCase())));
+  return drop.size ? doc.layers.filter((l) => !drop.has(l)) : doc.layers;
 }
 
 export function createDefaultLayouts(units: CadUnit = 'mm'): LayoutConfig[] {

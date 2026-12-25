@@ -1,8 +1,10 @@
-import { generateRevCloudVertices, intersectPrimitives, polygonArea, type Point2D } from '@geom/index';
-import { createDefaultLayers, type BlockDefinition, type CadDocument, type CadEntity, type EntityType, type Layer, type TableEntity } from './types';
-import { createId, detectEnclosedLoops, entityBBox, entityToPrimitives, getEntityMetrics, translateEntity } from './entityOps';
+import { generateRevCloudVertices, intersectPrimitives, type Point2D } from '@geom/index';
+import { createDefaultLayers, type BlockDefinition, type CadDocument, type CadEntity, type EntityType, type InsertEntity, type Layer, type TableEntity } from './types';
+import { createId, detectEnclosedLoops, entityBBox, exactLoopsNetArea, entityToPrimitives, getEntityMetrics, insertAttributeSlots, translateEntity } from './entityOps';
 import { resolveDynamicInsertEntities } from './blockOps';
 import { getLayerMap, isEntityVisible } from './colors';
+import { countBlocksWithNested } from './blockTally';
+import { findTableName } from './tableNames';
 
 export interface DwgCompareMovedPair { from: CadEntity; to: CadEntity; dx: number; dy: number }
 export interface DwgCompareResult {
@@ -115,18 +117,16 @@ function compareSignature(ent: CadEntity, doc: CadDocument, offLayers?: Readonly
       .map((c) => ({ ...c, layer: c.layer.toLowerCase(), visible: c.visible !== false, __resolvedColor: colorOf(c) }));
     // Attribute values are block DATA (item numbers in the parts list) even when the attribute is invisible
     // and draws nothing: compare the effective value of every attribute (an explicit value, also blank, wins).
-    const defs = Object.prototype.hasOwnProperty.call(doc.blocks, ent.blockName) ? doc.blocks[ent.blockName]?.attDefs ?? [] : [];
-    const own = ent.attributes ?? {};
-    const attValues = defs.map((a) => [a.tag.toUpperCase(), Object.prototype.hasOwnProperty.call(own, a.tag) ? own[a.tag] : a.defaultValue]);
-    const definedTags = new Set(defs.map((definition) => definition.tag));
-    const extraAttValues = Object.entries(own)
-      .filter(([tag]) => !definedTags.has(tag))
-      .map(([tag, value]) => [tag.toUpperCase(), value])
+    const slots = insertAttributeSlots(ent, Object.prototype.hasOwnProperty.call(doc.blocks, ent.blockName) ? doc.blocks[ent.blockName] : undefined);
+    const attValues = slots.filter((s) => !s.extra).map((s) => [s.key.toUpperCase(), s.value]);
+    const extraAttValues = slots
+      .filter((s) => s.extra)
+      .map((s) => [s.key.toUpperCase(), s.value])
       .sort(([tagA, valueA], [tagB, valueB]) => tagA.localeCompare(tagB) || valueA.localeCompare(valueB));
     // DXFOUT writes effective ATTRIB geometry even if the insert had no overrides.
     // The resolved text already includes that geometry and any actual visual overrides.
     return {
-      ...ent, layer, visible: ent.visible !== false, attributes: undefined, attributeOverrides: undefined,
+      ...ent, layer, visible: ent.visible !== false, attributes: undefined, attributeOverrides: undefined, attributeTags: undefined, exactAttributes: undefined,
       __resolvedColor: colorOf(ent), __resolvedChildren: children, __attValues: attValues, __extraAttValues: extraAttValues,
     };
   }
@@ -685,7 +685,21 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
   };
 }
 export function importCompareEntities(targetDoc: CadDocument, entitiesToImport: readonly CadEntity[]): CadDocument { return {...targetDoc, entities:[...targetDoc.entities,...entitiesToImport.map(e=>({...structuredClone(e),id:createId()}))]}; }
-export interface CountItem { key: string; kind: 'block' | 'entityType'; count: number; entityIds: string[]; warning?: string; /** Plain-language name, e.g. "Line" or "Block STOL". */ label?: string }
+export interface CountItem {
+  key: string; kind: 'block' | 'entityType';
+  /** All copies: for a block the ones in the drawing plus the ones inside other blocks. */
+  count: number;
+  /** The objects placed in the drawing (or the selection). */
+  entityIds: string[]; warning?: string; /** Plain-language name, e.g. "Line" or "Block STOL". */ label?: string;
+  /** Block copies placed in the drawing (or the selection). */
+  looseCount?: number;
+  /** Block copies inside other blocks (all levels). */
+  nestedCount?: number;
+  /** Objects in the drawing that hold the nested copies: a click selects them with the loose copies. */
+  hostIds?: string[];
+  /** Names of those blocks. */
+  hostNames?: string[];
+}
 /** Inserts of the same block stacked on the exact same spot: `keepId` stays, `extraIds` are the copies on top. */
 export interface CountDuplicateGroup { blockName: string; position: Point2D; keepId: string; extraIds: string[] }
 const FRIENDLY_TYPE_NAMES: Record<string, string> = {
@@ -699,7 +713,7 @@ export function friendlyEntityTypeName(type: string): string {
   return FRIENDLY_TYPE_NAMES[type] ?? (type ? type.charAt(0).toUpperCase() + type.slice(1) : 'Object');
 }
 export interface CountOptions { /** Count only these objects (noun-first selection). */ ids?: ReadonlySet<string> }
-export function countDrawingObjects(doc: CadDocument, opts: CountOptions = {}): { items: CountItem[]; totalObjects: number; warnings: string[]; duplicates: CountDuplicateGroup[] } {
+export function countDrawingObjects(doc: CadDocument, opts: CountOptions = {}): { items: CountItem[]; totalObjects: number; warnings: string[]; duplicates: CountDuplicateGroup[]; /** Blocks that contain themselves through other blocks. */ rings: string[] } {
   const map = new Map<string,CountItem>(), warnings: string[] = [];
   const visibleEnts = doc.entities.filter((e) => (!opts.ids || opts.ids.has(e.id)) && isEntityVisible(e, doc));
   const stacks = new Map<string, CadEntity[]>();
@@ -734,11 +748,33 @@ export function countDrawingObjects(doc: CadDocument, opts: CountOptions = {}): 
     if (item) item.warning = item.warning?.includes('stacked copies') ? item.warning : [item.warning, 'stacked copies'].filter(Boolean).join(', ');
     warnings.push(`${list.length} × block ${first.blockName} lie exactly on top of each other at (${fmtNum(first.position.x)}, ${fmtNum(first.position.y)}) — probably an accidental copy.`);
   }
-  return {items:[...map.values()],totalObjects:visibleEnts.length,warnings,duplicates};
+  // Blocks inside other blocks (count-blokke-i-blokke-01): the shared count, also used by the parts list.
+  const nested = countBlocksWithNested(doc, visibleEnts.filter((e): e is InsertEntity => e.type === 'insert'));
+  for (const r of nested.rows.values()) {
+    const mapKey = 'block:' + r.name;
+    let item = map.get(mapKey);
+    if (!item) { item = { key: r.name, kind: 'block', count: 0, entityIds: [], label: `Block ${r.name}` }; map.set(mapKey, item); }
+    item.count = r.loose + r.nested;
+    item.looseCount = r.loose;
+    item.nestedCount = r.nested;
+    item.hostIds = r.hostIds;
+    item.hostNames = r.hostNames;
+  }
+  for (const name of nested.rings) warnings.push(`Block ${name} contains itself through other blocks. Each copy is counted once; the loop is not followed.`);
+  return {items:[...map.values()],totalObjects:visibleEnts.length,warnings,duplicates,rings:nested.rings};
 }
 function fmtNum(v: number): string { return Number.isFinite(v) ? String(Math.round(v * 100) / 100) : '?'; }
 function table(doc: CadDocument, position: Point2D, cells: string[][]): TableEntity { const cols=cells[0]?.length ?? 0, h=doc.settings.textHeight || 1; return {id:createId(),type:'table',layer:doc.currentLayer,color:'BYLAYER',linetype:'BYLAYER',lineweight:-1,ltscale:1,position:{...position},rows:cells.length,cols,colWidths:Array(cols).fill(h*10),rowHeights:Array(cells.length).fill(h*2),cells,textHeight:h}; }
-export function createCountTableEntity(doc: CadDocument, position: Point2D, opts: CountOptions = {}): TableEntity { return table(doc,position,[['Item','Kind','Qty'],...countDrawingObjects(doc, opts).items.map(i=>[i.kind==='block'?i.key:(i.label ?? friendlyEntityTypeName(i.key)),i.kind==='block'?'Block':'Object',String(i.count)])]); }
+export function createCountTableEntity(doc: CadDocument, position: Point2D, opts: CountOptions = {}): TableEntity {
+  const items = countDrawingObjects(doc, opts).items;
+  // With blocks inside other blocks the table shows where the copies are, as the dialog does.
+  const split = items.some((i) => (i.nestedCount ?? 0) > 0);
+  const head = split ? ['Item', 'Kind', 'Qty', 'In the drawing', 'Inside other blocks'] : ['Item', 'Kind', 'Qty'];
+  return table(doc, position, [head, ...items.map((i) => {
+    const cells = [i.kind === 'block' ? i.key : (i.label ?? friendlyEntityTypeName(i.key)), i.kind === 'block' ? 'Block' : 'Object', String(i.count)];
+    return split ? [...cells, String(i.looseCount ?? i.count), String(i.nestedCount ?? 0)] : cells;
+  })]);
+}
 export interface DataExtractionRow { id:string; type:string; layer:string; color:string; length:number; area:number; blockName:string; text:string; x:number; y:number; attributes:string }
 const columns: (keyof DataExtractionRow)[]=['id','type','layer','color','length','area','blockName','text','x','y','attributes'];
 export function extractDrawingData(doc: CadDocument, filterTypes?: EntityType[]): DataExtractionRow[] { return doc.entities.filter(e=>!filterTypes || filterTypes.includes(e.type)).map(e=>{ const m=getEntityMetrics(e,doc), b=entityBBox(e,doc), p='position' in e ? e.position : 'center' in e ? e.center : 'p1' in e ? e.p1 : {x:b.minX,y:b.minY}; return {id:e.id,type:e.type,layer:e.layer,color:e.color,length:m.length ?? m.perimeter ?? 0,area:m.area ?? 0,blockName:e.type==='insert'?e.blockName:'',text:'text' in e?e.text:'',x:p.x,y:p.y,attributes:e.type==='insert'?JSON.stringify(e.attributes ?? {}):''}; }); }
@@ -754,7 +790,12 @@ export function auditAndRecoverDocument(doc: CadDocument, fixErrors = false, opt
   if (!result.layers.some(l=>l.name==='0')) issue('Missing default layer 0',()=>result.layers.push(createDefaultLayers()[0]));
   const kept:CadEntity[]=[];
   for (const e of result.entities) { if(ids.has(e.id)) issue(`Duplicate id ${e.id}`,()=>{e.id=createId();}); ids.add(e.id);
-    if(!result.layers.some(l=>l.name===e.layer)) issue(`${e.id}: missing layer ${e.layer}`,()=>{e.layer='0';});
+    if(!result.layers.some(l=>l.name===e.layer)) {
+      // Another letter case of an existing layer ("Walls" for WALLS) is that layer: correct the spelling, never move it to 0.
+      const same=findTableName(result.layers.map(l=>l.name),e.layer);
+      if(same!==undefined) issue(`${e.id}: layer ${e.layer} is spelled ${same}`,()=>{e.layer=same;});
+      else issue(`${e.id}: missing layer ${e.layer}`,()=>{e.layer='0';});
+    }
     const clean=(obj:unknown,path:string):void=>{ if(!obj || typeof obj!=='object') return; for(const [k,v] of Object.entries(obj)) { if(typeof v==='number'&&!Number.isFinite(v)) issue(`${e.id}: non-finite ${path}${k}`,()=>{(obj as Record<string,unknown>)[k]=0;}); else if(typeof v==='object') clean(v,`${path}${k}.`); } }; clean(e,'');
     if ((e.type==='circle'||e.type==='arc'||e.type==='arctext') && !(e.radius>0)) issue(`${e.id}: invalid radius`,()=>{e.radius=Math.max(Math.abs(e.radius),1e-6);});
     let remove=false; const drop=()=>{ if(opts.keepDegenerate) fixed--; else remove=true; }; if(e.type==='insert'&&!result.blocks[e.blockName]) issue(`${e.id}: missing block ${e.blockName}`,drop);
@@ -763,4 +804,4 @@ export function auditAndRecoverDocument(doc: CadDocument, fixErrors = false, opt
   } if(fixErrors) result.entities=kept; return {doc:fixErrors?result:doc,errorsFound:issues.length,errorsFixed:fixed,issues};
 }
 export interface QuickMeasureResult { cursor:Point2D; left?:{point:Point2D;dist:number}; right?:{point:Point2D;dist:number}; up?:{point:Point2D;dist:number}; down?:{point:Point2D;dist:number}; nearestSegmentAngleDeg?:number; enclosedArea?:number }
-export function computeQuickMeasure(cursor: Point2D, doc: CadDocument): QuickMeasureResult { const result:QuickMeasureResult={cursor:{...cursor}}; let nearest=Infinity; for(const e of doc.entities) { if(!isEntityVisible(e,doc)) continue; for(const prim of entityToPrimitives(e,doc)) for(const [key,dir] of [['left',{x:-1,y:0}],['right',{x:1,y:0}],['up',{x:0,y:1}],['down',{x:0,y:-1}]] as const) { for(const p of intersectPrimitives({kind:'ray',origin:cursor,dir},prim)) { const d=Math.hypot(p.x-cursor.x,p.y-cursor.y); if(!result[key]||d<result[key]!.dist) result[key]={point:p,dist:d}; if(prim.kind==='segment' && d<nearest) {nearest=d; result.nearestSegmentAngleDeg=Math.atan2(prim.p2.y-prim.p1.y,prim.p2.x-prim.p1.x)*180/Math.PI;} } } } const loops=detectEnclosedLoops(doc,cursor); if(loops?.length) result.enclosedArea=Math.max(0,polygonArea(loops[0])-loops.slice(1).reduce((n,l)=>n+polygonArea(l),0)); return result; }
+export function computeQuickMeasure(cursor: Point2D, doc: CadDocument): QuickMeasureResult { const result:QuickMeasureResult={cursor:{...cursor}}; let nearest=Infinity; for(const e of doc.entities) { if(!isEntityVisible(e,doc)) continue; for(const prim of entityToPrimitives(e,doc)) for(const [key,dir] of [['left',{x:-1,y:0}],['right',{x:1,y:0}],['up',{x:0,y:1}],['down',{x:0,y:-1}]] as const) { for(const p of intersectPrimitives({kind:'ray',origin:cursor,dir},prim)) { const d=Math.hypot(p.x-cursor.x,p.y-cursor.y); if(!result[key]||d<result[key]!.dist) result[key]={point:p,dist:d}; if(prim.kind==='segment' && d<nearest) {nearest=d; result.nearestSegmentAngleDeg=Math.atan2(prim.p2.y-prim.p1.y,prim.p2.x-prim.p1.x)*180/Math.PI;} } } } const sources:(CadEntity|null)[]=[]; const loops=detectEnclosedLoops(doc,cursor,sources); if(loops?.length) result.enclosedArea=exactLoopsNetArea(doc,loops,sources); return result; }

@@ -1,6 +1,6 @@
-import { booleanLoops2D, dist, filterHatchLoopsByIslandMode, Point2D, pointInPolygon, polarPoint, polygonArea, polygonBooleanArea } from '@geom/index';
+import { booleanLoops2D, dist, filterHatchLoopsByIslandMode, Point2D, pointInPolygon, polarPoint, polygonArea, polygonBooleanArea, type ExactLoopArea } from '@geom/index';
 import type { AssociativeFillBoundary, CadDocument, CadEntity, CircleEntity, GradientStyle, Layer, RegionEntity } from './types';
-import { createId, detectEnclosedLoops, entityBBox, extractClosedLoop, makeBaseProps } from './entityOps';
+import { createId, detectEnclosedLoops, entityBBox, exactFillLoopTags, extractClosedLoop, makeBaseProps } from './entityOps';
 import { isEntityVisible } from './colors';
 import { detectEnclosedLoopsWithGapTol } from './v4ModifyOps';
 
@@ -19,6 +19,8 @@ export interface FillAreaResult {
   usedGapBridge: boolean;
   /** The area is (a piece of) a region, which is never a live boundary source. */
   fromRegion?: boolean;
+  /** Exact area of each loop that samples a curve (area-polylinjebuer-01); store it on the new fill. */
+  exactLoops?: (ExactLoopArea | null)[];
 }
 
 export interface FillAreaMiss {
@@ -404,11 +406,15 @@ export function detectFillArea(
   const loops = normalizeFillLoops(picked);
   const traced = picked === detected.loops;
   const fromCircle = picked !== region;
+  const associativeIds = traced || fromCircle ? matchLoopsToSources(view, loops) : loops.map(() => null);
+  const byId = new Map(view.entities.map((e) => [e.id, e] as const));
+  const exactLoops = exactFillLoopTags(view, loops, associativeIds.map((id) => (id ? byId.get(id) ?? null : null)));
   return {
     loops,
-    associativeIds: traced || fromCircle ? matchLoopsToSources(view, loops) : loops.map(() => null),
+    associativeIds,
     usedGapBridge: traced && detected.usedGapBridge,
     fromRegion: !traced && !fromCircle,
+    ...(exactLoops ? { exactLoops } : {}),
   };
 }
 
@@ -443,6 +449,7 @@ export function buildOneShotGapFill(
       angle: doc.settings.gradientAngle ?? 0,
       opacity: doc.settings.gradientOpacity ?? 0.85,
       ...(hasAnyAssoc ? { associativeIds: assocIds } : {}),
+      ...(detected.exactLoops ? { exactLoops: detected.exactLoops } : {}),
     };
     return { entity, loopCount: detected.loops.length };
   }
@@ -457,6 +464,7 @@ export function buildOneShotGapFill(
     islandMode: doc.settings.hatchIslandMode ?? 'normal',
     ...(opts.customPatternName ? { customPatternName: opts.customPatternName } : {}),
     ...(hasAnyAssoc ? { associativeIds: assocIds } : {}),
+    ...(detected.exactLoops ? { exactLoops: detected.exactLoops } : {}),
   };
   return { entity, loopCount: detected.loops.length };
 }

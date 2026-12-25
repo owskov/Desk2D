@@ -16,6 +16,7 @@ import {
   makeBaseProps,
   parseCadInput,
   pickBestEntity,
+  getInsertAttributeRows,
   planAttributeSync,
   resolveInsertEntities,
   syncBlockAttributes,
@@ -25,6 +26,7 @@ import {
 } from '@core/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
 import { historyLine, historyLineCount, historyPart } from '@core/historyMessage';
+import { spaceEntities } from '@core/spaceEntities';
 
 /**
  * Block Editor, Attributes & XREF interactive flows (preview group `advanced_blocks_xref`).
@@ -79,6 +81,11 @@ function pickState(target: 'ATTEDIT' | 'XCLIP' | 'IMAGECLIP' | 'XBIND' | 'WBLOCK
   };
 }
 
+/** ATTEDIT's canvas pick (the dialog's "pick a block on the drawing" button starts the same step as the command). */
+export function createAttEditPickState(): ActiveCommandState {
+  return pickState('ATTEDIT');
+}
+
 function xbindChoiceState(xr: XrefEntity): ActiveCommandState {
   return {
     name: 'XBIND',
@@ -108,12 +115,6 @@ function xbindResult(doc: CadDocument, xrefId: string, mode: 'bind' | 'insert'):
         : historyLine('XBIND: Bound Xref "{name}" as a block — its layers are kept apart as "{name}$0$<layer>" (clipping kept).', { name: xr.name }),
     ],
   };
-}
-
-/** Entities of the space the user is working in (Model Space or the active layout's paper space). */
-function spaceEntities(doc: CadDocument): readonly CadEntity[] {
-  if (doc.activeSpace === 'model') return doc.entities;
-  return doc.layouts?.find((l) => l.id === doc.activeSpace)?.paperEntities ?? [];
 }
 
 /**
@@ -310,12 +311,20 @@ export function tryStartBlockXrefCommand(
 ): CommandActionResult | null {
   switch (cmd) {
     case 'ATTEDIT': {
-      const ins = spaceEntities(doc).find((e) => selectedIds.has(e.id) && e.type === 'insert');
-      if (ins) {
+      const copies = spaceEntities(doc).filter((e) => selectedIds.has(e.id) && e.type === 'insert').length;
+      if (copies > 1) {
+        return {
+          nextState: null,
+          openDialog: 'attributes',
+          dialogTab: 'values',
+          logs: [historyLine('ATTEDIT: {count} copies selected. The marked copy is edited; use Next or Previous, or choose all copies.', { count: copies })],
+        };
+      }
+      if (copies === 1) {
         return { nextState: null, openDialog: 'attributes', dialogTab: 'values', logs: ['ATTEDIT: Edit the values of the selected block (Enter saves).'] };
       }
       const anyWithFields = spaceEntities(doc).some(
-        (e) => e.type === 'insert' && (doc.blocks[e.blockName]?.attDefs?.length ?? 0) > 0,
+        (e) => e.type === 'insert' && ((doc.blocks[e.blockName]?.attDefs?.length ?? 0) > 0 || getInsertAttributeRows(e, doc).length > 0),
       );
       if (!anyWithFields) {
         return { nextState: null, openDialog: 'attributes', logs: ['ATTEDIT: No block in this drawing has fields yet — add one with "Place Field on Canvas".'] };

@@ -16,6 +16,27 @@ import { createMcpDispatcher } from './protocol';
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 
+/**
+ * Removes a temp folder. On Windows a helper process of the PNG preview browser can still hold its own temp file
+ * for a moment after the CLI has returned, so a delete may hit EBUSY or EPERM (ENOTEMPTY for the folder). Only those
+ * are retried, with a growing pause and at most 30 s in all (at 100 % CPU the browser's renderer and crash handler
+ * outlived the CLI by more than 10 s, 24/12); any other error, or a lock that outlasts every retry, is thrown, so a
+ * real leak or lock still fails the test. (fs.rm's own maxRetries restarts its count in each folder level and waited
+ * more than 90 s for a held file, longer than the test.)
+ */
+async function removeTempDir(dir: string): Promise<void> {
+  const busy = new Set(['EBUSY', 'EPERM', 'ENOTEMPTY']);
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await fsp.rm(dir, { recursive: true, force: true });
+      return;
+    } catch (err) {
+      if (attempt >= 16 || !busy.has((err as NodeJS.ErrnoException).code ?? '')) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 250 * attempt));
+    }
+  }
+}
+
 function sendRawHttp(port: number, rawRequest: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const sock = net.createConnection({ host: '127.0.0.1', port }, () => {
@@ -2741,7 +2762,8 @@ describe('MCP Workspace Sandbox, Authenticated HTTP MCP, Live Bridge, Stdio, CLI
       expect(diffJson.addedCount).toBe(0);
       expect(diffJson.removedCount).toBe(0);
     } finally {
-      await fsp.rm(tmpDir, { recursive: true, force: true });
+      // The PNG preview starts Edge/Chrome with TEMP in png-tmp, where a browser helper can still hold a file.
+      await removeTempDir(tmpDir);
     }
   }, 90_000);
 

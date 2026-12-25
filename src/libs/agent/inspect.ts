@@ -544,20 +544,23 @@ export function runOverkillCheck(doc: CadDocument, tol: number, apply: boolean) 
   const safeTol = Number.isFinite(tol) && tol > 0 ? Math.min(tol, 1e6) : 1e-3;
   const res = overkillDocument(doc, safeTol);
   const changed = res.removedCount > 0 || res.mergedCount > 0;
+  // Hidden objects (HIDEOBJECTS, layer off or frozen) are never deleted or merged; say how many were left out.
+  const skipped = res.hiddenSkipped > 0 ? ` Skipped ${res.hiddenSkipped} hidden object(s).` : '';
   return {
     doc: apply && changed ? res.doc : doc,
     mutated: apply && changed,
     summary:
-      !changed
+      (!changed
         ? 'Overkill clean: no duplicate or collinear overlapping entities found.'
         : apply
           ? `Overkill removed ${res.removedCount} duplicate(s) and merged ${res.mergedCount} collinear segment(s).`
-          : `Overkill preview: would remove ${res.removedCount} duplicate(s) and merge ${res.mergedCount} collinear segment(s) (pass apply=true to modify).`,
+          : `Overkill preview: would remove ${res.removedCount} duplicate(s) and merge ${res.mergedCount} collinear segment(s) (pass apply=true to modify).`) + skipped,
     data: {
       tolerance: safeTol,
       applied: apply && changed,
       removedCount: res.removedCount,
       mergedCount: res.mergedCount,
+      hiddenSkipped: res.hiddenSkipped,
     },
   };
 }
@@ -572,6 +575,8 @@ export function runCountCheck(doc: CadDocument) {
         kind: i.kind,
         key: i.key,
         count: i.count,
+        // Blocks inside other blocks are part of count; these say where the copies are.
+        ...(i.nestedCount ? { inDrawing: i.looseCount ?? 0, insideOtherBlocks: i.nestedCount } : {}),
         ...(i.warning ? { warning: i.warning } : {}),
       })),
       warnings: res.warnings.slice(0, 30),

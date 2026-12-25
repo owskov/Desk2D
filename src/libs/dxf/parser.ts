@@ -1,10 +1,16 @@
 import { importedFont } from '@core/cadExchange';
+import { applyOwnTitleBlockDefault } from '@core/paperSheet';
+import { parseBlockPinsXdata, parseWireNetXdata, restoreWireNets, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, type WireNetXdata } from '@core/wireNetExchange';
+import { restoreFileTitleBlocks } from '@core/titleBlockFile';
 import {
   angleBetweenPoints,
   arcSweepCCW,
   bulgeToArc,
+  compactExactLoops,
   DEG2RAD,
   dist,
+  exactLoopBuilder,
+  type ExactLoopArea,
   midpoint,
   normalizeAngle,
   Point2D,
@@ -40,10 +46,12 @@ import {
   CadEntity,
   CadUnit,
   createBlankDocument,
+  withoutUnusedStarterLayers,
   createDefaultDimStyle,
   createDefaultSettings,
   entityBBox,
   isEntityVisible,
+  withLayerTableSpelling,
   createId,
   DimensionEntity,
   DimStyle,
@@ -58,10 +66,15 @@ import {
   PAPER_SIZES_MM,
   PaperSizeName,
   PaperViewport,
+  attributeKey,
   TextStyle,
 } from '@core/index';
 import { isFullEllipseSweep, unsupportedInsunitsReason } from './declaredUnits';
 import { DxfPairReader, type DxfPair } from './pairReader';
+import { paperEntitiesToMm, paperUnitMm } from './paperUnits';
+import { emptyOpenReplacements, noteHatchPattern, noteLinetype, noteSolidFill, type OpenReplacements } from '@core/openReplacements';
+import { applyFileObjects } from '@core/fileObjects';
+import { applyFileDimensionAssociations, type FileDimAssoc, type FileDimAssocRef } from '@core/dimensionAssociation';
 
 /** Infer font family + bold/italic from a DXF/DWG STYLE font filename and optional ACAD TrueType XDATA (`1000` family / `1071` flags). */
 export function inferTextStyleFontMeta(
@@ -730,7 +743,15 @@ function decodeMifEscape(codepageNum: string, hex4: string): string {
   return Number.isFinite(n) ? String.fromCharCode(n) : '';
 }
 
-function parseLinetype(raw?: string): LinetypeName {
+/** The Desk2D linetype for a DXF name; a name it does not have is counted in `replaced` (dxf-besked-erstattet-01). */
+function parseLinetype(raw?: string, replaced?: OpenReplacements, onLayer = false): LinetypeName {
+  const mapped = mapDxfLinetype(raw);
+  if (replaced && raw) noteLinetype(replaced, raw, mapped, onLayer);
+  return mapped;
+}
+
+/** The Desk2D linetype a DXF or DWG linetype name is read as (the DWG reader uses the same rule). */
+export function mapDxfLinetype(raw?: string): LinetypeName {
   if (!raw) return 'BYLAYER';
   const u = raw.toUpperCase();
   if (u === 'BYLAYER') return 'BYLAYER';
@@ -993,7 +1014,11 @@ function pushUniqueLoopPts(out: Point2D[], pts: readonly Point2D[]): void {
   }
 }
 
-function parseDxfHatchLoops(pairs: DxfPair[]): Point2D[][] {
+/**
+ * Hatch boundary loops as sampled points. `exactOut` receives, per loop, its exact area from the bulges and the arc
+ * and ellipse edges (area-polylinjebuer-01): exact = area of the samples + Σ (exact segment − sampled segment).
+ */
+function parseDxfHatchLoops(pairs: DxfPair[], exactOut?: (ExactLoopArea | null)[]): Point2D[][] {
   const loops: Point2D[][] = [];
   // Find boundary loop slices: each starts at code 92 and ends at the next 92, 75, 76, or 98.
   const slices: Array<{ flags: number; body: DxfPair[] }> = [];
@@ -1017,6 +1042,7 @@ function parseDxfHatchLoops(pairs: DxfPair[]): Point2D[][] {
   for (const { flags, body } of slices) {
     const isPolylineLoop = (flags & 2) !== 0;
     const pts: Point2D[] = [];
+    const exact = exactLoopBuilder();
 
     if (isPolylineLoop) {
       const verts: PolylineVertex[] = [];
@@ -1047,6 +1073,7 @@ function parseDxfHatchLoops(pairs: DxfPair[]): Point2D[][] {
           if (arc) {
             const ap = sampleArc(arc, undefined, 64);
             pushUniqueLoopPts(pts, ap);
+            exact.bulge(v1, v2, v1.bulge, ap);
             continue;
           }
         }
@@ -1103,6 +1130,7 @@ function parseDxfHatchLoops(pairs: DxfPair[]): Point2D[][] {
               circ.push({ x: center.x + radius * Math.cos(a), y: center.y + radius * Math.sin(a) });
             }
             pushUniqueLoopPts(pts, circ);
+            exact.circle(center, radius, circ);
           } else if (isCCW) {
             const ap = sampleArc(
               {
@@ -1116,6 +1144,7 @@ function parseDxfHatchLoops(pairs: DxfPair[]): Point2D[][] {
               32,
             );
             pushUniqueLoopPts(pts, ap);
+            exact.arc(center, radius, ap);
           } else {
             // CW arc edge: handle both AutoCAD mirrored CW angles (360 - deg) and standard math CW angles
             const acadStart = normalizeAngle((360 - startDeg) * DEG2RAD);
@@ -1145,6 +1174,7 @@ function parseDxfHatchLoops(pairs: DxfPair[]): Point2D[][] {
               32,
             );
             pushUniqueLoopPts(pts, ap);
+            exact.arc(center, radius, ap);
           }
         } else if (edge.kind === 3) {
           // Elliptic arc edge: center (10,20), majorAxisEnd (11,21), ratio (40), startDeg (50), endDeg (51), isCCW (73)
@@ -1159,7 +1189,9 @@ function parseDxfHatchLoops(pairs: DxfPair[]): Point2D[][] {
           const endDeg = eNum(51, 360);
           const isCCW = Math.round(eNum(73, 1)) !== 0;
           if (Math.abs(endDeg - startDeg) >= 359.99) {
-            pushUniqueLoopPts(pts, sampleEllipse({ center, rx, ry, rotation }, 64));
+            const full = sampleEllipse({ center, rx, ry, rotation }, 64);
+            pushUniqueLoopPts(pts, full);
+            exact.ellipse(center, rx, ry, rotation, full);
           } else {
             const sRad = normalizeAngle((isCCW ? startDeg : 360 - startDeg) * DEG2RAD);
             const eRad = normalizeAngle((isCCW ? endDeg : 360 - endDeg) * DEG2RAD);
@@ -1167,6 +1199,7 @@ function parseDxfHatchLoops(pairs: DxfPair[]): Point2D[][] {
               ? sampleEllipticalArc({ center, rx, ry, rotation, startAngle: sRad, endAngle: eRad }, 48)
               : sampleEllipticalArc({ center, rx, ry, rotation, startAngle: eRad, endAngle: sRad }, 48).reverse();
             pushUniqueLoopPts(pts, sampled);
+            exact.ellipse(center, rx, ry, rotation, sampled);
           }
         } else if (edge.kind === 4) {
           // Spline edge: degree (94), rational (73), periodic (74), knots (40), control points (10,20) + weights (42), fit points (11,21)
@@ -1219,6 +1252,7 @@ function parseDxfHatchLoops(pairs: DxfPair[]): Point2D[][] {
     }
     if (pts.length >= 3) {
       loops.push(pts);
+      exactOut?.push(exact.tag(pts));
     }
   }
   return loops;
@@ -1233,6 +1267,8 @@ interface ParseEntityCtx {
   dimStyles?: Map<string, DimStyle>;
   defaultDimStyle?: Partial<DimStyle>;
   budget?: DxfExpansionBudget;
+  /** What reading replaced (linetypes, hatch patterns, solid fills), for the note on opening. */
+  replaced?: OpenReplacements;
 }
 
 function parseDxfXdataDstyle(pairs: DxfPair[]): { dimTxt?: number; dimScale?: number } {
@@ -1281,6 +1317,48 @@ function desk2dXdata(pairs: readonly DxfPair[]): { tag: string; reals: number[];
     }
   }
   return { tag, reals, strings };
+}
+
+/** Wire and pipe connections (FR-044) found on model-space objects, restored once the whole file is read. */
+const dxfWireMeta = new WeakMap<CadEntity, WireNetXdata>();
+const dxfWireLabelMeta = new WeakMap<CadEntity, string>();
+
+function noteWireXdata(ent: CadEntity, pairs: readonly DxfPair[]): void {
+  const x = desk2dXdata(pairs);
+  if (x?.tag === WIRE_NET_XDATA_TAG && ent.type === 'polyline') {
+    const meta = parseWireNetXdata(x.strings);
+    if (meta) dxfWireMeta.set(ent, meta);
+  } else if (x?.tag === WIRE_LABEL_XDATA_TAG && ent.type === 'text' && x.strings[0]) {
+    dxfWireLabelMeta.set(ent, x.strings[0]);
+  }
+}
+
+/** Connection pins in the Desk2D block data on a BLOCK_RECORD (written by Desk2D, or by AutoCAD from a Desk2D DWG). */
+function blockPinsXdata(pairs: readonly DxfPair[]): BlockDefinition['connectionPins'] | undefined {
+  const i = pairs.findIndex((p) => p.code === 1001 && p.value.trim().toUpperCase() === 'DESK2D');
+  if (i < 0) return undefined;
+  const strings: string[] = [];
+  for (let k = i + 1; k < pairs.length && pairs[k].code !== 1001; k++) if (pairs[k].code === 1000) strings.push(pairs[k].value);
+  return parseBlockPinsXdata(strings);
+}
+
+/** Restores the connections of a Desk2D DXF: pins onto their blocks, then the wires that still end on them. */
+function restoreDxfWireNets(doc: CadDocument, pinsByBlock: ReadonlyMap<string, NonNullable<BlockDefinition['connectionPins']>>): void {
+  if (pinsByBlock.size) {
+    for (const block of Object.values(doc.blocks)) {
+      const pins = pinsByBlock.get(block.name.toUpperCase());
+      if (pins && !block.connectionPins?.length) block.connectionPins = pins;
+    }
+  }
+  const wires = new Map<CadEntity, WireNetXdata>();
+  const labels = new Map<CadEntity, string>();
+  for (const e of doc.entities) {
+    const meta = dxfWireMeta.get(e);
+    if (meta) wires.set(e, meta);
+    const label = dxfWireLabelMeta.get(e);
+    if (label) labels.set(e, label);
+  }
+  restoreWireNets(doc, wires, labels);
 }
 
 const DXF_GRADIENT_STYLES: Record<string, 'linear' | 'radial' | 'cylindrical'> = {
@@ -1352,7 +1430,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       : absAci !== undefined && absAci >= 1 && absAci <= 255
         ? { colorAci: absAci }
         : {}),
-    linetype: parseLinetype(linetypeRaw),
+    linetype: parseLinetype(linetypeRaw, ctx?.replaced),
     lineweight,
     ltscale,
     visible,
@@ -1706,6 +1784,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
     case 'TRACE':
     case '3DFACE': {
       const fx = type === '3DFACE' ? (v: number) => v : ocsX;
+      noteSolidFill(ctx?.replaced, type);
       const p1 = { x: fx(num(10)), y: num(20) };
       const p2 = { x: fx(num(11)), y: num(21) };
       const p3 = { x: fx(num(12)), y: num(22) };
@@ -1799,19 +1878,24 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       const patRaw = str(2, 'ANSI31').toUpperCase();
       const known = ['SOLID', 'ANSI31', 'ANSI32', 'ANSI37', 'CROSS', 'NET', 'DASH', 'DOTS', 'AR-BRICK', 'AR-CONC', 'HEX', 'ZIGZAG', 'GRASS'];
       const pattern = (known.includes(patRaw) ? patRaw : num(70, 0) === 1 ? 'SOLID' : 'ANSI31') as any;
+      noteHatchPattern(ctx?.replaced, patRaw, pattern);
       const scale = Math.max(1e-4, num(41, 1));
       const angle = num(52, 0);
 
-      let loops = parseDxfHatchLoops(pairs);
+      const exactTags: (ExactLoopArea | null)[] = [];
+      let loops = parseDxfHatchLoops(pairs, exactTags);
       if (loops.length === 0) return null;
       if (flipOcsX) {
+        // A mirror keeps the exact-area tags valid (any affine map does).
         loops = loops.map((loop) => loop.map((pt) => ({ x: -pt.x, y: pt.y })));
       }
+      const exactLoops = compactExactLoops(exactTags);
+      const exact = exactLoops ? { exactLoops } : {};
       const xd = desk2dXdata(pairs);
       if (xd?.tag === 'REGION') {
         const { transparency: _t, ...regionBase } = base;
         void _t;
-        return { ...regionBase, type: 'region', loops, fillOpacity: xd.reals[0] ?? 0.18 };
+        return { ...regionBase, type: 'region', loops, fillOpacity: xd.reals[0] ?? 0.18, ...exact };
       }
       if (xd?.tag === 'GRADIENT') {
         // Desk2D's own gradient settings (exact opacity/angle; also for AC1015 files without native records).
@@ -1827,6 +1911,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
           color2: xd.strings[2] || xd.strings[1] || '#1e3a8a',
           opacity: xd.reals[0] ?? 1,
           angle: xd.reals[1] ?? 0,
+          ...exact,
         };
       }
       if (num(450, 0) === 1) {
@@ -1851,6 +1936,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
           gradientStyle: DXF_GRADIENT_STYLES[str(470, 'LINEAR').trim().toUpperCase()] ?? 'linear',
           angle: Number(((num(460, 0) * 180) / Math.PI).toFixed(6)),
           ...(transparency !== undefined ? { opacity: Number((1 - transparency).toFixed(3)) } : {}),
+          ...exact,
         };
       }
 
@@ -1862,6 +1948,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
         ...(pattern === 'SOLID' ? { solidOpacity: 1 } : {}),
         scale,
         angle,
+        ...exact,
       };
     }
 
@@ -2380,6 +2467,8 @@ interface EntitySeqOptions {
   entityCtx?: ParseEntityCtx;
   /** Shared document-wide expansion budget for MINSERT arrays and tables. */
   budget?: DxfExpansionBudget;
+  /** What reading replaced, for the note on opening (dxf-besked-erstattet-01). */
+  replaced?: OpenReplacements;
 }
 
 const IGNORED_AUX_ENTITY_TYPES = new Set([
@@ -2406,6 +2495,10 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
   const entities: CadEntity[] = [];
   const { paperOut, viewportsOut, skipped } = opts;
   const recordAuxiliaryHandle = (pair: DxfPair) => addAuxiliaryHandle(opts.auxiliaryHandles, pair);
+  // The same for every record of the sequence: built once, not per entity.
+  const effectiveCtx: ParseEntityCtx | undefined = opts.budget || opts.replaced
+    ? { ...(opts.entityCtx ?? {}), ...(opts.budget ? { budget: opts.budget } : {}), ...(opts.replaced ? { replaced: opts.replaced } : {}) }
+    : opts.entityCtx;
   let i = 0;
 
   while (i < pairs.length) {
@@ -2469,6 +2562,8 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
         }
       }
       if (vertices.length >= 2) {
+        // A polyface (70 & 64) or polygon mesh (70 & 16) is read as one polyline through its vertices.
+        if ((flags & 80) !== 0 && opts.replaced) opts.replaced.meshes++;
         const layer = decodeDxfSymbolName(polyPairs.find((p) => p.code === 8)?.value || '0') || '0';
         const aciStr = polyPairs.find((p) => p.code === 62)?.value;
         const aci = aciStr ? parseInt(aciStr, 10) : undefined;
@@ -2486,7 +2581,7 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
           type: 'polyline',
           layer,
           color: parseColor(aci),
-          linetype: parseLinetype(polyPairs.find((p) => p.code === 6)?.value),
+          linetype: parseLinetype(polyPairs.find((p) => p.code === 6)?.value, opts.replaced),
           lineweight: -1,
           ltscale: 1,
           visible: visFlag !== 1,
@@ -2578,9 +2673,6 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
     const isPaper = body.some((p) => p.code === 67 && parseInt(p.value, 10) === 1);
     if (isPaper) body.forEach(recordAuxiliaryHandle);
     const targetList = isPaper && paperOut ? paperOut : entities;
-    const effectiveCtx: ParseEntityCtx | undefined = opts.budget
-      ? { ...(opts.entityCtx ?? {}), budget: opts.budget }
-      : opts.entityCtx;
     const ent = parseEntityRecord({ type, pairs: body }, false, effectiveCtx);
     if (!ent) {
       if (!isPaper) body.forEach(recordAuxiliaryHandle);
@@ -2590,11 +2682,15 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
       }
       continue;
     }
+    if (ent.type === 'polyline' || ent.type === 'text') noteWireXdata(ent, body);
     if (ent.type === 'insert') {
+      // The copy carries exactly the ATTRIBs that follow it (none, when nothing follows), as in AutoCAD.
+      ent.exactAttributes = true;
       // Consume any following ATTRIB records up to SEQEND and bind values + per-ATTRIB overrides!
       const hasFollow = body.some((p) => p.code === 66 && parseInt(p.value, 10) === 1);
       if (hasFollow || (i < pairs.length && pairs[i].code === 0 && pairs[i].value.toUpperCase() === 'ATTRIB')) {
         const attrs: Record<string, string> = {};
+        const attrTags: Record<string, string> = {};
         const overrides: NonNullable<typeof ent.attributeOverrides> = {};
         while (i < pairs.length && pairs[i].code === 0) {
           const subType = pairs[i].value.toUpperCase();
@@ -2656,7 +2752,11 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
             else if (p.code === 230) aFlipOcs = (parseFloat(p.value) || 1) < -0.5;
           }
           if (tag && tag !== '__proto__' && tag !== 'constructor' && tag !== 'prototype') {
-            attrs[tag] = val;
+            // A second ATTRIB with the same tag is kept under its own key (attributeKey) and written back as `TAG`.
+            let key = attributeKey(tag, 1);
+            for (let n = 2; Object.prototype.hasOwnProperty.call(attrs, key); n++) key = attributeKey(tag, n);
+            if (key !== tag) attrTags[key] = tag;
+            attrs[key] = val;
             const ov: NonNullable<typeof ent.attributeOverrides>[string] = {};
             if ((aFlags & 1) !== 0) ov.invisible = true;
             const align: 'left' | 'center' | 'right' =
@@ -2689,12 +2789,13 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
             if (aObl !== undefined) ov.obliqueDeg = aObl;
             if (aLayer) ov.layer = aLayer;
             if (aTrueCol !== undefined || aAci !== undefined) ov.color = parseColor(aAci, aTrueCol);
-            if (Object.keys(ov).length > 0) overrides[tag] = ov;
+            if (Object.keys(ov).length > 0) overrides[key] = ov;
           }
         }
         if (Object.keys(attrs).length > 0) {
           ent.attributes = attrs;
         }
+        if (Object.keys(attrTags).length > 0) ent.attributeTags = attrTags;
         if (Object.keys(overrides).length > 0) {
           ent.attributeOverrides = overrides;
         }
@@ -2754,6 +2855,9 @@ interface NativeDxfLayoutRecord {
   plotW: number;
   plotH: number;
   plotPaperUnits?: number;
+  /** AcDbPlotSettings 142/143: plot scale (paper units = drawing units). */
+  plotScaleNum?: number;
+  plotScaleDen?: number;
   plotRot: number;
   limW: number;
   limH: number;
@@ -2775,9 +2879,10 @@ function unitFromInsunitsCode(uCode: number): CadUnit | null {
 /** Result of a DXF import, with statistics for the import log. */
 export interface DxfParseStats {
   doc: CadDocument;
-  sourceLayerCount: number;
   skippedCount: number;
   skippedTypes: string[];
+  /** What reading replaced with something Desk2D has (linetypes, hatch patterns, solid fills, meshes). */
+  replaced: OpenReplacements;
   hasExplicitUnits: boolean;
   /** Raw `$INSUNITS` code (null = not present). */
   insunitsCode: number | null;
@@ -2945,6 +3050,7 @@ function collectDxfBlockAttDefs(
         const finalX = vShift !== 0 ? wx - Math.sin(rotRad) * vShift : wx;
         const finalY = vShift !== 0 ? rawY + Math.cos(rotRad) * vShift : rawY;
         const invisible = (attFlags & 1) !== 0;
+        const constant = (attFlags & 2) !== 0;
         const attColor = aTrueCol !== undefined || aAci !== undefined ? parseColor(aAci, aTrueCol) : undefined;
         attDefs.push({
           tag,
@@ -2955,6 +3061,8 @@ function collectDxfBlockAttDefs(
           rotation: rotRad,
           ...(align !== 'left' ? { align } : {}),
           ...(invisible ? { invisible: true } : {}),
+          ...(constant ? { constant: true } : {}),
+          ...((attFlags & ~3) > 0 ? { otherFlags: attFlags & ~3 } : {}),
           ...(aStyle ? { styleName: aStyle } : {}),
           ...(aWf !== undefined && Math.abs(aWf - 1) > 1e-9 ? { widthFactor: aWf } : {}),
           ...(aObl !== undefined && Math.abs(aObl) > 1e-4 ? { obliqueDeg: aObl } : {}),
@@ -3016,8 +3124,17 @@ function* parseDxfCore(
   const viewportsByBlockName = new Map<string, RawDxfViewport[]>();
   const ac1004PaperByIdx = new Map<number, CadEntity[]>();
   const blockRecordHandleToName = new Map<string, string>();
+  // grupper-lagtilstande-gem-01: dictionaries, GROUP and XRECORD objects and linetype handles, for groups and layer states.
+  const ltypeHandleToName = new Map<string, string>();
+  const objectDicts = new Map<string, Array<[string, string]>>();
+  const objectGroups = new Map<string, { description: string; unnamed: boolean; selectable: boolean; handles: string[] }>();
+  const objectXrecords = new Map<string, DxfPair[]>();
+  // maal-kobling-dxf-dwg-01: the DIMASSOC objects (associative dimensions), by the handle of their dimension.
+  const objectDimAssocs: Array<{ dimension: string; assoc: FileDimAssoc }> = [];
+  const blockPinsByName = new Map<string, NonNullable<BlockDefinition['connectionPins']>>();
   const nativeLayouts: NativeDxfLayoutRecord[] = [];
   const skipped = { count: 0, types: new Set<string>() };
+  const replaced = emptyOpenReplacements();
   const docBudget = createDxfExpansionBudget();
 
   /** BLOCK being read; its body may arrive in several chunks when a very large block spans section parts. */
@@ -3029,6 +3146,9 @@ function* parseDxfCore(
     layoutChunks: string[];
     attDefs: NonNullable<BlockDefinition['attDefs']>;
     entities: CadEntity[];
+    /** BLOCK group 70 and group 1 (the path of an external reference). */
+    flags?: number;
+    xrefPath?: string;
   }
   let openBlock: OpenDxfBlock | null = null;
   // *X anonymous blocks can be referenced by INSERT, unlike generated *D dimension graphics.
@@ -3054,7 +3174,7 @@ function* parseDxfCore(
       // Additional layouts store their paper entities in BLOCKS, including child records.
       for (const pair of blkSlice) addAuxiliaryHandle(auxiliaryHandles, pair);
       const blkVps: RawDxfViewport[] = [];
-      const pEnts = parseEntitySequence(blkSlice, { viewportsOut: blkVps, budget: docBudget });
+      const pEnts = parseEntitySequence(blkSlice, { viewportsOut: blkVps, budget: docBudget, replaced });
       if (pEnts.length > 0) {
         const prev = paperByBlockName.get(b.upper) ?? [];
         for (let k = 0; k < pEnts.length; k++) prev.push(pEnts[k]);
@@ -3069,17 +3189,26 @@ function* parseDxfCore(
       for (const pair of blkSlice) addAuxiliaryHandle(auxiliaryHandles, pair);
       const m = /^\*P(\d+)$/.exec(b.upper);
       const lIdx = m ? parseInt(m[1], 10) : 0;
-      const pEnts = parseEntitySequence(blkSlice, { budget: docBudget });
+      const pEnts = parseEntitySequence(blkSlice, { budget: docBudget, replaced });
       if (pEnts.length > 0) {
         const prev = ac1004PaperByIdx.get(lIdx) ?? [];
         for (let k = 0; k < pEnts.length; k++) prev.push(pEnts[k]);
         ac1004PaperByIdx.set(lIdx, prev);
       }
+    } else if (b.upper.startsWith('*D')) {
+      // Dimension graphics are not read: Desk2D draws each dimension again, with solid-fill arrowheads. Their filled
+      // SOLID/TRACE/3DFACE objects are counted as replaced, so the note matches what the file holds.
+      for (let k = 0; k < blkSlice.length; k++) {
+        const pair = blkSlice[k];
+        if (pair.code !== 0) continue;
+        const type = pair.value.trim().toUpperCase();
+        if (type === 'SOLID' || type === 'TRACE' || type === '3DFACE') noteSolidFill(replaced, type);
+      }
     } else if (isRegularDxfBlock(b) && !RESERVED_OBJECT_KEYS.has(b.name)) {
       // Extract ATTDEF records inside the block definition into `attDefs`
       collectDxfBlockAttDefs(blkSlice, b.bx, b.by, b.attDefs);
       // Count unsupported objects inside blocks too: a re-written file would silently lose them.
-      const blkEntities = parseEntitySequence(blkSlice, { budget: docBudget, skipped });
+      const blkEntities = parseEntitySequence(blkSlice, { budget: docBudget, skipped, replaced });
       for (let k = 0; k < blkEntities.length; k++) b.entities.push(blkEntities[k]);
     }
   };
@@ -3109,7 +3238,10 @@ function* parseDxfCore(
         basePoint: { x: b.bx, y: b.by },
         entities: b.entities,
         ...(b.attDefs.length > 0 ? { attDefs: b.attDefs } : {}),
+        ...((b.flags ?? 0) & 4 && b.xrefPath ? { xref: { path: b.xrefPath, ...((b.flags ?? 0) & 8 ? { overlay: true } : {}) } } : {}),
       };
+      // Opening says which external files are not shown, by file name only (gns-lag-blokke-01).
+      if ((b.flags ?? 0) & 4 && b.xrefPath) (replaced.xrefs ??= []).push(b.xrefPath.split(/[\\/]/).pop() || b.xrefPath);
     }
   };
 
@@ -3311,7 +3443,7 @@ function* parseDxfCore(
               else if (p.code === 70) flags = parseInt(p.value, 10) || 0;
               else if (p.code === 290) plotFlag = parseInt(p.value, 10);
               else if (p.code === 6) {
-                const parsed = parseLinetype(p.value);
+                const parsed = parseLinetype(p.value, replaced, true);
                 lt = parsed === 'BYLAYER' ? 'CONTINUOUS' : parsed;
               } else if (p.code === 370) {
                 const w = parseInt(p.value, 10);
@@ -3336,6 +3468,16 @@ function* parseDxfCore(
                 printable: plotFlag !== 0 && name.toUpperCase() !== 'DEFPOINTS',
               });
             }
+          } else if (secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'LTYPE') {
+            k++;
+            let handle = '';
+            let name = '';
+            while (k < secPairs.length && secPairs[k].code !== 0) {
+              const p = secPairs[k++];
+              if (p.code === 5 && !handle) handle = normalizeObjectHandle(p.value);
+              else if (p.code === 2) name = decodeDxfSymbolName(p.value);
+            }
+            if (handle && name) ltypeHandleToName.set(handle, name);
           } else if (secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'DIMSTYLE') {
             k++;
             const ds: DimStyle = createDefaultDimStyle(resolvedUnitsNow);
@@ -3464,6 +3606,7 @@ function* parseDxfCore(
             k++;
             let handle = '';
             let recName = '';
+            const recStart = k;
             while (k < secPairs.length && secPairs[k].code !== 0) {
               const p = secPairs[k++];
               if (p.code === 5) handle = p.value.trim().toUpperCase();
@@ -3472,6 +3615,8 @@ function* parseDxfCore(
             if (handle && recName) {
               blockRecordHandleToName.set(handle, recName.toUpperCase());
             }
+            const pins = recName ? blockPinsXdata(secPairs.slice(recStart, k)) : undefined;
+            if (pins) blockPinsByName.set(recName.toUpperCase(), pins);
           } else {
             k++;
           }
@@ -3490,13 +3635,17 @@ function* parseDxfCore(
             k++;
             let bName = '';
             let bx = 0, by = 0;
+            let flags = 0;
+            let xrefPath = '';
             while (k < n && secPairs[k].code !== 0) {
               const p = secPairs[k++];
               if (p.code === 2) bName = decodeDxfSymbolName(p.value);
               else if (p.code === 10) bx = parseFloat(p.value) || 0;
               else if (p.code === 20) by = parseFloat(p.value) || 0;
+              else if (p.code === 70) flags = parseInt(p.value, 10) || 0;
+              else if (p.code === 1) xrefPath = p.value.trim();
             }
-            openBlock = { name: bName, upper: bName.toUpperCase(), bx, by, layoutChunks: [], attDefs: [], entities: [] };
+            openBlock = { name: bName, upper: bName.toUpperCase(), bx, by, layoutChunks: [], attDefs: [], entities: [], flags, xrefPath };
           }
           const bodyStart = k;
           while (k < n && !(secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'ENDBLK')) {
@@ -3526,6 +3675,7 @@ function* parseDxfCore(
           auxiliaryHandles,
           entityCtx,
           budget: docBudget,
+          replaced,
         });
         for (let k = 0; k < partEntities.length; k++) entities.push(partEntities[k]);
       } else if (secName === 'OBJECTS') {
@@ -3539,6 +3689,8 @@ function* parseDxfCore(
             let plotW = 0;
             let plotH = 0;
             let plotPaperUnits: number | undefined;
+            let plotScaleNum: number | undefined;
+            let plotScaleDen: number | undefined;
             let plotRot = 0;
             let minX = 0;
             let minY = 0;
@@ -3561,6 +3713,8 @@ function* parseDxfCore(
                 if (p.code === 44) plotW = parseFloat(p.value) || 0;
                 else if (p.code === 45) plotH = parseFloat(p.value) || 0;
                 else if (p.code === 72) plotPaperUnits = parseInt(p.value, 10);
+                else if (p.code === 142) plotScaleNum = parseFloat(p.value);
+                else if (p.code === 143) plotScaleDen = parseFloat(p.value);
                 else if (p.code === 73) plotRot = parseInt(p.value, 10) || 0;
               }
             }
@@ -3576,11 +3730,51 @@ function* parseDxfCore(
                 plotW,
                 plotH,
                 plotPaperUnits,
+                plotScaleNum,
+                plotScaleDen,
                 plotRot,
                 limW: Math.abs(maxX - minX),
                 limH: Math.abs(maxY - minY),
                 blockRecHandle,
               });
+            }
+          } else if (secPairs[k].code === 0 && secPairs[k].value.trim().toUpperCase() === 'DIMASSOC') {
+            k++;
+            const start = k;
+            while (k < secPairs.length && secPairs[k].code !== 0) k++;
+            const read = readDxfDimAssoc(secPairs.slice(start, k));
+            if (read) objectDimAssocs.push(read);
+          } else if (secPairs[k].code === 0 && ['DICTIONARY', 'GROUP', 'XRECORD'].includes(secPairs[k].value.toUpperCase())) {
+            const kind = secPairs[k++].value.toUpperCase();
+            let handle = '';
+            let subclass = '';
+            const entries: Array<[string, string]> = [];
+            const group = { description: '', unnamed: false, selectable: true, handles: [] as string[] };
+            const data: DxfPair[] = [];
+            let entryName: string | null = null;
+            let inGroup = false;
+            while (k < secPairs.length && secPairs[k].code !== 0) {
+              const p = secPairs[k++];
+              if (p.code === 5 && !handle) handle = normalizeObjectHandle(p.value);
+              else if (p.code === 102) inGroup = p.value.trim().startsWith('{');
+              else if (p.code === 100) subclass = p.value.trim();
+              else if (inGroup) continue;
+              else if (kind === 'XRECORD' && subclass === 'AcDbXrecord') data.push(p);
+              else if (kind === 'DICTIONARY' && p.code === 3) entryName = decodeDxfSymbolName(p.value);
+              else if (kind === 'DICTIONARY' && (p.code === 350 || p.code === 360) && entryName !== null) {
+                entries.push([entryName, normalizeObjectHandle(p.value)]);
+                entryName = null;
+              } else if (kind === 'GROUP' && subclass === 'AcDbGroup') {
+                if (p.code === 300) group.description = decodeDxfSymbolName(p.value);
+                else if (p.code === 70) group.unnamed = parseInt(p.value, 10) === 1;
+                else if (p.code === 71) group.selectable = parseInt(p.value, 10) !== 0;
+                else if (p.code === 340) group.handles.push(normalizeObjectHandle(p.value));
+              }
+            }
+            if (handle) {
+              if (kind === 'DICTIONARY') objectDicts.set(handle, entries);
+              else if (kind === 'GROUP') objectGroups.set(handle, group);
+              else objectXrecords.set(handle, data);
             }
           } else {
             k++;
@@ -3624,9 +3818,8 @@ function* parseDxfCore(
   doc.camera.zoom =
     finalUnits === 'in' ? 40 : finalUnits === 'ft' ? 30 : finalUnits === 'm' ? 80 : finalUnits === 'cm' ? 15 : 2.0;
 
-  const convertRawViewports = (rawList: RawDxfViewport[] | undefined, plotPaperUnits?: number): PaperViewport[] => {
+  const convertRawViewports = (rawList: RawDxfViewport[] | undefined, paperScaleToMm = 1): PaperViewport[] => {
     if (!rawList || rawList.length === 0) return [];
-    const paperScaleToMm = plotPaperUnits === 0 ? 25.4 : 1;
     const out: PaperViewport[] = [];
     for (const rv of rawList) {
       // Skip Paper Space overall viewport (ID === 1) and turned-off or degenerate viewports
@@ -3675,6 +3868,7 @@ function* parseDxfCore(
       monochrome: false,
       showTitleBlock: true,
       title: doc.name,
+      autoTitle: doc.name,
       // No demo title-block text on imported sheets (the user fills in their own).
       author: '',
       drawingNumber: '',
@@ -3683,6 +3877,7 @@ function* parseDxfCore(
     };
   };
 
+  const paperToMm = new Map<LayoutConfig, number>();
   if (storedLayoutMeta?.layouts && storedLayoutMeta.layouts.length > 0) {
     doc.layouts = storedLayoutMeta.layouts.map((l, idx) => ({
       ...l,
@@ -3752,10 +3947,15 @@ function* parseDxfCore(
       const sheet = makeDefaultSheet(idx, nl.name, w, h);
       const blkNameUpper = blockRecordHandleToName.get(nl.blockRecHandle) ?? '';
       const pEnts = blkNameUpper ? paperByBlockName.get(blkNameUpper) : undefined;
+      // ark-tommer-forkert-01: objects, viewports and sheet size in the same unit (mm).
+      const fromPlot = nl.plotW > 10 && nl.plotH > 10;
+      const sheetUnitMm = paperUnitMm({ plotPaperUnits: nl.plotPaperUnits, scaleNum: nl.plotScaleNum, scaleDen: nl.plotScaleDen, paperW: fromPlot ? w : 0, paperH: fromPlot ? h : 0, limW: nl.limW, limH: nl.limH });
       if (pEnts && pEnts.length > 0) {
         sheet.paperEntities = [...pEnts];
+        // Converted once the dimension styles are known (below).
+        paperToMm.set(sheet, sheetUnitMm);
       }
-      const nativeVps = blkNameUpper ? convertRawViewports(viewportsByBlockName.get(blkNameUpper), nl.plotPaperUnits) : [];
+      const nativeVps = blkNameUpper ? convertRawViewports(viewportsByBlockName.get(blkNameUpper), sheetUnitMm) : [];
       if (nativeVps.length > 0) {
         sheet.viewports = nativeVps;
       }
@@ -3841,6 +4041,7 @@ function* parseDxfCore(
   doc.dimStyle = { ...baseActive, ...headerDimPatch };
   dimStylesMap.set((doc.dimStyle.name || defaultUnitDim.name).toUpperCase(), doc.dimStyle);
   doc.dimStyles = Array.from(dimStylesMap.values());
+  for (const [sheet, f] of paperToMm) sheet.paperEntities = paperEntitiesToMm(sheet.paperEntities ?? [], f, doc);
   if (textStylesMap.size > 0) {
     doc.textStyles = Array.from(textStylesMap.values());
   }
@@ -3871,6 +4072,11 @@ function* parseDxfCore(
   }
   doc.blocks = blocks;
   doc.entities = entities;
+  applyDxfGroupsAndLayerStates(doc, objectDicts, objectGroups, objectXrecords, layerHandleToName, ltypeHandleToName, replaced);
+  applyFileDimensionAssociations(doc, objectDimAssocs, dxfObjectsByHandle(doc));
+  // Desk2D's title block written for other programs: back into the sheet's fields, off the sheet.
+  restoreFileTitleBlocks(doc);
+  restoreDxfWireNets(doc, blockPinsByName);
   // Supply missing annotation sizes only. Preserve authored styles, overrides and existing dimensions.
   if (entities.length && (headerSettingsPatch.textHeight === undefined || !hasDimStyles)) {
     // Avoid constructing the scene index during streaming import.
@@ -3893,19 +4099,104 @@ function* parseDxfCore(
       }
     }
   }
+  // A sheet with its own title block never gets Desk2D's printed on top (sheets saved by Desk2D keep their choice).
+  if (!storedLayoutMeta?.layouts?.length) applyOwnTitleBlockDefault(doc, doc.layouts);
   if (auxiliaryHandles.size > 0) doc.dxfAuxiliaryHandles = [...auxiliaryHandles];
   if (Object.keys(headerCustomProperties).length > 0) {
     doc.customProperties = headerCustomProperties;
   }
+  doc.layers = withoutUnusedStarterLayers(doc, sourceLayerNames);
+  // Group 8 is free text: other programs write "Walls" for the layer WALLS. Use the table's spelling (laymrg-retning-01).
   return {
-    doc,
-    sourceLayerCount: sourceLayerNames.size,
+    doc: withLayerTableSpelling(doc),
     skippedCount: skipped.count,
     skippedTypes: Array.from(skipped.types),
+    replaced,
     hasExplicitUnits,
     insunitsCode: rawInsunits,
     unitsInferred,
   };
+}
+
+function normalizeObjectHandle(raw: string): string {
+  return raw.trim().toUpperCase().replace(/^0+(?=[0-9A-F])/, '');
+}
+
+/** The drawing objects of model space and the sheets by the handle they had in the file. */
+function dxfObjectsByHandle(doc: CadDocument): Map<string, CadEntity[]> {
+  const byHandle = new Map<string, CadEntity[]>();
+  for (const list of [doc.entities, ...(doc.layouts ?? []).map((l) => l.paperEntities ?? [])]) {
+    for (const e of list) {
+      if (!e.dxfHandle) continue;
+      const key = normalizeObjectHandle(e.dxfHandle);
+      const at = byHandle.get(key);
+      if (at) at.push(e);
+      else byHandle.set(key, [e]);
+    }
+  }
+  return byHandle;
+}
+
+/**
+ * maal-kobling-dxf-dwg-01: one DIMASSOC object (the pairs after its 0 record): its dimension and point refs. A ref that
+ * also names an intersecting object or an external reference is kept as unclear, so the dimension stays fixed.
+ */
+function readDxfDimAssoc(pairs: readonly DxfPair[]): { dimension: string; assoc: FileDimAssoc } | null {
+  let inGroup = false;
+  let sub = false;
+  let dimension = '';
+  let associativity = 0;
+  let transSpace = false;
+  const refs: Array<FileDimAssocRef & { mains: number }> = [];
+  let ref: (FileDimAssocRef & { mains: number }) | null = null;
+  const real = (v: string) => { const n = parseFloat(v); return Number.isFinite(n) ? n : 0; };
+  for (const p of pairs) {
+    if (p.code === 102) { inGroup = p.value.trim().startsWith('{'); continue; }
+    if (inGroup) continue;
+    if (p.code === 100) { sub = p.value.trim() === 'AcDbDimAssoc'; continue; }
+    if (!sub) continue;
+    if (p.code === 1) {
+      ref = { osnap: 0, geometry: '', gsMarker: 0, param: 0, point: { x: 0, y: 0 }, mains: 0 };
+      refs.push(ref);
+    } else if (!ref) {
+      if (p.code === 330 && !dimension) dimension = normalizeObjectHandle(p.value);
+      else if (p.code === 90) associativity = parseInt(p.value, 10) || 0;
+      else if (p.code === 70) transSpace = parseInt(p.value, 10) === 1;
+    } else if (p.code === 72) ref.osnap = parseInt(p.value, 10) || 0;
+    else if (p.code === 331) { ref.geometry = normalizeObjectHandle(p.value); if (++ref.mains > 1) ref.unclear = true; }
+    else if (p.code === 91) ref.gsMarker = parseInt(p.value, 10) || 0;
+    else if (p.code === 40) ref.param = real(p.value);
+    else if (p.code === 10) ref.point = { ...ref.point, x: real(p.value) };
+    else if (p.code === 20) ref.point = { ...ref.point, y: real(p.value) };
+    else if (p.code === 332 || p.code === 301 || p.code === 302) ref.unclear = true;
+  }
+  if (!dimension) return null;
+  return { dimension, assoc: { associativity, transSpace, refs: refs.map(({ mains: _m, ...r }) => r) } };
+}
+
+/**
+ * grupper-lagtilstande-gem-01: the GROUP objects of ACAD_GROUP become Desk2D groups, and the layer states of
+ * ACAD_LAYERSTATES (the LAYER table's extension dictionary) become Desk2D layer states.
+ */
+function applyDxfGroupsAndLayerStates(
+  doc: CadDocument,
+  dicts: ReadonlyMap<string, ReadonlyArray<[string, string]>>,
+  groups: ReadonlyMap<string, { description: string; unnamed: boolean; selectable: boolean; handles: string[] }>,
+  xrecords: ReadonlyMap<string, DxfPair[]>,
+  layerHandleToName: ReadonlyMap<string, string>,
+  ltypeHandleToName: ReadonlyMap<string, string>,
+  replaced: OpenReplacements,
+): void {
+  const byHandle = dxfObjectsByHandle(doc);
+  const layerName = new Map([...layerHandleToName].map(([h, n]) => [normalizeObjectHandle(h), n]));
+  applyFileObjects(doc, { dicts, groups, xrecords, byHandle, replaced,
+    layerName: (h) => layerName.get(h),
+    linetype: (h) => {
+      const lt = ltypeHandleToName.get(h);
+      if (!lt) return undefined;
+      const mapped = parseLinetype(lt, undefined, true);
+      return mapped === 'BYLAYER' ? 'CONTINUOUS' : mapped;
+    } });
 }
 
 /**
