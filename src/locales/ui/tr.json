@@ -9557,5 +9557,10 @@
   "1 construction line (XLINE/RAY) is drawn trimmed to the SVG frame.": "1 yardımcı çizgi (XLINE/RAY) SVG çerçevesine kırpılarak çizildi.",
   "{v0} construction lines (XLINE/RAY) are drawn trimmed to the SVG frame.": "{v0} yardımcı çizgi (XLINE/RAY) SVG çerçevesine kırpılarak çizildi.",
   "1 construction line (XLINE/RAY) is left out of the cutting file, so it is never cut.": "1 yardımcı çizgi (XLINE/RAY) kesim dosyasına alınmadı, bu yüzden asla kesilmez.",
-  "{v0} construction lines (XLINE/RAY) are left out of the cutting file, so they are never cut.": "{v0} yardımcı çizgi (XLINE/RAY) kesim dosyasına alınmadı, bu yüzden asla kesilmez."
+  "{v0} construction lines (XLINE/RAY) are left out of the cutting file, so they are never cut.": "{v0} yardımcı çizgi (XLINE/RAY) kesim dosyasına alınmadı, bu yüzden asla kesilmez.",
+  "prop::Aspect ratio": "En-boy oranı",
+  "Original aspect ratio": "Özgün en-boy oranı",
+  "As in the image": "Görüntüdeki gibi",
+  "The image is stretched. The width stays, and the height becomes {v0} ({v1}×{v2} px).": "Görüntü gerilmiş. Genişlik aynı kalır, yükseklik {v0} olur ({v1}×{v2} px).",
+  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "Ekranda görüntü soluklaştırılır, böylece çizgileriniz görünür kalır. Yazdırma, PDF ve dosyalar bu değeri kullanır."
 }

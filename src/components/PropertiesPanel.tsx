@@ -38,6 +38,8 @@ import { isOpeningBlockInsert, selectedWireConnection, selectedWireNumbers } fro
 import { AttributeValuesEditor } from './BlockXrefPanels';
 import { useUiI18n } from './UiLanguageContext';
 import { trFmt } from '@core/i18n';
+import { formatImageLength, imageHeightForWidth, isImageStretched } from '@core/imageSize';
+import { useImagePixelSize } from './useImagePixelSize';
 import { spaceEntities } from '@core/spaceEntities';
 import { dockCloseTitle } from './dockCloseTitle';
 import { CommitNumberInput } from './NumberInput';
@@ -252,6 +254,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   const hasSelectedField = selected.some((entity) => blockEditorFields?.has(entity.id));
   const prec = doc.settings.precision;
   const singleLocked = single ? isEntityLocked(single, doc) : false;
+  const imagePixels = useImagePixelSize(single?.type === 'image' ? single.dataUrl : null);
   const allLocked = selected.length > 0 && selected.every((e) => isEntityLocked(e, doc));
   const anyLocked = selected.some((e) => isEntityLocked(e, doc));
 
@@ -1363,8 +1366,38 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     <div className="prop-kv"><span>{tr("Image")}</span><strong>{single.name}</strong></div>
                     {numField('Width', single.width, (v) => updateSingle((c) => { if (c.type === 'image' && v > 1) c.width = v; }))}
                     {numField('Height', single.height, (v) => updateSingle((c) => { if (c.type === 'image' && v > 1) c.height = v; }))}
+                    {/* A stretched picture (e.g. from an older version) is put right with one click; nothing changes by itself. */}
+                    {imagePixels && (() => {
+                      const px = imagePixels;
+                      const stretched = isImageStretched(single, px.width, px.height);
+                      const fixedHeight = imageHeightForWidth(single.width, px.width, px.height);
+                      return (
+                        <div className="prop-row" data-testid="prop-image-aspect">
+                          <label>{tr('Aspect ratio', 'prop')}</label>
+                          {stretched ? (
+                            <button
+                              type="button"
+                              className="mini-btn"
+                              data-testid="prop-image-original-aspect"
+                              disabled={singleLocked}
+                              title={trFmt('The image is stretched. The width stays, and the height becomes {v0} ({v1}×{v2} px).', {
+                                v0: formatImageLength(fixedHeight), v1: px.width, v2: px.height,
+                              }, uiLang)}
+                              onClick={() => updateSingle((c) => {
+                                if (c.type === 'image') c.height = imageHeightForWidth(c.width, px.width, px.height);
+                              })}
+                            >
+                              {tr('Original aspect ratio')}
+                            </button>
+                          ) : (
+                            <strong title={`${px.width}×${px.height} px`}>{tr('As in the image')}</strong>
+                          )}
+                        </div>
+                      );
+                    })()}
                     {numField('Rotation °', single.rotation * RAD2DEG, (v) => updateSingle((c) => { if (c.type === 'image') c.rotation = v * DEG2RAD; }))}
-                    {numField('Opacity', single.opacity, (v) => updateSingle((c) => { if (c.type === 'image') c.opacity = Math.max(0.05, Math.min(1, v)); }), 0.1)}
+                    {numField('Opacity', single.opacity, (v) => updateSingle((c) => { if (c.type === 'image') c.opacity = Math.max(0.05, Math.min(1, v)); }), 0.1,
+                      tr('On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.'))}
                   </>
                 )}
 

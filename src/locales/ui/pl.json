@@ -9509,5 +9509,10 @@
   "1 construction line (XLINE/RAY) is drawn trimmed to the SVG frame.": "1 prosta konstrukcyjna (XLINE/RAY) jest rysowana przycięta do ramki SVG.",
   "{v0} construction lines (XLINE/RAY) are drawn trimmed to the SVG frame.": "Narysowano proste konstrukcyjne (XLINE/RAY) przycięte do ramki SVG: {v0}.",
   "1 construction line (XLINE/RAY) is left out of the cutting file, so it is never cut.": "1 prosta konstrukcyjna (XLINE/RAY) jest pominięta w pliku cięcia, więc nigdy nie zostanie wycięta.",
-  "{v0} construction lines (XLINE/RAY) are left out of the cutting file, so they are never cut.": "Pominięto w pliku cięcia proste konstrukcyjne (XLINE/RAY): {v0}. Nigdy nie zostaną wycięte."
+  "{v0} construction lines (XLINE/RAY) are left out of the cutting file, so they are never cut.": "Pominięto w pliku cięcia proste konstrukcyjne (XLINE/RAY): {v0}. Nigdy nie zostaną wycięte.",
+  "prop::Aspect ratio": "Proporcje",
+  "Original aspect ratio": "Oryginalne proporcje",
+  "As in the image": "Jak na obrazie",
+  "The image is stretched. The width stays, and the height becomes {v0} ({v1}×{v2} px).": "Obraz jest rozciągnięty. Szerokość zostaje, a wysokość zmieni się na {v0} ({v1}×{v2} px).",
+  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "Na ekranie obraz jest przyciemniony, aby linie były widoczne. Wydruk, PDF i pliki używają tej wartości."
 }

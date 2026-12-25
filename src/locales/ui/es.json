@@ -9509,5 +9509,10 @@
   "1 construction line (XLINE/RAY) is drawn trimmed to the SVG frame.": "1 línea auxiliar (XLINE/RAY) se dibuja recortada al marco del SVG.",
   "{v0} construction lines (XLINE/RAY) are drawn trimmed to the SVG frame.": "{v0} líneas auxiliares (XLINE/RAY) se dibujan recortadas al marco del SVG.",
   "1 construction line (XLINE/RAY) is left out of the cutting file, so it is never cut.": "1 línea auxiliar (XLINE/RAY) se omite del archivo de corte, así que nunca se corta.",
-  "{v0} construction lines (XLINE/RAY) are left out of the cutting file, so they are never cut.": "{v0} líneas auxiliares (XLINE/RAY) se omiten del archivo de corte, así que nunca se cortan."
+  "{v0} construction lines (XLINE/RAY) are left out of the cutting file, so they are never cut.": "{v0} líneas auxiliares (XLINE/RAY) se omiten del archivo de corte, así que nunca se cortan.",
+  "prop::Aspect ratio": "Relación de aspecto",
+  "Original aspect ratio": "Relación de aspecto original",
+  "As in the image": "Como en la imagen",
+  "The image is stretched. The width stays, and the height becomes {v0} ({v1}×{v2} px).": "La imagen está estirada. El ancho se mantiene y el alto pasa a ser {v0} ({v1}×{v2} px).",
+  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "En pantalla, la imagen se atenúa para que sus líneas sigan visibles. La impresión, el PDF y los archivos usan este valor."
 }

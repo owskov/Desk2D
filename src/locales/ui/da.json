@@ -9549,5 +9549,10 @@
   "1 construction line (XLINE/RAY) is drawn trimmed to the SVG frame.": "1 konstruktionslinje (XLINE/RAY) er tegnet beskåret til SVG-rammen.",
   "{v0} construction lines (XLINE/RAY) are drawn trimmed to the SVG frame.": "{v0} konstruktionslinjer (XLINE/RAY) er tegnet beskåret til SVG-rammen.",
   "1 construction line (XLINE/RAY) is left out of the cutting file, so it is never cut.": "1 konstruktionslinje (XLINE/RAY) er udeladt af skærefilen, så den aldrig bliver skåret.",
-  "{v0} construction lines (XLINE/RAY) are left out of the cutting file, so they are never cut.": "{v0} konstruktionslinjer (XLINE/RAY) er udeladt af skærefilen, så de aldrig bliver skåret."
+  "{v0} construction lines (XLINE/RAY) are left out of the cutting file, so they are never cut.": "{v0} konstruktionslinjer (XLINE/RAY) er udeladt af skærefilen, så de aldrig bliver skåret.",
+  "prop::Aspect ratio": "Højde/bredde-forhold",
+  "Original aspect ratio": "Oprindeligt højde/bredde-forhold",
+  "As in the image": "Som i billedet",
+  "The image is stretched. The width stays, and the height becomes {v0} ({v1}×{v2} px).": "Billedet er strakt. Bredden bliver, og højden bliver {v0} ({v1}×{v2} px).",
+  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "På skærmen er billedet nedtonet, så dine linjer kan ses. Udskrift, PDF og filer bruger denne værdi."
 }
