@@ -9449,5 +9449,21 @@
   "{raw} was read as {whole} and {frac} = {value}. For {whole} minus {frac}, type ({whole})-{frac}.": "{raw} odczytano jako {whole} i {frac} = {value}. Aby odjąć {frac} od {whole}, wpisz ({whole})-{frac}.",
   "{raw} was read as {whole} and {frac} = {value}.": "{raw} odczytano jako {whole} i {frac} = {value}.",
   "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.": "{raw} obliczono jako {whole} minus {frac} = {value}. Aby uzyskać {whole} i {frac}, wpisz {whole}+{frac}.",
-  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Nieprawidłowe dane \"{input}\" po \"{whole}\": spacja kończy wpisywanie jak Enter. Wpisz {suggestion} bez spacji."
+  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Nieprawidłowe dane \"{input}\" po \"{whole}\": spacja kończy wpisywanie jak Enter. Wpisz {suggestion} bez spacji.",
+  "Varies": "Różne",
+  "1 object on a locked layer was skipped.": "Pominięto 1 obiekt na zablokowanej warstwie.",
+  "{n} objects on locked layers were skipped.": "Pominięto obiekty na zablokowanych warstwach: {n}.",
+  "1 object was skipped: its size is set by a variable or formula. Change it under Parameters.": "Pominięto 1 obiekt: jego rozmiar określa zmienna lub formuła. Zmień ją w sekcji Parametry.",
+  "{n} objects were skipped: their size is set by a variable or formula. Change it under Parameters.": "Pominięte obiekty: {n}. Ich rozmiar określa zmienna lub formuła. Zmień ją w sekcji Parametry.",
+  "1 object was changed back by a geometric rule.": "Reguła geometryczna przywróciła poprzedni stan 1 obiektu.",
+  "{n} objects were changed back by geometric rules.": "Reguły geometryczne przywróciły poprzedni stan obiektów: {n}.",
+  "Nothing changed. The reason is in the command line.": "Nic nie zmieniono. Przyczyna jest widoczna w wierszu poleceń.",
+  "{field} set on 1 object.": "Ustawiono {field} dla 1 obiektu.",
+  "{field} set on {n} objects.": "Ustawiono {field} dla {n} obiektów.",
+  "{field} must be a number.": "{field}: wartość musi być liczbą.",
+  "{field} must be greater than 0.": "{field}: wartość musi być większa od 0.",
+  "{field} cannot be negative.": "{field}: wartość nie może być ujemna.",
+  "{field} cannot be 0.": "{field}: wartość nie może wynosić 0.",
+  "Precision must be a whole number from 0 to 8.": "Dokładność musi być liczbą całkowitą od 0 do 8.",
+  "Mixed selection: choose one type in the list above to edit its sizes.": "Zaznaczenie mieszane: wybierz jeden typ z listy powyżej, aby zmienić jego wymiary."
 }

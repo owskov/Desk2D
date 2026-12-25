@@ -38,7 +38,7 @@
         "Brug værktøjslinjen Hurtig adgang øverst til at oprette en ny tom tegning (+ Ny), åbne en DWG/DXF/F2D-fil, gemme, eksportere DWG/PDF eller fortryde/gentage.",
         "Skift båndfane (Start, Indsæt, Noter, Parametrisk, Visning, Værktøjer, Udvidet, Eksport) for at få adgang til alle 2D-tegneværktøjer, eller skriv enhver kommando eller alias direkte i Kommandolinjen nederst.",
         "Åbn flere tegninger samtidig på tegningsfanelinjen over visningsvinduet.",
-        "Inspicér eller redigér valgt geometri i panelet Egenskaber til venstre og styr lag i Lagstyring til højre.",
+        "Inspicér eller redigér valgt geometri i panelet Egenskaber til venstre og styr lag i Lagstyring til højre. Når flere ens objekter er valgt (seks huller, alle tekster), viser Egenskaber deres fælles mål: én rettelse ændrer dem alle i ét Fortryd-trin, og Filter afgrænser et blandet valg til én type.",
         "Har du lukket et sidepanel? Det efterlader en smal Egenskaber- eller Lag-fane langs skærmkanten — klik på den for at åbne panelet igen. I panelhovedet skifter nåleknappen mellem fastgjort og auto-skjul (glider ud når du peger på kantfanen), og pileknappen flytter panelet til den modsatte side.",
         "Slå tegnehjælpemidler til/fra (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) og skift mellem Modelrum og Papirrum-layouts på statuslinjen nederst."
       ],

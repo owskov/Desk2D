@@ -9449,5 +9449,21 @@
   "{raw} was read as {whole} and {frac} = {value}. For {whole} minus {frac}, type ({whole})-{frac}.": "{raw} wurde als {whole} und {frac} = {value} gelesen. Für {whole} minus {frac} geben Sie ({whole})-{frac} ein.",
   "{raw} was read as {whole} and {frac} = {value}.": "{raw} wurde als {whole} und {frac} = {value} gelesen.",
   "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.": "{raw} wurde als {whole} minus {frac} = {value} berechnet. Für {whole} und {frac} geben Sie {whole}+{frac} ein.",
-  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Ungültige Eingabe \"{input}\" nach \"{whole}\": Ein Leerzeichen beendet die Eingabe wie Enter. Geben Sie {suggestion} ohne Leerzeichen ein."
+  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Ungültige Eingabe \"{input}\" nach \"{whole}\": Ein Leerzeichen beendet die Eingabe wie Enter. Geben Sie {suggestion} ohne Leerzeichen ein.",
+  "Varies": "Verschieden",
+  "1 object on a locked layer was skipped.": "1 Objekt auf einem gesperrten Layer wurde übersprungen.",
+  "{n} objects on locked layers were skipped.": "{n} Objekte auf gesperrten Layern wurden übersprungen.",
+  "1 object was skipped: its size is set by a variable or formula. Change it under Parameters.": "1 Objekt wurde übersprungen: Seine Größe wird durch eine Variable oder Formel bestimmt. Ändern Sie sie unter Parameter.",
+  "{n} objects were skipped: their size is set by a variable or formula. Change it under Parameters.": "{n} Objekte wurden übersprungen: Ihre Größe wird durch eine Variable oder Formel bestimmt. Ändern Sie sie unter Parameter.",
+  "1 object was changed back by a geometric rule.": "1 Objekt wurde durch eine geometrische Regel zurückgesetzt.",
+  "{n} objects were changed back by geometric rules.": "{n} Objekte wurden durch geometrische Regeln zurückgesetzt.",
+  "Nothing changed. The reason is in the command line.": "Nichts wurde geändert. Den Grund finden Sie in der Befehlszeile.",
+  "{field} set on 1 object.": "{field} wurde für 1 Objekt gesetzt.",
+  "{field} set on {n} objects.": "{field} wurde für {n} Objekte gesetzt.",
+  "{field} must be a number.": "{field} muss eine Zahl sein.",
+  "{field} must be greater than 0.": "{field} muss größer als 0 sein.",
+  "{field} cannot be negative.": "{field} darf nicht negativ sein.",
+  "{field} cannot be 0.": "{field} darf nicht 0 sein.",
+  "Precision must be a whole number from 0 to 8.": "Die Genauigkeit muss eine ganze Zahl von 0 bis 8 sein.",
+  "Mixed selection: choose one type in the list above to edit its sizes.": "Gemischte Auswahl: Wählen Sie oben in der Liste einen Typ, um seine Maße zu ändern."
 }

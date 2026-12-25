@@ -39,7 +39,7 @@
         "Usa la barra superior de acceso rápido para crear un nuevo dibujo en blanco (+ Nuevo), abrir un archivo DWG/DXF/F2D, guardar, exportar DWG/PDF o deshacer/rehacer.",
         "Cambia entre las pestañas de la cinta (Inicio, Insertar, Anotar, Paramétrico, Vista, Herramientas, Edición Pro, Salida) para acceder a todas las herramientas de dibujo técnico 2D, o escribe cualquier comando o alias directamente en la Línea de comandos inferior.",
         "Abre varios dibujos a la vez en la barra de pestañas de dibujo situada sobre la ventana gráfica.",
-        "Inspecciona o edita la geometría seleccionada en el panel izquierdo Propiedades y gestiona las capas en el Administrador de propiedades de capas de la derecha.",
+        "Inspecciona o edita la geometría seleccionada en el panel izquierdo Propiedades y gestiona las capas en el Administrador de propiedades de capas de la derecha. Si selecciona varios objetos del mismo tipo (seis agujeros, todos los textos), Propiedades muestra sus medidas comunes: un solo cambio los modifica todos en un único paso de Deshacer, y Filtro limita una selección mixta a un tipo.",
         "¿Cerraste un panel lateral? Deja una pestaña estrecha de Propiedades o Capas en el borde de la pantalla; haz clic en ella para volver a abrirlo. En la cabecera del panel, el botón de chincheta alterna entre anclado (fijo) y ocultación automática (se despliega al señalar la pestaña del borde), y el botón de flechas mueve el panel al otro lado.",
         "Alterna las ayudas de dibujo (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) y cambia entre Espacio modelo y presentaciones de Espacio papel desde la Barra de estado inferior."
       ],

@@ -39,7 +39,7 @@
         "Use the top Quick Access bar to create a new blank drawing (+ New), open a DWG/DXF/F2D file, save, export DWG/PDF, or undo/redo.",
         "Switch Ribbon tabs (Home, Insert, Annotate, Parametric, View, Tools, Power Edit, Output) to access all 2D drafting tools, or type any command or alias directly in the bottom Command Line.",
         "Open multiple drawings simultaneously in the Drawing Tabs bar above the viewport.",
-        "Inspect or edit selected geometry on the left Properties panel and manage layers on the right Layer Properties Manager.",
+        "Inspect or edit selected geometry on the left Properties panel and manage layers on the right Layer Properties Manager. With several objects of the same kind selected (six holes, all texts), Properties shows their shared sizes: one change sets them all as one Undo step, and Filter narrows a mixed selection to one type.",
         "Closed a side panel? It leaves a slim Properties or Layers tab on the screen edge — click it to bring the panel back. In the panel header, the pin button switches between pinned (docked) and auto-hide (slides out when you point at the edge tab), and the arrows button moves the panel to the other side.",
         "Toggle drafting aids (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) and switch between Model Space and Paper Space layouts along the bottom Status Bar."
       ],

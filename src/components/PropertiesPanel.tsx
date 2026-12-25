@@ -28,6 +28,7 @@ import {
   sanitizeCustomProperties,
   STANDARD_LINEWEIGHTS,
   normalizeHyperlinkUrl,
+  resolveDimStyle,
   stretchParamAxis,
 } from '@core/index';
 import { evaluateTableFormulas, exportTableToCsv } from '@scripting/index';
@@ -39,26 +40,39 @@ import { trFmt } from '@core/i18n';
 import { spaceEntities } from '@core/spaceEntities';
 import { dockCloseTitle } from './dockCloseTitle';
 import { CommitNumberInput } from './NumberInput';
+import {
+  applyMultiEdit,
+  countReverted,
+  NumberRule,
+  numberRuleError,
+  sharedKindOf,
+  sharedValue,
+  unchangedNumber,
+  VARIES,
+} from './propertiesMultiEdit';
 
 /**
  * Commit numeric property edits on blur / Enter / arrow step so typing "125" creates 1 undo entry, not 3!
  * "12,5" and "12.5" give 12.5 in every UI language; Escape and an empty or unfinished field keep the stored value.
  */
 const DraftNumberInput: React.FC<{
-  value: number;
+  /** null: the selected objects hold different values (the field is empty and shows `placeholder`). */
+  value: number | null;
   step: number;
   label?: string;
+  placeholder?: string;
   disabled?: boolean;
   onCommit: (v: number) => void;
-}> = ({ value, step, label, disabled, onCommit }) => (
+}> = ({ value, step, label, placeholder, disabled, onCommit }) => (
   <CommitNumberInput
     aria-label={label}
     step={step}
     disabled={disabled}
-    value={Number(value.toFixed(4))}
+    placeholder={placeholder}
+    value={value === null ? null : Number(value.toFixed(4))}
     cancelOnEscape
     onCommit={(v) => {
-      if (v !== null && Math.abs(v - value) > 1e-9) onCommit(v);
+      if (v !== null && (value === null || Math.abs(v - value) > 1e-9)) onCommit(v);
     }}
   />
 );
@@ -69,8 +83,14 @@ interface PropertiesPanelProps {
   blockEditorFields?: ReadonlyMap<string, BlockAttributeDef>;
   uiLang?: AppLanguage;
   onUpdateEntities: (updater: (e: CadEntity) => CadEntity) => void;
-  /** Whole-document change as one undo step (used by ATTSYNC so layout/paper-space copies are synced too). */
-  onUpdateDoc?: (patch: (d: CadDocument) => CadDocument) => void;
+  /**
+   * Whole-document change as one undo step (used by ATTSYNC so layout/paper-space copies are synced too, and by
+   * shared size fields that also update a size rule). `onOutcome` reports whether the change was kept.
+   */
+  onUpdateDoc?: (
+    patch: (d: CadDocument) => CadDocument,
+    opts?: { onOutcome?: (applied: boolean, rejected?: boolean, finalDoc?: CadDocument) => void },
+  ) => void;
   /** Open Block Attributes › add field for the selected copy (block without any field yet). */
   onAddBlockField?: () => void;
   onUpdateCustomProperties?: (next: Record<string, string>) => void;
@@ -220,6 +240,209 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     if (after !== c) c.attributeOverrides = after.attributeOverrides;
   });
 
+  // ── Fields shared by every selected object (one object uses the same fields) ─────────────────────────────────
+  // Group counts by type when multiple selected
+  const typeCounts = new Map<string, number>();
+  for (const e of selected) typeCounts.set(e.type, (typeCounts.get(e.type) ?? 0) + 1);
+  const sharedKind = sharedKindOf(typeCounts.keys());
+  const allText = sharedKind === 'text' && !typeCounts.has('mtext');
+  const targetsLocked = allLocked;
+  const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
+  // A new selection starts without the last edit's message.
+  useEffect(() => setNotice(null), [selectedIds]);
+
+  // "Filter: CIRCLE (6)" narrows the selection to that type and stays shown while the selection is that part of the
+  // original one; "All" brings the original selection back.
+  const [filter, setFilter] = useState<{ type: string; from: ReadonlySet<string> } | null>(null);
+  const filterShown =
+    filter && typeCounts.size === 1 && typeCounts.has(filter.type) && selected.every((e) => filter.from.has(e.id)) ? filter : null;
+
+  const plural = (n: number, one: string, many: string, vars: Record<string, string | number> = {}) =>
+    trFmt(n === 1 ? one : many, { ...vars, n }, uiLang);
+
+  /** Apply one edit to every selected (unlocked) object as one Undo step, and say what happened. */
+  const commitShared = (field: string, patch: (e: CadEntity) => CadEntity, sizeEdit = false) => {
+    const ids = new Set(selected.map((e) => e.id));
+    const radiusOf = sizeEdit ? (e: CadEntity) => (e.type === 'circle' || e.type === 'arc' ? e.radius : undefined) : undefined;
+    const run = (d: CadDocument) => applyMultiEdit(d, ids, patch, { isLocked: (e) => isEntityLocked(e, d), radiusOf });
+    const pre = run(doc);
+    const many = selected.length > 1;
+    const skipped = (res: typeof pre, reverted = 0) => {
+      const parts: string[] = [];
+      if (res.locked) parts.push(plural(res.locked, '1 object on a locked layer was skipped.', '{n} objects on locked layers were skipped.'));
+      if (res.driven) parts.push(plural(res.driven,
+        '1 object was skipped: its size is set by a variable or formula. Change it under Parameters.',
+        '{n} objects were skipped: their size is set by a variable or formula. Change it under Parameters.'));
+      if (reverted) parts.push(plural(reverted, '1 object was changed back by a geometric rule.', '{n} objects were changed back by geometric rules.'));
+      return parts;
+    };
+    if (!pre.doc) {
+      const parts = skipped(pre);
+      setNotice(parts.length ? { text: parts.join(' '), error: true } : null);
+      return;
+    }
+    const report = (applied: boolean, rejected?: boolean, finalDoc?: CadDocument) => {
+      if (!applied || !finalDoc) {
+        setNotice(rejected ? { text: tr('Nothing changed. The reason is in the command line.'), error: true } : null);
+        return;
+      }
+      const reverted = countReverted(finalDoc, pre.changedIds, patch);
+      const kept = pre.changed - reverted;
+      const parts = skipped(pre, reverted);
+      if (kept > 0 && (many || parts.length)) parts.unshift(plural(kept, '{field} set on 1 object.', '{field} set on {n} objects.', { field }));
+      setNotice(parts.length ? { text: parts.join(' '), error: pre.locked + pre.driven + reverted > 0 } : null);
+    };
+    if (onUpdateDoc) {
+      onUpdateDoc((d) => run(d).doc ?? d, { onOutcome: report });
+    } else {
+      onUpdateEntities((e) => (pre.changedIds.has(e.id) ? patch(e) : e));
+      report(true, false, pre.doc);
+    }
+  };
+
+  const sharedNum = (
+    label: string,
+    get: (e: CadEntity) => number,
+    set: (e: CadEntity, v: number) => CadEntity,
+    rule: NumberRule = 'any',
+    step = 1,
+    sizeEdit = false,
+  ) => {
+    const shown = tr(label, 'prop');
+    const val = sharedValue(selected, get);
+    const varies = val === VARIES;
+    return (
+      <div className="prop-row" key={label} data-shared-field={label}>
+        <label>{shown}</label>
+        <DraftNumberInput
+          value={varies || val === undefined ? null : val}
+          placeholder={varies ? tr('Varies') : undefined}
+          step={step}
+          label={shown}
+          disabled={targetsLocked}
+          onCommit={(v) => {
+            const err = numberRuleError(rule, v);
+            if (err) {
+              setNotice({ text: trFmt(err, { field: shown }, uiLang), error: true });
+              return;
+            }
+            commitShared(shown, (e) => set(e, v), sizeEdit);
+          }}
+        />
+      </div>
+    );
+  };
+
+  const sharedSelect = (
+    label: string,
+    get: (e: CadEntity) => string,
+    options: ReadonlyArray<{ value: string; label: string }>,
+    set: (e: CadEntity, v: string) => CadEntity,
+  ) => {
+    const shown = tr(label);
+    const val = sharedValue(selected, get);
+    const varies = val === VARIES;
+    const known = varies || options.some((o) => o.value === val);
+    return (
+      <div className="prop-row" key={label} data-shared-field={label}>
+        <label>{shown}</label>
+        <select
+          aria-label={shown}
+          disabled={targetsLocked}
+          value={varies ? VARIES : String(val ?? '')}
+          onChange={(e) => {
+            const v = e.target.value;
+            if (v === VARIES) return;
+            commitShared(shown, (ent) => set(ent, v));
+          }}
+        >
+          {varies && <option value={VARIES}>{tr('Varies')}</option>}
+          {!known && val !== undefined && <option value={String(val)}>{String(val)}</option>}
+          {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select>
+      </div>
+    );
+  };
+
+  /** `{...e, key: v}` for the types given, or `e` itself when it already has the value (no change, no Undo step). */
+  const numSet = <K extends string>(types: readonly string[], key: K, v: number) => (e: CadEntity): CadEntity => {
+    if (!types.includes(e.type)) return e;
+    const cur = (e as unknown as Record<K, number | undefined>)[key];
+    return cur !== undefined && unchangedNumber(cur, v) ? e : ({ ...e, [key]: v } as CadEntity);
+  };
+  const ROUND = ['circle', 'arc'] as const;
+  const TEXTS = ['text', 'mtext'] as const;
+  const radiusField = (e: CadEntity) => (e.type === 'circle' || e.type === 'arc' ? e.radius : 0);
+  const roundFields = (withDiameter: boolean) => (
+    <>
+      {sharedNum('Radius', radiusField, (e, v) => numSet(ROUND, 'radius', v)(e), 'positive', 1, true)}
+      {withDiameter && sharedNum('Diameter', (e) => radiusField(e) * 2, (e, v) => numSet(ROUND, 'radius', v / 2)(e), 'positive', 1, true)}
+    </>
+  );
+  const textHeightRotation = () => (
+    <>
+      {sharedNum('Height', (e) => (e.type === 'text' || e.type === 'mtext' ? e.height : 0), (e, v) => numSet(TEXTS, 'height', v)(e), 'positive')}
+      {sharedNum('Rotation °', (e) => (e.type === 'text' || e.type === 'mtext' ? e.rotation * RAD2DEG : 0),
+        (e, v) => (e.type === 'text' || e.type === 'mtext') && !unchangedNumber(e.rotation * RAD2DEG, v) ? { ...e, rotation: v * DEG2RAD } : e)}
+    </>
+  );
+  const textStyleOptions = (doc.textStyles ?? []).map((s) => ({ value: s.name, label: s.name }));
+  const defaultTextStyle = doc.textStyles?.[0]?.name ?? 'Standard';
+  const textStyleFields = (withTextOnly: boolean) => (
+    <>
+      {sharedSelect('Text Style', (e) => (e.type === 'text' || e.type === 'mtext' ? e.styleName ?? defaultTextStyle : ''), textStyleOptions,
+        (e, v) => (e.type === 'text' || e.type === 'mtext') && (e.styleName ?? defaultTextStyle) !== v ? { ...e, styleName: v } : e)}
+      {withTextOnly && sharedNum('Width Factor', (e) => (e.type === 'text' ? e.widthFactor ?? 1 : 1),
+        (e, v) => e.type === 'text' && !unchangedNumber(e.widthFactor ?? 1, v) ? { ...e, widthFactor: v } : e, 'positive', 0.1)}
+      {withTextOnly && sharedSelect('Justify', (e) => (e.type === 'text' ? e.align : ''),
+        [{ value: 'left', label: tr('Left') }, { value: 'center', label: tr('Center') }, { value: 'right', label: tr('Right') }],
+        (e, v) => e.type === 'text' && e.align !== v ? { ...e, align: v as 'left' | 'center' | 'right' } : e)}
+    </>
+  );
+  const dimStyleOptions = (doc.dimStyles?.length ? doc.dimStyles : [doc.dimStyle]).map((s) => ({ value: s.name, label: s.name }));
+  const dimOverride = (key: 'textHeight' | 'precision', v: number) => (e: CadEntity): CadEntity => {
+    if (e.type !== 'dimension' || unchangedNumber(resolveDimStyle(e, doc)[key], v)) return e;
+    return { ...e, styleOverrides: { ...(e.styleOverrides ?? {}), [key]: v } };
+  };
+  const dimensionFields = () => (
+    <>
+      {sharedSelect('Dim Style', (e) => (e.type === 'dimension' ? e.styleName ?? doc.dimStyle.name : ''), dimStyleOptions,
+        (e, v) => e.type === 'dimension' && (e.styleName ?? doc.dimStyle.name) !== v ? { ...e, styleName: v } : e)}
+      {sharedNum('Text Height', (e) => (e.type === 'dimension' ? resolveDimStyle(e, doc).textHeight : 0), (e, v) => dimOverride('textHeight', v)(e), 'positive', 0.5)}
+      {sharedNum('Precision', (e) => (e.type === 'dimension' ? resolveDimStyle(e, doc).precision : 0), (e, v) => dimOverride('precision', v)(e), 'precision', 1)}
+    </>
+  );
+  /** Scale and rotation about each copy's own insertion point; imported attribute text keeps its place (#176). */
+  const insertSet = (key: 'scaleX' | 'scaleY' | 'rotation', v: number) => (e: CadEntity): CadEntity => {
+    if (e.type !== 'insert') return e;
+    const value = key === 'rotation' ? v * DEG2RAD : v;
+    if (unchangedNumber(key === 'rotation' ? e.rotation * RAD2DEG : e[key], v)) return e;
+    return followInsertPlacement(e, { ...e, [key]: value });
+  };
+  const insertFields = () => (
+    <>
+      {sharedNum('Scale X', (e) => (e.type === 'insert' ? e.scaleX : 0), (e, v) => insertSet('scaleX', v)(e), 'nonZero', 0.1)}
+      {sharedNum('Scale Y', (e) => (e.type === 'insert' ? e.scaleY : 0), (e, v) => insertSet('scaleY', v)(e), 'nonZero', 0.1)}
+      {sharedNum('Rotation °', (e) => (e.type === 'insert' ? e.rotation * RAD2DEG : 0), (e, v) => insertSet('rotation', v)(e), 'any', 15)}
+    </>
+  );
+  const polylineWidthField = () =>
+    sharedNum('Global Width', (e) => (e.type === 'polyline' ? e.width ?? 0 : 0),
+      (e, v) => e.type === 'polyline' && !unchangedNumber(e.width ?? 0, v) ? { ...e, width: v > 0 ? v : undefined } : e, 'nonNegative', 0.5);
+  const hatchFields = () => (
+    <>
+      {sharedSelect('Pattern', (e) => (e.type === 'hatch' ? e.pattern : ''), HATCH_PATTERNS.map((p) => ({ value: p, label: p })),
+        (e, v) => e.type === 'hatch' && e.pattern !== v ? { ...e, pattern: v as HatchPatternName } : e)}
+      {sharedNum('Scale', (e) => (e.type === 'hatch' ? e.scale : 0), (e, v) => numSet(['hatch'], 'scale', v)(e), 'positive', 0.25)}
+      {sharedNum('Angle °', (e) => (e.type === 'hatch' ? e.angle : 0), (e, v) => numSet(['hatch'], 'angle', v)(e), 'any', 15)}
+    </>
+  );
+  const sharedNotice = notice && (
+    <p className="prop-hint" role="status" data-testid="props-shared-notice" style={notice.error ? { color: 'var(--amber)' } : undefined}>
+      {notice.text}
+    </p>
+  );
+
   /** Merge cut-list fields and drop empty ones, so clearing every field removes the metadata entirely. */
   const setCutMeta = (c: CadEntity, patch: NonNullable<CadEntity['cutListMeta']>) => {
     const merged: Record<string, unknown> = { ...(c.cutListMeta ?? {}), ...patch };
@@ -251,10 +474,6 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
       {numField('Rotation °', text.rotation * RAD2DEG, (v) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.rotation = v * DEG2RAD; }))}
     </>
   );
-
-  // Group counts by type when multiple selected
-  const typeCounts = new Map<string, number>();
-  for (const e of selected) typeCounts.set(e.type, (typeCounts.get(e.type) ?? 0) + 1);
 
   const metrics = single ? getEntityMetrics(single, doc) : null;
 
@@ -422,16 +641,25 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
               <strong>
                 {single ? single.type.toUpperCase() : trFmt("Selection ({v0})", { v0: selected.length }, uiLang)}
               </strong>
-              {selected.length > 1 && (
+              {(selected.length > 1 || filterShown) && (
                 <select
                   className="prop-filter"
-                  value="ALL"
+                  aria-label={tr("Filter:")}
+                  data-testid="props-type-filter"
+                  value={filterShown ? filterShown.type : 'ALL'}
                   onChange={(e) => {
-                    if (e.target.value === 'ALL') return;
-                    onSelectIds(new Set(selected.filter((x) => x.type === e.target.value).map((x) => x.id)));
+                    const type = e.target.value;
+                    if (type === 'ALL') {
+                      if (filterShown) onSelectIds(new Set(spaceObjects.filter((x) => filterShown.from.has(x.id)).map((x) => x.id)));
+                      setFilter(null);
+                      return;
+                    }
+                    // Narrowing again keeps the first selection, so "All" brings back everything that was selected.
+                    setFilter({ type, from: filterShown ? filterShown.from : new Set(selected.map((x) => x.id)) });
+                    onSelectIds(new Set(selected.filter((x) => x.type === type).map((x) => x.id)));
                   }}
                 >
-                  <option value="ALL">{tr("All (")}{selected.length})</option>
+                  <option value="ALL">{tr("All (")}{filterShown ? spaceObjects.filter((x) => filterShown.from.has(x.id)).length : selected.length})</option>
                   {Array.from(typeCounts.entries()).map(([t, c]) => (
                     <option key={t} value={t}>
                       {tr("Filter:")} {t.toUpperCase()} ({c})
@@ -475,7 +703,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     updateUnlockedSelected((ent) => ({ ...ent, layer }));
                   }}
                 >
-                  {layerShown === '*VARIES*' && <option value="*VARIES*">{tr("*Varies*")}</option>}
+                  {layerShown === '*VARIES*' && <option value="*VARIES*">{tr("Varies")}</option>}
                   {doc.layers.map((l) => (
                     <option key={l.name} value={l.name}>{l.name}</option>
                   ))}
@@ -493,7 +721,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     updateUnlockedSelected((ent) => ({ ...ent, color, colorAci: undefined, colorTrueColor: undefined }));
                   }}
                 >
-                  {commonVal((e) => e.color) === '*VARIES*' && <option value="*VARIES*">{tr("*Varies*")}</option>}
+                  {commonVal((e) => e.color) === '*VARIES*' && <option value="*VARIES*">{tr("Varies")}</option>}
                   <option value="BYLAYER">{tr("ByLayer")}</option>
                   <option value="BYBLOCK">{tr("ByBlock")}</option>
                   {CAD_SWATCH_PALETTE.map((sw) => (
@@ -513,7 +741,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     updateUnlockedSelected((ent) => ({ ...ent, linetype: lt }));
                   }}
                 >
-                  {commonVal((e) => e.linetype) === '*VARIES*' && <option value="*VARIES*">{tr("*Varies*")}</option>}
+                  {commonVal((e) => e.linetype) === '*VARIES*' && <option value="*VARIES*">{tr("Varies")}</option>}
                   <option value="BYLAYER">{tr("ByLayer")}</option>
                   {ALL_LINETYPES.map((lt) => (
                     <option key={lt} value={lt}>{lt}</option>
@@ -533,7 +761,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       updateUnlockedSelected((ent) => ({ ...ent, plotStyleName: val === 'BYLAYER' ? undefined : val }));
                     }}
                   >
-                    {commonVal((e) => e.plotStyleName ?? 'BYLAYER') === '*VARIES*' && <option value="*VARIES*">{tr("*Varies*")}</option>}
+                    {commonVal((e) => e.plotStyleName ?? 'BYLAYER') === '*VARIES*' && <option value="*VARIES*">{tr("Varies")}</option>}
                     <option value="BYLAYER">{tr("ByLayer")}</option>
                     {(doc.stbTable ?? []).map((st) => (
                       <option key={st.name} value={st.name}>{st.name}</option>
@@ -553,7 +781,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     updateUnlockedSelected((ent) => ({ ...ent, lineweight: lw }));
                   }}
                 >
-                  {commonVal((e) => e.lineweight) === '*VARIES*' && <option value="*VARIES*">{tr("*Varies*")}</option>}
+                  {commonVal((e) => e.lineweight) === '*VARIES*' && <option value="*VARIES*">{tr("Varies")}</option>}
                   <option value="-1">{tr("ByLayer")}</option>
                   {STANDARD_LINEWEIGHTS.map((w) => (
                     <option key={w} value={w}>{w.toFixed(2)} mm</option>
@@ -851,8 +1079,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   <>
                     {numField('Center X', single.center.x, (v) => updateSingle((c) => { if (c.type === 'circle') c.center.x = v; }))}
                     {numField('Center Y', single.center.y, (v) => updateSingle((c) => { if (c.type === 'circle') c.center.y = v; }))}
-                    {numField('Radius', single.radius, (v) => updateSingle((c) => { if (c.type === 'circle' && v > 0) c.radius = v; }))}
-                    {numField('Diameter', single.radius * 2, (v) => updateSingle((c) => { if (c.type === 'circle' && v > 0) c.radius = v * 0.5; }))}
+                    {roundFields(true)}
                   </>
                 )}
 
@@ -860,7 +1087,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   <>
                     {numField('Center X', single.center.x, (v) => updateSingle((c) => { if (c.type === 'arc') c.center.x = v; }))}
                     {numField('Center Y', single.center.y, (v) => updateSingle((c) => { if (c.type === 'arc') c.center.y = v; }))}
-                    {numField('Radius', single.radius, (v) => updateSingle((c) => { if (c.type === 'arc' && v > 0) c.radius = v; }))}
+                    {roundFields(true)}
                     {numField('Start Deg', single.startAngle * RAD2DEG, (v) => updateSingle((c) => { if (c.type === 'arc') c.startAngle = v * DEG2RAD; }))}
                     {numField('End Deg', single.endAngle * RAD2DEG, (v) => updateSingle((c) => { if (c.type === 'arc') c.endAngle = v * DEG2RAD; }))}
                   </>
@@ -888,7 +1115,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                         onChange={(e) => updateSingle((c) => { if (c.type === 'polyline') c.closed = e.target.checked; })}
                       />
                     </div>
-                    {numField('Global Width', single.width ?? 0, (v) => updateSingle((c) => { if (c.type === 'polyline') c.width = v > 0 ? v : undefined; }), 0.5)}
+                    {polylineWidthField()}
                   </>
                 )}
 
@@ -902,7 +1129,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                         onChange={(e) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.text = e.target.value; })}
                       />
                     </div>
-                    {textGeometryFields(single)}
+                    {numField('Pos X', single.position.x, (v) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.position.x = v; }))}
+                    {numField('Pos Y', single.position.y, (v) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.position.y = v; }))}
+                    {textHeightRotation()}
                     <div className="prop-row">
                       <label>{tr("Font")}</label>
                       <select
@@ -918,24 +1147,11 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       <label htmlFor={`${checkUid}-4`}>{tr("Bold")}</label>
                       <input id={`${checkUid}-4`} type="checkbox" checked={!!single.bold} onChange={(e) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.bold = e.target.checked; })} />
                     </div>
+                    {textStyleFields(single.type === 'text')}
                   </>
                 )}
 
-                {single.type === 'hatch' && (
-                  <>
-                    <div className="prop-row">
-                      <label>{tr("Pattern")}</label>
-                      <select
-                        value={single.pattern}
-                        onChange={(e) => updateSingle((c) => { if (c.type === 'hatch') c.pattern = e.target.value as HatchPatternName; })}
-                      >
-                        {HATCH_PATTERNS.map((p) => <option key={p} value={p}>{p}</option>)}
-                      </select>
-                    </div>
-                    {numField('Scale', single.scale, (v) => updateSingle((c) => { if (c.type === 'hatch' && v > 0.05) c.scale = v; }), 0.25)}
-                    {numField('Angle °', single.angle, (v) => updateSingle((c) => { if (c.type === 'hatch') c.angle = v; }), 15)}
-                  </>
-                )}
+                {single.type === 'hatch' && hatchFields()}
 
                 {single.type === 'dimension' && (
                   <>
@@ -950,6 +1166,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       />
                     </div>
                     {numField('Dim Scale', single.dimScale ?? doc.dimStyle.scale, (v) => updateSingle((c) => { if (c.type === 'dimension' && v > 0.05) c.dimScale = v; }), 0.1)}
+                    {dimensionFields()}
                   </>
                 )}
 
@@ -972,9 +1189,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     <div className="prop-kv"><span>{tr("Block Name")}</span><strong>{single.blockName}</strong></div>
                     {numField('Pos X', single.position.x, (v) => updateInsertPlacement((c) => { c.position.x = v; }))}
                     {numField('Pos Y', single.position.y, (v) => updateInsertPlacement((c) => { c.position.y = v; }))}
-                    {numField('Scale X', single.scaleX, (v) => updateInsertPlacement((c) => { if (v !== 0) c.scaleX = v; }), 0.1)}
-                    {numField('Scale Y', single.scaleY, (v) => updateInsertPlacement((c) => { if (v !== 0) c.scaleY = v; }), 0.1)}
-                    {numField('Rotation °', single.rotation * RAD2DEG, (v) => updateInsertPlacement((c) => { c.rotation = v * DEG2RAD; }), 15)}
+                    {insertFields()}
                   </>
                 )}
 
@@ -1336,6 +1551,34 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   <div className="prop-kv"><span>{tr("Group")}</span><strong>{single.groupId}</strong></div>
                 )}
                 </fieldset>
+                {sharedNotice}
+              </div>
+            )}
+
+            {!single && !sharedKind && typeCounts.size > 1 && (
+              <p className="prop-hint" data-testid="props-mixed-hint">
+                {tr("Mixed selection: choose one type in the list above to edit its sizes.")}
+              </p>
+            )}
+
+            {/* GEOMETRY SHARED BY SEVERAL SELECTED OBJECTS (same fields as for one object) */}
+            {!single && selected.length > 1 && sharedKind && (
+              <div className="prop-section" data-testid="props-shared-geometry">
+                <div className="prop-section-title">{tr("Geometry")}</div>
+                <fieldset disabled={targetsLocked} style={{ border: 'none', padding: 0, margin: 0 }}>
+                  {sharedKind === 'round' && roundFields(true)}
+                  {sharedKind === 'text' && (
+                    <>
+                      {textHeightRotation()}
+                      {textStyleFields(allText)}
+                    </>
+                  )}
+                  {sharedKind === 'dimension' && dimensionFields()}
+                  {sharedKind === 'insert' && insertFields()}
+                  {sharedKind === 'polyline' && polylineWidthField()}
+                  {sharedKind === 'hatch' && hatchFields()}
+                </fieldset>
+                {sharedNotice}
               </div>
             )}
 

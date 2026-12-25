@@ -9497,5 +9497,21 @@
   "{raw} was read as {whole} and {frac} = {value}. For {whole} minus {frac}, type ({whole})-{frac}.": "{raw}, {whole} ve {frac} = {value} olarak okundu. {whole} eksi {frac} için ({whole})-{frac} yazın.",
   "{raw} was read as {whole} and {frac} = {value}.": "{raw}, {whole} ve {frac} = {value} olarak okundu.",
   "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.": "{raw}, {whole} eksi {frac} = {value} olarak hesaplandı. {whole} ve {frac} için {whole}+{frac} yazın.",
-  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "\"{whole}\" sonrasında geçersiz giriş \"{input}\": boşluk girişi Enter gibi bitirir. {suggestion} değerini boşluksuz yazın."
+  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "\"{whole}\" sonrasında geçersiz giriş \"{input}\": boşluk girişi Enter gibi bitirir. {suggestion} değerini boşluksuz yazın.",
+  "Varies": "Farklı",
+  "1 object on a locked layer was skipped.": "Kilitli bir katmandaki 1 nesne atlandı.",
+  "{n} objects on locked layers were skipped.": "Kilitli katmanlardaki {n} nesne atlandı.",
+  "1 object was skipped: its size is set by a variable or formula. Change it under Parameters.": "1 nesne atlandı: boyutu bir değişken veya formülle belirleniyor. Bunu Parametreler altında değiştirin.",
+  "{n} objects were skipped: their size is set by a variable or formula. Change it under Parameters.": "{n} nesne atlandı: boyutları bir değişken veya formülle belirleniyor. Bunu Parametreler altında değiştirin.",
+  "1 object was changed back by a geometric rule.": "1 nesne bir geometrik kural tarafından geri alındı.",
+  "{n} objects were changed back by geometric rules.": "{n} nesne geometrik kurallar tarafından geri alındı.",
+  "Nothing changed. The reason is in the command line.": "Hiçbir şey değiştirilmedi. Nedeni komut satırında yazıyor.",
+  "{field} set on 1 object.": "{field} 1 nesneye uygulandı.",
+  "{field} set on {n} objects.": "{field} {n} nesneye uygulandı.",
+  "{field} must be a number.": "{field} bir sayı olmalıdır.",
+  "{field} must be greater than 0.": "{field} 0'dan büyük olmalıdır.",
+  "{field} cannot be negative.": "{field} negatif olamaz.",
+  "{field} cannot be 0.": "{field} 0 olamaz.",
+  "Precision must be a whole number from 0 to 8.": "Hassasiyet 0 ile 8 arasında bir tam sayı olmalıdır.",
+  "Mixed selection: choose one type in the list above to edit its sizes.": "Karışık seçim: boyutlarını değiştirmek için yukarıdaki listeden bir tür seçin."
 }
