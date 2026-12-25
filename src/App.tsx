@@ -1360,13 +1360,19 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
   const redoSnapshot = historySnapshot(tab.doc, placementView, placementView?.camera);
   const label = moveUndoNameToRedo(previous, redoSnapshot);
   const isolationChanged = previous.layerIsolation !== tab.doc.layerIsolation;
+  const currentLayerStep =
+    previous.currentLayer !== tab.doc.currentLayer &&
+    previous.entities === tab.doc.entities &&
+    previous.blocks === tab.doc.blocks &&
+    previous.layouts === tab.doc.layouts &&
+    previous.constraints === tab.doc.constraints;
   // Always preserve the user's CURRENT activeTraceId (including null!) and view-only layer visibility flags (except when undoing an explicit AI layer-flag edit)!
   const undone: DocTabState = {
       ...tab,
       doc: {
         ...previous,
         currentLayer:
-          granular && !isolationChanged && previous.layers.some((l) => l.name === tab.doc.currentLayer)
+          granular && !isolationChanged && !currentLayerStep && previous.layers.some((l) => l.name === tab.doc.currentLayer)
             ? tab.doc.currentLayer
             : previous.currentLayer,
         layers: preserveViewFlags ? preserveViewLayerFlags(previous.layers, tab.doc.layers) : previous.layers,
@@ -3619,12 +3625,18 @@ export const App: React.FC = () => {
       const undoSnapshot = historySnapshot(tab.doc, placementView);
       moveRedoNameToUndo(next, undoSnapshot);
       const isolationChanged = next.layerIsolation !== tab.doc.layerIsolation;
+      const currentLayerStep =
+        next.currentLayer !== tab.doc.currentLayer &&
+        next.entities === tab.doc.entities &&
+        next.blocks === tab.doc.blocks &&
+        next.layouts === tab.doc.layouts &&
+        next.constraints === tab.doc.constraints;
       const redone: DocTabState = {
         ...tab,
         doc: {
           ...next,
           currentLayer:
-            granularRedo && !isolationChanged && next.layers.some((l) => l.name === tab.doc.currentLayer)
+            granularRedo && !isolationChanged && !currentLayerStep && next.layers.some((l) => l.name === tab.doc.currentLayer)
               ? tab.doc.currentLayer
               : next.currentLayer,
           layers: preserveViewFlags ? preserveViewLayerFlags(next.layers, tab.doc.layers) : next.layers,
@@ -12609,6 +12621,11 @@ export const App: React.FC = () => {
                 (d) => ({
                   ...d,
                   layers: d.layers.map((l) => ({ ...l, visible: true, frozen: false })),
+                  entities: d.entities.map((e) =>
+                    e.type === 'xref' && e.layers?.length
+                      ? { ...e, layers: e.layers.map((xl) => ({ ...xl, visible: true, frozen: false })), layerOverrides: undefined }
+                      : e,
+                  ),
                   layerIsolation: undefined,
                 }),
                 !doc.activeTraceId,

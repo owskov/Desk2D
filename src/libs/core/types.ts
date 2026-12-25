@@ -1239,6 +1239,8 @@ export interface LayerIsolationSnapshot {
   previousCurrentLayer: string;
   /** Active layer set by the latest LAYISO (used to detect manual layer switches during isolation). */
   isolatedCurrentLayer: string;
+  /** Optional Xref own layer tables captured before isolation (keyed by Xref entity id). */
+  xrefLayers?: Record<string, Layer[]>;
 }
 
 export interface CadDocument {

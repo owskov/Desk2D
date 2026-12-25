@@ -85,11 +85,7 @@ import {
   getLayerMap,
   isEntityLocked,
   isEntityVisible,
-  FREEZE_CURRENT_REFUSED,
   layerDeleteForce,
-  layerFreezeByEntity,
-  layerMakeCurrent,
-  layerThawAll,
   makeBaseProps,
   ParametricConstraint,
   pickBestEntity,
@@ -2410,15 +2406,6 @@ export function tryStartV3Command(
             'FLATTEN: Normalized {count} objects to clean 2D Z=0 plane (0 non-zero Z values).')],
       };
     }
-    case 'LAYTHW':
-      return {
-        nextState: null,
-        docPatch: (d) => layerThawAll(d),
-        pushUndo: true,
-        logs: ['LAYTHW: All frozen layers thawed.'],
-      };
-    case 'LAYFRZ':
-    case 'LAYMCUR':
     case 'LAYDEL': {
       if (selectedIds.size === 0) {
         return { nextState: null, logs: [historyLine('{cmd}: Select an object on the target layer first.', { cmd })] };
@@ -2427,25 +2414,6 @@ export function tryStartV3Command(
       if (!ent) return { nextState: null };
       // The layer as the table spells it: a file may name it "Walls" for the layer WALLS (laymrg-retning-01).
       const layer = getLayer(doc, ent.layer).name;
-      if (cmd === 'LAYFRZ') {
-        if (ent.layer.toLowerCase() === doc.currentLayer.toLowerCase()) {
-          return { nextState: null, logs: [historyLine(FREEZE_CURRENT_REFUSED, { cmd, layer: doc.currentLayer })] };
-        }
-        return {
-          nextState: null,
-          docPatch: (d) => layerFreezeByEntity(d, layer),
-          pushUndo: true,
-          selection: new Set(),
-          logs: [historyLine('LAYFRZ: Froze layer "{layer}".', { layer })],
-        };
-      }
-      if (cmd === 'LAYMCUR') {
-        return {
-          nextState: null,
-          docPatch: (d) => layerMakeCurrent(d, layer),
-          logs: [historyLine('LAYMCUR: Current layer set to "{layer}".', { layer })],
-        };
-      }
       if (layer === '0') {
         return { nextState: null, logs: ['LAYDEL: Layer "0" cannot be deleted. Select an object on the layer you want to delete.'] };
       }

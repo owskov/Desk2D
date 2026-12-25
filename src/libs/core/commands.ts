@@ -133,7 +133,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'LAYER', aliases: ['LA'], label: 'Layers', category: 'layers', description: 'Open Layer Properties Manager' },
   { name: 'LAYISO', aliases: ['LI2'], label: 'Layer Isolate', category: 'layers', description: 'Isolate layer of selected object' },
   { name: 'LAYOFF', aliases: ['LOF'], label: 'Layer Off', category: 'layers', description: 'Turn off layer of selected object' },
-  { name: 'LAYON', aliases: ['LON'], label: 'All Layers On', category: 'layers', description: 'Turn on and thaw all layers' },
+  { name: 'LAYON', aliases: ['LON'], label: 'All Layers On', category: 'layers', description: 'Turn on all off layers (keeps frozen layers frozen)' },
   { name: 'LAYLCK', aliases: ['LLK'], label: 'Layer Lock', category: 'layers', description: 'Lock layer of selected object' },
   { name: 'LAYULK', aliases: ['LUK'], label: 'Layer Unlock', category: 'layers', description: 'Unlock layer of selected object' },
   { name: 'PROPERTIES', aliases: ['PR', 'MO', 'CH', 'CHPROP', 'PROPS'], label: 'Properties', category: 'settings', description: 'Toggle Properties Inspector panel', shortcut: 'Ctrl+1' },

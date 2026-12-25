@@ -424,7 +424,8 @@
         "Slå LWT til på statuslinjen for at få vist reelle millimeter-stregtykkelser på skærmen.",
         "Kør PURGE for at fjerne ubrugte lag, blokke og stile fra tunge importerede tegninger.",
         "Indsæt › Omdøb (RENAME) giver en blok, et lag, en tekststil eller en målsætningsstil et nyt navn, og alt, der bruger den, følger med i ét fortrydtrin. Navne beholder de bogstaver, du skriver: Vægge forbliver Vægge, og Vægge og VÆGGE er samme navn.",
-        "Det aktuelle lag kan ikke fryses; gør du et frosset lag aktuelt, optøs det. Filteret i panelet Lag finder de lag, hvis navn begynder med den tekst, du skriver; * står for vilkårlige tegn og ? for ét (E-* finder alle lag, der begynder med E-)."
+        "Det aktuelle lag kan ikke fryses; gør du et frosset lag aktuelt, optøs det. Filteret i panelet Lag finder de lag, hvis navn begynder med den tekst, du skriver; * står for vilkårlige tegn og ? for ét (E-* finder alle lag, der begynder med E-).",
+        "Lagkommandoerne (LAYMCUR, LAYFRZ, LAYOFF, LAYLCK, LAYULK, LAYISO) virker begge veje: vælg et objekt først, eller start kommandoen og klik på objekter i tegningen (også inde i blokke og Xref). LAYFRZ og LAYOFF tager flere klik efter hinanden til Enter eller Esc i ét Fortryd-trin. Det aktive lag slukkes aldrig lydløst (LAYOFF spørger Ja/Nej) og kan ikke fryses. LAYON tænder kun slukkede lag uden at optø frosne lag; LAYTHW optør kun frosne lag."
       ]
     },
     "blocks-xrefs": {

@@ -431,7 +431,8 @@
         "Schakel LWT op de Statusbalk in om echte millimeterlijndikten op het scherm weer te geven.",
         "Voer PURGE uit om ongebruikte lagen, blokken en stijlen uit zware geïmporteerde tekeningen op te schonen.",
         "Invoegen › Hernoemen (RENAME) geeft een blok, laag, tekststijl of maatstijl een nieuwe naam, en alles wat hem gebruikt, gaat mee in één ongedaan-maken-stap. Namen houden de letters die je typt: Muren blijft Muren, en Muren en MUREN zijn dezelfde naam.",
-        "De huidige laag kan niet worden bevroren; maak je een bevroren laag huidig, dan wordt hij ontdooid. Het filter in het paneel Lagen vindt de lagen waarvan de naam begint met de tekst die je typt; * staat voor willekeurige tekens en ? voor één teken (E-* vindt elke laag die met E- begint)."
+        "De huidige laag kan niet worden bevroren; maak je een bevroren laag huidig, dan wordt hij ontdooid. Het filter in het paneel Lagen vindt de lagen waarvan de naam begint met de tekst die je typt; * staat voor willekeurige tekens en ? voor één teken (E-* vindt elke laag die met E- begint).",
+        "Laagcommando’s (LAYMCUR, LAYFRZ, LAYOFF, LAYLCK, LAYULK, LAYISO) werken op beide manieren: selecteer eerst een object of start het commando en klik op objecten in de tekening (ook binnen blokken en Xrefs). LAYFRZ en LAYOFF accepteren meerdere klikken tot Enter of Esc in één Ongedaan maken-stap. De actieve laag wordt nooit stilzwijgend uitgeschakeld (LAYOFF vraagt Ja/Nee) of bevroren. LAYON schakelt alleen uitgeschakelde lagen in zonder bevroren lagen te ontdooien; LAYTHW ontdooit alleen bevroren lagen."
       ]
     },
     "blocks-xrefs": {

@@ -117,7 +117,6 @@ import {
   getLayer,
   isEntityLocked,
   isEntityVisible,
-  isolateLayerDoc,
   unisolateLayersDoc,
   joinEntities,
   lengthenEntity,
@@ -243,6 +242,7 @@ import { BOLTHOLES_CMD, boltHolesPicked, startBoltHoles } from './boltHoles';
 import { ARRAY_CLI_CMD, arrayObjectsPicked, handleArrayPromptInput, handleArrayPromptPoint, isArrayPromptPickStep, startArrayPrompts } from './arrayCommandLine';
 import { findBlocksNothingPicked, tryHandleFindBlocksInput, tryStartFindBlocksCommand } from './findBlocksCommand';
 import { isLayerMergePickStep, isLayerMergeTextStep, tryHandleLayerMergeInput, tryHandleLayerMergePoint, tryStartLayerMergeCommand } from './layerMergeCommand';
+import { isLayerPickStep, tryHandleLayerPickInput, tryHandleLayerPickPoint, tryStartLayerPickCommand } from './layerPickCommands';
 import { isRenameTextStep, tryHandleRenameInput, tryStartRenameCommand } from './renameCommand';
 import {
   tryHandleV5CommandInput,
@@ -1064,6 +1064,7 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
   if (isArrayPromptPickStep(state)) return true;
   if (state.mode === 'SELECT' || state.mode === 'PICKOBJ') return true;
   if (isLayerMergePickStep(state)) return true;
+  if (isLayerPickStep(state)) return true;
   const powerPick = powerEditObjectPick(state);
   if (powerPick !== undefined) return powerPick;
   // Window / Crossing corners are raw canvas points: no OSNAP, no ORTHO squashing the box into a line.
@@ -1806,6 +1807,8 @@ function startCommandInner(
   if (findBlocksStart) return findBlocksStart;
   const layerMergeStart = tryStartLayerMergeCommand(name, doc, selectedIds);
   if (layerMergeStart) return layerMergeStart;
+  const layerPickStart = tryStartLayerPickCommand(name, doc, selectedIds);
+  if (layerPickStart) return layerPickStart;
   const renameStart = tryStartRenameCommand(name, doc, selectedIds);
   if (renameStart) return renameStart;
   const sheetStart = tryStartSheetCommand(name, doc, selectedIds);
@@ -2091,17 +2094,6 @@ function startCommandInner(
       return { nextState: null, exportAction: 'pasteClip' };
     case 'PASTEORIG':
       return { nextState: null, exportAction: 'pasteOrig' };
-    case 'LAYON':
-      return {
-        nextState: null,
-        docPatch: (d) => ({
-          ...d,
-          layers: d.layers.map((l) => ({ ...l, visible: true, frozen: false })),
-          layerIsolation: undefined,
-        }),
-        pushUndo: !doc.activeTraceId,
-        logs: ['LAYON: All layers turned On and Thawed.'],
-      };
     case 'LAYUNISO': {
       const { doc: nextDoc, restoredFromSnapshot } = unisolateLayersDoc(doc);
       return {
@@ -2113,47 +2105,6 @@ function startCommandInner(
             ? 'LAYUNISO: Restored layers to pre-isolation state (preserving new layers).'
             : 'LAYUNISO: All layers turned On.',
         ],
-      };
-    }
-    case 'LAYISO':
-    case 'LAYOFF':
-    case 'LAYLCK':
-    case 'LAYULK': {
-      // The layer as the table spells it: an object may name it in another letter case ("Walls" for WALLS).
-      // LAYULK and LAYISO take a selected object on a locked layer too (selEntities leaves those out; laast-lag-besked-01).
-      const pickedForLayer =
-        name === 'LAYULK' || name === 'LAYISO'
-          ? splitLocked(doc, selectedIds).locked[0] ?? selEntities[0]
-          : selEntities[0];
-      const targetLayer = pickedForLayer ? getLayer(doc, pickedForLayer.layer).name : doc.currentLayer;
-      if (name === 'LAYISO') {
-        return {
-          nextState: null,
-          docPatch: (d) => isolateLayerDoc(d, targetLayer),
-          pushUndo: !doc.activeTraceId,
-          logs: [`LAYISO: Isolated layer "${targetLayer}".`],
-        };
-      }
-      if (name === 'LAYOFF') {
-        return {
-          nextState: null,
-          docPatch: (d) => ({ ...d, layers: d.layers.map((l) => (l.name === targetLayer ? { ...l, visible: false } : l)) }),
-          pushUndo: !doc.activeTraceId,
-          logs: [`LAYOFF: Turned off layer "${targetLayer}".`],
-        };
-      }
-      if (doc.activeTraceId) {
-        return {
-          nextState: null,
-          logs: ['TRACE mode active: base drawing is protected (read-only). Exit Trace to lock or unlock base layers.'],
-        };
-      }
-      const lock = name === 'LAYLCK';
-      return {
-        nextState: null,
-        docPatch: (d) => ({ ...d, layers: d.layers.map((l) => (l.name === targetLayer ? { ...l, locked: lock } : l)) }),
-        pushUndo: true,
-        logs: [`${name}: ${lock ? 'Locked' : 'Unlocked'} layer "${targetLayer}".`],
       };
     }
     case 'UCS':
@@ -3656,6 +3607,8 @@ function handleCommandPointInner(
 ): CommandActionResult {
   const layerMergePt = tryHandleLayerMergePoint(state, worldPt, doc, pickTol);
   if (layerMergePt) return layerMergePt;
+  const layerPickPt = tryHandleLayerPickPoint(state, worldPt, doc, pickTol);
+  if (layerPickPt) return layerPickPt;
   const arrayPt = handleArrayPromptPoint(state, worldPt, doc, pickTol);
   if (arrayPt) return arrayPt;
   if (state.name === 'ROTATE') {
@@ -6647,6 +6600,8 @@ function handleCommandInputInner(
   if (findBlocksIn) return findBlocksIn;
   const layerMergeIn = tryHandleLayerMergeInput(state, rawInput, doc);
   if (layerMergeIn) return layerMergeIn;
+  const layerPickIn = tryHandleLayerPickInput(state, rawInput, doc, cursorWorld, pickTol);
+  if (layerPickIn) return layerPickIn;
   const renameIn = tryHandleRenameInput(state, rawInput, doc);
   if (renameIn) return renameIn;
   const sheetIn = tryHandleSheetCommandInput(state, rawInput, doc);

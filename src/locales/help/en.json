@@ -391,7 +391,8 @@
         "Toggle LWT on the Status Bar to preview real millimeter lineweights on screen.",
         "Run PURGE to remove unused layers, blocks, and styles from heavy imported drawings.",
         "Insert › Rename (RENAME) gives a block, layer, text style or dimension style a new name, and everything that uses it follows in one Undo step. Names keep the letters you type: Walls stays Walls, and Walls and WALLS count as the same name.",
-        "The current layer cannot be frozen; making a frozen layer current thaws it. The filter in the Layers panel finds the layers whose names begin with the text you type; * stands for any characters and ? for one (E-* finds every layer that begins with E-)."
+        "The current layer cannot be frozen; making a frozen layer current thaws it. The filter in the Layers panel finds the layers whose names begin with the text you type; * stands for any characters and ? for one (E-* finds every layer that begins with E-).",
+        "Layer commands (LAYMCUR, LAYFRZ, LAYOFF, LAYLCK, LAYULK, LAYISO) work both ways: select an object first, or start the command and click objects on the drawing (including inside blocks and Xrefs). LAYFRZ and LAYOFF accept multiple clicks until Enter or Esc in one Undo step. The current layer is never turned off silently (LAYOFF asks Yes/No) or frozen. LAYON turns on off layers only without thawing frozen layers; LAYTHW thaws frozen layers only."
       ]
     },
     "blocks-xrefs": {

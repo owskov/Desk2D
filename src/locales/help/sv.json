@@ -419,7 +419,8 @@
         "Slå på LWT i statusfältet för att förhandsgranska verkliga linjetjocklekar i millimeter på skärmen.",
         "Kör PURGE för att rensa oanvända lager, block och stilar ur tunga importerade ritningar.",
         "Infoga › Byt namn (RENAME) ger ett block, ett lager, en textstil eller en måttstil ett nytt namn, och allt som använder det följer med i ett ångra-steg. Namn behåller bokstäverna du skriver: Väggar förblir Väggar, och Väggar och VÄGGAR är samma namn.",
-        "Det aktuella lagret kan inte frysas; gör du ett fryst lager aktuellt tinas det. Filtret i panelen Lager hittar de lager vars namn börjar med texten du skriver; * står för valfria tecken och ? för ett (E-* hittar alla lager som börjar med E-)."
+        "Det aktuella lagret kan inte frysas; gör du ett fryst lager aktuellt tinas det. Filtret i panelen Lager hittar de lager vars namn börjar med texten du skriver; * står för valfria tecken och ? för ett (E-* hittar alla lager som börjar med E-).",
+        "Lagerkommandona (LAYMCUR, LAYFRZ, LAYOFF, LAYLCK, LAYULK, LAYISO) fungerar åt båda hållen: markera ett objekt först eller starta kommandot och klicka på objekt i ritningen (även i block och Xrefs). LAYFRZ och LAYOFF tar flera klick i följd fram till Enter eller Esc i ett enda Ångra-steg. Det aktuella lagret slås aldrig av i tysthet (LAYOFF frågar Ja/Nej) och kan inte frysas. LAYON slår bara på avstängda lager utan att tina frysta lager; LAYTHW tinar bara frysta lager."
       ]
     },
     "blocks-xrefs": {

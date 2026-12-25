@@ -91,7 +91,7 @@ describe('LAYISO / LAYUNISO active layer restoration and status bar restore butt
     const iso1 = runCmd(start, 'LAYISO', ['eEl']);
     expect(iso1.currentLayer).toBe('EL');
     // Second isolation directly onto VVS
-    const iso2 = runCmd({ ...iso1, currentLayer: 'VVS' }, 'LAYISO');
+    const iso2 = runCmd(iso1, 'LAYISO', ['eVvs']);
     expect(iso2.currentLayer).toBe('VVS');
     expect(iso2.layers.find((l) => l.name === 'EL')?.visible).toBe(false);
     expect(iso2.layers.find((l) => l.name === 'VVS')?.visible).toBe(true);

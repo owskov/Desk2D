@@ -52,12 +52,13 @@ export const VisibilityStatus = React.memo(({ entities, layers, activeSpace, cur
     () =>
       off > 0 &&
       canRestoreIsolatedLayers({
+        entities,
         layers,
         currentLayer: currentLayer ?? '0',
         layerIsolation,
         activeTraceId,
       }),
-    [off, layers, currentLayer, layerIsolation, activeTraceId],
+    [off, entities, layers, currentLayer, layerIsolation, activeTraceId],
   );
 
   if (!hidden && !off && !frozen) return null;

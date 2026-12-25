@@ -407,7 +407,8 @@
         "Slå på LWT på statuslinjen for å forhåndsvise reelle millimeter-linjetykkelser på skjermen.",
         "Kjør PURGE (rydd ubrukte) for å fjerne ubrukte lag, blokker og stiler fra tunge importerte tegninger.",
         "Sett inn › Gi nytt navn (RENAME) gir en blokk, et lag, en tekststil eller en målstil et nytt navn, og alt som bruker den, følger med i ett angretrinn. Navn beholder bokstavene du skriver: Vegger forblir Vegger, og Vegger og VEGGER er samme navn.",
-        "Gjeldende lag kan ikke fryses; gjør du et frosset lag gjeldende, tines det. Filteret i panelet Lag finner lagene der navnet begynner med teksten du skriver; * står for vilkårlige tegn og ? for ett (E-* finner alle lag som begynner med E-)."
+        "Gjeldende lag kan ikke fryses; gjør du et frosset lag gjeldende, tines det. Filteret i panelet Lag finner lagene der navnet begynner med teksten du skriver; * står for vilkårlige tegn og ? for ett (E-* finner alle lag som begynner med E-).",
+        "Lagkommandoene (LAYMCUR, LAYFRZ, LAYOFF, LAYLCK, LAYULK, LAYISO) fungerer begge veier: velg et objekt først, eller start kommandoen og klikk på objekter i tegningen (også inni blokker og Xref). LAYFRZ og LAYOFF tar flere klikk etter hverandre til Enter eller Esc i ett Angre-trinn. Gjeldende lag slås aldri av stille (LAYOFF spør Ja/Nei) og kan ikke fryses. LAYON slår bare på avslåtte lag uten å tine fryste lag; LAYTHW tiner bare fryste lag."
       ]
     },
     "blocks-xrefs": {

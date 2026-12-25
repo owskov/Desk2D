@@ -1318,6 +1318,15 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
             layers: src.layerIsolation.layers as CadDocument['layers'],
             previousCurrentLayer: src.layerIsolation.previousCurrentLayer,
             isolatedCurrentLayer: src.layerIsolation.isolatedCurrentLayer,
+            ...(isPlainObject(src.layerIsolation.xrefLayers)
+              ? {
+                  xrefLayers: Object.fromEntries(
+                    Object.entries(src.layerIsolation.xrefLayers).filter(
+                      ([, v]) => Array.isArray(v) && v.every(isValidLayerRecord),
+                    ),
+                  ) as Record<string, CadDocument['layers']>,
+                }
+              : {}),
           })
         : undefined,
     groups: isPlainObject(src.groups) ? (src.groups as CadDocument['groups']) : {},

@@ -395,7 +395,8 @@
         "Activa LWT en la Barra de estado para previsualizar en pantalla los grosores de línea reales en milímetros.",
         "Ejecuta PURGE para eliminar capas, bloques y estilos no utilizados en dibujos importados pesados.",
         "Insertar › Renombrar (RENAME) da un nombre nuevo a un bloque, una capa, un estilo de texto o un estilo de cota, y todo lo que lo usa lo sigue en un solo paso de deshacer. Los nombres conservan las letras que usted escribe: Muros sigue siendo Muros, y Muros y MUROS son el mismo nombre.",
-        "La capa actual no se puede inutilizar; si hace actual una capa inutilizada, se reutiliza. El filtro del panel Capas encuentra las capas cuyo nombre empieza por el texto que escribe; * representa cualquier número de caracteres y ? uno solo (E-* encuentra todas las capas que empiezan por E-)."
+        "La capa actual no se puede inutilizar; si hace actual una capa inutilizada, se reutiliza. El filtro del panel Capas encuentra las capas cuyo nombre empieza por el texto que escribe; * representa cualquier número de caracteres y ? uno solo (E-* encuentra todas las capas que empiezan por E-).",
+        "Los comandos de capa (LAYMCUR, LAYFRZ, LAYOFF, LAYLCK, LAYULK, LAYISO) funcionan en ambos sentidos: seleccione un objeto primero o inicie el comando y haga clic en objetos del dibujo (también dentro de bloques y Xrefs). LAYFRZ y LAYOFF admiten varios clics hasta Enter o Esc en un solo paso de Deshacer. La capa actual nunca se apaga en silencio (LAYOFF pregunta Sí/No) ni se congela. LAYON solo activa capas apagadas sin descongelar capas congeladas; LAYTHW solo descongela capas congeladas."
       ]
     },
     "blocks-xrefs": {

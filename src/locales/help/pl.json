@@ -392,7 +392,8 @@
         "Przełącz LWT na Pasku stanu, aby podglądać rzeczywiste milimetrowe szerokości linii na ekranie.",
         "Uruchom PURGE, aby usunąć nieużywane warstwy, bloki i style z ciężkich zaimportowanych rysunków.",
         "Wstaw › Zmień nazwę (RENAME) nadaje nową nazwę blokowi, warstwie, stylowi tekstu lub stylowi wymiarowania, a wszystko, co go używa, podąża za nim w jednym kroku cofania. Nazwy zachowują litery, które wpisujesz: Ściany pozostają Ściany, a Ściany i ŚCIANY to ta sama nazwa.",
-        "Bieżącej warstwy nie można zamrozić; ustawienie zamrożonej warstwy jako bieżącej odmraża ją. Filtr w panelu Warstwy znajduje warstwy, których nazwa zaczyna się od wpisanego tekstu; * oznacza dowolne znaki, a ? jeden znak (E-* znajduje każdą warstwę zaczynającą się od E-)."
+        "Bieżącej warstwy nie można zamrozić; ustawienie zamrożonej warstwy jako bieżącej odmraża ją. Filtr w panelu Warstwy znajduje warstwy, których nazwa zaczyna się od wpisanego tekstu; * oznacza dowolne znaki, a ? jeden znak (E-* znajduje każdą warstwę zaczynającą się od E-).",
+        "Polecenia warstw (LAYMCUR, LAYFRZ, LAYOFF, LAYLCK, LAYULK, LAYISO) działają w obie strony: najpierw wybierz obiekt albo uruchom polecenie i klikaj obiekty na rysunku (także wewnątrz bloków i Xref). LAYFRZ i LAYOFF przyjmują wiele kliknięć aż do Enter lub Esc w jednym kroku Cofnij. Bieżąca warstwa nigdy nie jest wyłączana po cichu (LAYOFF pyta Tak/Nie) ani zamrażana. LAYON włącza tylko wyłączone warstwy bez rozmrażania zamrożonych; LAYTHW rozmraża tylko zamrożone warstwy."
       ]
     },
     "blocks-xrefs": {

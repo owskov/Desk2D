@@ -10,6 +10,7 @@ import { SUPPORTED_APP_LANGUAGES, UI_TRANSLATIONS, loadAppLanguage, type AppLang
 const FILES = [
   'engine/v3Commands.ts', 'engine/v4Commands.ts', 'engine/v5Commands.ts', 'engine/powerEditCommands.ts',
   'engine/blockXrefCommands.ts', 'engine/symbolDomainCommands.ts', 'engine/sheetCommands.ts', 'engine/camCommands.ts',
+  'engine/layerPickCommands.ts',
 ];
 // The dialogs that write history lines through onLog / onApplyDoc. In the command runner only the lines of this task
 // (HATCH on picked loops, BOUNDARY, the PLACEBLOCK prompt, SELECTALL and the AUDIT / BLOCK selection lines) are

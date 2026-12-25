@@ -2,8 +2,8 @@ const near = (a, b, tol = 1e-4) => Math.abs(a - b) <= tol;
 
 export default {
   id: 'breakatpoint_layuniso',
-  title: 'BREAKATPOINT two-step with OSNAP & preselection, BREAK First point with OSNAP, LAYISO/LAYUNISO active layer & status restore button',
-  commands: ['BREAKATPOINT', 'BREAK', 'LAYISO', 'LAYUNISO'],
+  title: 'BREAKATPOINT/BREAK OSNAP, LAYISO/LAYUNISO active layer & status button, verb-first LAYMCUR/LAYFRZ/LAYOFF/LAYON/LAYTHW/LAYLCK/LAYULK',
+  commands: ['BREAKATPOINT', 'BREAK', 'LAYISO', 'LAYUNISO', 'LAYMCUR', 'LAYFRZ', 'LAYOFF', 'LAYON', 'LAYTHW', 'LAYLCK', 'LAYULK'],
   async run(ctx) {
     const { assert, getActiveDoc, worldToPagePoint, waitRaf, submitCli } = ctx;
     const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 800 }, enablePreview: false });
@@ -201,6 +201,109 @@ export default {
         assert(doc.layers.find((l) => l.name === '0')?.visible === true, 'Layer 0 must be visible again');
         assert(doc.layers.find((l) => l.name === 'SKJULT')?.visible === false, 'SKJULT must stay off');
         return 'LAYUNISO restored active layer, kept manual choice, handled double LAYISO, undo & status button';
+      });
+
+      await ctx.recordStep('Layer commands verb-first', 'LAYMCUR, multi-pick LAYOFF/LAYFRZ, active-layer guard, LAYON/LAYTHW separation & single-step Undo', 'Real mouse', async () => {
+        await ctx.startBlankViaRibbon(page);
+        for (const cmd of [
+          '-LAYER', 'N', 'VAEG', 'N', 'EL', 'N', 'VVS', 'N', 'LAAST',
+          'LO', 'LAAST', '',
+          'LINE', '0,0', '200,0', '',
+          '-LAYER', 'S', 'VAEG', '',
+          'LINE', '0,50', '200,50', '',
+          '-LAYER', 'S', 'EL', '',
+          'LINE', '0,100', '200,100', '',
+          '-LAYER', 'S', 'VVS', '',
+          'LINE', '0,150', '200,150', '',
+          '-LAYER', 'S', 'LAAST', '',
+          'LINE', '0,200', '200,200', '',
+          '-LAYER', 'S', '0', '',
+          'ZE',
+        ]) {
+          await submitCli(page, cmd);
+        }
+        await waitRaf(page);
+
+        // 1. LAYMCUR verb-first (nothing selected): click EL line -> EL becomes current; Undo restores 0
+        await submitCli(page, 'LAYMCUR');
+        await waitRaf(page);
+        assert((await state()).activeCommand?.name === 'LAYMCUR', 'LAYMCUR must ask for an object when nothing is selected');
+        await click(100, 100);
+        let doc = await getActiveDoc(page);
+        assert(doc.currentLayer === 'EL', `LAYMCUR must set current layer to EL, got ${doc.currentLayer}`);
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert(doc.currentLayer === '0', `Undo after LAYMCUR must restore layer 0, got ${doc.currentLayer}`);
+
+        // 2. LAYOFF verb-first: click empty canvas -> stays in LAYOFF; click VAEG & LAAST (locked) -> both off;
+        //    click active layer 0 -> asks [Yes/No], click No -> stays on; Enter exits; ONE Ctrl+Z restores both!
+        await submitCli(page, 'LAYOFF');
+        await waitRaf(page);
+        assert((await state()).activeCommand?.name === 'LAYOFF', 'LAYOFF with nothing selected must ask for an object, not turn off current layer');
+        doc = await getActiveDoc(page);
+        assert(doc.layers.find((l) => l.name === '0')?.visible === true, 'Current layer 0 must stay on at LAYOFF start');
+        await click(100, 50); // VAEG
+        await click(100, 200); // LAAST (locked layer can still be turned off!)
+        doc = await getActiveDoc(page);
+        assert(doc.layers.find((l) => l.name === 'VAEG')?.visible === false, 'VAEG must be off');
+        assert(doc.layers.find((l) => l.name === 'LAAST')?.visible === false, 'Locked layer LAAST must be off');
+        assert(doc.layers.find((l) => l.name === 'LAAST')?.locked === true, 'LAAST must stay locked');
+        await click(100, 0); // Current layer 0 -> asks [Yes/No]
+        const noChip = page.locator('.cli-opt-chip', { hasText: /^No$|^Nej$/i }).first();
+        await noChip.waitFor({ state: 'visible', timeout: 4000 });
+        await noChip.click();
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert(doc.layers.find((l) => l.name === '0')?.visible === true, 'Declining must keep current layer 0 on');
+        await page.keyboard.press('Enter');
+        await waitRaf(page);
+        assert((await state()).activeCommand === null, 'Enter must finish LAYOFF');
+
+        // Single Undo restores BOTH VAEG and LAAST in one step!
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert(doc.layers.find((l) => l.name === 'VAEG')?.visible === true && doc.layers.find((l) => l.name === 'LAAST')?.visible === true, 'One Undo must restore all layers turned off in the LAYOFF session');
+
+        // 3. LAYFRZ verb-first: click active layer 0 -> refused, stays in LAYFRZ; click EL & VVS -> frozen; Enter finishes
+        await submitCli(page, 'LAYFRZ');
+        await waitRaf(page);
+        await click(100, 0); // refused (current layer)
+        assert((await state()).activeCommand?.name === 'LAYFRZ', 'LAYFRZ must stay active after current-layer refusal');
+        await click(100, 100); // EL
+        await click(100, 150); // VVS
+        await page.keyboard.press('Enter');
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert(doc.layers.find((l) => l.name === 'EL')?.frozen === true && doc.layers.find((l) => l.name === 'VVS')?.frozen === true, 'EL and VVS must be frozen');
+
+        // Also turn off VAEG so we have 1 off + 2 frozen
+        await submitCli(page, 'LAYOFF');
+        await waitRaf(page);
+        await click(100, 50);
+        await page.keyboard.press('Enter');
+        await waitRaf(page);
+
+        // 4. LAYON turns on VAEG ONLY — EL & VVS MUST stay frozen!
+        await submitCli(page, 'LAYON');
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert(doc.layers.find((l) => l.name === 'VAEG')?.visible === true, 'LAYON must turn on VAEG');
+        assert(doc.layers.find((l) => l.name === 'EL')?.frozen === true && doc.layers.find((l) => l.name === 'VVS')?.frozen === true, 'LAYON must NOT thaw frozen layers');
+
+        // Turn VAEG off again, then LAYTHW thaws EL & VVS ONLY — VAEG MUST stay off!
+        await submitCli(page, 'LAYOFF');
+        await waitRaf(page);
+        await click(100, 50);
+        await page.keyboard.press('Enter');
+        await waitRaf(page);
+        await submitCli(page, 'LAYTHW');
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert(doc.layers.find((l) => l.name === 'EL')?.frozen === false && doc.layers.find((l) => l.name === 'VVS')?.frozen === false, 'LAYTHW must thaw EL and VVS');
+        assert(doc.layers.find((l) => l.name === 'VAEG')?.visible === false, 'LAYTHW must NOT turn on off layer VAEG');
+        return 'Verb-first LAYMCUR, multi-pick LAYOFF/LAYFRZ, active-layer guard, single-step Undo, LAYON/LAYTHW verified';
       });
 
       assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Zero page/console errors');

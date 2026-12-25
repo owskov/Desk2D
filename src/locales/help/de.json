@@ -429,7 +429,8 @@
         "Aktivieren Sie LWT in der Statusleiste, um echte Millimeter-Linienstärken direkt am Bildschirm anzuzeigen.",
         "Führen Sie PURGE aus, um unbenutzte Layer, Blöcke und Stile aus großen importierten Zeichnungen zu bereinigen.",
         "Einfügen › Umbenennen (RENAME) gibt einem Block, Layer, Textstil oder Bemaßungsstil einen neuen Namen, und alles, was ihn verwendet, folgt in einem Rückgängig-Schritt. Namen behalten die Buchstaben, die Sie eingeben: Wände bleibt Wände, und Wände und WÄNDE gelten als derselbe Name.",
-        "Der aktuelle Layer kann nicht gefroren werden; machen Sie einen gefrorenen Layer aktuell, wird er getaut. Der Filter im Bereich Layer findet die Layer, deren Name mit dem eingegebenen Text beginnt; * steht für beliebige Zeichen und ? für eines (E-* findet jeden Layer, der mit E- beginnt)."
+        "Der aktuelle Layer kann nicht gefroren werden; machen Sie einen gefrorenen Layer aktuell, wird er getaut. Der Filter im Bereich Layer findet die Layer, deren Name mit dem eingegebenen Text beginnt; * steht für beliebige Zeichen und ? für eines (E-* findet jeden Layer, der mit E- beginnt).",
+        "Layer-Befehle (LAYMCUR, LAYFRZ, LAYOFF, LAYLCK, LAYULK, LAYISO) funktionieren in beiden Richtungen: Wählen Sie zuerst ein Objekt aus oder starten Sie den Befehl und klicken Sie Objekte in der Zeichnung an (auch in Blöcken und Xrefs). LAYFRZ und LAYOFF nehmen mehrere Klicks bis Enter oder Esc in einem Rückgängig-Schritt an. Der aktuelle Layer wird nie stillschweigend ausgeschaltet (LAYOFF fragt Ja/Nein) oder gefroren. LAYON schaltet nur ausgeschaltete Layer ein, ohne gefrorene zu tauen; LAYTHW taut nur gefrorene Layer."
       ]
     },
     "blocks-xrefs": {

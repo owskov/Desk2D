@@ -406,7 +406,8 @@
         "Ative LWT na Barra de status para visualizar na tela as espessuras reais de linha em milímetros.",
         "Execute PURGE para remover camadas, blocos e estilos não utilizados de desenhos importados pesados.",
         "Inserir › Renomear (RENAME) dá um novo nome a um bloco, camada, estilo de texto ou estilo de cota, e tudo o que o usa acompanha em uma única etapa de desfazer. Os nomes mantêm as letras que você digita: Paredes continua Paredes, e Paredes e PAREDES são o mesmo nome.",
-        "A camada atual não pode ser congelada; tornar atual uma camada congelada a descongela. O filtro do painel Camadas encontra as camadas cujo nome começa com o texto que você digita; * representa quaisquer caracteres e ? um só (E-* encontra todas as camadas que começam com E-)."
+        "A camada atual não pode ser congelada; tornar atual uma camada congelada a descongela. O filtro do painel Camadas encontra as camadas cujo nome começa com o texto que você digita; * representa quaisquer caracteres e ? um só (E-* encontra todas as camadas que começam com E-).",
+        "Os comandos de camada (LAYMCUR, LAYFRZ, LAYOFF, LAYLCK, LAYULK, LAYISO) funcionam nos dois sentidos: selecione um objeto primeiro ou inicie o comando e clique nos objetos do desenho (inclusive dentro de blocos e Xrefs). LAYFRZ e LAYOFF aceitam vários cliques até Enter ou Esc em uma única etapa de Desfazer. A camada atual nunca é desligada silenciosamente (LAYOFF pergunta Sim/Não) nem congelada. LAYON liga apenas camadas desligadas sem descongelar camadas congeladas; LAYTHW descongela apenas camadas congeladas."
       ]
     },
     "blocks-xrefs": {
