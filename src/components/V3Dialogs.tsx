@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import type { PlotMemoryHandle } from '@core/plotChoices';
 import { AliasEditor } from './AliasEditor';
 import { historyLine, historyLineCount } from '@core/historyMessage';
 import { ToleranceBuilder } from './ToleranceBuilder';
@@ -143,6 +144,8 @@ export interface V3DialogsProps {
   onWBlockExport?: (req: WBlockRequest) => void;
   onUxOverlayChange?: (overlay: UxCanvasOverlay | null) => void;
   uiLang?: AppLanguage;
+  /** The PDF dialog's choices for the active drawing (Publish PDF shares the title-block choice of a model-only drawing). */
+  plotMemory?: PlotMemoryHandle;
 }
 
 export const V3Dialogs: React.FC<V3DialogsProps> = (props) => {

@@ -90,8 +90,11 @@ import {
   openLayersLabel,
   sheetPrintsNothing,
 } from '@core/index';
-import { autoLayoutNameForPaper, clearDemoTitleFields, defaultPublishLayouts, paperLayoutsForPublishing, resolveSheetTitle, sheetHasOwnTitleArea } from '@core/paperSheet';
+import { autoLayoutNameForPaper, clearDemoTitleFields, defaultPublishLayouts, paperLayoutsForPublishing, resolveSheetTitle } from '@core/paperSheet';
 import { isUserSheetTitle } from '@core/titleBlockFile';
+import { findOwnTitleBlock, titleBlockIsDefault } from '@core/titleBlockDetect';
+import { pickPlotChoiceFields, type PlotMemoryHandle } from '@core/plotChoices';
+import { OwnTitleBlockHint } from './OwnTitleBlockHint';
 import { applyLegibleDimScale, checkDimLegibility, MIN_PRINTED_DIM_TEXT_MM, parsePlotScaleText, TARGET_PRINTED_DIM_TEXT_MM } from '@core/dimLegibility';
 import type { AssociativeArrayMeta } from '@core/index';
 import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, UndoControlMode } from '@scripting/index';
@@ -183,12 +186,6 @@ const V3_DIALOG_SET = new Set<string>([
   'spell', 'aliases', 'field', 'attributes', 'preflight', 'wireReport', 'wblock',
 ]);
 
-/** PDF dialog choices kept while the user checks an item in the Pre-Export Check, restored on the way back. */
-export interface PlotDraft {
-  cfg: LayoutConfig;
-  scaleText: string;
-}
-
 export interface MTextDraft {
   text: string;
   px: number;
@@ -238,8 +235,10 @@ interface DialogsProps {
   mtextDraft?: MTextDraft | null;
   onStartMTextPickPoint?: (draft: MTextDraft) => void;
   /** From the PDF dialog: the item to check and the dialog choices to restore (dialogTab `return`). */
-  onOpenPreExportCheck?: (focusKey?: string, plotDraft?: PlotDraft) => void;
-  plotDraft?: PlotDraft | null;
+  /** Open the Pre-Export Check; `fromPlot` shows its way back to the PDF dialog. */
+  onOpenPreExportCheck?: (focusKey?: string, fromPlot?: boolean) => void;
+  /** The PDF dialog's choices for the active drawing (kept per drawing while the app runs). */
+  plotMemory?: PlotMemoryHandle;
   onOpenSymbolLibrary?: () => void;
   onOpenStandardParts?: (kind?: StandardPartKind) => void;
   onOpenCreateBlock?: () => void;
@@ -618,7 +617,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             doc={props.exportDoc ?? doc}
             uiLang={props.uiLang ?? 'en'}
             initialTiled={props.dialogTab === 'tiled'}
-            initialDraft={props.dialogTab === 'return' ? props.plotDraft ?? undefined : undefined}
+            memory={props.plotMemory}
             onClose={onClose}
             onSaveLayout={props.onSaveLayout}
             onExportPdf={props.onExportPdf}
@@ -928,6 +927,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             userAliasesActive={props.userAliasesActive}
             onSetUserAliases={props.onSetUserAliases}
             lispCommands={props.lispCommands}
+            plotMemory={props.plotMemory}
           />
         )}
       </div>
@@ -939,40 +939,63 @@ const PlotModal: React.FC<{
   doc: CadDocument;
   uiLang?: AppLanguage;
   initialTiled?: boolean;
-  /** Choices to restore when coming back from the Pre-Export Check. */
-  initialDraft?: PlotDraft;
+  /** The choices of the last PDF dialog on this drawing, and where to keep these. */
+  memory?: PlotMemoryHandle;
   onClose: () => void;
   onSaveLayout: (l: LayoutConfig) => void;
   onExportPdf: (l: LayoutConfig, nestChoice?: 'sheets' | 'whole') => void;
-  onOpenPreExportCheck?: (focusKey?: string, plotDraft?: PlotDraft) => void;
+  onOpenPreExportCheck?: (focusKey?: string, fromPlot?: boolean) => void;
   /** Open Publish PDF (all sheets in one PDF). */
   onOpenPublish?: () => void;
   /** Raise the dimension overall scale so dimensions print legibly at 1:scale (one undo step). */
   onFixDimScale?: (scale: number, log: string) => void;
   /** Open Layers (the way out when nothing on the sheet prints). */
   onOpenLayers?: () => void;
-}> = ({ doc, uiLang = 'en', initialTiled = false, initialDraft, onClose, onSaveLayout, onExportPdf, onOpenPreExportCheck, onOpenPublish, onFixDimScale, onOpenLayers }) => {
+}> = ({ doc, uiLang = 'en', initialTiled = false, memory, onClose, onSaveLayout, onExportPdf, onOpenPreExportCheck, onOpenPublish, onFixDimScale, onOpenLayers }) => {
   const { tr, trFmt } = useUiI18n();
   const initial =
     doc.layouts.find((l) => l.id === doc.activeSpace) ?? paperLayoutsForPublishing(doc)[0];
-  const [cfg, setCfg] = useState<LayoutConfig>(() => initialDraft?.cfg ?? {
-    // No demo author/number/revision in the title block; an auto sheet name follows its paper.
-    ...clearDemoTitleFields(initial),
-    name: autoLayoutNameForPaper(initial.name, initial.paperSize),
-    title: resolveSheetTitle(initial, doc.name),
-    // The title filled in here is not the user's until they change it (no title block in a DWG/DXF for it).
-    autoTitle: isUserSheetTitle(initial, doc.name) ? initial.autoTitle : resolveSheetTitle(initial, doc.name),
-    includeLayers: initial.includeLayers ?? false,
-    pdfA: initial.pdfA ?? false,
-    tiledPrint: initialTiled ? true : Boolean(initial.tiledPrint),
-    tileOverlapMm: initial.tileOverlapMm ?? 10,
-    tileCropMarks: initial.tileCropMarks ?? true,
-    tileScale: initial.tileScale ?? 1,
-    autoDarkenLightColors: initial.autoDarkenLightColors ?? true,
+  // No sheets, or an auto sheet nobody set up: Desk2D's title block is only a default there, not the user's choice.
+  const tbDefault = titleBlockIsDefault(doc, initial);
+  // The drawing's own title block (Desk2D's, a block with attributes, lines and text, or the sheet's own band).
+  const ownTitle = useMemo(() => findOwnTitleBlock(doc, initial), [doc, initial]);
+  const freshCfg = (): LayoutConfig => {
+    const c: LayoutConfig = {
+      // No demo author/number/revision in the title block; an auto sheet name follows its paper.
+      ...clearDemoTitleFields(initial),
+      name: autoLayoutNameForPaper(initial.name, initial.paperSize),
+      title: resolveSheetTitle(initial, doc.name),
+      // The title filled in here is not the user's until they change it (no title block in a DWG/DXF for it).
+      autoTitle: isUserSheetTitle(initial, doc.name) ? initial.autoTitle : resolveSheetTitle(initial, doc.name),
+      includeLayers: initial.includeLayers ?? false,
+      pdfA: initial.pdfA ?? false,
+      tiledPrint: initialTiled ? true : Boolean(initial.tiledPrint),
+      tileOverlapMm: initial.tileOverlapMm ?? 10,
+      tileCropMarks: initial.tileCropMarks ?? true,
+      tileScale: initial.tileScale ?? 1,
+      autoDarkenLightColors: initial.autoDarkenLightColors ?? true,
+    };
+    // There, the drawing's own title block turns Desk2D's off (imported sheets got the same rule when read).
+    if (tbDefault) {
+      const chosen = memory?.modelTitleBlock();
+      if (chosen !== undefined) c.showTitleBlock = chosen;
+      else if (ownTitle.status === 'found') c.showTitleBlock = false;
+    }
+    return c;
+  };
+  // Every way out (Download, Cancel, Esc, the check, Layers, Publish PDF, another tab or sheet) keeps the choices; the
+  // way back shows them again on this sheet of this drawing. The sheet's viewports and objects always come from now.
+  const [recall, setRecall] = useState(() => memory?.recall(initial) ?? null);
+  const [cfg, setCfg] = useState<LayoutConfig>(() => {
+    const c = freshCfg();
+    if (!recall) return c;
+    const restored = { ...c, ...recall.choices.fields };
+    if (tbDefault && memory?.modelTitleBlock() !== undefined) restored.showTitleBlock = c.showTitleBlock;
+    if (initialTiled) restored.tiledPrint = true;
+    return restored;
   });
   const startCfg = useRef(cfg).current;
-  // The sheet's own title block sits where Desk2D's would be printed (the importer then turns Desk2D's off).
-  const ownTitleArea = useMemo(() => sheetHasOwnTitleArea(doc, initial), [doc, initial]);
+  const openedSheet = useRef(initial).current;
   // Plot makes one sheet; with several sheets, Publish PDF makes them all in one file.
   const publishSheetCount = defaultPublishLayouts(doc.layouts).length;
   const openPublish = () => {
@@ -1006,14 +1029,31 @@ const PlotModal: React.FC<{
     [doc, dimFixScale],
   );
   // The scale field takes "50" or "1:50" as the label says; anything else is flagged, never silently changed.
-  const [scaleText, setScaleText] = useState(() => initialDraft?.scaleText ?? String(cfg.scale));
+  const [scaleText, setScaleText] = useState(() => recall?.choices.scaleText ?? String(cfg.scale));
   // Would a fixed scale push part of the drawing off the sheet or under the title block? Same extents and
   // model window as the PDF writer. The extents are scanned once per drawing, not per keystroke.
   // After 2D Nesting the dialog shows the Sheets only / Whole drawing choice (Sheets only first, as in Publish PDF and
   // Send as ZIP), and the warning, the preview and the empty-sheet check measure what that choice writes, not the
   // originals beside the sheets (User Test R1 F1, R2 N1). Download writes it without asking again.
   const nestInfo = useMemo(() => inspectNestExport(doc), [doc]);
+  // Always starts on Sheets only: Whole drawing cuts every part twice and is for one file only (User Test R1 B4).
   const [nestSheetsOnly, setNestSheetsOnly] = useState(true);
+  const latest = useRef({ cfg, scaleText });
+  latest.current = { cfg, scaleText };
+  useEffect(() => () => {
+    const l = latest.current;
+    memory?.remember(openedSheet, { fields: pickPlotChoiceFields(l.cfg), scaleText: l.scaleText });
+    // Mounted once per opening; the memory and sheet of that opening.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const resetToDefaults = () => {
+    memory?.forget(openedSheet);
+    const c = freshCfg();
+    setCfg(c);
+    setScaleText(String(c.scale));
+    setNestSheetsOnly(true);
+    setRecall(null);
+  };
   const plotSheetsOnly = nestInfo.ask && nestSheetsOnly;
   const plotDoc = useMemo(() => (plotSheetsOnly ? nestSheetsOnlyDoc(doc) : doc), [doc, plotSheetsOnly]);
   const plotExtents = useMemo(() => modelPlotExtents(plotDoc), [plotDoc]);
@@ -1030,7 +1070,7 @@ const PlotModal: React.FC<{
   const openPreExportCheck = (focusKey?: string) => {
     if (!onOpenPreExportCheck) return;
     onClose();
-    onOpenPreExportCheck(focusKey, { cfg, scaleText });
+    onOpenPreExportCheck(focusKey, true);
   };
   const scaleInvalid = parsePlotScaleText(scaleText) === null;
 
@@ -1095,6 +1135,15 @@ const PlotModal: React.FC<{
           {nestInfo.ask && (
             <div className="span-2">
               <NestExportChoice info={nestInfo} uiLang={uiLang} sheetsOnly={nestSheetsOnly} onChange={setNestSheetsOnly} name="plot-nest" />
+            </div>
+          )}
+          {recall?.from === 'file' && (
+            // Opened again: the choices may come from another drawing with the same name, so say so (one click back).
+            <div className="plot-precheck-chip span-2" data-testid="plot-choices-recalled" role="status">
+              <span>{trFmt('The choices from your last PDF of “{file}” are back.', { file: recall.fileName ?? doc.name })}</span>
+              <button type="button" className="mini-btn" data-testid="plot-choices-defaults" onClick={resetToDefaults}>
+                {tr('Use the defaults')}
+              </button>
             </div>
           )}
           {printsNothing && (
@@ -1334,16 +1383,19 @@ const PlotModal: React.FC<{
               )}
             </label>
             <label className="check-inline">
-              <input type="checkbox" data-testid="plot-title-block" checked={cfg.showTitleBlock} onChange={(e) => setCfg({ ...cfg, showTitleBlock: e.target.checked })} />
+              <input
+                type="checkbox"
+                data-testid="plot-title-block"
+                checked={cfg.showTitleBlock}
+                onChange={(e) => {
+                  setCfg({ ...cfg, showTitleBlock: e.target.checked });
+                  // On a default page Publish PDF shows the same choice.
+                  if (tbDefault) memory?.setModelTitleBlock(e.target.checked);
+                }}
+              />
               {tr("Include Engineering Title Block")}
             </label>
-            {ownTitleArea && (
-              <span className="prop-hint" data-testid="plot-own-title-block" role="status">
-                {cfg.showTitleBlock
-                  ? tr("Desk2D's title block will be printed over the sheet's own content.")
-                  : tr("This sheet already has its own content where the title block goes, so Desk2D's title block is off.")}
-              </span>
-            )}
+            <OwnTitleBlockHint finding={ownTitle} on={cfg.showTitleBlock} testId="plot-own-title-block" />
             <label className="check-inline">
               <input type="checkbox" checked={Boolean(cfg.includeLayers)} onChange={(e) => setCfg({ ...cfg, includeLayers: e.target.checked })} />
               {tr("Include Toggleable CAD Layers (PDF OCG)")}
