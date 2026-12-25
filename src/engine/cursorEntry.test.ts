@@ -66,8 +66,13 @@ const rows: Row[] = [
   // Point steps: a typed number is a distance along the cursor direction, as before.
   { prompt: 'RECTANG Specify opposite corner or [Dimensions/Rotation]:', kind: 'point', start: 'RECTANG', flow: [P(0, 0)] },
   { prompt: 'POLYGON (* sides, Edge) Specify second endpoint of edge:', kind: 'point', start: 'POLYGON', flow: [I('6'), I('E'), P(0, 0)] },
+  { prompt: 'MEASUREGEOM (Angle) Specify first angle endpoint:', kind: 'point', start: 'MEASUREGEOM', flow: [I('A'), I('V'), P(0, 0)] },
+  { prompt: 'MEASUREGEOM (Angle) Specify second angle endpoint:', kind: 'point', start: 'MEASUREGEOM', flow: [I('A'), I('V'), P(0, 0), P(10, 0)] },
   { prompt: 'CALIBRATE (measured *): Enter true target distance:', kind: 'none', untested: 'v4 CALIBRATE is shadowed: startCommand runs the power-edit CALIBRATE first.' },
   // Steps without a base point have no field at the cursor. The number is typed on the command line.
+  { prompt: 'MEASUREGEOM (Distance) Specify first point or [Distance/Radius/Angle/ARea/Quick/eXit]:', kind: 'none', start: 'MEASUREGEOM', flow: [I('D')] },
+  { prompt: 'MEASUREGEOM (Angle) Specify angle vertex or [Distance/Radius/Angle/ARea/Quick/eXit]:', kind: 'none', start: 'MEASUREGEOM', flow: [I('A'), I('V')] },
+  { prompt: 'MEASUREGEOM (Area) Specify first corner point or [Object/Distance/Radius/Angle/ARea/Quick/eXit]:', kind: 'none', start: 'MEASUREGEOM', flow: [I('AR')] },
   { prompt: 'UCS Specify new origin point or [World/Angle]:', kind: 'none', start: 'UCS' },
   { prompt: 'UCS Enter Z-axis rotation angle in degrees:', kind: 'none', start: 'UCS', flow: [I('A')] },
   { prompt: 'DIMLINEAR Specify angle of dimension line <0>:', kind: 'none', start: 'DIMLINEAR', flow: [P(0, 0), P(10, 0), I('R')] },

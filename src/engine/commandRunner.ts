@@ -6614,7 +6614,16 @@ function handleCommandInputInner(
   if (state.name === 'MEASUREGEOM') {
     const t = rawInput.trim();
     const parsedPt = t ? parseCadInput(t, state.basePoint, cursorWorld, doc.ucs) : null;
-    return handleMeasureGeomInput(state, rawInput, doc, parsedPt?.kind === 'point' ? parsedPt.point : null, pickTol);
+    let resolvedPt: Point2D | null = parsedPt?.kind === 'point' ? parsedPt.point : null;
+    if (!resolvedPt && parsedPt?.kind === 'number' && state.basePoint && cursorWorld) {
+      const dx = cursorWorld.x - state.basePoint.x;
+      const dy = cursorWorld.y - state.basePoint.y;
+      const len = Math.hypot(dx, dy);
+      if (len > 1e-9) {
+        resolvedPt = { x: state.basePoint.x + (dx / len) * parsedPt.value, y: state.basePoint.y + (dy / len) * parsedPt.value };
+      }
+    }
+    return handleMeasureGeomInput(state, rawInput, doc, resolvedPt, pickTol);
   }
   // ELLIPSE has no isocircle: answer the I option users know with the half-axes, and keep waiting for the center.
   if (state.name === 'ELLIPSE' && state.points.length === 0 && /^(I|ISO|ISOCIRCLE)$/i.test(rawInput.trim())) {
