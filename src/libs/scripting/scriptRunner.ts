@@ -36,6 +36,7 @@ import {
   UndoControlMode,
   OBJECTS_FIRST_COMMANDS,
 } from './lisp';
+import { nextScriptEraseBuffer, restoreScriptErased, SCRIPT_OOPS_NOTHING, type ScriptEraseBuffer } from './scriptOops';
 
 export interface CadScriptResult {
   doc: CadDocument;
@@ -500,6 +501,8 @@ function* runCadScriptSteps(
   const requestedHostActionsRaw: Array<{ action: string; doc: CadDocument; seq: number }> = [];
   let activeState: ActiveCommandState | null = null;
   const suspendedStack: ActiveCommandState[] = [];
+  // OOPS in the script brings back what the latest ERASE of the same script took away (erase-oops-alt).
+  let eraseBuffer: ScriptEraseBuffer | null = null;
   const liveIds = initialSelection ? new Set(doc.entities.map((e) => e.id)) : null;
   let selection = new Set<string>(initialSelection ? [...initialSelection].filter((id) => liveIds!.has(id)) : []);
   let prevSelection = new Set<string>(selection);
@@ -648,7 +651,20 @@ function* runCadScriptSteps(
     return true;
   };
 
-  const applyResult = (res: CommandActionResult, sourceCmdName?: string) => {
+  const applyResult = (result: CommandActionResult, sourceCmdName?: string) => {
+    let res = result;
+    if (res.exportAction === 'oops') {
+      // The host's OOPS cannot see this script's erases: restore them here, or say why there is nothing to restore.
+      const { exportAction: _oops, ...rest } = res;
+      const buffer = eraseBuffer;
+      if (!buffer) {
+        res = { ...rest, logs: [...(rest.logs ?? []), SCRIPT_OOPS_NOTHING] };
+      } else {
+        const restored = restoreScriptErased(currentDoc, buffer);
+        eraseBuffer = null;
+        res = { ...rest, docPatch: () => restored.doc, pushUndo: true, logs: [...(rest.logs ?? []), restored.log] };
+      }
+    }
     let blockedByTrace = false;
     if (res.undoRedo === 'undo') {
       applyUndoOrRedo('undo');
@@ -682,6 +698,7 @@ function* runCadScriptSteps(
       }
     }
     if (!blockedByTrace && res.logs && res.logs.length > 0) logs.push(...res.logs);
+    if (!blockedByTrace) eraseBuffer = nextScriptEraseBuffer(eraseBuffer, res);
     if (!blockedByTrace && res.selection) {
       if (res.selection.size > 0) prevSelection = new Set(res.selection);
       selection = res.selection;

@@ -57,7 +57,6 @@ import {
   effectiveLinearRotation,
   effectiveDimLineIncrement,
   explodeEntity,
-  getToleranceDisplayRows,
   aciToHex,
   hexToClosestAci,
   layerColorAci,
@@ -80,6 +79,7 @@ import {
   transformEntityByMatrix,
   type XrefEntity,
 } from '@core/index';
+import { toleranceFrameText, toleranceStyleName } from '@core/gdtFrameText';
 import { evaluateFieldText } from '@scripting/index';
 import { arcLengthPrimitives } from '@export/arcLengthDimension';
 import { dimensionDstyleEntries } from '@dxf/writer';
@@ -418,6 +418,7 @@ const T = {
   DICTIONARY: 42,
   GROUP: 72,
   MTEXT: 44,
+  TOLERANCE: 46,
   BLOCK_CONTROL: 48,
   BLOCK_HEADER: 49,
   LAYER_CONTROL: 50,
@@ -629,6 +630,8 @@ type PrimBody =
   | { k: 'solid'; c1: Point2D; c2: Point2D; c3: Point2D; c4: Point2D }
   | { k: 'insert'; block: number; p: Point2D; sx: number; sy: number; rot: number; attribs: AttribSpec[]; eed?: EedBlock[] }
   | { k: 'attdef'; t: TextSpec; tag: string; prompt: string; flags: number }
+  /** A GD&T feature control frame (TOLERANCE): its text, direction and dimension style; the frame is drawn by the reader. */
+  | { k: 'tolerance'; p: Point2D; dir: Point2D; text: string; dimstyle: number }
   | {
       k: 'dimension';
       /** Object type (`T.DIMENSION_*`). */
@@ -1869,22 +1872,19 @@ class R2000Builder {
         return;
       }
       case 'tolerance': {
-        this.noteSimplified(e.type, depth);
-        const rows = getToleranceDisplayRows(e);
+        // A real TOLERANCE (dwg-tolerance): the program that opens the file draws the frame, its boxes and GD&T symbols
+        // from the text, in the dimension style it came with. Its height goes along as a DIMTXT override, the same
+        // DSTYLE data a DXF save writes, so the frame keeps its size whatever that style's text height is.
         const rot = e.rotation ?? 0;
-        const sinR = Math.sin(rot);
-        const cosR = Math.cos(rot);
-        rows.forEach((cells, rIdx) => {
-          const off = rIdx * e.height * 2;
-          this.pushText(
-            out,
-            sty,
-            { x: e.position.x + off * sinR, y: e.position.y - off * cosR },
-            e.height,
-            `[${cells.map(gdtCellToText).join('|')}]`,
-            rot,
-            'left',
-          );
+        const eed = Number.isFinite(e.height) && e.height > 0 ? dstyleEed(this.H_APPID_ACAD, [[140, 1040, e.height], [40, 1040, 1]]) : null;
+        out.push({
+          k: 'tolerance',
+          sty,
+          p: e.position,
+          dir: { x: Math.abs(Math.cos(rot)) < 1e-12 ? 0 : Math.cos(rot), y: Math.abs(Math.sin(rot)) < 1e-12 ? 0 : Math.sin(rot) },
+          text: toleranceFrameText(e, encodeText, '\n'),
+          dimstyle: this.dimstyleHandle(toleranceStyleName(e, doc)),
+          ...(eed ? { eed: [eed] } : {}),
         });
         return;
       }
@@ -3059,6 +3059,19 @@ class R2000Builder {
         this.finish(handle, w);
         return;
       }
+      case 'tolerance': {
+        // Open Design Specification §20.4.70 (R2000): no height or gap fields (R13–R14 only); then the handles.
+        const ctx = this.beginEntity(T.TOLERANCE, handle, sty, entmode, prim.eed);
+        const w = ctx.w;
+        w.P3BD(prim.p.x, prim.p.y, 0); // insertion point (DXF 10)
+        w.P3BD(prim.dir.x, prim.dir.y, 0); // x direction (DXF 11)
+        w.P3BD(0, 0, 1); // extrusion (DXF 210)
+        w.TV(prim.text); // frame text (DXF 1)
+        this.entityHandles(ctx, sty, entmode, owner, prev, next);
+        w.H(5, prim.dimstyle); // DIMSTYLE (DXF 3)
+        this.finish(handle, w);
+        return;
+      }
       case 'ellipse': {
         const ctx = this.beginEntity(T.ELLIPSE, handle, sty, entmode, prim.eed);
         const w = ctx.w;
@@ -3607,25 +3620,3 @@ function isConvexQuad(q: readonly Point2D[]): boolean {
   return true;
 }
 
-function gdtCellToText(cell: string): string {
-  return cell
-    .replace(/⌖/g, 'position')
-    .replace(/⊥/g, 'perpendicularity')
-    .replace(/∥/g, 'parallelism')
-    .replace(/◎/g, 'concentricity')
-    .replace(/⏥/g, 'flatness')
-    .replace(/⎯/g, 'straightness')
-    .replace(/○/g, 'circularity')
-    .replace(/⌭/g, 'cylindricity')
-    .replace(/⌒/g, 'profileLine')
-    .replace(/⌓/g, 'profileSurface')
-    .replace(/∠/g, 'angularity')
-    .replace(/↗/g, 'runout')
-    .replace(/⌰/g, 'totalRunout')
-    .replace(/⌯/g, 'symmetry')
-    .replace(/⌀/g, 'Ø')
-    .replace(/Ⓜ/g, '(M)')
-    .replace(/Ⓛ/g, '(L)')
-    .replace(/Ⓢ/g, '(S)')
-    .replace(/Ⓟ/g, '(P)');
-}
