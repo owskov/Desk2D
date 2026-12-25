@@ -24,6 +24,12 @@ function strokes(text) {
   return out;
 }
 const longest = (text) => strokes(text).sort((a, b) => b.len - a.len)[0];
+/** Every dash pattern `[a b ..] 0 d` set in the page, in mm (full lines left out). */
+const dashesMm = (text) => [...text.matchAll(/\[([\d. ]+)\] 0 d/g)].map((m) => m[1].trim().split(/\s+/).map((v) => Number(v) / PT_PER_MM));
+/** A plan from DXF: header LTSCALE and one 5 m DASHED line (linjetype-skala-02). */
+const dxfPlan = (ltscale) => ['0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1015', '9', '$INSUNITS', '70', '4', '9', '$LTSCALE', '40', String(ltscale),
+  '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES', '0', 'LINE', '5', 'A1', '8', '0', '6', 'DASHED', '62', '7', '10', '0', '20', '0', '30', '0', '11', '5000', '21', '0', '31', '0',
+  '0', 'ENDSEC', '0', 'EOF', ''].join('\r\n');
 const mediaMm = (text) => {
   const box = /\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/.exec(text);
   assert.ok(box, 'The PDF has no MediaBox');
@@ -64,6 +70,10 @@ export default {
       fixture.document.layouts = [{ id: 'layout-1', name: 'Layout 1 (A3)', paperSize: 'A3', orientation: 'landscape', scale: 1, monochrome: false,
         showTitleBlock: false, title: name.toUpperCase(), author: '', drawingNumber: '', revision: '', ...(viewports ? { viewports } : {}) }];
       fixture.document.entities = entities;
+      // A Desk2D drawing, even when the tab before was opened from DXF (linjetype-skala-02).
+      delete fixture.document.settings.linetypeUnits;
+      delete fixture.document.settings.psltscale;
+      delete fixture.document.settings.linetypeModelScale;
       await page.getByTestId('file-open-input').setInputFiles({
         name: `${name}.f2d`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fixture)),
       });
@@ -146,6 +156,24 @@ export default {
         assert.ok(near(bar.len / PT_PER_MM, 100, 0.1), `${pdf.name}: 5000 mm at 1:50 is ${(bar.len / PT_PER_MM).toFixed(2)} mm`);
         assert.ok(near(bar.width / PT_PER_MM, 0.5, 0.01), `${pdf.name}: lineweight ${(bar.width / PT_PER_MM).toFixed(3)} mm at 1:50`);
         return `${pdf.name}: ${w.toFixed(1)} × ${h.toFixed(1)} mm, wall ${(bar.len / PT_PER_MM).toFixed(2)} mm`;
+      });
+
+      // linjetype-skala-02 (F5): a Desk2D plan keeps its readable pattern at 1:50; a DXF plan follows LTSCALE as in DXF.
+      await openDrawing('Dashed plan', { entities: [line('hidden', 0, 0, 5000, 0, { linetype: 'DASHED' })] });
+      await recordStep('Desk2D plan, LTSCALE 1, at 1:50: DASHED stays 1.905 / 0.953 mm on paper (readable, as before)', 'Output › Plot PDF › A3, Landscape, 1:50', 'Dialog → file', async () => {
+        const pdf = await plot({ size: 'A3', orient: 'landscape', scale: '1:50' });
+        const d = dashesMm(pdf.text)[0];
+        assert.ok(d && near(d[0], 1.905, 0.01) && near(d[1], 0.953, 0.01), `${pdf.name}: DASHED is ${d?.map((v) => v.toFixed(3)).join(' / ')} mm, expected 1.905 / 0.953 mm`);
+        return `${pdf.name}: DASHED ${d.map((v) => v.toFixed(3)).join(' / ')} mm`;
+      });
+      await page.getByTestId('file-open-input').setInputFiles({ name: 'dxf-plan-ltscale50.dxf', mimeType: 'application/dxf', buffer: Buffer.from(dxfPlan(50), 'latin1') });
+      await page.waitForFunction(() => /dxf-plan-ltscale50/i.test(window.__DESK2D_TEST__.getStateSummary().activeTabName));
+      await recordStep('DXF plan with LTSCALE 50 at 1:50: DASHED is 12 / 6 mm on paper, as in other CAD programs (was 95 mm)', 'File › Open DXF › Output › Plot PDF › 1:50', 'File → dialog → file', async () => {
+        const pdf = await plot({ size: 'A3', orient: 'landscape', scale: '1:50' });
+        const d = dashesMm(pdf.text)[0];
+        assert.ok(d && near(d[0], 12, 0.02) && near(d[1], 6, 0.02), `${pdf.name}: DASHED is ${d?.map((v) => v.toFixed(3)).join(' / ')} mm, expected 12 / 6 mm`);
+        const wall = longest(pdf.text);
+        return `${pdf.name}: DASHED ${d.map((v) => v.toFixed(2)).join(' / ')} mm, line ${(wall?.len / PT_PER_MM).toFixed(1)} mm`;
       });
 
       await recordStep('A0 landscape and ANSI D: the sheet has the paper size chosen', 'Output › Plot PDF › A0 / ANSI D', 'Dialog → file', async () => {

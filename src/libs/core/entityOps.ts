@@ -118,6 +118,8 @@ import {
   XrefEntity,
 } from './types';
 import { getLayer, isEntityLocked, isEntityVisible, layerColorAci, resolveEntityLinetype } from './colors';
+import { setBlockLinetypeScale } from './linetypeScale';
+import { entityLinetypeName } from './linetypePatterns';
 import { parseRichMText } from './richMtext';
 import {
   CompiledInsert,
@@ -1730,7 +1732,12 @@ function inheritInsertStyle<E extends CadEntity>(child: E, insert: InsertEntity,
     }
   }
   if ((child.linetype as string) === 'BYBLOCK') {
-    styled.linetype = resolveEntityLinetype(insert.layer === layer ? insert : { ...insert, layer }, doc);
+    const from = insert.layer === layer ? insert : { ...insert, layer };
+    styled.linetype = resolveEntityLinetype(from, doc);
+    // linjetype-skala-03: the block's own file linetype (DASHEDX2 …) comes along, so the child keeps its length.
+    const name = doc.settings.linetypeUnits === 'drawing' ? entityLinetypeName(from, doc) : undefined;
+    if (name) styled.linetypeName = name;
+    else delete styled.linetypeName;
   }
   return styled;
 }
@@ -1873,6 +1880,8 @@ function resolveInsertLevel(
   const effParentLayer = ins.layer === '0' && inheritedLayer ? inheritedLayer : ins.layer;
   const { localEntities, m } = insertFrame(ins, block, doc, parentMatrix);
   const conformal = isConformalLinear(m.a, m.b, m.c, m.d);
+  // DXF/DWG linetypes grow with the block (linetypeScale.ts): carry the area scale of the whole insert chain.
+  const linetypeBlockScale = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c));
 
   const out: CadEntity[] = [];
   for (const child of localEntities) {
@@ -1882,6 +1891,7 @@ function resolveInsertLevel(
       for (const line of lines) {
         const t = inheritInsertStyle(transformOwnEntityByMatrix(line, m, doc), ins, effParentLayer, doc);
         if (t.layer === '0') t.layer = effParentLayer;
+        setBlockLinetypeScale(t, linetypeBlockScale);
         out.push(t);
       }
       continue;
@@ -1890,7 +1900,9 @@ function resolveInsertLevel(
       out.push(...(nestedHook?.(child, m, effParentLayer, nextAncestors) ?? resolveNestedInsert(child, ins, doc, depth, nextAncestors, m, effParentLayer, options)));
       continue;
     }
-    out.push(placeBlockChild(child, ins, m, effParentLayer, nextAncestors, doc));
+    const placed = placeBlockChild(child, ins, m, effParentLayer, nextAncestors, doc);
+    setBlockLinetypeScale(placed, linetypeBlockScale);
+    out.push(placed);
   }
 
   // 5. Resolved BlockAttributeDef TextEntity objects (composed with parentMatrix when nested!)

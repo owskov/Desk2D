@@ -9248,6 +9248,8 @@
   "app.history::PASTE: Not scaled: this drawing does not declare its units.": "PASTE: Ölçeklenmedi: bu çizim birimlerini belirtmiyor.",
   "app.history::XATTACH: Not scaled: the attached drawing does not declare its units.": "XATTACH: Ölçeklenmedi: eklenen çizim birimlerini belirtmiyor.",
   "app.history::XATTACH: Not scaled: this drawing does not declare its units.": "XATTACH: Ölçeklenmedi: bu çizim birimlerini belirtmiyor.",
+  "app.history::PASTE: Dashed lines follow this drawing's own linetype lengths, so they can look different from the copied drawing.": "PASTE: Kesikli çizgiler bu çizimin kendi çizgi tipi uzunluklarını izler; bu nedenle kopyalanan çizimden farklı görünebilir.",
+  "app.history::XATTACH: Dashed lines follow this drawing's own linetype lengths, so they can look different from the attached drawing.": "XATTACH: Kesikli çizgiler bu çizimin kendi çizgi tipi uzunluklarını izler; bu nedenle eklenen çizimden farklı görünebilir.",
   "app.history::millimeters": "milimetre",
   "app.history::centimeters": "santimetre",
   "app.history::meters": "metre",
