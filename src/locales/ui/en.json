@@ -9233,6 +9233,7 @@
   "Save cancelled ({file}).": "Save cancelled ({file}).",
   "OOPS: Nothing recently erased in this drawing to restore.": "OOPS: Nothing recently erased in this drawing to restore.",
   "OOPS: Nothing recently erased in this Block Editor session.": "OOPS: Nothing recently erased in this Block Editor session.",
+  "OOPS: Nothing erased earlier in this script to restore. In a script, OOPS brings back only what the same script erased.": "OOPS: Nothing erased earlier in this script to restore. In a script, OOPS brings back only what the same script erased.",
   "OOPS: Restored 1 erased object.": "OOPS: Restored 1 erased object.",
   "OOPS: Restored {count} erased objects.": "OOPS: Restored {count} erased objects.",
   "OOPS: Restored 1 erased object and 1 constraint.": "OOPS: Restored 1 erased object and 1 constraint.",

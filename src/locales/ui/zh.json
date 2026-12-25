@@ -9282,6 +9282,7 @@
   "Save cancelled ({file}).": "已取消保存（{file}）。",
   "OOPS: Nothing recently erased in this drawing to restore.": "OOPS：此图纸中最近没有可恢复的已删除对象。",
   "OOPS: Nothing recently erased in this Block Editor session.": "OOPS：此块编辑器会话中最近没有删除任何对象。",
+  "OOPS: Nothing erased earlier in this script to restore. In a script, OOPS brings back only what the same script erased.": "OOPS：此脚本之前未删除任何对象，没有可恢复的内容。在脚本中，OOPS 只恢复同一脚本删除的对象。",
   "OOPS: Restored 1 erased object.": "OOPS：已恢复 1 个已删除的对象。",
   "OOPS: Restored {count} erased objects.": "OOPS：已恢复 {count} 个已删除的对象。",
   "OOPS: Restored 1 erased object and 1 constraint.": "OOPS：已恢复 1 个已删除的对象和 1 个约束。",

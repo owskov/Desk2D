@@ -9233,6 +9233,7 @@
   "Save cancelled ({file}).": "Opslaan geannuleerd ({file}).",
   "OOPS: Nothing recently erased in this drawing to restore.": "OOPS: Er is in deze tekening onlangs niets gewist om te herstellen.",
   "OOPS: Nothing recently erased in this Block Editor session.": "OOPS: Er is in deze blokeditorsessie onlangs niets gewist.",
+  "OOPS: Nothing erased earlier in this script to restore. In a script, OOPS brings back only what the same script erased.": "OOPS: Er is eerder in dit script niets gewist, dus er valt niets te herstellen. In een script zet OOPS alleen terug wat hetzelfde script heeft gewist.",
   "OOPS: Restored 1 erased object.": "OOPS: 1 gewist object hersteld.",
   "OOPS: Restored {count} erased objects.": "OOPS: {count} gewiste objecten hersteld.",
   "OOPS: Restored 1 erased object and 1 constraint.": "OOPS: 1 gewist object en 1 beperking hersteld.",

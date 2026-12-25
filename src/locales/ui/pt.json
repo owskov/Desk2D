@@ -9233,6 +9233,7 @@
   "Save cancelled ({file}).": "Salvamento cancelado ({file}).",
   "OOPS: Nothing recently erased in this drawing to restore.": "OOPS: Nada foi apagado recentemente neste desenho para restaurar.",
   "OOPS: Nothing recently erased in this Block Editor session.": "OOPS: Nada foi apagado recentemente nesta sessão do editor de blocos.",
+  "OOPS: Nothing erased earlier in this script to restore. In a script, OOPS brings back only what the same script erased.": "OOPS: Nada foi apagado antes neste script, então não há nada para restaurar. Em um script, o OOPS restaura apenas o que o mesmo script apagou.",
   "OOPS: Restored 1 erased object.": "OOPS: Restaurado 1 objeto apagado.",
   "OOPS: Restored {count} erased objects.": "OOPS: Restaurados {count} objetos apagados.",
   "OOPS: Restored 1 erased object and 1 constraint.": "OOPS: Restaurados 1 objeto apagado e 1 restrição.",

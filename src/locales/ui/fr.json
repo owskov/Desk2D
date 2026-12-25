@@ -9233,6 +9233,7 @@
   "Save cancelled ({file}).": "Enregistrement annulé ({file}).",
   "OOPS: Nothing recently erased in this drawing to restore.": "OOPS : rien n'a été effacé récemment dans ce dessin.",
   "OOPS: Nothing recently erased in this Block Editor session.": "OOPS : rien n'a été effacé récemment dans cette session de l'éditeur de blocs.",
+  "OOPS: Nothing erased earlier in this script to restore. In a script, OOPS brings back only what the same script erased.": "OOPS : rien n'a été effacé plus tôt dans ce script, il n'y a donc rien à restaurer. Dans un script, OOPS ne restaure que ce que le même script a effacé.",
   "OOPS: Restored 1 erased object.": "OOPS : 1 objet effacé restauré.",
   "OOPS: Restored {count} erased objects.": "OOPS : {count} objets effacés restaurés.",
   "OOPS: Restored 1 erased object and 1 constraint.": "OOPS : 1 objet effacé et 1 contrainte restaurés.",

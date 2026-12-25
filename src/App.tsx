@@ -6426,7 +6426,7 @@ export const App: React.FC = () => {
         },
       },
     );
-    setSelectedIds(new Set(restore.map((e) => e.id)));
+    // Like OOPS elsewhere, the objects come back unselected: a following ERASE must not take them away again.
   }, [
     currentTab.beditSession,
     currentTab.lastErased,
@@ -6434,7 +6434,6 @@ export const App: React.FC = () => {
     doc.entities,
     mutateTab,
     commitDocChange,
-    setSelectedIds,
     appendLogs,
   ]);
 
@@ -7456,20 +7455,21 @@ export const App: React.FC = () => {
       }
 
       if (!blockedByTrace && res.erasedEntities && res.erasedEntities.length > 0 && !doc.activeTraceId) {
-        const erasedCopy = res.erasedEntities;
-        const erasedConsCopy = res.erasedConstraints ?? [];
-        mutateTab((tab) =>
-          tab.beditSession
-            ? {
-                ...tab,
-                beditSession: {
-                  ...tab.beditSession,
-                  lastErased: erasedCopy,
-                  lastErasedConstraints: erasedConsCopy,
-                },
-              }
-            : { ...tab, lastErased: erasedCopy, lastErasedConstraints: erasedConsCopy },
-        );
+        // A later click in the same ERASE adds to what OOPS brings back; a new ERASE starts the buffer again.
+        const erasedNow = res.erasedEntities;
+        const erasedConsNow = res.erasedConstraints ?? [];
+        const join = <T extends { id: string }>(earlier: readonly T[], now: readonly T[]): T[] => {
+          const ids = new Set(now.map((x) => x.id));
+          return [...earlier.filter((x) => !ids.has(x.id)), ...now];
+        };
+        mutateTab((tab) => {
+          const pool = tab.beditSession ?? tab;
+          const lastErased = res.appendErased ? join(pool.lastErased, erasedNow) : erasedNow;
+          const lastErasedConstraints = res.appendErased ? join(pool.lastErasedConstraints, erasedConsNow) : erasedConsNow;
+          return tab.beditSession
+            ? { ...tab, beditSession: { ...tab.beditSession, lastErased, lastErasedConstraints } }
+            : { ...tab, lastErased, lastErasedConstraints };
+        });
       }
 
       const windowZoom = typeof res.zoomAction === 'object' && 'window' in res.zoomAction ? res.zoomAction : undefined;

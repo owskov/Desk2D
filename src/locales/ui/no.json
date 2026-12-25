@@ -9233,6 +9233,7 @@
   "Save cancelled ({file}).": "Lagring avbrutt ({file}).",
   "OOPS: Nothing recently erased in this drawing to restore.": "OOPS: Ingenting er slettet nylig i denne tegningen, så det er ingenting å gjenopprette.",
   "OOPS: Nothing recently erased in this Block Editor session.": "OOPS: Ingenting er slettet nylig i denne blokkredigeringen.",
+  "OOPS: Nothing erased earlier in this script to restore. In a script, OOPS brings back only what the same script erased.": "OOPS: Ingenting er slettet tidligere i dette skriptet, så det er ingenting å gjenopprette. I et skript gjenoppretter OOPS bare det samme skript har slettet.",
   "OOPS: Restored 1 erased object.": "OOPS: Gjenopprettet 1 slettet objekt.",
   "OOPS: Restored {count} erased objects.": "OOPS: Gjenopprettet {count} slettede objekter.",
   "OOPS: Restored 1 erased object and 1 constraint.": "OOPS: Gjenopprettet 1 slettet objekt og 1 betingelse.",

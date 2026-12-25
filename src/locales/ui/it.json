@@ -9233,6 +9233,7 @@
   "Save cancelled ({file}).": "Salvataggio annullato ({file}).",
   "OOPS: Nothing recently erased in this drawing to restore.": "OOPS: nulla è stato cancellato di recente in questo disegno da ripristinare.",
   "OOPS: Nothing recently erased in this Block Editor session.": "OOPS: nulla è stato cancellato di recente in questa sessione dell'editor blocchi.",
+  "OOPS: Nothing erased earlier in this script to restore. In a script, OOPS brings back only what the same script erased.": "OOPS: in questo script non è stato cancellato nulla prima, quindi non c'è niente da ripristinare. In uno script, OOPS ripristina solo ciò che lo stesso script ha cancellato.",
   "OOPS: Restored 1 erased object.": "OOPS: ripristinato 1 oggetto cancellato.",
   "OOPS: Restored {count} erased objects.": "OOPS: ripristinati {count} oggetti cancellati.",
   "OOPS: Restored 1 erased object and 1 constraint.": "OOPS: ripristinati 1 oggetto cancellato e 1 vincolo.",

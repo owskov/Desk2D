@@ -9281,6 +9281,7 @@
   "Save cancelled ({file}).": "Kaydetme iptal edildi ({file}).",
   "OOPS: Nothing recently erased in this drawing to restore.": "OOPS: Bu çizimde yakın zamanda silinip geri yüklenebilecek bir şey yok.",
   "OOPS: Nothing recently erased in this Block Editor session.": "OOPS: Bu blok düzenleyici oturumunda yakın zamanda silinen bir şey yok.",
+  "OOPS: Nothing erased earlier in this script to restore. In a script, OOPS brings back only what the same script erased.": "OOPS: Bu betikte daha önce silinen bir şey yok, geri getirilecek bir şey yok. Bir betikte OOPS yalnızca aynı betiğin sildiklerini geri getirir.",
   "OOPS: Restored 1 erased object.": "OOPS: Silinen 1 nesne geri yüklendi.",
   "OOPS: Restored {count} erased objects.": "OOPS: Silinen {count} nesne geri yüklendi.",
   "OOPS: Restored 1 erased object and 1 constraint.": "OOPS: Silinen 1 nesne ve 1 kısıtlama geri yüklendi.",

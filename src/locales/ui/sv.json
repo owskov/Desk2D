@@ -9233,6 +9233,7 @@
   "Save cancelled ({file}).": "Sparandet avbröts ({file}).",
   "OOPS: Nothing recently erased in this drawing to restore.": "OOPS: Inget har raderats nyligen i den här ritningen som kan återställas.",
   "OOPS: Nothing recently erased in this Block Editor session.": "OOPS: Inget har raderats nyligen i den här blockredigeringen.",
+  "OOPS: Nothing erased earlier in this script to restore. In a script, OOPS brings back only what the same script erased.": "OOPS: Inget har raderats tidigare i det här skriptet, så det finns inget att återställa. I ett skript återställer OOPS bara det som samma skript har raderat.",
   "OOPS: Restored 1 erased object.": "OOPS: Återställde 1 raderat objekt.",
   "OOPS: Restored {count} erased objects.": "OOPS: Återställde {count} raderade objekt.",
   "OOPS: Restored 1 erased object and 1 constraint.": "OOPS: Återställde 1 raderat objekt och 1 villkor.",

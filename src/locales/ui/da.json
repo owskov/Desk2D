@@ -9273,6 +9273,7 @@
   "Save cancelled ({file}).": "Gemning afbrudt ({file}).",
   "OOPS: Nothing recently erased in this drawing to restore.": "OOPS: Intet er slettet for nylig i denne tegning, så der er intet at gendanne.",
   "OOPS: Nothing recently erased in this Block Editor session.": "OOPS: Intet er slettet for nylig i denne blokredigering.",
+  "OOPS: Nothing erased earlier in this script to restore. In a script, OOPS brings back only what the same script erased.": "OOPS: Intet er slettet tidligere i dette script, så der er intet at gendanne. I et script gendanner OOPS kun det, samme script har slettet.",
   "OOPS: Restored 1 erased object.": "OOPS: Gendannede 1 slettet objekt.",
   "OOPS: Restored {count} erased objects.": "OOPS: Gendannede {count} slettede objekter.",
   "OOPS: Restored 1 erased object and 1 constraint.": "OOPS: Gendannede 1 slettet objekt og 1 binding.",

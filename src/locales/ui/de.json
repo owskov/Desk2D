@@ -9233,6 +9233,7 @@
   "Save cancelled ({file}).": "Speichern abgebrochen ({file}).",
   "OOPS: Nothing recently erased in this drawing to restore.": "OOPS: In dieser Zeichnung wurde zuletzt nichts gelöscht, das wiederhergestellt werden kann.",
   "OOPS: Nothing recently erased in this Block Editor session.": "OOPS: In dieser Blockeditor-Sitzung wurde zuletzt nichts gelöscht.",
+  "OOPS: Nothing erased earlier in this script to restore. In a script, OOPS brings back only what the same script erased.": "OOPS: In diesem Skript wurde vorher nichts gelöscht, das wiederhergestellt werden kann. In einem Skript stellt OOPS nur wieder her, was dasselbe Skript gelöscht hat.",
   "OOPS: Restored 1 erased object.": "OOPS: 1 gelöschtes Objekt wiederhergestellt.",
   "OOPS: Restored {count} erased objects.": "OOPS: {count} gelöschte Objekte wiederhergestellt.",
   "OOPS: Restored 1 erased object and 1 constraint.": "OOPS: 1 gelöschtes Objekt und 1 Abhängigkeit wiederhergestellt.",
