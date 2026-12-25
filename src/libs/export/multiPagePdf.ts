@@ -41,6 +41,7 @@ import {
   constructionLineStarts,
   entityBBox,
   GdtSymbol,
+  gdtSymbolPrimitives,
   getPdfUnderlayFrameCorners,
   getPdfUnderlayPageSize,
   getPdfUnderlayWorldEntities,
@@ -48,6 +49,8 @@ import {
   hexToRgb,
   isEntityPlotted,
   isEntityVisible,
+  layoutToleranceCell,
+  parseToleranceCellTokens,
   plotPointMarkSizeMm,
   pointMarkerReach,
   pointMarkerShape,
@@ -2363,7 +2366,8 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
 
     case 'tolerance': {
       solid();
-      const h = entity.height * 2;
+      const eh = entity.height;
+      const boxH = eh * 2;
       const rot = entity.rotation ?? 0;
       const cosR = Math.cos(rot);
       const sinR = Math.sin(rot);
@@ -2371,18 +2375,53 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         x: entity.position.x + lx * cosR - ly * sinR,
         y: entity.position.y + lx * sinR + ly * cosR,
       });
+      const measureWorldText = (str: string) => (measurePdfTextEm(str, false) * eh) / HELVETICA_CAP_EM;
       const allRows = getToleranceDisplayRows(entity);
       allRows.forEach((rowCells, rIdx) => {
         if (rowCells.length === 0) return;
         let lx = 0;
-        const ly = -rIdx * h;
+        const ly = -rIdx * boxH;
+        const rowMidY = ly + eh;
         for (const cell of rowCells) {
-          const textWorldW = cell ? (measurePdfTextEm(cell, false) * entity.height) / HELVETICA_CAP_EM : 0;
-          const w = Math.max(h, textWorldW + entity.height * 0.9);
-          stroke([toWorld(lx, ly), toWorld(lx + w, ly), toWorld(lx + w, ly + h), toWorld(lx, ly + h)], true);
-          if (cell) {
-            // Capitals of the frame's height, centred in the row.
-            text(cell, toWorld(lx + w * 0.5, ly + entity.height * 0.5), entity.height, rot, 'center');
+          const tokens = parseToleranceCellTokens(cell);
+          const layout = layoutToleranceCell(tokens, eh, measureWorldText);
+          const w = layout.cellWidth;
+          stroke([toWorld(lx, ly), toWorld(lx + w, ly), toWorld(lx + w, ly + boxH), toWorld(lx, ly + boxH)], true);
+          for (const item of layout.items) {
+            const tok = item.token;
+            if (tok.kind === 'symbol') {
+              const scx = lx + item.x + item.width * 0.5;
+              const sr = layout.symbolRadius;
+              const prims = gdtSymbolPrimitives(tok.symbol);
+              for (const c of prims.circles) {
+                stroke(circlePoints(toWorld(scx + c.cx * sr, rowMidY + c.cy * sr), c.r * sr, 32), true);
+              }
+              for (const pl of prims.polylines) {
+                const worldPts = pl.pts.map(([px, py]) => toWorld(scx + px * sr, rowMidY + py * sr));
+                if (pl.fill) {
+                  ops.push(`${pathOps(worldPts.map(tx))} h f`);
+                } else {
+                  stroke(worldPts, Boolean(pl.closed));
+                }
+              }
+              if (prims.semicircle) {
+                const sc = prims.semicircle;
+                const arcPts: Point2D[] = [];
+                for (let k = 0; k <= 24; k++) {
+                  const a = (Math.PI * k) / 24;
+                  arcPts.push(toWorld(scx + (sc.cx + sc.r * Math.cos(a)) * sr, rowMidY + (sc.cy + sc.r * Math.sin(a)) * sr));
+                }
+                stroke(arcPts, sc.closed);
+              }
+            } else if (tok.kind === 'modifier') {
+              const mx = lx + item.x + layout.modRadius;
+              const letterH = eh * 0.82;
+              stroke(circlePoints(toWorld(mx, rowMidY), layout.modRadius, 32), true);
+              text(tok.letter, toWorld(mx, rowMidY - letterH * 0.5), letterH, rot, 'center');
+            } else if (tok.text) {
+              // Capitals of the frame's height, centred vertically in the row.
+              text(tok.text, toWorld(lx + item.x, ly + eh * 0.5), eh, rot, 'left');
+            }
           }
           lx += w;
         }
@@ -3716,7 +3755,13 @@ export function summarizePdfExportSimplifications(doc: CadDocument): string[] {
         if (e.title) texts.push(e.title);
         for (const row of e.cells) for (const cell of row) texts.push(cell);
       } else if (e.type === 'tolerance') {
-        for (const row of getToleranceDisplayRows(e)) for (const cell of row) texts.push(cell);
+        for (const row of getToleranceDisplayRows(e)) {
+          for (const cell of row) {
+            for (const tok of parseToleranceCellTokens(cell)) {
+              if (tok.kind === 'text') texts.push(tok.text);
+            }
+          }
+        }
       } else if (e.type === 'insert') {
         if (e.attributes) {
           for (const val of Object.values(e.attributes)) texts.push(val);

@@ -15,11 +15,14 @@ import {
   arcFromStartEndAngle,
   arcFromStartEndDirection,
   arcFromStartEndRadius,
+  arcSweepCCW,
+  arcToBulge,
   bboxExpand,
   bboxFromPoints,
   bboxFromRect,
   bboxIntersects,
   buildRectangFromCorners,
+  bulgeToArc,
   circleFrom2Points,
   circleFrom3Points,
   circleFromTTR,
@@ -38,14 +41,18 @@ import {
   normalizeAngleSigned,
   Point2D,
   type PolylineCornerRefusal,
+  pointInBulgePolyline,
   pointInPolygon,
+  polarPoint,
   polygonArea,
   polygonFromEdge,
   PolylineVertex,
   RAD2DEG,
   rectangAdvancedVertices,
   regularPolygonVertices,
+  sampleArc,
   sub,
+  TWO_PI,
   unitDir,
 } from '@geom/index';
 import {
@@ -62,6 +69,7 @@ import {
   allocateUniqueTableHandle,
   type AppLanguage,
   BlockDefinition,
+  boundaryCandidateEntities,
   breakEntityAtPoints,
   CadDocument,
   CadEntity,
@@ -71,6 +79,7 @@ import {
   createCenterLineBetweenLines,
   createCenterMark,
   createId,
+  detectEnclosedBoundary,
   detectEnclosedLoops,
   detectEnclosedLoopsWithGapTol,
   DimensionalConstraintKind,
@@ -3186,77 +3195,235 @@ function rotateTarget(state: ActiveCommandState, angle: number, precision?: numb
   };
 }
 
-/** Diagnose only an isolated straight chain. Never add the hypothetical closing edge to the drawing. */
+/** Diagnose an isolated open contour of lines and/or arcs. Never add the hypothetical closing edge to the drawing. */
 function boundaryGapHint(doc: CadDocument, click: Point2D, leaks: readonly Point2D[]): Point2D | null {
   if (leaks.length < 2) return null;
-  const key = (p: Point2D) => `${p.x},${p.y}`;
-  const ends = new Set(leaks.map(key));
-  const links = new Map<string, { to: Point2D; source: CadEntity }[]>();
-  const link = (from: Point2D, to: Point2D, source: CadEntity) => {
-    const id = key(from);
-    const neighbors = links.get(id);
-    if (neighbors) neighbors.push({ to, source });
-    else links.set(id, [{ to, source }]);
+  // Weld nearly identical joint endpoints (handles trig rounding on arc endpoints like cos(π/2))
+  // without ever bridging real drafting gaps (>= 1e-4).
+  const jointTol = 1e-5;
+  const nodes: Point2D[] = [];
+  const getNode = (p: Point2D): number => {
+    for (let i = 0; i < nodes.length; i++) {
+      if (Math.abs(nodes[i].x - p.x) <= jointTol && Math.abs(nodes[i].y - p.y) <= jointTol && dist(nodes[i], p) <= jointTol) {
+        return i;
+      }
+    }
+    nodes.push({ x: p.x, y: p.y });
+    return nodes.length - 1;
   };
-  // Exact joints only. Snapping nearby ends here would invent connections the search did not make.
-  for (const e of doc.entities) {
-    if ((e.type !== 'line' && e.type !== 'polyline') || !isEntityVisible(e, doc)) continue;
-    if (e.type === 'polyline' && (e.closed || e.vertices.some(v => v.bulge))) continue;
+
+  const ends = new Set<number>();
+  const leakNodeToPt = new Map<number, Point2D>();
+  for (const lk of leaks) {
+    const id = getNode(lk);
+    ends.add(id);
+    if (!leakNodeToPt.has(id)) leakNodeToPt.set(id, lk);
+  }
+
+  interface GapEdge {
+    to: number;
+    source: CadEntity;
+    bulge: number;
+    arc?: Arc2D;
+  }
+  const links = new Map<number, GapEdge[]>();
+  const link = (from: number, to: number, source: CadEntity, bulge: number, arc?: Arc2D) => {
+    const neighbors = links.get(from);
+    if (neighbors) neighbors.push({ to, source, bulge, arc });
+    else links.set(from, [{ to, source, bulge, arc }]);
+  };
+
+  for (const e of boundaryCandidateEntities(doc)) {
+    if ((e.type !== 'line' && e.type !== 'arc' && e.type !== 'polyline') || !isEntityVisible(e, doc)) continue;
+    if (e.type === 'polyline' && e.closed) continue;
     for (const edge of entityToPrimitives(e, doc)) {
-      if (edge.kind !== 'segment') continue;
-      link(edge.p1, edge.p2, e);
-      link(edge.p2, edge.p1, e);
+      if (edge.kind === 'segment') {
+        const u = getNode(edge.p1);
+        const v = getNode(edge.p2);
+        if (u === v) continue;
+        link(u, v, e, 0);
+        link(v, u, e, 0);
+      } else if (edge.kind === 'arc') {
+        const p1 = polarPoint(edge.center, edge.radius, edge.startAngle);
+        const p2 = polarPoint(edge.center, edge.radius, edge.endAngle);
+        const u = getNode(p1);
+        const v = getNode(p2);
+        if (u === v) continue;
+        const b = arcToBulge(edge.startAngle, edge.endAngle, !!edge.clockwise);
+        const fwdArc: Arc2D = {
+          center: edge.center,
+          radius: edge.radius,
+          startAngle: edge.startAngle,
+          endAngle: edge.endAngle,
+          clockwise: !!edge.clockwise,
+        };
+        const revArc: Arc2D = {
+          center: edge.center,
+          radius: edge.radius,
+          startAngle: edge.endAngle,
+          endAngle: edge.startAngle,
+          clockwise: !edge.clockwise,
+        };
+        link(u, v, e, b, fwdArc);
+        link(v, u, e, -b, revArc);
+      }
     }
   }
 
-  let candidate: { path: Point2D[]; sources: Set<CadEntity> } | undefined;
-  for (const start of leaks) {
-    const first = links.get(key(start));
-    if (!ends.delete(key(start)) || first?.length !== 1) continue;
-    const path = [start];
+  interface GapCandidate {
+    nodeIds: number[];
+    edges: GapEdge[];
+    sources: Set<CadEntity>;
+    closingBulge: number;
+  }
+  const eps = 1e-3;
+
+  const continuationBulge = (
+    endPt: Point2D,
+    neighborPt: Point2D,
+    otherPt: Point2D,
+    edgeFromEndToNeighbor: GapEdge,
+    /** Direction of the returned bulge: true for `endPt -> otherPt`, false for `otherPt -> endPt`. */
+    fromEndToOther: boolean,
+  ): { ok: boolean; bulge: number } => {
+    if (!edgeFromEndToNeighbor.arc) {
+      return { ok: distPointToSegment(endPt, neighborPt, otherPt) <= eps, bulge: 0 };
+    }
+    const arc = edgeFromEndToNeighbor.arc;
+    if (Math.abs(dist(otherPt, arc.center) - arc.radius) > eps) return { ok: false, bulge: 0 };
+    // edgeFromEndToNeighbor leaves endPt toward neighborPt with bulge `b`.
+    // Continuing PAST endPt away from neighborPt goes in the OPPOSITE angular direction of `b`!
+    const continueCCW = edgeFromEndToNeighbor.bulge < 0;
+    const angEnd = angleBetweenPoints(arc.center, endPt);
+    const angOther = angleBetweenPoints(arc.center, otherPt);
+    const da = continueCCW ? arcSweepCCW(angEnd, angOther) : arcSweepCCW(angOther, angEnd);
+    const existingSweep = arc.clockwise
+      ? arcSweepCCW(arc.endAngle, arc.startAngle)
+      : arcSweepCCW(arc.startAngle, arc.endAngle);
+    if (da <= 1e-7 || da >= Math.PI * 0.5 || existingSweep + da >= TWO_PI - 1e-4) {
+      return { ok: false, bulge: 0 };
+    }
+    const rawBulge = Math.tan(da * 0.25) * (continueCCW ? 1 : -1);
+    return { ok: true, bulge: fromEndToOther ? rawBulge : -rawBulge };
+  };
+
+  let candidate: GapCandidate | undefined;
+  for (const startId of Array.from(ends)) {
+    const first = links.get(startId);
+    if (!ends.delete(startId) || first?.length !== 1) continue;
+    const nodeIds = [startId];
+    const chainEdges: GapEdge[] = [];
     const sources = new Set<CadEntity>();
     let edge = first[0];
     while (true) {
-      const previous = path[path.length - 1];
-      path.push(edge.to);
+      const previous = nodeIds[nodeIds.length - 1];
+      nodeIds.push(edge.to);
+      chainEdges.push(edge);
       sources.add(edge.source);
-      const next = links.get(key(edge.to))!;
+      const next = links.get(edge.to)!;
       if (next.length !== 2) break;
-      edge = key(next[0].to) === key(previous) ? next[1] : next[0];
+      edge = next[0].to === previous ? next[1] : next[0];
     }
-    const last = key(path[path.length - 1]);
-    if (links.get(last)!.length !== 1 || !ends.delete(last) || !pointInPolygon(click, path)) continue;
+    const lastId = nodeIds[nodeIds.length - 1];
+    if (links.get(lastId)!.length !== 1 || !ends.delete(lastId)) continue;
+
+    const a = leakNodeToPt.get(nodeIds[0]) ?? nodes[nodeIds[0]];
+    const b = leakNodeToPt.get(lastId) ?? nodes[lastId];
+    const lastEdge = chainEdges[chainEdges.length - 1];
+    const revLastEdge: GapEdge = {
+      to: nodeIds[nodeIds.length - 2],
+      source: lastEdge.source,
+      bulge: -lastEdge.bulge,
+      arc: lastEdge.arc
+        ? { ...lastEdge.arc, startAngle: lastEdge.arc.endAngle, endAngle: lastEdge.arc.startAngle, clockwise: !lastEdge.arc.clockwise }
+        : undefined,
+    };
+    const contA = continuationBulge(a, nodes[nodeIds[1]], b, chainEdges[0], false);
+    const contB = continuationBulge(b, nodes[nodeIds[nodeIds.length - 2]], a, revLastEdge, true);
+    const closingBulge = contB.ok ? contB.bulge : contA.ok ? contA.bulge : 0;
+
+    const closedVerts: PolylineVertex[] = nodeIds.map((nid, idx) => {
+      const pt = nodes[nid];
+      const blg = idx < chainEdges.length ? chainEdges[idx].bulge : closingBulge;
+      return Math.abs(blg) > 1e-9 ? { x: pt.x, y: pt.y, bulge: blg } : { x: pt.x, y: pt.y };
+    });
+    if (!pointInBulgePolyline(click, closedVerts)) continue;
     if (candidate) return null;
-    candidate = { path, sources };
+    candidate = { nodeIds, edges: chainEdges, sources, closingBulge };
   }
   if (!candidate) return null;
 
-  const { path, sources } = candidate;
-  const n = path.length;
+  const { nodeIds, edges: chainEdges, sources, closingBulge } = candidate;
+  const n = nodeIds.length;
+  const hasArc = chainEdges.some((ed) => Math.abs(ed.bulge) > 1e-9);
   // Bound the pairwise simplicity check. A hint is optional on complex outlines.
-  if (n < 4 || n > 256) return null;
-  const a = path[0], b = path[n - 1];
-  const eps = 1e-3;
-  // Require a continuation of an existing edge, not an arbitrary chord across an open U.
-  if (distPointToSegment(a, path[1], b) > eps && distPointToSegment(b, path[n - 2], a) > eps) return null;
+  if ((hasArc ? n < 2 : n < 4) || n > 256) return null;
+  const a = leakNodeToPt.get(nodeIds[0]) ?? nodes[nodeIds[0]];
+  const b = leakNodeToPt.get(nodeIds[n - 1]) ?? nodes[nodeIds[n - 1]];
+
+  // Require a continuation of an existing edge (straight or circular arc), not an arbitrary chord across an open U.
+  const lastEdge = chainEdges[chainEdges.length - 1];
+  const revLastEdge: GapEdge = {
+    to: nodeIds[n - 2],
+    source: lastEdge.source,
+    bulge: -lastEdge.bulge,
+    arc: lastEdge.arc
+      ? { ...lastEdge.arc, startAngle: lastEdge.arc.endAngle, endAngle: lastEdge.arc.startAngle, clockwise: !lastEdge.arc.clockwise }
+      : undefined,
+  };
+  const contA = continuationBulge(a, nodes[nodeIds[1]], b, chainEdges[0], false);
+  const contB = continuationBulge(b, nodes[nodeIds[n - 2]], a, revLastEdge, true);
+  if (!contA.ok && !contB.ok) return null;
+
   const gap = dist(a, b);
   for (const other of leaks) {
-    if (key(other) === key(a) || key(other) === key(b)) continue;
+    if (dist(other, a) <= jointTol || dist(other, b) <= jointTol) continue;
     if (dist(other, a) <= gap + eps || dist(other, b) <= gap + eps) return null;
   }
-  const bounds = bboxExpand(bboxFromPoints(path), eps);
-  for (const e of doc.entities) {
+
+  // Build sampled closed polygon for bbox interference & pairwise simplicity / perimeter checks
+  const sampled: Point2D[] = [];
+  for (let i = 0; i < n; i++) {
+    const p1 = nodes[nodeIds[i]];
+    const p2 = nodes[nodeIds[(i + 1) % n]];
+    const blg = i < chainEdges.length ? chainEdges[i].bulge : closingBulge;
+    if (Math.abs(blg) > 1e-9) {
+      const arc = bulgeToArc(p1, p2, blg);
+      if (arc) {
+        const pts = sampleArc(arc, undefined, 8);
+        for (let k = 0; k < pts.length - 1; k++) sampled.push(pts[k]);
+        continue;
+      }
+    }
+    sampled.push(p1);
+  }
+  const m = sampled.length;
+  if (m < 3 || m > 512) return null;
+
+  const bounds = bboxExpand(bboxFromPoints(sampled), eps);
+  for (const e of boundaryCandidateEntities(doc)) {
     if (sources.has(e) || !isEntityVisible(e, doc)) continue;
     if (bboxIntersects(bounds, entityBBox(e, doc)) && entityToPrimitives(e, doc).length) return null;
   }
-  // Include the closing edge when rejecting crossings, overlaps, and clicks on the perimeter.
+  // Reject clicks on the real/imagined perimeter (exact arc check for curved edges!) and self-crossings.
   for (let i = 0; i < n; i++) {
-    const p = path[i], q = path[(i + 1) % n];
+    const p1 = nodes[nodeIds[i]];
+    const p2 = nodes[nodeIds[(i + 1) % n]];
+    const blg = i < chainEdges.length ? chainEdges[i].bulge : closingBulge;
+    if (Math.abs(blg) > 1e-9) {
+      const arc = bulgeToArc(p1, p2, blg);
+      if (arc && closestPointOnArc(click, arc).dist <= eps) return null;
+    } else if (distPointToSegment(click, p1, p2) <= eps) {
+      return null;
+    }
+  }
+  for (let i = 0; i < m; i++) {
+    const p = sampled[i], q = sampled[(i + 1) % m];
     if (dist(p, q) <= eps || distPointToSegment(click, p, q) <= eps) return null;
-    for (let j = 0; j < n; j++) {
-      if (j === i || j === (i + 1) % n) continue;
-      if (distPointToSegment(path[j], p, q) <= eps) return null;
-      if (j > i + 1 && !(i === 0 && j === n - 1) && intersectSegments(p, q, path[j], path[(j + 1) % n])) return null;
+    for (let j = 0; j < m; j++) {
+      if (j === i || j === (i + 1) % m) continue;
+      if (distPointToSegment(sampled[j], p, q) <= eps) return null;
+      if (j > i + 1 && !(i === 0 && j === m - 1) && intersectSegments(p, q, sampled[j], sampled[(j + 1) % m])) return null;
     }
   }
   return (dist(click, a) - dist(click, b) || a.x - b.x || a.y - b.y) <= 0 ? a : b;
@@ -5910,9 +6077,9 @@ function handleCommandPointInner(
     }
 
     case 'BOUNDARY': {
-      const detected = detectEnclosedLoopsWithGapTol(doc, worldPt, doc.settings.hatchGapTolerance ?? 0, 'ignore');
-      const loops = detected.loops;
-      if (!loops || loops.length === 0) {
+      const detected = detectEnclosedBoundary(doc, worldPt, doc.settings.hatchGapTolerance ?? 0);
+      const vertices = detected.vertices;
+      if (!vertices || vertices.length < 2) {
         const gap = boundaryGapHint(doc, worldPt, detected.leakPoints);
         const summary = historyLine('BOUNDARY: No enclosed region found at click point.{gap}', {
           gap: gap ? historyPart(' Open gap near ({x}, {y}).', { x: gap.x.toFixed(2), y: gap.y.toFixed(2) }) : '',
@@ -5923,21 +6090,7 @@ function handleCommandPointInner(
           outcome: { cmd: 'BOUNDARY', summary, tone: 'warn', zero: true, gapPoints: gap ? [gap] : undefined },
         };
       }
-      // Sampled closed paths may explicitly return to their start. The closed
-      // flag supplies that edge, so a second grip there would split the corner.
-      const vertices = loops[0].map(({ x, y }) => ({ x, y }));
-      const first = vertices[0];
-      const last = vertices[vertices.length - 1];
-      if (vertices.length >= 4 && first.x === last.x && first.y === last.y) {
-        const second = vertices.find((p) => p.x !== first.x || p.y !== first.y);
-        if (second && vertices.some((p) =>
-          (p.x !== first.x || p.y !== first.y) && (p.x !== second.x || p.y !== second.y),
-        )) {
-          vertices.pop();
-        }
-      }
       const pl: CadEntity = { ...base(), type: 'polyline', vertices, closed: true };
-      // Always 3 vertices or more: no singular line.
       const summary = historyLine('BOUNDARY: Created closed polyline boundary ({count} vertices{bridged}).', {
         count: vertices.length, bridged: detected.usedGapBridge ? historyPart(', gap-bridged') : '',
       });
