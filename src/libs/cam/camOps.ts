@@ -38,6 +38,13 @@ import {
   sampleSplineEntity,
   translateEntity,
 } from '@core/index';
+import {
+  chainLooseEntitiesStrict,
+  defaultChainTolerance,
+  smallConvexHull,
+  type ChainedOpenIssue,
+  type ChainedOpenIssueKind,
+} from './nestingEngine';
 
 const UNIT_TO_MM: Record<CadUnit, number> = {
   mm: 1,
@@ -317,8 +324,7 @@ const STANDARD_SHEETS_MM: ReadonlyArray<readonly [number, number]> = [
 ];
 
 function isStandardSheet(doc: CadDocument, id: string): boolean {
-  const ent = doc.entities.find((e) => e.id === id);
-  const ring = ent ? camClosedRing(ent, doc) : null;
+  const ring = contourRingById(doc, id);
   if (!ring) return false;
   const bb = bboxFromPoints(ring);
   const w = bb.maxX - bb.minX;
@@ -341,19 +347,11 @@ function isStandardSheet(doc: CadDocument, id: string): boolean {
  * (the user picked the panels) of a real size (≥ 5 % of the outline) — a part's own small holes do not count.
  */
 export function findLikelySheetBorders(doc: CadDocument, scopeIds?: readonly string[]): string[] {
-  const tree = getContourTree(doc);
+  const analysis = analyzeCamContours(doc);
+  const tree = analysis.tree;
   const children = new Map<string, string[]>();
   for (const [id, node] of tree) if (node.parent) children.set(node.parent, [...(children.get(node.parent) ?? []), id]);
-  const areaMemo = new Map<string, number>();
-  const byId = new Map(doc.entities.map((e) => [e.id, e]));
-  const areaOf = (id: string) => {
-    if (!areaMemo.has(id)) {
-      const e = byId.get(id);
-      const r = e ? camClosedRing(e, doc) : null;
-      areaMemo.set(id, r ? Math.abs(signedPolygonArea(r)) : 0);
-    }
-    return areaMemo.get(id)!;
-  };
+  const areaOf = (id: string) => analysis.contourById.get(id)?.area ?? 0;
   const rootOf = (id: string) => {
     let cur = id;
     while (tree.get(cur)?.parent) cur = tree.get(cur)!.parent!;
@@ -368,8 +366,8 @@ export function findLikelySheetBorders(doc: CadDocument, scopeIds?: readonly str
     if (kids.length >= 2 && kids.reduce((s, k) => s + areaOf(k), 0) >= 0.25 * areaOf(root)) return true;
     return isStandardSheet(doc, root);
   };
-  const inScope = scopeIds && scopeIds.length > 0 ? scopeIds.filter((id) => tree.has(id)) : null;
-  const roots = inScope
+  const inScope = scopeIds && scopeIds.length > 0 ? resolveCamContourIds(doc, scopeIds) : null;
+  const roots = inScope && inScope.length > 0
     ? [...new Set(inScope.map(rootOf))]
     : [...tree].filter(([, n]) => n.depth === 0).map(([id]) => id);
   const borders = new Set(roots.filter(looksLikeBorder));
@@ -387,8 +385,15 @@ export function findLikelySheetBorders(doc: CadDocument, scopeIds?: readonly str
  * missing) so they stop counting as parts. Outlines on locked layers are left alone.
  */
 export function moveToDefpoints(doc: CadDocument, ids: readonly string[]): CadDocument {
+  const analysis = analyzeCamContours(doc);
+  const expanded: string[] = [];
+  for (const id of ids) {
+    const c = analysis.contourById.get(id);
+    if (c) expanded.push(...c.sourceEntityIds);
+    else expanded.push(id);
+  }
   const locked = new Set(doc.layers.filter((l) => l.locked).map((l) => l.name));
-  const idSet = new Set(ids.filter((id) => {
+  const idSet = new Set(expanded.filter((id) => {
     const e = doc.entities.find((x) => x.id === id);
     return e && !locked.has(e.layer);
   }));
@@ -418,6 +423,11 @@ export function isCamPartCandidate(doc: CadDocument, ent: CadEntity): boolean {
 
 interface ClassifiedRing {
   id: string;
+  sourceEntityIds: string[];
+  chained: boolean;
+  entity: CadEntity;
+  layer: string;
+  color: string;
   ring: Point2D[];
   area: number;
   minX: number;
@@ -431,7 +441,20 @@ function toClassifiedRing(ent: CadEntity, doc: CadDocument): ClassifiedRing | nu
   const ring = camClosedRing(ent, doc);
   if (!ring) return null;
   const bb = bboxFromPoints(ring);
-  return { id: ent.id, ring, area: Math.abs(signedPolygonArea(ring)), minX: bb.minX, minY: bb.minY, maxX: bb.maxX, maxY: bb.maxY };
+  return {
+    id: ent.id,
+    sourceEntityIds: [ent.id],
+    chained: false,
+    entity: ent,
+    layer: ent.layer,
+    color: ent.color,
+    ring,
+    area: Math.abs(signedPolygonArea(ring)),
+    minX: bb.minX,
+    minY: bb.minY,
+    maxX: bb.maxX,
+    maxY: bb.maxY,
+  };
 }
 
 export interface ContourNode {
@@ -441,11 +464,412 @@ export interface ContourNode {
   parent: string | null;
 }
 
-const contourTreeMemo = new WeakMap<CadDocument, Map<string, ContourNode>>();
+export interface CamContour {
+  /** Stable deterministic contour ID (`ent.id` for single closed entities, `chain:${firstId}` for multi-piece). */
+  id: string;
+  /** Original entity IDs in `doc.entities` that form this contour (each piece is used in at most one contour). */
+  sourceEntityIds: string[];
+  /** True when assembled from loose pieces (or a single open piece closed within nesting's 0.05 mm tolerance). */
+  chained: boolean;
+  /** Entity used for offsetting and G-code: original entity for single closed objects, virtual closed polyline (with exact bulges) for chained contours. */
+  entity: CadEntity;
+  layer: string;
+  color: string;
+  ring: Point2D[];
+  area: number;
+  bbox: { minX: number; minY: number; maxX: number; maxY: number };
+  depth: number;
+  parent: string | null;
+}
 
-/** Even-odd containment tree of every closed part-candidate contour in the WHOLE drawing. */
-export function getContourTree(doc: CadDocument): Map<string, ContourNode> {
-  const hit = contourTreeMemo.get(doc);
+export type CamContourIssueKind = ChainedOpenIssueKind;
+
+export interface CamContourIssue {
+  kind: CamContourIssueKind;
+  entityIds: string[];
+  /** Coordinates of open endpoints, branch junctions, duplicate edges, or self-intersections (in document units). */
+  points: Point2D[];
+  bbox: { minX: number; minY: number; maxX: number; maxY: number };
+  /** Closed contours enclosed by this broken contour and therefore held back so no hole is treated as an outer outline. */
+  blockedContourIds: string[];
+}
+
+export interface CamContourAnalysis {
+  contours: CamContour[];
+  contourById: Map<string, CamContour>;
+  /** Maps EVERY member entity ID of a valid contour to that contour. */
+  contourByEntityId: Map<string, CamContour>;
+  tree: Map<string, ContourNode>;
+  issues: CamContourIssue[];
+  /** Closed contour IDs whose parity (outer vs hole) cannot be trusted because a broken contour surrounds them. */
+  blockedContourIds: Set<string>;
+  /** All loose entity IDs belonging to unclosed / branched / duplicate / self-intersecting issues. */
+  issueEntityIds: Set<string>;
+}
+
+/** Pick a guaranteed interior point of a simple closed ring. */
+function interiorPointOfRing(ring: readonly Point2D[], bb: { minX: number; minY: number; maxX: number; maxY: number }): Point2D {
+  const center = pt((bb.minX + bb.maxX) * 0.5, (bb.minY + bb.maxY) * 0.5);
+  if (pointInPolygon(center, ring)) return center;
+  const w = bb.maxX - bb.minX;
+  const h = bb.maxY - bb.minY;
+  for (let ix = 1; ix <= 5; ix++) {
+    const x = bb.minX + (w * ix) / 6;
+    for (let iy = 1; iy <= 5; iy++) {
+      const p = pt(x, bb.minY + (h * iy) / 6);
+      if (pointInPolygon(p, ring)) return p;
+    }
+  }
+  return center;
+}
+
+/** Total angular coverage in [0, 2π] subtended around `origin` by a set of polylines. */
+function angularCoverageAround(origin: Point2D, polylines: readonly (readonly Point2D[])[]): number {
+  const intervals: Array<[number, number]> = [];
+  const addInterval = (a: number, b: number) => {
+    let lo = a;
+    let hi = b;
+    if (hi < lo) {
+      const tmp = lo;
+      lo = hi;
+      hi = tmp;
+    }
+    if (hi - lo <= Math.PI) {
+      intervals.push([lo, hi]);
+    } else {
+      intervals.push([-Math.PI, lo]);
+      intervals.push([hi, Math.PI]);
+    }
+  };
+  for (const poly of polylines) {
+    for (let i = 0; i + 1 < poly.length; i++) {
+      const p1 = poly[i];
+      const p2 = poly[i + 1];
+      if (dist(p1, p2) <= 1e-12) continue;
+      const a1 = Math.atan2(p1.y - origin.y, p1.x - origin.x);
+      const a2 = Math.atan2(p2.y - origin.y, p2.x - origin.x);
+      addInterval(a1, a2);
+    }
+  }
+  if (intervals.length === 0) return 0;
+  intervals.sort((a, b) => a[0] - b[0]);
+  let total = 0;
+  let curLo = intervals[0][0];
+  let curHi = intervals[0][1];
+  for (let i = 1; i < intervals.length; i++) {
+    const [lo, hi] = intervals[i];
+    if (lo <= curHi + 1e-9) {
+      if (hi > curHi) curHi = hi;
+    } else {
+      total += curHi - curLo;
+      curLo = lo;
+      curHi = hi;
+    }
+  }
+  total += curHi - curLo;
+  return total;
+}
+
+function ringCrossesPolylines(ring: readonly Point2D[], polylines: readonly (readonly Point2D[])[]): boolean {
+  const n = ring.length;
+  for (const poly of polylines) {
+    for (let j = 0; j + 1 < poly.length; j++) {
+      const b1 = poly[j];
+      const b2 = poly[j + 1];
+      const bMinX = Math.min(b1.x, b2.x) - 1e-9;
+      const bMaxX = Math.max(b1.x, b2.x) + 1e-9;
+      const bMinY = Math.min(b1.y, b2.y) - 1e-9;
+      const bMaxY = Math.max(b1.y, b2.y) + 1e-9;
+      for (let i = 0; i < n; i++) {
+        const a1 = ring[i];
+        const a2 = ring[(i + 1) % n];
+        if (Math.max(a1.x, a2.x) < bMinX || Math.min(a1.x, a2.x) > bMaxX || Math.max(a1.y, a2.y) < bMinY || Math.min(a1.y, a2.y) > bMaxY) continue;
+        if (segmentsIntersectInclusive(a1, a2, b1, b2)) return true;
+      }
+    }
+  }
+  return false;
+}
+
+const camContourAnalysisMemo = new WeakMap<CadDocument, CamContourAnalysis>();
+
+/**
+ * Unified CAM contour analysis for the WHOLE drawing (KERFCOMP, DOGBONE, holding tabs, GCODEOUT, simulation & laser-kerf):
+ * - Reuses Nesting's exact loose-piece chaining (`chainLooseEntitiesStrict`, 0.05 mm tolerance) for LINE, ARC, open POLYLINE,
+ *   elliptical ARC, and open SPLINE entities without modifying originals.
+ * - Computes even-odd outer / hole / island depth across mixed closed + loose contours (each piece used at most once).
+ * - Never guesses at branches or duplicate lines, reports every unclosed / branched / duplicate contour with coordinates,
+ *   and holds back any closed contour enclosed by a broken contour so no hole is ever treated as an outer outline.
+ */
+export function analyzeCamContours(doc: CadDocument): CamContourAnalysis {
+  const hit = camContourAnalysisMemo.get(doc);
+  if (hit) return hit;
+
+  const rings: ClassifiedRing[] = [];
+  const looseEntities: CadEntity[] = [];
+  for (const e of doc.entities) {
+    if (!isCamPartCandidate(doc, e)) continue;
+    const r = toClassifiedRing(e, doc);
+    if (r && r.area > 0) {
+      rings.push(r);
+    } else if (
+      e.type === 'line' ||
+      e.type === 'arc' ||
+      (e.type === 'polyline' && !e.closed && e.vertices.length >= 2) ||
+      (e.type === 'ellipse' && !isFullCamEllipse(e)) ||
+      (e.type === 'spline' && !e.closed && e.points.length >= 2)
+    ) {
+      looseEntities.push(e);
+    }
+  }
+
+  let rawIssues: ChainedOpenIssue[] = [];
+  if (looseEntities.length > 0) {
+    const chained = chainLooseEntitiesStrict(looseEntities, doc, {
+      tolerance: defaultChainTolerance(doc.settings.units),
+      curveChordTol: camChordTol(doc),
+    });
+    for (const loop of chained.loops) {
+      const bb = bboxFromPoints(loop.ring);
+      rings.push({
+        id: loop.id,
+        sourceEntityIds: loop.sourceEntityIds,
+        chained: true,
+        entity: loop.polyline,
+        layer: loop.layer,
+        color: loop.color,
+        ring: loop.ring,
+        area: loop.area,
+        minX: bb.minX,
+        minY: bb.minY,
+        maxX: bb.maxX,
+        maxY: bb.maxY,
+      });
+    }
+    rawIssues = chained.issues;
+  }
+
+  // Sort by area descending so any enclosing contour precedes its children
+  rings.sort((a, b) => b.area - a.area);
+  const parentIdx = new Int32Array(rings.length).fill(-1);
+  const depthByIdx = new Int32Array(rings.length).fill(0);
+  for (let i = 0; i < rings.length; i++) {
+    const c = rings[i];
+    let parent = -1;
+    for (let j = i - 1; j >= 0; j--) {
+      const o = rings[j];
+      if (o.area <= c.area) continue;
+      if (c.minX < o.minX || c.maxX > o.maxX || c.minY < o.minY || c.maxY > o.maxY) continue;
+      if (ringStrictlyInside(c.ring, o.ring) && (parent < 0 || o.area < rings[parent].area)) parent = j;
+    }
+    parentIdx[i] = parent;
+    depthByIdx[i] = parent >= 0 ? depthByIdx[parent] + 1 : 0;
+  }
+
+  const issues: CamContourIssue[] = rawIssues.map((ri) => ({
+    kind: ri.kind,
+    entityIds: ri.entityIds,
+    points: ri.points,
+    bbox: ri.bbox,
+    blockedContourIds: [],
+  }));
+  const blockedByIssue = new Int32Array(rings.length).fill(-1);
+
+  if (rawIssues.length > 0 && rings.length > 0) {
+    const issueMeta = rawIssues.map((ri) => {
+      const allPts: Point2D[] = [];
+      for (const poly of ri.edgePolylines) for (const p of poly) allPts.push(p);
+      const hull = allPts.length >= 3 ? smallConvexHull(allPts) : [];
+      const gapPoly = ri.openChainPts ? dedupeRing(ri.openChainPts) : null;
+      const gapArea = gapPoly && gapPoly.length >= 3 ? Math.abs(signedPolygonArea(gapPoly)) : 0;
+      return { ri, hull, gapPoly: gapPoly && gapPoly.length >= 3 ? gapPoly : null, gapArea };
+    });
+
+    for (let i = 0; i < rings.length; i++) {
+      // Propagate block from an already-blocked parent contour (descendant parity depends on parent parity)
+      const pIdx = parentIdx[i];
+      if (pIdx >= 0 && blockedByIssue[pIdx] >= 0) {
+        blockedByIssue[i] = blockedByIssue[pIdx];
+        issues[blockedByIssue[i]].blockedContourIds.push(rings[i].id);
+        continue;
+      }
+      const c = rings[i];
+      const cPt = interiorPointOfRing(c.ring, c);
+      const parentRing = pIdx >= 0 ? rings[pIdx] : null;
+      let hitIssue = -1;
+
+      for (let k = 0; k < issueMeta.length; k++) {
+        const im = issueMeta[k];
+        const ib = im.ri.bbox;
+        if (c.minX <= ib.minX || c.maxX >= ib.maxX || c.minY <= ib.minY || c.maxY >= ib.maxY) continue;
+        // If c has a valid closed parent, only an issue INSIDE that same parent can alter c's parity
+        if (parentRing) {
+          if (ib.minX < parentRing.minX || ib.maxX > parentRing.maxX || ib.minY < parentRing.minY || ib.maxY > parentRing.maxY) continue;
+          const samplePt = im.ri.edgePolylines[0]?.[0];
+          if (samplePt && !pointInPolygon(samplePt, parentRing.ring)) continue;
+        }
+        if (ringCrossesPolylines(c.ring, im.ri.edgePolylines)) continue;
+        if (im.gapPoly) {
+          if (im.gapArea > c.area && ringStrictlyInside(c.ring, im.gapPoly) && angularCoverageAround(cPt, im.ri.edgePolylines) >= Math.PI * 1.1) {
+            hitIssue = k;
+            break;
+          }
+        } else if (im.hull.length >= 3) {
+          if (ringStrictlyInside(c.ring, im.hull) && angularCoverageAround(cPt, im.ri.edgePolylines) >= Math.PI * 1.5) {
+            hitIssue = k;
+            break;
+          }
+        }
+      }
+
+      // Multi-gap broken contour check (e.g. 4 disconnected lines with gaps at 2-4 corners surrounding a hole)
+      if (hitIssue < 0 && depthByIdx[i] % 2 === 0 && rawIssues.length >= 2) {
+        const cW = c.maxX - c.minX;
+        const cH = c.maxY - c.minY;
+        const maxGap = Math.max(5 / (UNIT_TO_MM[doc.settings.units] ?? 1), Math.max(cW, cH) * 0.25);
+        const openIdxs: number[] = [];
+        for (let k = 0; k < issueMeta.length; k++) {
+          const ri = issueMeta[k].ri;
+          if (ri.kind !== 'open') continue;
+          if (parentRing) {
+            const ib = ri.bbox;
+            if (ib.minX < parentRing.minX || ib.maxX > parentRing.maxX || ib.minY < parentRing.minY || ib.maxY > parentRing.maxY) continue;
+          }
+          // Must not lie inside c or cross c
+          const p0 = ri.edgePolylines[0]?.[0];
+          if (!p0 || pointInPolygon(p0, c.ring) || ringCrossesPolylines(c.ring, ri.edgePolylines)) continue;
+          openIdxs.push(k);
+        }
+        if (openIdxs.length >= 2) {
+          // Cluster open issues whose open endpoints are within `maxGap` of each other
+          const used = new Uint8Array(openIdxs.length);
+          for (let a = 0; a < openIdxs.length && hitIssue < 0; a++) {
+            if (used[a]) continue;
+            const cluster = [a];
+            used[a] = 1;
+            for (let qi = 0; qi < cluster.length; qi++) {
+              const ca = issueMeta[openIdxs[cluster[qi]]].ri;
+              for (let b = 0; b < openIdxs.length; b++) {
+                if (used[b]) continue;
+                const cb = issueMeta[openIdxs[b]].ri;
+                if (ca.points.some((pa) => cb.points.some((pb) => dist(pa, pb) <= maxGap))) {
+                  used[b] = 1;
+                  cluster.push(b);
+                }
+              }
+            }
+            if (cluster.length < 2) continue;
+            const combinedPolys: Point2D[][] = [];
+            const combinedPts: Point2D[] = [];
+            for (const ci of cluster) {
+              for (const poly of issueMeta[openIdxs[ci]].ri.edgePolylines) {
+                combinedPolys.push(poly);
+                for (const p of poly) combinedPts.push(p);
+              }
+            }
+            const hull = combinedPts.length >= 3 ? smallConvexHull(combinedPts) : [];
+            if (hull.length >= 3 && ringStrictlyInside(c.ring, hull) && angularCoverageAround(cPt, combinedPolys) >= Math.PI * 1.5) {
+              hitIssue = openIdxs[cluster[0]];
+            }
+          }
+        }
+      }
+
+      if (hitIssue >= 0) {
+        blockedByIssue[i] = hitIssue;
+        issues[hitIssue].blockedContourIds.push(c.id);
+      }
+    }
+  }
+
+  const contours: CamContour[] = [];
+  const contourById = new Map<string, CamContour>();
+  const contourByEntityId = new Map<string, CamContour>();
+  const tree = new Map<string, ContourNode>();
+  const blockedContourIds = new Set<string>();
+  const issueEntityIds = new Set<string>();
+
+  for (const iss of issues) {
+    for (const eid of iss.entityIds) issueEntityIds.add(eid);
+    for (const cid of iss.blockedContourIds) blockedContourIds.add(cid);
+  }
+
+  for (let i = 0; i < rings.length; i++) {
+    const r = rings[i];
+    if (blockedByIssue[i] >= 0) continue;
+    const pIdx = parentIdx[i];
+    const contour: CamContour = {
+      id: r.id,
+      sourceEntityIds: r.sourceEntityIds,
+      chained: r.chained,
+      entity: r.entity,
+      layer: r.layer,
+      color: r.color,
+      ring: r.ring,
+      area: r.area,
+      bbox: { minX: r.minX, minY: r.minY, maxX: r.maxX, maxY: r.maxY },
+      depth: depthByIdx[i],
+      parent: pIdx >= 0 ? rings[pIdx].id : null,
+    };
+    contours.push(contour);
+    contourById.set(contour.id, contour);
+    for (const sid of contour.sourceEntityIds) contourByEntityId.set(sid, contour);
+    tree.set(contour.id, { depth: contour.depth, parent: contour.parent });
+  }
+
+  const result: CamContourAnalysis = {
+    contours,
+    contourById,
+    contourByEntityId,
+    tree,
+    issues,
+    blockedContourIds,
+    issueEntityIds,
+  };
+  camContourAnalysisMemo.set(doc, result);
+  return result;
+}
+
+/** Resolve any mix of contour IDs, member entity IDs, or CAM_KERF IDs to unique valid CAM contour IDs (in order). */
+export function resolveCamContourIds(doc: CadDocument, ids: readonly string[]): string[] {
+  const analysis = analyzeCamContours(doc);
+  const byId = new Map(doc.entities.map((e) => [e.id, e]));
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const add = (cid: string | undefined) => {
+    if (!cid || seen.has(cid) || !analysis.contourById.has(cid)) return;
+    seen.add(cid);
+    out.push(cid);
+  };
+  for (const id of ids) {
+    if (analysis.contourById.has(id)) {
+      add(id);
+      continue;
+    }
+    const byEnt = analysis.contourByEntityId.get(id);
+    if (byEnt) {
+      add(byEnt.id);
+      continue;
+    }
+    const kSrc = byId.get(id)?.camKerf?.sourceId;
+    if (kSrc) add(kSrc);
+  }
+  return out;
+}
+
+function contourRingById(doc: CadDocument, id: string): Point2D[] | null {
+  const analysis = analyzeCamContours(doc);
+  const c = analysis.contourById.get(id) ?? analysis.contourByEntityId.get(id);
+  if (c) return c.ring;
+  const ent = doc.entities.find((e) => e.id === id);
+  return ent ? camClosedRing(ent, doc) : null;
+}
+
+const singleEntityContourTreeMemo = new WeakMap<CadDocument, Map<string, ContourNode>>();
+
+/** Even-odd containment tree of single closed entities only (no loose-piece chaining; used by woodworking CUTLIST). */
+export function getSingleEntityContourTree(doc: CadDocument): Map<string, ContourNode> {
+  const hit = singleEntityContourTreeMemo.get(doc);
   if (hit) return hit;
   const rings: ClassifiedRing[] = [];
   for (const e of doc.entities) {
@@ -468,8 +892,13 @@ export function getContourTree(doc: CadDocument): Map<string, ContourNode> {
     depthByIdx[i] = parent >= 0 ? depthByIdx[parent] + 1 : 0;
     out.set(c.id, { depth: depthByIdx[i], parent: parent >= 0 ? rings[parent].id : null });
   }
-  contourTreeMemo.set(doc, out);
+  singleEntityContourTreeMemo.set(doc, out);
   return out;
+}
+
+/** Even-odd containment tree of every closed part-candidate contour in the WHOLE drawing (including chained loose contours). */
+export function getContourTree(doc: CadDocument): Map<string, ContourNode> {
+  return analyzeCamContours(doc).tree;
 }
 
 const contourDepthMemo = new WeakMap<CadDocument, Map<string, number>>();
@@ -490,12 +919,24 @@ export function getContourDepths(doc: CadDocument): Map<string, number> {
 
 /** Add the holes / pockets of every selected part outline, so "cut this part" always includes its cut-outs. */
 export function expandPartsWithHoles(doc: CadDocument, ids: readonly string[]): string[] {
-  const tree = getContourTree(doc);
-  const chosen = new Set(ids);
-  const out = [...ids];
+  const analysis = analyzeCamContours(doc);
+  const tree = analysis.tree;
+  const resolved = resolveCamContourIds(doc, ids);
+  const chosen = new Set(resolved);
+  const out = [...resolved];
+  // Preserve any non-contour IDs passed in (e.g. open paths) if caller relied on them? No: keep non-contour IDs that aren't members of a resolved contour
+  for (const id of ids) {
+    if (!analysis.contourById.has(id) && !analysis.contourByEntityId.has(id) && !chosen.has(id)) {
+      chosen.add(id);
+      out.push(id);
+    }
+  }
   for (const [id, n] of tree) {
     if (chosen.has(id) || !n.parent || !chosen.has(n.parent)) continue;
-    if ((tree.get(n.parent)?.depth ?? 0) % 2 === 0 && n.depth % 2 === 1) out.push(id);
+    if ((tree.get(n.parent)?.depth ?? 0) % 2 === 0 && n.depth % 2 === 1) {
+      chosen.add(id);
+      out.push(id);
+    }
   }
   return out;
 }
@@ -507,6 +948,20 @@ export function camGeometrySignature(ent: CadEntity): string {
   let h = 5381;
   for (let i = 0; i < json.length; i++) h = ((h << 5) + h + json.charCodeAt(i)) | 0;
   return `${json.length}:${(h >>> 0).toString(36)}`;
+}
+
+/** Geometry signature of a CAM contour (for single-entity contours identical to `camGeometrySignature`). */
+function camContourSignature(doc: CadDocument, contour: CamContour, byId?: ReadonlyMap<string, CadEntity>): string {
+  if (!contour.chained || contour.sourceEntityIds.length === 1) {
+    const src = byId ? byId.get(contour.sourceEntityIds[0]) : doc.entities.find((e) => e.id === contour.sourceEntityIds[0]);
+    if (src) return camGeometrySignature(src);
+  }
+  const map = byId ?? new Map(doc.entities.map((e) => [e.id, e]));
+  const parts = contour.sourceEntityIds.map((sid) => {
+    const e = map.get(sid);
+    return e ? camGeometrySignature(e) : '';
+  });
+  return `chain:${parts.join('|')}`;
 }
 
 export interface KerfPathInfo {
@@ -527,21 +982,27 @@ const kerfInfoMemo = new WeakMap<CadDocument, Map<string, KerfPathInfo>>();
 export function getKerfPaths(doc: CadDocument): Map<string, KerfPathInfo> {
   const hit = kerfInfoMemo.get(doc);
   if (hit) return hit;
+  const analysis = analyzeCamContours(doc);
   const byId = new Map(doc.entities.map((e) => [e.id, e]));
-  const depths = getContourDepths(doc);
   const out = new Map<string, KerfPathInfo>();
   const claims = new Map<string, number>();
   for (const e of doc.entities) {
     if (!e.camKerf || e.layer.toUpperCase() !== CAM_KERF_LAYER || !isEntityVisible(e, doc)) continue;
     const k = e.camKerf;
-    const src = byId.get(k.sourceId);
-    if (!src) continue;
+    const contour = analysis.contourById.get(k.sourceId);
+    const srcSingle = byId.get(k.sourceId);
+    if (!contour && !srcSingle) continue;
     claims.set(k.sourceId, (claims.get(k.sourceId) ?? 0) + 1);
+    const sigMatch = contour
+      ? camContourSignature(doc, contour, byId) === k.sourceSig
+      : srcSingle
+        ? camGeometrySignature(srcSingle) === k.sourceSig
+        : false;
     const fresh =
-      camGeometrySignature(src) === k.sourceSig &&
+      sigMatch &&
       camGeometrySignature(e) === k.pathSig &&
-      depths.has(k.sourceId) &&
-      ((depths.get(k.sourceId) ?? 0) % 2 === 0) === k.outer;
+      contour !== undefined &&
+      (contour.depth % 2 === 0) === k.outer;
     out.set(k.sourceId, { kerfId: e.id, width: k.width, fresh });
   }
   // A copied part brought its toolpath along: neither copy can be trusted for this outline any more
@@ -554,7 +1015,7 @@ export function getKerfPaths(doc: CadDocument): Map<string, KerfPathInfo> {
 export function findKerfPathsFor(doc: CadDocument, sourceIds: readonly string[]): Map<string, string> {
   const info = getKerfPaths(doc);
   const out = new Map<string, string>();
-  for (const id of sourceIds) {
+  for (const id of resolveCamContourIds(doc, sourceIds)) {
     const k = info.get(id);
     if (k && k.fresh) out.set(id, k.kerfId);
   }
@@ -568,11 +1029,17 @@ export function findKerfPathsFor(doc: CadDocument, sourceIds: readonly string[])
  */
 export function findCutterInterference(doc: CadDocument, sourceIds: readonly string[]): string[] {
   const info = getKerfPaths(doc);
-  const depths = getContourDepths(doc);
+  const analysis = analyzeCamContours(doc);
   const byId = new Map(doc.entities.map((e) => [e.id, e]));
   const rings = new Map<string, { ring: Point2D[]; minX: number; minY: number; maxX: number; maxY: number }>();
   const ringOf = (id: string) => {
     if (rings.has(id)) return rings.get(id)!;
+    const contour = analysis.contourById.get(id);
+    if (contour) {
+      const r = { ring: contour.ring, ...contour.bbox };
+      rings.set(id, r);
+      return r;
+    }
     const e = byId.get(id);
     const ring = e ? camClosedRing(e, doc) : null;
     if (!ring) return null;
@@ -598,8 +1065,8 @@ export function findCutterInterference(doc: CadDocument, sourceIds: readonly str
     return best;
   };
   const clash = new Set<string>();
-  const others = [...depths.keys()];
-  for (const id of sourceIds) {
+  const others = [...analysis.contourById.keys()];
+  for (const id of resolveCamContourIds(doc, sourceIds)) {
     const k = info.get(id);
     if (!k?.fresh) continue;
     const path = ringOf(k.kerfId);
@@ -624,12 +1091,10 @@ export function findCutterInterference(doc: CadDocument, sourceIds: readonly str
  * direction): the cutter would run the same outline twice. Returns the repeats only; the first copy is not listed.
  */
 export function findDuplicateOutlines(doc: CadDocument, ids: readonly string[]): string[] {
-  const byId = new Map(doc.entities.map((e) => [e.id, e]));
   const seen = new Set<string>();
   const repeats: string[] = [];
   for (const id of ids) {
-    const e = byId.get(id);
-    const ring = e ? camClosedRing(e, doc) : null;
+    const ring = contourRingById(doc, id);
     if (!ring || ring.length < 3) continue;
     const q = (v: number) => Math.round(v * 1e6);
     const key = `${q(Math.abs(signedPolygonArea(ring)))}|${ring.map((p) => `${q(p.x)},${q(p.y)}`).sort().join(';')}`;
@@ -1076,7 +1541,6 @@ function offsetPiecesTrimmed(
   return out.length >= 2 ? { vertices: out, maxDroppedRun, dropped } : null;
 }
 
-/** Chord ring of a bulged closed path with arcs split every ≤4° (chords then dip < 0.07 % of the radius). */
 /** Chord ring of a bulged closed path; step angle stays ≤4° and chord dip ≤ maxSagitta when given. */
 function sampleToolpathRing(vertices: readonly PolylineVertex[], maxSagitta?: number): Point2D[] {
   const out: Point2D[] = [];
@@ -1344,16 +1808,14 @@ export function applyKerfCompensation(
     return { doc, outerCompensated: 0, innerCompensated: 0, createdIds: [], createdEntities: [], sourceIdsOfCreated: [], replacedIds: [], collapsedIds: [], roundedIds: [] };
   }
 
-  const idSet = new Set(entityIds);
-  // Part vs hole is decided against the WHOLE drawing (even-odd), so offsetting only a selected hole still shrinks it
-  const depths = getContourDepths(doc);
-  const items: Array<{ ent: CadEntity; pts: Point2D[]; area: number; depth: number }> = [];
-  for (const ent of doc.entities) {
-    if (!idSet.has(ent.id)) continue;
-    const depth = depths.get(ent.id);
-    if (depth === undefined) continue; // hidden, sheet frame, non-printing or an existing kerf toolpath
-    const pts = camClosedRing(ent, doc);
-    if (pts) items.push({ ent, pts, area: Math.abs(signedPolygonArea(pts)), depth });
+  // Part vs hole is decided against the WHOLE drawing (even-odd), including chained loose-piece contours
+  const analysis = analyzeCamContours(doc);
+  const contourIds = resolveCamContourIds(doc, entityIds);
+  const items: Array<{ contour: CamContour; ent: CadEntity; pts: Point2D[]; area: number; depth: number }> = [];
+  for (const cid of contourIds) {
+    const contour = analysis.contourById.get(cid);
+    if (!contour) continue;
+    items.push({ contour, ent: contour.entity, pts: contour.ring, area: contour.area, depth: contour.depth });
   }
   if (items.length === 0) {
     return { doc, outerCompensated: 0, innerCompensated: 0, createdIds: [], createdEntities: [], sourceIdsOfCreated: [], replacedIds: [], collapsedIds: [], roundedIds: [] };
@@ -1373,22 +1835,22 @@ export function applyKerfCompensation(
   const areaEps = 1e-6 * unitScale * unitScale;
 
   for (let i = 0; i < items.length; i++) {
-    const { ent, pts, area, depth } = items[i];
+    const { contour, ent, pts, area, depth } = items[i];
     const isOuter = depth % 2 === 0;
-    const layer = options.targetLayer ?? ent.layer;
+    const layer = options.targetLayer ?? contour.layer;
 
     if (ent.type === 'circle') {
       const nextR = isOuter ? ent.radius + halfKerf : ent.radius - halfKerf;
       if (nextR > 1e-5 * unitScale) {
         const id = createId();
         createdIds.push(id);
-        sourceIdsOfCreated.push(ent.id);
-        replacedIds.add(ent.id);
+        sourceIdsOfCreated.push(contour.id);
+        for (const sid of contour.sourceEntityIds) replacedIds.add(sid);
         created.push({ ...ent, id, layer, radius: nextR });
         if (isOuter) outerCompensated++;
         else innerCompensated++;
       } else {
-        collapsedIds.push(ent.id);
+        collapsedIds.push(contour.id);
       }
       continue;
     }
@@ -1427,20 +1889,20 @@ export function applyKerfCompensation(
       !hasSelfIntersection(ring) &&
       piecesClearanceAtLeastPieces(pathPieces, sourcePieces, halfKerf * (1 - 1e-3));
     if (!valid) {
-      collapsedIds.push(ent.id);
+      collapsedIds.push(contour.id);
       continue;
     }
-    if (trimmed.dropped > 0) roundedIds.push(ent.id);
+    if (trimmed.dropped > 0) roundedIds.push(contour.id);
     const vertices = trimmed.vertices;
     const id = createId();
     createdIds.push(id);
-    sourceIdsOfCreated.push(ent.id);
-    replacedIds.add(ent.id);
+    sourceIdsOfCreated.push(contour.id);
+    for (const sid of contour.sourceEntityIds) replacedIds.add(sid);
     created.push({
       ...base,
       id,
       layer,
-      color: ent.color,
+      color: contour.color,
       type: 'polyline',
       closed: true,
       vertices,
@@ -1483,11 +1945,26 @@ export interface KerfToolpathPlan {
   replacedKerfIds: string[];
   /** Outlines with a slot, notch or hole exactly the cutter width: offset at 99.99 % of the width so the part is still cut. */
   exactFitIds: string[];
+  /** Unclosed, branched, duplicate, or self-intersecting loose contours in scope (never silently skipped). */
+  issues: CamContourIssue[];
+  /** Closed contours held back because an unclosed / branched / duplicate contour surrounds them. */
+  blockedContourIds: string[];
 }
 
 export function planKerfToolpaths(doc: CadDocument, requestedIds: readonly string[] | undefined, kerfWidth: number): KerfToolpathPlan {
-  const depths = getContourDepths(doc);
-  const sourceIds = (requestedIds ?? doc.entities.map((e) => e.id)).filter((id) => depths.has(id));
+  const analysis = analyzeCamContours(doc);
+  const sourceIds = requestedIds
+    ? resolveCamContourIds(doc, requestedIds)
+    : analysis.contours.map((c) => c.id);
+  const reqSet = requestedIds ? new Set(requestedIds) : null;
+  const issues = reqSet
+    ? analysis.issues.filter(
+        (iss) =>
+          iss.entityIds.some((eid) => reqSet.has(eid)) ||
+          iss.blockedContourIds.some((cid) => reqSet.has(cid)),
+      )
+    : analysis.issues;
+  const blockedContourIds = [...new Set(issues.flatMap((iss) => iss.blockedContourIds))];
   const srcSet = new Set(sourceIds);
   // Every earlier toolpath of these outlines is replaced — also when the new cutter is too big for a hole,
   // so an old path can never be cut by mistake.
@@ -1517,17 +1994,18 @@ export function planKerfToolpaths(doc: CadDocument, requestedIds: readonly strin
   result.createdEntities.forEach((e, i) => {
     e.color = 'BYLAYER';
     const srcId = result.sourceIdsOfCreated[i];
-    const src = byId.get(srcId);
-    if (src)
+    const contour = analysis.contourById.get(srcId);
+    if (contour)
       e.camKerf = {
         sourceId: srcId,
+        ...(contour.sourceEntityIds.length > 1 ? { sourceIds: contour.sourceEntityIds } : {}),
         width: kerfWidth,
-        sourceSig: camGeometrySignature(src),
+        sourceSig: camContourSignature(doc, contour, byId),
         pathSig: camGeometrySignature(e),
-        outer: (depths.get(srcId) ?? 0) % 2 === 0,
+        outer: contour.depth % 2 === 0,
       };
   });
-  return { result, sourceIds, replacedKerfIds, exactFitIds };
+  return { result, sourceIds, replacedKerfIds, exactFitIds, issues, blockedContourIds };
 }
 
 /** True when a kerf run changes the drawing (new toolpaths, or old ones dropped because their hole is now too small). */
@@ -1813,7 +2291,9 @@ export function applyDogBoneFillets(
  */
 export function isContourInsideAnother(doc: CadDocument, ent: CadEntity): boolean {
   // Even-odd: an island inside a hole is a part again; sheet frames (DEFPOINTS) and kerf toolpaths never count
-  return (getContourDepths(doc).get(ent.id) ?? 0) % 2 === 1;
+  const analysis = analyzeCamContours(doc);
+  const contour = analysis.contourById.get(ent.id) ?? analysis.contourByEntityId.get(ent.id);
+  return ((contour?.depth ?? 0) % 2) === 1;
 }
 
 // ============================================================================
@@ -2023,10 +2503,8 @@ function ringGap(a: readonly Point2D[], b: readonly Point2D[]): number {
 
 /** Distance between two closed outlines of the drawing (document units), or null when one is not a closed outline. */
 export function outlineGap(doc: CadDocument, idA: string, idB: string): number | null {
-  const a = doc.entities.find((e) => e.id === idA);
-  const b = doc.entities.find((e) => e.id === idB);
-  const ra = a ? camClosedRing(a, doc) : null;
-  const rb = b ? camClosedRing(b, doc) : null;
+  const ra = contourRingById(doc, idA);
+  const rb = contourRingById(doc, idB);
   return ra && rb ? ringGap(ra, rb) : null;
 }
 
@@ -2660,12 +3138,75 @@ export function exportDocumentToGcode(
       ? Math.max(leadIn, minCompLead)
       : leadIn;
 
+  const analysis = analyzeCamContours(doc);
+  const emittedContours = new Set<string>();
+  const ptsToLineSegs = (pts: readonly Point2D[], closed: boolean): GcodeSeg[] => {
+    const segs: GcodeSeg[] = [];
+    const count = closed ? pts.length : pts.length - 1;
+    for (let i = 0; i < count; i++) {
+      const a = pts[i];
+      const b = pts[(i + 1) % pts.length];
+      if (dist(a, b) > 1e-12) segs.push({ kind: 'line', from: a, to: b, isTab: false });
+    }
+    return segs;
+  };
+  const buildEntitySegs = (ent: CadEntity, closed: boolean, fallbackPts: readonly Point2D[]): GcodeSeg[] => {
+    if (ent.type === 'circle') {
+      const c = scalePt(ent.center);
+      const r = ent.radius * docToOut;
+      const p0 = pt(c.x + r, c.y);
+      const p1 = pt(c.x - r, c.y);
+      return [
+        { kind: 'arc', from: p0, to: p1, center: c, radius: r, cw: false, sweep: Math.PI, isTab: false },
+        { kind: 'arc', from: p1, to: p0, center: c, radius: r, cw: false, sweep: Math.PI, isTab: false },
+      ];
+    }
+    if (ent.type === 'arc') {
+      const c = scalePt(ent.center);
+      const r = ent.radius * docToOut;
+      const cw = !!ent.clockwise;
+      const sweep = cw ? arcSweepCCW(ent.endAngle, ent.startAngle) : arcSweepCCW(ent.startAngle, ent.endAngle);
+      const p0 = pt(c.x + r * Math.cos(ent.startAngle), c.y + r * Math.sin(ent.startAngle));
+      const p1 = pt(c.x + r * Math.cos(ent.endAngle), c.y + r * Math.sin(ent.endAngle));
+      const out: GcodeSeg[] = [];
+      pushSplitArcSeg(out, c, r, ent.startAngle, sweep, cw, p0, p1);
+      return out;
+    }
+    if (ent.type === 'polyline' && ent.vertices.length >= 2) {
+      const pieces = decomposePolyline(ent.vertices, closed);
+      const out: GcodeSeg[] = [];
+      for (const pc of pieces) {
+        if (pc.kind === 'line') {
+          const p1 = scalePt(pc.p1);
+          const p2 = scalePt(pc.p2);
+          if (dist(p1, p2) > 1e-12) out.push({ kind: 'line', from: p1, to: p2, isTab: false });
+        } else {
+          const c = scalePt(pc.arc.center);
+          const r = pc.arc.radius * docToOut;
+          const cw = !!pc.arc.clockwise;
+          const sweep = cw
+            ? arcSweepCCW(pc.arc.endAngle, pc.arc.startAngle)
+            : arcSweepCCW(pc.arc.startAngle, pc.arc.endAngle);
+          pushSplitArcSeg(out, c, r, pc.arc.startAngle, sweep, cw, scalePt(pc.p1), scalePt(pc.p2));
+        }
+      }
+      return out.length > 0 ? out : ptsToLineSegs(fallbackPts, closed);
+    }
+    return ptsToLineSegs(fallbackPts, closed);
+  };
+
   for (const e of doc.entities) {
     if (idSet && !idSet.has(e.id)) continue;
     if (!isEntityVisible(e, doc)) continue;
     if (!options.includeNonPrintableLayers && noPrintLayers.has(e.layer.toUpperCase())) continue;
     // Marking packed by 2D Nesting is never a toolpath, also when the whole drawing is exported.
     if (e.nestCopy?.mark) continue;
+
+    // A closed contour enclosed by an unclosed / branched / duplicate contour must never be cut as an outer profile
+    if (analysis.blockedContourIds.has(e.id) && options.depthById?.get(e.id) === undefined) {
+      skippedCount++;
+      continue;
+    }
 
     if (drillCycle !== 'none' && e.type === 'point') {
       drillHoles.push(scalePt(e.position));
@@ -2679,67 +3220,39 @@ export function exportDocumentToGcode(
       !e.camKerf &&
       toolDia !== undefined &&
       isDrillableDiameter(e.radius * 2 * docToOut, toolDia) &&
-      ((options.depthById?.get(e.id) ?? getContourDepths(doc).get(e.id) ?? 0) % 2 === 1)
+      ((options.depthById?.get(e.id) ?? analysis.contourById.get(e.id)?.depth ?? 0) % 2 === 1)
     ) {
       drillHoles.push(scalePt(e.center));
       continue;
     }
 
-    const closedPts = camClosedRing(e, doc);
-    const ptsToLineSegs = (pts: readonly Point2D[], closed: boolean): GcodeSeg[] => {
-      const segs: GcodeSeg[] = [];
-      const count = closed ? pts.length : pts.length - 1;
-      for (let i = 0; i < count; i++) {
-        const a = pts[i];
-        const b = pts[(i + 1) % pts.length];
-        if (dist(a, b) > 1e-12) segs.push({ kind: 'line', from: a, to: b, isTab: false });
-      }
-      return segs;
-    };
-    const buildEntitySegs = (ent: CadEntity, closed: boolean, fallbackPts: readonly Point2D[]): GcodeSeg[] => {
-      if (ent.type === 'circle') {
-        const c = scalePt(ent.center);
-        const r = ent.radius * docToOut;
-        const p0 = pt(c.x + r, c.y);
-        const p1 = pt(c.x - r, c.y);
-        return [
-          { kind: 'arc', from: p0, to: p1, center: c, radius: r, cw: false, sweep: Math.PI, isTab: false },
-          { kind: 'arc', from: p1, to: p0, center: c, radius: r, cw: false, sweep: Math.PI, isTab: false },
-        ];
-      }
-      if (ent.type === 'arc') {
-        const c = scalePt(ent.center);
-        const r = ent.radius * docToOut;
-        const cw = !!ent.clockwise;
-        const sweep = cw ? arcSweepCCW(ent.endAngle, ent.startAngle) : arcSweepCCW(ent.startAngle, ent.endAngle);
-        const p0 = pt(c.x + r * Math.cos(ent.startAngle), c.y + r * Math.sin(ent.startAngle));
-        const p1 = pt(c.x + r * Math.cos(ent.endAngle), c.y + r * Math.sin(ent.endAngle));
-        const out: GcodeSeg[] = [];
-        pushSplitArcSeg(out, c, r, ent.startAngle, sweep, cw, p0, p1);
-        return out;
-      }
-      if (ent.type === 'polyline' && ent.vertices.length >= 2) {
-        const pieces = decomposePolyline(ent.vertices, closed);
-        const out: GcodeSeg[] = [];
-        for (const pc of pieces) {
-          if (pc.kind === 'line') {
-            const p1 = scalePt(pc.p1);
-            const p2 = scalePt(pc.p2);
-            if (dist(p1, p2) > 1e-12) out.push({ kind: 'line', from: p1, to: p2, isTab: false });
-          } else {
-            const c = scalePt(pc.arc.center);
-            const r = pc.arc.radius * docToOut;
-            const cw = !!pc.arc.clockwise;
-            const sweep = cw
-              ? arcSweepCCW(pc.arc.endAngle, pc.arc.startAngle)
-              : arcSweepCCW(pc.arc.startAngle, pc.arc.endAngle);
-            pushSplitArcSeg(out, c, r, pc.arc.startAngle, sweep, cw, scalePt(pc.p1), scalePt(pc.p2));
-          }
+    // Chained loose-piece contour: emit ONCE as a closed path (preserving true arcs, holding tabs, and outer/hole depth)
+    const chainedContour = analysis.contourByEntityId.get(e.id);
+    if (
+      chainedContour &&
+      chainedContour.chained &&
+      (!idSet || chainedContour.sourceEntityIds.every((sid) => idSet.has(sid)))
+    ) {
+      if (!emittedContours.has(chainedContour.id)) {
+        emittedContours.add(chainedContour.id);
+        const sp = chainedContour.ring.map(scalePt);
+        const segs = buildEntitySegs(chainedContour.entity, true, sp);
+        if (segs.length > 0) {
+          paths.push({
+            id: chainedContour.id,
+            pts: sp,
+            segs,
+            closed: true,
+            area: Math.abs(polygonArea(sp)),
+            isOuter: chainedContour.depth % 2 === 0,
+            depth: chainedContour.depth,
+          });
         }
-        return out.length > 0 ? out : ptsToLineSegs(fallbackPts, closed);
       }
-      return ptsToLineSegs(fallbackPts, closed);
-    };
+      continue;
+    }
+
+    const closedPts = camClosedRing(e, doc);
     const open = (pts: Point2D[], segs: GcodeSeg[]) => ({
       id: e.id,
       pts,
@@ -2775,6 +3288,29 @@ export function exportDocumentToGcode(
     }
   }
 
+  // Also emit chained contours passed explicitly by their contour ID (`chain:...`, e.g. from CNC / CAM Studio)
+  if (entityIds) {
+    for (const id of entityIds) {
+      if (emittedContours.has(id)) continue;
+      const ch = analysis.contourById.get(id);
+      if (!ch || !ch.chained) continue;
+      emittedContours.add(ch.id);
+      const sp = ch.ring.map(scalePt);
+      const segs = buildEntitySegs(ch.entity, true, sp);
+      if (segs.length > 0) {
+        paths.push({
+          id: ch.id,
+          pts: sp,
+          segs,
+          closed: true,
+          area: Math.abs(polygonArea(sp)),
+          isOuter: ch.depth % 2 === 0,
+          depth: ch.depth,
+        });
+      }
+    }
+  }
+
   if (paths.length === 0 && drillHoles.length === 0) {
     return {
       gcode: '',
@@ -2791,7 +3327,7 @@ export function exportDocumentToGcode(
   // Cutting strictly deepest-first guarantees parts nested inside a hole are cut BEFORE the enclosing hole detaches them!
   const closedPaths = paths.filter((p) => p.closed);
   for (let i = 0; i < closedPaths.length; i++) {
-    const known = options.depthById?.get(closedPaths[i].id);
+    const known = options.depthById?.get(closedPaths[i].id) ?? analysis.contourById.get(closedPaths[i].id)?.depth;
     if (known !== undefined) {
       closedPaths[i].depth = known;
       closedPaths[i].isOuter = known % 2 === 0;
@@ -2867,14 +3403,10 @@ export function exportDocumentToGcode(
   if (effectiveCutterComp !== 'none' && toolDia && idSet) {
     const inJob = new Set(paths.map((p) => p.id));
     const kerfSources = new Set(doc.entities.filter((e) => inJob.has(e.id) && e.camKerf).map((e) => e.camKerf!.sourceId));
-    const byId = new Map(doc.entities.map((e) => [e.id, e]));
-    for (const [id, node] of getContourTree(doc)) {
-      if (inJob.has(id) || kerfSources.has(id)) continue;
-      const e = byId.get(id);
-      const r = e ? camClosedRing(e, doc) : null;
-      if (!r) continue;
-      const sp = r.map(scalePt);
-      compSheet.push({ pts: sp, isOuter: node.depth % 2 === 0, area: Math.abs(polygonArea(sp)) });
+    for (const c of analysis.contours) {
+      if (inJob.has(c.id) || kerfSources.has(c.id)) continue;
+      const sp = c.ring.map(scalePt);
+      compSheet.push({ pts: sp, isOuter: c.depth % 2 === 0, area: Math.abs(polygonArea(sp)) });
     }
   }
 
