@@ -574,7 +574,8 @@ export default {
             const b = e.getBoundingClientRect();
             const top = e.closest('.modal-body').getBoundingClientRect().top;
             const bottom = e.closest('.modal-card').querySelector('.modal-footer').getBoundingClientRect().top;
-            return b.top >= top && b.bottom <= bottom && document.activeElement?.dataset.testid === 'cam-reapply-kerf-for-bit';
+            return b.top >= top && b.bottom <= bottom && document.activeElement?.dataset.testid === 'cam-reapply-kerf-for-bit'
+              && [...e.querySelectorAll('button')].every(button => button.scrollHeight <= button.clientHeight + 1);
           }), `blocked export: explanation or action out of view at ${width}`);
         }
         await page.setViewportSize(viewport);
@@ -617,7 +618,8 @@ export default {
         page.off('download', onEarlyDownload);
         assert(!earlyDownload, 'first G-code export downloaded before bit and depth were confirmed');
         assert(/confirm/i.test(await page.locator('[data-testid="cam-status"]').innerText()), 'missing confirmation guidance before first G-code export');
-        await page.locator('[data-testid="cam-confirm-tool-depth"]').check();
+        await confirm.check();
+        assert(!await page.getByTestId('cam-status').count(), 'confirmation request stayed after confirmation');
         const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }), page.locator('[data-testid="cam-export-gcode"]').click()]);
         const fs = await import('node:fs');
         const gcode = fs.readFileSync(await dl.path(), 'utf8');

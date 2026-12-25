@@ -353,13 +353,14 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const [arcs, setArcs] = useState(mem?.arcs ?? true);
   const [camSim, setCamSim] = useState<{ sim: GcodeSimulationResult; key: string; comp: 'G41' | 'G42' | null; sheet: number | null } | null>(null);
   const [camSimStep, setCamSimStep] = useState(0);
-  const [camMsg, setCamMsg] = useState('');
+  const [statusText, setStatusText] = useState('');
   const [camMsgTone, setCamMsgTone] = useState<'ok' | 'warn'>('ok');
   const mountedRef = useRef(true);
   const compSupported = camPost !== 'grbl' && camPost !== 'marlin';
 
   const setStatusMsg = (msg: string, tone: 'ok' | 'warn' = 'ok') => {
-    setCamMsg(msg);
+    setConfirmHighlighted(false);
+    setStatusText(msg);
     setCamMsgTone(tone);
   };
 
@@ -978,6 +979,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   useEffect(() => setTabClash(null), [jobKey]);
   const cutDepthInputRef = useRef<HTMLInputElement>(null);
   const toolDiaOut = Number((camGcodeUnit === 'in' ? tool.diameterMm / 25.4 : tool.diameterMm).toFixed(4));
+  const camMsg = confirmHighlighted
+    ? camConfirmToolDepthRequiredText(tool.toolNumber, toolDiaOut, cutDepth, camGcodeUnit, uiLang)
+    : statusText;
   const plannedPasses = camPassCount(cutDepth, stepDown);
   const depthCmp = compareCutDepthToSheet(cutDepth, sheetThickness, camGcodeUnit);
   const sheetWarning = sheetThickness === null
@@ -1106,8 +1110,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       return;
     }
     if (!confirmedToolDepth) {
+      setStatusText('');
+      setCamMsgTone('warn');
       setConfirmHighlighted(true);
-      setStatusMsg(camConfirmToolDepthRequiredText(tool.toolNumber, toolDiaOut, cutDepth, camGcodeUnit, uiLang), 'warn');
       revealBlocker(confirmToolDepthRef);
       return;
     }
@@ -2012,7 +2017,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 </div>
               )}
               {gcodeBlocker && (
-                <div data-testid="cam-gcode-blocker" style={{ ...hint, color: 'var(--amber)', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div className="cam-gcode-blocker" data-testid="cam-gcode-blocker" style={{ ...hint, color: 'var(--amber)', display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                     <strong>⚠ {gcodeBlocker}</strong>
                     {kerfWidthWrong ? (
