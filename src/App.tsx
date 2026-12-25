@@ -232,6 +232,7 @@ import {
   appLanguageTag,
   getAppLanguageInfo,
   getAppLocaleRevision,
+  getLoadedHelpLocale,
   isAppLanguageLoaded,
   loadAppLanguage,
   loadHelpLocale,
@@ -6731,14 +6732,19 @@ export const App: React.FC = () => {
     (language: AppLanguage) => {
       // Switch only once the new language is loaded (with its F1 Help when Help is open), so no screen mixes two
       // languages. Offline, a language that was never stored is not switched to: the current one stays, with a notice.
+      const apply = () => {
+        appendLogs([languageSwitchedLine(language)]);
+        saveDefaults({ ...defaultsRef.current, language });
+        rememberLanguageForOffline(language);
+      };
+      // Already loaded (English, or a language used before): switch at once, in the same click.
+      if (isAppLanguageLoaded(language) && (dialog !== 'help' || getLoadedHelpLocale(language))) return apply();
       void Promise.all([loadAppLanguage(language), dialog === 'help' ? loadHelpLocale(language) : null]).then(([loaded]) => {
         if (!loaded) {
           setFileNotice(languageUnavailableNotice(language, uiLang));
           return;
         }
-        appendLogs([languageSwitchedLine(language)]);
-        saveDefaults({ ...defaultsRef.current, language });
-        rememberLanguageForOffline(language);
+        apply();
       });
     },
     [appendLogs, dialog, saveDefaults, uiLang],
