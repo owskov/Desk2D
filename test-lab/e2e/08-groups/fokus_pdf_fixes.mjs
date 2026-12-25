@@ -84,7 +84,15 @@ export default {
         await page.getByTestId('plot-viewport-undo-btn').click();
         await page.getByTestId('plot-viewport-issue').waitFor({ state: 'visible', timeout: 4000 });
         const afterUndo = await getActiveDoc(page);
-        assert.equal(afterUndo.layouts[0].viewports[0].width, origW, 'Undo did not restore original viewport');
+        assert.equal(afterUndo.layouts[0].viewports[0].width, origW, 'Undo button did not restore original viewport');
+
+        // Ctrl+Z while the Plot dialog stays open also restores the viewport in one step (User Test R1 bug #1).
+        await page.getByTestId('plot-fit-viewport-btn').click();
+        await page.getByTestId('plot-viewport-fixed').waitFor({ state: 'visible', timeout: 4000 });
+        await page.keyboard.press('Control+z');
+        await page.getByTestId('plot-viewport-issue').waitFor({ state: 'visible', timeout: 4000 });
+        const afterCtrlZ = await getActiveDoc(page);
+        assert.equal(afterCtrlZ.layouts[0].viewports[0].width, origW, 'Ctrl+Z in open Plot dialog did not restore original viewport');
 
         // Pre-Export Check also mentions the viewport issue and offers Fit view to sheet.
         await page.getByTestId('plot-open-precheck-btn').click();
@@ -136,6 +144,13 @@ export default {
         await page.getByTestId('plot-dim-legibility').waitFor({ state: 'visible', timeout: 4000 });
         const afterUndo = await getActiveDoc(page);
         assert.equal(afterUndo.dimStyle.arrowSize, origArrow, 'Inline Undo did not restore arrowSize');
+
+        // Ctrl+Z in open Plot dialog also undoes Enlarge arrows cleanly.
+        await page.getByTestId('plot-dim-fix-btn').click();
+        await page.getByTestId('plot-dim-fixed').waitFor({ state: 'visible', timeout: 4000 });
+        await page.keyboard.press('Control+z');
+        await page.getByTestId('plot-dim-legibility').waitFor({ state: 'visible', timeout: 4000 });
+        assert.equal((await getActiveDoc(page)).dimStyle.arrowSize, origArrow, 'Ctrl+Z in open Plot dialog did not restore arrowSize');
 
         // Verify zero clipped warning buttons at 1280px in German, Polish and Danish.
         const checkNoClipping = async (lang) => {

@@ -4,7 +4,7 @@ import { useUiI18n } from './UiLanguageContext';
 import { entityTypeLabel } from './entityTypeLabel';
 import { StartupFields } from './QuickSetup';
 import type { StartupPreferences } from '@core/startupPreferences';
-import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { NumberInput } from './NumberInput';
 import { DataLinkDialog } from './DataLinkDialog';
 import { WorkingDrawingDialog } from './WorkingDrawingDialog';
@@ -1047,6 +1047,33 @@ const PlotModal: React.FC<{
   const fromModelSpace = doc.activeSpace === 'model';
   const [dimFixed, setDimFixed] = useState<{ kind: 'scale'; factor: number } | { kind: 'arrows' } | null>(null);
   const [viewportFixedPrev, setViewportFixedPrev] = useState<LayoutConfig | null>(null);
+  const [plotUndoStack, setPlotUndoStack] = useState<Array<{ kind: 'viewport'; prev: LayoutConfig } | { kind: 'dim' }>>([]);
+  const undoLastPlotFix = useCallback(() => {
+    if (!onUndo || plotUndoStack.length === 0) return;
+    const last = plotUndoStack[plotUndoStack.length - 1];
+    onUndo();
+    setPlotUndoStack((prev) => prev.slice(0, -1));
+    if (last.kind === 'viewport') {
+      setCfg(last.prev);
+      setViewportFixedPrev(null);
+    } else {
+      setDimFixed(null);
+    }
+  }, [onUndo, plotUndoStack]);
+  useEffect(() => {
+    if (!onUndo || plotUndoStack.length === 0) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'z') return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
+      e.preventDefault();
+      e.stopPropagation();
+      undoLastPlotFix();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [onUndo, plotUndoStack.length, undoLastPlotFix]);
   const fmtMm = (mm: number) =>
     new Intl.NumberFormat(uiLang, { maximumFractionDigits: mm < 1 ? 2 : 1 }).format(mm);
   // Larger text can collide on a dense plan: say so before the click, using the Pre-Export Check's own count.
@@ -1208,6 +1235,7 @@ const PlotModal: React.FC<{
                     const fixed = fitSheetViewportsToPaper(plotDoc, cfg);
                     if (fixed === cfg) return;
                     setViewportFixedPrev(cfg);
+                    setPlotUndoStack((prev) => [...prev, { kind: 'viewport', prev: cfg }]);
                     setCfg(fixed);
                     onFitSheetViewports(
                       fixed,
@@ -1232,6 +1260,7 @@ const PlotModal: React.FC<{
                     onUndo();
                     setCfg(viewportFixedPrev);
                     setViewportFixedPrev(null);
+                    setPlotUndoStack((prev) => prev.filter((item) => item.kind !== 'viewport'));
                   }}
                 >
                   {tr('Undo')}
@@ -1353,6 +1382,7 @@ const PlotModal: React.FC<{
                   onClick={() => {
                     onUndo();
                     setDimFixed(null);
+                    setPlotUndoStack((prev) => prev.filter((item) => item.kind !== 'dim'));
                   }}
                 >
                   {tr('Undo')}
@@ -1403,6 +1433,7 @@ const PlotModal: React.FC<{
                         trFmt('PLOT: Dimension arrows enlarged for {scale}. Undo restores them.', { scale: scaleStr }),
                       );
                       setDimFixed({ kind: 'arrows' });
+                      setPlotUndoStack((prev) => [...prev, { kind: 'dim' }]);
                     } else if (dimCheck.fixFactor !== null) {
                       const factor = dimCheck.fixFactor;
                       onFixDimScale(
@@ -1413,6 +1444,7 @@ const PlotModal: React.FC<{
                         }),
                       );
                       setDimFixed({ kind: 'scale', factor });
+                      setPlotUndoStack((prev) => [...prev, { kind: 'dim' }]);
                     }
                   }}
                 >
