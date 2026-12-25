@@ -11913,6 +11913,10 @@ div.ribbon-smart-wide {
   border-color: var(--border-bright);
 }
 
+.comma-choice-option-default {
+  border-color: var(--accent);
+}
+
 .comma-choice-option:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;

@@ -170,6 +170,7 @@ function buildManifest(
   doc: CadDocument,
   entities: CadEntity[],
   images: string[],
+  imageNote: string | undefined,
   packaged: string[],
   dwgName: string,
   dwg: Pick<DwgExchangeResult, 'dwgVersion' | 'report'>,
@@ -177,11 +178,17 @@ function buildManifest(
   const typeCounts = new Map<string, number>();
   for (const e of doc.entities) typeCounts.set(e.type, (typeCounts.get(e.type) ?? 0) + 1);
 
-  const section = (title: string, rows: string[]) => [
+  const section = (title: string, rows: string[], note?: string) => [
     '',
     `${title} (${rows.length})`,
     ...(rows.length > 0 ? rows.map((r) => `  ${r}`) : ['  (none)']),
+    ...(note ? [`  ${note}`] : []),
   ];
+
+  const xrefRows = entities.flatMap((e) => (e.type === 'xref' ? [`${e.name} <- ${e.fileName}${e.loaded ? '' : ' (unloaded)'}`] : []));
+  const xrefNote = xrefRows.length > 0
+    ? 'Embedded as blocks in the DWG and DXF (and kept in the .f2d); source XREF files are not packaged separately.'
+    : undefined;
 
   const viewportNote = describeLayoutViewportReport(dwg.report.layoutViewports);
   return [
@@ -208,11 +215,8 @@ function buildManifest(
     ),
     ...section('Blocks', Object.values(doc.blocks).map((b) => `${b.name}: ${b.entities.length} entities`)),
     ...section('Layouts', doc.layouts.map((l) => `${l.name} (${l.paperSize} ${l.orientation})`)),
-    ...section(
-      'External references',
-      entities.flatMap((e) => (e.type === 'xref' ? [`${e.name} <- ${e.fileName}${e.loaded ? '' : ' (unloaded)'}`] : [])),
-    ),
-    ...section('Images', images),
+    ...section('External references', xrefRows, xrefNote),
+    ...section('Images', images, imageNote),
     // underlag-i-dxf-01: DWG and DXF leave PDF underlays out; only the .f2d has them. File names only, never a folder.
     ...section(
       'PDF underlays (only in the .f2d, not in DWG or DXF)',
@@ -274,7 +278,13 @@ export function createETransmitPackageWithListing(
     imageFiles.push({ name: path, data: decoded.data });
     imageRows.push(`${image.name} -> ${path} (${decoded.data.length} bytes)`);
   }
-  if (imageRows.length) imageRows.push('The DXF links each image to its file in images/. The DWG has no images.');
+  const imageNote = imageRows.length === 0
+    ? undefined
+    : imageFiles.length === 0
+      ? 'No image files were packaged. The DWG has no images.'
+      : imageFiles.length === imageRows.length
+        ? 'The DXF links each image to its file in images/ (unpack the ZIP first; in Desk2D, open the .f2d or drop the image from images/ onto the DXF). The DWG has no images.'
+        : 'The DXF links packaged images to their files in images/ (unpack the ZIP first; in Desk2D, open the .f2d or drop the image from images/ onto the DXF). The DWG has no images.';
   const imageFile = (e: ImageEntity) => seen.get(e.dataUrl) ?? imageLinkFile(e);
 
   const files: Array<{ name: string; data: Uint8Array | string }> = [
@@ -297,7 +307,7 @@ export function createETransmitPackageWithListing(
 
   const manifestName = `${base}_manifest.txt`;
   const packaged = [...files.map((f) => f.name), manifestName];
-  files.push({ name: manifestName, data: buildManifest(pkgDoc, entities, imageRows, packaged, dwgName, dwg) });
+  files.push({ name: manifestName, data: buildManifest(pkgDoc, entities, imageRows, imageNote, packaged, dwgName, dwg) });
 
   const enc = new TextEncoder();
   return {

@@ -88,7 +88,7 @@ export function resolveExtendedSnap(
           cursorWorld.y + bestDistance,
           (entIdx) => {
             const entity = doc.entities[entIdx];
-            if ('position' in entity) consider(entity.position, 'insertion');
+            if ('position' in entity && isEntityVisible(entity, doc)) consider(entity.position, 'insertion');
           },
         );
       }
@@ -140,7 +140,7 @@ export function resolveExtendedSnap(
         cursorWorld.y + extRadius,
         (entIdx) => {
           const entity = doc.entities[entIdx];
-          if (entity.type === 'line') checkLineExt(entity);
+          if (entity.type === 'line' && isEntityVisible(entity, doc)) checkLineExt(entity);
         },
       );
     } else {

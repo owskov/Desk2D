@@ -300,6 +300,33 @@ export function withTypedCommaMode<T>(mode: TypedCommaMode, fn: () => T): { resu
   }
 }
 
+/** True while `withTypedCommaMode` is active (human-typed input on the command line or cursor field). */
+export function isTypedCommaModeActive(): boolean {
+  return typedCommaMode !== null;
+}
+
+/**
+ * Parse one numeric value (radius, height, distance, angle, factor, tolerance…) on a step that only takes a number.
+ * While a person's typed comma mode is active (`withTypedCommaMode`), delegates to `parseCadInput` so the comma
+ * choice (`separator` vs `decimal`) and its `CommaReading` tracking apply uniformly. Outside typed input (scripts,
+ * LISP, direct calls) falls back to `parseAngleExpr` / `parseNumberExpr` as before.
+ */
+export function parseCommandNumber(raw: string, isAngle = false): number | null {
+  const s = raw.trim();
+  if (!s) return null;
+  if (typedCommaMode !== null) {
+    const prevAngle = scopedAngleStep;
+    if (isAngle) scopedAngleStep = true;
+    try {
+      const parsed = parseCadInput(s);
+      return parsed.kind === 'number' ? parsed.value : null;
+    } finally {
+      scopedAngleStep = prevAngle;
+    }
+  }
+  return isAngle ? parseAngleExpr(s) : parseNumberExpr(s);
+}
+
 /** Run scripts, LISP and AI tool calls with the AutoCAD x,y reading, even when started from typed input. */
 export function withScriptCommaReading<T>(fn: () => T): T {
   const prevMode = typedCommaMode;
@@ -406,12 +433,14 @@ export function parseCadInput(
   // Cartesian: x,y (UCS when plain, WCS when prefixed with '#', rotated delta when '@')
   if (body.includes(',')) {
     const parts = body.split(',');
-    // x,y or x,y,z (z ignored in 2D). Four or more parts are no coordinate: "20,5,3,25" typed with decimal commas
-    // must not quietly become the point (20, 5) (gns-tegn-01).
+    // x,y or x,y,z (z ignored in 2D, but z must be a real number so "95,5," is never read as (95, 5)).
+    // Four or more parts are no coordinate: "20,5,3,25" / "95,5, 52,25" typed with decimal commas must not quietly
+    // become (20, 5) or (95, 5) (gns-tegn-01, komma-forvalg-tal-01).
     if (parts.length === 2 || parts.length === 3) {
       const x = parseNumberExpr(parts[0]);
       const y = parseNumberExpr(parts[1]);
-      if (x !== null && y !== null) {
+      const zOk = parts.length === 2 || parseNumberExpr(parts[2]) !== null;
+      if (x !== null && y !== null && zOk) {
         let point: Point2D;
         if (isRelative && basePoint) {
           const c = Math.cos(ucsRot);
@@ -423,6 +452,10 @@ export function parseCadInput(
         if (typedCommaMode) noteCommaReading({ raw: s, as: 'point', point, ambiguous: isAmbiguousCommaNumber(s) });
         return { kind: 'point', point };
       }
+    }
+    if (typedCommaMode === 'separator' && /^[-+\d.,\s]+$/.test(body)) {
+      noteCommaReading({ raw: s, as: 'rejected' });
+      return { kind: 'keyword', keyword: s.toUpperCase() };
     }
   }
 
