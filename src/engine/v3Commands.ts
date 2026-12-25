@@ -1197,6 +1197,148 @@ function orderedSelectedEntities(doc: CadDocument, selectedIds: ReadonlySet<stri
   return out;
 }
 
+// --- A whole figure selected before a dimension or shape-rule tool (lodret-afstand-markering-01) ---
+// A selected rectangle used to give its first edge to the tool: Vertical distance bound the bottom (dY = 0) and the
+// plate became a triangle. A figure is several edges, so the tool binds an edge only when the selection says which.
+
+/** A polyline with more than one edge: selecting it does not say which edge a tool should use. */
+function isMultiEdgePolyline(e: CadEntity): boolean {
+  if (e.type !== 'polyline') return false;
+  const n = e.vertices.length;
+  return (e.closed && n > 2 ? n : n - 1) > 1;
+}
+
+/** Two of the selected lines or polylines share an end: they are parts of one figure, not separate objects. */
+function selectionHasJoinedLines(sel: readonly CadEntity[]): boolean {
+  const ends: Array<{ id: string; p: Point2D }> = [];
+  for (const e of sel) {
+    if (e.type === 'line') ends.push({ id: e.id, p: e.p1 }, { id: e.id, p: e.p2 });
+    else if (e.type === 'polyline' && e.vertices.length >= 2) {
+      ends.push({ id: e.id, p: e.vertices[0] }, { id: e.id, p: e.vertices[e.vertices.length - 1] });
+    }
+  }
+  for (let i = 0; i < ends.length; i++) {
+    for (let k = i + 1; k < ends.length; k++) {
+      if (ends[i].id !== ends[k].id && Math.hypot(ends[i].p.x - ends[k].p.x, ends[i].p.y - ends[k].p.y) <= 1e-6) return true;
+    }
+  }
+  return false;
+}
+
+interface FigureEdge {
+  entity: CadEntity;
+  /** Solver point indices of the edge's two ends (polyline vertices, or 0/1 for a line). */
+  ia: number;
+  ib: number;
+  a: Point2D;
+  b: Point2D;
+}
+
+/**
+ * The straight edges of ONE selected closed figure: a closed polyline (no arc segments), or selected lines that
+ * join end to end into one closed loop. Anything else returns null.
+ */
+function closedFigureEdges(sel: readonly CadEntity[]): FigureEdge[] | null {
+  if (sel.length === 1 && sel[0].type === 'polyline') {
+    const p = sel[0];
+    const n = p.vertices.length;
+    const first = p.vertices[0];
+    const last = p.vertices[n - 1];
+    const loopsBack = n >= 4 && Math.hypot(first.x - last.x, first.y - last.y) <= 1e-9;
+    if (n < 3 || (!p.closed && !loopsBack)) return null;
+    const segs = p.closed ? n : n - 1;
+    const out: FigureEdge[] = [];
+    for (let i = 0; i < segs; i++) {
+      if (polylineSegmentArc(p, i)) return null;
+      const j = (i + 1) % n;
+      const a = p.vertices[i];
+      const b = p.vertices[j];
+      if (Math.hypot(b.x - a.x, b.y - a.y) > 1e-9) out.push({ entity: p, ia: i, ib: j, a, b });
+    }
+    return out.length >= 3 ? out : null;
+  }
+  if (sel.length < 3 || !sel.every((e) => e.type === 'line')) return null;
+  const lines = sel as Extract<CadEntity, { type: 'line' }>[];
+  let extent = 1;
+  for (const l of lines) extent = Math.max(extent, Math.abs(l.p1.x), Math.abs(l.p1.y), Math.abs(l.p2.x), Math.abs(l.p2.y));
+  const tol = 1e-6 * extent;
+  const same = (p: Point2D, q: Point2D) => Math.hypot(p.x - q.x, p.y - q.y) <= tol;
+  const parent = lines.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  for (let i = 0; i < lines.length; i++) {
+    for (const end of [lines[i].p1, lines[i].p2]) {
+      let meets = 0;
+      for (let k = 0; k < lines.length; k++) {
+        if (k === i) continue;
+        if (same(end, lines[k].p1) || same(end, lines[k].p2)) {
+          meets++;
+          parent[find(i)] = find(k);
+        }
+      }
+      if (meets !== 1) return null;
+    }
+  }
+  if (lines.some((_, i) => find(i) !== find(0))) return null;
+  return lines.map((l) => ({ entity: l, ia: 0, ib: 1, a: l.p1, b: l.p2 }));
+}
+
+/**
+ * Vertical distance on a whole figure means its height, Horizontal distance its width. Only an edge that runs
+ * exactly along that direction across the full figure says so; the leftmost (height) or lowest (width) is used, with
+ * its lower / left end first so that end stays put. Null when no edge does (a skewed or rounded figure).
+ */
+function figureSpanTarget(
+  edges: readonly FigureEdge[],
+  kind: 'horizontalDist' | 'verticalDist',
+): { edge: FigureEdge; pointIndices: [number, number]; value: number; part: 'height' | 'width' } | null {
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const e of edges) {
+    for (const p of [e.a, e.b]) {
+      minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
+      minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
+    }
+  }
+  const vertical = kind === 'verticalDist';
+  const span = vertical ? maxY - minY : maxX - minX;
+  const tol = 1e-6 * Math.max(1, maxX - minX, maxY - minY);
+  if (!(span > tol)) return null;
+  let best: FigureEdge | null = null;
+  for (const e of edges) {
+    const across = vertical ? Math.abs(e.b.x - e.a.x) : Math.abs(e.b.y - e.a.y);
+    const along = vertical ? Math.abs(e.b.y - e.a.y) : Math.abs(e.b.x - e.a.x);
+    if (across > tol || Math.abs(along - span) > tol) continue;
+    const key = vertical ? Math.min(e.a.x, e.b.x) : Math.min(e.a.y, e.b.y);
+    const bestKey = best ? (vertical ? Math.min(best.a.x, best.b.x) : Math.min(best.a.y, best.b.y)) : Infinity;
+    if (key < bestKey - tol) best = e;
+  }
+  if (!best) return null;
+  const aFirst = vertical ? best.a.y <= best.b.y : best.a.x <= best.b.x;
+  return {
+    edge: best,
+    pointIndices: aFirst ? [best.ia, best.ib] : [best.ib, best.ia],
+    value: span,
+    part: vertical ? 'height' : 'width',
+  };
+}
+
+/** "Vertical distance · height, left edge": the tool name plus the part of the figure it binds. */
+function figurePartLabel(kind: DimensionalConstraintKind, part: 'height' | 'width'): string {
+  return `${constraintKindName(kind)} · ${paramMsg(part === 'height' ? 'figHeight' : 'figWidth')}`;
+}
+
+/** A single edge that lies across the measured direction measures 0 for Horizontal / Vertical distance. */
+function measuresZeroAcross(kind: DimensionalConstraintKind, measured: number | null, e: CadEntity): boolean {
+  if (kind !== 'horizontalDist' && kind !== 'verticalDist') return false;
+  if (measured === null || !Number.isFinite(measured)) return false;
+  let size = 1;
+  if (e.type === 'line') size = Math.max(size, Math.hypot(e.p2.x - e.p1.x, e.p2.y - e.p1.y));
+  else if (e.type === 'polyline') for (const v of e.vertices) size = Math.max(size, Math.abs(v.x), Math.abs(v.y));
+  return Math.abs(measured) <= 1e-9 * size;
+}
+
+/** Two edges of one polyline can take these rules (the solver keeps both edges in the same object). */
+const SAME_FIGURE_EDGE_RULES = new Set<GeometricConstraintKind>(['parallel', 'perpendicular', 'equal', 'collinear']);
+
 /**
  * Start any Free2dCad v3.0 command. Returns `null` if `cmd` is handled by core `commandRunner.ts`.
  */
@@ -1803,6 +1945,23 @@ export function tryStartV3Command(
   const gcSpec = DIRECT_GEOM_CONSTRAINTS[cmd];
   if (gcSpec) {
     const orderedSel = orderedSelectedEntities(doc, selectedIds);
+    // A selected figure (several edges) does not say which edge the rule is for: never give it the first edge, ask.
+    const figureSel = gcSpec.kind !== 'fix' &&
+      (orderedSel.some(isMultiEdgePolyline) || (gcSpec.arity === 1 && selectionHasJoinedLines(orderedSel)));
+    if (figureSel) {
+      return {
+        nextState: {
+          name: cmd,
+          step: 0,
+          mode: 'PICK',
+          prompt: paramMsg(gcSpec.arity === 1 ? 'figPickOne' : 'figPickFirst', { cmd, label: constraintKindName(gcSpec.kind) }),
+          options: [],
+          points: [],
+          entityIds: [],
+          clickPoints: [],
+        },
+      };
+    }
     if (gcSpec.arity === 1) {
       const compat = orderedSel.filter((e) => isEntityCompatibleForConstraint(gcSpec.kind, e, 0));
       if (compat.length >= 1) {
@@ -1885,11 +2044,59 @@ export function tryStartV3Command(
   if (dcSpec) {
     const prec = doc.settings.precision;
     const orderedSel = orderedSelectedEntities(doc, selectedIds);
+    const pickState = (prompt: string): ActiveCommandState => ({
+      name: cmd,
+      step: 0,
+      mode: 'PICK',
+      prompt,
+      options: [],
+      points: [],
+      entityIds: [],
+      clickPoints: [],
+    });
+    // A whole figure selected: Vertical distance is its height, Horizontal distance its width, when one edge spans
+    // it. Otherwise (a skewed figure, several figures, Length or Angle) nothing is bound until the user clicks.
+    const figureEdges = dcSpec.allowTwo ? closedFigureEdges(orderedSel) : null;
+    if (dcSpec.allowTwo && (figureEdges || orderedSel.some(isMultiEdgePolyline))) {
+      const span = figureEdges && (dcSpec.kind === 'horizontalDist' || dcSpec.kind === 'verticalDist')
+        ? figureSpanTarget(figureEdges, dcSpec.kind)
+        : null;
+      if (!span) {
+        return { nextState: pickState(paramMsg('figPickFirst', { cmd, label: constraintKindName(dcSpec.kind) })) };
+      }
+      const label = figurePartLabel(dcSpec.kind, span.part);
+      const mid = { x: (span.edge.a.x + span.edge.b.x) / 2, y: (span.edge.a.y + span.edge.b.y) / 2 };
+      return {
+        nextState: {
+          name: cmd,
+          step: 2,
+          mode: 'VALUE',
+          entityIds: [span.edge.entity.id],
+          clickPoints: [mid],
+          numbers: [span.value],
+          points: [],
+          dimFigurePart: { part: span.part, pointIndices: span.pointIndices },
+          prompt: paramMsg('dcValue', { cmd, label, val: span.value.toFixed(prec) }),
+          options: [{ label: paramMsg('lockChip', { val: span.value.toFixed(prec) }), keyword: exactValueText(span.value) }],
+        },
+      };
+    }
     const validPreSel =
       (dcSpec.allowTwo ? orderedSel.length >= 1 && orderedSel.length <= 2 : orderedSel.length === 1) &&
       orderedSel.every((e, idx) => isEntityCompatibleForConstraint(dcSpec.kind, e, idx, orderedSel.slice(0, idx)));
     if (validPreSel) {
       const measured = measureDimensionInputValue(dcSpec.kind, orderedSel);
+      if (orderedSel.length === 1 && measuresZeroAcross(dcSpec.kind, measured, orderedSel[0])) {
+        // A horizontal line has no vertical distance of its own (and the reverse): measure from it to a second object.
+        return {
+          nextState: {
+            ...pickState(paramMsg('dcZeroEdge', { cmd, label: constraintKindName(dcSpec.kind) })),
+            step: 1,
+            entityIds: [orderedSel[0].id],
+            clickPoints: [],
+          },
+        };
+      }
       if (measured !== null && Number.isFinite(measured)) {
         return {
           nextState: {
@@ -3163,7 +3370,14 @@ export function tryHandleV3CommandPoint(
             return { nextState: resolve ?? state, logs: [`${state.name}: ${res.warning ?? paramMsg('gcConflictSkipped')}`] };
           }
           return {
-            nextState: { ...state, step: 0, entityIds: [], clickPoints: [] },
+            nextState: {
+              ...state,
+              step: 0,
+              entityIds: [],
+              clickPoints: [],
+              // After the first edge, the "selection does not show which edge" prompt has done its job.
+              prompt: gcSpec.kind === 'fix' ? state.prompt : paramMsg('gcClickOne', { cmd: state.name, label: constraintKindName(gcSpec.kind) }),
+            },
             docPatch: (d) => applyDirectConstraintPatch(d, [c]).doc,
             pushUndo: true,
             logs: [paramMsg('gcAppliedNext', { cmd: state.name, label: constraintKindName(gcSpec.kind) })],
@@ -3171,6 +3385,11 @@ export function tryHandleV3CommandPoint(
         }
         const ids = [...prevIds, hit.id];
         const clicks = [...(state.clickPoints ?? []), pt];
+        // Two edges of one figure (a rectangle's top and bottom) are two different edges, not the same object twice.
+        const firstClick = state.clickPoints?.[0];
+        const otherEdgeOfSame = ids.length === 2 && ids[0] === ids[1] && SAME_FIGURE_EDGE_RULES.has(gcSpec.kind) &&
+          hit.type === 'polyline' && firstClick !== undefined &&
+          closestPolylineEdgeIndices(hit, firstClick)?.[0] !== closestPolylineEdgeIndices(hit, pt)?.[0];
         if (ids.length === 1) {
           return {
             nextState: {
@@ -3182,7 +3401,7 @@ export function tryHandleV3CommandPoint(
             },
           };
         }
-        if (ids[0] === ids[1] && gcSpec.arity >= 2) {
+        if (ids[0] === ids[1] && gcSpec.arity >= 2 && !otherEdgeOfSame) {
           return { nextState: state, logs: [paramMsg('gcDistinct', { cmd: state.name })] };
         }
         if (gcSpec.arity === 3 && ids.length === 2) {
@@ -3293,6 +3512,21 @@ export function tryHandleV3CommandPoint(
                 numbers: [val],
                 prompt: paramMsg('dcValue', { cmd: state.name, label: constraintKindName(dcSpec.kind), val: val.toFixed(prec) }),
                 options: [{ label: paramMsg('lockChip', { val: val.toFixed(prec) }), keyword: exactValueText(val) }],
+              },
+            };
+          }
+          if (measuresZeroAcross(dcSpec.kind, measured1, hit)) {
+            // An edge across the direction measures 0 on its own: never offer 0.00, measure to a second object.
+            return {
+              nextState: {
+                ...state,
+                step: 1,
+                mode: 'PICK',
+                entityIds: [hit.id],
+                clickPoints: clicks1,
+                numbers: [],
+                options: [],
+                prompt: paramMsg('dcZeroEdge', { cmd: state.name, label: constraintKindName(dcSpec.kind) }),
               },
             };
           }
@@ -3998,7 +4232,8 @@ export function tryHandleV3CommandInput(
         const pickedEnts = ids
           .map((id) => doc.entities.find((e) => e.id === id))
           .filter((e): e is CadEntity => Boolean(e));
-        const pointIndices = deriveDimPointIndices(dcSpec.kind, pickedEnts, state.clickPoints);
+        const figurePart = state.dimFigurePart;
+        const pointIndices = figurePart?.pointIndices ?? deriveDimPointIndices(dcSpec.kind, pickedEnts, state.clickPoints);
         const angleReference = joinedAngleReference(dcSpec.kind, pickedEnts, evaluated, pointIndices);
         const c: ParametricConstraint = {
           id: createId('con'),
@@ -4029,7 +4264,14 @@ export function tryHandleV3CommandInput(
           })()),
           preSolved: true,
           pushUndo: true,
-          logs: [paramMsg('dcApplied', { cmd: state.name, label: constraintKindName(dcSpec.kind), v: expr }), ...(res.note ? [res.note] : [])],
+          logs: [
+            paramMsg('dcApplied', {
+              cmd: state.name,
+              label: figurePart ? figurePartLabel(dcSpec.kind, figurePart.part) : constraintKindName(dcSpec.kind),
+              v: expr,
+            }),
+            ...(res.note ? [res.note] : []),
+          ],
         };
       }
 
