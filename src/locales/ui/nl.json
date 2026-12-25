@@ -9449,5 +9449,9 @@
   "{raw} was read as {whole} and {frac} = {value}. For {whole} minus {frac}, type ({whole})-{frac}.": "{raw} is gelezen als {whole} en {frac} = {value}. Typ ({whole})-{frac} voor {whole} min {frac}.",
   "{raw} was read as {whole} and {frac} = {value}.": "{raw} is gelezen als {whole} en {frac} = {value}.",
   "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.": "{raw} is berekend als {whole} min {frac} = {value}. Typ {whole}+{frac} voor {whole} en {frac}.",
-  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Ongeldige invoer \"{input}\" na \"{whole}\": een spatie beëindigt de invoer net als Enter. Typ {suggestion} zonder spatie."
+  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Ongeldige invoer \"{input}\" na \"{whole}\": een spatie beëindigt de invoer net als Enter. Typ {suggestion} zonder spatie.",
+  "1 construction line (XLINE/RAY) is drawn trimmed to the SVG frame.": "1 constructielijn (XLINE/RAY) is getekend, bijgesneden tot het SVG-kader.",
+  "{v0} construction lines (XLINE/RAY) are drawn trimmed to the SVG frame.": "{v0} constructielijnen (XLINE/RAY) zijn getekend, bijgesneden tot het SVG-kader.",
+  "1 construction line (XLINE/RAY) is left out of the cutting file, so it is never cut.": "1 constructielijn (XLINE/RAY) is weggelaten uit het snijbestand, zodat die nooit wordt gesneden.",
+  "{v0} construction lines (XLINE/RAY) are left out of the cutting file, so they are never cut.": "{v0} constructielijnen (XLINE/RAY) zijn weggelaten uit het snijbestand, zodat ze nooit worden gesneden."
 }

@@ -9449,5 +9449,9 @@
   "{raw} was read as {whole} and {frac} = {value}. For {whole} minus {frac}, type ({whole})-{frac}.": "{raw} odczytano jako {whole} i {frac} = {value}. Aby odjąć {frac} od {whole}, wpisz ({whole})-{frac}.",
   "{raw} was read as {whole} and {frac} = {value}.": "{raw} odczytano jako {whole} i {frac} = {value}.",
   "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.": "{raw} obliczono jako {whole} minus {frac} = {value}. Aby uzyskać {whole} i {frac}, wpisz {whole}+{frac}.",
-  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Nieprawidłowe dane \"{input}\" po \"{whole}\": spacja kończy wpisywanie jak Enter. Wpisz {suggestion} bez spacji."
+  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Nieprawidłowe dane \"{input}\" po \"{whole}\": spacja kończy wpisywanie jak Enter. Wpisz {suggestion} bez spacji.",
+  "1 construction line (XLINE/RAY) is drawn trimmed to the SVG frame.": "1 prosta konstrukcyjna (XLINE/RAY) jest rysowana przycięta do ramki SVG.",
+  "{v0} construction lines (XLINE/RAY) are drawn trimmed to the SVG frame.": "Narysowano proste konstrukcyjne (XLINE/RAY) przycięte do ramki SVG: {v0}.",
+  "1 construction line (XLINE/RAY) is left out of the cutting file, so it is never cut.": "1 prosta konstrukcyjna (XLINE/RAY) jest pominięta w pliku cięcia, więc nigdy nie zostanie wycięta.",
+  "{v0} construction lines (XLINE/RAY) are left out of the cutting file, so they are never cut.": "Pominięto w pliku cięcia proste konstrukcyjne (XLINE/RAY): {v0}. Nigdy nie zostaną wycięte."
 }

@@ -3794,7 +3794,7 @@ function orientedBoxCorners(
  * VISIBLE, UNCLIPPED unbounded XLINE/RAY child.
  * Skips hidden/off/frozen children and stops at any nested `clipPolygon` (since clipping bounds the line!).
  */
-function entityHasUnboundedDescendant(
+export function entityHasUnboundedDescendant(
   entity: CadEntity,
   doc: CadDocument,
   visitedBlocks = new Set<string>(),

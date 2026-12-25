@@ -338,6 +338,7 @@ import {
   instantiateTemplateDocument,
   exportDocumentToPdf,
   exportDocumentToSvg,
+  svgConstructionLinesNotice,
   importAiToCadDocument,
   importPdfToCadDocument,
   importSvgToCadDocument,
@@ -5084,12 +5085,15 @@ export const App: React.FC = () => {
         : isCadDoc(overrideDoc)
           ? overrideDoc
           : exportableDoc;
-      // After NEST a white page rectangle would be one more outline for a cutter: never add it then (User Test R2b B-2).
-      const svg = exportDocumentToSvg(targetDoc, { theme: 'light', background: background ?? !hasNestedParts(targetDoc) });
+      // After NEST the SVG is a cutting file: a white page rectangle would be one more outline for a cutter (User Test
+      // R2b B-2), and a construction line (XLINE/RAY) would become a cut. Leave both out then.
+      const cutFile = hasNestedParts(targetDoc);
+      const svg = exportDocumentToSvg(targetDoc, { theme: 'light', background: background ?? !cutFile, constructionLines: !cutFile });
       void downloadBlobWithUsage(new Blob([svg], { type: 'image/svg+xml' }), `${targetDoc.name}.svg`, 'svg');
-      appendLogs([`Exported Vector SVG "${targetDoc.name}.svg".`]);
+      const construction = svgConstructionLinesNotice(targetDoc, cutFile, uiLang);
+      appendLogs([`Exported Vector SVG "${targetDoc.name}.svg".`, ...(construction ? [`SVGOUT: ${construction}`] : [])]);
     },
-    [exportableDoc, currentTab.beditSession, appendLogs],
+    [exportableDoc, currentTab.beditSession, appendLogs, uiLang],
   );
 
   /**

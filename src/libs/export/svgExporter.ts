@@ -36,7 +36,6 @@ import {
   computeDimensionTextPos,
   computeDimensionTicks,
   computeMLineOutlineSegments,
-  documentBBox,
   getToleranceDisplayRows,
   hasRichMTextCodes,
   isEntityVisible,
@@ -65,6 +64,9 @@ import {
   splitArcSymbolRuns,
 } from '@core/index';
 import { helveticaAdvanceEm } from './pdfUnicodeAndImages';
+import { clipConstructionLine, constructionLineOrigins, svgDrawingBBox } from './svgConstructionLines';
+
+export { countConstructionLines, svgConstructionLinesNotice } from './svgConstructionLines';
 
 export interface SvgExportOptions {
   theme?: 'light' | 'dark';
@@ -77,6 +79,8 @@ export interface SvgExportOptions {
   physicalUnits?: boolean;
   /** Decimal places to retain in drawing coordinates for precision-sensitive exports. */
   minCoordinateDecimals?: number;
+  /** Draw XLINE and RAY trimmed to the frame (default true). False for a cutting file: they must never become cuts. */
+  constructionLines?: boolean;
 }
 
 const SAFE_SVG_COLOR_RE =
@@ -150,6 +154,8 @@ type RenderOptions = Required<Pick<SvgExportOptions, 'theme' | 'monochrome' | 'p
   autoFrame?: BBox;
   /** Height of the exported frame (drawing units): the window that relative point sizes refer to. */
   frameHeight?: number;
+  /** XLINE / RAY waiting for the final frame (text can still widen it): drawn in place of their marker. */
+  construction?: { origin: Point2D; dir: Point2D; ray: boolean; attrs: string }[];
 };
 
 // SVG keeps live text. Reserve space per horizontal DIMARC row for fallback
@@ -270,6 +276,14 @@ function renderEntitySvg(
   const Y = (y: number) => fmt(-y);
 
   switch (entity.type) {
+    case 'xline':
+    case 'ray': {
+      if (!opts.construction) break;
+      const n = opts.construction.push({ origin: entity.origin, dir: entity.dir, ray: entity.type === 'ray', attrs: strokeAttrs });
+      out.push(`<!--d2d-construction-${n - 1}-->`);
+      break;
+    }
+
     case 'line':
       out.push(
         `<line x1="${fmt(entity.p1.x)}" y1="${Y(entity.p1.y)}" x2="${fmt(entity.p2.x)}" y2="${Y(entity.p2.y)}" ${strokeAttrs}/>`,
@@ -955,9 +969,12 @@ export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions 
   };
   const usePhysicalUnits = options.physicalUnits ?? true;
 
-  let bb = options.viewportBBox && isBBoxValid(options.viewportBBox) ? options.viewportBBox : documentBBox(doc);
+  if (options.constructionLines ?? true) opts.construction = [];
+  let bb = options.viewportBBox && isBBoxValid(options.viewportBBox) ? options.viewportBBox : svgDrawingBBox(doc);
   if (!isBBoxValid(bb)) {
-    bb = { minX: -100, minY: -100, maxX: 100, maxY: 100 };
+    // Nothing but construction lines: a frame around their start points, so the file shows them.
+    const o = opts.construction ? constructionLineOrigins(doc) : null;
+    bb = o ? bboxExpand(o, 100) : { minX: -100, minY: -100, maxX: 100, maxY: 100 };
   }
   const markShape = pointMarkerShape(doc.settings.pdmode);
   if (!options.viewportBBox && markShape && doc.settings.pdsize > 0 && doc.entities.some((e) => e.type === 'point' && isEntityVisible(e, doc))) {
@@ -1001,6 +1018,14 @@ export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions 
 
     // Map CAD drawing units to standard SVG physical length units (1:1 true scale for Inkscape/LightBurn/Illustrator)
     const padded = opts.autoFrame ?? initial;
+    const construction = opts.construction ?? [];
+    const drawConstruction = (group: string) =>
+      group.replace(/(\n *)?<!--d2d-construction-(\d+)-->/g, (_m, ws: string | undefined, i: string) => {
+        const c = construction[Number(i)];
+        const seg = c && clipConstructionLine(c.origin, c.dir, c.ray, padded);
+        if (!seg) return '';
+        return `${ws ?? ''}<line x1="${fmt(seg[0].x)}" y1="${fmt(-seg[0].y)}" x2="${fmt(seg[1].x)}" y2="${fmt(-seg[1].y)}" ${c.attrs}/>`;
+      });
     const w = Math.max(1e-9, padded.maxX - padded.minX);
     const h = Math.max(1e-9, padded.maxY - padded.minY);
     const rawUnits = doc.settings?.units ?? 'mm';
@@ -1056,7 +1081,7 @@ export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions 
       opts.background
         ? `  <rect x="${fmt(padded.minX)}" y="${fmt(-padded.maxY)}" width="${fmt(w)}" height="${fmt(h)}" fill="${bgFill}"/>`
         : '',
-      ...layerGroups,
+      ...(construction.length > 0 ? layerGroups.map(drawConstruction) : layerGroups),
       `</svg>`,
     ]
       .filter(Boolean)
