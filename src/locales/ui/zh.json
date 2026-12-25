@@ -10021,6 +10021,8 @@
   "{cmd}: Updated {updates} and solved.": "{cmd}：已更新 {updates} 并重新求解。",
   "STRETCH: Crossing window — specify first corner.": "STRETCH：交叉窗口——请指定第一个角点。",
   "STRETCH: Specify base point (click or type x,y · Esc to cancel).": "STRETCH：请指定基点（单击或输入 x,y · 按 Esc 取消）。",
+  "Already black & white in Monochrome mode": "单色模式下已是黑白输出",
+  "Darkens yellow, cyan, and pale lines and text on white paper (solid fills keep their lightness)": "在白纸上加深黄色、青色和浅色线条与文字（实体填充保持原有明度）",
   "BREAK: Select a line, polyline, circle, arc, ellipse, or spline.": "BREAK：请选择直线、多段线、圆、圆弧、椭圆或样条曲线。",
   "BREAK: A closed circle or ellipse needs two different break points.": "BREAK：闭合的圆或椭圆需要两个不同的打断点。",
   "JOIN: Merged {count} objects into 1 line.": "JOIN：已将 {count} 个对象合并为 1 条直线。",

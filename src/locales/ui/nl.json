@@ -9972,6 +9972,8 @@
   "{cmd}: Updated {updates} and solved.": "{cmd}: {updates} bijgewerkt en opgelost.",
   "STRETCH: Crossing window — specify first corner.": "STRETCH: Kruisend venster — geef eerste hoek op.",
   "STRETCH: Specify base point (click or type x,y · Esc to cancel).": "STRETCH: Geef basispunt op (klik of typ x,y · Esc om te annuleren).",
+  "Already black & white in Monochrome mode": "Al zwart-wit in monochroommodus",
+  "Darkens yellow, cyan, and pale lines and text on white paper (solid fills keep their lightness)": "Maakt gele, cyaankleurige en lichte lijnen en teksten donkerder op wit papier (volle vullingen behouden hun lichtheid)",
   "BREAK: Select a line, polyline, circle, arc, ellipse, or spline.": "BREAK: Selecteer een lijn, polylijn, cirkel, boog, ellips of spline.",
   "BREAK: A closed circle or ellipse needs two different break points.": "BREAK: Een gesloten cirkel of ellips vereist twee verschillende breekpunten.",
   "JOIN: Merged {count} objects into 1 line.": "JOIN: {count} objecten samengevoegd tot 1 lijn.",

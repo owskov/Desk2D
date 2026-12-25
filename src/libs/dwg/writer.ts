@@ -38,6 +38,7 @@ import {
   DimensionEntity,
   effectiveLinearRotation,
   effectiveDimLineIncrement,
+  effectiveTextHeight,
   hexToClosestAci,
   layerColorAci,
   LINETYPE_DASHES,
@@ -864,7 +865,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
         writeText(
           li,
           e.position,
-          e.height,
+          effectiveTextHeight(doc, e, inPaperBlock),
           evaluateFieldText(e.fieldExpr || e.text, doc, e),
           e.rotation,
           e.align,
@@ -876,14 +877,15 @@ export function writeDwg(doc: CadDocument): Uint8Array {
       }
       case 'mtext': {
         const resolved = evaluateFieldText(e.fieldExpr || e.text, doc, e);
+        const effH = effectiveTextHeight(doc, e, inPaperBlock);
         const mStyle = e.styleName
           ? doc.textStyles?.find((s) => s.name.toLowerCase() === e.styleName!.toLowerCase())
           : undefined;
         const mStyleIdx = styleIndexOf(e.styleName);
         const mWf = mStyle?.widthFactor ?? 1;
         const mObl = mStyle?.obliqueDeg ?? 0;
-        for (const line of mtextLineBaselines(e, resolved)) {
-          writeText(li, line.pos, e.height, line.text, e.rotation, 'left', mWf, mObl, mStyleIdx);
+        for (const line of mtextLineBaselines(e, resolved, effH)) {
+          writeText(li, line.pos, effH, line.text, e.rotation, 'left', mWf, mObl, mStyleIdx);
         }
         break;
       }
