@@ -10505,11 +10505,11 @@
   "exportMsg.gcodeSheets.many": "{n} Platten",
   "exportMsg.gcodeSkipped.one": "1 übersprungen",
   "exportMsg.gcodeSkipped.many": "{n} übersprungen",
-  "exportMsg.saveAsDxf.dialogSwitch": "Wenn nichts verloren geht, wechselt diese Registerkarte zu „{file}“, und Strg+S speichert als DXF. Entfernen Sie das Häkchen unten, um „{current}“ als .f2d zu behalten. DXF kann keine Abhängigkeiten, Variablen, Prüfspuren oder Projektmetadaten speichern.",
+  "exportMsg.saveAsDxf.dialogSwitch": "Wenn nichts verloren geht, wechselt diese Registerkarte zu „{file}“, und Ctrl+S speichert als DXF. Entfernen Sie das Häkchen unten, um „{current}“ als .f2d zu behalten. DXF kann keine Abhängigkeiten, Variablen, Prüfspuren oder Projektmetadaten speichern.",
   "exportMsg.saveAsDxf.dialogCopy": "Diese Registerkarte bleibt „{current}“ (.f2d), und „{file}“ wird als separate DXF-Kopie gespeichert. DXF kann keine Abhängigkeiten, Variablen, Prüfspuren oder Projektmetadaten speichern.",
   "exportMsg.saveAsDxf.tabNowBound": "Registerkarte ist jetzt „{file}“",
   "exportMsg.saveAsDxf.tabStays": "Registerkarte bleibt „{current}“",
-  "exportMsg.saveAsDxf.detailBound": "Diese Registerkarte ist jetzt mit „{file}“ verknüpft (Strg+S speichert als DXF). DXF kann keine Desk2D-Abhängigkeiten, Variablen, Prüfspuren oder Projektmetadaten speichern.",
-  "exportMsg.saveAsDxf.detailStays": "Diese Registerkarte bleibt mit „{current}“ verknüpft (Strg+S speichert weiterhin .f2d). DXF kann keine Desk2D-Abhängigkeiten, Variablen, Prüfspuren oder Projektmetadaten speichern.",
+  "exportMsg.saveAsDxf.detailBound": "Diese Registerkarte ist jetzt mit „{file}“ verknüpft (Ctrl+S speichert als DXF). DXF kann keine Desk2D-Abhängigkeiten, Variablen, Prüfspuren oder Projektmetadaten speichern.",
+  "exportMsg.saveAsDxf.detailStays": "Diese Registerkarte bleibt mit „{current}“ verknüpft (Ctrl+S speichert weiterhin .f2d). DXF kann keine Desk2D-Abhängigkeiten, Variablen, Prüfspuren oder Projektmetadaten speichern.",
   "exportMsg.saveAsDxf.cannotSaveShort": "DXF speichert keine Abhängigkeiten, Variablen oder Prüfspuren"
 }
