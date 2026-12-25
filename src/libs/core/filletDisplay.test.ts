@@ -22,10 +22,10 @@ it('keeps FILLET input keywords and radius values when switching language', () =
   const custom = handleCommandInput(radius, '12.5', doc, null, 0.1).nextState!;
   const zero = handleCommandInput(start, 'ZERO', doc, null, 0.1).nextState!;
   for (const [state, expected] of [
-    [start, 'FILLET (R=25) Vælg første linje eller bue [Radius/Polylinje/R=0]:'],
+    [start, 'FILLET (R=25) Vælg første linje, bue eller cirkel [Radius/Polylinje/R=0]:'],
     [radius, 'FILLET Angiv afrundingsradius (0 eller mere) <25>:'],
-    [custom, 'FILLET (R=12.5) Vælg første linje eller bue [Radius/Polylinje/R=0]:'],
-    [zero, 'FILLET (R=0) Vælg første linje eller bue [Radius/Polylinje/R=0]:'],
+    [custom, 'FILLET (R=12.5) Vælg første linje, bue eller cirkel [Radius/Polylinje/R=0]:'],
+    [zero, 'FILLET (R=0) Vælg første linje, bue eller cirkel [Radius/Polylinje/R=0]:'],
   ] as const) {
     const original = state.prompt;
     expect.soft(commandPrompt(state, 'da')).toBe(expected);
@@ -62,8 +62,8 @@ it.each([0, 1e-8, 25].flatMap(radius => [0, 1, 2].map(removed => ({ radius, remo
     expect(logs).toEqual(original);
     expect(en).toContain(activeCommand.prompt);
     expect(en.split(original[0])).toHaveLength(3);
-    expect.soft(commandPrompt(first, 'da')).toBe(`FILLET (R=${radius}) Vælg anden linje eller bue:`);
-    expect.soft(da.includes(`FILLET (R=${radius}) Vælg første linje eller bue [Radius/Polylinje/R=0]:`)).toBe(true);
+    expect.soft(commandPrompt(first, 'da')).toBe(`FILLET (R=${radius}) Vælg anden linje, bue eller cirkel:`);
+    expect.soft(da.includes(`FILLET (R=${radius}) Vælg første linje, bue eller cirkel [Radius/Polylinje/R=0]:`)).toBe(true);
     const count = ['', ' Fjernede bindinger: 1.', ' Fjernede bindinger: 2.'][removed];
     const expected = radius === 25
       ? `FILLET: Afrunding med radius 25 oprettet.${count} Brug RESTORECORNER til at genskabe det skarpe hjørne.`
@@ -90,14 +90,14 @@ it.each([0, 25])('explains a repeated FILLET pick at R=%i and keeps the original
   const start = startCommand('FILLET', doc, new Set()).nextState!;
   const first = handleCommandPoint(start, { x: 60, y: 0 }, doc, 0.1).nextState!;
   const repeat = handleCommandPoint(first, { x: 90, y: 0 }, doc, 0.1);
-  const raw = 'FILLET: Already selected. Pick a different line or arc.';
+  const raw = 'FILLET: Already selected. Pick a different line, arc, or circle.';
   // The step is unchanged; bank-f-049 #3 also shows the line on the canvas instruction.
   expect(repeat.nextState).toEqual({ ...first, notice: raw });
   expect(first.clickPoints).toEqual([{ x: 60, y: 0 }]);
   expect(repeat.docPatch).toBeUndefined();
   expect(repeat.pushUndo).toBeUndefined();
   expect(repeat.logs).toEqual([raw]);
-  expect(commandHistoryLine(raw, 'da')).toBe('FILLET: Allerede valgt. Vælg en anden linje eller bue.');
+  expect(commandHistoryLine(raw, 'da')).toBe('FILLET: Allerede valgt. Vælg en anden linje, bue eller cirkel.');
   expect(commandHistoryLine(raw, 'en')).toBe(raw);
   const result = handleCommandPoint(repeat.nextState!, { x: 150, y: 90 }, doc, 0.1);
   expect(result.pushUndo).toBe(true);
@@ -109,10 +109,10 @@ it('explains a missed FILLET pick in both Danish histories without changing the 
   const activeCommand = startCommand('FILLET', doc, new Set()).nextState!;
   const miss = handleCommandPoint(activeCommand, { x: 535, y: 150 }, doc, 0.1);
   const logs = miss.logs!;
-  const raw = 'FILLET: Click a Line or Arc entity (or choose Polyline option).';
+  const raw = 'FILLET: Click a Line, Arc, or Circle entity (or choose Polyline option).';
   // The step is unchanged; bank-f-049 #3 also shows the line on the canvas instruction.
   expect(miss.nextState).toEqual({ ...activeCommand, notice: raw });
-  const da = 'FILLET: Klik på en linje eller bue, eller vælg Polylinje [P].';
+  const da = 'FILLET: Klik på en linje, bue eller cirkel, eller vælg Polylinje [P].';
   const render = (uiLang: 'da' | 'en') => renderToStaticMarkup(createElement(CommandBar, {
     uiLang, activeCommand, logs, logIds: logs.map((_, i) => i), logReset: 0, historyExpanded: true, inputRef: { current: null },
     onSubmit() {}, onOptionClick() {}, onCancel() {},

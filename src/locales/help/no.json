@@ -369,9 +369,10 @@
         "Lag parallell geometri med OFFSET (O) eller mønsterkopier med ARRAY (rektangulær, polar eller langs bane).",
         "Velg et objekt når ingen kommando er aktiv for å vise blå grep; klikk på et grep for å strekke endepunkter, sentrum eller radier direkte.",
         "Bruk MATCHPROP (MA) for å overføre lag, farge og linjetype mellom objekter, og OVERKILL for å fjerne dupliserte overlappende linjer.",
-        "Bruk OOPS for å gjenopprette de sist slettede objektene.",
+        "ERASE (E) fungerer begge veier: velg objekter først og trykk Delete eller ERASE, eller start ERASE først, klikk eller dra en vindus- eller kryssramme for å legge til (hold Shift nede når du klikker eller drar en ramme for å fjerne), og trykk deretter Enter, høyreklikk eller klikk Slett for å slette dem samlet i ett Angre-trinn (Esc avbryter). Bruk OOPS for å gjenopprette de sist slettede objektene.",
         "Ctrl+V og Lim inn i høyreklikkmenyen setter de kopierte objektene på markøren med objektsnap: klikk eller skriv x,y for kopiens nedre venstre hjørne, eller trykk Esc for ikke å lime inn noe. PASTEORIG limer inn objekter som er kopiert i en annen tegning, på koordinatene de ble kopiert fra.",
         "FILLET og CHAMFER virker også på et rektangel eller en lukket polylinje: velg to av kantene for å avrunde eller fase av hjørnet mellom dem (radius 0 gjør det skarpt igjen).",
+        "FILLET avrunder også mellom en linje og en sirkel, to buer, en bue og en sirkel eller to sirkler (sirkler trimmes ikke; linjer og buer trimmes eller forlenges til tangeringspunktet).",
         "Objekter på låste lag endres ikke. Ligger alt du valgte på et låst lag, nevner kommandoen laget og tilbyr å låse det opp; er bare noen objekter låst, virker den på resten og sier hvor mange den hoppet over."
       ]
     },
@@ -568,7 +569,7 @@
         "Merknad → Bolthull (BOLTHOLES) legger til sentermerker og en delesirkel på et hullmønster i ett trinn. På et boltmønster tegner Begge delesirkelen gjennom hullenes sentre, en radial senterlinje gjennom hvert hull og en vannrett og en loddrett hovedsenterlinje gjennom sentrum, som på en teknisk tegning. Sentermerker setter et vanlig kryss på hvert hull. Flere mønstre i samme utvalg, for eksempel to flenser, får hver sin delesirkel og sine senterlinjer. Merk hullene først, eller start verktøyet og klikk på hullene eller dra en ramme, og trykk Enter. Forhåndsvisningen viser resultatet: velg Begge, Sentermerker eller Delesirkel, klikk på et hull for å ta det med eller ut, og trykk Enter for å bruke. En senterboring i midten tas ikke med i delesirkelen. Ligger ikke hullene på én sirkel, sier verktøyet hvilket hull som avviker, og tegner ingen delesirkel. Alt legges på laget CENTER, og Ctrl+Z angrer det i ett trinn.",
         "Opprett assosiative målsettinger med DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI) og DIMORDINATE (DOR).",
         "Konfigurer tekststiler, teksthøyde for målsetting, pil-/strekstiler, toleranser og presisjon direkte i sidepanelet med STYLE og DIMSTYLE (også tilgjengelig via Innstillinger → Rediger målsettingsstiler).",
-        "Kontroller tegningsmerknader for skrivefeil i det sanntidsbaserte SPELL-panelet – klikk på et markert ord for å zoome til det på tegneflaten, bruke verkstedforslag eller legge faguttrykk til i din egen ordliste.",
+        "Kontroller engelske tegningsnotater for stavefeil med det åpne SPELL-panelet — den engelske ordlisten lastes først når du åpner SPELL (og virker uten nett i den installerte appen). CAD-kommandoer, materialer, mål, varenumre, forkortelser, tabeller og genererte felter hoppes over, og tekster på andre språk meldes fra om i stedet for å merkes som feil. Klikk på et merket ord for å zoome til det, velg et forslag, skriv din egen rettelse, ignorer det eller legg det til i din egen ordliste; objekter på låste lag er skrivebeskyttet og Ctrl+Z angrer enhver rettelse.",
         "Plasser enkeltlinjetekst med TEXT (DT), tekstbrutt flerlinjetekst med MTEXT (MT), eller henvisningslinjer med LEADER / MLEADER.",
         "Bruk ARCTEXT for å plassere tekst langs en bue.",
         "Sett inn stykklistetabeller med TABLE (støtter levende formler som =SUM(C2:C4) og CSV-import via DATALINK). TOLERANCE åpner en GD&T-rammebygger: velg karakteristikk-symbol, diameter, toleranse, materialbetingelse og referanser fra menyene. Legg til kontrollrader for å bygge en stablet ramme; forhåndsvisningen viser hver celle før plassering.",
@@ -577,6 +578,44 @@
         "Merknad › Mål-, henvisnings- og dataverktøy: Målbrudd (DIMBREAK – klikk på en målsetting for manuelt brudd, eller velg Automatisk for å bryte krysninger i valgte eller alle synlige målsettinger). Auto-avstand (DIMAUTOSPACE) holder kortere målsettinger innenfor lengre og flytter tett tekst eller kryssende hjelpelinjer utover; endringer forhåndsvises før de brukes på hele tegningen. Inspiser mål (DIMINSPECT) velger etikett, rate og form; Juster henvisningslinjer (MLEADERALIGN) retter inn langs en klikket linje; Nummerer elementer (TCOUNT) og Arbeidsark (WORKSHEET) bruker tegningsgeometri. Graver tekst (STROKEFONT) beholder en redigerbar kopi på et skjult lag.",
         "Nye mål legges på laget der tegningen har sine mål, eller på gjeldende lag når du har gjort et lag gjeldende for dem (et tomt lag eller et lag med bare mål eller tekst). I Målstiler velger Lag for nye mål mellom Automatisk, Gjeldende lag eller et navngitt lag. Når et mål ikke legges på gjeldende lag, nevner linjen under kommandolinjen laget og tilbyr Flytt til gjeldende lag.",
         "Dobbeltklikk på en tekst, flerlinjet tekst, et mål, en ledelinje eller en tabell for å skrive den nye teksten i Egenskaper. Enter eller å forlate feltet lagrer den som ett angretrinn; Esc beholder den gamle teksten."
+      ]
+    },
+    "dimension-value-place": {
+      "title": "Flytt et måltall eller sett det utenfor",
+      "summary": "Sett tallet på et mål der du vil ha det, for eksempel utenfor mållinjen, og sett det tilbake med ett klikk.",
+      "coreTitle": "Flytt et måltall eller sett det utenfor",
+      "coreSummary": "Sett tallet på et mål der du vil ha det, for eksempel utenfor mållinjen, og sett det tilbake med ett klikk.",
+      "keywords": [
+        "målsetting",
+        "mål",
+        "dim",
+        "måltall",
+        "tall",
+        "måltekst",
+        "flytt tall",
+        "flytt tekst",
+        "utenfor",
+        "piler utenfor",
+        "sett tilbake",
+        "tilbakestill",
+        "grep",
+        "henvisningslinje",
+        "smal",
+        "dimtedit",
+        "dimtmove",
+        "dimatfit",
+        "lineær",
+        "justert",
+        "vinkel",
+        "buelengde"
+      ],
+      "steps": [
+        "Merk et rett, justert, vinkel- eller buelengdemål. Det sitter et grep på tallet.",
+        "Klikk på grepet på tallet, og klikk deretter der tallet skal stå, for eksempel utenfor mållinjen. Esc avbryter, og Ctrl+Z angrer.",
+        "I DIMSTYLE velger «Når måltallet flyttes» hva som skjer: «Mållinjen følger med tallet», «En linje fører til tallet» eller «Tallet står alene, uten linje». «Lagre og angi gjeldende målsettingsstil» bruker valget på alle mål med den stilen. Det gjelder også tall som ikke har plass mellom hjelpelinjene og selv står utenfor.",
+        "Vil du ha tallet tilbake midt på mållinjen, merker du målet og velger «Sett tallet tilbake på plass» i Egenskaper.",
+        "Er det for lite plass mellom hjelpelinjene, går pilene selv utenfor, og tallet også hvis det ikke får plass. Mål med plass ser ut som før.",
+        "Tallet blir der du satte det når du lagrer som DXF eller DWG og åpner filen igjen, i PDF og SVG og etter MOVE, ROTATE, SCALE, MIRROR, STRETCH og angre."
       ]
     },
     "parametric-constraints": {
@@ -923,7 +962,8 @@
         "Rediger antall, tillatte rotasjoner, låst fiberretning, prioritet og platemål/marginer i den Excel-lignende deletabellen.",
         "Kjør ekte form-nesting i bakgrunnen (innvendige boltehull forblir låst til sin hoveddel), og velg deretter Eksporter plate-DXF per ark eller klikk Apply to Drawing (Bruk på tegning).",
         "Etter Apply to Drawing (Bruk på tegning) blir originalene liggende, så en fil med hele tegningen ville skjære hver del to ganger. Velg Bare plater til laseren: Knappen etter at du har brukt resultatet, Eksporter DXF/DWG/SVG (også som kommandoene DXFOUT, DWGOUT og SVGOUT), DWG + DXF, Send som ZIP, Satseksport, WBLOCK, Plott og Publiser PDF tilbyr det. Bare plater huskes for denne nestingen; Hele tegningen gjelder bare den ene filen. Del opp deler deler opp delene på platene. Lagre og Lagre som lagrer fortsatt hele tegningen.",
-        "Sjekk før skjæring i nesting-vinduet teller linjer og buer som er tegnet to ganger (de ville blitt skåret to ganger), og fjerner dem med ett klikk (Fjern duplikater). Den viser hver kontur som ikke lukker seg, med årsaken, og holder et tittelfelt eller en tegningsramme utenfor nestingen (Nest den som del tar den med igjen). Eksporter plate-DXF skriver én DXF per plate, nullstilt i 0,0, i én ZIP."
+        "Sjekk før skjæring i nesting-vinduet teller linjer og buer som er tegnet to ganger (de ville blitt skåret to ganger), og fjerner dem med ett klikk (Fjern duplikater). Den viser hver kontur som ikke lukker seg, med årsaken, og holder et tittelfelt eller en tegningsramme utenfor nestingen (Nest den som del tar den med igjen). Eksporter plate-DXF skriver én DXF per plate, nullstilt i 0,0, i én ZIP.",
+        "Emner bruker merketeksten inne i emnet eller blokkens navn og beholder rekkefølgen fra tegningen. Hver platefane viser hvilke og hvor mange emner som ligger på platen, og Eksporter PDF lager en flersidig plateoversikt med platenumre og antall pr. plate. Platestørrelse, avstand og Fyll plate huskes ved gjenåpning, + Legg til filer beholder den aktive tegningen sammen med filene, små overkryss i hjørner kappes til riktig hjørne, og å slå av Behold hull viser en tydelig advarsel."
       ]
     },
     "nesting-remnant": {

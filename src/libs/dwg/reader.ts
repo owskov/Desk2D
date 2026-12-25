@@ -89,6 +89,7 @@ import { applyFileObjects } from '@core/fileObjects';
 import { imageFromFileRecord, PENDING_IMAGE_DEF, resolveImageFiles } from '@core/imageExchange';
 import { applyFileDimensionAssociations, type FileDimAssoc, type FileDimAssocRef } from '@core/dimensionAssociation';
 import { fileDimLayer } from '@core/dimLayerFile';
+import { normalizeViewportTwistRad, viewportDcsToWcsCenter } from '@core/paperSheet';
 import {
   adjustMTextAnchorToTopLeft,
   cleanAutoCadMText,
@@ -1333,6 +1334,8 @@ function convertDwgEntity(
       const textPos = e.textPoint
         ? { x: e.textPoint.x, y: e.textPoint.y }
         : { x: e.definitionPoint?.x ?? 0, y: e.definitionPoint?.y ?? 0 };
+      // A value the user moved (flag 128): the text point is its place (maal-tekst-udenfor-01).
+      const moved = (rawType & 128) !== 0 && e.textPoint ? { userTextPos: { x: e.textPoint.x, y: e.textPoint.y } } : {};
 
       if (dimKind === 3) {
         // Diameter (kind 3): definitionPoint (10) & firstArcPoint/centerPoint (15) are opposite rim points!
@@ -1386,6 +1389,7 @@ function convertDwgEntity(
               p2: solved.p2,
               p3: solved.p3,
               textPos: solved.arcPt,
+              ...moved,
               textOverride,
             },
           ];
@@ -1400,6 +1404,7 @@ function convertDwgEntity(
             p2: { x: e.subDefinitionPoint1?.x ?? 0, y: e.subDefinitionPoint1?.y ?? 0 },
             p3: { x: e.subDefinitionPoint2?.x ?? 0, y: e.subDefinitionPoint2?.y ?? 0 },
             textPos: e.arcPoint ? { x: e.arcPoint.x, y: e.arcPoint.y } : e.definitionPoint ? { x: e.definitionPoint.x, y: e.definitionPoint.y } : textPos,
+            ...moved,
             textOverride,
           },
         ];
@@ -1416,6 +1421,7 @@ function convertDwgEntity(
             p2: { x: e.subDefinitionPoint1?.x ?? 0, y: e.subDefinitionPoint1?.y ?? 0 },
             p3: { x: e.subDefinitionPoint2?.x ?? 0, y: e.subDefinitionPoint2?.y ?? 0 },
             textPos: e.definitionPoint ? { x: e.definitionPoint.x, y: e.definitionPoint.y } : textPos,
+            ...moved,
             textOverride,
           },
         ];
@@ -1470,6 +1476,7 @@ function convertDwgEntity(
           p1: { x: e.subDefinitionPoint1?.x ?? 0, y: e.subDefinitionPoint1?.y ?? 0 },
           p2: { x: e.subDefinitionPoint2?.x ?? 0, y: e.subDefinitionPoint2?.y ?? 0 },
           textPos: e.definitionPoint ? { x: e.definitionPoint.x, y: e.definitionPoint.y } : textPos,
+          ...moved,
           linearDir,
           ...(rotation !== undefined ? { rotation } : {}),
           textOverride,
@@ -1775,6 +1782,35 @@ function extractOrdinateAxisMap(libredwg: LibreDwg, dwgPtr: number, horizDir?: M
     }
   } catch {
     // Older libredwg-web without dynapi: the measurement decides (see ordinateIsX).
+  }
+  return map;
+}
+
+/**
+ * Extract native DWG VIEWPORT twist angle (`VIEWTWIST`, radians CCW) keyed by uppercase entity handle.
+ * LibreDWG-web's entity converter currently queries `"twist_angle"` instead of `"VIEWTWIST"`, leaving
+ * `viewTwistAngle` undefined on converted VIEWPORT entities; reading `VIEWTWIST` directly keeps the
+ * workaround isolated inside `src/libs/dwg/reader.ts`.
+ */
+function extractViewportTwistMap(libredwg: LibreDwg, dwgPtr: number): Map<string, number> {
+  const map = new Map<string, number>();
+  try {
+    const ld = libredwg as any;
+    const numObjs = Number(ld.dwg_get_num_objects?.(dwgPtr) ?? 0);
+    for (let i = 0; i < numObjs; i++) {
+      const obj = ld.dwg_get_object(dwgPtr, i);
+      if (!obj || ld.dwg_object_get_fixedtype(obj) !== 34) continue; // DWG_TYPE_VIEWPORT = 34
+      const hObj = ld.dwg_object_get_handle_object(obj);
+      const handleKey = hObj && hObj.value !== undefined ? BigInt(hObj.value).toString(16).toUpperCase() : '';
+      const tio = handleKey ? ld.dwg_object_to_entity_tio(obj) : null;
+      const res = tio ? ld.dwg_dynapi_entity_value(tio, 'VIEWTWIST') : null;
+      if (res?.success && typeof res.data === 'number' && Number.isFinite(res.data)) {
+        const rad = normalizeViewportTwistRad(res.data);
+        if (rad !== 0) map.set(handleKey, rad);
+      }
+    }
+  } catch {
+    // Older libredwg-web without dynapi: fall back to rv.viewTwistAngle in convertDwgViewports.
   }
   return map;
 }
@@ -2211,9 +2247,11 @@ function applyDesk2dBlockMetadata(doc: CadDocument, metaMap: Map<string, Record<
               (r.visible === undefined || typeof r.visible === 'boolean')
             );
           });
-        const { clipPolygon: _c, layerOverrides: _l, ...rest } = v;
+        const { clipPolygon: _c, layerOverrides: _l, viewTwistAngle: rawTwist, ...rest } = v;
+        const twistRad = num(rawTwist) ? normalizeViewportTwistRad(rawTwist) : 0;
         return {
           ...rest,
+          ...(twistRad !== 0 ? { viewTwistAngle: twistRad } : {}),
           ...(clipOk ? { clipPolygon: v.clipPolygon } : {}),
           ...(ovOk ? { layerOverrides: ov } : {}),
           locked: Boolean(v.locked),
@@ -2392,6 +2430,7 @@ function convertDwgDatabase(
   ordinateAxisMap?: ReadonlyMap<string, 'x' | 'y'>,
   ordinateHorizDirMap?: ReadonlyMap<string, number>,
   dimAssocs?: ReadonlyArray<{ dimension: string; assoc: FileDimAssoc }>,
+  viewportTwistMap?: ReadonlyMap<string, number>,
 ): { doc: CadDocument; droppedCount: number; droppedTypes: Record<string, number>; tablesLowered: number } {
   // Header units & drafting defaults (rebuilt from createDefaultSettings(units) so Imperial DWGs get inch defaults!)
   const hdr = db.header as any;
@@ -2490,6 +2529,7 @@ function convertDwgDatabase(
     if (Number.isFinite(rawDs.DIMTM)) ds.toleranceLower = rawDs.DIMTM;
     if (rawDs.DIMALT === 1) ds.altUnits = true;
     if (rawDs.DIMALTF > 0) ds.altScale = rawDs.DIMALTF;
+    readDwgDimFitVars(ds, rawDs);
     putTableRecord(dimStylesMap, ds);
   }
 
@@ -2501,6 +2541,7 @@ function convertDwgDatabase(
   } else {
     if (activeStyleName) doc.dimStyle.name = activeStyleName;
     if (hdr?.DIMTXT && hdr.DIMTXT > 0) doc.dimStyle.textHeight = hdr.DIMTXT;
+    readDwgDimFitVars(doc.dimStyle, hdr);
     if (hdr?.DIMASZ && hdr.DIMASZ > 0) doc.dimStyle.arrowSize = hdr.DIMASZ;
     if (hdr?.DIMSCALE && hdr.DIMSCALE > 0) doc.dimStyle.scale = hdr.DIMSCALE;
     if (hdr?.DIMEXO !== undefined && Number.isFinite(hdr.DIMEXO) && hdr.DIMEXO >= 0) doc.dimStyle.extOffset = hdr.DIMEXO;
@@ -2665,6 +2706,14 @@ function convertDwgDatabase(
         const nm = layerHandleToName.get(String(fid).toUpperCase());
         if (nm) frozen.push(nm);
       }
+      const hKey = String(rv?.handle ?? '').trim().toUpperCase().replace(/^0+(?=[0-9A-F])/, '');
+      const rawTwist = viewportTwistMap?.get(hKey) ?? (typeof rv?.viewTwistAngle === 'number' ? rv.viewTwistAngle : 0);
+      const twistRad = normalizeViewportTwistRad(rawTwist);
+      const centerWcs = viewportDcsToWcsCenter(
+        { x: Number(rv?.targetPoint?.x ?? 0), y: Number(rv?.targetPoint?.y ?? 0) },
+        { x: Number(rv?.displayCenter?.x ?? 0), y: Number(rv?.displayCenter?.y ?? 0) },
+        twistRad,
+      );
       out.push({
         id: createId(),
         x: Number((cxMm - wMm * 0.5).toFixed(3)),
@@ -2672,11 +2721,12 @@ function convertDwgDatabase(
         width: Number(wMm.toFixed(3)),
         height: Number(hMm.toFixed(3)),
         camera: {
-          x: Number(rv?.targetPoint?.x ?? 0) + Number(rv?.displayCenter?.x ?? 0),
-          y: Number(rv?.targetPoint?.y ?? 0) + Number(rv?.displayCenter?.y ?? 0),
+          x: centerWcs.x,
+          y: centerWcs.y,
           zoom: 1,
         },
         scale,
+        ...(twistRad !== 0 ? { viewTwistAngle: twistRad } : {}),
         locked: (flags & 16384) !== 0,
         frozenLayers: frozen,
       });
@@ -3341,6 +3391,7 @@ export function convertLibreDwgPtrToCadDocument(
   const styleExtrasMap = extractStyleExtrasMap(libredwg, dwgPtr);
   const ordinateHorizDirMap = new Map<string, number>();
   const ordinateAxisMap = extractOrdinateAxisMap(libredwg, dwgPtr, ordinateHorizDirMap);
+  const viewportTwistMap = extractViewportTwistMap(libredwg, dwgPtr);
   const { doc: converted, droppedCount, droppedTypes, tablesLowered, replaced } = convertCountingReplacements(
     database,
     name,
@@ -3353,6 +3404,7 @@ export function convertLibreDwgPtrToCadDocument(
     ordinateAxisMap,
     ordinateHorizDirMap,
     extractDimAssocs(libredwg, dwgPtr),
+    viewportTwistMap,
   );
   applyDesk2dBlockMetadata(converted, extractDesk2dBlockMetaMap(libredwg, dwgPtr));
   // Desk2D's title block written for other programs: back into the sheet's fields, off the sheet.
@@ -3782,4 +3834,15 @@ export function dwgHeaderDateMs(value: unknown): number | null {
     if (typeof v.days === 'number') return julianDateToMs(v.days + (typeof v.ms === 'number' ? v.ms / 86400000 : 0));
   }
   return null;
+}
+
+/** DIMTMOVE / DIMATFIT / DIMTIX / DIMTOFL: where a moved or narrow value goes (maal-tekst-udenfor-01). */
+function readDwgDimFitVars(ds: DimStyle, raw: any): void {
+  if (!raw) return;
+  const tmove = Number(raw.DIMTMOVE);
+  if (tmove === 0 || tmove === 1 || tmove === 2) ds.textMove = tmove;
+  const fit = Number(raw.DIMATFIT);
+  if (fit === 0 || fit === 1 || fit === 2 || fit === 3) ds.fit = fit;
+  if (raw.DIMTIX !== undefined && raw.DIMTIX !== null) ds.textInside = !!Number(raw.DIMTIX);
+  if (raw.DIMTOFL !== undefined && raw.DIMTOFL !== null) ds.lineInside = !!Number(raw.DIMTOFL);
 }

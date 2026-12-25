@@ -35,6 +35,7 @@ import {
   dimensionStrokeSegments,
   sampleDimensionStrokes,
   computeDimensionTextPos,
+  dimensionLinePieces,
   computeDimensionTicks,
   computeMLineOutlineSegments,
   createDefaultLayouts,
@@ -112,8 +113,20 @@ import {
 const SYMBOL_RUN_SCALE = HELVETICA_CAP_EM / SYMBOL_CAP_EM;
 /** Chinese, Japanese and Korean are drawn so their characters are as tall as the Latin capitals. */
 const CJK_RUN_SCALE = HELVETICA_CAP_EM / CJK_PDF_FACE_EM;
-import { autoLayoutNameForPaper, clearDemoTitleFields, fitPlotViewport, resolveSheetTitle, sheetHasOwnTitleArea, sheetScaleLabel, titleBlockLabels, titleBlockTexts } from '@core/paperSheet';
-import type { AppLanguage } from '@core/i18n';
+import {
+  autoLayoutNameForPaper,
+  clearDemoTitleFields,
+  computeViewportModelTransform,
+  fitPlotViewport,
+  normalizeViewportTwistRad,
+  resolveSheetTitle,
+  sheetHasOwnTitleArea,
+  sheetScaleLabel,
+  titleBlockLabels,
+  titleBlockTexts,
+  viewportModelCullBounds,
+} from '@core/paperSheet';
+import { trUi, type AppLanguage } from '@core/i18n';
 import {
   classifyCjkPdfFont,
   classifyUax9CodePoint,
@@ -2271,14 +2284,16 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
           for (const part of outsideArcLabel(path.map(tx), box)) ops.push(`${pathOps(part)} S`);
         }
         for (const line of sampleDimensionStrokes(cuts.filter(c => c.stroke.kind === 'segment'))) stroke(line);
+        if (!hasBreaks) for (const segment of g.extraLines ?? []) stroke(segment);
       } else if (hasBreaks) {
         for (const segment of openJogGap(dimensionStrokeSegments(entity, g, doc), jogLine)) stroke(segment);
       } else if (g.jogPath && g.jogPath.length >= 2) {
         stroke(g.jogPath);
       } else if (g.arc) {
         stroke(sampleArc(g.arc, undefined, 24));
+        for (const segment of g.extraLines ?? []) stroke(segment);
       } else {
-        for (const segment of openJogGap([[g.dimLineStart, g.dimLineEnd]], jogLine)) stroke(segment);
+        for (const segment of openJogGap(dimensionLinePieces(g), jogLine)) stroke(segment);
       }
       if (jogLine) stroke(jogLine.zigzag);
       for (const tk of computeDimensionTicks(entity, g, doc)) {
@@ -2706,14 +2721,16 @@ function renderModelWindow(
   linetypeKind: 'plot' | 'viewport' = 'plot',
   /** Explicit world-space crop box when plotting a mouse-picked Window area. */
   windowBox?: BBox,
+  viewTwistAngle = 0,
 ): void {
   const { doc } = ctx;
   const frozen = lowerLayerSet(frozenLayers);
+  const twistRad = normalizeViewportTwistRad(viewTwistAngle);
 
   // The same extents the PDF dialog checks against the sheet (modelPlotExtents).
   let bb = windowBox ?? (modelPlotExtents(doc, frozenLayers) ?? emptyBBox());
   let painted: typeof bb | undefined;
-  const fitSheet = scale === 0 && !center && !clipPolygonPt && !windowBox;
+  const fitSheet = scale === 0 && !center && !clipPolygonPt && !windowBox && twistRad === 0;
   if (fitSheet) {
     // A multiline DIMARC paints its own bounds instead of the generic entity box.
     let anyArc = false;
@@ -2729,35 +2746,36 @@ function renderModelWindow(
   }
   if (!isBBoxValid(bb)) bb = { minX: -50, minY: -50, maxX: 50, maxY: 50 };
 
-  let ptPerUnit: number;
-  let viewCenter: Point2D;
-  if (scale > 0) {
-    ptPerUnit = (unitToMm(doc) * MM_TO_PT) / scale;
-    viewCenter = center ?? bboxCenter(bb);
-  } else {
-    const size = bboxSize(bb);
-    // Point marks at the edge of the drawing stay whole; a drawing of one point is plotted 1:1.
-    const pad = pointMarkPadPt(doc, frozen, rect.height);
-    ptPerUnit = size.width <= 1e-9 && size.height <= 1e-9
-      ? unitToMm(doc) * MM_TO_PT
-      : Math.min(
-          Math.max(1, rect.width - 2 * pad) / Math.max(1e-3, size.width),
-          Math.max(1, rect.height - 2 * pad) / Math.max(1e-3, size.height),
-        ) * 0.9;
-    viewCenter = bboxCenter(bb);
-    if (painted && isBBoxValid(painted)) {
-      // Use spare space on the opposite edge first. Only refit an automatic
-      // sheet if the complete drawing cannot fit at the original scale.
-      const span = bboxSize(painted);
-      const available = Math.min((rect.width - 4) / span.width, (rect.height - 4) / span.height);
-      if (available < ptPerUnit) ptPerUnit = available * 0.9;
-      const halfW = (rect.width - 4) / (2 * ptPerUnit);
-      const halfH = (rect.height - 4) / (2 * ptPerUnit);
-      viewCenter = {
-        x: Math.max(painted.maxX - halfW, Math.min(viewCenter.x, painted.minX + halfW)),
-        y: Math.max(painted.maxY - halfH, Math.min(viewCenter.y, painted.minY + halfH)),
-      };
-    }
+  const size = bboxSize(bb);
+  const padMm = scale > 0 ? 0 : pointMarkPadPt(doc, frozen, rect.height) / MM_TO_PT;
+  const rectMm = { x: rect.x / MM_TO_PT, y: rect.y / MM_TO_PT, width: rect.width / MM_TO_PT, height: rect.height / MM_TO_PT };
+  const baseCenter = center ?? bboxCenter(bb);
+  const vpt = computeViewportModelTransform(
+    {
+      ...rectMm,
+      camera: { x: baseCenter.x, y: baseCenter.y, zoom: 1 },
+      scale,
+      viewTwistAngle: twistRad,
+    },
+    doc.settings.units,
+    { size, center: bboxCenter(bb) },
+    padMm,
+  );
+  let ptPerUnit = vpt.paperMmPerModelUnit * MM_TO_PT;
+  let viewCenter: Point2D = { x: vpt.modelCx, y: vpt.modelCy };
+
+  if (scale <= 0 && painted && isBBoxValid(painted)) {
+    // Use spare space on the opposite edge first. Only refit an automatic
+    // sheet if the complete drawing cannot fit at the original scale.
+    const span = bboxSize(painted);
+    const available = Math.min((rect.width - 4) / span.width, (rect.height - 4) / span.height);
+    if (available < ptPerUnit) ptPerUnit = available * 0.9;
+    const halfW = (rect.width - 4) / (2 * ptPerUnit);
+    const halfH = (rect.height - 4) / (2 * ptPerUnit);
+    viewCenter = {
+      x: Math.max(painted.maxX - halfW, Math.min(viewCenter.x, painted.minX + halfW)),
+      y: Math.max(painted.maxY - halfH, Math.min(viewCenter.y, painted.minY + halfH)),
+    };
   }
 
   const cx = rect.x + rect.width * 0.5;
@@ -2765,6 +2783,13 @@ function renderModelWindow(
 
   ops.push('q', `${n(rect.x)} ${n(rect.y)} ${n(rect.width)} ${n(rect.height)} re W n`);
   if (clipPolygonPt && clipPolygonPt.length >= 3) ops.push(`${pathOps(clipPolygonPt)} h W n`);
+  // Rotate model content CCW around the viewport centre in PDF (+Y up) page space after paper clipping.
+  if (vpt.twistRad !== 0) {
+    const r6 = (v: number) => (Number.isFinite(v) ? Number(v.toFixed(6)).toString() : '0');
+    const e = cx - cx * vpt.cos + cy * vpt.sin;
+    const f = cy - cx * vpt.sin - cy * vpt.cos;
+    ops.push(`${r6(vpt.cos)} ${r6(vpt.sin)} ${r6(-vpt.sin)} ${r6(vpt.cos)} ${n(e)} ${n(f)} cm`);
+  }
 
   const tx = (p: Point2D) => ({ x: cx + (p.x - viewCenter.x) * ptPerUnit, y: cy + (p.y - viewCenter.y) * ptPerUnit });
   if (windowBox) {
@@ -2789,13 +2814,15 @@ function renderModelWindow(
     ocgByLayer,
     windowHeightPt: rect.height,
   };
-  const padWorld = 24 / Math.max(1e-6, ptPerUnit);
-  const winHalfW = (rect.width * 0.5) / Math.max(1e-6, ptPerUnit) + padWorld;
-  const winHalfH = (rect.height * 0.5) / Math.max(1e-6, ptPerUnit) + padWorld;
-  const winMinX = windowBox ? Math.max(viewCenter.x - winHalfW, windowBox.minX - 1e-6) : viewCenter.x - winHalfW;
-  const winMaxX = windowBox ? Math.min(viewCenter.x + winHalfW, windowBox.maxX + 1e-6) : viewCenter.x + winHalfW;
-  const winMinY = windowBox ? Math.max(viewCenter.y - winHalfH, windowBox.minY - 1e-6) : viewCenter.y - winHalfH;
-  const winMaxY = windowBox ? Math.min(viewCenter.y + winHalfH, windowBox.maxY + 1e-6) : viewCenter.y + winHalfH;
+  const cull = viewportModelCullBounds(
+    rectMm,
+    { ...vpt, modelCx: viewCenter.x, modelCy: viewCenter.y, paperMmPerModelUnit: ptPerUnit / MM_TO_PT },
+    24 / MM_TO_PT,
+  );
+  const winMinX = windowBox ? Math.max(cull.minX, windowBox.minX - 1e-6) : cull.minX;
+  const winMaxX = windowBox ? Math.min(cull.maxX, windowBox.maxX + 1e-6) : cull.maxX;
+  const winMinY = windowBox ? Math.max(cull.minY, windowBox.minY - 1e-6) : cull.minY;
+  const winMaxY = windowBox ? Math.min(cull.maxY, windowBox.maxY + 1e-6) : cull.maxY;
 
   for (const e of doc.entities) {
     // XLINE / RAY origins may sit far outside the window
@@ -2829,6 +2856,46 @@ function renderModelWindow(
 
 function viewportRect(vp: PaperViewport): Rect {
   return { x: vp.x * MM_TO_PT, y: vp.y * MM_TO_PT, width: vp.width * MM_TO_PT, height: vp.height * MM_TO_PT };
+}
+
+function renderNestSheetSummaryLine(
+  ops: string[],
+  doc: CadDocument,
+  pageW: number,
+  lang: AppLanguage = 'en',
+): void {
+  const perSheet = new Map<string, { sheetNum: number; places: Map<string, string> }>();
+  for (const e of doc.entities) {
+    const tag = e.nestCopy;
+    if (tag?.role !== 'part' || typeof tag.sheet !== 'number') continue;
+    const key = `${tag.run}:${tag.sheet}`;
+    let entry = perSheet.get(key);
+    if (!entry) {
+      entry = { sheetNum: perSheet.size + 1, places: new Map<string, string>() };
+      perSheet.set(key, entry);
+    }
+    const placeKey = `${tag.run}:${tag.place ?? e.id}`;
+    if (!entry.places.has(placeKey)) {
+      entry.places.set(placeKey, tag.partName?.trim() || `#${entry.places.size + 1}`);
+    }
+  }
+  if (perSheet.size === 0) return;
+
+  const sheetWord = trUi('Sheet', lang, 'nest');
+  const segments: string[] = [];
+  for (const entry of perSheet.values()) {
+    const counts = new Map<string, number>();
+    for (const name of entry.places.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
+    const items = [...counts.entries()].map(([name, cnt]) => `${name} ×${cnt}`).join(', ');
+    segments.push(`${sheetWord} ${entry.sheetNum}: ${items}`);
+  }
+  const fullLine = segments.join('  ·  ');
+  const maxWidthPt = Math.max(120, pageW - 2 * MARGIN_PT - 12);
+  const sizePt = 7.5;
+  const maxChars = Math.max(24, Math.floor(maxWidthPt / (sizePt * 0.52)));
+  const clipped = fullLine.length > maxChars ? `${fullLine.slice(0, maxChars - 1)}…` : fullLine;
+  // Pure PDF text (no vector path operators) right above the title block
+  ops.push('0.12 0.14 0.18 rg', textOp(clipped, MARGIN_PT + 4, MARGIN_PT + TITLE_BLOCK_PT + 4, sizePt, false));
 }
 
 function renderTitleBlock(
@@ -2892,7 +2959,7 @@ function renderLayoutPage(
               doc: { ...doc, layers: doc.layers.map((l) => resolveEffectiveLayerStyle(l, vp.layerOverrides)) },
             }
           : ctx;
-      renderModelWindow(vpCtx, ops, rect, vp.scale, vp.camera, vp.frozenLayers ?? [], clip, imageRegistry, ocgByLayer, 'viewport');
+      renderModelWindow(vpCtx, ops, rect, vp.scale, vp.camera, vp.frozenLayers ?? [], clip, imageRegistry, ocgByLayer, 'viewport', undefined, vp.viewTwistAngle ?? 0);
 
       ops.push('0.55 0.58 0.62 RG [] 0 d 0.35 w');
       ops.push(
@@ -2913,7 +2980,10 @@ function renderLayoutPage(
     ops.push(`${colorOps('#1f242e')} [] 0 d 1 w`);
     ops.push(`${n(MARGIN_PT)} ${n(MARGIN_PT)} ${n(pageW - 2 * MARGIN_PT)} ${n(pageH - 2 * MARGIN_PT)} re S`);
   }
-  if (layout.showTitleBlock) renderTitleBlock(ops, doc, layout, pageW, sheet, sheetCount, lang);
+  if (layout.showTitleBlock) {
+    renderTitleBlock(ops, doc, layout, pageW, sheet, sheetCount, lang);
+    renderNestSheetSummaryLine(ops, doc, pageW, lang);
+  }
 
   // Paper space entities are drawn in sheet millimetres, on top of everything
   if (layout.paperEntities?.length) {

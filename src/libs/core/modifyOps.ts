@@ -16,7 +16,10 @@ import {
   closestPointOnSegment,
   computeChamferLines,
   computeFilletLineArc,
+  computeFilletLineCircle,
   computeFilletLines,
+  computeFilletTwoCirclesOrArcs,
+  type FilletRoundInput,
   decomposePolyline,
   DEG2RAD,
   dist,
@@ -68,6 +71,9 @@ import {
 } from './types';
 import { freezeNonDefaultTableHandles, LAYER_HANDLE_PREFIX } from './colors';
 import { isEntityLocked, isEntityVisible } from './colors';
+import { DIM_LAYER_CURRENT } from './annotationLayer';
+import { tableNameKey } from './tableNames';
+import { isHostSharedLayer, xrefHasOwnLayers } from './xrefLayers';
 import {
   cloneEntity,
   createId,
@@ -1265,6 +1271,96 @@ export function filletLineAndArc(
   return { updatedLine, updatedArc, filletArc };
 }
 
+/** Perform FILLET between a Line entity and a Circle entity (circle is never trimmed) */
+export function filletLineAndCircle(
+  line: LineEntity,
+  circle: CircleEntity,
+  radius: number,
+  clickLine: Point2D,
+  clickCircle: Point2D,
+): { updatedLine: LineEntity; filletArc: ArcEntity } | null {
+  const res = computeFilletLineCircle(
+    { p1: line.p1, p2: line.p2 },
+    { center: circle.center, radius: circle.radius },
+    radius,
+    clickLine,
+    clickCircle,
+  );
+  if (!res) return null;
+  const dot = (line.p2.x - line.p1.x) * (res.seg.p2.x - res.seg.p1.x) + (line.p2.y - line.p1.y) * (res.seg.p2.y - res.seg.p1.y);
+  const s = dot < 0 ? { p1: res.seg.p2, p2: res.seg.p1 } : res.seg;
+  const updatedLine = cloneEntity(line);
+  updatedLine.p1 = s.p1;
+  updatedLine.p2 = s.p2;
+  const filletArc: ArcEntity = {
+    id: createId(),
+    type: 'arc',
+    layer: line.layer,
+    color: line.color,
+    linetype: line.linetype,
+    lineweight: line.lineweight,
+    ltscale: line.ltscale,
+    center: res.filletArc.center,
+    radius: res.filletArc.radius,
+    startAngle: res.filletArc.startAngle,
+    endAngle: res.filletArc.endAngle,
+    clockwise: false,
+  };
+  return { updatedLine, filletArc };
+}
+
+/** Perform FILLET between two circular entities (circle-circle, arc-circle, circle-arc, or arc-arc) */
+export function filletTwoCurves(
+  e1: ArcEntity | CircleEntity,
+  e2: ArcEntity | CircleEntity,
+  radius: number,
+  click1: Point2D,
+  click2: Point2D,
+): { updated1: ArcEntity | null; updated2: ArcEntity | null; filletArc: ArcEntity | null } | null {
+  const toInput = (e: ArcEntity | CircleEntity): FilletRoundInput =>
+    e.type === 'circle'
+      ? { kind: 'circle', center: e.center, radius: e.radius }
+      : {
+          kind: 'arc',
+          center: e.center,
+          radius: e.radius,
+          startAngle: e.startAngle,
+          endAngle: e.endAngle,
+          clockwise: e.clockwise,
+        };
+  const res = computeFilletTwoCirclesOrArcs(toInput(e1), toInput(e2), radius, click1, click2);
+  if (!res) return null;
+  const applyArc = (orig: ArcEntity | CircleEntity, next: { center: Point2D; radius: number; startAngle: number; endAngle: number } | null): ArcEntity | null => {
+    if (!next || orig.type !== 'arc') return null;
+    const copy = cloneEntity(orig);
+    copy.center = next.center;
+    copy.radius = next.radius;
+    copy.startAngle = next.startAngle;
+    copy.endAngle = next.endAngle;
+    copy.clockwise = false;
+    return copy;
+  };
+  const updated1 = applyArc(e1, res.updated1);
+  const updated2 = applyArc(e2, res.updated2);
+  const filletArc: ArcEntity | null = res.filletArc
+    ? {
+        id: createId(),
+        type: 'arc',
+        layer: e1.layer,
+        color: e1.color,
+        linetype: e1.linetype,
+        lineweight: e1.lineweight,
+        ltscale: e1.ltscale,
+        center: res.filletArc.center,
+        radius: res.filletArc.radius,
+        startAngle: res.filletArc.startAngle,
+        endAngle: res.filletArc.endAngle,
+        clockwise: false,
+      }
+    : null;
+  return { updated1, updated2, filletArc };
+}
+
 /** Perform AutoCAD CHAMFER on two Line entities */
 export function chamferTwoLines(
   line1: LineEntity,
@@ -2042,7 +2138,7 @@ export function alignEntities2Point(
   });
 }
 
-/** AutoCAD PURGE: remove unused layers (except '0' and current) and unused blocks across Model, Paper Space, Traces, XREFs & nested Blocks */
+/** PURGE: remove unused layers (except '0', current, and configured dimLayer) and unused blocks across Model, Paper Space, Traces, XREFs, Leaders & nested Blocks */
 export function purgeDocument(
   doc: CadDocument,
   filter?: { layers?: ReadonlySet<string>; blocks?: ReadonlySet<string> },
@@ -2051,36 +2147,57 @@ export function purgeDocument(
   removedLayers: string[];
   removedBlocks: string[];
 } {
-  const usedLayers = new Set<string>(['0', doc.currentLayer.toLowerCase()]);
-  const usedBlocksLower = new Set<string>();
-  const visitedBlocksLower = new Set<string>();
-  const blocksByLower = new Map<string, (typeof doc.blocks)[string]>();
+  const usedLayers = new Set<string>(['0', tableNameKey(doc.currentLayer)]);
+  const configuredDimLayer = doc.settings?.dimLayer?.trim();
+  if (configuredDimLayer && configuredDimLayer !== DIM_LAYER_CURRENT) {
+    usedLayers.add(tableNameKey(configuredDimLayer));
+  }
+  const usedBlocksKey = new Set<string>();
+  const visitedBlocksKey = new Set<string>();
+  const blocksByKey = new Map<string, (typeof doc.blocks)[string]>();
   for (const [bk, bv] of Object.entries(doc.blocks)) {
-    blocksByLower.set(bk.toLowerCase(), bv);
+    blocksByKey.set(tableNameKey(bk), bv);
   }
 
-  const visitEntity = (e: CadEntity) => {
-    if (e.layer) usedLayers.add(e.layer.toLowerCase());
+  const visitBlock = (rawName: string | undefined) => {
+    const name = rawName?.trim();
+    if (!name) return;
+    const blkKey = tableNameKey(name);
+    usedBlocksKey.add(blkKey);
+    if (!visitedBlocksKey.has(blkKey)) {
+      visitedBlocksKey.add(blkKey);
+      const blk =
+        (Object.prototype.hasOwnProperty.call(doc.blocks, name) ? doc.blocks[name] : undefined) ??
+        blocksByKey.get(blkKey);
+      if (blk) {
+        for (const ad of blk.attDefs ?? []) {
+          if (ad.layer) usedLayers.add(tableNameKey(ad.layer));
+        }
+        for (const child of blk.entities) visitEntity(child, false);
+      }
+    }
+  };
+
+  const visitEntity = (e: CadEntity, insideOwnLayerXref = false) => {
+    if (e.layer && (!insideOwnLayerXref || isHostSharedLayer(e.layer))) {
+      usedLayers.add(tableNameKey(e.layer));
+    }
     if (e.type === 'insert') {
-      if (e.attributeOverrides) {
+      if (!insideOwnLayerXref && e.attributeOverrides) {
         for (const ov of Object.values(e.attributeOverrides)) {
-          if (ov?.layer) usedLayers.add(ov.layer.toLowerCase());
+          if (ov?.layer) usedLayers.add(tableNameKey(ov.layer));
         }
       }
-      const blkLower = e.blockName.toLowerCase();
-      usedBlocksLower.add(blkLower);
-      if (!visitedBlocksLower.has(blkLower)) {
-        visitedBlocksLower.add(blkLower);
-        const blk = doc.blocks[e.blockName] ?? blocksByLower.get(blkLower);
-        if (blk) {
-          for (const ad of blk.attDefs ?? []) {
-            if (ad.layer) usedLayers.add(ad.layer.toLowerCase());
-          }
-          for (const child of blk.entities) visitEntity(child);
-        }
+      visitBlock(e.blockName);
+    } else if (e.type === 'leader') {
+      if (e.blockName) visitBlock(e.blockName);
+    } else if (e.type === 'table') {
+      if (!insideOwnLayerXref && e.worksheetBinding?.filterLayer) {
+        usedLayers.add(tableNameKey(e.worksheetBinding.filterLayer));
       }
     } else if (e.type === 'xref') {
-      for (const child of e.entities) visitEntity(child);
+      const ownLayers = insideOwnLayerXref || xrefHasOwnLayers(e);
+      for (const child of e.entities) visitEntity(child, ownLayers);
     }
   };
 
@@ -2098,7 +2215,7 @@ export function purgeDocument(
   // Freeze derived handles before removing unused layers so deleting a renamed layer never shifts remaining handles!
   const frozenLayers = freezeNonDefaultTableHandles(LAYER_HANDLE_PREFIX, doc.layers);
   const nextLayers = frozenLayers.filter((l) => {
-    if (usedLayers.has(l.name.toLowerCase())) return true;
+    if (usedLayers.has(tableNameKey(l.name))) return true;
     if (filter?.layers && !filter.layers.has(l.name)) return true;
     removedLayers.push(l.name);
     return false;
@@ -2107,7 +2224,7 @@ export function purgeDocument(
   const removedBlocks: string[] = [];
   const nextBlocks: typeof doc.blocks = {};
   for (const [k, v] of Object.entries(doc.blocks)) {
-    if (usedBlocksLower.has(k.toLowerCase()) || (filter?.blocks && !filter.blocks.has(k))) nextBlocks[k] = v;
+    if (usedBlocksKey.has(tableNameKey(k)) || (filter?.blocks && !filter.blocks.has(k))) nextBlocks[k] = v;
     else removedBlocks.push(k);
   }
 

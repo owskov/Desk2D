@@ -1,7 +1,7 @@
-// erase-oops-alt: OOPS gives back everything the latest ERASE took away, also when the objects were clicked one at
-// a time (each click erases at once), and the restored objects are not left selected, so the next ERASE does not
-// take them away again. In a .scr, ERASE L followed by OOPS brings the object back, and OOPS with nothing erased in
-// the script says why. Synthetic lines drawn in the test; all clicks go to this browser page only.
+// erase-oops-alt + erase-shift-01: ERASE without a selection selects objects first and erases them together on Enter
+// (one undo step), OOPS gives back everything the latest ERASE took away and leaves them unselected so the next ERASE
+// does not take them away again. In a .scr, ERASE L followed by OOPS brings the object back, and OOPS with nothing
+// erased in the script says why. Synthetic lines drawn in the test; all clicks go to this browser page only.
 const summary = (page) => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
 const doc = async (page) => JSON.parse(await page.evaluate(() => window.__DESK2D_TEST__.serializeActiveProject())).document;
 const waitFor = async (page, pred, what, timeout = 8000) => {
@@ -38,24 +38,28 @@ export default {
       await submitCli(page, 'E');
       await waitFor(page, (s) => s.entityCount === 3 && !s.activeCommand, 'Three lines were not drawn');
 
-      await recordStep('ERASE one click at a time, then OOPS', 'Home > Erase (mouse) > click 2 lines > Enter > OOPS', 'Both lines back, none selected', async () => {
+      await recordStep('ERASE selects first, Enter deletes together, then OOPS', 'Home > Erase (mouse) > click 2 lines > Enter > OOPS', 'Selected first, deleted together on Enter, both back on OOPS, none selected', async () => {
         await clickRibbonTab(page, 'Home');
         await clickRibbonTool(page, /^Erase$/);
-        await waitFor(page, (s) => s.activeCommand?.name === 'ERASE', 'Erase on the Ribbon did not ask for objects');
+        await waitFor(page, (s) => s.activeCommand?.name === 'ERASE' && s.activeCommand?.mode === 'SELECT', 'Erase on the Ribbon did not start SELECT mode');
         await clickWorld(100, 0);
-        await waitFor(page, (s) => s.entityCount === 2, 'The first click did not erase its line');
+        await waitFor(page, (s) => s.entityCount === 3 && s.selectionIds.length === 1, 'The first click must select without erasing yet');
         await clickWorld(100, 40);
-        await waitFor(page, (s) => s.entityCount === 1, 'The second click did not erase its line');
+        await waitFor(page, (s) => s.entityCount === 3 && s.selectionIds.length === 2, 'The second click must add to selection without erasing yet');
         await page.getByTestId('cli-input').press('Enter');
-        await waitFor(page, (s) => !s.activeCommand, 'ERASE did not end on Enter');
+        await waitFor(page, (s) => !s.activeCommand && s.entityCount === 1, 'Enter did not erase both selected lines together');
         await submitCli(page, 'OOPS');
-        const s = await waitFor(page, (st) => st.entityCount === 3, 'OOPS did not bring both clicked lines back');
+        const s = await waitFor(
+          page,
+          (st) => st.entityCount === 3 && st.lastLogs.some((l) => /^OOPS: Restored/.test(l)),
+          'OOPS did not bring both erased lines back and log it',
+        );
         assert(s.selectionIds.length === 0, `OOPS left ${s.selectionIds.length} restored object(s) selected`);
         const ys = (await doc(page)).entities.map((e) => e.p1.y).sort((a, b) => a - b);
         assert(JSON.stringify(ys) === '[0,40,80]', `Lines after OOPS at y=${ys.join(',')}`);
         const said = s.lastLogs.find((l) => /^OOPS: Restored/.test(l)) ?? '';
         assert(/Restored 2 erased object/.test(said), `OOPS history line: "${said}"`);
-        return `3 → 1 → 3 objects; ${said}; 0 selected`;
+        return `3 → select 2 → Enter → 1 → OOPS → 3 objects; ${said}; 0 selected`;
       });
 
       await recordStep('The next ERASE after OOPS', 'Type ERASE after OOPS', 'Asks for objects, erases nothing by itself', async () => {

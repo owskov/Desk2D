@@ -1,4 +1,4 @@
-import { trUi, UI_TRANSLATIONS, formatUi, appLanguageTag, type AppLanguage } from './i18n';
+import { trUi, UI_TRANSLATIONS, formatUi, appLanguageTag, hasUiKey, type AppLanguage } from './i18n';
 import { catalogPrompt } from './commandPromptText';
 import { SVG_SKIPPED_LABELS, SVG_SUMMARY_IMPORTED, SVG_SUMMARY_NOT_IMPORTED, SVG_SUMMARY_TEXTS } from '../export/svgImportLabels';
 
@@ -46,6 +46,10 @@ const LINES: ReadonlySet<string> = new Set([
   'SYMBOLS: The symbol on the cursor now uses the new size (the tile shows its real size).',
   'TRACE mode active: exit Trace before placing new symbol block definitions.',
   'TRACE mode active: exit Trace before saving custom symbol palette folders.',
+  // mine-blokke-vaek-01: My Blocks are kept on this computer.
+  'TOOLPALETTES: My Blocks were not saved: there is no room left on this computer.',
+  'TOOLPALETTES: My Blocks were not saved: this browser does not allow storing them.',
+  'SYMBOLS: That block is no longer in My Blocks.',
   'Settings: Startup default-app prompt disabled (re-enable anytime in Settings).',
   'Settings: Startup default-app prompt enabled.',
   'TRACE mode active: exit Trace before editing block definitions (BEDIT).',
@@ -297,6 +301,8 @@ const TEMPLATES: readonly Template[] = [
       : 'TRACE: Exited active review trace. New objects now draw on the base model.'), ['cmd']],
   [/^BEDIT: Moved field (".*")\.$/s, 'BEDIT: Moved field {name}.', ['name']],
   [/^Dynamic Block grip updated on (\S+)\.$/, 'Dynamic Block grip updated on {id}.', ['id']],
+  [/^TOOLPALETTES: Saved (\d+) drawing blocks? to My Blocks on this computer\.$/,
+    (m) => one(m[1], 'TOOLPALETTES: Saved 1 drawing block to My Blocks on this computer.', 'TOOLPALETTES: Saved {count} drawing blocks to My Blocks on this computer.'), ['count']],
   [/^TOOLPALETTES: Saved (\d+) drawing blocks?(?:\(s\))? to (".*") \(My Blocks\)\.$/s,
     (m) => one(m[1], 'TOOLPALETTES: Saved 1 drawing block to {name} (My Blocks).', 'TOOLPALETTES: Saved {count} drawing blocks to {name} (My Blocks).'), ['count', 'name']],
   [re(`${CMD}: Click on the drawing to place \\(OSNAP active, Esc to cancel\\)\\.`), '{cmd}: Click on the drawing to place (OSNAP active, Esc to cancel).', ['cmd']],
@@ -352,7 +358,7 @@ function re(source: string, flags = ''): RegExp {
 
 function lookup(key: string, lang: AppLanguage, values: Record<string, string> = {}): string | null {
   const full = PREFIX + key;
-  if (!Object.prototype.hasOwnProperty.call(UI_TRANSLATIONS.en, full)) return null;
+  if (!hasUiKey(full, lang)) return null;
   const hit = trUi(full, lang);
   return hit === full ? null : formatUi(hit, values);
 }
@@ -454,7 +460,7 @@ function importSummary(line: string, lang: AppLanguage): string | null {
 
 /** A UI catalog key (no history prefix) in the UI language, or null when the catalog does not have it. */
 function uiText(key: string, lang: AppLanguage, values: Record<string, string> = {}): string | null {
-  if (!Object.prototype.hasOwnProperty.call(UI_TRANSLATIONS.en, key)) return null;
+  if (!hasUiKey(key, lang)) return null;
   return formatUi(trUi(key, lang), values);
 }
 

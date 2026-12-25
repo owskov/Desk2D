@@ -350,9 +350,10 @@
         "Crea geometrie parallele con OFFSET (O) o copie in serie con ARRAY (Rettangolare, Polare o Traiettoria).",
         "Seleziona qualsiasi entità a comando inattivo per mostrare i grip blu; fai clic su un grip per stirare direttamente estremità, centri o raggi.",
         "Usa MATCHPROP (MA) per copiare layer, colore e tipo di linea tra oggetti e OVERKILL per rimuovere linee duplicate sovrapposte.",
-        "Usa OOPS per ripristinare gli ultimi oggetti cancellati.",
+        "ERASE (E) funziona in entrambi i modi: seleziona prima gli oggetti e premi Delete o ERASE, oppure avvia prima ERASE, fai clic o trascina un riquadro finestra/intersezione per aggiungere oggetti (tieni premuto Shift mentre fai clic o trascini un riquadro per rimuovere), quindi premi Enter, fai clic destro o fai clic su Cancella per eliminarli insieme in un solo passaggio Annulla (Esc annulla). Usa OOPS per ripristinare gli ultimi oggetti cancellati.",
         "Ctrl+V e Incolla nel menu del tasto destro mettono gli oggetti copiati sul cursore con lo snap ad oggetto: fai clic o digita x,y per l'angolo in basso a sinistra della copia, oppure premi Esc per non incollare nulla. PASTEORIG incolla gli oggetti copiati in un altro disegno alle coordinate da cui sono stati copiati.",
         "FILLET e CHAMFER funzionano anche su un rettangolo o una polilinea chiusa: scegli due dei suoi lati per raccordare o smussare l'angolo tra di essi (raggio 0 lo rende di nuovo vivo).",
+        "FILLET raccorda anche tra una linea e un cerchio, due archi, un arco e un cerchio o due cerchi (i cerchi non vengono tagliati; linee e archi vengono tagliati o estesi fino al punto di tangenza).",
         "Gli oggetti su layer bloccati non vengono modificati. Se tutto ciò che hai scelto è su un layer bloccato, il comando nomina il layer e propone di sbloccarlo; se sono bloccati solo alcuni oggetti, lavora sugli altri e dice quanti ne ha saltati."
       ]
     },
@@ -544,7 +545,7 @@
         "Annota → Fori (BOLTHOLES) aggiunge segni di centro e un cerchio dei fori a uno schema di fori in un solo passaggio. Su uno schema di bulloni, Entrambi disegna il cerchio dei fori per i centri dei fori, un asse radiale per ogni foro e un asse principale orizzontale e uno verticale per il centro, come in un disegno tecnico. Segni di centro mette una semplice croce su ogni foro. Più schemi nella stessa selezione, per esempio due flange, ricevono ciascuno il proprio cerchio dei fori e i propri assi. Seleziona prima i fori, oppure avvia lo strumento, fai clic sui fori o trascina un riquadro, e premi Invio. L’anteprima mostra il risultato: scegli Entrambi, Segni di centro o Cerchio dei fori, fai clic su un foro per aggiungerlo o toglierlo e premi Invio per applicare. Un foro centrale al centro viene escluso dal cerchio dei fori. Se i fori non sono su un unico cerchio, lo strumento indica quale foro è fuori posizione e non aggiunge il cerchio. Tutto va sul layer CENTER e Ctrl+Z annulla tutto in un solo passaggio.",
         "Crea quote associative con DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI) e DIMORDINATE (DOR).",
         "Configura stili di testo, altezza testo quota, stile frecce/trattini, tolleranze e precisione in tempo reale nel pannello laterale con STYLE e DIMSTYLE (accessibile anche da Impostazioni → Modifica stili di quota).",
-        "Controlla eventuali refusi nelle annotazioni del disegno con il pannello SPELL in tempo reale: fai clic su una parola segnalata per centrarla nell'area grafica, applica i suggerimenti tecnici o aggiungi termini specifici al dizionario personalizzato persistente.",
+        "Controlla le note del disegno in inglese con il pannello SPELL attivo — il dizionario inglese viene caricato solo quando apri SPELL (e funziona offline nell'app installata). Comandi CAD, materiali, misure, codici articolo, abbreviazioni, tabelle e campi generati vengono saltati, mentre i testi in altre lingue vengono segnalati anziché marcati come errori. Fai clic su una parola segnalata per eseguire lo zoom, scegli un suggerimento, digita la tua correzione, ignorala o aggiungila al dizionario personalizzato; gli oggetti sui layer bloccati restano in sola lettura e Ctrl+Z annulla ogni correzione.",
         "Inserisci testo a riga singola TEXT (DT), testo multiriga con ritorno a capo MTEXT (MT) o direttrici di richiamo con LEADER / MLEADER.",
         "Usa ARCTEXT per disporre testo lungo un arco.",
         "Inserisci distinte BOM con TABLE (supporta formule attive come =SUM(C2:C4) e importazione CSV tramite DATALINK). TOLERANCE apre un compositore di riquadri GD&T: scegli dai menu simbolo caratteristico, diametro, tolleranza, condizione di materiale e riferimenti datum. Aggiungi righe di controllo per creare un riquadro impilato; l'anteprima mostra ogni cella prima del posizionamento.",
@@ -553,6 +554,43 @@
         "Annota › Strumenti quota, direttrice e dati: Spezza quota (DIMBREAK, fai clic su una quota per un'interruzione manuale o scegli Automatico per interrompere gli incroci nelle quote selezionate o in tutte le quote visibili). Spaziatura auto (DIMAUTOSPACE) mantiene le quote più corte all'interno di quelle più lunghe e sposta all'esterno testi sovrapposti o linee di estensione che si incrociano, con anteprima prima di applicare all'intero disegno. Quota ispez. (DIMINSPECT) imposta etichetta, percentuale e forma; Allinea direttrici (MLEADERALIGN) allinea a una linea selezionata; Numera elementi (TCOUNT) e Foglio di lavoro (WORKSHEET) usano la geometria del disegno. Incidi testo (STROKEFONT) conserva una copia modificabile su un layer nascosto.",
         "Le nuove quote vanno sul layer dove il disegno tiene le sue quote, oppure sul layer corrente se lo hai reso corrente per loro (un layer vuoto o con solo quote o testo). In Stili quota, Layer per le nuove quote sceglie tra Automatico, Layer corrente o un layer con nome. Quando una quota non va sul layer corrente, la barra sotto la riga di comando nomina il layer e propone Sposta sul layer corrente.",
         "Fai doppio clic su un testo, un testo multilinea, una quota, una direttrice o una tabella per digitare il nuovo testo in Proprietà. Enter o uscire dal campo lo salva come un solo passo di annullamento; Esc mantiene il testo precedente."
+      ]
+    },
+    "dimension-value-place": {
+      "title": "Sposta il valore di una quota o mettilo fuori",
+      "summary": "Metti il valore di una quota dove vuoi, per esempio fuori dalla linea di quota, e rimettilo al suo posto con un clic.",
+      "coreTitle": "Sposta il valore di una quota o mettilo fuori",
+      "coreSummary": "Metti il valore di una quota dove vuoi, per esempio fuori dalla linea di quota, e rimettilo al suo posto con un clic.",
+      "keywords": [
+        "quota",
+        "quotatura",
+        "dim",
+        "valore",
+        "testo di quota",
+        "sposta valore",
+        "sposta testo",
+        "fuori",
+        "frecce fuori",
+        "rimetti a posto",
+        "ripristina",
+        "grip",
+        "linea di richiamo",
+        "stretta",
+        "dimtedit",
+        "dimtmove",
+        "dimatfit",
+        "lineare",
+        "allineata",
+        "angolare",
+        "lunghezza d’arco"
+      ],
+      "steps": [
+        "Seleziona una quota lineare, allineata, angolare o di lunghezza d’arco. Sul suo valore c’è un grip.",
+        "Fai clic sul grip del valore, poi fai clic dove deve andare il valore, per esempio fuori dalla linea di quota. Esc annulla e Ctrl+Z torna indietro.",
+        "In DIMSTYLE, «Quando il valore viene spostato» sceglie cosa succede: «La linea di quota segue il valore», «Una linea porta al valore» o «Il valore resta da solo, senza linea». «Salva e imposta stile di quota corrente» usa la scelta per tutte le quote con quello stile. Vale anche per i valori che non hanno spazio tra le linee di estensione e vanno fuori da soli.",
+        "Per rimettere il valore al centro della linea di quota, seleziona la quota e scegli «Rimetti il valore al suo posto» in Proprietà.",
+        "Se c’è poco spazio tra le linee di estensione, le frecce vanno fuori da sole, e anche il valore se non ci sta. Le quote con spazio restano come prima.",
+        "Il valore resta dove l’hai messo quando salvi in DXF o DWG e riapri il file, in PDF e SVG, e dopo MOVE, ROTATE, SCALE, MIRROR, STRETCH e annulla."
       ]
     },
     "parametric-constraints": {
@@ -892,7 +930,8 @@
         "Modifica quantità, rotazioni consentite, blocco venatura, priorità e dimensioni/margini del foglio nella tabella parti in stile Excel.",
         "Avvia il nesting a forma reale in background (i fori bullone interni restano solidali alla parte madre), quindi usa Esporta foglio DXF per ogni foglio oppure fai clic su Apply to Drawing (Applica al disegno).",
         "Dopo Apply to Drawing (Applica al disegno) gli originali restano dove sono, quindi un file dell’intero disegno taglierebbe ogni pezzo due volte. Per il laser scegli Solo lamiere: lo offrono il pulsante dopo l’applicazione, Esporta DXF/DWG/SVG (anche con i comandi DXFOUT, DWGOUT e SVGOUT), DWG + DXF, Invia come ZIP, Esportazione in batch, WBLOCK, Stampa e Pubblica PDF. Solo lamiere viene ricordato per questo nesting; Intero disegno vale solo per quel file. Dividi parti divide i pezzi sulle lamiere. Salva e Salva con nome salvano sempre l’intero disegno.",
-        "Controlla prima del taglio, nella finestra di nesting, conta linee e archi disegnati due volte (verrebbero tagliati due volte) e li elimina con un clic (Elimina duplicati). Mostra ogni contorno che non si chiude con il motivo, e lascia fuori dal nesting un cartiglio o una cornice (Nidifica come pezzo lo rimette dentro). Esporta foglio DXF scrive un DXF per foglio, azzerato in 0,0, in un unico ZIP."
+        "Controlla prima del taglio, nella finestra di nesting, conta linee e archi disegnati due volte (verrebbero tagliati due volte) e li elimina con un clic (Elimina duplicati). Mostra ogni contorno che non si chiude con il motivo, e lascia fuori dal nesting un cartiglio o una cornice (Nidifica come pezzo lo rimette dentro). Esporta foglio DXF scrive un DXF per foglio, azzerato in 0,0, in un unico ZIP.",
+        "I pezzi usano il testo di marcatura interno o il nome del blocco e mantengono l’ordine del disegno. Ogni scheda lamiera mostra quali e quanti pezzi si trovano su quella lamiera, ed Esporta PDF crea un riepilogo multipagina con numeri di lamiera e quantità per lamiera. Alla riapertura vengono ricordati formato lamiera, distanza e Riempi lamiera, + Aggiungi file mantiene il disegno attivo insieme ai file aggiunti, i piccoli incroci sugli spigoli vengono rifilati allo spigolo esatto e disattivando Mantieni fori appare un avviso chiaro."
       ]
     },
     "nesting-remnant": {

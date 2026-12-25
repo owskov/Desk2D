@@ -20,6 +20,7 @@ import {
   bboxCenter,
   bboxSize,
   booleanLoops2D,
+  booleanLoopsWithCurves2D,
   clipArcToPolygons,
   clipCircleToPolygons,
   clipSegmentToPolygons,
@@ -48,12 +49,19 @@ import {
 import {
   aciToHex,
   ALL_LINETYPES,
+  dxfXdataPairBytes,
+  encodeRegionCurvesXdata,
+  expandOperandEdgeCurves,
+  reconstructRegionCurves,
+  type RegionCurveSpan,
+  type RegionSourceCurve,
   arctextGlyphs,
   BlockDefinition,
   CadDocument,
   CadEntity,
   computeDimensionGeometry,
   computeDimensionTextPos,
+  dimensionLinePieces,
   computeDimensionTicks,
   computeMLineOutlineSegments,
   ordinateMeasurement,
@@ -184,9 +192,16 @@ class DxfBuilder {
   /** Records written so far (`0` pairs), and the last record that got Desk2D XDATA (dwg-moenster-advarsel-01). */
   records = 0;
   desk2dRecord = -1;
+  /** Conservative binary XDATA byte count accumulated on the current DXF record (reset on every `0` pair). */
+  recordXdataBytes = 0;
 
   constructor(handleSeq: HandleSeq) {
     this.handleSeq = handleSeq;
+  }
+
+  /** Remaining XDATA byte budget on the current object, keeping a safe margin below AutoCAD's 16,383-byte limit. */
+  remainingXdataBytes(safeLimit = DXF_XDATA_SAFE_MAX_BYTES): number {
+    return Math.max(0, safeLimit - this.recordXdataBytes);
   }
 
   get version(): DxfExportVersion {
@@ -202,8 +217,13 @@ class DxfBuilder {
   }
 
   pair(code: number, value: string | number): void {
-    if (code === 0) this.records++;
-    else if (code === 1001 && value === DESK2D_APPID) this.desk2dRecord = this.records;
+    if (code === 0) {
+      this.records++;
+      this.recordXdataBytes = 0;
+    } else if (code >= 1000 && code <= 1071) {
+      if (code === 1001 && value === DESK2D_APPID) this.desk2dRecord = this.records;
+      this.recordXdataBytes += dxfXdataPairBytes(code, value);
+    }
     this.lines.push(String(code), typeof value === 'number' ? formatNum(value) : String(value));
     if (this.lines.length >= DXF_BUILDER_FLUSH_LINES) this.flush();
   }
@@ -945,10 +965,22 @@ function writeCommonProps(b: DxfBuilder, e: CadEntity, ownerHandle: string, inPa
 /** Registered application name for Desk2D XDATA (regions survive a DXF round trip). */
 export const DESK2D_APPID = 'DESK2D';
 
+/** Safe per-object XDATA ceiling (strictly below AutoCAD's 16,383-byte hard limit across all APPIDs). */
+const DXF_XDATA_SAFE_MAX_BYTES = 15_000;
+
 function emitDesk2dXdata(b: DxfBuilder, tag: string, reals: readonly number[] = [], strings: readonly string[] = []): void {
+  const headerBytes =
+    dxfXdataPairBytes(1001, DESK2D_APPID) +
+    dxfXdataPairBytes(1000, tag) +
+    reals.reduce((sum, r) => sum + dxfXdataPairBytes(1040, r), 0);
+  const budget = b.remainingXdataBytes();
+  if (headerBytes > budget) return;
+  const stringsBytes = strings.reduce((sum, t) => sum + dxfXdataPairBytes(1000, t), 0);
   b.pair(1001, DESK2D_APPID);
   b.pair(1000, tag);
-  for (const t of strings) b.pair(1000, t);
+  if (headerBytes + stringsBytes <= budget) {
+    for (const t of strings) b.pair(1000, t);
+  }
   for (const r of reals) b.pair(1040, r);
 }
 
@@ -978,6 +1010,10 @@ const DSTYLE_OVERRIDE_CODES: ReadonlyArray<[keyof DimStyleOverrides, number, num
   ['zeroSuppression', 78, 1070], // DIMZIN
   ['precision', 271, 1070], // DIMDEC
   ['unitFormat', 277, 1070], // DIMLUNIT
+  ['textMove', 279, 1070], // DIMTMOVE
+  ['fit', 289, 1070], // DIMATFIT
+  ['textInside', 174, 1070], // DIMTIX
+  ['lineInside', 172, 1070], // DIMTOFL
 ];
 
 /** Standard AutoCAD per-dimension `ACAD`/`DSTYLE` override XDATA: DIMSCALE, style overrides and kept unknown entries. */
@@ -991,7 +1027,8 @@ export function dimensionDstyleEntries(e: DimensionEntity): Array<[number, numbe
   const ov = e.styleOverrides;
   if (ov) {
     for (const [field, dimvar, valueCode] of DSTYLE_OVERRIDE_CODES) {
-      const v = ov[field];
+      const raw = ov[field];
+      const v = typeof raw === 'boolean' ? Number(raw) : raw;
       if (v !== undefined && Number.isFinite(v)) entries.push([dimvar, valueCode, valueCode === 1070 ? Math.round(v) : v]);
     }
   }
@@ -1230,8 +1267,10 @@ function emitDimensionPrimitives(
       }
     }
   } else {
-    emitDxfLine(b, e, g.dimLineStart, g.dimLineEnd, activeClips, ownerHandle, inPaperSpace);
+    for (const [p1, p2] of dimensionLinePieces(g)) emitDxfLine(b, e, p1, p2, activeClips, ownerHandle, inPaperSpace);
   }
+  // The leader to a moved angle value; arc lengths take theirs from their strokes below (maal-tekst-udenfor-01).
+  if (g.arc && !dimArc) for (const [p1, p2] of g.extraLines ?? []) emitDxfLine(b, e, p1, p2, activeClips, ownerHandle, inPaperSpace);
   for (const tk of computeDimensionTicks(e, g, doc)) {
     if (tk.kind === 'archtick') {
       emitDxfLine(b, e, tk.p1, tk.p2, activeClips, ownerHandle, inPaperSpace);
@@ -1854,6 +1893,10 @@ function* writeEntity(
         anonDimBlocks.push({ name: anonName, recHandle: b.nextHandle(), dim: e });
       }
       const blkBit = anonName ? 32 : 0;
+      // A moved value: group 11 is where it was put, flag 128 says so (maal-tekst-udenfor-01).
+      const userText = e.userTextPos && (e.dimType === 'linear' || e.dimType === 'aligned' || e.dimType === 'angular') ? e.userTextPos : undefined;
+      const textAt = userText ?? g.textPoint;
+      const movedBit = userText ? 128 : 0;
       const styleRef = b.names.dimStyle(e.styleName);
       const overrideEncoded = e.textOverride ? encodeDxfSpecialChars(e.textOverride) : undefined;
       b.pair(0, 'DIMENSION');
@@ -1900,10 +1943,10 @@ function* writeEntity(
         b.pair(10, arcPt.x);
         b.pair(20, arcPt.y);
         b.pair(30, 0);
-        b.pair(11, g.textPoint.x);
-        b.pair(21, g.textPoint.y);
+        b.pair(11, textAt.x);
+        b.pair(21, textAt.y);
         b.pair(31, 0);
-        b.pair(70, 5 | blkBit);
+        b.pair(70, 5 | blkBit | movedBit);
         if (overrideEncoded) b.pair(1, overrideEncoded);
         b.pair(3, styleRef);
         b.pair(100, 'AcDb3PointAngularDimension');
@@ -1942,10 +1985,10 @@ function* writeEntity(
         b.pair(10, g.dimLineEnd.x);
         b.pair(20, g.dimLineEnd.y);
         b.pair(30, 0);
-        b.pair(11, g.textPoint.x);
-        b.pair(21, g.textPoint.y);
+        b.pair(11, textAt.x);
+        b.pair(21, textAt.y);
         b.pair(31, 0);
-        b.pair(70, (e.dimType === 'aligned' ? 1 : 0) | blkBit);
+        b.pair(70, (e.dimType === 'aligned' ? 1 : 0) | blkBit | movedBit);
         if (overrideEncoded) b.pair(1, overrideEncoded);
         b.pair(3, styleRef);
         b.pair(100, 'AcDbAlignedDimension');
@@ -2202,11 +2245,30 @@ function* writeEntity(
     case 'gradient':
     case 'region': {
       let loopsToWrite: Point2D[][] = e.loops;
+      let curvesToWrite: RegionCurveSpan[] | undefined = e.type === 'region' ? e.curves : undefined;
       if (isClipped) {
         loopsToWrite = e.loops.map((l) => l.map((p) => ({ x: p.x, y: p.y })));
-        for (const clip of activeClips) {
-          if (loopsToWrite.length === 0) break;
-          loopsToWrite = booleanLoops2D(loopsToWrite, [clip.map((p) => ({ x: p.x, y: p.y }))], 'intersect');
+        if (e.type === 'region' && curvesToWrite && curvesToWrite.length > 0) {
+          const sourceTable: RegionSourceCurve[] = [];
+          let curEdgeCurves = expandOperandEdgeCurves(loopsToWrite, curvesToWrite, sourceTable);
+          for (const clip of activeClips) {
+            if (loopsToWrite.length === 0) break;
+            const step = booleanLoopsWithCurves2D(
+              loopsToWrite,
+              curEdgeCurves,
+              [clip.map((p) => ({ x: p.x, y: p.y }))],
+              [undefined],
+              'intersect',
+            );
+            loopsToWrite = step.loops;
+            curEdgeCurves = step.edgeCurves;
+          }
+          curvesToWrite = reconstructRegionCurves(loopsToWrite, curEdgeCurves, sourceTable);
+        } else {
+          for (const clip of activeClips) {
+            if (loopsToWrite.length === 0) break;
+            loopsToWrite = booleanLoops2D(loopsToWrite, [clip.map((p) => ({ x: p.x, y: p.y }))], 'intersect');
+          }
         }
       }
       const validLoops = loopsToWrite.filter((l) => l.length >= 3);
@@ -2236,7 +2298,12 @@ function* writeEntity(
         const fillOpacity = e.fillOpacity ?? 0.18;
         const fillEnt: CadEntity = { ...e, transparency: Math.min(0.9, Math.max(0, 1 - fillOpacity)) };
         emitDxfSolidHatch(b, fillEnt, validLoops, ownerHandle, inPaperSpace);
-        emitDesk2dXdata(b, 'REGION', [fillOpacity]);
+        const regionFixedBytes =
+          dxfXdataPairBytes(1001, DESK2D_APPID) +
+          dxfXdataPairBytes(1000, 'REGION') +
+          dxfXdataPairBytes(1040, fillOpacity);
+        const curveBudget = Math.max(0, b.remainingXdataBytes() - regionFixedBytes);
+        emitDesk2dXdata(b, 'REGION', [fillOpacity], encodeRegionCurvesXdata(curvesToWrite, curveBudget));
       }
       for (const loop of validLoops) {
         b.pair(0, 'LWPOLYLINE');
@@ -2899,6 +2966,11 @@ function* buildDxfSteps(
   b.pair(70, doc.dimStyle.unitFormat ?? 2);
   b.pair(9, '$DIMZIN');
   b.pair(70, doc.dimStyle.zeroSuppression ?? 0);
+  b.pair(9, '$DIMTOFL');
+  b.pair(70, doc.dimStyle.lineInside === false ? 0 : 1);
+  if (doc.dimStyle.textInside !== undefined) { b.pair(9, '$DIMTIX'); b.pair(70, doc.dimStyle.textInside ? 1 : 0); }
+  if (doc.dimStyle.textMove !== undefined) { b.pair(9, '$DIMTMOVE'); b.pair(70, doc.dimStyle.textMove); }
+  if (doc.dimStyle.fit !== undefined) { b.pair(9, '$DIMATFIT'); b.pair(70, doc.dimStyle.fit); }
   b.pair(9, '$DIMTSZ');
   b.pair(40, doc.dimStyle.tickStyle === 'archtick' ? doc.dimStyle.arrowSize * 0.5 : 0);
   b.pair(9, '$DIMBLK');
@@ -3200,6 +3272,12 @@ function* buildDxfSteps(
     b.pair(72, dsLim ? 1 : 0);
     if (ds.zeroSuppression) b.pair(78, ds.zeroSuppression);
     b.pair(140, ds.textHeight);
+    // Without room: DIMTOFL as Desk2D draws it (missing = a line between the extension lines), DIMTIX, DIMTMOVE
+    // and DIMATFIT when set (maal-tekst-udenfor-01).
+    b.pair(172, ds.lineInside === false ? 0 : 1);
+    if (ds.textInside !== undefined) b.pair(174, ds.textInside ? 1 : 0);
+    if (ds.textMove !== undefined) b.pair(279, ds.textMove);
+    if (ds.fit !== undefined) b.pair(289, ds.fit);
     b.pair(142, ds.tickStyle === 'archtick' ? ds.arrowSize * 0.5 : 0);
     b.pair(143, ds.altScale ?? (1 / 25.4));
     if (ds.linearFactor !== undefined && Math.abs(ds.linearFactor - 1) > 1e-9) b.pair(144, ds.linearFactor);

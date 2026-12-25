@@ -10,7 +10,8 @@ import {
 } from '@core/index';
 import { PlotChoiceMemory } from '@core/plotChoices';
 import { applySheetFieldsFromFile, sheetFieldsForFile } from '@core/titleBlockFile';
-import { computePaperSheetTransform } from '@core/paperSheet';
+import { computePaperSheetTransform, fitPlotViewport } from '@core/paperSheet';
+import { plotScalesForLayout } from '@core/dimLegibility';
 import type { Point2D } from '@geom/index';
 import { renderPaperSpaceLayout, renderPlotPreview } from '../renderer/canvasRenderer';
 import { buildBatchPdfExport } from './batchFileOps';
@@ -248,5 +249,80 @@ describe('Commit B: Full page (0 mm margin) for true 1:1 edge-to-edge sheets', (
     renderPaperSpaceLayout(proxy as unknown as CanvasRenderingContext2D, W, H, doc, fullLayout);
     renderPlotPreview(proxy as unknown as CanvasRenderingContext2D, W, H, doc, fullLayout);
     expect(borderRects).toBe(0);
+  });
+
+  it('preserves rotated Paper Space viewport geometry with Full page (0 mm), PlotArea, CTB preview, and dimLegibility', () => {
+    const doc = createBlankDocument('RotatedVpFullPage', 'mm');
+    const b = makeBaseProps(doc);
+    doc.ctbTable = [{ sourceColor: '#ff0000', outputColor: '#112233', lineweightMm: 0.7, screening: 100 }];
+    doc.entities = [
+      { ...b, id: 'l1', color: '#ff0000', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } },
+    ] as CadEntity[];
+    const layout: LayoutConfig = {
+      ...makeLayout('A3', 'landscape', 'full', { scale: 0, showTitleBlock: true }),
+      viewports: [
+        {
+          id: 'vp-rot',
+          x: 20,
+          y: 30,
+          width: 200,
+          height: 150,
+          camera: { x: 50, y: 0, zoom: 1 },
+          scale: 1,
+          locked: true,
+          frozenLayers: [],
+          viewTwistAngle: Math.PI / 2,
+        },
+      ],
+    };
+
+    // 1) PDF export preserves the 90° CCW rotation (horizontal model line becomes vertical on paper) and no Desk2D border
+    const bytes = exportDocumentToPdf(doc, layout, {
+      plotArea: { kind: 'window', box: { minX: 0, minY: 0, maxX: 10, maxY: 10 } },
+    });
+    const strokes = pdfStrokesMm(bytes).filter((s) => s.color === '#112233');
+    expect(strokes.length).toBeGreaterThan(0);
+    const pts = strokes[0].pts;
+    expect(Math.abs(pts[1].x - pts[0].x)).toBeLessThan(0.05);
+    expect(Math.abs(pts[1].y - pts[0].y)).toBeCloseTo(100, 1);
+
+    // 2) fitPlotViewport honors 0 mm margin on Fit rotated viewports while keeping viewTwistAngle
+    const fitVp = { ...layout.viewports![0], y: 0, height: 200, scale: 0 };
+    const fitted = fitPlotViewport(layout, fitVp, 22);
+    expect(fitted.y).toBe(24); // 0 mm margin + 22 mm title block + 2 mm pad
+    expect(fitted.viewTwistAngle).toBeCloseTo(Math.PI / 2, 6);
+
+    // 3) plotScalesForLayout accounts for viewTwistAngle on a Fit rotated viewport
+    const fitRotLayout: LayoutConfig = { ...layout, viewports: [{ ...layout.viewports![0], scale: 0 }] };
+    const scales = plotScalesForLayout(doc, fitRotLayout, { kind: 'extents' });
+    expect(scales.length).toBe(1);
+    expect(scales[0].estimated).toBe(true);
+    expect(scales[0].scale).toBeGreaterThan(0);
+
+    // 4) Live Page Preview applies both canvas rotation and CTB stroke color/width on the rotated viewport
+    const W = 400;
+    const H = 300;
+    let rotated = 0;
+    let sawCtbColor = false;
+    const state: Record<string, unknown> = { strokeStyle: '#000', fillStyle: '#000', font: '10px sans-serif', lineWidth: 1, globalAlpha: 1 };
+    const ctx: Record<string, unknown> = {
+      canvas: { width: W, height: H },
+      rotate: (rad: number) => { if (Math.abs(rad + Math.PI / 2) < 1e-4) rotated++; },
+      stroke: () => { if (String(state.strokeStyle).toLowerCase() === '#112233') sawCtbColor = true; },
+      measureText: (t: string) => ({ width: t.length * 6, actualBoundingBoxAscent: 7, actualBoundingBoxDescent: 2, actualBoundingBoxLeft: 0, actualBoundingBoxRight: t.length * 6 }),
+      getLineDash: () => [],
+      getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }),
+      createLinearGradient: () => ({ addColorStop: () => {} }),
+      createRadialGradient: () => ({ addColorStop: () => {} }),
+      createPattern: () => null,
+      getImageData: () => ({ data: new Uint8ClampedArray(4) }),
+    };
+    const proxy = new Proxy(ctx, {
+      get: (t, k: string) => (k in t ? t[k] : k in state ? state[k] : () => {}),
+      set: (t, k: string, v) => { if (k in t) t[k] = v; else state[k] = v; return true; },
+    });
+    renderPlotPreview(proxy as unknown as CanvasRenderingContext2D, W, H, doc, layout, null, { kind: 'extents' });
+    expect(rotated).toBeGreaterThan(0);
+    expect(sawCtbColor).toBe(true);
   });
 });

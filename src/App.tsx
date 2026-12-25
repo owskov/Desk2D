@@ -1,4 +1,5 @@
 import { progress, progressExport, progressPreview } from '@core/progressMetrics';
+import { classifyActiveCommandCtrlZ } from './engine/commandUndoGuard';
 import { DrawingVersions } from './components/DrawingVersions';
 import { openedDxfVersion, verifyDrawingSave } from '@export/verifyDrawingSave';
 import { hasComplexDxf, preserveComplexDxf, rememberComplexDxf } from '@dxf/preserveComplexDxf';
@@ -56,6 +57,7 @@ import {
   AUTOSAVE_INDEX_KEY,
   BlockDefinition,
   blockReferencesTarget,
+  symbolUnitScale,
   boundsOfEntities,
   buildOneShotGapFill,
   insertFillInDrawOrder,
@@ -81,6 +83,7 @@ import {
   createId,
   createMechanicalFlangeSample,
   updateAssociativeArray,
+  upsertDimStyle,
   createWBlockDocument,
   getWBlockModelSpaceAttDefs,
   createXrefWithLinetypes,
@@ -160,6 +163,8 @@ import {
   Layer,
   LAYER_HANDLE_PREFIX,
   layerMerge,
+  XREF_LAYER_UNCHANGED_NOTE,
+  xrefHasLayer,
   layerMakeCurrent,
   FREEZE_CURRENT_REFUSED,
   hiddenCurrentLayerNote,
@@ -233,6 +238,8 @@ import {
   appLanguageTag,
   getAppLanguageInfo,
   getAppLocaleRevision,
+  getLoadedHelpLocale,
+  isAppLanguageLoaded,
   loadAppLanguage,
   loadHelpLocale,
   readAppLanguage,
@@ -430,6 +437,7 @@ import {
   DRAFTING_TOGGLE_COMMANDS,
   handleCommandInput,
   handleCommandPoint,
+  invalidateLengthenState,
   escapeFirstPick,
   handleCommandStroke,
   startCommand,
@@ -495,10 +503,18 @@ import {
   type SidePanelId,
   type SidePanelLayout,
 } from '@core/sidePanelLayout';
-import { SymbolPalettePanel } from './components/SymbolLibraryPanel';
+import { MY_BLOCK_ID_PREFIX, SymbolPalettePanel } from './components/SymbolLibraryPanel';
+import { currentMyBlocks } from './components/useMyBlocks';
+import { insertConflicts, prepareInsert } from '@export/myBlocks';
 import { isToolPanelId, type ToolPanelId } from './components/ToolDock';
 import { QuickCalcPanel, ToolDockHost } from './components/Wave1ToolPanels';
 import { CommandOutcomeBar, type CommandOutcomeAction, type CommandOutcomeBanner } from './components/CommandOutcomeBar';
+import {
+  outcomeAfterActiveCommandChange,
+  outcomeAfterCommandStart,
+  outcomeAfterCommandSuccess,
+  outcomeAfterEscape,
+} from '@core/commandOutcomePolicy';
 import { AcademyPanel } from './components/AcademyPanel';
 import { ConfirmDialog, type ConfirmDialogRequest } from './components/ConfirmDialog';
 import { commandStepCommaRole } from './engine/commandStepComma';
@@ -511,6 +527,7 @@ import { historyJoin, historyLine, historyLineCount } from '@core/historyMessage
 import { DIM_LAYER_MOVED, DIM_LAYER_MOVED_ONE, DIM_LAYER_MOVE_REFUSED, moveToLayer, newDimensionIdsOnLayer, shouldShowDimLayerOutcome } from '@core/annotationLayer';
 import { lockedRefusalLine, lockedSkippedLine, splitLocked, unlockedLayersLine, unlockLayers, type LockedSplit } from '@core/lockedLayers';
 import { commandHistoryLine, drawingCounts, languageSwitchedLine, purgeFoundText } from '@core/commandDisplay';
+import { languageUnavailableNotice, rememberLanguageForOffline, startupLanguageUnavailableNotice } from '@core/localeOffline';
 import { openReplacementsLine, pastedReplacementsLine, pasteNameCaseParts, type OpenReplacements } from '@core/openReplacements';
 import { addPastedTables } from '@core/pasteTables';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
@@ -522,7 +539,7 @@ import {
 import { AgentConnectDialog, type AgentWindowStatus } from './components/AgentConnectDialog';
 import type { AgentTabView, DesktopMcpHostDeps } from './libs/agent/desktopMcpHost';
 import { CommandBar, type CommandBarActions, type CommandBarSubmitOrigin } from './components/CommandBar';
-import { appendHistory } from './components/commandHistory';
+import { clearHistory, commitHistory, requestFollow, type LogOrigin } from './components/commandHistory';
 import { StatusBar } from './components/StatusBar';
 import { UiLanguageProvider } from './components/UiLanguageContext';
 import { DesktopAppNudge } from './components/DesktopAppNudge';
@@ -1258,15 +1275,19 @@ function layersViewFlagsDiffer(prevLayers: readonly Layer[], nextLayers: readonl
   return false;
 }
 
-/** Source-unit declarations describe drawing data even when Undo preserves current drafting settings. */
+/** Source-unit declarations and drawing-data settings (`dimLayer`) belong to the drawing even when Undo preserves current drafting settings. */
 function restoreSourceUnitDeclaration(settings: DrawingSettings, historical: DrawingSettings): DrawingSettings {
-  const { unsupportedSourceUnits, unsupportedSourceUnitsCode, importUnitsNote } = historical;
+  const { unsupportedSourceUnits, unsupportedSourceUnitsCode, importUnitsNote, dimLayer } = historical;
   if (
     settings.unsupportedSourceUnits === unsupportedSourceUnits &&
     settings.unsupportedSourceUnitsCode === unsupportedSourceUnitsCode &&
-    settings.importUnitsNote === importUnitsNote
+    settings.importUnitsNote === importUnitsNote &&
+    settings.dimLayer === dimLayer
   ) return settings;
-  return { ...settings, unsupportedSourceUnits, unsupportedSourceUnitsCode, importUnitsNote };
+  const next: DrawingSettings = { ...settings, unsupportedSourceUnits, unsupportedSourceUnitsCode, importUnitsNote };
+  if (dimLayer === undefined) delete next.dimLayer;
+  else next.dimLayer = dimLayer;
+  return next;
 }
 
 /**
@@ -1487,8 +1508,9 @@ export const App: React.FC = () => {
         ]);
     return { initial, group };
   });
-  const [entries, setEntries] = useState(logSource.initial);
-  const [logReset, setLogReset] = useState(0);
+  const [history, setHistory] = useState(() => ({ entries: logSource.initial, follow: 0 }));
+  const entries = history.entries;
+  const logReset = history.follow;
   const logs = useMemo(() => entries.map(entry => entry.raw), [entries]);
   const logIds = useMemo(() => entries.map(entry => entry.id), [entries]);
   const [cliHistoryExpanded, setCliHistoryExpanded] = useState(false);
@@ -2040,13 +2062,17 @@ export const App: React.FC = () => {
   const pdfAttachInputRef = useRef<HTMLInputElement>(null);
   const svgImportInputRef = useRef<HTMLInputElement>(null);
   const aiImportInputRef = useRef<HTMLInputElement>(null);
-  const uiLang = setup?.language ?? defaults.language;
+  const chosenUiLang = setup?.language ?? defaults.language;
   const localeRev = useSyncExternalStore(subscribeAppLocale, getAppLocaleRevision, getAppLocaleRevision);
   void localeRev;
+  // A language is shown only once its texts are loaded. Language changes load first (handleSelectLanguage), so this
+  // is English only when the chosen language could not be fetched at start (offline, never stored): never a mix.
+  const uiLang: AppLanguage = isAppLanguageLoaded(chosenUiLang) ? chosenUiLang : 'en';
   useEffect(() => {
     if (typeof document !== 'undefined') document.documentElement.lang = appLanguageTag(uiLang);
-    void loadAppLanguage(uiLang);
   }, [uiLang]);
+  const defaultsRef = useRef(defaults);
+  defaultsRef.current = defaults;
   const saveDefaults = useCallback((prefs: StartupPreferences) => {
     const saved = {...prefs, configured: true};
     saveStartupPreferences(saved);
@@ -2235,13 +2261,20 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  const writeLogs = useCallback((lines: string[], opening: boolean) => {
+  const followLogs = useCallback(() => {
+    setHistory((prev) => requestFollow(prev));
+  }, []);
+  const writeLogs = useCallback((lines: string[], opening: boolean, origin: LogOrigin = 'user') => {
     const batch = logSource.group(lines);
-    setEntries(prev => appendHistory(prev, batch, opening));
+    setHistory((prev) => commitHistory(prev, batch, { opening, origin }));
   }, [logSource]);
   const appendLogs = useCallback((lines?: string[]) => {
     if (!lines || lines.length === 0) return;
-    writeLogs(lines, false);
+    writeLogs(lines, false, 'user');
+  }, [writeLogs]);
+  const appendPassiveLogs = useCallback((lines?: string[]) => {
+    if (!lines || lines.length === 0) return;
+    writeLogs(lines, false, 'passive');
   }, [writeLogs]);
   // Turning Scripts & Macros on mid-session loads the startup LISP files into the open drawings
   // (makeFreshTab only does it for drawings opened while the group was already on).
@@ -2277,8 +2310,8 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (pendingStartupLispErrors.length === 0) return;
     const lines = pendingStartupLispErrors.splice(0).map((e) => `Startup LISP not loaded — ${e}. Fix it in Scripts & Macros (Tools → LISP) or untick "Load in every drawing".`);
-    appendLogs(lines);
-  }, [currentTab.tabId, appendLogs]);
+    appendPassiveLogs(lines);
+  }, [currentTab.tabId, appendPassiveLogs]);
 
   // Narrow screens: the Script Console overlays the canvas, so a command-line LISP result steps it aside
   // (same as a run from the console itself). The code in the console is kept.
@@ -2289,8 +2322,7 @@ export const App: React.FC = () => {
   }, [scriptConsole.open, closeScriptConsole, appendLogs]);
 
   const clearLogs = useCallback(() => {
-    setEntries([]);
-    setLogReset(n => n + 1);
+    setHistory((prev) => clearHistory(prev));
   }, []);
 
   const handleApplyAgentDocument = useCallback(
@@ -2436,10 +2468,10 @@ export const App: React.FC = () => {
           return tab === liveTab ? committedLiveTab : buildCommittedAgentTab(tab);
         }),
       );
-      appendLogs([req.logSummary]);
+      appendPassiveLogs([req.logSummary]);
       return { applied: true, committedRevision };
     },
-    [appendLogs, getTabMutationBlockReason],
+    [appendPassiveLogs, getTabMutationBlockReason],
   );
 
   // ── Local AI agent (MCP): a window started by an AI app through `desk2d --mcp` ────────────────────
@@ -2572,7 +2604,7 @@ export const App: React.FC = () => {
         activeTabIdRef.current = fresh.tabId;
         setTabs([fresh]);
         setActiveTabIdx(0);
-        appendLogs(['AI agent ▸ Connected. This window shows what your AI app does in Desk2D — you can keep working in it.']);
+        appendPassiveLogs(['AI agent ▸ Connected. This window shows what your AI app does in Desk2D — you can keep working in it.']);
       },
       closeTab: (tabId) => {
         const idx = tabsRef.current.findIndex((t) => t.tabId === tabId);
@@ -2604,7 +2636,7 @@ export const App: React.FC = () => {
         return tab.tabId;
       },
       getVisibleBBox: getVisibleWorldBBox,
-      log: appendLogs,
+      log: appendPassiveLogs,
       onStatus: setAgentStatus,
     };
   }
@@ -3143,6 +3175,19 @@ export const App: React.FC = () => {
           detachedLine = `HATCH: ${++detachedFills} hatch(es) kept their new shape and are no longer associative: a boundary stayed in place (locked, frozen, off or not selected).`;
           warningSet.add(detachedLine);
         };
+        let detachedRegionDims = 0;
+        const countDetachedRegionDim = () => {
+          detachedRegionDims++;
+        };
+        const emitDetachedRegionDimNotice = () => {
+          if (detachedRegionDims <= 0) return;
+          const text = formatUi(
+            tUi(detachedRegionDims === 1 ? 'dims.regionLinkDetached.one' : 'dims.regionLinkDetached.many', editLangRef.current),
+            { n: detachedRegionDims },
+          );
+          screenWarningsRef.current.add(text);
+          warningSet.add(text);
+        };
 
         // Isolated BEDIT undo/redo stack — runs full associative repair & live sync inside block geometry!
         if (tab.beditSession) {
@@ -3159,7 +3204,8 @@ export const App: React.FC = () => {
               recordOutcome(false, [fieldWarning], true);
               return prev;
             }
-            nextDoc = repairDimensionVertexRefs(tab.doc, nextDoc);
+            nextDoc = repairDimensionVertexRefs(tab.doc, nextDoc, countDetachedRegionDim);
+            emitDetachedRegionDimNotice();
             nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc), tab.doc, countDetached);
             nextDoc = syncDocumentTableFormulas(nextDoc);
           }
@@ -3346,7 +3392,8 @@ export const App: React.FC = () => {
           // (Skipped while active TRACE mode is enabled so markup commits NEVER alter base-drawing entities or dimensions!)
           if (!isTraceActive) {
             if (!isPreFinalized) {
-              nextDoc = repairDimensionVertexRefs(tab.doc, nextDoc);
+              nextDoc = repairDimensionVertexRefs(tab.doc, nextDoc, countDetachedRegionDim);
+              emitDetachedRegionDimNotice();
             }
             if (nextDoc.entities !== tab.doc.entities) {
               if (nextDoc.entities.some((e) => e.type === 'mline' && (e.openings?.length ?? 0) > 0)) {
@@ -3448,19 +3495,14 @@ export const App: React.FC = () => {
       const skipActive = skipActiveCheck === true;
     // Mid-command Ctrl+Z:
     // - Multi-point commands with placed vertices undo their last point;
-    // - Other in-progress commands with placed points (e.g. MOVE after base point) cancel cleanly WITHOUT undoing earlier work;
-    // - Commands still at step 0 (no points placed) cancel and perform normal document undo!
+    // - Other in-progress commands with placed points (e.g. MOVE after base point) OR open CLI questions/confirmations
+    //   (e.g. CONSTRAINT_RESOLVE, DELCONSTRAINT confirm, VALUE prompts) cancel cleanly WITHOUT undoing earlier work;
+    // - Idle step-0 drawing/editing tools cancel and perform normal document undo!
     if (activeCommand && skipActive) {
       clearAllCommands();
     } else if (activeCommand && !skipActive) {
-      const hasPlacedSteps =
-        activeCommand.points.length > 0 ||
-        (activeCommand.polyVerts?.length ?? 0) > 1 ||
-        (activeCommand.clickPoints?.length ?? 0) > 0;
-      const STEP_UNDO_CMDS = new Set([
-        'LINE', 'PLINE', 'SPLINE', 'MLINE', 'LEADER', 'REVCLOUD', 'WIPEOUT', 'AREA', 'SKETCH', 'SPLINECV', 'LASSO', 'FENCE', 'MSTRETCH',
-      ]);
-      if (hasPlacedSteps && STEP_UNDO_CMDS.has(activeCommand.name)) {
+      const ctrlZAction = classifyActiveCommandCtrlZ(activeCommand);
+      if (ctrlZAction === 'step_undo') {
         const pickTol = 10 / Math.max(doc.camera.zoom, MIN_CAMERA_ZOOM);
         const res = handleCommandInput(
           activeCommand,
@@ -3494,7 +3536,7 @@ export const App: React.FC = () => {
         });
         return;
       }
-      if (hasPlacedSteps) {
+      if (ctrlZAction === 'cancel_only') {
         if (activeCommand.name === 'STRETCH' || activeCommand.name === 'MSTRETCH') {
           setSelectedIds(new Set());
         }
@@ -3752,6 +3794,69 @@ export const App: React.FC = () => {
       appendLogs([`SYMBOLS: Click on the canvas to place "${displayName}" (live preview & OSNAP · R rotate 90° · F flip · Esc/Enter done).`]);
     },
     [doc.activeSpace, doc.activeTraceId, doc.blocks, currentTab.beditSession, appendLogs],
+  );
+
+  /**
+   * Place a My Blocks entry (kept on this computer): its nested blocks and layers come along with the first stamp.
+   * A name the drawing already has with other content asks Keep both (new name) or Replace, never overwrites silently.
+   * `scaleX`/`scaleY` already include the unit conversion.
+   */
+  const handleStartPlaceMyBlock = useCallback(
+    (entryId: string, scaleX: number, scaleY: number, rotDeg: number, workflowId?: UsageWorkflowId) => {
+      if (doc.activeSpace !== 'model') {
+        appendLogs(['SYMBOLS: Switch to Model Space before placing symbols on canvas.']);
+        return;
+      }
+      if (doc.activeTraceId) {
+        appendLogs(['TRACE mode active: exit Trace before placing new symbol block definitions.']);
+        return;
+      }
+      const entry = currentMyBlocks().find((e) => e.id === entryId);
+      if (!entry) {
+        appendLogs(['SYMBOLS: That block is no longer in My Blocks.']);
+        return;
+      }
+      const start = (choice: 'replace' | 'keep') => {
+        const prep = prepareInsert(doc, entry, choice);
+        const beditName = currentTab.beditSession?.blockName;
+        if (beditName && (prep.rootName === beditName || blockReferencesTarget({ ...doc.blocks, ...prep.defs }, prep.rootName, beditName))) {
+          appendLogs([`SYMBOLS: Cannot place "${entry.name}" inside "${beditName}" (circular block reference).`]);
+          return;
+        }
+        const pendingDef = doc.blocks[prep.rootName] ? undefined : prep.defs[prep.rootName];
+        const extras = {
+          ...(Object.keys(prep.defs).length ? { pendingBlockDefs: prep.defs } : {}),
+          ...(prep.layers.length ? { pendingLayers: prep.layers } : {}),
+          fromSymbolLibrary: true,
+        };
+        if (workflowId) pendingWorkflowDoneRef.current = { cmdName: 'PLACEBLOCK', workflowId };
+        setPlacingSymbol({ key: prep.rootName, label: entry.name, sourceName: entry.name });
+        const cur = activeCommandRef.current;
+        if (cur?.name === 'PLACEBLOCK') {
+          setActiveCommand({ ...switchPlaceBlockSymbol(cur, prep.rootName, scaleX, pendingDef), ...extras });
+          appendLogs([`SYMBOLS: Now placing "${entry.name}" — keep clicking on the canvas (R rotate 90° · F flip · Esc/Enter done).`]);
+          return;
+        }
+        setActiveCommand({ ...createPlaceBlockCommandState(prep.rootName, scaleX, scaleY, rotDeg, pendingDef), ...extras });
+        appendLogs([`SYMBOLS: Click on the canvas to place "${entry.name}" (live preview & OSNAP · R rotate 90° · F flip · Esc/Enter done).`]);
+      };
+      const conflicts = insertConflicts(doc, entry);
+      if (conflicts.length === 0) {
+        start('keep');
+        return;
+      }
+      setConfirmRequest({
+        title: trUi('Block name already in this drawing', uiLang, 'tekstfejl'),
+        message: trFmt('This drawing already has a different block called {names}.', { names: conflicts.map((n) => `“${n}”`).join(', ') }, uiLang, 'tekstfejl'),
+        detail: trUi('Keep both places the block from My Blocks under a new name. Replace changes every copy of that block in this drawing.', uiLang, 'tekstfejl'),
+        confirmLabel: trUi('Keep both', uiLang, 'tekstfejl'),
+        secondaryLabel: trUi('Replace', uiLang),
+        cancelLabel: trUi('Cancel', uiLang),
+        onConfirm: () => start('keep'),
+        onSecondary: () => start('replace'),
+      });
+    },
+    [doc, currentTab.beditSession, appendLogs, uiLang],
   );
 
   /** Canvas-first annotation placement (TABLE / FIELD / TOLERANCE / DATALINK) with ghost preview + OSNAP. */
@@ -6198,9 +6303,9 @@ export const App: React.FC = () => {
           "En anden tegning blev aktiv, så det åbne vindue blev lukket. Intet er ændret.", uiLang);
       }
       setFileNotice(notice);
-      appendLogs([notice]);
+      appendPassiveLogs([notice]);
     }
-  }, [dialog, currentTab, tabs, defaultDrawingFormat, uiLang, appendLogs]);
+  }, [dialog, currentTab, tabs, defaultDrawingFormat, uiLang, appendPassiveLogs]);
   // The same file opened again (ny-fane-navne-dubletfil-01): the switch notice offers a second copy of this file.
   const duplicateOpenRef = useRef<{ notice: string; tabId: string; file: File; origin?: SaveOrigin } | null>(null);
   /**
@@ -6736,16 +6841,32 @@ export const App: React.FC = () => {
 
   const handleSelectLanguage = useCallback(
     (language: AppLanguage) => {
-      void loadAppLanguage(language).then(() => {
+      // Switch only once the new language is loaded (with its F1 Help when Help is open), so no screen mixes two
+      // languages. Offline, a language that was never stored is not switched to: the current one stays, with a notice.
+      const apply = () => {
         appendLogs([languageSwitchedLine(language)]);
+        saveDefaults({ ...defaultsRef.current, language });
+        rememberLanguageForOffline(language);
+      };
+      // Already loaded (English, or a language used before): switch at once, in the same click.
+      if (isAppLanguageLoaded(language) && (dialog !== 'help' || getLoadedHelpLocale(language))) return apply();
+      void Promise.all([loadAppLanguage(language), dialog === 'help' ? loadHelpLocale(language) : null]).then(([loaded]) => {
+        if (!loaded) {
+          setFileNotice(languageUnavailableNotice(language, uiLang));
+          return;
+        }
+        apply();
       });
-      if (dialog === 'help') {
-        void loadHelpLocale(language);
-      }
-      saveDefaults({ ...defaults, language });
     },
-    [appendLogs, defaults, dialog, saveDefaults],
+    [appendLogs, dialog, saveDefaults, uiLang],
   );
+  // The chosen language could not be fetched at start, so the window is in English: say why, once.
+  const startupLanguageNoticeShown = useRef(false);
+  useEffect(() => {
+    if (startupLanguageNoticeShown.current || chosenUiLang === uiLang) return;
+    startupLanguageNoticeShown.current = true;
+    setFileNotice(startupLanguageUnavailableNotice(chosenUiLang));
+  }, [chosenUiLang, uiLang]);
 
   const handleToggleLanguage = useCallback(() => {
     const idx = SUPPORTED_APP_LANGUAGES.indexOf(uiLang);
@@ -7413,21 +7534,26 @@ export const App: React.FC = () => {
   // laast-lag-besked-01: everything chosen is on locked layers. One button unlocks those layers in one Undo step; the
   // selection stays, so the same command can run again right away.
   const unlockLayersAction = useCallback(
-    (layers: readonly string[]): CommandOutcomeAction => ({
-      label: layers.length === 1
-        ? trFmt('Unlock layer "{v0}"', { v0: layers[0] }, uiLang)
-        : trFmt('Unlock {v0} layers', { v0: layers.length }, uiLang),
-      tone: 'primary',
-      testId: 'outcome-unlock-layers-btn',
-      onClick: () => {
-        setCommandOutcome(null);
-        commitDocChange((d) => unlockLayers(d, layers), true, {
-          onOutcome: (applied, rejected) => {
-            if (applied && !rejected) appendLogs([unlockedLayersLine(layers)]);
-          },
-        });
-      },
-    }),
+    (layers: readonly string[]): CommandOutcomeAction => {
+      const formatLabel = (lang: AppLanguage) =>
+        layers.length === 1
+          ? trFmt('Unlock layer "{v0}"', { v0: layers[0] }, lang)
+          : trFmt('Unlock {v0} layers', { v0: layers.length }, lang);
+      return {
+        label: formatLabel(uiLang),
+        labelForLang: formatLabel,
+        tone: 'primary',
+        testId: 'outcome-unlock-layers-btn',
+        onClick: () => {
+          setCommandOutcome(null);
+          commitDocChange((d) => unlockLayers(d, layers), true, {
+            onOutcome: (applied, rejected) => {
+              if (applied && !rejected) appendLogs([unlockedLayersLine(layers)]);
+            },
+          });
+        },
+      };
+    },
     [commitDocChange, appendLogs, uiLang],
   );
 
@@ -7442,12 +7568,16 @@ export const App: React.FC = () => {
   );
   showLockedRefusalRef.current = showLockedRefusal;
 
-  // The Preview notice belongs to the command that was typed: the next command step replaces it, so it never stays
-  // on screen under a running tool (User Test R1, finding 3).
+  // Refused-command notices belong to the refused attempt: starting another command or ending the active command
+  // clears them so they never linger over the drawing (besked-sluger-01), while committed results with Undo/Move stay.
+  const prevActiveCmdNameRef = useRef<string | undefined>(activeCommand?.name);
   useEffect(() => {
-    if (!activeCommand) return;
-    setCommandOutcome((prev) => (prev?.extraAction?.testId === 'preview-gate-enable-btn' ? null : prev));
-  }, [activeCommand]);
+    const prevName = prevActiveCmdNameRef.current;
+    const nextName = activeCommand?.name;
+    prevActiveCmdNameRef.current = nextName;
+    if (prevName === nextName) return;
+    setCommandOutcome((prev) => outcomeAfterActiveCommandChange(prev, prevName, nextName));
+  }, [activeCommand?.name]);
 
   useEffect(() => {
     if (commandOutcome?.cmd !== 'BOUNDARY' || activeCommand?.name === 'BOUNDARY') return;
@@ -7602,6 +7732,8 @@ export const App: React.FC = () => {
                 },
                 finalDoc ?? doc,
               );
+            } else if (applied && !rejected && !res.outcome) {
+              setCommandOutcome((prev) => outcomeAfterCommandSuccess(prev, restoredPrevCmd?.name));
             }
             if (applied && placementView && windowZoom) {
               handleZoomWindow(...windowZoom.window, { onFrame: (camera) => { placementView.camera = camera; } });
@@ -7980,6 +8112,7 @@ export const App: React.FC = () => {
           cmd,
           summary: msg,
           tone: 'warn',
+          zero: true,
           persistent: true,
           extraAction: {
             label: trFmt('Switch to {tab}', { tab: tUi('status.model', uiLang) }, uiLang),
@@ -8032,6 +8165,7 @@ export const App: React.FC = () => {
     (rawCmd: string, fromCli = false, selectionOverride?: ReadonlySet<string>, inputSource?: UsageInputSource) => {
       const upper = rawCmd.trim().toUpperCase();
       if (!upper) return;
+      followLogs();
       const effectiveSource: UsageInputSource = inputSource ?? (fromCli ? 'cli' : 'ribbon');
 
       const emitAcceptedCliSpotlight = (spotlightCmd: string) => {
@@ -8317,6 +8451,7 @@ export const App: React.FC = () => {
       // Academy Mode: a transparent 'ZOOM inside LINE keeps the LINE film.
       if (!isTransparent) showAcademyFilmRef.current(resolved);
       if (!isTransparent) {
+        setCommandOutcome((prev) => outcomeAfterCommandStart(prev));
         pendingWorkflowDoneRef.current = null;
         setLastCommandName(resolved);
         if (suspendedStack.length > 0) setSuspendedStack([]);
@@ -8455,6 +8590,7 @@ export const App: React.FC = () => {
       openScriptConsole,
       scriptConsole.open,
       scriptConsole.lang,
+      followLogs,
     ],
   );
   runCommandByNameRef.current = runCommandByName;
@@ -8464,6 +8600,7 @@ export const App: React.FC = () => {
   const placeInstantKeyRef = useRef<{ letter: string; undo: string; at: number; step: number; inCli?: boolean } | null>(null);
   const handleCliSubmit = useCallback(
     (rawInput: string, inputMeta?: CommandPointMeta) => {
+      followLogs();
       const trimmed = rawInput.trim();
       // "R Enter" / "F Enter" typed on the command line while stamping (the option habit): the R or F already acted, so
       // this Enter only confirms it and does not end the placement (lagpanel-fokus-01).
@@ -8739,6 +8876,7 @@ export const App: React.FC = () => {
       stepConsoleAsideForResult,
       handleSelectLanguage,
       uiLang,
+      followLogs,
     ],
   );
 
@@ -8796,6 +8934,9 @@ export const App: React.FC = () => {
         return;
       }
       if (decision.kind === 'refuse') {
+        if (activeCommand.name === 'LENGTHEN') {
+          setActiveCommand((cur) => (cur ? invalidateLengthenState(cur) : cur));
+        }
         const hints = suggestCommaHintExamples(typed);
         if (decision.reason === 'separator-number-only') {
           appendLogs([
@@ -9054,6 +9195,7 @@ export const App: React.FC = () => {
       setRenameTabId(null);
       return;
     }
+    setCommandOutcome((prev) => outcomeAfterEscape(prev));
     if (activeCommand) {
       if (activeCommand.name === 'UX_PICK') {
         endUxPick(activeCommand.mode);
@@ -9096,7 +9238,7 @@ export const App: React.FC = () => {
         // Release the Radius target so the next line pick cannot silently become a two-object distance.
         const cancelRadius = activeCommand.name === 'DCRADIUS' && activeCommand.mode === 'VALUE' &&
           selectedIds.size === 1 && selectedIds.has(activeCommand.entityIds?.[0] ?? '');
-        if (cancelRadius || (selectedIds.size && ['COPY', 'OFFSET', 'EXPLODE', 'PLACEBLOCK', 'LINE', 'PLINE', 'CIRCLE', 'RECTANG', 'SLOT', 'CENTERMARK', 'STRETCH', 'MSTRETCH', 'ISOLATEOBJECTS', 'HIDEOBJECTS'].includes(activeCommand.name))) {
+        if (cancelRadius || (selectedIds.size && ['ERASE', 'COPY', 'OFFSET', 'EXPLODE', 'PLACEBLOCK', 'LINE', 'PLINE', 'CIRCLE', 'RECTANG', 'SLOT', 'CENTERMARK', 'STRETCH', 'MSTRETCH', 'ISOLATEOBJECTS', 'HIDEOBJECTS'].includes(activeCommand.name))) {
           setSelectedIds(new Set());
         }
         const back = sheetCommandCancelResult(activeCommand);
@@ -10938,7 +11080,7 @@ export const App: React.FC = () => {
 
   const updateDimStyle = useCallback(
     (patch: Partial<DimStyle>) => {
-      commitDocChange((d) => ({ ...d, dimStyle: { ...d.dimStyle, ...patch } }), true);
+      commitDocChange((d) => upsertDimStyle(d, { ...d.dimStyle, ...patch }, true), true);
     },
     [commitDocChange],
   );
@@ -11678,6 +11820,7 @@ export const App: React.FC = () => {
         return bad;
       },
       serializeActiveProject: () => serializeProject(exportableDoc, false),
+      appendPassiveLogs: (lines: string[]) => appendPassiveLogs(lines),
     });
   });
 
@@ -11763,7 +11906,17 @@ export const App: React.FC = () => {
       {svgDialog}
       {welcome && showingWelcome && (
         <QuickSetup usageCounterEnabled={usageCounterEnabled} onDisableUsage={() => handleUpdateUsageCounterEnabled(false)}
-          value={welcome.draft} manual={welcome.manual} onChange={draft => setWelcome({...welcome, draft})}
+          value={welcome.draft} manual={welcome.manual} onChange={draft => {
+            // A language from the list is shown once it is loaded, like Settings (handleSelectLanguage).
+            const language = draft.language;
+            if (language === welcome.draft.language || isAppLanguageLoaded(language)) return setWelcome({...welcome, draft});
+            setWelcome({...welcome, draft: {...draft, language: welcome.draft.language}});
+            void loadAppLanguage(language).then((loaded) => {
+              if (!loaded) return setFileNotice(languageUnavailableNotice(language, uiLang));
+              setWelcome((w) => w && {...w, draft: {...w.draft, language}});
+              rememberLanguageForOffline(language);
+            });
+          }}
           recovery={recoveryInWelcome ? recoveryPanel() : undefined}
           onSkip={() => { progress('setup_skip'); laterRecovery(); saveDefaults({ ...defaults, language: welcome.draft.language }); }}
           onDismiss={() => {
@@ -12424,7 +12577,7 @@ export const App: React.FC = () => {
             const hasFix =
               constraints.some((c) => isWholeEntityFix(c) && c.entityIds.includes(entityId)) ||
               (gripTarget !== undefined &&
-                movesPinnedPoint(constraints, applyEntityGripMove(gripTarget, gripId, newPos), undefined, {
+                movesPinnedPoint(constraints, applyEntityGripMove(gripTarget, gripId, newPos, doc), undefined, {
                   entity: gripTarget,
                   constraints,
                 }));
@@ -12435,7 +12588,7 @@ export const App: React.FC = () => {
             const hasAnyConstraint = (doc.constraints ?? []).some((c) => c.entityIds.includes(entityId));
             const origEnt = hasAnyConstraint ? doc.entities.find((e) => e.id === entityId) : undefined;
             if (origEnt) {
-              const movedPreview = applyEntityGripMove(origEnt, gripId, newPos);
+              const movedPreview = applyEntityGripMove(origEnt, gripId, newPos, doc);
               if (hasCollapsedEntityGeometry(origEnt, movedPreview, true)) {
                 appendLogs([paramMsg('gripCollapse', undefined, uiLang)]);
                 return;
@@ -12487,7 +12640,7 @@ export const App: React.FC = () => {
                 const index = d.entities.findIndex((entity) => entity.id === entityId);
                 if (index === -1) return d;
                 const entity = d.entities[index];
-                const moved = applyEntityGripMove(entity, gripId, newPos);
+                const moved = applyEntityGripMove(entity, gripId, newPos, d);
                 if (moved === entity) return d;
                 const entities = d.entities.slice();
                 entities[index] = moved;
@@ -12499,8 +12652,11 @@ export const App: React.FC = () => {
                 solveAnchors: sketchGripAnchor(doc, entityId, gripId),
                 onOutcome: (applied, rejected, finalDoc) => {
                   if (!applied || rejected) return;
-                  // Never report an applied grip edit when the rules put everything back where it was.
-                  if (finalDoc && largestShift(doc, finalDoc) <= 1e-9) appendLogs([paramMsg('gripNoChange', undefined, uiLang)]);
+                  // Never report an applied grip edit when the rules put everything back where it was. The dragged
+                  // object itself is compared too: a dimension value or text place has no rule point (maal-tekst-udenfor-01).
+                  const sameEntity = () =>
+                    JSON.stringify(doc.entities.find((e) => e.id === entityId)) === JSON.stringify(finalDoc?.entities.find((e) => e.id === entityId));
+                  if (finalDoc && largestShift(doc, finalDoc) <= 1e-9 && sameEntity()) appendLogs([paramMsg('gripNoChange', undefined, uiLang)]);
                   else logApplied();
                 },
               },
@@ -12582,27 +12738,24 @@ export const App: React.FC = () => {
                   }
                 : null
             }
-            onPlaceSymbol={(block, displayName, scale, rotDeg) => {
-              handleStartPlaceSymbol(block, displayName, scale, rotDeg, 'palettes');
+            onPlaceSymbol={(block, displayName, scale, rotDeg, symbolId) => {
+              if (symbolId?.startsWith(MY_BLOCK_ID_PREFIX)) handleStartPlaceMyBlock(symbolId.slice(MY_BLOCK_ID_PREFIX.length), scale, scale, rotDeg, 'palettes');
+              else handleStartPlaceSymbol(block, displayName, scale, rotDeg, 'palettes');
             }}
             onActiveSizeChange={(change) => {
               setActiveCommand((prev) => (prev ? rescalePlaceBlockState(prev, change) : prev));
               appendLogs(['SYMBOLS: The symbol on the cursor now uses the new size (the tile shows its real size).']);
             }}
             onOpenStandardParts={(kind) => openModal('v5Studio', kind ? `stdpart:${kind}` : 'stdpart')}
-            onSaveFolder={(name) => {
-              if (doc.activeTraceId) {
-                appendLogs(['TRACE mode active: exit Trace before saving custom symbol palette folders.']);
-                return;
+            onSaveFolder={(result) => {
+              // My Blocks are kept on this computer, not in the drawing (mine-blokke-vaek-01): the drawing does not change.
+              if (result.ok) {
+                appendLogs([`TOOLPALETTES: Saved ${result.count} drawing ${result.count === 1 ? 'block' : 'blocks'} to My Blocks on this computer.`]);
+              } else {
+                appendLogs([result.reason === 'quota'
+                  ? 'TOOLPALETTES: My Blocks were not saved: there is no room left on this computer.'
+                  : 'TOOLPALETTES: My Blocks were not saved: this browser does not allow storing them.']);
               }
-              commitDocChange(
-                (d) => ({
-                  ...d,
-                  paletteFolders: [...(d.paletteFolders ?? []), { id: createId('pal'), name, blocks: structuredClone(d.blocks) }],
-                }),
-                true,
-              );
-              appendLogs([`TOOLPALETTES: Saved ${Object.keys(doc.blocks).length} drawing ${Object.keys(doc.blocks).length === 1 ? 'block' : 'blocks'} to "${name}" (My Blocks).`]);
             }}
             onRotate={(delta) => handleCliSubmit(delta < 0 ? 'R-90' : 'R90')}
             onFlip={() => handleCliSubmit('F')}
@@ -12693,7 +12846,10 @@ export const App: React.FC = () => {
                 return;
               }
               commitDocChange((d) => layerMerge(d, name, '0'), true);
-              appendLogs([`Deleted layer "${name}" (all entities moved to layer 0).`]);
+              appendLogs([
+                `Deleted layer "${name}" (all entities moved to layer 0).`,
+                ...(xrefHasLayer(doc, name) ? [historyLine(XREF_LAYER_UNCHANGED_NOTE, { cmd: 'LAYER', layer: name })] : []),
+              ]);
             }}
             onIsolateLayer={(name) => {
               if (!currentTab.preIsolateLayers) {
@@ -12929,7 +13085,7 @@ export const App: React.FC = () => {
                 return null;
               }
             }}
-            onLog={appendLogs}
+            onLog={appendPassiveLogs}
             onTestBridgeState={TEST_HOOKS_ENABLED ? updateTestBridgeState : undefined}
             onClose={() => { setShowAiPanel(false); setLegacyChat(false); }}
           />
@@ -13515,6 +13671,11 @@ export const App: React.FC = () => {
         }}
         onStartPlaceSymbol={(block, displayName, scale, rotDeg) => {
           handleStartPlaceSymbol(block, displayName, scale, rotDeg, 'palettes');
+        }}
+        onStartPlaceMyBlock={(entryId, scaleX, scaleY, rotDeg) => {
+          const entry = currentMyBlocks().find((e) => e.id === entryId);
+          const unit = entry ? symbolUnitScale(entry.unit, doc.settings.units) : 1;
+          handleStartPlaceMyBlock(entryId, scaleX * unit, scaleY * unit, rotDeg, 'insert');
         }}
         selectedConstraintId={canvasSelectedConstraintId}
         onFocusConstraint={(id: string) => setConstraintFocusRequest({ id, nonce: Date.now() })}

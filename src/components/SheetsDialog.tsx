@@ -20,6 +20,7 @@ import {
 import {
   arrangeViewports,
   autoLayoutNameForPaper,
+  computeViewportModelTransform,
   isLayerHiddenInViewport,
   setLayerHiddenInViewport,
   defaultPublishLayouts,
@@ -29,10 +30,10 @@ import {
   paperLayoutsForPublishing,
   resolveSheetTitle,
   sheetNameTaken,
+  viewportFrameCornersInModel,
   viewportsOffPaper,
   VIEWPORT_SCALE_PRESETS,
 } from '@core/paperSheet';
-import { mmPerUnit } from '@core/v4SymbolLibrary';
 import { getRasterImageReadyRev, renderCadScene, screenToWorld, subscribeRasterImageReady, viewportFitBox, worldToScreen } from '@renderer/canvasRenderer';
 import { exportMultiLayoutPdf, summarizePdfExportSimplifications } from '@export/index';
 import { notePdfExportOutcome } from '@core/resultFeedback';
@@ -134,14 +135,18 @@ function ViewCentre({ doc, vp, da, onPick }: {
       theme: 'dark', showCrosshair: false,
     });
     const centre = worldToScreen(vp.camera, camera, width, height);
-    const pxPerMm = camera.zoom * vp.scale / mmPerUnit(doc.settings.units);
-    const w = vp.width * pxPerMm, h = vp.height * pxPerMm;
+    const vpt = computeViewportModelTransform(vp, doc.settings.units, fit);
+    const corners = viewportFrameCornersInModel(vp, vpt).map((c) => worldToScreen(c, camera, width, height));
     ctx.save();
     ctx.strokeStyle = '#38bdf8';
     ctx.lineWidth = 2;
     ctx.fillStyle = 'rgba(56,189,248,0.12)';
-    ctx.fillRect(centre.x - w / 2, centre.y - h / 2, w, h);
-    ctx.strokeRect(centre.x - w / 2, centre.y - h / 2, w, h);
+    ctx.beginPath();
+    ctx.moveTo(corners[0].x, corners[0].y);
+    for (let i = 1; i < corners.length; i++) ctx.lineTo(corners[i].x, corners[i].y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
     ctx.beginPath();
     ctx.arc(centre.x, centre.y, 5, 0, Math.PI * 2);
     ctx.stroke();

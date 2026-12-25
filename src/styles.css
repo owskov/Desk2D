@@ -1108,8 +1108,11 @@ body {
   white-space: normal;
   overflow-wrap: anywhere;
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+.canvas-command-banner > button,
+.canvas-command-banner > label > select {
   pointer-events: auto;
-  cursor: default;
 }
 .canvas-command-banner .cmd-prompt {
   min-width: 0;
@@ -1727,6 +1730,7 @@ body {
 .cli-history {
   height: 54px;
   overflow-y: auto;
+  overflow-anchor: none;
   border-top: 4px solid transparent;
   padding: 0 10px;
   font-family: var(--font-mono);
@@ -1812,6 +1816,7 @@ body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overflow-anchor: none;
   padding: 8px 12px;
   font-family: var(--font-mono);
   font-size: 11.5px;
@@ -5217,6 +5222,32 @@ body {
   align-self: center;
   white-space: nowrap;
 }
+.nest-holes-off-inline {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--amber);
+  background: color-mix(in srgb, var(--amber) 12%, transparent);
+  color: var(--text-main);
+  font-size: 11px;
+  line-height: 1.35;
+}
+.nest-holes-off-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--amber);
+  background: color-mix(in srgb, var(--amber) 14%, var(--bg-topbar));
+  color: var(--text-main);
+  font-size: 11.5px;
+  line-height: 1.35;
+  flex-shrink: 0;
+}
+.nest-holes-off-banner .mini-btn {
+  flex-shrink: 0;
+}
 .nest-tag.warn {
   border-color: var(--amber);
   color: var(--amber);
@@ -5744,6 +5775,85 @@ body {
   background: var(--bg-topbar);
   border-bottom: 1px solid var(--border);
   flex-wrap: wrap;
+}
+.nest-sheet-parts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 12px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+  max-height: 124px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  font-size: 11.5px;
+}
+.nest-sheet-parts-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.nest-sheet-parts-head {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--text-primary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.nest-sheet-parts-head span {
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.nest-sheet-parts-chips {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.nest-sheet-part-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-topbar);
+  color: var(--text-primary);
+  line-height: 1.4;
+  cursor: default;
+}
+.nest-sheet-part-chip.highlighted {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.nest-sheet-part-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.85;
+}
+.nest-sheet-part-chip.nest-color-0 .nest-sheet-part-dot { background: #38bdf8; }
+.nest-sheet-part-chip.nest-color-1 .nest-sheet-part-dot { background: #34d399; }
+.nest-sheet-part-chip.nest-color-2 .nest-sheet-part-dot { background: #fbbf24; }
+.nest-sheet-part-chip.nest-color-3 .nest-sheet-part-dot { background: #a78bfa; }
+.nest-sheet-part-chip.nest-color-4 .nest-sheet-part-dot { background: #fb7185; }
+.nest-sheet-part-chip.nest-color-5 .nest-sheet-part-dot { background: #2dd4bf; }
+.nest-sheet-part-chip.nest-color-6 .nest-sheet-part-dot { background: #f97316; }
+.nest-sheet-part-chip.nest-color-7 .nest-sheet-part-dot { background: #60a5fa; }
+.nest-sheet-part-name {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nest-sheet-part-qty {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 .nest-sheet-tabs {
   display: flex;
@@ -7456,10 +7566,15 @@ body {
   min-height: 54px;
   overflow: visible;
   z-index: 35;
+  pointer-events: none;
 }
 .cad-cli[data-expanded="false"]:not(:has(> .drawing-open-notice)) .cli-tools [data-testid="file-notice"] {
   height: auto;
   min-height: 54px;
+  pointer-events: none;
+}
+.cad-cli[data-expanded="false"]:not(:has(> .drawing-open-notice)) .cli-tools:has([data-testid="file-notice"]) :is(button, a) {
+  pointer-events: auto;
 }
 .cad-cli[data-expanded="false"]:not(:has(> .drawing-open-notice)) .cli-tools [data-testid="file-notice"] .sw-update-banner__text {
   max-height: min(40vh, 240px);
@@ -9132,10 +9247,62 @@ body {
   gap: 8px;
   font-size: 12px;
 }
+.symlib-save {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
 .symlib-save summary {
   cursor: pointer;
+  font-size: 12px;
+}
+.symlib-save-body {
+  display: grid;
+  gap: 6px;
+  margin-top: 6px;
+}
+.symlib-save-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.symlib-save-row .mini-btn {
+  flex: 1 1 100%;
+  height: auto;
+  min-height: 22px;
+  padding: 3px 7px;
+  white-space: normal;
+}
+.symlib-save-hint {
+  margin: 0;
   font-size: 11px;
   color: var(--text-dim);
+}
+.symlib-my-error {
+  margin: 0;
+  font-size: 11px;
+  color: var(--amber);
+}
+.symlib-my-actions {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 4px 4px;
+}
+.symlib-my-actions .mini-btn {
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0 6px;
+}
+.symlib-my-rename {
+  display: grid;
+  gap: 2px;
+  padding: 0 4px 4px;
+}
+.symlib-my-rename input {
+  width: 100%;
+  min-width: 0;
 }
 
 .symbol-palette-tools {
@@ -11785,8 +11952,11 @@ div.ribbon-smart-wide {
   border-radius: 6px;
   padding: 6px 10px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
-  pointer-events: auto;
+  pointer-events: none;
   font-size: 12px;
+}
+.command-outcome-bar button {
+  pointer-events: auto;
 }
 
 .command-outcome-bar.tone-success {
@@ -13194,4 +13364,15 @@ div.ribbon-smart-wide {
     position: absolute;
     inset: 0 calc(var(--attr-copy-width) + 20px) 0 0;
   }
+}
+
+/* Floating cards over the drawing pass clicks, snap, preview, right-click, wheel and pan through outside controls (besked-sluger-01). */
+.floating-card-slot,
+.desktop-nudge-toast,
+.result-feedback-toast:not(:has(.result-feedback-toast__more)) {
+  pointer-events: none;
+}
+.desktop-nudge-toast :is(button, a),
+.result-feedback-toast :is(button, a, input, textarea, select, label) {
+  pointer-events: auto;
 }
