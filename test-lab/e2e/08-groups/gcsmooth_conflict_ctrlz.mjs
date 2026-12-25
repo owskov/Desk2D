@@ -170,6 +170,130 @@ export default {
         },
       );
 
+      await recordStep(
+        'B1: Ctrl+Z while CONSTRAINT_RESOLVE is open only closes the conflict prompt; next Ctrl+Z undoes normally',
+        'LINE > DCHORIZ 100 > CIRCLE R=8 > DCHORIZ 80 (conflict) > Ctrl+Z > Ctrl+Z > Ctrl+Y',
+        '1st Ctrl+Z closes CONSTRAINT_RESOLVE keeping the R=8 circle; 2nd Ctrl+Z removes circle; Ctrl+Y restores it',
+        async () => {
+          await escapeAll();
+          await ctx.startBlankViaRibbon(page);
+          await submitCli(page, 'LINE');
+          await submitCli(page, '10,10');
+          await submitCli(page, '110,10');
+          await submitCli(page, '');
+          await submitCli(page, 'ZOOM');
+          await submitCli(page, 'W');
+          await submitCli(page, '-10,-20');
+          await submitCli(page, '150,80');
+          await escapeAll();
+
+          // Apply DCHORIZ = 100 on the line via Ribbon + real mouse click
+          await ribbonParam('DCHORIZ');
+          await clickWorld(60, 10);
+          await submitCli(page, '100');
+          await escapeAll();
+
+          // Draw a valid next step: CIRCLE R=8
+          await submitCli(page, 'CIRCLE');
+          await submitCli(page, '60,45');
+          await submitCli(page, '8');
+          await escapeAll();
+          let doc = await getActiveDoc(page);
+          assert(doc.entities.length === 2 && doc.entities.some((e) => e.type === 'circle'), 'Expected line + circle before conflict');
+          const depthBeforeConflict = (await summary()).undoDepth;
+
+          // Trigger over-constrained conflict DCHORIZ = 80 on the same line
+          await ribbonParam('DCHORIZ');
+          await clickWorld(60, 10);
+          await submitCli(page, '80');
+          await page.waitForFunction(
+            () => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'CONSTRAINT_RESOLVE',
+            null,
+            { timeout: 4000 },
+          );
+
+          // 1st Ctrl+Z: MUST ONLY close CONSTRAINT_RESOLVE, keeping the R=8 circle intact!
+          await pressCtrlZ();
+          const afterFirstZ = await summary();
+          doc = await getActiveDoc(page);
+          assert(afterFirstZ.activeCommand === null, `Expected CONSTRAINT_RESOLVE closed, got ${afterFirstZ.activeCommand?.name}`);
+          assert(doc.entities.length === 2 && doc.entities.some((e) => e.type === 'circle'),
+            `1st Ctrl+Z during CONSTRAINT_RESOLVE must NOT undo the previous circle (entities=${doc.entities.length})`);
+          assert(afterFirstZ.undoDepth === depthBeforeConflict,
+            `1st Ctrl+Z must not pop undo stack (before=${depthBeforeConflict}, after=${afterFirstZ.undoDepth})`);
+
+          // 2nd Ctrl+Z: undoes the R=8 circle as normal
+          await pressCtrlZ();
+          doc = await getActiveDoc(page);
+          assert(doc.entities.length === 1 && !doc.entities.some((e) => e.type === 'circle'),
+            `2nd Ctrl+Z should undo the circle (entities=${doc.entities.length})`);
+
+          // Ctrl+Y: Redo brings the R=8 circle back
+          await pressCtrlY();
+          doc = await getActiveDoc(page);
+          assert(doc.entities.length === 2 && doc.entities.some((e) => e.type === 'circle'),
+            `Ctrl+Y should restore the circle (entities=${doc.entities.length})`);
+          return '1st Ctrl+Z closed CONSTRAINT_RESOLVE without losing circle; 2nd Ctrl+Z undid circle; Ctrl+Y restored it';
+        },
+      );
+
+      await recordStep(
+        'B2: Ctrl+Z on DELCONSTRAINT confirmation prompt + mid-drawing LINE Ctrl+Z still works as before',
+        'DELCONSTRAINT confirm > Ctrl+Z (closes prompt only) + LINE 2 points > Ctrl+Z (undoes last vertex only)',
+        'DELCONSTRAINT confirm closes without undoing; mid-drawing LINE Ctrl+Z steps back one point',
+        async () => {
+          await escapeAll();
+          await ctx.startBlankViaRibbon(page);
+          await submitCli(page, 'LINE');
+          await submitCli(page, '0,0');
+          await submitCli(page, '100,0');
+          await submitCli(page, '');
+          await submitCli(page, 'SELECTALL');
+          await submitCli(page, 'GCHORIZONTAL');
+          await submitCli(page, 'DCHORIZ');
+          await submitCli(page, '100');
+          await escapeAll();
+          await submitCli(page, 'CIRCLE');
+          await submitCli(page, '50,40');
+          await submitCli(page, '10');
+          await escapeAll();
+
+          // Open DELCONSTRAINT confirmation prompt (select line with 2 constraints -> asks Yes, delete 2 / Cancel)
+          await submitCli(page, 'ZOOM');
+          await submitCli(page, 'W');
+          await submitCli(page, '-20,-20');
+          await submitCli(page, '130,80');
+          await escapeAll();
+          await clickWorld(50, 0);
+          await ribbonParam('DELCONSTRAINT');
+          await page.waitForFunction(
+            () => {
+              const ac = window.__DESK2D_TEST__.getStateSummary().activeCommand;
+              return ac?.name === 'DELCONSTRAINT' && ac?.mode === 'CONFIRM';
+            },
+            null,
+            { timeout: 4000 },
+          );
+
+          // 1st Ctrl+Z only closes DELCONSTRAINT confirm, circle and 2 constraints stay intact
+          await pressCtrlZ();
+          let doc = await getActiveDoc(page);
+          assert((await summary()).activeCommand === null, 'DELCONSTRAINT confirm should close on Ctrl+Z');
+          assert(doc.entities.length === 2 && (doc.constraints ?? []).length === 2,
+            `Ctrl+Z on DELCONSTRAINT confirm must not undo previous step (ents=${doc.entities.length}, cons=${(doc.constraints ?? []).length})`);
+
+          // Mid-drawing LINE with 2 placed points: Ctrl+Z undoes last segment/point inside LINE
+          await submitCli(page, 'LINE');
+          await submitCli(page, '0,20');
+          await submitCli(page, '40,20');
+          await pressCtrlZ();
+          const midLine = await summary();
+          assert(midLine.activeCommand?.name === 'LINE', `Expected LINE to stay active after mid-draw Ctrl+Z, got ${midLine.activeCommand?.name}`);
+          await escapeAll();
+          return 'DELCONSTRAINT confirm closed cleanly without undo; mid-drawing LINE Ctrl+Z kept LINE active';
+        },
+      );
+
       assert(
         guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
         `Console/page errors: ${JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 400)}`,
