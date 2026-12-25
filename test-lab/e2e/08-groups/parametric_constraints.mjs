@@ -1664,6 +1664,49 @@ export default {
         return 'angle 60° and badge 75° keep the corner (2× Ctrl+Z back); rectangle stays closed for 80° and length 80 (with note); R100 refused with reason, R20 trims both lines; polyline angle 60° and length 80 keep edge directions; polyline fillet R60 refused, R20 keeps the outline';
       });
 
+      // gns-parametrisk-01: before, the re-solve after ROTATE / SCALE pulled a bound rectangle back to its old rules
+      // (30° came back unrotated as 60 × 64.64, 2× came back 60 × 80) and MIRROR with erase dropped every rule.
+      await recordStep('ROTATE, SCALE and MIRROR keep a bound rectangle as the user made it', 'Auto Constrain + Length → ROTATE / SCALE / MIRROR', 'Noun-first + visible note + Ctrl+Z', async () => {
+        const boundRect = async () => {
+          const ids = await sketch([line('0,0', '60,0'), line('60,0', '60,40'), line('60,40', '0,40'), line('0,40', '0,0')], ['-120,-80', '160,120']);
+          await submitCli(page, 'SELECTALL');
+          await ribbon('AUTOCONSTRAINT');
+          await escapeAll();
+          await pick('DCDISTANCE', [[30, 0]], '60');
+          assert(cons(await getActiveDoc(page)).length === 9, 'Expected 4 joins, 2 H, 2 V and the length');
+          return ids;
+        };
+        const edgeLen = (doc, id) => len(ent(doc, id));
+        let [b, r] = await boundRect();
+        for (const s of ['SELECTALL', 'ROTATE', '0,0', '30']) await submitCli(page, s);
+        await escapeAll();
+        let doc = await getActiveDoc(page);
+        assert(near(dirAngle(ent(doc, b)), 30, 1e-6) && near(edgeLen(doc, b), 60, 1e-6) && near(edgeLen(doc, r), 40, 1e-6),
+          `ROTATE 30°: expected a turned 60 × 40 rectangle, got ${JSON.stringify(ent(doc, b))} / ${edgeLen(doc, r)}`);
+        assert(!cons(doc).some((c) => c.kind === 'horizontal' || c.kind === 'vertical') && cons(doc).length === 5, 'ROTATE 30°: the H / V rules must be gone, the rest kept');
+        await visibleLog(/4 Horizontal\/Vertical rule\(s\) no longer fit the turned objects|4 regel\(er\) om vandret eller lodret/);
+        await undo();
+        doc = await getActiveDoc(page);
+        assert(near(dirAngle(ent(doc, b)), 0, 1e-9) && cons(doc).length === 9, 'Ctrl+Z after ROTATE must bring back the rectangle and its rules');
+
+        for (const s of ['SELECTALL', 'SCALE', '0,0', '2']) await submitCli(page, s);
+        await escapeAll();
+        doc = await getActiveDoc(page);
+        assert(near(edgeLen(doc, b), 120, 1e-6) && near(edgeLen(doc, r), 80, 1e-6), `SCALE 2: expected 120 × 80, got ${edgeLen(doc, b)} × ${edgeLen(doc, r)}`);
+        assert(cons(doc).find((c) => c.kind === 'distance')?.targetValue === 120, 'SCALE 2: the length rule must become 120');
+        await visibleLog(/1 dimension\(s\) on the scaled objects were multiplied by 2|1 mål på de skalerede objekter er ganget med 2/);
+        await capture('scale-bound-rectangle');
+
+        [b, r] = await boundRect();
+        for (const s of ['SELECTALL', 'MIRROR', '-10,0', '-10,10', 'Y']) await submitCli(page, s);
+        await escapeAll();
+        doc = await getActiveDoc(page);
+        const live = new Set(doc.entities.map((e) => e.id));
+        assert(!live.has(b) && cons(doc).length === 9 && cons(doc).every((c) => c.entityIds.every((id) => live.has(id))),
+          `MIRROR (erase source): the 9 rules must move to the mirrored rectangle, got ${cons(doc).length}`);
+        return 'ROTATE 30° keeps 60 × 40 turned, removes 4 H/V rules with a note, Ctrl+Z restores; SCALE 2 gives 120 × 80 with length 120; MIRROR with erase keeps all 9 rules on the copies';
+      });
+
       assert(COMMANDS.every((cmd) => visuallyVerified.has(cmd)), `Missing visible outcome: ${COMMANDS.filter((cmd) => !visuallyVerified.has(cmd)).join(', ')}`);
       assert(guards.telemetry.pageErrors.length === 0, `Page errors: ${guards.telemetry.pageErrors.slice(0, 3).join(' | ')}`);
       assert(guards.telemetry.consoleErrors.length === 0, `Console errors: ${guards.telemetry.consoleErrors.slice(0, 3).join(' | ')}`);

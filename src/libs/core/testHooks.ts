@@ -73,6 +73,8 @@ export interface TestStateSummary {
   redoDepth: number;
   camera: { x: number; y: number; zoom: number };
   lastLogs: string[];
+  /** Marks drawn on the canvas by the result feedback (e.g. the open gap of a failed HATCH click). */
+  uxMarkers?: Array<{ kind: string; label?: string }>;
   bridgeState: TestBridgeState;
   overlayState: TestOverlayState;
 }

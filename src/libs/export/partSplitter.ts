@@ -16,6 +16,7 @@ import {
   type BBox,
 } from '@geom/index';
 import {
+  attributeDefKeys,
   attributeKeyTag,
   CadDocument,
   CadEntity,
@@ -1905,12 +1906,10 @@ function collectCandidateTexts(
       // Collect attributes from this INSERT, non-overridden attDefs defaults, and nested INSERTs (once, zero duplication!)
       const collectedAttrs: Array<[string, string]> = [];
       const visitInsertAttrs = (ins: typeof ent, visitedBlocks: Set<string>) => {
-        const seenTags = new Set<string>();
         if (ins.attributes) {
           for (const [k, v] of Object.entries(ins.attributes)) {
             // The field name, also for a repeated tag (its key is not a name).
             const tag = Object.prototype.hasOwnProperty.call(ins.attributeTags ?? {}, k) ? ins.attributeTags![k] : attributeKeyTag(k);
-            seenTags.add(tag.toUpperCase());
             if (typeof v === 'string' && v.trim().length > 0) {
               collectedAttrs.push([tag, v.trim()]);
             }
@@ -1921,9 +1920,10 @@ function collectCandidateTexts(
         const nextVisited = new Set(visitedBlocks);
         nextVisited.add(ins.blockName);
         if (bDef.attDefs) {
-          for (const ad of bDef.attDefs) {
+          // The default of each field the copy holds no value for, by key: the n-th field with a repeated tag has its own.
+          for (const { key, def: ad } of attributeDefKeys(bDef.attDefs)) {
             if (ad.invisible) continue;
-            if (seenTags.has(ad.tag.toUpperCase())) continue;
+            if (ins.attributes && Object.prototype.hasOwnProperty.call(ins.attributes, key)) continue;
             if (ad.layer && excludedSet.has(ad.layer.toUpperCase())) continue;
             if (typeof ad.defaultValue === 'string' && ad.defaultValue.trim().length > 0) {
               collectedAttrs.push([ad.tag, ad.defaultValue.trim()]);
