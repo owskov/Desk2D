@@ -1,4 +1,9 @@
 export { exportDocumentToSvg, type SvgExportOptions } from './svgExporter';
+export {
+  countConstructionLines,
+  svgConstructionLinesLeftOutText,
+  svgConstructionLinesNotice,
+} from './svgConstructionLines';
 export { exportDocumentToPdf } from './pdfExporter';
 export {
   collectChunksToBlob,
@@ -122,6 +127,8 @@ export {
   serializeDrawingForFormat,
   buildSaveAllArtifacts,
   buildSaveAllZip,
+  saveAllDwgLossFiles,
+  withSaveAllF2dCopies,
   batchPdfPrintsNothing,
   buildBatchPdfExport,
   buildBatchFormatZip,

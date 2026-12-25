@@ -115,6 +115,12 @@ export const PROMPT_KEYS: ReadonlyArray<readonly [key: string, template: string]
   ['prompt.dim.secondOrigin', 'Specify second extension line origin:'],
   ['prompt.dim.nextOrigin', 'Specify next extension line origin (Esc to finish):'],
   ['prompt.dim.lineLocation', 'Specify dimension line location:'],
+  // DIMLINEAR measurement axis (maal-ucs-og-stabling-01)
+  ['prompt.dim.lineLocationOr', 'Specify dimension line location or {o0}:'],
+  ['prompt.dim.lineLocationHorizontal', '(Horizontal) Specify dimension line location:'],
+  ['prompt.dim.lineLocationVertical', '(Vertical) Specify dimension line location:'],
+  ['prompt.dim.lineAngle', 'Specify angle of dimension line <{v0}>:'],
+  ['prompt.dim.lineLocationAngle', '(Angle={v0}°) Specify dimension line location:'],
   ['prompt.dim.labelLocation', 'Specify dimension label location:'],
   ['prompt.dim.textLocation', 'Specify dimension text location:'],
   ['prompt.dim.circleOrArc', 'Select circle or arc:'],

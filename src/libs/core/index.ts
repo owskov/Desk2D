@@ -15,6 +15,7 @@ export * from './blockTally';
 export * from './compareDataQa';
 export * from './expressTools';
 export * from './blockOps';
+export * from './doubleClickEdit';
 export * from './findBlocks';
 export * from './tableNames';
 export * from './isoFasteners';
