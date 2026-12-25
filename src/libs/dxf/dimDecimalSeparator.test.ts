@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  computeDimensionGeometry, createBlankDocument, makeBaseProps,
-  type CadDocument, type CadEntity, type DimensionEntity,
+  computeDimensionGeometry, createBlankDocument, makeBaseProps, parseCommandNumber, readCommandCommaMode, withTypedCommaMode,
+  writeCommandCommaMode, type CadDocument, type CadEntity, type DimensionEntity, type LayoutConfig,
 } from '@core/index';
+import { exportDocumentToPdf } from '../export/pdfExporter';
+import { exportDocumentToSvg } from '../export/svgExporter';
 import { parseDxf } from './parser';
 import { writeDxf } from './writer';
 import { parseDwg } from '../dwg/reader';
@@ -169,3 +171,54 @@ function commaDoc(withArc = false): CadDocument {
   }
   return doc;
 }
+
+describe('DIMDSEP on paper, in tables and next to the command-line comma', () => {
+  const commaDoc = () => {
+    const doc = parseDxf(autocadDxf({ header: 44, style278: 44, dims: [DIM_ROWS('ISO-25', 12.5, 0)] }), 'komma.dxf');
+    // A table keeps the text as typed: DIMDSEP only writes dimension text.
+    doc.entities.push({ ...makeBaseProps(doc), id: 'tab', type: 'table', position: { x: 0, y: 60 }, rows: 1, cols: 2,
+      colWidths: [40, 40], rowHeights: [10], cells: [['12.5', '3,25']], textHeight: 3 } as CadEntity);
+    return doc;
+  };
+
+  it('SVG and PDF write the dimension as 12,50 and leave table text as typed', () => {
+    const doc = commaDoc();
+    const svg = exportDocumentToSvg(doc);
+    expect(svg).toContain('12,50');
+    expect(svg).not.toContain('12.50');
+    expect(svg).toContain('12.5<');
+    expect(svg).toContain('3,25');
+    const layout: LayoutConfig = { ...doc.layouts[0], paperSize: 'A3', orientation: 'landscape', scale: 1, viewports: [], showTitleBlock: false };
+    doc.layouts = [layout];
+    const pdf = new TextDecoder('latin1').decode(exportDocumentToPdf(doc, layout));
+    expect(pdf).toContain('(12,50)');
+    expect(pdf).not.toContain('(12.50)');
+    const table = doc.entities.find((e) => e.type === 'table') as CadEntity & { cells: string[][] };
+    expect(table.cells).toEqual([['12.5', '3,25']]);
+    // Saved as DXF the table text stays as typed too (a comma in a table is the user's own text).
+    const saved = writeDxf(doc);
+    expect(saved).toContain('3,25');
+    expect(saved).not.toContain('3.25');
+  });
+
+  it('the command-line comma and the dimension decimal mark never change each other', () => {
+    const store = new Map<string, string>();
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+    writeCommandCommaMode('separator', storage);
+    // A drawing with a comma does not change how 12,5 typed on the command line is read …
+    const comma = commaDoc();
+    writeDxf(comma);
+    expect(readCommandCommaMode(storage)).toBe('separator');
+    expect(withTypedCommaMode('separator', () => parseCommandNumber('12,5')).result).toBeNull();
+    expect(withTypedCommaMode('decimal', () => parseCommandNumber('12,5')).result).toBe(12.5);
+    // … and the typed comma mode does not change how dimensions are written or saved.
+    const period = parseDxf(autocadDxf({ dims: [DIM_ROWS('ISO-25', 12.5, 0)] }), 'punktum.dxf');
+    for (const mode of ['separator', 'decimal'] as const) {
+      writeCommandCommaMode(mode, storage);
+      const { result } = withTypedCommaMode(mode, () => [labels(comma)[0], labels(period)[0], headerValue(writeDxf(comma), '$DIMDSEP'), headerValue(writeDxf(period), '$DIMDSEP')]);
+      expect(result).toEqual(['12,50', '12.50', '44', '46']);
+      expect(comma.dimStyle.decimalSeparator).toBe(',');
+      expect(period.dimStyle.decimalSeparator).toBeUndefined();
+    }
+  });
+});
