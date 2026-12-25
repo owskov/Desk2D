@@ -961,7 +961,7 @@ const SpellModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
                         placeholder={iss.suggestions.length === 0 ? 'No suggestion — type the fix' : 'or type the fix'}
                         style={{ width: 150, padding: '2px 5px', fontSize: 11 }}
                       />
-                      <button type="submit" className="mini-btn" style={{ flex: '0 0 auto' }}>{group.length === 1 ? 'Replace' : 'Replace all'}</button>
+                      <button type="submit" className="mini-btn" style={{ flex: '0 0 auto' }}>{tr('Fix')}</button>
                     </form>
                   </div>
                 </div>

@@ -2117,7 +2117,7 @@ const SpellPanel: React.FC<{
                       placeholder={tr('Custom replacement…', 'Egen rettelse…')}
                       style={{ flex: 1, minWidth: 0, fontSize: 11.5 }}
                     />
-                    <button type="submit" className="mini-btn" style={{ flex: '0 0 auto' }}>
+                    <button type="submit" className="mini-btn" data-testid="spell-fix-btn" style={{ flex: '0 0 auto' }}>
                       {tr('Fix', 'Ret')}
                     </button>
                   </form>
