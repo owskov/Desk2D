@@ -80,9 +80,11 @@ export function resolveInterruptingCommand(
   customAliases?: Record<string, string>,
 ): string | null {
   if (!state) return null;
+  const up = rawInput.trim().toUpperCase();
+  // U inside an active command belongs to in-command step undo (or free text), never top-level UNDO.
+  if (up === 'U') return null;
   // PDFCLIP stays open after a page change: a typed command name ends it, its own keywords (any language) do not.
   if (state.name === 'PDFCLIP') {
-    const up = rawInput.trim().toUpperCase();
     return !up || isPdfClipInput(up) || /^[-+@\d.(]/.test(up) ? null : resolveCommandName(up, customAliases);
   }
   const keywords = STATE_KEYWORDS[state.name];
@@ -91,7 +93,6 @@ export function resolveInterruptingCommand(
   if (state.name === 'ROOMTAG') return null;
   if (state.name === 'PLACEBLOCK' && (state.mode === 'ROTATE_INPUT' || state.mode === 'SCALE_INPUT')) return null;
   if (state.name === 'FILLET' && state.mode === 'R') return null; // typed text answers the radius prompt
-  const up = rawInput.trim().toUpperCase();
   if (!up || keywords.has(up) || /^[-+@\d.(]/.test(up)) return null;
   return resolveCommandName(up, customAliases);
 }

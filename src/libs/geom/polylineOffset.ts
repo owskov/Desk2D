@@ -295,6 +295,77 @@ function elParam(el: RawEl, q: Point2D): number {
   return a + mid;
 }
 
+function elTangentAt(el: RawEl, q: Point2D): Point2D {
+  if (el.kind === 'line') return el.u;
+  const ang = Math.atan2(q.y - el.c.y, q.x - el.c.x);
+  return { x: -el.dir * Math.sin(ang), y: el.dir * Math.cos(ang) };
+}
+
+function arcForwardDelta(el: Extract<RawEl, { kind: 'arc' }>, fromParam: number, q: Point2D): number {
+  const curAng = normalizeAngle(el.a0 + el.dir * fromParam);
+  const qAng = normalizeAngle(Math.atan2(q.y - el.c.y, q.x - el.c.x));
+  let d = el.dir > 0 ? arcSweepCCW(curAng, qAng) : arcSweepCCW(qAng, curAng);
+  if (d > TWO_PI - 1e-7) d = 0;
+  return d;
+}
+
+function arcBackwardDelta(el: Extract<RawEl, { kind: 'arc' }>, fromParam: number, q: Point2D): number {
+  const curAng = normalizeAngle(el.a0 + el.dir * fromParam);
+  const qAng = normalizeAngle(Math.atan2(q.y - el.c.y, q.x - el.c.x));
+  let d = el.dir > 0 ? arcSweepCCW(qAng, curAng) : arcSweepCCW(curAng, qAng);
+  if (d > TWO_PI - 1e-7) d = 0;
+  return d;
+}
+
+function isCornerDiverging(srcA: SrcPiece, srcB: SrcPiece, signedOff: number): boolean {
+  const uA = srcA.kind === 'line' ? srcA.u : srcA.uEnd;
+  const uB = srcB.kind === 'line' ? srcB.u : srcB.uStart;
+  const cross = uA.x * uB.y - uA.y * uB.x;
+  const dot = uA.x * uB.x + uA.y * uB.y;
+  if (Math.abs(cross) > 1e-9) return signedOff * cross < 0;
+  if (dot < -0.999999) {
+    // 180° cusp between curves (e.g. consecutive concave semicircles): classify using sum of signed curvatures
+    const kA = srcA.kind === 'arc' ? srcA.dir / srcA.radius : 0;
+    const kB = srcB.kind === 'arc' ? srcB.dir / srcB.radius : 0;
+    return signedOff * (kA + kB) > 0;
+  }
+  return false;
+}
+
+function makeSwingArc(
+  cornerV: Point2D,
+  endA: Point2D,
+  startB: Point2D,
+  absDist: number,
+  signedOff: number,
+): RawEl | null {
+  const aStart = angleBetweenPoints(cornerV, endA);
+  const aEnd = angleBetweenPoints(cornerV, startB);
+  const swingDir: 1 | -1 = signedOff > 0 ? -1 : 1;
+  const swingSweep = swingDir > 0 ? arcSweepCCW(aStart, aEnd) : arcSweepCCW(aEnd, aStart);
+  if (swingSweep <= 1e-7 || swingSweep >= TWO_PI - 1e-7) return null;
+  return {
+    kind: 'arc',
+    c: cornerV,
+    r: absDist,
+    a0: aStart,
+    dir: swingDir,
+    origSweep: swingSweep,
+    s: 0,
+    e: swingSweep,
+    cornerAfter: cornerV,
+  };
+}
+
+function areCollinearSameDir(a: RawEl, b: RawEl, tol: number): boolean {
+  if (a.kind !== 'line' || b.kind !== 'line') return false;
+  const cross = a.u.x * b.u.y - a.u.y * b.u.x;
+  const dot = a.u.x * b.u.x + a.u.y * b.u.y;
+  if (Math.abs(cross) > 1e-8 || dot <= 0.999999) return false;
+  const perpDist = Math.abs((b.p.x - a.p.x) * -a.u.y + (b.p.y - a.p.y) * a.u.x);
+  return perpDist <= tol;
+}
+
 function elExtent(el: RawEl): number {
   return el.kind === 'line' ? el.e - el.s : (el.e - el.s) * el.r;
 }
@@ -410,7 +481,19 @@ function distSqPtSeg(px: number, py: number, ax: number, ay: number, bx: number,
 }
 
 /** Allocation-free test: true if segments (a1,a2) and (b1,b2) intersect or come strictly closer than `limit`. */
-function segSegCloserThan(a1: Point2D, a2: Point2D, b1: Point2D, b2: Point2D, limit: number): boolean {
+function segSegCloserThan(
+  a1: Point2D,
+  a2: Point2D,
+  aLen: number,
+  b1: Point2D,
+  b2: Point2D,
+  bLen: number,
+  limit: number,
+): boolean {
+  const mx = (a1.x + a2.x - b1.x - b2.x) * 0.5;
+  const my = (a1.y + a2.y - b1.y - b2.y) * 0.5;
+  const maxR = limit + (aLen + bLen) * 0.5;
+  if (mx * mx + my * my >= maxR * maxR) return false;
   const limitSq = limit * limit;
   if (distSqPtSeg(a1.x, a1.y, b1.x, b1.y, b2.x, b2.y) < limitSq) return true;
   if (distSqPtSeg(a2.x, a2.y, b1.x, b1.y, b2.x, b2.y) < limitSq) return true;
@@ -547,7 +630,7 @@ function distArcArc(
 
 function subPieceCloserThanSrc(subPc: SubPiece, srcPc: SrcPiece, limit: number, tol: number): boolean {
   if (subPc.kind === 'line' && srcPc.kind === 'line') {
-    return segSegCloserThan(subPc.p1, subPc.p2, srcPc.p1, srcPc.p2, limit);
+    return segSegCloserThan(subPc.p1, subPc.p2, subPc.len, srcPc.p1, srcPc.p2, srcPc.len, limit);
   }
   return distSubPieceToSrcPiece(subPc, srcPc, tol) < limit;
 }
@@ -782,6 +865,17 @@ function closestPieceSign(pieces: readonly SrcPiece[], sidePoint: Point2D, tol: 
         const dp = (sidePoint.x - pc.p2.x) * nSum.x + (sidePoint.y - pc.p2.y) * nSum.y;
         if (Math.abs(dp) > tol * nLen) {
           bestSign = dp >= 0 ? 1 : -1;
+        }
+      } else if (u1.x * u2.x + u1.y * u2.y < -0.999999) {
+        // 180° cusp between curves: forward along u1 is the diverging (convex) side
+        const k1 = pc.kind === 'arc' ? pc.dir / pc.radius : 0;
+        const k2 = nPc.kind === 'arc' ? nPc.dir / nPc.radius : 0;
+        if (Math.abs(k1 + k2) > 1e-12) {
+          const dpFwd = (sidePoint.x - pc.p2.x) * u1.x + (sidePoint.y - pc.p2.y) * u1.y;
+          if (Math.abs(dpFwd) > tol) {
+            const divSign: 1 | -1 = k1 + k2 > 0 ? 1 : -1;
+            bestSign = dpFwd >= 0 ? divSign : (-divSign as 1 | -1);
+          }
         }
       }
     }
@@ -1019,27 +1113,38 @@ function offsetPolylineSignedFromBuilt(
   // For closed CCW (origArea > 0): signedOff > 0 is inward; for closed CW (origArea < 0): signedOff < 0 is inward.
   const inward = closed ? origArea * signedOff > 0 : false;
 
-  // Step 1: Emit raw offset elements (dropping interior collapsed fillet arcs)
-  const rawEls: RawEl[] = [];
+  // Step 1: Build raw offset elements per source piece while keeping exact offset start/end points
+  // even for collapsed arcs (rOff <= minArcR) so diverging corners still emit exact radius-|d| swing arcs.
+  const srcCount = srcPieces.length;
   const minArcR = Math.max(tol * 2, 1e-9);
-  for (let i = 0; i < srcPieces.length; i++) {
+  const rawOfSrc: Array<RawEl | null> = new Array(srcCount).fill(null);
+  const rawStartPt: Point2D[] = new Array(srcCount);
+  const rawEndPt: Point2D[] = new Array(srcCount);
+
+  for (let i = 0; i < srcCount; i++) {
     const pc = srcPieces[i];
     if (pc.kind === 'line') {
       const nrm = perp(pc.u);
       const delta = scale(nrm, signedOff);
-      rawEls.push({
+      const p1Off = add(pc.p1, delta);
+      const p2Off = add(pc.p2, delta);
+      rawStartPt[i] = p1Off;
+      rawEndPt[i] = p2Off;
+      rawOfSrc[i] = {
         kind: 'line',
-        p: add(pc.p1, delta),
+        p: p1Off,
         u: pc.u,
         s: 0,
         e: pc.len,
         origLen: pc.len,
         cornerAfter: pc.p2,
-      });
+      };
     } else {
+      rawStartPt[i] = add(pc.p1, scale(perp(pc.uStart), signedOff));
+      rawEndPt[i] = add(pc.p2, scale(perp(pc.uEnd), signedOff));
       const rOff = pc.radius - pc.dir * signedOff;
       if (rOff > minArcR) {
-        rawEls.push({
+        rawOfSrc[i] = {
           kind: 'arc',
           c: pc.center,
           r: rOff,
@@ -1049,36 +1154,37 @@ function offsetPolylineSignedFromBuilt(
           s: 0,
           e: pc.sweep,
           cornerAfter: pc.p2,
-        });
-      } else {
-        if (!closed && (i === 0 || i === srcPieces.length - 1)) {
-          return { status: 'no-room', polylines: [] };
-        }
-        // Collapsed interior fillet arc: drop it so adjacent edges miter cleanly
+        };
       }
+      // Collapsed arc (rOff <= minArcR): stays null here; any diverging corners at its endpoints
+      // still emit exact radius-|d| corner-swing arcs in Step 2.
     }
   }
 
-  if (rawEls.length === 0 || (closed && rawEls.length < 2)) {
-    return { status: 'no-room', polylines: [] };
-  }
-
-  // Step 2: Join adjacent raw elements analytically (inserting corner-swing arcs when line/arc corners are disjoint)
+  // Step 2: Join adjacent raw elements analytically at every source corner, inserting exact radius-|d|
+  // corner-swing arcs whenever a diverging line-arc / arc-arc corner has no valid non-tangent forward extension
+  // or borders a collapsed arc.
   const joinTol = Math.max(tol * 20, absDist * 1e-7);
-  const joinedEls: RawEl[] = [];
-  const rawCount = rawEls.length;
-  const pairCount = closed ? rawCount : rawCount - 1;
-  // First push all raw elements and track optional swing arcs inserted after index i
-  const swingAfter: Array<RawEl | null> = new Array(rawCount).fill(null);
+  const cornerCount = closed ? srcCount : srcCount - 1;
+  const cornerSwing: Array<RawEl | null> = new Array(srcCount).fill(null);
+  const dirSign: 1 | -1 = signedOff > 0 ? 1 : -1;
 
-  const pickJoinPoint = (a: RawEl, b: RawEl, refPt: Point2D, preferInRange: boolean): Point2D | null => {
+  const pickConvergingJoin = (
+    a: RawEl,
+    b: RawEl,
+    refPt: Point2D,
+    preferInRange: boolean,
+  ): { ta: number; tb: number; pt: Point2D } | null => {
     const hits = intersectRawInfinite(a, b, tol * 4);
     if (hits.length === 0) return null;
-    if (hits.length === 1) return hits[0];
     const epsA = elParamTol(a, tol * 10);
     const epsB = elParamTol(b, tol * 10);
+    if (hits.length === 1) {
+      const h = hits[0];
+      return { ta: elParam(a, h), tb: elParam(b, h), pt: h };
+    }
     if (preferInRange) {
-      let best: Point2D | null = null;
+      let best: { ta: number; tb: number; pt: Point2D } | null = null;
       let bestD = Infinity;
       for (const h of hits) {
         const ta = elParam(a, h);
@@ -1087,13 +1193,13 @@ function offsetPolylineSignedFromBuilt(
           const dd = dist(h, refPt);
           if (dd < bestD) {
             bestD = dd;
-            best = h;
+            best = { ta, tb, pt: h };
           }
         }
       }
       if (best) return best;
     }
-    let bestFwd: Point2D | null = null;
+    let bestFwd: { ta: number; tb: number; pt: Point2D } | null = null;
     let bestFwdD = Infinity;
     for (const h of hits) {
       const ta = elParam(a, h);
@@ -1102,65 +1208,202 @@ function offsetPolylineSignedFromBuilt(
         const dd = dist(h, refPt);
         if (dd < bestFwdD) {
           bestFwdD = dd;
-          bestFwd = h;
+          bestFwd = { ta, tb, pt: h };
         }
       }
     }
     if (bestFwd) return bestFwd;
-    return hits.reduce((p, q) => (dist(q, refPt) < dist(p, refPt) ? q : p));
+    const h = hits.reduce((p, q) => (dist(q, refPt) < dist(p, refPt) ? q : p));
+    return { ta: elParam(a, h), tb: elParam(b, h), pt: h };
   };
 
-  for (let i = 0; i < pairCount; i++) {
-    const a = rawEls[i];
-    const b = rawEls[(i + 1) % rawCount];
-    const endA = elAt(a, a.e);
-    const startB = elAt(b, b.s);
-    if (dist(endA, startB) <= joinTol) continue;
-    const hint = { x: (endA.x + startB.x) * 0.5, y: (endA.y + startB.y) * 0.5 };
-    if (a.kind === 'line' && b.kind === 'line') {
-      const hit = pickJoinPoint(a, b, hint, true);
-      if (hit) {
-        a.e = elParam(a, hit);
-        b.s = elParam(b, hit);
-      }
-      // Collinear same-direction or anti-parallel (after collapsed 180° arc): leave endpoints cleanly as-is
-    } else {
-      const hit = pickJoinPoint(a, b, hint, true);
-      if (hit) {
-        a.e = elParam(a, hit);
-        b.s = elParam(b, hit);
+  /**
+   * Pick a valid OFFSETGAPTYPE=0 diverging miter extension between `a` and `b` (at least one arc).
+   * Rejects opposite-side hits, tangent / near-tangent antipode hits (e.g. d = R/2), and >=180° wraps
+   * so those fall back cleanly to an exact radius-|d| corner-swing arc.
+   */
+  const pickDivergingJoin = (
+    a: RawEl,
+    b: RawEl,
+    refPt: Point2D,
+  ): { ta: number; tb: number; pt: Point2D } | null => {
+    const hits = intersectRawInfinite(a, b, tol * 4);
+    if (hits.length === 0) return null;
+    const epsA = elParamTol(a, tol * 10);
+    const epsB = elParamTol(b, tol * 10);
+    const origEndA = a.kind === 'line' ? a.origLen : a.origSweep;
+    const crossFloor = hits.length === 1 ? 1e-4 : 1e-5;
+
+    let best: { ta: number; tb: number; pt: Point2D } | null = null;
+    let bestD = Infinity;
+    for (const h of hits) {
+      const uA = elTangentAt(a, h);
+      const uB = elTangentAt(b, h);
+      const crossH = uA.x * uB.y - uA.y * uB.x;
+      const dotH = uA.x * uB.x + uA.y * uB.y;
+      // Must keep the same diverging turn sign and never be tangent / anti-parallel at the opposite side of the circle
+      if (dirSign * crossH >= -crossFloor) continue;
+      if (dotH < -0.9999 && Math.abs(crossH) <= 1e-3) continue;
+
+      let ta: number;
+      if (a.kind === 'line') {
+        ta = elParam(a, h);
+        if (ta < origEndA - epsA) continue;
       } else {
-        // Disjoint diverging line-arc or arc-arc corner: insert exact radius-|d| corner-swing arc about cornerAfter
-        const cornerV = a.cornerAfter;
-        const rA = dist(cornerV, endA);
-        const rB = dist(cornerV, startB);
-        if (Math.abs(rA - absDist) <= Math.max(absDist * 1e-3, tol * 100) && Math.abs(rB - absDist) <= Math.max(absDist * 1e-3, tol * 100)) {
-          const aStart = angleBetweenPoints(cornerV, endA);
-          const aEnd = angleBetweenPoints(cornerV, startB);
-          const delta = normalizeAngleSigned(aEnd - aStart);
-          if (Math.abs(delta) > 1e-7) {
-            const swingDir: 1 | -1 = delta >= 0 ? 1 : -1;
-            const swingSweep = Math.abs(delta);
-            swingAfter[i] = {
-              kind: 'arc',
-              c: cornerV,
-              r: absDist,
-              a0: aStart,
-              dir: swingDir,
-              origSweep: swingSweep,
-              s: 0,
-              e: swingSweep,
-              cornerAfter: cornerV,
-            };
-          }
+        const dA = arcForwardDelta(a, origEndA, h);
+        if (dA >= Math.PI - 1e-4) continue;
+        ta = origEndA + dA;
+        if (ta - a.s >= TWO_PI - 1e-3) continue;
+      }
+
+      let tb: number;
+      if (b.kind === 'line') {
+        tb = elParam(b, h);
+        if (tb > epsB) continue;
+      } else {
+        const dB = arcBackwardDelta(b, 0, h);
+        if (dB >= Math.PI - 1e-4) continue;
+        tb = -dB;
+        if (b.e - tb >= TWO_PI - 1e-3) continue;
+      }
+
+      const dd = dist(h, refPt);
+      if (dd < bestD) {
+        bestD = dd;
+        best = { ta, tb, pt: h };
+      }
+    }
+    return best;
+  };
+
+  // Track diverging extensions on arcs so if extending both ends wraps an arc >= 360°, both revert to swing arcs
+  const arcExtStartCorner = new Int32Array(srcCount).fill(-1);
+  const arcExtEndCorner = new Int32Array(srcCount).fill(-1);
+
+  for (let i = 0; i < cornerCount; i++) {
+    const j = (i + 1) % srcCount;
+    const elA = rawOfSrc[i];
+    const elB = rawOfSrc[j];
+    const endA = rawEndPt[i];
+    const startB = rawStartPt[j];
+    const cornerV = srcPieces[i].p2;
+    if (dist(endA, startB) <= joinTol) continue;
+
+    const hint = { x: (endA.x + startB.x) * 0.5, y: (endA.y + startB.y) * 0.5 };
+    const diverging = isCornerDiverging(srcPieces[i], srcPieces[j], signedOff);
+
+    if (elA !== null && elB !== null) {
+      if (elA.kind === 'line' && elB.kind === 'line') {
+        const den = elA.u.x * elB.u.y - elA.u.y * elB.u.x;
+        if (Math.abs(den) > 1e-12) {
+          const dx = elB.p.x - elA.p.x;
+          const dy = elB.p.y - elA.p.y;
+          elA.e = (dx * elB.u.y - dy * elB.u.x) / den;
+          elB.s = (dx * elA.u.y - dy * elA.u.x) / den;
+        }
+      } else if (!diverging) {
+        const hit = pickConvergingJoin(elA, elB, hint, true);
+        if (hit) {
+          elA.e = hit.ta;
+          elB.s = hit.tb;
+        }
+      } else {
+        const hit = pickDivergingJoin(elA, elB, hint);
+        if (hit) {
+          elA.e = hit.ta;
+          elB.s = hit.tb;
+          if (elA.kind === 'arc') arcExtEndCorner[i] = i;
+          if (elB.kind === 'arc') arcExtStartCorner[j] = i;
+        } else {
+          cornerSwing[i] = makeSwingArc(cornerV, endA, startB, absDist, signedOff);
         }
       }
+    } else if (diverging) {
+      // One or both adjacent source pieces collapsed (rOff <= minArcR): keep the exact radius-|d| corner swing arc
+      cornerSwing[i] = makeSwingArc(cornerV, endA, startB, absDist, signedOff);
     }
   }
 
-  for (let i = 0; i < rawCount; i++) {
-    joinedEls.push(rawEls[i]);
-    if (swingAfter[i]) joinedEls.push(swingAfter[i]!);
+  // Safety guard: if both ends of a surviving arc extended outward until sweep >= 2π, revert both corners to swing arcs
+  for (let k = 0; k < srcCount; k++) {
+    const el = rawOfSrc[k];
+    if (!el || el.kind !== 'arc' || el.e - el.s < TWO_PI - 1e-3) continue;
+    const cStart = arcExtStartCorner[k];
+    const cEnd = arcExtEndCorner[k];
+    if (cStart >= 0) {
+      el.s = 0;
+      const prevEl = rawOfSrc[cStart];
+      if (prevEl) prevEl.e = prevEl.kind === 'line' ? prevEl.origLen : prevEl.origSweep;
+      cornerSwing[cStart] = makeSwingArc(srcPieces[cStart].p2, rawEndPt[cStart], rawStartPt[k], absDist, signedOff);
+    }
+    if (cEnd >= 0) {
+      el.e = el.origSweep;
+      const nextIdx = (cEnd + 1) % srcCount;
+      const nextEl = rawOfSrc[nextIdx];
+      if (nextEl) nextEl.s = 0;
+      cornerSwing[cEnd] = makeSwingArc(srcPieces[cEnd].p2, rawEndPt[k], rawStartPt[nextIdx], absDist, signedOff);
+    }
+  }
+
+  // Assemble joinedEls in cyclic/chain order, marking pairs separated solely by collapsed non-diverging arc(s)
+  const joinedEls: RawEl[] = [];
+  const joinedIsSwing: boolean[] = [];
+  const bridgeAfter: boolean[] = [];
+  let sawCollapsed = false;
+  let leadingCollapsed = false;
+  for (let i = 0; i < srcCount; i++) {
+    const el = rawOfSrc[i];
+    if (el) {
+      if (sawCollapsed) {
+        if (joinedEls.length > 0) bridgeAfter[joinedEls.length - 1] = true;
+        else leadingCollapsed = true;
+        sawCollapsed = false;
+      }
+      joinedEls.push(el);
+      joinedIsSwing.push(false);
+      bridgeAfter.push(false);
+    } else {
+      sawCollapsed = true;
+    }
+    const sw = cornerSwing[i];
+    if (sw) {
+      sawCollapsed = false;
+      joinedEls.push(sw);
+      joinedIsSwing.push(true);
+      bridgeAfter.push(false);
+    }
+  }
+  if (closed && joinedEls.length > 0 && (sawCollapsed || leadingCollapsed)) {
+    bridgeAfter[joinedEls.length - 1] = true;
+  }
+
+  if (joinedEls.length === 0) return { status: 'no-room', polylines: [] };
+
+  // Pass 2B: Bridge surviving elements separated by collapsed non-diverging/tangent arc(s)
+  // (e.g. collapsed rounded-rectangle corner fillets or collapsed tangent S-curve arcs)
+  const jCount = joinedEls.length;
+  const jPairs = closed ? jCount : jCount - 1;
+  for (let i = 0; i < jPairs; i++) {
+    if (!bridgeAfter[i]) continue;
+    const a = joinedEls[i];
+    const b = joinedEls[(i + 1) % jCount];
+    if (joinedIsSwing[i] || joinedIsSwing[(i + 1) % jCount]) continue;
+    const endA = elAt(a, a.e);
+    const startB = elAt(b, b.s);
+    if (dist(endA, startB) <= joinTol) continue;
+    if (areCollinearSameDir(a, b, joinTol)) {
+      const tJoin = (a.e + elParam(a, startB)) * 0.5;
+      const midPt = elAt(a, tJoin);
+      a.e = tJoin;
+      b.s = elParam(b, midPt);
+    } else {
+      const hint = { x: (endA.x + startB.x) * 0.5, y: (endA.y + startB.y) * 0.5 };
+      const hit = pickConvergingJoin(a, b, hint, true);
+      if (hit) {
+        a.e = hit.ta;
+        b.s = hit.tb;
+      }
+    }
   }
 
   // Step 3: Local iterative collapse of inverted elements (e.g. small corner chamfers/fillets),
@@ -1200,11 +1443,16 @@ function offsetPolylineSignedFromBuilt(
         elQ.kind === 'line' &&
         Math.abs(elP.u.x * elQ.u.y - elP.u.y * elQ.u.x) <= 1e-9 &&
         elP.u.x * elQ.u.x + elP.u.y * elQ.u.y < 0;
-      if (!isAntiParallelLines) {
-        const hit = pickJoinPoint(elP, elQ, mid, false);
+      if (areCollinearSameDir(elP, elQ, joinTol)) {
+        const tJoin = (elP.e + elParam(elP, elAt(elQ, elQ.s))) * 0.5;
+        const jPt = elAt(elP, tJoin);
+        elP.e = tJoin;
+        elQ.s = elParam(elQ, jPt);
+      } else if (!isAntiParallelLines) {
+        const hit = pickConvergingJoin(elP, elQ, mid, false);
         if (hit) {
-          elP.e = elParam(elP, hit);
-          elQ.s = elParam(elQ, hit);
+          elP.e = hit.ta;
+          elQ.s = hit.tb;
         }
       }
     } else {
@@ -1261,6 +1509,55 @@ function offsetPolylineSignedFromBuilt(
       if (j <= i) return;
       splitPair(validElList[i], sa, splits[i], validElList[j], validSubs[j], splits[j], tol);
     });
+  }
+
+  // For open polylines with a collapsed terminal arc, split surviving elements against the exact
+  // distance-|d| clearance circle(s) of the collapsed terminal piece so swing arcs trim cleanly at the
+  // free endpoint clearance boundary instead of being discarded whole.
+  if (!closed) {
+    const boundaryCircles: Array<{ center: Point2D; radius: number }> = [];
+    if (rawOfSrc[0] === null) {
+      const firstPc = srcPieces[0];
+      boundaryCircles.push({ center: firstPc.p1, radius: absDist });
+      if (firstPc.kind === 'arc' && firstPc.sweep > Math.PI) {
+        boundaryCircles.push({ center: firstPc.center, radius: firstPc.radius + absDist });
+      }
+    }
+    if (srcCount > 1 && rawOfSrc[srcCount - 1] === null) {
+      const lastPc = srcPieces[srcCount - 1];
+      boundaryCircles.push({ center: lastPc.p2, radius: absDist });
+      if (lastPc.kind === 'arc' && lastPc.sweep > Math.PI) {
+        boundaryCircles.push({ center: lastPc.center, radius: lastPc.radius + absDist });
+      }
+    }
+    if (boundaryCircles.length > 0) {
+      const hitTol = Math.max(tol * 2, 1e-9);
+      for (let i = 0; i < vn; i++) {
+        const el = validElList[i];
+        const sp = validSubs[i];
+        for (const circ of boundaryCircles) {
+          if (
+            sp.maxX + hitTol < circ.center.x - circ.radius ||
+            sp.minX - hitTol > circ.center.x + circ.radius ||
+            sp.maxY + hitTol < circ.center.y - circ.radius ||
+            sp.minY - hitTol > circ.center.y + circ.radius
+          ) {
+            continue;
+          }
+          if (sp.kind === 'line') {
+            const hits = intersectInfiniteLineCircle(sp.p1, sp.p2, circ, hitTol);
+            for (const h of hits) {
+              if (pointOnSubPiece(h.point, sp, hitTol * 4)) pushSplitParam(el, splits[i], h.point, tol);
+            }
+          } else {
+            const hits = intersectCircleCircle({ center: sp.c, radius: sp.r }, circ, hitTol);
+            for (const h of hits) {
+              if (pointOnSubPiece(h, sp, hitTol * 4)) pushSplitParam(el, splits[i], h, tol);
+            }
+          }
+        }
+      }
+    }
   }
 
   // Step 5: Filter atomic sub-pieces by exact analytic clearance >= absDist - clearanceTol from ALL source pieces
@@ -1464,24 +1761,38 @@ function offsetPolylineSignedFromBuilt(
     }
   }
 
-  // Pick next outgoing edge at vertex `v` arriving with tangent `inTan`:
+  // Pick next outgoing edge at vertex `v` arriving along `inEdge`:
   // When signedOff > 0 (valid region on LEFT of directed edges), pick LEFTMOST turn.
   // When signedOff < 0 (valid region on RIGHT of directed edges), pick RIGHTMOST turn.
-  const pickNextEdge = (v: number, inTan: number): number => {
+  // At exact 180° tangent pinch points (e.g. two opposing arcs kissing), use signed curvature sum
+  // to turn onto the kissing branch on the desired side rather than crossing straight through a figure-8.
+  const pickNextEdge = (v: number, inEdge: GraphEdge): number => {
     const cands = outAdj[v];
     let best = -1;
     let bestScore = Infinity;
-    const backAng = normalizeAngle(inTan + Math.PI);
+    let bestK = signedOff > 0 ? -Infinity : Infinity;
+    const backAng = normalizeAngle(inEdge.endAngleTan + Math.PI);
+    const kIn = inEdge.pc.kind === 'arc' ? inEdge.pc.dir / inEdge.pc.r : 0;
     for (let k = 0; k < cands.length; k++) {
       const ei = cands[k];
       if (!edgeAlive[ei] || edges[ei].used) continue;
+      const outPc = edges[ei].pc;
       const outTan = edges[ei].startAngleTan;
+      const kOut = outPc.kind === 'arc' ? outPc.dir / outPc.r : 0;
       // Angle swept from incoming reverse ray `backAng` to `outTan`:
       // CCW sweep in (0, 2π] -> smallest is RIGHTMOST turn; CW sweep in (0, 2π] -> smallest is LEFTMOST turn!
       let score = signedOff > 0 ? arcSweepCCW(outTan, backAng) : arcSweepCCW(backAng, outTan);
-      if (score <= 1e-9) score = TWO_PI;
-      if (score < bestScore) {
+      if (score <= 1e-9 || Math.abs(score - TWO_PI) <= 1e-9) {
+        const kSum = kIn + kOut;
+        const onWantedSide = signedOff > 0 ? kSum < -1e-12 : kSum > 1e-12;
+        score = onWantedSide ? 0 : TWO_PI;
+      }
+      if (
+        score < bestScore - 1e-9 ||
+        (Math.abs(score - bestScore) <= 1e-9 && (signedOff > 0 ? kOut > bestK : kOut < bestK))
+      ) {
         bestScore = score;
+        bestK = kOut;
         best = ei;
       }
     }
@@ -1505,7 +1816,7 @@ function offsetPolylineSignedFromBuilt(
           outDeg[e.u]--;
           inDeg[e.v]--;
           chain.push(e);
-          curEi = pickNextEdge(e.v, e.endAngleTan);
+          curEi = pickNextEdge(e.v, e);
         }
         if (chain.length > 0) {
           const isLoop = chain[0].u === chain[chain.length - 1].v;
@@ -1536,7 +1847,7 @@ function offsetPolylineSignedFromBuilt(
         closedCycle = true;
         break;
       }
-      curEi = pickNextEdge(e.v, e.endAngleTan);
+      curEi = pickNextEdge(e.v, e);
     }
     if (!closedCycle || chain.length === 0) continue;
     const verts = chainToVertices(chain, true, snapTol);
