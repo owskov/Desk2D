@@ -43,6 +43,7 @@ function createDxfExpansionBudget(): DxfExpansionBudget {
 import {
   aciToHex,
   ALL_LINETYPES,
+  attachRadialArcSpans,
   BlockDefinition,
   InsertEntity,
   CadDocument,
@@ -4225,6 +4226,7 @@ function* parseDxfCore(
   const dimLayer = fileDimLayer(objectDicts, objectDictVars, decodeDxfSymbolName);
   if (dimLayer) doc.settings = { ...doc.settings, dimLayer };
   applyFileDimensionAssociations(doc, objectDimAssocs, dxfObjectsByHandle(doc));
+  attachRadialArcSpans(doc);
   resolveImageFiles(doc, objectImageDefs);
   // After the groups: an XREF keeps the group of the INSERT it was written as (dxf-xref-tab-01, as in DWG).
   restoreXrefsFromBlocks(doc, (ins) => dxfXrefMeta.get(ins), decodeDxfSymbolName, XREF_LAYER_SEPARATOR);

@@ -17,6 +17,7 @@ function dimensionStrokes(g: Geometry): Stroke[] {
     ...mainStrokes(g),
     ...(g.ext1Start && g.ext1End ? [{ kind: 'segment' as const, p1: g.ext1Start, p2: g.ext1End }] : []),
     ...(g.ext2Start && g.ext2End ? [{ kind: 'segment' as const, p1: g.ext2Start, p2: g.ext2End }] : []),
+    ...(g.extensionArc ? [{ kind: 'arc' as const, ...g.extensionArc }] : []),
   ];
 }
 

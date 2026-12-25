@@ -281,6 +281,7 @@ function fastDeepCloneEntity<T extends CadEntity>(entity: T): T {
         ...(entity.assocRef1 ? { assocRef1: { ...entity.assocRef1 } } : {}),
         ...(entity.assocRef2 ? { assocRef2: { ...entity.assocRef2 } } : {}),
         ...(entity.assocRef3 ? { assocRef3: { ...entity.assocRef3 } } : {}),
+        ...(entity.arcSpan ? { arcSpan: { startAngle: entity.arcSpan.startAngle, endAngle: entity.arcSpan.endAngle } } : {}),
       };
     case 'arctext':
       return { ...entity, center: { x: entity.center.x, y: entity.center.y } };
@@ -998,6 +999,7 @@ export function clipEntitiesToPolygon(
                 : isSegmentFullyInsidePolygons(g.dimLineStart, g.dimLineEnd, polys);
             const ext1Inside = !(g.ext1Start && g.ext1End) || isSegmentFullyInsidePolygons(g.ext1Start, g.ext1End, polys);
             const ext2Inside = !(g.ext2Start && g.ext2End) || isSegmentFullyInsidePolygons(g.ext2Start, g.ext2End, polys);
+            const extArcInside = !g.extensionArc || isArcFullyInsidePolygons({ ...g.extensionArc, clockwise: false }, polys);
             const ticks = computeDimensionTicks(e, g, doc);
             const ticksInside = ticks.every((tk) =>
               tk.kind === 'archtick'
@@ -1010,7 +1012,7 @@ export function clipEntitiesToPolygon(
             const tpos = computeDimensionTextPos(g, th);
             const txtClip = clipTextToPolygons(tpos, g.label, th, g.textAngle, polys, 'center');
             const txtInside = Boolean(txtClip && !txtClip.trimmed);
-            if (mainInside && ext1Inside && ext2Inside && ticksInside && txtInside) {
+            if (mainInside && ext1Inside && ext2Inside && extArcInside && ticksInside && txtInside) {
               out.push(e);
             } else {
               out.push(...clipEntitiesToPolygon(parts, clipPoly, doc));
@@ -2009,6 +2011,189 @@ export interface ComputedDimension {
   arc?: { center: Point2D; radius: number; startAngle: number; endAngle: number };
   /** Multi-segment jogged radius leader path when dimType === 'jogged' && jogPoint is set */
   jogPath?: Point2D[];
+  /** Extension arc for radial/diameter/jogged dimensions when the arrowhead angle falls outside the measured arc. */
+  extensionArc?: { center: Point2D; radius: number; startAngle: number; endAngle: number };
+  /** Radial/diameter arrowheads sit outside the rim pointing inward when textPos lies beyond the radius. */
+  radialArrowOutside?: boolean;
+}
+
+const entityIdMapCache = new WeakMap<readonly CadEntity[], Map<string, CadEntity>>();
+
+function lookupEntityById(doc: CadDocument, id: string): CadEntity | undefined {
+  let map = entityIdMapCache.get(doc.entities);
+  if (!map) {
+    map = new Map<string, CadEntity>();
+    for (const e of doc.entities) map.set(e.id, e);
+    entityIdMapCache.set(doc.entities, map);
+  }
+  const hit = map.get(id);
+  if (hit) return hit;
+  for (const l of doc.layouts ?? []) {
+    const found = l.paperEntities?.find((e) => e.id === id);
+    if (found) return found;
+  }
+  for (const b of Object.values(doc.blocks ?? {})) {
+    const found = b.entities.find((e) => e.id === id);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/** CCW angular span of the arc measured by a radial, diameter or jogged dimension, or undefined for a full circle. */
+function resolveRadialArcSpan(dim: DimensionEntity, doc: CadDocument): { startAngle: number; endAngle: number } | undefined {
+  const ref = dim.assocRef1;
+  if (ref) {
+    const source = lookupEntityById(doc, ref.entityId);
+    if (source) {
+      if (source.type === 'circle') return undefined;
+      if (source.type === 'arc') {
+        const s = normalizeAngle(source.clockwise ? source.endAngle : source.startAngle);
+        const e = normalizeAngle(source.clockwise ? source.startAngle : source.endAngle);
+        return arcSweepCCW(s, e) < TWO_PI - 1e-6 ? { startAngle: s, endAngle: e } : undefined;
+      }
+      if (source.type === 'polyline' && ref.vertexIndex !== undefined && source.vertices.length >= 2) {
+        const n = source.vertices.length;
+        const idx = ref.vertexIndex;
+        if (idx >= 0 && idx < n && (source.closed || idx < n - 1)) {
+          const b = source.vertices[idx].bulge ?? 0;
+          if (b && Math.abs(b) > 1e-9) {
+            const a = bulgeToArc(source.vertices[idx], source.vertices[(idx + 1) % n], b);
+            if (a) {
+              const s = normalizeAngle(a.clockwise ? a.endAngle : a.startAngle);
+              const e = normalizeAngle(a.clockwise ? a.startAngle : a.endAngle);
+              return arcSweepCCW(s, e) < TWO_PI - 1e-6 ? { startAngle: s, endAngle: e } : undefined;
+            }
+          }
+        }
+        return undefined;
+      }
+    }
+  }
+  if (dim.arcSpan) {
+    const s = normalizeAngle(dim.arcSpan.startAngle);
+    const e = normalizeAngle(dim.arcSpan.endAngle);
+    return arcSweepCCW(s, e) < TWO_PI - 1e-6 ? { startAngle: s, endAngle: e } : undefined;
+  }
+  return undefined;
+}
+
+/**
+ * Visible extension arc for radial, diameter and jogged dimensions when the arrowhead angle falls outside the
+ * measured arc's angular span (radiusmaal-fri-luft-01). Extends from the nearer arc endpoint by DIMEXO/R (or 0 when
+ * closer than DIMEXO/R) to DIMEXE/R past the arrowhead, clamped to stay within the open gap so it never overlaps the
+ * measured arc on very small radii.
+ */
+export function computeRadialExtensionArc(
+  center: Point2D,
+  radius: number,
+  rimAngle: number,
+  span: { startAngle: number; endAngle: number },
+  extOffset: number,
+  extExtend: number,
+): { center: Point2D; radius: number; startAngle: number; endAngle: number } | undefined {
+  if (!(radius > 1e-6) || !Number.isFinite(radius)) return undefined;
+  const s = normalizeAngle(span.startAngle);
+  const e = normalizeAngle(span.endAngle);
+  const sweep = arcSweepCCW(s, e);
+  if (sweep <= 1e-6 || sweep >= TWO_PI - 1e-6) return undefined;
+  const a = normalizeAngle(rimAngle);
+  const angTol = Math.min(1e-4, Math.max(1e-9, 1e-5 / Math.max(1, radius)));
+  if (isAngleOnArc(a, s, e, false, angTol)) return undefined;
+  const dEnd = normalizeAngle(a - e);
+  const dStart = normalizeAngle(s - a);
+  const exoAng = Math.max(0, extOffset) / radius;
+  const exeAng = Math.max(0, extExtend) / radius;
+  if (dEnd < dStart) {
+    const startGap = dEnd > exoAng ? exoAng : 0;
+    const maxPast = Math.max(0, dStart - (dStart > exoAng ? exoAng : 0));
+    const past = Math.min(exeAng, maxPast);
+    return {
+      center,
+      radius,
+      startAngle: normalizeAngle(e + startGap),
+      endAngle: normalizeAngle(a + past),
+    };
+  }
+  const startGap = dStart > exoAng ? exoAng : 0;
+  const maxPast = Math.max(0, dEnd - (dEnd > exoAng ? exoAng : 0));
+  const past = Math.min(exeAng, maxPast);
+  return {
+    center,
+    radius,
+    startAngle: normalizeAngle(a - past),
+    endAngle: normalizeAngle(s - startGap),
+  };
+}
+
+/**
+ * Populate `arcSpan` for non-associative radial, diameter and jogged dimensions read from DXF or DWG
+ * (e.g. arcs inside blocks or non-associative files) when a matching arc — and no full circle — shares
+ * the same center and radius. Never moves any point or alters any measured value.
+ */
+export function attachRadialArcSpans(doc: CadDocument): void {
+  const needsSpan = (e: CadEntity): e is DimensionEntity =>
+    e.type === 'dimension' &&
+    (e.dimType === 'radius' || e.dimType === 'diameter' || e.dimType === 'jogged') &&
+    !e.assocRef1 &&
+    !e.arcSpan;
+
+  const visitSpace = (list: CadEntity[] | undefined, allowInserts: boolean): void => {
+    if (!list?.some(needsSpan)) return;
+    const circles: Array<{ center: Point2D; radius: number }> = [];
+    const arcs: Array<{ center: Point2D; radius: number; startAngle: number; endAngle: number }> = [];
+    const collect = (e: CadEntity, depth: number): void => {
+      if (e.type === 'circle') {
+        circles.push({ center: e.center, radius: e.radius });
+      } else if (e.type === 'arc') {
+        const s = normalizeAngle(e.clockwise ? e.endAngle : e.startAngle);
+        const en = normalizeAngle(e.clockwise ? e.startAngle : e.endAngle);
+        if (arcSweepCCW(s, en) < TWO_PI - 1e-6) arcs.push({ center: e.center, radius: e.radius, startAngle: s, endAngle: en });
+        else circles.push({ center: e.center, radius: e.radius });
+      } else if (e.type === 'polyline' && e.vertices.length >= 2) {
+        const n = e.vertices.length;
+        const segs = e.closed ? n : n - 1;
+        for (let i = 0; i < segs; i++) {
+          const b = e.vertices[i].bulge ?? 0;
+          if (!b || Math.abs(b) < 1e-9) continue;
+          const a = bulgeToArc(e.vertices[i], e.vertices[(i + 1) % n], b);
+          if (!a) continue;
+          const s = normalizeAngle(a.clockwise ? a.endAngle : a.startAngle);
+          const en = normalizeAngle(a.clockwise ? a.startAngle : a.endAngle);
+          if (arcSweepCCW(s, en) < TWO_PI - 1e-6) arcs.push({ center: a.center, radius: a.radius, startAngle: s, endAngle: en });
+          else circles.push({ center: a.center, radius: a.radius });
+        }
+      } else if (allowInserts && e.type === 'insert' && depth < 8) {
+        for (const ch of resolveInsertEntities(e, doc)) collect(ch, depth + 1);
+      }
+    };
+    for (const e of list) collect(e, 0);
+    if (!arcs.length) return;
+
+    for (let i = 0; i < list.length; i++) {
+      const d = list[i];
+      if (!needsSpan(d)) continue;
+      const r = dist(d.p1, d.p2);
+      if (!(r > 1e-6)) continue;
+      const tol = Math.max(1e-4, r * 1e-4);
+      if (circles.some((c) => dist(c.center, d.p1) <= tol && Math.abs(c.radius - r) <= tol)) continue;
+      const hits = arcs.filter((a) => dist(a.center, d.p1) <= tol && Math.abs(a.radius - r) <= tol);
+      if (hits.length === 1) {
+        list[i] = { ...d, arcSpan: { startAngle: hits[0].startAngle, endAngle: hits[0].endAngle } };
+      } else if (hits.length > 1) {
+        const totalSweep = hits.reduce((sum, a) => sum + arcSweepCCW(a.startAngle, a.endAngle), 0);
+        if (totalSweep >= TWO_PI - 1e-3) continue;
+        const p2Ang = normalizeAngle(angleBetweenPoints(d.p1, d.p2));
+        const onP2 = hits.filter((a) => isAngleOnArc(p2Ang, a.startAngle, a.endAngle, false, 1e-3));
+        if (onP2.length === 1) {
+          list[i] = { ...d, arcSpan: { startAngle: onP2[0].startAngle, endAngle: onP2[0].endAngle } };
+        }
+      }
+    }
+  };
+
+  visitSpace(doc.entities, true);
+  for (const l of doc.layouts ?? []) visitSpace(l.paperEntities, true);
+  for (const b of Object.values(doc.blocks ?? {})) visitSpace(b.entities, false);
 }
 
 /** Resolve the effective DimStyle for a dimension entity (honoring named `dim.styleName` when present). */
@@ -2410,12 +2595,13 @@ export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument,
     const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, prefix));
     const dStart = dim.dimType === 'diameter' ? rim2 : dim.dimType === 'jogged' && dim.jogPoint ? dim.jogPoint : dim.p1;
     const dEnd = rim1;
+    const textOutside = dim.dimType !== 'jogged' && dist(dim.p1, dim.textPos) > r;
     // The label sits above textPos. A downward leader must stop above the
     // lettering, otherwise it runs through its own diameter value.
     let leaderEnd: Point2D | undefined;
     // Manual radial and diametric annotations also need a visible path from
     // the arrow to an external label. No change to measured points or file flags.
-    if ((showRadialLeader || dim.diameterLeader) && dim.dimType !== 'jogged' && dist(dim.p1, dim.textPos) > r) {
+    if ((showRadialLeader || dim.diameterLeader) && textOutside) {
       const h = ds.textHeight * sc;
       const rows = wrapDimLabel(label, (ds.multilineWrapWidth || 0) * sc, h);
       // Capitals reach 0.35 + 1.0 h above textPos; rows stack upward at the multiline pitch.
@@ -2424,7 +2610,16 @@ export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument,
       const gap = h * Math.min(verticalGap / Math.abs(Math.sin(ang)), sideGap / Math.abs(Math.cos(ang)));
       if (dist(dEnd, dim.textPos) > gap) leaderEnd = polarPoint(dim.textPos, gap, ang + Math.PI);
     }
-    const jogPath = dim.dimType === 'jogged' && dim.jogPoint ? computeJoggedRadiusPath(dim, ds.arrowSize * sc) : undefined;
+    const arrWorld = ds.arrowSize * sc;
+    // Opposite rim arrow outside the circle gets a 1× arrow-size tail, matching standard radial/diameter layout.
+    const oppositeTail =
+      dim.dimType === 'diameter' && textOutside && (showRadialLeader || dim.diameterLeader) && ds.tickStyle === 'arrow' && arrWorld > 1e-4
+        ? { ext2Start: polarPoint(rim2, arrWorld, ang + Math.PI), ext2End: polarPoint(rim2, arrWorld * 2, ang + Math.PI) }
+        : undefined;
+    const rimAng = dim.dimType === 'jogged' ? angleBetweenPoints(dim.p1, dim.p2) : ang;
+    const arcSpan = resolveRadialArcSpan(dim, doc);
+    const extensionArc = arcSpan && r > 1e-6 ? computeRadialExtensionArc(dim.p1, r, rimAng, arcSpan, extOff, extExt) : undefined;
+    const jogPath = dim.dimType === 'jogged' && dim.jogPoint ? computeJoggedRadiusPath(dim, arrWorld) : undefined;
     return {
       value: val,
       label,
@@ -2433,6 +2628,9 @@ export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument,
       textPoint: dim.textPos,
       textAngle: 0,
       ...(leaderEnd ? { ext1Start: dEnd, ext1End: leaderEnd } : {}),
+      ...(oppositeTail ?? {}),
+      ...(extensionArc ? { extensionArc } : {}),
+      ...(textOutside ? { radialArrowOutside: true } : {}),
       ...(jogPath ? { jogPath } : {}),
     };
   }
@@ -2557,7 +2755,17 @@ export function computeDimensionArrowheads(
       return [make(g.jogPath[0], angleBetweenPoints(g.jogPath[0], g.jogPath[1]), sz)];
     }
     if (dist(g.dimLineStart, g.dimLineEnd) <= 1e-4) return [];
-    return [make(g.dimLineEnd, angleBetweenPoints(g.dimLineEnd, g.dimLineStart))];
+    const dir = g.radialArrowOutside
+      ? angleBetweenPoints(g.dimLineStart, g.dimLineEnd)
+      : angleBetweenPoints(g.dimLineEnd, g.dimLineStart);
+    return [make(g.dimLineEnd, dir)];
+  }
+  if (dim.dimType === 'diameter' && g.radialArrowOutside) {
+    if (dist(g.dimLineStart, g.dimLineEnd) <= 1e-4) return [];
+    return [
+      make(g.dimLineStart, angleBetweenPoints(g.dimLineEnd, g.dimLineStart)),
+      make(g.dimLineEnd, angleBetweenPoints(g.dimLineStart, g.dimLineEnd)),
+    ];
   }
   if (dist(g.dimLineStart, g.dimLineEnd) <= 1e-4) return [];
   return [
@@ -3500,6 +3708,12 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
           pts.push({ x: ab.minX, y: ab.minY }, { x: ab.maxX, y: ab.maxY });
         }
       }
+      if (g.extensionArc) {
+        const ab = bboxFromArc({ ...g.extensionArc, clockwise: false });
+        if (isBBoxValid(ab)) {
+          pts.push({ x: ab.minX, y: ab.minY }, { x: ab.maxX, y: ab.maxY });
+        }
+      }
       for (const tk of computeDimensionTicks(entity, g, doc)) {
         if (tk.kind === 'arrow') pts.push(...tk.triangle);
         else if (tk.kind === 'archtick') {
@@ -3743,6 +3957,9 @@ export function entityDistanceToPoint(entity: CadEntity, p: Point2D, doc: CadDoc
       }
       if (g.ext2Start && g.ext2End) {
         best = Math.min(best, distPointToSegment(p, g.ext2Start, g.ext2End));
+      }
+      if (g.extensionArc) {
+        best = Math.min(best, closestPointOnArc(p, g.extensionArc).dist);
       }
       best = Math.min(best, dist(p, g.textPoint));
       // The label is a real click target at any zoom level (e.g. a Ø40 text placed away from its leader line).
@@ -4590,6 +4807,22 @@ export function entityMatchesBox(
       if (g.ext2Start && g.ext2End && segmentIntersectsRect(g.ext2Start, g.ext2End, box.minX, box.minY, box.maxX, box.maxY)) {
         return true;
       }
+      if (
+        g.extensionArc &&
+        arcIntersectsRect(
+          g.extensionArc.center,
+          g.extensionArc.radius,
+          g.extensionArc.startAngle,
+          g.extensionArc.endAngle,
+          false,
+          box.minX,
+          box.minY,
+          box.maxX,
+          box.maxY,
+        )
+      ) {
+        return true;
+      }
       for (const tk of computeDimensionTicks(entity, g, doc)) {
         if (tk.kind === 'arrow') {
           if (loopsIntersectRect([tk.triangle], box)) return true;
@@ -5207,6 +5440,12 @@ export function rotateEntity<T extends CadEntity>(
       }
       // The origin and the UCS axes turn with the dimension, so the axis letter and the value stay.
       transformOrdinateFrame(e, rt, (a) => a + angleRad);
+      if (e.arcSpan) {
+        e.arcSpan = {
+          startAngle: normalizeAngle(e.arcSpan.startAngle + angleRad),
+          endAngle: normalizeAngle(e.arcSpan.endAngle + angleRad),
+        };
+      }
       if (e.assocRef2?.pointRole === 'rim') {
         e.assocRef2 = { ...e.assocRef2, angle: angleBetweenPoints(e.p1, e.p2) };
       }
@@ -5605,6 +5844,12 @@ export function mirrorEntity<T extends CadEntity>(
       }
       // The origin and the UCS X axis are mirrored too; the value has no sign, so it stays.
       transformOrdinateFrame(e, mr, mirrorAngle);
+      if (e.arcSpan) {
+        e.arcSpan = {
+          startAngle: normalizeAngle(mirrorAngle(e.arcSpan.endAngle)),
+          endAngle: normalizeAngle(mirrorAngle(e.arcSpan.startAngle)),
+        };
+      }
       if (e.assocRef2?.pointRole === 'rim') {
         e.assocRef2 = { ...e.assocRef2, angle: angleBetweenPoints(e.p1, e.p2) };
       }
@@ -6128,6 +6373,12 @@ function transformOwnEntityByMatrix(e: CadEntity, m: Matrix2D, doc?: Pick<CadDoc
         e.p3 = tmp;
       }
       transformOrdinateFrame(e, tx, (a) => Math.atan2(m.b * Math.cos(a) + m.d * Math.sin(a), m.a * Math.cos(a) + m.c * Math.sin(a)));
+      if (e.arcSpan) {
+        const mapA = (a: number) => normalizeAngle(Math.atan2(m.b * Math.cos(a) + m.d * Math.sin(a), m.a * Math.cos(a) + m.c * Math.sin(a)));
+        const a1 = mapA(e.arcSpan.startAngle);
+        const a2 = mapA(e.arcSpan.endAngle);
+        e.arcSpan = flipped ? { startAngle: a2, endAngle: a1 } : { startAngle: a1, endAngle: a2 };
+      }
       if (e.assocRef2?.pointRole === 'rim') {
         e.assocRef2 = { ...e.assocRef2, angle: angleBetweenPoints(e.p1, e.p2) };
       }
@@ -6764,7 +7015,7 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
 
   if (entity.type === 'dimension') {
     const ds = resolveDimStyle(entity, doc);
-    const g = computeDimensionGeometry(entity, doc);
+    const g = computeDimensionGeometry(entity, doc, true);
     const sc = entity.dimScale ?? ds.scale ?? 1;
     const th = ds.textHeight * sc;
     const out: CadEntity[] = [];
@@ -6811,6 +7062,17 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
     }
     if (g.ext2Start && g.ext2End) {
       out.push({ ...style, id: createId(), type: 'line', p1: g.ext2Start, p2: g.ext2End });
+    }
+    if (g.extensionArc) {
+      out.push({
+        ...style,
+        id: createId(),
+        type: 'arc',
+        center: g.extensionArc.center,
+        radius: g.extensionArc.radius,
+        startAngle: g.extensionArc.startAngle,
+        endAngle: g.extensionArc.endAngle,
+      });
     }
     out.push({
       ...style,

@@ -53,6 +53,7 @@ import {
 import {
   aciToHex,
   ALL_LINETYPES,
+  attachRadialArcSpans,
   BlockDefinition,
   CadDocument,
   CadEntity,
@@ -3060,6 +3061,7 @@ function convertDwgDatabase(
   applyOwnTitleBlockDefault(doc, doc.layouts);
   // maal-kobling-dxf-dwg-01: after the groups, which find their objects by the objects read.
   if (dimAssocs?.length) applyFileDimensionAssociations(doc, dimAssocs, dwgObjectsByHandle(doc, sourceHandle));
+  attachRadialArcSpans(doc);
   // billede-i-dxf-01: each picture gets the file its IMAGEDEF names (relative, or only the name).
   const imageDefs = new Map<string, { file: string }>();
   for (const d of ((db.objects as { IMAGEDEF?: Array<{ handle?: unknown; fileName?: unknown }> } | undefined)?.IMAGEDEF ?? [])) {

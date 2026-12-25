@@ -102,6 +102,18 @@ export const FACIT: Case[] = [
     ],
   },
   {
+    name: 'radius on arc, text outside the arc span (extension arc)',
+    dim: dim('rad-arc-ext', {
+      dimType: 'radius', p1: C, p2: { x: -28.284271, y: -28.284271 }, textPos: { x: 60, y: 45 },
+      arcSpan: { startAngle: Math.PI, endAngle: Math.PI * 1.5 },
+    }),
+    label: 'R40.00',
+    ink: [
+      { what: 'radius line', seg: [C, { x: 32, y: 24 }] },
+      { what: 'leader from the arrow to the text', seg: [{ x: 32, y: 24 }, toward({ x: 32, y: 24 }, { x: 60, y: 45 }, 0.8)] },
+    ],
+  },
+  {
     name: 'diameter, text inside the circle',
     dim: dim('dia-in', { dimType: 'diameter', p1: C, p2: { x: 40, y: 0 }, textPos: { x: 15, y: 15 } }),
     label: 'Ø80.00',

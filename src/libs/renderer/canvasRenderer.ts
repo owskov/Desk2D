@@ -2908,6 +2908,12 @@ function drawEntity(
         ctx.lineTo(b.x, b.y);
         ctx.stroke();
       }
+      if (!hasBreaks && g.extensionArc) {
+        const ec = toScreen(g.extensionArc.center);
+        ctx.beginPath();
+        ctx.arc(ec.x, ec.y, g.extensionArc.radius * zoom, -g.extensionArc.startAngle, -g.extensionArc.endAngle, true);
+        ctx.stroke();
+      }
 
       const drawResolvedTicks = () => {
         for (const tk of computeDimensionTicks(entity, g, doc)) {

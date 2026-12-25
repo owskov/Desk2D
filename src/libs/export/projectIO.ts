@@ -515,7 +515,12 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         (e.dimScale === undefined || (isFiniteNum(e.dimScale) && e.dimScale > 0)) &&
         (e.styleName === undefined || typeof e.styleName === 'string') &&
         (e.textOverride === undefined || typeof e.textOverride === 'string') &&
-        (e.breaks === undefined || isValidPointArray(e.breaks))
+        (e.breaks === undefined || isValidPointArray(e.breaks)) &&
+        (e.arcSpan === undefined ||
+          (typeof e.arcSpan === 'object' &&
+            e.arcSpan !== null &&
+            isFiniteNum((e.arcSpan as Record<string, unknown>).startAngle) &&
+            isFiniteNum((e.arcSpan as Record<string, unknown>).endAngle)))
       );
     case 'tolerance':
       return (

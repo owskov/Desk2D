@@ -699,6 +699,11 @@ export interface DimensionEntity extends BaseEntity {
   assocRef1?: DimensionAssocRef;
   assocRef2?: DimensionAssocRef;
   assocRef3?: DimensionAssocRef;
+  /**
+   * CCW angular span (radians) of the measured arc for non-associative radial, diameter or jogged dimensions
+   * (e.g. arcs inside blocks or reopened non-associative files). Associative dimensions read the live arc directly.
+   */
+  arcSpan?: { startAngle: number; endAngle: number };
 }
 
 export type GdtSymbol =

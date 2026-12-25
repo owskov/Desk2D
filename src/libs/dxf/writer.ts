@@ -1111,7 +1111,7 @@ function emitDimensionPrimitives(
 ): void {
   const isClipped = activeClips.length > 0;
   const ds = resolveDimStyle(e, doc);
-  const g = computeDimensionGeometry(e, doc);
+  const g = computeDimensionGeometry(e, doc, true);
   const sc = e.dimScale ?? ds.scale ?? 1;
   const th = ds.textHeight * sc;
   const dimArc = e.dimType === 'arcLength' && g.arc ? arcLengthPrimitives(e, g, doc) : undefined;
@@ -1172,6 +1172,21 @@ function emitDimensionPrimitives(
   }
   if (g.ext1Start && g.ext1End) emitDxfLine(b, e, g.ext1Start, g.ext1End, activeClips, ownerHandle, inPaperSpace);
   if (g.ext2Start && g.ext2End) emitDxfLine(b, e, g.ext2Start, g.ext2End, activeClips, ownerHandle, inPaperSpace);
+  if (g.extensionArc) {
+    const extParts = isClipped ? clipArcToPolygons(g.extensionArc, activeClips) : [g.extensionArc];
+    for (const part of extParts) {
+      b.pair(0, 'ARC');
+      writeCommonProps(b, e, ownerHandle, inPaperSpace);
+      b.pair(100, 'AcDbCircle');
+      b.pair(10, g.extensionArc.center.x);
+      b.pair(20, g.extensionArc.center.y);
+      b.pair(30, 0);
+      b.pair(40, g.extensionArc.radius);
+      b.pair(100, 'AcDbArc');
+      b.pair(50, ((part.startAngle * RAD2DEG) % 360 + 360) % 360);
+      b.pair(51, ((part.endAngle * RAD2DEG) % 360 + 360) % 360);
+    }
+  }
   emitDxfText(b, e, computeDimensionTextPos(g, th), th, g.label, g.textAngle, activeClips, ownerHandle, 'center', inPaperSpace);
 }
 

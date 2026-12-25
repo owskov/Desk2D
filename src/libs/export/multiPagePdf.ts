@@ -2340,6 +2340,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       }
       if (!hasBreaks && g.ext1Start && g.ext1End) stroke([g.ext1Start, g.ext1End]);
       if (!hasBreaks && g.ext2Start && g.ext2End) stroke([g.ext2Start, g.ext2End]);
+      if (!hasBreaks && g.extensionArc) stroke(sampleArc(g.extensionArc, undefined, 24));
       const upX = -Math.sin(g.textAngle);
       const upY = Math.cos(g.textAngle);
       for (let li = 0; li < wrapped.length; li++) {

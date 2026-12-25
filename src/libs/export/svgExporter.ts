@@ -733,6 +733,9 @@ function renderEntitySvg(
       if (!hasBreaks && g.ext2Start && g.ext2End) {
         parts.push(`<line x1="${fmt(g.ext2Start.x)}" y1="${Y(g.ext2Start.y)}" x2="${fmt(g.ext2End.x)}" y2="${Y(g.ext2End.y)}" ${strokeAttrs}/>`);
       }
+      if (!hasBreaks && g.extensionArc) {
+        parts.push(svgPath(sampleArc(g.extensionArc, undefined, 24)));
+      }
       const rotDeg = -(g.textAngle * RAD2DEG);
       if (wrappedLines.some(ln => ln.includes(ARC_LENGTH_SYMBOL))) {
         const rows = wrappedLines.length ? wrappedLines : [g.label];

@@ -3,7 +3,7 @@
  * polyline (a rounded RECTANG corner, a FILLET on a polyline), also inside a block. A dimension on a polyline
  * segment names it by the vertex the segment starts at, so it follows the polyline like any associative dimension.
  */
-import type { Point2D } from '@geom/index';
+import { normalizeAngle, type Point2D } from '@geom/index';
 import { arcEndpoints, bulgeToArc } from '../geom/curves';
 import type { CadDocument, CadEntity, DimensionAssocRef, InsertEntity } from '../core/types';
 import { isEntityVisible } from '../core/colors';
@@ -17,6 +17,8 @@ export interface CurveTarget {
   /** The arc's ends in counter-clockwise order (a DIMARC measures from `start` to `end`); absent on a circle. */
   start?: Point2D;
   end?: Point2D;
+  /** CCW angular span of the picked arc (radians); absent on a full circle. */
+  arcSpan?: { startAngle: number; endAngle: number };
   /** The picked object in the drawing; absent when it lies in a block (the dimension is then not associative). */
   entityId?: string;
   /** The polyline segment (the vertex it starts at). */
@@ -38,7 +40,10 @@ function curveOf(e: CadEntity, pt: Point2D, allowed: Allowed, inBlock: boolean):
   if (e.type === 'arc') {
     // The arc's own start / end, as the arc's associative refs name them.
     const { start, end } = arcEndpoints(e);
-    return { kind: 'curve', target: { center: e.center, radius: e.radius, start, end, ...(inBlock ? {} : { entityId: e.id }) } };
+    const arcSpan = e.clockwise
+      ? { startAngle: normalizeAngle(e.endAngle), endAngle: normalizeAngle(e.startAngle) }
+      : { startAngle: normalizeAngle(e.startAngle), endAngle: normalizeAngle(e.endAngle) };
+    return { kind: 'curve', target: { center: e.center, radius: e.radius, start, end, arcSpan, ...(inBlock ? {} : { entityId: e.id }) } };
   }
   if (e.type === 'polyline' && e.vertices.length >= 2) {
     const pair = closestPolylineEdgeIndices(e, pt);
@@ -51,10 +56,13 @@ function curveOf(e: CadEntity, pt: Point2D, allowed: Allowed, inBlock: boolean):
     if (!arc) return { kind: 'straight' };
     // A positive bulge runs counter-clockwise from the segment's start, a negative one clockwise.
     const [start, end] = bulge > 0 ? [p, q] : [q, p];
+    const arcSpan = arc.clockwise
+      ? { startAngle: normalizeAngle(arc.endAngle), endAngle: normalizeAngle(arc.startAngle) }
+      : { startAngle: normalizeAngle(arc.startAngle), endAngle: normalizeAngle(arc.endAngle) };
     return {
       kind: 'curve',
       target: {
-        center: arc.center, radius: arc.radius, start: { x: start.x, y: start.y }, end: { x: end.x, y: end.y },
+        center: arc.center, radius: arc.radius, start: { x: start.x, y: start.y }, end: { x: end.x, y: end.y }, arcSpan,
         ...(inBlock ? {} : { entityId: e.id, segment: s }),
       },
     };
