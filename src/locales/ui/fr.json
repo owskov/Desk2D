@@ -9974,5 +9974,7 @@
   "Download sheet overview PDF with sheet numbers and part counts": "Téléchargez l’aperçu des tôles en PDF avec les numéros de tôle et les quantités de pièces",
   "Exported sheet overview PDF ({file}) with sheet numbers and per-sheet part counts.": "Aperçu des tôles exporté en PDF ({file}) avec les numéros de tôle et les quantités par tôle.",
   "Export PDF": "Exporter en PDF",
-  "used": "utilisé"
+  "used": "utilisé",
+  "1 added file/tab": "1 fichier/onglet ajouté",
+  "{count} added files/tabs": "{count} fichiers/onglets ajoutés"
 }

@@ -9974,5 +9974,7 @@
   "Download sheet overview PDF with sheet numbers and part counts": "Last ned plateoversikt som PDF med platenumre og emneantall",
   "Exported sheet overview PDF ({file}) with sheet numbers and per-sheet part counts.": "Eksporterte plateoversikt som PDF ({file}) med platenumre og emneantall pr. plate.",
   "Export PDF": "Eksporter PDF",
-  "used": "utnyttet"
+  "used": "utnyttet",
+  "1 added file/tab": "1 lagt til fil/fane",
+  "{count} added files/tabs": "{count} lagte til filer/faner"
 }

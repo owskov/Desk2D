@@ -2325,7 +2325,12 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
             <h3 style={{ margin: 0 }}>{__tr("2D True-Shape Nesting Studio")}</h3>
             <span className="nest-header-meta">
               {doc.settings.units} · {composite.parts.length} {__tr("part(s) detected")}
-              {externalSources.length > 0 ? ` (${externalSources.length} added file/tab)` : ''} ·{' '}
+              {externalSources.length > 0
+                ? ` (${__trFmt(
+                    externalSources.length === 1 ? '1 added file/tab' : '{count} added files/tabs',
+                    { count: externalSources.length },
+                  )})`
+                : ''} ·{' '}
               {hw.workerSupported ? __trFmt('Web Worker ({n} cores)', { n: hw.hardwareConcurrency }) : __tr('Main Thread')}
             </span>
           </div>

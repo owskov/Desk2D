@@ -9974,5 +9974,7 @@
   "Download sheet overview PDF with sheet numbers and part counts": "Scarica il riepilogo lamiere in PDF con numeri di lamiera e quantità di pezzi",
   "Exported sheet overview PDF ({file}) with sheet numbers and per-sheet part counts.": "Esportato il riepilogo lamiere in PDF ({file}) con numeri di lamiera e quantità per lamiera.",
   "Export PDF": "Esporta PDF",
-  "used": "usato"
+  "used": "usato",
+  "1 added file/tab": "1 file/scheda aggiunta",
+  "{count} added files/tabs": "{count} file/schede aggiunte"
 }

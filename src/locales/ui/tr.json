@@ -10022,5 +10022,7 @@
   "Download sheet overview PDF with sheet numbers and part counts": "Levha numaraları ve parça adetleriyle levha özeti PDF’ini indir",
   "Exported sheet overview PDF ({file}) with sheet numbers and per-sheet part counts.": "Levha numaraları ve levha başına parça adetleriyle levha özeti PDF’i ({file}) dışa aktarıldı.",
   "Export PDF": "PDF Dışa Aktar",
-  "used": "kullanılan"
+  "used": "kullanılan",
+  "1 added file/tab": "1 eklenen dosya/sekme",
+  "{count} added files/tabs": "{count} eklenen dosya/sekme"
 }

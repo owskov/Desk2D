@@ -9974,5 +9974,7 @@
   "Download sheet overview PDF with sheet numbers and part counts": "Pobierz zestawienie arkuszy PDF z numerami arkuszy i liczbą elementów",
   "Exported sheet overview PDF ({file}) with sheet numbers and per-sheet part counts.": "Wyeksportowano zestawienie arkuszy PDF ({file}) z numerami arkuszy i liczbą elementów na arkusz.",
   "Export PDF": "Eksportuj PDF",
-  "used": "wykorzystano"
+  "used": "wykorzystano",
+  "1 added file/tab": "1 dodany plik/karta",
+  "{count} added files/tabs": "{count} dodane pliki/karty"
 }

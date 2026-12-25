@@ -9974,5 +9974,7 @@
   "Download sheet overview PDF with sheet numbers and part counts": "Tafelübersicht als PDF mit Tafelnummern und Teileanzahlen herunterladen",
   "Exported sheet overview PDF ({file}) with sheet numbers and per-sheet part counts.": "Tafelübersicht als PDF ({file}) mit Tafelnummern und Teileanzahlen pro Tafel exportiert.",
   "Export PDF": "PDF exportieren",
-  "used": "genutzt"
+  "used": "genutzt",
+  "1 added file/tab": "1 hinzugefügte Datei/Registerkarte",
+  "{count} added files/tabs": "{count} hinzugefügte Dateien/Registerkarten"
 }

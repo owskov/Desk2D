@@ -10013,6 +10013,8 @@
   "Parts per sheet": "Emner pr. plade",
   "Download sheet overview PDF with sheet numbers and part counts": "Download pladeoversigt som PDF med pladenumre og emneantal",
   "Exported sheet overview PDF ({file}) with sheet numbers and per-sheet part counts.": "Eksporterede pladeoversigt som PDF ({file}) med pladenumre og emneantal pr. plade.",
-  "Export PDF": "Eksporter PDF",
-  "used": "udnyttet"
+  "Export PDF": "Eksportér PDF",
+  "used": "udnyttet",
+  "1 added file/tab": "1 tilføjet fil/fane",
+  "{count} added files/tabs": "{count} tilføjede filer/faner"
 }

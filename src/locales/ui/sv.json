@@ -9974,5 +9974,7 @@
   "Download sheet overview PDF with sheet numbers and part counts": "Ladda ned plåtöversikt som PDF med plåtnummer och antal detaljer",
   "Exported sheet overview PDF ({file}) with sheet numbers and per-sheet part counts.": "Exporterade plåtöversikt som PDF ({file}) med plåtnummer och antal detaljer per plåt.",
   "Export PDF": "Exportera PDF",
-  "used": "utnyttjat"
+  "used": "utnyttjat",
+  "1 added file/tab": "1 tillagd fil/flik",
+  "{count} added files/tabs": "{count} tillagda filer/flikar"
 }

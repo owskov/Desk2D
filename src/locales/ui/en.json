@@ -9974,5 +9974,7 @@
   "Download sheet overview PDF with sheet numbers and part counts": "Download sheet overview PDF with sheet numbers and part counts",
   "Exported sheet overview PDF ({file}) with sheet numbers and per-sheet part counts.": "Exported sheet overview PDF ({file}) with sheet numbers and per-sheet part counts.",
   "Export PDF": "Export PDF",
-  "used": "used"
+  "used": "used",
+  "1 added file/tab": "1 added file/tab",
+  "{count} added files/tabs": "{count} added files/tabs"
 }

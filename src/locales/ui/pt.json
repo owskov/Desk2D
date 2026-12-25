@@ -9974,5 +9974,7 @@
   "Download sheet overview PDF with sheet numbers and part counts": "Baixe o resumo das chapas em PDF com números das chapas e quantidades de peças",
   "Exported sheet overview PDF ({file}) with sheet numbers and per-sheet part counts.": "Resumo das chapas exportado em PDF ({file}) com números das chapas e quantidades por chapa.",
   "Export PDF": "Exportar PDF",
-  "used": "usado"
+  "used": "usado",
+  "1 added file/tab": "1 arquivo/aba adicionada",
+  "{count} added files/tabs": "{count} arquivos/abas adicionadas"
 }

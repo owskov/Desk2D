@@ -9974,5 +9974,7 @@
   "Download sheet overview PDF with sheet numbers and part counts": "Download plaatoverzicht als PDF met plaatnummers en aantallen onderdelen",
   "Exported sheet overview PDF ({file}) with sheet numbers and per-sheet part counts.": "Plaatoverzicht geëxporteerd als PDF ({file}) met plaatnummers en aantallen per plaat.",
   "Export PDF": "PDF exporteren",
-  "used": "gebruikt"
+  "used": "gebruikt",
+  "1 added file/tab": "1 toegevoegd bestand/tabblad",
+  "{count} added files/tabs": "{count} toegevoegde bestanden/tabbladen"
 }

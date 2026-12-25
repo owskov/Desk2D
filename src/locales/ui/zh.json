@@ -10023,5 +10023,7 @@
   "Download sheet overview PDF with sheet numbers and part counts": "下载带板材编号和零件数量的板材总览 PDF",
   "Exported sheet overview PDF ({file}) with sheet numbers and per-sheet part counts.": "已导出带板材编号和每张板材零件数量的板材总览 PDF（{file}）。",
   "Export PDF": "导出 PDF",
-  "used": "已用"
+  "used": "已用",
+  "1 added file/tab": "已添加 1 个文件/标签页",
+  "{count} added files/tabs": "已添加 {count} 个文件/标签页"
 }
