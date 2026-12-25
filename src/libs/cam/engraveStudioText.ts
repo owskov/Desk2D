@@ -118,6 +118,45 @@ const ALREADY_HAS = pair(
 );
 export const FRAME_OUTER_QUESTION = key('The highlighted outer contour looks like a drawing frame. Which contour should be used?');
 export const FRAME_INNER_NOTE = key("The text only fits inside a closed shape on layer {layer} — large, or around the part's holes, so it is treated as a cut-out.");
+
+// ---- Save-blocker reasons (shown in tooltip, before-save summary and post-save banner) ----
+
+export type EngraveBlockReasonKind =
+  | 'lossy'
+  | 'only-frames'
+  | 'no-contour'
+  | 'empty'
+  | 'unsupported'
+  | 'unsupported-units'
+  | 'template-error'
+  | 'layer-conflict-confirmable'
+  | 'layer-conflict'
+  | 'outer-frame'
+  | 'frame-layer'
+  | 'does-not-fit';
+
+const BLOCK_REASON_KEYS: Record<EngraveBlockReasonKind, string> = {
+  lossy: key('objects could not be read and would be missing — confirm in the details'),
+  'only-frames': key('no part remains after excluding reference frames'),
+  'no-contour': key('no closed contour — place it manually'),
+  empty: key('no text'),
+  unsupported: key('characters the font cannot draw — edit the text'),
+  'unsupported-units': key('unsupported source units — open a corrected file with verified drawing units'),
+  'template-error': key('template error — fix the template or type the text'),
+  'layer-conflict-confirmable': key('closed shapes on layer {layer} could be cuts — confirm they are marks in the details, or pick another engraving layer'),
+  'layer-conflict': key('cut geometry is on layer {layer} — pick another engraving layer'),
+  'outer-frame': key('confirm whether the outer contour is a drawing frame or the part'),
+  'frame-layer': key('the text is inside a closed shape on layer {layer} (a cut-out?) — confirm “Only a frame” in the details or move it'),
+  'does-not-fit': key('text does not fit — move or shorten it'),
+};
+
+export function engraveBlockReasonText(
+  kind: EngraveBlockReasonKind,
+  lang: AppLanguage,
+  vars: Record<string, string | number> = {},
+): string {
+  return engraveText(BLOCK_REASON_KEYS[kind], lang, vars);
+}
 export const FRAME_OUTER_USED = key('✓ The outer contour is used as the part boundary.');
 export const FRAME_SHAPE_USED = key('✓ The closed shape on layer {layer} is treated as a reference frame (this shape only).');
 export const FRAME_FIND_INSIDE = key('Only a frame — find part inside');
@@ -351,6 +390,15 @@ const H_OPENED_SEL = pair(
 );
 const H_OPENED = key('ENGRAVETEXT: Engrave studio opened for the open drawing — add files (or a folder) for a batch.');
 
+// tekstfejl-samlekort-2: the canvas placement after the studio (ENGRAVE). The text, layer, pen and point stay as written.
+const P_LOST = key('ENGRAVE: Placement data lost — open ENGRAVETEXT again.');
+const P_CANCELLED = key('ENGRAVE: Cancelled.');
+const P_CANCELLED_NONE = key('ENGRAVE: Cancelled — nothing was added.');
+const P_HOW = key('ENGRAVE: Click inside the part, type R to rotate +90°, a number for the angle, or Esc to cancel.');
+const P_NOT_PLACED = key('ENGRAVE: Not placed at {at} — {reason} Click a spot where the box is green, type R to rotate, or Esc to cancel.');
+const P_PLACED = key('ENGRAVE: Placed "{text}" on layer {layer} (pen {pen}) at {at}, rot {deg}°. Ctrl+Z undoes it.');
+const P_PLACED_SHRUNK = key('ENGRAVE: Placed "{text}" on layer {layer} (pen {pen}) at {at}, rot {deg}° (shrunk to keep the margin). Ctrl+Z undoes it.');
+
 function isKnownWarning(text: string): boolean {
   return FIXED_WARNINGS.has(text) || RULES.some(([pattern]) => pattern.test(text));
 }
@@ -385,17 +433,21 @@ const HISTORY: readonly Rule[] = [
   [/^ENGRAVETEXT: Not applied — (.+)$/s, (m, l) => engraveText(H_NOT_APPLIED, l, { reason: engraveWarnings(m[1], l) })],
   [/^ENGRAVETEXT: Engraved "(.*)" on layer (.+) \(pen (\d+)\)\. Ctrl\+Z undoes it\.$/s,
     (m, l) => engraveText(H_ENGRAVED, l, { text: m[1], layer: m[2], pen: m[3] })],
-  [/^ENGRAVETEXT: Engrave studio opened for the (\d+) selected object\(s\) — add more files for a batch\.$/,
+  [/^ENGRAVETEXT: Engrave studio opened for the (\d+) selected objects?(?:\(s\))? — add more files for a batch\.$/,
     (m, l) => counted(Number(m[1]), H_OPENED_SEL, l)],
+  [/^ENGRAVE: Not placed at (\(.*?\)) — (.*) Click a spot where the box is green, type R to rotate, or Esc to cancel\.$/s,
+    (m, l) => engraveText(P_NOT_PLACED, l, { at: m[1], reason: engraveWarnings(m[2], l) })],
+  [/^ENGRAVE: Placed "(.*)" on layer (.+) \(pen (\d+)\) at (\(.*?\)), rot (-?\d+(?:\.\d+)?)°( \(shrunk to keep the margin\))?\. Ctrl\+Z undoes it\.$/s,
+    (m, l) => engraveText(m[6] ? P_PLACED_SHRUNK : P_PLACED, l, { text: m[1], layer: m[2], pen: m[3], at: m[4], deg: m[5] })],
 ];
 
 const FIXED_HISTORY: ReadonlyMap<string, string> = new Map(
-  [H_MODEL, H_OPENED].map((k) => [k, k] as const),
+  [H_MODEL, H_OPENED, P_LOST, P_CANCELLED, P_CANCELLED_NONE, P_HOW].map((k) => [k, k] as const),
 );
 
 /** An ENGRAVETEXT history line in `lang`, or null for any other line. */
 export function engraveHistoryLine(line: string, lang: AppLanguage): string | null {
-  if (lang === 'en' || !line.startsWith('ENGRAVETEXT: ')) return null;
+  if (lang === 'en' || !(line.startsWith('ENGRAVETEXT: ') || line.startsWith('ENGRAVE: '))) return null;
   const fixed = FIXED_HISTORY.get(line);
   if (fixed) return engraveText(fixed, lang);
   for (const [pattern, build] of HISTORY) {

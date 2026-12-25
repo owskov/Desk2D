@@ -33,7 +33,8 @@ const KEYS = [
   'New commands ready: {names} — type them in the command line or click Run below.',
   'Startup copy "{name}" updated.',
   'Loaded "{name}" ({count} line). Press {run} to run it.', 'Loaded "{name}" ({count} lines). Press {run} to run it.',
-  'Running…', 'JS macro running… (Esc cancels)',
+  // tekstfejl-samlekort-2 item 18: the Scripts panel has its own "Running…" (Nesting has nest::Running…).
+  'script::Running…', 'JS macro running… (Esc cancels)',
   'Run (Ctrl+Enter). One Ctrl+Z undoes the whole run.',
   'Run (Ctrl+Enter). One Ctrl+Z normally undoes the run. Code or drawing UNDO settings can change this.',
   'Applying the result…', 'Macro cancelled.', '{language} code', 'Stop loading {name}',
@@ -82,7 +83,7 @@ function render(ui: AppLanguage, lang: ScriptLang): string {
 
 /** The same escaping React uses for text nodes and attribute values. */
 const html = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;');
-const englishOf = (key: string) => key.replace(/^one::/, '');
+const englishOf = (key: string) => key.replace(/^(?:one|script)::/, '');
 
 describe('Scripts panel: the rest of the texts in every UI language', () => {
   it('has a catalog entry in all 13 languages for every new text', () => {

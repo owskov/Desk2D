@@ -2,6 +2,8 @@ import {
   angleBetweenPoints,
   angleOf,
   arcEndpoints,
+  arcLength,
+  arcSweepCCW,
   BBox,
   buildArcSlotVertices,
   buildStraightSlotVertices,
@@ -12,6 +14,7 @@ import {
   decomposePolyline,
   dist,
   distPointToSegment,
+  EPS,
   filterHatchLoopsByIslandMode,
   findBoundaryLeakPoints,
   fitArcsToMicroSegments,
@@ -21,18 +24,22 @@ import {
   midpointLineEndpoints,
   normalizeAngleSigned,
   offsetLineSymmetricGeom,
+  offsetPolylineSigned,
   offsetVertexChain,
   Point2D,
   pointInPolygon,
   polarPoint,
   polygonArea,
+  polylineSignedArea,
   PolylineVertex,
   pt,
   sampleArc,
+  sampleEllipse,
   samplePolyline,
   simplifyPolylineDP,
   sub,
   traceEnclosedCycleWithGapTolerance,
+  TWO_PI,
 } from '@geom/index';
 import {
   ArcEntity,
@@ -47,11 +54,13 @@ import {
   PolylineEntity,
 } from './types';
 import {
+  boundaryCandidateEntities,
   cloneEntity,
   createId,
   detectEnclosedLoops,
   entityBBox,
   entityToPrimitives,
+  extractClosedLoop,
   joinEntities,
   makeBaseProps,
   sampleSplineEntity,
@@ -69,6 +78,146 @@ import {
 } from './modifyOps';
 import { isEntityLocked, isEntityVisible } from './colors';
 import { flattenDocument2D } from './expressTools';
+import { withLostDimensionValue } from './dimensionLostValue';
+
+export type SymmetricOffsetStatus = 'ok' | 'partial' | 'self-intersecting' | 'no-room' | 'unsupported';
+
+export interface SymmetricOffsetResult {
+  status: SymmetricOffsetStatus;
+  entities: CadEntity[];
+  /** When `status === 'partial'`, indicates which side could not be offset at this distance. */
+  omittedSide?: 'inward' | 'one';
+}
+
+/**
+ * FR-001: Detailed symmetric two-sided offset of a line, polyline, or circle with optional closed end caps
+ * (`'none' | 'line' | 'arc'`). Never silently drops a side: reports `status: 'partial'` and `omittedSide`
+ * whenever only one side has room.
+ */
+export function offsetEntitySymmetricDetailed(
+  ent: CadEntity,
+  distance: number,
+  closeEnds: 'none' | 'line' | 'arc',
+  doc: CadDocument,
+): SymmetricOffsetResult {
+  if (!(distance > 1e-9)) return { status: 'unsupported', entities: [] };
+  const base = makeBaseProps(doc);
+
+  if (ent.type === 'line') {
+    const geom = offsetLineSymmetricGeom(ent.p1, ent.p2, distance, closeEnds);
+    if (!geom) return { status: 'unsupported', entities: [] };
+    if (closeEnds !== 'none' && geom.closedPolyline) {
+      return {
+        status: 'ok',
+        entities: [
+          {
+            ...base,
+            layer: ent.layer,
+            color: ent.color,
+            linetype: ent.linetype,
+            lineweight: ent.lineweight,
+            ltscale: ent.ltscale,
+            id: createId(),
+            type: 'polyline',
+            vertices: geom.closedPolyline,
+            closed: true,
+          },
+        ],
+      };
+    }
+    return {
+      status: 'ok',
+      entities: [
+        { ...ent, id: createId(), p1: geom.sideA[0], p2: geom.sideA[1] },
+        { ...ent, id: createId(), p1: geom.sideB[0], p2: geom.sideB[1] },
+      ],
+    };
+  }
+
+  if (ent.type === 'polyline' && ent.vertices.length >= 2) {
+    const leftRes = offsetPolylineSigned(ent.vertices, ent.closed, distance);
+    if (leftRes.status === 'self-intersecting') return { status: 'self-intersecting', entities: [] };
+    const rightRes = offsetPolylineSigned(ent.vertices, ent.closed, -distance);
+    if (rightRes.status === 'self-intersecting') return { status: 'self-intersecting', entities: [] };
+
+    const leftOk = leftRes.status === 'ok' && leftRes.polylines.length > 0;
+    const rightOk = rightRes.status === 'ok' && rightRes.polylines.length > 0;
+    if (!leftOk && !rightOk) {
+      const noRoom = leftRes.status === 'no-room' || rightRes.status === 'no-room';
+      return { status: noRoom ? 'no-room' : 'unsupported', entities: [] };
+    }
+
+    if (!ent.closed && closeEnds !== 'none' && leftOk && rightOk) {
+      const capBulge = closeEnds === 'arc' ? -1 : 0;
+      const leftOpen = leftRes.polylines.length === 1 && !leftRes.polylines[0].closed ? leftRes.polylines[0].vertices : null;
+      const rightOpen = rightRes.polylines.length === 1 && !rightRes.polylines[0].closed ? rightRes.polylines[0].vertices : null;
+      if (leftOpen && rightOpen) {
+        const verts: PolylineVertex[] = leftOpen.map((v, i) => ({
+          x: v.x,
+          y: v.y,
+          bulge: i === leftOpen.length - 1 ? capBulge : (v.bulge ?? 0),
+        }));
+        for (let i = rightOpen.length - 1; i >= 0; i--) {
+          verts.push({
+            x: rightOpen[i].x,
+            y: rightOpen[i].y,
+            bulge: i === 0 ? capBulge : -(rightOpen[i - 1].bulge ?? 0),
+          });
+        }
+        return {
+          status: 'ok',
+          entities: [
+            {
+              ...base,
+              layer: ent.layer,
+              color: ent.color,
+              linetype: ent.linetype,
+              lineweight: ent.lineweight,
+              ltscale: ent.ltscale,
+              id: createId(),
+              type: 'polyline',
+              vertices: verts,
+              closed: true,
+            },
+          ],
+        };
+      }
+    }
+
+    const out: CadEntity[] = [];
+    for (const part of [...leftRes.polylines, ...rightRes.polylines]) {
+      out.push({
+        ...ent,
+        id: createId(),
+        vertices: part.vertices,
+        closed: part.closed,
+      });
+    }
+    if (leftOk && rightOk) {
+      return { status: 'ok', entities: out };
+    }
+    let omittedSide: 'inward' | 'one' = 'one';
+    if (ent.closed) {
+      const origArea = polylineSignedArea(ent.vertices, true);
+      const inwardOk = origArea >= 0 ? leftOk : rightOk;
+      if (!inwardOk) omittedSide = 'inward';
+    }
+    return { status: 'partial', entities: out, omittedSide };
+  }
+
+  if (ent.type === 'circle') {
+    const out: CadEntity[] = [
+      { ...ent, id: createId(), radius: ent.radius + distance },
+    ];
+    if (ent.radius - distance > 1e-6) {
+      out.push({ ...ent, id: createId(), radius: ent.radius - distance });
+      return { status: 'ok', entities: out };
+    }
+    return { status: 'partial', entities: out, omittedSide: 'inward' };
+  }
+
+  return { status: 'unsupported', entities: [] };
+}
 
 /**
  * FR-001: Symmetric two-sided offset of a line or polyline with optional closed end caps ('none' | 'line' | 'arc').
@@ -79,99 +228,7 @@ export function offsetEntitySymmetric(
   closeEnds: 'none' | 'line' | 'arc',
   doc: CadDocument,
 ): CadEntity[] {
-  if (!(distance > 1e-9)) return [];
-  const base = makeBaseProps(doc);
-
-  if (ent.type === 'line') {
-    const geom = offsetLineSymmetricGeom(ent.p1, ent.p2, distance, closeEnds);
-    if (!geom) return [];
-    if (closeEnds !== 'none' && geom.closedPolyline) {
-      return [
-        {
-          ...base,
-          layer: ent.layer,
-          color: ent.color,
-          linetype: ent.linetype,
-          lineweight: ent.lineweight,
-          ltscale: ent.ltscale,
-          id: createId(),
-          type: 'polyline',
-          vertices: geom.closedPolyline,
-          closed: true,
-        },
-      ];
-    }
-    return [
-      { ...ent, id: createId(), p1: geom.sideA[0], p2: geom.sideA[1] },
-      { ...ent, id: createId(), p1: geom.sideB[0], p2: geom.sideB[1] },
-    ];
-  }
-
-  if (ent.type === 'polyline' && ent.vertices.length >= 2) {
-    const rawPts = samplePolyline(ent.vertices, ent.closed);
-    // Strip duplicated closing seam point so closed offset chains don't get a zero-length closing segment
-    const pts =
-      ent.closed && rawPts.length > 2 && dist(rawPts[0], rawPts[rawPts.length - 1]) < 1e-6
-        ? rawPts.slice(0, -1)
-        : rawPts;
-    const leftPts = offsetVertexChain(pts, distance, ent.closed);
-    const rightPts = offsetVertexChain(pts, -distance, ent.closed);
-
-    if (!ent.closed && closeEnds !== 'none') {
-      const capBulge = closeEnds === 'arc' ? -1 : 0;
-      const verts: PolylineVertex[] = leftPts.map((p, i) => ({
-        x: p.x,
-        y: p.y,
-        bulge: i === leftPts.length - 1 ? capBulge : 0,
-      }));
-      for (let i = rightPts.length - 1; i >= 0; i--) {
-        verts.push({
-          x: rightPts[i].x,
-          y: rightPts[i].y,
-          bulge: i === 0 ? capBulge : 0,
-        });
-      }
-      return [
-        {
-          ...base,
-          layer: ent.layer,
-          color: ent.color,
-          linetype: ent.linetype,
-          lineweight: ent.lineweight,
-          ltscale: ent.ltscale,
-          id: createId(),
-          type: 'polyline',
-          vertices: verts,
-          closed: true,
-        },
-      ];
-    }
-
-    return [
-      {
-        ...ent,
-        id: createId(),
-        vertices: leftPts.map((p) => ({ x: p.x, y: p.y })),
-      },
-      {
-        ...ent,
-        id: createId(),
-        vertices: rightPts.map((p) => ({ x: p.x, y: p.y })),
-      },
-    ];
-  }
-
-  if (ent.type === 'circle') {
-    const out: CadEntity[] = [
-      { ...ent, id: createId(), radius: ent.radius + distance },
-    ];
-    if (ent.radius - distance > 1e-6) {
-      out.push({ ...ent, id: createId(), radius: ent.radius - distance });
-    }
-    return out;
-  }
-
-  return [];
+  return offsetEntitySymmetricDetailed(ent, distance, closeEnds, doc).entities;
 }
 
 /**
@@ -827,6 +884,11 @@ export interface GeometryDoctorReport {
   polylinesSimplified: number;
   /** Repeated / near-repeated polyline vertices removed (e.g. DXF rectangles whose last point repeats the first). */
   verticesCleaned: number;
+  /**
+   * Hidden lines, arcs, circles, points and polylines (HIDEOBJECTS, layer off or frozen) in scope that every step left
+   * alone, as OVERKILL does. Objects on locked layers are left alone too but are not counted here (they are visible).
+   */
+  hiddenSkipped?: number;
   /** IDs of edited entities as they exist in `doc` after the fix (changed or newly created). */
   changedIds: string[];
   /** IDs of input entities that the fix deletes (zero-length, duplicates, merged originals). */
@@ -869,8 +931,17 @@ export function formatGeometryDoctorSummary(r: Omit<GeometryDoctorReport, 'doc' 
     branched > 0
       ? ` ${GEOMETRY_DOCTOR_BRANCH_NOTE(branched)}`
       : '';
-  return `Geometry Doctor: ${fixes}. ${open === 0 ? 'No open endpoints remain.' : `${plural(open, 'open endpoint')} remain (join or close them before cutting).`}${branchNote}`;
+  return `Geometry Doctor: ${fixes}. ${open === 0 ? 'No open endpoints remain.' : `${plural(open, 'open endpoint')} remain (join or close them before cutting).`}${branchNote}${geometryDoctorHiddenNote(r.hiddenSkipped ?? 0)}`;
 }
+
+/** " N hidden objects were skipped." (the OVERKILL sentence, overkillHiddenText) or '' when none were. */
+export function geometryDoctorHiddenNote(hidden: number): string {
+  if (hidden <= 0) return '';
+  return hidden === 1 ? ' 1 hidden object was skipped.' : ` ${hidden} hidden objects were skipped.`;
+}
+
+/** The object types Geometry Doctor fixes (zero-length, duplicates, heal, join, simplify): the OVERKILL types. */
+const GEOMETRY_DOCTOR_TYPES: ReadonlySet<CadEntity['type']> = new Set(['line', 'arc', 'circle', 'point', 'polyline']);
 
 /** Remove consecutive repeated vertices and a closing vertex that repeats the first one (within `closeTol`). */
 function cleanPolylineVertices(
@@ -954,6 +1025,12 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
   const noPrintLayers = new Set(doc.layers.filter((l) => l.printable === false).map((l) => l.name));
   // (generated CAM kerf toolpaths count as reference too: they are never healed, simplified or de-duplicated)
   const isRef = (e: CadEntity): boolean => noPrintLayers.has(e.layer) || NON_PART_LAYER_RE.test(e.layer) || Boolean(e.camKerf);
+  // Only what the user can see and edit is fixed. Hidden objects (HIDEOBJECTS, layer off or frozen) are never changed,
+  // deleted or used as the reason to change a visible object, in any step (the shared rule of OVERKILL).
+  const canFix = (e: CadEntity): boolean => canEdit(e) && !isRef(e) && isEntityVisible(e, doc);
+  const hiddenSkipped = doc.entities.filter(
+    (e) => GEOMETRY_DOCTOR_TYPES.has(e.type) && (!scope || scope.has(e.id)) && !isEntityLocked(e, doc) && !isRef(e) && !isEntityVisible(e, doc),
+  ).length;
   let zeroLengthRemoved = 0;
   let duplicatesRemoved = 0;
   let collinearMerged = 0;
@@ -964,11 +1041,11 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
   let polylinesSimplified = 0;
   let verticesCleaned = 0;
 
-  // 1. Remove zero-length / degenerate entities (never mutate locked or out-of-scope entities!)
+  // 1. Remove zero-length / degenerate entities (never mutate locked, hidden or out-of-scope entities!)
   const zeroIds = new Set(
     selectZeroLengthEntities(working, 1e-5).filter((id) => {
       const ent = working.entities.find((x) => x.id === id);
-      return ent ? canEdit(ent) && !isRef(ent) : false;
+      return ent ? canFix(ent) : false;
     }),
   );
   zeroLengthRemoved = zeroIds.size;
@@ -995,8 +1072,9 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
       nextUnlocked = nextUnlocked.filter((e) => !dupIds.has(e.id));
     }
     // Catch editable LINEs drawn exactly on top of a straight polyline edge (e.g. a stray duplicate of a panel's top edge)
+    // Only a visible line can be the redundant one: OVERKILL and selectDuplicateEntities leave hidden objects alone too.
     const coveredIds = selectLinesCoveredByPolylineEdges(
-      nextUnlocked,
+      nextUnlocked.filter((e) => isEntityVisible(e, working)),
       [...lockedEntities, ...nextUnlocked].filter((e) => isEntityVisible(e, working) && !isRef(e)),
       Math.min(gapTol, 1e-3),
     );
@@ -1009,13 +1087,13 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
     }
   }
 
-  // 3. Heal micro-gaps on open polylines and snap near-touching dangling line endpoints (skip locked!)
+  // 3. Heal micro-gaps on open polylines and snap near-touching dangling line endpoints (skip locked and hidden!)
   if (opts.healMicroGaps ?? true) {
     // Clean repeated vertices, drop a closing vertex that repeats the start (DXF "closed rectangle with 5 points"),
     // and close open polylines whose start/end are within gapTol — the near-duplicate end point is dropped so the
     // closing segment lands exactly on the start corner instead of leaving a micro-edge.
     working.entities = working.entities.map((e) => {
-      if (!canEdit(e) || isRef(e) || e.type !== 'polyline' || e.vertices.length < 2) return e;
+      if (!canFix(e) || e.type !== 'polyline' || e.vertices.length < 2) return e;
       let closed = e.closed;
       let verts: PolylineVertex[] = e.vertices;
       let changed = false;
@@ -1075,7 +1153,7 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
     };
 
     // Snap only editable dangling/open line endpoints within gapTol
-    const lines = working.entities.filter((e): e is LineEntity => e.type === 'line' && canEdit(e) && !isRef(e));
+    const lines = working.entities.filter((e): e is LineEntity => e.type === 'line' && canFix(e));
     const isConnected = (lineIdx: number, key: 'p1' | 'p2'): boolean => {
       const selfId = lines[lineIdx].id;
       const p = lines[lineIdx][key];
@@ -1126,7 +1204,7 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
       const postZero = new Set(
         selectZeroLengthEntities(working, 1e-5).filter((id) => {
           const ent = working.entities.find((x) => x.id === id);
-          return ent ? canEdit(ent) && !isRef(ent) : false;
+          return ent ? canFix(ent) : false;
         }),
       );
       if (postZero.size > 0) {
@@ -1248,7 +1326,7 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
     // 3c. Healing can turn a near-duplicate into an exact duplicate (e.g. an open copy of a closed panel):
     // remove those too, otherwise the part is cut twice.
     if ((opts.removeDuplicates ?? true) && (loopsClosed > 0 || microGapsHealed > 0 || outlinesJoined > 0 || verticesCleaned > 0)) {
-      const editable = working.entities.filter((e) => canEdit(e) && !isRef(e));
+      const editable = working.entities.filter(canFix);
       const lateDupIds = new Set(selectDuplicateEntities({ ...working, entities: editable }, Math.min(gapTol, 1e-3)));
       if (lateDupIds.size > 0) {
         duplicatesRemoved += lateDupIds.size;
@@ -1257,10 +1335,10 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
     }
   }
 
-  // 4. Optional Douglas-Peucker simplification & arc fitting on UNLOCKED noisy polylines
+  // 4. Optional Douglas-Peucker simplification & arc fitting on UNLOCKED, VISIBLE noisy polylines
   if (opts.simplifyTolerance && opts.simplifyTolerance > 0) {
     working.entities = working.entities.map((e) => {
-      if (canEdit(e) && !isRef(e) && e.type === 'polyline' && e.vertices.length >= 5 && e.vertices.every((v) => !v.bulge)) {
+      if (canFix(e) && e.type === 'polyline' && e.vertices.length >= 5 && e.vertices.every((v) => !v.bulge)) {
         const simp = simplifyPolylineDP(e.vertices, opts.simplifyTolerance!);
         const nextVerts = opts.fitArcs ? fitArcsToMicroSegments(simp, opts.simplifyTolerance!) : simp.map((p) => ({ x: p.x, y: p.y }));
         // Never collapse a closed outline into a 2-point "lens"
@@ -1304,6 +1382,7 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
     outlinesBranched,
     polylinesSimplified,
     verticesCleaned,
+    hiddenSkipped,
     changedIds: autoFix ? changedIds : [],
     removedIds: autoFix ? removedIds : [],
     remainingOpenLoops,
@@ -1315,11 +1394,18 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
 // FR-011: Associative Array Live Update, Block Divide/Measure & Advanced PEDIT
 // ============================================================================
 
+/** What ARRAYEDIT unlinked because the copies it pointed at are no longer in the array. */
+export interface ArrayEditDetached {
+  dimensions: number;
+  hatches: number;
+  constraints: number;
+}
+
 export function updateAssociativeArray(
   doc: CadDocument,
   arrayId: string,
   patch: Partial<AssociativeArrayMeta>,
-): { doc: CadDocument; itemCount: number; error?: string; warning?: string; movedCenter?: Point2D } {
+): { doc: CadDocument; itemCount: number; error?: string; detached?: ArrayEditDetached; movedCenter?: Point2D } {
   const members = doc.entities.filter((e) => e.arrayMeta?.arrayId === arrayId);
   if (members.length === 0) return { doc, itemCount: 0 };
   if (members.some((e) => isEntityLocked(e, doc))) {
@@ -1330,10 +1416,15 @@ export function updateAssociativeArray(
   const remaining = doc.entities.filter((e) => e.arrayMeta?.arrayId !== arrayId);
   const strip = (e: CadEntity): CadEntity => ({ ...cloneEntity(e), arrayMeta: undefined });
 
-  /** Copies (without the sources) for a source set — the same generators the Array dialog used. */
-  const generate = (srcs: CadEntity[], m: AssociativeArrayMeta): CadEntity[] | null => {
+  /**
+   * Copies (without the sources) for a source set — the same generators the Array dialog used. `older` places a path
+   * array as earlier releases did, only to recognise saved arrays: `start` counted from the path's start with the
+   * reference point on each place (before arraypath-kilde-paa-sti), `legacy` also before the closed-path fix.
+   */
+  type OlderPlaces = 'start' | 'legacy' | undefined;
+  const generate = (srcs: CadEntity[], m: AssociativeArrayMeta, older?: OlderPlaces): CadEntity[] | null => {
     if (m.kind === 'rect') {
-      return createRectangularArray(srcs, Math.max(1, m.rows ?? 2), Math.max(1, m.cols ?? 2), m.rowSpacing ?? 20, m.colSpacing ?? 20);
+      return createRectangularArray(srcs, Math.max(1, m.rows ?? 2), Math.max(1, m.cols ?? 2), m.rowSpacing ?? 20, m.colSpacing ?? 20, m.angle ?? 0);
     }
     if (m.kind === 'polar' && m.center) {
       return createPolarArray(srcs, m.center, Math.max(2, m.count ?? 6), m.fillAngleDeg ?? 360, m.rotateItems ?? true, doc);
@@ -1341,9 +1432,10 @@ export function updateAssociativeArray(
     if (m.kind === 'path' && m.pathEntityId) {
       const pathEnt = remaining.find((e) => e.id === m.pathEntityId);
       if (!pathEnt) return null;
+      const options = older ? { fromPathStart: true, legacy: older === 'legacy' } : {};
       return m.pathMode === 'distance' && (m.pathSpacing ?? 0) > 0
-        ? createPathArray(srcs, pathEnt, doc, 'distance', m.pathSpacing!, m.rotateItems ?? true)
-        : createPathArray(srcs, pathEnt, doc, 'count', Math.max(2, m.count ?? 5), m.rotateItems ?? true);
+        ? createPathArray(srcs, pathEnt, doc, 'distance', m.pathSpacing!, m.rotateItems ?? true, options)
+        : createPathArray(srcs, pathEnt, doc, 'count', Math.max(2, m.count ?? 5), m.rotateItems ?? true, options);
     }
     return null;
   };
@@ -1460,27 +1552,50 @@ export function updateAssociativeArray(
   const sources = ids.map((id) => byId.get(id)!).map(strip);
   const nSrc = sources.length;
   for (const s of sources) if (s.groupId) foreignGroups.add(s.groupId); // also for inferred (older) originals
+  /**
+   * The place of generated copy `g` in the array: its item and which original it copies. Copy k of the old array is
+   * copy k of the new one (rectangular: the same row and column), so whatever points at it follows it to its new
+   * place. The generators write each item's copies together, in the order of the originals.
+   */
+  const slotOf = (m: AssociativeArrayMeta, g: number): string => {
+    const item = Math.floor(g / nSrc) + 1;
+    const s = g % nSrc;
+    if (m.kind !== 'rect') return `${item},${s}`;
+    const cols = Math.max(1, Math.min(100, Math.round(Math.max(1, m.cols ?? 2))));
+    return `${Math.floor(item / cols)},${item % cols},${s}`;
+  };
+  /** Member index of each place of the current array, found while the stored layout is verified. */
+  let oldSlots = new Map<string, number>();
   // The stored layout must still regenerate EXACTLY the existing copies — an erased, added, moved or edited copy
   // (or a moved path) would otherwise be silently restored, deleted or overwritten by Update.
   // (An older array reduced to one object is rebuilt from it, as before: nothing is overwritten.)
   let movedCenter: Point2D | undefined;
   if (oldMeta.sourceIds || members.length > 1) {
-    const verify = (m: AssociativeArrayMeta): 'added' | 'erased' | 'changed' | null => {
-      const regenerated = generate(sources, m);
+    const verify = (m: AssociativeArrayMeta, older?: OlderPlaces): 'added' | 'erased' | 'changed' | null => {
+      const regenerated = generate(sources, m, older);
       const expected = nSrc + (regenerated?.length ?? -1);
       if (!regenerated) return 'changed';
       resetRefs(regenerated);
       if (members.length > expected) return 'added';
       if (members.length < expected) return 'erased';
       const used = new Set<number>(ids.map((id) => members.findIndex((e) => e.id === id)));
-      for (const g of regenerated) {
+      const slots = new Map<string, number>();
+      for (const [j, g] of regenerated.entries()) {
         const i = findMember(g, used);
         if (i < 0) return 'changed';
         used.add(i);
+        slots.set(slotOf(m, j), i);
       }
+      oldSlots = slots;
       return null;
     };
     let problem = verify(oldMeta);
+    // A path array saved by an earlier release: counted from the path's start, so a source elsewhere on the path had
+    // uneven places or a copy on top of it; before the closed-path fix also one place on top of the original (and a
+    // vertex took the incoming direction). Opening the drawing keeps it as saved; when it is edited and it matches
+    // exactly what that release made, it is rebuilt below with the places counted from the source.
+    if (problem && oldMeta.kind === 'path' && verify(oldMeta, 'start') === null) problem = null;
+    if (problem && oldMeta.kind === 'path' && verify(oldMeta, 'legacy') === null) problem = null;
     // A polar array moved as a whole (MOVE does not update the stored center): find the moved center by
     // matching the extents of the regenerated set to the members, and accept it only if EVERY copy then matches.
     if (problem === 'changed' && oldMeta.kind === 'polar' && oldMeta.center) {
@@ -1552,15 +1667,20 @@ export function updateAssociativeArray(
   }
   const fresh = generate(sources, meta);
   if (!fresh) return { doc, itemCount: members.length, error: 'This array cannot be rebuilt. Nothing was changed.' };
-  // Copies that stay where they are keep their ids (and group ids), so dimensions, hatches and links that point
-  // at them stay attached; only really new copies get new ids.
-  resetRefs(fresh);
+  // A copy whose place (item, or row and column) is still in the array keeps its id and group id, also when it
+  // moves, so dimensions, hatches and constraints on it follow it; only copies in new places get new ids
+  // (arrayedit-vinkelmaal-01: copy 1 of 8 holes is copy 1 of 6 holes, and the angle to it becomes 60°).
   const kept = new Set<number>(ids.map((id) => members.findIndex((e) => e.id === id)));
-  for (const g of fresh) {
-    const i = findMember(g, kept);
-    if (i >= 0) kept.add(i);
+  const keptIds = new Map<string, string>();
+  for (const [j, g] of fresh.entries()) {
+    const i = oldSlots.get(slotOf(meta, j));
+    const old = i === undefined ? undefined : members[i];
+    if (!old || old.type !== g.type || kept.has(i!)) continue;
+    kept.add(i!);
+    keptIds.set(g.id, old.id);
+    if (g.groupId && old.groupId && !keptIds.has(g.groupId)) keptIds.set(g.groupId, old.groupId);
   }
-  const rename = (s: string) => refMap.get(s) ?? s;
+  const rename = (s: string) => keptIds.get(s) ?? s;
   const copies = fresh.map((e): CadEntity => {
     const c = { ...e, id: rename(e.id), ...(e.groupId ? { groupId: rename(e.groupId) } : {}) } as CadEntity;
     if (c.type === 'dimension') {
@@ -1571,21 +1691,29 @@ export function updateAssociativeArray(
     return c;
   });
   const removed = new Set(members.filter((_, i) => !kept.has(i)).map((e) => e.id));
-  // Dimensions/hatches attached to removed copies keep their shape; their links to the removed copies are cleared.
-  let dependents = 0;
+  // Anything attached to a copy that no longer exists loses that link. A dimension shows `?` instead of its value,
+  // so the old value never looks like a measurement of the new array; hatches keep their shape. All are counted.
+  const detached: ArrayEditDetached = { dimensions: 0, hatches: 0, constraints: 0 };
   const unlink = (e: CadEntity): CadEntity => {
     if (e.type === 'dimension' && [e.assocRef1, e.assocRef2, e.assocRef3].some((r) => r && removed.has(r.entityId))) {
-      dependents++;
+      detached.dimensions++;
       const r = (ref: typeof e.assocRef1) => (ref && removed.has(ref.entityId) ? undefined : ref);
-      return { ...e, assocRef1: r(e.assocRef1), assocRef2: r(e.assocRef2), assocRef3: r(e.assocRef3) };
+      return withLostDimensionValue({ ...e, assocRef1: r(e.assocRef1), assocRef2: r(e.assocRef2), assocRef3: r(e.assocRef3) });
     }
-    if (e.type === 'hatch' && (e.associativeIds ?? []).some((id) => id && removed.has(id))) {
-      dependents++;
+    if ((e.type === 'hatch' || e.type === 'gradient') && (e.associativeIds ?? []).some((id) => id && removed.has(id))) {
+      detached.hatches++;
       const ids2 = (e.associativeIds ?? []).map((id) => (id && removed.has(id) ? null : id));
       return { ...e, associativeIds: ids2.some(Boolean) ? ids2 : undefined };
     }
     return e;
   };
+  const constraints = removed.size && doc.constraints?.length
+    ? doc.constraints.filter((c) => {
+        const gone = c.entityIds.some((id) => removed.has(id));
+        if (gone) detached.constraints++;
+        return !gone;
+      })
+    : doc.constraints;
   const keptRemaining = removed.size ? remaining.map(unlink) : remaining;
   // Paper-space (layout) dimensions can point at model objects too — same rule there.
   const layouts = removed.size
@@ -1623,11 +1751,14 @@ export function updateAssociativeArray(
   });
 
   return {
-    doc: { ...doc, entities: ordered, ...(layouts !== doc.layouts && layouts.some((l, i) => l !== doc.layouts[i]) ? { layouts } : {}) },
+    doc: {
+      ...doc,
+      entities: ordered,
+      ...(layouts !== doc.layouts && layouts.some((l, i) => l !== doc.layouts[i]) ? { layouts } : {}),
+      ...(constraints !== doc.constraints && detached.constraints ? { constraints } : {}),
+    },
     itemCount: created.length,
-    ...(dependents
-      ? { warning: `${dependents} dimension(s) or hatch(es) were attached to copies that this update removes; they keep their shape, and their link to those copies was removed.` }
-      : {}),
+    ...(detached.dimensions || detached.hatches || detached.constraints ? { detached } : {}),
     ...(movedCenter ? { movedCenter } : {}),
   };
 
@@ -1672,63 +1803,139 @@ export function divideOrMeasureWithBlock(
   alignWithCurve = true,
 ): InsertEntity[] {
   if (!doc.blocks[blockName] || !(countOrSpacing > 0)) return [];
-  const pts: Point2D[] = [];
-  if (ent.type === 'line') pts.push(ent.p1, ent.p2);
-  else if (ent.type === 'polyline') pts.push(...samplePolyline(ent.vertices, ent.closed));
-  else if (ent.type === 'arc' || ent.type === 'circle') {
-    const steps = 64;
-    const a0 = ent.type === 'arc' ? ent.startAngle : 0;
-    const sweep =
-      ent.type === 'circle'
-        ? Math.PI * 2
-        : ent.clockwise
-          ? -(((ent.startAngle - ent.endAngle) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)
-          : (((ent.endAngle - ent.startAngle) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
-    for (let i = 0; i <= steps; i++) {
-      const a = a0 + (sweep * i) / steps;
-      pts.push(pt(ent.center.x + ent.radius * Math.cos(a), ent.center.y + ent.radius * Math.sin(a)));
+
+  const collectTargets = (total: number, isClosed: boolean): number[] => {
+    const out: number[] = [];
+    if (mode === 'divide') {
+      const n = Math.max(2, Math.round(countOrSpacing));
+      for (let i = isClosed ? 0 : 1; i < n; i++) out.push((total * i) / n);
+    } else {
+      for (let k = 1; ; k++) {
+        const d = k * countOrSpacing;
+        if (d < total - 1e-5) {
+          out.push(d);
+        } else {
+          if (isClosed && Math.abs(d - total) <= 1e-5) out.push(0);
+          break;
+        }
+      }
+    }
+    return out;
+  };
+
+  const placements: Array<{ pos: Point2D; rot: number }> = [];
+
+  if (ent.type === 'line') {
+    const total = dist(ent.p1, ent.p2);
+    if (total < EPS) return [];
+    const rot = alignWithCurve ? angleBetweenPoints(ent.p1, ent.p2) : 0;
+    for (const d of collectTargets(total, false)) {
+      const t = d / total;
+      placements.push({
+        pos: pt(ent.p1.x + (ent.p2.x - ent.p1.x) * t, ent.p1.y + (ent.p2.y - ent.p1.y) * t),
+        rot,
+      });
+    }
+  } else if (ent.type === 'circle') {
+    const total = TWO_PI * ent.radius;
+    if (total < EPS) return [];
+    for (const d of collectTargets(total, true)) {
+      const a = d / ent.radius;
+      placements.push({
+        pos: polarPoint(ent.center, ent.radius, a),
+        rot: alignWithCurve ? a + Math.PI / 2 : 0,
+      });
+    }
+  } else if (ent.type === 'arc') {
+    const total = arcLength(ent);
+    if (total < EPS) return [];
+    const sweep = ent.clockwise
+      ? -arcSweepCCW(ent.endAngle, ent.startAngle)
+      : arcSweepCCW(ent.startAngle, ent.endAngle);
+    const tangentOffset = ent.clockwise ? -Math.PI / 2 : Math.PI / 2;
+    for (const d of collectTargets(total, false)) {
+      const a = ent.startAngle + sweep * (d / total);
+      placements.push({
+        pos: polarPoint(ent.center, ent.radius, a),
+        rot: alignWithCurve ? a + tangentOffset : 0,
+      });
+    }
+  } else if (ent.type === 'polyline') {
+    const pieces = decomposePolyline(ent.vertices, ent.closed);
+    const segLens = pieces.map((pc) => (pc.kind === 'line' ? dist(pc.p1, pc.p2) : arcLength(pc.arc)));
+    const total = segLens.reduce((a, b) => a + b, 0);
+    if (total < EPS) return [];
+    for (const targetD of collectTargets(total, ent.closed)) {
+      let acc = 0;
+      for (let i = 0; i < pieces.length; i++) {
+        const sl = segLens[i];
+        if (sl < EPS && targetD <= 1e-7 && i < pieces.length - 1) continue;
+        if (acc + sl >= targetD - 1e-6) {
+          const localT = sl > EPS ? Math.max(0, Math.min(1, (targetD - acc) / sl)) : 0;
+          const pc = pieces[i];
+          if (pc.kind === 'line') {
+            const pos =
+              targetD <= 1e-7 && ent.vertices.length > 0
+                ? pt(ent.vertices[0].x, ent.vertices[0].y)
+                : pt(pc.p1.x + (pc.p2.x - pc.p1.x) * localT, pc.p1.y + (pc.p2.y - pc.p1.y) * localT);
+            placements.push({ pos, rot: alignWithCurve ? angleBetweenPoints(pc.p1, pc.p2) : 0 });
+          } else {
+            const sweep = pc.arc.clockwise
+              ? -arcSweepCCW(pc.arc.endAngle, pc.arc.startAngle)
+              : arcSweepCCW(pc.arc.startAngle, pc.arc.endAngle);
+            const a = pc.arc.startAngle + sweep * localT;
+            const pos =
+              targetD <= 1e-7 && ent.vertices.length > 0
+                ? pt(ent.vertices[0].x, ent.vertices[0].y)
+                : polarPoint(pc.arc.center, pc.arc.radius, a);
+            const rot = alignWithCurve ? a + (pc.arc.clockwise ? -Math.PI / 2 : Math.PI / 2) : 0;
+            placements.push({ pos, rot });
+          }
+          break;
+        }
+        acc += sl;
+      }
+    }
+  } else if (ent.type === 'ellipse' || ent.type === 'spline') {
+    const isClosed =
+      ent.type === 'spline'
+        ? ent.closed
+        : ent.startAngle === undefined ||
+          ent.endAngle === undefined ||
+          Math.abs(ent.endAngle - ent.startAngle) >= TWO_PI - 1e-4;
+    const pts = ent.type === 'ellipse' ? sampleEllipse(ent, 128) : sampleSplineEntity(ent, 24);
+    if (pts.length < 2) return [];
+    const cumLen = [0];
+    for (let i = 1; i < pts.length; i++) cumLen.push(cumLen[i - 1] + dist(pts[i - 1], pts[i]));
+    const totalLen = cumLen[cumLen.length - 1];
+    if (totalLen < EPS) return [];
+    for (const targetD of collectTargets(totalLen, isClosed)) {
+      let segIdx = 0;
+      while (segIdx < cumLen.length - 2 && cumLen[segIdx + 1] < targetD) segIdx++;
+      const segLen = Math.max(1e-9, cumLen[segIdx + 1] - cumLen[segIdx]);
+      const t = Math.max(0, Math.min(1, (targetD - cumLen[segIdx]) / segLen));
+      const p0 = pts[segIdx];
+      const p1 = pts[segIdx + 1];
+      placements.push({
+        pos: pt(p0.x + (p1.x - p0.x) * t, p0.y + (p1.y - p0.y) * t),
+        rot: alignWithCurve ? angleBetweenPoints(p0, p1) : 0,
+      });
     }
   } else {
     return [];
   }
 
-  if (pts.length < 2) return [];
-  const cumLen = [0];
-  for (let i = 1; i < pts.length; i++) cumLen.push(cumLen[i - 1] + dist(pts[i - 1], pts[i]));
-  const totalLen = cumLen[cumLen.length - 1];
-  if (totalLen < 1e-6) return [];
-
-  const sampleDistances: number[] = [];
-  if (mode === 'divide') {
-    const n = Math.max(2, Math.floor(countOrSpacing));
-    for (let i = 1; i < n; i++) sampleDistances.push((totalLen * i) / n);
-  } else {
-    for (let d = countOrSpacing; d < totalLen - 1e-6; d += countOrSpacing) sampleDistances.push(d);
-  }
-
-  const out: InsertEntity[] = [];
   const base = makeBaseProps(doc);
-  for (const targetD of sampleDistances) {
-    let segIdx = 0;
-    while (segIdx < cumLen.length - 2 && cumLen[segIdx + 1] < targetD) segIdx++;
-    const segLen = Math.max(1e-9, cumLen[segIdx + 1] - cumLen[segIdx]);
-    const t = (targetD - cumLen[segIdx]) / segLen;
-    const p0 = pts[segIdx];
-    const p1 = pts[segIdx + 1];
-    const pos = pt(p0.x + (p1.x - p0.x) * t, p0.y + (p1.y - p0.y) * t);
-    const rot = alignWithCurve ? angleBetweenPoints(p0, p1) : 0;
-    out.push({
-      ...base,
-      id: createId(),
-      type: 'insert',
-      blockName,
-      position: pos,
-      scaleX: 1,
-      scaleY: 1,
-      rotation: rot,
-    });
-  }
-  return out;
+  return placements.map(({ pos, rot }) => ({
+    ...base,
+    id: createId(),
+    type: 'insert',
+    blockName,
+    position: pos,
+    scaleX: 1,
+    scaleY: 1,
+    rotation: rot,
+  }));
 }
 
 const PEDIT_POINT_INDEXED_KINDS = new Set<ParametricConstraint['kind']>([
@@ -2144,15 +2351,29 @@ export function remapPolylineConstraintsAfterTopologyChange(
  * that has a UNIQUE match `j` in `targetVerts` within `tol` in guaranteed O((V1 + V2) log V2) worst-case time
  * (immune to same-X bands, microscopic clusters, and collinear adversarial distributions!).
  */
+let lastVertexMatchWorkSteps = 0;
+
+/** Reset/read deterministic KD-tree build + query work count for `findUniqueVertexMatchMap`. */
+export function resetVertexMatchWorkSteps(): void {
+  lastVertexMatchWorkSteps = 0;
+}
+
+export function getLastVertexMatchWorkSteps(): number {
+  return lastVertexMatchWorkSteps;
+}
+
 export function findUniqueVertexMatchMap(
   sourceVerts: readonly Point2D[],
   targetVerts: readonly Point2D[],
   tol = 1e-6,
 ): Map<number, number> {
+  let workSteps = 0;
   const vertexMap = new Map<number, number>();
   const newN = targetVerts.length;
   const oldN = sourceVerts.length;
-  if (oldN === 0 || newN === 0) return vertexMap;
+  if (oldN === 0 || newN === 0) {
+    return vertexMap;
+  }
 
   const px = new Float64Array(newN);
   const py = new Float64Array(newN);
@@ -2206,6 +2427,7 @@ export function findUniqueVertexMatchMap(
     let minY = Infinity;
     let maxY = -Infinity;
     for (let k = lo; k < hi; k++) {
+      workSteps++;
       const idx = order[k];
       const x = px[idx];
       const y = py[idx];
@@ -2245,6 +2467,7 @@ export function findUniqueVertexMatchMap(
     let sp = 0;
     stack[sp++] = root;
     while (sp > 0 && !ambiguous) {
+      workSteps++;
       const u = stack[--sp];
       // Exact squared Euclidean distance from (vx, vy) to node AABB (prunes diagonal non-matching clusters in O(1)!)
       const dxBox = vx < nodeMinX[u] ? nodeMinX[u] - vx : vx > nodeMaxX[u] ? vx - nodeMaxX[u] : 0;
@@ -2256,6 +2479,7 @@ export function findUniqueVertexMatchMap(
       if (l === -1) {
         const end = nodeEnd[u];
         for (let k = nodeStart[u]; k < end; k++) {
+          workSteps++;
           const j = order[k];
           const dx = vx - px[j];
           const dy = vy - py[j];
@@ -2274,6 +2498,7 @@ export function findUniqueVertexMatchMap(
     }
     if (match !== -1 && !ambiguous) vertexMap.set(i, match);
   }
+  lastVertexMatchWorkSteps += workSteps;
   return vertexMap;
 }
 
@@ -3976,18 +4201,11 @@ export function detectEnclosedLoopsWithGapTol(
   if (outerLoop && outerLoop.length >= 3) {
     // Also detect any closed entity islands inside the bridged outer loop
     const islands: Point2D[][] = [];
-    for (const e of doc.entities) {
+    // The same closed objects as detectEnclosedLoops (circle of two half arcs, objects inside blocks;
+    // hatch-to-buer-01), sampled as extractClosedLoop so each island links back to its object.
+    for (const e of boundaryCandidateEntities(doc)) {
       if (!isEntityVisible(e, doc)) continue;
-      let pts: Point2D[] | null = null;
-      if (e.type === 'circle') {
-        // Same 64-point sampling as extractClosedLoop, so the island links back to its circle.
-        pts = Array.from({ length: 64 }, (_, i) => {
-          const a = (i * Math.PI * 2) / 64;
-          return pt(e.center.x + e.radius * Math.cos(a), e.center.y + e.radius * Math.sin(a));
-        });
-      } else if (e.type === 'polyline' && e.closed && e.vertices.length >= 3) {
-        pts = samplePolyline(e.vertices, true);
-      }
+      const pts = extractClosedLoop(e);
       if (pts && pts.length >= 3 && Math.abs(polygonArea(pts)) < Math.abs(polygonArea(outerLoop)) - 1e-4) {
         if (pointInPolygon(pts[0], outerLoop)) islands.push(pts);
       }

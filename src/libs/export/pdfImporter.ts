@@ -1,3 +1,4 @@
+import { CJK_PDF_FACE_EM, CJK_TEXT_RE, HELVETICA_CAP_EM, SYMBOL_CAP_EM } from '@core/textMetrics';
 import {
   bboxCenter,
   bboxSize,
@@ -6,6 +7,7 @@ import {
   Matrix2D,
   matApply,
   matIdentity,
+  matInvert,
   matMultiply,
   Point2D,
   pointInPolygon,
@@ -22,6 +24,8 @@ import {
   Layer,
   LinetypeName,
 } from '@core/index';
+import { decomposeAccentedGreek, decomposeLatinDiacritic, helveticaAdvanceEm, PDF_SYMBOL_MAP, standardPdfFontMetrics } from './pdfUnicodeAndImages';
+import { joinPdfTextRuns, type PdfDividerSegment, type PdfTextRun } from './pdfTextJoin';
 
 /**
  * Pure TypeScript PDFIMPORT — ZERO external dependencies!
@@ -46,6 +50,8 @@ const MAX_CMAP_DEST_BYTES = 512;
 const MAX_TOTAL_DECODED_TEXT_CHARS = 2_000_000;
 const MAX_PDF_FONTS = 512;
 const MAX_PDF_OCGS = 512;
+/** A TJ adjustment wider than this (thousandths of an em) is a gap between fields, not a word space. */
+const TJ_FIELD_GAP = 1000;
 const GEOMETRY_LAYER = 'PDF_Geometry';
 const TEXT_LAYER = 'PDF_Text';
 
@@ -67,6 +73,8 @@ export interface PdfImportResult {
   pageCount: number;
   vectorCount: number;
   textCount: number;
+  /** Text pieces (often single letters) joined into words and lines: `pieces` became `texts`. */
+  joinedTexts: { pieces: number; texts: number };
   layers: string[];
   rawTexts: string[];
 }
@@ -717,6 +725,14 @@ interface PdfFont {
   bold: boolean;
   italic: boolean;
   family: 'sans' | 'mono' | 'serif';
+  /** Capital height in em: an imported text's height is the height of its capitals. */
+  capEm: number;
+  /** The standard Helvetica or Helvetica-Bold without /Widths or ToUnicode, as Desk2D's PDF writer refers to it. */
+  standardHelvetica?: boolean;
+  /** BaseFont without a subset prefix. */
+  name?: string;
+  /** The glyph widths come from the PDF (so where a piece ends is known), and the font writes horizontally. */
+  widthsKnown?: boolean;
 }
 
 const DEFAULT_FONT: PdfFont = {
@@ -726,7 +742,18 @@ const DEFAULT_FONT: PdfFont = {
   bold: false,
   italic: false,
   family: 'sans',
+  capEm: HELVETICA_CAP_EM,
 };
+
+/** Capital height of a PDF font in em: its FontDescriptor's /CapHeight, else that of the standard font it names. */
+function fontCapEm(file: PdfFile, dict: PdfDict, symbolFont: boolean, family: PdfFont['family']): number {
+  if (symbolFont) return SYMBOL_CAP_EM;
+  const descendant = file.dictOf(file.arrayOf(dict.get('DescendantFonts'))?.[0]);
+  const descriptor = file.dictOf(dict.get('FontDescriptor')) ?? file.dictOf(descendant?.get('FontDescriptor'));
+  const cap = (file.numberOf(descriptor?.get('CapHeight')) ?? 0) / 1000;
+  if (cap >= 0.5 && cap <= 0.85) return cap;
+  return family === 'mono' ? 0.562 : family === 'serif' ? 0.662 : HELVETICA_CAP_EM;
+}
 
 /** WinAnsi codes 0x80..0x9F that differ from Latin-1 */
 const WIN_ANSI_HIGH: Record<number, string> = {
@@ -841,7 +868,16 @@ async function loadFont(file: PdfFile, dict: PdfDict | undefined): Promise<PdfFo
       }
     }
   }
-  const family = /courier|mono/i.test(baseName) ? 'mono' : /times|(?<!sans-?)serif/i.test(baseName) ? 'serif' : 'sans';
+  const standard14Meta = !composite && file.nameOf(dict.get('Subtype')) !== 'Type3'
+    ? standardPdfFontMetrics(baseName)
+    : null;
+  const standard14 = dict.get('Widths') === undefined ? standard14Meta : null;
+  const family = standard14Meta?.family ?? (/courier|mono/i.test(baseName) ? 'mono' : /times|(?<!sans-?)serif/i.test(baseName) ? 'serif' : 'sans');
+  // A composite font in a predefined Unicode CMap (UniGB-UTF16-H, UniJIS-UCS2-H …) carries UTF-16 code units.
+  const encodingName = file.nameOf(dict.get('Encoding')) ?? '';
+  const unicodeCodes = composite && /^Uni[A-Za-z]+-(?:UTF16|UCS2)-[HV]$/.test(encodingName);
+  // The standard Symbol font without ToUnicode: Desk2D writes Greek and maths signs in it.
+  const symbolFont = !composite && /^(?:[A-Z]{6}\+)?Symbol$/.test(baseName);
 
   let widths: Map<number, number>;
   let defaultWidth = family === 'mono' ? 600 : 500;
@@ -916,15 +952,47 @@ async function loadFont(file: PdfFile, dict: PdfDict | undefined): Promise<PdfFo
     decode: (code) => {
       const mapped = toUnicode?.get(code);
       if (mapped !== undefined) return mapped;
+      if (unicodeCodes) return String.fromCharCode(code);
       // Composite glyph IDs are meaningless without a ToUnicode map
       if (composite) return '';
+      if (symbolFont) return symbolCodeToUnicode().get(code) ?? String.fromCharCode(code);
       return WIN_ANSI_HIGH[code] ?? String.fromCharCode(code);
     },
-    width: (code) => widths.get(code) ?? defaultWidth,
-    bold: /bold|black|heavy/i.test(baseName),
-    italic: /italic|oblique/i.test(baseName),
+    width: (code) => widths.get(code) ?? (standard14 ? standard14.width(code) : defaultWidth),
+    bold: standard14?.bold ?? /bold|black|heavy/i.test(baseName),
+    italic: standard14?.italic ?? /italic|oblique/i.test(baseName),
     family,
+    capEm: standard14Meta && !file.numberOf(file.dictOf(dict.get('FontDescriptor'))?.get('CapHeight'))
+      ? standard14Meta.capEm
+      : fontCapEm(file, dict, symbolFont, family),
+    standardHelvetica: !composite && !cmapObj && dict.get('Widths') === undefined && /^Helvetica(?:-Bold)?$/.test(baseName),
+    name: baseName.replace(/^[A-Z]{6}\+/, ''),
+    widthsKnown: composite
+      ? !/-V$/.test(encodingName)
+      : file.nameOf(dict.get('Subtype')) !== 'Type3' && (dict.get('Widths') !== undefined || standard14 !== null),
   };
+}
+
+let symbolCodes: Map<number, string> | null = null;
+/** Character for each code of the standard Symbol font (the first Unicode character that Desk2D's PDF maps to it). */
+function symbolCodeToUnicode(): Map<number, string> {
+  if (!symbolCodes) {
+    symbolCodes = new Map();
+    for (const [char, { code }] of Object.entries(PDF_SYMBOL_MAP)) if (!symbolCodes.has(code)) symbolCodes.set(code, char);
+  }
+  return symbolCodes;
+}
+
+/** The letters Desk2D's PDF writer shows for a text whose accents or strokes it draws as lines (έ → ε, Ł → L). */
+function writerBaseLetters(text: string): string {
+  let out = '';
+  for (const ch of text) out += decomposeAccentedGreek(ch)?.base ?? decomposeLatinDiacritic(ch, (c) => helveticaAdvanceEm(c))?.base ?? ch;
+  return out;
+}
+
+/** A soft hyphen in /ActualText marks a word broken at the line end: keep it as a visible hyphen there, drop it elsewhere. */
+function visibleSoftHyphens(text: string): string {
+  return text.replace(/\u00AD(?=\s|$)/g, '-').replace(/\u00AD/g, '');
 }
 
 // ---------- TEXT & LAYER UTILITIES ----------
@@ -2398,9 +2466,84 @@ function skipInlineImage(lexer: PdfLexer): void {
   lexer.pos = end.exec(lexer.src) ? end.lastIndex : lexer.src.length;
 }
 
+/**
+ * The last text pushed, while it may still continue. Desk2D's PDF writer splits one line into several text pieces:
+ * a Polish, Czech, Hungarian or Turkish letter is a visible base letter in its own /ActualText span (ą shown as a),
+ * and a letter without a WinAnsi base (Turkish ı) is invisible text in a span of its own BT. Only pieces in the
+ * standard Helvetica that continue exactly where the previous one ended, and that include such a letter, are joined.
+ */
+interface WriterTextTail {
+  entity: { text: string; height: number; widthFactor?: number; bold?: boolean };
+  /** Recorded textRun for `entity`; marked blocker if Desk2D's accent joiner extends it. */
+  run: PdfTextRun;
+  raw: string;
+  /** Holds a letter Desk2D drew with strokes (an accent or a whole letter). */
+  span: boolean;
+  layer: string;
+  color: string;
+  size: number;
+  rotation: number;
+  /** Bold of the visible pieces, and the font of the last piece (a piece in the same BT must use it too). */
+  bold: boolean;
+  font: PdfFont;
+  /**
+   * False while every piece is an invisible span: its anchors are always the regular Helvetica, and their Tz is
+   * stretched to the drawn letters, so they say nothing about bold or the width factor.
+   */
+  widthKnown: boolean;
+  widthFactor: number;
+  /** Text matrix of the piece's own BT origin, the text-space advance since it, and the BT's sequence number. */
+  origin: Matrix2D;
+  advance: number;
+  btSeq: number;
+  btCursor: number;
+  rise: number;
+  /** How far before its computed end the next piece may start (an anchor run stretched to its 20 % minimum). */
+  slack: number;
+}
+
+/** Accent strokes that Desk2D's writer draws right after a BT, in the text's own em space. */
+interface WriterAccentOverlay {
+  /** Expected user space of the strokes: the BT's text matrix scaled by font size and Tz. */
+  space: Matrix2D;
+  /** Em ranges of the letters whose accents were drawn, from the BT's origin. */
+  zones: Array<readonly [number, number]>;
+}
+
+const ACCENT_ZONE_X_EM = 0.2;
+const ACCENT_ZONE_Y_EM: readonly [number, number] = [-0.3, 1.3];
+
+/** True when every stroke lies on one accented letter of the BT, in exactly the space the writer uses. */
+function isWriterAccentOverlay(paths: VectorSubPath[], ctm: Matrix2D, overlay: WriterAccentOverlay): boolean {
+  const e = overlay.space;
+  const scale = Math.hypot(e.a, e.b);
+  if (!(scale > 1e-9) || paths.length === 0) return false;
+  const lin = 2e-3 * scale;
+  const pos = 1e-3 * scale + 1e-6;
+  if (
+    Math.abs(ctm.a - e.a) > lin || Math.abs(ctm.b - e.b) > lin || Math.abs(ctm.c - e.c) > lin || Math.abs(ctm.d - e.d) > lin ||
+    Math.abs(ctm.e - e.e) > pos || Math.abs(ctm.f - e.f) > pos
+  ) return false;
+  const inv = matInvert(ctm);
+  if (!inv) return false;
+  return paths.every((path) => {
+    if (path.segments.length === 0 || path.segments.some((sg) => sg.kind !== 'line')) return false;
+    const pts = path.segments.flatMap((sg) => [matApply(inv, sg.p0), matApply(inv, sg.p1)]);
+    return overlay.zones.some(([x0, x1]) =>
+      pts.every((p) => p.x >= x0 - ACCENT_ZONE_X_EM && p.x <= x1 + ACCENT_ZONE_X_EM && p.y >= ACCENT_ZONE_Y_EM[0] && p.y <= ACCENT_ZONE_Y_EM[1]),
+    );
+  });
+}
+
 class ContentInterpreter {
   readonly entities: CadEntity[] = [];
   readonly rawTexts: string[] = [];
+  /** Plain text pieces whose glyph widths are known, to be joined into words and lines after the import. */
+  readonly textRuns: PdfTextRun[] = [];
+  /** Straight geometry segments per page, used to keep table cells separated by a divider rule apart. */
+  readonly dividerSegments: PdfDividerSegment[] = [];
+  /** Index of the page being read. */
+  page = 0;
   readonly discoveredLayers = new Map<string, DiscoveredLayerInfo>();
   private fonts = new Map<PdfDict, PdfFont>();
   private ocgByDict: Map<PdfDict, DiscoveredLayerInfo>;
@@ -2408,6 +2551,7 @@ class ContentInterpreter {
   private defaultTextLayer: string;
   private curveToleranceMm: number;
   private recognizeArcsAndCircles: boolean;
+  private lineTail: WriterTextTail | null = null;
 
   constructor(
     private file: PdfFile,
@@ -2431,7 +2575,83 @@ class ContentInterpreter {
     if (this.file.remainingEntities < 0) {
       throw new Error(`PDF geometry exceeds total entity budget (${MAX_TOTAL_IMPORT_ENTITIES}).`);
     }
+    // Geometry between two text pieces ends the line they could have formed.
+    if (ent.type !== 'text') {
+      this.lineTail = null;
+      if (ent.type === 'line') {
+        this.dividerSegments.push({ page: this.page, p1: ent.p1, p2: ent.p2 });
+      } else if (ent.type === 'polyline' && ent.vertices.length >= 2) {
+        const vs = ent.vertices;
+        const count = ent.closed ? vs.length : vs.length - 1;
+        for (let i = 0; i < count; i++) {
+          if (vs[i].bulge) continue;
+          this.dividerSegments.push({ page: this.page, p1: vs[i], p2: vs[(i + 1) % vs.length] });
+        }
+      }
+    }
     this.entities.push(ent);
+  }
+
+  /**
+   * Remembers a text piece for joining pieces into words and lines: with where its last glyph ends, or, when that is
+   * unknown (no glyph widths, /ActualText, Desk2D's own pieces), as a text that nothing joins across.
+   */
+  private recordTextRun(
+    entity: PdfTextRun['entity'],
+    glyphEnd: Matrix2D | null,
+    gs: GraphicsState,
+    size: number,
+    rotation: number,
+    widthFactor: number,
+  ): PdfTextRun {
+    const run: PdfTextRun = {
+      entity,
+      page: this.page,
+      ...(glyphEnd ? {} : { blocker: true }),
+      end: glyphEnd ? matApply(matMultiply(gs.ctm, glyphEnd), { x: 0, y: gs.rise }) : entity.position,
+      size,
+      capEm: gs.font.capEm,
+      rotation,
+      widthFactor,
+      font: gs.font.name ?? '',
+    };
+    this.textRuns.push(run);
+    return run;
+  }
+
+  /** A piece of a TJ that a field gap cut off: a text of its own, in the current state. */
+  private showPlainText(text: string, origin: Matrix2D, glyphEnd: Matrix2D | null, gs: GraphicsState, layer: string | null): void {
+    const clean = text.replace(/[\x00-\x1f]/g, ' ').trimEnd();
+    if (clean.trim() && this.rawTexts.length < 4096) this.rawTexts.push(clean.trim());
+    if (!clean.trim() || gs.renderMode === 3) return;
+    if ((gs.renderMode === 1 ? gs.strokeAlpha : gs.fillAlpha) <= 1e-3) return;
+    const xScale = Math.hypot(origin.a, origin.b);
+    if (xScale < 1e-9) return;
+    const yScale = Math.abs(origin.a * origin.d - origin.b * origin.c) / xScale;
+    const size = Math.abs(gs.fontSize) * yScale;
+    if (size < 1e-9) return;
+    const widthFactor = (xScale * gs.horizScale) / Math.max(1e-9, yScale);
+    const textLayer = layer ?? this.defaultTextLayer;
+    const textColor = gs.renderMode === 1 ? gs.strokeColor : gs.fillColor;
+    if (layer) this.recordLayerColor(textLayer, textColor);
+    const rotation = Math.atan2(origin.b, origin.a);
+    const entity = {
+      ...this.baseProps(textLayer, textColor),
+      type: 'text' as const,
+      position: matApply(origin, { x: 0, y: gs.rise }),
+      text: clean,
+      // The height of the capitals; Chinese, Japanese and Korean: of the characters (as Desk2D draws them).
+      height: size * (CJK_TEXT_RE.test(clean) ? CJK_PDF_FACE_EM : gs.font.capEm),
+      rotation,
+      align: 'left' as const,
+      fontFamily: gs.font.family,
+      bold: gs.font.bold,
+      italic: gs.font.italic,
+      ...(Math.abs(widthFactor - 1) > 0.02 ? { widthFactor } : {}),
+    };
+    this.pushEntity(entity);
+    this.recordTextRun(entity, glyphEnd, gs, size, rotation, widthFactor);
+    this.lineTail = null;
   }
 
   private recordLayerColor(layerName: string, hexColor: string): void {
@@ -2805,6 +3025,31 @@ class ContentInterpreter {
     let gs: GraphicsState = { ...initial };
     const stack: GraphicsState[] = [];
     const mcStack: Array<string | null> = [];
+    // Marked content with /ActualText (one entry per BMC/BDC). Desk2D's PDF writes scripts without a PDF font
+    // (Cyrillic, Arabic, Hebrew, Indic, Thai) as invisible text in such a span and draws the letters as strokes,
+    // and accented Greek as a visible base letter with the accent drawn as a stroke. Only those strokes are letters.
+    // Paths painted before the span's text is known wait in `held`; every other path in a span is real geometry.
+    type HeldPaint = { paths: VectorSubPath[]; gs: GraphicsState; stroke: boolean; fill: boolean; close: boolean; layer: string | null; fillRule: 'nonzero' | 'evenodd' };
+    type ActualSpan = { text: string; emitted: boolean; strokes: 'unknown' | 'letters' | 'geometry'; held: HeldPaint[] };
+    const spanStack: Array<ActualSpan | null> = [];
+    const actualSpan = () => {
+      for (let i = spanStack.length - 1; i >= 0; i--) if (spanStack[i]) return spanStack[i];
+      return null;
+    };
+    const settleSpan = (span: ActualSpan, strokes: 'letters' | 'geometry') => {
+      if (span.strokes !== 'unknown') return;
+      span.strokes = strokes;
+      if (strokes === 'geometry') for (const h of span.held) this.paint(h.paths, h.gs, h.stroke, h.fill, h.close, h.layer, h.fillRule);
+      span.held = [];
+    };
+    // The current BT object, for Desk2D's accent strokes drawn right after its ET. `cursor` is the text-space
+    // advance from the BT's first piece by the standard Helvetica widths; `broken` once anything repositions it.
+    type BtState = { seq: number; origin: Matrix2D | null; font: PdfFont | null; fontSize: number; horizScale: number; cursor: number; zones: Array<readonly [number, number]>; moved: boolean; broken: boolean };
+    let btSeq = 0;
+    const newBt = (): BtState => ({ seq: ++btSeq, origin: null, font: null, fontSize: 0, horizScale: 1, cursor: 0, zones: [], moved: false, broken: false });
+    let bt = newBt();
+    let pendingOverlay: WriterAccentOverlay | null = null;
+    this.lineTail = null;
     const lexer = new PdfLexer(content);
     let operands: PdfValue[] = [];
 
@@ -2863,6 +3108,22 @@ class ContentInterpreter {
       }
     };
     const endPath = (stroke: boolean, fill: boolean, close = false, fillRule: 'nonzero' | 'evenodd' = 'nonzero') => {
+      // Accent strokes Desk2D drew after the ET of a BT with accented letters, each on its own letter: part of the text.
+      const overlay = pendingOverlay;
+      pendingOverlay = null;
+      if (overlay && stroke && !fill && pendingClip === null && gs.dash.length === 0 && isWriterAccentOverlay(paths, gs.ctm, overlay)) {
+        paths = [];
+        current = null;
+        return;
+      }
+      // The drawn letters and accents of a span whose text was imported from its /ActualText are not geometry.
+      const span = pendingClip === null ? actualSpan() : null;
+      if (span && span.strokes !== 'geometry') {
+        if (span.strokes === 'unknown' && (stroke || fill)) span.held.push({ paths, gs: { ...gs }, stroke, fill, close, layer: activeLayer(), fillRule });
+        paths = [];
+        current = null;
+        return;
+      }
       if (stroke || fill) this.paint(paths, gs, stroke, fill, close, activeLayer(), fillRule);
       if (pendingClip !== null && paths.length > 0) {
         const nextLoops: Point2D[][] = [];
@@ -2915,9 +3176,29 @@ class ContentInterpreter {
     const showText = (items: PdfValue[]) => {
       let text = '';
       let origin: Matrix2D | null = null;
+      const span = actualSpan();
+      pendingOverlay = null;
+      // Advance by the standard Helvetica widths (Desk2D's writer measures with them; the font has no /Widths).
+      const helvetica = gs.font.standardHelvetica === true;
+      // Plain text in a font with known widths (including PDF Standard-14 fonts): where its last glyph ends is known.
+      const plain = !span && gs.font.widthsKnown === true;
+      /** Text matrix at the end of the last visible glyph. */
+      let glyphEnd: Matrix2D | null = null;
+      /** Pieces of one TJ cut at a field gap, shown as texts of their own. */
+      const splits: Array<{ text: string; origin: Matrix2D; end: Matrix2D | null }> = [];
+      let writerAdvance = 0;
       for (const item of items) {
         if (typeof item === 'number') {
+          writerAdvance += (-item / 1000) * gs.fontSize * gs.horizScale;
           advance((-item / 1000) * gs.fontSize * gs.horizScale);
+          // A gap of more than an em inside one TJ is the next column or field, not a word space.
+          if (plain && item < -TJ_FIELD_GAP && origin && text.trim()) {
+            splits.push({ text, origin, end: glyphEnd });
+            text = '';
+            origin = null;
+            glyphEnd = null;
+            continue;
+          }
           // A wide kerning gap stands in for a word space
           if (item < -180 && text && !text.endsWith(' ')) {
             this.file.chargeTextChars(1);
@@ -2934,16 +3215,77 @@ class ContentInterpreter {
           this.file.chargeTextChars(decodedChar.length);
           text += decodedChar;
           const spacing = gs.charSpacing + (step === 1 && code === 32 ? gs.wordSpacing : 0);
+          if (helvetica) writerAdvance += (helveticaAdvanceEm(decodedChar, gs.font.bold) * gs.fontSize + spacing) * gs.horizScale;
+          if (plain && decodedChar.trim()) {
+            glyphEnd = matMultiply(textMatrix, { a: 1, b: 0, c: 0, d: 1, e: (gs.font.width(code) / 1000) * gs.fontSize * gs.horizScale, f: 0 });
+          }
           advance(((gs.font.width(code) / 1000) * gs.fontSize + spacing) * gs.horizScale);
         }
       }
 
-      const clean = text.replace(/[\x00-\x1f]/g, ' ').trimEnd();
+      for (const piece of splits) this.showPlainText(piece.text, piece.origin, piece.end, gs, activeLayer());
+
+      let fromSpan = false;
+      let spanLetters = false;
+      let repeated = false;
+      if (span) {
+        const shown = text.replace(/[\x00-\x1f\uFFFD]/g, '').trim();
+        // Invisible text (Desk2D's scripts drawn as strokes) and a visible base letter whose accent Desk2D drew
+        // (έ shown as ε) take the span's /ActualText, once. So does a visible run the font cannot decode.
+        // Any other visible text keeps its own decoding, and the span's paths stay geometry.
+        const letters = gs.renderMode === 3 || (shown !== '' && text !== span.text && writerBaseLetters(span.text) === text);
+        settleSpan(span, letters ? 'letters' : 'geometry');
+        spanLetters = letters && shown !== '';
+        if (letters || shown === '') {
+          if (span.emitted) repeated = true;
+          else {
+            span.emitted = true;
+            this.file.chargeTextChars(span.text.length);
+            text = span.text;
+            fromSpan = gs.renderMode === 3;
+          }
+        }
+      }
+
+      // Desk2D's writer pieces in the standard Helvetica: where this one starts in its BT, and the accented letters.
+      const writerPiece = helvetica && origin !== null;
+      let btCursorBefore = Number.NaN;
+      if (writerPiece) {
+        if (bt.origin === null && !bt.moved) {
+          bt.origin = origin;
+          bt.font = gs.font;
+          bt.fontSize = gs.fontSize;
+          bt.horizScale = gs.horizScale;
+        } else if (bt.origin === null || bt.moved || bt.font !== gs.font || bt.fontSize !== gs.fontSize || bt.horizScale !== gs.horizScale) {
+          bt.broken = true;
+        }
+        if (gs.charSpacing !== 0 || gs.wordSpacing !== 0 || gs.rise !== 0) bt.broken = true;
+        btCursorBefore = bt.cursor;
+        const em = Math.abs(bt.fontSize * bt.horizScale);
+        if (spanLetters && gs.renderMode !== 3 && !bt.broken && em > 1e-9) bt.zones.push([bt.cursor / em, (bt.cursor + writerAdvance) / em]);
+        bt.cursor += writerAdvance;
+      } else if (bt.origin !== null) {
+        bt.broken = true;
+      }
+      if (repeated) return;
+
+      const raw = text.replace(/[\x00-\x1f]/g, ' ');
+      const clean = raw.trimEnd();
       if (clean.trim() && this.rawTexts.length < 4096) {
         this.rawTexts.push(clean.trim());
       }
+      const tail = this.lineTail;
+      // A Desk2D piece that continues the previous one in the same BT, with nothing shown in between.
+      const sameBt = writerPiece && !bt.broken && tail !== null && tail.btSeq === bt.seq && tail.btCursor === btCursorBefore && tail.font === gs.font;
+      if (!clean.trim() && origin && sameBt && tail && raw) {
+        // The spaces between the letters of a Desk2D line keep their place.
+        tail.raw += raw;
+        tail.advance += writerAdvance;
+        tail.btCursor = bt.cursor;
+        return;
+      }
       // Render mode 3 is invisible text (e.g. OCR layers)
-      if (!origin || !clean.trim() || gs.renderMode === 3) return;
+      if (!origin || !clean.trim() || (gs.renderMode === 3 && !fromSpan)) return;
       const textAlpha = gs.renderMode === 1 ? gs.strokeAlpha : gs.fillAlpha;
       if (textAlpha <= 1e-3) return;
 
@@ -2953,26 +3295,84 @@ class ContentInterpreter {
       const size = Math.abs(gs.fontSize) * yScale;
       if (size < 1e-9) return;
       const position = matApply(origin, { x: 0, y: gs.rise });
-      const widthFactor = (xScale * gs.horizScale) / Math.max(1e-9, yScale);
+      // A span's invisible run is stretched to the drawn letters; the text itself is not.
+      const widthFactor = (xScale * (fromSpan ? 1 : gs.horizScale)) / Math.max(1e-9, yScale);
 
       const textLayer = activeLayer() ?? this.defaultTextLayer;
-      const textColor = gs.renderMode === 1 ? gs.strokeColor : gs.fillColor;
+      const textColor = gs.renderMode === 1 || (fromSpan && gs.renderMode === 3) ? gs.strokeColor : gs.fillColor;
       if (activeLayer()) this.recordLayerColor(textLayer, textColor);
+      const rotation = Math.atan2(origin.b, origin.a);
+      const widthKnown = !fromSpan;
+      // An anchor run at Desk2D's 20 % Tz minimum is wider than its drawn letters: the next piece may start inside it.
+      const slack = fromSpan && Math.abs(gs.horizScale - 0.2) < 1e-3 ? Math.abs(writerAdvance) * xScale : 0;
 
-      this.pushEntity({
+      if (writerPiece && tail && (tail.span || spanLetters) && tail.layer === textLayer && tail.color === textColor &&
+        (!tail.widthKnown || !widthKnown || tail.bold === gs.font.bold) &&
+        Math.abs(tail.size - size) <= 1e-4 * size && Math.abs(Math.atan2(Math.sin(tail.rotation - rotation), Math.cos(tail.rotation - rotation))) <= 1e-3 &&
+        (!tail.widthKnown || !widthKnown || Math.abs(tail.widthFactor - widthFactor) <= 0.01)) {
+        let joins = sameBt;
+        if (!joins && tail.btSeq !== bt.seq) {
+          // The next BT of the same line starts exactly where the previous piece ended.
+          const end = matApply(tail.origin, { x: tail.advance, y: tail.rise });
+          const ux = Math.cos(rotation);
+          const uy = Math.sin(rotation);
+          const dx = position.x - end.x;
+          const dy = position.y - end.y;
+          const along = dx * ux + dy * uy;
+          const across = -dx * uy + dy * ux;
+          const tol = Math.max(0.01, 0.005 * size);
+          joins = Math.abs(across) <= tol && along <= tol && along >= -(tail.slack + tol);
+        }
+        if (joins) {
+          tail.run.blocker = true;
+          tail.raw += raw;
+          tail.entity.text = tail.raw.replace(/[\x00-\x1f]/g, ' ').trimEnd();
+          // A Chinese, Japanese or Korean piece makes it a CJK text, drawn at the height of its characters.
+          if (CJK_TEXT_RE.test(tail.entity.text)) tail.entity.height = tail.size * CJK_PDF_FACE_EM;
+          tail.span = tail.span || spanLetters;
+          if (!tail.widthKnown && widthKnown) {
+            tail.widthKnown = true;
+            tail.widthFactor = widthFactor;
+            tail.bold = gs.font.bold;
+            tail.entity.bold = gs.font.bold;
+            if (Math.abs(widthFactor - 1) > 0.02) tail.entity.widthFactor = widthFactor;
+          }
+          if (!sameBt) {
+            tail.origin = origin;
+            tail.advance = 0;
+            tail.rise = gs.rise;
+            tail.btSeq = bt.seq;
+          }
+          tail.advance += writerAdvance;
+          tail.btCursor = bt.cursor;
+          tail.font = gs.font;
+          tail.slack = slack;
+          return;
+        }
+      }
+
+      const entity = {
         ...this.baseProps(textLayer, textColor),
-        type: 'text',
+        type: 'text' as const,
         position,
         text: clean,
-        // Matches the cap-height ratio used by exportDocumentToPdf
-        height: size / 1.15,
-        rotation: Math.atan2(origin.b, origin.a),
-        align: 'left',
+        // The height of the capitals; Chinese, Japanese and Korean: of the characters (as Desk2D draws them).
+        height: size * (CJK_TEXT_RE.test(clean) ? CJK_PDF_FACE_EM : gs.font.capEm),
+        rotation,
+        align: 'left' as const,
         fontFamily: gs.font.family,
         bold: gs.font.bold,
         italic: gs.font.italic,
         ...(Math.abs(widthFactor - 1) > 0.02 ? { widthFactor } : {}),
-      });
+      };
+      this.pushEntity(entity);
+      const run = this.recordTextRun(entity, plain ? glyphEnd : null, gs, size, rotation, widthFactor);
+      this.lineTail = writerPiece
+        ? {
+            entity, run, raw, span: spanLetters, layer: textLayer, color: textColor, size, rotation, bold: gs.font.bold, font: gs.font,
+            widthKnown, widthFactor, origin, advance: writerAdvance, btSeq: bt.seq, btCursor: bt.cursor, rise: gs.rise, slack,
+          }
+        : null;
     };
 
     let token: PdfValue | undefined;
@@ -3023,6 +3423,7 @@ class ContentInterpreter {
         // Marked content / Optional Content Groups (Illustrator & CAD PDF layers)
         case 'BMC':
           mcStack.push(null);
+          spanStack.push(null);
           break;
         case 'BDC': {
           const tag = operands[0];
@@ -3042,10 +3443,17 @@ class ContentInterpreter {
             }
           }
           mcStack.push(pushedLayer);
+          const propDict = prop instanceof PdfName ? this.file.dictOf(this.file.dictOf(resources?.get('Properties'))?.get(prop.name)) : this.file.dictOf(prop);
+          const actual = propDict?.get('ActualText');
+          spanStack.push(actual instanceof PdfString ? { text: visibleSoftHyphens(decodePdfTextString(actual.value)), emitted: false, strokes: 'unknown', held: [] } : null);
           break;
         }
         case 'EMC':
           if (mcStack.length > 0) mcStack.pop();
+          if (spanStack.length > 0) {
+            const ended = spanStack.pop();
+            if (ended) settleSpan(ended, 'geometry');
+          }
           break;
 
         // Clipping path operators — applied at path termination (`n`, `S`, `f`, etc.); never emit cut lines on `n`
@@ -3148,6 +3556,14 @@ class ContentInterpreter {
         case 'BT':
           textMatrix = matIdentity();
           lineMatrix = matIdentity();
+          bt = newBt();
+          pendingOverlay = null;
+          break;
+        case 'ET':
+          pendingOverlay =
+            bt.origin && bt.zones.length > 0 && !bt.broken
+              ? { space: matMultiply(bt.origin, { a: bt.fontSize * bt.horizScale, b: 0, c: 0, d: bt.fontSize, e: 0, f: 0 }), zones: bt.zones }
+              : null;
           break;
         case 'Tf': {
           const name = operands[0];
@@ -3160,16 +3576,20 @@ class ContentInterpreter {
             lineMatrix = { a: v[0], b: v[1], c: v[2], d: v[3], e: v[4], f: v[5] };
             textMatrix = lineMatrix;
           }
+          if (bt.origin) bt.moved = true;
           break;
         case 'Td':
           nextLine(v[0] ?? 0, v[1] ?? 0);
+          if (bt.origin) bt.moved = true;
           break;
         case 'TD':
           gs.leading = -(v[1] ?? 0);
           nextLine(v[0] ?? 0, v[1] ?? 0);
+          if (bt.origin) bt.moved = true;
           break;
         case 'T*':
           nextLine(0, -gs.leading);
+          if (bt.origin) bt.moved = true;
           break;
         case 'TL':
           gs.leading = v[0] ?? 0;
@@ -3197,12 +3617,14 @@ class ContentInterpreter {
           break;
         case "'":
           nextLine(0, -gs.leading);
+          if (bt.origin) bt.moved = true;
           showText(operands);
           break;
         case '"':
           gs.wordSpacing = v[0] ?? 0;
           gs.charSpacing = v[1] ?? 0;
           nextLine(0, -gs.leading);
+          if (bt.origin) bt.moved = true;
           showText(operands.slice(2));
           break;
 
@@ -3222,7 +3644,9 @@ class ContentInterpreter {
             this.discoveredLayers.set(formOcg.name, { ...formOcg });
           }
           const inheritedLayer = formOcg?.name ?? activeLayer();
+          pendingOverlay = null;
           await this.run(bytesToLatin1(data), formResources, { ...gs, ctm, activeLayer: inheritedLayer }, depth + 1, artboardBBox);
+          this.lineTail = null;
           break;
         }
         case 'ID':
@@ -3231,6 +3655,8 @@ class ContentInterpreter {
       }
       operands = [];
     }
+    // A span left open at the end of the stream: its held paths are geometry.
+    for (const span of spanStack) if (span) settleSpan(span, 'geometry');
   }
 }
 
@@ -3326,7 +3752,8 @@ export async function importPdfToCadDocument(
   const interpreter = new ContentInterpreter(file, options);
   let offsetX = 0;
 
-  for (const page of pages) {
+  for (const [pageIndex, page] of pages.entries()) {
+    interpreter.page = pageIndex;
     const { ctm, width, height } = pageTransform(file, page, offsetX);
     const contents = page.get('Contents');
     const refs = file.arrayOf(contents) ?? (contents !== undefined ? [contents] : []);
@@ -3342,7 +3769,9 @@ export async function importPdfToCadDocument(
     offsetX += width * 1.1;
   }
 
-  const entities = interpreter.entities;
+  // Letters and pieces that a writer placed one by one become words and lines again.
+  const joined = joinPdfTextRuns(interpreter.textRuns, interpreter.dividerSegments);
+  const entities = joined.removed.size > 0 ? interpreter.entities.filter((e) => !joined.removed.has(e)) : interpreter.entities;
   const stripRe = options?.stripExtensionRe ?? /\.pdf$/i;
   const doc = createBlankDocument(fileName.replace(stripRe, '') || 'Imported', 'mm');
   const makeLayer = (name: string, description: string, color = '#e6edf3', visible = true): Layer => ({
@@ -3400,6 +3829,7 @@ export async function importPdfToCadDocument(
     pageCount: pages.length,
     vectorCount: entities.length - textCount,
     textCount,
+    joinedTexts: { pieces: joined.pieces, texts: joined.texts },
     layers: createdLayerNames,
     rawTexts: interpreter.rawTexts,
   };

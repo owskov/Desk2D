@@ -27,10 +27,13 @@ import {
 } from './types';
 import { isEntityVisible } from './colors';
 import {
+  attributeDefKeys,
+  attributeKeyTag,
   clipEntitiesToPolygon,
   cloneEntity,
   createId,
   entityBBox,
+  insertAttributeSlots,
   makeBaseProps,
   resolveInsertEntities,
   ResolveInsertOptions,
@@ -39,6 +42,21 @@ import {
   translateEntity,
 } from './entityOps';
 import { syncBlockAttrParamLinks } from './v4BlockAndDataOps';
+import { sameBlockContent, tableNameKey } from './tableNames';
+import { forEachXref, mapXrefs } from './xrefLayerTable';
+import {
+  applyLayerSymbologyOverride,
+  BOUND_XREF_SEPARATOR,
+  boundXrefLayerName,
+  boundXrefLinetypeName,
+  insertedXrefLayerName,
+  isHostSharedLayer,
+  nestedXrefLayerName,
+  usedLayerTable,
+  withOwnXrefLinetypes,
+  xrefHasOwnLayers,
+} from './xrefLayers';
+import { clipboardLinetypesOf, collectLinetypeKeys, planPasteLinetypes } from './linetypePatterns';
 export { resolveBlockAttributeTexts } from './entityOps';
 
 // ============================================================================
@@ -107,13 +125,13 @@ export function removeAttributeDefFromBlock(
  * adding missing tags with their `defaultValue`, removing deleted tags, and preserving
  * existing customized attribute values.
  */
-export function syncBlockAttributes(doc: CadDocument, blockName: string): CadDocument {
-  const blk = doc.blocks[blockName];
-  if (!blk) return doc;
+export function syncBlockAttributes(doc: CadDocument, blockName: string, removedTags?: readonly string[]): CadDocument {
+  const blk = Object.prototype.hasOwnProperty.call(doc.blocks, blockName) ? doc.blocks[blockName] : undefined;
+  if (!blk || blk.xref) return doc;
 
   const syncInsert = (entity: CadEntity): CadEntity => {
     if (entity.type !== 'insert' || entity.blockName !== blockName) return entity;
-    return syncInsertAttributes(entity, blk);
+    return syncInsertAttributes(entity, blk, removedTags);
   };
 
   const nextEntities = doc.entities.map(syncInsert);
@@ -122,33 +140,78 @@ export function syncBlockAttributes(doc: CadDocument, blockName: string): CadDoc
       ? { ...layout, paperEntities: layout.paperEntities.map(syncInsert) }
       : layout,
   );
+  let blocksChanged = false;
+  const nextBlocks: CadDocument['blocks'] = {};
+  for (const [name, outerBlk] of Object.entries(doc.blocks)) {
+    if (outerBlk.xref) {
+      nextBlocks[name] = outerBlk;
+      continue;
+    }
+    let changed = false;
+    const mapped = outerBlk.entities.map((e) => {
+      const next = syncInsert(e);
+      if (next !== e) changed = true;
+      return next;
+    });
+    if (changed) {
+      blocksChanged = true;
+      nextBlocks[name] = { ...outerBlk, entities: mapped };
+    } else {
+      nextBlocks[name] = outerBlk;
+    }
+  }
 
   return {
     ...doc,
     entities: nextEntities,
     layouts: nextLayouts,
+    ...(blocksChanged ? { blocks: nextBlocks } : {}),
     modifiedAt: new Date().toISOString(),
   };
 }
 
-/** `ATTSYNC` for one insert: add missing tags with their default, drop tags the block no longer defines. */
-export function syncInsertAttributes(entity: InsertEntity, blk: BlockDefinition): InsertEntity {
+/**
+ * `ATTSYNC` for one insert: add missing fields with their default, drop values the block no longer defines (on a copy
+ * made in Desk2D; an opened copy keeps its own attributes without a field, except those with a tag in `removedTags`,
+ * the fields just removed from the block). A constant field gets no value of its own;
+ * the n-th field with the same tag keeps its key (attributeKey).
+ */
+export function syncInsertAttributes(entity: InsertEntity, blk: BlockDefinition, removedTags?: readonly string[]): InsertEntity {
   const prevAttrs = entity.attributes ?? {};
   const nextAttrs: Record<string, string> = {};
-  for (const def of blk.attDefs ?? []) {
-    nextAttrs[def.tag] = Object.prototype.hasOwnProperty.call(prevAttrs, def.tag) ? prevAttrs[def.tag] : def.defaultValue;
+  const defKeys = attributeDefKeys(blk.attDefs);
+  for (const { key, def } of defKeys) {
+    if (def.constant) continue;
+    nextAttrs[key] = Object.prototype.hasOwnProperty.call(prevAttrs, key) ? prevAttrs[key] : def.defaultValue;
   }
-  return { ...cloneEntity(entity), attributes: nextAttrs };
+  // An opened copy's own attributes without a field (shown on the drawing) are kept, never removed silently.
+  if (entity.exactAttributes) {
+    for (const [key, value] of Object.entries(prevAttrs)) {
+      const tag = Object.prototype.hasOwnProperty.call(entity.attributeTags ?? {}, key) ? entity.attributeTags![key] : attributeKeyTag(key);
+      if (!defKeys.some((d) => d.key === key) && !removedTags?.includes(tag)) nextAttrs[key] = value;
+    }
+  }
+  const next: InsertEntity = { ...cloneEntity(entity), attributes: nextAttrs };
+  if (next.attributeTags) {
+    const tags = Object.fromEntries(Object.entries(next.attributeTags).filter(([k]) => Object.prototype.hasOwnProperty.call(nextAttrs, k)));
+    if (Object.keys(tags).length > 0) next.attributeTags = tags;
+    else delete next.attributeTags;
+  }
+  return next;
 }
 
-/** `ATTEDIT`: Update attribute tag values on a specific `InsertEntity` by ID. */
+/**
+ * `ATTEDIT`: Update attribute tag values on one `InsertEntity` by ID, or on several copies at once (ATTEDIT with
+ * "all selected copies"): one document change, so one undo step. Only the given keys change on each copy.
+ */
 export function updateInsertAttributes(
   doc: CadDocument,
-  insertId: string,
+  insertId: string | readonly string[],
   attrs: Record<string, string>,
 ): CadDocument {
+  const ids = new Set<string>(typeof insertId === 'string' ? [insertId] : insertId);
   const updateEntity = (entity: CadEntity): CadEntity => {
-    if (entity.id !== insertId || entity.type !== 'insert') return entity;
+    if (!ids.has(entity.id) || entity.type !== 'insert') return entity;
     const blk = Object.prototype.hasOwnProperty.call(doc.blocks, entity.blockName) ? doc.blocks[entity.blockName] : undefined;
     return applyInsertAttributeValues(entity, blk, attrs);
   };
@@ -167,10 +230,11 @@ export function updateInsertAttributes(
 
 /**
  * Single source of truth for writing attribute values onto one insert (used by ATTEDIT, the
- * Properties panel and the ATTDEF placement flow). Missing tags (e.g. an insert created from an
- * older block version without the ATTRIB) are filled with the definition defaults first, so editing
- * a value also syncs that insert — no separate ATTSYNC step is needed. Linked dynamic parameters
- * follow the new values.
+ * Properties panel and the ATTDEF placement flow). Keys are those of `insertAttributeSlots`. On a copy made in
+ * Desk2D, missing fields (e.g. an insert created from an older block version) are filled with the definition defaults
+ * first, so editing a value also syncs that insert — no separate ATTSYNC step is needed. A copy opened from DXF/DWG
+ * (`exactAttributes`) keeps exactly the attributes it has, so a save adds no empty ones. A constant field takes no
+ * value. Linked dynamic parameters follow the new values.
  */
 export function applyInsertAttributeValues(
   insert: InsertEntity,
@@ -178,16 +242,25 @@ export function applyInsertAttributeValues(
   attrs: Record<string, string>,
 ): InsertEntity {
   const defaults: Record<string, string> = {};
-  for (const def of blk?.attDefs ?? []) defaults[def.tag] = def.defaultValue;
+  const constants = new Set<string>();
+  for (const { key, def } of attributeDefKeys(blk?.attDefs)) {
+    if (def.constant) constants.add(key);
+    else if (!insert.exactAttributes) defaults[key] = def.defaultValue;
+  }
+  const values: Record<string, string> = { ...defaults, ...(insert.attributes ?? {}) };
+  for (const [k, v] of Object.entries(attrs)) if (!constants.has(k)) values[k] = v;
   const nextInsert: InsertEntity = {
     ...cloneEntity(insert),
-    attributes: { ...defaults, ...(insert.attributes ?? {}), ...attrs },
+    attributes: values,
   };
   return blk?.attrParamLinks?.length ? syncBlockAttrParamLinks(nextInsert, blk, 'attrToParam') : nextInsert;
 }
 
 export interface InsertAttributeRow {
+  /** Key of the value (`InsertEntity.attributes`): the tag, or its own key for a repeated tag (attributeKey). */
   tag: string;
+  /** The field name to show: the tag in the file (also for a repeated tag). */
+  name: string;
   prompt: string;
   defaultValue: string;
   /** Value shown on the drawing (stored value, or the default when the insert has no ATTRIB yet). */
@@ -195,23 +268,72 @@ export interface InsertAttributeRow {
   /** True when this insert has no stored value for the tag (older block version / not synced). */
   missing: boolean;
   invisible: boolean;
+  /** The copy's own attribute without a field in the block. */
+  extra?: boolean;
+  /** Constant field: the same value on every copy, edited in the block. */
+  constant?: boolean;
 }
 
-/** Rows for every attribute definition of the insert's block — identical in ATTEDIT and Properties. */
+/**
+ * Rows for every attribute the drawing shows on the insert, plus every block field it has no value for (so one can be
+ * typed) — identical in ATTEDIT and Properties. On an opened DXF/DWG copy such a field shows nothing: its row value is
+ * empty.
+ */
 export function getInsertAttributeRows(insert: InsertEntity, doc: CadDocument): InsertAttributeRow[] {
   if (!Object.prototype.hasOwnProperty.call(doc.blocks, insert.blockName)) return [];
   const blk = doc.blocks[insert.blockName];
-  const stored = insert.attributes ?? {};
-  return (blk?.attDefs ?? []).map((def) => {
-    const has = Object.prototype.hasOwnProperty.call(stored, def.tag);
-    return {
-      tag: def.tag,
-      prompt: def.prompt,
-      defaultValue: def.defaultValue,
-      value: has ? stored[def.tag] : def.defaultValue,
-      missing: !has,
-      invisible: Boolean(def.invisible),
-    };
+  const slots = insertAttributeSlots(insert, blk);
+  const slotByKey = new Map(slots.map((s) => [s.key, s]));
+  const ordered = [
+    ...attributeDefKeys(blk?.attDefs).map(({ key, def }) =>
+      slotByKey.get(key) ?? { key, tag: def.tag, def, value: '', stored: false, extra: false, constant: false, shown: true },
+    ),
+    ...slots.filter((s) => s.extra),
+  ];
+  return ordered
+    .filter((s) => s.shown)
+    .map((s) => {
+      const ov = insert.attributeOverrides && Object.prototype.hasOwnProperty.call(insert.attributeOverrides, s.key)
+        ? insert.attributeOverrides[s.key]
+        : undefined;
+      return {
+        tag: s.key,
+        name: s.tag,
+        prompt: s.def.prompt,
+        defaultValue: s.def.defaultValue,
+        value: s.value,
+        missing: !s.stored && !s.constant,
+        invisible: Boolean(ov?.invisible ?? s.def.invisible),
+        ...(s.extra ? { extra: true } : {}),
+        ...(s.constant ? { constant: true } : {}),
+      };
+    });
+}
+
+/** One field across several copies of the same block (ATTEDIT on all selected copies). */
+export interface SharedAttributeRow extends InsertAttributeRow {
+  /** The value of each copy, in the order the copies were given. */
+  values: string[];
+  /** True when the copies show different values: the editor shows none, and keeps them unless a new one is typed. */
+  varies: boolean;
+}
+
+/**
+ * Rows for editing several copies together, or null when that is not possible: the copies belong to different blocks
+ * or do not show the same fields (e.g. one has an extra attribute of its own). `value` is the shared value, or ''
+ * when the copies differ.
+ */
+export function getSharedAttributeRows(inserts: readonly InsertEntity[], doc: CadDocument): SharedAttributeRow[] | null {
+  if (inserts.length < 2 || inserts.some((e) => e.blockName !== inserts[0].blockName)) return null;
+  const perCopy = inserts.map((e) => getInsertAttributeRows(e, doc));
+  const first = perCopy[0];
+  if (first.length === 0) return null;
+  const sameFields = perCopy.every((rows) => rows.length === first.length && rows.every((r, i) => r.tag === first[i].tag));
+  if (!sameFields) return null;
+  return first.map((row, i) => {
+    const values = perCopy.map((rows) => rows[i].value);
+    const varies = values.some((v) => v !== values[0]);
+    return { ...row, value: varies ? '' : values[0], missing: perCopy.some((rows) => rows[i].missing), values, varies };
   });
 }
 
@@ -232,6 +354,10 @@ function forEachInsertOfDoc(doc: CadDocument, fn: (ins: InsertEntity) => void): 
   for (const layout of doc.layouts) {
     for (const e of layout.paperEntities ?? []) if (e.type === 'insert') fn(e);
   }
+  for (const blk of Object.values(doc.blocks)) {
+    if (blk.xref) continue;
+    for (const e of blk.entities) if (e.type === 'insert') fn(e);
+  }
 }
 
 /** `ATTSYNC` preview: which blocks have inserts whose attribute set differs from the definition. */
@@ -242,7 +368,7 @@ export function planAttributeSync(doc: CadDocument, blockNames?: readonly string
     if (only && !only.has(ins.blockName)) return;
     if (!Object.prototype.hasOwnProperty.call(doc.blocks, ins.blockName)) return;
     const blk = doc.blocks[ins.blockName];
-    if (!blk) return;
+    if (!blk || blk.xref) return;
     let item = byBlock.get(ins.blockName);
     if (!item) {
       item = { blockName: ins.blockName, insertCount: 0, outdatedInsertIds: [], missingTags: [], obsoleteTags: [], missing: new Set(), obsolete: new Set() };
@@ -250,17 +376,18 @@ export function planAttributeSync(doc: CadDocument, blockNames?: readonly string
     }
     item.insertCount++;
     const stored = ins.attributes ?? {};
-    const defs = blk.attDefs ?? [];
+    const defKeys = attributeDefKeys(blk.attDefs);
     let outdated = false;
-    for (const def of defs) {
-      if (!Object.prototype.hasOwnProperty.call(stored, def.tag)) {
+    for (const { key, def } of defKeys) {
+      if (!def.constant && !Object.prototype.hasOwnProperty.call(stored, key)) {
         item.missing.add(def.tag);
         outdated = true;
       }
     }
-    for (const tag of Object.keys(stored)) {
-      if (!defs.some((d) => d.tag === tag)) {
-        item.obsolete.add(tag);
+    // An opened copy's own attributes without a field are shown and kept by ATTSYNC, so they are not out of date.
+    for (const key of ins.exactAttributes ? [] : Object.keys(stored)) {
+      if (!defKeys.some((d) => d.key === key && !d.def.constant)) {
+        item.obsolete.add(Object.prototype.hasOwnProperty.call(ins.attributeTags ?? {}, key) ? ins.attributeTags![key] : attributeKeyTag(key));
         outdated = true;
       }
     }
@@ -375,7 +502,8 @@ export function resolveDynamicInsertEntities(
     // Compute auto-wipeout bounds from the EVALUATED world-space entities (after stretch/flip/visibility!)
     let bb = emptyBBox();
     for (const ent of resolved) {
-      if (ent.type === 'wipeout') continue;
+      // A construction line (XLINE/RAY) has no extents: the wipeout covers the block's finite contents only.
+      if (ent.type === 'wipeout' || ent.type === 'xline' || ent.type === 'ray') continue;
       bb = bboxUnion(bb, entityBBox(ent, doc));
     }
     if (isBBoxValid(bb)) {
@@ -1009,41 +1137,99 @@ function extractXrefBaseName(fileName: string, fallbackName: string): string {
   return base || fallbackName || 'XREF';
 }
 
+/**
+ * The objects of a referenced drawing as an Xref shows them, flattened (blocks and nested Xrefs resolved), and the
+ * layers they use. xbind-lagfarver-01: objects on layers that are off or frozen in that drawing are kept, because the
+ * Xref keeps its layer table (`XrefEntity.layers`): they stay hidden through it, and XBIND keeps them on their layer.
+ * A nested Xref's own layers are named `nested|LAYER`; an INSERT or nested Xref on a hidden layer is left out.
+ */
 function collectSnapshotEntities(
   entities: readonly CadEntity[],
   refDoc: CadDocument,
+  nestedLayers: Layer[],
   depth = 0,
 ): CadEntity[] {
   if (depth > 8) return [];
   const out: CadEntity[] = [];
   for (const e of entities) {
-    // Respect the referenced drawing's own layer & entity visibility at EVERY nesting depth
-    // (including block -> XREF -> hidden layer and XREF -> INSERT -> block!), because hostDoc
-    // does not inherit refDoc's layer table or block definitions.
-    if (!isEntityVisible(e, refDoc)) continue;
     if (e.type === 'insert') {
+      if (!isEntityVisible(e, refDoc)) continue;
       let resolved = resolveDynamicInsertEntities(e, refDoc);
       if (e.clipPolygon && e.clipPolygon.length >= 3) {
         resolved = clipEntitiesToPolygon(resolved, e.clipPolygon, refDoc);
       }
-      out.push(...collectSnapshotEntities(resolved, refDoc, depth + 1));
+      out.push(...collectSnapshotEntities(resolved, refDoc, nestedLayers, depth + 1));
     } else if (e.type === 'xref') {
-      if (!e.loaded) continue;
+      if (!e.loaded || !isEntityVisible(e, refDoc)) continue;
       const m = matBlockTransform(e.position, e.rotation, e.scaleX, e.scaleY, { x: 0, y: 0 });
       let resolved = e.entities.map((ch) => transformEntityByMatrix(ch, m));
       if (e.clipPolygon && e.clipPolygon.length >= 3) {
         resolved = clipEntitiesToPolygon(resolved, e.clipPolygon, refDoc);
       }
-      out.push(...collectSnapshotEntities(resolved, refDoc, depth + 1));
-    } else {
+      if (xrefHasOwnLayers(e)) {
+        // The nested Xref's own layers, with its overrides in this drawing, under `nested|LAYER`.
+        for (const l of e.layers!) {
+          nestedLayers.push({ ...applyLayerSymbologyOverride(l, e.layerOverrides), name: nestedXrefLayerName(e.name, l.name) });
+        }
+        resolved = resolved.map((ch) => {
+          const layer = nestedXrefLayerName(e.name, ch.layer || '0');
+          return layer === ch.layer ? ch : { ...ch, layer };
+        });
+      }
+      out.push(...collectSnapshotEntities(resolved, refDoc, nestedLayers, depth + 1));
+    } else if (e.visible !== false) {
+      // Hidden by its layer: kept, the Xref's layer table hides it. Hidden itself (or in a hidden INSERT): left out.
       out.push(cloneEntity(e, true));
     }
   }
   return out;
 }
 
-function snapshotRefDocumentEntities(refDoc: CadDocument): CadEntity[] {
-  return collectSnapshotEntities(refDoc.entities, refDoc, 0);
+function snapshotRefDocument(refDoc: CadDocument): { entities: CadEntity[]; layers: Layer[] } {
+  const nested: Layer[] = [];
+  const entities = collectSnapshotEntities(refDoc.entities, refDoc, nested, 0);
+  return { entities, layers: usedLayerTable(entities, refDoc.layers, nested) };
+}
+
+/** The file name as an Xref stores it, compared without letter case and with `/` for `\\`. */
+function xrefFileKey(fileName: string): string {
+  return String(fileName || '').trim().replace(/\\/g, '/').replace(/^(\.\/)+/, '').toLowerCase();
+}
+
+/** xref-lag-i-laglisten-01: an Xref of the drawing that shows this file (the first insertion), if any. */
+export function existingXrefForFile(doc: CadDocument, fileName: string): XrefEntity | undefined {
+  const key = xrefFileKey(fileName);
+  if (!key) return undefined;
+  let hit: XrefEntity | undefined;
+  forEachXref(doc, (x) => {
+    if (!hit && (xrefFileKey(x.fileName) === key || (x.relativePath && xrefFileKey(x.relativePath) === key))) hit = x;
+  });
+  return hit;
+}
+
+/** Another insertion of an attached Xref: its definition (objects, layers, the host's layer settings), placed anew. */
+export function xrefInsertionOf(doc: CadDocument, xref: XrefEntity, position: Point2D, scale = 1, rotation = 0): XrefEntity {
+  const { clipPolygon: _clip, ...definition } = cloneEntity(xref);
+  return {
+    ...definition,
+    ...makeBaseProps(doc),
+    id: createId('xref'),
+    position: { x: position.x, y: position.y },
+    scaleX: scale,
+    scaleY: scale,
+    rotation,
+  };
+}
+
+/** The ids of every insertion of the Xref of `xrefId` (the same name, any letter case). */
+export function xrefInsertionIds(doc: CadDocument, xrefId: string): string[] {
+  let name: string | undefined;
+  forEachXref(doc, (x) => { if (x.id === xrefId) name = x.name; });
+  if (name === undefined) return [];
+  const key = tableNameKey(name);
+  const ids: string[] = [];
+  forEachXref(doc, (x) => { if (tableNameKey(x.name) === key) ids.push(x.id); });
+  return ids;
 }
 
 /** `XATTACH`: Create an `XrefEntity` snapshot referencing an external `CadDocument`. */
@@ -1055,6 +1241,9 @@ export function createXrefFromDocument(
   scale = 1,
   rotation = 0,
 ): XrefEntity {
+  // xref-lag-i-laglisten-01: the same file again is another insertion of the same Xref ("Using existing definition").
+  const same = existingXrefForFile(hostDoc, fileName);
+  if (same) return xrefInsertionOf(hostDoc, same, position, scale, rotation);
   const rawName = extractXrefBaseName(fileName, refDoc.name);
   const existingNames = new Set(
     hostDoc.entities
@@ -1079,8 +1268,35 @@ export function createXrefFromDocument(
     rotation,
     opacity: 0.75,
     loaded: true,
-    entities: snapshotRefDocumentEntities(refDoc),
+    ...snapshotRefDocument(refDoc),
   };
+}
+
+/**
+ * `XATTACH` with linetypes: the Xref of `createXrefFromDocument` with its dashes kept at their length in the host
+ * (linjetype-skala-03), `patterns` to add to the host's table, and `note` when the host's rule cannot keep them. A
+ * linetype the host names another length keeps the Xref's own pattern as `X$0$NAME` (xbind-lagfarver-01).
+ */
+export function createXrefWithLinetypes(
+  hostDoc: CadDocument,
+  refDoc: CadDocument,
+  fileName: string,
+  position: Point2D,
+  scale = 1,
+): { xref: XrefEntity; patterns?: Record<string, number[]>; note: boolean } {
+  const attached = createXrefFromDocument(hostDoc, refDoc, fileName, position, scale);
+  // Another insertion of an attached file keeps the definition and linetypes it already has in the host.
+  if (attached.name === existingXrefForFile(hostDoc, fileName)?.name) return { xref: attached, note: false };
+  const plan = planPasteLinetypes(
+    clipboardLinetypesOf(refDoc.settings), hostDoc.settings, scale, collectLinetypeKeys(attached.entities, attached.layers ?? refDoc.layers),
+  );
+  const f = plan.ltscaleFactor;
+  const scaled = f !== 1 && Number.isFinite(f) && f > 0
+    ? { ...attached, entities: attached.entities.map((e) => ({ ...e, ltscale: (e.ltscale > 0 ? e.ltscale : 1) * f })) }
+    : attached;
+  const own = withOwnXrefLinetypes(scaled, plan.conflicts);
+  const patterns = plan.patterns || Object.keys(own.patterns).length ? { ...plan.patterns, ...own.patterns } : undefined;
+  return { xref: own.xref, ...(patterns ? { patterns } : {}), note: plan.note === 'rule' || (plan.note === 'conflict' && !plan.conflicts) };
 }
 
 /** `XCLIP`: Apply or clear a world-space polygonal clipping boundary on an `XrefEntity`. */
@@ -1100,6 +1316,12 @@ export function clipXrefEntity(
 /**
  * `XBIND`: Convert an `XrefEntity` into a permanent `BlockDefinition` + `InsertEntity`,
  * merging referenced layers cleanly (`'bind'` prefixes `${xrefName}$0$${layer}`, `'insert'` merges directly).
+ *
+ * xbind-lagfarver-01 (measured in another CAD program's console): Bind gives `x$0$A` the Xref's own colour, linetype
+ * (its pattern as `X$0$NAME`), lineweight, on, frozen, locked and plot, with the Xref Manager's overrides; a nested
+ * Xref's `y|A` becomes `y$0$A`. Insert puts objects on the host's layer of the same name (any letter case), which
+ * keeps its values, and makes the other layers with the Xref's values; the host's linetype of the same name wins.
+ * An Xref without a layer table (saved before Desk2D kept one) still gets the plain bound layers it got before.
  */
 export function bindXrefIntoDocument(
   doc: CadDocument,
@@ -1111,50 +1333,90 @@ export function bindXrefIntoDocument(
   );
   if (!xref) return doc;
 
-  const rawBlockName = xref.name || 'XREF';
-  let blockName = rawBlockName;
-  let idx = 1;
-  while (doc.blocks[blockName]) {
-    blockName = `${rawBlockName}_${idx++}`;
-  }
-
   const mapLayerName = (layerName: string): string => {
     const clean = layerName || '0';
-    if (clean === '0') return '0';
-    return mode === 'bind' ? `${xref.name}$0$${clean}` : clean;
+    if (isHostSharedLayer(clean)) return clean;
+    return mode === 'bind' ? boundXrefLayerName(xref.name, clean) : insertedXrefLayerName(clean);
   };
 
-  const knownLayers = new Set(doc.layers.map((l) => l.name));
+  // The Xref's own layers as it shows them (with its overrides), by name in any letter case.
+  const ownLayers = new Map<string, Layer>();
+  for (const l of xref.layers ?? []) ownLayers.set(tableNameKey(l.name), applyLayerSymbologyOverride(l, xref.layerOverrides));
+
+  // Linetypes: Bind gives the Xref's own patterns their `X$0$NAME`; Insert keeps the name and the host's pattern wins.
+  const table = doc.settings.linetypePatterns;
+  let patterns: Record<string, number[]> | undefined;
+  const ownPrefix = `${xref.name.toUpperCase()}${BOUND_XREF_SEPARATOR}`;
+  const mapLinetype = <T extends { linetype: string; linetypeName?: string }>(o: T): T => {
+    if (!table || o.linetype === 'BYLAYER' || o.linetype === 'BYBLOCK' || o.linetype === 'CONTINUOUS') return o;
+    const key = o.linetypeName ?? o.linetype;
+    if (!Object.prototype.hasOwnProperty.call(table, key)) return o;
+    let to = key;
+    if (mode === 'bind') to = boundXrefLinetypeName(xref.name, key);
+    else if (key.toUpperCase().startsWith(ownPrefix)) to = key.slice(ownPrefix.length);
+    if (to === key) return o;
+    if (!Object.prototype.hasOwnProperty.call(patterns ?? table, to)) (patterns ??= { ...table })[to] = [...table[key]];
+    const { linetypeName: _old, ...rest } = o;
+    return (to === o.linetype ? rest : { ...rest, linetypeName: to }) as T;
+  };
+
+  // A layer the drawing has in another letter case is that layer, spelled as the drawing spells it ("WALL" lands on
+  // "Wall", as "Wall" does), so no second spelling is ever added (lag-navne-store-smaa-01).
+  const knownLayers = new Map(doc.layers.map((l) => [tableNameKey(l.name), l.name] as const));
   const mergedLayers: Layer[] = [...doc.layers];
 
   const boundEntities = xref.entities.map((child) => {
-    const mappedLayer = mapLayerName(child.layer);
-    if (!knownLayers.has(mappedLayer)) {
-      knownLayers.add(mappedLayer);
-      mergedLayers.push({
-        name: mappedLayer,
-        color: '#94a3b8',
-        linetype: 'CONTINUOUS',
-        lineweight: 0.25,
-        visible: true,
-        frozen: false,
-        locked: false,
-        printable: true,
-        description: `Bound from XREF ${xref.name}`,
-      });
+    const wanted = mapLayerName(child.layer);
+    const mappedLayer = knownLayers.get(tableNameKey(wanted)) ?? wanted;
+    if (!knownLayers.has(tableNameKey(mappedLayer))) {
+      knownLayers.set(tableNameKey(mappedLayer), mappedLayer);
+      const own = ownLayers.get(tableNameKey(child.layer || '0'));
+      if (own) {
+        const { handle: _h, ...values } = own;
+        mergedLayers.push(mapLinetype({ ...values, name: mappedLayer }));
+      } else {
+        mergedLayers.push({
+          name: mappedLayer,
+          color: '#94a3b8',
+          linetype: 'CONTINUOUS',
+          lineweight: 0.25,
+          visible: true,
+          frozen: false,
+          locked: false,
+          printable: true,
+          description: `Bound from XREF ${xref.name}`,
+        });
+      }
     }
-    return {
+    return mapLinetype({
       ...cloneEntity(child, true),
       layer: mappedLayer,
-    };
+    }) as CadEntity;
   });
 
-  const blockDef: BlockDefinition = {
-    name: blockName,
+  const rawBlockName = xref.name || 'XREF';
+  const content: BlockDefinition = {
+    name: rawBlockName,
     basePoint: { x: 0, y: 0 },
     description: `Bound from external reference ${xref.fileName}`,
     entities: boundEntities,
   };
+  // A block name in another letter case is the same name ("Plan" and "PLAN"): never a twin (lag-navne-store-smaa-01).
+  // The block an earlier bind of the same content made is used again, so binding again never adds a copy (-02).
+  const blockByKey = new Map(Object.entries(doc.blocks).map(([n, b]) => [tableNameKey(n), { name: n, def: b }] as const));
+  let blockName = rawBlockName;
+  let reused = false;
+  for (let idx = 1; ; idx++) {
+    const taken = blockByKey.get(tableNameKey(blockName));
+    if (!taken) break;
+    if (sameBlockContent(taken.def, content)) {
+      blockName = taken.name;
+      reused = true;
+      break;
+    }
+    blockName = `${rawBlockName}_${idx}`;
+  }
+  const blockDef: BlockDefinition = { ...content, name: blockName };
 
   const replacementInsert: InsertEntity = {
     id: createId('ins'),
@@ -1181,12 +1443,36 @@ export function bindXrefIntoDocument(
     ...doc,
     entities: nextEntities,
     layers: mergedLayers,
-    blocks: {
-      ...doc.blocks,
-      [blockName]: blockDef,
-    },
+    blocks: reused ? doc.blocks : { ...doc.blocks, [blockName]: blockDef },
+    ...(patterns ? { settings: { ...doc.settings, linetypePatterns: patterns } } : {}),
     modifiedAt: new Date().toISOString(),
   };
+}
+
+/**
+ * xref-lag-i-laglisten-01: XBIND of an Xref binds every insertion of it (facit: `-XREF _B x` with 6 insertions gives
+ * one block `x` and 6 INSERTs), so all of them share one block and the same `x$0$A` layers.
+ */
+export function bindXrefGroup(doc: CadDocument, xrefId: string, mode: 'bind' | 'insert' = 'bind'): CadDocument {
+  const ids = xrefInsertionIds(doc, xrefId);
+  let out = doc;
+  for (const id of ids.length ? ids : [xrefId]) out = bindXrefIntoDocument(out, id, mode);
+  return out;
+}
+
+/** Unload (or load) every insertion of the Xref of `xrefId`. */
+export function setXrefGroupLoaded(doc: CadDocument, xrefId: string, loaded: boolean): CadDocument {
+  const ids = new Set(xrefInsertionIds(doc, xrefId));
+  return mapXrefs(doc, (e) => (ids.has(e.id) && e.loaded !== loaded ? { ...e, loaded } : e));
+}
+
+/** Detach every insertion of the Xref of `xrefId`. */
+export function detachXrefGroup(doc: CadDocument, xrefId: string): CadDocument {
+  const ids = new Set(xrefInsertionIds(doc, xrefId));
+  if (ids.size === 0) return doc;
+  const keep = (list: CadEntity[]) => (list.some((e) => ids.has(e.id)) ? list.filter((e) => !ids.has(e.id)) : list);
+  const layouts = doc.layouts?.map((l) => (l.paperEntities && keep(l.paperEntities) !== l.paperEntities ? { ...l, paperEntities: keep(l.paperEntities) } : l));
+  return { ...doc, entities: keep(doc.entities), ...(layouts ? { layouts } : {}) };
 }
 
 /** Reload an existing `XrefEntity` in `doc` with fresh entities from `freshRefDoc`. */
@@ -1195,21 +1481,22 @@ export function reloadXrefEntity(
   xrefId: string,
   freshRefDoc: CadDocument,
 ): CadDocument {
-  let found = false;
-  const nextEntities = doc.entities.map((e) => {
-    if (e.id !== xrefId || e.type !== 'xref') return e;
-    found = true;
+  // xref-lag-i-laglisten-01: every insertion of the Xref shows the file again. The host's settings of its layers
+  // (`x|A`) are kept, as VISRETAIN 1 does; an Xref with `visRetain: false` takes the file's layers as they are.
+  const ids = new Set(xrefInsertionIds(doc, xrefId));
+  if (ids.size === 0) return doc;
+  const fresh = snapshotRefDocument(freshRefDoc);
+  const next = mapXrefs(doc, (e) => {
+    if (!ids.has(e.id)) return e;
+    const { layerOverrides: _ov, ...rest } = cloneEntity(e);
     return {
-      ...cloneEntity(e),
+      ...(e.visRetain === false ? rest : cloneEntity(e)),
       loaded: true,
-      entities: snapshotRefDocumentEntities(freshRefDoc),
-    };
+      ...fresh,
+    } as XrefEntity;
   });
-
-  if (!found) return doc;
   return {
-    ...doc,
-    entities: nextEntities,
+    ...next,
     modifiedAt: new Date().toISOString(),
   };
 }

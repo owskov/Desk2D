@@ -28,6 +28,19 @@ export interface CursorEntryContext {
   inferConstraints: boolean;
 }
 
+/**
+ * "Comma on the command line" (#252): text with a comma in the field at the cursor goes to the command as typed, the
+ * command-line way, so it follows the same choice, the same one-time question and the same history line. That is the
+ * distance field without an angle, and the angle field of ROTATE (the only field there). Returns null otherwise.
+ */
+export function cursorCommaText(state: ActiveCommandState, distText: string, angText: string): string | null {
+  const d = distText.trim();
+  const a = angText.trim();
+  if (d.includes(',') && !a) return d;
+  if (!d && a.includes(',') && isRotateAngleStep(state)) return a;
+  return null;
+}
+
 export function resolveCursorEntry(
   state: ActiveCommandState,
   distText: string,

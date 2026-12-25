@@ -1,3 +1,4 @@
+import { leaderTextOrigin, TABLE_TITLE_ROW, TABLE_TITLE_SCALE, tableTextBaseline, TEXT_CHAR_WIDTH } from '@core/textMetrics';
 import { arcLengthPrimitives } from '@export/arcLengthDimension';
 import {
   angleBetweenPoints,
@@ -31,26 +32,31 @@ import {
   CadEntity,
   computeDimensionGeometry,
   computeDimensionTextPos,
+  dimensionLinePieces,
   getToleranceDisplayRows,
   computeDimensionTicks,
   computeMLineOutlineSegments,
   DimensionEntity,
   effectiveLinearRotation,
+  effectiveDimLineIncrement,
+  effectiveTextHeight,
   hexToClosestAci,
   layerColorAci,
   LINETYPE_DASHES,
+  exchangeLinetypePattern,
+  exchangeLtscale,
   makeArrowTriangle,
   mtextLineBaselines,
   resolveDimStyle,
-  getPdfUnderlayWorldEntities,
   resolveDynamicInsertEntities,
   sampleSplineEntity,
   tableCellInset,
   testWidePolylineInsidePolygons,
   TextStyle,
   transformEntityByMatrix,
+  leaderTextPlacement,
 } from '@core/index';
-import { evaluateFieldText } from '@scripting/index';
+import { evaluateFieldText, type FieldEvalContext } from '@scripting/index';
 
 /**
  * Growable little-endian binary writer for AutoCAD DWG (AC1004 / R9-R12 compatible).
@@ -434,10 +440,10 @@ export function writeDwg(doc: CadDocument): Uint8Array {
     const cosR = Math.cos(rotation);
     const sinR = Math.sin(rotation);
     const effH = Math.max(1e-4, height);
-    // Match entityBBox advance factor (0.62 * height * widthFactor) so chunked runs align seamlessly without gaps!
+    // Match the shown advance (TEXT_CHAR_WIDTH * height * widthFactor, as entityBBox) so chunked runs align without gaps.
     let advance = 0;
     if (rawChunks.length > 1 && drawAlign !== 'left') {
-      const totalWidth = rawText.length * effH * 0.62 * effWf;
+      const totalWidth = rawText.length * effH * TEXT_CHAR_WIDTH * effWf;
       advance = drawAlign === 'center' ? -totalWidth * 0.5 : -totalWidth;
     }
     const hasWf = Math.abs(effWf - 1) > 1e-4 || styleIdx > 0;
@@ -476,7 +482,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
         w.f64(chunkPos.y);
       }
       w.patchU16(start + 2, w.pos - start);
-      advance += rawLen * effH * 0.62 * effWf;
+      advance += rawLen * effH * TEXT_CHAR_WIDTH * effWf;
     }
   };
 
@@ -627,6 +633,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
     zeroSuppression: 0,
   };
   let inPaperBlock = false;
+  let currentFieldSpace: FieldEvalContext['space'] = 'model';
   const ac1004HeaderSimDoc: CadDocument = {
     ...doc,
     dimStyle: ac1004HeaderStyle,
@@ -648,8 +655,9 @@ export function writeDwg(doc: CadDocument): Uint8Array {
       writePolyline(layerIdx, g.jogPath, false);
     } else if (g.arc) {
       writeArc(layerIdx, g.arc.center, g.arc.radius, g.arc.startAngle, g.arc.endAngle);
+      for (const [a, b] of g.extraLines ?? []) writeLine(layerIdx, a, b);
     } else {
-      writeLine(layerIdx, g.dimLineStart, g.dimLineEnd);
+      for (const [a, b] of dimensionLinePieces(g)) writeLine(layerIdx, a, b);
     }
     for (const tk of computeDimensionTicks(e, g, doc)) {
       if (tk.kind === 'archtick') {
@@ -750,7 +758,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
 
     // Preserve exact formatted label when reopening under AC1004 header defaults would otherwise alter it
     const simWithOverride = computeDimensionGeometry(
-      { ...e, styleName: undefined, textOverride: e.textOverride },
+      { ...e, styleName: undefined, ...(e.dimType === 'ordinate' ? { ordinatePlain: true } : {}), textOverride: e.textOverride },
       ac1004HeaderSimDoc,
     ).label;
     let rawTxt = '';
@@ -861,8 +869,8 @@ export function writeDwg(doc: CadDocument): Uint8Array {
         writeText(
           li,
           e.position,
-          e.height,
-          evaluateFieldText(e.fieldExpr || e.text, doc, e),
+          effectiveTextHeight(doc, e, inPaperBlock),
+          evaluateFieldText(e.fieldExpr || e.text, doc, e, { space: currentFieldSpace }),
           e.rotation,
           e.align,
           e.widthFactor ?? tStyle?.widthFactor ?? 1,
@@ -872,15 +880,16 @@ export function writeDwg(doc: CadDocument): Uint8Array {
         break;
       }
       case 'mtext': {
-        const resolved = evaluateFieldText(e.fieldExpr || e.text, doc, e);
+        const resolved = evaluateFieldText(e.fieldExpr || e.text, doc, e, { space: currentFieldSpace });
+        const effH = effectiveTextHeight(doc, e, inPaperBlock);
         const mStyle = e.styleName
           ? doc.textStyles?.find((s) => s.name.toLowerCase() === e.styleName!.toLowerCase())
           : undefined;
         const mStyleIdx = styleIndexOf(e.styleName);
         const mWf = mStyle?.widthFactor ?? 1;
         const mObl = mStyle?.obliqueDeg ?? 0;
-        for (const line of mtextLineBaselines(e, resolved)) {
-          writeText(li, line.pos, e.height, line.text, e.rotation, 'left', mWf, mObl, mStyleIdx);
+        for (const line of mtextLineBaselines(e, resolved, effH)) {
+          writeText(li, line.pos, effH, line.text, e.rotation, 'left', mWf, mObl, mStyleIdx);
         }
         break;
       }
@@ -912,8 +921,8 @@ export function writeDwg(doc: CadDocument): Uint8Array {
           }
         }
         if (e.text && e.points.length > 0) {
-          const last = e.points[e.points.length - 1];
-          writeText(li, { x: last.x + e.textHeight * 0.4, y: last.y }, e.textHeight, evaluateFieldText(e.text, doc, e), 0);
+          const leaderText = leaderTextPlacement(e);
+          if (leaderText) writeText(li, leaderText.position, e.textHeight, evaluateFieldText(e.text, doc, e, { space: currentFieldSpace }), leaderText.rotation);
         }
         break;
       }
@@ -984,12 +993,12 @@ export function writeDwg(doc: CadDocument): Uint8Array {
       }
       case 'table': {
         const totalW = e.colWidths.reduce((a, b) => a + b, 0);
-        const titleH = e.title ? e.textHeight * 2.2 : 0;
+        const titleH = e.title ? e.textHeight * TABLE_TITLE_ROW : 0;
         const totalH = titleH + e.rowHeights.reduce((a, b) => a + b, 0);
         let cy = e.position.y;
         writeLine(li, { x: e.position.x, y: cy }, { x: e.position.x + totalW, y: cy });
         if (e.title) {
-          writeText(li, { x: e.position.x + tableCellInset(e.textHeight, totalW), y: cy - titleH * 0.7 }, e.textHeight * 1.1, evaluateFieldText(e.title, doc, e), 0);
+          writeText(li, { x: e.position.x + tableCellInset(e.textHeight, totalW), y: tableTextBaseline(cy, titleH, e.textHeight * TABLE_TITLE_SCALE) }, e.textHeight * TABLE_TITLE_SCALE, evaluateFieldText(e.title, doc, e, { space: currentFieldSpace }), 0);
           cy -= titleH;
           writeLine(li, { x: e.position.x, y: cy }, { x: e.position.x + totalW, y: cy });
         }
@@ -999,7 +1008,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
           for (let c = 0; c < e.cols; c++) {
             const cw = e.colWidths[c] ?? 60;
             const val = e.cells[r]?.[c] ?? '';
-            if (val) writeText(li, { x: cx + tableCellInset(e.textHeight, cw), y: cy - rh * 0.7 }, e.textHeight, evaluateFieldText(val, doc, e), 0);
+            if (val) writeText(li, { x: cx + tableCellInset(e.textHeight, cw), y: tableTextBaseline(cy, rh, e.textHeight) }, e.textHeight, evaluateFieldText(val, doc, e, { space: currentFieldSpace }), 0);
             cx += cw;
           }
           cy -= rh;
@@ -1027,26 +1036,9 @@ export function writeDwg(doc: CadDocument): Uint8Array {
         }
         break;
       }
-      case 'image': {
-        const corners: Point2D[] = [
-          e.position,
-          { x: e.position.x + e.width, y: e.position.y },
-          { x: e.position.x + e.width, y: e.position.y + e.height },
-          { x: e.position.x, y: e.position.y + e.height },
-        ].map((p) => (Math.abs(e.rotation) > 1e-6 ? rotatePoint(p, e.position, e.rotation) : p));
-        let loops: Point2D[][] = [corners];
-        if (e.clipPolygon && e.clipPolygon.length >= 3) {
-          loops = booleanLoops2D(loops, [e.clipPolygon.map((p) => ({ x: p.x, y: p.y }))], 'intersect');
-        }
-        for (const clip of activeClips) {
-          if (loops.length === 0) break;
-          loops = booleanLoops2D(loops, [clip.map((p) => ({ x: p.x, y: p.y }))], 'intersect');
-        }
-        for (const loop of loops) {
-          if (loop.length >= 3) writeRawPolyline(li, loop, true);
-        }
+      case 'image':
+        // billede-i-dxf-01: a picture is never a frame among the user's own lines. This DWG has no IMAGE: left out.
         break;
-      }
       case 'gradient':
       case 'region': {
         let loops = e.loops;
@@ -1107,7 +1099,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
         break;
       }
       case 'arctext': {
-        for (const glyph of arctextGlyphs(e, evaluateFieldText(e.text, doc, e))) {
+        for (const glyph of arctextGlyphs(e, evaluateFieldText(e.text, doc, e, { space: currentFieldSpace }))) {
           writeText(li, glyph.pos, e.height, glyph.char, glyph.rotation, 'center');
         }
         break;
@@ -1125,19 +1117,9 @@ export function writeDwg(doc: CadDocument): Uint8Array {
         }
         break;
       }
-      case 'pdfunderlay': {
-        const cached = getPdfUnderlayWorldEntities(e, false, doc);
-        if (cached.length > 0) {
-          const hasClip = Boolean(e.clipPolygon && e.clipPolygon.length >= 3);
-          if (hasClip) activeClips.push(e.clipPolygon!);
-          try {
-            for (const item of cached) emitEntity(item.entity, depth + 1);
-          } finally {
-            if (hasClip) activeClips.pop();
-          }
-        }
+      case 'pdfunderlay':
+        // underlag-i-dxf-01: a PDF underlay is a reference, never loose lines in the file.
         break;
-      }
     }
     } finally {
       curColorAci = prevColor;
@@ -1154,11 +1136,11 @@ export function writeDwg(doc: CadDocument): Uint8Array {
   const entEnd = w.pos;
 
   // Collect per-layout Paper Space blocks (`*P{idx}`) and custom layout sheet metadata (`*F2D_LYT`)
-  const paperBlocks: Array<{ name: string; entities: readonly CadEntity[] }> = [];
+  const paperBlocks: Array<{ name: string; entities: readonly CadEntity[]; layout: CadDocument['layouts'][number] }> = [];
   for (let li = 0; li < (doc.layouts?.length ?? 0); li++) {
     const pEnts = doc.layouts[li]?.paperEntities ?? [];
     if (pEnts.length > 0) {
-      paperBlocks.push({ name: `*P${li}`, entities: pEnts });
+      paperBlocks.push({ name: `*P${li}`, entities: pEnts, layout: doc.layouts[li] });
     }
   }
   const layoutMetaPayload =
@@ -1236,8 +1218,9 @@ export function writeDwg(doc: CadDocument): Uint8Array {
   const LTYPE_REC_SIZE = 187;
   const ltypeAddr = w.pos;
   for (const ltName of orderedLtypes) {
-    const dashes = (LINETYPE_DASHES as Record<string, number[] | undefined>)[ltName] ?? [];
-    const clippedDashes = dashes.slice(0, 12);
+    // linjetype-skala-03: the drawing's own lengths (signed) for each built-in linetype; at most 12 elements here.
+    const known = ltName !== 'CONTINUOUS' && ltName !== 'BYBLOCK' && Object.prototype.hasOwnProperty.call(LINETYPE_DASHES, ltName);
+    const clippedDashes = known ? exchangeLinetypePattern(doc.settings, ltName).slice(0, 12) : [];
     const totalLen = clippedDashes.reduce((acc, v) => acc + Math.abs(v), 0);
     w.u8(0); // flag
     w.fixedAscii(ltName, 32);
@@ -1247,7 +1230,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
     w.f64(totalLen);
     for (let i = 0; i < 12; i++) {
       if (i < clippedDashes.length) {
-        w.f64(i % 2 === 0 ? clippedDashes[i] : -clippedDashes[i]);
+        w.f64(clippedDashes[i]);
       } else {
         w.f64(0);
       }
@@ -1284,6 +1267,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
     w.f64(0);
     w.patchU16(bStart + 2, w.pos - bStart);
     inPaperBlock = true;
+    currentFieldSpace = pb.layout;
     try {
       for (const pe of pb.entities) {
         if (pe.visible === false) continue;
@@ -1291,6 +1275,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
       }
     } finally {
       inPaperBlock = false;
+      currentFieldSpace = 'model';
     }
     const ebStart = writeEntHeader(13, 0, 0, false); // ENDBLK
     w.patchU16(ebStart + 2, w.pos - ebStart);
@@ -1333,7 +1318,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
           : doc.settings.units === 'm'
             ? 6
             : 4);
-  w.patchF64(0x132, doc.settings.ltscale > 0 ? doc.settings.ltscale : 1);
+  w.patchF64(0x132, exchangeLtscale(doc)); // $LTSCALE: the pattern Desk2D shows (linetypeScale.ts)
   w.patchF64(0x13a, doc.settings.textHeight > 0 ? doc.settings.textHeight : 12); // $TEXTSIZE
   w.patchU16(0x164, 2); // $LUNITS = Decimal
   w.patchU16(0x166, dimPrec); // $LUPREC = dimension decimal places (prevents frozen textOverride on reopen!)
@@ -1341,6 +1326,8 @@ export function writeDwg(doc: CadDocument): Uint8Array {
   w.patchF64(0x1a3, doc.dimStyle.scale > 0 ? doc.dimStyle.scale : 1);
   w.patchF64(0x1ab, doc.dimStyle.arrowSize > 0 ? doc.dimStyle.arrowSize : 6);
   w.patchF64(0x1b3, doc.dimStyle.extOffset >= 0 ? doc.dimStyle.extOffset : 3);
+  // $DIMDLI (between DIMEXO and DIMEXE): the value read from the file, or the spacing Desk2D stacks with
+  w.patchF64(0x1bb, doc.dimStyle.lineIncrement !== undefined && doc.dimStyle.lineIncrement >= 0 ? doc.dimStyle.lineIncrement : effectiveDimLineIncrement(doc.dimStyle));
   w.patchF64(0x1c3, doc.dimStyle.extExtend >= 0 ? doc.dimStyle.extExtend : 4);
   w.patchF64(0x1cb, doc.dimStyle.toleranceUpper ?? 0);
   w.patchF64(0x1d3, doc.dimStyle.toleranceLower ?? doc.dimStyle.toleranceUpper ?? 0);
@@ -1427,7 +1414,7 @@ export function summarizeDwgExportSimplifications(doc: CadDocument): string[] {
     notes.push('XLINE/RAY converted to finite lines');
   }
   if (all.some((e) => e.type === 'image')) {
-    notes.push('raster IMAGEs converted to outline polylines');
+    notes.push('raster IMAGEs left out (the DWG has no images; DXF keeps them)');
   }
   if (all.some((e) => e.type === 'tolerance')) {
     notes.push('GD&T TOLERANCE frames flattened to TEXT');

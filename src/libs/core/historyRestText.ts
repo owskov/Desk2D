@@ -1,5 +1,6 @@
-import { trFmt, trUi, UI_TRANSLATIONS, type AppLanguage } from './i18n';
+import { trFmt, trUi, hasUiKey, type AppLanguage } from './i18n';
 import { fill, NUM, type Template } from './runnerResultText';
+import { UNAVAILABLE_TEXT } from './commandWords';
 
 // #308: the history lines left in English after #297. The engine and the app keep writing English, so scripts,
 // MCP and tests read the same text; the line is translated when it is shown. Command names, the options and
@@ -27,6 +28,11 @@ const LINES: ReadonlySet<string> = new Set([
   'All segments already undone.',
   'All polyline segments already undone.',
   'WIPEOUT frames set to ON.',
+  // tekst-i-drejet-ucs-01: UCS options, TEXT height, PDMODE and PDSIZE on the command line.
+  'UCS: There is no previous UCS.',
+  'TEXT: The height must be greater than 0.',
+  'PDMODE: Type a whole number from 0 to 100: 0 dot, 1 nothing, 2 +, 3 X, 4 short line. Add 32 for a circle and 64 for a square (34 = circle with +).',
+  'PDSIZE: Type a number: 0 = 5% of the view, a negative number = percent of the view, a positive number = size in drawing units.',
   'WIPEOUT frames set to OFF.',
   'UCS reset to World (0, 0, 0°).',
   'UCS origin updated.',
@@ -55,6 +61,8 @@ const LINES: ReadonlySet<string> = new Set([
   'Close Saved Tabs: All open tabs have unsaved changes.',
   'VIEW: Restored saved camera view.',
   'VIEW: Deleted saved view.',
+  // Words for things Desk2D does not have: the closest thing that does the same (commandWords.ts).
+  ...Object.entries(UNAVAILABLE_TEXT).filter(([k]) => k !== 'notAvailable').map(([, line]) => line),
 ]);
 
 const TEMPLATES: readonly Template[] = [
@@ -65,6 +73,8 @@ const TEMPLATES: readonly Template[] = [
   [re(`${CMD}: Object is on a locked layer\\.`), '{cmd}: Object is on a locked layer.', ['cmd']],
   [re(`${CMD}: Click a line, polyline, circle, arc, ellipse, or spline\\.`), '{cmd}: Click a line, polyline, circle, arc, ellipse, or spline.', ['cmd']],
   [re(`${CMD}: Click a Circle or Arc\\.`), '{cmd}: Click a Circle or Arc.', ['cmd']],
+  [re(`${CMD}: That polyline segment is straight\\. Click a circle, an arc or a curved segment\\.`),
+    '{cmd}: That polyline segment is straight. Click a circle, an arc or a curved segment.', ['cmd']],
   // udvikling-opstart-01: SMARTDIM's own select step keeps the wording of smartDimDisplay for more than 1 object.
   [re(`(?!SMARTDIM: Selected all (?!1 ))${CMD}: Selected all (\\d+) unlocked visible object\\(s\\)\\. (Press Enter to continue|Choose Done or press Enter)\\.`),
     (m) => `{cmd}: ${one(m[2], 'Selected the only unlocked visible object.', 'Selected all {count} unlocked visible objects.')} ${m[3]}.`, ['cmd', 'count']],
@@ -86,9 +96,75 @@ const TEMPLATES: readonly Template[] = [
   [re(`${CMD}: Placed (\\d+) point node\\(s\\)\\.`), (m) => one(m[2], '{cmd}: Placed 1 point node.', '{cmd}: Placed {count} point nodes.'), ['cmd', 'count']],
   [re(`${CMD}: Create a Linear or Aligned dimension first\\.`), '{cmd}: Create a Linear or Aligned dimension first.', ['cmd']],
   [re(`${CMD}: (Locked|Unlocked) layer (".*")\\.`, 's'), (m) => `{cmd}: ${m[2]} layer {name}.`, ['cmd', '', 'name']],
+  [re(`${CMD}: Undid last step\\.`), '{cmd}: Undid last step.', ['cmd']],
+  [re(`${CMD}: Nothing to undo in this command\\. Press Esc to exit\\.`), '{cmd}: Nothing to undo in this command. Press Esc to exit.', ['cmd']],
+  [re(`${CMD}: First pick cleared\\.`), '{cmd}: First pick cleared.', ['cmd']],
+  [re(`${CMD}: Base point cleared\\.`), '{cmd}: Base point cleared.', ['cmd']],
+  [re(`${CMD}: Returned to object selection\\.`), '{cmd}: Returned to object selection.', ['cmd']],
+  // fortryd-alle-01: in-command step-undo messages and Esc completion summaries.
+  [re(`${CMD}: Point modifier cleared\\.`), '{cmd}: Point modifier cleared.', ['cmd']],
+  [re(`${CMD}: Last picked object removed\\.`), '{cmd}: Last picked object removed.', ['cmd']],
+  [re(`${CMD}: Last selection step undone\\.`), '{cmd}: Last selection step undone.', ['cmd']],
+  [re(`${CMD}: Selection change undone\\.`), '{cmd}: Selection change undone.', ['cmd']],
+  [re(`${CMD}: First corner cleared\\.`), '{cmd}: First corner cleared.', ['cmd']],
+  [re(`${CMD}: First mirror point cleared\\.`), '{cmd}: First mirror point cleared.', ['cmd']],
+  [re(`${CMD}: Second mirror point cleared\\.`), '{cmd}: Second mirror point cleared.', ['cmd']],
+  [re(`${CMD}: Returned to rotation angle\\.`), '{cmd}: Returned to rotation angle.', ['cmd']],
+  [re(`${CMD}: First reference point cleared\\.`), '{cmd}: First reference point cleared.', ['cmd']],
+  [re(`${CMD}: Reference angle cleared\\.`), '{cmd}: Reference angle cleared.', ['cmd']],
+  [re(`${CMD}: Copy mode cleared\\.`), '{cmd}: Copy mode cleared.', ['cmd']],
+  [re(`${CMD}: Stretch window cleared\\.`), '{cmd}: Stretch window cleared.', ['cmd']],
+  [re(`${CMD}: First break point cleared\\.`), '{cmd}: First break point cleared.', ['cmd']],
+  [re(`${CMD}: Selected object cleared\\.`), '{cmd}: Selected object cleared.', ['cmd']],
+  [re(`${CMD}: Returned to second break point\\.`), '{cmd}: Returned to second break point.', ['cmd']],
+  [re(`${CMD}: First distance cleared\\.`), '{cmd}: First distance cleared.', ['cmd']],
+  [re(`${CMD}: Array type cleared\\.`), '{cmd}: Array type cleared.', ['cmd']],
+  [re(`${CMD}: Row count cleared\\.`), '{cmd}: Row count cleared.', ['cmd']],
+  [re(`${CMD}: Column count cleared\\.`), '{cmd}: Column count cleared.', ['cmd']],
+  [re(`${CMD}: Row distance cleared\\.`), '{cmd}: Row distance cleared.', ['cmd']],
+  [re(`${CMD}: Center point cleared\\.`), '{cmd}: Center point cleared.', ['cmd']],
+  [re(`${CMD}: Item count cleared\\.`), '{cmd}: Item count cleared.', ['cmd']],
+  [re(`${CMD}: Fill angle cleared\\.`), '{cmd}: Fill angle cleared.', ['cmd']],
+  [re(`${CMD}: Path curve cleared\\.`), '{cmd}: Path curve cleared.', ['cmd']],
+  [re(`${CMD}: Array method cleared\\.`), '{cmd}: Array method cleared.', ['cmd']],
+  [re(`${CMD}: Spacing value cleared\\.`), '{cmd}: Spacing value cleared.', ['cmd']],
+  [re(`${CMD}: Number of sides cleared\\.`), '{cmd}: Number of sides cleared.', ['cmd']],
+  [re(`${CMD}: Diameter cleared\\.`), '{cmd}: Diameter cleared.', ['cmd']],
+  [re(`${CMD}: First point cleared\\.`), '{cmd}: First point cleared.', ['cmd']],
+  [re(`${CMD}: Second point cleared\\.`), '{cmd}: Second point cleared.', ['cmd']],
+  [re(`${CMD}: Last point cleared\\.`), '{cmd}: Last point cleared.', ['cmd']],
+  [re(`${CMD}: Text height cleared\\.`), '{cmd}: Text height cleared.', ['cmd']],
+  [re(`${CMD}: Text rotation cleared\\.`), '{cmd}: Text rotation cleared.', ['cmd']],
+  [re(`${CMD}: Returned to leader points\\.`), '{cmd}: Returned to leader points.', ['cmd']],
+  [re(`${CMD}: Option cleared\\.`), '{cmd}: Option cleared.', ['cmd']],
+  [re(`${CMD}: Undid last fillet\\.`), '{cmd}: Undid last fillet.', ['cmd']],
+  [re(`${CMD}: Undid last chamfer\\.`), '{cmd}: Undid last chamfer.', ['cmd']],
+  [re(`${CMD}: Undid last offset\\.`), '{cmd}: Undid last offset.', ['cmd']],
+  [re(`${CMD}: Undid last copy\\.`), '{cmd}: Undid last copy.', ['cmd']],
+  [re(`${CMD}: Undid last trim\\.`), '{cmd}: Undid last trim.', ['cmd']],
+  [re(`${CMD}: Undid last extend\\.`), '{cmd}: Undid last extend.', ['cmd']],
+  [re(`${CMD}: Undid last length change\\.`), '{cmd}: Undid last length change.', ['cmd']],
+  [re(`${CMD}: Undid last dimension\\.`), '{cmd}: Undid last dimension.', ['cmd']],
+  [re(`${CMD}: Undid last hatch\\.`), '{cmd}: Undid last hatch.', ['cmd']],
+  [re(`${CMD}: Undid last point\\.`), '{cmd}: Undid last point.', ['cmd']],
+  [re(`${CMD}: Done \\((\\d+) segments? drawn\\)\\.`), (m) => one(m[2], '{cmd}: Done (1 segment drawn).', '{cmd}: Done ({count} segments drawn).'), ['cmd', 'count']],
+  [re(`${CMD}: Done \\((\\d+) objects? erased\\)\\.`), (m) => one(m[2], '{cmd}: Done (1 object erased).', '{cmd}: Done ({count} objects erased).'), ['cmd', 'count']],
+  [re(`${CMD}: Done \\((\\d+) corners? rounded\\)\\.`), (m) => one(m[2], '{cmd}: Done (1 corner rounded).', '{cmd}: Done ({count} corners rounded).'), ['cmd', 'count']],
+  [re(`${CMD}: Done \\((\\d+) corners? chamfered\\)\\.`), (m) => one(m[2], '{cmd}: Done (1 corner chamfered).', '{cmd}: Done ({count} corners chamfered).'), ['cmd', 'count']],
+  [re(`${CMD}: Done \\((\\d+) offsets? created\\)\\.`), (m) => one(m[2], '{cmd}: Done (1 offset created).', '{cmd}: Done ({count} offsets created).'), ['cmd', 'count']],
+  [re(`${CMD}: Done \\((\\d+) (?:copy|copies) placed\\)\\.`), (m) => one(m[2], '{cmd}: Done (1 copy placed).', '{cmd}: Done ({count} copies placed).'), ['cmd', 'count']],
+  [re(`${CMD}: Done \\((\\d+) cuts? made\\)\\.`), (m) => one(m[2], '{cmd}: Done (1 cut made).', '{cmd}: Done ({count} cuts made).'), ['cmd', 'count']],
+  [re(`${CMD}: Done \\((\\d+) objects? extended\\)\\.`), (m) => one(m[2], '{cmd}: Done (1 object extended).', '{cmd}: Done ({count} objects extended).'), ['cmd', 'count']],
+  [re(`${CMD}: Done \\((\\d+) changes? made\\)\\.`), (m) => one(m[2], '{cmd}: Done (1 change made).', '{cmd}: Done ({count} changes made).'), ['cmd', 'count']],
+  [re(`${CMD}: Done \\((\\d+) dimensions? created\\)\\.`), (m) => one(m[2], '{cmd}: Done (1 dimension created).', '{cmd}: Done ({count} dimensions created).'), ['cmd', 'count']],
+  [re(`${CMD}: Done \\((\\d+) fills? created\\)\\.`), (m) => one(m[2], '{cmd}: Done (1 fill created).', '{cmd}: Done ({count} fills created).'), ['cmd', 'count']],
+  [re(`${CMD}: Done \\((\\d+) points? placed\\)\\.`), (m) => one(m[2], '{cmd}: Done (1 point placed).', '{cmd}: Done ({count} points placed).'), ['cmd', 'count']],
+  [re(`${CMD}: Done \\((\\d+) center marks? placed\\)\\.`), (m) => one(m[2], '{cmd}: Done (1 center mark placed).', '{cmd}: Done ({count} center marks placed).'), ['cmd', 'count']],
+  [re(`${CMD}: Done \\((\\d+) steps? completed\\)\\.`), (m) => one(m[2], '{cmd}: Done (1 step completed).', '{cmd}: Done ({count} steps completed).'), ['cmd', 'count']],
   // Other command runner lines.
   [re(`Invalid input (".*") for ${CMD} \\(use ON or OFF\\)\\.`, 's'), 'Invalid input {input} for {cmd} (use ON or OFF).', ['input', 'cmd']],
   [/^Unknown toggle command (".*")\.$/s, 'Unknown toggle command {name}.', ['name']],
+  [/^(['_.-]*[A-Z][A-Z0-9_]*) is not available in Desk2D\.$/, UNAVAILABLE_TEXT.notAvailable, ['name']],
   [/^Unknown command (".*")\. Type HELP for all commands\.$/s, 'Unknown command {name}. Type HELP for all commands.', ['name']],
   [/^Unknown command (".*")\. Type HELP for all 155\+ commands\.$/s, 'Unknown command {name}. Type HELP for all 155+ commands.', ['name']],
   [re(`(.+) placed at \\(${NUM}, ${NUM}\\) — Ctrl\\+Z to undo\\.`, 's'), '{name} placed at ({x}, {y}) — Ctrl+Z to undo.', ['name', 'x', 'y']],
@@ -102,10 +178,26 @@ const TEMPLATES: readonly Template[] = [
   [re(`UCS set to origin \\(${NUM}, ${NUM}\\), rotation ${NUM}°\\.`), 'UCS set to origin ({x}, {y}), rotation {angle}°.', ['x', 'y', 'angle']],
   [re(`UCS origin moved to \\(${NUM}, ${NUM}\\)\\.`), 'UCS origin moved to ({x}, {y}).', ['x', 'y']],
   [re(`UCS rotated to ${NUM}°\\.`), 'UCS rotated to {angle}°.', ['angle']],
+  [re(`UCS: "(.+)" is not available, because Desk2D draws in 2D\\. Use Z \\(turn\\), O \\(origin\\), P \\(previous\\), W \\(world\\) or A \\(angle\\), or click a new origin\\.`, 's'),
+    'UCS: "{option}" is not available, because Desk2D draws in 2D. Use Z (turn), O (origin), P (previous), W (world) or A (angle), or click a new origin.', ['option']],
+  [re(`PDMODE set to ${NUM}\\.`), 'PDMODE set to {value}.', ['value']],
+  [re(`PDSIZE set to ${NUM}\\.`), 'PDSIZE set to {value}.', ['value']],
   [/^Invalid input: layer name (".*") contains forbidden DXF characters\.$/s, 'Invalid input: layer name {name} contains forbidden DXF characters.', ['name']],
   [/^Invalid input (".*") for -LAYER color\.$/s, 'Invalid input {input} for -LAYER color.', ['input']],
   [/^Invalid input (".*"): specify corner coordinate \(x,y\)\.$/s, 'Invalid input {input}: specify corner coordinate (x,y).', ['input']],
   [/^SPLINE created \((\d+) fit points\)\.$/, 'SPLINE created ({count} fit points).', ['count']],
+  // broek-indtastning-01: which number a length such as 6-3/4 became (lengthReadingLine).
+  [re(`([-+]?\\d+-\\d+/\\d+) was read as (\\d+) and (\\d+/\\d+) = ${NUM}\\. For \\2 minus \\3, type \\(\\2\\)-\\3\\.`),
+    '{raw} was read as {whole} and {frac} = {value}. For {whole} minus {frac}, type ({whole})-{frac}.', ['raw', 'whole', 'frac', 'value']],
+  [re(`([-+]?\\d+ +\\d+/\\d+) was read as (\\d+) and (\\d+/\\d+) = ${NUM}\\.`),
+    '{raw} was read as {whole} and {frac} = {value}.', ['raw', 'whole', 'frac', 'value']],
+  [re(`([-+]?\\d+-\\d+/\\d+) was calculated as (\\d+) minus (\\d+/\\d+) = ${NUM}\\. For \\2 and \\3, type \\2\\+\\3\\.`),
+    '{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.', ['raw', 'whole', 'frac', 'value']],
+  // vinkel-broek-og-valg-01: <45 typed as an angle lock, and the bare number typed after it (angleInput.ts).
+  [/^Invalid input (".*"): there is no angle lock with <\. Type the length and the angle together, for example @10<(.+)\.$/s,
+    'Invalid input {input}: there is no angle lock with <. Type the length and the angle together, for example @10<{angle}.', ['input', 'angle']],
+  [/^(.+?) was not used as a length toward the cursor, because there is no angle lock with <(.+)\. Type @\1<\2\.$/s,
+    '{value} was not used as a length toward the cursor, because there is no angle lock with <{angle}. Type @{value}<{angle}.', ['value', 'angle']],
   // bank-f-033-02: the drawing results. The command, its mode in parentheses (2P, TTR, SER …) and the sizes
   // (R=…, Ø=…, rx=…) stay as written.
   [/^(CIRCLE|ARC)( \([A-Za-z0-9]+\)|) created \(((?:R|Ø)=[^()]*)\)\.$/, (m) => `${m[1]}{mode} created ({size}).`, ['', 'mode', 'size']],
@@ -113,7 +205,7 @@ const TEMPLATES: readonly Template[] = [
   [re(`POLYGON created \\((\\d+) sides, R=${NUM}\\)\\.`), 'POLYGON created ({count} sides, R={radius}).', ['count', 'radius']],
   [re(`POLYGON \\(Edge\\) created \\((\\d+) sides, edge=${NUM}\\)\\.`), 'POLYGON (Edge) created ({count} sides, edge={length}).', ['count', 'length']],
   [/^PLINE (created|closed) \((\d+) vertices\)\.$/, (m) => `PLINE ${m[1]} ({count} vertices).`, ['', 'count']],
-  [/^(DIMANGULAR|DIMARC|DIMORDINATE) created\.$/, '{cmd} created.', ['cmd']],
+  [/^(DIMANGULAR|DIMARC|DIMORDINATE|DIMRADIUS|DIMDIAMETER) created\.$/, '{cmd} created.', ['cmd']],
   [/^Selected (\d+) objects\.$/, (m) => one(m[1], 'Selected 1 object.', 'Selected {count} objects.'), ['count']],
   [/^LEADER created: (".*")\.$/s, 'LEADER created: {text}.', ['text']],
   [/^TEXT created: (".*") (\[.*\])\.$/s, 'TEXT created: {text} {style}.', ['text', 'style']],
@@ -123,10 +215,10 @@ const TEMPLATES: readonly Template[] = [
   [/^OOPS: Restored (\d+) erased object\(s\)(?: and (\d+) constraint\(s\))?\.$/,
     (m) => `OOPS: Restored ${one(m[1], '1 erased object', '{count} erased objects')}${m[2] ? ` and ${one(m[2], '1 constraint', '{constraints} constraints')}` : ''}.`,
     ['count', 'constraints']],
-  [/^CLOSEALL: Closed (\d+) drawing tab\(s\)\.$/, (m) => one(m[1], 'CLOSEALL: Closed 1 drawing tab.', 'CLOSEALL: Closed {count} drawing tabs.'), ['count']],
-  [/^CLOSEOTHERS: Closed (\d+) other tab\(s\), kept (".*")\.$/s,
+  [/^CLOSEALL: Closed (\d+) drawing tabs?(?:\(s\))?\.$/, (m) => one(m[1], 'CLOSEALL: Closed 1 drawing tab.', 'CLOSEALL: Closed {count} drawing tabs.'), ['count']],
+  [/^CLOSEOTHERS: Closed (\d+) other tabs?(?:\(s\))?, kept (".*")\.$/s,
     (m) => one(m[1], 'CLOSEOTHERS: Closed 1 other tab, kept {name}.', 'CLOSEOTHERS: Closed {count} other tabs, kept {name}.'), ['count', 'name']],
-  [/^Closed (\d+) saved tab\(s\)\.$/, (m) => one(m[1], 'Closed 1 saved tab.', 'Closed {count} saved tabs.'), ['count']],
+  [/^Closed (\d+) saved tabs?(?:\(s\))?\.$/, (m) => one(m[1], 'Closed 1 saved tab.', 'Closed {count} saved tabs.'), ['count']],
   [/^Current layer set to (".*")\.$/s, 'Current layer set to {name}.', ['name']],
   [/^LAYERSTATE: (Saved|Restored|Deleted) snapshot (".*")\.$/s, (m) => `LAYERSTATE: ${m[1]} snapshot {name}.`, ['', 'name']],
   [/^Deleted layer (".*") \(all entities moved to layer 0\)\.$/s, 'Deleted layer {name} (all entities moved to layer 0).', ['name']],
@@ -182,7 +274,7 @@ function detailPart(part: string, lang: AppLanguage): string {
     const m = pattern.exec(part);
     if (!m) continue;
     const key = keyOf(m);
-    if (!Object.prototype.hasOwnProperty.call(UI_TRANSLATIONS.en, `opened::${key}`)) return part;
+    if (!hasUiKey(`opened::${key}`, lang)) return part;
     const values: Record<string, string> = {};
     names.forEach((name, i) => { values[name] = m[i + 1]; });
     return trFmt(key, values, lang, 'opened');

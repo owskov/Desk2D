@@ -124,19 +124,24 @@ export default {
           return 'R12 fillet on the second pair, instruction clear of the bottom edge';
         });
 
-        await ctx.recordStep('FILLET instruction place', 'Esc after one pick, then Undo twice', String(viewport.width), async () => {
+        await ctx.recordStep('FILLET instruction place', 'Esc after one pick, Esc again, then Undo twice', String(viewport.width), async () => {
           await click(110, 100);
           assert(await second(), 'The top edge was not picked again');
           await park();
+          // bank-f-049: the first Esc clears only the pick, the second leaves FILLET.
           await page.keyboard.press('Escape');
           await waitRaf(page);
-          assert(!(await state()).activeCommand, 'Esc did not end FILLET');
+          assert((await state()).activeCommand?.name === 'FILLET' && !(await second()), 'The first Esc should clear only the pick');
+          assert(await ink(110, 100) === 0, 'The marking stayed after the pick was cleared');
+          await page.keyboard.press('Escape');
+          await waitRaf(page);
+          assert(!(await state()).activeCommand, 'The second Esc did not end FILLET');
           assert(!(await page.getByTestId('canvas-banner-stack').getAttribute('data-fillet-slot')), 'Stale instruction place after Esc');
           await page.keyboard.press('Control+z');
           await page.keyboard.press('Control+z');
           await waitRaf(page);
           assert(JSON.stringify((await getActiveDoc(page)).entities) === JSON.stringify(original), 'Undo did not restore the plate');
-          return 'Esc leaves no half pick; two Undo steps restore the plate';
+          return 'Esc clears the half pick, Esc again ends FILLET; two Undo steps restore the plate';
         });
         assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Console/page errors');
       } finally {

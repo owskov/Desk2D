@@ -141,6 +141,24 @@ describe('cleanDocumentForLaser — synthetic sheet-metal drawing', () => {
     expect(res.preview.openEnds.length).toBe(2);
   });
 
+  it('warns about an open contour when the whole plate is drawn on layer 0, without a cut layer (gns-pdf-plot-02)', () => {
+    const dxf = buildDxf({
+      units: 4,
+      entities: [
+        { t: 'LINE', layer: '0', a: [0, 0], b: [200, 0] },
+        { t: 'LINE', layer: '0', a: [200, 0], b: [200, 100] },
+        { t: 'LINE', layer: '0', a: [200, 100], b: [0, 100] },
+        { t: 'LINE', layer: '0', a: [0, 100], b: [0, 0.5] },
+        { t: 'CIRCLE', layer: '0', c: [40, 30], r: 5 },
+      ],
+    });
+    const { res } = clean(dxf);
+    expect(res.openContours).toBe(1);
+    expect(res.closedContours).toBe(1);
+    expect(res.warnings.some((w) => w.includes('open contour'))).toBe(true);
+    expect(res.preview.openEnds.length).toBe(2);
+  });
+
   it('each rule can be switched off, globally and per file', () => {
     const { dxf } = makeSheetMetalDrawing({ frame: 'none' });
     const p = getDefaultLaserProfile();
@@ -427,7 +445,7 @@ describe('heuristics never delete real cut geometry', () => {
     }
   });
 
-  it('keeps a dashed edge-to-edge line when the bend rule is off', () => {
+  it('keeps a dashed edge-to-edge line when the bend rule is off — as a bend line, not a cut', () => {
     const dxf = buildDxf({
       ltypes: ['DASHED'],
       entities: [rect(0, 0, 100, 50), { t: 'LINE', layer: '0', ltype: 'DASHED', a: [50, 0], b: [50, 50] }],
@@ -435,7 +453,8 @@ describe('heuristics never delete real cut geometry', () => {
     expect(clean(dxf).res.counts.bend).toBe(1);
     const off = clean(dxf, getDefaultLaserProfile(), { bend: false }).res;
     expect(off.counts.bend + off.counts.construction).toBe(0);
-    expect(off.kept).toHaveLength(2);
+    expect(off.kept).toHaveLength(1);
+    expect(off.bendLines.map((b) => [b.entity.type, b.layer])).toEqual([['line', 'BEND']]);
   });
 
   it('removes objects on switched-off layers', () => {
@@ -939,7 +958,8 @@ describe('council round 3 regressions', () => {
     const dxf = buildDxf({ entities: [rect(0, 0, 100, 50), { t: 'LINE', layer: '0', ltype: 'PHANTOM', a: [50, 0], b: [50, 50] }] });
     const { res } = clean(dxf, p, { bend: false });
     expect(res.counts.bend + res.counts.construction).toBe(0);
-    expect(res.kept.some((e) => e.type === 'line')).toBe(true);
+    expect(res.kept.some((e) => e.type === 'line')).toBe(false);
+    expect(res.bendLines.map((b) => b.entity.type)).toEqual(['line']);
   });
 
   it('a dashed circle on a countersink layer is never rescued as the hole', () => {

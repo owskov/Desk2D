@@ -146,7 +146,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Use the top Quick Access bar to create a new blank drawing (+ New), open a DWG/DXF/F2D file, save, export DWG/PDF, or undo/redo.',
       'Switch Ribbon tabs (Home, Insert, Annotate, Parametric, View, Tools, Power Edit, Output) to access all 2D drafting tools, or type any command or alias directly in the bottom Command Line.',
       'Open multiple drawings simultaneously in the Drawing Tabs bar above the viewport.',
-      'Inspect or edit selected geometry on the left Properties panel and manage layers on the right Layer Properties Manager.',
+      'Inspect or edit selected geometry on the left Properties panel and manage layers on the right Layer Properties Manager. With several objects of the same kind selected (six holes, all texts), Properties shows their shared sizes: one change sets them all as one Undo step, and Filter narrows a mixed selection to one type.',
       'Closed a side panel? It leaves a slim Properties or Layers tab on the screen edge — click it to bring the panel back. In the panel header, the pin button switches between pinned (docked) and auto-hide (slides out when you point at the edge tab), and the arrows button moves the panel to the other side.',
       'Toggle drafting aids (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) and switch between Model Space and Paper Space layouts along the bottom Status Bar.',
     ],
@@ -167,8 +167,8 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     summary: 'Open binary .DWG, .DXF, .F2D, .DWT templates, vector PDFs, Adobe Illustrator (.ai), or SVG files, configure your default file format, and save cleanly.',
     keywords: ['new', 'open', 'save', 'dwg', 'dxf', 'f2d', 'dwt', 'template', 'import', 'export', 'pdf', 'ai', 'illustrator', 'aiimport', 'svg', 'laser', 'drag', 'drop', 'default format', 'ctrl+n', 'ctrl+s', 'ctrl+o'],
     steps: [
-      'Create a blank drawing with + New, Ctrl+N (App Mode), Alt+N (Web Mode), or the NEW / QNEW command.',
-      'Quick setup lets you choose a sample or blank drawing, theme, language and units. It returns at startup until you select “Don’t show the welcome screen at startup” and confirm. Skip or Esc keeps only the language you chose and discards the other choices. Use Home → Welcome to reopen it (there, Esc cancels without saving), or Settings → Startup & defaults. Clear the checkbox and save to show it at startup again. The unit default only affects new drawings. Use UNITS for the current drawing.',
+      'Create a blank drawing with +, + New, Ctrl+N (App Mode), Alt+N (Web Mode), or the NEW / QNEW command. Use the arrow next to + or File › New from Template to pick a blank template (such as the empty 1:50 floor plan sheet in mm), open a .dwt/.f2dt template file, or open a sample drawing. A drawing started from a template opens as a new untitled drawing and asks for a file name on first Save so the template is never overwritten.',
+      'Quick setup lets you choose a blank template (including the empty 1:50 floor plan sheet in mm) or a sample drawing, theme, language and units. It returns at startup until you select “Don’t show the welcome screen at startup” and confirm. Skip or Esc keeps only the language you chose and discards the other choices. Use Home → Welcome to reopen it (there, Esc cancels without saving), or Settings → Startup & defaults. Clear the checkbox and save to show it at startup again. The unit default only affects new drawings. Use UNITS for the current drawing.',
       'New drawings are saved as lossless Desk2D files (.f2d), which keep dimensions and hatches. Opened DWG and DXF files keep their own format. To start new drawings as .dwg or .dxf instead, choose Settings (⚙ Settings or OPTIONS) -> Default New Drawing File Type.',
       'Open existing files with Ctrl+O, Open Files…, Insert → PDF Import / SVG Import, or by dragging and dropping .dwg, .dxf, .f2d, .dwt, .pdf, .svg, or raster images directly onto the canvas.',
       'Import Adobe Illustrator (.ai) artwork via Insert → AI Import (AIIMPORT) or drag-and-drop.',
@@ -179,7 +179,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     tips: [
       'DWG saves use R2000. In the Windows desktop app, Save As can make a verified 2018 copy using an installed CAD Core Console (accoreconsole.exe). Keep the .f2d for editable Desk2D data.',
       'AIIMPORT preserves Adobe Illustrator layers (Cut, Engrave, Score…), recognizes smooth circular arcs/circles for laser cutting, and supports both PDF-compatible CS+ and legacy PostScript .ai files. In Illustrator, keep "Create PDF Compatible File" enabled when saving.',
-      'Use AI → Laser Studio (Tools → AI → Laser or AILASER) to automatically turn complex .ai files into 100% laser-cut-ready DXF/SVG files (auto-close gaps, route internal open details to SCORE, merge overlapping cuts, add stencil bridges to floating islands, and fit smooth arcs).',
+      'Use Illustrator → Laser Studio (Tools → Illustrator → Laser or AILASER) to automatically turn complex .ai files into 100% laser-cut-ready DXF/SVG files (auto-close gaps, route internal open details to SCORE, merge overlapping cuts, add stencil bridges to floating islands, and fit smooth arcs).',
       'Use TEMPLATE (DWT) to save your company layers, text styles, dim styles, and title blocks as a reusable template.',
     ],
     relatedCommands: ['NEW', 'SAVE', 'DWGOUT', 'DXFOUT', 'PDFIMPORT', 'AIIMPORT', 'AILASER', 'SVGIMPORT', 'TEMPLATE'],
@@ -198,6 +198,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Hold the middle mouse button and drag to pan the view (or run the PAN command and drag with the left mouse button).',
       'Double-click the middle mouse button — or type ZE / click the zoom % button on the Status Bar — to run Zoom Extents and fit the entire drawing.',
       'Type ZW (Zoom Window) and click two corners to zoom tightly into a specific detail.',
+      'Type Z, then O and pick objects to zoom to them, or P to return to the previous view. Even a part 0.001 mm wide can fill the screen; very far from 0,0 the Command Line says when the coordinates stop the zoom.',
       'Use VPORTS on the View tab to split Model Space into 2 or 4 independent viewports (e.g. full extents alongside a detail view).',
     ],
     tips: [
@@ -235,13 +236,16 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     categoryLabel: HELP_CATEGORY_LABELS['drafting'],
     title: 'Exact Coordinates, Relative & Polar Input, and Custom UCS',
     summary: 'Type exact CAD coordinates or distances while drawing lines, circles, arcs, moves, and copies.',
-    keywords: ['coordinates', 'coord', 'absolute', 'relative', 'polar', 'angle', 'distance', 'direct distance', 'ucs', 'wcs', 'origin', 'dynamic input', 'f12'],
+    keywords: ['coordinates', 'coord', 'absolute', 'relative', 'polar', 'angle', 'distance', 'direct distance', 'ucs', 'wcs', 'origin', 'dynamic input', 'f12', 'comma', 'decimal', 'fraction', 'inch'],
     steps: [
       'Absolute coordinates: type X,Y (for example 100,50) to place a point relative to the origin (0,0).',
       'Relative coordinates: prefix with @ (for example @50,25) to measure from the previous point.',
       'Polar coordinates: type @distance<angle in degrees CCW (for example @120<45).',
       'Direct Distance Entry: point the cursor along an Ortho or Polar guide and type a single number (for example 250) then press Enter.',
-      'Use UCS to move or rotate the working coordinate origin for angled wings or rotated sub-assemblies; click the UCS button in the Status Bar to reset to WCS.',
+      'Comma on the command line: by default a comma separates x and y, so 12,5 is the point x=12, y=5 (type 12.5 for a number). In Settings you can choose Decimal mark (12,5) instead: then 12,5 is a number and a point is typed 10,5;20. The first time you type 12,5 where one number is expected, Desk2D asks with Decimal mark pre-selected (Enter uses 12.5; Esc keeps the text). When Separates x and y is chosen, a comma-pair is refused with a hint on steps that only accept one number. @ and < work with both choices; scripts, LISP and AI commands always read a comma as x,y.',
+      'Fractions in inch and foot drawings: 6-3/4 and 6 3/4 are 6.75 and 3/4 is 0.75, also in @6-3/4<0, @1-1/2,2-1/4 and in the number fields of Properties and dialogs. In millimetre drawings 100-3/4 is 100 minus 3/4 (type 100+3/4 for 100.75). The command history says which number was used. On the command line Space ends the input like Enter, so type 6-3/4 without a space.',
+      'Angles are degrees and read the same way in every drawing unit: 45-1/2 is 45 minus 1/2 = 44.5 (type 45+1/2 for 45.5) on the command line, at the cursor, in @10<45-1/2 and in scripts, and the command history says so. The angle fields of Properties and dialogs do not take 45-1/2; type 44.5. There is no angle lock with <45: type the length and the angle together (@10<45).',
+      'Use UCS to move or rotate the working coordinate origin for angled wings or rotated sub-assemblies; click the UCS button in the Status Bar to reset to WCS. UCS Z 30 turns it 30°, UCS O moves the origin, UCS P goes back one step and UCS W returns to World. What you draw follows the UCS, typed or clicked: rectangles, polygons, construction lines, hatch patterns, text, leaders, blocks and arrays. DWG and DXF files keep the UCS. Type * before a point (*400,0) for world coordinates.',
     ],
     tips: [
       'Keep DYN (F12) enabled to see live length and angle readouts next to the crosshair.',
@@ -266,7 +270,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     tips: [
       'You can toggle drafting aids transparently mid-command by pressing F3/F7/F8/F9/F10/F11/F12 or typing \'ORTHO / \'OSNAP.',
     ],
-    relatedCommands: ['OSNAP', 'ORTHO', 'POLAR', 'GRID', 'OTRACK', 'ISOPLANE'],
+    relatedCommands: ['OSNAP', 'ORTHO', 'POLAR', 'GRID', 'SNAP', 'OTRACK', 'ISOPLANE'],
   },
   {
     id: 'drawing-geometry',
@@ -280,7 +284,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'CIRCLE (C) supports Center-Radius, Diameter, 2P, 3P, and TTR; ARC (A) draws 3-point or center-based circular arcs.',
       'RECTANG (REC), POLYGON (POL), ELLIPSE (EL), and SPLINE create closed profiles and smooth NURBS curves.',
       'SPLINECV draws splines by placing control vertices.',
-      'HATCH (H) fills closed boundaries with standard CAD patterns (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) and stays associative when boundaries move.',
+      'HATCH (H, BH) fills closed boundaries with standard CAD patterns (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) and stays associative when boundaries move.',
       'GRADIENT fills the area you click inside with a smooth two-colour gradient (same area detection as HATCH).',
       'Use MLINE for parallel double walls, WIPEOUT to mask underlying geometry, and REVCLOUD for revision markup clouds.',
     ],
@@ -308,7 +312,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     tips: [
       'When layer 0 is current, fills use HATCH. Freehand, CV Spline, Ellip Arc and Spiral use a visible, unlocked current layer or fall back to CURVES. If CURVES is unavailable, they use a numbered CURVES layer. Blend takes the layer of the first curve.',
       'A SuperHatch fill is one group: click one item to select the whole fill. In DXF, whole items stay block references and cut items are exported clipped.',
-      'Aliases: REG, UNI, SUB, ISECT, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD.',
+      'Aliases: REG, UNI, SUB, SU, ISECT, IN, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD.',
     ],
     relatedCommands: ['REGION', 'UNION', 'SUBTRACT', 'INTERSECT', 'SUPERHATCH', 'GRADIENT', 'SKETCH', 'SPLINECV', 'ELLIPSEARC', 'BLEND', 'SPIRAL'],
     requiresFeatures: ['regions_boolean_curves'],
@@ -324,13 +328,18 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Transform selected objects with MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL), and STRETCH (S).',
       'In TRIM, use Pick boundary to limit the next cut to one contour. This helps when the original and an offset both cross the same circle.',
       'Clean up intersections with TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR), and JOIN (J).',
+      'TRIM and BREAK also work on ellipses, ellipse arcs, and open or closed splines; STRETCH moves one endpoint of an arc while keeping the other end and the arc height; JOIN merges collinear lines into one line and cocircular arcs into one arc; and LENGTHEN works on open polylines (keeping an end arc’s center and radius) and open splines.',
       'Use BREAKATPOINT to split an object at a single picked point.',
-      'Create parallel geometry with OFFSET (O) or patterned copies with ARRAY (Rectangular, Polar, or Path).',
+      "Create parallel geometry with OFFSET (O) — copies go on the source object's layer by default (switch to Current layer on the command line if needed; your choice is remembered) — or make patterned copies with ARRAY (Rectangular, Polar, or Path).",
       'Select any entity when idle to reveal blue Grips; click a grip to stretch endpoints, centers, or radii directly.',
       'Use MATCHPROP (MA) to copy layer/color/linetype between objects and OVERKILL to remove duplicate overlapping lines.',
-      'Use OOPS to restore the last erased objects.',
+      'ERASE (E) works both ways: select objects first and press Delete or ERASE, or start ERASE first, click or drag a window/crossing box to add objects (hold Shift while clicking or dragging a box to remove), then press Enter, right-click, or click Erase to delete them together in one Undo step (Esc cancels). Use OOPS to restore the last erased objects.',
+      'Ctrl+V and right-click Paste put the copied objects on the cursor with object snap: click or type x,y for the lower-left corner of the copy, or press Esc to paste nothing. PASTEORIG pastes objects copied in another drawing at the coordinates they were copied from.',
+      'FILLET and CHAMFER also work on a rectangle or closed polyline: pick two of its edges to round or bevel the corner between them (radius 0 makes it sharp again).',
+      'FILLET also rounds between a line and a circle, two arcs, an arc and a circle, or two circles (circles are not trimmed; lines and arcs are trimmed or extended to the tangent point).',
+      'Objects on locked layers are not changed. If everything you chose is on a locked layer, the command names the layer and offers to unlock it; if only some objects are locked, it works on the rest and says how many it skipped.',
     ],
-    relatedCommands: ['MOVE', 'COPY', 'TRIM', 'EXTEND', 'FILLET', 'OFFSET', 'ARRAY', 'OVERKILL', 'MATCHPROP'],
+    relatedCommands: ['MOVE', 'COPY', 'TRIM', 'EXTEND', 'FILLET', 'OFFSET', 'ARRAY', 'OVERKILL', 'MATCHPROP', 'PASTEORIG'],
   },
   {
     id: 'layers-properties',
@@ -346,8 +355,10 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Keep entity color, linetype, and lineweight set to BYLAYER so changing a layer updates all objects on it consistently.',
       'Toggle LWT on the Status Bar to preview real millimeter lineweights on screen.',
       'Run PURGE to remove unused layers, blocks, and styles from heavy imported drawings.',
+      'Insert › Rename (RENAME) gives a block, layer, text style or dimension style a new name, and everything that uses it follows in one Undo step. Names keep the letters you type: Walls stays Walls, and Walls and WALLS count as the same name.',
+      'The current layer cannot be frozen; making a frozen layer current thaws it. The filter in the Layers panel finds the layers whose names begin with the text you type; * stands for any characters and ? for one (E-* finds every layer that begins with E-).',
     ],
-    relatedCommands: ['LAYER', 'LAYISO', 'LAYUNISO', 'PROPERTIES', 'PURGE', 'LAYERSTATE'],
+    relatedCommands: ['LAYER', 'LAYISO', 'LAYUNISO', 'PROPERTIES', 'PURGE', 'LAYERSTATE', 'RENAME'],
   },
   {
     id: 'blocks-xrefs',
@@ -357,15 +368,18 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     categoryLabel: HELP_CATEGORY_LABELS['layers-blocks'],
     title: 'Blocks, Dynamic Blocks, Attributes & External References (XREF)',
     summary: 'Reuse standard components, edit block definitions in place with BEDIT, and attach external DWG/DXF references.',
-    keywords: ['block', 'blocks', 'insert', 'bedit', 'wblock', 'dynamic block', 'grip', 'stretch', 'attribute', 'field', 'attdef', 'attedit', 'attsync', 'burst', 'explode', 'xref', 'xattach', 'xclip', 'xbind', 'anonymous', 'ncopy', 'symbol'],
+    keywords: ['block', 'blocks', 'insert', 'bedit', 'wblock', 'dynamic block', 'grip', 'stretch', 'attribute', 'field', 'attdef', 'attedit', 'attsync', 'burst', 'explode', 'xref', 'xattach', 'xclip', 'clip', 'clip block', 'xbind', 'anonymous', 'ncopy', 'symbol'],
     steps: [
       'Select objects and run BLOCK (B) to store a reusable block definition with a base point, then place instances with INSERT (I).',
       'Insert › Block Editor (BEDIT) › Edit Geometry in Canvas opens the block. You can draw, erase or move a field label on the canvas. Save Block (BSAVE) updates every copy. Add Grips (DYNBLOCKEDITOR) adds stretch, flip or rotate grips. Click the block where the grip should go. The preview shows what moves.',
-      'Insert › Add Field (ATTDEF) places a shared field on the block using its text height. Edit Values (ATTEDIT) or Properties changes the value on one copy and adds a missing value automatically. Sync Fields (ATTSYNC) previews which copies will gain or lose fields before you apply the update.',
+      'Insert › Add Field (ATTDEF) places a shared field on the block using its text height. Without a block, the field is placed on the drawing and shows its name; select it with the drawing and use BLOCK to make it a field of the block. INSERT asks for the values before you place the copy, and in a small box at each further copy (Enter keeps the last values). Edit Values (ATTEDIT) or Properties changes the value on one copy and adds a missing value automatically. Sync Fields (ATTSYNC) previews which copies will gain or lose fields before you apply the update.',
       'WBlock saves a block (with its fields and grips), selected objects or the whole drawing as a .DWG file (R2000 format, opens in other CAD programs); without a selection it asks what to save, the base point and the file name.',
-      'Insert › Attach Xref (XATTACH) lets you click where the file goes or press Enter for 0,0. Clip Xref (XCLIP) and Bind Xref (XBIND) prompt you to pick a reference when nothing is selected. In Bind Xref, choose Insert to merge its layers into yours or Bind to keep its layers separate. Name Blocks (RENAMEANONBLOCKS) lets you name *U… blocks from other CAD programs.',
+      'Insert › Attach Xref (XATTACH) lets you click where the file goes or press Enter for 0,0. Clip Block / Xref (XCLIP) and Bind Xref (XBIND) prompt you to pick a reference when nothing is selected. In Bind Xref, choose Insert to merge its layers into yours or Bind to keep its layers separate. Name Blocks (RENAMEANONBLOCKS) lets you name *U… blocks from other CAD programs.',
+      'Clip Block / Xref (XCLIP or CLIP) also clips an ordinary block. Click the block, then two corners for a rectangle, or choose Polygonal, click the corners and press Enter. Run it again on the same block to Delete the clip, turn it Off (the whole block shows and the boundary is kept) or On again, or choose Frame to show or hide the clip frames on screen. Each step is undone with one Ctrl+Z. A block clipped in another CAD program opens clipped and keeps its clip when you save as DXF or DWG.',
+      'EXPLODE opens a block one level at a time: its own objects become loose objects, and each block inside it stays a block that you can explode next.',
+      'The layers of each Xref are listed at the bottom of the Layers panel as name|layer, one group per Xref (click the group to open it). Turn them off, freeze them or change their colour, linetype and lineweight in this drawing without changing the Xref file; they cannot be made current, renamed or deleted, and your own layer A never affects the Xref\'s A. The same file attached several times is one Xref, so Reload File, Unload and Bind apply to every insertion, and Insert › Xrefs › Reload All… reloads several files at once.',
     ],
-    relatedCommands: ['BLOCK', 'INSERT', 'BEDIT', 'ATTDEF', 'ATTEDIT', 'ATTSYNC', 'DYNBLOCKEDITOR', 'WBLOCK', 'XREF', 'XATTACH', 'XCLIP', 'XBIND', 'RENAMEANONBLOCKS', 'NCOPY', 'BURST'],
+    relatedCommands: ['BLOCK', 'INSERT', 'BEDIT', 'ATTDEF', 'ATTEDIT', 'ATTSYNC', 'DYNBLOCKEDITOR', 'WBLOCK', 'XREF', 'XATTACH', 'XCLIP', 'XBIND', 'RENAMEANONBLOCKS', 'RENAME', 'NCOPY', 'BURST'],
   },
   {
     id: 'find-blocks',
@@ -384,7 +398,6 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     tips: [
       'Copies must match exactly: the same lines, polylines, arcs, circles, ellipses and points with the same size, layer, colour and linetype. Mirrored or scaled copies are not converted. Text, hatches, dimensions and blocks cannot be compared yet.',
       'Hidden objects, objects on locked layers and objects used by constraints, associative dimensions, hatches or arrays are not changed.',
-      'Similar to Smart Blocks: Search and Convert in AutoCAD, but without AI: Desk2D compares the geometry itself.',
     ],
     relatedCommands: ['FINDBLOCKS', 'BLOCK', 'INSERT', 'EXPLODE', 'BEDIT'],
   },
@@ -420,7 +433,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     categoryLabel: HELP_CATEGORY_LABELS['layers-blocks'],
     title: 'Dimensions, Text, Leaders, Tables & GD&T Tolerances',
     summary: 'Annotate drawings accurately with associative dimensions, multi-line text, leaders, formula tables, and geometric tolerances.',
-    keywords: ['dimension', 'dim', 'linear', 'aligned', 'angular', 'radius', 'diameter', 'bolt', 'pitch circle', 'center mark', 'dimstyle', 'style', 'spell', 'spellcheck', 'text', 'mtext', 'leader', 'mleader', 'table', 'bom', 'formula', 'csv', 'tolerance', 'gdt', 'arctext', 'scale'],
+    keywords: ['dimension', 'dim', 'linear', 'aligned', 'angular', 'radius', 'diameter', 'bolt', 'pitch circle', 'center mark', 'dimstyle', 'dimscale', 'style', 'spell', 'spellcheck', 'text', 'mtext', 'leader', 'mleader', 'table', 'bom', 'formula', 'csv', 'tolerance', 'gdt', 'arctext', 'scale'],
     steps: [
       'Annotate → Smart Dimension (SMARTDIM) previews one flat part in Model. Select the outline and all holes first or use Pick part. From datum (Baseline) measures from the left and bottom edges, Chain from the previous centre. Apply or Enter adds editable dimensions, hole centre marks and verified horizontal or vertical symmetry axes on CENTER. Esc cancels and Ctrl+Z undoes. Align rotated parts first. Check references, slots, radii, cutouts and tolerances separately.',
       'Annotate → Working Drawing fits a complete part to a sheet. Start in Model, optionally selecting the outline and all holes. Check the preview and warnings, choose a local sheet profile or enter the material and tolerance, then choose Create sheet. Use Plot for PDF or Save As for DXF. Undo removes the sheet and new dimensions together.',
@@ -429,16 +442,38 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Company template and references controls the frame, sheet language, note and dimension style. A chosen XY origin forces a table using signed offsets along the drawing axes. P rows follow outline vertices in order. A pair of B rows gives endpoints of a line on a bend layer. Verify bend information separately. Detail suggestions use Model coordinates.',
       'Annotate → Bolt Holes (BOLTHOLES) adds center marks and a pitch circle to a hole pattern in one step. On a bolt pattern, Both draws the pitch circle through the hole centers, a radial centerline through each hole and a horizontal and a vertical main centerline through the center, as on a technical drawing. Center marks puts a plain cross on each hole. Several patterns in one selection, for example two flanges, each get their own pitch circle and centerlines. Select the holes first, or start the tool and click the holes or drag a box, then press Enter. The preview shows the result: choose Both, Center marks or Pitch circle, click a hole to add or remove it, and press Enter to apply. A center bore in the middle is left out of the pitch circle. When the holes are not on one circle, the tool says which hole is off and adds no pitch circle. Everything goes on the CENTER layer, and Ctrl+Z undoes it in one step.',
       'Create associative dimensions with DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI), and DIMORDINATE (DOR).',
-      'Configure text styles, dimension text height, arrow/tick style, tolerances, and precision live in the side panel with STYLE and DIMSTYLE (also reachable from Settings → Edit Dimension Styles).',
-      'Check drawing annotations for typos with the live SPELL panel — click any flagged word to zoom to it on canvas, apply workshop suggestions, or add domain terms to your persistent custom dictionary.',
-      'Place single-line TEXT (DT), wrapped multi-line MTEXT (MT), or callout leaders with LEADER / MLEADER.',
+      'Configure text styles, dimension text height, arrow/tick style, tolerances, and precision live in the side panel with STYLE and DIMSTYLE (also reachable from Settings → Edit Dimension Styles). Decimal Mark writes dimension text as 12.5 or 12,5; only the way the number is written changes, not its value. A DXF or DWG drawing you open keeps its own choice, also when you save it again. Hand-written dimension text stays as typed.',
+      'Check English drawing notes for typos with the live SPELL panel — the English dictionary loads only when you open SPELL (and works offline in the installed app). CAD commands, materials, measurements, part numbers, abbreviations, tables and generated fields are skipped, and texts in other languages are noted instead of flagged. Click any flagged word to zoom to it on canvas, pick a suggestion, type your own fix, ignore it, or add it to your persistent custom dictionary; objects on locked layers stay read-only and Ctrl+Z undoes any fix.',
+      'Place single-line TEXT (DT), wrapped multi-line MTEXT (MT), or callout leaders with LEADER / MLEADER. TEXT asks for the start point, the height and the rotation: Enter keeps each proposal, and words typed at once become the text.',
       'Use ARCTEXT to place text along an arc.',
-      'Insert BOM schedules with TABLE (supports live formulas such as =SUM(C2:C4) and CSV import via DATALINK). TOLERANCE opens a GD&T frame builder: pick the characteristic symbol, diameter, tolerance, material condition and datum references from menus. Add control rows to build a stacked frame; the preview shows every cell before placement.',
+      'Insert BOM schedules with TABLE (supports live formulas such as =SUM(C2:C4), decimal commas or points, unambiguous units and thousands separators such as 12,5 mm or 1.250,00, ";" or "," between arguments, #VALUE! on unreadable cells, and CSV import via DATALINK). TOLERANCE opens a GD&T frame builder: pick the characteristic symbol, diameter, tolerance, material condition and datum references from menus. Add control rows to build a stacked frame; the preview shows every cell before placement.',
       'TABLE, FIELD, TOLERANCE and DATALINK place on the canvas: after the dialog the object follows the cursor as a ghost with OSNAP, click to place (or type x,y), Esc cancels. A GD&T frame can draw a leader arrow — click the hole or edge first, then where the frame goes.',
       'QDIM, DIMSPACE, DIMINSPECT, MLEADERALIGN, TCOUNT and STROKEFONT work with or without a selection: with nothing selected they ask you to pick objects on the canvas and press Enter. QDIM then shows the chained dimensions as a ghost until you click where the dimension line goes. ARCTEXT, DIMJOGGED and DIMBREAK need one object: click it (no Enter needed), or select it first.',
       'Annotate › Dim, Leader & Data Tools: Dim Break (DIMBREAK, click on a dimension for a manual gap, or choose Automatic to break crossings in the selected dimensions or all visible dimensions). Auto Space (DIMAUTOSPACE) keeps shorter dimensions inside longer ones and moves crowded text or crossing extension lines outward; it previews changes before applying to the whole drawing. Inspect Dim (DIMINSPECT) chooses label, rate and shape; Align Leaders (MLEADERALIGN) aligns to a clicked line; Number Items (TCOUNT) and Worksheet (WORKSHEET) use drawing geometry. Engrave Text (STROKEFONT) keeps an editable copy on a hidden layer.',
+      'New dimensions go on the layer where the drawing keeps its dimensions, or on the current layer when you made a layer current for them (an empty layer or one with only dimensions or text). In Dim Styles, Layer for new dimensions chooses Automatic, Current layer or a named layer. When a dimension does not go on the current layer, the result bar names the layer and offers Move to current layer.',
+      'Double-click a text, multiline text, dimension, leader or table to type its new text in Properties. Enter or leaving the field saves it as one undo step; Esc keeps the old text.',
+      'New blank metric (mm) drawings start with 2.5 mm dimension text and matching arrows, and Quick setup also offers centimetres (cm) and metres (m). Changing units in an empty drawing updates dimensions, text, grid and default lengths automatically; if dimensions already exist, nothing changes until you click Match sizes. Type DIMSCALE on the command line to set the overall dimension scale. Before PDF export, Plot warns when dimensions would print too small or too large on paper and offers a one-click scale fix.',
     ],
-    relatedCommands: ['SMARTDIM', 'BOLTHOLES', 'DIMLINEAR', 'DIMALIGNED', 'DIMRADIUS', 'DIMSTYLE', 'MTEXT', 'LEADER', 'TABLE', 'TOLERANCE', 'QDIM', 'DIMBREAK', 'DIMINSPECT', 'TCOUNT'],
+    relatedCommands: ['SMARTDIM', 'BOLTHOLES', 'DIMLINEAR', 'DIMALIGNED', 'DIMRADIUS', 'DIMSTYLE', 'DIMSCALE', 'MTEXT', 'LEADER', 'TABLE', 'TOLERANCE', 'QDIM', 'DIMBREAK', 'DIMINSPECT', 'TCOUNT'],
+  },
+  {
+    id: 'dimension-value-place',
+    coreTitle: 'Move a Dimension Value or Put It Outside',
+    coreSummary: 'Place the value of a dimension where you want it, for example outside the dimension line, and put it back with one click.',
+    category: 'layers-blocks',
+    categoryLabel: HELP_CATEGORY_LABELS['layers-blocks'],
+    title: 'Move a Dimension Value or Put It Outside',
+    summary: 'Place the value of a dimension where you want it, for example outside the dimension line, and put it back with one click.',
+    keywords: ['dimension', 'dim', 'value', 'dimension value', 'dimension text', 'move value', 'move text', 'outside', 'arrows outside', 'put value back', 'reset', 'grip', 'leader', 'narrow', 'dimtedit', 'dimtmove', 'dimatfit', 'linear', 'aligned', 'angular', 'arc length', 'measurement number', 'number', 'value back in place', 'move dimension text'],
+    steps: [
+      'Select a linear, aligned, angle or arc length dimension. A grip sits on its value.',
+      'Click the grip on the value, then click where the value should go, for example outside the dimension line. Esc cancels and Ctrl+Z undoes.',
+      'In DIMSTYLE, When the value is moved chooses what happens: The dimension line follows the value, A line leads to the value, or The value stands alone, without a line. Save & Set Current DimStyle uses the choice for every dimension with that style. It also counts for values that have no room between the extension lines and stand outside by themselves.',
+      'To put the value back in the middle of the dimension line, select the dimension and choose Put value back in place in Properties.',
+      'When there is too little room between the extension lines, the arrows go outside by themselves, and the value too if it does not fit. Dimensions with room look as before.',
+      'The value stays where you put it when you save as DXF or DWG and open the file again, in PDF and SVG, and after MOVE, ROTATE, SCALE, MIRROR, STRETCH and undo.',
+    ],
+    relatedCommands: ['DIMSTYLE', 'DIMLINEAR', 'DIMALIGNED', 'DIMANGULAR', 'DIMARC', 'PROPERTIES'],
   },
   {
     id: 'parametric-constraints',
@@ -469,8 +504,9 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     steps: [
       'Switch from Model to a Layout tab (e.g. Layout1 / Layout2) in the bottom Status Bar to preview your sheet with borders and title block.',
       'Use LAYOUT and MVIEW to configure paper size (A4–A0, ANSI/Arch), orientation, scale (1:1, 1:50, 1:100, Fit), monochrome plot style, and multiple scaled viewports.',
-      'Press Ctrl+P or run PLOT to export a crisp, searchable vector PDF directly from the browser or desktop app.',
+      'Press Ctrl+P or run PLOT to export a crisp, searchable vector PDF directly from the browser or desktop app. Choose Plot area (Whole drawing, Selection, or Pick window on canvas — Esc cancels only the window pick and returns with your choices kept), Fit or a standard scale (1:1, 1:10, 1:20, 1:50, 1:100) or any custom scale, and Margins (Standard 10 mm or Full page 0 mm for true 1:1 edge-to-edge sheets without Desk2D’s outer border). Opening Plot from Model space always shows your drawing in the live preview even if an imported sheet has a tiny, empty or off-paper viewport, and offers Fit view to sheet (one Ctrl+Z restores it). When dimension text is already legible and only arrowheads are tiny, the one-click fix enlarges the arrows alone with an Undo button right in the dialog. Live Page Preview follows your active CTB/STB pen table, Monochrome, and Grayscale settings. Auto-darken light colors only darkens pale lines, text and line hatch patterns (solid fills and gradients keep their lightness, except Color 7 which stays dark on paper), and Monochrome prints area fills as grayscale so room labels stay legible; your own CTB and STB rules always win. At a fixed scale the dialog warns when the drawing would fall off the sheet or under the title block and fixes it in one click: Full page (0 mm margin), turn the sheet, a larger sheet or a smaller scale. Each pre-export item it names opens the Pre-Export Check on that item; ‹ Back to PDF dialog returns with your choices kept.',
       'Use PUBLISH to export multiple layouts together, or ETRANSMIT to bundle DWG, DXF, F2D, raster underlays, and a manifest into one ZIP archive.',
+      'File › Export All as PDF… (EXPORTALLPDF) exports all open drawings: every sheet you have set up always keeps its own paper size and orientation, while the fallback paper applies only to drawings without sheets. When a single drawing is selected, the output file defaults to that drawing’s own name.',
     ],
     relatedCommands: ['LAYOUT', 'MVIEW', 'PLOT', 'PUBLISH', 'SVGOUT', 'PNG', 'ETRANSMIT'],
   },
@@ -486,7 +522,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Output › Sheets & Publish › Sheets (LAYOUT) lists your sheets. Desk2D starts every drawing with two automatic sheets; rename one or add a viewport and it becomes your own.',
       'MVIEW places a viewport with the mouse: click two corners on the sheet. Corners snap to the sheet edge, margin, title block and other viewports. Type 50 for 1:50 or FIT for automatic scale; ARRANGE fills the sheet with even viewports. Enter or Esc ends.',
       'VPLAYER hides or shows a layer in one viewport only: type the layer name (e.g. FURNITURE). Type it again to show it. Works from Model Space too — Desk2D switches to the sheet.',
-      'PAGESETUP sets paper size, orientation, scale, title block, sheet title and drawing number. PLOTSTYLE sets the pen table: screen colour → paper colour and pen thickness.',
+      'PAGESETUP sets paper size, orientation, scale, margins (Standard 10 mm or Full page 0 mm), title block, sheet title and drawing number. PLOTSTYLE sets the pen table: screen colour → paper colour and pen thickness.',
       'PUBLISH saves the sheets you tick as one PDF (with PDF layers). SHEETSET does the same across several drawings, numbers the sheets and can place an index table on the canvas.',
       'Package & Exchange: ETRANSMIT makes a ZIP with the drawing, DXF, pen tables and a file list; TEMPLATE saves a .dwt (DWG template) and optionally a .f2dt; SAVEGIT saves a text format for version control (never commits); DWGOUTMODERN saves DWG + DXF and shows the DWG version written.',
     ],
@@ -521,10 +557,10 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     summary: 'See what changed between two revisions, count blocks, make a parts list with quantities, check a drawing before export, and collect client comments.',
     keywords: ['compare', 'dwgcompare', 'revision', 'moved', 'count', 'bom', 'parts list', 'stykliste', 'dataextraction', 'csv', 'attributes', 'trace', 'review', 'redline', 'markup', 'shareviewer', 'importredlines', 'preexportaudit', 'preflight', 'audit'],
     steps: [
-      'Tools › DWG Compare: open both revisions and click Compare; the dialog guesses which drawing is older from the names (change it if needed). Red = removed, green = added, blue = moved, counted from the older to the newer drawing. The result card stays beside the drawing with filters, Export CSV and "Copy added objects" (skips duplicates and zero-length lines).',
-      'Tools › Count: counts the whole drawing or your selection, warns about blocks stacked on top of each other ("Select the extra copies" then Delete), and places a count table where you click.',
-      'Tools › Parts List (BOM): one row per block with Qty and one column per attribute (e.g. item number). Choose rows, block types and columns, then Download CSV (use ";" for Danish/European Excel) or place the table on the canvas with ghost preview and object snaps.',
-      'Tools › Pre-Export Check → Clean & prepare previews repairs, overlapping lines and optional same-layer Join (0.001 mm). Apply once, undo with Ctrl+Z. Review any remaining issues before DXF export. The check lists drawing errors, zero-length objects, height (Z) values, loose line ends, overlapping dimensions and stacked copies — each with "Select & zoom" and a fix. Audit & Fix asks before it deletes anything (Ctrl+Z undoes).',
+      'Tools › DWG Compare: open both revisions and click Compare; the dialog suggests which drawing is older from the revision, the date saved in the file, the file date or the opening order, asks when nothing tells, and Swap turns the order round. Red − = removed, green + = added, blue → = moved, orange Δ = changed (before → after; click a line in the list of changes to zoom to it), counted from the older to the newer drawing. The result card stays beside the drawing with filters, Export CSV and "Copy added objects" (skips duplicates and zero-length lines).',
+      'Tools › Count: counts the whole drawing or your selection, warns about blocks stacked on top of each other ("Select the extra copies" then Delete), and places a count table where you click. Blocks inside other blocks are counted too: a row shows e.g. "STOOL 4 (1 in the drawing, 3 inside other blocks)", and Select picks the loose copies and the blocks that hold the others.',
+      'Tools › Parts List (BOM): one row per block with Qty and one column per attribute (e.g. item number). Choose rows, block types and columns, then Download CSV (use ";" for Danish/European Excel) or place the table on the canvas with ghost preview and object snaps. "Count blocks inside other blocks" is on by default: a block that holds others (e.g. a kitchen island) keeps its own row, and each block inside it is counted once in its own row, so nothing is counted twice. Turn it off to list only the blocks placed directly in the drawing. Count, the parts list, its table and the CSV give the same numbers. Objects on hidden or frozen layers are not counted, also inside blocks, unless you tick "Include objects on hidden layers".',
+      'Tools › Pre-Export Check → Clean & prepare previews repairs, overlapping lines and optional same-layer Join (0.001 mm). Apply once, undo with Ctrl+Z. Review any remaining issues before DXF export. The check lists drawing errors, zero-length objects, height (Z) values, loose line ends, overlapping dimensions and stacked copies — each with "Select & zoom" and a fix. Audit & Fix asks before it deletes anything (Ctrl+Z undoes). Opened from the PDF dialog, it names the item to check and offers ‹ Back to PDF dialog with your choices kept. For laser and CNC, open ends and double paths follow the same rules as Laser Studio, with one click to Laser Studio to clean them up; a drawing that does not look like cut work, such as a floor plan, gets one short note instead. AUDIT checks the drawing data only, not whether the file can be cut.',
       'View › Review Trace: a red comment layer on top of the drawing; the drawing itself never changes. Tools › Share for Review saves an offline HTML page for your client; their saved .json comes back with Import Markups as a new (inactive) review layer.',
     ],
     relatedCommands: ['DWGCOMPARE', 'COUNT', 'DATAEXTRACTION', 'PREEXPORTAUDIT', 'AUDIT', 'TRACE', 'SHAREVIEWER', 'IMPORTREDLINES'],
@@ -539,7 +575,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     steps: [
       'Every open window has its own isolated autosave slot (safe for multiple tabs and Windows RDS multi-user servers).',
       'Small and medium drawings autosave rapidly to browser storage; large drawings (4,000+ top-level entities or 12,000+ block entities) automatically switch to asynchronous IndexedDB autosave so typing and panning never stall.',
-      'If a window closes unexpectedly with unsaved changes, click Restore Autosave in the Drawing Tabs bar on your next launch.',
+      'If a window closes unexpectedly with unsaved changes, your next launch shows the unsaved drawings first on the start card: click Restore all, or Restore on one line. Nothing is deleted unless you choose Discard and confirm; the button in the Drawing Tabs bar shows the list again.',
       'Large drawings use a 2D spatial BVH index, style-batched Canvas2D rendering, frustum culling, and dual-layer canvas updates so hovering, snapping, panning, and zooming stay smooth.',
     ],
     tips: [
@@ -566,7 +602,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     ],
     tips: [
       'If a file still opens in another program, Windows wants you to confirm the change: click Open Windows Settings, choose Desk2D for that file type, then Set default.',
-      'Anonymous update statistics (OS, version, country — never drawings or IP) are a separate, optional checkbox; automatic updates work without them.',
+      'Anonymous update statistics (OS, version, country, region and time zone — never drawings or IP address) are a separate, optional checkbox; automatic updates work without them.',
       'Installer version: to switch a file type back, untick it and click Apply changes: it goes back to the program it used before. If you picked Desk2D for it in Windows Settings, change it there instead (Default apps -> Set a default for a file type).',
     ],
     relatedCommands: ['OPTIONS', 'CHECKUPDATE', 'NEW', 'SAVE', 'DWGOUT'],
@@ -602,21 +638,24 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     category: 'drafting',
     categoryLabel: HELP_CATEGORY_LABELS.drafting,
     title: 'Sketch Dimensions: Draw Roughly, Then Dimension (SKETCHDIM)',
-    summary: 'Draw a rough outline, click an edge, place the dimension and type the length: the dimension drives the geometry. Driven dimensions are shown in parentheses.',
-    keywords: ['sketch', 'sketchdim', 'driving', 'driven', 'dimension', 'inventor', 'parametric', 'length', 'reference'],
+    summary: 'Draw a rough outline, then click an edge, a circle, an arc or two lines, place the dimension and type the value: the dimension drives the geometry. Driven dimensions are shown in parentheses.',
+    keywords: ['sketch', 'sketchdim', 'driving', 'driven', 'dimension', 'inventor', 'parametric', 'length', 'radius', 'diameter', 'angle', 'reference'],
     steps: [
       'Turn on Show Preview / Experimental Features in Settings, open the Parametric tab and click Sketch Dim (or type SKETCHDIM).',
-      'Draw the shape roughly first with LINE, PLINE or RECTANG. The sizes do not need to be right.',
-      'Click a line or a straight polyline edge. A dimension follows the cursor: click where the dimension line goes (OSNAP works). Aligned, Horizontal and Vertical on the command line switch what is measured.',
-      'Type the length in the box in the dimension and press Enter: the geometry changes at once. Enter without a new value keeps the current length. Esc cancels the dimension in progress.',
-      'Double-click a dimension later to type a new value. Ctrl+Z undoes one dimension or one change at a time.',
-      'When other rules already fix a length, the dimension is driven: it is shown in parentheses and only reports the length. Select a dimension and press Delete to remove it together with its rule.',
+      'Draw the shape roughly first with LINE, PLINE, RECTANG, CIRCLE or ARC. The sizes do not need to be right.',
+      'Length: click a line or a straight polyline edge. A dimension follows the cursor: click where the dimension line goes (OSNAP works). Aligned, Horizontal and Vertical on the command line switch what is measured.',
+      'Radius or diameter: click a circle, an arc or a curved polyline segment. Click where the dimension goes. Radius and Diameter on the command line switch between R and Ø.',
+      'Angle: click a line, then a second line or straight edge that is not parallel. Move the mouse into the angle you want (the dimension shows which one) and click to place it.',
+      'Type the value in the box in the dimension and press Enter: the geometry changes at once. Both 12,5 and 12.5 work. Enter without a new value keeps the current value. Esc in the box goes back so you can click another object; Esc again ends the tool.',
+      'If other dimensions or rules are in the way, the box names them in plain words and outlines them in red on the drawing. Change or delete that one first, or click Add as driven to keep the new dimension in parentheses.',
+      'Double-click a dimension later to type a new value. Ctrl+Z undoes one dimension or one change at a time. Select a dimension and press Delete to remove it together with its rule.',
     ],
     tips: [
-      'Select one line before you click Sketch Dim to go straight to placing its dimension. Select one polyline to pick only its edges.',
+      'Select one line, circle or arc before you click Sketch Dim to go straight to placing its dimension. Select two lines to dimension the angle between them. Select one polyline to pick only its edges and arcs.',
+      'A radius on a curved polyline segment keeps the segment\'s bend: the two end points move so the arc gets the new radius.',
       'DWG and DXF files get the solved geometry and the dimensions as ordinary dimensions. The driving rules are saved in .f2d.',
     ],
-    relatedCommands: ['SKETCHDIM', 'DCDISTANCE', 'PARAMETERS', 'DOFCHECK', 'LINE', 'PLINE'],
+    relatedCommands: ['SKETCHDIM', 'DCDISTANCE', 'DCRADIUS', 'DCDIAMETER', 'DCANGLE', 'PARAMETERS', 'DOFCHECK', 'LINE', 'PLINE', 'CIRCLE'],
   },
   {
     id: '2d-sheet-nesting',
@@ -624,12 +663,15 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
     title: '2D Sheet Nesting Studio (NEST)',
     summary: 'Pack closed 2D parts onto stock sheets with multi-file batch import, an Excel-style parts spreadsheet, grain/rotation controls, and per-sheet DXF export.',
-    keywords: ['nest', 'nesting', 'sheet', 'layout', 'parts', 'batch', 'dxf', 'dwg', 'svg', 'grain', 'kerf', 'laser', 'plasma', 'plywood', 'spreadsheet'],
+    keywords: ['nest', 'nesting', 'sheet', 'layout', 'parts', 'batch', 'dxf', 'dwg', 'svg', 'grain', 'kerf', 'laser', 'plasma', 'plywood', 'spreadsheet', 'sheets only'],
     steps: [
       'Open Output -> 2D Nesting (or type NEST / NESTING in the Command Line).',
       'Use geometry from the current drawing or import multiple .dxf, .dwg, .svg, or .f2d part files in one batch directly inside Nesting Studio.',
       'Edit quantities, allowed rotations, grain lock, priority, and sheet dimensions/margins in the Excel-style parts table.',
       'Run background true-shape nesting (internal bolt holes stay locked to their parent part), then Export Sheet DXF per sheet or click Apply to Drawing.',
+      'After Apply to Drawing the originals stay where they are, so a file of the whole drawing would cut every part twice. For the laser choose Sheets only: the button after Apply, Export DXF/DWG/SVG (also typed as DXFOUT, DWGOUT and SVGOUT), DWG + DXF, Send as ZIP, Batch Export, WBLOCK, Plot and Publish PDF offer it. Sheets only is kept for this nest; Whole drawing applies to that one file only. Split Parts splits the parts on the sheets. Save and Save As still keep the whole drawing.',
+      'Check before cutting in the nesting window counts lines and arcs drawn twice (they would be cut twice) and removes them in one click (Remove duplicates). It shows each outline that does not close with the reason, and leaves a title block or drawing frame out of the nest (Nest it as a part brings it back). Export Sheet DXF writes one DXF per sheet, zeroed at 0,0, in one ZIP.',
+      'Parts use nearby or inside text or the block name (ambiguous text keeps the part number, and you can rename any part inline) and stay in drawing order. Sheet DXF keeps each part\'s original layers and colors (such as CUT and HOLES) by default, puts the sheet edge on NEST_SHEET and labels on NEST_LABELS as separate options you can turn off, and keeps single-layer NESTED as an option. The Sheets only (DXF) shortcut after Apply uses the same 0,0 coordinates without overlapping sheets. Quantities, label visibility, sheet size, gap, Fill Sheet, and layer choices are remembered when you reopen for the same parts, and you are told if the parts changed.',
     ],
     relatedCommands: ['NEST', 'DXFOUT', 'OVERKILL', 'JOIN', 'BOUNDARY'],
   },
@@ -667,10 +709,10 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Use Filename rules (+ Trim left, + Trim right, + Replace) to extract part of each file name — e.g. 1_1234-rev3_dex2.dxf → 1234-rev3 by trimming left at the 1st "_" from left and right at the 1st "_" from right. Use "Add to all files" to append, prepend or stack batch-wide text (e.g. "charge 41235") after or below the text, or customise the template with tokens like {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3}.',
       'Click + Add Files or + Add Folder (or drop files) to add a batch. Each row shows the file name, the text that will be engraved (edit it in place), the sub line, height, fit and warnings.',
       'Browse with the arrow keys or Prev/Next and compare Before / After. Click anywhere on the preview (or drag in After) to place the engraving for that file; Rotate 90°, Auto place, exact X / Y and per-file height (H) are under the preview.',
-      'For the open drawing click Apply to Drawing (one Undo step) or Place on Canvas to click the position yourself with ghost preview and object snaps (a red box is not placed; R rotates, Esc cancels and brings the batch back). The open drawing is changed in place only. For the batch files click Save: nothing is written before that, originals are never overwritten without asking, and a report (CSV/JSON) is included.',
+      'For the open drawing click Apply to Drawing (updates in place, one Undo step) or Place on Canvas to click the position yourself with ghost preview and object snaps (a red box is not placed; R rotates, Esc cancels and brings the batch back). Apply to Drawing also works on any uploaded batch file to add the engraved part to the open drawing in one Undo step. When you add batch files, the open drawing row is unticked for Save automatically. Click Save to export the ticked batch files: nothing is written before that, originals are never overwritten without asking, and a report (CSV/JSON) is included.',
     ],
     tips: [
-      'Text that does not fit at the minimum height, or that has no closed contour, is marked "To check" and is not saved until you move it or change the settings.',
+      'Text that does not fit at the minimum height, or that has no closed contour, is marked "To check" and is not saved until you move it or change the settings. Any ticked rows that cannot be saved are listed with their reason both before Save (with a Show first jump button) and after Save.',
       'Choose "Exploded lines" when the laser/CAM software does not read TEXT entities. TEXT uses the matching SHX single-line font (simplex.shx, romans.shx …).',
       'Replace old engraving removes text and identified Desk2D engraving strokes in the part. Untagged lines and polylines are kept, including strokes from older exports.',
       'The engraving layer is kept separate from the cutting layer, so the machine can map it to a marking pen. If a drawing already has its cut contour on that layer, the row is blocked until you pick another layer.',
@@ -684,11 +726,11 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     requiresFeatures: ['ai_laser_studio'],
     category: 'files-plot',
     categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
-    title: 'AI → Laser Studio — Illustrator (.ai) to Laser-Ready Files (AILASER)',
+    title: 'Illustrator → Laser Studio — Illustrator Files (.ai) to Laser-Ready Files (AILASER)',
     summary: 'Automatically prepare complex Adobe Illustrator (.ai), SVG, PDF, or open CAD drawings for laser cutting with zero detail loss: layer/operation mapping (CUT / SCORE / ENGRAVE), micro-gap closing, overlap union, automatic stencil bridges on floating islands, smooth tangent arc fitting, and 1-click DXF/SVG export.',
-    keywords: ['ai', 'illustrator', 'ailaser', 'laser', 'cut', 'score', 'engrave', 'stencil', 'bridge', 'tab', 'island', 'overlap', 'union', 'gap', 'arc', 'r12', 'svg', 'lightburn', 'batch', 'changes', 'difference', 'diff', 'compare'],
+    keywords: ['ai', 'illustrator', 'ai → laser', 'ailaser', 'laser', 'cut', 'score', 'engrave', 'stencil', 'bridge', 'tab', 'island', 'overlap', 'union', 'gap', 'arc', 'r12', 'svg', 'lightburn', 'batch', 'changes', 'difference', 'diff', 'compare'],
     steps: [
-      'Open Tools → AI → Laser (or type AILASER / AILASERSTUDIO). With a drawing open or objects selected it loads immediately; on an empty drawing click + Add files or drop one or more .ai/.svg/.pdf files.',
+      'Open Tools → Illustrator → Laser (or type AILASER / AILASERSTUDIO). With a drawing open or objects selected it loads immediately; on an empty drawing click + Add files or drop one or more .ai/.svg/.pdf files.',
       'Compare Before and After side by side or with the swipe slider. Show changes (on by default) greys out everything that stayed the same in After and highlights only what changed — removed double cuts (dashed, ✕), closed gaps and joined segments (○), paths moved to SCORE/ENGRAVE (◇), repaired or merged contours (□), added bridge tabs (■) and spots that still need attention (▲) — each with its own colour, line style and symbol. Smoothed paths (curves refitted as arcs, dotted) are a category too. Click a legend chip to hide or show a category; turn Show changes off for the normal CUT/SCORE/ENGRAVE colours. In Before, the legend also explains the problem marks found in the original: floating islands (dashed purple), open ends (red dots) and crossings (orange rings).',
       'Click any line in the change summary (for example "Removed 1 duplicate…") to zoom Before and After to exactly where it happened; click it again to jump to the next spot (1/3, 2/3 …). Press Esc or Fit full to clear the highlighted spot and zoom out.',
       'Inspect the scoreboard (Open cuts, Crossings, Islands, Fitted arcs, Nodes, Size in mm) and override any Illustrator layer role directly (Auto / CUT / SCORE / ENGRAVE / Ignore).',
@@ -715,8 +757,10 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     steps: [
       'Turn on Settings → Show Preview / Experimental Features, tick Academy Mode below it and click Save. You can also click View → Academy, or type ACADEMY, to switch it on and off.',
       'Start a command as usual, from a Ribbon button or by typing it (for example L for LINE). The command runs normally; a slim column beside the drawing (never on top of it) shows the poster and title of its short guide video.',
-      'Click the poster to watch the video. It opens on YouTube in your browser; nothing is loaded from YouTube before you click.',
-      'Click › to fold the column to a slim strip that stays folded for the next commands; click the strip to unfold it. ✕ or Esc closes the column and turns Academy Mode off, so View → Academy no longer looks pressed; click View → Academy to open it again. Esc first cancels a running command or clears the selection, and the next Esc closes the column.',
+      'Click the poster to watch the video. It opens on YouTube in a separate browser window; if your browser does not allow that, it opens in a new tab as before. Nothing is loaded from YouTube before you click.',
+      'Choose how the column shows at the bottom of it. Pop out by itself (standard): it waits as a slim strip at the edge, opens by itself when you start a command with a video, and folds again for a command without one. It never opens under the mouse pointer or while you hold a mouse button; it waits until you move away. Always: it stays open. Manually: it stays a strip until you click it.',
+      'Drag the left edge of the open column to make it wider or narrower, or use − and + at the bottom. With the keyboard, Tab to the edge and use ← and →. The drawing stays where it is, and the width is remembered.',
+      'Click › to fold the column to the slim strip; click the strip to unfold it. Esc first cancels a running command or clears the selection; the next Esc in the drawing folds the open column (in Always it stays open). ✕, or Esc inside the column, closes it and turns Academy Mode off, so View → Academy no longer looks pressed; click View → Academy to open it again.',
       'Commands without a short guide of their own show a neutral note instead of a video. Turn Academy Mode off again with View → Academy or in Settings.',
     ],
     tips: [
@@ -730,11 +774,11 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     requiresFeatures: ['laser_heal'],
     category: 'files-plot',
     categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
-    title: 'Laser-Heal — Kerf-Based Action Plan in AI → Laser Studio (LASERHEAL)',
-    summary: 'Preview feature: a kerf-based action plan in AI → Laser Studio that finds dust, small gaps, micro-holes, double cuts, ultra-sharp corners, over-detailed curves, thin slits and loose islands, shows the findings, recommended value and your value for each rule, and applies the plan to the drawing in one Undo step.',
+    title: 'Laser-Heal — Kerf-Based Action Plan in Illustrator → Laser Studio (LASERHEAL)',
+    summary: 'Preview feature: a kerf-based action plan in Illustrator → Laser Studio that finds dust, small gaps, micro-holes, double cuts, ultra-sharp corners, over-detailed curves, thin slits and loose islands, shows the findings, recommended value and your value for each rule, and applies the plan to the drawing in one Undo step.',
     keywords: ['laserheal', 'heal', 'laser-heal', 'kerf', 'dust', 'micro-hole', 'notch', 'slit', 'plan', 'laser', 'ailaser', 'gap', 'bridge', 'corner'],
     steps: [
-      'Laser-Heal is a Preview feature: turn on Settings → Show Preview / Experimental Features. Then open Output → Laser-Heal (under Export DXF) or Tools → AI → Laser, or type LASERHEAL. The action plan appears in AI → Laser Studio under the file list.',
+      'Laser-Heal is a Preview feature: turn on Settings → Show Preview / Experimental Features. Then open Output → Laser-Heal (under Export DXF) or Tools → Illustrator → Laser, or type LASERHEAL. The action plan appears in Illustrator → Laser Studio under the file list.',
       'Read the Laser-Heal action plan under the file list. Set the kerf (laser cut width, typically 0.1–0.3 mm): every rule gets a recommended value from it. Each rule shows how many spots it found, the recommendation and Your value — untick a rule to skip it or type your own value. Nothing in the drawing changes yet.',
       'The preset also sets the matching Laser-Heal ticks; gap, curve and bridge values are edited in the plan.',
       'Click Apply plan to drawing to replace the active canvas with clean CUT/SCORE/ENGRAVE layers in one Undo step (Ctrl+Z) — the view zooms to the result. A file you added is placed beside the existing drawing; with several files the studio steps aside so you can check the result, and Back brings the batch back. Or click Save to export laser-ready DXF R12, DXF R2000, or 1:1 mm SVG (single file or batch ZIP + CSV/JSON report).',
@@ -760,7 +804,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Under Rules & Output choose a profile, switch rules on/off, set Keep layers / Also remove layers / colours, contour joining and output (DXF R12 or R2000, one layer and colour); save your own profile.',
       'Press Save to download a ZIP containing the cleaned DXFs with the _laser suffix. Extract it to your output folder. The optional CSV/JSON report lists what was removed from each file.',
       'If a file has the wrong unit declaration and its coordinates already represent millimetres, choose Correct source units to mm in Exceptions for that file.',
-      'For the open drawing you can instead click Apply to Drawing — the objects are deleted in one step and one Undo (Ctrl+Z) brings them back.',
+      'Click Apply to Drawing on the open drawing to remove the cleaned objects in one Undo step (Ctrl+Z), or on an uploaded batch file to add its cleaned geometry to the open drawing in one Undo step. Any ticked files that cannot be saved are listed with their reason both before and after Save.',
     ],
     tips: [
       'Rules marked ◆ use geometry heuristics (frame detection, countersink, thread ¾-arc, bend lines, centre marks) — check the after-preview and use Exceptions if one is wrong.',
@@ -768,6 +812,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Kept cut geometry is never moved or scaled; loose segments are only joined when their end points are closer than the join tolerance (default 0.001 mm).',
       'If a file ends with “No cut geometry left”, add its part layer to Keep layers or switch the matching rule off for that file.',
       'One drawing with many parts? Split it first with Split Parts (SPLITPARTS) and save the parts as DXF files, then drop those files into Laser Clean.',
+      'To keep bend lines as markings, clear Bend lines under Remove or add the bend layer to Keep layers. They are never cut: they stay on their own layer (BEND, or the layer’s own name) in After, after Apply to Drawing and in the saved DXF, so the cutting program can skip that layer. If an object on a bend layer is not a straight line, Laser Clean asks whether it is a bend line or a cut before you save.',
     ],
     relatedCommands: ['LASERCLEAN', 'SPLITPARTS', 'NEST', 'DXFOUT', 'OVERKILL', 'JOIN'],
   },
@@ -806,15 +851,16 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     steps: [
       'Open the Output tab -> CNC, Laser & Nesting group. The buttons follow the workflow: Geometry Doctor, Dog-bones, Kerf Offset, CNC / CAM (G-code) and Cut List.',
       '1. Geometry Doctor (GEOMDOCTOR) — use it first, especially on DXF files from other programs: joins loose lines into closed outlines, closes tiny gaps, removes duplicate and zero-length lines and repeated corner points. Rectangles and polygons stay sharp. Review the repaired outlines and the red dashed objects marked for removal, then choose Apply or Cancel. Ctrl+Z undoes it.',
-      '2. Dog-bones (DOGBONE) — router only, before the kerf step: select closed outlines, then type your bit diameter (e.g. 6 = a 6 mm router bit). Auto corners (default) gives holes and pockets a relief in every corner and part outlines only in their inside corners — outside corners are never cut. Skip this step for laser or plasma.',
-      '3. Kerf Offset (KERFCOMP) — before G-code: the cutter removes a strip of material (the kerf): a laser about 0.15 mm, plasma about 1.2 mm, a router its full bit diameter. Toolpaths are written to layer CAM_KERF (outer outlines +½ kerf, holes −½ kerf); your outlines stay unchanged and running it again replaces the old paths. In the studio the router kerf follows the selected bit.',
-      '4. CNC / CAM (GCODEOUT) — last: choose what to cut (selected parts or all parts), the bit, machine, cut depth, depth per pass, feed F, spindle S and holding tabs. Simulate Toolpath shows the path (scroll to zoom, drag to pan) and the estimated machine time; Export G-code (.nc) writes curves as G2/G3 arcs and uses the kerf toolpaths automatically. For a laser or plasma, export DXF/SVG after step 3 instead.',
+      '2. Dog-bones (DOGBONE) — router only, before the kerf step: select closed outlines, then type your bit diameter (e.g. 4, 6, or 1/4"). Your bit diameter is remembered across Dog-bones, Kerf Offset, and CNC / CAM Studio. Auto corners (default) gives holes and pockets a relief in every corner and part outlines only in their inside corners — outside corners are never cut. Skip this step for laser or plasma.',
+      '3. Kerf Offset (KERFCOMP) — before G-code: the cutter removes a strip of material (the kerf): a laser about 0.15 mm, plasma about 1.2 mm, a router its full bit diameter (mm or inches). Toolpaths are written to layer CAM_KERF (outer outlines +½ kerf, holes −½ kerf); your outlines stay unchanged and running it again replaces the old paths in one Undo step while keeping your selection. In the studio the router kerf follows the selected bit.',
+      '4. CNC / CAM (GCODEOUT) — last: choose what to cut (selected parts or all parts), a library bit or Custom diameter (mm or in), machine, sheet thickness, cut depth, depth per pass, feed F, spindle S and holding tabs. The studio states where X0 Y0 and Z0 (top surface of the material) lie, compares cut depth with sheet thickness (with a one-click through-cut button), shows the cut direction (climb or conventional), warns clearly with a one-click fix if any cutout would be left out (such as dog-bone corners made for a smaller bit), and asks you to confirm the bit and cut depth once before the first G-code download. Simulate Toolpath shows the path (scroll to zoom, drag to pan) and the estimated machine time; Export G-code (.nc) writes curves as G2/G3 arcs, includes a controller-specific spindle spin-up dwell (G4) when spindle RPM > 0, and uses the kerf toolpaths automatically. For a laser or plasma, export DXF/SVG after step 3 instead.',
       'Cut List (CUTLIST) — when planning material: choose material and thickness, then click where to place the table. Holes inside a panel are counted for that panel, and open outlines get a one-click Geometry Doctor fix. Name parts and set quantity and grain direction in the Properties panel (Cut list part).',
     ],
     tips: [
       'Always dry-run new G-code above the sheet (Z raised) before the first real cut, and check zero point, feed and spindle speed for your material.',
-      'G-code is written in mm (G21) for metric drawings and in inches (G20) for inch drawings.',
+      'G-code is written in mm (G21) for metric drawings and in inches (G20) for inch drawings, with a controller-safe header comment at the top listing the tool, diameter, cut depth, pass count and unit. Without controller radius compensation, closed contours always cut in fixed climb-milling direction (clockwise outer profiles, counter-clockwise inner holes; conventional when right-side compensation is selected) without changing the drawing.',
       'Order matters: clean → dog-bones → kerf → G-code. Dog-bones added after the kerf step make the kerf toolpaths out of date (Studio blocks export until you apply the kerf again); G-code before the kerf cuts parts half a kerf too small.',
+      'After 2D Nesting each sheet gets its own file with X0 Y0 at the lower-left corner of the sheet; several files come in one ZIP. The export warns about open path ends and paths the bit would cut twice.',
     ],
     relatedCommands: ['GEOMDOCTOR', 'DOGBONE', 'KERFCOMP', 'GCODEOUT', 'CUTLIST', 'NEST'],
   },
@@ -838,7 +884,8 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'SHEETSET combines multiple .f2d/.dxf files into one auto-numbered package with TOC index table and merged PDF export.',
       'ISOPROJECT projects 2D geometry into Isometric, Dimetric, Cabinet, Cavalier, or Cylindrical views with exact circle-to-ellipse conversion.',
       'STDPART / GEAR inserts parametric ISO/DIN bolts, nuts, washers, holes, and involute spur gears.',
-      'LANGUAGE toggles the core UI between English and Danish while keeping all international CAD commands active.',
+      'LANGUAGE switches the user interface to the next of the 13 languages while all international CAD commands stay active.',
+      'An image from IMAGEATTACH is dimmed on screen so the lines you draw on top stay visible. To see a photo or logo at full strength, as it prints, select it and clear Show as underlay in Properties.',
     ],
     relatedCommands: ['IMAGETRACE', 'TILEDPLOT', 'TRIM', 'IMPORTPOINTS', 'PDFATTACH', 'PDFCLIP', 'PLOTSTYLE', 'SHEETSET', 'ISOPROJECT', 'DATALINK', 'STDPART', 'GEAR', 'GCODEOUT', 'LANGUAGE'],
   },
@@ -1024,6 +1071,93 @@ export async function openExternalHelpUrl(url: string, win?: Window | null): Pro
   return false;
 }
 
+/** Size of the separate browser window a film opens in (Academy Mode, F-061). */
+export const HELP_VIDEO_WINDOW_SIZE = { width: 960, height: 600 } as const;
+
+/**
+ * Only Desk2D's own film addresses (https://desk2d.com/v/<slug>) may open in a separate window. The slug is
+ * lowercase letters, digits and dashes and cannot start with a dash, so the address can never carry a
+ * command-line option or a shell character on any platform. The desktop app checks the same rule in Rust.
+ */
+const HELP_VIDEO_WINDOW_URL_RE = /^https:\/\/(?:www\.)?desk2d\.com\/v\/[a-z0-9][a-z0-9-]{0,63}$/;
+
+export function isHelpVideoWindowUrl(url: string): boolean {
+  return typeof url === 'string' && HELP_VIDEO_WINDOW_URL_RE.test(url);
+}
+
+/**
+ * `window`: a separate window opened. `browser`: the desktop app handed the film to the default browser the
+ * usual way (an unknown browser, or an older desktop app). `tab`: the web browser did not allow a separate
+ * window, so the film was sent to a new tab as before; whether that opened cannot be known. `failed`: nothing
+ * could be opened.
+ */
+export type HelpVideoOpenResult = 'window' | 'browser' | 'tab' | 'failed';
+
+function helpVideoWindowFeatures(win: Window): string {
+  const { width, height } = HELP_VIDEO_WINDOW_SIZE;
+  const parts = ['popup=yes', `width=${width}`, `height=${height}`];
+  const sx = Number(win.screenX);
+  const sy = Number(win.screenY);
+  const ow = Number(win.outerWidth);
+  const oh = Number(win.outerHeight);
+  if ([sx, sy, ow, oh].every(Number.isFinite) && ow > 0 && oh > 0) {
+    parts.push(`left=${Math.max(0, Math.round(sx + (ow - width) / 2))}`, `top=${Math.max(0, Math.round(sy + (oh - height) / 2))}`);
+  }
+  return parts.join(',');
+}
+
+/**
+ * Open a film in a separate browser window (Academy Mode).
+ *
+ * Desktop: the Rust command `open_video_window` starts the user's default browser with its own new-window
+ * option, or falls back to the usual default-browser open; an older desktop app without that command uses
+ * `open_external_url` as before. Web: a sized pop-up window. `noopener` is not passed, because with it
+ * window.open always returns null, also when the window opened, so a blocked window could not be told from an
+ * opened one; instead the new window's link back to the app is cut at once (the app sends no referrer). If the
+ * browser blocks the window, the film goes to a new tab exactly as before.
+ */
+export async function openHelpVideoWindow(url: string, win?: Window | null): Promise<HelpVideoOpenResult> {
+  const trimmed = typeof url === 'string' ? url.trim() : '';
+  if (!isHelpVideoWindowUrl(trimmed)) return 'failed';
+  const targetWin = win !== undefined ? win : typeof window !== 'undefined' ? window : null;
+  const tauriInvoke = getTauriInvoke(targetWin);
+  if (tauriInvoke) {
+    try {
+      const how = await tauriInvoke('open_video_window', { url: trimmed });
+      if (how === 'window' || how === 'browser') return how;
+    } catch {
+      // An older desktop app without the command: open the film the way it always did.
+    }
+    try {
+      if ((await tauriInvoke('open_external_url', { url: trimmed })) === true) return 'browser';
+    } catch {
+      // Fall through: report that nothing opened rather than opening a web window inside the desktop app.
+    }
+    return 'failed';
+  }
+  if (!targetWin || typeof targetWin.open !== 'function') return 'failed';
+  let popup: Window | null = null;
+  try {
+    popup = targetWin.open(trimmed, '_blank', helpVideoWindowFeatures(targetWin));
+  } catch {
+    popup = null;
+  }
+  if (popup) {
+    try {
+      popup.opener = null;
+    } catch {
+      // A browser that already separated the window: nothing to cut.
+    }
+    return 'window';
+  }
+  try {
+    targetWin.open(trimmed, '_blank', 'noopener,noreferrer');
+  } catch {
+    return 'failed';
+  }
+  return 'tab';
+}
+
 function makeVideo(
   spec: Omit<HelpVideoTutorial, 'url' | 'categoryLabel'>,
 ): HelpVideoTutorial {
@@ -1041,7 +1175,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'getting-started',
     title: 'Get to Know Desk2D in 3 Minutes — One Floor Plan, Six Stops',
     summary: 'Walk through the built-in floor plan: navigate the workspace, measure a wall with DIST and OSNAP, toggle layers, open F1 Help, and export a clean vector PDF.',
-    duration: '3:39',
+    duration: '3:40',
     langNote: 'Audio + subtitles in 7 languages',
     keywords: ['tour', 'overview', 'start', 'getting started', 'beginner', 'intro', 'floor plan', 'workspace', 'zoom', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['ZOOM', 'DIST', 'LAYER', 'PLOT'],
@@ -1085,7 +1219,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'editing',
     title: 'Draw Exact Lines and Rectangles',
     summary: 'Turn on ORTHO, draw exact lengths with LINE, and place sized rooms or furniture with RECTANG.',
-    duration: '1:14',
+    duration: '1:15',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['draw', 'line', 'rectang', 'rectangle', 'ortho', 'exact', 'coordinates', 'length', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['LINE', 'RECTANG', 'ORTHO'],
@@ -1096,7 +1230,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'editing',
     title: 'Offset, Trim and Round Corners',
     summary: 'Create parallel edges with OFFSET, clean intersecting corners with TRIM, and round corners smoothly with FILLET.',
-    duration: '1:08',
+    duration: '1:09',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['offset', 'trim', 'fillet', 'round', 'corner', 'radius', 'parallel', 'modify', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['OFFSET', 'TRIM', 'FILLET'],
@@ -1107,7 +1241,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'layers-blocks',
     title: 'Dimension a Drawing',
     summary: 'Place linear dimensions with DIMLINEAR, chain them cleanly with DIMCONTINUE, and call out rounded corners with DIMRADIUS.',
-    duration: '1:14',
+    duration: '1:15',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['dimension', 'dimensions', 'dim', 'dimlinear', 'dimcontinue', 'dimradius', 'annotate', 'chain', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['DIMLINEAR', 'DIMCONTINUE', 'DIMRADIUS'],
@@ -1118,7 +1252,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'editing',
     title: 'Hatch an Area and Find the Leak',
     summary: 'Fill closed regions with HATCH, locate tiny boundary gaps with HATCHLEAKS, and bridge small openings with HPGAPTOL.',
-    duration: '1:09',
+    duration: '1:10',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['hatch', 'hatchleaks', 'hpgaptol', 'fill', 'pattern', 'gap', 'leak', 'boundary', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['HATCH', 'HATCHLEAKS', 'HPGAPTOL'],
@@ -1129,7 +1263,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'layers-blocks',
     title: 'Add Text and Notes',
     summary: 'Label rooms with TEXT, point to details using LEADER callouts, and add multi-line notes with MTEXT.',
-    duration: '1:13',
+    duration: '1:14',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['text', 'mtext', 'leader', 'notes', 'label', 'callout', 'annotation', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['TEXT', 'MTEXT', 'LEADER'],
@@ -1140,7 +1274,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'layers-blocks',
     title: 'Reuse Symbols with Blocks',
     summary: 'Turn geometry into a reusable symbol with BLOCK and stamp copies with INSERT, live ghost preview, and OSNAP.',
-    duration: '1:14',
+    duration: '1:15',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['block', 'blocks', 'insert', 'symbol', 'reuse', 'stamp', 'library', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['BLOCK', 'INSERT'],
@@ -1151,7 +1285,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'editing',
     title: 'Copy, Mirror and Array',
     summary: 'Duplicate items with COPY, flip symmetrical layouts with MIRROR, and space repeating elements evenly with ARRAY.',
-    duration: '1:12',
+    duration: '1:13',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['copy', 'mirror', 'array', 'duplicate', 'flip', 'repeat', 'pattern', 'modify', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['COPY', 'MIRROR', 'ARRAY'],
@@ -1162,7 +1296,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'files-plot',
     title: 'Open a PDF Drawing and Measure It',
     summary: 'Import a vector PDF as editable CAD geometry with PDFIMPORT, calibrate it to full size with SCALE, and measure with DIST.',
-    duration: '1:12',
+    duration: '1:13',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['pdfimport', 'pdf', 'import', 'scale', 'measure', 'dist', 'vector', 'open', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['PDFIMPORT', 'SCALE', 'DIST'],
@@ -1173,7 +1307,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'files-plot',
     title: 'Send a Drawing as DWG, DXF or SVG',
     summary: 'Export your finished drawing as binary DWG, laser-ready DXF, or crisp SVG straight from the Output tab.',
-    duration: '1:10',
+    duration: '1:11',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['export', 'dwgout', 'dxfout', 'svgout', 'dwg', 'dxf', 'svg', 'save', 'share', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['DWGOUT', 'DXFOUT', 'SVGOUT'],
@@ -1184,7 +1318,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'files-plot',
     title: 'Turn a Scanned Sketch into CAD',
     summary: 'Attach a scan or photo with IMAGEATTACH, crop with IMAGECLIP, trace into polylines with IMAGETRACE, and scale to true size.',
-    duration: '1:13',
+    duration: '1:14',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['image', 'imageattach', 'imageclip', 'imagetrace', 'scan', 'sketch', 'trace', 'bitmap', 'photo', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['IMAGEATTACH', 'IMAGECLIP', 'IMAGETRACE'],
@@ -1195,7 +1329,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'layers-blocks',
     title: 'Change Many Objects at Once',
     summary: 'Filter matching objects with QSELECT, edit them together in PROPERTIES, and copy styling with MATCHPROP.',
-    duration: '1:13',
+    duration: '1:14',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['qselect', 'properties', 'matchprop', 'select', 'bulk', 'layer', 'style', 'batch', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['QSELECT', 'PROPERTIES', 'MATCHPROP'],
@@ -1206,7 +1340,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'files-plot',
     title: 'Insert Standard Bolts and Spur Gears',
     summary: 'Insert parametric ISO/DIN hex bolts with STDPART, place them with INSERT, and generate involute spur gears with GEAR.',
-    duration: '1:15',
+    duration: '1:16',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['stdpart', 'gear', 'bolt', 'bolts', 'nut', 'washer', 'iso', 'din', 'spur gear', 'standard parts', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['STDPART', 'INSERT', 'GEAR'],
@@ -1217,7 +1351,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'editing',
     title: 'Stretch, Scale and Align',
     summary: 'Resize shapes cleanly with STRETCH, fix drawing scale with SCALE, and align objects onto angled edges with ALIGN.',
-    duration: '1:13',
+    duration: '1:14',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['stretch', 'scale', 'align', 'resize', 'rotate', 'angle', 'modify', 'edit', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['STRETCH', 'SCALE', 'ALIGN'],
@@ -1228,7 +1362,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'layers-blocks',
     title: 'Mark Up a Drawing',
     summary: 'Highlight changes with a REVCLOUD, point straight at an issue with LEADER, and leave a clear review note with TEXT.',
-    duration: '1:10',
+    duration: '1:11',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['markup', 'review', 'revcloud', 'cloud', 'revision', 'leader', 'text', 'redline', 'annotate', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['REVCLOUD', 'LEADER', 'TEXT'],
@@ -1239,7 +1373,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'files-plot',
     title: 'Print a Large Drawing on Several A4 Sheets',
     summary: 'Split a full-size 1:1 drawing across multiple A4 pages with overlap, alignment marks, and sheet labels using TILEDPLOT.',
-    duration: '1:08',
+    duration: '1:09',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['tiledplot', 'tiled', 'tiles', 'poster', 'a4', 'print', 'plot', '1:1', 'template', 'full size', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['TILEDPLOT'],
@@ -1250,7 +1384,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'editing',
     title: 'Join, Break and Edit Polylines',
     summary: 'Merge loose lines into one closed polyline with JOIN, cut openings with BREAK, and set polyline width with PEDIT.',
-    duration: '1:07',
+    duration: '1:08',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['polyline', 'pline', 'join', 'break', 'pedit', 'width', 'closed', 'boundary', 'edit', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['JOIN', 'BREAK', 'PEDIT'],
@@ -1261,7 +1395,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'editing',
     title: 'Find and Isolate What You Need',
     summary: 'Pick only the exact objects you need with QSELECT, hide everything else with ISOLATEOBJECTS, and restore the full drawing with UNISOLATEOBJECTS.',
-    duration: '1:09',
+    duration: '1:10',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['select', 'qselect', 'isolate', 'isolateobjects', 'unisolateobjects', 'filter', 'hide', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['QSELECT', 'ISOLATEOBJECTS', 'UNISOLATEOBJECTS'],
@@ -1272,7 +1406,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'files-plot',
     title: 'Import Survey Points from a CSV or TXT File',
     summary: 'Bring in survey coordinates from CSV or TXT with IMPORTPOINTS, draw boundaries directly on the points with PLINE and OSNAP, and add new points with POINT.',
-    duration: '1:12',
+    duration: '1:13',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['points', 'survey', 'csv', 'txt', 'coordinates', 'importpoints', 'pline', 'point', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['IMPORTPOINTS', 'PLINE', 'POINT'],
@@ -1283,7 +1417,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'getting-started',
     title: 'Convert an Inch Drawing to Millimeters',
     summary: 'Check drawing units with UNITS, convert the entire drawing scale cleanly with UNITSWITCH, and run quick calculations with CAL.',
-    duration: '1:14',
+    duration: '1:15',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['units', 'unitswitch', 'inch', 'inches', 'mm', 'millimeters', 'metric', 'imperial', 'convert', 'cal', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['UNITS', 'UNITSWITCH', 'CAL'],
@@ -1294,7 +1428,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'files-plot',
     title: 'Nest Parts on One Sheet and Cut Less Scrap',
     summary: 'Pack parts onto a sheet with minimal scrap using 2D Nesting (NEST) on the Output tab, check sheet utilization, and export a clean DXF.',
-    duration: '1:12',
+    duration: '1:13',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['nest', 'nesting', 'sheet', 'scrap', 'cnc', 'laser', 'wood', 'dxf', 'pack', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['NEST'],
@@ -1305,7 +1439,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'files-plot',
     title: '2D Nesting in Depth — Sheet Size, Gap, Rotation and DXF',
     summary: 'Walk through a multi-part workshop nesting job step by step: selection, open outlines, quantities, sheet size, gap and margin, grain rotation, and clean DXF export.',
-    duration: '3:27',
+    duration: '3:28',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['nest', 'nesting', 'deep', 'grain', 'rotation', 'gap', 'margin', 'quantities', 'sheet', 'cnc', 'dxf', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['NEST'],
@@ -1316,7 +1450,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'editing',
     title: 'Clean Up a Supplier DXF with Power Edit Tools',
     summary: 'Use Home → Modify → PowerScale (CALIBRATE) to set a known distance in a supplier DXF. The Power Edit tab also offers SIMPLIFYCURVES for jagged PDF curves and SLOT for a missing mounting slot.',
-    duration: '1:18',
+    duration: '1:19',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['power edit', 'poweredit', 'calibrate', 'simplifycurves', 'slot', 'cleanup', 'supplier', 'dxf', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['CALIBRATE', 'SIMPLIFYCURVES', 'SLOT'],
@@ -1340,7 +1474,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'files-plot',
     title: 'Batch-Engrave Part Names from Filenames on DXF Parts',
     summary: 'Strip job and year prefixes from DXF filenames with trim rules, check the auto-fitted single-line text in the fullscreen before/after slider, adjust the height per part, and export every DXF with an ENGRAVE layer using ENGRAVETEXT.',
-    duration: '0:46',
+    duration: '0:47',
     langNote: 'Audio in 4 languages + subtitles in 19',
     keywords: ['engrave', 'engravetext', 'part name', 'filename', 'trim', 'batch', 'stroke font', 'laser', 'dxf', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['ENGRAVETEXT'],
@@ -1364,7 +1498,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'drafting',
     title: 'Parametric 2D Constraints',
     summary: 'Resize a part without breaking its corners or hole alignment using GEOMCONSTRAINT, driving dimensions with DCDISTANCE, and live variables in PARAMETERS.',
-    duration: '1:13',
+    duration: '1:14',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['parametric', 'constraints', 'geomconstraint', 'dcdistance', 'parameters', 'dimensions', 'solver', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['GEOMCONSTRAINT', 'DCDISTANCE', 'PARAMETERS'],
@@ -1376,7 +1510,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'layers-blocks',
     title: 'Compare Revisions & Parts List',
     summary: 'Spot removed, added and moved geometry between revisions with DWGCOMPARE, count blocks with COUNT, and export a parts list / BOM with DATAEXTRACTION.',
-    duration: '1:10',
+    duration: '1:11',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['compare', 'dwgcompare', 'revision', 'diff', 'count', 'bom', 'parts list', 'dataextraction', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['DWGCOMPARE', 'COUNT', 'DATAEXTRACTION'],
@@ -1400,7 +1534,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'drafting',
     title: '2D Booleans, SuperHatch & Blend',
     summary: 'Combine and subtract shapes with REGION and SUBTRACT, count paving tiles with SUPERHATCH, add smooth GRADIENT fills, and join curved paths with BLEND.',
-    duration: '1:28',
+    duration: '1:29',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['regions', 'boolean', 'union', 'subtract', 'intersect', 'superhatch', 'gradient', 'blend', 'curves', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['REGION', 'SUBTRACT', 'SUPERHATCH', 'GRADIENT', 'BLEND'],
@@ -1412,7 +1546,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'files-plot',
     title: 'Fix Illustrator (.ai) Files for Laser Cutting in 1 Click',
     summary: 'Import Adobe Illustrator (.ai) files with AIIMPORT and prepare laser-ready CUT, SCORE and ENGRAVE output in AILASER: close micro-gaps, fix overlaps, add 2 mm stencil bridges and compare before/after in fullscreen.',
-    duration: '0:51',
+    duration: '0:52',
     langNote: 'Audio in 4 languages + subtitles in 19',
     keywords: ['ai', 'illustrator', 'aiimport', 'ailaser', 'laser', 'stencil', 'bridge', 'cut', 'score', 'engrave', 'dxf', 'svg', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['AIIMPORT', 'AILASER'],
@@ -1424,7 +1558,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'files-plot',
     title: 'Split One Multi-Part DXF Sheet Into Part Files',
     summary: 'Group outer contours with their inner holes, move material and quantity text into DXF properties, and export individual part files plus a CSV BOM with SPLITPARTS.',
-    duration: '1:14',
+    duration: '1:15',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['split', 'splitparts', 'multi-part', 'sheet', 'bom', 'zip', 'dxf', 'laser', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['SPLITPARTS'],
@@ -1436,7 +1570,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'files-plot',
     title: 'CNC Dogbones, Kerf Offset, Cut List and G-Code',
     summary: 'Add inside corner reliefs with DOGBONE, offset contours with KERFCOMP, generate a panel CUTLIST, and export 2D GRBL G-code with holding tabs via GCODEOUT.',
-    duration: '1:32',
+    duration: '1:33',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['cam', 'cnc', 'dogbone', 'kerf', 'kerfcomp', 'cutlist', 'gcode', 'gcodeout', 'grbl', 'router', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['DOGBONE', 'KERFCOMP', 'CUTLIST', 'GCODEOUT'],
@@ -1448,7 +1582,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     category: 'desktop-tips',
     title: 'LISP, Scripts & JS Macros',
     summary: 'Automate repetitive 2D CAD steps with CAD LISP (APPLOAD), command scripts (SCRIPT), isolated JavaScript macros (JSRUN), and custom shortcuts (ALIASEDIT).',
-    duration: '1:25',
+    duration: '1:26',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['lisp', 'appload', 'script', 'scripts', 'jsrun', 'javascript', 'macro', 'aliasedit', 'automation', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['APPLOAD', 'SCRIPT', 'JSRUN', 'ALIASEDIT'],
@@ -1494,6 +1628,8 @@ export const HELP_SHORTCUTS: readonly HelpShortcut[] = [
   { keys: 'Ctrl+A', action: 'Select All Visible Unlocked Entities', context: 'Selection', keywords: ['select', 'all'] },
   { keys: 'Delete', action: 'Erase Selected Entities', context: 'Edit', keywords: ['delete', 'erase', 'remove'] },
   { keys: 'Esc', action: 'Cancel Active Command / Clear Selection', context: 'Global', keywords: ['cancel', 'escape', 'stop', 'clear'] },
+  { keys: 'Esc (in a side panel)', action: 'Close That Panel (QuickCalc, Layers, Properties); a Running Command Keeps Going', context: 'Panels', keywords: ['close', 'panel', 'escape', 'quickcalc', 'layers', 'properties'] },
+  { keys: 'Ctrl+1', action: 'Show / Hide Properties', context: 'Panels', keywords: ['properties', 'panel', 'inspector'] },
   { keys: 'Enter / Space', action: 'Confirm Input or Repeat Last Command', context: 'Command Line', keywords: ['confirm', 'repeat', 'enter', 'space'] },
   { keys: 'Scroll Wheel', action: 'Zoom In / Out Around Cursor', context: 'Mouse', keywords: ['zoom', 'wheel', 'mouse'] },
   { keys: 'Middle Mouse Drag', action: 'Pan Viewport Smoothly', context: 'Mouse', keywords: ['pan', 'move', 'middle', 'mouse'] },
@@ -1682,6 +1818,7 @@ function localizeHelpShortcut(sc: HelpShortcut, lang: AppLanguage): HelpShortcut
   if (!tr) return sc;
   return {
     ...sc,
+    keys: tr.keys ?? sc.keys,
     action: tr.action ?? sc.action,
     context: tr.context ?? sc.context,
     keywords: tr.keywords && tr.keywords.length > 0 ? [...tr.keywords, ...sc.keywords] : sc.keywords,
@@ -1837,8 +1974,10 @@ export function searchHelpContent(
   const scoredVideos: Array<{ item: HelpVideoTutorial; score: number }> = [];
   for (const vid of helpVideos) {
     const score = scoreTokens(tokens, [
+      ...(vid.academyCommand ? [{ text: vid.academyCommand.toLowerCase(), weight: 12 }] : []),
       { text: vid.title.toLowerCase(), weight: 10 },
       { text: vid.keywords.join(' ').toLowerCase(), weight: 7 },
+      ...vid.keywords.map((k) => ({ text: k.toLowerCase(), weight: 4 })),
       { text: vid.relatedCommands.join(' ').toLowerCase(), weight: 7 },
       { text: vid.categoryLabel.toLowerCase(), weight: 5 },
       { text: vid.summary.toLowerCase(), weight: 4 },

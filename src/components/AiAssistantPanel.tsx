@@ -1962,9 +1962,10 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
               return;
             }
             if (bridgeManualOpInFlightRef.current) {
+              const pulling = bridgeManualOpRef.current === 'pull';
               setBridgeDetail((prev) =>
                 prev.includes('interrupted') || prev.includes('retrying')
-                  ? bridgeManualOpRef.current === 'pull'
+                  ? pulling
                     ? 'Pulling drawing from MCP server...'
                     : 'Pushing drawing to MCP server...'
                   : prev,
@@ -1980,9 +1981,10 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
               return;
             }
             if (bridgeAnchoredToServerRef.current) {
+              const boundName = bridgeBoundTabNameRef.current || 'drawing';
               setBridgeDetail((prev) =>
                 prev.includes('interrupted') || prev.includes('retrying')
-                  ? `Synced "${bridgeBoundTabNameRef.current || 'drawing'}" to MCP server.`
+                  ? `Synced "${boundName}" to MCP server.`
                   : prev,
               );
               return;

@@ -79,7 +79,10 @@ describe('Undo/Redo and plot history lines (#284)', () => {
   });
 
   it('keeps the UNDO command name and its keywords in the UNDO command results', () => {
-    expect(commandHistoryLine('UNDO: Reverted 3 operation(s).', 'da')).toBe('UNDO: Fortrød 3 handling(er).');
+    expect(commandHistoryLine('UNDO: Reverted 3 operations.', 'da')).toBe('UNDO: Fortrød 3 handlinger.');
+    expect(commandHistoryLine('UNDO: Reverted 1 operation.', 'da')).toBe('UNDO: Fortrød 1 handling.');
+    // A line written before tekstfejl-samlekort-2 is shown with the right number too.
+    expect(commandHistoryLine('UNDO: Reverted 1 operation(s).', 'da')).toBe('UNDO: Fortrød 1 handling.');
     expect(commandHistoryLine('UNDO Control set to NONE.', 'de')).toBe('UNDO Control auf NONE gesetzt.');
     expect(commandHistoryLine('UNDO: Unrecognized option "XYZ".', 'zh')).toBe('UNDO：未知选项 "XYZ"。');
   });
@@ -139,7 +142,7 @@ describe('JOIN and edit command results in the history and the outcome bar (#290
   it('picks singular or plural for the edit command results', () => {
     expect(commandHistoryLine('ERASE: Deleted 1 object(s). (Type OOPS to restore.)', 'da')).toBe('ERASE: Slettede 1 objekt. (Skriv OOPS for at gendanne det.)');
     expect(commandHistoryLine('ERASE: Deleted 4 object(s). (Type OOPS to restore.)', 'da')).toBe('ERASE: Slettede 4 objekter. (Skriv OOPS for at gendanne dem.)');
-    expect(commandHistoryLine('EXPLODE: Exploded 1 object(s) into 4 entities.', 'de')).toBe('EXPLODE: 1 Objekt in 4 Objekte zerlegt.');
+    expect(commandHistoryLine('EXPLODE: Exploded 1 object(s) into 4 entities.', 'de')).toBe('EXPLODE: 1 Objekt in 4 Objekte aufgelöst.');
     expect(commandHistoryLine('UNGROUP: Ungrouped 1 group(s).', 'da')).toBe('UNGROUP: Opløste 1 gruppe.');
     expect(commandHistoryLine('UNGROUP: Ungrouped 3 group(s).', 'de')).toBe('UNGROUP: 3 Gruppen aufgehoben.');
     expect(commandHistoryLine('HIDEOBJECTS: Hid 1 object(s). Run UNISOLATEOBJECTS to restore.', 'da'))

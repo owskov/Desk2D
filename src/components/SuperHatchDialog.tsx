@@ -390,7 +390,7 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
             </label>
             <label>
               {tr("Rotation (°)")}
-              <NumberInput step={15} value={angleDeg} onChange={(e) => setAngleDeg(Number(e.target.value))} onDraftChange={(t) => t.trim() === '' && setAngleDeg(0)} />
+              <NumberInput angle step={15} value={angleDeg} onChange={(e) => setAngleDeg(Number(e.target.value))} onDraftChange={(t) => t.trim() === '' && setAngleDeg(0)} />
             </label>
             <label>
               {tr("At the edge")}

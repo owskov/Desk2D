@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createId, isEntityLocked, isEntityVisible, type CadDocument, type TableEntity } from '@core/index';
 import { applyDataLinkToDocument, parseDelimitedTable, parseXlsxWorkbook } from '@export/index';
 import { historyLine } from '@core/historyMessage';
-import { annotationLayerFor, placementBlockedReason, type PlaceEntitiesRequest } from '../engine/annotatePlacement';
+import { placementBlockedReason, tableLayerFor, type PlaceEntitiesRequest } from '../engine/annotatePlacement';
 import { stashDialogDraft, useDialogDraft } from './dialogDrafts';
 import { NumberInput } from './NumberInput';
 import { useUiI18n } from './UiLanguageContext';
@@ -174,7 +174,7 @@ export function DataLinkDialog({ doc, selectedIds, onClose, onCommitDoc, onStart
       stashDialogDraft('DATALINK', { source, sheet, height });
       onStartPlaceEntities({
         label: 'DATALINK',
-        entities: [{ ...table, layer: annotationLayerFor(doc, 'text') }],
+        entities: [{ ...table, layer: tableLayerFor(doc) }],
         anchor: table.position,
         noun: `linked table (${result.rows}×${result.cols})`,
         returnTo: { dialog: 'dataLink', draftKey: 'DATALINK' },

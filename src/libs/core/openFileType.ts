@@ -51,8 +51,3 @@ export function refusedFileKind(name: string): RefusedFileKind {
 export function withOpenProblem<T extends { name: string }>(list: readonly T[], item: T): T[] {
   return [...list.filter(x => x.name !== item.name), item];
 }
-
-/** A file that is opened again leaves the notice; a new failure for it adds it back. */
-export function withoutOpenProblem<T extends { name: string }>(list: T[], name: string): T[] {
-  return list.some(x => x.name === name) ? list.filter(x => x.name !== name) : list;
-}

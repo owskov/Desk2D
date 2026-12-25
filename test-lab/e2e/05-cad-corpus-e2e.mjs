@@ -215,6 +215,13 @@ async function runBrowserUiCheck(browser, baseUrl, file) {
     });
 
     await page.setInputFiles('[data-testid="file-open-input"]', file.absPath);
+    // SVG files first show their size in mm (svg-import-kurver-01): accept the file's own size.
+    if (file.format === 'svg') {
+      const sizeQuestion = page.getByTestId('svg-import-dialog');
+      if (await sizeQuestion.waitFor({ state: 'visible', timeout: 15000 }).then(() => true, () => false)) {
+        await page.getByTestId('svg-import-ok').click();
+      }
+    }
 
     // Wait causally for final import completion (Opened / Imported / Error opening / docRevision bump) —
     // NEVER exit early on `"Decoding binary DWG ..."` progress messages!
@@ -226,7 +233,7 @@ async function runBrowserUiCheck(browser, baseUrl, file) {
           const isFinalLog =
             tail !== b.lastLog &&
             !/^Decoding binary/i.test(tail) &&
-            (/^(Opened|Error opening|SVGIMPORT:|Imported|PDFIMPORT)/i.test(tail) || /failed to|error|corrupt|invalid|not supported/i.test(tail));
+            (/^(Opened|Error opening|Could not open|SVGIMPORT:|Imported|PDFIMPORT)/i.test(tail) || /failed to|error|corrupt|invalid|not supported/i.test(tail));
           return (s.entityCount ?? 0) > 0 || s.docRevision > b.docRev || isFinalLog;
         },
         before,
@@ -241,7 +248,9 @@ async function runBrowserUiCheck(browser, baseUrl, file) {
     const stateAfter = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
     const lastLogs = stateAfter.lastLogs || [];
     const openedLog = [...lastLogs].reverse().find((l) => /^(Opened|SVGIMPORT:|Imported|PDFIMPORT)/i.test(String(l)));
-    const importErrorLog = [...lastLogs].reverse().find((l) => /^(Error opening|Failed to)/i.test(String(l)));
+    // A file the app turns down names itself and the reason: "Could not open "x.dxf" — DXF · Invalid file structure"
+    // (39b9e08ff). Older builds wrote "Error opening …" / "Failed to …".
+    const importErrorLog = [...lastLogs].reverse().find((l) => /^(Error opening|Failed to|Could not open)/i.test(String(l)));
 
     if (!imported) {
       return {
@@ -500,7 +509,8 @@ const CLI_INFRA_CATEGORIES = new Set([
 /**
  * Pure fail-closed classifier for Suite 05 corpus files (exported for direct verification):
  * - Crashes / console errors / timeouts ALWAYS fail (never satisfy `expectReject` or `knownDefect`).
- * - `expectReject` requires clean parser rejection on EVERY enabled surface (and `expectedErrorRegex` match if set).
+ * - `expectReject` requires clean parser rejection on EVERY enabled surface (and `expectedErrorRegex` match if set;
+ *   the UI is matched against `expectedUiErrorRegex` when set, since the app shows a short reason, not the parser text).
  * - `knownDefect` requires BOTH enabled surfaces to reject cleanly AND match `knownDefectMatch` regex.
  */
 export function classifyCorpusFileOutcome(file, cliRes, uiRes) {
@@ -527,15 +537,15 @@ export function classifyCorpusFileOutcome(file, cliRes, uiRes) {
         error: `Negative file did not reject cleanly on all enabled surfaces (cliOk=${cliRes?.ok}, cliCat=${cliRes?.category}, uiOk=${uiRes?.ok}, uiCat=${uiRes?.category})`,
       };
     }
-    if (file.expectedErrorRegex) {
-      const rx = new RegExp(file.expectedErrorRegex, 'i');
-      const cliMatch = !cliEnabled || rx.test(String(cliRes.error || ''));
-      const uiMatch = !uiEnabled || rx.test(String(uiRes.error || ''));
+    const uiRegex = file.expectedUiErrorRegex ?? file.expectedErrorRegex;
+    if (file.expectedErrorRegex || uiRegex) {
+      const cliMatch = !cliEnabled || !file.expectedErrorRegex || new RegExp(file.expectedErrorRegex, 'i').test(String(cliRes.error || ''));
+      const uiMatch = !uiEnabled || !uiRegex || new RegExp(uiRegex, 'i').test(String(uiRes.error || ''));
       if (!cliMatch || !uiMatch) {
         return {
           status: 'FAIL',
           category: 'expected_reject_error_mismatch',
-          error: `Rejection message did not match /${file.expectedErrorRegex}/i (CLI="${String(cliRes?.error || '').slice(0, 120)}", UI="${String(uiRes?.error || '').slice(0, 120)}")`,
+          error: `Rejection message did not match (CLI /${file.expectedErrorRegex ?? ''}/i: "${String(cliRes?.error || '').slice(0, 120)}", UI /${uiRegex ?? ''}/i: "${String(uiRes?.error || '').slice(0, 120)}")`,
         };
       }
     }

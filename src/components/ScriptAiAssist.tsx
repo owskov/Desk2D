@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import type { CadDocument } from '@core/index';
-import { trBi, type AppLanguage } from '@core/i18n';
+import { trBi, trFmt, type AppLanguage } from '@core/i18n';
 import {
   AI_PROVIDER_PRESETS,
   hasStoredAiSettings,
@@ -48,29 +48,19 @@ export interface ScriptAiAssistProps {
 }
 
 const LOCAL_PRESETS: AiProviderPresetId[] = ['ollama', 'lmstudio', 'custom'];
-const DESCRIBE_LABEL: Record<ScriptLang, [string, string]> = {
-  scr: ['Describe what the command script (.scr) should do', 'Beskriv, hvad kommandoscriptet (.scr) skal gøre'],
-  lisp: ['Describe what the LISP program should do', 'Beskriv, hvad LISP-programmet skal gøre'],
-  js: ['Describe what the JavaScript macro should do', 'Beskriv, hvad JavaScript-makroen skal gøre'],
-};
 const CODE_NAME: Record<ScriptLang, string> = { scr: '.scr', lisp: 'LISP', js: 'JavaScript' };
 /** Problems with the AI's answer, not with the connection: the fix is a better description, not AI settings. */
 const ANSWER_ERRORS = new Set<ScriptAssistErrorCode>(['empty', 'no-script', 'wrong-language']);
 /** The description asks for file work, which AI scripts never do (host file actions are skipped). */
 const FILE_WISH = /(?<!\p{L})(save|saveas|export|import|open|print|plot|publish|pdf|dxf|dwg|png|svg|file|gem|gemme|eksport\p{L}*|åbn|udskriv\p{L}*|fil|filen)(?!\p{L})/iu;
-const PLACEHOLDER: Record<ScriptLang, [string, string]> = {
-  scr: ['e.g. Draw a 200 × 100 rectangle at 0,0 with a Ø20 hole in each corner, 15 from the edges', 'fx Tegn et rektangel på 200 × 100 i 0,0 med et Ø20-hul i hvert hjørne, 15 fra kanterne'],
-  lisp: ['e.g. Make a command HOLES that draws 8 holes Ø10 on a circle with radius 60 around a point I click', 'fx Lav en kommando HULLER, der tegner 8 huller Ø10 på en cirkel med radius 60'],
-  js: ['e.g. Number the selected circles from left to right with text height 5', 'fx Nummerér de valgte cirkler fra venstre mod højre med teksthøjde 5'],
-};
 
 /** The description survives closing the console during this session. */
 let rememberedRequest = '';
 
-function presetLabel(id: AiProviderPresetId, da: boolean): string {
+function presetLabel(id: AiProviderPresetId, t: (en: string, dk: string) => string): string {
   if (id === 'ollama') return 'Ollama';
   if (id === 'lmstudio') return 'LM Studio';
-  return da ? 'Anden lokal server' : 'Other local server';
+  return t('Other local server', 'Anden lokal server');
 }
 
 /** Set when the user saves a provider here: AI Chat may store its defaults without the user choosing them. */
@@ -97,8 +87,17 @@ function isReady(s: AiAssistantSettings): boolean {
 export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
   const { lang: uiLang } = useUiI18n();
   const ui = uiLang as AppLanguage;
-  const da = ui === 'da';
   const t = (en: string, dk: string) => trBi(en, dk, ui);
+  const describeLabel: Record<ScriptLang, string> = {
+    scr: t('Describe what the command script (.scr) should do', 'Beskriv, hvad kommandoscriptet (.scr) skal gøre'),
+    lisp: t('Describe what the LISP program should do', 'Beskriv, hvad LISP-programmet skal gøre'),
+    js: t('Describe what the JavaScript macro should do', 'Beskriv, hvad JavaScript-makroen skal gøre'),
+  };
+  const placeholder: Record<ScriptLang, string> = {
+    scr: t('e.g. Draw a 200 × 100 rectangle at 0,0 with a Ø20 hole in each corner, 15 from the edges', 'fx Tegn et rektangel på 200 × 100 i 0,0 med et Ø20-hul i hvert hjørne, 15 fra kanterne'),
+    lisp: t('e.g. Make a command HOLES that draws 8 holes Ø10 on a circle with radius 60 around a point I click', 'fx Lav en kommando HULLER, der tegner 8 huller Ø10 på en cirkel med radius 60'),
+    js: t('e.g. Number the selected circles from left to right with text height 5', 'fx Nummerér de valgte cirkler fra venstre mod højre med teksthøjde 5'),
+  };
   const { lang, buffer } = props;
   const [expanded, setExpanded] = useState(props.openSignal > 0);
   const [settings, setSettings] = useState<AiAssistantSettings>(() => {
@@ -175,18 +174,14 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
     switch (code) {
       case 'unreachable':
         return settings.preset === 'lmstudio'
-          ? t(`LM Studio did not answer at ${where}. Open LM Studio, load a model and start the local server (Developer → Start Server), then try again.`,
-            `LM Studio svarede ikke på ${where}. Åbn LM Studio, indlæs en model og start den lokale server (Developer → Start Server), og prøv igen.`)
+          ? trFmt('LM Studio did not answer at {v0}. Open LM Studio, load a model and start the local server (Developer → Start Server), then try again.', { v0: where }, ui)
           : settings.preset === 'ollama'
-            ? t(`Ollama did not answer at ${where}. Start the Ollama app (or run "ollama serve"), then try again.`,
-              `Ollama svarede ikke på ${where}. Start Ollama-appen (eller kør "ollama serve"), og prøv igen.`)
-            : t(`No AI server answered at ${where}. Start it, or correct the address in AI settings.`,
-              `Ingen AI-server svarede på ${where}. Start den, eller ret adressen under AI-indstillinger.`);
+            ? trFmt('Ollama did not answer at {v0}. Start the Ollama app (or run "ollama serve"), then try again.', { v0: where }, ui)
+            : trFmt('No AI server answered at {v0}. Start it, or correct the address in AI settings.', { v0: where }, ui);
       case 'model-missing':
         return settings.preset === 'ollama'
-          ? t(`The model "${settings.model}" is not installed. Run "ollama pull ${settings.model}" or choose another model in AI settings.`,
-            `Modellen "${settings.model}" er ikke installeret. Kør "ollama pull ${settings.model}", eller vælg en anden model under AI-indstillinger.`)
-          : t(`The model "${settings.model}" was not found. Choose another model in AI settings.`, `Modellen "${settings.model}" blev ikke fundet. Vælg en anden model under AI-indstillinger.`);
+          ? trFmt('The model "{v0}" is not installed. Run "ollama pull {v0}" or choose another model in AI settings.', { v0: settings.model }, ui)
+          : trFmt('The model "{v0}" was not found. Choose another model in AI settings.', { v0: settings.model }, ui);
       case 'denied':
         return t('The AI server refused the request (access denied). Check its settings.', 'AI-serveren afviste forespørgslen (adgang nægtet). Kontrollér dens indstillinger.');
       case 'not-local':
@@ -197,16 +192,15 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
       case 'empty':
         return t('The AI answered without a script. Describe the task a little more precisely and try again.', 'AI\'en svarede uden et script. Beskriv opgaven lidt mere præcist, og prøv igen.');
       case 'no-script':
-        return t(`The AI did not write a script. It answered: "${message}" Add the missing details to your description, then click Write script.`,
-          `AI'en skrev ikke et script. Den svarede: "${message}" Tilføj det, der mangler, i din beskrivelse, og klik så på Skriv script.`);
+        return trFmt('The AI did not write a script. It answered: "{v0}" Add the missing details to your description, then click Write script.', { v0: message }, ui);
       case 'wrong-language':
-        return t(`The AI wrote ${message || 'another language'} code, which Desk2D cannot run. Try again, or add "in ${CODE_NAME[lang]}" to your description.`,
-          `AI'en skrev kode i ${message || 'et andet sprog'}, som Desk2D ikke kan køre. Prøv igen, eller skriv "i ${CODE_NAME[lang]}" i din beskrivelse.`);
+        return message
+          ? trFmt('The AI wrote {v0} code, which Desk2D cannot run. Try again, or add "in {v1}" to your description.', { v0: message, v1: CODE_NAME[lang] }, ui)
+          : trFmt('The AI wrote code in another language, which Desk2D cannot run. Try again, or add "in {v0}" to your description.', { v0: CODE_NAME[lang] }, ui);
       case 'not-ai':
-        return t(`Something answered at ${settings.baseUrl}, but it is not an AI server (it sent a web page or other data). Check the address in AI settings.`,
-          `Noget svarede på ${settings.baseUrl}, men det er ikke en AI-server (den sendte en webside eller andre data). Kontrollér adressen under AI-indstillinger.`);
+        return trFmt('Something answered at {v0}, but it is not an AI server (it sent a web page or other data). Check the address in AI settings.', { v0: settings.baseUrl }, ui);
       default:
-        return t(`The AI could not write the script: ${message}`, `AI'en kunne ikke skrive scriptet: ${message}`);
+        return trFmt('The AI could not write the script: {v0}', { v0: message }, ui);
     }
   };
 
@@ -296,7 +290,7 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
         if (!has && ids.length === 1) {
           setSettings((s) => ({ ...s, model: ids[0] }));
           has = true;
-          setProbe({ ok: true, text: t(`Connected. Model "${ids[0]}" selected. Click Save.`, `Forbundet. Modellen "${ids[0]}" er valgt. Klik på Gem.`) });
+          setProbe({ ok: true, text: trFmt('Connected. Model "{v0}" selected. Click Save.', { v0: ids[0] }, ui) });
           return;
         }
         setProbe({
@@ -304,8 +298,8 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
           text: !ids.length
             ? t('Connected, but no models are installed yet.', 'Forbundet, men der er endnu ingen modeller installeret.')
             : has
-              ? t(`Connected. "${settings.model}" is installed.`, `Forbundet. "${settings.model}" er installeret.`)
-              : t(`Connected. Pick one of the ${ids.length} installed models in the Model field.`, `Forbundet. Vælg en af de ${ids.length} installerede modeller i feltet Model.`),
+              ? trFmt('Connected. "{v0}" is installed.', { v0: settings.model }, ui)
+              : trFmt('Connected. Pick one of the {v0} installed models in the Model field.', { v0: ids.length }, ui),
         });
       })
       .catch((err: { code?: ScriptAssistErrorCode; message?: string }) => {
@@ -314,8 +308,7 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
         setProbe({
           ok: false,
           text: code === 'other'
-            ? t(`Could not test the connection: ${err.message ?? ''} Correct the address above (for example http://127.0.0.1:1234/v1 for LM Studio or http://localhost:11434/v1 for Ollama), then click Test connection again.`,
-              `Forbindelsen kunne ikke testes: ${err.message ?? ''} Ret adressen ovenfor (fx http://127.0.0.1:1234/v1 til LM Studio eller http://localhost:11434/v1 til Ollama), og klik så på Test forbindelse igen.`)
+            ? trFmt('Could not test the connection: {v0} Correct the address above (for example http://127.0.0.1:1234/v1 for LM Studio or http://localhost:11434/v1 for Ollama), then click Test connection again.', { v0: err.message ?? '' }, ui)
             : describeError(code, err.message ?? ''),
         });
       });
@@ -324,15 +317,15 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
   const riskText = (r: { id: string; detail: string }): string => {
     switch (r.id) {
       case 'files':
-        return t(`${r.detail} works with files: it is skipped when this AI script runs.`, `${r.detail} arbejder med filer: det springes over, når dette AI-script kører.`);
+        return trFmt('{v0} works with files: it is skipped when this AI script runs.', { v0: r.detail }, ui);
       case 'undo':
-        return t(`${r.detail} changes the undo history: it is ignored, so one Ctrl+Z still undoes the whole run.`, `${r.detail} ændrer fortrydelseshistorikken: det ignoreres, så ét Ctrl+Z stadig fortryder hele kørslen.`);
+        return trFmt('{v0} changes the undo history: it is ignored, so one Ctrl+Z still undoes the whole run.', { v0: r.detail }, ui);
       case 'erase-all':
-        return t(`${r.detail} erases every object in the drawing.`, `${r.detail} sletter alle objekter i tegningen.`);
+        return trFmt('{v0} erases every object in the drawing.', { v0: r.detail }, ui);
       case 'deletes':
         return t('It deletes objects.', 'Det sletter objekter.');
       case 'network':
-        return t(`It tries to use the network (${r.detail}). The JavaScript sandbox blocks that.`, `Det forsøger at bruge netværket (${r.detail}). JavaScript-sandkassen blokerer det.`);
+        return trFmt('It tries to use the network ({v0}). The JavaScript sandbox blocks that.', { v0: r.detail }, ui);
       default:
         return r.detail;
     }
@@ -354,7 +347,7 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
   useEffect(() => {
     if (error) requestAnimationFrame(() => errorRef.current?.scrollIntoView({ block: 'nearest', behavior: 'auto' }));
   }, [error]);
-  const chip = `${presetLabel(settings.preset, da)} · ${settings.model}`;
+  const chip = `${presetLabel(settings.preset, t)} · ${settings.model}`;
   const modelListId = `script-ai-models-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
 
   return (
@@ -395,7 +388,7 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
                   setProbe(null);
                 }}>
                   {AI_PROVIDER_PRESETS.filter((p) => LOCAL_PRESETS.includes(p.id)).map((p) => (
-                    <option key={p.id} value={p.id}>{presetLabel(p.id, da)}</option>
+                    <option key={p.id} value={p.id}>{presetLabel(p.id, t)}</option>
                   ))}
                 </select>
               </label>
@@ -420,7 +413,7 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
           {ready && !setupOpen && (
             <>
               <label className="script-ai-label" htmlFor="script-ai-request">
-                {DESCRIBE_LABEL[lang][da ? 1 : 0]}
+                {describeLabel[lang]}
                 <span className="prop-hint script-ai-chip" title={settings.baseUrl}>{chip}</span>
               </label>
               <textarea
@@ -429,7 +422,7 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
                 data-testid="script-ai-request"
                 rows={3}
                 value={request}
-                placeholder={PLACEHOLDER[lang][da ? 1 : 0]}
+                placeholder={placeholder[lang]}
                 onChange={(e) => setRequest(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
@@ -503,10 +496,10 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
             <p className="prop-hint" data-testid="script-ai-edited">{t('Run uses your changed code. Discard brings back what you had before the AI suggestion.', 'Kør bruger din rettede kode. Kassér henter det tilbage, du havde før AI-forslaget.')}</p>
           )}
           {ai.movedFrom && (
-            <p className="script-ai-warn" data-testid="script-ai-moved">{t(`The AI wrote ${CODE_NAME[lang]} instead of ${CODE_NAME[ai.movedFrom]}, so the suggestion is in the ${CODE_NAME[lang]} tab.`, `AI'en skrev ${CODE_NAME[lang]} i stedet for ${CODE_NAME[ai.movedFrom]}, så forslaget står under fanen ${CODE_NAME[lang]}.`)}</p>
+            <p className="script-ai-warn" data-testid="script-ai-moved">{trFmt('The AI wrote {v0} instead of {v1}, so the suggestion is in the {v0} tab.', { v0: CODE_NAME[lang], v1: CODE_NAME[ai.movedFrom] }, ui)}</p>
           )}
           {ai.otherLanguage && (
-            <p className="script-ai-warn">{t(`The AI labelled the code as "${ai.otherLanguage}". Check that it is ${CODE_NAME[lang]} code.`, `AI'en mærkede koden som "${ai.otherLanguage}". Kontrollér, at det er ${CODE_NAME[lang]}-kode.`)}</p>
+            <p className="script-ai-warn">{trFmt('The AI labelled the code as "{v0}". Check that it is {v1} code.', { v0: ai.otherLanguage, v1: CODE_NAME[lang] }, ui)}</p>
           )}
           {ai.risks.length > 0 && (
             <ul className="script-ai-risks" data-testid="script-ai-risks">

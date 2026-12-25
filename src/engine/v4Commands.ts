@@ -20,7 +20,7 @@ import {
   isEntityVisible,
   makeBaseProps,
   multiWindowStretch,
-  offsetEntitySymmetric,
+  offsetEntitySymmetricDetailed,
   parseNumberExpr,
   pickBestEntity,
   refreshLiveWorksheet,
@@ -31,6 +31,7 @@ import {
   selectDuplicateEntities,
   selectOpenCurves,
   selectZeroLengthEntities,
+  parseCommandNumber,
   setViewportLayerOverride,
   stretchEntityMulti,
   switchDocumentUnits,
@@ -68,20 +69,13 @@ import {
 } from './symbolDomainCommands';
 import { tryComputeCamPreview, tryHandleCamCommandInput, tryHandleCamCommandPoint, tryStartCamCommand } from './camCommands';
 import { handleNestRemnantInput, handleNestRemnantPoint, startNestRemnant } from './nestRemnantCommand';
+import { arrayEditLogs } from '@core/arrayEditLog';
 import { historyCount, historyJoin, historyLine, historyLineCount, historyPart, type HistoryText } from '@core/historyMessage';
 
 /**
  * Start any Desk2D v4.0 command (FR-001 – FR-046). Returns `null` if handled by core/v3 runners.
  */
 
-/** The warning of updateAssociativeArray as a UI-language part (the count stays as a value). */
-function arrayWarningText(warning: string): HistoryText {
-  const attached = /^(\d+) dimension\(s\) or hatch\(es\) were attached to copies that this update removes; they keep their shape, and their link to those copies was removed\.$/.exec(warning);
-  if (!attached) return historyPart(warning);
-  return historyCount(Number(attached[1]),
-    '1 dimension or hatch was attached to a copy that this update removes; it keeps its shape, and its link to that copy was removed.',
-    '{count} dimensions or hatches were attached to copies that this update removes; they keep their shape, and their link to those copies was removed.');
-}
 export function tryStartV4Command(
   cmd: string,
   doc: CadDocument,
@@ -545,16 +539,16 @@ export function tryStartV4Command(
         logs: [
           selectedIds.size > 0
             ? historyLineCount(selectedIds.size,
-              'AILASER: Preparing 1 selected object in AI → Laser Studio — review before/after, then Apply or Save.',
-              'AILASER: Preparing {count} selected objects in AI → Laser Studio — review before/after, then Apply or Save.')
-            : 'AILASER: Opened AI → Laser Studio — drop .ai/.svg/.pdf files or review the current drawing, then Apply or Save.',
+              'AILASER: Preparing 1 selected object in Illustrator → Laser Studio — review before/after, then Apply or Save.',
+              'AILASER: Preparing {count} selected objects in Illustrator → Laser Studio — review before/after, then Apply or Save.')
+            : 'AILASER: Opened Illustrator → Laser Studio — drop .ai/.svg/.pdf files or review the current drawing, then Apply or Save.',
         ],
       };
     case 'LASERHEAL':
       return {
         nextState: null,
         openDialog: 'aiToLaser',
-        logs: ['LASERHEAL: Opened AI → Laser Studio with the Laser-Heal action plan — review the plan, then Apply plan to drawing.'],
+        logs: ['LASERHEAL: Opened Illustrator → Laser Studio with the Laser-Heal action plan — review the plan, then Apply plan to drawing.'],
       };
     case 'SAVEGIT':
       return { nextState: null, exportAction: 'saveCanonicalGit', logs: ['SAVEGIT: Saving deterministic Git-friendly canonical .f2d file...'] };
@@ -639,6 +633,7 @@ export function tryStartV4Command(
               historyCount(n('zeroLength'), '1 zero-length object', '{count} zero-length objects'),
               historyCount(n('zDrift'), '1 object with height (Z)', '{count} objects with height (Z)'),
               historyCount(n('openEnds'), '1 loose line end', '{count} loose line ends'),
+              historyCount(n('doublePaths'), '1 double path', '{count} double paths'),
               historyCount(n('dimOverlap'), '1 overlapping dimension text', '{count} overlapping dimension texts'),
               historyCount(n('stackedBlocks'), '1 stacked block copy', '{count} stacked block copies'),
               historyCount(n('hidden'), '1 hidden or non-printing object', '{count} hidden or non-printing objects'),
@@ -678,8 +673,38 @@ export function tryHandleV4CommandPoint(
       if (!ent) return { nextState: state, logs: ['SYMOFFSET: No entity picked — click a line, polyline, or circle.'] };
       const distVal = state.numbers?.[0] ?? doc.settings.offsetDist;
       const closeMode = (state.mode?.toLowerCase() ?? 'none') as 'none' | 'line' | 'arc';
-      const created = offsetEntitySymmetric(ent, distVal, closeMode, doc);
+      const res = offsetEntitySymmetricDetailed(ent, distVal, closeMode, doc);
+      if (res.status === 'self-intersecting') {
+        return { nextState: state, logs: ['SYMOFFSET: Source shape crosses itself — offset skipped.'] };
+      }
+      if (res.status === 'no-room') {
+        return { nextState: state, logs: ['SYMOFFSET: No room left on either side at this distance.'] };
+      }
+      const created = res.entities;
       if (created.length === 0) return { nextState: state, logs: ['SYMOFFSET: Selected object cannot be symmetrically offset.'] };
+      if (res.status === 'partial') {
+        const partialLog =
+          res.omittedSide === 'inward'
+            ? historyLineCount(
+                created.length,
+                'SYMOFFSET: Created 1 outward object at {distance} — inward side has no room at this distance.',
+                'SYMOFFSET: Created {count} outward objects at {distance} — inward side has no room at this distance.',
+                { distance: distVal },
+              )
+            : historyLineCount(
+                created.length,
+                'SYMOFFSET: Created 1 object on one side at {distance} — the other side has no room at this distance.',
+                'SYMOFFSET: Created {count} objects on one side at {distance} — the other side has no room at this distance.',
+                { distance: distVal },
+              );
+        return {
+          nextState: { ...state, prompt: symOffsetPrompt(distVal, state.mode, true) },
+          docPatch: (d) => ({ ...d, entities: [...d.entities, ...created] }),
+          pushUndo: true,
+          logs: [partialLog],
+          outcome: { cmd: 'SYMOFFSET', summary: partialLog, tone: 'warn' as const },
+        };
+      }
       return {
         nextState: { ...state, prompt: symOffsetPrompt(distVal, state.mode, true) },
         docPatch: (d) => ({ ...d, entities: [...d.entities, ...created] }),
@@ -921,14 +946,16 @@ export function tryHandleV4CommandInput(
             : up === 'LINE' ? 'SYMOFFSET: Ends set to straight caps. Click the line to offset.' : 'SYMOFFSET: Ends set to round caps. Click the line to offset.'],
         };
       }
-      const val = Number(rawInput.trim());
+      const trimmedSym = rawInput.trim();
+      if (!trimmedSym) return { nextState: null, logs: ['SYMOFFSET finished.'] };
+      const val = parseCommandNumber(trimmedSym) ?? NaN;
       if (Number.isFinite(val) && val > 0) {
         return {
           nextState: { ...state, numbers: [val], prompt: symOffsetPrompt(val, state.mode, false) },
           logs: [historyLine('SYMOFFSET: Distance set to {distance} to each side. Click the line to offset.', { distance: val })],
         };
       }
-      return { nextState: null, logs: ['SYMOFFSET finished.'] };
+      return null;
     }
 
     case 'SLOT': {
@@ -939,7 +966,7 @@ export function tryHandleV4CommandInput(
       if (up === 'A' || up === 'ARC') return { nextState: restartSlot(state, 'ARC') };
       if (up === 'S' || up === 'STRAIGHT') return { nextState: restartSlot(state, 'STRAIGHT') };
       if (state.mode === 'WAIT_W' || state.mode === 'WAIT_W_ARC') {
-        const w = Number(rawInput.trim());
+        const w = parseCommandNumber(rawInput.trim()) ?? NaN;
         if (!Number.isFinite(w) || w <= 0) return { nextState: state, logs: ['SLOT: Enter a positive width.'] };
         const mode = state.mode === 'WAIT_W_ARC' ? 'ARC' : 'STRAIGHT';
         if (mode === 'ARC' && state.points.length >= 2 && !validSlotRadius(dist(state.points[0], state.points[1]), w)) {
@@ -951,7 +978,7 @@ export function tryHandleV4CommandInput(
     }
 
     case 'SLOTEQUAL': {
-      const w = Number(rawInput.trim());
+      const w = parseCommandNumber(rawInput.trim()) ?? NaN;
       if (!(w > 0) || !state.entityIds) return { nextState: state, logs: ['SLOTEQUAL: Enter a positive width.'] };
       const ids = state.entityIds;
       const check = equalizeSlotEntities(doc, ids, w);
@@ -966,7 +993,7 @@ export function tryHandleV4CommandInput(
     case 'FILLETRAD': {
       if (state.step === 1 && state.entityIds?.[0]) {
         const trimmed = rawInput.trim();
-        const parsedR = trimmed === '' ? null : parseNumberExpr(trimmed);
+        const parsedR = trimmed === '' ? null : parseCommandNumber(trimmed);
         const newR = parsedR === null ? Number.NaN : parsedR;
         if (!Number.isFinite(newR) || newR < 0) return { nextState: state, logs: ['FILLETRAD: Enter a non-negative radius.'] };
         const fid = state.entityIds[0];
@@ -1030,11 +1057,7 @@ export function tryHandleV4CommandInput(
           nextState: null,
           docPatch: check.itemCount > 0 && !check.error ? (d) => updateAssociativeArray(d, arrayId, patch).doc : undefined,
           pushUndo: check.itemCount > 0 && !check.error,
-          logs: [
-            check.error ? historyLine('ARRAYEDIT: {reason}', { reason: historyPart(check.error) })
-              : historyLineCount(check.itemCount, 'ARRAYEDIT: Updated the array (1 item).', 'ARRAYEDIT: Updated the array ({count} items).'),
-            ...(!check.error && check.warning ? [historyLine('ARRAYEDIT: Note — {warning}', { warning: arrayWarningText(check.warning) })] : []),
-          ],
+          logs: check.error ? [historyLine('ARRAYEDIT: {reason}', { reason: historyPart(check.error) })] : arrayEditLogs(check),
         };
       }
       return null;
@@ -1077,7 +1100,7 @@ export function tryHandleV4CommandInput(
     }
 
     case 'HPGAPTOL': {
-      const val = Number(rawInput.trim());
+      const val = parseCommandNumber(rawInput.trim()) ?? NaN;
       if (!Number.isFinite(val) || val < 0) return { nextState: state, logs: ['HPGAPTOL: Enter a non-negative number.'] };
       return {
         nextState: null,
@@ -1224,7 +1247,7 @@ export function tryHandleV4CommandInput(
 
     case 'CALIBRATE': {
       if (state.step === 2 && state.points.length >= 2) {
-        const target = Number(rawInput.trim());
+        const target = parseCommandNumber(rawInput.trim()) ?? NaN;
         if (!(target > 0)) return { nextState: state, logs: ['CALIBRATE: Enter a positive target distance.'] };
         const ids = state.entityIds ?? null;
         const p1 = state.points[0];

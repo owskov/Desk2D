@@ -61,6 +61,9 @@ import {
   insideByParity,
 } from './laserHealGeometry';
 import { trBi, trFmt } from '@core/i18n';
+import { sheetThicknessMm } from './cutPathCheck';
+import { classifyLayerAutoRole } from './layerRoles';
+export { classifyLayerAutoRole };
 
 // ---------------------------------------------------------------------------------------------
 // Public Types & Presets
@@ -118,8 +121,13 @@ export interface AiLaserOptions {
   curveToleranceMm: number;
   /** Warn when two adjacent cut contours come closer than this web width (mm). */
   minWebMm: number;
-  /** Warn when a closed cut hole is smaller than this dimension (mm). */
+  /** Warn when a closed cut hole is smaller than this dimension (mm); the standard limit when no sheet thickness is set. */
   minFeatureMm: number;
+  /**
+   * Sheet thickness in mm (kontrol-foer-eksport-laser-01). Holes smaller than the sheet thickness are warned about
+   * (never removed). Missing or null: the thickness set on the objects (Properties → Cut list), else `minFeatureMm`.
+   */
+  sheetThicknessMm?: number | null;
   /** Order output ENGRAVE -> SCORE -> inner CUT holes deepest-first -> outer CUT silhouettes last. */
   insideFirstOrder: boolean;
   /** Optional target overall width in mm (null = keep exact 1:1 original size). */
@@ -344,6 +352,13 @@ export interface AiLaserStats {
   slitsToScore: number;
   /** Laser-Heal: source paths whose arc fit reduced the node count (engine-made bridge loops excluded). */
   curvesSimplified: number;
+  /** Holes (closed inner cut contours) smaller than `holeLimitMm`. They are kept and cut; this is a warning. */
+  smallHolesCount: number;
+  /** Their sizes in mm (diameter for a round hole, largest width otherwise), smallest first, each once. */
+  smallHoleSizesMm: number[];
+  /** The hole limit used: the sheet thickness, or the standard limit (`minFeatureMm`) when none is set. */
+  holeLimitMm: number;
+  holeLimitFrom: 'thickness' | 'standard';
   widthMm: number;
   heightMm: number;
   scaleApplied: number;
@@ -398,7 +413,8 @@ export type AiLaserChangeSub =
   | 'corner'
   | 'slit'
   /** Smoothed path whose arc fit really reduced its node count (Laser-Heal "over-detailed curve"). */
-  | 'simplified';
+  | 'simplified'
+  | 'small-hole';
 
 /** One located change (in output mm coordinates, Y up). Computed once per processing run. */
 export interface AiLaserChange {
@@ -1656,55 +1672,6 @@ function scaleEntity(e: CadEntity, factor: number, origin: Point2D): CadEntity {
 // ---------------------------------------------------------------------------------------------
 // Layer & Color Role Classification
 // ---------------------------------------------------------------------------------------------
-
-const SCORE_WORDS = new Set(['score', 'scoring', 'fold', 'crease', 'bend', 'buk', 'rids', 'mark', 'marking', 'etchline', 'kiss']);
-const ENGRAVE_WORDS = new Set(['engrave', 'engraving', 'etch', 'etching', 'raster', 'graver', 'gravering', 'fill', 'fills']);
-const IGNORE_WORDS = new Set([
-  'guide', 'guides', 'hjælp', 'hjaelp', 'ref', 'reference', 'template', 'artboard', 'frame', 'border', 'ramme',
-  'title', 'notes', 'note', 'info', 'dim', 'dims', 'text', 'tekst', 'defpoints', 'hidden', 'draft', 'skitse', 'bg', 'background',
-]);
-
-function classifyColorRole(hex: string | undefined): AiLaserRole | null {
-  if (!hex || hex === 'BYLAYER') return null;
-  const [r, g, b] = hexToRgb(hex);
-  // Pure/vivid red -> CUT (industry standard across Epilog, Trotec, LightBurn, Illustrator laser templates)
-  if (r >= 200 && g <= 80 && b <= 80) return 'cut';
-  // Pure/vivid blue -> SCORE
-  if (b >= 180 && r <= 90 && g <= 130) return 'score';
-  // Pure/vivid green -> ENGRAVE
-  if (g >= 150 && r <= 90 && b <= 90) return 'engrave';
-  // Magenta (CutContour) -> CUT
-  if (r >= 190 && b >= 190 && g <= 90) return 'cut';
-  return null;
-}
-
-export function classifyLayerAutoRole(
-  layerName: string,
-  visible: boolean,
-  dominantColor: string | undefined,
-  textOnly: boolean,
-  options: Pick<AiLaserOptions, 'ignoreHiddenLayers' | 'ignoreTextAndAnnotations' | 'ignoreMarkLayers'>,
-): AiLaserRole {
-  if (!visible && options.ignoreHiddenLayers) return 'ignore';
-  if (textOnly && options.ignoreTextAndAnnotations) return 'ignore';
-  const markRole = (r: 'score' | 'engrave'): AiLaserRole => (options.ignoreMarkLayers ? 'ignore' : r);
-  if (hasCutWord(layerName)) return 'cut';
-  const tokens = tokenizeCadName(layerName);
-  if (tokens.some((t) => SCORE_WORDS.has(t))) return markRole('score');
-  if (tokens.some((t) => ENGRAVE_WORDS.has(t))) return markRole('engrave');
-  if (tokens.some((t) => IGNORE_WORDS.has(t))) return 'ignore';
-  const cadCat = classifyCadName(layerName);
-  if (cadCat === 'bend') return markRole('score');
-  if (cadCat === 'titleblock' || cadCat === 'dimension' || cadCat === 'text' || cadCat === 'construction' || cadCat === 'centerline') {
-    return 'ignore';
-  }
-  const colRole = classifyColorRole(dominantColor);
-  if (colRole) {
-    if (colRole === 'score' || colRole === 'engrave') return markRole(colRole);
-    return colRole;
-  }
-  return 'cut';
-}
 
 // ---------------------------------------------------------------------------------------------
 // Micro-Segment Removal, Duplicate Detection & Smooth Tangent Arc Fitting
@@ -6072,6 +6039,27 @@ function styleEntityForRole(e: CadEntity, role: Exclude<AiLaserRole, 'ignore'>):
  * Warning for what a cleanup step left behind: self-intersections, CUT crossings or floating islands. When the option
  * that should have fixed it is already on (`optionOn`), it says the option was not enough instead of "enable …".
  */
+/** Warning for holes smaller than the sheet thickness or the standard limit (K5). Sizes in mm, smallest first. */
+export function aiLaserSmallHoleWarning(
+  count: number,
+  sizesMm: readonly number[],
+  limitMm: number,
+  from: 'thickness' | 'standard',
+  lang: import('@core/i18n').AppLanguage = 'en',
+): string {
+  const fmt = (v: number) => new Intl.NumberFormat(lang === 'zh' ? 'zh-CN' : lang === 'no' ? 'nb' : lang === 'pt' ? 'pt-BR' : lang, { maximumFractionDigits: 2 }).format(v);
+  const shownSizes = sizesMm.slice(0, 4).map((v) => `Ø${fmt(v)}`).join(', ') + (sizesMm.length > 4 ? ' …' : '');
+  const vars = { count, sizes: shownSizes, limit: fmt(limitMm) };
+  if (from === 'thickness') {
+    return count === 1
+      ? trFmt('1 hole is smaller than the {limit} mm sheet thickness ({sizes} mm). It may not cut cleanly. It is kept; check it before cutting.', vars, lang)
+      : trFmt('{count} holes are smaller than the {limit} mm sheet thickness ({sizes} mm). They may not cut cleanly. They are kept; check them before cutting.', vars, lang);
+  }
+  return count === 1
+    ? trFmt('1 hole is smaller than {limit} mm ({sizes} mm), the standard limit. It is kept. Enter the sheet thickness to check holes against it.', vars, lang)
+    : trFmt('{count} holes are smaller than {limit} mm ({sizes} mm), the standard limit. They are kept. Enter the sheet thickness to check holes against it.', vars, lang);
+}
+
 export function aiLaserLeftoverWarning(kind: 'self-x' | 'crossing' | 'island', n: number, optionOn: boolean, da: boolean): string {
   const pl = (en1: string, enN: string, da1: string, daN: string) => `${n} ${da ? (n === 1 ? da1 : daN) : n === 1 ? en1 : enN}`;
   const remain = n === 1 ? 'remains' : 'remain';
@@ -8270,6 +8258,13 @@ function prepareAiForLaserPass(
   let crossingsAfter = 0;
   let thinWebsCount = 0;
   let tinyFeaturesCount = 0;
+  // Holes smaller than the sheet thickness do not cut cleanly (K5): warn with count and size, never remove them.
+  const drawingThickness = options.sheetThicknessMm === undefined ? sheetThicknessMm(doc, scopeIds) : null;
+  const setThickness = options.sheetThicknessMm ?? drawingThickness;
+  const holeLimitFrom: 'thickness' | 'standard' = setThickness && setThickness > 0 ? 'thickness' : 'standard';
+  const holeLimitMm = holeLimitFrom === 'thickness' ? (setThickness as number) : options.minFeatureMm;
+  let smallHolesCount = 0;
+  const smallHoleSizes = new Set<number>();
   const thinWebPoints: Point2D[] = [];
 
   // Exact unsampled point-to-segment minimum distance between two non-crossing closed loops via spatial grid
@@ -8334,7 +8329,11 @@ function prepareAiForLaserPass(
     const li = finalLoops[i];
     const w = li.bbox.maxX - li.bbox.minX;
     const h = li.bbox.maxY - li.bbox.minY;
-    if (li.depth > 0 && Math.max(w, h) < options.minFeatureMm) {
+    if (li.depth % 2 === 1 && Math.max(w, h) < holeLimitMm - 1e-9) {
+      smallHolesCount++;
+      smallHoleSizes.add(Math.round(Math.max(w, h) * 100) / 100);
+      pushChange({ kind: 'warning', sub: 'small-hole', at: bboxCenter(li.bbox), bbox: pointBox(bboxCenter(li.bbox), Math.max(w, h, holeLimitMm) * 2) });
+    } else if (li.depth > 0 && li.depth % 2 === 0 && Math.max(w, h) < options.minFeatureMm) {
       tinyFeaturesCount++;
       pushChange({ kind: 'warning', sub: 'tiny', at: bboxCenter(li.bbox), bbox: pointBox(bboxCenter(li.bbox), Math.max(w, h, options.minFeatureMm) * 2) });
     }
@@ -8470,6 +8469,7 @@ function prepareAiForLaserPass(
         : `${pl(thinWebsCount, 'narrow web', 'narrow webs', '', '')} thinner than ${options.minWebMm} mm detected (marked in the preview) — risk of burn-through on thin materials.`,
     );
   }
+  if (smallHolesCount > 0) warnings.push(aiLaserSmallHoleWarning(smallHolesCount, [...smallHoleSizes].sort((a, b) => a - b), holeLimitMm, holeLimitFrom, lang));
   if (tinyFeaturesCount > 0) {
     warnings.push(
       da
@@ -8690,6 +8690,10 @@ function prepareAiForLaserPass(
     cornersBlunted,
     slitsToScore,
     curvesSimplified,
+    smallHolesCount,
+    smallHoleSizesMm: [...smallHoleSizes].sort((a, b) => a - b),
+    holeLimitMm: Math.round(holeLimitMm * 1000) / 1000,
+    holeLimitFrom,
     widthMm,
     heightMm,
     scaleApplied,

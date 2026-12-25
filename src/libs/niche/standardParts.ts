@@ -2,6 +2,7 @@ import { DEG2RAD, Point2D, pt, polarPoint, rotatePoint } from '@geom/index';
 import {
   BlockAttributeDef,
   BlockDefinition,
+  attributeDefaultValues,
   CadDocument,
   CadEntity,
   createId,
@@ -495,10 +496,7 @@ export function insertStandardPartInDocument(
   const unitScale = mmToDocUnitScale(doc.settings.units);
   const base = makeBaseProps(doc);
   const insertId = createId();
-  const attributes =
-    block.attDefs && block.attDefs.length > 0
-      ? Object.fromEntries(block.attDefs.map((a) => [a.tag, a.defaultValue]))
-      : undefined;
+  const attributes = attributeDefaultValues(block.attDefs);
   const ins: InsertEntity = {
     ...base,
     id: insertId,

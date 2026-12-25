@@ -17,6 +17,7 @@ import {
   saveClosedText,
   saveFailedText,
   saveStoppedText,
+  skippedBeforeSaveText,
   unsavedCloseText,
   writeFilesTitle,
   zipSavedText,
@@ -29,7 +30,9 @@ import {
   baseBatchReportRow,
   batchItemMatchesFilter,
   buildBatchCsv,
+  batchItemOutputName,
   buildBatchOutputFileName,
+  collectUnsaveableIncludedItems,
   formatBatchBytes,
   nextBatchIndex,
   isBatchItemSaveable,
@@ -630,10 +633,12 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       }
       busyRef.current = false;
       if ((revRef.current.get(next.id) ?? 0) === rev) resultConfigRef.current.set(next.id, cfg);
+      // The Map itself is stable; read it when React applies the update, as before.
+      const revs = revRef.current;
       setItems((prev) =>
         prev.map((it) => {
           if (it.id !== next.id) return it;
-          if ((revRef.current.get(it.id) ?? 0) !== rev) return { ...it, status: 'queued' };
+          if ((revs.get(it.id) ?? 0) !== rev) return { ...it, status: 'queued' };
           const warnings = outcome.warnings ?? [];
           return {
             ...it,
@@ -650,9 +655,16 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
 
   // Re-process everything when the operation config (profile/output options) changes.
   const firstConfig = useRef(operation.configKey);
+  // A Save pressed just as a settings field commits (it commits when it loses focus to the button): the files are
+  // re-processed, Save is disabled or moves under the pointer and its click never arrives (laser-keep-felt-01).
+  // The press is kept and the Save runs once the files are processed again.
+  const saveIntentRef = useRef<{ at: number; armed: boolean } | null>(null);
+  const savePressAtRef = useRef(-Infinity);
   useEffect(() => {
     if (firstConfig.current === operation.configKey) return;
     firstConfig.current = operation.configKey;
+    const intent = saveIntentRef.current;
+    if (intent && !intent.armed) saveIntentRef.current = performance.now() - intent.at < 1500 ? { ...intent, armed: true } : null;
     // New results must be looked at again before they count as reviewed.
     userPickRef.current = null;
     // New rules → new result: earlier review marks no longer apply.
@@ -1340,15 +1352,15 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     const depsAtStart = saveDepsRef.current;
     const list = itemsRef.current;
     const saveable = list.filter((it) => isBatchItemSaveable(it, effectiveCanSave(op)));
-    const blocked: string[] = [];
-    for (const it of list) {
-      if (!it.include || (it.status !== 'ready' && it.status !== 'warning')) continue;
-      if (op.saveCustomSources === false && it.source.kind === 'custom') continue;
-      const reason = op.saveBlocker?.(it);
-      if (reason) blocked.push(`${it.fileName} (${reason})`);
-    }
+    const blocked = collectUnsaveableIncludedItems(list, {
+      saveCustomSources: op.saveCustomSources,
+      saveBlocker: op.saveBlocker,
+      canSave: op.canSave,
+      formatError: shown,
+      noOutputReason: batchText(BATCH_SAVE_TEXT.noOutput, lang),
+    }).map((s) => `${s.fileName} (${s.reason})`);
     const revs = new Map(saveable.map((it) => [it.id, revRef.current.get(it.id) ?? 0]));
-    const names = uniquifyBatchFileNames(saveable.map((it) => buildBatchOutputFileName(it.fileName, naming)));
+    const names = uniquifyBatchFileNames(saveable.map((it) => buildBatchOutputFileName(batchItemOutputName(it), naming)));
     const files: BatchSaveFile[] = [];
     const itemIds: string[] = [];
     const failed: string[] = [];
@@ -1550,6 +1562,12 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     try {
       const built = await buildSnapshot();
       if (closedRef.current) return; // Discard & Close while the outputs were built: nothing happens
+      // The field the user just typed in committed as Save was pressed (its blur re-queues the files): save the new
+      // result once it is processed, instead of asking for Save again.
+      if (built === 'changed' && performance.now() - savePressAtRef.current < 1500) {
+        saveIntentRef.current = { at: savePressAtRef.current, armed: true };
+        return;
+      }
       if (built === 'changed') {
         setBanner({
           kind: 'warn',
@@ -1869,6 +1887,33 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     it.result && (it.status === 'ready' || it.status === 'warning') ? (operation.saveBlocker?.(it) ?? null) : null;
 
   const processingCount = summary.pending;
+  const skippedBeforeSave = useMemo(
+    () =>
+      collectUnsaveableIncludedItems(items, {
+        saveCustomSources: operation.saveCustomSources,
+        saveBlocker: operation.saveBlocker,
+        canSave: operation.canSave,
+        formatError: (err) => writtenHistoryLine(err, uiLang) ?? err,
+        noOutputReason: batchText(BATCH_SAVE_TEXT.noOutput, lang),
+      }),
+    [items, operation, uiLang, lang],
+  );
+  const jumpToFirstSkipped = () => {
+    const first = skippedBeforeSave[0];
+    if (!first) return;
+    if (!visible.some((v) => v.id === first.id)) {
+      setSearch('');
+      setFilter('all');
+    }
+    pick(first.id);
+  };
+  // The Save whose click was lost to a settings change (saveIntentRef): run it when the files are ready again.
+  useEffect(() => {
+    if (!saveIntentRef.current?.armed || processingCount > 0 || notesPending > 0 || saving || savingRef.current) return;
+    saveIntentRef.current = null;
+    void handleSave();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [processingCount, notesPending, saving]);
   const selIdx = selected ? visible.findIndex((v) => v.id === selected.id) : -1;
   const applyAction = operation.applyToDrawing;
   const applyAllowedForSelected = Boolean(
@@ -1911,7 +1956,8 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     lastAppliedRef.current = selected.id;
     // One-shot: the row's result was computed from the drawing BEFORE Apply — applying it again (or
     // after re-processing that old snapshot) would add its joined contours a second time.
-    setApplied((m) => new Map(m).set(selected.id, revRef.current.get(selected.id) ?? 0));
+    const appliedRev = revRef.current.get(selected.id) ?? 0;
+    setApplied((m) => new Map(m).set(selected.id, appliedRev));
     // Close only when nothing else is in the studio: any other file (processed or not) or a note
     // keeps it open, so Apply never throws batch work away.
     const otherWork = items.some((it) => it.id !== selected.id) || selected.note.trim() !== '';
@@ -2726,6 +2772,15 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           </div>
         )}
 
+        {skippedBeforeSave.length > 0 && processingCount === 0 && (
+          <div className="bfs-banner bfs-banner-warn" role="status" data-testid="bfs-skipped-preview">
+            <span>⚠ {skippedBeforeSaveText(skippedBeforeSave, lang)}</span>
+            <button type="button" className="mini-btn" data-testid="bfs-jump-skipped" onClick={jumpToFirstSkipped}>
+              {batchText(BATCH_SAVE_TEXT.showFirstSkipped, lang)}
+            </button>
+          </div>
+        )}
+
         <div className="modal-footer bfs-footer">
           <div className="bfs-save-opts">
             {operation.downloadOnly ? (
@@ -2792,7 +2847,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                 disabled={!canApplySelected}
                 title={
                   canApplySelected
-                    ? __tr("Apply to the open drawing (one Undo step)")
+                    ? selected?.source.kind === 'file'
+                      ? __tr("Add this file's result to the open drawing (one Undo step)")
+                      : __tr("Apply to the open drawing (one Undo step)")
                     : selected && applyAction.oneShot !== false && applied.has(selected.id)
                       ? __tr("Already applied to the drawing — reopen the tool to clean the drawing again")
                       : selected && blockedReason(selected)
@@ -2823,7 +2880,20 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                         : __tr("Nothing can be saved yet — check the rows under “To check” / “Errors”")
                     : writeFilesTitle(summary.saveable, itemVerb, lang)
               }
-              onClick={() => void handleSave()}
+              onPointerDown={(e) => {
+                if (e.button !== 0) return;
+                savePressAtRef.current = performance.now();
+                saveIntentRef.current = { at: savePressAtRef.current, armed: false };
+              }}
+              onClick={() => {
+                // The click came before the files were queued again for a setting that just changed: save when ready.
+                if (firstConfig.current !== opRef.current.configKey || processingCount > 0) {
+                  saveIntentRef.current = { at: performance.now(), armed: true };
+                  return;
+                }
+                saveIntentRef.current = null;
+                void handleSave();
+              }}
             >
               {saving ? (__tr("Saving…")) : trFmt("Save {v0}", { v0: countFiles(summary.saveable) }, lang)}
             </button>

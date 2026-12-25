@@ -1,5 +1,7 @@
 // Force the layout change in the same event as the first point. Waiting for
 // ResizeObserver before the click would make the old implementation pass.
+// A side-panel width change keeps the drawing where it was on screen (bank-f-049 #4), so the first point is
+// the one under the cursor when the button went down, in the canvas as it was before the reflow.
 export default {
   id: 'viewport_placement',
   title: 'First placement during a canvas resize',
@@ -28,7 +30,7 @@ export default {
                 const height = Math.floor(r.height);
                 el.dataset.firstClick = JSON.stringify({
                   pending: hooks.getPaneRects()[0].w !== width,
-                  x: cam.x + (e.clientX - r.left - width / 2) / cam.zoom,
+                  x: cam.x + (e.clientX - before.left - Math.floor(before.width) / 2) / cam.zoom,
                   y: cam.y - (e.clientY - r.top - height / 2) / cam.zoom,
                 });
               }, { capture: true, once: true });

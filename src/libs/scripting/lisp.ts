@@ -1,3 +1,4 @@
+import { lockedRefusalLine, lockedSkippedLine, splitLocked } from '@core/lockedLayers';
 import {
   arcMidpoint,
   bboxCenter,
@@ -17,6 +18,7 @@ import {
   allocateUniqueTableHandle,
   CadDocument,
   CadEntity,
+  defaultOffsetDistance,
   dxfTrueColorToHex,
   entityBBox,
   entityDistanceToPoint,
@@ -36,10 +38,13 @@ import {
   remapPolylineConstraintsByGeometryMatch,
   resolveAllTableHandles,
   resolveCommandName,
+  dashCommandName,
   routeAndProtectActiveTrace,
   sampleSplineEntity,
   STYLE_HANDLE_PREFIX,
   TextStyle,
+  upsertDimStyle,
+  withScriptCommaReading,
 } from '@core/index';
 import {
   computeSolveScope,
@@ -65,7 +70,12 @@ import {
   isObjectPickStep,
   startCommand,
   syncCommandStateWithDoc,
+  TEXT_HEIGHT_STEP,
 } from '../../engine/commandRunner';
+import { readTypedAngle } from '../../engine/angleInput';
+import { ARRAY_CLI_CMD, scriptArrayPreset, startArrayPrompts } from '../../engine/arrayCommandLine';
+import { isDashWord, scriptDashNoOptionsText, scriptDialogStopText } from '@core/scriptDialogStop';
+import { nextScriptEraseBuffer, restoreScriptErased, SCRIPT_OOPS_NOTHING, type ScriptEraseBuffer } from './scriptOops';
 
 export interface LispSymbol {
   __sym: string;
@@ -200,6 +210,8 @@ interface RuntimeCtx {
   selection: Set<string>;
   prevSelection: Set<string>;
   activeCmd: ActiveCommandState | null;
+  /** What the latest ERASE of this LISP run took away, for (command "OOPS") (erase-oops-alt). */
+  eraseBuffer?: ScriptEraseBuffer | null;
   output: string[];
   outputChars?: number;
   registeredCommands: Set<string>;
@@ -207,6 +219,10 @@ interface RuntimeCtx {
   tblnextCursors: Map<string, number>;
   steps: number;
   maxSteps: number;
+  /** Wall-clock end of the run (performance.now()); checked every CLOCK_CHECK_STEPS steps. */
+  deadline: number;
+  timeLimitMs: number;
+  nextClockCheck: number;
   depth: number;
   maxDepth: number;
 }
@@ -220,6 +236,28 @@ class LispError extends Error {
 
 const DEFAULT_MAX_STEPS = 250000;
 const DEFAULT_MAX_DEPTH = 256;
+/**
+ * LISP runs on the app's main thread, so a loop whose body draws (each (command …) costs far more than a step) could
+ * freeze Desk2D for a long time before the step limit is reached. The run stops after this long instead, the same
+ * 10 s a JavaScript macro gets (gns-scripts-01). In a .scr the limit applies to each LISP expression on its own.
+ */
+export const SCRIPT_TIME_LIMIT_MS = 10_000;
+const CLOCK_CHECK_STEPS = 256;
+const clockNow = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+/**
+ * The engine error of LISP code that hit the time limit (it can loop). A .scr cannot loop, so it has no time limit:
+ * only each LISP expression in it is stopped (script-lang-koersel-01).
+ */
+export function scriptTimeLimitMessage(ms: number): string {
+  return `Time limit (${Math.round(ms / 1000)} s) exceeded (possible infinite loop).`;
+}
+
+function checkClock(ctx: RuntimeCtx): void {
+  if (ctx.steps < ctx.nextClockCheck) return;
+  ctx.nextClockCheck = ctx.steps + CLOCK_CHECK_STEPS;
+  if (clockNow() > ctx.deadline) throw new LispError(scriptTimeLimitMessage(ctx.timeLimitMs));
+}
 
 // ---------- TYPE GUARDS & VALUE HELPERS ----------
 
@@ -285,7 +323,7 @@ function isDottedPair(v: LispValue): v is LispDottedPair {
  * command (P, L, ALL, or a selection set in LISP) replace the PICKFIRST objects; elsewhere such a letter can be an option (PDFCLIP P = page).
  */
 export const OBJECTS_FIRST_COMMANDS: ReadonlySet<string> = new Set([
-  'MOVE', 'COPY', 'ROTATE', 'SCALE', 'MIRROR', 'ERASE', 'STRETCH', 'ARRAY', 'CHPROP', 'CHANGE', 'EXPLODE',
+  'MOVE', 'COPY', 'ROTATE', 'SCALE', 'MIRROR', 'ERASE', 'STRETCH', 'ARRAY', '-ARRAY', 'CHPROP', 'CHANGE', 'EXPLODE',
 ]);
 
 function isSelectionSet(v: LispValue): v is LispSelectionSet {
@@ -823,14 +861,48 @@ function restoreScriptFixedEntityGeometry(prev: CadEntity, next: CadEntity): Cad
 }
 
 function syncScriptTableFormulas(doc: CadDocument): CadDocument {
-  let changed = false;
-  const nextEntities = doc.entities.map((e) => {
-    if (e.type !== 'table' || !e.formulas || Object.keys(e.formulas).length === 0) return e;
-    const evaled = evaluateTableFormulas(e);
-    if (evaled !== e) changed = true;
-    return evaled;
+  const evalOpts = doc.dimStyle?.decimalSeparator ? { decimalSeparator: doc.dimStyle.decimalSeparator } : undefined;
+  const syncList = (list: CadEntity[]): { list: CadEntity[]; changed: boolean } => {
+    let changed = false;
+    const next = list.map((e) => {
+      if (e.type !== 'table') return e;
+      const hasFormula =
+        (e.formulas && Object.keys(e.formulas).length > 0) ||
+        e.cells.some((row) => row.some((cell) => cell.trim().startsWith('=')));
+      if (!hasFormula) return e;
+      const evaled = evaluateTableFormulas(e, evalOpts);
+      if (evaled !== e) changed = true;
+      return evaled;
+    });
+    return { list: changed ? next : list, changed };
+  };
+
+  const modelRes = syncList(doc.entities);
+  let layoutsChanged = false;
+  const nextLayouts = doc.layouts.map((l) => {
+    if (!l.paperEntities?.length) return l;
+    const res = syncList(l.paperEntities);
+    if (!res.changed) return l;
+    layoutsChanged = true;
+    return { ...l, paperEntities: res.list };
   });
-  return changed ? { ...doc, entities: nextEntities } : doc;
+  let blocksChanged = false;
+  let nextBlocks = doc.blocks;
+  for (const [k, blk] of Object.entries(doc.blocks)) {
+    const res = syncList(blk.entities);
+    if (res.changed) {
+      if (!blocksChanged) nextBlocks = { ...doc.blocks };
+      blocksChanged = true;
+      nextBlocks[k] = { ...blk, entities: res.list };
+    }
+  }
+  if (!modelRes.changed && !layoutsChanged && !blocksChanged) return doc;
+  return {
+    ...doc,
+    entities: modelRes.list,
+    layouts: layoutsChanged ? nextLayouts : doc.layouts,
+    blocks: blocksChanged ? nextBlocks : doc.blocks,
+  };
 }
 
 /**
@@ -902,7 +974,7 @@ export function finalizeScriptDocMutation(prevDoc: CadDocument, rawNextDoc: CadD
   }
   if (!isTraceActive) {
     nextDoc = repairDimensionVertexRefs(prevDoc, nextDoc);
-    nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc));
+    nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc), prevDoc);
     nextDoc = syncScriptTableFormulas(nextDoc);
   }
   return nextDoc;
@@ -1080,7 +1152,23 @@ function applyUndoOrRedoStep(ctx: RuntimeCtx, dir: 'undo' | 'redo'): boolean {
   return true;
 }
 
-function applyCmdResult(res: CommandActionResult, ctx: RuntimeCtx, sourceCmdName?: string): boolean {
+function applyCmdResult(result: CommandActionResult, ctx: RuntimeCtx, sourceCmdName?: string): boolean {
+  // A dialog opened in the middle of a command (HATCH S, BLOCK after its objects): LISP cannot answer it either.
+  if (result.openDialog) throw new LispError(scriptDialogStopText((sourceCmdName ?? '').replace(/_PICK$/, '') || 'This command', result.openDialog));
+  let res = result;
+  if (res.exportAction === 'oops') {
+    // The host's OOPS cannot see what this run erased: restore it here, or say why there is nothing to restore.
+    const { exportAction: _oops, ...rest } = res;
+    const buffer = ctx.eraseBuffer;
+    if (!buffer) {
+      appendLispOutput(ctx, SCRIPT_OOPS_NOTHING);
+      res = rest;
+    } else {
+      const restored = restoreScriptErased(ctx.doc, buffer);
+      ctx.eraseBuffer = null;
+      res = { ...rest, docPatch: () => restored.doc, pushUndo: true };
+    }
+  }
   let rejected = false;
   if (res.undoRedo === 'undo') {
     applyUndoOrRedoStep(ctx, 'undo');
@@ -1094,12 +1182,16 @@ function applyCmdResult(res: CommandActionResult, ctx: RuntimeCtx, sourceCmdName
       if (!applied) rejected = true;
     }
   }
+  if (!rejected) ctx.eraseBuffer = nextScriptEraseBuffer(ctx.eraseBuffer ?? null, res);
   if (!rejected && res.selection) {
     if (res.selection.size > 0) ctx.prevSelection = new Set(res.selection);
     ctx.selection = res.selection;
   }
   if (res.nextState === null && sourceCmdName !== 'SELECTALL') {
     ctx.selection = new Set();
+  }
+  if (!rejected && res.outcome?.tone === 'warn' && res.outcome.summary) {
+    appendLispOutput(ctx, res.outcome.summary);
   }
   if (res.exportAction) {
     ctx.requestedActions.push(res.exportAction);
@@ -1129,7 +1221,7 @@ const PAPER_SPACE_SAFE_LISP_COMMANDS = new Set([
   'PLOT', 'PUBLISH', 'LAYOUT', 'MVIEW', 'PSPACE', 'MSPACE', 'PAGESETUP',
   'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE', 'HELP', 'TEXTSCR', 'GRAPHSCR', 'UNITS', 'LAYER', '-LAYER', 'PROPERTIES', 'CAL',
   'UNDO', 'REDO', 'ZE', 'ZA', 'ZW', 'ZOOM', 'PAN', 'ISOPLANE',
-  'ORTHO', 'GRID', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT',
+  'ORTHO', 'GRID', 'SNAP', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT',
   'LIST', 'COUNT', 'DIST', 'ID', 'AREA', 'VIEW', 'REGEN', 'REDRAW',
   'DIMSTYLE', 'STYLE', 'LAYERSTATE', 'PLOTSTYLE', 'CTB', 'ALIASEDIT', 'CUI',
   'COMPARE', 'DWGCOMPARE', 'DATAEXTRACTION', 'DX',
@@ -1166,11 +1258,13 @@ function runLispCommand(args: LispValue[], ctx: RuntimeCtx): LispValue {
         continue;
       }
 
-      const isDashLayer = /^'?[_.]*-(LAYER|LA)$/i.test(upper);
-      const resolvedCmd = isDashLayer ? '-LAYER' : resolveCommandName(trimmed);
+      let resolvedCmd = dashCommandName(upper) ?? resolveCommandName(trimmed);
       if (!resolvedCmd) {
         throw new LispError(`command: unknown command "${trimmed}".`);
       }
+      // (command "ARRAYRECT" …) cannot fill in the Array panel either: it answers the -ARRAY prompts (array-fra-script-01).
+      const arrayPreset = resolvedCmd === 'ARRAY' ? scriptArrayPreset(trimmed) : undefined;
+      if (resolvedCmd === 'ARRAY') resolvedCmd = ARRAY_CLI_CMD;
       assertPaperSpaceSafeLispCommand(resolvedCmd, ctx.doc);
 
       // Handle AutoCAD UNDO sub-options (BE/Begin, E/End, G/Group, M/Mark, B/Back, C/Control, A/Auto, integer N)
@@ -1323,14 +1417,23 @@ function runLispCommand(args: LispValue[], ctx: RuntimeCtx): LispValue {
         ctx.activeCmd = res.nextState;
         continue;
       }
-      let res = startCommand(resolvedCmd, ctx.doc, ctx.selection);
+      const startName = resolvedCmd;
+      const begin = (sel: ReadonlySet<string>) =>
+        startName === ARRAY_CLI_CMD ? startArrayPrompts(ctx.doc, sel, arrayPreset) : startCommand(startName, ctx.doc, sel, { fromScript: true });
+      let res = begin(ctx.selection);
       // Objects selected before the run act as PICKFIRST and skip "Select objects:". When the code passes its
       // own selection right after the command name (`(command "MOVE" ss "" p1 p2)`), ask for it instead.
       if (ctx.selection.size > 0 && OBJECTS_FIRST_COMMANDS.has(resolvedCmd) && res.nextState?.mode !== 'SELECT' && ai + 1 < args.length) {
         const nxt = args[ai + 1];
         if (isSelectionSet(nxt) || (typeof nxt === 'string' && ctx.doc.entities.some((e) => e.id === nxt))) {
-          res = startCommand(resolvedCmd, ctx.doc, new Set<string>());
+          res = begin(new Set<string>());
         }
+      }
+      // A dialog cannot be answered from LISP: stop, so the next arguments never run as commands.
+      if (res.openDialog) throw new LispError(scriptDialogStopText(trimmed, res.openDialog));
+      if (res.nextState === null && isDashWord(trimmed) && ai + 1 < args.length) {
+        const rest = args.slice(ai + 1).map((a) => (typeof a === 'string' ? a : formatLispValue(a, false))).join(' ').trim();
+        if (rest) throw new LispError(scriptDashNoOptionsText(trimmed, rest));
       }
       const unknown = res.logs?.some((l) => l.startsWith('Unknown command'));
       applyCmdResult(res, ctx, resolvedCmd);
@@ -1377,6 +1480,13 @@ function runLispCommand(args: LispValue[], ctx: RuntimeCtx): LispValue {
           const ent = ctx.doc.entities.find((e) => e.id === id);
           return ent ? !isEntityLocked(ent, ctx.doc) : false;
         });
+        // Picks on locked layers are left out with the app's words (laast-lag-besked-01), never silently.
+        const lockedPicks = splitLocked(ctx.doc, new Set(pickedIds));
+        if (lockedPicks.locked.length > 0) {
+          appendLispOutput(ctx, unlockedIds.length === 0
+            ? lockedRefusalLine(ctx.activeCmd.name, lockedPicks)
+            : lockedSkippedLine(ctx.activeCmd.name, lockedPicks.locked.length));
+        }
         if (ctx.activeCmd.mode === 'SELECT' || ctx.activeCmd.name === 'ERASE' || ctx.activeCmd.name === 'EXPLODE') {
           const merged = new Set([...(ctx.activeCmd.entityIds ?? []), ...unlockedIds]);
           const nextArr = Array.from(merged);
@@ -1394,7 +1504,7 @@ function runLispCommand(args: LispValue[], ctx: RuntimeCtx): LispValue {
         if (firstEnt) {
           // For OFFSET object selection (empty entityIds), bind directly to the exact requested ename (never misses hollow shapes or overlapping geometry!)
           if (ctx.activeCmd.name === 'OFFSET' && (!ctx.activeCmd.entityIds || ctx.activeCmd.entityIds.length === 0)) {
-            const distance = ctx.activeCmd.numbers?.[0] ?? ctx.doc.settings.offsetDist ?? (ctx.doc.settings.units === 'in' ? 0.5 : 10);
+            const distance = ctx.activeCmd.numbers?.[0] ?? ctx.doc.settings.offsetDist ?? defaultOffsetDistance(ctx.doc.settings.units);
             ctx.activeCmd = {
               ...ctx.activeCmd,
               step: 1,
@@ -1460,12 +1570,25 @@ function runLispCommand(args: LispValue[], ctx: RuntimeCtx): LispValue {
       }
       return null;
     };
-    if (ctx.activeCmd.name === 'TEXT' && ctx.activeCmd.step === 1 && ai + 2 < args.length) {
+    // TEXT asks for the height after the point (tekst-i-drejet-ucs-01): a lone last argument there is the text, as
+    // before, and a quoted word is always the text.
+    if (ctx.activeCmd.name === 'TEXT' && ctx.activeCmd.step === TEXT_HEIGHT_STEP && ai + 1 >= args.length && (typeof arg === 'string' || isNumeric(arg))) {
+      const textArg = typeof arg === 'string' ? arg : String(asNumber(arg, 'command'));
+      const res = handleCommandInput({ ...ctx.activeCmd, step: 1, mode: undefined }, textArg, ctx.doc, null, 5, ctx.prevSelection);
+      const rejected = applyCmdResult(res, ctx, 'TEXT');
+      advanceActiveCmd(ctx, res, rejected);
+      continue;
+    }
+    if (ctx.activeCmd.name === 'TEXT' && (ctx.activeCmd.step === 1 || ctx.activeCmd.step === TEXT_HEIGHT_STEP) && ai + 2 < args.length) {
       const hVal = parseArgNum(arg);
-      const rotVal = parseArgNum(args[ai + 1]);
+      // The rotation is degrees as on the command line, also as text: "45-1/2" is 44.5 (vinkel-broek-og-valg-01).
+      const rotArg = args[ai + 1];
+      const rotText = typeof rotArg === 'string' && /^[+-]?[\d.(]/.test(rotArg.trim()) ? readTypedAngle(rotArg, ctx.doc.settings?.units ?? null) : null;
+      const rotVal = rotText ? rotText.value : parseArgNum(rotArg);
       if (hVal !== null && hVal > 0 && rotVal !== null && typeof args[ai + 2] === 'string') {
-        const tweaked: ActiveCommandState = { ...ctx.activeCmd, numbers: [hVal, rotVal] };
-        const res = handleCommandInput(tweaked, args[ai + 2] as string, ctx.doc, null, 5, ctx.prevSelection);
+        const tweaked: ActiveCommandState = { ...ctx.activeCmd, step: 1, mode: undefined, numbers: [hVal, rotVal] };
+        const ran = handleCommandInput(tweaked, args[ai + 2] as string, ctx.doc, null, 5, ctx.prevSelection);
+        const res = rotText?.logs.length ? { ...ran, logs: [...rotText.logs, ...(ran.logs ?? [])] } : ran;
         const rejected = applyCmdResult(res, ctx, 'TEXT');
         advanceActiveCmd(ctx, res, rejected);
         ai += 2;
@@ -1498,8 +1621,7 @@ function runLispCommand(args: LispValue[], ctx: RuntimeCtx): LispValue {
 
     // If caller started a new multi-letter command directly after forgetting "" on a continuous command
     if (invalid && typeof arg === 'string' && arg.trim().length > 1) {
-      const isDash = /^'?[_.]*-(LAYER|LA)$/i.test(arg.trim().toUpperCase());
-      const maybeCmd = isDash ? '-LAYER' : resolveCommandName(arg.trim());
+      const maybeCmd = dashCommandName(arg.trim()) ?? resolveCommandName(arg.trim());
       if (maybeCmd) {
         flushActiveCommand(ctx);
         ctx.activeCmd = null;
@@ -3579,28 +3701,28 @@ function createBuiltins(): Map<string, LispBuiltin> {
         const n = requireNum(0, undefined, true);
         pushScriptUndoEntry(ctx, ctx.doc);
         ctx.mutationSeq++;
-        ctx.doc = { ...ctx.doc, dimStyle: { ...ctx.doc.dimStyle, scale: n } };
+        ctx.doc = upsertDimStyle(ctx.doc, { ...ctx.doc.dimStyle, scale: n }, true);
         return makeReal(ctx.doc.dimStyle.scale);
       }
       case 'DIMTXT': {
         const n = requireNum(0, undefined, true);
         pushScriptUndoEntry(ctx, ctx.doc);
         ctx.mutationSeq++;
-        ctx.doc = { ...ctx.doc, dimStyle: { ...ctx.doc.dimStyle, textHeight: n } };
+        ctx.doc = upsertDimStyle(ctx.doc, { ...ctx.doc.dimStyle, textHeight: n }, true);
         return makeReal(ctx.doc.dimStyle.textHeight);
       }
       case 'DIMASZ': {
         const n = requireNum(0, undefined, true);
         pushScriptUndoEntry(ctx, ctx.doc);
         ctx.mutationSeq++;
-        ctx.doc = { ...ctx.doc, dimStyle: { ...ctx.doc.dimStyle, arrowSize: n } };
+        ctx.doc = upsertDimStyle(ctx.doc, { ...ctx.doc.dimStyle, arrowSize: n }, true);
         return makeReal(ctx.doc.dimStyle.arrowSize);
       }
       case 'DIMDEC': {
         const n = requireInt(0, 8);
         pushScriptUndoEntry(ctx, ctx.doc);
         ctx.mutationSeq++;
-        ctx.doc = { ...ctx.doc, dimStyle: { ...ctx.doc.dimStyle, precision: n } };
+        ctx.doc = upsertDimStyle(ctx.doc, { ...ctx.doc.dimStyle, precision: n }, true);
         return ctx.doc.dimStyle.precision;
       }
       case 'CMDECHO': { const n = requireInt(0, 1); patchSettings({ cmdecho: n }); return n; }
@@ -3932,6 +4054,7 @@ function evalAst(ast: LispAst, env: EnvFrame, ctx: RuntimeCtx): LispValue {
       `Execution step limit (${ctx.maxSteps}) exceeded (possible infinite loop).`,
     );
   }
+  checkClock(ctx);
 
   switch (ast.kind) {
     case 'nil':
@@ -4141,6 +4264,8 @@ function evalAst(ast: LispAst, env: EnvFrame, ctx: RuntimeCtx): LispValue {
       // Function call
       const fnVal = evalAst(head, env, ctx);
       if (!isCallable(fnVal)) {
+        // (getenv "PATH") or a typo: name the function instead of "nil", like other CAD LISP consoles do.
+        if (head.kind === 'sym' && isNil(fnVal)) throw new LispError(`no function definition: ${head.name.toUpperCase()}`);
         throw new LispError(`Not a callable function: ${formatLispValue(fnVal)}`);
       }
       const evaledArgs = argsAst.map((a) => evalAst(a, env, ctx));
@@ -4172,15 +4297,24 @@ export interface LispRunOptions {
    * `(ssget "I")`, `(ssget "P")` and by commands started with `(command ...)`.
    */
   selection?: Iterable<string>;
+  /** Stop the run after this many ms (default SCRIPT_TIME_LIMIT_MS). */
+  timeLimitMs?: number;
 }
 
-export function runAutoLisp(
+/** Comma is always x,y in LISP, whatever the "Comma on the command line" choice (#252). */
+export function runAutoLisp(...args: Parameters<typeof runAutoLispInner>): LispRunResult {
+  return withScriptCommaReading(() => runAutoLispInner(...args));
+}
+
+function runAutoLispInner(
   code: string,
   doc: CadDocument,
   customEnv?: LispEnv,
   hostHistory?: HostHistoryState,
   options?: LispRunOptions,
 ): LispRunResult {
+  // A file saved with old Mac line endings (CR only) is still one form per line, and a ; comment ends at its line.
+  code = code.replace(/\r(?!\n)/g, '\n');
   const pickfirst = new Set<string>();
   if (options?.selection) {
     const live = new Set(doc.entities.map((e) => e.id));
@@ -4243,6 +4377,9 @@ export function runAutoLisp(
     tblnextCursors: prevTblCursors ? new Map(prevTblCursors) : new Map<string, number>(),
     steps: 0,
     maxSteps: DEFAULT_MAX_STEPS,
+    timeLimitMs: options?.timeLimitMs ?? SCRIPT_TIME_LIMIT_MS,
+    deadline: clockNow() + (options?.timeLimitMs ?? SCRIPT_TIME_LIMIT_MS),
+    nextClockCheck: 0,
     depth: 0,
     maxDepth: DEFAULT_MAX_DEPTH,
   };

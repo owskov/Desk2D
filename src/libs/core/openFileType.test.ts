@@ -1,10 +1,10 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { FileOpenNotice, UnsupportedFileNotice, unsupportedOpenLog } from '../../components/UnsupportedFileNotice';
+import { FileOpenNotice, unsupportedOpenLog } from '../../components/UnsupportedFileNotice';
 import { commandHistoryLine, drawingCounts } from './commandDisplay';
 import { SUPPORTED_APP_LANGUAGES, loadAppLanguage, type AppLanguage } from './i18n';
-import { classifyOpenFile, refusedFileKind, withOpenProblem, withoutOpenProblem } from './openFileType';
+import { classifyOpenFile, refusedFileKind, withOpenProblem } from './openFileType';
 import { ALLOWED_USAGE_FRICTION_KEYS } from './usageAnalytics';
 
 const OTHER_LANGS = SUPPORTED_APP_LANGUAGES.filter((l): l is Exclude<AppLanguage, 'en'> => l !== 'en');
@@ -40,24 +40,21 @@ describe('#252 opening a file type Desk2D cannot read', () => {
   });
 
   it('explains the refusal in every UI language, with the ZIP hint and an Open path but no error report', () => {
-    const english = renderToStaticMarkup(createElement(UnsupportedFileNotice, {
-      files: [{ name: 'Batch Export.zip', zip: true }], lang: 'en', close: () => {}, openFile: () => {},
+    const card = (refused: { name: string; zip: boolean }[], lang: AppLanguage) => renderToStaticMarkup(createElement(FileOpenNotice, {
+      refused, failures: [], lang, close: () => {}, openAnother: () => {}, report: () => {},
     }));
-    expect(english).toContain('Cannot open &quot;Batch Export.zip&quot;: Desk2D does not support this file type.');
+    const english = card([{ name: 'Batch Export.zip', zip: true }], 'en');
+    expect(english).toContain('Could not open “Batch Export.zip”');
     expect(english).toContain('Unzip it first');
     expect(english).toContain('.dwg, .dxf, .dwt, .f2d');
     expect(english).toContain('Open another file…');
     expect(english).not.toMatch(/report/i);
 
     for (const lang of OTHER_LANGS) {
-      const zip = renderToStaticMarkup(createElement(UnsupportedFileNotice, {
-        files: [{ name: 'Batch Export.zip', zip: true }], lang, close: () => {}, openFile: () => {},
-      }));
-      const step = renderToStaticMarkup(createElement(UnsupportedFileNotice, {
-        files: [{ name: 'part.step', zip: false }, { name: 'plot.plt', zip: false }], lang, close: () => {}, openFile: () => {},
-      }));
+      const zip = card([{ name: 'Batch Export.zip', zip: true }], lang);
+      const step = card([{ name: 'part.step', zip: false }, { name: 'plot.plt', zip: false }], lang);
       for (const html of [zip, step]) {
-        expect(html, lang).not.toContain('Desk2D does not support');
+        expect(html, lang).not.toContain('Could not open');
         expect(html, lang).not.toContain('Supported file types');
         expect(html, lang).not.toContain('Open another file');
         expect(html, lang).toContain('.dwg, .dxf, .dwt, .f2d');
@@ -103,7 +100,7 @@ describe('F-040 one compact notice with a next step for every refused file', () 
     renderToStaticMarkup(createElement(FileOpenNotice, {
       refused: [], failures: [], lang, close: () => {}, openAnother: () => {}, report: () => {}, ...props,
     }));
-  const plate = { name: 'Plate-copy.f2d', template: false, reason: 'json' } as const;
+  const plate = { name: 'Plate-copy.f2d', template: false, format: 'f2d', reason: 'json' } as const;
   const text = (markup: string) => markup.replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
 
   it('sorts refused files into the next step that fits them', () => {
@@ -115,7 +112,7 @@ describe('F-040 one compact notice with a next step for every refused file', () 
 
   it('tells STEP and PLT users to export DXF or DWG from the program that made the file', () => {
     expect(text(html({ refused: [{ name: 'housing.step', zip: false }] }))).toContain(
-      'Cannot open "housing.step": Desk2D does not support this file type.' +
+      'Could not open “housing.step”' +
       'This is a 3D model. Export a 2D drawing as DXF or DWG from the program that made it, then open that file.');
     expect(text(html({ refused: [{ name: 'plot.plt', zip: false }] }))).toContain(
       'This is a plot file. Export the drawing as DXF, DWG or PDF from the program that made it, then open that file.');
@@ -138,15 +135,15 @@ describe('F-040 one compact notice with a next step for every refused file', () 
     const markup = html({ refused: [{ name: 'housing.step', zip: false }], failures: [plate] });
     expect(markup.match(/sw-update-banner"/g)?.length ?? markup.match(/class="[^"]*sw-update-banner[ "]/g)?.length).toBe(1);
     expect(markup.match(/sw-update-banner__actions/g)).toHaveLength(1);
-    expect(markup.match(/>Dismiss</g)).toHaveLength(1);
+    expect(markup.match(/>Close</g)).toHaveLength(1);
     const plain = text(markup);
     expect(plain).toContain('Could not open 2 files');
     expect(plain).toContain('housing.step');
     expect(plain).toContain('Plate-copy.f2d');
-    expect(plain).toContain('The file may be incomplete. Try again with a complete copy of the original.');
+    expect(plain).toContain('The file may be incomplete. Try again with a complete copy of the original. (F2D / JSON · Invalid or incomplete JSON)');
     expect(plain).toContain('Open another file…');
-    expect(plain).toContain('Review error report…');
-    expect(plain).toContain('Technical details');
+    expect(plain).toContain('Report this problem…');
+    expect(plain).not.toContain('Technical details');
   });
 
   it('has the new texts in every UI language', () => {
@@ -176,12 +173,9 @@ describe('F-040 one compact notice with a next step for every refused file', () 
       'Supported file types: .dwg, .dxf, .dwt, .f2d, .f2dt, .pdf, .ai, .svg, .png, .jpg, .webp, .gif, .bmp.');
   });
 
-  it('keeps each file once and lets a reopened file leave the notice', () => {
+  it('keeps each file once', () => {
     const a = { name: 'a.step', zip: false }, b = { name: 'b.zip', zip: true };
     expect(withOpenProblem(withOpenProblem([a, b], a), b)).toEqual([a, b]);
-    expect(withoutOpenProblem([a, b], 'a.step')).toEqual([b]);
-    const same = [a];
-    expect(withoutOpenProblem(same, 'other.dxf')).toBe(same);
   });
 });
 
@@ -202,16 +196,19 @@ describe('User Test bank-f-040-02: many files stay compact', () => {
     const markup = renderToStaticMarkup(createElement(FileOpenNotice, {
       refused: [{ name: 'housing.step', zip: false }, { name: 'plan.ifc', zip: false }, { name: 'plot.plt', zip: false },
         { name: 'notes.txt', zip: false }, { name: 'Batch Export.zip', zip: true }],
-      failures: [{ name: 'Plate-copy.f2d', template: false, reason: 'json' }], lang: 'en',
+      failures: [{ name: 'Plate-copy.f2d', template: false, format: 'f2d', reason: 'json' }], lang: 'en',
       close: () => {}, openAnother: () => {}, report: () => {},
     }));
     const items = (markup.match(/<li[^>]*>.*?<\/li>/g) ?? []).map(li => li.replace(/<[^>]+>/g, ''));
     expect(items).toEqual([
-      'Plate-copy.f2d — The file may be incomplete. Try again with a complete copy of the original.',
+      'Plate-copy.f2d — The file may be incomplete. Try again with a complete copy of the original. (F2D / JSON · Invalid or incomplete JSON)',
       'housing.step, plan.ifc — This is a 3D model. Export a 2D drawing as DXF or DWG from the program that made it, then open that file.',
       'More files: plot.plt, notes.txt, Batch Export.zip Show all',
     ]);
     expect(markup).toContain('aria-expanded="false"');
-    expect(markup).not.toMatch(/tabindex|overflow/);
+    // No scroll area: the list itself is never a focusable scroller (the card is focusable on purpose, bank-f-047 R1 F-01).
+    expect(/<ul[^>]*>/.exec(markup)?.[0]).not.toMatch(/tabindex/);
+    expect(markup).not.toMatch(/overflow/);
+    expect(markup).toContain('tabindex="-1"');
   });
 });

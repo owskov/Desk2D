@@ -14,6 +14,23 @@ describe('Drawing saves and closing', () => {
     expect(canCloseSavedTabs([saved, a], [b], true)).toBe(false);
   });
 
+  it('makes a new drawing a file once its save has settled (faner-samme-navn)', () => {
+    const fresh = { ...b, newDrawing: true };
+    expect(applyDrawingSave(fresh, { ...receipt, snapshot: fresh }).newDrawing).toBeUndefined();
+    expect(applyDrawingSave(fresh, { ...receipt, snapshot: fresh, confirmed: false }).newDrawing).toBe(true);
+  });
+
+  it('clears the fromTemplate mark once a lossless save settles, and keeps it otherwise (skabelon-faner-gem-01)', () => {
+    const tpl = { ...b, newDrawing: true, fromTemplate: 'CompanyA2.f2dt' };
+    const settled = applyDrawingSave(tpl, { ...receipt, snapshot: tpl });
+    expect(settled.fromTemplate).toBeUndefined();
+    expect(settled.newDrawing).toBeUndefined();
+    expect(settled.dirty).toBe(false);
+    expect(applyDrawingSave(tpl, { ...receipt, snapshot: tpl, confirmed: false }).fromTemplate).toBe('CompanyA2.f2dt');
+    expect(applyDrawingSave(tpl, { ...receipt, snapshot: tpl, lossless: false }).fromTemplate).toBe('CompanyA2.f2dt');
+    expect(applyDrawingSave({ ...tpl, editRevision: tpl.editRevision + 1 }, { ...receipt, snapshot: tpl }).fromTemplate).toBe('CompanyA2.f2dt');
+  });
+
   it('keeps recovery for unconfirmed downloads, lossy files and pending block edits', () => {
     for (const change of [{ confirmed: false }, { lossless: false }]) {
       const after = applyDrawingSave(b, { ...receipt, ...change });

@@ -20,8 +20,10 @@ import {
   entityBBox,
   entityToPrimitives,
   getEntityMetrics,
+  insertAttributeSlots,
   isEntityVisible,
   overkillDocument,
+  type InsertEntity,
 } from '@core/index';
 
 function round4(n: number): number {
@@ -30,6 +32,20 @@ function round4(n: number): number {
 
 function compactPoint(p: Point2D): Point2D {
   return { x: round4(p.x), y: round4(p.y) };
+}
+
+/**
+ * A copy's fields in drawing order, by field name (never the internal key). `n` numbers the 2nd, 3rd … field with the
+ * same name, and `drawn: false` marks a value the copy keeps but the drawing does not show.
+ */
+function compactAttributes(insert: InsertEntity, doc: CadDocument) {
+  const blk = Object.prototype.hasOwnProperty.call(doc.blocks, insert.blockName) ? doc.blocks[insert.blockName] : undefined;
+  const seen = new Map<string, number>();
+  return insertAttributeSlots(insert, blk).map((s) => {
+    const n = (seen.get(s.tag) ?? 0) + 1;
+    seen.set(s.tag, n);
+    return { name: s.tag, ...(n > 1 ? { n } : {}), value: s.value, ...(s.shown ? {} : { drawn: false }) };
+  });
 }
 
 function compactBBox(bb: BBox): BBox | null {
@@ -196,16 +212,18 @@ export function summarizeEntityCompact(entity: CadEntity, doc: CadDocument): Com
         textHeight: round4(entity.textHeight),
       };
       break;
-    case 'insert':
+    case 'insert': {
+      const attributes = compactAttributes(entity, doc);
       geometry = {
         blockName: entity.blockName,
         position: compactPoint(entity.position),
         scaleX: round4(entity.scaleX),
         scaleY: round4(entity.scaleY),
         rotationDeg: round4(entity.rotation * RAD2DEG),
-        ...(entity.attributes && Object.keys(entity.attributes).length > 0 ? { attributes: entity.attributes } : {}),
+        ...(attributes.length > 0 ? { attributes } : {}),
       };
       break;
+    }
     case 'donut':
       geometry = {
         center: compactPoint(entity.center),
@@ -544,20 +562,23 @@ export function runOverkillCheck(doc: CadDocument, tol: number, apply: boolean) 
   const safeTol = Number.isFinite(tol) && tol > 0 ? Math.min(tol, 1e6) : 1e-3;
   const res = overkillDocument(doc, safeTol);
   const changed = res.removedCount > 0 || res.mergedCount > 0;
+  // Hidden objects (HIDEOBJECTS, layer off or frozen) are never deleted or merged; say how many were left out.
+  const skipped = res.hiddenSkipped > 0 ? ` Skipped ${res.hiddenSkipped} hidden object(s).` : '';
   return {
     doc: apply && changed ? res.doc : doc,
     mutated: apply && changed,
     summary:
-      !changed
+      (!changed
         ? 'Overkill clean: no duplicate or collinear overlapping entities found.'
         : apply
           ? `Overkill removed ${res.removedCount} duplicate(s) and merged ${res.mergedCount} collinear segment(s).`
-          : `Overkill preview: would remove ${res.removedCount} duplicate(s) and merge ${res.mergedCount} collinear segment(s) (pass apply=true to modify).`,
+          : `Overkill preview: would remove ${res.removedCount} duplicate(s) and merge ${res.mergedCount} collinear segment(s) (pass apply=true to modify).`) + skipped,
     data: {
       tolerance: safeTol,
       applied: apply && changed,
       removedCount: res.removedCount,
       mergedCount: res.mergedCount,
+      hiddenSkipped: res.hiddenSkipped,
     },
   };
 }
@@ -572,6 +593,8 @@ export function runCountCheck(doc: CadDocument) {
         kind: i.kind,
         key: i.key,
         count: i.count,
+        // Blocks inside other blocks are part of count; these say where the copies are.
+        ...(i.nestedCount ? { inDrawing: i.looseCount ?? 0, insideOtherBlocks: i.nestedCount } : {}),
         ...(i.warning ? { warning: i.warning } : {}),
       })),
       warnings: res.warnings.slice(0, 30),

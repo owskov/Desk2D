@@ -1,5 +1,5 @@
 /**
- * Laser-Heal (F-002) — the kerf-based action plan shown in AI → Laser Studio (AILASER).
+ * Laser-Heal (F-002) — the kerf-based action plan shown in Illustrator → Laser Studio (AILASER).
  *
  * The plan is pure data: per rule an on/off tick and "Your value" (mm), with a recommendation derived from the
  * kerf (laser beam width). {@link applyLaserHealPlan} turns it into engine options for `prepareAiForLaser`;

@@ -185,7 +185,8 @@ describe('voluntary email (addendum 1)', () => {
     expect(componentSrc).toContain('aria-live="polite"');
     expect(componentSrc).toMatch(/aria-describedby=\{emailInvalid \? `\$\{id\}-ee` : email\.trim\(\) \? undefined : `\$\{id\}-er`\}/);
     expect(dialogSrc).toContain("t('feedback.emailReminder')");
-    expect(dialogSrc).toContain("aria-describedby={contactEmail.trim() ? undefined : 'feedback-email-reminder'}");
+    // An email the server rejected points at that error instead; an empty field still points at the reminder.
+    expect(dialogSrc).toContain("aria-describedby={invalidField === 'email' ? 'feedback-error' : contactEmail.trim() ? undefined : 'feedback-email-reminder'}");
     // The email stays in component state only: nothing writes it to browser storage.
     expect(componentSrc).not.toMatch(/localStorage|sessionStorage|indexedDB/);
   });

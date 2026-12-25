@@ -1,17 +1,24 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { downloadBlob, type CadDocument } from '@core/index';
 import {
   JS_MACRO_API_DOC,
   applyJsPluginDelta,
+  decodeScriptFile,
   isJsMacroSupported,
+  beginScriptRunLock,
   readStartupLisp,
   removeStartupLisp,
   runAutoLisp,
-  runCadScript,
   runJsMacro,
+  SCRIPT_RUN_STOP_TESTID,
+  startCadScript,
   tryApplyJsPluginDelta,
   upsertStartupLisp,
+  type CadScriptJob,
+  type CadScriptResult,
   type HostHistoryState,
+  type ScriptProgress,
   type UndoControlMode,
 } from '@scripting/index';
 import { useUiI18n } from './UiLanguageContext';
@@ -94,6 +101,8 @@ export interface ScriptConsolePanelProps {
   onBeforeJsRun?: () => void;
   /** Called once per completed, accepted script/LISP/JS run (never on errors or rejected commits). */
   onRunSuccess?: () => void;
+  /** A long .scr started (true) or ended (false) running in slices: the app treats it as unsaved work meanwhile. */
+  onLongRunChange?: (running: boolean) => void;
   onRegisterLispCommands: (cmds: Record<string, string>, nextEnv: Map<string, unknown>) => void;
   onRunHostAction: (action: string, overrideDoc?: CadDocument, keepDirty?: boolean) => void;
   onRunCommand: (cmd: string, fromCli?: boolean) => void;
@@ -294,6 +303,54 @@ function errorLineOf(msg: string): number | null {
   return m ? Number(m[1]) : null;
 }
 
+/** A .scr that needs longer than this runs in slices of it, with a progress window and Stop (script-lang-koersel-01). */
+const SCR_SLICE_MS = 40;
+
+/** The run is applied only to the drawing it started from; the view (zoom, pan) does not count. */
+function drawingChangedSince(base: CadDocument, live: CadDocument): boolean {
+  return (
+    live !== base &&
+    (live.entities !== base.entities ||
+      live.layers !== base.layers ||
+      live.blocks !== base.blocks ||
+      live.traces !== base.traces ||
+      live.layouts !== base.layouts ||
+      live.constraints !== base.constraints ||
+      live.settings !== base.settings ||
+      live.dimStyle !== base.dimStyle ||
+      live.currentLayer !== base.currentLayer ||
+      live.activeSpace !== base.activeSpace ||
+      live.activeTraceId !== base.activeTraceId)
+  );
+}
+
+const SCRIPT_DISCARDED = 'Script result discarded: the drawing changed while the script ran. Nothing was changed. Run it again.';
+
+/**
+ * The next slice runs as a new task, after the browser has drawn and handled input. A message, not a timer: browsers
+ * slow chained timers in a hidden tab to about one a second (later one a minute), which would all but stop the run.
+ */
+function sliceScheduler(): { next: (fn: () => void) => void; close: () => void } {
+  if (typeof MessageChannel === 'undefined') return { next: (fn) => void setTimeout(fn, 0), close: () => undefined };
+  const ch = new MessageChannel();
+  let pending: (() => void) | null = null;
+  ch.port1.onmessage = () => {
+    const fn = pending;
+    pending = null;
+    fn?.();
+  };
+  return {
+    next: (fn) => {
+      pending = fn;
+      ch.port2.postMessage(null);
+    },
+    close: () => {
+      pending = null;
+      ch.port1.close();
+    },
+  };
+}
+
 export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => {
   const { tr, trFmt } = useUiI18n();
   const { lang, buffers, doc, selectedIds } = props;
@@ -352,14 +409,45 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
   const liveDocRef = useRef(doc);
   liveDocRef.current = doc;
   const mountedRef = useRef(true);
+  // A long .scr running in slices: its job, the app lock it holds and its progress (line n of m).
+  const [scrRun, setScrRun] = useState<ScriptProgress | null>(null);
+  const scrJobRef = useRef<CadScriptJob | null>(null);
+  const scrReleaseRef = useRef<(() => void) | null>(null);
+  const onLongRunChangeRef = useRef(props.onLongRunChange);
+  onLongRunChangeRef.current = props.onLongRunChange;
+  const stopBtnRef = useRef<HTMLButtonElement>(null);
+  const runBtnRef = useRef<HTMLButtonElement>(null);
+  const scrReturnFocusRef = useRef<'editor' | 'run' | null>(null);
+  const wasScrRunningRef = useRef(false);
+  const endLongRun = () => {
+    const wasRunning = scrJobRef.current !== null;
+    scrJobRef.current = null;
+    scrReleaseRef.current?.();
+    scrReleaseRef.current = null;
+    if (wasRunning) onLongRunChangeRef.current?.(false);
+  };
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
       jobRef.current++;
       jsAbortRef.current?.abort();
+      endLongRun(); // closing the console drops an unfinished run: nothing in the drawing changes
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  useEffect(() => {
+    const running = scrRun !== null;
+    if (running) {
+      stopBtnRef.current?.focus({ preventScroll: true });
+    } else if (wasScrRunningRef.current) {
+      const target = scrReturnFocusRef.current;
+      scrReturnFocusRef.current = null;
+      if (target === 'editor') taRef.current?.focus({ preventScroll: true });
+      else if (target === 'run') runBtnRef.current?.focus({ preventScroll: true });
+    }
+    wasScrRunningRef.current = running;
+  }, [scrRun !== null]); // eslint-disable-line react-hooks/exhaustive-deps
   // Keyboard first: the editor gets focus when the console opens, so Esc / Ctrl+Enter work at once.
   useEffect(() => {
     taRef.current?.focus({ preventScroll: true });
@@ -425,14 +513,23 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     const ta = taRef.current;
     if (!ta || !line) return;
     const [s, e] = lineRange(ta.value, line);
-    if (focus) ta.focus();
+    if (focus) {
+      scrReturnFocusRef.current = null;
+      ta.focus();
+    }
     ta.setSelectionRange(s, e);
     const lh = parseFloat(getComputedStyle(ta).lineHeight) || 16;
     ta.scrollTop = Math.max(0, (line - 3) * lh);
   };
 
-  const reportError = (msg: string, logs: string[] = [], forLang: ScriptLang = langNowRef.current, drawingChanged = false) => {
-    setOutput([{ kind: 'error', text: msg, view: (l) => scriptErrorText(msg, l) }, ...logs.map((t) => ({ kind: 'info' as const, text: t }))], forLang);
+  const reportError = (
+    msg: string,
+    logs: string[] = [],
+    forLang: ScriptLang = langNowRef.current,
+    drawingChanged = false,
+    notes: OutputLine[] = [],
+  ) => {
+    setOutput([{ kind: 'error', text: msg, view: (l) => scriptErrorText(msg, l) }, ...notes, ...logs.map((t) => ({ kind: 'info' as const, text: t }))], forLang);
     const aiCode = Boolean(buffersRef.current[forLang].ai);
     if (aiCode) setAiError({ lang: forLang, message: msg, drawingChanged });
     props.onLog([`${SCRIPT_LANG_INFO[forLang].run}: ${msg}`]);
@@ -481,11 +578,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     const names = [...new Set(actions.map((a) => a.action.replace(/^command:/, '').toUpperCase()))].join(', ');
     lines.push({
       kind: 'info',
-      text: trBi(
-        `Skipped for an AI script: ${names}. Run it yourself if you need it.`,
-        `Sprunget over for et AI-script: ${names}. Kør det selv, hvis du har brug for det.`,
-        uiLang,
-      ),
+      text: trFmt('Skipped for an AI script: {v0}. Run it yourself if you need it.', { v0: names }),
     });
   };
 
@@ -496,7 +589,9 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     markAiRun();
     const res = runAutoLisp(code, doc, props.lispEnv, props.hostHistory, { selection: selectedIds });
     if (res.error) {
-      reportError(codeOverride ? `${label}: ${res.error}` : res.error, res.output);
+      // LISP runs as a whole: objects drawn before the failing line are not kept, so say so (gns-scripts-01).
+      const discarded = res.doc !== doc ? [appLine('info', (l) => trUi('Nothing in the drawing was changed.', l, 'script'))] : [];
+      reportError(codeOverride ? `${label}: ${res.error}` : res.error, res.output, langNowRef.current, false, discarded);
       return;
     }
     const undoMeta = res.undoMetaMutated
@@ -549,9 +644,51 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
   const runNewCommand = (name: string) => runLisp(`(c:${name})`, name);
 
   const runScr = () => {
+    if (scrJobRef.current) return;
     const aiCode = Boolean(buf.ai);
     markAiRun();
-    const res = runCadScript(buf.code, doc, props.hostHistory, props.lispEnv, selectedIds, props.aliases);
+    const baseDoc = doc;
+    const job = startCadScript(buf.code, baseDoc, { hostHistory: props.hostHistory, lispEnv: props.lispEnv, selection: selectedIds, aliases: props.aliases });
+    // A short script ends in the first slice and is applied at once, as before.
+    const first = job.runFor(SCR_SLICE_MS);
+    if (first) {
+      finishScr(first, baseDoc, aiCode);
+      return;
+    }
+    // A long script: run it in slices, so the screen keeps updating and Esc / Stop work between two commands. The
+    // drawing is locked meanwhile and gets the result only at the end (autosave never sees half a run).
+    scrReturnFocusRef.current = typeof document !== 'undefined' && document.activeElement === taRef.current ? 'editor' : 'run';
+    scrJobRef.current = job;
+    const slices = sliceScheduler();
+    const release = beginScriptRunLock(() => job.requestStop());
+    scrReleaseRef.current = () => {
+      release();
+      slices.close();
+    };
+    setScrRun(job.progress);
+    onLongRunChangeRef.current?.(true);
+    const tick = () => {
+      if (scrJobRef.current !== job) return;
+      const res = job.runFor(SCR_SLICE_MS);
+      if (!res) {
+        setScrRun(job.progress);
+        slices.next(tick);
+        return;
+      }
+      endLongRun();
+      setScrRun(null);
+      // Something outside the console (an agent, a sync) changed the drawing: never overwrite that.
+      if (drawingChangedSince(baseDoc, liveDocRef.current)) {
+        reportErrorRef.current(SCRIPT_DISCARDED, [], 'scr');
+        return;
+      }
+      finishScrRef.current(res, baseDoc, aiCode);
+    };
+    slices.next(tick);
+  };
+
+  /** Apply a finished .scr run (also one that stopped at an error or at Stop: what ran is kept). */
+  const finishScr = (res: CadScriptResult, doc: CadDocument, aiCode: boolean) => {
     const skipped: OutputLine[] = [];
     const undoMeta = res.undoMetaMutated
       ? { undoGroupStarts: res.undoGroupStarts, undoMarks: res.undoMarks, undoControl: res.undoControl, undoAuto: res.undoAuto }
@@ -605,6 +742,12 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     finishRun(res.doc !== doc, res.doc, [...diff.created, ...diff.changedIds]);
   };
 
+  // A long run ends after later renders: use the handlers of the newest render (current props).
+  const finishScrRef = useRef(finishScr);
+  finishScrRef.current = finishScr;
+  const reportErrorRef = useRef(reportError);
+  reportErrorRef.current = reportError;
+
   const runJs = () => {
     const ps = paperSpaceProblem();
     if (ps) {
@@ -618,7 +761,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     const ctrl = new AbortController();
     jsAbortRef.current = ctrl;
     setJsBusy(true);
-    setOutput([appLine('info', (l) => trIn(l, 'Running…'))], 'js');
+    setOutput([appLine('info', (l) => trUi('Running…', l, 'script'))], 'js');
     props.onBeforeJsRun?.();
     void runJsMacro(buf.code, snapDoc, { selectedIds, signal: ctrl.signal })
       .then((res) => {
@@ -700,7 +843,9 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     if (!f) return;
     const lower = f.name.toLowerCase();
     const target: ScriptLang = lower.endsWith('.scr') ? 'scr' : lower.endsWith('.lsp') ? 'lisp' : lower.endsWith('.js') ? 'js' : lang;
-    void f.text().then((txt) => {
+    // ANSI (Windows-1252) and UTF-16 files keep their æ, ø, å instead of turning into � (gns-scripts-01).
+    void f.arrayBuffer().then((bytes) => {
+      const txt = decodeScriptFile(bytes);
       if (!mountedRef.current) return; // the console was closed while the file was read
       const buffer = { code: txt, fileName: f.name };
       pendingFile.current = { lang: target, buffer };
@@ -884,11 +1029,11 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
               doc={doc}
               selectedIds={selectedIds}
               openSignal={props.aiOpenSignal ?? 0}
-              busy={jsBusy}
+              busy={jsBusy || scrRun !== null}
               lastError={aiError}
               onProposal={applyAiProposal}
               onRun={() => {
-                if (!jsBusy) run();
+                if (!jsBusy && !scrRun) run();
               }}
               onEdit={editAiProposal}
               onDiscard={discardAiProposal}
@@ -916,7 +1061,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
             onKeyDown={(e) => {
               if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
                 e.preventDefault();
-                if (!jsBusy) run();
+                if (!jsBusy && !scrRun) run();
               }
             }}
           />
@@ -938,16 +1083,17 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
         </div>
         <div className="mini-row">
           <button
+            ref={runBtnRef}
             type="button"
             className="btn-primary"
             data-testid="script-run"
-            disabled={jsBusy || (lang === 'js' && !isJsMacroSupported())}
+            disabled={jsBusy || scrRun !== null || (lang === 'js' && !isJsMacroSupported())}
             title={lang === 'js'
               ? tr('Run (Ctrl+Enter). One Ctrl+Z undoes the whole run.')
               : tr('Run (Ctrl+Enter). One Ctrl+Z normally undoes the run. Code or drawing UNDO settings can change this.')}
             onClick={run}
           >
-            {jsBusy ? (lang === 'js' ? tr('Running…') : tr('JS macro running… (Esc cancels)')) : tr(info.run)}
+            {jsBusy ? (lang === 'js' ? tr('Running…', 'script') : tr('JS macro running… (Esc cancels)')) : tr(info.run)}
           </button>
           {jsBusy && (
             <button type="button" className="btn-secondary" onClick={cancelJs}>
@@ -1019,6 +1165,50 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
           </details>
         )}
       </div>
+      {scrRun &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          // Covers the whole app while a long .scr runs: no clicks on the drawing, Ribbon or tabs (keys are blocked
+          // by the app's input guard, where Esc stops the run).
+          <div
+            className="script-run-shield"
+            data-testid="script-run-overlay"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="script-run-title"
+            aria-describedby="script-run-hint"
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => e.preventDefault()}
+          >
+            <div className="script-run-card">
+              <div id="script-run-title" className="script-run-title">
+                {tr('Running…', 'script')} {buf.fileName ?? SCRIPT_LANG_INFO.scr.tab}
+              </div>
+              <div className="script-run-progress" data-testid="script-run-progress">
+                {trFmt('Line {line} of {total}', { line: scrRun.line, total: scrRun.total })}
+              </div>
+              <progress
+                className="script-run-bar"
+                max={Math.max(1, scrRun.total)}
+                value={Math.min(scrRun.line, scrRun.total)}
+                aria-label={trFmt('Line {line} of {total}', { line: scrRun.line, total: scrRun.total })}
+              />
+              <p id="script-run-hint" className="prop-hint">
+                {tr('Esc or Stop ends the script between two commands. What has run is kept as one undo step.')}
+              </p>
+              <button
+                ref={stopBtnRef}
+                type="button"
+                className="btn-secondary"
+                data-testid={SCRIPT_RUN_STOP_TESTID}
+                onClick={() => scrJobRef.current?.requestStop()}
+              >
+                {tr('Stop')}
+              </button>
+            </div>
+          </div>,
+          document.body,
+        )}
     </aside>
   );
 };

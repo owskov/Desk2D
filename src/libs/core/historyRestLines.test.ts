@@ -16,6 +16,7 @@ const SAMPLES = [
   'SMARTDIM: 1 object(s) selected.', 'ARRAY: 3 object(s) selected.',
   'ARRAY: No object at click point. Click object or press Enter when done.', 'ALIGN: Object is on a locked layer.',
   'MEASUREGEOM: Click a line, polyline, circle, arc, ellipse, or spline.', 'DIMRADIUS: Click a Circle or Arc.',
+  'DIMDIAMETER: That polyline segment is straight. Click a circle, an arc or a curved segment.',
   'SELECT: Selected all 1 unlocked visible object(s). Press Enter to continue.',
   'MOVE: Selected all 12 unlocked visible object(s). Press Enter to continue.',
   'SMARTDIM: Selected all 1 unlocked visible object(s). Choose Done or press Enter.',

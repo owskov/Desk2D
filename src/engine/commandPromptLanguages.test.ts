@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createBlankDocument, makeBaseProps } from '@core/index';
-import { commandPrompt } from '../libs/core/commandDisplay';
+import { commandChoiceLabel, commandPrompt } from '../libs/core/commandDisplay';
 import { PROMPT_KEYS, promptTemplate } from '../libs/core/commandPromptText';
+import { PROMPT_KEYS_REST, PROMPT_WORDS } from '../libs/core/commandPromptRest';
 import { commandOutcomeText, TOAST_KEYS } from '../libs/core/commandOutcomeText';
 import { loadAppLanguage, SUPPORTED_APP_LANGUAGES, UI_TRANSLATIONS, type AppLanguage } from '../libs/core/i18n';
 import { handleCommandInput, handleCommandPoint, startCommand, type ActiveCommandState, type CommandActionResult } from './commandRunner';
@@ -129,8 +130,18 @@ describe('command prompts follow the UI language (UT bank-f-033-02 F9)', () => {
       expect(shown.startsWith(hit.head), shown).toBe(true);
       if (hit.mode) expect(shown, shown).toContain(`(${hit.mode})`);
       // Danish wrote some option lists out before (e.g. [Kopi/Reference]); every other value is copied unchanged.
+      // An [option list] shows each choice as written or with the key to type (oversaet-prompter-rest).
       for (const [name, value] of Object.entries(hit.values)) {
-        if (lang !== 'da' || name.startsWith('v')) expect(shown, `${state.prompt} => ${shown}`).toContain(value);
+        if (name.startsWith('o')) {
+          if (lang === 'da') continue;
+          for (const item of value.slice(1, -1).split('/')) {
+            const opt = state.options.find((o) => o.label === item || o.keyword.toUpperCase() === item.toUpperCase());
+            expect(shown.includes(item) || (!!opt && shown.includes(`(${opt.keyword})`)), `${state.prompt} => ${shown}`).toBe(true);
+            // The same word as the button, so the prompt and the button read alike.
+            const button = opt && commandChoiceLabel(opt, state.name ?? '', lang);
+            if (opt && button !== opt.label) expect(shown, `${state.prompt} => ${shown}`).toContain(button);
+          }
+        } else if (lang !== 'da' || name.startsWith('v')) expect(shown, `${state.prompt} => ${shown}`).toContain(value);
       }
       expect(commandPrompt(state, 'en')).toBe(state.prompt);
     }
@@ -144,8 +155,8 @@ describe('command prompts follow the UI language (UT bank-f-033-02 F9)', () => {
     expect(byPrompt('OFFSET (Dist=5) Click side to offset:', 'da')).toBe('OFFSET (5) Klik på den ønskede side:');
     expect(byPrompt('SCALE (Ref=2) Enter new length:', 'da')).toBe('SCALE (Ref=2) Angiv ny længde:');
     expect(byPrompt('DIMLINEAR Specify first extension line origin:', 'da')).toBe('DIMLINEAR Angiv første målepunkt:');
-    expect(byPrompt('FILLET (R=10) Select second line or arc:', 'da')).toBe(commandPrompt({ prompt: 'FILLET (R=10) Select second line or arc:' }, 'da'));
-    expect(byPrompt('FILLET (R=10) Select second line or arc:', 'tr')).not.toContain('Select');
+    expect(byPrompt('FILLET (R=10) Second line/arc/circle:', 'da')).toBe(commandPrompt({ prompt: 'FILLET (R=10) Second line/arc/circle:' }, 'da'));
+    expect(byPrompt('FILLET (R=10) Second line/arc/circle:', 'tr')).not.toContain('Second');
   });
 
   it('shows the Polish prompt from the user test in Polish', () => {
@@ -161,14 +172,15 @@ describe('command prompts follow the UI language (UT bank-f-033-02 F9)', () => {
   });
 });
 
-const CATALOG_KEYS = [...PROMPT_KEYS, ...TOAST_KEYS];
+const CATALOG_KEYS = [...PROMPT_KEYS, ...PROMPT_KEYS_REST, ...PROMPT_WORDS, ...TOAST_KEYS];
+const PROMPT_TEMPLATES = [...PROMPT_KEYS, ...PROMPT_KEYS_REST];
 
 describe('prompt.* and toast.* catalog keys', () => {
   it('has the English template as English value and one key per template', () => {
     const en = UI_TRANSLATIONS.en;
     for (const [key, template] of CATALOG_KEYS) expect(en[key], key).toBe(template);
     expect(new Set(CATALOG_KEYS.map(([key]) => key)).size).toBe(CATALOG_KEYS.length);
-    expect(new Set(PROMPT_KEYS.map(([, t]) => t)).size).toBe(PROMPT_KEYS.length);
+    expect(new Set(PROMPT_TEMPLATES.map(([, t]) => t)).size).toBe(PROMPT_TEMPLATES.length);
     expect(CATALOG_KEYS.every(([key]) => /^(prompt|toast)\./.test(key))).toBe(true);
   });
 

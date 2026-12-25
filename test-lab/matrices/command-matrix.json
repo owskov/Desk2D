@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "13b100b98fb62a89c846b506cfaae897e2f5f95d38b7d8020651f0f2210dd231",
-    "featureRegistry.ts": "0ee915385e19a601dd0183e75f9e0da5f9ea01ea2cc349e9141932668398679b"
+    "commands.ts": "0c3a683e941329e0eb2896d7afd322b178217e8ebf0671b8e927135f91ec6c5f",
+    "featureRegistry.ts": "3f895e0fc642e8ec30231a91f111f90e2780d362123dec5d38684964b3028c3a"
   },
   "cleanGroups": [
     {
@@ -170,20 +170,20 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-24T10:02:06.547Z",
+  "generatedAt": "2026-12-25T23:30:14.800Z",
   "totals": {
-    "declared": 302,
-    "v1Active": 299,
-    "v2Active": 302,
+    "declared": 308,
+    "v1Active": 305,
+    "v2Active": 308,
     "families": 11,
     "byFamily": {
       "draw": 29,
-      "modify": 46,
-      "annotate": 36,
-      "blocks": 23,
-      "inquiry": 14,
+      "modify": 47,
+      "annotate": 37,
+      "blocks": 24,
+      "inquiry": 15,
       "view": 23,
-      "settings": 31,
+      "settings": 33,
       "layers": 16,
       "file": 34,
       "parametric": 25,
@@ -191,7 +191,7 @@
     },
     "byMaturity": {
       "L0": 3,
-      "L1": 242,
+      "L1": 248,
       "L2": 33,
       "L3": 24
     }
@@ -561,7 +561,8 @@
       "canonicalName": "HATCH",
       "aliases": [
         "H",
-        "BHATCH"
+        "BHATCH",
+        "BH"
       ],
       "label": "Hatch",
       "category": "draw",
@@ -703,7 +704,8 @@
       "canonicalName": "IMAGEATTACH",
       "aliases": [
         "IM",
-        "IMAGE"
+        "IMAGE",
+        "IAT"
       ],
       "label": "Image Underlay",
       "category": "draw",
@@ -1356,7 +1358,8 @@
     {
       "canonicalName": "MATCHPROP",
       "aliases": [
-        "MA"
+        "MA",
+        "PAINTER"
       ],
       "label": "Match Prop",
       "category": "modify",
@@ -1842,7 +1845,9 @@
     {
       "canonicalName": "CENTERMARK",
       "aliases": [
-        "CM"
+        "CM",
+        "DIMCENTER",
+        "DCE"
       ],
       "label": "Center Mark",
       "category": "annotate",
@@ -1923,7 +1928,9 @@
       "canonicalName": "LEADER",
       "aliases": [
         "LE",
-        "MLEADER"
+        "MLEADER",
+        "QLEADER",
+        "MLD"
       ],
       "label": "Leader",
       "category": "annotate",
@@ -2496,7 +2503,11 @@
     {
       "canonicalName": "REGEN",
       "aliases": [
-        "RE"
+        "RE",
+        "REGENALL",
+        "REA",
+        "REDRAW",
+        "REDRAWALL"
       ],
       "label": "Regen",
       "category": "view",
@@ -2634,6 +2645,31 @@
         "PASTE"
       ],
       "label": "Paste from Clipboard",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "PASTEORIG",
+      "aliases": [],
+      "label": "Paste to Original Coordinates",
       "category": "modify",
       "v1Active": true,
       "v2Active": true,
@@ -2905,7 +2941,9 @@
       "aliases": [
         "PR",
         "MO",
-        "CH"
+        "CH",
+        "CHPROP",
+        "PROPS"
       ],
       "label": "Properties",
       "category": "settings",
@@ -2932,7 +2970,9 @@
     {
       "canonicalName": "UNITS",
       "aliases": [
-        "UN"
+        "UN",
+        "DDPTYPE",
+        "PTYPE"
       ],
       "label": "Units & Styles",
       "category": "settings",
@@ -2945,6 +2985,56 @@
       "spacePolicy": {
         "model": "supported",
         "paper": "dialog_or_action"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "PDMODE",
+      "aliases": [],
+      "label": "Point Style Number",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "PDSIZE",
+      "aliases": [],
+      "label": "Point Size",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
       },
       "inputPaths": [
         "cli_coords"
@@ -3022,8 +3112,8 @@
         "QC",
         "QUICKCALC"
       ],
-      "label": "Calculator",
-      "category": "settings",
+      "label": "QuickCalc",
+      "category": "inquiry",
       "v1Active": true,
       "v2Active": true,
       "entryPoints": [
@@ -3037,7 +3127,7 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "settings",
+      "oracleFamily": "inquiry",
       "maturity": {
         "level": "L2",
         "l1Engine": true,
@@ -3738,7 +3828,8 @@
     {
       "canonicalName": "SUBTRACT",
       "aliases": [
-        "SUB"
+        "SUB",
+        "SU"
       ],
       "label": "Boolean Subtract",
       "category": "modify",
@@ -3765,7 +3856,8 @@
     {
       "canonicalName": "INTERSECT",
       "aliases": [
-        "ISECT"
+        "ISECT",
+        "IN"
       ],
       "label": "Boolean Intersect",
       "category": "modify",
@@ -4064,7 +4156,9 @@
       "canonicalName": "DIMSTYLE",
       "aliases": [
         "D",
-        "DDIM"
+        "DDIM",
+        "DST",
+        "DIMSTY"
       ],
       "label": "Dimension Styles",
       "category": "annotate",
@@ -4086,6 +4180,31 @@
         "level": "L2",
         "l1Engine": true,
         "l2UiChrome": true,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "DIMSCALE",
+      "aliases": [],
+      "label": "Dimension Scale",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
         "l3Workflow": false
       }
     },
@@ -4119,7 +4238,8 @@
     {
       "canonicalName": "DIMJOGGED",
       "aliases": [
-        "DJO"
+        "DJO",
+        "JOG"
       ],
       "label": "Jogged Radius Dim",
       "category": "annotate",
@@ -5073,7 +5193,9 @@
     {
       "canonicalName": "ISOPLANE",
       "aliases": [
-        "ISO"
+        "ISO",
+        "ISODRAFT",
+        "ISOMETRIC"
       ],
       "label": "Isometric Snap",
       "category": "settings",
@@ -5591,9 +5713,10 @@
     {
       "canonicalName": "XCLIP",
       "aliases": [
-        "XC"
+        "XC",
+        "CLIP"
       ],
-      "label": "Clip Xref / Image",
+      "label": "Clip Block / Xref / Image",
       "category": "blocks",
       "v1Active": true,
       "v2Active": true,
@@ -6286,7 +6409,8 @@
       "canonicalName": "APPLOAD",
       "aliases": [
         "LISP",
-        "VLIDE"
+        "VLIDE",
+        "AP"
       ],
       "label": "CAD LISP Console",
       "category": "express",
@@ -6675,6 +6799,34 @@
         "GRIDMODE"
       ],
       "label": "Toggle Grid",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "SNAP",
+      "aliases": [
+        "SN",
+        "SNAPMODE"
+      ],
+      "label": "Toggle Grid Snap",
       "category": "settings",
       "v1Active": true,
       "v2Active": true,
@@ -7592,6 +7744,33 @@
       }
     },
     {
+      "canonicalName": "RENAME",
+      "aliases": [
+        "REN"
+      ],
+      "label": "Rename",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
       "canonicalName": "FINDBLOCKS",
       "aliases": [],
       "label": "Find Blocks",
@@ -7706,7 +7885,7 @@
         "LASERAI",
         "AI2LASER"
       ],
-      "label": "AI → Laser Studio",
+      "label": "Illustrator → Laser Studio",
       "category": "express",
       "v1Active": true,
       "v2Active": true,
@@ -8445,7 +8624,7 @@
         "LANG",
         "I18N"
       ],
-      "label": "UI Language (EN/DA)",
+      "label": "UI Language",
       "category": "settings",
       "v1Active": true,
       "v2Active": true,

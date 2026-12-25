@@ -1,7 +1,7 @@
 /**
  * Laser-Heal (F-002) geometry rules — pure TypeScript, ZERO runtime dependencies, deterministic.
  *
- * Used by the AI → Laser Studio engine (`prepareAiForLaser`) for the clean-up rules that the engine did not
+ * Used by the Illustrator → Laser Studio engine (`prepareAiForLaser`) for the clean-up rules that the engine did not
  * already have:
  *
  * - {@link findDustItems}: isolated micro-strokes and dust specks (a connected group of paths smaller than X mm).

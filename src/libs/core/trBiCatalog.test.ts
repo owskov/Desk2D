@@ -95,7 +95,6 @@ describe('trBi texts have a key in every UI catalog', () => {
   it('scans the source files that call trBi', () => {
     const files = Object.keys(SOURCES).map(fileOf);
     expect(files).toContain('src/App.tsx');
-    expect(files).toContain('src/libs/export/hiddenDwgSave.ts');
     expect(files.some(f => f.endsWith('.test.ts'))).toBe(false);
   });
 

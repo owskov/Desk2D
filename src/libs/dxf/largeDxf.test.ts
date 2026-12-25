@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { expectCheaperThan, expectGrowth } from '../../test-support/growth';
 import { buildLargeDxf, encodeLatin1 } from '../../../test-lab/fixtures/synthetic-large-dxf.mjs';
 import { DxfPairReader, detachString, type DxfPair } from './pairReader';
 import {
@@ -11,8 +12,6 @@ import {
   type DxfParseStats,
 } from './parser';
 
-const IS_CI = Boolean((globalThis as { process?: { env?: { CI?: string } } }).process?.env?.CI);
-const ciMs = (ms: number): number => (IS_CI ? ms * 4 : ms);
 
 /** The pre-streaming tokenizer (whole-text replace + split), kept here as the reference semantics. */
 function legacyTokenize(text: string): DxfPair[] {
@@ -107,17 +106,20 @@ describe('DxfPairReader keeps the legacy tokenizer semantics', () => {
     // used to make this quadratic (about a minute for CR-only, blocking Cancel).
     const lf = buildLargeDxf({ targetBytes: 4_000_000, seed: 5 }).text.replace(/\r\n/g, '\n');
     const cr = lf.replace(/\n/g, '\r');
-    const time = (text: string): number => {
-      const t0 = performance.now();
+    const drain = (text: string): number => {
       const reader = new DxfPairReader(text);
-      while (reader.next()) {
-        // drain
-      }
-      return performance.now() - t0;
+      let n = 0;
+      while (reader.next()) n++;
+      return n;
     };
-    const lfMs = time(lf);
-    const crMs = time(cr);
-    expect(crMs).toBeLessThan(lfMs * 4 + ciMs(300));
+    expect(drain(cr)).toBe(drain(lf));
+    // Timed in interleaved pairs under the same load: only the CR/LF ratio counts, never the absolute time.
+    expectCheaperThan({
+      label: 'CR-only vs LF line ends, 4 MB',
+      cheap: { name: 'CR', prepare: () => cr, measure: drain },
+      costly: { name: 'LF', prepare: () => lf, measure: drain },
+      maxRatio: 4,
+    });
   });
 
   it('counts sections and reports comments while streaming', () => {
@@ -372,9 +374,7 @@ describe('large DXF import budgets (CI scale)', () => {
     gc();
     const before = used();
 
-    const t0 = performance.now();
     let stats: DxfParseStats | null = parseDxfBytesWithStats(bytes, 'budget.dxf');
-    const ms = performance.now() - t0;
     expect(stats.doc.entities.length).toBeGreaterThan(80_000);
     stats = null;
     gc();
@@ -394,9 +394,20 @@ describe('large DXF import budgets (CI scale)', () => {
     // Locally: ~0.9 s, retained ≈2–3× the file size (vertex-heavy synthetic drawing), peak live ≈ retained.
     // Holding the decoded text alone would add ≈1× the file size; the old tokenizer also held its line
     // array and every pair.
-    expect(ms).toBeLessThan(ciMs(6_000));
     expect(retained).toBeLessThan(size * 4);
     expect(peakLive).toBeLessThan(retained + size * 0.75);
     expect(stats.doc.entities.length).toBeGreaterThan(80_000);
-  }, 120_000);
+    stats = null;
+    gc();
+    // Speed as growth, not as a time limit (it was "under 6 s", which a busy PC missed with unchanged code):
+    // 8 MB and 32 MB timed in turn under the same load. Linear parsing gives about 4.
+    const sized = new Map([[8_000_000, new TextEncoder().encode(buildLargeDxf({ targetBytes: 8_000_000, seed: 5 }).text)], [32_000_000, bytes]]);
+    expectGrowth({
+      label: 'parse a synthetic n-byte DXF',
+      sizes: [8_000_000, 32_000_000],
+      prepare: (n) => sized.get(n)!,
+      measure: (b) => parseDxfBytesWithStats(b, 'budget.dxf').doc.entities.length,
+      check: (count) => expect(count).toBeGreaterThan(0),
+    });
+  });
 });

@@ -1,5 +1,5 @@
 import { danishBoltHolesLine } from './boltHolesDisplay';
-import { APP_LANGUAGES, trFmt, trUi, tUi, UI_TRANSLATIONS, type AppLanguage } from './i18n';
+import { APP_LANGUAGES, trFmt, trUi, tUi, hasUiKey, type AppLanguage } from './i18n';
 import { roomTagText } from './roomTagMessages';
 import { pdfClipText } from './pdfClipText';
 import { laserCleanHistoryLine } from '../laser/laserCleanSummary';
@@ -9,10 +9,11 @@ import { scriptHistoryLine } from './scriptConsoleText';
 import { engraveHistoryLine } from '../cam/engraveStudioText';
 import { splitPartsHistoryLine } from '../../components/splitPartsSaveText';
 import { historyRestLine, openedDetails } from './historyRestText';
-import { catalogPrompt } from './commandPromptText';
+import { catalogPrompt, promptTemplate } from './commandPromptText';
 import { appHistoryLine } from './appHistoryText';
 import { commandFileHistoryLine, writtenHistoryLine } from './historyMessage';
 import { previewGateHistoryLine } from './previewGate';
+import { placementPromptText } from './placementPromptText';
 
 /** First line of every LIST report in the command history. */
 export const LIST_REPORT_HEADER = '--- LIST REPORT ---';
@@ -44,7 +45,8 @@ const instructions = new Map([
   ['Specify diameter of circle:', 'Angiv cirklens diameter:'],
   ['Specify first corner point or [Chamfer/Fillet/Rotation]:', 'Angiv første hjørne eller [Chamfer/Fillet/Rotation]:'],
   ['Specify opposite corner or [Dimensions/Rotation]:', 'Angiv modsat hjørne eller [Dimensions/Rotation]:'],
-  ['Specify first corner of window or [Extents/All/Window]:', 'Angiv vinduets første hjørne eller [Extents/All/Window]:'],
+  ['Specify first corner of window or [Extents/All/Window/Object/Previous]:', 'Angiv vinduets første hjørne eller [Extents/All/Window/Object/Previous]:'],
+  ['Select objects to zoom to, then press Enter:', 'Vælg de objekter, der skal zoomes til, og tryk Enter:'],
   ['WINDOW Specify first corner:', 'WINDOW Angiv første hjørne:'],
   ['Specify opposite corner:', 'Angiv modsat hjørne:'],
   ['Specify opposite corner (drag the window larger):', 'Angiv modsat hjørne (gør vinduet større):'],
@@ -106,6 +108,8 @@ export function liveCommandText(text: string, lang: AppLanguage, ctx: 'prompt' |
 
 /** Option chip label. A command-specific `option:CMD::` entry wins, e.g. TEXT Center means aligned text, not an arc centre. */
 export function commandOptionLabel(label: string, command: string, lang: AppLanguage): string {
+  const routerBit = /^Router bit Ø(.+)$/.exec(label);
+  if (routerBit) return trFmt('Router bit Ø{v0}', { v0: routerBit[1] }, lang, 'option');
   const own = `option:${command}::${label}`;
   const hit = trUi(own, lang);
   return hit === own ? trUi(label, lang, 'option') : hit;
@@ -161,6 +165,40 @@ export function findBlocksText(text: string, lang: AppLanguage): string | null {
   }
 }
 
+// RENAME prompts and messages come from the UI catalog in every language. Names are copied unchanged.
+const RENAME_KINDS = '(block|layer|text style|dimension style)';
+const RENAME_TEMPLATES: ReadonlyArray<readonly [RegExp, (m: RegExpExecArray) => readonly [string, Record<string, string>]]> = [
+  [new RegExp(`^RENAME: Old ${RENAME_KINDS} name <(.*)>:$`, 's'), (m) => [`RENAME: Old ${m[1]} name <{name}>:`, { name: m[2] }]],
+  [new RegExp(`^RENAME: New name for ${RENAME_KINDS} "(.*)":$`, 's'), (m) => [`RENAME: New name for ${m[1]} "{name}":`, { name: m[2] }]],
+  [new RegExp(`^RENAME: Renamed ${RENAME_KINDS} "(.*)" to "(.*)"\\.$`, 's'), (m) => [`RENAME: Renamed ${m[1]} "{from}" to "{to}".`, { from: m[2], to: m[3] }]],
+  [new RegExp(`^RENAME: No ${RENAME_KINDS} named "(.*)"\\. Type a name from the list\\.$`, 's'), (m) => [`RENAME: No ${m[1]} named "{name}". Type a name from the list.`, { name: m[2] }]],
+  [new RegExp(`^RENAME: "(.*)" keeps its name\\. Choose another ${RENAME_KINDS}\\.$`, 's'), (m) => [`RENAME: "{name}" keeps its name. Choose another ${m[2]}.`, { name: m[1] }]],
+  [/^RENAME: The name "(.*)" is already used by "(.*)"\. Type another name\.$/s, (m) => ['RENAME: The name "{name}" is already used by "{existing}". Type another name.', { name: m[1], existing: m[2] }]],
+];
+const RENAME_LINES: ReadonlySet<string> = new Set([
+  'RENAME: Rename [Block/Layer/Text style/Dimension style] <Block>:',
+  'RENAME: Type B (Block), L (Layer), T (Text style) or D (Dimension style).',
+  'RENAME: The drawing has no named blocks yet.',
+  'RENAME: The drawing has no text styles yet.',
+  'RENAME: A name cannot be empty, start with * or contain < > / \\ " : ; ? * | , = or `. Type another name.',
+  'RENAME: That is the current name. Type a new name, or press Esc.',
+  'RENAME: Save or close the Block Editor (BEDIT) first, then rename.',
+]);
+
+/** RENAME prompt or history line in `lang`, or null for other lines (and English). */
+export function renameText(text: string, lang: AppLanguage): string | null {
+  if (lang === 'en' || !text.startsWith('RENAME: ')) return null;
+  if (RENAME_LINES.has(text)) return trUi(text, lang);
+  for (const [re, build] of RENAME_TEMPLATES) {
+    const m = re.exec(text);
+    if (m) {
+      const [key, values] = build(m);
+      return trFmt(key, values, lang);
+    }
+  }
+  return null;
+}
+
 export interface CommandChoice {
   readonly label: string;
   readonly labelDa?: string;
@@ -169,7 +207,8 @@ export interface CommandChoice {
 
 /** Text of an option chip. The PLINE prompt uses it too, so prompt and chip always use the same word. */
 export function commandChoiceLabel(opt: CommandChoice, command: string, lang: AppLanguage): string {
-  return lang === 'da' ? opt.labelDa ?? trUi(opt.label, lang, 'option') : commandOptionLabel(opt.label, command, lang);
+  if (lang === 'da' && opt.labelDa) return opt.labelDa;
+  return commandOptionLabel(opt.label, command, lang);
 }
 
 const PLINE_STEP = /^PLINE (Specify next point|Specify arc endpoint) \[[^\]]*\]( \(Enter to finish\))?:$/;
@@ -200,6 +239,7 @@ const PICK_STEP = /^(\S+): Select (.+) on the canvas \(click, or W\/C window\), 
 const PICKED_PROMPT = /^(\S+) (\d+) object\(s\) selected — click more or press Enter:$/;
 const PICKED_LINE = /^(\S+): (\d+) object\(s\) selected\.$/;
 const PICKED_ALL_LINE = /^(\S+): Selected all (\d+) unlocked visible object\(s\)\. Press Enter to continue\.$/;
+const PICKED_ALL_ERASE_LINE = /^(\S+): Selected all (\d+) unlocked visible object\(s\)\. Press Enter to erase\.$/;
 
 function pickStepPrompt(prompt: string, lang: AppLanguage): string | null {
   let m = PICK_STEP.exec(prompt);
@@ -228,6 +268,12 @@ function pickStepHistoryLine(line: string, lang: AppLanguage): string | null {
     return `${m[1]}: ${trFmt(n === 1 ? 'Selected the 1 unlocked visible object. Press Enter to continue.' : 'Selected all {count} unlocked visible objects. Press Enter to continue.',
       { count: n }, lang, 'tekstfejl')}`;
   }
+  m = PICKED_ALL_ERASE_LINE.exec(line);
+  if (m) {
+    const n = Number(m[2]);
+    return `${m[1]}: ${trFmt(n === 1 ? 'Selected the 1 unlocked visible object. Press Enter to erase.' : 'Selected all {count} unlocked visible objects. Press Enter to erase.',
+      { count: n }, lang, 'tekstfejl')}`;
+  }
   // REDO logs only the command word; say what it did (#327 punkt 15). UNDO without a label gets the same.
   if (line === 'REDO') return `REDO: ${trUi('Redid the last undone change.', lang, 'tekstfejl')}`;
   if (line === 'UNDO') return `UNDO: ${trUi('Undid the last change.', lang, 'tekstfejl')}`;
@@ -241,12 +287,50 @@ type PromptState = { prompt: string; promptDa?: string; name?: string; options?:
  * come first; a prompt they leave in English uses its `prompt.*` catalog key, which every language has (F9).
  */
 export function commandPrompt(state: PromptState, lang: AppLanguage): string {
+  const command = state.name ?? state.prompt.split(/[ :]/)[0];
+  const buttons = (list: string) => promptOptionList(list, state.options, command, lang);
   const shown = builtInPrompt(state, lang);
-  return shown === state.prompt ? catalogPrompt(state.prompt, lang) ?? shown : shown;
+  if (shown === state.prompt) return catalogPrompt(state.prompt, lang, buttons) ?? shown;
+  // An older translation copies the English [option list]; it shows the button words too (oversaet-prompter-rest).
+  return lang === 'en' || !state.options?.length ? shown
+    : shown.replace(/\[[^\][]*\]/g, (list) => (state.prompt.includes(list) ? buttons(list) : list));
+}
+
+/**
+ * An [option list] of a translated prompt with the words on the option buttons (oversaet-prompter-rest). A choice
+ * whose button word differs from the English one gets the key to type, as in LINE and PLINE: "[Odległość (D)]".
+ * A choice without a button stays as written.
+ */
+export function promptOptionList(list: string, options: readonly CommandChoice[] | undefined, command: string, lang: AppLanguage): string {
+  if (!options?.length) return list;
+  const same = (a: string, b: string) => a.toUpperCase() === b.toUpperCase();
+  const starts = (a: string, b: string) => b.length >= 3 && a.toUpperCase().startsWith(b.toUpperCase());
+  const choice = (item: string) => options.find((o) => same(o.label, item)) ?? options.find((o) => same(o.keyword, item))
+    ?? options.find((o) => starts(o.label, item) || starts(item, o.label));
+  // A default in <angle brackets> is what Enter chooses, so it shows the button word alone.
+  if (!/^\[.*\]$/s.test(list)) {
+    const opt = choice(list);
+    const label = opt && commandChoiceLabel(opt, command, lang);
+    return opt && label !== opt.label ? label! : list;
+  }
+  return `[${list.slice(1, -1).split('/').map((item) => {
+    const opt = choice(item);
+    if (!opt) return item;
+    const label = commandChoiceLabel(opt, command, lang);
+    // A button still in English, or a word that already names its key, e.g. "Drej +90° (R)".
+    if (label === opt.label) return item;
+    if (same(label, item) || label.includes('(')) return label;
+    return `${label} (${opt.keyword})`;
+  }).join('/')}]`;
 }
 
 function builtInPrompt({ prompt, promptDa, name, options }: PromptState, lang: AppLanguage): string {
   if (lang === 'en') return prompt;
+  // LAYMRG writes its prompts with historyLine, so they come from the cmd.history catalog (laymrg-retning-01).
+  if (prompt.startsWith('LAYMRG: ')) {
+    const merge = commandFileHistoryLine(prompt, lang);
+    if (merge !== null) return merge;
+  }
   const roomTag = roomTagText(prompt, lang);
   if (roomTag) return roomTag;
   const pdfClip = pdfClipText(prompt, lang);
@@ -273,6 +357,10 @@ function builtInPrompt({ prompt, promptDa, name, options }: PromptState, lang: A
   if (plan) return plan;
   const findBlocks = findBlocksText(prompt, lang);
   if (findBlocks) return findBlocks;
+  const renamed = renameText(prompt, lang);
+  if (renamed) return renamed;
+  const placement = placementPromptText(prompt, lang);
+  if (placement) return placement;
   const live = liveCommandText(prompt, lang, 'prompt');
   if (live) return live;
   // These pick instructions include the command prefix in the translation key.
@@ -287,7 +375,8 @@ function builtInPrompt({ prompt, promptDa, name, options }: PromptState, lang: A
   const pick = pickStepPrompt(prompt, lang);
   if (pick) return pick;
   const start = prompt.indexOf(' ') + 1;
-  if (prompt.startsWith('HATCH Pick internal point (')) {
+  // The first HATCH step has its own prompt.* key (catalogPrompt); other variants only translate the instruction.
+  if (prompt.startsWith('HATCH Pick internal point (') && !promptTemplate(prompt)) {
     return prompt.replace('Pick internal point', trUi('Pick internal point', lang));
   }
   const translated = trUi(prompt.slice(start), lang);
@@ -386,6 +475,10 @@ const messages = new Map([
   ['PLINE: Line mode is already on. Click the next point.', 'PLINE: Linjetilstand er allerede valgt. Klik på næste punkt.'],
   ['PLINE: Arc mode is already on. Type L for lines or C to close.', 'PLINE: Buetilstand er allerede valgt. Skriv L for linjer eller C for at lukke.'],
   ['PLINE: Arc mode is already on. Type L for lines.', 'PLINE: Buetilstand er allerede valgt. Skriv L for linjer.'],
+  ['PLINE: Zero-length segment ignored — specify a distinct next point.', 'PLINE: Linjestykke med længden 0 ignoreret. Angiv et andet næste punkt.'],
+  ['SPLINE: Fit point ignored — it is the same as the previous point.', 'SPLINE: Punktet er ignoreret, fordi det er det samme som det forrige.'],
+  ['XLINE: Pick a through point away from the first point.', 'XLINE: Vælg et gennemløbspunkt et andet sted end det første punkt.'],
+  ['RAY: Pick a through point away from the start point.', 'RAY: Vælg et gennemløbspunkt et andet sted end startpunktet.'],
   ['All polyline segments already undone.', 'Alle polylinjens segmenter er allerede fortrudt.'],
   ['POLYGON: Edge length must be > 0.', 'POLYGON: Kantens længde skal være større end 0.'],
   ['Radius must be > 0.', 'Radius skal være større end 0.'],
@@ -408,6 +501,8 @@ const COMPILE_ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FRE
 // user input, layer names and file names are copied unchanged into the {placeholders}.
 const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
   'COPYCLIP: No objects selected.',
+  'STRETCH: Crossing window — specify first corner.',
+  'STRETCH: Specify base point (click or type x,y · Esc to cancel).',
   'COPYCLIP: Block fields have unique names. Use Add Field to create another field.',
   'CUTCLIP: No unlocked objects selected.',
   'BOLTHOLES: Select at least one circle.',
@@ -419,6 +514,13 @@ const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
   'Zoomed to drawing extents.',
   'ZOOM WINDOW: Specify first corner of window.',
   'ZOOM: The window is too small — pick the opposite corner further away (or press F3 if OSNAP pulled both corners to the same point).',
+  // ZOOM Object / Previous and the steady-zoom limit far from 0,0 (zoom-meget-smaa-dele-01).
+  'Zoomed to the selected objects.',
+  'ZOOM: Select at least one object. Esc cancels.',
+  'ZOOM: The selected objects have no extents to zoom to.',
+  'Zoomed to the previous view.',
+  'ZOOM: No previous view.',
+  'ZOOM: Zoomed as close as the coordinates allow this far from 0,0. To zoom further, move the drawing nearer to 0,0.',
   'LINE: Zero-length segment ignored — specify a distinct next point.',
   'ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.',
   'ARRAYPATH: Select source object(s) and a valid path curve.',
@@ -454,6 +556,8 @@ const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
   'FILLET: The corner is already sharp — nothing changed.',
   'FILLET: The lines are parallel — there is no corner to make sharp.',
   'FILLET: The line and arc already meet — nothing changed.',
+  'FILLET: The arcs already meet — nothing changed.',
+  'FILLET: Radius 0 cannot make a sharp corner on a circle — set a radius greater than 0.',
   // Only AI builds show this welcome line. Browser builds must not ship its AI Chat text (verify-release-frontend).
   ...(COMPILE_ENABLE_AI
     ? ['Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.']
@@ -466,10 +570,6 @@ const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: R
   [/^Exported (".+")\.$/s, 'Exported {file}.', ['file']],
   [/^Invalid input (".*") for (-?[A-Z][A-Z0-9_]*)\.$/s, 'Invalid input {input} for {cmd}.', ['input', 'cmd']],
   [/^Zoomed by (\d*\.?\d+)x\.$/, 'Zoomed by {factor}x.', ['factor']],
-  [/^Pasted (\d+) object\(s\)\.$/, 'Pasted {count} object(s).', ['count']],
-  [/^Copied (\d+) object\(s\) to clipboard\.$/, 'Copied {count} object(s) to clipboard.', ['count']],
-  [/^Cut (\d+) object\(s\) to clipboard\.$/, 'Cut {count} object(s) to clipboard.', ['count']],
-  [/^Pasted (\d+) object\(s\) into active Trace\.$/, 'Pasted {count} object(s) into active Trace.', ['count']],
   [/^(Desk2D v\S+) (— Strictly 2D CAD Studio: .+)$/, (m) => `{version} ${m[2]}`, ['version']],
   [/^NEW: Opened blank (\w+) drawing (".+" \([^)]+\))\.$/, 'NEW: Opened blank {format} drawing {file}.', ['format', 'file']],
   [/^Already open: (".+")\. Switched to its tab\.$/s, 'Already open: {file}. Switched to its tab.', ['file']],
@@ -483,10 +583,14 @@ const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: R
   [/^ARRAYEDIT: Updated the array \((\d+) items\)\.$/, 'ARRAYEDIT: Updated the array ({count} items).', ['count']],
   // UNDO command results (#284). The command name, its options and keywords (ALL/ONE/NONE, ON/OFF) stay.
   [/^UNDO: Expected positive integer step count, got (".*")\.$/s, 'UNDO: Expected positive integer step count, got {input}.', ['input']],
-  [/^UNDO: Reverted (\d+) operation\(s\)\.$/, 'UNDO: Reverted {count} operation(s).', ['count']],
-  [/^UNDO Back: Reverted (\d+) operation\(s\) to mark\.$/, 'UNDO Back: Reverted {count} operation(s) to mark.', ['count']],
-  [/^UNDO Back: Reverted (\d+) operation\(s\) \(no mark set — reverted to start of history\)\.$/,
-    'UNDO Back: Reverted {count} operation(s) (no mark set — reverted to start of history).', ['count']],
+  // tekstfejl-samlekort-2: 1 operation / 2 operations; older "operation(s)" lines still match.
+  [/^UNDO: Reverted (\d+) operations?(?:\(s\))?\.$/,
+    (m) => (m[1] === '1' ? 'UNDO: Reverted 1 operation.' : 'UNDO: Reverted {count} operations.'), ['count']],
+  [/^UNDO Back: Reverted (\d+) operations?(?:\(s\))? to mark\.$/,
+    (m) => (m[1] === '1' ? 'UNDO Back: Reverted 1 operation to mark.' : 'UNDO Back: Reverted {count} operations to mark.'), ['count']],
+  [/^UNDO Back: Reverted (\d+) operations?(?:\(s\))? \(no mark set — reverted to start of history\)\.$/,
+    (m) => (m[1] === '1' ? 'UNDO Back: Reverted 1 operation (no mark set — reverted to start of history).'
+      : 'UNDO Back: Reverted {count} operations (no mark set — reverted to start of history).'), ['count']],
   [/^UNDO Control: Unrecognized mode (".*")\. Use ALL, ONE, or NONE\.$/s, 'UNDO Control: Unrecognized mode {input}. Use ALL, ONE, or NONE.', ['input']],
   [/^UNDO Control set to (\S+)\.$/, 'UNDO Control set to {mode}.', ['mode']],
   [/^UNDO Auto: Unrecognized mode (".*")\. Use ON or OFF\.$/s, 'UNDO Auto: Unrecognized mode {input}. Use ON or OFF.', ['input']],
@@ -499,9 +603,21 @@ const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: R
   [/^JOIN: Merged (\d+) objects into (\d+) polyline(?:s|\(s\))?\.$/,
     (m) => (m[2] === '1' ? 'JOIN: Merged {count} objects into 1 polyline.' : 'JOIN: Merged {count} objects into {polylines} polylines.'),
     ['count', 'polylines']],
+  [/^JOIN: Merged (\d+) objects into (\d+) (lines?|arcs?|objects?)\.$/,
+    (m) => {
+      const kind = m[3].replace(/s$/, '');
+      return m[2] === '1' ? `JOIN: Merged {count} objects into 1 ${kind}.` : `JOIN: Merged {count} objects into {out} ${kind}s.`;
+    },
+    ['count', 'out']],
   [/^Merged (\d+) objects into (\d+) polyline(?:s|\(s\))?(?: \((\d+) had a gap\))?\.$/,
     (m) => `Merged {count} objects into ${m[2] === '1' ? '1 polyline' : '{polylines} polylines'}${m[3] ? ' ({gaps} had a gap)' : ''}.`,
     ['count', 'polylines', 'gaps']],
+  [/^Merged (\d+) objects into (\d+) (lines?|arcs?|objects?)(?: \((\d+) had a gap\))?\.$/,
+    (m) => {
+      const kind = m[3].replace(/s$/, '');
+      return `Merged {count} objects into ${m[2] === '1' ? `1 ${kind}` : `{out} ${kind}s`}${m[4] ? ' ({gaps} had a gap)' : ''}.`;
+    },
+    ['count', 'out', '', 'gaps']],
   [/^EXPLODE: Exploded (\d+) object\(s\) into (\d+) entities\.$/,
     (m) => (m[1] === '1' ? 'EXPLODE: Exploded 1 object into {entities} entities.' : 'EXPLODE: Exploded {count} objects into {entities} entities.'),
     ['count', 'entities']],
@@ -670,7 +786,7 @@ function floorPlanText(text: string, lang: AppLanguage, templates: ReadonlyArray
   for (const [re, key, names] of templates) {
     const m = re.exec(text);
     if (!m) continue;
-    if (!inCatalog(key)) return null;
+    if (!inCatalog(key, lang)) return null;
     const vars: Record<string, string> = {};
     names.forEach((name, i) => {
       const value = m[i + 1] ?? '';
@@ -695,6 +811,10 @@ const UNDO_LABEL_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: RegExp
   [/^Import redlines \((.*)\)$/s, 'Import redlines ({name})', ['name']],
   [/^(Hatch|Gradient) \(bridged (\S+) (\S+) gap\)$/, (m) => `${m[1]} (bridged {gap} {unit} gap)`, ['', 'gap', 'unit']],
   [/^Clean & prepare$/, 'Clean & prepare', []],
+  [/^Point style$/, 'Point style', []],
+  [/^Point size$/, 'Point size', []],
+  // maal-paa-valgt-lag-01: the layer for new dimensions (Dim Styles) and the one-click move in the result banner.
+  [/^(Layer for new dimensions|Move to current layer)$/, (m) => m[1], ['']],
   [/^(Section Style|Text Style|Apply Text Style|Dim Style|Active Dim Style|Apply Dim Style): (.*)$/s, (m) => `${m[1]}: {name}`, ['', 'name']],
   [/^Spell: (".*") → (".*")$/s, 'Spell: {from} → {to}', ['from', 'to']],
   [/^Overkill \((\d+)\)$/, 'Overkill ({count})', ['count']],
@@ -703,6 +823,8 @@ const UNDO_LABEL_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: RegExp
   [/^Flatten \((\d+)\)$/, 'Flatten ({count})', ['count']],
   [/^Burst \((\d+) blocks?\)$/, (m) => (m[1] === '1' ? 'Burst (1 block)' : 'Burst ({count} blocks)'), ['count']],
   [/^Find Blocks "(.*)" \((\d+)\)$/s, 'Find Blocks "{name}" ({count})', ['name', 'count']],
+  [/^Find & Replace \((".*") → (".*")\)$/s, 'Find & Replace ({from} → {to})', ['from', 'to']],
+  [/^Replace All \((\d+) × (".*")\)$/s, 'Replace All ({count} × {text})', ['count', 'text']],
 ];
 
 function fillCatalogTemplate(
@@ -715,7 +837,7 @@ function fillCatalogTemplate(
     const m = re.exec(line);
     if (!m) continue;
     const key = typeof template === 'string' ? template : template(m);
-    if (!inCatalog(key)) return null;
+    if (!inCatalog(key, lang)) return null;
     const values: Record<string, string> = {};
     names.forEach((name, i) => { if (name) values[name] = vars(name, m[i + 1]); });
     return trFmt(key, values, lang, 'log');
@@ -723,8 +845,8 @@ function fillCatalogTemplate(
   return null;
 }
 
-function inCatalog(key: string): boolean {
-  return Object.prototype.hasOwnProperty.call(UI_TRANSLATIONS.en, key);
+function inCatalog(key: string, lang: AppLanguage): boolean {
+  return hasUiKey(key, lang);
 }
 
 /** Catalog translation of a known history line, or null when the line is not one of them. */
@@ -768,6 +890,8 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (laserClean) return laserClean;
   const findBlocks = findBlocksText(line, lang);
   if (findBlocks) return findBlocks;
+  const renamed = renameText(line, lang);
+  if (renamed) return renamed;
   const live = liveCommandText(line, lang, 'log');
   if (live) return live;
   // Floor-plan lines (#255) before the command-runner templates (#297), which cover some of the same
@@ -775,6 +899,8 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
   // Danish PLACEBLOCK lines keep their own wording in danishHistoryLine.
   const plan = lang === 'da' && line.startsWith('PLACEBLOCK') ? null : floorPlanText(line, lang, FLOOR_PLAN_LOGS, 'log');
   if (plan) return plan;
+  const placement = placementPromptText(line, lang);
+  if (placement) return placement;
   const catalog = catalogHistoryLine(line, lang);
   if (catalog !== null) return catalog;
   const purge = purgeHistoryLine(line, lang);
@@ -895,19 +1021,6 @@ function danishMviewLine(line: string): string {
     .replace(/^MVIEW: New viewports will use scale (.+)\.$/, (_, value) => 'MVIEW: Målestok for nye visningsvinduer er ' + scale(value) + '.');
 }
 
-// DXF export simplification notes (writer.ts summarizeDxfExportSimplifications), shown after Batch export.
-const exportNotes = new Map([
-  ['leaders exported as polyline + solid arrowhead + text', 'ledere gemt som polylinje + udfyldt pilespids + tekst'],
-  ['tables exported as grid lines + text', 'tabeller gemt som gitterlinjer + tekst'],
-  ['MLINEs exported as parallel lines', 'MLINE gemt som parallelle linjer'],
-  ['MLINE wall openings kept as fixed geometry', 'åbninger i MLINE-vægge bevaret som fast geometri'],
-  ['WIPEOUTs exported as boundary polylines', 'WIPEOUT gemt som afgrænsende polylinjer'],
-  ['raster IMAGEs exported as boundary frames', 'rasterbilleder (IMAGE) gemt som rammer'],
-  ['gradients/regions exported as solid hatch + outline', 'gradienter/regioner gemt som udfyldt skravering + kontur'],
-  ['ARCTEXT exploded to per-glyph TEXT', 'ARCTEXT opdelt i TEXT pr. tegn'],
-  ['arc-length/jogged dimensions exported as primitives', 'buelængde- og knækmål gemt som enkeltelementer'],
-]);
-
 // LIST report rows (entityOps.ts formatEntityListReport). Only the fixed labels change;
 // layer names, block names and text values stay exactly as in the drawing.
 function danishListLine(line: string): string {
@@ -932,8 +1045,8 @@ function danishListLine(line: string): string {
   if (m) return `    Ved (${m[1]})  Højde=${m[2]}  ${m[3]}`;
   m = /^Block="(.*)" {2}At \(([^)]+)\) {2}Scale=\(([^)]+)\) {2}Rot=(\S+)$/.exec(row);
   if (m) return `    Blok="${m[1]}"  Ved (${m[2]})  Skala=(${m[3]})  Rotation=${m[4]}`;
-  m = /^DimType=(\S+) {2}Measured=(\S+)( {2}Override=".*")?$/.exec(row);
-  if (m) return `    Måltype=${m[1]}  Målt=${m[2]}${m[3] ? m[3].replace('  Override=', '  Erstatningstekst=') : ''}`;
+  m = /^DimType=(\S+) {2}Measured=(\S+)(?: {2}Text=(".*?"))?( {2}Override=".*")?$/.exec(row);
+  if (m) return `    Måltype=${m[1]}  Målt=${m[2]}${m[3] ? `  Måltekst=${m[3]}` : ''}${m[4] ? m[4].replace('  Override=', '  Erstatningstekst=') : ''}`;
   m = /^Area=(\S+)$/.exec(row);
   if (m) return `    Areal=${m[1]}`;
   return line;
@@ -968,19 +1081,26 @@ export function drawingCounts(entities: number, layers: number): string {
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
+/** The sentence OVERKILL adds when it left hidden objects alone, e.g. "2 hidden objects were skipped." */
+export function overkillHiddenText(hidden: number, lang: AppLanguage = 'en'): string {
+  if (lang === 'da') return hidden === 1 ? '1 skjult objekt blev sprunget over.' : `${hidden} skjulte objekter blev sprunget over.`;
+  return hidden === 1 ? '1 hidden object was skipped.' : `${hidden} hidden objects were skipped.`;
+}
+
 /** Plain-language OVERKILL result with correct singular/plural in English and Danish. */
-export function overkillSummary(removed: number, merged: number, checked: number, lang: AppLanguage = 'en'): string {
+export function overkillSummary(removed: number, merged: number, checked: number, lang: AppLanguage = 'en', hidden = 0): string {
   const da = lang === 'da';
+  const skipped = hidden > 0 ? ` ${overkillHiddenText(hidden, lang)}` : '';
   if (removed === 0 && merged === 0) {
-    return da
+    return (da
       ? `Ingen dubletter eller overlap fundet (${count(checked, 'objekt', 'objekter')} kontrolleret).`
-      : `No duplicates or overlaps found (${count(checked, 'object', 'objects')} checked).`;
+      : `No duplicates or overlaps found (${count(checked, 'object', 'objects')} checked).`) + skipped;
   }
   const parts: string[] = [];
   if (removed > 0) parts.push(da ? `fjernede ${count(removed, 'dublet', 'dubletter')}` : `removed ${count(removed, 'duplicate', 'duplicates')}`);
   if (merged > 0) parts.push(da ? `samlede ${count(merged, 'overlappende linje', 'overlappende linjer')}` : `merged ${count(merged, 'overlapping line', 'overlapping lines')}`);
   const text = parts.join(da ? ' og ' : ' and ');
-  return text.charAt(0).toUpperCase() + text.slice(1) + '.';
+  return text.charAt(0).toUpperCase() + text.slice(1) + '.' + skipped;
 }
 
 /** Scope shown in the OVERKILL log line, e.g. "selection, 3 objects" or "whole drawing". */
@@ -991,6 +1111,11 @@ export function overkillScope(selected: number | null, lang: AppLanguage = 'en')
 
 /** Translate an English overkillSummary() sentence. Returns null for any other text. */
 function danishOverkillSummary(text: string): string | null {
+  const hidden = / (\d+) hidden objects? (?:was|were) skipped\.$/.exec(text);
+  if (hidden) {
+    const head = danishOverkillSummary(text.slice(0, hidden.index));
+    return head === null ? null : `${head} ${overkillHiddenText(Number(hidden[1]), 'da')}`;
+  }
   const none = /^No duplicates or overlaps found \((\d+) objects? checked\)\.$/.exec(text);
   if (none) return overkillSummary(0, 0, Number(none[1]), 'da');
   const done = /^(?:Removed (\d+) duplicates?)?(?: and )?(?:[Mm]erged (\d+) overlapping lines?)?\.$/.exec(text);
@@ -1014,13 +1139,13 @@ export function danishHistoryLine(line: string): string {
   if (rotated) return `ROTATE: ${rotated[1] === 'Rotated' ? 'Drejede' : 'Kopierede og drejede'} ${rotated[2]} ${rotated[2] === '1' ? 'objekt' : 'objekter'} ${rotated[3]}°.`;
   // The select step and results shared by MOVE, COPY, ROTATE, SCALE and MIRROR (same wording as ARRAY).
   const objects = (n: string) => `${n} ${n === '1' ? 'objekt' : 'objekter'}`;
-  const miss = /^(MOVE|COPY|ROTATE|SCALE|MIRROR): No object at click point\. Click object or press Enter when done\.$/.exec(line);
+  const miss = /^(MOVE|COPY|ROTATE|SCALE|MIRROR|ERASE): No object at click point\. Click object or press Enter when done\.$/.exec(line);
   if (miss) return `${miss[1]}: Intet objekt her. Klik på et objekt eller afslut med Enter.`;
-  const none = /^(MOVE|COPY|ROTATE|SCALE|MIRROR): Cancelled \(select at least (\d+) objects?\)\.$/.exec(line);
+  const none = /^(MOVE|COPY|ROTATE|SCALE|MIRROR|ERASE): Cancelled \(select at least (\d+) objects?\)\.$/.exec(line);
   if (none) return `${none[1]}: Annulleret (vælg mindst ${objects(none[2])}).`;
-  const chosen = /^(MOVE|COPY|ROTATE|SCALE|MIRROR): (\d+) object\(s\) selected\.$/.exec(line);
+  const chosen = /^(MOVE|COPY|ROTATE|SCALE|MIRROR|ERASE): (\d+) object\(s\) selected\.$/.exec(line);
   if (chosen) return `${chosen[1]}: ${objects(chosen[2])} valgt.`;
-  const help = /^(MOVE|COPY|ROTATE|SCALE|MIRROR): Click objects, type x,y \/ ALL \/ L \/ P \/ W \/ C, then press Enter\.$/.exec(line);
+  const help = /^(MOVE|COPY|ROTATE|SCALE|MIRROR|ERASE): Click objects, type x,y \/ ALL \/ L \/ P \/ W \/ C, then press Enter\.$/.exec(line);
   if (help) return `${help[1]}: Klik på objekter, eller skriv x,y / ALL / L / P / W / C, og tryk Enter.`;
   const moved = /^MOVE: Displaced (\d+) object\(s\) by \((.+)\)\.$/.exec(line);
   if (moved) return `MOVE: Flyttede ${objects(moved[1])} med (${moved[2]}).`;
@@ -1034,11 +1159,20 @@ export function danishHistoryLine(line: string): string {
   const onOff = /^Invalid input (".*") for (\w+) \(use ON or OFF\)\.$/.exec(line);
   if (onOff) return `Ugyldigt input ${onOff[1]} til ${onOff[2]} (brug ON eller OFF).`;
   if (line === LIST_REPORT_HEADER || line.startsWith('  ')) return danishListLine(line);
+  // Dim Styles panel results (Wave1ToolPanels.tsx); the style name stays as written.
+  const dimSaved = /^DIMSTYLE: Saved & activated "(.*)"\.$/.exec(line);
+  if (dimSaved) return `DIMSTYLE: Gemte og aktiverede "${dimSaved[1]}".`;
+  const dimApplied = /^DIMSTYLE: Applied "(.*)" to (\d+) existing dimension\(s\)\.$/.exec(line);
+  if (dimApplied) return `DIMSTYLE: Anvendte "${dimApplied[1]}" på ${dimApplied[2]} eksisterende mål.`;
+  const dimActive = /^DIMSTYLE: Active dimension style set to "(.*)"\.$/.exec(line);
+  if (dimActive) return `DIMSTYLE: Aktuel målstil er nu "${dimActive[1]}".`;
   // Same wording as the "N objekter valgt — klik på flere" prompt above.
   const picked = /^(\w+): (\d+) object\(s\) selected\.$/.exec(line);
   if (picked) return `${picked[1]}: ${objects(picked[2])} valgt.`;
   const all = /^(\w+): Selected all (\d+) unlocked visible object\(s\)\. Press Enter to continue\.$/.exec(line);
   if (all) return `${all[1]}: Valgte alle ${all[2]} ulåste, synlige ${all[2] === '1' ? 'objekt' : 'objekter'}. Tryk Enter for at fortsætte.`;
+  const allErase = /^(\w+): Selected all (\d+) unlocked visible object\(s\)\. Press Enter to erase\.$/.exec(line);
+  if (allErase) return `${allErase[1]}: Valgte alle ${allErase[2]} ulåste, synlige ${allErase[2] === '1' ? 'objekt' : 'objekter'}. Tryk Enter for at slette.`;
   const compared = /^DWGCOMPARE: (".*") \((newer|older)\) compared with (".*"): (?:(\d+) removed, (\d+) added, (\d+) moved, (\d+) unchanged\.|(Move matching incomplete\. Run Compare again with fewer objects\.))$/.exec(line);
   if (compared) {
     const outcome = compared[8]
@@ -1085,7 +1219,7 @@ export function danishHistoryLine(line: string): string {
   if (line === 'SAVEALL cancelled.') return 'Gem alle afbrudt.';
   if (line === 'CLOSE cancelled (drawing was not saved).') return 'Fanen forbliver åben. Tegningen blev ikke gemt.';
   if (line === 'CLOSE cancelled.') return 'Lukning annulleret.';
-  if (line.startsWith('BLOCK "')) return line.replace(/^BLOCK (".+") defined \((\d+) entities\)\.$/,
+  if (line.startsWith('BLOCK "')) return line.replace(/^BLOCK (".+") defined \((\d+) entit(?:y|ies)\)\.$/,
     (_, name, n) => `BLOCK · Blokken ${name} oprettet med ${n} ${n === '1' ? 'objekt' : 'objekter'}.`);
   if (line.startsWith('INSERT: Placed block ')) return line.replace(
     /^INSERT: Placed block (".*") at (\(.*\))\.$/, 'INSERT · Blokken $1 placeret ved $2.');
@@ -1130,7 +1264,7 @@ export function danishHistoryLine(line: string): string {
   if (line.startsWith('BSAVE: Saved ')) return line.replace(/^BSAVE: Saved .+ to (".*")\. All inserts updated\.$/, 'BSAVE · Blokken $1 er gemt. Alle indsættelser er opdateret.');
   const saved = danishSaveLine(line);
   if (saved) return saved;
-  const exported = /^(BATCHEXPORT|EXPORTALLPDF): Exported (\d+) (drawing|sheet)\(s\) to (".+") \((\d+) bytes\)\.$/.exec(line);
+  const exported = /^(BATCHEXPORT|EXPORTALLPDF): Exported (\d+) (drawing|sheet)(?:s|\(s\))? to (".+") \((\d+) bytes\)\.$/.exec(line);
   if (exported) {
     const unit = exported[3] === 'sheet' ? 'ark' : exported[2] === '1' ? 'tegning' : 'tegninger';
     return `${exported[1]}: Eksporterede ${exported[2]} ${unit} til ${exported[4]} (${exported[5]} byte).`;
@@ -1138,7 +1272,8 @@ export function danishHistoryLine(line: string): string {
   if (line === 'BATCHEXPORT: Select at least one open drawing to export.') return 'BATCHEXPORT: Vælg mindst én åben tegning at eksportere.';
   const notice = /^Batch export notice: ([^:]+): (.+)\.$/.exec(line);
   if (notice) {
-    const notes = notice[2].split('; ').map(n => exportNotes.get(n) ?? n).join('; ');
+    // DXF export notes (writer.ts summarizeDxfExportSimplifications) use the `app.history::` catalog words, as the batch notice does.
+    const notes = notice[2].split('; ').map(n => trUi(n, 'da', 'app.history')).join('; ');
     return `Batch-eksport, bemærk: ${notice[1]}: ${notes}.`;
   }
   if (line.startsWith('ARRAY')) return line
@@ -1165,7 +1300,11 @@ export function danishHistoryLine(line: string): string {
   if (line.startsWith('POLYGON ')) return line
     .replace(/^POLYGON created \((\d+) sides, R=(.+)\)\.$/, 'POLYGON oprettet ($1 sider, R=$2).')
     .replace(/^POLYGON \(Edge\) created \((\d+) sides, edge=(.+)\)\.$/, 'POLYGON oprettet ($1 sider, kantlængde $2).');
-  if (line.startsWith('OFFSET: ')) return line.replace(/^OFFSET: Created offset copy at distance (.+)\.$/, 'OFFSET: Parallel kopi oprettet med afstanden $1.');
+  if (line.startsWith('OFFSET: ')) return line
+    .replace(/^OFFSET: Created offset copy at distance (.+)\.$/, 'OFFSET: Parallel kopi oprettet med afstanden $1.')
+    .replace(/^OFFSET: Created (\d+) offset parts at distance (.+)\.$/, 'OFFSET: $1 parallelle dele oprettet med afstanden $2.')
+    .replace(/^OFFSET: Source shape crosses itself — offset skipped\.$/, 'OFFSET: Kildeformen krydser sig selv — forskydning sprunget over.')
+    .replace(/^OFFSET: No room left at this distance\.$/, 'OFFSET: Ingen plads tilbage ved denne afstand.');
   if (line.startsWith('NEW: ')) return line.replace(/^NEW: Opened blank (\w+) drawing (".+" \([^)]+\))\.$/, 'Åbnede en tom $1-tegning $2.');
   if (line.startsWith('DIM')) return line.replace(/^(DIMLINEAR|DIMALIGNED) created( \(associative\))?\.$/,
     (_, name, linked) => name + (linked ? ' oprettet (associativt).' : ' oprettet.'));

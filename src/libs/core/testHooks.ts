@@ -8,6 +8,9 @@
  * completely tree-shakes this entire module out of shipped production artifacts.
  */
 
+import type { AppLanguage } from './i18n';
+import type { UiCatalogProbeResult } from './uiCatalogProbe';
+
 export const TEST_HOOKS_ENABLED: boolean =
   typeof __FREE2DCAD_TEST_HOOKS__ !== 'undefined' && __FREE2DCAD_TEST_HOOKS__ === true;
 
@@ -73,6 +76,8 @@ export interface TestStateSummary {
   redoDepth: number;
   camera: { x: number; y: number; zoom: number };
   lastLogs: string[];
+  /** Marks drawn on the canvas by the result feedback (e.g. the open gap of a failed HATCH click). */
+  uxMarkers?: Array<{ kind: string; label?: string }>;
   bridgeState: TestBridgeState;
   overlayState: TestOverlayState;
 }
@@ -94,6 +99,8 @@ export interface Desk2dTestHookApi {
   getAutosaveRevision: () => TestAutosaveRevision;
   worldToScreen: (wx: number, wy: number, paneIdx?: number) => { x: number; y: number } | null;
   screenToWorld: (sx: number, sy: number, paneIdx?: number) => { x: number; y: number } | null;
+  /** On a layout: sheet millimetres → canvas pixels, with the canvas size (null in Model). */
+  paperToScreen: (mx: number, my: number) => { x: number; y: number; width: number; height: number } | null;
   getPaneRects: () => Array<{ index: number; x: number; y: number; w: number; h: number }>;
   /** Constraint badges of the active pane in viewport-element coordinates (Suite 08 badge clicks). */
   getConstraintBadges: () => Array<{ constraintId: string; text: string; x: number; y: number; w: number; h: number; overflowCount?: number }>;
@@ -105,6 +112,12 @@ export interface Desk2dTestHookApi {
   isBridgeDebounceHeld: () => boolean;
   getMutant: () => string | null;
   setMutant: (id: string | null) => void;
+  /** Ask for the web desktop-app suggestion now, as after a save (it never comes on its own in test builds). */
+  requestDesktopNudge: () => void;
+  /** Built-version check: every UI text in `lang` with the shipped (trimmed) catalog vs the full source catalog. */
+  probeUiCatalog: (lang: AppLanguage, fullEnglish: Record<string, string>) => Promise<UiCatalogProbeResult>;
+  /** Inject passive/background command-history lines (E2E scroll-retention test hook). */
+  appendPassiveLogs: (lines: string[]) => void;
 }
 
 export interface TestHookProviders {
@@ -116,11 +129,14 @@ export interface TestHookProviders {
   syncViewport?: () => void;
   worldToScreen?: (wx: number, wy: number, paneIdx?: number) => { x: number; y: number } | null;
   screenToWorld?: (sx: number, sy: number, paneIdx?: number) => { x: number; y: number } | null;
+  paperToScreen?: (mx: number, my: number) => { x: number; y: number; width: number; height: number } | null;
   getPaneRects?: () => Array<{ index: number; x: number; y: number; w: number; h: number }>;
   getConstraintBadges?: () => Array<{ constraintId: string; text: string; x: number; y: number; w: number; h: number; overflowCount?: number }>;
   getEntityGeometry?: (id: string) => unknown;
   findNonFiniteGeometry?: () => NonFiniteGeometryFinding[];
   serializeActiveProject?: () => string | null;
+  requestDesktopNudge?: () => void;
+  appendPassiveLogs?: (lines: string[]) => void;
   getBridgeLiveRefs?: () => {
     serverEpoch: string | null;
     serverVersion: number | null;
@@ -310,12 +326,14 @@ export function ensureWindowTestApi(): void {
       providers.syncViewport?.();
       return providers.screenToWorld?.(sx, sy, paneIdx) ?? null;
     },
+    paperToScreen: (mx, my) => providers.paperToScreen?.(mx, my) ?? null,
     // Raw published pane state, deliberately not synced: 8.G[viewport_placement] uses it to see a pending resize.
     getPaneRects: () => providers.getPaneRects?.() ?? [],
     getConstraintBadges: () => providers.getConstraintBadges?.() ?? [],
     getEntityGeometry: (id) => providers.getEntityGeometry?.(id) ?? null,
     findNonFiniteGeometry: () => providers.findNonFiniteGeometry?.() ?? [],
     serializeActiveProject: () => providers.serializeActiveProject?.() ?? null,
+    requestDesktopNudge: () => providers.requestDesktopNudge?.(),
     holdBridgeDebounce() {
       bridgeDebounceHeld = true;
     },
@@ -330,6 +348,13 @@ export function ensureWindowTestApi(): void {
     setMutant(id: string | null) {
       if (!MUTANT_HARNESS_ENABLED) return;
       activeMutantId = id && id.trim() ? id.trim() : null;
+    },
+    async probeUiCatalog(lang, fullEnglish) {
+      const { probeShippedUiCatalog } = await import('./uiCatalogProbe');
+      return probeShippedUiCatalog(lang, fullEnglish);
+    },
+    appendPassiveLogs(lines) {
+      providers.appendPassiveLogs?.(lines);
     },
   };
 

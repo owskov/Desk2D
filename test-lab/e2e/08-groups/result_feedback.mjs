@@ -124,6 +124,7 @@ export default {
           await p.getByTestId('result-feedback-send').click();
           await p.getByTestId('result-feedback-thanks').waitFor({ timeout: 4000 });
           const thanks = await p.locator('h2').innerText();
+          assert((await page.getByTestId('feedback-email-question').count()) === 0, 'The result card must not ask "Add your email?"');
           assert(/Thank you/.test(thanks) && !/Did you get/.test(thanks), `Thanks card should replace the question heading: ${thanks}`);
           assert(await page.evaluate(() => document.activeElement?.getAttribute('data-testid') === 'result-feedback-close'),
             'After Send, focus must stay in the card (close button), not fall to the page');
@@ -148,27 +149,55 @@ export default {
           assert(await promptStaysAway(ctx, page), 'Question must not repeat right after an answer');
           return 'No repeat after 3 more exports';
         });
-        await recordStep('Feedback dialog', 'Ribbon Feedback > description > Send, without and with email', 'Email reminder, Send never blocked', async () => {
+        await recordStep('Feedback dialog', 'Ribbon Feedback > description > Send without email > "Add your email?" > Esc, Add email, Send without email', 'Asked before sending anonymously; nothing lost', async () => {
           const before = sent.length;
-          for (const email of ['', 'reply@example.com']) {
-            await page.getByTestId('ribbon-feedback').click();
-            await page.getByTestId('feedback-description').waitFor({ timeout: 3000 });
-            const reminder = page.getByTestId('feedback-email-reminder');
-            assert(/Add your email if you would like a reply/.test(await reminder.innerText()), 'Feedback dialog shows the email reminder while the field is empty');
-            await page.getByTestId('feedback-description').fill('Synthetic report: the plot preview flickers.');
-            if (email) {
-              await page.getByPlaceholder(/name@example\.com/).fill(email);
-              assert((await reminder.count()) === 0, 'Reminder disappears once an email is typed');
-            }
-            await page.getByRole('button', { name: /^Send (Bug Report|Feature Request)$/ }).click();
+          const question = page.getByTestId('feedback-email-question');
+          const desc = page.getByTestId('feedback-description');
+          const send = () => page.getByRole('button', { name: /^Send (Bug Report|Feature Request)$/ }).click();
+          const closeSuccess = async () => {
             await page.getByTestId('feedback-success').waitFor({ timeout: 5000 });
             await page.keyboard.press('Escape');
             await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
-          }
+          };
+          await page.getByTestId('ribbon-feedback').click();
+          await desc.waitFor({ timeout: 3000 });
+          const reminder = page.getByTestId('feedback-email-reminder');
+          assert(/Add your email if you would like a reply/.test(await reminder.innerText()), 'Feedback dialog shows the email reminder while the field is empty');
+          await desc.fill('Synthetic report: the plot preview flickers.');
+          // 1. Send with an empty email asks first; Esc goes back to the form with the text intact, nothing sent.
+          await send();
+          await question.waitFor({ timeout: 2000 });
+          assert(/^Add your email\?$/.test(await question.locator('h4').innerText()), 'Question title');
+          assert(/so we can contact you/.test(await question.locator('p').innerText()), 'Question explains why');
+          await page.keyboard.press('Escape');
+          await question.waitFor({ state: 'detached', timeout: 2000 });
+          assert((await desc.inputValue()) === 'Synthetic report: the plot preview flickers.', 'Esc on the question lost the text');
+          assert(sent.length === before, 'Esc on the question must send nothing');
+          // 2. "Add email" (mouse) puts the cursor in the email field; typing there and Send goes straight through.
+          await send();
+          await question.waitFor({ timeout: 2000 });
+          // A user types straight away: no wait between the click and the first key (User Test R4 lost typed emails).
+          await page.getByRole('button', { name: 'Add email', exact: true }).click();
+          await page.keyboard.type('reply@example.com');
+          await question.waitFor({ state: 'detached', timeout: 2000 });
+          const typed = await page.locator('.modal-card input[inputmode="email"]').inputValue();
+          assert(typed === 'reply@example.com', `"Add email" must put the cursor in the email field at once; the field got "${typed}"`);
+          assert((await reminder.count()) === 0, 'Reminder disappears once an email is typed');
+          await send();
+          assert((await question.count()) === 0, 'No question when an email is filled in');
+          await closeSuccess();
+          // 3. "Send without email" (mouse) sends anonymously as before.
+          await page.getByTestId('ribbon-feedback').click();
+          await desc.waitFor({ timeout: 3000 });
+          await desc.fill('Synthetic report: anonymous on purpose.');
+          await send();
+          await question.waitFor({ timeout: 2000 });
+          await page.getByRole('button', { name: 'Send without email', exact: true }).click();
+          await closeSuccess();
           assert(sent.length === before + 2, `Expected two dialog reports, got ${sent.length - before}`);
-          assert(!/name="contactEmail"/.test(sent[before].body), 'Report without email must not carry contactEmail');
-          assert(/name="contactEmail"\r\n\r\nreply@example\.com/.test(sent[before + 1].body), 'Report with email must carry it');
-          return 'Feedback dialog: reminder visible while empty, hidden after typing; Send works without and with email';
+          assert(/name="contactEmail"\r\n\r\nreply@example\.com/.test(sent[before].body), 'Report with email must carry it');
+          assert(!/name="contactEmail"/.test(sent[before + 1].body) && /anonymous on purpose/.test(sent[before + 1].body), 'Report sent without email must not carry contactEmail');
+          return 'Feedback dialog: empty email asks first; Esc keeps the text; Add email focuses the field and sends with it; Send without email sends anonymously';
         });
         assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Console/page errors (profile A)');
       } finally {

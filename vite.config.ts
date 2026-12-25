@@ -4,6 +4,15 @@ import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { trimIdentityUiEntries } from './src/libs/core/uiCatalogTrim';
+
+/**
+ * Language chunks: every UI catalog except English (`src/locales/ui/<lang>.json`) and every F1 Help catalog
+ * (`src/locales/help/<lang>.json`) is its own chunk, named `assets/locale-ui-<lang>-<hash>.js` /
+ * `assets/locale-help-<lang>-<hash>.js`, so the Service Worker can tell them apart from the app's own chunks.
+ */
+const LOCALE_MODULE_RE = /\/src\/locales\/(ui|help)\/([a-z]{2})\.json$/;
+const LOCALE_CHUNK_RE = /^locale-(ui|help)-([a-z]{2})-[A-Za-z0-9_-]+\.js$/;
 
 /**
  * Stamps `sw.js` in the resolved build output directory with:
@@ -30,18 +39,26 @@ function stampSwCacheVersion(): Plugin {
       const indexHtml = fs.readFileSync(indexPath, 'utf8');
       let swSrc = fs.readFileSync(swPath, 'utf8');
 
-      // Enumerate all built JS & CSS chunks under `assets/` deterministically
+      // Enumerate all built JS & CSS chunks under `assets/` deterministically. Language chunks are not precached
+      // as a whole: the worker stores only the language in use (`LOCALE_ASSETS` in `public/sw.js`).
       const assetsDir = path.join(resolvedOut, 'assets');
       const builtAssets: string[] = [];
+      const localeAssets: Record<string, string[]> = {};
       if (fs.existsSync(assetsDir)) {
         for (const entry of fs.readdirSync(assetsDir).sort()) {
-          if (entry.endsWith('.js') || entry.endsWith('.css')) {
+          const locale = LOCALE_CHUNK_RE.exec(entry);
+          if (locale) {
+            (localeAssets[locale[2]] ??= []).push(`./assets/${entry}`);
+          } else if (entry.endsWith('.js') || entry.endsWith('.css')) {
             builtAssets.push(`./assets/${entry}`);
           }
         }
       }
       if (swSrc.includes('__FREE2DCAD_BUILD_ASSETS__')) {
         swSrc = swSrc.replace(/'__FREE2DCAD_BUILD_ASSETS__'/g, JSON.stringify(builtAssets));
+      }
+      if (swSrc.includes('__DESK2D_LOCALE_ASSETS__')) {
+        swSrc = swSrc.replace(/'__DESK2D_LOCALE_ASSETS__'/g, JSON.stringify(localeAssets));
       }
 
       // Same build ID as the page bundle, so a running page can tell when its Service Worker comes from another build.
@@ -54,6 +71,8 @@ function stampSwCacheVersion(): Plugin {
           .update('\n')
           .update(builtAssets.join('\n'))
           .update('\n')
+          .update(JSON.stringify(localeAssets))
+          .update('\n')
           .update(swSrc)
           .digest('hex')
           .slice(0, 12);
@@ -65,12 +84,49 @@ function stampSwCacheVersion(): Plugin {
 }
 
 /**
+ * Catalog keys that only AI script help (AISCRIPT) uses. AISCRIPT is compiled out wherever the desktop-only
+ * labels are (SCRIPT_AI_COMPILED in ScriptConsolePanel.tsx), so its texts leave those catalogs too. A key that
+ * any other source file also contains stays, so shared labels such as "Save" keep their translation.
+ */
+function aiScriptOnlyKeys(): Set<string> {
+  const src = path.resolve(__dirname, 'src');
+  const own = path.join(src, 'components', 'ScriptAiAssist.tsx');
+  const keys = new Set(
+    [...fs.readFileSync(own, 'utf8').matchAll(/'((?:[^'\\\r\n]|\\.)+)'/g)].map((m) => m[1].replace(/\\(.)/g, '$1')),
+  );
+  for (const file of fs.readdirSync(src, { recursive: true }) as string[]) {
+    const full = path.join(src, file);
+    if (full === own || !/\.tsx?$/.test(file) || /\.test\.tsx?$/.test(file)) continue;
+    const text = fs.readFileSync(full, 'utf8');
+    for (const key of keys) if (text.includes(key)) keys.delete(key);
+  }
+  return keys;
+}
+
+/**
+ * Production builds keep only the English UI entries that differ from their key (see `src/libs/core/uiCatalogTrim.ts`):
+ * about 9,000 of the 10,000 entries only repeat the key, and `tUi`/`trUi` give the same text without them. Vitest
+ * keeps the whole file, so catalog tests still see every key.
+ */
+function trimEnglishUiCatalog(): Plugin {
+  return {
+    name: 'trim-english-ui-catalog',
+    enforce: 'pre',
+    transform(source, id) {
+      if (process.env.VITEST || !/\/src\/locales\/ui\/en\.json$/.test(id)) return null;
+      return { code: JSON.stringify(trimIdentityUiEntries(JSON.parse(source) as Record<string, string>)), map: null };
+    },
+  };
+}
+
+/**
  * When `VITE_ENABLE_AI` is not `'true'` (default v1 build), swaps `AiAssistantPanel` for a tiny no-op stub
  * so Rollup completely tree-shakes `AiAssistantPanel.tsx` and `src/libs/agent/` out of `dist/` while keeping
  * all v2 AI/MCP source files and Vitest unit tests 100% intact in git.
  */
 function gateAiPanelForV1(enableAi: boolean, enableMcp: boolean): Plugin {
   const stubPath = path.resolve(__dirname, 'src/components/AiAssistantPanelStub.tsx');
+  let aiScriptKeys: Set<string> | undefined;
   return {
     name: 'gate-ai-panel-v1',
     enforce: 'pre',
@@ -79,6 +135,7 @@ function gateAiPanelForV1(enableAi: boolean, enableMcp: boolean): Plugin {
     transform(source, id) {
       if (enableMcp || !/\/src\/locales\/ui\/[a-z]+\.json$/.test(id)) return null;
       const messages = JSON.parse(source) as Record<string, string>;
+      aiScriptKeys ??= aiScriptOnlyKeys();
       for (const key of Object.keys(messages)) {
         if (key.startsWith('agentConnect::') || key.includes('AICONNECT') ||
             key.includes('Connect AI Agent') || key.includes('AI Chat') ||
@@ -87,7 +144,10 @@ function gateAiPanelForV1(enableAi: boolean, enableMcp: boolean): Plugin {
             key.startsWith('AI Provider') || key.startsWith('AI & Voice') ||
             key.startsWith('AI &amp; Voice') || key.startsWith('2D CAD AI &amp; Voice') ||
             key.startsWith('Live Co-pilot Bridge') ||
-            key.includes('AISCRIPT') || key === 'AI Script') {
+            key.includes('AISCRIPT') || key === 'AI Script' ||
+            // AI script help: its own panel, and its lines in Scripts & Macros and the history.
+            aiScriptKeys.has(key) || key.includes('AI script') || key.startsWith('AI suggestion') ||
+            key === 'Send error to AI') {
           delete messages[key];
         }
       }
@@ -291,8 +351,18 @@ export default defineConfig({
     __FREE2DCAD_TEST_HOOKS__: JSON.stringify(enableTestHooks),
     __FREE2DCAD_MUTANT_HARNESS__: JSON.stringify(enableMutantHarness),
   },
-  plugins: [patchLibreDwgNoEval(), gateAiPanelForV1(enableAiBuild, enableMcpBuild), react(), stampSwCacheVersion(), transformV2Headers(enableAiBuild), academyPosters()],
+  plugins: [patchLibreDwgNoEval(), gateAiPanelForV1(enableAiBuild, enableMcpBuild), trimEnglishUiCatalog(), react(), stampSwCacheVersion(), transformV2Headers(enableAiBuild), academyPosters()],
   worker: { plugins: () => [emptyWorkerUiCatalogs()] },
+  build: {
+    rollupOptions: {
+      output: {
+        chunkFileNames: (chunk) => {
+          const locale = chunk.facadeModuleId ? LOCALE_MODULE_RE.exec(chunk.facadeModuleId.replace(/\\/g, '/')) : null;
+          return locale ? `assets/locale-${locale[1]}-${locale[2]}-[hash].js` : 'assets/[name]-[hash].js';
+        },
+      },
+    },
+  },
   resolve: {
     alias: {
       '@geom': path.resolve(__dirname, 'src/libs/geom'),
@@ -313,6 +383,11 @@ export default defineConfig({
     include: ['src/**/*.test.ts', 'mcp-server/**/*.test.ts', 'test-lab/**/*.test.mjs'],
     // test-lab/.builds holds extracted source trees from the client ID acceptance test; their tests are not ours.
     exclude: ['**/node_modules/**', '**/dist/**', 'test-lab/.builds/**'],
-    testTimeout: process.env.CI ? 30000 : 15000,
+    setupFiles: ['src/test-support/i18nSetup.ts'],
+    // Hang guards only, never speed checks: a busy PC (other teams' builds, coverage, a full test lab) can make an
+    // ordinary test take many times its usual time. Speed is checked with growth checks that compare two input
+    // sizes under the same load (src/test-support/growth.ts), so these limits only stop a test that never ends.
+    testTimeout: 600_000,
+    hookTimeout: 600_000,
   },
 });

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { expectGrowth } from '../../test-support/growth';
 import { booleanLoops2D } from './boolean2d';
 import { subtractEachLoops2D, type SubtractEachStats } from './booleanSequential';
 import type { Point2D } from './types';
@@ -231,6 +232,28 @@ describe('subtractEachLoops2D (F-031: stencil bridges without re-tracing the who
     expect(stats.retracedLoops / (reg.cutters.length - 1)).toBeLessThan(16);
   });
 
+  it('near-threshold islands far from the bridges cost nothing per step at an unchanged tolerance (growth 16 -> 64)', () => {
+    // Re-tracing every such island at every bridge grew with the square of the islands (bank-f-002-04).
+    const field = (islands: number): Region => {
+      const base = region(17, islands / 4, 4, 40);
+      const [h0, , h2] = base.loops[0];
+      base.loops[0] = [
+        { x: h0.x - 5, y: h0.y - 5 },
+        { x: h2.x + 5, y: h0.y - 5 },
+        { x: h2.x + 5, y: h2.y + 5 },
+        { x: h0.x - 5, y: h2.y + 5 },
+      ];
+      return withNearThresholdFeatures(base);
+    };
+    expectGrowth({
+      label: 'subtractEachLoops2D, near-threshold islands',
+      sizes: [16, 64],
+      prepare: (islands) => field(islands),
+      measure: (reg) => subtractEachLoops2D(reg.loops, reg.cutters, { mode: 'local' }),
+      check: (got, islands) => expect(got.length).toBeGreaterThan(islands),
+    });
+  }, 60_000);
+
   it('re-traces near-threshold loops again after a cutter shrinks the region (new tolerance)', () => {
     const base = region(15, 6, 5, 44, { long: 2 });
     const reg = withNearThresholdFeatures(base);
@@ -254,6 +277,52 @@ describe('subtractEachLoops2D (F-031: stencil bridges without re-tracing the who
     const got = subtractEachLoops2D(reg.loops, cutters, { mode: 'local', stats });
     expect(stats.path).toBe('local');
     expect(got).toEqual(plain(reg.loops, cutters));
+  });
+
+  it('re-traces a contact a bridge creates on a spike thinner than the snap tolerance', () => {
+    // The bridge side crosses the spike where it is 0.5 tol wide: both crossings snap to one vertex shared by the
+    // island and the bridge's outline, and cleaning drops it from the straight bridge side only. The next Boolean
+    // splits that side again, whatever its cutter, so the two loops must be re-traced at every later step.
+    const base = region(16, 4, 3, 60);
+    const [h0, , h2] = base.loops[0];
+    base.loops[0] = [
+      { x: h0.x - 5, y: h0.y - 5 },
+      { x: h2.x + 5, y: h0.y - 5 },
+      { x: h2.x + 5, y: h2.y + 5 },
+      { x: h0.x - 5, y: h2.y + 5 },
+    ];
+    const tol = Math.hypot(h2.x - h0.x + 10, h2.y - h0.y + 10) * 1e-9;
+    // Island 1 sits in the bottom-left corner; its spike points diagonally into the free corner of the hole.
+    const isl = base.loops[1];
+    const iv = Math.round(isl.length * (5 / 8));
+    const p = isl[iv];
+    const q = isl[(iv + 1) % isl.length];
+    const dx = q.x - p.x, dy = q.y - p.y, len = Math.hypot(dx, dy);
+    const ux = dx / len, uy = dy / len;
+    const out = { x: Math.SQRT1_2 * -1, y: Math.SQRT1_2 * -1 };
+    const w = 20 * tol;
+    const b0 = { x: p.x + ux * len * 0.3, y: p.y + uy * len * 0.3 };
+    const b1 = { x: b0.x + ux * w, y: b0.y + uy * w };
+    const mid = { x: (b0.x + b1.x) / 2, y: (b0.y + b1.y) / 2 };
+    const tip = { x: mid.x + out.x, y: mid.y + out.y };
+    isl.splice(iv + 1, 0, b0, tip, b1);
+    const f = 1 - (0.5 * tol) / w;
+    const m = { x: mid.x + out.x * f, y: mid.y + out.y * f };
+    const hw = 0.05;
+    const c0 = { x: m.x + out.x * hw, y: m.y + out.y * hw };
+    const across = { x: -out.y, y: out.x };
+    const band = rectAlong(
+      { x: c0.x - across.x * 0.4, y: c0.y - across.y * 0.4 },
+      { x: c0.x + across.x * 0.4, y: c0.y + across.y * 0.4 },
+      hw,
+      0,
+      0,
+    );
+    const cutters = [base.cutters[0], band, ...base.cutters.slice(1)];
+    const stats: SubtractEachStats = { path: 'plain', retracedLoops: 0 };
+    const got = subtractEachLoops2D(base.loops, cutters, { mode: 'local', stats });
+    expect(stats.path).toBe('local');
+    expect(got).toEqual(plain(base.loops, cutters));
   });
 
   it('keeps the plain loop for small inputs (ordinary drawings) and on request', () => {

@@ -187,7 +187,7 @@ describe('English Help Center & Search', () => {
       expect(videos.length).toBe(HELP_VIDEO_TUTORIALS.length - 12);
 
       const drawing = articles.find((a) => a.id === 'drawing-geometry');
-      expect(drawing?.steps.some((s) => s.startsWith('HATCH (H)'))).toBe(true);
+      expect(drawing?.steps.some((s) => s.startsWith('HATCH (H, BH)'))).toBe(true);
       expect(shortcuts.some((s) => s.keys === 'F6')).toBe(true);
       expect(shortcuts.some((s) => s.keys === 'F3')).toBe(true);
     });

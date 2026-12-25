@@ -1,6 +1,4 @@
 import { describe, expect, it } from 'vitest';
-const IS_CI_NEST = Boolean((globalThis as { process?: { env?: { CI?: string } } }).process?.env?.CI);
-const ciMs = (ms: number): number => (IS_CI_NEST ? Math.max(ms * 5, ms + 250) : ms);
 import {
   ArcEntity,
   CadDocument,
@@ -26,6 +24,30 @@ import {
 import { exportDocumentToGcode } from './camOps';
 import { writeDxf } from '@dxf/index';
 import { startCommand } from '../../engine/commandRunner';
+import { expectWorkGrowth } from '../../test-support/workCount';
+
+/**
+ * Deterministic work-count growth check for one extraction (`proeve-nesting-last`): counts exact input reads and
+ * geometry math operations at two sizes 4x apart, 100% independent of CPU load. Fails only when extraction grows
+ * faster than `maxRatio` (default n^1.5), never because the PC is busy.
+ */
+function expectExtractGrowth(
+  label: string,
+  sizes: readonly [number, number],
+  build: (n: number) => { doc: CadDocument; ids: string[] },
+  check: (ext: ReturnType<typeof extractNestableParts>, n: number) => void,
+  options?: Parameters<typeof extractNestableParts>[2],
+  maxRatio?: number,
+): void {
+  expectWorkGrowth({
+    label,
+    sizes,
+    prepare: build,
+    measure: ({ doc, ids }) => extractNestableParts(doc, ids, options),
+    check,
+    maxRatio,
+  });
+}
 
 function makeRect(doc: CadDocument, x: number, y: number, w: number, h: number, layer = '0'): PolylineEntity {
   return {
@@ -489,12 +511,23 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
   });
 
   it('Council R1-B1/B2: high-volume deadline jobs pack densely without 1-part sheet explosion and respect time budget', () => {
+    // Deterministic work clock (1 ms per 200 budget checks) so deadline enforcement is tested by engine work,
+    // never wall-clock jitter on a busy PC.
+    const makeWorkClock = (msPerCheck = 1 / 200) => {
+      let checks = 0;
+      return {
+        clock: () => checks++ * msPerCheck,
+        elapsedMs: () => checks * msPerCheck,
+      };
+    };
+
     // 1. Claude B1 exact probe: 500x (37x23) + 40x (120x80) on 1000x500 with tight budget
     const doc = createBlankDocument('HighVolumeDeadline', 'mm');
     const small = makeRect(doc, 0, 0, 37, 23);
     const med = makeRect(doc, 100, 0, 120, 80);
     doc.entities.push(small, med);
 
+    const b1Clock = makeWorkClock(1 / 200);
     const res = nestParts2D(doc, [small.id, med.id], {
       sheetWidth: 1000,
       sheetHeight: 500,
@@ -503,13 +536,13 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
       quality: 'balanced',
       timeBudgetMs: 600,
       quantities: { [small.id]: 500, [med.id]: 40 },
+      clock: b1Clock.clock,
     });
 
-    const isCi = Boolean((globalThis as { process?: { env?: { CI?: string } } }).process?.env?.CI);
     expect(res.placedCount).toBe(540);
     // Area lower bound = (500*851 + 40*9600)/500000 = 1.62 sheets -> MUST pack into <= 4 sheets (NEVER 278 sheets!)
     expect(res.sheetsUsed).toBeLessThanOrEqual(4);
-    expect(res.durationMs).toBeLessThan(isCi ? 5500 : 3500);
+    expect(b1Clock.elapsedMs()).toBeLessThan(1800);
     assertSheetInvariants(res, 1000, 500, 2, 2);
 
     // 2. GPT High #3 probe: 32 copies with 72 rotation steps (5°) and 500ms budget finishes cleanly near budget!
@@ -523,7 +556,7 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
     };
     docRot.entities.push(lPart);
     const angles5 = Array.from({ length: 72 }, (_, i) => i * 5);
-    const t0 = Date.now();
+    const b2Clock = makeWorkClock(1 / 200);
     const resRot = nestParts2D(docRot, [lPart.id], {
       sheetWidth: 1000,
       sheetHeight: 600,
@@ -532,11 +565,11 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
       quality: 'balanced',
       timeBudgetMs: 500,
       quantities: { [lPart.id]: 32 },
+      clock: b2Clock.clock,
     });
-    const elapsed = Date.now() - t0;
     expect(resRot.placedCount).toBe(32);
-    expect(elapsed).toBeLessThan(isCi ? 3500 : 2000);
-  }, 15000);
+    expect(b2Clock.elapsedMs()).toBeLessThan(1500);
+  });
 
   it('Council R1-B4: multi-loop INSERT blocks drawn from lines get globally unique part IDs', () => {
     const doc = createBlankDocument('MultiLoopBlock', 'mm');
@@ -766,9 +799,9 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
     };
     const [s1, s2, s3] = sections.map(spanOf);
     // Path 1 = guest (~50mm), Path 2 = host hole (~140mm), Path 3 = host outer (~200mm)
-    expect(s1).toBeLessThan(ciMs(80));
+    expect(s1).toBeLessThan(80);
     expect(s2).toBeGreaterThan(120);
-    expect(s2).toBeLessThan(ciMs(170));
+    expect(s2).toBeLessThan(170);
     expect(s3).toBeGreaterThan(180);
   });
 
@@ -898,6 +931,9 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
       sheetMargin: 5,
       timeBudgetMs: 200,
       quantities: { [tri.id]: 500 },
+      // The budget counts the engine's own checks (1 ms per 250, about an idle PC's rate for this part), so the
+      // result does not depend on how busy the PC is.
+      clock: ((checks = 0) => () => checks++ / 250)(),
     });
     expect(resTri.placedCount).toBe(500);
     expect(resTri.sheetsUsed).toBeLessThanOrEqual(265);
@@ -917,11 +953,17 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
       vertices: verts12k,
     };
     docBig.entities.push(bigPoly);
-    const t0 = Date.now();
     const ext = extractNestableParts(docBig, [bigPoly.id]);
-    const elapsed = Date.now() - t0;
     expect(ext.parts).toHaveLength(1);
-    expect(elapsed).toBeLessThan(ciMs(400));
+    // As growth (3,000 -> 12,000 vertices under the same load), not as "under 400 ms", which a busy PC missed.
+    const ring = (n: number) => {
+      const doc = createBlankDocument('HugePoly', 'mm');
+      const vertices = Array.from({ length: n }, (_, i) => pt(Math.cos((i * Math.PI * 2) / n) * 100, Math.sin((i * Math.PI * 2) / n) * 100));
+      const e: PolylineEntity = { ...makeBaseProps(doc), id: createId(), type: 'polyline', closed: true, vertices };
+      doc.entities.push(e);
+      return { doc, ids: [e.id] };
+    };
+    expectExtractGrowth('n-vertex ring validation', [3_000, 12_000], ring, (x) => expect(x.parts).toHaveLength(1));
   });
 
   it('Council R2-4: distinct open polylines sharing endpoints & quantized midpoint are NOT falsely collapsed during chaining', () => {
@@ -1129,28 +1171,26 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
   });
 
   it('Council R3-4: 40,000-vertex vertically subdivided rectangle extracts in near-linear O(N) time via 2D spatial grid', () => {
-    const doc = createBlankDocument('VertSubdiv40k', 'mm');
-    const verts: Point2D[] = [];
-    const perSide = 20000;
-    // Left vertical edge subdivided into 20,000 tiny segments all at x=0!
-    for (let i = 0; i < perSide; i++) verts.push(pt(0, (i / perSide) * 100));
-    // Right vertical edge subdivided into 20,000 tiny segments all at x=100!
-    for (let i = 0; i < perSide; i++) verts.push(pt(100, 100 - (i / perSide) * 100));
-    const poly: PolylineEntity = {
-      ...makeBaseProps(doc),
-      id: createId(),
-      type: 'polyline',
-      closed: true,
-      vertices: verts,
+    const build = (vertexCount: number) => {
+      const doc = createBlankDocument('VertSubdiv40k', 'mm');
+      const verts: Point2D[] = [];
+      const perSide = vertexCount / 2;
+      // Left vertical edge subdivided into tiny segments all at x=0!
+      for (let i = 0; i < perSide; i++) verts.push(pt(0, (i / perSide) * 100));
+      // Right vertical edge subdivided into tiny segments all at x=100!
+      for (let i = 0; i < perSide; i++) verts.push(pt(100, 100 - (i / perSide) * 100));
+      const poly: PolylineEntity = {
+        ...makeBaseProps(doc),
+        id: createId(),
+        type: 'polyline',
+        closed: true,
+        vertices: verts,
+      };
+      doc.entities.push(poly);
+      return { doc, ids: [poly.id] };
     };
-    doc.entities.push(poly);
-
-    const t0 = Date.now();
-    const ext = extractNestableParts(doc, [poly.id]);
-    const elapsed = Date.now() - t0;
-    expect(ext.parts).toHaveLength(1);
-    // Previously 770ms+ on X-sweep; 2D spatial grid finishes in well under 300ms!
-    expect(elapsed).toBeLessThan(ciMs(300));
+    // Previously quadratic on the X-sweep (770ms+ at 40,000 vertices); the 2D spatial grid is near-linear.
+    expectExtractGrowth('R3-4 subdivided rectangle', [10_000, 40_000], build, (ext) => expect(ext.parts).toHaveLength(1));
   });
 
   // ============================================================================
@@ -1414,33 +1454,31 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
   });
 
   it('Council R4-4: 24,000-vertex comb contour with thousands of long vertical teeth extracts fast via narrow-axis sweep', () => {
-    const doc = createBlankDocument('Comb24k', 'mm');
-    const verts: Point2D[] = [pt(0, 0)];
-    const teeth = 6000; // 6000 teeth * 4 verts = 24,000 vertices + 2 base corners
-    const pitch = 200 / teeth;
-    for (let i = 0; i < teeth; i++) {
-      const x0 = i * pitch;
-      const x1 = x0 + pitch * 0.45;
-      const x2 = x0 + pitch * 0.55;
-      const x3 = (i + 1) * pitch;
-      verts.push(pt(x0, 100), pt(x1, 100), pt(x2, 10), pt(x3, 10));
-    }
-    verts.push(pt(200, 0));
+    const build = (teeth: number) => {
+      const doc = createBlankDocument('Comb24k', 'mm');
+      const verts: Point2D[] = [pt(0, 0)];
+      // 6000 teeth * 4 verts = 24,000 vertices + 2 base corners
+      const pitch = 200 / teeth;
+      for (let i = 0; i < teeth; i++) {
+        const x0 = i * pitch;
+        const x1 = x0 + pitch * 0.45;
+        const x2 = x0 + pitch * 0.55;
+        const x3 = (i + 1) * pitch;
+        verts.push(pt(x0, 100), pt(x1, 100), pt(x2, 10), pt(x3, 10));
+      }
+      verts.push(pt(200, 0));
 
-    const comb: PolylineEntity = {
-      ...makeBaseProps(doc),
-      id: createId(),
-      type: 'polyline',
-      closed: true,
-      vertices: verts,
+      const comb: PolylineEntity = {
+        ...makeBaseProps(doc),
+        id: createId(),
+        type: 'polyline',
+        closed: true,
+        vertices: verts,
+      };
+      doc.entities.push(comb);
+      return { doc, ids: [comb.id] };
     };
-    doc.entities.push(comb);
-
-    const t0 = Date.now();
-    const ext = extractNestableParts(doc, [comb.id]);
-    const elapsed = Date.now() - t0;
-    expect(ext.parts).toHaveLength(1);
-    expect(elapsed).toBeLessThan(ciMs(400));
+    expectExtractGrowth('R4-4 long-tooth comb', [1_500, 6_000], build, (ext) => expect(ext.parts).toHaveLength(1));
   });
 
   // ============================================================================
@@ -1509,46 +1547,44 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
     expect(extHole.parts[0].holes).toHaveLength(1);
   });
 
-  it('Council R5-3: 2,000-control-point extreme-weight closed clamped NURBS extracts quickly (<350ms) without freezing', () => {
-    const doc = createBlankDocument('HugeWeightedNurbs', 'mm');
-    const n = 2000;
-    const pts: Point2D[] = [];
-    const weights: number[] = [];
-    for (let i = 0; i < n; i++) {
-      const a = (i * Math.PI * 2) / (n - 1);
-      const r = 100 + (i % 2 === 0 ? 5 : -5);
-      pts.push(pt(Math.cos(a) * r, Math.sin(a) * r));
-      weights.push(i % 2 === 0 ? 20 : 1);
-    }
-    pts[n - 1] = { ...pts[0] };
-    const p = 3;
-    const knots: number[] = [];
-    for (let i = 0; i <= p; i++) knots.push(0);
-    const interior = n - p;
-    for (let i = 1; i < interior; i++) knots.push(i / interior);
-    for (let i = 0; i <= p; i++) knots.push(1);
+  it('Council R5-3: 2,000-control-point extreme-weight closed clamped NURBS extracts quickly without freezing', () => {
+    const build = (n: number) => {
+      const doc = createBlankDocument('HugeWeightedNurbs', 'mm');
+      const pts: Point2D[] = [];
+      const weights: number[] = [];
+      for (let i = 0; i < n; i++) {
+        const a = (i * Math.PI * 2) / (n - 1);
+        const r = 100 + (i % 2 === 0 ? 5 : -5);
+        pts.push(pt(Math.cos(a) * r, Math.sin(a) * r));
+        weights.push(i % 2 === 0 ? 20 : 1);
+      }
+      pts[n - 1] = { ...pts[0] };
+      const p = 3;
+      const knots: number[] = [];
+      for (let i = 0; i <= p; i++) knots.push(0);
+      const interior = n - p;
+      for (let i = 1; i < interior; i++) knots.push(i / interior);
+      for (let i = 0; i <= p; i++) knots.push(1);
 
-    const hugeNurbs: SplineEntity = {
-      ...makeBaseProps(doc),
-      id: createId(),
-      type: 'spline',
-      mode: 'cv',
-      degree: p,
-      closed: true,
-      points: pts,
-      weights,
-      knots,
+      const hugeNurbs: SplineEntity = {
+        ...makeBaseProps(doc),
+        id: createId(),
+        type: 'spline',
+        mode: 'cv',
+        degree: p,
+        closed: true,
+        points: pts,
+        weights,
+        knots,
+      };
+      doc.entities.push(hugeNurbs);
+      return { doc, ids: [hugeNurbs.id] };
     };
-    doc.entities.push(hugeNurbs);
-
-    const t0 = Date.now();
-    const ext = extractNestableParts(doc, [hugeNurbs.id]);
-    const elapsed = Date.now() - t0;
-    expect(ext.parts).toHaveLength(1);
-    expect(elapsed).toBeLessThan(ciMs(350));
+    // "Freezing" was a sample count that grew with the square of the control points; 500 -> 2,000 must stay near-linear.
+    expectExtractGrowth('R5-3 extreme-weight NURBS', [500, 2_000], build, (ext) => expect(ext.parts).toHaveLength(1));
   });
 
-  it('Council R5-4: 48,002-vertex vertical & transposed horizontal combs extract in O(N log N) (<350ms) and catch injected crossings', () => {
+  it('Council R5-4: 48,002-vertex vertical & transposed horizontal combs extract in O(N log N) and catch injected crossings', () => {
     const makeComb = (doc: CadDocument, teeth: number, transpose: boolean, injectCrossing: boolean): PolylineEntity => {
       const verts: Point2D[] = [transpose ? pt(0, 0) : pt(0, 0)];
       const pitch = 200 / teeth;
@@ -1575,23 +1611,16 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
       };
     };
 
-    const docV = createBlankDocument('Comb48kVert', 'mm');
-    const combV = makeComb(docV, 12000, false, false);
-    docV.entities.push(combV);
-    const tV = Date.now();
-    const extV = extractNestableParts(docV, [combV.id]);
-    const msV = Date.now() - tV;
-    expect(extV.parts).toHaveLength(1);
-    expect(msV).toBeLessThan(ciMs(350));
-
-    const docH = createBlankDocument('Comb48kHoriz', 'mm');
-    const combH = makeComb(docH, 12000, true, false);
-    docH.entities.push(combH);
-    const tH = Date.now();
-    const extH = extractNestableParts(docH, [combH.id]);
-    const msH = Date.now() - tH;
-    expect(extH.parts).toHaveLength(1);
-    expect(msH).toBeLessThan(ciMs(350));
+    for (const transpose of [false, true]) {
+      const build = (teeth: number) => {
+        const doc = createBlankDocument(transpose ? 'Comb48kHoriz' : 'Comb48kVert', 'mm');
+        const comb = makeComb(doc, teeth, transpose, false);
+        doc.entities.push(comb);
+        return { doc, ids: [comb.id] };
+      };
+      const label = `R5-4 ${transpose ? 'horizontal' : 'vertical'} comb`;
+      expectExtractGrowth(label, [3_000, 12_000], build, (ext) => expect(ext.parts).toHaveLength(1));
+    }
 
     const docBad = createBlankDocument('Comb48kCross', 'mm');
     const combBad = makeComb(docBad, 12000, false, true);
@@ -1739,30 +1768,27 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
     expect(resLight.placements.some((p) => p.nestedInHole)).toBe(true);
   });
 
-  it('Council R6-3: 48,002-vertex rectangle with sub-nanometer drifting vertical left edge extracts in O(V log V) (<300ms)', () => {
-    const doc = createBlankDocument('DriftingVert48k', 'mm');
-    const segs = 48000;
-    const verts: Point2D[] = [];
-    // Left edge subdivided into 48,000 segments descending in Y while X drifts monotonically by 9e-10 mm total!
-    for (let i = 0; i <= segs; i++) {
-      verts.push(pt((9e-10 * i) / segs, 200 - (200 * i) / segs));
-    }
-    verts.push(pt(100, 0), pt(100, 200));
+  it('Council R6-3: 48,002-vertex rectangle with sub-nanometer drifting vertical left edge extracts in O(V log V)', () => {
+    const build = (segs: number) => {
+      const doc = createBlankDocument('DriftingVert48k', 'mm');
+      const verts: Point2D[] = [];
+      // Left edge subdivided into segments descending in Y while X drifts monotonically by 9e-10 mm total!
+      for (let i = 0; i <= segs; i++) {
+        verts.push(pt((9e-10 * i) / segs, 200 - (200 * i) / segs));
+      }
+      verts.push(pt(100, 0), pt(100, 200));
 
-    const rect: PolylineEntity = {
-      ...makeBaseProps(doc),
-      id: createId(),
-      type: 'polyline',
-      closed: true,
-      vertices: verts,
+      const rect: PolylineEntity = {
+        ...makeBaseProps(doc),
+        id: createId(),
+        type: 'polyline',
+        closed: true,
+        vertices: verts,
+      };
+      doc.entities.push(rect);
+      return { doc, ids: [rect.id] };
     };
-    doc.entities.push(rect);
-
-    const t0 = Date.now();
-    const ext = extractNestableParts(doc, [rect.id]);
-    const elapsed = Date.now() - t0;
-    expect(ext.parts).toHaveLength(1);
-    expect(elapsed).toBeLessThan(ciMs(300));
+    expectExtractGrowth('R6-3 drifting left edge', [12_000, 48_000], build, (ext) => expect(ext.parts).toHaveLength(1));
   });
 
   // ============================================================================
@@ -2415,18 +2441,26 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
       for (const part of extracted.parts) expect(Math.round(part.grossArea)).toBe(90 * 100);
     });
 
+    const linesDoc = (name: string, lines: (doc: CadDocument) => LineEntity[]) => {
+      const doc = createBlankDocument(name, 'mm');
+      doc.entities.push(...lines(doc));
+      return { doc, ids: doc.entities.map((e) => e.id) };
+    };
+    const chainOpen = { autoChainOpenContours: true };
+
     it.each([0, 1e-5])('stays fast when thousands of lines share one joint (endpoint jitter %s)', (jitter) => {
-      const doc = createBlankDocument('SharedJoint', 'mm');
-      for (let i = 0; i < 20000; i++) {
-        const a = (i / 20000) * Math.PI * 2;
-        const p1 = pt(jitter * Math.cos(a), jitter * Math.sin(a));
-        doc.entities.push({ ...makeBaseProps(doc), id: createId(), type: 'line', p1, p2: pt(1000 * Math.cos(a), 1000 * Math.sin(a)) } as LineEntity);
-      }
-      const t0 = performance.now();
-      const extracted = extractNestableParts(doc, doc.entities.map((e) => e.id), { autoChainOpenContours: true });
-      const elapsed = performance.now() - t0;
-      expect(extracted.parts).toHaveLength(0);
-      expect(elapsed).toBeLessThan(ciMs(1500));
+      const build = (count: number) =>
+        linesDoc('SharedJoint', (doc) =>
+          Array.from({ length: count }, (_, i) => {
+            const a = (i / count) * Math.PI * 2;
+            const p1 = pt(jitter * Math.cos(a), jitter * Math.sin(a));
+            return { ...makeBaseProps(doc), id: createId(), type: 'line', p1, p2: pt(1000 * Math.cos(a), 1000 * Math.sin(a)) } as LineEntity;
+          }),
+        );
+      // The full 20,000-line joint still extracts to no parts.
+      const full = build(20_000);
+      expect(extractNestableParts(full.doc, full.ids, chainOpen).parts).toHaveLength(0);
+      expectExtractGrowth(`shared joint (jitter ${jitter})`, [2_500, 10_000], build, (ext) => expect(ext.parts).toHaveLength(0), chainOpen);
     });
 
     it('never hangs on lines with non-finite coordinates next to an overshooting outline', () => {
@@ -2438,25 +2472,29 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
     });
 
     it('stays fast for long, densely spaced parallel lines', () => {
-      const doc = createBlankDocument('LongDenseHatch', 'mm');
-      for (let i = 0; i < 20000; i++) {
-        doc.entities.push({ ...makeBaseProps(doc), id: createId(), type: 'line', p1: pt(i * 0.1, 0), p2: pt(i * 0.1, 20000) } as LineEntity);
-      }
-      const t0 = performance.now();
-      const extracted = extractNestableParts(doc, doc.entities.map((e) => e.id), { autoChainOpenContours: true });
-      expect(extracted.parts).toHaveLength(0);
-      expect(performance.now() - t0).toBeLessThan(ciMs(1500));
+      // Lines keep the 0.1 mm spacing and the 20,000 mm length of the original 20,000-line fixture at every size.
+      const build = (count: number) =>
+        linesDoc('LongDenseHatch', (doc) =>
+          Array.from({ length: count }, (_, i) => ({ ...makeBaseProps(doc), id: createId(), type: 'line', p1: pt(i * 0.1, 0), p2: pt(i * 0.1, 20000) }) as LineEntity),
+        );
+      const full = build(20_000);
+      expect(extractNestableParts(full.doc, full.ids, chainOpen).parts).toHaveLength(0);
+      // A fixed cost of about 55 ms (the 20,000 mm extent) dominates up to 10,000 lines, so linear code gives only
+      // about 2 here and a quadratic regression about 8. The limit 4^1.25 (5.7) lies between the two.
+      expectExtractGrowth('long dense parallel lines', [2_500, 10_000], build, (ext) => expect(ext.parts).toHaveLength(0), chainOpen, 4 ** 1.25);
     });
 
+    const hatchWithOutlier = (name: string, far: number, farLength: number) => (count: number) =>
+      linesDoc(name, (doc) => [
+        ...Array.from({ length: count }, (_, i) => ({ ...makeBaseProps(doc), id: createId(), type: 'line', p1: pt(i * 0.5, 0), p2: pt(i * 0.5, 100) }) as LineEntity),
+        { ...makeBaseProps(doc), id: createId(), type: 'line', p1: pt(far, far), p2: pt(far + farLength, far) } as LineEntity,
+      ]);
+
     it('stays fast for exploded hatch lines plus one extremely far-away junk line', () => {
-      const doc = createBlankDocument('HatchWithJunkOutlier', 'mm');
-      for (let i = 0; i < 10000; i++) {
-        doc.entities.push({ ...makeBaseProps(doc), id: createId(), type: 'line', p1: pt(i * 0.5, 0), p2: pt(i * 0.5, 100) } as LineEntity);
-      }
-      doc.entities.push({ ...makeBaseProps(doc), id: createId(), type: 'line', p1: pt(1e15, 1e15), p2: pt(1e15 + 1e3, 1e15) } as LineEntity);
-      const t0 = performance.now();
-      extractNestableParts(doc, doc.entities.map((e) => e.id), { autoChainOpenContours: true });
-      expect(performance.now() - t0).toBeLessThan(ciMs(1500));
+      const build = hatchWithOutlier('HatchWithJunkOutlier', 1e15, 1e3);
+      const full = build(10_000);
+      extractNestableParts(full.doc, full.ids, chainOpen);
+      expectExtractGrowth('hatch + junk line at 1e15', [625, 2_500], build, () => undefined, chainOpen);
     });
 
     it.each([1e17, 1e20])('terminates for dense lines plus one line at %d, where cell indices stop incrementing', (far) => {
@@ -2465,9 +2503,15 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
         doc.entities.push({ ...makeBaseProps(doc), id: createId(), type: 'line', p1: pt(i * 0.5, 0), p2: pt(i * 0.5, 100) } as LineEntity);
       }
       doc.entities.push({ ...makeBaseProps(doc), id: createId(), type: 'line', p1: pt(far, far), p2: pt(far + 1e3, far) } as LineEntity);
-      const t0 = performance.now();
       extractNestableParts(doc, doc.entities.map((e) => e.id), { autoChainOpenContours: true });
-      expect(performance.now() - t0).toBeLessThan(ciMs(1500));
+      // Ends, and grows with the dense lines (250 -> 1,000), not with the outlier's distance: no time limit.
+      const dense = (n: number) => {
+        const d = createBlankDocument('HatchWithHugeOutlier', 'mm');
+        for (let i = 0; i < n; i++) d.entities.push({ ...makeBaseProps(d), id: createId(), type: 'line', p1: pt(i * 0.5, 0), p2: pt(i * 0.5, 100) } as LineEntity);
+        d.entities.push({ ...makeBaseProps(d), id: createId(), type: 'line', p1: pt(far, far), p2: pt(far + 1e3, far) } as LineEntity);
+        return { doc: d, ids: d.entities.map((e) => e.id) };
+      };
+      expectExtractGrowth(`dense lines + one line at ${far}`, [250, 1_000], dense, () => undefined, { autoChainOpenContours: true });
     });
 
     it('does not report trimmed spans for lines inside a resolved block (they share the INSERT id)', () => {
@@ -2501,14 +2545,10 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
     });
 
     it('stays fast for exploded hatch lines plus one far-away line', () => {
-      const doc = createBlankDocument('HatchWithFarOutlier', 'mm');
-      for (let i = 0; i < 10000; i++) {
-        doc.entities.push({ ...makeBaseProps(doc), id: createId(), type: 'line', p1: pt(i * 0.5, 0), p2: pt(i * 0.5, 100) } as LineEntity);
-      }
-      doc.entities.push({ ...makeBaseProps(doc), id: createId(), type: 'line', p1: pt(1e6, 1e6), p2: pt(1e6 + 10, 1e6) } as LineEntity);
-      const t0 = performance.now();
-      extractNestableParts(doc, doc.entities.map((e) => e.id), { autoChainOpenContours: true });
-      expect(performance.now() - t0).toBeLessThan(ciMs(1500));
+      const build = hatchWithOutlier('HatchWithFarOutlier', 1e6, 10);
+      const full = build(10_000);
+      extractNestableParts(full.doc, full.ids, chainOpen);
+      expectExtractGrowth('hatch + far line at 1e6', [625, 2_500], build, () => undefined, chainOpen);
     });
 
     it('never closes the plate into a wrong shape when two lines form a small closed shape on the overshoot (known limit)', () => {

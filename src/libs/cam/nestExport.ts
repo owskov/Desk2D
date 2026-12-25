@@ -1,8 +1,12 @@
 // After 2D Nesting the packed copies lie next to their originals. A cutting file of the whole drawing then holds every
 // part twice, and a laser cuts every part twice. These helpers let an export see that and write the sheets only.
 
-import type { CadDocument, CadEntity } from '@core/index';
+import { entityBBox, translateEntity, type CadDocument, type CadEntity } from '@core/index';
 import { trFmt, trUi, type AppLanguage } from '@core/i18n';
+import { historyLine, historyPart } from '@core/historyMessage';
+import { NO_LEFT_OUT, addLeftOut, type NestLeftOut } from './nestLeftOut';
+import { splitCutByNestSheet } from './nestSheetCut';
+import { nestSheetsSummary } from './nestSheetFiles';
 
 export interface NestExportInfo {
   /** Packed parts (placements) in the drawing. */
@@ -17,9 +21,15 @@ export interface NestExportInfo {
   ask: boolean;
   /** The NEST runs involved. An answer is remembered for exactly this key. */
   key: string;
+  /** Packed parts per sheet, sheets of all runs in drawing order (empty for nests made before sheets were tagged). */
+  sheetParts: { sheet: number; parts: number }[];
+  /** What the runs left off their sheets: parts that did not fit, text and open lines on the parts. */
+  left: NestLeftOut;
 }
 
-export const NO_NEST_EXPORT: NestExportInfo = { packedParts: 0, originals: 0, doubled: false, sheetMarks: 0, ask: false, key: '' };
+export const NO_NEST_EXPORT: NestExportInfo = {
+  packedParts: 0, originals: 0, doubled: false, sheetMarks: 0, ask: false, key: '', sheetParts: [], left: NO_LEFT_OUT,
+};
 
 /** Reads the drawing only: it is never changed. Undo, Save and reopening .f2d give the same answer for the same drawing. */
 export function inspectNestExport(doc: Pick<CadDocument, 'entities'>): NestExportInfo {
@@ -36,12 +46,26 @@ export function inspectNestExport(doc: Pick<CadDocument, 'entities'>): NestExpor
   const originals = new Set<string>();
   const runs = new Set<string>();
   let sheetMarks = 0;
+  // Places per sheet ("run:sheet"), in the order the sheets first appear; every part of a run must carry its sheet.
+  const perSheet = new Map<string, Set<string>>();
+  let untagged = false;
+  const leftByRun = new Map<string, NestLeftOut>();
   for (const e of doc.entities) {
     const tag = e.nestCopy;
-    if (tag?.role === 'sheet') sheetMarks++;
+    if (tag?.role === 'sheet') {
+      sheetMarks++;
+      if (tag.left && !leftByRun.has(tag.run)) leftByRun.set(tag.run, tag.left);
+    }
     if (tag?.role !== 'part') continue;
-    places.add(`${tag.run}:${tag.place ?? e.id}`);
+    const place = `${tag.run}:${tag.place ?? e.id}`;
+    places.add(place);
     runs.add(tag.run);
+    if (typeof tag.sheet === 'number') {
+      const key = `${tag.run}:${tag.sheet}`;
+      const set = perSheet.get(key) ?? new Set<string>();
+      set.add(place);
+      perSheet.set(key, set);
+    } else untagged = true;
     const live = (tag.sourceIds ?? []).filter((id) => ids.has(id));
     if (live.length === 0) continue;
     originals.add(live.join(','));
@@ -54,6 +78,8 @@ export function inspectNestExport(doc: Pick<CadDocument, 'entities'>): NestExpor
     sheetMarks,
     ask: doubled || sheetMarks > 0,
     key: [...runs].sort().join('|'),
+    sheetParts: untagged ? [] : [...perSheet.values()].map((set, sheet) => ({ sheet, parts: set.size })),
+    left: [...leftByRun.values()].reduce(addLeftOut, NO_LEFT_OUT),
   };
 }
 
@@ -64,16 +90,125 @@ export function hasNestedParts(doc: Pick<CadDocument, 'entities'>): boolean {
   return doc.entities.some(isPackedPart);
 }
 
+const UNIT_TO_MM_EXPORT: Record<string, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
+
+function entityListBBox(entities: readonly CadEntity[], doc: CadDocument) {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const e of entities) {
+    const b = entityBBox(e, doc);
+    if (!Number.isFinite(b.minX) || !Number.isFinite(b.maxX)) continue;
+    if (b.minX < minX) minX = b.minX;
+    if (b.minY < minY) minY = b.minY;
+    if (b.maxX > maxX) maxX = b.maxX;
+    if (b.maxY > maxY) maxY = b.maxY;
+  }
+  return Number.isFinite(minX) ? { minX, minY, maxX, maxY } : null;
+}
+
 /**
- * The cutting file: only the packed parts, at their place on the sheets. The originals, the dashed sheet frames, the
- * sheet labels, other drawing content and Paper Space are left out. The drawing itself is not changed.
+ * The cutting file: only the packed parts, zeroed so Sheet 1 starts at (0, 0) just like the Nesting Studio sheet
+ * export, with multiple sheets kept cleanly separated and never overlapping. The originals, the dashed sheet frames,
+ * the sheet labels, other drawing content and Paper Space are left out. The drawing itself is not changed.
  */
-export function nestSheetsOnlyDoc(doc: CadDocument, suffix = '_sheets'): CadDocument {
+export function nestSheetsOnlyDoc(
+  doc: CadDocument,
+  suffix = '_sheets',
+  options?: { stripLayouts?: boolean },
+): CadDocument {
+  const stripLayouts = options?.stripLayouts ?? false;
+  const packed = doc.entities.filter(isPackedPart);
+  if (packed.length === 0) {
+    return {
+      ...doc,
+      name: `${doc.name}${suffix}`,
+      entities: [],
+      ...(stripLayouts ? { blocks: {}, layouts: [] } : { layouts: doc.layouts.map((l) => (l.paperEntities?.length ? { ...l, paperEntities: [] } : l)) }),
+    };
+  }
+
+  const byId = new Map(packed.map((e) => [e.id, e]));
+  const split = splitCutByNestSheet(doc, packed.map((e) => e.id));
+  const mmToDoc = (mm: number) => mm / (UNIT_TO_MM_EXPORT[doc.settings.units] ?? 1);
+  const shiftList = (ents: readonly CadEntity[], dx: number, dy: number): CadEntity[] =>
+    Math.abs(dx) <= 1e-9 && Math.abs(dy) <= 1e-9
+      ? [...ents]
+      : ents.map((e) => ({ ...translateEntity(e, dx, dy), id: e.id }));
+
+  const placedBoxes: Array<{ minX: number; minY: number; maxX: number; maxY: number }> = [];
+  const overlapsPlaced = (b: { minX: number; minY: number; maxX: number; maxY: number }) =>
+    placedBoxes.some(
+      (p) => b.minX < p.maxX - 1e-3 && b.maxX > p.minX + 1e-3 && b.minY < p.maxY - 1e-3 && b.maxY > p.minY + 1e-3,
+    );
+  const maxPlacedRight = () => (placedBoxes.length > 0 ? Math.max(...placedBoxes.map((p) => p.maxX)) : 0);
+
+  const outEntities: CadEntity[] = [];
+  let baseOrigin: { x: number; y: number } | null = null;
+
+  for (const sh of split.sheets) {
+    const shEnts = sh.ids.map((id) => byId.get(id)).filter((e): e is CadEntity => Boolean(e));
+    if (shEnts.length === 0) continue;
+    const rawBox = entityListBBox(shEnts, doc);
+    const origin = sh.origin ?? (rawBox ? { x: rawBox.minX, y: rawBox.minY } : { x: 0, y: 0 });
+    const size = sh.size ?? (rawBox ? { w: rawBox.maxX - rawBox.minX, h: rawBox.maxY - rawBox.minY } : { w: 0, h: 0 });
+
+    let dx: number;
+    let dy: number;
+    let targetBox: { minX: number; minY: number; maxX: number; maxY: number };
+
+    if (!baseOrigin) {
+      baseOrigin = origin;
+      dx = -origin.x;
+      dy = -origin.y;
+      targetBox = { minX: 0, minY: 0, maxX: size.w, maxY: size.h };
+    } else {
+      const relX = origin.x - baseOrigin.x;
+      const relY = origin.y - baseOrigin.y;
+      const candBox = { minX: relX, minY: relY, maxX: relX + size.w, maxY: relY + size.h };
+      if (!overlapsPlaced(candBox)) {
+        dx = -baseOrigin.x;
+        dy = -baseOrigin.y;
+        targetBox = candBox;
+      } else {
+        const gap = Math.max(size.w * 0.12, mmToDoc(100));
+        const nextX = maxPlacedRight() + gap;
+        dx = nextX - origin.x;
+        dy = -origin.y;
+        targetBox = { minX: nextX, minY: 0, maxX: nextX + size.w, maxY: size.h };
+      }
+    }
+
+    placedBoxes.push(targetBox);
+    outEntities.push(...shiftList(shEnts, dx, dy));
+  }
+
+  if (split.rest.length > 0) {
+    const restEnts = split.rest.map((id) => byId.get(id)).filter((e): e is CadEntity => Boolean(e));
+    const rb = entityListBBox(restEnts, doc);
+    if (rb) {
+      if (placedBoxes.length === 0) {
+        outEntities.push(...shiftList(restEnts, -rb.minX, -rb.minY));
+      } else {
+        const refDx = baseOrigin ? -baseOrigin.x : 0;
+        const refDy = baseOrigin ? -baseOrigin.y : 0;
+        const cand = { minX: rb.minX + refDx, minY: rb.minY + refDy, maxX: rb.maxX + refDx, maxY: rb.maxY + refDy };
+        if (!overlapsPlaced(cand)) {
+          outEntities.push(...shiftList(restEnts, refDx, refDy));
+        } else {
+          const gap = Math.max((rb.maxX - rb.minX) * 0.12, mmToDoc(100));
+          const nextX = maxPlacedRight() + gap;
+          outEntities.push(...shiftList(restEnts, nextX - rb.minX, -rb.minY));
+        }
+      }
+    } else {
+      outEntities.push(...restEnts);
+    }
+  }
+
   return {
     ...doc,
     name: `${doc.name}${suffix}`,
-    entities: doc.entities.filter(isPackedPart),
-    layouts: doc.layouts.map((l) => (l.paperEntities?.length ? { ...l, paperEntities: [] } : l)),
+    entities: outEntities,
+    ...(stripLayouts ? { blocks: {}, layouts: [] } : { layouts: doc.layouts.map((l) => (l.paperEntities?.length ? { ...l, paperEntities: [] } : l)) }),
   };
 }
 
@@ -104,11 +239,18 @@ export function nestExportQuestionText(info: NestExportInfo, lang: AppLanguage) 
 }
 
 /** Command line, scripts and CLI never stop on a question: they keep writing the whole drawing and say this. */
+const NEST_EXPORT_WARNING =
+  'Warning: the file holds both the original parts and their packed copies, so a laser cuts every part twice. For the laser, export again and choose Sheets only.';
+
 export function nestExportWarning(lang: AppLanguage): string {
-  return trUi(
-    'Warning: the file holds both the original parts and their packed copies, so a laser cuts every part twice. For the sheets only, click Export on the ribbon and choose Sheets only.',
-    lang,
-  );
+  return trUi(NEST_EXPORT_WARNING, lang);
+}
+
+const NEST_WARNING_COMMANDS = { publish: 'PUBLISH', etransmit: 'ETRANSMIT' } as const;
+
+/** The warning as a history line of a dialog ("PUBLISH: Warning: …"), shown in the UI language also after a switch. */
+export function nestExportWarningLine(dialog: keyof typeof NEST_WARNING_COMMANDS): string {
+  return historyLine('{cmd}: {guidance}', { cmd: NEST_WARNING_COMMANDS[dialog], guidance: historyPart(NEST_EXPORT_WARNING) });
 }
 
 /** Shown after Save as DXF/DWG: the drawing file always keeps the whole drawing. */
@@ -126,23 +268,81 @@ export function nestAppliedNotice(lang: AppLanguage, doubled = true): string {
     : trUi('Nesting done. For the laser, export the sheets only, without the sheet frames and labels.', lang);
 }
 
-/** An export that used the answer "Whole drawing" given earlier for this nest: never silent. */
-export function nestRememberedWholeNotice(lang: AppLanguage): string {
-  return trUi('Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.', lang);
-}
-
 export function nestExportSheetsLabel(lang: AppLanguage): string {
   return trUi('Export sheets only (DXF)', lang);
 }
 
 export function nestSheetsExportedLog(fileName: string, info: NestExportInfo, lang: AppLanguage): string {
-  return trFmt(
+  const head = trFmt(
     'Sheets only: “{file}” holds the packed parts ({count}) without the originals and sheet frames.',
     { file: fileName, count: info.packedParts },
     lang,
   );
+  const sheets = nestSheetsSummary(info.sheetParts, info.left, lang, 'file');
+  return sheets ? `${head} ${sheets}` : head;
+}
+
+/** After Apply: the sheets and their parts, and what is not on them (empty for a nest without tagged sheets). */
+export function nestAppliedSummary(info: NestExportInfo, lang: AppLanguage): string {
+  return nestSheetsSummary(info.sheetParts, info.left, lang, 'sheets');
 }
 
 /** CLI and AI agents (English, never a question): the file is written as before, with this warning. */
 export const NEST_EXPORT_AGENT_WARNING =
   'Warning: the drawing holds both the original parts and their packed nesting copies, so a laser cuts every part twice. Delete the originals first, or export from the Desk2D app and choose Sheets only.';
+
+/** A remembered or given answer for one drawing of a batch export. */
+export interface NestBatchAnswer<T> {
+  source: T;
+  info: NestExportInfo;
+  choice: Exclude<NestExportChoice, 'cancel'>;
+}
+
+/**
+ * Batch export of several open drawings (DXF, DWG, SVG or PDF): every drawing that a laser would cut twice gets the
+ * same question as Export DXF, one drawing at a time. "Sheets only" puts the cutting file of that drawing in its place
+ * (named `<name>_sheets`); the drawings themselves are not changed. Returns null when the user cancels, and nothing
+ * is written then. Drawings without a nest are passed through unchanged and never asked about.
+ */
+export async function resolveNestBatchSources<T extends { doc: CadDocument }>(
+  sources: readonly T[],
+  choose: (source: T, info: NestExportInfo) => Promise<NestExportChoice>,
+): Promise<{ sources: T[]; answers: NestBatchAnswer<T>[] } | null> {
+  const out: T[] = [];
+  const answers: NestBatchAnswer<T>[] = [];
+  for (const source of sources) {
+    const info = inspectNestExport(source.doc);
+    if (!info.ask) {
+      out.push(source);
+      continue;
+    }
+    const choice = await choose(source, info);
+    if (choice === 'cancel') return null;
+    answers.push({ source, info, choice });
+    out.push(choice === 'sheets' ? { ...source, doc: nestSheetsOnlyDoc(source.doc) } : source);
+  }
+  return { sources: out, answers };
+}
+
+/**
+ * Split Parts on the whole drawing after NEST: split the parts on the sheets, as many as were ordered, and leave out
+ * the originals they were packed from and the sheet frames and labels, so every ordered part is cut once (User Test
+ * R1 B5). Other drawing content stays in. Without a nest the scope is the whole drawing as before (undefined). A
+ * selection is the user's own choice and is never changed.
+ */
+export function nestSplitPartsScope(doc: Pick<CadDocument, 'entities'>): string[] | undefined {
+  if (!doc.entities.some((e) => e.nestCopy)) return undefined;
+  const packedFrom = new Set<string>();
+  for (const e of doc.entities) if (e.nestCopy?.role === 'part') for (const id of e.nestCopy.sourceIds ?? []) packedFrom.add(id);
+  return doc.entities
+    .filter((e) => (e.nestCopy ? e.nestCopy.role === 'part' : !packedFrom.has(e.id)))
+    .map((e) => e.id);
+}
+
+/** Shown in Split Parts when the whole drawing holds a nest. */
+export function nestSplitPartsNotice(lang: AppLanguage): string {
+  return trUi(
+    'After 2D Nesting: the parts on the sheets are split, as many as you ordered. The originals, sheet frames and labels are left out, so every part is cut once.',
+    lang,
+  );
+}

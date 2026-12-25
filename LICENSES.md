@@ -24,6 +24,16 @@ All core 2D CAD engines — 2D Geometry Kernel, Planar-Graph Boundary Solver, Sn
 | `serde` / `serde_json` | MIT OR Apache-2.0 | Typed Rust IPC serialization |
 | `src-tauri/nsis/installer.nsi`, `desk2d-reinstall.nsh`, `desk2d-process.nsh` | MIT (see `LICENSE-TAURI-MIT.txt` in installed resources or [`src-tauri/nsis/LICENSE-TAURI-MIT.txt`](./src-tauri/nsis/LICENSE-TAURI-MIT.txt)) | Derived from Tauri v2.13.0 `tauri-bundler` NSIS installer template & includes |
 
+### Bundled Font (`public/fonts/`)
+| Asset | License | Purpose |
+| --- | --- | --- |
+| `desk2d-cjk-sans.otf` ("Desk2D CJK Sans", subset of Noto Sans CJK SC 2.004 by Adobe, renamed) | SIL Open Font License 1.1 (see [`public/fonts/OFL.txt`](./public/fonts/OFL.txt)) | Chinese, Japanese and Korean glyphs embedded (only the characters used) in Vector PDF export. Loaded only when a drawing with such text is exported. Rebuilt from the pinned source (URL, tag, commit and SHA-256 in `scripts/fonts/build-cjk-font.py` and `src/libs/export/cjkFontManifest.ts`) with the development-only Python/fontTools script `scripts/fonts/build-cjk-font.py`; fontTools is not an app dependency. The font is a separate work aggregated with Desk2D; OFL-1.1 explicitly permits embedding it in documents. |
+
+### Bundled Spell-Check Dictionary (`public/dictionaries/`)
+| Asset | License | Purpose |
+| --- | --- | --- |
+| `en-12dicts-2of4brif.txt` (60,388 inflected international English words, 259,451 bytes front-coded, from Alan Beale's 12Dicts `2of4brif.txt`, packaged in [`en-wl/wordlist`](https://github.com/en-wl/wordlist) tag `rel-2020.12.07`, commit `5ef55f9c42730ebe4394a78b77855468a6f15dd2`) | Public Domain (explicitly placed in the Public Domain by Alan Beale; see [`public/dictionaries/LICENSE-12DICTS.txt`](./public/dictionaries/LICENSE-12DICTS.txt); GPL-3.0-or-later compatible) | Lazy-loaded English word list for the Drawing Spell Checker (`SPELL`). Loaded on demand only when `SPELL` is opened (zero startup bundle overhead), bundled into desktop builds for offline use, and cached by the Service Worker on first use in the web app. Rebuilt deterministically via `scripts/dictionaries/build-spell-dict.mjs` (manifest & SHA-256 in `src/libs/core/spellDictManifest.ts`; upstream address & license in `src/libs/core/spellDictSource.ts`, which the app never imports). |
+
 ### Development & Build Dependencies
 | Package | License | Purpose |
 | --- | --- | --- |

@@ -1,5 +1,5 @@
 // Laser-Heal (F-002) is released as a Preview feature (bank-f-002-03): the plan, its rules, the LASERHEAL command
-// and the Output-tab entry only show with Settings → Show Preview / Experimental Features on, while AI → Laser
+// and the Output-tab entry only show with Settings → Show Preview / Experimental Features on, while Illustrator → Laser
 // Studio (AILASER on Tools) and Laser Clean stay as they were in Core.
 import { describe, expect, it } from 'vitest';
 import ribbonSource from '../../components/Ribbon.tsx?raw';
@@ -71,7 +71,7 @@ describe('Laser-Heal Preview placement (bank-f-002-03)', () => {
   });
 
   it('the Preview button is named Laser-Heal and Settings says where it is (bank-f-002-04, user test R1 1–2)', () => {
-    // The button is found by its name: "Laser-Heal" (not a second "AI → Laser"), in every UI language.
+    // The button is found by its name: "Laser-Heal" (not a second "Illustrator → Laser"), in every UI language.
     expect(ribbonSource).toMatch(/cmd="LASERHEAL"\s+label="Laser-Heal"/);
     // The hint under the Preview switch shows only while Preview is ticked, so Core Settings is unchanged.
     expect(settingsSource).toMatch(

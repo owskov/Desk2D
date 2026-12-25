@@ -555,17 +555,19 @@ describe('Power Edit — clear texts (RAPPORT §4)', () => {
     expect(startCommand('TXTEXP', doc, new Set(['unsupported'])).docPatch).toBeUndefined();
   });
 
-  it('TXTEXP uses consistent capitals for Danish words and recognises both micro symbols', () => {
+  it('TXTEXP keeps Danish small letters small and recognises both micro symbols', () => {
     const doc = doc0();
     const strokes = (text: string) => explodeTextToPolylines({
       ...makeBaseProps(doc), id: 'to-engrave', type: 'text', text,
       position: pt(0, 0), height: 10, rotation: 0, align: 'left',
     }).map((stroke) => stroke.vertices);
-    expect(strokes('blåbær kør')).toEqual(strokes('BLÅBÆR KØR'));
-    for (const letter of 'blåbær') {
+    expect(strokes('blåbær kør')).not.toEqual(strokes('BLÅBÆR KØR'));
+    for (const letter of 'BLÅBÆR') {
       const ys = strokes(letter).flat().map((p) => p.y);
-      expect(Math.max(...ys) - Math.min(...ys)).toBe(10);
+      expect(Math.min(...ys)).toBe(0);
+      expect(Math.max(...ys)).toBeGreaterThanOrEqual(10);
     }
+    for (const letter of 'æøå') expect(Math.max(...strokes(letter).flat().map((p) => p.y))).toBeLessThan(10);
     expect(strokes('25 μm')).toEqual(strokes('25 µm'));
   });
 
@@ -625,7 +627,7 @@ describe('Power Edit — council round 10 fixes', () => {
     const paperDim = { ...makeBaseProps(doc), id: 'pd', type: 'dimension', dimType: 'radius', p1: pt(40, 0), p2: pt(42, 0), textPos: pt(45, 5), assocRef1: { entityId: 'q2', pointRole: 'center' } } as unknown as CadEntity;
     doc.layouts = [{ ...(doc.layouts[0] ?? {}), paperEntities: [paperDim] } as never, ...doc.layouts.slice(1)];
     const out = updateAssociativeArray(doc, 'arr_l', { cols: 2 });
-    expect(out.warning).toMatch(/1 dimension/);
+    expect(out.detached?.dimensions).toBe(1);
     const pd = out.doc.layouts[0].paperEntities?.[0];
     expect(pd && pd.type === 'dimension' ? pd.assocRef1 : 'x').toBeUndefined();
   });
@@ -693,11 +695,11 @@ describe('Power Edit — council round 7 fixes', () => {
     add(doc, { id: 'dim', type: 'dimension', dimType: 'radius', p1: pt(40, 0), p2: pt(42, 0), textPos: pt(45, 5), assocRef1: { entityId: lastCopy.id, pointRole: 'center' } } as never);
     const same = updateAssociativeArray(doc, 'arr_7', {});
     expect(same.doc.entities.some((e) => e.id === lastCopy.id)).toBe(true);
-    expect(same.warning).toBeUndefined();
+    expect(same.detached).toBeUndefined();
     const grown = updateAssociativeArray(doc, 'arr_7', { cols: 5 });
     expect(grown.doc.entities.some((e) => e.id === lastCopy.id)).toBe(true);
     const shrunk = updateAssociativeArray(doc, 'arr_7', { cols: 2 });
-    expect(shrunk.warning).toMatch(/1 dimension\(s\) or hatch\(es\).*link to those copies was removed/);
+    expect(shrunk.detached).toEqual({ dimensions: 1, hatches: 0, constraints: 0 });
     const dimAfter = shrunk.doc.entities.find((e) => e.id === 'dim');
     expect(dimAfter && dimAfter.type === 'dimension' ? dimAfter.assocRef1 : 'x').toBeUndefined();
   });

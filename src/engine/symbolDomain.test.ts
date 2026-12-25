@@ -38,6 +38,7 @@ import {
   resolveBlockPinWorldPosition,
 } from '@niche/index';
 import { parseDwg, writeDwg, writeDwgR2000 } from '@dwg/index';
+import { expectGrowth } from '../test-support/growth';
 import { bboxIntersects } from '@geom/index';
 import { parseDxf } from '@dxf/parser';
 import { summarizeDxfExportSimplifications, writeDxf } from '@dxf/writer';
@@ -205,10 +206,16 @@ describe('Symbol library & smart domain tools', () => {
 
     const fixtures = [{ doc: xref, scale: 2 }, { doc: nested, scale: 1 }];
     for (const { doc: fixture, scale } of fixtures) {
+      // DWG R2000 keeps the XREF (dwg-xref-tab-01): it opens as the same clipped, scaled XREF, and binding it (as DXF
+      // does) gives the same jambs and gaps.
+      const r2000 = (await parseDwg(writeDwgR2000(fixture), 'Clipped-R2000.dwg')).doc;
+      const ref = r2000.entities.find((e) => e.type === 'xref');
+      if (fixture === xref) expect(ref).toMatchObject({ name: 'Wall', fileName: 'wall.dxf', scaleX: 2, scaleY: 2, clipPolygon: rectClip(2) });
+      else expect(ref).toBeUndefined();
       const reopened = [
         parseDxf(writeDxf(fixture)),
         (await parseDwg(writeDwg(fixture), 'Clipped-R12.dwg')).doc,
-        (await parseDwg(writeDwgR2000(fixture), 'Clipped-R2000.dwg')).doc,
+        ref ? parseDxf(writeDxf(r2000)) : r2000,
       ];
       for (const drawing of reopened) {
         const entities = drawing.entities.flatMap((e) => e.type === 'insert' ? resolveInsertEntities(e, drawing) : [e]);
@@ -591,7 +598,9 @@ describe('Symbol library & smart domain tools', () => {
     const doc = createBlankDocument('Z', 'mm');
     const st = startCommand('ZW', doc, new Set()).nextState!;
     const a = handleCommandPoint(st, { x: 0, y: 0 }, doc, 40);
-    const tiny = handleCommandPoint(a.nextState!, { x: 2, y: 300 }, doc, 40);
+    // A narrow window is a real window (it fits on its height); only the same point twice is too small.
+    expect(handleCommandPoint(a.nextState!, { x: 2, y: 300 }, doc, 40).zoomAction).toEqual({ window: [{ x: 0, y: 0 }, { x: 2, y: 300 }] });
+    const tiny = handleCommandPoint(a.nextState!, { x: 0, y: 0 }, doc, 40);
     expect(tiny.zoomAction).toBeUndefined();
     expect(tiny.nextState?.name).toBe('ZOOM');
     expect(tiny.logs?.[0]).toContain('too small');
@@ -1751,16 +1760,25 @@ describe('Symbol library & smart domain tools', () => {
       for (const [x0, y0, x1, y1] of fixtures) rect(d, x0, y0, x1, y1);
       expect(tag(d, o.id).docPatch, label).toBeDefined();
     }
-    // a 100 x 100 tile grid drawn as plain lines inside a 10 x 10 m room
-    const g = createBlankDocument('Tiles', 'mm');
-    const og = rect(g, 0, 0, 10000, 10000);
-    for (let i = 1; i < 100; i++) {
-      lineAt(g, i * 100, 0, i * 100, 10000);
-      lineAt(g, 0, i * 100, 10000, i * 100);
-    }
-    const t0 = performance.now();
-    tag(g, og.id);
-    expect(performance.now() - t0).toBeLessThan(3000);
+    // a tile grid of 100 mm tiles drawn as plain lines inside a square room (10 x 10 m was the original case)
+    const tiledRoom = (tilesPerSide: number) => {
+      const g = createBlankDocument('Tiles', 'mm');
+      const side = tilesPerSide * 100;
+      const og = rect(g, 0, 0, side, side);
+      for (let i = 1; i < tilesPerSide; i++) {
+        lineAt(g, i * 100, 0, i * 100, side);
+        lineAt(g, 0, i * 100, side, i * 100);
+      }
+      return { g, og };
+    };
+    // The work grows with the number of tiles (crossings). Tracing every tile one by one as a possible room, as before
+    // round 9, grows with its square. Sizes are tiles in the room: 20 x 20 and 40 x 40.
+    expectGrowth({
+      label: 'round 9 tile grid ROOMTAG',
+      sizes: [400, 1600],
+      prepare: (tiles) => tiledRoom(Math.round(Math.sqrt(tiles))),
+      measure: ({ g, og }) => tag(g, og.id),
+    });
     // a dangling line touching the outline once is no partition (the outline's own edges count once)
     const s = createBlankDocument('Stub', 'mm');
     const os = rect(s, 0, 0, 6000, 4000);
@@ -1817,7 +1835,8 @@ describe('Symbol library & smart domain tools', () => {
     // Model Space: a window under 0.001 units is refused (the canvas would ignore it)
     const m = createBlankDocument('M', 'mm');
     const z = handleCommandPoint(startCommand('ZW', m, new Set()).nextState!, { x: 0, y: 0 }, m, 1e-6);
-    expect(handleCommandPoint(z.nextState!, { x: 0.0006, y: 0.0006 }, m, 1e-6).zoomAction).toBeUndefined();
+    expect(handleCommandPoint(z.nextState!, { x: 0.0006, y: 0.0006 }, m, 1e-6).zoomAction).toEqual({ window: [{ x: 0, y: 0 }, { x: 0.0006, y: 0.0006 }] });
+    expect(handleCommandPoint(z.nextState!, { x: 0, y: 0 }, m, 1e-6).zoomAction).toBeUndefined();
     // wire list with E-WIRE switched off: the table goes on a visible layer
     e = { ...e, layers: e.layers.map((ly) => (ly.name === 'E-WIRE' ? { ...ly, visible: false } : ly)) };
     expect(e.layers.some((ly) => ly.name === 'E-WIRE')).toBe(true);

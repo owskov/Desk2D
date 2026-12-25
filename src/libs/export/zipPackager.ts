@@ -1,13 +1,9 @@
+import { imageLinkFile } from '@core/imageExchange';
 import { CadDocument, CadEntity, ImageEntity } from '@core/index';
+import { pdfUnderlayFileName } from '@core/pdfUnderlayExchange';
 import { describeLayoutViewportReport } from '@dwg/r2000Writer';
 import { writeDxf } from '@dxf/writer';
 import { describeDwgVersion, exportDwgExchange, type DwgExchangeResult } from './dwgExchange';
-import {
-  hiddenDwgObjects,
-  prepareVisibleOnlyDwgDoc,
-  withAllDwgObjectsVisible,
-  type HiddenDwgExportMode,
-} from './hiddenDwgSave';
 import { serializeCtbFile, serializeStbFile } from './plotStyleIO';
 import { serializeProject } from './projectIO';
 
@@ -174,19 +170,25 @@ function buildManifest(
   doc: CadDocument,
   entities: CadEntity[],
   images: string[],
+  imageNote: string | undefined,
   packaged: string[],
   dwgName: string,
   dwg: Pick<DwgExchangeResult, 'dwgVersion' | 'report'>,
-  hiddenOmittedFromDwg = 0,
 ): string {
   const typeCounts = new Map<string, number>();
   for (const e of doc.entities) typeCounts.set(e.type, (typeCounts.get(e.type) ?? 0) + 1);
 
-  const section = (title: string, rows: string[]) => [
+  const section = (title: string, rows: string[], note?: string) => [
     '',
     `${title} (${rows.length})`,
     ...(rows.length > 0 ? rows.map((r) => `  ${r}`) : ['  (none)']),
+    ...(note ? [`  ${note}`] : []),
   ];
+
+  const xrefRows = entities.flatMap((e) => (e.type === 'xref' ? [`${e.name} <- ${e.fileName}${e.loaded ? '' : ' (unloaded)'}`] : []));
+  const xrefNote = xrefRows.length > 0
+    ? 'Embedded as blocks in the DWG and DXF (and kept in the .f2d); source XREF files are not packaged separately.'
+    : undefined;
 
   const viewportNote = describeLayoutViewportReport(dwg.report.layoutViewports);
   return [
@@ -200,9 +202,6 @@ function buildManifest(
     `Packaged:  ${new Date().toISOString()}`,
     `Model space entities: ${doc.entities.length}`,
     `${dwgName}: ${describeDwgVersion(dwg.dwgVersion)}`,
-    ...(hiddenOmittedFromDwg > 0
-      ? [`${dwgName}: omits ${hiddenOmittedFromDwg} hidden object(s) (hidden-only block definitions removed).`]
-      : []),
     ...(viewportNote ? [viewportNote, 'Use the accompanying DXF for native paper-space viewports.'] : []),
     ...section('Package files', packaged),
     ...section('Entity types', [...typeCounts].map(([type, count]) => `${type}: ${count}`)),
@@ -216,11 +215,13 @@ function buildManifest(
     ),
     ...section('Blocks', Object.values(doc.blocks).map((b) => `${b.name}: ${b.entities.length} entities`)),
     ...section('Layouts', doc.layouts.map((l) => `${l.name} (${l.paperSize} ${l.orientation})`)),
+    ...section('External references', xrefRows, xrefNote),
+    ...section('Images', images, imageNote),
+    // underlag-i-dxf-01: DWG and DXF leave PDF underlays out; only the .f2d has them. File names only, never a folder.
     ...section(
-      'External references',
-      entities.flatMap((e) => (e.type === 'xref' ? [`${e.name} <- ${e.fileName}${e.loaded ? '' : ' (unloaded)'}`] : [])),
+      'PDF underlays (only in the .f2d, not in DWG or DXF)',
+      entities.flatMap((e) => (e.type === 'pdfunderlay' ? [`${pdfUnderlayFileName(e.fileName)} (page ${e.pageNumber})`] : [])),
     ),
-    ...section('Images', images),
     '',
     'Note: DWG and DXF are exchange copies; the .f2d file is the complete Desk2D drawing.',
     '',
@@ -232,8 +233,6 @@ export interface ETransmitOptions {
   includePlotStyles?: boolean;
   /** Extra ready-made files (e.g. a published sheet PDF) to place in the ZIP root. */
   extraFiles?: ReadonlyArray<{ name: string; data: Uint8Array | string }>;
-  /** How hidden Model Space objects are handled for the packaged DWG (`show-all` restores them; `visible-only` omits them and strips hidden-only block definitions). */
-  hiddenDwgMode?: HiddenDwgExportMode;
 }
 
 export function createETransmitPackage(doc: CadDocument, options: ETransmitOptions = {}): Uint8Array {
@@ -250,36 +249,19 @@ export function createETransmitPackageWithListing(
   dwgName: string;
   dwgVersion: DwgExchangeResult['dwgVersion'];
   dwgReport: DwgExchangeResult['report'];
-  hiddenOmittedFromDwg: number;
 } {
-  const pkgDoc = options.hiddenDwgMode === 'show-all' ? withAllDwgObjectsVisible(doc) : doc;
-  const hiddenOmittedFromDwg = hiddenDwgObjects(pkgDoc);
-  const dwgDoc = hiddenOmittedFromDwg > 0 ? prepareVisibleOnlyDwgDoc(pkgDoc) : pkgDoc;
+  const pkgDoc = doc;
   const base = (pkgDoc.name || 'Drawing').replace(/\.(dwg|dxf|f2d)$/i, '').replace(/[\\/<>:"|?*\x00-\x1f]/g, '_').trim() || 'Drawing';
   const dwgName = `${base}.dwg`;
-  const dwg = exportDwgExchange(dwgDoc, { includeDxf: false });
+  const dwg = exportDwgExchange(pkgDoc, { includeDxf: false });
 
-  const files: Array<{ name: string; data: Uint8Array | string }> = [
-    { name: dwgName, data: dwg.dwgBytes },
-    { name: `${base}.dxf`, data: writeDxf(pkgDoc) },
-    { name: `${base}.f2d`, data: serializeProject(pkgDoc) },
-  ];
-  const used = new Set<string>(files.map((f) => f.name.toLowerCase()));
-  const includePlotStyles = options.includePlotStyles ?? true;
-  if (includePlotStyles && (pkgDoc.ctbTable?.length ?? 0) > 0) {
-    files.push({ name: uniqueName(`plotstyles/${base}.ctb`, used), data: serializeCtbFile(pkgDoc.ctbTable ?? []) });
-  }
-  if (includePlotStyles && (pkgDoc.stbTable?.length ?? 0) > 0) {
-    files.push({ name: uniqueName(`plotstyles/${base}.stb`, used), data: serializeStbFile(pkgDoc.stbTable ?? []) });
-  }
-  for (const extra of options.extraFiles ?? []) {
-    files.push({ name: uniqueName(safeZipPath(extra.name), used), data: extra.data });
-  }
+  const used = new Set<string>([dwgName, `${base}.dxf`, `${base}.f2d`].map((n) => n.toLowerCase()));
 
+  // Pictures go in images/, and the DXF's IMAGEs link to them there (billede-i-dxf-01): unzipped, the DXF finds them.
   const entities = allEntities(pkgDoc);
   const seen = new Map<string, string>(); // dataUrl -> packaged path
   const imageRows: string[] = [];
-
+  const imageFiles: Array<{ name: string; data: Uint8Array }> = [];
   for (const image of entities.filter((e): e is ImageEntity => e.type === 'image')) {
     const existing = seen.get(image.dataUrl);
     if (existing !== undefined) continue;
@@ -293,13 +275,39 @@ export function createETransmitPackageWithListing(
     const stem = safeZipPath((image.name || 'image').replace(/[\\/]/g, '_')).replace(/\.(png|jpe?g|gif|webp|bmp|tiff?|svg|bin)$/i, '');
     const path = uniqueName(`images/${stem}.${ext}`, used);
     seen.set(image.dataUrl, path);
-    files.push({ name: path, data: decoded.data });
+    imageFiles.push({ name: path, data: decoded.data });
     imageRows.push(`${image.name} -> ${path} (${decoded.data.length} bytes)`);
   }
+  const imageNote = imageRows.length === 0
+    ? undefined
+    : imageFiles.length === 0
+      ? 'No image files were packaged. The DWG has no images.'
+      : imageFiles.length === imageRows.length
+        ? 'The DXF links each image to its file in images/ (unpack the ZIP first; in Desk2D, open the .f2d or drop the image from images/ onto the DXF). The DWG has no images.'
+        : 'The DXF links packaged images to their files in images/ (unpack the ZIP first; in Desk2D, open the .f2d or drop the image from images/ onto the DXF). The DWG has no images.';
+  const imageFile = (e: ImageEntity) => seen.get(e.dataUrl) ?? imageLinkFile(e);
+
+  const files: Array<{ name: string; data: Uint8Array | string }> = [
+    { name: dwgName, data: dwg.dwgBytes },
+    { name: `${base}.dxf`, data: writeDxf(pkgDoc, { xrefsAsBlocks: true, imageFile }) },
+    { name: `${base}.f2d`, data: serializeProject(pkgDoc) },
+  ];
+  const includePlotStyles = options.includePlotStyles ?? true;
+  if (includePlotStyles && (pkgDoc.ctbTable?.length ?? 0) > 0) {
+    files.push({ name: uniqueName(`plotstyles/${base}.ctb`, used), data: serializeCtbFile(pkgDoc.ctbTable ?? []) });
+  }
+  if (includePlotStyles && (pkgDoc.stbTable?.length ?? 0) > 0) {
+    files.push({ name: uniqueName(`plotstyles/${base}.stb`, used), data: serializeStbFile(pkgDoc.stbTable ?? []) });
+  }
+  for (const extra of options.extraFiles ?? []) {
+    files.push({ name: uniqueName(safeZipPath(extra.name), used), data: extra.data });
+  }
+
+  files.push(...imageFiles);
 
   const manifestName = `${base}_manifest.txt`;
   const packaged = [...files.map((f) => f.name), manifestName];
-  files.push({ name: manifestName, data: buildManifest(pkgDoc, entities, imageRows, packaged, dwgName, dwg, hiddenOmittedFromDwg) });
+  files.push({ name: manifestName, data: buildManifest(pkgDoc, entities, imageRows, imageNote, packaged, dwgName, dwg) });
 
   const enc = new TextEncoder();
   return {
@@ -308,6 +316,5 @@ export function createETransmitPackageWithListing(
     dwgName,
     dwgVersion: dwg.dwgVersion,
     dwgReport: dwg.report,
-    hiddenOmittedFromDwg,
   };
 }

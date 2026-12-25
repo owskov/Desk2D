@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { pointInPolygon, type Point2D } from '@geom/index';
+import { expectGrowth } from '../../test-support/growth';
 import { NearestLoopEdge, PolygonBands, type SegDist } from './nearestLoopEdge';
 
 function segDist(p: Point2D, a: Point2D, b: Point2D): SegDist {
@@ -80,6 +81,38 @@ describe('NearestLoopEdge (bank-f-002-04): same edge as the plain scan', () => {
     expect(got?.h).toBe(scan(sq, { x: 5, y: 0 }, 1e-3, () => true)?.h);
     expect(index.nearest({ x: 5, y: 5 }, 0, segDist, () => false)).toBeNull();
   });
+
+  it('index and queries grow near-linearly with the outline (4 000 -> 16 000 edges, one query per 10 edges)', () => {
+    // A wavy hole outline that grows with the drawing (same point density, 0.1 mm apart), queried from bridge anchors
+    // 1 mm inside it: the plain scan grew with the square of this.
+    const outline = (n: number): Point2D[] => {
+      const loop: Point2D[] = [];
+      const R = (n * 0.1) / (Math.PI * 2);
+      for (let i = 0; i < n; i++) {
+        const t = (i / n) * Math.PI * 2;
+        const r = R + 0.5 * Math.sin((n / 50) * t);
+        loop.push({ x: r * Math.cos(t), y: r * Math.sin(t) });
+      }
+      return loop;
+    };
+    expectGrowth({
+      label: 'NearestLoopEdge build + queries',
+      sizes: [4000, 16000],
+      prepare: (n) => outline(n),
+      measure: (loop) => {
+        const index = new NearestLoopEdge(loop);
+        let sum = 0;
+        for (let k = 0; k < loop.length; k += 10) {
+          const p = loop[k];
+          const len = Math.hypot(p.x, p.y);
+          const hit = index.nearest({ x: p.x - (p.x / len) * 1, y: p.y - (p.y / len) * 1 }, 1e-3, segDist, () => true);
+          sum += hit ? hit.h : -1;
+        }
+        return sum;
+      },
+      check: (sum) => expect(sum).toBeGreaterThan(0),
+    });
+  }, 60_000);
 });
 
 describe('PolygonBands (bank-f-002-04): same answer as pointInPolygon', () => {

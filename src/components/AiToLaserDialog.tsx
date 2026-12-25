@@ -14,12 +14,12 @@ import {
   type BatchProcessContext,
 } from './batch/BatchFileStudio';
 import { prepareAiForLaserAsync } from '../libs/laser/aiLaserAsync';
-import type { BatchItem, BatchSource } from '../libs/batch/batchModel';
+import { batchItemOutputName, type BatchItem, type BatchSource } from '../libs/batch/batchModel';
 import { parseExternalCadFileForNesting } from './nestingFileLoader';
 import { readerUnitsMessage } from '../libs/dxf/unitsText';
 import {
   AI_LASER_PRESETS,
-  applyAiLaserToDocument,
+  aiLaserSmallHoleWarning,
   getAiLaserPreset,
   writeAiLaserOutput,
   type AiLaserCurveMode,
@@ -41,6 +41,9 @@ import { useUiI18n } from './UiLanguageContext';
 import { CommitNumberInput } from './NumberInput';
 import { trFmt } from '@core/i18n';
 import { aiLaserApplySummary, plural } from './aiLaserSummary';
+import { checkCutPaths, sheetThicknessMm, type CutPathCheck } from '../libs/laser/cutPathCheck';
+import { aiLaserLeftOutCount, applyAiLaserKeepingLeftOut } from '../libs/laser/aiLaserText';
+import { AiLaserLeftOutPanel, aiLaserKeptSummary, engraveTextFieldPatch, engraveTextLayersFrom } from './AiLaserLeftOut';
 import {
   applyLaserHealPlan,
   createLaserHealPlan,
@@ -72,6 +75,8 @@ interface AiLaserItemResult {
   on: Record<LaserHealRuleId, boolean>;
   /** What the result actually repairs per rule (loose islands that could not be bridged are not "repaired"). */
   repaired: Record<LaserHealRuleId, number>;
+  /** The file as it is, by the rules the Pre-Export Check uses too (open ends, small gaps, double paths). */
+  check: CutPathCheck;
 }
 
 interface DrawingSourceData {
@@ -99,7 +104,7 @@ export interface AiToLaserDialogProps {
   onRedo?: () => void;
   /**
    * Show the Laser-Heal action plan (F-002), a Preview feature: only with Settings → Show Preview / Experimental
-   * Features on. Off: the Core AI → Laser Studio without the plan, its rules or its Apply button.
+   * Features on. Off: the Core Illustrator → Laser Studio without the plan, its rules or its Apply button.
    */
   laserHeal?: boolean;
 }
@@ -711,9 +716,12 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   const patchOptions = (patch: Partial<AiLaserOptions>) => setOptions((prev) => ({ ...prev, ...patch }));
   const selectPreset = (id: AiLaserPresetId) => {
     const preset = getAiLaserPreset(id);
-    setOptions(preset);
+    // The sheet thickness belongs to the material, not to the preset: keep it.
+    setOptions((prev) => ({ ...preset, sheetThicknessMm: prev.sheetThicknessMm }));
     setPlan((p) => syncLaserHealPlanToOptions(p, preset));
   };
+  // Thickness already set in the drawing (Properties › Cut list): shown as the default in the field.
+  const drawingThicknessMm = useMemo(() => sheetThicknessMm(doc), [doc]);
 
   // Load current drawing (or current selection when noun-first) as Row 1 when non-empty
   const initialSources = useMemo<BatchSource[]>(() => {
@@ -723,7 +731,8 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       scope && scope.length > 0
         ? trFmt("Selection ({v0}) — {v1}", { v0: scope.length, v1: doc.name }, uiLang)
         : trFmt("Current drawing — {v0}", { v0: doc.name }, uiLang);
-    return [{ kind: 'custom', label, data: { doc, scopeIds: scope && scope.length > 0 ? scope : null } satisfies DrawingSourceData }];
+    // The saved file is named after the drawing, never after the list's »Current drawing — …« (laser-keep-felt-01).
+    return [{ kind: 'custom', label, outputName: `${doc.name || 'Drawing1'}.dxf`, data: { doc, scopeIds: scope && scope.length > 0 ? scope : null } satisfies DrawingSourceData }];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -763,9 +772,10 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
     const healOn = healRef.current;
     const cur = healOn ? applyLaserHealPlan(optionsRef.current, curPlan) : optionsRef.current;
     const ov = item.overrides;
-    const effectiveOpts: AiLaserOptions = {
+    const effectiveOpts: AiLaserOptions & { engraveTextLayers: string[] } = {
       ...cur,
       layerRoles: extractLayerOverrides(cur.layerRoles, item.fields),
+      engraveTextLayers: engraveTextLayersFrom(item.fields),
       ignoreHiddenLayers: typeof ov[RULE_SKIP_HIDDEN] === 'boolean' ? ov[RULE_SKIP_HIDDEN] : cur.ignoreHiddenLayers,
       // The file exception governs the whole "double cuts and overlaps" rule, like the plan tick (council R2).
       removeDuplicates: healOn && typeof ov[RULE_MERGE_OVERLAPS] === 'boolean' ? ov[RULE_MERGE_OVERLAPS] : cur.removeDuplicates,
@@ -817,6 +827,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
             {
               ...applyLaserHealPlan(optionsRef.current, curPlan, true),
               layerRoles: effectiveOpts.layerRoles,
+              engraveTextLayers: effectiveOpts.engraveTextLayers,
               ignoreHiddenLayers: effectiveOpts.ignoreHiddenLayers,
             },
             scopeIds,
@@ -829,8 +840,9 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
     const repairedAll = laserHealRepaired(res);
     const repaired = {} as Record<LaserHealRuleId, number>;
     for (const id of LASER_HEAL_RULE_IDS) repaired[id] = healOn && on[id] ? repairedAll[id] : 0;
+    const check = checkCutPaths(parsed.doc, scopeIds ? new Set(scopeIds) : null);
     return {
-      result: { res, findings, on, repaired },
+      result: { res, findings, on, repaired, check },
       warnings: [...parsed.warnings.map((w) => readerUnitsMessage(w, lang)), ...res.warnings],
     };
   }, []);
@@ -911,13 +923,18 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       const hasWarnings = (item.warnings?.length ?? r.warnings.length) > 0;
       const totalChanges = AI_LASER_CHANGE_KINDS.reduce((acc, k) => acc + counts[k], 0);
       const warnList = groups.byKind.warning;
+      const leftOutCount = aiLaserLeftOutCount(r);
+      const holeList = warnList.filter((c) => c.sub === 'small-hole');
+      const check = item.result.check;
       const focusHere = focusOn(r);
       const focusList = (key: string): readonly AiLaserChange[] =>
         key === 'warn'
           ? warnList
-          : key.startsWith('h:')
-            ? (groups.byHeal[key.slice(2) as LaserHealRuleId] ?? [])
-            : (groups.byNote[Number(key.slice(1))] ?? []);
+          : key === 'holes'
+            ? holeList
+            : key.startsWith('h:')
+              ? (groups.byHeal[key.slice(2) as LaserHealRuleId] ?? [])
+              : (groups.byNote[Number(key.slice(1))] ?? []);
       const noteButton = (key: string, kind: AiLaserChangeKind, text: string, list: readonly AiLaserChange[]) => {
         const active = focusHere?.key === key;
         return (
@@ -942,9 +959,12 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
           <div className="ailaser-scorebar" data-testid="ailaser-scorebar">
             {/* Same rule as the file-list status: ANY warning (import or processing) → no "✓". No count here — warning lines and
                 spots count different things (council R6); the summary below lists them. */}
+            {/* ailaser-gravyrtekst-01: »100 %« only when nothing is left out of the laser file. */}
             <span className={`ailaser-badge ${r.ready && !hasWarnings ? 'ready' : 'warn'}`} data-testid="ailaser-ready-badge">
               {r.ready && !hasWarnings
-                ? tr("✓ Laser-ready")
+                ? leftOutCount > 0
+                  ? trFmt("✓ Laser-ready · {count} not included", { count: leftOutCount }, uiLang)
+                  : tr("✓ Laser-ready")
                 : r.ready
                   ? tr("⚠ Laser-ready — check warnings")
                   : tr("⚠ Check warnings")}
@@ -952,8 +972,15 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
             <span>
               <b>{s.cutCount}</b> {tr("CUT ·")} <b>{s.scoreCount}</b> {tr("SCORE ·")} <b>{s.engraveCount}</b> {tr("ENGRAVE")}
             </span>
-            <span>
-              {tr("Open:")} {s.openCutsBefore}→<b className={s.openCutsAfter > 0 ? 'bfs-err-text' : ''}>{s.openCutsAfter}</b>
+            <span
+              data-testid="ailaser-file-check"
+              title={tr("The file as it is, by the same rules as the Pre-Export Check: line ends that meet nothing, gaps up to 0.5 mm (closed for you) and paths lying on top of each other (removed for you).")}
+            >
+              {tr("In the file:")} <b className={check.openEnds.length > 0 ? 'bfs-err-text' : ''}>{check.openEnds.length}</b> {tr("open ends")} ·{' '}
+              <b>{check.smallGaps.length}</b> {tr("small gaps")} · <b>{check.doublePoints.length}</b> {tr("double paths")}
+            </span>
+            <span title={tr("Separate open lines and arcs before → after joining them into outlines. Not the same as open ends.")}>
+              {tr("Open pieces:")} {s.openCutsBefore}→<b className={s.openCutsAfter > 0 ? 'bfs-err-text' : ''}>{s.openCutsAfter}</b>
             </span>
             <span>
               {tr("Crossings:")} {s.crossingsBefore}→<b className={s.crossingsAfter > 0 ? 'bfs-err-text' : ''}>{s.crossingsAfter}</b>
@@ -1080,7 +1107,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               </span>
               {totalChanges === 0 ? (
                 <span className="bfs-dim" data-testid="ailaser-chg-none">
-                  {r.ready && r.notes.length === 0
+                  {r.ready && r.notes.length === 0 && leftOutCount === 0
                     ? tr("No changes — the file was already laser-ready.")
                     : tr("No changes to show in the drawing — see the summary and warnings below.")}
                 </span>
@@ -1115,6 +1142,13 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               )}
             </div>
           )}
+          <AiLaserLeftOutPanel
+            result={r}
+            lang={uiLang}
+            activeKey={focusHere?.key ?? null}
+            onShow={(key, g) => goToChange(r, key, g.spots.map((sp) => ({ kind: 'warning' as const, sub: 'ignored' as const, at: sp.at, bbox: sp.bbox })), api)}
+            onEngrave={(g) => api.setFields(engraveTextFieldPatch(g, LAYER_FIELD_PREFIX))}
+          />
           {r.layers.length > 0 && (
             <div className="ailaser-layers" data-testid="ailaser-layers">
               <span className="ailaser-layers-title">{tr("Layer mapping:")}</span>
@@ -1163,6 +1197,11 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
                   )}
                 </li>
               )}
+              {s.smallHolesCount > 0 && (
+                <li data-testid="ailaser-small-holes">
+                  {noteButton('holes', 'warning', `⚠ ${aiLaserSmallHoleWarning(s.smallHolesCount, s.smallHoleSizesMm, s.holeLimitMm, s.holeLimitFrom, uiLang)}`, holeList)}
+                </li>
+              )}
               {r.notes.map((n, i) => {
                 const link = r.noteLinks[i];
                 const list = groups.byNote[i] ?? [];
@@ -1181,7 +1220,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       );
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [da, decSep, fit, options.layerRoles, showChanges, hiddenKinds, smoothedTouched, focus],
+    [da, decSep, uiLang, fit, options.layerRoles, showChanges, hiddenKinds, smoothedTouched, focus],
   );
 
   const fmtMm = (v: number) => fmtDec(v, decSep);
@@ -1273,7 +1312,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
         status = tr("This file could not be analysed — see the error in the list.");
       } else if (drawingChanged) {
         statusKind = 'err';
-        status = tr("The drawing has changed since the studio read it (another file was applied, or it was edited). Close the studio and open AI → Laser again to prepare the drawing as it is now.");
+        status = tr("The drawing has changed since the studio read it (another file was applied, or it was edited). Close the studio and open Illustrator → Laser again to prepare the drawing as it is now.");
       } else if (res && res.allEntities.length === 0) {
         statusKind = 'err';
         status = tr("Nothing to cut here: this file or selection has no lines, curves or shapes (text is not cut). Select geometry in the drawing, or add another file.");
@@ -1489,7 +1528,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   const operation = useMemo<BatchOperation<AiLaserItemResult>>(
     () => ({
       id: 'ai-to-laser',
-      title: tr("AI → Laser Studio (Illustrator to Laser Cut)"),
+      title: tr("Illustrator → Laser Studio (.ai files to laser cut)"),
       subtitle: tr("Convert complex .ai, .svg, or .pdf files into 100% laser-ready CUT / SCORE / ENGRAVE files without losing detail."),
       emptyHint: (
         <>
@@ -1583,7 +1622,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       renderSidePanel: heal ? renderHealPanel : undefined,
       buildOutput: (item) => {
         if (!item.result || item.result.res.allEntities.length === 0) return null;
-        const baseName = item.fileName.replace(/\.[^.]+$/, '') || 'laser_ready';
+        const baseName = batchItemOutputName(item).replace(/\.[^.]+$/, '') || 'laser_ready';
         const out = writeAiLaserOutput(item.result.res, baseName, options.outputFormat);
         return { fileName: `${baseName}${out.ext}`, bytes: out.bytes, mimeType: out.mimeType };
       },
@@ -1592,6 +1631,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
         const s = item.result.res.stats;
         return {
           ready: item.result.res.ready ? 'yes' : 'no',
+          leftOut: aiLaserLeftOutCount(item.result.res),
           cut: s.cutCount,
           score: s.scoreCount,
           engrave: s.engraveCount,
@@ -1626,12 +1666,14 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
           const healed = item.result.repaired;
           const healedCount = LASER_HEAL_RULE_IDS.reduce((acc, id) => acc + healed[id], 0);
           const healNote = healedCount > 0 ? (da ? ` Laser-Heal: ${healedCount} rettet.` : ` Laser-Heal: ${healedCount} repaired.`) : '';
-          const summary = aiLaserApplySummary(s, da) + healNote;
+          // ailaser-gravyrtekst-01: Apply removes only what went into the laser file and says what stayed.
+          const kept = append ? '' : aiLaserKeptSummary(r, uiLang);
+          const summary = (kept ? `${aiLaserApplySummary(s, da)} ${kept}` : aiLaserApplySummary(s, da)) + healNote;
           if (item.source.kind === 'custom') {
             appliedDrawingRows.current.set(item.id, { snap: (item.source.data as DrawingSourceData).doc.entities, after: null, undone: false });
           }
           onApplyDocRef.current(
-            (d) => applyAiLaserToDocument(d, r, { scopeIds: scopeIds ? new Set(scopeIds) : null, append }),
+            (d) => applyAiLaserKeepingLeftOut(d, r, { scopeIds: scopeIds ? new Set(scopeIds) : null, append }),
             summary,
             { notice: ctx.itemCount <= 1 && item.note.trim() === '' },
           );
@@ -1704,6 +1746,23 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
                 mm
               </label>
             )}
+            <label title={tr("Holes smaller than the sheet thickness are flagged with their size (never removed). Empty: the thickness set in the drawing (Properties › Cut list), else a 1 mm standard limit.")}>
+              {tr("Sheet thickness")}{' '}
+              <CommitNumberInput
+                className="laser-short ailaser-num"
+                min={0.1}
+                max={100}
+                step={0.5}
+                placeholder={drawingThicknessMm ? String(drawingThicknessMm) : tr("none")}
+                data-testid="ailaser-sheet-thickness"
+                value={options.sheetThicknessMm ?? null}
+                onCommit={(v) => {
+                  if (v === null) patchOptions({ sheetThicknessMm: undefined });
+                  else if (v >= 0.1 && v <= 100) patchOptions({ sheetThicknessMm: v });
+                }}
+              />{' '}
+              mm
+            </label>
             <label>
               {tr("Curves")}{' '}
               <select

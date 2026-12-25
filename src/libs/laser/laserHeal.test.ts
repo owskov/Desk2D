@@ -509,7 +509,7 @@ describe('Laser-Heal in prepareAiForLaser (deterministic, one rule at a time)', 
   });
 });
 
-describe('AI → Laser apply of an added file (UX test R1)', () => {
+describe('Illustrator → Laser apply of an added file (UX test R1)', () => {
   it('places an added file beside existing geometry instead of on top of it; an empty drawing keeps its position', () => {
     const added = prepareAiForLaser(docWith([rect(0, 0, 80, 80)]), getAiLaserPreset('auto'));
     const existing = docWith([rect(0, 0, 140, 90)]);

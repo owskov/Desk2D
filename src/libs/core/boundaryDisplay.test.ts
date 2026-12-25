@@ -66,8 +66,8 @@ it('keeps explicit prompts, HATCH and unrelated or incomplete text distinct', ()
   expect(commandPrompt({ prompt, promptDa: 'Egen tekst' }, 'da')).toBe('Egen tekst');
   expect(commandPrompt({ prompt: 'HATCH Pick internal point (Pattern=SOLID)' }, 'da'))
     .toBe('HATCH Vælg indre punkt (Pattern=SOLID)');
-  for (const text of [prompt.slice(0, -1), prompt + ' more', prompt.replace('BOUNDARY', 'HATCH'),
-    prompt.replace('BOUNDARY', 'LINE')]) {
+  // The prompt.* catalog (oversaet-prompter-rest) translates this instruction after any command name, so HATCH is left out.
+  for (const text of [prompt.slice(0, -1), prompt + ' more', prompt.replace('BOUNDARY', 'LINE')]) {
     expect(commandPrompt({ prompt: text }, 'da')).toBe(text);
   }
   for (const line of [miss.replace('BOUNDARY', 'HATCH') + hint, miss.replace('BOUNDARY', 'LINE'),
@@ -78,8 +78,8 @@ it('keeps explicit prompts, HATCH and unrelated or incomplete text distinct', ()
 });
 
 // oversaet-rest-kommandoer-01 (UT R2): the runner writes the miss lines with historyLine, so the history shows them
-// in every language. The prompt keeps its source text (prompts belong to another task).
-it('shows the miss lines in every other language and leaves the prompt as written', async () => {
+// in every language. oversaet-prompter-rest: the prompt is shown in the UI language too.
+it('shows the miss lines and the prompt in every other language', async () => {
   const missLine = historyLine('BOUNDARY: No enclosed region found at click point.{gap}', { gap: '' });
   const gapLine = historyLine('BOUNDARY: No enclosed region found at click point.{gap}', {
     gap: historyPart(' Open gap near ({x}, {y}).', { x: '495.00', y: '81.00' }),
@@ -89,7 +89,8 @@ it('shows the miss lines in every other language and leaves the prompt as writte
     if (lang === 'da') continue;
     await loadAppLanguage(lang);
     expect(isAppLanguageLoaded(lang)).toBe(true);
-    expect(commandPrompt({ prompt }, lang)).toBe(prompt);
+    if (lang === 'en') expect(commandPrompt({ prompt }, lang)).toBe(prompt);
+    else expect(commandPrompt({ prompt }, lang), lang).not.toContain('Pick internal point');
     if (lang === 'en') {
       expect(commandHistoryLine(missLine, lang)).toBe(miss);
       continue;

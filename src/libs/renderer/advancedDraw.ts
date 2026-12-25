@@ -8,6 +8,8 @@
  * Entity functions multiply into the incoming `globalAlpha` so that ghost previews and locked-layer
  * fading set by the caller keep working.
  */
+import { cadFontPx } from './cadText';
+import { resolveParameters } from '../parametric/expressions';
 import {
   arcSweepCCW,
   BBox,
@@ -33,7 +35,11 @@ import {
   CadEntity,
   CameraState,
   computeDimensionGeometry,
+  computeDimensionTicks,
   createBlankDocument,
+  dimensionDisplayGeometry,
+  dimensionInspectionFrame,
+  dimensionJogLine,
   DimensionalConstraintKind,
   DimensionEntity,
   entityBBox,
@@ -42,6 +48,9 @@ import {
   getToleranceDisplayRows,
   GradientEntity,
   isEntityVisible,
+  layoutToleranceCell,
+  parseToleranceCellTokens,
+  xrefChildDoc,
   ParametricConstraint,
   RegionEntity,
   SplineEntity,
@@ -200,6 +209,7 @@ export function drawGradientEntity(
   zoom: number,
   selected: boolean,
   hovered: boolean,
+  colors?: readonly [string, string],
 ): void {
   const loops = screenLoops(entity.loops, toScreen);
   if (loops.length === 0) return;
@@ -231,6 +241,8 @@ export function drawGradientEntity(
   ctx.clip('evenodd');
   ctx.globalAlpha *= clamp01(entity.opacity ?? 1);
 
+  const c1 = colors?.[0] ?? entity.color1;
+  const c2 = colors?.[1] ?? entity.color2;
   let grad: CanvasGradient;
   if (entity.gradientStyle === 'radial' || entity.gradientStyle === 'spherical') {
     const c = toScreen(center);
@@ -240,18 +252,18 @@ export function drawGradientEntity(
         ? toScreen({ x: center.x + u.x * rWorld * 0.4, y: center.y + u.y * rWorld * 0.4 })
         : c;
     grad = ctx.createRadialGradient(focal.x, focal.y, 0, c.x, c.y, rPx);
-    addStop(grad, 0, entity.color1);
-    addStop(grad, 1, entity.color2);
+    addStop(grad, 0, c1);
+    addStop(grad, 1, c2);
   } else {
     const a = toScreen({ x: center.x + u.x * tMin, y: center.y + u.y * tMin });
     const b = toScreen({ x: center.x + u.x * tMax, y: center.y + u.y * tMax });
     grad = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
-    addStop(grad, 0, entity.color1);
+    addStop(grad, 0, c1);
     if (entity.gradientStyle === 'cylindrical') {
-      addStop(grad, 0.5, entity.color2);
-      addStop(grad, 1, entity.color1);
+      addStop(grad, 0.5, c2);
+      addStop(grad, 1, c1);
     } else {
-      addStop(grad, 1, entity.color2);
+      addStop(grad, 1, c2);
     }
   }
   ctx.fillStyle = grad;
@@ -398,23 +410,6 @@ function drawGdtSymbol(ctx: CanvasRenderingContext2D, symbol: GdtSymbol, cx: num
 }
 
 /** `position` is the bottom-left corner of row 0; each stacked row is 2 × height tall (matches entityBBox). */
-const UNICODE_TO_GDT_SYMBOL: Record<string, GdtSymbol> = {
-  '⌖': 'position',
-  '⊥': 'perpendicularity',
-  '∥': 'parallelism',
-  '◎': 'concentricity',
-  '⏥': 'flatness',
-  '⎯': 'straightness',
-  '○': 'circularity',
-  '⌭': 'cylindricity',
-  '⌒': 'profileLine',
-  '⌓': 'profileSurface',
-  '∠': 'angularity',
-  '↗': 'runout',
-  '⌰': 'totalRunout',
-  '⌯': 'symmetry',
-};
-
 export function drawToleranceEntity(
   ctx: CanvasRenderingContext2D,
   entity: ToleranceEntity,
@@ -427,7 +422,8 @@ export function drawToleranceEntity(
   const h = entity.height * zoom;
   const boxH = h * 2;
   if (!isFinitePoint(p) || !(boxH > 0.5) || !Number.isFinite(boxH)) return;
-  const fontSize = h * 1.15;
+  // The value text's capitals are the frame's text height, centred in the 2 × height row.
+  const fontSize = cadFontPx(ctx, h, FONT_SANS, '500');
   const pad = h * 0.45;
   const rot = entity.rotation ?? 0;
 
@@ -463,22 +459,45 @@ export function drawToleranceEntity(
 
   ctx.font = `500 ${fontSize}px ${FONT_SANS}`;
   ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
+  ctx.textBaseline = 'alphabetic';
+  const capMid = h * 0.5;
+
+  const drawModifierCircle = (mx: number, my: number, modR: number, letter: string) => {
+    ctx.beginPath();
+    ctx.arc(mx, my, modR, 0, TWO_PI);
+    ctx.stroke();
+    ctx.font = `500 ${fontSize * 0.82}px ${FONT_SANS}`;
+    ctx.textAlign = 'center';
+    ctx.fillText(letter, mx, my + capMid * 0.82);
+    ctx.font = `500 ${fontSize}px ${FONT_SANS}`;
+  };
+
+  const drawCellContent = (cell: string, cellLeft: number, rowMid: number, minWidthFactor = 1): number => {
+    const tokens = parseToleranceCellTokens(cell);
+    const layout = layoutToleranceCell(tokens, h, (t) => ctx.measureText(t).width, minWidthFactor);
+    for (const item of layout.items) {
+      const tok = item.token;
+      if (tok.kind === 'symbol') {
+        drawGdtSymbol(ctx, tok.symbol, cellLeft + item.x + item.width * 0.5, rowMid, layout.symbolRadius);
+      } else if (tok.kind === 'modifier') {
+        drawModifierCircle(cellLeft + item.x + layout.modRadius, rowMid, layout.modRadius, tok.letter);
+      } else if (tok.text) {
+        ctx.textAlign = 'left';
+        ctx.fillText(tok.text, cellLeft + item.x, rowMid + capMid);
+      }
+    }
+    return layout.cellWidth;
+  };
 
   const drawCellRow = (rowCells: string[], rowTop: number): number => {
     const rowMid = rowTop + h;
     let rx = ox;
-    ctx.textAlign = 'center';
     for (const cell of rowCells) {
-      const sym = UNICODE_TO_GDT_SYMBOL[cell];
-      const cw = sym ? boxH : Math.max(boxH, ctx.measureText(cell).width + pad * 2);
-      ctx.strokeRect(rx, rowTop, cw, boxH);
-      if (sym) {
-        drawGdtSymbol(ctx, sym, rx + cw / 2, rowMid, h * 0.62);
-      } else if (cell) {
-        ctx.fillText(cell, rx + cw / 2, rowMid);
-      }
-      rx += cw;
+      const tokens = parseToleranceCellTokens(cell);
+      const layout = layoutToleranceCell(tokens, h, (t) => ctx.measureText(t).width);
+      ctx.strokeRect(rx, rowTop, layout.cellWidth, boxH);
+      drawCellContent(cell, rx, rowMid);
+      rx += layout.cellWidth;
     }
     return rx - ox;
   };
@@ -500,7 +519,10 @@ export function drawToleranceEntity(
 
     const symbolW = boxH;
     const valueCellW = Math.max(boxH, valueW + modW + pad * 2);
-    const datumWs = datums.map((d) => Math.max(boxH * 0.85, (d ? ctx.measureText(d).width : 0) + pad * 2));
+    const datumLayouts = datums.map((d) =>
+      layoutToleranceCell(parseToleranceCellTokens(d), h, (t) => ctx.measureText(t).width, 0.85),
+    );
+    const datumWs = datumLayouts.map((l) => l.cellWidth);
     const primaryW = symbolW + valueCellW + datumWs.reduce((a, b) => a + b, 0);
 
     // Row 0 (local y in [oy - boxH .. oy])
@@ -512,23 +534,16 @@ export function drawToleranceEntity(
     strokeSegment(ctx, { x, y: top0 }, { x, y: oy });
 
     const contentX = x + (valueCellW - valueW - modW) / 2;
-    if (value) ctx.fillText(value, contentX, midY0);
+    if (value) ctx.fillText(value, contentX, midY0 + capMid);
     if (entity.materialCondition) {
       const mx = contentX + valueW + pad * 0.5 + modR;
-      ctx.beginPath();
-      ctx.arc(mx, midY0, modR, 0, TWO_PI);
-      ctx.stroke();
-      ctx.font = `500 ${fontSize * 0.82}px ${FONT_SANS}`;
-      ctx.textAlign = 'center';
-      ctx.fillText(entity.materialCondition, mx, midY0);
-      ctx.font = `500 ${fontSize}px ${FONT_SANS}`;
+      drawModifierCircle(mx, midY0, modR, entity.materialCondition);
     }
     x += valueCellW;
 
-    ctx.textAlign = 'center';
     datums.forEach((d, i) => {
       strokeSegment(ctx, { x, y: top0 }, { x, y: oy });
-      if (d) ctx.fillText(d, x + datumWs[i] / 2, midY0);
+      if (d) drawCellContent(d, x, midY0, 0.85);
       x += datumWs[i];
     });
 
@@ -563,7 +578,8 @@ export function drawArcTextEntity(
   zoom: number,
   color: string,
 ): void {
-  const fontSize = entity.height * zoom * 1.15;
+  // Capitals of the text height.
+  const fontSize = cadFontPx(ctx, entity.height * zoom, FONT_SANS, '500');
   if (!(fontSize >= 2) || !Number.isFinite(fontSize)) return;
   const glyphs = arctextGlyphs(entity);
   if (glyphs.length === 0) return;
@@ -633,18 +649,20 @@ function getFallbackDoc(): CadDocument {
   return fallbackDoc;
 }
 
-// Reference content is an immutable snapshot, so its local extents are cached by array identity.
-const xrefExtentsCache = new WeakMap<CadEntity[], BBox>();
+// Reference content is cached by entity-array identity and host block table (so BSAVE updates unloaded XREF frames).
+const xrefExtentsCache = new WeakMap<CadEntity[], { blocks: CadDocument['blocks']; bbox: BBox }>();
 
-function xrefLocalExtents(entities: CadEntity[]): BBox {
+function xrefLocalExtents(entities: CadEntity[], doc?: CadDocument): BBox {
+  const d = doc ?? getFallbackDoc();
   const cached = xrefExtentsCache.get(entities);
-  if (cached) return cached;
+  if (cached && cached.blocks === d.blocks) return cached.bbox;
   let bb = emptyBBox();
   for (const child of entities) {
-    const cb = entityBBox(child, getFallbackDoc());
+    if (child.type === 'xline' || child.type === 'ray') continue;
+    const cb = entityBBox(child, d, 0, true, false, true);
     if (isBBoxValid(cb)) bb = bboxUnion(bb, cb);
   }
-  xrefExtentsCache.set(entities, bb);
+  xrefExtentsCache.set(entities, { blocks: d.blocks, bbox: bb });
   return bb;
 }
 
@@ -653,14 +671,15 @@ function xrefOutline(entity: XrefEntity, doc?: CadDocument): Point2D[] {
   if (entity.clipPolygon && entity.clipPolygon.length >= 3) return entity.clipPolygon;
   let bb: BBox;
   if (entity.loaded && doc) {
+    const xdoc = xrefChildDoc(doc, entity);
     bb = emptyBBox();
     for (const child of entity.entities) {
-      if (!isEntityVisible(child, doc)) continue;
-      const cb = entityBBox(child, doc);
+      if (!isEntityVisible(child, xdoc)) continue;
+      const cb = entityBBox(child, xdoc);
       if (isBBoxValid(cb)) bb = bboxUnion(bb, cb);
     }
   } else {
-    bb = xrefLocalExtents(entity.entities);
+    bb = xrefLocalExtents(entity.entities, doc ? xrefChildDoc(doc, entity) : undefined);
   }
   if (!isBBoxValid(bb)) return [];
   const c = Math.cos(entity.rotation);
@@ -787,60 +806,10 @@ function unitOf(a: Point2D, b: Point2D): Point2D {
 }
 
 /**
- * Full DIMJOGGED leader. p1 = true center, p2 = point on the arc, jog = override center.
- * The host should skip its straight dimension line and ticks for this dimension type.
- */
-function drawJoggedRadius(
-  ctx: CanvasRenderingContext2D,
-  entity: DimensionEntity,
-  jog: Point2D,
-  toScreen: ToScreen,
-  arrowWorld: number,
-): void {
-  const { p1, p2, textPos } = entity;
-  const r = dist(p1, p2);
-  if (!(r > 1e-9) || ![p1, p2, jog, textPos].every(isFinitePoint)) return;
-  const u = unitOf(p1, p2);
-  const n = { x: -u.y, y: u.x };
-  const at = (t: number, v: number): Point2D => ({ x: p1.x + u.x * t + n.x * v, y: p1.y + u.y * t + n.y * v });
-  const along = (p: Point2D) => (p.x - p1.x) * u.x + (p.y - p1.y) * u.y;
-
-  // (t, v) frame: t along the radius, v across it. Rim is (r, 0), override center is (tj, vj).
-  const tj = along(jog);
-  const vj = (jog.x - p1.x) * n.x + (jog.y - p1.y) * n.y;
-  const span = r - tj;
-  const dir = span < 0 ? -1 : 1;
-  const inline = Math.abs(vj) < arrowWorld * 0.5;
-  // The transverse runs at 45° unless the legs are too short for it.
-  const half = Math.min(inline ? arrowWorld * 0.5 : Math.abs(vj) / 2, Math.abs(span) / 2);
-  const lo = Math.min(tj, r) + half;
-  const hi = Math.max(tj, r) - half;
-  const tm = Math.max(lo, Math.min(hi, along(textPos)));
-
-  const path = [at(r, 0), at(tm + dir * half, 0)];
-  if (inline) {
-    // Override center lies on the radius: no offset to bridge, so show the classic zig-zag.
-    path.push(at(tm + dir * half * 0.35, half * 1.5), at(tm - dir * half * 0.35, -half * 1.5));
-  }
-  path.push(at(tm - dir * half, vj), jog);
-  ctx.beginPath();
-  traceScreen(ctx, path.map(toScreen), false);
-  ctx.stroke();
-
-  // Arrowhead on the arc, pointing outward along the radial leg
-  const size = Math.min(arrowWorld, Math.abs(span) * 0.4);
-  ctx.beginPath();
-  traceScreen(
-    ctx,
-    [at(r, 0), at(r - dir * size, size * 0.28), at(r - dir * size, -size * 0.28)].map(toScreen),
-    true,
-  );
-  ctx.fill();
-}
-
-/**
  * Draw AFTER the base dimension. Pass `doc` so DimStyle-driven geometry (text height, extension
  * offsets) matches the base drawing; the default ISO-25 style is assumed without it.
+ * The jogged radius, the DIMJOGLINE zig-zag and the DIMINSPECT frame come from the shared
+ * dimensionDisplay geometry, so PDF and SVG draw exactly the same lines.
  */
 export function drawDimensionExtras(
   ctx: CanvasRenderingContext2D,
@@ -855,9 +824,8 @@ export function drawDimensionExtras(
   const wantsJog = entity.dimType === 'jogged' || !!entity.jogPoint;
   if (!wantsJog && !entity.inspection) return;
 
-  const g = computeDimensionGeometry(entity, doc);
-  const sc = entity.dimScale ?? doc.dimStyle.scale;
-  const background = theme === 'dark' ? '#141820' : '#f8fafc';
+  const g = dimensionDisplayGeometry(entity, doc);
+  void theme;
 
   ctx.save();
   setSolidCrisp(ctx);
@@ -866,86 +834,53 @@ export function drawDimensionExtras(
   ctx.lineWidth = 1.25;
   ctx.lineJoin = 'round';
 
+  const strokePath = (pts: readonly Point2D[], closed = false) => {
+    const screen = pts.map(toScreen);
+    if (screen.length < 2 || !screen.every(isFinitePoint)) return;
+    ctx.beginPath();
+    traceScreen(ctx, screen, closed);
+    ctx.stroke();
+  };
+
   // --- DIMJOGGED with an override center: radial leg + 45° transverse jog + offset parallel leg ---
   if (entity.dimType === 'jogged' && entity.jogPoint) {
     // Broken paths and their arrowhead were drawn by the base renderer from shared geometry.
-    if (breaks.length === 0) drawJoggedRadius(ctx, entity, entity.jogPoint, toScreen, doc.dimStyle.arrowSize * sc);
-  } else if (wantsJog && !g.arc) {
-    // --- DIMJOGLINE zig-zag on the (straight) dimension line ---
-    const a = toScreen(g.dimLineStart);
-    const b = toScreen(g.dimLineEnd);
-    const len = dist(a, b);
-    const at = entity.jogPoint
-      ? toScreen(closestPointOnSegment(entity.jogPoint, g.dimLineStart, g.dimLineEnd).point)
-      : midpoint(a, b);
-    if (isFinitePoint(a) && isFinitePoint(b) && isFinitePoint(at) && len > 4) {
-      const size = Math.min(len * 0.25, Math.max(5, doc.dimStyle.textHeight * sc * zoom * 0.75));
-      const t = unitOf(a, b);
-      const n = { x: -t.y, y: t.x };
-      const local = (along: number, across: number): Point2D => ({
-        x: at.x + (t.x * along + n.x * across) * size,
-        y: at.y + (t.y * along + n.y * across) * size,
-      });
-      ctx.save();
-      ctx.globalAlpha = 1;
-      ctx.strokeStyle = background;
-      ctx.lineWidth = 5;
-      ctx.lineCap = 'butt';
-      strokeSegment(ctx, local(-0.5, 0), local(0.5, 0));
-      ctx.restore();
-      ctx.beginPath();
-      traceScreen(ctx, [local(-0.5, 0), local(-0.18, -0.75), local(0.18, 0.75), local(0.5, 0)], false);
-      ctx.stroke();
+    if (breaks.length === 0 && g.jogPath && g.jogPath.length >= 2 && dist(entity.p1, entity.p2) > 1e-9) {
+      strokePath(g.jogPath);
+      // Arrowhead on the arc, pointing outward along the radial leg (the shared tick, as in PDF/SVG/DXF).
+      for (const tk of computeDimensionTicks(entity, g, doc)) {
+        if (tk.kind !== 'arrow') continue;
+        const tri = tk.triangle.map(toScreen);
+        if (!tri.every(isFinitePoint)) continue;
+        ctx.beginPath();
+        traceScreen(ctx, tri, true);
+        ctx.fill();
+      }
     }
+  } else if (wantsJog) {
+    // --- DIMJOGLINE zig-zag across the gap the base renderer left in the dimension line ---
+    const jog = dimensionJogLine(entity, g, doc);
+    if (jog) strokePath(jog.zigzag);
   }
 
   // --- DIMINSPECT frame: [ label | value | rate ], laid out in the dimension text's own frame ---
   if (entity.inspection) {
-    const fontSize = Math.max(6, doc.dimStyle.textHeight * sc * zoom * 1.05);
-    const tp = toScreen(g.textPoint);
-    if (isFinitePoint(tp) && Number.isFinite(fontSize)) {
-      const { shape, label, rate } = entity.inspection;
-      const pad = fontSize * 0.4;
-      ctx.save();
-      ctx.translate(tp.x, tp.y);
-      ctx.rotate(-g.textAngle);
-      ctx.font = `600 ${fontSize}px ${FONT_SANS}`;
+    const font = (capHeight: number) => `600 ${Math.max(6, cadFontPx(ctx, capHeight * zoom, FONT_SANS, '600'))}px ${FONT_SANS}`;
+    const frame = dimensionInspectionFrame(entity, g, doc);
+    if (frame) {
+      for (const path of frame.strokes) strokePath(path, false);
+      ctx.font = font(frame.fontHeight);
       ctx.textAlign = 'center';
-      ctx.textBaseline = 'bottom';
-      const valueHalf = ctx.measureText(g.label).width / 2 + pad;
-      const labelW = label ? ctx.measureText(label).width + pad * 2 : 0;
-      const rateW = rate ? ctx.measureText(rate).width + pad * 2 : 0;
-      // The base renderer places the value with its bottom at y = -3.
-      const bottom = -1;
-      const top = -3 - fontSize * 1.2;
-      const h = bottom - top;
-      const cy = (top + bottom) / 2;
-      const left = -valueHalf - labelW;
-      const right = valueHalf + rateW;
-      ctx.beginPath();
-      ctx.moveTo(left, top);
-      ctx.lineTo(right, top);
-      if (shape === 'round') {
-        ctx.arc(right, cy, h / 2, -Math.PI / 2, Math.PI / 2);
-        ctx.lineTo(left, bottom);
-        ctx.arc(left, cy, h / 2, Math.PI / 2, Math.PI * 1.5);
-      } else {
-        ctx.lineTo(right + h / 2, cy);
-        ctx.lineTo(right, bottom);
-        ctx.lineTo(left, bottom);
-        ctx.lineTo(left - h / 2, cy);
+      ctx.textBaseline = 'alphabetic';
+      for (const t of frame.texts) {
+        const p = toScreen(t.pos);
+        if (!isFinitePoint(p)) continue;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(-frame.angle);
+        ctx.fillText(t.text, 0, 0);
+        ctx.restore();
       }
-      ctx.closePath();
-      ctx.stroke();
-      if (label) {
-        strokeSegment(ctx, { x: -valueHalf, y: top }, { x: -valueHalf, y: bottom });
-        ctx.fillText(label, -valueHalf - labelW / 2, -3);
-      }
-      if (rate) {
-        strokeSegment(ctx, { x: valueHalf, y: top }, { x: valueHalf, y: bottom });
-        ctx.fillText(rate, valueHalf + rateW / 2, -3);
-      }
-      ctx.restore();
     }
   }
   ctx.restore();
@@ -977,13 +912,23 @@ const DIMENSIONAL_PREFIX: Record<DimensionalConstraintKind, string> = {
   angle: '∠',
 };
 
-function constraintLabel(c: ParametricConstraint, precision: number): string {
+function constraintLabel(c: ParametricConstraint, precision: number, paramValues?: Record<string, number>): string {
   if (c.category === 'geometric') return GEOMETRIC_GLYPHS[c.kind as GeometricConstraintKind] ?? '?';
   const name = c.parameterName?.trim() || DIMENSIONAL_PREFIX[c.kind as DimensionalConstraintKind] || 'd';
   const expr = c.expression?.trim();
   // Show a formula verbatim, but plain numbers with the drawing's precision.
   if (expr && !Number.isFinite(Number(expr))) return `${name}=${expr}`;
-  const value = c.targetValue ?? (expr ? Number(expr) : undefined);
+  // Same precedence as the solver: numeric expression -> live parameter value -> stored targetValue (never stale!).
+  const exprNum = expr ? Number(expr) : NaN;
+  const paramVal =
+    c.parameterName && paramValues && Object.hasOwn(paramValues, c.parameterName)
+      ? paramValues[c.parameterName]
+      : undefined;
+  const value = Number.isFinite(exprNum)
+    ? exprNum
+    : paramVal !== undefined && Number.isFinite(paramVal)
+      ? paramVal
+      : c.targetValue;
   return value !== undefined && Number.isFinite(value) ? `${name}=${formatNumber(value, precision)}${c.kind === 'angle' ? '°' : ''}` : name;
 }
 
@@ -1000,12 +945,15 @@ const POINT_KINDS = new Set<ParametricConstraint['kind']>([
 /** Anchor of the constraint's `i`-th entity, following the parametric solver's index conventions. */
 function badgeAnchor(c: ParametricConstraint, e: CadEntity, i: number, doc: CadDocument): Point2D | null {
   const idx = c.pointIndices ?? [];
-  if (e.type === 'arc' && c.entityIds.length === 1 &&
-      (c.kind === 'distance' || c.kind === 'horizontalDist' || c.kind === 'verticalDist')) {
+  const isSingleEntitySpan =
+    c.entityIds.length === 1 &&
+    (c.kind === 'distance' || c.kind === 'horizontalDist' || c.kind === 'verticalDist');
+  if (isSingleEntitySpan && (e.type === 'line' || e.type === 'arc')) {
     const start = idx[0] ?? 0;
-    const end = idx[1] ?? 1;
+    const end = idx.length >= 2 ? idx[1] : idx.length === 1 ? (start === 0 ? 1 : 0) : 1;
     if ((start === 0 && end === 1) || (start === 1 && end === 0)) {
-      // An endpoint-to-endpoint dimension stays on the visible arc, even when REVERSE records the chord explicitly.
+      // A single-entity endpoint-to-endpoint dimension stays on the visible line/arc midpoint,
+      // also for legacy 1-index constraints (`pointIndices: [1]`) and after REVERSE.
       return constraintAnchor(e, doc);
     }
   }
@@ -1090,6 +1038,7 @@ interface CachedBadgeEntry {
   entities: CadDocument['entities'];
   layers: CadDocument['layers'];
   constraints: CadDocument['constraints'];
+  parameters: CadDocument['parameters'];
   showConstraints: boolean | undefined;
   precision: number;
   camX: number;
@@ -1124,6 +1073,7 @@ export function getCachedConstraintBadges(
       entry.entities === doc.entities &&
       entry.layers === doc.layers &&
       entry.constraints === doc.constraints &&
+      entry.parameters === doc.parameters &&
       entry.showConstraints === doc.settings.showConstraints &&
       entry.precision === doc.settings.precision &&
       entry.camX === camera.x &&
@@ -1141,6 +1091,7 @@ export function getCachedConstraintBadges(
     entities: doc.entities,
     layers: doc.layers,
     constraints: doc.constraints,
+    parameters: doc.parameters,
     showConstraints: doc.settings.showConstraints,
     precision: doc.settings.precision,
     camX: camera.x,
@@ -1372,9 +1323,10 @@ export function layoutConstraintBadges(
     addBox(hits.length - 1);
   };
 
+  const paramValues = (doc.parameters?.length ?? 0) > 0 ? resolveParameters(doc.parameters ?? []).values : undefined;
   for (const c of constraints) {
     if (c.dimensionId && shownInDimension?.has(c.dimensionId)) continue;
-    const text = constraintLabel(c, doc.settings.precision);
+    const text = constraintLabel(c, doc.settings.precision, paramValues);
     const anchors: Point2D[] = [];
     c.entityIds.forEach((id, i) => {
       const e = entities.get(id);
@@ -1754,6 +1706,11 @@ export function drawQuickMeasureOverlay(
 const COMPARE_ONLY_A = '#ef4444';
 const COMPARE_ONLY_B = '#22c55e';
 const COMPARE_MOVED = '#3b82f6';
+const COMPARE_CHANGED = '#f59e0b';
+/** World box of one change, keyed "A:id" / "B:id" (as DwgCompareResult.changeBoxes). */
+type CompareBox = { minX: number; minY: number; maxX: number; maxY: number };
+/** Above this many changes the symbols are left out (they would cover the drawing and slow every frame). */
+const MAX_COMPARE_BADGES = 1500;
 /** Default colour for Trace markups drawn with BYLAYER/BYBLOCK colour, so review notes never look like base geometry. */
 export const TRACE_MARKUP_COLOR = '#f43f5e';
 
@@ -1843,10 +1800,17 @@ export function drawCompareOverlay(
     drawEntityB?: OverlayDrawEntityFn;
     /** Drawing A is the newer revision: swap the removed/added colours and the move direction. */
     currentIsNewer?: boolean;
+    /** Objects changed in place: the older one faded, the newer one solid, both orange. */
+    changed?: ReadonlyArray<{ from: CadEntity; to: CadEntity }>;
+    /** World box of each change ("A:id" / "B:id"): places the −, +, Δ symbols and the mark of the picked change. */
+    changeBoxes?: Readonly<Record<string, CompareBox>>;
+    /** The change picked in the list ("A:id" / "B:id"). */
+    focusKey?: string;
   } = {},
 ): void {
   const drawB = opts.drawEntityB ?? drawEntityFn;
   const newer = Boolean(opts.currentIsNewer);
+  const changed = opts.changed ?? [];
   ctx.save();
   try {
     for (const e of onlyInA) drawIsolated(ctx, e, drawEntityFn, newer ? COMPARE_ONLY_B : COMPARE_ONLY_A);
@@ -1863,6 +1827,55 @@ export function drawCompareOverlay(
         drawIsolated(ctx, newEnt, drawNew, COMPARE_MOVED);
         const a = movedAnchor(oldEnt), b = movedAnchor(newEnt);
         if (a && b) drawMoveArrow(ctx, toScreen(a), toScreen(b));
+      }
+    }
+    for (const c of changed) {
+      const before = newer ? c.to : c.from, after = newer ? c.from : c.to;
+      ctx.save();
+      ctx.globalAlpha = 0.35;
+      drawIsolated(ctx, before, newer ? drawB : drawEntityFn, COMPARE_CHANGED);
+      ctx.restore();
+      drawIsolated(ctx, after, newer ? drawEntityFn : drawB, COMPARE_CHANGED);
+    }
+    // Colour is never the only difference (WCAG 1.4.1): a symbol beside every change, as in the legend.
+    const boxes = opts.changeBoxes;
+    const badgeCount = onlyInA.length + onlyInB.length + changed.length;
+    if (boxes && badgeCount > 0 && badgeCount <= MAX_COMPARE_BADGES) {
+      const badge = (key: string, glyph: string, color: string) => {
+        const b = boxes[key];
+        if (!b) return;
+        const p = toScreen({ x: b.maxX, y: b.maxY });
+        if (!isFinitePoint(p)) return;
+        drawPill(ctx, glyph, p.x + 8, p.y - 8, { font: `700 11px ${FONT_SANS}`, height: 15, fill: 'rgba(15, 23, 42, 0.85)', stroke: color, text: '#ffffff' });
+      };
+      for (const e of onlyInA) badge(`A:${e.id}`, newer ? '+' : '−', newer ? COMPARE_ONLY_B : COMPARE_ONLY_A);
+      for (const e of onlyInB) badge(`B:${e.id}`, newer ? '−' : '+', newer ? COMPARE_ONLY_A : COMPARE_ONLY_B);
+      for (const c of changed) badge(newer ? `A:${c.from.id}` : `B:${c.to.id}`, 'Δ', COMPARE_CHANGED);
+    }
+    // The change picked in the list: a bold frame with a contrasting edge, whatever the theme.
+    const focus = opts.focusKey && boxes ? opts.focusKey : undefined;
+    if (focus && boxes) {
+      const [side, id] = [focus.slice(0, 1), focus.slice(2)];
+      const pair = moved.find((m) => (side === 'A' ? m.from.id : m.to.id) === id) ?? changed.find((c) => (side === 'A' ? c.from.id : c.to.id) === id);
+      const keys = pair ? [`A:${pair.from.id}`, `B:${pair.to.id}`] : [focus];
+      const list = keys.map((k) => boxes[k]).filter((b): b is CompareBox => Boolean(b));
+      if (list.length > 0) {
+        const p1 = toScreen({ x: Math.min(...list.map((b) => b.minX)), y: Math.min(...list.map((b) => b.minY)) });
+        const p2 = toScreen({ x: Math.max(...list.map((b) => b.maxX)), y: Math.max(...list.map((b) => b.maxY)) });
+        if (isFinitePoint(p1) && isFinitePoint(p2)) {
+          const x = Math.min(p1.x, p2.x) - 8, y = Math.min(p1.y, p2.y) - 8;
+          const w = Math.abs(p2.x - p1.x) + 16, h = Math.abs(p2.y - p1.y) + 16;
+          ctx.save();
+          ctx.setLineDash([]);
+          ctx.lineWidth = 5;
+          ctx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
+          ctx.strokeRect(x, y, w, h);
+          ctx.lineWidth = 2.5;
+          ctx.strokeStyle = '#e879f9';
+          ctx.setLineDash([8, 5]);
+          ctx.strokeRect(x, y, w, h);
+          ctx.restore();
+        }
       }
     }
 

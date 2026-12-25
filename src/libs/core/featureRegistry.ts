@@ -104,13 +104,13 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'MOVE', 'COPY', 'ROTATE', 'SCALE', 'MIRROR', 'OFFSET', 'TRIM', 'EXTEND',
       'FILLET', 'CHAMFER', 'STRETCH', 'ARRAY', 'LENGTHEN', 'OVERKILL', 'GROUP',
       'UNGROUP', 'BREAK', 'JOIN', 'EXPLODE', 'ERASE', 'MATCHPROP', 'ALIGN',
-      'DIVIDE', 'MEASURE', 'PEDIT', 'DRAWORDER', 'COPYCLIP', 'CUTCLIP', 'PASTECLIP',
+      'DIVIDE', 'MEASURE', 'PEDIT', 'DRAWORDER', 'COPYCLIP', 'CUTCLIP', 'PASTECLIP', 'PASTEORIG',
       // Annotate
       'TEXT', 'MTEXT', 'DIMLINEAR', 'DIMALIGNED', 'DIMANGULAR', 'DIMRADIUS',
       'DIMDIAMETER', 'DIMARC', 'DIMORDINATE', 'DIMCONTINUE', 'DIMBASELINE',
-      'CENTERMARK', 'CENTERLINE', 'BOLTHOLES', 'LEADER', 'FIND', 'SMARTDIM',
+      'CENTERMARK', 'CENTERLINE', 'BOLTHOLES', 'LEADER', 'FIND', 'SMARTDIM', 'DIMSCALE',
       // Basic Blocks
-      'BLOCK', 'INSERT',
+      'BLOCK', 'INSERT', 'RENAME',
       // Inquiry & View
       'DIST', 'AREA', 'ID', 'LIST', 'MEASUREGEOM',
       'PAN', 'ZOOM', 'ZE', 'ZW', 'ZA', 'VIEW', 'UCS', 'MSPACE', 'PSPACE',
@@ -119,8 +119,8 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'UNDO', 'REDO', 'SELECT', 'SELECTALL', 'QSELECT',
       'LAYER', 'LAYISO', 'LAYUNISO', 'LAYOFF', 'LAYON', 'LAYLCK', 'LAYULK',
       'LAYFRZ', 'LAYTHW', 'LAYMCUR', 'LAYMRG', 'LAYDEL', 'CETRANSPARENCY', 'PURGE',
-      'PROPERTIES', 'UNITS', 'OPTIONS', 'DEFAULTAPPS', 'LANGUAGE', 'CAL', 'HELP', 'TEXTSCR', 'GRAPHSCR', 'FEEDBACK', 'CHECKUPDATE',
-      'ORTHO', 'GRID', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT',
+      'PROPERTIES', 'UNITS', 'PDMODE', 'PDSIZE', 'OPTIONS', 'DEFAULTAPPS', 'LANGUAGE', 'CAL', 'HELP', 'TEXTSCR', 'GRAPHSCR', 'FEEDBACK', 'CHECKUPDATE',
+      'ORTHO', 'GRID', 'SNAP', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT',
       'PERSISTSEL', 'GRANULARUNDO', 'HPGAPTOL', 'HATCHLEAKS', 'UNITSWITCH',
       'NEW', 'PLOT', 'TILEDPLOT', 'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE',
       'SAVEAS', 'SAVEALL', 'EXPORTALLPDF', 'BATCHEXPORT', 'RENAMEDWG', 'DUPLICATETAB',
@@ -411,7 +411,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
   },
   {
     id: 'ai_laser_studio',
-    label: 'Adobe Illustrator (.ai) & AI → Laser Studio',
+    label: 'Adobe Illustrator (.ai) & Illustrator → Laser Studio',
     summary: 'Import Adobe Illustrator (.ai) files directly and convert complex .ai, SVG & PDF artwork into laser-ready CUT / SCORE / ENGRAVE files with auto-repair, stencil bridges, layer roles and batch DXF/SVG export.',
     tier: 'preview',
     l3TestLabVerified: true,
@@ -435,8 +435,8 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
   },
   {
     id: 'sketch_dimensions',
-    label: 'Sketch Dimensions (Inventor-style driving dimensions)',
-    summary: 'Draw roughly, click a line or polyline edge, place the dimension and type the length: the dimension drives the geometry through the parametric solver. Driven dimensions in parentheses, double-click to change.',
+    label: 'Sketch Dimensions (driving dimensions)',
+    summary: 'Draw roughly, click a line, polyline edge, circle or arc (or two lines for an angle), place the dimension and type the value: the dimension drives the geometry through the parametric solver. Driven dimensions in parentheses, double-click to change.',
     tier: 'preview',
     l3TestLabVerified: true,
     ownerApproved: false,
@@ -470,10 +470,10 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     ribbonTabs: ['output'],
   },
   {
-    // F-002: the kerf-based action plan inside AI → Laser Studio. Ole 22/12: released as Preview only.
+    // F-002: the kerf-based action plan inside Illustrator → Laser Studio. Ole 22/12: released as Preview only.
     id: 'laser_heal',
-    label: 'Laser-Heal action plan (AI → Laser Studio)',
-    summary: 'Kerf-based Laser-Heal plan in AI → Laser Studio: finds dust, small gaps, micro-holes, double cuts, ultra-sharp corners, over-detailed curves, thin slits and loose islands, shows each rule with its findings, recommended value and your value, and applies the plan to the drawing in one Undo step.',
+    label: 'Laser-Heal action plan (Illustrator → Laser Studio)',
+    summary: 'Kerf-based Laser-Heal plan in Illustrator → Laser Studio: finds dust, small gaps, micro-holes, double cuts, ultra-sharp corners, over-detailed curves, thin slits and loose islands, shows each rule with its findings, recommended value and your value, and applies the plan to the drawing in one Undo step.',
     tier: 'preview',
     l3TestLabVerified: true,
     ownerApproved: false,
@@ -632,8 +632,8 @@ export const RIBBON_TAB_DISPLAY_INFO: Readonly<Record<RibbonTabId, RibbonTabDisp
     id: 'tools',
     labelEn: 'Tools',
     labelDa: 'Værktøjer',
-    summaryEn: 'Measure, Nesting, AI → Laser, Scripts',
-    summaryDa: 'Mål, Nesting, AI → Laser, Scripts',
+    summaryEn: 'Measure, Nesting, Illustrator → Laser, Scripts',
+    summaryDa: 'Mål, Nesting, Illustrator → Laser, Scripts',
   },
   poweredit: {
     id: 'poweredit',
