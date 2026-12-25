@@ -10061,5 +10061,14 @@
   "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value}): Opdaterede splinen ({removed}).",
   "A comma is used for coordinates (x,y). Here one number is needed — type {dot}.": "Komma bruges til koordinater (x,y). Her skal der stå ét tal — skriv {dot}.",
   "Desk2D expects one number here, not {v0}. Type a number with a dot (e.g. {v1}), or choose Decimal mark in Settings.": "Desk2D venter på ét tal her, ikke {v0}. Skriv et tal med punktum (fx {v1}), eller vælg Decimaltegn i Indstillinger.",
-  "{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).": "{v0} er ikke et gyldigt koordinat. Brug punktum til decimaler ({v1}) eller semikolon mellem x og y ({v2})."
+  "{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).": "{v0} er ikke et gyldigt koordinat. Brug punktum til decimaler ({v1}) eller semikolon mellem x og y ({v2}).",
+  "Hatch Leaks": "Skraveringsgab",
+  "Zoom to gap": "Zoom til gab",
+  "Next gap ({v0}/{v1})": "Næste gab ({v0}/{v1})",
+  "Check open boundary gaps preventing closed hatching and mark them on the canvas (HATCHLEAKS)": "Find åbne konturgab, der forhindrer skravering, og markér dem på tegningen (HATCHLEAKS)",
+  "cmd.history::No boundary gaps found in the selection.": "Ingen konturgab fundet i markeringen.",
+  "cmd.history::No boundary gaps found — all contours are closed.": "Ingen konturgab fundet — alle konturer er lukkede.",
+  "cmd.history::1 boundary gap found ({size}).": "1 konturgab fundet ({size}).",
+  "cmd.history::{count} boundary gaps found ({size}).": "{count} konturgab fundet ({size}).",
+  "cmd.history::{count} boundary gaps found ({min}–{max} {unit}).": "{count} konturgab fundet ({min}–{max} {unit})."
 }

@@ -21,6 +21,7 @@ import {
   bboxFromPoints,
   bboxFromRect,
   bboxIntersects,
+  type BoundaryGap,
   buildRectangFromCorners,
   bulgeToArc,
   circleFrom2Points,
@@ -1160,6 +1161,8 @@ export interface CommandActionOutcome {
   removedEntities?: CadEntity[];
   changedIds?: string[];
   gapPoints?: Point2D[];
+  /** Structured boundary gaps (endpoints, midpoint, exact size) for HATCHLEAKS / HATCH canvas markers & navigation. */
+  boundaryGaps?: readonly BoundaryGap[];
   details?: string[];
   hatchGapRepair?: HatchGapRepairOffer;
   /** New dimensions went on this layer, not the current one: the banner offers to move them (maal-paa-valgt-lag-01). */

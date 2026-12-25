@@ -10021,5 +10021,14 @@
   "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value}): Spline aktualisiert ({removed}).",
   "A comma is used for coordinates (x,y). Here one number is needed — type {dot}.": "Ein Komma wird für Koordinaten (x,y) verwendet. Hier wird eine Zahl benötigt — geben Sie {dot} ein.",
   "Desk2D expects one number here, not {v0}. Type a number with a dot (e.g. {v1}), or choose Decimal mark in Settings.": "Desk2D erwartet hier eine Zahl, nicht {v0}. Geben Sie eine Zahl mit Punkt ein (z. B. {v1}), oder wählen Sie Dezimalzeichen in den Einstellungen.",
-  "{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).": "{v0} ist keine gültige Koordinate. Verwenden Sie einen Punkt für Dezimalzahlen ({v1}) oder ein Semikolon zwischen x und y ({v2})."
+  "{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).": "{v0} ist keine gültige Koordinate. Verwenden Sie einen Punkt für Dezimalzahlen ({v1}) oder ein Semikolon zwischen x und y ({v2}).",
+  "Hatch Leaks": "Schraffurlücken",
+  "Zoom to gap": "Auf Lücke zoomen",
+  "Next gap ({v0}/{v1})": "Nächste Lücke ({v0}/{v1})",
+  "Check open boundary gaps preventing closed hatching and mark them on the canvas (HATCHLEAKS)": "Offene Umgrenzungslücken prüfen, die eine Schraffur verhindern, und auf der Zeichnung markieren (HATCHLEAKS)",
+  "cmd.history::No boundary gaps found in the selection.": "Keine Umgrenzungslücken in der Auswahl gefunden.",
+  "cmd.history::No boundary gaps found — all contours are closed.": "Keine Umgrenzungslücken gefunden — alle Konturen sind geschlossen.",
+  "cmd.history::1 boundary gap found ({size}).": "1 Umgrenzungslücke gefunden ({size}).",
+  "cmd.history::{count} boundary gaps found ({size}).": "{count} Umgrenzungslücken gefunden ({size}).",
+  "cmd.history::{count} boundary gaps found ({min}–{max} {unit}).": "{count} Umgrenzungslücken gefunden ({min}–{max} {unit})."
 }

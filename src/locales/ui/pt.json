@@ -10021,5 +10021,14 @@
   "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value}): A spline foi atualizada ({removed}).",
   "A comma is used for coordinates (x,y). Here one number is needed — type {dot}.": "A vírgula é usada para coordenadas (x,y). Aqui é necessário um número — digite {dot}.",
   "Desk2D expects one number here, not {v0}. Type a number with a dot (e.g. {v1}), or choose Decimal mark in Settings.": "O Desk2D espera um número aqui, não {v0}. Digite um número com ponto (ex.: {v1}) ou escolha Separador decimal nas Configurações.",
-  "{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).": "{v0} não é uma coordenada válida. Use ponto para decimais ({v1}) ou ponto e vírgula entre x e y ({v2})."
+  "{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).": "{v0} não é uma coordenada válida. Use ponto para decimais ({v1}) ou ponto e vírgula entre x e y ({v2}).",
+  "Hatch Leaks": "Lacunas hach.",
+  "Zoom to gap": "Ampliar lacuna",
+  "Next gap ({v0}/{v1})": "Próxima lacuna ({v0}/{v1})",
+  "Check open boundary gaps preventing closed hatching and mark them on the canvas (HATCHLEAKS)": "Verifique lacunas abertas no contorno que impedem a hachura e marque-as no desenho (HATCHLEAKS)",
+  "cmd.history::No boundary gaps found in the selection.": "Nenhuma lacuna de contorno encontrada na seleção.",
+  "cmd.history::No boundary gaps found — all contours are closed.": "Nenhuma lacuna de contorno encontrada — todos os contornos estão fechados.",
+  "cmd.history::1 boundary gap found ({size}).": "1 lacuna de contorno encontrada ({size}).",
+  "cmd.history::{count} boundary gaps found ({size}).": "{count} lacunas de contorno encontradas ({size}).",
+  "cmd.history::{count} boundary gaps found ({min}–{max} {unit}).": "{count} lacunas de contorno encontradas ({min}–{max} {unit})."
 }

@@ -1,16 +1,26 @@
+import type { CadEntity } from '../libs/core/types';
 import type { UxCanvasOverlay } from '../libs/renderer/canvasRenderer';
 
 /**
- * The open-gap marks of a failed HATCH / GRADIENT click belong to the command that made them, in the drawing it ran
- * in. They no longer apply once that command has ended (Esc, Enter or another command) or another drawing is shown.
+ * Open-gap marks belong to the command and drawing tab that made them:
+ * - For interactive HATCH / GRADIENT clicks: stay while that command runs in that tab, cleared on Esc, another command or tab switch.
+ * - For instant HATCHLEAKS checks (`persistWhileIdle: true`): stay while idle on the same drawing until the user edits
+ *   anything (`currentEntities !== entitiesRef`), starts a new command, presses Esc, or switches tabs.
  */
 export function gapMarksStale(
   gapFor: UxCanvasOverlay['gapFor'],
   activeCommandName: string | undefined,
   tabId: string,
+  currentEntities?: readonly CadEntity[],
 ): boolean {
   if (!gapFor) return false;
-  return gapFor.tabId !== tabId || gapFor.command !== activeCommandName;
+  if (gapFor.tabId !== tabId) return true;
+  if (gapFor.persistWhileIdle) {
+    if (activeCommandName !== undefined) return true;
+    if (gapFor.entitiesRef && currentEntities && gapFor.entitiesRef !== currentEntities) return true;
+    return false;
+  }
+  return gapFor.command !== activeCommandName;
 }
 
 /** The overlay without its open-gap marks (a running outcome flash stays). */

@@ -300,6 +300,742 @@ export function findBoundaryLeakPoints(primitives: readonly CurvePrimitive[], ga
   return leaks;
 }
 
+export interface BoundaryGap {
+  /** First endpoint of the gap (world coordinates). */
+  p1: Point2D;
+  /** Second endpoint (or nearest target curve point for a T-gap) of the gap (world coordinates). */
+  p2: Point2D;
+  /** Midpoint `(p1 + p2) / 2` where the canvas marker sits. */
+  point: Point2D;
+  /** Exact Euclidean gap distance `dist(p1, p2)` in drawing units. */
+  size: number;
+  /** 'endpoints' when two open ends face each other; 't-junction' when one open end stops short of a curve. */
+  kind: 'endpoints' | 't-junction';
+  /** Layer of the primary boundary entity (for closing line placement when unlocked & editable). */
+  layer?: string;
+  /** True only if the gap belongs to top-level unlocked model entities (not locked layer, block, or xref). */
+  editable?: boolean;
+}
+
+export interface BoundaryGapPrimitive {
+  prim: CurvePrimitive;
+  entityId?: string;
+  layer?: string;
+  editable?: boolean;
+}
+
+export interface FindBoundaryGapsOptions {
+  /** Base coincidence tolerance for connected endpoints (drawing units). */
+  connectEps?: number;
+  /** Ignore gaps `<= minGap` (e.g. already bridged by HPGAPTOL). */
+  minGap?: number;
+  /** Maximum gap span to pair into a boundary gap (drawing units). */
+  maxGap?: number;
+}
+
+/**
+ * Find real boundary gaps (opening pairs & forward T-gaps that close cycles) while rejecting free ends
+ * that are not part of a boundary (centerlines, helper lines, zero-length lines, stray ticks).
+ *
+ * Scales near-O(N log N) via FlatBvh2D + iterative Tarjan bridge filtering so 30,000+ entity drawings
+ * stay responsive, handles overlapping collinear duplicates without masking open ends, and uses
+ * magnitude-scaled tolerances for large coordinates and meter/inch drawings.
+ */
+export function findBoundaryGaps(
+  items: readonly BoundaryGapPrimitive[],
+  opts: FindBoundaryGapsOptions = {},
+): BoundaryGap[] {
+  const baseEps = Math.max(1e-7, opts.connectEps ?? 1e-4);
+  const maxGap = Math.max(baseEps * 10, opts.maxGap ?? 25);
+
+  // 1. Filter valid curve primitives & compute coordinate bounds for large-coordinate precision
+  type NormPrim =
+    | {
+        kind: 'segment';
+        prim: CurvePrimitive;
+        p1: Point2D;
+        p2: Point2D;
+        inDir1: Point2D;
+        inDir2: Point2D;
+        len: number;
+        minX: number;
+        minY: number;
+        maxX: number;
+        maxY: number;
+        layer?: string;
+        editable: boolean;
+        v1: number;
+        v2: number;
+        contacts: Array<{ param: number; vId: number }>;
+        danglingEndCount: number;
+        hasInteriorCrossing: boolean;
+      }
+    | {
+        kind: 'arc';
+        prim: CurvePrimitive;
+        center: Point2D;
+        radius: number;
+        startAngle: number;
+        endAngle: number;
+        clockwise: boolean;
+        sweep: number;
+        p1: Point2D;
+        p2: Point2D;
+        inDir1: Point2D;
+        inDir2: Point2D;
+        minX: number;
+        minY: number;
+        maxX: number;
+        maxY: number;
+        layer?: string;
+        editable: boolean;
+        v1: number;
+        v2: number;
+        contacts: Array<{ param: number; vId: number }>;
+        danglingEndCount: number;
+        hasInteriorCrossing: boolean;
+      }
+    | {
+        kind: 'circle';
+        prim: CurvePrimitive;
+        center: Point2D;
+        radius: number;
+        minX: number;
+        minY: number;
+        maxX: number;
+        maxY: number;
+        layer?: string;
+        editable: boolean;
+        contacts: Array<{ param: number; vId: number }>;
+        danglingEndCount: number;
+        hasInteriorCrossing: boolean;
+      };
+
+  let maxCoordMag = 1;
+  let originX = Infinity;
+  let originY = Infinity;
+  const trackPt = (x: number, y: number) => {
+    const ax = Math.abs(x);
+    const ay = Math.abs(y);
+    if (ax > maxCoordMag) maxCoordMag = ax;
+    if (ay > maxCoordMag) maxCoordMag = ay;
+    if (x < originX) originX = x;
+    if (y < originY) originY = y;
+  };
+
+  for (const item of items) {
+    const pr = item.prim;
+    if (pr.kind === 'segment') {
+      if (Number.isFinite(pr.p1.x) && Number.isFinite(pr.p1.y) && Number.isFinite(pr.p2.x) && Number.isFinite(pr.p2.y)) {
+        trackPt(pr.p1.x, pr.p1.y);
+        trackPt(pr.p2.x, pr.p2.y);
+      }
+    } else if (pr.kind === 'arc' || pr.kind === 'circle') {
+      if (Number.isFinite(pr.center.x) && Number.isFinite(pr.center.y) && Number.isFinite(pr.radius)) {
+        trackPt(pr.center.x - pr.radius, pr.center.y - pr.radius);
+        trackPt(pr.center.x + pr.radius, pr.center.y + pr.radius);
+      }
+    }
+  }
+  if (!Number.isFinite(originX) || !Number.isFinite(originY)) return [];
+
+  const eps = Math.max(baseEps, maxCoordMag * 1e-11);
+  const minGap = Math.max(eps, opts.minGap ?? 0);
+  const valid: NormPrim[] = [];
+
+  for (const item of items) {
+    const pr = item.prim;
+    const editable = item.editable !== false;
+    if (pr.kind === 'segment') {
+      if (!Number.isFinite(pr.p1.x) || !Number.isFinite(pr.p1.y) || !Number.isFinite(pr.p2.x) || !Number.isFinite(pr.p2.y)) {
+        continue;
+      }
+      const dx = pr.p2.x - pr.p1.x;
+      const dy = pr.p2.y - pr.p1.y;
+      const segLen = Math.hypot(dx, dy);
+      if (!(segLen > eps)) continue;
+      const ux = dx / segLen;
+      const uy = dy / segLen;
+      valid.push({
+        kind: 'segment',
+        prim: pr,
+        p1: pr.p1,
+        p2: pr.p2,
+        inDir1: { x: ux, y: uy },
+        inDir2: { x: -ux, y: -uy },
+        len: segLen,
+        minX: Math.min(pr.p1.x, pr.p2.x),
+        minY: Math.min(pr.p1.y, pr.p2.y),
+        maxX: Math.max(pr.p1.x, pr.p2.x),
+        maxY: Math.max(pr.p1.y, pr.p2.y),
+        layer: item.layer,
+        editable,
+        v1: -1,
+        v2: -1,
+        contacts: [],
+        danglingEndCount: 0,
+        hasInteriorCrossing: false,
+      });
+    } else if (pr.kind === 'arc') {
+      if (!Number.isFinite(pr.center.x) || !Number.isFinite(pr.center.y) || !(pr.radius > eps) || !Number.isFinite(pr.radius)) {
+        continue;
+      }
+      const cw = Boolean(pr.clockwise);
+      const sweep = cw ? normalizeAngle(pr.startAngle - pr.endAngle) : normalizeAngle(pr.endAngle - pr.startAngle);
+      if (sweep <= 1e-7) continue;
+      if (sweep >= Math.PI * 2 - 1e-6) {
+        const r = pr.radius;
+        valid.push({
+          kind: 'circle',
+          prim: { kind: 'circle', center: pr.center, radius: r },
+          center: pr.center,
+          radius: r,
+          minX: pr.center.x - r,
+          minY: pr.center.y - r,
+          maxX: pr.center.x + r,
+          maxY: pr.center.y + r,
+          layer: item.layer,
+          editable,
+          contacts: [],
+          danglingEndCount: 0,
+          hasInteriorCrossing: false,
+        });
+      } else {
+        const p1 = pt(pr.center.x + pr.radius * Math.cos(pr.startAngle), pr.center.y + pr.radius * Math.sin(pr.startAngle));
+        const p2 = pt(pr.center.x + pr.radius * Math.cos(pr.endAngle), pr.center.y + pr.radius * Math.sin(pr.endAngle));
+        const sign = cw ? -1 : 1;
+        const inDir1 = { x: -Math.sin(pr.startAngle) * sign, y: Math.cos(pr.startAngle) * sign };
+        const inDir2 = { x: Math.sin(pr.endAngle) * sign, y: -Math.cos(pr.endAngle) * sign };
+        const r = pr.radius;
+        valid.push({
+          kind: 'arc',
+          prim: pr,
+          center: pr.center,
+          radius: r,
+          startAngle: pr.startAngle,
+          endAngle: pr.endAngle,
+          clockwise: cw,
+          sweep,
+          p1,
+          p2,
+          inDir1,
+          inDir2,
+          minX: pr.center.x - r,
+          minY: pr.center.y - r,
+          maxX: pr.center.x + r,
+          maxY: pr.center.y + r,
+          layer: item.layer,
+          editable,
+          v1: -1,
+          v2: -1,
+          contacts: [],
+          danglingEndCount: 0,
+          hasInteriorCrossing: false,
+        });
+      }
+    } else if (pr.kind === 'circle') {
+      if (!Number.isFinite(pr.center.x) || !Number.isFinite(pr.center.y) || !(pr.radius > eps) || !Number.isFinite(pr.radius)) {
+        continue;
+      }
+      const r = pr.radius;
+      valid.push({
+        kind: 'circle',
+        prim: pr,
+        center: pr.center,
+        radius: r,
+        minX: pr.center.x - r,
+        minY: pr.center.y - r,
+        maxX: pr.center.x + r,
+        maxY: pr.center.y + r,
+        layer: item.layer,
+        editable,
+        contacts: [],
+        danglingEndCount: 0,
+        hasInteriorCrossing: false,
+      });
+    }
+  }
+  if (valid.length === 0) return [];
+
+  // 2. Anchored spatial hash vertex registry (merges points within eps)
+  const vertexPts: Point2D[] = [];
+  const vertexCells = new Map<string, number[]>();
+  const cellSize = Math.max(eps * 2, 1e-7);
+  const getOrCreateVertex = (p: Point2D): number => {
+    const cx = Math.floor((p.x - originX) / cellSize);
+    const cy = Math.floor((p.y - originY) / cellSize);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        const list = vertexCells.get(`${cx + dx},${cy + dy}`);
+        if (!list) continue;
+        for (let k = 0; k < list.length; k++) {
+          const vid = list[k];
+          if (dist(vertexPts[vid], p) <= eps) return vid;
+        }
+      }
+    }
+    const vid = vertexPts.length;
+    vertexPts.push({ x: p.x, y: p.y });
+    const key = `${cx},${cy}`;
+    const bucket = vertexCells.get(key);
+    if (bucket) bucket.push(vid);
+    else vertexCells.set(key, [vid]);
+    return vid;
+  };
+
+  // Assign vertices to endpoints & build primitive BVH
+  const bvhIndices: number[] = [];
+  const bvhCoords = new Float64Array(valid.length * 4);
+  for (let i = 0; i < valid.length; i++) {
+    const vp = valid[i];
+    if (vp.kind !== 'circle') {
+      vp.v1 = getOrCreateVertex(vp.p1);
+      vp.v2 = getOrCreateVertex(vp.p2);
+    }
+    bvhIndices.push(i);
+    bvhCoords[i * 4] = vp.minX - eps;
+    bvhCoords[i * 4 + 1] = vp.minY - eps;
+    bvhCoords[i * 4 + 2] = vp.maxX + eps;
+    bvhCoords[i * 4 + 3] = vp.maxY + eps;
+  }
+  const primBvh = new FlatBvh2D(bvhIndices, bvhCoords);
+
+  const closestOnNormPrim = (point: Point2D, vp: NormPrim): { dist: number; point: Point2D; param: number } => {
+    if (vp.kind === 'segment') {
+      const dx = vp.p2.x - vp.p1.x;
+      const dy = vp.p2.y - vp.p1.y;
+      const l2 = dx * dx + dy * dy;
+      const rawT = l2 > 0 ? ((point.x - vp.p1.x) * dx + (point.y - vp.p1.y) * dy) / l2 : 0;
+      const t = rawT < 0 ? 0 : rawT > 1 ? 1 : rawT;
+      const cp = { x: vp.p1.x + dx * t, y: vp.p1.y + dy * t };
+      return { dist: dist(point, cp), point: cp, param: t };
+    }
+    if (vp.kind === 'arc') {
+      const res = closestPointOnArc(point, vp.prim as Extract<CurvePrimitive, { kind: 'arc' }>);
+      const ang = angleBetweenPoints(vp.center, res.point);
+      const da = vp.clockwise ? normalizeAngle(vp.startAngle - ang) : normalizeAngle(ang - vp.startAngle);
+      const param = Math.max(0, Math.min(vp.sweep, da));
+      return { dist: res.dist, point: res.point, param };
+    }
+    const ang = angleBetweenPoints(vp.center, point);
+    const cp = { x: vp.center.x + vp.radius * Math.cos(ang), y: vp.center.y + vp.radius * Math.sin(ang) };
+    return { dist: Math.abs(dist(point, vp.center) - vp.radius), point: cp, param: normalizeAngle(ang) };
+  };
+
+  // 3. Find dangling endpoints (overlap-safe!) and record interior T-contacts
+  interface DanglingEnd {
+    vId: number;
+    p: Point2D;
+    primIdx: number;
+    inDir: Point2D;
+    outDir: Point2D;
+    layer?: string;
+    editable: boolean;
+  }
+  const danglingByVertex = new Map<number, DanglingEnd>();
+  const candidates: number[] = [];
+
+  for (let i = 0; i < valid.length; i++) {
+    const vp = valid[i];
+    if (vp.kind === 'circle') continue;
+    const ends: Array<{ p: Point2D; inDir: Point2D; vId: number }> = [
+      { p: vp.p1, inDir: vp.inDir1, vId: vp.v1 },
+      { p: vp.p2, inDir: vp.inDir2, vId: vp.v2 },
+    ];
+    for (const ep of ends) {
+      candidates.length = 0;
+      primBvh.query(ep.p.x, ep.p.y, ep.p.x, ep.p.y, candidates);
+      let connected = false;
+      for (let ci = 0; ci < candidates.length; ci++) {
+        const j = candidates[ci];
+        if (j === i) continue;
+        const other = valid[j];
+        const cl = closestOnNormPrim(ep.p, other);
+        if (cl.dist > eps) continue;
+
+        if (other.kind === 'circle') {
+          connected = true;
+          other.contacts.push({ param: cl.param, vId: ep.vId });
+          continue;
+        }
+        const nearStart = dist(ep.p, other.p1) <= eps;
+        const nearEnd = dist(ep.p, other.p2) <= eps;
+        if (nearStart || nearEnd) {
+          const otherInDir = nearStart ? other.inDir1 : other.inDir2;
+          const dot = ep.inDir.x * otherInDir.x + ep.inDir.y * otherInDir.y;
+          // Overlapping duplicate collinear segments or identical arcs ending at the same point do NOT close the gap!
+          if (vp.kind === 'segment' && other.kind === 'segment' && dot > 0.999) {
+            continue;
+          }
+          if (
+            vp.kind === 'arc' &&
+            other.kind === 'arc' &&
+            dot > 0.999 &&
+            dist(vp.center, other.center) <= eps * 10 + vp.radius * 1e-4 &&
+            Math.abs(vp.radius - other.radius) <= eps * 10
+          ) {
+            continue;
+          }
+          connected = true;
+        } else {
+          // Strictly interior touch on `other`
+          connected = true;
+          other.contacts.push({ param: cl.param, vId: ep.vId });
+        }
+      }
+      if (!connected) {
+        vp.danglingEndCount++;
+        const existing = danglingByVertex.get(ep.vId);
+        if (!existing) {
+          danglingByVertex.set(ep.vId, {
+            vId: ep.vId,
+            p: ep.p,
+            primIdx: i,
+            inDir: ep.inDir,
+            outDir: { x: -ep.inDir.x, y: -ep.inDir.y },
+            layer: vp.layer,
+            editable: vp.editable,
+          });
+        } else if (!vp.editable) {
+          existing.editable = false;
+        }
+      }
+    }
+  }
+
+  const dangling = Array.from(danglingByVertex.values());
+  if (dangling.length === 0) return [];
+
+  // 4. Record interior curve-curve crossings for primitives in components with dangling endpoints
+  //    (handles overshoot corners and crossing centerlines cleanly without slowing 30k-entity closed drawings).
+  const numInitialVerts = vertexPts.length;
+  const ufParent = new Int32Array(numInitialVerts);
+  for (let v = 0; v < numInitialVerts; v++) ufParent[v] = v;
+  const ufFind = (x: number): number => {
+    let r = x;
+    while (ufParent[r] !== r) r = ufParent[r];
+    while (ufParent[x] !== r) {
+      const next = ufParent[x];
+      ufParent[x] = r;
+      x = next;
+    }
+    return r;
+  };
+  const ufUnion = (a: number, b: number) => {
+    const ra = ufFind(a);
+    const rb = ufFind(b);
+    if (ra !== rb) ufParent[ra] = rb;
+  };
+  for (let i = 0; i < valid.length; i++) {
+    const vp = valid[i];
+    if (vp.kind !== 'circle') {
+      ufUnion(vp.v1, vp.v2);
+      for (const c of vp.contacts) ufUnion(vp.v1, c.vId);
+    } else if (vp.contacts.length >= 2) {
+      const baseV = vp.contacts[0].vId;
+      for (let k = 1; k < vp.contacts.length; k++) ufUnion(baseV, vp.contacts[k].vId);
+    }
+  }
+  const openRoots = new Set<number>();
+  for (const d of dangling) openRoots.add(ufFind(d.vId));
+
+  const openPrimIndices: number[] = [];
+  for (let i = 0; i < valid.length; i++) {
+    const vp = valid[i];
+    if (vp.kind !== 'circle') {
+      if (openRoots.has(ufFind(vp.v1)) || openRoots.has(ufFind(vp.v2))) openPrimIndices.push(i);
+    } else if (vp.contacts.some((c) => openRoots.has(ufFind(c.vId)))) {
+      openPrimIndices.push(i);
+    }
+  }
+  // If an entire giant drawing is one open component, restrict interior crossing checks to direct dangling primitives
+  const crossCheckPrims =
+    openPrimIndices.length <= 6000
+      ? openPrimIndices
+      : Array.from(new Set(dangling.map((d) => d.primIdx)));
+
+  const checkedCrossPairs = new Set<number>();
+  const stride = valid.length + 1;
+  for (let idx = 0; idx < crossCheckPrims.length; idx++) {
+    const i = crossCheckPrims[idx];
+    const vp = valid[i];
+    candidates.length = 0;
+    primBvh.query(vp.minX, vp.minY, vp.maxX, vp.maxY, candidates);
+    for (let ci = 0; ci < candidates.length; ci++) {
+      const j = candidates[ci];
+      if (j === i) continue;
+      const lo = i < j ? i : j;
+      const hi = i < j ? j : i;
+      const pairKey = lo * stride + hi;
+      if (checkedCrossPairs.has(pairKey)) continue;
+      checkedCrossPairs.add(pairKey);
+      const other = valid[j];
+      const ips = intersectPrimitives(vp.prim, other.prim);
+      for (let k = 0; k < ips.length; k++) {
+        const ip = ips[k];
+        if (!Number.isFinite(ip.x) || !Number.isFinite(ip.y)) continue;
+        const onEndI = vp.kind !== 'circle' && (dist(ip, vp.p1) <= eps || dist(ip, vp.p2) <= eps);
+        const onEndJ = other.kind !== 'circle' && (dist(ip, other.p1) <= eps || dist(ip, other.p2) <= eps);
+        if (onEndI && onEndJ) continue;
+        const iv = getOrCreateVertex(ip);
+        if (!onEndI) {
+          const ciRes = closestOnNormPrim(ip, vp);
+          vp.contacts.push({ param: ciRes.param, vId: iv });
+          vp.hasInteriorCrossing = true;
+        }
+        if (!onEndJ) {
+          const cjRes = closestOnNormPrim(ip, other);
+          other.contacts.push({ param: cjRes.param, vId: iv });
+          other.hasInteriorCrossing = true;
+        }
+      }
+    }
+  }
+
+  // 5. Pair dangling endpoints into candidate boundary gaps (O(D log D) via FlatBvh2D)
+  const dIndices: number[] = [];
+  const dCoords = new Float64Array(dangling.length * 4);
+  for (let i = 0; i < dangling.length; i++) {
+    dIndices.push(i);
+    dCoords[i * 4] = dangling[i].p.x;
+    dCoords[i * 4 + 1] = dangling[i].p.y;
+    dCoords[i * 4 + 2] = dangling[i].p.x;
+    dCoords[i * 4 + 3] = dangling[i].p.y;
+  }
+  const danglingBvh = new FlatBvh2D(dIndices, dCoords);
+
+  const pairCandidates: Array<{ a: number; b: number; d: number }> = [];
+  const dNear: number[] = [];
+  for (let a = 0; a < dangling.length; a++) {
+    const da = dangling[a];
+    dNear.length = 0;
+    danglingBvh.query(da.p.x - maxGap, da.p.y - maxGap, da.p.x + maxGap, da.p.y + maxGap, dNear);
+    for (let k = 0; k < dNear.length; k++) {
+      const b = dNear[k];
+      if (b <= a) continue;
+      const db = dangling[b];
+      const d = dist(da.p, db.p);
+      if (!(d > eps && d <= maxGap)) continue;
+      // Never pair the two ends of a single isolated straight line segment with itself
+      if (da.primIdx === db.primIdx) {
+        const prim = valid[da.primIdx];
+        if (prim.kind === 'segment' && prim.contacts.length === 0) continue;
+      }
+      // Reject pairs where BOTH open ends point strictly away from each other (e.g. outer ends of collinear helper dashes)
+      const dirABx = (db.p.x - da.p.x) / d;
+      const dirABy = (db.p.y - da.p.y) / d;
+      const dotA = da.outDir.x * dirABx + da.outDir.y * dirABy;
+      const dotB = -(db.outDir.x * dirABx + db.outDir.y * dirABy);
+      if (dotA < -0.2 && dotB < -0.2) continue;
+      pairCandidates.push({ a, b, d });
+    }
+  }
+  pairCandidates.sort(
+    (u, v) =>
+      u.d - v.d ||
+      dangling[u.a].p.x - dangling[v.a].p.x ||
+      dangling[u.a].p.y - dangling[v.a].p.y,
+  );
+
+  interface CandidateGap {
+    kind: 'endpoints' | 't-junction';
+    uVId: number;
+    vVId: number;
+    p1: Point2D;
+    p2: Point2D;
+    size: number;
+    layer?: string;
+    editable: boolean;
+  }
+  const candidateGaps: CandidateGap[] = [];
+  const usedDangling = new Uint8Array(dangling.length);
+  for (let i = 0; i < pairCandidates.length; i++) {
+    const { a, b, d } = pairCandidates[i];
+    if (usedDangling[a] || usedDangling[b]) continue;
+    usedDangling[a] = 1;
+    usedDangling[b] = 1;
+    const da = dangling[a];
+    const db = dangling[b];
+    candidateGaps.push({
+      kind: 'endpoints',
+      uVId: da.vId,
+      vVId: db.vId,
+      p1: da.p,
+      p2: db.p,
+      size: d,
+      layer: da.layer ?? db.layer,
+      editable: da.editable && db.editable,
+    });
+  }
+
+  // 5b. Forward T-junction gaps for remaining unpaired dangling endpoints (walls stopping short of a curve)
+  const isCrossingCenterline = (prim: NormPrim): boolean =>
+    prim.kind === 'segment' && prim.danglingEndCount >= 2 && prim.hasInteriorCrossing;
+
+  for (let a = 0; a < dangling.length; a++) {
+    if (usedDangling[a]) continue;
+    const da = dangling[a];
+    const primA = valid[da.primIdx];
+    if (isCrossingCenterline(primA)) continue;
+
+    candidates.length = 0;
+    primBvh.query(da.p.x - maxGap, da.p.y - maxGap, da.p.x + maxGap, da.p.y + maxGap, candidates);
+    let bestJ = -1;
+    let bestDist = maxGap + 1;
+    let bestPt: Point2D | null = null;
+    let bestParam = 0;
+
+    for (let ci = 0; ci < candidates.length; ci++) {
+      const j = candidates[ci];
+      if (j === da.primIdx) continue;
+      const other = valid[j];
+      if (isCrossingCenterline(other)) continue;
+      if (other.kind !== 'circle' && (other.v1 === da.vId || other.v2 === da.vId)) continue;
+      const cl = closestOnNormPrim(da.p, other);
+      if (!(cl.dist > eps && cl.dist <= maxGap) || cl.dist >= bestDist) continue;
+      // Require forward extension alignment (stops short of curve rather than protruding away from it)
+      const vx = (cl.point.x - da.p.x) / cl.dist;
+      const vy = (cl.point.y - da.p.y) / cl.dist;
+      const forwardDot = da.outDir.x * vx + da.outDir.y * vy;
+      if (forwardDot < 0.5) continue;
+      bestDist = cl.dist;
+      bestJ = j;
+      bestPt = cl.point;
+      bestParam = cl.param;
+    }
+
+    if (bestJ >= 0 && bestPt) {
+      const qVId = getOrCreateVertex(bestPt);
+      if (qVId !== da.vId) {
+        valid[bestJ].contacts.push({ param: bestParam, vId: qVId });
+        candidateGaps.push({
+          kind: 't-junction',
+          uVId: da.vId,
+          vVId: qVId,
+          p1: da.p,
+          p2: bestPt,
+          size: bestDist,
+          layer: da.layer,
+          editable: da.editable,
+        });
+      }
+    }
+  }
+
+  if (candidateGaps.length === 0) return [];
+
+  // 6. Iterative Tarjan bridge check on the undirected multigraph (V, E):
+  //    A candidate gap is a real boundary gap iff it lies on a simple cycle (i.e. NOT a bridge / cut-edge).
+  const numVerts = vertexPts.length;
+  const adj: Array<Array<{ to: number; edgeId: number }>> = Array.from({ length: numVerts }, () => []);
+  let nextEdgeId = 0;
+  const addEdge = (u: number, v: number): number => {
+    if (u === v) return -1;
+    const eid = nextEdgeId++;
+    adj[u].push({ to: v, edgeId: eid });
+    adj[v].push({ to: u, edgeId: eid });
+    return eid;
+  };
+
+  for (let i = 0; i < valid.length; i++) {
+    const vp = valid[i];
+    if (vp.kind !== 'circle') {
+      if (vp.contacts.length === 0) {
+        addEdge(vp.v1, vp.v2);
+      } else {
+        vp.contacts.sort((a, b) => a.param - b.param);
+        let prev = vp.v1;
+        for (let k = 0; k < vp.contacts.length; k++) {
+          const cur = vp.contacts[k].vId;
+          if (cur !== prev) {
+            addEdge(prev, cur);
+            prev = cur;
+          }
+        }
+        if (prev !== vp.v2) addEdge(prev, vp.v2);
+      }
+    } else if (vp.contacts.length >= 2) {
+      vp.contacts.sort((a, b) => a.param - b.param);
+      const unique: number[] = [];
+      for (const c of vp.contacts) {
+        if (unique.length === 0 || unique[unique.length - 1] !== c.vId) unique.push(c.vId);
+      }
+      if (unique.length >= 2) {
+        for (let k = 0; k < unique.length; k++) {
+          addEdge(unique[k], unique[(k + 1) % unique.length]);
+        }
+      }
+    }
+  }
+
+  const gapEdgeIds = new Int32Array(candidateGaps.length);
+  for (let k = 0; k < candidateGaps.length; k++) {
+    gapEdgeIds[k] = addEdge(candidateGaps[k].uVId, candidateGaps[k].vVId);
+  }
+
+  const disc = new Int32Array(numVerts);
+  const low = new Int32Array(numVerts);
+  const isBridge = new Uint8Array(nextEdgeId);
+  let timer = 0;
+
+  interface DfsFrame {
+    u: number;
+    parentEdge: number;
+    idx: number;
+  }
+  const stack: DfsFrame[] = [];
+
+  for (let start = 0; start < numVerts; start++) {
+    if (disc[start] !== 0 || adj[start].length === 0) continue;
+    disc[start] = low[start] = ++timer;
+    stack.push({ u: start, parentEdge: -1, idx: 0 });
+    while (stack.length > 0) {
+      const top = stack[stack.length - 1];
+      const neighbors = adj[top.u];
+      if (top.idx < neighbors.length) {
+        const edge = neighbors[top.idx++];
+        if (edge.edgeId === top.parentEdge) continue;
+        const v = edge.to;
+        if (disc[v] === 0) {
+          disc[v] = low[v] = ++timer;
+          stack.push({ u: v, parentEdge: edge.edgeId, idx: 0 });
+        } else if (disc[v] < low[top.u]) {
+          low[top.u] = disc[v];
+        }
+      } else {
+        stack.pop();
+        if (stack.length > 0) {
+          const parent = stack[stack.length - 1];
+          if (low[top.u] < low[parent.u]) low[parent.u] = low[top.u];
+          if (low[top.u] > disc[parent.u] && top.parentEdge >= 0) {
+            isBridge[top.parentEdge] = 1;
+          }
+        }
+      }
+    }
+  }
+
+  const result: BoundaryGap[] = [];
+  for (let k = 0; k < candidateGaps.length; k++) {
+    const eid = gapEdgeIds[k];
+    const g = candidateGaps[k];
+    if (eid < 0 || isBridge[eid]) continue;
+    if (!(g.size > minGap)) continue;
+    result.push({
+      p1: g.p1,
+      p2: g.p2,
+      point: { x: (g.p1.x + g.p2.x) * 0.5, y: (g.p1.y + g.p2.y) * 0.5 },
+      size: g.size,
+      kind: g.kind,
+      layer: g.layer,
+      editable: g.editable,
+    });
+  }
+
+  result.sort((a, b) => b.size - a.size || a.point.x - b.point.x || a.point.y - b.point.y);
+  return result;
+}
+
 /**
  * FR-014: Bridge small boundary gaps up to `gapTolerance` (HPGAPTOL) by inserting synthetic closing segments
  * between pairs of dangling endpoints within tolerance, then tracing the minimal enclosing curved polyline

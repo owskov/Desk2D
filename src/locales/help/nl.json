@@ -292,6 +292,7 @@
         "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) en SPLINE maken gesloten profielen en vloeiende NURBS-curven.",
         "SPLINECV tekent splines door controlepunten (CV's) te plaatsen.",
         "HATCH (H, BH) vult gesloten begrenzingen met standaard CAD-arceringspatronen (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX enz.) en blijft associatief wanneer begrenzingen verschuiven.",
+        "HATCHLEAKS (Invoegen › Vullingen & gebieden › Arcering-gaten) markeert open openingen in de begrenzing direct op de tekening met de grootte in de tekeningeenheid en laat je er met zoom doorheen stappen; vrije uiteinden zoals hartlijnen worden overgeslagen en bij een selectie wordt alleen de selectie gecontroleerd. Druk op Esc, bewerk de tekening of start een ander commando om de markeringen te wissen.",
         "GRADIENT vult het gebied waarin je klikt met een vloeiend kleurverloop van twee kleuren (met dezelfde gebiedsdetectie als HATCH).",
         "Gebruik MLINE voor evenwijdige dubbele wanden, WIPEOUT om onderliggende geometrie te maskeren en REVCLOUD voor revisiewolken."
       ]

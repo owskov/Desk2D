@@ -282,6 +282,7 @@
         "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) och SPLINE skapar slutna profiler och mjuka NURBS-kurvor.",
         "SPLINECV ritar splines genom att placera styrpunkter (kontrollpunkter).",
         "HATCH (H, BH) fyller slutna konturer med standardiserade CAD-mönster (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX m.fl.) och förblir associativ när konturen flyttas.",
+        "HATCHLEAKS (Infoga › Fyllningar och regioner › Skraff.-glapp) markerar öppna konturglapp direkt på ritningen med storleken i ritningens enhet och låter dig stega vidare med zoom; fria ändar som centrumlinjer utesluts, och om objekt är markerade kontrolleras bara markeringen. Tryck på Esc, ändra ritningen eller starta ett nytt kommando för att ta bort markeringarna.",
         "GRADIENT fyller ytan du klickar i med en mjuk tvåfärgad övertoning (samma ytdetektering som HATCH).",
         "Använd MLINE för parallella dubbelväggar, WIPEOUT (täckyta) för att dölja underliggande geometri och REVCLOUD för revisionsmoln."
       ]

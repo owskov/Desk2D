@@ -10069,5 +10069,14 @@
   "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value}): Spline eğrisi güncellendi ({removed}).",
   "A comma is used for coordinates (x,y). Here one number is needed — type {dot}.": "Virgül koordinatlar (x,y) için kullanılır. Burada tek bir sayı gerekir — {dot} yazın.",
   "Desk2D expects one number here, not {v0}. Type a number with a dot (e.g. {v1}), or choose Decimal mark in Settings.": "Desk2D burada bir sayı bekliyor, {v0} değil. Noktalı bir sayı yazın (örn. {v1}) veya Ayarlar'dan Ondalık işareti seçeneğini seçin.",
-  "{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).": "{v0} geçerli bir koordinat değil. Ondalık için nokta ({v1}) veya x ile y arasında noktalı virgül ({v2}) kullanın."
+  "{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).": "{v0} geçerli bir koordinat değil. Ondalık için nokta ({v1}) veya x ile y arasında noktalı virgül ({v2}) kullanın.",
+  "Hatch Leaks": "Tarama boşluk.",
+  "Zoom to gap": "Boşluğa yakınlaş",
+  "Next gap ({v0}/{v1})": "Sonraki boşluk ({v0}/{v1})",
+  "Check open boundary gaps preventing closed hatching and mark them on the canvas (HATCHLEAKS)": "Kapalı taramayı engelleyen açık sınır boşluklarını denetleyin ve çizimde işaretleyin (HATCHLEAKS)",
+  "cmd.history::No boundary gaps found in the selection.": "Seçimde sınır boşluğu bulunamadı.",
+  "cmd.history::No boundary gaps found — all contours are closed.": "Sınır boşluğu bulunamadı — tüm konturlar kapalı.",
+  "cmd.history::1 boundary gap found ({size}).": "1 sınır boşluğu bulundu ({size}).",
+  "cmd.history::{count} boundary gaps found ({size}).": "{count} sınır boşluğu bulundu ({size}).",
+  "cmd.history::{count} boundary gaps found ({min}–{max} {unit}).": "{count} sınır boşluğu bulundu ({min}–{max} {unit})."
 }

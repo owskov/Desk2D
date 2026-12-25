@@ -10021,5 +10021,14 @@
   "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value}): De spline is bijgewerkt ({removed}).",
   "A comma is used for coordinates (x,y). Here one number is needed — type {dot}.": "Een komma wordt gebruikt voor coördinaten (x,y). Hier is één getal nodig — typ {dot}.",
   "Desk2D expects one number here, not {v0}. Type a number with a dot (e.g. {v1}), or choose Decimal mark in Settings.": "Desk2D verwacht hier één getal, niet {v0}. Typ een getal met een punt (bijv. {v1}), of kies Decimaalteken in Instellingen.",
-  "{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).": "{v0} is geen geldige coördinaat. Gebruik een punt voor decimalen ({v1}) of een puntkomma tussen x en y ({v2})."
+  "{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).": "{v0} is geen geldige coördinaat. Gebruik een punt voor decimalen ({v1}) of een puntkomma tussen x en y ({v2}).",
+  "Hatch Leaks": "Arcering-gaten",
+  "Zoom to gap": "Zoom naar opening",
+  "Next gap ({v0}/{v1})": "Volgende opening ({v0}/{v1})",
+  "Check open boundary gaps preventing closed hatching and mark them on the canvas (HATCHLEAKS)": "Controleer open openingen in de begrenzing die arcering verhinderen en markeer ze op de tekening (HATCHLEAKS)",
+  "cmd.history::No boundary gaps found in the selection.": "Geen openingen in de begrenzing gevonden in de selectie.",
+  "cmd.history::No boundary gaps found — all contours are closed.": "Geen openingen in de begrenzing gevonden — alle contouren zijn gesloten.",
+  "cmd.history::1 boundary gap found ({size}).": "1 opening in de begrenzing gevonden ({size}).",
+  "cmd.history::{count} boundary gaps found ({size}).": "{count} openingen in de begrenzing gevonden ({size}).",
+  "cmd.history::{count} boundary gaps found ({min}–{max} {unit}).": "{count} openingen in de begrenzing gevonden ({min}–{max} {unit})."
 }

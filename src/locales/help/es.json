@@ -272,6 +272,7 @@
         "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) y SPLINE crean perfiles cerrados y curvas NURBS suaves.",
         "SPLINECV dibuja splines colocando vértices de control.",
         "HATCH (H, BH) rellena contornos cerrados con patrones CAD estándar (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) y se mantiene asociativo cuando se mueven los contornos.",
+        "HATCHLEAKS (Insertar › Rellenos y regiones › Huecos sombr.) marca los huecos abiertos del contorno directamente en el dibujo con el tamaño de cada hueco en la unidad del dibujo y le permite recorrerlos con zoom; los extremos libres como líneas de centro se omiten, y si hay objetos seleccionados solo se revisa la selección. Pulse Esc, edite el dibujo o inicie otro comando para borrar las marcas.",
         "GRADIENT rellena el área en la que haces clic con un degradado suave de dos colores (con la misma detección de áreas que HATCH).",
         "Usa MLINE para muros dobles paralelos, WIPEOUT para ocultar geometría subyacente y REVCLOUD para nubes de revisión."
       ]

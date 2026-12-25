@@ -9,7 +9,9 @@ import {
   createLiveWorksheet,
   createMidpointLineEntity,
   createSlotEntity,
-  diagnoseHatchBoundaryLeaks,
+  diagnoseHatchBoundaryGaps,
+  formatGapDistance,
+  formatGapNumber,
   editLiveWorksheetCell,
   enforcePure2DDocument,
   equalizeSlotEntities,
@@ -374,17 +376,55 @@ export function tryStartV4Command(
         },
       };
     case 'HATCHLEAKS': {
-      const leaks = diagnoseHatchBoundaryLeaks(doc, Math.max(1e-3, doc.settings.hatchGapTolerance ?? 0));
+      const hasSel = selectedIds.size > 0;
+      const gaps = diagnoseHatchBoundaryGaps(doc, { selectedIds: hasSel ? selectedIds : undefined });
+      const unit = doc.settings.units || 'mm';
+      if (gaps.length === 0) {
+        const msg = hasSel
+          ? historyLine('No boundary gaps found in the selection.')
+          : historyLine('No boundary gaps found — all contours are closed.');
+        return {
+          nextState: null,
+          executed: true,
+          logs: [`HATCHLEAKS: ${msg}`],
+          outcome: {
+            cmd: 'HATCHLEAKS',
+            summary: msg,
+            tone: 'success',
+            scope: hasSel ? 'selection' : 'drawing',
+            zero: true,
+          },
+        };
+      }
+      const maxSize = gaps[0].size;
+      const minSize = gaps[gaps.length - 1].size;
+      const maxText = formatGapDistance(maxSize, unit);
+      const minNum = formatGapNumber(minSize, unit);
+      const maxNum = formatGapNumber(maxSize, unit);
+      const summary =
+        gaps.length === 1
+          ? historyLine('1 boundary gap found ({size}).', { size: maxText })
+          : minNum === maxNum
+            ? historyLine('{count} boundary gaps found ({size}).', { count: gaps.length, size: maxText })
+            : historyLine('{count} boundary gaps found ({min}–{max} {unit}).', {
+                count: gaps.length,
+                min: minNum,
+                max: maxNum,
+                unit,
+              });
       return {
         nextState: null,
         executed: true,
-        logs: [
-          leaks.length === 0
-            ? 'HATCHLEAKS: No open boundary endpoints detected — all contours are tightly closed.'
-            : historyLineCount(leaks.length, 'HATCHLEAKS: Found 1 open boundary endpoint: {points}', 'HATCHLEAKS: Found {count} open boundary endpoints: {points}', {
-              points: `${leaks.slice(0, 6).map((p) => `(${p.x.toFixed(2)}, ${p.y.toFixed(2)})`).join(', ')}${leaks.length > 6 ? ' ...' : ''}`,
-            }),
-        ],
+        logs: [`HATCHLEAKS: ${summary}`],
+        outcome: {
+          cmd: 'HATCHLEAKS',
+          summary,
+          tone: 'warn',
+          scope: hasSel ? 'selection' : 'drawing',
+          persistent: true,
+          gapPoints: gaps.map((g) => g.point),
+          boundaryGaps: gaps,
+        },
       };
     }
 

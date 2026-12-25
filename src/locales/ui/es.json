@@ -10021,5 +10021,14 @@
   "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value}): Se actualizó la spline ({removed}).",
   "A comma is used for coordinates (x,y). Here one number is needed — type {dot}.": "La coma se usa para coordenadas (x,y). Aquí se necesita un número — escriba {dot}.",
   "Desk2D expects one number here, not {v0}. Type a number with a dot (e.g. {v1}), or choose Decimal mark in Settings.": "Desk2D espera un número aquí, no {v0}. Escriba un número con punto (p. ej. {v1}), o elija Separador decimal en Ajustes.",
-  "{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).": "{v0} no es una coordenada válida. Use un punto para decimales ({v1}) o un punto y coma entre x e y ({v2})."
+  "{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).": "{v0} no es una coordenada válida. Use un punto para decimales ({v1}) o un punto y coma entre x e y ({v2}).",
+  "Hatch Leaks": "Huecos sombr.",
+  "Zoom to gap": "Acercar al hueco",
+  "Next gap ({v0}/{v1})": "Siguiente hueco ({v0}/{v1})",
+  "Check open boundary gaps preventing closed hatching and mark them on the canvas (HATCHLEAKS)": "Compruebe huecos abiertos en el contorno que impiden el sombreado y márquelos en el dibujo (HATCHLEAKS)",
+  "cmd.history::No boundary gaps found in the selection.": "No se encontraron huecos en el contorno de la selección.",
+  "cmd.history::No boundary gaps found — all contours are closed.": "No se encontraron huecos en el contorno — todos los contornos están cerrados.",
+  "cmd.history::1 boundary gap found ({size}).": "1 hueco de contorno encontrado ({size}).",
+  "cmd.history::{count} boundary gaps found ({size}).": "{count} huecos de contorno encontrados ({size}).",
+  "cmd.history::{count} boundary gaps found ({min}–{max} {unit}).": "{count} huecos de contorno encontrados ({min}–{max} {unit})."
 }

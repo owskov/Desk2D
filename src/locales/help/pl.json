@@ -272,6 +272,7 @@
         "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) i SPLINE tworzą zamknięte profile i gładkie krzywe NURBS.",
         "SPLINECV rysuje splajny poprzez wskazywanie wierzchołków kontrolnych.",
         "HATCH (H, BH) wypełnia zamknięte obwiednie standardowymi wzorami CAD (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX itd.) i zachowuje asocjatywność po przesunięciu obwiedni.",
+        "HATCHLEAKS (Wstaw › Wypełnienia i regiony › Przerwy kresk.) oznacza otwarte przerwy obwiedni bezpośrednio na rysunku wraz z ich rozmiarem w jednostce rysunku i pozwala przechodzić do kolejnych ze zbliżeniem; wolne końce, takie jak linie osiowe, są pomijane, a przy aktywnym zaznaczeniu sprawdzane jest tylko ono. Naciśnij Esc, edytuj rysunek lub uruchom inne polecenie, aby ukryć znaczniki.",
         "GRADIENT wypełnia kliknięty obszar płynnym dwukolorowym gradientem (z tym samym wykrywaniem obszaru co HATCH).",
         "Użyj MLINE do równoległych podwójnych ścian, WIPEOUT do przysłaniania geometrii pod spodem oraz REVCLOUD do chmurek rewizji."
       ]

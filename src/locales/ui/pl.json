@@ -10021,5 +10021,14 @@
   "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value}): Zaktualizowano splajn ({removed}).",
   "A comma is used for coordinates (x,y). Here one number is needed — type {dot}.": "Przecinek służy do współrzędnych (x,y). Tutaj potrzebna jest jedna liczba — wpisz {dot}.",
   "Desk2D expects one number here, not {v0}. Type a number with a dot (e.g. {v1}), or choose Decimal mark in Settings.": "Desk2D oczekuje tutaj jednej liczby, nie {v0}. Wpisz liczbę z kropką (np. {v1}) lub wybierz Separator dziesiętny w Ustawieniach.",
-  "{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).": "{v0} nie jest prawidłową współrzędną. Użyj kropki dla części dziesiętnych ({v1}) lub średnika między x i y ({v2})."
+  "{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).": "{v0} nie jest prawidłową współrzędną. Użyj kropki dla części dziesiętnych ({v1}) lub średnika między x i y ({v2}).",
+  "Hatch Leaks": "Przerwy kresk.",
+  "Zoom to gap": "Powiększ przerwę",
+  "Next gap ({v0}/{v1})": "Następna przerwa ({v0}/{v1})",
+  "Check open boundary gaps preventing closed hatching and mark them on the canvas (HATCHLEAKS)": "Sprawdź otwarte przerwy obwiedni uniemożliwiające kreskowanie i oznacz je na rysunku (HATCHLEAKS)",
+  "cmd.history::No boundary gaps found in the selection.": "Nie znaleziono przerw obwiedni w zaznaczeniu.",
+  "cmd.history::No boundary gaps found — all contours are closed.": "Nie znaleziono przerw obwiedni — wszystkie kontury są zamknięte.",
+  "cmd.history::1 boundary gap found ({size}).": "Znaleziono 1 przerwę obwiedni ({size}).",
+  "cmd.history::{count} boundary gaps found ({size}).": "Znaleziono {count} przerw obwiedni ({size}).",
+  "cmd.history::{count} boundary gaps found ({min}–{max} {unit}).": "Znaleziono {count} przerw obwiedni ({min}–{max} {unit})."
 }

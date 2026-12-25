@@ -269,6 +269,7 @@
         "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) ve SPLINE kapalı profiller ve düzgün NURBS eğrileri oluşturur.",
         "SPLINECV, kontrol noktaları yerleştirerek spline eğrileri çizer.",
         "HATCH (H, BH) kapalı sınırları standart CAD desenleriyle (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX vb.) doldurur ve sınırlar taşındığında ilişkili kalır.",
+        "HATCHLEAKS (Ekle › Dolgular ve Bölgeler › Tarama boşluk.) açık sınır boşluklarını doğrudan çizim üzerinde çizim birimindeki boyutlarıyla işaretler ve yakınlaştırarak sırayla gezmenizi sağlar; eksen çizgisi gibi serbest uçlar sayılmaz ve seçim varsa yalnızca seçim denetlenir. İşaretleri kaldırmak için Esc tuşuna basın, çizimi düzenleyin veya başka bir komut başlatın.",
         "GRADIENT, içine tıkladığınız alanı iki renkli yumuşak bir gradyanla doldurur (HATCH ile aynı alan algılama).",
         "Paralel çift duvarlar için MLINE, alttaki geometriyi maskelemek için WIPEOUT ve revizyon işaretleme bulutları için REVCLOUD kullanın."
       ]

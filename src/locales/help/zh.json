@@ -269,6 +269,7 @@
         "RECTANG (REC)、POLYGON (POL)、ELLIPSE (EL) 和 SPLINE 用于创建闭合轮廓和平滑的 NURBS 曲线。",
         "SPLINECV 通过放置控制点绘制样条曲线。",
         "HATCH (H, BH) 使用标准 CAD 图案（SOLID、ANSI31、ANSI32、ANSI37、CROSS、AR-BRICK、AR-CONC、HEX 等）填充闭合边界，边界移动时填充保持关联。",
+        "HATCHLEAKS（插入 › 填充与面域 › 填充缺口）会直接在画布上标出开放的边界缺口及其在当前绘图单位下的大小，并支持缩放跳转到下一个缺口；中心线等自由端点不计入缺口，若有选中对象则仅检查所选内容。按 Esc、编辑图纸或启动其他命令即可清除标记。",
         "GRADIENT 用平滑的双色渐变填充您单击的区域内部（区域检测方式与 HATCH 相同）。",
         "使用 MLINE 绘制平行双线墙体，使用 WIPEOUT 遮盖下方图形，使用 REVCLOUD 绘制修订标记云线。"
       ]

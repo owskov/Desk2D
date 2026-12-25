@@ -283,6 +283,7 @@
         "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) und SPLINE erstellen geschlossene Profile und glatte NURBS-Kurven.",
         "SPLINECV zeichnet Splines durch Platzieren von Kontrollpunkten.",
         "HATCH (H, BH) füllt geschlossene Umgrenzungen mit Standard-CAD-Mustern (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX usw.) und bleibt assoziativ, wenn sich Umgrenzungen verschieben.",
+        "HATCHLEAKS (Einfügen › Füllungen & Regionen › Schraffurlücken) markiert offene Umgrenzungslücken direkt in der Zeichnung mit der jeweiligen Größe in der Zeichnungseinheit und lässt Sie per Zoom durch die Lücken springen; freie Enden wie Mittellinien werden ignoriert, und bei einer Auswahl wird nur diese geprüft. Drücken Sie Esc, bearbeiten Sie die Zeichnung oder starten Sie einen neuen Befehl, um die Markierungen auszublenden.",
         "GRADIENT füllt den angeklickten Bereich mit einem weichen Zweifarben-Farbverlauf (gleiche Bereichserkennung wie HATCH).",
         "Verwenden Sie MLINE für parallele Doppelwände, WIPEOUT zum Abdecken darunterliegender Geometrie und REVCLOUD für Revisionswolken."
       ]

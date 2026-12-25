@@ -283,6 +283,7 @@
         "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) og SPLINE opretter lukkede profiler og glatte NURBS-kurver.",
         "SPLINECV tegner splines ved at placere kontrolpunkter.",
         "HATCH (H, BH) fylder lukkede afgrænsninger med standard CAD-skraveringsmønstre (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX osv.) og forbliver associativ, når konturer flyttes.",
+        "HATCHLEAKS (Indsæt › Fyld og regioner › Skraveringsgab) markerer åbne konturgab direkte på tegningen med hvert gabs størrelse i tegningens enhed og lader dig hoppe til næste med zoom; frie ender som midterlinjer udelades, og er noget valgt, undersøges kun markeringen. Tryk Esc, ret tegningen eller start en ny kommando for at fjerne mærkerne.",
         "GRADIENT fylder det område, du klikker indeni, med en glat tofarvet farveovergang (samme områdedetektion som HATCH).",
         "Brug MLINE til parallelle dobbeltvægge, WIPEOUT til dækflader over bagvedliggende geometri og REVCLOUD til revisionsskyer."
       ]

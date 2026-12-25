@@ -10021,5 +10021,14 @@
   "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value}): Updated spline ({removed}).",
   "A comma is used for coordinates (x,y). Here one number is needed — type {dot}.": "A comma is used for coordinates (x,y). Here one number is needed — type {dot}.",
   "Desk2D expects one number here, not {v0}. Type a number with a dot (e.g. {v1}), or choose Decimal mark in Settings.": "Desk2D expects one number here, not {v0}. Type a number with a dot (e.g. {v1}), or choose Decimal mark in Settings.",
-  "{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).": "{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2})."
+  "{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).": "{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).",
+  "Hatch Leaks": "Hatch Leaks",
+  "Zoom to gap": "Zoom to gap",
+  "Next gap ({v0}/{v1})": "Next gap ({v0}/{v1})",
+  "Check open boundary gaps preventing closed hatching and mark them on the canvas (HATCHLEAKS)": "Check open boundary gaps preventing closed hatching and mark them on the canvas (HATCHLEAKS)",
+  "cmd.history::No boundary gaps found in the selection.": "No boundary gaps found in the selection.",
+  "cmd.history::No boundary gaps found — all contours are closed.": "No boundary gaps found — all contours are closed.",
+  "cmd.history::1 boundary gap found ({size}).": "1 boundary gap found ({size}).",
+  "cmd.history::{count} boundary gaps found ({size}).": "{count} boundary gaps found ({size}).",
+  "cmd.history::{count} boundary gaps found ({min}–{max} {unit}).": "{count} boundary gaps found ({min}–{max} {unit})."
 }
