@@ -73,6 +73,11 @@ async function runSpellDictionaryGroup(ctx, page, dictRequests) {
   };
   const ents = async (type) => (await getActiveDoc(page)).entities.filter((e) => !type || e.type === type);
 
+  const cardFor = (panel, word) =>
+    panel.locator('[data-testid="spell-issue-card"]').filter({
+      has: page.locator('strong', { hasText: new RegExp(`^${word}$`) }),
+    });
+
   // 1. Verify dictionary was NOT fetched before SPELL is opened
   await recordStep('SPELL', 'App startup (before SPELL)', 'Dictionary is lazy-loaded (0 requests before opening SPELL)', async () => {
     await startBlankViaRibbon(page);
@@ -128,7 +133,7 @@ async function runSpellDictionaryGroup(ctx, page, dictRequests) {
     assert(/1 text in another language/i.test(await langNotice.textContent()), 'Missing skipped-foreign-text notice');
 
     // Fix Weldding via #1 suggestion "→ Welding", verify Undo & Redo
-    const weldCard = panel.locator('[data-testid="spell-issue-card"]', { hasText: 'Weldding' });
+    const weldCard = cardFor(panel, 'Weldding');
     const firstSugg = weldCard.locator('button.mini-btn.accent').first();
     assert(/Welding$/.test((await firstSugg.textContent()) ?? ''), `Top suggestion for Weldding was not Welding: ${await firstSugg.textContent()}`);
     await firstSugg.click();
@@ -143,7 +148,7 @@ async function runSpellDictionaryGroup(ctx, page, dictRequests) {
     assert((await ents('text')).some((t) => t.text.includes('Welding accordng')), 'Redo did not re-apply Welding');
 
     // Fix accordng manually by typing "according" and clicking Fix -> must NOT re-flag "according"!
-    const accCard = panel.locator('[data-testid="spell-issue-card"]', { hasText: 'accordng' });
+    const accCard = cardFor(panel, 'accordng');
     const fixBtn = accCard.locator('[data-testid="spell-fix-btn"]');
     assert(((await fixBtn.textContent()) ?? '').trim() === 'Fix', `Expected EN button "Fix", got "${await fixBtn.textContent()}"`);
     await accCard.locator('input[name="fix"]').fill('according');
@@ -157,7 +162,7 @@ async function runSpellDictionaryGroup(ctx, page, dictRequests) {
     );
 
     // Fix multiline MTEXT EGDES -> EDGES while preserving both lines intact
-    const egCard = panel.locator('[data-testid="spell-issue-card"]', { hasText: 'EGDES' });
+    const egCard = cardFor(panel, 'EGDES');
     await egCard.locator('button.mini-btn.accent', { hasText: /EDGES$/ }).first().click();
     await waitRaf(page);
     const mtexts = await ents('mtext');
@@ -167,7 +172,7 @@ async function runSpellDictionaryGroup(ctx, page, dictRequests) {
     );
 
     // Fix block attribute TOLERNACE -> TOLERANCE
-    const tolCard = panel.locator('[data-testid="spell-issue-card"]', { hasText: 'TOLERNACE' });
+    const tolCard = cardFor(panel, 'TOLERNACE');
     await tolCard.locator('button.mini-btn.accent', { hasText: /TOLERANCE$/ }).first().click();
     await waitRaf(page);
     const inserts = await ents('insert');
@@ -177,7 +182,7 @@ async function runSpellDictionaryGroup(ctx, page, dictRequests) {
     );
 
     // Locked-layer card shows read-only notice and never edits locked text
-    const lockCard = panel.locator('[data-testid="spell-issue-card"]', { hasText: 'POWEDER' });
+    const lockCard = cardFor(panel, 'POWEDER');
     await lockCard.locator('[data-testid="spell-locked-note"]').waitFor({ timeout: 3000 });
     assert((await lockCard.locator('[data-testid="spell-fix-btn"]').count()) === 0, 'Locked-layer card should not offer an editable Fix button');
     assert((await ents('text')).some((t) => t.text === 'POWEDER ON LOCKED'), 'Locked layer text must stay unmodified');
@@ -201,7 +206,7 @@ async function runSpellDictionaryGroup(ctx, page, dictRequests) {
     await clickRibbonTool(page, /^Stavning$/i);
     const panel = await waitForSpellReady(page);
 
-    const accCard = panel.locator('[data-testid="spell-issue-card"]', { hasText: 'accordng' });
+    const accCard = cardFor(panel, 'accordng');
     await accCard.waitFor({ timeout: 3000 });
     const fixBtn = accCard.locator('[data-testid="spell-fix-btn"]');
     const label = ((await fixBtn.textContent()) ?? '').trim();
@@ -211,7 +216,7 @@ async function runSpellDictionaryGroup(ctx, page, dictRequests) {
     await accCard.locator('input[name="fix"]').fill('according');
     await fixBtn.click();
     await waitRaf(page);
-    const weldCard = panel.locator('[data-testid="spell-issue-card"]', { hasText: 'Weldding' });
+    const weldCard = cardFor(panel, 'Weldding');
     await weldCard.locator('button.mini-btn.accent', { hasText: /Welding$/ }).first().click();
     await waitRaf(page);
     await panel.locator('[data-testid="spell-clean"]').waitFor({ timeout: 3000 });
@@ -247,7 +252,7 @@ async function runSpellDictionaryGroup(ctx, page, dictRequests) {
     await clickRibbonTool(page, /^Spelling$/i);
     const panel = await waitForSpellReady(page);
 
-    const accCard = panel.locator('[data-testid="spell-issue-card"]', { hasText: 'accordng' });
+    const accCard = cardFor(panel, 'accordng');
     await accCard.waitFor({ timeout: 3000 });
     const fixBtn = accCard.locator('[data-testid="spell-fix-btn"]');
     const label = ((await fixBtn.textContent()) ?? '').trim();
@@ -258,7 +263,7 @@ async function runSpellDictionaryGroup(ctx, page, dictRequests) {
     await fixBtn.click();
     await waitRaf(page);
     assert(await panel.isVisible(), 'Clicking Corrigeren must keep the SPELL panel open (must not collapse/pin)');
-    const weldCard = panel.locator('[data-testid="spell-issue-card"]', { hasText: 'Weldding' });
+    const weldCard = cardFor(panel, 'Weldding');
     await weldCard.locator('button.mini-btn.accent', { hasText: /Welding$/ }).first().click();
     await waitRaf(page);
     await panel.locator('[data-testid="spell-clean"]').waitFor({ timeout: 3000 });
