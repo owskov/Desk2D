@@ -166,6 +166,7 @@ import {
   rotateRegionCurves,
   scaleRegionCurves,
   stretchRegionCurves,
+  stretchRegionCurvesByDelta,
   transformRegionCurvesByMatrix,
   translateRegionCurves,
 } from './regionSnap';
@@ -1729,12 +1730,11 @@ function stretchLocalBlockEntity(
     case 'region': {
       if (e.curves && e.curves.length > 0) {
         const prevLoops = e.loops;
-        e.curves = stretchRegionCurves(
+        e.curves = stretchRegionCurvesByDelta(
           prevLoops,
           e.curves,
-          (p) => shouldShiftX(p.x) || shouldShiftY(p.y),
-          dx,
-          dy,
+          (p) => (shouldShiftX(p.x) ? dx : 0),
+          (p) => (shouldShiftY(p.y) ? dy : 0),
         );
       }
       transformFillLoops(e, shiftPt);

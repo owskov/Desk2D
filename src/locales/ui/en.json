@@ -3343,6 +3343,8 @@
   "dimLinkLoss.part.many": "{n} dimensions as fixed dimensions",
   "wires.removedWithSymbol.one": "1 wire was removed because the symbol at its end was deleted or replaced (for example by Create Block or Explode). Undo brings it back.",
   "wires.removedWithSymbol.many": "{n} wires were removed because the symbol at their end was deleted or replaced (for example by Create Block or Explode). Undo brings them back.",
+  "dims.regionLinkDetached.one": "1 dimension kept its value and place and is no longer linked because its curve or hole changed shape.",
+  "dims.regionLinkDetached.many": "{n} dimensions kept their value and place and are no longer linked because their curve or hole changed shape.",
   "dwgForeign.intro": "The new DWG has what you see in Desk2D. Some DWG-specific data is not included, such as named views and styles.",
   "dwgForeign.leftOut": "Left out when the original was opened: {list}.",
   "dwgForeign.image.one": "1 image",

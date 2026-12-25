@@ -3306,6 +3306,8 @@
   "dimLinkLoss.part.many": "sabit ölçü olarak {n} ölçü",
   "wires.removedWithSymbol.one": "Ucundaki sembol silindiği veya değiştirildiği için 1 kablo kaldırıldı (örneğin Blok oluştur veya Parçala ile). Geri al onu geri getirir.",
   "wires.removedWithSymbol.many": "Ucundaki sembol silindiği veya değiştirildiği için {n} kablo kaldırıldı (örneğin Blok oluştur veya Parçala ile). Geri al onları geri getirir.",
+  "dims.regionLinkDetached.one": "Eğri veya delik şekil değiştirdiği için 1 ölçü değerini ve yerini korudu ve artık bağlı değil.",
+  "dims.regionLinkDetached.many": "Eğri veya delik şekil değiştirdiği için {n} ölçü değerini ve yerini korudu ve artık bağlı değil.",
   "dwgForeign.intro": "Yeni DWG, Desk2D'de gördüklerinizi içerir. Adlandırılmış görünümler ve stiller gibi bazı DWG'ye özgü veriler dahil değildir.",
   "dwgForeign.leftOut": "Orijinal açılırken atlananlar: {list}.",
   "dwgForeign.image.one": "1 resim",

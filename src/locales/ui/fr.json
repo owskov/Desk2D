@@ -3343,6 +3343,8 @@
   "dimLinkLoss.part.many": "{n} cotes comme cotes fixes",
   "wires.removedWithSymbol.one": "1 fil a été supprimé, car le symbole à son extrémité a été effacé ou remplacé (par exemple par Créer un bloc ou Décomposer). Annuler le rétablit.",
   "wires.removedWithSymbol.many": "{n} fils ont été supprimés, car le symbole à leur extrémité a été effacé ou remplacé (par exemple par Créer un bloc ou Décomposer). Annuler les rétablit.",
+  "dims.regionLinkDetached.one": "1 cote a conservé sa valeur et sa position et n’est plus liée, car la courbe ou le trou a changé de forme.",
+  "dims.regionLinkDetached.many": "{n} cotes ont conservé leur valeur et leur position et ne sont plus liées, car la courbe ou le trou a changé de forme.",
   "dwgForeign.intro": "Le nouveau DWG contient ce que vous voyez dans Desk2D. Certaines données spécifiques au DWG ne sont pas incluses, comme les vues nommées et les styles.",
   "dwgForeign.leftOut": "Omis à l'ouverture de l'original : {list}.",
   "dwgForeign.image.one": "1 image",
