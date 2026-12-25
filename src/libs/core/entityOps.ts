@@ -120,6 +120,7 @@ import {
   XrefEntity,
 } from './types';
 import { getLayer, isEntityLocked, isEntityVisible, layerColorAci, resolveEntityLinetype } from './colors';
+import { xrefChildDoc } from './xrefLayers';
 import { setBlockLinetypeScale } from './linetypeScale';
 import { entityLinetypeName } from './linetypePatterns';
 import { parseRichMText } from './richMtext';
@@ -2870,16 +2871,46 @@ export function mayContainConstructionLine(entity: CadEntity, doc: CadDocument):
   return value;
 }
 
-const constructionLinesCache = new WeakMap<CadEntity, { blocks: CadDocument['blocks']; lines: CadEntity[] }>();
+interface ConstructionLinesEntry {
+  blocks: CadDocument['blocks'];
+  lines: CadEntity[];
+  /** Per line: the XREFs it lies in, outermost first, whose own layers decide its look (undefined: the drawing's). */
+  owners: (readonly XrefEntity[] | undefined)[];
+}
+const constructionLinesCache = new WeakMap<CadEntity, ConstructionLinesEntry>();
+const NO_CONSTRUCTION_LINES: ConstructionLinesEntry = { blocks: {}, lines: [], owners: [] };
 
 /**
  * The XLINE/RAY objects an INSERT or XREF draws, placed in the drawing (cached per reference). Layer visibility is
- * left to the caller (`isEntityVisible`): the resolved objects carry their effective layer.
+ * left to the caller: use `someConstructionLine`, which checks each one in the layers it lies in (an XREF's own).
  */
 export function constructionLinesOf(entity: CadEntity, doc: CadDocument, depth = 0): readonly CadEntity[] {
-  if (depth > MAX_BLOCK_RECURSION_DEPTH || !mayContainConstructionLine(entity, doc)) return [];
+  return constructionLinesEntry(entity, doc, depth).lines;
+}
+
+/**
+ * Calls `visit` with each XLINE/RAY a reference draws and the drawing whose layers it is shown in (an XREF's own
+ * layers for one inside an XREF), until `visit` returns true. No allocation once the reference is cached.
+ */
+export function someConstructionLine(
+  entity: CadEntity,
+  doc: CadDocument,
+  visit: (line: CadEntity, scope: CadDocument) => boolean,
+): boolean {
+  const { lines, owners } = constructionLinesEntry(entity, doc, 0);
+  for (let i = 0; i < lines.length; i++) {
+    const chain = owners[i];
+    let scope = doc;
+    if (chain) for (let k = 0; k < chain.length; k++) scope = xrefChildDoc(scope, chain[k]);
+    if (visit(lines[i], scope)) return true;
+  }
+  return false;
+}
+
+function constructionLinesEntry(entity: CadEntity, doc: CadDocument, depth: number): ConstructionLinesEntry {
+  if (depth > MAX_BLOCK_RECURSION_DEPTH || !mayContainConstructionLine(entity, doc)) return NO_CONSTRUCTION_LINES;
   const hit = constructionLinesCache.get(entity);
-  if (hit && hit.blocks === doc.blocks) return hit.lines;
+  if (hit && hit.blocks === doc.blocks) return hit;
   let children: CadEntity[];
   if (entity.type === 'insert') {
     children = resolveInsertEntities(entity, doc);
@@ -2890,36 +2921,50 @@ export function constructionLinesOf(entity: CadEntity, doc: CadDocument, depth =
       if (ch.type === 'xline' || ch.type === 'ray' || ch.type === 'xref' || ch.type === 'insert') children.push(transformEntityByMatrix(ch, m));
     }
   } else {
-    return [];
+    return NO_CONSTRUCTION_LINES;
   }
+  const own = entity.type === 'xref' ? [entity] : undefined;
   const lines: CadEntity[] = [];
+  const owners: (readonly XrefEntity[] | undefined)[] = [];
   for (const c of children) {
     if (c.visible === false) continue;
-    if (c.type === 'xline' || c.type === 'ray') lines.push(c);
-    else if (c.type === 'xref' || c.type === 'insert') lines.push(...constructionLinesOf(c, doc, depth + 1));
+    if (c.type === 'xline' || c.type === 'ray') {
+      lines.push(c);
+      owners.push(own);
+    } else if (c.type === 'xref' || c.type === 'insert') {
+      const sub = constructionLinesEntry(c, doc, depth + 1);
+      for (let k = 0; k < sub.lines.length; k++) {
+        const inner = sub.owners[k];
+        lines.push(sub.lines[k]);
+        owners.push(own ? (inner ? [own[0], ...inner] : own) : inner);
+      }
+    }
   }
-  constructionLinesCache.set(entity, { blocks: doc.blocks, lines });
-  return lines;
+  const out: ConstructionLinesEntry = { blocks: doc.blocks, lines, owners };
+  constructionLinesCache.set(entity, out);
+  return out;
 }
 
 /** Bounds of the start points of the visible construction lines a reference draws (empty when it draws none). */
 export function constructionLineStarts(entity: CadEntity, doc: CadDocument): BBox {
   if (entity.type === 'xline' || entity.type === 'ray') return isEntityVisible(entity, doc) ? bboxFromPoints([entity.origin]) : emptyBBox();
   let bb = emptyBBox();
-  for (const c of constructionLinesOf(entity, doc)) {
-    if (isEntityVisible(c, doc)) bb = bboxUnion(bb, bboxFromPoints([(c as XLineEntity | RayEntity).origin]));
-  }
+  someConstructionLine(entity, doc, (c, scope) => {
+    if (isEntityVisible(c, scope)) bb = bboxUnion(bb, bboxFromPoints([(c as XLineEntity | RayEntity).origin]));
+    return false;
+  });
   return bb;
 }
 
 /** Distance from `p` to the nearest visible construction line a reference draws (Infinity when it draws none). */
 export function constructionLineDistance(entity: CadEntity, p: Point2D, doc: CadDocument): number {
   let best = Infinity;
-  for (const c of constructionLinesOf(entity, doc)) {
-    if (!isEntityVisible(c, doc)) continue;
-    const d = entityDistanceToPoint(c, p, doc, 1);
+  someConstructionLine(entity, doc, (c, scope) => {
+    if (!isEntityVisible(c, scope)) return false;
+    const d = entityDistanceToPoint(c, p, scope, 1);
     if (d < best) best = d;
-  }
+    return false;
+  });
   return best;
 }
 
@@ -2997,10 +3042,11 @@ function xrefContentsBBox(entity: XrefEntity, doc: CadDocument, depth: number): 
   }
   if (entity.entities.length === 0) return bboxFromPoints([entity.position]);
   const m = matBlockTransform(entity.position, entity.rotation, entity.scaleX, entity.scaleY, { x: 0, y: 0 });
+  const xdoc = xrefChildDoc(doc, entity);
   let bb = emptyBBox();
   for (const child of entity.entities) {
-    if (child.type === 'xline' || child.type === 'ray' || !isEntityVisible(child, doc)) continue;
-    const eb = entityBBox(transformEntityByMatrix(child, m), doc, depth + 1);
+    if (child.type === 'xline' || child.type === 'ray' || !isEntityVisible(child, xdoc)) continue;
+    const eb = entityBBox(transformEntityByMatrix(child, m), xdoc, depth + 1);
     if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
   }
   return isBBoxValid(bb) ? bb : emptyBBox();
@@ -3763,10 +3809,11 @@ export function entityDistanceToPoint(entity: CadEntity, p: Point2D, doc: CadDoc
         if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
           children = clipEntitiesToPolygon(children, entity.clipPolygon, doc);
         }
+        const xdoc = xrefChildDoc(doc, entity);
         let best = Infinity;
         for (const c of children) {
-          if (!isEntityVisible(c, doc)) continue;
-          best = Math.min(best, entityDistanceToPoint(c, p, doc, depth + 1));
+          if (!isEntityVisible(c, xdoc)) continue;
+          best = Math.min(best, entityDistanceToPoint(c, p, xdoc, depth + 1));
         }
         if (Number.isFinite(best)) return best;
         if (entity.clipPolygon && entity.clipPolygon.length >= 3 && !pointInPolygon(p, entity.clipPolygon)) {
@@ -4580,8 +4627,9 @@ export function entityMatchesBox(
       if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
         children = clipEntitiesToPolygon(children, entity.clipPolygon, doc);
       }
+      const xdoc = xrefChildDoc(doc, entity);
       for (const ch of children) {
-        if (isEntityVisible(ch, doc) && entityMatchesBox(ch, box, true, doc, depth + 1)) return true;
+        if (isEntityVisible(ch, xdoc) && entityMatchesBox(ch, box, true, xdoc, depth + 1)) return true;
       }
       return false;
     }
@@ -4677,7 +4725,8 @@ export function entityToPrimitives(entity: CadEntity, doc: CadDocument, depth = 
       if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
         children = clipEntitiesToPolygon(children, entity.clipPolygon, doc);
       }
-      return children.filter((c) => isEntityVisible(c, doc)).flatMap((c) => entityToPrimitives(c, doc, depth + 1));
+      const xdoc = xrefChildDoc(doc, entity);
+      return children.filter((c) => isEntityVisible(c, xdoc)).flatMap((c) => entityToPrimitives(c, xdoc, depth + 1));
     }
     case 'pdfunderlay': {
       if (!entity.snapEnabled) return [];

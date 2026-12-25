@@ -7,9 +7,10 @@ import { describeTitleFieldIssue } from '@core/titleBlockFile';
 import { describeBlockMetaDropped, describeLayoutViewportReport, writeDwgR2000WithReport } from '@dwg/r2000Writer';
 import { exportDocumentToDwgModern } from '@dwg/v4Writer';
 import { wireConnectionsLostOnSave } from '@core/wireNetExchange';
-import { arrayLossNote, arraysKeptNote, blockClipLossNote, dimensionLinkLossNote, pdfUnderlayLossNote } from './saveNotice';
+import { arrayLossNote, arraysKeptNote, blockClipLossNote, dimensionLinkLossNote, imageLossNote, pdfUnderlayLossNote } from './saveNotice';
 import { unreadableClipBlocks } from '@core/blockClip';
 import { pdfUnderlaysInDrawing } from '@core/pdfUnderlayExchange';
+import { imagesInDrawing } from '@core/imageExchange';
 
 function changesColor({ color }: { color?: string }) {
   if (!color || color === 'BYLAYER' || color === 'BYBLOCK') return false;
@@ -39,6 +40,9 @@ export function serializeDrawingDwg(doc: CadDocument): { bytes: Uint8Array; noti
   // PDF underlays are left out, never written as loose lines (underlag-i-dxf-01): named first, with the way to get lines.
   const underlays = pdfUnderlaysInDrawing(doc);
   if (underlays.count) notices.push(pdfUnderlayLossNote(underlays.names, underlays.count));
+  // Pictures are left out, never written as a frame (billede-i-dxf-01): named, with DXF and eTransmit to keep them.
+  const images = imagesInDrawing(doc);
+  if (images.count) notices.push(imageLossNote(images.names, images.count));
   // Clips the opened file had but whose data could not be read (blok-beskaering-01): named, so the save asks first.
   const lostClips = unreadableClipBlocks(doc);
   if (lostClips.length) notices.push(blockClipLossNote(lostClips));

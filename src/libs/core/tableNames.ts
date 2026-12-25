@@ -175,7 +175,8 @@ function renameLayer(doc: CadDocument, isFrom: NameMatch, to: string): CadDocume
       for (const [tag, o] of Object.entries(next.attributeOverrides)) ov[tag] = isFrom(o.layer) ? { ...o, layer: to } : o;
       next = { ...next, attributeOverrides: ov };
     }
-    if (next.type === 'xref' && next.layerOverrides) {
+    // An Xref with its own layer table (xbind-lagfarver-01) keeps its overrides: they name its own layers, not this one.
+    if (next.type === 'xref' && next.layerOverrides && !next.layers?.length) {
       const lo = remapOverrides(next.layerOverrides);
       if (lo !== next.layerOverrides) next = { ...next, layerOverrides: lo };
     }

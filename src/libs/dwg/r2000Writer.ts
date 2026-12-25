@@ -85,9 +85,11 @@ import { dimensionDstyleEntries } from '@dxf/writer';
 import { WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, wireNetRoles, wireNetXdataStrings } from '@core/wireNetExchange';
 import { XREF_LAYER_SEPARATOR, XREF_UNSAFE_NAME, xrefCopyKey, xrefFileForFile, xrefFileMeta, xrefHelperLayer, xrefXdataChunks } from '@core/xrefExchange';
 import { planArrayExchange } from '@core/arrayExchange';
+import { DIM_LAYER_VARIABLE, dimLayerToWrite, VARIABLE_DICTIONARY } from '@core/dimLayerFile';
 import { withoutPdfUnderlays } from '@core/pdfUnderlayExchange';
 import { clipFilterToWrite } from '@core/blockClip';
 import type { InsertClipFilter } from '@core/types';
+import { withoutImages } from '@core/imageExchange';
 
 export interface WriteDwgR2000Options {
   /**
@@ -443,8 +445,10 @@ const CLASS_PLACEHOLDER = 501;
 const CLASS_LAYOUT = 502;
 /** Only listed when the drawing has a dimension link (DIMASSOC). */
 const CLASS_DIMASSOC = 503;
-/** Only listed when the drawing has a clipped block copy (blok-beskaering-01). */
-const CLASS_SPATIAL_FILTER = 504;
+/** Only listed when the drawing sets DIMLAYER (maal-paa-valgt-lag-01). */
+const CLASS_DICTIONARYVAR = 504;
+/** Only listed when the drawing has a clipped block copy (blok-beskaering-01); the classes before it are listed too. */
+const CLASS_SPATIAL_FILTER = 505;
 /** XRECORD has a fixed object type in R13–R2000. */
 const T_XRECORD = 79;
 
@@ -1050,6 +1054,7 @@ class R2000Builder {
   private dimAssocUsed = false;
   /** A clipped block copy was written with its SPATIAL_FILTER (blok-beskaering-01). */
   private clipFilterUsed = false;
+  private dictVarUsed = false;
   dimensionLinksLost = 0;
   /** Associative arrays kept as Desk2D XDATA on their objects, and those written as separate objects (dwg-moenster-advarsel-01). */
   arraysKept = 0;
@@ -1061,7 +1066,7 @@ class R2000Builder {
     let bb: BBox | null = null;
     try {
       // The extents fit what the file holds: PDF underlays are left out (underlag-i-dxf-01).
-      const raw = documentBBox(withoutPdfUnderlays(doc));
+      const raw = documentBBox(withoutImages(withoutPdfUnderlays(doc)));
       bb = isBBoxValid(raw) ? raw : null;
     } catch {
       bb = null;
@@ -1829,16 +1834,10 @@ class R2000Builder {
           if (loop.length >= 3) this.pushPolyline(out, sty, loop, true);
         }
         return;
-      case 'image': {
-        this.noteSimplified(e.type, depth);
-        const c = Math.cos(e.rotation || 0);
-        const s = Math.sin(e.rotation || 0);
-        const rot = (x: number, y: number): Point2D => ({ x: e.position.x + x * c - y * s, y: e.position.y + x * s + y * c });
-        let loops: Point2D[][] = [[rot(0, 0), rot(e.width, 0), rot(e.width, e.height), rot(0, e.height)]];
-        if (e.clipPolygon && e.clipPolygon.length >= 3) loops = [e.clipPolygon.map((p) => ({ x: p.x, y: p.y }))];
-        for (const loop of loops) this.pushPolyline(out, sty, loop, true);
+      case 'image':
+        // billede-i-dxf-01: never a frame among the user's own lines. Desk2D's R2000 DWG has no IMAGE object, so the
+        // picture is left out; serializeDrawingDwg names it in the question (DXF keeps it as an IMAGE).
         return;
-      }
       case 'table': {
         this.noteSimplified(e.type, depth);
         const totalW = e.colWidths.reduce((a, b) => a + b, 0);
@@ -2117,7 +2116,7 @@ class R2000Builder {
       const layerName = uniqueName(wanted, usedLayers);
       // The drawing already has a layer of that name (an XREF bound earlier): the source name is kept in the data.
       if (layerName !== wanted || XREF_UNSAFE_NAME.test(src)) renamed[layerName] = src;
-      const layer: Layer = xrefHelperLayer(this.doc.layers, src, layerName, overrides);
+      const layer: Layer = xrefHelperLayer(this.doc.layers, src, layerName, overrides, e.layers);
       const h = this.alloc();
       this.layers.push({ handle: h, name: layerName, layer });
       this.layerByKey.set(layerName.toLowerCase(), h);
@@ -2781,6 +2780,9 @@ class R2000Builder {
   }
 
   private writeDictionariesAndLayouts(): void {
+    // maal-paa-valgt-lag-01: the layer chosen for new dimensions, as DIMLAYER in AcDbVariableDictionary.
+    const dimLayer = dimLayerToWrite(this.doc);
+    const varDict = dimLayer ? this.alloc() : 0;
     // Named object dictionary (entries sorted like AutoCAD)
     this.writeDictionary(this.H_NOD, 0, [
       ['ACAD_GROUP', this.H_GROUP_DICT],
@@ -2788,7 +2790,21 @@ class R2000Builder {
       ['ACAD_MLINESTYLE', this.H_MLSTYLE_DICT],
       ['ACAD_PLOTSETTINGS', this.H_PLOTSETTINGS_DICT],
       ['ACAD_PLOTSTYLENAME', this.H_PLOTSTYLE_DICT],
+      ...(varDict ? [[VARIABLE_DICTIONARY, varDict] as [string, number]] : []),
     ]);
+    if (dimLayer && varDict) {
+      const variable = this.alloc();
+      this.writeDictionary(varDict, this.H_NOD, [[DIM_LAYER_VARIABLE, variable]]);
+      const layerKey = dimLayer.toLowerCase();
+      const written = dimLayer === '.' ? '.' : this.layers.find((l) => l.handle === this.layerByKey.get(layerKey))?.name
+        ?? sanitizeSymbolName(dimLayer, 'LAYER');
+      const { w, sizePos } = this.beginObject(CLASS_DICTIONARYVAR, variable, [varDict]);
+      w.RC(0); // schema
+      w.TV(written);
+      this.objectHandles(w, sizePos, varDict, [varDict]);
+      this.finish(variable, w);
+      this.dictVarUsed = true;
+    }
     this.writeDictionary(this.H_PLOTSETTINGS_DICT, this.H_NOD, []);
     this.writeDictionary(
       this.H_LAYOUT_DICT,
@@ -3438,8 +3454,10 @@ class R2000Builder {
     const w = new BitWriter(512);
     const classes = [
       ...R2000_CLASSES,
-      // Class numbers follow their place in the list: DIMASSOC stays listed before SPATIAL_FILTER (504).
-      ...(this.dimAssocUsed || this.clipFilterUsed ? [{ num: CLASS_DIMASSOC, cpp: 'AcDbDimAssoc', dxf: 'DIMASSOC' }] : []),
+      // Class numbers follow their place in the list, so they stay consecutive: a used class also lists the ones
+      // before it, used or not (DIMASSOC 503, DICTIONARYVAR 504, SPATIAL_FILTER 505).
+      ...(this.dimAssocUsed || this.dictVarUsed || this.clipFilterUsed ? [{ num: CLASS_DIMASSOC, cpp: 'AcDbDimAssoc', dxf: 'DIMASSOC' }] : []),
+      ...(this.dictVarUsed || this.clipFilterUsed ? [{ num: CLASS_DICTIONARYVAR, cpp: 'AcDbDictionaryVar', dxf: 'DICTIONARYVAR' }] : []),
       ...(this.clipFilterUsed ? [{ num: CLASS_SPATIAL_FILTER, cpp: 'AcDbSpatialFilter', dxf: 'SPATIAL_FILTER' }] : []),
     ];
     for (const c of classes) {

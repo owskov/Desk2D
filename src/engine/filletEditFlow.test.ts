@@ -103,7 +103,10 @@ describe('bank-f-049 #1: a Rect is rounded by clicking two of its edges', () => 
     const locked = rectDoc({ layer: 'LOCK' });
     locked.layers = [...locked.layers, { ...locked.layers[0], name: 'LOCK', locked: true }];
     const start = startCommand('FILLET', locked, new Set()).nextState!;
-    expect(handleCommandPoint(start, BOTTOM, locked, 0.5).logs).toEqual(['FILLET: Object is on a locked layer.']);
+    // laast-lag-besked-01: the shared message names the layer.
+    expect(handleCommandPoint(start, BOTTOM, locked, 0.5).logs).toEqual([
+      'FILLET: The object is on the locked layer "LOCK" (read-only). Unlock the layer to edit it.',
+    ]);
     const fixed = rectDoc();
     fixed.constraints = [{ id: 'fx', category: 'geometric', kind: 'fix', entityIds: ['rect'] }];
     const res = run('FILLET', withRadius(fixed, 10), BOTTOM, RIGHT);

@@ -140,6 +140,8 @@ const W_UNCERTAIN = pair(
   '{count} objects on a bend layer are not straight lines — they may be bend lines or cuts. Choose which before you save or apply.',
 );
 const W_BENDS_KEPT = pair('1 bend line kept on its own layer ({layers}) — not cut.', '{count} bend lines kept on their own layer ({layers}) — not cut.');
+const W_NOTES_KEPT = pair('1 bend note kept on the bend layer ({layers}) — not cut.', '{count} bend notes kept on the bend layer ({layers}) — not cut.');
+const W_NOTES_REMOVED = pair('1 bend note removed — it is not in the file.', '{count} bend notes removed — they are not in the file.');
 const W_RECOGNISED = key('Recognised by geometry: {items}.');
 const W_THREAD_ARCS = pair('1 thread arc', '{count} thread arcs');
 const W_CENTRE_LINES = pair('1 centre-mark line', '{count} centre-mark lines');
@@ -185,6 +187,8 @@ const RULES: readonly Rule[] = [
   ],
   counted(/^(\d+) object\(s\) on a bend layer are not straight lines — they may be bend lines or cuts\. Choose which before you save or apply\.$/, W_UNCERTAIN),
   counted(/^(\d+) bend line\(s\) kept on their own layer \((.*)\) — not cut\.$/s, W_BENDS_KEPT, (m) => ({ layers: m[2] })),
+  counted(/^(\d+) bend note\(s\) kept on the bend layer \((.*)\) — not cut\.$/s, W_NOTES_KEPT, (m) => ({ layers: m[2] })),
+  counted(/^(\d+) bend note\(s\) removed — they are not in the file\.$/, W_NOTES_REMOVED),
   counted(/^(\d+) closed shape\(s\) removed by geometry rules \(frame, countersink…\) — shown dashed in “Before”\.$/, W_GEO_REMOVED),
   [
     /^Recognised by geometry: (\d+) thread arc\(s\), (\d+) centre-mark line\(s\)\.$/,
@@ -242,6 +246,14 @@ export const LC_STUDIO = {
   uncertainBend: key('Bend lines — do not cut'),
   uncertainCut: key('Cut them'),
   uncertainBlocker: key('choose whether the objects on the bend layer are bend lines or cuts'),
+  /** Notes for the press brake that go with the kept bend lines (laser-keep-felt-01). */
+  notesChoice: key('Notes for bending'),
+  /** The same counts as the engine's note lines (shown in the choice, also when the notes list is folded away). */
+  notesKept: W_NOTES_KEPT,
+  notesRemoved: W_NOTES_REMOVED,
+  notesHelp: key('Direction, angle and radius for the press brake. They are never cut.'),
+  notesKeep: key('Keep on the bend layer'),
+  notesRemove: key('Remove notes'),
   removed: key('removed {count}:'),
   custom: key('your layer/colour rules'),
   unsupported: key('unsupported'),

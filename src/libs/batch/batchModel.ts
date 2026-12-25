@@ -13,7 +13,11 @@ export type BatchItemStatus = 'queued' | 'processing' | 'ready' | 'warning' | 'e
 /** Where an item comes from: a file the user added, or host-provided data (e.g. the open drawing). */
 export type BatchSource =
   | { kind: 'file'; file: Blob & { name: string }; relPath?: string }
-  | { kind: 'custom'; label: string; data: unknown };
+  /**
+   * `label` is shown in the list (»Current drawing — Tegning1«); `outputName` names the saved file (`Tegning1.dxf`),
+   * so a file on disk never carries the list's wording. Without it the label names the file.
+   */
+  | { kind: 'custom'; label: string; data: unknown; outputName?: string };
 
 /** Per-item override of one operation rule: `undefined` = follow the global profile. */
 export type BatchOverrides = Record<string, boolean>;
@@ -219,6 +223,11 @@ export function buildBatchOutputFileName(inputName: string, naming: BatchOutputN
   const ext = naming.ext ?? inExt;
   const suffix = naming.mode === 'suffix' ? sanitizeBatchFileName(naming.suffix || '_clean') : '';
   return sanitizeBatchFileName(`${stem}${suffix}${ext}`);
+}
+
+/** The name a saved file is built from: the drawing's own name for the open drawing, the file name otherwise. */
+export function batchItemOutputName(item: Pick<BatchItem, 'fileName' | 'source'>): string {
+  return item.source.kind === 'custom' && item.source.outputName ? item.source.outputName : item.fileName;
 }
 
 /** Make every output name unique (case-insensitive, Windows-safe) by appending ` (2)`, ` (3)`, … */

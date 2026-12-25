@@ -20,6 +20,7 @@ import {
 import { isBBoxValid, type BBox } from '@geom/index';
 import { writeDxf } from '../dxf/index';
 import { exportDocumentToPdf, exportDocumentToSvg } from '../export/index';
+import { constructionLineOrigins, countConstructionLines } from '../export/svgConstructionLines';
 import { renderCadScene, type RenderOverlayState } from '../renderer/index';
 
 const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, visible: true };
@@ -86,6 +87,7 @@ function recordingCtx() {
 }
 
 /** Screen segments drawn with the camera at `at`: does a vertical stroke cross the middle of the 1000×800 view? */
+let lastSegs: Array<[number, number, number, number]> = [];
 function drawsVerticalThroughCentre(doc: CadDocument, at: { x: number; y: number }): boolean {
   const { ctx, segs } = recordingCtx();
   const overlay = {
@@ -94,6 +96,7 @@ function drawsVerticalThroughCentre(doc: CadDocument, at: { x: number; y: number
     basePoint: null, activeCommand: null, showCrosshair: false,
   } as unknown as RenderOverlayState;
   renderCadScene(ctx, 1000, 800, { ...doc, camera: { x: at.x, y: at.y, zoom: 1 } }, overlay);
+  lastSegs = segs;
   return segs.some(([x1, y1, x2, y2]) => Math.abs(x1 - 500) < 1.5 && Math.abs(x2 - 500) < 1.5 && Math.min(y1, y2) <= 400 && Math.max(y1, y2) >= 400);
 }
 
@@ -248,5 +251,76 @@ describe('PDF and SVG draw a block’s construction line where its box is not', 
     expect(pickBestEntity(doc, { x: 6000, y: -4000 }, 1)?.id).toBe('xr');
     expect(pickBestEntity(doc, { x: 6050, y: -4000 }, 1)).toBeNull();
     expect(drawsVerticalThroughCentre(doc, { x: 6000, y: -4000 })).toBe(true);
+  });
+});
+
+describe('an XREF construction line on a layer frozen in the XREF (xbind-lagfarver-02)', () => {
+  // The host has its own layer A, on. The XREF's own layer A is frozen: its XLINE must follow the XREF's layer.
+  const makeXrefDoc = (frozenInXref: boolean, withGeometry = true, at = 6001.3): CadDocument => {
+    const doc = makeDoc([]);
+    doc.layers = [...doc.layers, { ...doc.layers[0], name: 'A', color: '#ff0000', visible: true, frozen: false }];
+    const xref = {
+      ...base, id: 'xr', type: 'xref', name: 'X', fileName: 'x.dxf', position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1,
+      rotation: 0, opacity: 1, loaded: true,
+      layers: [{ ...doc.layers[0], name: 'A', color: '#00ff00', visible: true, frozen: frozenInXref }],
+      entities: [...(withGeometry ? [line('xl', 0, 0, 5, 5)] : []), { ...xline('xx', at, 0), layer: 'A' } as CadEntity],
+    } as unknown as CadEntity;
+    doc.entities = [...doc.entities, xref];
+    return doc;
+  };
+  const snapsToStart = (doc: CadDocument) => {
+    const d = { ...doc, settings: { ...doc.settings, osnapEnabled: true, osnapModes: { ...doc.settings.osnapModes, endpoint: true } } };
+    const s = resolveSnap({ x: 6001.7, y: 0.3 }, d, 4);
+    return Math.abs(s.point.x - 6001.3) < 1e-6 && Math.abs(s.point.y) < 1e-6;
+  };
+  /** Vertical strokes through the view centre, beyond those of the same drawing without the XREF (the background). */
+  const extraCentreStrokes = (doc: CadDocument) => {
+    const count = (d: CadDocument) => {
+      drawsVerticalThroughCentre(d, { x: 6001.3, y: -4000 });
+      return lastSegs.filter(([x1, y1, x2, y2]) => Math.abs(x1 - 500) < 1.5 && Math.abs(x2 - 500) < 1.5 && Math.min(y1, y2) <= 400 && Math.max(y1, y2) >= 400).length;
+    };
+    return count(doc) - count({ ...doc, entities: doc.entities.filter((e) => e.type !== 'xref') });
+  };
+  const crossingIds = (doc: CadDocument) => {
+    const box = { minX: 5991, minY: 2990, maxX: 6011, maxY: 3010 };
+    const out: string[] = [];
+    boxSelectionCandidates(doc, box, (e) => { if (entityMatchesBox(e, box, true, doc)) out.push(e.id); });
+    return out;
+  };
+
+  it('is not drawn, picked, box-selected or snapped, though the host layer A is on', () => {
+    for (const doc of [makeXrefDoc(true), large(makeXrefDoc(true))]) {
+      expect(extraCentreStrokes(doc)).toBe(0);
+      expect(pickBestEntity(doc, { x: 6001.3, y: -4000 }, 1)).toBeNull();
+      expect(crossingIds(doc)).toEqual([]);
+      expect(snapsToStart(doc)).toBe(false);
+    }
+  });
+
+  it('does not count in the extents, the plot or the SVG', () => {
+    const doc = makeXrefDoc(true);
+    near(documentBBox(doc), FRAME);
+    near(plotExtents(doc)!, FRAME);
+    const only = makeXrefDoc(true, false);
+    only.entities = [only.entities[only.entities.length - 1]];
+    expect(plotsAnything(only)).toBe(false);
+    expect(countConstructionLines(only)).toBe(0);
+    expect(constructionLineOrigins(only)).toBeNull();
+    expect(exportDocumentToSvg(makeXrefDoc(true, true, 50), { background: false })).not.toMatch(/#00ff00/i);
+  });
+
+  it('control: the same line on the XREF’s layer A that is on is drawn, picked, snapped and counted', () => {
+    for (const doc of [makeXrefDoc(false), large(makeXrefDoc(false))]) {
+      expect(extraCentreStrokes(doc)).toBeGreaterThan(0);
+      expect(pickBestEntity(doc, { x: 6001.3, y: -4000 }, 1)?.id).toBe('xr');
+      expect(crossingIds(doc)).toEqual(['xr']);
+      expect(snapsToStart(doc)).toBe(true);
+    }
+    const only = makeXrefDoc(false, false);
+    only.entities = [only.entities[only.entities.length - 1]];
+    expect(plotsAnything(only)).toBe(true);
+    expect(countConstructionLines(only)).toBe(1);
+    expect(constructionLineOrigins(only)).not.toBeNull();
+    expect(exportDocumentToSvg(makeXrefDoc(false, true, 50), { background: false })).toMatch(/#00ff00/i);
   });
 });
