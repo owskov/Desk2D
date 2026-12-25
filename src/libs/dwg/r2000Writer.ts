@@ -86,6 +86,7 @@ import { WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, wireNetRoles, wireNetXdataStr
 import { XREF_LAYER_SEPARATOR, XREF_UNSAFE_NAME, xrefCopyKey, xrefFileForFile, xrefFileMeta, xrefHelperLayer, xrefXdataChunks } from '@core/xrefExchange';
 import { planArrayExchange } from '@core/arrayExchange';
 import { withoutPdfUnderlays } from '@core/pdfUnderlayExchange';
+import { withoutImages } from '@core/imageExchange';
 
 export interface WriteDwgR2000Options {
   /**
@@ -1053,7 +1054,7 @@ class R2000Builder {
     let bb: BBox | null = null;
     try {
       // The extents fit what the file holds: PDF underlays are left out (underlag-i-dxf-01).
-      const raw = documentBBox(withoutPdfUnderlays(doc));
+      const raw = documentBBox(withoutImages(withoutPdfUnderlays(doc)));
       bb = isBBoxValid(raw) ? raw : null;
     } catch {
       bb = null;
@@ -1820,16 +1821,10 @@ class R2000Builder {
           if (loop.length >= 3) this.pushPolyline(out, sty, loop, true);
         }
         return;
-      case 'image': {
-        this.noteSimplified(e.type, depth);
-        const c = Math.cos(e.rotation || 0);
-        const s = Math.sin(e.rotation || 0);
-        const rot = (x: number, y: number): Point2D => ({ x: e.position.x + x * c - y * s, y: e.position.y + x * s + y * c });
-        let loops: Point2D[][] = [[rot(0, 0), rot(e.width, 0), rot(e.width, e.height), rot(0, e.height)]];
-        if (e.clipPolygon && e.clipPolygon.length >= 3) loops = [e.clipPolygon.map((p) => ({ x: p.x, y: p.y }))];
-        for (const loop of loops) this.pushPolyline(out, sty, loop, true);
+      case 'image':
+        // billede-i-dxf-01: never a frame among the user's own lines. Desk2D's R2000 DWG has no IMAGE object, so the
+        // picture is left out; serializeDrawingDwg names it in the question (DXF keeps it as an IMAGE).
         return;
-      }
       case 'table': {
         this.noteSimplified(e.type, depth);
         const totalW = e.colWidths.reduce((a, b) => a + b, 0);
