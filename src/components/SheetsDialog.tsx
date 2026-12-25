@@ -918,9 +918,13 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                       });
                     }}
                   />
-                  {modelOnly ? t('Whole model', 'Hele modellen') : l.name} ({l.paperSize})
+                  {(() => {
+                    const baseLabel = modelOnly ? t('Whole model', 'Hele modellen') : l.name;
+                    const paperTag = `(${l.paperSize})`;
+                    return baseLabel.includes(paperTag) ? baseLabel : `${baseLabel} ${paperTag}`;
+                  })()}
                   {!modelOnly && isPristineDefaultLayout(l) && (
-                    <span style={{ color: 'var(--text-dim)', marginLeft: 4 }}>{t('— default sheet', '— standardark')}</span>
+                    <span style={{ color: 'var(--text-dim)', marginLeft: 4 }}> {t('— default sheet', '— standardark')}</span>
                   )}
                 </label>
               ))}

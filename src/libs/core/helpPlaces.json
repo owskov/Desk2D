@@ -2,7 +2,6 @@
  "text": {
   "da": {
    "Open": "Åbn",
-   "Modify": "Redigér",
    "Blocks & Symbols": "Blokke og symboler",
    "Fills & Regions": "Fyld og regioner",
    "Xref, PDF/AI, Trace & Parts": "Xref, PDF/AI, sporing og emner",
@@ -60,7 +59,6 @@
    "Text & Leaders": "Tekst og henvisninger"
   },
   "de": {
-   "Modify": "Ändern",
    "Blocks & Symbols": "Blöcke & Symbole",
    "Fills & Regions": "Füllungen & Regionen",
    "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, Nachzeichnen & Teile",
@@ -118,7 +116,6 @@
    "Text & Leaders": "Text & Führungslinien"
   },
   "es": {
-   "Modify": "Modificar",
    "Blocks & Symbols": "Bloques y símbolos",
    "Fills & Regions": "Rellenos y regiones",
    "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, vectorizar y piezas",
@@ -178,7 +175,6 @@
    "Text & Leaders": "Texto y directrices"
   },
   "fr": {
-   "Modify": "Modifier",
    "Blocks & Symbols": "Blocs et symboles",
    "Fills & Regions": "Remplissages et régions",
    "Xref, PDF/AI, Trace & Parts": "Xref, PDF/AI, vectorisation et pièces",
@@ -237,7 +233,6 @@
    "Text & Leaders": "Texte et lignes de repère"
   },
   "it": {
-   "Modify": "Modifica",
    "Blocks & Symbols": "Blocchi e simboli",
    "Fills & Regions": "Riempimenti e regioni",
    "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, traccia e parti",
@@ -420,7 +415,6 @@
    "Text & Leaders": "Tekst i linie odniesienia"
   },
   "pt": {
-   "Modify": "Modificar",
    "Blocks & Symbols": "Blocos e símbolos",
    "Fills & Regions": "Preenchimentos e regiões",
    "Xref, PDF/AI, Trace & Parts": "Xref, PDF/AI, vetorização e peças",
@@ -477,7 +471,6 @@
    "Text & Leaders": "Texto e linhas de chamada"
   },
   "sv": {
-   "Modify": "Ändra",
    "Blocks & Symbols": "Block och symboler",
    "Fills & Regions": "Fyllningar och regioner",
    "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, spårning och detaljer",
@@ -536,7 +529,6 @@
    "Text & Leaders": "Text och hänvisningslinjer"
   },
   "no": {
-   "Modify": "Endre",
    "Blocks & Symbols": "Blokker og symboler",
    "Fills & Regions": "Fyll og regioner",
    "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, sporing og deler",
@@ -594,7 +586,6 @@
    "Text & Leaders": "Tekst og henvisningslinjer"
   },
   "tr": {
-   "Modify": "Düzenle",
    "Blocks & Symbols": "Bloklar ve semboller",
    "Fills & Regions": "Dolgular ve bölgeler",
    "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, izleme ve parçalar",
@@ -655,7 +646,6 @@
    "Text & Leaders": "Metin ve kılavuz çizgiler"
   },
   "zh": {
-   "Modify": "修改",
    "Blocks & Symbols": "块和符号",
    "Fills & Regions": "填充和面域",
    "Xref, PDF/AI, Trace & Parts": "外部参照、PDF/AI、描摹和零件",

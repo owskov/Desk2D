@@ -1382,14 +1382,20 @@ export function reloadXrefEntity(
   doc: CadDocument,
   xrefId: string,
   freshRefDoc: CadDocument,
+  newFileName?: string,
 ): CadDocument {
   let found = false;
+  const stem = (fn: string) => fn.replace(/\.[^.]+$/, '');
   const nextEntities = doc.entities.map((e) => {
     if (e.id !== xrefId || e.type !== 'xref') return e;
     found = true;
+    const nextFile = newFileName?.trim();
+    const shouldRename = Boolean(nextFile && (!e.name || e.name === stem(e.fileName)));
     return {
       ...cloneEntity(e),
       loaded: true,
+      ...(nextFile ? { fileName: nextFile } : {}),
+      ...(shouldRename && nextFile ? { name: stem(nextFile) } : {}),
       ...snapshotRefDocument(freshRefDoc),
     };
   });

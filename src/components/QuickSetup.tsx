@@ -1,5 +1,6 @@
 import { ProgressSettings } from './ProgressSettings';
 import React, { useEffect, useRef } from 'react';
+import { getTauriInvoke } from '@core/appPreferences';
 import { startupUnits, type StartupPreferences } from '@core/startupPreferences';
 import { APP_LANGUAGES, normalizeAppLanguage, trUi } from '@core/i18n';
 
@@ -90,7 +91,9 @@ export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSki
       <p>{manual
         ? tr('Your open drawings will stay unchanged.')
         : tr('Use Welcome on the Home tab to reopen these settings anytime.')}</p>
-      {__DESK2D_ENABLE_MCP__ && <p className="quick-ai-hint">{tr('To use AI Chat, go to Settings → Show Preview / Experimental Features.')}</p>}
+      {(__FREE2DCAD_ENABLE_AI__ || (__DESK2D_ENABLE_MCP__ && Boolean(getTauriInvoke()))) && (
+        <p className="quick-ai-hint">{tr('To use AI Chat, go to Settings → Show Preview / Experimental Features.')}</p>
+      )}
       <StartupFields compact value={value} onChange={onChange} />
       {usageCounterEnabled
         ? <ProgressSettings lang={lang} onDisableUsage={onDisableUsage} />

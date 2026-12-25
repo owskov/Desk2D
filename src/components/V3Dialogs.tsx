@@ -1016,7 +1016,7 @@ const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
             ['Units', 'Units: %<\\AcVar Units>%'],
             ['Layers', 'Layers: %<\\AcVar LayerCount>%'],
           ].map(([lbl, expr]) => (
-            <button key={lbl} type="button" className="mini-btn" onClick={() => setTpl(expr)}>{lbl}</button>
+            <button key={lbl} type="button" className="mini-btn" onClick={() => setTpl(expr)}>{tr(lbl)}</button>
           ))}
         </div>
         <label className="span-2">{tr("Field Expression")}<input type="text" value={tpl} onChange={(e) => setTpl(e.target.value)} /></label>

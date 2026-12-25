@@ -46,6 +46,9 @@ import {
   WireNet,
   WirePinRef,
   type AppLanguage,
+  trBi,
+  trFmt,
+  trUi,
   TEXT_DISPLAY_FONT_SCALE,
 } from '@core/index';
 import { exportDocumentToSvg } from '@export/index';
@@ -296,25 +299,48 @@ export function generateWoodworkingCutList(
   };
 }
 
+const COMMA_DECIMAL_LANGS = new Set<AppLanguage>(['da', 'de', 'es', 'fr', 'it', 'nl', 'pl', 'pt', 'sv', 'no', 'tr']);
+
 export function cutListToTableEntity(report: CutListReport, doc: CadDocument, position: Point2D, language: AppLanguage = 'en'): TableEntity {
   const h = doc.settings.textHeight || 10;
   const inch = doc.settings.units === 'in' || doc.settings.units === 'ft';
   const lu = inch ? 'in' : 'mm';
   const au = inch ? 'ft²' : 'm²';
-  const danish = language === 'da';
+  const useComma = COMMA_DECIMAL_LANGS.has(language);
+  const trCut = (en: string, da: string) => {
+    if (language === 'en') return en;
+    const hit = trUi(en, language, 'cutlist');
+    if (hit !== en) return hit;
+    return trBi(en, da, language);
+  };
   const dec = inch ? 3 : Math.max(0, Math.min(2, doc.settings.precision ?? 1));
-  const displayNumber = (n: number) => danish ? String(n).replace('.', ',') : String(n);
+  const displayNumber = (n: number) => (useComma ? String(n).replace('.', ',') : String(n));
   const displayArea = (m2: number) => displayNumber(inch ? Number((m2 * 10.7639).toFixed(2)) : m2);
   const len = (mm: number) => {
     const v = inch ? mm / 25.4 : mm;
     return displayNumber(Number(v.toFixed(dec)));
   };
+  const localizePartName = (raw: string) => {
+    const m = /^Panel (\d+)$/.exec(raw);
+    if (!m) return raw;
+    if (language === 'en') return raw;
+    const hit = trFmt('Panel {n}', { n: m[1] }, language, 'cutlist');
+    return hit !== raw ? hit : raw;
+  };
   const cells: string[][] = [
-    danish
-      ? ['Emne', 'Materiale', `Tyk. (${lu})`, `Længde (${lu})`, `Bredde (${lu})`, 'Åreretning', 'Antal', 'Huller', au]
-      : ['Part', 'Material', `Thk (${lu})`, `Length (${lu})`, `Width (${lu})`, 'Grain', 'Qty', 'Holes', au],
+    [
+      trCut('Part', 'Emne'),
+      trCut('Material', 'Materiale'),
+      `${trCut('Thk', 'Tyk.')} (${lu})`,
+      `${trCut('Length', 'Længde')} (${lu})`,
+      `${trCut('Width', 'Bredde')} (${lu})`,
+      trCut('Grain', 'Åreretning'),
+      trCut('Qty', 'Antal'),
+      trCut('Holes', 'Huller'),
+      au,
+    ],
     ...report.rows.map((r) => [
-      r.partName,
+      localizePartName(r.partName),
       r.material,
       len(r.thicknessMm),
       len(r.length),
@@ -325,11 +351,11 @@ export function cutListToTableEntity(report: CutListReport, doc: CadDocument, po
       displayArea(r.areaM2),
     ]),
   ];
-  const part = danish ? (report.totalParts === 1 ? 'emne' : 'emner') : (report.totalParts === 1 ? 'part' : 'parts');
+  const part = report.totalParts === 1 ? trCut('part', 'emne') : trCut('parts', 'emner');
   return {
     ...makeBaseProps(doc),
     type: 'table',
-    title: `${danish ? 'Skæreliste' : 'Cut list'} — ${report.material} ${len(report.thicknessMm)} ${lu} · ${report.totalParts} ${part} · ${displayArea(report.totalAreaM2)} ${au}`,
+    title: `${trCut('Cut list', 'Skæreliste')} — ${report.material} ${len(report.thicknessMm)} ${lu} · ${report.totalParts} ${part} · ${displayArea(report.totalAreaM2)} ${au}`,
     position: { ...position },
     rows: cells.length,
     cols: 9,

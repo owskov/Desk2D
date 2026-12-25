@@ -54,11 +54,20 @@ export function entityAnchorPoint(e: CadEntity, doc: CadDocument): Point2D | nul
 }
 
 /** Human description of an object, e.g. `Line on layer "Walls" at (1200, 300)` or `Block STOL on layer "0" at (…)`. */
-export function describeEntity(e: CadEntity, doc: CadDocument): string {
-  const name = e.type === 'insert' ? `Block ${e.blockName}` : friendlyEntityTypeName(e.type);
+export function describeEntity(e: CadEntity, doc: CadDocument, lang: AppLanguage = 'en'): string {
+  const name = e.type === 'insert'
+    ? trFmt('Block {name}', { name: e.blockName }, lang, 'audit')
+    : trUi(friendlyEntityTypeName(e.type), lang, 'auditType');
   const p = entityAnchorPoint(e, doc);
-  const at = p && Number.isFinite(p.x) && Number.isFinite(p.y) ? ` at (${round2(p.x)}, ${round2(p.y)})` : '';
-  return `${name} on layer "${e.layer}"${at}`;
+  if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) {
+    return trFmt('{what} on layer "{layer}" at ({x}, {y})', {
+      what: name,
+      layer: e.layer,
+      x: round2(p.x),
+      y: round2(p.y),
+    }, lang, 'audit');
+  }
+  return trFmt('{what} on layer "{layer}"', { what: name, layer: e.layer }, lang, 'audit');
 }
 
 /** World-space window around a set of objects/points, padded so the result is easy to see. */
@@ -113,34 +122,34 @@ export interface AuditReport {
   checked: number;
 }
 
-function plainAuditText(raw: string, doc: CadDocument): AuditIssue {
+function plainAuditText(raw: string, doc: CadDocument, lang: AppLanguage = 'en'): AuditIssue {
   const m = /^(.*?): (.*)$/.exec(raw);
   const ent = m ? doc.entities.find((e) => e.id === m[1]) : undefined;
   if (!m || !ent) {
-    if (/^Missing default layer 0/i.test(raw)) return { text: 'Layer "0" is missing and will be recreated.' };
-    if (/^Duplicate id /i.test(raw)) return { text: 'Two objects share the same internal id; one gets a new id.' };
+    if (/^Missing default layer 0/i.test(raw)) return { text: trUi('Layer "0" is missing and will be recreated.', lang, 'audit') };
+    if (/^Duplicate id /i.test(raw)) return { text: trUi('Two objects share the same internal id; one gets a new id.', lang, 'audit') };
     return { text: raw };
   }
-  const what = describeEntity(ent, doc);
+  const what = describeEntity(ent, doc, lang);
   const reason = m[2];
   let text: string;
   if (/empty or degenerate geometry/i.test(reason)) {
     text = ent.type === 'line'
-      ? `${what} has zero length (start = end).`
+      ? trFmt('{what} has zero length (start = end).', { what }, lang, 'audit')
       : ent.type === 'hatch'
-        ? `${what} has no usable boundary.`
-        : `${what} has too few points to be drawn.`;
+        ? trFmt('{what} has no usable boundary.', { what }, lang, 'audit')
+        : trFmt('{what} has too few points to be drawn.', { what }, lang, 'audit');
   } else if (/^missing block (.*)$/i.test(reason)) {
-    text = `${what} points to a block definition that does not exist.`;
+    text = trFmt('{what} points to a block definition that does not exist.', { what }, lang, 'audit');
   } else if (/^layer (.*) is spelled (.*)$/i.test(reason)) {
     const [, from, to] = /^layer (.*) is spelled (.*)$/i.exec(reason)!;
-    text = `${what} names layer "${from}" in another letter case — it is set to "${to}".`;
+    text = trFmt('{what} names layer "{from}" in another letter case — it is set to "{to}".', { what, from, to }, lang, 'audit');
   } else if (/^missing layer (.*)$/i.test(reason)) {
-    text = `${what} uses a layer that does not exist — it is moved to layer "0".`;
+    text = trFmt('{what} uses a layer that does not exist — it is moved to layer "0".', { what }, lang, 'audit');
   } else if (/^non-finite /i.test(reason)) {
-    text = `${what} has an invalid number (${reason.replace(/^non-finite /i, '')}) — it is set to 0.`;
+    text = trFmt('{what} has an invalid number ({field}) — it is set to 0.', { what, field: reason.replace(/^non-finite /i, '') }, lang, 'audit');
   } else if (/invalid radius/i.test(reason)) {
-    text = `${what} has a zero or negative radius — it is made positive.`;
+    text = trFmt('{what} has a zero or negative radius — it is made positive.', { what }, lang, 'audit');
   } else {
     text = `${what}: ${reason}`;
   }
@@ -160,13 +169,13 @@ export interface AuditPlan extends AuditReport {
  * Plan an AUDIT: safe repairs first, then the objects that would still have to be deleted, found in the
  * repaired drawing. The plan is what the user confirms — `applyAuditPlan` deletes exactly these objects.
  */
-export function planAudit(doc: CadDocument): AuditPlan {
+export function planAudit(doc: CadDocument, lang: AppLanguage = 'en'): AuditPlan {
   const dry = auditAndRecoverDocument(doc, false);
-  const repairs = dry.issues.filter((raw) => !isDeletionIssue(raw)).map((raw) => plainAuditText(raw, doc));
+  const repairs = dry.issues.filter((raw) => !isDeletionIssue(raw)).map((raw) => plainAuditText(raw, doc, lang));
   const fixed = auditAndRecoverDocument(doc, true, { keepDegenerate: true });
   const repairedDoc = fixed.errorsFixed > 0 ? fixed.doc : doc;
   const after = auditAndRecoverDocument(repairedDoc, false);
-  const all = after.issues.filter(isDeletionIssue).map((raw) => plainAuditText(raw, repairedDoc));
+  const all = after.issues.filter(isDeletionIssue).map((raw) => plainAuditText(raw, repairedDoc, lang));
   const isLocked = (i: AuditIssue) => { const e = i.entityId ? repairedDoc.entities.find((x) => x.id === i.entityId) : undefined; return Boolean(e && isEntityLocked(e, repairedDoc)); };
   const deletions = all.filter((i) => !isLocked(i));
   const locked = all.filter(isLocked);
@@ -182,8 +191,8 @@ export function applyAuditPlan(plan: AuditPlan, deleteIds?: ReadonlySet<string>)
 }
 
 /** Run AUDIT as a dry run and split the findings into safe repairs and deletions that need confirmation. */
-export function auditDrawing(doc: CadDocument): AuditReport {
-  const { repairs, deletions, locked, checked } = planAudit(doc);
+export function auditDrawing(doc: CadDocument, lang: AppLanguage = 'en'): AuditReport {
+  const { repairs, deletions, locked, checked } = planAudit(doc, lang);
   return { repairs, deletions, locked, checked };
 }
 
@@ -288,7 +297,7 @@ export function openEndsMatter(doc: CadDocument): boolean {
  * counts, objects and fixes are the same in every language.
  */
 export function runPreExportCheck(doc: CadDocument, lang: AppLanguage = 'en'): PreflightCategory[] {
-  const audit = auditDrawing(doc);
+  const audit = auditDrawing(doc, lang);
   const zeros = selectZeroLengthEntities(doc);
   // Zero-length lines have their own category below; do not count them twice as "drawing errors".
   const zeroSet = new Set(zeros);
@@ -520,6 +529,8 @@ export interface BomOptions {
    * directly in the drawing.
    */
   nested?: boolean;
+  /** UI language for localized standard column headers (defaults to 'en'). */
+  lang?: AppLanguage;
 }
 
 export interface BomColumn {
@@ -684,19 +695,20 @@ export function buildBom(doc: CadDocument, opts: BomOptions = {}): BomResult {
     a.isBlock !== b.isBlock ? (a.isBlock ? -1 : 1) : a.name.localeCompare(b.name) || JSON.stringify(a.attrs).localeCompare(JSON.stringify(b.attrs)),
   );
   const unit = doc.settings.units ?? 'mm';
+  const lang: AppLanguage = opts.lang ?? 'en';
   const anyNonBlock = sorted.some((g) => !g.isBlock);
   const anyText = sorted.some((g) => g.text);
   const anyNested = sorted.some((g) => g.nested > 0);
   const columns: BomColumn[] = [
-    { key: 'item', label: 'Item', kind: 'standard' },
-    { key: 'name', label: hasBlocks && !anyNonBlock ? 'Block' : 'Block / object', kind: 'standard' },
-    { key: 'qty', label: 'Qty', kind: 'standard' },
-    ...(withNested && hasBlocks ? [{ key: 'nested', label: 'Inside other blocks', kind: 'standard' as const }] : []),
+    { key: 'item', label: trUi('Item', lang, 'bom'), kind: 'standard' },
+    { key: 'name', label: trUi(hasBlocks && !anyNonBlock ? 'Block' : 'Block / object', lang, 'bom'), kind: 'standard' },
+    { key: 'qty', label: trUi('Qty', lang, 'bom'), kind: 'standard' },
+    ...(withNested && hasBlocks ? [{ key: 'nested', label: trUi('Inside other blocks', lang), kind: 'standard' as const }] : []),
     ...attrTags.map((t) => ({ key: ATTR_PREFIX + t, label: tagNames.get(t) ?? t, kind: 'attribute' as const })),
-    { key: 'layer', label: 'Layer', kind: 'standard' },
-    { key: 'length', label: `Total length (${unit})`, kind: 'standard' },
-    { key: 'area', label: `Total area (${unit}²)`, kind: 'standard' },
-    { key: 'text', label: 'Text', kind: 'standard' },
+    { key: 'layer', label: trUi('Layer', lang, 'bom'), kind: 'standard' },
+    { key: 'length', label: trFmt('Total length ({unit})', { unit }, lang, 'bom'), kind: 'standard' },
+    { key: 'area', label: trFmt('Total area ({unit}²)', { unit }, lang, 'bom'), kind: 'standard' },
+    { key: 'text', label: trUi('Text', lang, 'bom'), kind: 'standard' },
   ];
   const rows: BomRow[] = sorted.map((g, i) => {
     const values: Record<string, string | number> = {

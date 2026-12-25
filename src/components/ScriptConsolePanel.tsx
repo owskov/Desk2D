@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { downloadBlob, type CadDocument } from '@core/index';
+import { commandHistoryLine } from '@core/commandDisplay';
 import {
   JS_MACRO_API_DOC,
   applyJsPluginDelta,
@@ -514,7 +515,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     drawingChanged = false,
     notes: OutputLine[] = [],
   ) => {
-    setOutput([{ kind: 'error', text: msg, view: (l) => scriptErrorText(msg, l) }, ...notes, ...logs.map((t) => ({ kind: 'info' as const, text: t }))], forLang);
+    setOutput([{ kind: 'error', text: msg, view: (l) => scriptErrorText(msg, l) }, ...notes, ...logs.map((t) => ({ kind: 'info' as const, text: t, view: (l: AppLanguage) => commandHistoryLine(t, l) }))], forLang);
     const aiCode = Boolean(buffersRef.current[forLang].ai);
     if (aiCode) setAiError({ lang: forLang, message: msg, drawingChanged });
     props.onLog([`${SCRIPT_LANG_INFO[forLang].run}: ${msg}`]);
@@ -719,7 +720,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     const counts = { ...diff, created: diff.created.length };
     const lines: OutputLine[] = [
       appLine('ok', (l) => scriptFinishedText(res.commandsExecuted, counts, l)),
-      ...res.logs.slice(-8).map((t) => ({ kind: 'info' as const, text: t })),
+      ...res.logs.slice(-8).map((t) => ({ kind: 'info' as const, text: t, view: (l: AppLanguage) => commandHistoryLine(t, l) })),
       ...skipped,
     ];
     setOutput(lines);
@@ -767,7 +768,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
           const why = check.conflictReason ?? 'Macro result discarded because the drawing changed.';
           if (!changedDrawing) {
             // A read-only macro changed nothing: show its output, with a note that the values may be out of date.
-            setOutput([...res.logs.map((t) => ({ kind: 'info' as const, text: t })), appLine('info', (l) => staleNoteText(why, l))], 'js');
+            setOutput([...res.logs.map((t) => ({ kind: 'info' as const, text: t, view: (l: AppLanguage) => commandHistoryLine(t, l) })), appLine('info', (l) => staleNoteText(why, l))], 'js');
             return;
           }
           reportError(why, res.logs, 'js');
@@ -776,7 +777,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
         const summary = appLine('ok', (l) => runFinishedText('JavaScript', counts, l));
         const succeed = (resultDoc: CadDocument) => {
           if (mountedRef.current) setAiError((e) => (e?.lang === 'js' ? null : e));
-          if (mountedRef.current) setOutput([...res.logs.map((t) => ({ kind: 'info' as const, text: t })), summary], 'js');
+          if (mountedRef.current) setOutput([...res.logs.map((t) => ({ kind: 'info' as const, text: t, view: (l: AppLanguage) => commandHistoryLine(t, l) })), summary], 'js');
           props.onLog([summary.text]);
           props.onRunSuccess?.();
           finishRun(changedDrawing, resultDoc, [...res.createdIds, ...(res.modifiedEntities ?? []).map((e) => e.id)]);
@@ -786,7 +787,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
           succeed(check.doc);
           return;
         }
-        if (mountedRef.current) setOutput([...res.logs.map((t) => ({ kind: 'info' as const, text: t })), appLine('info', (l) => trIn(l, 'Applying the result…'))], 'js');
+        if (mountedRef.current) setOutput([...res.logs.map((t) => ({ kind: 'info' as const, text: t, view: (l: AppLanguage) => commandHistoryLine(t, l) })), appLine('info', (l) => trIn(l, 'Applying the result…'))], 'js');
         // Report success only once the commit has really been applied (TRACE, constraints… can still reject it).
         props.onCommitDoc((d) => applyJsPluginDelta(d, res, snapDoc), true, {
           onOutcome: (applied, rejected, finalDoc) => {

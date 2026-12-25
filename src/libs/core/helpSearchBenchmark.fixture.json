@@ -1,0 +1,3233 @@
+{
+  "schemaVersion": 1,
+  "mode": "core",
+  "description": "390 everyday CAD search queries across all 13 supported languages (30 per language).",
+  "languages": {
+    "en": [
+      {
+        "query": "hatch fill",
+        "expected": "HATCH",
+        "acceptable": [
+          "HATCH"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "trim line",
+        "expected": "TRIM",
+        "acceptable": [
+          "TRIM"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "round corners",
+        "expected": "FILLET",
+        "acceptable": [
+          "FILLET"
+        ],
+        "kind": "everyday"
+      },
+      {
+        "query": "bevel edge",
+        "expected": "CHAMFER",
+        "acceptable": [
+          "CHAMFER"
+        ],
+        "kind": "synonym"
+      },
+      {
+        "query": "parallel line",
+        "expected": "OFFSET",
+        "acceptable": [
+          "OFFSET"
+        ],
+        "kind": "everyday"
+      },
+      {
+        "query": "extend line",
+        "expected": "EXTEND",
+        "acceptable": [
+          "EXTEND"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "flip object",
+        "expected": "MIRROR",
+        "acceptable": [
+          "MIRROR"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "turn object",
+        "expected": "ROTATE",
+        "acceptable": [
+          "ROTATE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "resize drawing",
+        "expected": "SCALE",
+        "acceptable": [
+          "SCALE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "move object",
+        "expected": "MOVE",
+        "acceptable": [
+          "MOVE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "duplicate object",
+        "expected": "COPY",
+        "acceptable": [
+          "COPY"
+        ],
+        "kind": "synonym"
+      },
+      {
+        "query": "delete line",
+        "expected": "ERASE",
+        "acceptable": [
+          "ERASE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "break apart block",
+        "expected": "EXPLODE",
+        "acceptable": [
+          "EXPLODE"
+        ],
+        "kind": "everyday"
+      },
+      {
+        "query": "connect lines",
+        "expected": "JOIN",
+        "acceptable": [
+          "JOIN"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "repeat in grid",
+        "expected": "ARRAY",
+        "acceptable": [
+          "ARRAY"
+        ],
+        "kind": "everyday"
+      },
+      {
+        "query": "stretch wall",
+        "expected": "STRETCH",
+        "acceptable": [
+          "STRETCH"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "hide layer",
+        "expected": "LAYER",
+        "acceptable": [
+          "LAYER"
+        ],
+        "kind": "multi"
+      },
+      {
+        "query": "add dimension",
+        "expected": "DIMLINEAR",
+        "acceptable": [
+          "DIMLINEAR",
+          "SMARTDIM"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "radius",
+        "expected": "DIMRADIUS",
+        "acceptable": [
+          "DIMRADIUS"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "diameter",
+        "expected": "DIMDIAMETER",
+        "acceptable": [
+          "DIMDIAMETER"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "center mark",
+        "expected": "CENTERMARK",
+        "acceptable": [
+          "CENTERMARK"
+        ],
+        "kind": "multi"
+      },
+      {
+        "query": "measure distance",
+        "expected": "DIST",
+        "acceptable": [
+          "DIST",
+          "MEASUREGEOM"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "calculate area",
+        "expected": "AREA",
+        "acceptable": [
+          "AREA"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "print PDF scale A4 landscape",
+        "expected": "PLOT",
+        "acceptable": [
+          "PLOT",
+          "EXPORTALLPDF"
+        ],
+        "kind": "multi"
+      },
+      {
+        "query": "save as dwg",
+        "expected": "SAVEAS",
+        "acceptable": [
+          "SAVEAS",
+          "DWGOUT"
+        ],
+        "kind": "multi"
+      },
+      {
+        "query": "export dxf",
+        "expected": "DXFOUT",
+        "acceptable": [
+          "DXFOUT",
+          "SAVEAS"
+        ],
+        "kind": "multi"
+      },
+      {
+        "query": "undo",
+        "expected": "U",
+        "acceptable": [
+          "U"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "zoom all",
+        "expected": "ZE",
+        "acceptable": [
+          "ZE"
+        ],
+        "kind": "everyday"
+      },
+      {
+        "query": "draw circle",
+        "expected": "CIRCLE",
+        "acceptable": [
+          "CIRCLE"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "write text",
+        "expected": "TEXT",
+        "acceptable": [
+          "TEXT",
+          "MTEXT"
+        ],
+        "kind": "verb/multi"
+      }
+    ],
+    "da": [
+      {
+        "query": "skravere",
+        "expected": "HATCH",
+        "acceptable": [
+          "HATCH"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "klip streg over",
+        "expected": "TRIM",
+        "acceptable": [
+          "TRIM"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "runde hjorner",
+        "expected": "FILLET",
+        "acceptable": [
+          "FILLET"
+        ],
+        "kind": "no-accent"
+      },
+      {
+        "query": "afrunding",
+        "expected": "FILLET",
+        "acceptable": [
+          "FILLET"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "skra hjorne",
+        "expected": "CHAMFER",
+        "acceptable": [
+          "CHAMFER"
+        ],
+        "kind": "no-accent"
+      },
+      {
+        "query": "parallel linje",
+        "expected": "OFFSET",
+        "acceptable": [
+          "OFFSET"
+        ],
+        "kind": "everyday"
+      },
+      {
+        "query": "forlaeng",
+        "expected": "EXTEND",
+        "acceptable": [
+          "EXTEND"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "spejle",
+        "expected": "MIRROR",
+        "acceptable": [
+          "MIRROR"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "rotere",
+        "expected": "ROTATE",
+        "acceptable": [
+          "ROTATE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "skalere",
+        "expected": "SCALE",
+        "acceptable": [
+          "SCALE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "flytte",
+        "expected": "MOVE",
+        "acceptable": [
+          "MOVE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "kopiere",
+        "expected": "COPY",
+        "acceptable": [
+          "COPY"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "slette",
+        "expected": "ERASE",
+        "acceptable": [
+          "ERASE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "eksplodere",
+        "expected": "EXPLODE",
+        "acceptable": [
+          "EXPLODE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "samle linjer",
+        "expected": "JOIN",
+        "acceptable": [
+          "JOIN"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "monster",
+        "expected": "ARRAY",
+        "acceptable": [
+          "ARRAY"
+        ],
+        "kind": "no-accent"
+      },
+      {
+        "query": "straekke",
+        "expected": "STRETCH",
+        "acceptable": [
+          "STRETCH"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "skjul lag",
+        "expected": "LAYER",
+        "acceptable": [
+          "LAYER"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "malsatning",
+        "expected": "DIMLINEAR",
+        "acceptable": [
+          "DIMLINEAR",
+          "SMARTDIM"
+        ],
+        "kind": "no-accent"
+      },
+      {
+        "query": "radius",
+        "expected": "DIMRADIUS",
+        "acceptable": [
+          "DIMRADIUS"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "diameter",
+        "expected": "DIMDIAMETER",
+        "acceptable": [
+          "DIMDIAMETER"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "centermaerke",
+        "expected": "CENTERMARK",
+        "acceptable": [
+          "CENTERMARK"
+        ],
+        "kind": "no-accent"
+      },
+      {
+        "query": "mal afstand",
+        "expected": "DIST",
+        "acceptable": [
+          "DIST",
+          "MEASUREGEOM"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "beregn areal",
+        "expected": "AREA",
+        "acceptable": [
+          "AREA"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "PDF skala A4 liggende",
+        "expected": "PLOT",
+        "acceptable": [
+          "PLOT",
+          "EXPORTALLPDF"
+        ],
+        "kind": "multi"
+      },
+      {
+        "query": "gem som dwg",
+        "expected": "SAVEAS",
+        "acceptable": [
+          "SAVEAS",
+          "DWGOUT"
+        ],
+        "kind": "multi"
+      },
+      {
+        "query": "eksporter dxf",
+        "expected": "DXFOUT",
+        "acceptable": [
+          "DXFOUT",
+          "SAVEAS"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "fortryd",
+        "expected": "U",
+        "acceptable": [
+          "U"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "vis hele tegningen",
+        "expected": "ZE",
+        "acceptable": [
+          "ZE"
+        ],
+        "kind": "multi"
+      },
+      {
+        "query": "skriv tekst",
+        "expected": "TEXT",
+        "acceptable": [
+          "TEXT",
+          "MTEXT"
+        ],
+        "kind": "verb/multi"
+      }
+    ],
+    "sv": [
+      {
+        "query": "skraffera",
+        "expected": "HATCH",
+        "acceptable": [
+          "HATCH"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "trimma",
+        "expected": "TRIM",
+        "acceptable": [
+          "TRIM"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "avrunda horn",
+        "expected": "FILLET",
+        "acceptable": [
+          "FILLET"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "fasa kant",
+        "expected": "CHAMFER",
+        "acceptable": [
+          "CHAMFER"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "parallellkopiera",
+        "expected": "OFFSET",
+        "acceptable": [
+          "OFFSET"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "forlanga",
+        "expected": "EXTEND",
+        "acceptable": [
+          "EXTEND"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "spegla",
+        "expected": "MIRROR",
+        "acceptable": [
+          "MIRROR"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "rotera",
+        "expected": "ROTATE",
+        "acceptable": [
+          "ROTATE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "skala om",
+        "expected": "SCALE",
+        "acceptable": [
+          "SCALE"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "flytta",
+        "expected": "MOVE",
+        "acceptable": [
+          "MOVE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "kopiera",
+        "expected": "COPY",
+        "acceptable": [
+          "COPY"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "radera",
+        "expected": "ERASE",
+        "acceptable": [
+          "ERASE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "explodera",
+        "expected": "EXPLODE",
+        "acceptable": [
+          "EXPLODE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "sammanfoga",
+        "expected": "JOIN",
+        "acceptable": [
+          "JOIN"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "matris",
+        "expected": "ARRAY",
+        "acceptable": [
+          "ARRAY"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "stracka",
+        "expected": "STRETCH",
+        "acceptable": [
+          "STRETCH"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "dolj lager",
+        "expected": "LAYER",
+        "acceptable": [
+          "LAYER"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "mattsatta",
+        "expected": "DIMLINEAR",
+        "acceptable": [
+          "DIMLINEAR",
+          "SMARTDIM"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "radie",
+        "expected": "DIMRADIUS",
+        "acceptable": [
+          "DIMRADIUS"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "diameter",
+        "expected": "DIMDIAMETER",
+        "acceptable": [
+          "DIMDIAMETER"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "centrummarkering",
+        "expected": "CENTERMARK",
+        "acceptable": [
+          "CENTERMARK"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "mata avstand",
+        "expected": "DIST",
+        "acceptable": [
+          "DIST",
+          "MEASUREGEOM"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "berakna area",
+        "expected": "AREA",
+        "acceptable": [
+          "AREA"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "PDF skala A4 liggande",
+        "expected": "PLOT",
+        "acceptable": [
+          "PLOT",
+          "EXPORTALLPDF"
+        ],
+        "kind": "multi"
+      },
+      {
+        "query": "spara som dwg",
+        "expected": "SAVEAS",
+        "acceptable": [
+          "SAVEAS",
+          "DWGOUT"
+        ],
+        "kind": "multi"
+      },
+      {
+        "query": "exportera dxf",
+        "expected": "DXFOUT",
+        "acceptable": [
+          "DXFOUT",
+          "SAVEAS"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "angra",
+        "expected": "U",
+        "acceptable": [
+          "U"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "visa hela ritningen",
+        "expected": "ZE",
+        "acceptable": [
+          "ZE"
+        ],
+        "kind": "multi"
+      },
+      {
+        "query": "rita cirkel",
+        "expected": "CIRCLE",
+        "acceptable": [
+          "CIRCLE"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "skriv text",
+        "expected": "TEXT",
+        "acceptable": [
+          "TEXT",
+          "MTEXT"
+        ],
+        "kind": "verb/multi"
+      }
+    ],
+    "no": [
+      {
+        "query": "skravere",
+        "expected": "HATCH",
+        "acceptable": [
+          "HATCH"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "beskjare",
+        "expected": "TRIM",
+        "acceptable": [
+          "TRIM"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "avrunde hjorne",
+        "expected": "FILLET",
+        "acceptable": [
+          "FILLET"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "fasing",
+        "expected": "CHAMFER",
+        "acceptable": [
+          "CHAMFER"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "parallell linje",
+        "expected": "OFFSET",
+        "acceptable": [
+          "OFFSET"
+        ],
+        "kind": "everyday"
+      },
+      {
+        "query": "forlenge",
+        "expected": "EXTEND",
+        "acceptable": [
+          "EXTEND"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "speile",
+        "expected": "MIRROR",
+        "acceptable": [
+          "MIRROR"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "rotere",
+        "expected": "ROTATE",
+        "acceptable": [
+          "ROTATE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "skalere",
+        "expected": "SCALE",
+        "acceptable": [
+          "SCALE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "flytte",
+        "expected": "MOVE",
+        "acceptable": [
+          "MOVE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "kopiere",
+        "expected": "COPY",
+        "acceptable": [
+          "COPY"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "slette",
+        "expected": "ERASE",
+        "acceptable": [
+          "ERASE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "eksplodere",
+        "expected": "EXPLODE",
+        "acceptable": [
+          "EXPLODE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "sla sammen linjer",
+        "expected": "JOIN",
+        "acceptable": [
+          "JOIN"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "monster",
+        "expected": "ARRAY",
+        "acceptable": [
+          "ARRAY"
+        ],
+        "kind": "no-accent"
+      },
+      {
+        "query": "strekke",
+        "expected": "STRETCH",
+        "acceptable": [
+          "STRETCH"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "skjul lag",
+        "expected": "LAYER",
+        "acceptable": [
+          "LAYER"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "malsette",
+        "expected": "DIMLINEAR",
+        "acceptable": [
+          "DIMLINEAR",
+          "SMARTDIM"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "radius",
+        "expected": "DIMRADIUS",
+        "acceptable": [
+          "DIMRADIUS"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "diameter",
+        "expected": "DIMDIAMETER",
+        "acceptable": [
+          "DIMDIAMETER"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "sentermerke",
+        "expected": "CENTERMARK",
+        "acceptable": [
+          "CENTERMARK"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "male avstand",
+        "expected": "DIST",
+        "acceptable": [
+          "DIST",
+          "MEASUREGEOM"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "beregne areal",
+        "expected": "AREA",
+        "acceptable": [
+          "AREA"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "skriv ut PDF skala A4 liggende",
+        "expected": "PLOT",
+        "acceptable": [
+          "PLOT",
+          "EXPORTALLPDF"
+        ],
+        "kind": "multi"
+      },
+      {
+        "query": "lagre som dwg",
+        "expected": "SAVEAS",
+        "acceptable": [
+          "SAVEAS",
+          "DWGOUT"
+        ],
+        "kind": "multi"
+      },
+      {
+        "query": "eksporter dxf",
+        "expected": "DXFOUT",
+        "acceptable": [
+          "DXFOUT",
+          "SAVEAS"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "angre",
+        "expected": "U",
+        "acceptable": [
+          "U"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "vis alt",
+        "expected": "ZE",
+        "acceptable": [
+          "ZE"
+        ],
+        "kind": "everyday"
+      },
+      {
+        "query": "tegn sirkel",
+        "expected": "CIRCLE",
+        "acceptable": [
+          "CIRCLE"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "skriv tekst",
+        "expected": "TEXT",
+        "acceptable": [
+          "TEXT",
+          "MTEXT"
+        ],
+        "kind": "verb/multi"
+      }
+    ],
+    "de": [
+      {
+        "query": "schraffieren",
+        "expected": "HATCH",
+        "acceptable": [
+          "HATCH"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "Trimmen",
+        "expected": "TRIM",
+        "acceptable": [
+          "TRIM"
+        ],
+        "kind": "synonym"
+      },
+      {
+        "query": "abrunden",
+        "expected": "FILLET",
+        "acceptable": [
+          "FILLET"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "fasen",
+        "expected": "CHAMFER",
+        "acceptable": [
+          "CHAMFER"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "versetzen",
+        "expected": "OFFSET",
+        "acceptable": [
+          "OFFSET"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "verlangern",
+        "expected": "EXTEND",
+        "acceptable": [
+          "EXTEND"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "spiegeln",
+        "expected": "MIRROR",
+        "acceptable": [
+          "MIRROR"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "drehen",
+        "expected": "ROTATE",
+        "acceptable": [
+          "ROTATE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "skalieren",
+        "expected": "SCALE",
+        "acceptable": [
+          "SCALE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "verschieben",
+        "expected": "MOVE",
+        "acceptable": [
+          "MOVE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "kopieren",
+        "expected": "COPY",
+        "acceptable": [
+          "COPY"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "loschen",
+        "expected": "ERASE",
+        "acceptable": [
+          "ERASE"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "auflosen",
+        "expected": "EXPLODE",
+        "acceptable": [
+          "EXPLODE"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "verbinden",
+        "expected": "JOIN",
+        "acceptable": [
+          "JOIN"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "anordnung",
+        "expected": "ARRAY",
+        "acceptable": [
+          "ARRAY"
+        ],
+        "kind": "synonym"
+      },
+      {
+        "query": "strecken",
+        "expected": "STRETCH",
+        "acceptable": [
+          "STRETCH"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "Ebene",
+        "expected": "LAYER",
+        "acceptable": [
+          "LAYER"
+        ],
+        "kind": "synonym"
+      },
+      {
+        "query": "Folie",
+        "expected": "LAYER",
+        "acceptable": [
+          "LAYER"
+        ],
+        "kind": "synonym"
+      },
+      {
+        "query": "bemassen",
+        "expected": "DIMLINEAR",
+        "acceptable": [
+          "DIMLINEAR",
+          "SMARTDIM"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "Radius",
+        "expected": "DIMRADIUS",
+        "acceptable": [
+          "DIMRADIUS"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "Durchmesser",
+        "expected": "DIMDIAMETER",
+        "acceptable": [
+          "DIMDIAMETER"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "Mittelpunktsmarkierung",
+        "expected": "CENTERMARK",
+        "acceptable": [
+          "CENTERMARK"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "Abstand messen",
+        "expected": "DIST",
+        "acceptable": [
+          "DIST",
+          "MEASUREGEOM"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "Flache berechnen",
+        "expected": "AREA",
+        "acceptable": [
+          "AREA"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "PDF drucken Masstab A4 Querformat",
+        "expected": "PLOT",
+        "acceptable": [
+          "PLOT",
+          "EXPORTALLPDF"
+        ],
+        "kind": "multi/no-accent"
+      },
+      {
+        "query": "speichern als dwg",
+        "expected": "SAVEAS",
+        "acceptable": [
+          "SAVEAS",
+          "DWGOUT"
+        ],
+        "kind": "multi"
+      },
+      {
+        "query": "dxf exportieren",
+        "expected": "DXFOUT",
+        "acceptable": [
+          "DXFOUT",
+          "SAVEAS"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "ruckgangig",
+        "expected": "U",
+        "acceptable": [
+          "U"
+        ],
+        "kind": "no-accent"
+      },
+      {
+        "query": "alles zeigen",
+        "expected": "ZE",
+        "acceptable": [
+          "ZE"
+        ],
+        "kind": "everyday"
+      },
+      {
+        "query": "Text schreiben",
+        "expected": "TEXT",
+        "acceptable": [
+          "TEXT",
+          "MTEXT"
+        ],
+        "kind": "verb/multi"
+      }
+    ],
+    "fr": [
+      {
+        "query": "hachurer",
+        "expected": "HATCH",
+        "acceptable": [
+          "HATCH"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "couper ligne",
+        "expected": "TRIM",
+        "acceptable": [
+          "TRIM"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "congé",
+        "expected": "FILLET",
+        "acceptable": [
+          "FILLET"
+        ],
+        "kind": "synonym"
+      },
+      {
+        "query": "conge",
+        "expected": "FILLET",
+        "acceptable": [
+          "FILLET"
+        ],
+        "kind": "synonym/no-accent"
+      },
+      {
+        "query": "chanfreiner",
+        "expected": "CHAMFER",
+        "acceptable": [
+          "CHAMFER"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "decaler",
+        "expected": "OFFSET",
+        "acceptable": [
+          "OFFSET"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "prolonger",
+        "expected": "EXTEND",
+        "acceptable": [
+          "EXTEND"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "symetrie",
+        "expected": "MIRROR",
+        "acceptable": [
+          "MIRROR"
+        ],
+        "kind": "synonym/no-accent"
+      },
+      {
+        "query": "pivoter",
+        "expected": "ROTATE",
+        "acceptable": [
+          "ROTATE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "redimensionner",
+        "expected": "SCALE",
+        "acceptable": [
+          "SCALE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "deplacer",
+        "expected": "MOVE",
+        "acceptable": [
+          "MOVE"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "copier",
+        "expected": "COPY",
+        "acceptable": [
+          "COPY"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "supprimer",
+        "expected": "ERASE",
+        "acceptable": [
+          "ERASE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "decomposer",
+        "expected": "EXPLODE",
+        "acceptable": [
+          "EXPLODE"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "joindre",
+        "expected": "JOIN",
+        "acceptable": [
+          "JOIN"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "reseau",
+        "expected": "ARRAY",
+        "acceptable": [
+          "ARRAY"
+        ],
+        "kind": "no-accent"
+      },
+      {
+        "query": "etirer",
+        "expected": "STRETCH",
+        "acceptable": [
+          "STRETCH"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "calque",
+        "expected": "LAYER",
+        "acceptable": [
+          "LAYER"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "cotation",
+        "expected": "DIMLINEAR",
+        "acceptable": [
+          "DIMLINEAR",
+          "SMARTDIM"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "rayon",
+        "expected": "DIMRADIUS",
+        "acceptable": [
+          "DIMRADIUS"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "diametre",
+        "expected": "DIMDIAMETER",
+        "acceptable": [
+          "DIMDIAMETER"
+        ],
+        "kind": "no-accent"
+      },
+      {
+        "query": "marque de centre",
+        "expected": "CENTERMARK",
+        "acceptable": [
+          "CENTERMARK"
+        ],
+        "kind": "multi"
+      },
+      {
+        "query": "mesurer distance",
+        "expected": "DIST",
+        "acceptable": [
+          "DIST",
+          "MEASUREGEOM"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "calculer aire",
+        "expected": "AREA",
+        "acceptable": [
+          "AREA"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "imprimer PDF echelle A4 paysage",
+        "expected": "PLOT",
+        "acceptable": [
+          "PLOT",
+          "EXPORTALLPDF"
+        ],
+        "kind": "multi/no-accent"
+      },
+      {
+        "query": "enregistrer en dwg",
+        "expected": "SAVEAS",
+        "acceptable": [
+          "SAVEAS",
+          "DWGOUT"
+        ],
+        "kind": "multi"
+      },
+      {
+        "query": "exporter dxf",
+        "expected": "DXFOUT",
+        "acceptable": [
+          "DXFOUT",
+          "SAVEAS"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "annuler",
+        "expected": "U",
+        "acceptable": [
+          "U"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "tout afficher",
+        "expected": "ZE",
+        "acceptable": [
+          "ZE"
+        ],
+        "kind": "everyday"
+      },
+      {
+        "query": "ecrire texte",
+        "expected": "TEXT",
+        "acceptable": [
+          "TEXT",
+          "MTEXT"
+        ],
+        "kind": "verb/no-accent"
+      }
+    ],
+    "es": [
+      {
+        "query": "sombrear",
+        "expected": "HATCH",
+        "acceptable": [
+          "HATCH"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "recortar",
+        "expected": "TRIM",
+        "acceptable": [
+          "TRIM"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "redondear esquinas",
+        "expected": "FILLET",
+        "acceptable": [
+          "FILLET"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "chaflan",
+        "expected": "CHAMFER",
+        "acceptable": [
+          "CHAMFER"
+        ],
+        "kind": "no-accent"
+      },
+      {
+        "query": "desfasar",
+        "expected": "OFFSET",
+        "acceptable": [
+          "OFFSET"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "alargar",
+        "expected": "EXTEND",
+        "acceptable": [
+          "EXTEND"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "espejo",
+        "expected": "MIRROR",
+        "acceptable": [
+          "MIRROR"
+        ],
+        "kind": "synonym"
+      },
+      {
+        "query": "girar",
+        "expected": "ROTATE",
+        "acceptable": [
+          "ROTATE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "escalar",
+        "expected": "SCALE",
+        "acceptable": [
+          "SCALE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "mover",
+        "expected": "MOVE",
+        "acceptable": [
+          "MOVE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "copiar",
+        "expected": "COPY",
+        "acceptable": [
+          "COPY"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "borrar",
+        "expected": "ERASE",
+        "acceptable": [
+          "ERASE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "descomponer",
+        "expected": "EXPLODE",
+        "acceptable": [
+          "EXPLODE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "unir lineas",
+        "expected": "JOIN",
+        "acceptable": [
+          "JOIN"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "matriz",
+        "expected": "ARRAY",
+        "acceptable": [
+          "ARRAY"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "estirar",
+        "expected": "STRETCH",
+        "acceptable": [
+          "STRETCH"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "ocultar capa",
+        "expected": "LAYER",
+        "acceptable": [
+          "LAYER"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "acotacion",
+        "expected": "DIMLINEAR",
+        "acceptable": [
+          "DIMLINEAR",
+          "SMARTDIM"
+        ],
+        "kind": "no-accent"
+      },
+      {
+        "query": "acotar",
+        "expected": "DIMLINEAR",
+        "acceptable": [
+          "DIMLINEAR",
+          "SMARTDIM"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "radio",
+        "expected": "DIMRADIUS",
+        "acceptable": [
+          "DIMRADIUS"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "diametro",
+        "expected": "DIMDIAMETER",
+        "acceptable": [
+          "DIMDIAMETER"
+        ],
+        "kind": "no-accent"
+      },
+      {
+        "query": "marca de centro",
+        "expected": "CENTERMARK",
+        "acceptable": [
+          "CENTERMARK"
+        ],
+        "kind": "multi"
+      },
+      {
+        "query": "medir distancia",
+        "expected": "DIST",
+        "acceptable": [
+          "DIST",
+          "MEASUREGEOM"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "calcular area",
+        "expected": "AREA",
+        "acceptable": [
+          "AREA"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "imprimir PDF escala A4 horizontal",
+        "expected": "PLOT",
+        "acceptable": [
+          "PLOT",
+          "EXPORTALLPDF"
+        ],
+        "kind": "multi"
+      },
+      {
+        "query": "guardar como dwg",
+        "expected": "SAVEAS",
+        "acceptable": [
+          "SAVEAS",
+          "DWGOUT"
+        ],
+        "kind": "multi"
+      },
+      {
+        "query": "exportar dxf",
+        "expected": "DXFOUT",
+        "acceptable": [
+          "DXFOUT",
+          "SAVEAS"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "deshacer",
+        "expected": "U",
+        "acceptable": [
+          "U"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "ver todo el dibujo",
+        "expected": "ZE",
+        "acceptable": [
+          "ZE"
+        ],
+        "kind": "multi"
+      },
+      {
+        "query": "escribir texto",
+        "expected": "TEXT",
+        "acceptable": [
+          "TEXT",
+          "MTEXT"
+        ],
+        "kind": "verb/multi"
+      }
+    ],
+    "it": [
+      {
+        "query": "tratteggiare",
+        "expected": "HATCH",
+        "acceptable": [
+          "HATCH"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "tagliare",
+        "expected": "TRIM",
+        "acceptable": [
+          "TRIM"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "raccordare",
+        "expected": "FILLET",
+        "acceptable": [
+          "FILLET"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "smussare",
+        "expected": "CHAMFER",
+        "acceptable": [
+          "CHAMFER"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "linea parallela",
+        "expected": "OFFSET",
+        "acceptable": [
+          "OFFSET"
+        ],
+        "kind": "everyday"
+      },
+      {
+        "query": "estendere",
+        "expected": "EXTEND",
+        "acceptable": [
+          "EXTEND"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "specchiare",
+        "expected": "MIRROR",
+        "acceptable": [
+          "MIRROR"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "ruotare",
+        "expected": "ROTATE",
+        "acceptable": [
+          "ROTATE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "scalare",
+        "expected": "SCALE",
+        "acceptable": [
+          "SCALE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "spostare",
+        "expected": "MOVE",
+        "acceptable": [
+          "MOVE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "copiare",
+        "expected": "COPY",
+        "acceptable": [
+          "COPY"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "cancellare",
+        "expected": "ERASE",
+        "acceptable": [
+          "ERASE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "esplodere",
+        "expected": "EXPLODE",
+        "acceptable": [
+          "EXPLODE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "unire linee",
+        "expected": "JOIN",
+        "acceptable": [
+          "JOIN"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "serie",
+        "expected": "ARRAY",
+        "acceptable": [
+          "ARRAY"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "stirare",
+        "expected": "STRETCH",
+        "acceptable": [
+          "STRETCH"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "nascondi layer",
+        "expected": "LAYER",
+        "acceptable": [
+          "LAYER"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "quotatura",
+        "expected": "DIMLINEAR",
+        "acceptable": [
+          "DIMLINEAR",
+          "SMARTDIM"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "quotare",
+        "expected": "DIMLINEAR",
+        "acceptable": [
+          "DIMLINEAR",
+          "SMARTDIM"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "raggio",
+        "expected": "DIMRADIUS",
+        "acceptable": [
+          "DIMRADIUS"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "diametro",
+        "expected": "DIMDIAMETER",
+        "acceptable": [
+          "DIMDIAMETER"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "centro cerchio",
+        "expected": "CENTERMARK",
+        "acceptable": [
+          "CENTERMARK"
+        ],
+        "kind": "multi"
+      },
+      {
+        "query": "misurare distanza",
+        "expected": "DIST",
+        "acceptable": [
+          "DIST",
+          "MEASUREGEOM"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "calcolare area",
+        "expected": "AREA",
+        "acceptable": [
+          "AREA"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "stampare PDF scala A4 orizzontale",
+        "expected": "PLOT",
+        "acceptable": [
+          "PLOT",
+          "EXPORTALLPDF"
+        ],
+        "kind": "multi"
+      },
+      {
+        "query": "salva come dwg",
+        "expected": "SAVEAS",
+        "acceptable": [
+          "SAVEAS",
+          "DWGOUT"
+        ],
+        "kind": "multi"
+      },
+      {
+        "query": "esporta dxf",
+        "expected": "DXFOUT",
+        "acceptable": [
+          "DXFOUT",
+          "SAVEAS"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "annulla",
+        "expected": "U",
+        "acceptable": [
+          "U"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "mostra tutto",
+        "expected": "ZE",
+        "acceptable": [
+          "ZE"
+        ],
+        "kind": "everyday"
+      },
+      {
+        "query": "scrivere testo",
+        "expected": "TEXT",
+        "acceptable": [
+          "TEXT",
+          "MTEXT"
+        ],
+        "kind": "verb/multi"
+      }
+    ],
+    "nl": [
+      {
+        "query": "arceren",
+        "expected": "HATCH",
+        "acceptable": [
+          "HATCH"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "trimmen",
+        "expected": "TRIM",
+        "acceptable": [
+          "TRIM"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "hoeken afronden",
+        "expected": "FILLET",
+        "acceptable": [
+          "FILLET"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "afschuinen",
+        "expected": "CHAMFER",
+        "acceptable": [
+          "CHAMFER"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "evenwijdige lijn",
+        "expected": "OFFSET",
+        "acceptable": [
+          "OFFSET"
+        ],
+        "kind": "everyday"
+      },
+      {
+        "query": "verlengen",
+        "expected": "EXTEND",
+        "acceptable": [
+          "EXTEND"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "spiegelen",
+        "expected": "MIRROR",
+        "acceptable": [
+          "MIRROR"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "draaien",
+        "expected": "ROTATE",
+        "acceptable": [
+          "ROTATE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "schalen",
+        "expected": "SCALE",
+        "acceptable": [
+          "SCALE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "verplaatsen",
+        "expected": "MOVE",
+        "acceptable": [
+          "MOVE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "kopieren",
+        "expected": "COPY",
+        "acceptable": [
+          "COPY"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "verwijderen",
+        "expected": "ERASE",
+        "acceptable": [
+          "ERASE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "exploderen",
+        "expected": "EXPLODE",
+        "acceptable": [
+          "EXPLODE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "lijnen verbinden",
+        "expected": "JOIN",
+        "acceptable": [
+          "JOIN"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "reeks",
+        "expected": "ARRAY",
+        "acceptable": [
+          "ARRAY"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "uitrekken",
+        "expected": "STRETCH",
+        "acceptable": [
+          "STRETCH"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "laag verbergen",
+        "expected": "LAYER",
+        "acceptable": [
+          "LAYER"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "maatvoering",
+        "expected": "DIMLINEAR",
+        "acceptable": [
+          "DIMLINEAR",
+          "SMARTDIM"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "straal",
+        "expected": "DIMRADIUS",
+        "acceptable": [
+          "DIMRADIUS"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "diameter",
+        "expected": "DIMDIAMETER",
+        "acceptable": [
+          "DIMDIAMETER"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "middelpuntmarkering",
+        "expected": "CENTERMARK",
+        "acceptable": [
+          "CENTERMARK"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "afstand meten",
+        "expected": "DIST",
+        "acceptable": [
+          "DIST",
+          "MEASUREGEOM"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "oppervlakte berekenen",
+        "expected": "AREA",
+        "acceptable": [
+          "AREA"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "PDF afdrukken schaal A4 liggend",
+        "expected": "PLOT",
+        "acceptable": [
+          "PLOT",
+          "EXPORTALLPDF"
+        ],
+        "kind": "multi"
+      },
+      {
+        "query": "opslaan als dwg",
+        "expected": "SAVEAS",
+        "acceptable": [
+          "SAVEAS",
+          "DWGOUT"
+        ],
+        "kind": "multi"
+      },
+      {
+        "query": "exporteren dxf",
+        "expected": "DXFOUT",
+        "acceptable": [
+          "DXFOUT",
+          "SAVEAS"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "ongedaan maken",
+        "expected": "U",
+        "acceptable": [
+          "U"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "alles tonen",
+        "expected": "ZE",
+        "acceptable": [
+          "ZE"
+        ],
+        "kind": "everyday"
+      },
+      {
+        "query": "cirkel tekenen",
+        "expected": "CIRCLE",
+        "acceptable": [
+          "CIRCLE"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "tekst schrijven",
+        "expected": "TEXT",
+        "acceptable": [
+          "TEXT",
+          "MTEXT"
+        ],
+        "kind": "verb/multi"
+      }
+    ],
+    "pl": [
+      {
+        "query": "kreskowac",
+        "expected": "HATCH",
+        "acceptable": [
+          "HATCH"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "przytnij",
+        "expected": "TRIM",
+        "acceptable": [
+          "TRIM"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "zaokraglenie",
+        "expected": "FILLET",
+        "acceptable": [
+          "FILLET"
+        ],
+        "kind": "no-accent"
+      },
+      {
+        "query": "fazowanie",
+        "expected": "CHAMFER",
+        "acceptable": [
+          "CHAMFER"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "odsuniecie",
+        "expected": "OFFSET",
+        "acceptable": [
+          "OFFSET"
+        ],
+        "kind": "no-accent"
+      },
+      {
+        "query": "wydluz",
+        "expected": "EXTEND",
+        "acceptable": [
+          "EXTEND"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "odbicie lustrzane",
+        "expected": "MIRROR",
+        "acceptable": [
+          "MIRROR"
+        ],
+        "kind": "multi"
+      },
+      {
+        "query": "obroc",
+        "expected": "ROTATE",
+        "acceptable": [
+          "ROTATE"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "skaluj",
+        "expected": "SCALE",
+        "acceptable": [
+          "SCALE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "przesun",
+        "expected": "MOVE",
+        "acceptable": [
+          "MOVE"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "kopiuj",
+        "expected": "COPY",
+        "acceptable": [
+          "COPY"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "usun",
+        "expected": "ERASE",
+        "acceptable": [
+          "ERASE"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "rozbij",
+        "expected": "EXPLODE",
+        "acceptable": [
+          "EXPLODE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "polacz linie",
+        "expected": "JOIN",
+        "acceptable": [
+          "JOIN"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "szyk",
+        "expected": "ARRAY",
+        "acceptable": [
+          "ARRAY"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "rozciagnij",
+        "expected": "STRETCH",
+        "acceptable": [
+          "STRETCH"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "warstwa",
+        "expected": "LAYER",
+        "acceptable": [
+          "LAYER"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "wymiarowanie",
+        "expected": "DIMLINEAR",
+        "acceptable": [
+          "DIMLINEAR",
+          "SMARTDIM"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "promien",
+        "expected": "DIMRADIUS",
+        "acceptable": [
+          "DIMRADIUS"
+        ],
+        "kind": "no-accent"
+      },
+      {
+        "query": "srednica",
+        "expected": "DIMDIAMETER",
+        "acceptable": [
+          "DIMDIAMETER"
+        ],
+        "kind": "no-accent"
+      },
+      {
+        "query": "znacznik srodka",
+        "expected": "CENTERMARK",
+        "acceptable": [
+          "CENTERMARK"
+        ],
+        "kind": "multi/no-accent"
+      },
+      {
+        "query": "zmierz odleglosc",
+        "expected": "DIST",
+        "acceptable": [
+          "DIST",
+          "MEASUREGEOM"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "oblicz powierzchnie",
+        "expected": "AREA",
+        "acceptable": [
+          "AREA"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "drukuj PDF skala A4 poziomo",
+        "expected": "PLOT",
+        "acceptable": [
+          "PLOT",
+          "EXPORTALLPDF"
+        ],
+        "kind": "multi"
+      },
+      {
+        "query": "zapisz jako dwg",
+        "expected": "SAVEAS",
+        "acceptable": [
+          "SAVEAS",
+          "DWGOUT"
+        ],
+        "kind": "multi"
+      },
+      {
+        "query": "eksportuj dxf",
+        "expected": "DXFOUT",
+        "acceptable": [
+          "DXFOUT",
+          "SAVEAS"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "cofnij",
+        "expected": "U",
+        "acceptable": [
+          "U"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "pokaz caly rysunek",
+        "expected": "ZE",
+        "acceptable": [
+          "ZE"
+        ],
+        "kind": "multi/no-accent"
+      },
+      {
+        "query": "narysuj okrag",
+        "expected": "CIRCLE",
+        "acceptable": [
+          "CIRCLE"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "dodaj tekst",
+        "expected": "TEXT",
+        "acceptable": [
+          "TEXT",
+          "MTEXT"
+        ],
+        "kind": "verb/multi"
+      }
+    ],
+    "pt": [
+      {
+        "query": "hachurar",
+        "expected": "HATCH",
+        "acceptable": [
+          "HATCH"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "aparar",
+        "expected": "TRIM",
+        "acceptable": [
+          "TRIM"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "arredondar cantos",
+        "expected": "FILLET",
+        "acceptable": [
+          "FILLET"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "concordancia",
+        "expected": "FILLET",
+        "acceptable": [
+          "FILLET"
+        ],
+        "kind": "no-accent"
+      },
+      {
+        "query": "chanfrar",
+        "expected": "CHAMFER",
+        "acceptable": [
+          "CHAMFER"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "linha paralela",
+        "expected": "OFFSET",
+        "acceptable": [
+          "OFFSET"
+        ],
+        "kind": "everyday"
+      },
+      {
+        "query": "estender",
+        "expected": "EXTEND",
+        "acceptable": [
+          "EXTEND"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "espelhar",
+        "expected": "MIRROR",
+        "acceptable": [
+          "MIRROR"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "rotacionar",
+        "expected": "ROTATE",
+        "acceptable": [
+          "ROTATE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "escalar",
+        "expected": "SCALE",
+        "acceptable": [
+          "SCALE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "mover",
+        "expected": "MOVE",
+        "acceptable": [
+          "MOVE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "copiar",
+        "expected": "COPY",
+        "acceptable": [
+          "COPY"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "apagar",
+        "expected": "ERASE",
+        "acceptable": [
+          "ERASE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "explodir",
+        "expected": "EXPLODE",
+        "acceptable": [
+          "EXPLODE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "unir linhas",
+        "expected": "JOIN",
+        "acceptable": [
+          "JOIN"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "matriz",
+        "expected": "ARRAY",
+        "acceptable": [
+          "ARRAY"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "esticar",
+        "expected": "STRETCH",
+        "acceptable": [
+          "STRETCH"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "ocultar camada",
+        "expected": "LAYER",
+        "acceptable": [
+          "LAYER"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "cotar",
+        "expected": "DIMLINEAR",
+        "acceptable": [
+          "DIMLINEAR",
+          "SMARTDIM"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "raio",
+        "expected": "DIMRADIUS",
+        "acceptable": [
+          "DIMRADIUS"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "diametro",
+        "expected": "DIMDIAMETER",
+        "acceptable": [
+          "DIMDIAMETER"
+        ],
+        "kind": "no-accent"
+      },
+      {
+        "query": "marca de centro",
+        "expected": "CENTERMARK",
+        "acceptable": [
+          "CENTERMARK"
+        ],
+        "kind": "multi"
+      },
+      {
+        "query": "medir distancia",
+        "expected": "DIST",
+        "acceptable": [
+          "DIST",
+          "MEASUREGEOM"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "calcular area",
+        "expected": "AREA",
+        "acceptable": [
+          "AREA"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "imprimir PDF escala A4 paisagem",
+        "expected": "PLOT",
+        "acceptable": [
+          "PLOT",
+          "EXPORTALLPDF"
+        ],
+        "kind": "multi"
+      },
+      {
+        "query": "salvar como dwg",
+        "expected": "SAVEAS",
+        "acceptable": [
+          "SAVEAS",
+          "DWGOUT"
+        ],
+        "kind": "multi"
+      },
+      {
+        "query": "exportar dxf",
+        "expected": "DXFOUT",
+        "acceptable": [
+          "DXFOUT",
+          "SAVEAS"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "desfazer",
+        "expected": "U",
+        "acceptable": [
+          "U"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "ver tudo",
+        "expected": "ZE",
+        "acceptable": [
+          "ZE"
+        ],
+        "kind": "everyday"
+      },
+      {
+        "query": "escrever texto",
+        "expected": "TEXT",
+        "acceptable": [
+          "TEXT",
+          "MTEXT"
+        ],
+        "kind": "verb/multi"
+      }
+    ],
+    "tr": [
+      {
+        "query": "tarama",
+        "expected": "HATCH",
+        "acceptable": [
+          "HATCH"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "kirp",
+        "expected": "TRIM",
+        "acceptable": [
+          "TRIM"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "kose yuvarla",
+        "expected": "FILLET",
+        "acceptable": [
+          "FILLET"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "pah kir",
+        "expected": "CHAMFER",
+        "acceptable": [
+          "CHAMFER"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "oteleme",
+        "expected": "OFFSET",
+        "acceptable": [
+          "OFFSET"
+        ],
+        "kind": "no-accent"
+      },
+      {
+        "query": "uzat",
+        "expected": "EXTEND",
+        "acceptable": [
+          "EXTEND"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "aynala",
+        "expected": "MIRROR",
+        "acceptable": [
+          "MIRROR"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "dondur",
+        "expected": "ROTATE",
+        "acceptable": [
+          "ROTATE"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "olcekle",
+        "expected": "SCALE",
+        "acceptable": [
+          "SCALE"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "tasi",
+        "expected": "MOVE",
+        "acceptable": [
+          "MOVE"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "kopyala",
+        "expected": "COPY",
+        "acceptable": [
+          "COPY"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "sil",
+        "expected": "ERASE",
+        "acceptable": [
+          "ERASE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "patlat",
+        "expected": "EXPLODE",
+        "acceptable": [
+          "EXPLODE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "birlestir",
+        "expected": "JOIN",
+        "acceptable": [
+          "JOIN"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "dizi",
+        "expected": "ARRAY",
+        "acceptable": [
+          "ARRAY"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "esnet",
+        "expected": "STRETCH",
+        "acceptable": [
+          "STRETCH"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "katman gizle",
+        "expected": "LAYER",
+        "acceptable": [
+          "LAYER"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "olculendir",
+        "expected": "DIMLINEAR",
+        "acceptable": [
+          "DIMLINEAR",
+          "SMARTDIM"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "yaricap",
+        "expected": "DIMRADIUS",
+        "acceptable": [
+          "DIMRADIUS"
+        ],
+        "kind": "no-accent"
+      },
+      {
+        "query": "cap",
+        "expected": "DIMDIAMETER",
+        "acceptable": [
+          "DIMDIAMETER"
+        ],
+        "kind": "no-accent"
+      },
+      {
+        "query": "merkez isareti",
+        "expected": "CENTERMARK",
+        "acceptable": [
+          "CENTERMARK"
+        ],
+        "kind": "multi/no-accent"
+      },
+      {
+        "query": "mesafe olc",
+        "expected": "DIST",
+        "acceptable": [
+          "DIST",
+          "MEASUREGEOM"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "alan hesapla",
+        "expected": "AREA",
+        "acceptable": [
+          "AREA"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "PDF yazdir olcek A4 yatay",
+        "expected": "PLOT",
+        "acceptable": [
+          "PLOT",
+          "EXPORTALLPDF"
+        ],
+        "kind": "multi/no-accent"
+      },
+      {
+        "query": "dwg olarak kaydet",
+        "expected": "SAVEAS",
+        "acceptable": [
+          "SAVEAS",
+          "DWGOUT"
+        ],
+        "kind": "multi"
+      },
+      {
+        "query": "dxf disa aktar",
+        "expected": "DXFOUT",
+        "acceptable": [
+          "DXFOUT",
+          "SAVEAS"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "geri al",
+        "expected": "U",
+        "acceptable": [
+          "U"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "tumunu goster",
+        "expected": "ZE",
+        "acceptable": [
+          "ZE"
+        ],
+        "kind": "multi/no-accent"
+      },
+      {
+        "query": "daire ciz",
+        "expected": "CIRCLE",
+        "acceptable": [
+          "CIRCLE"
+        ],
+        "kind": "verb/no-accent"
+      },
+      {
+        "query": "yazi yaz",
+        "expected": "TEXT",
+        "acceptable": [
+          "TEXT",
+          "MTEXT"
+        ],
+        "kind": "verb/no-accent"
+      }
+    ],
+    "zh": [
+      {
+        "query": "填充",
+        "expected": "HATCH",
+        "acceptable": [
+          "HATCH"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "修剪",
+        "expected": "TRIM",
+        "acceptable": [
+          "TRIM"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "圆角",
+        "expected": "FILLET",
+        "acceptable": [
+          "FILLET"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "倒角",
+        "expected": "CHAMFER",
+        "acceptable": [
+          "CHAMFER"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "偏移",
+        "expected": "OFFSET",
+        "acceptable": [
+          "OFFSET"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "延伸",
+        "expected": "EXTEND",
+        "acceptable": [
+          "EXTEND"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "镜像",
+        "expected": "MIRROR",
+        "acceptable": [
+          "MIRROR"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "旋转",
+        "expected": "ROTATE",
+        "acceptable": [
+          "ROTATE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "缩放",
+        "expected": "SCALE",
+        "acceptable": [
+          "SCALE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "移动",
+        "expected": "MOVE",
+        "acceptable": [
+          "MOVE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "复制",
+        "expected": "COPY",
+        "acceptable": [
+          "COPY"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "删除",
+        "expected": "ERASE",
+        "acceptable": [
+          "ERASE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "分解",
+        "expected": "EXPLODE",
+        "acceptable": [
+          "EXPLODE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "合并线条",
+        "expected": "JOIN",
+        "acceptable": [
+          "JOIN"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "阵列",
+        "expected": "ARRAY",
+        "acceptable": [
+          "ARRAY"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "拉伸",
+        "expected": "STRETCH",
+        "acceptable": [
+          "STRETCH"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "隐藏图层",
+        "expected": "LAYER",
+        "acceptable": [
+          "LAYER"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "尺寸标注",
+        "expected": "DIMLINEAR",
+        "acceptable": [
+          "DIMLINEAR",
+          "SMARTDIM"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "半径",
+        "expected": "DIMRADIUS",
+        "acceptable": [
+          "DIMRADIUS"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "直径",
+        "expected": "DIMDIAMETER",
+        "acceptable": [
+          "DIMDIAMETER"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "圆心标记",
+        "expected": "CENTERMARK",
+        "acceptable": [
+          "CENTERMARK"
+        ],
+        "kind": "noun"
+      },
+      {
+        "query": "测量距离",
+        "expected": "DIST",
+        "acceptable": [
+          "DIST",
+          "MEASUREGEOM"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "计算面积",
+        "expected": "AREA",
+        "acceptable": [
+          "AREA"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "打印 PDF 比例 A4 横向",
+        "expected": "PLOT",
+        "acceptable": [
+          "PLOT",
+          "EXPORTALLPDF"
+        ],
+        "kind": "multi"
+      },
+      {
+        "query": "另存为 dwg",
+        "expected": "SAVEAS",
+        "acceptable": [
+          "SAVEAS",
+          "DWGOUT"
+        ],
+        "kind": "multi"
+      },
+      {
+        "query": "导出 dxf",
+        "expected": "DXFOUT",
+        "acceptable": [
+          "DXFOUT",
+          "SAVEAS"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "撤销",
+        "expected": "U",
+        "acceptable": [
+          "U"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "缩放全部",
+        "expected": "ZE",
+        "acceptable": [
+          "ZE"
+        ],
+        "kind": "verb/multi"
+      },
+      {
+        "query": "画圆",
+        "expected": "CIRCLE",
+        "acceptable": [
+          "CIRCLE"
+        ],
+        "kind": "verb"
+      },
+      {
+        "query": "写文字",
+        "expected": "TEXT",
+        "acceptable": [
+          "TEXT",
+          "MTEXT"
+        ],
+        "kind": "verb"
+      }
+    ]
+  }
+}
