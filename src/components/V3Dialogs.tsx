@@ -41,6 +41,7 @@ import { ConstraintBuilderPanel, ParametersPanel } from './ParametricPanels';
 import { WireReportDialog } from './WireReportDialog';
 import { BomDialog, CompareDialog, CountDialog, PreflightDialog, TraceDialog } from './CompareDataDialogs';
 import type { CompareSession } from './CompareResultsPanel';
+import type { CompareFileFacts } from '@core/compareOrder';
 import { AttributesPanel, WBlockPanel } from './BlockXrefPanels';
 import type { ActiveCommandState } from '../engine/commandRunner';
 import { createClipState, type WBlockRequest } from '../engine/blockXrefCommands';
@@ -79,6 +80,7 @@ export interface V3DialogsProps {
   otherTabIds?: string[];
   currentTabIndex?: number;
   previousCompare?: CompareSession;
+  compareFacts?: { current: CompareFileFacts; others: CompareFileFacts[] };
   selectedIds: Set<string>;
   cursorWorld: Point2D;
   onClose: () => void;

@@ -13,6 +13,7 @@ export * from './findReplace';
 export * from './commands';
 export * from './samples';
 export * from './analysisOps';
+export * from './compareOrder';
 export * from './blockTally';
 export * from './compareDataQa';
 export * from './expressTools';

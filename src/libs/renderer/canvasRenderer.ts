@@ -232,6 +232,12 @@ export interface RenderOverlayState {
     ignoredLayers?: string[];
     /** Drawing A is the newer revision: A-only objects are "added" (green), B-only "removed" (red). */
     currentIsNewer?: boolean;
+    /** Objects changed in place (radius, length, text, layer): `from` in A, `to` in B. */
+    changed?: ReadonlyArray<{ from: CadEntity; to: CadEntity }>;
+    /** World box of every change ("A:id" / "B:id"). */
+    changeBoxes?: Record<string, { minX: number; minY: number; maxX: number; maxY: number }>;
+    /** The change picked in the result list ("A:id" / "B:id"). */
+    focusKey?: string;
   } | null;
   lassoOrFence?: { points: Point2D[]; mode: LassoMode } | null;
   activePaneIdx?: number;
@@ -1584,6 +1590,9 @@ function renderModelPaneScene(
     drawCompareOverlay(ctx, co.onlyInA, co.onlyInB, co.revClouds, toScreen, drawEntityA, co.moved ?? [], {
       drawEntityB,
       currentIsNewer: co.currentIsNewer,
+      changed: co.changed,
+      changeBoxes: co.changeBoxes,
+      focusKey: co.focusKey,
     });
   }
 

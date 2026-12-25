@@ -472,6 +472,7 @@ import {
 } from './components/FileActionsDialogs';
 import { CadCanvas } from './components/CadCanvas';
 import { CompareResultsPanel, compareSessionOverlay, type CompareSession } from './components/CompareResultsPanel';
+import type { CompareFileFacts } from '@core/compareOrder';
 import { PropertiesPanel } from './components/PropertiesPanel';
 import { LayerManager } from './components/LayerManager';
 import { DockHeaderControls, SidePanelEdgeRail, useSidePanelAutoHide } from './components/DockChrome';
@@ -652,6 +653,8 @@ interface DocTabState {
   openedSourceFile?: CapturedSourceFile | null;
   /** Fingerprint of the bytes this tab was opened from, to recognise the same file opened again. */
   openedContentHash?: string;
+  /** When the file was opened and its modification date on disk: DWG Compare tells older from newer with them. */
+  fileFacts?: { openedAtMs: number; fileModifiedMs?: number };
   undoStack: CadDocument[];
   redoStack: CadDocument[];
   undoGroupStarts: number[];
@@ -860,8 +863,33 @@ function untitledTabName(tabs: readonly DocTabState[], lang: AppLanguage): strin
 /** Startup-LISP load errors waiting to be shown once in the command log (see App effect). */
 const pendingStartupLispErrors: string[] = [];
 
+/** The opened file's modification date, kept beside (never inside) the feedback capture (DWG Compare order). */
+const capturedFileModifiedMs = new WeakMap<CapturedSourceFile, number>();
+
+/** What DWG Compare knows about a tab's file: name, date saved in it, its date on disk, when it was opened. */
+function compareFileFacts(tab: DocTabState): CompareFileFacts {
+  const fileName = tab.sourceFileName;
+  const ext = fileName?.split('.').pop()?.toLowerCase();
+  const opened = Boolean(tab.fileFacts);
+  // A .f2d keeps its save time in the drawing; a DXF/DWG in $TDUPDATE. A drawing made here has none.
+  const saved = opened ? Date.parse((ext === 'f2d' ? tab.doc.modifiedAt : tab.doc.sourceSavedAt) ?? '') : NaN;
+  return {
+    ...(fileName ? { fileName } : {}),
+    ...(Number.isFinite(saved) ? { savedAtMs: saved } : {}),
+    ...(tab.fileFacts?.fileModifiedMs !== undefined ? { fileModifiedMs: tab.fileFacts.fileModifiedMs } : {}),
+    ...(tab.fileFacts ? { openedAtMs: tab.fileFacts.openedAtMs } : {}),
+  };
+}
+
 /** Captures an opened file for the opt-in feedback attachment (bytes only up to MAX_CAPTURED_SOURCE_BYTES). */
 async function captureOpenedSourceFile(file: File | DesktopDxf): Promise<CapturedSourceFile | null> {
+  const captured = await captureOpenedSourceFileBytes(file);
+  const modified = (file as { lastModified?: unknown }).lastModified;
+  if (captured && typeof modified === 'number' && Number.isFinite(modified) && modified > 0) capturedFileModifiedMs.set(captured, modified);
+  return captured;
+}
+
+async function captureOpenedSourceFileBytes(file: File | DesktopDxf): Promise<CapturedSourceFile | null> {
   if (/\.(png|jpe?g|webp|gif|bmp)$/i.test(file.name)) return null;
   const base = {
     name: file.name,
@@ -899,6 +927,10 @@ function makeFreshTab(
     saveOrigin: saveOrigin ?? {},
     openedSourceFile,
     ...(openedContentHash ? { openedContentHash } : {}),
+    ...(openedSourceFile && openedSourceFile.relation !== 'split-from' ? { fileFacts: {
+      openedAtMs: Number.isFinite(Date.parse(openedSourceFile.capturedAt)) ? Date.parse(openedSourceFile.capturedAt) : Date.now(),
+      ...(capturedFileModifiedMs.has(openedSourceFile) ? { fileModifiedMs: capturedFileModifiedMs.get(openedSourceFile) } : {}),
+    } } : {}),
     undoStack: [],
     redoStack: [],
     undoGroupStarts: [],
@@ -11467,6 +11499,7 @@ export const App: React.FC = () => {
                   onCommitDoc={commitDocChange}
                   onLog={appendLogs}
                   onZoomWindow={handleZoomWindow}
+                  onSelectIds={setSelectedIds}
                   onDownloadBlob={(blob, filename) =>
                     downloadBlobWithUsage(blob, filename, filename, 'compare')
                   }
@@ -12374,6 +12407,7 @@ export const App: React.FC = () => {
         otherDocs={tabs.filter((_, i) => i !== safeIdx).map((t) => (t.beditSession ? t.beditSession.savedDoc : t.doc))}
         currentTabIndex={safeIdx}
         otherTabIds={tabs.filter((_, i) => i !== safeIdx).map((t) => t.tabId)}
+        compareFacts={dialog === 'compare' ? { current: compareFileFacts(currentTab), others: tabs.filter((_, i) => i !== safeIdx).map(compareFileFacts) } : undefined}
         previousCompare={dialog === 'compare' && dialogTab === 'retry' ? currentTab.compareSession ?? undefined : undefined}
         selectedIds={selectedIds}
         cursorWorld={cursorWorldRef.current}

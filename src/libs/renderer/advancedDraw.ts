@@ -1674,6 +1674,11 @@ export function drawQuickMeasureOverlay(
 const COMPARE_ONLY_A = '#ef4444';
 const COMPARE_ONLY_B = '#22c55e';
 const COMPARE_MOVED = '#3b82f6';
+const COMPARE_CHANGED = '#f59e0b';
+/** World box of one change, keyed "A:id" / "B:id" (as DwgCompareResult.changeBoxes). */
+type CompareBox = { minX: number; minY: number; maxX: number; maxY: number };
+/** Above this many changes the symbols are left out (they would cover the drawing and slow every frame). */
+const MAX_COMPARE_BADGES = 1500;
 /** Default colour for Trace markups drawn with BYLAYER/BYBLOCK colour, so review notes never look like base geometry. */
 export const TRACE_MARKUP_COLOR = '#f43f5e';
 
@@ -1763,10 +1768,17 @@ export function drawCompareOverlay(
     drawEntityB?: OverlayDrawEntityFn;
     /** Drawing A is the newer revision: swap the removed/added colours and the move direction. */
     currentIsNewer?: boolean;
+    /** Objects changed in place: the older one faded, the newer one solid, both orange. */
+    changed?: ReadonlyArray<{ from: CadEntity; to: CadEntity }>;
+    /** World box of each change ("A:id" / "B:id"): places the −, +, Δ symbols and the mark of the picked change. */
+    changeBoxes?: Readonly<Record<string, CompareBox>>;
+    /** The change picked in the list ("A:id" / "B:id"). */
+    focusKey?: string;
   } = {},
 ): void {
   const drawB = opts.drawEntityB ?? drawEntityFn;
   const newer = Boolean(opts.currentIsNewer);
+  const changed = opts.changed ?? [];
   ctx.save();
   try {
     for (const e of onlyInA) drawIsolated(ctx, e, drawEntityFn, newer ? COMPARE_ONLY_B : COMPARE_ONLY_A);
@@ -1783,6 +1795,55 @@ export function drawCompareOverlay(
         drawIsolated(ctx, newEnt, drawNew, COMPARE_MOVED);
         const a = movedAnchor(oldEnt), b = movedAnchor(newEnt);
         if (a && b) drawMoveArrow(ctx, toScreen(a), toScreen(b));
+      }
+    }
+    for (const c of changed) {
+      const before = newer ? c.to : c.from, after = newer ? c.from : c.to;
+      ctx.save();
+      ctx.globalAlpha = 0.35;
+      drawIsolated(ctx, before, newer ? drawB : drawEntityFn, COMPARE_CHANGED);
+      ctx.restore();
+      drawIsolated(ctx, after, newer ? drawEntityFn : drawB, COMPARE_CHANGED);
+    }
+    // Colour is never the only difference (WCAG 1.4.1): a symbol beside every change, as in the legend.
+    const boxes = opts.changeBoxes;
+    const badgeCount = onlyInA.length + onlyInB.length + changed.length;
+    if (boxes && badgeCount > 0 && badgeCount <= MAX_COMPARE_BADGES) {
+      const badge = (key: string, glyph: string, color: string) => {
+        const b = boxes[key];
+        if (!b) return;
+        const p = toScreen({ x: b.maxX, y: b.maxY });
+        if (!isFinitePoint(p)) return;
+        drawPill(ctx, glyph, p.x + 8, p.y - 8, { font: `700 11px ${FONT_SANS}`, height: 15, fill: 'rgba(15, 23, 42, 0.85)', stroke: color, text: '#ffffff' });
+      };
+      for (const e of onlyInA) badge(`A:${e.id}`, newer ? '+' : '−', newer ? COMPARE_ONLY_B : COMPARE_ONLY_A);
+      for (const e of onlyInB) badge(`B:${e.id}`, newer ? '−' : '+', newer ? COMPARE_ONLY_A : COMPARE_ONLY_B);
+      for (const c of changed) badge(newer ? `A:${c.from.id}` : `B:${c.to.id}`, 'Δ', COMPARE_CHANGED);
+    }
+    // The change picked in the list: a bold frame with a contrasting edge, whatever the theme.
+    const focus = opts.focusKey && boxes ? opts.focusKey : undefined;
+    if (focus && boxes) {
+      const [side, id] = [focus.slice(0, 1), focus.slice(2)];
+      const pair = moved.find((m) => (side === 'A' ? m.from.id : m.to.id) === id) ?? changed.find((c) => (side === 'A' ? c.from.id : c.to.id) === id);
+      const keys = pair ? [`A:${pair.from.id}`, `B:${pair.to.id}`] : [focus];
+      const list = keys.map((k) => boxes[k]).filter((b): b is CompareBox => Boolean(b));
+      if (list.length > 0) {
+        const p1 = toScreen({ x: Math.min(...list.map((b) => b.minX)), y: Math.min(...list.map((b) => b.minY)) });
+        const p2 = toScreen({ x: Math.max(...list.map((b) => b.maxX)), y: Math.max(...list.map((b) => b.maxY)) });
+        if (isFinitePoint(p1) && isFinitePoint(p2)) {
+          const x = Math.min(p1.x, p2.x) - 8, y = Math.min(p1.y, p2.y) - 8;
+          const w = Math.abs(p2.x - p1.x) + 16, h = Math.abs(p2.y - p1.y) + 16;
+          ctx.save();
+          ctx.setLineDash([]);
+          ctx.lineWidth = 5;
+          ctx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
+          ctx.strokeRect(x, y, w, h);
+          ctx.lineWidth = 2.5;
+          ctx.strokeStyle = '#e879f9';
+          ctx.setLineDash([8, 5]);
+          ctx.strokeRect(x, y, w, h);
+          ctx.restore();
+        }
       }
     }
 
