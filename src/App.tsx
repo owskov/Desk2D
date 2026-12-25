@@ -1944,7 +1944,7 @@ export const App: React.FC = () => {
   /** Single-drawing placement: the studio is parked too (row edits kept) but only comes back when Esc cancels. */
   const engraveParkRef = useRef<{ single: boolean; pendingCommit: boolean } | null>(null);
   useEffect(() => {
-    if (!engraveParked || activeCommand?.name === ENGRAVE_PLACE_COMMAND || engraveParkRef.current?.pendingCommit) return;
+    if (!engraveParked || activeCommand?.name === ENGRAVE_PLACE_COMMAND || !engraveParkRef.current || engraveParkRef.current.pendingCommit) return;
     // Cancelling leaves the studio and its row edits intact, even after camera changes.
     engraveParkRef.current = null;
     setEngraveParked(false);
@@ -13957,6 +13957,7 @@ export const App: React.FC = () => {
           }}
           onLog={(msg) => appendLogs([msg])}
           onClose={() => {
+            engraveParkRef.current = null;
             setEngraveParked(false);
             setEngraveTabId(null);
             setDialog(null);
