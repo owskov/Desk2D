@@ -187,7 +187,10 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
                 commit();
                 // In docked Properties (`commitOnBlur`), leave the field on Enter like DraftTextField / DraftNumberInput
                 // so the very next Esc clears the canvas selection instead of getting trapped inside the panel.
-                if (commitOnBlur) (e.currentTarget as HTMLInputElement).blur();
+                if (commitOnBlur) {
+                  cancelBlurRef.current = true;
+                  (e.currentTarget as HTMLInputElement).blur();
+                }
               } else if (e.key === 'Escape' && (dirtyTags.length > 0 || commitOnBlur)) {
                 e.preventDefault();
                 e.stopPropagation();
