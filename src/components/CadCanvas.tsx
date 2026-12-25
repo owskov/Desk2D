@@ -111,6 +111,7 @@ import { pickPaperBlockAt } from '../engine/blockXrefCommands';
 import { cursorCommaText, normalizeCursorNumber, resolveCursorEntry } from '../engine/cursorEntry';
 import { computePaperSheetTransform, normalizePaperRect, paperMmToScreen, screenToPaperMm, snapPaperPoint, viewportOverlap, VIEWPORT_SCALE_PRESETS } from '@core/paperSheet';
 import { useUiI18n } from './UiLanguageContext';
+import { focusNewField } from './focusNewField';
 import { selectedWireConnection, selectedWireNumbers } from '@niche/index';
 import { trFmt } from '@core/i18n';
 import { finishSidePanelEdit } from '../libs/ui/panelFieldCommit';
@@ -2532,12 +2533,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             c.parameterName?.trim() ||
             (c.targetValue !== undefined ? String(c.targetValue) : ''),
         );
-        if (again || e.detail >= 2) {
-          window.setTimeout(() => {
-            badgeInputRef.current?.focus();
-            badgeInputRef.current?.select();
-          }, 0);
-        }
+        if (again || e.detail >= 2) focusNewField(() => badgeInputRef.current, true);
       }
       return;
     }
@@ -4075,10 +4071,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                         shown,
                         ...(ok ? { exact: exactValueText(measured) } : {}),
                       });
-                      window.setTimeout(() => {
-                        quickDimInputRef.current?.focus();
-                        quickDimInputRef.current?.select();
-                      }, 0);
+                      focusNewField(() => quickDimInputRef.current, true);
                     }
                   }}
                 >
