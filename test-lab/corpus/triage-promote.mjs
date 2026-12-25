@@ -708,7 +708,7 @@ export function runCorpusTriage({
             corpusRole: role,
             ...(role === 'regression-bug' ? { defectId: `REG-${promoted.sha256.slice(0, 6).toUpperCase()}` } : {}),
             expectReject: isCorruptOrEmpty,
-            ...(isBentleyDgn ? { expectedErrorRegex: 'DGN \\(IGDS|OLE2 / MicroStation DGN v8' } : {}),
+            ...(isBentleyDgn ? { expectedErrorRegex: 'DGN \\(IGDS|OLE2 / MicroStation DGN v8', expectedUiErrorRegex: '^Could not open ".+" — [A-Z]+ · Invalid file structure$' } : {}),
             ...(isEmptyTemplate ? { allowZeroEntities: true } : {}),
             ...(isUpstreamLimit
               ? {
