@@ -109,7 +109,9 @@ export const PROMPT_KEYS: ReadonlyArray<readonly [key: string, template: string]
   ['prompt.fillet.secondEdge', '(R={v0}) Select second edge of the same polyline:'],
   ['prompt.chamfer.secondEdge', '(D{v0}={v1}, D{v2}={v3}) Select second edge of the same polyline:'],
   // ERASE
-  ['prompt.erase.pick', 'Click objects to erase or type ALL (Esc to finish):'],
+  ['prompt.erase.pick', 'Select objects to erase (Shift+click to remove, Enter to erase):'],
+  ['prompt.erase.selectedOne', '{v0} object selected — press Enter to erase (Shift+click to remove):'],
+  ['prompt.erase.selectedMany', '{v0} objects selected — press Enter to erase (Shift+click to remove):'],
   // DIM*
   ['prompt.dim.firstOrigin', 'Specify first extension line origin:'],
   ['prompt.dim.secondOrigin', 'Specify second extension line origin:'],

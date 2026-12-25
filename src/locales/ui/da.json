@@ -5386,7 +5386,7 @@
   "prompt.fillet.second": "(R={v0}) Vælg anden linje, bue eller cirkel:",
   "prompt.fillet.radius": "Angiv afrundingsradius ({v0} eller mere) <{v1}>:",
   "prompt.fillet.polyline": "(Polylinje R={v0}) Vælg den polylinje, hvis hjørner skal afrundes:",
-  "prompt.erase.pick": "Klik på de objekter, der skal slettes, eller skriv ALL (Esc afslutter):",
+  "prompt.erase.pick": "Vælg objekter at slette (Shift+klik tager fra, Enter sletter):",
   "prompt.dim.firstOrigin": "Angiv første målepunkt:",
   "prompt.dim.secondOrigin": "Angiv andet målepunkt:",
   "prompt.dim.nextOrigin": "Angiv næste målepunkt (Esc afslutter):",
@@ -10172,5 +10172,12 @@
   "log::FILLET: Applied radius {v0} between circles.": "FILLET: Afrunding med radius {v0} oprettet mellem cirkler.",
   "log::FILLET: Applied radius {v0} between circles (removed {v1} invalidated constraint(s)).": "FILLET: Afrunding med radius {v0} oprettet mellem cirkler. Fjernede bindinger: {v1}.",
   "log::FILLET: Applied radius {v0} between arcs.": "FILLET: Afrunding med radius {v0} oprettet mellem buer.",
-  "log::FILLET: Applied radius {v0} between arcs (removed {v1} invalidated constraint(s)).": "FILLET: Afrunding med radius {v0} oprettet mellem buer. Fjernede bindinger: {v1}."
+  "log::FILLET: Applied radius {v0} between arcs (removed {v1} invalidated constraint(s)).": "FILLET: Afrunding med radius {v0} oprettet mellem buer. Fjernede bindinger: {v1}.",
+  "prompt.erase.selectedOne": "{v0} objekt valgt — tryk Enter for at slette (Shift+klik tager fra):",
+  "prompt.erase.selectedMany": "{v0} objekter valgt — tryk Enter for at slette (Shift+klik tager fra):",
+  "0 selected · Enter to erase": "0 valgt · Enter sletter",
+  "1 selected · Enter to erase": "1 valgt · Enter sletter",
+  "{count} selected · Enter to erase": "{count} valgt · Enter sletter",
+  "tekstfejl::Selected the 1 unlocked visible object. Press Enter to erase.": "Det ene ulåste, synlige objekt er valgt. Tryk Enter for at slette.",
+  "tekstfejl::Selected all {count} unlocked visible objects. Press Enter to erase.": "Valgte alle {count} ulåste, synlige objekter. Tryk Enter for at slette."
 }

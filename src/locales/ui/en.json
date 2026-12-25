@@ -5971,7 +5971,7 @@
   "prompt.fillet.second": "(R={v0}) Second line/arc/circle:",
   "prompt.fillet.radius": "Enter fillet radius ({v0} or more) <{v1}>:",
   "prompt.fillet.polyline": "(Polyline R={v0}) Select polyline to round all corners:",
-  "prompt.erase.pick": "Click objects to erase or type ALL (Esc to finish):",
+  "prompt.erase.pick": "Select objects to erase (Shift+click to remove, Enter to erase):",
   "prompt.dim.firstOrigin": "Specify first extension line origin:",
   "prompt.dim.secondOrigin": "Specify second extension line origin:",
   "prompt.dim.nextOrigin": "Specify next extension line origin (Esc to finish):",
@@ -10113,5 +10113,12 @@
   "FILLET: Applied radius {radius} between circles.": "FILLET: Applied radius {radius} between circles.",
   "FILLET: Applied radius {radius} between circles ({removed}).": "FILLET: Applied radius {radius} between circles ({removed}).",
   "FILLET: Applied radius {radius} between arcs.": "FILLET: Applied radius {radius} between arcs.",
-  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Applied radius {radius} between arcs ({removed})."
+  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Applied radius {radius} between arcs ({removed}).",
+  "prompt.erase.selectedOne": "{v0} object selected — press Enter to erase (Shift+click to remove):",
+  "prompt.erase.selectedMany": "{v0} objects selected — press Enter to erase (Shift+click to remove):",
+  "0 selected · Enter to erase": "0 selected · Enter to erase",
+  "1 selected · Enter to erase": "1 selected · Enter to erase",
+  "{count} selected · Enter to erase": "{count} selected · Enter to erase",
+  "tekstfejl::Selected the 1 unlocked visible object. Press Enter to erase.": "Selected the 1 unlocked visible object. Press Enter to erase.",
+  "tekstfejl::Selected all {count} unlocked visible objects. Press Enter to erase.": "Selected all {count} unlocked visible objects. Press Enter to erase."
 }

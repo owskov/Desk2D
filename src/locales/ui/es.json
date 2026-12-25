@@ -5971,7 +5971,7 @@
   "prompt.fillet.second": "(R={v0}) Seleccione segunda línea, arco o círculo:",
   "prompt.fillet.radius": "Introduzca el radio de empalme ({v0} o más) <{v1}>:",
   "prompt.fillet.polyline": "(Polilínea R={v0}) Seleccione la polilínea para redondear todas sus esquinas:",
-  "prompt.erase.pick": "Haga clic en los objetos que desea borrar o escriba ALL (Esc para terminar):",
+  "prompt.erase.pick": "Seleccione objetos para borrar (Mayús+clic quita, Enter borra):",
   "prompt.dim.firstOrigin": "Indique el primer punto de cota:",
   "prompt.dim.secondOrigin": "Indique el segundo punto de cota:",
   "prompt.dim.nextOrigin": "Indique el siguiente punto de cota (Esc para terminar):",
@@ -10113,5 +10113,12 @@
   "FILLET: Applied radius {radius} between circles.": "FILLET: Radio {radius} aplicado entre círculos.",
   "FILLET: Applied radius {radius} between circles ({removed}).": "FILLET: Radio {radius} aplicado entre círculos ({removed}).",
   "FILLET: Applied radius {radius} between arcs.": "FILLET: Radio {radius} aplicado entre arcos.",
-  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Radio {radius} aplicado entre arcos ({removed})."
+  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Radio {radius} aplicado entre arcos ({removed}).",
+  "prompt.erase.selectedOne": "{v0} objeto seleccionado — pulse Enter para borrar (Mayús+clic quita):",
+  "prompt.erase.selectedMany": "{v0} objetos seleccionados — pulse Enter para borrar (Mayús+clic quita):",
+  "0 selected · Enter to erase": "0 seleccionados · Enter borra",
+  "1 selected · Enter to erase": "1 seleccionado · Enter borra",
+  "{count} selected · Enter to erase": "{count} seleccionados · Enter borra",
+  "tekstfejl::Selected the 1 unlocked visible object. Press Enter to erase.": "Se seleccionó el único objeto visible desbloqueado. Pulse Enter para borrar.",
+  "tekstfejl::Selected all {count} unlocked visible objects. Press Enter to erase.": "Se seleccionaron los {count} objetos visibles desbloqueados. Pulse Enter para borrar."
 }

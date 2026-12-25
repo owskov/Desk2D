@@ -5971,7 +5971,7 @@
   "prompt.fillet.second": "(R={v0}) Velg andre linje, bue eller sirkel:",
   "prompt.fillet.radius": "Angi avrundingsradius ({v0} eller mer) <{v1}>:",
   "prompt.fillet.polyline": "(Polylinje R={v0}) Velg polylinje for å avrunde alle hjørner:",
-  "prompt.erase.pick": "Klikk på objekter som skal slettes, eller skriv ALL (Esc for å avslutte):",
+  "prompt.erase.pick": "Velg objekter å slette (Shift+klikk fjerner, Enter sletter):",
   "prompt.dim.firstOrigin": "Angi første målepunkt:",
   "prompt.dim.secondOrigin": "Angi andre målepunkt:",
   "prompt.dim.nextOrigin": "Angi neste målepunkt (Esc for å avslutte):",
@@ -10113,5 +10113,12 @@
   "FILLET: Applied radius {radius} between circles.": "FILLET: Brukte radius {radius} mellom sirkler.",
   "FILLET: Applied radius {radius} between circles ({removed}).": "FILLET: Brukte radius {radius} mellom sirkler ({removed}).",
   "FILLET: Applied radius {radius} between arcs.": "FILLET: Brukte radius {radius} mellom buer.",
-  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Brukte radius {radius} mellom buer ({removed})."
+  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Brukte radius {radius} mellom buer ({removed}).",
+  "prompt.erase.selectedOne": "{v0} objekt valgt — trykk Enter for å slette (Shift+klikk fjerner):",
+  "prompt.erase.selectedMany": "{v0} objekter valgt — trykk Enter for å slette (Shift+klikk fjerner):",
+  "0 selected · Enter to erase": "0 valgt · Enter sletter",
+  "1 selected · Enter to erase": "1 valgt · Enter sletter",
+  "{count} selected · Enter to erase": "{count} valgt · Enter sletter",
+  "tekstfejl::Selected the 1 unlocked visible object. Press Enter to erase.": "Det ene ulåste, synlige objektet er valgt. Trykk Enter for å slette.",
+  "tekstfejl::Selected all {count} unlocked visible objects. Press Enter to erase.": "Valgte alle {count} ulåste, synlige objekter. Trykk Enter for å slette."
 }
