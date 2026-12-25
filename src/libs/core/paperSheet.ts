@@ -475,6 +475,23 @@ export function sheetScaleLabel(layout: LayoutConfig, lang: AppLanguage = 'en'):
   return first > 0 ? `1:${first}` : titleBlockLabels(lang).fit;
 }
 
+/** Human-readable list of viewport scales for the PDF dialog when a sheet uses viewports (never shows "0"). */
+export function viewportScalesSummary(layout: Pick<LayoutConfig, 'viewports'>, lang: AppLanguage = 'en'): string {
+  const vps = layout.viewports ?? [];
+  if (vps.length === 0) return '';
+  const fit = trUi('Fit', lang);
+  const seen = new Set<string>();
+  const labels: string[] = [];
+  for (const vp of vps) {
+    const label = vp.scale > 0 ? `1:${Number(vp.scale.toFixed(2))}` : fit;
+    if (!seen.has(label)) {
+      seen.add(label);
+      labels.push(label);
+    }
+  }
+  return labels.join(', ');
+}
+
 /** A model-only drawing can be printed on one temporary sheet without changing the drawing. */
 export function paperLayoutsForPublishing(doc: CadDocument): LayoutConfig[] {
   return doc.layouts.length > 0 ? doc.layouts : [createDefaultLayouts(doc.settings.units)[0]];

@@ -1183,6 +1183,12 @@ export interface TraceOverlay {
 
 export type PaperSizeName = 'A4' | 'A3' | 'A2' | 'A1' | 'A0' | 'Letter' | 'ANSI B' | 'ANSI C' | 'ANSI D' | 'ArchD';
 
+/** Transient plot area choice in the PDF dialog (Whole drawing, current selection, or a mouse-picked model window). */
+export type PlotAreaChoice =
+  | { kind: 'extents' }
+  | { kind: 'selection'; ids: string[] }
+  | { kind: 'window'; box: { minX: number; minY: number; maxX: number; maxY: number } };
+
 export interface LayoutConfig {
   id: string;
   name: string;

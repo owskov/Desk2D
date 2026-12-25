@@ -62,6 +62,7 @@ import {
   CadAssociationExt,
   CadDocument,
   CadEntity,
+  PlotAreaChoice,
   CadUnit,
   CameraState,
   triggerRibbonAppUpdateAction,
@@ -1950,6 +1951,9 @@ export const App: React.FC = () => {
     if (dialog === null) setDialog('engrave');
   }, [engraveParked, activeCommand?.name, dialog]);
   const [blockCreateDraft, setBlockCreateDraft] = useState<BlockCreateDraft | null>(null);
+  const [pendingPlotWindow, setPendingPlotWindow] = useState<{ tabId: string; box: { minX: number; minY: number; maxX: number; maxY: number } } | null>(null);
+  const plotWindowReturnRef = useRef<{ tabId: string; returnSpace: string; returnDialogTab?: string } | null>(null);
+  const restorePlotSpaceRef = useRef<((space: string) => void) | null>(null);
   const [mtextDraft, setMtextDraft] = useState<MTextDraft | null>(null);
   const [layerStatesExpanded, setLayerStatesExpanded] = useState(false);
   const [pickedArrayCenter, setPickedArrayCenter] = useState<{ x: number; y: number; seq: number } | null>(null);
@@ -3012,8 +3016,15 @@ export const App: React.FC = () => {
       setActiveCommand(null);
       if (pickMode === 'block-base') openModal('block');
       else if (pickMode === 'mtext-point') openModal('mtext');
+      else if (pickMode === 'plot-window') {
+        const ret = plotWindowReturnRef.current;
+        plotWindowReturnRef.current = null;
+        if (ret && ret.returnSpace !== 'model') restorePlotSpaceRef.current?.(ret.returnSpace);
+        openModal('plot', ret?.returnDialogTab);
+        appendLogs(['PLOT WINDOW: Cancelled — returned to the PDF dialog with your settings kept.']);
+      }
     },
-    [openModal],
+    [openModal, appendLogs],
   );
   /** handleCanvasPoint, for a point typed at a panel or dialog pick (it is declared further down). */
   const canvasPointRef = useRef<((worldPt: Point2D, pickTol: number, pointMeta?: CommandPointMeta) => void) | null>(null);
@@ -5512,11 +5523,11 @@ export const App: React.FC = () => {
   }, [currentTab, handleExportDxf, appendLogs, uiLang]);
 
   const handleExportPdf = useCallback(
-    (layout: LayoutConfig, overrideDoc?: CadDocument) => {
+    (layout: LayoutConfig, overrideDoc?: CadDocument, plotArea?: PlotAreaChoice) => {
       // Unified with PUBLISH: full v3 entities (GD&T, Regions, Gradients, ArcText, XREFs), MVIEW, paperEntities, FIELD & .ctb!
       const targetDoc = isCadDoc(overrideDoc) ? overrideDoc : exportableDoc;
       // Objects only on Plot-off (DEFPOINTS), hidden or frozen layers: say why and what to do instead of an empty sheet.
-      if (sheetPrintsNothing(targetDoc, layout)) {
+      if (sheetPrintsNothing(targetDoc, layout, plotArea)) {
         const notice = nothingToPrintText(uiLang);
         nothingToPrintNotice.current = notice;
         setFileNotice(notice);
@@ -5525,7 +5536,7 @@ export const App: React.FC = () => {
       }
       let pdfBytes: ReturnType<typeof exportDocumentToPdf>;
       try {
-        pdfBytes = exportDocumentToPdf(targetDoc, layout, { lang: uiLang });
+        pdfBytes = exportDocumentToPdf(targetDoc, layout, { lang: uiLang, plotArea });
       } catch (err) {
         notePdfExportOutcome('failed');
         throw err;
@@ -5548,8 +5559,8 @@ export const App: React.FC = () => {
   );
   // bank-f-054 rest: Plot / PDF after NEST asks like Export DXF (a PDF can go to a laser too).
   const handleExportPdfWithNestChoice = useCallback(
-    (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole') =>
-      void exportWithNestChoice('pdf', (sheets) => handleExportPdf(layout, sheets), undefined, nestChoice),
+    (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice) =>
+      void exportWithNestChoice('pdf', (sheets) => handleExportPdf(layout, sheets, plotArea), undefined, nestChoice),
     [exportWithNestChoice, handleExportPdf],
   );
 
@@ -8937,6 +8948,35 @@ export const App: React.FC = () => {
           appendLogs([`MTEXT: Placement point set to (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}).`]);
           return;
         }
+        if (activeCommand.mode === 'plot-window') {
+          if (activeCommand.points.length === 0) {
+            setActiveCommand({
+              ...activeCommand,
+              step: 1,
+              points: [worldPt],
+              basePoint: worldPt,
+              prompt: trUi('PLOT WINDOW: Click opposite corner (Esc to cancel):', uiLang),
+            });
+            return;
+          }
+          const first = activeCommand.points[0];
+          const minX = Math.min(first.x, worldPt.x);
+          const maxX = Math.max(first.x, worldPt.x);
+          const minY = Math.min(first.y, worldPt.y);
+          const maxY = Math.max(first.y, worldPt.y);
+          if (maxX - minX <= 1e-6 || maxY - minY <= 1e-6) {
+            appendLogs(['PLOT WINDOW: Opposite corner must form a non-empty rectangle — click another corner.']);
+            return;
+          }
+          const ret = plotWindowReturnRef.current;
+          plotWindowReturnRef.current = null;
+          setPendingPlotWindow({ tabId: currentTab.tabId, box: { minX, minY, maxX, maxY } });
+          setActiveCommand(null);
+          if (ret && ret.returnSpace !== 'model') restorePlotSpaceRef.current?.(ret.returnSpace);
+          openModal('plot', ret?.returnDialogTab);
+          appendLogs([`PLOT WINDOW: Area set (${(maxX - minX).toFixed(2)} × ${(maxY - minY).toFixed(2)} ${doc.settings.units}).`]);
+          return;
+        }
       }
       const res = handleCommandPoint(activeCommand, worldPt, doc, pickTol, pointMeta);
       applyActionResult(res);
@@ -8944,6 +8984,7 @@ export const App: React.FC = () => {
     [activeCommand, doc, selectedIds, applyActionResult, appendLogs, openModal],
   );
   canvasPointRef.current = handleCanvasPoint;
+  restorePlotSpaceRef.current = (space: string) => commitDocChange((d) => ({ ...d, activeSpace: space }), false);
 
   // Review Trace switched (banner Exit, Trace dialog Draw On / Exit / hide / delete) in the same tab: an unfinished
   // drawing command must not carry on into the other target (e.g. a LINE started on the comment layer).
@@ -13177,6 +13218,28 @@ export const App: React.FC = () => {
           setDialogTab(undefined);
         }}
         onExportPdf={handleExportPdfWithNestChoice}
+        pendingPlotWindow={pendingPlotWindow?.tabId === currentTab.tabId ? pendingPlotWindow.box : null}
+        onConsumePendingPlotWindow={() => setPendingPlotWindow(null)}
+        onStartPlotWindowPick={(returnDialogTab?: string) => {
+          plotWindowReturnRef.current = {
+            tabId: currentTab.tabId,
+            returnSpace: doc.activeSpace,
+            returnDialogTab,
+          };
+          if (doc.activeSpace !== 'model') {
+            commitDocChange((d) => ({ ...d, activeSpace: 'model' }), false);
+          }
+          const prompt = trUi('PLOT WINDOW: Click first corner of the area to plot (Esc to cancel):', uiLang);
+          setActiveCommand({
+            name: 'UX_PICK',
+            mode: 'plot-window',
+            step: 0,
+            points: [],
+            options: [],
+            prompt,
+          });
+          appendLogs([prompt]);
+        }}
         onEnterBedit={handleEnterBedit}
         onStartCommandState={(state) => {
           pendingWorkflowDoneRef.current = null;

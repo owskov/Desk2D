@@ -72,6 +72,7 @@ import {
   trFmt,
   PAPER_SIZES_MM,
   PaperSizeName,
+  PlotAreaChoice,
   parseNumberExpr,
   recordUsageHelpArticle,
   RibbonTabId,
@@ -91,7 +92,7 @@ import {
   openLayersLabel,
   sheetPrintsNothing,
 } from '@core/index';
-import { autoLayoutNameForPaper, clearDemoTitleFields, defaultPublishLayouts, paperLayoutsForPublishing, resolveSheetTitle } from '@core/paperSheet';
+import { autoLayoutNameForPaper, clearDemoTitleFields, defaultPublishLayouts, paperLayoutsForPublishing, resolveSheetTitle, viewportScalesSummary } from '@core/paperSheet';
 import { isUserSheetTitle } from '@core/titleBlockFile';
 import { findOwnTitleBlock, titleBlockIsDefault } from '@core/titleBlockDetect';
 import { pickPlotChoiceFields, type PlotMemoryHandle } from '@core/plotChoices';
@@ -214,7 +215,12 @@ interface DialogsProps {
   cursorWorld: Point2D;
   onClose: () => void;
   /** `nestChoice`: the Sheets only / Whole drawing answer given in the PDF dialog after 2D Nesting. */
-  onExportPdf: (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole') => void;
+  onExportPdf: (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice) => void;
+  /** Start interactive 2-corner window pick on Model Space, returning to the PDF dialog on completion or Esc. */
+  onStartPlotWindowPick?: (returnDialogTab?: string) => void;
+  /** Consumed once when returning to the PDF dialog after picking a window on the canvas. */
+  pendingPlotWindow?: { minX: number; minY: number; maxX: number; maxY: number } | null;
+  onConsumePendingPlotWindow?: () => void;
   onSaveLayout: (layout: LayoutConfig) => void;
   onApplyRectArray: (rows: number, cols: number, rowSp: number, colSp: number) => void;
   onApplyPolarArray: (center: Point2D, count: number, fillDeg: number, rotateItems: boolean) => void;
@@ -622,12 +628,17 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             doc={props.exportDoc ?? doc}
             uiLang={props.uiLang ?? 'en'}
             initialTiled={props.dialogTab === 'tiled'}
+            selectedIds={selectedIds}
+            pendingPlotWindow={props.pendingPlotWindow ?? null}
+            onConsumePendingPlotWindow={props.onConsumePendingPlotWindow}
+            onStartPlotWindowPick={props.onStartPlotWindowPick}
             memory={props.plotMemory}
             onClose={onClose}
             onSaveLayout={props.onSaveLayout}
             onExportPdf={props.onExportPdf}
             onOpenPreExportCheck={props.onOpenPreExportCheck}
             onOpenPublish={props.onRunCommand ? () => props.onRunCommand?.('PUBLISH') : undefined}
+            onOpenViewports={props.onRunCommand ? () => props.onRunCommand?.('LAYOUT') : undefined}
             onOpenLayers={props.onRunCommand ? () => props.onRunCommand?.('LAYER') : undefined}
             // Block editing plots the saved drawing; the fix only applies to the drawing being edited.
             onFixDimScale={
@@ -947,19 +958,42 @@ const PlotModal: React.FC<{
   doc: CadDocument;
   uiLang?: AppLanguage;
   initialTiled?: boolean;
+  selectedIds?: Set<string>;
+  pendingPlotWindow?: { minX: number; minY: number; maxX: number; maxY: number } | null;
+  onConsumePendingPlotWindow?: () => void;
+  onStartPlotWindowPick?: (returnDialogTab?: string) => void;
   /** The choices of the last PDF dialog on this drawing, and where to keep these. */
   memory?: PlotMemoryHandle;
   onClose: () => void;
   onSaveLayout: (l: LayoutConfig) => void;
-  onExportPdf: (l: LayoutConfig, nestChoice?: 'sheets' | 'whole') => void;
+  onExportPdf: (l: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice) => void;
   onOpenPreExportCheck?: (focusKey?: string, fromPlot?: boolean) => void;
   /** Open Publish PDF (all sheets in one PDF). */
   onOpenPublish?: () => void;
+  /** Open Sheets & Viewports to edit viewport scales on a viewport sheet. */
+  onOpenViewports?: () => void;
   /** Raise the dimension overall scale so dimensions print legibly at 1:scale (one undo step). */
   onFixDimScale?: (scale: number, log: string) => void;
   /** Open Layers (the way out when nothing on the sheet prints). */
   onOpenLayers?: () => void;
-}> = ({ doc, uiLang = 'en', initialTiled = false, memory, onClose, onSaveLayout, onExportPdf, onOpenPreExportCheck, onOpenPublish, onFixDimScale, onOpenLayers }) => {
+}> = ({
+  doc,
+  uiLang = 'en',
+  initialTiled = false,
+  selectedIds,
+  pendingPlotWindow,
+  onConsumePendingPlotWindow,
+  onStartPlotWindowPick,
+  memory,
+  onClose,
+  onSaveLayout,
+  onExportPdf,
+  onOpenPreExportCheck,
+  onOpenPublish,
+  onOpenViewports,
+  onFixDimScale,
+  onOpenLayers,
+}) => {
   const { tr, trFmt } = useUiI18n();
   const initial =
     doc.layouts.find((l) => l.id === doc.activeSpace) ?? paperLayoutsForPublishing(doc)[0];
@@ -1016,6 +1050,33 @@ const PlotModal: React.FC<{
     onOpenPublish();
   };
 
+  const validSelectedIds = useMemo(() => {
+    if (!selectedIds || selectedIds.size === 0) return [] as string[];
+    const docIds = new Set(doc.entities.map((e) => e.id));
+    const out: string[] = [];
+    for (const id of selectedIds) if (docIds.has(id)) out.push(id);
+    return out;
+  }, [doc.entities, selectedIds]);
+  const [plotArea, setPlotArea] = useState<PlotAreaChoice>(() => {
+    if (pendingPlotWindow) return { kind: 'window', box: pendingPlotWindow };
+    const prev = recall?.from === 'tab' ? recall.choices.plotArea : undefined;
+    if (prev?.kind === 'window') return prev;
+    if (prev?.kind === 'selection') {
+      const docIds = new Set(doc.entities.map((e) => e.id));
+      const kept = prev.ids.filter((id) => docIds.has(id));
+      if (kept.length > 0) return { kind: 'selection', ids: kept };
+    }
+    return { kind: 'extents' };
+  });
+  useEffect(() => {
+    if (pendingPlotWindow) onConsumePendingPlotWindow?.();
+    // Consume the picked window once on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const hasViewports = (cfg.viewports?.length ?? 0) > 0;
+  const effectivePlotArea: PlotAreaChoice | undefined = hasViewports || plotArea.kind === 'extents' ? undefined : plotArea;
+  const viewportScalesText = useMemo(() => viewportScalesSummary(cfg, uiLang), [cfg, uiLang]);
+
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const paleColorCount = useMemo(() => countPalePlotColors(doc), [doc]);
   const precheckAll = useMemo(() => getPreExportCheck(doc), [doc]);
@@ -1024,8 +1085,13 @@ const PlotModal: React.FC<{
   // Only the fields that change the printed scale (typing a title must not rescan a large drawing).
   const { scale: cfgScale, paperSize: cfgPaper, orientation: cfgOrient, tiledPrint: cfgTiled, tileScale: cfgTileScale, viewports: cfgVps, showTitleBlock: cfgTb } = cfg;
   const dimCheck = useMemo(
-    () => checkDimLegibility(doc, { ...initial, scale: cfgScale, paperSize: cfgPaper, orientation: cfgOrient, tiledPrint: cfgTiled, tileScale: cfgTileScale, viewports: cfgVps, showTitleBlock: cfgTb }),
-    [doc, initial, cfgScale, cfgPaper, cfgOrient, cfgTiled, cfgTileScale, cfgVps, cfgTb],
+    () =>
+      checkDimLegibility(
+        doc,
+        { ...initial, scale: cfgScale, paperSize: cfgPaper, orientation: cfgOrient, tiledPrint: cfgTiled, tileScale: cfgTileScale, viewports: cfgVps, showTitleBlock: cfgTb },
+        effectivePlotArea,
+      ),
+    [doc, initial, cfgScale, cfgPaper, cfgOrient, cfgTiled, cfgTileScale, cfgVps, cfgTb, effectivePlotArea],
   );
   const [dimFixedTo, setDimFixedTo] = useState<number | null>(null);
   const fmtMm = (mm: number) =>
@@ -1048,11 +1114,15 @@ const PlotModal: React.FC<{
   const nestInfo = useMemo(() => inspectNestExport(doc), [doc]);
   // Always starts on Sheets only: Whole drawing cuts every part twice and is for one file only (User Test R1 B4).
   const [nestSheetsOnly, setNestSheetsOnly] = useState(true);
-  const latest = useRef({ cfg, scaleText });
-  latest.current = { cfg, scaleText };
+  const latest = useRef({ cfg, scaleText, plotArea });
+  latest.current = { cfg, scaleText, plotArea };
   useEffect(() => () => {
     const l = latest.current;
-    memory?.remember(openedSheet, { fields: pickPlotChoiceFields(l.cfg), scaleText: l.scaleText });
+    memory?.remember(openedSheet, {
+      fields: pickPlotChoiceFields(l.cfg),
+      scaleText: l.scaleText,
+      plotArea: l.plotArea.kind === 'extents' ? undefined : l.plotArea,
+    });
     // Mounted once per opening; the memory and sheet of that opening.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -1061,28 +1131,29 @@ const PlotModal: React.FC<{
     const c = freshCfg();
     setCfg(c);
     setScaleText(String(c.scale));
+    setPlotArea({ kind: 'extents' });
     setNestSheetsOnly(true);
     setRecall(null);
   };
   const plotSheetsOnly = nestInfo.ask && nestSheetsOnly;
   const plotDoc = useMemo(() => (plotSheetsOnly ? nestSheetsOnlyDoc(doc) : doc), [doc, plotSheetsOnly]);
-  const plotExtents = useMemo(() => modelPlotExtents(plotDoc), [plotDoc]);
+  const plotExtents = useMemo(() => (effectivePlotArea ? undefined : modelPlotExtents(plotDoc)), [plotDoc, effectivePlotArea]);
   const sheetFit = useMemo(
-    () => checkSheetFit(plotDoc, { paperSize: cfgPaper, orientation: cfgOrient, showTitleBlock: cfgTb, scale: cfgScale, tiledPrint: cfgTiled, viewports: cfgVps }, plotExtents),
-    [plotDoc, plotExtents, cfgPaper, cfgOrient, cfgTb, cfgScale, cfgTiled, cfgVps],
+    () => checkSheetFit(plotDoc, { paperSize: cfgPaper, orientation: cfgOrient, showTitleBlock: cfgTb, scale: cfgScale, tiledPrint: cfgTiled, viewports: cfgVps }, plotExtents, effectivePlotArea),
+    [plotDoc, plotExtents, cfgPaper, cfgOrient, cfgTb, cfgScale, cfgTiled, cfgVps, effectivePlotArea],
   );
   // Every object is on a Plot-off (DEFPOINTS), hidden or frozen layer: the PDF would be an empty sheet.
   const { paperEntities: cfgPaperEntities } = cfg;
   const printsNothing = useMemo(
-    () => sheetPrintsNothing(plotDoc, { viewports: cfgVps, paperEntities: cfgPaperEntities, tiledPrint: cfgTiled }),
-    [plotDoc, cfgVps, cfgPaperEntities, cfgTiled],
+    () => sheetPrintsNothing(plotDoc, { viewports: cfgVps, paperEntities: cfgPaperEntities, tiledPrint: cfgTiled }, effectivePlotArea),
+    [plotDoc, cfgVps, cfgPaperEntities, cfgTiled, effectivePlotArea],
   );
   const openPreExportCheck = (focusKey?: string) => {
     if (!onOpenPreExportCheck) return;
     onClose();
     onOpenPreExportCheck(focusKey, true);
   };
-  const scaleInvalid = parsePlotScaleText(scaleText) === null;
+  const scaleInvalid = !hasViewports && !cfg.tiledPrint && parsePlotScaleText(scaleText) === null;
 
   const tileGrid = useMemo(
     () =>
@@ -1092,9 +1163,10 @@ const PlotModal: React.FC<{
             orientation: cfg.orientation,
             scale: cfg.tileScale && cfg.tileScale > 0 ? cfg.tileScale : 1,
             overlapMm: cfg.tileOverlapMm ?? 10,
+            plotArea: effectivePlotArea,
           })
         : null,
-    [plotDoc, cfg.tiledPrint, cfg.paperSize, cfg.orientation, cfg.tileScale, cfg.tileOverlapMm],
+    [plotDoc, cfg.tiledPrint, cfg.paperSize, cfg.orientation, cfg.tileScale, cfg.tileOverlapMm, effectivePlotArea],
   );
 
   const rasterImageRev = useSyncExternalStore(subscribeRasterImageReady, getRasterImageReadyRev);
@@ -1127,8 +1199,9 @@ const PlotModal: React.FC<{
             scale: tileGrid.scale,
           }
         : null,
+      effectivePlotArea,
     );
-  }, [plotDoc, cfg, tileGrid, rasterImageRev]);
+  }, [plotDoc, cfg, tileGrid, effectivePlotArea, rasterImageRev]);
 
   const paperDim = PAPER_SIZES_MM[cfg.paperSize];
   const sheetDimText =
@@ -1287,24 +1360,27 @@ const PlotModal: React.FC<{
                 )}
               </span>
               {onFixDimScale && dimCheck.fixFactor !== null && (
-                <button
-                  type="button"
-                  className="mini-btn accent"
-                  data-testid="plot-dim-fix-btn"
-                  onClick={() => {
-                    const factor = dimCheck.fixFactor!;
-                    onFixDimScale(
-                      dimCheck.scale,
-                      trFmt('PLOT: Dimension scale set to {factor} so dimensions print legibly at {scale}. Undo restores it.', {
-                        factor,
-                        scale: `1:${Number(dimCheck.scale.toFixed(dimCheck.estimated ? 0 : 2))}`,
-                      }),
-                    );
-                    setDimFixedTo(factor);
-                  }}
-                >
-                  {trFmt('Set dimension scale to {factor}', { factor: dimCheck.fixFactor })}
-                </button>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="mini-btn accent"
+                    data-testid="plot-dim-fix-btn"
+                    onClick={() => {
+                      const factor = dimCheck.fixFactor!;
+                      onFixDimScale(
+                        dimCheck.scale,
+                        trFmt('PLOT: Dimension scale set to {factor} so dimensions print legibly at {scale}. Undo restores it.', {
+                          factor,
+                          scale: `1:${Number(dimCheck.scale.toFixed(dimCheck.estimated ? 0 : 2))}`,
+                        }),
+                      );
+                      setDimFixedTo(factor);
+                    }}
+                  >
+                    {trFmt('Set drawing dimension scale to {factor}', { factor: dimCheck.fixFactor })}
+                  </button>
+                  <span style={{ fontSize: 11, opacity: 0.85 }}>{tr('Updates the drawing (Ctrl+Z undoes).')}</span>
+                </span>
               )}
             </div>
           )}
@@ -1314,6 +1390,63 @@ const PlotModal: React.FC<{
               <button type="button" className="mini-btn accent" data-testid="plot-publish-all-btn" style={{ whiteSpace: 'nowrap' }} disabled={scaleInvalid} onClick={openPublish}>
                 {tr('All sheets in one PDF →')}
               </button>
+            </div>
+          )}
+          {!hasViewports && (
+            <div className="span-2" data-testid="plot-area-group" role="radiogroup" aria-label={tr('Plot area')} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>{tr('Plot area')}</span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={plotArea.kind === 'extents'}
+                  className={`mini-btn ${plotArea.kind === 'extents' ? 'accent' : ''}`}
+                  data-testid="plot-area-extents"
+                  style={{ flex: '0 0 auto' }}
+                  onClick={() => setPlotArea({ kind: 'extents' })}
+                >
+                  {tr('Whole drawing')}
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={plotArea.kind === 'selection'}
+                  disabled={validSelectedIds.length === 0 && plotArea.kind !== 'selection'}
+                  className={`mini-btn ${plotArea.kind === 'selection' ? 'accent' : ''}`}
+                  data-testid="plot-area-selection"
+                  style={{ flex: '0 0 auto' }}
+                  onClick={() => {
+                    if (validSelectedIds.length > 0) setPlotArea({ kind: 'selection', ids: validSelectedIds });
+                  }}
+                >
+                  {plotArea.kind === 'selection'
+                    ? trFmt('Selection ({count})', { count: plotArea.ids.length })
+                    : validSelectedIds.length > 0
+                      ? trFmt('Selection ({count})', { count: validSelectedIds.length })
+                      : tr('Selection (none selected)')}
+                </button>
+                {onStartPlotWindowPick && (
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={plotArea.kind === 'window'}
+                    className={`mini-btn ${plotArea.kind === 'window' ? 'accent' : ''}`}
+                    data-testid="plot-area-pick-window"
+                    style={{ flex: '0 0 auto' }}
+                    onClick={() => {
+                      onClose();
+                      onStartPlotWindowPick(cfg.tiledPrint ? 'tiled' : undefined);
+                    }}
+                  >
+                    {plotArea.kind === 'window' ? tr('Repick window →') : tr('Pick window on canvas →')}
+                  </button>
+                )}
+                {plotArea.kind === 'window' && (
+                  <span className="prop-hint" data-testid="plot-area-window-size" style={{ margin: 0 }}>
+                    {`${fmtMm(plotArea.box.maxX - plotArea.box.minX)} × ${fmtMm(plotArea.box.maxY - plotArea.box.minY)} ${doc.settings.units}`}
+                  </span>
+                )}
+              </div>
             </div>
           )}
           <label>
@@ -1339,27 +1472,47 @@ const PlotModal: React.FC<{
               <option value="portrait">{tr("Portrait")}</option>
             </select>
           </label>
-          <label>
-            {tr("Plot Scale (0 = Fit to Paper, or 1:N)")}
-            <input
-              type="text"
-              inputMode="decimal"
-              value={scaleText}
-              aria-invalid={scaleInvalid || undefined}
-              data-number-invalid={scaleInvalid ? '' : undefined}
-              title={scaleInvalid ? tr('Type the scale as 50 or 1:50 (0 = Fit to paper).') : undefined}
-              onChange={(e) => {
-                setScaleText(e.target.value);
-                const n = parsePlotScaleText(e.target.value);
-                if (n !== null) setCfg({ ...cfg, scale: n });
-              }}
-            />
-            {scaleInvalid && (
-              <span className="field-error" data-testid="plot-scale-invalid">
-                {tr('Type the scale as 50 or 1:50 (0 = Fit to paper).')}
-              </span>
-            )}
-          </label>
+          {hasViewports ? (
+            <div className="span-2" data-testid="plot-viewport-scales" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', fontSize: 12 }}>
+              <span>{trFmt('Scale is set per viewport ({scales}).', { scales: viewportScalesText })}</span>
+              {onOpenViewports && (
+                <button
+                  type="button"
+                  className="mini-btn"
+                  data-testid="plot-edit-viewports"
+                  style={{ flex: '0 0 auto' }}
+                  onClick={() => {
+                    onClose();
+                    onOpenViewports();
+                  }}
+                >
+                  {tr('Edit viewports…')}
+                </button>
+              )}
+            </div>
+          ) : (
+            <label>
+              {tr("Plot Scale (0 = Fit to Paper, or 1:N)")}
+              <input
+                type="text"
+                inputMode="decimal"
+                value={scaleText}
+                aria-invalid={scaleInvalid || undefined}
+                data-number-invalid={scaleInvalid ? '' : undefined}
+                title={scaleInvalid ? tr('Type the scale as 50 or 1:50 (0 = Fit to paper).') : undefined}
+                onChange={(e) => {
+                  setScaleText(e.target.value);
+                  const n = parsePlotScaleText(e.target.value);
+                  if (n !== null) setCfg({ ...cfg, scale: n });
+                }}
+              />
+              {scaleInvalid && (
+                <span className="field-error" data-testid="plot-scale-invalid">
+                  {tr('Type the scale as 50 or 1:50 (0 = Fit to paper).')}
+                </span>
+              )}
+            </label>
+          )}
           <label>
             {tr("Drawing Title")}
             <input type="text" value={cfg.title} onChange={(e) => setCfg({ ...cfg, title: e.target.value })} />
@@ -1474,7 +1627,9 @@ const PlotModal: React.FC<{
             <span data-testid="plot-preview-meta">
               {cfg.tiledPrint && tileGrid
                 ? `${tileGrid.cols}×${tileGrid.rows} ${cfg.paperSize} (1:${tileGrid.scale})`
-                : `${cfg.paperSize} ${cfg.orientation === 'landscape' ? tr('Landscape') : tr('Portrait')} · ${cfg.scale > 0 ? `1:${cfg.scale}` : tr('Fit')}`}
+                : `${cfg.paperSize} ${cfg.orientation === 'landscape' ? tr('Landscape') : tr('Portrait')} · ${
+                    hasViewports ? viewportScalesText : cfg.scale > 0 ? `1:${cfg.scale}` : tr('Fit')
+                  }`}
             </span>
           </div>
           <canvas
@@ -1505,7 +1660,7 @@ const PlotModal: React.FC<{
         </button>
         <PdfExportButton source={doc} lang={uiLang} disabled={scaleInvalid || printsNothing} onExport={() => {
           if (doc.layouts.length) onSaveLayout(cfg);
-          onExportPdf(cfg, nestInfo.ask ? (nestSheetsOnly ? 'sheets' : 'whole') : undefined);
+          onExportPdf(cfg, nestInfo.ask ? (nestSheetsOnly ? 'sheets' : 'whole') : undefined, effectivePlotArea);
           onClose();
         }}>
           {cfg.tiledPrint ? tr('Download Tiled PDF') : tr('Download Vector PDF')}

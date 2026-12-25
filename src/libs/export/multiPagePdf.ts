@@ -1,5 +1,6 @@
 import {
   angleBetweenPoints,
+  BBox,
   bboxCenter,
   bboxFromArc,
   bboxFromPoints,
@@ -74,8 +75,10 @@ import {
   PaperSizeName,
   PaperViewport,
   parseRichMText,
+  PlotAreaChoice,
   PlotStyleEntry,
   plotExtents,
+  resolvePlotArea,
   resolveDimStyle,
   resolveDynamicInsertEntities,
   resolveEffectiveLayerStyle,
@@ -2691,14 +2694,16 @@ function renderModelWindow(
   ocgByLayer?: Map<string, string>,
   /** A sheet viewport sizes DXF/DWG linetypes by PSLTSCALE; a plotted model window as model space. */
   linetypeKind: 'plot' | 'viewport' = 'plot',
+  /** Explicit world-space crop box when plotting a mouse-picked Window area. */
+  windowBox?: BBox,
 ): void {
   const { doc } = ctx;
   const frozen = lowerLayerSet(frozenLayers);
 
   // The same extents the PDF dialog checks against the sheet (modelPlotExtents).
-  let bb = modelPlotExtents(doc, frozenLayers) ?? emptyBBox();
+  let bb = windowBox ?? (modelPlotExtents(doc, frozenLayers) ?? emptyBBox());
   let painted: typeof bb | undefined;
-  const fitSheet = scale === 0 && !center && !clipPolygonPt;
+  const fitSheet = scale === 0 && !center && !clipPolygonPt && !windowBox;
   if (fitSheet) {
     // A multiline DIMARC paints its own bounds instead of the generic entity box.
     let anyArc = false;
@@ -2751,13 +2756,24 @@ function renderModelWindow(
   ops.push('q', `${n(rect.x)} ${n(rect.y)} ${n(rect.width)} ${n(rect.height)} re W n`);
   if (clipPolygonPt && clipPolygonPt.length >= 3) ops.push(`${pathOps(clipPolygonPt)} h W n`);
 
+  const tx = (p: Point2D) => ({ x: cx + (p.x - viewCenter.x) * ptPerUnit, y: cy + (p.y - viewCenter.y) * ptPerUnit });
+  if (windowBox) {
+    const w0 = tx({ x: windowBox.minX, y: windowBox.minY });
+    const w1 = tx({ x: windowBox.maxX, y: windowBox.maxY });
+    const wx = Math.min(w0.x, w1.x);
+    const wy = Math.min(w0.y, w1.y);
+    const ww = Math.max(0, Math.abs(w1.x - w0.x));
+    const wh = Math.max(0, Math.abs(w1.y - w0.y));
+    ops.push(`${n(wx)} ${n(wy)} ${n(ww)} ${n(wh)} re W n`);
+  }
+
   const target: RenderTarget = {
     ctx,
     ops,
     ptPerUnit,
     linetypeUnit: linetypeUnitLength(doc, { kind: linetypeKind, paperMmPerUnit: ptPerUnit / MM_TO_PT }),
     frozen,
-    tx: (p) => ({ x: cx + (p.x - viewCenter.x) * ptPerUnit, y: cy + (p.y - viewCenter.y) * ptPerUnit }),
+    tx,
     reach: (rect.width + rect.height) / ptPerUnit + Math.hypot(bb.maxX - bb.minX, bb.maxY - bb.minY) + Math.hypot(viewCenter.x, viewCenter.y),
     imageRegistry,
     ocgByLayer,
@@ -2766,10 +2782,10 @@ function renderModelWindow(
   const padWorld = 24 / Math.max(1e-6, ptPerUnit);
   const winHalfW = (rect.width * 0.5) / Math.max(1e-6, ptPerUnit) + padWorld;
   const winHalfH = (rect.height * 0.5) / Math.max(1e-6, ptPerUnit) + padWorld;
-  const winMinX = viewCenter.x - winHalfW;
-  const winMaxX = viewCenter.x + winHalfW;
-  const winMinY = viewCenter.y - winHalfH;
-  const winMaxY = viewCenter.y + winHalfH;
+  const winMinX = windowBox ? Math.max(viewCenter.x - winHalfW, windowBox.minX - 1e-6) : viewCenter.x - winHalfW;
+  const winMaxX = windowBox ? Math.min(viewCenter.x + winHalfW, windowBox.maxX + 1e-6) : viewCenter.x + winHalfW;
+  const winMinY = windowBox ? Math.max(viewCenter.y - winHalfH, windowBox.minY - 1e-6) : viewCenter.y - winHalfH;
+  const winMaxY = windowBox ? Math.min(viewCenter.y + winHalfH, windowBox.maxY + 1e-6) : viewCenter.y + winHalfH;
 
   for (const e of doc.entities) {
     // XLINE / RAY origins may sit far outside the window
@@ -2840,6 +2856,7 @@ function renderLayoutPage(
   imageRegistry: PdfImageRegistry,
   ocgByLayer?: Map<string, string>,
   lang?: AppLanguage,
+  plotArea?: PlotAreaChoice,
 ): { width: number; height: number; content: string } {
   const paper = PAPER_SIZES_MM[layout.paperSize] ?? PAPER_SIZES_MM.A3;
   const long = Math.max(paper.width, paper.height);
@@ -2875,7 +2892,9 @@ function renderLayoutPage(
     }
   } else {
     const rect = layoutModelWindowPt(layout);
-    renderModelWindow(ctx, ops, rect, layout.scale, null, [], undefined, imageRegistry, ocgByLayer);
+    const { doc: areaDoc, windowBox } = resolvePlotArea(doc, plotArea);
+    const areaCtx = areaDoc === doc ? ctx : { ...ctx, doc: areaDoc };
+    renderModelWindow(areaCtx, ops, rect, layout.scale, null, [], undefined, imageRegistry, ocgByLayer, 'plot', windowBox);
   }
 
   // Page border & Title Block (a sheet with its own title block keeps its own frame: nothing of Desk2D's on top)
@@ -2938,6 +2957,8 @@ export interface PdfExportOptions {
   title?: string;
   /** Language of Desk2D's title block labels (default English) */
   lang?: AppLanguage;
+  /** Transient plot area choice (Whole drawing, Selection, or mouse-picked Window). Ignored on layouts with viewports. */
+  plotArea?: PlotAreaChoice;
 }
 
 interface OcgLayerEntry {
@@ -3387,7 +3408,7 @@ function exportMultiLayoutPdfPages(
 
   const imageRegistry = createPdfImageRegistry();
   const renderedPages = layouts.map((layout, i) =>
-    renderLayoutPage(doc, layout, i + 1, layouts.length, imageRegistry, ocgByLayer, options?.lang),
+    renderLayoutPage(doc, layout, i + 1, layouts.length, imageRegistry, ocgByLayer, options?.lang, options?.plotArea),
   );
   return assemblePdfBinary(renderedPages, imageRegistry, ocgEntries, {
     includeLayers,
@@ -3488,10 +3509,11 @@ export function computeTiledPdfGrid(doc: CadDocument, options: TiledPdfOptions =
   const scale = options.scale && options.scale > 0 ? options.scale : 1;
 
   // Tiles cover what prints: a far-away DEFPOINTS frame must not add empty sheets.
-  let bb = plotExtents(doc, doc.entities, { bounds: (e) => pointMarkBBox(e, doc) }) ?? { minX: 0, minY: 0, maxX: 100, maxY: 100 };
-  const uMm = unitToMm(doc);
+  const { doc: areaDoc, windowBox } = resolvePlotArea(doc, options.plotArea);
+  let bb = windowBox ?? (plotExtents(areaDoc, areaDoc.entities, { bounds: (e) => pointMarkBBox(e, areaDoc) }) ?? { minX: 0, minY: 0, maxX: 100, maxY: 100 });
+  const uMm = unitToMm(areaDoc);
   // Keep point marks on the poster whole: their room on paper, in drawing units at this scale.
-  const markPad = (pointMarkPadPt(doc, new Set(), printableHeightMm * MM_TO_PT) / MM_TO_PT) * (scale / uMm);
+  const markPad = windowBox ? 0 : (pointMarkPadPt(areaDoc, new Set(), printableHeightMm * MM_TO_PT) / MM_TO_PT) * (scale / uMm);
   if (markPad > 0) bb = { minX: bb.minX - markPad, minY: bb.minY - markPad, maxX: bb.maxX + markPad, maxY: bb.maxY + markPad };
 
   const drawingWidthMm = Math.max(1, ((bb.maxX - bb.minX) * uMm) / scale);
@@ -3575,13 +3597,14 @@ function exportTiledPdfPages(doc: CadDocument, options: TiledPdfOptions): Uint8A
     revision: '',
     plotStyleName: options.plotStyleName,
   };
-  const ctx = plotContext(doc, syntheticLayout);
+  const { doc: areaDoc, windowBox } = resolvePlotArea(doc, options.plotArea);
+  const ctx = plotContext(areaDoc, syntheticLayout);
   const includeLayers = Boolean(options.includeLayers);
   const { entries: ocgEntries, ocgByLayer } = includeLayers
-    ? buildOcgRegistry([doc])
+    ? buildOcgRegistry([areaDoc])
     : { entries: [] as OcgLayerEntry[], ocgByLayer: undefined };
 
-  const uMm = unitToMm(doc);
+  const uMm = unitToMm(areaDoc);
   const worldPerMm = grid.scale / uMm;
   const tileWorldW = grid.printableWidthMm * worldPerMm;
   const tileWorldH = grid.printableHeightMm * worldPerMm;
@@ -3609,6 +3632,8 @@ function exportTiledPdfPages(doc: CadDocument, options: TiledPdfOptions): Uint8A
         undefined,
         imageRegistry,
         ocgByLayer,
+        'plot',
+        windowBox,
       );
 
       if (cropMarks) {

@@ -63,7 +63,9 @@ import {
   pointMarkerShape,
   POINT_DOT_MM,
   parseRichMText,
+  PlotAreaChoice,
   plotExtents,
+  resolvePlotArea,
   isLargeDocumentForIndex,
   LayoutConfig,
   layoutStrokeTextSegments,
@@ -3895,6 +3897,7 @@ export function renderPaperSpaceLayout(
   doc: CadDocument,
   layout: LayoutConfig,
   paperView?: PaperViewTransform,
+  plotArea?: PlotAreaChoice,
 ): void {
   // Desk backdrop
   ctx.fillStyle = '#242933';
@@ -3925,7 +3928,20 @@ export function renderPaperSpaceLayout(
   const drawH = sheetH - margin * 2 - tbH - 2 * inset;
 
   // The sheet frames what prints, exactly as the PDF does (a DEFPOINTS frame far away does not shrink the part).
-  const bb = plotExtents(doc) ?? { minX: -50, minY: -50, maxX: 50, maxY: 50 };
+  const hasViewports = Boolean(layout.viewports && layout.viewports.length > 0);
+  const resolvedArea = hasViewports ? { doc, windowBox: undefined } : resolvePlotArea(doc, plotArea);
+  const windowBox = resolvedArea.windowBox;
+  const areaDoc = windowBox
+    ? {
+        ...resolvedArea.doc,
+        entities: resolvedArea.doc.entities.filter((e) => {
+          if (e.type === 'xline' || e.type === 'ray' || e.type === 'point') return true;
+          const eb = entityBBox(e, resolvedArea.doc);
+          return !isBBoxValid(eb) || (eb.maxX >= windowBox.minX && eb.minX <= windowBox.maxX && eb.maxY >= windowBox.minY && eb.minY <= windowBox.maxY);
+        }),
+      }
+    : resolvedArea.doc;
+  const bb = windowBox ?? plotExtents(areaDoc) ?? { minX: -50, minY: -50, maxX: 50, maxY: 50 };
   const sz = bboxSize(bb);
   const ctr = bboxCenter(bb);
 
@@ -4051,12 +4067,25 @@ export function renderPaperSpaceLayout(
     ctx.beginPath();
     ctx.rect(drawX, drawY, drawW, drawH);
     ctx.clip();
+    if (windowBox) {
+      const w0 = toScreen({ x: windowBox.minX, y: windowBox.maxY });
+      const w1 = toScreen({ x: windowBox.maxX, y: windowBox.minY });
+      ctx.beginPath();
+      ctx.rect(Math.min(w0.x, w1.x), Math.min(w0.y, w1.y), Math.abs(w1.x - w0.x), Math.abs(w1.y - w0.y));
+      ctx.clip();
+    }
 
-    const pMinW = { x: ctr.x - (drawW * 0.5) / Math.max(zoom, 1e-9), y: ctr.y - (drawH * 0.5) / Math.max(zoom, 1e-9) };
-    const pMaxW = { x: ctr.x + (drawW * 0.5) / Math.max(zoom, 1e-9), y: ctr.y + (drawH * 0.5) / Math.max(zoom, 1e-9) };
+    const pMinW = {
+      x: windowBox ? Math.max(ctr.x - (drawW * 0.5) / Math.max(zoom, 1e-9), windowBox.minX) : ctr.x - (drawW * 0.5) / Math.max(zoom, 1e-9),
+      y: windowBox ? Math.max(ctr.y - (drawH * 0.5) / Math.max(zoom, 1e-9), windowBox.minY) : ctr.y - (drawH * 0.5) / Math.max(zoom, 1e-9),
+    };
+    const pMaxW = {
+      x: windowBox ? Math.min(ctr.x + (drawW * 0.5) / Math.max(zoom, 1e-9), windowBox.maxX) : ctr.x + (drawW * 0.5) / Math.max(zoom, 1e-9),
+      y: windowBox ? Math.min(ctr.y + (drawH * 0.5) / Math.max(zoom, 1e-9), windowBox.maxY) : ctr.y + (drawH * 0.5) / Math.max(zoom, 1e-9),
+    };
     drawDocumentEntitiesFast(
       ctx,
-      doc,
+      areaDoc,
       {
         toScreen,
         zoom,
@@ -4408,12 +4437,25 @@ export function renderPlotPreview(
   doc: CadDocument,
   layout: LayoutConfig,
   tileGrid?: PlotPreviewTileGrid | null,
+  plotArea?: PlotAreaChoice,
 ): void {
   if (!layout.tiledPrint || !tileGrid) {
-    renderPaperSpaceLayout(ctx, width, height, doc, layout);
+    renderPaperSpaceLayout(ctx, width, height, doc, layout, undefined, plotArea);
     return;
   }
-  const sheetPlotCtx = buildSheetPlotColorContext(doc, layout);
+  const resolvedArea = resolvePlotArea(doc, plotArea);
+  const windowBox = resolvedArea.windowBox;
+  const areaDoc = windowBox
+    ? {
+        ...resolvedArea.doc,
+        entities: resolvedArea.doc.entities.filter((e) => {
+          if (e.type === 'xline' || e.type === 'ray' || e.type === 'point') return true;
+          const eb = entityBBox(e, resolvedArea.doc);
+          return !isBBoxValid(eb) || (eb.maxX >= windowBox.minX && eb.minX <= windowBox.maxX && eb.maxY >= windowBox.minY && eb.minY <= windowBox.maxY);
+        }),
+      }
+    : resolvedArea.doc;
+  const sheetPlotCtx = buildSheetPlotColorContext(areaDoc, layout);
 
   // Multi-sheet tiled poster preview
   ctx.fillStyle = '#1e2430';
@@ -4445,17 +4487,17 @@ export function renderPlotPreview(
 
   // Draw model geometry scaled at 1:tileGrid.scale centered on tiled poster
   // Same extents as computeTiledPdfGrid and the tiled PDF.
-  const bb = plotExtents(doc) ?? { minX: -50, minY: -50, maxX: 50, maxY: 50 };
+  const bb = windowBox ?? plotExtents(areaDoc) ?? { minX: -50, minY: -50, maxX: 50, maxY: 50 };
   const sz = bboxSize(bb);
   const ctr = bboxCenter(bb);
   const unitToMm =
-    doc.settings.units === 'in'
+    areaDoc.settings.units === 'in'
       ? 25.4
-      : doc.settings.units === 'ft'
+      : areaDoc.settings.units === 'ft'
         ? 304.8
-        : doc.settings.units === 'cm'
+        : areaDoc.settings.units === 'cm'
           ? 10
-          : doc.settings.units === 'm'
+          : areaDoc.settings.units === 'm'
             ? 1000
             : 1;
   const zoom = (unitToMm * pxPerMm) / Math.max(1e-4, tileGrid.scale);
@@ -4470,11 +4512,24 @@ export function renderPlotPreview(
   ctx.beginPath();
   ctx.rect(ox, oy, gridPxW, gridPxH);
   ctx.clip();
-  const minW = { x: ctr.x - (gridPxW * 0.5) / Math.max(zoom, 1e-9), y: ctr.y - (gridPxH * 0.5) / Math.max(zoom, 1e-9) };
-  const maxW = { x: ctr.x + (gridPxW * 0.5) / Math.max(zoom, 1e-9), y: ctr.y + (gridPxH * 0.5) / Math.max(zoom, 1e-9) };
+  if (windowBox) {
+    const w0 = toScreen({ x: windowBox.minX, y: windowBox.maxY });
+    const w1 = toScreen({ x: windowBox.maxX, y: windowBox.minY });
+    ctx.beginPath();
+    ctx.rect(Math.min(w0.x, w1.x), Math.min(w0.y, w1.y), Math.abs(w1.x - w0.x), Math.abs(w1.y - w0.y));
+    ctx.clip();
+  }
+  const minW = {
+    x: windowBox ? Math.max(ctr.x - (gridPxW * 0.5) / Math.max(zoom, 1e-9), windowBox.minX) : ctr.x - (gridPxW * 0.5) / Math.max(zoom, 1e-9),
+    y: windowBox ? Math.max(ctr.y - (gridPxH * 0.5) / Math.max(zoom, 1e-9), windowBox.minY) : ctr.y - (gridPxH * 0.5) / Math.max(zoom, 1e-9),
+  };
+  const maxW = {
+    x: windowBox ? Math.min(ctr.x + (gridPxW * 0.5) / Math.max(zoom, 1e-9), windowBox.maxX) : ctr.x + (gridPxW * 0.5) / Math.max(zoom, 1e-9),
+    y: windowBox ? Math.min(ctr.y + (gridPxH * 0.5) / Math.max(zoom, 1e-9), windowBox.maxY) : ctr.y + (gridPxH * 0.5) / Math.max(zoom, 1e-9),
+  };
   drawDocumentEntitiesFast(
     ctx,
-    doc,
+    areaDoc,
     {
       toScreen,
       zoom,
