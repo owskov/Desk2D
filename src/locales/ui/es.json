@@ -1610,7 +1610,7 @@
   "cmdDesc::Create jogged radius dimension on circle or arc": "Crear cota de radio con recodo en círculo o arco",
   "cmdDesc::Create multiline text annotation block": "Crear bloque de anotación de texto de líneas múltiples",
   "cmdDesc::Create opaque background masking polygon": "Crear polígono opaco de cobertura de fondo",
-  "cmdDesc::Create parallel/concentric offset copies at exact distance": "Crear copias paralelas/concéntricas desfasadas a una distancia exacta",
+  "cmdDesc::Create parallel/concentric offset copies at exact distance (source layer by default)": "Crear copias paralelas/concéntricas desfasadas a una distancia exacta (en la capa de origen de forma predeterminada)",
   "cmdDesc::Create radius dimension on circle or arc": "Crear cota de radio en un círculo o arco",
   "cmdDesc::Create Rectangular, Polar, or Path pattern array of selected objects": "Crear matriz rectangular, polar o de camino de los objetos seleccionados",
   "cmdDesc::Create single-line CAD text annotation": "Crear anotación de texto CAD en una línea",
@@ -5969,6 +5969,7 @@
   "prompt.offset.side": "(Dist.={v0}) Haga clic en el lado hacia el que desfasar:",
   "prompt.offset.next": "(Dist.={v0}) Seleccione el siguiente objeto que desea desfasar o escriba una nueva distancia · Capa: actual:",
   "prompt.offset.nextSource": "(Dist.={v0}) Seleccione el siguiente objeto que desea desfasar o escriba una nueva distancia · Capa: origen:",
+  "prompt.offset.layer": "Indique la opción de capa para objetos desfasados {o0} <{d0}>:",
   "prompt.fillet.first": "(R={v0}) Seleccione primera línea, arco o círculo {o0}:",
   "prompt.fillet.second": "(R={v0}) Seleccione segunda línea, arco o círculo:",
   "prompt.fillet.radius": "Introduzca el radio de empalme ({v0} o más) <{v1}>:",
@@ -10210,5 +10211,9 @@
   "LENGTHEN: Enter a delta length first (positive or negative), then click an object.": "LENGTHEN: Introduzca primero una longitud delta (positiva o negativa) y luego haga clic en un objeto.",
   "LENGTHEN: Enter a percentage greater than 0 first, then click an object.": "LENGTHEN: Introduzca primero un porcentaje mayor que 0 y luego haga clic en un objeto.",
   "LENGTHEN: Enter a total length greater than 0 first, then click an object.": "LENGTHEN: Introduzca primero una longitud total mayor que 0 y luego haga clic en un objeto.",
-  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: La capa \"{layer}\" en las referencias adjuntas no se modifica."
+  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: La capa \"{layer}\" en las referencias adjuntas no se modifica.",
+  "option:OFFSET::Source layer": "Capa de origen",
+  "option:OFFSET::Current layer": "Capa actual",
+  "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET: La capa \"{layer}\" está desactivada o inutilizada — la nueva copia desfasada no será visible hasta que usted active o reutilice esa capa.",
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Escriba Source (Capa de origen) o Current (Capa actual) para la capa de desfase."
 }

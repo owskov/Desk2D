@@ -380,7 +380,7 @@
         "Städa upp korsningar med TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) och JOIN (J).",
         "TRIM och BREAK fungerar även på ellipser, ellipsbågar samt öppna och slutna splines; STRETCH flyttar en ändpunkt på en båge medan den andra änden och båghöjden bevaras; JOIN slår samman kollineära linjer till en linje och bågar på samma cirkel till en båge; och LENGTHEN fungerar på öppna polylinjer (med bevarat centrum och radie på ändbågar) och öppna splines.",
         "Använd BREAKATPOINT för att dela ett objekt vid en enskild vald punkt.",
-        "Skapa parallell geometri med OFFSET (O) eller mönsterkopior med ARRAY (rektangulär, polär eller längs bana).",
+        "Skapa parallell geometri med OFFSET (O) — kopior läggs på källobjektets lager som standard (växla till Aktuellt lager på kommandoraden vid behov; ditt val sparas) — eller skapa mönsterkopior med ARRAY (rektangulär, polär eller längs bana).",
         "Markera valfritt objekt i viloläge för att visa blå grepp; klicka på ett grepp för att sträcka ändpunkter, centrum eller radier direkt.",
         "Använd MATCHPROP (MA) för att kopiera lager/färg/linjetyp mellan objekt och OVERKILL för att ta bort överlappande dubblettlinjer.",
         "ERASE (E) fungerar på båda sätten: välj objekt först och tryck Delete eller ERASE, eller starta ERASE först, klicka eller dra en fönster- eller korsningsram för att lägga till (håll ned Shift när du klickar eller drar en ram för att ta bort), och tryck sedan Enter, högerklicka eller klicka på Radera för att ta bort dem tillsammans i ett Ångra-steg (Esc avbryter). Använd OOPS för att återställa de senast raderade objekten.",

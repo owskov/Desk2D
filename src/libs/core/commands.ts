@@ -54,7 +54,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'ROTATE', aliases: ['RO'], label: 'Rotate', category: 'modify', description: 'Rotate selected objects around base point' },
   { name: 'SCALE', aliases: ['SC'], label: 'Scale', category: 'modify', description: 'Scale selected objects uniformly around base point' },
   { name: 'MIRROR', aliases: ['MI'], label: 'Mirror', category: 'modify', description: 'Mirror selected objects across 2-point reflection line' },
-  { name: 'OFFSET', aliases: ['O'], label: 'Offset', category: 'modify', description: 'Create parallel/concentric offset copies at exact distance' },
+  { name: 'OFFSET', aliases: ['O'], label: 'Offset', category: 'modify', description: 'Create parallel/concentric offset copies at exact distance (source layer by default)' },
   { name: 'TRIM', aliases: ['TR'], label: 'Trim', category: 'modify', description: 'Trim lines, arcs, circles & polylines at intersections' },
   { name: 'EXTEND', aliases: ['EX'], label: 'Extend', category: 'modify', description: 'Extend lines, arcs & polylines to nearest boundary' },
   { name: 'FILLET', aliases: ['F'], label: 'Fillet', category: 'modify', description: 'Round corner between two lines with tangent arc (or R=0 sharp corner)' },

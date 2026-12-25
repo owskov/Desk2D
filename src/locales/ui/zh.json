@@ -1573,7 +1573,7 @@
   "cmdDesc::Create jogged radius dimension on circle or arc": "为圆或圆弧创建折弯半径标注",
   "cmdDesc::Create multiline text annotation block": "创建多行文字注释块",
   "cmdDesc::Create opaque background masking polygon": "创建不透明背景遮罩多边形",
-  "cmdDesc::Create parallel/concentric offset copies at exact distance": "按精确距离创建平行/同心偏移副本",
+  "cmdDesc::Create parallel/concentric offset copies at exact distance (source layer by default)": "按精确距离创建平行/同心偏移副本（默认放在源图层）",
   "cmdDesc::Create radius dimension on circle or arc": "为圆或圆弧创建半径标注",
   "cmdDesc::Create Rectangular, Polar, or Path pattern array of selected objects": "创建选定对象的矩形、环形或路径阵列",
   "cmdDesc::Create single-line CAD text annotation": "创建单行 CAD 文字注释",
@@ -5959,6 +5959,7 @@
   "prompt.offset.side": "(距离={v0}) 单击要偏移的一侧：",
   "prompt.offset.next": "(距离={v0}) 选择下一个要偏移的对象或输入新距离 · 图层：当前图层：",
   "prompt.offset.nextSource": "(距离={v0}) 选择下一个要偏移的对象或输入新距离 · 图层：源图层：",
+  "prompt.offset.layer": "指定偏移对象的图层选项 {o0} <{d0}>：",
   "prompt.fillet.first": "(R={v0}) 选择第一条直线、圆弧或圆 {o0}：",
   "prompt.fillet.second": "(R={v0}) 选择第二条直线、圆弧或圆：",
   "prompt.fillet.radius": "输入圆角半径（{v0} 或更大）<{v1}>：",
@@ -10278,5 +10279,9 @@
   "LENGTHEN: Enter a delta length first (positive or negative), then click an object.": "LENGTHEN：请先输入长度增量（正值或负值），然后单击对象。",
   "LENGTHEN: Enter a percentage greater than 0 first, then click an object.": "LENGTHEN：请先输入大于 0 的百分比，然后单击对象。",
   "LENGTHEN: Enter a total length greater than 0 first, then click an object.": "LENGTHEN：请先输入大于 0 的总长度，然后单击对象。",
-  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}：附加参照中的图层“{layer}”保持不变。"
+  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}：附加参照中的图层“{layer}”保持不变。",
+  "option:OFFSET::Source layer": "源图层",
+  "option:OFFSET::Current layer": "当前图层",
+  "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET：图层“{layer}”已关闭或冻结——在打开或解冻该图层之前，新的偏移副本不可见。",
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET：请为偏移图层输入 Source（源图层）或 Current（当前图层）。"
 }

@@ -1154,6 +1154,9 @@ function applyCmdResult(result: CommandActionResult, ctx: RuntimeCtx, sourceCmdN
   if (res.nextState === null && sourceCmdName !== 'SELECTALL') {
     ctx.selection = new Set();
   }
+  if (!rejected && res.outcome?.tone === 'warn' && res.outcome.summary) {
+    appendLispOutput(ctx, res.outcome.summary);
+  }
   if (res.exportAction) {
     ctx.requestedActions.push(res.exportAction);
     ctx.requestedHostActions.push({ action: res.exportAction, doc: ctx.doc, seq: ctx.mutationSeq });
@@ -1380,7 +1383,7 @@ function runLispCommand(args: LispValue[], ctx: RuntimeCtx): LispValue {
       }
       const startName = resolvedCmd;
       const begin = (sel: ReadonlySet<string>) =>
-        startName === ARRAY_CLI_CMD ? startArrayPrompts(ctx.doc, sel, arrayPreset) : startCommand(startName, ctx.doc, sel);
+        startName === ARRAY_CLI_CMD ? startArrayPrompts(ctx.doc, sel, arrayPreset) : startCommand(startName, ctx.doc, sel, { fromScript: true });
       let res = begin(ctx.selection);
       // Objects selected before the run act as PICKFIRST and skip "Select objects:". When the code passes its
       // own selection right after the command name (`(command "MOVE" ss "" p1 p2)`), ask for it instead.

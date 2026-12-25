@@ -100,6 +100,7 @@ export const PROMPT_KEYS: ReadonlyArray<readonly [key: string, template: string]
   ['prompt.offset.side', '(Dist={v0}) Click side to offset:'],
   ['prompt.offset.next', '(Dist={v0}) Select next object to offset or type new distance · Layer: Current:'],
   ['prompt.offset.nextSource', '(Dist={v0}) Select next object to offset or type new distance · Layer: Source:'],
+  ['prompt.offset.layer', 'Enter layer option for offset objects {o0} <{d0}>:'],
   // FILLET
   ['prompt.fillet.first', '(R={v0}) First line/arc/circle {o0}:'],
   ['prompt.fillet.second', '(R={v0}) Second line/arc/circle:'],

@@ -1610,7 +1610,7 @@
   "cmdDesc::Create jogged radius dimension on circle or arc": "Cria cota de raio com desvio em círculo ou arco",
   "cmdDesc::Create multiline text annotation block": "Cria bloco de anotação de texto multilinha",
   "cmdDesc::Create opaque background masking polygon": "Cria polígono de máscara de fundo opaco",
-  "cmdDesc::Create parallel/concentric offset copies at exact distance": "Cria cópias paralelas/concêntricas por deslocamento à distância exata",
+  "cmdDesc::Create parallel/concentric offset copies at exact distance (source layer by default)": "Cria cópias paralelas/concêntricas por deslocamento à distância exata (na camada de origem por padrão)",
   "cmdDesc::Create radius dimension on circle or arc": "Cria cota de raio em círculo ou arco",
   "cmdDesc::Create Rectangular, Polar, or Path pattern array of selected objects": "Cria matriz retangular, polar ou de caminho dos objetos selecionados",
   "cmdDesc::Create single-line CAD text annotation": "Cria anotação de texto CAD de linha única",
@@ -5969,6 +5969,7 @@
   "prompt.offset.side": "(Distância={v0}) Clique no lado para onde deslocar:",
   "prompt.offset.next": "(Distância={v0}) Selecione o próximo objeto a deslocar ou digite uma nova distância · Camada: camada atual:",
   "prompt.offset.nextSource": "(Distância={v0}) Selecione o próximo objeto a deslocar ou digite uma nova distância · Camada: camada de origem:",
+  "prompt.offset.layer": "Indique a opção de camada para objetos deslocados {o0} <{d0}>:",
   "prompt.fillet.first": "(R={v0}) Selecione primeira linha, arco ou círculo {o0}:",
   "prompt.fillet.second": "(R={v0}) Selecione segunda linha, arco ou círculo:",
   "prompt.fillet.radius": "Digite o raio de concordância ({v0} ou mais) <{v1}>:",
@@ -10210,5 +10211,9 @@
   "LENGTHEN: Enter a delta length first (positive or negative), then click an object.": "LENGTHEN: Digite primeiro um incremento de comprimento (positivo ou negativo) e depois clique em um objeto.",
   "LENGTHEN: Enter a percentage greater than 0 first, then click an object.": "LENGTHEN: Digite primeiro um percentual maior que 0 e depois clique em um objeto.",
   "LENGTHEN: Enter a total length greater than 0 first, then click an object.": "LENGTHEN: Digite primeiro um comprimento total maior que 0 e depois clique em um objeto.",
-  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: A camada \"{layer}\" nas referências anexadas permanece inalterada."
+  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: A camada \"{layer}\" nas referências anexadas permanece inalterada.",
+  "option:OFFSET::Source layer": "Camada de origem",
+  "option:OFFSET::Current layer": "Camada atual",
+  "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET: A camada \"{layer}\" está desligada ou congelada — a nova cópia deslocada não ficará visível até que você ligue ou descongele essa camada.",
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Digite Source (Camada de origem) ou Current (Camada atual) para a camada de deslocamento."
 }

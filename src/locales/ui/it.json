@@ -1610,7 +1610,7 @@
   "cmdDesc::Create jogged radius dimension on circle or arc": "Crea una quota raggio con linea spezzata su un cerchio o arco",
   "cmdDesc::Create multiline text annotation block": "Crea un blocco di annotazione testo multilinea",
   "cmdDesc::Create opaque background masking polygon": "Crea un poligono coprente opaco di mascheramento sfondo",
-  "cmdDesc::Create parallel/concentric offset copies at exact distance": "Crea copie offset parallele/concentriche a distanza esatta",
+  "cmdDesc::Create parallel/concentric offset copies at exact distance (source layer by default)": "Crea copie offset parallele/concentriche a distanza esatta (sul layer di origine per impostazione predefinita)",
   "cmdDesc::Create radius dimension on circle or arc": "Crea una quota raggio su un cerchio o arco",
   "cmdDesc::Create Rectangular, Polar, or Path pattern array of selected objects": "Crea una serie rettangolare, polare o lungo percorso degli oggetti selezionati",
   "cmdDesc::Create single-line CAD text annotation": "Crea un'annotazione di testo CAD a riga singola",
@@ -5969,6 +5969,7 @@
   "prompt.offset.side": "(Dist.={v0}) Fai clic sul lato dell'offset:",
   "prompt.offset.next": "(Dist.={v0}) Seleziona l'oggetto successivo di cui eseguire l'offset o digita una nuova distanza · Layer: corrente:",
   "prompt.offset.nextSource": "(Dist.={v0}) Seleziona l'oggetto successivo di cui eseguire l'offset o digita una nuova distanza · Layer: origine:",
+  "prompt.offset.layer": "Specificare l'opzione di layer per gli oggetti di offset {o0} <{d0}>:",
   "prompt.fillet.first": "(R={v0}) Seleziona prima linea, arco o cerchio {o0}:",
   "prompt.fillet.second": "(R={v0}) Seleziona seconda linea, arco o cerchio:",
   "prompt.fillet.radius": "Inserisci il raggio di raccordo ({v0} o più) <{v1}>:",
@@ -10210,5 +10211,9 @@
   "LENGTHEN: Enter a delta length first (positive or negative), then click an object.": "LENGTHEN: Inserisci prima una lunghezza delta (positiva o negativa), poi fai clic su un oggetto.",
   "LENGTHEN: Enter a percentage greater than 0 first, then click an object.": "LENGTHEN: Inserisci prima una percentuale maggiore di 0, poi fai clic su un oggetto.",
   "LENGTHEN: Enter a total length greater than 0 first, then click an object.": "LENGTHEN: Inserisci prima una lunghezza totale maggiore di 0, poi fai clic su un oggetto.",
-  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: Il layer \"{layer}\" nei riferimenti allegati rimane invariato."
+  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: Il layer \"{layer}\" nei riferimenti allegati rimane invariato.",
+  "option:OFFSET::Source layer": "Layer origine",
+  "option:OFFSET::Current layer": "Layer corrente",
+  "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET: Il layer \"{layer}\" è spento o congelato — la nuova copia di offset non è visibile finché non si accende o si scongela tale layer.",
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Inserire Source (Layer origine) o Current (Layer corrente) per il layer di offset."
 }

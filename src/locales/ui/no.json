@@ -1610,7 +1610,7 @@
   "cmdDesc::Create jogged radius dimension on circle or arc": "Opprett knekket radiusmålsetting på sirkel eller bue",
   "cmdDesc::Create multiline text annotation block": "Opprett flerlinje tekstmerknad",
   "cmdDesc::Create opaque background masking polygon": "Opprett ugjennomsiktig bakgrunnsmaskerende polygon (dekkflate)",
-  "cmdDesc::Create parallel/concentric offset copies at exact distance": "Opprett parallelle/konsentriske forskyvningskopier i eksakt avstand",
+  "cmdDesc::Create parallel/concentric offset copies at exact distance (source layer by default)": "Opprett parallelle/konsentriske forskyvningskopier i eksakt avstand (på kildelaget som standard)",
   "cmdDesc::Create radius dimension on circle or arc": "Opprett radiusmålsetting på sirkel eller bue",
   "cmdDesc::Create Rectangular, Polar, or Path pattern array of selected objects": "Opprett rektangulær, polar eller banematrise av valgte objekter",
   "cmdDesc::Create single-line CAD text annotation": "Opprett enkeltlinje CAD-tekstmerknad",
@@ -5969,6 +5969,7 @@
   "prompt.offset.side": "(Avstand={v0}) Klikk på siden det skal forskyves mot:",
   "prompt.offset.next": "(Avstand={v0}) Velg neste objekt som skal forskyves, eller skriv ny avstand · Lag: gjeldende lag:",
   "prompt.offset.nextSource": "(Avstand={v0}) Velg neste objekt som skal forskyves, eller skriv ny avstand · Lag: kildeobjektets lag:",
+  "prompt.offset.layer": "Velg lagvalg for forskjøvne objekter {o0} <{d0}>:",
   "prompt.fillet.first": "(R={v0}) Velg første linje, bue eller sirkel {o0}:",
   "prompt.fillet.second": "(R={v0}) Velg andre linje, bue eller sirkel:",
   "prompt.fillet.radius": "Angi avrundingsradius ({v0} eller mer) <{v1}>:",
@@ -10210,5 +10211,9 @@
   "LENGTHEN: Enter a delta length first (positive or negative), then click an object.": "LENGTHEN: Skriv først inn en lengdeendring (positiv eller negativ), og klikk deretter på et objekt.",
   "LENGTHEN: Enter a percentage greater than 0 first, then click an object.": "LENGTHEN: Skriv først inn en prosent større enn 0, og klikk deretter på et objekt.",
   "LENGTHEN: Enter a total length greater than 0 first, then click an object.": "LENGTHEN: Skriv først inn en totallengde større enn 0, og klikk deretter på et objekt.",
-  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: Laget \"{layer}\" i vedlagte referanser forblir uendret."
+  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: Laget \"{layer}\" i vedlagte referanser forblir uendret.",
+  "option:OFFSET::Source layer": "Kildelag",
+  "option:OFFSET::Current layer": "Gjeldende lag",
+  "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET: Laget \"{layer}\" er slått av eller frosset — den nye forskyvningskopien vises ikke før du slår på eller tiner laget.",
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Skriv Source (Kildelag) eller Current (Gjeldende lag) for forskyvningslaget."
 }

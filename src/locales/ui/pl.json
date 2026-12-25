@@ -1610,7 +1610,7 @@
   "cmdDesc::Create jogged radius dimension on circle or arc": "Utwórz łamany wymiar promienia na okręgu lub łuku",
   "cmdDesc::Create multiline text annotation block": "Utwórz opis tekstowy wielowierszowy (MTEXT)",
   "cmdDesc::Create opaque background masking polygon": "Utwórz nieprzezroczysty wielobok maskujący tło (przykrycie)",
-  "cmdDesc::Create parallel/concentric offset copies at exact distance": "Utwórz równoległe lub współśrodkowe odsunięcia w zadanej odległości",
+  "cmdDesc::Create parallel/concentric offset copies at exact distance (source layer by default)": "Utwórz równoległe lub współśrodkowe odsunięcia w zadanej odległości (domyślnie na warstwie źródłowej)",
   "cmdDesc::Create radius dimension on circle or arc": "Utwórz wymiar promienia na okręgu lub łuku",
   "cmdDesc::Create Rectangular, Polar, or Path pattern array of selected objects": "Utwórz szyk prostokątny, kołowy lub wzdłuż ścieżki z zaznaczonych obiektów",
   "cmdDesc::Create single-line CAD text annotation": "Utwórz jednowierszowy opis tekstowy CAD",
@@ -5969,6 +5969,7 @@
   "prompt.offset.side": "(Odl.={v0}) Kliknij stronę odsunięcia:",
   "prompt.offset.next": "(Odl.={v0}) Wybierz kolejny obiekt do odsunięcia lub wpisz nową odległość · Warstwa: bieżąca:",
   "prompt.offset.nextSource": "(Odl.={v0}) Wybierz kolejny obiekt do odsunięcia lub wpisz nową odległość · Warstwa: źródłowa:",
+  "prompt.offset.layer": "Wybierz opcję warstwy dla odsuniętych obiektów {o0} <{d0}>:",
   "prompt.fillet.first": "(R={v0}) Wybierz pierwszą linię, łuk lub okrąg {o0}:",
   "prompt.fillet.second": "(R={v0}) Wybierz drugą linię, łuk lub okrąg:",
   "prompt.fillet.radius": "Podaj promień zaokrąglenia ({v0} lub więcej) <{v1}>:",
@@ -10210,5 +10211,9 @@
   "LENGTHEN: Enter a delta length first (positive or negative), then click an object.": "LENGTHEN: Najpierw wpisz przyrost długości (dodatni lub ujemny), a potem kliknij obiekt.",
   "LENGTHEN: Enter a percentage greater than 0 first, then click an object.": "LENGTHEN: Najpierw wpisz wartość procentową większą od 0, a potem kliknij obiekt.",
   "LENGTHEN: Enter a total length greater than 0 first, then click an object.": "LENGTHEN: Najpierw wpisz długość całkowitą większą od 0, a potem kliknij obiekt.",
-  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: Warstwa „{layer}” w dołączonych odnośnikach pozostaje bez zmian."
+  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: Warstwa „{layer}” w dołączonych odnośnikach pozostaje bez zmian.",
+  "option:OFFSET::Source layer": "Warstwa źródłowa",
+  "option:OFFSET::Current layer": "Bieżąca warstwa",
+  "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET: Warstwa „{layer}” jest wyłączona lub zamrożona — nowa odsunięta kopia nie będzie widoczna, dopóki nie włączysz lub nie odmrozisz tej warstwy.",
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Wpisz Source (Warstwa źródłowa) lub Current (Bieżąca warstwa) dla warstwy odsunięcia."
 }

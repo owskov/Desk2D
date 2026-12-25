@@ -1025,7 +1025,7 @@
   "cmdDesc::Create jogged radius dimension on circle or arc": "Opret knækket radiusmålsætning på cirkel eller bue",
   "cmdDesc::Create multiline text annotation block": "Opret flerlinjet tekstblok",
   "cmdDesc::Create opaque background masking polygon": "Opret dækkende baggrundsmaske-polygon (dækflade)",
-  "cmdDesc::Create parallel/concentric offset copies at exact distance": "Opret parallelle/koncentriske forskydningskopier i nøjagtig afstand",
+  "cmdDesc::Create parallel/concentric offset copies at exact distance (source layer by default)": "Opret parallelle/koncentriske forskydningskopier i nøjagtig afstand (på kildelaget som standard)",
   "cmdDesc::Create radius dimension on circle or arc": "Opret radiusmålsætning på cirkel eller bue",
   "cmdDesc::Create Rectangular, Polar, or Path pattern array of selected objects": "Opret rektangulært, polært eller stibaseret mønster af valgte objekter",
   "cmdDesc::Create single-line CAD text annotation": "Opret enkeltlinjet CAD-tekst",
@@ -5384,6 +5384,7 @@
   "prompt.offset.side": "({v0}) Klik på den ønskede side:",
   "prompt.offset.next": "({v0}) Vælg objekt eller angiv afstand · Lag: Aktivt lag:",
   "prompt.offset.nextSource": "({v0}) Vælg objekt eller angiv afstand · Lag: Kildelag:",
+  "prompt.offset.layer": "Vælg lag til forskydningskopier {o0} <{d0}>:",
   "prompt.fillet.first": "(R={v0}) Vælg første linje, bue eller cirkel {o0}:",
   "prompt.fillet.second": "(R={v0}) Vælg anden linje, bue eller cirkel:",
   "prompt.fillet.radius": "Angiv afrundingsradius ({v0} eller mere) <{v1}>:",
@@ -10269,5 +10270,9 @@
   "LENGTHEN: Enter a delta length first (positive or negative), then click an object.": "LENGTHEN: Indtast først en længdeændring (positiv eller negativ), og klik derefter på et objekt.",
   "LENGTHEN: Enter a percentage greater than 0 first, then click an object.": "LENGTHEN: Indtast først en procent større end 0, og klik derefter på et objekt.",
   "LENGTHEN: Enter a total length greater than 0 first, then click an object.": "LENGTHEN: Indtast først en samlet længde større end 0, og klik derefter på et objekt.",
-  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: Laget \"{layer}\" i vedhæftede referencer ændres ikke."
+  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: Laget \"{layer}\" i vedhæftede referencer ændres ikke.",
+  "option:OFFSET::Source layer": "Kildelag",
+  "option:OFFSET::Current layer": "Aktivt lag",
+  "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET: Laget \"{layer}\" er slukket eller frosset — den nye forskydningskopi kan ikke ses, før du tænder eller tør laget op.",
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Skriv Source (Kildelag) eller Current (Aktivt lag) for forskydningslaget."
 }

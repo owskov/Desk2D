@@ -1610,7 +1610,7 @@
   "cmdDesc::Create jogged radius dimension on circle or arc": "Verkürzte Radiusbemaßung an Kreis oder Bogen erstellen",
   "cmdDesc::Create multiline text annotation block": "Mehrzeiligen Beschriftungstext (MText) erstellen",
   "cmdDesc::Create opaque background masking polygon": "Undurchsichtiges Abdeckpolygon (Wipeout) erstellen",
-  "cmdDesc::Create parallel/concentric offset copies at exact distance": "Parallele/konzentrische Kopien im exakten Abstand versetzen",
+  "cmdDesc::Create parallel/concentric offset copies at exact distance (source layer by default)": "Parallele/konzentrische Kopien im exakten Abstand versetzen (standardmäßig auf dem Quelllayer)",
   "cmdDesc::Create radius dimension on circle or arc": "Radiusbemaßung an Kreis oder Bogen erstellen",
   "cmdDesc::Create Rectangular, Polar, or Path pattern array of selected objects": "Rechteck-, Polar- oder Pfadreihe aus ausgewählten Objekten erstellen",
   "cmdDesc::Create single-line CAD text annotation": "Einzeilige CAD-Textbeschriftung erstellen",
@@ -5969,6 +5969,7 @@
   "prompt.offset.side": "(Abstand={v0}) Seite zum Versetzen anklicken:",
   "prompt.offset.next": "(Abstand={v0}) Nächstes zu versetzendes Objekt wählen oder neuen Abstand eingeben · Layer: aktueller Layer:",
   "prompt.offset.nextSource": "(Abstand={v0}) Nächstes zu versetzendes Objekt wählen oder neuen Abstand eingeben · Layer: Quelllayer:",
+  "prompt.offset.layer": "Layer-Option für versetzte Objekte wählen {o0} <{d0}>:",
   "prompt.fillet.first": "(R={v0}) Erste Linie, ersten Bogen oder Kreis wählen {o0}:",
   "prompt.fillet.second": "(R={v0}) Zweite Linie, zweiten Bogen oder Kreis wählen:",
   "prompt.fillet.radius": "Abrundungsradius eingeben ({v0} oder mehr) <{v1}>:",
@@ -10210,5 +10211,9 @@
   "LENGTHEN: Enter a delta length first (positive or negative), then click an object.": "LENGTHEN: Geben Sie zuerst eine Längenänderung ein (positiv oder negativ) und klicken Sie dann auf ein Objekt.",
   "LENGTHEN: Enter a percentage greater than 0 first, then click an object.": "LENGTHEN: Geben Sie zuerst einen Prozentwert größer als 0 ein und klicken Sie dann auf ein Objekt.",
   "LENGTHEN: Enter a total length greater than 0 first, then click an object.": "LENGTHEN: Geben Sie zuerst eine Gesamtlänge größer als 0 ein und klicken Sie dann auf ein Objekt.",
-  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: Layer \"{layer}\" in angehängten Referenzen bleibt unverändert."
+  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: Layer \"{layer}\" in angehängten Referenzen bleibt unverändert.",
+  "option:OFFSET::Source layer": "Quelllayer",
+  "option:OFFSET::Current layer": "Aktueller Layer",
+  "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET: Der Layer \"{layer}\" ist ausgeschaltet oder gefroren — die neue Versatzkopie ist erst sichtbar, wenn Sie diesen Layer einschalten oder auftauen.",
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Geben Sie Source (Quelllayer) oder Current (Aktueller Layer) für den Versatzlayer ein."
 }

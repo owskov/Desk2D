@@ -1610,7 +1610,7 @@
   "cmdDesc::Create jogged radius dimension on circle or arc": "Créer une cote de rayon raccourcie sur un cercle ou un arc",
   "cmdDesc::Create multiline text annotation block": "Créer un bloc d'annotation texte multiligne",
   "cmdDesc::Create opaque background masking polygon": "Créer un polygone de masquage opaque d'arrière-plan",
-  "cmdDesc::Create parallel/concentric offset copies at exact distance": "Créer des copies décalées parallèles/concentriques à une distance exacte",
+  "cmdDesc::Create parallel/concentric offset copies at exact distance (source layer by default)": "Créer des copies décalées parallèles/concentriques à une distance exacte (sur le calque source par défaut)",
   "cmdDesc::Create radius dimension on circle or arc": "Créer une cote de rayon sur un cercle ou un arc",
   "cmdDesc::Create Rectangular, Polar, or Path pattern array of selected objects": "Créer un réseau rectangulaire, polaire ou le long d'une trajectoire des objets sélectionnés",
   "cmdDesc::Create single-line CAD text annotation": "Créer une annotation texte CAO monoligne",
@@ -5969,6 +5969,7 @@
   "prompt.offset.side": "(Dist.={v0}) Cliquez du côté où décaler :",
   "prompt.offset.next": "(Dist.={v0}) Sélectionnez l'objet suivant à décaler ou saisissez une nouvelle distance · Calque : courant :",
   "prompt.offset.nextSource": "(Dist.={v0}) Sélectionnez l'objet suivant à décaler ou saisissez une nouvelle distance · Calque : source :",
+  "prompt.offset.layer": "Indiquez l'option de calque pour les objets décalés {o0} <{d0}> :",
   "prompt.fillet.first": "(R={v0}) Sélectionnez la première ligne, le premier arc ou cercle {o0} :",
   "prompt.fillet.second": "(R={v0}) Sélectionnez la deuxième ligne, le deuxième arc ou cercle :",
   "prompt.fillet.radius": "Saisissez le rayon de raccord ({v0} ou plus) <{v1}> :",
@@ -10210,5 +10211,9 @@
   "LENGTHEN: Enter a delta length first (positive or negative), then click an object.": "LENGTHEN : Saisissez d’abord une longueur delta (positive ou négative), puis cliquez sur un objet.",
   "LENGTHEN: Enter a percentage greater than 0 first, then click an object.": "LENGTHEN : Saisissez d’abord un pourcentage supérieur à 0, puis cliquez sur un objet.",
   "LENGTHEN: Enter a total length greater than 0 first, then click an object.": "LENGTHEN : Saisissez d’abord une longueur totale supérieure à 0, puis cliquez sur un objet.",
-  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd} : Le calque « {layer} » dans les références attachées reste inchangé."
+  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd} : Le calque « {layer} » dans les références attachées reste inchangé.",
+  "option:OFFSET::Source layer": "Calque source",
+  "option:OFFSET::Current layer": "Calque courant",
+  "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET : Le calque « {layer} » est désactivé ou gelé — la nouvelle copie décalée ne sera pas visible tant que vous n'aurez pas activé ou libéré ce calque.",
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET : Saisissez Source (Calque source) ou Current (Calque courant) pour le calque de décalage."
 }

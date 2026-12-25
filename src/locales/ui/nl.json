@@ -1610,7 +1610,7 @@
   "cmdDesc::Create jogged radius dimension on circle or arc": "Plaats een geknikte straalmaatvoering op een cirkel of boog",
   "cmdDesc::Create multiline text annotation block": "Plaats een meerregelig tekstannotatieblok",
   "cmdDesc::Create opaque background masking polygon": "Maak een dekkende achtergrond-maskeerveelhoek",
-  "cmdDesc::Create parallel/concentric offset copies at exact distance": "Maak evenwijdige/concentrische offsetkopieën op exacte afstand",
+  "cmdDesc::Create parallel/concentric offset copies at exact distance (source layer by default)": "Maak evenwijdige/concentrische offsetkopieën op exacte afstand (standaard op de bronlaag)",
   "cmdDesc::Create radius dimension on circle or arc": "Plaats een straalmaatvoering op een cirkel of boog",
   "cmdDesc::Create Rectangular, Polar, or Path pattern array of selected objects": "Maak een rechthoekige, polaire of padreeks van geselecteerde objecten",
   "cmdDesc::Create single-line CAD text annotation": "Plaats een eenregelige CAD-tekstannotatie",
@@ -5969,6 +5969,7 @@
   "prompt.offset.side": "(Afstand={v0}) Klik op de offsetzijde:",
   "prompt.offset.next": "(Afstand={v0}) Selecteer het volgende te offsetten object of typ een nieuwe afstand · Laag: actieve laag:",
   "prompt.offset.nextSource": "(Afstand={v0}) Selecteer het volgende te offsetten object of typ een nieuwe afstand · Laag: bronlaag:",
+  "prompt.offset.layer": "Kies laagoptie voor offsetobjecten {o0} <{d0}>:",
   "prompt.fillet.first": "(R={v0}) Selecteer eerste lijn, boog of cirkel {o0}:",
   "prompt.fillet.second": "(R={v0}) Selecteer tweede lijn, boog of cirkel:",
   "prompt.fillet.radius": "Voer de afrondingsstraal in ({v0} of meer) <{v1}>:",
@@ -10210,5 +10211,9 @@
   "LENGTHEN: Enter a delta length first (positive or negative), then click an object.": "LENGTHEN: Voer eerst een lengteverandering in (positief of negatief) en klik daarna op een object.",
   "LENGTHEN: Enter a percentage greater than 0 first, then click an object.": "LENGTHEN: Voer eerst een percentage groter dan 0 in en klik daarna op een object.",
   "LENGTHEN: Enter a total length greater than 0 first, then click an object.": "LENGTHEN: Voer eerst een totale lengte groter dan 0 in en klik daarna op een object.",
-  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: Laag \"{layer}\" in gekoppelde referenties blijft ongewijzigd."
+  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: Laag \"{layer}\" in gekoppelde referenties blijft ongewijzigd.",
+  "option:OFFSET::Source layer": "Bronlaag",
+  "option:OFFSET::Current layer": "Huidige laag",
+  "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET: Laag \"{layer}\" staat uit of is bevroren — de nieuwe offsetkopie is pas zichtbaar wanneer u die laag aanzet of ontdooit.",
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Voer Source (Bronlaag) of Current (Huidige laag) in voor de offsetlaag."
 }
