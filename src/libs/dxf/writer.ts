@@ -52,6 +52,7 @@ import {
   BlockDefinition,
   CadDocument,
   CadEntity,
+  collectModelOnlyBlockNames,
   computeDimensionGeometry,
   computeDimensionTextPos,
   computeDimensionTicks,
@@ -1189,6 +1190,7 @@ function* writeEntity(
   inPaperSpace = false,
   styleTable?: DxfStyleExportTable,
   depth = 0,
+  skipAnnotativeScale = inPaperSpace,
 ): Generator<void> {
   if (depth > 8) return;
   const isClipped = activeClips.length > 0;
@@ -1500,7 +1502,7 @@ function* writeEntity(
 
     case 'text': {
       const resolved = evaluateFieldText(e.fieldExpr || e.text, doc, e);
-      const effH = effectiveTextHeight(doc, e, inPaperSpace);
+      const effH = effectiveTextHeight(doc, e, skipAnnotativeScale);
       const styleEntry = resolveEntityDxfStyle(styleTable, doc, e);
       const tStyle = styleEntry?.style;
       const effStyle = tStyle ?? styleTable?.standard;
@@ -1531,9 +1533,9 @@ function* writeEntity(
 
     case 'mtext': {
       const resolved = evaluateFieldText(e.fieldExpr || e.text, doc, e);
-      const effH = effectiveTextHeight(doc, e, inPaperSpace);
-      const effW = effectiveMTextWidth(doc, e, inPaperSpace);
-      const annoScale = inPaperSpace ? 1 : getAnnotativeScaleFactor(doc, e);
+      const effH = effectiveTextHeight(doc, e, skipAnnotativeScale);
+      const effW = effectiveMTextWidth(doc, e, skipAnnotativeScale);
+      const annoScale = skipAnnotativeScale ? 1 : getAnnotativeScaleFactor(doc, e);
       const styleEntry = resolveEntityDxfStyle(styleTable, doc, e);
       if (isClipped) {
         for (const line of mtextLineBaselines(e, resolved, effH)) {
@@ -1586,7 +1588,7 @@ function* writeEntity(
         try {
           for (const ch of children) {
             if (ch.visible === false) continue;
-            yield* writeEntity(b, ch, doc, ownerHandle, activeClips, anonDimBlocks, inPaperSpace, styleTable, depth + 1);
+            yield* writeEntity(b, ch, doc, ownerHandle, activeClips, anonDimBlocks, inPaperSpace, styleTable, depth + 1, skipAnnotativeScale);
           }
         } finally {
           if (hasClip) activeClips.pop();
@@ -2231,7 +2233,7 @@ function* writeEntity(
           for (const ch of e.entities) {
             if (++childIndex % 256 === 0) yield;
             const styled = boundXrefChild(e, ch);
-            if (styled) yield* writeEntity(b, transformEntityByMatrix(styled, m), doc, ownerHandle, activeClips, anonDimBlocks, inPaperSpace, styleTable, depth + 1);
+            if (styled) yield* writeEntity(b, transformEntityByMatrix(styled, m), doc, ownerHandle, activeClips, anonDimBlocks, inPaperSpace, styleTable, depth + 1, skipAnnotativeScale);
           }
         } finally {
           if (hasClip) activeClips.pop();
@@ -2417,7 +2419,9 @@ function* buildDxfSteps(
   const names = handleSeq.names!;
   const b = new DxfBuilder(handleSeq);
   const anonDimBlocks: AnonDimBlockSpec[] = [];
-  const blockList: BlockDefinition[] = Object.values(doc.blocks);
+  const blockEntries = Object.entries(doc.blocks);
+  const blockList: BlockDefinition[] = blockEntries.map(([, blk]) => blk);
+  const modelOnlyBlocks = collectModelOnlyBlockNames(doc);
   const styleTable = buildDxfStyleExportTable(doc);
 
   // Pre-allocate BLOCK_RECORD, LAYER, & native AC1015 OBJECTS/LAYOUT handles so every entity, VIEWPORT, BLOCK, ENDBLK, and LAYOUT links 1-to-1!
@@ -2486,8 +2490,9 @@ function* buildDxfSteps(
     emitDesk2dBlockData(userBlocksBuilder, blk);
     // A clipped XREF copy's picture is written clipped, as it was when the XREF was bound (dxf-xref-tab-01).
     const blockClip = XREF_BLOCK_CLIPS.get(blk);
+    const skipBlockAnnoScale = !modelOnlyBlocks.has(blockEntries[bi][0]);
     for (const child of blk.entities) {
-      yield* writeEntity(userBlocksBuilder, child, doc, blkRecHandle, blockClip ? [blockClip] : [], anonDimBlocks, false, styleTable);
+      yield* writeEntity(userBlocksBuilder, child, doc, blkRecHandle, blockClip ? [blockClip] : [], anonDimBlocks, false, styleTable, 0, skipBlockAnnoScale);
       if (++processed % 256 === 0) yield;
     }
     if (blk.attDefs && blk.attDefs.length > 0) {

@@ -366,6 +366,55 @@ export function effectiveMTextWidth(
 }
 
 /**
+ * Canonical `doc.blocks` keys referenced (directly or nested) in model space (`doc.entities`)
+ * and NEVER referenced (directly or nested) on any paper layout (`layout.paperEntities`).
+ *
+ * DXF/DWG/WBLOCK writers only apply model `annotativeScale` to block definitions in this set,
+ * so paper-space title blocks, shared blocks, nested paper blocks, and unused blocks keep raw height.
+ */
+export function collectModelOnlyBlockNames(doc: CadDocument): Set<string> {
+  const blocks = doc.blocks;
+  if (!blocks) return new Set();
+  const keyByLower = new Map<string, string>();
+  for (const k of Object.keys(blocks)) keyByLower.set(k.toLowerCase(), k);
+
+  const resolveKey = (name: string): string | undefined => {
+    if (Object.prototype.hasOwnProperty.call(blocks, name)) return name;
+    return keyByLower.get(name.toLowerCase());
+  };
+
+  const collectFrom = (entities: readonly CadEntity[], target: Set<string>): void => {
+    const stack: CadEntity[] = [...entities];
+    while (stack.length > 0) {
+      const e = stack.pop()!;
+      if (e.type === 'insert') {
+        const key = resolveKey(e.blockName);
+        if (key && !target.has(key)) {
+          target.add(key);
+          const blk = blocks[key];
+          if (blk && Array.isArray(blk.entities)) {
+            for (const ch of blk.entities) stack.push(ch);
+          }
+        }
+      } else if (e.type === 'xref' && e.loaded && Array.isArray(e.entities)) {
+        for (const ch of e.entities) stack.push(ch);
+      }
+    }
+  };
+
+  const modelUsed = new Set<string>();
+  collectFrom(doc.entities ?? [], modelUsed);
+  if (modelUsed.size === 0) return modelUsed;
+
+  const paperUsed = new Set<string>();
+  for (const layout of doc.layouts ?? []) {
+    if (layout.paperEntities?.length) collectFrom(layout.paperEntities, paperUsed);
+  }
+  for (const key of paperUsed) modelUsed.delete(key);
+  return modelUsed;
+}
+
+/**
  * Compute world-space bottom-left text baseline positions for each line of a top-anchored `MTextEntity`.
  * Shared across PDF, DWG, clipped DXF, and `clipEntitiesToPolygon` so MTEXT aligns identically to Canvas & SVG!
  */
@@ -3129,8 +3178,14 @@ export function nearUnboundedEntry(idx: DocumentSceneIndex, entIdx: number, doc:
   return false;
 }
 
-function insertContentsBBox(entity: InsertEntity, doc: CadDocument, depth: number, skipSceneIndex: boolean): BBox {
-  if (!skipSceneIndex && depth === 0 && isLargeDocumentForIndex(doc)) {
+function insertContentsBBox(
+  entity: InsertEntity,
+  doc: CadDocument,
+  depth: number,
+  skipSceneIndex: boolean,
+  inPaperSpace = false,
+): BBox {
+  if (!skipSceneIndex && !inPaperSpace && depth === 0 && isLargeDocumentForIndex(doc)) {
     const compiled = getDocumentSceneIndex(doc).compiledInserts.get(entity.id);
     if (compiled) return compiled.bbox;
   }
@@ -3142,12 +3197,12 @@ function insertContentsBBox(entity: InsertEntity, doc: CadDocument, depth: numbe
   let bb = emptyBBox();
   for (const c of children) {
     if (c.type === 'xline' || c.type === 'ray' || !isEntityVisible(c, doc)) continue;
-    bb = bboxUnion(bb, entityBBox(c, doc, depth + 1, true));
+    bb = bboxUnion(bb, entityBBox(c, doc, depth + 1, true, inPaperSpace));
   }
   return bb;
 }
 
-function xrefContentsBBox(entity: XrefEntity, doc: CadDocument, depth: number): BBox {
+function xrefContentsBBox(entity: XrefEntity, doc: CadDocument, depth: number, inPaperSpace = false): BBox {
   if (!entity.loaded) {
     const framePts = xrefFrameCorners(entity, doc, depth + 1);
     return framePts.length >= 3 ? bboxFromPoints(framePts) : bboxFromPoints([entity.position]);
@@ -3161,7 +3216,7 @@ function xrefContentsBBox(entity: XrefEntity, doc: CadDocument, depth: number): 
   let bb = emptyBBox();
   for (const child of entity.entities) {
     if (child.type === 'xline' || child.type === 'ray' || !isEntityVisible(child, xdoc)) continue;
-    const eb = entityBBox(transformEntityByMatrix(child, m), xdoc, depth + 1);
+    const eb = entityBBox(transformEntityByMatrix(child, m), xdoc, depth + 1, false, inPaperSpace);
     if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
   }
   return isBBoxValid(bb) ? bb : emptyBBox();
@@ -3524,7 +3579,7 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
     }
     case 'xref': {
       // Its XLINE/RAY objects never count; one with nothing else is framed by their start points (top level only).
-      const bb = xrefContentsBBox(entity, doc, depth);
+      const bb = xrefContentsBBox(entity, doc, depth, inPaperSpace);
       return depth === 0 ? withConstructionStarts(bb, entity, doc) : bb;
     }
     case 'dimension': {
@@ -3620,11 +3675,11 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
     }
     case 'insert': {
       // Its XLINE/RAY objects never count; one with nothing else is framed by their start points (top level only).
-      if (!skipSceneIndex && depth === 0 && isLargeDocumentForIndex(doc)) {
+      if (!skipSceneIndex && !inPaperSpace && depth === 0 && isLargeDocumentForIndex(doc)) {
         const compiled = getDocumentSceneIndex(doc).compiledInserts.get(entity.id);
         if (compiled) return isBBoxValid(compiled.bbox) || !isBBoxValid(compiled.constructionStarts) ? compiled.bbox : compiled.constructionStarts;
       }
-      const bb = insertContentsBBox(entity, doc, depth, true);
+      const bb = insertContentsBBox(entity, doc, depth, true, inPaperSpace);
       return depth === 0 ? withConstructionStarts(bb, entity, doc) : bb;
     }
   }

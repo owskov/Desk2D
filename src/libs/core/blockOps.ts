@@ -31,6 +31,7 @@ import {
   attributeKeyTag,
   clipEntitiesToPolygon,
   cloneEntity,
+  collectModelOnlyBlockNames,
   createId,
   entityBBox,
   insertAttributeSlots,
@@ -989,6 +990,9 @@ export function createWBlockDocument(
     if (blk) {
       rawEntities = blk.entities.map((e) => cloneEntity(e, false));
       originShift = blk.basePoint;
+    }
+    if (!collectModelOnlyBlockNames(doc).has(target.blockName)) {
+      outDoc.settings.annotativeScale = 1;
     }
   } else {
     rawEntities = doc.entities

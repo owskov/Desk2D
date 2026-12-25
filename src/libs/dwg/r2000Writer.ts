@@ -47,6 +47,7 @@ import {
   CadDocument,
   CadEntity,
   clipEntitiesToPolygon,
+  collectModelOnlyBlockNames,
   computeDimensionGeometry,
   ordinateMeasurement,
   computeDimensionTicks,
@@ -1441,15 +1442,21 @@ class R2000Builder {
     } finally {
       this.loweringPaperSpace = false;
     }
+    const modelOnlyBlocks = collectModelOnlyBlockNames(doc);
     for (const out of this.userBlocks) {
       const key = [...this.blockByName.entries()].find(([, v]) => v === out)?.[0] ?? out.name;
       const block = doc.blocks[key];
       // Remember which written objects each block entity became (a patterned hatch becomes many lines).
       const ranges: [number, number][] = [];
-      for (const e of block.entities) {
-        const start = out.prims.length;
-        this.lowerSource(out.prims, e, key);
-        ranges.push([start, out.prims.length]);
+      this.loweringPaperSpace = !modelOnlyBlocks.has(key);
+      try {
+        for (const e of block.entities) {
+          const start = out.prims.length;
+          this.lowerSource(out.prims, e, key);
+          ranges.push([start, out.prims.length]);
+        }
+      } finally {
+        this.loweringPaperSpace = false;
       }
       for (const ad of block.attDefs ?? []) out.prims.push(this.attDefPrim(ad, block.basePoint ?? { x: 0, y: 0 }));
       const chunks = desk2dBlockMetaChunks(remapVisibilityStates(block, ranges));
