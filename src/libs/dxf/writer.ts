@@ -3,6 +3,8 @@ import { describeTitleFieldIssue, titleFieldIssues, withFileTitleBlocks } from '
 import { arcLengthPrimitives } from '@export/arcLengthDimension';
 import { emitPaperSpaceViewports } from './paperSpaceWriter';
 import { boundXrefChild, originalFont } from '@core/cadExchange';
+import { XREF_BLOCK_CLIPS, XREF_INSERT_XDATA, xrefsToBlocks } from '@core/xrefExchange';
+import { xrefBlocksNote } from '@export/saveNotice';
 import { blockPinsXdataStrings, wireConnectionsLostOnSave, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, wireNetXdataStrings, wireNetRoles } from '@core/wireNetExchange';
 import { planArrayExchange, type ArrayExchangePlan } from '@core/arrayExchange';
 import {
@@ -54,6 +56,7 @@ import {
   DimStyleOverrides,
   documentBBox,
   effectiveLinearRotation,
+  effectiveDimLineIncrement,
   getToleranceDisplayRows,
   hexToClosestAci,
   layerColorAci,
@@ -1484,6 +1487,12 @@ function* writeEntity(
       b.pair(42, e.scaleY);
       b.pair(43, 1);
       b.pair(50, e.rotation * RAD2DEG);
+      // An XREF written as a block (dxf-xref-tab-01): Desk2D's data, so Desk2D opens it again as an XREF.
+      const xrefData = XREF_INSERT_XDATA.get(e);
+      if (xrefData) {
+        b.pair(1001, DESK2D_APPID);
+        for (const c of xrefData) b.pair(1000, c);
+      }
       if (hasAttribs) {
         for (const { key, tag, def } of slots) {
           // By id: a multi-line value draws several texts, so the n-th text is not the n-th field.
@@ -2179,7 +2188,14 @@ export function writeSimpleDxfRecord(doc: CadDocument, entity: CadEntity, versio
 /**
  * Serialize a `CadDocument` to clean AC1015/AC1024/AC1032 ASCII DXF (compatible with AutoCAD, GNU LibreDWG, LibreCAD, QCAD, Fusion, Inkscape).
  */
-export function writeDxf(doc: CadDocument, options?: { version?: DxfExportVersion }): string {
+/**
+ * `xrefsAsBlocks` (dxf-xref-tab-01): a drawing saved as DXF keeps its XREFs as blocks with Desk2D data, as DWG does.
+ * Without it they are bound as loose objects, which files for machines (laser, CAM, nesting) need: a cutting program
+ * may not draw what is inside a block.
+ */
+export interface DxfWriteOptions { version?: DxfExportVersion; xrefsAsBlocks?: boolean }
+
+export function writeDxf(doc: CadDocument, options?: DxfWriteOptions): string {
   return buildDxfFile(doc, options).toString();
 }
 
@@ -2187,7 +2203,7 @@ export function writeDxf(doc: CadDocument, options?: { version?: DxfExportVersio
  * Same file as `writeDxf`, as text parts for `new Blob(parts)`: saving a huge drawing then never builds
  * the whole DXF as one string.
  */
-export function writeDxfParts(doc: CadDocument, options?: { version?: DxfExportVersion }): string[] {
+export function writeDxfParts(doc: CadDocument, options?: DxfWriteOptions): string[] {
   return buildDxfFile(doc, options).toParts();
 }
 
@@ -2198,7 +2214,7 @@ export function writeDxfParts(doc: CadDocument, options?: { version?: DxfExportV
  */
 export function writeDxfBlob(
   doc: CadDocument,
-  options?: { version?: DxfExportVersion; isMemoryExhausted?: () => boolean },
+  options?: DxfWriteOptions & { isMemoryExhausted?: () => boolean },
 ): Blob {
   return buildDxfFile(doc, options, { isMemoryExhausted: options?.isMemoryExhausted }).toBlob('application/dxf');
 }
@@ -2206,7 +2222,7 @@ export function writeDxfBlob(
 /** Let input and painting run between slices without copying the drawing to another heap. */
 export async function writeDxfBlobAsync(
   doc: CadDocument,
-  options?: { version?: DxfExportVersion; isMemoryExhausted?: () => boolean },
+  options?: DxfWriteOptions & { isMemoryExhausted?: () => boolean },
 ): Promise<Blob> {
   const steps = buildDxfSteps(doc, options, { isMemoryExhausted: options?.isMemoryExhausted });
   const scheduler = (globalThis as { scheduler?: { yield?: () => Promise<void> } }).scheduler;
@@ -2223,7 +2239,7 @@ export async function writeDxfBlobAsync(
 
 function buildDxfFile(
   doc: CadDocument,
-  options?: { version?: DxfExportVersion },
+  options?: DxfWriteOptions,
   spill?: HandleSeq['spill'],
 ): DxfBuilder {
   const steps = buildDxfSteps(doc, options, spill);
@@ -2234,11 +2250,13 @@ function buildDxfFile(
 
 function* buildDxfSteps(
   doc: CadDocument,
-  options?: { version?: DxfExportVersion },
+  options?: DxfWriteOptions,
   spill?: HandleSeq['spill'],
 ): Generator<void, DxfBuilder> {
   // Sheets showing Desk2D's title block get it as a block with attributes, so other programs show the fields.
   doc = withFileTitleBlocks(doc);
+  // XREFs as blocks with Desk2D data (dxf-xref-tab-01), the same as in DWG.
+  if (options?.xrefsAsBlocks) doc = xrefsToBlocks(doc).doc;
   // Check the time once per batch in the async consumer. Synchronous callers drain immediately.
   let processed = 0;
   const cleanCustomProps = sanitizeCustomProperties(doc.customProperties);
@@ -2330,8 +2348,10 @@ function* buildDxfSteps(
     if (xref) userBlocksBuilder.pair(1, xref.path);
     // Mirrored on the BLOCK as AutoCAD writes it, so a DWG saved from this DXF in another program keeps the pins too.
     emitDesk2dBlockData(userBlocksBuilder, blk);
+    // A clipped XREF copy's picture is written clipped, as it was when the XREF was bound (dxf-xref-tab-01).
+    const blockClip = XREF_BLOCK_CLIPS.get(blk);
     for (const child of blk.entities) {
-      yield* writeEntity(userBlocksBuilder, child, doc, blkRecHandle, [], anonDimBlocks, false, styleTable);
+      yield* writeEntity(userBlocksBuilder, child, doc, blkRecHandle, blockClip ? [blockClip] : [], anonDimBlocks, false, styleTable);
       if (++processed % 256 === 0) yield;
     }
     if (blk.attDefs && blk.attDefs.length > 0) {
@@ -2599,6 +2619,9 @@ function* buildDxfSteps(
   b.pair(40, doc.dimStyle.extOffset);
   b.pair(9, '$DIMEXE');
   b.pair(40, doc.dimStyle.extExtend);
+  // Baseline spacing: the value read from the file, unchanged, or the spacing Desk2D stacks with
+  b.pair(9, '$DIMDLI');
+  b.pair(40, doc.dimStyle.lineIncrement ?? effectiveDimLineIncrement(doc.dimStyle));
   b.pair(9, '$DIMLFAC');
   b.pair(40, doc.dimStyle.linearFactor ?? 1);
   b.pair(9, '$DIMRND');
@@ -2879,6 +2902,7 @@ function* buildDxfSteps(
     b.pair(40, ds.scale);
     b.pair(41, ds.arrowSize);
     b.pair(42, ds.extOffset);
+    b.pair(43, ds.lineIncrement ?? effectiveDimLineIncrement(ds)); // DIMDLI
     b.pair(44, ds.extExtend);
     if (ds.roundOff && ds.roundOff > 0) b.pair(45, ds.roundOff);
     b.pair(47, ds.toleranceUpper ?? 0);
@@ -3186,6 +3210,20 @@ export function summarizeDxfExportSimplifications(doc: CadDocument, lang: AppLan
   return inspectDxfExport(doc, lang).notes;
 }
 
+/**
+ * What a DXF of this drawing cannot keep for Desk2D or shows differently in other programs, asked before saving
+ * (dxf-xref-tab-01): XREFs (written as blocks), constraints and variables. Arrays, wires, annotative objects and
+ * dimension links keep their own question (`inspectDxfExport().arrayNotice`).
+ */
+export function dxfLosses(doc: CadDocument): { xrefs: number; constraints: number; variables: number } {
+  let xrefs = 0;
+  const scan = (list: readonly CadEntity[] | undefined) => { for (const e of list ?? []) if (e.type === 'xref') xrefs++; };
+  scan(doc.entities);
+  for (const block of Object.values(doc.blocks)) scan(block?.entities);
+  for (const layout of doc.layouts ?? []) scan(layout.paperEntities);
+  return { xrefs, constraints: doc.constraints?.length ?? 0, variables: doc.parameters?.length ?? 0 };
+}
+
 /** Keep the decision to warn independent of the translated wording. */
 export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en') {
   const notes: string[] = [];
@@ -3223,8 +3261,8 @@ export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en') {
   if (primitiveDimensions) {
     notes.push('arc-length/jogged dimensions exported as primitives');
   }
-  if (loaded) notes.push(loaded + (trBi(" XREFs bound inline", " XREF indlejret som geometri", lang)));
-  if (unloaded) notes.push(unloaded + (trBi(" unloaded XREFs omitted", " XREF udeladt, da de ikke er indlæst", lang)));
+  // XREFs are kept as blocks with Desk2D data, also unloaded ones (dxf-xref-tab-01).
+  if (loaded + unloaded) notes.push(xrefBlocksNote(loaded + unloaded));
   if (doc.constraints?.length || doc.parameters?.length) {
     notes.push(trBi("DXF contains the solved geometry. Constraints and variables are saved in .f2d", "DXF indeholder den beregnede geometri. Bindinger og variabler gemmes i .f2d", lang));
   }

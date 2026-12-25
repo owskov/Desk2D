@@ -2140,6 +2140,66 @@ export function effectiveLinearRotation(dim: DimensionEntity): number {
 }
 
 /**
+ * Measurement axis of a new linear dimension (maal-ucs-og-stabling-01). AutoCAD measures DIMLINEAR along the X or Y
+ * axis of the current UCS: the side the dimension line is placed on picks the axis, as without a UCS, and H / V /
+ * Rotated fix the axis or give the angle from the UCS X axis. Without a rotated UCS and without a choice the dimension
+ * keeps the automatic direction it always had, so nothing changes in drawings without one.
+ */
+export function newLinearDimensionAxis(
+  p1: Point2D,
+  p2: Point2D,
+  textPos: Point2D,
+  ucsRotation = 0,
+  choice?: { axis: 'H' | 'V' } | { angle: number },
+): Pick<DimensionEntity, 'linearDir' | 'rotation'> {
+  const base = normalizeAngle(Number.isFinite(ucsRotation) ? ucsRotation : 0);
+  let rot: number;
+  if (choice && 'angle' in choice) rot = base + choice.angle;
+  else if (choice) rot = choice.axis === 'H' ? base : base + Math.PI * 0.5;
+  else if (Math.min(base, TWO_PI - base) <= 1e-12) return { linearDir: 'auto' };
+  else {
+    const c = Math.cos(base);
+    const s = Math.sin(base);
+    const along = (p: Point2D) => p.x * c + p.y * s;
+    const across = (p: Point2D) => -p.x * s + p.y * c;
+    const dx = Math.abs(along(p2) - along(p1));
+    const dy = Math.abs(across(p2) - across(p1));
+    const mid = midpoint(p1, p2);
+    const tx = Math.abs(along(textPos) - along(mid));
+    const ty = Math.abs(across(textPos) - across(mid));
+    // The same rule as effectiveLinearRotation, in the UCS
+    const vertical = dx < 1e-4 ? true : dy < 1e-4 ? false : tx > ty;
+    rot = base + (vertical ? Math.PI * 0.5 : 0);
+  }
+  rot = normalizeAngle(rot);
+  const modPi = rot % Math.PI;
+  const linearDir =
+    Math.abs(modPi) < 1e-4 || Math.abs(modPi - Math.PI) < 1e-4
+      ? 'horizontal'
+      : Math.abs(modPi - Math.PI * 0.5) < 1e-4
+        ? 'vertical'
+        : 'auto';
+  return { linearDir, rotation: rot };
+}
+
+/**
+ * Distance between stacked baseline dimensions: DIMDLI × the dimension's whole scale (DIMSCALE), as in AutoCAD.
+ * Without DIMDLI (older drawings, or 0) the step keeps the 2.4 text heights Desk2D always used, but never less than
+ * what keeps the text (0.35 h above its line, about 1.05 h tall) and the arrows (2 × 0.28 × size wide) off the next one.
+ */
+export function baselineDimensionSpacing(dim: DimensionEntity | undefined, doc: CadDocument): number {
+  const ds = dim ? resolveDimStyle(dim, doc) : doc.dimStyle;
+  return effectiveDimLineIncrement(ds) * (dim?.dimScale ?? ds.scale ?? 1);
+}
+
+/** DIMDLI of a style before DIMSCALE: its own value, or the spacing Desk2D uses without one (see above). */
+export function effectiveDimLineIncrement(ds: DimStyle): number {
+  const dli = ds.lineIncrement;
+  if (typeof dli === 'number' && Number.isFinite(dli) && dli > 0) return dli;
+  return Math.max(ds.textHeight * 2.4, ds.textHeight * 1.6 + ds.arrowSize * 0.8);
+}
+
+/**
  * AutoCAD ordinate rule: the value is the distance of the feature point (p1) from the dimension's own origin,
  * along the X or Y axis of the UCS the dimension was made in, without a sign. Without an explicit axis, a leader
  * that runs mostly along the local X axis makes a Y ordinate (as DIMORDINATE does).
@@ -3849,7 +3909,7 @@ function orientedBoxCorners(
  * VISIBLE, UNCLIPPED unbounded XLINE/RAY child.
  * Skips hidden/off/frozen children and stops at any nested `clipPolygon` (since clipping bounds the line!).
  */
-function entityHasUnboundedDescendant(
+export function entityHasUnboundedDescendant(
   entity: CadEntity,
   doc: CadDocument,
   visitedBlocks = new Set<string>(),

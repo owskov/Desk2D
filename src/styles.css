@@ -7485,6 +7485,12 @@ body {
 
 .dxf-open-dialog.modal-card { margin: auto; padding: 0; color: var(--text-main); overflow-wrap: anywhere; }
 .dxf-open-dialog::backdrop { background: rgba(0, 0, 0, .55); }
+/* svg-import-kurver-02: the SVG size question stands in the middle of the window like the DXF open question. */
+.svg-import-dialog.modal-card { margin: auto; padding: 0; color: var(--text-main); overflow-wrap: anywhere; }
+.svg-import-dialog::backdrop { background: rgba(0, 0, 0, .55); }
+.svg-import-dialog .svg-import-fields { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.svg-import-dialog .svg-import-fields label { display: flex; flex-direction: column; gap: 4px; }
+.svg-import-dialog .svg-import-fields input { width: 110px; }
 
 .import-progress-banner {
   width: 100%;
