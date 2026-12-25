@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isAmbiguousCommaNumber, parseCadInput, withTypedCommaMode } from './coords';
+import { isAmbiguousCommaNumber, parseCadInput, withInputUnits, withTypedCommaMode } from './coords';
 import {
   COMMAND_COMMA_STORAGE_KEY,
   decideTypedComma,
@@ -57,6 +57,47 @@ describe('comma on the command line (#252)', () => {
     expect(num('#10,5').readings).toEqual([{ raw: '#10,5', as: 'rejected' }]);
     // Words with commas are left to the command (option lists, names).
     expect(num('A,B').readings).toEqual([]);
+  });
+
+  it('decimal: a typed point is never read as a sum (startup-cleanup-sprog-01)', () => {
+    const dec = (t: string) => withTypedCommaMode('decimal', () => parseCadInput(t, base));
+    const sep = (t: string) => withTypedCommaMode('separator', () => parseCadInput(t, base)).result;
+    // Only a point can be meant: read as that point where a point is asked (like 12,5,3), refused with the
+    // semicolon hint where a number is asked. Before, 50,-90 was 50.-90 = -40 and LINE drew 40 the wrong way.
+    const onlyPoints: Array<[string, { x: number; y: number }]> = [
+      ['50,-90', { x: 50, y: -90 }], ['50,+90', { x: 50, y: 90 }], ['-5,-3', { x: -5, y: -3 }],
+      ['@50,-90', { x: 150, y: 10 }], ['#50,-90', { x: 50, y: -90 }], ['50, -90', { x: 50, y: -90 }],
+      ['10.5,-3', { x: 10.5, y: -3 }], ['50,(-90)', { x: 50, y: -90 }],
+    ];
+    for (const [t, point] of onlyPoints) {
+      const { result, readings } = dec(t);
+      expect(result.kind, t).not.toBe('number');
+      expect(readings, t).toEqual([{ raw: t, as: 'rejected' }]);
+      expect(decideTypedComma(readings, 'decimal', 'point'), t).toEqual({ kind: 'submit', mode: 'separator', asPoint: true });
+      expect(decideTypedComma(readings, 'decimal', 'number-only'), t).toEqual({ kind: 'refuse' });
+      expect(decideTypedComma(readings, 'decimal', 'number-or-point'), t).toEqual({ kind: 'refuse' });
+      expect(sep(t), t).toMatchObject({ kind: 'point', point });
+    }
+    // 12,5,-3 is never a number and follows the rule for 12,5,3 at every step.
+    expect(dec('12,5,-3').readings).toEqual([{ raw: '12,5,-3', as: 'rejected' }]);
+    for (const role of ['point', 'number-only', 'number-or-point'] as const) {
+      expect(decideTypedComma(dec('12,5,-3').readings, 'decimal', role), role).toEqual(decideTypedComma(dec('12,5,3').readings, 'decimal', role));
+    }
+    // x;y is always the point; real arithmetic with decimal commas still works.
+    expect(dec('12,5;-3').result).toEqual({ kind: 'point', point: { x: 12.5, y: -3 } });
+    expect(dec('12,5-3').result).toEqual({ kind: 'number', value: 9.5 });
+    expect(dec('-(2,5+1)').result).toEqual({ kind: 'number', value: -3.5 });
+    expect(dec('2,5*-1').result).toEqual({ kind: 'number', value: -2.5 });
+    expect(dec('A,B').readings).toEqual([]);
+    // In an inch drawing a fraction before the comma is still x: 1/2,-3 is (0.5, -3), never 1/2.-3.
+    withInputUnits('in', () => {
+      for (const [t, x] of [['1/2,-3', 0.5], ['6-3/4,-3', 6.75]] as const) {
+        const { result, readings } = dec(t);
+        expect(result.kind, t).not.toBe('number');
+        expect(readings, t).toEqual([{ raw: t, as: 'rejected' }]);
+        expect(sep(t), t).toMatchObject({ kind: 'point', point: { x, y: -3 } });
+      }
+    });
   });
 
   it('restores the AutoCAD reading after a typed call, also when it throws', () => {
