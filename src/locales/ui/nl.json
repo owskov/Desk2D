@@ -10380,5 +10380,10 @@
   "option:OFFSET::Source layer": "Bronlaag",
   "option:OFFSET::Current layer": "Huidige laag",
   "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET: Laag \"{layer}\" staat uit of is bevroren — de nieuwe offsetkopie is pas zichtbaar wanneer je die laag aanzet of ontdooit.",
-  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Voer Source (Bronlaag) of Current (Huidige laag) in voor de offsetlaag."
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Voer Source (Bronlaag) of Current (Huidige laag) in voor de offsetlaag.",
+  "{cmd}: Undid last step.": "{cmd}: Laatste stap ongedaan gemaakt.",
+  "{cmd}: Nothing to undo in this command. Press Esc to exit.": "{cmd}: Niets om ongedaan te maken in deze opdracht. Druk op Esc om te stoppen.",
+  "{cmd}: First pick cleared.": "{cmd}: Eerste keuze gewist.",
+  "{cmd}: Base point cleared.": "{cmd}: Basispunt gewist.",
+  "{cmd}: Returned to object selection.": "{cmd}: Terug naar objectselectie."
 }

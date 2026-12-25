@@ -10380,5 +10380,10 @@
   "option:OFFSET::Source layer": "Warstwa źródłowa",
   "option:OFFSET::Current layer": "Bieżąca warstwa",
   "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET: Warstwa „{layer}” jest wyłączona lub zamrożona — nowa odsunięta kopia nie będzie widoczna, dopóki nie włączysz lub nie odmrozisz tej warstwy.",
-  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Wpisz Source (Warstwa źródłowa) lub Current (Bieżąca warstwa) dla warstwy odsunięcia."
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Wpisz Source (Warstwa źródłowa) lub Current (Bieżąca warstwa) dla warstwy odsunięcia.",
+  "{cmd}: Undid last step.": "{cmd}: Cofnięto ostatni krok.",
+  "{cmd}: Nothing to undo in this command. Press Esc to exit.": "{cmd}: Brak kroków do cofnięcia w tym poleceniu. Naciśnij Esc, aby zakończyć.",
+  "{cmd}: First pick cleared.": "{cmd}: Usunięto pierwszy wybór.",
+  "{cmd}: Base point cleared.": "{cmd}: Usunięto punkt bazowy.",
+  "{cmd}: Returned to object selection.": "{cmd}: Powrót do wyboru obiektów."
 }

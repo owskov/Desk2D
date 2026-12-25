@@ -296,6 +296,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Esc on a list (such as Decimal Mark) in a side tool panel closes the panel, as Esc elsewhere in the panel does; before, it did nothing.
 - Set Current on a style card in Dim Styles now says which dimension style is current, instead of repeating the last save.
 - Freezing a host layer in a viewport no longer hides the layer with the same name inside an Xref (on screen, in PDF and in Publish).
+- **Ctrl+Z, Undo, and `U` inside repeating commands now undo the last step and stay in the command.** Previously, pressing `Ctrl+Z` inside `FILLET`, `CHAMFER`, `TRIM`, `EXTEND`, `OFFSET`, `COPY`, `LENGTHEN`, and other repeating tools closed the tool without warning, so the next typed option (such as `R` for radius) became an unknown command. Now `Ctrl+Z`, the Undo button, and `U` undo the last edit while keeping the tool and its current choices (radius, distance, mode, or base point). When nothing inside the command is left to undo, the tool stays open with a short message without changing earlier drawing work, `Ctrl+Y` redoes cleanly with no empty or duplicate history steps, and text fields and open dialogs keep their own `Ctrl+Z`.
 
 ## [1.0.0-beta.38] - 2026-12-25
 

@@ -223,6 +223,7 @@ export default {
 
         await ctx.recordStep('FILLET new radius on a rounded polyline', 'Ribbon > Home > Fillet > Radius > Polyline', `Verb-first, mouse, ${viewport.width}`, async () => {
           const poly = () => getActiveDoc(page).then((d) => d.entities.find((e) => e.type === 'polyline'));
+          await key('Escape'); // leave the previous 0-edit FILLET session before undoing an earlier command
           await key('Control+z'); // back to the R=10 polyline
           assert((await poly()).vertices.length === 8, 'Undo should bring back the R=10 polyline');
           const before = await depth();
@@ -246,6 +247,7 @@ export default {
           const same = (await state()).lastLogs || [];
           assert(same.some((l) => /already have radius 4 — polyline unchanged/i.test(l)), `Same radius needs an honest message (got ${same.join(' | ')})`);
           assert((await depth()) === before + 1, 'Same radius must not add an undo step');
+          await key('Escape'); // leave the 0-edit FILLET session before undoing the previous re-round
           await key('Control+z');
           assert((await poly()).vertices.some((p) => near(p, 290, 0)), 'One Undo must restore the R=10 polyline');
           return 'R=10 then R=4 on the polyline re-rounds all 4 corners at R=4 in one undo step; R=4 again says the corners already have that radius without a step; Undo restores R=10';

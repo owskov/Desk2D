@@ -10380,5 +10380,10 @@
   "option:OFFSET::Source layer": "Source layer",
   "option:OFFSET::Current layer": "Current layer",
   "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.",
-  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Enter Source or Current for the offset layer."
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Enter Source or Current for the offset layer.",
+  "{cmd}: Undid last step.": "{cmd}: Undid last step.",
+  "{cmd}: Nothing to undo in this command. Press Esc to exit.": "{cmd}: Nothing to undo in this command. Press Esc to exit.",
+  "{cmd}: First pick cleared.": "{cmd}: First pick cleared.",
+  "{cmd}: Base point cleared.": "{cmd}: Base point cleared.",
+  "{cmd}: Returned to object selection.": "{cmd}: Returned to object selection."
 }

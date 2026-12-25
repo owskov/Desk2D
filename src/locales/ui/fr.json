@@ -10380,5 +10380,10 @@
   "option:OFFSET::Source layer": "Calque source",
   "option:OFFSET::Current layer": "Calque courant",
   "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET : Le calque « {layer} » est désactivé ou gelé — la nouvelle copie décalée ne sera pas visible tant que vous n'aurez pas activé ou libéré ce calque.",
-  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET : Saisissez Source (Calque source) ou Current (Calque courant) pour le calque de décalage."
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET : Saisissez Source (Calque source) ou Current (Calque courant) pour le calque de décalage.",
+  "{cmd}: Undid last step.": "{cmd}: Dernière étape annulée.",
+  "{cmd}: Nothing to undo in this command. Press Esc to exit.": "{cmd}: Rien à annuler dans cette commande. Appuyez sur Esc pour quitter.",
+  "{cmd}: First pick cleared.": "{cmd}: Première sélection annulée.",
+  "{cmd}: Base point cleared.": "{cmd}: Point de base annulé.",
+  "{cmd}: Returned to object selection.": "{cmd}: Retour à la sélection d'objets."
 }

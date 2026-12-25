@@ -10380,5 +10380,10 @@
   "option:OFFSET::Source layer": "Capa de origen",
   "option:OFFSET::Current layer": "Capa actual",
   "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET: La capa \"{layer}\" está desactivada o inutilizada — la nueva copia desfasada no será visible hasta que usted active o reutilice esa capa.",
-  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Escriba Source (Capa de origen) o Current (Capa actual) para la capa de desfase."
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Escriba Source (Capa de origen) o Current (Capa actual) para la capa de desfase.",
+  "{cmd}: Undid last step.": "{cmd}: Último paso deshecho.",
+  "{cmd}: Nothing to undo in this command. Press Esc to exit.": "{cmd}: No hay nada que deshacer en este comando. Pulse Esc para salir.",
+  "{cmd}: First pick cleared.": "{cmd}: Primera selección anulada.",
+  "{cmd}: Base point cleared.": "{cmd}: Punto base anulado.",
+  "{cmd}: Returned to object selection.": "{cmd}: De vuelta a la selección de objetos."
 }

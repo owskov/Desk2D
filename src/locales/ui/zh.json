@@ -10448,5 +10448,10 @@
   "option:OFFSET::Source layer": "源图层",
   "option:OFFSET::Current layer": "当前图层",
   "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET：图层“{layer}”已关闭或冻结——在打开或解冻该图层之前，新的偏移副本不可见。",
-  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET：请为偏移图层输入 Source（源图层）或 Current（当前图层）。"
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET：请为偏移图层输入 Source（源图层）或 Current（当前图层）。",
+  "{cmd}: Undid last step.": "{cmd}: 已撤消上一步。",
+  "{cmd}: Nothing to undo in this command. Press Esc to exit.": "{cmd}: 当前命令中没有可撤消的操作。按 Esc 退出。",
+  "{cmd}: First pick cleared.": "{cmd}: 已清除第一次选择。",
+  "{cmd}: Base point cleared.": "{cmd}: 已清除基点。",
+  "{cmd}: Returned to object selection.": "{cmd}: 已返回对象选择。"
 }

@@ -10380,5 +10380,10 @@
   "option:OFFSET::Source layer": "Källager",
   "option:OFFSET::Current layer": "Aktuellt lager",
   "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET: Lagret \"{layer}\" är avstängt eller fruset — den nya förskjutningskopian syns inte förrän du slår på eller tinar lagret.",
-  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Ange Source (Källager) eller Current (Aktuellt lager) för förskjutningslagret."
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Ange Source (Källager) eller Current (Aktuellt lager) för förskjutningslagret.",
+  "{cmd}: Undid last step.": "{cmd}: Ångrade senaste steget.",
+  "{cmd}: Nothing to undo in this command. Press Esc to exit.": "{cmd}: Inget att ångra i detta kommando. Tryck Esc för att avsluta.",
+  "{cmd}: First pick cleared.": "{cmd}: Första valet rensat.",
+  "{cmd}: Base point cleared.": "{cmd}: Baspunkt rensad.",
+  "{cmd}: Returned to object selection.": "{cmd}: Tillbaka till objektval."
 }

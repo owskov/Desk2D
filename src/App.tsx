@@ -1,5 +1,5 @@
 import { progress, progressExport, progressPreview } from '@core/progressMetrics';
-import { classifyActiveCommandCtrlZ } from './engine/commandUndoGuard';
+import { classifyActiveCommandCtrlZ, hasInCommandUndoWork } from './engine/commandUndoGuard';
 import { DrawingVersions } from './components/DrawingVersions';
 import { openedDxfVersion, verifyDrawingSave } from '@export/verifyDrawingSave';
 import { hasComplexDxf, preserveComplexDxf, rememberComplexDxf } from '@dxf/preserveComplexDxf';
@@ -462,8 +462,11 @@ import {
   escapeFirstPick,
   handleCommandStroke,
   startCommand,
+  recordRepeatingCommandStep,
+  redoInActiveCommand,
   switchPlaceBlockSymbol,
   syncCommandStateWithDoc,
+  undoActiveCommand,
 } from './engine/commandRunner';
 import { isAngleInputStep } from './engine/angleInput';
 import { createWireTablePlacementState, resolveInterruptingCommand } from './engine/symbolDomainCommands';
@@ -3549,50 +3552,81 @@ export const App: React.FC = () => {
     [currentTab.tabId, uiLang],
   );
 
+  const runInCommandUndo = useCallback(
+    (res: CommandActionResult, onOutcome?: (outcome: 'ok' | 'empty' | 'blocked_trace') => void) => {
+      if (res.undoRedo !== 'undo') {
+        setActiveCommand(res.nextState);
+        if (res.logs && res.logs.length > 0) {
+          appendLogs(res.logs);
+        }
+        onOutcome?.('ok');
+        return;
+      }
+      const activeStack = currentTab.beditSession ? currentTab.beditSession.undoStack : currentTab.undoStack;
+      if (activeStack.length === 0) {
+        appendLogs(['Nothing to undo.']);
+        onOutcome?.('empty');
+        return;
+      }
+      setCommandOutcome(null);
+      const prevActive = activeCommand;
+      const restoredDoc = activeStack[activeStack.length - 1];
+      let nextActive = res.nextState;
+      if (nextActive && !currentTab.beditSession) {
+        nextActive = syncCommandStateWithDoc(nextActive, restoredDoc);
+      }
+      setActiveCommand(nextActive);
+      let stepOutcome: 'ok' | 'empty' | 'blocked_trace' = 'empty';
+      mutateTab((tab) => {
+        const applied = applyUndoOnTab(tab);
+        stepOutcome = applied.outcome;
+        return applied.tab;
+      });
+      queueMicrotask(() => {
+        if (stepOutcome !== 'ok') {
+          setActiveCommand((cur) => (cur === nextActive ? prevActive : cur));
+        }
+        if (stepOutcome === 'blocked_trace') {
+          appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to undo base-model edits.']);
+        } else if (stepOutcome === 'ok') {
+          if (res.logs && res.logs.length > 0) {
+            appendLogs(res.logs);
+          } else {
+            appendLogs(['Command step undone.']);
+          }
+        } else {
+          appendLogs(['Nothing to undo.']);
+        }
+        onOutcome?.(stepOutcome);
+      });
+    },
+    [activeCommand, appendLogs, currentTab.beditSession, currentTab.undoStack, mutateTab],
+  );
+
   const handleUndo = useCallback(
     (skipActiveCheck?: unknown, onOutcome?: (outcome: 'ok' | 'empty' | 'blocked_trace') => void) => {
       const skipActive = skipActiveCheck === true;
-    // Mid-command Ctrl+Z:
-    // - Multi-point commands with placed vertices undo their last point;
+    // Mid-command Ctrl+Z / Undo button:
+    // - Repeating commands (FILLET, CHAMFER, TRIM, EXTEND, OFFSET, COPY, LENGTHEN, DIMCONTINUE, ...) and
+    //   multi-point commands undo their last step/vertex and STAY in the command with the same options;
+    //   when nothing inside the command can be undone, stay with a short message without touching earlier work.
     // - Other in-progress commands with placed points (e.g. MOVE after base point) OR open CLI questions/confirmations
     //   (e.g. CONSTRAINT_RESOLVE, DELCONSTRAINT confirm, VALUE prompts) cancel cleanly WITHOUT undoing earlier work;
-    // - Idle step-0 drawing/editing tools cancel and perform normal document undo!
+    // - Idle step-0 non-repeating tools cancel and perform normal document undo.
     if (activeCommand && skipActive) {
       clearAllCommands();
     } else if (activeCommand && !skipActive) {
       const ctrlZAction = classifyActiveCommandCtrlZ(activeCommand);
       if (ctrlZAction === 'step_undo') {
         const pickTol = 10 / Math.max(doc.camera.zoom, MIN_CAMERA_ZOOM);
-        const res = handleCommandInput(
+        const res = undoActiveCommand(
           activeCommand,
-          'U',
           doc,
           cursorWorldRef.current,
           pickTol,
           prevSelectionByTabRef.current.get(currentTab.tabId),
         );
-        let nextActive = res.nextState;
-        if (res.undoRedo === 'undo' && nextActive && !currentTab.beditSession && currentTab.undoStack.length > 0) {
-          nextActive = syncCommandStateWithDoc(nextActive, currentTab.undoStack[currentTab.undoStack.length - 1]);
-        }
-        setActiveCommand(nextActive);
-        let stepOutcome: 'ok' | 'empty' | 'blocked_trace' = 'ok';
-        if (res.undoRedo === 'undo') {
-          mutateTab((tab) => {
-            const applied = applyUndoOnTab(tab);
-            stepOutcome = applied.outcome;
-            return applied.tab;
-          });
-        }
-        queueMicrotask(() => {
-          if (stepOutcome === 'blocked_trace') {
-            appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to undo base-model edits.']);
-          } else if (res.logs && res.logs.length > 0) {
-            appendLogs(res.logs);
-          } else {
-            appendLogs(['Command step undone.']);
-          }
-        });
+        runInCommandUndo(res, onOutcome);
         return;
       }
       if (ctrlZAction === 'cancel_only') {
@@ -3634,17 +3668,19 @@ export const App: React.FC = () => {
       }
       onOutcome?.(undoOutcome);
     });
-  }, [activeCommand, clearAllCommands, currentTab.beditSession, currentTab.tabId, currentTab.undoStack, doc, mutateTab, appendLogs]);
+  }, [activeCommand, clearAllCommands, currentTab.tabId, doc, mutateTab, appendLogs, runInCommandUndo]);
 
   const handleRedo = useCallback(
     (onOutcome?: (outcome: 'ok' | 'empty' | 'blocked_trace') => void) => {
       setCommandOutcome(null);
       let redoOutcome: 'ok' | 'empty' | 'blocked_trace' = 'empty';
+      let redoneDoc: CadDocument | undefined;
     mutateTab((tab) => {
       if (tab.beditSession) {
         if (tab.beditSession.redoStack.length === 0) return tab;
         const next = tab.beditSession.redoStack[tab.beditSession.redoStack.length - 1];
         redoOutcome = 'ok';
+        redoneDoc = next;
         return {
           ...tab,
           doc: {
@@ -3684,6 +3720,7 @@ export const App: React.FC = () => {
         }
       }
       redoOutcome = 'ok';
+      redoneDoc = next;
       const nextCommitMeta = getAgentCommitMeta(next);
       const preserveViewFlags =
         nextCommitMeta?.changedLayerViewFlags === true
@@ -3758,6 +3795,7 @@ export const App: React.FC = () => {
         clearRibbonHighlight();
         appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to redo base-model edits.']);
       } else if (redoOutcome === 'ok') {
+        setActiveCommand((cur) => redoInActiveCommand(cur, redoneDoc));
         appendLogs(['REDO']);
       } else {
         clearCliHint();
@@ -6954,11 +6992,20 @@ export const App: React.FC = () => {
           ? new Set(activeCommand.entityIds)
           : undefined;
       let count = 0;
-      commitDocChange((d) => {
-        const res = powerTrimAlongStroke(d, strokePts, { extendMode, cuttingEdgeIds });
-        count = res.modifiedCount;
-        return count > 0 ? res.doc : d;
-      }, true);
+      commitDocChange(
+        (d) => {
+          const res = powerTrimAlongStroke(d, strokePts, { extendMode, cuttingEdgeIds });
+          count = res.modifiedCount;
+          return count > 0 ? res.doc : d;
+        },
+        true,
+        {
+          onOutcome: (applied, rejected) => {
+            if (!applied || rejected || count <= 0) return;
+            setActiveCommand((cur) => recordRepeatingCommandStep(cur));
+          },
+        },
+      );
       if (count > 0) {
         appendLogs([
           `PowerTrim (${extendMode ? 'EXTEND' : 'TRIM'}): ${extendMode ? 'Extended' : 'Trimmed'} ${count} segment(s) in one undoable stroke.`,
@@ -7722,8 +7769,14 @@ export const App: React.FC = () => {
       onAccepted?: () => void,
     ) => {
       const hasUndoRedo = res.undoRedo === 'undo' || res.undoRedo === 'redo';
+      if (res.undoRedo === 'undo' && res.nextState !== null) {
+        runInCommandUndo(res, (outcome) => {
+          if (outcome === 'ok') onAccepted?.();
+        });
+        return { blockedByTrace: false };
+      }
       if (res.undoRedo === 'undo') {
-        handleUndo(false, (outcome) => {
+        handleUndo(true, (outcome) => {
           if (outcome === 'ok') onAccepted?.();
         });
       } else if (res.undoRedo === 'redo') {
@@ -7798,15 +7851,17 @@ export const App: React.FC = () => {
             } else if ((!applied || rejected) && !preserveActiveCommand && res.nextState === null) {
               pendingWorkflowDoneRef.current = null;
             }
-            if (rejected) {
-              clearCliHint();
-              clearRibbonHighlight();
-              // Keep active command state unchanged when a chained edit (e.g. LINE segment) is rejected
-              // so a subsequent `U` (Undo) cannot undo an earlier unrelated history step!
+            if (rejected || (!applied && res.pushUndo)) {
+              if (rejected) {
+                clearCliHint();
+                clearRibbonHighlight();
+              }
+              // Keep active command state unchanged when a chained edit (e.g. LINE segment or repeating command)
+              // is rejected or produces no change, so a subsequent Undo cannot pop an unrelated history step!
               if (!preserveActiveCommand && res.nextState !== null) {
                 setActiveCommand((cur) => (cur === res.nextState ? restoredPrevCmd : cur));
               }
-              return;
+              if (rejected) return;
             }
             if (applied && !preserveActiveCommand && res.nextState !== null && finalDoc) {
               const synced = syncCommandStateWithDoc(res.nextState, finalDoc);
@@ -8125,6 +8180,7 @@ export const App: React.FC = () => {
       currentTab.beditSession,
       currentTab.undoStack,
       suspendedStack,
+      runInCommandUndo,
       handleUndo,
       handleRedo,
       mutateTab,
@@ -11456,9 +11512,11 @@ export const App: React.FC = () => {
       // Ctrl shortcuts
       if (e.ctrlKey || e.metaKey) {
         const k = e.key.toLowerCase();
+        const hasOpenModalDialog =
+          !dockedPanelOpen && Boolean(document.querySelector('dialog[open], [aria-modal="true"], [role="alertdialog"]'));
         if (k === 'e' && !blockedByInput) { e.preventDefault(); runCommandByName('ISOPLANE', false, undefined, 'shortcut'); return; }
-        if (k === 'z' && !blockedByInput) { e.preventDefault(); e.shiftKey ? handleRedo() : handleUndo(); return; }
-        if (k === 'y' && !blockedByInput) { e.preventDefault(); handleRedo(); return; }
+        if (k === 'z' && !blockedByInput && !hasOpenModalDialog) { e.preventDefault(); e.shiftKey ? handleRedo() : handleUndo(); return; }
+        if (k === 'y' && !blockedByInput && !hasOpenModalDialog) { e.preventDefault(); handleRedo(); return; }
         if (k === 's') {
           e.preventDefault();
           if (e.altKey) {
@@ -11935,9 +11993,9 @@ export const App: React.FC = () => {
   const activeSaveFormat = resolveDrawingFileFormat(currentTab.sourceFileName, defaultDrawingFormat);
 
   const activeTrace = doc.activeTraceId ? doc.traces?.find((t) => t.id === doc.activeTraceId) ?? null : null;
-  const canUndo = currentTab.beditSession
-    ? currentTab.beditSession.undoStack.length > 0
-    : currentTab.undoStack.length > 0;
+  const canUndo =
+    (currentTab.beditSession ? currentTab.beditSession.undoStack.length > 0 : currentTab.undoStack.length > 0) ||
+    Boolean(activeCommand && hasInCommandUndoWork(activeCommand));
   const canRedo = currentTab.beditSession
     ? currentTab.beditSession.redoStack.length > 0
     : currentTab.redoStack.length > 0;

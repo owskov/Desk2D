@@ -10380,5 +10380,10 @@
   "option:OFFSET::Source layer": "Camada de origem",
   "option:OFFSET::Current layer": "Camada atual",
   "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET: A camada \"{layer}\" está desligada ou congelada — a nova cópia deslocada não ficará visível até que você ligue ou descongele essa camada.",
-  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Digite Source (Camada de origem) ou Current (Camada atual) para a camada de deslocamento."
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Digite Source (Camada de origem) ou Current (Camada atual) para a camada de deslocamento.",
+  "{cmd}: Undid last step.": "{cmd}: Último passo desfeito.",
+  "{cmd}: Nothing to undo in this command. Press Esc to exit.": "{cmd}: Nada a desfazer neste comando. Pressione Esc para sair.",
+  "{cmd}: First pick cleared.": "{cmd}: Primeira seleção limpa.",
+  "{cmd}: Base point cleared.": "{cmd}: Ponto base limpo.",
+  "{cmd}: Returned to object selection.": "{cmd}: Regresso à seleção de objetos."
 }
