@@ -92,6 +92,31 @@ describe('T1 · plate with text on GRAVURE (K1)', () => {
     for (const e of doc.entities.filter((x) => x.layer === 'GRAVURE')) expect(kept.has(e.id)).toBe(true);
   });
 
+  it('»Show« frames each text as it is drawn (the stroke font), not a narrower text box', () => {
+    const doc = plate(makeTextPlaqueDxf(), 'pl07.dxf');
+    // Where the strokes are, in the preview frame: the same texts engraved (GRAVURE = ENGRAVE). »PL-07« (h 20) lies
+    // above y 55, »PUMPE / RUM 2« (h 6) below.
+    const pts: { x: number; y: number }[] = [];
+    for (const p of run(doc, { GRAVURE: 'engrave' }).preview.before.filter((x) => x.role === 'engrave')) {
+      const n = (p.d.match(/-?\d+(?:\.\d+)?(?:e-?\d+)?/gi) ?? []).map(Number);
+      for (let i = 0; i + 1 < n.length; i += 2) pts.push({ x: n[i], y: n[i + 1] });
+    }
+    const boxOf = (list: { x: number; y: number }[]) => ({
+      minX: Math.min(...list.map((p) => p.x)), maxX: Math.max(...list.map((p) => p.x)),
+      minY: Math.min(...list.map((p) => p.y)), maxY: Math.max(...list.map((p) => p.y)),
+    });
+    const spots = run(doc).text!.leftOut[0].spots;
+    expect(spots).toHaveLength(2);
+    for (const [spot, drawn] of [
+      [spots.find((s) => s.bbox.minY > 55)!, boxOf(pts.filter((p) => p.y > 55))],
+      [spots.find((s) => s.bbox.maxY < 55)!, boxOf(pts.filter((p) => p.y < 55))],
+    ] as const) {
+      expect(drawn.maxX - drawn.minX).toBeGreaterThan(20);
+      for (const k of ['minX', 'minY'] as const) expect(spot.bbox[k]).toBeCloseTo(drawn[k], 0);
+      for (const k of ['maxX', 'maxY'] as const) expect(spot.bbox[k]).toBeCloseTo(drawn[k], 0);
+    }
+  });
+
   it('DXF R12, DXF R2000 and SVG hold the same CUT and ENGRAVE objects', () => {
     const r = run(plate(makeTextPlaqueDxf(), 'pl07.dxf'), { GRAVURE: 'engrave' });
     for (const fmt of ['dxf-r12', 'dxf-r2000'] as const) {

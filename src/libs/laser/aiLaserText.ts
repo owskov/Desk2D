@@ -459,6 +459,20 @@ export function prepareAiForLaserWithText(
     } catch {
       bb = null;
     }
+    // A text is drawn in Before with the stroke font, which is wider than the generic text box: »Show« must frame
+    // what the user sees, so measure the same strokes when there are any.
+    if (TEXT_TYPES.has(e.type)) {
+      let sb: BBox | null = null;
+      for (const s of engraveTextStrokes(e, doc).strokes) {
+        for (const p of s) {
+          if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+          sb = sb
+            ? { minX: Math.min(sb.minX, p.x), minY: Math.min(sb.minY, p.y), maxX: Math.max(sb.maxX, p.x), maxY: Math.max(sb.maxY, p.y) }
+            : { minX: p.x, minY: p.y, maxX: p.x, maxY: p.y };
+        }
+      }
+      if (sb) bb = sb;
+    }
     if (bb && Number.isFinite(bb.minX) && Number.isFinite(bb.maxX)) {
       const a = frame.map({ x: bb.minX, y: bb.minY });
       const b = frame.map({ x: bb.maxX, y: bb.maxY });
