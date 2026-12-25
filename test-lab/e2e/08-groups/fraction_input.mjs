@@ -163,6 +163,14 @@ export default {
           await waitRaf(page);
           assert(close(await radius(), 6.75), `CIRCLE 6 3/4 gave ${await radius()}`);
 
+          await submitCli(page, 'OFFSET');
+          await cli.click();
+          await page.keyboard.type('1 1/2');
+          await page.keyboard.press('Enter');
+          await waitRaf(page);
+          assert(await logsHave('1 1/2 was read as 1 and 1/2 = 1.5.'), 'OFFSET 1 1/2 must be read as 1.5');
+          await key('Escape');
+
           // Plain whole number confirmed with a second Space (or Enter) still draws 14.
           await submitCli(page, 'LINE');
           await typeCli('100,110');

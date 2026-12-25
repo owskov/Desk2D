@@ -73,7 +73,6 @@ describe('shouldKeepImperialFractionSpace (broek-mellemrum-01)', () => {
       }
       expect(shouldKeepImperialFractionSpace('45', unit, { ...active, isAngleStep: true })).toBe(false);
       expect(shouldKeepImperialFractionSpace('14', unit, { ...active, isTextStep: true })).toBe(false);
-      expect(shouldKeepImperialFractionSpace('14', unit, { ...active, isObjectPickStep: true })).toBe(false);
       expect(shouldKeepImperialFractionSpace('6', unit, { ...active, isCountStep: true })).toBe(false);
       expect(shouldKeepImperialFractionSpace('14', unit, { hasActiveCommand: false })).toBe(false);
     }

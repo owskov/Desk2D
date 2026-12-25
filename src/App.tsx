@@ -458,7 +458,6 @@ import {
   createPlaceEntitiesCommandState,
   isCommandCountStep,
   isCommandTextStep,
-  isObjectPickStep,
   type PlaceEntitiesRequest,
   DRAFTING_TOGGLE_COMMANDS,
   handleCommandInput,
@@ -11650,7 +11649,6 @@ export const App: React.FC = () => {
               hasActiveCommand: Boolean(activeCommandRef.current),
               isTextStep: isCommandTextStep(activeCommandRef.current, cliInputRef.current?.value ?? ''),
               isAngleStep: isAngleInputStep(activeCommandRef.current),
-              isObjectPickStep: isObjectPickStep(activeCommandRef.current),
               isCountStep: isCommandCountStep(activeCommandRef.current),
               commaMode: commandComma,
             }))

@@ -17,7 +17,6 @@ export interface ImperialFractionSpaceOptions {
   hasActiveCommand?: boolean;
   isTextStep?: boolean;
   isAngleStep?: boolean;
-  isObjectPickStep?: boolean;
   isCountStep?: boolean;
   commaMode?: TypedCommaMode | null;
 }
@@ -26,7 +25,7 @@ export interface ImperialFractionSpaceOptions {
  * broek-mellemrum-01 (K1): in inch and foot drawings, a Space typed right after a non-zero whole number on a
  * length/point step ("14", "@14", "10,14", "10;14") is kept inside the input field instead of acting as Enter,
  * so "14 1/2,-1" or "6 3/4" never draws a wrong 14" segment before the fraction arrives.
- * In mm, cm and m drawings, on angle/text/pick/count steps, after 0/0,0, after decimals/fractions, after `<`,
+ * In mm, cm and m drawings, on angle/text/count steps, after 0/0,0, after decimals/fractions, after `<`,
  * or on a second Space ("14 "), this returns false so Space acts as Enter immediately.
  */
 export function shouldKeepImperialFractionSpace(
@@ -36,7 +35,7 @@ export function shouldKeepImperialFractionSpace(
 ): boolean {
   if (!isImperialUnits(units)) return false;
   if (!opts?.hasActiveCommand) return false;
-  if (opts.isTextStep || opts.isAngleStep || opts.isObjectPickStep || opts.isCountStep) return false;
+  if (opts.isTextStep || opts.isAngleStep || opts.isCountStep) return false;
   if (!text || /\s$/.test(text)) return false;
   const trimmedStart = text.trimStart();
   if (!trimmedStart || trimmedStart.startsWith('(')) return false;

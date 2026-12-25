@@ -518,7 +518,6 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       hasActiveCommand: Boolean(activeCommand),
       isTextStep,
       isAngleStep: isAngleInputStep(activeCommand),
-      isObjectPickStep: isObjectPickStep(activeCommand ?? null),
       isCountStep: isCommandCountStep(activeCommand),
       commaMode,
     });
