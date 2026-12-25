@@ -236,6 +236,82 @@ export default {
         return 'DYN gave radius 12.5 like the command line';
       });
 
+      // startup-cleanup-sprog-01: with the decimal mark, 50,-90 was the sum 50.-90 = -40 and LINE drew 40 the wrong way.
+      await recordStep('Decimal mark', 'LINE with 50,-90 · 50,+90 · -5,-3 · @50,-90 · #50,-90 · 10.5,-3 · 50, -90 · 12,5;-3 · 50,(-90)', 'A point is never a sum', async () => {
+        await fresh();
+        await submitCli(page, 'LINE');
+        await typeCli('0;0');
+        for (const t of ['50,-90', '50,+90', '-5,-3', '@50,-90', '#50,-90', '10.5,-3', '50, -90', '12,5;-3', '50,(-90)']) {
+          // A space ends typed input like Enter, so "50, -90" arrives in one piece only when pasted or filled in.
+          if (t.includes(' ')) { await cli.fill(t); await cli.press('Enter'); await waitRaf(page); } else await typeCli(t);
+          assert(!(await dialog.isVisible()), 'No dialog once a choice is made: ' + t);
+          assert((await cli.inputValue()) === '', `${t} must be used, not left on the line`);
+          assert(!(await logsHave(new RegExp(`^${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} was read as the number`))), `${t} must never be read as a number`);
+        }
+        await submitCli(page, '');
+        const ends = (await lines()).map((l) => [l.p2.x, l.p2.y]);
+        const want = [[50, -90], [50, 90], [-5, -3], [45, -93], [50, -90], [10.5, -3], [50, -90], [12.5, -3], [50, -90]];
+        assert(ends.length === want.length && want.every((w, i) => near(ends[i][0], w[0]) && near(ends[i][1], w[1])), `Segments must end at ${JSON.stringify(want)}, got ${JSON.stringify(ends)}`);
+        return 'all nine drawn as the typed points; none read as a number';
+      });
+
+      await recordStep('Decimal mark', 'OFFSET 5,-1 · CIRCLE radius 5,-1 in the command line and at the cursor · LENGTHEN DE -(2,5+1) · CIRCLE 12,5-3', 'Refused with the semicolon hint where one number is asked; real sums still work', async () => {
+        await fresh();
+        await submitCli(page, 'LINE');
+        await submitCli(page, '0;0');
+        await submitCli(page, '100;0');
+        await submitCli(page, '');
+        const before = JSON.stringify(await getActiveDoc(page).then((d) => d.entities));
+        await submitCli(page, 'OFFSET');
+        await typeCli('5,-1');
+        assert((await cli.inputValue()) === '5,-1', `OFFSET must keep the refused 5,-1 on the line, got "${await cli.inputValue()}"`);
+        assert(await logsHave(/With the decimal mark, 5,-1 is not used\. For a point, type 5;-1 with a semicolon/), 'OFFSET must explain 5,-1');
+        assert((await summary()).activeCommand?.name === 'OFFSET', 'OFFSET must still wait for the distance');
+        await cli.fill('');
+        await typeCli('12,5,-3');
+        assert((await cli.inputValue()) === '12,5,-3' && (await summary()).activeCommand?.name === 'OFFSET', 'OFFSET must refuse 12,5,-3 and keep it on the line');
+        await cli.fill('');
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        // CIRCLE radius also takes a point, but 5,-1 there could be either: refused, never a radius of 4.
+        await circleAt100();
+        await typeCli('5,-1');
+        assert((await circles()).length === 0 && await logsHave(/With the decimal mark, 5,-1 is not used/), 'CIRCLE radius must refuse 5,-1');
+        await cli.fill('');
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        // The field at the cursor gives the same answer.
+        await submitCli(page, 'CIRCLE');
+        const c = await worldToPagePoint(page, 100, 100);
+        await page.mouse.click(c.x, c.y);
+        await page.mouse.move(c.x + 60, c.y);
+        await waitRaf(page);
+        await page.locator('body').evaluate(() => (document.activeElement instanceof HTMLElement) && document.activeElement.blur());
+        await page.keyboard.type('5,-1');
+        await page.keyboard.press('Enter');
+        await waitRaf(page);
+        assert((await circles()).length === 0, 'The field at the cursor must refuse 5,-1 like the command line');
+        assert(JSON.stringify(await getActiveDoc(page).then((d) => d.entities)) === before, 'Nothing may change from a refused 5,-1');
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        await cli.fill('');
+        // Real sums with decimal commas still work.
+        await circleAt100();
+        await typeCli('12,5-3');
+        assert(near((await circles())[0]?.radius, 9.5), `12,5-3 must give radius 9.5, got ${(await circles())[0]?.radius}`);
+        await submitCli(page, 'LENGTHEN');
+        await submitCli(page, 'DE');
+        await typeCli('-(2,5+1)');
+        const end = await worldToPagePoint(page, 95, 0);
+        await page.mouse.click(end.x, end.y);
+        await waitRaf(page);
+        await page.keyboard.press('Escape');
+        const line = (await lines())[0];
+        assert(near(Math.hypot(line.p2.x - line.p1.x, line.p2.y - line.p1.y), 96.5), `LENGTHEN DE -(2,5+1) must shorten 100 to 96.5, got ${JSON.stringify(line)}`);
+        return 'OFFSET and CIRCLE radius (line and cursor field) refused 5,-1 with the hint; 12,5-3 = 9.5 and -(2,5+1) = -3.5 still work';
+      });
+
       await recordStep('Settings', 'Ribbon Settings > Comma on the command line', 'Switch to x,y; remembered', async () => {
         await fresh();
         const box = await openSettings();
