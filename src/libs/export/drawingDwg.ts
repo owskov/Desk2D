@@ -7,7 +7,7 @@ import { describeTitleFieldIssue } from '@core/titleBlockFile';
 import { describeBlockMetaDropped, describeLayoutViewportReport, writeDwgR2000WithReport } from '@dwg/r2000Writer';
 import { exportDocumentToDwgModern } from '@dwg/v4Writer';
 import { wireConnectionsLostOnSave } from '@core/wireNetExchange';
-import { dimensionLinkLossNote } from './saveNotice';
+import { arrayLossNote, arraysKeptNote, dimensionLinkLossNote } from './saveNotice';
 
 function changesColor({ color }: { color?: string }) {
   if (!color || color === 'BYLAYER' || color === 'BYBLOCK') return false;
@@ -60,6 +60,9 @@ export function serializeDrawingDwg(doc: CadDocument): { bytes: Uint8Array; noti
   if (annotative) notices.push(annotativeLossNote(annotative));
   // Associative dimensions the file cannot link to their geometry become fixed dimensions (maal-kobling-dxf-dwg-01).
   if (report.dimensionLinksLost) notices.push(dimensionLinkLossNote(report.dimensionLinksLost));
+  // Associative arrays (dwg-moenster-advarsel-01): the file keeps them as Desk2D data on their objects. Only those it
+  // cannot keep are a loss; the kept ones are said in the command history (other programs show the objects one by one).
+  if (report.arrays.lost) notices.push(arrayLossNote(report.arrays.lost));
   // Name the actual cause: the layers, and the objects with their own color (counted per color), with their colors before
   // and after, whose color has no exact DWG palette match. The user's own empty layers are named too. Empty standard layers that keep their default
   // color are only logged: the user never chose those colors and nothing in the drawing changes appearance.
@@ -96,6 +99,7 @@ export function serializeDrawingDwg(doc: CadDocument): { bytes: Uint8Array; noti
   const keptLayers = changed.filter(l => !fromFile(l) && (used.has(l.name) || !isStandard(l))).map(change);
   if (layers.length || objects.length || empty.length) notices.push(paletteNote(layers, objects, empty));
   const info: string[] = [];
+  if (report.arrays.kept) info.push(arraysKeptNote(report.arrays.kept));
   if (keptLayers.length || keptColors.size) info.push(exactPaletteNote(keptLayers, perColor(keptColors)));
   if (standard.length) info.push(standardPaletteNote(standard));
   return { bytes: report.bytes, notices, info };
