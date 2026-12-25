@@ -3096,8 +3096,12 @@ export function entityExtentsBBox(entity: CadEntity, doc: CadDocument, skipScene
 }
 
 /** The objects of the drawing a box selection must test: in a large drawing, the index hits and every object that
- * reaches outside its box (XLINE/RAY and references that draw one). */
-export function boxSelectionCandidates(doc: CadDocument, box: BBox, visit: (e: CadEntity) => void): void {
+ * reaches outside its box (XLINE/RAY and references that draw one). Passes a reusable cached BBox when available. */
+export function boxSelectionCandidates(
+  doc: CadDocument,
+  box: BBox,
+  visit: (e: CadEntity, precomputedBBox?: BBox) => void,
+): void {
   if (!isLargeDocumentForIndex(doc)) {
     for (const e of doc.entities) {
       if (isEntityVisible(e, doc)) visit(e);
@@ -3105,9 +3109,23 @@ export function boxSelectionCandidates(doc: CadDocument, box: BBox, visit: (e: C
     return;
   }
   const idx = getDocumentSceneIndex(doc);
+  const tb = idx.topBounds;
+  const anyHidden = hasHiddenOrFrozenLayer(doc);
+  const tmpBBox: BBox = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
   idx.topBvh.forEachIntersecting(box.minX, box.minY, box.maxX, box.maxY, (i) => {
     const e = doc.entities[i];
-    if (isEntityVisible(e, doc)) visit(e);
+    if (!isEntityVisible(e, doc)) return;
+    const i4 = i * 4;
+    const bx = tb[i4];
+    if (!Number.isNaN(bx) && (!anyHidden || (e.type !== 'insert' && e.type !== 'xref'))) {
+      tmpBBox.minX = bx;
+      tmpBBox.minY = tb[i4 + 1];
+      tmpBBox.maxX = tb[i4 + 2];
+      tmpBBox.maxY = tb[i4 + 3];
+      visit(e, tmpBBox);
+    } else {
+      visit(e);
+    }
   });
   for (let k = 0; k < idx.infiniteIndices.length; k++) {
     const e = doc.entities[idx.infiniteIndices[k]];
@@ -4505,6 +4523,7 @@ export function entityMatchesBox(
   crossing: boolean,
   doc: CadDocument,
   depth = 0,
+  precomputedBBox?: BBox,
 ): boolean {
   if (depth > 8) return false;
   // Handle unbounded XLINE / RAY BEFORE bbox pre-rejection (their entityBBox only stores their origin point!)
@@ -4525,11 +4544,12 @@ export function entityMatchesBox(
   const hasUnclippedUnbounded =
     (entity.type === 'insert' || (entity.type === 'xref' && entity.loaded)) &&
     !(entity.clipPolygon && entity.clipPolygon.length >= 3) &&
+    mayContainConstructionLine(entity, doc) &&
     entityHasUnboundedDescendant(entity, doc);
   if (hasUnclippedUnbounded && !crossing) return false;
   const bypassBBoxForUnbounded = crossing && hasUnclippedUnbounded;
 
-  const eb = entityBBox(entity, doc);
+  const eb = precomputedBBox ?? entityBBox(entity, doc);
   if (!bypassBBoxForUnbounded) {
     if (!isBBoxValid(eb)) return false;
     if (!crossing) {

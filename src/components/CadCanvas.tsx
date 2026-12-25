@@ -1830,9 +1830,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const matched = new Set<string>(shiftKey ? Array.from(selectedIds) : []);
     const directIds = new Set<string>();
     const hitGroups = new Set<string>();
-    const visitEnt = (ent: CadDocument['entities'][number]) => {
+    const visitEnt = (ent: CadDocument['entities'][number], precomputedBBox?: BBox) => {
       if (!isEntityVisible(ent, doc)) return;
-      if (entityMatchesBox(ent, box, crossing, doc)) {
+      if (entityMatchesBox(ent, box, crossing, doc, 0, precomputedBBox)) {
         if (ent.groupId) hitGroups.add(ent.groupId);
         else directIds.add(ent.id);
       }

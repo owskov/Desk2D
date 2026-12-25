@@ -857,4 +857,105 @@ describe('FlatBvh2D & DocumentSceneIndex performance engine', () => {
       expect(offMock.calls.arc ?? 0).toBe(refMock.calls.arc ?? 0);
     }
   });
+
+  it('reuses cached topBounds and memoized construction-line check during box selection without rescanning blocks', () => {
+    const doc = createBlankDocument('BoxSelFastPath', 'mm');
+    doc.layers.push({
+      name: 'L_SUB_HIDE',
+      color: '#f97316',
+      linetype: 'CONTINUOUS',
+      lineweight: 0.25,
+      visible: true,
+      locked: false,
+      frozen: false,
+      printable: true,
+    });
+    doc.blocks.PART = {
+      name: 'PART',
+      basePoint: { x: 0, y: 0 },
+      entities: [
+        { ...makeBaseProps(doc), id: 'p_l', type: 'line', layer: '0', p1: { x: 0, y: 0 }, p2: { x: 10, y: 0 } },
+        { ...makeBaseProps(doc), id: 'p_h', type: 'line', layer: 'L_SUB_HIDE', p1: { x: 100, y: 0 }, p2: { x: 110, y: 0 } },
+      ],
+    };
+    doc.blocks.HAS_XLINE = {
+      name: 'HAS_XLINE',
+      basePoint: { x: 0, y: 0 },
+      entities: [
+        { ...makeBaseProps(doc), id: 'xl_1', type: 'xline', origin: { x: 0, y: 0 }, dir: { x: 1, y: 0 } },
+      ],
+    };
+    for (let i = 0; i < 400; i++) {
+      doc.entities.push({
+        ...makeBaseProps(doc),
+        id: `ins_${i}`,
+        type: 'insert',
+        blockName: 'PART',
+        position: { x: (i % 20) * 20, y: Math.floor(i / 20) * 20 },
+        scaleX: 1,
+        scaleY: 1,
+        rotation: 0,
+      });
+    }
+    doc.entities.push({
+      ...makeBaseProps(doc),
+      id: 'ins_xline',
+      type: 'insert',
+      blockName: 'HAS_XLINE',
+      position: { x: 5000, y: 50 },
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+    });
+
+    let blockReads = 0;
+    const proxyBlocks = new Proxy(doc.blocks, {
+      get(target, prop, receiver) {
+        if (typeof prop === 'string') blockReads++;
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    const proxyDoc: CadDocument = { ...doc, blocks: proxyBlocks };
+    // Warm scene index + memoized construction-line check
+    getDocumentSceneIndex(proxyDoc);
+    const box = { minX: -10, minY: -10, maxX: 600, maxY: 600 };
+
+    // Warm once (e.g. memoize construction line flag), then count deterministic block reads on a Window select
+    boxSelectionCandidates(proxyDoc, box, (e, bb) => {
+      entityMatchesBox(e, box, false, proxyDoc, 0, bb);
+    });
+    blockReads = 0;
+    const fastWin: string[] = [];
+    boxSelectionCandidates(proxyDoc, box, (e, bb) => {
+      if (entityMatchesBox(e, box, false, proxyDoc, 0, bb)) fastWin.push(e.id);
+    });
+
+    // Deterministic counter bound: must NOT walk doc.blocks 400+ times for non-xline inserts!
+    expect(blockReads).toBeLessThanOrEqual(20);
+
+    // Exact parity against unaccelerated entityMatchesBox for both Window and Crossing
+    const refWin = doc.entities.filter((e) => entityMatchesBox(e, box, false, doc)).map((e) => e.id).sort();
+    expect(fastWin.sort()).toEqual(refWin);
+    expect(fastWin).not.toContain('ins_xline');
+
+    const fastCross: string[] = [];
+    boxSelectionCandidates(doc, box, (e, bb) => {
+      if (entityMatchesBox(e, box, true, doc, 0, bb)) fastCross.push(e.id);
+    });
+    const refCross = doc.entities.filter((e) => entityMatchesBox(e, box, true, doc)).map((e) => e.id).sort();
+    expect(fastCross.sort()).toEqual(refCross);
+    expect(fastCross).toContain('ins_xline');
+
+    // Hidden layer parity: hiding L_SUB_HIDE shrinks PART's visible bbox from [0..110] to [0..10]
+    const docHidden: CadDocument = {
+      ...doc,
+      layers: doc.layers.map((l) => (l.name === 'L_SUB_HIDE' ? { ...l, visible: false } : l)),
+    };
+    const tightBox = { minX: -5, minY: -5, maxX: 15, maxY: 5 };
+    const hidWin: string[] = [];
+    boxSelectionCandidates(docHidden, tightBox, (e, bb) => {
+      if (entityMatchesBox(e, tightBox, false, docHidden, 0, bb)) hidWin.push(e.id);
+    });
+    expect(hidWin).toEqual(['ins_0']);
+  });
 });
