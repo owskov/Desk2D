@@ -806,6 +806,10 @@ function isNeutralPaperWhite(hex: string): boolean {
   return isNearWhiteRgb(r, g, b, spread);
 }
 
+function neutralPaperInk(normHex: string): string {
+  return normHex === '#ffffff' ? '#000000' : '#111827';
+}
+
 /**
  * Darken any stroke or text color whose WCAG 2 contrast against white paper is below 4.5 : 1,
  * preserving its OKLCh hue so red stays red, cyan stays cyan, green stays green, and yellow stays ochre.
@@ -819,7 +823,7 @@ export function darkenLightPlotColor(hex: string): string {
   const norm = normalizeHexColor(hex);
   let out: string;
   if (isNeutralPaperWhite(norm)) {
-    out = '#111827';
+    out = neutralPaperInk(norm);
   } else if (contrastRatio(norm, PLOT_INK_WHITE_BG) >= PLOT_INK_MIN_CONTRAST) {
     out = norm;
   } else {
@@ -950,7 +954,7 @@ export function resolvePlotEntityColorAndWeight(
     } else if (ctx.autoDarken) {
       out = darkenLightPlotColor(normRaw);
     } else {
-      out = isColor7 || isNeutralPaperWhite(normRaw) ? '#111827' : normRaw;
+      out = isColor7 || isNeutralPaperWhite(normRaw) ? neutralPaperInk(normRaw) : normRaw;
     }
     if ((matchedStb?.grayscale || ctx.grayscale) && !ctx.monochrome) {
       out = toGrayscaleHex(out);
@@ -989,7 +993,7 @@ export function resolvePlotEntityColorAndWeight(
     } else if (ctx.autoDarken && !matchedCtb) {
       out = darkenLightPlotColor(normRaw);
     } else {
-      out = isColor7 || isNeutralPaperWhite(normRaw) ? '#111827' : normRaw;
+      out = isColor7 || isNeutralPaperWhite(normRaw) ? neutralPaperInk(normRaw) : normRaw;
     }
     if (matchedCtb) out = applyScreening(out, matchedCtb.screening);
     if (ctx.grayscale) out = toGrayscaleHex(out);
@@ -1004,7 +1008,7 @@ export function resolvePlotEntityColorAndWeight(
   } else if (ctx.autoDarken && !matchedCtb) {
     out = darkenLightPlotColor(normRaw);
   } else {
-    out = isColor7 || isNeutralPaperWhite(normRaw) ? '#111827' : normRaw;
+    out = isColor7 || isNeutralPaperWhite(normRaw) ? neutralPaperInk(normRaw) : normRaw;
   }
   if (matchedCtb) out = applyScreening(out, matchedCtb.screening);
   if (ctx.grayscale && !ctx.monochrome) out = toGrayscaleHex(out);
@@ -1029,7 +1033,9 @@ export function resolvePlotInlineColor(
     colorAci: undefined,
     colorTrueColor: undefined,
   } as CadEntity;
-  return resolvePlotEntityColorAndWeight(inlineEntity, doc, ctx, norm, 0.25).color;
+  const resolved = resolvePlotEntityColorAndWeight(inlineEntity, doc, ctx, norm, 0.25).color;
+  if (isNeutralPaperWhite(norm) && resolved === '#111827') return '#000000';
+  return resolved;
 }
 
 /**

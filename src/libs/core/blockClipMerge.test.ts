@@ -9,7 +9,7 @@ import { parseDxf, writeDxf } from '@dxf/index';
 import { exportDocumentToPdf } from '@export/pdfExporter';
 import { renderCadScene, renderPaperSpaceLayout, viewportFitBox } from '../renderer/canvasRenderer';
 import type { Point2D } from '@geom/index';
-import { aciToHex, createXrefWithLinetypes, setXrefLayersByName, type Layer, type XrefEntity } from './index';
+import { aciToHex, createXrefWithLinetypes, darkenLightPlotColor, setXrefLayersByName, type Layer, type XrefEntity } from './index';
 import { handleCommandInput, handleCommandPoint, startCommand } from '../../engine/commandRunner';
 
 /**
@@ -265,6 +265,7 @@ describe('a clipped Xref with a layer frozen in the layer list (blok-beskaering-
     return { colors, clips };
   }
   const RED = aciToHex(1).toLowerCase(), BLUE = aciToHex(5).toLowerCase();
+  const RED_PLOT = darkenLightPlotColor(RED), BLUE_PLOT = darkenLightPlotColor(BLUE);
   const rg = (hex: string) => [1, 3, 5].map((i) => Number((parseInt(hex.slice(i, i + 2), 16) / 255).toFixed(3)).toString()).join(' ') + ' RG';
   const pdfText = (doc: CadDocument) => new TextDecoder('latin1').decode(exportDocumentToPdf(doc, {
     id: 'lay', name: 'Sheet', paperSize: 'A3', orientation: 'landscape', scale: 1, monochrome: false, showTitleBlock: false,
@@ -288,8 +289,8 @@ describe('a clipped Xref with a layer frozen in the layer list (blok-beskaering-
     const clips = pdfClipPaths(new TextEncoder().encode(pdf));
     expect(clips.some((c) => c.length === 4 && Math.abs(Math.max(...c.map((q) => q.x)) - Math.min(...c.map((q) => q.x)) - 51) < 0.1
       && Math.abs(Math.max(...c.map((q) => q.y)) - Math.min(...c.map((q) => q.y)) - 41) < 0.1), `PDF clips: ${JSON.stringify(clips)}`).toBe(true);
-    expect(pdf.includes(rg(RED))).toBe(true);
-    expect(pdf.includes(rg(BLUE))).toBe(!frozen);
+    expect(pdf.includes(rg(RED_PLOT))).toBe(true);
+    expect(pdf.includes(rg(BLUE_PLOT))).toBe(!frozen);
   });
 
   it('a clipped Xref with a non-plotting layer extending past the clip boundary agrees on screen, Zoom Extents, FIT viewport and PDF', () => {
@@ -331,16 +332,16 @@ describe('a clipped Xref with a layer frozen in the layer list (blok-beskaering-
     const clips = pdfClipPaths(new TextEncoder().encode(pdf));
     expect(clips.some((c) => c.length === 4 && Math.abs(Math.max(...c.map((q) => q.x)) - Math.min(...c.map((q) => q.x)) - 51) < 0.1
       && Math.abs(Math.max(...c.map((q) => q.y)) - Math.min(...c.map((q) => q.y)) - 41) < 0.1), `PDF clips: ${JSON.stringify(clips)}`).toBe(true);
-    expect(pdf.includes(rg(RED))).toBe(true);
-    expect(pdf.includes(rg(BLUE))).toBe(false);
+    expect(pdf.includes(rg(RED_PLOT))).toBe(true);
+    expect(pdf.includes(rg(BLUE_PLOT))).toBe(false);
 
     // PDF Fit (scale 0): fills the window with the clipped 51 × 41 area rather than shrinking for the 9000 NoPlot line.
     const fitPdf = new TextDecoder('latin1').decode(exportDocumentToPdf(doc, {
       id: 'lay', name: 'Sheet', paperSize: 'A3', orientation: 'landscape', scale: 0, monochrome: false, showTitleBlock: false,
       title: 'Sheet', author: '', drawingNumber: '', revision: '',
     }));
-    expect(fitPdf.includes(rg(RED))).toBe(true);
-    expect(fitPdf.includes(rg(BLUE))).toBe(false);
+    expect(fitPdf.includes(rg(RED_PLOT))).toBe(true);
+    expect(fitPdf.includes(rg(BLUE_PLOT))).toBe(false);
 
     // When nothing printable remains (only NoPlot in clipped Xref, or clipped Xref unloaded), plotExtents is null and sheetPrintsNothing warns.
     const onlyNoPlot: CadDocument = {
