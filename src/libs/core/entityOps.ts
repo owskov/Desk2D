@@ -2860,7 +2860,7 @@ function buildCompiledInsert(ins: InsertEntity, doc: CadDocument): CompiledInser
   }
   const leaves: CadEntity[] = [];
   for (let i = 0; i < children.length; i++) {
-    if (isEntityVisible(children[i], doc)) {
+    if (children[i].visible !== false) {
       leaves.push(children[i]);
     }
   }
@@ -2886,7 +2886,7 @@ function buildCompiledInsert(ins: InsertEntity, doc: CadDocument): CompiledInser
       starts = bboxUnion(starts, bboxFromPoints([ch.origin]));
       continue;
     }
-    const bb = entityBBox(ch, doc, 1);
+    const bb = entityBBox(ch, doc, 1, false, false, true);
     if (ch.type === 'xref' && mayContainConstructionLine(ch, doc)) {
       // An XREF in the block that draws an XLINE/RAY: its geometry counts, but it is always drawn, picked and snapped.
       leafBounds[i4] = NaN;
@@ -3088,23 +3088,31 @@ export function constructionLineDistance(entity: CadEntity, p: Point2D, doc: Cad
  * XREF counts only its finite contents. `entityBBox` gives a block of nothing but construction lines their start
  * points instead, so it can still be framed, but this box stays empty for it.
  */
-export function entityExtentsBBox(entity: CadEntity, doc: CadDocument, skipSceneIndex = false): BBox {
+export function entityExtentsBBox(entity: CadEntity, doc: CadDocument, skipSceneIndex = false, ignoreLayerVis = false): BBox {
   if (entity.type === 'xline' || entity.type === 'ray') return emptyBBox();
   if (entity.type === 'insert') return insertContentsBBox(entity, doc, 0, skipSceneIndex);
-  if (entity.type === 'xref') return xrefContentsBBox(entity, doc, 0);
-  return entityBBox(entity, doc, 0, skipSceneIndex);
+  if (entity.type === 'xref') return xrefContentsBBox(entity, doc, 0, ignoreLayerVis);
+  return entityBBox(entity, doc, 0, skipSceneIndex, false, ignoreLayerVis);
 }
 
 /** The objects of the drawing a box selection must test: in a large drawing, the index hits and every object that
  * reaches outside its box (XLINE/RAY and references that draw one). */
 export function boxSelectionCandidates(doc: CadDocument, box: BBox, visit: (e: CadEntity) => void): void {
   if (!isLargeDocumentForIndex(doc)) {
-    for (const e of doc.entities) visit(e);
+    for (const e of doc.entities) {
+      if (isEntityVisible(e, doc)) visit(e);
+    }
     return;
   }
   const idx = getDocumentSceneIndex(doc);
-  idx.topBvh.forEachIntersecting(box.minX, box.minY, box.maxX, box.maxY, (i) => visit(doc.entities[i]));
-  for (let k = 0; k < idx.infiniteIndices.length; k++) visit(doc.entities[idx.infiniteIndices[k]]);
+  idx.topBvh.forEachIntersecting(box.minX, box.minY, box.maxX, box.maxY, (i) => {
+    const e = doc.entities[i];
+    if (isEntityVisible(e, doc)) visit(e);
+  });
+  for (let k = 0; k < idx.infiniteIndices.length; k++) {
+    const e = doc.entities[idx.infiniteIndices[k]];
+    if (isEntityVisible(e, doc)) visit(e);
+  }
 }
 
 /**
@@ -3113,6 +3121,7 @@ export function boxSelectionCandidates(doc: CadDocument, box: BBox, visit: (e: C
  */
 export function nearUnboundedEntry(idx: DocumentSceneIndex, entIdx: number, doc: CadDocument, p: Point2D, tol: number): boolean {
   const e = doc.entities[entIdx];
+  if (!isEntityVisible(e, doc)) return false;
   if (e.type === 'xline' || e.type === 'ray') return entityDistanceToPoint(e, p, doc) <= tol;
   const i4 = entIdx * 4;
   const bx = idx.topBounds[i4];
@@ -3123,16 +3132,70 @@ export function nearUnboundedEntry(idx: DocumentSceneIndex, entIdx: number, doc:
   if (!compiled) return constructionLineDistance(e, p, doc) <= tol;
   for (let k = 0; k < compiled.infiniteLeafIndices.length; k++) {
     const leaf = compiled.leaves[compiled.infiniteLeafIndices[k]];
+    if (!isEntityVisible(leaf, doc)) continue;
     const d = leaf.type === 'xref' ? constructionLineDistance(leaf, p, doc) : entityDistanceToPoint(leaf, p, doc, 1);
     if (d <= tol) return true;
   }
   return false;
 }
 
+function hasHiddenOrFrozenLayer(doc: CadDocument): boolean {
+  const layers = doc.layers;
+  for (let i = 0; i < layers.length; i++) {
+    if (!layers[i].visible || layers[i].frozen) return true;
+  }
+  return false;
+}
+
+function compiledInsertVisibleBBox(compiled: CompiledInsert, doc: CadDocument): BBox {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  const lb = compiled.leafBounds;
+  const leaves = compiled.leaves;
+  for (let i = 0; i < leaves.length; i++) {
+    const lf = leaves[i];
+    if (!isEntityVisible(lf, doc)) continue;
+    if (lf.type === 'xref') {
+      const xb = entityExtentsBBox(lf, doc, true);
+      if (isBBoxValid(xb)) {
+        if (xb.minX < minX) minX = xb.minX;
+        if (xb.minY < minY) minY = xb.minY;
+        if (xb.maxX > maxX) maxX = xb.maxX;
+        if (xb.maxY > maxY) maxY = xb.maxY;
+      }
+      continue;
+    }
+    const i4 = i * 4;
+    const bx = lb[i4];
+    if (Number.isNaN(bx)) continue;
+    if (bx < minX) minX = bx;
+    if (lb[i4 + 1] < minY) minY = lb[i4 + 1];
+    if (lb[i4 + 2] > maxX) maxX = lb[i4 + 2];
+    if (lb[i4 + 3] > maxY) maxY = lb[i4 + 3];
+  }
+  return minX <= maxX ? { minX, minY, maxX, maxY } : emptyBBox();
+}
+
+function compiledInsertVisibleConstructionStarts(compiled: CompiledInsert, doc: CadDocument): BBox {
+  let starts = emptyBBox();
+  for (let k = 0; k < compiled.infiniteLeafIndices.length; k++) {
+    const lf = compiled.leaves[compiled.infiniteLeafIndices[k]];
+    if (!isEntityVisible(lf, doc)) continue;
+    if (lf.type === 'xline' || lf.type === 'ray') {
+      starts = bboxUnion(starts, bboxFromPoints([lf.origin]));
+    } else if (lf.type === 'xref') {
+      starts = bboxUnion(starts, constructionLineStarts(lf, doc));
+    }
+  }
+  return starts;
+}
+
 function insertContentsBBox(entity: InsertEntity, doc: CadDocument, depth: number, skipSceneIndex: boolean): BBox {
   if (!skipSceneIndex && depth === 0 && isLargeDocumentForIndex(doc)) {
     const compiled = getDocumentSceneIndex(doc).compiledInserts.get(entity.id);
-    if (compiled) return compiled.bbox;
+    if (compiled) return hasHiddenOrFrozenLayer(doc) ? compiledInsertVisibleBBox(compiled, doc) : compiled.bbox;
   }
   let children = resolveInsertEntities(entity, doc);
   if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
@@ -3147,7 +3210,7 @@ function insertContentsBBox(entity: InsertEntity, doc: CadDocument, depth: numbe
   return bb;
 }
 
-function xrefContentsBBox(entity: XrefEntity, doc: CadDocument, depth: number): BBox {
+function xrefContentsBBox(entity: XrefEntity, doc: CadDocument, depth: number, ignoreLayerVis = false): BBox {
   if (!entity.loaded) {
     const framePts = xrefFrameCorners(entity, doc, depth + 1);
     return framePts.length >= 3 ? bboxFromPoints(framePts) : bboxFromPoints([entity.position]);
@@ -3160,8 +3223,9 @@ function xrefContentsBBox(entity: XrefEntity, doc: CadDocument, depth: number): 
   const xdoc = xrefChildDoc(doc, entity);
   let bb = emptyBBox();
   for (const child of entity.entities) {
-    if (child.type === 'xline' || child.type === 'ray' || !isEntityVisible(child, xdoc)) continue;
-    const eb = entityBBox(transformEntityByMatrix(child, m), xdoc, depth + 1);
+    if (child.type === 'xline' || child.type === 'ray') continue;
+    if (ignoreLayerVis ? child.visible === false : !isEntityVisible(child, xdoc)) continue;
+    const eb = entityBBox(transformEntityByMatrix(child, m), xdoc, depth + 1, false, false, ignoreLayerVis);
     if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
   }
   return isBBoxValid(bb) ? bb : emptyBBox();
@@ -3230,7 +3294,7 @@ function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, 
     if (i && i % 2048 === 0) yield;
     const e = entities[i];
     const i4 = i * 4;
-    if (!isEntityVisible(e, d)) {
+    if (e.visible === false) {
       topBounds[i4] = NaN;
       topBounds[i4 + 1] = NaN;
       topBounds[i4 + 2] = NaN;
@@ -3278,7 +3342,7 @@ function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, 
       insPtOwnerIds.push(i);
       insPtCoords.push(e.position.x, e.position.y, e.position.x, e.position.y);
     } else {
-      bb = entityExtentsBBox(e, d, true);
+      bb = entityExtentsBBox(e, d, true, true);
       totalExpandedLeaves++;
       if (e.type === 'line') {
         lineIndices.push(i);
@@ -3386,7 +3450,7 @@ function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, 
   };
 }
 
-export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipSceneIndex = false, inPaperSpace = false): BBox {
+export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipSceneIndex = false, inPaperSpace = false, ignoreLayerVis = false): BBox {
   if (depth > MAX_BLOCK_RECURSION_DEPTH) return emptyBBox();
   switch (entity.type) {
     case 'line':
@@ -3548,7 +3612,7 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
     }
     case 'xref': {
       // Its XLINE/RAY objects never count; one with nothing else is framed by their start points (top level only).
-      const bb = xrefContentsBBox(entity, doc, depth);
+      const bb = xrefContentsBBox(entity, doc, depth, ignoreLayerVis);
       return depth === 0 ? withConstructionStarts(bb, entity, doc) : bb;
     }
     case 'dimension': {
@@ -3646,7 +3710,18 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       // Its XLINE/RAY objects never count; one with nothing else is framed by their start points (top level only).
       if (!skipSceneIndex && depth === 0 && isLargeDocumentForIndex(doc)) {
         const compiled = getDocumentSceneIndex(doc).compiledInserts.get(entity.id);
-        if (compiled) return isBBoxValid(compiled.bbox) || !isBBoxValid(compiled.constructionStarts) ? compiled.bbox : compiled.constructionStarts;
+        if (compiled) {
+          if (!hasHiddenOrFrozenLayer(doc)) {
+            return isBBoxValid(compiled.bbox) || !isBBoxValid(compiled.constructionStarts) ? compiled.bbox : compiled.constructionStarts;
+          }
+          const visBb = compiledInsertVisibleBBox(compiled, doc);
+          if (isBBoxValid(visBb)) return visBb;
+          if (compiled.infiniteLeafIndices.length > 0) {
+            const visStarts = compiledInsertVisibleConstructionStarts(compiled, doc);
+            if (isBBoxValid(visStarts)) return visStarts;
+          }
+          return visBb;
+        }
       }
       const bb = insertContentsBBox(entity, doc, depth, true);
       return depth === 0 ? withConstructionStarts(bb, entity, doc) : bb;
@@ -3656,7 +3731,54 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
 
 export function documentBBox(doc: CadDocument): BBox {
   if (isLargeDocumentForIndex(doc)) {
-    return getDocumentSceneIndex(doc).docBBox;
+    const idx = getDocumentSceneIndex(doc);
+    if (!hasHiddenOrFrozenLayer(doc)) return idx.docBBox;
+    const sig = computeLayerVisSignature(doc);
+    idx.visibleDocBBoxCache ??= new Map();
+    const cached = idx.visibleDocBBoxCache.get(sig);
+    if (cached) return cached;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    const tb = idx.topBounds;
+    const ents = doc.entities;
+    for (let i = 0; i < ents.length; i++) {
+      const e = ents[i];
+      if (!isEntityVisible(e, doc)) continue;
+      if (e.type === 'insert') {
+        const compiled = idx.compiledInserts.get(e.id);
+        const bb = compiled ? compiledInsertVisibleBBox(compiled, doc) : entityExtentsBBox(e, doc, true);
+        if (isBBoxValid(bb)) {
+          if (bb.minX < minX) minX = bb.minX;
+          if (bb.minY < minY) minY = bb.minY;
+          if (bb.maxX > maxX) maxX = bb.maxX;
+          if (bb.maxY > maxY) maxY = bb.maxY;
+        }
+        continue;
+      }
+      if (e.type === 'xref') {
+        const bb = entityExtentsBBox(e, doc, true);
+        if (isBBoxValid(bb)) {
+          if (bb.minX < minX) minX = bb.minX;
+          if (bb.minY < minY) minY = bb.minY;
+          if (bb.maxX > maxX) maxX = bb.maxX;
+          if (bb.maxY > maxY) maxY = bb.maxY;
+        }
+        continue;
+      }
+      const i4 = i * 4;
+      const bx = tb[i4];
+      if (Number.isNaN(bx)) continue;
+      if (bx < minX) minX = bx;
+      if (tb[i4 + 1] < minY) minY = tb[i4 + 1];
+      if (tb[i4 + 2] > maxX) maxX = tb[i4 + 2];
+      if (tb[i4 + 3] > maxY) maxY = tb[i4 + 3];
+    }
+    const res: BBox = minX <= maxX ? { minX, minY, maxX, maxY } : emptyBBox();
+    if (idx.visibleDocBBoxCache.size > 16) idx.visibleDocBBoxCache.clear();
+    idx.visibleDocBBoxCache.set(sig, res);
+    return res;
   }
   let bb = emptyBBox();
   for (const e of doc.entities) {
@@ -5077,6 +5199,7 @@ export function pickBestEntity(
   let bestFillD = pickTol;
 
   const evaluateCandidate = (e: CadEntity, compiledIns?: CompiledInsert) => {
+    if (!isEntityVisible(e, doc)) return;
     if (filter && !filter(e)) return;
     const isFill = AREA_FILL_TYPES.has(e.type);
     let rawD: number;
@@ -5096,16 +5219,22 @@ export function pickBestEntity(
         const qy1 = worldPt.y + pad;
         if (compiledIns.bvh) {
           compiledIns.bvh.forEachIntersecting(qx0, qy0, qx1, qy1, (leafIdx) => {
-            const d = entityDistanceToPoint(compiledIns.leaves[leafIdx], worldPt, doc, 1);
+            const lf = compiledIns.leaves[leafIdx];
+            if (!isEntityVisible(lf, doc)) return;
+            const d = entityDistanceToPoint(lf, worldPt, doc, 1);
             if (d < rawD) rawD = d;
           });
           for (let k = 0; k < compiledIns.infiniteLeafIndices.length; k++) {
-            const d = entityDistanceToPoint(compiledIns.leaves[compiledIns.infiniteLeafIndices[k]], worldPt, doc, 1);
+            const lf = compiledIns.leaves[compiledIns.infiniteLeafIndices[k]];
+            if (!isEntityVisible(lf, doc)) continue;
+            const d = entityDistanceToPoint(lf, worldPt, doc, 1);
             if (d < rawD) rawD = d;
           }
         } else {
           for (let k = 0; k < compiledIns.leaves.length; k++) {
-            const d = entityDistanceToPoint(compiledIns.leaves[k], worldPt, doc, 1);
+            const lf = compiledIns.leaves[k];
+            if (!isEntityVisible(lf, doc)) continue;
+            const d = entityDistanceToPoint(lf, worldPt, doc, 1);
             if (d < rawD) rawD = d;
           }
         }

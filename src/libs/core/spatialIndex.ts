@@ -135,8 +135,9 @@ export interface DocumentSceneIndex {
    * `topBounds` still holds the finite part of such a block or XREF.
    */
   infiniteIndices: number[];
-  /** Cached overall document bounding box */
+  /** Cached overall document bounding box (all geometry) and per-layer-visibility filtered cache */
   docBBox: BBox;
+  visibleDocBBoxCache?: Map<string, BBox>;
   /** Pre-expanded block inserts keyed by top-level `InsertEntity.id` */
   compiledInserts: Map<string, CompiledInsert>;
   /** Spatial index over center points of visible top-level arcs & bulged polylines (for Center OSNAP) */
@@ -168,6 +169,7 @@ interface SceneIndexLruEntry {
   dimStyleRef: CadDocument['dimStyle'];
   dimStylesRef: CadDocument['dimStyles'];
   settingsRef: CadDocument['settings'];
+  annotativeScale: number;
 }
 
 const sceneIndexLru: SceneIndexLruEntry[] = [];
@@ -255,13 +257,14 @@ export function getOrCreateDocumentSceneIndex(
   const firstEnt = entitiesLen > 0 ? entities[0] : undefined;
   const lastEnt = entitiesLen > 0 ? entities[entitiesLen - 1] : undefined;
   const blockCount = Object.keys(doc.blocks).length;
-  const layerVisSig = computeLayerVisSignature(doc);
+  const annotativeScale = doc.settings.annotativeScale ?? 1;
 
   // Bounded structural LRU lookup:
   // 1. Shallow document clones (e.g. buildSnapDoc, pan/zoom renderDoc, Paper Space vpDoc) share
   //    geometry & style refs and hit cache directly instead of rebuilding BVH per frame/mousemove.
-  // 2. Edits to textStyles, dimStyle, dimStyles, settings, or layers always invalidate stale BBoxes.
-  // 3. Historical undoStack snapshots are evicted automatically past SCENE_INDEX_LRU_MAX instead of
+  // 2. Layer visibility/freeze toggles reuse the geometry index directly (visibility is filtered O(1) at query/draw time).
+  // 3. Edits to textStyles, dimStyle, dimStyles, settings, or annotativeScale always invalidate stale BBoxes.
+  // 4. Historical undoStack snapshots are evicted automatically past SCENE_INDEX_LRU_MAX instead of
   //    retaining up to 80+ full BVHs and expanded blocks in RAM.
   for (let i = sceneIndexLru.length - 1; i >= 0; i--) {
     const slot = sceneIndexLru[i];
@@ -273,11 +276,11 @@ export function getOrCreateDocumentSceneIndex(
       entry.lastEnt === lastEnt &&
       entry.blocksRef === doc.blocks &&
       entry.blockCount === blockCount &&
-      entry.layerVisSig === layerVisSig &&
       slot.textStylesRef === doc.textStyles &&
       slot.dimStyleRef === doc.dimStyle &&
       slot.dimStylesRef === doc.dimStyles &&
-      slot.settingsRef === doc.settings
+      slot.settingsRef === doc.settings &&
+      slot.annotativeScale === annotativeScale
     ) {
       if (i !== sceneIndexLru.length - 1) {
         sceneIndexLru.splice(i, 1);
@@ -287,6 +290,7 @@ export function getOrCreateDocumentSceneIndex(
     }
   }
 
+  const layerVisSig = computeLayerVisSignature(doc);
   const built = builder(doc, layerVisSig);
   sceneIndexLru.push({
     index: built,
@@ -294,6 +298,7 @@ export function getOrCreateDocumentSceneIndex(
     dimStyleRef: doc.dimStyle,
     dimStylesRef: doc.dimStyles,
     settingsRef: doc.settings,
+    annotativeScale,
   });
   if (sceneIndexLru.length > SCENE_INDEX_LRU_MAX) {
     sceneIndexLru.shift();

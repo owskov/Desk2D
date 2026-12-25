@@ -1138,6 +1138,7 @@ function drawCompiledInsertCulled(
   viewMaxY: number,
   frozenLayers?: ReadonlySet<string>,
   printableOnly = false,
+  hiddenLayers?: ReadonlySet<string> | null,
 ): void {
   const hasClip = !!entity.clipPolygon && entity.clipPolygon.length >= 3;
   if (hasClip) {
@@ -1157,6 +1158,12 @@ function drawCompiledInsertCulled(
 
   const drawLeaf = (idx: number) => {
     const ch = compiled.leaves[idx];
+    if (ch.visible === false) return;
+    if (hiddenLayers !== undefined) {
+      if (hiddenLayers && (hiddenLayers.has(ch.layer) || hiddenLayers.has(ch.layer.toLowerCase()))) return;
+    } else if (!isEntityVisible(ch, doc)) {
+      return;
+    }
     if (frozenLayers && frozenLayers.has(ch.layer.toLowerCase())) return;
     if (printableOnly) {
       const l = layerMap.get(ch.layer.toLowerCase());
@@ -1276,6 +1283,15 @@ function drawDocumentEntitiesFast(
     dcBase.plotCtx,
   );
   const layerMap = getLayerMap(doc);
+  let hiddenLayers: Set<string> | null = null;
+  for (let i = 0; i < doc.layers.length; i++) {
+    const l = doc.layers[i];
+    if (!l.visible || l.frozen) {
+      hiddenLayers ??= new Set();
+      hiddenLayers.add(l.name);
+      hiddenLayers.add(l.name.toLowerCase());
+    }
+  }
   const useIndex = isLargeDocumentForIndex(doc);
   const sceneIdx: DocumentSceneIndex | null = useIndex ? getDocumentSceneIndex(doc) : null;
   // The batched fast path must honour DOF colours too (previously only `drawEntity` applied them).
@@ -1284,6 +1300,8 @@ function drawDocumentEntitiesFast(
 
   const drawOneTopEntity = (idx: number) => {
     const entity = doc.entities[idx];
+    if (entity.visible === false) return;
+    if (hiddenLayers && (hiddenLayers.has(entity.layer) || hiddenLayers.has(entity.layer.toLowerCase()))) return;
     if (!useIndex && !isEntityVisible(entity, doc)) return;
     if (frozenLayers && frozenLayers.has(entity.layer.toLowerCase())) return;
     if (printableOnly) {
@@ -1310,6 +1328,7 @@ function drawDocumentEntitiesFast(
           viewMaxY,
           frozenLayers,
           printableOnly,
+          hiddenLayers,
         );
         return;
       }

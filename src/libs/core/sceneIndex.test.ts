@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  boxSelectionCandidates,
   CadDocument,
+  clearDocumentSceneIndexCache,
   createBlankDocument,
   documentBBox,
   entityBBox,
+  entityMatchesBox,
   FlatBvh2D,
   getDocumentSceneIndex,
   getEntityById,
@@ -12,6 +15,7 @@ import {
   makeBaseProps,
   MAX_BLOCK_RECURSION_DEPTH,
   pickBestEntity,
+  resolveExtendedSnap,
   resolveInsertEntities,
   resolveSnap,
 } from './index';
@@ -616,5 +620,241 @@ describe('FlatBvh2D & DocumentSceneIndex performance engine', () => {
       },
       check: (hits) => expect(hits).toBe(20),
     });
+  });
+
+  it('reuses DocumentSceneIndex across layer visibility/freeze toggles while strictly excluding hidden/frozen layers everywhere', () => {
+    const doc = createBlankDocument('LayerVisReuseTest', 'mm');
+    doc.layers.push(
+      { name: 'L_VIS', color: '#ffffff', linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, locked: false, frozen: false, printable: true },
+      { name: 'L_HIDE', color: '#f97316', linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, locked: false, frozen: false, printable: true },
+      { name: 'L_FREEZE', color: '#a855f7', linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, locked: false, frozen: false, printable: true },
+    );
+
+    // 180 visible baseline lines near origin [0..180, 0..10] so isLargeDocumentForIndex(doc) is true
+    for (let i = 0; i < 180; i++) {
+      doc.entities.push({
+        ...makeBaseProps(doc),
+        id: `base_${i}`,
+        type: 'line',
+        layer: 'L_VIS',
+        p1: { x: i, y: 0 },
+        p2: { x: i, y: 10 },
+      });
+    }
+
+    // Top-level geometry on L_HIDE (around x=1000) and L_FREEZE (around x=2000)
+    doc.entities.push(
+      { ...makeBaseProps(doc), id: 'top_hide_line', type: 'line', layer: 'L_HIDE', p1: { x: 1000, y: 0 }, p2: { x: 1050, y: 0 } },
+      { ...makeBaseProps(doc), id: 'top_hide_circle', type: 'circle', layer: 'L_HIDE', center: { x: 1100, y: 0 }, radius: 10 },
+      { ...makeBaseProps(doc), id: 'top_hide_text', type: 'text', layer: 'L_HIDE', position: { x: 1200, y: 0 }, text: 'H', height: 5, rotation: 0 },
+      { ...makeBaseProps(doc), id: 'top_freeze_line', type: 'line', layer: 'L_FREEZE', p1: { x: 2000, y: 0 }, p2: { x: 2050, y: 0 } },
+      { ...makeBaseProps(doc), id: 'top_freeze_circle', type: 'circle', layer: 'L_FREEZE', center: { x: 2100, y: 0 }, radius: 10 },
+      { ...makeBaseProps(doc), id: 'top_freeze_text', type: 'text', layer: 'L_FREEZE', position: { x: 2200, y: 0 }, text: 'F', height: 5, rotation: 0 },
+    );
+
+    // Mixed block on visible layer L_VIS: contains visible leaf near (3000,0), L_HIDE leaves at (3500,0), L_FREEZE leaves at (4500,0)
+    doc.blocks.MIXED_BLK = {
+      name: 'MIXED_BLK',
+      basePoint: { x: 0, y: 0 },
+      entities: [
+        { ...makeBaseProps(doc), id: 'b_vis_l', type: 'line', layer: '0', p1: { x: 0, y: 0 }, p2: { x: 20, y: 0 } },
+        // Crossing lines on L_HIDE (intersection at 510, 0) + circle on L_HIDE (center 600, 0)
+        { ...makeBaseProps(doc), id: 'b_hide_l1', type: 'line', layer: 'L_HIDE', p1: { x: 500, y: 0 }, p2: { x: 520, y: 0 } },
+        { ...makeBaseProps(doc), id: 'b_hide_l2', type: 'line', layer: 'L_HIDE', p1: { x: 510, y: -10 }, p2: { x: 510, y: 10 } },
+        { ...makeBaseProps(doc), id: 'b_hide_c', type: 'circle', layer: 'L_HIDE', center: { x: 600, y: 0 }, radius: 10 },
+        // Lines + circle on L_FREEZE at offset +1500
+        { ...makeBaseProps(doc), id: 'b_frz_l1', type: 'line', layer: 'L_FREEZE', p1: { x: 1500, y: 0 }, p2: { x: 1520, y: 0 } },
+        { ...makeBaseProps(doc), id: 'b_frz_c', type: 'circle', layer: 'L_FREEZE', center: { x: 1600, y: 0 }, radius: 10 },
+      ],
+    };
+    doc.entities.push({
+      ...makeBaseProps(doc),
+      id: 'ins_mixed',
+      type: 'insert',
+      layer: 'L_VIS',
+      blockName: 'MIXED_BLK',
+      position: { x: 3000, y: 0 },
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+    });
+
+    // Insert itself on L_HIDE with layer-0 child (inherits L_HIDE!) at x=5000
+    doc.blocks.L0_BLK = {
+      name: 'L0_BLK',
+      basePoint: { x: 0, y: 0 },
+      entities: [
+        { ...makeBaseProps(doc), id: 'l0_line', type: 'line', layer: '0', p1: { x: 0, y: 0 }, p2: { x: 30, y: 0 } },
+      ],
+    };
+    doc.entities.push({
+      ...makeBaseProps(doc),
+      id: 'ins_on_hide',
+      type: 'insert',
+      layer: 'L_HIDE',
+      blockName: 'L0_BLK',
+      position: { x: 5000, y: 0 },
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+    });
+
+    // Loaded XREF on visible layer L_VIS with visible line at (6000,0), L_HIDE line+circle at (6500,0), L_FREEZE line+circle at (7500,0)
+    doc.entities.push({
+      ...makeBaseProps(doc),
+      id: 'xref_mixed',
+      type: 'xref',
+      layer: 'L_VIS',
+      name: 'XR_MIX',
+      fileName: 'xrmix.dxf',
+      position: { x: 6000, y: 0 },
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      loaded: true,
+      opacity: 0.7,
+      entities: [
+        { ...makeBaseProps(doc), id: 'xr_vis_l', type: 'line', layer: 'L_VIS', p1: { x: 0, y: 0 }, p2: { x: 20, y: 0 } },
+        { ...makeBaseProps(doc), id: 'xr_hide_l', type: 'line', layer: 'L_HIDE', p1: { x: 500, y: 0 }, p2: { x: 520, y: 0 } },
+        { ...makeBaseProps(doc), id: 'xr_hide_c', type: 'circle', layer: 'L_HIDE', center: { x: 600, y: 0 }, radius: 10 },
+        { ...makeBaseProps(doc), id: 'xr_frz_l', type: 'line', layer: 'L_FREEZE', p1: { x: 1500, y: 0 }, p2: { x: 1520, y: 0 } },
+        { ...makeBaseProps(doc), id: 'xr_frz_c', type: 'circle', layer: 'L_FREEZE', center: { x: 1600, y: 0 }, radius: 10 },
+      ],
+    });
+
+    doc.settings.osnapModes = {
+      ...doc.settings.osnapModes,
+      endpoint: true,
+      midpoint: true,
+      center: true,
+      intersection: true,
+      insertion: true,
+      extension: true,
+    };
+
+    const idxAllOn = getDocumentSceneIndex(doc);
+
+    // Hide L_HIDE and freeze L_FREEZE without changing doc.entities or doc.blocks
+    const docOff: CadDocument = {
+      ...doc,
+      layers: doc.layers.map((l) =>
+        l.name === 'L_HIDE' ? { ...l, visible: false } : l.name === 'L_FREEZE' ? { ...l, frozen: true } : l,
+      ),
+    };
+
+    // 1. ZERO index rebuild on layer toggle (exact same DocumentSceneIndex instance!)
+    expect(getDocumentSceneIndex(docOff)).toBe(idxAllOn);
+
+    // 2. pickBestEntity must NEVER hit hidden or frozen top-level, block leaf, block-on-hidden, or xref child
+    expect(pickBestEntity(docOff, { x: 1025, y: 0 }, 5)).toBeNull(); // top L_HIDE
+    expect(pickBestEntity(docOff, { x: 2025, y: 0 }, 5)).toBeNull(); // top L_FREEZE
+    expect(pickBestEntity(docOff, { x: 3510, y: 0 }, 5)).toBeNull(); // block leaf L_HIDE
+    expect(pickBestEntity(docOff, { x: 4510, y: 0 }, 5)).toBeNull(); // block leaf L_FREEZE
+    expect(pickBestEntity(docOff, { x: 5015, y: 0 }, 5)).toBeNull(); // block insert on L_HIDE
+    expect(pickBestEntity(docOff, { x: 6510, y: 0 }, 5)).toBeNull(); // xref child L_HIDE
+    expect(pickBestEntity(docOff, { x: 7510, y: 0 }, 5)).toBeNull(); // xref child L_FREEZE
+    // Visible parts MUST still be pickable!
+    expect(pickBestEntity(docOff, { x: 3010, y: 0 }, 5)?.id).toBe('ins_mixed');
+    expect(pickBestEntity(docOff, { x: 6010, y: 0 }, 5)?.id).toBe('xref_mixed');
+
+    // 3. Window & Crossing box selection must NEVER select hidden or frozen objects, block leaves, or xref children
+    const boxHits = (d: CadDocument, minX: number, maxX: number, crossing: boolean) => {
+      const box = { minX, minY: -50, maxX, maxY: 50 };
+      const ids: string[] = [];
+      boxSelectionCandidates(d, box, (e) => {
+        if (entityMatchesBox(e, box, crossing, d)) ids.push(e.id);
+      });
+      return ids;
+    };
+    for (const crossing of [false, true]) {
+      expect(boxHits(docOff, 990, 1250, crossing)).toEqual([]); // top L_HIDE
+      expect(boxHits(docOff, 1990, 2250, crossing)).toEqual([]); // top L_FREEZE
+      expect(boxHits(docOff, 3490, 3650, crossing)).toEqual([]); // block leaf L_HIDE
+      expect(boxHits(docOff, 4490, 4650, crossing)).toEqual([]); // block leaf L_FREEZE
+      expect(boxHits(docOff, 4990, 5050, crossing)).toEqual([]); // insert on L_HIDE
+      expect(boxHits(docOff, 6490, 6650, crossing)).toEqual([]); // xref child L_HIDE
+      expect(boxHits(docOff, 7490, 7650, crossing)).toEqual([]); // xref child L_FREEZE
+    }
+    // Visible window around ins_mixed's visible leaf [3000..3020] MUST still select ins_mixed even in Window mode!
+    expect(boxHits(docOff, 2990, 3030, false)).toEqual(['ins_mixed']);
+    expect(boxHits(docOff, 5990, 6030, false)).toEqual(['xref_mixed']);
+
+    // 4. OSNAP (resolveSnap & resolveExtendedSnap) must NEVER snap to hidden/frozen top-level, blocks, or xrefs
+    for (const pt of [
+      { x: 1000, y: 0 }, // top L_HIDE endpoint
+      { x: 1100, y: 0 }, // top L_HIDE center
+      { x: 2000, y: 0 }, // top L_FREEZE endpoint
+      { x: 2100, y: 0 }, // top L_FREEZE center
+      { x: 3500, y: 0 }, // block L_HIDE endpoint
+      { x: 3510, y: 0 }, // block L_HIDE intersection
+      { x: 3600, y: 0 }, // block L_HIDE circle center
+      { x: 4500, y: 0 }, // block L_FREEZE endpoint
+      { x: 4600, y: 0 }, // block L_FREEZE circle center
+      { x: 5000, y: 0 }, // insert on L_HIDE endpoint
+      { x: 6500, y: 0 }, // xref L_HIDE endpoint
+      { x: 6600, y: 0 }, // xref L_HIDE circle center
+      { x: 7500, y: 0 }, // xref L_FREEZE endpoint
+      { x: 7600, y: 0 }, // xref L_FREEZE circle center
+    ]) {
+      expect(resolveSnap(pt, docOff, 1, null).kind).toBeNull();
+    }
+    // Extended OSNAP (INS & EXT) must ignore hidden/frozen text & lines
+    expect(resolveExtendedSnap({ x: 1200, y: 0 }, docOff, 1, null)).toBeNull(); // top L_HIDE INS
+    expect(resolveExtendedSnap({ x: 2200, y: 0 }, docOff, 1, null)).toBeNull(); // top L_FREEZE INS
+    expect(resolveExtendedSnap({ x: 1060, y: 0 }, docOff, 1, null)).toBeNull(); // top L_HIDE EXT
+    expect(resolveExtendedSnap({ x: 2060, y: 0 }, docOff, 1, null)).toBeNull(); // top L_FREEZE EXT
+    // Visible block & xref endpoints still snap!
+    expect(resolveSnap({ x: 3000.5, y: 0 }, docOff, 1, null).kind).toBe('endpoint');
+    expect(resolveSnap({ x: 6000.5, y: 0 }, docOff, 1, null).kind).toBe('endpoint');
+
+    // 5. ZOOM E (documentBBox) must exclude hidden/frozen top-level, block leaves, AND xref children!
+    // Max visible X is xref_mixed's visible line at 6020 (NOT 7610 from frozen xref circle, NOT 4610 from frozen block circle!)
+    const bbOff = documentBBox(docOff);
+    expect(bbOff.maxX).toBeCloseTo(6020, 4);
+
+    // 6. Round-trip safety: build index while layers are OFF, then turn them BACK ON -> everything reappears!
+    clearDocumentSceneIndexCache();
+    const idxBuiltWhileOff = getDocumentSceneIndex(docOff);
+    expect(getDocumentSceneIndex(doc)).toBe(idxBuiltWhileOff);
+    expect(documentBBox(doc).maxX).toBeCloseTo(7610, 4);
+    expect(pickBestEntity(doc, { x: 7510, y: 0 }, 5)?.id).toBe('xref_mixed');
+    expect(pickBestEntity(doc, { x: 3510, y: 0 }, 5)?.id).toBe('ins_mixed');
+    expect(resolveSnap({ x: 3600, y: 0 }, doc, 1, null).kind).toBe('center');
+    expect(resolveSnap({ x: 7600, y: 0 }, doc, 1, null).kind).toBe('center');
+
+    // 7. renderCadScene draws zero extra geometry for hidden/frozen top-level, block-leaf, and xref-child regions
+    const ovEmpty: RenderOverlayState = {
+      selectedIds: new Set(),
+      hoveredId: null,
+      hoveredGrip: null,
+      activeGrip: null,
+      previewEntities: [],
+      rubberBands: [],
+      selectionBox: null,
+      snap: null,
+      cursorScreen: null,
+      cursorWorld: null,
+      basePoint: null,
+      activeCommand: null,
+      theme: 'dark',
+      showCrosshair: false,
+    };
+    const emptyBaselineDoc = createBlankDocument('EmptyCamRef', 'mm');
+    emptyBaselineDoc.settings.gridVisible = false;
+    for (const camX of [1500, 3550, 4550]) {
+      emptyBaselineDoc.camera = { x: camX, y: 0, zoom: 2 };
+      const refMock = makeMockCanvasCtx();
+      renderCadScene(refMock.ctx, 800, 600, emptyBaselineDoc, ovEmpty);
+
+      const hiddenCamDoc: CadDocument = {
+        ...docOff,
+        settings: { ...docOff.settings, gridVisible: false },
+        camera: { x: camX, y: 0, zoom: 2 },
+      };
+      const offMock = makeMockCanvasCtx();
+      renderCadScene(offMock.ctx, 800, 600, hiddenCamDoc, ovEmpty);
+      expect(offMock.calls.stroke ?? 0).toBe(refMock.calls.stroke ?? 0);
+      expect(offMock.calls.arc ?? 0).toBe(refMock.calls.arc ?? 0);
+    }
   });
 });

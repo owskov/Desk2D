@@ -719,12 +719,16 @@ function collectEntitySnapCandidates(
               cursor.x + pad,
               cursor.y + pad,
               (leafIdx) => {
-                collectEntitySnapCandidates(compiled.leaves[leafIdx], cursor, basePoint, doc, aperture, out, depth + 1);
+                const lf = compiled.leaves[leafIdx];
+                if (!isEntityVisible(lf, doc)) return;
+                collectEntitySnapCandidates(lf, cursor, basePoint, doc, aperture, out, depth + 1);
               },
             );
             for (let k = 0; k < compiled.infiniteLeafIndices.length; k++) {
+              const lf = compiled.leaves[compiled.infiniteLeafIndices[k]];
+              if (!isEntityVisible(lf, doc)) continue;
               collectEntitySnapCandidates(
-                compiled.leaves[compiled.infiniteLeafIndices[k]],
+                lf,
                 cursor,
                 basePoint,
                 doc,
@@ -735,7 +739,9 @@ function collectEntitySnapCandidates(
             }
           } else {
             for (let k = 0; k < compiled.leaves.length; k++) {
-              collectEntitySnapCandidates(compiled.leaves[k], cursor, basePoint, doc, aperture, out, depth + 1);
+              const lf = compiled.leaves[k];
+              if (!isEntityVisible(lf, doc)) continue;
+              collectEntitySnapCandidates(lf, cursor, basePoint, doc, aperture, out, depth + 1);
             }
           }
           break;
@@ -880,14 +886,17 @@ export function resolveSnap(
           if (e.type === 'insert' && compiledIns) {
             if (compiledIns.bvh) {
               compiledIns.bvh.forEachIntersecting(cursorBox.minX, cursorBox.minY, cursorBox.maxX, cursorBox.maxY, (li) => {
-                considerChild(compiledIns.leaves[li]);
+                const ch = compiledIns.leaves[li];
+                if (isEntityVisible(ch, doc)) considerChild(ch);
               });
               for (let k = 0; k < compiledIns.infiniteLeafIndices.length; k++) {
-                considerChild(compiledIns.leaves[compiledIns.infiniteLeafIndices[k]]);
+                const ch = compiledIns.leaves[compiledIns.infiniteLeafIndices[k]];
+                if (isEntityVisible(ch, doc)) considerChild(ch);
               }
             } else {
               for (let k = 0; k < compiledIns.leaves.length; k++) {
                 const ch = compiledIns.leaves[k];
+                if (!isEntityVisible(ch, doc)) continue;
                 const chInf = ch.type === 'xline' || ch.type === 'ray';
                 if (!chInf && !bboxIntersects(cursorBox, entityBBox(ch, doc))) continue;
                 considerChild(ch);
@@ -929,13 +938,13 @@ export function resolveSnap(
       sceneIdx.topBvh.forEachIntersecting(cursorBox.minX, cursorBox.minY, cursorBox.maxX, cursorBox.maxY, (entIdx) => {
         visitedNearby.add(entIdx);
         const e = doc.entities[entIdx];
-        if (excludeEntityIds?.has(e.id)) return;
+        if (excludeEntityIds?.has(e.id) || !isEntityVisible(e, doc)) return;
         scoreNearbyEntity(e, e.type === 'insert' ? sceneIdx.compiledInserts.get(e.id) : undefined);
       });
       for (let k = 0; k < sceneIdx.infiniteIndices.length; k++) {
         const entIdx = sceneIdx.infiniteIndices[k];
         const e = doc.entities[entIdx];
-        if (excludeEntityIds?.has(e.id)) continue;
+        if (excludeEntityIds?.has(e.id) || !isEntityVisible(e, doc)) continue;
         // XLINE/RAY, or a block or XREF that draws one: near its finite part or one of its construction lines.
         if (nearUnboundedEntry(sceneIdx, entIdx, doc, rawCursor, nearbyRadius)) {
           visitedNearby.add(entIdx);
@@ -954,7 +963,7 @@ export function resolveSnap(
               if (seenCenterOwners.has(entIdx)) return;
               seenCenterOwners.add(entIdx);
               const e = doc.entities[entIdx];
-              if (excludeEntityIds?.has(e.id)) return;
+              if (excludeEntityIds?.has(e.id) || !isEntityVisible(e, doc)) return;
               if (e.type === 'insert') {
                 const compiled = sceneIdx.compiledInserts.get(e.id);
                 if (compiled) {
@@ -978,7 +987,7 @@ export function resolveSnap(
           const entIdx = sceneIdx.curvedCompositeIndices[k];
           if (visitedNearby.has(entIdx)) continue;
           const e = doc.entities[entIdx];
-          if (excludeEntityIds?.has(e.id)) continue;
+          if (excludeEntityIds?.has(e.id) || !isEntityVisible(e, doc)) continue;
           if (e.type === 'insert' || e.type === 'xref') {
             collectCompositeCentersFast(e, doc, rawCursor, basePoint, apertureWorld, candidates);
           }
