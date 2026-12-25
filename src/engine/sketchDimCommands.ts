@@ -45,6 +45,7 @@ import {
   type SketchTarget,
 } from '@parametric/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
+import { annotationLayerFor, dimLayerNote } from '@core/annotationLayer';
 
 export const SKETCHDIM = 'SKETCHDIM';
 
@@ -364,6 +365,8 @@ function applyValue(state: ActiveCommandState, raw: string, doc: CadDocument, as
         : paramMsg('sdApplied', { what: appliedName(target), v: shown }),
       // Keeping the corners together changed edges the user did not dimension: say so (Ctrl+Z undoes it).
       ...(trial.status === 'driving' && trial.message ? [trial.message] : []),
+      // Like the other dimension commands: say when the dimension goes on the drawing's dimension layer.
+      ...dimLayerNote(doc, SKETCHDIM, annotationLayerFor(doc, 'dim')),
     ],
   };
 }
