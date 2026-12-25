@@ -19,7 +19,8 @@ Also fixed from beta.38's known issues and earlier versions:
 - **REVERSE on splines from DWG/DXF** now keeps the exact curve shape instead of shifting uneven-knot splines (check splines you reversed in drawings from DWG/DXF).
 - **OVERKILL and Geometry Doctor** no longer delete or alter hidden objects or replace a visible line with a hidden one (if you ran them with hidden objects or layers turned off, unhide and verify).
 - **Architectural Floor Plan (mm) / `Studio_FloorPlan` sample** is now drawn in real millimetres instead of 10× too small (already-saved drawings from the old sample are not changed).
-- **Blocks with repeated attribute names** now keep all values through open, edit and save instead of dropping earlier duplicates.
+- **Blocks with repeated attribute names** now keep all values through open, edit, field removal (`BEDIT`/`BATTMAN`), and save without mixing up or shifting the wrong field.
+- **COUNT and Parts List (BOM)** respect block clip boundaries at every nesting level so clipped-away sub-blocks are no longer counted, and **editing a dimension badge** directly on a constrained figure keeps the figure's origin in place.
 - **2D Nesting with several sheets** now exports every sheet (one DXF per sheet in a ZIP by default) instead of writing only sheet 1, and checks for duplicates, open contours and title blocks before cutting.
 - **Polylines with arcs (`AREA`, `LIST`, Properties, hatches, BOM, nesting)** now use the exact arc formula instead of straight chords (~0.16 % too small before), **Text to Lines (`TXTEXP`)** engraves accented capitals and lower-case letters at the exact on-screen width, and **Path Array (`ARRAYPATH`)** on closed paths places all `N` items evenly from the source without a hidden double copy.
 
