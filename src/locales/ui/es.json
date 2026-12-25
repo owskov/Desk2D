@@ -10643,7 +10643,7 @@
   "Your value": "Su valor",
   "skipped": "omitido",
   "Nothing to cut here: this file or selection has no lines, curves or shapes (text is not cut). Select geometry in the drawing, or add another file.": "No hay nada que cortar: el archivo o la selección no tiene líneas, curvas ni formas (el texto no se corta). Selecciona geometría en el dibujo o añade otro archivo.",
-  "Applied — the result is shown in the drawing (Ctrl+Z undoes it). Your other files are still in the studio.": "Aplicado: el resultado se muestra en el dibujo (Ctrl+Z lo deshace). Tus otros archivos siguen en el estudio.",
+  "Applied — the result is shown in the drawing (Ctrl+Z undoes it). Your other files are still in the studio.": "Aplicado: el resultado se muestra en el dibujo (Ctrl+Z lo deshace). Sus otros archivos siguen en el estudio.",
   "Back to {v0}": "Volver a {v0}",
   "Deletes holes and loose specks that are smaller than the value: the beam would burn them out instead of cutting them.": "Borra agujeros y motas sueltas más pequeños que el valor: el haz los quemaría en lugar de cortarlos.",
   "No vector paths were found in this file — it is empty or could not be read. Open it in the program that made it and export it again (SVG or DXF).": "No se encontraron trazados vectoriales en este archivo: está vacío o no se pudo leer. Ábralo en el programa que lo creó y expórtelo de nuevo (SVG o DXF).",
@@ -10679,5 +10679,5 @@
   "Laser-Heal: kerf-based action plan in Illustrator → Laser Studio — finds dust, gaps, micro-holes, double cuts, sharp corners and loose islands, then applies the fixes in one Undo step (LASERHEAL)": "Laser-Heal: plan de acción basado en el kerf en Estudio Illustrator → Láser — encuentra polvo, huecos, microagujeros, cortes dobles, esquinas agudas e islas sueltas, y aplica las correcciones en un solo paso de deshacer (LASERHEAL)",
   "Laser-Heal: click Output → Laser-Heal (under Export DXF) for the kerf-based action plan in Illustrator → Laser Studio.": "Laser-Heal: haga clic en Salida → Laser-Heal (debajo de Exportar DXF) para abrir el plan de acción basado en el kerf en Estudio Illustrator → Láser.",
   "cmdDesc::Preview: open Illustrator → Laser Studio with the kerf-based Laser-Heal action plan — dust, gaps, micro-holes, double cuts, sharp corners, curves, thin slits & stencil bridges, then Apply plan to drawing (one Undo step)": "Preview: abre Illustrator → Láser Studio con el plan de acción Laser-Heal basado en el ancho de corte (kerf) — polvo, huecos, microagujeros, cortes dobles, esquinas agudas, curvas, ranuras finas y puentes de plantilla — y luego Aplicar plan al dibujo (un solo paso de Deshacer)",
-  "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again.": "Lo detuviste antes de que terminara el análisis: no se ha cambiado nada. Haz clic en “{v0}” para analizar el archivo de nuevo."
+  "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again.": "Lo detuvo antes de que terminara el análisis: no se ha cambiado nada. Haga clic en “{v0}” para analizar el archivo de nuevo."
 }

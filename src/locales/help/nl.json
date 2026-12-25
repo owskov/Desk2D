@@ -1143,7 +1143,7 @@
     },
     "laser-heal": {
       "title": "Laser-Heal — Actieplan op basis van de snijbreedte in Illustrator → Laser Studio (LASERHEAL)",
-      "summary": "Preview-functie: een actieplan op basis van de snijbreedte in Illustrator → Laser Studio dat stof, kleine openingen, microgaten, dubbele sneden, ultrascherpe hoeken, te gedetailleerde krommen, dunne spleten en losse eilanden vindt, per regel de bevindingen, de aanbevolen waarde en uw waarde toont, en het plan in één ongedaan-maakstap op de tekening toepast.",
+      "summary": "Preview-functie: een actieplan op basis van de snijbreedte in Illustrator → Laser Studio dat stof, kleine openingen, microgaten, dubbele sneden, ultrascherpe hoeken, te gedetailleerde krommen, dunne spleten en losse eilanden vindt, per regel de bevindingen, de aanbevolen waarde en jouw waarde toont, en het plan in één ongedaan-maakstap op de tekening toepast.",
       "keywords": [
         "laserheal",
         "heal",
@@ -1158,9 +1158,9 @@
       ],
       "steps": [
         "Laser-Heal is een Preview-functie: zet Instellingen → Voorvertoning / Experimentele functies tonen aan. Open daarna Uitvoer → Laser-Heal (onder ‘DXF exporteren’) of Extra → Illustrator → Laser, of typ LASERHEAL. Het actieplan verschijnt in Illustrator → Laser Studio onder de bestandslijst.",
-        "Lees het Laser-Heal-actieplan onder de bestandslijst. Stel de snedebreedte in (kerf, meestal 0,1–0,3 mm): elke regel krijgt daaruit een aanbevolen waarde. Elke regel toont hoeveel plekken hij vond, de aanbeveling en Uw waarde — vink een regel uit om hem over te slaan of typ uw eigen waarde. De tekening verandert nog niet.",
-        "De voorinstelling zet ook de bijbehorende Laser-Heal-vinkjes; opening-, kromme- en brugwaarden bewerkt u in het plan.",
-        "Klik op Plan op tekening toepassen om het actieve canvas in één ongedaan-makenstap (Ctrl+Z) te vervangen door schone CUT/SCORE/ENGRAVE-lagen — de weergave zoomt naar het resultaat. Een toegevoegd bestand wordt naast de bestaande tekening geplaatst; bij meerdere bestanden gaat de studio opzij zodat u het resultaat kunt controleren, en Terug haalt de batch terug. Of klik op Opslaan om lasergerede DXF R12, DXF R2000 of 1:1 mm SVG te exporteren (één bestand of batch-ZIP + CSV/JSON-rapport)."
+        "Lees het Laser-Heal-actieplan onder de bestandslijst. Stel de snedebreedte in (kerf, meestal 0,1–0,3 mm): elke regel krijgt daaruit een aanbevolen waarde. Elke regel toont hoeveel plekken hij vond, de aanbeveling en Jouw waarde — vink een regel uit om hem over te slaan of typ je eigen waarde. De tekening verandert nog niet.",
+        "De voorinstelling zet ook de bijbehorende Laser-Heal-vinkjes; opening-, kromme- en brugwaarden bewerk je in het plan.",
+        "Klik op Plan op tekening toepassen om het actieve canvas in één ongedaan-makenstap (Ctrl+Z) te vervangen door schone CUT/SCORE/ENGRAVE-lagen — de weergave zoomt naar het resultaat. Een toegevoegd bestand wordt naast de bestaande tekening geplaatst; bij meerdere bestanden gaat de studio opzij zodat je het resultaat kunt controleren, en Terug haalt de batch terug. Of klik op Opslaan om lasergerede DXF R12, DXF R2000 of 1:1 mm SVG te exporteren (één bestand of batch-ZIP + CSV/JSON-rapport)."
       ],
       "tips": [
         "Laser-Heal-regels: microstreepjes en stof verwijderen, kleine openingen sluiten, microgaten die niet te snijden zijn verwijderen, dubbele sneden en overlappingen verwijderen, ultrascherpe hoeken (< 20°) en microinkepingen op contouren met rechte randen afstompen, overgedetailleerde krommen gladmaken, dunne rechte sleuven vervangen door één SCORE-lijn en sjabloonbruggen op losse binneneilanden plaatsen. Klik op een getal onder Gevonden om naar de plekken te zoomen."

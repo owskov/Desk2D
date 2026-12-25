@@ -513,7 +513,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         setBanner({ kind: 'info', text: __tr("Undone in the drawing — you can apply the plan again.") });
       } else if (rec.after !== undefined && tok === rec.after && !applied.has(id)) {
         // Redone: it is in the drawing again — and the "Undone" banner no longer applies.
-        setApplied((m) => new Map(m).set(id, appliedRevBackup.current.get(id) ?? revRef.current.get(id) ?? 0));
+        // Read the refs now, not inside the updater (React runs it later).
+        const rev = appliedRevBackup.current.get(id) ?? revRef.current.get(id) ?? 0;
+        setApplied((m) => new Map(m).set(id, rev));
         setBanner({ kind: 'ok', text: __tr("Redone — the result is in the drawing again (Ctrl+Z undoes it).") });
       }
     }

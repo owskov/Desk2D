@@ -1084,7 +1084,7 @@
     },
     "laser-heal": {
       "title": "Laser-Heal — Plan de acción según el ancho de corte en el Estudio Illustrator → Láser (LASERHEAL)",
-      "summary": "Función Preview: un plan de acción según el ancho de corte en el Estudio Illustrator → Láser que encuentra polvo, huecos pequeños, microagujeros, cortes dobles, esquinas ultraagudas, curvas con exceso de detalle, ranuras finas e islas sueltas, muestra los hallazgos, el valor recomendado y tu valor para cada regla, y aplica el plan al dibujo en un solo paso de Deshacer.",
+      "summary": "Función Preview: un plan de acción según el ancho de corte en el Estudio Illustrator → Láser que encuentra polvo, huecos pequeños, microagujeros, cortes dobles, esquinas ultraagudas, curvas con exceso de detalle, ranuras finas e islas sueltas, muestra los hallazgos, el valor recomendado y su valor para cada regla, y aplica el plan al dibujo en un solo paso de Deshacer.",
       "keywords": [
         "laserheal",
         "heal",
