@@ -10133,7 +10133,7 @@
   "JOIN: Joined {count} objects into 1 polyline using {tol} {unit} gap tolerance ({unjoined} not joined; next gap: {nextGap} {unit}).": "JOIN : {count} objets joints en 1 polyligne avec tolérance de {tol} {unit} ({unjoined} non joints ; écart suivant : {nextGap} {unit}).",
   "JOIN: Joined {count} objects into {polylines} polylines using {tol} {unit} gap tolerance ({unjoined} not joined; next gap: {nextGap} {unit}).": "JOIN : {count} objets joints en {polylines} polylignes avec tolérance de {tol} {unit} ({unjoined} non joints ; écart suivant : {nextGap} {unit}).",
   "Join (tol. {tol} {unit})": "Joindre (tol. {tol} {unit})",
-  "smartdim::Select one part outline and its holes, then press Enter or choose Done to preview dimensions.": "Sélectionnez le contour d’une pièce et ses trous, puis appuyez sur Entrée ou choisissez Terminé pour prévisualiser les cotes.",
+  "smartdim::Select one part outline and its holes, then press Enter or choose Done to preview dimensions.": "Sélectionnez le contour d’une pièce et ses trous, puis appuyez sur Enter ou choisissez Terminé pour prévisualiser les cotes.",
   "smartdim::Smart Dimension: {dimensions}. Check references and other features. Ctrl+Z undoes.": "Cotation intelligente : {dimensions}. Vérifiez les références et les autres éléments. Ctrl+Z annule.",
   "app.history::Smart Dimension: 1 dimension. Check references and other features. Ctrl+Z undoes.": "Cotation intelligente : 1 cote. Vérifiez les références et les autres éléments. Ctrl+Z annule.",
   "app.history::Smart Dimension: {count} dimensions. Check references and other features. Ctrl+Z undoes.": "Cotation intelligente : {count} cotes. Vérifiez les références et les autres éléments. Ctrl+Z annule.",

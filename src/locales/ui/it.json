@@ -10133,7 +10133,7 @@
   "JOIN: Joined {count} objects into 1 polyline using {tol} {unit} gap tolerance ({unjoined} not joined; next gap: {nextGap} {unit}).": "JOIN: Uniti {count} oggetti in 1 polilinea con tolleranza di {tol} {unit} ({unjoined} non uniti; spazio successivo: {nextGap} {unit}).",
   "JOIN: Joined {count} objects into {polylines} polylines using {tol} {unit} gap tolerance ({unjoined} not joined; next gap: {nextGap} {unit}).": "JOIN: Uniti {count} oggetti in {polylines} polilinee con tolleranza di {tol} {unit} ({unjoined} non uniti; spazio successivo: {nextGap} {unit}).",
   "Join (tol. {tol} {unit})": "Unisci (tol. {tol} {unit})",
-  "smartdim::Select one part outline and its holes, then press Enter or choose Done to preview dimensions.": "Seleziona il contorno di un pezzo e i suoi fori, poi premi Invio o scegli Fine per l’anteprima delle quote.",
+  "smartdim::Select one part outline and its holes, then press Enter or choose Done to preview dimensions.": "Seleziona il contorno di un pezzo e i suoi fori, poi premi Enter o scegli Fine per l’anteprima delle quote.",
   "smartdim::Smart Dimension: {dimensions}. Check references and other features. Ctrl+Z undoes.": "Quota intelligente: {dimensions}. Controlla riferimenti e altri elementi. Ctrl+Z annulla.",
   "app.history::Smart Dimension: 1 dimension. Check references and other features. Ctrl+Z undoes.": "Quota intelligente: 1 quota. Controlla riferimenti e altri elementi. Ctrl+Z annulla.",
   "app.history::Smart Dimension: {count} dimensions. Check references and other features. Ctrl+Z undoes.": "Quota intelligente: {count} quote. Controlla riferimenti e altri elementi. Ctrl+Z annulla.",

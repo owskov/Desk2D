@@ -494,7 +494,7 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
   const push = (dim: Omit<DimensionEntity, keyof ReturnType<typeof makeBaseProps>>): void => {
     const candidate = { ...makeBaseProps(baseDoc), layer: layerName, ...dim } as DimensionEntity;
     if (separateStyle) candidate.styleName = dimStyle.name;
-    else if (options.interactive && dimStyle.name) candidate.styleName = dimStyle.name;
+    else if (options.interactive && dimStyle === doc.dimStyle && dimStyle.name) candidate.styleName = dimStyle.name;
     const axis = candidate.linearDir === 'vertical' ? 'y' : 'x';
     const sameSpan = smart && candidate.dimType === 'linear' && existing[axis].some(d =>
         Math.abs(Math.min(d.p1[axis], d.p2[axis]) - candidate.p1[axis]) <= tol &&

@@ -7634,7 +7634,7 @@ export const App: React.FC = () => {
                 setCommandOutcome(null);
                 setUxOverlay(withoutGapMarks);
                 setSelectedIds(new Set());
-                runCommandByNameRef.current?.('JOIN', false);
+                setActiveCommand(startCommand('JOIN', activeDoc, new Set()).nextState);
               },
             },
           ];
