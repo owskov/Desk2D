@@ -3,9 +3,14 @@ import {
   createBlankDocument,
   createCenterLineBetweenLines,
   createCenterMark,
+  divideOrMeasureEntity,
+  divideOrMeasureWithBlock,
   makeBaseProps,
   type CadDocument,
+  type CircleEntity,
+  type InsertEntity,
   type LineEntity,
+  type PointEntity,
   type PolylineEntity,
 } from '@core/index';
 import { dist } from '@geom/index';
@@ -250,5 +255,172 @@ describe('K1: CENTERLINE angle bisector, unit-scaled extension, and targets', ()
     );
     expect(dwgCls.length).toBe(2);
     expect(dwgCls.some((l) => Math.abs(l.p1.x - 196.5) < 1e-3 && Math.abs(l.p2.x - 303.5) < 1e-3)).toBe(true);
+  });
+});
+
+describe('K2: DIVIDE and MEASURE on closed polylines and circles (points and blocks)', () => {
+  const makeStadium = (doc: CadDocument, scale = 1): PolylineEntity => ({
+    ...makeBaseProps(doc),
+    id: 'stad1',
+    type: 'polyline',
+    closed: true,
+    vertices: [
+      { x: 100 * scale, y: 0 },
+      { x: 200 * scale, y: 0, bulge: 1 },
+      { x: 200 * scale, y: 40 * scale },
+      { x: 100 * scale, y: 40 * scale, bulge: 1 },
+    ],
+  });
+
+  it('DIVIDE on closed arc-polyline places N points starting at vertex 0 (and N-1 on open polyline)', () => {
+    const doc = makeDoc('mm');
+    const stadium = makeStadium(doc);
+    const pts = divideOrMeasureEntity(stadium, 'divide', 4, '0');
+    expect(pts).toHaveLength(4);
+    expect(pts[0].position.x).toBeCloseTo(100, 4);
+    expect(pts[0].position.y).toBeCloseTo(0, 4);
+    // Perimeter = 200 + 40*pi = 325.6637 -> quarter = 81.4159265
+    expect(pts[1].position.x).toBeCloseTo(181.4159, 3);
+    expect(pts[1].position.y).toBeCloseTo(0, 4);
+    expect(pts[2].position.x).toBeCloseTo(200, 4);
+    expect(pts[2].position.y).toBeCloseTo(40, 4);
+    expect(pts[3].position.x).toBeCloseTo(118.5841, 3);
+    expect(pts[3].position.y).toBeCloseTo(40, 4);
+
+    // Closed rectangle matches AutoCAD LT exact coordinates
+    const rect: PolylineEntity = {
+      ...makeBaseProps(doc),
+      id: 'rect1',
+      type: 'polyline',
+      closed: true,
+      vertices: [
+        { x: 0, y: 0 },
+        { x: 100, y: 0 },
+        { x: 100, y: 40 },
+        { x: 0, y: 40 },
+      ],
+    };
+    const rPts = divideOrMeasureEntity(rect, 'divide', 4, '0');
+    expect(rPts).toHaveLength(4);
+    expect(rPts.map((p) => [Math.round(p.position.x), Math.round(p.position.y)])).toEqual([
+      [0, 0],
+      [70, 0],
+      [100, 40],
+      [30, 40],
+    ]);
+
+    // Open polyline still places N - 1 interior points
+    const openPl: PolylineEntity = { ...rect, id: 'open1', closed: false };
+    expect(divideOrMeasureEntity(openPl, 'divide', 4, '0')).toHaveLength(3);
+  });
+
+  it('DIVIDE with Block option places N blocks on closed polylines and circles starting at start point', () => {
+    const doc = makeDoc('mm');
+    doc.blocks['PIN'] = {
+      name: 'PIN',
+      basePoint: { x: 0, y: 0 },
+      entities: [{ ...makeBaseProps(doc), id: 'p1', type: 'line', p1: { x: 0, y: -2 }, p2: { x: 0, y: 2 } }],
+    };
+
+    const stadium = makeStadium(doc);
+    const polyBlocks = divideOrMeasureWithBlock(doc, stadium, 'divide', 4, 'PIN', true);
+    expect(polyBlocks).toHaveLength(4);
+    expect(polyBlocks[0].position.x).toBeCloseTo(100, 4);
+    expect(polyBlocks[0].position.y).toBeCloseTo(0, 4);
+    expect(polyBlocks[0].rotation).toBeCloseTo(0, 4);
+    expect(polyBlocks[1].position.x).toBeCloseTo(181.4159, 3);
+    expect(polyBlocks[2].position.x).toBeCloseTo(200, 4);
+    expect(polyBlocks[2].position.y).toBeCloseTo(40, 4);
+
+    // Circle: N=4 blocks at 0°, 90°, 180°, 270° with exact tangent alignment
+    const circle: CircleEntity = {
+      ...makeBaseProps(doc),
+      id: 'c1',
+      type: 'circle',
+      center: { x: 0, y: 50 },
+      radius: 30,
+    };
+    const circBlocks = divideOrMeasureWithBlock(doc, circle, 'divide', 4, 'PIN', true);
+    expect(circBlocks).toHaveLength(4);
+    expect(circBlocks[0].position.x).toBeCloseTo(30, 4);
+    expect(circBlocks[0].position.y).toBeCloseTo(50, 4);
+    expect(circBlocks[0].rotation).toBeCloseTo(Math.PI / 2, 4);
+    expect(circBlocks[1].position.x).toBeCloseTo(0, 4);
+    expect(circBlocks[1].position.y).toBeCloseTo(80, 4);
+  });
+
+  it('MEASURE on closed polylines and circles matches AutoCAD LT (exact divisor and remainder)', () => {
+    const doc = makeDoc('mm');
+    doc.blocks['PIN'] = {
+      name: 'PIN',
+      basePoint: { x: 0, y: 0 },
+      entities: [{ ...makeBaseProps(doc), id: 'p1', type: 'line', p1: { x: 0, y: -2 }, p2: { x: 0, y: 2 } }],
+    };
+
+    // Closed rectangle perimeter 280, MEASURE 70 -> 4 points at 70, 140, 210, 280 (=start)
+    const rect: PolylineEntity = {
+      ...makeBaseProps(doc),
+      id: 'r1',
+      type: 'polyline',
+      closed: true,
+      vertices: [
+        { x: 200, y: 0 },
+        { x: 300, y: 0 },
+        { x: 300, y: 40 },
+        { x: 200, y: 40 },
+      ],
+    };
+    const mRectPts = divideOrMeasureEntity(rect, 'measure', 70, '0');
+    expect(mRectPts).toHaveLength(4);
+    expect(mRectPts.map((p) => [Math.round(p.position.x), Math.round(p.position.y)])).toEqual([
+      [270, 0],
+      [300, 40],
+      [230, 40],
+      [200, 0],
+    ]);
+    const mRectBlks = divideOrMeasureWithBlock(doc, rect, 'measure', 70, 'PIN', true);
+    expect(mRectBlks).toHaveLength(4);
+
+    // Circle R=30 (C=188.4956), MEASURE 50 -> 3 points at d=50, 100, 150 (NOT d=0, 50, 100!)
+    const circle: CircleEntity = {
+      ...makeBaseProps(doc),
+      id: 'c2',
+      type: 'circle',
+      center: { x: 400, y: 1000 },
+      radius: 30,
+    };
+    const mCircPts = divideOrMeasureEntity(circle, 'measure', 50, '0');
+    expect(mCircPts).toHaveLength(3);
+    expect(mCircPts[0].position.x).toBeCloseTo(397.1283, 3);
+    expect(mCircPts[0].position.y).toBeCloseTo(1029.8622, 3);
+    expect(mCircPts[2].position.x).toBeCloseTo(408.5099, 3);
+    expect(mCircPts[2].position.y).toBeCloseTo(971.2323, 3);
+
+    const mCircBlks = divideOrMeasureWithBlock(doc, circle, 'measure', 50, 'PIN', true);
+    expect(mCircBlks).toHaveLength(3);
+    expect(mCircBlks[0].position.x).toBeCloseTo(397.1283, 3);
+    expect(mCircBlks[0].position.y).toBeCloseTo(1029.8622, 3);
+  });
+
+  it('DIVIDE on closed polyline works in cm and inches and survives DXF/DWG roundtrip', async () => {
+    for (const unit of ['cm', 'in'] as const) {
+      const doc = makeDoc(unit);
+      const scale = unit === 'cm' ? 0.1 : 0.04;
+      const stadium = makeStadium(doc, scale);
+      const pts = divideOrMeasureEntity(stadium, 'divide', 4, '0');
+      expect(pts).toHaveLength(4);
+      expect(pts[0].position.x).toBeCloseTo(100 * scale, 4);
+      expect(pts[0].position.y).toBeCloseTo(0, 4);
+
+      doc.entities.push(stadium, ...pts);
+      const parsedDxf = parseDxf(writeDxf(doc));
+      const dxfPts = parsedDxf.entities.filter((e): e is PointEntity => e.type === 'point');
+      expect(dxfPts).toHaveLength(4);
+
+      const parsedDwg = (await parseDwg(writeDwgR2000(doc))).doc;
+      const dwgPts = parsedDwg.entities.filter((e): e is PointEntity => e.type === 'point');
+      expect(dwgPts).toHaveLength(4);
+      expect(dwgPts.some((p) => Math.abs(p.position.x - 100 * scale) < 1e-3 && Math.abs(p.position.y) < 1e-3)).toBe(true);
+    }
   });
 });

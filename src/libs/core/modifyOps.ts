@@ -1806,11 +1806,22 @@ export function divideOrMeasureEntity(
     }
   } else if (entity.type === 'circle') {
     const total = TWO_PI * entity.radius;
-    const count = mode === 'divide' ? Math.max(2, Math.round(value)) : Math.floor(total / value);
-    for (let i = 0; i < count; i++) {
-      const a = mode === 'divide' ? (TWO_PI * i) / count : (i * value) / entity.radius;
-      if (a >= TWO_PI - 1e-6) break;
-      pts.push(polarPoint(entity.center, entity.radius, a));
+    if (total < EPS) return [];
+    if (mode === 'divide') {
+      const count = Math.max(2, Math.round(value));
+      for (let i = 0; i < count; i++) {
+        pts.push(polarPoint(entity.center, entity.radius, (TWO_PI * i) / count));
+      }
+    } else {
+      for (let k = 1; ; k++) {
+        const d = k * value;
+        if (d < total - 1e-5) {
+          pts.push(polarPoint(entity.center, entity.radius, d / entity.radius));
+        } else {
+          if (Math.abs(d - total) <= 1e-5) pts.push(polarPoint(entity.center, entity.radius, 0));
+          break;
+        }
+      }
     }
   } else if (entity.type === 'arc') {
     const total = arcLength(entity);
@@ -1831,16 +1842,28 @@ export function divideOrMeasureEntity(
     const targets: number[] = [];
     if (mode === 'divide') {
       const n = Math.max(2, Math.round(value));
-      for (let i = 1; i < n; i++) targets.push((total * i) / n);
+      for (let i = entity.closed ? 0 : 1; i < n; i++) targets.push((total * i) / n);
     } else {
-      for (let d = value; d < total - 1e-5; d += value) targets.push(d);
+      for (let k = 1; ; k++) {
+        const d = k * value;
+        if (d < total - 1e-5) {
+          targets.push(d);
+        } else {
+          if (entity.closed && Math.abs(d - total) <= 1e-5) targets.push(0);
+          break;
+        }
+      }
     }
     for (const targetD of targets) {
+      if (targetD <= 1e-7 && entity.vertices.length > 0) {
+        pts.push({ x: entity.vertices[0].x, y: entity.vertices[0].y });
+        continue;
+      }
       let acc = 0;
       for (let i = 0; i < pieces.length; i++) {
         const sl = segLens[i];
         if (acc + sl >= targetD - 1e-6) {
-          const localT = sl > EPS ? (targetD - acc) / sl : 0;
+          const localT = sl > EPS ? Math.max(0, Math.min(1, (targetD - acc) / sl)) : 0;
           const pc = pieces[i];
           if (pc.kind === 'line') {
             pts.push({
@@ -1883,7 +1906,15 @@ export function divideOrMeasureEntity(
       const n = Math.max(2, Math.round(value));
       for (let i = isClosed ? 0 : 1; i < n; i++) targets.push((total * i) / n);
     } else {
-      for (let d = value; d < total - 1e-5; d += value) targets.push(d);
+      for (let k = 1; ; k++) {
+        const d = k * value;
+        if (d < total - 1e-5) {
+          targets.push(d);
+        } else {
+          if (isClosed && Math.abs(d - total) <= 1e-5) targets.push(0);
+          break;
+        }
+      }
     }
     for (const targetD of targets) {
       if (targetD <= 1e-7) {
