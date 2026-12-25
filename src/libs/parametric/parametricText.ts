@@ -315,6 +315,13 @@ const MESSAGES: Partial<Record<AppLanguage, Record<string, string>>> & { en: Rec
     solvedHealthy: 'The sketches that can be solved were solved; old rules that were already broken were left unchanged.',
     editKeptBroken: 'Edit applied; old rules that were already broken were left unsolved.',
     solverPartial: 'Solver: {ok}/{total} rules satisfied (largest error {err}).',
+    editNearest: 'The objects could not be placed exactly where you put them: the rules only allow a position {d} away, so the nearest one was used. Press Ctrl+Z to undo.',
+    gcEllipseSkipped: '{cmd}: {n} selected ellipses were skipped, because an ellipse cannot take rules yet. Click a line, circle, arc, polyline or point.',
+    'gcEllipseSkipped#n1': '{cmd}: the selected ellipse was skipped, because an ellipse cannot take rules yet. Click a line, circle, arc, polyline or point.',
+    gcEllipseClicked: '{cmd}: an ellipse cannot take rules yet. Click a line, circle, arc, polyline or point.',
+    gcCircleCentre: '{cmd}: joined to the centre of the circle, not to its edge. There is no rule yet for a point on a circle. Press Ctrl+Z to undo.',
+    rulesRemovedWith: '{cmd}: {n} rules on these objects were removed as well. Press Ctrl+Z to undo.',
+    'rulesRemovedWith#n1': '{cmd}: 1 rule on these objects was removed as well. Press Ctrl+Z to undo.',
   },
   da: {
     autoNone: 'Ingen nye bindinger nødvendige — markeringen er allerede beskrevet (eller intet flugter præcist).',
@@ -534,6 +541,13 @@ const MESSAGES: Partial<Record<AppLanguage, Record<string, string>>> & { en: Rec
     solvedHealthy: 'De skitser der kan løses, blev regnet om; gamle regler der allerede var brudt, blev ikke ændret.',
     editKeptBroken: 'Ændringen er gennemført; gamle regler der allerede var brudt, blev ikke løst.',
     solverPartial: 'Løser: {ok}/{total} regler opfyldt (største fejl {err}).',
+    editNearest: 'Objekterne kunne ikke placeres præcist, hvor du satte dem: reglerne tillader kun en placering {d} derfra, så den nærmeste blev brugt. Tryk Ctrl+Z for at fortryde.',
+    gcEllipseSkipped: '{cmd}: {n} valgte ellipser blev sprunget over, fordi en ellipse endnu ikke kan få regler. Klik på en linje, cirkel, bue, polylinje eller et punkt.',
+    'gcEllipseSkipped#n1': '{cmd}: den valgte ellipse blev sprunget over, fordi en ellipse endnu ikke kan få regler. Klik på en linje, cirkel, bue, polylinje eller et punkt.',
+    gcEllipseClicked: '{cmd}: en ellipse kan endnu ikke få regler. Klik på en linje, cirkel, bue, polylinje eller et punkt.',
+    gcCircleCentre: '{cmd}: samlet med cirklens centrum, ikke med dens kant. Der findes endnu ingen regel for et punkt på en cirkel. Tryk Ctrl+Z for at fortryde.',
+    rulesRemovedWith: '{cmd}: {n} regler på disse objekter blev også fjernet. Tryk Ctrl+Z for at fortryde.',
+    'rulesRemovedWith#n1': '{cmd}: 1 regel på disse objekter blev også fjernet. Tryk Ctrl+Z for at fortryde.',
   },
 };
 

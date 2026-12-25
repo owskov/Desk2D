@@ -12,8 +12,14 @@ import {
   movesPinnedPoint,
   resolveCoincidentPointIndices,
   resolveSingleConstraintPointPair,
+  CONSTRAINT_SOLVE_TOLERANCE,
+  editPins,
+  largestShift,
+  pinMiss,
+  shiftedAlongPins,
   solveConstraints,
   type SolveOptions,
+  type SolvePin,
   type SolveResult,
 } from './solver';
 import { syncAssociativeDimensions, syncAssociativeHatches } from './associative';
@@ -1414,13 +1420,19 @@ export function solveWithPriorityFallback(
     return false;
   };
 
+  // parametrik-rest-01: hold the points the user moved where the edit put them until the rules are met, so the edit
+  // lands exactly when the rules allow it. Only when they do not is the edit relaxed below (nearest result).
+  const pinned = options?.pins?.length && options.priorityEntityIds?.size ? solvePinned(doc, maxIter, tol, options, hasAnyCollapse) : null;
+  if (pinned) return { result: pinned, collapsedDuringSolve: false };
+  const plain = options?.pins ? { ...options, pins: undefined } : options;
+
   let res = solveConstraints(
     doc,
     maxIter,
     tol,
-    options?.priorityEntityIds && options.priorityEntityIds.size > 0
-      ? options
-      : options?.skipAssociativeSync
+    plain?.priorityEntityIds && plain.priorityEntityIds.size > 0
+      ? plain
+      : plain?.skipAssociativeSync
         ? { skipAssociativeSync: true }
         : undefined,
   );
@@ -1428,9 +1440,9 @@ export function solveWithPriorityFallback(
   // also causing `parallel`/`perpendicular`/`angle`/`collinear`/`smooth`/`tangent` to return Infinity).
   const collapsedDuringSolve = hasAnyCollapse(res.doc);
 
-  if (!res.converged && !collapsedDuringSolve && options?.priorityEntityIds && options.priorityEntityIds.size > 0) {
+  if (!res.converged && !collapsedDuringSolve && plain?.priorityEntityIds && plain.priorityEntityIds.size > 0) {
     const extendedIter = maxIter * 2;
-    const retry = solveConstraints(doc, extendedIter, tol, options);
+    const retry = solveConstraints(doc, extendedIter, tol, plain);
     if (retry.converged && !hasAnyCollapse(retry.doc)) {
       res = retry;
     } else {
@@ -1438,7 +1450,7 @@ export function solveWithPriorityFallback(
         doc,
         maxIter,
         tol,
-        options.skipAssociativeSync ? { skipAssociativeSync: true } : undefined,
+        plain.skipAssociativeSync ? { skipAssociativeSync: true } : undefined,
       );
       if (fallback.converged && !hasAnyCollapse(fallback.doc)) {
         res = fallback;
@@ -1447,6 +1459,61 @@ export function solveWithPriorityFallback(
   }
 
   return { result: res, collapsedDuringSolve };
+}
+
+/** Polish an exact result to this fraction of the tolerance, so the objects that follow the edit land exactly too. */
+const PIN_POLISH = 0.1;
+/** Passes without the largest error dropping by a tenth before a pinned solve relaxes, then gives up (solver.ts). */
+const PIN_STALL_WINDOW = 8;
+/** A solve within this of moving the whole figure along with the held points is taken as that exact shift. */
+const PIN_SHIFT_NEAR = 1e-4;
+
+/**
+ * Solve with the edit's points held (`options.pins`) and the edited objects kept as the priority until the end.
+ * Returns the result (pins removed again) only when every rule and pin is met; null when the rules do not allow it.
+ */
+function solvePinned(
+  doc: CadDocument,
+  maxIter: number,
+  tol: number,
+  options: SolveOptions,
+  hasAnyCollapse: (candidateDoc: CadDocument) => boolean,
+): SolveResult | null {
+  const pins = options.pins!;
+  // The edited objects lead for the usual 48 passes (sooner when that stalls), then the pins alone hold the moved
+  // points: an end the user did not move can then follow (STRETCH of one side of a rectangle with a fixed length).
+  const strict: SolveOptions = { ...options, pins, polish: undefined, stallWindow: PIN_STALL_WINDOW };
+  // maxError covers every rule and pin, so within the tolerance all of them are met.
+  const met = (r: SolveResult) => Number.isFinite(r.maxError) && r.maxError <= tol;
+  let res = solveConstraints(doc, maxIter * 2, tol, strict);
+  if (!met(res) || hasAnyCollapse(res.doc)) return null;
+  // The commit also lands the objects that follow the edit exactly (a live preview stops at the tolerance). When the
+  // solve moved the whole figure along with the held points, that exact shift is the answer; else it goes on below
+  // the tolerance from where it is.
+  const tight = tol * PIN_POLISH;
+  if (options.polish !== false && res.maxError > tight) {
+    const shifted = shiftedAlongPins(doc, pins);
+    if (shifted && largestShift(shifted, res.doc) <= PIN_SHIFT_NEAR) {
+      const exact = solveConstraints(shifted, 0, tol, { ...strict, priorityEntityIds: undefined });
+      if (exact.converged && Number.isFinite(exact.maxError) && !hasAnyCollapse(exact.doc)) {
+        return { ...exact, iterations: res.iterations, converged: true, satisfiedCount: exact.totalCount };
+      }
+    }
+    const more = solveConstraints(res.doc, maxIter, tight, { ...strict, priorityRelaxIter: 0 });
+    if (met(more) && more.maxError < res.maxError && !hasAnyCollapse(more.doc)) {
+      res = { ...more, iterations: res.iterations + more.iterations };
+    }
+  }
+  return { ...res, converged: true, satisfiedCount: res.totalCount };
+}
+
+/** A plain-language note when the result missed the user's edit by more than the tolerance. */
+function pinMissWarning(doc: CadDocument, pins: readonly SolvePin[] | undefined): string | undefined {
+  if (!pins?.length) return undefined;
+  const miss = pinMiss(doc, pins);
+  if (!(miss > CONSTRAINT_SOLVE_TOLERANCE)) return undefined;
+  const d = miss >= 1e-3 ? String(Number(miss.toFixed(4))) : String(Number(miss.toPrecision(2)));
+  return paramMsg('editNearest', { d });
 }
 
 /**
@@ -1471,13 +1538,15 @@ export function computeSolveScope(
   prevDoc: CadDocument,
   nextDoc: CadDocument,
   explicitPriority?: ReadonlySet<string>,
-): { fullSolve?: boolean; priorityEntityIds?: Set<string>; scopeEntityIds?: Set<string> } {
+): { fullSolve?: boolean; priorityEntityIds?: Set<string>; scopeEntityIds?: Set<string>; pins?: SolvePin[] } {
   if (parametersChanged(prevDoc, nextDoc) || prevDoc.settings.units !== nextDoc.settings.units) {
     return { fullSolve: true };
   }
   let priority: Set<string> | undefined = explicitPriority ? new Set(explicitPriority) : undefined;
   let scope: Set<string> | undefined = explicitPriority ? new Set(explicitPriority) : undefined;
 
+  // The points the edit moved, so the solve lands them exactly (parametrik-rest-01).
+  const pins: SolvePin[] = [];
   if (nextDoc.entities !== prevDoc.entities) {
     const prevMap = new Map(prevDoc.entities.map((e) => [e.id, e]));
     for (const ent of nextDoc.entities) {
@@ -1490,6 +1559,7 @@ export function computeSolveScope(
         priority.add(ent.id);
         if (!scope) scope = new Set();
         scope.add(ent.id);
+        for (const pin of editPins(prevEnt, ent)) pins.push(pin);
       }
     }
   }
@@ -1550,6 +1620,7 @@ export function computeSolveScope(
   return {
     ...(priority && priority.size > 0 ? { priorityEntityIds: priority } : {}),
     ...(scope && scope.size > 0 ? { scopeEntityIds: scope } : {}),
+    ...(pins.length > 0 ? { pins } : {}),
   };
 }
 
@@ -2414,6 +2485,8 @@ export function solveConstraintsSafe(
     minimalChange?: MinimalChangeAnchors;
     /** Internal (per-sketch sub-solves): leave dimension / hatch sync to the caller, which syncs once after merging. */
     skipAssociativeSync?: boolean;
+    /** The points the edit moved (`computeSolveScope`): held exactly when the rules allow, else a note (`warning`). */
+    pins?: readonly SolvePin[];
   },
 ): SafeSolveResult {
   const priority = options?.priorityEntityIds && options.priorityEntityIds.size > 0 ? options.priorityEntityIds : undefined;
@@ -2502,6 +2575,7 @@ export function solveConstraintsSafe(
         };
         const finalMin = options?.skipAssociativeSync ? merged : syncAssociativeDimensions(syncAssociativeHatches(merged));
         const total = solveDoc.constraints?.length ?? 0;
+        const missedMin = pinMissWarning(finalMin, options.pins);
         return {
           doc: finalMin,
           converged: true,
@@ -2511,6 +2585,7 @@ export function solveConstraintsSafe(
           totalCount: total,
           rolledBack: false,
           dof: analyzeParametricDof(finalMin),
+          ...(missedMin ? { warning: missedMin } : {}),
         };
       }
     }
@@ -2522,6 +2597,8 @@ export function solveConstraintsSafe(
     ? { ...solveDoc, entities: compacted.entities, constraints: compacted.constraints }
     : solveDoc;
 
+  // A compacted polyline has other vertex indices in the solve: its pins are left out (it solves as before).
+  const pins = priority ? options?.pins?.filter((p) => !compacted.originalPolys.has(p.entityId)) : undefined;
   const { result: res, collapsedDuringSolve } = solveWithPriorityFallback(
     effectiveSolveDoc,
     options?.maxIterations ?? 160,
@@ -2529,6 +2606,7 @@ export function solveConstraintsSafe(
     priority || componentScoped || usedCompaction
       ? {
           ...(priority ? { priorityEntityIds: priority } : {}),
+          ...(pins?.length ? { pins } : {}),
           ...(componentScoped || usedCompaction ? { skipAssociativeSync: true } : {}),
         }
       : undefined,
@@ -2578,11 +2656,13 @@ export function solveConstraintsSafe(
     finalDoc = options?.skipAssociativeSync ? expanded : syncAssociativeDimensions(syncAssociativeHatches(expanded));
   }
 
+  const missed = pinMissWarning(finalDoc, options?.pins);
   return {
     ...res,
     doc: finalDoc,
     rolledBack: false,
     dof: analyzeParametricDof(finalDoc),
+    ...(missed ? { warning: missed } : {}),
   };
 }
 
@@ -2823,6 +2903,9 @@ export function solveGripPreviewComponent(
       priorityEntityIds: new Set([target.id]),
       priorityRelaxIter: DEFAULT_PRIORITY_RELAX_ITER,
       skipAssociativeSync: true,
+      // Same held points as the commit (computeSolveScope), so the preview shows where the drop lands (within the
+      // tolerance: the preview skips the final polish).
+      ...(usedCompaction && compacted.originalPolys.has(target.id) ? {} : { pins: editPins(target, moved), polish: false }),
     },
     usedCompaction ? (candDoc) => hasCompactedClosingEdgeCollapse(compacted, candDoc.entities, false) : undefined,
   );

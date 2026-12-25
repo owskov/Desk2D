@@ -40,6 +40,7 @@ import { decodeDxfBytes, parseDxfWithStats, writeDxf } from '@dxf/index';
 import { inspectNestExport, NEST_EXPORT_AGENT_WARNING } from '../cam/nestExport';
 import * as dwgCodec from '@dwg/index';
 import { runCadLisp, runCadScript } from '@scripting/index';
+import { adaptRulesToMirror, adaptRulesToRotation, adaptRulesToScale } from '../parametric/transformRules';
 import {
   applyLaserCleanupToDocument,
   BUILTIN_LASER_PROFILES,
@@ -2041,10 +2042,36 @@ export async function executeAgentTool(
         }
 
         const deletedSet = new Set(deletedIds);
-        const nextConstraints =
+        let nextConstraints =
           deletedSet.size > 0 && doc.constraints
             ? doc.constraints.filter((c) => !c.entityIds.some((eid) => deletedSet.has(eid)))
             : doc.constraints;
+        // ROTATE, SCALE and MIRROR of bound objects: the rules follow the edit exactly as for the user's own commands
+        // (transformRules.ts), so the drawing's next re-solve does not pull the objects back (parametrik-rest-01).
+        const ruleNotes: string[] = [];
+        let rulesRemoved = 0;
+        let rulesRescaled = 0;
+        if (modifiedIds.length > 0 && (nextConstraints?.length ?? 0) > 0 && (action === 'rotate' || action === 'scale' || action === 'mirror')) {
+          const moved = new Set(modifiedIds);
+          const transformed: CadDocument = { ...doc, entities: nextEntities, constraints: nextConstraints };
+          const adapted =
+            action === 'rotate'
+              ? adaptRulesToRotation(transformed, moved)
+              : action === 'scale'
+                ? adaptRulesToScale(transformed, moved, args.factor as number)
+                : adaptRulesToMirror(transformed, new Map(modifiedIds.map((id) => [id, id])));
+          nextConstraints = adapted.doc.constraints;
+          rulesRemoved = adapted.removed;
+          rulesRescaled = adapted.rescaled;
+          if (rulesRemoved > 0) {
+            ruleNotes.push(
+              action === 'rotate'
+                ? `${rulesRemoved} Horizontal/Vertical rule(s) no longer fit the turned objects and were removed`
+                : `${rulesRemoved} rule(s) did not fit the mirrored objects and were removed`,
+            );
+          }
+          if (rulesRescaled > 0) ruleNotes.push(`${rulesRescaled} dimension(s) on the scaled objects were multiplied by ${Number((args.factor as number).toPrecision(6))}`);
+        }
 
         const nextDoc: CadDocument = {
           ...doc,
@@ -2056,12 +2083,14 @@ export async function executeAgentTool(
         return await notifyIfMutated({
           ok: true,
           mutated: true,
-          summary: `Applied "${action}"${copyMode ? ' (copy)' : ''}: modified=${modifiedIds.length}, created=${createdIds.length}, deleted=${deletedIds.length}${skippedLockedIds.length ? `, skippedLocked=${skippedLockedIds.length}` : ''}.`,
+          summary: `Applied "${action}"${copyMode ? ' (copy)' : ''}: modified=${modifiedIds.length}, created=${createdIds.length}, deleted=${deletedIds.length}${skippedLockedIds.length ? `, skippedLocked=${skippedLockedIds.length}` : ''}.${ruleNotes.length ? ` Rules: ${ruleNotes.join('; ')}.` : ''}`,
           data: {
             action,
             modifiedIds,
             createdIds,
             deletedIds,
+            ...(rulesRemoved > 0 ? { rulesRemoved } : {}),
+            ...(rulesRescaled > 0 ? { rulesRescaled } : {}),
             ...(skippedLockedIds.length > 0 ? { skippedLockedIds } : {}),
             ...(missingIds.length > 0 ? { missingIds } : {}),
             totalEntities: nextDoc.entities.length,

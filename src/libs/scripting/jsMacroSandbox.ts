@@ -11,7 +11,10 @@ import {
   rotateEntity,
   scaleEntity,
   translateEntity,
+  type ParametricConstraint,
 } from '@core/index';
+import { adaptRulesToRotation, adaptRulesToScale, type AdaptedRules } from '../parametric/transformRules';
+import { paramMsg } from '../parametric/parametricText';
 
 /**
  * JSRUN — real JavaScript macros in an isolated Web Worker.
@@ -58,6 +61,11 @@ export interface JsPluginResult {
   stepsExecuted: number;
   /** Layers the macro created via cad.setLayer("NEW"). */
   addedLayers?: Layer[];
+  /**
+   * Rules that cad.rotate / cad.scale changed (as ROTATE / SCALE do, transformRules.ts): the new version of each changed
+   * rule and the ids of the rules that no longer fit and were taken out.
+   */
+  ruleChanges?: { replaced: ParametricConstraint[]; removedIds: string[] };
   error?: string;
   /** 1-based line in the user's macro source where the error happened (when known). */
   errorLine?: number;
@@ -656,6 +664,23 @@ export function applyMacroOps(
   const lockedUpper = new Set(doc.layers.filter((l) => l.locked).map((l) => l.name.toUpperCase()));
   const hiddenUpper = hiddenLayerNamesUpper(doc);
   const fixedIds = new Set((doc.constraints ?? []).filter((c) => c.kind === 'fix').flatMap((c) => c.entityIds));
+  // The drawing's rules as cad.rotate / cad.scale leave them (parametrik-rest-01): the same adaptation as the user's
+  // ROTATE / SCALE, so the re-solve after the macro does not pull the turned or scaled objects back.
+  let rules: ParametricConstraint[] = doc.constraints ?? [];
+  const boundIds = new Set(rules.flatMap((c) => c.entityIds));
+  const adaptRules = (ids: readonly string[], adapt: (sub: CadDocument, moved: ReadonlySet<string>) => AdaptedRules) => {
+    const moved = new Set(ids.filter((id) => boundIds.has(id)));
+    if (moved.size === 0) return { removed: 0, rescaled: 0 };
+    const touched = rules.filter((c) => c.entityIds.some((id) => moved.has(id)));
+    const need = new Set(touched.flatMap((c) => c.entityIds));
+    const sub: CadDocument = { ...doc, entities: [...need].flatMap((id) => (byId.has(id) ? [byId.get(id)!] : [])), constraints: touched };
+    const res = adapt(sub, moved);
+    if (res.doc === sub) return res;
+    const after = new Map((res.doc.constraints ?? []).map((c) => [c.id, c]));
+    const touchedIds = new Set(touched.map((c) => c.id));
+    rules = rules.flatMap((c) => (!touchedIds.has(c.id) ? [c] : after.has(c.id) ? [after.get(c.id)!] : []));
+    return res;
+  };
   const working = { ...doc, entities: doc.entities };
   let steps = 0;
   let idRefs = 0;
@@ -887,6 +912,14 @@ export function applyMacroOps(
           byId.set(id, next);
           if (!createdSet.has(id)) modified.add(id);
         }
+        if (op.op === 'rotate') {
+          const turned = adaptRules(ids, adaptRulesToRotation);
+          if (turned.removed > 0) logs.push(paramMsg('rotateRulesRemoved', { cmd: 'cad.rotate', n: turned.removed }));
+        } else if (op.op === 'scale') {
+          const f = finite(op.factor, 'factor');
+          const sized = adaptRules(ids, (sub, moved) => adaptRulesToScale(sub, moved, f));
+          if (sized.rescaled > 0) logs.push(paramMsg('scaleRulesScaled', { cmd: 'cad.scale', n: sized.rescaled, k: Number(f.toPrecision(6)) }));
+        }
       } else if (op.op === 'delete') {
         for (const id of resolveIds(op.ids)) {
           byId.delete(id);
@@ -908,10 +941,21 @@ export function applyMacroOps(
   }
 
   const entities = order.filter((id) => byId.has(id)).map((id) => byId.get(id)!);
+  const original = doc.constraints ?? [];
+  let ruleChanges: JsPluginResult['ruleChanges'];
+  if (rules !== original) {
+    const kept = new Set(rules.map((c) => c.id));
+    const before = new Map(original.map((c) => [c.id, c]));
+    ruleChanges = {
+      replaced: rules.filter((c) => before.get(c.id) !== c),
+      removedIds: original.filter((c) => !kept.has(c.id)).map((c) => c.id),
+    };
+  }
   const nextDoc: CadDocument = {
     ...doc,
     layers: addedLayers.length ? [...doc.layers, ...addedLayers] : doc.layers,
     entities,
+    ...(rules !== original ? { constraints: rules } : {}),
   };
   return {
     ok: true,
@@ -922,6 +966,7 @@ export function applyMacroOps(
     deletedIds: [...deleted],
     modifiedEntities: [...modified].map((id) => byId.get(id)!),
     addedLayers,
+    ...(ruleChanges ? { ruleChanges } : {}),
     stepsExecuted: steps,
   };
 }
@@ -1110,12 +1155,23 @@ export function tryApplyJsPluginDelta(
     if (!existingIds.has(added.id)) nextEntities.push(added);
   }
   const newLayers = (res.addedLayers ?? []).filter((l) => !liveByUpper.has(l.name.toUpperCase()));
+  // The rules cad.rotate / cad.scale adapted (by id: a rule the user changed meanwhile is the user's).
+  let constraints = liveDoc.constraints;
+  if (res.ruleChanges && constraints?.length) {
+    const replaced = new Map(res.ruleChanges.replaced.map((c) => [c.id, c]));
+    const removed = new Set(res.ruleChanges.removedIds);
+    const snapRules = new Map((snapshotDoc?.constraints ?? []).map((c) => [c.id, c]));
+    const untouchedSinceSnapshot = (c: { id: string }) => !snapshotDoc || snapRules.get(c.id) === c;
+    constraints = constraints.flatMap((c) =>
+      !untouchedSinceSnapshot(c) ? [c] : removed.has(c.id) ? [] : replaced.has(c.id) ? [replaced.get(c.id)!] : [c]);
+  }
   return {
     applied: true,
     doc: {
       ...liveDoc,
       layers: newLayers.length ? [...liveDoc.layers, ...newLayers] : liveDoc.layers,
       entities: nextEntities,
+      ...(constraints !== liveDoc.constraints ? { constraints } : {}),
       modifiedAt: new Date().toISOString(),
     },
   };

@@ -142,6 +142,7 @@ import {
   auditAndRecoverDocument,
   auditDrawing,
   boundsOfEntities,
+  isPointWindow,
   resolveCommandName,
   type TableEntity,
   attributeDefaultValues,
@@ -167,6 +168,8 @@ import {
   InferredConstraintPreview,
   type InteractiveConstraintPickSpec,
   pruneOrphanedConstraints,
+  countRulesUsing,
+  rulesRemovedLogs,
   resolveCoincidentPointIndices,
   solveConstraintsSafe,
   tryApplyConstraintSafely,
@@ -1185,7 +1188,7 @@ export interface CommandActionResult {
     | 'superhatch'
     | 'splitParts'
     | 'package';
-  zoomAction?: 'extents' | 'all' | { window: [Point2D, Point2D]; onlyIfClipped?: boolean; restoreViewOnUndo?: boolean } | { factor: number };
+  zoomAction?: 'extents' | 'all' | 'previous' | { window: [Point2D, Point2D]; onlyIfClipped?: boolean; restoreViewOnUndo?: boolean } | { factor: number };
   /** Open this (already normalized, safe-scheme) hyperlink in a new browser tab (GOTOURL › Open link). */
   openUrl?: string;
   exportAction?:
@@ -1233,6 +1236,41 @@ export interface CommandActionResult {
   rejected?: boolean;
   /** For commands asking for a simple text string (TEXT / LEADER) */
   expectText?: boolean;
+  /** A panel or dialog point pick (UX_PICK) got a typed point: the host uses it exactly like a click there. */
+  uxPickPoint?: Point2D;
+  /** Enter alone at a panel or dialog point pick: the pick ends and the point in the fields stays (like Esc). */
+  uxPickEnd?: boolean;
+}
+
+/** UX_PICK steps where a panel or dialog waits for one point on the drawing, with the command named in messages. */
+const UX_POINT_PICK_COMMAND: Readonly<Record<string, string>> = {
+  'array-center': 'ARRAY',
+  'block-base': 'BLOCK',
+  'mtext-point': 'MTEXT',
+};
+
+/**
+ * Typed text at a panel or dialog point pick (array-centrum-og-markering-01): x,y, @dx,dy from the point in the fields
+ * (the state's basePoint), distance<angle and x;y are read by the same parser and comma rules as every other point
+ * prompt, and the host uses the point like a click. Anything else is refused with a short hint, and the pick goes on.
+ */
+function tryHandleUxPointPickInput(state: ActiveCommandState, rawInput: string, doc: CadDocument, cursorWorld: Point2D | null): CommandActionResult | null {
+  const cmd = state.name === 'UX_PICK' && state.mode ? UX_POINT_PICK_COMMAND[state.mode] : undefined;
+  if (!cmd) return null;
+  const typed = rawInput.trim();
+  if (!typed) return { nextState: null, uxPickEnd: true };
+  const parsed = parseCadInput(typed, state.basePoint, cursorWorld, doc.ucs);
+  if (parsed.kind === 'point' && Number.isFinite(parsed.point.x) && Number.isFinite(parsed.point.y)) {
+    return { nextState: null, uxPickPoint: { x: parsed.point.x, y: parsed.point.y } };
+  }
+  return {
+    nextState: state,
+    logs: [
+      // The command is spelled out so the history-translation guard sees each line (historyUndoLines.test.ts).
+      `Invalid input "${typed}" for ${cmd === 'BLOCK' ? 'BLOCK' : cmd === 'MTEXT' ? 'MTEXT' : 'ARRAY'}.`,
+      historyLine('{cmd}: Click the point on the drawing, or type x,y, @dx,dy from the point in the fields, or distance<angle. Esc cancels.', { cmd }),
+    ],
+  };
 }
 
 function trimPickState(): ActiveCommandState {
@@ -1717,13 +1755,17 @@ export function startCommand(
         nextState: {
           name: 'ZOOM',
           step: 0,
-          prompt: 'ZOOM Specify first corner of window or [Extents/All/Window]:',
+          prompt: 'ZOOM Specify first corner of window or [Extents/All/Window/Object/Previous]:',
           options: [
             { label: 'Extents', keyword: 'E' },
             { label: 'All', keyword: 'A' },
             { label: 'Window', keyword: 'W' },
+            { label: 'Object', keyword: 'O' },
+            { label: 'Previous', keyword: 'P' },
           ],
           points: [],
+          // ZOOM O zooms straight to objects that were selected before ZOOM started (noun-first).
+          ...(selectedIds.size > 0 ? { entityIds: [...selectedIds] } : {}),
         },
       };
     case 'ZA':
@@ -2227,7 +2269,10 @@ export function startCommand(
           selection: new Set(),
           erasedEntities: erased,
           erasedConstraints: erasedCons,
-          logs: [`ERASE: Deleted ${rm.size} ${rm.size === 1 ? 'object' : 'objects'}. (Type OOPS to restore.)`],
+          logs: [
+            `ERASE: Deleted ${rm.size} ${rm.size === 1 ? 'object' : 'objects'}. (Type OOPS to restore.)`,
+            ...rulesRemovedLogs('ERASE', countRulesUsing(doc, rm)),
+          ],
         };
       }
       return {
@@ -3640,12 +3685,12 @@ function handleCommandPointInner(
           nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: 'ZOOM Specify opposite corner:' },
         };
       }
-      // A window only a few pixels wide (or both clicks OSNAP'ed onto the same point) used to be ignored silently.
-      // the canvas ignores windows under 0.001 drawing units (CadCanvas zoomSignal): never log a zoom that did not happen
-      const minSide = Math.max(1e-3, pickTol * 0.25);
+      // Model Space refuses only a window whose corners are one point (two clicks on one spot, or OSNAP pulling both
+      // corners together). Every other window is shown, at most as close as the coordinates allow: the bound
+      // depends on where the window is, never on the current zoom (viewLimits.ts, zoom-meget-smaa-dele-01).
       const dxw = Math.abs(worldPt.x - state.points[0].x), dyw = Math.abs(worldPt.y - state.points[0].y);
       // Paper Space zooms only windows over 8 units each way (the canvas ignores smaller ones): same rule here
-      const tooSmall = doc.activeSpace !== 'model' ? dxw <= 8 || dyw <= 8 : dxw < minSide || dyw < minSide;
+      const tooSmall = doc.activeSpace !== 'model' ? dxw <= 8 || dyw <= 8 : isPointWindow(state.points[0], worldPt);
       if (tooSmall) {
         return {
           nextState: { ...state, prompt: 'ZOOM Specify opposite corner (drag the window larger):' },
@@ -4529,6 +4574,7 @@ function handleCommandPointInner(
         pushUndo: true,
         erasedEntities: [cloneEntity(hit)],
         erasedConstraints: erasedCons,
+        logs: rulesRemovedLogs('ERASE', countRulesUsing(doc, new Set([hit.id]))),
       };
     }
 
@@ -6079,6 +6125,22 @@ function handleCommandPointInner(
 /**
  * Handle typed text / numbers / coordinates / keywords / Enter inside an active command.
  */
+const ZOOM_OBJECT_PROMPT = 'ZOOM Select objects to zoom to, then press Enter:';
+
+/** ZOOM Object: frame the objects' extents like a zoom window (the canvas fits it to the view). */
+function zoomToObjects(doc: CadDocument, ids: Set<string>): CommandActionResult {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const e of doc.entities) {
+    if (!ids.has(e.id)) continue;
+    const b = entityBBox(e, doc);
+    if (![b.minX, b.minY, b.maxX, b.maxY].every(Number.isFinite)) continue;
+    minX = Math.min(minX, b.minX); minY = Math.min(minY, b.minY);
+    maxX = Math.max(maxX, b.maxX); maxY = Math.max(maxY, b.maxY);
+  }
+  if (!Number.isFinite(minX)) return { nextState: null, logs: ['ZOOM: The selected objects have no extents to zoom to.'] };
+  return { nextState: null, selection: ids, zoomAction: { window: [{ x: minX, y: minY }, { x: maxX, y: maxY }] }, logs: ['Zoomed to the selected objects.'] };
+}
+
 export function handleCommandInput(
   state: ActiveCommandState,
   rawInput: string,
@@ -6111,6 +6173,8 @@ function handleCommandInputInner(
   prevSelectionIds?: Set<string>,
   inputMeta?: CommandPointMeta,
 ): CommandActionResult {
+  const uxPointIn = tryHandleUxPointPickInput(state, rawInput, doc, cursorWorld);
+  if (uxPointIn) return uxPointIn;
   const sketchDimIn = tryHandleSketchDimInput(state, rawInput, doc);
   if (sketchDimIn) return sketchDimIn;
   // ELLIPSE has no isocircle: answer the I option users know with the half-axes, and keep waiting for the center.
@@ -6656,6 +6720,10 @@ function handleCommandInputInner(
           logs: [historyLineCount(chosen.size, 'BLOCK: Selected 1 object — enter block name and base point.', 'BLOCK: Selected {count} objects — enter block name and base point.')],
         };
       }
+      if (state.name === 'ZOOM') {
+        if (chosen.size > 0) return zoomToObjects(doc, chosen);
+        return { nextState: { ...state, prompt: ZOOM_OBJECT_PROMPT }, logs: ['ZOOM: Select at least one object. Esc cancels.'] };
+      }
       if (state.name === 'LIST' && chosen.size === 0) {
         return {
           nextState: { ...state, prompt: LIST_PICK_PROMPT },
@@ -7089,6 +7157,18 @@ function handleCommandInputInner(
   if (state.name === 'ZOOM') {
     if (upper === 'E' || upper === 'EXTENTS') return { nextState: null, zoomAction: 'extents', logs: ['Zoomed to Extents.'] };
     if (upper === 'A' || upper === 'ALL') return { nextState: null, zoomAction: 'all', logs: ['Zoomed All.'] };
+    if (state.points.length === 0 && (upper === 'P' || upper === 'PREVIOUS')) return { nextState: null, zoomAction: 'previous' };
+    if (state.points.length === 0 && (upper === 'O' || upper === 'OBJECT')) {
+      const picked = (state.entityIds ?? []).filter((id) => doc.entities.some((e) => e.id === id));
+      if (picked.length > 0) return zoomToObjects(doc, new Set(picked));
+      return {
+        nextState: {
+          name: 'ZOOM', step: -1, mode: 'SELECT', points: [], entityIds: [],
+          prompt: ZOOM_OBJECT_PROMPT,
+          options: [{ label: 'Done', labelDa: 'Færdig', keyword: 'DONE' }],
+        },
+      };
+    }
     if (upper === 'W' || upper === 'WINDOW') {
       return {
         nextState: {
