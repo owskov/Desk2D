@@ -5,12 +5,15 @@ import {
   documentBBox,
   isEntityPlotted,
   plotExtents,
+  plotsAnything,
   sheetPrintsNothing,
   type CadDocument,
   type CadEntity,
+  type InsertEntity,
   type LayoutConfig,
   type XrefEntity,
 } from '@core/index';
+import { expectGrowth } from '../../test-support/growth';
 import { checkSheetFit, computeTiledPdfGrid, exportDocumentToPdf, exportMultiLayoutPdf, modelPlotExtents } from '@export/index';
 import { batchPdfPrintsNothing, buildBatchPdfExport } from '@export/batchFileOps';
 import { viewportFitBox } from '../renderer/canvasRenderer';
@@ -251,6 +254,201 @@ describe('plotExtents: what prints decides where the drawing sits on the sheet',
     };
     expect(plotExtents(onlyNoPlotXref)).toBeNull();
     expect(sheetPrintsNothing(onlyNoPlotXref)).toBe(true);
+  });
+});
+
+describe('clipped XREFs and blocks with nothing printable inside the clip', () => {
+  const rect = (x0: number, y0: number, x1: number, y1: number) => [
+    { x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 },
+  ];
+  const makeLine = (id: string, layer: string, x1: number, y1: number, x2: number, y2: number): CadEntity =>
+    ({ ...base, id, type: 'line', layer, p1: { x: x1, y: y1 }, p2: { x: x2, y: y2 } }) as CadEntity;
+
+  it('clipped XREF whose clip holds only Plot-off lines warns nothing prints and never bloats extents', () => {
+    const doc = createBlankDocument('mm');
+    doc.layers = [
+      { ...doc.layers[0], name: '0', printable: true },
+      { ...doc.layers[0], name: 'WALL', printable: true },
+      { ...doc.layers[0], name: 'DEFPOINTS', printable: false },
+    ];
+    const xr: XrefEntity = {
+      ...base,
+      id: 'xr_empty_clip',
+      type: 'xref',
+      layer: '0',
+      name: 'XR_CLIP',
+      fileName: 'xr_clip.dxf',
+      position: { x: 0, y: 0 },
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      loaded: true,
+      opacity: 0.7,
+      clipPolygon: rect(480, 480, 620, 520),
+      entities: [
+        makeLine('wall_out', 'WALL', 0, 0, 100, 0),
+        makeLine('def_in', 'DEFPOINTS', 500, 500, 600, 500),
+      ],
+    } as XrefEntity;
+
+    // Alone: nothing inside the clip prints -> plotExtents is null and sheetPrintsNothing warns.
+    doc.entities = [xr];
+    expect(plotExtents(doc)).toBeNull();
+    expect(plotsAnything(doc)).toBe(false);
+    expect(sheetPrintsNothing(doc)).toBe(true);
+
+    // Alongside a real 100x100 part at origin: extents stay 0..100, not bloated to 620x520.
+    const part = { ...base, id: 'part', type: 'polyline', layer: '0', closed: true, vertices: rect(0, 0, 100, 100) } as CadEntity;
+    const withPart: CadDocument = { ...doc, entities: [part, xr] };
+    expect(plotExtents(withPart)).toEqual({ minX: 0, minY: 0, maxX: 100, maxY: 100 });
+    expect(sheetPrintsNothing(withPart)).toBe(false);
+  });
+
+  it('clipped XREF with diagonal bbox overlap or rotated transform tests exact clip intersection and xlines', () => {
+    const doc = createBlankDocument('mm');
+    doc.layers = [{ ...doc.layers[0], name: '0', printable: true }];
+    // Diagonal line from (450, 550) to (650, 525) has bbox overlapping [480..620, 480..520] only if y dips;
+    // use (450, 470) to (650, 560) vs clip [560..620, 460..490]: bbox overlaps, line stays above clip!
+    const xrMiss: XrefEntity = {
+      ...base,
+      id: 'xr_miss',
+      type: 'xref',
+      layer: '0',
+      name: 'XR_MISS',
+      fileName: 'xr_miss.dxf',
+      position: { x: 0, y: 0 },
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      loaded: true,
+      opacity: 0.7,
+      clipPolygon: rect(560, 460, 620, 490),
+      entities: [
+        makeLine('diag_miss', '0', 450, 470, 650, 560),
+        { ...base, id: 'xl_miss', type: 'xline', layer: '0', origin: { x: 0, y: 0 }, dir: { x: 0, y: 1 } } as CadEntity,
+      ],
+    } as XrefEntity;
+    doc.entities = [xrMiss];
+    expect(plotExtents(doc)).toBeNull();
+    expect(plotsAnything(doc)).toBe(false);
+    expect(sheetPrintsNothing(doc)).toBe(true);
+
+    // Rotated 90 deg XREF: local (10..20, 0) -> world (0, 10..20).
+    const xrRotHit: XrefEntity = {
+      ...xrMiss,
+      id: 'xr_rot',
+      rotation: Math.PI / 2,
+      clipPolygon: rect(-10, 5, 10, 25),
+      entities: [makeLine('local_x', '0', 10, 0, 20, 0)],
+    };
+    doc.entities = [xrRotHit];
+    expect(plotExtents(doc)).toEqual({ minX: -10, minY: 5, maxX: 10, maxY: 25 });
+    expect(sheetPrintsNothing(doc)).toBe(false);
+
+    // Same rotated XREF clipped at world x=10..20 (where the unrotated line would be, but rotated line is NOT):
+    doc.entities = [{ ...xrRotHit, clipPolygon: rect(5, -10, 25, 10) }];
+    expect(plotExtents(doc)).toBeNull();
+    expect(sheetPrintsNothing(doc)).toBe(true);
+
+    // Clipped XREF with a plotted xline that DOES cross the clip prints.
+    doc.entities = [{
+      ...xrMiss,
+      entities: [{ ...base, id: 'xl_hit', type: 'xline', layer: '0', origin: { x: 590, y: 0 }, dir: { x: 0, y: 1 } } as CadEntity],
+    }];
+    expect(plotExtents(doc)).toEqual({ minX: 560, minY: 460, maxX: 620, maxY: 490 });
+    expect(sheetPrintsNothing(doc)).toBe(false);
+  });
+
+  it('clipped block with nothing printable inside clip warns nothing prints and excludes empty frame/origin (with or without Plot-off layers)', () => {
+    for (const withPlotOffLayer of [false, true]) {
+      const doc = createBlankDocument('mm');
+      doc.layers = [
+        { ...doc.layers[0], name: '0', printable: true },
+        ...(withPlotOffLayer ? [{ ...doc.layers[0], name: 'DEFPOINTS', printable: false }] : []),
+      ];
+      doc.blocks.PART = {
+        name: 'PART',
+        basePoint: { x: 0, y: 0 },
+        entities: [
+          makeLine('b_out', '0', 0, 0, 50, 0),
+          ...(withPlotOffLayer ? [makeLine('b_np', 'DEFPOINTS', 500, 500, 560, 500)] : []),
+          { ...base, id: 'b_xl_miss', type: 'xline', layer: '0', origin: { x: 0, y: 0 }, dir: { x: 0, y: 1 } } as CadEntity,
+        ],
+      };
+      const clippedBlk: InsertEntity = {
+        ...base,
+        id: 'ins_empty_clip',
+        type: 'insert',
+        layer: '0',
+        blockName: 'PART',
+        position: { x: 500, y: 500 },
+        scaleX: 1,
+        scaleY: 1,
+        rotation: 0,
+        clipPolygon: rect(1000, 1000, 1100, 1100),
+      };
+      // Alone: nothing prints!
+      doc.entities = [clippedBlk];
+      expect(plotExtents(doc), `withPlotOff=${withPlotOffLayer}`).toBeNull();
+      expect(plotsAnything(doc), `withPlotOff=${withPlotOffLayer}`).toBe(false);
+      expect(sheetPrintsNothing(doc), `withPlotOff=${withPlotOffLayer}`).toBe(true);
+
+      // Alongside a real 100x100 part: neither clip frame nor block origin (500,500) bloats extents.
+      const real = { ...base, id: 'real', type: 'polyline', layer: '0', closed: true, vertices: rect(0, 0, 100, 100) } as CadEntity;
+      expect(plotExtents({ ...doc, entities: [real, clippedBlk] })).toEqual({ minX: 0, minY: 0, maxX: 100, maxY: 100 });
+
+      // Nested clipped block inside an unclipped outer block also returns null when nothing survives.
+      doc.blocks.WRAP = { name: 'WRAP', basePoint: { x: 0, y: 0 }, entities: [clippedBlk] };
+      doc.entities = [{
+        ...base, id: 'outer', type: 'insert', layer: '0', blockName: 'WRAP', position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0,
+      } as InsertEntity];
+      expect(plotExtents(doc), `nested withPlotOff=${withPlotOffLayer}`).toBeNull();
+      expect(sheetPrintsNothing(doc), `nested withPlotOff=${withPlotOffLayer}`).toBe(true);
+    }
+  });
+
+  it('stays fast (linear growth) on large clipped XREFs with thousands of entities outside the clip', () => {
+    const makeLargeXrefDoc = (n: number): CadDocument => {
+      const doc = createBlankDocument('mm');
+      doc.layers = [
+        { ...doc.layers[0], name: '0', printable: true },
+        { ...doc.layers[0], name: 'DEFPOINTS', printable: false },
+      ];
+      const ents: CadEntity[] = [];
+      for (let i = 0; i < n; i++) {
+        const x = (i % 200) * 10;
+        const y = Math.floor(i / 200) * 10;
+        ents.push(makeLine(`l${i}`, '0', x, y, x + 5, y));
+      }
+      ents.push(makeLine('np_in', 'DEFPOINTS', 50_010, 50_010, 50_050, 50_010));
+      const xr: XrefEntity = {
+        ...base,
+        id: 'xr_big',
+        type: 'xref',
+        layer: '0',
+        name: 'XR_BIG',
+        fileName: 'xr_big.dxf',
+        position: { x: 0, y: 0 },
+        scaleX: 1,
+        scaleY: 1,
+        rotation: 0,
+        loaded: true,
+        opacity: 0.7,
+        clipPolygon: rect(50_000, 50_000, 50_100, 50_100),
+        entities: ents,
+      } as XrefEntity;
+      doc.entities = [xr];
+      return doc;
+    };
+    const d5k = makeLargeXrefDoc(5000);
+    const d20k = makeLargeXrefDoc(20000);
+    expectGrowth({
+      label: 'plotExtents on large empty-clipped XREF (5k -> 20k)',
+      sizes: [5000, 20000],
+      prepare: (n) => (n === 5000 ? d5k : d20k),
+      measure: (d) => plotExtents(d),
+      check: (bb) => expect(bb).toBeNull(),
+    });
   });
 });
 
