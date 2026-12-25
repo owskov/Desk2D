@@ -1,6 +1,6 @@
 import { add, dist, dot, EPS, midpoint, scale, sub } from '@geom/index';
 import type { Point2D } from '@geom/index';
-import { computeDimensionGeometry, getEntityGrips, makeBaseProps } from './entityOps';
+import { computeDimensionGeometry, getEntityGrips, makeBaseProps, newLinearDimensionAxis } from './entityOps';
 import { createDefaultTextStyles } from './types';
 import type { CadDocument, CadEntity, DimensionEntity, DimStyle, GdtSymbol, TextStyle, ToleranceEntity } from './types';
 
@@ -127,6 +127,24 @@ export function addDimensionBreak(doc: CadDocument, dimId: string, breakPoint: P
   });
 }
 
+/**
+ * The axes of the current UCS (maal-ucs-og-stabling-01): QDIM chains along its X or Y axis, as AutoCAD does.
+ * Without a rotated UCS both conversions return the point unchanged, so the result is exactly as before.
+ */
+export function ucsAxes(doc: CadDocument): { turned: boolean; angle: number; toLocal: (p: Point2D) => Point2D; toWorld: (p: Point2D) => Point2D } {
+  const raw = doc.ucs?.rotation ?? 0;
+  const angle = Number.isFinite(raw) ? ((raw % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) : 0;
+  if (Math.min(angle, Math.PI * 2 - angle) <= 1e-12) return { turned: false, angle: 0, toLocal: (p) => p, toWorld: (p) => p };
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  return {
+    turned: true,
+    angle,
+    toLocal: (p) => ({ x: p.x * c + p.y * s, y: -p.x * s + p.y * c }),
+    toWorld: (p) => ({ x: p.x * c - p.y * s, y: p.x * s + p.y * c }),
+  };
+}
+
 export function createQuickDimensions(
   doc: CadDocument,
   entityIds: readonly string[],
@@ -135,11 +153,14 @@ export function createQuickDimensions(
 ): DimensionEntity[] {
   if (!Number.isFinite(offsetDist)) return [];
   const selected = new Set(entityIds);
+  const axes = ucsAxes(doc);
   const measurementAxis = orientation === 'horizontal' ? 'x' : 'y';
   const offsetAxis = measurementAxis === 'x' ? 'y' : 'x';
   const side = offsetDist < 0 ? -1 : 1;
+  // Positions are compared in the UCS; each dimension keeps the picked point in world coordinates.
   const points = doc.entities.filter((entity) => selected.has(entity.id))
     .flatMap((entity) => getEntityGrips(entity).filter((grip) => grip.kind === 'vertex' || grip.kind === 'center').map((grip) => grip.point))
+    .map((world) => ({ ...axes.toLocal(world), world }))
     .sort((a, b) => a[measurementAxis] - b[measurementAxis] || side * (b[offsetAxis] - a[offsetAxis]));
   if (points.length < 2) return [];
   const unique = [points[0]];
@@ -151,14 +172,16 @@ export function createQuickDimensions(
 
   return unique.slice(1).map((p2, index) => {
     const p1 = unique[index];
+    const textPos = axes.toWorld({ ...midpoint(p1, p2), [offsetAxis]: edge + offsetDist });
     return {
       ...makeBaseProps(doc),
       type: 'dimension',
       dimType: 'linear',
       linearDir: orientation,
-      p1: { x: p1.x, y: p1.y },
-      p2: { x: p2.x, y: p2.y },
-      textPos: { ...midpoint(p1, p2), [offsetAxis]: edge + offsetDist },
+      ...(axes.turned ? newLinearDimensionAxis(p1.world, p2.world, textPos, axes.angle, { axis: orientation === 'horizontal' ? 'H' : 'V' }) : {}),
+      p1: { x: p1.world.x, y: p1.world.y },
+      p2: { x: p2.world.x, y: p2.world.y },
+      textPos,
       styleName: doc.dimStyle.name,
     };
   });

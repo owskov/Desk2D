@@ -262,6 +262,38 @@ export function buildSaveAllArtifacts(
   });
 }
 
+/**
+ * Save All (dwg-moenster-advarsel-01): the DWG files that lose something, for one question before anything is written
+ * (`dwgLossQuestionFiles`). `ask` leaves out the drawings that are not asked about: unchanged, or already answered.
+ */
+export function saveAllDwgLossFiles(
+  artifacts: ReadonlyArray<SaveAllArtifact>,
+  ask: (tabIndex: number) => boolean,
+): Array<{ fileName: string; notices: readonly string[]; tabIndex: number }> {
+  return artifacts
+    .filter((a) => a.format === 'dwg' && a.notices.length > 0 && ask(a.tabIndex))
+    .map((a) => ({ fileName: a.fileName, notices: a.notices, tabIndex: a.tabIndex }));
+}
+
+/** The Save All files plus a .f2d of each drawing in `tabIndexes` saved as DWG, with names unique in the save. */
+export function withSaveAllF2dCopies(
+  artifacts: ReadonlyArray<SaveAllArtifact>,
+  tabs: ReadonlyArray<BatchTabSource>,
+  tabIndexes: ReadonlySet<number>,
+): SaveAllArtifact[] {
+  const used = new Set(artifacts.map((a) => a.fileName.toLowerCase()));
+  const copies: SaveAllArtifact[] = [];
+  for (const a of artifacts) {
+    if (a.format !== 'dwg' || !tabIndexes.has(a.tabIndex)) continue;
+    const base = a.fileName.replace(/\.dwg$/i, '');
+    let fileName = `${base}.f2d`;
+    for (let i = 2; used.has(fileName.toLowerCase()); i++) fileName = `${base}_${i}.f2d`;
+    used.add(fileName.toLowerCase());
+    copies.push({ ...serializeDrawingForFormat(tabs[a.tabIndex].doc, 'f2d'), fileName, format: 'f2d', tabIndex: a.tabIndex });
+  }
+  return [...artifacts, ...copies];
+}
+
 /** Package multiple Save All artifacts into a single PKZIP archive. */
 export function buildSaveAllZip(
   artifacts: ReadonlyArray<SaveAllArtifact>,

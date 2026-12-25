@@ -32,6 +32,18 @@ export function xrefBlocksNote(count: number): string {
 }
 const xrefBlocksCount = (note: string) => Number(/^XREFs saved as blocks \((\d+)\)$/.exec(note)?.[1] ?? 0);
 
+/** e.g. `Arrays saved as separate objects (2)` (dwg-moenster-advarsel-01): arrays the file cannot open as arrays again. */
+export function arrayLossNote(count: number): string {
+  return 'Arrays saved as separate objects (' + count + ')';
+}
+const arrayLossCount = (note: string) => Number(/^Arrays saved as separate objects \((\d+)\)$/.exec(note)?.[1] ?? 0);
+
+/** Log-only note, e.g. `Arrays kept for Desk2D (3)`: Desk2D opens them as arrays again, other programs see the objects. Not a loss. */
+export function arraysKeptNote(count: number): string {
+  return 'Arrays kept for Desk2D (' + count + ')';
+}
+const arraysKeptCount = (note: string) => Number(/^Arrays kept for Desk2D \((\d+)\)$/.exec(note)?.[1] ?? 0);
+
 /**
  * e.g. `External references saved as empty blocks (2: grund.dwg, el.dwg)` (gns-lag-blokke-01): references read from a
  * DXF (BLOCK 70 bit 4) are written to DWG as empty ordinary blocks, so the DWG loses the link. DXF and .f2d keep it.
@@ -325,6 +337,8 @@ function writerNote(note: string, lang: AppLanguage): string {
   if (annotative) return say(annotative === 1 ? 'annotativeLoss.log.one' : 'annotativeLoss.log.many', lang, { n: annotative });
   const xrefs = xrefBlocksCount(note);
   if (xrefs) return say(xrefs === 1 ? 'dwgAsk.xrefs.one' : 'dwgAsk.xrefs.many', lang, { n: xrefs });
+  const arrays = arrayLossCount(note);
+  if (arrays) return say(arrays === 1 ? 'arrayExchange.log.one' : 'arrayExchange.log.many', lang, { n: arrays });
   const links = xrefLinksLost(note);
   if (links) return xrefLinksSentence(links, lang);
   const parametric = parametricParts(note);
@@ -352,6 +366,8 @@ function writerNote(note: string, lang: AppLanguage): string {
 export function saveDetail(note: string, lang: AppLanguage): string {
   const links = dimensionLinkLossCount(note);
   if (links) return say(links === 1 ? 'dimLinkLoss.log.one' : 'dimLinkLoss.log.many', lang, { n: links });
+  const kept = arraysKeptCount(note);
+  if (kept) return say(kept === 1 ? 'arrayExchange.kept.one' : 'arrayExchange.kept.many', lang, { n: kept });
   if (isExactPaletteNote(note)) {
     const kept = paletteParts(paletteNotice + note.slice(exactPaletteNotice.length));
     if (kept) return say('dwgPalette.log', lang, { text: say('dwgPalette.exactKept', lang) + ' ' + describePalette(kept, lang, FULL) });
@@ -460,10 +476,13 @@ function dwgLosses(notices: readonly string[]) {
   const custom = notices.includes('Custom properties omitted');
   const metadata = notices.includes('Drawing metadata omitted');
   const named = (n: string) => isPalette(n) || !!loweredParts(n) || !!viewportParts(n) || !!wireLossCount(n) || !!annotativeLossCount(n) ||
-    !!layerStatesParts(n) || !!xrefBlocksCount(n) || !!xrefLinksLost(n) || !!parametricParts(n) || n === 'Custom properties omitted' ||
-    n === 'Drawing metadata omitted';
+    !!layerStatesParts(n) || !!xrefBlocksCount(n) || !!xrefLinksLost(n) || !!parametricParts(n) || !!arrayLossCount(n) ||
+    !!dimensionLinkLossCount(n) || n === 'Custom properties omitted' || n === 'Drawing metadata omitted';
   return {
     lowered: notices.map(loweredParts).find(Boolean) ?? null,
+    // Arrays and dimensions without a link are named with their count, never as "other Desk2D data" (dwg-moenster-advarsel-01).
+    arrays: notices.map(arrayLossCount).find(Boolean) ?? 0,
+    links: notices.map(dimensionLinkLossCount).find(Boolean) ?? 0,
     xrefs: notices.map(xrefBlocksCount).find(Boolean) ?? 0,
     xrefLinks: notices.map(xrefLinksLost).find(Boolean) ?? null,
     viewports: notices.map(viewportParts).find(Boolean) ?? null,
@@ -475,8 +494,8 @@ function dwgLosses(notices: readonly string[]) {
   };
 }
 type DwgLosses = ReturnType<typeof dwgLosses>;
-const anyLoss = (l: DwgLosses) => !!(l.lowered || l.xrefs || l.xrefLinks || l.viewports || l.states || l.wires || l.annotative || l.parametric ||
-  l.custom || l.metadata || l.other);
+const anyLoss = (l: DwgLosses) => !!(l.lowered || l.arrays || l.xrefs || l.xrefLinks || l.viewports || l.states || l.wires || l.annotative ||
+  l.parametric || l.links || l.custom || l.metadata || l.other);
 
 /** Constraints, variables, custom properties and drawing metadata: named in one list, so the question stays short. */
 function notKeptItems(l: DwgLosses, lang: AppLanguage): string[] {
@@ -495,6 +514,8 @@ function dwgLossParts(notices: readonly string[], lang: AppLanguage): string[] {
     ...(l.xrefs ? [say(l.xrefs === 1 ? 'dwgAsk.part.xrefs.one' : 'dwgAsk.part.xrefs.many', lang, { n: l.xrefs })] : []),
     ...(l.xrefLinks ? [say(l.xrefLinks.n === 1 ? 'dwgAsk.part.xrefLinks.one' : 'dwgAsk.part.xrefLinks.many', lang, { n: l.xrefLinks.n })] : []),
     ...(l.lowered ? [say('dwgAsk.part.lowered', lang, { list: loweredList(l.lowered, lang) })] : []),
+    ...(l.arrays ? [say(l.arrays === 1 ? 'arrayExchange.part.one' : 'arrayExchange.part.many', lang, { n: l.arrays })] : []),
+    ...(l.links ? [say(l.links === 1 ? 'dimLinkLoss.part.one' : 'dimLinkLoss.part.many', lang, { n: l.links })] : []),
     ...notKeptItems(l, lang),
     ...(l.states ? [say(l.states.length === 1 ? 'dwgAsk.part.layerStates.one' : 'dwgAsk.part.layerStates.many', lang, { list: quoted(l.states, lang) })] : []),
     ...(l.wires ? [say(l.wires === 1 ? 'dwgAsk.part.wires.one' : 'dwgAsk.part.wires.many', lang, { n: l.wires })] : []),
@@ -515,6 +536,8 @@ export function dwgLossQuestion(notices: readonly string[], lang: AppLanguage): 
     const text = say(loweredTotal(lowered) === 1 ? 'dwgAsk.lowered.one' : 'dwgAsk.lowered.many', lang, { list: loweredList(lowered, lang) });
     sentences.push(text.charAt(0).toUpperCase() + text.slice(1));
   }
+  // Arrays the file cannot open as arrays again (dwg-moenster-advarsel-01). Those it keeps are not a loss.
+  if (losses.arrays) sentences.push(say(losses.arrays === 1 ? 'arrayExchange.dwgAsk.one' : 'arrayExchange.dwgAsk.many', lang, { n: losses.arrays }));
   // XREFs (dwg-xref-tab-01): Desk2D keeps them, other programs get blocks without the link to the source file.
   if (losses.xrefs) sentences.push(say(losses.xrefs === 1 ? 'dwgAsk.xrefs.one' : 'dwgAsk.xrefs.many', lang, { n: losses.xrefs }));
   if (losses.xrefLinks) sentences.push(xrefLinksSentence(losses.xrefLinks, lang));
@@ -531,6 +554,8 @@ export function dwgLossQuestion(notices: readonly string[], lang: AppLanguage): 
   if (wires) sentences.push(say(wires === 1 ? 'wireExchange.dwgAsk.one' : 'wireExchange.dwgAsk.many', lang, { n: wires }));
   if (annotative) sentences.push(say(annotative === 1 ? 'annotativeLoss.dwgAsk.one' : 'annotativeLoss.dwgAsk.many', lang, { n: annotative }));
   if (other) sentences.push(say('dwgAsk.other', lang));
+  // Dimensions that become fixed dimensions (maal-kobling-dxf-dwg-01), in the same question.
+  if (losses.links) sentences.push(say(losses.links === 1 ? 'dimLinkLoss.dwgAsk.one' : 'dimLinkLoss.dwgAsk.many', lang, { n: losses.links }));
   return {
     title: say('dwgAsk.title', lang),
     message: sentences.join(' '),
@@ -692,20 +717,9 @@ function dimensionLinkLossCount(note: string): number {
 }
 
 /**
- * The question before a DWG save ({@link dwgLossQuestion}), with the dimensions that become fixed dimensions named in
- * it: one question, never a second dialog.
+ * The question before a DWG save. {@link dwgLossQuestion} names the dimensions that become fixed dimensions itself
+ * (dwg-moenster-advarsel-01); kept so callers need not change.
  */
 export function dwgLossQuestionWithLinks(notices: readonly string[], lang: AppLanguage): ReturnType<typeof dwgLossQuestion> {
-  const links = notices.map(dimensionLinkLossCount).find(Boolean) ?? 0;
-  if (!links) return dwgLossQuestion(notices, lang);
-  const q = dwgLossQuestion(notices.filter((n) => !dimensionLinkLossCount(n)), lang);
-  const sentence = say(links === 1 ? 'dimLinkLoss.dwgAsk.one' : 'dimLinkLoss.dwgAsk.many', lang, { n: links });
-  return q ? { ...q, message: q.message + ' ' + sentence } : {
-    title: say('dwgAsk.title', lang),
-    message: sentence,
-    detail: say('dwgAsk.detail', lang),
-    saveDwg: say('dwgAsk.saveDwg', lang),
-    alsoF2d: say('dwgAsk.alsoF2d', lang),
-    cancel: say('dwgAsk.cancel', lang),
-  };
+  return dwgLossQuestion(notices, lang);
 }
