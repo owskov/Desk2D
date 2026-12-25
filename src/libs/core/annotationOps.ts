@@ -236,6 +236,184 @@ export function applyTextStyleToDoc(doc: CadDocument, style: TextStyle, setCurre
   return { ...doc, textStyles: styles, currentTextStyle: setCurrent ? saved.name : doc.currentTextStyle };
 }
 
+export interface DimStyleFormValues {
+  textHeight: number;
+  arrowSize: number;
+  precision: number;
+  tickStyle: DimStyle['tickStyle'];
+  unitSuffix?: string;
+  scale?: number;
+  toleranceMode: NonNullable<DimStyle['toleranceMode']>;
+  toleranceUpper: number;
+  toleranceLower: number;
+  altUnits: boolean;
+  textMove?: 0 | 1 | 2;
+}
+
+export function findDimStyleByName(
+  doc: Pick<CadDocument, 'dimStyle' | 'dimStyles'>,
+  name: string | undefined,
+): DimStyle | undefined {
+  const key = name?.trim().toLowerCase();
+  if (!key) return undefined;
+  const fromList = doc.dimStyles?.find((s) => s.name.toLowerCase() === key);
+  if (fromList) return fromList;
+  return doc.dimStyle.name.toLowerCase() === key ? doc.dimStyle : undefined;
+}
+
+export function dimStyleFormValues(ds: DimStyle): DimStyleFormValues {
+  return {
+    textHeight: ds.textHeight,
+    arrowSize: ds.arrowSize,
+    precision: ds.precision,
+    tickStyle: ds.tickStyle,
+    unitSuffix: ds.unitSuffix ?? '',
+    scale: ds.scale ?? 1,
+    toleranceMode: ds.toleranceMode ?? 'none',
+    toleranceUpper: ds.toleranceUpper ?? 0.05,
+    toleranceLower: ds.toleranceLower ?? 0.05,
+    altUnits: Boolean(ds.altUnits),
+    textMove: ds.textMove ?? 0,
+  };
+}
+
+/**
+ * Build the next DimStyle from the selected/existing style, applying only fields changed by the user.
+ * Hidden style fields (linearFactor, unitFormat, zeroSuppression, extOffset, textColor, fit, textInside,
+ * lineInside, lineIncrement, roundOff, altScale, altSuffix, etc.) and untouched optional fields stay intact.
+ */
+export function buildEditedDimStyle(
+  doc: Pick<CadDocument, 'dimStyle' | 'dimStyles'>,
+  sourceStyle: DimStyle,
+  rawName: string,
+  values: DimStyleFormValues,
+): DimStyle {
+  const targetName = rawName.trim() || 'CustomDim';
+  const existingTarget = findDimStyleByName(doc, targetName);
+  const base = existingTarget ?? findDimStyleByName(doc, sourceStyle.name) ?? sourceStyle;
+  const loaded = dimStyleFormValues(sourceStyle);
+  const next: DimStyle = { ...base, name: targetName };
+
+  if (values.textHeight !== loaded.textHeight && Number.isFinite(values.textHeight)) {
+    next.textHeight = Math.max(0.001, Math.min(1e9, values.textHeight));
+  }
+  if (values.arrowSize !== loaded.arrowSize && Number.isFinite(values.arrowSize)) {
+    next.arrowSize = Math.max(0, Math.min(1e9, values.arrowSize));
+  }
+  if (values.precision !== loaded.precision && Number.isFinite(values.precision)) {
+    next.precision = Math.max(0, Math.min(8, Math.round(values.precision)));
+  }
+  if (values.tickStyle !== loaded.tickStyle) {
+    next.tickStyle = values.tickStyle;
+  }
+  if (values.unitSuffix !== undefined && values.unitSuffix !== loaded.unitSuffix) {
+    next.unitSuffix = values.unitSuffix;
+  }
+  if (values.scale !== undefined && values.scale !== loaded.scale && Number.isFinite(values.scale)) {
+    next.scale = Math.max(0.001, Math.min(1e6, values.scale));
+  }
+  if (values.toleranceMode !== loaded.toleranceMode) {
+    next.toleranceMode = values.toleranceMode;
+    if (values.toleranceMode !== 'none') {
+      if (next.toleranceUpper === undefined) next.toleranceUpper = values.toleranceUpper;
+      if (next.toleranceLower === undefined) next.toleranceLower = values.toleranceLower;
+    }
+  }
+  if (values.toleranceUpper !== loaded.toleranceUpper && Number.isFinite(values.toleranceUpper)) {
+    next.toleranceUpper = values.toleranceUpper;
+  }
+  if (values.toleranceLower !== loaded.toleranceLower && Number.isFinite(values.toleranceLower)) {
+    next.toleranceLower = values.toleranceLower;
+  }
+  if (values.altUnits !== loaded.altUnits) {
+    next.altUnits = values.altUnits;
+    if (values.altUnits) {
+      if (next.altScale === undefined) next.altScale = 1 / 25.4;
+      if (next.altSuffix === undefined) next.altSuffix = 'in';
+    }
+  }
+  if (values.textMove !== undefined && values.textMove !== loaded.textMove) {
+    next.textMove = values.textMove;
+  }
+  return next;
+}
+
+export interface TextStyleFormValues {
+  fontFamily: TextStyle['fontFamily'];
+  widthFactor: number;
+  obliqueDeg: number;
+  strokeFont: NonNullable<TextStyle['strokeFont']>;
+}
+
+const DEFAULT_TEXT_STYLE_FORM: TextStyleFormValues = {
+  fontFamily: 'mono',
+  widthFactor: 1,
+  obliqueDeg: 0,
+  strokeFont: 'none',
+};
+
+export function findTextStyleByName(
+  doc: Pick<CadDocument, 'textStyles'>,
+  name: string | undefined,
+): TextStyle | undefined {
+  const key = name?.trim().toLowerCase();
+  if (!key) return undefined;
+  return doc.textStyles?.find((s) => s.name.toLowerCase() === key);
+}
+
+export function textStyleFormValues(ts: TextStyle): TextStyleFormValues {
+  return {
+    fontFamily: ts.fontFamily,
+    widthFactor: ts.widthFactor,
+    obliqueDeg: ts.obliqueDeg,
+    strokeFont: ts.strokeFont ?? 'none',
+  };
+}
+
+/**
+ * Build the next TextStyle from the selected/existing style, applying only fields changed by the user.
+ * Hidden fields (sourceFont, height, bold, italic, handle, annotative) stay intact.
+ */
+export function buildEditedTextStyle(
+  doc: Pick<CadDocument, 'textStyles'>,
+  sourceStyle: TextStyle | null,
+  rawName: string,
+  values: TextStyleFormValues,
+): TextStyle {
+  const targetName = rawName.trim() || 'Style1';
+  const existingTarget = findTextStyleByName(doc, targetName);
+  const base = existingTarget ?? (sourceStyle ? (findTextStyleByName(doc, sourceStyle.name) ?? sourceStyle) : undefined);
+  if (!base) {
+    return {
+      name: targetName,
+      fontFamily: values.fontFamily,
+      height: 0,
+      widthFactor: values.widthFactor,
+      obliqueDeg: values.obliqueDeg,
+      bold: false,
+      italic: false,
+      ...(values.strokeFont !== 'none' ? { strokeFont: values.strokeFont } : {}),
+    };
+  }
+  const loaded = sourceStyle ? textStyleFormValues(sourceStyle) : DEFAULT_TEXT_STYLE_FORM;
+  const next: TextStyle = { ...base, name: targetName };
+  if (!existingTarget && sourceStyle && targetName.toLowerCase() !== sourceStyle.name.toLowerCase()) {
+    delete next.handle;
+  }
+  if (values.fontFamily !== loaded.fontFamily) next.fontFamily = values.fontFamily;
+  if (values.widthFactor !== loaded.widthFactor && Number.isFinite(values.widthFactor) && values.widthFactor > 0) {
+    next.widthFactor = values.widthFactor;
+  }
+  if (values.obliqueDeg !== loaded.obliqueDeg && Number.isFinite(values.obliqueDeg)) {
+    next.obliqueDeg = values.obliqueDeg;
+  }
+  if (values.strokeFont !== loaded.strokeFont) {
+    if (values.strokeFont === 'none') delete next.strokeFont;
+    else next.strokeFont = values.strokeFont;
+  }
+  return next;
+}
+
 export function upsertDimStyle(doc: CadDocument, style: DimStyle, setCurrent = false): CadDocument {
   const { styles, saved } = upsertStyle(doc.dimStyles ?? [doc.dimStyle], style);
   const isCurrent = doc.dimStyle.name.toLowerCase() === saved.name.toLowerCase();
