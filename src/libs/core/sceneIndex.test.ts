@@ -440,4 +440,181 @@ describe('FlatBvh2D & DocumentSceneIndex performance engine', () => {
       },
     });
   });
+
+  it('indexes nested block and xref curve centers into centerBvh for O(log N) Center OSNAP', () => {
+    const makeNestedBlocksDoc = (count: number) => {
+      const doc = createBlankDocument(`BlockCenters_${count}`, 'mm');
+      doc.blocks.LEAF = {
+        name: 'LEAF',
+        basePoint: { x: 0, y: 0 },
+        entities: [
+          { ...makeBaseProps(doc), id: 'lf_c', type: 'circle', center: { x: 10, y: 10 }, radius: 4 },
+          {
+            ...makeBaseProps(doc),
+            id: 'lf_a',
+            type: 'arc',
+            center: { x: 50, y: 50 },
+            radius: 30,
+            startAngle: 0,
+            endAngle: Math.PI / 4,
+          },
+          {
+            ...makeBaseProps(doc),
+            id: 'lf_p',
+            type: 'polyline',
+            closed: false,
+            vertices: [
+              { x: 0, y: 30, bulge: 1 },
+              { x: 20, y: 30, bulge: 0 },
+            ],
+          },
+        ],
+      };
+      doc.blocks.MID = {
+        name: 'MID',
+        basePoint: { x: 0, y: 0 },
+        entities: [
+          { ...makeBaseProps(doc), id: 'm_ins', type: 'insert', blockName: 'LEAF', position: { x: 5, y: 5 }, scaleX: 1, scaleY: 1, rotation: 0 },
+        ],
+      };
+      doc.blocks.TOP = {
+        name: 'TOP',
+        basePoint: { x: 0, y: 0 },
+        entities: [
+          { ...makeBaseProps(doc), id: 't_ins', type: 'insert', blockName: 'MID', position: { x: 5, y: 5 }, scaleX: 1, scaleY: 1, rotation: 0 },
+        ],
+      };
+      for (let i = 0; i < count; i++) {
+        const gx = (i % 50) * 200;
+        const gy = Math.floor(i / 50) * 200;
+        doc.entities.push({
+          ...makeBaseProps(doc),
+          id: `top_${i}`,
+          type: 'insert',
+          blockName: 'TOP',
+          position: { x: gx, y: gy },
+          scaleX: 1,
+          scaleY: 1,
+          rotation: 0,
+        });
+      }
+      return doc;
+    };
+
+    const doc = makeNestedBlocksDoc(400);
+    // Add a uniform rotated+scaled loaded XREF with a circle at local (10, 0) -> rotated 90° and scaled 2x -> world (5000, 5020)
+    doc.entities.push({
+      ...makeBaseProps(doc),
+      id: 'xref_1',
+      type: 'xref',
+      name: 'X1',
+      fileName: 'x1.dxf',
+      position: { x: 5000, y: 5000 },
+      scaleX: 2,
+      scaleY: 2,
+      rotation: Math.PI / 2,
+      loaded: true,
+      opacity: 0.7,
+      entities: [
+        { ...makeBaseProps(doc), id: 'xr_c', type: 'circle', center: { x: 10, y: 0 }, radius: 5 },
+      ],
+    });
+    // Add an XCLIP clipped insert where the circle at world (6020, 6020) is OUTSIDE the clip polygon [6000..6010]
+    doc.entities.push({
+      ...makeBaseProps(doc),
+      id: 'ins_clipped',
+      type: 'insert',
+      blockName: 'TOP',
+      position: { x: 6000, y: 6000 },
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      clipPolygon: [
+        { x: 6000, y: 6000 },
+        { x: 6008, y: 6000 },
+        { x: 6008, y: 6008 },
+        { x: 6000, y: 6008 },
+      ],
+    });
+
+    const idx = getDocumentSceneIndex(doc);
+    // Deterministic counter bound: zero composites left in linear fallback array!
+    expect(idx.curvedCompositeIndices.length).toBe(0);
+
+    // 1. Circle center in 3-level nested block: top_0 at (0,0) + (5,5) + (5,5) + (10,10) = (20,20)
+    const cSnap = resolveSnap({ x: 20.5, y: 20.5 }, doc, 1, null);
+    expect(cSnap.kind).toBe('center');
+    expect(cSnap.point.x).toBeCloseTo(20, 4);
+    expect(cSnap.point.y).toBeCloseTo(20, 4);
+
+    // 2. Arc center in 3-level nested block: (0,0) + (10,10) + (50,50) = (60,60) (outside arc's own small bbox!)
+    const aSnap = resolveSnap({ x: 60.5, y: 60.5 }, doc, 1, null);
+    expect(aSnap.kind).toBe('center');
+    expect(aSnap.point.x).toBeCloseTo(60, 4);
+    expect(aSnap.point.y).toBeCloseTo(60, 4);
+
+    // 3. Bulged polyline arc center in nested block: (0,30)-(20,30) bulge=1 -> semicircle center (10,30) + (10,10) = (20,40)
+    const pSnap = resolveSnap({ x: 20.5, y: 40.5 }, doc, 1, null);
+    expect(pSnap.kind).toBe('center');
+    expect(pSnap.point.x).toBeCloseTo(20, 4);
+    expect(pSnap.point.y).toBeCloseTo(40, 4);
+
+    // 4. Rotated & scaled XREF circle center at (5000, 5020)
+    const xSnap = resolveSnap({ x: 5000.5, y: 5020.5 }, doc, 1, null);
+    expect(xSnap.kind).toBe('center');
+    expect(xSnap.point.x).toBeCloseTo(5000, 4);
+    expect(xSnap.point.y).toBeCloseTo(5020, 4);
+
+    // 5. Center-only override (Shift+Right-Click -> Center) pointing on the rim of circle (20,20) r=4 -> rim at (24,20)
+    const centerOnlyDoc: CadDocument = {
+      ...doc,
+      settings: {
+        ...doc.settings,
+        osnapModes: {
+          endpoint: false,
+          midpoint: false,
+          center: true,
+          quadrant: false,
+          intersection: false,
+          perpendicular: false,
+          tangent: false,
+          node: false,
+          nearest: false,
+          geometricCenter: false,
+          extension: false,
+          parallel: false,
+          insertion: false,
+        },
+      },
+    };
+    const rimSnap = resolveSnap({ x: 24, y: 20 }, centerOnlyDoc, 5, null);
+    expect(rimSnap.kind).toBe('center');
+    expect(rimSnap.point.x).toBeCloseTo(20, 4);
+    expect(rimSnap.point.y).toBeCloseTo(20, 4);
+
+    // 6. Clipped XCLIP circle at (6020, 6020) outside clipPolygon must NOT snap!
+    const clipSnap = resolveSnap({ x: 6020, y: 6020 }, doc, 1, null);
+    expect(clipSnap.kind).toBeNull();
+
+    // 7. Sublinear growth across 200 -> 3,200 nested blocks
+    const smallDoc = makeNestedBlocksDoc(200);
+    const bigDoc = makeNestedBlocksDoc(3200);
+    getDocumentSceneIndex(smallDoc);
+    getDocumentSceneIndex(bigDoc);
+    expectGrowth({
+      label: 'resolveSnap nested block centers (200 -> 3200)',
+      sizes: [200, 3200],
+      maxRatio: 4.0,
+      prepare: (n) => (n === 200 ? smallDoc : bigDoc),
+      measure: (d) => {
+        let hits = 0;
+        for (let k = 0; k < 20; k++) {
+          const s = resolveSnap({ x: (k % 10) * 200 + 20.5, y: 20.5 }, d, 1, null);
+          if (s.kind === 'center') hits++;
+        }
+        return hits;
+      },
+      check: (hits) => expect(hits).toBe(20),
+    });
+  });
 });

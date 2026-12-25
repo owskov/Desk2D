@@ -53,6 +53,7 @@ import {
   transformEntityByMatrix,
 } from './entityOps';
 import { resolveDynamicInsertEntities } from './blockOps';
+import { CompiledInsert, getCachedPolylinePieces } from './spatialIndex';
 import { applyIsometricConstraint, resolveExtendedSnap } from './precisionOps';
 
 export type SnapKind =
@@ -236,11 +237,12 @@ function collectCompositeCentersFast(
     children = entity.entities;
   }
   const m = parentMat ? matMultiply(parentMat, localMat) : localMat;
+  const childDoc = entity.type === 'xref' ? xrefChildDoc(doc, entity) : doc;
 
   for (const ch of children) {
     if (ch.visible === false) continue;
-    if ((entity.type === 'xref' || ch.layer !== '0') && !isEntityVisible(ch, doc)) continue;
-    if (ch.type === 'circle' || ch.type === 'arc' || ch.type === 'ellipse') {
+    if ((entity.type === 'xref' || ch.layer !== '0') && !isEntityVisible(ch, childDoc)) continue;
+    if (ch.type === 'circle' || ch.type === 'arc' || ch.type === 'ellipse' || ch.type === 'donut') {
       const c = matApply(m, ch.center);
       const d = dist(cursor, c);
       if (d <= aperture) out.push({ point: c, kind: 'center', priority: 3, dist: d });
@@ -253,7 +255,36 @@ function collectCompositeCentersFast(
         if (d <= aperture) out.push({ point: c, kind: 'center', priority: 3, dist: d });
       }
     } else if (ch.type === 'insert' || ch.type === 'xref') {
-      collectCompositeCentersFast(ch, doc, cursor, basePoint, aperture, out, m, depth + 1);
+      collectCompositeCentersFast(ch, childDoc, cursor, basePoint, aperture, out, m, depth + 1);
+    }
+  }
+}
+
+/** Collect Center OSNAP candidates from pre-compiled, clipped, depth-32 block leaves with zero cloning. */
+function collectCompiledInsertCenters(
+  compiled: CompiledInsert,
+  doc: CadDocument,
+  cursor: Point2D,
+  aperture: number,
+  out: SnapCandidate[],
+): void {
+  const modes = doc.settings.osnapModes;
+  for (let i = 0; i < compiled.leaves.length; i++) {
+    const lf = compiled.leaves[i];
+    if (!isEntityVisible(lf, doc)) continue;
+    if (lf.type === 'circle' || lf.type === 'arc' || lf.type === 'donut') {
+      collectCurveCenter(lf, cursor, modes, aperture, out);
+    } else if (lf.type === 'ellipse') {
+      const d = dist(cursor, lf.center);
+      if (d <= aperture) out.push({ point: lf.center, kind: 'center', priority: 3, dist: d });
+    } else if (lf.type === 'polyline') {
+      const pcs = getCachedPolylinePieces(lf);
+      for (let pi = 0; pi < pcs.length; pi++) {
+        const pc = pcs[pi];
+        if (pc.kind !== 'arc') continue;
+        const d = dist(cursor, pc.arc.center);
+        if (d <= aperture) out.push({ point: pc.arc.center, kind: 'center', priority: 3, dist: d });
+      }
     }
   }
 }
@@ -702,9 +733,6 @@ function collectEntitySnapCandidates(
                 depth + 1,
               );
             }
-            if (m.center) {
-              collectCompositeCentersFast(entity, doc, cursor, basePoint, aperture, out);
-            }
           } else {
             for (let k = 0; k < compiled.leaves.length; k++) {
               collectEntitySnapCandidates(compiled.leaves[k], cursor, basePoint, doc, aperture, out, depth + 1);
@@ -923,14 +951,25 @@ export function resolveSnap(
             rawCursor.x + apertureWorld,
             rawCursor.y + apertureWorld,
             (entIdx) => {
-              if (visitedNearby.has(entIdx) || seenCenterOwners.has(entIdx)) return;
+              if (seenCenterOwners.has(entIdx)) return;
               seenCenterOwners.add(entIdx);
               const e = doc.entities[entIdx];
               if (excludeEntityIds?.has(e.id)) return;
-              if (e.type === 'arc') {
-                collectEntitySnapCandidates(e, rawCursor, basePoint, doc, apertureWorld, candidates);
-              } else if (e.type === 'polyline') {
-                collectPolylineCentersOnly(e, rawCursor, apertureWorld, candidates);
+              if (e.type === 'insert') {
+                const compiled = sceneIdx.compiledInserts.get(e.id);
+                if (compiled) {
+                  collectCompiledInsertCenters(compiled, doc, rawCursor, apertureWorld, candidates);
+                } else {
+                  collectCompositeCentersFast(e, doc, rawCursor, basePoint, apertureWorld, candidates);
+                }
+              } else if (e.type === 'xref') {
+                collectCompositeCentersFast(e, doc, rawCursor, basePoint, apertureWorld, candidates);
+              } else if (!visitedNearby.has(entIdx)) {
+                if (e.type === 'arc') {
+                  collectEntitySnapCandidates(e, rawCursor, basePoint, doc, apertureWorld, candidates);
+                } else if (e.type === 'polyline') {
+                  collectPolylineCentersOnly(e, rawCursor, apertureWorld, candidates);
+                }
               }
             },
           );

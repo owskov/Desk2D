@@ -3174,21 +3174,6 @@ function withConstructionStarts(bb: BBox, entity: CadEntity, doc: CadDocument): 
   return isBBoxValid(starts) ? starts : bb;
 }
 
-function blockHasCurvedEntity(blockName: string, doc: CadDocument, visited = new Set<string>()): boolean {
-  if (visited.has(blockName)) return false;
-  if (!Object.prototype.hasOwnProperty.call(doc.blocks, blockName)) return false;
-  const blk = doc.blocks[blockName];
-  if (!blk || !Array.isArray(blk.entities)) return false;
-  visited.add(blockName);
-  for (let i = 0; i < blk.entities.length; i++) {
-    const ch = blk.entities[i];
-    if (ch.type === 'circle' || ch.type === 'arc' || ch.type === 'ellipse' || ch.type === 'donut') return true;
-    if (ch.type === 'polyline' && ch.vertices.some((v) => v.bulge && Math.abs(v.bulge) > 1e-6)) return true;
-    if (ch.type === 'insert' && blockHasCurvedEntity(ch.blockName, doc, visited)) return true;
-  }
-  return false;
-}
-
 /**
  * Lazily build and cache a spatial BVH + flattened INSERT geometry cache for `doc`.
  * Automatically invalidated if `doc.entities`, `doc.blocks`, or any layer's visibility/freeze state changes.
@@ -3234,7 +3219,6 @@ function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, 
   const insPtOwnerIds: number[] = [];
   const insPtCoords: number[] = [];
   const lineIndices: number[] = [];
-  const blockCurvedMemo = new Map<string, boolean>();
 
   let docMinX = Infinity;
   let docMinY = Infinity;
@@ -3274,12 +3258,23 @@ function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, 
       bb = compiled.bbox;
       unbounded = compiled.infiniteLeafIndices.length > 0;
       totalExpandedLeaves += compiled.leaves.length;
-      let hasCurve = blockCurvedMemo.get(e.blockName);
-      if (hasCurve === undefined) {
-        hasCurve = blockHasCurvedEntity(e.blockName, d);
-        blockCurvedMemo.set(e.blockName, hasCurve);
+      // Index leaf curve centers directly into centerBvh so Center OSNAP is O(log N) instead of scanning all inserts.
+      for (let li = 0; li < compiled.leaves.length; li++) {
+        const lf = compiled.leaves[li];
+        if (lf.type === 'circle' || lf.type === 'arc' || lf.type === 'ellipse' || lf.type === 'donut') {
+          centerOwnerIds.push(i);
+          centerCoords.push(lf.center.x, lf.center.y, lf.center.x, lf.center.y);
+        } else if (lf.type === 'polyline') {
+          const pcs = getCachedPolylinePieces(lf);
+          for (let pi = 0; pi < pcs.length; pi++) {
+            const pc = pcs[pi];
+            if (pc.kind === 'arc') {
+              centerOwnerIds.push(i);
+              centerCoords.push(pc.arc.center.x, pc.arc.center.y, pc.arc.center.x, pc.arc.center.y);
+            }
+          }
+        }
       }
-      if (hasCurve) curvedCompositeIndices.push(i);
       insPtOwnerIds.push(i);
       insPtCoords.push(e.position.x, e.position.y, e.position.x, e.position.y);
     } else {
@@ -3300,7 +3295,36 @@ function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, 
           }
         }
       } else if (e.type === 'xref') {
-        if (e.loaded) curvedCompositeIndices.push(i);
+        if (e.loaded) {
+          const nonUniform = Math.abs(Math.abs(e.scaleX) - Math.abs(e.scaleY)) > 1e-6;
+          const hasClip = Boolean(e.clipPolygon && e.clipPolygon.length >= 3);
+          if (nonUniform || hasClip) {
+            curvedCompositeIndices.push(i);
+          } else {
+            const xm = matBlockTransform(e.position, e.rotation, e.scaleX, e.scaleY, { x: 0, y: 0 });
+            for (let xi = 0; xi < e.entities.length; xi++) {
+              const ch = e.entities[xi];
+              if (ch.type === 'circle' || ch.type === 'arc' || ch.type === 'ellipse' || ch.type === 'donut') {
+                const c = matApply(xm, ch.center);
+                centerOwnerIds.push(i);
+                centerCoords.push(c.x, c.y, c.x, c.y);
+              } else if (ch.type === 'polyline') {
+                const pcs = getCachedPolylinePieces(ch);
+                for (let pi = 0; pi < pcs.length; pi++) {
+                  const pc = pcs[pi];
+                  if (pc.kind === 'arc') {
+                    const c = matApply(xm, pc.arc.center);
+                    centerOwnerIds.push(i);
+                    centerCoords.push(c.x, c.y, c.x, c.y);
+                  }
+                }
+              } else if (ch.type === 'insert' || ch.type === 'xref') {
+                curvedCompositeIndices.push(i);
+                break;
+              }
+            }
+          }
+        }
         unbounded = mayContainConstructionLine(e, d);
         insPtOwnerIds.push(i);
         insPtCoords.push(e.position.x, e.position.y, e.position.x, e.position.y);
