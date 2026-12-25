@@ -6683,6 +6683,10 @@ body {
 .cad-app[data-theme='light'] .feedback-error-banner {
   color: var(--red-strong);
 }
+.feedback-error-banner--pinned {
+  flex: none;
+  margin: 8px 14px 0;
+}
 .feedback-fallback-card {
   padding: 10px 12px;
   border-radius: 6px;
