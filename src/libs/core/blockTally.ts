@@ -1,6 +1,6 @@
 import type { CadDocument, InsertEntity } from './types';
 import { getLayer } from './colors';
-import { getVisibleBlockEntities } from './entityOps';
+import { clipEntitiesToPolygon, explodeEntity, explodeInsertOneLevel, getVisibleBlockEntities } from './entityOps';
 
 // count-blokke-i-blokke-01: the one count of blocks inside other blocks that COUNT, the parts list (BOM), their tables
 // and the CSV all use, so they always give the same numbers.
@@ -154,10 +154,15 @@ export function countBlocksWithNested(
     return r;
   };
   const groups = new Map<string, InsertEntity[]>();
+  const clipped: InsertEntity[] = [];
   for (const e of inserts) {
     const r = row(e.blockName);
     r.loose++;
     r.looseIds.push(e.id);
+    if (e.clipPolygon && e.clipPolygon.length >= 3) {
+      clipped.push(e);
+      continue;
+    }
     const key = `${e.blockName}\u0000${e.layer}\u0000${e.dynamicValues?.visibilityState ?? ''}`;
     const list = groups.get(key);
     if (list) list.push(e); else groups.set(key, [e]);
@@ -176,5 +181,38 @@ export function countBlocksWithNested(
       if (!r.hostNames.includes(first.blockName)) r.hostNames.push(first.blockName);
     }
   }
+  // blok-beskaering-01: a clipped copy holds only the copies its clip leaves (partly) visible.
+  for (const host of clipped) {
+    for (const [name, n] of clippedContents(doc, host, opts)) {
+      const r = row(name);
+      r.nested += n;
+      if (!r.hostIds.includes(host.id)) r.hostIds.push(host.id);
+      if (!r.hostNames.includes(host.blockName)) r.hostNames.push(host.blockName);
+    }
+  }
   return { rows, rings: [...tally.rings].sort() };
+}
+
+/** The block copies inside a clipped copy, at all levels, that its clip leaves (partly) visible, by block name. */
+function clippedContents(doc: CadDocument, host: InsertEntity, opts: BlockTallyOptions): Map<string, number> {
+  const clip = host.clipPolygon!;
+  const out = new Map<string, number>();
+  const shown = (e: InsertEntity) => {
+    if (opts.includeHidden) return true;
+    const l = getLayer(doc, e.layer);
+    return e.visible !== false && (!l || (l.visible && !l.frozen));
+  };
+  const walk = (ins: InsertEntity, stack: readonly string[]) => {
+    if (stack.length > 32) return;
+    // The copies inside, placed in the drawing (one level), without the clip: the clip is tested per copy.
+    const { clipPolygon: _c, ...whole } = ins;
+    for (const e of explodeInsertOneLevel(whole as InsertEntity, doc).entities) {
+      if (e.type !== 'insert' || !shown(e) || stack.includes(e.blockName)) continue;
+      if (clipEntitiesToPolygon(explodeEntity(e, doc) ?? [], clip, doc).length === 0) continue;
+      out.set(e.blockName, (out.get(e.blockName) ?? 0) + 1);
+      walk(e, [...stack, e.blockName]);
+    }
+  };
+  walk(host, [host.blockName]);
+  return out;
 }

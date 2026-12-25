@@ -233,6 +233,8 @@ export interface DrawingSettings {
   otrack: boolean;
   dynInput: boolean;
   showLineweights: boolean;
+  /** XCLIP › Frame (blok-beskaering-01): clip boundaries of blocks and Xrefs drawn on screen (never printed). */
+  clipFrame?: boolean;
   ltscale: number;
   /**
    * How linetype patterns are sized (`linetypeScale.ts`). `drawing`: in drawing units, as in DXF/DWG (set when one is

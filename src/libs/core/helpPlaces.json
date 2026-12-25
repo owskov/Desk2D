@@ -1891,7 +1891,7 @@
   {
    "cmd": "XCLIP",
    "at": "ribbon",
-   "label": "Clip Xref",
+   "label": "Clip Block / Xref",
    "tab": "insert",
    "group": "Xref, PDF/AI, Trace & Parts",
    "icon": "TRIM",
