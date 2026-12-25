@@ -1196,67 +1196,79 @@ export default {
         assert(Math.abs(byId(redoneDims, stepId).p2.x - 240) < 1e-3 && !byId(redoneDims, h2Id).assocRef2, 'Redo did not reapply stretched corner dim & detached hole dim');
 
         // Dynamic block with X & Y stretch grips + curved region: X-only hole snaps exact Center (180,50) & Quadrant (190,50)
-        await fresh([-20, -20, 260, 240]);
-        await page.evaluate(() => {
-          const pts = [];
-          for (let i = 0; i < 48; i++) {
-            const a = -(Math.PI * 2 * i) / 48;
-            pts.push({ x: Math.cos(a), y: Math.sin(a) });
-          }
-          const hole = (cx, cy, r) => pts.map((p) => ({ x: cx + p.x * r, y: cy + p.y * r }));
-          const plate = {
-            id: 'dyn_reg_1',
-            type: 'region',
+        await fresh();
+        const project = JSON.parse(await page.evaluate(() => window.__DESK2D_TEST__.serializeActiveProject()));
+        const circleUnit = [];
+        for (let i = 0; i < 48; i++) {
+          const a = -(Math.PI * 2 * i) / 48;
+          circleUnit.push({ x: Math.cos(a), y: Math.sin(a) });
+        }
+        const holePts = (cx, cy, r) => circleUnit.map((p) => ({ x: cx + p.x * r, y: cy + p.y * r }));
+        const dynPlate = {
+          id: 'dyn_reg_1',
+          type: 'region',
+          layer: '0',
+          color: 'BYLAYER',
+          linetype: 'BYLAYER',
+          lineweight: -1,
+          ltscale: 1,
+          visible: true,
+          loops: [
+            [{ x: 0, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 200 }, { x: 0, y: 200 }],
+            holePts(50, 50, 10),
+            holePts(150, 50, 10),
+          ],
+          curves: [
+            { kind: 'circle', loopIndex: 1, center: { x: 50, y: 50 }, radius: 10 },
+            { kind: 'circle', loopIndex: 2, center: { x: 150, y: 50 }, radius: 10 },
+          ],
+        };
+        project.document.blocks = {
+          ...(project.document.blocks || {}),
+          DYN_PLATE_E2E: {
+            name: 'DYN_PLATE_E2E',
+            basePoint: { x: 0, y: 0 },
+            entities: [dynPlate],
+            dynamicParams: [
+              { id: 'dp_w', name: 'W', kind: 'stretch', axis: 'x', position: { x: 100, y: 0 } },
+              { id: 'dp_h', name: 'H', kind: 'stretch', axis: 'y', position: { x: 0, y: 100 } },
+            ],
+          },
+        };
+        project.document.entities = [
+          {
+            id: 'ins_dyn_e2e',
+            type: 'insert',
             layer: '0',
             color: 'BYLAYER',
             linetype: 'BYLAYER',
             lineweight: -1,
+            ltscale: 1,
             visible: true,
-            loops: [
-              [{ x: 0, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 200 }, { x: 0, y: 200 }],
-              hole(50, 50, 10),
-              hole(150, 50, 10),
-            ],
-            curves: [
-              { kind: 'circle', loopIndex: 1, center: { x: 50, y: 50 }, radius: 10 },
-              { kind: 'circle', loopIndex: 2, center: { x: 150, y: 50 }, radius: 10 },
-            ],
-          };
-          const doc = window.__DESK2D_TEST__.getActiveDoc();
-          const next = {
-            ...doc,
-            blocks: {
-              ...doc.blocks,
-              DYN_PLATE_E2E: {
-                name: 'DYN_PLATE_E2E',
-                basePoint: { x: 0, y: 0 },
-                entities: [plate],
-                dynamicParams: [
-                  { name: 'W', kind: 'stretch', axis: 'x', position: { x: 100, y: 0 }, defaultValue: 0 },
-                  { name: 'H', kind: 'stretch', axis: 'y', position: { x: 0, y: 100 }, defaultValue: 0 },
-                ],
-              },
-            },
-            entities: [
-              {
-                id: 'ins_dyn_e2e',
-                type: 'insert',
-                layer: '0',
-                color: 'BYLAYER',
-                linetype: 'BYLAYER',
-                lineweight: -1,
-                visible: true,
-                blockName: 'DYN_PLATE_E2E',
-                position: { x: 0, y: 0 },
-                scaleX: 1,
-                scaleY: 1,
-                rotation: 0,
-                dynamicValues: { stretchX: 30, stretchY: 25 },
-              },
-            ],
-          };
-          window.__DESK2D_TEST__.loadDocument(next);
+            blockName: 'DYN_PLATE_E2E',
+            position: { x: 0, y: 0 },
+            scaleX: 1,
+            scaleY: 1,
+            rotation: 0,
+            dynamicValues: { stretchX: 30, stretchY: 25 },
+          },
+        ];
+        const tabCount = await page.locator('.doc-tab').count();
+        await page.locator('[data-testid="file-open-input"]').setInputFiles({
+          name: 'dyn-region-xy.f2d',
+          mimeType: 'application/octet-stream',
+          buffer: Buffer.from(JSON.stringify(project)),
         });
+        await page.waitForFunction(
+          ({ tabs }) => {
+            const s = window.__DESK2D_TEST__.getStateSummary();
+            return (document.querySelectorAll('.doc-tab').length > tabs || s.activeTabName.includes('dyn-region-xy')) && s.entityCount === 1;
+          },
+          { tabs: tabCount },
+          { timeout: 15000 },
+        );
+        for (const cmd of ['ZOOM', 'W', '-20,-20', '260,240']) await submitCli(page, cmd);
+        await page.keyboard.press('Escape');
         await waitRaf(page);
         // Mouse LINE from Center of X-only hole (180,50) to its East Quadrant (190,50)
         const clickNearDyn = async (wx, wy, dxPx, dyPx) => {
