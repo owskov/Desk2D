@@ -14,7 +14,7 @@ import {
   type BatchProcessContext,
 } from './batch/BatchFileStudio';
 import { prepareAiForLaserAsync } from '../libs/laser/aiLaserAsync';
-import type { BatchItem, BatchSource } from '../libs/batch/batchModel';
+import { batchItemOutputName, type BatchItem, type BatchSource } from '../libs/batch/batchModel';
 import { parseExternalCadFileForNesting } from './nestingFileLoader';
 import { readerUnitsMessage } from '../libs/dxf/unitsText';
 import {
@@ -611,7 +611,8 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       scope && scope.length > 0
         ? trFmt("Selection ({v0}) — {v1}", { v0: scope.length, v1: doc.name }, uiLang)
         : trFmt("Current drawing — {v0}", { v0: doc.name }, uiLang);
-    return [{ kind: 'custom', label, data: { doc, scopeIds: scope && scope.length > 0 ? scope : null } satisfies DrawingSourceData }];
+    // The saved file is named after the drawing, never after the list's »Current drawing — …« (laser-keep-felt-01).
+    return [{ kind: 'custom', label, outputName: `${doc.name || 'Drawing1'}.dxf`, data: { doc, scopeIds: scope && scope.length > 0 ? scope : null } satisfies DrawingSourceData }];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -1116,7 +1117,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       renderDetails,
       buildOutput: (item) => {
         if (!item.result || item.result.res.allEntities.length === 0) return null;
-        const baseName = item.fileName.replace(/\.[^.]+$/, '') || 'laser_ready';
+        const baseName = batchItemOutputName(item).replace(/\.[^.]+$/, '') || 'laser_ready';
         const out = writeAiLaserOutput(item.result.res, baseName, options.outputFormat);
         return { fileName: `${baseName}${out.ext}`, bytes: out.bytes, mimeType: out.mimeType };
       },

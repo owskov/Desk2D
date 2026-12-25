@@ -74,6 +74,7 @@ import {
   resolveDimStyle,
   resolveDynamicInsertEntities,
   resolveEffectiveLayerStyle,
+  xrefChildDoc,
   resolveEntityColor,
   getPdfUnderlayFrameCorners,
   getPdfUnderlayPageSize,
@@ -232,6 +233,12 @@ export interface RenderOverlayState {
     ignoredLayers?: string[];
     /** Drawing A is the newer revision: A-only objects are "added" (green), B-only "removed" (red). */
     currentIsNewer?: boolean;
+    /** Objects changed in place (radius, length, text, layer): `from` in A, `to` in B. */
+    changed?: ReadonlyArray<{ from: CadEntity; to: CadEntity }>;
+    /** World box of every change ("A:id" / "B:id"). */
+    changeBoxes?: Record<string, { minX: number; minY: number; maxX: number; maxY: number }>;
+    /** The change picked in the result list ("A:id" / "B:id"). */
+    focusKey?: string;
   } | null;
   lassoOrFence?: { points: Point2D[]; mode: LassoMode } | null;
   activePaneIdx?: number;
@@ -1597,6 +1604,9 @@ function renderModelPaneScene(
     drawCompareOverlay(ctx, co.onlyInA, co.onlyInB, co.revClouds, toScreen, drawEntityA, co.moved ?? [], {
       drawEntityB,
       currentIsNewer: co.currentIsNewer,
+      changed: co.changed,
+      changeBoxes: co.changeBoxes,
+      focusKey: co.focusKey,
     });
   }
 
@@ -1888,7 +1898,8 @@ function renderModelPaneOverlay(
   // 7. Interactive Blue Grips & Cyan Dynamic Block Grips on Selected Entities
   if (overlay.selectedIds.size > 0 && overlay.selectedIds.size <= 40 && !overlay.activeCommand) {
     for (const e of doc.entities) {
-      if (!overlay.selectedIds.has(e.id)) continue;
+      // A selected object on a locked layer gets no grips: they could not be used (laast-lag-besked-01).
+      if (!overlay.selectedIds.has(e.id) || isEntityLocked(e, doc)) continue;
       const grips = getEntityGrips(e);
       for (const g of grips) {
         const sp = toScreen(g.point);
@@ -3040,13 +3051,8 @@ function drawEntity(
         applyClipPolygon(ctx, entity.clipPolygon, toScreen);
       }
       if (entity.loaded) {
-        const xrefDoc =
-          entity.layerOverrides && Object.keys(entity.layerOverrides).length > 0
-            ? {
-                ...doc,
-                layers: doc.layers.map((l) => resolveEffectiveLayerStyle(l, entity.layerOverrides)),
-              }
-            : doc;
+        // The Xref's own layers and overrides (xbind-lagfarver-01).
+        const xrefDoc = xrefChildDoc(doc, entity);
         const m = matBlockTransform(entity.position, entity.rotation, entity.scaleX, entity.scaleY, { x: 0, y: 0 });
         for (const ch of entity.entities) {
           if (!isEntityVisible(ch, xrefDoc)) continue;
@@ -3588,6 +3594,11 @@ function renderPaperSpaceLayout(
   doc: CadDocument,
   layout: LayoutConfig,
   paperView?: PaperViewTransform,
+  /**
+   * The PDF dialog's preview: the sheet exactly as the PDF lays it out (22 mm title block, model window 4 pt inside
+   * the border), even when that is only a few pixels. The sheet on the canvas keeps a legible title block instead.
+   */
+  asPrinted = false,
 ): void {
   // Desk backdrop
   ctx.fillStyle = '#242933';
@@ -3608,13 +3619,14 @@ function renderPaperSpaceLayout(
   ctx.restore();
 
   const margin = 10 * pxPerMm;
-  const tbH = layout.showTitleBlock ? Math.max(22 * pxPerMm, 42) : 0;
+  const tbH = layout.showTitleBlock ? (asPrinted ? 22 * pxPerMm : Math.max(22 * pxPerMm, 42)) : 0;
 
-  // Inner drawing area
-  const drawX = sx + margin + 4;
-  const drawY = sy + margin + 4;
-  const drawW = sheetW - margin * 2 - 8;
-  const drawH = sheetH - margin * 2 - tbH - 8;
+  // Inner drawing area (the PDF's model window lies 4 pt inside the border)
+  const inset = asPrinted ? (4 / 72) * 25.4 * pxPerMm : 4;
+  const drawX = sx + margin + inset;
+  const drawY = sy + margin + inset;
+  const drawW = sheetW - margin * 2 - 2 * inset;
+  const drawH = sheetH - margin * 2 - tbH - 2 * inset;
 
   // The sheet frames what prints, exactly as the PDF does (a DEFPOINTS frame far away does not shrink the part).
   const bb = plotExtents(doc) ?? { minX: -50, minY: -50, maxX: 50, maxY: 50 };
@@ -4146,7 +4158,7 @@ export function renderPlotPreview(
       : doc;
 
   if (!layout.tiledPrint || !tileGrid) {
-    renderPaperSpaceLayout(ctx, width, height, plotDoc, layout);
+    renderPaperSpaceLayout(ctx, width, height, plotDoc, layout, undefined, true);
     return;
   }
 

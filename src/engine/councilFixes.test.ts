@@ -89,6 +89,8 @@ import {
   unmarkLiveInstance,
   wouldCreateBlockCycle,
   writeInstanceAutosave,
+  isEntityVisible,
+  xrefChildDoc,
 } from '@core/index';
 import { repairDimensionVertexRefs, syncAssociativeDimensions, syncAssociativeHatches } from '@parametric/index';
 import { computeFilletLines, dist, generateHatchSegments, intersectCircleCircle, intersectInfiniteLineCircle, intersectSegmentArc, intersectSegments, matBlockTransform, pointInPolygon, polygonArea, polygonBooleanArea, triangulateLoops2D } from '@geom/index';
@@ -9400,11 +9402,15 @@ describe('Council R35 Regression Suite — Non-Leaking Nested INSERT Visibility,
     }
 
     // 5. XATTACH snapshot respects source drawing visibility (Sol P2-1: hidden source layers never leak onto host layer '0'!)
+    // xbind-lagfarver-01: a line on the hidden layer is kept on it, hidden by the Xref's own layer table (so XBIND keeps
+    // it); geometry of a hidden INSERT is still left out.
     const hostDoc = createBlankDocument('HostR35', 'mm');
     const xref = createXrefFromDocument(hostDoc, doc, 'nested.f2d', { x: 0, y: 0 });
     expect(xref.entities.find((e) => e.type === 'line' && Math.abs(e.p2.x - 33) < 1e-3)).toBeDefined();
     expect(xref.entities.find((e) => e.type === 'line' && Math.abs(e.p2.x - 77.125) < 1e-3)).toBeUndefined();
-    expect(xref.entities.find((e) => e.type === 'line' && Math.abs(e.p2.x - 55) < 1e-3)).toBeUndefined();
+    const hidLine = xref.entities.find((e) => e.type === 'line' && Math.abs(e.p2.x - 55) < 1e-3);
+    expect(hidLine?.layer).toBe('HID');
+    expect(isEntityVisible(hidLine!, xrefChildDoc({ ...hostDoc, entities: [xref] }, xref))).toBe(false);
     expect(xref.entities.every((e) => e.visible !== false)).toBe(true);
 
     // 6. Depth-2+ layer-0 inheritance: with layer '0' OFF and 'A' ON, A -> INSERT(0) -> INSERT(0) -> line(0) stays VISIBLE!
@@ -9961,9 +9967,12 @@ describe('Council R37 Regression Suite — Intersection OSNAP Isolation, XREF OS
 
     const hostDoc = createBlankDocument('BlankHostR37', 'mm');
     const attached = createXrefFromDocument(hostDoc, srcDoc, 'src.f2d', { x: 0, y: 0 });
-    expect(attached.entities).toHaveLength(1);
-    expect(attached.entities[0].type).toBe('line');
-    expect(attached.entities[0].layer).toBe('0');
+    // xbind-lagfarver-01: the SECRET line is kept on its layer and stays hidden through the Xref's own layer table.
+    const shown = attached.entities.filter((e) => isEntityVisible(e, xrefChildDoc(hostDoc, attached)));
+    expect(shown).toHaveLength(1);
+    expect(shown[0].type).toBe('line');
+    expect(shown[0].layer).toBe('0');
+    expect(attached.entities.find((e) => e.layer === 'SECRET')).toBeDefined();
   });
 
   it('eliminates phantom negative-discriminant FENCE hits, preserves long-segment huge-radius crossings, and keeps circle-circle intersection symmetric & cancellation-free', () => {

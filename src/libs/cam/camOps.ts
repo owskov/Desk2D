@@ -1376,6 +1376,7 @@ export function isContourInsideAnother(doc: CadDocument, ent: CadEntity): boolea
 export interface CamUnitDefaults {
   sheetW: number;
   sheetH: number;
+  /** Nesting Studio's gap between parts: small, so a laser or plasma sheet holds as many parts as it can. */
   partSpacing: number;
   kerfW: number;
   cutDepth: number;
@@ -1509,6 +1510,142 @@ export function getCamCutterPresets(units: CadUnit): CamCutterPreset[] {
     { label: `Plasma ${fmt(toDoc(1.2))}`, width: toDoc(1.2), kind: 'plasma' },
     ...bits.map((mm) => ({ label: `Router bit Ø${fmt(toDoc(mm))}`, width: toDoc(mm), kind: 'bit' as const })),
   ];
+}
+
+/** Standard router bit of CNC / CAM Studio: Ø3 mm in metric drawings, the same-size 1/8" bit in inch and foot drawings. */
+export function defaultRouterToolId(units: CadUnit): string {
+  return units === 'in' || units === 'ft' ? 'em-1-8in' : 'em-3mm';
+}
+
+/**
+ * Smallest gap between two neighbouring parts for a router bit (document units, same as `bitDia`). The bit cuts a
+ * channel one bit wide on the waste side of each outline. A holding tab bridges that channel to the material between
+ * the parts, so with tabs the two channels must not meet (2 × bit); without tabs a channel may only not reach the
+ * neighbour part (1 × bit). The G-code export's tab check measures the same.
+ */
+export function routerGapNeed(bitDia: number, holdingTabs: number): number {
+  return (holdingTabs > 0 ? 2 : 1) * bitDia;
+}
+
+/** Nesting Studio's gap step per unit (0.5 mm, 0.1 cm, 0.001 m, 0.025 in, 0.005 ft): a gap rounded up to one a user types. */
+export function roundGapUp(v: number, units: CadUnit): number {
+  const step = units === 'in' ? 0.025 : units === 'ft' ? 0.005 : units === 'cm' ? 0.1 : units === 'm' ? 0.001 : 0.5;
+  const n = Math.ceil(v / step - 1e-6);
+  return Number((n * step).toFixed(6));
+}
+
+/** True when `gap` holds `need` (the export allows 0.1 % for rounding, as its own check does). */
+const gapHolds = (gap: number, need: number) => gap >= need * (1 - 1e-3);
+
+/**
+ * Nesting Studio's gap for parts cut with this router bit (document units): what the bit needs, rounded up to a gap a
+ * user types, and never below the laser gap. Standard bit with 2 tabs: 6 mm, 0.6 cm, 0.006 m, 0.25 in, 0.025 ft.
+ */
+export function routerPartSpacing(units: CadUnit, bitDia: number, holdingTabs: number): number {
+  return Math.max(getDefaultCamParamsForUnits(units).partSpacing, roundGapUp(routerGapNeed(bitDia, holdingTabs), units));
+}
+
+const isInchTool = (t: CamToolPreset) => /in$/.test(t.id);
+
+/**
+ * The widest end mill of the library that fits `gap` (document units) with these holding tabs, or null. Bits of the
+ * drawing's own system come first (metric in mm/cm/m, inch sizes in in/ft), as a user there buys them.
+ */
+export function fitRouterToolFor(gap: number, holdingTabs: number, units: CadUnit): CamToolPreset | null {
+  const k = UNIT_TO_MM[units] ?? 1;
+  const imperial = units === 'in' || units === 'ft';
+  const fits = CAM_TOOL_LIBRARY.filter((t) => t.kind === 'endmill' && gapHolds(gap, routerGapNeed(t.diameterMm / k, holdingTabs)));
+  const own = fits.filter((t) => isInchTool(t) === imperial);
+  return (own.length > 0 ? own : fits).sort((a, b) => b.diameterMm - a.diameterMm)[0] ?? null;
+}
+
+/** Smallest distance between two closed rings (0 when they touch or cross). */
+function ringGap(a: readonly Point2D[], b: readonly Point2D[]): number {
+  let best = Infinity;
+  for (let i = 0; i < a.length; i++) {
+    const a1 = a[i], a2 = a[(i + 1) % a.length];
+    for (let j = 0; j < b.length; j++) {
+      const b1 = b[j], b2 = b[(j + 1) % b.length];
+      if (segmentsIntersectInclusive(a1, a2, b1, b2)) return 0;
+      const d = Math.min(distPointToSegment(a1, b1, b2), distPointToSegment(a2, b1, b2), distPointToSegment(b1, a1, a2), distPointToSegment(b2, a1, a2));
+      if (d < best) best = d;
+    }
+  }
+  return best;
+}
+
+/** Distance between two closed outlines of the drawing (document units), or null when one is not a closed outline. */
+export function outlineGap(doc: CadDocument, idA: string, idB: string): number | null {
+  const a = doc.entities.find((e) => e.id === idA);
+  const b = doc.entities.find((e) => e.id === idB);
+  const ra = a ? camClosedRing(a, doc) : null;
+  const rb = b ? camClosedRing(b, doc) : null;
+  return ra && rb ? ringGap(ra, rb) : null;
+}
+
+export interface NestGapCheck {
+  /** Two outlines of different packed parts on one sheet are closer than `need`. */
+  tooClose: boolean;
+  /** The smallest such gap (document units), null when every gap holds `need`. */
+  gap: number | null;
+  need: number;
+  /** The outlines that are too close (both sides), in drawing order. */
+  ids: string[];
+  /** Their sheets (1-based, over all runs in drawing order). */
+  sheets: number[];
+}
+
+/**
+ * Pre-check of CNC / CAM Studio (cam-tommer-afstand-01): after 2D Nesting, are the packed parts in `ids` far enough apart
+ * for the router (`need`, see {@link routerGapNeed})? Compares the closed outlines of different placements on the same
+ * sheet (a part in another part's hole counts too). Read only. Bounding boxes first, so it stays fast on big nests.
+ */
+export function checkNestGap(doc: CadDocument, ids: readonly string[], need: number): NestGapCheck {
+  const none: NestGapCheck = { tooClose: false, gap: null, need, ids: [], sheets: [] };
+  if (!(need > 0)) return none;
+  const inScope = new Set(ids);
+  const sheetNo = new Map<string, number>();
+  type Item = { id: string; sheet: string; place: string; ring: Point2D[]; minX: number; minY: number; maxX: number; maxY: number };
+  const items: Item[] = [];
+  for (const e of doc.entities) {
+    const tag = e.nestCopy;
+    if (!inScope.has(e.id) || tag?.role !== 'part' || typeof tag.sheet !== 'number') continue;
+    const ring = camClosedRing(e, doc);
+    if (!ring) continue;
+    const sheet = `${tag.run}:${tag.sheet}`;
+    if (!sheetNo.has(sheet)) sheetNo.set(sheet, sheetNo.size + 1);
+    const bb = bboxFromPoints(ring);
+    items.push({ id: e.id, sheet, place: `${tag.run}:${tag.place ?? e.id}`, ring, minX: bb.minX, minY: bb.minY, maxX: bb.maxX, maxY: bb.maxY });
+  }
+  if (items.length < 2) return none;
+  const reach = need * (1 - 1e-3);
+  const order = [...items].sort((a, b) => a.minX - b.minX);
+  let gap = Infinity;
+  const close = new Set<string>();
+  const sheets = new Set<number>();
+  for (let i = 0; i < order.length; i++) {
+    const a = order[i];
+    for (let j = i + 1; j < order.length; j++) {
+      const b = order[j];
+      if (b.minX > a.maxX + reach) break;
+      if (a.sheet !== b.sheet || a.place === b.place) continue;
+      if (b.minY > a.maxY + reach || a.minY > b.maxY + reach) continue;
+      const g = ringGap(a.ring, b.ring);
+      if (g >= reach) continue;
+      gap = Math.min(gap, g);
+      close.add(a.id);
+      close.add(b.id);
+      sheets.add(sheetNo.get(a.sheet)!);
+    }
+  }
+  if (close.size === 0) return none;
+  return {
+    tooClose: true,
+    gap,
+    need,
+    ids: items.filter((it) => close.has(it.id)).map((it) => it.id),
+    sheets: [...sheets].sort((x, y) => x - y),
+  };
 }
 
 export interface GcodeExportOptions {
@@ -1699,11 +1836,24 @@ function subdivideLoopWithTabs(
   return moves;
 }
 
+export interface GcodeExportResult {
+  gcode: string;
+  pathCount: number;
+  passCount: number;
+  skippedCount: number;
+  error?: string;
+  /**
+   * Set with `error` when the full-depth cut of one outline would cut away the holding tabs of another
+   * (cam-tommer-afstand-01): the ids of both, as given in `entityIds`, so the Studio can name and show them.
+   */
+  tabClash?: { tabId: string; cutId: string };
+}
+
 export function exportDocumentToGcode(
   doc: CadDocument,
   entityIds?: readonly string[],
   options: GcodeExportOptions = { cutDepth: 3 },
-): { gcode: string; pathCount: number; passCount: number; skippedCount: number; error?: string } {
+): GcodeExportResult {
   const outUnits: 'mm' | 'in' = options.units ?? (doc.settings.units === 'in' ? 'in' : 'mm');
   // Physical coordinate conversion from document units -> output G-code units (G21 mm / G20 in)
   const docToOut = UNIT_TO_MM[doc.settings.units] / UNIT_TO_MM[outUnits];
@@ -2439,6 +2589,7 @@ export function exportDocumentToGcode(
                 passCount: 0,
                 skippedCount,
                 error: `Holding tabs on outer profile #${i + 1} would be cut away at full depth by toolpath #${j + 1}${toolDia ? ` (it passes within the Ø${fmt(toolDia)} ${outUnits} bit of the tab)` : ''}. Move that cut or the part apart, remove duplicate contours (OVERKILL / GEOMDOCTOR), or set Holding Tabs to 0.`,
+                tabClash: { tabId: planned[i].path.id, cutId: planned[j].path.id },
               };
             }
           }

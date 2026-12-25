@@ -36,6 +36,8 @@ import {
   computeDimensionTicks,
   computeMLineOutlineSegments,
   createDefaultLayouts,
+  constructionLinesOf,
+  constructionLineStarts,
   entityBBox,
   GdtSymbol,
   getPdfUnderlayFrameCorners,
@@ -68,6 +70,7 @@ import {
   resolveDimStyle,
   resolveDynamicInsertEntities,
   resolveEffectiveLayerStyle,
+  xrefChildDoc,
   resolveEntityColor,
   resolveEntityLinetype,
   resolveEntityLineweight,
@@ -2346,16 +2349,9 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       if (!entity.loaded) break;
       const m = matBlockTransform(entity.position, entity.rotation, entity.scaleX, entity.scaleY);
       const clip = entity.clipPolygon;
-      const xrefTarget =
-        entity.layerOverrides && Object.keys(entity.layerOverrides).length > 0
-          ? {
-              ...t,
-              ctx: {
-                ...ctx,
-                doc: { ...doc, layers: doc.layers.map((l) => resolveEffectiveLayerStyle(l, entity.layerOverrides)) },
-              },
-            }
-          : t;
+      // The Xref's own layers and overrides (xbind-lagfarver-01).
+      const xrefDoc = xrefChildDoc(doc, entity);
+      const xrefTarget = xrefDoc === doc ? t : { ...t, ctx: { ...ctx, doc: xrefDoc } };
       if (clip && clip.length >= 3) ops.push('q', `${pathOps(clip.map(tx))} h W n`);
       for (const e of entity.entities) renderEntity(xrefTarget, transformEntityByMatrix(e, m), objectColor, depth + 1);
       if (clip && clip.length >= 3) ops.push('Q');
@@ -2710,6 +2706,15 @@ function renderModelWindow(
     // XLINE / RAY origins may sit far outside the window
     if (e.type === 'xline' || e.type === 'ray') {
       const away = Math.hypot(e.origin.x - viewCenter.x, e.origin.y - viewCenter.y);
+      renderEntity({ ...target, reach: target.reach + away }, e);
+    } else if (constructionLinesOf(e, doc).length > 0) {
+      // A block or XREF with an XLINE/RAY: its box leaves the construction line out, so never cull it, and let the
+      // line reach the window from a start point far outside it.
+      const starts = constructionLineStarts(e, doc);
+      const away = isBBoxValid(starts)
+        ? Math.max(Math.abs(starts.minX - viewCenter.x), Math.abs(starts.maxX - viewCenter.x)) +
+          Math.max(Math.abs(starts.minY - viewCenter.y), Math.abs(starts.maxY - viewCenter.y))
+        : 0;
       renderEntity({ ...target, reach: target.reach + away }, e);
     } else {
       // Per-window / per-tile BBox culling keeps multi-sheet tiled PDFs compact!
