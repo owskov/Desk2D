@@ -74,6 +74,7 @@ import {
   LinetypeName,
   PaperViewport,
   attributeKey,
+  TextEntity,
   TextStyle,
   translateEntity,
 } from '@core/index';
@@ -82,6 +83,7 @@ import { DESK2D_COLOR_APPID, DESK2D_DWG_APPID, XREF_LAYER_SEPARATOR } from './r2
 import { parseXrefFileMeta, restoreXrefsFromBlocks, type XrefFileMeta } from '@core/xrefExchange';
 import { parseArrayXdata, restoreArraysFromFile, type ArrayFileTag } from '@core/arrayExchange';
 import { paperEntitiesToMm, paperUnitMm } from '../dxf/paperUnits';
+import { carryGuessedSheetPaper, noteGuessedSheetPaper, paperFromMediaName } from '../dxf/sheetPaper';
 import { parseWireNetXdata, restoreWireNets, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, type WireNetXdata } from '@core/wireNetExchange';
 import { getTableRecord, putTableRecord, resolveTableNameCase } from '@core/tableNames';
 import { emptyOpenReplacements, noteHatchPattern, noteLinetype, noteSolidFill, type OpenReplacements } from '@core/openReplacements';
@@ -921,6 +923,18 @@ function convertDwgEntity(
         ...(styleName || isAlignedOrFit || Math.abs(widthFactor - 1) > 1e-9 ? { widthFactor } : {}),
         ...(styleName || Math.abs(obliqueDeg) > 1e-4 ? { obliqueDeg } : {}),
       };
+      if (fieldTag) {
+        // A free field keeps its question, default and flags, so BLOCK can make it a field (insert-feltvaerdier-01).
+        const flags = Number(e.flags ?? 0) || 0;
+        (textEnt as TextEntity).attDef = {
+          tag: fieldTag,
+          prompt: decodeAutoCadText(String(e.prompt ?? '')) || fieldTag,
+          defaultValue: decodeAutoCadText(rawText),
+          ...(flags & 1 ? { invisible: true } : {}),
+          ...(flags & 2 ? { constant: true } : {}),
+          ...(flags & ~3 & 0xff ? { otherFlags: flags & ~3 & 0xff } : {}),
+        };
+      }
       if (ent.type === 'TEXT') noteDwgWireXdata(textEnt, e.xdata);
       return [textEnt];
     }
@@ -1978,6 +1992,8 @@ interface LayoutPlotSettings {
   /** Plot scale 142/143 (paper units = drawing units). */
   scaleNum?: number;
   scaleDen?: number;
+  /** Canonical media name (DXF code 4), such as `ISO_A3_(420.00_x_297.00_MM)`; '' when the file has none. */
+  mediaName?: string;
 }
 
 function extractLayoutPlotSettingsMap(
@@ -2016,7 +2032,9 @@ function extractLayoutPlotSettingsMap(
       const denRes = wasm.dwg_dynapi_subclass_value(psPtr, 'Dwg_Object_PLOTSETTINGS', 'drawing_units');
       const scaleNum = numRes?.success ? Number(numRes.data) : undefined;
       const scaleDen = denRes?.success ? Number(denRes.data) : undefined;
-      map.set(handleKey, { paperWidth, paperHeight, plotPaperUnit, plotRotation, scaleNum, scaleDen });
+      const mediaRes = wasm.dwg_dynapi_subclass_value(psPtr, 'Dwg_Object_PLOTSETTINGS', 'canonical_media_name');
+      const mediaName = mediaRes?.success && typeof mediaRes.data === 'string' ? mediaRes.data.trim() : '';
+      map.set(handleKey, { paperWidth, paperHeight, plotPaperUnit, plotRotation, scaleNum, scaleDen, mediaName });
     }
   } catch {
     // Graceful fallback if LibreDWG version lacks subclass dynapi access
@@ -2980,8 +2998,12 @@ function convertDwgDatabase(
       const sheetName = decodeDxfSymbolName(String(lyt?.layoutName ?? '')).trim() || `Layout ${idx + 1}`;
       const lytHandle = String(lyt?.handle ?? '').toUpperCase();
       const ps = lytHandle ? layoutPlotMap?.get(lytHandle) : undefined;
-      const plotW = ps?.paperWidth || Number(lyt?.paperWidth ?? 0);
-      const plotH = ps?.paperHeight || Number(lyt?.paperHeight ?? 0);
+      const sizeW = ps?.paperWidth || Number(lyt?.paperWidth ?? 0);
+      const sizeH = ps?.paperHeight || Number(lyt?.paperHeight ?? 0);
+      // toast-over-gembanner-01 (S4): no paper size, but the file still names the paper: keep that paper.
+      const media = sizeW > 10 && sizeH > 10 ? null : paperFromMediaName(ps?.mediaName);
+      const plotW = media ? media.w : sizeW;
+      const plotH = media ? media.h : sizeH;
       const plotRot = ps?.plotRotation ?? Number(lyt?.plotRotation ?? 0);
       const plotPaperUnit = ps?.plotPaperUnit;
       const limW = Math.abs(Number(lyt?.maxLimit?.x ?? 0) - Number(lyt?.minLimit?.x ?? 0));
@@ -3002,6 +3024,8 @@ function convertDwgDatabase(
         h = limH * factor;
       }
       const sheet = makeDwgSheet(idx, sheetName, w, h);
+      // The file gives no paper for this sheet: it keeps the guessed size, and the open says so.
+      if (!(plotW > 10 && plotH > 10)) noteGuessedSheetPaper(doc, sheet.name);
       // ark-tommer-forkert-01: objects, viewports and sheet size in the same unit (mm), as for DXF.
       const fromPlot = plotW > 10 && plotH > 10;
       // Desk2D keeps sheets in mm; until 1.0.0-beta.38 its DWG writer still stamped inch paper units on the sheets of an
@@ -3416,6 +3440,7 @@ export function convertLibreDwgPtrToCadDocument(
   // names are resolved: the tags are keyed by the objects as read.
   restoreArraysFromFile(converted, (e) => dwgArrayTags.get(e));
   const doc = resolveCaseNames(converted, replaced);
+  carryGuessedSheetPaper(converted, doc);
   const dimLayer = dwgDimLayer(database, extractDictionaryVars(libredwg, dwgPtr));
   if (dimLayer) doc.settings = { ...doc.settings, dimLayer };
   // Count 3D/ACIS/proxy entities (such as HELIX, 3DSOLID, REGION, BODY, SURFACE, MESH, OLE2FRAME) owned directly
