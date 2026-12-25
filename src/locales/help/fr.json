@@ -672,7 +672,7 @@
       ],
       "steps": [
         "Passez de l'Espace objet à un onglet de Présentation (par ex. Layout1 / Layout2) dans la Barre d'état en bas pour prévisualiser votre feuille avec ses bordures et son cartouche.",
-        "Utilisez LAYOUT et MVIEW pour configurer le format papier (A4–A0, ANSI/Arch), l'orientation, l'échelle (1:1, 1:50, 1:100, Ajuster), le style de tracé monochrome et plusieurs fenêtres de présentation à l'échelle.",
+        "Utilisez LAYOUT et MVIEW pour configurer le format papier (A4–A0, ANSI/Arch), l'orientation, l'échelle (5:1, 1:1, 1:50, 1:100, Ajuster), le style de tracé monochrome et plusieurs fenêtres de présentation à l'échelle.",
         "Appuyez sur Ctrl+P ou lancez PLOT (Tracer) pour exporter un PDF vectoriel net et indexable directement depuis le navigateur ou l'application de bureau. À échelle fixe, la boîte prévient si le dessin sortirait de la feuille ou passerait sous le cartouche, et corrige en un clic : tourner la feuille, une feuille plus grande ou une échelle plus petite. Chaque point de la vérification avant export qu'elle cite ouvre la vérification sur ce point ; ‹ Retour à la boîte PDF revient avec vos choix conservés.",
         "Utilisez PUBLISH pour exporter plusieurs présentations ensemble, ou ETRANSMIT pour regrouper DWG, DXF, F2D, images en sous-couche et manifeste dans une seule archive ZIP."
       ]
@@ -710,7 +710,7 @@
       ],
       "steps": [
         "Sortie › Feuilles et publication › Feuilles (LAYOUT) liste vos présentations. Desk2D démarre chaque dessin avec deux feuilles automatiques ; renommez-en une ou ajoutez une fenêtre de présentation pour la personnaliser.",
-        "MVIEW place une fenêtre de présentation à la souris : cliquez deux coins sur la feuille. Les coins s'accrochent au bord de la feuille, à la marge, au cartouche et aux autres fenêtres. Saisissez 50 pour 1:50 ou FIT pour une échelle automatique ; ARRANGE remplit la feuille de fenêtres régulières. Enter ou Esc termine.",
+        "MVIEW place une fenêtre de présentation à la souris : cliquez deux coins sur la feuille. Les coins s'accrochent au bord de la feuille, à la marge, au cartouche et aux autres fenêtres. Saisissez 50 pour 1:50, 5:1 pour un détail agrandi ou FIT pour une échelle automatique ; ARRANGE remplit la feuille de fenêtres régulières. Enter ou Esc termine.",
         "VPLAYER masque ou affiche un calque dans une seule fenêtre de présentation : saisissez le nom du calque (par ex. FURNITURE), puis saisissez-le à nouveau pour le réafficher. Fonctionne aussi depuis l'Espace objet — Desk2D bascule automatiquement sur la feuille.",
         "PAGESETUP définit le format papier, l'orientation, l'échelle, le cartouche, le titre de feuille et le numéro de plan. PLOTSTYLE configure la table de plumes : couleur écran → couleur papier et épaisseur de plume.",
         "PUBLISH enregistre les feuilles cochées dans un seul fichier PDF (avec calques PDF). SHEETSET (Jeu de feuilles) fait de même sur plusieurs dessins, numérote les feuilles et peut placer un tableau d'index sur la zone de dessin.",

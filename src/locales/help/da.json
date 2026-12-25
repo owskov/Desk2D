@@ -649,7 +649,7 @@
       ],
       "steps": [
         "Skift fra Model til en Layout-fane (fx Layout1 / Layout2) på statuslinjen nederst for at forhåndsvise dit ark med rammer og tegnehoved.",
-        "Brug LAYOUT og MVIEW til at indstille papirstørrelse (A4–A0, ANSI/Arch), retning, målestok (1:1, 1:50, 1:100, Tilpas), monokrom plotstil og flere skalerede visningsvinduer.",
+        "Brug LAYOUT og MVIEW til at indstille papirstørrelse (A4–A0, ANSI/Arch), retning, målestok (5:1, 1:1, 1:50, 1:100, Tilpas), monokrom plotstil og flere skalerede visningsvinduer.",
         "Tryk Ctrl+P eller kør PLOT for at eksportere en skarp, søgbar vektor-PDF direkte fra browseren eller desktopappen. Ved en fast målestok advarer dialogen, når tegningen falder uden for arket eller ind under titelblokken, og retter det med ét klik: vend arket, et større ark eller en mindre målestok. Hvert punkt fra tjek før eksport, som den nævner, åbner tjekket på netop det punkt; ‹ Tilbage til PDF-dialogen vender tilbage med dine valg bevaret.",
         "Brug PUBLISH til at eksportere flere layouts samlet, eller ETRANSMIT til at pakke DWG, DXF, F2D, rasterunderlag og manifest i ét ZIP-arkiv."
       ]
@@ -684,7 +684,7 @@
       ],
       "steps": [
         "Eksport › Ark og publicering › Ark (LAYOUT) viser dine ark. Desk2D starter enhver tegning med to automatiske ark; omdøb et eller tilføj et visningsvindue, så bliver det dit eget.",
-        "MVIEW placerer et visningsvindue med musen: klik to hjørner på arket. Hjørner snapper til arkkant, margen, tegnehoved og andre visningsvinduer. Skriv 50 for 1:50 eller FIT for automatisk skala; ARRANGE fordeler jævne visningsvinduer på arket. Enter eller Esc afslutter.",
+        "MVIEW placerer et visningsvindue med musen: klik to hjørner på arket. Hjørner snapper til arkkant, margen, tegnehoved og andre visningsvinduer. Skriv 50 for 1:50, 5:1 for en forstørret detalje eller FIT for automatisk skala; ARRANGE fordeler jævne visningsvinduer på arket. Enter eller Esc afslutter.",
         "VPLAYER skjuler eller viser et lag i kun ét visningsvindue: skriv lagnavnet (fx MØBLER). Skriv det igen for at vise det. Virker også fra Modelrum — Desk2D skifter automatisk til arket.",
         "PAGESETUP styrer papirstørrelse, retning, målestok, tegnehoved, arktitel og tegningsnummer. PLOTSTYLE opsætter pennetabellen: skærmfarve → papirfarve og pennetykkelse.",
         "PUBLISH gemmer de afkrydsede ark som én samlet PDF (med PDF-lag). SHEETSET gør det samme på tværs af flere tegninger, nummererer arkene og kan placere en indholdsfortegnelse på tegningen.",

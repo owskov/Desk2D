@@ -2,6 +2,7 @@
  * Paper Space sheet helpers shared by the canvas (MVIEW mouse placement), the Layouts dialog
  * and the sheet/publish exporters. Pure functions only (no DOM, no React).
  */
+import { drawingScaleOptions, formatDrawingScale } from './drawingScale';
 import { createId, entityBBox } from './entityOps';
 import { type AppLanguage, formatUi, trUi } from './i18n';
 import type { Point2D } from '@geom/index';
@@ -37,7 +38,8 @@ export const PAPER_SHEET_SIDE_PAD = 36;
 export const PAPER_SHEET_BOTTOM_PAD = 24;
 /** Default sheet margin (mm) used by the paper renderer & PDF title block. */
 export const PAPER_SHEET_MARGIN_MM = 10;
-export const VIEWPORT_SCALE_PRESETS = [0, 1, 2, 5, 10, 20, 25, 50, 100, 200, 500];
+/** Fit (0) and the shared drawing scales, for the sheet and viewport pickers. */
+export const VIEWPORT_SCALE_PRESETS: readonly number[] = drawingScaleOptions();
 const TITLE_HEIGHT_MM = 22;
 
 /** Warn about intersections without changing the two corners the user picked. */
@@ -411,7 +413,7 @@ export function resolveSheetTitle(layout: LayoutConfig, drawingName: string): st
 export function sheetScaleLabel(layout: LayoutConfig, lang: AppLanguage = 'en'): string {
   const first = layout.viewports?.length ? layout.viewports[0].scale : layout.scale;
   if (layout.viewports?.some((viewport) => viewport.scale !== first)) return titleBlockLabels(lang).asShown;
-  return first > 0 ? `1:${first}` : titleBlockLabels(lang).fit;
+  return formatDrawingScale(first, titleBlockLabels(lang).fit);
 }
 
 /** A model-only drawing can be printed on one temporary sheet without changing the drawing. */

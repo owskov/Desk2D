@@ -627,7 +627,7 @@
       ],
       "steps": [
         "Alterne de Modelo para uma aba de Layout (por exemplo, Layout1 / Layout2) na Barra de status inferior para visualizar sua folha com margens e carimbo.",
-        "Use LAYOUT e MVIEW para configurar o tamanho do papel (A4–A0, ANSI/Arch), orientação, escala (1:1, 1:50, 1:100, Ajustar), estilo de plotagem monocromático e vários viewports em escala.",
+        "Use LAYOUT e MVIEW para configurar o tamanho do papel (A4–A0, ANSI/Arch), orientação, escala (5:1, 1:1, 1:50, 1:100, Ajustar), estilo de plotagem monocromático e vários viewports em escala.",
         "Pressione Ctrl+P ou execute PLOT para exportar um PDF vetorial nítido e pesquisável diretamente pelo navegador ou pelo aplicativo desktop. Com uma escala fixa, a caixa avisa quando o desenho sairia da folha ou ficaria sob a legenda e corrige com um clique: rodar a folha, folha maior ou escala menor. Cada item da verificação pré-exportação que indica abre a verificação nesse item; ‹ Voltar à caixa PDF regressa com as suas escolhas mantidas.",
         "Use PUBLISH para exportar vários layouts juntos, ou ETRANSMIT para empacotar DWG, DXF, F2D, imagens raster subjacentes e um manifesto em um único arquivo ZIP."
       ]
@@ -660,7 +660,7 @@
       ],
       "steps": [
         "Saída › Folhas e publicação › Folhas (LAYOUT) lista suas folhas. O Desk2D inicia todo desenho com duas folhas automáticas; renomeie uma ou adicione um viewport e ela passa a ser sua.",
-        "MVIEW posiciona um viewport com o mouse: clique em dois cantos na folha. Os cantos se ajustam à borda da folha, margem, carimbo e outros viewports. Digite 50 para 1:50 ou FIT para escala automática; ARRANGE preenche a folha com viewports distribuídos por igual. Enter ou Esc encerra.",
+        "MVIEW posiciona um viewport com o mouse: clique em dois cantos na folha. Os cantos se ajustam à borda da folha, margem, carimbo e outros viewports. Digite 50 para 1:50, 5:1 para um detalhe ampliado ou FIT para escala automática; ARRANGE preenche a folha com viewports distribuídos por igual. Enter ou Esc encerra.",
         "VPLAYER oculta ou exibe uma camada em apenas um viewport: digite o nome da camada (por exemplo, FURNITURE). Digite novamente para exibi-la. Funciona também a partir do Espaço do modelo — o Desk2D alterna automaticamente para a folha.",
         "PAGESETUP define tamanho do papel, orientação, escala, carimbo, título da folha e número do desenho. PLOTSTYLE define a tabela de penas: cor na tela → cor no papel e espessura da pena.",
         "PUBLISH salva as folhas marcadas em um único PDF (com camadas PDF). SHEETSET faz o mesmo com vários desenhos, numera as folhas e pode inserir uma tabela de índice na tela.",

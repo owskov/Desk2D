@@ -609,7 +609,7 @@
       ],
       "steps": [
         "Przełącz się z Modelu na kartę Układu (np. Układ1 / Układ2) na dolnym Pasku stanu, aby wyświetlić podgląd arkusza z ramką i tabelką rysunkową.",
-        "Użyj LAYOUT i MVIEW, aby skonfigurować format papieru (A4–A0, ANSI/Arch), orientację, skalę (1:1, 1:50, 1:100, Dopasuj), monochromatyczny styl wydruku i wiele przeskalowanych rzutni.",
+        "Użyj LAYOUT i MVIEW, aby skonfigurować format papieru (A4–A0, ANSI/Arch), orientację, skalę (5:1, 1:1, 1:50, 1:100, Dopasuj), monochromatyczny styl wydruku i wiele przeskalowanych rzutni.",
         "Naciśnij Ctrl+P lub uruchom PLOT, aby wyeksportować ostry, przeszukiwalny wektorowy plik PDF bezpośrednio z przeglądarki lub aplikacji desktopowej. Przy stałej skali okno ostrzega, gdy rysunek wyszedłby poza arkusz lub pod tabliczkę rysunkową, i naprawia to jednym kliknięciem: obróć arkusz, większy arkusz lub mniejsza skala. Każdy wymieniony punkt kontroli przed eksportem otwiera kontrolę na tym punkcie; ‹ Wróć do okna PDF przywraca wybrane ustawienia.",
         "Użyj PUBLISH, aby wyeksportować wiele układów naraz, lub ETRANSMIT, aby spakować DWG, DXF, F2D, podkłady rastrowe i manifest do jednego archiwum ZIP."
       ]
@@ -642,7 +642,7 @@
       ],
       "steps": [
         "Wyjście › Arkusze i publikacja › Arkusze (LAYOUT) wyświetla listę arkuszy. Desk2D zaczyna każdy rysunek od dwóch automatycznych arkuszy; zmień nazwę jednego z nich lub dodaj rzutnię, aby przejąć go jako własny.",
-        "MVIEW wstawia rzutnię myszą: kliknij dwa narożniki na arkuszu. Narożniki przyciągają się do krawędzi arkusza, marginesu, tabelki rysunkowej i innych rzutni. Wpisz 50 dla 1:50 lub FIT dla skali automatycznej; ARRANGE wypełnia arkusz równymi rzutniami. Enter lub Esc kończy.",
+        "MVIEW wstawia rzutnię myszą: kliknij dwa narożniki na arkuszu. Narożniki przyciągają się do krawędzi arkusza, marginesu, tabelki rysunkowej i innych rzutni. Wpisz 50 dla 1:50, 5:1 dla powiększonego szczegółu lub FIT dla skali automatycznej; ARRANGE wypełnia arkusz równymi rzutniami. Enter lub Esc kończy.",
         "VPLAYER ukrywa lub pokazuje warstwę tylko w jednej rzutni: wpisz nazwę warstwy (np. MEBLE). Wpisz ją ponownie, aby ją pokazać. Działa również z obszaru modelu — Desk2D przełączy się na arkusz.",
         "PAGESETUP ustawia format papieru, orientację, skalę, tabelkę rysunkową, tytuł arkusza i numer rysunku. PLOTSTYLE ustawia tabelę pisaków: kolor na ekranie → kolor na papierze i grubość pisaka.",
         "PUBLISH zapisuje zaznaczone arkusze jako jeden plik PDF (z warstwami PDF). SHEETSET robi to samo dla wielu rysunków, numeruje arkusze i może wstawić tabelę spisu na obszar rysowania.",

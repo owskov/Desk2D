@@ -104,7 +104,8 @@ import {
 } from '../engine/commandRunner';
 import { pickPaperBlockAt } from '../engine/blockXrefCommands';
 import { cursorCommaText, normalizeCursorNumber, resolveCursorEntry } from '../engine/cursorEntry';
-import { computePaperSheetTransform, normalizePaperRect, paperMmToScreen, screenToPaperMm, snapPaperPoint, viewportOverlap, VIEWPORT_SCALE_PRESETS } from '@core/paperSheet';
+import { computePaperSheetTransform, normalizePaperRect, paperMmToScreen, screenToPaperMm, snapPaperPoint, viewportOverlap } from '@core/paperSheet';
+import { drawingScaleOptions, formatDrawingScale } from '@core/drawingScale';
 import { useUiI18n } from './UiLanguageContext';
 import { selectedWireConnection, selectedWireNumbers } from '@niche/index';
 import { trFmt } from '@core/i18n';
@@ -3477,10 +3478,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                 <select className="mini-btn" value={newScale} onChange={e => {
                   const value = Number(e.currentTarget.value);
                   e.currentTarget.blur();
-                  onCommandInput(value ? `1:${value}` : 'FIT');
+                  // A single number is the N of 1:N, so the exact value (also 0.2 = 5:1) reaches MVIEW unchanged.
+                  onCommandInput(value ? String(value) : 'FIT');
                 }}>
-                  {!VIEWPORT_SCALE_PRESETS.includes(newScale) && <option value={newScale}>1:{newScale}</option>}
-                  {VIEWPORT_SCALE_PRESETS.map(s => <option key={s} value={s}>{s ? `1:${s}` : uiLang === 'da' ? 'Tilpas' : 'Fit'}</option>)}
+                  {drawingScaleOptions(newScale).map(s => <option key={s} value={s}>{formatDrawingScale(s, uiLang === 'da' ? 'Tilpas' : 'Fit')}</option>)}
                 </select>
               </label>
             )}

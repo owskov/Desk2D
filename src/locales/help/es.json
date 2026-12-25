@@ -615,7 +615,7 @@
       ],
       "steps": [
         "Cambia de Modelo a una pestaña de Presentación (por ejemplo, Layout1 / Layout2) en la Barra de estado inferior para previsualizar tu hoja con márgenes y cajetín.",
-        "Usa LAYOUT y MVIEW para configurar tamaño de papel (A4–A0, ANSI/Arch), orientación, escala (1:1, 1:50, 1:100, Ajustar), estilo de trazado monocromo y varias ventanas gráficas a escala.",
+        "Usa LAYOUT y MVIEW para configurar tamaño de papel (A4–A0, ANSI/Arch), orientación, escala (5:1, 1:1, 1:50, 1:100, Ajustar), estilo de trazado monocromo y varias ventanas gráficas a escala.",
         "Pulsa Ctrl+P o ejecuta PLOT para exportar un PDF vectorial nítido y con texto buscable directamente desde el navegador o la app de escritorio. Con una escala fija, el cuadro avisa si el dibujo se saldría de la hoja o quedaría bajo el cajetín y lo corrige con un clic: girar la hoja, una hoja mayor o una escala menor. Cada punto de la comprobación previa que nombra abre la comprobación en ese punto; ‹ Volver al cuadro PDF regresa con tus opciones intactas.",
         "Usa PUBLISH para exportar varias presentaciones juntas, o ETRANSMIT para empaquetar DWG, DXF, F2D, calcos ráster y un manifiesto en un único archivo ZIP."
       ]
@@ -649,7 +649,7 @@
       ],
       "steps": [
         "Salida › Planos y publicación › Planos (LAYOUT) enumera tus planos. Desk2D inicia cada dibujo con dos planos automáticos; cambia el nombre de uno o añade una ventana gráfica para hacerlo tuyo.",
-        "MVIEW coloca una ventana gráfica con el ratón: haz clic en dos esquinas sobre la hoja. Las esquinas se ajustan al borde de la hoja, margen, cajetín y otras ventanas gráficas. Escribe 50 para 1:50 o FIT para escala automática; ARRANGE rellena la hoja con ventanas gráficas uniformes. Enter o Esc finaliza.",
+        "MVIEW coloca una ventana gráfica con el ratón: haz clic en dos esquinas sobre la hoja. Las esquinas se ajustan al borde de la hoja, margen, cajetín y otras ventanas gráficas. Escriba 50 para 1:50, 5:1 para un detalle ampliado o FIT para escala automática; ARRANGE rellena la hoja con ventanas gráficas uniformes. Enter o Esc finaliza.",
         "VPLAYER oculta o muestra una capa solo en una ventana gráfica: escribe el nombre de la capa (p. ej. FURNITURE) y vuelve a escribirlo para mostrarla. También funciona desde Espacio modelo: Desk2D cambia a la hoja automáticamente.",
         "PAGESETUP define el tamaño de papel, orientación, escala, cajetín, título de plano y número de dibujo. PLOTSTYLE configura la tabla de plumillas: color en pantalla → color en papel y grosor de plumilla.",
         "PUBLISH guarda los planos que marques en un único PDF (con capas PDF). SHEETSET hace lo mismo entre varios dibujos, numera los planos y puede colocar una tabla índice en el lienzo.",

@@ -84,6 +84,7 @@ import {
 import { resolvePlotColorSafe } from './v4Export';
 import { activeCjkPdfCollector, cjkPdfCid, cjkPdfFontObjects, loadCjkPdfFont, withCjkPdfCollector } from './cjkPdfFont';
 import { autoLayoutNameForPaper, clearDemoTitleFields, fitPlotViewport, resolveSheetTitle, sheetHasOwnTitleArea, sheetScaleLabel, titleBlockLabels } from '@core/paperSheet';
+import { formatDrawingScale } from '@core/drawingScale';
 import type { AppLanguage } from '@core/i18n';
 import {
   classifyCjkPdfFont,
@@ -3509,7 +3510,7 @@ function exportTiledPdfPages(doc: CadDocument, options: TiledPdfOptions): Uint8A
   const grid = computeTiledPdfGrid(doc, options);
   if (grid.totalSheets > MAX_TILED_SHEETS) {
     throw new Error(
-      `TILEDPLOT: Drawing at 1:${grid.scale} requires ${grid.cols}x${grid.rows} = ${grid.totalSheets} sheets (limit ${MAX_TILED_SHEETS}). Increase plot scale or choose larger paper.`,
+      `TILEDPLOT: Drawing at ${formatDrawingScale(grid.scale)} requires ${grid.cols}x${grid.rows} = ${grid.totalSheets} sheets (limit ${MAX_TILED_SHEETS}). Increase plot scale or choose larger paper.`,
     );
   }
 
@@ -3619,7 +3620,7 @@ function exportTiledPdfPages(doc: CadDocument, options: TiledPdfOptions): Uint8A
 
         // Tile assembly label in bottom margin
         ops.push('0.15 0.15 0.15 rg');
-        const lbl = `Desk2D Tiled Print | Tile R${row + 1}C${col + 1} (${grid.rows}x${grid.cols}, Sheet ${row * grid.cols + col + 1}/${grid.totalSheets}) | Scale 1:${grid.scale} | Overlap ${grid.overlapMm}mm | ${paperSize} | ${doc.name}`;
+        const lbl = `Desk2D Tiled Print | Tile R${row + 1}C${col + 1} (${grid.rows}x${grid.cols}, Sheet ${row * grid.cols + col + 1}/${grid.totalSheets}) | Scale ${formatDrawingScale(grid.scale)} | Overlap ${grid.overlapMm}mm | ${paperSize} | ${doc.name}`;
         ops.push(textOp(lbl, printRect.x, Math.max(3, marginPt - 7.5), 6.5, false));
       }
 
@@ -3630,7 +3631,7 @@ function exportTiledPdfPages(doc: CadDocument, options: TiledPdfOptions): Uint8A
   return assemblePdfBinary(pages, imageRegistry, ocgEntries, {
     includeLayers,
     pdfA: Boolean(options.pdfA),
-    title: options.title ?? `${doc.name} (Tiled 1:${grid.scale})`,
+    title: options.title ?? `${doc.name} (Tiled ${formatDrawingScale(grid.scale)})`,
   });
 }
 

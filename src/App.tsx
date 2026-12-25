@@ -566,6 +566,7 @@ import {
 } from '@core/linetypePatterns';
 import { dxfTooLargeText, errorReportOfferText } from '@core/openErrorText';
 import { trBi } from '@core/i18n';
+import { formatDrawingScale } from '@core/drawingScale';
 
 /** The download check banner (F4), from the app.history catalog keys. */
 const downloadText = (english: string, name: string, lang: AppLanguage) =>
@@ -12965,7 +12966,7 @@ export const App: React.FC = () => {
             trFmt('PLOT: Sheet "{name}" saved ({paper}, {scale}). Undo (Ctrl+Z) restores the previous sheet.', {
               name: cfg.name,
               paper: cfg.paperSize,
-              scale: cfg.scale > 0 ? `1:${cfg.scale}` : trFmt('Fit', {}, uiLang),
+              scale: formatDrawingScale(cfg.scale, trFmt('Fit', {}, uiLang)),
             }, uiLang),
           ]);
         }}

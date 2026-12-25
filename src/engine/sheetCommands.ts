@@ -26,6 +26,8 @@ import {
 } from '@core/paperSheet';
 import type { ActiveCommandState, CommandActionResult } from './commandRunner';
 import { trBi } from '@core/i18n';
+import { formatDrawingScale, parseDrawingScale } from '@core/drawingScale';
+import { parseCadInput } from '@core/coords';
 import { historyCount, historyLine, historyLineCount, historyPart, type HistoryText } from '@core/historyMessage';
 
 /** Commands from this group that are safe (and meaningful) while a Paper Space sheet is active. */
@@ -44,15 +46,16 @@ const MVIEW_SCALE_CHIPS: ActiveCommandState['options'] = [
 ];
 
 function scaleLabel(scale: number): string {
-  return scale > 0 ? `1:${scale}` : 'Fit';
+  return formatDrawingScale(scale);
 }
 
 function mviewPrompt(step: number, scale: number, placed: number): Pick<ActiveCommandState, 'prompt' | 'promptDa'> {
   const head = `MVIEW (${scaleLabel(scale)}${placed > 0 ? `, ${placed} placed` : ''})`;
   const headDa = `MVIEW (${scale > 0 ? scaleLabel(scale) : 'Tilpas'}${placed > 0 ? `, ${placed} placeret` : ''})`;
   return {
-    prompt: `${head}: ${step === 0 ? 'Click the first corner' : 'Click the opposite corner (Esc to finish)'}:`,
-    promptDa: `${headDa}: ${step === 0 ? 'Klik på det første hjørne' : 'Klik på det modsatte hjørne (Esc afslutter)'}:`,
+    // The first corner also says how a typed scale is read: one number is 1:N, N:1 enlarges.
+    prompt: `${head}: ${step === 0 ? 'Click the first corner, or type a scale (50 = 1:50, 5:1 enlarges)' : 'Click the opposite corner (Esc to finish)'}:`,
+    promptDa: `${headDa}: ${step === 0 ? 'Klik på det første hjørne, eller skriv en målestok (50 = 1:50, 5:1 forstørrer)' : 'Klik på det modsatte hjørne (Esc afslutter)'}:`,
   };
 }
 
@@ -462,17 +465,20 @@ export function tryHandleSheetCommandInput(
         ],
       };
     }
-    const scaleRaw = upper === 'FIT' ? 0 : Number(upper.replace(/^1\s*:\s*/, ''));
-    if (upper === 'FIT' || (Number.isFinite(scaleRaw) && scaleRaw > 0 && !trimmed.includes(','))) {
-      const scale = upper === 'FIT' ? 0 : scaleRaw;
+    // A point first, read like every typed point (#252): with the comma as x,y separator "0,2" is a corner, with the
+    // decimal comma choice it is the number 0.2 (= 5:1), and 10;20 is always a point. "1/20" stays the scale 1:20.
+    const read = parseCadInput(trimmed, state.basePoint ?? null);
+    if (read.kind === 'point') return tryHandleSheetCommandPoint(state, read.point, doc);
+    const commaNumber = read.kind === 'number' && trimmed.includes(',') ? (read.value > 0 ? read.value : null) : undefined;
+    const scaleRaw = upper === 'FIT' ? 0 : commaNumber !== undefined ? commaNumber : parseDrawingScale(trimmed);
+    if (scaleRaw !== null) {
+      const scale = scaleRaw;
       return {
         nextState: { ...state, numbers: [scale, placed, state.numbers?.[2] ?? 0], ...mviewPrompt(state.step, scale, placed) },
         logs: [historyLine('MVIEW: New viewports will use scale {scale}.', { scale: scale > 0 ? scaleLabel(scale) : historyPart('Fit') })],
       };
     }
-    const xy = parseXY(trimmed);
-    if (xy) return tryHandleSheetCommandPoint(state, xy, doc);
-    return { nextState: state, logs: ['MVIEW: Click on the sheet, type x,y in sheet mm, a scale (FIT / 50 / 1:100), ARRANGE or DONE.'] };
+    return { nextState: state, logs: ['MVIEW: Click on the sheet, type x,y in sheet mm, a scale (FIT, 50 = 1:50, or 5:1 to enlarge), ARRANGE or DONE.'] };
   }
 
   if (state.name === 'VPLAYER') {

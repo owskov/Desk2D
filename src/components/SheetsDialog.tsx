@@ -30,8 +30,8 @@ import {
   resolveSheetTitle,
   sheetNameTaken,
   viewportsOffPaper,
-  VIEWPORT_SCALE_PRESETS,
 } from '@core/paperSheet';
+import { drawingScaleOptions, formatDrawingScale } from '@core/drawingScale';
 import { mmPerUnit } from '@core/v4SymbolLibrary';
 import { renderCadScene, screenToWorld, viewportFitBox, worldToScreen } from '@renderer/canvasRenderer';
 import { exportMultiLayoutPdf, summarizePdfExportSimplifications } from '@export/index';
@@ -490,7 +490,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
 
   const windowCount = (n: number) => n === 1 ? '1 visningsvindue' : `${n} visningsvinduer`;
   const vpCount = (l: LayoutConfig) => l.viewports?.length ?? 0;
-  const scaleText = (sc: number) => (sc === 0 ? t('Fit (auto)', 'Tilpas (auto)') : `1:${sc}`);
+  const scaleText = (sc: number) => formatDrawingScale(sc, t('Fit (auto)', 'Tilpas (auto)'));
 
   return (
     <>
@@ -592,7 +592,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                     <div className="sheet-overview-pills">
                       <span className="sheet-meta-pill">{l.paperSize}</span>
                       <span className="sheet-meta-pill">{isLandscape ? t('Landscape', 'Liggende') : t('Portrait', 'Stående')}</span>
-                      {l.scale > 0 && <span className="sheet-meta-pill">1:{l.scale}</span>}
+                      {l.scale > 0 && <span className="sheet-meta-pill">{formatDrawingScale(l.scale)}</span>}
                     </div>
                   </div>
                 </button>
@@ -689,9 +689,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                   </p>
                 ) : (
                   (activeLayout.viewports ?? []).map((vp, idx) => {
-                    const scaleOptions = VIEWPORT_SCALE_PRESETS.includes(vp.scale)
-                      ? VIEWPORT_SCALE_PRESETS
-                      : [...VIEWPORT_SCALE_PRESETS, vp.scale].sort((a, b) => a - b);
+                    const scaleOptions = drawingScaleOptions(vp.scale);
                     const detailsOpen = Boolean(openDetails[vp.id]);
                     return (
                       <div key={vp.id} style={{ borderTop: '1px solid var(--border)', paddingTop: 6, marginTop: 6, fontSize: 11 }}>
@@ -850,7 +848,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
             <label title={t('Used when the sheet has no viewports', 'Bruges, når arket ikke har visningsvinduer')}>
               {t('Scale when the whole model is shown', 'Målestok, når hele modellen vises')}
               <select value={activeLayout.scale} onChange={(e) => updateLayout(activeLayout.id, (l) => ({ ...l, scale: Number(e.target.value) }))}>
-                {(VIEWPORT_SCALE_PRESETS.includes(activeLayout.scale) ? VIEWPORT_SCALE_PRESETS : [...VIEWPORT_SCALE_PRESETS, activeLayout.scale]).map((sc) => (
+                {drawingScaleOptions(activeLayout.scale).map((sc) => (
                   <option key={sc} value={sc}>{scaleText(sc)}</option>
                 ))}
               </select>

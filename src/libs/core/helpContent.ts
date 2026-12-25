@@ -472,7 +472,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['layout', 'paper space', 'pspace', 'mspace', 'mview', 'viewport', 'plot', 'print', 'pdf', 'publish', 'scale', 'monochrome', 'title block', 'svg', 'png', 'etransmit', 'zip'],
     steps: [
       'Switch from Model to a Layout tab (e.g. Layout1 / Layout2) in the bottom Status Bar to preview your sheet with borders and title block.',
-      'Use LAYOUT and MVIEW to configure paper size (A4–A0, ANSI/Arch), orientation, scale (1:1, 1:50, 1:100, Fit), monochrome plot style, and multiple scaled viewports.',
+      'Use LAYOUT and MVIEW to configure paper size (A4–A0, ANSI/Arch), orientation, scale (5:1, 1:1, 1:50, 1:100, Fit), monochrome plot style, and multiple scaled viewports.',
       'Press Ctrl+P or run PLOT to export a crisp, searchable vector PDF directly from the browser or desktop app. At a fixed scale the dialog warns when the drawing would fall off the sheet or under the title block and fixes it in one click: turn the sheet, a larger sheet or a smaller scale. Each pre-export item it names opens the Pre-Export Check on that item; ‹ Back to PDF dialog returns with your choices kept.',
       'Use PUBLISH to export multiple layouts together, or ETRANSMIT to bundle DWG, DXF, F2D, raster underlays, and a manifest into one ZIP archive.',
     ],
@@ -488,7 +488,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['sheet', 'layout', 'viewport', 'mview', 'vplayer', 'vp freeze', 'page setup', 'publish', 'sheet set', 'index table', 'plotstyle', 'ctb', 'stb', 'pen table', 'etransmit', 'zip', 'template', 'dwt', 'f2dt', 'dwg', 'git'],
     steps: [
       'Output › Sheets & Publish › Sheets (LAYOUT) lists your sheets. Desk2D starts every drawing with two automatic sheets; rename one or add a viewport and it becomes your own.',
-      'MVIEW places a viewport with the mouse: click two corners on the sheet. Corners snap to the sheet edge, margin, title block and other viewports. Type 50 for 1:50 or FIT for automatic scale; ARRANGE fills the sheet with even viewports. Enter or Esc ends.',
+      'MVIEW places a viewport with the mouse: click two corners on the sheet. Corners snap to the sheet edge, margin, title block and other viewports. Type 50 for 1:50, 5:1 for an enlarged detail or FIT for automatic scale; ARRANGE fills the sheet with even viewports. Enter or Esc ends.',
       'VPLAYER hides or shows a layer in one viewport only: type the layer name (e.g. FURNITURE). Type it again to show it. Works from Model Space too — Desk2D switches to the sheet.',
       'PAGESETUP sets paper size, orientation, scale, title block, sheet title and drawing number. PLOTSTYLE sets the pen table: screen colour → paper colour and pen thickness.',
       'PUBLISH saves the sheets you tick as one PDF (with PDF layers). SHEETSET does the same across several drawings, numbers the sheets and can place an index table on the canvas.',

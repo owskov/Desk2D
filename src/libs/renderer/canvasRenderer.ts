@@ -117,6 +117,7 @@ import {
   LassoMode,
   QuickMeasureOverlay,
 } from './advancedDraw';
+import { formatDrawingScale } from '@core/drawingScale';
 import { clearDemoTitleFields, computePaperSheetTransform, fitPlotViewport, resolveSheetTitle, sheetHasOwnTitleArea, sheetScaleLabel, titleBlockLabels } from '@core/paperSheet';
 import type { AppLanguage } from '@core/i18n';
 import { imagePlaceholderLabel } from '@core/imageExchange';
@@ -3754,7 +3755,7 @@ export function renderPaperSpaceLayout(
       ctx.setLineDash([]);
       ctx.fillStyle = '#0284c7';
       ctx.font = '600 9px Inter, sans-serif';
-      ctx.fillText(vp.scale > 0 ? `VP 1:${vp.scale}` : 'VP FIT', vx + 4, vy + 11);
+      ctx.fillText(vp.scale > 0 ? `VP ${formatDrawingScale(vp.scale)}` : 'VP FIT', vx + 4, vy + 11);
       ctx.restore();
     }
   } else {

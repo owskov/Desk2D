@@ -24,6 +24,7 @@ import {
   tUi,
 } from '@core/index';
 import { CadIcon } from './CadIcons';
+import { formatDrawingScale } from '@core/drawingScale';
 import { constraintKindHelp, constraintKindName } from '@parametric/parametricText';
 import { PowerEditRibbonGroups } from './PowerEditRibbonGroups';
 import { ActiveDialog } from './Dialogs';
@@ -1381,7 +1382,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     <ToolBtn cmd="SPELL" annotateWord="Recht-schreibung" label="Spell" icon="TEXT" onClick={() => props.onOpenDialog('spell')} />
                   )}
                   {feat('advanced_annotate_gdt') && (
-                    <ToolBtn cmd="CANNOSCALE" label={`1:${doc.settings.annotativeScale ?? 1}`} icon="SCALE" />
+                    <ToolBtn cmd="CANNOSCALE" label={formatDrawingScale(doc.settings.annotativeScale ?? 1)} icon="SCALE" />
                   )}
                 </div>
               </div>
