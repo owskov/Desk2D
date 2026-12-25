@@ -259,6 +259,7 @@ export default {
       });
 
       await recordStep('Export G-code', 'CNC / CAM › Export G-code (.nc)', 'One program per sheet in a ZIP, zeroed at the sheet corner', async () => {
+        await page.getByTestId('cam-confirm-tool-depth').check();
         const out = await download('cam-export-gcode');
         const files = filesOf(out);
         if (files.length === 1) {

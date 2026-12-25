@@ -712,6 +712,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
                 overlaps: r.overlaps,
                 selected: false,
               }),
+              { ids: [], openEnds: [] },
             );
             return;
           }

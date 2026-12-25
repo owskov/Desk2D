@@ -574,10 +574,29 @@ export default {
         const complete = await segments.count();
         await replay.press('Home');
         assert(await segments.count() < complete, 'replay did not hide later moves');
+        // A1/A3: sheet thickness comparison, cut direction notice, and inline bit/depth confirmation before first .nc export
+        const sheetInput = page.locator('[data-testid="cam-sheet-thickness"]');
+        await sheetInput.fill('18');
+        const depthSummary = await page.locator('[data-testid="cam-depth-summary"]').innerText();
+        assert(/6 mm/.test(depthSummary) && /12 mm less than the 18 mm sheet/.test(depthSummary), `sheet depth comparison unclear: ${depthSummary}`);
+        assert(await page.locator('[data-testid="cam-set-through-depth"]').isVisible(), '1-click through-cut button missing when depth < sheet');
+        const dirText = await page.locator('[data-testid="cam-cut-direction"]').innerText();
+        assert(/Climb milling/i.test(dirText) && /CW/.test(dirText) && /CCW/.test(dirText), `cut direction unclear: ${dirText}`);
+        await sheetInput.fill('');
+        let earlyDownload = false;
+        const onEarlyDownload = () => { earlyDownload = true; };
+        page.once('download', onEarlyDownload);
+        await page.locator('[data-testid="cam-export-gcode"]').click();
+        await waitRaf(page);
+        page.off('download', onEarlyDownload);
+        assert(!earlyDownload, 'first G-code export downloaded before bit and depth were confirmed');
+        assert(/confirm/i.test(await page.locator('[data-testid="cam-status"]').innerText()), 'missing confirmation guidance before first G-code export');
+        await page.locator('[data-testid="cam-confirm-tool-depth"]').check();
         const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }), page.locator('[data-testid="cam-export-gcode"]').click()]);
         const fs = await import('node:fs');
         const gcode = fs.readFileSync(await dl.path(), 'utf8');
         assert(/^G21\b/m.test(gcode) && !/^G20\b/m.test(gcode), 'mm drawing must export G21');
+        assert(/^; Tool: .*diameter 3 mm, depth 6 mm, passes 4, units mm$/m.test(gcode), `G-code tool/depth header missing: ${gcode.slice(0, 300)}`);
         assert(/S18000/.test(gcode) && /F1234\b/.test(gcode), 'typed spindle S18000 / feed F1234 missing from the file');
         // The file cuts the Ø3 kerf toolpaths: outer 200×100 → X −1.5 … 201.5, hole 50…110 → X 51.5 … 108.5
         const xs = gcode
@@ -894,10 +913,12 @@ export default {
         await waitNoCommand(page);
         await clickRibbonTool(page, /^CNC \/ CAM$/i);
         await page.waitForSelector('[data-testid="cam-export-gcode"]', { timeout: 4000 });
+        await page.locator('[data-testid="cam-confirm-tool-depth"]').check();
         const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }), page.locator('[data-testid="cam-export-gcode"]').click()]);
         const fs = await import('node:fs');
         const gcode = fs.readFileSync(await dl.path(), 'utf8');
         assert(/^G20\b/m.test(gcode) && !/^G21\b/m.test(gcode), `inch drawing did not export G20 only: ${gcode.split(String.fromCharCode(10)).filter((l) => /^G2[01]/.test(l)).join(' / ')}`);
+        assert(/^; Tool: .*diameter 0\.125 in, depth 0\.25 in, passes \d+, units in$/m.test(gcode), `inch G-code tool/depth header missing: ${gcode.slice(0, 300)}`);
         assert(/^G[23] /m.test(gcode), 'circle not written as G2/G3 arcs');
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });

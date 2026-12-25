@@ -827,13 +827,6 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const exportGcode = () => {
     setTabClash(null);
     if (!validateCutDepth()) return;
-    if (!confirmedToolDepth) {
-      setConfirmHighlighted(true);
-      setCamMsg(camConfirmToolDepthRequiredText(tool.toolNumber, toolDiaOut, cutDepth, camGcodeUnit, uiLang));
-      confirmToolDepthRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
-      confirmToolDepthRef.current?.focus();
-      return;
-    }
     if (cutIds.length === 0) {
       setCamMsg(nothingToCut());
       return;
@@ -846,6 +839,13 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     const failed = results.find((r) => r.res.error);
     if (failed) {
       setCamMsg(camGcodeBlockedText(explainGcodeError(failed.job, failed.res), uiLang));
+      return;
+    }
+    if (!confirmedToolDepth) {
+      setConfirmHighlighted(true);
+      setCamMsg(camConfirmToolDepthRequiredText(tool.toolNumber, toolDiaOut, cutDepth, camGcodeUnit, uiLang));
+      confirmToolDepthRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+      confirmToolDepthRef.current?.focus();
       return;
     }
     const files = results.map(({ job, res }) => ({ name: jobFileName(baseName, job, gcodeJobs, 'nc'), data: res.gcode }));

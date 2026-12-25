@@ -34,6 +34,7 @@ describe('Unified batch Apply to Drawing for uploaded files (B2)', () => {
       text: 'NOTE',
       height: 5,
       rotation: 0,
+      align: 'left',
     });
     const res = cleanDocumentForLaser(src, getDefaultLaserProfile());
     expect(res.kept.length).toBe(1);
