@@ -3343,6 +3343,8 @@
   "dimLinkLoss.part.many": "{n} maten als vaste maten",
   "wires.removedWithSymbol.one": "1 draad is verwijderd, omdat het symbool aan het uiteinde is verwijderd of vervangen (bijvoorbeeld met Blok maken of Exploderen). Ongedaan maken zet hem terug.",
   "wires.removedWithSymbol.many": "{n} draden zijn verwijderd, omdat het symbool aan het uiteinde is verwijderd of vervangen (bijvoorbeeld met Blok maken of Exploderen). Ongedaan maken zet ze terug.",
+  "dims.regionLinkDetached.one": "1 maatlijn heeft zijn waarde en positie behouden en is niet meer gekoppeld omdat de boog of het gat van vorm is veranderd.",
+  "dims.regionLinkDetached.many": "{n} maatlijnen hebben hun waarde en positie behouden en zijn niet meer gekoppeld omdat de boog of het gat van vorm is veranderd.",
   "dwgForeign.intro": "De nieuwe DWG bevat wat je in Desk2D ziet. Sommige CAD-gegevens zijn niet opgenomen, zoals benoemde aanzichten en stijlen.",
   "dwgForeign.leftOut": "Weggelaten bij het openen van het origineel: {list}.",
   "dwgForeign.image.one": "1 afbeelding",
