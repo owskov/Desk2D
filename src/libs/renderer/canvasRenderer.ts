@@ -97,6 +97,7 @@ import {
   MTEXT_STACK_TOP,
   TEXT_DESCENT,
   TEXT_LINE_PITCH,
+  HELVETICA_CAP_EM,
   TABLE_TITLE_ROW,
   TABLE_TITLE_SCALE,
   tableCellInset,
@@ -104,6 +105,8 @@ import {
   leaderTextOrigin,
 } from '@core/index';
 import { CAD_MONO, CAD_SANS, CAD_SERIF, cadFontMetrics, cadFontPx, fillCadText, hasCjk, measureCadText, setCadFont } from './cadText';
+/** Desk2D's title block is printed in Helvetica; on screen the same metrics family. */
+const TITLE_BLOCK_FONT = 'Arial, Helvetica, sans-serif';
 import { getCachedParametricDof, type InferredConstraintPreview, type ParametricDofAnalysis } from '@parametric/index';
 import { evaluateFieldText } from '@scripting/index';
 import {
@@ -129,7 +132,7 @@ import {
   LassoMode,
   QuickMeasureOverlay,
 } from './advancedDraw';
-import { clearDemoTitleFields, computePaperSheetTransform, fitPlotViewport, resolveSheetTitle, sheetHasOwnTitleArea, sheetScaleLabel, titleBlockLabels } from '@core/paperSheet';
+import { computePaperSheetTransform, fitPlotViewport, sheetHasOwnTitleArea, titleBlockTexts } from '@core/paperSheet';
 import type { AppLanguage } from '@core/i18n';
 import { imagePlaceholderLabel } from '@core/imageExchange';
 import { pdfUnderlayLabel } from '@core/pdfClipText';
@@ -3848,7 +3851,6 @@ export function renderPaperSpaceLayout(
 
   // Title Block
   if (layout.showTitleBlock) {
-    const L = titleBlockLabels(canvasLabelLang);
     const tbY = sy + sheetH - margin - tbH;
     const tbW = sheetW - margin * 2;
     ctx.lineWidth = 1;
@@ -3864,67 +3866,23 @@ export function renderPaperSpaceLayout(
     ctx.moveTo(c1, tbY + tbH * 0.5); ctx.lineTo(sx + margin + tbW, tbY + tbH * 0.5);
     ctx.stroke();
 
-    const halfRow = tbH * 0.5;
-    const smallPx = Math.max(5.5, Math.min(8, halfRow * 0.32));
-    const valPx = Math.max(7, Math.min(11, halfRow * 0.44));
-    const titlePx = Math.max(9.5, Math.min(15, tbH * 0.34));
-
-    const titleCellW = Math.max(24, c1 - (sx + margin));
-    const titleMaxW = Math.max(16, titleCellW - 14);
-    const titleStr = resolveSheetTitle(layout, doc.name);
+    // The same texts as the PDF, at the same place on the paper, with capitals as tall as the PDF's (pdf-alle-ark-01,
+    // tekst-hoejde-versal-02): the sheet on screen is the title block on paper.
+    const ptToPx = (25.4 / 72) * pxPerMm;
     ctx.save();
     ctx.beginPath();
-    ctx.rect(sx + margin + 1, tbY + 1, Math.max(4, titleCellW - 2), Math.max(4, tbH - 2));
+    ctx.rect(sx + margin, tbY, tbW, tbH);
     ctx.clip();
     ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    ctx.fillStyle = '#475569';
-    ctx.font = `600 ${smallPx}px Inter, sans-serif`;
-    ctx.fillText(L.title, sx + margin + 7, tbY + 3, titleMaxW);
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#0f172a';
-    ctx.font = `700 ${titlePx}px Inter, sans-serif`;
-    const measuredTitleW = ctx.measureText(titleStr).width;
-    const fittedTitlePx =
-      measuredTitleW > titleMaxW && measuredTitleW > 1e-3
-        ? Math.max(6.5, titlePx * (titleMaxW / measuredTitleW))
-        : titlePx;
-    ctx.font = `700 ${fittedTitlePx}px Inter, sans-serif`;
-    ctx.fillText(titleStr, sx + margin + 7, tbY + tbH * 0.52, titleMaxW);
-    ctx.textBaseline = 'bottom';
-    ctx.fillStyle = '#64748b';
-    ctx.font = `500 ${Math.max(5.5, smallPx * 0.9)}px Inter, sans-serif`;
-    ctx.fillText('Desk2D', sx + margin + 7, tbY + tbH - 2, titleMaxW);
+    ctx.textBaseline = 'alphabetic';
+    for (const item of titleBlockTexts(doc, layout, pw * (72 / 25.4), 'Desk2D', canvasLabelLang)) {
+      const capPx = item.sizePt * HELVETICA_CAP_EM * ptToPx;
+      if (!item.text) continue;
+      ctx.fillStyle = item.role === 'label' ? '#475569' : item.role === 'footer' ? '#64748b' : '#0f172a';
+      setCadFont(ctx, capPx, TITLE_BLOCK_FONT, item.bold ? '700' : '400');
+      ctx.fillText(item.text, sx + item.x * ptToPx, sy + sheetH - item.y * ptToPx);
+    }
     ctx.restore();
-
-    const cell = (x: number, y: number, w: number, lbl: string, val: string) => {
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(x + 1, y + 1, Math.max(4, w - 2), Math.max(4, halfRow - 2));
-      ctx.clip();
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'top';
-      ctx.fillStyle = '#64748b';
-      ctx.font = `600 ${smallPx}px Inter, sans-serif`;
-      ctx.fillText(lbl, x + 5, y + 2, Math.max(4, w - 8));
-      ctx.textBaseline = 'bottom';
-      ctx.fillStyle = '#0f172a';
-      ctx.font = `700 ${valPx}px Inter, sans-serif`;
-      ctx.fillText(val, x + 5, y + halfRow - 2, Math.max(4, w - 8));
-      ctx.restore();
-    };
-
-    const w1 = c2 - c1;
-    const w2 = c3 - c2;
-    const w3 = sx + margin + tbW - c3;
-    // Same fields as the PDF: no demo author/number/revision on the sheet.
-    const fields = clearDemoTitleFields(layout);
-    cell(c1, tbY, w1, L.number, fields.drawingNumber || '');
-    cell(c1, tbY + halfRow, w1, L.author, fields.author || '');
-    cell(c2, tbY, w2, L.scale, sheetScaleLabel(layout, canvasLabelLang));
-    cell(c2, tbY + halfRow, w2, L.units, doc.settings.units.toUpperCase());
-    cell(c3, tbY, w3, L.sheet, fields.revision ? `${layout.paperSize} ${L.rev} ${fields.revision}` : layout.paperSize);
-    cell(c3, tbY + halfRow, w3, L.date, new Date().toISOString().slice(0, 10));
   }
   ctx.restore();
 }

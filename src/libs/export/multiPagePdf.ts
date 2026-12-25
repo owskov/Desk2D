@@ -103,7 +103,7 @@ import {
 const SYMBOL_RUN_SCALE = HELVETICA_CAP_EM / SYMBOL_CAP_EM;
 /** Chinese, Japanese and Korean are drawn so their characters are as tall as the Latin capitals. */
 const CJK_RUN_SCALE = HELVETICA_CAP_EM / CJK_PDF_FACE_EM;
-import { autoLayoutNameForPaper, clearDemoTitleFields, fitPlotViewport, resolveSheetTitle, sheetHasOwnTitleArea, sheetScaleLabel, titleBlockLabels } from '@core/paperSheet';
+import { autoLayoutNameForPaper, clearDemoTitleFields, fitPlotViewport, resolveSheetTitle, sheetHasOwnTitleArea, sheetScaleLabel, titleBlockLabels, titleBlockTexts } from '@core/paperSheet';
 import type { AppLanguage } from '@core/i18n';
 import {
   classifyCjkPdfFont,
@@ -2787,35 +2787,8 @@ function renderTitleBlock(
   for (const x of [col1, col2, col3]) ops.push(`${n(x)} ${n(y)} m ${n(x)} ${n(y + h)} l S`);
   ops.push(`${n(col1)} ${n(y + h * 0.5)} m ${n(MARGIN_PT + w)} ${n(y + h * 0.5)} l S`);
 
-  const label = (x: number, ly: number, value: string, size: number, bold = false) => {
-    ops.push(textOp(value, x, ly, size, bold));
-  };
-
-  const titleText = resolveSheetTitle(layout, doc.name);
-  // Old drawings may still carry the demo author/number/revision; never print them.
-  const fields = clearDemoTitleFields(layout);
-  const maxTitlePt = Math.max(40, col1 - (MARGIN_PT + 8) - 8);
-  const estTitleW = Math.max(1, titleText.length) * 13 * 0.6;
-  const fittedTitlePt = estTitleW > maxTitlePt ? Math.max(6.5, 13 * (maxTitlePt / estTitleW)) : 13;
-
-  label(MARGIN_PT + 8, y + h - 13, L.title, 6);
-  label(MARGIN_PT + 8, y + 12, titleText, fittedTitlePt, true);
-  label(MARGIN_PT + 8, y + 3, L.footer(autoLayoutNameForPaper(layout.name, layout.paperSize), sheet, sheetCount), 5.5);
-
-  label(col1 + 6, y + h - 10, L.number, 5.5);
-  label(col1 + 6, y + h * 0.5 + 4, fields.drawingNumber || '', 9, true);
-  label(col1 + 6, y + h * 0.5 - 9, L.author, 5.5);
-  label(col1 + 6, y + 5, fields.author || '', 8);
-
-  label(col2 + 6, y + h - 10, L.scale, 5.5);
-  label(col2 + 6, y + h * 0.5 + 4, sheetScaleLabel(layout, lang), 9, true);
-  label(col2 + 6, y + h * 0.5 - 9, L.units, 5.5);
-  label(col2 + 6, y + 5, doc.settings.units.toUpperCase(), 8);
-
-  label(col3 + 6, y + h - 10, L.sheet, 5.5);
-  label(col3 + 6, y + h * 0.5 + 4, fields.revision ? `${layout.paperSize} ${L.rev} ${fields.revision}` : layout.paperSize, 8.5, true);
-  label(col3 + 6, y + h * 0.5 - 9, L.date, 5.5);
-  label(col3 + 6, y + 5, new Date().toISOString().slice(0, 10), 7.5);
+  const footer = L.footer(autoLayoutNameForPaper(layout.name, layout.paperSize), sheet, sheetCount);
+  for (const item of titleBlockTexts(doc, layout, pageW, footer, lang)) ops.push(textOp(item.text, item.x, item.y, item.sizePt, item.bold));
 }
 
 function renderLayoutPage(

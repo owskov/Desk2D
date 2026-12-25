@@ -251,3 +251,21 @@ describe('SVG for a cutter: nothing that is cut is dashed (krav 4)', () => {
     expect(cutGroup).not.toContain('stroke-dasharray');
   });
 });
+
+describe('tekst-hoejde-versal-02: an MTEXT bend note in an R12 file stays where it is shown', () => {
+  it('R12 writes it as one TEXT on the first line’s baseline (one text height below the MTEXT’s top corner)', () => {
+    const { doc } = parseDxfForLaser(makeBendPartDxf(), 'bukkedel.dxf');
+    const i = doc.entities.findIndex((e) => e.type === 'text' && e.text === 'BEND UP 90 R2');
+    expect(i).toBeGreaterThanOrEqual(0);
+    const t = doc.entities[i] as Extract<CadEntity, { type: 'text' }>;
+    // The same note as MTEXT: its top corner one height above the TEXT's baseline, so it shows in the same place.
+    doc.entities[i] = { ...t, type: 'mtext', position: { x: t.position.x, y: t.position.y + t.height }, width: 80, lineSpacing: 1.35 } as unknown as CadEntity;
+    const res = cleanDocumentForLaser(doc, getDefaultLaserProfile(), { overrides: KEEP_BENDS });
+    const { by } = written(writeLaserDxf(res, { ...getDefaultLaserProfile().output, format: 'R12' }).text);
+    const note = (by.get('BEND') ?? []).find((e) => e.type === 'text');
+    expect(note && note.type === 'text' && note.text).toBe('BEND UP 90 R2');
+    const p = (note as Extract<CadEntity, { type: 'text' }>).position;
+    expect(p.x).toBeCloseTo(t.position.x, 6);
+    expect(p.y).toBeCloseTo(t.position.y, 6);
+  });
+});

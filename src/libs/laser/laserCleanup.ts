@@ -2829,6 +2829,13 @@ function plainMText(text: string): string {
     .trim();
 }
 
+/** One TEXT line for an MTEXT, on the first line's baseline (where the MTEXT shows its first line). */
+function mtextAsR12Text(e: Extract<CadEntity, { type: 'mtext' }>): CadEntity {
+  const rot = e.rotation ?? 0;
+  const position = { x: e.position.x + Math.sin(rot) * e.height, y: e.position.y - Math.cos(rot) * e.height };
+  return { ...e, type: 'text', text: plainMText(e.text ?? ''), position, align: 'left', rotation: rot } as unknown as CadEntity;
+}
+
 /** Minimal, maximally compatible AutoCAD R12 (AC1009) ASCII DXF writer for cut geometry (plus non-cut mark layers). */
 export function writeLaserDxfR12(
   entities: readonly CadEntity[],
@@ -3031,10 +3038,9 @@ export function writeLaserDxfR12(
     m.entities.forEach((e, i) => {
       const own = m.entityLinetypes[i];
       ownLinetype = own ? ltName(own.linetype, own.linetypeName) : null;
-      // R12 has no MTEXT: a bend note written as MTEXT becomes one TEXT line, so the operator still reads it.
-      writeEntity(e.type === 'mtext'
-        ? ({ ...e, type: 'text', text: plainMText(e.text ?? ''), align: 'left', rotation: e.rotation ?? 0 } as unknown as CadEntity)
-        : e);
+      // R12 has no MTEXT: a bend note written as MTEXT becomes one TEXT line, so the operator still reads it. The
+      // MTEXT's position is its top-left corner; the TEXT sits on the first line's baseline, one text height below it.
+      writeEntity(e.type === 'mtext' ? mtextAsR12Text(e) : e);
     });
     ownLinetype = null;
   }
