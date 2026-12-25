@@ -1610,7 +1610,7 @@
   "cmdDesc::Create jogged radius dimension on circle or arc": "Créer une cote de rayon raccourcie sur un cercle ou un arc",
   "cmdDesc::Create multiline text annotation block": "Créer un bloc d'annotation texte multiligne",
   "cmdDesc::Create opaque background masking polygon": "Créer un polygone de masquage opaque d'arrière-plan",
-  "cmdDesc::Create parallel/concentric offset copies at exact distance": "Créer des copies décalées parallèles/concentriques à une distance exacte",
+  "cmdDesc::Create parallel/concentric offset copies at exact distance (source layer by default)": "Créer des copies décalées parallèles/concentriques à une distance exacte (sur le calque source par défaut)",
   "cmdDesc::Create radius dimension on circle or arc": "Créer une cote de rayon sur un cercle ou un arc",
   "cmdDesc::Create Rectangular, Polar, or Path pattern array of selected objects": "Créer un réseau rectangulaire, polaire ou le long d'une trajectoire des objets sélectionnés",
   "cmdDesc::Create single-line CAD text annotation": "Créer une annotation texte CAO monoligne",
@@ -6001,6 +6001,7 @@
   "prompt.offset.side": "(Dist.={v0}) Cliquez du côté où décaler :",
   "prompt.offset.next": "(Dist.={v0}) Sélectionnez l'objet suivant à décaler ou saisissez une nouvelle distance · Calque : courant :",
   "prompt.offset.nextSource": "(Dist.={v0}) Sélectionnez l'objet suivant à décaler ou saisissez une nouvelle distance · Calque : source :",
+  "prompt.offset.layer": "Indiquez l'option de calque pour les objets décalés {o0} <{d0}> :",
   "prompt.fillet.first": "(R={v0}) Sélectionnez la première ligne, le premier arc ou cercle {o0} :",
   "prompt.fillet.second": "(R={v0}) Sélectionnez la deuxième ligne, le deuxième arc ou cercle :",
   "prompt.fillet.radius": "Saisissez le rayon de raccord ({v0} ou plus) <{v1}> :",
@@ -10147,6 +10148,7 @@
   "LENGTHEN: Closed objects cannot be lengthened — use BREAK first to open it.": "LENGTHEN : les objets fermés ne peuvent pas être allongés — utilisez d’abord BREAK pour l’ouvrir.",
   "LENGTHEN: New length must be greater than zero.": "LENGTHEN : la nouvelle longueur doit être supérieure à zéro.",
   "LENGTHEN: Arc cannot be lengthened to a full circle.": "LENGTHEN : un arc ne peut pas être allongé en un cercle complet.",
+  "LENGTHEN: This spline cannot be lengthened accurately and was left unchanged.": "LENGTHEN : cette spline ne peut pas être allongée avec précision et est restée inchangée.",
   "LENGTHEN ({mode}={value}): Updated polyline.": "LENGTHEN ({mode}={value}) : la polyligne a été mise à jour.",
   "LENGTHEN ({mode}={value}): Updated spline.": "LENGTHEN ({mode}={value}) : la spline a été mise à jour.",
   "LENGTHEN ({mode}={value}): Updated polyline ({removed}).": "LENGTHEN ({mode}={value}) : la polyligne a été mise à jour ({removed}).",
@@ -10299,5 +10301,9 @@
   "paper sheets": "feuilles",
   "app.history::PLOT WINDOW: Cancelled — returned to the PDF dialog with your settings kept.": "PLOT WINDOW : Annulé — retour à la boîte de dialogue PDF avec vos paramètres conservés.",
   "app.history::PLOT WINDOW: Opposite corner must form a non-empty rectangle — click another corner.": "PLOT WINDOW : Le coin opposé doit former un rectangle non vide — cliquez sur un autre coin.",
-  "app.history::PLOT WINDOW: Area set ({width} × {height} {units}).": "PLOT WINDOW : Zone définie ({width} × {height} {units})."
+  "app.history::PLOT WINDOW: Area set ({width} × {height} {units}).": "PLOT WINDOW : Zone définie ({width} × {height} {units}).",
+  "option:OFFSET::Source layer": "Calque source",
+  "option:OFFSET::Current layer": "Calque courant",
+  "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET : Le calque « {layer} » est désactivé ou gelé — la nouvelle copie décalée ne sera pas visible tant que vous n'aurez pas activé ou libéré ce calque.",
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET : Saisissez Source (Calque source) ou Current (Calque courant) pour le calque de décalage."
 }

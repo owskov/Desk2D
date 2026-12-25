@@ -1573,7 +1573,7 @@
   "cmdDesc::Create jogged radius dimension on circle or arc": "为圆或圆弧创建折弯半径标注",
   "cmdDesc::Create multiline text annotation block": "创建多行文字注释块",
   "cmdDesc::Create opaque background masking polygon": "创建不透明背景遮罩多边形",
-  "cmdDesc::Create parallel/concentric offset copies at exact distance": "按精确距离创建平行/同心偏移副本",
+  "cmdDesc::Create parallel/concentric offset copies at exact distance (source layer by default)": "按精确距离创建平行/同心偏移副本（默认放在源图层）",
   "cmdDesc::Create radius dimension on circle or arc": "为圆或圆弧创建半径标注",
   "cmdDesc::Create Rectangular, Polar, or Path pattern array of selected objects": "创建选定对象的矩形、环形或路径阵列",
   "cmdDesc::Create single-line CAD text annotation": "创建单行 CAD 文字注释",
@@ -5991,6 +5991,7 @@
   "prompt.offset.side": "(距离={v0}) 单击要偏移的一侧：",
   "prompt.offset.next": "(距离={v0}) 选择下一个要偏移的对象或输入新距离 · 图层：当前图层：",
   "prompt.offset.nextSource": "(距离={v0}) 选择下一个要偏移的对象或输入新距离 · 图层：源图层：",
+  "prompt.offset.layer": "指定偏移对象的图层选项 {o0} <{d0}>：",
   "prompt.fillet.first": "(R={v0}) 选择第一条直线、圆弧或圆 {o0}：",
   "prompt.fillet.second": "(R={v0}) 选择第二条直线、圆弧或圆：",
   "prompt.fillet.radius": "输入圆角半径（{v0} 或更大）<{v1}>：",
@@ -10196,6 +10197,7 @@
   "LENGTHEN: Closed objects cannot be lengthened — use BREAK first to open it.": "LENGTHEN：无法拉长闭合对象 — 请先使用 BREAK 将其打开。",
   "LENGTHEN: New length must be greater than zero.": "LENGTHEN：新长度必须大于零。",
   "LENGTHEN: Arc cannot be lengthened to a full circle.": "LENGTHEN：无法将圆弧拉长成完整的圆。",
+  "LENGTHEN: This spline cannot be lengthened accurately and was left unchanged.": "LENGTHEN：无法精确拉长此样条曲线，已保持不变。",
   "LENGTHEN ({mode}={value}): Updated polyline.": "LENGTHEN ({mode}={value})：已更新多段线。",
   "LENGTHEN ({mode}={value}): Updated spline.": "LENGTHEN ({mode}={value})：已更新样条曲线。",
   "LENGTHEN ({mode}={value}): Updated polyline ({removed}).": "LENGTHEN ({mode}={value})：已更新多段线（{removed}）。",
@@ -10367,5 +10369,9 @@
   "paper sheets": "张纸",
   "app.history::PLOT WINDOW: Cancelled — returned to the PDF dialog with your settings kept.": "PLOT WINDOW：已取消 — 已返回 PDF 对话框并保留您的设置。",
   "app.history::PLOT WINDOW: Opposite corner must form a non-empty rectangle — click another corner.": "PLOT WINDOW：对角点必须构成非空矩形 — 请单击另一个角点。",
-  "app.history::PLOT WINDOW: Area set ({width} × {height} {units}).": "PLOT WINDOW：已设置区域（{width} × {height} {units}）。"
+  "app.history::PLOT WINDOW: Area set ({width} × {height} {units}).": "PLOT WINDOW：已设置区域（{width} × {height} {units}）。",
+  "option:OFFSET::Source layer": "源图层",
+  "option:OFFSET::Current layer": "当前图层",
+  "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET：图层“{layer}”已关闭或冻结——在打开或解冻该图层之前，新的偏移副本不可见。",
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET：请为偏移图层输入 Source（源图层）或 Current（当前图层）。"
 }

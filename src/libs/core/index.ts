@@ -6,6 +6,7 @@ export * from './pointMarker';
 export * from './coords';
 export * from './lengthFractions';
 export * from './commandComma';
+export * from './offsetLayer';
 export * from './entityOps';
 export * from './snap';
 export * from './modifyOps';

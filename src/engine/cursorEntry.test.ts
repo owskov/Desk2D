@@ -79,7 +79,7 @@ const rows: Row[] = [
   { prompt: 'DONUT Enter inside diameter:', kind: 'none', start: 'DONUT', flow: [I('D')] },
   { prompt: 'DONUT Enter outside diameter (current *):', kind: 'none', start: 'DONUT', flow: [I('5')] },
   { prompt: 'DONUT Enter outside diameter:', kind: 'none', start: 'DONUT', flow: [I('D'), I('5')] },
-  { prompt: 'OFFSET Specify distance <*> or click object · Layer: Current [Source/Current]:', kind: 'none', start: 'OFFSET' },
+  { prompt: 'OFFSET Specify distance <*> or click object · Layer: Source [Source/Current]:', kind: 'none', start: 'OFFSET' },
   { prompt: 'OFFSET (Dist=*) Select object or enter distance · Layer: * [Source/Current]:', kind: 'none', start: 'OFFSET', flow: [I('S')] },
   { prompt: 'OFFSET (Dist=*) Select next object to offset or type new distance · Layer: *', kind: 'none', start: 'OFFSET', flow: [P(0, 25), P(0, 40)] },
   { prompt: 'TEXT Specify start point (Height=*) or [Height/Center]:', kind: 'none', start: 'TEXT' },

@@ -1610,7 +1610,7 @@
   "cmdDesc::Create jogged radius dimension on circle or arc": "Crear cota de radio con recodo en círculo o arco",
   "cmdDesc::Create multiline text annotation block": "Crear bloque de anotación de texto de líneas múltiples",
   "cmdDesc::Create opaque background masking polygon": "Crear polígono opaco de cobertura de fondo",
-  "cmdDesc::Create parallel/concentric offset copies at exact distance": "Crear copias paralelas/concéntricas desfasadas a una distancia exacta",
+  "cmdDesc::Create parallel/concentric offset copies at exact distance (source layer by default)": "Crear copias paralelas/concéntricas desfasadas a una distancia exacta (en la capa de origen de forma predeterminada)",
   "cmdDesc::Create radius dimension on circle or arc": "Crear cota de radio en un círculo o arco",
   "cmdDesc::Create Rectangular, Polar, or Path pattern array of selected objects": "Crear matriz rectangular, polar o de camino de los objetos seleccionados",
   "cmdDesc::Create single-line CAD text annotation": "Crear anotación de texto CAD en una línea",
@@ -6001,6 +6001,7 @@
   "prompt.offset.side": "(Dist.={v0}) Haga clic en el lado hacia el que desfasar:",
   "prompt.offset.next": "(Dist.={v0}) Seleccione el siguiente objeto que desea desfasar o escriba una nueva distancia · Capa: actual:",
   "prompt.offset.nextSource": "(Dist.={v0}) Seleccione el siguiente objeto que desea desfasar o escriba una nueva distancia · Capa: origen:",
+  "prompt.offset.layer": "Indique la opción de capa para objetos desfasados {o0} <{d0}>:",
   "prompt.fillet.first": "(R={v0}) Seleccione primera línea, arco o círculo {o0}:",
   "prompt.fillet.second": "(R={v0}) Seleccione segunda línea, arco o círculo:",
   "prompt.fillet.radius": "Introduzca el radio de empalme ({v0} o más) <{v1}>:",
@@ -10147,6 +10148,7 @@
   "LENGTHEN: Closed objects cannot be lengthened — use BREAK first to open it.": "LENGTHEN: No se pueden alargar objetos cerrados; use BREAK primero para abrirlo.",
   "LENGTHEN: New length must be greater than zero.": "LENGTHEN: La nueva longitud debe ser mayor que cero.",
   "LENGTHEN: Arc cannot be lengthened to a full circle.": "LENGTHEN: Un arco no puede alargarse hasta formar un círculo completo.",
+  "LENGTHEN: This spline cannot be lengthened accurately and was left unchanged.": "LENGTHEN: Esta spline no puede alargarse con precisión y se dejó sin cambios.",
   "LENGTHEN ({mode}={value}): Updated polyline.": "LENGTHEN ({mode}={value}): Se actualizó la polilínea.",
   "LENGTHEN ({mode}={value}): Updated spline.": "LENGTHEN ({mode}={value}): Se actualizó la spline.",
   "LENGTHEN ({mode}={value}): Updated polyline ({removed}).": "LENGTHEN ({mode}={value}): Se actualizó la polilínea ({removed}).",
@@ -10299,5 +10301,9 @@
   "paper sheets": "hojas",
   "app.history::PLOT WINDOW: Cancelled — returned to the PDF dialog with your settings kept.": "PLOT WINDOW: Cancelado — se volvió al cuadro de diálogo de PDF conservando su configuración.",
   "app.history::PLOT WINDOW: Opposite corner must form a non-empty rectangle — click another corner.": "PLOT WINDOW: La esquina opuesta debe formar un rectángulo no vacío — haga clic en otra esquina.",
-  "app.history::PLOT WINDOW: Area set ({width} × {height} {units}).": "PLOT WINDOW: Área definida ({width} × {height} {units})."
+  "app.history::PLOT WINDOW: Area set ({width} × {height} {units}).": "PLOT WINDOW: Área definida ({width} × {height} {units}).",
+  "option:OFFSET::Source layer": "Capa de origen",
+  "option:OFFSET::Current layer": "Capa actual",
+  "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET: La capa \"{layer}\" está desactivada o inutilizada — la nueva copia desfasada no será visible hasta que usted active o reutilice esa capa.",
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Escriba Source (Capa de origen) o Current (Capa actual) para la capa de desfase."
 }
