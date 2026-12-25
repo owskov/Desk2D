@@ -555,6 +555,7 @@ import { lockedRefusalLine, lockedSkippedLine, splitLocked, unlockedLayersLine, 
 import { commandHistoryLine, drawingCounts, languageSwitchedLine, purgeFoundText } from '@core/commandDisplay';
 import { languageUnavailableNotice, rememberLanguageForOffline, startupLanguageUnavailableNotice } from '@core/localeOffline';
 import { openReplacementsLine, pastedReplacementsLine, pasteNameCaseParts, type OpenReplacements } from '@core/openReplacements';
+import { blockClipOpenNote } from '@core/blockClip';
 import { addPastedTables } from '@core/pasteTables';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
 import {
@@ -10075,12 +10076,15 @@ export const App: React.FC = () => {
         let dwgRecoveryWarning: string | null = null;
         // What reading replaced (linetypes, hatch patterns, solid fills, meshes): one line after "Opened".
         let replacedLine: string | null = null;
+        // Block clips not shown as the file has them, or not read (blok-beskaering-01): said on the file card.
+        let openedReplaced: OpenReplacements | undefined;
         if (!asDxf && lower.endsWith('.dwg')) {
           appendLogs([`Decoding binary DWG "${file.name}"...`]);
           const buf = await file.arrayBuffer();
           const result = await parseDwg(buf, file.name);
           opened = result.doc;
           replacedLine = openReplacementsLine(file.name, result.replaced);
+          openedReplaced = result.replaced;
           // An opened DWG is never overwritten, not even an R2000 one (director, 24/12): it may be a customer's or a
           // supplier's original, and Desk2D does not yet write everything back (such as sheet viewports). The first
           // save goes to a new file; that file is the drawing's own file from then on.
@@ -10176,6 +10180,7 @@ export const App: React.FC = () => {
             const result = await parseDwg(buf, file.name);
             opened = result.doc;
             replacedLine = openReplacementsLine(file.name, result.replaced);
+            openedReplaced = result.replaced;
             const blockCount = Object.keys(opened.blocks).length;
             const paperCount = opened.layouts.reduce((acc, l) => acc + (l.paperEntities?.length ?? 0), 0);
             if (result.recoveredWithError) {
@@ -10200,6 +10205,7 @@ export const App: React.FC = () => {
             if (controller.signal.aborted) throw new DxfImportCancelledError();
             opened = dxfRes.doc;
             replacedLine = openReplacementsLine(file.name, dxfRes.replaced);
+            openedReplaced = dxfRes.replaced;
             const blockCount = Object.keys(opened.blocks).length;
             const paperCount = opened.layouts.reduce((acc, l) => acc + (l.paperEntities?.length ?? 0), 0);
             const parts: string[] = dxfInDwg ? ['DXF detected inside .dwg'] : [];
@@ -10273,6 +10279,7 @@ export const App: React.FC = () => {
         const picturesNote = missingPictures.length
           ? formatUi(tUi(missingPictures.length === 1 ? 'imageLink.open.one' : 'imageLink.open.many', uiLang), { n: missingPictures.length, names: missingPictures.join(', ') })
           : '';
+        const clipNote = blockClipOpenNote(openedReplaced?.blockClips, file.name, uiLang) ?? '';
         // A sheet the file gives no paper for keeps a guessed size, and the user is told (toast-over-gembanner-01, S4).
         const guessedSheets = guessedSheetPapers(opened);
         const paperOf = (name: string) => opened.layouts.find((l) => l.name === name)?.paperSize ?? '';
@@ -10282,13 +10289,14 @@ export const App: React.FC = () => {
             : formatUi(tUi('sheetPaper.guessed.many', uiLang), {
               file: file.name, n: guessedSheets.length, list: guessedSheets.map((n) => `${n} (${paperOf(n)})`).join(', '),
             });
-        const openNotice = [releasedNote, picturesNote, guessedNote].filter(Boolean).join(' ');
+        const openNotice = [releasedNote, picturesNote, clipNote, guessedNote].filter(Boolean).join(' ');
         writeLogs([
           ...(dwgRecoveryWarning ? [dwgRecoveryWarning] : []),
           `Opened "${file.name}" (${drawingCounts(opened.entities.length, opened.layers.length)})${extraMsg}.`,
           ...(replacedLine ? [replacedLine] : []),
           ...(releasedNote ? [releasedNote] : []),
           ...(picturesNote ? [picturesNote] : []),
+          ...(clipNote ? [clipNote] : []),
           ...(guessedNote ? [guessedNote] : []),
         ], true);
         if (openNotice) {

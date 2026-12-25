@@ -1760,6 +1760,7 @@ function renderModelPaneScene(
     overlay.selectedIds,
     includeHoverInScene && isActivePane ? overlay.hoveredId : null,
   );
+  if (doc.settings.clipFrame) drawClipFrames(ctx, doc, toScreen, isDark);
 
   // Parametric Constraint Badges (conflict-aware, layout-cached), DWG Compare, Trace Overlays & UCS Icon
   if (doc.settings.showConstraints !== false && (doc.constraints?.length ?? 0) > 0) {
@@ -2377,6 +2378,29 @@ function drawUcsIcon(ctx: CanvasRenderingContext2D, x: number, y: number, isDark
   // Origin square
   ctx.strokeStyle = isDark ? '#94a3b8' : '#475569';
   ctx.strokeRect(-3.5, -3.5, 7, 7);
+  ctx.restore();
+}
+
+/**
+ * XCLIP › Frame (blok-beskaering-01): the clip boundary of each clipped block, Xref and image in model space, dashed,
+ * on screen only (plot, PDF and SVG never draw it).
+ */
+function drawClipFrames(ctx: CanvasRenderingContext2D, doc: CadDocument, toScreen: (p: Point2D) => Point2D, isDark: boolean): void {
+  ctx.save();
+  ctx.setLineDash([6, 4]);
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = isDark ? 'rgba(125, 211, 252, 0.9)' : 'rgba(2, 132, 199, 0.9)';
+  for (const e of doc.entities) {
+    if ((e.type !== 'insert' && e.type !== 'xref' && e.type !== 'image') || !e.clipPolygon || e.clipPolygon.length < 3) continue;
+    if (!isEntityVisible(e, doc)) continue;
+    ctx.beginPath();
+    e.clipPolygon.forEach((p, i) => {
+      const q = toScreen(p);
+      if (i === 0) ctx.moveTo(q.x, q.y); else ctx.lineTo(q.x, q.y);
+    });
+    ctx.closePath();
+    ctx.stroke();
+  }
   ctx.restore();
 }
 
