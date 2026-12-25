@@ -114,12 +114,12 @@ function widthFactorOf(e: CadEntity, doc: CadDocument): number {
 
 /** The text as it is shown (fields evaluated, MTEXT codes removed), one entry per line. */
 function shownLines(e: CadEntity, doc: CadDocument): string[] {
-  if (e.type === 'text') return [evaluateFieldText(e.fieldExpr || e.text, doc, e)];
+  if (e.type === 'text') return [evaluateFieldText(e.fieldExpr || e.text, doc, e, { space: 'model' })];
   if (e.type === 'mtext') {
-    const raw = evaluateFieldText(e.fieldExpr || e.text, doc, e).replace(/\\P/g, '\n');
+    const raw = evaluateFieldText(e.fieldExpr || e.text, doc, e, { space: 'model' }).replace(/\\P/g, '\n');
     return (hasRichMTextCodes(raw) ? richMTextToPlain(raw) : raw).split('\n');
   }
-  if (e.type === 'arctext') return [evaluateFieldText(e.text, doc, e)];
+  if (e.type === 'arctext') return [evaluateFieldText(e.text, doc, e, { space: 'model' })];
   return [];
 }
 

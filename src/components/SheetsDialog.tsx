@@ -38,6 +38,7 @@ import {
   VIEWPORT_SCALE_PRESETS,
 } from '@core/paperSheet';
 import { getRasterImageReadyRev, renderCadScene, screenToWorld, subscribeRasterImageReady, viewportFitBox, worldToScreen } from '@renderer/canvasRenderer';
+import { refreshDocumentFields } from '@scripting/index';
 import { exportMultiLayoutPdf, summarizePdfExportSimplifications } from '@export/index';
 import { notePdfExportOutcome } from '@core/resultFeedback';
 import { DecimalInput } from './DecimalInput';
@@ -298,7 +299,11 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
       return;
     }
     setNameTakenFor(null);
-    updateLayout(activeLayout.id, (l) => ({ ...l, name: trimmed }));
+    const layoutId = activeLayout.id;
+    onCommitDoc(
+      (d) => refreshDocumentFields({ ...d, layouts: d.layouts.map((l) => (l.id === layoutId ? { ...l, name: trimmed } : l)) }),
+      true,
+    );
     onLog([historyLine('LAYOUT: Renamed sheet "{from}" to "{to}".', { from: activeLayout.name, to: trimmed })]);
   };
 
@@ -360,7 +365,14 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
     if (!activeLayout) return;
     const name = autoLayoutNameForPaper(activeLayout.name, paperSize);
     const keep = name === activeLayout.name || sheetNameTaken(doc.layouts, name, activeLayout.id, reservedNames);
-    updateLayout(activeLayout.id, (l) => ({ ...l, paperSize, name: keep ? l.name : name }));
+    const layoutId = activeLayout.id;
+    onCommitDoc(
+      (d) => {
+        const next = { ...d, layouts: d.layouts.map((l) => (l.id === layoutId ? { ...l, paperSize, name: keep ? l.name : name } : l)) };
+        return keep ? next : refreshDocumentFields(next);
+      },
+      true,
+    );
   };
 
   const startViewportPlacement = () => {
