@@ -9513,6 +9513,6 @@
   "color::Magenta": "Magenta",
   "color::Gray": "Gris",
   "color::Light Gray": "Gris clair",
-  "color::Dark Slate": "Ardoise foncé",
+  "color::Dark Slate": "Ardoise foncée",
   "The selected objects are on locked layers (read-only).": "Les objets sélectionnés se trouvent sur des calques verrouillés (lecture seule)."
 }
