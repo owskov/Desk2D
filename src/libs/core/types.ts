@@ -546,6 +546,21 @@ export interface TextEntity extends BaseEntity {
   fieldExpr?: string;
   /** Source ID of a field label in the isolated Block Editor canvas. */
   blockEditorFieldSourceId?: string;
+  /**
+   * A field made before its block exists (ATTDEF on the drawing). The text shows the field name; BLOCK makes it a
+   * field of the new block. Saved as ATTDEF in DXF and DWG.
+   */
+  attDef?: FreeFieldDef;
+}
+
+/** The field part of a free ATTDEF: its name is the text, its place, size and style are those of the text. */
+export interface FreeFieldDef {
+  tag: string;
+  prompt: string;
+  defaultValue: string;
+  invisible?: boolean;
+  constant?: boolean;
+  otherFlags?: number;
 }
 
 export interface MTextEntity extends BaseEntity {

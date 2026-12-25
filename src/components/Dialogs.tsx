@@ -38,6 +38,8 @@ import {
   DESK2D_MS_STORE_APP_URL,
   DefaultDrawingFormat,
   describeBlockContents,
+  askedBlockFields,
+  readAskEachCopy,
   DimStyle,
   DrawingSettings,
   DwgCompareResult,
@@ -222,8 +224,14 @@ interface DialogsProps {
   /** ARRAYEDIT: update an existing associative array from the same Array dialog (dialogTab `edit:<arrayId>`). */
   onUpdateArray?: (arrayId: string, patch: Partial<AssociativeArrayMeta>) => void;
   onCreateBlock: (name: string, description: string, basePoint: Point2D, convertSelection: boolean, allowRedefine?: boolean) => void;
-  onInsertBlock: (name: string, pos: Point2D, scaleX: number, scaleY: number, rotDeg: number) => void;
-  onStartPlaceBlock?: (name: string, scaleX: number, scaleY: number, rotDeg: number) => void;
+  onInsertBlock: (name: string, pos: Point2D, scaleX: number, scaleY: number, rotDeg: number, fieldValues?: Record<string, string>) => void;
+  onStartPlaceBlock?: (
+    name: string,
+    scaleX: number,
+    scaleY: number,
+    rotDeg: number,
+    fieldEntry?: { values: Record<string, string>; ask: boolean },
+  ) => void;
   onStartPlaceSymbol?: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number) => void;
   /** Canvas-first placement with ghost + OSNAP for annotation objects built in a dialog. */
   onStartPlaceEntities?: (req: PlaceEntitiesRequest) => void;
@@ -1859,8 +1867,8 @@ const BlockInsertModal: React.FC<{
   defaultPos: Point2D;
   activeBeditBlock: string | null;
   onClose: () => void;
-  onInsert: (name: string, pos: Point2D, sx: number, sy: number, rotDeg: number) => void;
-  onStartPlace?: (name: string, sx: number, sy: number, rotDeg: number) => void;
+  onInsert: (name: string, pos: Point2D, sx: number, sy: number, rotDeg: number, fieldValues?: Record<string, string>) => void;
+  onStartPlace?: (name: string, sx: number, sy: number, rotDeg: number, fieldEntry?: { values: Record<string, string>; ask: boolean }) => void;
   onOpenSymbolLibrary?: () => void;
 }> = ({ doc, defaultPos, activeBeditBlock, onClose, onInsert, onStartPlace, onOpenSymbolLibrary }) => {
   const { tr, lang } = useUiI18n();
@@ -1874,6 +1882,16 @@ const BlockInsertModal: React.FC<{
   const [sx, setSx] = useState(1);
   const [sy, setSy] = useState(1);
   const [rot, setRot] = useState(0);
+  // insert-feltvaerdier-01: the block's fields, filled in before placing (constant ones are shown, not asked).
+  const blk = selected ? doc.blocks[selected] : undefined;
+  const fields = askedBlockFields(blk);
+  const constantFields = (blk?.attDefs ?? []).filter((a) => a.constant);
+  const [typed, setTyped] = useState<Record<string, Record<string, string>>>({});
+  const [askEachCopy, setAskEachCopy] = useState(readAskEachCopy);
+  const valuesFor = (name: string) => {
+    const own = typed[name] ?? {};
+    return Object.fromEntries(askedBlockFields(doc.blocks[name]).map((f) => [f.key, own[f.key] ?? f.defaultValue]));
+  };
 
   return (
     <>
@@ -1908,6 +1926,39 @@ const BlockInsertModal: React.FC<{
             <label>{tr("Scale X")}<NumberInput step={0.1} value={sx} onChange={(e) => setSx(Number(e.target.value))} /></label>
             <label>{tr("Scale Y")}<NumberInput step={0.1} value={sy} onChange={(e) => setSy(Number(e.target.value))} /></label>
             <label className="span-2">{tr("Rotation (degrees)")}<NumberInput angle step={15} value={rot} onChange={(e) => setRot(Number(e.target.value))} /></label>
+            {(fields.length > 0 || constantFields.length > 0) && (
+              <fieldset className="span-2 insert-fields" data-testid="insert-fields">
+                <legend>{tr("Field values of the new copy")}</legend>
+                {fields.map((f) => (
+                  <label key={f.key} className="insert-field-row">
+                    <span>
+                      {f.prompt}
+                      {f.prompt !== f.tag && <code className="insert-field-tag"> {f.tag}</code>}
+                      {f.invisible && <em className="insert-field-note"> · {tr("hidden on the drawing", "insert-field")}</em>}
+                    </span>
+                    <input
+                      type="text"
+                      data-testid={`insert-field-${f.key}`}
+                      value={valuesFor(selected)[f.key] ?? ''}
+                      placeholder={f.defaultValue}
+                      onChange={(e) => setTyped((t) => ({ ...t, [selected]: { ...(t[selected] ?? {}), [f.key]: e.target.value } }))}
+                    />
+                  </label>
+                ))}
+                {constantFields.map((a) => (
+                  <div key={`c:${a.tag}`} className="insert-field-row insert-field-fixed">
+                    <span>{a.tag}</span>
+                    <span>{a.defaultValue} <em className="insert-field-note">· {tr("fixed value", "insert-field")}</em></span>
+                  </div>
+                ))}
+                {fields.length > 0 && onStartPlace && (
+                  <label className="check-inline">
+                    <input type="checkbox" data-testid="insert-ask-each-copy" checked={askEachCopy} onChange={(e) => setAskEachCopy(e.target.checked)} />
+                    {tr("Ask for the values at each further copy (Enter keeps the last values)")}
+                  </label>
+                )}
+              </fieldset>
+            )}
           </>
         )}
       </div>
@@ -1947,7 +1998,7 @@ const BlockInsertModal: React.FC<{
                 className="btn-secondary"
                 data-commit=""
                 onClick={() => {
-                  onInsert(selected, { x: px, y: py }, sx || 1, sy || 1, rot);
+                  onInsert(selected, { x: px, y: py }, sx || 1, sy || 1, rot, fields.length ? valuesFor(selected) : undefined);
                   onClose();
                 }}
               >
@@ -1959,10 +2010,11 @@ const BlockInsertModal: React.FC<{
               className="btn-primary"
               disabled={!selected}
               onClick={() => {
+                const values = fields.length ? valuesFor(selected) : undefined;
                 if (onStartPlace && selected) {
-                  onStartPlace(selected, sx || 1, sy || 1, rot);
+                  onStartPlace(selected, sx || 1, sy || 1, rot, values ? { values, ask: askEachCopy } : undefined);
                 } else {
-                  onInsert(selected, { x: px, y: py }, sx || 1, sy || 1, rot);
+                  onInsert(selected, { x: px, y: py }, sx || 1, sy || 1, rot, values);
                 }
                 onClose();
               }}

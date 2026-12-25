@@ -147,6 +147,8 @@ import {
   resolveCommandName,
   type TableEntity,
   attributeDefaultValues,
+  newCopyValues,
+  perCopyBlockFields,
   lengthReadingLine,
   parseAngleExpr,
   withInputUnits,
@@ -319,6 +321,11 @@ export interface ActiveCommandState {
   pendingEntity?: CadEntity;
   /** PLACEBLOCK started from the Symbol Library palette: when it ends nothing stays selected (the next smart tool starts verb-first). */
   fromSymbolLibrary?: boolean;
+  /**
+   * PLACEBLOCK from the INSERT dialog (insert-feltvaerdier-01): the field values the next copy gets (the dialog's, then
+   * the last ones typed), and whether the value box asks for them at each further copy.
+   */
+  blockValues?: { values: Record<string, string>; ask: boolean };
   /** Payload for Block Editor / Attributes / XREF canvas flows (blockXrefCommands.ts). */
   blockXref?: BlockXrefPayload;
   /** PLACEENTITIES: prepared annotation entities that follow the cursor as a ghost until clicked.
@@ -490,6 +497,7 @@ export function createPlaceBlockCommandState(
   scaleY = 1,
   rotDeg = 0,
   pendingBlockDef?: BlockDefinition,
+  blockValues?: { values: Record<string, string>; ask: boolean },
 ): ActiveCommandState {
   const sx = Number.isFinite(scaleX) && scaleX !== 0 ? scaleX : 1;
   const sy = Number.isFinite(scaleY) && scaleY !== 0 ? scaleY : 1;
@@ -500,10 +508,65 @@ export function createPlaceBlockCommandState(
     mode: 'PLACE',
     pendingText: blockName,
     ...(pendingBlockDef ? { pendingBlockDef } : {}),
+    ...(blockValues ? { blockValues: { values: { ...blockValues.values }, ask: blockValues.ask } } : {}),
     numbers: [sx, sy, rot],
     points: [],
     prompt: placeBlockPrompt(blockName, sx, sy, rot, 0),
     options: PLACEBLOCK_OPTIONS,
+  };
+}
+
+/** PLACEBLOCK mode while the value box of the copy just placed is open (insert-feltvaerdier-01). */
+export const PLACEBLOCK_FIELD_VALUES = 'FIELD_VALUES';
+
+/**
+ * The value box at the copy just placed: Enter writes the typed values to that copy (part of the same undo step, so one
+ * Ctrl+Z removes the copy with its values) and the next copies get them too. `stopAsking` turns the box off.
+ */
+export function applyPlaceBlockFieldValues(
+  state: ActiveCommandState,
+  values: Readonly<Record<string, string>>,
+  stopAsking = false,
+): CommandActionResult {
+  if (state.name !== 'PLACEBLOCK' || !state.blockValues) return { nextState: state };
+  const insertId = state.mode === PLACEBLOCK_FIELD_VALUES ? state.entityIds?.[0] : undefined;
+  const merged = { ...state.blockValues.values, ...values };
+  const nextState: ActiveCommandState = {
+    ...state,
+    mode: 'PLACE',
+    entityIds: undefined,
+    blockValues: { values: merged, ask: state.blockValues.ask && !stopAsking },
+  };
+  const blockName = state.pendingText ?? '';
+  const logs = stopAsking ? ['PLACEBLOCK: Field values are no longer asked for: new copies get the last values.'] : [];
+  if (!insertId) return { nextState, logs };
+  const changes = Object.entries(values);
+  const summary = changes.map(([k, v]) => `${k} = "${v}"`).join(', ');
+  return {
+    nextState,
+    docPatch: (d) => {
+      const at = d.entities.findIndex((e) => e.id === insertId && e.type === 'insert');
+      if (at < 0 || changes.length === 0) return d;
+      const ins = d.entities[at] as InsertEntity;
+      const asked = new Set(perCopyBlockFields(d.blocks[ins.blockName]).map((f) => f.key));
+      const next = { ...(ins.attributes ?? {}) };
+      let changed = false;
+      for (const [k, v] of changes) {
+        if (!asked.has(k) || next[k] === v) continue;
+        next[k] = v;
+        changed = true;
+      }
+      if (!changed) return d;
+      const entities = d.entities.slice();
+      entities[at] = { ...ins, attributes: next };
+      return { ...d, entities };
+    },
+    pushUndo: false,
+    amendsLastStep: true,
+    logs: [
+      ...(summary ? [historyLine('PLACEBLOCK: Copy {n} of "{name}": {values}.', { n: state.step ?? 0, name: blockName, values: summary })] : []),
+      ...logs,
+    ],
   };
 }
 
@@ -1156,6 +1219,11 @@ export interface CommandActionResult {
    */
   preSolved?: boolean;
   pushUndo?: boolean;
+  /**
+   * With pushUndo false: the patch completes the last undo step (the values typed for the copy just placed), so one
+   * Ctrl+Z still removes the copy with its values, and the drawing counts as changed.
+   */
+  amendsLastStep?: boolean;
   /** Descriptive label recorded on the Undo stack so Ctrl+Z / UNDO reports what was undone. */
   undoLabel?: string;
   /** Structured post-action feedback for the Outcome Strip and PASS 2 canvas flash. */
@@ -3469,7 +3537,8 @@ function handleCommandPointInner(
         };
       }
     }
-    const attributes = attributeDefaultValues(blockDef.attDefs);
+    // From the INSERT dialog the copy gets the values typed there (then the last ones typed in the value box).
+    const attributes = state.blockValues ? newCopyValues(blockDef, state.blockValues.values) : attributeDefaultValues(blockDef.attDefs);
     // Electrical symbols get the next free reference designator (F1, S1, H1, H2 …) instead of "H?"
     const designatorPrefix = attributes && attributes.TAG?.endsWith('?') ? getDesignatorPrefix(blockDef) : null;
     const designator = designatorPrefix ? nextFreeDesignator(doc, designatorPrefix) : null;
@@ -3486,11 +3555,14 @@ function handleCommandPointInner(
     };
     const placedCount = (state.step ?? 0) + 1;
     const pendingDef = state.pendingBlockDef;
+    // insert-feltvaerdier-01: the first copy has the dialog's values; each further copy gets a value box at it.
+    const askNow = Boolean(state.blockValues?.ask) && placedCount > 1 && perCopyBlockFields(blockDef).length > 0;
     return {
       nextState: {
         ...state,
         step: placedCount,
-        mode: 'PLACE',
+        mode: askNow ? PLACEBLOCK_FIELD_VALUES : 'PLACE',
+        entityIds: askNow ? [ins.id] : undefined,
         basePoint: worldPt,
         prompt: placeBlockPrompt(blockName, sx, sy, rotDeg, placedCount),
       },
@@ -6844,6 +6916,20 @@ function handleCommandInputInner(
     const sy = state.numbers?.[1] ?? sx;
     const rotDeg = state.numbers?.[2] ?? 0;
     const makePrompt = (nsx: number, nsy: number, nrot: number, count: number) => placeBlockPrompt(blockName, nsx, nsy, nrot, count);
+    // ASK turns the value box at each new copy on or off (insert-feltvaerdier-01).
+    if (state.blockValues && (upper === 'ASK' || upper === 'ASKOFF' || upper === 'ASKON')) {
+      const ask = upper === 'ASK' ? !state.blockValues.ask : upper === 'ASKON';
+      return {
+        nextState: { ...state, mode: 'PLACE', entityIds: undefined, blockValues: { ...state.blockValues, ask } },
+        logs: [ask ? 'PLACEBLOCK: Field values are asked for at each new copy.' : 'PLACEBLOCK: Field values are no longer asked for: new copies get the last values.'],
+      };
+    }
+    // The value box of the last copy is open: an empty Enter keeps its values; anything else works as while placing.
+    if (state.mode === PLACEBLOCK_FIELD_VALUES) {
+      const placing: ActiveCommandState = { ...state, mode: 'PLACE', entityIds: undefined };
+      if (!trimmed) return { nextState: placing, logs: [] };
+      return handleCommandInputInner(placing, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta);
+    }
 
     // Palette ⟲ 90° / ⇋ Flip pressed while the Angle…/Scale… prompt is open: leave the prompt and apply them.
     if ((state.mode === 'ROTATE_INPUT' || state.mode === 'SCALE_INPUT') && /^(R|R90|R-90|R270|F|FLIP)$/.test(upper)) {
@@ -9179,6 +9265,9 @@ export function computeCommandPreview(
         const sx = state.numbers?.[0] ?? 1;
         const sy = state.numbers?.[1] ?? sx;
         const rotDeg = state.numbers?.[2] ?? 0;
+        // The ghost shows the values the next copy gets (the last ones typed), not the block's defaults.
+        const blockDef = doc.blocks[blockName] ?? state.pendingBlockDef;
+        const attributes = state.blockValues && blockDef ? newCopyValues(blockDef, state.blockValues.values) : undefined;
         entities.push({
           ...base(),
           type: 'insert',
@@ -9187,6 +9276,7 @@ export function computeCommandPreview(
           scaleX: sx,
           scaleY: sy,
           rotation: rotDeg * DEG2RAD,
+          ...(attributes ? { attributes } : {}),
         });
       }
       break;

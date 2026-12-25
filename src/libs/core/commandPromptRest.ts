@@ -52,6 +52,8 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.wblock.clickObjectsSave", "Click the objects to save (click again to deselect), then press Enter:"],
   // ATTDEF
   ["prompt.attdef.clickWhereNew", "Click where the new field \"{t0}\" goes on the block (Esc = cancel):"],
+  ["prompt.attdef.clickWhereFree", "Click where the field \"{t0}\" goes on the drawing (Esc = cancel):"],
+  ["prompt.attdef.nextFreeField", "Next field: type NAME or NAME=default, or press Enter when done:"],
   // DYNBLOCKEDITOR
   ["prompt.dynblockeditor.clickBlockPlace", "Click the block to place the \"{t0}\" grip (above side moves):"],
   ["prompt.dynblockeditor.clickBlockPlace2", "Click the block to place the \"{t0}\" grip (right side moves):"],
