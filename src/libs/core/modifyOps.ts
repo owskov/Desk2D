@@ -2148,7 +2148,7 @@ export function purgeDocument(
   removedBlocks: string[];
 } {
   const usedLayers = new Set<string>(['0', tableNameKey(doc.currentLayer)]);
-  const configuredDimLayer = doc.settings.dimLayer?.trim();
+  const configuredDimLayer = doc.settings?.dimLayer?.trim();
   if (configuredDimLayer && configuredDimLayer !== DIM_LAYER_CURRENT) {
     usedLayers.add(tableNameKey(configuredDimLayer));
   }

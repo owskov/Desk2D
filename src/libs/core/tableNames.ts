@@ -207,9 +207,9 @@ function renameLayer(doc: CadDocument, isFrom: NameMatch, to: string): CadDocume
   const layerStates = doc.layerStates?.map((s) =>
     s.layers.some((l) => isFrom(l.name)) ? { ...s, layers: s.layers.map((l) => (isFrom(l.name) ? { ...l, name: to } : l)) } : s,
   );
-  const dimLayer = doc.settings.dimLayer?.trim();
+  const dimLayer = doc.settings?.dimLayer?.trim();
   const settings =
-    dimLayer && dimLayer !== '.' && isFrom(dimLayer)
+    doc.settings && dimLayer && dimLayer !== '.' && isFrom(dimLayer)
       ? { ...doc.settings, dimLayer: to }
       : doc.settings;
   return mapAllEntities(
@@ -218,7 +218,7 @@ function renameLayer(doc: CadDocument, isFrom: NameMatch, to: string): CadDocume
       layers,
       blocks,
       layouts,
-      settings,
+      ...(settings !== doc.settings ? { settings } : {}),
       currentLayer: isFrom(doc.currentLayer) ? to : doc.currentLayer,
       ...(layerStates ? { layerStates } : {}),
     },

@@ -632,9 +632,9 @@ function removeLayer(doc: CadDocument, source: string, target?: string): CadDocu
   }));
   const traces = doc.traces?.map((trace) => ({ ...trace, entities: rewriteEntities(trace.entities) }));
   const frozenLayers = freezeNonDefaultTableHandles(LAYER_HANDLE_PREFIX, doc.layers);
-  const dimLayer = doc.settings.dimLayer?.trim();
+  const dimLayer = doc.settings?.dimLayer?.trim();
   const settings =
-    target !== undefined && dimLayer && dimLayer !== '.' && layerKey(dimLayer) === source
+    doc.settings && target !== undefined && dimLayer && dimLayer !== '.' && layerKey(dimLayer) === source
       ? { ...doc.settings, dimLayer: target }
       : doc.settings;
   const next = {
