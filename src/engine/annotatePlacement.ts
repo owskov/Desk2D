@@ -69,6 +69,17 @@ import { annotationLayerFor } from '@core/annotationLayer';
 export { annotationLayerFor };
 
 /**
+ * Layer for a new table (TABLE, DATALINK, WORKSHEET): the current layer, like drawn geometry, so a table lands
+ * where the user is working. Only when the current layer is 0 or cannot take the table (hidden, frozen, locked)
+ * does it go where the drawing keeps its text (annotationLayerFor).
+ */
+export function tableLayerFor(doc: CadDocument): string {
+  const cur = doc.layers.find((l) => l.name === doc.currentLayer);
+  if (cur && cur.name !== '0' && !cur.locked && !cur.frozen && cur.visible !== false) return cur.name;
+  return annotationLayerFor(doc, 'text');
+}
+
+/**
  * Message when new annotation would land on a hidden, frozen or locked layer (only possible when no usable layer
  * is left: annotationLayerFor falls back to '0'). Callers refuse the commit instead of saving an invisible object.
  */
