@@ -10050,5 +10050,7 @@
   "LENGTHEN ({mode}={value}): Updated polyline.": "LENGTHEN ({mode}={value})：已更新多段线。",
   "LENGTHEN ({mode}={value}): Updated spline.": "LENGTHEN ({mode}={value})：已更新样条曲线。",
   "LENGTHEN ({mode}={value}): Updated polyline ({removed}).": "LENGTHEN ({mode}={value})：已更新多段线（{removed}）。",
-  "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value})：已更新样条曲线（{removed}）。"
+  "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value})：已更新样条曲线（{removed}）。",
+  "Without an internet connection Desk2D could not download {language}. The language stays {current}. Try again when you are online.": "没有互联网连接，Desk2D 无法下载以下语言：{language}。语言保持为：{current}。请在联网后重试。",
+  "The language {language} is not stored for use without an internet connection yet, so Desk2D is shown in English. Reload when you are online to use it.": "{language}尚未保存以供离线使用，因此 Desk2D 以英语显示。请在联网后重新加载页面以使用该语言。"
 }

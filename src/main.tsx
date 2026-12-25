@@ -24,6 +24,7 @@ import {
 } from './libs/core/appPreferences';
 import { appLanguageTag, loadAppLanguage, readAppLanguage, trUi, trFmt } from './libs/core/i18n';
 import { readStartupPreferences } from './libs/core/startupPreferences';
+import { rememberLanguageForOffline } from './libs/core/localeOffline';
 import './styles.css';
 
 installGlobalDiagnosticHandlers();
@@ -295,6 +296,7 @@ class AppErrorBoundary extends React.Component<
 }
 
 const initialUiLang = readStartupPreferences().language;
+const STARTUP_LANGUAGE_CEILING_MS = 15_000;
 if (typeof document !== 'undefined') {
   document.documentElement.lang = appLanguageTag(initialUiLang);
 }
@@ -309,10 +311,12 @@ const mountApp = () => {
   );
 };
 
-// Preload the active UI locale chunk (if lazy) with a tight 250ms ceiling so startup never stalls.
+// Mount once the chosen language is loaded (English is in the main bundle; others are their own chunk), so the
+// first screen is already in that language: no English first. Offline with a language never stored the load fails
+// at once and the app opens in English with a notice (App.tsx). The long ceiling only guards a stalled connection.
 void Promise.race([
   loadAppLanguage(initialUiLang),
-  new Promise<void>((resolve) => window.setTimeout(resolve, 250)),
+  new Promise<boolean>((resolve) => window.setTimeout(() => resolve(false), STARTUP_LANGUAGE_CEILING_MS)),
 ]).finally(mountApp);
 
 // Register offline PWA service worker ONLY in standalone web production builds
@@ -334,6 +338,8 @@ if (
       ),
     );
     initServiceWorkerUpdates();
+    // Have the Service Worker keep this language (UI and F1 Help) for use without an internet connection.
+    void rememberLanguageForOffline(readStartupPreferences().language);
     // Remember the Service Worker build state for a later crash report (local message, no network).
     window.setTimeout(() => void probeSwBuildStatus(), 5000);
   });

@@ -10001,5 +10001,7 @@
   "LENGTHEN ({mode}={value}): Updated polyline.": "LENGTHEN ({mode}={value}): Polylinie aktualisiert.",
   "LENGTHEN ({mode}={value}): Updated spline.": "LENGTHEN ({mode}={value}): Spline aktualisiert.",
   "LENGTHEN ({mode}={value}): Updated polyline ({removed}).": "LENGTHEN ({mode}={value}): Polylinie aktualisiert ({removed}).",
-  "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value}): Spline aktualisiert ({removed})."
+  "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value}): Spline aktualisiert ({removed}).",
+  "Without an internet connection Desk2D could not download {language}. The language stays {current}. Try again when you are online.": "Ohne Internetverbindung konnte Desk2D diese Sprache nicht herunterladen: {language}. Die Sprache bleibt: {current}. Versuchen Sie es erneut, wenn Sie online sind.",
+  "The language {language} is not stored for use without an internet connection yet, so Desk2D is shown in English. Reload when you are online to use it.": "Die Sprache {language} ist noch nicht für die Nutzung ohne Internetverbindung gespeichert, daher wird Desk2D auf Englisch angezeigt. Laden Sie die Seite neu, wenn Sie online sind, um sie zu verwenden."
 }

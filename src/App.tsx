@@ -233,6 +233,7 @@ import {
   appLanguageTag,
   getAppLanguageInfo,
   getAppLocaleRevision,
+  isAppLanguageLoaded,
   loadAppLanguage,
   loadHelpLocale,
   readAppLanguage,
@@ -510,6 +511,7 @@ import { historyJoin, historyLine, historyLineCount } from '@core/historyMessage
 import { DIM_LAYER_MOVED, DIM_LAYER_MOVED_ONE, DIM_LAYER_MOVE_REFUSED, moveToLayer, newDimensionIdsOnLayer, shouldShowDimLayerOutcome } from '@core/annotationLayer';
 import { lockedRefusalLine, lockedSkippedLine, splitLocked, unlockedLayersLine, unlockLayers, type LockedSplit } from '@core/lockedLayers';
 import { commandHistoryLine, drawingCounts, languageSwitchedLine, purgeFoundText } from '@core/commandDisplay';
+import { languageUnavailableNotice, rememberLanguageForOffline, startupLanguageUnavailableNotice } from '@core/localeOffline';
 import { openReplacementsLine, pastedReplacementsLine, pasteNameCaseParts, type OpenReplacements } from '@core/openReplacements';
 import { addPastedTables } from '@core/pasteTables';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
@@ -2036,13 +2038,17 @@ export const App: React.FC = () => {
   const pdfAttachInputRef = useRef<HTMLInputElement>(null);
   const svgImportInputRef = useRef<HTMLInputElement>(null);
   const aiImportInputRef = useRef<HTMLInputElement>(null);
-  const uiLang = setup?.language ?? defaults.language;
+  const chosenUiLang = setup?.language ?? defaults.language;
   const localeRev = useSyncExternalStore(subscribeAppLocale, getAppLocaleRevision, getAppLocaleRevision);
   void localeRev;
+  // A language is shown only once its texts are loaded. Language changes load first (handleSelectLanguage), so this
+  // is English only when the chosen language could not be fetched at start (offline, never stored): never a mix.
+  const uiLang: AppLanguage = isAppLanguageLoaded(chosenUiLang) ? chosenUiLang : 'en';
   useEffect(() => {
     if (typeof document !== 'undefined') document.documentElement.lang = appLanguageTag(uiLang);
-    void loadAppLanguage(uiLang);
   }, [uiLang]);
+  const defaultsRef = useRef(defaults);
+  defaultsRef.current = defaults;
   const saveDefaults = useCallback((prefs: StartupPreferences) => {
     const saved = {...prefs, configured: true};
     saveStartupPreferences(saved);
@@ -6723,16 +6729,27 @@ export const App: React.FC = () => {
 
   const handleSelectLanguage = useCallback(
     (language: AppLanguage) => {
-      void loadAppLanguage(language).then(() => {
+      // Switch only once the new language is loaded (with its F1 Help when Help is open), so no screen mixes two
+      // languages. Offline, a language that was never stored is not switched to: the current one stays, with a notice.
+      void Promise.all([loadAppLanguage(language), dialog === 'help' ? loadHelpLocale(language) : null]).then(([loaded]) => {
+        if (!loaded) {
+          setFileNotice(languageUnavailableNotice(language, uiLang));
+          return;
+        }
         appendLogs([languageSwitchedLine(language)]);
+        saveDefaults({ ...defaultsRef.current, language });
+        rememberLanguageForOffline(language);
       });
-      if (dialog === 'help') {
-        void loadHelpLocale(language);
-      }
-      saveDefaults({ ...defaults, language });
     },
-    [appendLogs, defaults, dialog, saveDefaults],
+    [appendLogs, dialog, saveDefaults, uiLang],
   );
+  // The chosen language could not be fetched at start, so the window is in English: say why, once.
+  const startupLanguageNoticeShown = useRef(false);
+  useEffect(() => {
+    if (startupLanguageNoticeShown.current || chosenUiLang === uiLang) return;
+    startupLanguageNoticeShown.current = true;
+    setFileNotice(startupLanguageUnavailableNotice(chosenUiLang));
+  }, [chosenUiLang, uiLang]);
 
   const handleToggleLanguage = useCallback(() => {
     const idx = SUPPORTED_APP_LANGUAGES.indexOf(uiLang);
@@ -11691,7 +11708,17 @@ export const App: React.FC = () => {
       {svgDialog}
       {welcome && showingWelcome && (
         <QuickSetup usageCounterEnabled={usageCounterEnabled} onDisableUsage={() => handleUpdateUsageCounterEnabled(false)}
-          value={welcome.draft} manual={welcome.manual} onChange={draft => setWelcome({...welcome, draft})}
+          value={welcome.draft} manual={welcome.manual} onChange={draft => {
+            // A language from the list is shown once it is loaded, like Settings (handleSelectLanguage).
+            const language = draft.language;
+            if (language === welcome.draft.language || isAppLanguageLoaded(language)) return setWelcome({...welcome, draft});
+            setWelcome({...welcome, draft: {...draft, language: welcome.draft.language}});
+            void loadAppLanguage(language).then((loaded) => {
+              if (!loaded) return setFileNotice(languageUnavailableNotice(language, uiLang));
+              setWelcome((w) => w && {...w, draft: {...w.draft, language}});
+              rememberLanguageForOffline(language);
+            });
+          }}
           recovery={recoveryInWelcome ? recoveryPanel() : undefined}
           onSkip={() => { progress('setup_skip'); laterRecovery(); saveDefaults({ ...defaults, language: welcome.draft.language }); }}
           onDismiss={() => {
