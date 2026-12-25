@@ -9684,5 +9684,10 @@
   "not on a sheet: {v0}": "fora das chapas: {v0}",
   "Toolpaths per file: {v0}.": "Percursos por arquivo: {v0}.",
   "Cut paths per file: {v0}.": "Trajetos de corte por arquivo: {v0}.",
-  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Chapa {v0}: o corte sai da chapa de {v1} × {v2} {v3} (X {v4} a {v5}, Y {v6} a {v7}). Verifique a posição das peças e a entrada antes de cortar."
+  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Chapa {v0}: o corte sai da chapa de {v1} × {v2} {v3} (X {v4} a {v5}, Y {v6} a {v7}). Verifique a posição das peças e a entrada antes de cortar.",
+  "prop::Aspect ratio": "Proporção",
+  "Original aspect ratio": "Proporção original",
+  "As in the image": "Como na imagem",
+  "The image is stretched. The width stays, and the height becomes {v0} ({v1}×{v2} px).": "A imagem está esticada. A largura fica, e a altura passa a ser {v0} ({v1}×{v2} px).",
+  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "Na tela, a imagem fica atenuada para que suas linhas continuem visíveis. Impressão, PDF e arquivos usam este valor."
 }

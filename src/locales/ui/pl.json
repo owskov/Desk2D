@@ -9684,5 +9684,10 @@
   "not on a sheet: {v0}": "poza arkuszami: {v0}",
   "Toolpaths per file: {v0}.": "Ścieżki w pliku: {v0}.",
   "Cut paths per file: {v0}.": "Ścieżki cięcia w pliku: {v0}.",
-  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Arkusz {v0}: cięcie wychodzi poza arkusz {v1} × {v2} {v3} (X od {v4} do {v5}, Y od {v6} do {v7}). Przed cięciem sprawdź położenie części i dojazd."
+  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Arkusz {v0}: cięcie wychodzi poza arkusz {v1} × {v2} {v3} (X od {v4} do {v5}, Y od {v6} do {v7}). Przed cięciem sprawdź położenie części i dojazd.",
+  "prop::Aspect ratio": "Proporcje",
+  "Original aspect ratio": "Oryginalne proporcje",
+  "As in the image": "Jak na obrazie",
+  "The image is stretched. The width stays, and the height becomes {v0} ({v1}×{v2} px).": "Obraz jest rozciągnięty. Szerokość zostaje, a wysokość zmieni się na {v0} ({v1}×{v2} px).",
+  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "Na ekranie obraz jest przyciemniony, aby linie były widoczne. Wydruk, PDF i pliki używają tej wartości."
 }

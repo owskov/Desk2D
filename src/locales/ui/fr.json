@@ -9684,5 +9684,10 @@
   "not on a sheet: {v0}": "hors des tôles : {v0}",
   "Toolpaths per file: {v0}.": "Trajectoires par fichier : {v0}.",
   "Cut paths per file: {v0}.": "Tracés de coupe par fichier : {v0}.",
-  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Tôle {v0} : la coupe dépasse la tôle de {v1} × {v2} {v3} (X {v4} à {v5}, Y {v6} à {v7}). Vérifiez la position des pièces et l’entrée avant de couper."
+  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Tôle {v0} : la coupe dépasse la tôle de {v1} × {v2} {v3} (X {v4} à {v5}, Y {v6} à {v7}). Vérifiez la position des pièces et l’entrée avant de couper.",
+  "prop::Aspect ratio": "Proportions",
+  "Original aspect ratio": "Proportions d'origine",
+  "As in the image": "Comme dans l'image",
+  "The image is stretched. The width stays, and the height becomes {v0} ({v1}×{v2} px).": "L'image est étirée. La largeur reste, et la hauteur devient {v0} ({v1}×{v2} px).",
+  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "À l'écran, l'image est atténuée pour que vos lignes restent visibles. L'impression, le PDF et les fichiers utilisent cette valeur."
 }

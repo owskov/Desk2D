@@ -394,6 +394,12 @@ export function computeWheelZoomFactor(
 
 // Bounded LRU image cache for attached raster underlays (IMAGEATTACH) — prevents unbounded GPU/RAM growth
 const IMAGE_CACHE_MAX = 64;
+/**
+ * Model Space on screen shows a raster image at 40 % of its opacity (billede-underlag-01). A light scan in the dark theme
+ * and a dark one in the light theme then no longer hide the lines drawn on top; the opacity still has a visible effect.
+ * Plot preview, paper layouts, PDF, SVG and files keep the image's own opacity.
+ */
+export const SCREEN_IMAGE_DIM = 0.4;
 const imageCache = new Map<string, HTMLImageElement>();
 const EMPTY_SELECTED_SET: ReadonlySet<string> = new Set();
 
@@ -1485,6 +1491,7 @@ function renderModelPaneScene(
       zoom: camera.zoom,
       theme: overlay.theme,
       viewDiagWorld,
+      screenImageDim: true,
     },
     camera.x,
     camera.y,
@@ -1657,6 +1664,7 @@ function renderModelPaneOverlay(
           hovered: true,
           ghost: false,
           viewDiagWorld,
+          highlightOnly: true,
         });
       }
     }
@@ -1731,6 +1739,7 @@ function renderModelPaneOverlay(
           ghost: false,
           viewDiagWorld,
           bulkSelection: bulk,
+          highlightOnly: true,
         });
         if (++drawn >= LIVE_CAP) break;
       }
@@ -2116,6 +2125,10 @@ interface DrawCtx {
   selected: boolean;
   hovered: boolean;
   ghost: boolean;
+  /** Model Space on screen: raster images are dimmed so lines drawn over them stay visible (never in plot/PDF). */
+  screenImageDim?: boolean;
+  /** A highlight on the overlay canvas: a raster image draws only its frame, so it never covers the lines below. */
+  highlightOnly?: boolean;
   solidGhost?: boolean;
   referenceDirection?: boolean;
   viewDiagWorld: number;
@@ -3184,11 +3197,14 @@ function drawEntity(
       }
       ctx.translate(p.x, p.y);
       ctx.rotate(-entity.rotation);
-      ctx.globalAlpha = entity.opacity ?? 0.65;
-      const img = getCachedImage(entity.dataUrl);
+      ctx.globalAlpha = (entity.opacity ?? 0.65) * (dc.screenImageDim ? SCREEN_IMAGE_DIM : 1);
+      // The selection glow would shine through the whole semi-transparent picture; the frame below marks it instead.
+      ctx.shadowBlur = 0;
+      // A hover on the overlay draws only the frame below; the picture itself stays in the scene, under the lines.
+      const img = dc.highlightOnly ? null : getCachedImage(entity.dataUrl);
       if (img) {
         ctx.drawImage(img, 0, -hPx, wPx, hPx);
-      } else {
+      } else if (!dc.highlightOnly) {
         ctx.strokeRect(0, -hPx, wPx, hPx);
         ctx.font = '11px Inter, sans-serif';
         ctx.fillText(entity.name || 'Image', 6, -hPx + 16);

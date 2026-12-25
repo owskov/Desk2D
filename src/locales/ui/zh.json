@@ -9733,5 +9733,10 @@
   "not on a sheet: {v0}": "不在板材上：{v0}",
   "Toolpaths per file: {v0}.": "每个文件的刀具路径：{v0}。",
   "Cut paths per file: {v0}.": "每个文件的切割路径：{v0}。",
-  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ 板材 {v0}：切割超出 {v1} × {v2} {v3} 板材（X {v4} 至 {v5}，Y {v6} 至 {v7}）。切割前请检查零件位置和引入线。"
+  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ 板材 {v0}：切割超出 {v1} × {v2} {v3} 板材（X {v4} 至 {v5}，Y {v6} 至 {v7}）。切割前请检查零件位置和引入线。",
+  "prop::Aspect ratio": "宽高比",
+  "Original aspect ratio": "原始宽高比",
+  "As in the image": "与图像一致",
+  "The image is stretched. The width stays, and the height becomes {v0} ({v1}×{v2} px).": "图像已被拉伸。宽度不变，高度将变为 {v0}（{v1}×{v2} px）。",
+  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "屏幕上图像会变淡，以便看清您的线条。打印、PDF 和文件使用此值。"
 }

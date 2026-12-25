@@ -9684,5 +9684,10 @@
   "not on a sheet: {v0}": "ikke på en plate: {v0}",
   "Toolpaths per file: {v0}.": "Verktøybaner per fil: {v0}.",
   "Cut paths per file: {v0}.": "Kuttbaner per fil: {v0}.",
-  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Plate {v0}: Kuttet går utenfor platen på {v1} × {v2} {v3} (X {v4} til {v5}, Y {v6} til {v7}). Kontroller plasseringen av delene og innløpet før du kutter."
+  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Plate {v0}: Kuttet går utenfor platen på {v1} × {v2} {v3} (X {v4} til {v5}, Y {v6} til {v7}). Kontroller plasseringen av delene og innløpet før du kutter.",
+  "prop::Aspect ratio": "Sideforhold",
+  "Original aspect ratio": "Opprinnelig sideforhold",
+  "As in the image": "Som i bildet",
+  "The image is stretched. The width stays, and the height becomes {v0} ({v1}×{v2} px).": "Bildet er strukket. Bredden blir stående, og høyden blir {v0} ({v1}×{v2} px).",
+  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "På skjermen er bildet dempet, slik at linjene dine synes. Utskrift, PDF og filer bruker denne verdien."
 }

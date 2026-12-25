@@ -9684,5 +9684,10 @@
   "not on a sheet: {v0}": "fuori dalle lamiere: {v0}",
   "Toolpaths per file: {v0}.": "Percorsi per file: {v0}.",
   "Cut paths per file: {v0}.": "Percorsi di taglio per file: {v0}.",
-  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Lamiera {v0}: il taglio esce dalla lamiera di {v1} × {v2} {v3} (X da {v4} a {v5}, Y da {v6} a {v7}). Controlla la posizione dei pezzi e l’attacco prima di tagliare."
+  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Lamiera {v0}: il taglio esce dalla lamiera di {v1} × {v2} {v3} (X da {v4} a {v5}, Y da {v6} a {v7}). Controlla la posizione dei pezzi e l’attacco prima di tagliare.",
+  "prop::Aspect ratio": "Proporzioni",
+  "Original aspect ratio": "Proporzioni originali",
+  "As in the image": "Come nell'immagine",
+  "The image is stretched. The width stays, and the height becomes {v0} ({v1}×{v2} px).": "L'immagine è stirata. La larghezza resta e l'altezza diventa {v0} ({v1}×{v2} px).",
+  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "Sullo schermo l'immagine è attenuata, così le tue linee restano visibili. Stampa, PDF e file usano questo valore."
 }

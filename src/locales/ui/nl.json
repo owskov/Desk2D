@@ -9684,5 +9684,10 @@
   "not on a sheet: {v0}": "niet op een plaat: {v0}",
   "Toolpaths per file: {v0}.": "Gereedschapspaden per bestand: {v0}.",
   "Cut paths per file: {v0}.": "Snijpaden per bestand: {v0}.",
-  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Plaat {v0}: de snede komt buiten de plaat van {v1} × {v2} {v3} (X {v4} tot {v5}, Y {v6} tot {v7}). Controleer de positie van de onderdelen en de aanloop voordat je snijdt."
+  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Plaat {v0}: de snede komt buiten de plaat van {v1} × {v2} {v3} (X {v4} tot {v5}, Y {v6} tot {v7}). Controleer de positie van de onderdelen en de aanloop voordat je snijdt.",
+  "prop::Aspect ratio": "Beeldverhouding",
+  "Original aspect ratio": "Oorspronkelijke beeldverhouding",
+  "As in the image": "Zoals in de afbeelding",
+  "The image is stretched. The width stays, and the height becomes {v0} ({v1}×{v2} px).": "De afbeelding is uitgerekt. De breedte blijft en de hoogte wordt {v0} ({v1}×{v2} px).",
+  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "Op het scherm wordt de afbeelding gedimd, zodat je lijnen zichtbaar blijven. Afdrukken, pdf en bestanden gebruiken deze waarde."
 }

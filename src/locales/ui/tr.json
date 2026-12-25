@@ -9732,5 +9732,10 @@
   "not on a sheet: {v0}": "levha dışında: {v0}",
   "Toolpaths per file: {v0}.": "Dosya başına takım yolları: {v0}.",
   "Cut paths per file: {v0}.": "Dosya başına kesim yolları: {v0}.",
-  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Levha {v0}: kesim {v1} × {v2} {v3} levhanın dışına çıkıyor (X {v4} - {v5}, Y {v6} - {v7}). Kesmeden önce parçaların konumunu ve giriş hareketini kontrol edin."
+  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Levha {v0}: kesim {v1} × {v2} {v3} levhanın dışına çıkıyor (X {v4} - {v5}, Y {v6} - {v7}). Kesmeden önce parçaların konumunu ve giriş hareketini kontrol edin.",
+  "prop::Aspect ratio": "En-boy oranı",
+  "Original aspect ratio": "Özgün en-boy oranı",
+  "As in the image": "Görüntüdeki gibi",
+  "The image is stretched. The width stays, and the height becomes {v0} ({v1}×{v2} px).": "Görüntü gerilmiş. Genişlik aynı kalır, yükseklik {v0} olur ({v1}×{v2} px).",
+  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "Ekranda görüntü soluklaştırılır, böylece çizgileriniz görünür kalır. Yazdırma, PDF ve dosyalar bu değeri kullanır."
 }

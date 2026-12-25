@@ -9684,5 +9684,10 @@
   "not on a sheet: {v0}": "not on a sheet: {v0}",
   "Toolpaths per file: {v0}.": "Toolpaths per file: {v0}.",
   "Cut paths per file: {v0}.": "Cut paths per file: {v0}.",
-  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting."
+  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.",
+  "prop::Aspect ratio": "Aspect ratio",
+  "Original aspect ratio": "Original aspect ratio",
+  "As in the image": "As in the image",
+  "The image is stretched. The width stays, and the height becomes {v0} ({v1}×{v2} px).": "The image is stretched. The width stays, and the height becomes {v0} ({v1}×{v2} px).",
+  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value."
 }

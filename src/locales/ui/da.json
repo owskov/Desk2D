@@ -9724,5 +9724,10 @@
   "not on a sheet: {v0}": "ikke på en plade: {v0}",
   "Toolpaths per file: {v0}.": "Baner pr. fil: {v0}.",
   "Cut paths per file: {v0}.": "Skærebaner pr. fil: {v0}.",
-  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Plade {v0}: Snittet går uden for pladen på {v1} × {v2} {v3} (X {v4} til {v5}, Y {v6} til {v7}). Kontrollér emnernes placering og indløbet, før du skærer."
+  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Plade {v0}: Snittet går uden for pladen på {v1} × {v2} {v3} (X {v4} til {v5}, Y {v6} til {v7}). Kontrollér emnernes placering og indløbet, før du skærer.",
+  "prop::Aspect ratio": "Højde/bredde-forhold",
+  "Original aspect ratio": "Oprindeligt højde/bredde-forhold",
+  "As in the image": "Som i billedet",
+  "The image is stretched. The width stays, and the height becomes {v0} ({v1}×{v2} px).": "Billedet er strakt. Bredden bliver, og højden bliver {v0} ({v1}×{v2} px).",
+  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "På skærmen er billedet nedtonet, så dine linjer kan ses. Udskrift, PDF og filer bruger denne værdi."
 }
