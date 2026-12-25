@@ -209,6 +209,10 @@ interface RuntimeCtx {
   tblnextCursors: Map<string, number>;
   steps: number;
   maxSteps: number;
+  /** Wall-clock end of the run (performance.now()); checked every CLOCK_CHECK_STEPS steps. */
+  deadline: number;
+  timeLimitMs: number;
+  nextClockCheck: number;
   depth: number;
   maxDepth: number;
 }
@@ -222,6 +226,31 @@ class LispError extends Error {
 
 const DEFAULT_MAX_STEPS = 250000;
 const DEFAULT_MAX_DEPTH = 256;
+/**
+ * LISP and .scr run on the app's main thread, so a loop whose body draws (each (command …) costs far more than a
+ * step) could freeze Desk2D for a long time before the step limit is reached. The run stops after this long instead,
+ * the same 10 s a JavaScript macro gets (gns-scripts-01).
+ */
+export const SCRIPT_TIME_LIMIT_MS = 10_000;
+const CLOCK_CHECK_STEPS = 256;
+const clockNow = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+/**
+ * The engine error of a run that hit the time limit. LISP can loop; a .scr cannot, so there it is a very long script
+ * and what ran before is kept as one undo step.
+ */
+export function scriptTimeLimitMessage(ms: number, kind: 'lisp' | 'scr' = 'lisp'): string {
+  const head = `Time limit (${Math.round(ms / 1000)} s) exceeded`;
+  return kind === 'lisp'
+    ? `${head} (possible infinite loop).`
+    : `${head}: the script stopped at this line. Split a very long script into smaller ones.`;
+}
+
+function checkClock(ctx: RuntimeCtx): void {
+  if (ctx.steps < ctx.nextClockCheck) return;
+  ctx.nextClockCheck = ctx.steps + CLOCK_CHECK_STEPS;
+  if (clockNow() > ctx.deadline) throw new LispError(scriptTimeLimitMessage(ctx.timeLimitMs));
+}
 
 // ---------- TYPE GUARDS & VALUE HELPERS ----------
 
@@ -3938,6 +3967,7 @@ function evalAst(ast: LispAst, env: EnvFrame, ctx: RuntimeCtx): LispValue {
       `Execution step limit (${ctx.maxSteps}) exceeded (possible infinite loop).`,
     );
   }
+  checkClock(ctx);
 
   switch (ast.kind) {
     case 'nil':
@@ -4147,6 +4177,8 @@ function evalAst(ast: LispAst, env: EnvFrame, ctx: RuntimeCtx): LispValue {
       // Function call
       const fnVal = evalAst(head, env, ctx);
       if (!isCallable(fnVal)) {
+        // (getenv "PATH") or a typo: name the function instead of "nil", like other CAD LISP consoles do.
+        if (head.kind === 'sym' && isNil(fnVal)) throw new LispError(`no function definition: ${head.name.toUpperCase()}`);
         throw new LispError(`Not a callable function: ${formatLispValue(fnVal)}`);
       }
       const evaledArgs = argsAst.map((a) => evalAst(a, env, ctx));
@@ -4178,6 +4210,10 @@ export interface LispRunOptions {
    * `(ssget "I")`, `(ssget "P")` and by commands started with `(command ...)`.
    */
   selection?: Iterable<string>;
+  /** Stop the run after this many ms (default SCRIPT_TIME_LIMIT_MS). */
+  timeLimitMs?: number;
+  /** Absolute end time (performance.now()) shared with the .scr run that evaluates this code. */
+  deadline?: number;
 }
 
 /** Comma is always x,y in LISP, whatever the "Comma on the command line" choice (#252). */
@@ -4192,6 +4228,8 @@ function runAutoLispInner(
   hostHistory?: HostHistoryState,
   options?: LispRunOptions,
 ): LispRunResult {
+  // A file saved with old Mac line endings (CR only) is still one form per line, and a ; comment ends at its line.
+  code = code.replace(/\r(?!\n)/g, '\n');
   const pickfirst = new Set<string>();
   if (options?.selection) {
     const live = new Set(doc.entities.map((e) => e.id));
@@ -4254,6 +4292,9 @@ function runAutoLispInner(
     tblnextCursors: prevTblCursors ? new Map(prevTblCursors) : new Map<string, number>(),
     steps: 0,
     maxSteps: DEFAULT_MAX_STEPS,
+    timeLimitMs: options?.timeLimitMs ?? SCRIPT_TIME_LIMIT_MS,
+    deadline: options?.deadline ?? clockNow() + (options?.timeLimitMs ?? SCRIPT_TIME_LIMIT_MS),
+    nextClockCheck: 0,
     depth: 0,
     maxDepth: DEFAULT_MAX_DEPTH,
   };

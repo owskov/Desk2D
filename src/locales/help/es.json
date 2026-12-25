@@ -1314,7 +1314,7 @@
         "Puedes poner una expresión LISP en una línea, p. ej. (setq r 10) y luego usar !r como entrada."
       ],
       "tips": [
-        "Si un nombre de comando tiene una errata, el error indica el número de línea y sugiere el comando más cercano (CIRCEL → CIRCLE)."
+        "Si un nombre de comando tiene una errata, el error indica el número de línea y sugiere el comando más cercano (CIRCEL → CIRCLE). Un script que se ejecuta durante más de 10 segundos se detiene en la línea a la que llegó; lo que ya se ejecutó se conserva y un solo Ctrl+Z lo deshace."
       ]
     },
     "scripts-lisp": {
@@ -1346,7 +1346,7 @@
       ],
       "tips": [
         "Ejemplo – numerar los círculos seleccionados: (setq ss (ssget \"I\" '((0 . \"CIRCLE\")))) (setq i 0) (repeat (sslength ss) (setq pt (cdr (assoc 10 (entget (ssname ss i))))) (entmake (list '(0 . \"TEXT\") (cons 10 pt) '(40 . 8) (cons 1 (itoa (1+ i))))) (setq i (1+ i)))",
-        "Los errores indican la línea de la expresión que falló."
+        "Los errores indican la línea de la expresión que falló. El código que se ejecuta durante más de 10 segundos (por ejemplo, un bucle infinito) se detiene y no se cambia nada en el dibujo."
       ]
     },
     "scripts-js": {

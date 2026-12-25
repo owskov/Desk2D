@@ -1378,7 +1378,7 @@
         "Je kunt een LISP-expressie op een regel zetten, bijv. (setq r 10), en daarna !r als invoer gebruiken."
       ],
       "tips": [
-        "Bij een typfout in een opdrachtnaam meldt de foutmelding het regelnummer en stelt de dichtstbijzijnde opdracht voor (CIRCEL → CIRCLE)."
+        "Bij een typfout in een opdrachtnaam meldt de foutmelding het regelnummer en stelt de dichtstbijzijnde opdracht voor (CIRCEL → CIRCLE). Een script dat langer dan 10 seconden loopt, stopt bij de regel die het heeft bereikt; wat al is uitgevoerd, blijft staan en één keer Ctrl+Z maakt het ongedaan."
       ]
     },
     "scripts-lisp": {
@@ -1410,7 +1410,7 @@
       ],
       "tips": [
         "Voorbeeld – geselecteerde cirkels nummeren: (setq ss (ssget \"I\" '((0 . \"CIRCLE\")))) (setq i 0) (repeat (sslength ss) (setq pt (cdr (assoc 10 (entget (ssname ss i))))) (entmake (list '(0 . \"TEXT\") (cons 10 pt) '(40 . 8) (cons 1 (itoa (1+ i))))) (setq i (1+ i)))",
-        "Fouten tonen de regel van de expressie die mislukte."
+        "Fouten tonen de regel van de expressie die mislukte. Code die langer dan 10 seconden loopt (bijvoorbeeld een oneindige lus), wordt gestopt en er verandert niets in de tekening."
       ]
     },
     "scripts-js": {

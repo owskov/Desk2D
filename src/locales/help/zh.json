@@ -1310,7 +1310,7 @@
         "可以在一行中放置 LISP 表达式，例如 (setq r 10)，然后使用 !r 作为输入。"
       ],
       "tips": [
-        "如果命令名称输入错误，错误信息会指出行号并建议最接近的命令 (CIRCEL → CIRCLE)。"
+        "如果命令名称输入错误，错误信息会指出行号并建议最接近的命令 (CIRCEL → CIRCLE)。运行超过 10 秒的脚本会在到达的那一行停止；已经运行的部分会保留，按一次 Ctrl+Z 即可撤销。"
       ]
     },
     "scripts-lisp": {
@@ -1342,7 +1342,7 @@
       ],
       "tips": [
         "示例——为选定的圆编号：(setq ss (ssget \"I\" '((0 . \"CIRCLE\")))) (setq i 0) (repeat (sslength ss) (setq pt (cdr (assoc 10 (entget (ssname ss i))))) (entmake (list '(0 . \"TEXT\") (cons 10 pt) '(40 . 8) (cons 1 (itoa (1+ i))))) (setq i (1+ i)))",
-        "错误会显示执行失败的表达式所在的行。"
+        "错误会显示执行失败的表达式所在的行。运行超过 10 秒的代码（例如死循环）会被停止，图纸不会有任何更改。"
       ]
     },
     "scripts-js": {

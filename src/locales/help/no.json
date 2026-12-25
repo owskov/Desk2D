@@ -1348,7 +1348,7 @@
         "Du kan sette et LISP-uttrykk på en linje, f.eks. (setq r 10), og deretter bruke !r som inndata."
       ],
       "tips": [
-        "Hvis et kommandonavn er feilstavet, viser feilmeldingen linjenummeret og foreslår nærmeste kommando (CIRCEL → CIRCLE)."
+        "Hvis et kommandonavn er feilstavet, viser feilmeldingen linjenummeret og foreslår nærmeste kommando (CIRCEL → CIRCLE). Et skript som kjører lenger enn 10 sekunder, stopper ved linjen det nådde; det som rakk å kjøre, beholdes, og én Ctrl+Z angrer det."
       ]
     },
     "scripts-lisp": {
@@ -1380,7 +1380,7 @@
       ],
       "tips": [
         "Eksempel – nummerer valgte sirkler: (setq ss (ssget \"I\" '((0 . \"CIRCLE\")))) (setq i 0) (repeat (sslength ss) (setq pt (cdr (assoc 10 (entget (ssname ss i))))) (entmake (list '(0 . \"TEXT\") (cons 10 pt) '(40 . 8) (cons 1 (itoa (1+ i))))) (setq i (1+ i)))",
-        "Feil viser linjen for uttrykket som feilet."
+        "Feil viser linjen for uttrykket som feilet. Kode som kjører lenger enn 10 sekunder (for eksempel en uendelig løkke), stoppes, og tegningen endres ikke."
       ]
     },
     "scripts-js": {

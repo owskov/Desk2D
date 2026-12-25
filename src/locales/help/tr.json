@@ -1311,7 +1311,7 @@
         "Bir satıra LISP ifadesi koyabilirsiniz, örn. (setq r 10), ardından girdi olarak !r kullanabilirsiniz."
       ],
       "tips": [
-        "Bir komut adı yanlış yazılırsa hata iletisi satır numarasını belirtir ve en yakın komutu önerir (CIRCEL → CIRCLE)."
+        "Bir komut adı yanlış yazılırsa hata iletisi satır numarasını belirtir ve en yakın komutu önerir (CIRCEL → CIRCLE). 10 saniyeden uzun süren bir betik ulaştığı satırda durur; o ana kadar çalışan kısım korunur ve tek bir Ctrl+Z bunu geri alır."
       ]
     },
     "scripts-lisp": {
@@ -1343,7 +1343,7 @@
       ],
       "tips": [
         "Örnek – seçili daireleri numaralandırma: (setq ss (ssget \"I\" '((0 . \"CIRCLE\")))) (setq i 0) (repeat (sslength ss) (setq pt (cdr (assoc 10 (entget (ssname ss i))))) (entmake (list '(0 . \"TEXT\") (cons 10 pt) '(40 . 8) (cons 1 (itoa (1+ i))))) (setq i (1+ i)))",
-        "Hatalar, başarısız olan ifadenin satırını gösterir."
+        "Hatalar, başarısız olan ifadenin satırını gösterir. 10 saniyeden uzun süren kod (örneğin sonsuz bir döngü) durdurulur ve çizimde hiçbir şey değişmez."
       ]
     },
     "scripts-js": {

@@ -83,6 +83,7 @@ import {
   entityToPrimitives,
   LAYER_HANDLE_PREFIX,
   explodeEntity,
+  explodeInsertOneLevel,
   resolveInsertEntities,
   extendEntityAtPoint,
   extractClosedLoop,
@@ -138,7 +139,7 @@ import {
   layerMakeCurrent,
 } from '@core/index';
 import { auditAndRecoverDocument, auditDrawing, boundsOfEntities, resolveCommandName, type TableEntity } from '@core/index';
-import { lengthReadingLine, parseAngleExpr, withInputUnits } from '@core/index';
+import { attributeDefaultValues, lengthReadingLine, parseAngleExpr, withInputUnits } from '@core/index';
 import { isAngleInputStep, tryHandleAngleLockInput } from './angleInput';
 import { UNAVAILABLE_TEXT } from '@core/commandWords';
 import { overkillScope, overkillSummary, purgeRemovedText } from '@core/commandDisplay';
@@ -208,6 +209,7 @@ import {
   type SketchDimPayload,
 } from './sketchDimCommands';
 import { annotationLayerFor, createVerbFirstPickState } from './annotatePlacement';
+import { dimLayerNote } from '@core/annotationLayer';
 import { BOLTHOLES_CMD, boltHolesPicked, startBoltHoles } from './boltHoles';
 import { findBlocksNothingPicked, tryHandleFindBlocksInput, tryStartFindBlocksCommand } from './findBlocksCommand';
 import { isLayerMergePickStep, isLayerMergeTextStep, tryHandleLayerMergeInput, tryHandleLayerMergePoint, tryStartLayerMergeCommand } from './layerMergeCommand';
@@ -406,9 +408,13 @@ export function syncCommandStateWithDoc(
   if (!state || state.name !== 'LINE' || !state.lineSegmentIds || state.lineSegmentIds.length === 0) {
     return state;
   }
+  // Look up only this command's own segments, newest first: they sit at the end of the list, so a long script of
+  // LINE commands no longer scans the whole drawing after every input (gns-scripts-01).
+  const wanted = new Set(state.lineSegmentIds);
   const lineById = new Map<string, LineEntity>();
-  for (const e of doc.entities) {
-    if (e.type === 'line') lineById.set(e.id, e);
+  for (let k = doc.entities.length - 1; k >= 0 && lineById.size < wanted.size; k--) {
+    const e = doc.entities[k];
+    if (e.type === 'line' && wanted.has(e.id)) lineById.set(e.id, e);
   }
   let changed = false;
   const nextPoints = state.points.slice();
@@ -2236,8 +2242,9 @@ export function startCommand(
       }
       const removeIds = new Set<string>();
       const added: CadEntity[] = [];
+      const nested = { kept: 0, skewed: 0, clipped: 0 };
       for (const e of selEntities) {
-        const res = explodeEntity(e, doc);
+        const res = explodeOneLevel(e, doc, nested);
         if (res && res.length > 0) {
           removeIds.add(e.id);
           added.push(...res);
@@ -2255,7 +2262,7 @@ export function startCommand(
           }),
         pushUndo: true,
         selection: new Set(added.filter((e) => isEntityVisible(e, doc)).map((e) => e.id)),
-        logs: [`EXPLODE: Exploded ${removeIds.size} object(s) into ${added.length} entities.`],
+        logs: [`EXPLODE: Exploded ${removeIds.size} object(s) into ${added.length} entities.`, ...nestedBlockNotes(nested)],
       };
     }
 
@@ -3152,8 +3159,41 @@ function polygonFromTypedRadius(center: Point2D, sides: number, radius: number, 
   return regularPolygonVertices(center, n, radius, start, circumscribed);
 }
 
-/** The history line when a new dimension or leader does not go on the current layer. */
-export const DIM_LAYER_NOTE = '{cmd}: Placed on layer "{layer}", where this drawing keeps its dimensions (current layer: "{current}").';
+/**
+ * EXPLODE opens one level of a block (explode-et-niveau-01): nested blocks stay blocks. Other objects explode as
+ * before. Counts what happened to the nested blocks for the history.
+ */
+function explodeOneLevel(e: CadEntity, doc: CadDocument, nested: { kept: number; skewed: number; clipped: number }): CadEntity[] | null {
+  if (e.type !== 'insert') return explodeEntity(e, doc);
+  const res = explodeInsertOneLevel(e, doc);
+  nested.kept += res.keptBlocks;
+  nested.skewed += res.skewedBlocks;
+  nested.clipped += res.clippedBlocks;
+  return res.entities;
+}
+
+/** History lines saying how many nested blocks stayed blocks and which were broken up, and why. */
+function nestedBlockNotes(nested: { kept: number; skewed: number; clipped: number }): string[] {
+  const out: string[] = [];
+  if (nested.kept > 0) {
+    out.push(historyLineCount(nested.kept,
+      'EXPLODE: 1 nested block stays a block. Run EXPLODE on it to break it up further.',
+      'EXPLODE: {count} nested blocks stay blocks. Run EXPLODE on them to break them up further.'));
+  }
+  if (nested.skewed > 0) {
+    out.push(historyLineCount(nested.skewed,
+      'EXPLODE: 1 nested block was broken up completely: with different X and Y scales and a rotation it cannot stay a block.',
+      'EXPLODE: {count} nested blocks were broken up completely: with different X and Y scales and a rotation they cannot stay blocks.'));
+  }
+  if (nested.clipped > 0) {
+    out.push(historyLineCount(nested.clipped,
+      'EXPLODE: 1 nested block was broken up completely, because the clipping boundary cuts it.',
+      'EXPLODE: {count} nested blocks were broken up completely, because the clipping boundary cuts them.'));
+  }
+  return out;
+}
+
+export { DIM_LAYER_NOTE } from '@core/annotationLayer';
 
 /**
  * New dimensions and leaders go where the drawing already keeps its dimensions (a received drawing's own dimension
@@ -3161,11 +3201,7 @@ export const DIM_LAYER_NOTE = '{cmd}: Placed on layer "{layer}", where this draw
  */
 function newDimLayer(doc: CadDocument, cmd: string): { layer: string; note: string[] } {
   const layer = annotationLayerFor(doc, 'dim');
-  return {
-    layer,
-    note: layer.toLowerCase() === doc.currentLayer.toLowerCase()
-      ? [] : [historyLine(DIM_LAYER_NOTE, { cmd, layer, current: doc.currentLayer })],
-  };
+  return { layer, note: dimLayerNote(doc, cmd, layer) };
 }
 
 export function handleCommandPoint(
@@ -3265,10 +3301,7 @@ function handleCommandPointInner(
         };
       }
     }
-    const attributes =
-      blockDef.attDefs && blockDef.attDefs.length > 0
-        ? Object.fromEntries(blockDef.attDefs.map((a) => [a.tag, a.defaultValue]))
-        : undefined;
+    const attributes = attributeDefaultValues(blockDef.attDefs);
     // Electrical symbols get the next free reference designator (F1, S1, H1, H2 …) instead of "H?"
     const designatorPrefix = attributes && attributes.TAG?.endsWith('?') ? getDesignatorPrefix(blockDef) : null;
     const designator = designatorPrefix ? nextFreeDesignator(doc, designatorPrefix) : null;
@@ -4450,7 +4483,8 @@ function handleCommandPointInner(
     case 'EXPLODE': {
       const hit = pickEntityAt(doc, worldPt, pickTol);
       if (!hit || isEntityLocked(hit, doc)) return { nextState: state };
-      const res = explodeEntity(hit, doc);
+      const nested = { kept: 0, skewed: 0, clipped: 0 };
+      const res = explodeOneLevel(hit, doc, nested);
       if (!res) return { nextState: state, logs: ['Cannot explode this entity type.'] };
       return {
         nextState: null,
@@ -4460,7 +4494,7 @@ function handleCommandPointInner(
             entities: [...d.entities.filter((e) => e.id !== hit.id), ...res],
           }),
         pushUndo: true,
-        logs: [`Exploded into ${res.length} objects.`],
+        logs: [`Exploded into ${res.length} objects.`, ...nestedBlockNotes(nested)],
       };
     }
 
