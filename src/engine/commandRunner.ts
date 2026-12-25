@@ -365,6 +365,8 @@ export interface ActiveCommandState {
   endSnap?: SnapResult | null;
   /** Snap metadata captured at center-point pick (e.g. ARC CSE/CSA/CSL step 0 or SCE/SCA/SCL step 1) */
   centerSnap?: SnapResult | null;
+  /** Per-point OSNAP metadata captured for dimension anchor binding (DIMLINEAR/DIMALIGNED/DIMANGULAR/DIMORDINATE). */
+  dimPointSnaps?: (SnapResult | null)[];
   /** Accumulated live inferred constraint previews across multi-step commands (PLINE/RECTANG) */
   inferredPreviews?: InferredConstraintPreview[];
   /** Polyline segment indices where user held Ctrl to suppress constraint inference */
@@ -5920,11 +5922,30 @@ function handleCommandPointInner(
 
     case 'DIMLINEAR':
     case 'DIMALIGNED': {
+      const pickedSnap = pointMeta?.typedPoint ? null : (pointMeta?.endSnap ?? null);
       if (state.points.length === 0) {
-        return { nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: `${state.name} Specify second extension line origin:` } };
+        return {
+          nextState: {
+            ...state,
+            step: 1,
+            points: [worldPt],
+            dimPointSnaps: [pickedSnap],
+            basePoint: worldPt,
+            prompt: `${state.name} Specify second extension line origin:`,
+          },
+        };
       }
       if (state.points.length === 1) {
-        return { nextState: { ...state, step: 2, points: [...state.points, worldPt], basePoint: null, ...dimLineLocationStep(state.name) } };
+        return {
+          nextState: {
+            ...state,
+            step: 2,
+            points: [...state.points, worldPt],
+            dimPointSnaps: [...(state.dimPointSnaps ?? [null]), pickedSnap],
+            basePoint: null,
+            ...dimLineLocationStep(state.name),
+          },
+        };
       }
       const dimLayer = newDimLayer(doc, state.name);
       const rawDim: DimensionEntity = {
@@ -5938,7 +5959,7 @@ function handleCommandPointInner(
         ...linearDimAxis(state, doc, worldPt),
         ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}),
       };
-      const ent = bindDimensionAssociations(rawDim, doc, 1e-2);
+      const ent = bindDimensionAssociations(rawDim, doc, 1e-2, undefined, state.dimPointSnaps);
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
@@ -5949,10 +5970,12 @@ function handleCommandPointInner(
     }
 
     case 'DIMANGULAR': {
+      const pickedSnap = pointMeta?.typedPoint ? null : (pointMeta?.endSnap ?? null);
       const pts = [...state.points, worldPt];
-      if (pts.length === 1) return { nextState: { ...state, step: 1, points: pts, basePoint: worldPt, prompt: 'DIMANGULAR Specify point on first ray:' } };
-      if (pts.length === 2) return { nextState: { ...state, step: 2, points: pts, basePoint: pts[0], prompt: 'DIMANGULAR Specify point on second ray:' } };
-      if (pts.length === 3) return { nextState: { ...state, step: 3, points: pts, basePoint: pts[0], prompt: 'DIMANGULAR Specify dimension arc location:' } };
+      const snaps = [...(state.dimPointSnaps ?? []), pickedSnap];
+      if (pts.length === 1) return { nextState: { ...state, step: 1, points: pts, dimPointSnaps: snaps, basePoint: worldPt, prompt: 'DIMANGULAR Specify point on first ray:' } };
+      if (pts.length === 2) return { nextState: { ...state, step: 2, points: pts, dimPointSnaps: snaps, basePoint: pts[0], prompt: 'DIMANGULAR Specify point on second ray:' } };
+      if (pts.length === 3) return { nextState: { ...state, step: 3, points: pts, dimPointSnaps: snaps, basePoint: pts[0], prompt: 'DIMANGULAR Specify dimension arc location:' } };
       const dimLayer = newDimLayer(doc, state.name);
       const rawDim: DimensionEntity = {
         ...base(),
@@ -5965,7 +5988,7 @@ function handleCommandPointInner(
         textPos: pts[3],
         ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}),
       };
-      const ent = bindDimensionAssociations(rawDim, doc, 1e-2);
+      const ent = bindDimensionAssociations(rawDim, doc, 1e-2, undefined, state.dimPointSnaps);
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
@@ -6452,8 +6475,18 @@ function handleCommandPointInner(
     }
 
     case 'DIMORDINATE': {
+      const pickedSnap = pointMeta?.typedPoint ? null : (pointMeta?.endSnap ?? null);
       if (state.points.length === 0) {
-        return { nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: 'DIMORDINATE Specify leader endpoint (horizontal=Y, vertical=X):' } };
+        return {
+          nextState: {
+            ...state,
+            step: 1,
+            points: [worldPt],
+            dimPointSnaps: [pickedSnap],
+            basePoint: worldPt,
+            prompt: 'DIMORDINATE Specify leader endpoint (horizontal=Y, vertical=X):',
+          },
+        };
       }
       const dimLayer = newDimLayer(doc, state.name);
       const rawDim: DimensionEntity = {
@@ -6467,7 +6500,8 @@ function handleCommandPointInner(
         ...ordinateUcsFrame(doc),
         ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}),
       };
-      const ent = bindDimensionAssociations(rawDim, doc, 1e-2);
+      const snap0 = state.dimPointSnaps?.[0] ?? null;
+      const ent = bindDimensionAssociations(rawDim, doc, 1e-2, undefined, [snap0, snap0]);
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
@@ -6537,7 +6571,8 @@ function handleCommandPointInner(
         ...(inheritedRot !== undefined ? { rotation: inheritedRot } : {}),
         ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}),
       };
-      const ent = bindDimensionAssociations(rawDim, doc, 1e-2);
+      const pickedSnap = pointMeta?.typedPoint ? null : (pointMeta?.endSnap ?? null);
+      const ent = bindDimensionAssociations(rawDim, doc, 1e-2, undefined, [null, pickedSnap]);
       const nextAnchor = state.name === 'DIMCONTINUE' ? worldPt : anchor;
       return {
         nextState: {

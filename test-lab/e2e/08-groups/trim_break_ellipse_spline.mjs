@@ -220,6 +220,67 @@ export default {
         },
       );
 
+      // 3b. STRETCH quarter-circle corner with coincident DIMLINEAR + composite HATCH (real mouse)
+      await recordStep(
+        'STRETCH quarter-circle arc corner keeps DIMLINEAR=60.00 and composite HATCH tear-free (mouse)',
+        'Open quarter-circle (arc before lines), create DIMLINEAR (0,0)-(40,0) and HATCH (15,15) by mouse, STRETCH (40,0) by (+20,0)',
+        'Bottom line & DIMLINEAR measure 60.00 (not 57.53), HATCH follows stretched arc with no tear, Undo/Redo exact',
+        async () => {
+          await open(
+            'stretch-quarter-dim-hatch.f2d',
+            [
+              { id: 'a-ccw', type: 'arc', layer: 'CURVES', color: '#ff6600', center: { x: 0, y: 0 }, radius: 40, startAngle: 0, endAngle: Math.PI / 2, clockwise: false },
+              { id: 'l-bot', type: 'line', layer: 'CURVES', color: '#ff6600', p1: { x: 0, y: 0 }, p2: { x: 40, y: 0 } },
+              { id: 'l-left', type: 'line', layer: 'CURVES', color: '#ff6600', p1: { x: 0, y: 0 }, p2: { x: 0, y: 40 } },
+            ],
+            ['-15,-25', '80,55'],
+            [styleLayer],
+          );
+          // Create DIMLINEAR with real mouse clicks (OSNAP picks endpoint at (0,0) and (40,0))
+          await submitCli(page, 'DIMLINEAR');
+          await click(0, 0);
+          await click(40, 0);
+          await click(20, -15);
+          // Create HATCH inside the quarter circle with a real mouse click
+          await submitCli(page, 'HATCH');
+          await click(15, 15);
+          await key('Escape');
+
+          const before = (await getActiveDoc(page)).entities;
+          const depth = (await summary()).undoDepth;
+          // STRETCH crossing window around corner (40,0), move (+20,0)
+          await submitCli(page, 'STRETCH');
+          await click(35, -5);
+          await click(45, 5);
+          await click(0, 0);
+          await click(20, 0);
+
+          const after = (await getActiveDoc(page)).entities;
+          const dim = after.find((e) => e.type === 'dimension');
+          const bot = after.find((e) => e.id === 'l-bot');
+          const arc = after.find((e) => e.id === 'a-ccw');
+          const hatch = after.find((e) => e.type === 'hatch');
+          assert(bot && dist(bot.p2, { x: 60, y: 0 }) < 1e-2, `Bottom line must reach (60,0), got ${JSON.stringify(bot?.p2)}`);
+          assert(dim && dist(dim.p1, { x: 0, y: 0 }) < 1e-2 && dist(dim.p2, { x: 60, y: 0 }) < 1e-2,
+            `DIMLINEAR must measure (0,0)-(60,0), got p1=${JSON.stringify(dim?.p1)} p2=${JSON.stringify(dim?.p2)}`);
+          assert(hatch && hatch.loops?.[0]?.length >= 10, 'Hatch loop must remain valid');
+          const maxX = Math.max(...hatch.loops[0].map((p) => p.x));
+          assert(Math.abs(maxX - 60) < 0.25, `Hatch maxX must reach 60, got ${maxX}`);
+          // Verify every hatch loop point sits close to the stretched boundary (no 20 mm tear)
+          let maxErr = 0;
+          for (const p of hatch.loops[0]) {
+            const dBot = p.x >= -1e-3 && p.x <= 60.01 ? Math.abs(p.y) : Math.min(dist(p, { x: 0, y: 0 }), dist(p, { x: 60, y: 0 }));
+            const dLeft = p.y >= -1e-3 && p.y <= 40.01 ? Math.abs(p.x) : Math.min(dist(p, { x: 0, y: 0 }), dist(p, { x: 0, y: 40 }));
+            const dArc = Math.abs(Math.hypot(p.x - arc.center.x, p.y - arc.center.y) - arc.radius);
+            const err = Math.min(dBot, dLeft, dArc);
+            if (err > maxErr) maxErr = err;
+          }
+          assert(maxErr < 0.25, `Hatch loop must hug stretched arc/lines without a tear (maxErr=${maxErr.toFixed(3)})`);
+          await undoRedoCheck(before, after, depth);
+          return `DIMLINEAR=${Math.abs(dim.p2.x - dim.p1.x).toFixed(2)}, hatch maxErr=${maxErr.toFixed(3)} mm + Undo/Redo`;
+        },
+      );
+
       // 4. JOIN collinear lines -> 1 line, cocircular arcs -> 1 arc
       await recordStep(
         'JOIN collinear lines into 1 Line and cocircular arcs into 1 Arc',
