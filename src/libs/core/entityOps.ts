@@ -1735,26 +1735,20 @@ function inheritInsertStyle<E extends CadEntity>(child: E, insert: InsertEntity,
   return styled;
 }
 
-export function resolveInsertEntities(
+function blockOf(doc: CadDocument, name: string): BlockDefinition | undefined {
+  return Object.prototype.hasOwnProperty.call(doc.blocks, name) ? doc.blocks[name] : undefined;
+}
+
+/**
+ * Steps 1–4 of `resolveInsertEntities`: the block's objects in block space after the dynamic visibility state,
+ * stretch and flip, and the matrix that places them (composed with `parentMatrix` when nested).
+ */
+function insertFrame(
   ins: InsertEntity,
+  block: BlockDefinition,
   doc: CadDocument,
-  depth = 0,
-  ancestors: ReadonlySet<string> = new Set(),
   parentMatrix?: Matrix2D,
-  inheritedLayer?: string,
-  options?: ResolveInsertOptions,
-): CadEntity[] {
-  const block = Object.prototype.hasOwnProperty.call(doc.blocks, ins.blockName) ? doc.blocks[ins.blockName] : undefined;
-  if (depth > MAX_BLOCK_RECURSION_DEPTH || ancestors.has(ins.blockName) || !block || !Array.isArray(block.entities)) {
-    if (ins.visible !== false) options?.onUnresolvedBlock?.(ins);
-    return [];
-  }
-  const nextAncestors = new Set(ancestors);
-  nextAncestors.add(ins.blockName);
-
-  const applyLayerVisibility = options?.applyLayerVisibility ?? true;
-  const effParentLayer = ins.layer === '0' && inheritedLayer ? inheritedLayer : ins.layer;
-
+): { localEntities: readonly CadEntity[]; m: Matrix2D } {
   const dyn = ins.dynamicValues ?? {};
 
   // 1. Visibility state filtering (shared with transformLocalBlockPoint)
@@ -1797,6 +1791,87 @@ export function resolveInsertEntities(
     block.basePoint,
   );
   const m = parentMatrix ? matMultiply(parentMatrix, mLocal) : mLocal;
+  return { localEntities, m };
+}
+
+/** A block object of `ins` (block space) placed by `m`: style and layer 0 inherited from the INSERT, as drawn. */
+function placeBlockChild(child: CadEntity, ins: InsertEntity, m: Matrix2D, effParentLayer: string, ancestors: ReadonlySet<string>, doc: CadDocument): CadEntity {
+  const transformed = inheritInsertStyle(transformEntityByMatrix(child, m, doc), ins, effParentLayer, doc);
+  if (transformed.type === 'xref' && ancestors.size > 0) {
+    transformed.entities = stripAncestorBlockRefs(transformed.entities, ancestors);
+  }
+  if (transformed.layer === '0') {
+    transformed.layer = effParentLayer;
+  }
+  return transformed;
+}
+
+/** A nested INSERT of `ins` fully resolved with the matrix `m` of `ins` (its clip polygon is in `ins`'s block space). */
+function resolveNestedInsert(
+  child: InsertEntity,
+  ins: InsertEntity,
+  doc: CadDocument,
+  depth: number,
+  ancestors: ReadonlySet<string>,
+  m: Matrix2D,
+  effParentLayer: string,
+  options: ResolveInsertOptions | undefined,
+): CadEntity[] {
+  const applyLayerVisibility = options?.applyLayerVisibility ?? true;
+  const effChildLayer = child.layer === '0' ? effParentLayer : child.layer;
+  const nestedHidden =
+    child.visible === false ||
+    (applyLayerVisibility && !isEntityVisible({ ...child, layer: effChildLayer }, doc));
+  const styled = inheritInsertStyle(child, ins, effParentLayer, doc);
+  let nested = resolveInsertEntities(nestedHidden ? { ...styled, visible: false } : styled, doc, depth + 1, ancestors, m, effChildLayer, options);
+  if (nestedHidden) nested = nested.map((n) => ({ ...n, visible: false }));
+  if (child.clipPolygon && child.clipPolygon.length >= 3) {
+    const transformedClip = child.clipPolygon.map((p) => matApply(m, p));
+    nested = clipEntitiesToPolygon(nested, transformedClip, doc);
+  }
+  const paths = options?.blockPaths;
+  if (paths) for (const n of nested) paths.set(n, [child.blockName, effChildLayer, ...(paths.get(n) ?? [])]);
+  return nested;
+}
+
+export function resolveInsertEntities(
+  ins: InsertEntity,
+  doc: CadDocument,
+  depth = 0,
+  ancestors: ReadonlySet<string> = new Set(),
+  parentMatrix?: Matrix2D,
+  inheritedLayer?: string,
+  options?: ResolveInsertOptions,
+): CadEntity[] {
+  return resolveInsertLevel(ins, doc, depth, ancestors, parentMatrix, inheritedLayer, options);
+}
+
+/**
+ * Lets EXPLODE keep a nested INSERT of the resolved one as an INSERT: given the nested INSERT (block space), the
+ * resolved INSERT's matrix and effective layer, it returns what to put in its place, or undefined to resolve it.
+ */
+type NestedInsertHook = (child: InsertEntity, m: Matrix2D, effParentLayer: string, ancestors: ReadonlySet<string>) => CadEntity[] | undefined;
+
+function resolveInsertLevel(
+  ins: InsertEntity,
+  doc: CadDocument,
+  depth: number,
+  ancestors: ReadonlySet<string>,
+  parentMatrix: Matrix2D | undefined,
+  inheritedLayer: string | undefined,
+  options: ResolveInsertOptions | undefined,
+  nestedHook?: NestedInsertHook,
+): CadEntity[] {
+  const block = blockOf(doc, ins.blockName);
+  if (depth > MAX_BLOCK_RECURSION_DEPTH || ancestors.has(ins.blockName) || !block || !Array.isArray(block.entities)) {
+    if (ins.visible !== false) options?.onUnresolvedBlock?.(ins);
+    return [];
+  }
+  const nextAncestors = new Set(ancestors);
+  nextAncestors.add(ins.blockName);
+
+  const effParentLayer = ins.layer === '0' && inheritedLayer ? inheritedLayer : ins.layer;
+  const { localEntities, m } = insertFrame(ins, block, doc, parentMatrix);
   const conformal = isConformalLinear(m.a, m.b, m.c, m.d);
 
   const out: CadEntity[] = [];
@@ -1812,30 +1887,10 @@ export function resolveInsertEntities(
       continue;
     }
     if (child.type === 'insert') {
-      const effChildLayer = child.layer === '0' ? effParentLayer : child.layer;
-      const nestedHidden =
-        child.visible === false ||
-        (applyLayerVisibility && !isEntityVisible({ ...child, layer: effChildLayer }, doc));
-      const styled = inheritInsertStyle(child, ins, effParentLayer, doc);
-      let nested = resolveInsertEntities(nestedHidden ? { ...styled, visible: false } : styled, doc, depth + 1, nextAncestors, m, effChildLayer, options);
-      if (nestedHidden) nested = nested.map((n) => ({ ...n, visible: false }));
-      if (child.clipPolygon && child.clipPolygon.length >= 3) {
-        const transformedClip = child.clipPolygon.map((p) => matApply(m, p));
-        nested = clipEntitiesToPolygon(nested, transformedClip, doc);
-      }
-      const paths = options?.blockPaths;
-      if (paths) for (const n of nested) paths.set(n, [child.blockName, effChildLayer, ...(paths.get(n) ?? [])]);
-      out.push(...nested);
+      out.push(...(nestedHook?.(child, m, effParentLayer, nextAncestors) ?? resolveNestedInsert(child, ins, doc, depth, nextAncestors, m, effParentLayer, options)));
       continue;
     }
-    const transformed = inheritInsertStyle(transformEntityByMatrix(child, m, doc), ins, effParentLayer, doc);
-    if (transformed.type === 'xref' && nextAncestors.size > 0) {
-      transformed.entities = stripAncestorBlockRefs(transformed.entities, nextAncestors);
-    }
-    if (transformed.layer === '0') {
-      transformed.layer = effParentLayer;
-    }
-    out.push(transformed);
+    out.push(placeBlockChild(child, ins, m, effParentLayer, nextAncestors, doc));
   }
 
   // 5. Resolved BlockAttributeDef TextEntity objects (composed with parentMatrix when nested!)
@@ -2082,6 +2137,66 @@ export function effectiveLinearRotation(dim: DimensionEntity): number {
   if (dx < 1e-4) return Math.PI * 0.5;
   if (dy < 1e-4) return 0;
   return ty >= tx ? 0 : Math.PI * 0.5;
+}
+
+/**
+ * Measurement axis of a new linear dimension (maal-ucs-og-stabling-01). AutoCAD measures DIMLINEAR along the X or Y
+ * axis of the current UCS: the side the dimension line is placed on picks the axis, as without a UCS, and H / V /
+ * Rotated fix the axis or give the angle from the UCS X axis. Without a rotated UCS and without a choice the dimension
+ * keeps the automatic direction it always had, so nothing changes in drawings without one.
+ */
+export function newLinearDimensionAxis(
+  p1: Point2D,
+  p2: Point2D,
+  textPos: Point2D,
+  ucsRotation = 0,
+  choice?: { axis: 'H' | 'V' } | { angle: number },
+): Pick<DimensionEntity, 'linearDir' | 'rotation'> {
+  const base = normalizeAngle(Number.isFinite(ucsRotation) ? ucsRotation : 0);
+  let rot: number;
+  if (choice && 'angle' in choice) rot = base + choice.angle;
+  else if (choice) rot = choice.axis === 'H' ? base : base + Math.PI * 0.5;
+  else if (Math.min(base, TWO_PI - base) <= 1e-12) return { linearDir: 'auto' };
+  else {
+    const c = Math.cos(base);
+    const s = Math.sin(base);
+    const along = (p: Point2D) => p.x * c + p.y * s;
+    const across = (p: Point2D) => -p.x * s + p.y * c;
+    const dx = Math.abs(along(p2) - along(p1));
+    const dy = Math.abs(across(p2) - across(p1));
+    const mid = midpoint(p1, p2);
+    const tx = Math.abs(along(textPos) - along(mid));
+    const ty = Math.abs(across(textPos) - across(mid));
+    // The same rule as effectiveLinearRotation, in the UCS
+    const vertical = dx < 1e-4 ? true : dy < 1e-4 ? false : tx > ty;
+    rot = base + (vertical ? Math.PI * 0.5 : 0);
+  }
+  rot = normalizeAngle(rot);
+  const modPi = rot % Math.PI;
+  const linearDir =
+    Math.abs(modPi) < 1e-4 || Math.abs(modPi - Math.PI) < 1e-4
+      ? 'horizontal'
+      : Math.abs(modPi - Math.PI * 0.5) < 1e-4
+        ? 'vertical'
+        : 'auto';
+  return { linearDir, rotation: rot };
+}
+
+/**
+ * Distance between stacked baseline dimensions: DIMDLI × the dimension's whole scale (DIMSCALE), as in AutoCAD.
+ * Without DIMDLI (older drawings, or 0) the step keeps the 2.4 text heights Desk2D always used, but never less than
+ * what keeps the text (0.35 h above its line, about 1.05 h tall) and the arrows (2 × 0.28 × size wide) off the next one.
+ */
+export function baselineDimensionSpacing(dim: DimensionEntity | undefined, doc: CadDocument): number {
+  const ds = dim ? resolveDimStyle(dim, doc) : doc.dimStyle;
+  return effectiveDimLineIncrement(ds) * (dim?.dimScale ?? ds.scale ?? 1);
+}
+
+/** DIMDLI of a style before DIMSCALE: its own value, or the spacing Desk2D uses without one (see above). */
+export function effectiveDimLineIncrement(ds: DimStyle): number {
+  const dli = ds.lineIncrement;
+  if (typeof dli === 'number' && Number.isFinite(dli) && dli > 0) return dli;
+  return Math.max(ds.textHeight * 2.4, ds.textHeight * 1.6 + ds.arrowSize * 0.8);
 }
 
 /**
@@ -6110,6 +6225,166 @@ export function stretchEntity<T extends CadEntity>(
 /** Cell text inset in the drawing units used by the table. */
 export function tableCellInset(textHeight: number, columnWidth: number): number {
   return Math.min(textHeight / 3, columnWidth / 10);
+}
+
+/** What EXPLODE did with one block (`explodeInsertOneLevel`). */
+export interface ExplodeOneLevelResult {
+  /** The loose objects and the nested INSERTs that replace the block, in drawing order. */
+  entities: CadEntity[];
+  /** Nested blocks kept as blocks. */
+  keptBlocks: number;
+  /** Nested blocks broken up because no INSERT can show them: different X and Y scales with a rotation skew them. */
+  skewedBlocks: number;
+  /** Nested blocks broken up because the clipping boundary of the exploded block cuts them. */
+  clippedBlocks: number;
+}
+
+/** True when a block, through its nested INSERTs, reaches one of `names` (a block that contains itself). */
+function blockReaches(doc: CadDocument, name: string, names: ReadonlySet<string>, seen = new Set<string>(), depth = 0): boolean {
+  if (names.has(name)) return true;
+  if (seen.has(name) || depth > MAX_BLOCK_RECURSION_DEPTH) return false;
+  seen.add(name);
+  const block = blockOf(doc, name);
+  if (!block || !Array.isArray(block.entities)) return false;
+  return block.entities.some((e) => e.type === 'insert' && blockReaches(doc, e.blockName, names, seen, depth + 1));
+}
+
+/**
+ * The nested INSERT `child` of `ins` (block space, placed by `ins`'s matrix `m`) as one INSERT in the drawing, with
+ * the combined position, scale and rotation, or null when no INSERT can show it: different X and Y scales of the
+ * outer block with a rotation of the nested one skew it. Its attribute values stay with it; ATTRIB placements read
+ * from DXF/DWG (block space of `ins`) are moved into the drawing so the text stays where it was.
+ */
+function hoistNestedInsert(
+  child: InsertEntity,
+  ins: InsertEntity,
+  m: Matrix2D,
+  effParentLayer: string,
+  doc: CadDocument,
+  block: BlockDefinition | undefined,
+): InsertEntity | null {
+  const extra = child.dynamicValues?.extraRotation ?? 0;
+  const bp = block?.basePoint ?? { x: 0, y: 0 };
+  const total = matMultiply(m, matBlockTransform(child.position, (child.rotation || 0) + extra, child.scaleX, child.scaleY, bp));
+  const n1 = Math.hypot(total.a, total.b);
+  const n2 = Math.hypot(total.c, total.d);
+  if (!(n1 > 1e-12) || !(n2 > 1e-12) || Math.abs(total.a * total.c + total.b * total.d) > 1e-10 * n1 * n2) return null;
+  // Mirrored: keep the sign on X when the nested or outer block was mirrored in X (−1,1 stays −1,1, not 1,−1 at 180°).
+  const mirrored = total.a * total.d - total.b * total.c < 0;
+  const sx = mirrored && Math.sign(child.scaleX) * Math.sign(ins.scaleX) < 0 ? -n1 : n1;
+  const rot = Math.atan2(total.b / sx, total.a / sx);
+  const sy = -Math.sin(rot) * total.c + Math.cos(rot) * total.d;
+  const position = matApply(m, child.position);
+  const check = matBlockTransform(position, rot, sx, sy, bp);
+  const tol = 1e-9 * Math.max(n1, n2);
+  if (
+    Math.abs(check.a - total.a) > tol || Math.abs(check.b - total.b) > tol ||
+    Math.abs(check.c - total.c) > tol || Math.abs(check.d - total.d) > tol ||
+    Math.abs(check.e - total.e) > 1e-9 * (1 + Math.abs(total.e)) || Math.abs(check.f - total.f) > 1e-9 * (1 + Math.abs(total.f))
+  ) {
+    return null;
+  }
+  const styled = inheritInsertStyle(child, ins, effParentLayer, doc);
+  const out: InsertEntity = {
+    ...styled,
+    id: createId(),
+    layer: child.layer === '0' ? effParentLayer : child.layer,
+    position,
+    scaleX: sx,
+    scaleY: sy,
+    rotation: normalizeAngle(rot - extra),
+  };
+  delete out.dxfHandle;
+  if (child.clipPolygon) out.clipPolygon = child.clipPolygon.map((p) => matApply(m, p));
+  if (child.attributeOverrides) {
+    const texts = block ? resolveBlockAttributeTexts(child, block, m, { includeExtraAttributes: true }) : [];
+    const overrides: NonNullable<InsertEntity['attributeOverrides']> = {};
+    for (const [key, ov] of Object.entries(child.attributeOverrides)) {
+      const next = { ...ov };
+      const t = texts.find((x) => x.id === `${child.id}_att_${key}`);
+      if (ov.position) next.position = matApply(m, ov.position);
+      if (t && ov.rotation !== undefined) {
+        next.rotation = t.rotation;
+        next.align = t.align;
+      }
+      if (t && ov.height !== undefined) {
+        next.height = t.height;
+        if (ov.rotation !== undefined) {
+          next.widthFactor = t.widthFactor;
+          next.obliqueDeg = t.obliqueDeg ?? 0;
+        }
+      }
+      overrides[key] = next;
+    }
+    out.attributeOverrides = overrides;
+  }
+  return out;
+}
+
+/**
+ * EXPLODE of one block: breaks it up one level. Its own objects become loose objects exactly as `explodeEntity` makes
+ * them (layer 0 and ByBlock taken from the block, attribute values as text), and each nested block becomes an INSERT
+ * in the drawing with the combined position, scale and rotation, so it can be exploded again. A nested block that no
+ * INSERT can show (skewed) or that the block's clipping boundary cuts is broken up as before, so the drawing always
+ * looks exactly as it did. Other callers that need loose geometry (export, nesting, laser, BURST, MCP) keep using
+ * `explodeEntity`, which still breaks up all levels.
+ */
+export function explodeInsertOneLevel(ins: InsertEntity, doc: CadDocument): ExplodeOneLevelResult {
+  const options: ResolveInsertOptions = { applyLayerVisibility: false };
+  const clip = ins.clipPolygon && ins.clipPolygon.length >= 3 ? ins.clipPolygon : undefined;
+  const kept = new Set<CadEntity>();
+  let skewedBlocks = 0;
+  let clippedBlocks = 0;
+  const hook: NestedInsertHook = (child, m, effParentLayer, ancestors) => {
+    if (ancestors.has(child.blockName)) return undefined;
+    const block = blockOf(doc, child.blockName);
+    if (block && blockReaches(doc, child.blockName, ancestors)) return undefined;
+    const hoisted = hoistNestedInsert(child, ins, m, effParentLayer, doc, block);
+    if (!hoisted) {
+      if (block) skewedBlocks++;
+      return undefined;
+    }
+    if (clip && block) {
+      const shown = resolveNestedInsert(child, ins, doc, 0, ancestors, m, effParentLayer, options);
+      let bb = emptyBBox();
+      for (const e of shown) bb = bboxUnion(bb, entityBBox(e, doc));
+      const corners = [
+        { x: bb.minX, y: bb.minY }, { x: bb.maxX, y: bb.minY }, { x: bb.maxX, y: bb.maxY }, { x: bb.minX, y: bb.maxY },
+      ];
+      if (isBBoxValid(bb) && !isPathFullyInsidePolygons(corners, true, [clip])) {
+        clippedBlocks++;
+        return shown;
+      }
+    }
+    kept.add(hoisted);
+    return [hoisted];
+  };
+  const resolved = resolveInsertLevel(ins, doc, 0, new Set(), undefined, undefined, options, hook);
+  let entities: CadEntity[] = resolved;
+  if (clip) {
+    entities = [];
+    let run: CadEntity[] = [];
+    const flush = () => {
+      if (run.length) entities.push(...clipEntitiesToPolygon(run, clip, doc));
+      run = [];
+    };
+    for (const e of resolved) {
+      if (kept.has(e)) {
+        flush();
+        entities.push(e);
+      } else {
+        run.push(e);
+      }
+    }
+    flush();
+  }
+  entities = entities.map((c) => {
+    if (kept.has(c)) return c;
+    const next = { ...c, id: createId() } as CadEntity;
+    if ('dxfHandle' in next) delete (next as { dxfHandle?: string }).dxfHandle;
+    return next;
+  });
+  return { entities, keptBlocks: kept.size, skewedBlocks, clippedBlocks };
 }
 
 export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: ResolveInsertOptions): CadEntity[] | null {

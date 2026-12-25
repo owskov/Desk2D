@@ -3,10 +3,9 @@ import { SUPPORTED_APP_LANGUAGES, UI_TRANSLATIONS, loadAppLanguage, trBi, type A
 import { compareCopyLabel } from './compareCopyText';
 import compareSource from '../../components/CompareResultsPanel.tsx?raw';
 import ribbonSource from '../../components/Ribbon.tsx?raw';
-import dxfWriterSource from '../dxf/writer.ts?raw';
 
-// oversaet-trbi-rest: DWG Compare, two Ribbon group titles and the DXF array
-// notice passed English/Danish pairs to trBi() that were missing from the UI catalogs (or were template
+// oversaet-trbi-rest: DWG Compare and two Ribbon group titles
+// passed English/Danish pairs to trBi() that were missing from the UI catalogs (or were template
 // strings that could not be looked up), so every UI language except Danish showed English.
 const OTHER_LANGS = SUPPORTED_APP_LANGUAGES.filter((l): l is Exclude<AppLanguage, 'en' | 'da'> => l !== 'en' && l !== 'da');
 
@@ -22,7 +21,6 @@ const STATIC: ReadonlyArray<readonly [string, string, string]> = [
   [ribbonSource, 'Navigate & UCS', 'Navigation og UCS'],
   [ribbonSource, 'Palettes, Trace & Visibility', 'Paletter, sporing og synlighed'],
   [ribbonSource, 'Palettes & Visibility', 'Paletter og synlighed'],
-  [dxfWriterSource, 'DXF saves array members as separate objects. After reopening, you can only edit them individually. Save as .f2d to keep the array editable.', 'DXF gemmer mønstre som separate objekter. Når du åbner filen igen, kan du kun redigere objekterne enkeltvis. Gem som .f2d for at kunne redigere mønstret samlet.'],
 ];
 /** Names, file types and commands that must stay as they are in every translation. */
 const KEEP = ['DWG', 'DXF', '.f2d', 'UCS'];
