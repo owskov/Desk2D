@@ -147,6 +147,8 @@ interface GroupWriteState {
   written: Map<string, Array<{ id: string; handle: string }>>;
   /** BLOCK_RECORD handles of model space and the sheets: only their objects can be in a group. */
   spaces: Set<string>;
+  /** Active top-level object being written in one of `spaces`: every DXF record it expands into joins its group. */
+  active?: { groupId?: string; memberId: string };
 }
 
 
@@ -230,14 +232,28 @@ class DxfBuilder {
     }
   }
 
+  /** Scope the active top-level entity's group so every DXF record it expands into joins that group. */
+  beginEntityGroup(e: CadEntity, owner: string): boolean {
+    const groups = this.handleSeq.groups;
+    if (!groups?.spaces.has(owner)) return false;
+    groups.active = { groupId: e.groupId, memberId: e.id };
+    return true;
+  }
+
+  endEntityGroup(): void {
+    if (this.handleSeq.groups) this.handleSeq.groups.active = undefined;
+  }
+
   /** The GROUP handle of a top-level object of model space or a sheet, which then counts as written to it. */
   groupReactor(e: CadEntity, owner: string, handle: string): string | undefined {
     const groups = this.handleSeq.groups;
-    const gh = e.groupId && groups?.spaces.has(owner) ? groups.handle.get(e.groupId) : undefined;
+    if (!groups?.spaces.has(owner)) return;
+    const groupId = groups.active ? groups.active.groupId : e.groupId;
+    const gh = groupId ? groups.handle.get(groupId) : undefined;
     if (!gh) return;
-    const list = groups!.written.get(e.groupId!) ?? [];
-    list.push({ id: e.id, handle });
-    groups!.written.set(e.groupId!, list);
+    const list = groups.written.get(groupId!) ?? [];
+    list.push({ id: groups.active ? groups.active.memberId : e.id, handle });
+    groups.written.set(groupId!, list);
     return gh;
   }
 
@@ -1191,6 +1207,8 @@ function* writeEntity(
   depth = 0,
 ): Generator<void> {
   if (depth > 8) return;
+  const scopedGroup = depth === 0 && b.beginEntityGroup(e, ownerHandle);
+  try {
   const isClipped = activeClips.length > 0;
   switch (e.type) {
     case 'line':
@@ -2244,6 +2262,9 @@ function* writeEntity(
       // underlag-i-dxf-01: a PDF underlay is a reference, never loose lines among the user's own. Desk2D keeps no PDF
       // file to point a PDFUNDERLAY at, so the DXF leaves it out; inspectDxfExport names it before the save.
       break;
+  }
+  } finally {
+    if (scopedGroup) b.endEntityGroup();
   }
 }
 

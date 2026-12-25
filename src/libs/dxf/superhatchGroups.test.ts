@@ -1,0 +1,528 @@
+import { describe, expect, it } from 'vitest';
+import {
+  createBlankDocument,
+  createId,
+  DEFAULT_SUPERHATCH_OPTIONS,
+  makeBaseProps,
+  type ArcTextEntity,
+  type BlockDefinition,
+  type CadDocument,
+  type DimensionEntity,
+  type InsertEntity,
+  type LeaderEntity,
+  type LineEntity,
+  type MLineEntity,
+  type PolylineEntity,
+  type RegionEntity,
+  type TableEntity,
+  type XrefEntity,
+} from '@core/index';
+import { applySuperHatchFill } from '../../engine/v3Commands';
+import { parseDxfWithStats } from './parser';
+import { writeDxf } from './writer';
+
+type Pair = { code: number; value: string };
+
+function pairs(text: string): Pair[] {
+  const rows = text.replace(/\r/g, '').split('\n');
+  const out: Pair[] = [];
+  for (let i = 0; i + 1 < rows.length; i += 2) {
+    out.push({ code: Number(rows[i].trim()), value: rows[i + 1].trim() });
+  }
+  return out;
+}
+
+function records(text: string, kind: string): Pair[][] {
+  const all = pairs(text);
+  const out: Pair[][] = [];
+  for (let i = 0; i < all.length; i++) {
+    if (all[i].code !== 0 || all[i].value !== kind) continue;
+    const rec: Pair[] = [];
+    for (let j = i + 1; j < all.length && all[j].code !== 0; j++) rec.push(all[j]);
+    out.push(rec);
+  }
+  return out;
+}
+
+const val = (rec: Pair[], code: number) => rec.find((p) => p.code === code)?.value;
+const vals = (rec: Pair[], code: number) => rec.filter((p) => p.code === code).map((p) => p.value);
+
+function dictionary(text: string, handle: string): [string, string][] {
+  const rec = records(text, 'DICTIONARY').find((r) => val(r, 5) === handle);
+  if (!rec) return [];
+  const out: [string, string][] = [];
+  for (let i = 0; i < rec.length; i++) if (rec[i].code === 3) out.push([rec[i].value, rec[i + 1].value]);
+  return out;
+}
+
+function rootEntry(text: string, name: string): string | undefined {
+  const root = records(text, 'DICTIONARY').find((r) => val(r, 330) === '0');
+  return root && dictionary(text, val(root, 5)!).find(([n]) => n === name)?.[1];
+}
+
+/** A synthetic tile block containing lines, a circle, and an arc (so edge clipping splits into multiple primitives). */
+function makeTileBlock(name = 'TILE_ARC', size = 20): BlockDefinition {
+  const base = makeBaseProps(createBlankDocument());
+  return {
+    name,
+    basePoint: { x: 0, y: 0 },
+    entities: [
+      { ...base, id: `${name}_b`, type: 'line', layer: '0', p1: { x: 0, y: 0 }, p2: { x: size, y: 0 } },
+      { ...base, id: `${name}_r`, type: 'line', layer: '0', p1: { x: size, y: 0 }, p2: { x: size, y: size } },
+      { ...base, id: `${name}_t`, type: 'line', layer: '0', p1: { x: size, y: size }, p2: { x: 0, y: size } },
+      { ...base, id: `${name}_l`, type: 'line', layer: '0', p1: { x: 0, y: size }, p2: { x: 0, y: 0 } },
+      { ...base, id: `${name}_c`, type: 'circle', layer: '0', center: { x: size / 2, y: size / 2 }, radius: size * 0.35 },
+      { ...base, id: `${name}_a`, type: 'arc', layer: '0', center: { x: 0, y: 0 }, radius: size * 0.6, startAngle: 0, endAngle: Math.PI / 2 },
+    ],
+  };
+}
+
+function rectLoop(x0: number, y0: number, x1: number, y1: number) {
+  return [
+    { x: x0, y: y0 },
+    { x: x1, y: y0 },
+    { x: x1, y: y1 },
+    { x: x0, y: y1 },
+  ];
+}
+
+function makeSuperHatchDoc(units: 'mm' | 'in' = 'mm'): { doc: CadDocument; boundaryId: string; wholeCount: number; cutCount: number } {
+  const scale = units === 'in' ? 1 / 25.4 : 1;
+  const doc = createBlankDocument('SuperHatchTest', units);
+  const tileSize = 20 * scale;
+  const block = makeTileBlock('TILE_ARC', tileSize);
+  doc.blocks = { ...doc.blocks, [block.name]: block };
+  // Non-multiple of tileSize so edge tiles are guaranteed to be clipped (`cut > 0`, `whole > 0`).
+  const boundary: PolylineEntity = {
+    ...makeBaseProps(doc),
+    id: 'boundary_rect',
+    type: 'polyline',
+    closed: true,
+    vertices: rectLoop(0, 0, 52 * scale, 33 * scale),
+  };
+  doc.entities = [boundary];
+  const res = applySuperHatchFill(
+    doc,
+    [boundary.vertices],
+    { ...DEFAULT_SUPERHATCH_OPTIONS, items: [block.name], spacingX: 0, spacingY: 0, edge: 'cut' },
+    {},
+  );
+  expect(res.docPatch).toBeTruthy();
+  const filled = res.docPatch!(doc);
+  const inserts = filled.entities.filter((e): e is InsertEntity => e.type === 'insert');
+  const wholeCount = inserts.filter((i) => !i.clipPolygon?.length).length;
+  const cutCount = inserts.filter((i) => Boolean(i.clipPolygon?.length)).length;
+  expect(wholeCount).toBeGreaterThan(0);
+  expect(cutCount).toBeGreaterThan(0);
+  return { doc: filled, boundaryId: boundary.id, wholeCount, cutCount };
+}
+
+const reopenDxf = (doc: CadDocument, xrefsAsBlocks = true) =>
+  parseDxfWithStats(writeDxf(doc, { xrefsAsBlocks }), doc.name).doc;
+
+describe('DXF group preservation for SUPERHATCH and multi-record entities (Requirement A)', () => {
+  it('keeps ALL whole and cut SUPERHATCH edge tiles inside SUPERHATCH_1 across save and reopen twice', () => {
+    const { doc, wholeCount } = makeSuperHatchDoc('mm');
+    const dxf1 = writeDxf(doc, { xrefsAsBlocks: true });
+    const dict = rootEntry(dxf1, 'ACAD_GROUP')!;
+    const groupEntry = dictionary(dxf1, dict).find(([name]) => name === 'SUPERHATCH_1');
+    expect(groupEntry).toBeTruthy();
+    const groupHandle = groupEntry![1];
+    const groupRec = records(dxf1, 'GROUP').find((r) => val(r, 5) === groupHandle)!;
+    const memberHandles = vals(groupRec, 340);
+
+    // Reopen once and twice: ZERO loose HATCH-layer primitives outside SUPERHATCH_1.
+    const once = reopenDxf(doc);
+    const twice = reopenDxf(once);
+    for (const reopened of [once, twice]) {
+      const groupEntryReopened = Object.entries(reopened.groups ?? {}).find(([, g]) => g.name === 'SUPERHATCH_1');
+      expect(groupEntryReopened).toBeTruthy();
+      const [gid] = groupEntryReopened!;
+      const fillEntities = reopened.entities.filter((e) => e.layer === 'HATCH');
+      const ungroupedFill = fillEntities.filter((e) => e.groupId !== gid);
+      expect(ungroupedFill).toEqual([]);
+      // Must include both the whole INSERTs and the clipped edge primitives.
+      expect(fillEntities.filter((e) => e.type === 'insert').length).toBe(wholeCount);
+      expect(fillEntities.filter((e) => e.type !== 'insert').length).toBeGreaterThan(0);
+      expect(fillEntities.length).toBeGreaterThan(wholeCount);
+      // Boundary polyline outside the fill stays ungrouped.
+      const boundary = reopened.entities.find((e) => e.layer === '0');
+      expect(boundary?.groupId).toBeUndefined();
+    }
+    // Every member handle listed in GROUP must also exist as a written entity with an ACAD_REACTORS back-pointer.
+    expect(memberHandles.length).toBe(once.entities.filter((e) => e.layer === 'HATCH').length);
+    const allEntityRecs = ['INSERT', 'LINE', 'ARC', 'CIRCLE', 'LWPOLYLINE', 'HATCH', 'TEXT'].flatMap((k) => records(dxf1, k));
+    const byHandle = new Map(allEntityRecs.map((r) => [val(r, 5)!, r]));
+    for (const h of memberHandles) {
+      const rec = byHandle.get(h);
+      expect(rec, `Missing DXF entity for GROUP member handle ${h}`).toBeTruthy();
+      expect(vals(rec!, 330)).toContain(groupHandle);
+    }
+  });
+
+  it('keeps ALL entities that expand into multiple DXF records inside their group (clipped/dynamic INSERT, bound XREF, LEADER, TABLE, MLINE, ARCTEXT, jogged DIMENSION, REGION)', () => {
+    const doc = createBlankDocument('MultiRecordGroups', 'mm');
+    const base = makeBaseProps(doc);
+    const blk = makeTileBlock('BOX_BLK', 20);
+    blk.dynamicParams = [{ id: 'p1', kind: 'flip', name: 'Flip', position: { x: 10, y: 10 }, axis: 'x' }];
+    doc.blocks = { ...doc.blocks, [blk.name]: blk };
+
+    const clippedInsert: InsertEntity = {
+      ...base,
+      id: 'ent_clipped_ins',
+      type: 'insert',
+      blockName: blk.name,
+      position: { x: 0, y: 0 },
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      clipPolygon: rectLoop(0, 0, 12, 12),
+      groupId: 'g_clipped',
+    };
+    const dynInsert: InsertEntity = {
+      ...base,
+      id: 'ent_dyn_ins',
+      type: 'insert',
+      blockName: blk.name,
+      position: { x: 40, y: 0 },
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      dynamicValues: { flipX: true },
+      groupId: 'g_dyn',
+    };
+    const boundXref: XrefEntity = {
+      ...base,
+      id: 'ent_xref',
+      type: 'xref',
+      name: 'REF1',
+      fileName: 'ref1.dxf',
+      position: { x: 80, y: 0 },
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      opacity: 1,
+      loaded: true,
+      entities: [
+        { ...base, id: 'xr_l1', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 10, y: 0 } },
+        { ...base, id: 'xr_c1', type: 'circle', center: { x: 5, y: 5 }, radius: 3 },
+      ],
+      groupId: 'g_xref',
+    };
+    const leader: LeaderEntity = {
+      ...base,
+      id: 'ent_leader',
+      type: 'leader',
+      points: [{ x: 120, y: 0 }, { x: 135, y: 10 }, { x: 150, y: 10 }],
+      text: 'NOTE',
+      textHeight: 2.5,
+      groupId: 'g_leader',
+    };
+    const table: TableEntity = {
+      ...base,
+      id: 'ent_table',
+      type: 'table',
+      position: { x: 170, y: 20 },
+      rows: 2,
+      cols: 2,
+      colWidths: [20, 20],
+      rowHeights: [8, 8],
+      textHeight: 2.5,
+      cells: [['A', 'B'], ['C', 'D']],
+      groupId: 'g_table',
+    };
+    const mline: MLineEntity = {
+      ...base,
+      id: 'ent_mline',
+      type: 'mline',
+      points: [{ x: 230, y: 0 }, { x: 260, y: 0 }],
+      width: 5,
+      justification: 'zero',
+      closed: false,
+      caps: true,
+      groupId: 'g_mline',
+    };
+    const joggedDim: DimensionEntity = {
+      ...base,
+      id: 'ent_jogged',
+      type: 'dimension',
+      dimType: 'jogged',
+      p1: { x: 280, y: 0 },
+      p2: { x: 300, y: 0 },
+      textPos: { x: 295, y: 12 },
+      jogPoint: { x: 292, y: 5 },
+      groupId: 'g_jogged',
+    };
+    const arcText: ArcTextEntity = {
+      ...base,
+      id: 'ent_arctext',
+      type: 'arctext',
+      center: { x: 305, y: 35 },
+      radius: 15,
+      startAngle: 0.2,
+      endAngle: 2.8,
+      text: 'ARC',
+      height: 3,
+      side: 'convex',
+      groupId: 'g_arctext',
+    };
+    const region: RegionEntity = {
+      ...base,
+      id: 'ent_region',
+      type: 'region',
+      loops: [rectLoop(320, 0, 340, 20)],
+      fillOpacity: 0.25,
+      groupId: 'g_region',
+    };
+    // Ungrouped clipped insert whose block definition entity has a stray groupId: must NOT join any group.
+    const strayBlk: BlockDefinition = {
+      name: 'STRAY_BLK',
+      basePoint: { x: 0, y: 0 },
+      entities: [{ ...base, id: 'stray_line', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 20, y: 0 }, groupId: 'g_clipped' }],
+    };
+    doc.blocks.STRAY_BLK = strayBlk;
+    const ungroupedClipped: InsertEntity = {
+      ...base,
+      id: 'ent_ungrouped',
+      type: 'insert',
+      blockName: 'STRAY_BLK',
+      position: { x: 360, y: 0 },
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      clipPolygon: rectLoop(360, -2, 370, 2),
+    };
+
+    // Whole INSERT with ATTRIB inside a group: only the INSERT joins the group, never ATTRIB/SEQEND.
+    doc.blocks.ATT_BLK = {
+      name: 'ATT_BLK',
+      basePoint: { x: 0, y: 0 },
+      entities: [{ ...base, id: 'att_l1', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 10, y: 0 } }],
+      attDefs: [{ tag: 'TAG1', prompt: 'Tag', defaultValue: 'VAL1', position: { x: 2, y: 2 }, height: 2.5, rotation: 0, align: 'left' }],
+    };
+    const attInsert: InsertEntity = {
+      ...base,
+      id: 'ent_att_ins',
+      type: 'insert',
+      blockName: 'ATT_BLK',
+      position: { x: 390, y: 0 },
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      attributes: { TAG1: 'A1' },
+      groupId: 'g_att',
+    };
+
+    doc.entities = [clippedInsert, dynInsert, boundXref, leader, table, mline, joggedDim, arcText, region, attInsert, ungroupedClipped];
+    doc.groups = {
+      g_clipped: { name: 'ClippedBlk' },
+      g_dyn: { name: 'DynBlk' },
+      g_xref: { name: 'BoundRef' },
+      g_leader: { name: 'LeaderGrp' },
+      g_table: { name: 'TableGrp' },
+      g_mline: { name: 'MLineGrp' },
+      g_jogged: { name: 'JoggedGrp' },
+      g_arctext: { name: 'ArcTextGrp' },
+      g_region: { name: 'RegionGrp' },
+      g_att: { name: 'AttGrp' },
+    };
+
+    // Write with xrefsAsBlocks: false so the XREF expands directly into model-space geometry.
+    const dxfText = writeDxf(doc, { xrefsAsBlocks: false });
+    for (const att of records(dxfText, 'ATTRIB')) {
+      expect(att.some((p) => p.code === 102 && p.value === '{ACAD_REACTORS')).toBe(false);
+    }
+    const reopened = parseDxfWithStats(dxfText, doc.name).doc;
+    const groupByName = (name: string) => {
+      const entry = Object.entries(reopened.groups ?? {}).find(([, g]) => g.name === name);
+      expect(entry, `Missing group ${name}`).toBeTruthy();
+      return reopened.entities.filter((e) => e.groupId === entry![0]);
+    };
+
+    expect(groupByName('ClippedBlk').length).toBeGreaterThan(1);
+    expect(groupByName('DynBlk').length).toBeGreaterThan(1);
+    expect(groupByName('BoundRef').length).toBe(2);
+    expect(groupByName('LeaderGrp').length).toBeGreaterThan(1);
+    expect(groupByName('TableGrp').length).toBeGreaterThan(4);
+    expect(groupByName('MLineGrp').length).toBeGreaterThan(1);
+    expect(groupByName('JoggedGrp').length).toBeGreaterThan(1);
+    expect(groupByName('ArcTextGrp').length).toBe(3);
+    expect(groupByName('RegionGrp').length).toBe(1);
+    expect(groupByName('RegionGrp')[0].type).toBe('region');
+    expect(groupByName('AttGrp').length).toBe(1);
+
+    // Only the ungrouped clipped insert's 1 line (around x=360..370) should lack a groupId.
+    const ungrouped = reopened.entities.filter((e) => !e.groupId);
+    expect(ungrouped.length).toBe(1);
+    expect((ungrouped[0] as LineEntity).p1.x).toBeCloseTo(360, 4);
+  });
+
+  it('preserves group member order when a member expands into multiple DXF records', () => {
+    const doc = createBlankDocument('OrderTest', 'mm');
+    const base = makeBaseProps(doc);
+    doc.blocks.T = makeTileBlock('T', 20);
+    const line1: LineEntity = { ...base, id: 'l1', type: 'line', p1: { x: 100, y: 0 }, p2: { x: 110, y: 0 }, groupId: 'g1' };
+    const clipped: InsertEntity = {
+      ...base,
+      id: 'c1',
+      type: 'insert',
+      blockName: 'T',
+      position: { x: 0, y: 0 },
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      clipPolygon: rectLoop(0, 0, 12, 12),
+      groupId: 'g1',
+    };
+    doc.entities = [line1, clipped];
+    // Put clipped BEFORE line1 in explicit group member order.
+    doc.groups = { g1: { name: 'Ordered', members: ['c1', 'l1'] } };
+
+    const dxf = writeDxf(doc);
+    const dict = rootEntry(dxf, 'ACAD_GROUP')!;
+    const [, gHandle] = dictionary(dxf, dict).find(([n]) => n === 'Ordered')!;
+    const members = vals(records(dxf, 'GROUP').find((r) => val(r, 5) === gHandle)!, 340);
+    const lineHandle = val(records(dxf, 'LINE').find((r) => Number(val(r, 10)) === 100)!, 5)!;
+    // All clipped pieces come before l1, so l1 is the LAST handle in the GROUP.
+    expect(members.length).toBeGreaterThan(2);
+    expect(members[members.length - 1]).toBe(lineHandle);
+  });
+
+  it('keeps multiple SUPERHATCH fills in the same drawing as distinct complete groups', () => {
+    const { doc: first } = makeSuperHatchDoc('mm');
+    const secondBoundary: PolylineEntity = {
+      ...makeBaseProps(first),
+      id: 'boundary_2',
+      type: 'polyline',
+      closed: true,
+      vertices: rectLoop(100, 0, 148, 35),
+    };
+    const withSecondBoundary = { ...first, entities: [...first.entities, secondBoundary] };
+    const res2 = applySuperHatchFill(
+      withSecondBoundary,
+      [secondBoundary.vertices],
+      { ...DEFAULT_SUPERHATCH_OPTIONS, items: ['TILE_ARC'], spacingX: 0, spacingY: 0, edge: 'cut' },
+      {},
+    );
+    const both = res2.docPatch!(withSecondBoundary);
+    const reopened = reopenDxf(both);
+    const names = Object.values(reopened.groups ?? {}).map((g) => g.name).sort();
+    expect(names).toEqual(['SUPERHATCH_1', 'SUPERHATCH_2']);
+    const hatchEntities = reopened.entities.filter((e) => e.layer === 'HATCH');
+    expect(hatchEntities.filter((e) => !e.groupId)).toEqual([]);
+    const ids = Object.keys(reopened.groups ?? {});
+    for (const id of ids) {
+      const members = hatchEntities.filter((e) => e.groupId === id);
+      expect(members.some((m) => m.type === 'insert')).toBe(true);
+      expect(members.some((m) => m.type !== 'insert')).toBe(true);
+    }
+  });
+
+  it('keeps SUPERHATCH group intact on primary and extra paper-space sheets', () => {
+    const { doc } = makeSuperHatchDoc('mm');
+    const fillEntities = doc.entities.filter((e) => e.layer === 'HATCH');
+    const extraFillGroupId = createId('grp');
+    const extraFillEntities = fillEntities.map((e) => ({ ...e, id: createId(), groupId: extraFillGroupId }));
+
+    const sheetDoc: CadDocument = {
+      ...doc,
+      entities: doc.entities.filter((e) => e.layer !== 'HATCH'),
+      groups: {
+        ...(doc.groups ?? {}),
+        [extraFillGroupId]: { name: 'SUPERHATCH_SHEET2', description: 'Sheet 2 fill' },
+      },
+      layouts: [
+        { ...doc.layouts[0], id: 'sheet1', name: 'Layout1', paperEntities: fillEntities },
+        { ...doc.layouts[0], id: 'sheet2', name: 'Layout2', paperEntities: extraFillEntities },
+      ],
+    };
+
+    const reopened = reopenDxf(sheetDoc);
+    const s1 = reopened.layouts.find((l) => l.name === 'Layout1')?.paperEntities ?? [];
+    const s2 = reopened.layouts.find((l) => l.name === 'Layout2')?.paperEntities ?? [];
+    expect(s1.length).toBeGreaterThan(fillEntities.length);
+    expect(s1.every((e) => Boolean(e.groupId))).toBe(true);
+    expect(new Set(s1.map((e) => e.groupId)).size).toBe(1);
+    expect(s2.length).toBeGreaterThan(extraFillEntities.length);
+    expect(s2.every((e) => Boolean(e.groupId))).toBe(true);
+    expect(new Set(s2.map((e) => e.groupId)).size).toBe(1);
+    expect(s1[0].groupId).not.toBe(s2[0].groupId);
+  });
+
+  it('keeps a SUPERHATCH inside a BLOCK definition intact without putting block children into ACAD_GROUP', () => {
+    const { doc } = makeSuperHatchDoc('mm');
+    const fillEntities = doc.entities.filter((e) => e.layer === 'HATCH');
+    const base = makeBaseProps(doc);
+    const hostDoc: CadDocument = {
+      ...doc,
+      groups: {},
+      blocks: {
+        ...doc.blocks,
+        TILED_PANEL: { name: 'TILED_PANEL', basePoint: { x: 0, y: 0 }, entities: fillEntities },
+      },
+      entities: [
+        {
+          ...base,
+          id: 'panel_ins',
+          type: 'insert',
+          blockName: 'TILED_PANEL',
+          position: { x: 10, y: 10 },
+          scaleX: 1,
+          scaleY: 1,
+          rotation: 0,
+        },
+      ],
+    };
+
+    const dxf = writeDxf(hostDoc);
+    expect(records(dxf, 'GROUP')).toEqual([]);
+    const reopened = parseDxfWithStats(dxf, 'panel.dxf').doc;
+    expect(reopened.entities.length).toBe(1);
+    expect(reopened.entities[0].type).toBe('insert');
+    const panelBlk = reopened.blocks.TILED_PANEL;
+    expect(panelBlk).toBeTruthy();
+    expect(panelBlk.entities.length).toBeGreaterThan(fillEntities.length);
+    expect(panelBlk.entities.some((e) => e.type === 'insert')).toBe(true);
+    expect(panelBlk.entities.some((e) => e.type !== 'insert')).toBe(true);
+  });
+
+  it('keeps SUPERHATCH group intact on a locked layer, in inches, and supports single-step Undo', () => {
+    for (const units of ['mm', 'in'] as const) {
+      const { doc } = makeSuperHatchDoc(units);
+      const lockedDoc: CadDocument = {
+        ...doc,
+        layers: doc.layers.map((l) => (l.name === 'HATCH' ? { ...l, locked: true } : l)),
+      };
+      const reopened = reopenDxf(lockedDoc);
+      expect(reopened.settings.units).toBe(units);
+      expect(reopened.layers.find((l) => l.name === 'HATCH')?.locked).toBe(true);
+      const fill = reopened.entities.filter((e) => e.layer === 'HATCH');
+      expect(fill.length).toBeGreaterThan(0);
+      expect(fill.every((e) => Boolean(e.groupId))).toBe(true);
+      expect(new Set(fill.map((e) => e.groupId)).size).toBe(1);
+    }
+
+    // Undo check: applySuperHatchFill requests pushUndo and leaves the pre-fill document unmutated.
+    const blank = createBlankDocument('UndoTest', 'mm');
+    blank.blocks.TILE_ARC = makeTileBlock('TILE_ARC', 20);
+    const boundary: PolylineEntity = {
+      ...makeBaseProps(blank),
+      id: 'b1',
+      type: 'polyline',
+      closed: true,
+      vertices: rectLoop(0, 0, 52, 33),
+    };
+    blank.entities = [boundary];
+    const beforeSnapshot = structuredClone(blank);
+    const res = applySuperHatchFill(
+      blank,
+      [boundary.vertices],
+      { ...DEFAULT_SUPERHATCH_OPTIONS, items: ['TILE_ARC'], spacingX: 0, spacingY: 0, edge: 'cut' },
+      {},
+    );
+    expect(res.pushUndo).toBe(true);
+    const after = res.docPatch!(blank);
+    expect(after.entities.length).toBeGreaterThan(1);
+    expect(blank).toEqual(beforeSnapshot);
+  });
+});
