@@ -50,10 +50,10 @@ export const SvgPurposeChoice: React.FC<SvgPurposeChoiceProps> = ({ purpose, tex
         ))}
       </div>
       {purpose === 'cut' && hasText && (
-        <div className="file-action-notice" role="status" data-testid="svg-cut-text" style={{ marginTop: 10 }}>
+        <div className="file-action-notice stacked" role="status" data-testid="svg-cut-text" style={{ marginTop: 10 }}>
           <div>{tr('The drawing has text. A cutter does not cut text as letters.')}</div>
           {text.lines > 0 && (
-            <label className="check-row" style={{ marginTop: 6 }}>
+            <label className="check-row">
               <input
                 type="checkbox"
                 data-testid="svg-text-to-lines"
@@ -64,7 +64,7 @@ export const SvgPurposeChoice: React.FC<SvgPurposeChoiceProps> = ({ purpose, tex
             </label>
           )}
           {stays > 0 && (
-            <div style={{ marginTop: 6 }} data-testid="svg-cut-text-stays">
+            <div data-testid="svg-cut-text-stays">
               {stays === 1
                 ? tr('1 text object stays text in the file.')
                 : trFmt('{v0} text objects stay text in the file.', { v0: stays }, uiLang)}

@@ -8664,6 +8664,9 @@ body {
 .file-action-notice.nothing-to-print { flex-wrap: wrap; justify-content: flex-start; }
 .file-action-notice.nothing-to-print > div { flex: 1 1 100%; min-width: 0; }
 .file-action-notice.nothing-to-print > button { flex: none; white-space: nowrap; }
+.file-action-notice.stacked { flex-direction: column; align-items: stretch; gap: 6px; }
+.file-action-notice.stacked .check-row { align-items: flex-start; }
+.file-action-notice.stacked .check-row input { margin-top: 2px; flex: none; }
 .file-action-summary {
   margin: 0 0 8px;
   font-size: 12.5px;
