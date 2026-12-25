@@ -206,16 +206,18 @@ export const camReferenceLayerText = (n: number, layer: string, lang: AppLanguag
 /**
  * Outlines too narrow for the cutter: `holes` holes or slots and `parts` parts with a narrow notch. With only one kind
  * the count picks the singular or plural sentence; with both, each count is a singular/plural part (context
- * `camTooSmall::`) of a plural sentence. The Danish sentence gives only their total and leaves out the bit size, so
- * Danish keeps its inline wording.
+ * `camTooSmall::`) of a plural sentence. When `roundHolesOnly` is true (every left-out outline is a round hole), the
+ * sentence describes holes smaller than the bit/cutter directly instead of "hole or slot".
  */
-export const camTooSmallText = (holes: number, parts: number, routerOnly: boolean, dia: number, units: string, lang: AppLanguage) => {
-  if (lang === 'da') {
-    const one = holes + parts === 1;
-    return `${holes + parts} omrids har en åbning eller udskæring, der er for smal til værktøjet. ${routerOnly
-      ? `${one ? 'Det' : 'De'} udelades fra G-koden og medtages i laser- eller plasmafilen.`
-      : `${one ? 'Det' : 'De'} udelades fra skærejobbet.`} Brug et mindre værktøj, eller gør ${one ? 'åbningen' : 'åbningerne'} bredere på tegningen.`;
-  }
+export const camTooSmallText = (
+  holes: number,
+  parts: number,
+  routerOnly: boolean,
+  dia: number,
+  units: string,
+  lang: AppLanguage,
+  roundHolesOnly = false,
+) => {
   const vars = { v0: holes, v1: parts, v2: dia, v3: units };
   if (holes > 0 && parts > 0) {
     const both = {
@@ -235,6 +237,11 @@ export const camTooSmallText = (holes: number, parts: number, routerOnly: boolea
         ? f('1 part with a narrow notch is narrower than the Ø{v2} {v3} router bit and is left out of the G-code (a laser / plasma file still includes it) — use a smaller bit, or widen it in the drawing.', vars, lang)
         : f('{v1} parts with a narrow notch are narrower than the Ø{v2} {v3} router bit and are left out of the G-code (a laser / plasma file still includes them) — use a smaller bit, or widen them in the drawing.', vars, lang);
     }
+    if (roundHolesOnly) {
+      return holes === 1
+        ? f('1 hole is smaller than the Ø{v2} {v3} router bit and is left out of the G-code (a laser / plasma file still includes it) — use a smaller bit, or widen it in the drawing.', vars, lang)
+        : f('{v0} holes are smaller than the Ø{v2} {v3} router bit and are left out of the G-code (a laser / plasma file still includes them) — use a smaller bit, or widen them in the drawing.', vars, lang);
+    }
     return holes === 1
       ? f('1 hole or slot is narrower than the Ø{v2} {v3} router bit and is left out of the G-code (a laser / plasma file still includes it) — use a smaller bit, or widen it in the drawing.', vars, lang)
       : f('{v0} holes or slots are narrower than the Ø{v2} {v3} router bit and are left out of the G-code (a laser / plasma file still includes them) — use a smaller bit, or widen them in the drawing.', vars, lang);
@@ -243,6 +250,11 @@ export const camTooSmallText = (holes: number, parts: number, routerOnly: boolea
     return parts === 1
       ? f('1 part with a narrow notch is narrower than the cutter and is NOT cut — use a smaller bit, or widen it in the drawing.', vars, lang)
       : f('{v1} parts with a narrow notch are narrower than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.', vars, lang);
+  }
+  if (roundHolesOnly) {
+    return holes === 1
+      ? f('1 hole is smaller than the cutter and is NOT cut — use a smaller bit, or widen it in the drawing.', vars, lang)
+      : f('{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.', vars, lang);
   }
   return holes === 1
     ? f('1 hole or slot is narrower than the cutter and is NOT cut — use a smaller bit, or widen it in the drawing.', vars, lang)
@@ -365,3 +377,47 @@ export const camCutPathWarningText = (openEnds: number, doubles: number, lang: A
 /** Nesting Studio opened by "Nest again" from CNC / CAM Studio. */
 export const camNestAgainNoteText = (gap: number, units: string, parts: number, lang: AppLanguage) =>
   f('Nesting again for the router: {v0} {v1} between the parts. Apply to Drawing replaces the earlier nest ({v2} parts) and its kerf toolpaths.', { v0: n4(gap), v1: units, v2: parts }, lang);
+
+// cnc-kun-huller-01: holes selected without their part, the outlines a bit leaves out, and their separate file.
+
+/** Holes selected without their part: the part outline only tells inside from outside. */
+export const camReferenceOutlinesText = (n: number, lang: AppLanguage) => n === 1
+  ? f('The part outline around these holes only tells inside from outside: it is not cut.', {}, lang)
+  : f('The {v0} part outlines around these holes only tell inside from outside: they are not cut.', { v0: n }, lang);
+
+/** The tick box that adds those part outlines to the cut. */
+export const camAlsoCutOutlinesText = (n: number, lang: AppLanguage) => n === 1
+  ? f('Also cut the part outline', {}, lang)
+  : f('Also cut the {v0} part outlines', { v0: n }, lang);
+
+/** "Left out: 8 × Ø4 mm, 1 other shape." — the sizes of the outlines the bit does not fit (drawing units). */
+export const camLeftOutSizesText = (sizes: readonly { dia: number | null; count: number }[], units: string, lang: AppLanguage) =>
+  f('Left out: {v0}.', {
+    v0: sizes
+      .map((s) => (s.dia === null
+        ? (s.count === 1 ? f('1 other shape', {}, lang) : f('{v0} other shapes', { v0: s.count }, lang))
+        : `${s.count} × Ø${n4(s.dia)} ${units}`))
+      .join(', '),
+  }, lang);
+
+/** The button that sets up the separate file of the left-out outlines (`holes`: all of them are holes). */
+export const camHoleFileButtonText = (n: number, holes: boolean, bit: number, units: string, lang: AppLanguage) => {
+  const vars = { v0: n, v1: n4(bit), v2: units };
+  if (holes) {
+    return n === 1
+      ? f('Make a separate file for the hole with the Ø{v1} {v2} bit', vars, lang)
+      : f('Make a separate file for the {v0} holes with the Ø{v1} {v2} bit', vars, lang);
+  }
+  return n === 1
+    ? f('Make a separate file for the outline with the Ø{v1} {v2} bit', vars, lang)
+    : f('Make a separate file for the {v0} outlines with the Ø{v1} {v2} bit', vars, lang);
+};
+
+/** After that button: what is selected and chosen, and that the file of the other bit leaves them out. */
+export const camHoleFileReadyText = (n: number, bit: number, otherBit: number, units: string, kerfLayer: string | null, lang: AppLanguage) => {
+  const vars = { v0: n, v1: n4(bit), v2: units, v3: n4(otherBit) };
+  const ready = n === 1
+    ? f('Separate file: only the left-out outline is selected, and the Ø{v1} {v2} bit is chosen. Export G-code to save it. The Ø{v3} {v2} file leaves it out, so everything is cut once.', vars, lang)
+    : f('Separate file: only the {v0} left-out outlines are selected, and the Ø{v1} {v2} bit is chosen. Export G-code to save it. The Ø{v3} {v2} file leaves them out, so everything is cut once.', vars, lang);
+  return kerfLayer === null ? ready : `${ready} ${f('Kerf toolpaths for this bit are made on layer {v0}.', { v0: kerfLayer }, lang)}`;
+};

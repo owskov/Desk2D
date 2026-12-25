@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   type AppLanguage,
   trBi,
@@ -20,6 +20,7 @@ import {
 import {
   arrangeViewports,
   autoLayoutNameForPaper,
+  computeViewportModelTransform,
   isLayerHiddenInViewport,
   setLayerHiddenInViewport,
   defaultPublishLayouts,
@@ -29,11 +30,11 @@ import {
   paperLayoutsForPublishing,
   resolveSheetTitle,
   sheetNameTaken,
+  viewportFrameCornersInModel,
   viewportsOffPaper,
   VIEWPORT_SCALE_PRESETS,
 } from '@core/paperSheet';
-import { mmPerUnit } from '@core/v4SymbolLibrary';
-import { renderCadScene, screenToWorld, viewportFitBox, worldToScreen } from '@renderer/canvasRenderer';
+import { getRasterImageReadyRev, renderCadScene, screenToWorld, subscribeRasterImageReady, viewportFitBox, worldToScreen } from '@renderer/canvasRenderer';
 import { exportMultiLayoutPdf, summarizePdfExportSimplifications } from '@export/index';
 import { notePdfExportOutcome } from '@core/resultFeedback';
 import { DecimalInput } from './DecimalInput';
@@ -112,6 +113,7 @@ function ViewCentre({ doc, vp, da, onPick }: {
   onPick: (point: { x: number; y: number }) => void;
 }) {
   const ref = React.useRef<HTMLCanvasElement>(null);
+  const rasterImageRev = useSyncExternalStore(subscribeRasterImageReady, getRasterImageReadyRev);
   const width = 560, height = 220;
   const fit = viewportFitBox(doc, vp.frozenLayers);
   const camera = {
@@ -133,19 +135,23 @@ function ViewCentre({ doc, vp, da, onPick }: {
       theme: 'dark', showCrosshair: false,
     });
     const centre = worldToScreen(vp.camera, camera, width, height);
-    const pxPerMm = camera.zoom * vp.scale / mmPerUnit(doc.settings.units);
-    const w = vp.width * pxPerMm, h = vp.height * pxPerMm;
+    const vpt = computeViewportModelTransform(vp, doc.settings.units, fit);
+    const corners = viewportFrameCornersInModel(vp, vpt).map((c) => worldToScreen(c, camera, width, height));
     ctx.save();
     ctx.strokeStyle = '#38bdf8';
     ctx.lineWidth = 2;
     ctx.fillStyle = 'rgba(56,189,248,0.12)';
-    ctx.fillRect(centre.x - w / 2, centre.y - h / 2, w, h);
-    ctx.strokeRect(centre.x - w / 2, centre.y - h / 2, w, h);
+    ctx.beginPath();
+    ctx.moveTo(corners[0].x, corners[0].y);
+    for (let i = 1; i < corners.length; i++) ctx.lineTo(corners[i].x, corners[i].y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
     ctx.beginPath();
     ctx.arc(centre.x, centre.y, 5, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
-  }, [doc, vp]);
+  }, [doc, vp, rasterImageRev]);
 
   const hint = da ? 'Klik i modellen for at vælge centrum, eller angiv X og Y nedenfor.'
     : 'Click the model to centre this view, or enter X and Y below.';

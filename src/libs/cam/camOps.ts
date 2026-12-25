@@ -406,6 +406,8 @@ export function isCamPartCandidate(doc: CadDocument, ent: CadEntity): boolean {
   if (layer === CAM_KERF_LAYER || CAM_NON_PART_LAYER_RE.test(layer)) return false;
   // A generated kerf toolpath stays a toolpath even when it is moved to another layer
   if (ent.camKerf) return false;
+  // Marking packed by 2D Nesting (engraving, bend lines) travels with its part and is never cut (nesting-bukkelinjer-02)
+  if (ent.nestCopy?.mark) return false;
   if (!isEntityVisible(ent, doc)) return false;
   const lay = doc.layers.find((l) => l.name === ent.layer);
   return !lay || lay.printable !== false;
@@ -1689,6 +1691,11 @@ export interface GcodeExportOptions {
    * exporter classifies only the exported subset, so a hole exported on its own would be treated as a part.
    */
   depthById?: ReadonlyMap<string, number>;
+  /**
+   * Outlines of the job that the caller left out because the bit does not fit them (cnc-kun-huller-01): counted in the
+   * header's skipped= and named by size, so the file itself says that something is missing.
+   */
+  leftOut?: { count: number; sizes: string };
 }
 
 type ToolMove = { p: Point2D; isTab: boolean };
@@ -1762,20 +1769,30 @@ export function fitArcMoves(start: Point2D, moves: readonly ToolMove[], tol: num
   return out;
 }
 
+let lastTabSubdivisionWorkSteps = 0;
+
+/** Exact loop-step count from the most recent `subdivideLoopWithTabs` call (diagnostic/complexity metric). */
+export function getLastTabSubdivisionWorkSteps(): number {
+  return lastTabSubdivisionWorkSteps;
+}
+
 function subdivideLoopWithTabs(
   pts: readonly Point2D[],
   tabCount: number,
   tabWidth: number,
 ): Array<{ p: Point2D; isTab: boolean }> {
+  let workSteps = 0;
   const closedRing = [...pts, pts[0]];
   const nSegs = closedRing.length - 1;
   const cumLen = new Float64Array(nSegs + 1);
   cumLen[0] = 0;
   for (let i = 1; i <= nSegs; i++) {
+    workSteps++;
     cumLen[i] = cumLen[i - 1] + dist(closedRing[i - 1], closedRing[i]);
   }
   const perim = cumLen[nSegs];
   if (tabCount <= 0 || perim < 1e-3) {
+    lastTabSubdivisionWorkSteps = workSteps;
     return closedRing.slice(1).map((p) => ({ p, isTab: false }));
   }
 
@@ -1783,6 +1800,7 @@ function subdivideLoopWithTabs(
   const maxSafeTabW = (perim / tabCount) * 0.5;
   const effTabWidth = Math.min(tabWidth, maxSafeTabW);
   if (effTabWidth < 1e-3) {
+    lastTabSubdivisionWorkSteps = workSteps;
     return closedRing.slice(1).map((p) => ({ p, isTab: false }));
   }
 
@@ -1807,32 +1825,47 @@ function subdivideLoopWithTabs(
     }
   };
   while (ci <= nSegs && ti < tabBreaks.length) {
+    workSteps++;
     if (cumLen[ci] <= tabBreaks[ti]) pushSorted(cumLen[ci++]);
     else pushSorted(tabBreaks[ti++]);
   }
-  while (ci <= nSegs) pushSorted(cumLen[ci++]);
-  while (ti < tabBreaks.length) pushSorted(tabBreaks[ti++]);
+  while (ci <= nSegs) {
+    workSteps++;
+    pushSorted(cumLen[ci++]);
+  }
+  while (ti < tabBreaks.length) {
+    workSteps++;
+    pushSorted(tabBreaks[ti++]);
+  }
 
   const moves: Array<{ p: Point2D; isTab: boolean }> = [];
   let segIdx = 0;
   let tabIdx = 0;
   for (let i = 1; i < sorted.length; i++) {
+    workSteps++;
     const s0 = sorted[i - 1], s1 = sorted[i];
     if (s1 - s0 < 1e-6) continue;
-    while (segIdx < nSegs - 1 && cumLen[segIdx + 1] < s1) segIdx++;
+    while (segIdx < nSegs - 1 && cumLen[segIdx + 1] < s1) {
+      workSteps++;
+      segIdx++;
+    }
     const segLen = Math.max(1e-9, cumLen[segIdx + 1] - cumLen[segIdx]);
     const t = Math.max(0, Math.min(1, (s1 - cumLen[segIdx]) / segLen));
     const a = closedRing[segIdx], b = closedRing[segIdx + 1];
     const p = pt(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
 
     const mid = (s0 + s1) * 0.5;
-    while (tabIdx < tabRanges.length && tabRanges[tabIdx][1] < mid - 1e-6) tabIdx++;
+    while (tabIdx < tabRanges.length && tabRanges[tabIdx][1] < mid - 1e-6) {
+      workSteps++;
+      tabIdx++;
+    }
     const isTab =
       tabIdx < tabRanges.length &&
       mid >= tabRanges[tabIdx][0] - 1e-6 &&
       mid <= tabRanges[tabIdx][1] + 1e-6;
     moves.push({ p, isTab });
   }
+  lastTabSubdivisionWorkSteps = workSteps;
   return moves;
 }
 
@@ -1911,6 +1944,7 @@ export function exportDocumentToGcode(
   const chordTol = camChordTol(doc);
   const drillHoles: Point2D[] = [];
   let skippedCount = 0;
+  const leftOutCount = Math.max(0, Math.floor(options.leftOut?.count ?? 0));
 
   const postProcessor: CamPostProcessor = options.postProcessor ?? 'grbl';
   const postCaps: Record<
@@ -1945,6 +1979,8 @@ export function exportDocumentToGcode(
     if (idSet && !idSet.has(e.id)) continue;
     if (!isEntityVisible(e, doc)) continue;
     if (!options.includeNonPrintableLayers && noPrintLayers.has(e.layer.toUpperCase())) continue;
+    // Marking packed by 2D Nesting is never a toolpath, also when the whole drawing is exported.
+    if (e.nestCopy?.mark) continue;
 
     if (drillCycle !== 'none' && e.type === 'point') {
       drillHoles.push(scalePt(e.position));
@@ -2149,9 +2185,12 @@ export function exportDocumentToGcode(
   }
   lines.push(
     comment(
-      `Desk2D 2D CAM G-Code [${postProcessor.toUpperCase()}] (${paths.length} paths, ${drillHoles.length} drill(s), ${passes.length} pass(es), skipped=${skippedCount})`,
+      `Desk2D 2D CAM G-Code [${postProcessor.toUpperCase()}] (${paths.length} paths, ${drillHoles.length} drill(s), ${passes.length} pass(es), skipped=${skippedCount + leftOutCount})`,
     ),
   );
+  if (leftOutCount > 0) {
+    lines.push(comment(`NOT CUT: ${leftOutCount} outline(s) narrower than the tool were left out (${options.leftOut!.sizes}); cut them in a separate file with a narrower tool`));
+  }
   if (requestedCutterComp !== 'none' && !caps.supportsCutterComp) {
     lines.push(
       comment(`WARNING: ${postProcessor.toUpperCase()} does not support ${requestedCutterComp} cutter compensation; omitted for controller safety`),
@@ -2749,7 +2788,7 @@ export function exportDocumentToGcode(
     gcode: lines.join('\n') + '\n',
     pathCount: paths.length + drillHoles.length,
     passCount: passes.length,
-    skippedCount,
+    skippedCount: skippedCount + leftOutCount,
   };
 }
 

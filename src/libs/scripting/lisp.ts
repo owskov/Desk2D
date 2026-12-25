@@ -42,6 +42,7 @@ import {
   sampleSplineEntity,
   STYLE_HANDLE_PREFIX,
   TextStyle,
+  upsertDimStyle,
   withScriptCommaReading,
 } from '@core/index';
 import {
@@ -72,6 +73,7 @@ import {
 import { readTypedAngle } from '../../engine/angleInput';
 import { ARRAY_CLI_CMD, scriptArrayPreset, startArrayPrompts } from '../../engine/arrayCommandLine';
 import { isDashWord, scriptDashNoOptionsText, scriptDialogStopText } from '@core/scriptDialogStop';
+import { nextScriptEraseBuffer, restoreScriptErased, SCRIPT_OOPS_NOTHING, type ScriptEraseBuffer } from './scriptOops';
 
 export interface LispSymbol {
   __sym: string;
@@ -206,6 +208,8 @@ interface RuntimeCtx {
   selection: Set<string>;
   prevSelection: Set<string>;
   activeCmd: ActiveCommandState | null;
+  /** What the latest ERASE of this LISP run took away, for (command "OOPS") (erase-oops-alt). */
+  eraseBuffer?: ScriptEraseBuffer | null;
   output: string[];
   outputChars?: number;
   registeredCommands: Set<string>;
@@ -1112,9 +1116,23 @@ function applyUndoOrRedoStep(ctx: RuntimeCtx, dir: 'undo' | 'redo'): boolean {
   return true;
 }
 
-function applyCmdResult(res: CommandActionResult, ctx: RuntimeCtx, sourceCmdName?: string): boolean {
+function applyCmdResult(result: CommandActionResult, ctx: RuntimeCtx, sourceCmdName?: string): boolean {
   // A dialog opened in the middle of a command (HATCH S, BLOCK after its objects): LISP cannot answer it either.
-  if (res.openDialog) throw new LispError(scriptDialogStopText((sourceCmdName ?? '').replace(/_PICK$/, '') || 'This command', res.openDialog));
+  if (result.openDialog) throw new LispError(scriptDialogStopText((sourceCmdName ?? '').replace(/_PICK$/, '') || 'This command', result.openDialog));
+  let res = result;
+  if (res.exportAction === 'oops') {
+    // The host's OOPS cannot see what this run erased: restore it here, or say why there is nothing to restore.
+    const { exportAction: _oops, ...rest } = res;
+    const buffer = ctx.eraseBuffer;
+    if (!buffer) {
+      appendLispOutput(ctx, SCRIPT_OOPS_NOTHING);
+      res = rest;
+    } else {
+      const restored = restoreScriptErased(ctx.doc, buffer);
+      ctx.eraseBuffer = null;
+      res = { ...rest, docPatch: () => restored.doc, pushUndo: true };
+    }
+  }
   let rejected = false;
   if (res.undoRedo === 'undo') {
     applyUndoOrRedoStep(ctx, 'undo');
@@ -1128,6 +1146,7 @@ function applyCmdResult(res: CommandActionResult, ctx: RuntimeCtx, sourceCmdName
       if (!applied) rejected = true;
     }
   }
+  if (!rejected) ctx.eraseBuffer = nextScriptEraseBuffer(ctx.eraseBuffer ?? null, res);
   if (!rejected && res.selection) {
     if (res.selection.size > 0) ctx.prevSelection = new Set(res.selection);
     ctx.selection = res.selection;
@@ -3634,28 +3653,28 @@ function createBuiltins(): Map<string, LispBuiltin> {
         const n = requireNum(0, undefined, true);
         pushScriptUndoEntry(ctx, ctx.doc);
         ctx.mutationSeq++;
-        ctx.doc = { ...ctx.doc, dimStyle: { ...ctx.doc.dimStyle, scale: n } };
+        ctx.doc = upsertDimStyle(ctx.doc, { ...ctx.doc.dimStyle, scale: n }, true);
         return makeReal(ctx.doc.dimStyle.scale);
       }
       case 'DIMTXT': {
         const n = requireNum(0, undefined, true);
         pushScriptUndoEntry(ctx, ctx.doc);
         ctx.mutationSeq++;
-        ctx.doc = { ...ctx.doc, dimStyle: { ...ctx.doc.dimStyle, textHeight: n } };
+        ctx.doc = upsertDimStyle(ctx.doc, { ...ctx.doc.dimStyle, textHeight: n }, true);
         return makeReal(ctx.doc.dimStyle.textHeight);
       }
       case 'DIMASZ': {
         const n = requireNum(0, undefined, true);
         pushScriptUndoEntry(ctx, ctx.doc);
         ctx.mutationSeq++;
-        ctx.doc = { ...ctx.doc, dimStyle: { ...ctx.doc.dimStyle, arrowSize: n } };
+        ctx.doc = upsertDimStyle(ctx.doc, { ...ctx.doc.dimStyle, arrowSize: n }, true);
         return makeReal(ctx.doc.dimStyle.arrowSize);
       }
       case 'DIMDEC': {
         const n = requireInt(0, 8);
         pushScriptUndoEntry(ctx, ctx.doc);
         ctx.mutationSeq++;
-        ctx.doc = { ...ctx.doc, dimStyle: { ...ctx.doc.dimStyle, precision: n } };
+        ctx.doc = upsertDimStyle(ctx.doc, { ...ctx.doc.dimStyle, precision: n }, true);
         return ctx.doc.dimStyle.precision;
       }
       case 'CMDECHO': { const n = requireInt(0, 1); patchSettings({ cmdecho: n }); return n; }

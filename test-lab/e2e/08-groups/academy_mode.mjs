@@ -353,19 +353,19 @@ export default {
           const small = await panel.boundingBox();
           assert(small && small.width <= 40, 'Folded panel must be a slim strip');
           await page.keyboard.press('Escape');
-          await clickRibbonTool(page, /^Circle$/i);
+          await clickRibbonTool(page, /^Arc$/i);
           await waitRaf(page);
           assert((await panel.getAttribute('class')).includes('is-collapsed'), 'Panel must stay folded for the next command');
-          assert((await panel.getAttribute('data-academy-cmd')) === 'CIRCLE', 'Folded tab must follow the command');
+          assert((await panel.getAttribute('data-academy-cmd')) === 'ARC', 'Folded tab must follow the command');
           await shot('folded');
           await page.getByTestId('academy-expand').click();
           await waitRaf(page);
           assert(!(await panel.getAttribute('class')).includes('is-collapsed'), 'Tab must unfold the panel');
-          assert((await state()).activeCommand?.name === 'CIRCLE', 'Unfolding must not cancel CIRCLE');
-          // B4: CIRCLE has no guide of its own, so no task film (a bolt-circle flange) stands in for it.
-          assert((await panel.getAttribute('data-academy-slug')) === '', 'CIRCLE must not show a task film');
+          assert((await state()).activeCommand?.name === 'ARC', 'Unfolding must not cancel ARC');
+          // B4: ARC has no guide of its own, so no task film stands in for it.
+          assert((await panel.getAttribute('data-academy-slug')) === '', 'ARC must not show a task film');
           await page.keyboard.press('Escape');
-          return 'Folds to a slim strip, stays folded, unfolds by click; CIRCLE shows the empty state';
+          return 'Folds to a slim strip, stays folded, unfolds by click; ARC shows the empty state';
         });
 
         // F-061 helpers: points of the drawing in the left part of the canvas, which stays visible next to the panel.

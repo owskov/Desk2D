@@ -1,4 +1,4 @@
-import { trFmt, trUi, UI_TRANSLATIONS, type AppLanguage } from './i18n';
+import { trFmt, trUi, hasUiKey, type AppLanguage } from './i18n';
 import { fill, NUM, type Template } from './runnerResultText';
 import { UNAVAILABLE_TEXT } from './commandWords';
 
@@ -200,7 +200,7 @@ function detailPart(part: string, lang: AppLanguage): string {
     const m = pattern.exec(part);
     if (!m) continue;
     const key = keyOf(m);
-    if (!Object.prototype.hasOwnProperty.call(UI_TRANSLATIONS.en, `opened::${key}`)) return part;
+    if (!hasUiKey(`opened::${key}`, lang)) return part;
     const values: Record<string, string> = {};
     names.forEach((name, i) => { values[name] = m[i + 1]; });
     return trFmt(key, values, lang, 'opened');

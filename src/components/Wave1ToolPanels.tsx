@@ -12,10 +12,14 @@ import {
   NamedView,
   TextStyle,
   addCustomSpellWord,
+  applySpellWordReplacement,
   applyTextStyleToDoc,
+  buildEditedDimStyle,
+  buildEditedTextStyle,
   createPathArray,
   createPolarArray,
   createRectangularArray,
+  findDimStyleByName,
   ucsRotation,
   entityBBox,
   type FindMatchItem,
@@ -26,13 +30,19 @@ import {
   replaceSingleTextMatch,
   searchText,
   loadCustomSpellDictionary,
+  loadEnglishSpellDictionary,
+  getLoadedEnglishSpellDictionary,
+  type EnglishSpellDictionary,
+  type SpellDictionaryLoadState,
   purgeDocument,
   removeCustomSpellWord,
   setCurrentDimStyle,
   spellCheckDocument,
+  spellCheckDocumentReport,
   updateAssociativeArray,
   upsertDimStyle,
 } from '@core/index';
+import { lockedRefusalLine, lockedSkippedLine, splitLocked } from '@core/lockedLayers';
 import type { UxCanvasOverlay, UxInspectMarker } from '@renderer/index';
 import { boundsToPaddedWindow, fitWindowInCurrentCanvas } from '../libs/ui/fitAroundPanels';
 import { NumberInput } from './NumberInput';
@@ -1483,6 +1493,7 @@ const StylesPanel: React.FC<{
   }, [initialTab]);
 
   // Text Style state
+  const [tsBase, setTsBase] = useState<TextStyle | null>(null);
   const [tsName, setTsName] = useState('CustomStyle');
   const [tsFont, setTsFont] = useState<'sans' | 'mono' | 'serif'>('mono');
   const [tsStroke, setTsStroke] = useState<NonNullable<TextStyle['strokeFont']>>('none');
@@ -1490,7 +1501,17 @@ const StylesPanel: React.FC<{
   const [tsObl, setTsObl] = useState(0);
   const [applyMsg, setApplyMsg] = useState('');
 
+  const loadTextStyleIntoForm = (ts: TextStyle) => {
+    setTsBase(ts);
+    setTsName(ts.name);
+    setTsFont(ts.fontFamily);
+    setTsStroke(ts.strokeFont ?? 'none');
+    setTsWf(ts.widthFactor);
+    setTsObl(ts.obliqueDeg);
+  };
+
   // Dim Style state
+  const [dsBase, setDsBase] = useState<DimStyle>(doc.dimStyle);
   const [dsName, setDsName] = useState(doc.dimStyle.name || 'CustomDim');
   const [dsTextH, setDsTextH] = useState(doc.dimStyle.textHeight);
   const [dsArrow, setDsArrow] = useState(doc.dimStyle.arrowSize);
@@ -1502,8 +1523,10 @@ const StylesPanel: React.FC<{
   const [dsTolUp, setDsTolUp] = useState(doc.dimStyle.toleranceUpper ?? 0.05);
   const [dsTolLo, setDsTolLo] = useState(doc.dimStyle.toleranceLower ?? 0.05);
   const [dsAlt, setDsAlt] = useState(Boolean(doc.dimStyle.altUnits));
+  const [dsTextMove, setDsTextMove] = useState<0 | 1 | 2>(doc.dimStyle.textMove ?? 0);
 
   const loadDimStyleIntoForm = (ds: DimStyle) => {
+    setDsBase(ds);
     setDsName(ds.name);
     setDsTextH(ds.textHeight);
     setDsArrow(ds.arrowSize);
@@ -1515,6 +1538,7 @@ const StylesPanel: React.FC<{
     setDsTolUp(ds.toleranceUpper ?? 0.05);
     setDsTolLo(ds.toleranceLower ?? 0.05);
     setDsAlt(Boolean(ds.altUnits));
+    setDsTextMove(ds.textMove ?? 0);
   };
 
   const editableLayer = (name: string) => {
@@ -1631,17 +1655,10 @@ const StylesPanel: React.FC<{
               className="btn-primary span-2"
               onClick={() => {
                 if (focusInvalidInput(bodyRef.current)) return;
-                const st: TextStyle = {
-                  name: tsName.trim() || 'Style1',
-                  fontFamily: tsFont,
-                  height: 0,
-                  widthFactor: tsWf,
-                  obliqueDeg: tsObl,
-                  bold: false,
-                  italic: false,
-                  ...(tsStroke !== 'none' ? { strokeFont: tsStroke } : {}),
-                };
-                onCommitDoc((d) => applyTextStyleToDoc(d, st, true), true, { undoLabel: `Text Style: ${st.name}` });
+                const tsDraft = { fontFamily: tsFont, widthFactor: tsWf, obliqueDeg: tsObl, strokeFont: tsStroke };
+                const st = buildEditedTextStyle(doc, tsBase, tsName, tsDraft);
+                loadTextStyleIntoForm(st);
+                onCommitDoc((d) => applyTextStyleToDoc(d, buildEditedTextStyle(d, tsBase, tsName, tsDraft), true), true, { undoLabel: `Text Style: ${st.name}` });
                 onLog([`STYLE: Saved & activated Text Style "${st.name}".`]);
                 setApplyMsg(`Saved & set current text style "${st.name}".`);
               }}
@@ -1652,14 +1669,23 @@ const StylesPanel: React.FC<{
               {textStyles.map((s) => (
                 <div key={s.name} className="layer-card" style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 6 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                    <span style={{ fontSize: 12 }}>
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      style={{ textAlign: 'left', flex: 1, background: 'transparent', border: 'none', padding: 0, color: 'inherit', cursor: 'pointer', fontSize: 12 }}
+                      title={__tr("Load this style's parameters into the form above")}
+                      onClick={() => loadTextStyleIntoForm(s)}
+                    >
                       <strong>{s.name}</strong> ({s.fontFamily}, W={s.widthFactor}{__tr(", Obl=")}{s.obliqueDeg}°{s.strokeFont && s.strokeFont !== 'none' ? `, ${trFmt('stroke {font}', { font: s.strokeFont }, uiLang)}` : ''})
-                    </span>
+                    </button>
                     <button
                       type="button"
                       className={`mini-btn ${doc.currentTextStyle === s.name ? 'accent' : ''}`}
                       style={{ flex: '0 0 auto' }}
-                      onClick={() => onCommitDoc((d) => ({ ...d, currentTextStyle: s.name }), false)}
+                      onClick={() => {
+                        loadTextStyleIntoForm(s);
+                        onCommitDoc((d) => ({ ...d, currentTextStyle: s.name }), false);
+                      }}
                     >
                       {doc.currentTextStyle === s.name ? tr('Active', 'Aktiv') : tr('Use', 'Brug')}
                     </button>
@@ -1738,13 +1764,24 @@ const StylesPanel: React.FC<{
                 <option value="dot">{__tr("Dot")}</option>
               </select>
             </label>
+            <label className="span-2">
+              {__tr("When the value is moved")}
+              <select data-testid="dimstyle-text-move" aria-describedby="dimstyle-text-move-hint" value={dsTextMove} onChange={(e) => setDsTextMove(Number(e.target.value) as 0 | 1 | 2)}>
+                <option value={0}>{__tr("The dimension line follows the value")}</option>
+                <option value={1}>{__tr("A line leads to the value")}</option>
+                <option value={2}>{__tr("The value stands alone, without a line")}</option>
+              </select>
+              <span className="prop-hint" style={{ display: 'block', marginTop: 4 }} id="dimstyle-text-move-hint" data-testid="dimstyle-text-move-hint">
+                {__tr("Also for values that have no room between the extension lines and stand outside by themselves.")}
+              </span>
+            </label>
             <label>
               {__tr("Text Height")}
-              <NumberInput min={0.001} step="any" value={dsTextH} onChange={(e) => { const v = Number(e.target.value); setDsTextH(Number.isFinite(v) && v > 0 ? Math.max(0.001, Math.min(1e9, v)) : doc.dimStyle.textHeight); }} />
+              <NumberInput min={0.001} step="any" value={dsTextH} onChange={(e) => { const v = Number(e.target.value); setDsTextH(Number.isFinite(v) && v > 0 ? Math.max(0.001, Math.min(1e9, v)) : dsBase.textHeight); }} />
             </label>
             <label>
               {__tr("Arrow Size")}
-              <NumberInput min={0} step="any" value={dsArrow} onChange={(e) => { const v = Number(e.target.value); setDsArrow(Number.isFinite(v) && v >= 0 ? Math.min(1e9, v) : doc.dimStyle.arrowSize); }} />
+              <NumberInput min={0} step="any" value={dsArrow} onChange={(e) => { const v = Number(e.target.value); setDsArrow(Number.isFinite(v) && v >= 0 ? Math.min(1e9, v) : dsBase.arrowSize); }} />
             </label>
             <label>
               {__tr("Precision")}
@@ -1793,23 +1830,22 @@ const StylesPanel: React.FC<{
               className="btn-primary span-2"
               onClick={() => {
                 if (focusInvalidInput(bodyRef.current)) return;
-                const nextStyle: DimStyle = {
-                  ...doc.dimStyle,
-                  name: dsName.trim() || 'CustomDim',
-                  textHeight: Number.isFinite(dsTextH) ? Math.max(0.001, Math.min(1e9, dsTextH)) : doc.dimStyle.textHeight,
-                  arrowSize: Number.isFinite(dsArrow) ? Math.max(0, Math.min(1e9, dsArrow)) : doc.dimStyle.arrowSize,
-                  precision: Number.isFinite(dsPrec) ? Math.max(0, Math.min(8, Math.round(dsPrec))) : 2,
+                const dsDraft = {
+                  textHeight: dsTextH,
+                  arrowSize: dsArrow,
+                  precision: dsPrec,
                   tickStyle: dsTick,
                   unitSuffix: dsSuffix,
-                  scale: Number.isFinite(dsScale) ? Math.max(0.001, Math.min(1e6, dsScale)) : 1,
+                  scale: dsScale,
                   toleranceMode: dsTolMode,
                   toleranceUpper: dsTolUp,
                   toleranceLower: dsTolLo,
                   altUnits: dsAlt,
-                  altScale: 1 / 25.4,
-                  altSuffix: 'in',
+                  textMove: dsTextMove,
                 };
-                onCommitDoc((d) => setCurrentDimStyle(d, nextStyle), true, { undoLabel: `Dim Style: ${nextStyle.name}` });
+                const nextStyle = buildEditedDimStyle(doc, dsBase, dsName, dsDraft);
+                loadDimStyleIntoForm(nextStyle);
+                onCommitDoc((d) => setCurrentDimStyle(d, buildEditedDimStyle(d, dsBase, dsName, dsDraft)), true, { undoLabel: `Dim Style: ${nextStyle.name}` });
                 onLog([`DIMSTYLE: Saved & activated "${nextStyle.name}".`]);
                 setApplyMsg(`Saved & activated "${nextStyle.name}".`);
               }}
@@ -1835,7 +1871,7 @@ const StylesPanel: React.FC<{
                       style={{ flex: '0 0 auto' }}
                       onClick={() => {
                         loadDimStyleIntoForm(ds);
-                        onCommitDoc((d) => setCurrentDimStyle(d, ds), true, { undoLabel: `Active Dim Style: ${ds.name}` });
+                        onCommitDoc((d) => setCurrentDimStyle(d, findDimStyleByName(d, ds.name) ?? ds), true, { undoLabel: `Active Dim Style: ${ds.name}` });
                         onLog([`DIMSTYLE: Active dimension style set to "${ds.name}".`]);
                       }}
                     >
@@ -1914,17 +1950,56 @@ const SpellPanel: React.FC<{
   const [showCustomDict, setShowCustomDict] = useState(false);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [stepIdx, setStepIdx] = useState(0);
+  const [englishDict, setEnglishDict] = useState<EnglishSpellDictionary | null>(() => getLoadedEnglishSpellDictionary());
+  const [dictState, setDictState] = useState<SpellDictionaryLoadState>(() => (getLoadedEnglishSpellDictionary() ? 'ready' : 'loading'));
+  const [dictAttempt, setDictAttempt] = useState(0);
+
+  useEffect(() => {
+    const existing = getLoadedEnglishSpellDictionary();
+    if (existing) {
+      setEnglishDict(existing);
+      setDictState('ready');
+      return;
+    }
+    let cancelled = false;
+    setDictState('loading');
+    void loadEnglishSpellDictionary().then((dict) => {
+      if (cancelled) return;
+      if (dict) {
+        setEnglishDict(dict);
+        setDictState('ready');
+      } else {
+        setDictState('error');
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [dictAttempt]);
+
+  const report = useMemo(() => {
+    if (dictState === 'loading') {
+      return {
+        issues: [] as ReturnType<typeof spellCheckDocument>,
+        skippedNonEnglishCount: 0,
+        skippedLanguages: [] as string[],
+        checkedTextCount: 0,
+        lockedIssueCount: 0,
+      };
+    }
+    return spellCheckDocumentReport(doc, [...ignored, ...customDict], englishDict);
+  }, [doc, ignored, customDict, englishDict, dictState]);
 
   const issues = useMemo(() => {
     const groups = new Map<string, ReturnType<typeof spellCheckDocument>>();
-    for (const issue of spellCheckDocument(doc, [...ignored, ...customDict])) {
+    for (const issue of report.issues) {
       const key = issue.word.toLowerCase().replace(/’/g, "'");
       const group = groups.get(key);
       if (group) group.push(issue);
       else groups.set(key, [issue]);
     }
     return [...groups.values()];
-  }, [doc, ignored, customDict]);
+  }, [report.issues]);
 
   useEffect(() => () => onUxOverlayChange(null), [onUxOverlayChange]);
 
@@ -1954,56 +2029,42 @@ const SpellPanel: React.FC<{
   };
 
   const replaceWord = (group: ReturnType<typeof spellCheckDocument>, fixed: string) => {
-    const ids = new Set(group.map((issue) => issue.entityId));
-    const keys = new Set(group.map((issue) => issue.word.toLowerCase()));
-    const replace = (value: string) =>
-      value.replace(
-        /%<[\s\S]*?>%|\\[ACcFfHhQqTtWw][^;]*;|%%[cdop]|\\[LlOoKk~{}]|\\P|(?<![\p{L}\p{N}_])[\p{L}]+(?:['’][\p{L}]+)*(?![\p{L}\p{N}_])/gu,
-        (word) => {
-          if (!keys.has(word.toLowerCase())) return word;
-          if (word === word.toUpperCase()) return fixed.toUpperCase();
-          if (word === word.toLowerCase()) return fixed.toLowerCase();
-          if (word[0] === word[0].toUpperCase() && word.slice(1) === word.slice(1).toLowerCase()) {
-            return fixed[0].toUpperCase() + fixed.slice(1).toLowerCase();
-          }
-          return fixed;
-        },
-      );
+    const targetIds = new Set(group.map((issue) => issue.entityId));
+    const lockSplit = splitLocked(doc, targetIds);
+    if (lockSplit.editable.length === 0) {
+      const msg = lockedRefusalLine('SPELL', lockSplit);
+      onLog([msg]);
+      onPublishOutcome({
+        cmd: 'SPELL',
+        summary: __tr('On a locked layer (read-only) — unlock the layer to edit.'),
+        tone: 'warn',
+      });
+      return;
+    }
+
+    let resultChangedIds: string[] = [];
+    let resultSkippedLocked = 0;
     onCommitDoc(
-      (d) => ({
-        ...d,
-        entities: d.entities.map((e) => {
-          if (!ids.has(e.id)) return e;
-          if (e.type === 'text' || e.type === 'mtext' || e.type === 'leader' || e.type === 'arctext') {
-            return { ...e, text: replace(e.text) };
-          }
-          if (e.type === 'dimension') {
-            return {
-              ...e,
-              ...(e.textOverride ? { textOverride: replace(e.textOverride) } : {}),
-              ...(e.inspection?.label ? { inspection: { ...e.inspection, label: replace(e.inspection.label) } } : {}),
-            };
-          }
-          if (e.type === 'insert' && e.attributes) {
-            const nextAttrs: Record<string, string> = {};
-            for (const [k, v] of Object.entries(e.attributes)) {
-              nextAttrs[k] = replace(v);
-            }
-            return { ...e, attributes: nextAttrs };
-          }
-          return e;
-        }),
-      }),
+      (d) => {
+        const res = applySpellWordReplacement(d, group, fixed);
+        resultChangedIds = res.changedIds;
+        resultSkippedLocked = res.skippedLockedIds.length;
+        return res.doc;
+      },
       true,
       { undoLabel: `Spell: "${group[0].word}" → "${fixed}"` },
     );
     onUxOverlayChange(null);
-    onLog([`SPELL: Replaced "${group[0].word}" with "${fixed}" in ${ids.size} object(s).`]);
+    const changedCount = resultChangedIds.length || lockSplit.editable.length;
+    const logs = [`SPELL: Replaced "${group[0].word}" with "${fixed}" in ${changedCount} object(s).`];
+    const skippedCount = resultSkippedLocked || lockSplit.locked.length;
+    if (skippedCount > 0) logs.push(lockedSkippedLine('SPELL', skippedCount));
+    onLog(logs);
     onPublishOutcome({
       cmd: 'SPELL',
-      summary: `Replaced "${group[0].word}" → "${fixed}" (${ids.size} object${ids.size === 1 ? '' : 's'})`,
+      summary: `Replaced "${group[0].word}" → "${fixed}" (${changedCount} object${changedCount === 1 ? '' : 's'})`,
       tone: 'success',
-      changedIds: [...ids],
+      changedIds: resultChangedIds.length > 0 ? resultChangedIds : lockSplit.editable.map((e) => e.id),
     });
   };
 
@@ -2021,10 +2082,44 @@ const SpellPanel: React.FC<{
           {tr('Checks drawing annotations. Table cells and generated fields are skipped.', 'Tjekker tegningens tekster og noter. Tabeller og felter springes over.')}
         </p>
 
-        {issues.length === 0 ? (
-          <p className="prop-hint" data-testid="spell-clean" style={{ color: 'var(--green)' }}>
-            ✓ {tr('No spelling issues found across the drawing.', 'Ingen stavefejl fundet på tegningen.')}
+        {dictState === 'error' && (
+          <div className="layer-card" data-testid="spell-dict-error" style={{ marginBottom: 8, borderColor: 'var(--amber)' }}>
+            <p className="prop-hint" style={{ margin: 0 }}>
+              {__tr('Could not load the English dictionary. Only built-in CAD terms and your custom dictionary are active.')}
+            </p>
+            <button
+              type="button"
+              className="mini-btn"
+              style={{ marginTop: 6 }}
+              onClick={() => setDictAttempt((n) => n + 1)}
+            >
+              {__tr('Retry')}
+            </button>
+          </div>
+        )}
+
+        {dictState !== 'loading' && report.skippedNonEnglishCount > 0 && (
+          <div className="layer-card" data-testid="spell-unsupported-lang" style={{ marginBottom: 8 }}>
+            <p className="prop-hint" style={{ margin: 0 }}>
+              {report.checkedTextCount === 0
+                ? __tr("Spell Check checks English text only. This drawing's text appears to be in another language, so it was not checked.")
+                : report.skippedNonEnglishCount === 1
+                  ? __tr('Spell Check checks English text only. 1 text in another language was skipped.')
+                  : trFmt('Spell Check checks English text only. {count} texts in another language were skipped.', { count: report.skippedNonEnglishCount }, uiLang)}
+            </p>
+          </div>
+        )}
+
+        {dictState === 'loading' ? (
+          <p className="prop-hint" data-testid="spell-loading">
+            {__tr('Loading spell-check dictionary…')}
           </p>
+        ) : issues.length === 0 ? (
+          report.skippedNonEnglishCount > 0 && report.checkedTextCount === 0 ? null : (
+            <p className="prop-hint" data-testid="spell-clean" style={{ color: 'var(--green)' }}>
+              ✓ {tr('No spelling issues found across the drawing.', 'Ingen stavefejl fundet på tegningen.')}
+            </p>
+          )
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             {issues.map((group) => {
@@ -2032,6 +2127,7 @@ const SpellPanel: React.FC<{
               const key = iss.word.toLowerCase().replace(/’/g, "'");
               const isActive = activeKey === key;
               const currentPos = isActive ? Math.min(stepIdx, group.length - 1) : 0;
+              const allLocked = group.every((item) => item.locked);
               return (
                 <div key={key} className={`layer-card${isActive ? ' active' : ''}`} data-testid="spell-issue-card">
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
@@ -2089,38 +2185,50 @@ const SpellPanel: React.FC<{
                     </button>
                   </div>
 
-                  <div style={{ display: 'flex', gap: 4, marginTop: 6, flexWrap: 'wrap' }}>
-                    {iss.suggestions.map((s) => (
-                      <button
-                        key={s}
-                        type="button"
-                        className="mini-btn accent"
-                        style={{ flex: '0 0 auto' }}
-                        onClick={() => replaceWord(group, s)}
-                        title={`Replace all ${group.length} occurrence(s)`}
+                  {allLocked ? (
+                    <p className="prop-hint" data-testid="spell-locked-note" style={{ margin: '6px 0 0' }}>
+                      {__tr('On a locked layer (read-only) — unlock the layer to edit.')}
+                    </p>
+                  ) : (
+                    <>
+                      <div style={{ display: 'flex', gap: 4, marginTop: 6, flexWrap: 'wrap' }}>
+                        {iss.suggestions.map((s) => (
+                          <button
+                            key={s}
+                            type="button"
+                            className="mini-btn accent"
+                            style={{ flex: '0 0 auto' }}
+                            onClick={() => replaceWord(group, s)}
+                            title={`Replace all ${group.length} occurrence(s)`}
+                          >
+                            → {s}
+                          </button>
+                        ))}
+                      </div>
+                      <form
+                        style={{ display: 'flex', gap: 4, marginTop: 6 }}
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const form = e.currentTarget;
+                          const v = (new FormData(form).get('fix') as string | null)?.trim();
+                          if (v) {
+                            replaceWord(group, v);
+                            form.reset();
+                          }
+                        }}
                       >
-                        → {s}
-                      </button>
-                    ))}
-                  </div>
-                  <form
-                    style={{ display: 'flex', gap: 4, marginTop: 6 }}
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const v = (new FormData(e.currentTarget).get('fix') as string | null)?.trim();
-                      if (v) replaceWord(group, v);
-                    }}
-                  >
-                    <input
-                      name="fix"
-                      type="text"
-                      placeholder={tr('Custom replacement…', 'Egen rettelse…')}
-                      style={{ flex: 1, minWidth: 0, fontSize: 11.5 }}
-                    />
-                    <button type="submit" className="mini-btn" style={{ flex: '0 0 auto' }}>
-                      {tr('Fix', 'Ret')}
-                    </button>
-                  </form>
+                        <input
+                          name="fix"
+                          type="text"
+                          placeholder={tr('Custom replacement…', 'Egen rettelse…')}
+                          style={{ flex: 1, minWidth: 0, fontSize: 11.5 }}
+                        />
+                        <button type="submit" className="mini-btn" data-testid="spell-fix-btn" style={{ flex: '0 0 auto' }}>
+                          {tr('Fix', 'Ret')}
+                        </button>
+                      </form>
+                    </>
+                  )}
                 </div>
               );
             })}

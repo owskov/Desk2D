@@ -119,7 +119,7 @@ describe('dark Model Space shows black from imported files', () => {
 });
 
 describe('light Model Space shows white and very light colours', () => {
-  it('white and pale yellow are drawn dark, in their own shades, with the hue kept for yellow', () => {
+  it('white is drawn as colour 7 and pale yellow dark in its own hue', () => {
     const doc = createBlankDocument('Pale', 'mm');
     doc.camera = { x: 0, y: 0, zoom: 2 };
     doc.entities.push(line('white', '#ffffff', 0), line('yellow', '#ffff00', 10), line('seven', '#e6edf3', 20));
@@ -129,8 +129,58 @@ describe('light Model Space shows white and very light colours', () => {
     expect(strokes).toContain(screenInkColor('#ffffff', 'light'));
     expect(strokes).toContain(screenInkColor('#ffff00', 'light'));
     expect(strokes).toContain('#111827');
-    expect(new Set([screenInkColor('#ffffff', 'light'), screenInkColor('#ffff00', 'light'), '#111827']).size).toBe(3);
+    // graatoner-laerred-01: white follows colour 7 on the light canvas; yellow keeps its own shade.
+    expect(screenInkColor('#ffffff', 'light')).toBe('#111827');
+    expect(new Set([screenInkColor('#ffff00', 'light'), '#111827']).size).toBe(2);
     expect(strokes).not.toContain('#ffffff');
+  });
+});
+
+describe('greys in blocks get the screen ink once (graatoner-laerred-01)', () => {
+  const greyBlock = () => {
+    const doc = createBlankDocument('Grey block', 'mm');
+    doc.camera = { x: 0, y: 0, zoom: 2 };
+    doc.blocks['G'] = { name: 'G', basePoint: { x: 0, y: 0 }, entities: [line('child', 'BYBLOCK', 0), line('own', '#696969', 5)] };
+    // A nested insert that inherits the colour (BYBLOCK) as well.
+    doc.blocks['OUTER'] = { name: 'OUTER', basePoint: { x: 0, y: 0 }, entities: [
+      { ...props('inner', 'BYBLOCK'), type: 'insert', blockName: 'G', position: { x: 0, y: 30 }, scaleX: 1, scaleY: 1, rotation: 0 } as unknown as CadEntity,
+    ] };
+    const insert = { ...props('ins', '#505050'), type: 'insert', blockName: 'G', position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 } as unknown as CadEntity;
+    const outer = { ...props('outer', '#505050'), type: 'insert', blockName: 'OUTER', position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 } as unknown as CadEntity;
+    doc.entities.push(insert, outer);
+    return doc;
+  };
+
+  it.each(['dark', 'light'] as const)('%s: a BYBLOCK child of a grey insert is drawn like the insert colour, also while hovered', (theme) => {
+    const shown = screenInkColor('#505050', theme);
+    expect(shown).not.toBe('#505050');
+    for (const over of [{}, { hoveredId: 'ins' }, { hoveredId: 'outer' }]) {
+      const { ctx, calls } = recorder();
+      renderCadScene(ctx, 800, 600, greyBlock(), view(theme, over));
+      renderCadOverlay(ctx, 800, 600, greyBlock(), view(theme, over));
+      const strokes = strokesOf(calls);
+      expect(strokes, JSON.stringify(over)).toContain(shown);
+      expect(strokes, JSON.stringify(over)).toContain(screenInkColor('#696969', theme));
+      expect(strokes, JSON.stringify(over)).not.toContain(screenInkColor(shown, theme));
+    }
+  });
+});
+
+describe('greys in a loaded Xref (graatoner-laerred-01)', () => {
+  it.each(['dark', 'light'] as const)('%s: Xref lines get the same screen ink and stay faded', (theme) => {
+    const doc = createBlankDocument('Xref greys', 'mm');
+    doc.camera = { x: 0, y: 0, zoom: 2 };
+    const greys = ['#000000', '#333333', '#828282', '#ffffff'];
+    doc.entities.push({ ...props('xr', 'BYLAYER'), type: 'xref', name: 'REF', fileName: 'ref.dxf', position: { x: 0, y: 0 },
+      scaleX: 1, scaleY: 1, rotation: 0, opacity: 0.65, loaded: true, entities: greys.map((c, i) => line(`x${i}`, c, i * 8)) } as unknown as CadEntity);
+    const { ctx, calls } = recorder();
+    renderCadScene(ctx, 800, 600, doc, view(theme));
+    const strokes = calls.filter((c) => c.name === 'stroke');
+    for (const c of greys) {
+      const shown = strokes.find((s) => s.stroke === screenInkColor(c, theme));
+      expect(shown, `${c} → ${screenInkColor(c, theme)}`).toBeTruthy();
+      expect(shown!.alpha).toBeLessThan(1);
+    }
   });
 });
 

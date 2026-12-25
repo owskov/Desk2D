@@ -187,7 +187,7 @@
         "Coordenadas relativas: antepón @ (por ejemplo, @50,25) para medir desde el punto anterior.",
         "Coordenadas polares: escribe @distancia<ángulo en grados en sentido antihorario (por ejemplo, @120<45).",
         "Entrada directa de distancia: orienta el cursor a lo largo de una guía Orto o Polar, escribe un solo número (por ejemplo, 250) y pulsa Enter.",
-        "Coma en la línea de comandos: por defecto una coma separa x e y, así que 12,5 es el punto x=12, y=5 (escriba 12.5 para un número). En Configuración puede elegir Separador decimal (12,5): entonces 12,5 es un número y un punto se escribe 10,5;20. La primera vez que escribe 12,5 donde se espera un número, Desk2D pregunta. @ y < funcionan con ambas opciones; los scripts, LISP y los comandos de IA siempre leen la coma como x,y.",
+        "Coma en la línea de comandos: de forma predeterminada una coma separa x e y, de modo que 12,5 es el punto x=12, y=5 (escriba 12.5 para un número). En Ajustes puede elegir Separador decimal (12,5): entonces 12,5 es un número y un punto se escribe 10,5;20. La primera vez que escriba 12,5 donde se espera un número, Desk2D pregunta con Separador decimal preseleccionado (Intro usa 12,5; Esc conserva el texto). Cuando se elige Separa x e y, un par con coma se rechaza con una sugerencia en los pasos que solo aceptan un número. @ y < funcionan con ambas opciones; los scripts, LISP y comandos de IA siempre leen la coma como x,y.",
         "Fracciones en dibujos en pulgadas y pies: 6-3/4 y 6 3/4 son 6,75 y 3/4 es 0,75, también en @6-3/4<0, @1-1/2,2-1/4 y en los campos numéricos de Propiedades y de los cuadros de diálogo. En dibujos en milímetros, 100-3/4 es 100 menos 3/4 (escriba 100+3/4 para 100,75). El historial de comandos muestra qué número se usó. En la línea de comandos, un espacio termina la entrada como Enter, así que escriba 6-3/4 sin espacio.",
         "Los ángulos son grados y se leen igual en todas las unidades de dibujo: 45-1/2 es 45 menos 1/2 = 44,5 (escriba 45+1/2 para 45,5) en la línea de comandos, junto al cursor, en @10<45-1/2 y en los scripts, y el historial de comandos lo indica. Los campos de ángulo de Propiedades y de los cuadros de diálogo no aceptan 45-1/2; escriba 44,5. No existe bloqueo de ángulo con <45: escriba la longitud y el ángulo juntos (@10<45).",
         "Usa UCS para mover o girar el origen de coordenadas de trabajo en alas inclinadas o subconjuntos girados; haz clic en el botón UCS de la Barra de estado para restablecer al WCS."
@@ -352,11 +352,16 @@
         "Transforma los objetos seleccionados con MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) y STRETCH (S).",
         "En TRIM, use Elegir borde de corte para limitar el siguiente corte a un solo contorno. Esto ayuda cuando el original y una copia desfasada cruzan el mismo círculo.",
         "Limpia intersecciones con TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) y JOIN (J).",
+        "TRIM y BREAK también funcionan en elipses, arcos elípticos y splines abiertos o cerrados; STRETCH mueve un extremo de un arco conservando el otro extremo y la altura del arco; JOIN une líneas colineales en una sola línea y arcos sobre el mismo círculo en un solo arco; y LENGTHEN funciona en polilíneas abiertas (conservando centro y radio en arcos extremos) y splines abiertos.",
         "Usa BREAKATPOINT para partir un objeto en un único punto designado.",
         "Crea geometría paralela con OFFSET (O) o copias en patrón con ARRAY (Rectangular, Polar o de Camino).",
         "Selecciona cualquier entidad sin comando activo para mostrar los pinzamientos azules; haz clic en un pinzamiento para estirar puntos finales, centros o radios directamente.",
         "Usa MATCHPROP (MA) para copiar capa, color y tipo de línea entre objetos, y OVERKILL para eliminar líneas duplicadas o solapadas.",
-        "Usa OOPS para restaurar los últimos objetos borrados."
+        "ERASE (E) funciona de ambas formas: seleccione primero los objetos y pulse Delete o ERASE, o inicie ERASE primero, haga clic o arrastre un marco de ventana o cruce para añadir objetos (mantenga pulsada Shift al hacer clic o arrastrar un marco para quitar), y luego pulse Enter, haga clic derecho o haga clic en Borrar para eliminarlos juntos en un solo paso de Deshacer (Esc cancela). Use OOPS para restaurar los últimos objetos borrados.",
+        "Ctrl+V y Pegar en el menú contextual colocan los objetos copiados en el cursor con referencia a objetos: haga clic o escriba x,y para la esquina inferior izquierda de la copia, o pulse Esc para no pegar nada. PASTEORIG pega los objetos copiados en otro dibujo en las coordenadas desde las que se copiaron.",
+        "FILLET y CHAMFER también funcionan en un rectángulo o una polilínea cerrada: designe dos de sus lados para redondear o achaflanar la esquina entre ellos (el radio 0 la vuelve a dejar en arista viva).",
+        "FILLET también empalma entre una línea y un círculo, dos arcos, un arco y un círculo o dos círculos (los círculos no se recortan; las líneas y los arcos se recortan o alargan hasta el punto de tangencia).",
+        "Los objetos en capas bloqueadas no se modifican. Si todo lo que eligió está en una capa bloqueada, el comando nombra la capa y ofrece desbloquearla; si solo algunos objetos están bloqueados, trabaja con el resto e indica cuántos omitió."
       ]
     },
     "layers-properties": {
@@ -391,7 +396,8 @@
         "Mantén el color, tipo de línea y grosor de línea de las entidades en BYLAYER (PorCapa) para que cambiar una capa actualice de forma uniforme todos los objetos que contiene.",
         "Activa LWT en la Barra de estado para previsualizar en pantalla los grosores de línea reales en milímetros.",
         "Ejecuta PURGE para eliminar capas, bloques y estilos no utilizados en dibujos importados pesados.",
-        "Insertar › Renombrar (RENAME) da un nombre nuevo a un bloque, una capa, un estilo de texto o un estilo de cota, y todo lo que lo usa lo sigue en un solo paso de deshacer. Los nombres conservan las letras que usted escribe: Muros sigue siendo Muros, y Muros y MUROS son el mismo nombre."
+        "Insertar › Renombrar (RENAME) da un nombre nuevo a un bloque, una capa, un estilo de texto o un estilo de cota, y todo lo que lo usa lo sigue en un solo paso de deshacer. Los nombres conservan las letras que usted escribe: Muros sigue siendo Muros, y Muros y MUROS son el mismo nombre.",
+        "La capa actual no se puede inutilizar; si hace actual una capa inutilizada, se reutiliza. El filtro del panel Capas encuentra las capas cuyo nombre empieza por el texto que escribe; * representa cualquier número de caracteres y ? uno solo (E-* encuentra todas las capas que empiezan por E-)."
       ]
     },
     "blocks-xrefs": {
@@ -428,7 +434,8 @@
         "Insertar › Editor de bloques (BEDIT) › Editar geometría en el lienzo abre el bloque. Puedes dibujar, borrar o desplazar etiquetas de campo en el lienzo. Guardar bloque (BSAVE) actualiza todas las copias. Añadir pinzamientos (DYNBLOCKEDITOR) añade pinzamientos de estiramiento, volteo o giro; haz clic en el bloque donde debe situarse el pinzamiento y la vista previa mostrará qué se desplaza.",
         "Insertar › Añadir campo (ATTDEF) coloca un campo compartido en el bloque usando su altura de texto. Editar valores (ATTEDIT) o Propiedades cambia el valor en una sola copia y añade automáticamente un valor faltante. Sincronizar campos (ATTSYNC) previsualiza qué copias ganarán o perderán campos antes de aplicar la actualización.",
         "WBlock guarda un bloque (con sus campos y pinzamientos), los objetos seleccionados o el dibujo completo como un archivo .DWG (formato R2000, compatible con otros programas CAD); sin selección pregunta qué guardar, el punto base y el nombre de archivo.",
-        "Insertar › Enlazar XREF (XATTACH) permite hacer clic donde situar el archivo o pulsar Enter para 0,0. Delimitar XREF (XCLIP) y Unir XREF (XBIND) piden designar una referencia si no hay nada seleccionado. En Unir XREF, elige Insertar para fusionar sus capas con las tuyas o Unir para mantenerlas separadas. Nombrar bloques (RENAMEANONBLOCKS) permite dar nombre a bloques *U… procedentes de otros programas CAD."
+        "Insertar › Enlazar XREF (XATTACH) permite hacer clic donde situar el archivo o pulsar Enter para 0,0. Delimitar XREF (XCLIP) y Unir XREF (XBIND) piden designar una referencia si no hay nada seleccionado. En Unir XREF, elige Insertar para fusionar sus capas con las tuyas o Unir para mantenerlas separadas. Nombrar bloques (RENAMEANONBLOCKS) permite dar nombre a bloques *U… procedentes de otros programas CAD.",
+        "EXPLODE descompone un bloque de nivel en nivel: sus propios objetos pasan a ser objetos sueltos y cada bloque que contiene sigue siendo un bloque que puede descomponer a continuación."
       ]
     },
     "find-blocks": {
@@ -545,13 +552,52 @@
         "Anotar → Agujeros (BOLTHOLES) añade marcas de centro y un círculo de taladros a un patrón de agujeros en un solo paso. En un patrón de pernos, Ambos dibuja el círculo de taladros por los centros de los agujeros, una línea de centro radial por cada agujero y una línea de centro principal horizontal y otra vertical por el centro, como en un plano técnico. Marcas de centro pone una cruz sencilla en cada agujero. Si la selección tiene varios patrones, por ejemplo dos bridas, cada uno recibe su propio círculo de taladros y sus líneas de centro. Seleccione primero los agujeros, o inicie la herramienta y haga clic en los agujeros o arrastre un rectángulo, y pulse Intro. La vista previa muestra el resultado: elija Ambos, Marcas de centro o Círculo de taladros, haga clic en un agujero para añadirlo o quitarlo y pulse Intro para aplicar. Un taladro central en el medio queda fuera del círculo de taladros. Si los agujeros no están en un mismo círculo, la herramienta indica qué agujero se desvía y no añade el círculo. Todo va a la capa CENTER y Ctrl+Z lo deshace en un solo paso.",
         "Crea cotas asociativas con DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI) y DIMORDINATE (DOR).",
         "Configura estilos de texto, altura de texto de cota, estilo de flecha o trazo, tolerancias y precisión en directo desde el panel lateral con STYLE y DIMSTYLE (también accesible desde Ajustes → Editar estilos de cota).",
-        "Revisa erratas en las anotaciones del dibujo con el panel SPELL en vivo: haz clic en cualquier palabra marcada para hacer zoom sobre ella en el lienzo, aplicar sugerencias de taller o añadir términos técnicos a tu diccionario personalizado persistente.",
+        "Revise las notas en inglés del dibujo con el panel SPELL en vivo — el diccionario inglés solo se carga al abrir SPELL (y funciona sin conexión en la aplicación instalada). Los comandos CAD, materiales, medidas, números de pieza, abreviaturas, tablas y campos generados se omiten, y los textos en otros idiomas se indican en lugar de marcarse como errores. Haga clic en cualquier palabra marcada para hacer zoom sobre ella, elija una sugerencia, escriba su propia corrección, ignórela o añádala a su diccionario personalizado; los objetos en capas bloqueadas son de solo lectura y Ctrl+Z deshace cualquier corrección.",
         "Coloca texto de una línea con TEXT (DT), texto multilínea ajustado con MTEXT (MT) o llamadas con directriz mediante LEADER / MLEADER.",
         "Usa ARCTEXT para colocar texto a lo largo de un arco.",
         "Inserta listas de materiales (BOM) con TABLE (admite fórmulas activas como =SUM(C2:C4) e importación CSV mediante DATALINK). TOLERANCE abre un creador de marcos GD&T: elige en los menús el símbolo característico, diámetro, tolerancia, condición de material y referencias datum. Añade filas de control para apilar marcos; la vista previa muestra cada celda antes de colocarlo.",
         "TABLE, FIELD, TOLERANCE y DATALINK se colocan sobre el lienzo: tras el diálogo, el objeto sigue al cursor como vista previa fantasma con OSNAP; haz clic para colocar (o escribe x,y) y Esc cancela. Un marco GD&T puede dibujar una flecha directriz: haz clic primero en el taladro o arista y luego donde irá el marco.",
         "QDIM, DIMSPACE, DIMINSPECT, MLEADERALIGN, TCOUNT y STROKEFONT funcionan con o sin selección previa: sin selección te piden designar objetos en el lienzo y pulsar Enter. QDIM muestra entonces las cotas encadenadas como vista previa fantasma hasta que haces clic en la línea de cota. ARCTEXT, DIMJOGGED y DIMBREAK requieren un objeto: haz clic en él (sin necesidad de Enter) o selecciónalo primero.",
-        "Anotar › Cotas, directrices y datos: Corte de cota (DIMBREAK: haz clic en una cota para abrir un hueco manual o elige Automático para cortar cruces en las cotas seleccionadas o en todas las visibles). Espaciar auto. (DIMAUTOSPACE) mantiene las cotas cortas dentro de las largas y separa textos apiñados o líneas de referencia que se cruzan, con vista previa antes de aplicarlo a todo el dibujo. Cota insp. (DIMINSPECT) define etiqueta, tasa y forma; Alinear directrices (MLEADERALIGN) alinea a una línea designada; Numerar elementos (TCOUNT) y Hoja de cálculo (WORKSHEET) usan geometría del dibujo. Grabar texto (STROKEFONT) guarda una copia editable en una capa oculta."
+        "Anotar › Cotas, directrices y datos: Corte de cota (DIMBREAK: haz clic en una cota para abrir un hueco manual o elige Automático para cortar cruces en las cotas seleccionadas o en todas las visibles). Espaciar auto. (DIMAUTOSPACE) mantiene las cotas cortas dentro de las largas y separa textos apiñados o líneas de referencia que se cruzan, con vista previa antes de aplicarlo a todo el dibujo. Cota insp. (DIMINSPECT) define etiqueta, tasa y forma; Alinear directrices (MLEADERALIGN) alinea a una línea designada; Numerar elementos (TCOUNT) y Hoja de cálculo (WORKSHEET) usan geometría del dibujo. Grabar texto (STROKEFONT) guarda una copia editable en una capa oculta.",
+        "Las cotas nuevas van a la capa donde el dibujo guarda sus cotas, o a la capa actual cuando usted ha hecho actual una capa para ellas (una capa vacía o con solo cotas o texto). En Estilos de cota, Capa para cotas nuevas elige Automático, Capa actual o una capa con nombre. Cuando una cota no va a la capa actual, la barra bajo la línea de comandos nombra la capa y ofrece Mover a la capa actual.",
+        "Haga doble clic en un texto, texto de varias líneas, cota, directriz o tabla para escribir su nuevo texto en Propiedades. Enter o salir del campo lo guarda como un solo paso de deshacer; Esc conserva el texto anterior."
+      ]
+    },
+    "dimension-value-place": {
+      "title": "Mover el valor de una cota o ponerlo fuera",
+      "summary": "Coloque el valor de una cota donde lo desee, por ejemplo fuera de la línea de cota, y devuélvalo a su sitio con un clic.",
+      "coreTitle": "Mover el valor de una cota o ponerlo fuera",
+      "coreSummary": "Coloque el valor de una cota donde lo desee, por ejemplo fuera de la línea de cota, y devuélvalo a su sitio con un clic.",
+      "keywords": [
+        "cota",
+        "acotación",
+        "dim",
+        "valor",
+        "texto de cota",
+        "mover valor",
+        "mover texto",
+        "fuera",
+        "flechas fuera",
+        "devolver",
+        "restablecer",
+        "pinzamiento",
+        "directriz",
+        "estrecha",
+        "dimtedit",
+        "dimtmove",
+        "dimatfit",
+        "lineal",
+        "alineada",
+        "angular",
+        "longitud de arco"
+      ],
+      "steps": [
+        "Seleccione una cota lineal, alineada, angular o de longitud de arco. Hay un pinzamiento sobre su valor.",
+        "Haga clic en el pinzamiento del valor y luego haga clic donde debe ir el valor, por ejemplo fuera de la línea de cota. Esc cancela y Ctrl+Z deshace.",
+        "En DIMSTYLE, «Cuando se mueve el valor» elige qué ocurre: «La línea de cota sigue al valor», «Una línea lleva hasta el valor» o «El valor queda solo, sin línea». «Guardar y definir estilo de cota actual» aplica la elección a todas las cotas con ese estilo. También vale para los valores que no caben entre las líneas de referencia y quedan fuera por sí solos.",
+        "Para devolver el valor al centro de la línea de cota, seleccione la cota y elija «Devolver el valor a su sitio» en Propiedades.",
+        "Si hay poco espacio entre las líneas de referencia, las flechas salen fuera por sí solas, y el valor también si no cabe. Las cotas con espacio se ven como antes.",
+        "El valor se queda donde lo puso al guardar como DXF o DWG y abrir el archivo de nuevo, en PDF y SVG, y después de MOVE, ROTATE, SCALE, MIRROR, STRETCH y deshacer."
       ]
     },
     "parametric-constraints": {
@@ -616,8 +662,9 @@
       "steps": [
         "Cambia de Modelo a una pestaña de Presentación (por ejemplo, Layout1 / Layout2) en la Barra de estado inferior para previsualizar tu hoja con márgenes y cajetín.",
         "Usa LAYOUT y MVIEW para configurar tamaño de papel (A4–A0, ANSI/Arch), orientación, escala (1:1, 1:50, 1:100, Ajustar), estilo de trazado monocromo y varias ventanas gráficas a escala.",
-        "Pulsa Ctrl+P o ejecuta PLOT para exportar un PDF vectorial nítido y con texto buscable directamente desde el navegador o la app de escritorio. Con una escala fija, el cuadro avisa si el dibujo se saldría de la hoja o quedaría bajo el cajetín y lo corrige con un clic: girar la hoja, una hoja mayor o una escala menor. Cada punto de la comprobación previa que nombra abre la comprobación en ese punto; ‹ Volver al cuadro PDF regresa con tus opciones intactas.",
-        "Usa PUBLISH para exportar varias presentaciones juntas, o ETRANSMIT para empaquetar DWG, DXF, F2D, calcos ráster y un manifiesto en un único archivo ZIP."
+        "Pulsa Ctrl+P o ejecuta PLOT para exportar un PDF vectorial nítido y con texto buscable directamente desde el navegador o la app de escritorio. «Oscurecer colores claros» solo oscurece líneas, textos y sombreados de líneas claros (los rellenos sólidos y degradados conservan su claridad, salvo el color 7, que permanece oscuro en papel), y Monocromo imprime los rellenos de área en escala de grises para que los nombres de sala sigan siendo legibles; sus propias reglas CTB y STB siempre prevalecen. Con una escala fija, el cuadro avisa si el dibujo se saldría de la hoja o quedaría bajo el cajetín y lo corrige con un clic: girar la hoja, una hoja mayor o una escala menor. Cada punto de la comprobación previa que nombra abre la comprobación en ese punto; ‹ Volver al cuadro PDF regresa con tus opciones intactas.",
+        "Usa PUBLISH para exportar varias presentaciones juntas, o ETRANSMIT para empaquetar DWG, DXF, F2D, calcos ráster y un manifiesto en un único archivo ZIP.",
+        "Archivo › Exportar todo como PDF… (EXPORTALLPDF) exporta todos los dibujos abiertos: cada plano que usted ha configurado es una página propia, con su propio tamaño de papel y orientación. Los planos predeterminados sin tocar se omiten, y el cuadro de diálogo indica cuántas páginas tendrá el PDF."
       ]
     },
     "sheets-publish-package": {
@@ -891,7 +938,9 @@
         "Usa geometría del dibujo actual o importa varios archivos de piezas .dxf, .dwg, .svg o .f2d en un solo lote directamente dentro del Estudio de anidado.",
         "Edita cantidades, rotaciones permitidas, bloqueo de veta, prioridad y dimensiones/márgenes de chapa en la tabla de piezas tipo Excel.",
         "Ejecuta el anidado de forma real en segundo plano (los taladros internos permanecen bloqueados a su pieza padre), y después usa Exportar DXF de chapa en cada chapa o haz clic en Apply to Drawing (Aplicar al dibujo).",
-        "Después de Apply to Drawing (Aplicar al dibujo) los originales se quedan donde están, así que un archivo del dibujo completo cortaría cada pieza dos veces. Para el láser elija Solo chapas: lo ofrecen el botón después de aplicar, Exportar DXF/DWG/SVG (también con los comandos DXFOUT, DWGOUT y SVGOUT), DWG + DXF, Enviar como ZIP, Exportación por lotes, WBLOCK, Trazar y Publicar PDF. Solo chapas se recuerda para este anidado; Dibujo completo vale solo para ese archivo. Dividir piezas divide las piezas de las chapas. Guardar y Guardar como siguen guardando el dibujo completo."
+        "Después de Apply to Drawing (Aplicar al dibujo) los originales se quedan donde están, así que un archivo del dibujo completo cortaría cada pieza dos veces. Para el láser elija Solo chapas: lo ofrecen el botón después de aplicar, Exportar DXF/DWG/SVG (también con los comandos DXFOUT, DWGOUT y SVGOUT), DWG + DXF, Enviar como ZIP, Exportación por lotes, WBLOCK, Trazar y Publicar PDF. Solo chapas se recuerda para este anidado; Dibujo completo vale solo para ese archivo. Dividir piezas divide las piezas de las chapas. Guardar y Guardar como siguen guardando el dibujo completo.",
+        "Revisar antes de cortar, en la ventana de anidado, cuenta las líneas y arcos dibujados dos veces (se cortarían dos veces) y los elimina con un clic (Eliminar duplicados). Muestra cada contorno que no cierra con el motivo y deja fuera del anidado un cajetín o un marco de dibujo (Anidar como pieza lo vuelve a incluir). Exportar DXF de chapa escribe un DXF por chapa, con origen en 0,0, en un ZIP.",
+        "Las piezas usan el texto de marcado interior o el nombre del bloque y conservan el orden del dibujo. Cada pestaña de chapa muestra qué piezas y cuántas hay en esa chapa, y Exportar PDF genera un resumen multipágina con números de chapa y cantidades por chapa. Al volver a abrir la ventana se recuerdan el tamaño de chapa, la separación y Rellenar chapa, + Añadir archivos conserva el dibujo actual junto con los archivos añadidos, los pequeños cruces en esquinas se recortan a la esquina exacta y desactivar Mantener agujeros muestra un aviso claro."
       ]
     },
     "nesting-remnant": {
@@ -1138,7 +1187,8 @@
       "tips": [
         "Haz siempre una prueba en vacío del G-code nuevo por encima del tablero (Z elevada) antes del primer corte real, y verifica el cero de pieza, el avance y la velocidad de husillo para tu material.",
         "El G-code se escribe en mm (G21) en dibujos métricos y en pulgadas (G20) en dibujos en pulgadas.",
-        "El orden importa: limpiar → dogbones → ancho de corte → G-code. Añadir alivios Dogbone después del paso de ancho de corte deja obsoletas las trayectorias (el estudio bloquea la exportación hasta recalcular el ancho de corte); generar G-code antes de compensar corta las piezas medio ancho de corte más pequeñas."
+        "El orden importa: limpiar → dogbones → ancho de corte → G-code. Añadir alivios Dogbone después del paso de ancho de corte deja obsoletas las trayectorias (el estudio bloquea la exportación hasta recalcular el ancho de corte); generar G-code antes de compensar corta las piezas medio ancho de corte más pequeñas.",
+        "Tras el Anidado 2D, cada chapa tiene su propio archivo con X0 Y0 en la esquina inferior izquierda de la chapa; varios archivos llegan en un ZIP. La exportación avisa de extremos de trayectoria abiertos y de trayectorias que la fresa cortaría dos veces."
       ]
     },
     "v5-studio-production-tools": {
@@ -1188,7 +1238,8 @@
         "SHEETSET combina varios archivos .f2d/.dxf en un paquete numerado automáticamente con tabla índice y exportación a PDF combinado.",
         "ISOPROJECT proyecta geometría 2D en vistas Isométrica, Dimétrica, Gabinete, Caballera o Cilíndrica con conversión exacta de círculo a elipse.",
         "STDPART / GEAR inserta tornillos, tuercas, arandelas, taladros ISO/DIN paramétricos y engranajes rectos evolventes.",
-        "LANGUAGE cambia el idioma de la interfaz manteniendo siempre activos todos los comandos internacionales de CAD."
+        "LANGUAGE cambia el idioma de la interfaz manteniendo siempre activos todos los comandos internacionales de CAD.",
+        "Una imagen de IMAGEATTACH se muestra atenuada en pantalla para que las líneas que dibuje encima sigan visibles. Para ver una foto o un logotipo con toda su intensidad, tal como se imprime, selecciónela y desactive Mostrar como calco subyacente en Propiedades."
       ]
     },
     "split-parts-to-files": {
@@ -1312,7 +1363,8 @@
         "Las coordenadas se escriben x,y sin espacios. Una línea vacía o un espacio equivale a Enter.",
         "Las líneas que empiezan por ; son comentarios.",
         "Ejemplo: LINE 0,0 200,0 200,100 0,100 C   dibuja un rectángulo cerrado con LINE.",
-        "Puedes poner una expresión LISP en una línea, p. ej. (setq r 10) y luego usar !r como entrada."
+        "Puedes poner una expresión LISP en una línea, p. ej. (setq r 10) y luego usar !r como entrada.",
+        "-ARRAY (o -AR) pide sus valores uno a uno, como en la línea de comandos: -ARRAY L  R 2 6 1280 456 copia el último objeto en 2 filas y 6 columnas, separadas 1280 y 456. Un comando que en Desk2D solo abre un cuadro de diálogo, como -PLOT, -INSERT o -VIEW, detiene el script en esa línea e indica el motivo."
       ],
       "tips": [
         "Si un nombre de comando tiene una errata, el error indica el número de línea y sugiere el comando más cercano (CIRCEL → CIRCLE).",
