@@ -1,4 +1,4 @@
-import { applyAutoDarkenDocForPlot, CadDocument, LayoutConfig } from '@core/index';
+import { CadDocument, LayoutConfig, plotDocForSheet } from '@core/index';
 import { exportMultiLayoutPdf, exportTiledPdf, PdfExportOptions } from './multiPagePdf';
 
 /**
@@ -14,12 +14,8 @@ export function exportDocumentToPdf(
 ): Uint8Array {
   const includeLayers = options?.includeLayers ?? Boolean(layout.includeLayers);
   const pdfA = options?.pdfA ?? Boolean(layout.pdfA);
-  const plotDoc =
-    !layout.monochrome && layout.autoDarkenLightColors === true
-      ? applyAutoDarkenDocForPlot(doc)
-      : doc;
   if (layout.tiledPrint) {
-    return exportTiledPdf(plotDoc, {
+    return exportTiledPdf(plotDocForSheet(doc, layout), {
       paperSize: layout.paperSize,
       orientation: layout.orientation,
       scale: layout.tileScale && layout.tileScale > 0 ? layout.tileScale : layout.scale > 0 ? layout.scale : 1,
@@ -32,8 +28,9 @@ export function exportDocumentToPdf(
       title: options?.title ?? layout.title ?? doc.name,
     });
   }
+  // The page itself darkens light colours like every other PDF of a sheet (exportMultiLayoutPdf).
   const singleDoc: CadDocument = {
-    ...plotDoc,
+    ...doc,
     layouts: [layout],
   };
   return exportMultiLayoutPdf(singleDoc, [layout.id], {

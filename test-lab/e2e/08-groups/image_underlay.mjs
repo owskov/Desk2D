@@ -252,6 +252,10 @@ export default {
         await page.mouse.click(box.x + box.width - 30, box.y + 30);
         await page.keyboard.press('Escape');
         await page.keyboard.press('Control+V');
+        // The copy sits on the cursor (indsaet-med-punkt-01): one click places it.
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'PASTECLIP', null, { timeout: 8000 });
+        await page.mouse.move(box.x + box.width / 2 - 20, box.y + box.height / 2 - 20);
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
         await waitImages(2);
         const all = await images();
         assert(all.every((e) => e.width === first.width && e.height === first.height), `The pasted copy must keep ${first.width}×${first.height}, got ${all.map((e) => `${e.width}×${e.height}`)}`);

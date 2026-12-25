@@ -50,6 +50,18 @@ const pdfUnderlayLoss = (note: string): { n: number; names: string } | null => {
   return m ? { n: Number(m[1]), names: m[2] } : null;
 };
 
+/**
+ * e.g. `Images left out (1: scan.png)` (billede-i-dxf-01): Desk2D's DWG has no IMAGE, so it leaves pictures out
+ * instead of writing a frame among the user's own lines. Only file names, never a folder.
+ */
+export function imageLossNote(names: readonly string[], count = names.length): string {
+  return 'Images left out (' + count + ': ' + names.join(', ') + ')';
+}
+const imageLoss = (note: string): { n: number; names: string } | null => {
+  const m = /^Images left out \((\d+): (.*)\)$/s.exec(note);
+  return m ? { n: Number(m[1]), names: m[2] } : null;
+};
+
 /** Log-only note, e.g. `Arrays kept for Desk2D (3)`: Desk2D opens them as arrays again, other programs see the objects. Not a loss. */
 export function arraysKeptNote(count: number): string {
   return 'Arrays kept for Desk2D (' + count + ')';
@@ -355,6 +367,8 @@ function writerNote(note: string, lang: AppLanguage): string {
   if (links) return xrefLinksSentence(links, lang);
   const underlays = pdfUnderlayLoss(note);
   if (underlays) return say(underlays.n === 1 ? 'pdfUnderlayLoss.log.one' : 'pdfUnderlayLoss.log.many', lang, underlays);
+  const images = imageLoss(note);
+  if (images) return say(images.n === 1 ? 'imageLink.log.one' : 'imageLink.log.many', lang, images);
   const parametric = parametricParts(note);
   if (parametric) return say('dwgAsk.notKept', lang, { list: joinAnd(parametricItems(parametric, lang), lang) });
   const titleNote = translateTitleFieldNote(note, lang);
@@ -490,11 +504,12 @@ function dwgLosses(notices: readonly string[]) {
   const custom = notices.includes('Custom properties omitted');
   const metadata = notices.includes('Drawing metadata omitted');
   const named = (n: string) => isPalette(n) || !!loweredParts(n) || !!viewportParts(n) || !!wireLossCount(n) || !!annotativeLossCount(n) ||
-    !!layerStatesParts(n) || !!xrefBlocksCount(n) || !!xrefLinksLost(n) || !!parametricParts(n) || !!arrayLossCount(n) || !!pdfUnderlayLoss(n) ||
+    !!layerStatesParts(n) || !!xrefBlocksCount(n) || !!xrefLinksLost(n) || !!parametricParts(n) || !!arrayLossCount(n) || !!pdfUnderlayLoss(n) || !!imageLoss(n) ||
     !!dimensionLinkLossCount(n) || n === 'Custom properties omitted' || n === 'Drawing metadata omitted';
   return {
     lowered: notices.map(loweredParts).find(Boolean) ?? null,
     underlays: notices.map(pdfUnderlayLoss).find(Boolean) ?? null,
+    images: notices.map(imageLoss).find(Boolean) ?? null,
     // Arrays and dimensions without a link are named with their count, never as "other Desk2D data" (dwg-moenster-advarsel-01).
     arrays: notices.map(arrayLossCount).find(Boolean) ?? 0,
     links: notices.map(dimensionLinkLossCount).find(Boolean) ?? 0,
@@ -509,7 +524,7 @@ function dwgLosses(notices: readonly string[]) {
   };
 }
 type DwgLosses = ReturnType<typeof dwgLosses>;
-const anyLoss = (l: DwgLosses) => !!(l.lowered || l.underlays || l.arrays || l.xrefs || l.xrefLinks || l.viewports || l.states || l.wires || l.annotative ||
+const anyLoss = (l: DwgLosses) => !!(l.lowered || l.underlays || l.images || l.arrays || l.xrefs || l.xrefLinks || l.viewports || l.states || l.wires || l.annotative ||
   l.parametric || l.links || l.custom || l.metadata || l.other);
 
 /** Constraints, variables, custom properties and drawing metadata: named in one list, so the question stays short. */
@@ -527,6 +542,7 @@ function dwgLossParts(notices: readonly string[], lang: AppLanguage): string[] {
   const viewports = (l.viewports?.kept ?? 0) + (l.viewports?.dropped ?? 0);
   return [
     ...(l.underlays ? [say(l.underlays.n === 1 ? 'pdfUnderlayLoss.part.one' : 'pdfUnderlayLoss.part.many', lang, l.underlays)] : []),
+    ...(l.images ? [say(l.images.n === 1 ? 'imageLink.part.one' : 'imageLink.part.many', lang, l.images)] : []),
     ...(l.xrefs ? [say(l.xrefs === 1 ? 'dwgAsk.part.xrefs.one' : 'dwgAsk.part.xrefs.many', lang, { n: l.xrefs })] : []),
     ...(l.xrefLinks ? [say(l.xrefLinks.n === 1 ? 'dwgAsk.part.xrefLinks.one' : 'dwgAsk.part.xrefLinks.many', lang, { n: l.xrefLinks.n })] : []),
     ...(l.lowered ? [say('dwgAsk.part.lowered', lang, { list: loweredList(l.lowered, lang) })] : []),
@@ -552,6 +568,8 @@ export function dwgLossQuestion(notices: readonly string[], lang: AppLanguage): 
   if (losses.underlays) {
     sentences.push(say(losses.underlays.n === 1 ? 'pdfUnderlayLoss.dwgAsk.one' : 'pdfUnderlayLoss.dwgAsk.many', lang, losses.underlays));
   }
+  // Pictures next (billede-i-dxf-01): the DWG leaves them out; DXF and eTransmit keep them as images.
+  if (losses.images) sentences.push(say(losses.images.n === 1 ? 'imageLink.dwgAsk.one' : 'imageLink.dwgAsk.many', lang, losses.images));
   if (lowered) {
     const text = say(loweredTotal(lowered) === 1 ? 'dwgAsk.lowered.one' : 'dwgAsk.lowered.many', lang, { list: loweredList(lowered, lang) });
     sentences.push(text.charAt(0).toUpperCase() + text.slice(1));
@@ -648,7 +666,6 @@ const DXF_EXPORT_NOTES: ReadonlySet<string> = new Set([
   'MLINEs exported as parallel lines',
   'MLINE wall openings kept as fixed geometry',
   'WIPEOUTs exported as boundary polylines',
-  'raster IMAGEs exported as boundary frames',
   'gradients/regions exported as solid hatch + outline',
   'ARCTEXT exploded to per-glyph TEXT',
   'arc-length/jogged dimensions exported as primitives',
