@@ -10021,5 +10021,9 @@
   "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value}): aggiornata la spline ({removed}).",
   "A comma is used for coordinates (x,y). Here one number is needed — type {dot}.": "La virgola si usa per le coordinate (x,y). Qui serve un solo numero — digita {dot}.",
   "Desk2D expects one number here, not {v0}. Type a number with a dot (e.g. {v1}), or choose Decimal mark in Settings.": "Desk2D si aspetta un numero qui, non {v0}. Digita un numero con il punto (es. {v1}), oppure scegli Separatore decimale nelle Impostazioni.",
-  "{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).": "{v0} non è una coordinata valida. Usa il punto per i decimali ({v1}) o il punto e virgola tra x e y ({v2})."
+  "{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).": "{v0} non è una coordinata valida. Usa il punto per i decimali ({v1}) o il punto e virgola tra x e y ({v2}).",
+  "prompt.hatch.enterPatternName": "Inserisci il nome del tratteggio (SOLID, CROSS, NET, ... o .PAT caricato):",
+  "cmd.history::HATCH: Active pattern set to \"{pattern}\".": "HATCH: Tratteggio attivo impostato su \"{pattern}\".",
+  "cmd.history::HATCH: Active custom .PAT pattern set to \"{pattern}\".": "HATCH: Tratteggio .PAT personalizzato attivo impostato su \"{pattern}\".",
+  "cmd.history::HATCH: Unknown pattern \"{name}\". Available patterns: {list}.": "HATCH: Tratteggio sconosciuto \"{name}\". Tratteggi disponibili: {list}."
 }

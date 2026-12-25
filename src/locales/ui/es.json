@@ -10021,5 +10021,9 @@
   "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value}): Se actualizó la spline ({removed}).",
   "A comma is used for coordinates (x,y). Here one number is needed — type {dot}.": "La coma se usa para coordenadas (x,y). Aquí se necesita un número — escriba {dot}.",
   "Desk2D expects one number here, not {v0}. Type a number with a dot (e.g. {v1}), or choose Decimal mark in Settings.": "Desk2D espera un número aquí, no {v0}. Escriba un número con punto (p. ej. {v1}), o elija Separador decimal en Ajustes.",
-  "{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).": "{v0} no es una coordenada válida. Use un punto para decimales ({v1}) o un punto y coma entre x e y ({v2})."
+  "{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).": "{v0} no es una coordenada válida. Use un punto para decimales ({v1}) o un punto y coma entre x e y ({v2}).",
+  "prompt.hatch.enterPatternName": "Introduzca el nombre del patrón (SOLID, CROSS, NET, ... o .PAT cargado):",
+  "cmd.history::HATCH: Active pattern set to \"{pattern}\".": "HATCH: Patrón activo establecido en \"{pattern}\".",
+  "cmd.history::HATCH: Active custom .PAT pattern set to \"{pattern}\".": "HATCH: Patrón .PAT personalizado activo establecido en \"{pattern}\".",
+  "cmd.history::HATCH: Unknown pattern \"{name}\". Available patterns: {list}.": "HATCH: Patrón desconocido \"{name}\". Patrones disponibles: {list}."
 }

@@ -205,6 +205,35 @@ export default {
         return `Monochrome preview pixels matched PDF (Color 7=${px.color7.join(',')}, Yellow gray=${px.yellow[0]}, Xref gray=${px.xrefOrange[0]})`;
       });
 
+      await recordStep('HATCH -> P -> solid on CLI creates built-in SOLID fill (and rejects unknown pattern name)', 'CLI HATCH -> P -> NOPE / solid -> click inside box', 'Built-in SOLID created without customPatternName', async () => {
+        // Add a closed empty box to hatch via CLI
+        await ctx.submitCli(page, 'RECTANG');
+        await ctx.submitCli(page, '165,0');
+        await ctx.submitCli(page, '210,35');
+        await ctx.submitCli(page, 'ZE');
+        await waitRaf(page);
+
+        await ctx.submitCli(page, 'HATCH');
+        await ctx.submitCli(page, 'P');
+        await ctx.submitCli(page, 'NOPE_PATTERN');
+        await waitRaf(page);
+        const histAfterUnknown = await page.locator('.cli-history').innerText();
+        assert.ok(/NOPE_PATTERN/i.test(histAfterUnknown) && /SOLID/i.test(histAfterUnknown), `Expected unknown pattern message listing SOLID, got: ${histAfterUnknown}`);
+
+        await ctx.submitCli(page, 'solid');
+        await waitRaf(page);
+        const pt = await ctx.worldToPagePoint(page, { x: 187.5, y: 17.5 });
+        await page.mouse.click(pt.x, pt.y);
+        await waitRaf(page);
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+
+        const docAfter = await ctx.getActiveDoc(page);
+        const created = docAfter.entities.filter((e) => e.type === 'hatch' && e.pattern === 'SOLID' && !e.customPatternName);
+        assert.ok(created.length >= 4, `Expected new built-in SOLID hatch without customPatternName, found ${created.length}`);
+        return `Rejected NOPE_PATTERN cleanly; HATCH -> P -> solid created built-in SOLID hatch`;
+      });
+
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Uncaught errors in pdf_fill_preview_parity');
     } finally {
       await context.close();

@@ -10021,5 +10021,9 @@
   "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value}): Oppdaterte splinen ({removed}).",
   "A comma is used for coordinates (x,y). Here one number is needed — type {dot}.": "Komma brukes for koordinater (x,y). Her trengs ett tall — skriv {dot}.",
   "Desk2D expects one number here, not {v0}. Type a number with a dot (e.g. {v1}), or choose Decimal mark in Settings.": "Desk2D venter på ett tall her, ikke {v0}. Skriv et tall med punktum (f.eks. {v1}), eller velg Desimaltegn i Innstillinger.",
-  "{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).": "{v0} er ikke et gyldig koordinat. Bruk punktum for desimaler ({v1}) eller semikolon mellom x og y ({v2})."
+  "{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).": "{v0} er ikke et gyldig koordinat. Bruk punktum for desimaler ({v1}) eller semikolon mellom x og y ({v2}).",
+  "prompt.hatch.enterPatternName": "Skriv inn mønsternavn (SOLID, CROSS, NET, ... eller innlastet .PAT):",
+  "cmd.history::HATCH: Active pattern set to \"{pattern}\".": "HATCH: Aktivt mønster satt til \"{pattern}\".",
+  "cmd.history::HATCH: Active custom .PAT pattern set to \"{pattern}\".": "HATCH: Aktivt egendefinert .PAT-mønster satt til \"{pattern}\".",
+  "cmd.history::HATCH: Unknown pattern \"{name}\". Available patterns: {list}.": "HATCH: Ukjent mønster \"{name}\". Tilgjengelige mønstre: {list}."
 }
