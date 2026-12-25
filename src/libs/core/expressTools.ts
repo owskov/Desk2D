@@ -245,6 +245,12 @@ export function flattenDocument2DWithStats(doc: CadDocument): {
       if (typeof zv === 'number' && Math.abs(zv) > 1e-9) mutated = true;
       else if (zv !== undefined && zv !== 0) mutated = true;
     }
+    if ('importedZ' in rec) {
+      const izv = rec.importedZ;
+      delete rec.importedZ;
+      if (typeof izv === 'number' && Math.abs(izv) > 1e-9) mutated = true;
+      else if (izv !== undefined && izv !== 0) mutated = true;
+    }
     for (const [k, v] of Object.entries(rec)) {
       if (typeof v === 'number' && !Number.isFinite(v)) {
         rec[k] = 0;

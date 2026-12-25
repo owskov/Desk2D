@@ -326,13 +326,32 @@ const OVERKILL_HIDDEN: readonly Template[] = [
     (m) => one(m[1], '1 hidden object was skipped.', '{count} hidden objects were skipped.'), ['count']],
 ];
 
-/** An OVERKILL summary, with the optional " N hidden objects were skipped." sentence translated on its own. */
+const OVERKILL_Z_SKIPPED: readonly Template[] = [
+  [/^(\d+) objects? (?:was|were) skipped because of height \(Z\) — run FLATTEN first\.$/,
+    (m) => one(m[1], '1 object was skipped because of height (Z) — run FLATTEN first.', '{count} objects were skipped because of height (Z) — run FLATTEN first.'), ['count']],
+];
+
+/** An OVERKILL summary, with optional hidden-skipped and Z-height-skipped sentences translated on their own. */
 function overkillSummaryText(text: string, lang: AppLanguage): string | null {
-  const hidden = / (\d+ hidden objects? (?:was|were) skipped\.)$/.exec(text);
-  if (!hidden) return fill(text, OVERKILL_SUMMARY, lang);
-  const head = fill(text.slice(0, hidden.index), OVERKILL_SUMMARY, lang);
-  const tail = fill(hidden[1], OVERKILL_HIDDEN, lang);
-  return head === null || tail === null ? null : `${head} ${tail}`;
+  let rest = text;
+  const tails: string[] = [];
+  const zSkip = / (\d+ objects? (?:was|were) skipped because of height \(Z\) — run FLATTEN first\.)$/.exec(rest);
+  if (zSkip) {
+    const t = fill(zSkip[1], OVERKILL_Z_SKIPPED, lang);
+    if (t === null) return null;
+    tails.unshift(t);
+    rest = rest.slice(0, zSkip.index);
+  }
+  const hidden = / (\d+ hidden objects? (?:was|were) skipped\.)$/.exec(rest);
+  if (hidden) {
+    const t = fill(hidden[1], OVERKILL_HIDDEN, lang);
+    if (t === null) return null;
+    tails.unshift(t);
+    rest = rest.slice(0, hidden.index);
+  }
+  const head = fill(rest, OVERKILL_SUMMARY, lang);
+  if (head === null) return null;
+  return tails.length ? `${head} ${tails.join(' ')}` : head;
 }
 
 function overkillLine(line: string, lang: AppLanguage): string | null {

@@ -2427,10 +2427,19 @@ const OVERKILL_TYPES: ReadonlySet<CadEntity['type']> = new Set(['line', 'circle'
  * they look, plot or export is equal (layer, colour incl. ACI/truecolor, linetype and its scale, lineweight,
  * polyline width, transparency, annotative, plot style, section style and the Z flattened away on import).
  */
+function normalizedImportedZ(e: CadEntity): number {
+  return typeof e.importedZ === 'number' && Math.abs(e.importedZ) > 1e-9 ? Number(e.importedZ.toFixed(6)) : 0;
+}
+
+function overkillStyleKeyBase(e: CadEntity): string {
+  return JSON.stringify([e.layer, e.color, e.colorAci, e.colorTrueColor, e.linetype, e.lineweight, e.ltscale,
+    e.type === 'polyline' ? e.width ?? 0 : 0, e.transparency, e.annotative, e.plotStyleName, e.sectionStyleId]);
+}
+
 export function overkillStyleKey(e: CadEntity): string {
   return JSON.stringify([e.layer, e.color, e.colorAci, e.colorTrueColor, e.linetype, e.lineweight, e.ltscale,
     e.type === 'polyline' ? e.width ?? 0 : 0, e.transparency, e.annotative, e.plotStyleName, e.sectionStyleId,
-    e.importedZ]);
+    normalizedImportedZ(e)]);
 }
 
 /**
@@ -2482,11 +2491,15 @@ export function overkillDocument(
   mergedIds: string[];
   /** Hidden lines, circles, arcs, points and polylines in scope that were left out of the comparison. */
   hiddenSkipped: number;
+  /** Overlapping or duplicate objects left untouched solely because their imported Z heights differ (run FLATTEN first). */
+  zSkipped: number;
 } {
   let removedCount = 0;
   let mergedCount = 0;
   let hiddenSkipped = 0;
   const kept: CadEntity[] = [];
+  const comparableKept: CadEntity[] = [];
+  let hasNonZeroImportedZ = false;
   const removedEntities: CadEntity[] = [];
   const mergedIdSet = new Set<string>();
   const polylines = new Set<string>();
@@ -2512,6 +2525,7 @@ export function overkillDocument(
       continue;
     }
     const style = overkillStyleKey(e);
+    if (normalizedImportedZ(e) !== 0) hasNonZeroImportedZ = true;
 
     // RECTANG creates a closed polyline. Keep the first matching contour in scope.
     if (e.type === 'polyline') {
@@ -2526,6 +2540,7 @@ export function overkillDocument(
       } else {
         polylines.add(key);
         kept.push(e);
+        comparableKept.push(e);
       }
       continue;
     }
@@ -2539,6 +2554,7 @@ export function overkillDocument(
     const keep = () => {
       bucket!.push(kept.length);
       kept.push(e);
+      comparableKept.push(e);
     };
 
     if (e.type === 'line') {
@@ -2609,6 +2625,27 @@ export function overkillDocument(
     } else keep();
   }
 
+  // Count overlapping/duplicate objects kept apart strictly because their importedZ values differ,
+  // so OVERKILL can explain why they stayed and point the user to FLATTEN.
+  let zSkipped = 0;
+  if (hasNonZeroImportedZ && comparableKept.length >= 2) {
+    const byBaseStyle = new Map<string, CadEntity[]>();
+    for (const e of comparableKept) {
+      const k = `${e.type}\u0000${overkillStyleKeyBase(e)}`;
+      const list = byBaseStyle.get(k);
+      if (list) list.push(e);
+      else byBaseStyle.set(k, [e]);
+    }
+    for (const group of byBaseStyle.values()) {
+      if (group.length < 2) continue;
+      const firstZ = normalizedImportedZ(group[0]);
+      if (group.every((g) => normalizedImportedZ(g) === firstZ)) continue;
+      const flatGroup = group.map((g) => (g.importedZ === undefined ? g : { ...g, importedZ: undefined }));
+      const probe = overkillDocument({ ...doc, entities: flatGroup }, tol, undefined, strictOverlap);
+      zSkipped += probe.removedCount + probe.mergedCount;
+    }
+  }
+
   return {
     doc: removedCount > 0 || mergedCount > 0 ? { ...doc, entities: kept } : doc,
     removedCount,
@@ -2616,6 +2653,7 @@ export function overkillDocument(
     removedEntities,
     mergedIds: [...mergedIdSet],
     hiddenSkipped,
+    zSkipped,
   };
 }
 

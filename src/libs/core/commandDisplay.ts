@@ -1073,10 +1073,23 @@ export function overkillHiddenText(hidden: number, lang: AppLanguage = 'en'): st
   return hidden === 1 ? '1 hidden object was skipped.' : `${hidden} hidden objects were skipped.`;
 }
 
+/** The sentence OVERKILL adds when overlapping objects were kept apart because of imported Z heights. */
+export function overkillZSkippedText(zSkipped: number, lang: AppLanguage = 'en'): string {
+  if (lang === 'da') {
+    return zSkipped === 1
+      ? '1 objekt blev sprunget over på grund af højde (Z) — kør FLATTEN først.'
+      : `${zSkipped} objekter blev sprunget over på grund af højde (Z) — kør FLATTEN først.`;
+  }
+  return zSkipped === 1
+    ? '1 object was skipped because of height (Z) — run FLATTEN first.'
+    : `${zSkipped} objects were skipped because of height (Z) — run FLATTEN first.`;
+}
+
 /** Plain-language OVERKILL result with correct singular/plural in English and Danish. */
-export function overkillSummary(removed: number, merged: number, checked: number, lang: AppLanguage = 'en', hidden = 0): string {
+export function overkillSummary(removed: number, merged: number, checked: number, lang: AppLanguage = 'en', hidden = 0, zSkipped = 0): string {
   const da = lang === 'da';
-  const skipped = hidden > 0 ? ` ${overkillHiddenText(hidden, lang)}` : '';
+  const skipped = (hidden > 0 ? ` ${overkillHiddenText(hidden, lang)}` : '')
+    + (zSkipped > 0 ? ` ${overkillZSkippedText(zSkipped, lang)}` : '');
   if (removed === 0 && merged === 0) {
     return (da
       ? `Ingen dubletter eller overlap fundet (${count(checked, 'objekt', 'objekter')} kontrolleret).`
@@ -1097,6 +1110,11 @@ export function overkillScope(selected: number | null, lang: AppLanguage = 'en')
 
 /** Translate an English overkillSummary() sentence. Returns null for any other text. */
 function danishOverkillSummary(text: string): string | null {
+  const zSkip = / (\d+) objects? (?:was|were) skipped because of height \(Z\) — run FLATTEN first\.$/.exec(text);
+  if (zSkip) {
+    const head = danishOverkillSummary(text.slice(0, zSkip.index));
+    return head === null ? null : `${head} ${overkillZSkippedText(Number(zSkip[1]), 'da')}`;
+  }
   const hidden = / (\d+) hidden objects? (?:was|were) skipped\.$/.exec(text);
   if (hidden) {
     const head = danishOverkillSummary(text.slice(0, hidden.index));
