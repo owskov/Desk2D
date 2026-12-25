@@ -34,6 +34,7 @@ import {
   dimensionStrokeSegments,
   sampleDimensionStrokes,
   computeDimensionTextPos,
+  dimensionLinePieces,
   computeDimensionTicks,
   computeMLineOutlineSegments,
   createDefaultLayouts,
@@ -2238,14 +2239,16 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
           for (const part of outsideArcLabel(path.map(tx), box)) ops.push(`${pathOps(part)} S`);
         }
         for (const line of sampleDimensionStrokes(cuts.filter(c => c.stroke.kind === 'segment'))) stroke(line);
+        if (!hasBreaks) for (const segment of g.extraLines ?? []) stroke(segment);
       } else if (hasBreaks) {
         for (const segment of openJogGap(dimensionStrokeSegments(entity, g, doc), jogLine)) stroke(segment);
       } else if (g.jogPath && g.jogPath.length >= 2) {
         stroke(g.jogPath);
       } else if (g.arc) {
         stroke(sampleArc(g.arc, undefined, 24));
+        for (const segment of g.extraLines ?? []) stroke(segment);
       } else {
-        for (const segment of openJogGap([[g.dimLineStart, g.dimLineEnd]], jogLine)) stroke(segment);
+        for (const segment of openJogGap(dimensionLinePieces(g), jogLine)) stroke(segment);
       }
       if (jogLine) stroke(jogLine.zigzag);
       for (const tk of computeDimensionTicks(entity, g, doc)) {

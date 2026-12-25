@@ -9520,7 +9520,7 @@
   "AREA shows the area and perimeter of a closed object or region.": "AREA mostra a área e o perímetro de um objeto fechado ou de uma região.",
   "To change the text of a dimension, select it and type the text in Override in Properties. Oblique extension lines are not available.": "Para mudar o texto de uma cota, selecione-a e escreva o texto em Substituir em Propriedades. Linhas de extensão oblíquas não estão disponíveis.",
   "Oblique extension lines are not available. DIMALIGNED measures along a sloped edge, with extension lines at right angles.": "Linhas de extensão oblíquas não estão disponíveis. DIMALIGNED mede ao longo de uma aresta inclinada, com linhas de extensão em ângulo reto.",
-  "Moving only the text of a dimension is not available. To move the dimension line together with its text, select the dimension and drag the grip on the dimension line.": "Não é possível mover só o texto de uma cota. Para mover a linha de cota junto com o texto, selecione a cota e arraste o grip na linha de cota.",
+  "To move the value of a dimension, select the dimension and drag the grip on the value. Put value back in place, in Properties, puts it back.": "Para mover o valor de uma cota, selecione a cota e arraste o grip do valor. “Voltar o valor ao lugar”, em Propriedades, o coloca de volta.",
   "Click the Model tab or a layout tab, or type MSPACE (model) or PSPACE (layout).": "Clique na aba Modelo ou em uma aba de layout, ou digite MSPACE (modelo) ou PSPACE (layout).",
   "With nothing selected, Properties (PROPERTIES or Ctrl+1) shows the drawing overview and its custom properties.": "Sem nada selecionado, Propriedades (PROPERTIES ou Ctrl+1) mostra a visão geral do desenho e as suas propriedades personalizadas.",
   "There is no command that does the same.": "Não há nenhum comando que faça o mesmo.",
@@ -9906,5 +9906,12 @@
   "cmd.history::{cmd}: The current layer \"{layer}\" is hidden, frozen or locked. Nothing was moved.": "{cmd}: A camada atual \"{layer}\" está oculta, congelada ou bloqueada. Nada foi movido.",
   "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE: Novas cotas vão para a camada escolhida automaticamente.",
   "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE: Novas cotas vão para a camada atual.",
-  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Novas cotas vão para a camada \"{layer}\"."
+  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Novas cotas vão para a camada \"{layer}\".",
+  "When the value is moved": "Quando o valor é movido",
+  "The dimension line follows the value": "A linha de cota acompanha o valor",
+  "A line leads to the value": "Uma linha leva até o valor",
+  "The value stands alone, without a line": "O valor fica sozinho, sem linha",
+  "Put value back in place": "Voltar o valor ao lugar",
+  "The value has been moved. Drag its grip to move it again.": "O valor foi movido. Arraste o grip dele para movê-lo de novo.",
+  "Drag the grip on the value to move it, for example outside the dimension line.": "Arraste o grip do valor para movê-lo, por exemplo para fora da linha de cota."
 }

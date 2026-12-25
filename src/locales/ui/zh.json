@@ -9569,7 +9569,7 @@
   "AREA shows the area and perimeter of a closed object or region.": "AREA 显示闭合对象或面域的面积和周长。",
   "To change the text of a dimension, select it and type the text in Override in Properties. Oblique extension lines are not available.": "要修改标注文字，请选中标注，然后在特性的替代中输入文字。不提供倾斜的尺寸界线。",
   "Oblique extension lines are not available. DIMALIGNED measures along a sloped edge, with extension lines at right angles.": "不提供倾斜的尺寸界线。DIMALIGNED 沿倾斜边测量，尺寸界线与之成直角。",
-  "Moving only the text of a dimension is not available. To move the dimension line together with its text, select the dimension and drag the grip on the dimension line.": "不能只移动标注的文字。要连同文字一起移动尺寸线，请选中标注并拖动尺寸线上的夹点。",
+  "To move the value of a dimension, select the dimension and drag the grip on the value. Put value back in place, in Properties, puts it back.": "要移动标注的数值，请选中标注并拖动数值上的夹点。在“特性”中点“将数值放回原位”即可放回。",
   "Click the Model tab or a layout tab, or type MSPACE (model) or PSPACE (layout).": "单击模型选项卡或布局选项卡，或输入 MSPACE（模型）或 PSPACE（布局）。",
   "With nothing selected, Properties (PROPERTIES or Ctrl+1) shows the drawing overview and its custom properties.": "未选中任何对象时，特性（PROPERTIES 或 Ctrl+1）会显示图形概览及其自定义特性。",
   "There is no command that does the same.": "没有能完成相同操作的命令。",
@@ -9955,5 +9955,12 @@
   "cmd.history::{cmd}: The current layer \"{layer}\" is hidden, frozen or locked. Nothing was moved.": "{cmd}：当前图层“{layer}”已隐藏、冻结或锁定。未移动任何对象。",
   "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE：新标注放在自动选择的图层上。",
   "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE：新标注放在当前图层上。",
-  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE：新标注放在图层“{layer}”上。"
+  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE：新标注放在图层“{layer}”上。",
+  "When the value is moved": "移动数值时",
+  "The dimension line follows the value": "尺寸线跟随数值",
+  "A line leads to the value": "一条引线指向数值",
+  "The value stands alone, without a line": "数值单独放置，不带线",
+  "Put value back in place": "将数值放回原位",
+  "The value has been moved. Drag its grip to move it again.": "数值已移动。拖动其夹点可再次移动。",
+  "Drag the grip on the value to move it, for example outside the dimension line.": "拖动数值上的夹点即可移动它，例如移到尺寸线外。"
 }

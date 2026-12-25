@@ -33,6 +33,7 @@ import {
   dimensionStrokeSegments,
   sampleDimensionStrokes,
   computeDimensionTextPos,
+  dimensionLinePieces,
   computeDimensionTicks,
   computeMLineOutlineSegments,
   getToleranceDisplayRows,
@@ -666,8 +667,12 @@ function renderEntitySvg(
           }
         }
         if (commands.length) parts.push(`<path d="${commands.join(' ')}" ${strokeAttrs}/>`);
+        // The leader to a moved value (maal-tekst-udenfor-01).
+        for (const [start, end] of g.extraLines ?? []) {
+          parts.push(`<line x1="${fmt(start.x)}" y1="${Y(start.y)}" x2="${fmt(end.x)}" y2="${Y(end.y)}" ${strokeAttrs}/>`);
+        }
       } else {
-        for (const [start, end] of openJogGap([[g.dimLineStart, g.dimLineEnd]], jogLine)) {
+        for (const [start, end] of openJogGap(dimensionLinePieces(g), jogLine)) {
           parts.push(`<line x1="${fmt(start.x)}" y1="${Y(start.y)}" x2="${fmt(end.x)}" y2="${Y(end.y)}" ${strokeAttrs}/>`);
         }
       }

@@ -1233,7 +1233,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         if (activeGrip.isDynamic && target.type === 'insert') {
           previewEntities = [applyDynamicGripAction(target, activeGrip.gripId, effectiveCursor, doc)];
         } else {
-          const moved = applyEntityGripMove(target, activeGrip.gripId, effectiveCursor);
+          const moved = applyEntityGripMove(target, activeGrip.gripId, effectiveCursor, doc);
           // Live parametric grip drag preview: component-scoped + compacted solve matching solveConstraintsSafe 1:1!
           previewEntities = solveGripPreviewComponent(doc, target, moved);
         }
@@ -1668,7 +1668,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           }
         }
       }
-      for (const g of getEntityGrips(e)) {
+      for (const g of getEntityGrips(e, doc)) {
         const gs = paneWorldToScreen(g.point, pane);
         if (Math.hypot(gs.x - sp.x, gs.y - sp.y) <= 8) return g;
       }

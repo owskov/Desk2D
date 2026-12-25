@@ -31,6 +31,7 @@ import {
   CadEntity,
   computeDimensionGeometry,
   computeDimensionTextPos,
+  dimensionLinePieces,
   getToleranceDisplayRows,
   computeDimensionTicks,
   computeMLineOutlineSegments,
@@ -650,8 +651,9 @@ export function writeDwg(doc: CadDocument): Uint8Array {
       writePolyline(layerIdx, g.jogPath, false);
     } else if (g.arc) {
       writeArc(layerIdx, g.arc.center, g.arc.radius, g.arc.startAngle, g.arc.endAngle);
+      for (const [a, b] of g.extraLines ?? []) writeLine(layerIdx, a, b);
     } else {
-      writeLine(layerIdx, g.dimLineStart, g.dimLineEnd);
+      for (const [a, b] of dimensionLinePieces(g)) writeLine(layerIdx, a, b);
     }
     for (const tk of computeDimensionTicks(e, g, doc)) {
       if (tk.kind === 'archtick') {

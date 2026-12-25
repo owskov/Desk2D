@@ -1330,6 +1330,8 @@ function convertDwgEntity(
       const textPos = e.textPoint
         ? { x: e.textPoint.x, y: e.textPoint.y }
         : { x: e.definitionPoint?.x ?? 0, y: e.definitionPoint?.y ?? 0 };
+      // A value the user moved (flag 128): the text point is its place (maal-tekst-udenfor-01).
+      const moved = (rawType & 128) !== 0 && e.textPoint ? { userTextPos: { x: e.textPoint.x, y: e.textPoint.y } } : {};
 
       if (dimKind === 3) {
         // Diameter (kind 3): definitionPoint (10) & firstArcPoint/centerPoint (15) are opposite rim points!
@@ -1383,6 +1385,7 @@ function convertDwgEntity(
               p2: solved.p2,
               p3: solved.p3,
               textPos: solved.arcPt,
+              ...moved,
               textOverride,
             },
           ];
@@ -1397,6 +1400,7 @@ function convertDwgEntity(
             p2: { x: e.subDefinitionPoint1?.x ?? 0, y: e.subDefinitionPoint1?.y ?? 0 },
             p3: { x: e.subDefinitionPoint2?.x ?? 0, y: e.subDefinitionPoint2?.y ?? 0 },
             textPos: e.arcPoint ? { x: e.arcPoint.x, y: e.arcPoint.y } : e.definitionPoint ? { x: e.definitionPoint.x, y: e.definitionPoint.y } : textPos,
+            ...moved,
             textOverride,
           },
         ];
@@ -1413,6 +1417,7 @@ function convertDwgEntity(
             p2: { x: e.subDefinitionPoint1?.x ?? 0, y: e.subDefinitionPoint1?.y ?? 0 },
             p3: { x: e.subDefinitionPoint2?.x ?? 0, y: e.subDefinitionPoint2?.y ?? 0 },
             textPos: e.definitionPoint ? { x: e.definitionPoint.x, y: e.definitionPoint.y } : textPos,
+            ...moved,
             textOverride,
           },
         ];
@@ -1467,6 +1472,7 @@ function convertDwgEntity(
           p1: { x: e.subDefinitionPoint1?.x ?? 0, y: e.subDefinitionPoint1?.y ?? 0 },
           p2: { x: e.subDefinitionPoint2?.x ?? 0, y: e.subDefinitionPoint2?.y ?? 0 },
           textPos: e.definitionPoint ? { x: e.definitionPoint.x, y: e.definitionPoint.y } : textPos,
+          ...moved,
           linearDir,
           ...(rotation !== undefined ? { rotation } : {}),
           textOverride,
@@ -2484,6 +2490,7 @@ function convertDwgDatabase(
     if (Number.isFinite(rawDs.DIMTM)) ds.toleranceLower = rawDs.DIMTM;
     if (rawDs.DIMALT === 1) ds.altUnits = true;
     if (rawDs.DIMALTF > 0) ds.altScale = rawDs.DIMALTF;
+    readDwgDimFitVars(ds, rawDs);
     putTableRecord(dimStylesMap, ds);
   }
 
@@ -2495,6 +2502,7 @@ function convertDwgDatabase(
   } else {
     if (activeStyleName) doc.dimStyle.name = activeStyleName;
     if (hdr?.DIMTXT && hdr.DIMTXT > 0) doc.dimStyle.textHeight = hdr.DIMTXT;
+    readDwgDimFitVars(doc.dimStyle, hdr);
     if (hdr?.DIMASZ && hdr.DIMASZ > 0) doc.dimStyle.arrowSize = hdr.DIMASZ;
     if (hdr?.DIMSCALE && hdr.DIMSCALE > 0) doc.dimStyle.scale = hdr.DIMSCALE;
     if (hdr?.DIMEXO !== undefined && Number.isFinite(hdr.DIMEXO) && hdr.DIMEXO >= 0) doc.dimStyle.extOffset = hdr.DIMEXO;
@@ -3767,4 +3775,15 @@ export function dwgHeaderDateMs(value: unknown): number | null {
     if (typeof v.days === 'number') return julianDateToMs(v.days + (typeof v.ms === 'number' ? v.ms / 86400000 : 0));
   }
   return null;
+}
+
+/** DIMTMOVE / DIMATFIT / DIMTIX / DIMTOFL: where a moved or narrow value goes (maal-tekst-udenfor-01). */
+function readDwgDimFitVars(ds: DimStyle, raw: any): void {
+  if (!raw) return;
+  const tmove = Number(raw.DIMTMOVE);
+  if (tmove === 0 || tmove === 1 || tmove === 2) ds.textMove = tmove;
+  const fit = Number(raw.DIMATFIT);
+  if (fit === 0 || fit === 1 || fit === 2 || fit === 3) ds.fit = fit;
+  if (raw.DIMTIX !== undefined && raw.DIMTIX !== null) ds.textInside = !!Number(raw.DIMTIX);
+  if (raw.DIMTOFL !== undefined && raw.DIMTOFL !== null) ds.lineInside = !!Number(raw.DIMTOFL);
 }

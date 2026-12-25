@@ -9520,7 +9520,7 @@
   "AREA shows the area and perimeter of a closed object or region.": "AREA zeigt Fläche und Umfang eines geschlossenen Objekts oder einer Region.",
   "To change the text of a dimension, select it and type the text in Override in Properties. Oblique extension lines are not available.": "Um den Text einer Bemaßung zu ändern, wählen Sie sie aus und geben Sie den Text bei Überschreiben in Eigenschaften ein. Schräge Hilfslinien gibt es nicht.",
   "Oblique extension lines are not available. DIMALIGNED measures along a sloped edge, with extension lines at right angles.": "Schräge Hilfslinien gibt es nicht. DIMALIGNED misst entlang einer schrägen Kante, mit Hilfslinien im rechten Winkel.",
-  "Moving only the text of a dimension is not available. To move the dimension line together with its text, select the dimension and drag the grip on the dimension line.": "Nur den Text einer Bemaßung zu verschieben, ist nicht möglich. Um die Maßlinie zusammen mit ihrem Text zu verschieben, wählen Sie die Bemaßung aus und ziehen Sie den Griff auf der Maßlinie.",
+  "To move the value of a dimension, select the dimension and drag the grip on the value. Put value back in place, in Properties, puts it back.": "Um den Maßtext zu verschieben, wählen Sie die Bemaßung aus und ziehen Sie den Griff auf dem Maßtext. „Maßtext zurücksetzen“ in den Eigenschaften setzt ihn zurück.",
   "Click the Model tab or a layout tab, or type MSPACE (model) or PSPACE (layout).": "Klicken Sie auf die Registerkarte Modell oder ein Layout, oder geben Sie MSPACE (Modell) oder PSPACE (Layout) ein.",
   "With nothing selected, Properties (PROPERTIES or Ctrl+1) shows the drawing overview and its custom properties.": "Wenn nichts ausgewählt ist, zeigt Eigenschaften (PROPERTIES oder Ctrl+1) die Zeichnungsübersicht und ihre benutzerdefinierten Eigenschaften.",
   "There is no command that does the same.": "Es gibt keinen Befehl, der dasselbe tut.",
@@ -9906,5 +9906,12 @@
   "cmd.history::{cmd}: The current layer \"{layer}\" is hidden, frozen or locked. Nothing was moved.": "{cmd}: Der aktuelle Layer \"{layer}\" ist ausgeblendet, gefroren oder gesperrt. Es wurde nichts verschoben.",
   "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE: Neue Bemaßungen kommen auf den automatisch gewählten Layer.",
   "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE: Neue Bemaßungen kommen auf den aktuellen Layer.",
-  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Neue Bemaßungen kommen auf Layer \"{layer}\"."
+  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Neue Bemaßungen kommen auf Layer \"{layer}\".",
+  "When the value is moved": "Wenn der Maßtext verschoben wird",
+  "The dimension line follows the value": "Die Maßlinie folgt dem Maßtext",
+  "A line leads to the value": "Eine Linie führt zum Maßtext",
+  "The value stands alone, without a line": "Der Maßtext steht allein, ohne Linie",
+  "Put value back in place": "Maßtext zurücksetzen",
+  "The value has been moved. Drag its grip to move it again.": "Der Maßtext wurde verschoben. Ziehen Sie seinen Griff, um ihn erneut zu verschieben.",
+  "Drag the grip on the value to move it, for example outside the dimension line.": "Ziehen Sie den Griff auf dem Maßtext, um ihn zu verschieben, zum Beispiel außerhalb der Maßlinie."
 }

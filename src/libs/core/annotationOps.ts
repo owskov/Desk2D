@@ -40,6 +40,7 @@ function moveDimensionAlong(dimension: DimensionEntity, delta: Point2D): Dimensi
   return {
     ...dimension,
     textPos: add(dimension.textPos, delta),
+    ...(dimension.userTextPos && { userTextPos: add(dimension.userTextPos, delta) }),
     ...(linearDir && { linearDir }),
     ...(dimension.breaks && { breaks: dimension.breaks.map((point) => add(point, delta)) }),
   };

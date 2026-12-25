@@ -52,6 +52,7 @@ import {
   CadEntity,
   computeDimensionGeometry,
   computeDimensionTextPos,
+  dimensionLinePieces,
   computeDimensionTicks,
   computeMLineOutlineSegments,
   ordinateMeasurement,
@@ -830,6 +831,10 @@ const DSTYLE_OVERRIDE_CODES: ReadonlyArray<[keyof DimStyleOverrides, number, num
   ['zeroSuppression', 78, 1070], // DIMZIN
   ['precision', 271, 1070], // DIMDEC
   ['unitFormat', 277, 1070], // DIMLUNIT
+  ['textMove', 279, 1070], // DIMTMOVE
+  ['fit', 289, 1070], // DIMATFIT
+  ['textInside', 174, 1070], // DIMTIX
+  ['lineInside', 172, 1070], // DIMTOFL
 ];
 
 /** Standard AutoCAD per-dimension `ACAD`/`DSTYLE` override XDATA: DIMSCALE, style overrides and kept unknown entries. */
@@ -843,7 +848,8 @@ export function dimensionDstyleEntries(e: DimensionEntity): Array<[number, numbe
   const ov = e.styleOverrides;
   if (ov) {
     for (const [field, dimvar, valueCode] of DSTYLE_OVERRIDE_CODES) {
-      const v = ov[field];
+      const raw = ov[field];
+      const v = typeof raw === 'boolean' ? Number(raw) : raw;
       if (v !== undefined && Number.isFinite(v)) entries.push([dimvar, valueCode, valueCode === 1070 ? Math.round(v) : v]);
     }
   }
@@ -1082,8 +1088,10 @@ function emitDimensionPrimitives(
       }
     }
   } else {
-    emitDxfLine(b, e, g.dimLineStart, g.dimLineEnd, activeClips, ownerHandle, inPaperSpace);
+    for (const [p1, p2] of dimensionLinePieces(g)) emitDxfLine(b, e, p1, p2, activeClips, ownerHandle, inPaperSpace);
   }
+  // The leader to a moved angle value; arc lengths take theirs from their strokes below (maal-tekst-udenfor-01).
+  if (g.arc && !dimArc) for (const [p1, p2] of g.extraLines ?? []) emitDxfLine(b, e, p1, p2, activeClips, ownerHandle, inPaperSpace);
   for (const tk of computeDimensionTicks(e, g, doc)) {
     if (tk.kind === 'archtick') {
       emitDxfLine(b, e, tk.p1, tk.p2, activeClips, ownerHandle, inPaperSpace);
@@ -1699,6 +1707,10 @@ function* writeEntity(
         anonDimBlocks.push({ name: anonName, recHandle: b.nextHandle(), dim: e });
       }
       const blkBit = anonName ? 32 : 0;
+      // A moved value: group 11 is where it was put, flag 128 says so (maal-tekst-udenfor-01).
+      const userText = e.userTextPos && (e.dimType === 'linear' || e.dimType === 'aligned' || e.dimType === 'angular') ? e.userTextPos : undefined;
+      const textAt = userText ?? g.textPoint;
+      const movedBit = userText ? 128 : 0;
       const styleRef = b.names.dimStyle(e.styleName);
       const overrideEncoded = e.textOverride ? encodeDxfSpecialChars(e.textOverride) : undefined;
       b.pair(0, 'DIMENSION');
@@ -1745,10 +1757,10 @@ function* writeEntity(
         b.pair(10, arcPt.x);
         b.pair(20, arcPt.y);
         b.pair(30, 0);
-        b.pair(11, g.textPoint.x);
-        b.pair(21, g.textPoint.y);
+        b.pair(11, textAt.x);
+        b.pair(21, textAt.y);
         b.pair(31, 0);
-        b.pair(70, 5 | blkBit);
+        b.pair(70, 5 | blkBit | movedBit);
         if (overrideEncoded) b.pair(1, overrideEncoded);
         b.pair(3, styleRef);
         b.pair(100, 'AcDb3PointAngularDimension');
@@ -1787,10 +1799,10 @@ function* writeEntity(
         b.pair(10, g.dimLineEnd.x);
         b.pair(20, g.dimLineEnd.y);
         b.pair(30, 0);
-        b.pair(11, g.textPoint.x);
-        b.pair(21, g.textPoint.y);
+        b.pair(11, textAt.x);
+        b.pair(21, textAt.y);
         b.pair(31, 0);
-        b.pair(70, (e.dimType === 'aligned' ? 1 : 0) | blkBit);
+        b.pair(70, (e.dimType === 'aligned' ? 1 : 0) | blkBit | movedBit);
         if (overrideEncoded) b.pair(1, overrideEncoded);
         b.pair(3, styleRef);
         b.pair(100, 'AcDbAlignedDimension');
@@ -2735,6 +2747,11 @@ function* buildDxfSteps(
   b.pair(70, doc.dimStyle.unitFormat ?? 2);
   b.pair(9, '$DIMZIN');
   b.pair(70, doc.dimStyle.zeroSuppression ?? 0);
+  b.pair(9, '$DIMTOFL');
+  b.pair(70, doc.dimStyle.lineInside === false ? 0 : 1);
+  if (doc.dimStyle.textInside !== undefined) { b.pair(9, '$DIMTIX'); b.pair(70, doc.dimStyle.textInside ? 1 : 0); }
+  if (doc.dimStyle.textMove !== undefined) { b.pair(9, '$DIMTMOVE'); b.pair(70, doc.dimStyle.textMove); }
+  if (doc.dimStyle.fit !== undefined) { b.pair(9, '$DIMATFIT'); b.pair(70, doc.dimStyle.fit); }
   b.pair(9, '$DIMTSZ');
   b.pair(40, doc.dimStyle.tickStyle === 'archtick' ? doc.dimStyle.arrowSize * 0.5 : 0);
   b.pair(9, '$DIMBLK');
@@ -3036,6 +3053,12 @@ function* buildDxfSteps(
     b.pair(72, dsLim ? 1 : 0);
     if (ds.zeroSuppression) b.pair(78, ds.zeroSuppression);
     b.pair(140, ds.textHeight);
+    // Without room: DIMTOFL as Desk2D draws it (missing = a line between the extension lines), DIMTIX, DIMTMOVE
+    // and DIMATFIT when set (maal-tekst-udenfor-01).
+    b.pair(172, ds.lineInside === false ? 0 : 1);
+    if (ds.textInside !== undefined) b.pair(174, ds.textInside ? 1 : 0);
+    if (ds.textMove !== undefined) b.pair(279, ds.textMove);
+    if (ds.fit !== undefined) b.pair(289, ds.fit);
     b.pair(142, ds.tickStyle === 'archtick' ? ds.arrowSize * 0.5 : 0);
     b.pair(143, ds.altScale ?? (1 / 25.4));
     if (ds.linearFactor !== undefined && Math.abs(ds.linearFactor - 1) > 1e-9) b.pair(144, ds.linearFactor);

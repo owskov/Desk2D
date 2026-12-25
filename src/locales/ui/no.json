@@ -9520,7 +9520,7 @@
   "AREA shows the area and perimeter of a closed object or region.": "AREA viser areal og omkrets for et lukket objekt eller en region.",
   "To change the text of a dimension, select it and type the text in Override in Properties. Oblique extension lines are not available.": "Merk målet, og skriv teksten i Overstyr i Egenskaper for å endre målteksten. Skrå hjelpelinjer finnes ikke.",
   "Oblique extension lines are not available. DIMALIGNED measures along a sloped edge, with extension lines at right angles.": "Skrå hjelpelinjer finnes ikke. DIMALIGNED måler langs en skrå kant med hjelpelinjer i rett vinkel.",
-  "Moving only the text of a dimension is not available. To move the dimension line together with its text, select the dimension and drag the grip on the dimension line.": "Det er ikke mulig å flytte bare teksten i et mål. Merk målet, og dra i grepet på mållinjen for å flytte mållinjen sammen med teksten.",
+  "To move the value of a dimension, select the dimension and drag the grip on the value. Put value back in place, in Properties, puts it back.": "Merk målet, og dra i grepet på måltallet for å flytte tallet. «Sett tallet tilbake på plass» i Egenskaper setter det tilbake.",
   "Click the Model tab or a layout tab, or type MSPACE (model) or PSPACE (layout).": "Klikk på fanen Modell eller en layoutfane, eller skriv MSPACE (modell) eller PSPACE (layout).",
   "With nothing selected, Properties (PROPERTIES or Ctrl+1) shows the drawing overview and its custom properties.": "Når ingenting er merket, viser Egenskaper (PROPERTIES eller Ctrl+1) tegningsoversikten og de egendefinerte egenskapene.",
   "There is no command that does the same.": "Det finnes ingen kommando som gjør det samme.",
@@ -9906,5 +9906,12 @@
   "cmd.history::{cmd}: The current layer \"{layer}\" is hidden, frozen or locked. Nothing was moved.": "{cmd}: Det gjeldende laget \"{layer}\" er skjult, frosset eller låst. Ingenting er flyttet.",
   "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE: Nye mål kommer på laget som velges automatisk.",
   "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE: Nye mål kommer på det gjeldende laget.",
-  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Nye mål kommer på laget \"{layer}\"."
+  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Nye mål kommer på laget \"{layer}\".",
+  "When the value is moved": "Når måltallet flyttes",
+  "The dimension line follows the value": "Mållinjen følger med tallet",
+  "A line leads to the value": "En linje fører til tallet",
+  "The value stands alone, without a line": "Tallet står alene, uten linje",
+  "Put value back in place": "Sett tallet tilbake på plass",
+  "The value has been moved. Drag its grip to move it again.": "Tallet er flyttet. Dra i grepet for å flytte det igjen.",
+  "Drag the grip on the value to move it, for example outside the dimension line.": "Dra i grepet på tallet for å flytte det, for eksempel utenfor mållinjen."
 }

@@ -1502,6 +1502,7 @@ const StylesPanel: React.FC<{
   const [dsTolUp, setDsTolUp] = useState(doc.dimStyle.toleranceUpper ?? 0.05);
   const [dsTolLo, setDsTolLo] = useState(doc.dimStyle.toleranceLower ?? 0.05);
   const [dsAlt, setDsAlt] = useState(Boolean(doc.dimStyle.altUnits));
+  const [dsTextMove, setDsTextMove] = useState<0 | 1 | 2>(doc.dimStyle.textMove ?? 0);
 
   const loadDimStyleIntoForm = (ds: DimStyle) => {
     setDsName(ds.name);
@@ -1515,6 +1516,7 @@ const StylesPanel: React.FC<{
     setDsTolUp(ds.toleranceUpper ?? 0.05);
     setDsTolLo(ds.toleranceLower ?? 0.05);
     setDsAlt(Boolean(ds.altUnits));
+    setDsTextMove(ds.textMove ?? 0);
   };
 
   const editableLayer = (name: string) => {
@@ -1738,6 +1740,14 @@ const StylesPanel: React.FC<{
                 <option value="dot">{__tr("Dot")}</option>
               </select>
             </label>
+            <label className="span-2">
+              {__tr("When the value is moved")}
+              <select data-testid="dimstyle-text-move" value={dsTextMove} onChange={(e) => setDsTextMove(Number(e.target.value) as 0 | 1 | 2)}>
+                <option value={0}>{__tr("The dimension line follows the value")}</option>
+                <option value={1}>{__tr("A line leads to the value")}</option>
+                <option value={2}>{__tr("The value stands alone, without a line")}</option>
+              </select>
+            </label>
             <label>
               {__tr("Text Height")}
               <NumberInput min={0.001} step="any" value={dsTextH} onChange={(e) => { const v = Number(e.target.value); setDsTextH(Number.isFinite(v) && v > 0 ? Math.max(0.001, Math.min(1e9, v)) : doc.dimStyle.textHeight); }} />
@@ -1806,6 +1816,7 @@ const StylesPanel: React.FC<{
                   toleranceUpper: dsTolUp,
                   toleranceLower: dsTolLo,
                   altUnits: dsAlt,
+                  textMove: dsTextMove,
                   altScale: 1 / 25.4,
                   altSuffix: 'in',
                 };

@@ -38,6 +38,7 @@ import { isCamPartCandidate, isContourInsideAnother } from '@cam/index';
 import { isOpeningBlockInsert, selectedWireConnection, selectedWireNumbers } from '@niche/index';
 import { AttributeValuesEditor } from './BlockXrefPanels';
 import { useUiI18n } from './UiLanguageContext';
+import { dimensionTextMovable } from '@core/entityOps';
 import { trFmt } from '@core/i18n';
 import { formatImageLength, imageHeightForWidth, isImageStretched } from '@core/imageSize';
 import { useImagePixelSize } from './useImagePixelSize';
@@ -1326,6 +1327,24 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     </div>
                     {numField('Dim Scale', single.dimScale ?? doc.dimStyle.scale, (v) => updateSingle((c) => { if (c.type === 'dimension' && v > 0.05) c.dimScale = v; }), 0.1)}
                     {dimensionFields()}
+                    {dimensionTextMovable(single) && (
+                      <div className="prop-row col" data-testid="props-dim-text-place">
+                        <p className="prop-hint" style={{ margin: '2px 0 4px' }}>
+                          {single.userTextPos ? tr("The value has been moved. Drag its grip to move it again.") : tr("Drag the grip on the value to move it, for example outside the dimension line.")}
+                        </p>
+                        {single.userTextPos && (
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            data-testid="props-dim-text-reset-btn"
+                            disabled={singleLocked}
+                            onClick={() => updateSingle((c) => { if (c.type === 'dimension') delete c.userTextPos; })}
+                          >
+                            {tr("Put value back in place")}
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </>
                 )}
 

@@ -9520,7 +9520,7 @@
   "AREA shows the area and perimeter of a closed object or region.": "AREA pokazuje pole i obwód zamkniętego obiektu lub regionu.",
   "To change the text of a dimension, select it and type the text in Override in Properties. Oblique extension lines are not available.": "Aby zmienić tekst wymiaru, zaznacz go i wpisz tekst w polu Nadpisanie we Właściwościach. Ukośne linie pomocnicze nie są dostępne.",
   "Oblique extension lines are not available. DIMALIGNED measures along a sloped edge, with extension lines at right angles.": "Ukośne linie pomocnicze nie są dostępne. DIMALIGNED mierzy wzdłuż ukośnej krawędzi, z liniami pomocniczymi pod kątem prostym.",
-  "Moving only the text of a dimension is not available. To move the dimension line together with its text, select the dimension and drag the grip on the dimension line.": "Nie można przesunąć samego tekstu wymiaru. Aby przesunąć linię wymiarową razem z tekstem, zaznacz wymiar i przeciągnij uchwyt na linii wymiarowej.",
+  "To move the value of a dimension, select the dimension and drag the grip on the value. Put value back in place, in Properties, puts it back.": "Aby przesunąć wartość wymiaru, zaznacz wymiar i przeciągnij uchwyt na wartości. „Przywróć wartość na miejsce” we Właściwościach przywraca ją.",
   "Click the Model tab or a layout tab, or type MSPACE (model) or PSPACE (layout).": "Kliknij kartę Model lub kartę układu albo wpisz MSPACE (model) lub PSPACE (układ).",
   "With nothing selected, Properties (PROPERTIES or Ctrl+1) shows the drawing overview and its custom properties.": "Gdy nic nie jest zaznaczone, Właściwości (PROPERTIES lub Ctrl+1) pokazują przegląd rysunku i jego właściwości niestandardowe.",
   "There is no command that does the same.": "Żadne polecenie nie robi tego samego.",
@@ -9906,5 +9906,12 @@
   "cmd.history::{cmd}: The current layer \"{layer}\" is hidden, frozen or locked. Nothing was moved.": "{cmd}: Bieżąca warstwa „{layer}” jest ukryta, zamrożona lub zablokowana. Nic nie przeniesiono.",
   "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE: Nowe wymiary trafiają na warstwę wybraną automatycznie.",
   "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE: Nowe wymiary trafiają na bieżącą warstwę.",
-  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Nowe wymiary trafiają na warstwę „{layer}”."
+  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Nowe wymiary trafiają na warstwę „{layer}”.",
+  "When the value is moved": "Gdy wartość zostanie przesunięta",
+  "The dimension line follows the value": "Linia wymiarowa podąża za wartością",
+  "A line leads to the value": "Linia prowadzi do wartości",
+  "The value stands alone, without a line": "Wartość stoi sama, bez linii",
+  "Put value back in place": "Przywróć wartość na miejsce",
+  "The value has been moved. Drag its grip to move it again.": "Wartość została przesunięta. Przeciągnij jej uchwyt, aby przesunąć ją ponownie.",
+  "Drag the grip on the value to move it, for example outside the dimension line.": "Przeciągnij uchwyt na wartości, aby ją przesunąć, na przykład poza linię wymiarową."
 }

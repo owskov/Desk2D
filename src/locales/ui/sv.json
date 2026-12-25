@@ -9520,7 +9520,7 @@
   "AREA shows the area and perimeter of a closed object or region.": "AREA visar area och omkrets för ett slutet objekt eller en region.",
   "To change the text of a dimension, select it and type the text in Override in Properties. Oblique extension lines are not available.": "Markera måttet och skriv texten i Åsidosätt i Egenskaper för att ändra måttexten. Sneda hjälplinjer finns inte.",
   "Oblique extension lines are not available. DIMALIGNED measures along a sloped edge, with extension lines at right angles.": "Sneda hjälplinjer finns inte. DIMALIGNED mäter längs en sned kant, med hjälplinjer i rät vinkel.",
-  "Moving only the text of a dimension is not available. To move the dimension line together with its text, select the dimension and drag the grip on the dimension line.": "Det går inte att flytta bara texten i ett mått. Markera måttet och dra i greppet på måttlinjen för att flytta måttlinjen tillsammans med texten.",
+  "To move the value of a dimension, select the dimension and drag the grip on the value. Put value back in place, in Properties, puts it back.": "Markera måttet och dra i greppet på måttalet för att flytta talet. ”Sätt tillbaka talet” i Egenskaper sätter tillbaka det.",
   "Click the Model tab or a layout tab, or type MSPACE (model) or PSPACE (layout).": "Klicka på fliken Modell eller en layoutflik, eller skriv MSPACE (modell) eller PSPACE (layout).",
   "With nothing selected, Properties (PROPERTIES or Ctrl+1) shows the drawing overview and its custom properties.": "När inget är markerat visar Egenskaper (PROPERTIES eller Ctrl+1) ritningsöversikten och dess anpassade egenskaper.",
   "There is no command that does the same.": "Det finns inget kommando som gör samma sak.",
@@ -9906,5 +9906,12 @@
   "cmd.history::{cmd}: The current layer \"{layer}\" is hidden, frozen or locked. Nothing was moved.": "{cmd}: Det aktuella lagret \"{layer}\" är dolt, fruset eller låst. Inget har flyttats.",
   "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE: Nya mått hamnar på lagret som väljs automatiskt.",
   "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE: Nya mått hamnar på det aktuella lagret.",
-  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Nya mått hamnar på lagret \"{layer}\"."
+  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Nya mått hamnar på lagret \"{layer}\".",
+  "When the value is moved": "När måttalet flyttas",
+  "The dimension line follows the value": "Måttlinjen följer med talet",
+  "A line leads to the value": "En linje leder till talet",
+  "The value stands alone, without a line": "Talet står ensamt, utan linje",
+  "Put value back in place": "Sätt tillbaka talet",
+  "The value has been moved. Drag its grip to move it again.": "Talet har flyttats. Dra i greppet för att flytta det igen.",
+  "Drag the grip on the value to move it, for example outside the dimension line.": "Dra i greppet på talet för att flytta det, till exempel utanför måttlinjen."
 }
