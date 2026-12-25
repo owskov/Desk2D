@@ -410,7 +410,7 @@
         "layerstate"
       ],
       "steps": [
-        "Öppna Lagerhanteraren (LA eller knappen Lager) för att skapa lager, ange aktivt lager och tilldela standardfärg, linjetyp, linjetjocklek och plottsynlighet.",
+        "Öppna Lagerhanteraren (LA eller knappen Lager) för att skapa lager, ange aktivt lager och tilldela standardfärg, linjetyp, linjetjocklek och plottsynlighet. + Lägg till behåller det aktuella lagret, som visas överst i panelen. Vill du rita på ett annat lager klickar du på ○ bredvid det, dubbelklickar på namnet eller klickar på Gör aktuellt i meddelandet.",
         "Använd lagerreglagen för att slå lager På/Av (☀), Frysa/Tina (❄), Låsa/Låsa upp (🔒) eller Isolera ett enskilt lager (◎ / LAYISO). Återställ isolerade lager med LAYUNISO eller Alla på.",
         "Låt objektens färg, linjetyp och linjetjocklek stå på BYLAYER så att ändringar på ett lager uppdaterar alla objekt på lagret konsekvent.",
         "Slå på LWT i statusfältet för att förhandsgranska verkliga linjetjocklekar i millimeter på skärmen.",

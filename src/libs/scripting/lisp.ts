@@ -43,6 +43,7 @@ import {
   STYLE_HANDLE_PREFIX,
   TextStyle,
   withScriptCommaReading,
+  layerMakeCurrent,
 } from '@core/index';
 import {
   computeSolveScope,
@@ -3578,7 +3579,8 @@ function createBuiltins(): Map<string, LispBuiltin> {
         if (!found) throw new LispError(`setvar: layer "${ln}" does not exist.`);
         pushScriptUndoEntry(ctx, ctx.doc);
         ctx.mutationSeq++;
-        ctx.doc = { ...ctx.doc, currentLayer: found.name };
+        // Same as -LAYER Set: the current layer is never frozen, or new objects would be invisible.
+        ctx.doc = layerMakeCurrent(ctx.doc, found.name);
         return found.name;
       }
       case 'ORTHOMODE': { const n = requireInt(0, 1); patchSettings({ ortho: n !== 0, ...(n !== 0 ? { polar: false } : {}) }); return n; }

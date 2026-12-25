@@ -428,7 +428,7 @@
         "layerstate"
       ],
       "steps": [
-        "Ouvrez le Gestionnaire des propriétés des calques (LA ou bouton Calques) pour créer des calques, définir le calque courant et attribuer la couleur, le type de ligne, l'épaisseur de ligne et l'état de tracé par défaut.",
+        "Ouvrez le Gestionnaire des propriétés des calques (LA ou bouton Calques) pour créer des calques, définir le calque courant et attribuer la couleur, le type de ligne, l'épaisseur de ligne et l'état de tracé par défaut. + Ajouter conserve le calque courant, affiché en haut du panneau. Pour dessiner sur un autre calque, cliquez sur ○ à côté, double-cliquez sur son nom ou cliquez sur Rendre courant dans le message.",
         "Utilisez les commutateurs de calque pour Activer/Désactiver (☀), Geler/Libérer (❄), Verrouiller/Déverrouiller (🔒) ou Isoler un calque unique (◎ / LAYISO). Restaurez les calques isolés avec LAYUNISO ou Tout activer.",
         "Laissez la couleur, le type de ligne et l'épaisseur de ligne des entités définis sur BYLAYER (DuCalque) afin que toute modification du calque mette à jour tous ses objets de manière cohérente.",
         "Activez LWT dans la Barre d'état pour prévisualiser à l'écran les épaisseurs de ligne réelles en millimètres.",

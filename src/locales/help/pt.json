@@ -397,7 +397,7 @@
         "estado de camada"
       ],
       "steps": [
-        "Abra o Gerenciador de propriedades de camada (LA ou botão Camadas) para criar camadas, definir a camada ativa e atribuir cor, tipo de linha, espessura de linha e visibilidade de plotagem padrão.",
+        "Abra o Gerenciador de propriedades de camada (LA ou botão Camadas) para criar camadas, definir a camada ativa e atribuir cor, tipo de linha, espessura de linha e visibilidade de plotagem padrão. + Adicionar mantém a camada atual, mostrada no topo do painel. Para desenhar em outra camada, clique em ○ ao lado dela, clique duas vezes no nome ou clique em Tornar atual no aviso.",
         "Use os controles da camada para Ligar/Desligar (☀), Congelar/Descongelar (❄), Bloquear/Desbloquear (🔒) ou Isolar uma única camada (◎ / LAYISO). Restaure camadas isoladas com LAYUNISO ou Ligar todas.",
         "Mantenha a cor, o tipo de linha e a espessura de linha das entidades definidos como BYLAYER para que alterar uma camada atualize todos os objetos nela de forma consistente.",
         "Ative LWT na Barra de status para visualizar na tela as espessuras reais de linha em milímetros.",

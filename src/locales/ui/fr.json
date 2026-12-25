@@ -9863,5 +9863,9 @@
   "cmd.history::{cmd}: The current layer \"{layer}\" is hidden, frozen or locked. Nothing was moved.": "{cmd} : Le calque courant « {layer} » est masqué, gelé ou verrouillé. Rien n’a été déplacé.",
   "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE : Les nouvelles cotes vont sur le calque choisi automatiquement.",
   "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE : Les nouvelles cotes vont sur le calque courant.",
-  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE : Les nouvelles cotes vont sur le calque « {layer} »."
+  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE : Les nouvelles cotes vont sur le calque « {layer} ».",
+  "Layer \"{name}\" created. You are still drawing on \"{current}\".": "Calque \"{name}\" créé. Vous dessinez toujours sur \"{current}\".",
+  "Make current": "Rendre courant",
+  "-LAYER: Created layer {name} and made it current.": "-LAYER : calque {name} créé et défini comme courant.",
+  "Deleted layer {name} (all entities moved to layer 0). Current layer is now 0.": "Calque {name} supprimé (tous les objets ont été déplacés sur le calque 0). Le calque courant est maintenant 0."
 }

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ALL_LINETYPES,
   AppLanguage,
@@ -61,6 +61,9 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
   const [layerFilter, setLayerFilter] = useState('');
   const [newName, setNewName] = useState('');
   const [addError, setAddError] = useState('');
+  // The layer the user just added or clicked. Marking never changes the current layer (nyt-lag-aktuelt-01).
+  const [marked, setMarked] = useState<string | null>(null);
+  const panelRef = useRef<HTMLElement>(null);
   const layerStates = doc.layerStates ?? [];
   const [lsName, setLsName] = useState(`State_${layerStates.length + 1}`);
   const [localStatesOpen, setLocalStatesOpen] = useState(false);
@@ -94,7 +97,14 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
     });
     setLayerFilter('');
     setNewName('');
+    setMarked(clean);
   };
+
+  useEffect(() => {
+    if (!marked) return;
+    const cards = panelRef.current?.querySelectorAll<HTMLElement>('.layer-card[data-layer-name]') ?? [];
+    Array.from(cards).find((el) => el.dataset.layerName === marked)?.scrollIntoView?.({ block: 'nearest' });
+  }, [marked, doc.layers]);
 
   const countByLayer = useMemo(() => {
     const map = new Map<string, number>();
@@ -109,6 +119,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
 
   return (
     <aside
+      ref={panelRef}
       className={`cad-dock-panel ${dockSide}-dock layers-dock${dockFlyout ? ' dock-flyout' : ''}`}
       data-testid="layer-manager"
       data-side-panel="layers"
@@ -132,6 +143,9 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
       </div>
 
       <div className="dock-body">
+        <div className="layer-current-line">
+          {tr("Current layer")}: <strong data-testid="layer-current-name">{doc.currentLayer}</strong>
+        </div>
         {onSaveLayerState && (
           <div className="layer-states-collapsible" data-testid="layer-states-section">
             <button
@@ -245,13 +259,15 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
             const isCurrent = doc.currentLayer === layer.name;
             const count = countByLayer.get(layer.name.toLowerCase()) ?? 0;
             return (
-              <div key={layer.name} className={`layer-card ${isCurrent ? 'current' : ''}`}>
+              <div key={layer.name} data-layer-name={layer.name}
+                className={`layer-card ${isCurrent ? 'current' : ''}${marked === layer.name ? ' marked' : ''}`}>
                 <div className="layer-card-top">
                   <button
                     type="button"
                     className={`layer-cur-btn ${isCurrent ? 'active' : ''}`}
                     onClick={() => onSetCurrentLayer(layer.name)}
                     title={tr("Set as Current Layer")}
+                    aria-pressed={isCurrent}
                   >
                     {isCurrent ? '✓' : '○'}
                   </button>
@@ -266,7 +282,8 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
 
                   <span
                     className="layer-name"
-                    onClick={() => onSetCurrentLayer(layer.name)}
+                    onClick={() => setMarked(layer.name)}
+                    onDoubleClick={() => onSetCurrentLayer(layer.name)}
                     title={layer.description || layer.name}
                   >
                     {layer.name}

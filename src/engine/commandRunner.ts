@@ -6512,7 +6512,8 @@ function handleCommandInputInner(
                 currentLayer: lName,
               },
         pushUndo: true,
-        logs: [`-LAYER: Active layer set to "${exists ? exists.name : lName}".`],
+        // Make is for drawing on the layer right away, so a new layer becomes current and the line says both.
+        logs: [exists ? `-LAYER: Active layer set to "${exists.name}".` : `-LAYER: Created layer "${lName}" and made it current.`],
       };
     }
     if (state.mode === 'NEW') {

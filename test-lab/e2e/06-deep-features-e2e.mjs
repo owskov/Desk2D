@@ -534,14 +534,19 @@ export async function runDeepFeaturesSuite({ recordHistory = false, releaseCandi
       const { context, page, guards } = await newCleanPage(browser, srv.baseUrl);
       await startBlank(page);
 
-      // Create layer WALLS via LayerManager UI and verify it appears in doc
+      // Create layer WALLS via LayerManager UI: it keeps the current layer (nyt-lag-aktuelt-01), then ○ makes it current
       await submitCli(page, 'LAYER');
       await page.waitForSelector('[data-testid="layer-manager"]', { timeout: 4000 });
       await page.fill('[data-testid="layer-add-input"]', 'WALLS');
       await page.click('[data-testid="layer-add-btn"]');
       await page.waitForFunction(() => {
         const d = JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document;
-        return (d.layers || []).some((l) => l.name === 'WALLS') && d.currentLayer === 'WALLS';
+        return (d.layers || []).some((l) => l.name === 'WALLS') && d.currentLayer === '0';
+      }, null, { timeout: 4000 });
+      await page.click('.layer-card[data-layer-name="WALLS"] .layer-cur-btn');
+      await page.waitForFunction(() => {
+        const d = JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document;
+        return d.currentLayer === 'WALLS';
       }, null, { timeout: 4000 });
 
       // Draw 2 lines on WALLS, GROUP them, verify shared groupId, then UNGROUP

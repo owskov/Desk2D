@@ -9863,5 +9863,9 @@
   "cmd.history::{cmd}: The current layer \"{layer}\" is hidden, frozen or locked. Nothing was moved.": "{cmd}: Der aktuelle Layer \"{layer}\" ist ausgeblendet, gefroren oder gesperrt. Es wurde nichts verschoben.",
   "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE: Neue Bemaßungen kommen auf den automatisch gewählten Layer.",
   "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE: Neue Bemaßungen kommen auf den aktuellen Layer.",
-  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Neue Bemaßungen kommen auf Layer \"{layer}\"."
+  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Neue Bemaßungen kommen auf Layer \"{layer}\".",
+  "Layer \"{name}\" created. You are still drawing on \"{current}\".": "Layer \"{name}\" erstellt. Sie zeichnen weiterhin auf \"{current}\".",
+  "Make current": "Als aktuell festlegen",
+  "-LAYER: Created layer {name} and made it current.": "-LAYER: Layer {name} erstellt und als aktuellen Layer festgelegt.",
+  "Deleted layer {name} (all entities moved to layer 0). Current layer is now 0.": "Layer {name} gelöscht (alle Objekte auf Layer 0 verschoben). Aktueller Layer ist jetzt 0."
 }

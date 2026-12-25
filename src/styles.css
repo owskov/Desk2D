@@ -1600,6 +1600,7 @@ body {
   gap: 3px;
 }
 .layer-card {
+  scroll-margin-top: 32px;
   padding: 3px 4px;
   border: 1px solid var(--border);
   border-radius: 5px;
@@ -1608,6 +1609,29 @@ body {
 .layer-card.current {
   border-color: var(--accent);
   background: rgba(var(--accent-rgb), 0.08);
+}
+/* The layer just added or clicked: marked, but not current (nyt-lag-aktuelt-01). */
+.layer-card.marked {
+  outline: 1px dashed var(--text-main);
+  outline-offset: -1px;
+}
+.layer-current-line {
+  /* Stays at the top while the layer list scrolls, so the current layer is always in sight. */
+  position: sticky;
+  top: -8px;
+  z-index: 1;
+  margin: -8px -8px 6px;
+  padding: 6px 8px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.layer-current-line strong {
+  color: var(--text-main);
 }
 .layer-card-top {
   display: flex;
@@ -1626,6 +1650,9 @@ body {
 }
 .layer-cur-btn.active {
   color: var(--green);
+}
+.layer-cur-btn:not(.active):hover {
+  color: var(--accent);
 }
 .layer-color-input {
   width: 16px;

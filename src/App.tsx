@@ -1289,8 +1289,11 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
       ...tab,
       doc: {
         ...previous,
+        // Undo keeps the layer the user draws on, unless the undone step removed the layer that was current when it
+        // began (deleting the current layer): then that layer comes back as current (nyt-lag-aktuelt-01).
         currentLayer:
-          granular && previous.layers.some((l) => l.name === tab.doc.currentLayer)
+          granular && previous.layers.some((l) => l.name === tab.doc.currentLayer) &&
+          tab.doc.layers.some((l) => l.name === previous.currentLayer)
             ? tab.doc.currentLayer
             : previous.currentLayer,
         layers: preserveViewFlags ? preserveViewLayerFlags(previous.layers, tab.doc.layers) : previous.layers,
@@ -6059,6 +6062,18 @@ export const App: React.FC = () => {
     setEditNotice(null);
   }, [editNotice]);
   const fileNoticeRef = useRef<HTMLDivElement>(null);
+  // "Layer X created" from the Layer Manager keeps the current layer and offers Make current (nyt-lag-aktuelt-01).
+  // The notice goes when the layer becomes current another way or Undo removes it, so the button never does nothing.
+  const newLayerNotice = useRef<{ notice: string; tabId: string; layer: string } | null>(null);
+  useEffect(() => {
+    const shown = newLayerNotice.current;
+    if (!shown || fileNotice !== shown.notice) return;
+    const tab = tabs.find((t) => t.tabId === shown.tabId);
+    if (!tab || !tab.doc.layers.some((l) => l.name === shown.layer) || tab.doc.currentLayer === shown.layer) {
+      newLayerNotice.current = null;
+      setFileNotice(null);
+    }
+  }, [fileNotice, tabs]);
   // The "Nesting done" notice and its "Export sheets only" button go when Undo (or an edit) removes the packed parts,
   // so the button never does nothing (nest-eksport-rest User Test R1 B6).
   useEffect(() => {
@@ -12325,7 +12340,11 @@ export const App: React.FC = () => {
               );
               appendLogs([`LAYERSTATE: Deleted snapshot "${target?.name ?? id}".`]);
             }}
-            onSetCurrentLayer={(name) => commitDocChange((d) => layerMakeCurrent(d, name), false)}
+            onSetCurrentLayer={(name) => {
+              if (name === doc.currentLayer) return;
+              commitDocChange((d) => layerMakeCurrent(d, name), false);
+              appendLogs([`Current layer set to "${name}".`]);
+            }}
             onAddLayer={(layer: Layer) => {
               if (doc.activeTraceId) {
                 appendLogs(['TRACE mode active: exit Trace before adding layers to the base drawing.']);
@@ -12337,11 +12356,15 @@ export const App: React.FC = () => {
                     ...layer,
                     handle: layer.handle ?? allocateUniqueTableHandle(LAYER_HANDLE_PREFIX, layer, d.layers),
                   };
-                  return { ...d, layers: [...d.layers, stamped], currentLayer: stamped.name };
+                  // A new layer keeps the current layer, as in other 2D CAD: the notice offers Make current.
+                  return { ...d, layers: [...d.layers, stamped] };
                 },
                 true,
               );
               appendLogs([`Created layer "${layer.name}".`]);
+              const notice = trFmt('Layer "{name}" created. You are still drawing on "{current}".', { name: layer.name, current: doc.currentLayer }, uiLang);
+              newLayerNotice.current = { notice, tabId: currentTab.tabId, layer: layer.name };
+              setFileNotice(notice);
             }}
             onUpdateLayer={(name, patch) => {
               // The current layer is never frozen: new objects on it would be invisible (gns-lag-blokke-01).
@@ -12370,8 +12393,9 @@ export const App: React.FC = () => {
                 appendLogs(['TRACE mode active: exit Trace before deleting layers from the base drawing.']);
                 return;
               }
+              const wasCurrent = sameTableName(doc.currentLayer, name);
               commitDocChange((d) => layerMerge(d, name, '0'), true);
-              appendLogs([`Deleted layer "${name}" (all entities moved to layer 0).`]);
+              appendLogs([`Deleted layer "${name}" (all entities moved to layer 0).${wasCurrent ? ' Current layer is now 0.' : ''}`]);
             }}
             onIsolateLayer={(name) => {
               if (!currentTab.preIsolateLayers) {
@@ -12760,6 +12784,17 @@ export const App: React.FC = () => {
                           setFileNotice(null);
                           void exportNestSheetsDxf();
                         }}>{nestExportSheetsLabel(uiLang)}</button>
+                    )}
+                    {fileNotice === newLayerNotice.current?.notice && newLayerNotice.current.tabId === currentTab.tabId && (
+                      <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="file-notice-make-layer-current"
+                        onClick={() => {
+                          const name = newLayerNotice.current?.layer;
+                          newLayerNotice.current = null;
+                          setFileNotice(null);
+                          if (!name) return;
+                          commitDocChange((d) => layerMakeCurrent(d, name), false);
+                          appendLogs([`Current layer set to "${name}".`]);
+                        }}>{trFmt('Make current', {}, uiLang)}</button>
                     )}
                     {fileNotice === nothingToPrintNotice.current && (
                       <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="file-notice-open-layers"

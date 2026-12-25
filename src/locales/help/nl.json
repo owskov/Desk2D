@@ -422,7 +422,7 @@
         "layerstate"
       ],
       "steps": [
-        "Open Laageigenschappen beheren (LA of de knop Lagen) om lagen aan te maken, de actieve laag te kiezen en standaardkleur, lijntype, lijndikte en plotzichtbaarheid in te stellen.",
+        "Open Laageigenschappen beheren (LA of de knop Lagen) om lagen aan te maken, de actieve laag te kiezen en standaardkleur, lijntype, lijndikte en plotzichtbaarheid in te stellen. + Toevoegen houdt de huidige laag, die bovenaan het paneel staat. Wil je op een andere laag tekenen, klik dan op ○ ernaast, dubbelklik op de naam of klik op Actief maken in de melding.",
         "Gebruik de laagschakelaars om lagen Aan/Uit te zetten (☀), te Bevriezen/Ontdooien (❄), te Vergrendelen/Ontgrendelen (🔒) of één laag te Isoleren (◎ / LAYISO). Herstel geïsoleerde lagen met LAYUNISO of Alles aan.",
         "Houd kleur, lijntype en lijndikte van objecten ingesteld op BYLAYER zodat een wijziging aan een laag alle objecten op die laag consequent bijwerkt.",
         "Schakel LWT op de Statusbalk in om echte millimeterlijndikten op het scherm weer te geven.",

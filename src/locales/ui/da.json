@@ -9903,5 +9903,9 @@
   "cmd.history::{cmd}: The current layer \"{layer}\" is hidden, frozen or locked. Nothing was moved.": "{cmd}: Det aktuelle lag \"{layer}\" er skjult, frosset eller låst. Intet er flyttet.",
   "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE: Nye mål kommer på det lag, der vælges automatisk.",
   "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE: Nye mål kommer på det aktuelle lag.",
-  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Nye mål kommer på laget \"{layer}\"."
+  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Nye mål kommer på laget \"{layer}\".",
+  "Layer \"{name}\" created. You are still drawing on \"{current}\".": "Laget \"{name}\" er oprettet. Du tegner stadig på \"{current}\".",
+  "Make current": "Gør aktuelt",
+  "-LAYER: Created layer {name} and made it current.": "-LAYER: Laget {name} er oprettet og er nu aktuelt.",
+  "Deleted layer {name} (all entities moved to layer 0). Current layer is now 0.": "Slettede laget {name} (alle objekter er flyttet til lag 0). Aktuelt lag er nu 0."
 }
