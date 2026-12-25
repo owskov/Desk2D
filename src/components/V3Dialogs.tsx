@@ -289,7 +289,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
               </select>
             </label>
             <label>{__tr("Width Factor")}<NumberInput step={0.05} value={tsWf} onChange={(e) => setTsWf(Number(e.target.value) || 1)} /></label>
-            <label>{__tr("Oblique (°)")}<NumberInput value={tsObl} onChange={(e) => setTsObl(Number(e.target.value) || 0)} /></label>
+            <label>{__tr("Oblique (°)")}<NumberInput angle value={tsObl} onChange={(e) => setTsObl(Number(e.target.value) || 0)} /></label>
             <label className="span-2">{__tr("Single-line stroke font (for engraving / STROKEFONT)")}
               <select value={tsStroke} onChange={(e) => setTsStroke(e.target.value as NonNullable<TextStyle['strokeFont']>)}>
                 <option value="none">{__tr("None (normal font)")}</option>

@@ -1,5 +1,6 @@
 import { trUi, UI_TRANSLATIONS, formatUi, appLanguageTag, type AppLanguage } from './i18n';
 import { catalogPrompt } from './commandPromptText';
+import { SVG_SKIPPED_LABELS, SVG_SUMMARY_IMPORTED, SVG_SUMMARY_NOT_IMPORTED, SVG_SUMMARY_TEXTS } from '../export/svgImportLabels';
 
 // oversaet-rest-app-01: the history lines the app writes itself (App.tsx: save and export, share for review,
 // redline import, purge, blocks, paste, PDF/xref import, autosave …), the PREEXPORTAUDIT dialog lines and the
@@ -64,6 +65,9 @@ const LINES: ReadonlySet<string> = new Set([
   'PASTE: Not scaled: this drawing does not declare its units.',
   'XATTACH: Not scaled: the attached drawing does not declare its units.',
   'XATTACH: Not scaled: this drawing does not declare its units.',
+  // linjetype-skala-03: dashes that cannot keep their length in the target drawing's linetype rule.
+  "PASTE: Dashed lines follow this drawing's own linetype lengths, so they can look different from the copied drawing.",
+  "XATTACH: Dashed lines follow this drawing's own linetype lengths, so they can look different from the attached drawing.",
   'WIREREPORT: Click where the wire list table goes (top-left corner) · Esc = cancel.',
   'Opened Bug Report & Feature Request dialog.',
   'Opened Desk2D Software Update dialog and checked for updates.',
@@ -309,6 +313,8 @@ const TEMPLATES: readonly Template[] = [
   [re(`PLACEBLOCK: Done \\((\\d+) placed\\) — starting ${CMD}\\.`), 'PLACEBLOCK: Done ({count} placed) — starting {cmd}.', ['count', 'cmd']],
   [/^SVGIMPORT: Imported (".*") \((\d+) entit(?:y|ies), (\d+) layers?\)\.$/s,
     (m) => `SVGIMPORT: Imported {file} (${one(m[2], '1 entity', '{count} entities')}, ${one(m[3], '1 layer', '{layers} layers')}).`, ['file', 'count', 'layers']],
+  [/^SVGIMPORT: (".*") was not imported \(cancelled\)\.$/s, 'SVGIMPORT: {file} was not imported (cancelled).', ['file']],
+  [/^Opening (".*") was cancelled\.$/s, 'Opening {file} was cancelled.', ['file']],
   [/^BLOCK (".*") defined \((\d+) entit(?:y|ies)\)\.$/s,
     (m) => one(m[2], 'BLOCK {name} defined (1 entity).', 'BLOCK {name} defined ({count} entities).'), ['name', 'count']],
   [/^FIND: Replaced (\d+) occurrences?(?:\(s\))? of (".*") with (".*")\.$/s,
@@ -416,6 +422,30 @@ function importSummary(line: string, lang: AppLanguage): string | null {
   return summary;
 }
 
+/** A UI catalog key (no history prefix) in the UI language, or null when the catalog does not have it. */
+function uiText(key: string, lang: AppLanguage, values: Record<string, string> = {}): string | null {
+  if (!Object.prototype.hasOwnProperty.call(UI_TRANSLATIONS.en, key)) return null;
+  return formatUi(trUi(key, lang), values);
+}
+
+const SVG_LABELS: ReadonlySet<string> = new Set(SVG_SKIPPED_LABELS.map(([, label]) => label));
+
+/** svg-import-kurver-01: the SVG import summary lines (svgImportSummary), with the import notice's own keys. */
+function svgSummaryLine(line: string, lang: AppLanguage): string | null {
+  const mark = new Intl.NumberFormat(appLanguageTag(lang)).formatToParts(1.5).find((p) => p.type === 'decimal')?.value ?? '.';
+  let m = /^SVG imported: (\d+) objects, (\d+(?:\.\d+)?) × (\d+(?:\.\d+)?) mm\.$/.exec(line);
+  if (m) return uiText(SVG_SUMMARY_IMPORTED, lang, { count: m[1], width: m[2].replace('.', mark), height: m[3].replace('.', mark) });
+  m = /^Texts as single-line text \(font not kept\): (\d+)\.$/.exec(line);
+  if (m) return uiText(SVG_SUMMARY_TEXTS, lang, { count: m[1] });
+  m = /^Not imported: (.+)\.$/s.exec(line);
+  if (!m) return null;
+  const items = m[1].split(', ').map((item) => {
+    const part = /^(.+): (\d+)$/.exec(item);
+    return part && SVG_LABELS.has(part[1]) ? `${uiText(part[1], lang) ?? part[1]}: ${part[2]}` : null;
+  });
+  return items.every((item) => item !== null) ? uiText(SVG_SUMMARY_NOT_IMPORTED, lang, { list: items.join(', ') }) : null;
+}
+
 const UNIT_WORDS = '(millimeters|centimeters|meters|inches|feet)';
 const UNIT_SCALE_LINE = new RegExp(`^(PASTE|XATTACH): Scaled (1/)?(\\d+(?:\\.\\d+)?): ${UNIT_WORDS} to ${UNIT_WORDS}\\.$`);
 
@@ -473,7 +503,7 @@ function smartDimLine(line: string, lang: AppLanguage): string | null {
 export function appHistoryLine(line: string, lang: AppLanguage): string | null {
   if (lang === 'en') return null;
   if (LINES.has(line)) return lookup(line, lang);
-  return preExportFocus(line, lang) ?? placementLine(line, lang) ?? fill(line, lang) ?? importSummary(line, lang) ?? unitScaleLine(line, lang) ?? smartDimLine(line, lang);
+  return preExportFocus(line, lang) ?? placementLine(line, lang) ?? fill(line, lang) ?? importSummary(line, lang) ?? unitScaleLine(line, lang) ?? svgSummaryLine(line, lang) ?? smartDimLine(line, lang);
 }
 
 /** Every catalog key this file uses (without the prefix), for the catalog test. */

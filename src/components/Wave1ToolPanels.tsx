@@ -1147,7 +1147,7 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
             <label>{tr("Center X")}<NumberInput step="any" onFocus={onStopPick} aria-invalid={centerOk(cxText) ? undefined : true} value={cxText} onChange={(e) => { setCxText(e.target.value); setCx(Number(e.target.value)); }} onDraftChange={setCxText} /></label>
             <label>{tr("Center Y")}<NumberInput step="any" onFocus={onStopPick} aria-invalid={centerOk(cyText) ? undefined : true} value={cyText} onChange={(e) => { setCyText(e.target.value); setCy(Number(e.target.value)); }} onDraftChange={setCyText} /></label>
             <label>{tr("Total Items")}<NumberInput min={2} max={360} {...numField('count', count, setCount, (n) => Number.isInteger(n) && n >= 2 && n <= 360)} /></label>
-            <label>{tr("Fill Angle (°)")}<NumberInput step="any" {...numField('fill', fillDeg, setFillDeg, (n) => n !== 0)} /></label>
+            <label>{tr("Fill Angle (°)")}<NumberInput angle step="any" {...numField('fill', fillDeg, setFillDeg, (n) => n !== 0)} /></label>
             <label className="check-inline span-2">
               <input type="checkbox" checked={rotateItems} onChange={(e) => setRotateItems(e.target.checked)} />
               {tr("Rotate items as copied")}
@@ -1492,7 +1492,7 @@ const StylesPanel: React.FC<{
             </label>
             <label>
               {__tr("Oblique (°)")}
-              <NumberInput value={tsObl} onChange={(e) => setTsObl(Number(e.target.value) || 0)} />
+              <NumberInput angle value={tsObl} onChange={(e) => setTsObl(Number(e.target.value) || 0)} />
             </label>
             <label className="span-2">
               {__tr("Single-line stroke font (for engraving / STROKEFONT)")}
