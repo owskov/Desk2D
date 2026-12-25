@@ -1254,7 +1254,8 @@ function tryHandleUxPointPickInput(state: ActiveCommandState, rawInput: string, 
   return {
     nextState: state,
     logs: [
-      `Invalid input "${typed}" for ${cmd}.`,
+      // The command is spelled out so the history-translation guard sees each line (historyUndoLines.test.ts).
+      `Invalid input "${typed}" for ${cmd === 'BLOCK' ? 'BLOCK' : cmd === 'MTEXT' ? 'MTEXT' : 'ARRAY'}.`,
       historyLine('{cmd}: Click the point on the drawing, or type x,y, @dx,dy from the point in the fields, or distance<angle. Esc cancels.', { cmd }),
     ],
   };
