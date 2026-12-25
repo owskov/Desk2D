@@ -433,6 +433,7 @@ import {
   DRAFTING_TOGGLE_COMMANDS,
   handleCommandInput,
   handleCommandPoint,
+  invalidateLengthenState,
   escapeFirstPick,
   handleCommandStroke,
   startCommand,
@@ -8881,6 +8882,9 @@ export const App: React.FC = () => {
         return;
       }
       if (decision.kind === 'refuse') {
+        if (activeCommand.name === 'LENGTHEN') {
+          setActiveCommand((cur) => (cur ? invalidateLengthenState(cur) : cur));
+        }
         const hints = suggestCommaHintExamples(typed);
         if (decision.reason === 'separator-number-only') {
           appendLogs([
