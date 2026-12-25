@@ -1,3 +1,4 @@
+import { leaderTextOrigin, TABLE_TITLE_ROW, TABLE_TITLE_SCALE, tableTextBaseline, TEXT_CHAR_WIDTH } from '@core/textMetrics';
 import { arcLengthPrimitives } from '@export/arcLengthDimension';
 import {
   angleBetweenPoints,
@@ -436,10 +437,10 @@ export function writeDwg(doc: CadDocument): Uint8Array {
     const cosR = Math.cos(rotation);
     const sinR = Math.sin(rotation);
     const effH = Math.max(1e-4, height);
-    // Match entityBBox advance factor (0.62 * height * widthFactor) so chunked runs align seamlessly without gaps!
+    // Match the shown advance (TEXT_CHAR_WIDTH * height * widthFactor, as entityBBox) so chunked runs align without gaps.
     let advance = 0;
     if (rawChunks.length > 1 && drawAlign !== 'left') {
-      const totalWidth = rawText.length * effH * 0.62 * effWf;
+      const totalWidth = rawText.length * effH * TEXT_CHAR_WIDTH * effWf;
       advance = drawAlign === 'center' ? -totalWidth * 0.5 : -totalWidth;
     }
     const hasWf = Math.abs(effWf - 1) > 1e-4 || styleIdx > 0;
@@ -478,7 +479,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
         w.f64(chunkPos.y);
       }
       w.patchU16(start + 2, w.pos - start);
-      advance += rawLen * effH * 0.62 * effWf;
+      advance += rawLen * effH * TEXT_CHAR_WIDTH * effWf;
     }
   };
 
@@ -915,7 +916,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
         }
         if (e.text && e.points.length > 0) {
           const last = e.points[e.points.length - 1];
-          writeText(li, { x: last.x + e.textHeight * 0.4, y: last.y }, e.textHeight, evaluateFieldText(e.text, doc, e), 0);
+          writeText(li, leaderTextOrigin(last, e.textHeight), e.textHeight, evaluateFieldText(e.text, doc, e), 0);
         }
         break;
       }
@@ -986,12 +987,12 @@ export function writeDwg(doc: CadDocument): Uint8Array {
       }
       case 'table': {
         const totalW = e.colWidths.reduce((a, b) => a + b, 0);
-        const titleH = e.title ? e.textHeight * 2.2 : 0;
+        const titleH = e.title ? e.textHeight * TABLE_TITLE_ROW : 0;
         const totalH = titleH + e.rowHeights.reduce((a, b) => a + b, 0);
         let cy = e.position.y;
         writeLine(li, { x: e.position.x, y: cy }, { x: e.position.x + totalW, y: cy });
         if (e.title) {
-          writeText(li, { x: e.position.x + tableCellInset(e.textHeight, totalW), y: cy - titleH * 0.7 }, e.textHeight * 1.1, evaluateFieldText(e.title, doc, e), 0);
+          writeText(li, { x: e.position.x + tableCellInset(e.textHeight, totalW), y: tableTextBaseline(cy, titleH, e.textHeight * TABLE_TITLE_SCALE) }, e.textHeight * TABLE_TITLE_SCALE, evaluateFieldText(e.title, doc, e), 0);
           cy -= titleH;
           writeLine(li, { x: e.position.x, y: cy }, { x: e.position.x + totalW, y: cy });
         }
@@ -1001,7 +1002,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
           for (let c = 0; c < e.cols; c++) {
             const cw = e.colWidths[c] ?? 60;
             const val = e.cells[r]?.[c] ?? '';
-            if (val) writeText(li, { x: cx + tableCellInset(e.textHeight, cw), y: cy - rh * 0.7 }, e.textHeight, evaluateFieldText(val, doc, e), 0);
+            if (val) writeText(li, { x: cx + tableCellInset(e.textHeight, cw), y: tableTextBaseline(cy, rh, e.textHeight) }, e.textHeight, evaluateFieldText(val, doc, e), 0);
             cx += cw;
           }
           cy -= rh;

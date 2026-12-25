@@ -46,6 +46,7 @@ import {
   WireNet,
   WirePinRef,
   type AppLanguage,
+  TEXT_DISPLAY_FONT_SCALE,
 } from '@core/index';
 import { exportDocumentToSvg } from '@export/index';
 import { getContourTree, isCamPartCandidate } from '@cam/index';
@@ -2262,7 +2263,7 @@ function roomLabelPoint(loops: readonly Point2D[][], seedPt: Point2D): { point: 
   return { point: bestPt, clearance: Math.max(0, bestC) };
 }
 
-/** Rendered width of a label line (sans-serif, font size 1.15 × height; wide glyphs such as W/M count wider). */
+/** Rendered width of a label line (sans-serif with capitals of the text height; wide glyphs such as W/M count wider). */
 function labelTextWidth(text: string, height: number, bold: boolean): number {
   let em = 0;
   for (const ch of text) {
@@ -2272,7 +2273,7 @@ function labelTextWidth(text: string, height: number, bold: boolean): number {
     else if (ch >= 'A' && ch <= 'Z') em += 0.72;
     else em += 0.6;
   }
-  return em * height * 1.15 * (bold ? 1.06 : 1);
+  return em * height * TEXT_DISPLAY_FONT_SCALE * (bold ? 1.06 : 1);
 }
 
 /** The box (centre c, half sizes hw × hh) lies inside the room: corners inside, no wall edge through it. */
@@ -2346,8 +2347,8 @@ function stampRoomTag(
   const name = roomName.trim() || 'ROOM';
   // both lines (±1.15 h about the point, as wide as the longer one) fit between the walls, also in narrow wings
   let h = Math.min(computeRoomTagTextHeight(bb.maxX - bb.minX, bb.maxY - bb.minY, unit), label.clearance > 0 ? label.clearance / 1.3 : Infinity);
-  // as drawn by the renderer (font size 1.15 × height, bold name, alphabetic baselines): name baseline at
-  // +0.15 h (cap top ≈ +1.25 h), area baseline at −1.15 h (descenders ≈ −1.4 h)
+  // as drawn by the renderer (capitals of the text height, bold name, alphabetic baselines): name baseline at
+  // +0.15 h (cap top +1.15 h), area baseline at −1.15 h (descenders ≈ −1.4 h)
   const halfWidth = (hh: number) => Math.max(labelTextWidth(name, hh, true), labelTextWidth(formattedArea, hh * 0.75, false)) / 2;
   const fits = (hh: number) => rectInRoom(loops, pt(tagPos.x, tagPos.y - 0.075 * hh), halfWidth(hh), hh * 1.33);
   for (let k = 0; k < 24 && !fits(h); k++) h *= 0.85;
