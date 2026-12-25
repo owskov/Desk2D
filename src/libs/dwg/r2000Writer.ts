@@ -91,6 +91,8 @@ import { arcLengthPrimitives } from '@export/arcLengthDimension';
 import { dimensionDstyleEntries } from '@dxf/writer';
 import { WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, wireNetRoles, wireNetXdataStrings } from '@core/wireNetExchange';
 import { XREF_LAYER_SEPARATOR, XREF_UNSAFE_NAME, xrefCopyKey, xrefFileForFile, xrefFileMeta, xrefHelperLayer, xrefXdataChunks } from '@core/xrefExchange';
+import { tableNameKey } from '@core/tableNames';
+import { isHostSharedLayer } from '@core/xrefLayers';
 import { planArrayExchange } from '@core/arrayExchange';
 import { DIM_LAYER_VARIABLE, dimLayerToWrite, VARIABLE_DICTIONARY } from '@core/dimLayerFile';
 import { withoutPdfUnderlays } from '@core/pdfUnderlayExchange';
@@ -2138,6 +2140,7 @@ class R2000Builder {
     out.description = encodeText(xrefFileForFile(e));
     const usedLayers = new Set(this.layers.map((l) => l.name.toUpperCase()));
     const layerFor = new Map<string, string>();
+    const mappedKeys = new Set<string>();
     const renamed: Record<string, string> = {};
     const mapLayer = (raw: string | undefined): string => {
       const src = raw || '0';
@@ -2147,16 +2150,21 @@ class R2000Builder {
       if (known) return known;
       const wanted = `${name}${XREF_LAYER_SEPARATOR}${sanitizeSymbolName(src, 'LAYER')}`;
       const layerName = uniqueName(wanted, usedLayers);
-      // The drawing already has a layer of that name (an XREF bound earlier): the source name is kept in the data.
-      if (layerName !== wanted || XREF_UNSAFE_NAME.test(src)) renamed[layerName] = src;
+      // Keep the source name whenever the file layer name differs from `BLOCK$0$SOURCE` (collision, unsafe chars, etc.).
+      if (layerName !== wanted || XREF_UNSAFE_NAME.test(src) || src !== src.trim() || src.length > 250) renamed[layerName] = src;
       const layer: Layer = xrefHelperLayer(this.doc.layers, src, layerName, overrides, e.layers);
       const h = this.alloc();
       this.layers.push({ handle: h, name: layerName, layer });
       this.layerByKey.set(layerName.toLowerCase(), h);
       layerFor.set(src, layerName);
+      mappedKeys.add(tableNameKey(src));
       return layerName;
     };
     const children = e.entities.map((ch) => ({ ...ch, layer: mapLayer(ch.layer) }) as CadEntity);
+    // Also emit helper layers for own layers with 0 objects (empty Xref layers), without duplicating case variants.
+    for (const l of e.layers ?? []) {
+      if (!isHostSharedLayer(l.name) && !mappedKeys.has(tableNameKey(l.name))) mapLayer(l.name);
+    }
     for (const ch of children) this.lowerSafe(out.prims, ch, 1, name);
     this.xrefBlocks.push(out);
     const made = { out, children, renamed };

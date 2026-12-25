@@ -27,13 +27,28 @@ export function isHostSharedLayer(name: string | undefined): boolean {
 
 /** A layer with an Xref's per-layer override (Xref Manager) applied. */
 export function applyLayerSymbologyOverride(layer: Layer, overrides?: Record<string, LayerSymbologyOverride>): Layer {
-  const ov = overrides && Object.prototype.hasOwnProperty.call(overrides, layer.name) ? overrides[layer.name] : undefined;
+  if (!overrides) return layer;
+  let ov: LayerSymbologyOverride | undefined = Object.prototype.hasOwnProperty.call(overrides, layer.name)
+    ? overrides[layer.name]
+    : undefined;
+  if (!ov) {
+    const key = tableNameKey(layer.name);
+    for (const k in overrides) {
+      if (Object.prototype.hasOwnProperty.call(overrides, k) && tableNameKey(k) === key) {
+        ov = overrides[k];
+        break;
+      }
+    }
+  }
   if (!ov) return layer;
   return {
     ...layer,
     color: ov.color ?? layer.color,
+    ...(ov.color ? { colorAci: undefined, sourceTrueColor: undefined } : {}),
     linetype: ov.linetype ?? layer.linetype,
+    ...(ov.linetype ? { linetypeName: undefined } : {}),
     lineweight: ov.lineweight ?? layer.lineweight,
+    ...(ov.lineweight !== undefined ? { lineweightDefault: undefined } : {}),
     visible: ov.visible ?? layer.visible,
     frozen: ov.frozen ?? layer.frozen,
   };
