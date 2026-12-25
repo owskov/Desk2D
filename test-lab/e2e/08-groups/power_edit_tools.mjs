@@ -588,13 +588,11 @@ export default {
         assert(members.length === 8 && (await page.locator('[data-tool-panel="array"]').count()) === 0, 'Edit Array 2x4 => 8 and panel closed');
         assert(!/arr_/.test((await summary()).lastLogs.join(' ')), 'no internal array id in the log');
         await clickRibbonTab(page, 'Output');
+        // dwg-moenster-advarsel-01: DXF keeps the array editable in Desk2D, so the export saves without a question about it.
         await page.locator('[data-ribbon-cmd="DXFOUT"]:visible').first().click();
-        const warning = page.getByTestId('confirm-dialog');
-        await warning.waitFor();
-        assert(/separate objects.*\.f2d/i.test(await warning.innerText()), 'Explain array editing before DXF export');
-        await page.keyboard.press('Escape');
-        await warning.waitFor({ state: 'hidden' });
-        assert((await ents()).filter(e => e.arrayMeta).length === 8, 'Cancelled export must retain all array members');
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().lastLogs.some((l) => /^Exported ASCII DXF/.test(l)), null, { timeout: 10000 });
+        assert((await page.getByTestId('confirm-dialog').count()) === 0, 'No array question before a DXF export that keeps the array');
+        assert((await ents()).filter(e => e.arrayMeta).length === 8, 'The export must retain all array members');
         await clickRibbonTab(page, 'Power Edit');
         await undo();
         await undo();

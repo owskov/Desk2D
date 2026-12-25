@@ -147,6 +147,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Blocks with two or more fields of the same name (such as three POS fields): Laser Clean draws and counts each field once. Before, the second and later fields of a copy made in Desk2D were drawn twice, so a laser file could get the same text two times. Laser Clean also no longer writes a value the drawing does not show (a value left over from a field that was removed from the block).
 - Placing a block with two or more fields of the same name (Insert, PLACEBLOCK, the symbol libraries and standard parts) gives each field its own default. Before, every field of that name showed the default of the last one.
 - Split Parts keeps the default of the second and later fields of the same name in a part's field data when the copy has no value of its own for them.
+- Save as DWG and DXF keep associative arrays (rectangular, polar and path). Desk2D opens them as arrays again, so ARRAYEDIT works after reopening, and other CAD programs show the objects one by one. When another program has moved, edited, erased or copied an object of an array, the array opens as the loose objects in the file and nothing is moved. An array the file cannot keep is named with its count in the question before saving, with the choice to also save a .f2d. Before, Save as DWG turned arrays into loose objects without a word.
+- Save All asks one question for all DWG tabs that would lose something, before anything is written: Cancel saves nothing, and "Also add .f2d files" puts a .f2d of each named drawing in the same ZIP or folder. Tabs without loss, unchanged tabs and drawings already answered are saved without a question. Before, Save All saved DWG tabs without asking.
+- The DWG question in Batch export, Send as ZIP and DWG package names dimensions saved without their link and arrays saved as separate objects with their count, instead of "other Desk2D data".
 
 ### Changed
 

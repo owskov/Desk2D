@@ -266,3 +266,42 @@ describe('Batch File Operations & File Menu Commands', () => {
     expect(startCommand('CLOSEALL', doc, new Set()).exportAction).toBe('closeAllTabs');
   });
 });
+
+describe('Save All asks once for every DWG tab that loses something (dwg-moenster-advarsel-01)', () => {
+  const tab = (name: string, lossy: boolean) => {
+    const doc = createBlankDocument(name, 'mm');
+    doc.entities = [{ ...makeBaseProps(doc), id: name + '-c', type: 'circle', center: { x: 0, y: 0 }, radius: 5 }];
+    if (lossy) doc.layerStates = [{ name: 'Tryk', layers: {} } as never];
+    return { doc, sourceFileName: name + '.dwg', dirty: true };
+  };
+
+  it('names only the changed DWG files that lose something, before anything is written', async () => {
+    const { saveAllDwgLossFiles } = await import('./batchFileOps');
+    const { dwgLossQuestionFiles } = await import('./saveNotice');
+    const tabs = [tab('Plan', true), tab('Snit', false), tab('Facade', true), { ...tab('Detalje', true), dirty: false }];
+    const artifacts = buildSaveAllArtifacts(tabs, 'dwg');
+    expect(artifacts.map((a) => [a.fileName, a.notices.length > 0])).toEqual([
+      ['Plan.dwg', true], ['Snit.dwg', false], ['Facade.dwg', true], ['Detalje.dwg', true]]);
+    // The unchanged drawing (Detalje) and one already answered (Facade) are not asked about again.
+    const asked = new Set([2]);
+    const files = saveAllDwgLossFiles(artifacts, (i) => tabs[i].dirty && !asked.has(i));
+    expect(files.map((f) => f.fileName)).toEqual(['Plan.dwg']);
+    const all = saveAllDwgLossFiles(artifacts, (i) => tabs[i].dirty);
+    expect(dwgLossQuestionFiles(all, 'en')?.message).toBe(
+      'Not everything is kept in the DWG files: Plan.dwg (layer state "Tryk"); Facade.dwg (layer state "Tryk").');
+    // A drawing without loss alone asks nothing.
+    expect(saveAllDwgLossFiles(buildSaveAllArtifacts([tab('Snit', false)], 'dwg'), () => true)).toEqual([]);
+  });
+
+  it('"Also add .f2d files" puts a .f2d of each named drawing in the same save, with unique names', async () => {
+    const { withSaveAllF2dCopies } = await import('./batchFileOps');
+    const tabs = [tab('Plan', true), tab('Snit', false), { ...tab('Plan', true), sourceFileName: 'Plan.dwg' }];
+    const artifacts = buildSaveAllArtifacts(tabs, 'dwg');
+    const written = withSaveAllF2dCopies(artifacts, tabs, new Set([0, 2]));
+    expect(written.map((a) => a.fileName)).toEqual(['Plan.dwg', 'Snit.dwg', 'Plan_2.dwg', 'Plan.f2d', 'Plan_2.f2d']);
+    const zip = readZipArchiveEntries(buildSaveAllZip(written).bytes);
+    expect([...zip.keys()]).toEqual(['Plan.dwg', 'Snit.dwg', 'Plan_2.dwg', 'Plan.f2d', 'Plan_2.f2d']);
+    const f2d = JSON.parse(new TextDecoder().decode(zip.get('Plan.f2d')));
+    expect(f2d.document.layerStates?.[0]?.name).toBe('Tryk');
+  });
+});
