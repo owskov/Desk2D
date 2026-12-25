@@ -37,6 +37,8 @@ export interface NestRememberedSettings {
   includeFramesInDxf?: boolean;
   includeLabelsInDxf?: boolean;
   markTextAs?: 'text' | 'strokes';
+  /** Remembered multi-material choice for this drawing ('separate' = each material on its own sheet, 'combined' = all together). */
+  materialMode?: 'separate' | 'combined';
   /** Per-part choices keyed by `nestPartStableKey(part)` for active drawing parts. */
   partStates?: Record<string, NestRememberedPartState>;
   /** Stable keys of the drawing parts present when these settings were saved. */

@@ -39,6 +39,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Reopening 2D Nesting remembers per-part quantities, custom names, and the Labels toggle for the same parts, and shows a clear notice if parts changed since last time.
   - Unanswered layer questions now show the question right next to the Export/Apply buttons with a direct **Answer ↑** jump button, switch to a clear confirmation once answered, and **Cancel** closes the window immediately.
   - Localized Nesting Studio messages, sheet titles, hole counts, and Command Bar F2 hints across all 13 UI languages.
+- **2D Nesting: separate sheets per material, suggested part quantities, unique material filenames, round-part naming, and clear bend/engraving feedback.**
+  - When parts lie on multiple material or thickness layers (such as `STEEL_3MM` and `ALU_5MM`), Nesting Studio shows a Material column and asks once whether to place each material on its own sheet or mix them; hole, bend, and engraving layers inside parts are never treated as separate materials, and single-material drawings stay unchanged.
+  - Separate-sheets mode keeps sheet tabs, per-sheet counts, Overview PDF, Sheet DXF, Apply to Drawing, and Remnant nesting strictly per material so parts are never mixed or counted twice.
+  - Export filenames include the material name when multiple materials exist, never overwrite consecutive exports, and produce valid Windows filenames across all 13 languages.
+  - Drawing text like `ST-01 x2`, `2 x ST-01`, `ST-03 ×3`, and `2 stk.` suggests editable part quantities (ignoring dimensions like `40x20` and hole callouts), and round discs pick up their names from text just like other parts.
+  - Bend and engraving layer banners clearly highlight the active choice, update their counters live as quantities change, and preserve dashed linetypes in exported DXF files.
 
 ### Changed
 

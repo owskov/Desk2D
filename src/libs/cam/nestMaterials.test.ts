@@ -1,0 +1,400 @@
+import { describe, expect, it, beforeEach } from 'vitest';
+import {
+  createBlankDocument,
+  createId,
+  makeBaseProps,
+  type CadDocument,
+  type CircleEntity,
+  type LineEntity,
+  type PolylineEntity,
+  type TextEntity,
+} from '@core/index';
+import { pt } from '@geom/index';
+import { parseDxf, writeDxf } from '@dxf/index';
+import {
+  buildSheetLocalExportDocument,
+  extractNestableParts,
+  nestParts2D,
+} from './nestingEngine';
+import { nestSheetsOnlyDoc } from './nestExport';
+import { buildNestOverviewPdf } from './nestOverviewPdf';
+import {
+  allocateUniqueNestFileName,
+  buildNestExportFileName,
+  detectNestMaterialGroups,
+  looksLikeMaterialOrThicknessLayer,
+  parsePartTextNameAndQty,
+  resetExportedNestFileNames,
+  sanitizeExportFileSegment,
+  scaleDoubtfulLayersByQty,
+} from './nestMaterials';
+
+function addRect(doc: CadDocument, x: number, y: number, w: number, h: number, layer = '0'): PolylineEntity {
+  const ent: PolylineEntity = {
+    ...makeBaseProps(doc),
+    id: createId(),
+    type: 'polyline',
+    layer,
+    closed: true,
+    vertices: [pt(x, y), pt(x + w, y), pt(x + w, y + h), pt(x, y + h)],
+  };
+  doc.entities.push(ent);
+  return ent;
+}
+
+function addCircle(doc: CadDocument, cx: number, cy: number, r: number, layer = '0'): CircleEntity {
+  const ent: CircleEntity = {
+    ...makeBaseProps(doc),
+    id: createId(),
+    type: 'circle',
+    layer,
+    center: pt(cx, cy),
+    radius: r,
+  };
+  doc.entities.push(ent);
+  return ent;
+}
+
+function addLine(
+  doc: CadDocument,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  layer = '0',
+  linetype: LineEntity['linetype'] = 'BYLAYER',
+): LineEntity {
+  const ent: LineEntity = {
+    ...makeBaseProps(doc),
+    id: createId(),
+    type: 'line',
+    layer,
+    linetype,
+    p1: pt(x1, y1),
+    p2: pt(x2, y2),
+  };
+  doc.entities.push(ent);
+  return ent;
+}
+
+function addText(doc: CadDocument, x: number, y: number, text: string, layer = 'NOTES', height = 10): TextEntity {
+  const ent: TextEntity = {
+    ...makeBaseProps(doc),
+    id: createId(),
+    type: 'text',
+    layer,
+    position: pt(x, y),
+    text,
+    height,
+    rotation: 0,
+    align: 'left',
+  };
+  doc.entities.push(ent);
+  return ent;
+}
+
+describe('nesting-materialer-01 · Red-first test suite (items 1-5)', () => {
+  beforeEach(() => resetExportedNestFileNames());
+
+  it('Item 1: Detects material/thickness layers, ignores hole/bend/engrave and generic cut layers', () => {
+    expect(looksLikeMaterialOrThicknessLayer('STEEL_3MM')).toBe(true);
+    expect(looksLikeMaterialOrThicknessLayer('ALU_5MM')).toBe(true);
+    expect(looksLikeMaterialOrThicknessLayer('ACERO_2MM')).toBe(true);
+    expect(looksLikeMaterialOrThicknessLayer('INOX_4MM')).toBe(true);
+    expect(looksLikeMaterialOrThicknessLayer('Stål 3 mm')).toBe(true);
+    expect(looksLikeMaterialOrThicknessLayer('Aluminium 5 mm')).toBe(true);
+    expect(looksLikeMaterialOrThicknessLayer('3MM')).toBe(true);
+    expect(looksLikeMaterialOrThicknessLayer('PLYWOOD_12MM')).toBe(true);
+    expect(looksLikeMaterialOrThicknessLayer('钢板_3mm')).toBe(true);
+
+    // Non-material layers must NOT trigger
+    expect(looksLikeMaterialOrThicknessLayer('0')).toBe(false);
+    expect(looksLikeMaterialOrThicknessLayer('CUT')).toBe(false);
+    expect(looksLikeMaterialOrThicknessLayer('SKAR')).toBe(false);
+    expect(looksLikeMaterialOrThicknessLayer('HOLES')).toBe(false);
+    expect(looksLikeMaterialOrThicknessLayer('HAL')).toBe(false);
+    expect(looksLikeMaterialOrThicknessLayer('BEND')).toBe(false);
+    expect(looksLikeMaterialOrThicknessLayer('GRAVERING')).toBe(false);
+    expect(looksLikeMaterialOrThicknessLayer('ENGRAVE')).toBe(false);
+
+    // Drawing with 2 materials + holes + engraving -> exactly 2 material groups (HOLES/GRABADO are NOT materials!)
+    const doc = createBlankDocument('two_materials', 'mm');
+    doc.layers.push(
+      { name: 'STEEL_3MM', color: '#ef4444', visible: true, frozen: false, locked: false, linetype: 'CONTINUOUS', lineweight: 0.25, printable: true },
+      { name: 'ALU_5MM', color: '#3b82f6', visible: true, frozen: false, locked: false, linetype: 'CONTINUOUS', lineweight: 0.25, printable: true },
+      { name: 'HOLES', color: '#22c55e', visible: true, frozen: false, locked: false, linetype: 'CONTINUOUS', lineweight: 0.25, printable: true },
+      { name: 'GRABADO', color: '#eab308', visible: true, frozen: false, locked: false, linetype: 'DASHED', lineweight: 0.25, printable: true },
+    );
+    addRect(doc, 0, 0, 200, 120, 'STEEL_3MM');
+    addCircle(doc, 50, 60, 12, 'HOLES');
+    addLine(doc, 100, 10, 100, 110, 'GRABADO');
+    addRect(doc, 300, 0, 180, 100, 'ALU_5MM');
+    addCircle(doc, 390, 50, 10, 'HOLES');
+
+    const ext = extractNestableParts(doc, doc.entities.map((e) => e.id), {
+      groupHoles: true,
+      attachMarkings: true,
+      excludeNonCuttingLayers: true,
+    });
+    const det = detectNestMaterialGroups(ext.parts);
+    expect(det.hasMultipleMaterials).toBe(true);
+    expect(det.groups.map((g) => g.name)).toEqual(['STEEL_3MM', 'ALU_5MM']);
+
+    // Single-material drawing with holes and bend lines -> hasMultipleMaterials MUST be false
+    const singleDoc = createBlankDocument('single_mat', 'mm');
+    singleDoc.layers.push(
+      { name: 'STEEL_3MM', color: '#ef4444', visible: true, frozen: false, locked: false, linetype: 'CONTINUOUS', lineweight: 0.25, printable: true },
+      { name: 'HOLES', color: '#22c55e', visible: true, frozen: false, locked: false, linetype: 'CONTINUOUS', lineweight: 0.25, printable: true },
+      { name: 'BEND', color: '#eab308', visible: true, frozen: false, locked: false, linetype: 'DASHED', lineweight: 0.25, printable: true },
+    );
+    addRect(singleDoc, 0, 0, 200, 120, 'STEEL_3MM');
+    addCircle(singleDoc, 50, 60, 12, 'HOLES');
+    addLine(singleDoc, 100, 10, 100, 110, 'BEND');
+    const extSingle = extractNestableParts(singleDoc, singleDoc.entities.map((e) => e.id), {
+      groupHoles: true,
+      attachMarkings: true,
+      excludeNonCuttingLayers: true,
+    });
+    expect(detectNestMaterialGroups(extSingle.parts).hasMultipleMaterials).toBe(false);
+
+    // Generic CUT + SKAR drawing (fokus-nesting-01) -> hasMultipleMaterials MUST be false
+    const cutSkarDoc = createBlankDocument('cut_skar', 'mm');
+    cutSkarDoc.layers.push(
+      { name: 'CUT', color: '#ff0000', visible: true, frozen: false, locked: false, linetype: 'CONTINUOUS', lineweight: 0.25, printable: true },
+      { name: 'SKAR', color: '#0000ff', visible: true, frozen: false, locked: false, linetype: 'CONTINUOUS', lineweight: 0.25, printable: true },
+    );
+    addRect(cutSkarDoc, 0, 0, 200, 120, 'CUT');
+    addRect(cutSkarDoc, 300, 0, 160, 100, 'SKAR');
+    const extCutSkar = extractNestableParts(cutSkarDoc, cutSkarDoc.entities.map((e) => e.id), { groupHoles: true, attachMarkings: true });
+    expect(detectNestMaterialGroups(extCutSkar.parts).hasMultipleMaterials).toBe(false);
+  });
+
+  it('Item 2: Parses quantities from part texts, rejects dimensions like 40x20 and hole callouts, and names round discs', () => {
+    expect(parsePartTextNameAndQty('ST-01 x2')).toEqual({ name: 'ST-01', qty: 2 });
+    expect(parsePartTextNameAndQty('2 x ST-01')).toEqual({ name: 'ST-01', qty: 2 });
+    expect(parsePartTextNameAndQty('ST-03 ×3')).toEqual({ name: 'ST-03', qty: 3 });
+    expect(parsePartTextNameAndQty('2 stk.')).toEqual({ qty: 2 });
+    expect(parsePartTextNameAndQty('AL-02 (4 pcs)')).toEqual({ name: 'AL-02', qty: 4 });
+    expect(parsePartTextNameAndQty('IN-05 3 uds.')).toEqual({ name: 'IN-05', qty: 3 });
+
+    // Dimensions and hole callouts must NOT become quantities
+    expect(parsePartTextNameAndQty('40x20')).toEqual({});
+    expect(parsePartTextNameAndQty('40×20')).toEqual({});
+    expect(parsePartTextNameAndQty('40 x 20 mm')).toEqual({});
+    expect(parsePartTextNameAndQty('Bracket 40x20')).toEqual({ name: 'Bracket 40x20' });
+    expect(parsePartTextNameAndQty('4x Ø10')).toEqual({});
+    expect(parsePartTextNameAndQty('2x M6')).toEqual({});
+    expect(parsePartTextNameAndQty('Bracket 40x20 x3')).toEqual({ name: 'Bracket 40x20', qty: 3 });
+
+    // End-to-end extraction with rectangles + round discs + paired name/qty texts
+    const doc = createBlankDocument('qty_and_discs', 'mm');
+    doc.layers.push({ name: 'NOTES', color: '#94a3b8', visible: true, frozen: false, locked: false, linetype: 'CONTINUOUS', lineweight: 0.25, printable: true });
+    // Rect 1: "ST-01 x2" inside
+    addRect(doc, 0, 0, 160, 100, '0');
+    addText(doc, 20, 45, 'ST-01 x2', 'NOTES', 10);
+    // Rect 2: "2 x ST-02" below
+    addRect(doc, 240, 0, 140, 90, '0');
+    addText(doc, 260, -18, '2 x ST-02', 'NOTES', 10);
+    // Rect 3: "ST-03 ×3" + dimension "40x20" inside (dimension ignored)
+    addRect(doc, 460, 0, 150, 90, '0');
+    addText(doc, 480, 50, 'ST-03 ×3', 'NOTES', 10);
+    addText(doc, 480, 20, '40x20', 'NOTES', 8);
+    // Round disc 1: small washer Ø60 with left-aligned text starting near rim (anchor outside circle, center inside!)
+    addCircle(doc, 80, 240, 30, '0');
+    addCircle(doc, 80, 240, 10, '0');
+    addText(doc, 52, 224, 'ST-04 x4', 'NOTES', 10);
+    // Round disc 2: Ø50 with text "AL-03" AND "Ø50 mm" dimension near it + separate "2 stk."
+    addCircle(doc, 260, 240, 25, '0');
+    addText(doc, 242, 200, 'AL-03', 'NOTES', 9);
+    addText(doc, 242, 186, '2 stk.', 'NOTES', 8);
+    addText(doc, 242, 272, 'Ø50 mm', 'NOTES', 8);
+
+    const ext = extractNestableParts(doc, doc.entities.map((e) => e.id), {
+      groupHoles: true,
+      attachMarkings: true,
+      excludeNonCuttingLayers: true,
+    });
+    expect(ext.parts).toHaveLength(5);
+    expect(ext.parts[0].partName).toBe('ST-01');
+    expect(ext.parts[0].suggestedQty).toBe(2);
+    expect(ext.parts[1].partName).toBe('ST-02');
+    expect(ext.parts[1].suggestedQty).toBe(2);
+    expect(ext.parts[2].partName).toBe('ST-03');
+    expect(ext.parts[2].suggestedQty).toBe(3);
+    expect(ext.parts[3].partName).toBe('ST-04');
+    expect(ext.parts[3].suggestedQty).toBe(4);
+    expect(ext.parts[4].partName).toBe('AL-03');
+    expect(ext.parts[4].suggestedQty).toBe(2);
+  });
+
+  it('Item 3: Filenames include material when multiple exist, avoid consecutive overwrite, and are Windows/Unicode safe', () => {
+    // Windows-illegal characters & reserved device names
+    expect(sanitizeExportFileSegment('Stål 3 mm', 'mat')).toBe('Stål_3_mm');
+    expect(sanitizeExportFileSegment('钢板 3mm', 'mat')).toBe('钢板_3mm');
+    expect(sanitizeExportFileSegment('Acero: 2/5 *?<>|"', 'mat')).not.toMatch(/[<>:"/\\|?*]/);
+    expect(sanitizeExportFileSegment('CON', 'mat')).not.toMatch(/^CON$/i);
+    expect(sanitizeExportFileSegment('PRN.', 'mat')).not.toMatch(/^PRN$/i);
+    expect(sanitizeExportFileSegment('LPT1', 'mat')).not.toMatch(/^LPT1$/i);
+
+    const f1 = buildNestExportFileName({ docName: 'workshop-batch', material: 'STEEL_3MM', suffix: 'sheet_1', ext: 'dxf' });
+    const f2 = buildNestExportFileName({ docName: 'workshop-batch', material: 'ALU_5MM', suffix: 'sheet_1', ext: 'dxf' });
+    expect(f1).toContain('STEEL_3MM');
+    expect(f2).toContain('ALU_5MM');
+    expect(f1).not.toBe(f2);
+
+    // Consecutive exports never collide
+    const used = new Set<string>();
+    const a = allocateUniqueNestFileName(f1, used);
+    const b = allocateUniqueNestFileName(f1, used);
+    const c = allocateUniqueNestFileName(f1.toLowerCase(), used);
+    expect(a).toBe(f1);
+    expect(b).not.toBe(a);
+    expect(c).not.toBe(b);
+    expect(c).not.toBe(a);
+
+    // Single material keeps exact existing naming pattern
+    const single = buildNestExportFileName({ docName: 'plate', suffix: 'sheet_1', ext: 'dxf' });
+    expect(single).toBe('plate_nested_sheet_1.dxf');
+  });
+
+  it('Item 4: Doubtful layer counters scale live with part quantities, and dashed bend/engrave lines stay dashed in exported DXF', () => {
+    const doc = createBlankDocument('grabado_dashed', 'mm');
+    doc.settings.ltscale = 2.5;
+    doc.settings.linetypeUnits = 'drawing';
+    doc.settings.linetypePatterns = { DASHEDX2: [24, -12] };
+    doc.layers.push(
+      { name: 'ACERO_2MM', color: '#ef4444', visible: true, frozen: false, locked: false, linetype: 'CONTINUOUS', lineweight: 0.25, printable: true },
+      { name: 'GRABADO', color: '#eab308', visible: true, frozen: false, locked: false, linetype: 'DASHED', linetypeName: 'DASHEDX2', lineweight: 0.25, printable: true },
+      { name: 'BEND', color: '#22c55e', visible: true, frozen: false, locked: false, linetype: 'CONTINUOUS', lineweight: 0.25, printable: true },
+    );
+    addRect(doc, 0, 0, 200, 120, 'ACERO_2MM');
+    addLine(doc, 80, 10, 80, 110, 'GRABADO', 'BYLAYER');
+    addLine(doc, 120, 10, 120, 110, 'GRABADO', 'BYLAYER');
+    addLine(doc, 20, 60, 180, 60, 'BEND', 'DASHED');
+
+    const ext = extractNestableParts(doc, doc.entities.map((e) => e.id), {
+      groupHoles: true,
+      attachMarkings: true,
+      excludeNonCuttingLayers: true,
+    });
+    expect(ext.parts).toHaveLength(1);
+    const grabLayer = ext.doubtfulLayers?.find((d) => d.layer === 'GRABADO');
+    expect(grabLayer).toBeDefined();
+    expect(grabLayer!.open).toBe(2);
+
+    // Scaling by qty = 3 must scale GRABADO open lines from 2 -> 6!
+    const scaled = scaleDoubtfulLayersByQty(ext.doubtfulLayers ?? [], new Map([[ext.parts[0].id, 3]]));
+    expect(scaled.find((d) => d.layer === 'GRABADO')?.open).toBe(6);
+
+    // Nest with GRABADO kept as marking, export Sheet DXF, and re-parse with parseDxf
+    const res = nestParts2D(doc, doc.entities.map((e) => e.id), {
+      sheetWidth: 800,
+      sheetHeight: 400,
+      spacing: 5,
+      sheetMargin: 5,
+      attachMarkings: true,
+      layerChoices: { GRABADO: 'mark' },
+      quantities: { [ext.parts[0].id]: 3 },
+      quality: 'fast',
+    });
+    const built = buildSheetLocalExportDocument(doc, res, 0, { includeFrames: false, includeLabels: false });
+    expect(built).not.toBeNull();
+    const dxfStr = writeDxf(built!.exportDoc);
+    const reparsed = parseDxf(dxfStr);
+
+    const grabLayerOut = reparsed.layers.find((l) => l.name === 'GRABADO');
+    expect(grabLayerOut?.linetype).toBe('DASHED');
+    expect(grabLayerOut?.linetypeName).toBe('DASHEDX2');
+    expect(reparsed.settings.ltscale).toBeCloseTo(2.5, 4);
+
+    const grabLines = reparsed.entities.filter((e) => e.type === 'line' && e.layer === 'GRABADO');
+    expect(grabLines).toHaveLength(6);
+    const bendLines = reparsed.entities.filter((e) => e.type === 'line' && e.layer === 'BEND');
+    expect(bendLines).toHaveLength(3);
+    expect(bendLines.every((e) => e.linetype === 'DASHED')).toBe(true);
+  });
+
+  it('Item 5: Separate sheets per material keeps sheets, PDF, DXF, Apply, and remnant strictly per material with zero double-counting', () => {
+    const doc = createBlankDocument('multi_mat_job', 'mm');
+    doc.layers.push(
+      { name: 'STEEL_3MM', color: '#ef4444', visible: true, frozen: false, locked: false, linetype: 'CONTINUOUS', lineweight: 0.25, printable: true },
+      { name: 'ALU_5MM', color: '#3b82f6', visible: true, frozen: false, locked: false, linetype: 'CONTINUOUS', lineweight: 0.25, printable: true },
+    );
+    const st1 = addRect(doc, 0, 0, 180, 100, 'STEEL_3MM');
+    const st2 = addRect(doc, 220, 0, 140, 90, 'STEEL_3MM');
+    const al1 = addRect(doc, 0, 200, 160, 110, 'ALU_5MM');
+    const al2 = addRect(doc, 220, 200, 120, 80, 'ALU_5MM');
+
+    const ext = extractNestableParts(doc, doc.entities.map((e) => e.id), { groupHoles: true, attachMarkings: true });
+    const det = detectNestMaterialGroups(ext.parts);
+    expect(det.hasMultipleMaterials).toBe(true);
+
+    const res = nestParts2D(doc, doc.entities.map((e) => e.id), {
+      sheetWidth: 600,
+      sheetHeight: 400,
+      spacing: 5,
+      sheetMargin: 5,
+      quantities: { [st1.id]: 2, [st2.id]: 1, [al1.id]: 3, [al2.id]: 1 },
+      materialGroups: det.groups.map((g) => ({ name: g.name, partIds: g.partIds })),
+      drawSheetFrames: true,
+      drawSheetLabels: true,
+      quality: 'fast',
+    });
+
+    // Total placed = 2 + 1 + 3 + 1 = 7 (zero double counting!)
+    expect(res.placedCount).toBe(7);
+    expect(res.sheets).toHaveLength(2);
+    expect(res.sheets[0].material).toBe('STEEL_3MM');
+    expect(res.sheets[0].placedCount).toBe(3);
+    expect(res.sheets[1].material).toBe('ALU_5MM');
+    expect(res.sheets[1].placedCount).toBe(4);
+
+    // Sheet 0 DXF has ONLY STEEL_3MM parts; Sheet 1 DXF has ONLY ALU_5MM parts
+    const dxf0 = buildSheetLocalExportDocument(doc, res, 0, { includeFrames: false, includeLabels: false })!;
+    const dxf1 = buildSheetLocalExportDocument(doc, res, 1, { includeFrames: false, includeLabels: false })!;
+    expect(dxf0.exportDoc.entities.every((e) => e.layer === 'STEEL_3MM')).toBe(true);
+    expect(dxf0.exportDoc.entities).toHaveLength(3);
+    expect(dxf1.exportDoc.entities.every((e) => e.layer === 'ALU_5MM')).toBe(true);
+    expect(dxf1.exportDoc.entities).toHaveLength(4);
+
+    // Overview PDF names both materials on their respective pages
+    const pdfRaw = new TextDecoder('latin1').decode(
+      buildNestOverviewPdf(res, { docName: 'multi_mat_job.dxf', units: 'mm', lang: 'en' }),
+    );
+    expect(pdfRaw).toContain('STEEL_3MM');
+    expect(pdfRaw).toContain('ALU_5MM');
+
+    // Post-Apply shortcut nestSheetsOnlyDoc keeps all 7 parts with zero double-counting
+    const shortcutDoc = nestSheetsOnlyDoc(res.doc, '_sheets', { stripLayouts: true });
+    expect(shortcutDoc.entities).toHaveLength(7);
+    expect(shortcutDoc.entities.filter((e) => e.layer === 'STEEL_3MM')).toHaveLength(3);
+    expect(shortcutDoc.entities.filter((e) => e.layer === 'ALU_5MM')).toHaveLength(4);
+  });
+
+  it('i18n: All new material & marking strings are translated across all 13 languages with Sie (DE) and usted (ES)', async () => {
+    const { SUPPORTED_APP_LANGUAGES, loadAppLanguage, trUi, trFmt } = await import('@core/i18n');
+    await Promise.all(SUPPORTED_APP_LANGUAGES.map((l) => loadAppLanguage(l)));
+    for (const lang of SUPPORTED_APP_LANGUAGES) {
+      if (lang === 'en') continue;
+      expect(trUi('Separate sheets', lang, 'nestMat'), lang).not.toBe('Separate sheets');
+      expect(trUi('All on same sheet', lang, 'nestMat'), lang).not.toBe('All on same sheet');
+      expect(trUi('Filter parts or layers…', lang, 'nestMat'), lang).not.toBe('Filter parts or layers…');
+      expect(trFmt('Qty {n} from text', { n: 3 }, lang, 'nestMat'), lang).toContain('3');
+      expect(trFmt('Layer {layer}: left out of cutting files (not cut).', { layer: 'GRABADO' }, lang, 'nestLayers'), lang).toContain('GRABADO');
+    }
+    const deQuestion = trFmt(
+      'Parts are on {count} material layers ({layers}). Nest each material on its own sheet, or all on the same sheet?',
+      { count: 2, layers: 'STEEL_3MM, ALU_5MM' },
+      'de',
+      'nestMat',
+    );
+    expect(deQuestion).toContain('Sie');
+    const esQuestion = trFmt(
+      'Parts are on {count} material layers ({layers}). Nest each material on its own sheet, or all on the same sheet?',
+      { count: 2, layers: 'STEEL_3MM, ALU_5MM' },
+      'es',
+      'nestMat',
+    );
+    expect(esQuestion).toMatch(/desea/i);
+  });
+});

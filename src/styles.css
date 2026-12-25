@@ -5462,6 +5462,10 @@ body {
 .nest-grid-table .col-part {
   width: auto;
 }
+.nest-grid-table .col-material {
+  width: 108px;
+  max-width: 120px;
+}
 .nest-grid-table .col-qty {
   width: 68px;
   text-align: center;
@@ -6175,6 +6179,97 @@ body {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
+}
+.nest-material-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 7px 9px;
+  margin: 0 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--text-main);
+  background: var(--bg-panel-alt);
+}
+.nest-material-banner.pending {
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.nest-material-banner-text {
+  flex: 1;
+  min-width: 210px;
+  line-height: 1.35;
+}
+.nest-material-banner-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.nest-material-filter-pills {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  width: 100%;
+  padding-top: 4px;
+}
+.nest-mat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-canvas);
+  color: var(--text-dim);
+  font-size: 11px;
+  cursor: pointer;
+}
+.nest-mat-pill:hover {
+  border-color: var(--accent);
+  color: var(--text-main);
+}
+.nest-mat-pill.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg-canvas));
+  color: var(--text-main);
+  font-weight: 600;
+}
+.nest-mat-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--bg-panel-alt);
+  border: 1px solid var(--border-subtle);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+.nest-mat-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nest-mat-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--nest-part-stroke, var(--accent));
+}
+.nest-tag.suggested-qty {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+}
+.nest-cell-input.suggested {
+  border-color: color-mix(in srgb, var(--accent) 65%, var(--border));
+  background: color-mix(in srgb, var(--accent) 9%, var(--bg-canvas));
 }
 .nest-marks {
   display: flex;
