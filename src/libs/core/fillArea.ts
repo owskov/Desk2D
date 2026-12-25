@@ -13,11 +13,12 @@ import {
   polygonArea,
   polygonBooleanArea,
   type PolylineVertex,
+  sampleBulgeLoopForFill,
   traceEnclosedPolyline,
   type ExactLoopArea,
 } from '@geom/index';
 import type { AssociativeFillBoundary, CadDocument, CadEntity, CircleEntity, GradientStyle, Layer, RegionEntity } from './types';
-import { createId, detectEnclosedLoops, entityBBox, entityDistanceToPoint, exactFillLoopTags, extractClosedLoop, makeBaseProps } from './entityOps';
+import { boundaryCandidateEntities, createId, detectEnclosedLoops, entityBBox, entityDistanceToPoint, exactFillLoopTags, extractClosedLoop, makeBaseProps } from './entityOps';
 import { isEntityVisible } from './colors';
 import {
   collectBoundaryGapPrimitives,
@@ -585,8 +586,10 @@ export function insertFillInDrawOrder(
 }
 
 /**
- * Wave 1B: One-shot local gap-bridged Hatch / Gradient builder.
- * Uses `gapTolerance` ONLY for this fill without mutating `doc.settings.hatchGapTolerance` (HPGAPTOL).
+ * Wave 1B / skraver-gab-01: One-shot room-scoped gap close + Hatch / Gradient builder.
+ * Closes ONLY the clicked room's gap(s) (with straight LINE segments on the boundary's layer when unlocked and
+ * top-level editable, or virtual bridge when on a locked layer / inside a block or Xref), never touches other
+ * rooms' gaps, and leaves permanent `doc.settings.hatchGapTolerance` (HPGAPTOL) unchanged.
  */
 export function buildOneShotGapFill(
   doc: CadDocument,
@@ -594,45 +597,139 @@ export function buildOneShotGapFill(
     command: 'HATCH' | 'GRADIENT';
     point: Point2D;
     gapTolerance: number;
+    gaps?: readonly BoundaryGap[];
     customPatternName?: string;
     gradientStyle?: GradientStyle;
   },
-): { entity: CadEntity; loopCount: number } | null {
-  const detected = detectFillArea(doc, opts.point, opts.gapTolerance);
-  if (!detected.loops || detected.loops.length === 0) return null;
+): { entity: CadEntity; closingEntities: CadEntity[]; loopCount: number } | null {
+  const units = doc.settings.units || 'mm';
+  const connectEps = unitConnectEps(units);
+  const islandMode = doc.settings.hatchIslandMode ?? 'normal';
+
+  let targetGaps: readonly BoundaryGap[] = opts.gaps ?? [];
+  if (targetGaps.length === 0) {
+    const miss = detectFillArea(doc, opts.point);
+    if (miss.loops === null && miss.roomGaps && miss.roomGaps.length > 0) {
+      targetGaps = miss.roomGaps.filter((g) => g.size <= opts.gapTolerance + connectEps);
+    }
+  }
+
   const base = makeBaseProps(doc);
-  const assocIds = detected.associativeIds;
-  const hasAnyAssoc = assocIds.some((id) => id !== null);
+  const layerMap = new Map(doc.layers.map((l) => [l.name.toLowerCase(), l]));
+  const isLayerEditable = (name: string | undefined): boolean => {
+    if (!name) return false;
+    const layer = layerMap.get(name.toLowerCase());
+    return Boolean(layer && layer.visible && !layer.frozen && !layer.locked);
+  };
+
+  const closingEntities: CadEntity[] = [];
+  const virtualGaps: BoundaryGap[] = [];
+  for (const g of targetGaps) {
+    if (g.editable && dist(g.p1, g.p2) > connectEps) {
+      const targetLayer = isLayerEditable(g.layer)
+        ? g.layer!
+        : isLayerEditable(doc.currentLayer)
+          ? doc.currentLayer
+          : null;
+      if (targetLayer) {
+        closingEntities.push({
+          ...base,
+          id: createId('l'),
+          layer: targetLayer,
+          color: 'BYLAYER',
+          linetype: 'BYLAYER',
+          type: 'line',
+          p1: { x: g.p1.x, y: g.p1.y },
+          p2: { x: g.p2.x, y: g.p2.y },
+        });
+        continue;
+      }
+    }
+    virtualGaps.push(g);
+  }
+
+  const workingDoc: CadDocument =
+    closingEntities.length > 0 ? { ...doc, entities: [...doc.entities, ...closingEntities] } : doc;
+  const view = boundaryView(workingDoc);
+
+  let loops: Point2D[][] | null = null;
+  let associativeIds: (string | null)[] = [];
+  let exactLoops: (ExactLoopArea | null)[] | undefined;
+
+  if (closingEntities.length > 0 && virtualGaps.length === 0) {
+    // All gaps of the clicked room were physically closed: trace strictly at tolerance 0 so no other gap is bridged.
+    const strict = detectFillArea(workingDoc, opts.point, 0);
+    if (strict.loops && strict.loops.length > 0) {
+      loops = strict.loops;
+      associativeIds = strict.associativeIds;
+      exactLoops = strict.exactLoops;
+    }
+  }
+
+  if (!loops && virtualGaps.length > 0) {
+    // Locked layer / block / Xref gap: bridge ONLY this room's virtual gaps (never any other room's gaps).
+    const prims = collectBoundaryGapPrimitives(view).map((it) => it.prim);
+    const bridged = [
+      ...prims,
+      ...virtualGaps.map((g) => ({ kind: 'segment' as const, p1: g.p1, p2: g.p2 })),
+    ];
+    const tracedVerts = traceEnclosedPolyline(bridged, opts.point, Math.max(connectEps, 1e-4));
+    const outerLoop = tracedVerts && tracedVerts.length >= 2 ? sampleBulgeLoopForFill(tracedVerts) : null;
+    if (outerLoop && outerLoop.length >= 3) {
+      const islands: Point2D[][] = [];
+      for (const e of boundaryCandidateEntities(view)) {
+        if (!isEntityVisible(e, view)) continue;
+        const pts = extractClosedLoop(e);
+        if (pts && pts.length >= 3 && Math.abs(polygonArea(pts)) < Math.abs(polygonArea(outerLoop)) - 1e-4) {
+          if (pointInPolygon(pts[0], outerLoop)) islands.push(pts);
+        }
+      }
+      loops = normalizeFillLoops(filterHatchLoopsByIslandMode([outerLoop, ...islands], islandMode));
+      associativeIds = matchLoopsToSources(view, loops);
+      const byId = new Map(view.entities.map((e) => [e.id, e] as const));
+      exactLoops = exactFillLoopTags(view, loops, associativeIds.map((id) => (id ? byId.get(id) ?? null : null)));
+    }
+  }
+
+  if (!loops) {
+    const fallback = detectFillArea(workingDoc, opts.point, opts.gapTolerance);
+    if (!fallback.loops || fallback.loops.length === 0) return null;
+    loops = fallback.loops;
+    associativeIds = fallback.associativeIds;
+    exactLoops = fallback.exactLoops;
+  }
+
+  const hasAnyAssoc = associativeIds.some((id) => id !== null);
   if (opts.command === 'GRADIENT') {
     const entity: CadEntity = {
       ...base,
       id: createId(),
       type: 'gradient',
-      loops: detected.loops,
+      loops,
       color1: doc.settings.gradientColor1 ?? '#38bdf8',
       color2: doc.settings.gradientColor2 ?? '#1e3a8a',
       gradientStyle: opts.gradientStyle ?? doc.settings.gradientStyle ?? 'linear',
       angle: doc.settings.gradientAngle ?? 0,
       opacity: doc.settings.gradientOpacity ?? 0.85,
-      ...(hasAnyAssoc ? { associativeIds: assocIds } : {}),
-      ...(detected.exactLoops ? { exactLoops: detected.exactLoops } : {}),
+      ...(hasAnyAssoc ? { associativeIds } : {}),
+      ...(exactLoops ? { exactLoops } : {}),
     };
-    return { entity, loopCount: detected.loops.length };
+    return { entity, closingEntities, loopCount: loops.length };
   }
   const entity: CadEntity = {
     ...base,
     id: createId(),
     type: 'hatch',
-    loops: detected.loops,
+    loops,
     pattern: doc.settings.hatchPattern,
     scale: doc.settings.hatchScale,
     angle: doc.settings.hatchAngle,
-    islandMode: doc.settings.hatchIslandMode ?? 'normal',
+    islandMode,
     ...(opts.customPatternName ? { customPatternName: opts.customPatternName } : {}),
-    ...(hasAnyAssoc ? { associativeIds: assocIds } : {}),
-    ...(detected.exactLoops ? { exactLoops: detected.exactLoops } : {}),
+    ...(hasAnyAssoc ? { associativeIds } : {}),
+    ...(exactLoops ? { exactLoops } : {}),
   };
-  return { entity, loopCount: detected.loops.length };
+  return { entity, closingEntities, loopCount: loops.length };
 }
 
 const nativeCircleLoops = new WeakMap<CircleEntity, Point2D[][]>();

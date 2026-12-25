@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildOneShotGapFill,
   createBlankDocument,
   createId,
   detectFillArea,
@@ -385,5 +386,90 @@ describe('skraver-gab-01: HATCHLEAKS, room-scoped HATCH gaps & single-room close
     );
     expect(nearTopBottom.x).toBeGreaterThanOrEqual(300 + 8);
     expect(nearTopBottom.y).toBeGreaterThanOrEqual(52 + 8);
+  });
+
+  it('C: Close gap & hatch closes ONLY the clicked room gap(s), leaves neighbor rooms open, and respects locked/block/Xref boundaries', () => {
+    const doc = makeK3Drawing();
+    const missRight = detectFillArea(doc, { x: 195, y: 115 });
+    expect(missRight.loops).toBeNull();
+    if (missRight.loops !== null) throw new Error('expected miss');
+
+    const built = buildOneShotGapFill(doc, {
+      command: 'HATCH',
+      point: { x: 195, y: 115 },
+      gapTolerance: missRight.suggestedTol!,
+      gaps: missRight.roomGaps,
+    });
+    expect(built).not.toBeNull();
+    expect(built!.closingEntities).toHaveLength(2);
+    expect(built!.closingEntities.every((c) => c.type === 'line' && c.layer === 'ROOMS')).toBe(true);
+
+    const afterDoc: CadDocument = { ...doc, entities: [...doc.entities, ...built!.closingEntities, built!.entity] };
+    // Right room is now tightly closed at tol=0
+    expect(detectFillArea(afterDoc, { x: 195, y: 115 }).loops).not.toBeNull();
+    // Neighbor (Left Room) STILL has its 0.9 mm gap open!
+    const leftAfter = detectFillArea(afterDoc, { x: 55, y: 120 });
+    expect(leftAfter.loops).toBeNull();
+    if (leftAfter.loops === null) {
+      expect(leftAfter.measuredGap).toBeCloseTo(0.9, 2);
+    }
+    expect(diagnoseHatchBoundaryGaps(afterDoc)).toHaveLength(1);
+    expect(doc.settings.hatchGapTolerance ?? 0).toBe(0);
+
+    // Adjacent shared-wall rooms: closing Left Room (0.9 mm) leaves Right Room (1.5 + 2.2 mm) untouched
+    const adj = createBlankDocument('AdjacentClose', 'mm');
+    const b = makeBaseProps(adj);
+    adj.entities = [
+      { ...b, id: 'a1', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } },
+      { ...b, id: 'a2', type: 'line', p1: { x: 100, y: 0 }, p2: { x: 100, y: 80 } },
+      { ...b, id: 'a3', type: 'line', p1: { x: 100, y: 80 }, p2: { x: 0, y: 80 } },
+      { ...b, id: 'a4', type: 'line', p1: { x: 0, y: 80 }, p2: { x: 0, y: 0.9 } },
+      { ...b, id: 'b1', type: 'line', p1: { x: 100, y: 0 }, p2: { x: 200, y: 0 } },
+      { ...b, id: 'b2', type: 'line', p1: { x: 200, y: 0 }, p2: { x: 200, y: 39 } },
+      { ...b, id: 'b3', type: 'line', p1: { x: 200, y: 40.5 }, p2: { x: 200, y: 80 } },
+      { ...b, id: 'b4', type: 'line', p1: { x: 200, y: 80 }, p2: { x: 102.2, y: 80 } },
+    ];
+    const adjLeft = detectFillArea(adj, { x: 50, y: 40 });
+    expect(adjLeft.loops).toBeNull();
+    if (adjLeft.loops !== null) throw new Error('expected miss');
+    const builtLeft = buildOneShotGapFill(adj, {
+      command: 'HATCH',
+      point: { x: 50, y: 40 },
+      gapTolerance: adjLeft.suggestedTol!,
+      gaps: adjLeft.roomGaps,
+    });
+    expect(builtLeft).not.toBeNull();
+    expect(builtLeft!.closingEntities).toHaveLength(1);
+    const adjAfter: CadDocument = { ...adj, entities: [...adj.entities, ...builtLeft!.closingEntities, builtLeft!.entity] };
+    expect(detectFillArea(adjAfter, { x: 50, y: 40 }).loops).not.toBeNull();
+    const adjRightAfter = detectFillArea(adjAfter, { x: 150, y: 40 });
+    expect(adjRightAfter.loops).toBeNull();
+    if (adjRightAfter.loops === null) expect(adjRightAfter.measuredGap).toBeCloseTo(2.2, 2);
+
+    // Locked layer boundary: never adds lines onto a locked layer, still hatches cleanly via virtual bridge
+    const lkDoc = createBlankDocument('LockedClose', 'mm');
+    lkDoc.layers.push({
+      name: 'LOCKED_WALLS', color: '#22c55e', linetype: 'CONTINUOUS', lineweight: 0.25,
+      visible: true, frozen: false, locked: true, printable: true,
+    });
+    const lb = makeBaseProps(lkDoc);
+    lkDoc.entities = [
+      { ...lb, id: 'lk1', layer: 'LOCKED_WALLS', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 80, y: 0 } },
+      { ...lb, id: 'lk2', layer: 'LOCKED_WALLS', type: 'line', p1: { x: 80, y: 0 }, p2: { x: 80, y: 60 } },
+      { ...lb, id: 'lk3', layer: 'LOCKED_WALLS', type: 'line', p1: { x: 80, y: 60 }, p2: { x: 0, y: 60 } },
+      { ...lb, id: 'lk4', layer: 'LOCKED_WALLS', type: 'line', p1: { x: 0, y: 60 }, p2: { x: 0, y: 1.2 } },
+    ];
+    const lkMiss = detectFillArea(lkDoc, { x: 40, y: 30 });
+    expect(lkMiss.loops).toBeNull();
+    if (lkMiss.loops !== null) throw new Error('expected miss');
+    const lkBuilt = buildOneShotGapFill(lkDoc, {
+      command: 'HATCH',
+      point: { x: 40, y: 30 },
+      gapTolerance: lkMiss.suggestedTol!,
+      gaps: lkMiss.roomGaps,
+    });
+    expect(lkBuilt).not.toBeNull();
+    expect(lkBuilt!.closingEntities).toHaveLength(0);
+    expect(lkBuilt!.entity.type).toBe('hatch');
   });
 });

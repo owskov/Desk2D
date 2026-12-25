@@ -7727,6 +7727,7 @@ export const App: React.FC = () => {
                         command: hatchOffer.command,
                         point: hatchOffer.point,
                         gapTolerance: tol,
+                        gaps: hatchOffer.gaps,
                         customPatternName: hatchOffer.customPatternName,
                         gradientStyle: hatchOffer.gradientStyle,
                       });
@@ -7735,8 +7736,15 @@ export const App: React.FC = () => {
                         return;
                       }
                       const ent = built.entity;
+                      const closingIds = built.closingEntities.map((c) => c.id);
                       commitDocChange(
-                        (d) => ({ ...d, entities: insertFillInDrawOrder(d, ent) }),
+                        (d) => {
+                          const withClosers =
+                            built.closingEntities.length > 0
+                              ? { ...d, entities: [...d.entities, ...built.closingEntities] }
+                              : d;
+                          return { ...withClosers, entities: insertFillInDrawOrder(withClosers, ent) };
+                        },
                         true,
                         {
                           undoLabel: `${hatchOffer.command === 'GRADIENT' ? 'Gradient' : 'Hatch'} (bridged ${tolStr} ${unit} gap)`,
@@ -7752,7 +7760,7 @@ export const App: React.FC = () => {
                                 summary:
                                   trFmt("Filled with one-shot {v0} {v1} gap bridge (default tolerance unchanged).", { v0: tolStr, v1: unit }, uiLang),
                                 tone: 'success',
-                                changedIds: [ent.id],
+                                changedIds: [...closingIds, ent.id],
                               },
                               finalDoc ?? doc,
                             );
