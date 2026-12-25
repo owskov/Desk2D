@@ -13,6 +13,7 @@ import {
   expandPartsWithHoles,
   exportDocumentToGcode,
   GcodeSimulationResult,
+  type GcodeExportResult,
   getCamCutterPresets,
   getContourDepths,
   getDefaultCamParamsForUnits,
@@ -36,7 +37,17 @@ import {
   sheetLocalCutDoc,
   splitCutByNestSheet,
   type NestCutSplit,
+  checkNestGap,
+  defaultRouterToolId,
+  fitRouterToolFor,
+  nestAgainRequest,
+  outlineGap,
+  roundGapUp,
+  routerGapNeed,
+  routerPartSpacing,
+  type NestAgainRequest,
 } from '@cam/index';
+import { checkCutPaths } from '../libs/laser/cutPathCheck';
 import { createZipArchive } from '@export/zipPackager';
 import { useUiI18n } from './UiLanguageContext';
 import { NumberInput } from './NumberInput';
@@ -49,6 +60,7 @@ import {
   camReapplyForBitText, camReferenceLayerText, camRoundedNote, camScopeCountText, camScopeDrilledText, camScopeOutlinesText, camSelectedDrillPointsText,
   camSameDepthText, camSimulatedText, camSkippedNarrowText, camStaleKerfText, camTooNarrowNote, camTooSmallText,
   camOffSheetText, camOriginNoteText, camPerFileText, camSavedAsText, camSheetName, camSimSheetLabel, camToolpathCountText,
+  camCutPathWarningText, camNestAgainButtonText, camNestGapText, camShowTwoPartsText, camTabClashText, camUseBitButtonText,
 } from './camStudioText';
 
 /** One file of the cut job: the parts of one nest sheet zeroed at its corner, or (sheet null) the drawing's coordinates. */
@@ -98,7 +110,11 @@ export interface CamStudioDialogProps {
   onZoomWindow?: (p1: Point2D, p2: Point2D) => void;
   /** Select these entities on the canvas (used to show parts that need attention). */
   onSelectEntities?: (ids: readonly string[]) => void;
-  onOpenNesting?: () => void;
+  /**
+   * Open 2D Nesting. `request` carries the router gap (cam-tommer-afstand-01): only the gap for a new nest, or the
+   * earlier nest to repeat with that gap (same parts, quantities and sheet; Apply replaces it).
+   */
+  onOpenNesting?: (request?: NestAgainRequest | { gap: number }) => void;
   onClose: () => void;
 }
 
@@ -213,9 +229,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const [camToolId, setCamToolId] = useState<string>(
     memU && ROUTER_TOOLS.some((t) => t.id === memU.toolId)
       ? memU.toolId
-      : units === 'in' || units === 'ft'
-        ? 'em-1-4in'
-        : ROUTER_TOOLS[0].id,
+      : defaultRouterToolId(units),
   );
   const tool = ROUTER_TOOLS.find((t) => t.id === camToolId) ?? ROUTER_TOOLS[0];
   const [cutter, setCutter] = useState<CutterChoice>(mem?.cutter ?? 'tool');
@@ -440,13 +454,40 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const hiddenKerf = doc.entities.filter((e) => e.camKerf && e.layer.toUpperCase() === CAM_KERF_LAYER && !isEntityVisible(e, doc)).length;
   // Kerf toolpaths that run closer than the cutter radius to another outline would cut into that neighbour
   const interference = useMemo(() => findCutterInterference(doc, freshKerf), [doc, freshKerf.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
-  const interferenceMsg =
-    interference.length > 0
-      ? camInterferenceText(interference.length, uiLang)
-      : null;
   // The same outline drawn twice on top of itself would be cut twice (router and laser file alike)
   const duplicates = useMemo(() => findDuplicateOutlines(doc, partIds), [doc, partIds.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
   const duplicateMsg = duplicates.length > 0 ? camDuplicateOutlinesText(duplicates.length, uiLang) : null;
+  // cam-tommer-afstand-01: after 2D Nesting, are the packed parts far enough apart for the router bit (2 × bit with
+  // holding tabs)? Said as soon as the Studio opens, with the numbers, before the user sets up the rest.
+  const routerNeed = routerGapNeed(toolDiaDoc, holdingTabs);
+  const nestGap = useMemo(
+    () => (cutter === 'tool' ? checkNestGap(doc, partIds, routerNeed) : null),
+    [doc, partIds.join(','), routerNeed, cutter], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  /** The gap to nest with for this bit (rounded up to one a user types, never below the laser gap). */
+  const routerGap = routerPartSpacing(units, toolDiaDoc, holdingTabs);
+  const nestAgain = useMemo(
+    () => (nestGap?.tooClose ? nestAgainRequest(doc, partIds, routerGap) : null),
+    [nestGap, doc, partIds.join(','), routerGap], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  /** A narrower bit of the library that fits the gap the parts have (null when the bit in use is already the widest). */
+  const fitBitFor = (gap: number) => {
+    const t = fitRouterToolFor(gap, holdingTabs, units);
+    return t && t.id !== tool.id && t.diameterMm < tool.diameterMm ? t : null;
+  };
+  const nestGapBit = nestGap?.tooClose && nestGap.gap !== null ? fitBitFor(nestGap.gap) : null;
+  const useBit = (id: string) => {
+    setCamToolId(id);
+    resetToolDefaults(id);
+  };
+  /** The G-code export stopped because a cut would remove a neighbour's holding tabs: which parts, how far apart. */
+  const [tabClash, setTabClash] = useState<{ ids: string[]; gap: number; sheet: number | null } | null>(null);
+  /** The banner text: sheets, the gap, the bit and the gap needed. */
+  const nestGapMsg = nestGap?.tooClose && nestGap.gap !== null
+    ? `${nestGap.sheets.map((n) => camSheetName(n, uiLang)).join(', ')}: ${camNestGapText(nestGap.gap, toolDiaDoc, routerGap, units, holdingTabs > 0, uiLang)}`
+    : null;
+  // Kerf toolpaths cut into a neighbour: after nesting say it with the numbers (same as the banner), else in general
+  const interferenceMsg = interference.length > 0 ? nestGapMsg ?? camInterferenceText(interference.length, uiLang) : null;
   const staleMsg = staleKerf.length > 0 ? camStaleKerfText(staleKerf.length, uiLang) : null;
   const missingMsg = (n: number) => camMissingKerfText(n, uiLang);
   /** Why the job cannot be cut as shown (null = OK): router G-code … */
@@ -591,6 +632,19 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   /** One job as G-code: a sheet's parts moved so that its lower-left corner is X0 Y0. */
   const jobGcode = (job: CutJob) =>
     exportDocumentToGcode(job.origin ? sheetLocalCutDoc(doc, job.ids, job.origin) : doc, job.ids, gcodeOptions());
+  /**
+   * The export's reason in the user's language when a cut would remove a neighbour's holding tabs (K2): which sheet,
+   * how far apart the two parts are and what the bit needs; the two parts can then be shown on the canvas.
+   */
+  const explainGcodeError = (job: CutJob, res: GcodeExportResult): string => {
+    if (!res.tabClash) return res.error ?? '';
+    const byId = new Map(doc.entities.map((e) => [e.id, e]));
+    const src = (id: string) => byId.get(id)?.camKerf?.sourceId ?? id;
+    const ids = [src(res.tabClash.tabId), src(res.tabClash.cutId)];
+    const gap = outlineGap(doc, ids[0], ids[1]) ?? 0;
+    setTabClash({ ids, gap, sheet: job.sheet });
+    return camTabClashText(job.sheet, gap, toolDiaDoc, routerGap, units, uiLang);
+  };
   /** "⚠ Sheet 2: the cut reaches outside …" when a sheet's cut leaves the sheet (`k` converts the sheet size). */
   const offSheetText = (job: CutJob, ext: ReturnType<typeof cutExtent>, k: number, unitLabel: string, tol: number) => {
     if (job.sheet === null || !job.origin || !job.size || !ext || extentOnSheet(ext, job.size.w * k, job.size.h * k, tol)) return null;
@@ -601,6 +655,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const previewRef = useRef<HTMLDivElement>(null);
   const revealResult = () => requestAnimationFrame(() => previewRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
   const simStale = Boolean(camSim && camSim.key !== jobKey);
+  // A clash belongs to the job it was found in: changed settings or drawing take it away
+  useEffect(() => setTabClash(null), [jobKey]);
   const cutDepthInputRef = useRef<HTMLInputElement>(null);
   const cutDepthError = Number.isFinite(cutDepth) && cutDepth > 0
     ? ''
@@ -634,6 +690,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       : tr('Nothing to cut: draw closed part outlines (open paths need "Also cut open paths").', 'Ingen skærebaner. Tegn lukkede emneomrids, eller vælg at medtage åbne baner.');
 
   const simulate = () => {
+    setTabClash(null);
     if (!validateCutDepth()) return;
     if (cutIds.length === 0) {
       setCamSim(null);
@@ -650,7 +707,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     const res = jobGcode(job);
     if (res.error) {
       setCamSim(null);
-      setCamMsg(`${tr('Simulation blocked', 'Simulering stoppet')}. ${res.error}`);
+      setCamMsg(`${tr('Simulation blocked', 'Simulering stoppet')}. ${explainGcodeError(job, res)}`);
       return;
     }
     const sim = runSimulation(res.gcode, job.sheet);
@@ -670,6 +727,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   };
 
   const exportGcode = () => {
+    setTabClash(null);
     if (!validateCutDepth()) return;
     if (cutIds.length === 0) {
       setCamMsg(nothingToCut());
@@ -682,7 +740,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     const results = gcodeJobs.map((job) => ({ job, res: jobGcode(job) }));
     const failed = results.find((r) => r.res.error);
     if (failed) {
-      setCamMsg(camGcodeBlockedText(failed.res.error!, uiLang));
+      setCamMsg(camGcodeBlockedText(explainGcodeError(failed.job, failed.res), uiLang));
       return;
     }
     const files = results.map(({ job, res }) => ({ name: jobFileName(baseName, job, gcodeJobs, 'nc'), data: res.gcode }));
@@ -709,6 +767,11 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     if (tooSmall.drill.length > 0) parts.push(camDrilledText(tooSmall.drill.length, camDrill, uiLang));
     if (onTheLine) parts.push(camPartsOnTheLineText(onTheLineMsg, uiLang));
     if (duplicateMsg) parts.push(`⚠ ${duplicateMsg}`);
+    // Open ends and double paths by the shared cut-path rules (kontrol-foer-eksport-laser): a warning, never a block.
+    // A closed outline drawn twice is already said above.
+    const cut = checkCutPaths(doc, new Set(cutIds));
+    const cutWarning = camCutPathWarningText(cut.ends, duplicateMsg ? 0 : cut.doublePoints.length, uiLang);
+    if (cutWarning) parts.push(cutWarning);
     results.forEach((r, i) => {
       const off = offSheetText(r.job, cutExtent(sims[i].segments), docToOut, camGcodeUnit, gcodeTol);
       if (off) parts.push(off);
@@ -943,6 +1006,26 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 </button>
               </div>
             )}
+            {nestGap?.tooClose && nestGap.gap !== null && (
+              <div data-testid="cam-nest-gap-warning" style={{ color: 'var(--amber)' }}>
+                <strong>⚠ {nestGapMsg}</strong>{' '}
+                {nestAgain && onOpenNesting && (
+                  <button type="button" className="mini-btn" data-testid="cam-nest-again" onClick={() => onOpenNesting(nestAgain)}>
+                    {camNestAgainButtonText(routerGap, units, uiLang)}
+                  </button>
+                )}{' '}
+                {nestGapBit && (
+                  <button type="button" className="mini-btn" data-testid="cam-use-fitting-bit" onClick={() => useBit(nestGapBit.id)}>
+                    {camUseBitButtonText(toDocUnits(nestGapBit.diameterMm), units, uiLang)}
+                  </button>
+                )}{' '}
+                {onSelectEntities && (
+                  <button type="button" className="mini-btn" data-testid="cam-show-close-parts" onClick={() => showOnCanvas(nestGap.ids)}>
+                    {tr('Show them on the canvas', 'Vis dem på tegningen')}
+                  </button>
+                )}
+              </div>
+            )}
             {duplicateMsg && (
               <div data-testid="cam-duplicate-warning" style={{ color: 'var(--amber)' }}>
                 <strong>⚠ {duplicateMsg}</strong>{' '}
@@ -1007,7 +1090,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   ({referenceLayers.map((r) => camReferenceLayerText(r.count, r.layer, uiLang)).join(', ')}. {tr('Reference geometry is never cut.', 'Referencegeometri skæres ikke.')})
                 </span>
               )}
-              {kerfBlocker && (
+              {kerfBlocker && kerfBlocker !== nestGapMsg && (
                 <strong data-testid="cam-kerf-blocker" style={{ color: 'var(--amber)' }}>
                   {' '}
                   {kerfBlocker}
@@ -1147,6 +1230,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                     {tr('Bit', 'Fræseværktøj')}
                     <select
                       style={control}
+                      data-testid="cam-bit"
                       value={camToolId}
                       onChange={(e) => {
                         setCamToolId(e.target.value);
@@ -1285,6 +1369,28 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   {camMsg}
                 </div>
               )}
+              {tabClash && (() => {
+                const bit = tabClash.gap > 1e-9 ? fitBitFor(tabClash.gap) : null;
+                return (
+                  <div data-testid="cam-tab-clash" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                    {onSelectEntities && (
+                      <button type="button" className="mini-btn" data-testid="cam-show-tab-clash" onClick={() => showOnCanvas(tabClash.ids)}>
+                        {camShowTwoPartsText(uiLang)}
+                      </button>
+                    )}
+                    {tabClash.gap > 1e-9 && nestAgain && onOpenNesting && (
+                      <button type="button" className="mini-btn" data-testid="cam-tab-clash-nest-again" onClick={() => onOpenNesting(nestAgain)}>
+                        {camNestAgainButtonText(routerGap, units, uiLang)}
+                      </button>
+                    )}
+                    {bit && (
+                      <button type="button" className="mini-btn" data-testid="cam-tab-clash-use-bit" onClick={() => useBit(bit.id)}>
+                        {camUseBitButtonText(toDocUnits(bit.diameterMm), units, uiLang)}
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
             </section>
           </div>
 
@@ -1405,7 +1511,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   className="mini-btn"
                   data-testid="open-nesting-studio-btn"
                   style={{ flex: '0 0 auto', whiteSpace: 'nowrap' }}
-                  onClick={onOpenNesting}
+                  // A router job nests with the gap its bit needs; a laser / plasma job keeps Nesting's own small gap
+                  onClick={() => onOpenNesting(cutter === 'tool' ? { gap: routerGap } : undefined)}
               title={tr('Arrange the parts on sheets before cutting (2D Nesting)', 'Fordel emnerne på plader før skæring (2D Nesting)')}
                 >
                   {__tr("2D Nesting…")}

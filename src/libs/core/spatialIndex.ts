@@ -109,7 +109,10 @@ export interface CompiledInsert {
   leafBounds: Float64Array;
   bbox: BBox;
   bvh: FlatBvh2D | null;
+  /** Leaves drawn, picked and snapped whatever the view: XLINE/RAY, and XREFs that draw one (not in `bvh`). */
   infiniteLeafIndices: number[];
+  /** Start points of the XLINE/RAY leaves: what `entityBBox` gives a block of nothing but construction lines. */
+  constructionStarts: BBox;
 }
 
 export interface DocumentSceneIndex {
@@ -126,7 +129,11 @@ export interface DocumentSceneIndex {
   topBounds: Float64Array;
   /** Spatial index over all visible finite top-level entities */
   topBvh: FlatBvh2D;
-  /** Indices of visible infinite top-level entities (`xline`, `ray`) */
+  /**
+   * Indices (ascending) of visible top-level entities that reach outside any box: `xline`, `ray`, and blocks/XREFs
+   * that draw one. They are not in `topBvh` and are visited on every draw, pick, snap and box selection.
+   * `topBounds` still holds the finite part of such a block or XREF.
+   */
   infiniteIndices: number[];
   /** Cached overall document bounding box */
   docBBox: BBox;

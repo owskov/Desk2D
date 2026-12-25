@@ -81,6 +81,8 @@ import {
 } from './nestingFileLoader';
 import { formatUi } from '../libs/core/i18n';
 import { useUiI18n } from './UiLanguageContext';
+import { withoutNestRun, type NestAgainRequest } from '../libs/cam/nestAgain';
+import { camNestAgainNoteText } from './camStudioText';
 
 export interface NestingOpenTabOption {
   id: string;
@@ -112,6 +114,11 @@ export interface NestingDialogProps {
   onRepairDoc?: (updater: (d: CadDocument) => CadDocument, logMsg: string) => void;
   /** Close the Studio, select these objects and zoom to p1–p2 (an outline that does not close), with a history line. */
   onShowOnDrawing?: (ids: readonly string[], p1: Point2D, p2: Point2D, logLine: string) => void;
+  /**
+   * Opened from CNC / CAM Studio for a router (cam-tommer-afstand-01): start with the gap the bit needs, or repeat an
+   * earlier nest with it (same parts, quantities, sheet and place; Apply replaces that nest).
+   */
+  routerStart?: NestAgainRequest | { gap: number } | null;
 }
 
 type SourceScope = 'selection' | 'all' | 'files-only';
@@ -360,8 +367,14 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   onStartRemnantPick,
   onRepairDoc,
   onShowOnDrawing,
+  routerStart = null,
 }) => {
   const { tr: __tr, trFmt: __trFmt, lang } = useUiI18n();
+  // Read once: the Studio starts from it, and the user changes the values from there
+  const routerStartRef = useRef(routerStart);
+  const again: NestAgainRequest | null =
+    routerStartRef.current && 'run' in routerStartRef.current ? (routerStartRef.current as NestAgainRequest) : null;
+  const routerGapStart = routerStartRef.current?.gap;
   // The engine names unnamed parts "Part #3", "Disc #4" …; show the kind word in the user's language.
   const showPartLabel = (label: string) =>
     label.replace(/^(Part|Disc|Ellipse|Spline|Contour|Block) #/, (_m, kind: string) => `${__tr(kind, 'nestPart')} #`);
@@ -600,12 +613,22 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const initialPreset = useMemo(() => pickBestPresetForParts(composite.parts), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Sheet & spacing settings
-  const sheetTouchedRef = useRef(restored?.sheetWStr !== undefined);
-  const [presetId, setPresetId] = useState<string>(restored?.presetId ?? initialPreset.id);
-  const [sheetWStr, setSheetWStr] = useState<string>(restored?.sheetWStr ?? String(initialPreset.width));
-  const [sheetHStr, setSheetHStr] = useState<string>(restored?.sheetHStr ?? String(initialPreset.height));
-  const [spacingStr, setSpacingStr] = useState<string>(restored?.spacingStr ?? String(camDefaults.partSpacing));
-  const [marginStr, setMarginStr] = useState<string>(restored?.marginStr ?? String(camDefaults.partSpacing));
+  const againSheet = again?.sheet ?? null;
+  const sheetTouchedRef = useRef(restored?.sheetWStr !== undefined || againSheet !== null);
+  const [presetId, setPresetId] = useState<string>(() => {
+    if (!againSheet) return restored?.presetId ?? initialPreset.id;
+    const same = presets.find((pr) => Math.abs(pr.width - againSheet.w) < 1e-9 && Math.abs(pr.height - againSheet.h) < 1e-9);
+    return same?.id ?? 'custom';
+  });
+  const [sheetWStr, setSheetWStr] = useState<string>(againSheet ? String(Number(againSheet.w.toPrecision(10))) : restored?.sheetWStr ?? String(initialPreset.width));
+  const [sheetHStr, setSheetHStr] = useState<string>(againSheet ? String(Number(againSheet.h.toPrecision(10))) : restored?.sheetHStr ?? String(initialPreset.height));
+  const [spacingStr, setSpacingStr] = useState<string>(
+    // A gap the user set in this session (kept draft) wins over the router's suggestion; "Nest again" asks for its gap
+    again ? String(again.gap) : restored?.spacingStr ?? String(routerGapStart ?? camDefaults.partSpacing),
+  );
+  const [marginStr, setMarginStr] = useState<string>(
+    again ? String(again.margin) : restored?.marginStr ?? String(routerGapStart ?? camDefaults.partSpacing),
+  );
   const [kerfStr, setKerfStr] = useState<string>(restored?.kerfStr ?? '0');
 
   const sheetW = parsePositiveNum(sheetWStr, camDefaults.sheetW);
@@ -661,7 +684,18 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   // Per-part spreadsheet overrides
   const [partEnabled, setPartEnabled] = useState<Record<string, boolean>>(restored?.partEnabled ?? {});
   const isPartOn = useCallback((id: string) => partEnabled[id] ?? !defaultOffParts.has(id), [partEnabled, defaultOffParts]);
-  const [partQty, setPartQty] = useState<Record<string, number>>(restored?.partQty ?? {});
+  const [partQty, setPartQty] = useState<Record<string, number>>(() => {
+    if (!again) return restored?.partQty ?? {};
+    // The earlier nest's quantities, matched by the part's source objects (outer + holes)
+    const key = (ids: readonly string[]) => [...ids].sort().join(',');
+    const byKey = new Map(again.quantities.map((q) => [key(q.sourceIds), q.count]));
+    const out: Record<string, number> = {};
+    for (const p of composite.parts) {
+      const n = byKey.get(key(p.sourceEntityIds));
+      if (n !== undefined) out[p.id] = n;
+    }
+    return out;
+  });
   const [qtyDrafts, setQtyDrafts] = useState<Record<string, string>>({});
   const [partRot, setPartRot] = useState<Record<string, NestPartRotOverride>>(restored?.partRot ?? {});
   const [partFilter, setPartFilter] = useState('');
@@ -1142,7 +1176,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       quantities,
       drawSheetFrames: remnantOk ? false : drawSheetFrames,
       drawSheetLabels,
-      origin: computeOrigin(doc, placementMode, sheetW, partSpacing),
+      // Nest again: where the earlier nest lay (it is replaced on Apply)
+      origin: again?.origin && placementMode === 'next-to-drawing' ? again.origin : computeOrigin(doc, placementMode, sheetW, partSpacing),
       sheetContour: remnantOk?.contour,
       quality,
       gravity,
@@ -1865,7 +1900,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         }
 
         const existingIds = new Set(d.entities.map((e) => e.id));
-        const kept = removeSourceIds.size > 0 ? d.entities.filter((e) => !removeSourceIds.has(e.id)) : d.entities;
+        // Nest again (from CNC / CAM Studio): the earlier nest and its kerf toolpaths give way to the new one
+        const base = again ? withoutNestRun(d, again.run).entities : d.entities;
+        const kept = removeSourceIds.size > 0 ? base.filter((e) => !removeSourceIds.has(e.id)) : base;
         const freshRaw = res.addedEntities.filter((e) => !existingIds.has(e.id));
 
         const prepared = prepareAppliedNestEntitiesAndLayers(
@@ -2445,6 +2482,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
               <label className="nest-inline-field nest-num-sm" title={__tr("Minimum gap between adjacent parts")}>
                 <span>{__tr("Gap")}</span>
                 <NumberInput
+                  data-testid="nest-gap"
                   min="0"
                   step={gapStep}
                   value={spacingStr}
@@ -2731,6 +2769,19 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                     </button>
                   )}
                 </div>
+              </div>
+            )}
+
+            {again && (
+              <div className="nest-undo-strip" data-testid="nest-again-note" role="status">
+                <span>
+                  {camNestAgainNoteText(
+                    again.gap,
+                    doc.settings.units,
+                    again.quantities.reduce((n, q) => n + q.count, 0),
+                    lang,
+                  )}
+                </span>
               </div>
             )}
 
