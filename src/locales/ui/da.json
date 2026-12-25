@@ -9997,5 +9997,15 @@
   "1 hole is smaller than the Ø{v2} {v3} router bit and is left out of the G-code (a laser / plasma file still includes it) — use a smaller bit, or widen it in the drawing.": "1 hul er mindre end fræseren Ø{v2} {v3} og udelades fra G-koden (en laser- eller plasmafil medtager det stadig). Brug et mindre værktøj, eller gør det bredere på tegningen.",
   "{v0} holes are smaller than the Ø{v2} {v3} router bit and are left out of the G-code (a laser / plasma file still includes them) — use a smaller bit, or widen them in the drawing.": "{v0} huller er mindre end fræseren Ø{v2} {v3} og udelades fra G-koden (en laser- eller plasmafil medtager dem stadig). Brug et mindre værktøj, eller gør dem bredere på tegningen.",
   "1 hole is smaller than the cutter and is NOT cut — use a smaller bit, or widen it in the drawing.": "1 hul er mindre end værktøjet og skæres IKKE. Brug et mindre værktøj, eller gør det bredere på tegningen.",
-  "{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.": "{v0} huller er mindre end værktøjet og skæres IKKE. Brug et mindre værktøj, eller gør dem bredere på tegningen."
+  "{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.": "{v0} huller er mindre end værktøjet og skæres IKKE. Brug et mindre værktøj, eller gør dem bredere på tegningen.",
+  "1 pass": "1 gennemløb",
+  "{v0} passes": "{v0} gennemløb",
+  "T{v0} Ø{v1} {v3} · cuts {v2} {v3} deep ({v4}) — {v6} {v3} less than the {v5} {v3} sheet (does not cut through).": "T{v0} Ø{v1} {v3} · fræser {v2} {v3} ned ({v4}) — {v6} {v3} mindre end pladen på {v5} {v3} (skærer ikke igennem).",
+  "T{v0} Ø{v1} {v3} · cuts {v2} {v3} deep ({v4}) — {v6} {v3} deeper than the {v5} {v3} sheet (cuts through).": "T{v0} Ø{v1} {v3} · fræser {v2} {v3} ned ({v4}) — {v6} {v3} dybere end pladen på {v5} {v3} (skærer igennem).",
+  "T{v0} Ø{v1} {v3} · cuts {v2} {v3} deep ({v4}) — {v6} {v3} deeper than the {v5} {v3} sheet (cuts deeply into the spoilboard).": "T{v0} Ø{v1} {v3} · fræser {v2} {v3} ned ({v4}) — {v6} {v3} dybere end pladen på {v5} {v3} (skærer dybt ned i offerpladen).",
+  "T{v0} Ø{v1} {v3} · cuts {v2} {v3} deep ({v4}) — matches the {v5} {v3} sheet thickness (add a small margin to cut cleanly through).": "T{v0} Ø{v1} {v3} · fræser {v2} {v3} ned ({v4}) — svarer til pladen på {v5} {v3} (læg lidt ekstra til for at skære rent igennem).",
+  "T{v0} Ø{v1} {v3} · cuts {v2} {v3} deep ({v4}) — enter sheet thickness to check whether it cuts through.": "T{v0} Ø{v1} {v3} · fræser {v2} {v3} ned ({v4}) — indtast pladetykkelse for at se, om det skærer igennem.",
+  "Set depth to {v0} {v1} (cut through)": "Sæt dybde til {v0} {v1} (skær igennem)",
+  "Confirm bit and depth before saving: T{v0} Ø{v1} {v3}, cut depth {v2} {v3} ({v4})": "Bekræft værktøj og dybde før gem: T{v0} Ø{v1} {v3}, skæredybde {v2} {v3} ({v4})",
+  "Check and confirm the bit (T{v0} Ø{v1} {v3}) and cut depth ({v2} {v3}) in step 4 before saving the first G-code file.": "Kontrollér og bekræft værktøj (T{v0} Ø{v1} {v3}) og skæredybde ({v2} {v3}) i trin 4, før den første G-kodefil gemmes."
 }

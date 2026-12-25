@@ -9957,5 +9957,15 @@
   "1 hole is smaller than the Ø{v2} {v3} router bit and is left out of the G-code (a laser / plasma file still includes it) — use a smaller bit, or widen it in the drawing.": "1 agujero es más pequeño que la fresa de Ø{v2} {v3} y queda fuera del G-code (un archivo de láser / plasma sí lo incluye) — use una fresa más pequeña o amplíelo en el dibujo.",
   "{v0} holes are smaller than the Ø{v2} {v3} router bit and are left out of the G-code (a laser / plasma file still includes them) — use a smaller bit, or widen them in the drawing.": "{v0} agujeros son más pequeños que la fresa de Ø{v2} {v3} y quedan fuera del G-code (un archivo de láser / plasma sí los incluye) — use una fresa más pequeña o amplíelos en el dibujo.",
   "1 hole is smaller than the cutter and is NOT cut — use a smaller bit, or widen it in the drawing.": "1 agujero es más pequeño que la herramienta y NO se corta — use una fresa más pequeña o amplíelo en el dibujo.",
-  "{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.": "{v0} agujeros son más pequeños que la herramienta y NO se cortan — use una fresa más pequeña o amplíelos en el dibujo."
+  "{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.": "{v0} agujeros son más pequeños que la herramienta y NO se cortan — use una fresa más pequeña o amplíelos en el dibujo.",
+  "1 pass": "1 pasada",
+  "{v0} passes": "{v0} pasadas",
+  "T{v0} Ø{v1} {v3} · cuts {v2} {v3} deep ({v4}) — {v6} {v3} less than the {v5} {v3} sheet (does not cut through).": "T{v0} Ø{v1} {v3} · fresa {v2} {v3} de profundidad ({v4}) — {v6} {v3} menos que la plancha de {v5} {v3} (no atraviesa el material).",
+  "T{v0} Ø{v1} {v3} · cuts {v2} {v3} deep ({v4}) — {v6} {v3} deeper than the {v5} {v3} sheet (cuts through).": "T{v0} Ø{v1} {v3} · fresa {v2} {v3} de profundidad ({v4}) — {v6} {v3} más profundo que la plancha de {v5} {v3} (corte pasante).",
+  "T{v0} Ø{v1} {v3} · cuts {v2} {v3} deep ({v4}) — {v6} {v3} deeper than the {v5} {v3} sheet (cuts deeply into the spoilboard).": "T{v0} Ø{v1} {v3} · fresa {v2} {v3} de profundidad ({v4}) — {v6} {v3} más profundo que la plancha de {v5} {v3} (corta profundamente en la cama de sacrificio).",
+  "T{v0} Ø{v1} {v3} · cuts {v2} {v3} deep ({v4}) — matches the {v5} {v3} sheet thickness (add a small margin to cut cleanly through).": "T{v0} Ø{v1} {v3} · fresa {v2} {v3} de profundidad ({v4}) — coincide con el espesor de {v5} {v3} (añada un pequeño margen para atravesar limpiamente).",
+  "T{v0} Ø{v1} {v3} · cuts {v2} {v3} deep ({v4}) — enter sheet thickness to check whether it cuts through.": "T{v0} Ø{v1} {v3} · fresa {v2} {v3} de profundidad ({v4}) — introduzca el espesor de la plancha para comprobar si atraviesa.",
+  "Set depth to {v0} {v1} (cut through)": "Fijar profundidad en {v0} {v1} (corte pasante)",
+  "Confirm bit and depth before saving: T{v0} Ø{v1} {v3}, cut depth {v2} {v3} ({v4})": "Confirmar fresa y profundidad antes de guardar: T{v0} Ø{v1} {v3}, profundidad {v2} {v3} ({v4})",
+  "Check and confirm the bit (T{v0} Ø{v1} {v3}) and cut depth ({v2} {v3}) in step 4 before saving the first G-code file.": "Compruebe y confirme la fresa (T{v0} Ø{v1} {v3}) y la profundidad de corte ({v2} {v3}) en el paso 4 antes de guardar el primer archivo G-code."
 }
