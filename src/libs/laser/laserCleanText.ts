@@ -259,6 +259,17 @@ export const LC_STUDIO = {
   notesKeep: key('Keep on the bend layer'),
   notesRemove: key('Remove notes'),
   removed: key('removed {count}:'),
+  /** What happens to each layer, above the file list (laser-lagnavne-01). */
+  planAria: key('What happens to each layer'),
+  planCut: key('Cut: {layers}'),
+  planEngrave: key('Engraved: {layers}'),
+  planBend: key('Bend lines: {layers}'),
+  planRemoved: key('Left out: {layers}'),
+  planUnknown: key('{name}: unknown layer name, cut for now.'),
+  planMerged: key('The saved file puts all cut layers on {layer}. Apply to Drawing keeps their names.'),
+  planRenamed: key('{name} is called {file} in the file.'),
+  planChange: key('Change a layer'),
+  planRoleAria: key('What happens to layer {name}'),
   custom: key('your layer/colour rules'),
   unsupported: key('unsupported'),
   nothingRemoved: key('nothing removed'),
@@ -283,6 +294,15 @@ export const LC_STUDIO = {
     'names-only': key('Conservative (names, types & linetypes only — no geometry guessing)'),
   } as Record<string, string>,
 } as const;
+
+/** The role buttons of a layer (own context: »Cut« here is a verb, not the column header). */
+export const LASER_LAYER_ROLE_CTX = 'laserLayerRole';
+export const LASER_LAYER_ROLE_TEXT = { cut: 'Cut', engrave: 'Engrave', remove: 'Leave out' } as const;
+
+/** A role button's label in `lang`. */
+export function laserLayerRoleText(role: keyof typeof LASER_LAYER_ROLE_TEXT, lang: AppLanguage): string {
+  return trFmt(LASER_LAYER_ROLE_TEXT[role], {}, lang, LASER_LAYER_ROLE_CTX);
+}
 
 /** The rule's label and description in `lang`. */
 export function laserRuleText(r: { label: string; description: string }, lang: AppLanguage): { label: string; description: string } {

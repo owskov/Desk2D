@@ -9693,6 +9693,13 @@ body {
 .laser-settings input[type="text"] { width: 150px; }
 .laser-settings input.laser-short { width: 64px; }
 .laser-rules { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.laser-layer-plan { display: flex; flex-direction: column; gap: 2px; padding: 5px 8px; border-bottom: 1px solid var(--border); font-size: 11.5px; }
+.laser-layer-plan > div { overflow-wrap: anywhere; }
+.laser-plan-unknown { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 4px 6px; margin-top: 2px; border: 1px solid #f59e0b; border-radius: 4px; }
+.laser-plan-change summary { cursor: pointer; color: var(--text-dim); }
+.laser-plan-change ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 3px 10px; max-height: 120px; overflow: auto; list-style: none; margin: 4px 0 0; padding: 2px 4px; }
+.laser-plan-change li { display: flex; justify-content: space-between; align-items: center; gap: 6px; min-width: 0; }
+.laser-plan-change li > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .laser-batch-layers { padding: 5px 8px; border-bottom: 1px solid var(--border); }
 .laser-batch-layers summary { cursor: pointer; font-weight: 600; }
 .laser-batch-layers p { margin: 4px 0; }
