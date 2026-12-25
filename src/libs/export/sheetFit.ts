@@ -6,13 +6,15 @@ import { layoutModelWindowPt, modelPlotExtents, PDF_PT_PER_MM, unitToMm } from '
 // Uses the PDF's own model window and extents, so the warning and the PDF can never disagree.
 
 type Extents = NonNullable<ReturnType<typeof modelPlotExtents>>;
-type SheetChoice = Pick<LayoutConfig, 'paperSize' | 'orientation' | 'showTitleBlock' | 'scale'>;
+type SheetChoice = Pick<LayoutConfig, 'paperSize' | 'orientation' | 'showTitleBlock' | 'scale' | 'pageMargin'>;
 
 export interface SheetFitIssue {
   /** Size the drawing needs on paper at the chosen scale (mm). */
   needMm: { width: number; height: number };
   /** Free drawing area on the sheet (mm). */
   freeMm: { width: number; height: number };
+  /** True when switching to Full page (0 mm margin) makes the drawing fit on the same paper at the chosen scale. */
+  fullPage?: boolean;
   /** The other orientation of the same paper, when that fits. */
   turn?: 'portrait' | 'landscape';
   /** The smallest larger paper of the same family that fits (either orientation, the current one first). */
@@ -31,7 +33,7 @@ const STANDARD_SCALES = [0.1, 0.2, 0.25, 0.5, 1, 2, 2.5, 5, 10, 20, 25, 50, 100,
 const SLACK_MM = 0.5;
 
 /** Free model-window area of a sheet without viewports, in mm. */
-export function sheetFreeAreaMm(layout: Pick<LayoutConfig, 'paperSize' | 'orientation' | 'showTitleBlock'>): { width: number; height: number } {
+export function sheetFreeAreaMm(layout: Pick<LayoutConfig, 'paperSize' | 'orientation' | 'showTitleBlock' | 'pageMargin'>): { width: number; height: number } {
   const r = layoutModelWindowPt(layout);
   return { width: r.width / PDF_PT_PER_MM, height: r.height / PDF_PT_PER_MM };
 }
@@ -60,6 +62,8 @@ export function checkSheetFit(
   if (fits(resolvedExtents, mmPerUnit, layout)) return null;
   const free = sheetFreeAreaMm(layout);
   const k = mmPerUnit / layout.scale;
+  const fullPage =
+    layout.pageMargin !== 'full' && fits(resolvedExtents, mmPerUnit, { ...layout, pageMargin: 'full' }) ? true : undefined;
   const other: 'portrait' | 'landscape' = layout.orientation === 'landscape' ? 'portrait' : 'landscape';
   const turn = fits(resolvedExtents, mmPerUnit, { ...layout, orientation: other }) ? other : undefined;
   const family = ISO.includes(layout.paperSize) ? ISO : IMPERIAL;
@@ -91,6 +95,7 @@ export function checkSheetFit(
     empty,
     needMm: { width: (resolvedExtents.maxX - resolvedExtents.minX) * k, height: (resolvedExtents.maxY - resolvedExtents.minY) * k },
     freeMm: free,
+    fullPage,
     turn,
     larger,
     scale,

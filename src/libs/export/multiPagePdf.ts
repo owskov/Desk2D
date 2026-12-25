@@ -2659,14 +2659,24 @@ export function modelPlotExtents(doc: CadDocument, frozenLayers: readonly string
   return plotExtents(doc, doc.entities, { frozenLayers, bounds: (e) => pointMarkBBox(e, doc) });
 }
 
-/** The model window of a sheet without viewports, in PDF points: inside the border, above the title block. */
-export function layoutModelWindowPt(layout: Pick<LayoutConfig, 'paperSize' | 'orientation' | 'showTitleBlock'>): { x: number; y: number; width: number; height: number } {
+/** The model window of a sheet without viewports, in PDF points: inside the border, above the title block (or edge-to-edge in Full page mode). */
+export function layoutModelWindowPt(
+  layout: Pick<LayoutConfig, 'paperSize' | 'orientation' | 'showTitleBlock' | 'pageMargin'>,
+): { x: number; y: number; width: number; height: number } {
   const paper = PAPER_SIZES_MM[layout.paperSize] ?? PAPER_SIZES_MM.A3;
   const long = Math.max(paper.width, paper.height);
   const short = Math.min(paper.width, paper.height);
   const pageW = (layout.orientation === 'landscape' ? long : short) * MM_TO_PT;
   const pageH = (layout.orientation === 'landscape' ? short : long) * MM_TO_PT;
   const titleH = layout.showTitleBlock ? TITLE_BLOCK_PT : 0;
+  if (layout.pageMargin === 'full') {
+    return {
+      x: 0,
+      y: titleH,
+      width: Math.max(20, pageW),
+      height: Math.max(20, pageH - titleH),
+    };
+  }
   return {
     x: MARGIN_PT + 4,
     y: MARGIN_PT + titleH + 4,
@@ -2831,18 +2841,19 @@ function renderTitleBlock(
   lang: AppLanguage = 'en',
 ): void {
   const L = titleBlockLabels(lang);
-  const y = MARGIN_PT;
-  const w = pageW - 2 * MARGIN_PT;
+  const marginPt = layout.pageMargin === 'full' ? 0 : MARGIN_PT;
+  const y = marginPt;
+  const w = pageW - 2 * marginPt;
   const h = TITLE_BLOCK_PT;
-  const col1 = MARGIN_PT + w * 0.48;
-  const col2 = MARGIN_PT + w * 0.72;
-  const col3 = MARGIN_PT + w * 0.88;
+  const col1 = marginPt + w * 0.48;
+  const col2 = marginPt + w * 0.72;
+  const col3 = marginPt + w * 0.88;
 
-  ops.push('1 1 1 rg', `${n(MARGIN_PT)} ${n(y)} ${n(w)} ${n(h)} re f`);
+  ops.push('1 1 1 rg', `${n(marginPt)} ${n(y)} ${n(w)} ${n(h)} re f`);
   ops.push(`${colorOps('#1f242e')} [] 0 d 0.75 w`);
-  ops.push(`${n(MARGIN_PT)} ${n(y)} ${n(w)} ${n(h)} re S`);
+  ops.push(`${n(marginPt)} ${n(y)} ${n(w)} ${n(h)} re S`);
   for (const x of [col1, col2, col3]) ops.push(`${n(x)} ${n(y)} m ${n(x)} ${n(y + h)} l S`);
-  ops.push(`${n(col1)} ${n(y + h * 0.5)} m ${n(MARGIN_PT + w)} ${n(y + h * 0.5)} l S`);
+  ops.push(`${n(col1)} ${n(y + h * 0.5)} m ${n(marginPt + w)} ${n(y + h * 0.5)} l S`);
 
   const footer = L.footer(autoLayoutNameForPaper(layout.name, layout.paperSize), sheet, sheetCount);
   for (const item of titleBlockTexts(doc, layout, pageW, footer, lang)) ops.push(textOp(item.text, item.x, item.y, item.sizePt, item.bold));
@@ -2897,8 +2908,8 @@ function renderLayoutPage(
     renderModelWindow(areaCtx, ops, rect, layout.scale, null, [], undefined, imageRegistry, ocgByLayer, 'plot', windowBox);
   }
 
-  // Page border & Title Block (a sheet with its own title block keeps its own frame: nothing of Desk2D's on top)
-  if (layout.showTitleBlock || !sheetHasOwnTitleArea(doc, layout)) {
+  // Page border & Title Block (a sheet with its own title block or Full page mode keeps no Desk2D outer frame)
+  if (layout.pageMargin !== 'full' && (layout.showTitleBlock || !sheetHasOwnTitleArea(doc, layout))) {
     ops.push(`${colorOps('#1f242e')} [] 0 d 1 w`);
     ops.push(`${n(MARGIN_PT)} ${n(MARGIN_PT)} ${n(pageW - 2 * MARGIN_PT)} ${n(pageH - 2 * MARGIN_PT)} re S`);
   }

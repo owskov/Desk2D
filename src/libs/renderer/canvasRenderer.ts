@@ -3917,11 +3917,12 @@ export function renderPaperSpaceLayout(
   ctx.fillRect(sx, sy, sheetW, sheetH);
   ctx.restore();
 
-  const margin = 10 * pxPerMm;
+  const isFullPage = layout.pageMargin === 'full';
+  const margin = isFullPage ? 0 : 10 * pxPerMm;
   // The sheet exactly as the PDF lays it out, on the canvas and in the PDF dialog's preview alike: a 22 mm title block
-  // and the model window 4 pt inside the border, also when zoomed out (pdf-alle-ark-01: no taller band on screen).
+  // and the model window 4 pt inside the border (or edge-to-edge in Full page mode), also when zoomed out.
   const tbH = layout.showTitleBlock ? 22 * pxPerMm : 0;
-  const inset = (4 / 72) * 25.4 * pxPerMm;
+  const inset = isFullPage ? 0 : (4 / 72) * 25.4 * pxPerMm;
   const drawX = sx + margin + inset;
   const drawY = sy + margin + inset;
   const drawW = sheetW - margin * 2 - 2 * inset;
@@ -4134,11 +4135,11 @@ export function renderPaperSpaceLayout(
     }
   }
 
-  // Outer engineering border (as on paper: none on a sheet with its own title block and frame)
+  // Outer engineering border (as on paper: none in Full page mode or on a sheet with its own title block and frame)
   ctx.save();
   ctx.strokeStyle = '#1e293b';
   ctx.lineWidth = 1.4;
-  if (layout.showTitleBlock || !sheetHasOwnTitleArea(doc, layout)) {
+  if (!isFullPage && (layout.showTitleBlock || !sheetHasOwnTitleArea(doc, layout))) {
     ctx.strokeRect(sx + margin, sy + margin, sheetW - margin * 2, sheetH - margin * 2);
   }
 

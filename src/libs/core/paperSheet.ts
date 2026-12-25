@@ -271,7 +271,7 @@ export function titleBlockTexts(
   today = new Date().toISOString().slice(0, 10),
 ): TitleBlockText[] {
   const L = titleBlockLabels(lang);
-  const margin = PAPER_SHEET_MARGIN_MM * PT_PER_MM;
+  const margin = layout.pageMargin === 'full' ? 0 : PAPER_SHEET_MARGIN_MM * PT_PER_MM;
   const y = margin;
   const w = pageWidthPt - 2 * margin;
   const h = TITLE_HEIGHT_MM * PT_PER_MM;

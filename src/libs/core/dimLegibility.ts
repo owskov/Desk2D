@@ -98,10 +98,11 @@ export function plotScalesForLayout(
   const short = Math.min(paper.width, paper.height);
   const w = layout.orientation === 'landscape' ? long : short;
   const h = layout.orientation === 'landscape' ? short : long;
+  const isFullPage = layout.pageMargin === 'full';
   const fit = estimateFit(
     areaDoc,
-    w - 2 * SHEET_MARGIN_MM - 3,
-    h - 2 * SHEET_MARGIN_MM - (layout.showTitleBlock ? TITLE_BLOCK_MM : 0) - 3,
+    isFullPage ? w : w - 2 * SHEET_MARGIN_MM - 3,
+    isFullPage ? h - (layout.showTitleBlock ? TITLE_BLOCK_MM : 0) : h - 2 * SHEET_MARGIN_MM - (layout.showTitleBlock ? TITLE_BLOCK_MM : 0) - 3,
     windowBox,
   );
   return fit ? [fit] : [];

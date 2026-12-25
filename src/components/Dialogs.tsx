@@ -1083,15 +1083,15 @@ const PlotModal: React.FC<{
   const precheckIssues = useMemo(() => precheckAll.filter((c) => isPlotPrecheckIssue(c, doc)), [precheckAll, doc]);
   // Printed size of dimension text/arrows at the chosen scale (ISO 3098-1 floor 1.8 mm).
   // Only the fields that change the printed scale (typing a title must not rescan a large drawing).
-  const { scale: cfgScale, paperSize: cfgPaper, orientation: cfgOrient, tiledPrint: cfgTiled, tileScale: cfgTileScale, viewports: cfgVps, showTitleBlock: cfgTb } = cfg;
+  const { scale: cfgScale, paperSize: cfgPaper, orientation: cfgOrient, tiledPrint: cfgTiled, tileScale: cfgTileScale, viewports: cfgVps, showTitleBlock: cfgTb, pageMargin: cfgMargin } = cfg;
   const dimCheck = useMemo(
     () =>
       checkDimLegibility(
         doc,
-        { ...initial, scale: cfgScale, paperSize: cfgPaper, orientation: cfgOrient, tiledPrint: cfgTiled, tileScale: cfgTileScale, viewports: cfgVps, showTitleBlock: cfgTb },
+        { ...initial, scale: cfgScale, paperSize: cfgPaper, orientation: cfgOrient, tiledPrint: cfgTiled, tileScale: cfgTileScale, viewports: cfgVps, showTitleBlock: cfgTb, pageMargin: cfgMargin },
         effectivePlotArea,
       ),
-    [doc, initial, cfgScale, cfgPaper, cfgOrient, cfgTiled, cfgTileScale, cfgVps, cfgTb, effectivePlotArea],
+    [doc, initial, cfgScale, cfgPaper, cfgOrient, cfgTiled, cfgTileScale, cfgVps, cfgTb, cfgMargin, effectivePlotArea],
   );
   const [dimFixedTo, setDimFixedTo] = useState<number | null>(null);
   const fmtMm = (mm: number) =>
@@ -1139,8 +1139,8 @@ const PlotModal: React.FC<{
   const plotDoc = useMemo(() => (plotSheetsOnly ? nestSheetsOnlyDoc(doc) : doc), [doc, plotSheetsOnly]);
   const plotExtents = useMemo(() => (effectivePlotArea ? undefined : modelPlotExtents(plotDoc)), [plotDoc, effectivePlotArea]);
   const sheetFit = useMemo(
-    () => checkSheetFit(plotDoc, { paperSize: cfgPaper, orientation: cfgOrient, showTitleBlock: cfgTb, scale: cfgScale, tiledPrint: cfgTiled, viewports: cfgVps }, plotExtents, effectivePlotArea),
-    [plotDoc, plotExtents, cfgPaper, cfgOrient, cfgTb, cfgScale, cfgTiled, cfgVps, effectivePlotArea],
+    () => checkSheetFit(plotDoc, { paperSize: cfgPaper, orientation: cfgOrient, showTitleBlock: cfgTb, scale: cfgScale, tiledPrint: cfgTiled, viewports: cfgVps, pageMargin: cfgMargin }, plotExtents, effectivePlotArea),
+    [plotDoc, plotExtents, cfgPaper, cfgOrient, cfgTb, cfgScale, cfgTiled, cfgVps, cfgMargin, effectivePlotArea],
   );
   // Every object is on a Plot-off (DEFPOINTS), hidden or frozen layer: the PDF would be an empty sheet.
   const { paperEntities: cfgPaperEntities } = cfg;
@@ -1292,6 +1292,16 @@ const PlotModal: React.FC<{
                   })}
               </span>
               <span className="plot-sheet-fit-fixes">
+                {sheetFit.fullPage && (
+                  <button
+                    type="button"
+                    className="mini-btn accent"
+                    data-testid="plot-fit-full-page"
+                    onClick={() => setCfg({ ...cfg, pageMargin: 'full' })}
+                  >
+                    {tr('Full page (0 mm margin)')}
+                  </button>
+                )}
                 {sheetFit.turn && (
                   <button type="button" className="mini-btn accent" data-testid="plot-fit-turn" onClick={() => setCfg({ ...cfg, orientation: sheetFit.turn! })}>
                     {tr(sheetFit.turn === 'portrait' ? 'Portrait sheet' : 'Landscape sheet')}
@@ -1511,6 +1521,19 @@ const PlotModal: React.FC<{
                   {tr('Type the scale as 50 or 1:50 (0 = Fit to paper).')}
                 </span>
               )}
+            </label>
+          )}
+          {!hasViewports && !cfg.tiledPrint && (
+            <label>
+              {tr('Margins')}
+              <select
+                data-testid="plot-page-margin"
+                value={cfg.pageMargin ?? 'standard'}
+                onChange={(e) => setCfg({ ...cfg, pageMargin: e.target.value as 'standard' | 'full' })}
+              >
+                <option value="standard">{tr('Standard (10 mm)')}</option>
+                <option value="full">{tr('Full page (0 mm)')}</option>
+              </select>
             </label>
           )}
           <label>

@@ -18,7 +18,7 @@ import type { LayoutConfig, PlotAreaChoice } from './types';
 
 /** The page choices the PDF dialog shows. */
 export const PLOT_CHOICE_FIELDS = [
-  'name', 'paperSize', 'orientation', 'scale', 'monochrome', 'autoDarkenLightColors', 'showTitleBlock', 'title', 'autoTitle',
+  'name', 'paperSize', 'orientation', 'scale', 'monochrome', 'autoDarkenLightColors', 'pageMargin', 'showTitleBlock', 'title', 'autoTitle',
   'drawingNumber', 'author', 'revision', 'includeLayers', 'pdfA', 'tiledPrint', 'tileOverlapMm', 'tileCropMarks', 'tileScale',
 ] as const satisfies readonly (keyof LayoutConfig)[];
 type ChoiceField = (typeof PLOT_CHOICE_FIELDS)[number];
