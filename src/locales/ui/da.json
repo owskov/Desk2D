@@ -10309,5 +10309,10 @@
   "LENGTHEN: Enter a delta length first (positive or negative), then click an object.": "LENGTHEN: Indtast først en længdeændring (positiv eller negativ), og klik derefter på et objekt.",
   "LENGTHEN: Enter a percentage greater than 0 first, then click an object.": "LENGTHEN: Indtast først en procent større end 0, og klik derefter på et objekt.",
   "LENGTHEN: Enter a total length greater than 0 first, then click an object.": "LENGTHEN: Indtast først en samlet længde større end 0, og klik derefter på et objekt.",
-  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: Laget \"{layer}\" i vedhæftede referencer ændres ikke."
+  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: Laget \"{layer}\" i vedhæftede referencer ændres ikke.",
+  "{cmd}: Undid last step.": "{cmd}: Fortrød sidste trin.",
+  "{cmd}: Nothing to undo in this command. Press Esc to exit.": "{cmd}: Intet at fortryde i denne kommando. Tryk Esc for at afslutte.",
+  "{cmd}: First pick cleared.": "{cmd}: Første valg er ryddet.",
+  "{cmd}: Base point cleared.": "{cmd}: Basispunkt er ryddet.",
+  "{cmd}: Returned to object selection.": "{cmd}: Tilbage til valg af objekter."
 }

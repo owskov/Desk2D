@@ -1,4 +1,5 @@
 import { isMutantActive } from '@core/testHooks';
+import { isRepeatingUndoCommand, STEP_UNDO_CMDS } from './commandUndoGuard';
 import { LIST_REPORT_HEADER, overkillScope, overkillSummary, purgeRemovedText } from '@core/commandDisplay';
 import { spaceEntities } from '@core/spaceEntities';
 import {
@@ -301,6 +302,30 @@ export interface CommandOptionChip {
   colorSwatches?: readonly string[];
 }
 
+export interface CommandUndoProgress {
+  step?: number;
+  points?: Point2D[];
+  basePoint?: Point2D | null;
+  numbers?: number[];
+  prompt?: string;
+  options?: CommandOptionChip[];
+  placeStampPlaced?: number;
+  roomTagMarks?: ActiveCommandState['roomTagMarks'];
+  pendingText?: string;
+  lineSegmentIds?: string[];
+  lineStartSuppressedHistory?: boolean[];
+  lineStartSnapHistory?: (SnapResult | null)[];
+  lineStartTypedHistory?: boolean[];
+  startSnap?: SnapResult | null;
+  startWasTyped?: boolean;
+  suppressedVertices?: number[];
+}
+
+export interface CommandUndoEntry {
+  before: CommandUndoProgress;
+  after: CommandUndoProgress;
+}
+
 export interface ActiveCommandState {
   name: string;
   step: number;
@@ -419,6 +444,10 @@ export interface ActiveCommandState {
   ghostEntities?: CadEntity[];
   /** Immutable source entities used to build a Power Edit confirmation preview. */
   previewSources?: readonly CadEntity[];
+  /** Repeating commands: per-step snapshots pushed inside this command so Ctrl+Z / U stays in the command. */
+  commandUndoHistory?: CommandUndoEntry[];
+  /** Repeating commands / LINE: entries undone inside this command so an immediate Ctrl+Y keeps command state in sync. */
+  commandRedoHistory?: CommandUndoEntry[];
 }
 
 /**
@@ -3684,6 +3713,409 @@ function newDimLayer(doc: CadDocument, cmd: string): { layer: string; note: stri
   return { layer, note: dimLayerNote(doc, cmd, layer), outcome: dimLayerOutcome(doc, cmd, layer) };
 }
 
+function captureCommandProgress(state: ActiveCommandState): CommandUndoProgress {
+  switch (state.name) {
+    case 'DIMCONTINUE':
+      return {
+        points: state.points.slice(),
+        numbers: state.numbers?.slice(),
+        basePoint: state.basePoint ?? null,
+      };
+    case 'DIMBASELINE':
+      return { numbers: state.numbers?.slice() };
+    case 'PLACEBLOCK':
+      return { step: state.step, basePoint: state.basePoint ?? null };
+    case 'PLACEENTITIES':
+      return {
+        placeStampPlaced: state.placeStamp?.placed ?? 0,
+        prompt: state.prompt,
+        options: state.options,
+      };
+    case 'WALLOPENING':
+    case 'ROOMTAG':
+    case 'WIRECONNECT':
+    case 'SKETCH':
+      return {
+        step: state.step,
+        prompt: state.prompt,
+        options: state.options,
+        roomTagMarks: state.roomTagMarks,
+      };
+    case 'MVIEW':
+      return {
+        numbers: state.numbers?.slice(),
+        prompt: state.prompt,
+        options: state.options,
+        pendingText: state.pendingText,
+      };
+    case 'TRIM':
+    case 'EXTEND':
+      return { step: state.step };
+    case 'LINE':
+      return {
+        step: state.step,
+        points: state.points.slice(),
+        basePoint: state.basePoint ?? null,
+        prompt: state.prompt,
+        options: state.options,
+        lineSegmentIds: state.lineSegmentIds?.slice(),
+        lineStartSuppressedHistory: state.lineStartSuppressedHistory?.slice(),
+        lineStartSnapHistory: state.lineStartSnapHistory?.slice(),
+        lineStartTypedHistory: state.lineStartTypedHistory?.slice(),
+        startSnap: state.startSnap ?? null,
+        startWasTyped: state.startWasTyped,
+        suppressedVertices: state.suppressedVertices?.slice(),
+      };
+    default:
+      return {};
+  }
+}
+
+function applyCommandProgress(state: ActiveCommandState, p: CommandUndoProgress): ActiveCommandState {
+  switch (state.name) {
+    case 'DIMCONTINUE':
+      return {
+        ...state,
+        ...(p.points ? { points: p.points.slice() } : {}),
+        ...(p.numbers ? { numbers: p.numbers.slice() } : {}),
+        ...(p.basePoint !== undefined ? { basePoint: p.basePoint } : {}),
+      };
+    case 'DIMBASELINE':
+      return {
+        ...state,
+        ...(p.numbers ? { numbers: p.numbers.slice() } : {}),
+      };
+    case 'PLACEBLOCK': {
+      const nextStep = p.step ?? Math.max(0, (state.step ?? 0) - 1);
+      const [sx = 1, sy = sx, rot = 0] = state.numbers ?? [];
+      return {
+        ...state,
+        step: nextStep,
+        ...(p.basePoint !== undefined ? { basePoint: p.basePoint } : {}),
+        prompt: placeBlockPrompt(state.pendingText ?? '', sx, sy, rot, nextStep),
+      };
+    }
+    case 'PLACEENTITIES':
+      return {
+        ...state,
+        ...(state.placeStamp && p.placeStampPlaced !== undefined
+          ? { placeStamp: { ...state.placeStamp, placed: p.placeStampPlaced } }
+          : {}),
+        ...(p.prompt !== undefined ? { prompt: p.prompt } : {}),
+        ...(p.options !== undefined ? { options: p.options } : {}),
+      };
+    case 'WALLOPENING':
+    case 'ROOMTAG':
+    case 'WIRECONNECT':
+    case 'SKETCH':
+      return {
+        ...state,
+        ...(p.step !== undefined ? { step: p.step } : {}),
+        ...(p.prompt !== undefined ? { prompt: p.prompt } : {}),
+        ...(p.options !== undefined ? { options: p.options } : {}),
+        ...(p.roomTagMarks !== undefined ? { roomTagMarks: p.roomTagMarks } : {}),
+      };
+    case 'MVIEW': {
+      const curScale = state.numbers?.[0] ?? 0;
+      const nextNums = p.numbers ? [curScale, ...p.numbers.slice(1)] : state.numbers;
+      return {
+        ...state,
+        step: 0,
+        points: [],
+        basePoint: null,
+        ...(nextNums ? { numbers: nextNums } : {}),
+        ...(p.prompt !== undefined ? { prompt: p.prompt } : {}),
+        ...(p.options !== undefined ? { options: p.options } : {}),
+        pendingText: p.pendingText,
+      };
+    }
+    case 'TRIM':
+    case 'EXTEND':
+      return p.step !== undefined ? { ...state, step: p.step } : state;
+    case 'LINE':
+      return {
+        ...state,
+        ...(p.step !== undefined ? { step: p.step } : {}),
+        ...(p.points ? { points: p.points.slice() } : {}),
+        ...(p.basePoint !== undefined ? { basePoint: p.basePoint } : {}),
+        ...(p.prompt !== undefined ? { prompt: p.prompt } : {}),
+        ...(p.options !== undefined ? { options: p.options } : {}),
+        ...(p.lineSegmentIds !== undefined ? { lineSegmentIds: p.lineSegmentIds.slice() } : {}),
+        ...(p.lineStartSuppressedHistory !== undefined ? { lineStartSuppressedHistory: p.lineStartSuppressedHistory.slice() } : {}),
+        ...(p.lineStartSnapHistory !== undefined ? { lineStartSnapHistory: p.lineStartSnapHistory.slice() } : {}),
+        ...(p.lineStartTypedHistory !== undefined ? { lineStartTypedHistory: p.lineStartTypedHistory.slice() } : {}),
+        ...(p.startSnap !== undefined ? { startSnap: p.startSnap } : {}),
+        ...(p.startWasTyped !== undefined ? { startWasTyped: p.startWasTyped } : {}),
+        ...(p.suppressedVertices !== undefined ? { suppressedVertices: p.suppressedVertices.slice() } : {}),
+      };
+    default:
+      return state;
+  }
+}
+
+function withCommandUndoTracking(prevState: ActiveCommandState, res: CommandActionResult): CommandActionResult {
+  const next = res.nextState;
+  if (!next || next.name !== prevState.name) return res;
+  if (res.undoRedo === 'undo') return res;
+  if (prevState.name === 'LINE') {
+    if (res.pushUndo && res.docPatch && next.commandRedoHistory) {
+      return { ...res, nextState: { ...next, commandRedoHistory: undefined } };
+    }
+    if (next.commandRedoHistory === undefined && prevState.commandRedoHistory !== undefined && !res.pushUndo) {
+      return { ...res, nextState: { ...next, commandRedoHistory: prevState.commandRedoHistory } };
+    }
+    return res;
+  }
+  const prevUndo = prevState.commandUndoHistory;
+  const prevRedo = prevState.commandRedoHistory;
+  if (res.pushUndo && res.docPatch && isRepeatingUndoCommand(prevState)) {
+    const entry: CommandUndoEntry = {
+      before: captureCommandProgress(prevState),
+      after: captureCommandProgress(next),
+    };
+    const nextHistory = prevUndo ? [...prevUndo, entry] : [entry];
+    return {
+      ...res,
+      nextState: { ...next, commandUndoHistory: nextHistory, commandRedoHistory: undefined },
+    };
+  }
+  if (
+    (prevUndo !== undefined && next.commandUndoHistory === undefined) ||
+    (prevRedo !== undefined && next.commandRedoHistory === undefined)
+  ) {
+    return {
+      ...res,
+      nextState: {
+        ...next,
+        ...(prevUndo !== undefined && next.commandUndoHistory === undefined ? { commandUndoHistory: prevUndo } : {}),
+        ...(prevRedo !== undefined && next.commandRedoHistory === undefined ? { commandRedoHistory: prevRedo } : {}),
+      },
+    };
+  }
+  return res;
+}
+
+/** Record an externally committed step (e.g. PowerTrim drag in App.tsx) on a repeating command's undo stack. */
+export function recordRepeatingCommandStep(state: ActiveCommandState | null): ActiveCommandState | null {
+  if (!state || !isRepeatingUndoCommand(state)) return state;
+  const before = captureCommandProgress(state);
+  const nextStep = state.name === 'TRIM' || state.name === 'EXTEND' ? state.step + 1 : state.step;
+  const after = state.name === 'TRIM' || state.name === 'EXTEND' ? { ...before, step: nextStep } : before;
+  const entry: CommandUndoEntry = { before, after };
+  return {
+    ...state,
+    step: nextStep,
+    commandUndoHistory: state.commandUndoHistory ? [...state.commandUndoHistory, entry] : [entry],
+    commandRedoHistory: undefined,
+  };
+}
+
+/** Sync active repeating/LINE command state after Ctrl+Y / Redo succeeds while the command is still open. */
+export function redoInActiveCommand(
+  state: ActiveCommandState | null,
+  redoneDoc?: CadDocument,
+): ActiveCommandState | null {
+  if (!state || !state.commandRedoHistory || state.commandRedoHistory.length === 0) return state;
+  const entry = state.commandRedoHistory[state.commandRedoHistory.length - 1];
+  const nextRedo = state.commandRedoHistory.slice(0, -1);
+  if (state.name === 'LINE') {
+    const restored = applyCommandProgress(
+      { ...state, commandRedoHistory: nextRedo.length ? nextRedo : undefined },
+      entry.after,
+    );
+    return redoneDoc ? (syncCommandStateWithDoc(restored, redoneDoc) ?? restored) : restored;
+  }
+  const nextUndo = state.commandUndoHistory ? [...state.commandUndoHistory, entry] : [entry];
+  return applyCommandProgress(
+    {
+      ...state,
+      notice: undefined,
+      commandUndoHistory: nextUndo,
+      commandRedoHistory: nextRedo.length ? nextRedo : undefined,
+    },
+    entry.after,
+  );
+}
+
+function tryHandleInCommandUndo(
+  state: ActiveCommandState,
+  doc: CadDocument,
+  fromCtrlZ: boolean,
+): CommandActionResult | null {
+  // Literal text / value sub-modes: typed 'U' is handled by the command's own parser, while Ctrl+Z (with empty CLI)
+  // backs out of the sub-mode cleanly without touching prior drawing history.
+  if (!fromCtrlZ) {
+    if (state.name === 'FILLET' && state.mode === 'R') return null;
+    if (state.name === 'CHAMFER' && (state.mode === 'D1' || state.mode === 'D2')) return null;
+    if (state.name === 'ROOMTAG' && (state.mode === 'NAME' || state.mode === 'WIDTH')) return null;
+    if (state.name === 'PLACEBLOCK' && (state.mode === 'ROTATE_INPUT' || state.mode === 'SCALE_INPUT')) return null;
+    if (state.name === 'SKETCHDIM' && (state.mode === 'VALUE' || state.mode === 'PLACE')) return null;
+  }
+
+  // Point-by-point drawing/selection commands keep their own per-point undo when points/vertices exist;
+  // at 0 placed points (and no committed SKETCH strokes), stay in the command without touching earlier work.
+  if (STEP_UNDO_CMDS.has(state.name)) {
+    const hasOwnPoints =
+      state.name === 'PLINE'
+        ? (state.polyVerts?.length ?? 0) > 0
+        : state.points.length > 0;
+    if (hasOwnPoints) return null;
+    if (state.name !== 'SKETCH' || !(state.commandUndoHistory?.length)) {
+      const clean = clearCommandPointModifier(state)!;
+      return {
+        nextState: clean,
+        logs: [`${clean.name}: Nothing to undo in this command. Press Esc to exit.`],
+      };
+    }
+  }
+
+  if (!isRepeatingUndoCommand(state)) return null;
+  const clean = clearCommandPointModifier(state)!;
+
+  // 1. Clear uncommitted partial picks or sub-modes first (preserving any earlier committed steps in this command).
+  if (clean.name === 'FILLET') {
+    const radius = clean.numbers?.[0] ?? doc.settings.filletRadius;
+    if (clean.step === 1 && (clean.entityIds?.length ?? 0) > 0) {
+      return { nextState: filletFirstPick(clean, radius), logs: ['FILLET: First pick cleared.'] };
+    }
+    if (clean.mode === 'P' || (fromCtrlZ && clean.mode === 'R')) {
+      return { nextState: filletFirstPick(clean, radius), logs: ['FILLET: Returned to object selection.'] };
+    }
+  }
+  if (clean.name === 'CHAMFER') {
+    const d1 = clean.numbers?.[0] ?? doc.settings.chamferDist1;
+    const d2 = clean.numbers?.[1] ?? doc.settings.chamferDist2;
+    if (clean.step === 1 && (clean.entityIds?.length ?? 0) > 0) {
+      return { nextState: chamferFirstPick(clean, d1, d2), logs: ['CHAMFER: First pick cleared.'] };
+    }
+    if (fromCtrlZ && (clean.mode === 'D1' || clean.mode === 'D2')) {
+      return { nextState: chamferFirstPick(clean, d1, d2), logs: ['CHAMFER: Returned to object selection.'] };
+    }
+  }
+  if ((clean.name === 'TRIM' || clean.name === 'EXTEND') && (clean.mode === 'BOUNDARY' || clean.mode === 'LIMITED')) {
+    const reset =
+      clean.name === 'TRIM'
+        ? { ...trimPickState(), step: clean.step, commandUndoHistory: clean.commandUndoHistory, commandRedoHistory: clean.commandRedoHistory }
+        : { ...clean, mode: undefined, entityIds: [], prompt: 'EXTEND Click near an open end to extend it to the nearest boundary:' };
+    return { nextState: reset, logs: [`${clean.name}: Returned to object selection.`] };
+  }
+  if (clean.name === 'OFFSET' && (clean.entityIds?.length ?? 0) > 0) {
+    const distVal = clean.numbers?.[0] ?? doc.settings.offsetDist ?? (doc.settings.units === 'in' ? 0.5 : 10);
+    return {
+      nextState: {
+        ...clean,
+        step: 0,
+        mode: 'PICK',
+        entityIds: [],
+        prompt: `OFFSET (Dist=${distVal}) Select object to offset · Layer: ${clean.offsetLayer ?? 'Current'}:`,
+        options: offsetLayerOptions,
+      },
+      logs: ['OFFSET: First pick cleared.'],
+    };
+  }
+  if (clean.name === 'PLACEBLOCK' && fromCtrlZ && (clean.mode === 'ROTATE_INPUT' || clean.mode === 'SCALE_INPUT')) {
+    const [sx = 1, sy = sx, rot = 0] = clean.numbers ?? [];
+    return {
+      nextState: {
+        ...clean,
+        mode: 'PLACE',
+        prompt: placeBlockPrompt(clean.pendingText ?? '', sx, sy, rot, clean.step ?? 0),
+        options: PLACEBLOCK_OPTIONS,
+      },
+      logs: ['PLACEBLOCK: Returned to object selection.'],
+    };
+  }
+  if (clean.name === 'MVIEW' && clean.points.length > 0) {
+    return {
+      nextState: { ...clean, step: 0, points: [], basePoint: null },
+      logs: ['MVIEW: First pick cleared.'],
+    };
+  }
+  if (clean.name.startsWith('GC') && clean.step >= 1 && (clean.entityIds?.length ?? 0) > 0) {
+    return {
+      nextState: { ...clean, step: 0, entityIds: [], clickPoints: [], options: [] },
+      logs: [`${clean.name}: First pick cleared.`],
+    };
+  }
+
+  // 2. Undo the last committed edit made inside this running command and stay active with the same options.
+  const history = clean.commandUndoHistory;
+  if (history && history.length > 0) {
+    const entry = history[history.length - 1];
+    const nextUndo = history.slice(0, -1);
+    const nextRedo = clean.commandRedoHistory ? [...clean.commandRedoHistory, entry] : [entry];
+    const restored = applyCommandProgress(
+      {
+        ...clean,
+        commandUndoHistory: nextUndo.length ? nextUndo : undefined,
+        commandRedoHistory: nextRedo,
+      },
+      entry.before,
+    );
+    return {
+      nextState: restored,
+      undoRedo: 'undo',
+      logs: [`${clean.name}: Undid last step.`],
+    };
+  }
+
+  // 3. No committed edits left in this command: clear an uncommitted base/origin/source pick before saying nothing to undo.
+  if (clean.name === 'COPY' && clean.points.length > 0) {
+    return {
+      nextState: { ...clean, step: 0, points: [], basePoint: null, prompt: 'COPY Specify base point:' },
+      logs: ['COPY: Base point cleared.'],
+    };
+  }
+  if (clean.name === 'XLINE' && clean.points.length > 0) {
+    return {
+      nextState: {
+        ...clean,
+        step: 0,
+        points: [],
+        basePoint: null,
+        prompt: 'XLINE Specify a point or [Hor/Ver/Ang]:',
+        options: [
+          { label: 'Horizontal', keyword: 'H' },
+          { label: 'Vertical', keyword: 'V' },
+          { label: 'Angle', keyword: 'A' },
+        ],
+      },
+      logs: ['XLINE: Base point cleared.'],
+    };
+  }
+  if (clean.name === 'RAY' && clean.points.length > 0) {
+    return {
+      nextState: { ...clean, step: 0, points: [], basePoint: null, prompt: 'RAY Specify start point:' },
+      logs: ['RAY: Base point cleared.'],
+    };
+  }
+  if (clean.name === 'MATCHPROP' && (clean.entityIds?.length ?? 0) > 0) {
+    return {
+      nextState: { ...clean, step: 0, entityIds: [], prompt: 'MATCHPROP Select source object:' },
+      logs: ['MATCHPROP: First pick cleared.'],
+    };
+  }
+
+  // 4. Nothing to undo inside this command: stay active without modifying earlier drawing history.
+  return {
+    nextState: clean,
+    logs: [`${clean.name}: Nothing to undo in this command. Press Esc to exit.`],
+  };
+}
+
+/** Execute Ctrl+Z / Undo button while an active command supports in-command undo. */
+export function undoActiveCommand(
+  state: ActiveCommandState,
+  doc: CadDocument,
+  cursorWorld: Point2D | null,
+  pickTol: number,
+  prevSelectionIds?: Set<string>,
+): CommandActionResult {
+  const direct = tryHandleInCommandUndo(state, doc, true);
+  if (direct) return withCornerNotice(state, direct);
+  return handleCommandInput(state, 'U', doc, cursorWorld, pickTol, prevSelectionIds);
+}
+
 export function handleCommandPoint(
   state: ActiveCommandState,
   worldPt: Point2D,
@@ -3691,7 +4123,10 @@ export function handleCommandPoint(
   pickTol: number,
   pointMeta?: CommandPointMeta,
 ): CommandActionResult {
-  return withEraseSession(state, withCornerNotice(state, handleCommandPointInner(state, worldPt, doc, pickTol, pointMeta)));
+  return withCommandUndoTracking(
+    state,
+    withEraseSession(state, withCornerNotice(state, handleCommandPointInner(state, worldPt, doc, pickTol, pointMeta))),
+  );
 }
 
 /**
@@ -6900,7 +7335,10 @@ export function handleCommandInput(
   // asks for an angle reads degrees the same way in every unit: 45-1/2 is 44.5 (vinkel-broek-og-valg-01).
   const { result: res, readings } = withInputUnits(doc.settings?.units ?? null, () =>
     handleCommandInputInner(state, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta), isAngleInputStep(state));
-  const out = withEraseSession(state, withCornerNotice(state, isPowerEditSelectState(state) ? filterPowerEditSelection(state, res, doc) : res));
+  const out = withCommandUndoTracking(
+    state,
+    withEraseSession(state, withCornerNotice(state, isPowerEditSelectState(state) ? filterPowerEditSelection(state, res, doc) : res)),
+  );
   if (!readings.length) return out;
   return { ...out, logs: [...readings.map(lengthReadingLine), ...(out.logs ?? [])] };
 }
@@ -6918,6 +7356,11 @@ function handleCommandInputInner(
   if (uxPointIn) return uxPointIn;
   const arrayIn = handleArrayPromptInput(state, rawInput, doc, cursorWorld, pickTol);
   if (arrayIn) return arrayIn;
+  const trimmedUndoWord = rawInput.trim().toUpperCase();
+  if (trimmedUndoWord === 'U' || trimmedUndoWord === 'UNDO') {
+    const inCmdUndo = tryHandleInCommandUndo(state, doc, false);
+    if (inCmdUndo) return inCmdUndo;
+  }
   const sketchDimIn = tryHandleSketchDimInput(state, rawInput, doc);
   if (sketchDimIn) return sketchDimIn;
   // ELLIPSE has no isocircle: answer the I option users know with the half-axes, and keep waiting for the center.
@@ -7976,7 +8419,7 @@ function handleCommandInputInner(
 
   // LINE options
   if (state.name === 'LINE') {
-    if (upper === 'U') {
+    if (upper === 'U' || upper === 'UNDO') {
       const cleanState = clearCommandPointModifier(state)!;
       if (cleanState.points.length >= 2) {
         const pts = cleanState.points.slice(0, -1);
@@ -7993,25 +8436,33 @@ function handleCommandInputInner(
         const restoredSup = supHist.length > 0 && supHist[supHist.length - 1];
         const restoredSnap = snapHist.length > 0 ? snapHist[snapHist.length - 1] : null;
         const restoredTyped = typedHist.length > 0 && typedHist[typedHist.length - 1];
+        const nextLineState: ActiveCommandState = {
+          ...cleanState,
+          step: pts.length,
+          points: pts,
+          basePoint: pts[pts.length - 1],
+          startSnap: restoredSnap,
+          startWasTyped: restoredTyped,
+          suppressedVertices: restoredSup ? [0] : [],
+          lineStartSuppressedHistory: supHist,
+          lineStartSnapHistory: snapHist,
+          lineStartTypedHistory: typedHist,
+          lineSegmentIds: segIds,
+          prompt: pts.length >= 3 ? 'LINE Specify next point or [Close/Undo]:' : 'LINE Specify next point or [Undo]:',
+          options: [
+            ...(pts.length >= 3 ? [{ label: 'Close', keyword: 'C' }] : []),
+            { label: 'Undo', keyword: 'U' },
+          ],
+        };
+        const redoEntry: CommandUndoEntry = {
+          before: captureCommandProgress(nextLineState),
+          after: captureCommandProgress(cleanState),
+        };
+        nextLineState.commandRedoHistory = cleanState.commandRedoHistory
+          ? [...cleanState.commandRedoHistory, redoEntry]
+          : [redoEntry];
         return {
-          nextState: {
-            ...cleanState,
-            step: pts.length,
-            points: pts,
-            basePoint: pts[pts.length - 1],
-            startSnap: restoredSnap,
-            startWasTyped: restoredTyped,
-            suppressedVertices: restoredSup ? [0] : [],
-            lineStartSuppressedHistory: supHist,
-            lineStartSnapHistory: snapHist,
-            lineStartTypedHistory: typedHist,
-            lineSegmentIds: segIds,
-            prompt: pts.length >= 3 ? 'LINE Specify next point or [Close/Undo]:' : 'LINE Specify next point or [Undo]:',
-            options: [
-              ...(pts.length >= 3 ? [{ label: 'Close', keyword: 'C' }] : []),
-              { label: 'Undo', keyword: 'U' },
-            ],
-          },
+          nextState: nextLineState,
           undoRedo: 'undo',
         };
       }

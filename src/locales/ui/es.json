@@ -10250,5 +10250,10 @@
   "LENGTHEN: Enter a delta length first (positive or negative), then click an object.": "LENGTHEN: Introduzca primero una longitud delta (positiva o negativa) y luego haga clic en un objeto.",
   "LENGTHEN: Enter a percentage greater than 0 first, then click an object.": "LENGTHEN: Introduzca primero un porcentaje mayor que 0 y luego haga clic en un objeto.",
   "LENGTHEN: Enter a total length greater than 0 first, then click an object.": "LENGTHEN: Introduzca primero una longitud total mayor que 0 y luego haga clic en un objeto.",
-  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: La capa \"{layer}\" en las referencias adjuntas no se modifica."
+  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: La capa \"{layer}\" en las referencias adjuntas no se modifica.",
+  "{cmd}: Undid last step.": "{cmd}: Último paso deshecho.",
+  "{cmd}: Nothing to undo in this command. Press Esc to exit.": "{cmd}: No hay nada que deshacer en este comando. Pulse Esc para salir.",
+  "{cmd}: First pick cleared.": "{cmd}: Primera selección anulada.",
+  "{cmd}: Base point cleared.": "{cmd}: Punto base anulado.",
+  "{cmd}: Returned to object selection.": "{cmd}: De vuelta a la selección de objetos."
 }

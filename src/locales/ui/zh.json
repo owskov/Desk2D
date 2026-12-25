@@ -10318,5 +10318,10 @@
   "LENGTHEN: Enter a delta length first (positive or negative), then click an object.": "LENGTHEN：请先输入长度增量（正值或负值），然后单击对象。",
   "LENGTHEN: Enter a percentage greater than 0 first, then click an object.": "LENGTHEN：请先输入大于 0 的百分比，然后单击对象。",
   "LENGTHEN: Enter a total length greater than 0 first, then click an object.": "LENGTHEN：请先输入大于 0 的总长度，然后单击对象。",
-  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}：附加参照中的图层“{layer}”保持不变。"
+  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}：附加参照中的图层“{layer}”保持不变。",
+  "{cmd}: Undid last step.": "{cmd}: 已撤消上一步。",
+  "{cmd}: Nothing to undo in this command. Press Esc to exit.": "{cmd}: 当前命令中没有可撤消的操作。按 Esc 退出。",
+  "{cmd}: First pick cleared.": "{cmd}: 已清除第一次选择。",
+  "{cmd}: Base point cleared.": "{cmd}: 已清除基点。",
+  "{cmd}: Returned to object selection.": "{cmd}: 已返回对象选择。"
 }

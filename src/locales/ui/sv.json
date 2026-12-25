@@ -10250,5 +10250,10 @@
   "LENGTHEN: Enter a delta length first (positive or negative), then click an object.": "LENGTHEN: Ange först en längdändring (positiv eller negativ) och klicka sedan på ett objekt.",
   "LENGTHEN: Enter a percentage greater than 0 first, then click an object.": "LENGTHEN: Ange först en procent större än 0 och klicka sedan på ett objekt.",
   "LENGTHEN: Enter a total length greater than 0 first, then click an object.": "LENGTHEN: Ange först en total längd större än 0 och klicka sedan på ett objekt.",
-  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: Lagret \"{layer}\" i bifogade referenser lämnas oförändrat."
+  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: Lagret \"{layer}\" i bifogade referenser lämnas oförändrat.",
+  "{cmd}: Undid last step.": "{cmd}: Ångrade senaste steget.",
+  "{cmd}: Nothing to undo in this command. Press Esc to exit.": "{cmd}: Inget att ångra i detta kommando. Tryck Esc för att avsluta.",
+  "{cmd}: First pick cleared.": "{cmd}: Första valet rensat.",
+  "{cmd}: Base point cleared.": "{cmd}: Baspunkt rensad.",
+  "{cmd}: Returned to object selection.": "{cmd}: Tillbaka till objektval."
 }

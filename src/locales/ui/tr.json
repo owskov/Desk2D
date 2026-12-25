@@ -10317,5 +10317,10 @@
   "LENGTHEN: Enter a delta length first (positive or negative), then click an object.": "LENGTHEN: Önce bir uzunluk farkı girin (pozitif veya negatif), ardından bir nesneye tıklayın.",
   "LENGTHEN: Enter a percentage greater than 0 first, then click an object.": "LENGTHEN: Önce 0’dan büyük bir yüzde girin, ardından bir nesneye tıklayın.",
   "LENGTHEN: Enter a total length greater than 0 first, then click an object.": "LENGTHEN: Önce 0’dan büyük bir toplam uzunluk girin, ardından bir nesneye tıklayın.",
-  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: Ekli referanslardaki \"{layer}\" katmanı değiştirilmeden bırakılır."
+  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: Ekli referanslardaki \"{layer}\" katmanı değiştirilmeden bırakılır.",
+  "{cmd}: Undid last step.": "{cmd}: Son adım geri alındı.",
+  "{cmd}: Nothing to undo in this command. Press Esc to exit.": "{cmd}: Bu komutta geri alınacak işlem yok. Çıkmak için Esc tuşuna basın.",
+  "{cmd}: First pick cleared.": "{cmd}: İlk seçim temizlendi.",
+  "{cmd}: Base point cleared.": "{cmd}: Taban noktası temizlendi.",
+  "{cmd}: Returned to object selection.": "{cmd}: Nesne seçimine dönüldü."
 }
