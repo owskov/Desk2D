@@ -154,6 +154,7 @@ import {
   type FeatureGroupSpec,
   isFeatureEnabled,
   isReservedDashLayerToken,
+  dashCommandName,
   Layer,
   LAYER_HANDLE_PREFIX,
   layerMerge,
@@ -7913,11 +7914,9 @@ export const App: React.FC = () => {
         return;
       }
 
-      const isDashLayer = isReservedDashLayerToken(upper);
+      // -LAYER and -ARRAY have their own typed prompts; every other dash word runs the command without the dash.
       // Only CLI-typed invocations apply user customAliases; Ribbon/UI clicks always keep canonical tool identity!
-      const resolved = isDashLayer
-        ? '-LAYER'
-        : resolveCommandName(rawCmd, fromCli ? effectiveAliases : undefined);
+      const resolved = dashCommandName(upper) ?? resolveCommandName(rawCmd, fromCli ? effectiveAliases : undefined);
       if (!resolved) {
         if (fromCli) recordUsageFriction('cli_unknown_cmd');
         clearCliHint();
