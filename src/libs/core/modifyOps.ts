@@ -43,6 +43,7 @@ import {
   offsetArc,
   offsetCircle,
   offsetPolyline,
+  offsetPolylineDetailed,
   offsetSegment,
   Point2D,
   pointOnEllipse,
@@ -973,38 +974,55 @@ export function extendEntityAtPoint(
   return null;
 }
 
-/** Perform AutoCAD OFFSET on an entity */
-export function offsetEntity(
+export type OffsetEntityStatus = 'ok' | 'self-intersecting' | 'no-room' | 'unsupported';
+
+export interface OffsetEntityResult {
+  status: OffsetEntityStatus;
+  entities: CadEntity[];
+}
+
+/** Perform CAD OFFSET on an entity, returning all non-self-intersecting result parts and status. */
+export function offsetEntityDetailed(
   entity: CadEntity,
   distance: number,
   sidePoint: Point2D,
-): CadEntity | null {
-  if (distance <= 1e-6) return null;
+): OffsetEntityResult {
+  if (!(distance > 1e-6) || !Number.isFinite(distance)) return { status: 'unsupported', entities: [] };
   const copy = cloneEntity(entity, true);
 
   if (copy.type === 'line') {
     const res = offsetSegment({ p1: copy.p1, p2: copy.p2 }, distance, sidePoint);
     copy.p1 = res.p1;
     copy.p2 = res.p2;
-    return copy;
+    return { status: 'ok', entities: [copy] };
   }
   if (copy.type === 'circle') {
     const res = offsetCircle(copy, distance, sidePoint);
-    if (!res) return null;
+    if (!res) return { status: 'no-room', entities: [] };
     copy.radius = res.radius;
-    return copy;
+    return { status: 'ok', entities: [copy] };
   }
   if (copy.type === 'arc') {
     const res = offsetArc(copy, distance, sidePoint);
-    if (!res) return null;
+    if (!res) return { status: 'no-room', entities: [] };
     copy.radius = res.radius;
-    return copy;
+    return { status: 'ok', entities: [copy] };
   }
   if (copy.type === 'polyline') {
-    const res = offsetPolyline(copy.vertices, copy.closed, distance, sidePoint);
-    if (!res) return null;
-    copy.vertices = res;
-    return copy;
+    const res = offsetPolylineDetailed(copy.vertices, copy.closed, distance, sidePoint);
+    if (res.status !== 'ok' || res.polylines.length === 0) {
+      return {
+        status: res.status === 'invalid' ? 'unsupported' : res.status,
+        entities: [],
+      };
+    }
+    const entities: CadEntity[] = res.polylines.map((part, idx) => {
+      const ent = idx === 0 ? copy : (cloneEntity(entity, true) as PolylineEntity);
+      ent.vertices = part.vertices;
+      ent.closed = part.closed;
+      return ent;
+    });
+    return { status: 'ok', entities };
   }
   if (copy.type === 'ellipse') {
     const cosR = Math.cos(copy.rotation);
@@ -1019,10 +1037,10 @@ export function offsetEntity(
     // Special case: true circle-shaped ellipse stays an exact ellipse
     if (Math.abs(copy.rx - copy.ry) <= 1e-6) {
       const nr = copy.rx + sign * distance;
-      if (nr <= 1e-4) return null;
+      if (nr <= 1e-4) return { status: 'no-room', entities: [] };
       copy.rx = nr;
       copy.ry = nr;
-      return copy;
+      return { status: 'ok', entities: [copy] };
     }
     // True parallel offset curve of an ellipse (exact distance along analytical outward/inward unit normal,
     // with exact closed-form swallowtail trimming whenever inward offset exceeds minimum curvature radius b^2/a!)
@@ -1030,7 +1048,7 @@ export function offsetEntity(
       copy.startAngle === undefined ||
       copy.endAngle === undefined ||
       Math.abs(copy.endAngle - copy.startAngle) >= TWO_PI - 1e-4;
-    if (sign < 0 && distance >= Math.min(copy.rx, copy.ry) - 1e-4) return null;
+    if (sign < 0 && distance >= Math.min(copy.rx, copy.ry) - 1e-4) return { status: 'no-room', entities: [] };
 
     // Work in a canonical major-axis-along-X frame (a >= b) so closed-form swallowtail trimming applies uniformly
     const swapAxes = copy.ry > copy.rx;
@@ -1083,50 +1101,73 @@ export function offsetEntity(
         verts.push(evalOffsetPt(t));
       }
     }
-    if (verts.length < 2) return null;
+    if (verts.length < 2) return { status: 'no-room', entities: [] };
     return {
-      id: createId(),
-      type: 'polyline',
-      layer: copy.layer,
-      color: copy.color,
-      linetype: copy.linetype,
-      lineweight: copy.lineweight,
-      ltscale: copy.ltscale,
-      visible: copy.visible,
-      ...(copy.transparency !== undefined ? { transparency: copy.transparency } : {}),
-      ...(copy.url !== undefined ? { url: copy.url } : {}),
-      ...(copy.annotative !== undefined ? { annotative: copy.annotative } : {}),
-      vertices: verts,
-      closed: isFull,
+      status: 'ok',
+      entities: [
+        {
+          id: createId(),
+          type: 'polyline',
+          layer: copy.layer,
+          color: copy.color,
+          linetype: copy.linetype,
+          lineweight: copy.lineweight,
+          ltscale: copy.ltscale,
+          visible: copy.visible,
+          ...(copy.transparency !== undefined ? { transparency: copy.transparency } : {}),
+          ...(copy.url !== undefined ? { url: copy.url } : {}),
+          ...(copy.annotative !== undefined ? { annotative: copy.annotative } : {}),
+          vertices: verts,
+          closed: isFull,
+        },
+      ],
     };
   }
   if (copy.type === 'spline') {
     const sampled = sampleSplineEntity(copy, 16);
-    if (sampled.length < 2) return null;
-    const res = offsetPolyline(
+    if (sampled.length < 2) return { status: 'unsupported', entities: [] };
+    const res = offsetPolylineDetailed(
       sampled.map((p) => ({ x: p.x, y: p.y })),
       copy.closed,
       distance,
       sidePoint,
     );
-    if (!res || res.length < 2) return null;
+    if (res.status !== 'ok' || res.polylines.length === 0) {
+      return {
+        status: res.status === 'invalid' ? 'unsupported' : res.status,
+        entities: [],
+      };
+    }
     return {
-      id: createId(),
-      type: 'polyline',
-      layer: copy.layer,
-      color: copy.color,
-      linetype: copy.linetype,
-      lineweight: copy.lineweight,
-      ltscale: copy.ltscale,
-      visible: copy.visible,
-      ...(copy.transparency !== undefined ? { transparency: copy.transparency } : {}),
-      ...(copy.url !== undefined ? { url: copy.url } : {}),
-      ...(copy.annotative !== undefined ? { annotative: copy.annotative } : {}),
-      vertices: res,
-      closed: copy.closed,
+      status: 'ok',
+      entities: res.polylines.map((part) => ({
+        id: createId(),
+        type: 'polyline',
+        layer: copy.layer,
+        color: copy.color,
+        linetype: copy.linetype,
+        lineweight: copy.lineweight,
+        ltscale: copy.ltscale,
+        visible: copy.visible,
+        ...(copy.transparency !== undefined ? { transparency: copy.transparency } : {}),
+        ...(copy.url !== undefined ? { url: copy.url } : {}),
+        ...(copy.annotative !== undefined ? { annotative: copy.annotative } : {}),
+        vertices: part.vertices,
+        closed: part.closed,
+      })),
     };
   }
-  return null;
+  return { status: 'unsupported', entities: [] };
+}
+
+/** Perform CAD OFFSET on an entity (returns primary result entity or null; use `offsetEntityDetailed` for multi-part splits). */
+export function offsetEntity(
+  entity: CadEntity,
+  distance: number,
+  sidePoint: Point2D,
+): CadEntity | null {
+  const res = offsetEntityDetailed(entity, distance, sidePoint);
+  return res.status === 'ok' && res.entities.length > 0 ? res.entities[0] : null;
 }
 
 /** Perform AutoCAD FILLET on two Line entities */

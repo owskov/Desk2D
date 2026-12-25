@@ -10455,5 +10455,8 @@
   "{cmd}: Nothing to undo in this command. Press Esc to exit.": "{cmd}: Ingenting å angre i denne kommandoen. Trykk Esc for å avslutte.",
   "{cmd}: First pick cleared.": "{cmd}: Første valg fjernet.",
   "{cmd}: Base point cleared.": "{cmd}: Basispunkt fjernet.",
-  "{cmd}: Returned to object selection.": "{cmd}: Tilbake til objektvalg."
+  "{cmd}: Returned to object selection.": "{cmd}: Tilbake til objektvalg.",
+  "OFFSET: Source shape crosses itself — offset skipped.": "OFFSET: Kildeformen krysser seg selv — forskyvning hoppet over.",
+  "OFFSET: No room left at this distance.": "OFFSET: Ingen plass igjen ved denne avstanden.",
+  "OFFSET: Created {count} offset parts at distance {distance}.": "OFFSET: {count} parallelle deler opprettet med avstanden {distance}."
 }

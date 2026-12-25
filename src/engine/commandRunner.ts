@@ -128,7 +128,7 @@ import {
   maxFiniteTangentError,
   midBetween2Points,
   mirrorEntity,
-  offsetEntity,
+  offsetEntityDetailed,
   overkillDocument,
   ParametricConstraint,
   parseCadInput,
@@ -5871,25 +5871,35 @@ function handleCommandPointInner(
       if (isEntityLocked(target, doc)) {
         return lockedPick(offsetStep0State(state, distance, layerMode, 'next'), 'OFFSET', target, doc);
       }
-      const res = offsetEntity(target, distance, worldPt);
-      if (!res) {
+      const res = offsetEntityDetailed(target, distance, worldPt);
+      if (res.status !== 'ok' || res.entities.length === 0) {
+        const msg =
+          res.status === 'self-intersecting'
+            ? 'OFFSET: Source shape crosses itself — offset skipped.'
+            : res.status === 'no-room'
+              ? 'OFFSET: No room left at this distance.'
+              : 'OFFSET: Cannot offset this entity or distance too large.';
         return {
           nextState: offsetStep0State(state, distance, layerMode, 'next'),
-          logs: ['OFFSET: Cannot offset this entity or distance too large.'],
+          logs: [msg],
         };
       }
       const destLayer = resolveOffsetTargetLayerName(target, layerMode, doc);
       const hiddenLayer = hiddenOffsetLayerName(doc, destLayer);
       const hiddenWarning = hiddenLayer ? historyLine(OFFSET_HIDDEN_LAYER_WARNING, { layer: hiddenLayer }) : null;
+      const createdLog =
+        res.entities.length === 1
+          ? `OFFSET: Created offset copy at distance ${distance}.`
+          : `OFFSET: Created ${res.entities.length} offset parts at distance ${distance}.`;
       return {
         nextState: offsetStep0State(state, distance, layerMode, 'next'),
         docPatch: (d) => ({
           ...d,
-          entities: [...d.entities, applyOffsetLayer(res, layerMode, d)],
+          entities: [...d.entities, ...res.entities.map((ent) => applyOffsetLayer(ent, layerMode, d))],
           settings: { ...d.settings, offsetDist: distance },
         }),
         pushUndo: true,
-        logs: [`OFFSET: Created offset copy at distance ${distance}.`, ...(hiddenWarning ? [hiddenWarning] : [])],
+        logs: [createdLog, ...(hiddenWarning ? [hiddenWarning] : [])],
         ...(hiddenWarning ? { outcome: { cmd: 'OFFSET', summary: hiddenWarning, tone: 'warn' as const } } : {}),
       };
     }
@@ -10426,8 +10436,12 @@ export function computeCommandPreview(
       if (state.entityIds && state.entityIds.length === 1) {
         const target = doc.entities.find((e) => e.id === state.entityIds![0]);
         if (target && !isEntityLocked(target, doc)) {
-          const preview = offsetEntity(target, state.numbers?.[0] ?? doc.settings.offsetDist, cursor);
-          if (preview) entities.push(applyOffsetLayer(preview, state.offsetLayer, doc));
+          const preview = offsetEntityDetailed(target, state.numbers?.[0] ?? doc.settings.offsetDist, cursor);
+          if (preview.status === 'ok') {
+            for (const ent of preview.entities) {
+              entities.push(applyOffsetLayer(ent, state.offsetLayer, doc));
+            }
+          }
         }
       }
       break;

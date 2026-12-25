@@ -10455,5 +10455,8 @@
   "{cmd}: Nothing to undo in this command. Press Esc to exit.": "{cmd}: Nulla da annullare in questo comando. Premere Esc per uscire.",
   "{cmd}: First pick cleared.": "{cmd}: Prima selezione annullata.",
   "{cmd}: Base point cleared.": "{cmd}: Punto base annullato.",
-  "{cmd}: Returned to object selection.": "{cmd}: Ritorno alla selezione degli oggetti."
+  "{cmd}: Returned to object selection.": "{cmd}: Ritorno alla selezione degli oggetti.",
+  "OFFSET: Source shape crosses itself — offset skipped.": "OFFSET: la forma di origine si interseca — offset saltato.",
+  "OFFSET: No room left at this distance.": "OFFSET: nessuno spazio rimasto a questa distanza.",
+  "OFFSET: Created {count} offset parts at distance {distance}.": "OFFSET: create {count} parti in offset alla distanza {distance}."
 }
