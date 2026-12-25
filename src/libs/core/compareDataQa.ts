@@ -1,4 +1,3 @@
-import { mmPerUnit } from './v4SymbolLibrary';
 /**
  * Compare, BOM extraction & drawing-check helpers for the `compare_data_qa` feature group.
  *
@@ -13,10 +12,10 @@ import { auditAndRecoverDocument, countDrawingObjects, entitiesEquivalent, frien
 import { attributeDefKeys, createId, entityBBox, getEntityMetrics } from './entityOps';
 import { getInsertAttributeRows } from './blockOps';
 import { getLayerMap, isEntityLocked, isEntityVisible } from './colors';
-import { enforcePure2DDocument, diagnoseHatchBoundaryLeaks, selectZeroLengthEntities } from './v4ModifyOps';
+import { enforcePure2DDocument, selectZeroLengthEntities } from './v4ModifyOps';
+import { checkCutPaths, type CutPathCheck } from '../laser/cutPathCheck';
 import { resolveDimensionCollisions } from './v4BlockAndDataOps';
 import { cloneEntitySetWithRemap } from './modifyOps';
-import { hasCenterPattern } from './partCenters';
 import { hasCutWord } from './cutLayerNames';
 import { trFmt, trUi, type AppLanguage } from './i18n';
 
@@ -192,7 +191,7 @@ export function auditDrawing(doc: CadDocument): AuditReport {
 // PREEXPORTAUDIT — categorised, locatable and fixable findings
 // ---------------------------------------------------------------------------------------------
 
-export type PreflightCategoryKey = 'database' | 'zeroLength' | 'zDrift' | 'openEnds' | 'dimOverlap' | 'hidden' | 'stackedBlocks';
+export type PreflightCategoryKey = 'database' | 'zeroLength' | 'zDrift' | 'openEnds' | 'doublePaths' | 'dimOverlap' | 'hidden' | 'stackedBlocks';
 export type PreflightFix = 'audit' | 'deleteZeroLength' | 'flattenZ' | 'spaceDims' | 'deleteStackedCopies';
 
 export interface PreflightCategory {
@@ -205,6 +204,11 @@ export interface PreflightCategory {
   points: Point2D[];
   fix?: PreflightFix;
   fixLabel?: string;
+  /** Laser/CNC finding (open ends, double paths), checked by the same rules as Laser Studio. */
+  laser?: true;
+  /** One click on to a tool that cleans it up (it does not change the drawing by itself). */
+  action?: 'laserStudio';
+  actionLabel?: string;
 }
 
 export function isPreExportIssue(category: PreflightCategory): boolean {
@@ -212,12 +216,23 @@ export function isPreExportIssue(category: PreflightCategory): boolean {
 }
 
 /**
- * What the PDF dialog asks to check. Loose line ends are normal in wiring and piping diagrams and plans
- * (K3, finde-ux-20261224-1626), so printing asks about them only in visible laser work. The Pre-Export Check,
- * DXF export and Clean & prepare always list them: they prepare the drawing for cutting.
+ * What the PDF dialog asks to check. Loose line ends and double paths are normal in wiring and piping diagrams and
+ * plans (K3, finde-ux-20261224-1626), so printing asks about them only in visible laser work. The Pre-Export Check
+ * lists them as items when the drawing looks like cut work, and as one short note otherwise (`looksLikeCutWork`).
  */
 export function isPlotPrecheckIssue(category: PreflightCategory, doc: CadDocument): boolean {
-  return isPreExportIssue(category) && (category.key !== 'openEnds' || openEndsMatter(doc));
+  return isPreExportIssue(category) && (!category.laser || openEndsMatter(doc));
+}
+
+/**
+ * Does the drawing look like something to cut (K4/K5, kontrol-foer-eksport-laser-01)? Open ends and double paths are
+ * then items to check; otherwise they are one short note. Simplest rule that tells a plate from a plan: a cut layer or
+ * nested parts (as in the PDF dialog), or nearly every line end meets another one (at most 4 free ends, or 10 %).
+ * A plan or a wiring diagram has many free ends; a part outline has (almost) none.
+ */
+export function looksLikeCutWork(doc: CadDocument, cut: CutPathCheck = checkCutPaths(doc)): boolean {
+  if (openEndsMatter(doc)) return true;
+  return cut.paths > 0 && cut.openEnds.length <= Math.max(4, cut.ends * 0.1);
 }
 
 function hasNonZeroZ(obj: unknown, depth = 0): boolean {
@@ -258,60 +273,6 @@ export function findZDriftEntityIds(doc: CadDocument): string[] {
   return doc.entities.filter((e) => has(e) || (e.type === 'insert' && blockHasZ(e.blockName))).map((e) => e.id);
 }
 
-function entitiesTouchingPoints(doc: CadDocument, points: readonly Point2D[], tol: number): string[] {
-  if (points.length === 0) return [];
-  const ids = new Set<string>();
-  // Points in a grid of tol-sized cells: each object end only looks at its own and the neighbouring cells.
-  const cell = Math.max(tol, 1e-9);
-  const key = (x: number, y: number) => `${Math.floor(x / cell)}|${Math.floor(y / cell)}`;
-  const grid = new Map<string, number[]>();
-  points.forEach((p, i) => { const k = key(p.x, p.y); const list = grid.get(k); if (list) list.push(i); else grid.set(k, [i]); });
-  const matched = new Array<boolean>(points.length).fill(false);
-  const hits = (q: Point2D): boolean => {
-    let any = false;
-    const cx = Math.floor(q.x / cell), cy = Math.floor(q.y / cell);
-    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
-      for (const i of grid.get(`${cx + dx}|${cy + dy}`) ?? []) {
-        if (Math.hypot(points[i].x - q.x, points[i].y - q.y) <= tol) { matched[i] = true; any = true; }
-      }
-    }
-    return any;
-  };
-  for (const e of doc.entities) {
-    if (!isEntityVisible(e, doc)) continue;
-    const ends: Point2D[] = [];
-    if (e.type === 'line') ends.push(e.p1, e.p2);
-    else if (e.type === 'polyline' && !e.closed && e.vertices.length > 0) ends.push(e.vertices[0], e.vertices[e.vertices.length - 1]);
-    else if (e.type === 'arc') {
-      ends.push(
-        { x: e.center.x + e.radius * Math.cos(e.startAngle), y: e.center.y + e.radius * Math.sin(e.startAngle) },
-        { x: e.center.x + e.radius * Math.cos(e.endAngle), y: e.center.y + e.radius * Math.sin(e.endAngle) },
-      );
-    } else continue;
-    let hit = false;
-    for (const q of ends) if (hits(q)) hit = true;
-    if (hit) ids.add(e.id);
-  }
-  // Ends that are no top-level object's end lie inside a block: name the smallest visible insert around
-  // them (the inner block, not a title block or room around it), so "Select & zoom" finds the right one.
-  const unmatched = points.filter((_, i) => !matched[i]);
-  if (unmatched.length > 0) {
-    const inserts = doc.entities
-      .filter((e) => e.type === 'insert' && isEntityVisible(e, doc))
-      .map((e) => { const b = entityBBox(e, doc); return { id: e.id, b, area: (b.maxX - b.minX) * (b.maxY - b.minY) }; })
-      .filter((x) => [x.b.minX, x.b.minY, x.b.maxX, x.b.maxY].every(Number.isFinite));
-    for (const p of unmatched) {
-      let best: { id: string; area: number } | null = null;
-      for (const x of inserts) {
-        if (p.x < x.b.minX - tol || p.x > x.b.maxX + tol || p.y < x.b.minY - tol || p.y > x.b.maxY + tol) continue;
-        if (!best || x.area < best.area) best = x;
-      }
-      if (best) ids.add(best.id);
-    }
-  }
-  return [...ids];
-}
-
 /**
  * Laser/CNC work that is plain to see: a drawing with nested parts, or with objects on a cut layer (CUT, KONTUR,
  * LASER…). Many laser drawings are on layer 0 with no such sign, so only the PDF dialog uses this (K3).
@@ -337,12 +298,10 @@ export function runPreExportCheck(doc: CadDocument, lang: AppLanguage = 'en'): P
   const dbIds = dbIssues.map((i) => i.entityId).filter((v): v is string => Boolean(v));
   const zIds = findZDriftEntityIds(doc);
   const liveZ = zIds.length > 0 && hasLiveZ(doc, zIds);
-  // Construction marks neither open nor close a cut contour. Keep continuous
-  // lines in the check even if a drawing happens to name their layer CENTER.
-  const outlines = { ...doc, entities: doc.entities.filter(e => !hasCenterPattern(e, doc)) };
-  const tolerance = 0.001 / mmPerUnit(doc.settings.units);
-  const leakPts = diagnoseHatchBoundaryLeaks(outlines, tolerance);
-  const leakIds = entitiesTouchingPoints(outlines, leakPts, tolerance);
+  // Open ends and double paths by Laser Studio's own rules (one shared check, kontrol-foer-eksport-laser-01).
+  const cut = checkCutPaths(doc);
+  const cutWork = looksLikeCutWork(doc, cut);
+  const cutNote = cutWork ? '' : trUi('This drawing does not look like laser/CNC work, so this is only a note.', lang) + ' ';
   const dimRes = resolveDimensionCollisions(doc, undefined, (d) => !isEntityLocked(d, doc));
   const dimIds = [
     ...dimRes.doc.entities.filter((e, i) => e !== doc.entities[i]).map((e) => e.id),
@@ -409,11 +368,35 @@ export function runPreExportCheck(doc: CadDocument, lang: AppLanguage = 'en'): P
     },
     {
       key: 'openEnds',
+      laser: true,
+      informational: !cutWork,
       title: trUi('Loose line ends', lang),
-      explanation: trUi('Places where a line ends without meeting another (gap larger than 0.001 mm). This only matters for laser/CNC cutting and for hatching an area, where every outline must be closed. In diagrams and plans it is normal. Select & zoom shows where the ends are.', lang),
-      count: leakPts.length,
-      entityIds: leakIds,
-      points: leakPts,
+      explanation: cut.openEnds.length + cut.smallGaps.length === 0
+        ? trUi('Every line end meets another one, so all outlines are closed for cutting.', lang)
+        : cutNote + [
+          cut.openEnds.length > 0 ? trFmt('Open ends: {count}. They meet no other line within 0.5 mm, so Laser Studio cannot close them and these outlines are not cut as closed parts.', { count: cut.openEnds.length }, lang) : '',
+          cut.smallGaps.length > 0 ? trFmt('Small gaps (0.001–0.5 mm): {count}. Laser Studio closes them for you.', { count: cut.smallGaps.length }, lang) : '',
+          trUi('In plans and diagrams open ends are normal. Select & zoom shows where they are.', lang),
+        ].filter(Boolean).join(' '),
+      count: cut.openEnds.length + cut.smallGaps.length,
+      entityIds: cut.openIds,
+      points: [...cut.openEnds, ...cut.smallGaps],
+      action: 'laserStudio',
+      actionLabel: trUi('Clean up in Laser Studio…', lang),
+    },
+    {
+      key: 'doublePaths',
+      laser: true,
+      informational: !cutWork,
+      title: trUi('Double paths', lang),
+      explanation: cut.doublePoints.length === 0
+        ? trUi('No paths lie on top of each other.', lang)
+        : cutNote + trFmt('Places where two paths lie on top of each other (closer than 0.05 mm): {count}. A laser cuts there twice and burns the edge. Laser Studio removes the extra paths; Select & zoom selects them.', { count: cut.doublePoints.length }, lang),
+      count: cut.doublePoints.length,
+      entityIds: cut.doubleIds,
+      points: cut.doublePoints,
+      action: 'laserStudio',
+      actionLabel: trUi('Clean up in Laser Studio…', lang),
     },
     {
       key: 'dimOverlap',

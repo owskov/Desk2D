@@ -227,23 +227,20 @@ class LispError extends Error {
 const DEFAULT_MAX_STEPS = 250000;
 const DEFAULT_MAX_DEPTH = 256;
 /**
- * LISP and .scr run on the app's main thread, so a loop whose body draws (each (command …) costs far more than a
- * step) could freeze Desk2D for a long time before the step limit is reached. The run stops after this long instead,
- * the same 10 s a JavaScript macro gets (gns-scripts-01).
+ * LISP runs on the app's main thread, so a loop whose body draws (each (command …) costs far more than a step) could
+ * freeze Desk2D for a long time before the step limit is reached. The run stops after this long instead, the same
+ * 10 s a JavaScript macro gets (gns-scripts-01). In a .scr the limit applies to each LISP expression on its own.
  */
 export const SCRIPT_TIME_LIMIT_MS = 10_000;
 const CLOCK_CHECK_STEPS = 256;
 const clockNow = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
 /**
- * The engine error of a run that hit the time limit. LISP can loop; a .scr cannot, so there it is a very long script
- * and what ran before is kept as one undo step.
+ * The engine error of LISP code that hit the time limit (it can loop). A .scr cannot loop, so it has no time limit:
+ * only each LISP expression in it is stopped (script-lang-koersel-01).
  */
-export function scriptTimeLimitMessage(ms: number, kind: 'lisp' | 'scr' = 'lisp'): string {
-  const head = `Time limit (${Math.round(ms / 1000)} s) exceeded`;
-  return kind === 'lisp'
-    ? `${head} (possible infinite loop).`
-    : `${head}: the script stopped at this line. Split a very long script into smaller ones.`;
+export function scriptTimeLimitMessage(ms: number): string {
+  return `Time limit (${Math.round(ms / 1000)} s) exceeded (possible infinite loop).`;
 }
 
 function checkClock(ctx: RuntimeCtx): void {
@@ -4212,8 +4209,6 @@ export interface LispRunOptions {
   selection?: Iterable<string>;
   /** Stop the run after this many ms (default SCRIPT_TIME_LIMIT_MS). */
   timeLimitMs?: number;
-  /** Absolute end time (performance.now()) shared with the .scr run that evaluates this code. */
-  deadline?: number;
 }
 
 /** Comma is always x,y in LISP, whatever the "Comma on the command line" choice (#252). */
@@ -4293,7 +4288,7 @@ function runAutoLispInner(
     steps: 0,
     maxSteps: DEFAULT_MAX_STEPS,
     timeLimitMs: options?.timeLimitMs ?? SCRIPT_TIME_LIMIT_MS,
-    deadline: options?.deadline ?? clockNow() + (options?.timeLimitMs ?? SCRIPT_TIME_LIMIT_MS),
+    deadline: clockNow() + (options?.timeLimitMs ?? SCRIPT_TIME_LIMIT_MS),
     nextClockCheck: 0,
     depth: 0,
     maxDepth: DEFAULT_MAX_DEPTH,

@@ -39,7 +39,7 @@
         "Använd snabbåtkomstfältet högst upp för att skapa en ny tom ritning (+ Ny), öppna en DWG-/DXF-/F2D-fil, spara, exportera DWG/PDF eller ångra/gör om.",
         "Växla mellan menyflikarna (Start, Infoga, Anteckna, Parametrisk, Visa, Verktyg, Snabbredigering, Utdata) för att nå alla 2D-ritverktyg, eller skriv ett kommando eller alias direkt i kommandoraden längst ned.",
         "Öppna flera ritningar samtidigt i ritningsflikfältet ovanför vyfönstret.",
-        "Granska eller redigera markerad geometri i panelen Egenskaper till vänster och hantera lager i Lagerhanteraren till höger.",
+        "Granska eller redigera markerad geometri i panelen Egenskaper till vänster och hantera lager i Lagerhanteraren till höger. När flera objekt av samma slag är markerade (sex hål, alla texter) visar Egenskaper deras gemensamma mått: en ändring sätter alla i ett enda Ångra-steg, och Filter begränsar ett blandat urval till en typ.",
         "Har du stängt en sidopanel? En smal flik för Egenskaper eller Lager blir kvar i skärmkanten — klicka på den för att visa panelen igen. I panelhuvudet växlar nålknappen mellan fastnålad (dockad) och dölj automatiskt (glider fram när du pekar på kantfliken), och pilknappen flyttar panelen till motsatt sida.",
         "Slå på/av rithjälpmedel (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) och växla mellan Modellrymd och layouter i Pappersrymd längs statusfältet längst ned."
       ],
@@ -123,6 +123,7 @@
         "Håll ned mittenknappen och dra för att panorera vyn (eller kör kommandot PAN och dra med vänster musknapp).",
         "Dubbelklicka på mittenknappen — eller skriv ZE / klicka på zoom %-knappen i statusfältet — för att köra Zooma allt så att hela ritningen ryms.",
         "Skriv ZW (Zoom Window) och klicka i två hörn för att zooma in tätt på en specifik detalj.",
+        "Skriv Z och sedan O och välj objekt för att zooma till dem, eller P för att gå tillbaka till föregående vy. Även en del på 0,001 mm kan fylla skärmen; mycket långt från 0,0 talar kommandoraden om när koordinaterna sätter gränsen.",
         "Använd VPORTS på fliken Visa för att dela upp Modellrymd i 2 eller 4 oberoende vyfönster (t.ex. full översikt sida vid sida med en detaljvy)."
       ],
       "tips": [
@@ -740,7 +741,7 @@
         "Verktyg › DWG-jämförelse: öppna båda revisionerna och klicka på Jämför; dialogen gissar utifrån filnamnen vilken ritning som är äldre (ändra vid behov). Röd = borttagen, grön = tillagd, blå = flyttad, räknat från den äldre till den nyare ritningen. Resultatkortet ligger kvar bredvid ritningen med filter, Exportera CSV och ”Kopiera tillagda objekt” (hoppar över dubbletter och nolllängdslinjer).",
         "Verktyg › Räkna: räknar hela ritningen eller din markering, varnar för block staplade ovanpå varandra (”Markera de extra kopiorna” och tryck sedan Delete) och placerar en räknetabell där du klickar. Block inuti andra block räknas också: en rad visar t.ex. ”PALL 4 (1 i ritningen, 3 i andra block)”, och Markera väljer de lösa kopiorna och blocken som innehåller resten.",
         "Verktyg › Stycklista (BOM): en rad per block med Antal och en kolumn per attribut (t.ex. artikelnummer). Välj rader, blocktyper och kolumner, ladda sedan ned CSV (använd ”;” för svensk/europeisk Excel) eller placera tabellen på ritytan med spökförhandsvisning och objektfångst. ”Räkna block inuti andra block” är på som standard: ett block som innehåller andra (t.ex. en köksö) har en egen rad, och varje block i det räknas en gång på sin egen rad, så inget räknas två gånger. Stäng av det för att bara visa blocken som ligger direkt i ritningen. Räkna, stycklistan, dess tabell och CSV-filen ger samma siffror. Objekt på dolda eller frusna lager räknas inte, inte heller inuti block, om du inte kryssar i ”Inkludera objekt på dolda lager”.",
-        "Verktyg › Kontroll före export → Rensa och förbered förhandsgranskar reparationer, överlappande linjer och valfri sammanfogning på samma lager (0,001 mm). Verkställ en gång, ångra med Ctrl+Z. Granska kvarstående avvikelser före DXF-export. Kontrollen listar ritningsfel, nolllängdsobjekt, höjdvärden (Z), lösa linjeändar, överlappande måttsättningar och staplade kopior — varje punkt har ”Markera och zooma” samt en åtgärd. Granska & åtgärda frågar alltid innan något raderas (Ctrl+Z ångrar). Öppnad från PDF-dialogen nämner kontrollen punkten som ska ses över och erbjuder ‹ Tillbaka till PDF-dialogen med dina val kvar.",
+        "Verktyg › Kontroll före export → Rensa och förbered förhandsgranskar reparationer, överlappande linjer och valfri sammanfogning på samma lager (0,001 mm). Verkställ en gång, ångra med Ctrl+Z. Granska kvarstående avvikelser före DXF-export. Kontrollen listar ritningsfel, nolllängdsobjekt, höjdvärden (Z), lösa linjeändar, överlappande måttsättningar och staplade kopior — varje punkt har ”Markera och zooma” samt en åtgärd. Granska & åtgärda frågar alltid innan något raderas (Ctrl+Z ångrar). Öppnad från PDF-dialogen nämner kontrollen punkten som ska ses över och erbjuder ‹ Tillbaka till PDF-dialogen med dina val kvar. För laser och CNC följer öppna ändar och dubbla banor samma regler som Laser Studio, med ett klick vidare till rensning i Laser Studio. En ritning som inte ser ut som skärarbete, till exempel en planritning, får i stället en kort anmärkning. AUDIT kontrollerar bara ritningens data, inte om filen kan skäras.",
         "Visa › Granskningsspår: ett rött kommentarslager ovanpå ritningen; själva ritningen ändras aldrig. Verktyg › Dela för granskning sparar en fristående HTML-sida åt din kund; deras sparade .json tas tillbaka med Importera markeringar som ett nytt (inaktivt) granskningslager."
       ]
     },
@@ -768,7 +769,7 @@
       "steps": [
         "Varje öppet fönster har en egen isolerad autosparplats (säkert för flera flikar och Windows RDS-fleranvändarservrar).",
         "Små och medelstora ritningar autosparas snabbt till webbläsarlagring; stora ritningar (4 000+ toppnivåobjekt eller 12 000+ blockobjekt) växlar automatiskt till asynkron IndexedDB-autosparning så att skrivning och panorering aldrig hackar.",
-        "Om ett fönster stängs oväntat med osparade ändringar klickar du på Återställ autosparning i ritningsflikfältet vid nästa start.",
+        "Om ett fönster stängs oväntat med osparade ändringar visar startkortet de osparade ritningarna först vid nästa start: klicka på Återställ alla eller Återställ på en rad. Inget raderas om du inte väljer Kassera och bekräftar; knappen i ritningsflikfältet visar listan igen.",
         "Stora ritningar använder ett spatialt 2D BVH-index, stilbatchad Canvas2D-rendering, frustum culling och tvålagers canvasuppdatering så att hovring, snäppning, panorering och zoomning förblir mjuka."
       ],
       "tips": [
@@ -1355,7 +1356,8 @@
         "Du kan lägga ett LISP-uttryck på en rad, t.ex. (setq r 10), och sedan använda !r som indata."
       ],
       "tips": [
-        "Om ett kommandonamn är felstavat visar felet radnumret och föreslår närmaste kommando (CIRCEL → CIRCLE). Ett skript som körs längre än 10 sekunder stoppar på raden det nådde; det som hann köras behålls, och ett Ctrl+Z ångrar det."
+        "Om ett kommandonamn är felstavat visar felet radnumret och föreslår närmaste kommando (CIRCEL → CIRCLE).",
+        "Ett skript körs till slutet, oavsett längd. Ett långt skript visar hur långt det har kommit (Rad n av m); Esc eller Stoppa avslutar det mellan två kommandon. Det som har körts behålls, ett Ctrl+Z ångrar det, och meddelandet anger raden. LISP i ett skript stoppas efter 10 sekunder per uttryck."
       ]
     },
     "scripts-lisp": {

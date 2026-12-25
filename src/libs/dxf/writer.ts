@@ -8,6 +8,7 @@ import { XREF_BLOCK_CLIPS, XREF_INSERT_XDATA, xrefsToBlocks } from '@core/xrefEx
 import { xrefBlocksNote } from '@export/saveNotice';
 import { blockPinsXdataStrings, wireConnectionsLostOnSave, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, wireNetXdataStrings, wireNetRoles } from '@core/wireNetExchange';
 import { planArrayExchange, type ArrayExchangePlan } from '@core/arrayExchange';
+import { pdfUnderlaysInDrawing, withoutPdfUnderlays } from '@core/pdfUnderlayExchange';
 import {
   angleBetweenPoints,
   arcSweepCCW,
@@ -74,7 +75,6 @@ import {
   hasMultilineAttributeValue,
   resolveBlockAttributeTexts,
   resolveDimStyle,
-  getPdfUnderlayWorldEntities,
   resolveDynamicInsertEntities,
   sampleSplineEntity,
   sanitizeCustomProperties,
@@ -2121,21 +2121,10 @@ function* writeEntity(
       break;
     }
 
-    case 'pdfunderlay': {
-      const cached = getPdfUnderlayWorldEntities(e, false, doc);
-      if (cached.length > 0) {
-        const hasClip = Boolean(e.clipPolygon && e.clipPolygon.length >= 3);
-        if (hasClip) activeClips.push(e.clipPolygon!);
-        try {
-          for (const item of cached) {
-            yield* writeEntity(b, item.entity, doc, ownerHandle, activeClips, anonDimBlocks, inPaperSpace, styleTable, depth + 1);
-          }
-        } finally {
-          if (hasClip) activeClips.pop();
-        }
-      }
+    case 'pdfunderlay':
+      // underlag-i-dxf-01: a PDF underlay is a reference, never loose lines among the user's own. Desk2D keeps no PDF
+      // file to point a PDFUNDERLAY at, so the DXF leaves it out; inspectDxfExport names it before the save.
       break;
-    }
   }
 }
 
@@ -2439,7 +2428,8 @@ function* buildDxfSteps(
 
   // Emit Paper Space entities & native VIEWPORT records with 67=1 & 330=paperSpaceRecHandle, plus canonical `*Paper_Space0`, `*Paper_Space1`, ...
   // blocks & native AC1015 `OBJECTS/LAYOUT` records for EVERY layout sheet so external CAD apps & LibreDWG preserve all sheets & viewports!
-  const extBb = documentBBox(doc);
+  // The extents fit what the file holds: PDF underlays are left out (underlag-i-dxf-01).
+  const extBb = documentBBox(withoutPdfUnderlays(doc));
   const layoutsList = doc.layouts ?? [];
   const primaryLayoutIdx = (() => {
     const activeIdx = doc.activeSpace !== 'model' ? layoutsList.findIndex((l) => l.id === doc.activeSpace) : -1;
@@ -3309,8 +3299,14 @@ export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en') {
   const lostLinks = dimensionAssociationsLostOnSave(doc, writtenAsFileDimension);
   const linkText = lostLinks
     ? formatUi(tUi(lostLinks === 1 ? 'dimLinkLoss.dxf.one' : 'dimLinkLoss.dxf.many', lang), { n: lostLinks }) : undefined;
-  const arrayNotice = [arrayText, wireText, annotativeText, linkText].filter(Boolean).join(' ') || undefined;
+  // PDF underlays the DXF leaves out (underlag-i-dxf-01): the same question before the save, with the way to get lines.
+  const underlays = pdfUnderlaysInDrawing(doc);
+  const underlayText = underlays.count
+    ? formatUi(tUi(underlays.count === 1 ? 'pdfUnderlayLoss.dxf.one' : 'pdfUnderlayLoss.dxf.many', lang),
+      { n: underlays.count, names: underlays.names.join(', ') }) : undefined;
+  const losses = [underlayText, arrayText, wireText, annotativeText, linkText];
+  const arrayNotice = losses.filter(Boolean).join(' ') || undefined;
   // The log wraps each list in a sentence. Keep the dialog's final period out of that list.
-  for (const text of [arrayText, wireText, annotativeText, linkText]) if (text) notes.push(text.replace(/[.。]$/, ''));
+  for (const text of losses) if (text) notes.push(text.replace(/[.。]$/, ''));
   return { notes, arrayNotice };
 }

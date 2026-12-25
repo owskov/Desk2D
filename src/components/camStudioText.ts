@@ -273,3 +273,47 @@ export const camDuplicateOutlinesText = (n: number, lang: AppLanguage) => n === 
 /** gns-cam-laser-01: the whole job has one cut depth, so a blind hole or an engraving is cut through. */
 export const camSameDepthText = (depth: number, units: string, lang: AppLanguage) =>
   f('Holes and open paths are cut to the same depth as the parts: {v0} {v1}. A hole or engraving that must stop part way (e.g. a hinge cup) would be cut through. Put it on its own layer and turn that layer off for this file. Then turn it on, select only it, and export it as a separate file with its own depth.', { v0: depth, v1: units }, lang);
+
+// cam-plader-nulpunkt-01: after 2D Nesting, one file per sheet with X0 Y0 at the sheet's lower-left corner.
+const sheetItem = (n: number, count: string | number, lang: AppLanguage) => trFmt('sheet {n}: {count}', { n, count }, lang, 'nestFiles');
+
+/** Where X0 Y0 lies and how many files come. `sheets` are 1-based sheet numbers; `rest` = outlines on no sheet. */
+export const camOriginNoteText = (sheets: readonly number[], rest: number, unknown: readonly number[], lang: AppLanguage) => {
+  // Without a sheet the whole job is one file in the drawing's coordinates
+  const files = sheets.length === 0 ? 1 : sheets.length + (rest > 0 ? 1 : 0);
+  const out: string[] = [];
+  if (sheets.length === 0) out.push(f("X0 Y0 is the drawing's origin: the file uses the drawing's coordinates.", {}, lang));
+  else if (sheets.length === 1) out.push(f('X0 Y0 is the lower-left corner of the sheet (sheet {v0}).', { v0: sheets[0] }, lang));
+  else out.push(f('X0 Y0 is the lower-left corner of each sheet.', {}, lang));
+  if (sheets.length > 1) out.push(f('{v0} sheets: {v1} files (ZIP).', { v0: sheets.length, v1: files }, lang));
+  else out.push(files === 1 ? f('1 file.', {}, lang) : f('{v0} files (ZIP).', { v0: files }, lang));
+  if (sheets.length > 0 && rest > 0) {
+    out.push(rest === 1
+      ? f("1 outline is not on a sheet: it goes in its own file in the drawing's coordinates.", {}, lang)
+      : f("{v0} outlines are not on a sheet: they go in their own file in the drawing's coordinates.", { v0: rest }, lang));
+  }
+  for (const n of unknown) {
+    out.push(f("Sheet {v0}: the sheet corner is not known (nested with an older version), so its file uses the drawing's coordinates. Nest again to zero it.", { v0: n }, lang));
+  }
+  return out.join(' ');
+};
+
+/** "Sheet 2" (the simulation choice), or "Not on a sheet" for outlines on no sheet. */
+export const camSheetName = (n: number | null, lang: AppLanguage) => (n === null ? f('Not on a sheet', {}, lang) : f('Sheet {v0}', { v0: n }, lang));
+
+export const camSimSheetLabel = (lang: AppLanguage) => f('Sheet to simulate', {}, lang);
+
+export const camSavedAsText = (file: string, lang: AppLanguage) => f('Saved as “{v0}”.', { v0: file }, lang);
+
+/** "Toolpaths per file: sheet 1: 10 toolpaths, 1 pass, ≈ 2 min; sheet 2: …" (`n` null = the file of outlines on no sheet). */
+export const camPerFileText = (kind: 'gcode' | 'cut', items: readonly { n: number | null; text: string | number }[], lang: AppLanguage) => {
+  const list = items.map((i) => (i.n === null ? f('not on a sheet: {v0}', { v0: i.text }, lang) : sheetItem(i.n, i.text, lang))).join('; ');
+  return kind === 'gcode' ? f('Toolpaths per file: {v0}.', { v0: list }, lang) : f('Cut paths per file: {v0}.', { v0: list }, lang);
+};
+
+/** A sheet's cut reaches past the sheet edge (parts moved after nesting, a long lead-in). */
+export const camOffSheetText = (
+  n: number, w: number, h: number, units: string, x0: number, x1: number, y0: number, y1: number, lang: AppLanguage,
+) => f('⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.', {
+  v0: n, v1: w, v2: h, v3: units, v4: x0, v5: x1, v6: y0, v7: y1,
+}, lang);

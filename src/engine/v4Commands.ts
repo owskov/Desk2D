@@ -626,6 +626,7 @@ export function tryStartV4Command(
               historyCount(n('zeroLength'), '1 zero-length object', '{count} zero-length objects'),
               historyCount(n('zDrift'), '1 object with height (Z)', '{count} objects with height (Z)'),
               historyCount(n('openEnds'), '1 loose line end', '{count} loose line ends'),
+              historyCount(n('doublePaths'), '1 double path', '{count} double paths'),
               historyCount(n('dimOverlap'), '1 overlapping dimension text', '{count} overlapping dimension texts'),
               historyCount(n('stackedBlocks'), '1 stacked block copy', '{count} stacked block copies'),
               historyCount(n('hidden'), '1 hidden or non-printing object', '{count} hidden or non-printing objects'),

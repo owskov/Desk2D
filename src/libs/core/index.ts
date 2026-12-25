@@ -15,6 +15,7 @@ export * from './samples';
 export * from './analysisOps';
 export * from './blockTally';
 export * from './compareDataQa';
+export * from './viewLimits';
 export * from './expressTools';
 export * from './blockOps';
 export * from './doubleClickEdit';

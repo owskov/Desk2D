@@ -200,3 +200,174 @@ describe('Find & Replace covers attributes and layouts, keeps locked layers and 
     expect(textOf(norm.doc, 'upper')).toBe('Rev A');
   });
 });
+
+/**
+ * find-erstat-rest-01 (K5): »Erstat alle« for 4711-A also turned "Ref. 4711-AB" into "4711-BB" without a word.
+ * Facit (4711-A → 4711-B, whole words on from the start): 13 whole matches, 1 locked, 2 on layers that are off or
+ * frozen. 4 are part of a longer word and are left. Replace All changes 12, or 10 without the hidden ones.
+ */
+function k5(): CadDocument {
+  const doc = createBlankDocument('K5');
+  const l0 = doc.layers[0];
+  doc.layers = [...doc.layers, { ...l0, name: 'OFF', visible: false }, { ...l0, name: 'FROZEN', frozen: true }, { ...l0, name: 'LOCKED', locked: true }];
+  doc.blocks = {
+    ...doc.blocks,
+    TWIN: {
+      name: 'TWIN', basePoint: { x: 0, y: 0 }, entities: [],
+      attDefs: [
+        { tag: 'POS', prompt: 'Pos', defaultValue: '-', position: { x: 0, y: 2 }, height: 2.5 },
+        { tag: 'POS', prompt: 'Pos', defaultValue: '-', position: { x: 0, y: -2 }, height: 2.5 },
+      ],
+    },
+  } as CadDocument['blocks'];
+  const mt = (id: string, text: string): CadEntity => ({ ...makeBaseProps(doc), id, type: 'mtext', position: { x: 0, y: 0 }, text, height: 2.5, width: 50, rotation: 0, lineSpacing: 1.35 });
+  doc.entities = [
+    T(doc, 'ab', 'Ref. 4711-AB'),
+    T(doc, 'dot', '4711-A.'),
+    T(doc, 'par', '(4711-A)'),
+    T(doc, 'slash', '4711-A/2'),
+    mt('mt', '{\\fArial|b1;Pos 4711-A}\\PNote 4711-A'),
+    mt('mtab', '{\\C1;4711-A}B'),
+    T(doc, 'off', '4711-A', 'OFF'),
+    T(doc, 'frz', '4711-A', 'FROZEN'),
+    T(doc, 'lck', '4711-A', 'LOCKED'),
+    { ...makeBaseProps(doc), id: 'dim', type: 'dimension', dimType: 'linear', p1: { x: 0, y: 0 }, p2: { x: 10, y: 0 }, textPos: { x: 5, y: 5 }, textOverride: '<> 4711-A' } as CadEntity,
+    { ...makeBaseProps(doc), id: 'tbl', type: 'table', position: { x: 0, y: 0 }, rows: 1, cols: 2, colWidths: [10, 10], rowHeights: [5], cells: [['4711-A', 'Bolt']], textHeight: 2, title: 'Stykliste 4711-AB' } as CadEntity,
+    { ...makeBaseProps(doc), id: 'ldr', type: 'leader', points: [{ x: 0, y: 0 }, { x: 5, y: 5 }], text: 'Se 4711-A', textHeight: 2.5 } as CadEntity,
+    { ...makeBaseProps(doc), id: 'twin', type: 'insert', blockName: 'TWIN', position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0, attributes: { POS: '4711-A', [POS2]: '4711-A' } } as CadEntity,
+  ];
+  doc.layouts = doc.layouts.map((l, i) => (i === 0 ? { ...l, paperEntities: [T(doc, 'sheet', 'Rev 4711-A')] } : l));
+  return doc;
+}
+
+describe('Find & Replace changes only what was asked for and can be seen (find-erstat-rest-01, K5)', () => {
+  it('1. whole words are the default: 4711-A finds "4711-A." and "(4711-A)", never 4711-AB or 4711-A/2', () => {
+    const doc = k5();
+    const found = searchText(doc, '4711-A', false);
+    expect(found.total).toBe(13);
+    expect(found.items.map((m) => m.entityId)).not.toContain('ab');
+    expect(found.items.map((m) => m.entityId)).not.toContain('slash');
+    expect(found.items.map((m) => m.entityId)).not.toContain('mtab');
+    expect(found.items.some((m) => m.field === 'tableTitle')).toBe(false);
+    // The panel says what was left out because it is part of a longer word.
+    expect(found.partial).toBe(4);
+    expect(found.partialWords).toContain('4711-AB');
+    expect(found.partialWords).toContain('4711-A/2');
+  });
+
+  it('2. Replace All changes the 12 whole, visible or hidden, unlocked matches, and the count is what changed', () => {
+    const doc = k5();
+    const r = replaceAllTextMatches(doc, '4711-A', '4711-B', false);
+    expect(r.count).toBe(12);
+    expect(r.skippedLocked).toBe(1);
+    expect(textOf(r.doc, 'ab')).toBe('Ref. 4711-AB');
+    expect(textOf(r.doc, 'slash')).toBe('4711-A/2');
+    expect(textOf(r.doc, 'mtab')).toBe('{\\C1;4711-A}B');
+    expect(textOf(r.doc, 'dot')).toBe('4711-B.');
+    expect(textOf(r.doc, 'par')).toBe('(4711-B)');
+    expect(textOf(r.doc, 'mt')).toBe('{\\fArial|b1;Pos 4711-B}\\PNote 4711-B');
+    expect(textOf(r.doc, 'lck')).toBe('4711-A');
+    expect(textOf(r.doc, 'sheet')).toBe('Rev 4711-B');
+    expect(attrOf(r.doc, 'twin', 'POS')).toBe('4711-B');
+    expect(attrOf(r.doc, 'twin', POS2)).toBe('4711-B');
+    const tbl = byId(r.doc, 'tbl') as Extract<CadEntity, { type: 'table' }>;
+    expect(tbl.title).toBe('Stykliste 4711-AB');
+    expect(tbl.cells[0][0]).toBe('4711-B');
+    expect((byId(r.doc, 'dim') as Extract<CadEntity, { type: 'dimension' }>).textOverride).toBe('<> 4711-B');
+    // The search says the same number before anything is changed.
+    expect(searchText(doc, '4711-A', false, undefined, { replacement: '4711-B' }).replaceable).toBe(12);
+    expect(findAndReplaceText(doc, '4711-A', '4711-B').matchCount).toBe(12);
+  });
+
+  it('3. hidden layers are counted before Replace and can be left out; locked are never changed', () => {
+    const doc = k5();
+    const found = searchText(doc, '4711-A', false, undefined, { replacement: '4711-B' });
+    expect(found.hidden).toBe(2);
+    expect(found.hiddenLayers).toEqual(['OFF', 'FROZEN']);
+    expect(found.locked).toBe(1);
+    expect(found.items.find((m) => m.entityId === 'off')).toMatchObject({ hidden: true, locked: false });
+    const without = searchText(doc, '4711-A', false, undefined, { replacement: '4711-B', includeHidden: false });
+    expect(without.replaceable).toBe(10);
+    const r = replaceAllTextMatches(doc, '4711-A', '4711-B', false, undefined, { includeHidden: false });
+    expect(r.count).toBe(10);
+    expect(r.skippedHidden).toBe(2);
+    expect(r.hiddenLayers).toEqual(['OFF', 'FROZEN']);
+    expect(textOf(r.doc, 'off')).toBe('4711-A');
+    expect(textOf(r.doc, 'frz')).toBe('4711-A');
+    const hiddenItem = found.items.find((m) => m.entityId === 'frz')!;
+    expect(replaceSingleTextMatch(doc, hiddenItem, '4711-B', { includeHidden: false }).changed).toBe(false);
+    expect(replaceSingleTextMatch(doc, hiddenItem, '4711-B').changed).toBe(true);
+    expect(findReplaceHistoryLines('4711-A', '4711-B', 10, 1, ['LOCKED'], 2, ['OFF', 'FROZEN'])).toEqual([
+      'FIND: Replaced 10 occurrences of "4711-A" with "4711-B".',
+      'FIND: 1 on locked layers not changed (LOCKED). Unlock the layer in the Layers panel and replace again.',
+      'FIND: 2 not visible (layer off or frozen, or hidden) not changed (OFF, FROZEN).',
+    ]);
+    // A hidden object and a hidden attribute count as not visible too.
+    const obj: CadDocument = { ...doc, entities: [{ ...T(doc, 'inv', '4711-A'), visible: false }] };
+    expect(searchText(obj, '4711-A', false, undefined, { modelOnly: true })).toMatchObject({ total: 1, hidden: 1 });
+    const blkDoc: CadDocument = { ...doc, blocks: { ...doc.blocks, TWIN: { ...doc.blocks.TWIN, attDefs: doc.blocks.TWIN.attDefs!.map((d, i) => (i === 1 ? { ...d, invisible: true } : d)) } }, entities: doc.entities.filter((e) => e.id === 'twin') };
+    expect(searchText(blkDoc, '4711-A', false, undefined, { modelOnly: true })).toMatchObject({ total: 2, hidden: 1 });
+  });
+
+  it('4. whole words off: every part of a longer word is found and marked with the word it is in', () => {
+    const doc = k5();
+    const found = searchText(doc, '4711-A', false, undefined, { wholeWord: false });
+    expect(found.total).toBe(17);
+    expect(found.partial).toBe(4);
+    const ab = found.items.find((m) => m.entityId === 'ab')!;
+    expect(ab.partOf).toBe('4711-AB');
+    expect(found.items.find((m) => m.entityId === 'mtab')!.partOf).toBe('4711-AB');
+    expect(found.items.find((m) => m.entityId === 'dot')!.partOf).toBeUndefined();
+    expect(replaceAllTextMatches(doc, '4711-A', '4711-B', false, undefined, { wholeWord: false }).count).toBe(16);
+  });
+
+  it('5. item numbers, æøå, Turkish, Polish and Chinese', () => {
+    const doc = createBlankDocument('Lang');
+    doc.entities = [
+      T(doc, 'no', 'Pos. 12.5 / A-3.2'),
+      T(doc, 'da', 'Bøjle æøå-1 og æøå'),
+      T(doc, 'tr', 'İSTANBUL ŞUBESİ ışık'),
+      T(doc, 'pl', 'ŻÓŁTY Łącznik'),
+      T(doc, 'zh', '六角螺栓 M8'),
+      T(doc, 'csv', '4711-A,4711-B 1,5 mm'),
+    ];
+    // A number or item number with . / - inside is one word.
+    expect(searchText(doc, '12', false).total).toBe(0);
+    expect(searchText(doc, '12.5', false).total).toBe(1);
+    expect(searchText(doc, 'A-3', false).total).toBe(0);
+    expect(searchText(doc, 'A-3.2', false).total).toBe(1);
+    expect(searchText(doc, 'æøå', false).total).toBe(1);
+    expect(searchText(doc, 'ÆØÅ', false).total).toBe(1);
+    expect(searchText(doc, 'Bøjle', true).total).toBe(1);
+    // Turkish: İ/i and I/ı are pairs; ı is not i.
+    expect(searchText(doc, 'istanbul', false).total).toBe(1);
+    expect(searchText(doc, 'şubesi', false).total).toBe(1);
+    expect(searchText(doc, 'IŞIK', false).total).toBe(1);
+    expect(searchText(doc, 'isik', false).total).toBe(0);
+    expect(searchText(doc, 'żółty', false).total).toBe(1);
+    expect(searchText(doc, 'łącznik', false).total).toBe(1);
+    // Chinese has no spaces between words: whole words never hide a match.
+    expect(searchText(doc, '螺栓', false).total).toBe(1);
+    // A list "4711-A,4711-B": the comma separates; between digits it is a decimal comma.
+    expect(searchText(doc, '4711-A', false).total).toBe(1);
+    expect(searchText(doc, '1', false).total).toBe(0);
+  });
+
+  it('6. MTEXT: a word split by a format code is still one word, a line break ends it', () => {
+    const doc = createBlankDocument('M');
+    const mt = (id: string, text: string): CadEntity => ({ ...makeBaseProps(doc), id, type: 'mtext', position: { x: 0, y: 0 }, text, height: 2.5, width: 50, rotation: 0, lineSpacing: 1.35 });
+    doc.entities = [mt('split', 'X{\\C1;AB}'), mt('br', 'AB\\PX')];
+    expect(searchText(doc, 'AB', true).items.map((m) => m.entityId)).toEqual(['br']);
+    expect(searchText(doc, 'AB', true, undefined, { wholeWord: false }).items.find((m) => m.entityId === 'split')!.partOf).toBe('XAB');
+  });
+});
+
+describe('Find & Replace history in the UI language (find-erstat-rest-01)', () => {
+  it('the hidden line is translated with the layer names kept', async () => {
+    await loadAppLanguage('da');
+    const line = findReplaceHistoryLines('a', 'b', 0, 0, [], 2, ['OFF', 'FROZEN'])[0];
+    const da = commandHistoryLine(line, 'da');
+    expect(da).toContain('(OFF, FROZEN)');
+    expect(da).toContain('Ikke ændret');
+  });
+});
