@@ -3940,7 +3940,9 @@ describe('Council R14 Regression Suite — 330 Owners, Non-Uniform XREF, Rationa
     expect(afterExplode.entities.filter((e) => e.type === 'line').length).toBe(3);
 
     const erStart = startCommand('ERASE', afterExplode, new Set()).nextState!;
-    const erAll = handleCommandInput(erStart, 'ALL', afterExplode, null, 5);
+    const erSelectAll = handleCommandInput(erStart, 'ALL', afterExplode, null, 5);
+    expect(erSelectAll.nextState?.entityIds).toHaveLength(afterExplode.entities.length);
+    const erAll = handleCommandInput(erSelectAll.nextState!, '', afterExplode, null, 5);
     expect(erAll.docPatch).toBeTruthy();
     expect(erAll.docPatch!(afterExplode).entities).toHaveLength(0);
 

@@ -11,37 +11,43 @@ const line = (id: string, y: number): CadEntity =>
   ({ ...makeBaseProps(base), id, type: 'line', p1: { x: 0, y }, p2: { x: 100, y } }) as CadEntity;
 const twoLines = (): CadDocument => ({ ...createBlankDocument('T'), entities: [line('a', 0), line('b', 50)] });
 
-describe('ERASE clicked one object at a time (erase-oops-alt)', () => {
-  it('marks every later click of the same ERASE as part of it, so OOPS restores all of them', () => {
-    let doc = twoLines();
+describe('ERASE verb-first selection and OOPS (erase-oops-alt + erase-shift-01)', () => {
+  it('collects clicked objects and deletes them together on Enter so OOPS restores all of them', () => {
+    const doc = twoLines();
     const start = startCommand('ERASE', doc, new Set());
     expect(start.nextState?.name).toBe('ERASE');
+    expect(start.nextState?.mode).toBe('SELECT');
     const first = handleCommandPoint(start.nextState!, { x: 50, y: 0 }, doc, 1);
-    expect(first.erasedEntities?.map((e) => e.id)).toEqual(['a']);
-    expect(first.appendErased).toBeFalsy();
-    doc = first.docPatch!(doc);
+    expect(first.docPatch).toBeUndefined();
+    expect(first.nextState?.entityIds).toEqual(['a']);
     const second = handleCommandPoint(first.nextState!, { x: 50, y: 50 }, doc, 1);
-    expect(second.erasedEntities?.map((e) => e.id)).toEqual(['b']);
-    expect(second.appendErased).toBe(true);
-    expect(second.nextState?.erasedInCommand).toBe(2);
+    expect(second.docPatch).toBeUndefined();
+    expect(second.nextState?.entityIds).toEqual(['a', 'b']);
+    const done = handleCommandInput(second.nextState!, '', doc, null, 1);
+    expect(done.erasedEntities?.map((e) => e.id)).toEqual(['a', 'b']);
+    expect(done.appendErased).toBeFalsy();
+    expect(done.docPatch!(doc).entities).toHaveLength(0);
   });
 
-  it('starts again with a new ERASE', () => {
+  it('starts again with a fresh selection on a new ERASE', () => {
     const doc = twoLines();
     const again = startCommand('ERASE', doc, new Set()).nextState!;
-    expect(handleCommandPoint(again, { x: 50, y: 50 }, doc, 1).appendErased).toBeFalsy();
+    expect(again.entityIds).toEqual([]);
+    const picked = handleCommandPoint(again, { x: 50, y: 50 }, doc, 1);
+    const done = handleCommandInput(picked.nextState!, '', doc, null, 1);
+    expect(done.erasedEntities?.map((e) => e.id)).toEqual(['b']);
+    expect(done.appendErased).toBeFalsy();
   });
 
-  it('adds a window after some clicks to the same ERASE', () => {
-    let doc: CadDocument = { ...twoLines(), entities: [line('a', 0), line('b', 50), line('c', 100)] };
+  it('adds a window after clicks in the same ERASE and deletes all on Enter', () => {
+    const doc: CadDocument = { ...twoLines(), entities: [line('a', 0), line('b', 50), line('c', 100)] };
     const first = handleCommandPoint(startCommand('ERASE', doc, new Set()).nextState!, { x: 50, y: 0 }, doc, 1);
-    doc = first.docPatch!(doc);
     let state = handleCommandInput(first.nextState!, 'W', doc, null, 1).nextState!;
     state = handleCommandInput(state, '-10,40', doc, null, 1).nextState!;
     state = handleCommandInput(state, '110,110', doc, null, 1).nextState!;
     const done = handleCommandInput(state, '', doc, null, 1);
-    expect(done.erasedEntities?.map((e) => e.id).sort()).toEqual(['b', 'c']);
-    expect(done.appendErased).toBe(true);
+    expect(done.erasedEntities?.map((e) => e.id).sort()).toEqual(['a', 'b', 'c']);
+    expect(done.docPatch!(doc).entities).toHaveLength(0);
   });
 });
 

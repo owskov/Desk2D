@@ -236,6 +236,7 @@ const PICK_STEP = /^(\S+): Select (.+) on the canvas \(click, or W\/C window\), 
 const PICKED_PROMPT = /^(\S+) (\d+) object\(s\) selected — click more or press Enter:$/;
 const PICKED_LINE = /^(\S+): (\d+) object\(s\) selected\.$/;
 const PICKED_ALL_LINE = /^(\S+): Selected all (\d+) unlocked visible object\(s\)\. Press Enter to continue\.$/;
+const PICKED_ALL_ERASE_LINE = /^(\S+): Selected all (\d+) unlocked visible object\(s\)\. Press Enter to erase\.$/;
 
 function pickStepPrompt(prompt: string, lang: AppLanguage): string | null {
   let m = PICK_STEP.exec(prompt);
@@ -262,6 +263,12 @@ function pickStepHistoryLine(line: string, lang: AppLanguage): string | null {
   if (m) {
     const n = Number(m[2]);
     return `${m[1]}: ${trFmt(n === 1 ? 'Selected the 1 unlocked visible object. Press Enter to continue.' : 'Selected all {count} unlocked visible objects. Press Enter to continue.',
+      { count: n }, lang, 'tekstfejl')}`;
+  }
+  m = PICKED_ALL_ERASE_LINE.exec(line);
+  if (m) {
+    const n = Number(m[2]);
+    return `${m[1]}: ${trFmt(n === 1 ? 'Selected the 1 unlocked visible object. Press Enter to erase.' : 'Selected all {count} unlocked visible objects. Press Enter to erase.',
       { count: n }, lang, 'tekstfejl')}`;
   }
   // REDO logs only the command word; say what it did (#327 punkt 15). UNDO without a label gets the same.
@@ -1127,13 +1134,13 @@ export function danishHistoryLine(line: string): string {
   if (rotated) return `ROTATE: ${rotated[1] === 'Rotated' ? 'Drejede' : 'Kopierede og drejede'} ${rotated[2]} ${rotated[2] === '1' ? 'objekt' : 'objekter'} ${rotated[3]}°.`;
   // The select step and results shared by MOVE, COPY, ROTATE, SCALE and MIRROR (same wording as ARRAY).
   const objects = (n: string) => `${n} ${n === '1' ? 'objekt' : 'objekter'}`;
-  const miss = /^(MOVE|COPY|ROTATE|SCALE|MIRROR): No object at click point\. Click object or press Enter when done\.$/.exec(line);
+  const miss = /^(MOVE|COPY|ROTATE|SCALE|MIRROR|ERASE): No object at click point\. Click object or press Enter when done\.$/.exec(line);
   if (miss) return `${miss[1]}: Intet objekt her. Klik på et objekt eller afslut med Enter.`;
-  const none = /^(MOVE|COPY|ROTATE|SCALE|MIRROR): Cancelled \(select at least (\d+) objects?\)\.$/.exec(line);
+  const none = /^(MOVE|COPY|ROTATE|SCALE|MIRROR|ERASE): Cancelled \(select at least (\d+) objects?\)\.$/.exec(line);
   if (none) return `${none[1]}: Annulleret (vælg mindst ${objects(none[2])}).`;
-  const chosen = /^(MOVE|COPY|ROTATE|SCALE|MIRROR): (\d+) object\(s\) selected\.$/.exec(line);
+  const chosen = /^(MOVE|COPY|ROTATE|SCALE|MIRROR|ERASE): (\d+) object\(s\) selected\.$/.exec(line);
   if (chosen) return `${chosen[1]}: ${objects(chosen[2])} valgt.`;
-  const help = /^(MOVE|COPY|ROTATE|SCALE|MIRROR): Click objects, type x,y \/ ALL \/ L \/ P \/ W \/ C, then press Enter\.$/.exec(line);
+  const help = /^(MOVE|COPY|ROTATE|SCALE|MIRROR|ERASE): Click objects, type x,y \/ ALL \/ L \/ P \/ W \/ C, then press Enter\.$/.exec(line);
   if (help) return `${help[1]}: Klik på objekter, eller skriv x,y / ALL / L / P / W / C, og tryk Enter.`;
   const moved = /^MOVE: Displaced (\d+) object\(s\) by \((.+)\)\.$/.exec(line);
   if (moved) return `MOVE: Flyttede ${objects(moved[1])} med (${moved[2]}).`;
@@ -1152,6 +1159,8 @@ export function danishHistoryLine(line: string): string {
   if (picked) return `${picked[1]}: ${objects(picked[2])} valgt.`;
   const all = /^(\w+): Selected all (\d+) unlocked visible object\(s\)\. Press Enter to continue\.$/.exec(line);
   if (all) return `${all[1]}: Valgte alle ${all[2]} ulåste, synlige ${all[2] === '1' ? 'objekt' : 'objekter'}. Tryk Enter for at fortsætte.`;
+  const allErase = /^(\w+): Selected all (\d+) unlocked visible object\(s\)\. Press Enter to erase\.$/.exec(line);
+  if (allErase) return `${allErase[1]}: Valgte alle ${allErase[2]} ulåste, synlige ${allErase[2] === '1' ? 'objekt' : 'objekter'}. Tryk Enter for at slette.`;
   const compared = /^DWGCOMPARE: (".*") \((newer|older)\) compared with (".*"): (?:(\d+) removed, (\d+) added, (\d+) moved, (\d+) unchanged\.|(Move matching incomplete\. Run Compare again with fewer objects\.))$/.exec(line);
   if (compared) {
     const outcome = compared[8]
