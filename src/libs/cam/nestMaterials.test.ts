@@ -447,11 +447,20 @@ describe('nesting-materialer-01 · Red-first test suite (items 1-5)', () => {
     expect(info.left.texts).toBe(res.leftOut.texts);
     expect(info.left.texts).toBe(5);
 
-    // Skipped reasons and + tab tooltip translated in all 13 languages
+    // Skipped reasons, preview aria-label, and toolbar tooltips translated in all 13 languages
     for (const lang of SUPPORTED_APP_LANGUAGES) {
       if (lang === 'en') continue;
       expect(trUi('Annotation text', lang, 'nestSkip'), lang).not.toBe('Annotation text');
       expect(trFmt('New Blank {fmt} Tab (Ctrl+N in App · Alt+N in Web)', { fmt: 'F2D' }, lang), lang).not.toContain('New Blank');
+      expect(trFmt('2D Nesting Preview: {placed} parts on {sheets} sheets', { placed: 5, sheets: 2 }, lang), lang).not.toContain('2D Nesting Preview:');
+      expect(trFmt('Save .{fmt} drawing (Ctrl+S)', { fmt: 'f2d' }, lang), lang).not.toContain('Save .f2d');
+      expect(trUi('More curves: Freehand, CV Spline, Ellip Arc, Blend, Spiral', lang), lang).not.toContain('More curves:');
+      expect(trUi('Placed 1 copy', lang), lang).not.toBe('Placed 1 copy');
     }
+    // Spanish sheet terminology standardized on "chapa"
+    expect(trUi('Sheet Preset', 'es').toLowerCase()).toContain('chapa');
+    expect(trUi('Sheet frames', 'es').toLowerCase()).toContain('chapa');
+    expect(trUi('Sheet title labels', 'es').toLowerCase()).toContain('chapa');
+    expect(trUi('Swap sheet width and height (Landscape / Portrait)', 'es').toLowerCase()).toContain('chapa');
   });
 });

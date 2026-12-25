@@ -4070,7 +4070,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                                   className={`nest-status-pill ${
                                     !enabled ? 'muted' : unplacedReason || placed < qty ? 'warn' : 'ok'
                                   }`}
-                                  title={unplacedReason ?? (enabled ? __trFmt('Placed {count} copies', { count: placed }) : __tr('Excluded (Qty = 0)'))}
+                                  title={unplacedReason ?? (enabled ? (placed === 1 ? __tr('Placed 1 copy') : __trFmt('Placed {count} copies', { count: placed })) : __tr('Excluded (Qty = 0)'))}
                                 >
                                   {statusBadge}
                                 </span>
@@ -4454,7 +4454,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                       height: `${Math.round(previewZoom * 100)}%`,
                     }}
                     role="img"
-                    aria-label={`2D Nesting Preview: ${previewResult.placedCount} parts on ${previewResult.sheetsUsed} sheets`}
+                    aria-label={__trFmt('2D Nesting Preview: {placed} parts on {sheets} sheets', { placed: previewResult.placedCount, sheets: previewResult.sheetsUsed })}
                   >
                     <defs>
                       <pattern
