@@ -153,7 +153,7 @@ export default {
       await waitRaf(page);
 
       await recordStep('Model Space canvas keeps soft translucent SOLID fill while editing', 'Model Space canvas', 'Pixel check', async () => {
-        const pt = await ctx.worldToPagePoint(page, { x: 77.5, y: 67.5 });
+        const pt = await ctx.worldToPagePoint(page, 77.5, 67.5);
         const px = await page.evaluate(({ x, y }) => {
           const c = document.querySelector('[data-testid="cad-scene-canvas"]');
           const r = c.getBoundingClientRect();
@@ -222,7 +222,7 @@ export default {
 
         await ctx.submitCli(page, 'solid');
         await waitRaf(page);
-        const pt = await ctx.worldToPagePoint(page, { x: 187.5, y: 17.5 });
+        const pt = await ctx.worldToPagePoint(page, 187.5, 17.5);
         await page.mouse.click(pt.x, pt.y);
         await waitRaf(page);
         await page.keyboard.press('Escape');
