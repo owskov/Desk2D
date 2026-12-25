@@ -40,6 +40,7 @@ import {
   resolveBomPasteRowTargets,
   resolveNestRemnant,
   resolvePartRotationOverrideAngles,
+  resolveScopeAfterExternalAdd,
   type ExtractedNestPart,
   type NestRemnantResolution,
   type NestedPartPlacement,
@@ -1014,7 +1015,6 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         if (!mountedRef.current) return;
 
         if (parsedBatch.length > 0) {
-          const hadNoExtBefore = externalSourcesRef.current.length === 0;
           const firstSeq = nextExtSeqRef.current;
           nextExtSeqRef.current += parsedBatch.length;
           setExternalSources((prev) => {
@@ -1034,10 +1034,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
             return [...prev, ...added];
           });
           setRemovedUndo(null);
-          // On first external file import, isolate external files cleanly unless user explicitly selected geometry or chose a scope
-          if ((doc.entities.length === 0 || (hadNoExtBefore && selectedIds.size === 0 && !scopeTouchedRef.current))) {
-            setScope('files-only');
-          }
+          // Keep the active drawing when it has geometry; switch to files-only only when the drawing is empty.
+          setScope((prev) => resolveScopeAfterExternalAdd(prev, doc.entities.length));
           setStatusMsg(`Loaded ${parsedBatch.length} part file(s) into Nesting Studio.`);
         }
 
@@ -1067,7 +1065,6 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
 
   const handleImportOpenTabs = useCallback(() => {
     if (importableOpenTabs.length === 0) return;
-    const hadNoExtBefore = externalSourcesRef.current.length === 0;
     setConfirmClosePending(false);
     setRemovedUndo(null);
     const firstSeq = nextExtSeqRef.current;
@@ -1088,11 +1085,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       });
       return [...prev, ...added];
     });
-    if (doc.entities.length === 0 || (hadNoExtBefore && selectedIds.size === 0 && !scopeTouchedRef.current)) {
-      setScope('files-only');
-    }
+    setScope((prev) => resolveScopeAfterExternalAdd(prev, doc.entities.length));
     setStatusMsg(`Added ${importableOpenTabs.length} open tab(s) to Nesting Studio.`);
-  }, [doc.entities.length, importableOpenTabs, selectedIds.size]);
+  }, [doc.entities.length, importableOpenTabs]);
 
   const handleRemoveExternalSource = useCallback((sourceId: string) => {
     setExternalSources((prev) => {

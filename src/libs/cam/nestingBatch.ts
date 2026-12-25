@@ -231,6 +231,21 @@ export function prepareAppliedNestEntitiesAndLayers(
   return { entities: mappedEntities, layers: outLayers };
 }
 
+export type NestSourceScope = 'all' | 'selection' | 'files-only';
+
+/**
+ * Resolve the Nesting Studio source scope after adding external files or open tabs.
+ * Never silently drop the active drawing when it already contains entities; only
+ * switch to `'files-only'` when the active drawing is empty.
+ */
+export function resolveScopeAfterExternalAdd(
+  currentScope: NestSourceScope,
+  activeDocEntityCount: number,
+): NestSourceScope {
+  if (activeDocEntityCount <= 0) return 'files-only';
+  return currentScope;
+}
+
 /**
  * Disambiguate duplicate filenames cleanly: `plate.dxf` -> `plate (2).dxf`, `plate (3).dxf`, etc.
  */
