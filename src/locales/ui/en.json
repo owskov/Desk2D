@@ -3211,6 +3211,8 @@
   "dwgAsk.viewports.many": "{n} viewports on the sheets are kept only for Desk2D. Other CAD programs show those sheets without them.",
   "dwgAsk.viewportsDropped.one": "1 viewport on the sheets is too large for the DWG file and is left out.",
   "dwgAsk.viewportsDropped.many": "{n} viewports on the sheets are too large for the DWG file and are left out.",
+  "sheetPaper.guessed.one": "{file} gives no paper size for the sheet “{sheet}”, so Desk2D shows it on {paper}. You can choose the paper in Page Setup.",
+  "sheetPaper.guessed.many": "{file} gives no paper size for {n} sheets, so Desk2D chose one for each: {list}. You can choose the paper in Page Setup.",
   "dwgAsk.layerStates.one": "The layer state {list} is not kept in the DWG file. DXF and .f2d keep it.",
   "dwgAsk.layerStates.many": "The layer states {list} are not kept in the DWG file. DXF and .f2d keep them.",
   "dwgAsk.detail": "A .f2d file keeps everything editable. Desk2D asks only once for this drawing.",

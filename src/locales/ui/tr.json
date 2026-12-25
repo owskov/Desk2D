@@ -3174,6 +3174,8 @@
   "dwgAsk.viewports.many": "Paftalardaki {n} görünüm penceresi yalnızca Desk2D için saklanır. Diğer CAD programları bu paftaları onlarsız gösterir.",
   "dwgAsk.viewportsDropped.one": "Paftalardaki 1 görünüm penceresi DWG dosyası için çok büyük ve dışarıda bırakılır.",
   "dwgAsk.viewportsDropped.many": "Paftalardaki {n} görünüm penceresi DWG dosyası için çok büyük ve dışarıda bırakılır.",
+  "sheetPaper.guessed.one": "{file}, “{sheet}” paftası için kağıt boyutu belirtmiyor; bu yüzden Desk2D onu {paper} üzerinde gösteriyor. Kağıdı Sayfa yapısı içinde seçebilirsiniz.",
+  "sheetPaper.guessed.many": "{file}, {n} pafta için kağıt boyutu belirtmiyor; bu yüzden Desk2D her biri için bir boyut seçti: {list}. Kağıdı Sayfa yapısı içinde seçebilirsiniz.",
   "dwgAsk.layerStates.one": "{list} katman durumu DWG dosyasında tutulmaz. DXF ve .f2d bunu korur.",
   "dwgAsk.layerStates.many": "{list} katman durumları DWG dosyasında tutulmaz. DXF ve .f2d bunları korur.",
   "dwgAsk.detail": ".f2d dosyası her şeyi düzenlenebilir tutar. Desk2D bu çizim için yalnızca bir kez sorar.",

@@ -109,6 +109,8 @@ export interface Desk2dTestHookApi {
   isBridgeDebounceHeld: () => boolean;
   getMutant: () => string | null;
   setMutant: (id: string | null) => void;
+  /** Ask for the web desktop-app suggestion now, as after a save (it never comes on its own in test builds). */
+  requestDesktopNudge: () => void;
 }
 
 export interface TestHookProviders {
@@ -126,6 +128,7 @@ export interface TestHookProviders {
   getEntityGeometry?: (id: string) => unknown;
   findNonFiniteGeometry?: () => NonFiniteGeometryFinding[];
   serializeActiveProject?: () => string | null;
+  requestDesktopNudge?: () => void;
   getBridgeLiveRefs?: () => {
     serverEpoch: string | null;
     serverVersion: number | null;
@@ -322,6 +325,7 @@ export function ensureWindowTestApi(): void {
     getEntityGeometry: (id) => providers.getEntityGeometry?.(id) ?? null,
     findNonFiniteGeometry: () => providers.findNonFiniteGeometry?.() ?? [],
     serializeActiveProject: () => providers.serializeActiveProject?.() ?? null,
+    requestDesktopNudge: () => providers.requestDesktopNudge?.(),
     holdBridgeDebounce() {
       bridgeDebounceHeld = true;
     },

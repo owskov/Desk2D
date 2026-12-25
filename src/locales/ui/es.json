@@ -3211,6 +3211,8 @@
   "dwgAsk.viewports.many": "{n} ventanas gráficas de las hojas se guardan solo para Desk2D. Otros programas CAD muestran esas hojas sin ellas.",
   "dwgAsk.viewportsDropped.one": "1 ventana gráfica de las hojas es demasiado grande para el archivo DWG y se omite.",
   "dwgAsk.viewportsDropped.many": "{n} ventanas gráficas de las hojas son demasiado grandes para el archivo DWG y se omiten.",
+  "sheetPaper.guessed.one": "{file} no indica un tamaño de papel para la hoja «{sheet}», así que Desk2D la muestra en {paper}. Puede elegir el papel en Config. página.",
+  "sheetPaper.guessed.many": "{file} no indica un tamaño de papel para {n} hojas, así que Desk2D eligió uno para cada una: {list}. Puede elegir el papel en Config. página.",
   "dwgAsk.layerStates.one": "El estado de capas {list} no se guarda en el archivo DWG. DXF y .f2d lo conservan.",
   "dwgAsk.layerStates.many": "Los estados de capas {list} no se guardan en el archivo DWG. DXF y .f2d los conservan.",
   "dwgAsk.detail": "Un archivo .f2d lo mantiene todo editable. Desk2D solo pregunta una vez para este dibujo.",

@@ -3174,6 +3174,8 @@
   "dwgAsk.viewports.many": "图纸上的 {n} 个视口仅为 Desk2D 保留。其他 CAD 程序显示的这些图纸中没有它们。",
   "dwgAsk.viewportsDropped.one": "图纸上的 1 个视口对 DWG 文件来说太大，已被省略。",
   "dwgAsk.viewportsDropped.many": "图纸上的 {n} 个视口对 DWG 文件来说太大，已被省略。",
+  "sheetPaper.guessed.one": "{file} 没有为图纸“{sheet}”指定纸张尺寸，因此 Desk2D 以 {paper} 显示。可在“页面设置”中选择纸张。",
+  "sheetPaper.guessed.many": "{file} 没有为 {n} 张图纸指定纸张尺寸，因此 Desk2D 为每张选择了一个：{list}。可在“页面设置”中选择纸张。",
   "dwgAsk.layerStates.one": "图层状态 {list} 不会保存在 DWG 文件中。DXF 和 .f2d 会保留它。",
   "dwgAsk.layerStates.many": "图层状态 {list} 不会保存在 DWG 文件中。DXF 和 .f2d 会保留它们。",
   "dwgAsk.detail": ".f2d 文件可保持全部可编辑。Desk2D 对此图纸只询问一次。",

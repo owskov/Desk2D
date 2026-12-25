@@ -3211,6 +3211,8 @@
   "dwgAsk.viewports.many": "{n} finestre dei fogli vengono conservate solo per Desk2D. Gli altri programmi CAD mostrano quei fogli senza di esse.",
   "dwgAsk.viewportsDropped.one": "1 finestra dei fogli è troppo grande per il file DWG e viene omessa.",
   "dwgAsk.viewportsDropped.many": "{n} finestre dei fogli sono troppo grandi per il file DWG e vengono omesse.",
+  "sheetPaper.guessed.one": "{file} non indica un formato carta per il foglio «{sheet}», quindi Desk2D lo mostra su {paper}. Puoi scegliere la carta in Imposta pagina.",
+  "sheetPaper.guessed.many": "{file} non indica un formato carta per {n} fogli, quindi Desk2D ne ha scelto uno per ciascuno: {list}. Puoi scegliere la carta in Imposta pagina.",
   "dwgAsk.layerStates.one": "Lo stato layer {list} non viene salvato nel file DWG. DXF e .f2d lo conservano.",
   "dwgAsk.layerStates.many": "Gli stati layer {list} non vengono salvati nel file DWG. DXF e .f2d li conservano.",
   "dwgAsk.detail": "Un file .f2d mantiene tutto modificabile. Desk2D lo chiede una sola volta per questo disegno.",

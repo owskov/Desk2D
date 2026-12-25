@@ -3211,6 +3211,8 @@
   "dwgAsk.viewports.many": "{n} viewports op de bladen worden alleen voor Desk2D bewaard. Andere CAD-programma's tonen die bladen zonder deze viewports.",
   "dwgAsk.viewportsDropped.one": "1 viewport op de bladen is te groot voor het DWG-bestand en wordt weggelaten.",
   "dwgAsk.viewportsDropped.many": "{n} viewports op de bladen zijn te groot voor het DWG-bestand en worden weggelaten.",
+  "sheetPaper.guessed.one": "{file} geeft geen papierformaat voor het blad ‘{sheet}’, dus Desk2D toont het op {paper}. Je kunt het papier kiezen in Pagina-instelling.",
+  "sheetPaper.guessed.many": "{file} geeft geen papierformaat voor {n} bladen, dus Desk2D heeft er voor elk een gekozen: {list}. Je kunt het papier kiezen in Pagina-instelling.",
   "dwgAsk.layerStates.one": "De laagstatus {list} wordt niet in het DWG-bestand bewaard. DXF en .f2d bewaren hem.",
   "dwgAsk.layerStates.many": "De laagstatussen {list} worden niet in het DWG-bestand bewaard. DXF en .f2d bewaren ze.",
   "dwgAsk.detail": "Een .f2d-bestand houdt alles bewerkbaar. Desk2D vraagt dit maar één keer voor deze tekening.",

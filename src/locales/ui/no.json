@@ -3211,6 +3211,8 @@
   "dwgAsk.viewports.many": "{n} visningsvinduer på arkene lagres bare for Desk2D. Andre CAD-programmer viser arkene uten dem.",
   "dwgAsk.viewportsDropped.one": "1 visningsvindu på arkene er for stort for DWG-filen og utelates.",
   "dwgAsk.viewportsDropped.many": "{n} visningsvinduer på arkene er for store for DWG-filen og utelates.",
+  "sheetPaper.guessed.one": "{file} oppgir ingen papirstørrelse for arket «{sheet}», så Desk2D viser det på {paper}. Du kan velge papir under Sideoppsett.",
+  "sheetPaper.guessed.many": "{file} oppgir ingen papirstørrelse for {n} ark, så Desk2D valgte en for hvert: {list}. Du kan velge papir under Sideoppsett.",
   "dwgAsk.layerStates.one": "Lagtilstanden {list} lagres ikke i DWG-filen. DXF og .f2d beholder den.",
   "dwgAsk.layerStates.many": "Lagtilstandene {list} lagres ikke i DWG-filen. DXF og .f2d beholder dem.",
   "dwgAsk.detail": "En .f2d-fil holder alt redigerbart. Desk2D spør bare én gang for denne tegningen.",

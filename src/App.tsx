@@ -519,6 +519,8 @@ import { StatusBar } from './components/StatusBar';
 import { UiLanguageProvider } from './components/UiLanguageContext';
 import { DesktopAppNudge } from './components/DesktopAppNudge';
 import { ResultFeedbackPrompt, type ResultFeedbackCloseReason } from './components/ResultFeedbackPrompt';
+import { FloatingCardSlot } from './components/FloatingCardSlot';
+import { guessedSheetPapers } from '@dxf/sheetPaper';
 import { ActiveDialog, type BlockCreateDraft, Dialogs, type ModalDialog, type MTextDraft, type PlotDraft } from './components/Dialogs';
 import { ContextFeedbackHost } from './components/ContextFeedback';
 import { interceptFeedbackDismiss } from './components/feedbackDismissGuard';
@@ -2572,6 +2574,14 @@ export const App: React.FC = () => {
     desktopNudgeRef.current = new DesktopNudgeController({ testHooksEnabled: TEST_HOOKS_ENABLED });
   }
   const [desktopNudgeVisible, setDesktopNudgeVisible] = useState(false);
+  /**
+   * Floating cards wait in line behind what needs an answer first (toast-over-gembanner-01): a save notice that
+   * asks whether the download finished, an error report offer, import progress, files that did not open, the
+   * recovery card and confirmations. Set at render, below, where those states are known.
+   */
+  const floatingQueueBusyRef = useRef(false);
+  /** The suggestion was let through the queue once; after that, a new notice only moves it, never hides it. */
+  const [desktopNudgeShown, setDesktopNudgeShown] = useState(false);
 
   const notifyDesktopNudgeSaveOrExport = useCallback(() => {
     if (desktopNudgeRef.current?.recordSaveOrExport()) {
@@ -2611,6 +2621,7 @@ export const App: React.FC = () => {
       const busy =
         dialog !== null ||
         desktopNudgeVisible ||
+        floatingQueueBusyRef.current ||
         (typeof document !== 'undefined' &&
           !!document.querySelector('dialog[open], [aria-modal="true"], [role="alertdialog"]'));
       if (busy) return;
@@ -6072,6 +6083,13 @@ export const App: React.FC = () => {
     pendingDownloadRef.current = null;
     setVerifyNotice(null);
   }, []);
+  const floatingQueueBusy = verifyingDownload || !!errorReportOffer || !!importProgress || drawingFailures.length > 0 ||
+    unsupportedOpens.length > 0 || recoveryCardShown || !!downloadQuestion || !!confirmRequest || !!commaQuestion;
+  floatingQueueBusyRef.current = floatingQueueBusy;
+  useEffect(() => {
+    if (!desktopNudgeVisible) setDesktopNudgeShown(false);
+    else if (!floatingQueueBusy && dialog === null) setDesktopNudgeShown(true);
+  }, [desktopNudgeVisible, floatingQueueBusy, dialog]);
   useEffect(() => {
     const pending = pendingDownloadRef.current;
     if (pending && (fileNotice !== pending.notice || !pending.saves.some(r => tabs.some(t => t.tabId === r.snapshot.tabId)))) {
@@ -9411,13 +9429,24 @@ export const App: React.FC = () => {
         const releasedNote = releasedWires
           ? formatUi(tUi(releasedWires === 1 ? 'wireExchange.released.one' : 'wireExchange.released.many', uiLang), { n: releasedWires, file: file.name })
           : '';
+        // A sheet the file gives no paper for keeps a guessed size, and the user is told (toast-over-gembanner-01, S4).
+        const guessedSheets = guessedSheetPapers(opened);
+        const paperOf = (name: string) => opened.layouts.find((l) => l.name === name)?.paperSize ?? '';
+        const guessedNote = guessedSheets.length === 0 ? ''
+          : guessedSheets.length === 1
+            ? formatUi(tUi('sheetPaper.guessed.one', uiLang), { file: file.name, sheet: guessedSheets[0], paper: paperOf(guessedSheets[0]) })
+            : formatUi(tUi('sheetPaper.guessed.many', uiLang), {
+              file: file.name, n: guessedSheets.length, list: guessedSheets.map((n) => `${n} (${paperOf(n)})`).join(', '),
+            });
+        const openNotice = [releasedNote, guessedNote].filter(Boolean).join(' ');
         writeLogs([
           ...(dwgRecoveryWarning ? [dwgRecoveryWarning] : []),
           `Opened "${file.name}" (${drawingCounts(opened.entities.length, opened.layers.length)})${extraMsg}.`,
           ...(replacedLine ? [replacedLine] : []),
           ...(releasedNote ? [releasedNote] : []),
+          ...(guessedNote ? [guessedNote] : []),
         ], true);
-        if (releasedNote) setFileNotice(releasedNote);
+        if (openNotice) setFileNotice(openNotice);
       } catch (err) {
         if (err instanceof DxfImportCancelledError) {
           appendLogs([trFmt("Opening \"{v0}\" cancelled — nothing was changed.", { v0: file.name }, uiLang)]);
@@ -11085,6 +11114,7 @@ export const App: React.FC = () => {
         return bad;
       },
       serializeActiveProject: () => serializeProject(exportableDoc, false),
+      requestDesktopNudge: () => setDesktopNudgeVisible(true),
     });
   });
 
@@ -12552,16 +12582,21 @@ export const App: React.FC = () => {
       />
 
       {/* Discreet Web-Only Desktop App Nudge Toast (never steals focus or blocks canvas/dialogs) */}
-      {desktopNudgeVisible && desktopNudgeRef.current && (
-        <DesktopAppNudge
-          platform={desktopNudgeRef.current.getState().platform}
-          uiLang={uiLang}
-          onDismiss={handleDismissDesktopNudge}
-        />
+      {/* One floating card at a time, in one shared place above the command line and its notices. */}
+      {desktopNudgeVisible && desktopNudgeShown && desktopNudgeRef.current && (
+        <FloatingCardSlot key="desktop-nudge">
+          <DesktopAppNudge
+            platform={desktopNudgeRef.current.getState().platform}
+            uiLang={uiLang}
+            onDismiss={handleDismissDesktopNudge}
+          />
+        </FloatingCardSlot>
       )}
 
       {resultFeedbackVisible && !desktopNudgeVisible && (
-        <ResultFeedbackPrompt uiLang={uiLang} onClose={handleCloseResultFeedback} />
+        <FloatingCardSlot key="result-feedback">
+          <ResultFeedbackPrompt uiLang={uiLang} onClose={handleCloseResultFeedback} />
+        </FloatingCardSlot>
       )}
 
       {/* Modal Dialogs */}
