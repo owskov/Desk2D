@@ -217,6 +217,8 @@ export default {
         const msg = (await notice.textContent())?.trim() ?? '';
         assert(/Diameter set on 6 objects\./.test(msg) && /1 object on a locked layer was skipped/.test(msg), `Count message: "${msg}"`);
         assert((await filterBox.inputValue()) === 'circle', 'The filter must still be CIRCLE after the edit');
+        // The locked hole is skipped, so it must not turn the holes' common value into "Varies".
+        assert((await field('Diameter').inputValue()) === '10.5', `Shared Diameter of the editable holes: "${await field('Diameter').inputValue()}"`);
         await page.keyboard.press('Control+z');
         await waitRaf(page);
         assert((await ofType('circle')).every((c) => near(c.radius, 4)), 'One Ctrl+Z must bring all holes back to Ø8');
@@ -388,9 +390,14 @@ export default {
 
       // F6: one object keeps its fields and behaviour.
       await recordStep('F6: one selected circle has the same fields as before', 'Click one hole > Radius 3', 'Noun-first selection', async () => {
+        await windowSelectAll();
+        await filterTo('circle');
         await clearSelection();
         const hole = (await ofType('circle')).find((c) => near(c.center.x, 40) && near(c.center.y, 20));
         await clickOn({ x: hole.center.x + hole.radius, y: hole.center.y });
+        assert((await summary()).selectionIds.length === 1, 'Fixture: one hole picked');
+        // A new pick ends the filter: no "Filter: Circle (1)" left over from the earlier selection.
+        assert(!(await filterBox.isVisible().catch(() => false)), 'One newly picked object must not show the old type filter');
         for (const name of ['Center X', 'Center Y', 'Radius', 'Diameter']) assert(await field(name).isVisible(), `${name} must be shown for one circle`);
         const depth = await undoDepth();
         await typeInto(field('Radius'), '3');

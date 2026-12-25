@@ -271,11 +271,17 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   // A new selection starts without the last edit's message.
   useEffect(() => setNotice(null), [selectedIds]);
 
-  // "Filter: CIRCLE (6)" narrows the selection to that type and stays shown while the selection is that part of the
-  // original one; "All" brings the original selection back.
-  const [filter, setFilter] = useState<{ type: string; from: ReadonlySet<string> } | null>(null);
+  // "Filter: CIRCLE (6)" narrows the selection to that type and stays shown (also after an edit) while the selection
+  // is exactly what the filter picked; "All" brings the original selection back. A new pick (one object) ends it.
+  const [filter, setFilter] = useState<{ type: string; from: ReadonlySet<string>; picked: ReadonlySet<string> } | null>(null);
   const filterShown =
-    filter && typeCounts.size === 1 && typeCounts.has(filter.type) && selected.every((e) => filter.from.has(e.id)) ? filter : null;
+    filter && selected.length === filter.picked.size && selected.every((e) => filter.picked.has(e.id)) ? filter : null;
+  // Shared values come from the objects an edit can change: locked ones are skipped, so they must not turn a
+  // common value into "Varies".
+  const sharedFrom = useMemo(() => {
+    const editable = selected.filter((e) => !isEntityLocked(e, doc));
+    return editable.length ? editable : selected;
+  }, [selected, doc]);
 
   const plural = (n: number, one: string, many: string, vars: Record<string, string | number> = {}) =>
     trFmt(n === 1 ? one : many, { ...vars, n }, uiLang);
@@ -332,7 +338,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     sizeEdit = false,
   ) => {
     const shown = tr(label, 'prop');
-    const val = sharedValue(selected, get);
+    const val = sharedValue(sharedFrom, get);
     const varies = val === VARIES;
     return (
       <div className="prop-row" key={label} data-shared-field={label}>
@@ -365,7 +371,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     set: (e: CadEntity, v: string) => CadEntity,
   ) => {
     const shown = tr(label);
-    const val = sharedValue(selected, get);
+    const val = sharedValue(sharedFrom, get);
     const varies = val === VARIES;
     const known = varies || options.some((o) => o.value === val);
     return (
@@ -680,8 +686,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       return;
                     }
                     // Narrowing again keeps the first selection, so "All" brings back everything that was selected.
-                    setFilter({ type, from: filterShown ? filterShown.from : new Set(selected.map((x) => x.id)) });
-                    onSelectIds(new Set(selected.filter((x) => x.type === type).map((x) => x.id)));
+                    const picked = new Set(selected.filter((x) => x.type === type).map((x) => x.id));
+                    setFilter({ type, from: filterShown ? filterShown.from : new Set(selected.map((x) => x.id)), picked });
+                    onSelectIds(picked);
                   }}
                 >
                   <option value="ALL">{tr("All (")}{filterShown ? spaceObjects.filter((x) => filterShown.from.has(x.id)).length : selected.length})</option>
