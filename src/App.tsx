@@ -3,6 +3,9 @@ import { DrawingVersions } from './components/DrawingVersions';
 import { openedDxfVersion, verifyDrawingSave } from '@export/verifyDrawingSave';
 import { hasComplexDxf, preserveComplexDxf, rememberComplexDxf } from '@dxf/preserveComplexDxf';
 import { QuickSetup } from './components/QuickSetup';
+import { RecoveryCard, RecoveryPanel, type RecoveryStatus } from './components/RecoveryPanel';
+import { bundleWithout, drawingInfo, drawingsOfRaw, drawingsWithout, labelFor, recoveryRows, recoverySlotVersion, restoredDrawingNames, type RecoveryRow, type RecoveryRowCache } from '@core/recoveryDrawings';
+import { rewriteRecoverySlot, type AutosaveLabel } from '@core/instanceAutosave';
 import { StartupDrawingChoice } from './components/StartupDrawingChoice';
 import { ImportProgress, type DrawingImport } from './components/ImportProgress';
 import { drawingFailure, failureToReport, technicalDetail } from './components/DrawingOpenNotice';
@@ -13,10 +16,11 @@ import { readDxfFile, type DesktopDxf } from '@core/dxfFileRead';
 import { DXF_CONFIRM_BYTES } from '@core/dxfPreflight';
 import { mapSpaceEntities } from '@core/spaceEntities';
 import { isEarlierBuiltinWord, isOwnCommandWord, unavailableCommandLines } from '@core/commandWords';
+import { buildArrayCreation, type ArrayCreateSpec } from '@core/arrayCreate';
 import { useDxfOpenDialog } from './components/DxfOpenDialog';
 import { svgImportHasLosses, svgImportSummary, useSvgImportDialog } from './components/SvgImportDialog';
 import { readStartupPreferences, saveStartupPreferences, type StartupPreferences } from '@core/startupPreferences';
-import { placeOpenedTab } from '@core/startDrawingTab';
+import { isUntouchedStartTab, placeOpenedTab } from '@core/startDrawingTab';
 import { agentDrawingTabName, isUntitledDrawingName, nextUntitledDrawingName, untitledDrawingBase } from '@core/untitledDrawing';
 import { fileFingerprint, findOpenDuplicate } from '@core/duplicateOpen';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -71,9 +75,6 @@ import {
   createFloorPlanSample,
   createId,
   createMechanicalFlangeSample,
-  createPathArray,
-  createPolarArray,
-  createRectangularArray,
   updateAssociativeArray,
   createWBlockDocument,
   getWBlockModelSpaceAttDefs,
@@ -293,6 +294,7 @@ import {
   type HelpVideoOpenResult,
   attributeDefaultValues,
 } from '@core/index';
+import { pdfUnderlaysInDrawing } from '@core/pdfUnderlayExchange';
 import { previewGateButtonLabel, previewGateLogLine, previewGateSummary } from '@core/previewGate';
 import { doubleClickEditFor, type DoubleClickEdit } from '@core/doubleClickEdit';
 import { prepareImportedScene } from './libs/core/entityOps';
@@ -372,6 +374,8 @@ import {
   hasCollapsedConstrainedEntity,
   hasCollapsedEntityGeometry,
   pruneOrphanedConstraints,
+  countRulesUsing,
+  rulesRemovedLogs,
   repairDimensionVertexRefs,
   resolveCoincidentPointIndices,
   isPointFix,
@@ -401,7 +405,7 @@ import {
   type MinimalChangeAnchors,
   type InteractiveConstraintPickSpec,
 } from '@parametric/index';
-import { evaluateTableFormulas, HostHistoryState, loadStartupLisp, runAutoLisp, UndoControlMode } from '@scripting/index';
+import { evaluateTableFormulas, HostHistoryState, installScriptRunInputGuard, loadStartupLisp, runAutoLisp, UndoControlMode } from '@scripting/index';
 import { screenToWorld, type UxCanvasOverlay } from '@renderer/index';
 import {
   ActiveCommandState,
@@ -614,6 +618,9 @@ const ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_E
 const ENABLE_MCP = typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true;
 const LocalAgentPanel = ENABLE_MCP ? React.lazy(() => import('./components/LocalAgentPanel')) : null;
 const LOCAL_CHAT = ENABLE_MCP && Boolean(getTauriInvoke());
+// A long .scr runs in slices: while it runs, keys, paste and drops never reach the drawing (script-lang-koersel-01).
+// Installed at load, so it comes before every other key handler.
+if (typeof window !== 'undefined') installScriptRunInputGuard(window);
 /**
  * The engine of an AI-agent window (`desk2d --mcp-worker`) is started once per page; it reaches the
  * current React state through this bridge, which every render refreshes.
@@ -689,9 +696,11 @@ const rememberAutosaveFileName = (doc: CadDocument, sourceFileName: string | und
 const autosaveFileNameOf = (doc: CadDocument): string | undefined => autosaveFileNameByDoc.get(doc);
 /** True when a picked file name ends in a drawing extension (a bare name would lose the tab's format). */
 const hasDrawingExtension = (name: string): boolean => /\.(dxf|dwg|f2d|json)$/i.test(name);
-/** The recovery-copy name of one or more drawings. */
-const autosaveDocsName = (docs: CadDocument[]): string =>
-  docs.length === 1 ? docs[0].name : `${docs[0].name} (+${docs.length - 1})`;
+/** The recovery-copy name of one or more drawings, with each drawing's name and objects for the start card. */
+const autosaveLabel = (docs: CadDocument[]): AutosaveLabel => ({
+  name: docs.length === 1 ? docs[0].name : `${docs[0].name} (+${docs.length - 1})`,
+  drawings: docs.map((d) => drawingInfo(d, autosaveFileNameOf(d))),
+});
 /** Serializes drawings for a recovery copy in time slices, in parts moved out of the JS heap (huge drawings). */
 const prepareAutosaveBlob =
   (docs: CadDocument[]) =>
@@ -1842,7 +1851,30 @@ export const App: React.FC = () => {
   const tooLargeWarnedRef = useRef<boolean>(false);
   /** The recovery copy a save scheduled for the drawings still unsaved, until it settles. */
   const scheduledAutosaveRef = useRef<Promise<unknown> | null>(null);
-  const hasAutosave = bootRecoveryQueue.length > 0;
+  // gendan-besked-01: one start-card line per unsaved drawing, newest copy first.
+  const recoveryCacheRef = useRef<RecoveryRowCache>(new Map());
+  const dismissedRowKeysRef = useRef<Set<string>>(new Set());
+  const [recoveryRowsRev, setRecoveryRowsRev] = useState(0);
+  const [damagedSlotIds, setDamagedSlotIds] = useState<ReadonlySet<string>>(() => new Set());
+  const recoveryRowsList = useMemo(() => {
+    void recoveryRowsRev;
+    return recoveryRows(bootRecoveryQueue, recoveryCacheRef.current)
+      .filter((r) => !dismissedRowKeysRef.current.has(r.key) && !dismissedRecoveryIdsRef.current.has(r.slot.id))
+      // One name style, like the tabs: a drawing without a file gets the default extension (User Test R2).
+      .map((r) => ({
+        ...r,
+        name: /\.(dwg|dxf|f2d|dwt|json)$/i.test(r.name) ? r.name : formatDrawingFileName(r.name, defaultDrawingFormat),
+        ...(damagedSlotIds.has(r.slot.id) ? { damaged: true } : {}),
+      }));
+  }, [bootRecoveryQueue, damagedSlotIds, recoveryRowsRev, defaultDrawingFormat]);
+  const hasAutosave = recoveryRowsList.length > 0;
+  const hasAutosaveRef = useRef(hasAutosave);
+  hasAutosaveRef.current = hasAutosave;
+  /** auto: shown at start while the start drawing is untouched; open: asked for; closed: Later / dismissed. */
+  const [recoveryView, setRecoveryView] = useState<'auto' | 'open' | 'closed'>('auto');
+  const [recoveryBusy, setRecoveryBusy] = useState(false);
+  const [recoveryStatus, setRecoveryStatus] = useState<RecoveryStatus | null>(null);
+  const [recoveryNotice, setRecoveryNotice] = useState<string | null>(null);
 
   const cliInputRef = useRef<HTMLInputElement>(null);
   const cliActions = useRef<CommandBarActions>(null);
@@ -2656,9 +2688,11 @@ export const App: React.FC = () => {
     [],
   );
 
-  // Warn on browser unload when any drawing (or active BEDIT session) has unsaved edits
+  // Warn on browser unload when any drawing (or active BEDIT session) has unsaved edits, or a long script is running
+  // (its result is not in the drawing yet, so closing would lose it: same question as for unsaved work).
+  const [scriptRunActive, setScriptRunActive] = useState(false);
   useEffect(() => {
-    const anyDirty = tabs.some((t) => t.dirty || Boolean(t.beditSession?.dirty));
+    const anyDirty = tabs.some((t) => t.dirty || Boolean(t.beditSession?.dirty)) || scriptRunActive;
     const anyUserDrawingOpen = tabs.some(
       (t) => t.dirty || t.doc.entities.length > 0 || Boolean(t.sourceFileName) || Boolean(t.beditSession),
     );
@@ -2677,7 +2711,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [tabs, appUpdate.bundleKind]);
+  }, [tabs, appUpdate.bundleKind, scriptRunActive]);
 
   const mutateTab = useCallback(
     (updater: (tab: DocTabState) => DocTabState) => {
@@ -2812,6 +2846,17 @@ export const App: React.FC = () => {
     },
     [currentTab.beditSession, appendLogs, doc.activeSpace, openScriptConsole, openToolPanel, openLayersPanel],
   );
+  /** Esc, or Enter alone, at a panel or dialog pick: the pick ends, the values stay, and a dialog comes back. */
+  const endUxPick = useCallback(
+    (pickMode: string | undefined) => {
+      setActiveCommand(null);
+      if (pickMode === 'block-base') openModal('block');
+      else if (pickMode === 'mtext-point') openModal('mtext');
+    },
+    [openModal],
+  );
+  /** handleCanvasPoint, for a point typed at a panel or dialog pick (it is declared further down). */
+  const canvasPointRef = useRef<((worldPt: Point2D, pickTol: number, pointMeta?: CommandPointMeta) => void) | null>(null);
   /** Opens any dialog a command, script, palette or Ribbon asks for. Save As goes to the tab the user works in. */
   const openDialog = useCallback((dlg: Exclude<ActiveDialog, null>, initialSubTab?: string) => {
     if (dlg === 'saveAs') openSaveAsFor(activeTabIdRef.current);
@@ -4486,9 +4531,9 @@ export const App: React.FC = () => {
       const heavyRemaining = remainingDirtyDocs.some((d) => isHeavyAutosaveDoc(d));
       const buildPayload = (docsCopy: CadDocument[]) =>
         docsCopy.length === 1
-          ? { docName: docsCopy[0].name, serialized: serializeAutosaveProject(docsCopy[0]) }
+          ? { docName: autosaveLabel(docsCopy), serialized: serializeAutosaveProject(docsCopy[0]) }
           : {
-              docName: `${docsCopy[0].name} (+${docsCopy.length - 1})`,
+              docName: autosaveLabel(docsCopy),
               serialized: JSON.stringify({
                 format: 'Free2dCadAutosaveMultiTab',
                 schemaVersion: 1,
@@ -4502,7 +4547,7 @@ export const App: React.FC = () => {
           scheduledAutosaveRef,
           scheduleLargeAutosaveIdbWrite(
             instanceIdRef.current,
-            autosaveDocsName(remainingDirtyDocs),
+            autosaveLabel(remainingDirtyDocs),
             prepareAutosaveBlob(remainingDirtyDocs),
             () => {
               releaseInstanceAutosave(instanceIdRef.current);
@@ -5166,8 +5211,18 @@ export const App: React.FC = () => {
       const cutFile = hasNestedParts(targetDoc);
       const svg = exportDocumentToSvg(targetDoc, { theme: 'light', background: background ?? !cutFile, constructionLines: !cutFile });
       void downloadBlobWithUsage(new Blob([svg], { type: 'image/svg+xml' }), `${targetDoc.name}.svg`, 'svg');
+      // An SVG goes to cutters as it is, so PDF underlays are left out (underlag-i-dxf-01): say so, next to the
+      // construction-line notice.
+      const underlays = pdfUnderlaysInDrawing(targetDoc);
+      const underlayLine = underlays.count ? formatUi(tUi(underlays.count === 1 ? 'pdfUnderlayLoss.svg.one' : 'pdfUnderlayLoss.svg.many', uiLang),
+        { n: underlays.count, names: underlays.names.join(', ') }) : '';
+      if (underlayLine) setFileNotice(underlayLine);
       const construction = svgConstructionLinesNotice(targetDoc, cutFile, uiLang);
-      appendLogs([`Exported Vector SVG "${targetDoc.name}.svg".`, ...(construction ? [`SVGOUT: ${construction}`] : [])]);
+      appendLogs([
+        `Exported Vector SVG "${targetDoc.name}.svg".`,
+        ...(construction ? [`SVGOUT: ${construction}`] : []),
+        ...(underlayLine ? [underlayLine] : []),
+      ]);
     },
     [exportableDoc, currentTab.beditSession, appendLogs, uiLang],
   );
@@ -5937,6 +5992,24 @@ export const App: React.FC = () => {
   const showingWelcome = welcome && !dialog && (welcome.manual || (startupReady && !activeCommand &&
     tabs.length === 1 && currentTab.tabId === initialTabId && !currentTab.dirty));
   const pauseUpdateNotice = fileNotice === updatedNotice && (!startupReady || showingWelcome || !!dialog);
+  // gendan-besked-01: unsaved work goes first on the start card, or on a card of its own when that is not shown.
+  const recoveryInWelcome = Boolean(showingWelcome && welcome && !welcome.manual && hasAutosave && recoveryView !== 'closed');
+  const recoveryCardShown = hasAutosave && !dialog && !recoveryInWelcome && !(showingWelcome && welcome?.manual) &&
+    (recoveryView === 'open' || (recoveryView === 'auto' && startupReady && !showingWelcome && !activeCommand && isUntouchedStartTab(tabs, initialTabId)));
+  const laterRecovery = useCallback(() => {
+    setRecoveryStatus(null);
+    const waiting = hasAutosaveRef.current;
+    setRecoveryView((v) => (v === 'auto' && !waiting ? v : 'closed'));
+  }, []);
+  useEffect(() => {
+    if (!hasAutosave && recoveryView === 'open') setRecoveryView('closed');
+  }, [hasAutosave, recoveryView]);
+  const recoveryPanel = () => (
+    <RecoveryPanel rows={recoveryRowsList} lang={uiLang} busy={recoveryBusy} status={recoveryStatus}
+      onRestoreAll={() => void restoreRecoveryRows(recoveryRowsList)}
+      onRestore={(row) => void restoreRecoveryRows([row as RecoveryRow<AnyRecoverableAutosave>])}
+      onDiscard={(row) => void discardRecoveryRow(row as RecoveryRow<AnyRecoverableAutosave>)} />
+  );
   // A download that waits for the user's answer keeps its notice until the user answers it. The question goes
   // away with its notice or when all its drawings are closed, so it never keeps a closed drawing in memory.
   const verifyingDownload = verifyNotice !== null && fileNotice === verifyNotice;
@@ -8084,6 +8157,16 @@ export const App: React.FC = () => {
           prevSelectionByTabRef.current.get(currentTab.tabId),
           inputMeta,
         );
+        // A point typed where a panel or dialog asks for one (array center, block base point, MTEXT position) is
+        // used exactly like a click there; Enter alone ends that pick like Esc (array-centrum-og-markering-01).
+        if (res.uxPickPoint) {
+          canvasPointRef.current?.(res.uxPickPoint, pickTol, { typedPoint: true });
+          return;
+        }
+        if (res.uxPickEnd) {
+          endUxPick(activeCommand.mode);
+          return;
+        }
         applyActionResult(res);
         // The running tool rejected a typed Preview command (Preview off): keep the tool and explain the command.
         if (res.nextState === activeCommand && res.logs?.some((l) => l.startsWith(`Invalid input "${trimmed}"`))) {
@@ -8185,6 +8268,7 @@ export const App: React.FC = () => {
       currentTab.undoAuto,
       doc,
       applyActionResult,
+      endUxPick,
       applyScriptHistoryResult,
       updateUndoMeta,
       applyInteractiveUndoOption,
@@ -8330,7 +8414,7 @@ export const App: React.FC = () => {
       if (!activeCommand) return;
       if (activeCommand.name === 'UX_PICK') {
         if (activeCommand.mode === 'array-center') {
-          setPickedArrayCenter({ x: worldPt.x, y: worldPt.y, seq: Date.now() });
+          setPickedArrayCenter((prev) => ({ x: worldPt.x, y: worldPt.y, seq: (prev?.seq ?? 0) + 1 }));
           setActiveCommand(null);
           appendLogs([`ARRAY: Polar center set to (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}).`]);
           return;
@@ -8387,6 +8471,7 @@ export const App: React.FC = () => {
     },
     [activeCommand, doc, selectedIds, applyActionResult, appendLogs, openModal],
   );
+  canvasPointRef.current = handleCanvasPoint;
 
   // Review Trace switched (banner Exit, Trace dialog Draw On / Exit / hide / delete) in the same tab: an unfinished
   // drawing command must not carry on into the other target (e.g. a LINE started on the comment layer).
@@ -8456,10 +8541,7 @@ export const App: React.FC = () => {
     }
     if (activeCommand) {
       if (activeCommand.name === 'UX_PICK') {
-        const pickMode = activeCommand.mode;
-        setActiveCommand(null);
-        if (pickMode === 'block-base') openModal('block');
-        else if (pickMode === 'mtext-point') openModal('mtext');
+        endUxPick(activeCommand.mode);
         return;
       }
       if (activeCommand.name === 'BLOCK_PICK') {
@@ -8531,7 +8613,7 @@ export const App: React.FC = () => {
     }
     // The file card is not closed by an Esc meant for the drawing (bank-f-047 N2): it has its own Close, and Esc
     // works when the focus is on the card.
-  }, [closeConfirmState, dialog, activeCommand, suspendedStack, doc, applyActionResult, toolPanel?.id, closeToolPanel, selectedIds, cliHistoryExpanded, setSelectedIds, appendLogs, symbolPaletteOpen, openModal, commitDocChange, toggleAcademyCollapsed]);
+  }, [closeConfirmState, dialog, activeCommand, suspendedStack, doc, applyActionResult, toolPanel?.id, closeToolPanel, selectedIds, cliHistoryExpanded, setSelectedIds, appendLogs, symbolPaletteOpen, openModal, endUxPick, commitDocChange, toggleAcademyCollapsed]);
 
   // Esc (key, also from the command line): after the first FILLET/CHAMFER pick it only undoes that pick, and the
   // next Esc leaves the tool (bank-f-049 #5). The ✕ on the instruction still ends the command at once.
@@ -9502,11 +9584,11 @@ export const App: React.FC = () => {
   );
 
   const buildWindowAutosavePayload = useCallback(
-    (extraDocs?: CadDocument[]): { docName: string; serialized: string } | null => {
+    (extraDocs?: CadDocument[]): { docName: AutosaveLabel; serialized: string } | null => {
       const dirtyDocs = collectDirtyAutosaveDocs(extraDocs);
       if (dirtyDocs.length === 0) return null;
       if (dirtyDocs.length === 1) {
-        return { docName: dirtyDocs[0].name, serialized: serializeAutosaveProject(dirtyDocs[0]) };
+        return { docName: autosaveLabel(dirtyDocs), serialized: serializeAutosaveProject(dirtyDocs[0]) };
       }
       const bundle = {
         format: 'Free2dCadAutosaveMultiTab',
@@ -9514,7 +9596,7 @@ export const App: React.FC = () => {
         docs: dirtyDocs.map((d) => serializeAutosaveProject(d)),
       };
       return {
-        docName: `${dirtyDocs[0].name} (+${dirtyDocs.length - 1})`,
+        docName: autosaveLabel(dirtyDocs),
         serialized: JSON.stringify(bundle),
       };
     },
@@ -9573,7 +9655,7 @@ export const App: React.FC = () => {
           const docs = collectDirtyAutosaveDocs();
           if (docs.length === 0) return;
           if (typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M13_AUTOSAVE_CORRUPT')) return;
-          const docName = docs.length === 1 ? docs[0].name : `${docs[0].name} (+${docs.length - 1})`;
+          const docName = autosaveLabel(docs);
           heavyAutosaveBusyRef.current = true;
           // A time-sliced run can be overtaken (a newer autosave, an immediate flush, a save or close that
           // releases the copy). Then it must neither write its older snapshot nor clear the newer copy.
@@ -9645,6 +9727,7 @@ export const App: React.FC = () => {
             if (snap.dirty) savedRevisionsRef.current.set(id, snap.editRevision);
           }
           quotaWarnedRef.current = false;
+          setRecoveryNotice(null);
           if (TEST_HOOKS_ENABLED) {
             const targetTabId =
               tabId ??
@@ -9664,6 +9747,7 @@ export const App: React.FC = () => {
           appendLogs([
             'Autosave warning: Browser storage quota exceeded — existing recovery copies were preserved; please save manually (SAVE / Ctrl+S).',
           ]);
+          setRecoveryNotice('Storage is full, so your latest changes have no recovery copy. Save the drawing (Ctrl+S).');
         }
       } catch {
         if (!quotaWarnedRef.current) {
@@ -9731,7 +9815,8 @@ export const App: React.FC = () => {
     setBootRecoveryQueue((prev) => {
       if (
         prev.length === fresh.length &&
-        prev.every((p, i) => p.id === fresh[i].id && p.updatedAt === fresh[i].updatedAt)
+        // A copy that lost one drawing keeps its id and time: compare what it holds (gendan-besked-01 R1).
+        prev.every((p, i) => recoverySlotVersion(p) === recoverySlotVersion(fresh[i]))
       ) {
         return prev;
       }
@@ -9921,8 +10006,19 @@ export const App: React.FC = () => {
   }, []);
 
   const restoreInFlightRef = useRef(false);
-  const handleRestoreAutosave = useCallback(async () => {
-    if (restoreInFlightRef.current) return;
+  /**
+   * gendan-besked-01: restores the chosen drawings (one line on the start card, or all of them). The untouched start
+   * drawing gives way, a drawing Desk2D named itself gets a free name when it would share a tab name, and every
+   * restored tab is marked unsaved. A copy is removed (or shrunk to the drawings left in it) only once this window's
+   * own recovery copy holds the restored drawings; a damaged copy is never deleted here.
+   */
+  const restoreRecoveryRows = useCallback(async (selected: readonly RecoveryRow<AnyRecoverableAutosave>[]) => {
+    if (restoreInFlightRef.current || selected.length === 0) return;
+    restoreInFlightRef.current = true;
+    setRecoveryBusy(true);
+    setRecoveryStatus({ kind: 'busy', text: trUi('Restoring…', uiLang, 'recovery') });
+    // Let the card show "Restoring…" before a large copy is read and parsed.
+    await new Promise<void>((resolve) => requestAnimationFrame(() => window.setTimeout(resolve, 0)));
     const canvas = canvasRef.current;
     const cw = canvas?.clientWidth || 900;
     const ch = canvas?.clientHeight || 600;
@@ -9930,95 +10026,87 @@ export const App: React.FC = () => {
       const { doc: d, sourceFileName } = deserializeAutosaveProject(rawDoc, fallbackName);
       // Keep the tab's original file name (and so its save format, e.g. .dxf) across the restore.
       rememberAutosaveFileName(d, sourceFileName);
-      // Validate display readiness (camera fit / entity bbox traversal) inside per-member salvage try/catch!
       d.camera = fitCameraForDoc(d, cw, ch);
       return d;
     };
-    const parseAutosaveDocs = (
-      raw: string,
-      fallbackName: string,
-    ): { docs: CadDocument[]; corruptMembers: number } => {
+    /** Every drawing of a copy at its own position; a damaged member of a bundle is null. Throws when unreadable. */
+    const parseMembers = (raw: string, fallbackName: string): Array<CadDocument | null> => {
       const parsed = JSON.parse(raw);
       if (parsed && parsed.format === 'Free2dCadAutosaveMultiTab' && Array.isArray(parsed.docs)) {
-        const docs: CadDocument[] = [];
-        let corruptMembers = 0;
-        for (const item of parsed.docs) {
-          if (typeof item !== 'string') {
-            corruptMembers++;
-            continue;
-          }
+        const docs = parsed.docs.map((item: unknown) => {
+          if (typeof item !== 'string') return null;
           try {
-            docs.push(prepareDoc(item, fallbackName));
+            return prepareDoc(item, fallbackName);
           } catch {
-            corruptMembers++;
+            return null;
           }
-        }
-        if (docs.length === 0) throw new Error('Empty or fully corrupt multi-tab autosave bundle.');
-        return { docs, corruptMembers };
+        });
+        if (!docs.some(Boolean)) throw new Error('Empty or fully corrupt multi-tab autosave bundle.');
+        return docs;
       }
-      return { docs: [prepareDoc(raw, fallbackName)], corruptMembers: 0 };
+      return [prepareDoc(raw, fallbackName)];
     };
-
-    restoreInFlightRef.current = true;
     try {
       const liveNow = readLiveInstances();
-      const queueCopy = [...bootRecoveryQueue];
-      const skippedCorrupt: string[] = [];
+      const groups = new Map<string, { slot: AnyRecoverableAutosave; indices: Set<number> }>();
+      for (const row of selected) {
+        const g = groups.get(row.slot.id) ?? { slot: row.slot, indices: new Set<number>() };
+        g.indices.add(row.index);
+        groups.set(row.slot.id, g);
+      }
+      const restored: Array<{ doc: CadDocument; slot: AnyRecoverableAutosave; index: number }> = [];
+      const damagedNames: string[] = [];
+      const newlyDamaged: string[] = [];
+      const slotTexts = new Map<string, { text: string; members: number }>();
       let skippedMembers = 0;
-      let restoredDocs: CadDocument[] | null = null;
-      let consumedSlot: AnyRecoverableAutosave | null = null;
-      let consumedRaw = '';
-
-      // Walk through boot recovery queue, skipping live siblings and deleting completely corrupt slots while salvaging valid members of partial bundles!
-      while (queueCopy.length > 0 && !restoredDocs) {
-        const candidate = queueCopy.shift()!;
-        if (candidate.id in liveNow) continue;
-        let rawText: string | null = null;
+      for (const { slot, indices } of groups.values()) {
+        if (slot.id in liveNow) continue;
+        let text: string;
         try {
-          // IndexedDB slots keep their JSON in a Blob: read it only now, for the slot being restored.
-          rawText = await readAutosaveRawText(candidate.raw);
-          const parsedRes = parseAutosaveDocs(rawText, candidate.name || 'Autosave_Restored');
-          restoredDocs = parsedRes.docs;
-          skippedMembers = parsedRes.corruptMembers;
-          consumedSlot = candidate;
-          consumedRaw = rawText;
+          text = await readAutosaveRawText(slot.raw);
         } catch {
-          skippedCorrupt.push(candidate.name || candidate.id);
-          dismissedRecoveryIdsRef.current.add(candidate.id);
-          // A slot whose stored Blob could not be read is skipped for now, never deleted.
-          if (rawText === null) continue;
-          // Only permanently delete a recovery slot if its JSON itself is unreadable/truncated;
-          // keep valid-JSON snapshots intact in storage so user geometry is never permanently lost.
-          let jsonReadable = false;
-          try {
-            JSON.parse(rawText);
-            jsonReadable = true;
-          } catch {
-            jsonReadable = false;
-          }
-          if (!jsonReadable) {
-            if (candidate.isIdb) {
-              void deleteLargeAutosaveIdb(candidate.id);
-            } else {
-              deleteAutosaveSlot(candidate.id, undefined, rawText);
-            }
-          }
+          damagedNames.push(slot.name || slot.id);
+          continue;
+        }
+        let members: Array<CadDocument | null>;
+        try {
+          members = parseMembers(text, slot.name || 'Autosave_Restored');
+        } catch {
+          damagedNames.push(slot.name || slot.id);
+          newlyDamaged.push(slot.id);
+          continue;
+        }
+        slotTexts.set(slot.id, { text, members: members.length });
+        for (const i of [...indices].sort((a, b) => a - b)) {
+          const d = members[i];
+          if (d) restored.push({ doc: d, slot, index: i });
+          else skippedMembers++;
         }
       }
-
-      if (!restoredDocs || restoredDocs.length === 0) {
-        const freshAfterCorrupt = listRecoverableAutosaves(instanceIdRef.current).filter(
-          (item) => !dismissedRecoveryIdsRef.current.has(item.id),
-        );
-        setBootRecoveryQueue(freshAfterCorrupt);
-        appendLogs([
-          skippedCorrupt.length > 0
-            ? `Restore Autosave: Skipped ${skippedCorrupt.length} corrupt snapshot(s); no valid autosave found.`
-            : 'Restore Autosave: No unrecovered autosave snapshot found in browser storage.',
-        ]);
+      if (newlyDamaged.length) setDamagedSlotIds((prev) => new Set([...prev, ...newlyDamaged]));
+      for (const name of damagedNames) appendLogs([`Restore Autosave: "${name}" is damaged and cannot be opened; it was kept.`]);
+      if (restored.length === 0) {
+        const name = damagedNames[0] ?? selected[0].name;
+        setRecoveryStatus({
+          kind: 'error',
+          text: formatUi(trUi('{name} is damaged and cannot be opened. It is kept: you can discard it.', uiLang, 'recovery'), { name }),
+        });
         return;
       }
 
+      // Tab names: the untouched start drawing gives way; Desk2D's own names (Drawing1 …) never repeat a tab name.
+      const replaceStart = isUntouchedStartTab(tabs, initialTabId);
+      const openNames = (replaceStart ? [] : tabs).map((t) => t.sourceFileName ?? formatDrawingFileName(t.doc.name, defaultDrawingFormat));
+      const renames = restoredDrawingNames(openNames, restored.map((r) => ({ docName: r.doc.name, fileName: autosaveFileNameOf(r.doc) })), uiLang);
+      restored.forEach((r, i) => {
+        const next = renames[i];
+        if (!next) return;
+        const oldFile = autosaveFileNameOf(r.doc);
+        const renamed = { ...r.doc, name: next };
+        rememberAutosaveFileName(renamed, oldFile ? next + (/\.[^.]+$/.exec(oldFile)?.[0] ?? '') : undefined);
+        r.doc = renamed;
+      });
+      const restoredDocs = restored.map((r) => r.doc);
       const newTabs = restoredDocs.map((d) => {
         const rt = makeFreshTab(d, autosaveFileNameOf(d));
         rt.dirty = true;
@@ -10027,81 +10115,156 @@ export const App: React.FC = () => {
         return rt;
       });
 
-      // Persist durable replacement into THIS window's own slot FIRST — preferring `consumedSlot.id` if quota is tight!
-      const restoredHeavy = restoredDocs.some((d) => isHeavyAutosaveDoc(d));
+      // Persist this window's own copy FIRST; only then may a source copy shrink or go.
+      const fullyUsed = [...groups.values()].filter(({ slot }) => {
+        const t = slotTexts.get(slot.id);
+        return Boolean(t) && restored.filter((r) => r.slot.id === slot.id).length === t!.members;
+      });
+      const heavy = restoredDocs.some((d) => isHeavyAutosaveDoc(d)) ||
+        [...tabSnapshotsRef.current.values()].some((snap) => snap.dirty && isHeavyAutosaveDoc(snap.doc));
       const durablePayload = buildWindowAutosavePayload(restoredDocs);
       let persistedOwn = false;
       if (durablePayload !== null) {
-        if (restoredHeavy) {
-          persistedOwn = true;
-          void writeLargeAutosaveIdb(instanceIdRef.current, durablePayload.docName, durablePayload.serialized);
+        if (heavy) {
+          persistedOwn = await writeLargeAutosaveIdb(instanceIdRef.current, durablePayload.docName, durablePayload.serialized);
+          if (persistedOwn) releaseInstanceAutosave(instanceIdRef.current);
         } else {
-          persistedOwn = writeInstanceAutosave(
-            instanceIdRef.current,
-            durablePayload.docName,
-            durablePayload.serialized,
-            undefined,
-            undefined,
-            consumedSlot?.id ?? null,
-          );
+          const replaceable = fullyUsed.find((g) => !g.slot.isIdb)?.slot.id ?? null;
+          persistedOwn = writeInstanceAutosave(instanceIdRef.current, durablePayload.docName, durablePayload.serialized, undefined, undefined, replaceable);
         }
       }
       if (persistedOwn) {
         for (const [id, snap] of tabSnapshotsRef.current.entries()) {
           if (snap.dirty) savedRevisionsRef.current.set(id, snap.editRevision);
         }
-        for (const rt of newTabs) {
-          savedRevisionsRef.current.set(rt.tabId, rt.editRevision);
-        }
+        for (const rt of newTabs) savedRevisionsRef.current.set(rt.tabId, rt.editRevision);
       }
 
-      if (consumedSlot) {
-        dismissedRecoveryIdsRef.current.add(consumedSlot.id);
-        // Only delete the source crash slot if a durable replacement is now stored under this window's slot!
-        if (persistedOwn && consumedSlot.id !== instanceIdRef.current) {
-          if (consumedSlot.isIdb) {
-            void deleteLargeAutosaveIdb(consumedSlot.id);
-          } else {
-            deleteAutosaveSlot(consumedSlot.id, undefined, consumedRaw);
-          }
+      const restoredKeys = new Set(selected.filter((r) => restored.some((x) => x.slot.id === r.slot.id && x.index === r.index)).map((r) => r.key));
+      for (const { slot } of groups.values()) {
+        const t = slotTexts.get(slot.id);
+        const used = new Set(restored.filter((r) => r.slot.id === slot.id).map((r) => r.index));
+        if (!t || used.size === 0) continue;
+        if (!persistedOwn || slot.id === instanceIdRef.current) {
+          // Storage full: keep the copy untouched; hide only the drawings now open in this window.
+          for (const key of restoredKeys) if (key.startsWith(`${slot.id}|`)) dismissedRowKeysRef.current.add(key);
+          continue;
         }
+        let rest: string | null;
+        try {
+          rest = bundleWithout(t.text, used);
+        } catch {
+          rest = null;
+        }
+        if (rest === null) {
+          dismissedRecoveryIdsRef.current.add(slot.id);
+          if (slot.isIdb) void deleteLargeAutosaveIdb(slot.id);
+          else deleteAutosaveSlot(slot.id, undefined, t.text);
+          continue;
+        }
+        const infos = slot.drawings ?? drawingsOfRaw(t.text) ?? [];
+        const label = labelFor(drawingsWithout(infos, used));
+        const ok = slot.isIdb
+          ? await writeLargeAutosaveIdb(slot.id, label, rest, slot.updatedAt)
+          : rewriteRecoverySlot(slot.id, label, rest, slot.updatedAt);
+        if (!ok) for (const key of restoredKeys) if (key.startsWith(`${slot.id}|`)) dismissedRowKeysRef.current.add(key);
       }
-
-      // Rebuild the recovery queue directly from storage so the reported remaining count is ALWAYS truthful!
-      const remainingLocal = listRecoverableAutosaves(instanceIdRef.current).filter(
-        (item) => !dismissedRecoveryIdsRef.current.has(item.id),
-      );
-      const remainingCount = Math.max(remainingLocal.length, queueCopy.length);
+      setRecoveryRowsRev((n) => n + 1);
       void refreshRecoveryQueue();
 
       setTabs((prev) => {
-        const next = [...prev, ...newTabs];
-        setActiveTabIdx(next.length - 1);
+        const base = isUntouchedStartTab(prev, initialTabId) ? [] : prev;
+        const next = [...base, ...newTabs];
+        setActiveTabIdx(base.length);
         return next;
       });
       clearAllCommands();
+      // Restoring from the start card answers it like Skip: the chosen language stays, nothing else changes.
+      if (welcome && !welcome.manual) saveDefaults({ ...defaults, language: welcome.draft.language });
+      setRecoveryView('closed');
+      setRecoveryStatus(null);
 
       progress('recovered');
-      const summary =
+      const lines: string[] = [
         restoredDocs.length === 1
-          ? `Restored autosaved drawing "${restoredDocs[0].name}" (${restoredDocs[0].entities.length} objects).`
-          : `Restored ${restoredDocs.length} autosaved drawings (${restoredDocs.map((d) => `"${d.name}"`).join(', ')}).`;
-      const notes: string[] = [];
-      if (skippedCorrupt.length > 0) notes.push(`Skipped ${skippedCorrupt.length} corrupt slot(s).`);
-      if (skippedMembers > 0) notes.push(`Skipped ${skippedMembers} corrupt drawing(s) inside bundle.`);
-      if (consumedSlot && !persistedOwn) {
-        notes.push('Storage quota tight: kept original recovery copy until you save manually.');
+          ? `Restored autosaved drawing "${restoredDocs[0].name}" (${restoredDocs[0].entities.length === 1 ? '1 object' : `${restoredDocs[0].entities.length} objects`}).`
+          : `Restored ${restoredDocs.length} autosaved drawings (${restoredDocs.map((d) => `"${d.name}"`).join(', ')}).`,
+      ];
+      if (skippedMembers > 0) {
+        lines.push(skippedMembers === 1
+          ? 'Skipped 1 damaged drawing inside the recovery copy.'
+          : `Skipped ${skippedMembers} damaged drawings inside the recovery copy.`);
       }
-      if (remainingCount > 0) {
-        notes.push(`${remainingCount} more crash-recovery snapshot(s) available — click Restore Autosave again.`);
+      if (!persistedOwn) {
+        lines.push('Storage is full: the recovery copy is kept until you save the restored drawings (Ctrl+S).');
+        setRecoveryNotice('Storage is full: the restored drawings have no new recovery copy yet. Save them (Ctrl+S).');
       }
-      appendLogs([notes.length > 0 ? `${summary} (${notes.join(' ')})` : summary]);
+      const waiting = recoveryRowsList.filter((r) => !selected.some((s) => s.key === r.key)).length;
+      if (waiting > 0) {
+        lines.push(waiting === 1
+          ? '1 more unsaved drawing is waiting: open the list with the button in the tab bar.'
+          : `${waiting} more unsaved drawings are waiting: open the list with the button in the tab bar.`);
+      }
+      appendLogs(lines);
+      void refreshRecoveryQueue();
     } catch (err) {
       appendLogs([`Restore Autosave failed: ${(err as Error).message}`]);
+      setRecoveryStatus({ kind: 'error', text: formatUi(trUi('Could not restore: {error}', uiLang, 'recovery'), { error: (err as Error).message }) });
     } finally {
       restoreInFlightRef.current = false;
+      setRecoveryBusy(false);
     }
-  }, [bootRecoveryQueue, buildWindowAutosavePayload, clearAllCommands, appendLogs]);
+  }, [tabs, initialTabId, defaultDrawingFormat, uiLang, buildWindowAutosavePayload, clearAllCommands, appendLogs, welcome, defaults,
+    saveDefaults, recoveryRowsList, refreshRecoveryQueue]);
+
+  /** Discard one drawing for good (the user confirmed it on the card). The rest of its copy stays recoverable. */
+  const discardRecoveryRow = useCallback(async (row: RecoveryRow<AnyRecoverableAutosave>) => {
+    if (restoreInFlightRef.current) return;
+    restoreInFlightRef.current = true;
+    setRecoveryBusy(true);
+    try {
+      const slot = row.slot;
+      let text: string | null = null;
+      try {
+        text = await readAutosaveRawText(slot.raw);
+      } catch {
+        text = null;
+      }
+      let rest: string | null = null;
+      if (text !== null) {
+        try {
+          rest = bundleWithout(text, new Set([row.index]));
+        } catch {
+          rest = null; // unreadable: the whole copy is this one damaged line
+        }
+      }
+      let removed = true;
+      if (rest === null) {
+        dismissedRecoveryIdsRef.current.add(slot.id);
+        if (slot.isIdb) await deleteLargeAutosaveIdb(slot.id);
+        else deleteAutosaveSlot(slot.id, undefined, text ?? undefined);
+      } else {
+        const infos = slot.drawings ?? drawingsOfRaw(text ?? '') ?? [];
+        const label = labelFor(drawingsWithout(infos, new Set([row.index])));
+        removed = slot.isIdb ? await writeLargeAutosaveIdb(slot.id, label, rest, slot.updatedAt) : rewriteRecoverySlot(slot.id, label, rest, slot.updatedAt);
+      }
+      if (removed) {
+        appendLogs([`Restore Autosave: discarded the unsaved drawing "${row.name}".`]);
+        setRecoveryStatus(null);
+      } else {
+        setRecoveryStatus({ kind: 'error', text: formatUi(trUi('Could not restore: {error}', uiLang, 'recovery'), { error: 'storage' }) });
+      }
+      setRecoveryRowsRev((n) => n + 1);
+      await refreshRecoveryQueue();
+    } finally {
+      restoreInFlightRef.current = false;
+      setRecoveryBusy(false);
+    }
+  }, [appendLogs, refreshRecoveryQueue, uiLang]);
+  const handleRestoreAutosave = useCallback(() => {
+    setRecoveryStatus(null);
+    setRecoveryView('open');
+  }, []);
 
   // Settings & Layer updaters
   const updateSettings = useCallback(
@@ -10862,6 +11025,25 @@ export const App: React.FC = () => {
     });
   });
 
+  /** Generate Array: one undo step, and afterwards nothing is selected; the sources stay the Previous (P) set. */
+  const commitArrayCreation = useCallback(
+    (spec: ArrayCreateSpec) => {
+      const made = buildArrayCreation(doc, selectedIds, spec);
+      if ('error' in made) {
+        appendLogs([made.error]);
+        return;
+      }
+      commitDocChange(made.docPatch, true, {
+        undoLabel: made.undoLabel,
+        onOutcome: (applied, rejected) => {
+          if (applied && !rejected) setSelectedIds(made.selection);
+        },
+      });
+      appendLogs(made.logs);
+    },
+    [doc, selectedIds, commitDocChange, appendLogs, setSelectedIds],
+  );
+
   return (
     <UiLanguageProvider lang={uiLang} onChangeLanguage={handleSelectLanguage}>
     <div
@@ -10928,8 +11110,10 @@ export const App: React.FC = () => {
       {welcome && showingWelcome && (
         <QuickSetup usageCounterEnabled={usageCounterEnabled} onDisableUsage={() => handleUpdateUsageCounterEnabled(false)}
           value={welcome.draft} manual={welcome.manual} onChange={draft => setWelcome({...welcome, draft})}
-          onSkip={() => { progress('setup_skip'); saveDefaults({ ...defaults, language: welcome.draft.language }); }}
+          recovery={recoveryInWelcome ? recoveryPanel() : undefined}
+          onSkip={() => { progress('setup_skip'); laterRecovery(); saveDefaults({ ...defaults, language: welcome.draft.language }); }}
           onDismiss={() => {
+            laterRecovery();
             if (welcome.manual) return setWelcome(null);
             // Escape and continuing into the drawing keep only the language, just like Skip.
             // Statistics choices are applied by their own controls, never by closing the dialog.
@@ -10941,6 +11125,7 @@ export const App: React.FC = () => {
           }}
           onAccept={() => {
             const {draft, manual} = welcome;
+            laterRecovery();
             progress('setup_done');
             progress(draft.drawing==='blank'?'blank':'sample');
             confirmWelcome(draft);
@@ -10953,6 +11138,14 @@ export const App: React.FC = () => {
               setTabs([{...makeFreshTab(createFloorPlanSample()),example:true}]);
             }
           }}/>
+      )}
+      {recoveryCardShown && (
+        <RecoveryCard rows={recoveryRowsList} lang={uiLang} busy={recoveryBusy} status={recoveryStatus}
+          autoFocus={recoveryView === 'open'}
+          onRestoreAll={() => void restoreRecoveryRows(recoveryRowsList)}
+          onRestore={(row) => void restoreRecoveryRows([row as RecoveryRow<AnyRecoverableAutosave>])}
+          onDiscard={(row) => void discardRecoveryRow(row as RecoveryRow<AnyRecoverableAutosave>)}
+          onLater={laterRecovery} />
       )}
       {isFileDragActive && (
         <div className="cad-drop-overlay" aria-live="polite">
@@ -11124,7 +11317,7 @@ export const App: React.FC = () => {
       />
 
       {showHistory && <DrawingVersions da={uiLang === 'da'} close={() => setShowHistory(false)}
-        autosave={hasAutosave ? () => { setShowHistory(false); void handleRestoreAutosave(); } : undefined}
+        autosave={hasAutosave ? () => { setShowHistory(false); handleRestoreAutosave(); } : undefined}
         open={async id => {
           setShowHistory(false);
           const invoke = getTauriInvoke()!;
@@ -11345,16 +11538,25 @@ export const App: React.FC = () => {
           {hasAutosave && (
             <button
               type="button"
-              className="mini-btn"
-              style={{ flex: '0 0 auto', fontSize: 10 }}
-              onClick={handleRestoreAutosave}
-              title={trUi("Open last autosaved drawing from browser storage", uiLang)}
+              className="mini-btn tabs-recovery-btn"
+              data-testid="tabs-restore-autosave"
+              data-recovery-opener
+              aria-expanded={recoveryCardShown}
+              style={{ flex: '0 0 auto', fontSize: 11 }}
+              onClick={() => (recoveryCardShown ? laterRecovery() : handleRestoreAutosave())}
+              title={trUi('Show the unsaved drawings Desk2D kept', uiLang, 'recovery')}
             >
-              {trUi("↺ Restore Autosave", uiLang)}
+              ↺ {trUi('Unsaved work', uiLang, 'recovery')} ({recoveryRowsList.length})
             </button>
           )}
         </div>
       </div>
+      {recoveryNotice && (
+        <div className="recovery-notice" role="status" data-testid="recovery-notice">
+          <span>{trUi(recoveryNotice, uiLang, 'recovery')}</span>
+          <button type="button" className="mini-btn" onClick={() => setRecoveryNotice(null)} aria-label={trUi('Close', uiLang)}>×</button>
+        </div>
+      )}
 
       {/* Main Docked Workspace */}
       <div ref={workspaceRef} className={`cad-workspace tier-${workspaceTier}`}>
@@ -11852,14 +12054,16 @@ export const App: React.FC = () => {
                 ? activeCommand.mode
                 : null
             }
-            onStartPickArrayCenter={() => {
+            onStartPickArrayCenter={(current) => {
               setActiveCommand({
                 name: 'UX_PICK',
                 mode: 'array-center',
                 step: 0,
                 points: [],
                 options: [],
-                prompt: 'ARRAY: Click center point on canvas (OSNAP active · Esc to cancel):',
+                // @dx,dy counts from the center in the panel fields.
+                ...(current ? { basePoint: { x: current.x, y: current.y } } : {}),
+                prompt: 'ARRAY: Click the center or type x,y (OSNAP active · Esc to cancel):',
               });
             }}
             onStartPickArrayPath={() => {
@@ -11876,78 +12080,9 @@ export const App: React.FC = () => {
               closeToolPanel();
               runCommandByName('ARRAY', false, new Set());
             }}
-            onArrayRect={(rows, cols, rowSp, colSp) => {
-              const arrayId = createId('arr');
-              const srcIds = new Set(selectedIds);
-              const meta = { arrayId, kind: 'rect' as const, rows, cols, rowSpacing: rowSp, colSpacing: colSp, sourceIds: doc.entities.filter((e) => srcIds.has(e.id)).map((e) => e.id) };
-              const src = doc.entities.filter((e) => srcIds.has(e.id));
-              const created = createRectangularArray(src, rows, cols, rowSp, colSp).map((e) => ({ ...e, arrayMeta: meta }));
-              commitDocChange(
-                (d) => ({
-                  ...d,
-                  entities: [
-                    ...d.entities.map((e) => (srcIds.has(e.id) ? { ...e, arrayMeta: meta } : e)),
-                    ...created,
-                  ],
-                }),
-                true,
-                { undoLabel: `Rectangular Array (${rows}×${cols})` },
-              );
-              appendLogs([`ARRAY (Rectangular): Created ${created.length} associative copies (${rows}×${cols}). Edit live with ARRAYEDIT (AE).`]);
-            }}
-            onArrayPolar={(center, count, fillDeg, rotateItems) => {
-              const arrayId = createId('arr');
-              const srcIds = new Set(selectedIds);
-              const meta = { arrayId, kind: 'polar' as const, center: { ...center }, count, fillAngleDeg: fillDeg, rotateItems, sourceIds: doc.entities.filter((e) => srcIds.has(e.id)).map((e) => e.id) };
-              const src = doc.entities.filter((e) => srcIds.has(e.id));
-              const created = createPolarArray(src, center, count, fillDeg, rotateItems, doc).map((e) => ({ ...e, arrayMeta: meta }));
-              commitDocChange(
-                (d) => ({
-                  ...d,
-                  entities: [
-                    ...d.entities.map((e) => (srcIds.has(e.id) ? { ...e, arrayMeta: meta } : e)),
-                    ...created,
-                  ],
-                }),
-                true,
-                { undoLabel: `Polar Array (${count} items)` },
-              );
-              appendLogs([`ARRAY (Polar): Created ${created.length} associative copies (${count} total items over ${fillDeg}°). Edit live with ARRAYEDIT (AE).`]);
-            }}
-            onArrayPath={(pathEntityId, mode, value, align) => {
-              const pathEnt = doc.entities.find((e) => e.id === pathEntityId);
-              const srcIds = new Set([...selectedIds].filter((id) => id !== pathEntityId));
-              const src = doc.entities.filter((e) => srcIds.has(e.id));
-              if (!pathEnt || src.length === 0) {
-                appendLogs(['ARRAYPATH: Select source object(s) and a valid path curve.']);
-                return;
-              }
-              const arrayId = createId('arr');
-              const createdRaw = createPathArray(src, pathEnt, doc, mode, value, align);
-              const meta = {
-                arrayId,
-                kind: 'path' as const,
-                pathEntityId,
-                count: Math.round(createdRaw.length / src.length) + 1,
-                rotateItems: align,
-                sourceIds: src.map((e) => e.id),
-                pathMode: mode,
-                ...(mode === 'distance' ? { pathSpacing: value } : {}),
-              };
-              const created = createdRaw.map((e) => ({ ...e, arrayMeta: meta }));
-              commitDocChange(
-                (d) => ({
-                  ...d,
-                  entities: [
-                    ...d.entities.map((e) => (srcIds.has(e.id) ? { ...e, arrayMeta: meta } : e)),
-                    ...created,
-                  ],
-                }),
-                true,
-                { undoLabel: created.length === 1 ? 'Path Array (1 copy)' : `Path Array (${created.length} copies)` },
-              );
-              appendLogs([`ARRAYPATH: Created ${created.length} associative copies along ${pathEnt.type.toUpperCase()}.`]);
-            }}
+            onArrayRect={(rows, cols, rowSp, colSp) => commitArrayCreation({ kind: 'rect', rows, cols, rowSp, colSp })}
+            onArrayPolar={(center, count, fillDeg, rotateItems) => commitArrayCreation({ kind: 'polar', center, count, fillDeg, rotateItems })}
+            onArrayPath={(pathEntityId, mode, value, align) => commitArrayCreation({ kind: 'path', pathEntityId, mode, value, align })}
             onUpdateArray={(arrayId, patch) => {
               const check = updateAssociativeArray(doc, arrayId, patch);
               if (check.itemCount === 0) {
@@ -11999,6 +12134,12 @@ export const App: React.FC = () => {
                 closeToolPanel();
                 openModal('plot', plotReturnDraft?.tabId === activeTabIdRef.current ? 'return' : undefined);
               }
+              // The Pre-Export Check hands its laser findings on to Laser Studio (AILASER), which applies the same rules.
+              if (action.startsWith('command:')) {
+                closeToolPanel();
+                const cmd = action.slice('command:'.length);
+                setTimeout(() => runCommandByNameRef.current?.(cmd), 0);
+              }
             }}
             onUxOverlayChange={setUxOverlay}
             onPublishOutcome={(out) => publishOutcome(out, doc)}
@@ -12020,6 +12161,7 @@ export const App: React.FC = () => {
               if (anyDirtyRef.current) writeAutosaveIfNewer(undefined, true);
             }}
             onRunSuccess={() => recordUsageWorkflowDone('scripting')}
+            onLongRunChange={setScriptRunActive}
             lispEnv={currentTab.lispEnv}
             hostHistory={
               currentTab.beditSession
@@ -12508,42 +12650,8 @@ export const App: React.FC = () => {
             }, uiLang),
           ]);
         }}
-        onApplyRectArray={(rows, cols, rowSp, colSp) => {
-          const arrayId = createId('arr');
-          const srcIds = new Set(selectedIds);
-          const meta = { arrayId, kind: 'rect' as const, rows, cols, rowSpacing: rowSp, colSpacing: colSp, sourceIds: doc.entities.filter((e) => srcIds.has(e.id)).map((e) => e.id) };
-          const src = doc.entities.filter((e) => srcIds.has(e.id));
-          const created = createRectangularArray(src, rows, cols, rowSp, colSp).map((e) => ({ ...e, arrayMeta: meta }));
-          commitDocChange(
-            (d) => ({
-              ...d,
-              entities: [
-                ...d.entities.map((e) => (srcIds.has(e.id) ? { ...e, arrayMeta: meta } : e)),
-                ...created,
-              ],
-            }),
-            true,
-          );
-          appendLogs([`ARRAY (Rectangular): Created ${created.length} associative copies (${rows}×${cols}). Edit live with ARRAYEDIT (AE).`]);
-        }}
-        onApplyPolarArray={(center, count, fillDeg, rotateItems) => {
-          const arrayId = createId('arr');
-          const srcIds = new Set(selectedIds);
-          const meta = { arrayId, kind: 'polar' as const, center: { ...center }, count, fillAngleDeg: fillDeg, rotateItems, sourceIds: doc.entities.filter((e) => srcIds.has(e.id)).map((e) => e.id) };
-          const src = doc.entities.filter((e) => srcIds.has(e.id));
-          const created = createPolarArray(src, center, count, fillDeg, rotateItems, doc).map((e) => ({ ...e, arrayMeta: meta }));
-          commitDocChange(
-            (d) => ({
-              ...d,
-              entities: [
-                ...d.entities.map((e) => (srcIds.has(e.id) ? { ...e, arrayMeta: meta } : e)),
-                ...created,
-              ],
-            }),
-            true,
-          );
-          appendLogs([`ARRAY (Polar): Created ${created.length} associative copies (${count} total items over ${fillDeg}°). Edit live with ARRAYEDIT (AE).`]);
-        }}
+        onApplyRectArray={(rows, cols, rowSp, colSp) => commitArrayCreation({ kind: 'rect', rows, cols, rowSp, colSp })}
+        onApplyPolarArray={(center, count, fillDeg, rotateItems) => commitArrayCreation({ kind: 'polar', center, count, fillDeg, rotateItems })}
         onUpdateArray={(arrayId, patch) => {
           const check = updateAssociativeArray(doc, arrayId, patch);
           if (check.itemCount === 0) {
@@ -12557,40 +12665,7 @@ export const App: React.FC = () => {
           commitDocChange((d) => updateAssociativeArray(d, arrayId, patch).doc, true);
           appendLogs(arrayEditLogs(check));
         }}
-        onApplyPathArray={(pathEntityId, mode, value, align) => {
-          const pathEnt = doc.entities.find((e) => e.id === pathEntityId);
-          const srcIds = new Set([...selectedIds].filter((id) => id !== pathEntityId));
-          const src = doc.entities.filter((e) => srcIds.has(e.id));
-          if (!pathEnt || src.length === 0) {
-            appendLogs(['ARRAYPATH: Select source object(s) and a valid path curve.']);
-            return;
-          }
-          const arrayId = createId('arr');
-          const createdRaw = createPathArray(src, pathEnt, doc, mode, value, align);
-          // count = items per source object (incl. the source), so ARRAYEDIT regenerates the same layout.
-          const meta = {
-            arrayId,
-            kind: 'path' as const,
-            pathEntityId,
-            count: Math.round(createdRaw.length / src.length) + 1,
-            rotateItems: align,
-            sourceIds: src.map((e) => e.id),
-            pathMode: mode,
-            ...(mode === 'distance' ? { pathSpacing: value } : {}),
-          };
-          const created = createdRaw.map((e) => ({ ...e, arrayMeta: meta }));
-          commitDocChange(
-            (d) => ({
-              ...d,
-              entities: [
-                ...d.entities.map((e) => (srcIds.has(e.id) ? { ...e, arrayMeta: meta } : e)),
-                ...created,
-              ],
-            }),
-            true,
-          );
-          appendLogs([`ARRAYPATH: Created ${created.length} associative copies along ${pathEnt.type.toUpperCase()}.`]);
-        }}
+        onApplyPathArray={(pathEntityId, mode, value, align) => commitArrayCreation({ kind: 'path', pathEntityId, mode, value, align })}
         onCreateBlock={(typedName, description, basePoint, convertSelection, allowRedefine = false) => {
           // Keep the name as typed; a name that exists in another letter case is that block (redefine, never a twin).
           const name = findTableName(Object.keys(doc.blocks), typedName) ?? typedName.trim();
@@ -12622,6 +12697,8 @@ export const App: React.FC = () => {
               entities: blockEnts,
             };
             const rmIds = new Set(src.map((e) => e.id));
+            // The objects become one insert, so their rules go (Ctrl+Z gives them back): say how many.
+            const rulesGone = convertSelection ? countRulesUsing(doc, rmIds) : 0;
             const ins: CadEntity = {
               ...makeBaseProps(doc),
               type: 'insert',
@@ -12649,7 +12726,10 @@ export const App: React.FC = () => {
             );
             if (convertSelection) setSelectedIds(new Set([ins.id]));
             setBlockCreateDraft(null);
-            appendLogs([`BLOCK "${name}" defined (${src.length} ${src.length === 1 ? 'entity' : 'entities'}).`]);
+            appendLogs([
+              `BLOCK "${name}" defined (${src.length} ${src.length === 1 ? 'entity' : 'entities'}).`,
+              ...rulesRemovedLogs('BLOCK', rulesGone),
+            ]);
           };
           if (doc.blocks[name] && !allowRedefine) {
             setConfirmRequest({
@@ -12800,6 +12880,8 @@ export const App: React.FC = () => {
             step: 0,
             points: [],
             options: [],
+            // A typed @dx,dy counts from the base point in the dialog.
+            ...(Number.isFinite(draft.bx) && Number.isFinite(draft.by) ? { basePoint: { x: draft.bx, y: draft.by } } : {}),
             prompt: trBi("BLOCK: Click base point on canvas (OSNAP active · Esc to cancel):", "BLOCK: Klik basispunkt på tegningen (OSNAP aktiv · Esc fortryd):", uiLang),
           });
         }}
@@ -12813,6 +12895,7 @@ export const App: React.FC = () => {
             step: 0,
             points: [],
             options: [],
+            ...(Number.isFinite(draft.px) && Number.isFinite(draft.py) ? { basePoint: { x: draft.px, y: draft.py } } : {}),
             prompt: trBi("MTEXT: Click placement point on canvas (OSNAP active · Esc to cancel):", "MTEXT: Klik placeringspunkt på tegningen (OSNAP aktiv · Esc fortryd):", uiLang),
           });
         }}
@@ -12951,7 +13034,7 @@ export const App: React.FC = () => {
         appUpdate={appUpdate}
         updateTelemetryConsent={updateTelemetryConsent}
         usageCounterEnabled={usageCounterEnabled}
-        hasUnsavedWork={tabs.some(t => t.dirty || (appUpdate.bundleKind === 'msix' ? !!t.beditSession : !!t.beditSession?.dirty))}
+        hasUnsavedWork={scriptRunActive || tabs.some(t => t.dirty || (appUpdate.bundleKind === 'msix' ? !!t.beditSession : !!t.beditSession?.dirty))}
         hasActiveBedit={tabs.some(t => appUpdate.bundleKind === 'msix' ? !!t.beditSession : !!t.beditSession?.dirty)}
         onUpdateAppUpdateMode={handleUpdateAppUpdateMode}
         onUpdateTelemetryConsent={handleUpdateTelemetryConsent}
@@ -13081,7 +13164,7 @@ export const App: React.FC = () => {
             });
           }}
           onDownloadText={(fileName, content, mime = 'text/plain') => {
-            void downloadBlobWithUsage(new Blob([content], { type: mime }), fileName, fileName, 'camStudio');
+            void downloadBlobWithUsage(new Blob([content as BlobPart], { type: mime }), fileName, fileName, 'camStudio');
             appendLogs([`Exported "${fileName}".`]);
           }}
           onRunCommand={(cmd, scopeIds) => {

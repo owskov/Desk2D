@@ -18,6 +18,9 @@ import {
   type CadEntity,
 } from '@core/index';
 import { deserializeProject, serializeProject } from '@export/projectIO';
+import { serializeDrawingDwg } from '@export/drawingDwg';
+import { parseDwg } from '@dwg/reader';
+import { parseDxf, writeDxf } from '@dxf/index';
 import { computeArrayGhostPreview } from '../components/Wave1ToolPanels';
 
 const TAU = Math.PI * 2;
@@ -387,3 +390,357 @@ describe('DIVIDE / MEASURE on closed curves place no point twice', () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// arraypath-kilde-paa-sti-01: the places are counted from the source's own place on the path, not from the path's
+// start. A source at 90° on a circle with count 6 gave 60/90/120/180/240/300° (only 30° either side of the source),
+// and ARRAYEDIT 8 or 4 put a copy exactly on the source (a hidden double contour). The rule: the copies move with the
+// path from the source's nearest place on it, s0 (AutoCAD's rigid rule, measured from the source instead of from the
+// path start): closed path s0 + i·L/n, open path from the source to its farther end. Numbers: private FACIT.md.
+// ---------------------------------------------------------------------------------------------------------------
+
+const deg360 = (c: Point2D) => Math.round(((((Math.atan2(c.y, c.x) * 180) / Math.PI) % 360) + 360) % 360) % 360;
+const r6 = (v: number) => Math.round(v * 1e6) / 1e6;
+
+/** Every place (original + copies) is different, and they sit exactly s0 + i·L/n along a closed path. */
+function expectEvenFrom(doc: CadDocument, path: CadEntity, original: Point2D, copies: readonly CadEntity[], n: number, tol = 1e-3) {
+  const prims = entityToPrimitives(path, doc);
+  const L = length(prims);
+  const places = [original, ...centers(copies)];
+  expect(places).toHaveLength(n);
+  for (let i = 0; i < places.length; i++) for (let j = i + 1; j < places.length; j++) expect(same(places[i], places[j], tol)).toBe(false);
+  const s0 = along(prims, original);
+  const rel = places.map((p) => (((along(prims, p) - s0) % L) + L) % L).map((s) => (s > L - 1e-6 ? s - L : s)).sort((a, b) => a - b);
+  rel.forEach((s, i) => expect(s).toBeCloseTo((L * i) / n, 5));
+}
+
+/** The middle of an arc primitive, in its own direction of travel. */
+function arcMid(pr: Extract<CurvePrimitive, { kind: 'arc' }>): Point2D {
+  const sweep = pr.clockwise ? -arcSweepCCW(pr.endAngle, pr.startAngle) : arcSweepCCW(pr.startAngle, pr.endAngle);
+  const a = pr.startAngle + sweep / 2;
+  return pt(pr.center.x + pr.radius * Math.cos(a), pr.center.y + pr.radius * Math.sin(a));
+}
+
+const circle50 = (doc: CadDocument) => add(doc, { id: 'path', type: 'circle', center: pt(0, 0), radius: 50 });
+const rect100x60 = (doc: CadDocument) =>
+  add(doc, { id: 'path', type: 'polyline', closed: true, vertices: [pt(0, 0), pt(100, 0), pt(100, 60), pt(0, 60)] });
+
+describe('ARRAYPATH counts from the source on a closed path (K1)', () => {
+  it.each([true, false])('A1 circle r50, source at 90°, count 6 (align %s): 90 + i·60, none on the source', (align) => {
+    const doc = doc0();
+    const path = circle50(doc);
+    const src = dot(doc, pt(0, 50));
+    const copies = createPathArray([src], path, doc, 'count', 6, align);
+    expect(copies).toHaveLength(5);
+    expect(centers(copies).map(deg360)).toEqual([150, 210, 270, 330, 30]);
+    expectEvenFrom(doc, path, pt(0, 50), copies, 6);
+  });
+
+  it('A3 closed rectangle 100×60, source in the middle of the top edge, count 4: (0,30), (50,0), (100,30)', () => {
+    const doc = doc0();
+    const path = rect100x60(doc);
+    const copies = createPathArray([dot(doc, pt(50, 60))], path, doc, 'count', 4, true);
+    const got = centers(copies);
+    expect(got).toHaveLength(3);
+    [pt(0, 30), pt(50, 0), pt(100, 30)].forEach((p, i) => expect(same(got[i], p)).toBe(true));
+    expectEvenFrom(doc, path, pt(50, 60), copies, 4);
+  });
+
+  it('A4 closed polyline of two arcs (a circle r50), source at 90°, count 6: 180° is there, 90° only once', () => {
+    const doc = doc0();
+    const path = add(doc, { id: 'path', type: 'polyline', closed: true, vertices: [{ x: 50, y: 0, bulge: 1 }, { x: -50, y: 0, bulge: 1 }] });
+    const copies = createPathArray([dot(doc, pt(0, 50))], path, doc, 'count', 6, false);
+    expect(centers(copies).map(deg360).sort((a, b) => a - b)).toEqual([30, 150, 210, 270, 330]);
+    expectEvenFrom(doc, path, pt(0, 50), copies, 6);
+  });
+
+  it('A5 full ellipse 100×50, source at the top, count 4: the other three quarter points', () => {
+    const doc = doc0();
+    const path = add(doc, { id: 'path', type: 'ellipse', center: pt(0, 0), rx: 100, ry: 50, rotation: 0 } as never);
+    const copies = createPathArray([dot(doc, pt(0, 50))], path, doc, 'count', 4, false);
+    const got = centers(copies);
+    expect(got).toHaveLength(3);
+    [pt(-100, 0), pt(0, -50), pt(100, 0)].forEach((p, i) => expect(same(got[i], p, 1e-3)).toBe(true));
+    expectEvenFrom(doc, path, pt(0, 50), copies, 4);
+  });
+
+  it('A6 closed spline, source on the curve away from its start, count 5: L/5 steps from the source', () => {
+    const doc = doc0();
+    const path = add(doc, { id: 'path', type: 'spline', closed: true, points: [pt(0, 0), pt(100, -20), pt(160, 60), pt(60, 120), pt(-30, 70)] } as never);
+    const prims = entityToPrimitives(path, doc);
+    const k = Math.floor(prims.length * 0.37);
+    const on = prims[k].kind === 'segment' ? prims[k].p1 : pt(NaN, NaN);
+    expect(along(prims, on)).toBeGreaterThan(1);
+    const copies = createPathArray([dot(doc, on)], path, doc, 'count', 5, true);
+    expectEvenFrom(doc, path, on, copies, 5);
+  });
+
+  it('A7 Measure 100 on the 100×60 rectangle from the top middle: (0,10), (90,0), (70,60), none on the source', () => {
+    const doc = doc0();
+    const path = rect100x60(doc);
+    const copies = createPathArray([dot(doc, pt(50, 60))], path, doc, 'distance', 100, false);
+    const got = centers(copies);
+    expect(got).toHaveLength(3);
+    [pt(0, 10), pt(90, 0), pt(70, 60)].forEach((p, i) => expect(same(got[i], p)).toBe(true));
+  });
+
+  it('A9 a source on a corner that is not the start: the corner counts as its place', () => {
+    const doc = doc0();
+    const path = rect100x60(doc);
+    const copies = createPathArray([dot(doc, pt(100, 60))], path, doc, 'count', 4, false);
+    expectEvenFrom(doc, path, pt(100, 60), copies, 4);
+  });
+
+  it('A10 any source on any closed path: n different places, none on the source (sweep)', () => {
+    const shapes: object[] = [
+      { type: 'circle', center: pt(0, 0), radius: 50 },
+      { type: 'polyline', closed: true, vertices: [pt(0, 0), pt(100, 0), pt(100, 60), pt(0, 60)] },
+      { type: 'polyline', closed: true, vertices: [{ x: 0, y: 0 }, { x: 100, y: 0, bulge: 1 }, { x: 100, y: 40 }, { x: 0, y: 40, bulge: 1 }] },
+      { type: 'ellipse', center: pt(0, 0), rx: 100, ry: 50, rotation: 0.3 },
+    ];
+    for (const shape of shapes) {
+      const doc = doc0();
+      const path = add(doc, { id: 'path', ...shape } as never);
+      const prims = entityToPrimitives(path, doc);
+      for (const f of [0.13, 0.5, 0.77]) {
+        const k = Math.floor(prims.length * f);
+        const pr = prims[k];
+        const on = pr.kind === 'segment' ? pt((pr.p1.x + pr.p2.x) / 2, (pr.p1.y + pr.p2.y) / 2) : pr.kind === 'circle' ? pt(pr.center.x + pr.radius * Math.cos(f * TAU), pr.center.y + pr.radius * Math.sin(f * TAU)) : pr.kind === 'arc' ? arcMid(pr) : pt(NaN, NaN);
+        for (const n of [3, 4, 6, 8]) {
+          for (const align of [true, false]) {
+            const docN = { ...doc, entities: [path] };
+            const src = dot(docN, on);
+            expectEvenFrom(docN, path, on, createPathArray([src], path, docN, 'count', n, align), n);
+          }
+        }
+      }
+    }
+  });
+});
+
+describe('ARRAYPATH from the source on an open path (K1)', () => {
+  const line100 = (doc: CadDocument) => add(doc, { id: 'path', type: 'line', p1: pt(0, 0), p2: pt(100, 0) });
+  const xs = (copies: readonly CadEntity[]) => centers(copies).map((c) => r6(c.x));
+  const ys = (copies: readonly CadEntity[]) => centers(copies).map((c) => r6(c.y));
+
+  it('B1 source in the middle, count 5: from the source to the end, x = 62.5, 75, 87.5, 100', () => {
+    const doc = doc0();
+    const copies = createPathArray([dot(doc, pt(50, 0))], line100(doc), doc, 'count', 5, true);
+    expect(xs(copies)).toEqual([62.5, 75, 87.5, 100]);
+    expect(ys(copies)).toEqual([0, 0, 0, 0]);
+  });
+
+  it('B2 source before the start, count 5: an even row from the source, x = 5, 30, 55, 80', () => {
+    const doc = doc0();
+    const copies = createPathArray([dot(doc, pt(-20, 0))], line100(doc), doc, 'count', 5, true);
+    expect(xs(copies)).toEqual([5, 30, 55, 80]);
+  });
+
+  it('B3 source beside the path, count 5: the row keeps its distance, y = 20, x = 47.5 … 100', () => {
+    const doc = doc0();
+    const copies = createPathArray([dot(doc, pt(30, 20))], line100(doc), doc, 'count', 5, true);
+    expect(xs(copies)).toEqual([47.5, 65, 82.5, 100]);
+    expect(ys(copies)).toEqual([20, 20, 20, 20]);
+  });
+
+  it('B4 source at the end, count 5: back to the start, x = 75, 50, 25, 0 (none on the source)', () => {
+    const doc = doc0();
+    const copies = createPathArray([dot(doc, pt(100, 0))], line100(doc), doc, 'count', 5, true);
+    expect(xs(copies)).toEqual([75, 50, 25, 0]);
+  });
+
+  it('B5 Measure 30 from the middle: x = 80', () => {
+    const doc = doc0();
+    const copies = createPathArray([dot(doc, pt(50, 0))], line100(doc), doc, 'distance', 30, true);
+    expect(xs(copies)).toEqual([80]);
+  });
+
+  it('B7 open L-path, source on the second leg: copies stay on the path', () => {
+    const doc = doc0();
+    const path = add(doc, { id: 'path', type: 'polyline', closed: false, vertices: [pt(0, 0), pt(100, 0), pt(100, 100)] });
+    const copies = createPathArray([dot(doc, pt(100, 25))], path, doc, 'count', 3, true);
+    // From s0 = 125 back to the start (125 > 75): 62.5 and 0 along the path.
+    const got = centers(copies);
+    expect(got).toHaveLength(2);
+    [pt(62.5, 0), pt(0, 0)].forEach((p, i) => expect(same(got[i], p)).toBe(true));
+  });
+});
+
+describe('ARRAYPATH direction (align) from the source (K1)', () => {
+  const dirOf = (e: CadEntity) => (e.type === 'line' ? Math.round((((Math.atan2(e.p2.y - e.p1.y, e.p2.x - e.p1.x) * 180) / Math.PI) % 360 + 360) % 360) : NaN);
+  const mid = (e: CadEntity) => (e.type === 'line' ? pt((e.p1.x + e.p2.x) / 2, (e.p1.y + e.p2.y) / 2) : pt(NaN, NaN));
+
+  it('C1 circle r50, a line tangent at 90°, count 4: turned 90°, 180°, 270° and on the circle', () => {
+    const doc = doc0();
+    const path = circle50(doc);
+    const src = add(doc, { id: 'src', type: 'line', p1: pt(-5, 50), p2: pt(5, 50) });
+    const copies = createPathArray([src], path, doc, 'count', 4, true);
+    expect(copies.map(dirOf)).toEqual([90, 180, 270]);
+    [pt(-50, 0), pt(0, -50), pt(50, 0)].forEach((p, i) => expect(same(mid(copies[i]), p)).toBe(true));
+  });
+
+  it('C2 rectangle 100×60, a line along the top edge, count 4: every copy lies along its edge', () => {
+    const doc = doc0();
+    const path = rect100x60(doc);
+    const src = add(doc, { id: 'src', type: 'line', p1: pt(45, 60), p2: pt(55, 60) });
+    const copies = createPathArray([src], path, doc, 'count', 4, true);
+    expect(copies.map(dirOf)).toEqual([90, 180, 270]);
+    [pt(0, 30), pt(50, 0), pt(100, 30)].forEach((p, i) => expect(same(mid(copies[i]), p)).toBe(true));
+  });
+
+  it('C3 a source in the centre of a circle path: never on top of itself (moved, not turned in place)', () => {
+    const doc = doc0();
+    const path = circle50(doc);
+    const copies = createPathArray([dot(doc, pt(0, 0))], path, doc, 'count', 4, true);
+    const places = [pt(0, 0), ...centers(copies)];
+    expect(places).toHaveLength(4);
+    for (let i = 0; i < places.length; i++) for (let j = i + 1; j < places.length; j++) expect(same(places[i], places[j], 1e-3)).toBe(false);
+  });
+});
+
+describe('Preview = result from the source (K1)', () => {
+  it('D3 the preview shows exactly the copies the commit makes', () => {
+    const doc = doc0();
+    rect100x60(doc);
+    dot(doc, pt(50, 60));
+    for (const [mode, val] of [['count', 4], ['distance', 100]] as const) {
+      const preview = computeArrayGhostPreview(doc, new Set(['src']), { kind: 'path', pathId: 'path', pathMode: mode, pathVal: val, pathAlign: true });
+      const made = createPathArray([doc.entities[1]], doc.entities[0], doc, mode, val, true);
+      expect(preview.totalCopies).toBe(made.length);
+      expect(JSON.stringify(preview.ghosts.map((g) => (g.type === 'circle' ? [r6(g.center.x), r6(g.center.y)] : g.type)))).toBe(
+        JSON.stringify(made.map((g) => (g.type === 'circle' ? [r6(g.center.x), r6(g.center.y)] : g.type))),
+      );
+    }
+  });
+});
+
+describe('ARRAYEDIT keeps counting from the source (K1)', () => {
+  const setup = () => {
+    const doc = doc0();
+    circle50(doc);
+    dot(doc, pt(0, 50));
+    makeArray(doc, 'path', ['src'], 'count', 6, true);
+    return doc;
+  };
+  const distinctMembers = (d: CadDocument) => {
+    const cs = centers(members(d));
+    for (let i = 0; i < cs.length; i++) for (let j = i + 1; j < cs.length; j++) expect(same(cs[i], cs[j], 1e-3)).toBe(false);
+  };
+
+  it('A2 count 6 → 8 → 4: 90 + i·45, then 90 + i·90; never two circles at 90°', () => {
+    const doc = setup();
+    expect(angleSet(doc)).toEqual([30, 90, 150, 210, 270, 330]);
+    const up = updateAssociativeArray(doc, 'arr1', { count: 8 });
+    expect(up.error).toBeUndefined();
+    expect(angleSet(up.doc)).toEqual([0, 45, 90, 135, 180, 225, 270, 315]);
+    distinctMembers(up.doc);
+    const down = updateAssociativeArray(up.doc, 'arr1', { count: 4 });
+    expect(down.error).toBeUndefined();
+    expect(angleSet(down.doc)).toEqual([0, 90, 180, 270]);
+    distinctMembers(down.doc);
+  });
+
+  it('D1 spacing and align edits on the rectangle from the top middle; .f2d round trip stays editable', () => {
+    const doc = doc0();
+    rect100x60(doc);
+    dot(doc, pt(50, 60));
+    makeArray(doc, 'path', ['src'], 'distance', 100, true);
+    const spaced = updateAssociativeArray(doc, 'arr1', { pathSpacing: 80 });
+    expect(spaced.error).toBeUndefined();
+    const got = centers(members(spaced.doc)).filter((c) => !same(c, pt(50, 60)));
+    // s0 = 210, L = 320: 290, 50, 130 → (0,30), (50,0), (100,30)
+    expect(got).toHaveLength(3);
+    [pt(0, 30), pt(50, 0), pt(100, 30)].forEach((p) => expect(got.some((c) => same(c, p))).toBe(true));
+    const flat = updateAssociativeArray(spaced.doc, 'arr1', { rotateItems: false });
+    expect(flat.error).toBeUndefined();
+    const back = deserializeProject(serializeProject(flat.doc), 'x');
+    const again = updateAssociativeArray(back, 'arr1', {});
+    expect(again.error).toBeUndefined();
+    expect(JSON.stringify(centers(members(again.doc)))).toBe(JSON.stringify(centers(members(back))));
+  });
+
+  it('D1 moving path and array together keeps the places from the source', () => {
+    const doc = setup();
+    const moved = { ...doc, entities: doc.entities.map((e) => ({ ...translateEntity(e, 30, -10), arrayMeta: e.arrayMeta })) };
+    const ok = updateAssociativeArray(moved, 'arr1', { count: 4 });
+    expect(ok.error).toBeUndefined();
+    const angles = centers(members(ok.doc)).map((c) => deg360(pt(c.x - 30, c.y + 10))).sort((a, b) => a - b);
+    expect(angles).toEqual([0, 90, 180, 270]);
+  });
+
+  it('D2 an array saved with the places from the path start (udvikling before this fix) opens unchanged and ARRAYEDIT repairs it', () => {
+    const doc = doc0();
+    circle50(doc);
+    const meta: AssociativeArrayMeta = { arrayId: 'arr1', kind: 'path', pathEntityId: 'path', count: 6, rotateItems: true, sourceIds: ['src'], pathMode: 'count' };
+    add(doc, { id: 'src', type: 'circle', center: pt(0, 50), radius: 2, arrayMeta: meta });
+    // What that code made: copies at 60, 120, 180, 240, 300° (counted from the start, place 0 skipped).
+    for (let i = 1; i <= 5; i++) {
+      const a = (TAU * i) / 6;
+      add(doc, { id: `old${i}`, type: 'circle', center: pt(50 * Math.cos(a), 50 * Math.sin(a)), radius: 2, arrayMeta: meta });
+    }
+    const reopened = deserializeProject(serializeProject(doc), 'x');
+    expect(JSON.stringify(reopened.entities)).toBe(JSON.stringify(doc.entities));
+    const fixed = updateAssociativeArray(reopened, 'arr1', {});
+    expect(fixed.error).toBeUndefined();
+    expect(angleSet(fixed.doc)).toEqual([30, 90, 150, 210, 270, 330]);
+    expect(angleSet(reopened)).toEqual([60, 90, 120, 180, 240, 300]);
+  });
+
+  it('D2 a beta.38 array with the source away from the start (both ends, n−1 places) is still recognised', () => {
+    const doc = doc0();
+    circle50(doc);
+    const meta: AssociativeArrayMeta = { arrayId: 'arr1', kind: 'path', pathEntityId: 'path', count: 6, rotateItems: false, sourceIds: ['src'], pathMode: 'count' };
+    add(doc, { id: 'src', type: 'circle', center: pt(0, 50), radius: 2, arrayMeta: meta });
+    for (let i = 1; i <= 5; i++) {
+      const a = (TAU * i) / 5;
+      add(doc, { id: `old${i}`, type: 'circle', center: pt(50 * Math.cos(a), 50 * Math.sin(a)), radius: 2, arrayMeta: meta });
+    }
+    const fixed = updateAssociativeArray(doc, 'arr1', {});
+    expect(fixed.error).toBeUndefined();
+    expect(angleSet(fixed.doc)).toEqual([30, 90, 150, 210, 270, 330]);
+  });
+});
+
+describe.each([
+  ['DWG', async (d: CadDocument) => (await parseDwg(serializeDrawingDwg(d).bytes, 'Sti.dwg')).doc],
+  ['DXF', async (d: CadDocument) => parseDxf(writeDxf(d), 'Sti.dxf')],
+] as const)('%s keeps a path array counted from the source (K1)', (_format, reopen) => {
+  const arrayOf = (d: CadDocument) => d.entities.filter((e) => e.arrayMeta);
+  const angles = (d: CadDocument) => centers(arrayOf(d).filter((e) => e.type === 'circle')).map(deg360).sort((a, b) => a - b);
+
+  it('D1 opens as the same array; ARRAYEDIT 8 and 4 give the same places as before saving', async () => {
+    const doc = doc0();
+    circle50(doc);
+    dot(doc, pt(0, 50));
+    makeArray(doc, 'path', ['src'], 'count', 6, true);
+    const back = await reopen(doc);
+    expect(angles(back)).toEqual([30, 90, 150, 210, 270, 330]);
+    const id = arrayOf(back)[0].arrayMeta!.arrayId;
+    expect(new Set(arrayOf(back).map((e) => e.arrayMeta!.arrayId)).size).toBe(1);
+    for (const count of [8, 4]) {
+      const before = updateAssociativeArray(doc, 'arr1', { count });
+      const after = updateAssociativeArray(back, id, { count });
+      expect(after.error).toBeUndefined();
+      expect(angles(after.doc)).toEqual(angles(before.doc));
+    }
+    expect(angles(updateAssociativeArray(back, id, { count: 8 }).doc)).toEqual([0, 45, 90, 135, 180, 225, 270, 315]);
+  });
+
+  it('D2 an array saved with the older places opens as an array, unchanged', async () => {
+    const doc = doc0();
+    circle50(doc);
+    const meta: AssociativeArrayMeta = { arrayId: 'arr1', kind: 'path', pathEntityId: 'path', count: 6, rotateItems: true, sourceIds: ['src'], pathMode: 'count' };
+    add(doc, { id: 'src', type: 'circle', center: pt(0, 50), radius: 2, arrayMeta: meta });
+    for (let i = 1; i <= 5; i++) {
+      const a = (TAU * i) / 6;
+      add(doc, { id: `old${i}`, type: 'circle', center: pt(50 * Math.cos(a), 50 * Math.sin(a)), radius: 2, arrayMeta: meta });
+    }
+    const back = await reopen(doc);
+    expect(arrayOf(back)).toHaveLength(6);
+    expect(angles(back)).toEqual([60, 90, 120, 180, 240, 300]);
+    const fixed = updateAssociativeArray(back, arrayOf(back)[0].arrayMeta!.arrayId, {});
+    expect(fixed.error).toBeUndefined();
+    expect(angles(fixed.doc)).toEqual([30, 90, 150, 210, 270, 330]);
+  });
+});
+

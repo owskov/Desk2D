@@ -67,6 +67,7 @@ import {
 } from '@core/index';
 import { helveticaAdvanceEm } from './pdfUnicodeAndImages';
 import { clipConstructionLine, constructionLineOrigins, svgDrawingBBox } from './svgConstructionLines';
+import { withoutPdfUnderlays } from '@core/pdfUnderlayExchange';
 
 export { countConstructionLines, svgConstructionLinesNotice } from './svgConstructionLines';
 
@@ -81,6 +82,11 @@ export interface SvgExportOptions {
   physicalUnits?: boolean;
   /** Decimal places to retain in drawing coordinates for precision-sensitive exports. */
   minCoordinateDecimals?: number;
+  /**
+   * Draw PDF underlays (underlag-i-dxf-01). Off for SVG files: an SVG goes to lasers and cutters as it is, and an
+   * underlay's vectors would be cut. Only pictures of the screen (agent preview, redline view) turn it on.
+   */
+  underlays?: boolean;
   /** Draw XLINE and RAY trimmed to the frame (default true). False for a cutting file: they must never become cuts. */
   constructionLines?: boolean;
 }
@@ -153,6 +159,7 @@ function fmt(n: number, minDecimals = activeMinDecimals): string {
 }
 
 type RenderOptions = Required<Pick<SvgExportOptions, 'theme' | 'monochrome' | 'padding' | 'background'>> & {
+  underlays?: boolean;
   autoFrame?: BBox;
   /** Height of the exported frame (drawing units): the window that relative point sizes refer to. */
   frameHeight?: number;
@@ -939,6 +946,7 @@ function renderEntitySvg(
     }
 
     case 'pdfunderlay': {
+      if (!opts.underlays) break;
       const cached = getPdfUnderlayWorldEntities(entity, false, doc);
       const childSvg: string[] = [];
       if (entity.previewDataUrl) {
@@ -989,11 +997,15 @@ export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions 
     monochrome: options.monochrome ?? false,
     padding: options.padding ?? 20,
     background: options.background ?? true,
+    underlays: options.underlays ?? false,
   };
   const usePhysicalUnits = options.physicalUnits ?? true;
 
+  // The page fits what the file holds: without PDF underlays (also in blocks and XREFs) unless they are drawn, and
+  // without construction lines, which never make the frame larger.
+  const framed = opts.underlays ? doc : withoutPdfUnderlays(doc);
   if (options.constructionLines ?? true) opts.construction = [];
-  let bb = options.viewportBBox && isBBoxValid(options.viewportBBox) ? options.viewportBBox : svgDrawingBBox(doc);
+  let bb = options.viewportBBox && isBBoxValid(options.viewportBBox) ? options.viewportBBox : svgDrawingBBox(framed);
   if (!isBBoxValid(bb)) {
     // Nothing but construction lines: a frame around their start points, so the file shows them.
     const o = opts.construction ? constructionLineOrigins(doc) : null;
