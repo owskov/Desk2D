@@ -1189,7 +1189,11 @@ async function runWorkflow(ctx, page) {
       assert(tol?.rawRows?.length === 2 && tol.rawRows[0][0] === '⊥' && tol.rawRows[1][0] === '∥' && tol.rawRows[0].includes('CⓂ') && tol.rawRows[1].includes('D'), `Built GD&T rows incorrect: ${JSON.stringify(tol?.rawRows)}`);
       await page.keyboard.press('Escape');
       await waitRaf(page);
-      assert((await renderedText()).some((t) => t.label === 'CⓂ'), 'Built datum cell does not render on canvas');
+      const drawnLabels = (await renderedText()).map((t) => t.label);
+      assert(
+        drawnLabels.includes('C') && drawnLabels.includes('M') && !drawnLabels.some((l) => /[ⓂⓁⓈⓅ]/.test(l)),
+        `Built datum cell CⓂ must render as C + circled M (got ${JSON.stringify(drawnLabels.slice(-12))})`,
+      );
       await screenshot('GDT-builder-placed');
       await page.keyboard.press('Control+Z');
       await waitRaf(page);
