@@ -7618,6 +7618,246 @@ export const App: React.FC = () => {
         });
       }
 
+      const buildJoinGapActions = (
+        offer: JoinGapRepairOffer,
+        gapPoints: readonly Point2D[] | undefined,
+        activeDoc: CadDocument = doc,
+      ): CommandOutcomeAction[] => {
+        const unit = offer.unit || activeDoc.settings.units || 'mm';
+        if (offer.kind === 'pickMore') {
+          return [
+            {
+              label: trUi('Select objects', uiLang),
+              tone: 'primary' as const,
+              testId: 'outcome-join-pick-btn',
+              onClick: () => {
+                setCommandOutcome(null);
+                setUxOverlay(withoutGapMarks);
+                setSelectedIds(new Set());
+                runCommandByNameRef.current?.('JOIN', false);
+              },
+            },
+          ];
+        }
+        if (gapPoints && gapPoints.length > 0) {
+          const gapStr = formatJoinGapValue(offer.measuredGap, unit);
+          const gapLabel = `${trUi('Gap', uiLang)} ${gapStr} ${unit}`;
+          setUxOverlay({
+            gapFor: { command: 'JOIN', tabId: currentTab.tabId, whenIdle: true },
+            markers: gapPoints.slice(0, 2).map((p, idx) => ({
+              point: p,
+              kind: 'gap' as const,
+              label: idx === 0 ? gapLabel : undefined,
+            })),
+            activeIndex: 0,
+          });
+        }
+        if (offer.kind === 'closePolyline' && offer.suggestedTol != null && offer.polylineId) {
+          const tol = offer.suggestedTol;
+          const gapStr = formatJoinGapValue(offer.measuredGap, unit);
+          const targetId = offer.polylineId;
+          return [
+            {
+              label: trFmt('Close {v0} {v1} gap', { v0: gapStr, v1: unit }, uiLang),
+              tone: 'primary' as const,
+              testId: 'outcome-join-gap-btn',
+              onClick: () => {
+                let closedPolyId: string | null = null;
+                commitDocChange(
+                  (d) => {
+                    const idx = d.entities.findIndex((e) => e.id === targetId);
+                    if (idx < 0) return d;
+                    const target = d.entities[idx];
+                    if (target.type !== 'polyline' || target.closed) return d;
+                    const updated = closePolylineGap(target, tol);
+                    if (!updated) return d;
+                    closedPolyId = updated.id;
+                    const nextEntities = d.entities.slice();
+                    nextEntities[idx] = updated;
+                    return pruneOrphanedConstraints({ ...d, entities: nextEntities });
+                  },
+                  true,
+                  {
+                    undoLabel: `Close gap (${gapStr} ${unit})`,
+                    onOutcome: (applied, rejected, finalDoc) => {
+                      if (!applied || rejected) return;
+                      setUxOverlay(withoutGapMarks);
+                      if (!closedPolyId) return;
+                      setSelectedIds(new Set([closedPolyId]));
+                      const summary = `Closed 1 polyline (${gapStr} ${unit} gap).`;
+                      appendLogs([`JOIN: ${summary}`]);
+                      const latestTab = tabsRef.current.find((t) => t.tabId === currentTab.tabId);
+                      const depthNow = latestTab
+                        ? latestTab.beditSession
+                          ? latestTab.beditSession.undoStack.length
+                          : latestTab.undoStack.length
+                        : undefined;
+                      publishOutcome(
+                        {
+                          cmd: 'JOIN',
+                          summary,
+                          tone: 'success',
+                          scopeLabel: 'Selection',
+                          changedIds: [closedPolyId],
+                          undoDepth: depthNow,
+                        },
+                        finalDoc ?? activeDoc,
+                      );
+                    },
+                  },
+                );
+              },
+            },
+          ];
+        }
+        if (offer.suggestedTol != null) {
+          const tol = offer.suggestedTol;
+          const tolStr = formatJoinGapValue(tol, unit);
+          return [
+            {
+              label: trFmt('Join with {v0} {v1} gap', { v0: tolStr, v1: unit }, uiLang),
+              tone: 'primary' as const,
+              testId: 'outcome-join-gap-btn',
+              onClick: () => {
+                const idSet = new Set(offer.entityIds);
+                let joinedCount = 0;
+                let closedCount = 0;
+                let openCount = 0;
+                let consumedCount = 0;
+                let unjoinedCount = 0;
+                let joinedIds: string[] = [];
+                let remainingGap: ReturnType<typeof measureNearestOpenGap> = null;
+                let remainingSelfGap: ReturnType<typeof measureSelfCloseGap> = null;
+                let remainingIds: string[] = [];
+                commitDocChange(
+                  (d) => {
+                    const live = d.entities.filter((e) => idSet.has(e.id) && isJoinableEntity(e));
+                    const { joined, consumedIds } = joinEntities(live, tol * (1 + 1e-6));
+                    if (joined.length === 0) return d;
+                    joinedCount = joined.length;
+                    closedCount = joined.filter((e) => e.closed).length;
+                    openCount = joinedCount - closedCount;
+                    consumedCount = consumedIds.size;
+                    joinedIds = joined.map((e) => e.id);
+                    const unjoined = live.filter((e) => !consumedIds.has(e.id));
+                    unjoinedCount = unjoined.length;
+                    if (unjoined.length > 0) {
+                      const pool = [...joined, ...unjoined];
+                      remainingGap = measureNearestOpenGap(pool, tol);
+                      remainingIds = pool.map((e) => e.id);
+                    }
+                    remainingSelfGap = measureSelfCloseGap(joined, 1e-3);
+                    return pruneOrphanedConstraints({
+                      ...d,
+                      entities: [...d.entities.filter((e) => !consumedIds.has(e.id)), ...joined],
+                    });
+                  },
+                  true,
+                  {
+                    undoLabel: `Join (tol. ${tolStr} ${unit})`,
+                    onOutcome: (applied, rejected, finalDoc) => {
+                      if (!applied || rejected) return;
+                      if (joinedCount === 0) {
+                        setUxOverlay(withoutGapMarks);
+                        appendLogs(['JOIN: No touching endpoints found among selected objects.']);
+                        return;
+                      }
+                      setSelectedIds(new Set(joinedIds));
+                      const shapeDesc =
+                        openCount === 0
+                          ? `${joinedCount} ${joinedCount === 1 ? 'closed polyline' : 'closed polylines'}`
+                          : closedCount === 0
+                            ? `${joinedCount} ${joinedCount === 1 ? 'open polyline' : 'open polylines'}`
+                            : `${joinedCount} polylines (${closedCount} closed, ${openCount} open)`;
+                      const baseJoined = `Joined ${consumedCount} objects into ${shapeDesc} using ${tolStr} ${unit} gap tolerance`;
+                      let summary: string;
+                      let nextActions: CommandOutcomeAction[] | undefined;
+                      let nextGapPoints: Point2D[] | undefined;
+                      const useSelf = Boolean(
+                        remainingSelfGap && (!remainingGap || remainingSelfGap.minGap < remainingGap.minGap),
+                      );
+                      if (useSelf && remainingSelfGap) {
+                        const selfGapStr = formatJoinGapValue(remainingSelfGap.minGap, unit);
+                        const parts = [`${selfGapStr} ${unit} gap prevents closing`];
+                        if (unjoinedCount > 0) parts.push(`${unjoinedCount} not joined`);
+                        summary = `${baseJoined} (${parts.join('; ')}).`;
+                        appendLogs([`JOIN: ${summary}`]);
+                        nextGapPoints = remainingSelfGap.points;
+                        const nextOffer: JoinGapRepairOffer = {
+                          kind: 'closePolyline',
+                          entityIds: [remainingSelfGap.entityId],
+                          polylineId: remainingSelfGap.entityId,
+                          measuredGap: remainingSelfGap.minGap,
+                          suggestedTol: suggestJoinGapTolerance(remainingSelfGap.minGap, unit),
+                          unit,
+                        };
+                        nextActions = buildJoinGapActions(nextOffer, remainingSelfGap.points, finalDoc ?? activeDoc);
+                      } else if (unjoinedCount > 0 && remainingGap) {
+                        const remGapStr = formatJoinGapValue(remainingGap.minGap, unit);
+                        summary = `${baseJoined} (${unjoinedCount} not joined; next gap: ${remGapStr} ${unit}).`;
+                        appendLogs([`JOIN: ${summary}`]);
+                        nextGapPoints = remainingGap.points;
+                        const nextOffer: JoinGapRepairOffer = {
+                          kind: 'join',
+                          entityIds: remainingIds,
+                          measuredGap: remainingGap.minGap,
+                          suggestedTol: suggestJoinGapTolerance(remainingGap.minGap, unit),
+                          unit,
+                        };
+                        nextActions = buildJoinGapActions(nextOffer, remainingGap.points, finalDoc ?? activeDoc);
+                      } else if (unjoinedCount > 0) {
+                        setUxOverlay(withoutGapMarks);
+                        summary = `${baseJoined} (${unjoinedCount} not joined).`;
+                        appendLogs([`JOIN: ${summary}`]);
+                      } else {
+                        setUxOverlay(withoutGapMarks);
+                        summary = `${baseJoined}.`;
+                        appendLogs([`JOIN: ${summary}`]);
+                      }
+                      const latestTab = tabsRef.current.find((t) => t.tabId === currentTab.tabId);
+                      const depthNow = latestTab
+                        ? latestTab.beditSession
+                          ? latestTab.beditSession.undoStack.length
+                          : latestTab.undoStack.length
+                        : undefined;
+                      publishOutcome(
+                        {
+                          cmd: 'JOIN',
+                          summary,
+                          tone: 'success',
+                          scopeLabel: 'Selection',
+                          changedIds: joinedIds,
+                          gapPoints: nextGapPoints,
+                          undoDepth: depthNow,
+                          persistent: Boolean(nextActions && nextActions.length > 0),
+                          extraActions: nextActions,
+                        },
+                        finalDoc ?? activeDoc,
+                      );
+                    },
+                  },
+                );
+              },
+            },
+          ];
+        }
+        if (isFeatureEnabled('dxf_laser_cleanup', showPreviewFeatures)) {
+          return [
+            {
+              label: trUi('Open Laser Clean', uiLang),
+              tone: 'default' as const,
+              testId: 'outcome-open-laserclean-btn',
+              onClick: () => {
+                setCommandOutcome(null);
+                setUxOverlay(withoutGapMarks);
+                runCommandByNameRef.current?.('LASERCLEAN', false);
+              },
+            },
+          ];
+        }
+        return [];
+      };
+
       const windowZoom = typeof res.zoomAction === 'object' && 'window' in res.zoomAction ? res.zoomAction : undefined;
       if (!blockedByTrace && res.docPatch) {
         const placementView: PlacementView | undefined = windowZoom?.restoreViewOnUndo ? {} : undefined;
@@ -7684,6 +7924,9 @@ export const App: React.FC = () => {
               const depthNow = activeTabNow
                 ? (activeTabNow.beditSession ? activeTabNow.beditSession.undoStack.length : activeTabNow.undoStack.length)
                 : undefined;
+              const joinExtraActions = res.outcome.joinGapRepair
+                ? buildJoinGapActions(res.outcome.joinGapRepair, res.outcome.gapPoints, finalDoc ?? doc)
+                : undefined;
               publishOutcome(
                 {
                   cmd: res.outcome.cmd,
@@ -7691,6 +7934,7 @@ export const App: React.FC = () => {
                   tone: res.outcome.tone ?? 'success',
                   scopeLabel: res.outcome.scope === 'selection' ? 'Selection' : res.outcome.scope === 'drawing' ? 'Whole drawing' : undefined,
                   zero: res.outcome.zero,
+                  persistent: res.outcome.persistent || Boolean(joinExtraActions && joinExtraActions.length > 0),
                   removedEntities: res.outcome.removedEntities,
                   changedIds: res.outcome.changedIds,
                   gapPoints: res.outcome.gapPoints,
@@ -7700,6 +7944,7 @@ export const App: React.FC = () => {
                     ? ((ids) => ({ changedIds: res.outcome!.changedIds ?? ids, extraAction: dimLayerMoveAction(res.outcome!.cmd, ids) }))(
                         newDimensionIdsOnLayer(doc, finalDoc, res.outcome.dimLayerMove.layer))
                     : {}),
+                  ...(joinExtraActions && joinExtraActions.length > 0 ? { extraActions: joinExtraActions } : {}),
                 },
                 finalDoc ?? doc,
               );
@@ -7799,242 +8044,6 @@ export const App: React.FC = () => {
               : undefined;
 
           const joinOffer = res.outcome.joinGapRepair;
-          const buildJoinGapActions = (offer: JoinGapRepairOffer, gapPoints: readonly Point2D[] | undefined): CommandOutcomeAction[] => {
-            const unit = offer.unit || doc.settings.units || 'mm';
-            if (offer.kind === 'pickMore') {
-              return [
-                {
-                  label: trUi('Select objects', uiLang),
-                  tone: 'primary' as const,
-                  testId: 'outcome-join-pick-btn',
-                  onClick: () => {
-                    setCommandOutcome(null);
-                    setUxOverlay(withoutGapMarks);
-                    setSelectedIds(new Set());
-                    runCommandByNameRef.current?.('JOIN', false);
-                  },
-                },
-              ];
-            }
-            if (gapPoints && gapPoints.length > 0) {
-              const gapStr = formatJoinGapValue(offer.measuredGap, unit);
-              const gapLabel = `${trUi('Gap', uiLang)} ${gapStr} ${unit}`;
-              setUxOverlay({
-                gapFor: { command: 'JOIN', tabId: currentTab.tabId, whenIdle: true },
-                markers: gapPoints.slice(0, 2).map((p, idx) => ({
-                  point: p,
-                  kind: 'gap' as const,
-                  label: idx === 0 ? gapLabel : undefined,
-                })),
-                activeIndex: 0,
-              });
-            }
-            if (offer.kind === 'closePolyline' && offer.suggestedTol != null && offer.polylineId) {
-              const tol = offer.suggestedTol;
-              const gapStr = formatJoinGapValue(offer.measuredGap, unit);
-              const targetId = offer.polylineId;
-              return [
-                {
-                  label: trFmt('Close {v0} {v1} gap', { v0: gapStr, v1: unit }, uiLang),
-                  tone: 'primary' as const,
-                  testId: 'outcome-join-gap-btn',
-                  onClick: () => {
-                    let closedPolyId: string | null = null;
-                    commitDocChange(
-                      (d) => {
-                        const idx = d.entities.findIndex((e) => e.id === targetId);
-                        if (idx < 0) return d;
-                        const target = d.entities[idx];
-                        if (target.type !== 'polyline' || target.closed) return d;
-                        const updated = closePolylineGap(target, tol);
-                        if (!updated) return d;
-                        closedPolyId = updated.id;
-                        const nextEntities = d.entities.slice();
-                        nextEntities[idx] = updated;
-                        return pruneOrphanedConstraints({ ...d, entities: nextEntities });
-                      },
-                      true,
-                      {
-                        undoLabel: `Close gap (${gapStr} ${unit})`,
-                        onOutcome: (applied, rejected, finalDoc) => {
-                          if (!applied || rejected) return;
-                          setUxOverlay(withoutGapMarks);
-                          if (!closedPolyId) return;
-                          setSelectedIds(new Set([closedPolyId]));
-                          const summary = `Closed 1 polyline (${gapStr} ${unit} gap).`;
-                          appendLogs([`JOIN: ${summary}`]);
-                          const latestTab = tabsRef.current.find((t) => t.tabId === currentTab.tabId);
-                          const depthNow = latestTab
-                            ? latestTab.beditSession
-                              ? latestTab.beditSession.undoStack.length
-                              : latestTab.undoStack.length
-                            : undefined;
-                          publishOutcome(
-                            {
-                              cmd: 'JOIN',
-                              summary,
-                              tone: 'success',
-                              scopeLabel: 'Selection',
-                              changedIds: [closedPolyId],
-                              undoDepth: depthNow,
-                            },
-                            finalDoc ?? doc,
-                          );
-                        },
-                      },
-                    );
-                  },
-                },
-              ];
-            }
-            if (offer.suggestedTol != null) {
-              const tol = offer.suggestedTol;
-              const tolStr = formatJoinGapValue(tol, unit);
-              return [
-                {
-                  label: trFmt('Join with {v0} {v1} gap', { v0: tolStr, v1: unit }, uiLang),
-                  tone: 'primary' as const,
-                  testId: 'outcome-join-gap-btn',
-                  onClick: () => {
-                    const idSet = new Set(offer.entityIds);
-                    let joinedCount = 0;
-                    let closedCount = 0;
-                    let openCount = 0;
-                    let consumedCount = 0;
-                    let unjoinedCount = 0;
-                    let joinedIds: string[] = [];
-                    let remainingGap: ReturnType<typeof measureNearestOpenGap> = null;
-                    let remainingSelfGap: ReturnType<typeof measureSelfCloseGap> = null;
-                    let remainingIds: string[] = [];
-                    commitDocChange(
-                      (d) => {
-                        const live = d.entities.filter((e) => idSet.has(e.id) && isJoinableEntity(e));
-                        const { joined, consumedIds } = joinEntities(live, tol * (1 + 1e-6));
-                        if (joined.length === 0) return d;
-                        joinedCount = joined.length;
-                        closedCount = joined.filter((e) => e.closed).length;
-                        openCount = joinedCount - closedCount;
-                        consumedCount = consumedIds.size;
-                        joinedIds = joined.map((e) => e.id);
-                        const unjoined = live.filter((e) => !consumedIds.has(e.id));
-                        unjoinedCount = unjoined.length;
-                        if (unjoined.length > 0) {
-                          const pool = [...joined, ...unjoined];
-                          remainingGap = measureNearestOpenGap(pool, tol);
-                          remainingIds = pool.map((e) => e.id);
-                        }
-                        remainingSelfGap = measureSelfCloseGap(joined, 1e-3);
-                        return pruneOrphanedConstraints({
-                          ...d,
-                          entities: [...d.entities.filter((e) => !consumedIds.has(e.id)), ...joined],
-                        });
-                      },
-                      true,
-                      {
-                        undoLabel: `Join (tol. ${tolStr} ${unit})`,
-                        onOutcome: (applied, rejected, finalDoc) => {
-                          if (!applied || rejected) return;
-                          if (joinedCount === 0) {
-                            setUxOverlay(withoutGapMarks);
-                            appendLogs(['JOIN: No touching endpoints found among selected objects.']);
-                            return;
-                          }
-                          setSelectedIds(new Set(joinedIds));
-                          const shapeDesc =
-                            openCount === 0
-                              ? `${joinedCount} ${joinedCount === 1 ? 'closed polyline' : 'closed polylines'}`
-                              : closedCount === 0
-                                ? `${joinedCount} ${joinedCount === 1 ? 'open polyline' : 'open polylines'}`
-                                : `${joinedCount} polylines (${closedCount} closed, ${openCount} open)`;
-                          const baseJoined = `Joined ${consumedCount} objects into ${shapeDesc} using ${tolStr} ${unit} gap tolerance`;
-                          let summary: string;
-                          let nextActions: CommandOutcomeAction[] | undefined;
-                          let nextGapPoints: Point2D[] | undefined;
-                          const useSelf = Boolean(
-                            remainingSelfGap && (!remainingGap || remainingSelfGap.minGap < remainingGap.minGap),
-                          );
-                          if (useSelf && remainingSelfGap) {
-                            const selfGapStr = formatJoinGapValue(remainingSelfGap.minGap, unit);
-                            const parts = [`${selfGapStr} ${unit} gap prevents closing`];
-                            if (unjoinedCount > 0) parts.push(`${unjoinedCount} not joined`);
-                            summary = `${baseJoined} (${parts.join('; ')}).`;
-                            appendLogs([`JOIN: ${summary}`]);
-                            nextGapPoints = remainingSelfGap.points;
-                            const nextOffer: JoinGapRepairOffer = {
-                              kind: 'closePolyline',
-                              entityIds: [remainingSelfGap.entityId],
-                              polylineId: remainingSelfGap.entityId,
-                              measuredGap: remainingSelfGap.minGap,
-                              suggestedTol: suggestJoinGapTolerance(remainingSelfGap.minGap, unit),
-                              unit,
-                            };
-                            nextActions = buildJoinGapActions(nextOffer, remainingSelfGap.points);
-                          } else if (unjoinedCount > 0 && remainingGap) {
-                            const remGapStr = formatJoinGapValue(remainingGap.minGap, unit);
-                            summary = `${baseJoined} (${unjoinedCount} not joined; next gap: ${remGapStr} ${unit}).`;
-                            appendLogs([`JOIN: ${summary}`]);
-                            nextGapPoints = remainingGap.points;
-                            const nextOffer: JoinGapRepairOffer = {
-                              kind: 'join',
-                              entityIds: remainingIds,
-                              measuredGap: remainingGap.minGap,
-                              suggestedTol: suggestJoinGapTolerance(remainingGap.minGap, unit),
-                              unit,
-                            };
-                            nextActions = buildJoinGapActions(nextOffer, remainingGap.points);
-                          } else if (unjoinedCount > 0) {
-                            setUxOverlay(withoutGapMarks);
-                            summary = `${baseJoined} (${unjoinedCount} not joined).`;
-                            appendLogs([`JOIN: ${summary}`]);
-                          } else {
-                            setUxOverlay(withoutGapMarks);
-                            summary = `${baseJoined}.`;
-                            appendLogs([`JOIN: ${summary}`]);
-                          }
-                          const latestTab = tabsRef.current.find((t) => t.tabId === currentTab.tabId);
-                          const depthNow = latestTab
-                            ? latestTab.beditSession
-                              ? latestTab.beditSession.undoStack.length
-                              : latestTab.undoStack.length
-                            : undefined;
-                          publishOutcome(
-                            {
-                              cmd: 'JOIN',
-                              summary,
-                              tone: 'success',
-                              scopeLabel: 'Selection',
-                              changedIds: joinedIds,
-                              gapPoints: nextGapPoints,
-                              undoDepth: depthNow,
-                              persistent: Boolean(nextActions && nextActions.length > 0),
-                              extraActions: nextActions,
-                            },
-                            finalDoc ?? doc,
-                          );
-                        },
-                      },
-                    );
-                  },
-                },
-              ];
-            }
-            if (isFeatureEnabled('dxf_laser_cleanup', showPreviewFeatures)) {
-              return [
-                {
-                  label: trUi('Open Laser Clean', uiLang),
-                  tone: 'default' as const,
-                  testId: 'outcome-open-laserclean-btn',
-                  onClick: () => {
-                    setCommandOutcome(null);
-                    setUxOverlay(withoutGapMarks);
-                    runCommandByNameRef.current?.('LASERCLEAN', false);
-                  },
-                },
-              ];
-            }
-            return [];
-          };
-
           const joinExtraActions = joinOffer ? buildJoinGapActions(joinOffer, res.outcome.gapPoints) : undefined;
 
           const smartDimExtraActions: CommandOutcomeAction[] | undefined = (() => {

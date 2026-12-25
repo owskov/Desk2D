@@ -11,7 +11,7 @@ async function readState(page) {
 
 async function readDocDetail(page) {
   return page.evaluate(() => {
-    const doc = window.__DESK2D_TEST__.getDocument();
+    const doc = JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document;
     return {
       zoom: doc.camera.zoom,
       dimStyle: doc.dimStyle,
