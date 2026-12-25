@@ -69,6 +69,19 @@ describe('Feedback dialog asks "Add your email?" before sending without one', ()
     expect(src).toContain("tUi('resultFeedback.emailInvalid', uiLang)");
   });
 
+  it('addresses the user as the rest of the app does: Sie in German, usted in Spanish', () => {
+    const texts = (lang: 'de' | 'es') =>
+      [...Object.values(FEEDBACK_NO_EMAIL_KEYS), 'feedback.sent.bug.one', 'feedback.sent.bug.other', 'feedback.sent.feature.one', 'feedback.sent.feature.other']
+        .map((key) => tUi(key, lang)).join(' ');
+    const de = texts('de');
+    expect(de).toMatch(/\bSie\b/);
+    expect(de).toMatch(/\bIhr(e|en)?\b/);
+    expect(de).not.toMatch(/\b(du|dich|dir|dein|deine|deinen)\b/i);
+    const es = texts('es');
+    expect(es).toMatch(/\bsu\b/i);
+    expect(es).not.toMatch(/\b(tu|tú|te|contigo|recuerda|añade|puedes|contactarte|responderte)\b/i);
+  });
+
   it('is wired into FeedbackDialog with the discard question\'s overlay, and not into the result card', () => {
     expect(src).toContain('needsContactEmailQuestion(contactEmail)');
     expect(src).toContain('data-testid="feedback-email-question"');
