@@ -9152,6 +9152,13 @@ body {
   gap: 6px;
   align-items: center;
 }
+.symlib-save-row .mini-btn {
+  flex: 1 1 100%;
+  height: auto;
+  min-height: 22px;
+  padding: 3px 7px;
+  white-space: normal;
+}
 .symlib-save-hint {
   margin: 0;
   font-size: 11px;
