@@ -10066,5 +10066,22 @@
   "FILLET: Applied radius {radius} between circles.": "FILLET: Raggio {radius} applicato tra cerchi.",
   "FILLET: Applied radius {radius} between circles ({removed}).": "FILLET: Raggio {radius} applicato tra cerchi ({removed}).",
   "FILLET: Applied radius {radius} between arcs.": "FILLET: Raggio {radius} applicato tra archi.",
-  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Raggio {radius} applicato tra archi ({removed})."
+  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Raggio {radius} applicato tra archi ({removed}).",
+  "The sheet's viewport is too small, empty or outside the paper. Preview shows Model space.": "La finestra del foglio è troppo piccola, vuota o fuori dal foglio. L'anteprima mostra lo spazio Modello.",
+  "The sheet's viewport is too small, empty or outside the paper.": "La finestra del foglio è troppo piccola, vuota o fuori dal foglio.",
+  "Fit view to sheet": "Adatta vista al foglio",
+  "View fitted to sheet.": "Vista adattata al foglio.",
+  "PLOT: Fitted viewport to sheet \"{name}\". Undo (Ctrl+Z) restores it.": "PLOT: Finestra adattata al foglio \"{name}\". Annulla (Ctrl+Z) la ripristina.",
+  "Dimension arrows enlarged.": "Frecce di quota ingrandite.",
+  "Dimension scale set to {factor}.": "Scala quota impostata su {factor}.",
+  "Dimension arrows print too small at {scale}: {arrow} mm (minimum {min} mm).": "Le frecce di quota si stampano troppo piccole a {scale}: {arrow} mm (minimo {min} mm).",
+  "Enlarge arrows": "Ingrandisci frecce",
+  "PLOT: Dimension arrows enlarged for {scale}. Undo restores them.": "PLOT: Frecce di quota ingrandite per {scale}. Annulla le ripristina.",
+  "Plot scale presets": "Scale preimpostate",
+  "Sheet viewports need fitting": "Finestre del foglio da adattare",
+  "{sheets}: a viewport is too small, empty or outside the paper, so the PDF may look blank.": "{sheets}: una finestra è troppo piccola, vuota o fuori dal foglio, quindi il PDF può sembrare vuoto.",
+  "All sheet viewports fit on their paper.": "Tutte le finestre del foglio rientrano nel proprio foglio.",
+  "Also use each sheet's own colour and title block": "Usa anche i colori e il cartiglio di ciascun foglio",
+  "Sheets you have set up always keep their own paper size and orientation. This paper is only for drawings without their own sheets.": "I fogli che hai configurato mantengono sempre il proprio formato e orientamento. Questo formato vale solo per i disegni senza fogli propri.",
+  "{bw} of {count} pages print in black and white and the others in colour, as each sheet is set up. Untick “Also use each sheet's own colour and title block” to print them all the same way.": "{bw} pagine su {count} si stampano in bianco e nero e le altre a colori, come impostato su ciascun foglio. Togli la spunta da «Usa anche i colori e il cartiglio di ciascun foglio» per stamparle tutte allo stesso modo."
 }

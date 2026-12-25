@@ -10134,5 +10134,22 @@
   "log::FILLET: Applied radius {v0} between circles.": "FILLET: 已在两圆之间应用半径 {v0}。",
   "log::FILLET: Applied radius {v0} between circles (removed {v1} invalidated constraint(s)).": "FILLET: 已在两圆之间应用半径 {v0}（已删除 {v1} 个失效约束）。",
   "log::FILLET: Applied radius {v0} between arcs.": "FILLET: 已在两段圆弧之间应用半径 {v0}。",
-  "log::FILLET: Applied radius {v0} between arcs (removed {v1} invalidated constraint(s)).": "FILLET: 已在两段圆弧之间应用半径 {v0}（已删除 {v1} 个失效约束）。"
+  "log::FILLET: Applied radius {v0} between arcs (removed {v1} invalidated constraint(s)).": "FILLET: 已在两段圆弧之间应用半径 {v0}（已删除 {v1} 个失效约束）。",
+  "The sheet's viewport is too small, empty or outside the paper. Preview shows Model space.": "图纸的视口过小、为空或超出纸张范围。预览当前显示模型空间。",
+  "The sheet's viewport is too small, empty or outside the paper.": "图纸的视口过小、为空或超出纸张范围。",
+  "Fit view to sheet": "使视图适应图纸",
+  "View fitted to sheet.": "视图已适应图纸。",
+  "PLOT: Fitted viewport to sheet \"{name}\". Undo (Ctrl+Z) restores it.": "PLOT: 已将视口适应图纸“{name}”。撤销 (Ctrl+Z) 可恢复。",
+  "Dimension arrows enlarged.": "已放大标注箭头。",
+  "Dimension scale set to {factor}.": "标注比例已设为 {factor}。",
+  "Dimension arrows print too small at {scale}: {arrow} mm (minimum {min} mm).": "在 {scale} 下标注箭头打印过小：{arrow} mm（最小 {min} mm）。",
+  "Enlarge arrows": "放大箭头",
+  "PLOT: Dimension arrows enlarged for {scale}. Undo restores them.": "PLOT: 已按 {scale} 放大标注箭头。撤销可恢复。",
+  "Plot scale presets": "常用打印比例",
+  "Sheet viewports need fitting": "图纸视口需要适应纸张",
+  "{sheets}: a viewport is too small, empty or outside the paper, so the PDF may look blank.": "{sheets}：有视口过小、为空或超出纸张范围，导出的 PDF 可能看起来空白。",
+  "All sheet viewports fit on their paper.": "所有图纸视口都适合其纸张。",
+  "Also use each sheet's own colour and title block": "同时使用每张图纸各自的颜色和标题栏",
+  "Sheets you have set up always keep their own paper size and orientation. This paper is only for drawings without their own sheets.": "您已设置的图纸始终保留各自的纸张尺寸和方向。此处纸张仅用于没有独立图纸的文件。",
+  "{bw} of {count} pages print in black and white and the others in colour, as each sheet is set up. Untick “Also use each sheet's own colour and title block” to print them all the same way.": "共 {count} 页中有 {bw} 页按黑白打印，其余按各图纸设置为彩色。取消勾选“同时使用每张图纸各自的颜色和标题栏”即可全部统一打印。"
 }

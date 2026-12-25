@@ -21,6 +21,7 @@ import { isEntityVisible } from './colors';
 import { entityBBox, resolveDimStyle } from './entityOps';
 import { bboxUnion, emptyBBox, isBBoxValid } from '@geom/index';
 import { type CadDocument, type DimStyle, type DimensionEntity, type LayoutConfig, PAPER_SIZES_MM } from './types';
+import { isViewportUnusableForDimScale } from './viewportSheetCheck';
 
 /** ISO 3098-1 smallest nominal lettering height (mm). Below this the pre-check warns. */
 export const MIN_PRINTED_DIM_TEXT_MM = 1.8;
@@ -28,6 +29,8 @@ export const MIN_PRINTED_DIM_TEXT_MM = 1.8;
 export const MIN_PRINTED_DIM_ARROW_MM = 1.8;
 /** Text height the one-click fix aims for (mm). */
 export const TARGET_PRINTED_DIM_TEXT_MM = 2.5;
+/** Never let an unusually small arrow ratio blow up overall scale so text exceeds this height (mm). */
+const MAX_SCALE_TEXT_MM = 5.0;
 
 const EPS = 1e-6;
 /** Same sheet margins as the PDF exporter (10 mm border, 22 mm title block). */
@@ -65,11 +68,19 @@ export function legibleDimScaleFactor(
   scaleDenominator: number,
 ): number | null {
   if (!(scaleDenominator > 0) || !(mmPerUnit > 0)) return null;
-  const needs: number[] = [];
-  if (style.textHeight > 0) needs.push((TARGET_PRINTED_DIM_TEXT_MM * scaleDenominator) / (style.textHeight * mmPerUnit));
-  if (style.arrowSize > 0) needs.push((MIN_PRINTED_DIM_ARROW_MM * scaleDenominator) / (style.arrowSize * mmPerUnit));
-  if (!needs.length) return null;
-  return Math.max(1, Math.ceil(Math.max(...needs) - 1e-9));
+  const textNeed = style.textHeight > 0 ? (TARGET_PRINTED_DIM_TEXT_MM * scaleDenominator) / (style.textHeight * mmPerUnit) : null;
+  const arrowNeed = style.arrowSize > 0 ? (MIN_PRINTED_DIM_ARROW_MM * scaleDenominator) / (style.arrowSize * mmPerUnit) : null;
+  if (textNeed === null && arrowNeed === null) return null;
+  if (textNeed !== null && arrowNeed !== null) {
+    // Only let arrowheads raise overall scale if text stays within a sensible cap; otherwise arrows are resized alone.
+    const combined = Math.max(1, Math.ceil(Math.max(textNeed, arrowNeed) - 1e-9));
+    if (printedMm(style.textHeight * combined, mmPerUnit, scaleDenominator) <= MAX_SCALE_TEXT_MM + EPS) {
+      return combined;
+    }
+    return Math.max(1, Math.ceil(textNeed - 1e-9));
+  }
+  const single = textNeed ?? arrowNeed!;
+  return Math.max(1, Math.ceil(single - 1e-9));
 }
 
 /**
@@ -82,7 +93,10 @@ export function plotScalesForLayout(doc: CadDocument, layout: LayoutConfig): Arr
     return [{ scale: s, estimated: false }];
   }
   if (layout.viewports?.length) {
-    return layout.viewports.map((vp) =>
+    // Never derive dimension scale suggestions from tiny, empty or off-paper viewports.
+    const usable = layout.viewports.filter((vp) => !isViewportUnusableForDimScale(doc, layout, vp));
+    if (!usable.length) return [];
+    return usable.map((vp) =>
       vp.scale > 0 ? { scale: vp.scale, estimated: false } : estimateFit(doc, vp.width, vp.height),
     ).filter((s): s is { scale: number; estimated: boolean } => s !== null);
   }
@@ -130,6 +144,8 @@ export interface DimLegibilityResult {
   arrowMm: number;
   /** Overall scale the one-click fix sets (largest needed among affected styles), or null. */
   fixFactor: number | null;
+  /** 'scale' when text is too small (raises DIMSCALE), 'arrows' when text is already legible and only arrows are small. */
+  fixKind: 'scale' | 'arrows' | null;
 }
 
 function printableDims(doc: CadDocument): DimensionEntity[] {
@@ -146,6 +162,8 @@ interface DimSizing {
   factor: number;
   textMm: number;
   arrowMm: number;
+  textSmall: boolean;
+  arrowSmall: boolean;
   small: boolean;
 }
 
@@ -156,9 +174,16 @@ function sizeDims(doc: CadDocument, scale: number): DimSizing[] {
     const factor = dim.dimScale ?? style.scale ?? 1;
     const textMm = style.textHeight > 0 ? printedMm(style.textHeight * factor, u, scale) : Infinity;
     const arrowMm = style.arrowSize > 0 ? printedMm(style.arrowSize * factor, u, scale) : Infinity;
-    const small = textMm < MIN_PRINTED_DIM_TEXT_MM - EPS || arrowMm < MIN_PRINTED_DIM_ARROW_MM - EPS;
-    return { dim, style, factor, textMm, arrowMm, small };
+    const textSmall = textMm < MIN_PRINTED_DIM_TEXT_MM - EPS;
+    const arrowSmall = arrowMm < MIN_PRINTED_DIM_ARROW_MM - EPS;
+    const small = textSmall || arrowSmall;
+    return { dim, style, factor, textMm, arrowMm, textSmall, arrowSmall, small };
   });
+}
+
+function neededArrowSizeFor(factor: number, mmPerUnit: number, scaleDenominator: number): number {
+  const raw = (MIN_PRINTED_DIM_ARROW_MM * scaleDenominator) / Math.max(EPS, factor * mmPerUnit);
+  return Math.ceil(raw * 10 - 1e-9) / 10;
 }
 
 /** Check one sheet; null when no dimension prints too small (or there is no scale to judge). */
@@ -170,11 +195,17 @@ export function checkDimLegibility(doc: CadDocument, layout: LayoutConfig): DimL
   const small = sized.filter((s) => s.small);
   if (!small.length) return null;
   const u = docMmPerUnit(doc);
+  const textTooSmall = small.filter((s) => s.textSmall);
   let fixFactor: number | null = null;
-  for (const s of small) {
-    const f = legibleDimScaleFactor(s.style, u, worst.scale);
-    if (f !== null && f > s.factor) fixFactor = Math.max(fixFactor ?? 0, f);
+  if (textTooSmall.length > 0) {
+    for (const s of textTooSmall) {
+      const f = legibleDimScaleFactor(s.style, u, worst.scale);
+      if (f !== null && f > s.factor) fixFactor = Math.max(fixFactor ?? 0, f);
+    }
   }
+  const hasArrowFix = small.some((s) => !s.textSmall && s.arrowSmall && s.style.arrowSize > 0);
+  const fixKind: 'scale' | 'arrows' | null =
+    fixFactor !== null ? 'scale' : hasArrowFix ? 'arrows' : null;
   const finite = (v: number) => (Number.isFinite(v) ? v : 0);
   return {
     scale: worst.scale,
@@ -184,6 +215,7 @@ export function checkDimLegibility(doc: CadDocument, layout: LayoutConfig): DimL
     textMm: finite(Math.min(...small.map((s) => s.textMm))),
     arrowMm: finite(Math.min(...small.map((s) => s.arrowMm))),
     fixFactor,
+    fixKind,
   };
 }
 
@@ -193,9 +225,9 @@ function sameDefinition(a: DimStyle, b: DimStyle): boolean {
 }
 
 /**
- * One-click fix: raise the overall scale (DIMSCALE) of every style used by a too-small dimension
- * (and the own scale of a dimension that overrides it) to the smallest whole value that prints
- * legibly at 1:N. Returns the document unchanged when nothing needs fixing.
+ * One-click fix: raise the overall scale (DIMSCALE) of styles whose text prints too small,
+ * and raise only `arrowSize` when text is already legible (>= 1.8 mm) so readable text is never
+ * blown up just because arrowheads are tiny. Returns the document unchanged when nothing needs fixing.
  */
 export function applyLegibleDimScale(doc: CadDocument, scaleDenominator: number): CadDocument {
   if (!(scaleDenominator > 0)) return doc;
@@ -204,26 +236,51 @@ export function applyLegibleDimScale(doc: CadDocument, scaleDenominator: number)
   if (!small.length) return doc;
 
   const styleFactor = new Map<DimStyle, number>();
+  const styleArrow = new Map<DimStyle, number>();
   const entityFactor = new Map<string, number>();
+
   for (const s of small) {
-    const f = legibleDimScaleFactor(s.style, u, scaleDenominator);
-    if (f === null || f <= s.factor) continue;
-    if (s.dim.dimScale !== undefined) entityFactor.set(s.dim.id, Math.max(entityFactor.get(s.dim.id) ?? 0, f));
-    else styleFactor.set(s.style, Math.max(styleFactor.get(s.style) ?? 0, f));
+    if (s.textSmall) {
+      const f = legibleDimScaleFactor(s.style, u, scaleDenominator);
+      const effectiveFactor = f !== null && f > s.factor ? f : s.factor;
+      if (f !== null && f > s.factor) {
+        if (s.dim.dimScale !== undefined) entityFactor.set(s.dim.id, Math.max(entityFactor.get(s.dim.id) ?? 0, f));
+        else styleFactor.set(s.style, Math.max(styleFactor.get(s.style) ?? 0, f));
+      }
+      // If arrowheads would still be too small at the chosen text scale, enlarge arrowSize separately.
+      if (s.style.arrowSize > 0 && printedMm(s.style.arrowSize * effectiveFactor, u, scaleDenominator) < MIN_PRINTED_DIM_ARROW_MM - EPS) {
+        const needArrow = neededArrowSizeFor(effectiveFactor, u, scaleDenominator);
+        if (needArrow > s.style.arrowSize) {
+          styleArrow.set(s.style, Math.max(styleArrow.get(s.style) ?? 0, needArrow));
+        }
+      }
+    } else if (s.arrowSmall && s.style.arrowSize > 0) {
+      // Text is already legible: NEVER increase overall scale; enlarge only arrowSize.
+      const needArrow = neededArrowSizeFor(s.factor, u, scaleDenominator);
+      if (needArrow > s.style.arrowSize) {
+        styleArrow.set(s.style, Math.max(styleArrow.get(s.style) ?? 0, needArrow));
+      }
+    }
   }
-  if (!styleFactor.size && !entityFactor.size) return doc;
+  if (!styleFactor.size && !styleArrow.size && !entityFactor.size) return doc;
 
   // A style is changed where it is stored: the named library entry and/or the current style. A
   // library entry and the current style with the same name and definition are one style.
-  const newFactorFor = (style: DimStyle): number | undefined => {
-    for (const [target, f] of styleFactor) {
-      if (style === target || (style.name === target.name && sameDefinition(style, target))) return f;
+  const lookupStyleMap = (map: Map<DimStyle, number>, style: DimStyle): number | undefined => {
+    for (const [target, val] of map) {
+      if (style === target || (style.name === target.name && sameDefinition(style, target))) return val;
     }
     return undefined;
   };
   const patchStyle = (style: DimStyle): DimStyle => {
-    const f = newFactorFor(style);
-    return f !== undefined ? { ...style, scale: f } : style;
+    const f = lookupStyleMap(styleFactor, style);
+    const a = lookupStyleMap(styleArrow, style);
+    if (f === undefined && a === undefined) return style;
+    return {
+      ...style,
+      ...(f !== undefined ? { scale: f } : {}),
+      ...(a !== undefined ? { arrowSize: a } : {}),
+    };
   };
 
   return {

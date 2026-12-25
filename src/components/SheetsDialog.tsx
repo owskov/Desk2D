@@ -16,6 +16,7 @@ import {
   openLayersLabel,
   untouchedSheetsLeftOutText,
   sheetPrintsNothing,
+  formatSheetLabelWithPaper,
 } from '@core/index';
 import {
   arrangeViewports,
@@ -919,7 +920,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                       });
                     }}
                   />
-                  {modelOnly ? t('Whole model', 'Hele modellen') : l.name} ({l.paperSize})
+                  {formatSheetLabelWithPaper(modelOnly ? t('Whole model', 'Hele modellen') : l.name, l.paperSize)}
                   {!modelOnly && isPristineDefaultLayout(l) && (
                     <span style={{ color: 'var(--text-dim)', marginLeft: 4 }}>{t('— default sheet', '— standardark')}</span>
                   )}

@@ -13222,6 +13222,7 @@ export const App: React.FC = () => {
         onWBlockExport={handleExportWBlock}
         activeBeditBlock={currentTab.beditSession?.blockName ?? null}
         onCommitDoc={commitDocChange}
+        onUndo={handleUndo}
         onLog={appendLogs}
         onRunCommand={(cmd) => runCommandByName(cmd, false, undefined, dialog === 'help' ? 'help' : 'menu')}
         onAttachXrefFile={() => {

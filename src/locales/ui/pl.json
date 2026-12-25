@@ -10066,5 +10066,22 @@
   "FILLET: Applied radius {radius} between circles.": "FILLET: Zastosowano promień {radius} między okręgami.",
   "FILLET: Applied radius {radius} between circles ({removed}).": "FILLET: Zastosowano promień {radius} między okręgami ({removed}).",
   "FILLET: Applied radius {radius} between arcs.": "FILLET: Zastosowano promień {radius} między łukami.",
-  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Zastosowano promień {radius} między łukami ({removed})."
+  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Zastosowano promień {radius} między łukami ({removed}).",
+  "The sheet's viewport is too small, empty or outside the paper. Preview shows Model space.": "Rzutnia arkusza jest za mała, pusta lub poza papierem. Podgląd pokazuje przestrzeń modelu.",
+  "The sheet's viewport is too small, empty or outside the paper.": "Rzutnia arkusza jest za mała, pusta lub poza papierem.",
+  "Fit view to sheet": "Dopasuj widok do arkusza",
+  "View fitted to sheet.": "Widok dopasowano do arkusza.",
+  "PLOT: Fitted viewport to sheet \"{name}\". Undo (Ctrl+Z) restores it.": "PLOT: Dopasowano rzutnię do arkusza \"{name}\". Cofnij (Ctrl+Z) przywraca stan poprzedni.",
+  "Dimension arrows enlarged.": "Powiększono groty wymiarów.",
+  "Dimension scale set to {factor}.": "Skalę wymiarów ustawiono na {factor}.",
+  "Dimension arrows print too small at {scale}: {arrow} mm (minimum {min} mm).": "Groty wymiarów drukują się zbyt małe przy {scale}: {arrow} mm (minimum {min} mm).",
+  "Enlarge arrows": "Powiększ groty",
+  "PLOT: Dimension arrows enlarged for {scale}. Undo restores them.": "PLOT: Powiększono groty wymiarów dla {scale}. Cofnij przywraca stan poprzedni.",
+  "Plot scale presets": "Szybki wybór skali",
+  "Sheet viewports need fitting": "Rzutnie arkusza wymagają dopasowania",
+  "{sheets}: a viewport is too small, empty or outside the paper, so the PDF may look blank.": "{sheets}: rzutnia jest za mała, pusta lub poza papierem, przez co plik PDF może wyglądać na pusty.",
+  "All sheet viewports fit on their paper.": "Wszystkie rzutnie arkuszy mieszczą się na swoim papierze.",
+  "Also use each sheet's own colour and title block": "Użyj też własnych kolorów i tabelki każdego arkusza",
+  "Sheets you have set up always keep their own paper size and orientation. This paper is only for drawings without their own sheets.": "Skonfigurowane arkusze zawsze zachowują swój rozmiar i orientację papieru. Ten papier dotyczy tylko rysunków bez własnych arkuszy.",
+  "{bw} of {count} pages print in black and white and the others in colour, as each sheet is set up. Untick “Also use each sheet's own colour and title block” to print them all the same way.": "{bw} z {count} stron drukuje się w czerni i bieli, a pozostałe w kolorze, zgodnie z ustawieniami arkuszy. Odznacz „Użyj też własnych kolorów i tabelki każdego arkusza”, aby wydrukować wszystkie jednakowo."
 }

@@ -10066,5 +10066,22 @@
   "FILLET: Applied radius {radius} between circles.": "FILLET: Applied radius {radius} between circles.",
   "FILLET: Applied radius {radius} between circles ({removed}).": "FILLET: Applied radius {radius} between circles ({removed}).",
   "FILLET: Applied radius {radius} between arcs.": "FILLET: Applied radius {radius} between arcs.",
-  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Applied radius {radius} between arcs ({removed})."
+  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Applied radius {radius} between arcs ({removed}).",
+  "The sheet's viewport is too small, empty or outside the paper. Preview shows Model space.": "The sheet's viewport is too small, empty or outside the paper. Preview shows Model space.",
+  "The sheet's viewport is too small, empty or outside the paper.": "The sheet's viewport is too small, empty or outside the paper.",
+  "Fit view to sheet": "Fit view to sheet",
+  "View fitted to sheet.": "View fitted to sheet.",
+  "PLOT: Fitted viewport to sheet \"{name}\". Undo (Ctrl+Z) restores it.": "PLOT: Fitted viewport to sheet \"{name}\". Undo (Ctrl+Z) restores it.",
+  "Dimension arrows enlarged.": "Dimension arrows enlarged.",
+  "Dimension scale set to {factor}.": "Dimension scale set to {factor}.",
+  "Dimension arrows print too small at {scale}: {arrow} mm (minimum {min} mm).": "Dimension arrows print too small at {scale}: {arrow} mm (minimum {min} mm).",
+  "Enlarge arrows": "Enlarge arrows",
+  "PLOT: Dimension arrows enlarged for {scale}. Undo restores them.": "PLOT: Dimension arrows enlarged for {scale}. Undo restores them.",
+  "Plot scale presets": "Plot scale presets",
+  "Sheet viewports need fitting": "Sheet viewports need fitting",
+  "{sheets}: a viewport is too small, empty or outside the paper, so the PDF may look blank.": "{sheets}: a viewport is too small, empty or outside the paper, so the PDF may look blank.",
+  "All sheet viewports fit on their paper.": "All sheet viewports fit on their paper.",
+  "Also use each sheet's own colour and title block": "Also use each sheet's own colour and title block",
+  "Sheets you have set up always keep their own paper size and orientation. This paper is only for drawings without their own sheets.": "Sheets you have set up always keep their own paper size and orientation. This paper is only for drawings without their own sheets.",
+  "{bw} of {count} pages print in black and white and the others in colour, as each sheet is set up. Untick “Also use each sheet's own colour and title block” to print them all the same way.": "{bw} of {count} pages print in black and white and the others in colour, as each sheet is set up. Untick “Also use each sheet's own colour and title block” to print them all the same way."
 }

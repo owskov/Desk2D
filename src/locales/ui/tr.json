@@ -10133,5 +10133,22 @@
   "log::FILLET: Applied radius {v0} between circles.": "FILLET: Daireler arasına {v0} yarıçapı uygulandı.",
   "log::FILLET: Applied radius {v0} between circles (removed {v1} invalidated constraint(s)).": "FILLET: Daireler arasına {v0} yarıçapı uygulandı (geçersiz hale gelen {v1} kısıtlama kaldırıldı).",
   "log::FILLET: Applied radius {v0} between arcs.": "FILLET: Yaylar arasına {v0} yarıçapı uygulandı.",
-  "log::FILLET: Applied radius {v0} between arcs (removed {v1} invalidated constraint(s)).": "FILLET: Yaylar arasına {v0} yarıçapı uygulandı (geçersiz hale gelen {v1} kısıtlama kaldırıldı)."
+  "log::FILLET: Applied radius {v0} between arcs (removed {v1} invalidated constraint(s)).": "FILLET: Yaylar arasına {v0} yarıçapı uygulandı (geçersiz hale gelen {v1} kısıtlama kaldırıldı).",
+  "The sheet's viewport is too small, empty or outside the paper. Preview shows Model space.": "Sayfanın görünüm penceresi çok küçük, boş veya kağıdın dışında. Önizleme Model alanını gösteriyor.",
+  "The sheet's viewport is too small, empty or outside the paper.": "Sayfanın görünüm penceresi çok küçük, boş veya kağıdın dışında.",
+  "Fit view to sheet": "Görünümü sayfaya sığdır",
+  "View fitted to sheet.": "Görünüm sayfaya sığdırıldı.",
+  "PLOT: Fitted viewport to sheet \"{name}\". Undo (Ctrl+Z) restores it.": "PLOT: Görünüm penceresi \"{name}\" sayfasına sığdırıldı. Geri al (Ctrl+Z) eski haline getirir.",
+  "Dimension arrows enlarged.": "Ölçü okları büyütüldü.",
+  "Dimension scale set to {factor}.": "Ölçü ölçeği {factor} olarak ayarlandı.",
+  "Dimension arrows print too small at {scale}: {arrow} mm (minimum {min} mm).": "Ölçü okları {scale} ölçeğinde çok küçük basılıyor: {arrow} mm (en az {min} mm).",
+  "Enlarge arrows": "Okları büyüt",
+  "PLOT: Dimension arrows enlarged for {scale}. Undo restores them.": "PLOT: {scale} için ölçü okları büyütüldü. Geri al eski haline getirir.",
+  "Plot scale presets": "Hızlı ölçek seçimi",
+  "Sheet viewports need fitting": "Sayfa görünüm pencereleri ayarlanmalı",
+  "{sheets}: a viewport is too small, empty or outside the paper, so the PDF may look blank.": "{sheets}: bir görünüm penceresi çok küçük, boş veya kağıdın dışında, bu nedenle PDF boş görünebilir.",
+  "All sheet viewports fit on their paper.": "Tüm sayfa görünüm pencereleri kağıda sığıyor.",
+  "Also use each sheet's own colour and title block": "Her sayfanın kendi rengini ve antetini de kullan",
+  "Sheets you have set up always keep their own paper size and orientation. This paper is only for drawings without their own sheets.": "Ayarladığınız sayfalar her zaman kendi kağıt boyutunu ve yönünü korur. Bu kağıt yalnızca kendi sayfası olmayan çizimler içindir.",
+  "{bw} of {count} pages print in black and white and the others in colour, as each sheet is set up. Untick “Also use each sheet's own colour and title block” to print them all the same way.": "{count} sayfadan {bw} tanesi siyah beyaz, diğerleri her sayfanın ayarına göre renkli yazdırılır. Hepsini aynı şekilde yazdırmak için “Her sayfanın kendi rengini ve antetini de kullan” seçeneğinin işaretini kaldırın."
 }

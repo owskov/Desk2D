@@ -10066,5 +10066,22 @@
   "FILLET: Applied radius {radius} between circles.": "FILLET: Tillämpade radie {radius} mellan cirklar.",
   "FILLET: Applied radius {radius} between circles ({removed}).": "FILLET: Tillämpade radie {radius} mellan cirklar ({removed}).",
   "FILLET: Applied radius {radius} between arcs.": "FILLET: Tillämpade radie {radius} mellan bågar.",
-  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Tillämpade radie {radius} mellan bågar ({removed})."
+  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Tillämpade radie {radius} mellan bågar ({removed}).",
+  "The sheet's viewport is too small, empty or outside the paper. Preview shows Model space.": "Arkets visningsram är för liten, tom eller utanför pappret. Förhandsgranskningen visar modellrymden.",
+  "The sheet's viewport is too small, empty or outside the paper.": "Arkets visningsram är för liten, tom eller utanför pappret.",
+  "Fit view to sheet": "Anpassa vy till arket",
+  "View fitted to sheet.": "Vyn anpassades till arket.",
+  "PLOT: Fitted viewport to sheet \"{name}\". Undo (Ctrl+Z) restores it.": "PLOT: Anpassade visningsramen till arket \"{name}\". Ångra (Ctrl+Z) återställer den.",
+  "Dimension arrows enlarged.": "Måttpilarna förstorades.",
+  "Dimension scale set to {factor}.": "Måttskala satt till {factor}.",
+  "Dimension arrows print too small at {scale}: {arrow} mm (minimum {min} mm).": "Måttpilar skrivs ut för små vid {scale}: {arrow} mm (minst {min} mm).",
+  "Enlarge arrows": "Förstora pilar",
+  "PLOT: Dimension arrows enlarged for {scale}. Undo restores them.": "PLOT: Måttpilar förstorade för {scale}. Ångra återställer dem.",
+  "Plot scale presets": "Snabbval för skala",
+  "Sheet viewports need fitting": "Arkets visningsramar behöver anpassas",
+  "{sheets}: a viewport is too small, empty or outside the paper, so the PDF may look blank.": "{sheets}: en visningsram är för liten, tom eller utanför pappret, så PDF-filen kan se tom ut.",
+  "All sheet viewports fit on their paper.": "Alla visningsramar får plats på sitt papper.",
+  "Also use each sheet's own colour and title block": "Använd även varje arks egna färger och ritningshuvud",
+  "Sheets you have set up always keep their own paper size and orientation. This paper is only for drawings without their own sheets.": "Ark som du har ställt in behåller alltid sitt eget pappersformat och sin riktning. Detta papper gäller bara ritningar utan egna ark.",
+  "{bw} of {count} pages print in black and white and the others in colour, as each sheet is set up. Untick “Also use each sheet's own colour and title block” to print them all the same way.": "{bw} av {count} sidor skrivs ut i svartvitt och resten i färg, enligt varje arks inställningar. Avmarkera ”Använd även varje arks egna färger och ritningshuvud” för att skriva ut alla likadant."
 }

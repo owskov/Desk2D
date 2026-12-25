@@ -10066,5 +10066,22 @@
   "FILLET: Applied radius {radius} between circles.": "FILLET: Radius {radius} zwischen Kreisen angewendet.",
   "FILLET: Applied radius {radius} between circles ({removed}).": "FILLET: Radius {radius} zwischen Kreisen angewendet ({removed}).",
   "FILLET: Applied radius {radius} between arcs.": "FILLET: Radius {radius} zwischen Bögen angewendet.",
-  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Radius {radius} zwischen Bögen angewendet ({removed})."
+  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Radius {radius} zwischen Bögen angewendet ({removed}).",
+  "The sheet's viewport is too small, empty or outside the paper. Preview shows Model space.": "Das Ansichtsfenster des Blatts ist zu klein, leer oder außerhalb des Papiers. Die Vorschau zeigt den Modellbereich.",
+  "The sheet's viewport is too small, empty or outside the paper.": "Das Ansichtsfenster des Blatts ist zu klein, leer oder außerhalb des Papiers.",
+  "Fit view to sheet": "Ansicht an Blatt anpassen",
+  "View fitted to sheet.": "Ansicht an Blatt angepasst.",
+  "PLOT: Fitted viewport to sheet \"{name}\". Undo (Ctrl+Z) restores it.": "PLOT: Ansichtsfenster an Blatt \"{name}\" angepasst. Rückgängig (Strg+Z) stellt es wieder her.",
+  "Dimension arrows enlarged.": "Maßpfeile wurden vergrößert.",
+  "Dimension scale set to {factor}.": "Bemaßungsmaßstab auf {factor} gesetzt.",
+  "Dimension arrows print too small at {scale}: {arrow} mm (minimum {min} mm).": "Maßpfeile werden bei {scale} zu klein gedruckt: {arrow} mm (mindestens {min} mm).",
+  "Enlarge arrows": "Pfeile vergrößern",
+  "PLOT: Dimension arrows enlarged for {scale}. Undo restores them.": "PLOT: Maßpfeile für {scale} vergrößert. Rückgängig stellt sie wieder her.",
+  "Plot scale presets": "Maßstab-Vorauswahl",
+  "Sheet viewports need fitting": "Blatt-Ansichtsfenster passen nicht aufs Blatt",
+  "{sheets}: a viewport is too small, empty or outside the paper, so the PDF may look blank.": "{sheets}: Ein Ansichtsfenster ist zu klein, leer oder außerhalb des Papiers, sodass die PDF-Datei leer wirken kann.",
+  "All sheet viewports fit on their paper.": "Alle Blatt-Ansichtsfenster passen auf ihr Papier.",
+  "Also use each sheet's own colour and title block": "Auch eigene Farben und Schriftfeld jedes Blatts verwenden",
+  "Sheets you have set up always keep their own paper size and orientation. This paper is only for drawings without their own sheets.": "Blätter, die Sie eingerichtet haben, behalten immer ihr eigenes Papierformat und ihre Ausrichtung. Dieses Papier gilt nur für Zeichnungen ohne eigene Blätter.",
+  "{bw} of {count} pages print in black and white and the others in colour, as each sheet is set up. Untick “Also use each sheet's own colour and title block” to print them all the same way.": "{bw} von {count} Seiten werden schwarzweiß gedruckt und die übrigen farbig, wie jedes Blatt eingerichtet ist. Deaktivieren Sie „Auch eigene Farben und Schriftfeld jedes Blatts verwenden“, um alle einheitlich zu drucken."
 }

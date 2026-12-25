@@ -10066,5 +10066,22 @@
   "FILLET: Applied radius {radius} between circles.": "FILLET: Radio {radius} aplicado entre círculos.",
   "FILLET: Applied radius {radius} between circles ({removed}).": "FILLET: Radio {radius} aplicado entre círculos ({removed}).",
   "FILLET: Applied radius {radius} between arcs.": "FILLET: Radio {radius} aplicado entre arcos.",
-  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Radio {radius} aplicado entre arcos ({removed})."
+  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Radio {radius} aplicado entre arcos ({removed}).",
+  "The sheet's viewport is too small, empty or outside the paper. Preview shows Model space.": "La ventana gráfica de la hoja es demasiado pequeña, está vacía o queda fuera del papel. La vista previa muestra el espacio Modelo.",
+  "The sheet's viewport is too small, empty or outside the paper.": "La ventana gráfica de la hoja es demasiado pequeña, está vacía o queda fuera del papel.",
+  "Fit view to sheet": "Ajustar vista a la hoja",
+  "View fitted to sheet.": "Vista ajustada a la hoja.",
+  "PLOT: Fitted viewport to sheet \"{name}\". Undo (Ctrl+Z) restores it.": "PLOT: Ventana ajustada a la hoja \"{name}\". Deshacer (Ctrl+Z) la restaura.",
+  "Dimension arrows enlarged.": "Se agrandaron las flechas de cota.",
+  "Dimension scale set to {factor}.": "Escala de cota ajustada a {factor}.",
+  "Dimension arrows print too small at {scale}: {arrow} mm (minimum {min} mm).": "Las flechas de cota se imprimen demasiado pequeñas a {scale}: {arrow} mm (mínimo {min} mm).",
+  "Enlarge arrows": "Agrandar flechas",
+  "PLOT: Dimension arrows enlarged for {scale}. Undo restores them.": "PLOT: Flechas de cota agrandadas para {scale}. Deshacer las restaura.",
+  "Plot scale presets": "Escalas predefinidas",
+  "Sheet viewports need fitting": "Ventanas de hoja fuera de ajuste",
+  "{sheets}: a viewport is too small, empty or outside the paper, so the PDF may look blank.": "{sheets}: una ventana gráfica es demasiado pequeña, está vacía o queda fuera del papel, por lo que el PDF puede verse en blanco.",
+  "All sheet viewports fit on their paper.": "Todas las ventanas de hoja caben en su papel.",
+  "Also use each sheet's own colour and title block": "Usar también el color y cajetín propios de cada hoja",
+  "Sheets you have set up always keep their own paper size and orientation. This paper is only for drawings without their own sheets.": "Las hojas que haya configurado conservan siempre su tamaño y orientación de papel. Este papel es solo para dibujos sin hojas propias.",
+  "{bw} of {count} pages print in black and white and the others in colour, as each sheet is set up. Untick “Also use each sheet's own colour and title block” to print them all the same way.": "{bw} de {count} páginas se imprimen en blanco y negro y el resto en color, según cada hoja. Desmarque «Usar también el color y cajetín propios de cada hoja» para imprimirlas todas igual."
 }

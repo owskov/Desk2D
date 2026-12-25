@@ -10066,5 +10066,22 @@
   "FILLET: Applied radius {radius} between circles.": "FILLET: Raio {radius} aplicado entre círculos.",
   "FILLET: Applied radius {radius} between circles ({removed}).": "FILLET: Raio {radius} aplicado entre círculos ({removed}).",
   "FILLET: Applied radius {radius} between arcs.": "FILLET: Raio {radius} aplicado entre arcos.",
-  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Raio {radius} aplicado entre arcos ({removed})."
+  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Raio {radius} aplicado entre arcos ({removed}).",
+  "The sheet's viewport is too small, empty or outside the paper. Preview shows Model space.": "A viewport da folha está muito pequena, vazia ou fora do papel. A prévia mostra o espaço Modelo.",
+  "The sheet's viewport is too small, empty or outside the paper.": "A viewport da folha está muito pequena, vazia ou fora do papel.",
+  "Fit view to sheet": "Ajustar vista à folha",
+  "View fitted to sheet.": "Vista ajustada à folha.",
+  "PLOT: Fitted viewport to sheet \"{name}\". Undo (Ctrl+Z) restores it.": "PLOT: Viewport ajustada à folha \"{name}\". Desfazer (Ctrl+Z) restaura.",
+  "Dimension arrows enlarged.": "Setas de cota ampliadas.",
+  "Dimension scale set to {factor}.": "Escala de cota definida como {factor}.",
+  "Dimension arrows print too small at {scale}: {arrow} mm (minimum {min} mm).": "As setas de cota ficam pequenas demais em {scale}: {arrow} mm (mínimo {min} mm).",
+  "Enlarge arrows": "Ampliar setas",
+  "PLOT: Dimension arrows enlarged for {scale}. Undo restores them.": "PLOT: Setas de cota ampliadas para {scale}. Desfazer restaura.",
+  "Plot scale presets": "Escalas rápidas",
+  "Sheet viewports need fitting": "Viewports da folha precisam de ajuste",
+  "{sheets}: a viewport is too small, empty or outside the paper, so the PDF may look blank.": "{sheets}: uma viewport está muito pequena, vazia ou fora do papel, então o PDF pode parecer em branco.",
+  "All sheet viewports fit on their paper.": "Todas as viewports das folhas cabem no papel.",
+  "Also use each sheet's own colour and title block": "Usar também as cores e o carimbo de cada folha",
+  "Sheets you have set up always keep their own paper size and orientation. This paper is only for drawings without their own sheets.": "As folhas que você configurou mantêm sempre o próprio tamanho e orientação de papel. Este papel vale apenas para desenhos sem folhas próprias.",
+  "{bw} of {count} pages print in black and white and the others in colour, as each sheet is set up. Untick “Also use each sheet's own colour and title block” to print them all the same way.": "{bw} de {count} páginas saem em preto e branco e as outras em cores, conforme cada folha. Desmarque “Usar também as cores e o carimbo de cada folha” para imprimir todas iguais."
 }

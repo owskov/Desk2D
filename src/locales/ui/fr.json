@@ -10066,5 +10066,22 @@
   "FILLET: Applied radius {radius} between circles.": "FILLET : Rayon {radius} appliqué entre les cercles.",
   "FILLET: Applied radius {radius} between circles ({removed}).": "FILLET : Rayon {radius} appliqué entre les cercles ({removed}).",
   "FILLET: Applied radius {radius} between arcs.": "FILLET : Rayon {radius} appliqué entre les arcs.",
-  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET : Rayon {radius} appliqué entre les arcs ({removed})."
+  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET : Rayon {radius} appliqué entre les arcs ({removed}).",
+  "The sheet's viewport is too small, empty or outside the paper. Preview shows Model space.": "La fenêtre de présentation de la feuille est trop petite, vide ou hors du papier. L'aperçu affiche l'espace Objet.",
+  "The sheet's viewport is too small, empty or outside the paper.": "La fenêtre de présentation de la feuille est trop petite, vide ou hors du papier.",
+  "Fit view to sheet": "Ajuster la vue à la feuille",
+  "View fitted to sheet.": "Vue ajustée à la feuille.",
+  "PLOT: Fitted viewport to sheet \"{name}\". Undo (Ctrl+Z) restores it.": "PLOT: Fenêtre ajustée à la feuille \"{name}\". Annuler (Ctrl+Z) la rétablit.",
+  "Dimension arrows enlarged.": "Flèches de cote agrandies.",
+  "Dimension scale set to {factor}.": "Échelle de cote réglée sur {factor}.",
+  "Dimension arrows print too small at {scale}: {arrow} mm (minimum {min} mm).": "Les flèches de cote s'impriment trop petites à {scale} : {arrow} mm (minimum {min} mm).",
+  "Enlarge arrows": "Agrandir les flèches",
+  "PLOT: Dimension arrows enlarged for {scale}. Undo restores them.": "PLOT: Flèches de cote agrandies pour {scale}. Annuler les rétablit.",
+  "Plot scale presets": "Échelles prédéfinies",
+  "Sheet viewports need fitting": "Fenêtres de feuille à ajuster",
+  "{sheets}: a viewport is too small, empty or outside the paper, so the PDF may look blank.": "{sheets} : une fenêtre est trop petite, vide ou hors du papier ; le PDF risque donc de paraître vide.",
+  "All sheet viewports fit on their paper.": "Toutes les fenêtres de feuille tiennent sur leur papier.",
+  "Also use each sheet's own colour and title block": "Utiliser aussi les couleurs et le cartouche de chaque feuille",
+  "Sheets you have set up always keep their own paper size and orientation. This paper is only for drawings without their own sheets.": "Les feuilles que vous avez configurées conservent toujours leur propre format et orientation. Ce papier ne s'applique qu'aux dessins sans feuilles propres.",
+  "{bw} of {count} pages print in black and white and the others in colour, as each sheet is set up. Untick “Also use each sheet's own colour and title block” to print them all the same way.": "{bw} pages sur {count} s'impriment en noir et blanc et les autres en couleur, selon chaque feuille. Décochez « Utiliser aussi les couleurs et le cartouche de chaque feuille » pour toutes les imprimer de la même façon."
 }

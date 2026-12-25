@@ -10125,5 +10125,22 @@
   "log::FILLET: Applied radius {v0} between circles.": "FILLET: Afrunding med radius {v0} oprettet mellem cirkler.",
   "log::FILLET: Applied radius {v0} between circles (removed {v1} invalidated constraint(s)).": "FILLET: Afrunding med radius {v0} oprettet mellem cirkler. Fjernede bindinger: {v1}.",
   "log::FILLET: Applied radius {v0} between arcs.": "FILLET: Afrunding med radius {v0} oprettet mellem buer.",
-  "log::FILLET: Applied radius {v0} between arcs (removed {v1} invalidated constraint(s)).": "FILLET: Afrunding med radius {v0} oprettet mellem buer. Fjernede bindinger: {v1}."
+  "log::FILLET: Applied radius {v0} between arcs (removed {v1} invalidated constraint(s)).": "FILLET: Afrunding med radius {v0} oprettet mellem buer. Fjernede bindinger: {v1}.",
+  "The sheet's viewport is too small, empty or outside the paper. Preview shows Model space.": "Arkets visningsramme er for lille, tom eller uden for papiret. Forhåndsvisningen viser modelrummet.",
+  "The sheet's viewport is too small, empty or outside the paper.": "Arkets visningsramme er for lille, tom eller uden for papiret.",
+  "Fit view to sheet": "Tilpas visning til arket",
+  "View fitted to sheet.": "Visningen er tilpasset arket.",
+  "PLOT: Fitted viewport to sheet \"{name}\". Undo (Ctrl+Z) restores it.": "PLOT: Tilpassede visningsrammen til arket \"{name}\". Fortryd (Ctrl+Z) gendanner den.",
+  "Dimension arrows enlarged.": "Målpilene er gjort større.",
+  "Dimension scale set to {factor}.": "Målskala sat til {factor}.",
+  "Dimension arrows print too small at {scale}: {arrow} mm (minimum {min} mm).": "Målpile bliver for små ved {scale}: {arrow} mm (mindst {min} mm).",
+  "Enlarge arrows": "Gør pile større",
+  "PLOT: Dimension arrows enlarged for {scale}. Undo restores them.": "PLOT: Målpile gjort større til {scale}. Fortryd gendanner dem.",
+  "Plot scale presets": "Hurtigvalg for målestok",
+  "Sheet viewports need fitting": "Visningsrammer passer ikke på arket",
+  "{sheets}: a viewport is too small, empty or outside the paper, so the PDF may look blank.": "{sheets}: en visningsramme er for lille, tom eller uden for papiret, så PDF'en kan se blank ud.",
+  "All sheet viewports fit on their paper.": "Alle visningsrammer passer på deres papir.",
+  "Also use each sheet's own colour and title block": "Brug også hvert arks egne farver og tegningshoved",
+  "Sheets you have set up always keep their own paper size and orientation. This paper is only for drawings without their own sheets.": "Ark, du har sat op, beholder altid deres eget papirformat og retning. Papiret her bruges kun til tegninger uden egne ark.",
+  "{bw} of {count} pages print in black and white and the others in colour, as each sheet is set up. Untick “Also use each sheet's own colour and title block” to print them all the same way.": "{bw} af {count} sider udskrives i sort/hvid og resten i farver, som hvert ark er sat op. Fjern fluebenet ved »Brug også hvert arks egne farver og tegningshoved« for at udskrive dem ens."
 }

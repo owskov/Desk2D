@@ -180,7 +180,7 @@ export function sheetsPrintNothingText(names: readonly string[], lang: AppLangua
 /** Before a PDF of several sheets: some pages print in black and white and the others in colour (ark-sorthvid-standard). */
 export function mixedMonochromeText(bw: number, count: number, where: 'batch' | 'publish', lang: AppLanguage): string {
   return where === 'batch'
-    ? trFmt('{bw} of {count} pages print in black and white and the others in colour, as each sheet is set up. Untick “Use each drawing\'s own layout & paper settings” to print them all the same way.', { bw, count }, lang)
+    ? trFmt('{bw} of {count} pages print in black and white and the others in colour, as each sheet is set up. Untick “Also use each sheet\'s own colour and title block” to print them all the same way.', { bw, count }, lang)
     : trFmt('{bw} of {count} sheets print in black and white and the others in colour. Change it per sheet with “Black & white” under Page setup.', { bw, count }, lang);
 }
 

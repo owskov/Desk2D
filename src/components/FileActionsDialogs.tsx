@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppLanguage,
+  defaultBatchExportFileName,
   DefaultDrawingFormat,
   mixedMonochromeText,
   nothingToPrintInDrawingsText,
@@ -757,23 +758,6 @@ const BATCH_FORMAT_TABS: ReadonlyArray<{ id: BatchExportFormat; label: string; t
 
 const PAPER_KEYS = Object.keys(PAPER_SIZES_MM) as PaperSizeName[];
 
-function defaultArchiveNameForFormat(format: BatchExportFormat): string {
-  switch (format) {
-    case 'pdf-merged':
-      return 'Desk2D_All_Drawings';
-    case 'pdf-zip':
-      return 'Desk2D_All_PDFs';
-    case 'dwg-zip':
-      return 'Desk2D_All_DWG';
-    case 'dxf-zip':
-      return 'Desk2D_All_DXF';
-    case 'f2d-zip':
-      return 'Desk2D_All_F2D';
-    case 'svg-zip':
-      return 'Desk2D_All_SVG';
-  }
-}
-
 export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
   open,
   initialFormat,
@@ -787,7 +771,9 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
   const da = uiLang === 'da';
   const [format, setFormat] = useState<BatchExportFormat>(initialFormat);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set(tabs.map((t) => t.tabId)));
-  const [archiveBaseName, setArchiveBaseName] = useState(() => defaultArchiveNameForFormat(initialFormat));
+  const [archiveBaseName, setArchiveBaseName] = useState(() =>
+    defaultBatchExportFileName(initialFormat, tabs.map((t) => t.docName)),
+  );
   const [userEditedName, setUserEditedName] = useState(false);
 
   // PDF options
@@ -809,12 +795,16 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
     setFailed(false);
     setFormat(initialFormat);
     setSelectedIds(new Set(tabs.map((t) => t.tabId)));
-    setArchiveBaseName(defaultArchiveNameForFormat(initialFormat));
+    setArchiveBaseName(defaultBatchExportFileName(initialFormat, tabs.map((t) => t.docName)));
     setUserEditedName(false);
   }, [open, initialFormat, tabs]);
 
   const isPdf = format === 'pdf-merged' || format === 'pdf-zip';
   const selectedTabs = useMemo(() => tabs.filter(t => selectedIds.has(t.tabId)), [tabs, selectedIds]);
+  React.useEffect(() => {
+    if (!open || userEditedName) return;
+    setArchiveBaseName(defaultBatchExportFileName(format, selectedTabs.map((t) => t.docName)));
+  }, [open, userEditedName, format, selectedTabs]);
   const missing = selectedTabs.length !== selectedIds.size;
   // Every selected sheet would be an empty page: say why before the click instead of writing an empty PDF.
   const pdfPrintsNothing = useMemo(
@@ -846,12 +836,13 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
   }
   const totalSheets = pdfPlan?.pages.length ?? 0;
   const outExt = format === 'pdf-merged' ? 'pdf' : 'zip';
-  const outFileName = `${sanitizeDrawingBaseName(archiveBaseName, defaultArchiveNameForFormat(format))}.${outExt}`;
+  const fallbackBaseName = defaultBatchExportFileName(format, selectedTabs.map((t) => t.docName));
+  const outFileName = `${sanitizeDrawingBaseName(archiveBaseName, fallbackBaseName)}.${outExt}`;
 
   const handleSelectFormat = (next: BatchExportFormat) => {
     setFormat(next);
     if (!userEditedName) {
-      setArchiveBaseName(defaultArchiveNameForFormat(next));
+      setArchiveBaseName(defaultBatchExportFileName(next, selectedTabs.map((t) => t.docName)));
     }
   };
 
@@ -878,9 +869,9 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
         pdfA,
         useDocLayoutSettings,
         includeAllLayouts,
-        archiveBaseName: sanitizeDrawingBaseName(archiveBaseName, defaultArchiveNameForFormat(format)),
+        archiveBaseName: sanitizeDrawingBaseName(archiveBaseName, fallbackBaseName),
       },
-      sanitizeDrawingBaseName(archiveBaseName, defaultArchiveNameForFormat(format)),
+      sanitizeDrawingBaseName(archiveBaseName, fallbackBaseName),
     );
     setFailed(!exported);
   };
@@ -1045,7 +1036,7 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
                     onChange={(e) => setUseDocLayoutSettings(e.target.checked)}
                   />
                   <span>
-                    {tr("Use each drawing's own layout & paper settings")}
+                    {tr("Also use each sheet's own colour and title block")}
                   </span>
                 </label>
 
@@ -1075,7 +1066,7 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
                       </select>
                     </label>
                     <span className="prop-hint" style={{ gridColumn: '1 / -1' }} data-testid="batch-own-paper-hint">
-                      {tr('Sheets you have set up keep their own paper size and orientation. This paper is for drawings without their own sheets.')}
+                      {tr('Sheets you have set up always keep their own paper size and orientation. This paper is only for drawings without their own sheets.')}
                     </span>
                   </div>
                 )}

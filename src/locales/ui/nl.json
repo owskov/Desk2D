@@ -10066,5 +10066,22 @@
   "FILLET: Applied radius {radius} between circles.": "FILLET: Straal {radius} toegepast tussen cirkels.",
   "FILLET: Applied radius {radius} between circles ({removed}).": "FILLET: Straal {radius} toegepast tussen cirkels ({removed}).",
   "FILLET: Applied radius {radius} between arcs.": "FILLET: Straal {radius} toegepast tussen bogen.",
-  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Straal {radius} toegepast tussen bogen ({removed})."
+  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Straal {radius} toegepast tussen bogen ({removed}).",
+  "The sheet's viewport is too small, empty or outside the paper. Preview shows Model space.": "Het venster op het blad is te klein, leeg of valt buiten het papier. Het voorbeeld toont de modelruimte.",
+  "The sheet's viewport is too small, empty or outside the paper.": "Het venster op het blad is te klein, leeg of valt buiten het papier.",
+  "Fit view to sheet": "Weergave op blad passen",
+  "View fitted to sheet.": "Weergave op het blad gepast.",
+  "PLOT: Fitted viewport to sheet \"{name}\". Undo (Ctrl+Z) restores it.": "PLOT: Venster op blad \"{name}\" gepast. Ongedaan maken (Ctrl+Z) herstelt dit.",
+  "Dimension arrows enlarged.": "Maatpijlen zijn vergroot.",
+  "Dimension scale set to {factor}.": "Maatschaal ingesteld op {factor}.",
+  "Dimension arrows print too small at {scale}: {arrow} mm (minimum {min} mm).": "Maatpijlen worden bij {scale} te klein afgedrukt: {arrow} mm (minimaal {min} mm).",
+  "Enlarge arrows": "Pijlen vergroten",
+  "PLOT: Dimension arrows enlarged for {scale}. Undo restores them.": "PLOT: Maatpijlen vergroot voor {scale}. Ongedaan maken herstelt ze.",
+  "Plot scale presets": "Schaal-snelkeuze",
+  "Sheet viewports need fitting": "Bladvensters passen niet op het papier",
+  "{sheets}: a viewport is too small, empty or outside the paper, so the PDF may look blank.": "{sheets}: een venster is te klein, leeg of valt buiten het papier, waardoor de PDF leeg kan lijken.",
+  "All sheet viewports fit on their paper.": "Alle bladvensters passen op hun papier.",
+  "Also use each sheet's own colour and title block": "Gebruik ook de eigen kleuren en titelblok van elk blad",
+  "Sheets you have set up always keep their own paper size and orientation. This paper is only for drawings without their own sheets.": "Bladen die je hebt ingesteld behouden altijd hun eigen papierformaat en richting. Dit papier is alleen voor tekeningen zonder eigen bladen.",
+  "{bw} of {count} pages print in black and white and the others in colour, as each sheet is set up. Untick “Also use each sheet's own colour and title block” to print them all the same way.": "{bw} van de {count} pagina's worden in zwart-wit afgedrukt en de rest in kleur, zoals elk blad is ingesteld. Vink ‘Gebruik ook de eigen kleuren en titelblok van elk blad’ uit om ze allemaal gelijk af te drukken."
 }
