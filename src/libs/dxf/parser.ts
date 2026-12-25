@@ -80,6 +80,7 @@ import {
 import { isFullEllipseSweep, unsupportedInsunitsReason } from './declaredUnits';
 import { DxfPairReader, type DxfPair } from './pairReader';
 import { paperEntitiesToMm, paperUnitMm } from './paperUnits';
+import { noteGuessedSheetPaper, paperFromMediaName } from './sheetPaper';
 import { getTableRecord, putTableRecord, resolveTableNameCase } from '@core/tableNames';
 import { julianDateToMs } from '@core/compareOrder';
 import { emptyOpenReplacements, noteHatchPattern, noteLinetype, noteSolidFill, type OpenReplacements } from '@core/openReplacements';
@@ -3247,6 +3248,8 @@ interface NativeDxfLayoutRecord {
   plotScaleNum?: number;
   plotScaleDen?: number;
   plotRot: number;
+  /** AcDbPlotSettings code 4: canonical media name, such as `ISO_A3_(420.00_x_297.00_MM)`. */
+  plotMedia?: string;
   limW: number;
   limH: number;
   blockRecHandle: string;
@@ -4143,6 +4146,7 @@ function* parseDxfCore(
             let plotScaleNum: number | undefined;
             let plotScaleDen: number | undefined;
             let plotRot = 0;
+            let plotMedia = '';
             let minX = 0;
             let minY = 0;
             let maxX = 0;
@@ -4161,7 +4165,8 @@ function* parseDxfCore(
                 else if (p.code === 21) maxY = parseFloat(p.value) || 0;
                 else if (p.code === 330) blockRecHandle = p.value.trim().toUpperCase();
               } else if (subclass === 'AcDbPlotSettings') {
-                if (p.code === 44) plotW = parseFloat(p.value) || 0;
+                if (p.code === 4) plotMedia = p.value.trim();
+                else if (p.code === 44) plotW = parseFloat(p.value) || 0;
                 else if (p.code === 45) plotH = parseFloat(p.value) || 0;
                 else if (p.code === 72) plotPaperUnits = parseInt(p.value, 10);
                 else if (p.code === 142) plotScaleNum = parseFloat(p.value);
@@ -4184,6 +4189,7 @@ function* parseDxfCore(
                 plotScaleNum,
                 plotScaleDen,
                 plotRot,
+                plotMedia,
                 limW: Math.abs(maxX - minX),
                 limH: Math.abs(maxY - minY),
                 blockRecHandle,
@@ -4445,10 +4451,14 @@ function* parseDxfCore(
       // Prefer physical `44/45` + `73` over `10/20..11/21` layout limits (which may be in inches or default 12x9)!
       let w = 420;
       let h = 297;
-      if (nl.plotW > 10 && nl.plotH > 10) {
+      // toast-over-gembanner-01 (S4): no paper size, but the file still names the paper: keep that paper.
+      const media = nl.plotW > 10 && nl.plotH > 10 ? null : paperFromMediaName(nl.plotMedia);
+      const plotW = media ? media.w : nl.plotW;
+      const plotH = media ? media.h : nl.plotH;
+      if (plotW > 10 && plotH > 10) {
         const swap = nl.plotRot === 1 || nl.plotRot === 3;
-        w = swap ? nl.plotH : nl.plotW;
-        h = swap ? nl.plotW : nl.plotH;
+        w = swap ? plotH : plotW;
+        h = swap ? plotW : plotH;
       } else if (nl.limW > 1 && nl.limH > 1) {
         const isInchLimits =
           nl.plotPaperUnits === 0 ||
@@ -4458,10 +4468,12 @@ function* parseDxfCore(
         h = nl.limH * factor;
       }
       const sheet = makeDefaultSheet(idx, nl.name, w, h);
+      // The file gives no paper for this sheet: it keeps the guessed size, and the open says so.
+      if (!(plotW > 10 && plotH > 10)) noteGuessedSheetPaper(doc, sheet.name);
       const blkNameUpper = blockRecordHandleToName.get(nl.blockRecHandle) ?? '';
       const pEnts = blkNameUpper ? paperByBlockName.get(blkNameUpper) : undefined;
       // ark-tommer-forkert-01: objects, viewports and sheet size in the same unit (mm).
-      const fromPlot = nl.plotW > 10 && nl.plotH > 10;
+      const fromPlot = plotW > 10 && plotH > 10;
       const sheetUnitMm = paperUnitMm({ plotPaperUnits: nl.plotPaperUnits, scaleNum: nl.plotScaleNum, scaleDen: nl.plotScaleDen, paperW: fromPlot ? w : 0, paperH: fromPlot ? h : 0, limW: nl.limW, limH: nl.limH });
       if (pEnts && pEnts.length > 0) {
         sheet.paperEntities = [...pEnts];
