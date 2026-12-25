@@ -11,9 +11,9 @@ import {
 
 describe('contextual feedback (tool context)', () => {
   it('keeps a stable id and a short visible label only', () => {
-    expect(sanitizeFeedbackToolContext({ toolId: 'batch:ai-to-laser', toolLabel: 'AI → Laser Studio' })).toEqual({
+    expect(sanitizeFeedbackToolContext({ toolId: 'batch:ai-to-laser', toolLabel: 'Illustrator → Laser Studio' })).toEqual({
       toolId: 'batch:ai-to-laser',
-      toolLabel: 'AI → Laser Studio',
+      toolLabel: 'Illustrator → Laser Studio',
     });
     // Path-like / markup characters are stripped from the id; control chars and brackets from the label.
     expect(

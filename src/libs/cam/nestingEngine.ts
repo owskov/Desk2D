@@ -5,6 +5,7 @@ import {
   bulgeToArc,
   decomposePolyline,
   dist,
+  distPointToSegment,
   isFullEllipseSweep,
   normalizeAngle,
   Point2D,
@@ -21,6 +22,7 @@ import { removePolylineSpikes } from './nestPrep';
 import { addLeftOutLayers, entityCentre, marksOnParts, nestLayerName, partLocator, type NestLeftOut } from './nestLeftOut';
 import { classifyCadName, isMarkLayerName, layerRoleByName } from '../laser/layerRoles';
 import { nestSheetSuffix } from './nestSheetFiles';
+import { trFmt, trUi, type AppLanguage } from '@core/i18n';
 import {
   ArcEntity,
   CadDocument,
@@ -207,6 +209,76 @@ export interface NestOptions {
    * world position, and never spill onto extra sheets. `sheetWidth` / `sheetHeight` / `origin` are ignored.
    */
   sheetContour?: NestSheetContour;
+  /** UI language for generated sheet title labels (defaults to `'en'`). */
+  lang?: AppLanguage;
+  /** Optional user-edited part names keyed by `partId` (reflected in sheet titles, labels, and `nestCopy.partName`). */
+  partNameOverrides?: Record<string, string>;
+}
+
+/** Dedicated non-cutting DXF layer for sheet boundary frames in Sheet DXF exports. */
+export const NEST_SHEET_FRAME_LAYER = 'NEST_SHEET';
+/** Dedicated non-cutting DXF layer for sheet titles and part labels in Sheet DXF exports. */
+export const NEST_SHEET_LABEL_LAYER = 'NEST_LABELS';
+
+function minDistToRing(p: Point2D, ring: readonly Point2D[]): number {
+  let best = Infinity;
+  const n = ring.length;
+  for (let i = 0; i < n; i++) {
+    const d = distPointToSegment(p, ring[i], ring[(i + 1) % n]);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+/**
+ * Returns a clean interior label anchor point inside `outer` and outside every hole in `holes`.
+ * Prevents part labels on L-shapes, U-shapes, and rings from landing outside the part or colliding
+ * with a neighboring part tucked into a concave notch.
+ */
+export function computePartLabelPoint(
+  outer: readonly Point2D[],
+  holes: readonly (readonly Point2D[])[] = [],
+): Point2D {
+  const b = bboxFromPoints(outer);
+  const center: Point2D = { x: (b.minX + b.maxX) * 0.5, y: (b.minY + b.maxY) * 0.5 };
+  const w = b.maxX - b.minX;
+  const h = b.maxY - b.minY;
+  if (outer.length < 3 || w <= 1e-9 || h <= 1e-9) return center;
+
+  const clearance = (p: Point2D): number => {
+    if (!pointInPolygon(p, outer)) return -1;
+    for (const hole of holes) {
+      if (hole.length >= 3 && pointInPolygon(p, hole)) return -1;
+    }
+    let d = minDistToRing(p, outer);
+    for (const hole of holes) {
+      if (hole.length >= 3) {
+        const hd = minDistToRing(p, hole);
+        if (hd < d) d = hd;
+      }
+    }
+    return d;
+  };
+
+  const centerClear = clearance(center);
+  if (centerClear >= Math.min(w, h) * 0.2) return center;
+
+  let bestPt = center;
+  let bestClear = centerClear;
+  const steps = 9;
+  for (let ix = 1; ix < steps; ix++) {
+    const x = b.minX + (w * ix) / steps;
+    for (let iy = 1; iy < steps; iy++) {
+      const y = b.minY + (h * iy) / steps;
+      const cand = { x, y };
+      const c = clearance(cand);
+      if (c > bestClear) {
+        bestClear = c;
+        bestPt = cand;
+      }
+    }
+  }
+  return bestClear > 0 ? bestPt : center;
 }
 
 /** A closed remnant outline (world coordinates) with forbidden cut-out zones inside it. */
@@ -4586,26 +4658,68 @@ function extractPartsOnce(
   });
 
   // Discover own part names (read-only: never converts text or bend lines into cutting geometry!).
-  // Priority: 1. text on a marking layer inside the part, 2. block name, 3. visible inner text on non-dim layers.
-  const innerFallbackTextByPartId = new Map<string, string>();
+  // Priority:
+  //   1. text on a marking layer inside the part,
+  //   2. block name,
+  //   3. unambiguous visible inner text on non-dim layers (multiple distinct texts inside = ambiguous -> keep number),
+  //   4. unambiguous nearby text beside/above/below the part in the same source boundary (ambiguous -> keep number).
+  const DIM_PAIR_TEXT_RE = /^\d+(?:[.,]\d+)?\s*[×x]\s*\d+(?:[.,]\d+)?(?:\s*(?:mm|cm|m|in|ft))?$/i;
+  const innerTextsByPartId = new Map<string, Set<string>>();
+  const textInsideAnyPart = new Set<string>();
+  const nearbyTextCandidates: Array<{
+    ent: CadEntity;
+    text: string;
+    boundary: string;
+    box: { minX: number; minY: number; maxX: number; maxY: number };
+    textH: number;
+  }> = [];
+
   if (parts.length > 0) {
     const locate = partLocator(parts);
+    const partBoundaries = new Set<string>(parts.map((p) => sourceBoundaryKey(p.sourceEntityIds[0] ?? p.id)));
     for (const ent of doc.entities) {
-      if (idSet && !idSet.has(ent.id)) continue;
       if (ent.nestCopy) continue;
       if (!NEST_TEXT_TYPES.has(ent.type)) continue;
       if (!isEntityVisible(ent, doc)) continue;
+      const boundary = sourceBoundaryKey(ent.id);
+      if (!partBoundaries.has(boundary)) continue;
       const cleanLayer = nestLayerName(ent.layer);
       if (SKIP_NAME_TEXT_LAYER_RE.test(cleanLayer)) continue;
       const text = textStringOfEntity(ent);
-      if (!text || BEND_OR_DIM_TEXT_RE.test(text)) continue;
+      if (!text || BEND_OR_DIM_TEXT_RE.test(text) || DIM_PAIR_TEXT_RE.test(text)) continue;
       const c = entityCentre(ent, doc);
-      const part = c ? locate(c) : null;
-      if (!part || innerFallbackTextByPartId.has(part.id)) continue;
-      innerFallbackTextByPartId.set(part.id, text);
+      const anchorPt = 'position' in ent && ent.position ? ent.position : c;
+      const insideCenter = c ? locate(c) : null;
+      const insideAnchor = anchorPt ? locate(anchorPt) : null;
+      const insidePart = insideCenter && insideAnchor && insideCenter.id === insideAnchor.id ? insideCenter : null;
+      if (insidePart && sourceBoundaryKey(insidePart.sourceEntityIds[0] ?? insidePart.id) === boundary) {
+        textInsideAnyPart.add(ent.id);
+        if (!idSet || idSet.has(ent.id)) {
+          let set = innerTextsByPartId.get(insidePart.id);
+          if (!set) {
+            set = new Set<string>();
+            innerTextsByPartId.set(insidePart.id, set);
+          }
+          set.add(text);
+        }
+        continue;
+      }
+      // Candidate nearby text outside every part (allowed even on NOTES/TEXT layers or outside selection idSet)
+      try {
+        const bb = entityBBox(ent, doc);
+        if (!Number.isFinite(bb.minX) || !Number.isFinite(bb.maxX)) continue;
+        const rawH = 'height' in ent && typeof ent.height === 'number' && Number.isFinite(ent.height) ? ent.height : 0;
+        const textH = Math.max(rawH, bb.maxY - bb.minY, mmToDoc(4));
+        nearbyTextCandidates.push({ ent, text, boundary, box: bb, textH });
+      } catch {
+        // Ignore unmeasurable text
+      }
     }
   }
 
+  // First pass: assign Priorities 1–3 (marking text, block name, unambiguous inner text)
+  const resolvedNames = new Map<string, string>();
+  const ambiguousInnerParts = new Set<string>();
   for (let idx = 0; idx < parts.length; idx++) {
     const part = parts[idx];
     let discoveredName: string | undefined;
@@ -4632,11 +4746,80 @@ function extractPartsOnce(
       discoveredName = resolveBlockPartName(part.blockNames);
     }
 
-    // 3. Visible inner text strictly inside the part (read-only; never cut or added to markingEntities)
+    // 3. Unambiguous visible inner text strictly inside the part (read-only; never cut or added to markingEntities)
     if (!discoveredName) {
-      discoveredName = innerFallbackTextByPartId.get(part.id);
+      const innerSet = innerTextsByPartId.get(part.id);
+      if (innerSet && innerSet.size === 1) {
+        discoveredName = [...innerSet][0];
+      } else if (innerSet && innerSet.size > 1) {
+        ambiguousInnerParts.add(part.id);
+      }
     }
 
+    if (discoveredName) resolvedNames.set(part.id, discoveredName);
+  }
+
+  // Second pass (Priority 4): unambiguous nearby text beside/above/below parts without a name yet
+  if (nearbyTextCandidates.length > 0 && parts.length > 0) {
+    const partBoxes = parts.map((p) => ({
+      part: p,
+      boundary: sourceBoundaryKey(p.sourceEntityIds[0] ?? p.id),
+      box: bboxFromPoints(p.outerPolygon),
+      maxDim: Math.max(p.width, p.height),
+    }));
+    const boxDist = (
+      a: { minX: number; minY: number; maxX: number; maxY: number },
+      b: { minX: number; minY: number; maxX: number; maxY: number },
+    ): number => {
+      const dx = a.maxX < b.minX ? b.minX - a.maxX : b.maxX < a.minX ? a.minX - b.maxX : 0;
+      const dy = a.maxY < b.minY ? b.minY - a.maxY : b.maxY < a.minY ? a.minY - b.maxY : 0;
+      return Math.hypot(dx, dy);
+    };
+
+    const nearbyByPartId = new Map<string, Set<string>>();
+    for (const cand of nearbyTextCandidates) {
+      if (textInsideAnyPart.has(cand.ent.id)) continue;
+      const hits: Array<{ partId: string; dist: number; maxReach: number }> = [];
+      for (const pb of partBoxes) {
+        if (pb.boundary !== cand.boundary) continue;
+        const maxReach = Math.max(
+          cand.textH * 4,
+          Math.min(pb.maxDim * 0.45, Math.max(cand.textH * 8, mmToDoc(120))),
+        );
+        const d = boxDist(cand.box, pb.box);
+        if (d <= maxReach) {
+          hits.push({ partId: pb.part.id, dist: d, maxReach });
+        }
+      }
+      if (hits.length === 0) continue;
+      hits.sort((a, b) => a.dist - b.dist);
+      // Ambiguous if a second part is nearly as close to this text as the closest part
+      if (hits.length >= 2) {
+        const best = hits[0].dist;
+        const second = hits[1].dist;
+        if (second <= Math.max(best * 1.5, best + cand.textH * 1.5)) continue;
+      }
+      const winnerId = hits[0].partId;
+      let set = nearbyByPartId.get(winnerId);
+      if (!set) {
+        set = new Set<string>();
+        nearbyByPartId.set(winnerId, set);
+      }
+      set.add(cand.text);
+    }
+
+    for (const part of parts) {
+      if (resolvedNames.has(part.id) || ambiguousInnerParts.has(part.id)) continue;
+      const cands = nearbyByPartId.get(part.id);
+      if (cands && cands.size === 1) {
+        resolvedNames.set(part.id, [...cands][0]);
+      }
+    }
+  }
+
+  for (let idx = 0; idx < parts.length; idx++) {
+    const part = parts[idx];
+    const discoveredName = resolvedNames.get(part.id);
     if (discoveredName) {
       part.partName = discoveredName;
       part.label = discoveredName;
@@ -4685,16 +4868,57 @@ export interface SheetExportDocumentResult {
  * Builds an isolated, bed-zeroed `(0, 0)` CadDocument containing ONLY the requested sheet's
  * nested entities (no leaked original `blocks`, `paperSpaceEntities`, or world-coordinate offsets!).
  */
+/** Format a localized sheet header title with singular/plural and width-safe truncation. */
+export function formatNestSheetTitle(
+  sheet: Pick<NestSheetSummary, 'sheetIndex' | 'width' | 'height' | 'placedCount' | 'utilizationPct'>,
+  units: string,
+  dimPrec: number,
+  remnant: boolean,
+  partsBrief: string,
+  lang: AppLanguage = 'en',
+  maxChars?: number,
+): string {
+  const pct = sheet.utilizationPct.toFixed(1);
+  const head = remnant
+    ? sheet.placedCount === 1
+      ? trFmt('REMNANT — 1 part · {pct}% of remnant used', { pct }, lang, 'nest')
+      : trFmt('REMNANT — {count} parts · {pct}% of remnant used', { count: sheet.placedCount, pct }, lang, 'nest')
+    : sheet.placedCount === 1
+      ? trFmt(
+          'SHEET {n} — {w}×{h} {units} · 1 part · {pct}% used',
+          { n: sheet.sheetIndex + 1, w: sheet.width.toFixed(dimPrec), h: sheet.height.toFixed(dimPrec), units, pct },
+          lang,
+          'nest',
+        )
+      : trFmt(
+          'SHEET {n} — {w}×{h} {units} · {count} parts · {pct}% used',
+          { n: sheet.sheetIndex + 1, w: sheet.width.toFixed(dimPrec), h: sheet.height.toFixed(dimPrec), units, count: sheet.placedCount, pct },
+          lang,
+          'nest',
+        );
+  const full = partsBrief ? `${head} · ${partsBrief}` : head;
+  if (maxChars && maxChars > 8 && full.length > maxChars) {
+    return `${full.slice(0, Math.max(8, maxChars - 1)).trimEnd()}…`;
+  }
+  return full;
+}
+
 export function buildSheetLocalExportDocument(
   sourceDoc: CadDocument,
   nestResult: NestResult,
   sheetFilter: number | 'all',
-  options?: { includeFrames?: boolean; includeLabels?: boolean },
+  options?: {
+    includeFrames?: boolean;
+    includeLabels?: boolean;
+    lang?: AppLanguage;
+    partLabelById?: ReadonlyMap<string, string>;
+  },
 ): SheetExportDocumentResult | null {
   if (nestResult.placedCount === 0 || nestResult.sheets.length === 0) return null;
 
   const includeFrames = options?.includeFrames ?? false;
   const includeLabels = options?.includeLabels ?? false;
+  const lang: AppLanguage = options?.lang ?? 'en';
 
   const entityById = new Map<string, CadEntity>();
   for (const e of nestResult.addedEntities) entityById.set(e.id, e);
@@ -4705,6 +4929,11 @@ export function buildSheetLocalExportDocument(
 
   const shiftX = -refSheet.originX;
   const shiftY = -refSheet.originY;
+
+  const selectedSheets =
+    sheetFilter === 'all'
+      ? nestResult.sheets
+      : nestResult.sheets.filter((s) => s.sheetIndex === sheetFilter);
 
   const pickedPlacements =
     sheetFilter === 'all'
@@ -4739,6 +4968,9 @@ export function buildSheetLocalExportDocument(
   const extraEntities: CadEntity[] = [];
   const frameSet = new Set(nestResult.frameEntityIds);
   const labelSet = new Set(nestResult.labelEntityIds);
+  const baseProps = makeBaseProps(sourceDoc);
+  const mmToExportDoc = (mm: number) => mm / (UNIT_TO_MM[sourceDoc.settings.units] ?? 1);
+  const dimPrec = sourceDoc.settings.units === 'm' || sourceDoc.settings.units === 'ft' ? 3 : sourceDoc.settings.units === 'in' ? 2 : 1;
 
   const keepFrameOrLabel = (e: CadEntity): boolean => {
     if (sheetFilter === 'all') return true;
@@ -4754,23 +4986,100 @@ export function buildSheetLocalExportDocument(
   };
 
   if (includeFrames) {
+    let emittedFrames = 0;
     for (const fid of frameSet) {
       const fe = entityById.get(fid);
       if (fe && keepFrameOrLabel(fe)) {
-        const zeroed = translateEntity(fe, shiftX, shiftY);
+        const zeroed = { ...translateEntity(fe, shiftX, shiftY), layer: NEST_SHEET_FRAME_LAYER };
         extraEntities.push(zeroed);
-        usedExtraLayers.add(zeroed.layer);
+        usedExtraLayers.add(NEST_SHEET_FRAME_LAYER);
+        emittedFrames++;
+      }
+    }
+    // Synthesize sheet boundary frame on NEST_SHEET if drawSheetFrames was off during preview
+    if (emittedFrames === 0 && !nestResult.remnant) {
+      for (const sh of selectedSheets) {
+        const ox = sh.originX + shiftX;
+        const oy = sh.originY + shiftY;
+        extraEntities.push({
+          ...baseProps,
+          id: createId(),
+          layer: NEST_SHEET_FRAME_LAYER,
+          color: '#64748b',
+          linetype: 'DASHED',
+          type: 'polyline',
+          closed: true,
+          vertices: [
+            { x: ox, y: oy },
+            { x: ox + sh.width, y: oy },
+            { x: ox + sh.width, y: oy + sh.height },
+            { x: ox, y: oy + sh.height },
+          ],
+        });
+        usedExtraLayers.add(NEST_SHEET_FRAME_LAYER);
       }
     }
   }
   if (includeLabels) {
-    for (const lid of labelSet) {
-      const le = entityById.get(lid);
-      if (le && keepFrameOrLabel(le)) {
-        const zeroed = translateEntity(le, shiftX, shiftY);
-        extraEntities.push(zeroed);
-        usedExtraLayers.add(zeroed.layer);
+    const partIndexById = new Map<string, number>();
+    const partNameById = new Map<string, string>();
+    nestResult.extractedParts.forEach((p, idx) => {
+      partIndexById.set(p.id, idx);
+      if (p.partName) partNameById.set(p.id, p.partName);
+    });
+    const partDisplayName = (partId: string): string => {
+      const custom = options?.partLabelById?.get(partId)?.trim();
+      return custom || partNameById.get(partId) || `#${(partIndexById.get(partId) ?? 0) + 1}`;
+    };
+    // Always generate fresh localized sheet titles on NEST_LABELS (reflecting active UI language and live part renames)
+    for (const sh of selectedSheets) {
+      const ox = sh.originX + shiftX;
+      const oy = sh.originY + shiftY;
+      const textH = Math.max(mmToExportDoc(8), Math.min(sh.height * 0.035, mmToExportDoc(32)));
+      const sheetPlacements = pickedPlacements.filter((pl) => pl.sheetIndex === sh.sheetIndex);
+      const countByName = new Map<string, number>();
+      for (const pl of sheetPlacements) {
+        const nm = partDisplayName(pl.partId);
+        countByName.set(nm, (countByName.get(nm) ?? 0) + 1);
       }
+      const partsBrief = [...countByName.entries()].map(([nm, cnt]) => `${nm} ×${cnt}`).join(', ');
+      const maxChars = Math.max(32, Math.floor((sh.width * 0.96) / Math.max(1e-6, textH * 0.6)));
+      const title = formatNestSheetTitle(sh, sourceDoc.settings.units, dimPrec, Boolean(nestResult.remnant), partsBrief, lang, maxChars);
+      extraEntities.push({
+        ...baseProps,
+        id: createId(),
+        layer: NEST_SHEET_LABEL_LAYER,
+        color: '#94a3b8',
+        type: 'text',
+        position: { x: ox, y: oy + sh.height + textH * 0.6 },
+        text: title,
+        height: textH,
+        rotation: 0,
+        align: 'left',
+      });
+      usedExtraLayers.add(NEST_SHEET_LABEL_LAYER);
+    }
+    // Also place per-part name labels cleanly inside each part on NEST_LABELS
+    const sheetByIdx = new Map(nestResult.sheets.map((s) => [s.sheetIndex, s]));
+    for (const pl of pickedPlacements) {
+      const sh = sheetByIdx.get(pl.sheetIndex);
+      if (!sh || pl.previewOuter.length < 3) continue;
+      const anchor = computePartLabelPoint(pl.previewOuter, pl.previewHoles);
+      const labelTxt = partDisplayName(pl.partId);
+      const textH = Math.max(mmToExportDoc(3), Math.min(Math.min(pl.width, pl.height) * 0.16, mmToExportDoc(16)));
+      extraEntities.push({
+        ...baseProps,
+        id: createId(),
+        layer: NEST_SHEET_LABEL_LAYER,
+        color: '#94a3b8',
+        type: 'text',
+        position: { x: anchor.x + sh.originX + shiftX, y: anchor.y + sh.originY + shiftY },
+        text: labelTxt,
+        height: textH,
+        rotation: 0,
+        align: 'center',
+      });
+      usedExtraLayers.add(NEST_SHEET_LABEL_LAYER);
     }
   }
 
@@ -4791,6 +5100,11 @@ export function buildSheetLocalExportDocument(
     const srcMeta = srcLayerByLower.get(rawSrcLayer.toLowerCase()) ?? srcLayerByLower.get(cleanLower);
     const existing = layerMap.get(cleanLower);
     if (existing) {
+      if (srcMeta) {
+        existing.color = srcMeta.color;
+        existing.linetype = srcMeta.linetype;
+        existing.lineweight = srcMeta.lineweight;
+      }
       existing.visible = true;
       existing.frozen = false;
       existing.locked = false;
@@ -4814,15 +5128,16 @@ export function buildSheetLocalExportDocument(
     const lk = extraName.toLowerCase();
     if (!layerMap.has(lk)) {
       const srcMeta = srcLayerByLower.get(lk);
+      const isFrameLayer = extraName === NEST_SHEET_FRAME_LAYER;
       const added = srcMeta
-        ? { ...srcMeta, visible: true, frozen: false }
+        ? { ...srcMeta, visible: true, frozen: false, printable: false }
         : {
             name: extraName,
-            color: '#94a3b8',
+            color: isFrameLayer ? '#64748b' : '#94a3b8',
             visible: true,
             locked: false,
             frozen: false,
-            linetype: 'CONTINUOUS' as const,
+            linetype: (isFrameLayer ? 'DASHED' : 'CONTINUOUS') as 'DASHED' | 'CONTINUOUS',
             lineweight: 0.25,
             printable: false,
           };
@@ -6695,6 +7010,16 @@ function nestParts2DOnClock(
   const partOrderById = new Map<string, number>();
   extraction.parts.forEach((p, idx) => partOrderById.set(p.id, idx));
 
+  const sheetLang: AppLanguage = options.lang ?? 'en';
+  const nameOverrides = options.partNameOverrides;
+  const effectiveLabel = (p: ExtractedNestPart): string => {
+    const ov = nameOverrides?.[p.id]?.trim();
+    if (ov) return ov;
+    if (p.partName) return p.partName;
+    if (sheetLang === 'en') return p.label;
+    return p.label.replace(/^(Part|Disc|Ellipse|Spline|Contour|Block) #/, (_m, kind: string) => `${trUi(kind, sheetLang, 'nestPart')} #`);
+  };
+
   for (let sIdx = 0; sIdx < finalPlan.sheets.length; sIdx++) {
     const sh = finalPlan.sheets[sIdx];
     const ox = origin.x + sIdx * (sheetW + sheetGap);
@@ -6712,7 +7037,7 @@ function nestParts2DOnClock(
       } else {
         shPartCounts.set(p.id, {
           partId: p.id,
-          label: p.partName ?? p.label,
+          label: effectiveLabel(p),
           width: p.width,
           height: p.height,
           count: 1,
@@ -6763,7 +7088,16 @@ function nestParts2DOnClock(
 
     if (options.drawSheetLabels) {
       const textH = Math.max(mmToDoc(8), Math.min(sheetH * 0.035, mmToDoc(32)));
-      const partsSuffix = shPartsBrief ? ` · ${shPartsBrief}` : '';
+      const maxChars = Math.max(32, Math.floor((sheetW * 0.96) / Math.max(1e-6, textH * 0.6)));
+      const titleText = formatNestSheetTitle(
+        { sheetIndex: sIdx, width: sheetW, height: sheetH, placedCount: sh.items.length, utilizationPct: shUtil },
+        doc.settings.units,
+        dimPrec,
+        Boolean(sheetShape),
+        shPartsBrief,
+        sheetLang,
+        maxChars,
+      );
       const labelEnt: TextEntity = {
         ...base,
         id: createId(),
@@ -6772,9 +7106,7 @@ function nestParts2DOnClock(
         color: '#94a3b8',
         type: 'text',
         position: { x: ox, y: oy + sheetH + textH * 0.6 },
-        text: sheetShape
-          ? `REMNANT — ${sh.items.length} parts · ${shUtil.toFixed(1)}% of remnant used${partsSuffix}`
-          : `SHEET ${sIdx + 1} — ${sheetW.toFixed(dimPrec)}×${sheetH.toFixed(dimPrec)} ${doc.settings.units} · ${sh.items.length} parts · ${shUtil.toFixed(1)}% used${partsSuffix}`,
+        text: titleText,
         height: textH,
         rotation: 0,
         align: 'left',
@@ -6792,7 +7124,7 @@ function nestParts2DOnClock(
         sourceIds: item.prepared.part.sourceEntityIds,
         place: placements.length,
         sheet: sIdx,
-        partName: item.prepared.part.partName ?? item.prepared.part.label,
+        partName: effectiveLabel(item.prepared.part),
         // The sheet's corner and size: CNC / CAM Studio zeroes each sheet's file there (cam-plader-nulpunkt-01).
         sheetBox: { x: ox, y: oy, w: sheetW, h: sheetH },
       };

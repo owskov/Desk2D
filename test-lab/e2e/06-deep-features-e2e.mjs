@@ -292,6 +292,35 @@ export async function runDeepFeaturesSuite({ recordHistory = false, releaseCandi
       assert(doc.entities.length === 2, `MIRROR (keep=N) expected 2 lines, got ${doc.entities.length}`);
       assert(doc.entities.some((e) => pointDistance(e.p1, { x: 20, y: 0 }) < 1e-3 && pointDistance(e.p2, { x: 20, y: 20 }) < 1e-3), 'MIRROR image line missing at x=20');
 
+      // MIRROR (erase source = Y) preserves entity ID and moves unselected associative dimension
+      await startBlank(page);
+      await submitCli(page, 'LINE');
+      await submitCli(page, '10,0');
+      await submitCli(page, '110,0');
+      await submitCli(page, '');
+      await submitCli(page, 'DIMLINEAR');
+      await submitCli(page, '10,0');
+      await submitCli(page, '110,0');
+      await submitCli(page, '60,-15');
+      doc = await getActiveDoc(page);
+      const mirLineId = doc.entities.find((e) => e.type === 'line')?.id;
+      assert(mirLineId, 'MIRROR (erase=Y) setup line missing');
+      await submitCli(page, 'MIRROR');
+      await submitCli(page, 'W');
+      await submitCli(page, '0,-5');
+      await submitCli(page, '120,5');
+      await submitCli(page, '');
+      await submitCli(page, '0,0');
+      await submitCli(page, '0,100');
+      await submitCli(page, 'Y');
+      doc = await getActiveDoc(page);
+      const mirLine = doc.entities.find((e) => e.id === mirLineId);
+      const mirDim = doc.entities.find((e) => e.type === 'dimension');
+      assert(mirLine && pointDistance(mirLine.p1, { x: -10, y: 0 }) < 1e-3 && pointDistance(mirLine.p2, { x: -110, y: 0 }) < 1e-3,
+        `MIRROR (erase=Y) must keep line ID at (-10,0)-(-110,0), got ${JSON.stringify(mirLine)}`);
+      assert(mirDim && mirDim.assocRef1?.entityId === mirLineId && pointDistance(mirDim.p1, { x: -10, y: 0 }) < 1e-3 && pointDistance(mirDim.p2, { x: -110, y: 0 }) < 1e-3,
+        `MIRROR (erase=Y) must update unselected associative dimension, got ${JSON.stringify(mirDim)}`);
+
       // RECTANG -> EXPLODE -> 4 lines -> CHAMFER 5x5 on corner!
       await startBlank(page);
       await submitCli(page, 'RECTANG');

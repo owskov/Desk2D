@@ -4,8 +4,9 @@
 // must not push or shrink the drawing on the sheet. Zoom on screen keeps using documentBBox (everything visible).
 
 import { bboxFromPoints, bboxUnion, emptyBBox, isBBoxValid, matBlockTransform, type BBox } from '@geom/index';
-import type { CadDocument, CadEntity, InsertEntity, LayoutConfig, XrefEntity } from './types';
-import { getLayer, isEntityVisible } from './colors';
+import type { CadDocument, CadEntity, InsertEntity, LayoutConfig, PlotAreaChoice, XrefEntity } from './types';
+import { resolvePlotArea } from './plotArea';
+import { getLayer } from './colors';
 import {
   clipEntitiesToPolygon,
   entityBBox,
@@ -192,13 +193,30 @@ export function plotsAnything(doc: CadDocument, entities: readonly CadEntity[] =
  * Then the PDF would be an empty sheet. An empty drawing (no objects at all) is not this case.
  * Without a layout it is the model plot (Plot without a sheet, tiled print).
  */
-export function sheetPrintsNothing(doc: CadDocument, layout?: Pick<LayoutConfig, 'viewports' | 'paperEntities' | 'tiledPrint'>): boolean {
+export function sheetPrintsNothing(
+  doc: CadDocument,
+  layout?: Pick<LayoutConfig, 'viewports' | 'paperEntities' | 'tiledPrint'>,
+  plotArea?: PlotAreaChoice,
+): boolean {
   const paper = layout && !layout.tiledPrint ? layout.paperEntities ?? [] : [];
   if (doc.entities.length === 0 && paper.length === 0) return false;
   if (paper.length > 0 && plotsAnything(doc, paper)) return false;
   const vps = layout && !layout.tiledPrint ? layout.viewports ?? [] : [];
-  if (vps.length === 0) return !plotsAnything(doc);
-  return !vps.some((vp) => plotsAnything(doc, doc.entities, vp.frozenLayers));
+  if (vps.length > 0) return !vps.some((vp) => plotsAnything(doc, doc.entities, vp.frozenLayers));
+  const { doc: areaDoc, windowBox } = resolvePlotArea(doc, plotArea);
+  if (!plotsAnything(areaDoc)) return true;
+  if (!windowBox) return false;
+  // Window plot: at least one printable entity must intersect the picked window (XLINE/RAY count as unbounded).
+  const frozen = new Set<string>();
+  return !areaDoc.entities.some((e) => {
+    if (!isEntityPlotted(e, areaDoc, frozen)) return false;
+    if (e.type === 'xline' || e.type === 'ray') return true;
+    if ((e.type === 'insert' || e.type === 'xref') && someConstructionLine(e, areaDoc, (c, scope) => isEntityPlotted(c, scope, frozen))) {
+      return true;
+    }
+    const eb = printedBBox(e, areaDoc, frozen, 0);
+    return isBBoxValid(eb) && eb.maxX >= windowBox.minX && eb.minX <= windowBox.maxX && eb.maxY >= windowBox.minY && eb.minY <= windowBox.maxY;
+  });
 }
 
 /** Shown instead of writing an empty PDF: why nothing prints, and what to do. */

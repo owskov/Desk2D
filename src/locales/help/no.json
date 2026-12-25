@@ -91,7 +91,7 @@
       "tips": [
         "DWG-lagring bruker R2000. I Windows-skrivebordsappen kan Lagre som lage en verifisert 2018-kopi ved hjelp av en installert CAD Core Console (accoreconsole.exe). Behold .f2d-filen for redigerbare Desk2D-data.",
         "AIIMPORT bevarer Adobe Illustrator-lag (Cut, Engrave, Score…), gjenkjenner jevne sirkelbuer og sirkler for laserskjæring, og støtter både PDF-kompatible CS+-filer og eldre PostScript .ai-filer. Hold «Create PDF Compatible File» aktivert når du lagrer i Illustrator.",
-        "Bruk AI → Laser Studio (Verktøy → AI → Laser eller AILASER) for å gjøre komplekse .ai-filer om til 100 % laserskjæringsklare DXF-/SVG-filer automatisk (lukker åpninger, sender åpne innvendige detaljer til SCORE, slår sammen overlappende kutt, legger til sjablongbroer på frittstående øyer og tilpasser jevne buer).",
+        "Bruk Illustrator → Laser Studio (Verktøy → Illustrator → Laser eller AILASER) for å gjøre komplekse .ai-filer om til 100 % laserskjæringsklare DXF-/SVG-filer automatisk (lukker åpninger, sender åpne innvendige detaljer til SCORE, slår sammen overlappende kutt, legger til sjablongbroer på frittstående øyer og tilpasser jevne buer).",
         "Bruk TEMPLATE (DWT) for å lagre bedriftens lag, tekststiler, målsettingsstiler og tittelfelt som en gjenbrukbar mal."
       ]
     },
@@ -366,7 +366,7 @@
         "Rydd opp i skjæringspunkter med TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) og JOIN (J).",
         "TRIM og BREAK virker også på ellipser, ellipsebuer og åpne eller lukkede splines; STRETCH flytter ett endepunkt på en bue mens den andre enden og buehøyden beholdes; JOIN slår sammen kollineære linjer til én linje og buer på samme sirkel til én bue; og LENGTHEN virker på åpne polylinjer (med bevart sentrum og radius på endebuer) og åpne splines.",
         "Bruk BREAKATPOINT for å dele et objekt i ett enkelt valgt punkt.",
-        "Lag parallell geometri med OFFSET (O) eller mønsterkopier med ARRAY (rektangulær, polar eller langs bane).",
+        "Lag parallell geometri med OFFSET (O) — kopier legges på kildeobjektets lag som standard (bytt til Gjeldende lag på kommandolinjen ved behov; valget ditt huskes) — eller lag mønsterkopier med ARRAY (rektangulær, polar eller langs bane).",
         "Velg et objekt når ingen kommando er aktiv for å vise blå grep; klikk på et grep for å strekke endepunkter, sentrum eller radier direkte.",
         "Bruk MATCHPROP (MA) for å overføre lag, farge og linjetype mellom objekter, og OVERKILL for å fjerne dupliserte overlappende linjer.",
         "ERASE (E) fungerer begge veier: velg objekter først og trykk Delete eller ERASE, eller start ERASE først, klikk eller dra en vindus- eller kryssramme for å legge til (hold Shift nede når du klikker eller drar en ramme for å fjerne), og trykk deretter Enter, høyreklikk eller klikk Slett for å slette dem samlet i ett Angre-trinn (Esc avbryter). Bruk OOPS for å gjenopprette de sist slettede objektene.",
@@ -446,7 +446,7 @@
       "steps": [
         "Velg objekter og kjør BLOCK (B) for å lagre en gjenbrukbar blokkdefinisjon med et basispunkt, og plasser deretter forekomster med INSERT (I).",
         "Sett inn › Blokkredigering (BEDIT) › Rediger geometri på tegneflaten åpner blokken. Du kan tegne, slette eller flytte en feltetikett på tegneflaten. Lagre blokk (BSAVE) oppdaterer hver kopi. Legg til grep (DYNBLOCKEDITOR) legger til strekke-, snu- eller rotasjonsgrep. Klikk på blokken der grepet skal sitte. Forhåndsvisningen viser hva som flyttes.",
-        "Sett inn › Legg til felt (ATTDEF) plasserer et felles felt på blokken med blokkens teksthøyde. Rediger verdier (ATTEDIT) eller Egenskaper endrer verdien på én kopi og legger automatisk til manglende verdier. Synkroniser felt (ATTSYNC) forhåndsviser hvilke kopier som får eller mister felt før du bruker oppdateringen.",
+        "Sett inn › Legg til felt (ATTDEF) plasserer et felles felt på blokken med blokkens teksthøyde. Uten en blokk plasseres feltet på tegningen og viser navnet sitt; merk det sammen med tegningen og bruk BLOCK, så blir det et felt i blokken. INSERT spør om verdiene før du plasserer kopien, og i en liten boks ved hver ny kopi (Enter beholder de siste verdiene). Rediger verdier (ATTEDIT) eller Egenskaper endrer verdien på én kopi og legger automatisk til manglende verdier. Synkroniser felt (ATTSYNC) forhåndsviser hvilke kopier som får eller mister felt før du bruker oppdateringen.",
         "WBlock lagrer en blokk (med felt og grep), valgte objekter eller hele tegningen som en .DWG-fil (R2000-format, åpnes i andre CAD-programmer); uten et utvalg spør den hva som skal lagres, basispunkt og filnavn.",
         "Sett inn › Tilknytt XREF (XATTACH) lar deg klikke der filen skal plasseres eller trykke Enter for 0,0. Beskjær Xref (XCLIP) og Bind XREF (XBIND) ber deg velge en referanse når ingenting er valgt. I Bind XREF velger du Sett inn for å slå lagene sammen med dine, eller Bind for å holde lagene atskilt. Navngi blokker (RENAMEANONBLOCKS) lar deg navngi *U…-blokker fra andre CAD-programmer.",
         "EXPLODE åpner en blokk ett nivå om gangen: blokkens egne objekter blir løse objekter, og hver blokk inni den forblir en blokk som du kan sprenge etterpå."
@@ -680,7 +680,7 @@
       "steps": [
         "Bytt fra Modell til en Layout-fane (f.eks. Layout1 / Layout2) på statuslinjen nederst for å forhåndsvise arket med rammer og tittelfelt.",
         "Bruk LAYOUT og MVIEW til å konfigurere papirstørrelse (A4–A0, ANSI/Arch), retning, målestokk (1:1, 1:50, 1:100, Tilpass), monokrom plottestil og flere skalerte visningsvinduer.",
-        "Trykk Ctrl+P eller kjør PLOT for å eksportere en skarp, søkbar vektor-PDF direkte fra nettleseren eller skrivebordsappen. «Gjør lyse farger mørkere» mørkner bare lyse linjer, tekster og linjeskravering (heldekkende fyll og fargeoverganger beholder lysheten, unntatt farge 7 som forblir mørk på papir), og Monokrom skriver ut flatefyll i gråtoner slik at romnavn forblir lesbare; dine egne CTB- og STB-regler vinner alltid. Ved fast målestokk advarer dialogen når tegningen faller utenfor arket eller under tittelfeltet, og retter det med ett klikk: snu arket, større ark eller mindre målestokk. Hvert punkt fra sjekk før eksport som den nevner, åpner sjekken på det punktet; ‹ Tilbake til PDF-dialogen går tilbake med valgene dine beholdt.",
+        "Trykk Ctrl+P eller kjør PLOT for å eksportere en skarp, søkbar vektor-PDF. Velg Utskriftsområde (Hele tegningen, Utvalg eller Velg vindu på tegningen — Esc avbryter bare vindusvalget og går tilbake med valgene i behold) og Marger (Standard 10 mm eller Hel side 0 mm for ekte 1:1-ark helt ut til kanten uten Desk2Ds ytterramme). Forhåndsvisningen følger din aktive CTB/STB-pennetabell, Monokrom og Gråtoner. Mørkne lyse farger gjelder bare linjer, tekst og linjeskravering (fyll og forløpning beholder lysheten, unntatt Farge 7), og Monokrom skriver ut fyll i gråtoner; egne CTB- og STB-regler vinner alltid. Ved fast målestokk advarer vinduet hvis tegningen kuttes, med ett-klikks løsning: Hel side (0 mm marg), snu arket, større ark eller mindre målestokk.",
         "Bruk PUBLISH for å eksportere flere layouter samlet, eller ETRANSMIT for å pakke DWG, DXF, F2D, rasterunderlag og en innholdsliste i ett ZIP-arkiv.",
         "Fil › Eksporter alle som PDF… (EXPORTALLPDF) eksporterer alle åpne tegninger: hvert ark du har satt opp, blir sin egen side i sin egen papirstørrelse og retning. Urørte standardark utelates, og dialogen sier hvor mange sider PDF-en får."
       ]
@@ -716,7 +716,7 @@
         "Utdata › Ark og publisering › Ark (LAYOUT) viser oversikten over arkene dine. Desk2D starter hver tegning med to automatiske ark; gi nytt navn til et ark eller legg til et visningsvindu, så blir det ditt eget.",
         "MVIEW plasserer et visningsvindu med musen: klikk på to hjørner på arket. Hjørnene fester seg til arkkanten, margen, tittelfeltet og andre visningsvinduer. Skriv 50 for 1:50 eller FIT for automatisk målestokk; ARRANGE fyller arket med jevnt fordelte visningsvinduer. Enter eller Esc avslutter.",
         "VPLAYER skjuler eller viser et lag i bare ett visningsvindu: skriv inn lagnavnet (f.eks. MOBLER). Skriv det igjen for å vise det. Fungerer også fra Modellrom – Desk2D bytter automatisk til arket.",
-        "PAGESETUP angir papirstørrelse, retning, målestokk, tittelfelt, arktittel og tegningsnummer. PLOTSTYLE angir pennetabellen: skjermfarge → papirfarge og pennetykkelse.",
+        "PAGESETUP setter papirformat, retning, målestokk, marger (Standard 10 mm eller Hel side 0 mm), tegningshode, tittel og tegningsnummer. PLOTSTYLE setter pennetabellen: skjermfarge → papirfarge og pennetykkelse.",
         "PUBLISH lagrer arkene du krysser av for som én samlet PDF (med PDF-lag). SHEETSET gjør det samme på tvers av flere tegninger, nummererer arkene og kan plassere en indekstabell på tegneflaten.",
         "Pakking og utveksling: ETRANSMIT lager en ZIP-fil med tegningen, DXF, pennetabeller og en filliste; TEMPLATE lagrer en .dwt (DWG-mal) og eventuelt en .f2dt; SAVEGIT lagrer et tekstformat for versjonskontroll (gjør aldri commit); DWGOUTMODERN lagrer DWG + DXF og viser hvilken DWG-versjon som ble skrevet."
       ],
@@ -963,7 +963,7 @@
         "Kjør ekte form-nesting i bakgrunnen (innvendige boltehull forblir låst til sin hoveddel), og velg deretter Eksporter plate-DXF per ark eller klikk Apply to Drawing (Bruk på tegning).",
         "Etter Apply to Drawing (Bruk på tegning) blir originalene liggende, så en fil med hele tegningen ville skjære hver del to ganger. Velg Bare plater til laseren: Knappen etter at du har brukt resultatet, Eksporter DXF/DWG/SVG (også som kommandoene DXFOUT, DWGOUT og SVGOUT), DWG + DXF, Send som ZIP, Satseksport, WBLOCK, Plott og Publiser PDF tilbyr det. Bare plater huskes for denne nestingen; Hele tegningen gjelder bare den ene filen. Del opp deler deler opp delene på platene. Lagre og Lagre som lagrer fortsatt hele tegningen.",
         "Sjekk før skjæring i nesting-vinduet teller linjer og buer som er tegnet to ganger (de ville blitt skåret to ganger), og fjerner dem med ett klikk (Fjern duplikater). Den viser hver kontur som ikke lukker seg, med årsaken, og holder et tittelfelt eller en tegningsramme utenfor nestingen (Nest den som del tar den med igjen). Eksporter plate-DXF skriver én DXF per plate, nullstilt i 0,0, i én ZIP.",
-        "Emner bruker merketeksten inne i emnet eller blokkens navn og beholder rekkefølgen fra tegningen. Hver platefane viser hvilke og hvor mange emner som ligger på platen, og Eksporter PDF lager en flersidig plateoversikt med platenumre og antall pr. plate. Platestørrelse, avstand og Fyll plate huskes ved gjenåpning, + Legg til filer beholder den aktive tegningen sammen med filene, små overkryss i hjørner kappes til riktig hjørne, og å slå av Behold hull viser en tydelig advarsel."
+        "Deler bruker tekst ved eller inne i delen eller blokknavnet (tvetydig tekst beholder nummeret, og du kan gi nytt navn til hver del direkte) og beholder rekkefølgen i tegningen. Plate-DXF beholder delenes egne lag og farger (f.eks. CUT og HOLES) som standard, legger platekanten på NEST_SHEET og merker på NEST_LABELS som egne valg du kan slå av, og har samlet NESTED-lag som valg. Snarveien Kun plater (DXF) etter Bruk gir samme 0,0-koordinater uten overlappende plater. Antall, merkevalg, platestørrelse, avstand, Fyll plate og lagvalg huskes når du åpner igjen for samme deler, og vinduet sier fra hvis delene er endret."
       ]
     },
     "nesting-remnant": {
@@ -1028,11 +1028,12 @@
       ]
     },
     "ai-to-laser-studio": {
-      "title": "AI → Laser Studio – Illustrator (.ai) til laserklare filer (AILASER)",
+      "title": "Illustrator → Laser Studio – Illustrator-filer (.ai) til laserklare filer (AILASER)",
       "summary": "Klargjør komplekse Adobe Illustrator- (.ai), SVG-, PDF- eller åpne CAD-tegninger automatisk for laserskjæring uten detaljtap: lag-/operasjonskartlegging (CUT / SCORE / ENGRAVE), lukking av mikrospalter, sammenslåing av overlapp, automatiske sjablongbroer på frittstående øyer, jevn tangentiell buetilpasning og 1-klikks DXF-/SVG-eksport.",
       "keywords": [
         "ai",
         "illustrator",
+        "ai → laser",
         "ailaser",
         "laser",
         "cut",
@@ -1056,7 +1057,7 @@
         "sammenlign"
       ],
       "steps": [
-        "Åpne Verktøy → AI → Laser (eller skriv AILASER / AILASERSTUDIO). Med en åpen tegning eller valgte objekter lastes den umiddelbart; på en tom tegning klikker du + Legg til filer eller slipper én eller flere .ai-/.svg-/.pdf-filer.",
+        "Åpne Verktøy → Illustrator → Laser (eller skriv AILASER / AILASERSTUDIO). Med en åpen tegning eller valgte objekter lastes den umiddelbart; på en tom tegning klikker du + Legg til filer eller slipper én eller flere .ai-/.svg-/.pdf-filer.",
         "Sammenlign Før og Etter side ved side eller med skyveknappen. Vis endringer (på som standard) toner ned alt som forble uendret i Etter og fremhever bare det som ble endret – fjernede dobbeltkutt (stiplet, ✕), lukkede spalter og sammenslåtte segmenter (○), baner flyttet til SCORE/ENGRAVE (◇), reparerte eller sammenslåtte konturer (□), tillagte brofester (■) og punkter som fortsatt krever oppmerksomhet (▲) – hver med egen farge, linjestil og symbol. Utjevnede baner (kurver omgjort til buer, prikket) er også en egen kategori. Klikk på en tegnforklaringsbrikke for å skjule eller vise en kategori; slå av Vis endringer for vanlige CUT/SCORE/ENGRAVE-farger. I Før forklarer tegnforklaringen også problemmerkene i originalen: frittstående øyer (stiplet lilla), åpne ender (røde prikker) og krysninger (oransje ringer).",
         "Klikk på en hvilken som helst linje i endringsoppsummeringen (for eksempel «Fjernet 1 duplikat…») for å zoome Før og Etter nøyaktig til stedet der det skjedde; klikk en gang til for å hoppe til neste sted (1/3, 2/3 …). Trykk Esc eller Tilpass alt for å fjerne markeringen og zoome ut.",
         "Kontroller statusoversikten (Åpne kutt, Krysninger, Øyer, Tilpassede buer, Noder, Størrelse i mm) og overstyr eventuelle Illustrator-lagroller direkte (Auto / CUT / SCORE / ENGRAVE / Ignorer).",

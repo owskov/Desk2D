@@ -5538,6 +5538,12 @@ body {
   flex-direction: column;
   gap: 1px;
 }
+.nest-part-name-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
 .nest-part-name {
   font-size: 11.5px;
   font-weight: 600;
@@ -5545,6 +5551,54 @@ body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  cursor: text;
+  flex: 1;
+  min-width: 0;
+}
+.nest-part-name:hover {
+  text-decoration: underline dotted var(--text-muted);
+}
+.nest-part-rename-btn {
+  flex-shrink: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 0 3px;
+  font-size: 11px;
+  line-height: 1;
+  border-radius: 3px;
+  opacity: 0.65;
+}
+.nest-part-rename-btn:hover,
+.nest-part-rename-btn:focus-visible {
+  opacity: 1;
+  color: var(--text-main);
+  background: var(--bg-hover);
+}
+.nest-part-name-input {
+  width: 100%;
+  min-width: 80px;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  background: var(--bg-input);
+  color: var(--text-main);
+}
+.nest-parts-changed-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  margin-bottom: 6px;
+  border: 1px solid var(--amber);
+  border-radius: 6px;
+  font-size: 11.5px;
+  color: var(--text-main);
+  background: var(--bg-panel-alt);
 }
 .nest-part-idx {
   font-family: var(--font-mono);
@@ -6097,6 +6151,21 @@ body {
 }
 .nest-layer-q.pending {
   border-color: var(--amber);
+}
+.nest-layer-q.pending.pulse {
+  box-shadow: 0 0 0 2px var(--amber);
+}
+.nest-layer-pending-callout {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 1px solid var(--amber);
+  border-radius: 6px;
+  background: var(--bg-panel-alt);
+  color: var(--amber);
+  font-size: 11.5px;
+  font-weight: 600;
 }
 .nest-layer-q-text {
   flex: 1;
@@ -12351,6 +12420,20 @@ div.ribbon-smart-wide {
   background: rgba(34, 197, 94, 0.08);
 }
 
+.plot-precheck-chip .mini-btn {
+  flex: 0 0 auto;
+  height: auto;
+  min-height: 24px;
+  line-height: 1.25;
+  padding: 3px 9px;
+  white-space: normal;
+  text-align: center;
+}
+
+.plot-precheck-chip.plot-dim-legibility {
+  flex-wrap: wrap;
+}
+
 .plot-precheck-chip.plot-dim-legibility > span {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -13474,6 +13557,28 @@ div.ribbon-smart-wide {
   }
 }
 
+/* insert-feltvaerdier-01: field values in the INSERT dialog and the value box at each new copy. */
+.insert-fields {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px 8px;
+  margin: 2px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.insert-fields legend { padding: 0 4px; font-size: 12px; color: var(--text-muted); }
+.modal-body .insert-fields .insert-field-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 8px; align-items: center; text-align: left; }
+.insert-field-row > span { min-width: 0; overflow-wrap: anywhere; }
+.insert-field-tag { font-size: 11px; color: var(--text-muted); }
+.insert-field-note { font-size: 11px; color: var(--text-muted); font-style: normal; }
+.insert-field-fixed { color: var(--text-muted); }
+.block-field-box { display: flex; flex-direction: column; gap: 4px; }
+.block-field-title { font-size: 11.5px; font-weight: 600; }
+.block-field-row { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 6px; align-items: center; font-size: 11.5px; }
+.block-field-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.block-field-row .constraint-inline-input { width: 100%; min-width: 0; }
+.block-field-ask { font-size: 11px; }
 /* Floating cards over the drawing pass clicks, snap, preview, right-click, wheel and pan through outside controls (besked-sluger-01). */
 .floating-card-slot,
 .desktop-nudge-toast,

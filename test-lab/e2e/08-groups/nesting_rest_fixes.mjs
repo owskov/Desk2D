@@ -95,6 +95,84 @@ function buildExtraPartDxf() {
   ].map(String).join('\r\n') + '\r\n';
 }
 
+function buildFokusWorkshopDxf() {
+  return [
+    '0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1015', '9', '$INSUNITS', '70', 4, '0', 'ENDSEC',
+    '0', 'SECTION', '2', 'TABLES',
+    '0', 'TABLE', '2', 'LAYER', '70', 5,
+    '0', 'LAYER', '2', '0', '70', 0, '62', 7, '6', 'CONTINUOUS',
+    '0', 'LAYER', '2', 'SKAR', '70', 0, '62', 1, '6', 'CONTINUOUS',
+    '0', 'LAYER', '2', 'HAL', '70', 0, '62', 3, '6', 'CONTINUOUS',
+    '0', 'LAYER', '2', 'TEKST', '70', 0, '62', 7, '6', 'CONTINUOUS',
+    '0', 'ENDTAB', '0', 'ENDSEC',
+    '0', 'SECTION', '2', 'ENTITIES',
+    // Part 1: Vinkelbeslag (220x140) with 2 holes on HAL + nearby text below
+    ...closedRect(0, 0, 220, 140, 'SKAR'),
+    ...circle(40, 70, 10, 'HAL'),
+    ...circle(180, 70, 10, 'HAL'),
+    '0', 'TEXT', '8', 'TEKST', '10', 30, '20', -24, '30', 0, '40', 10, '1', 'Vinkelbeslag',
+    // Part 2: Bundplade (200x130) with 1 hole on HAL + nearby text above
+    ...closedRect(300, 0, 200, 130, 'SKAR'),
+    ...circle(400, 65, 14, 'HAL'),
+    '0', 'TEXT', '8', 'TEKST', '10', 340, '20', 145, '30', 0, '40', 10, '1', 'Bundplade',
+    // Parts 3 & 4: Two 90x90 plates with ambiguous shared text between them
+    ...closedRect(0, 220, 90, 90, 'SKAR'),
+    ...closedRect(120, 220, 90, 90, 'SKAR'),
+    '0', 'TEXT', '8', 'TEKST', '10', 95, '20', 260, '30', 0, '40', 8, '1', 'Staal 3mm',
+    '0', 'ENDSEC', '0', 'EOF',
+  ].map(String).join('\r\n') + '\r\n';
+}
+
+function parseDxfSimple(raw) {
+  const lines = raw.replace(/\r\n/g, '\n').split('\n');
+  const pairs = [];
+  for (let i = 0; i + 1 < lines.length; i += 2) pairs.push([lines[i].trim(), lines[i + 1]]);
+  const layers = new Map();
+  const entities = [];
+  let section = null;
+  let inLayerTab = false;
+  let curLayer = null;
+  let curEnt = null;
+  for (let i = 0; i < pairs.length; i++) {
+    const [c, vRaw] = pairs[i];
+    const v = vRaw.trim();
+    if (c === '0' && v === 'SECTION') {
+      section = pairs[i + 1]?.[1]?.trim() ?? null;
+      continue;
+    }
+    if (c === '0' && v === 'ENDSEC') {
+      if (curEnt) { entities.push(curEnt); curEnt = null; }
+      if (curLayer) { layers.set(curLayer.name, curLayer); curLayer = null; }
+      section = null;
+      inLayerTab = false;
+      continue;
+    }
+    if (section === 'TABLES') {
+      if (c === '0' && v === 'TABLE' && pairs[i + 1]?.[1]?.trim() === 'LAYER') { inLayerTab = true; continue; }
+      if (c === '0' && v === 'ENDTAB') { if (curLayer) { layers.set(curLayer.name, curLayer); curLayer = null; } inLayerTab = false; continue; }
+      if (inLayerTab) {
+        if (c === '0' && v === 'LAYER') { if (curLayer) layers.set(curLayer.name, curLayer); curLayer = { name: '', color: 7 }; continue; }
+        if (curLayer && c === '2') curLayer.name = v;
+        if (curLayer && c === '62') curLayer.color = Math.abs(Number(v));
+      }
+    }
+    if (section === 'ENTITIES') {
+      if (c === '0') {
+        if (curEnt) entities.push(curEnt);
+        curEnt = { type: v, layer: '0', xs: [], ys: [], text: '' };
+        continue;
+      }
+      if (!curEnt) continue;
+      if (c === '8') curEnt.layer = v;
+      else if (c === '10' || c === '11') curEnt.xs.push(Number(v));
+      else if (c === '20' || c === '21') curEnt.ys.push(Number(v));
+      else if (c === '40' && curEnt.type === 'CIRCLE') curEnt.r = Number(v);
+      else if (c === '1') curEnt.text = vRaw;
+    }
+  }
+  return { layers, entities };
+}
+
 export default {
   id: 'nesting_rest_fixes',
   title: '2D Nesting: crossing corners, Keep holes warning, remembered choices, + Add Files, part names in file order & overview PDF',
@@ -238,6 +316,130 @@ export default {
         await closeNesting();
         return `Warning shown ("${bannerText.slice(0, 80)}") and cleared via 1-click re-enable`;
       });
+
+      await recordStep(
+        'C · Fokus Nesting',
+        'Workshop SKAR/HAL DXF › layer callout/Cancel › nearby names & rename › reopen memory › Sheet DXF layers/NEST_SHEET/NEST_LABELS › Apply & Sheets-only (0,0)',
+        'Preserved SKAR/HAL layers & colors, separate NEST_SHEET/NEST_LABELS, Answer ↑ jump, Cancel closes directly, nearby names + rename, remembered qty/labels, zeroed non-overlapping shortcut DXF',
+        async () => {
+          await openFile('fokus-workshop.dxf', buildFokusWorkshopDxf());
+          await openNesting();
+
+          // 5) Pending layer callout next to Export/Apply + Answer ↑ + Cancel closes immediately
+          const pending = page.getByTestId('nest-layer-pending');
+          await pending.waitFor({ state: 'visible', timeout: 10000 });
+          assert((await pending.innerText()).includes('HAL'), `Pending callout should name HAL: ${await pending.innerText()}`);
+          assert(await page.getByTestId('nest-layer-jump-btn').isVisible(), 'Answer ↑ jump button visible');
+          assert(await page.getByTestId('nest-export-dxf-btn').isDisabled(), 'Export disabled until HAL answered');
+          await page.getByTestId('nest-cancel-btn').click();
+          await page.waitForFunction(() => !document.querySelector('.nest-studio-modal'), null, { timeout: 8000 });
+
+          // Reopen and answer HAL -> Cut as holes, verify question text updates to confirmed state
+          await openNesting();
+          await page.getByTestId('nest-layer-jump-btn').click();
+          const halQ = page.locator('[data-testid="nest-layer-q"][data-layer="HAL"]');
+          await halQ.getByTestId('nest-layer-cut').click();
+          await page.waitForFunction(() => !document.querySelector('[data-testid="nest-layer-pending"]'), null, { timeout: 8000 });
+          const halConfirmedText = await halQ.innerText();
+          assert(!/until you choose/i.test(halConfirmedText), `Answered HAL card should clear pending wording, got "${halConfirmedText}"`);
+
+          // 3) Nearby text suggested (Vinkelbeslag, Bundplade), ambiguous text kept numbered; inline rename Part #3 -> Washer_A
+          const initialNames = (await page.locator('[data-testid="nest-part-row"] .nest-part-name').allInnerTexts()).map((t) => t.replace(/^#\d+\s*/, '').trim());
+          assert(initialNames[0] === 'Vinkelbeslag' && initialNames[1] === 'Bundplade', `Nearby names expected, got ${JSON.stringify(initialNames)}`);
+          assert(!initialNames[2].includes('Staal') && !initialNames[3].includes('Staal'), `Ambiguous text must stay numbered: ${JSON.stringify(initialNames)}`);
+
+          await page.locator('[data-testid="nest-part-row"]').nth(2).getByTestId('nest-part-rename-btn').click();
+          const renameInput = page.getByTestId('nest-part-name-input');
+          await renameInput.fill('Washer_A');
+          await renameInput.press('Enter');
+          const renamedText = await page.locator('[data-testid="nest-part-row"]').nth(2).locator('.nest-part-name').innerText();
+          assert(renamedText.includes('Washer_A'), `Renamed part visible in list: ${renamedText}`);
+
+          // 4) Set multi-sheet sizes/quantities + turn Labels OFF, close & reopen -> verify remembered
+          await page.getByTestId('nest-sheet-w').fill('500');
+          await page.getByTestId('nest-sheet-w').press('Enter');
+          await page.getByTestId('nest-sheet-h').fill('350');
+          await page.getByTestId('nest-sheet-h').press('Enter');
+          const qtyInputs = page.locator('[data-testid="nest-part-qty"]');
+          await qtyInputs.nth(0).fill('3');
+          await qtyInputs.nth(0).press('Enter');
+          await qtyInputs.nth(1).fill('2');
+          await qtyInputs.nth(1).press('Enter');
+          await qtyInputs.nth(2).fill('2');
+          await qtyInputs.nth(2).press('Enter');
+
+          const previewLabelsBox = page.locator('.nest-view-controls input[type="checkbox"]').first();
+          if (await previewLabelsBox.isChecked()) await previewLabelsBox.uncheck();
+
+          await page.getByTestId('nest-cancel-btn').click();
+          await page.waitForFunction(() => !document.querySelector('.nest-studio-modal'), null, { timeout: 8000 });
+          await openNesting();
+          assert((await page.locator('[data-testid="nest-part-qty"]').nth(0).inputValue()) === '3', 'Remembered qty=3 for Vinkelbeslag');
+          assert((await page.locator('[data-testid="nest-part-qty"]').nth(1).inputValue()) === '2', 'Remembered qty=2 for Bundplade');
+          assert(!(await page.locator('.nest-view-controls input[type="checkbox"]').first().isChecked()), 'Remembered preview Labels=false');
+          assert((await page.locator('[data-testid="nest-part-row"]').nth(2).locator('.nest-part-name').innerText()).includes('Washer_A'), 'Remembered renamed Washer_A');
+
+          // 1) Turn ON NEST_SHEET and NEST_LABELS in Options, export combined all-sheets DXF -> verify layers, colors, Washer_A, (0,0)
+          await page.getByTestId('nest-options-btn').click();
+          await page.getByTestId('nest-opt-dxf-frames').check();
+          await page.getByTestId('nest-opt-dxf-labels').check();
+          await page.getByTestId('nest-options-btn').click();
+
+          await page.waitForFunction(() => !document.querySelector('[data-testid="nest-export-dxf-btn"]')?.hasAttribute('disabled'), null, { timeout: 15000 });
+          const scopeSel = page.getByTestId('nest-export-scope');
+          if (await scopeSel.isVisible().catch(() => false)) {
+            await scopeSel.selectOption('combined');
+          }
+          const [dxfDl] = await Promise.all([
+            page.waitForEvent('download', { timeout: 15000 }),
+            page.getByTestId('nest-export-dxf-btn').click(),
+          ]);
+          const dxfText = await readFile(await dxfDl.path(), 'utf8');
+          const parsedDialog = parseDxfSimple(dxfText);
+          const skarCount = parsedDialog.entities.filter((e) => e.layer === 'SKAR').length;
+          const halCount = parsedDialog.entities.filter((e) => e.layer === 'HAL').length;
+          const sheetFrames = parsedDialog.entities.filter((e) => e.layer === 'NEST_SHEET');
+          const nestLabels = parsedDialog.entities.filter((e) => e.layer === 'NEST_LABELS');
+          assert(skarCount === 8, `Expected 8 SKAR outlines (3+2+2+1), got ${skarCount}`);
+          assert(halCount === 8, `Expected 8 HAL holes (3*2+2*1), got ${halCount}`);
+          assert(parsedDialog.layers.get('SKAR')?.color === 1, `SKAR color=1, got ${parsedDialog.layers.get('SKAR')?.color}`);
+          assert(parsedDialog.layers.get('HAL')?.color === 3, `HAL color=3, got ${parsedDialog.layers.get('HAL')?.color}`);
+          assert(sheetFrames.length >= 2, `Expected >=2 NEST_SHEET frames, got ${sheetFrames.length}`);
+          assert(nestLabels.some((e) => e.text.includes('Washer_A')), 'NEST_LABELS includes renamed Washer_A');
+          assert(!parsedDialog.entities.some((e) => e.layer === 'NESTED'), 'Default export must not flatten onto NESTED');
+          const frameXs = sheetFrames.flatMap((e) => e.xs);
+          const frameYs = sheetFrames.flatMap((e) => e.ys);
+          assert(Math.abs(Math.min(...frameXs)) < 1e-3 && Math.abs(Math.min(...frameYs)) < 1e-3, `Dialog Sheet 1 must start at (0,0), got (${Math.min(...frameXs)}, ${Math.min(...frameYs)})`);
+
+          // 2) Apply to drawing -> click "Export sheets only (DXF)" shortcut -> verify matching (0,0) coordinates & zero overlap
+          await page.getByTestId('nest-apply-btn').click();
+          await page.waitForFunction(() => !document.querySelector('.nest-studio-modal'), null, { timeout: 15000 });
+          await waitRaf(page);
+          const shortcutBtn = page.getByTestId('file-notice-nest-sheets');
+          await shortcutBtn.waitFor({ state: 'visible', timeout: 8000 });
+          const [shortDl] = await Promise.all([
+            page.waitForEvent('download', { timeout: 15000 }),
+            shortcutBtn.click(),
+          ]);
+          const shortText = await readFile(await shortDl.path(), 'utf8');
+          const parsedShort = parseDxfSimple(shortText);
+          assert(!parsedShort.entities.some((e) => e.type === 'VIEWPORT'), 'Shortcut DXF must have no Paper Space VIEWPORT');
+          const cutDialog = parsedDialog.entities.filter((e) => e.layer === 'SKAR' || e.layer === 'HAL');
+          const cutShort = parsedShort.entities.filter((e) => e.layer === 'SKAR' || e.layer === 'HAL');
+          assert(cutShort.length === cutDialog.length, `Shortcut cut count ${cutShort.length} === dialog ${cutDialog.length}`);
+          const dMinX = Math.min(...cutDialog.flatMap((e) => e.xs));
+          const dMinY = Math.min(...cutDialog.flatMap((e) => e.ys));
+          const dMaxX = Math.max(...cutDialog.flatMap((e) => e.xs));
+          const sMinX = Math.min(...cutShort.flatMap((e) => e.xs));
+          const sMinY = Math.min(...cutShort.flatMap((e) => e.ys));
+          const sMaxX = Math.max(...cutShort.flatMap((e) => e.xs));
+          assert(
+            Math.abs(dMinX - sMinX) < 1e-3 && Math.abs(dMinY - sMinY) < 1e-3 && Math.abs(dMaxX - sMaxX) < 1e-3,
+            `Shortcut coords (${sMinX.toFixed(1)},${sMinY.toFixed(1)}..${sMaxX.toFixed(1)}) must match dialog (${dMinX.toFixed(1)},${dMinY.toFixed(1)}..${dMaxX.toFixed(1)})`,
+          );
+          return `SKAR(${skarCount}) ACI=1, HAL(${halCount}) ACI=3, NEST_SHEET(${sheetFrames.length}), Washer_A renamed & remembered, shortcut matched (${sMinX.toFixed(1)},${sMinY.toFixed(1)}..${sMaxX.toFixed(1)})`;
+        },
+      );
 
       assert(
         guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
