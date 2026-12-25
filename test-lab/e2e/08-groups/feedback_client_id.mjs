@@ -9,6 +9,12 @@
 import fs from 'node:fs';
 import { CLIENT_LINE_RE } from '../feedback-client-id.mjs';
 
+// The line ends with the Service Worker state, which can change from "none" to "current" between two reads while a
+// worker takes control (more often on a busy PC). Both are healthy, so lines are compared without that difference;
+// "unknown" and "OLD CODE RUNNING" still count.
+const sameLine = (a, b) => typeof a === 'string' && typeof b === 'string' &&
+  a.replace(/ · SW (?:none|current)$/, ' · SW ok') === b.replace(/ · SW (?:none|current)$/, ' · SW ok');
+
 /** Read one STORED entry from a Desk2D ZIP (createZipArchive never compresses). */
 function readZipEntry(buf, wanted) {
   let eocd = -1;
@@ -84,7 +90,7 @@ export default {
           const clip = await page.evaluate(() => navigator.clipboard.readText());
           // Copy re-checks the Service Worker; the dialog then shows exactly what was copied.
           line = (await page.getByTestId('feedback-client-line').innerText()).trim();
-          assert(clip === line, `Clipboard should hold exactly the client line shown: "${clip}" vs "${line}"`);
+          assert(sameLine(clip, line), `Clipboard should hold exactly the client line shown: "${clip}" vs "${line}"`);
           lines[tag] = line;
 
           const desc = page.getByTestId('feedback-description');
@@ -92,7 +98,7 @@ export default {
           await page.keyboard.type('Hatch preview flickers. ');
           await page.keyboard.press('Control+V');
           const pasted = await desc.inputValue();
-          assert(pasted === `Hatch preview flickers. ${line}`, `Pasting into the description gave "${pasted}"`);
+          assert(pasted.startsWith('Hatch preview flickers. ') && sameLine(pasted.slice('Hatch preview flickers. '.length), clip), `Pasting into the description gave "${pasted}"`);
           return line;
         });
 
@@ -103,8 +109,9 @@ export default {
           const zip = fs.readFileSync(await download.path());
           const summary = readZipEntry(zip, 'summary.md') || '';
           const diag = JSON.parse(readZipEntry(zip, 'diagnostics.json') || '{}');
-          assert(summary.includes(`- **Client:** \`${line}\``), `summary.md must carry the client line:\n${summary.slice(0, 600)}`);
-          assert(diag.app?.client?.line === line, 'diagnostics.json must carry the client line');
+          const saved = /- \*\*Client:\*\* `([^`]+)`/.exec(summary)?.[1];
+          assert(sameLine(saved, line), `summary.md must carry the client line:\n${summary.slice(0, 600)}`);
+          assert(sameLine(diag.app?.client?.line, line), 'diagnostics.json must carry the client line');
           assert(diag.app.client.preview === enablePreview, 'diagnostics.json must carry the Preview setting');
 
           // Unticking Technical diagnostics keeps the line out of the report (only the user's own pasted text remains).
