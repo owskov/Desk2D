@@ -165,3 +165,19 @@ describe('F1 Help › Scripts (.scr)', () => {
     expect(r.doc.entities).toHaveLength(0);
   });
 });
+
+describe('F1 Help › Settings', () => {
+  it('LANGUAGE goes to the next of all 13 languages, and its label, description and message say so', async () => {
+    helpLine('v5-studio-production-tools', 'LANGUAGE switches the user interface to the next of the 13 languages');
+    const { tryStartV5Command } = await import('./v5Commands');
+    const { SUPPORTED_APP_LANGUAGES } = await import('@core/i18n');
+    const { COMMAND_CATALOG } = await import('@core/commands');
+    const r = tryStartV5Command('LANGUAGE', createBlankDocument('Lang'), new Set());
+    expect(r?.exportAction).toBe('toggleLanguage');
+    const log = (r?.logs ?? []).join('\n');
+    for (const lang of SUPPORTED_APP_LANGUAGES) expect(log).toContain(lang.toUpperCase());
+    const def = COMMAND_CATALOG.find((c) => c.name === 'LANGUAGE');
+    expect(def?.label).not.toMatch(/EN\/DA/);
+    expect(def?.description).not.toMatch(/English and Danish/);
+  });
+});
