@@ -67,6 +67,7 @@ import {
   startCommand,
   syncCommandStateWithDoc,
 } from '../../engine/commandRunner';
+import { readTypedAngle } from '../../engine/angleInput';
 
 export interface LispSymbol {
   __sym: string;
@@ -1492,10 +1493,14 @@ function runLispCommand(args: LispValue[], ctx: RuntimeCtx): LispValue {
     };
     if (ctx.activeCmd.name === 'TEXT' && ctx.activeCmd.step === 1 && ai + 2 < args.length) {
       const hVal = parseArgNum(arg);
-      const rotVal = parseArgNum(args[ai + 1]);
+      // The rotation is degrees as on the command line, also as text: "45-1/2" is 44.5 (vinkel-broek-og-valg-01).
+      const rotArg = args[ai + 1];
+      const rotText = typeof rotArg === 'string' && /^[+-]?[\d.(]/.test(rotArg.trim()) ? readTypedAngle(rotArg, ctx.doc.settings?.units ?? null) : null;
+      const rotVal = rotText ? rotText.value : parseArgNum(rotArg);
       if (hVal !== null && hVal > 0 && rotVal !== null && typeof args[ai + 2] === 'string') {
         const tweaked: ActiveCommandState = { ...ctx.activeCmd, numbers: [hVal, rotVal] };
-        const res = handleCommandInput(tweaked, args[ai + 2] as string, ctx.doc, null, 5, ctx.prevSelection);
+        const ran = handleCommandInput(tweaked, args[ai + 2] as string, ctx.doc, null, 5, ctx.prevSelection);
+        const res = rotText?.logs.length ? { ...ran, logs: [...rotText.logs, ...(ran.logs ?? [])] } : ran;
         const rejected = applyCmdResult(res, ctx, 'TEXT');
         advanceActiveCmd(ctx, res, rejected);
         ai += 2;

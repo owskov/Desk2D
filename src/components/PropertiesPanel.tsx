@@ -51,12 +51,15 @@ const DraftNumberInput: React.FC<{
   step: number;
   label?: string;
   disabled?: boolean;
+  /** Degrees (Rotation °, Start Deg, Grain (°)): 45-1/2 is never read as a fraction there. */
+  angle?: boolean;
   onCommit: (v: number) => void;
-}> = ({ value, step, label, disabled, onCommit }) => (
+}> = ({ value, step, label, disabled, angle, onCommit }) => (
   <CommitNumberInput
     aria-label={label}
     step={step}
     disabled={disabled}
+    angle={angle}
     value={Number(value.toFixed(4))}
     cancelOnEscape
     onCommit={(v) => {
@@ -327,7 +330,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     return (
       <div className="prop-row" key={label} title={title}>
         <label>{shown}</label>
-        <DraftNumberInput value={val} step={step} label={shown} disabled={singleLocked} onCommit={onChange} />
+        <DraftNumberInput value={val} step={step} label={shown} disabled={singleLocked} angle={/°|\bDeg$/.test(label)} onCommit={onChange} />
       </div>
     );
   };
@@ -873,6 +876,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     <DraftNumberInput
                       value={single.cutListMeta?.grainAngleDeg ?? 0}
                       step={90}
+                      angle
                       disabled={singleLocked}
                       onCommit={(v) =>
                         updateSingle((c) => {

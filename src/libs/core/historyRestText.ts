@@ -119,6 +119,11 @@ const TEMPLATES: readonly Template[] = [
     '{raw} was read as {whole} and {frac} = {value}.', ['raw', 'whole', 'frac', 'value']],
   [re(`([-+]?\\d+-\\d+/\\d+) was calculated as (\\d+) minus (\\d+/\\d+) = ${NUM}\\. For \\2 and \\3, type \\2\\+\\3\\.`),
     '{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.', ['raw', 'whole', 'frac', 'value']],
+  // vinkel-broek-og-valg-01: <45 typed as an angle lock, and the bare number typed after it (angleInput.ts).
+  [/^Invalid input (".*"): there is no angle lock with <\. Type the length and the angle together, for example @10<(.+)\.$/s,
+    'Invalid input {input}: there is no angle lock with <. Type the length and the angle together, for example @10<{angle}.', ['input', 'angle']],
+  [/^(.+?) was not used as a length toward the cursor, because there is no angle lock with <(.+)\. Type @\1<\2\.$/s,
+    '{value} was not used as a length toward the cursor, because there is no angle lock with <{angle}. Type @{value}<{angle}.', ['value', 'angle']],
   // bank-f-033-02: the drawing results. The command, its mode in parentheses (2P, TTR, SER …) and the sizes
   // (R=…, Ø=…, rx=…) stay as written.
   [/^(CIRCLE|ARC)( \([A-Za-z0-9]+\)|) created \(((?:R|Ø)=[^()]*)\)\.$/, (m) => `${m[1]}{mode} created ({size}).`, ['', 'mode', 'size']],

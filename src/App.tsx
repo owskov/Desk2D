@@ -14,6 +14,7 @@ import { DXF_CONFIRM_BYTES } from '@core/dxfPreflight';
 import { mapSpaceEntities } from '@core/spaceEntities';
 import { isEarlierBuiltinWord, isOwnCommandWord, unavailableCommandLines } from '@core/commandWords';
 import { useDxfOpenDialog } from './components/DxfOpenDialog';
+import { svgImportHasLosses, svgImportSummary, useSvgImportDialog } from './components/SvgImportDialog';
 import { readStartupPreferences, saveStartupPreferences, type StartupPreferences } from '@core/startupPreferences';
 import { placeOpenedTab } from '@core/startDrawingTab';
 import { agentDrawingTabName, isUntitledDrawingName, nextUntitledDrawingName, untitledDrawingBase } from '@core/untitledDrawing';
@@ -425,6 +426,7 @@ import {
   switchPlaceBlockSymbol,
   syncCommandStateWithDoc,
 } from './engine/commandRunner';
+import { isAngleInputStep } from './engine/angleInput';
 import { createWireTablePlacementState, resolveInterruptingCommand } from './engine/symbolDomainCommands';
 import { createNestRemnantPickState, NEST_REMNANT_CMD, NEST_REMNANT_FROM_DIALOG } from './engine/nestRemnantCommand';
 import {
@@ -543,6 +545,14 @@ import {
   type ExternalPasteText,
 } from '@core/externalPaste';
 import { clipboardUnitsOf, planPasteUnits, scalePayloadForUnits, type ClipboardUnits } from '@core/pasteUnits';
+import {
+  clipboardLinetypesOf,
+  collectLinetypeKeys,
+  PASTE_LINETYPE_NOTE,
+  planPasteLinetypes,
+  XATTACH_LINETYPE_NOTE,
+  type ClipboardLinetypes,
+} from '@core/linetypePatterns';
 import { dxfTooLargeText, errorReportOfferText } from '@core/openErrorText';
 import { trBi } from '@core/i18n';
 
@@ -834,6 +844,8 @@ interface ClipboardPayload {
   cutFromBedit?: BeditTabSession['fields'];
   /** Units of the drawing the objects came from (kopi-enheder-01): Paste converts them to the target's units. */
   units?: ClipboardUnits;
+  /** Linetype lengths of the drawing the objects came from (linjetype-skala-03). */
+  linetypes?: ClipboardLinetypes;
   pasteCount: number;
 }
 
@@ -1341,7 +1353,8 @@ export const App: React.FC = () => {
   const [commaQuestion, setCommaQuestion] = useState<{ raw: string; meta?: CommandPointMeta; fromCursorField: boolean } | null>(null);
   // broek-indtastning-01: a whole number just ended with Space ("6" of "6 3/4"), so a fraction typed next is not
   // used as a second point.
-  const spaceWholeRef = useRef<{ text: string; command: string } | null>(null);
+  // An angle step suggests 45+1/2, because 45-1/2 there is 44.5 (vinkel-broek-og-valg-01).
+  const spaceWholeRef = useRef<{ text: string; command: string; angle: boolean } | null>(null);
   // Academy Mode (Preview, off by default): the short guide video for the command just started.
   const [academyMode, setAcademyMode] = useState<boolean>(() => readAcademyMode());
   const academyActive = isAcademyModeActive(showPreviewFeatures, academyMode);
@@ -5915,6 +5928,7 @@ export const App: React.FC = () => {
    */
   const [importProgress, setImportProgress] = useState<DrawingImport | null>(null);
   const { checkDxf, dxfDialog } = useDxfOpenDialog(uiLang === 'da');
+  const { askSvgSize, svgDialog } = useSvgImportDialog();
   const largeDxfQueue = useRef(Promise.resolve());
   // A second large import can still parse and be cancelled while the first builds its display index.
   const scenePreparation = useRef(Promise.resolve());
@@ -6470,13 +6484,19 @@ export const App: React.FC = () => {
         // Mouse-first placement with ghost + OSNAP; Enter puts it at 0,0 so drawings sharing coordinates line up.
         // A drawing in other units is attached at its real size (kopi-enheder-01), about 0,0 like the paste.
         const unitPlan = planPasteUnits(clipboardUnitsOf(refDoc.settings), liveDoc.settings, undefined, 'XATTACH');
-        const xr = createXrefFromDocument(liveDoc, refDoc, file.name, { x: 0, y: 0 }, unitPlan.factor);
-        const placeState = createXrefPlaceState(xr, file.name);
+        const attached = createXrefFromDocument(liveDoc, refDoc, file.name, { x: 0, y: 0 }, unitPlan.factor);
+        // linjetype-skala-03: the attached drawing's linetype lengths, as far as this drawing's rule allows.
+        const ltPlan = planPasteLinetypes(clipboardLinetypesOf(refDoc.settings), liveDoc.settings, unitPlan.factor, collectLinetypeKeys(attached.entities, refDoc.layers));
+        const xr = ltPlan.ltscaleFactor !== 1 && Number.isFinite(ltPlan.ltscaleFactor) && ltPlan.ltscaleFactor > 0
+          ? { ...attached, entities: attached.entities.map((e) => ({ ...e, ltscale: (e.ltscale > 0 ? e.ltscale : 1) * ltPlan.ltscaleFactor })) }
+          : attached;
+        const placeState = createXrefPlaceState(xr, file.name, ltPlan.patterns);
         setActiveCommand(placeState);
         // Move focus off the Ribbon/file picker so a plain Enter means "0,0" and never re-opens the picker.
         setTimeout(() => cliInputRef.current?.focus(), 0);
         appendLogs([
           ...(unitPlan.kind === 'same' ? [] : [unitPlan.line]),
+          ...(ltPlan.note ? [XATTACH_LINETYPE_NOTE] : []),
           ...(replacedLine ? [replacedLine] : []),
           `XATTACH: Loaded "${file.name}" (${xr.entities.length} objects). ${placeState.prompt}`,
         ]);
@@ -6548,6 +6568,7 @@ export const App: React.FC = () => {
       dimStyles: neededDimStyles,
       cutFromBedit: includesField ? fields : undefined,
       units: clipboardUnitsOf(doc.settings, currentTab.tabId),
+      linetypes: clipboardLinetypesOf(doc.settings),
       pasteCount: 0,
     });
     if (!cutSelection) appendLogs([`Copied ${ents.length} ${ents.length === 1 ? 'object' : 'objects'} to clipboard.`]);
@@ -6635,8 +6656,16 @@ export const App: React.FC = () => {
     const step = doc.settings.gridSpacing || 20;
     const offset = external ? 0 : step * nextPasteIdx;
 
+    // linjetype-skala-03: dashes keep their length as far as this drawing's linetype rule allows (else one line says so).
+    const samePasteTab = copied.units?.sourceKey !== undefined && copied.units.sourceKey === currentTab.tabId;
+    const ltPlan = samePasteTab
+      ? { ltscaleFactor: 1 }
+      : planPasteLinetypes(copied.linetypes, doc.settings, unitPlan.factor, collectLinetypeKeys(clipboard.entities, clipboard.layers, clipboard.blocks));
+    const ltFactor = Number.isFinite(ltPlan.ltscaleFactor) && ltPlan.ltscaleFactor > 0 ? ltPlan.ltscaleFactor : 1;
+    const withLtscale = <E extends CadEntity>(e: E): E => (ltFactor === 1 ? e : { ...e, ltscale: (e.ltscale > 0 ? e.ltscale : 1) * ltFactor });
+
     // Shared clone+remap: remaps associative refs within pasted set, drops refs to unpasted originals, and assigns fresh groupIds!
-    const pasted = cloneEntitySetWithRemap(clipboard.entities, (e) => translateEntity(cloneEntity(e, false), offset, offset), fieldIds);
+    const pasted = cloneEntitySetWithRemap(clipboard.entities, (e) => withLtscale(translateEntity(cloneEntity(e, false), offset, offset)), fieldIds);
 
     if (!external) setClipboard((prev) => (prev ? { ...prev, pasteCount: nextPasteIdx } : null));
     commitDocChange((d) => {
@@ -6657,7 +6686,10 @@ export const App: React.FC = () => {
       if (!d.activeTraceId && missingBlocks.length > 0) {
         nextBlocks = { ...d.blocks };
         for (const [bName, bDef] of missingBlocks) {
-          if (!nextBlocks[bName]) nextBlocks[bName] = JSON.parse(JSON.stringify(bDef));
+          if (!nextBlocks[bName]) {
+            const copy = JSON.parse(JSON.stringify(bDef)) as BlockDefinition;
+            nextBlocks[bName] = ltFactor === 1 ? copy : { ...copy, entities: copy.entities.map(withLtscale) };
+          }
         }
       }
       const existingStyleNames = new Set((d.textStyles ?? []).map((s) => s.name.toLowerCase()));
@@ -6676,10 +6708,16 @@ export const App: React.FC = () => {
         textStyles: extraStyles.length > 0 ? [...(d.textStyles ?? []), ...extraStyles] : d.textStyles,
         dimStyles: extraDimStyles.length > 0 ? [...(d.dimStyles ?? []), ...extraDimStyles] : d.dimStyles,
         blocks: nextBlocks,
+        ...(ltPlan.patterns && !d.activeTraceId
+          ? { settings: { ...d.settings, linetypePatterns: { ...ltPlan.patterns, ...d.settings.linetypePatterns } } }
+          : {}),
         entities: [...d.entities, ...pasted],
       };
     }, true);
-    const unitLine = unitPlan.kind === 'same' ? [] : [unitPlan.line];
+    const unitLine = [
+      ...(unitPlan.kind === 'same' ? [] : [unitPlan.line]),
+      ...(ltPlan.note ? [PASTE_LINETYPE_NOTE] : []),
+    ];
     if (!doc.activeTraceId) {
       setSelectedIds(new Set(pasted.map((e) => e.id)));
       appendLogs([`Pasted ${pasted.length} ${pasted.length === 1 ? 'object' : 'objects'}.`, ...unitLine]);
@@ -6747,7 +6785,9 @@ export const App: React.FC = () => {
     } catch {
       source = null;
     }
-    const payload = source ? { ...payloadFromDocument(source), units: clipboardUnitsOf(source.settings) } : null;
+    const payload = source
+      ? { ...payloadFromDocument(source), units: clipboardUnitsOf(source.settings), linetypes: clipboardLinetypesOf(source.settings) }
+      : null;
     if (!source || !payload || payload.entities.length === 0) {
       showPasteNotice(externalPasteFailedMessage(kind, uiLang), externalPasteFailedMessage(kind, 'en'), true);
       return;
@@ -6778,6 +6818,49 @@ export const App: React.FC = () => {
       handleZoomWindow(fit[0], fit[1]);
     }
   }, [doc, uiLang, pasteClipboardPayload, showPasteNotice, handleZoomWindow]);
+
+  /** SVGIMPORT: size question, then the objects join this drawing, selected and in view (AGENTS.md §7.3). */
+  const handleSvgImportFile = useCallback(async (f: File) => {
+    const svgText = await f.text();
+    const targetUnits = doc.settings.units;
+    const choice = await askSvgSize(f.name, svgText, targetUnits);
+    if (!choice) {
+      appendLogs([`SVGIMPORT: "${f.name}" was not imported (cancelled).`]);
+      return;
+    }
+    const res = importSvgToCadDocument(svgText, f.name.replace(/\.svg$/i, ''), {
+      targetUnits, dpi: choice.dpi, scaleFactor: choice.scaleFactor,
+    });
+    commitDocChange((d) => {
+      const merged: CadDocument = {
+        ...d,
+        layers: [
+          ...d.layers,
+          ...res.doc.layers.filter((nl) => !d.layers.some((el) => el.name === nl.name)),
+        ],
+        entities: [...d.entities, ...res.doc.entities],
+      };
+      return d.settings.enforcePure2D ? enforcePure2DDocument(merged).doc : merged;
+    }, true);
+    recordUsageFileOpen('svg');
+    appendLogs([
+      `SVGIMPORT: Imported "${f.name}" (${res.entityCount} ${res.entityCount === 1 ? 'entity' : 'entities'}, ${res.layersCreated.length} ${res.layersCreated.length === 1 ? 'layer' : 'layers'}).`,
+      ...svgImportSummary(res, (t) => t, (t, v) => trFmt(t, v, 'en'), 'en-US'),
+      ...res.warnings.map((w) => `SVGIMPORT warning: ${w}`),
+    ]);
+    if (svgImportHasLosses(res)) {
+      setFileNotice(svgImportSummary(res, (t) => trUi(t, uiLang), (t, v) => trFmt(t, v, uiLang), trUi('en-US', uiLang)).join('\n'));
+    }
+    const ids = res.doc.entities.map((e) => e.id);
+    if (ids.length > 0) {
+      setSelectedIds(new Set(ids));
+      const win = boundsOfEntities({ ...doc, entities: res.doc.entities }, ids);
+      if (win) {
+        const fit = fitWindowInCurrentCanvas(boundsToPaddedWindow({ minX: win[0].x, minY: win[0].y, maxX: win[1].x, maxY: win[1].y }, 20));
+        handleZoomWindow(fit[0], fit[1]);
+      }
+    }
+  }, [doc, askSvgSize, commitDocChange, appendLogs, uiLang, setSelectedIds, handleZoomWindow]);
 
   const handlePasteClip = useCallback(() => {
     if (doc.activeSpace !== 'model') {
@@ -8220,7 +8303,7 @@ export const App: React.FC = () => {
       const spaceWhole = spaceWholeRef.current;
       spaceWholeRef.current = null;
       if (spaceWhole && activeCommand && activeCommand.name === spaceWhole.command && !origin?.pasted && !isCommandTextStep(activeCommand)) {
-        const split = spaceSplitFraction(spaceWhole.text, rawInput, doc.settings.units);
+        const split = spaceSplitFraction(spaceWhole.text, rawInput, spaceWhole.angle ? null : doc.settings.units);
         if (split) {
           appendLogs([trFmt('{v0} was not used: a space ends the input like Enter, so {v1} was entered on its own. Type {v2} without a space. Ctrl+Z undoes a point that was placed.',
             { v0: split.rest, v1: split.whole, v2: split.suggestion }, uiLang)]);
@@ -8228,7 +8311,7 @@ export const App: React.FC = () => {
         }
       }
       if (origin?.space && activeCommand && !isCommandTextStep(activeCommand)) {
-        spaceWholeRef.current = { text: rawInput.trim(), command: activeCommand.name };
+        spaceWholeRef.current = { text: rawInput.trim(), command: activeCommand.name, angle: isAngleInputStep(activeCommand) };
       }
       // Typed text, and a pasted single value such as 12,5 (also with a line break from a spreadsheet cell), use the choice.
       if (!origin?.pasted || isSinglePastedValue(rawInput)) { submitTypedInput(origin?.pasted ? rawInput.trim() : rawInput, inputMeta, false); return; }
@@ -8987,8 +9070,16 @@ export const App: React.FC = () => {
         if (!nativeDxf && lower.endsWith('.svg')) {
           const svgText = await file.text();
           if (getAppUpdateState().status === 'installing') return;
+          // The size is shown in mm before anything is placed (svg-import-kurver-01).
+          const choice = await askSvgSize(file.name, svgText, doc.settings.units);
+          if (!choice) {
+            appendLogs([`Opening "${file.name}" was cancelled.`]);
+            return;
+          }
           const res = importSvgToCadDocument(svgText, file.name.replace(/\.svg$/i, ''), {
             targetUnits: doc.settings.units,
+            dpi: choice.dpi,
+            scaleFactor: choice.scaleFactor,
           });
           const canvas = canvasRef.current;
           res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
@@ -9002,8 +9093,12 @@ export const App: React.FC = () => {
           recordUsageFileOpen('svg');
           writeLogs([
             `Opened "${file.name}" (${drawingCounts(res.entityCount, res.doc.layers.length)}) [Vector SVG].`,
+            ...svgImportSummary(res, (t) => t, (t, v) => trFmt(t, v, 'en'), 'en-US'),
             ...res.warnings.map((w) => `SVGIMPORT warning: ${w}`),
           ], true);
+          if (svgImportHasLosses(res)) {
+            setFileNotice(svgImportSummary(res, (t) => trUi(t, uiLang), (t, v) => trFmt(t, v, uiLang), trUi('en-US', uiLang)).join('\n'));
+          }
           return;
         }
         let opened: CadDocument;
@@ -9245,7 +9340,7 @@ export const App: React.FC = () => {
         );
       }
     },
-    [appendLogs, writeLogs, checkDxf, clearAllCommands, handleAttachImageFile, handleImportPdfFile, handleImportAiFile, placeImportedTab, uiLang],
+    [appendLogs, writeLogs, checkDxf, askSvgSize, clearAllCommands, handleAttachImageFile, handleImportPdfFile, handleImportAiFile, placeImportedTab, uiLang],
   );
 
   // Desktop / RDS file-association boot & macOS Finder open-while-running hook:
@@ -10850,6 +10945,7 @@ export const App: React.FC = () => {
       }}
     >
       {dxfDialog}
+      {svgDialog}
       {welcome && showingWelcome && (
         <QuickSetup usageCounterEnabled={usageCounterEnabled} onDisableUsage={() => handleUpdateUsageCounterEnabled(false)}
           value={welcome.draft} manual={welcome.manual} onChange={draft => setWelcome({...welcome, draft})}
@@ -10960,28 +11056,7 @@ export const App: React.FC = () => {
         style={{ display: 'none' }}
         onChange={(e) => {
           const f = e.target.files?.[0];
-          if (f) {
-            const targetUnits = doc.settings.units;
-            void f.text().then((svgText) => {
-              const res = importSvgToCadDocument(svgText, f.name.replace(/\.svg$/i, ''), { targetUnits });
-              commitDocChange((d) => {
-                const merged: CadDocument = {
-                  ...d,
-                  layers: [
-                    ...d.layers,
-                    ...res.doc.layers.filter((nl) => !d.layers.some((el) => el.name === nl.name)),
-                  ],
-                  entities: [...d.entities, ...res.doc.entities],
-                };
-                return d.settings.enforcePure2D ? enforcePure2DDocument(merged).doc : merged;
-              }, true);
-              recordUsageFileOpen('svg');
-              appendLogs([
-                `SVGIMPORT: Imported "${f.name}" (${res.entityCount} ${res.entityCount === 1 ? 'entity' : 'entities'}, ${res.layersCreated.length} ${res.layersCreated.length === 1 ? 'layer' : 'layers'}).`,
-                ...res.warnings.map((w) => `SVGIMPORT warning: ${w}`),
-              ]);
-            });
-          }
+          if (f) void handleSvgImportFile(f);
           e.target.value = '';
         }}
       />
