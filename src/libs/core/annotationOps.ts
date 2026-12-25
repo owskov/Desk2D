@@ -3,6 +3,9 @@ import type { Point2D } from '@geom/index';
 import { computeDimensionGeometry, getEntityGrips, makeBaseProps, newLinearDimensionAxis } from './entityOps';
 import { createDefaultTextStyles } from './types';
 import type { CadDocument, CadEntity, DimensionEntity, DimStyle, GdtSymbol, TextStyle, ToleranceEntity } from './types';
+import { COMMAND_CATALOG } from './commands';
+import { isEntityLocked } from './colors';
+import { splitLocked } from './lockedLayers';
 import {
   getLoadedEnglishSpellDictionary,
   popcount32,
@@ -326,6 +329,27 @@ export interface SpellIssue {
   word: string;
   context: string;
   suggestions: string[];
+  /** True when this occurrence sits on a locked (read-only) layer. */
+  locked?: boolean;
+}
+
+export interface SpellCheckReport {
+  issues: SpellIssue[];
+  /** Number of text entities skipped because their text appears to be in an unsupported (non-English) language. */
+  skippedNonEnglishCount: number;
+  /** Distinct language tags detected among skipped texts (e.g. 'sv', 'nl', 'de', 'fr', 'da', 'non-latin', 'other'). */
+  skippedLanguages: string[];
+  /** Number of text entities checked as English / technical labels. */
+  checkedTextCount: number;
+  /** Number of issues on locked layers. */
+  lockedIssueCount: number;
+}
+
+export interface SpellReplaceResult {
+  doc: CadDocument;
+  changedIds: string[];
+  skippedLockedIds: string[];
+  lockedLayers: string[];
 }
 
 /**
@@ -485,6 +509,38 @@ export function removeCustomSpellWord(word: string, storage: SpellStorageLike | 
   return saveCustomSpellDictionary(current.filter((w) => w !== target), storage);
 }
 
+/**
+ * Materials, polymers, alloys, standards, thread codes & engineering drawing abbreviations
+ * that must never be flagged as spelling mistakes (kept out of English suggestion candidates).
+ */
+const CAD_DOMAIN_ABBREVIATIONS = `
+  ptfe pom hdpe ldpe epdm nbr fkm peek uhmw uhmwpe abs pmma pet petg pla tpu pvc cpvc pp ps pa pbt pei pps psu pvdf
+  frp grp gfrp cfrp mdf hdf osb hpl aisi sae astm asme din iso jis bs ansi nf uni ral ncs
+  bsp bspp bspt npt nptf unc unf unef acme whitworth ul ce csa tuv rohs reach ip nema iec ieee awg swg dn pn sdr sch
+  typ max min ref req qty mat matl dwg rev thk dia rad tol nts uno cbore csink cb cs shcs fhcs bhcs hhcs shss
+  hex sq cl oc bc bcd pcd id od ob fl ffl ssl toc tos tov el elev sect det assy subassy pos item no nr stk pcs ea pr
+  bom cnc cam cad edm wedm tig mig mag gmaw gtaw smaw fcaw ndt ut mt pt rt vt qc qa wpi wps pqr wpq
+  hvac mep ahu vav cfm lpm gpm bar psi kpa mpa gpa nm kn rpm hz khz mhz vac vdc kw kva mw wh kwh ah mah
+  rms ra rz hrc hrb hb hv skf fag ina nsk ntn timken festo smc otrack osnap ortho ucs wcs lwpolyline modelspace paperspace
+  mm cm km ft in lbs lb kg xy xyz fov rcp dwgs pdf svg dxf dwg f2d
+`;
+
+/** All canonical Desk2D CAD command names (length >= 3) are valid technical tokens and never flagged. */
+let cachedCadCommandSet: ReadonlySet<string> | null = null;
+function getCadCommandSet(): ReadonlySet<string> {
+  if (!cachedCadCommandSet) {
+    const set = new Set<string>();
+    for (const cmd of COMMAND_CATALOG) {
+      const name = cmd.name.toLowerCase();
+      if (name.length >= 3) set.add(name);
+    }
+    cachedCadCommandSet = set;
+  }
+  return cachedCadCommandSet;
+}
+
+const CAD_ABBREV_SET = new Set(CAD_DOMAIN_ABBREVIATIONS.trim().split(/\s+/));
+
 const ENGLISH_CORE_SET = new Set(ENGLISH_CORE_WORDS.trim().split(/\s+/));
 const CONTRACTION_SET = new Set(ENGLISH_CONTRACTIONS.trim().split(/\s+/));
 const CAD_WORD_SET = new Set(CAD_WORDS.trim().split(/\s+/));
@@ -496,6 +552,40 @@ const CAD_AND_CORE_INDEX: ReadonlyArray<{ word: string; mask: number }> = [...BU
   word,
   mask: wordLetterMask(word),
 }));
+
+/**
+ * High-signal non-English stopwords & drawing words across European languages that are NOT English words.
+ * Used strictly to detect texts written in another language so SPELL reports the language instead of
+ * flagging the whole drawing as typos.
+ */
+const FOREIGN_LANGUAGE_WORDS: ReadonlyMap<string, string> = (() => {
+  const groups: Record<string, string[]> = {
+    nl: ['het', 'een', 'voor', 'zijn', 'worden', 'volgens', 'alle', 'niet', 'naar', 'bij', 'aan', 'deze', 'dit', 'tekening', 'randen', 'scherpe', 'ontbramen', 'maten', 'afwerking', 'materiaal', 'oppervlak', 'lassen', 'boren', 'dikte', 'hoogte', 'breedte', 'lengte', 'schaal', 'onderdeel', 'tenzij', 'anders', 'vermeld', 'aangegeven'],
+    sv: ['och', 'att', 'det', 'för', 'med', 'inte', 'ska', 'skall', 'eller', 'från', 'enligt', 'ritning', 'alla', 'skarpa', 'kanter', 'gradas', 'mått', 'ytbehandling', 'svetsning', 'tjocklek', 'längd', 'bredd', 'höjd', 'skala', 'detalj', 'anmärkning', 'före', 'utvändig', 'invändig', 'om', 'ej', 'annat', 'anges'],
+    da: ['og', 'ikke', 'skal', 'fra', 'efter', 'ifølge', 'tegning', 'afgrates', 'mål', 'overflade', 'svejsning', 'tykkelse', 'længde', 'bredde', 'højde', 'målestok', 'bemærkning', 'hvis', 'medmindre', 'oplyst', 'angivet', 'ved', 'på', 'før', 'udvendig', 'indvendig', 'emne'],
+    no: ['ikke', 'skal', 'fra', 'etter', 'ifølge', 'tegning', 'avgrades', 'målsetting', 'overflate', 'sveising', 'tykkelse', 'lengde', 'bredde', 'høyde', 'målestokk', 'merknad', 'med', 'eller'],
+    de: ['und', 'der', 'das', 'mit', 'für', 'von', 'nicht', 'nach', 'alle', 'sind', 'werden', 'zeichnung', 'kanten', 'scharfe', 'scharfen', 'entgraten', 'maße', 'oberfläche', 'schweißen', 'dicke', 'länge', 'breite', 'höhe', 'maßstab', 'hinweis', 'gemäß', 'sofern', 'anders', 'angegeben', 'werkstoff', 'ausführung', 'prüfen'],
+    fr: ['les', 'des', 'une', 'pour', 'avec', 'dans', 'sur', 'sont', 'tous', 'toutes', 'selon', 'sans', 'arêtes', 'ébavurer', 'cotes', 'finition', 'matière', 'soudure', 'épaisseur', 'longueur', 'largeur', 'hauteur', 'échelle', 'remarque', 'sauf', 'indication', 'contraire', 'vives', 'dessin'],
+    es: ['los', 'las', 'una', 'para', 'por', 'todos', 'todas', 'según', 'plano', 'bordes', 'aristas', 'desbarbar', 'cotas', 'acabado', 'espesor', 'longitud', 'anchura', 'altura', 'escala', 'salvo', 'indicación', 'contraria', 'soldadura', 'dibujo'],
+    it: ['gli', 'una', 'nel', 'della', 'delle', 'degli', 'tutti', 'tutte', 'secondo', 'disegno', 'senza', 'spigoli', 'sbavare', 'finitura', 'materiale', 'saldatura', 'spessore', 'lunghezza', 'larghezza', 'altezza', 'scala', 'salvo', 'diversa', 'indicazione'],
+    pt: ['uma', 'para', 'com', 'por', 'dos', 'das', 'todos', 'todas', 'conforme', 'desenho', 'sem', 'arestas', 'rebarbar', 'cotas', 'acabamento', 'espessura', 'comprimento', 'largura', 'altura', 'escala', 'salvo', 'indicação', 'soldagem'],
+    pl: ['jest', 'nie', 'się', 'oraz', 'dla', 'przez', 'wszystkie', 'według', 'rysunek', 'rysunku', 'krawędzie', 'ostre', 'gratować', 'wymiary', 'powierzchnia', 'materiał', 'spawanie', 'grubość', 'długość', 'szerokość', 'wysokość', 'skala', 'uwaga', 'chyba'],
+    tr: ['ve', 'bir', 'için', 'ile', 'tüm', 'göre', 'çizim', 'kenarlar', 'keskin', 'çapak', 'ölçüler', 'yüzey', 'malzeme', 'kaynak', 'kalınlık', 'uzunluk', 'genişlik', 'yükseklik', 'ölçek', 'aksi', 'belirtilmedikçe'],
+  };
+  const map = new Map<string, string>();
+  for (const [lang, words] of Object.entries(groups)) {
+    for (const w of words) {
+      if (!ENGLISH_CORE_SET.has(w) && !map.has(w)) {
+        map.set(w, lang);
+      }
+    }
+  }
+  return map;
+})();
+
+const NON_LATIN_SCRIPT_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Cyrillic}\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Devanagari}\p{Script=Thai}]/gu;
+const GREEK_WORD_RE = /\p{Script=Greek}{3,}/u;
+const FOREIGN_DIACRITIC_RE = /[äöåæøüßàâéèêëîïôùûüçñáíóúãõşğışłńśźżćęą]/i;
 
 function normalizeWord(word: string): string {
   return word.toLowerCase().replace(/’/g, "'");
@@ -519,15 +609,16 @@ function isDanishOrCadCompound(word: string): boolean {
   return false;
 }
 
-function isKnownWord(
+function isEnglishOrCadKnown(
   word: string,
   englishDict: EnglishSpellDictionary | null,
   customSet: ReadonlySet<string>,
 ): boolean {
   if (englishDict?.words.has(word)) return true;
   if (BUILTIN_ENGLISH_AND_CAD.has(word)) return true;
+  if (getCadCommandSet().has(word)) return true;
+  if (CAD_ABBREV_SET.has(word)) return true;
   if (customSet.has(word)) return true;
-  if (DANISH_WORD_SET.has(word)) return true;
   // Possessive 's (e.g. "manufacturer's", "owner's")
   if (word.length > 3 && word.endsWith("'s")) {
     const stem = word.slice(0, -2);
@@ -535,8 +626,145 @@ function isKnownWord(
       return true;
     }
   }
+  return false;
+}
+
+function isKnownWord(
+  word: string,
+  englishDict: EnglishSpellDictionary | null,
+  customSet: ReadonlySet<string>,
+): boolean {
+  if (isEnglishOrCadKnown(word, englishDict, customSet)) return true;
+  if (DANISH_WORD_SET.has(word)) return true;
   if (isDanishOrCadCompound(word)) return true;
   return false;
+}
+
+/**
+ * Extract checkable word tokens from a line of unformatted drawing text.
+ * Skips alphanumeric/hyphenated/underscored codes, part numbers & measurements containing digits
+ * (e.g. "PN-4021A", "DW-2026-01", "SKF-6205", "6061-T6", "M8x20", "25mm", "R420", "Ra3.2", "H7", "P-1")
+ * while splitting pure-letter hyphenated compounds ("powder-coated", "weldding-note") into individual words.
+ */
+function extractCheckableWords(line: string): string[] {
+  const words: string[] = [];
+  const chunks = line.matchAll(/[\p{L}\p{N}_'-]+/gu);
+  for (const [chunk] of chunks) {
+    // Any token containing a digit or underscore is a part number, measurement, thread code or identifier.
+    if (/\d|_/.test(chunk)) continue;
+    for (const part of chunk.split('-')) {
+      const cleaned = part.replace(/^['’]+|['’]+$/g, '');
+      if (!cleaned || cleaned.length < 2) continue;
+      if (/^[\p{L}]+(?:['’][\p{L}]+)*$/u.test(cleaned)) {
+        words.push(cleaned);
+      }
+    }
+  }
+  return words;
+}
+
+/**
+ * Detect whether a drawing text block is written in an unsupported (non-English) language.
+ * Returns a language hint tag (e.g. 'sv', 'nl', 'de', 'fr', 'da', 'non-latin', 'other') when non-English,
+ * or `null` when the text should be spell-checked as English / technical notation.
+ */
+function detectUnsupportedLanguage(
+  unformattedText: string,
+  englishDict: EnglishSpellDictionary | null,
+  customSet: ReadonlySet<string>,
+): string | null {
+  const nonLatinMatches = unformattedText.match(NON_LATIN_SCRIPT_RE);
+  if ((nonLatinMatches && nonLatinMatches.length >= 2) || GREEK_WORD_RE.test(unformattedText)) {
+    return 'non-latin';
+  }
+
+  const allWords: string[] = [];
+  for (const line of unformattedText.split(/\r?\n|\\P/)) {
+    for (const w of extractCheckableWords(line)) {
+      allWords.push(w);
+    }
+  }
+  if (allWords.length === 0) return null;
+
+  let proseTotal = 0;
+  let englishHits = 0;
+  let foreignHits = 0;
+  let diacriticHits = 0;
+  let unknownProse: string[] = [];
+  const langVotes = new Map<string, number>();
+
+  for (const raw of allWords) {
+    const w = normalizeWord(raw);
+    if (getCadCommandSet().has(w) || CAD_ABBREV_SET.has(w) || customSet.has(w)) continue;
+    proseTotal++;
+
+    const inEnglish =
+      Boolean(englishDict?.words.has(w)) ||
+      ENGLISH_CORE_SET.has(w) ||
+      CONTRACTION_SET.has(w) ||
+      CAD_WORD_SET.has(w);
+
+    const foreignLang = FOREIGN_LANGUAGE_WORDS.get(w);
+    const hasForeignDiacritic = FOREIGN_DIACRITIC_RE.test(w) && !inEnglish;
+
+    if (foreignLang && !inEnglish) {
+      foreignHits++;
+      langVotes.set(foreignLang, (langVotes.get(foreignLang) ?? 0) + 1);
+    } else if (hasForeignDiacritic) {
+      diacriticHits++;
+      foreignHits++;
+    }
+
+    if (inEnglish) {
+      englishHits++;
+    } else {
+      unknownProse.push(w);
+    }
+  }
+
+  if (proseTotal === 0) return null;
+
+  const topLang = () => {
+    let best = 'other';
+    let bestCount = 0;
+    for (const [lang, count] of langVotes) {
+      if (count > bestCount) {
+        best = lang;
+        bestCount = count;
+      }
+    }
+    return best;
+  };
+
+  // Clear non-English sentence: 2+ foreign stopwords/diacritics and English is a minority.
+  if (foreignHits >= 2 && englishHits < proseTotal * 0.6) {
+    return topLang();
+  }
+
+  // Short non-English phrase (e.g. "Skarpa kanter", "Scherpe randen", "Scharfe Kanten"):
+  // at least 2 words, at least 1 unmistakable foreign word/diacritic, 0 English words,
+  // and not simply English typos (edit-1).
+  if (proseTotal >= 2 && foreignHits >= 1 && englishHits === 0) {
+    const edit1EnglishCount = unknownProse.filter(
+      (u) => findEdit1Candidates(u, englishDict, customSet).size > 0,
+    ).length;
+    if (edit1EnglishCount < proseTotal) {
+      return topLang();
+    }
+  }
+
+  // Fallback for languages not in our stopword list (e.g. Finnish, Hungarian, Czech, Romanian):
+  // 4+ prose words where almost none are English and most are not 1-edit English typos.
+  if (proseTotal >= 4 && englishHits / proseTotal <= 0.3 && unknownProse.length / proseTotal >= 0.65) {
+    const edit1EnglishCount = unknownProse.filter(
+      (u) => findEdit1Candidates(u, englishDict, customSet).size > 0,
+    ).length;
+    if (diacriticHits >= 1 || edit1EnglishCount / unknownProse.length < 0.45) {
+      return topLang();
+    }
+  }
+
+  return null;
 }
 
 function editDistance(a: string, b: string): number {
@@ -704,11 +932,11 @@ function textForSpelling(entity: CadEntity): string[] {
   }
 }
 
-export function spellCheckDocument(
+export function spellCheckDocumentReport(
   doc: CadDocument,
   customWords: readonly string[] = [],
   englishDict: EnglishSpellDictionary | null = getLoadedEnglishSpellDictionary(),
-): SpellIssue[] {
+): SpellCheckReport {
   const customSet = new Set<string>();
   for (const input of customWords) {
     const word = normalizeWord(input.trim());
@@ -716,16 +944,36 @@ export function spellCheckDocument(
   }
   const issues: SpellIssue[] = [];
   const suggestions = new Map<string, string[]>();
+  const skippedLangs = new Set<string>();
+  let skippedNonEnglishCount = 0;
+  let checkedTextCount = 0;
+  let lockedIssueCount = 0;
+
   for (const entity of doc.entities) {
     // Field text (file name, date …) is generated, not typed: never flag it.
     if ((entity.type === 'text' || entity.type === 'mtext') && entity.fieldExpr) continue;
-    for (const text of textForSpelling(entity)) {
+    const rawTexts = textForSpelling(entity);
+    if (rawTexts.length === 0) continue;
+
+    const locked = isEntityLocked(entity, doc);
+    let entityHadText = false;
+    let entitySkippedLang: string | null = null;
+    let entityCheckedAny = false;
+
+    for (const text of rawTexts) {
+      if (!text.trim()) continue;
+      entityHadText = true;
       const unformatted = text.replace(/%<[\s\S]*?>%|\\[ACcFfHhQqTtWw][^;]*;|%%[cdop]|\\[LlOoKk~{}]/gi, ' ');
+      const unsupportedLang = detectUnsupportedLanguage(unformatted, englishDict, customSet);
+      if (unsupportedLang) {
+        entitySkippedLang = unsupportedLang;
+        skippedLangs.add(unsupportedLang);
+        continue;
+      }
+      entityCheckedAny = true;
       for (const context of unformatted.split(/\r?\n|\\P/)) {
-        const tokens = context.matchAll(/(?<![\p{L}\p{N}_])[\p{L}]+(?:['’][\p{L}]+)*(?![\p{L}\p{N}_])/gu);
-        for (const [word] of tokens) {
+        for (const word of extractCheckableWords(context)) {
           const normalized = normalizeWord(word);
-          // Single letters (P in "P-1", A/B datums) and position marks are labels, not words.
           if (normalized.length < 2) continue;
           if (isKnownWord(normalized, englishDict, customSet)) continue;
           let matches = suggestions.get(normalized);
@@ -733,10 +981,133 @@ export function spellCheckDocument(
             matches = findSuggestions(normalized, englishDict, customSet);
             suggestions.set(normalized, matches);
           }
-          issues.push({ entityId: entity.id, word, context, suggestions: matches.map((candidate) => applyWordCase(candidate, word)) });
+          if (locked) lockedIssueCount++;
+          issues.push({
+            entityId: entity.id,
+            word,
+            context,
+            suggestions: matches.map((candidate) => applyWordCase(candidate, word)),
+            ...(locked ? { locked: true } : {}),
+          });
         }
       }
     }
+
+    if (entityHadText) {
+      if (entityCheckedAny) checkedTextCount++;
+      else if (entitySkippedLang) skippedNonEnglishCount++;
+    }
   }
-  return issues;
+
+  return {
+    issues,
+    skippedNonEnglishCount,
+    skippedLanguages: [...skippedLangs],
+    checkedTextCount,
+    lockedIssueCount,
+  };
+}
+
+export function spellCheckDocument(
+  doc: CadDocument,
+  customWords: readonly string[] = [],
+  englishDict: EnglishSpellDictionary | null = getLoadedEnglishSpellDictionary(),
+): SpellIssue[] {
+  return spellCheckDocumentReport(doc, customWords, englishDict).issues;
+}
+
+/**
+ * Replace every occurrence of a flagged word across its target entities while preserving
+ * MTEXT formatting codes, word casing, and locked-layer read-only protection.
+ */
+export function applySpellWordReplacement(
+  doc: CadDocument,
+  group: readonly SpellIssue[],
+  fixed: string,
+): SpellReplaceResult {
+  const targetIds = new Set(group.map((issue) => issue.entityId));
+  const split = splitLocked(doc, targetIds);
+  const editableIds = new Set(split.editable.map((e) => e.id));
+  const skippedLockedIds = split.locked.map((e) => e.id);
+  if (editableIds.size === 0) {
+    return {
+      doc,
+      changedIds: [],
+      skippedLockedIds,
+      lockedLayers: split.layers,
+    };
+  }
+
+  const keys = new Set(group.map((issue) => normalizeWord(issue.word)));
+  const applyCase = (word: string): string => {
+    // Preserve exact user casing when the replacement contains digits, hyphens, spaces or internal capitals.
+    if (/[\d\s_-]/.test(fixed) || /[A-Z]/.test(fixed.slice(1))) return fixed;
+    if (word === word.toUpperCase()) return fixed.toUpperCase();
+    if (word === word.toLowerCase()) return fixed.toLowerCase();
+    if (word[0] === word[0].toUpperCase() && word.slice(1) === word.slice(1).toLowerCase()) {
+      return fixed[0].toUpperCase() + fixed.slice(1).toLowerCase();
+    }
+    return fixed;
+  };
+
+  const replaceInString = (value: string): string =>
+    value.replace(
+      /%<[\s\S]*?>%|\\[ACcFfHhQqTtWw][^;]*;|%%[cdop]|\\[LlOoKk~{}]|\\P|[\p{L}\p{N}_'-]+/gu,
+      (token) => {
+        if (token.startsWith('%<') || token.startsWith('\\') || token.startsWith('%%')) return token;
+        if (/\d|_/.test(token)) return token;
+        return token
+          .split('-')
+          .map((part) => {
+            const lead = /^['’]+/.exec(part)?.[0] ?? '';
+            const trail = /['’]+$/.exec(part)?.[0] ?? '';
+            const core = part.slice(lead.length, part.length - trail.length);
+            if (!core || !keys.has(normalizeWord(core))) return part;
+            return `${lead}${applyCase(core)}${trail}`;
+          })
+          .join('-');
+      },
+    );
+
+  const changedIds: string[] = [];
+  const nextEntities = doc.entities.map((e) => {
+    if (!editableIds.has(e.id)) return e;
+    if (e.type === 'text' || e.type === 'mtext' || e.type === 'leader' || e.type === 'arctext') {
+      const nextText = replaceInString(e.text);
+      if (nextText === e.text) return e;
+      changedIds.push(e.id);
+      return { ...e, text: nextText };
+    }
+    if (e.type === 'dimension') {
+      const nextOverride = e.textOverride ? replaceInString(e.textOverride) : e.textOverride;
+      const nextLabel = e.inspection?.label ? replaceInString(e.inspection.label) : e.inspection?.label;
+      if (nextOverride === e.textOverride && nextLabel === e.inspection?.label) return e;
+      changedIds.push(e.id);
+      return {
+        ...e,
+        ...(e.textOverride !== undefined ? { textOverride: nextOverride } : {}),
+        ...(e.inspection?.label !== undefined ? { inspection: { ...e.inspection, label: nextLabel! } } : {}),
+      };
+    }
+    if (e.type === 'insert' && e.attributes) {
+      let attrChanged = false;
+      const nextAttrs: Record<string, string> = {};
+      for (const [k, v] of Object.entries(e.attributes)) {
+        const nv = replaceInString(v);
+        if (nv !== v) attrChanged = true;
+        nextAttrs[k] = nv;
+      }
+      if (!attrChanged) return e;
+      changedIds.push(e.id);
+      return { ...e, attributes: nextAttrs };
+    }
+    return e;
+  });
+
+  return {
+    doc: changedIds.length > 0 ? { ...doc, entities: nextEntities } : doc,
+    changedIds,
+    skippedLockedIds,
+    lockedLayers: split.layers,
+  };
 }

@@ -30,15 +30,18 @@ import {
   PlotStyleEntry,
   restoreLayerState,
   saveLayerState,
+  applySpellWordReplacement,
   getLoadedEnglishSpellDictionary,
   loadEnglishSpellDictionary,
   spellCheckDocument,
+  spellCheckDocumentReport,
   type EnglishSpellDictionary,
   TableEntity,
   TextStyle,
   upsertDimStyle,
   setCurrentDimStyle,
 } from '@core/index';
+import { lockedRefusalLine, lockedSkippedLine, splitLocked } from '@core/lockedLayers';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { evaluateFieldText, HostHistoryState, refreshDocumentFields, UndoControlMode } from '@scripting/index';
 import { ConstraintBuilderPanel, ParametersPanel } from './ParametricPanels';
@@ -881,60 +884,51 @@ const SpellModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
     };
   }, []);
 
+  const report = useMemo(() => {
+    if (loadingDict) {
+      return {
+        issues: [] as ReturnType<typeof spellCheckDocument>,
+        skippedNonEnglishCount: 0,
+        skippedLanguages: [] as string[],
+        checkedTextCount: 0,
+        lockedIssueCount: 0,
+      };
+    }
+    return spellCheckDocumentReport(doc, ignored, englishDict);
+  }, [doc, ignored, englishDict, loadingDict]);
+
   const issues = useMemo(() => {
-    if (loadingDict) return [];
     const groups = new Map<string, ReturnType<typeof spellCheckDocument>>();
-    for (const issue of spellCheckDocument(doc, ignored, englishDict)) {
+    for (const issue of report.issues) {
       const key = issue.word.toLowerCase().replace(/’/g, "'");
       const group = groups.get(key);
       if (group) group.push(issue);
       else groups.set(key, [issue]);
     }
     return [...groups.values()];
-  }, [doc, ignored, englishDict, loadingDict]);
+  }, [report.issues]);
+
   const replaceWord = (group: ReturnType<typeof spellCheckDocument>, fixed: string) => {
-    const ids = new Set(group.map((issue) => issue.entityId));
-    const keys = new Set(group.map((issue) => issue.word.toLowerCase()));
-    const replace = (value: string) => value.replace(
-      /%<[\s\S]*?>%|\\[ACcFfHhQqTtWw][^;]*;|%%[cdop]|\\[LlOoKk~{}]|\\P|(?<![\p{L}\p{N}_])[\p{L}]+(?:['’][\p{L}]+)*(?![\p{L}\p{N}_])/gu,
-      (word) => {
-        if (!keys.has(word.toLowerCase())) return word;
-        if (word === word.toUpperCase()) return fixed.toUpperCase();
-        if (word === word.toLowerCase()) return fixed.toLowerCase();
-        if (word[0] === word[0].toUpperCase() && word.slice(1) === word.slice(1).toLowerCase()) {
-          return fixed[0].toUpperCase() + fixed.slice(1).toLowerCase();
-        }
-        return fixed;
-      },
-    );
+    const targetIds = new Set(group.map((issue) => issue.entityId));
+    const lockSplit = splitLocked(doc, targetIds);
+    if (lockSplit.editable.length === 0) {
+      onLog([lockedRefusalLine('SPELL', lockSplit)]);
+      return;
+    }
+    let changedCount = lockSplit.editable.length;
+    let skippedCount = lockSplit.locked.length;
     onCommitDoc(
-      (d) => ({
-        ...d,
-        entities: d.entities.map((e) => {
-          if (!ids.has(e.id)) return e;
-          if (e.type === 'text' || e.type === 'mtext' || e.type === 'leader' || e.type === 'arctext') {
-            return { ...e, text: replace(e.text) };
-          }
-          if (e.type === 'dimension') {
-            return {
-              ...e,
-              ...(e.textOverride ? { textOverride: replace(e.textOverride) } : {}),
-              ...(e.inspection?.label ? { inspection: { ...e.inspection, label: replace(e.inspection.label) } } : {}),
-            };
-          }
-          if (e.type === 'insert' && e.attributes) {
-            const nextAttrs: Record<string, string> = {};
-            for (const [k, v] of Object.entries(e.attributes)) {
-              nextAttrs[k] = replace(v);
-            }
-            return { ...e, attributes: nextAttrs };
-          }
-          return e;
-        }),
-      }),
+      (d) => {
+        const res = applySpellWordReplacement(d, group, fixed);
+        changedCount = res.changedIds.length;
+        skippedCount = res.skippedLockedIds.length;
+        return res.doc;
+      },
       true,
     );
-    onLog([historyLineCount(ids.size, 'SPELL: Replaced "{word}" with "{fixed}" in 1 object.', 'SPELL: Replaced "{word}" with "{fixed}" in {count} objects.', { word: group[0].word, fixed })]);
+    const logs = [historyLineCount(changedCount, 'SPELL: Replaced "{word}" with "{fixed}" in 1 object.', 'SPELL: Replaced "{word}" with "{fixed}" in {count} objects.', { word: group[0].word, fixed })];
+    if (skippedCount > 0) logs.push(lockedSkippedLine('SPELL', skippedCount));
+    onLog(logs);
   };
 
   return (

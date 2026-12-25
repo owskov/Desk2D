@@ -1,15 +1,48 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { createBlankDocument, makeBaseProps, spellCheckDocument } from './index';
+import enUi from '../../locales/ui/en.json';
+import daUi from '../../locales/ui/da.json';
+import deUi from '../../locales/ui/de.json';
+import esUi from '../../locales/ui/es.json';
+import frUi from '../../locales/ui/fr.json';
+import itUi from '../../locales/ui/it.json';
+import nlUi from '../../locales/ui/nl.json';
+import noUi from '../../locales/ui/no.json';
+import plUi from '../../locales/ui/pl.json';
+import ptUi from '../../locales/ui/pt.json';
+import svUi from '../../locales/ui/sv.json';
+import trUi from '../../locales/ui/tr.json';
+import zhUi from '../../locales/ui/zh.json';
+import {
+  addCustomSpellWord,
+  applySpellWordReplacement,
+  createBlankDocument,
+  loadCustomSpellDictionary,
+  makeBaseProps,
+  spellCheckDocument,
+  spellCheckDocumentReport,
+} from './index';
 import {
   FACIT_COMMON_TECHNICAL_WORDS,
   FACIT_DOMAIN_EXCLUSIONS,
   FACIT_ENGLISH_TYPOS,
 } from './spellFacit';
 
-const LOCALES_DIR = path.resolve(process.cwd(), 'src/locales/ui');
 const ALL_LANGS = ['en', 'da', 'de', 'es', 'fr', 'it', 'nl', 'no', 'pl', 'pt', 'sv', 'tr', 'zh'] as const;
+const LOCALE_DICTS: Record<(typeof ALL_LANGS)[number], Record<string, string>> = {
+  en: enUi,
+  da: daUi,
+  de: deUi,
+  es: esUi,
+  fr: frUi,
+  it: itUi,
+  nl: nlUi,
+  no: noUi,
+  pl: plUi,
+  pt: ptUi,
+  sv: svUi,
+  tr: trUi,
+  zh: zhUi,
+};
 
 describe('SPELL Fix button translations across all 13 UI locales (A)', () => {
   const expectedFix: Record<(typeof ALL_LANGS)[number], string> = {
@@ -42,7 +75,7 @@ describe('SPELL Fix button translations across all 13 UI locales (A)', () => {
 
   it('translates "Fix" as "correct/repair" rather than "lock/pin" in every locale', () => {
     for (const lang of ALL_LANGS) {
-      const dict = JSON.parse(fs.readFileSync(path.join(LOCALES_DIR, `${lang}.json`), 'utf8')) as Record<string, string>;
+      const dict = LOCALE_DICTS[lang];
       expect(dict['Fix'], `${lang}.json "Fix" must not mean lock/pin`).not.toBeUndefined();
       expect(lockTranslations.has(dict['Fix']), `${lang}.json "Fix" = "${dict['Fix']}" means lock/pin`).toBe(false);
       expect(dict['Fix'], `${lang}.json "Fix"`).toBe(expectedFix[lang]);
@@ -115,5 +148,200 @@ describe('SPELL facit accuracy benchmark (B/C/D/E)', () => {
     const flagged = spellCheckDocument(doc).map((i) => i.word);
     console.log(`[FACIT DOMAIN] accepted=${FACIT_DOMAIN_EXCLUSIONS.length - flagged.length}/${FACIT_DOMAIN_EXCLUSIONS.length} falsePositives=${flagged.length} sample=${flagged.slice(0, 20).join(',')}`);
     expect(flagged).toEqual([]);
+  });
+});
+
+describe('SPELL language detection, CAD entity types, locked layers & scale (D)', () => {
+  it('skips non-English drawing notes instead of flagging them as spelling errors', () => {
+    const foreignSamples: Array<[string, string]> = [
+      ['sv', 'Alla skarpa kanter ska gradas enligt ritning före ytbehandling'],
+      ['nl', 'Alle scherpe randen ontbramen volgens tekening voor de poedercoating'],
+      ['de', 'Alle scharfen Kanten nach Zeichnung entgraten und Oberfläche prüfen'],
+      ['fr', 'Ébavurer toutes les arêtes vives selon le dessin avant finition'],
+      ['es', 'Desbarbar todas las aristas vivas según el plano salvo indicación contraria'],
+      ['it', 'Sbavare tutti gli spigoli vivi secondo il disegno salvo diversa indicazione'],
+      ['pl', 'Gratować wszystkie ostre krawędzie według rysunku przed malowaniem'],
+      ['da', 'Alle skarpe kanter skal afgrates ifølge tegning før levering'],
+      ['tr', 'Tüm keskin kenarları çizime göre çapak alın ve yüzeyi temizleyin'],
+      ['zh', '所有锐边倒角去毛刺按图纸加工'],
+    ];
+
+    for (const [lang, sample] of foreignSamples) {
+      const report = spellCheckDocumentReport(docWithText(sample));
+      expect(report.issues, `Non-English (${lang}) must not produce typo cards`).toEqual([]);
+      expect(report.skippedNonEnglishCount, `Non-English (${lang}) must be counted as skipped`).toBe(1);
+      expect(report.checkedTextCount, `Non-English (${lang}) checkedTextCount`).toBe(0);
+    }
+  });
+
+  it('checks English notes while skipping a foreign note on the same drawing, and still checks heavily misspelled English', () => {
+    const doc = createBlankDocument();
+    doc.entities.push(
+      { ...makeBaseProps(doc), type: 'text', position: { x: 0, y: 0 }, text: 'Weldding accordng to drawng specfication', height: 3.5, rotation: 0, align: 'left' },
+      { ...makeBaseProps(doc), type: 'text', position: { x: 0, y: 10 }, text: 'Main powder brushed finish history', height: 3.5, rotation: 0, align: 'left' },
+      { ...makeBaseProps(doc), type: 'text', position: { x: 0, y: 20 }, text: 'Alla skarpa kanter ska gradas enligt ritning', height: 3.5, rotation: 0, align: 'left' },
+    );
+    const report = spellCheckDocumentReport(doc);
+    expect(report.skippedNonEnglishCount).toBe(1);
+    expect(report.checkedTextCount).toBe(2);
+    expect(report.issues.map((i) => i.word)).toEqual(['Weldding', 'accordng', 'drawng', 'specfication']);
+  });
+
+  it('checks and replaces inside formatted MTEXT, block attributes, and dimension overrides while skipping tables', () => {
+    const doc = createBlankDocument();
+    doc.entities.push(
+      {
+        ...makeBaseProps(doc),
+        id: 'mt1',
+        type: 'mtext',
+        position: { x: 0, y: 0 },
+        text: '{\\fArial;ALL \\H2.5x;WELDDING\\PACCORDING TO {\\C1;MAIN} %%c25mm %<\\AcVar Filename>%}',
+        height: 3.5,
+        width: 100,
+        rotation: 0,
+        lineSpacing: 1.2,
+      },
+      {
+        ...makeBaseProps(doc),
+        id: 'ins1',
+        type: 'insert',
+        blockName: 'TITLE',
+        position: { x: 0, y: 20 },
+        scaleX: 1,
+        scaleY: 1,
+        rotation: 0,
+        attributes: { NOTE: 'BRUSHED POWEDER FINISH', PART: 'PN-4021A' },
+      },
+      {
+        ...makeBaseProps(doc),
+        id: 'dim1',
+        type: 'dimension',
+        dimType: 'linear',
+        p1: { x: 0, y: 0 },
+        p2: { x: 100, y: 0 },
+        textPos: { x: 50, y: -10 },
+        textOverride: '<> MM ACCORDNG TO NOTE',
+        inspection: { label: 'INSPECION', rate: '100%', shape: 'round' },
+      },
+      {
+        ...makeBaseProps(doc),
+        id: 'tbl1',
+        type: 'table',
+        position: { x: 0, y: 50 },
+        rows: 2,
+        cols: 2,
+        colWidths: [40, 40],
+        rowHeights: [10, 10],
+        cells: [['PART', 'DESC'], ['ZZPARTTOKEN', 'WELDDING']],
+        textHeight: 3,
+      },
+    );
+
+    const issues = spellCheckDocument(doc);
+    expect(issues.map((i) => `${i.entityId}:${i.word}`)).toEqual([
+      'mt1:WELDDING',
+      'ins1:POWEDER',
+      'dim1:ACCORDNG',
+      'dim1:INSPECION',
+    ]);
+
+    // Replacing inside formatted MTEXT preserves every formatting code and field
+    const mtRes = applySpellWordReplacement(doc, issues.filter((i) => i.entityId === 'mt1'), 'WELDING');
+    expect(mtRes.changedIds).toEqual(['mt1']);
+    const mtAfter = mtRes.doc.entities.find((e) => e.id === 'mt1');
+    expect(mtAfter?.type === 'mtext' && mtAfter.text).toBe(
+      '{\\fArial;ALL \\H2.5x;WELDING\\PACCORDING TO {\\C1;MAIN} %%c25mm %<\\AcVar Filename>%}',
+    );
+
+    // Replacing inside block attribute preserves sibling part number attribute
+    const insRes = applySpellWordReplacement(mtRes.doc, issues.filter((i) => i.entityId === 'ins1'), 'POWDER');
+    const insAfter = insRes.doc.entities.find((e) => e.id === 'ins1');
+    expect(insAfter?.type === 'insert' && insAfter.attributes).toEqual({
+      NOTE: 'BRUSHED POWDER FINISH',
+      PART: 'PN-4021A',
+    });
+
+    // Replacing inside dimension override & inspection label leaves zero remaining issues
+    const dim1Res = applySpellWordReplacement(insRes.doc, issues.filter((i) => i.word === 'ACCORDNG'), 'ACCORDING');
+    const dim2Res = applySpellWordReplacement(dim1Res.doc, issues.filter((i) => i.word === 'INSPECION'), 'INSPECTION');
+    expect(spellCheckDocument(dim2Res.doc)).toEqual([]);
+  });
+
+  it('refuses editing objects on locked layers and edits only unlocked occurrences when mixed', () => {
+    const doc = createBlankDocument();
+    doc.layers.push({
+      name: 'LOCKED_NOTES',
+      color: '#ffffff',
+      visible: true,
+      frozen: false,
+      locked: true,
+      printable: true,
+      linetype: 'CONTINUOUS',
+      lineweight: 0.25,
+    });
+    doc.entities.push(
+      { ...makeBaseProps(doc), id: 't_lock', layer: 'LOCKED_NOTES', type: 'text', position: { x: 0, y: 0 }, text: 'WELDDING NOTE', height: 3.5, rotation: 0, align: 'left' },
+      { ...makeBaseProps(doc), id: 't_open', layer: '0', type: 'text', position: { x: 0, y: 10 }, text: 'WELDDING DETAIL', height: 3.5, rotation: 0, align: 'left' },
+    );
+
+    const report = spellCheckDocumentReport(doc);
+    expect(report.lockedIssueCount).toBe(1);
+    expect(report.issues.find((i) => i.entityId === 't_lock')?.locked).toBe(true);
+    expect(report.issues.find((i) => i.entityId === 't_open')?.locked).toBeUndefined();
+
+    // Locked-only replacement changes nothing
+    const lockOnly = applySpellWordReplacement(doc, report.issues.filter((i) => i.entityId === 't_lock'), 'WELDING');
+    expect(lockOnly.changedIds).toEqual([]);
+    expect(lockOnly.skippedLockedIds).toEqual(['t_lock']);
+    expect(lockOnly.lockedLayers).toEqual(['LOCKED_NOTES']);
+    expect(lockOnly.doc).toBe(doc);
+
+    // Mixed replacement edits only the unlocked entity and skips the locked one
+    const mixed = applySpellWordReplacement(doc, report.issues, 'WELDING');
+    expect(mixed.changedIds).toEqual(['t_open']);
+    expect(mixed.skippedLockedIds).toEqual(['t_lock']);
+    expect((mixed.doc.entities.find((e) => e.id === 't_open') as { text: string }).text).toBe('WELDING DETAIL');
+    expect((mixed.doc.entities.find((e) => e.id === 't_lock') as { text: string }).text).toBe('WELDDING NOTE');
+  });
+
+  it('remembers ignored and custom dictionary words across checks', () => {
+    const map = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => { map.set(k, v); },
+    };
+    addCustomSpellWord('ACMEFLANGE', storage);
+    const doc = docWithText('ACMEFLANGE TEMPWORD WELDDING');
+    expect(spellCheckDocument(doc, loadCustomSpellDictionary(storage)).map((i) => i.word)).toEqual(['TEMPWORD', 'WELDDING']);
+    expect(spellCheckDocument(doc, [...loadCustomSpellDictionary(storage), 'TEMPWORD']).map((i) => i.word)).toEqual(['WELDDING']);
+  });
+
+  it('checks a drawing with 2,000 text entities accurately and quickly', () => {
+    const doc = createBlankDocument();
+    for (let i = 0; i < 2000; i++) {
+      const text = i % 250 === 0
+        ? `NOTE ${i}: WELDDING ACCORDNG TO MAIN DRAWING PN-${1000 + i}`
+        : `NOTE ${i}: BRUSHED POWDER COATED FINISH ACCORDING TO HISTORY PN-${1000 + i} M8x20`;
+      doc.entities.push({
+        ...makeBaseProps(doc),
+        id: `t_${i}`,
+        type: 'text',
+        position: { x: (i % 50) * 100, y: Math.floor(i / 50) * 20 },
+        text,
+        height: 3.5,
+        rotation: 0,
+        align: 'left',
+      });
+    }
+    const t0 = performance.now();
+    const report = spellCheckDocumentReport(doc);
+    const elapsedMs = performance.now() - t0;
+    expect(report.checkedTextCount).toBe(2000);
+    expect(report.skippedNonEnglishCount).toBe(0);
+    // 8 entities (0, 250, 500, ..., 1750) * 2 typos each = 16 issues
+    expect(report.issues).toHaveLength(16);
+    expect(new Set(report.issues.map((i) => i.word))).toEqual(new Set(['WELDDING', 'ACCORDNG']));
+    expect(elapsedMs).toBeLessThan(2000);
+    console.log(`[2000 TEXTS] checked=${report.checkedTextCount} issues=${report.issues.length} elapsed=${elapsedMs.toFixed(1)}ms`);
   });
 });

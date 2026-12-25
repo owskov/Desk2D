@@ -10020,5 +10020,9 @@
   "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value}): Zaktualizowano splajn ({removed}).",
   "Loading spell-check dictionary…": "Wczytywanie słownika sprawdzania pisowni…",
   "Could not load the English dictionary. Only built-in CAD terms and your custom dictionary are active.": "Nie udało się wczytać słownika angielskiego. Aktywne są tylko wbudowane terminy CAD i słownik użytkownika.",
-  "Retry": "Spróbuj ponownie"
+  "Retry": "Spróbuj ponownie",
+  "Spell Check checks English text only. This drawing's text appears to be in another language, so it was not checked.": "Sprawdzanie pisowni kontroluje tylko tekst w języku angielskim. Tekst na tym rysunku wygląda na inny język, więc nie został sprawdzony.",
+  "Spell Check checks English text only. 1 text in another language was skipped.": "Sprawdzanie pisowni kontroluje tylko tekst w języku angielskim. Pominięto 1 tekst w innym języku.",
+  "Spell Check checks English text only. {count} texts in another language were skipped.": "Sprawdzanie pisowni kontroluje tylko tekst w języku angielskim. Pominięto następującą liczbę tekstów w innym języku: {count}.",
+  "On a locked layer (read-only) — unlock the layer to edit.": "Na zablokowanej warstwie (tylko do odczytu) — odblokuj warstwę, aby edytować."
 }

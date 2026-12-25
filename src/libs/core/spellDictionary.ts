@@ -53,7 +53,7 @@ export function decodeFrontCodedWordList(text: string): string[] {
   return words;
 }
 
-export function buildEnglishSpellDictionary(text: string, sha256 = SPELL_DICT_MANIFEST.sha256): EnglishSpellDictionary {
+export function buildEnglishSpellDictionary(text: string, sha256: string = SPELL_DICT_MANIFEST.sha256): EnglishSpellDictionary {
   const list = decodeFrontCodedWordList(text);
   const words = new Set<string>(list);
   const grouped = new Map<number, string[]>();

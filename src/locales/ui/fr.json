@@ -10020,5 +10020,9 @@
   "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value}) : la spline a été mise à jour ({removed}).",
   "Loading spell-check dictionary…": "Chargement du dictionnaire orthographique…",
   "Could not load the English dictionary. Only built-in CAD terms and your custom dictionary are active.": "Impossible de charger le dictionnaire anglais. Seuls les termes CAO intégrés et votre dictionnaire personnalisé sont actifs.",
-  "Retry": "Réessayer"
+  "Retry": "Réessayer",
+  "Spell Check checks English text only. This drawing's text appears to be in another language, so it was not checked.": "Le vérificateur orthographique contrôle uniquement les textes en anglais. Le texte de ce dessin semble être dans une autre langue et n'a donc pas été vérifié.",
+  "Spell Check checks English text only. 1 text in another language was skipped.": "Le vérificateur orthographique contrôle uniquement les textes en anglais. 1 texte dans une autre langue a été ignoré.",
+  "Spell Check checks English text only. {count} texts in another language were skipped.": "Le vérificateur orthographique contrôle uniquement les textes en anglais. {count} textes dans une autre langue ont été ignorés.",
+  "On a locked layer (read-only) — unlock the layer to edit.": "Sur un calque verrouillé (lecture seule) — déverrouillez le calque pour modifier."
 }
