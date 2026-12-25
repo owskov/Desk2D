@@ -161,6 +161,7 @@ import {
 import {
   cloneRegionCurves,
   expandOperandEdgeCurves,
+  getCachedPolylineTessellatedCurves,
   getCachedRegionSnapData,
   mirrorRegionCurves,
   reconstructRegionCurves,
@@ -3911,7 +3912,13 @@ function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, 
               centerCoords.push(pc.arc.center.x, pc.arc.center.y, pc.arc.center.x, pc.arc.center.y);
             }
           }
-        } else if (lf.type === 'region' && lf.curves && lf.curves.length > 0) {
+          const tess = getCachedPolylineTessellatedCurves(lf);
+          for (let ti = 0; ti < tess.length; ti++) {
+            const c = tess[ti].center;
+            centerOwnerIds.push(i);
+            centerCoords.push(c.x, c.y, c.x, c.y);
+          }
+        } else if (lf.type === 'region') {
           const rCurves = getCachedRegionSnapData(lf).curves;
           for (let ri = 0; ri < rCurves.length; ri++) {
             const c = rCurves[ri].center;
@@ -3939,7 +3946,13 @@ function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, 
             centerCoords.push(pc.arc.center.x, pc.arc.center.y, pc.arc.center.x, pc.arc.center.y);
           }
         }
-      } else if (e.type === 'region' && e.curves && e.curves.length > 0) {
+        const tess = getCachedPolylineTessellatedCurves(e);
+        for (let ti = 0; ti < tess.length; ti++) {
+          const c = tess[ti].center;
+          centerOwnerIds.push(i);
+          centerCoords.push(c.x, c.y, c.x, c.y);
+        }
+      } else if (e.type === 'region') {
         const rCurves = getCachedRegionSnapData(e).curves;
         for (let ri = 0; ri < rCurves.length; ri++) {
           const c = rCurves[ri].center;
@@ -3971,7 +3984,13 @@ function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, 
                     centerCoords.push(c.x, c.y, c.x, c.y);
                   }
                 }
-              } else if (ch.type === 'region' && ch.curves && ch.curves.length > 0) {
+                const tess = getCachedPolylineTessellatedCurves(ch);
+                for (let ti = 0; ti < tess.length; ti++) {
+                  const c = matApply(xm, tess[ti].center);
+                  centerOwnerIds.push(i);
+                  centerCoords.push(c.x, c.y, c.x, c.y);
+                }
+              } else if (ch.type === 'region') {
                 const rCurves = getCachedRegionSnapData(ch).curves;
                 for (let ri = 0; ri < rCurves.length; ri++) {
                   const c = matApply(xm, rCurves[ri].center);

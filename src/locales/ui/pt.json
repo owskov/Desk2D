@@ -10499,5 +10499,14 @@
   "{v0} self-intersecting contours at {v1}": "{v0} contornos que se cruzam em {v1}",
   "Not cut: {v0}. Close or clean them in step 1 (Geometry Doctor).": "Não cortado: {v0}. Feche ou limpe-os na etapa 1 (Diagnóstico de geometria).",
   "Held back 1 enclosed contour so it is not cut as an outer outline.": "1 contorno interno foi retido para não ser cortado como contorno externo.",
-  "Held back {v0} enclosed contours so they are not cut as outer outlines.": "{v0} contornos internos foram retidos para não serem cortados como contornos externos."
+  "Held back {v0} enclosed contours so they are not cut as outer outlines.": "{v0} contornos internos foram retidos para não serem cortados como contornos externos.",
+  "{cmd}: That region edge is straight. Click a round hole, a curved edge or a rounded corner, or use DIMLINEAR.": "{cmd}: Essa borda da região é reta. Clique em um furo redondo, uma borda curva ou um canto arredondado, ou use DIMLINEAR.",
+  "{cmd}: You clicked inside the region, not on a curved edge. Click directly on the rim of a round hole, a curved outer edge or a rounded corner.": "{cmd}: Você clicou dentro da região, não em uma borda curva. Clique diretamente na borda de um furo redondo, de uma borda externa curva ou de um canto arredondado.",
+  "{cmd}: That curve is not circular (e.g. an ellipse, spline or stretched edge). Click a circle, circular arc or round hole, or measure it with DIMLINEAR.": "{cmd}: Essa curva não é circular (por exemplo, uma elipse, spline ou borda esticada). Clique em um círculo, arco circular ou furo redondo, ou meça-a com DIMLINEAR.",
+  "{cmd}: A straight line has no radius or diameter. Click a circle, arc, round hole or rounded corner, or use DIMLINEAR.": "{cmd}: Uma linha reta não tem raio nem diâmetro. Clique em um círculo, arco, furo redondo ou canto arredondado, ou use DIMLINEAR.",
+  "DIMARC: That region edge is straight. Click a curved edge or a rounded corner, or use DIMLINEAR.": "DIMARC: Essa borda da região é reta. Clique em uma borda curva ou um canto arredondado, ou use DIMLINEAR.",
+  "DIMARC: You clicked inside the region, not on a curved edge. Click directly on a curved outer edge or a rounded corner.": "DIMARC: Você clicou dentro da região, não em uma borda curva. Clique diretamente em uma borda externa curva ou um canto arredondado.",
+  "DIMARC: That curve is not circular (e.g. an ellipse, spline or stretched edge). Click a circular arc or rounded corner, or measure it with DIMLINEAR.": "DIMARC: Essa curva não é circular (por exemplo, uma elipse, spline ou borda esticada). Clique em um arco circular ou um canto arredondado, ou meça-a com DIMLINEAR.",
+  "DIMARC: A straight line has no arc length. Click an arc or a rounded corner, or use DIMLINEAR.": "DIMARC: Uma linha reta não tem comprimento de arco. Clique em um arco ou um canto arredondado, ou use DIMLINEAR.",
+  "DIMARC: A full circle has no arc endpoints. Click an open arc or a rounded corner, or use DIMDIAMETER.": "DIMARC: Um círculo completo não tem extremidades de arco. Clique em um arco aberto ou um canto arredondado, ou use DIMDIAMETER."
 }

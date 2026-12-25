@@ -10558,5 +10558,14 @@
   "{v0} self-intersecting contours at {v1}": "{v0} selvkrydsende konturer ved {v1}",
   "Not cut: {v0}. Close or clean them in step 1 (Geometry Doctor).": "Skæres ikke: {v0}. Luk eller ryd dem i trin 1 (Reparér geometri).",
   "Held back 1 enclosed contour so it is not cut as an outer outline.": "Tilbageholdt 1 indesluttet kontur, så den ikke skæres som yderkant.",
-  "Held back {v0} enclosed contours so they are not cut as outer outlines.": "Tilbageholdt {v0} indesluttede konturer, så de ikke skæres som yderkanter."
+  "Held back {v0} enclosed contours so they are not cut as outer outlines.": "Tilbageholdt {v0} indesluttede konturer, så de ikke skæres som yderkanter.",
+  "{cmd}: That region edge is straight. Click a round hole, a curved edge or a rounded corner, or use DIMLINEAR.": "{cmd}: Den kant på regionen er lige. Klik på et rundt hul, en buet kant eller et afrundet hjørne, eller brug DIMLINEAR.",
+  "{cmd}: You clicked inside the region, not on a curved edge. Click directly on the rim of a round hole, a curved outer edge or a rounded corner.": "{cmd}: Du klikkede inde i regionen, ikke på en buet kant. Klik direkte på kanten af et rundt hul, en buet yderkant eller et afrundet hjørne.",
+  "{cmd}: That curve is not circular (e.g. an ellipse, spline or stretched edge). Click a circle, circular arc or round hole, or measure it with DIMLINEAR.": "{cmd}: Den kurve er ikke cirkulær (f.eks. en ellipse, spline eller strakt kant). Klik på en cirkel, en cirkelbue eller et rundt hul, eller mål den med DIMLINEAR.",
+  "{cmd}: A straight line has no radius or diameter. Click a circle, arc, round hole or rounded corner, or use DIMLINEAR.": "{cmd}: En lige linje har ingen radius eller diameter. Klik på en cirkel, bue, et rundt hul eller et afrundet hjørne, eller brug DIMLINEAR.",
+  "DIMARC: That region edge is straight. Click a curved edge or a rounded corner, or use DIMLINEAR.": "DIMARC: Den kant på regionen er lige. Klik på en buet kant eller et afrundet hjørne, eller brug DIMLINEAR.",
+  "DIMARC: You clicked inside the region, not on a curved edge. Click directly on a curved outer edge or a rounded corner.": "DIMARC: Du klikkede inde i regionen, ikke på en buet kant. Klik direkte på en buet yderkant eller et afrundet hjørne.",
+  "DIMARC: That curve is not circular (e.g. an ellipse, spline or stretched edge). Click a circular arc or rounded corner, or measure it with DIMLINEAR.": "DIMARC: Den kurve er ikke cirkulær (f.eks. en ellipse, spline eller strakt kant). Klik på en cirkelbue eller et afrundet hjørne, eller mål den med DIMLINEAR.",
+  "DIMARC: A straight line has no arc length. Click an arc or a rounded corner, or use DIMLINEAR.": "DIMARC: En lige linje har ingen buelængde. Klik på en bue eller et afrundet hjørne, eller brug DIMLINEAR.",
+  "DIMARC: A full circle has no arc endpoints. Click an open arc or a rounded corner, or use DIMDIAMETER.": "DIMARC: En hel cirkel har ingen bueendepunkter. Klik på en åben bue eller et afrundet hjørne, eller brug DIMDIAMETER."
 }

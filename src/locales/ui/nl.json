@@ -10499,5 +10499,14 @@
   "{v0} self-intersecting contours at {v1}": "{v0} zichzelf snijdende contouren bij {v1}",
   "Not cut: {v0}. Close or clean them in step 1 (Geometry Doctor).": "Niet gesneden: {v0}. Sluit of reinig deze in stap 1 (Geometriedokter).",
   "Held back 1 enclosed contour so it is not cut as an outer outline.": "1 ingesloten contour is tegengehouden zodat deze niet als buitencontour wordt gesneden.",
-  "Held back {v0} enclosed contours so they are not cut as outer outlines.": "{v0} ingesloten contouren zijn tegengehouden zodat deze niet als buitencontouren worden gesneden."
+  "Held back {v0} enclosed contours so they are not cut as outer outlines.": "{v0} ingesloten contouren zijn tegengehouden zodat deze niet als buitencontouren worden gesneden.",
+  "{cmd}: That region edge is straight. Click a round hole, a curved edge or a rounded corner, or use DIMLINEAR.": "{cmd}: Die rand van de regio is recht. Klik op een rond gat, een gebogen rand of een afgeronde hoek, of gebruik DIMLINEAR.",
+  "{cmd}: You clicked inside the region, not on a curved edge. Click directly on the rim of a round hole, a curved outer edge or a rounded corner.": "{cmd}: Je klikte binnen in de regio, niet op een gebogen rand. Klik rechtstreeks op de rand van een rond gat, een gebogen buitenrand of een afgeronde hoek.",
+  "{cmd}: That curve is not circular (e.g. an ellipse, spline or stretched edge). Click a circle, circular arc or round hole, or measure it with DIMLINEAR.": "{cmd}: Die kromme is niet cirkelvormig (bijv. een ellips, spline of uitgerekte rand). Klik op een cirkel, een cirkelboog of een rond gat, of meet deze met DIMLINEAR.",
+  "{cmd}: A straight line has no radius or diameter. Click a circle, arc, round hole or rounded corner, or use DIMLINEAR.": "{cmd}: Een rechte lijn heeft geen straal of diameter. Klik op een cirkel, boog, rond gat of afgeronde hoek, of gebruik DIMLINEAR.",
+  "DIMARC: That region edge is straight. Click a curved edge or a rounded corner, or use DIMLINEAR.": "DIMARC: Die rand van de regio is recht. Klik op een gebogen rand of een afgeronde hoek, of gebruik DIMLINEAR.",
+  "DIMARC: You clicked inside the region, not on a curved edge. Click directly on a curved outer edge or a rounded corner.": "DIMARC: Je klikte binnen in de regio, niet op een gebogen rand. Klik rechtstreeks op een gebogen buitenrand of een afgeronde hoek.",
+  "DIMARC: That curve is not circular (e.g. an ellipse, spline or stretched edge). Click a circular arc or rounded corner, or measure it with DIMLINEAR.": "DIMARC: Die kromme is niet cirkelvormig (bijv. een ellips, spline of uitgerekte rand). Klik op een cirkelboog of een afgeronde hoek, of meet deze met DIMLINEAR.",
+  "DIMARC: A straight line has no arc length. Click an arc or a rounded corner, or use DIMLINEAR.": "DIMARC: Een rechte lijn heeft geen booglengte. Klik op een boog of een afgeronde hoek, of gebruik DIMLINEAR.",
+  "DIMARC: A full circle has no arc endpoints. Click an open arc or a rounded corner, or use DIMDIAMETER.": "DIMARC: Een volledige cirkel heeft geen boogeindpunten. Klik op een open boog of een afgeronde hoek, of gebruik DIMDIAMETER."
 }

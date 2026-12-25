@@ -10567,5 +10567,14 @@
   "{v0} self-intersecting contours at {v1}": "位于 {v1} 处的 {v0} 个自相交轮廓",
   "Not cut: {v0}. Close or clean them in step 1 (Geometry Doctor).": "不会切割：{v0}。请在第 1 步（几何诊断）中将其闭合或清理。",
   "Held back 1 enclosed contour so it is not cut as an outer outline.": "已暂停 1 个内部轮廓，防止其被当作外轮廓切割。",
-  "Held back {v0} enclosed contours so they are not cut as outer outlines.": "已暂停 {v0} 个内部轮廓，防止它们被当作外轮廓切割。"
+  "Held back {v0} enclosed contours so they are not cut as outer outlines.": "已暂停 {v0} 个内部轮廓，防止它们被当作外轮廓切割。",
+  "{cmd}: That region edge is straight. Click a round hole, a curved edge or a rounded corner, or use DIMLINEAR.": "{cmd}: 该面域边缘是直边。请点击圆孔、圆弧边缘或圆角，或使用 DIMLINEAR。",
+  "{cmd}: You clicked inside the region, not on a curved edge. Click directly on the rim of a round hole, a curved outer edge or a rounded corner.": "{cmd}: 您点击在了面域内部，而不是圆弧边缘上。请直接点击圆孔边缘、圆弧外边缘或圆角。",
+  "{cmd}: That curve is not circular (e.g. an ellipse, spline or stretched edge). Click a circle, circular arc or round hole, or measure it with DIMLINEAR.": "{cmd}: 该曲线不是圆弧或圆（例如椭圆、样条曲线或拉伸后的边缘）。请点击圆、圆弧或圆孔，或使用 DIMLINEAR 测量。",
+  "{cmd}: A straight line has no radius or diameter. Click a circle, arc, round hole or rounded corner, or use DIMLINEAR.": "{cmd}: 直线没有半径或直径。请点击圆、圆弧、圆孔或圆角，或使用 DIMLINEAR。",
+  "DIMARC: That region edge is straight. Click a curved edge or a rounded corner, or use DIMLINEAR.": "DIMARC: 该面域边缘是直边。请点击圆弧边缘或圆角，或使用 DIMLINEAR。",
+  "DIMARC: You clicked inside the region, not on a curved edge. Click directly on a curved outer edge or a rounded corner.": "DIMARC: 您点击在了面域内部，而不是圆弧边缘上。请直接点击圆弧外边缘或圆角。",
+  "DIMARC: That curve is not circular (e.g. an ellipse, spline or stretched edge). Click a circular arc or rounded corner, or measure it with DIMLINEAR.": "DIMARC: 该曲线不是圆弧（例如椭圆、样条曲线或拉伸后的边缘）。请点击圆弧或圆角，或使用 DIMLINEAR 测量。",
+  "DIMARC: A straight line has no arc length. Click an arc or a rounded corner, or use DIMLINEAR.": "DIMARC: 直线没有弧长。请点击圆弧或圆角，或使用 DIMLINEAR。",
+  "DIMARC: A full circle has no arc endpoints. Click an open arc or a rounded corner, or use DIMDIAMETER.": "DIMARC: 整圆没有圆弧端点。请点击开口圆弧或圆角，或使用 DIMDIAMETER。"
 }

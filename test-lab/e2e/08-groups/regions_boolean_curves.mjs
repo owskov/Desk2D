@@ -1306,6 +1306,85 @@ export default {
         return 'Stepped corner followed 200->240 (no jump), intact hole followed, deformed hole detached once & kept (130,60), Undo/Redo verified, dynamic block X-only hole snapped Center (180,50) & Quadrant (190,50)';
       });
 
+      await recordStep('Region hole diameter/radius, SMARTDIM, error guidance & associativity (regionhul-diameter-01)', 'Ribbon Annotate > Diameter, Radius, Smart Dimension', 'Mouse picks on SUBTRACT hole & rounded corner', async () => {
+        await fresh([-30, -30, 170, 110]);
+        for (const cmd of ['RECTANG', 'F', '8', '0,0', '120,80']) await submitCli(page, cmd);
+        await circle(60, 40, 15);
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        await submitCli(page, 'SUBTRACT');
+        await clickW(60, 0);
+        await clickW(75, 40);
+        await page.keyboard.press('Enter');
+        await waitRaf(page);
+        const regs = await ents('region');
+        assert(regs.length === 1 && regs[0].loops.length === 2, `Expected 1 region with 2 loops after SUBTRACT, got ${regs.length}`);
+
+        // Ribbon Annotate > Diameter on round hole rim (60 + 15*cos45, 40 + 15*sin45)
+        await clickRibbonTab(page, 'Annotate');
+        await ctx.clickRibbonTool(page, /^Diameter$/i);
+        assert((await active())?.name === 'DIMDIAMETER', 'Ribbon Diameter did not start DIMDIAMETER');
+        await clickW(60 + 15 * Math.SQRT1_2, 40 + 15 * Math.SQRT1_2);
+        await clickW(95, 72);
+
+        // Ribbon Annotate > Radius on top-right rounded corner (center 112,72 R=8)
+        await ctx.clickRibbonTool(page, /^Radius$/i);
+        assert((await active())?.name === 'DIMRADIUS', 'Ribbon Radius did not start DIMRADIUS');
+        await clickW(112 + 8 * Math.SQRT1_2, 72 + 8 * Math.SQRT1_2);
+        await clickW(138, 92);
+
+        const placed = await ents('dimension');
+        assert(placed.length === 2, `Expected 2 dimensions (diameter + radius), got ${placed.length}`);
+        const diaDim = placed.find((d) => d.dimType === 'diameter');
+        const radDim = placed.find((d) => d.dimType === 'radius');
+        assert(diaDim && radDim, 'Missing diameter or radius dimension');
+        const diaR = Math.hypot(diaDim.p2.x - diaDim.p1.x, diaDim.p2.y - diaDim.p1.y);
+        const radR = Math.hypot(radDim.p2.x - radDim.p1.x, radDim.p2.y - radDim.p1.y);
+        assert(Math.abs(diaR * 2 - 30) < 1e-4, `Expected hole Ø30, got ${diaR * 2}`);
+        assert(Math.abs(radR - 8) < 1e-4, `Expected corner R8, got ${radR}`);
+        assert(diaDim.assocRef1?.entityId === regs[0].id && radDim.assocRef1?.entityId === regs[0].id, 'Dimensions must bind associatively to region');
+
+        // Unmeasurable clicks explain WHY and WHAT TO DO and keep command waiting
+        await ctx.clickRibbonTool(page, /^Diameter$/i);
+        await clickW(60, 0); // straight bottom edge
+        assert(/region edge is straight/i.test(await lastLogs()), `Expected straight region edge guidance, got: ${await lastLogs()}`);
+        assert((await active())?.name === 'DIMDIAMETER', 'DIMDIAMETER should stay active after straight edge click');
+        await clickW(20, 20); // interior of region
+        assert(/inside the region/i.test(await lastLogs()), `Expected region interior guidance, got: ${await lastLogs()}`);
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+
+        // MOVE region by (+25, +10) -> hole diameter and corner radius follow
+        await submitCli(page, 'MOVE');
+        await clickW(60, 0);
+        await page.keyboard.press('Enter');
+        await submitCli(page, '0,0');
+        await submitCli(page, '25,10');
+        await waitRaf(page);
+        const afterMove = await ents('dimension');
+        const movedDia = afterMove.find((d) => d.dimType === 'diameter');
+        assert(Math.abs(movedDia.p1.x - 85) < 1e-3 && Math.abs(movedDia.p1.y - 50) < 1e-3, `Hole diameter center did not follow MOVE: ${JSON.stringify(movedDia.p1)}`);
+
+        // SMARTDIM on a fresh plate+hole region adds overall + Ø30 hole callout
+        await fresh([-30, -30, 170, 110]);
+        await rect(0, 0, 120, 80);
+        await circle(60, 40, 15);
+        await submitCli(page, 'SUBTRACT');
+        await clickW(60, 0);
+        await clickW(75, 40);
+        await page.keyboard.press('Enter');
+        await waitRaf(page);
+        await clickRibbonTab(page, 'Annotate');
+        await ctx.clickRibbonTool(page, /Smart Dim/i);
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'SMARTDIM', null, { timeout: 5000 });
+        await page.locator('.cli-opt-chip', { hasText: /^Apply$/i }).first().click();
+        await waitRaf(page);
+        const smartDims = await ents('dimension');
+        const smartDia = smartDims.find((d) => d.dimType === 'diameter');
+        assert(smartDia && Math.abs(Math.hypot(smartDia.p2.x - smartDia.p1.x, smartDia.p2.y - smartDia.p1.y) * 2 - 30) < 1e-3, 'SMARTDIM did not add Ø30 diameter for region hole');
+        return 'DIMDIAMETER Ø30 on SUBTRACT hole, DIMRADIUS R8 on rounded corner, straight/interior guidance, associative MOVE follow, and SMARTDIM Ø30 verified';
+      });
+
       await recordStep('Boolean aliases', 'Command line', 'Explicit abbreviations', async () => {
         await fresh();
         for (const [alias, name] of [['SUB', 'SUBTRACT'], ['ISECT', 'INTERSECT']]) {
