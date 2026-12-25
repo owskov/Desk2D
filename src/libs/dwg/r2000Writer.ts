@@ -84,6 +84,7 @@ import {
   TextStyle,
   transformEntityByMatrix,
   type XrefEntity,
+  ucsFileAxes,
 } from '@core/index';
 import { toleranceFrameText, toleranceStyleName } from '@core/gdtFrameText';
 import { evaluateFieldText } from '@scripting/index';
@@ -2526,9 +2527,11 @@ class R2000Builder {
       w.P2RD({ x: snap, y: snap });
       w.B(0); // ucs at origin
       w.B(1); // UCSVP
-      w.P3BD(0, 0, 0);
-      w.P3BD(1, 0, 0);
-      w.P3BD(0, 1, 0);
+      // tekst-i-drejet-ucs-01: the viewport's UCS is the drawing's current UCS (world: as before).
+      const vpUcs = ucsFileAxes(this.doc.ucs);
+      w.P3BD(vpUcs?.origin.x ?? 0, vpUcs?.origin.y ?? 0, 0);
+      w.P3BD(vpUcs?.xDir.x ?? 1, vpUcs?.xDir.y ?? 0, 0);
+      w.P3BD(vpUcs?.yDir.x ?? 0, vpUcs?.yDir.y ?? 1, 0);
       w.BD(0); // UCS elevation
       w.BS(0); // UCSORTHOVIEW
       this.tableHandles(w, sizePos, this.H_VPORT_CONTROL);
@@ -3453,9 +3456,11 @@ class R2000Builder {
     w.P2RD({ x: 0, y: 0 }); // LIMMIN
     w.P2RD(this.isMetric ? { x: 420, y: 297 } : { x: 12, y: 9 }); // LIMMAX
     w.BD(0); // ELEVATION
-    w.P3BD(0, 0, 0); // UCSORG
-    w.P3BD(1, 0, 0); // UCSXDIR
-    w.P3BD(0, 1, 0); // UCSYDIR
+    // tekst-i-drejet-ucs-01: a rotated or moved UCS is saved; the world UCS writes the same bytes as before.
+    const fileUcs = ucsFileAxes(doc.ucs);
+    w.P3BD(fileUcs?.origin.x ?? 0, fileUcs?.origin.y ?? 0, 0); // UCSORG
+    w.P3BD(fileUcs?.xDir.x ?? 1, fileUcs?.xDir.y ?? 0, 0); // UCSXDIR
+    w.P3BD(fileUcs?.yDir.x ?? 0, fileUcs?.yDir.y ?? 1, 0); // UCSYDIR
     w.H(5, 0); // UCSNAME
     w.H(5, 0); // UCSORTHOREF
     w.BS(0); // UCSORTHOVIEW

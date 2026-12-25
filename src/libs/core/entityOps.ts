@@ -111,6 +111,7 @@ import {
   HatchEntity,
   InsertEntity,
   Layer,
+  LeaderEntity,
   LineEntity,
   MLineEntity,
   MTextEntity,
@@ -1129,10 +1130,9 @@ export function clipEntitiesToPolygon(
             }
           }
         }
-        if (e.text && e.points.length > 0) {
-          const last = e.points[e.points.length - 1];
-          const textPos = leaderTextOrigin(last, e.textHeight);
-          const clipped = clipTextToPolygons(textPos, e.text, e.textHeight, 0, polys, 'left');
+        const leaderText = e.text ? leaderTextPlacement(e) : null;
+        if (leaderText) {
+          const clipped = clipTextToPolygons(leaderText.position, e.text, e.textHeight, leaderText.rotation, polys, 'left');
           if (clipped) {
             out.push({
               ...baseStyle,
@@ -1141,7 +1141,7 @@ export function clipEntitiesToPolygon(
               position: clipped.pos,
               text: clipped.text,
               height: e.textHeight,
-              rotation: 0,
+              rotation: leaderText.rotation,
               align: 'left',
             });
           }
@@ -3128,6 +3128,39 @@ export function computeDimensionTextPos(g: ComputedDimension, textHeight: number
   return polarPoint(g.textPoint, textHeight * 0.35, g.textAngle + Math.PI * 0.5);
 }
 
+/**
+ * Where a leader's text starts and how it is turned (tekst-i-drejet-ucs-01): a little after the last point, along
+ * the text direction. A leader without a text direction gives exactly the horizontal placement used before.
+ */
+export function leaderTextPlacement(e: Pick<LeaderEntity, 'points' | 'textHeight' | 'textRotation'>): { position: Point2D; rotation: number } | null {
+  const last = e.points[e.points.length - 1];
+  if (!last) return null;
+  const rot = typeof e.textRotation === 'number' && Number.isFinite(e.textRotation) ? e.textRotation : 0;
+  // The text origin of every output (leaderTextOrigin); in a rotated UCS it turns about the last point.
+  const origin = leaderTextOrigin(last, e.textHeight);
+  if (rot === 0) return { position: origin, rotation: 0 };
+  return { position: rotatePoint(origin, last, rot), rotation: rot };
+}
+
+/**
+ * The four corners of a leader's text box (tekst-i-drejet-ucs-01), turned with its text: from the last point to the
+ * end of the text, descenders to capitals. Null without text. Unturned, the box of leaderTextOrigin.
+ */
+export function leaderTextCorners(e: Pick<LeaderEntity, 'points' | 'text' | 'textHeight' | 'textRotation'>, th: number): Point2D[] | null {
+  const last = e.points[e.points.length - 1];
+  if (!e.text || !last) return null;
+  const at = leaderTextOrigin(last, th);
+  const w = Math.max(th, estimateTextWidth(e.text, th));
+  const box = [
+    { x: last.x, y: at.y - th * TEXT_DESCENT },
+    { x: at.x + w, y: at.y - th * TEXT_DESCENT },
+    { x: at.x + w, y: at.y + th * TEXT_ASCENT },
+    { x: last.x, y: at.y + th * TEXT_ASCENT },
+  ];
+  const rot = typeof e.textRotation === 'number' && Number.isFinite(e.textRotation) ? e.textRotation : 0;
+  return rot === 0 ? box : box.map((p) => rotatePoint(p, last, rot));
+}
+
 /** Convert World point -> active 2D UCS coordinates */
 export function worldToUcs(p: Point2D, ucs?: UcsState): Point2D {
   if (!ucs || (ucs.origin.x === 0 && ucs.origin.y === 0 && ucs.rotation === 0)) return { ...p };
@@ -4245,7 +4278,10 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
         const th = Math.max(0.1, entity.textHeight || 2.5);
         const at = leaderTextOrigin(last, th);
         const w = Math.max(th, estimateTextWidth(entity.text, th));
-        pts.push(
+        const turned = entity.textRotation ? leaderTextCorners(entity, th) : null;
+        // Text along a rotated UCS (tekst-i-drejet-ucs-01): the same box, turned about the last point.
+        if (turned) pts.push(...turned);
+        else pts.push(
           { x: at.x + w, y: at.y + th * TEXT_ASCENT },
           { x: last.x, y: at.y - th * TEXT_DESCENT },
         );
@@ -5364,7 +5400,9 @@ export function entityMatchesBox(
         const at = leaderTextOrigin(tip, th);
         const tw = Math.max(th, estimateTextWidth(entity.text, th));
         const tb: BBox = { minX: tip.x, minY: at.y - th * TEXT_DESCENT, maxX: at.x + tw, maxY: at.y + th * TEXT_ASCENT };
-        if (bboxIntersects(box, tb)) return true;
+        const turned = entity.textRotation ? leaderTextCorners(entity, th) : null;
+        // Text along a rotated UCS (tekst-i-drejet-ucs-01): the turned box, as it is drawn.
+        if (turned ? loopsIntersectRect([turned], box) : bboxIntersects(box, tb)) return true;
       }
       return false;
     }
@@ -6040,6 +6078,8 @@ export function rotateEntity<T extends CadEntity>(
     case 'leader':
       e.points = e.points.map(rt);
       if (e.extraLeaders) e.extraLeaders = e.extraLeaders.map((b) => b.map(rt));
+      // A leader made in a rotated UCS keeps its text along the turned leader; others stay horizontal, as before.
+      if (typeof e.textRotation === 'number') e.textRotation += angleRad;
       break;
     case 'wipeout':
     case 'mline':
@@ -7742,16 +7782,16 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
         } as HatchEntity);
       }
     }
-    if (entity.text && entity.points.length > 0) {
-      const last = entity.points[entity.points.length - 1];
+    const leaderText = entity.text ? leaderTextPlacement(entity) : null;
+    if (leaderText) {
       out.push({
         ...style,
         id: createId(),
         type: 'text',
-        position: leaderTextOrigin(last, entity.textHeight),
+        position: leaderText.position,
         text: entity.text,
         height: entity.textHeight,
-        rotation: 0,
+        rotation: leaderText.rotation,
         align: 'left',
       });
     }

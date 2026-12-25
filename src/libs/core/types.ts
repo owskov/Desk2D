@@ -473,6 +473,8 @@ export interface BaseEntity {
   /** Kerf toolpath bookkeeping (KERFCOMP): which outline it was generated from, for which cutter width, and that outline's geometry signature. */
   camKerf?: {
     sourceId: string;
+    /** For chained contours assembled from multiple loose entities: all original entity IDs in the contour. */
+    sourceIds?: string[];
     width: number;
     sourceSig: string;
     /** Geometry signature of the toolpath itself when it was made (a moved, copied or edited path is out of date). */
@@ -891,6 +893,11 @@ export interface LeaderEntity extends BaseEntity {
   extraLeaders?: Point2D[][];
   text: string;
   textHeight: number;
+  /**
+   * Direction of the text in radians CCW (tekst-i-drejet-ucs-01): the UCS X axis when the leader was made in a
+   * rotated UCS, and it turns with ROTATE. Missing = horizontal, as before.
+   */
+  textRotation?: number;
   arrowSize?: number;
   blockName?: string;
 }
@@ -1436,6 +1443,8 @@ export interface CadDocument {
   activeSpace: 'model' | string; // 'model' or layout id
   camera: CameraState;
   ucs: UcsState;
+  /** UCS Previous (tekst-i-drejet-ucs-01): the last UCSs set by the UCS command, newest last, at most 10. Not saved. */
+  ucsPrevious?: UcsState[];
   namedViews: NamedView[];
   /** Named graphic / section styles (FR-015) */
   sectionStyles?: SectionStyle[];

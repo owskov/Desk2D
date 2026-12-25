@@ -69,6 +69,7 @@ import {
   isObjectPickStep,
   startCommand,
   syncCommandStateWithDoc,
+  TEXT_HEIGHT_STEP,
 } from '../../engine/commandRunner';
 import { readTypedAngle } from '../../engine/angleInput';
 import { ARRAY_CLI_CMD, scriptArrayPreset, startArrayPrompts } from '../../engine/arrayCommandLine';
@@ -1534,14 +1535,23 @@ function runLispCommand(args: LispValue[], ctx: RuntimeCtx): LispValue {
       }
       return null;
     };
-    if (ctx.activeCmd.name === 'TEXT' && ctx.activeCmd.step === 1 && ai + 2 < args.length) {
+    // TEXT asks for the height after the point (tekst-i-drejet-ucs-01): a lone last argument there is the text, as
+    // before, and a quoted word is always the text.
+    if (ctx.activeCmd.name === 'TEXT' && ctx.activeCmd.step === TEXT_HEIGHT_STEP && ai + 1 >= args.length && (typeof arg === 'string' || isNumeric(arg))) {
+      const textArg = typeof arg === 'string' ? arg : String(asNumber(arg, 'command'));
+      const res = handleCommandInput({ ...ctx.activeCmd, step: 1, mode: undefined }, textArg, ctx.doc, null, 5, ctx.prevSelection);
+      const rejected = applyCmdResult(res, ctx, 'TEXT');
+      advanceActiveCmd(ctx, res, rejected);
+      continue;
+    }
+    if (ctx.activeCmd.name === 'TEXT' && (ctx.activeCmd.step === 1 || ctx.activeCmd.step === TEXT_HEIGHT_STEP) && ai + 2 < args.length) {
       const hVal = parseArgNum(arg);
       // The rotation is degrees as on the command line, also as text: "45-1/2" is 44.5 (vinkel-broek-og-valg-01).
       const rotArg = args[ai + 1];
       const rotText = typeof rotArg === 'string' && /^[+-]?[\d.(]/.test(rotArg.trim()) ? readTypedAngle(rotArg, ctx.doc.settings?.units ?? null) : null;
       const rotVal = rotText ? rotText.value : parseArgNum(rotArg);
       if (hVal !== null && hVal > 0 && rotVal !== null && typeof args[ai + 2] === 'string') {
-        const tweaked: ActiveCommandState = { ...ctx.activeCmd, numbers: [hVal, rotVal] };
+        const tweaked: ActiveCommandState = { ...ctx.activeCmd, step: 1, mode: undefined, numbers: [hVal, rotVal] };
         const ran = handleCommandInput(tweaked, args[ai + 2] as string, ctx.doc, null, 5, ctx.prevSelection);
         const res = rotText?.logs.length ? { ...ran, logs: [...rotText.logs, ...(ran.logs ?? [])] } : ran;
         const rejected = applyCmdResult(res, ctx, 'TEXT');
