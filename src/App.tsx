@@ -404,6 +404,8 @@ import {
   sketchDimensionConstraint,
   sketchDimensionGripTarget,
   sketchGripAnchor,
+  planBoundGrip,
+  largestShift,
   type MinimalChangeAnchors,
   type InteractiveConstraintPickSpec,
 } from '@parametric/index';
@@ -6530,7 +6532,12 @@ export const App: React.FC = () => {
         });
         clearAllCommands();
         recordUsageFileOpen('pdf');
-        appendLogs([`PDFIMPORT: Imported "${file.name}" (${res.pageCount} ${res.pageCount === 1 ? 'page' : 'pages'}, ${res.vectorCount} ${res.vectorCount === 1 ? 'vector' : 'vectors'}, ${res.textCount} ${res.textCount === 1 ? 'text' : 'texts'}).`]);
+        appendLogs([
+          `PDFIMPORT: Imported "${file.name}" (${res.pageCount} ${res.pageCount === 1 ? 'page' : 'pages'}, ${res.vectorCount} ${res.vectorCount === 1 ? 'vector' : 'vectors'}, ${res.textCount} ${res.textCount === 1 ? 'text' : 'texts'}).`,
+          ...(res.joinedTexts.pieces > 0
+            ? [`PDFIMPORT: Joined ${res.joinedTexts.pieces} text pieces into ${res.joinedTexts.texts} ${res.joinedTexts.texts === 1 ? 'text' : 'texts'}.`]
+            : []),
+        ]);
         return true;
       } catch (err) {
         recordUsageFriction('import_failed_pdf');
@@ -12160,6 +12167,47 @@ export const App: React.FC = () => {
                 return;
               }
             }
+            // A bound figure keeps its origin: only the corners its dimensions leave free follow the grip, and when
+            // nothing can follow the drawing stays as it is (greb-paa-bundet-01).
+            const bound = planBoundGrip(doc, entityId, gripId, newPos, uiLang);
+            if (bound.kind === 'held' || bound.kind === 'rejected') {
+              appendLogs([bound.message]);
+              if (bound.kind === 'held') {
+                const blockerIds = bound.blockerIds;
+                publishOutcome({
+                  cmd: 'GRIP',
+                  summary: bound.message,
+                  tone: 'warn',
+                  changedIds: bound.entityIds,
+                  ...(bound.actionLabel && blockerIds.length
+                    ? {
+                        extraAction: {
+                          label: bound.actionLabel,
+                          tone: 'primary' as const,
+                          testId: 'grip-held-change-btn',
+                          onClick: () => openModal('parameters', `ids:${blockerIds.join(',')}`),
+                        },
+                      }
+                    : {}),
+                });
+              }
+              return;
+            }
+            const logApplied = (note?: string) => {
+              const field = currentTab.beditSession?.fields.get(entityId);
+              appendLogs([field ? `BEDIT: Moved field "${field.tag}".` : trBi('Grip edit applied.', 'Grebsændring udført.', uiLang), ...(note ? [note] : [])]);
+            };
+            if (bound.kind === 'moved') {
+              const solvedDoc = bound.doc;
+              const note = bound.note;
+              commitDocChange((d) => (d === doc ? solvedDoc : d), true, {
+                skipConstraintSolve: true,
+                onOutcome: (applied, rejected) => {
+                  if (applied && !rejected) logApplied(note);
+                },
+              });
+              return;
+            }
             commitDocChange(
               (d) => {
                 const index = d.entities.findIndex((entity) => entity.id === entityId);
@@ -12175,11 +12223,11 @@ export const App: React.FC = () => {
               {
                 priorityEntityIds: new Set([entityId]),
                 solveAnchors: sketchGripAnchor(doc, entityId, gripId),
-                onOutcome: (applied) => {
-                  if (applied) {
-                    const field = currentTab.beditSession?.fields.get(entityId);
-                    appendLogs([field ? `BEDIT: Moved field "${field.tag}".` : trBi('Grip edit applied.', 'Grebsændring udført.', uiLang)]);
-                  }
+                onOutcome: (applied, rejected, finalDoc) => {
+                  if (!applied || rejected) return;
+                  // Never report an applied grip edit when the rules put everything back where it was.
+                  if (finalDoc && largestShift(doc, finalDoc) <= 1e-9) appendLogs([paramMsg('gripNoChange', undefined, uiLang)]);
+                  else logApplied();
                 },
               },
             );

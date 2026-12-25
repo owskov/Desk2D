@@ -349,7 +349,10 @@
         "Crea geometrie parallele con OFFSET (O) o copie in serie con ARRAY (Rettangolare, Polare o Traiettoria).",
         "Seleziona qualsiasi entità a comando inattivo per mostrare i grip blu; fai clic su un grip per stirare direttamente estremità, centri o raggi.",
         "Usa MATCHPROP (MA) per copiare layer, colore e tipo di linea tra oggetti e OVERKILL per rimuovere linee duplicate sovrapposte.",
-        "Usa OOPS per ripristinare gli ultimi oggetti cancellati."
+        "Usa OOPS per ripristinare gli ultimi oggetti cancellati.",
+        "Ctrl+V e Incolla nel menu del tasto destro mettono gli oggetti copiati sul cursore con lo snap ad oggetto: fai clic o digita x,y per l'angolo in basso a sinistra della copia, oppure premi Esc per non incollare nulla. PASTEORIG incolla gli oggetti copiati in un altro disegno alle coordinate da cui sono stati copiati.",
+        "FILLET e CHAMFER funzionano anche su un rettangolo o una polilinea chiusa: scegli due dei suoi lati per raccordare o smussare l'angolo tra di essi (raggio 0 lo rende di nuovo vivo).",
+        "Gli oggetti su layer bloccati non vengono modificati. Se tutto ciò che hai scelto è su un layer bloccato, il comando nomina il layer e propone di sbloccarlo; se sono bloccati solo alcuni oggetti, lavora sugli altri e dice quanti ne ha saltati."
       ]
     },
     "layers-properties": {
@@ -383,7 +386,8 @@
         "Mantieni colore, tipo di linea e spessore linea delle entità su BYLAYER così che la modifica di un layer aggiorni in modo coerente tutti gli oggetti contenuti.",
         "Attiva LWT sulla Barra di stato per visualizzare in anteprima sullo schermo gli spessori di linea reali in millimetri.",
         "Esegui PURGE per rimuovere layer, blocchi e stili inutilizzati dai disegni importati più pesanti.",
-        "Inserisci › Rinomina (RENAME) dà un nuovo nome a un blocco, un layer, uno stile di testo o uno stile di quota, e tutto ciò che lo usa lo segue in un solo passo di annullamento. I nomi mantengono le lettere che scrivi: Muri resta Muri, e Muri e MURI sono lo stesso nome."
+        "Inserisci › Rinomina (RENAME) dà un nuovo nome a un blocco, un layer, uno stile di testo o uno stile di quota, e tutto ciò che lo usa lo segue in un solo passo di annullamento. I nomi mantengono le lettere che scrivi: Muri resta Muri, e Muri e MURI sono lo stesso nome.",
+        "Il layer corrente non può essere congelato; rendere corrente un layer congelato lo scongela. Il filtro nel pannello Layer trova i layer il cui nome inizia con il testo che digiti; * sta per qualsiasi carattere e ? per uno solo (E-* trova tutti i layer che iniziano con E-)."
       ]
     },
     "blocks-xrefs": {
@@ -420,7 +424,8 @@
         "Inserisci › Editor blocchi (BEDIT) › Modifica geometria nell'area grafica apre il blocco. Puoi disegnare, cancellare o spostare un'etichetta campo nell'area grafica. Salva blocco (BSAVE) aggiorna tutte le copie. Aggiungi grip (DYNBLOCKEDITOR) aggiunge grip di stiramento, ribaltamento o rotazione: fai clic sul blocco dove posizionare il grip e l'anteprima mostra cosa si sposta.",
         "Inserisci › Aggiungi campo (ATTDEF) inserisce un campo condiviso sul blocco usando la sua altezza testo. Modifica valori (ATTEDIT) o Proprietà cambia il valore su una copia e aggiunge automaticamente eventuali valori mancanti. Sincronizza campi (ATTSYNC) mostra in anteprima quali copie acquisiranno o perderanno campi prima di applicare l'aggiornamento.",
         "WBlock salva un blocco (con i suoi campi e grip), gli oggetti selezionati o l'intero disegno come file .DWG (formato R2000, apribile in altri programmi CAD); senza selezione chiede cosa salvare, il punto base e il nome file.",
-        "Inserisci › Allega XREF (XATTACH) consente di fare clic sul punto di inserimento oppure premere Invio per 0,0. Ritaglia XREF (XCLIP) e Incorpora XREF (XBIND) chiedono di selezionare un riferimento se nulla è selezionato. In Incorpora XREF, scegli Inserisci per fondere i layer nei tuoi oppure Unisci per mantenerli separati. Denomina blocchi (RENAMEANONBLOCKS) permette di assegnare un nome ai blocchi *U… provenienti da altri CAD."
+        "Inserisci › Allega XREF (XATTACH) consente di fare clic sul punto di inserimento oppure premere Invio per 0,0. Ritaglia XREF (XCLIP) e Incorpora XREF (XBIND) chiedono di selezionare un riferimento se nulla è selezionato. In Incorpora XREF, scegli Inserisci per fondere i layer nei tuoi oppure Unisci per mantenerli separati. Denomina blocchi (RENAMEANONBLOCKS) permette di assegnare un nome ai blocchi *U… provenienti da altri CAD.",
+        "EXPLODE scompone un blocco un livello alla volta: i suoi oggetti diventano oggetti sciolti e ogni blocco al suo interno resta un blocco che puoi scomporre dopo."
       ]
     },
     "find-blocks": {
@@ -544,7 +549,9 @@
         "Inserisci distinte BOM con TABLE (supporta formule attive come =SUM(C2:C4) e importazione CSV tramite DATALINK). TOLERANCE apre un compositore di riquadri GD&T: scegli dai menu simbolo caratteristico, diametro, tolleranza, condizione di materiale e riferimenti datum. Aggiungi righe di controllo per creare un riquadro impilato; l'anteprima mostra ogni cella prima del posizionamento.",
         "TABLE, FIELD, TOLERANCE e DATALINK si posizionano sull'area grafica: dopo la finestra di dialogo l'oggetto segue il cursore come anteprima fantasma con OSNAP; fai clic per posizionarlo (o digita x,y), Esc annulla. Un riquadro GD&T può tracciare una freccia direttrice: fai clic prima sul foro o bordo, poi sul punto di posizionamento del riquadro.",
         "QDIM, DIMSPACE, DIMINSPECT, MLEADERALIGN, TCOUNT e STROKEFONT funzionano con o senza selezione: se nulla è selezionato chiedono di scegliere gli oggetti sull'area grafica e premere Invio. QDIM mostra poi le quote concatenate come anteprima fantasma finché non fai clic sulla posizione della linea di quota. ARCTEXT, DIMJOGGED e DIMBREAK richiedono un solo oggetto: fai clic su di esso (senza Invio) oppure selezionalo prima.",
-        "Annota › Strumenti quota, direttrice e dati: Spezza quota (DIMBREAK, fai clic su una quota per un'interruzione manuale o scegli Automatico per interrompere gli incroci nelle quote selezionate o in tutte le quote visibili). Spaziatura auto (DIMAUTOSPACE) mantiene le quote più corte all'interno di quelle più lunghe e sposta all'esterno testi sovrapposti o linee di estensione che si incrociano, con anteprima prima di applicare all'intero disegno. Quota ispez. (DIMINSPECT) imposta etichetta, percentuale e forma; Allinea direttrici (MLEADERALIGN) allinea a una linea selezionata; Numera elementi (TCOUNT) e Foglio di lavoro (WORKSHEET) usano la geometria del disegno. Incidi testo (STROKEFONT) conserva una copia modificabile su un layer nascosto."
+        "Annota › Strumenti quota, direttrice e dati: Spezza quota (DIMBREAK, fai clic su una quota per un'interruzione manuale o scegli Automatico per interrompere gli incroci nelle quote selezionate o in tutte le quote visibili). Spaziatura auto (DIMAUTOSPACE) mantiene le quote più corte all'interno di quelle più lunghe e sposta all'esterno testi sovrapposti o linee di estensione che si incrociano, con anteprima prima di applicare all'intero disegno. Quota ispez. (DIMINSPECT) imposta etichetta, percentuale e forma; Allinea direttrici (MLEADERALIGN) allinea a una linea selezionata; Numera elementi (TCOUNT) e Foglio di lavoro (WORKSHEET) usano la geometria del disegno. Incidi testo (STROKEFONT) conserva una copia modificabile su un layer nascosto.",
+        "Le nuove quote vanno sul layer dove il disegno tiene le sue quote, oppure sul layer corrente se lo hai reso corrente per loro (un layer vuoto o con solo quote o testo). In Stili quota, Layer per le nuove quote sceglie tra Automatico, Layer corrente o un layer con nome. Quando una quota non va sul layer corrente, la barra sotto la riga di comando nomina il layer e propone Sposta sul layer corrente.",
+        "Fai doppio clic su un testo, un testo multilinea, una quota, una direttrice o una tabella per digitare il nuovo testo in Proprietà. Enter o uscire dal campo lo salva come un solo passo di annullamento; Esc mantiene il testo precedente."
       ]
     },
     "parametric-constraints": {
@@ -608,7 +615,8 @@
         "Passa da Modello a una scheda Layout (es. Layout1 / Layout2) nella Barra di stato in basso per visualizzare l'anteprima del foglio con squadratura e cartiglio.",
         "Usa LAYOUT e MVIEW per configurare formato carta (A4–A0, ANSI/Arch), orientamento, scala (1:1, 1:50, 1:100, Adatta), stile di stampa monocromatico e più finestre di layout in scala.",
         "Premi Ctrl+P o esegui PLOT per esportare un PDF vettoriale nitido e ricercabile direttamente dal browser o dall'app desktop. Con una scala fissa la finestra avvisa se il disegno uscirebbe dal foglio o finirebbe sotto il cartiglio e lo corregge con un clic: ruota il foglio, foglio più grande o scala più piccola. Ogni voce del controllo pre-esportazione che nomina apre il controllo su quella voce; ‹ Torna alla finestra PDF ritorna con le scelte invariate.",
-        "Usa PUBLISH per esportare più layout insieme, oppure ETRANSMIT per raccogliere DWG, DXF, F2D, sottoposti raster e manifesto in un unico archivio ZIP."
+        "Usa PUBLISH per esportare più layout insieme, oppure ETRANSMIT per raccogliere DWG, DXF, F2D, sottoposti raster e manifesto in un unico archivio ZIP.",
+        "File › Esporta tutto come PDF… (EXPORTALLPDF) esporta tutti i disegni aperti: ogni foglio che hai impostato diventa una pagina a sé, nel suo formato carta e orientamento. I fogli predefiniti mai toccati vengono esclusi, e la finestra dice quante pagine avrà il PDF."
       ]
     },
     "sheets-publish-package": {
@@ -882,7 +890,8 @@
         "Usa la geometria del disegno corrente oppure importa più file parte .dxf, .dwg, .svg o .f2d in un solo lotto direttamente dentro Studio Nesting.",
         "Modifica quantità, rotazioni consentite, blocco venatura, priorità e dimensioni/margini del foglio nella tabella parti in stile Excel.",
         "Avvia il nesting a forma reale in background (i fori bullone interni restano solidali alla parte madre), quindi usa Esporta foglio DXF per ogni foglio oppure fai clic su Apply to Drawing (Applica al disegno).",
-        "Dopo Apply to Drawing (Applica al disegno) gli originali restano dove sono, quindi un file dell’intero disegno taglierebbe ogni pezzo due volte. Per il laser scegli Solo lamiere: lo offrono il pulsante dopo l’applicazione, Esporta DXF/DWG/SVG (anche con i comandi DXFOUT, DWGOUT e SVGOUT), DWG + DXF, Invia come ZIP, Esportazione in batch, WBLOCK, Stampa e Pubblica PDF. Solo lamiere viene ricordato per questo nesting; Intero disegno vale solo per quel file. Dividi parti divide i pezzi sulle lamiere. Salva e Salva con nome salvano sempre l’intero disegno."
+        "Dopo Apply to Drawing (Applica al disegno) gli originali restano dove sono, quindi un file dell’intero disegno taglierebbe ogni pezzo due volte. Per il laser scegli Solo lamiere: lo offrono il pulsante dopo l’applicazione, Esporta DXF/DWG/SVG (anche con i comandi DXFOUT, DWGOUT e SVGOUT), DWG + DXF, Invia come ZIP, Esportazione in batch, WBLOCK, Stampa e Pubblica PDF. Solo lamiere viene ricordato per questo nesting; Intero disegno vale solo per quel file. Dividi parti divide i pezzi sulle lamiere. Salva e Salva con nome salvano sempre l’intero disegno.",
+        "Controlla prima del taglio, nella finestra di nesting, conta linee e archi disegnati due volte (verrebbero tagliati due volte) e li elimina con un clic (Elimina duplicati). Mostra ogni contorno che non si chiude con il motivo, e lascia fuori dal nesting un cartiglio o una cornice (Nidifica come pezzo lo rimette dentro). Esporta foglio DXF scrive un DXF per foglio, azzerato in 0,0, in un unico ZIP."
       ]
     },
     "nesting-remnant": {
@@ -1128,7 +1137,8 @@
       "tips": [
         "Esegui sempre una prova a vuoto del nuovo G-code sopra il pannello (asse Z sollevato) prima del primo taglio reale e verifica punto zero, avanzamento e giri mandrino per il tuo materiale.",
         "Il G-code viene scritto in mm (G21) per i disegni metrici e in pollici (G20) per i disegni in pollici.",
-        "L'ordine conta: pulizia → scarichi d'angolo → larghezza taglio → G-code. Gli scarichi aggiunti dopo la compensazione taglio rendono obsoleti i percorsi compensati (lo Studio blocca l'esportazione finché non riapplichi la compensazione); generare G-code prima della compensazione produce pezzi più piccoli di mezza larghezza di taglio."
+        "L'ordine conta: pulizia → scarichi d'angolo → larghezza taglio → G-code. Gli scarichi aggiunti dopo la compensazione taglio rendono obsoleti i percorsi compensati (lo Studio blocca l'esportazione finché non riapplichi la compensazione); generare G-code prima della compensazione produce pezzi più piccoli di mezza larghezza di taglio.",
+        "Dopo il Nesting 2D ogni foglio ha il suo file con X0 Y0 nell'angolo in basso a sinistra del foglio; più file arrivano in un unico ZIP. L'esportazione avvisa di estremità di percorso aperte e di percorsi che la fresa taglierebbe due volte."
       ]
     },
     "v5-studio-production-tools": {
@@ -1179,7 +1189,8 @@
         "SHEETSET combina più file .f2d/.dxf in un unico pacchetto con numerazione automatica, tabella indice dei contenuti ed esportazione PDF unita.",
         "ISOPROJECT proietta geometria 2D in viste Isometrica, Dimetrica, Cabinet, Cavaliera o Cilindrica con conversione esatta da cerchi a ellissi.",
         "STDPART / GEAR inserisce bulloni, dadi, rondelle, fori e ingranaggi cilindrici ad evolvente parametrici ISO/DIN.",
-        "LANGUAGE permette di cambiare la lingua dell'interfaccia principale mantenendo sempre attivi tutti i comandi CAD internazionali."
+        "LANGUAGE permette di cambiare la lingua dell'interfaccia principale mantenendo sempre attivi tutti i comandi CAD internazionali.",
+        "Un'immagine inserita con IMAGEATTACH viene attenuata sullo schermo, così le linee che disegni sopra restano visibili. Per vedere una foto o un logo a piena intensità, come viene stampato, selezionalo e deseleziona Mostra come sottoposto in Proprietà."
       ]
     },
     "split-parts-to-files": {
@@ -1304,7 +1315,8 @@
         "Le coordinate sono nel formato x,y senza spazi. Una riga vuota o uno spazio equivale a Invio.",
         "Le righe che iniziano con ; sono commenti.",
         "Esempio: LINE 0,0 200,0 200,100 0,100 C   disegna un rettangolo chiuso con LINE.",
-        "Puoi inserire un'espressione LISP su una riga, es. (setq r 10) e poi usare !r come input."
+        "Puoi inserire un'espressione LISP su una riga, es. (setq r 10) e poi usare !r come input.",
+        "-ARRAY (o -AR) chiede i suoi valori uno alla volta, come nella riga di comando: -ARRAY L  R 2 6 1280 456 copia l'ultimo oggetto in 2 righe e 6 colonne, distanti 1280 e 456. Un comando che in Desk2D apre solo una finestra di dialogo, come -PLOT, -INSERT o -VIEW, ferma lo script su quella riga e ne spiega il motivo."
       ],
       "tips": [
         "Se un nome comando contiene un refuso, l'errore indica il numero di riga e suggerisce il comando più vicino (CIRCEL → CIRCLE).",
