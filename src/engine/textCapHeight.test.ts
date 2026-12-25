@@ -12,6 +12,9 @@ import { exportDocumentToSvg } from '../libs/export/svgExporter';
 import { importPdfToCadDocument } from '../libs/export/pdfImporter';
 import { writeDxf } from '../libs/dxf/writer';
 import { parseDxf } from '../libs/dxf/parser';
+import { writeDwgR2000 } from '../libs/dwg/r2000Writer';
+import { dwgDatabaseToCadDocument, parseDwg } from '../libs/dwg/reader';
+import { DESK2D_TEXT_CAP_APPID } from '@core/textMetrics';
 
 /*
  * FACIT · tekst-hoejde-versal-01. The text height is the height of capital letters (ISO 3098, and what DWG/DXF
@@ -408,4 +411,147 @@ describe('FACIT 3 · DXF and PDF keep the stored height and give the same height
       for (const t of texts) expect(within(t.height, H), `${t.text} ${t.height.toFixed(3)}`).toBe(true);
     });
   }
+});
+
+describe('A5 · legacy Desk2D MTEXT line spacing on paper-space sheets (DXF & DWG)', () => {
+  const makeLegacyDesk2dDxf = () => {
+    const doc = createBlankDocument('LegacyB38', 'mm');
+    doc.entities = [mtext('m-model', 'AAA\nBBB\nCCC', { height: 5, lineSpacing: 1.35 })];
+    doc.blocks = {
+      TITLE_NOTE: {
+        name: 'TITLE_NOTE',
+        basePoint: { x: 0, y: 0 },
+        entities: [mtext('m-blk', 'AAA\nBBB\nCCC', { height: 5, lineSpacing: 1.35 })],
+      },
+    };
+    doc.layouts[0].paperEntities = [mtext('m-sheet1', 'AAA\nBBB\nCCC', { height: 5, lineSpacing: 1.35 })];
+    doc.layouts[1].paperEntities = [mtext('m-sheet2', 'AAA\nBBB\nCCC', { height: 5, lineSpacing: 1.8 })];
+    // Simulate a beta.38 DXF: has DESK2D APPID, no DESK2D_TEXTCAP, and raw group 44 = Desk2D lineSpacing.
+    let dxf = writeDxf(doc);
+    // Remove only the DESK2D_TEXTCAP APPID record from TABLES (keep DESK2D!)
+    dxf = dxf.replace(
+      new RegExp(`0\\r?\\nAPPID\\r?\\n(?:(?!0\\r?\\nAPPID)[\\s\\S])*?2\\r?\\n${DESK2D_TEXT_CAP_APPID}\\r?\\n(?:70\\r?\\n0\\r?\\n)?`, 'g'),
+      '',
+    );
+    // Replace every MTEXT group 44 factor (lineSpacing / 1.35) with legacy Desk2D lineSpacing (factor * 1.35)
+    dxf = dxf.replace(/(0\r?\nMTEXT\r?\n[\s\S]*?\r?\n44\r?\n)([\d.]+)/g, (_m, pre: string, val: string) => {
+      const legacy = Number(val) * 1.35;
+      return `${pre}${legacy.toFixed(6)}`;
+    });
+    return dxf;
+  };
+
+  it('legacy Desk2D DXF restores MTEXT line spacing on sheets as well as model and blocks, and save+reopen keeps it', () => {
+    const legacyDxf = makeLegacyDesk2dDxf();
+    expect(legacyDxf).toContain('DESK2D');
+    expect(legacyDxf).not.toContain(DESK2D_TEXT_CAP_APPID);
+
+    const opened = parseDxf(legacyDxf);
+    const modelM = opened.entities.find((e) => e.type === 'mtext') as { lineSpacing: number };
+    const blkM = opened.blocks.TITLE_NOTE.entities.find((e) => e.type === 'mtext') as { lineSpacing: number };
+    const s1M = opened.layouts[0].paperEntities?.find((e) => e.type === 'mtext') as { lineSpacing: number };
+    const s2M = opened.layouts[1].paperEntities?.find((e) => e.type === 'mtext') as { lineSpacing: number };
+    expect(modelM.lineSpacing).toBeCloseTo(1.35, 3);
+    expect(blkM.lineSpacing).toBeCloseTo(1.35, 3);
+    expect(s1M.lineSpacing).toBeCloseTo(1.35, 3);
+    expect(s2M.lineSpacing).toBeCloseTo(1.8, 3);
+
+    // Save in the new version (registers DESK2D_TEXTCAP) and reopen: must NOT be adjusted a second time.
+    const resaved = writeDxf(opened);
+    expect(resaved).toContain(DESK2D_TEXT_CAP_APPID);
+    const reopened = parseDxf(resaved);
+    expect((reopened.entities.find((e) => e.type === 'mtext') as { lineSpacing: number }).lineSpacing).toBeCloseTo(1.35, 3);
+    expect((reopened.blocks.TITLE_NOTE.entities.find((e) => e.type === 'mtext') as { lineSpacing: number }).lineSpacing).toBeCloseTo(1.35, 3);
+    expect((reopened.layouts[0].paperEntities?.find((e) => e.type === 'mtext') as { lineSpacing: number }).lineSpacing).toBeCloseTo(1.35, 3);
+    expect((reopened.layouts[1].paperEntities?.find((e) => e.type === 'mtext') as { lineSpacing: number }).lineSpacing).toBeCloseTo(1.8, 3);
+  });
+
+  it('legacy Desk2D DWG restores MTEXT line spacing on sheets as well as model and blocks, and save+reopen keeps it', async () => {
+    const legacyDb = {
+      header: { INSUNITS: 4 },
+      tables: {
+        APPID: { entries: [{ name: 'ACAD' }, { name: 'DESK2D' }] },
+        LAYER: { entries: [{ name: '0', colorIndex: 7 }] },
+        BLOCK_RECORD: {
+          entries: [
+            {
+              name: '*Model_Space',
+              entities: [
+                {
+                  type: 'MTEXT',
+                  layer: '0',
+                  insertionPoint: { x: 0, y: 0, z: 0 },
+                  text: 'AAA\\PBBB\\PCCC',
+                  textHeight: 5,
+                  rectWidth: 80,
+                  attachmentPoint: 1,
+                  lineSpacing: 1.35,
+                },
+              ],
+            },
+            {
+              name: '*Paper_Space',
+              entities: [
+                {
+                  type: 'MTEXT',
+                  layer: '0',
+                  insertionPoint: { x: 20, y: 80, z: 0 },
+                  text: 'AAA\\PBBB\\PCCC',
+                  textHeight: 5,
+                  rectWidth: 80,
+                  attachmentPoint: 1,
+                  lineSpacing: 1.35,
+                },
+              ],
+            },
+            {
+              name: 'TITLE_NOTE',
+              basePoint: { x: 0, y: 0, z: 0 },
+              entities: [
+                {
+                  type: 'MTEXT',
+                  layer: '0',
+                  insertionPoint: { x: 0, y: 0, z: 0 },
+                  text: 'AAA\\PBBB\\PCCC',
+                  textHeight: 5,
+                  rectWidth: 80,
+                  attachmentPoint: 1,
+                  lineSpacing: 1.35,
+                },
+              ],
+            },
+          ],
+        },
+      },
+      entities: [
+        {
+          type: 'MTEXT',
+          layer: '0',
+          insertionPoint: { x: 0, y: 0, z: 0 },
+          text: 'AAA\\PBBB\\PCCC',
+          textHeight: 5,
+          rectWidth: 80,
+          attachmentPoint: 1,
+          lineSpacing: 1.35,
+        },
+      ],
+    } as unknown as Parameters<typeof dwgDatabaseToCadDocument>[0];
+
+    const opened = dwgDatabaseToCadDocument(legacyDb, 'legacy-b38.dwg').doc;
+    const modelM = opened.entities.find((e) => e.type === 'mtext') as { lineSpacing: number };
+    const blkM = opened.blocks.TITLE_NOTE.entities.find((e) => e.type === 'mtext') as { lineSpacing: number };
+    const sheetM = opened.layouts.flatMap((l) => l.paperEntities ?? []).find((e) => e.type === 'mtext') as { lineSpacing: number };
+    expect(modelM.lineSpacing).toBeCloseTo(1.35, 3);
+    expect(blkM.lineSpacing).toBeCloseTo(1.35, 3);
+    expect(sheetM).toBeDefined();
+    expect(sheetM.lineSpacing).toBeCloseTo(1.35, 3);
+
+    // Save as new DWG (registers DESK2D_TEXTCAP) and reopen: must NOT be adjusted a second time.
+    const savedBytes = writeDwgR2000(opened);
+    const reopened = (await parseDwg(savedBytes)).doc;
+    expect((reopened.entities.find((e) => e.type === 'mtext') as { lineSpacing: number }).lineSpacing).toBeCloseTo(1.35, 3);
+    expect((reopened.blocks.TITLE_NOTE.entities.find((e) => e.type === 'mtext') as { lineSpacing: number }).lineSpacing).toBeCloseTo(1.35, 3);
+    const reopenedSheetM = reopened.layouts.flatMap((l) => l.paperEntities ?? []).find((e) => e.type === 'mtext') as { lineSpacing: number };
+    expect(reopenedSheetM.lineSpacing).toBeCloseTo(1.35, 3);
+  });
 });

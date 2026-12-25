@@ -3037,7 +3037,11 @@ function convertDwgDatabase(
   doc.entities = entities;
   // An older Desk2D stored its own line spacing in MTEXT; today's registers DESK2D_TEXTCAP and stores the AutoCAD factor.
   if (writtenByDesk2d && !appNames.includes(DESK2D_TEXT_CAP_APPID)) {
-    restoreLegacyDesk2dMTextSpacing([entities, ...Object.values(blocks).map((b) => b.entities)]);
+    restoreLegacyDesk2dMTextSpacing([
+      entities,
+      ...Object.values(blocks).map((b) => b.entities),
+      ...doc.layouts.flatMap((l) => (l.paperEntities ? [l.paperEntities] : [])),
+    ]);
   }
   doc.layers = withoutUnusedStarterLayers(doc, sourceLayers);
   // maal-paa-valgt-lag-01: the file's current layer (CLAYER), as for DXF, so new objects go where the drawing left off.
