@@ -55,6 +55,7 @@ import {
   DimStyleOverrides,
   documentBBox,
   effectiveLinearRotation,
+  effectiveDimLineIncrement,
   getToleranceDisplayRows,
   hexToClosestAci,
   layerColorAci,
@@ -2589,6 +2590,9 @@ function* buildDxfSteps(
   b.pair(40, doc.dimStyle.extOffset);
   b.pair(9, '$DIMEXE');
   b.pair(40, doc.dimStyle.extExtend);
+  // Baseline spacing: the value read from the file, unchanged, or the spacing Desk2D stacks with
+  b.pair(9, '$DIMDLI');
+  b.pair(40, doc.dimStyle.lineIncrement ?? effectiveDimLineIncrement(doc.dimStyle));
   b.pair(9, '$DIMLFAC');
   b.pair(40, doc.dimStyle.linearFactor ?? 1);
   b.pair(9, '$DIMRND');
@@ -2869,6 +2873,7 @@ function* buildDxfSteps(
     b.pair(40, ds.scale);
     b.pair(41, ds.arrowSize);
     b.pair(42, ds.extOffset);
+    b.pair(43, ds.lineIncrement ?? effectiveDimLineIncrement(ds)); // DIMDLI
     b.pair(44, ds.extExtend);
     if (ds.roundOff && ds.roundOff > 0) b.pair(45, ds.roundOff);
     b.pair(47, ds.toleranceUpper ?? 0);

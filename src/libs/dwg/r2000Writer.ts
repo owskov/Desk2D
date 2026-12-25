@@ -48,10 +48,12 @@ import {
   computeDimensionGeometry,
   ordinateMeasurement,
   computeDimensionTicks,
+  createDefaultDimStyle,
   DimensionEntity,
   DimStyle,
   documentBBox,
   effectiveLinearRotation,
+  effectiveDimLineIncrement,
   explodeEntity,
   getToleranceDisplayRows,
   aciToHex,
@@ -1193,8 +1195,14 @@ class R2000Builder {
       this.dimstyles.push({ handle: h, name, ds });
       return h;
     };
-    addDim('Standard', doc.dimStyle);
+    // Standard keeps its own values (#176): the active style when Standard is active (the newest values), else the
+    // drawing's own Standard in any case, else the app's neutral defaults. Never the values of another active style.
     const activeName = sanitizeSymbolName(doc.dimStyle?.name || 'Standard', 'Standard');
+    const isStandard = (name: string) => name.toUpperCase() === 'STANDARD';
+    const ownStandard = isStandard(activeName)
+      ? doc.dimStyle
+      : (doc.dimStyles ?? []).find((ds) => ds?.name && isStandard(sanitizeSymbolName(ds.name, 'DIMSTYLE')));
+    addDim('Standard', ownStandard ?? { ...createDefaultDimStyle(doc.settings?.units ?? 'mm'), name: 'Standard' });
     this.H_DIMSTYLE_ACTIVE = addDim(activeName, doc.dimStyle);
     for (const ds of doc.dimStyles ?? []) {
       if (!ds?.name) continue;
@@ -2521,7 +2529,9 @@ class R2000Builder {
     w.BD(ds.scale > 0 ? ds.scale : 1); // DIMSCALE
     w.BD(asz); // DIMASZ
     w.BD(ds.extOffset >= 0 ? ds.extOffset : 0.625); // DIMEXO
-    w.BD(txt * 1.5); // DIMDLI
+    // DIMDLI: the value read from the file, unchanged, or the spacing Desk2D stacks baseline dimensions with
+    const dli = ds.lineIncrement;
+    w.BD(dli !== undefined && Number.isFinite(dli) && dli >= 0 ? dli : effectiveDimLineIncrement({ ...ds, textHeight: txt, arrowSize: asz }));
     w.BD(ds.extExtend >= 0 ? ds.extExtend : 1.25); // DIMEXE
     w.BD(ds.roundOff ?? 0); // DIMRND
     w.BD(0); // DIMDLE
