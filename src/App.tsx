@@ -4,7 +4,7 @@ import { openedDxfVersion, verifyDrawingSave } from '@export/verifyDrawingSave';
 import { hasComplexDxf, preserveComplexDxf, rememberComplexDxf } from '@dxf/preserveComplexDxf';
 import { QuickSetup } from './components/QuickSetup';
 import { RecoveryCard, RecoveryPanel, type RecoveryStatus } from './components/RecoveryPanel';
-import { bundleWithout, drawingInfo, drawingsOfRaw, drawingsWithout, labelFor, recoveryRows, restoredDrawingNames, type RecoveryRow, type RecoveryRowCache } from '@core/recoveryDrawings';
+import { bundleWithout, drawingInfo, drawingsOfRaw, drawingsWithout, labelFor, recoveryRows, recoverySlotVersion, restoredDrawingNames, type RecoveryRow, type RecoveryRowCache } from '@core/recoveryDrawings';
 import { rewriteRecoverySlot, type AutosaveLabel } from '@core/instanceAutosave';
 import { StartupDrawingChoice } from './components/StartupDrawingChoice';
 import { ImportProgress, type DrawingImport } from './components/ImportProgress';
@@ -9568,7 +9568,8 @@ export const App: React.FC = () => {
     setBootRecoveryQueue((prev) => {
       if (
         prev.length === fresh.length &&
-        prev.every((p, i) => p.id === fresh[i].id && p.updatedAt === fresh[i].updatedAt)
+        // A copy that lost one drawing keeps its id and time: compare what it holds (gendan-besked-01 R1).
+        prev.every((p, i) => recoverySlotVersion(p) === recoverySlotVersion(fresh[i]))
       ) {
         return prev;
       }
@@ -9922,6 +9923,7 @@ export const App: React.FC = () => {
         if (!ok) for (const key of restoredKeys) if (key.startsWith(`${slot.id}|`)) dismissedRowKeysRef.current.add(key);
       }
       setRecoveryRowsRev((n) => n + 1);
+      void refreshRecoveryQueue();
 
       setTabs((prev) => {
         const base = isUntouchedStartTab(prev, initialTabId) ? [] : prev;
@@ -11287,15 +11289,15 @@ export const App: React.FC = () => {
           {hasAutosave && (
             <button
               type="button"
-              className="mini-btn"
+              className="mini-btn tabs-recovery-btn"
               data-testid="tabs-restore-autosave"
               data-recovery-opener
               aria-expanded={recoveryCardShown}
-              style={{ flex: '0 0 auto', fontSize: 10 }}
+              style={{ flex: '0 0 auto', fontSize: 11 }}
               onClick={() => (recoveryCardShown ? laterRecovery() : handleRestoreAutosave())}
               title={trUi('Show the unsaved drawings Desk2D kept', uiLang, 'recovery')}
             >
-              {trUi("↺ Restore Autosave", uiLang)} ({recoveryRowsList.length})
+              ↺ {trUi('Unsaved work', uiLang, 'recovery')} ({recoveryRowsList.length})
             </button>
           )}
         </div>

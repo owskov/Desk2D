@@ -12388,11 +12388,16 @@ div.ribbon-smart-wide {
 .recovery-row-meta { font-size: 12px; color: var(--text-muted); }
 .recovery-row-damaged { font-size: 12px; color: var(--red); }
 .recovery-row-actions { display: flex; flex: none; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
-.recovery-confirm-text { font-size: 12px; max-width: 190px; }
+.recovery-row.confirming { flex-wrap: wrap; border-color: var(--red); }
+.recovery-row.confirming .recovery-row-info { flex-basis: 100%; }
+.recovery-row-actions.recovery-confirm { flex: 1 1 100%; justify-content: flex-end; }
+.recovery-confirm-text { font-size: 12px; margin-right: auto; }
 .recovery-btn { border: 1px solid var(--border-bright); border-radius: 5px; padding: 6px 10px; background: var(--bg-panel-alt); color: var(--text-main); cursor: pointer; white-space: nowrap; }
 .recovery-btn:hover, .recovery-btn:focus-visible { border-color: var(--accent); }
 .recovery-btn:disabled { opacity: .6; cursor: default; }
-.recovery-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.recovery-btn.primary { background: var(--accent-strong); border-color: var(--accent); color: var(--text-on-strong); font-weight: 600; }
+.recovery-btn.primary:hover:not(:disabled) { background: var(--accent); color: var(--text-on-accent); }
+.mini-btn.tabs-recovery-btn { border-color: var(--accent); color: var(--text-main); font-weight: 600; }
 .recovery-btn.quiet { background: transparent; color: var(--text-muted); }
 .recovery-btn.danger { border-color: var(--red); color: var(--red); }
 .recovery-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; flex-wrap: wrap; }

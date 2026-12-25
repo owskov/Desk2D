@@ -8,7 +8,7 @@ import {
   writeInstanceAutosave,
   type StorageLike,
 } from './instanceAutosave';
-import { bundleWithout, drawingsOfRaw, labelFor, recoveryRows, restoredDrawingNames } from './recoveryDrawings';
+import { bundleWithout, drawingsOfRaw, labelFor, recoveryRows, recoverySlotVersion, restoredDrawingNames } from './recoveryDrawings';
 import { appHistoryLine } from './appHistoryText';
 import { loadAppLanguage, trUi, SUPPORTED_APP_LANGUAGES, UI_TRANSLATIONS } from './i18n';
 
@@ -82,6 +82,22 @@ describe('gendan-besked-01 recovery list', () => {
     expect(listed.map((l) => [l.id, l.updatedAt, l.drawings?.[0].objects])).toEqual([['rec_x', 777, 3]]);
     // Never marks the slot live.
     expect(store.getItem('free2dcad_autosave_live_v3')).toBeNull();
+  });
+
+  it('a copy that lost one drawing counts as changed, so the list never shows the removed line again (User Test R1)', () => {
+    const store = new MemStore();
+    const raw = bundle(one('A', 1), one('B', 2));
+    rewriteRecoverySlot('rec_x', labelFor([{ name: 'A', objects: 1 }, { name: 'B', objects: 2 }]), raw, 500, store);
+    const before = listRecoverableAutosaves('inst_new', store, 1000)[0];
+    rewriteRecoverySlot('rec_x', labelFor([{ name: 'B', objects: 2 }]), bundleWithout(raw, new Set([0]))!, 500, store);
+    const after = listRecoverableAutosaves('inst_new', store, 1000)[0];
+    expect(after.updatedAt).toBe(before.updatedAt);
+    expect(recoverySlotVersion(after)).not.toBe(recoverySlotVersion(before));
+    const rowsBefore = recoveryRows([before]);
+    const rowsAfter = recoveryRows([after]);
+    expect(rowsAfter.map((r) => r.name)).toEqual(['B']);
+    // The old line's key never matches the new line, so hiding one never hides the other.
+    expect(rowsBefore.map((r) => r.key)).not.toContain(rowsAfter[0].key);
   });
 
   it('a full store keeps the copy as it was', () => {

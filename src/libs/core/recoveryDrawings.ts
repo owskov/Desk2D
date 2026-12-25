@@ -83,6 +83,20 @@ export function drawingsOfRaw(raw: string): Array<AutosaveDrawingInfo | null> | 
 export type RecoveryRowCache = Map<string, Array<AutosaveDrawingInfo | null> | null>;
 
 /** Start-card lines: newest copy first, the drawings of one copy in tab order. */
+function sizeOf(slot: RecoverySlotLike): number {
+  return typeof slot.raw === 'string' ? slot.raw.length : slot.raw.size;
+}
+
+/**
+ * What a kept copy holds right now. A copy that lost one drawing keeps its id and time, so the list compares this
+ * to see that it changed.
+ */
+export function recoverySlotVersion(slot: RecoverySlotLike): string {
+  const size = sizeOf(slot);
+  const drawings = slot.drawings ? slot.drawings.map((d) => `${d.fileName ?? d.name}:${d.objects}`).join('/') : '';
+  return `${slot.id}|${slot.updatedAt}|${size}|${slot.name}|${drawings}`;
+}
+
 export function recoveryRows<S extends RecoverySlotLike>(slots: readonly S[], cache: RecoveryRowCache = new Map()): RecoveryRow<S>[] {
   const out: RecoveryRow<S>[] = [];
   const sorted = [...slots].sort((a, b) => b.updatedAt - a.updatedAt);
@@ -96,16 +110,16 @@ export function recoveryRows<S extends RecoverySlotLike>(slots: readonly S[], ca
       infos = cache.get(cacheKey) ?? null;
     } else {
       // A large copy without a list: show it as one line, its content is read only when restored.
-      out.push({ key: `${slot.id}|${slot.updatedAt}|0`, slot, index: 0, name: slot.name, objects: null, updatedAt: slot.updatedAt, damaged: false });
+      out.push({ key: `${slot.id}|${slot.updatedAt}|${sizeOf(slot)}|0`, slot, index: 0, name: slot.name, objects: null, updatedAt: slot.updatedAt, damaged: false });
       continue;
     }
     if (!infos) {
-      out.push({ key: `${slot.id}|${slot.updatedAt}|0`, slot, index: 0, name: slot.name, objects: null, updatedAt: slot.updatedAt, damaged: true });
+      out.push({ key: `${slot.id}|${slot.updatedAt}|${sizeOf(slot)}|0`, slot, index: 0, name: slot.name, objects: null, updatedAt: slot.updatedAt, damaged: true });
       continue;
     }
     infos.forEach((info, index) => {
       out.push({
-        key: `${slot.id}|${slot.updatedAt}|${index}`,
+        key: `${slot.id}|${slot.updatedAt}|${sizeOf(slot)}|${index}`,
         slot,
         index,
         name: info ? info.fileName || info.name : slot.name,

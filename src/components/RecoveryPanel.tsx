@@ -70,7 +70,7 @@ export function RecoveryPanel({ rows, lang, busy, status, onRestoreAll, onRestor
       </p>
       <ul className="recovery-list">
         {rows.map((row) => (
-          <li key={row.key} className={`recovery-row${row.damaged ? ' damaged' : ''}`} data-testid="recovery-row">
+          <li key={row.key} className={`recovery-row${row.damaged ? ' damaged' : ''}${confirmKey === row.key ? ' confirming' : ''}`} data-testid="recovery-row">
             <div className="recovery-row-info">
               <span className="recovery-row-name" data-testid="recovery-row-name" title={row.name}>{row.name}</span>
               <span className="recovery-row-meta">
@@ -90,8 +90,11 @@ export function RecoveryPanel({ rows, lang, busy, status, onRestoreAll, onRestor
               </div>
             ) : (
               <div className="recovery-row-actions">
-                <button type="button" className="recovery-btn" data-testid="recovery-restore-one" disabled={busy}
-                  onClick={() => onRestore(row)}>{tr('Restore', lang)}</button>
+                {/* One drawing: the main button below restores it, so the line does not repeat it (User Test R1). */}
+                {rows.length > 1 && (
+                  <button type="button" className="recovery-btn" data-testid="recovery-restore-one" disabled={busy}
+                    onClick={() => onRestore(row)}>{tr('Restore', lang)}</button>
+                )}
                 <button type="button" className="recovery-btn quiet" data-testid="recovery-discard" disabled={busy}
                   onClick={() => setConfirmKey(row.key)}>{tr('Discard…', lang)}</button>
               </div>

@@ -146,6 +146,54 @@ export default {
       } finally { await context.close(); }
     });
 
+    // ---------- User Test R1: discard one of two drawings from the same window ----------
+    await step('Discard one of two', 'Deutsch · F5 with two tabs > Verwerfen… on one line > Verwerfen', 'The line and the count go at once; the other drawing stays', async () => {
+      const { page, context } = await open({ viewport: { width: 1280, height: 800 }, enablePreview: false });
+      try {
+        const setup = page.locator('.quick-setup');
+        await setup.waitFor({ timeout: 4000 });
+        await setup.getByTestId('settings-language-select').selectOption('de');
+        await setup.locator('.quick-actions .btn-secondary').click();
+        await setup.waitFor({ state: 'detached', timeout: 4000 });
+        const a = await tabWithLines(page, 2, 0);
+        const b = await tabWithLines(page, 4, 100);
+        await reload(page);
+        await section(page).waitFor({ timeout: 6000 });
+        assert(await rows(page).count() === 2, `Expected 2 lines: ${JSON.stringify(await rowTexts(page))}`);
+        // The main button is readable (not looking disabled).
+        const contrast = await page.getByTestId('recovery-restore-all').evaluate((el) => {
+          const rgb = (c) => (c.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
+          const lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+          const cs = getComputedStyle(el);
+          const l1 = lum(rgb(cs.color)); const l2 = lum(rgb(cs.backgroundColor));
+          return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+        });
+        const target = rows(page).nth(0);
+        const targetCount = await rowCount(target);
+        const keep = targetCount === a ? b : a;
+        await target.getByTestId('recovery-discard').click();
+        await page.getByTestId('recovery-discard-confirm').waitFor({ timeout: 3000 });
+        // The question leaves the drawing's name readable, so the user knows what goes.
+        const nameCut = await target.getByTestId('recovery-row-name').evaluate((el) => el.scrollWidth > el.clientWidth + 1 || el.clientWidth < 60);
+        assert(!nameCut, 'The drawing name is cut off in the discard question');
+        await page.getByTestId('recovery-discard-confirm').click();
+        await page.waitForFunction(() => document.querySelectorAll('[data-testid="recovery-row"]').length === 1, null, { timeout: 1500 })
+          .catch(async () => { throw new Error(`The discarded line stayed in the list: ${JSON.stringify(await rowTexts(page))}`); });
+        assert(await rowCount(rows(page).first()) === keep, `The wrong drawing is left: ${JSON.stringify(await rowTexts(page))}`);
+        const button = page.getByTestId('tabs-restore-autosave');
+        if (await button.count()) assert(/\(1\)/.test(await button.innerText()), `The tab bar still counts the discarded drawing: ${await button.innerText()}`);
+        await page.getByTestId('recovery-restore-all').click();
+        await page.waitForFunction((n) => {
+          const t = window.__DESK2D_TEST__?.serializeActiveProject();
+          return t && JSON.parse(t).document.entities.length === n;
+        }, keep, { timeout: 8000 }).catch(() => { throw new Error('The kept drawing did not restore'); });
+        assert((await tabNames(page)).length === 1, `Extra tabs: ${JSON.stringify(await tabNames(page))}`);
+        assert(await page.getByTestId('tabs-restore-autosave').count() === 0, 'The discarded drawing still waits after restoring the other');
+        assert(contrast >= 4.5, `The main Restore button has contrast ${contrast.toFixed(2)}:1 (looks disabled)`);
+        return `discarded ${targetCount}, kept and restored ${keep}, button contrast ${contrast.toFixed(1)}:1`;
+      } finally { await context.close(); }
+    });
+
     // ---------- F3, F5, F7, F4, F15: Later/Esc keeps, drawing on keeps the old copy, restore one, discard ----------
     await step('Later keeps the work', 'Start card > Esc · new drawing · F5 · Restore one · Discard…', 'Nothing lost without a confirmed choice', async () => {
       const { page, context } = await open({ viewport: { width: 1920, height: 1080 }, enablePreview: false });
@@ -240,7 +288,9 @@ export default {
         });
         await reload(page);
         await section(page).waitFor({ timeout: 6000 });
-        await rows(page).first().getByTestId('recovery-restore-one').click();
+        // One drawing in the list: the main button restores it (the line has no second Restore).
+        assert(await rows(page).first().getByTestId('recovery-restore-one').count() === 0, 'One drawing shows two Restore buttons');
+        await page.getByTestId('recovery-restore-all').click();
         const status = page.getByTestId('recovery-status');
         await status.waitFor({ timeout: 4000 }).catch(() => { throw new Error('No message about the damaged copy'); });
         const msg = (await status.innerText()).trim();
@@ -319,7 +369,7 @@ export default {
         const row = rows(page).first();
         await page.waitForFunction(() => /\d/.test(document.querySelector('[data-testid="recovery-row-count"]')?.textContent ?? ''), null, { timeout: 15000 });
         assert(await rowCount(row) === total, `Large drawing listed with ${await rowCount(row)} objects, expected ${total}`);
-        await row.getByTestId('recovery-restore-one').click();
+        await page.getByTestId('recovery-restore-all').click();
         await page.waitForFunction((n) => {
           const t = window.__DESK2D_TEST__?.serializeActiveProject();
           return t && JSON.parse(t).document.entities.length === n;
