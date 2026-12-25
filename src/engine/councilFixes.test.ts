@@ -8587,7 +8587,8 @@ describe('Council R31 Regression Suite — Transactional Durable Autosave, Annot
       textOverride: 'VERY LONG VERTICAL LABEL 123456',
       dimScale: 1,
     };
-    doc.dimStyle = { ...doc.dimStyle, textHeight: 10, arrowSize: 20, tickStyle: 'arrow' };
+    // Text kept inside (DIMTIX): a label this long would otherwise go outside the extension lines (maal-tekst-udenfor-01).
+    doc.dimStyle = { ...doc.dimStyle, textHeight: 10, arrowSize: 20, tickStyle: 'arrow', textInside: true };
     const dimBb = entityBBox(vertDim, doc);
     expect(dimBb.maxY).toBeGreaterThan(100);
     expect(dimBb.minY).toBeLessThan(-40);

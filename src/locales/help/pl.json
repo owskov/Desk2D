@@ -559,6 +559,43 @@
         "Kliknij dwukrotnie tekst, tekst wielowierszowy, wymiar, odnośnik lub tabelę, aby wpisać nowy tekst we Właściwościach. Enter lub opuszczenie pola zapisuje go jako jeden krok cofania; Esc zachowuje dawny tekst."
       ]
     },
+    "dimension-value-place": {
+      "title": "Przesuń wartość wymiaru lub umieść ją na zewnątrz",
+      "summary": "Umieść wartość wymiaru tam, gdzie chcesz, na przykład poza linią wymiarową, i przywróć ją jednym kliknięciem.",
+      "coreTitle": "Przesuń wartość wymiaru lub umieść ją na zewnątrz",
+      "coreSummary": "Umieść wartość wymiaru tam, gdzie chcesz, na przykład poza linią wymiarową, i przywróć ją jednym kliknięciem.",
+      "keywords": [
+        "wymiar",
+        "wymiarowanie",
+        "dim",
+        "wartość",
+        "tekst wymiaru",
+        "przesuń wartość",
+        "przesuń tekst",
+        "na zewnątrz",
+        "strzałki na zewnątrz",
+        "przywróć",
+        "resetuj",
+        "uchwyt",
+        "linia odniesienia",
+        "wąski",
+        "dimtedit",
+        "dimtmove",
+        "dimatfit",
+        "liniowy",
+        "równoległy",
+        "kątowy",
+        "długość łuku"
+      ],
+      "steps": [
+        "Zaznacz wymiar liniowy, równoległy, kątowy lub długości łuku. Na jego wartości jest uchwyt.",
+        "Kliknij uchwyt na wartości, a potem kliknij miejsce, w którym ma stać wartość, na przykład poza linią wymiarową. Esc anuluje, a Ctrl+Z cofa.",
+        "W DIMSTYLE opcja „Gdy wartość zostanie przesunięta” określa, co się dzieje: „Linia wymiarowa podąża za wartością”, „Linia prowadzi do wartości” lub „Wartość stoi sama, bez linii”. „Zapisz i ustaw jako bieżący styl wymiaru” stosuje wybór do wszystkich wymiarów w tym stylu. Dotyczy to też wartości, które nie mieszczą się między liniami pomocniczymi i same stoją na zewnątrz.",
+        "Aby przywrócić wartość na środek linii wymiarowej, zaznacz wymiar i wybierz „Przywróć wartość na miejsce” we Właściwościach.",
+        "Gdy między liniami pomocniczymi jest za mało miejsca, strzałki same wychodzą na zewnątrz, a wartość również, jeśli się nie mieści. Wymiary, które mają miejsce, wyglądają jak wcześniej.",
+        "Wartość zostaje tam, gdzie ją umieszczono, po zapisaniu jako DXF lub DWG i ponownym otwarciu pliku, w PDF i SVG oraz po MOVE, ROTATE, SCALE, MIRROR, STRETCH i cofnięciu."
+      ]
+    },
     "parametric-constraints": {
       "title": "Parametryczne wiązania 2D, pomiary i ekstrakcja BOM",
       "summary": "Blokuj zależności geometryczne między obiektami oraz błyskawicznie mierz odległości, pola powierzchni i liczby obiektów.",

@@ -66,6 +66,8 @@ function attach(dim: DimensionEntity, p1: Point2D, p2: Point2D, p3?: Point2D): D
     p2: { ...p2 },
     ...(p3 !== undefined ? { p3: { ...p3 } } : {}),
     textPos: add(dim.textPos, shift),
+    // A moved value keeps its place beside the dimension (maal-tekst-udenfor-01).
+    ...(dim.userTextPos ? { userTextPos: add(dim.userTextPos, shift) } : {}),
   };
 }
 

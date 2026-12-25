@@ -12412,7 +12412,7 @@ export const App: React.FC = () => {
             const hasFix =
               constraints.some((c) => isWholeEntityFix(c) && c.entityIds.includes(entityId)) ||
               (gripTarget !== undefined &&
-                movesPinnedPoint(constraints, applyEntityGripMove(gripTarget, gripId, newPos), undefined, {
+                movesPinnedPoint(constraints, applyEntityGripMove(gripTarget, gripId, newPos, doc), undefined, {
                   entity: gripTarget,
                   constraints,
                 }));
@@ -12423,7 +12423,7 @@ export const App: React.FC = () => {
             const hasAnyConstraint = (doc.constraints ?? []).some((c) => c.entityIds.includes(entityId));
             const origEnt = hasAnyConstraint ? doc.entities.find((e) => e.id === entityId) : undefined;
             if (origEnt) {
-              const movedPreview = applyEntityGripMove(origEnt, gripId, newPos);
+              const movedPreview = applyEntityGripMove(origEnt, gripId, newPos, doc);
               if (hasCollapsedEntityGeometry(origEnt, movedPreview, true)) {
                 appendLogs([paramMsg('gripCollapse', undefined, uiLang)]);
                 return;
@@ -12475,7 +12475,7 @@ export const App: React.FC = () => {
                 const index = d.entities.findIndex((entity) => entity.id === entityId);
                 if (index === -1) return d;
                 const entity = d.entities[index];
-                const moved = applyEntityGripMove(entity, gripId, newPos);
+                const moved = applyEntityGripMove(entity, gripId, newPos, d);
                 if (moved === entity) return d;
                 const entities = d.entities.slice();
                 entities[index] = moved;
@@ -12487,8 +12487,11 @@ export const App: React.FC = () => {
                 solveAnchors: sketchGripAnchor(doc, entityId, gripId),
                 onOutcome: (applied, rejected, finalDoc) => {
                   if (!applied || rejected) return;
-                  // Never report an applied grip edit when the rules put everything back where it was.
-                  if (finalDoc && largestShift(doc, finalDoc) <= 1e-9) appendLogs([paramMsg('gripNoChange', undefined, uiLang)]);
+                  // Never report an applied grip edit when the rules put everything back where it was. The dragged
+                  // object itself is compared too: a dimension value or text place has no rule point (maal-tekst-udenfor-01).
+                  const sameEntity = () =>
+                    JSON.stringify(doc.entities.find((e) => e.id === entityId)) === JSON.stringify(finalDoc?.entities.find((e) => e.id === entityId));
+                  if (finalDoc && largestShift(doc, finalDoc) <= 1e-9 && sameEntity()) appendLogs([paramMsg('gripNoChange', undefined, uiLang)]);
                   else logApplied();
                 },
               },

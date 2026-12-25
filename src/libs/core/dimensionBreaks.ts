@@ -8,6 +8,7 @@ type Stroke = Extract<CurvePrimitive, { kind: 'segment' | 'arc' }>;
 
 function mainStrokes(g: Geometry): Stroke[] {
   if (g.arc) return [{ kind: 'arc', ...g.arc }];
+  if (!g.jogPath && g.dimLineHidden) return [];
   const points = g.jogPath ?? [g.dimLineStart, g.dimLineEnd];
   return points.slice(1).map((p2, i) => ({ kind: 'segment', p1: points[i], p2 }));
 }
@@ -17,6 +18,8 @@ function dimensionStrokes(g: Geometry): Stroke[] {
     ...mainStrokes(g),
     ...(g.ext1Start && g.ext1End ? [{ kind: 'segment' as const, p1: g.ext1Start, p2: g.ext1End }] : []),
     ...(g.ext2Start && g.ext2End ? [{ kind: 'segment' as const, p1: g.ext2Start, p2: g.ext2End }] : []),
+    // The dimension line continued to its value, arrow tails and leaders (maal-tekst-udenfor-01).
+    ...(g.extraLines ?? []).map(([p1, p2]) => ({ kind: 'segment' as const, p1, p2 })),
   ];
 }
 

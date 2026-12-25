@@ -67,7 +67,7 @@ interface GripSolve {
 /** Where grip `gripId` of `entityId` is in `doc`. */
 function gripPoint(doc: CadDocument, entityId: string, gripId: string): Point2D | undefined {
   const e = doc.entities.find((x) => x.id === entityId);
-  return e ? getEntityGrips(e).find((g) => g.gripId === gripId)?.point : undefined;
+  return e ? getEntityGrips(e, doc).find((g) => g.gripId === gripId)?.point : undefined;
 }
 
 /** A point of an object by the rules' index (polyline vertex, line end 0/1, circle / arc centre 2). */
@@ -121,7 +121,7 @@ function sidesKept(before: CadDocument, after: CadDocument): boolean {
 function solveHeld(doc: CadDocument, entityId: string, gripId: string, to: Point2D, holds: ParametricConstraint[]): GripSolve {
   const prev = doc.entities.find((e) => e.id === entityId);
   if (!prev) return { doc, rolledBack: true, miss: Infinity };
-  const after = applyEntityGripMove(prev, gripId, to);
+  const after = applyEntityGripMove(prev, gripId, to, doc);
   const before: CadDocument = { ...doc, constraints: [...(doc.constraints ?? []), ...holds] };
   const trial: CadDocument = { ...before, entities: doc.entities.map((e) => (e.id === entityId ? after : e)) };
   const scope = computeSolveScope(before, trial, new Set([entityId]));
@@ -259,7 +259,7 @@ export function planBoundGrip(
   if (!prev) return { kind: 'ordinary' };
   const figure = boundFigureOf(doc, entityId);
   if (!figure?.origin) return { kind: 'ordinary' };
-  const after = applyEntityGripMove(prev, gripId, newPos);
+  const after = applyEntityGripMove(prev, gripId, newPos, doc);
   if (moved(prev, after) <= SAME) return { kind: 'ordinary' };
   const holds = gripHoldRules(doc, prev, after);
   if (!holds.length) return { kind: 'ordinary' };

@@ -281,6 +281,7 @@ function fastDeepCloneEntity<T extends CadEntity>(entity: T): T {
         p2: { x: entity.p2.x, y: entity.p2.y },
         ...(entity.p3 ? { p3: { x: entity.p3.x, y: entity.p3.y } } : {}),
         textPos: { x: entity.textPos.x, y: entity.textPos.y },
+        ...(entity.userTextPos ? { userTextPos: { x: entity.userTextPos.x, y: entity.userTextPos.y } } : {}),
         ...(entity.ordinateOrigin ? { ordinateOrigin: { x: entity.ordinateOrigin.x, y: entity.ordinateOrigin.y } } : {}),
         ...(entity.jogPoint ? { jogPoint: { x: entity.jogPoint.x, y: entity.jogPoint.y } } : {}),
         ...(entity.breaks ? { breaks: entity.breaks.map((p) => ({ x: p.x, y: p.y })) } : {}),
@@ -1039,6 +1040,7 @@ export function clipEntitiesToPolygon(
               : g.arc
                 ? isArcFullyInsidePolygons({ ...g.arc, clockwise: false }, polys)
                 : isSegmentFullyInsidePolygons(g.dimLineStart, g.dimLineEnd, polys);
+            const extraInside = (g.extraLines ?? []).every(([a, b]) => isSegmentFullyInsidePolygons(a, b, polys));
             const ext1Inside = !(g.ext1Start && g.ext1End) || isSegmentFullyInsidePolygons(g.ext1Start, g.ext1End, polys);
             const ext2Inside = !(g.ext2Start && g.ext2End) || isSegmentFullyInsidePolygons(g.ext2Start, g.ext2End, polys);
             const ticks = computeDimensionTicks(e, g, doc);
@@ -1053,7 +1055,7 @@ export function clipEntitiesToPolygon(
             const tpos = computeDimensionTextPos(g, th);
             const txtClip = clipTextToPolygons(tpos, g.label, th, g.textAngle, polys, 'center');
             const txtInside = Boolean(txtClip && !txtClip.trimmed);
-            if (mainInside && ext1Inside && ext2Inside && ticksInside && txtInside) {
+            if (mainInside && extraInside && ext1Inside && ext2Inside && ticksInside && txtInside) {
               out.push(e);
             } else {
               out.push(...clipEntitiesToPolygon(parts, clipPoly, doc));
@@ -1698,6 +1700,7 @@ function stretchLocalBlockEntity(
       e.p2 = shiftPt(e.p2);
       if (e.p3) e.p3 = shiftPt(e.p3);
       e.textPos = shiftPt(e.textPos);
+      if (e.userTextPos) e.userTextPos = shiftPt(e.userTextPos);
       transformOrdinateFrame(e, shiftPt);
       break;
     case 'circle':
@@ -2052,6 +2055,138 @@ export interface ComputedDimension {
   arc?: { center: Point2D; radius: number; startAngle: number; endAngle: number };
   /** Multi-segment jogged radius leader path when dimType === 'jogged' && jogPoint is set */
   jogPath?: Point2D[];
+  /**
+   * Further straight strokes of the dimension (maal-tekst-udenfor-01): the dimension line continued to a value
+   * outside it, the tails of arrows outside the extension lines, and the leader and the line under a moved value.
+   */
+  extraLines?: Array<[Point2D, Point2D]>;
+  /** The arrows stand outside the extension lines and point in: there is no room for them between the lines. */
+  arrowsOutside?: boolean;
+  /** No dimension line between the extension lines: the arrows are outside and the style draws none (DIMTOFL off). */
+  dimLineHidden?: boolean;
+}
+
+/** Height of a dimension value's middle above the point it stands on, in text heights (baseline 0.35 + half its letters). */
+const DIM_TEXT_MIDDLE = 0.7;
+/** Space between a value and its line (DIMGAP), in text heights: 0.625 for 2.5 high text in ISO-25. */
+const DIM_TEXT_GAP = 0.25;
+/** Width of one character of dimension lettering, in text heights (the estimate of wrapDimLabel). */
+const DIM_CHAR_WIDTH = 0.62;
+
+/** Width of a dimension value in drawing units: its widest row, with Desk2D's character width. */
+function dimensionLabelWidth(label: string, ds: DimStyle, sc: number): number {
+  const h = ds.textHeight * sc;
+  const rows = wrapDimLabel(label, (ds.multilineWrapWidth || 0) * sc, h);
+  return rows.reduce((w, row) => Math.max(w, Array.from(row).length), 0) * DIM_CHAR_WIDTH * h;
+}
+
+/**
+ * The middle of a dimension's value: what its grip holds. The value is drawn with its baseline at
+ * computeDimensionTextPos, so its middle is half a letter higher, across the text's direction.
+ */
+export function dimensionTextMiddle(g: ComputedDimension, textHeight: number): Point2D {
+  return polarPoint(computeDimensionTextPos(g, textHeight), textHeight * (DIM_TEXT_MIDDLE - 0.35), g.textAngle + Math.PI * 0.5);
+}
+
+/** The straight dimension line pieces to draw (none when hidden), followed by the further strokes (extraLines). */
+export function dimensionLinePieces(g: ComputedDimension): Array<[Point2D, Point2D]> {
+  return [...(g.dimLineHidden ? [] : [[g.dimLineStart, g.dimLineEnd] as [Point2D, Point2D]]), ...(g.extraLines ?? [])];
+}
+
+/** The value back on its own place (one choice in Properties or the menu): the dimension line stays where it is. */
+export function resetDimensionTextPosition<T extends CadEntity>(entity: T): T {
+  if (entity.type !== 'dimension' || !entity.userTextPos) return entity;
+  const { userTextPos: _moved, ...rest } = entity;
+  void _moved;
+  return rest as T;
+}
+
+type StraightLayout = Pick<ComputedDimension, 'textPoint' | 'extraLines' | 'arrowsOutside' | 'dimLineHidden'>;
+
+/**
+ * Where the value, the arrows and any further strokes of a linear or aligned dimension go (maal-tekst-udenfor-01),
+ * as AutoCAD LT 2027 does it with the value above the dimension line. A value the user moved follows the style's
+ * DIMTMOVE: 0 the dimension line runs through it (it was moved with it) and is continued to the value's far end,
+ * 1 a leader from the middle of the dimension line and a line under the value, 2 nothing. Without room between the
+ * extension lines (arrows: 2 × arrow + 2 × gap; value: its width) DIMATFIT, DIMTIX and DIMTOFL decide what goes out.
+ * A dimension with room and an unmoved value gets exactly what it always had: the value in the middle.
+ */
+function straightDimensionLayout(dim: DimensionEntity, ds: DimStyle, sc: number, dStart: Point2D, dEnd: Point2D, textAngle: number, label: string): StraightLayout {
+  const mid = midpoint(dStart, dEnd);
+  const h = ds.textHeight * sc;
+  const asz = ds.arrowSize * sc;
+  const gap = h * DIM_TEXT_GAP;
+  const len = dist(dStart, dEnd);
+  const arrows = ds.tickStyle === 'arrow' && asz > 1e-9 && len > 1e-9;
+  const arrowsFit = !arrows || len >= 2 * asz + 2 * gap - 1e-9;
+  if (!dim.userTextPos && arrowsFit && (ds.textInside || !(h > 0) || dimensionLabelWidth(label, ds, sc) <= len + 1e-9)) {
+    return { textPoint: mid };
+  }
+  const tw = dimensionLabelWidth(label, ds, sc);
+  const line = len > 1e-9 ? { x: (dEnd.x - dStart.x) / len, y: (dEnd.y - dStart.y) / len } : { x: Math.cos(textAngle), y: Math.sin(textAngle) };
+  const at = (t: number): Point2D => ({ x: dStart.x + line.x * t, y: dStart.y + line.y * t });
+  const u = { x: Math.cos(textAngle), y: Math.sin(textAngle) };
+  const n = { x: -u.y, y: u.x };
+  const move = ds.textMove ?? 0;
+  const extra: Array<[Point2D, Point2D]> = [];
+  let textPoint = mid;
+  let textOut = false;
+  let arrowsOut = false;
+  // The value on (or moved along) the dimension line: the line is continued under it to its far end.
+  const onLine = (t: number) => {
+    textPoint = at(t);
+    const lo = t - tw / 2;
+    const hi = t + tw / 2;
+    if (hi > len + 1e-9) extra.push([arrowsOut ? at(len + asz) : dEnd, at(hi)]);
+    else if (lo < -1e-9) extra.push([arrowsOut ? at(-asz) : dStart, at(lo)]);
+  };
+  const withLeader = (p: Point2D) => {
+    const side = (p.x - mid.x) * u.x + (p.y - mid.y) * u.y >= 0 ? 1 : -1;
+    const end = { x: p.x - u.x * side * gap, y: p.y - u.y * side * gap };
+    extra.push([mid, end], [end, { x: end.x + u.x * side * tw, y: end.y + u.y * side * tw }]);
+    textPoint = { x: end.x + (u.x * side * tw) / 2, y: end.y + (u.y * side * tw) / 2 };
+  };
+  const free = (p: Point2D) => {
+    textPoint = { x: p.x - n.x * h * DIM_TEXT_MIDDLE, y: p.y - n.y * h * DIM_TEXT_MIDDLE };
+  };
+  arrowsOut = arrows && !arrowsFit;
+  if (dim.userTextPos) {
+    const p = dim.userTextPos;
+    const along = (p.x - dStart.x) * line.x + (p.y - dStart.y) * line.y;
+    const across = Math.abs((p.x - dStart.x) * line.y - (p.y - dStart.y) * line.x);
+    // A value left on the dimension line (or its continuation) stays on it, as AutoCAD does with every DIMTMOVE.
+    if (move === 0 || across <= Math.max(1, len) * 1e-9) onLine(along);
+    else if (move === 1) withLeader(p);
+    else free(p);
+  } else {
+    const textFits = tw <= len + 1e-9;
+    if (ds.textInside) textOut = false;
+    else {
+      const fit = ds.fit ?? 3;
+      if (fit === 0) { textOut = true; arrowsOut = arrows; }
+      else if (fit === 1) { arrowsOut = arrows; textOut = !textFits; }
+      else if (fit === 2) { textOut = true; arrowsOut = arrows && !arrowsFit; }
+      else if (textFits) arrowsOut = arrows;
+      else textOut = true;
+    }
+    if (textOut) {
+      if (move === 0) onLine(len + (arrowsOut ? 2 * asz : asz) + tw / 2);
+      else if (move === 1) withLeader({ x: mid.x + n.x * h * 1.5 + u.x * h * 0.5, y: mid.y + n.y * h * 1.5 + u.y * h * 0.5 });
+      else free({ x: mid.x + n.x * h * 1.5, y: mid.y + n.y * h * 1.5 });
+    }
+  }
+  if (arrowsOut) {
+    // Tails beyond the arrows; a continued dimension line already covers the one on its side.
+    const covered = (p: Point2D) => extra.some(([a]) => dist(a, p) < 1e-9);
+    if (!covered(at(-asz))) extra.unshift([at(-asz), at(-2 * asz)]);
+    if (!covered(at(len + asz))) extra.splice(1, 0, [at(len + asz), at(len + 2 * asz)]);
+  }
+  return {
+    textPoint,
+    ...(extra.length ? { extraLines: extra } : {}),
+    ...(arrowsOut ? { arrowsOutside: true } : {}),
+    ...(arrowsOut && ds.lineInside === false ? { dimLineHidden: true } : {}),
+  };
 }
 
 /** Resolve the effective DimStyle for a dimension entity (honoring named `dim.styleName` when present). */
@@ -2372,6 +2507,27 @@ function resolveDimLabel(override: string | undefined, computed: string): string
   return trimmed;
 }
 
+/**
+ * A moved value of an angle or arc length dimension (horizontal lettering), as AutoCAD LT 2027 draws it: DIMTMOVE 0
+ * the arc runs through the value's point (its radius comes from textPos) and the value stands beside it there, 1 a
+ * leader from the middle of the arc and a short landing (one arrow long) to the value centred on the point, 2 the
+ * value centred on the point. `out` is how far an unmoved value stands outside its arc, in text heights.
+ */
+function movedArcDimensionText(dim: DimensionEntity, ds: DimStyle, sc: number, label: string, arcMid: Point2D, out: number):
+  Pick<ComputedDimension, 'textPoint' | 'extraLines'> | undefined {
+  const p = dim.userTextPos;
+  if (!p) return undefined;
+  const h = ds.textHeight * sc;
+  const move = ds.textMove ?? 0;
+  const baseline = { x: p.x, y: p.y - h * (DIM_TEXT_MIDDLE - 0.35) };
+  if (move === 0) return { textPoint: polarPoint(dim.p1, dist(dim.p1, arcMid) + h * out, angleBetweenPoints(dim.p1, p)) };
+  if (move === 2) return { textPoint: baseline };
+  const side = p.x >= arcMid.x ? 1 : -1;
+  const end = { x: p.x - side * (dimensionLabelWidth(label, ds, sc) / 2 + h * DIM_TEXT_GAP), y: p.y };
+  const start = { x: end.x - side * ds.arrowSize * sc, y: p.y };
+  return { textPoint: baseline, extraLines: [[arcMid, start], [start, end]] };
+}
+
 export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument, showRadialLeader = false): ComputedDimension {
   const ds = resolveDimStyle(dim, doc);
   const sc = dim.dimScale ?? ds.scale ?? 1;
@@ -2423,8 +2579,8 @@ export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument,
     const ext2Start = dist2 > extOff ? { x: dim.p2.x + dirExt2.x * extOff, y: dim.p2.y + dirExt2.y * extOff } : dim.p2;
     const ext2End = { x: dEnd.x + dirExt2.x * extExt, y: dEnd.y + dirExt2.y * extExt };
 
-    const textPoint = midpoint(dStart, dEnd);
     const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds));
+    const layout = straightDimensionLayout(dim, ds, sc, dStart, dEnd, textAngle, label);
 
     return {
       value: val,
@@ -2435,8 +2591,8 @@ export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument,
       ext1End,
       ext2Start,
       ext2End,
-      textPoint,
       textAngle,
+      ...layout,
     };
   }
 
@@ -2514,6 +2670,7 @@ export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument,
     const midA = startAngle + sweep * 0.5;
     const deg = sweep * RAD2DEG;
     const label = resolveDimLabel(dim.textOverride, `${deg.toFixed(Math.min(ds.precision, 2))}°`);
+    const moved = movedArcDimensionText(dim, ds, sc, label, polarPoint(dim.p1, radius, midA), 0.7);
     return {
       value: deg,
       label,
@@ -2523,9 +2680,10 @@ export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument,
       ext1End: polarPoint(dim.p1, radius + extExt, startAngle),
       ext2Start: dim.p1,
       ext2End: polarPoint(dim.p1, radius + extExt, endAngle),
-      textPoint: polarPoint(dim.p1, radius + ds.textHeight * sc * 0.7, midA),
+      textPoint: moved?.textPoint ?? polarPoint(dim.p1, radius + ds.textHeight * sc * 0.7, midA),
       textAngle: 0,
       arc: { center: dim.p1, radius, startAngle, endAngle },
+      ...(moved?.extraLines ? { extraLines: moved.extraLines } : {}),
     };
   }
 
@@ -2539,6 +2697,7 @@ export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument,
     const dimR = Math.max(r + extOff, dist(dim.p1, dim.textPos));
     const midA = a1 + sweep * 0.5;
     const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(len, ds, '⌒'));
+    const moved = movedArcDimensionText(dim, ds, sc, label, polarPoint(dim.p1, dimR, midA), 0.65);
     return {
       value: len,
       label,
@@ -2548,9 +2707,10 @@ export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument,
       ext1End: polarPoint(dim.p1, dimR + extExt, a1),
       ext2Start: dim.p3,
       ext2End: polarPoint(dim.p1, dimR + extExt, a2),
-      textPoint: polarPoint(dim.p1, dimR + ds.textHeight * sc * 0.65, midA),
+      textPoint: moved?.textPoint ?? polarPoint(dim.p1, dimR + ds.textHeight * sc * 0.65, midA),
       textAngle: 0,
       arc: { center: dim.p1, radius: dimR, startAngle: a1, endAngle: a2 },
+      ...(moved?.extraLines ? { extraLines: moved.extraLines } : {}),
     };
   }
 
@@ -2603,9 +2763,11 @@ export function computeDimensionArrowheads(
     return [make(g.dimLineEnd, angleBetweenPoints(g.dimLineEnd, g.dimLineStart))];
   }
   if (dist(g.dimLineStart, g.dimLineEnd) <= 1e-4) return [];
+  // Without room the arrows stand outside the extension lines and point in (maal-tekst-udenfor-01).
+  const [a, b] = g.arrowsOutside ? [g.dimLineEnd, g.dimLineStart] : [g.dimLineStart, g.dimLineEnd];
   return [
-    make(g.dimLineStart, angleBetweenPoints(g.dimLineStart, g.dimLineEnd)),
-    make(g.dimLineEnd, angleBetweenPoints(g.dimLineEnd, g.dimLineStart)),
+    make(g.dimLineStart, angleBetweenPoints(a, b)),
+    make(g.dimLineEnd, angleBetweenPoints(b, a)),
   ];
 }
 
@@ -3652,6 +3814,7 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       ];
       if (entity.p3) pts.push(entity.p3);
       if (g.jogPath) pts.push(...g.jogPath);
+      for (const [a, b] of g.extraLines ?? []) pts.push(a, b);
       if (g.ext1Start) pts.push(g.ext1Start);
       if (g.ext1End) pts.push(g.ext1End);
       if (g.ext2Start) pts.push(g.ext2Start);
@@ -3955,9 +4118,10 @@ export function entityDistanceToPoint(entity: CadEntity, p: Point2D, doc: CadDoc
         best = closestPointOnArc(p, g.arc).dist;
       } else if (g.jogPath) {
         for (let i = 0; i < g.jogPath.length - 1; i++) best = Math.min(best, distPointToSegment(p, g.jogPath[i], g.jogPath[i + 1]));
-      } else {
+      } else if (!g.dimLineHidden) {
         best = distPointToSegment(p, g.dimLineStart, g.dimLineEnd);
       }
+      for (const [a, b] of g.extraLines ?? []) best = Math.min(best, distPointToSegment(p, a, b));
       if (g.ext1Start && g.ext1End) {
         best = Math.min(best, distPointToSegment(p, g.ext1Start, g.ext1End));
       }
@@ -4810,8 +4974,11 @@ export function entityMatchesBox(
         ) {
           return true;
         }
-      } else if (segmentIntersectsRect(g.dimLineStart, g.dimLineEnd, box.minX, box.minY, box.maxX, box.maxY)) {
+      } else if (!g.dimLineHidden && segmentIntersectsRect(g.dimLineStart, g.dimLineEnd, box.minX, box.minY, box.maxX, box.maxY)) {
         return true;
+      }
+      for (const [a, b] of g.extraLines ?? []) {
+        if (segmentIntersectsRect(a, b, box.minX, box.minY, box.maxX, box.maxY)) return true;
       }
       if (g.ext1Start && g.ext1End && segmentIntersectsRect(g.ext1Start, g.ext1End, box.minX, box.minY, box.maxX, box.maxY)) {
         return true;
@@ -5172,6 +5339,7 @@ export function translateEntity<T extends CadEntity>(entity: T, dx: number, dy: 
       e.p2 = mv(e.p2);
       if (e.p3) e.p3 = mv(e.p3);
       e.textPos = mv(e.textPos);
+      if (e.userTextPos) e.userTextPos = mv(e.userTextPos);
       if (e.jogPoint) e.jogPoint = mv(e.jogPoint);
       if (e.breaks) e.breaks = e.breaks.map(mv);
       transformOrdinateFrame(e, mv);
@@ -5428,6 +5596,7 @@ export function rotateEntity<T extends CadEntity>(
       e.p2 = rt(e.p2);
       if (e.p3) e.p3 = rt(e.p3);
       e.textPos = rt(e.textPos);
+      if (e.userTextPos) e.userTextPos = rt(e.userTextPos);
       if (e.jogPoint) e.jogPoint = rt(e.jogPoint);
       if (e.breaks) e.breaks = e.breaks.map(rt);
       if (prevRot !== undefined) {
@@ -5563,6 +5732,7 @@ export function scaleEntity<T extends CadEntity>(
       e.p2 = sc(e.p2);
       if (e.p3) e.p3 = sc(e.p3);
       e.textPos = sc(e.textPos);
+      if (e.userTextPos) e.userTextPos = sc(e.userTextPos);
       if (e.jogPoint) e.jogPoint = sc(e.jogPoint);
       if (e.breaks) e.breaks = e.breaks.map(sc);
       transformOrdinateFrame(e, sc);
@@ -5820,6 +5990,7 @@ export function mirrorEntity<T extends CadEntity>(
       e.p2 = mr(e.p2);
       if (e.p3) e.p3 = mr(e.p3);
       e.textPos = mr(e.textPos);
+      if (e.userTextPos) e.userTextPos = mr(e.userTextPos);
       if (e.jogPoint) e.jogPoint = mr(e.jogPoint);
       if (e.breaks) e.breaks = e.breaks.map(mr);
       if (prevRot !== undefined) {
@@ -6339,6 +6510,7 @@ function transformOwnEntityByMatrix(e: CadEntity, m: Matrix2D, doc?: Pick<CadDoc
       e.p2 = tx(e.p2);
       if (e.p3) e.p3 = tx(e.p3);
       e.textPos = tx(e.textPos);
+      if (e.userTextPos) e.userTextPos = tx(e.userTextPos);
       if (e.jogPoint) e.jogPoint = tx(e.jogPoint);
       if (e.breaks) e.breaks = e.breaks.map(tx);
       if (prevRot !== undefined) {
@@ -6594,6 +6766,7 @@ export function entityHasStretchPointInBoxes(entity: CadEntity, boxes: readonly 
         pointInAnyBox(entity.p2, boxes) ||
         (entity.p3 ? pointInAnyBox(entity.p3, boxes) : false) ||
         pointInAnyBox(entity.textPos, boxes) ||
+        (entity.userTextPos ? pointInAnyBox(entity.userTextPos, boxes) : false) ||
         (entity.jogPoint ? pointInAnyBox(entity.jogPoint, boxes) : false)
       );
     case 'leader':
@@ -6664,6 +6837,7 @@ export function collectStretchPointsInBoxes(
       pushIf(entity.p2);
       if (entity.p3) pushIf(entity.p3);
       pushIf(entity.textPos);
+      if (entity.userTextPos) pushIf(entity.userTextPos);
       if (entity.jogPoint) pushIf(entity.jogPoint);
       break;
     case 'leader':
@@ -6769,6 +6943,7 @@ export function stretchEntityMulti<T extends CadEntity>(
       e.p2 = mvIf(e.p2);
       if (e.p3) e.p3 = mvIf(e.p3);
       e.textPos = mvIf(e.textPos);
+      if (e.userTextPos) e.userTextPos = mvIf(e.userTextPos);
       // gns-rediger-01 (G5): the jog vertex and the break marks inside the window move with the dimension.
       if (e.jogPoint) e.jogPoint = mvIf(e.jogPoint);
       if (e.breaks) e.breaks = e.breaks.map(mvIf);
@@ -7061,9 +7236,10 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
         startAngle: g.arc.startAngle,
         endAngle: g.arc.endAngle,
       });
-    } else {
+    } else if (!g.dimLineHidden) {
       out.push({ ...style, id: createId(), type: 'line', p1: g.dimLineStart, p2: g.dimLineEnd });
     }
+    for (const [p1, p2] of g.extraLines ?? []) out.push({ ...style, id: createId(), type: 'line', p1, p2 });
     for (const tk of computeDimensionTicks(entity, g, doc)) {
       if (tk.kind === 'archtick') {
         out.push({ ...style, id: createId(), type: 'line', p1: tk.p1, p2: tk.p2 });
@@ -8276,7 +8452,65 @@ export interface EntityGrip {
   kind: 'vertex' | 'midpoint' | 'center' | 'quadrant';
 }
 
-export function getEntityGrips(entity: CadEntity): EntityGrip[] {
+/** Dimensions whose value can be dragged on its own (maal-tekst-udenfor-01). */
+/** Linear, aligned, angle and arc length dimensions: their value can be dragged with a grip (maal-tekst-udenfor-01). */
+export function dimensionTextMovable(entity: DimensionEntity): boolean {
+  return entity.dimType === 'linear' || entity.dimType === 'aligned' || entity.dimType === 'angular' || entity.dimType === 'arcLength';
+}
+
+/**
+ * The value of a dimension dropped with its middle on `middle`: the value's place in the file's terms (userTextPos,
+ * see there) and, when the dimension line moves with it (DIMTMOVE 0), the new dimension line location.
+ */
+export function moveDimensionText(entity: DimensionEntity, doc: CadDocument, middle: Point2D): DimensionEntity {
+  const ds = resolveDimStyle(entity, doc);
+  const sc = entity.dimScale ?? ds.scale ?? 1;
+  const h = ds.textHeight * sc;
+  const move = ds.textMove ?? 0;
+  const g = computeDimensionGeometry(entity, doc);
+  const up = g.textAngle + Math.PI * 0.5;
+  const e = cloneEntity(entity);
+  if (g.arc) {
+    if (move !== 0) e.userTextPos = { ...middle };
+    else {
+      // The value stands beside the arc: the arc goes through the point under it.
+      const out = entity.dimType === 'arcLength' ? 0.65 : 0.7;
+      const base = { x: middle.x, y: middle.y - h * (DIM_TEXT_MIDDLE - 0.35) };
+      const r = Math.max(1e-3, dist(entity.p1, base) - h * out);
+      const p = polarPoint(entity.p1, r, angleBetweenPoints(entity.p1, base));
+      e.userTextPos = p;
+      // The arc's own grip keeps its angle, so it stays on the arc (and an angle keeps its side); only its radius follows.
+      e.textPos = polarPoint(entity.p1, r, angleBetweenPoints(entity.p1, entity.textPos));
+    }
+    return e;
+  }
+  if (move === 2) {
+    e.userTextPos = { ...middle };
+    return e;
+  }
+  const onLine = polarPoint(middle, -h * DIM_TEXT_MIDDLE, up);
+  if (move === 0) {
+    // The dimension line moves through the value. Its own grip (textPos) stays in the middle of the line, so no grip
+    // is left out at the value's old place once it is put back, and a linear dimension keeps its direction.
+    e.userTextPos = onLine;
+    const mid0 = midpoint(g.dimLineStart, g.dimLineEnd);
+    const len = dist(g.dimLineStart, g.dimLineEnd);
+    const dir = len > 1e-9 ? { x: (g.dimLineEnd.x - g.dimLineStart.x) / len, y: (g.dimLineEnd.y - g.dimLineStart.y) / len } : { x: Math.cos(g.textAngle), y: Math.sin(g.textAngle) };
+    const across = (onLine.x - mid0.x) * -dir.y + (onLine.y - mid0.y) * dir.x;
+    e.textPos = { x: mid0.x - dir.y * across, y: mid0.y + dir.x * across };
+    return e;
+  }
+  // DIMTMOVE 1: the value stands on the line under it, beside the end of the leader.
+  const mid = midpoint(g.dimLineStart, g.dimLineEnd);
+  const u = { x: Math.cos(g.textAngle), y: Math.sin(g.textAngle) };
+  const side = (onLine.x - mid.x) * u.x + (onLine.y - mid.y) * u.y >= 0 ? 1 : -1;
+  const half = dimensionLabelWidth(g.label, ds, sc) / 2;
+  const gap = h * DIM_TEXT_GAP;
+  e.userTextPos = { x: onLine.x - u.x * side * (half - gap), y: onLine.y - u.y * side * (half - gap) };
+  return e;
+}
+
+export function getEntityGrips(entity: CadEntity, doc?: CadDocument): EntityGrip[] {
   switch (entity.type) {
     case 'line':
       return [
@@ -8334,6 +8568,12 @@ export function getEntityGrips(entity: CadEntity): EntityGrip[] {
         { entityId: entity.id, gripId: 'textPos', point: entity.textPos, kind: 'midpoint' },
       ];
       if (entity.p3) grips.push({ entityId: entity.id, gripId: 'p3', point: entity.p3, kind: 'vertex' });
+      // The value itself: drag it outside the dimension line (maal-tekst-udenfor-01).
+      if (doc && dimensionTextMovable(entity)) {
+        const g = computeDimensionGeometry(entity, doc);
+        const ds = resolveDimStyle(entity, doc);
+        grips.push({ entityId: entity.id, gripId: 'text', point: dimensionTextMiddle(g, ds.textHeight * (entity.dimScale ?? ds.scale ?? 1)), kind: 'midpoint' });
+      }
       return grips;
     }
     case 'leader':
@@ -8376,7 +8616,8 @@ export function getEntityGrips(entity: CadEntity): EntityGrip[] {
   }
 }
 
-export function applyEntityGripMove(entity: CadEntity, gripId: string, newPos: Point2D): CadEntity {
+export function applyEntityGripMove(entity: CadEntity, gripId: string, newPos: Point2D, doc?: CadDocument): CadEntity {
+  if (gripId === 'text' && entity.type === 'dimension' && doc && dimensionTextMovable(entity)) return moveDimensionText(entity, doc, newPos);
   const e = cloneEntity(entity);
   switch (e.type) {
     case 'line':
