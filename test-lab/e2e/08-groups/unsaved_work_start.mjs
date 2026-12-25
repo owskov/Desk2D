@@ -297,7 +297,7 @@ export default {
         // One drawing in the list: the main button restores it (the line has no second Restore).
         assert(await rows(page).first().getByTestId('recovery-restore-one').count() === 0, 'One drawing shows two Restore buttons');
         await page.getByTestId('recovery-restore-all').click();
-        const status = page.getByTestId('recovery-status');
+        const status = page.locator('[data-testid="recovery-status"][role="alert"]');
         await status.waitFor({ timeout: 4000 }).catch(() => { throw new Error('No message about the damaged copy'); });
         const msg = (await status.innerText()).trim();
         assert(msg.length > 10, `Message too short: "${msg}"`);
