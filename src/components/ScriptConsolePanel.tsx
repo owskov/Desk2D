@@ -326,6 +326,31 @@ function drawingChangedSince(base: CadDocument, live: CadDocument): boolean {
 
 const SCRIPT_DISCARDED = 'Script result discarded: the drawing changed while the script ran. Nothing was changed. Run it again.';
 
+/**
+ * The next slice runs as a new task, after the browser has drawn and handled input. A message, not a timer: browsers
+ * slow chained timers in a hidden tab to about one a second (later one a minute), which would all but stop the run.
+ */
+function sliceScheduler(): { next: (fn: () => void) => void; close: () => void } {
+  if (typeof MessageChannel === 'undefined') return { next: (fn) => void setTimeout(fn, 0), close: () => undefined };
+  const ch = new MessageChannel();
+  let pending: (() => void) | null = null;
+  ch.port1.onmessage = () => {
+    const fn = pending;
+    pending = null;
+    fn?.();
+  };
+  return {
+    next: (fn) => {
+      pending = fn;
+      ch.port2.postMessage(null);
+    },
+    close: () => {
+      pending = null;
+      ch.port1.close();
+    },
+  };
+}
+
 export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => {
   const { tr, trFmt } = useUiI18n();
   const { lang, buffers, doc, selectedIds } = props;
@@ -618,7 +643,12 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     // A long script: run it in slices, so the screen keeps updating and Esc / Stop work between two commands. The
     // drawing is locked meanwhile and gets the result only at the end (autosave never sees half a run).
     scrJobRef.current = job;
-    scrReleaseRef.current = beginScriptRunLock(() => job.requestStop());
+    const slices = sliceScheduler();
+    const release = beginScriptRunLock(() => job.requestStop());
+    scrReleaseRef.current = () => {
+      release();
+      slices.close();
+    };
     setScrRun(job.progress);
     onLongRunChangeRef.current?.(true);
     const tick = () => {
@@ -626,7 +656,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
       const res = job.runFor(SCR_SLICE_MS);
       if (!res) {
         setScrRun(job.progress);
-        window.setTimeout(tick, 0);
+        slices.next(tick);
         return;
       }
       endLongRun();
@@ -639,7 +669,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
       }
       finishScrRef.current(res, baseDoc, aiCode);
     };
-    window.setTimeout(tick, 0);
+    slices.next(tick);
   };
 
   /** Apply a finished .scr run (also one that stopped at an error or at Stop: what ran is kept). */
