@@ -527,6 +527,7 @@ import { isToolPanelId, type ToolPanelId } from './components/ToolDock';
 import { QuickCalcPanel, ToolDockHost } from './components/Wave1ToolPanels';
 import { CommandOutcomeBar, type CommandOutcomeAction, type CommandOutcomeBanner } from './components/CommandOutcomeBar';
 import {
+  hasOutcomeDetailsTextSelection,
   outcomeAfterActiveCommandChange,
   outcomeAfterCommandStart,
   outcomeAfterCommandSuccess,
@@ -11447,7 +11448,12 @@ export const App: React.FC = () => {
           }
           return;
         }
-        if (k === 'c' && !blockedByInput) { e.preventDefault(); handleCopyClip(); return; }
+        if (k === 'c' && !blockedByInput) {
+          if (hasOutcomeDetailsTextSelection(window.getSelection())) return;
+          e.preventDefault();
+          handleCopyClip();
+          return;
+        }
         if (k === 'x' && !blockedByInput) { e.preventDefault(); handleCutClip(); return; }
         // While a command waits for an answer, Ctrl+V on the command line pastes the text into it (not drawing objects).
         if (k === 'v' && !blockedByInput && !(inCli && activeCommand)) {
@@ -11504,6 +11510,8 @@ export const App: React.FC = () => {
           }
           return;
         }
+        // Focused outcome details list scrolls natively on Space / Shift+Space instead of repeating the last command.
+        if (e.key === ' ' && target?.closest('.command-outcome-details')) return;
         // Skip Enter/Space when inside CLI since CommandBar's own onKeyDown submits them directly.
         // While a command waits for typed text (TEXT / ARCTEXT / GOTOURL, a field value after NAME=), a space belongs to the text:
         // move focus to the command line and let the space be typed there instead of acting as Enter.

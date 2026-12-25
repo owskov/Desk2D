@@ -371,10 +371,321 @@ export default {
         return 'Selection box, TRACE, BEDIT, Paper Space banners/refusals, locked-layer refusal, and file-notice all pass through and clear cleanly';
       });
 
+      await recordStep('Canvas messages', 'PURGE Details (35): mouse/wheel/edges/select/Ctrl+C/keyboard/Esc/timer while rest of bar passes through', 'besked-detaljer-mus-01', async () => {
+        // Load a synthetic drawing with 35 unused layers and one line on layer 0.
+        const tabsBefore = (await state()).tabCount;
+        const docPurge = await page.evaluate(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()));
+        docPurge.document.name = 'purge-details-35';
+        docPurge.document.activeSpace = 'model';
+        docPurge.document.activeTraceId = null;
+        docPurge.document.traces = [];
+        docPurge.document.entities = [
+          { id: 'ln-keep-1', type: 'line', layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } },
+        ];
+        const baseLayers = (docPurge.document.layers || []).filter((l) => l.name === '0');
+        for (let i = 1; i <= 35; i++) {
+          baseLayers.push({
+            name: `UNUSED_DETAIL_LAYER_${String(i).padStart(2, '0')}`,
+            color: '#64748b',
+            linetype: 'CONTINUOUS',
+            lineweight: 0.25,
+            visible: true,
+            frozen: false,
+            locked: false,
+            printable: true,
+          });
+        }
+        docPurge.document.layers = baseLayers;
+        await page.getByTestId('file-open-input').setInputFiles({
+          name: 'purge-details-35.f2d', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(docPurge)),
+        });
+        await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().tabCount > n, tabsBefore, { timeout: 6000 });
+        await waitRaf(page);
+
+        await submitCli(page, '-PURGE');
+        await bar.waitFor({ state: 'visible', timeout: 4000 });
+        const detailsBtn = page.getByTestId('outcome-details-btn');
+        await detailsBtn.waitFor({ state: 'visible', timeout: 2000 });
+        // Wait 4s before opening Details so that 5s later (9s total) proves opening Details paused the 8s auto-dismiss.
+        await page.waitForTimeout(4000);
+        await detailsBtn.click();
+        const details = page.getByTestId('outcome-details-list');
+        await details.waitFor({ state: 'visible', timeout: 2000 });
+
+        // 1) Details list owns pointer, cursor, text selection, and wheel (including at top/bottom bounds).
+        const detailsPos = await boxCenter(details);
+        const detailsHit = await hitAt(detailsPos.x, detailsPos.y);
+        assert(!detailsHit.isCanvas && detailsHit.testId === 'outcome-details-list',
+          `Details list must receive pointer hits instead of canvas: ${JSON.stringify(detailsHit)}`);
+        const detailsMetrics = await details.evaluate((el) => {
+          const cs = getComputedStyle(el);
+          return {
+            pe: cs.pointerEvents,
+            userSelect: cs.userSelect,
+            cursor: cs.cursor,
+            scrollHeight: el.scrollHeight,
+            clientHeight: el.clientHeight,
+          };
+        });
+        assert(detailsMetrics.pe === 'auto', `Details list pointer-events must be auto: ${JSON.stringify(detailsMetrics)}`);
+        assert(detailsMetrics.userSelect === 'text', `Details list user-select must be text: ${JSON.stringify(detailsMetrics)}`);
+        assert(detailsMetrics.cursor !== 'none', `Details list must show a visible cursor: ${JSON.stringify(detailsMetrics)}`);
+        assert(detailsMetrics.scrollHeight > detailsMetrics.clientHeight + 20,
+          `Expected scrollable 35-layer details list: ${JSON.stringify(detailsMetrics)}`);
+
+        const camBeforeWheel = (await getActiveDoc(page)).camera;
+        await page.mouse.move(detailsPos.x, detailsPos.y);
+        await page.mouse.wheel(0, 120);
+        await waitRaf(page);
+        const scrollAfterDown = await details.evaluate((el) => el.scrollTop);
+        const camAfterDown = (await getActiveDoc(page)).camera;
+        assert(scrollAfterDown > 0, `Wheel down over details list must scroll it (scrollTop=${scrollAfterDown})`);
+        assert(Math.abs(camAfterDown.zoom - camBeforeWheel.zoom) < 1e-6,
+          `Wheel over details list must NOT zoom canvas (${camBeforeWheel.zoom} -> ${camAfterDown.zoom})`);
+
+        // Scroll all the way to the bottom, then wheel down past the bottom -> canvas must still NOT zoom.
+        await details.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+        await waitRaf(page);
+        await page.mouse.wheel(0, 300);
+        await waitRaf(page);
+        const camAtBottom = (await getActiveDoc(page)).camera;
+        assert(Math.abs(camAtBottom.zoom - camBeforeWheel.zoom) < 1e-6,
+          `Wheel past bottom of details list must NOT zoom canvas (${camBeforeWheel.zoom} -> ${camAtBottom.zoom})`);
+
+        // Scroll all the way back to the top, then wheel up past the top -> canvas must still NOT zoom.
+        await details.evaluate((el) => { el.scrollTop = 0; });
+        await waitRaf(page);
+        await page.mouse.wheel(0, -300);
+        await waitRaf(page);
+        const camAtTop = (await getActiveDoc(page)).camera;
+        assert(Math.abs(camAtTop.zoom - camBeforeWheel.zoom) < 1e-6,
+          `Wheel past top of details list must NOT zoom canvas (${camBeforeWheel.zoom} -> ${camAtTop.zoom})`);
+
+        // Drag to select text inside details list without triggering canvas selection box.
+        const db = detailsPos.box;
+        await page.mouse.move(db.x + 12, db.y + 12);
+        await page.mouse.down();
+        await page.mouse.move(db.x + Math.min(200, db.width - 16), db.y + 12, { steps: 6 });
+        await page.mouse.up();
+        await waitRaf(page);
+        const selectedDetailsText = await page.evaluate(() => window.getSelection()?.toString() ?? '');
+        assert(selectedDetailsText.trim().length > 3,
+          `Dragging in details list must select text, got "${selectedDetailsText}"`);
+        assert(!(await page.getByTestId('canvas-selection-box-banner').isVisible()),
+          'Dragging inside details list must not open canvas selection box');
+
+        // 2) While details are open, the rest of the bar (summary) still passes hits and wheel zoom to the canvas.
+        const summaryPos = await boxCenter(bar.locator('.command-outcome-summary'));
+        const summaryHitOpen = await hitAt(summaryPos.x, summaryPos.y);
+        assert(summaryHitOpen.isCanvas,
+          `Summary text must still pass hits to canvas while details are open: ${JSON.stringify(summaryHitOpen)}`);
+        const zoomBeforeSummaryWheel = (await getActiveDoc(page)).camera.zoom;
+        await page.mouse.move(summaryPos.x, summaryPos.y);
+        await page.mouse.wheel(0, -240);
+        await waitRaf(page);
+        const zoomAfterSummaryWheel = (await getActiveDoc(page)).camera.zoom;
+        assert(Math.abs(zoomAfterSummaryWheel - zoomBeforeSummaryWheel) > 1e-4,
+          `Wheel over outcome summary must still zoom canvas while details are open (${zoomBeforeSummaryWheel} -> ${zoomAfterSummaryWheel})`);
+
+        // 3) Ctrl+C with selected text in details list must NOT run COPYCLIP on drawing objects!
+        await page.evaluate(() => {
+          window.__DESK2D_TEST__.selectEntities?.(['ln-keep-1']);
+        });
+        await waitRaf(page);
+        await page.evaluate(() => {
+          const el = document.querySelector('[data-testid="outcome-details-list"]');
+          if (!el || !el.firstChild) return;
+          const range = document.createRange();
+          range.setStart(el.firstChild, 0);
+          range.setEnd(el.firstChild, Math.min(18, el.firstChild.textContent?.length ?? 0));
+          const sel = window.getSelection();
+          sel?.removeAllRanges();
+          sel?.addRange(range);
+        });
+        const copyCountBefore = await page.evaluate(() => {
+          const lines = [...document.querySelectorAll('.cli-log-line')].map((el) => el.textContent ?? '');
+          return lines.filter((l) => /COPYCLIP|Copied \d+ object/i.test(l)).length;
+        });
+        await page.keyboard.press('Control+c');
+        await waitRaf(page);
+        const copyCountAfter = await page.evaluate(() => {
+          const lines = [...document.querySelectorAll('.cli-log-line')].map((el) => el.textContent ?? '');
+          return lines.filter((l) => /COPYCLIP|Copied \d+ object/i.test(l)).length;
+        });
+        assert(copyCountAfter === copyCountBefore,
+          `Ctrl+C with text selected in details list must not copy drawing objects (${copyCountBefore} -> ${copyCountAfter})`);
+
+        // 4) Keyboard scrolling in details list + Esc behavior preserved.
+        await details.focus();
+        await details.evaluate((el) => { el.scrollTop = 0; });
+        const purgeLogsBeforeSpace = await page.evaluate(() =>
+          [...document.querySelectorAll('.cli-log-line')].filter((el) => /PURGE/i.test(el.textContent ?? '')).length,
+        );
+        await page.keyboard.press('ArrowDown');
+        await page.waitForFunction(() => (document.querySelector('[data-testid="outcome-details-list"]')?.scrollTop ?? 0) > 0, null, { timeout: 2000 });
+        const scrollAfterArrow = await details.evaluate((el) => el.scrollTop);
+        await page.keyboard.press('PageDown');
+        await page.waitForFunction((prev) => (document.querySelector('[data-testid="outcome-details-list"]')?.scrollTop ?? 0) > prev, scrollAfterArrow, { timeout: 2000 });
+        const scrollAfterPageDown = await details.evaluate((el) => el.scrollTop);
+        await page.keyboard.press('Space');
+        await page.waitForFunction((prev) => (document.querySelector('[data-testid="outcome-details-list"]')?.scrollTop ?? 0) > prev, scrollAfterPageDown, { timeout: 2000 });
+        const scrollAfterSpace = await details.evaluate((el) => el.scrollTop);
+        const purgeLogsAfterSpace = await page.evaluate(() =>
+          [...document.querySelectorAll('.cli-log-line')].filter((el) => /PURGE/i.test(el.textContent ?? '')).length,
+        );
+        assert(purgeLogsAfterSpace === purgeLogsBeforeSpace,
+          `Space inside details list must not repeat -PURGE (${purgeLogsBeforeSpace} -> ${purgeLogsAfterSpace})`);
+        await page.keyboard.press('End');
+        await page.waitForFunction(() => {
+          const el = document.querySelector('[data-testid="outcome-details-list"]');
+          return Boolean(el && el.scrollTop + el.clientHeight >= el.scrollHeight - 2);
+        }, null, { timeout: 2000 });
+        await page.keyboard.press('Home');
+        await page.waitForFunction(() => (document.querySelector('[data-testid="outcome-details-list"]')?.scrollTop ?? -1) === 0, null, { timeout: 2000 });
+
+        // Esc keeps committed PURGE Undo bar visible (same as today).
+        await key('Escape');
+        await page.waitForTimeout(150);
+        assert(await bar.isVisible(), 'Esc must keep committed PURGE outcome bar visible');
+
+        // 5) Auto-dismiss pauses while details are open (mouse far away on canvas), pauses while hovering buttons,
+        //    and restarts the full 8s timer once details close and pointer leaves.
+        const vpBox = await page.getByTestId('cad-viewport').boundingBox();
+        await page.mouse.move(vpBox.x + 30, vpBox.y + 30);
+        await page.waitForTimeout(5500);
+        assert(await bar.isVisible(), 'Outcome bar must stay open while details are expanded even after >8s with mouse away');
+
+        // Close details via Hide button, then move mouse onto the (now-lower) Details button for 8.5s -> stays open.
+        await detailsBtn.click();
+        await details.waitFor({ state: 'detached', timeout: 2000 });
+        const collapsedBtnPos = await boxCenter(detailsBtn);
+        await page.mouse.move(collapsedBtnPos.x, collapsedBtnPos.y);
+        await page.waitForTimeout(8500);
+        assert(await bar.isVisible(), 'Outcome bar must stay open while mouse hovers its buttons');
+
+        // Move mouse away onto canvas -> fresh 8s timer starts (still visible at 4s, gone by 10s).
+        await page.mouse.move(vpBox.x + 30, vpBox.y + 30);
+        await page.waitForTimeout(4000);
+        assert(await bar.isVisible(), 'After closing details and leaving buttons, full 8s timer must restart (still visible at 4s)');
+        await bar.waitFor({ state: 'detached', timeout: 7000 });
+
+        return 'PURGE Details (35): mouse/wheel/edges, text selection, Ctrl+C guard, keyboard scroll, Esc, summary pass-through, and auto-dismiss pause/restart all passed';
+      });
+
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
         `Page/console errors: ${[...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors].join(' | ')}`);
     } finally {
       await context.close();
+    }
+
+    // Narrow viewport (720x640) with 50 long layer names + save notice (487aed7f3): details list must fit, scroll,
+    // and never cover the save banner or its buttons.
+    const narrow = await ctx.openWorkflowPage({ viewport: { width: 720, height: 640 }, enablePreview: false });
+    try {
+      const { page } = narrow;
+      await ctx.startBlankViaRibbon(page);
+
+      await recordStep('Canvas messages', 'Narrow 720x640: 50 long PURGE details + save banner do not overlap and stay scrollable', 'besked-detaljer-mus-01 narrow & save banner', async () => {
+        const tabsBefore = (await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary())).tabCount;
+        const docNarrow = await page.evaluate(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()));
+        docNarrow.document.name = 'narrow-save-banner-details-check';
+        docNarrow.document.entities = [
+          { id: 'ln-n1', type: 'line', layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, p1: { x: 0, y: 0 }, p2: { x: 80, y: 0 } },
+        ];
+        const baseLayers = (docNarrow.document.layers || []).filter((l) => l.name === '0');
+        for (let i = 1; i <= 50; i++) {
+          baseLayers.push({
+            name: `LONG_NARROW_UNUSED_ARCHITECTURAL_LAYER_${String(i).padStart(2, '0')}`,
+            color: '#64748b',
+            linetype: 'CONTINUOUS',
+            lineweight: 0.25,
+            visible: true,
+            frozen: false,
+            locked: false,
+            printable: true,
+          });
+        }
+        docNarrow.document.layers = baseLayers;
+        await page.getByTestId('file-open-input').setInputFiles({
+          name: 'narrow-save-banner-details-check.f2d', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(docNarrow)),
+        });
+        await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().tabCount > n, tabsBefore, { timeout: 6000 });
+        await waitRaf(page);
+
+        // Trigger plain browser download save so the save banner (file-notice) is visible with Download verified / Not yet.
+        await page.evaluate(() => Object.defineProperty(window, 'showSaveFilePicker', { configurable: true, value: undefined }));
+        await Promise.all([
+          page.waitForEvent('download', { timeout: 8000 }),
+          page.getByTestId('cli-input').press('Control+s'),
+        ]);
+        const saveBanner = page.getByTestId('file-notice');
+        const verifiedBtn = page.getByTestId('file-notice-download-verified');
+        await verifiedBtn.waitFor({ state: 'visible', timeout: 6000 });
+
+        await submitCli(page, '-PURGE');
+        const nBar = page.getByTestId('command-outcome-bar');
+        await nBar.waitFor({ state: 'visible', timeout: 4000 });
+        await page.getByTestId('outcome-details-btn').click();
+        const nDetails = page.getByTestId('outcome-details-list');
+        await nDetails.waitFor({ state: 'visible', timeout: 2000 });
+        await waitRaf(page);
+        await waitRaf(page);
+
+        const layout = await page.evaluate(() => {
+          const barEl = document.querySelector('[data-testid="command-outcome-bar"]');
+          const detEl = document.querySelector('[data-testid="outcome-details-list"]');
+          const noticeEl = document.querySelector('[data-testid="file-notice"]');
+          const btnEl = document.querySelector('[data-testid="file-notice-download-verified"]');
+          const br = barEl.getBoundingClientRect();
+          const dr = detEl.getBoundingClientRect();
+          const nr = noticeEl.getBoundingClientRect();
+          const vr = btnEl.getBoundingClientRect();
+          const topAtBtn = document.elementFromPoint(vr.left + vr.width / 2, vr.top + vr.height / 2);
+          const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+          return {
+            vw: window.innerWidth,
+            vh: window.innerHeight,
+            bar: { left: br.left, top: br.top, right: br.right, bottom: br.bottom },
+            details: { left: dr.left, top: dr.top, right: dr.right, bottom: dr.bottom, scrollH: detEl.scrollHeight, clientH: detEl.clientHeight },
+            notice: { left: nr.left, top: nr.top, right: nr.right, bottom: nr.bottom },
+            barOverlapsNotice: overlaps(br, nr),
+            detailsOverlapsNotice: overlaps(dr, nr),
+            verifiedBtnReachable: Boolean(topAtBtn && btnEl.contains(topAtBtn)),
+          };
+        });
+        assert(layout.bar.left >= 0 && layout.bar.right <= layout.vw + 1 && layout.bar.top >= 0 && layout.bar.bottom <= layout.vh + 1,
+          `Narrow outcome bar clipped outside 720x640 viewport: ${JSON.stringify(layout)}`);
+        assert(!layout.barOverlapsNotice && !layout.detailsOverlapsNotice,
+          `Outcome bar / details must not overlap save banner at 720x640: ${JSON.stringify(layout)}`);
+        assert(layout.verifiedBtnReachable,
+          `Save banner "Download verified" button must stay uncovered: ${JSON.stringify(layout)}`);
+        assert(layout.details.scrollH > layout.details.clientH + 40,
+          `50 long layers must scroll in narrow viewport: ${JSON.stringify(layout.details)}`);
+
+        // Wheel scroll works cleanly in narrow viewport without zooming canvas.
+        const narrowZoomBefore = (await getActiveDoc(page)).camera.zoom;
+        await page.mouse.move(
+          (layout.details.left + layout.details.right) / 2,
+          (layout.details.top + layout.details.bottom) / 2,
+        );
+        await page.mouse.wheel(0, 140);
+        await waitRaf(page);
+        const narrowScroll = await nDetails.evaluate((el) => el.scrollTop);
+        const narrowZoomAfter = (await getActiveDoc(page)).camera.zoom;
+        assert(narrowScroll > 0, `Narrow details list must scroll on wheel (scrollTop=${narrowScroll})`);
+        assert(Math.abs(narrowZoomAfter - narrowZoomBefore) < 1e-6,
+          `Narrow details wheel must not zoom canvas (${narrowZoomBefore} -> ${narrowZoomAfter})`);
+
+        // Clicking Download verified on the save banner succeeds cleanly while details are open.
+        await verifiedBtn.click();
+        await verifiedBtn.waitFor({ state: 'detached', timeout: 3000 });
+        return 'Narrow 720x640: 50 long details fit, scroll without zooming, and never overlap the save banner or its buttons';
+      });
+
+      assert(narrow.guards.telemetry.pageErrors.length === 0 && narrow.guards.telemetry.consoleErrors.length === 0,
+        `Narrow viewport page/console errors: ${[...narrow.guards.telemetry.pageErrors, ...narrow.guards.telemetry.consoleErrors].join(' | ')}`);
+    } finally {
+      await narrow.context.close();
     }
   },
 };
