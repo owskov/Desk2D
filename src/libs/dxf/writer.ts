@@ -2441,7 +2441,8 @@ function* buildDxfSteps(
     userBlocksBuilder.pair(20, blk.basePoint.y);
     userBlocksBuilder.pair(30, 0);
     userBlocksBuilder.pair(3, encBlkName);
-    if (xref) userBlocksBuilder.pair(1, xref.path);
+    // The path as \U+XXXX like the names (K1 of finde-fejl-20261225-0543): raw æøå broke the link in an ANSI_1252 file.
+    if (xref) userBlocksBuilder.pair(1, encodeDxfSymbolName(xref.path));
     // Mirrored on the BLOCK as AutoCAD writes it, so a DWG saved from this DXF in another program keeps the pins too.
     emitDesk2dBlockData(userBlocksBuilder, blk);
     // A clipped XREF copy's picture is written clipped, as it was when the XREF was bound (dxf-xref-tab-01).
@@ -3251,7 +3252,7 @@ function* buildDxfSteps(
     b.pair(100, 'AcDbDictionary');
     b.pair(281, 1);
     for (const [file, def] of images.defs) {
-      b.pair(3, entryName(file));
+      b.pair(3, encodeDxfSymbolName(entryName(file)));
       b.pair(350, def.handle);
     }
     for (const [file, def] of images.defs) {
@@ -3264,7 +3265,9 @@ function* buildDxfSteps(
       b.pair(330, images.dict);
       b.pair(100, 'AcDbRasterImageDef');
       b.pair(90, 0);
-      b.pair(1, file);
+      // The file name as \U+XXXX, like layer and text names (K1 of finde-fejl-20261225-0543): written raw, an
+      // ANSI_1252 file opened "Grundplan æøå.png" as "Grundplan Ã¦Ã¸Ã¥.png" and the link was broken.
+      b.pair(1, encodeDxfSymbolName(file));
       b.pair(10, def.pixels.w);
       b.pair(20, def.pixels.h);
       b.pair(11, 1);

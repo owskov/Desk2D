@@ -3755,7 +3755,7 @@ function* parseDxfCore(
               else if (p.code === 10) bx = parseFloat(p.value) || 0;
               else if (p.code === 20) by = parseFloat(p.value) || 0;
               else if (p.code === 70) flags = parseInt(p.value, 10) || 0;
-              else if (p.code === 1) xrefPath = p.value.trim();
+              else if (p.code === 1) xrefPath = decodeDxfSymbolName(p.value.trim());
             }
             openBlock = { name: bName, upper: bName.toUpperCase(), bx, by, layoutChunks: [], attDefs: [], entities: [], flags, xrefPath };
           }
@@ -3858,7 +3858,8 @@ function* parseDxfCore(
             while (k < secPairs.length && secPairs[k].code !== 0) {
               const p = secPairs[k++];
               if (p.code === 5 && !handle) handle = normalizeObjectHandle(p.value);
-              else if (p.code === 1) file = p.value;
+              // \U+XXXX as in names (K1 of finde-fejl-20261225-0543): "Grundplan \U+00E6..." is "Grundplan æ...".
+              else if (p.code === 1) file = decodeDxfSymbolName(p.value);
             }
             if (handle) objectImageDefs.set(handle, { file });
           } else if (secPairs[k].code === 0 && secPairs[k].value.trim().toUpperCase() === 'DIMASSOC') {
