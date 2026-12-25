@@ -35,11 +35,13 @@ import {
   type PolylineEntity,
   type SplineEntity,
 } from '@core/index';
-import { CUT_WORDS, hasCutWord, tokenizeCadName } from '../core/cutLayerNames';
+import { hasCutWord, tokenizeCadName } from '../core/cutLayerNames';
 import { encodeDxfSpecialChars, parseDxfWithStats, unsupportedDxfUnitsReason, writeDxf } from '@dxf/index';
 import { polylineIsClosedLoop, type Point2D, type PolylineVertex } from '@geom/index';
 
 export { hasCutWord, tokenizeCadName };
+import { classifyCadName, WORD_SETS, type NameCategory } from './layerRoles';
+export { classifyCadName };
 
 // ---------------------------------------------------------------------------------------------
 // Rules, categories & profiles
@@ -224,103 +226,6 @@ export function effectiveLaserRules(
     }
   }
   return rules;
-}
-
-// ---------------------------------------------------------------------------------------------
-// Name dictionaries (EN / DA / DE / SV / NO)
-// ---------------------------------------------------------------------------------------------
-
-type NameCategory = 'titleblock' | 'text' | 'dimension' | 'bend' | 'centerline' | 'countersink' | 'thread' | 'hatch' | 'construction' | 'hidden';
-
-/**
- * Distinctive words: a layer/block name matches when any of its tokens is one of these
- * (`AM_7_DIM_ISO`, `TEKST-1`, `BUKKELINJER`).
- */
-const NAME_WORDS: Record<NameCategory, string[]> = {
-  titleblock: ['title', 'titleblock', 'titel', 'tittel', 'tegningshoved', 'tegnhoved', 'schriftfeld', 'zeichnungsrahmen', 'formatramme', 'blankett', 'titelblok', 'titleblk', 'titelblock', 'drawingframe'],
-  text: ['text', 'texts', 'txt', 'tekst', 'tekster', 'note', 'notes', 'anno', 'annotation', 'beschriftung', 'attrib', 'attribute', 'stykliste', 'bom'],
-  dimension: ['dim', 'dims', 'dimension', 'dimensions', 'dimensioning', 'maal', 'mål', 'maalsaetning', 'målsætning', 'bemaal', 'bemål', 'bemaaling', 'bemåling', 'bemassung', 'bemaßung', 'gdt', 'leader', 'leaders'],
-  bend: ['bend', 'bends', 'bendline', 'bendlines', 'buk', 'bukke', 'bukkelinje', 'bukkelinjer', 'bukning', 'foldline', 'foldlines', 'kantbuk', 'kantbukning', 'biegelinie', 'biegelinien', 'bockning', 'bendup', 'benddown', 'tangent', 'tangents'],
-  centerline: ['centerline', 'centerlines', 'centreline', 'centrelines', 'midtlinje', 'midtlinjer', 'mittellinie', 'mittellinien', 'centermark', 'centermarks', 'centremark'],
-  countersink: ['csk', 'countersink', 'countersinks', 'countersunk', 'undersænk', 'undersaenk', 'undersænkning', 'undersaenkning', 'forsænk', 'forsaenk', 'forsænkning', 'forsaenkning', 'senkung', 'forsenkning', 'försänkning'],
-  thread: ['thread', 'threads', 'gevind', 'gew', 'gewinde', 'cosmetic', 'gänga', 'gjenge'],
-  hatch: ['hatch', 'hatching', 'skravering', 'skravur', 'schraffur'],
-  construction: ['construction', 'constr', 'hjælp', 'hjaelp', 'hjælpelinje', 'hjælpelinjer', 'hjaelpelinje', 'hjaelpelinjer', 'auxiliary', 'defpoints', 'viewport', 'vport', 'hilfslinie', 'hilfslinien', 'xref'],
-  hidden: ['hidden', 'skjult', 'skjulte', 'verdeckt', 'phantom', 'dashed', 'stiplet', 'dold'],
-};
-
-/**
- * Ambiguous words that are also common part names (`DOOR_FRAME`, `CENTER_PLATE`, `RAMME_3MM`,
- * `GUIDE_BAR`): they only match when they are the WHOLE name, ignoring digits and paper sizes
- * (`FRAME`, `A3_RAMME`, `CENTER`, `AXIS`, `TAP`).
- */
-const WHOLE_NAME_WORDS: Record<NameCategory, string[]> = {
-  titleblock: ['frame', 'border', 'ramme', 'rahmen', 'tb', 'stamp', 'stempel'],
-  text: ['label', 'labels'],
-  dimension: ['mass', 'masse', 'measure', 'tol', 'tolerance'],
-  bend: ['fold', 'folds', 'biege', 'bock'],
-  centerline: ['center', 'centre', 'cl', 'axis', 'axes', 'akse', 'akser', 'midt', 'mitte', 'centrum', 'centers', 'centres'],
-  countersink: ['senk', 'cbore', 'counterbore'],
-  thread: ['tap', 'tapping'],
-  hatch: ['fill'],
-  construction: ['const', 'aux', 'ref', 'reference', 'guide', 'guides', 'help'],
-  hidden: [],
-};
-
-/** Long, distinctive words that also match inside compound names (`PLADE_BUKKELINJER2`). */
-const SUBSTRING_WORDS: ReadonlyArray<[string, NameCategory]> = [
-  ['titleblock', 'titleblock'], ['tegningshoved', 'titleblock'], ['schriftfeld', 'titleblock'], ['zeichnungsrahmen', 'titleblock'], ['formatramme', 'titleblock'],
-  ['dimension', 'dimension'], ['maalsaetning', 'dimension'], ['målsætning', 'dimension'], ['bemaaling', 'dimension'], ['bemassung', 'dimension'], ['bemaßung', 'dimension'],
-  ['bukkelinje', 'bend'], ['bendline', 'bend'], ['foldline', 'bend'], ['biegelinie', 'bend'],
-  ['centerline', 'centerline'], ['centreline', 'centerline'], ['midtlinje', 'centerline'], ['mittellinie', 'centerline'],
-  ['countersink', 'countersink'], ['undersænk', 'countersink'], ['undersaenk', 'countersink'], ['forsænk', 'countersink'], ['forsaenk', 'countersink'],
-  ['gewinde', 'thread'],
-  ['skravering', 'hatch'], ['schraffur', 'hatch'],
-  ['hjælpelinje', 'construction'], ['hjaelpelinje', 'construction'], ['hilfslinie', 'construction'], ['defpoints', 'construction'], ['construction', 'construction'],
-];
-
-
-const WORD_SETS: Record<NameCategory, Set<string>> = Object.fromEntries(
-  (Object.keys(NAME_WORDS) as NameCategory[]).map((k) => [k, new Set(NAME_WORDS[k])]),
-) as Record<NameCategory, Set<string>>;
-const WHOLE_SETS: Record<NameCategory, Set<string>> = Object.fromEntries(
-  (Object.keys(WHOLE_NAME_WORDS) as NameCategory[]).map((k) => [k, new Set(WHOLE_NAME_WORDS[k])]),
-) as Record<NameCategory, Set<string>>;
-
-const NAME_ORDER: readonly NameCategory[] = ['titleblock', 'dimension', 'text', 'bend', 'countersink', 'thread', 'centerline', 'hatch', 'construction', 'hidden'];
-
-
-/**
- * Which semantic category a layer/block name belongs to (null = looks like cut geometry).
- * `wholeNameOnly` (used for BLOCK names, which are often part names such as `BOM_ARM` or
- * `TITLE_PLATE`): only a name that consists of a single marking word matches (`TITLEBLOCK`, `A3_RAMME`).
- */
-export function classifyCadName(name: string | undefined, wholeNameOnly = false): NameCategory | null {
-  if (!name) return null;
-  const lower = name.toLowerCase();
-  if (lower === '0') return null;
-  const tokens = tokenizeCadName(name);
-  if (tokens.some((t) => CUT_WORDS.has(t))) return null;
-  // Core = tokens without numbers and paper sizes ("A3_RAMME" → ["ramme"]). Other single letters
-  // stay: `H_FRAME`, `U_FOLD` and `T_STAMP` are part names, not a frame / fold / stamp layer.
-  const core: string[] = [];
-  for (let i = 0; i < tokens.length; i++) {
-    const t = tokens[i];
-    if (/^[0-9]+$/.test(t)) continue;
-    if (t === 'a' && /^[0-5]$/.test(tokens[i + 1] ?? '')) continue; // tokenizer splits "A3" → a, 3
-    core.push(t);
-  }
-  if (wholeNameOnly) {
-    if (core.length !== 1) return null;
-    for (const cat of NAME_ORDER) if (WORD_SETS[cat].has(core[0]) || WHOLE_SETS[cat].has(core[0])) return cat;
-    return null;
-  }
-  for (const cat of NAME_ORDER) {
-    if (tokens.some((t) => WORD_SETS[cat].has(t))) return cat;
-    if (core.length === 1 && WHOLE_SETS[cat].has(core[0])) return cat;
-  }
-  for (const [w, cat] of SUBSTRING_WORDS) if (lower.includes(w)) return cat;
-  return null;
 }
 
 /** `*`-wildcard, comma-separated, case-insensitive layer pattern matching. */

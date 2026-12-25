@@ -2097,6 +2097,8 @@ export function tryStartV3Command(
         ...(lockedCount > 0 ? [historyLineCount(lockedCount,
           'AUDIT: Kept 1 broken object on locked layers. Unlock the layers and run AUDIT again.',
           'AUDIT: Kept {count} broken objects on locked layers. Unlock the layers and run AUDIT again.')] : []),
+        // AUDIT reads the drawing's own data, not its geometry for cutting (K4): say so, so 0 errors never reads as "ready".
+        historyLine('AUDIT checks the drawing data only, not whether it can be cut. For laser/CNC use PREEXPORTAUDIT or Laser Studio (open ends, double paths).'),
       ];
       const repaired = plan.repairsApplied > 0;
       if (deletionCount === 0) {

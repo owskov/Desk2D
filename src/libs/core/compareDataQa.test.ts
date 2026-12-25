@@ -2316,7 +2316,7 @@ describe('Post round 10 fixes', () => {
   });
 });
 
-describe('Loose line ends: the PDF dialog asks only in laser work, the Pre-Export Check always lists them (K3, gns-pdf-plot-02)', () => {
+describe('Loose line ends: the PDF dialog asks only in laser work; a drawing that is not cut work gets one note (K3, gns-pdf-plot-02, kontrol-foer-eksport-laser-01)', () => {
   const wiring = () => {
     const d = createBlankDocument('Wiring', 'mm');
     d.entities = [line(d, 'w1', 0, 0, 120, 0), line(d, 'w2', 0, 20, 120, 20), line(d, 'drop', 60, 0, 60, 40)];
@@ -2324,15 +2324,17 @@ describe('Loose line ends: the PDF dialog asks only in laser work, the Pre-Expor
   };
   const ends = (d: CadDocument) => getPreExportCheck(d).find((c) => c.key === 'openEnds')!;
 
-  it('a wiring diagram: the PDF dialog does not ask about its open ends; the check lists them with places', () => {
+  it('a wiring diagram: the PDF dialog does not ask about its open ends; the check notes them with places, not as an error', () => {
     const d = wiring();
     const c = ends(d);
-    expect(c.count).toBeGreaterThan(0);
+    expect(c.count).toBe(5);
     expect(c.points.length).toBe(c.count);
     expect(isPlotPrecheckIssue(c, d)).toBe(false);
-    expect(isPreExportIssue(c)).toBe(true);
-    expect(c.explanation).toMatch(/laser\/CNC cutting and for hatching/);
-    expect(c.explanation).toMatch(/Select & zoom shows where the ends are/);
+    // kontrol-foer-eksport-laser-01: most of its ends are free, so it is not cut work and the ends are a note
+    expect(c.informational).toBe(true);
+    expect(isPreExportIssue(c)).toBe(false);
+    expect(c.explanation).toMatch(/does not look like laser\/CNC work/);
+    expect(c.explanation).toMatch(/Select & zoom shows where they are/);
   });
 
   it('on a cut layer or after nesting the PDF dialog asks too', () => {
@@ -2345,16 +2347,18 @@ describe('Loose line ends: the PDF dialog asks only in laser work, the Pre-Expor
     expect(isPlotPrecheckIssue(ends(nested), nested)).toBe(true);
   });
 
-  it('a laser plate drawn on layer 0 keeps its open ends as an item to check before DXF export', () => {
+  it('a laser plate drawn on layer 0 keeps its gap as an item to check before DXF export', () => {
     const plate = createBlankDocument('Plate', 'mm');
     plate.entities = [line(plate, 'a', 0, 0, 200, 0), line(plate, 'b', 200, 0, 200, 100), line(plate, 'c', 200, 100, 0, 100), line(plate, 'd', 0, 100, 0, 0.5)];
     const c = ends(plate);
-    expect(c.count).toBe(2);
+    // one 0.5 mm gap: Laser Studio closes it (the same rule), so it is one place, not two open ends
+    expect(c.count).toBe(1);
+    expect(c.explanation).toMatch(/Small gaps \(0\.001–0\.5 mm\): 1\./);
     expect(c.informational).toBeFalsy();
     expect(isPreExportIssue(c)).toBe(true);
   });
 
   it('the explanation is in the UI language', () => {
-    expect(getPreExportCheck(wiring(), 'da').find((c) => c.key === 'openEnds')!.explanation).toMatch(/kun betydning for laser/);
+    expect(getPreExportCheck(wiring(), 'da').find((c) => c.key === 'openEnds')!.explanation).toMatch(/ligner ikke laser- eller CNC-arbejde.*Markér & zoom viser, hvor de er/);
   });
 });

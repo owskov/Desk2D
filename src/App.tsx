@@ -12015,6 +12015,12 @@ export const App: React.FC = () => {
                 closeToolPanel();
                 openModal('plot', plotReturnDraft?.tabId === activeTabIdRef.current ? 'return' : undefined);
               }
+              // The Pre-Export Check hands its laser findings on to Laser Studio (AILASER), which applies the same rules.
+              if (action.startsWith('command:')) {
+                closeToolPanel();
+                const cmd = action.slice('command:'.length);
+                setTimeout(() => runCommandByNameRef.current?.(cmd), 0);
+              }
             }}
             onUxOverlayChange={setUxOverlay}
             onPublishOutcome={(out) => publishOutcome(out, doc)}
