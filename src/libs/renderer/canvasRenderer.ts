@@ -113,6 +113,7 @@ import {
   tableCellInset,
   tableTextBaseline,
   leaderTextOrigin,
+  leaderTextPlacement,
 } from '@core/index';
 import { CAD_MONO, CAD_SANS, CAD_SERIF, cadFontMetrics, cadFontPx, fillCadText, hasCjk, measureCadText, setCadFont } from './cadText';
 /** Desk2D's title block is printed in Helvetica; on screen the same metrics family. */

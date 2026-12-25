@@ -69,6 +69,7 @@ import {
   ARC_SYMBOL_CURVE_EM,
   ARC_SYMBOL_STROKE_EM,
   splitArcSymbolRuns,
+  leaderTextPlacement,
 } from '@core/index';
 import {
   ARIAL_CAP_EM,
