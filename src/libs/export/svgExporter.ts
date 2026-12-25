@@ -17,7 +17,6 @@ import {
   polarPoint,
   RAD2DEG,
   sampleArc,
-  sampleEllipse,
   sampleEllipticalArc,
 } from '@geom/index';
 import { evaluateFieldText } from '@scripting/index';
@@ -279,10 +278,12 @@ function renderEntitySvg(
         if (pc.kind === 'line') {
           d += ` L ${fmt(pc.p2.x)} ${Y(pc.p2.y)}`;
         } else {
-          const pts = sampleArc(pc.arc, undefined, 16);
-          for (let i = 1; i < pts.length; i++) {
-            d += ` L ${fmt(pts[i].x)} ${Y(pts[i].y)}`;
-          }
+          // A true arc (not chords), so cutters and Desk2D's own SVG import get the exact curve back.
+          const sweep = pc.arc.clockwise
+            ? arcSweepCCW(pc.arc.endAngle, pc.arc.startAngle)
+            : arcSweepCCW(pc.arc.startAngle, pc.arc.endAngle);
+          // Because Y is inverted, CCW in CAD = sweepFlag 0 in SVG.
+          d += ` A ${fmt(pc.arc.radius)} ${fmt(pc.arc.radius)} 0 ${sweep > Math.PI ? 1 : 0} ${pc.arc.clockwise ? 1 : 0} ${fmt(pc.p2.x)} ${Y(pc.p2.y)}`;
         }
       }
       if (entity.closed) d += ' Z';
@@ -318,13 +319,29 @@ function renderEntitySvg(
 
     case 'ellipse': {
       const isFull = entity.startAngle === undefined || entity.endAngle === undefined;
-      const pts = !isFull ? sampleEllipticalArc(entity, 72) : sampleEllipse(entity, 72);
+      if (!(entity.rx > 0 && entity.ry > 0)) break;
+      // Exact curves: <ellipse> for a whole one, an elliptical arc for a part (CAD Y up → SVG rotation is negated).
+      const rotDeg = -(entity.rotation || 0) * RAD2DEG;
+      if (isFull) {
+        const rotAttr = Math.abs(rotDeg) > 1e-9 ? ` transform="rotate(${fmt(rotDeg)} ${fmt(entity.center.x)} ${Y(entity.center.y)})"` : '';
+        out.push(
+          `<ellipse cx="${fmt(entity.center.x)}" cy="${Y(entity.center.y)}" rx="${fmt(entity.rx)}" ry="${fmt(entity.ry)}"${rotAttr} ${closedStrokeAttrs}/>`,
+        );
+        break;
+      }
+      const pts = sampleEllipticalArc(entity, 2);
       if (pts.length < 2) break;
-      const d =
-        `M ${fmt(pts[0].x)} ${Y(pts[0].y)} ` +
-        pts.slice(1).map((p) => `L ${fmt(p.x)} ${Y(p.y)}`).join(' ') +
-        (isFull ? ' Z' : '');
-      out.push(`<path d="${d}" ${isFull ? closedStrokeAttrs : strokeAttrs}/>`);
+      const start = pts[0], end = pts[pts.length - 1];
+      let sweep = (entity.endAngle ?? 0) - (entity.startAngle ?? 0);
+      if (sweep <= 0) sweep += Math.PI * 2;
+      if (sweep >= Math.PI * 2 - 1e-9) {
+        const mid = pts[1];
+        out.push(`<path d="M ${fmt(start.x)} ${Y(start.y)} A ${fmt(entity.rx)} ${fmt(entity.ry)} ${fmt(rotDeg)} 0 0 ${fmt(mid.x)} ${Y(mid.y)} A ${fmt(entity.rx)} ${fmt(entity.ry)} ${fmt(rotDeg)} 0 0 ${fmt(end.x)} ${Y(end.y)}" ${strokeAttrs}/>`);
+        break;
+      }
+      out.push(
+        `<path d="M ${fmt(start.x)} ${Y(start.y)} A ${fmt(entity.rx)} ${fmt(entity.ry)} ${fmt(rotDeg)} ${sweep > Math.PI ? 1 : 0} 0 ${fmt(end.x)} ${Y(end.y)}" ${strokeAttrs}/>`,
+      );
       break;
     }
 

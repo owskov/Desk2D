@@ -13,6 +13,7 @@ import { readDxfFile, type DesktopDxf } from '@core/dxfFileRead';
 import { DXF_CONFIRM_BYTES } from '@core/dxfPreflight';
 import { isEarlierBuiltinWord, isOwnCommandWord, unavailableCommandLines } from '@core/commandWords';
 import { useDxfOpenDialog } from './components/DxfOpenDialog';
+import { svgImportHasLosses, svgImportSummary, useSvgImportDialog } from './components/SvgImportDialog';
 import { readStartupPreferences, saveStartupPreferences, type StartupPreferences } from '@core/startupPreferences';
 import { placeOpenedTab } from '@core/startDrawingTab';
 import { agentDrawingTabName, isUntitledDrawingName, nextUntitledDrawingName, untitledDrawingBase } from '@core/untitledDrawing';
@@ -5791,6 +5792,7 @@ export const App: React.FC = () => {
    */
   const [importProgress, setImportProgress] = useState<DrawingImport | null>(null);
   const { checkDxf, dxfDialog } = useDxfOpenDialog(uiLang === 'da');
+  const { askSvgSize, svgDialog } = useSvgImportDialog();
   const largeDxfQueue = useRef(Promise.resolve());
   // A second large import can still parse and be cancelled while the first builds its display index.
   const scenePreparation = useRef(Promise.resolve());
@@ -6654,6 +6656,49 @@ export const App: React.FC = () => {
       handleZoomWindow(fit[0], fit[1]);
     }
   }, [doc, uiLang, pasteClipboardPayload, showPasteNotice, handleZoomWindow]);
+
+  /** SVGIMPORT: size question, then the objects join this drawing, selected and in view (AGENTS.md §7.3). */
+  const handleSvgImportFile = useCallback(async (f: File) => {
+    const svgText = await f.text();
+    const targetUnits = doc.settings.units;
+    const choice = await askSvgSize(f.name, svgText, targetUnits);
+    if (!choice) {
+      appendLogs([`SVGIMPORT: "${f.name}" was not imported (cancelled).`]);
+      return;
+    }
+    const res = importSvgToCadDocument(svgText, f.name.replace(/\.svg$/i, ''), {
+      targetUnits, dpi: choice.dpi, scaleFactor: choice.scaleFactor,
+    });
+    commitDocChange((d) => {
+      const merged: CadDocument = {
+        ...d,
+        layers: [
+          ...d.layers,
+          ...res.doc.layers.filter((nl) => !d.layers.some((el) => el.name === nl.name)),
+        ],
+        entities: [...d.entities, ...res.doc.entities],
+      };
+      return d.settings.enforcePure2D ? enforcePure2DDocument(merged).doc : merged;
+    }, true);
+    recordUsageFileOpen('svg');
+    appendLogs([
+      `SVGIMPORT: Imported "${f.name}" (${res.entityCount} ${res.entityCount === 1 ? 'entity' : 'entities'}, ${res.layersCreated.length} ${res.layersCreated.length === 1 ? 'layer' : 'layers'}).`,
+      ...svgImportSummary(res, (t) => t, (t, v) => trFmt(t, v, 'en'), 'en-US'),
+      ...res.warnings.map((w) => `SVGIMPORT warning: ${w}`),
+    ]);
+    if (svgImportHasLosses(res)) {
+      setFileNotice(svgImportSummary(res, (t) => trUi(t, uiLang), (t, v) => trFmt(t, v, uiLang), trUi('en-US', uiLang)).join('\n'));
+    }
+    const ids = res.doc.entities.map((e) => e.id);
+    if (ids.length > 0) {
+      setSelectedIds(new Set(ids));
+      const win = boundsOfEntities({ ...doc, entities: res.doc.entities }, ids);
+      if (win) {
+        const fit = fitWindowInCurrentCanvas(boundsToPaddedWindow({ minX: win[0].x, minY: win[0].y, maxX: win[1].x, maxY: win[1].y }, 20));
+        handleZoomWindow(fit[0], fit[1]);
+      }
+    }
+  }, [doc, askSvgSize, commitDocChange, appendLogs, uiLang, setSelectedIds, handleZoomWindow]);
 
   const handlePasteClip = useCallback(() => {
     if (doc.activeSpace !== 'model') {
@@ -8825,8 +8870,16 @@ export const App: React.FC = () => {
         if (!nativeDxf && lower.endsWith('.svg')) {
           const svgText = await file.text();
           if (getAppUpdateState().status === 'installing') return;
+          // The size is shown in mm before anything is placed (svg-import-kurver-01).
+          const choice = await askSvgSize(file.name, svgText, doc.settings.units);
+          if (!choice) {
+            appendLogs([`Opening "${file.name}" was cancelled.`]);
+            return;
+          }
           const res = importSvgToCadDocument(svgText, file.name.replace(/\.svg$/i, ''), {
             targetUnits: doc.settings.units,
+            dpi: choice.dpi,
+            scaleFactor: choice.scaleFactor,
           });
           const canvas = canvasRef.current;
           res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
@@ -8840,8 +8893,12 @@ export const App: React.FC = () => {
           recordUsageFileOpen('svg');
           writeLogs([
             `Opened "${file.name}" (${drawingCounts(res.entityCount, res.doc.layers.length)}) [Vector SVG].`,
+            ...svgImportSummary(res, (t) => t, (t, v) => trFmt(t, v, 'en'), 'en-US'),
             ...res.warnings.map((w) => `SVGIMPORT warning: ${w}`),
           ], true);
+          if (svgImportHasLosses(res)) {
+            setFileNotice(svgImportSummary(res, (t) => trUi(t, uiLang), (t, v) => trFmt(t, v, uiLang), trUi('en-US', uiLang)).join('\n'));
+          }
           return;
         }
         let opened: CadDocument;
@@ -9083,7 +9140,7 @@ export const App: React.FC = () => {
         );
       }
     },
-    [appendLogs, writeLogs, checkDxf, clearAllCommands, handleAttachImageFile, handleImportPdfFile, handleImportAiFile, placeImportedTab, uiLang],
+    [appendLogs, writeLogs, checkDxf, askSvgSize, clearAllCommands, handleAttachImageFile, handleImportPdfFile, handleImportAiFile, placeImportedTab, uiLang],
   );
 
   // Desktop / RDS file-association boot & macOS Finder open-while-running hook:
@@ -10685,6 +10742,7 @@ export const App: React.FC = () => {
       }}
     >
       {dxfDialog}
+      {svgDialog}
       {welcome && showingWelcome && (
         <QuickSetup usageCounterEnabled={usageCounterEnabled} onDisableUsage={() => handleUpdateUsageCounterEnabled(false)}
           value={welcome.draft} manual={welcome.manual} onChange={draft => setWelcome({...welcome, draft})}
@@ -10795,28 +10853,7 @@ export const App: React.FC = () => {
         style={{ display: 'none' }}
         onChange={(e) => {
           const f = e.target.files?.[0];
-          if (f) {
-            const targetUnits = doc.settings.units;
-            void f.text().then((svgText) => {
-              const res = importSvgToCadDocument(svgText, f.name.replace(/\.svg$/i, ''), { targetUnits });
-              commitDocChange((d) => {
-                const merged: CadDocument = {
-                  ...d,
-                  layers: [
-                    ...d.layers,
-                    ...res.doc.layers.filter((nl) => !d.layers.some((el) => el.name === nl.name)),
-                  ],
-                  entities: [...d.entities, ...res.doc.entities],
-                };
-                return d.settings.enforcePure2D ? enforcePure2DDocument(merged).doc : merged;
-              }, true);
-              recordUsageFileOpen('svg');
-              appendLogs([
-                `SVGIMPORT: Imported "${f.name}" (${res.entityCount} ${res.entityCount === 1 ? 'entity' : 'entities'}, ${res.layersCreated.length} ${res.layersCreated.length === 1 ? 'layer' : 'layers'}).`,
-                ...res.warnings.map((w) => `SVGIMPORT warning: ${w}`),
-              ]);
-            });
-          }
+          if (f) void handleSvgImportFile(f);
           e.target.value = '';
         }}
       />
