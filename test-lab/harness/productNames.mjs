@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 /**
  * Third-party CAD product name scan, shared by `npm test` (productNames.test.mjs) and Suite 01 test 1.3.
  *
