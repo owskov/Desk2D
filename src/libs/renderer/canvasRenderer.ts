@@ -140,7 +140,14 @@ import {
   LassoMode,
   QuickMeasureOverlay,
 } from './advancedDraw';
-import { computePaperSheetTransform, fitPlotViewport, sheetHasOwnTitleArea, titleBlockTexts } from '@core/paperSheet';
+import {
+  computePaperSheetTransform,
+  computeViewportModelTransform,
+  fitPlotViewport,
+  sheetHasOwnTitleArea,
+  titleBlockTexts,
+  viewportModelCullBounds,
+} from '@core/paperSheet';
 import type { AppLanguage } from '@core/i18n';
 import { imagePlaceholderLabel } from '@core/imageExchange';
 import { pdfUnderlayLabel } from '@core/pdfClipText';
@@ -3988,32 +3995,22 @@ export function renderPaperSpaceLayout(
 
   // Multi-Viewport Paper Space (`MVIEW`) or Default Full-Sheet Viewport
   if (layout.viewports && layout.viewports.length > 0) {
-    const unitToMm =
-      doc.settings.units === 'in'
-        ? 25.4
-        : doc.settings.units === 'ft'
-          ? 304.8
-          : doc.settings.units === 'cm'
-            ? 10
-            : doc.settings.units === 'm'
-              ? 1000
-              : 1;
     for (const source of layout.viewports) {
       const vp = paperView ? source : fitPlotViewport(layout, source, tbH / pxPerMm);
       // FIT viewports frame what is visible in THIS viewport (same rule and factor as the PDF plot).
       const fit = vp.scale > 0 ? null : viewportFitBox(doc, vp.frozenLayers);
+      const vpt = computeViewportModelTransform(vp, doc.settings.units, fit);
       const vx = sx + vp.x * pxPerMm;
       const vy = sy + sheetH - (vp.y + vp.height) * pxPerMm;
       const vw = vp.width * pxPerMm;
       const vh = vp.height * pxPerMm;
-      const vpZoom =
-        vp.scale > 0
-          ? (unitToMm * pxPerMm) / vp.scale
-          : Math.min(vw / Math.max(1e-3, fit!.size.width), vh / Math.max(1e-3, fit!.size.height)) * 0.9;
-      const vpCenter = vp.scale > 0 ? { x: vp.camera.x, y: vp.camera.y } : fit!.center;
+      const vcx = sx + vpt.paperCx * pxPerMm;
+      const vcy = sy + sheetH - vpt.paperCy * pxPerMm;
+      const vpZoom = vpt.paperMmPerModelUnit * pxPerMm;
+      const vpCenter = { x: vpt.modelCx, y: vpt.modelCy };
       const vpToScreen = (p: Point2D) => ({
-        x: vx + vw * 0.5 + (p.x - vpCenter.x) * vpZoom,
-        y: vy + vh * 0.5 - (p.y - vpCenter.y) * vpZoom,
+        x: vcx + (p.x - vpCenter.x) * vpZoom,
+        y: vcy - (p.y - vpCenter.y) * vpZoom,
       });
       const frozenSet = new Set(vp.frozenLayers.map((n) => n.toLowerCase()));
       ctx.save();
@@ -4028,8 +4025,13 @@ export function renderPaperSpaceLayout(
         ctx.rect(vx, vy, vw, vh);
       }
       ctx.clip();
-      const vpMinW = { x: vpCenter.x - (vw * 0.5) / Math.max(vpZoom, 1e-9), y: vpCenter.y - (vh * 0.5) / Math.max(vpZoom, 1e-9) };
-      const vpMaxW = { x: vpCenter.x + (vw * 0.5) / Math.max(vpZoom, 1e-9), y: vpCenter.y + (vh * 0.5) / Math.max(vpZoom, 1e-9) };
+      // View twist rotates the model CCW on the sheet (+Y up => -twistRad in Canvas2D +Y down) around the viewport centre.
+      if (vpt.twistRad !== 0) {
+        ctx.translate(vcx, vcy);
+        ctx.rotate(-vpt.twistRad);
+        ctx.translate(-vcx, -vcy);
+      }
+      const cull = viewportModelCullBounds(vp, vpt);
       const vpDoc =
         vp.layerOverrides && Object.keys(vp.layerOverrides).length > 0
           ? {
@@ -4048,17 +4050,17 @@ export function renderPaperSpaceLayout(
           monochrome: sheetPlotCtx.monochrome,
           plotCtx: sheetPlotCtx,
           isPaperSpace: true,
-          linetypeSpace: { kind: 'viewport', paperMmPerUnit: vpZoom / pxPerMm },
+          linetypeSpace: { kind: 'viewport', paperMmPerUnit: vpt.paperMmPerModelUnit },
           pointPlot: { pxPerMm, windowHeightMm: vh / pxPerMm },
         },
         vpCenter.x,
         vpCenter.y,
-        vx + vw * 0.5,
-        vy + vh * 0.5,
-        vpMinW.x,
-        vpMinW.y,
-        vpMaxW.x,
-        vpMaxW.y,
+        vcx,
+        vcy,
+        cull.minX,
+        cull.minY,
+        cull.maxX,
+        cull.maxY,
         EMPTY_SELECTED_SET,
         null,
         frozenSet,

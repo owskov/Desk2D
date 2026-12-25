@@ -1,20 +1,16 @@
 import { bboxCenter, bboxSize, isBBoxValid } from '@geom/index';
-import { PAPER_SIZES_MM, type CadDocument, type LayoutConfig, type PaperViewport, type documentBBox } from '@core/index';
-
-function unitToMmFactor(units: CadDocument['settings']['units']): number {
-  switch (units) {
-    case 'in':
-      return 25.4;
-    case 'ft':
-      return 304.8;
-    case 'cm':
-      return 10;
-    case 'm':
-      return 1000;
-    default:
-      return 1;
-  }
-}
+import {
+  PAPER_SIZES_MM,
+  type CadDocument,
+  type LayoutConfig,
+  type PaperViewport,
+  type documentBBox,
+} from '@core/index';
+import {
+  computeViewportModelTransform,
+  normalizeViewportTwistRad,
+  viewportWcsToDcsCenter,
+} from '@core/paperSheet';
 
 export function emitPaperSpaceViewports(
   b: { pair(code: number, value: string | number): void; nextHandle(): string },
@@ -87,7 +83,7 @@ export function emitPaperSpaceViewports(
   const validBb = isBBoxValid(modelBb) ? modelBb : { minX: -50, minY: -50, maxX: 50, maxY: 50 };
   const modelCenter = bboxCenter(validBb);
   const modelSize = bboxSize(validBb);
-  const unitMm = unitToMmFactor(doc.settings.units);
+  const fitBox = { size: modelSize, center: modelCenter };
 
   for (let vi = 0; vi < vps.length; vi++) {
     const vp = vps[vi];
@@ -95,17 +91,22 @@ export function emitPaperSpaceViewports(
     const vpH = Math.max(1, vp.height);
     const cx = vp.x + vpW * 0.5;
     const cy = vp.y + vpH * 0.5;
-    const viewCenter =
-      vp.scale > 0 && vp.camera && Number.isFinite(vp.camera.x) && Number.isFinite(vp.camera.y)
-        ? { x: vp.camera.x, y: vp.camera.y }
-        : modelCenter;
-    const viewHeight =
-      vp.scale > 0
-        ? Math.max(1e-3, (vpH / unitMm) * vp.scale)
-        : Math.max(
-            1e-3,
-            Math.max(modelSize.height, (modelSize.width * vpH) / vpW) / 0.9,
-          );
+    const hasCam = vp.scale > 0 && vp.camera && Number.isFinite(vp.camera.x) && Number.isFinite(vp.camera.y);
+    const vpt = computeViewportModelTransform(
+      {
+        ...vp,
+        width: vpW,
+        height: vpH,
+        camera: hasCam ? vp.camera : { x: modelCenter.x, y: modelCenter.y, zoom: 1 },
+      },
+      doc.settings.units,
+      fitBox,
+    );
+    const twistRad = normalizeViewportTwistRad(vp.viewTwistAngle);
+    const dcsCenter = viewportWcsToDcsCenter({ x: vpt.modelCx, y: vpt.modelCy }, twistRad);
+    const viewHeight = Math.max(1e-3, vpH / Math.max(1e-9, vpt.paperMmPerModelUnit));
+    let twistDeg = twistRad === 0 ? 0 : (((twistRad * 180) / Math.PI) % 360 + 360) % 360;
+    if (Math.abs(twistDeg) < 1e-9 || Math.abs(360 - twistDeg) < 1e-9) twistDeg = 0;
     const statusFlags = 32800 | (vp.locked ? 16384 : 0);
     b.pair(0, 'VIEWPORT');
     b.pair(5, b.nextHandle());
@@ -121,8 +122,8 @@ export function emitPaperSpaceViewports(
     b.pair(41, vpH);
     b.pair(68, 2);
     b.pair(69, vi + 2);
-    b.pair(12, viewCenter.x);
-    b.pair(22, viewCenter.y);
+    b.pair(12, dcsCenter.x);
+    b.pair(22, dcsCenter.y);
     b.pair(13, 0);
     b.pair(23, 0);
     b.pair(14, 10);
@@ -140,7 +141,7 @@ export function emitPaperSpaceViewports(
     b.pair(44, 0);
     b.pair(45, viewHeight);
     b.pair(50, 0);
-    b.pair(51, 0);
+    b.pair(51, twistDeg);
     b.pair(72, 100);
     b.pair(90, statusFlags);
     // External readers that discard comment metadata still need the same layer visibility.
