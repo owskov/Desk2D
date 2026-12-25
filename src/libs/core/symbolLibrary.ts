@@ -6,7 +6,7 @@ import {
   InsertEntity,
   LinetypeName,
 } from './types';
-import { makeBaseProps } from './entityOps';
+import { attributeDefaultValues, makeBaseProps } from './entityOps';
 import { METRIC_FASTENER_TABLE } from './isoFasteners';
 
 export interface SymbolLibraryItem {
@@ -1074,10 +1074,7 @@ export function insertLibrarySymbol(
         [blockName]: JSON.parse(JSON.stringify(item.block)) as BlockDefinition,
       };
 
-  const attributes =
-    item.block.attDefs && item.block.attDefs.length > 0
-      ? Object.fromEntries(item.block.attDefs.map((a) => [a.tag, a.defaultValue]))
-      : undefined;
+  const attributes = attributeDefaultValues(item.block.attDefs);
 
   const insertEntity: InsertEntity = {
     ...makeBaseProps(doc),
