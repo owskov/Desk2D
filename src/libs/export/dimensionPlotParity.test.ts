@@ -12,6 +12,7 @@ import {
 } from '@core/index';
 import type { Point2D } from '@geom/index';
 import { renderCadScene, screenToWorld } from '../renderer/canvasRenderer';
+import { screenInkColor } from '@core/colors';
 import { exportDocumentToPdf } from './pdfExporter';
 import { helveticaAdvanceEm } from './pdfUnicodeAndImages';
 import { exportDocumentToSvg } from './svgExporter';
@@ -208,7 +209,10 @@ interface Ink { strokes: Point2D[][]; fills: Point2D[][]; texts: string[] }
 const sameColor = (style: unknown, hex: string) => String(style).toLowerCase() === hex;
 
 /** Canvas: record moveTo / lineTo / arc under the current transform and map them back to the world. */
-function canvasInk(doc: CadDocument, color: string): Ink {
+function canvasInk(doc: CadDocument, drawn: string): Ink {
+  // sort-paa-moerkt-01: the light Model Space canvas shows a colour below 3 : 1 (pure magenta, pure green) a little
+  // darker; the lines are the same, so the answer key looks for the colour as the screen shows it.
+  const color = screenInkColor(drawn, 'light');
   const W = 1000, H = 1000;
   const toWorld = (p: Point2D) => screenToWorld(p, doc.camera, W, H);
   const out: Ink = { strokes: [], fills: [], texts: [] };
