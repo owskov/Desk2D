@@ -5977,7 +5977,7 @@
   "prompt.offset.side": "(Dist.={v0}) Fai clic sul lato dell'offset:",
   "prompt.offset.next": "(Dist.={v0}) Seleziona l'oggetto successivo di cui eseguire l'offset o digita una nuova distanza · Layer: corrente:",
   "prompt.offset.nextSource": "(Dist.={v0}) Seleziona l'oggetto successivo di cui eseguire l'offset o digita una nuova distanza · Layer: origine:",
-  "prompt.offset.layer": "Specificare l'opzione di layer per gli oggetti di offset {o0} <{d0}>:",
+  "prompt.offset.layer": "Specifica l'opzione di layer per gli oggetti di offset {o0} <{d0}>:",
   "prompt.fillet.first": "(R={v0}) Seleziona prima linea, arco o cerchio {o0}:",
   "prompt.fillet.second": "(R={v0}) Seleziona seconda linea, arco o cerchio:",
   "prompt.fillet.radius": "Inserisci il raggio di raccordo ({v0} o più) <{v1}>:",
@@ -10254,6 +10254,6 @@
   "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: Il layer \"{layer}\" nei riferimenti allegati rimane invariato.",
   "option:OFFSET::Source layer": "Layer origine",
   "option:OFFSET::Current layer": "Layer corrente",
-  "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET: Il layer \"{layer}\" è spento o congelato — la nuova copia di offset non è visibile finché non si accende o si scongela tale layer.",
-  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Inserire Source (Layer origine) o Current (Layer corrente) per il layer di offset."
+  "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET: Il layer \"{layer}\" è spento o congelato — la nuova copia di offset non è visibile finché non accendi o scongeli quel layer.",
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Inserisci Source (Layer origine) o Current (Layer corrente) per il layer di offset."
 }
