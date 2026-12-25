@@ -82,8 +82,9 @@ import {
   resolvePlotArea,
   resolveDimStyle,
   resolveDynamicInsertEntities,
-  resolveEffectiveLayerStyle,
   xrefChildDoc,
+  xrefChildFrozen,
+  viewportDocument,
   resolveEntityColor,
   resolveEntityLinetype,
   resolveEntityLineweight,
@@ -2438,7 +2439,11 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       const clip = entity.clipPolygon;
       // The Xref's own layers and overrides (xbind-lagfarver-01).
       const xrefDoc = xrefChildDoc(doc, entity);
-      const xrefTarget = xrefDoc === doc ? t : { ...t, ctx: { ...ctx, doc: xrefDoc } };
+      // The host's A frozen in this viewport is not the Xref's A (`x|A`): only layer 0 and DEFPOINTS reach inside.
+      const childFrozen = xrefChildFrozen(t.frozen, entity) ?? t.frozen;
+      const xrefTarget = xrefDoc === doc && childFrozen === t.frozen
+        ? t
+        : { ...t, ctx: { ...ctx, doc: xrefDoc }, frozen: childFrozen as Set<string> };
       if (clip && clip.length >= 3) ops.push('q', `${pathOps(clip.map(tx))} h W n`);
       for (const e of entity.entities) renderEntity(xrefTarget, transformEntityByMatrix(e, m), objectColor, depth + 1, objectIsColor7);
       if (clip && clip.length >= 3) ops.push('Q');
@@ -2952,13 +2957,9 @@ function renderLayoutPage(
       if (rect.width <= 0 || rect.height <= 0) continue;
       // VPCLIP boundary is given in sheet millimetres
       const clip = vp.clipPolygon?.map((p) => ({ x: p.x * MM_TO_PT, y: p.y * MM_TO_PT }));
-      const vpCtx =
-        vp.layerOverrides && Object.keys(vp.layerOverrides).length > 0
-          ? {
-              ...ctx,
-              doc: { ...doc, layers: doc.layers.map((l) => resolveEffectiveLayerStyle(l, vp.layerOverrides)) },
-            }
-          : ctx;
+      // The viewport's layer overrides, and its `x|A` freezes and colours on the Xrefs (xref-lag-i-laglisten-01).
+      const vpDoc = viewportDocument(doc, vp);
+      const vpCtx = vpDoc === doc ? ctx : { ...ctx, doc: vpDoc };
       renderModelWindow(vpCtx, ops, rect, vp.scale, vp.camera, vp.frozenLayers ?? [], clip, imageRegistry, ocgByLayer, 'viewport', undefined, vp.viewTwistAngle ?? 0);
 
       ops.push('0.55 0.58 0.62 RG [] 0 d 0.35 w');

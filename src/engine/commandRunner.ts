@@ -153,6 +153,7 @@ import {
   trimEntityAtPoint,
   UserParameter,
   FREEZE_CURRENT_REFUSED,
+  setAllXrefLayers,
   layerMakeCurrent,
   auditAndRecoverDocument,
   auditDrawing,
@@ -176,6 +177,19 @@ import {
   validateLengthenValue,
   type LengthenMode,
 } from '@core/lengthenText';
+import {
+  applyOffsetLayer,
+  hiddenOffsetLayerName,
+  isOffsetLayerOptionKeyword,
+  OFFSET_HIDDEN_LAYER_WARNING,
+  OFFSET_LAYER_INVALID_INPUT,
+  offsetLayerKeyword,
+  resolveInitialOffsetLayer,
+  resolveOffsetLayerMode,
+  resolveOffsetTargetLayerName,
+  writeOffsetLayerMode,
+  type OffsetLayerMode,
+} from '@core/offsetLayer';
 import { sameTableName, tableNameKey } from '@core/tableNames';
 import { isAngleInputStep, tryHandleAngleLockInput } from './angleInput';
 import { UNAVAILABLE_TEXT } from '@core/commandWords';
@@ -255,6 +269,7 @@ import { BOLTHOLES_CMD, boltHolesPicked, startBoltHoles } from './boltHoles';
 import { ARRAY_CLI_CMD, arrayObjectsPicked, handleArrayPromptInput, handleArrayPromptPoint, isArrayPromptPickStep, startArrayPrompts } from './arrayCommandLine';
 import { findBlocksNothingPicked, tryHandleFindBlocksInput, tryStartFindBlocksCommand } from './findBlocksCommand';
 import { isLayerMergePickStep, isLayerMergeTextStep, tryHandleLayerMergeInput, tryHandleLayerMergePoint, tryStartLayerMergeCommand } from './layerMergeCommand';
+import { isXrefLayerPickStep, tryHandleXrefLayerPickInput, tryHandleXrefLayerPickPoint, tryStartXrefLayerPick } from './xrefLayerCommands';
 import { isRenameTextStep, tryHandleRenameInput, tryStartRenameCommand } from './renameCommand';
 import {
   tryHandleV5CommandInput,
@@ -335,7 +350,9 @@ export interface ActiveCommandState {
   layerMerge?: { sources: string[]; target?: string };
   /** Pending text content for TEXT/LEADER */
   textCentered?: boolean;
-  offsetLayer?: 'Source' | 'Current';
+  offsetLayer?: OffsetLayerMode;
+  /** True when OFFSET layer toggles should persist to localStorage (false for scripts/LISP). */
+  offsetLayerPersist?: boolean;
   /** ERASE: objects this command has erased so far, so OOPS restores all of them (see `withEraseSession`). */
   erasedInCommand?: number;
   pendingText?: string;
@@ -1179,7 +1196,7 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
   if (state.name === 'UX_PICK' && state.mode === 'array-path') return true;
   if (isArrayPromptPickStep(state)) return true;
   if (state.mode === 'SELECT' || state.mode === 'PICKOBJ') return true;
-  if (isLayerMergePickStep(state)) return true;
+  if (isLayerMergePickStep(state) || isXrefLayerPickStep(state)) return true;
   const powerPick = powerEditObjectPick(state);
   if (powerPick !== undefined) return powerPick;
   // Window / Crossing corners are raw canvas points: no OSNAP, no ORTHO squashing the box into a line.
@@ -1520,10 +1537,48 @@ export function invalidateLengthenState(state: ActiveCommandState): ActiveComman
   return state.name === 'LENGTHEN' ? lengthenWaitState(state, lengthenCurrentMode(state)) : state;
 }
 
-const offsetLayerOptions = [
-  { label: 'Source layer', labelDa: 'Kildelag', keyword: 'Source' },
-  { label: 'Current layer', labelDa: 'Aktivt lag', keyword: 'Current' },
-];
+function offsetLayerOptions(active: OffsetLayerMode) {
+  return [
+    { label: 'Source layer', labelDa: 'Kildelag', keyword: 'Source', ...(active === 'Source' ? { pressed: true } : {}) },
+    { label: 'Current layer', labelDa: 'Aktivt lag', keyword: 'Current', ...(active === 'Current' ? { pressed: true } : {}) },
+  ];
+}
+
+function offsetStep0State(
+  base: ActiveCommandState,
+  distVal: number,
+  mode: OffsetLayerMode,
+  kind: 'start' | 'selectOrDistance' | 'select' | 'next',
+): ActiveCommandState {
+  const layerText = mode === 'Source' ? 'Source' : 'Current';
+  const prompt =
+    kind === 'start'
+      ? `OFFSET Specify distance <${distVal}> or click object · Layer: ${layerText} [Source/Current]:`
+      : kind === 'selectOrDistance'
+        ? `OFFSET (Dist=${distVal}) Select object or enter distance · Layer: ${layerText} [Source/Current]:`
+        : kind === 'select'
+          ? `OFFSET (Dist=${distVal}) Select object to offset · Layer: ${layerText}:`
+          : `OFFSET (Dist=${distVal}) Select next object to offset or type new distance · Layer: ${layerText}:`;
+  return {
+    ...base,
+    step: 0,
+    mode: kind === 'select' || kind === 'next' ? 'PICK' : undefined,
+    entityIds: [],
+    numbers: [distVal],
+    offsetLayer: mode,
+    prompt,
+    options:
+      kind === 'start'
+        ? [
+            { label: '5', keyword: '5' },
+            { label: '10', keyword: '10' },
+            { label: '25', keyword: '25' },
+            { label: '50', keyword: '50' },
+            ...offsetLayerOptions(mode),
+          ]
+        : offsetLayerOptions(mode),
+  };
+}
 
 /** FILLET waits for its first pick with the same instruction and options at the start, after a radius change and after every corner. */
 function filletFirstPick(state: ActiveCommandState, radius: number): ActiveCommandState {
@@ -2051,10 +2106,16 @@ function rotateResultLogs(doc: CadDocument, ids: ReadonlySet<string>, isCopy: bo
   return logs;
 }
 
+export interface StartCommandOptions {
+  /** True when started from a `.scr` script or AutoLISP so interactive UI preferences do not override script defaults. */
+  fromScript?: boolean;
+}
+
 export function startCommand(
   cmdName: string,
   doc: CadDocument,
   selectedIds: ReadonlySet<string>,
+  opts?: StartCommandOptions,
 ): CommandActionResult {
   const name = cmdName.toUpperCase();
   // laast-lag-besked-01: an edit command never asks to select again what is already selected but locked. All locked:
@@ -2065,17 +2126,18 @@ export function startCommand(
     const split = splitLocked(doc, selectedIds);
     if (split.locked.length > 0) {
       if (split.editable.length === 0) return lockedRefusal(null, name, split);
-      const res = startCommandInner(name, doc, new Set(split.editable.map((e) => e.id)));
+      const res = startCommandInner(name, doc, new Set(split.editable.map((e) => e.id)), opts);
       return { ...res, logs: [lockedSkippedLine(name, split.locked.length), ...(res.logs ?? [])] };
     }
   }
-  return startCommandInner(cmdName, doc, selectedIds);
+  return startCommandInner(cmdName, doc, selectedIds, opts);
 }
 
 function startCommandInner(
   cmdName: string,
   doc: CadDocument,
   selectedIds: ReadonlySet<string>,
+  opts?: StartCommandOptions,
 ): CommandActionResult {
   const name = cmdName.toUpperCase();
   const bxStart = tryStartBlockXrefCommand(name, doc, selectedIds);
@@ -2084,6 +2146,8 @@ function startCommandInner(
   if (findBlocksStart) return findBlocksStart;
   const layerMergeStart = tryStartLayerMergeCommand(name, doc, selectedIds);
   if (layerMergeStart) return layerMergeStart;
+  const xrefLayerPick = tryStartXrefLayerPick(name, doc, selectedIds);
+  if (xrefLayerPick) return xrefLayerPick;
   const renameStart = tryStartRenameCommand(name, doc, selectedIds);
   if (renameStart) return renameStart;
   const sheetStart = tryStartSheetCommand(name, doc, selectedIds);
@@ -2372,7 +2436,8 @@ function startCommandInner(
     case 'LAYON':
       return {
         nextState: null,
-        docPatch: (d) => ({ ...d, layers: d.layers.map((l) => ({ ...l, visible: true, frozen: false })) }),
+        // The Xref layers (`x|A`) too, as the layer list shows them (xref-lag-i-laglisten-01).
+        docPatch: (d) => setAllXrefLayers({ ...d, layers: d.layers.map((l) => ({ ...l, visible: true, frozen: false })) }, { visible: true, frozen: false }),
         pushUndo: !doc.activeTraceId,
         logs: ['LAYON: All layers turned On and Thawed.'],
       };
@@ -2390,7 +2455,8 @@ function startCommandInner(
       if (name === 'LAYISO') {
         return {
           nextState: null,
-          docPatch: (d) => ({ ...d, currentLayer: targetLayer, layers: d.layers.map((l) => ({ ...l, visible: l.name === targetLayer })) }),
+          // Facit: LAYISO turns the Xref layers (`x|A`) off as well (xref-lag-i-laglisten-01).
+          docPatch: (d) => setAllXrefLayers({ ...d, currentLayer: targetLayer, layers: d.layers.map((l) => ({ ...l, visible: l.name === targetLayer })) }, { visible: false }),
           pushUndo: !doc.activeTraceId,
           logs: [`LAYISO: Isolated layer "${targetLayer}".`],
         };
@@ -3150,23 +3216,28 @@ function startCommandInner(
       };
     }
 
-    case 'OFFSET':
+    case 'OFFSET': {
+      const distVal = doc.settings.offsetDist || 10;
+      const fromScript = Boolean(opts?.fromScript);
+      const layerMode = resolveInitialOffsetLayer(fromScript ? 'script' : 'interactive');
       return {
-        nextState: {
-          name: 'OFFSET',
-          step: 0,
-          numbers: [doc.settings.offsetDist || 10],
-          prompt: `OFFSET Specify distance <${doc.settings.offsetDist || 10}> or click object · Layer: Current [Source/Current]:`,
-          options: [
-            { label: '5', keyword: '5' },
-            { label: '10', keyword: '10' },
-            { label: '25', keyword: '25' },
-            { label: '50', keyword: '50' },
-            ...offsetLayerOptions,
-          ],
-          points: [],
-        },
+        nextState: offsetStep0State(
+          {
+            name: 'OFFSET',
+            step: 0,
+            numbers: [distVal],
+            offsetLayer: layerMode,
+            offsetLayerPersist: !fromScript,
+            prompt: '',
+            options: [],
+            points: [],
+          },
+          distVal,
+          layerMode,
+          'start',
+        ),
       };
+    }
 
     case 'TRIM':
       return { nextState: trimPickState() };
@@ -3891,6 +3962,8 @@ function handleCommandPointInner(
 ): CommandActionResult {
   const layerMergePt = tryHandleLayerMergePoint(state, worldPt, doc, pickTol);
   if (layerMergePt) return layerMergePt;
+  const xrefLayerPt = tryHandleXrefLayerPickPoint(state, worldPt, doc, pickTol);
+  if (xrefLayerPt) return xrefLayerPt;
   const arrayPt = handleArrayPromptPoint(state, worldPt, doc, pickTol);
   if (arrayPt) return arrayPt;
   if (state.name === 'ROTATE') {
@@ -5335,15 +5408,17 @@ function handleCommandPointInner(
 
     case 'OFFSET': {
       const distance = state.numbers?.[0] ?? doc.settings.offsetDist ?? (doc.settings.units === 'in' ? 0.5 : 10);
+      const layerMode = resolveOffsetLayerMode(state.offsetLayer);
       if (!state.entityIds || state.entityIds.length === 0) {
         const hit = pickEntityAt(doc, worldPt, pickTol);
         if (!hit) return { nextState: state, logs: ['OFFSET: No object at click point.'] };
-        // AutoCAD LT 2027 refuses it too: "The object is on a locked layer."
+        // Refuses objects on locked layers, matching COPY/MOVE/TRIM/EXTEND/FILLET/LENGTHEN.
         if (isEntityLocked(hit, doc)) return lockedPick(state, 'OFFSET', hit, doc);
         return {
           nextState: {
             ...state,
             step: 1,
+            mode: undefined,
             entityIds: [hit.id],
             prompt: `OFFSET (Dist=${distance}) Click side to offset:`,
             options: [],
@@ -5351,23 +5426,30 @@ function handleCommandPointInner(
         };
       }
       const target = doc.entities.find((e) => e.id === state.entityIds![0]);
-      if (!target) return { nextState: { ...state, entityIds: [], step: 0 } };
+      if (!target) return { nextState: offsetStep0State(state, distance, layerMode, 'next') };
+      if (isEntityLocked(target, doc)) {
+        return lockedPick(offsetStep0State(state, distance, layerMode, 'next'), 'OFFSET', target, doc);
+      }
       const res = offsetEntity(target, distance, worldPt);
       if (!res) {
-        return { nextState: { ...state, entityIds: [], step: 0 }, logs: ['OFFSET: Cannot offset this entity or distance too large.'] };
+        return {
+          nextState: offsetStep0State(state, distance, layerMode, 'next'),
+          logs: ['OFFSET: Cannot offset this entity or distance too large.'],
+        };
       }
+      const destLayer = resolveOffsetTargetLayerName(target, layerMode, doc);
+      const hiddenLayer = hiddenOffsetLayerName(doc, destLayer);
+      const hiddenWarning = hiddenLayer ? historyLine(OFFSET_HIDDEN_LAYER_WARNING, { layer: hiddenLayer }) : null;
       return {
-        nextState: {
-          ...state,
-          step: 0,
-          mode: 'PICK',
-          entityIds: [],
-          prompt: `OFFSET (Dist=${distance}) Select next object to offset or type new distance · Layer: ${state.offsetLayer ?? 'Current'}:`,
-          options: offsetLayerOptions,
-        },
-        docPatch: (d) => ({ ...d, entities: [...d.entities, state.offsetLayer === 'Source' ? res : { ...res, layer: d.currentLayer }], settings: { ...d.settings, offsetDist: distance } }),
+        nextState: offsetStep0State(state, distance, layerMode, 'next'),
+        docPatch: (d) => ({
+          ...d,
+          entities: [...d.entities, applyOffsetLayer(res, layerMode, d)],
+          settings: { ...d.settings, offsetDist: distance },
+        }),
         pushUndo: true,
-        logs: [`OFFSET: Created offset copy at distance ${distance}.`],
+        logs: [`OFFSET: Created offset copy at distance ${distance}.`, ...(hiddenWarning ? [hiddenWarning] : [])],
+        ...(hiddenWarning ? { outcome: { cmd: 'OFFSET', summary: hiddenWarning, tone: 'warn' as const } } : {}),
       };
     }
 
@@ -7119,10 +7201,31 @@ function handleCommandInputInner(
     return { nextState: { ...trimPickState(), mode: 'BOUNDARY', options: [],
       prompt: 'TRIM Click the cutting boundary to use for the next cut:' } };
   }
-  if (state.name === 'OFFSET' && state.step === 0 && /^(s|source|c|current)$/i.test(rawInput.trim())) {
-    const offsetLayer = /^s/i.test(rawInput.trim()) ? 'Source' : 'Current';
-    return { nextState: { ...state, offsetLayer, options: offsetLayerOptions,
-      prompt: `OFFSET (Dist=${state.numbers?.[0]}) Select object or enter distance · Layer: ${offsetLayer} [Source/Current]:` } };
+  if (state.name === 'OFFSET' && state.step === 0) {
+    const curDist = state.numbers?.[0] ?? doc.settings.offsetDist ?? (doc.settings.units === 'in' ? 0.5 : 10);
+    const curLayer = resolveOffsetLayerMode(state.offsetLayer);
+    const chosenLayer = offsetLayerKeyword(rawInput);
+    if (chosenLayer) {
+      if (state.offsetLayerPersist !== false) writeOffsetLayerMode(chosenLayer);
+      return { nextState: offsetStep0State(state, curDist, chosenLayer, 'selectOrDistance') };
+    }
+    if (state.mode === 'LAYER') {
+      if (!rawInput.trim()) {
+        return { nextState: offsetStep0State(state, curDist, curLayer, 'selectOrDistance') };
+      }
+      return { nextState: state, logs: [historyLine(OFFSET_LAYER_INVALID_INPUT)] };
+    }
+    if (isOffsetLayerOptionKeyword(rawInput)) {
+      const layerText = curLayer === 'Source' ? 'Source' : 'Current';
+      return {
+        nextState: {
+          ...state,
+          mode: 'LAYER',
+          prompt: `OFFSET Enter layer option for offset objects [Source/Current] <${layerText}>:`,
+          options: offsetLayerOptions(curLayer),
+        },
+      };
+    }
   }
   if (state.name === 'PLACETABLE') {
     const t = rawInput.trim();
@@ -7175,6 +7278,8 @@ function handleCommandInputInner(
   if (findBlocksIn) return findBlocksIn;
   const layerMergeIn = tryHandleLayerMergeInput(state, rawInput, doc);
   if (layerMergeIn) return layerMergeIn;
+  const xrefLayerIn = tryHandleXrefLayerPickInput(state, rawInput);
+  if (xrefLayerIn) return xrefLayerIn;
   const renameIn = tryHandleRenameInput(state, rawInput, doc);
   if (renameIn) return renameIn;
   const sheetIn = tryHandleSheetCommandInput(state, rawInput, doc);
@@ -7922,14 +8027,9 @@ function handleCommandInputInner(
     }
     if (state.name === 'OFFSET' && state.step === 0 && state.mode !== 'PICK') {
       const defDist = state.numbers?.[0] ?? doc.settings.offsetDist ?? (doc.settings.units === 'in' ? 0.5 : 10);
+      const layerMode = resolveOffsetLayerMode(state.offsetLayer);
       return {
-        nextState: {
-          ...state,
-          mode: 'PICK',
-          numbers: [defDist],
-          prompt: `OFFSET (Dist=${defDist}) Select object to offset · Layer: ${state.offsetLayer ?? 'Current'}:`,
-          options: offsetLayerOptions,
-        },
+        nextState: offsetStep0State(state, defDist, layerMode, 'select'),
         docPatch: (d) => ({ ...d, settings: { ...d.settings, offsetDist: defDist } }),
       };
     }
@@ -8934,14 +9034,9 @@ function handleCommandInputInner(
 
   // OFFSET distance
   if (state.name === 'OFFSET' && parsed.kind === 'number' && parsed.value > 0) {
+    const layerMode = resolveOffsetLayerMode(state.offsetLayer);
     return {
-      nextState: {
-        ...state,
-        mode: 'PICK',
-        numbers: [parsed.value],
-        prompt: `OFFSET (Dist=${parsed.value}) Select object to offset · Layer: ${state.offsetLayer ?? 'Current'}:`,
-        options: offsetLayerOptions,
-      },
+      nextState: offsetStep0State(state, parsed.value, layerMode, 'select'),
       docPatch: (d) => ({ ...d, settings: { ...d.settings, offsetDist: parsed.value } }),
     };
   }
@@ -9873,9 +9968,9 @@ export function computeCommandPreview(
     case 'OFFSET':
       if (state.entityIds && state.entityIds.length === 1) {
         const target = doc.entities.find((e) => e.id === state.entityIds![0]);
-        if (target) {
+        if (target && !isEntityLocked(target, doc)) {
           const preview = offsetEntity(target, state.numbers?.[0] ?? doc.settings.offsetDist, cursor);
-          if (preview) entities.push(state.offsetLayer === 'Source' ? preview : { ...preview, layer: doc.currentLayer });
+          if (preview) entities.push(applyOffsetLayer(preview, state.offsetLayer, doc));
         }
       }
       break;
