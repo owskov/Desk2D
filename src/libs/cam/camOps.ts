@@ -1689,6 +1689,11 @@ export interface GcodeExportOptions {
    * exporter classifies only the exported subset, so a hole exported on its own would be treated as a part.
    */
   depthById?: ReadonlyMap<string, number>;
+  /**
+   * Outlines of the job that the caller left out because the bit does not fit them (cnc-kun-huller-01): counted in the
+   * header's skipped= and named by size, so the file itself says that something is missing.
+   */
+  leftOut?: { count: number; sizes: string };
 }
 
 type ToolMove = { p: Point2D; isTab: boolean };
@@ -1911,6 +1916,7 @@ export function exportDocumentToGcode(
   const chordTol = camChordTol(doc);
   const drillHoles: Point2D[] = [];
   let skippedCount = 0;
+  const leftOutCount = Math.max(0, Math.floor(options.leftOut?.count ?? 0));
 
   const postProcessor: CamPostProcessor = options.postProcessor ?? 'grbl';
   const postCaps: Record<
@@ -2149,9 +2155,12 @@ export function exportDocumentToGcode(
   }
   lines.push(
     comment(
-      `Desk2D 2D CAM G-Code [${postProcessor.toUpperCase()}] (${paths.length} paths, ${drillHoles.length} drill(s), ${passes.length} pass(es), skipped=${skippedCount})`,
+      `Desk2D 2D CAM G-Code [${postProcessor.toUpperCase()}] (${paths.length} paths, ${drillHoles.length} drill(s), ${passes.length} pass(es), skipped=${skippedCount + leftOutCount})`,
     ),
   );
+  if (leftOutCount > 0) {
+    lines.push(comment(`NOT CUT: ${leftOutCount} outline(s) narrower than the tool were left out (${options.leftOut!.sizes}); cut them in a separate file with a narrower tool`));
+  }
   if (requestedCutterComp !== 'none' && !caps.supportsCutterComp) {
     lines.push(
       comment(`WARNING: ${postProcessor.toUpperCase()} does not support ${requestedCutterComp} cutter compensation; omitted for controller safety`),
@@ -2749,7 +2758,7 @@ export function exportDocumentToGcode(
     gcode: lines.join('\n') + '\n',
     pathCount: paths.length + drillHoles.length,
     passCount: passes.length,
-    skippedCount,
+    skippedCount: skippedCount + leftOutCount,
   };
 }
 

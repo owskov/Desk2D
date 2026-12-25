@@ -9816,5 +9816,19 @@
   "Copy {v0} removed object from “{v1}” back into “{v2}” (this drawing)…": "将 {v0} 个已删除的对象从“{v1}”复制回“{v2}”（此图纸）…",
   "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…": "将 {v0} 个已删除的对象从“{v1}”复制回“{v2}”（此图纸）…",
   "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…": "将 {v0} 个新增的对象从“{v1}”复制到“{v2}”（此图纸）…",
-  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "将 {v0} 个新增的对象从“{v1}”复制到“{v2}”（此图纸）…"
+  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "将 {v0} 个新增的对象从“{v1}”复制到“{v2}”（此图纸）…",
+  "The part outline around these holes only tells inside from outside: it is not cut.": "这些孔周围的零件轮廓仅用于区分内外：不会被切割。",
+  "The {v0} part outlines around these holes only tell inside from outside: they are not cut.": "这些孔周围的 {v0} 个零件轮廓仅用于区分内外：不会被切割。",
+  "Also cut the part outline": "同时切割零件轮廓",
+  "Also cut the {v0} part outlines": "同时切割这 {v0} 个零件轮廓",
+  "Left out: {v0}.": "已省略：{v0}。",
+  "1 other shape": "1 个其他形状",
+  "{v0} other shapes": "{v0} 个其他形状",
+  "Make a separate file for the hole with the Ø{v1} {v2} bit": "用 Ø{v1} {v2} 刀具为该孔单独生成文件",
+  "Make a separate file for the {v0} holes with the Ø{v1} {v2} bit": "用 Ø{v1} {v2} 刀具为这 {v0} 个孔单独生成文件",
+  "Make a separate file for the outline with the Ø{v1} {v2} bit": "用 Ø{v1} {v2} 刀具为该轮廓单独生成文件",
+  "Make a separate file for the {v0} outlines with the Ø{v1} {v2} bit": "用 Ø{v1} {v2} 刀具为这 {v0} 个轮廓单独生成文件",
+  "Separate file: only the left-out outline is selected, and the Ø{v1} {v2} bit is chosen. Export G-code to save it. The Ø{v3} {v2} file leaves it out, so everything is cut once.": "单独文件：仅选中被省略的轮廓，并已选择 Ø{v1} {v2} 刀具。导出 G-code 即可保存文件。Ø{v3} {v2} 的文件不包含它，因此所有内容只切割一次。",
+  "Separate file: only the {v0} left-out outlines are selected, and the Ø{v1} {v2} bit is chosen. Export G-code to save it. The Ø{v3} {v2} file leaves them out, so everything is cut once.": "单独文件：仅选中被省略的 {v0} 个轮廓，并已选择 Ø{v1} {v2} 刀具。导出 G-code 即可保存文件。Ø{v3} {v2} 的文件不包含它们，因此所有内容只切割一次。",
+  "Kerf toolpaths for this bit are made on layer {v0}.": "该刀具的切缝刀具路径已生成在图层 {v0} 上。"
 }

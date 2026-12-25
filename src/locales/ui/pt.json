@@ -9767,5 +9767,19 @@
   "Copy {v0} removed object from “{v1}” back into “{v2}” (this drawing)…": "Copiar {v0} objeto removido de “{v1}” de volta para “{v2}” (este desenho)…",
   "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…": "Copiar {v0} objetos removidos de “{v1}” de volta para “{v2}” (este desenho)…",
   "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…": "Copiar {v0} objeto adicionado de “{v1}” para “{v2}” (este desenho)…",
-  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Copiar {v0} objetos adicionados de “{v1}” para “{v2}” (este desenho)…"
+  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Copiar {v0} objetos adicionados de “{v1}” para “{v2}” (este desenho)…",
+  "The part outline around these holes only tells inside from outside: it is not cut.": "O contorno de peça em volta destes furos serve só para distinguir o lado de dentro do lado de fora: ele não é cortado.",
+  "The {v0} part outlines around these holes only tell inside from outside: they are not cut.": "Os {v0} contornos de peça em volta destes furos servem só para distinguir o lado de dentro do lado de fora: eles não são cortados.",
+  "Also cut the part outline": "Cortar também o contorno de peça",
+  "Also cut the {v0} part outlines": "Cortar também os {v0} contornos de peça",
+  "Left out: {v0}.": "Deixados de fora: {v0}.",
+  "1 other shape": "1 outra forma",
+  "{v0} other shapes": "{v0} outras formas",
+  "Make a separate file for the hole with the Ø{v1} {v2} bit": "Criar um arquivo separado para o furo com a fresa de Ø{v1} {v2}",
+  "Make a separate file for the {v0} holes with the Ø{v1} {v2} bit": "Criar um arquivo separado para os {v0} furos com a fresa de Ø{v1} {v2}",
+  "Make a separate file for the outline with the Ø{v1} {v2} bit": "Criar um arquivo separado para o contorno com a fresa de Ø{v1} {v2}",
+  "Make a separate file for the {v0} outlines with the Ø{v1} {v2} bit": "Criar um arquivo separado para os {v0} contornos com a fresa de Ø{v1} {v2}",
+  "Separate file: only the left-out outline is selected, and the Ø{v1} {v2} bit is chosen. Export G-code to save it. The Ø{v3} {v2} file leaves it out, so everything is cut once.": "Arquivo separado: só o contorno deixado de fora está selecionado, e a fresa de Ø{v1} {v2} foi escolhida. Exporte o G-code para salvar o arquivo. O arquivo de Ø{v3} {v2} o deixa de fora, então tudo é cortado uma única vez.",
+  "Separate file: only the {v0} left-out outlines are selected, and the Ø{v1} {v2} bit is chosen. Export G-code to save it. The Ø{v3} {v2} file leaves them out, so everything is cut once.": "Arquivo separado: só os {v0} contornos deixados de fora estão selecionados, e a fresa de Ø{v1} {v2} foi escolhida. Exporte o G-code para salvar o arquivo. O arquivo de Ø{v3} {v2} os deixa de fora, então tudo é cortado uma única vez.",
+  "Kerf toolpaths for this bit are made on layer {v0}.": "Os percursos de largura do corte para esta fresa são criados na camada {v0}."
 }
