@@ -222,7 +222,13 @@ export default {
             assert((await summary()).undoDepth === depthBase, `${label}: prior undoDepth changed (${(await summary()).undoDepth} vs ${depthBase})`);
           };
 
+          const clearCmd = async () => {
+            await key('Escape');
+            await key('Escape');
+          };
+
           // 1. MIRROR: verb-first pick -> Ctrl+Z -> 0-step Ctrl+Z -> pick -> Enter -> 1st pt -> 2nd pt -> U -> Ctrl+Z
+          await clearCmd();
           await submitCli(page, 'MIRROR');
           await click(50, 20);
           await key('Control+z');
@@ -241,7 +247,7 @@ export default {
           await waitRaf(page);
           assert((await summary()).activeCommand?.name === 'MIRROR' && (await summary()).activeCommand?.step === 0, 'Undo button in MIRROR must clear 1st mirror point');
           await assertFilletIntact('MIRROR step back');
-          await key('Escape');
+          await clearCmd();
 
           // 2. ROTATE: pick -> Enter -> base -> R -> Ctrl+Z -> U -> 0-step Ctrl+Z
           await submitCli(page, 'ROTATE');
@@ -254,7 +260,7 @@ export default {
           await submitCli(page, 'U');
           assert((await summary()).activeCommand?.name === 'ROTATE' && (await summary()).activeCommand?.step === 0, 'U in ROTATE must clear base point');
           await assertFilletIntact('ROTATE');
-          await key('Escape');
+          await clearCmd();
 
           // 3. MOVE: pick -> Enter -> base -> Ctrl+Z -> U
           await submitCli(page, 'MOVE');
@@ -266,7 +272,7 @@ export default {
           await submitCli(page, 'U');
           assert((await summary()).activeCommand?.name === 'MOVE', 'U in MOVE must return to SELECT');
           await assertFilletIntact('MOVE');
-          await key('Escape');
+          await clearCmd();
 
           // 4. STRETCH: 1st corner -> Ctrl+Z -> 0-step U
           await submitCli(page, 'STRETCH');
@@ -275,7 +281,7 @@ export default {
           assert((await summary()).activeCommand?.name === 'STRETCH' && (await summary()).activeCommand?.step === 0, 'Ctrl+Z in STRETCH must clear 1st corner');
           await submitCli(page, 'U');
           await assertFilletIntact('STRETCH');
-          await key('Escape');
+          await clearCmd();
 
           // 5. CHAMFER: D -> 4 -> U -> Ctrl+Z
           await submitCli(page, 'CHAMFER');
@@ -285,7 +291,7 @@ export default {
           assert((await summary()).activeCommand?.name === 'CHAMFER', 'U in CHAMFER D2 must stay in CHAMFER');
           await key('Control+z');
           await assertFilletIntact('CHAMFER');
-          await key('Escape');
+          await clearCmd();
 
           // 6. ARRAY (verb-first SELECT) & -ARRAY: Ctrl+Z and U keep FILLET
           await submitCli(page, 'ARRAY');
@@ -293,7 +299,7 @@ export default {
           await key('Control+z');
           assert((await summary()).activeCommand?.name === 'ARRAY', 'Ctrl+Z in ARRAY SELECT must stay in ARRAY');
           await assertFilletIntact('ARRAY');
-          await key('Escape');
+          await clearCmd();
 
           await submitCli(page, '-ARRAY');
           await click(50, 20);
@@ -303,7 +309,7 @@ export default {
           await submitCli(page, 'U');
           assert((await summary()).activeCommand?.name === '-ARRAY', 'U in -ARRAY must step back');
           await assertFilletIntact('-ARRAY');
-          await key('Escape');
+          await clearCmd();
 
           // 7. EXTEND: 0-step Ctrl+Z & U keep FILLET
           await submitCli(page, 'EXTEND');
@@ -311,7 +317,7 @@ export default {
           assert((await summary()).activeCommand?.name === 'EXTEND', 'Ctrl+Z in EXTEND must stay in EXTEND');
           await submitCli(page, 'U');
           await assertFilletIntact('EXTEND');
-          await key('Escape');
+          await clearCmd();
 
           // 8. BREAK: pick object -> Ctrl+Z -> 0-step U keep FILLET
           await submitCli(page, 'BREAK');
@@ -320,7 +326,7 @@ export default {
           assert((await summary()).activeCommand?.name === 'BREAK' && (await summary()).activeCommand?.step === 0, 'Ctrl+Z in BREAK must clear 1st break point');
           await submitCli(page, 'U');
           await assertFilletIntact('BREAK');
-          await key('Escape');
+          await clearCmd();
 
           return 'All 10 priority commands kept prior FILLET intact on Ctrl+Z, Undo button, and U; Esc after FILLET logged Done';
         },
