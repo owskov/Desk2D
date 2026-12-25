@@ -34,9 +34,9 @@ describe('screen ink keeps every drawing colour visible on the Model Space canva
       expect(contrastRatio(c, SCREEN_CANVAS_BACKGROUND.dark), c).toBeLessThan(3);
       expect(screenInkColor(c, 'dark'), c).not.toBe(c);
     }
-    // Black becomes a light grey, like black ink on a dark CAD screen, and still darker than white.
-    expect(relativeLuminance(screenInkColor('#000000', 'dark'))).toBeGreaterThan(0.5);
-    expect(relativeLuminance(screenInkColor('#000000', 'dark'))).toBeLessThan(relativeLuminance('#e6edf3'));
+    // graatoner-laerred-01: black is shown as colour 7, like black ink on a dark CAD screen.
+    expect(screenInkColor('#000000', 'dark')).toBe('#e6edf3');
+    expect(screenInkColor('#1a1a1a', 'dark')).toBe('#e6edf3');
   });
 
   it('white and very light colours are the ones that change on the light canvas', () => {
@@ -44,12 +44,14 @@ describe('screen ink keeps every drawing colour visible on the Model Space canva
       expect(contrastRatio(c, SCREEN_CANVAS_BACKGROUND.light), c).toBeLessThan(3);
       expect(screenInkColor(c, 'light'), c).not.toBe(c);
     }
-    // Colour 7 keeps the paper colour it always had on the light canvas.
+    // Colour 7 keeps the paper colour it always had on the light canvas, and white follows it (graatoner-laerred-01).
     expect(screenInkColor('#e6edf3', 'light')).toBe('#111827');
+    expect(screenInkColor('#ffffff', 'light')).toBe('#111827');
   });
 
   it('colours that are already visible stay exactly as they are', () => {
-    for (const c of ['#e6edf3', '#ffffff', '#ff3b30', '#3b82f6', '#34c759', '#facc15', '#8b949e']) expect(screenInkColor(c, 'dark')).toBe(c);
+    // Greys darker than ACI 254 (such as colour 8) follow the grey ramp instead (graatoner-laerred-01).
+    for (const c of ['#e6edf3', '#ffffff', '#ff3b30', '#3b82f6', '#34c759', '#facc15', '#bebebe']) expect(screenInkColor(c, 'dark')).toBe(c);
     for (const c of ['#000000', '#111827', '#0a1f44', '#7f0000', '#ff3b30', '#3b82f6']) expect(screenInkColor(c, 'light')).toBe(c);
   });
 
@@ -63,22 +65,24 @@ describe('screen ink keeps every drawing colour visible on the Model Space canva
     }
   });
 
-  it.each(['dark', 'light'] as const)('%s canvas: different colours never become one', (theme) => {
-    const inputs = [...DARK_INK, ...LIGHT_INK, '#e6edf3'];
+  it.each(['dark', 'light'] as const)('%s canvas: different colours never become one, except those shown as colour 7', (theme) => {
+    // Near-black on the dark canvas and near-white on the light one are shown as colour 7 (graatoner-laerred-01).
+    const asSeven = theme === 'dark' ? ['#000000', '#1a1a1a', '#e6edf3'] : ['#ffffff', '#f0f0f0', '#dddddd', '#e6edf3'];
+    const inputs = [...DARK_INK, ...LIGHT_INK, '#e6edf3'].filter((c) => !asSeven.includes(c));
     const shown = inputs.map((c) => screenInkColor(c, theme));
     expect(new Set(shown).size).toBe(new Set(inputs).size);
-    // Greys keep their order (mirrored, like colour 7): the darkest grey becomes the brightest on the dark canvas.
-    const greys = ['#000000', '#1a1a1a', '#333333'].map((c) => relativeLuminance(screenInkColor(c, 'dark')));
-    expect(greys[0]).toBeGreaterThan(greys[1]);
-    expect(greys[1]).toBeGreaterThan(greys[2]);
+    for (const c of asSeven) expect(screenInkColor(c, theme), c).toBe(theme === 'dark' ? '#e6edf3' : '#111827');
+    expect(shown).not.toContain(theme === 'dark' ? '#e6edf3' : '#111827');
+    // The other greys keep their order from dark to light.
+    const greys = ['#202020', '#333333', '#505050'].map((c) => relativeLuminance(screenInkColor(c, 'dark')));
+    expect(greys[0]).toBeLessThan(greys[1]);
+    expect(greys[1]).toBeLessThan(greys[2]);
   });
 
-  it('is stable: a shown colour shown again does not move (BYBLOCK children inherit the shown colour)', () => {
+  it('is worked out once per colour: the same colour always gives the same shown colour', () => {
+    // BYBLOCK children inherit the drawing colour, not the shown one, so the screen ink is applied once (renderer).
     for (const theme of ['dark', 'light'] as const) {
-      for (const c of [...DARK_INK, ...LIGHT_INK]) {
-        const once = screenInkColor(c, theme);
-        expect(screenInkColor(once, theme)).toBe(once);
-      }
+      for (const c of [...DARK_INK, ...LIGHT_INK]) expect(screenInkColor(c, theme)).toBe(screenInkColor(c, theme));
     }
   });
 
