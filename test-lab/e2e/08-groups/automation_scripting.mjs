@@ -188,6 +188,140 @@ export default {
         return 'Line 2 + "Did you mean CIRCLE", cursor on the line, partial run undoable';
       });
 
+      // ── script-lang-koersel-01: a long .scr runs to its end in slices, with progress and Stop ───────────
+      await recordStep('SCRIPT (.scr)', 'Script Console > Run (long script) > Stop / Esc', 'Runs to the end, line n of m, drawing locked, Stop and Esc keep the run as 1 Undo, closing asks', async () => {
+        // A fresh, saved-looking drawing: closing it would not ask, so the question below comes from the running script.
+        const { page: lp, context: lctx } = await ctx.openWorkflowPage({ viewport });
+        try {
+          const ledit = lp.locator('[data-testid="script-editor"]');
+          const lout = async () => (await lp.locator('[data-testid="script-output"]').textContent().catch(() => '')) ?? '';
+          const lwaitOut = (re, timeout = 15000) =>
+            lp.waitForFunction(
+              ([src, flags]) => new RegExp(src, flags).test(document.querySelector('[data-testid="script-output"]')?.textContent ?? ''),
+              [re.source, re.flags],
+              { timeout },
+            );
+          const ldoc = async () => JSON.parse(await lp.evaluate(() => window.__DESK2D_TEST__.serializeActiveProject())).document;
+          const waitCount = async (n, timeout = 10000) => {
+            const t0 = Date.now();
+            for (;;) {
+              const got = (await ldoc()).entities.length;
+              if (got === n) return;
+              if (Date.now() - t0 > timeout) throw new Error(`Expected ${n} objects, the drawing has ${got}`);
+              await lp.waitForTimeout(100);
+            }
+          };
+          const summary = () => lp.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
+          const overlay = lp.getByTestId('script-run-overlay');
+          const progressText = async () => (await lp.getByTestId('script-run-progress').textContent()) ?? '';
+          const holes = (n, x0) => Array.from({ length: n }, (_, k) => `CIRCLE ${x0 + (k % 200) * 2},${Math.floor(k / 200) * 2} 0.5`).join('\n') + '\n';
+          await clickRibbonTab(lp, 'Tools');
+          await clickRibbonTool(lp, /^Run Script$/);
+          await lp.waitForSelector('[data-testid="script-console"]', { timeout: 4000 });
+          // Long scripts come from a file (Load…), as a user would bring them.
+          const loadTimes = [];
+          const loadScr = async (name, text) => {
+            const t0 = Date.now();
+            await lp.locator('[data-testid="script-file-input"]').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(text) });
+            await lwaitOut(new RegExp(`Loaded "${name.replace('.', '\\.')}"`), 60000);
+            loadTimes.push(((Date.now() - t0) / 1000).toFixed(1));
+          };
+
+          // 1) Stop button: progress moves, nothing reaches the drawing while it runs, what ran is kept as 1 Undo.
+          await loadScr('lang-40000.scr', holes(40000, 0));
+          const before = (await ldoc()).entities.length;
+          const undo0 = (await summary()).undoDepth;
+          await lp.locator('[data-testid="script-run"]').click();
+          await overlay.waitFor({ timeout: 15000 });
+          const seen = [await progressText()];
+          for (let k = 0; k < 2; k++) {
+            await lp.waitForFunction((t) => (document.querySelector('[data-testid="script-run-progress"]')?.textContent ?? t) !== t, seen[seen.length - 1], { timeout: 15000 });
+            seen.push(await progressText());
+          }
+          assert(seen.every((t) => /^Line \d+ of 40001$/.test(t)), `Progress must read "Line n of m": ${seen.join(' | ')}`);
+          const hint = await overlay.innerText();
+          assert(hint.includes('Esc or Stop ends the script between two commands. What has run is kept as one undo step.'), `The run window must say how to stop: ${hint}`);
+          // Locked: clicks on the drawing, the Ribbon and the tabs and typed commands, Save, Undo and a 2nd run do nothing.
+          const vp = await lp.locator('[data-testid="cad-viewport"]').boundingBox();
+          await lp.mouse.click(vp.x + vp.width / 2, vp.y + vp.height / 2);
+          await lp.mouse.click(vp.x + 40, Math.max(4, vp.y - 60));
+          await lp.keyboard.type('LINE');
+          await lp.keyboard.press('Enter');
+          for (const key of ['Control+z', 'Control+s', 'Control+Enter', 'Control+Tab', 'Delete']) await lp.keyboard.press(key);
+          const mid = await summary();
+          const midDoc = await ldoc();
+          assert(!mid.activeCommand, `No command may start during the run, got ${mid.activeCommand?.name}`);
+          assert(midDoc.entities.length === before && mid.undoDepth === undo0, `The drawing must not change before the run ends (n=${midDoc.entities.length}, undo=${mid.undoDepth})`);
+          assert((await lp.locator('.modal-card').count()) === 0, 'No dialog (Save…) may open during the run');
+          assert(await overlay.isVisible(), 'The run must still be going');
+          // Closing the page asks, as with unsaved work (the drawing itself has no unsaved edits yet).
+          let asked = null;
+          // The workflow harness dismisses every native dialog (Stay on the page); only note which one came.
+          lp.once('dialog', (dlg) => {
+            asked = dlg.type();
+          });
+          await lp.close({ runBeforeUnload: true });
+          for (let k = 0; k < 50 && asked === null; k++) await new Promise((r) => setTimeout(r, 100));
+          assert(asked === 'beforeunload' && !lp.isClosed(), `Closing during a run must ask first (dialog: ${asked})`);
+          await lp.getByTestId('script-run-stop').click();
+          await overlay.waitFor({ state: 'detached', timeout: 15000 });
+          await lwaitOut(/Line (\d+): Stopped by the user before this line\. \((\d+) command\(s\) ran and are kept as one undo step\)/);
+          const [, stopLine, keptRaw] = /Line (\d+): Stopped by the user before this line\. \((\d+) command/.exec(await lout());
+          const kept = Number(keptRaw);
+          assert(kept > 0 && kept < 40000 && Number(stopLine) === kept + 1, `Stop must keep the commands before line ${stopLine}, kept ${kept}`);
+          assert((await ldoc()).entities.length === before + kept, 'What ran before Stop must be in the drawing');
+          const caret = await ledit.evaluate((ta) => ta.value.slice(0, ta.selectionStart).split('\n').length);
+          assert(caret === Number(stopLine), `The cursor must be on the stop line ${stopLine}, got ${caret}`);
+          await lp.locator('[data-testid="cad-viewport"]').click({ position: { x: 12, y: 12 } });
+          await lp.keyboard.press('Escape');
+          await lp.keyboard.press('Control+z');
+          await waitCount(before);
+          assert((await ldoc()).entities.length === before && (await summary()).undoDepth === undo0, 'One Undo must remove the whole stopped run');
+
+          // 2) Esc stops it too.
+          await lp.locator('[data-testid="script-run"]').click();
+          await overlay.waitFor({ timeout: 15000 });
+          await lp.waitForFunction((t) => (document.querySelector('[data-testid="script-run-progress"]')?.textContent ?? t) !== t, await progressText(), { timeout: 15000 });
+          await lp.keyboard.press('Escape');
+          await overlay.waitFor({ state: 'detached', timeout: 15000 });
+          await lwaitOut(/Stopped by the user before this line/);
+          const escKept = Number(/\((\d+) command\(s\) ran and are kept/.exec(await lout())[1]);
+          assert((await ldoc()).entities.length === before + escKept, 'Esc must keep what ran');
+          await lp.locator('[data-testid="cad-viewport"]').click({ position: { x: 12, y: 12 } });
+          await lp.keyboard.press('Escape');
+          await lp.keyboard.press('Control+z');
+          await waitCount(before);
+          assert((await ldoc()).entities.length === before, 'One Undo must remove the run stopped with Esc');
+
+          // 3) A long script that used to stop after 10 s runs to its end; one Undo removes it all.
+          await loadScr('lang-30000.scr', holes(30000, 1000));
+          const t0 = Date.now();
+          await lp.locator('[data-testid="script-run"]').click();
+          await lwaitOut(/Script finished: 30000 commands, 30000 new objects/, 300000);
+          const secs = (Date.now() - t0) / 1000;
+          assert((await overlay.count()) === 0, 'The run window must close when the script ends');
+          assert((await ldoc()).entities.length === before + 30000, 'All 30 000 circles must be drawn');
+          await lp.locator('[data-testid="cad-viewport"]').click({ position: { x: 12, y: 12 } });
+          await lp.keyboard.press('Escape');
+          await lp.keyboard.press('Control+z');
+          await waitCount(before, 30000);
+          assert((await ldoc()).entities.length === before, 'One Undo must remove the whole 30 000-line run');
+
+          // 4) F1 says the same as the app.
+          await lp.keyboard.press('F1');
+          await lp.locator('.help-search').fill('Command scripts');
+          const guides = lp.locator('details.help-fold').filter({ has: lp.locator('summary', { hasText: /^Guides \(/ }) });
+          if ((await guides.count()) && !(await guides.evaluate((d) => d.open))) await guides.locator('summary').click();
+          await lp.getByText('Command scripts (.scr): syntax and example', { exact: true }).first().click();
+          const help = await lp.locator('.modal-card').innerText();
+          assert(help.includes('A script runs to its end, however long.') && help.includes('Esc or Stop ends it between two commands') && help.includes('10 seconds per expression'), 'F1 must describe long runs, Stop and the LISP limit');
+          await lp.keyboard.press('Escape');
+          return `Loaded in ${loadTimes.join(' and ')} s; progress ${seen.join(' → ')}; locked (no command, no Save, Undo unchanged, 0 objects mid-run); closing asked (${asked}); Stop kept ${kept} at line ${stopLine}, Esc kept ${escKept}, each 1 Undo; 30 000 lines finished in ${secs.toFixed(1)} s, 1 Undo; F1 matches`;
+        } finally {
+          await lctx.close();
+        }
+      });
+
       // ── APPLOAD (LISP) ───────────────────────────────────────────────────────────────────────
       await recordStep('APPLOAD (LISP)', 'Ribbon Tools > LISP', 'Ribbon + load command + verb-first guidance', async () => {
         await clickRibbonTab(page, 'Tools');

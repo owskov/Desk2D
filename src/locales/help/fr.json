@@ -1415,7 +1415,8 @@
         "Vous pouvez placer une expression LISP sur une ligne, ex. (setq r 10), puis utiliser !r comme valeur d'entrée."
       ],
       "tips": [
-        "Si un nom de commande contient une faute de frappe, l'erreur indique le numéro de ligne et suggère la commande la plus proche (CIRCEL → CIRCLE). Un script qui dure plus de 10 secondes s'arrête à la ligne atteinte ; ce qui a déjà été exécuté est conservé, et un seul Ctrl+Z l'annule."
+        "Si un nom de commande contient une faute de frappe, l'erreur indique le numéro de ligne et suggère la commande la plus proche (CIRCEL → CIRCLE).",
+        "Un script s'exécute jusqu'au bout, quelle que soit sa longueur. Un long script affiche sa progression (Ligne n sur m) ; Esc ou Arrêter y met fin entre deux commandes. Ce qui a été exécuté est conservé, un seul Ctrl+Z l'annule, et le message indique la ligne. Le LISP d'un script est arrêté après 10 secondes par expression."
       ]
     },
     "scripts-lisp": {

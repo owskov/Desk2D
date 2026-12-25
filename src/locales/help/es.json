@@ -1314,7 +1314,8 @@
         "Puedes poner una expresión LISP en una línea, p. ej. (setq r 10) y luego usar !r como entrada."
       ],
       "tips": [
-        "Si un nombre de comando tiene una errata, el error indica el número de línea y sugiere el comando más cercano (CIRCEL → CIRCLE). Un script que se ejecuta durante más de 10 segundos se detiene en la línea a la que llegó; lo que ya se ejecutó se conserva y un solo Ctrl+Z lo deshace."
+        "Si un nombre de comando tiene una errata, el error indica el número de línea y sugiere el comando más cercano (CIRCEL → CIRCLE).",
+        "Un script se ejecuta hasta el final, sea cual sea su longitud. Un script largo muestra su avance (Línea n de m); Esc o Detener lo finaliza entre dos comandos. Lo ya ejecutado se conserva, un solo Ctrl+Z lo deshace y el mensaje indica la línea. El LISP dentro de un script se detiene después de 10 segundos por expresión."
       ]
     },
     "scripts-lisp": {

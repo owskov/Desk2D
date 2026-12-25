@@ -21,16 +21,15 @@ describe('gns-scripts-01 · runaway and very long runs stop at the time limit', 
     expect(res.lastValue).toBe(3);
   });
 
-  it('a very long .scr stops at the line it reached and keeps what ran', () => {
+  it('a very long .scr runs to its end: the limit is for LISP only (script-lang-koersel-01)', () => {
     const code = Array.from({ length: 5000 }, (_, k) => `CIRCLE ${k},0 1`).join('\n');
     const res = runCadScript(code, createBlankDocument('T'), undefined, undefined, undefined, undefined, 20);
-    expect(res.error).toMatch(/^Line (\d+): Time limit \(0 s\) exceeded: the script stopped at this line\. Split a very long script into smaller ones\.$/);
-    const line = Number(/^Line (\d+)/.exec(res.error!)![1]);
-    expect(res.commandsExecuted).toBe(line - 1);
-    expect(circles(res.doc)).toHaveLength(line - 1);
+    expect(res.error).toBeUndefined();
+    expect(res.commandsExecuted).toBe(5000);
+    expect(circles(res.doc)).toHaveLength(5000);
   });
 
-  it('LISP inside a .scr shares the script time limit', () => {
+  it('LISP inside a .scr still stops at the time limit', () => {
     const res = runCadScript('CIRCLE 0,0 1\n(while T (command "CIRCLE" (list 5 5) 1))\n', createBlankDocument('T'), undefined, undefined, undefined, undefined, 60);
     expect(res.error).toMatch(/^Line 2: CAD LISP Error: Time limit \(0 s\) exceeded \(possible infinite loop\)\.$/);
   });
