@@ -45,6 +45,7 @@ import {
   getCachedSplinePoints,
   getDocumentSceneIndex,
   getDynamicBlockGrips,
+  getEntityById,
   getEntityGrips,
   getLayerMap,
   HatchEntity,
@@ -1707,7 +1708,7 @@ function renderModelPaneOverlay(
 
   // 3b. Hovered entity highlight on overlay canvas (never triggers a full scene redraw!)
   if (drawHoverHighlight && isActivePane && overlay.hoveredId && !overlay.selectedIds.has(overlay.hoveredId)) {
-    const hoveredEnt = doc.entities.find((e) => e.id === overlay.hoveredId);
+    const hoveredEnt = getEntityById(doc, overlay.hoveredId);
     if (hoveredEnt && isEntityVisible(hoveredEnt, doc)) {
       if (hoveredEnt.type === 'insert' && isLargeDocumentForIndex(doc)) {
         const compiled = getDocumentSceneIndex(doc).compiledInserts.get(hoveredEnt.id);
@@ -1759,7 +1760,7 @@ function renderModelPaneOverlay(
     const targetCon = doc.constraints!.find((c) => c.id === focusConstraintId);
     if (targetCon) {
       for (const eid of targetCon.entityIds) {
-        const ent = doc.entities.find((e) => e.id === eid);
+        const ent = getEntityById(doc, eid);
         if (!ent || !isEntityVisible(ent, doc)) continue;
         drawEntity(ctx, ent, doc, {
           toScreen,
@@ -1807,9 +1808,10 @@ function renderModelPaneOverlay(
       const LIVE_CAP = 500;
       const bulk = so.liveEntityIds.size > 150;
       let drawn = 0;
-      for (const ent of doc.entities) {
-        if (!so.liveEntityIds.has(ent.id) || overlay.selectedIds.has(ent.id)) continue;
-        if (!isEntityVisible(ent, doc)) continue;
+      for (const liveId of so.liveEntityIds) {
+        if (overlay.selectedIds.has(liveId)) continue;
+        const ent = getEntityById(doc, liveId);
+        if (!ent || !isEntityVisible(ent, doc)) continue;
         drawEntity(ctx, ent, doc, {
           toScreen,
           zoom: camera.zoom,
@@ -1961,9 +1963,10 @@ function renderModelPaneOverlay(
 
   // 7. Interactive Blue Grips & Cyan Dynamic Block Grips on Selected Entities
   if (overlay.selectedIds.size > 0 && overlay.selectedIds.size <= 40 && !overlay.activeCommand) {
-    for (const e of doc.entities) {
+    for (const selId of overlay.selectedIds) {
+      const e = getEntityById(doc, selId);
       // A selected object on a locked layer gets no grips: they could not be used (laast-lag-besked-01).
-      if (!overlay.selectedIds.has(e.id) || isEntityLocked(e, doc)) continue;
+      if (!e || isEntityLocked(e, doc)) continue;
       const grips = getEntityGrips(e);
       for (const g of grips) {
         const sp = toScreen(g.point);

@@ -309,3 +309,28 @@ export function getOrCreateDocumentSceneIndex(
 export function makeEmptyBBox(): BBox {
   return emptyBBox();
 }
+
+const entityByIdCache = new WeakMap<
+  CadDocument['entities'],
+  { len: number; first: CadEntity | undefined; last: CadEntity | undefined; map: Map<string, CadEntity> }
+>();
+
+/** O(1) entity lookup by ID cached lazily per `doc.entities` array (matches `Array.prototype.find`: first match wins). */
+export function getEntityById(doc: CadDocument, id: string): CadEntity | undefined {
+  const entities = doc.entities;
+  const len = entities.length;
+  if (len === 0) return undefined;
+  const first = entities[0];
+  const last = entities[len - 1];
+  let cached = entityByIdCache.get(entities);
+  if (!cached || cached.len !== len || cached.first !== first || cached.last !== last) {
+    const map = new Map<string, CadEntity>();
+    for (let i = 0; i < len; i++) {
+      const e = entities[i];
+      if (!map.has(e.id)) map.set(e.id, e);
+    }
+    cached = { len, first, last, map };
+    entityByIdCache.set(entities, cached);
+  }
+  return cached.map.get(id);
+}

@@ -6,6 +6,7 @@ import {
   entityBBox,
   FlatBvh2D,
   getDocumentSceneIndex,
+  getEntityById,
   isHeavyAutosaveDoc,
   isLargeDocumentForIndex,
   makeBaseProps,
@@ -15,6 +16,7 @@ import {
   resolveSnap,
 } from './index';
 import { renderCadOverlay, renderCadScene, RenderOverlayState } from '../renderer/index';
+import { expectGrowth } from '../../test-support/growth';
 
 function makeMockCanvasCtx() {
   const calls: Record<string, number> = {};
@@ -307,5 +309,135 @@ describe('FlatBvh2D & DocumentSceneIndex performance engine', () => {
       });
     }
     expect(isHeavyAutosaveDoc(manyTop)).toBe(true);
+  });
+
+  it('renders overlay hover and grips in O(1) entity reads without scanning doc.entities', () => {
+    const doc = createBlankDocument('OverlayO1Reads', 'mm');
+    const N = 5000;
+    for (let i = 0; i < N; i++) {
+      doc.entities.push({
+        ...makeBaseProps(doc),
+        id: `ent_${i}`,
+        type: 'line',
+        p1: { x: i * 2, y: 0 },
+        p2: { x: i * 2 + 1, y: 10 },
+      });
+    }
+    doc.camera = { x: 5000, y: 5, zoom: 1 };
+
+    let indexedReads = 0;
+    const proxyEntities = new Proxy(doc.entities, {
+      get(target, prop, receiver) {
+        if (typeof prop === 'string' && prop.length > 0 && prop.charCodeAt(0) >= 48 && prop.charCodeAt(0) <= 57) {
+          indexedReads++;
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    const proxyDoc: CadDocument = { ...doc, entities: proxyEntities };
+    const overlay: RenderOverlayState = {
+      selectedIds: new Set(['ent_0']),
+      hoveredId: `ent_${N - 1}`,
+      hoveredGrip: null,
+      activeGrip: null,
+      previewEntities: [],
+      rubberBands: [],
+      selectionBox: null,
+      snap: null,
+      cursorScreen: { x: 400, y: 300 },
+      cursorWorld: { x: 5000, y: 5 },
+      basePoint: null,
+      activeCommand: null,
+      theme: 'dark',
+      showCrosshair: false,
+    };
+
+    // Warm lazy ID lookup cache once, then measure a live overlay frame (60-120 Hz path).
+    renderCadOverlay(makeMockCanvasCtx().ctx, 800, 600, proxyDoc, overlay);
+    indexedReads = 0;
+    renderCadOverlay(makeMockCanvasCtx().ctx, 800, 600, proxyDoc, overlay);
+
+    // Deterministic counter bound: must not scan all 5,000 entities on every overlay frame.
+    expect(indexedReads).toBeLessThanOrEqual(20);
+
+    // Also verify stretchOverlay.liveEntityIds does not scan doc.entities linearly.
+    const stretchOverlay: RenderOverlayState = {
+      ...overlay,
+      hoveredId: null,
+      selectedIds: new Set(),
+      stretchOverlay: { liveEntityIds: new Set(['ent_1', `ent_${N - 2}`]) },
+    };
+    indexedReads = 0;
+    renderCadOverlay(makeMockCanvasCtx().ctx, 800, 600, proxyDoc, stretchOverlay);
+    expect(indexedReads).toBeLessThanOrEqual(20);
+  });
+
+  it('getEntityById matches Array.prototype.find semantics across edits and duplicates', () => {
+    const doc = createBlankDocument('EntityByIdSemantics', 'mm');
+    expect(getEntityById(doc, 'missing')).toBeUndefined();
+
+    const first = { ...makeBaseProps(doc), id: 'a', type: 'line' as const, p1: { x: 0, y: 0 }, p2: { x: 1, y: 0 } };
+    const mid = { ...makeBaseProps(doc), id: 'b', type: 'line' as const, p1: { x: 0, y: 1 }, p2: { x: 1, y: 1 } };
+    const dup = { ...makeBaseProps(doc), id: 'a', type: 'line' as const, p1: { x: 9, y: 9 }, p2: { x: 10, y: 9 } };
+    const last = { ...makeBaseProps(doc), id: 'c', type: 'line' as const, p1: { x: 0, y: 2 }, p2: { x: 1, y: 2 } };
+    doc.entities.push(first, mid, dup, last);
+
+    expect(getEntityById(doc, 'a')).toBe(first); // first occurrence wins like Array.prototype.find
+    expect(getEntityById(doc, 'b')).toBe(mid);
+    expect(getEntityById(doc, 'c')).toBe(last);
+    expect(getEntityById(doc, 'nope')).toBeUndefined();
+
+    // After deletion (new entities array), deleted ID is no longer found.
+    const afterDelete: CadDocument = { ...doc, entities: doc.entities.filter((e) => e.id !== 'b') };
+    expect(getEntityById(afterDelete, 'b')).toBeUndefined();
+    expect(getEntityById(afterDelete, 'c')).toBe(last);
+  });
+
+  it('keeps overlay rendering O(1) as document size grows from 5,000 to 80,000 entities', () => {
+    const makeCase = (n: number) => {
+      const doc = createBlankDocument(`OverlayGrowth_${n}`, 'mm');
+      for (let i = 0; i < n; i++) {
+        doc.entities.push({
+          ...makeBaseProps(doc),
+          id: `e_${i}`,
+          type: 'line',
+          p1: { x: i * 2, y: 0 },
+          p2: { x: i * 2 + 1, y: 5 },
+        });
+      }
+      doc.camera = { x: n, y: 2.5, zoom: 1 };
+      const overlay: RenderOverlayState = {
+        selectedIds: new Set(['e_0']),
+        hoveredId: `e_${n - 1}`,
+        hoveredGrip: null,
+        activeGrip: null,
+        previewEntities: [],
+        rubberBands: [],
+        selectionBox: null,
+        snap: null,
+        cursorScreen: { x: 400, y: 300 },
+        cursorWorld: { x: n, y: 2.5 },
+        basePoint: null,
+        activeCommand: null,
+        theme: 'dark',
+        showCrosshair: false,
+      };
+      // Warm WeakMap lookup once (simulating steady-state hover/pan/zoom frames).
+      const ctx = makeMockCanvasCtx().ctx;
+      renderCadOverlay(ctx, 800, 600, doc, overlay);
+      return { doc, overlay, ctx };
+    };
+    const small = makeCase(5000);
+    const big = makeCase(80000);
+    expectGrowth({
+      label: 'renderCadOverlay hover+grip (5k -> 80k)',
+      sizes: [5000, 80000],
+      maxRatio: 2.5,
+      prepare: (n) => (n === 5000 ? small : big),
+      measure: ({ doc, overlay, ctx }) => {
+        for (let i = 0; i < 50; i++) renderCadOverlay(ctx, 800, 600, doc, overlay);
+        return true;
+      },
+    });
   });
 });
