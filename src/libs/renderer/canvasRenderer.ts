@@ -1041,8 +1041,8 @@ function drawCompiledInsertCulled(
     applyClipPolygon(ctx, entity.clipPolygon!, dc.toScreen);
   }
 
-  const rawColor = entityInk(entity, doc, dc.theme, dc.parentColor);
-  const childDc: DrawCtx = { ...dc, parentColor: rawColor };
+  const ownColor = entityColor(entity, doc, dc.theme, dc.parentColor);
+  const childDc: DrawCtx = { ...dc, parentColor: ownColor };
   const layerMap = getLayerMap(doc);
   const canBatch = !dc.selected && !dc.hovered && !dc.ghost;
   const lb = compiled.leafBounds;
@@ -1062,7 +1062,7 @@ function drawCompiledInsertCulled(
         batcher.tryAddEntity(
           ctx,
           ch,
-          rawColor,
+          ownColor,
           hasBb ? minX : undefined,
           hasBb ? lb[i4 + 1] : undefined,
           hasBb ? lb[i4 + 2] : undefined,
@@ -1077,7 +1077,7 @@ function drawCompiledInsertCulled(
         batcher.tryAddEntity(
           ctx,
           ch,
-          rawColor,
+          ownColor,
           hasBb ? minX : undefined,
           hasBb ? lb[i4 + 1] : undefined,
           hasBb ? lb[i4 + 2] : undefined,
@@ -1094,7 +1094,7 @@ function drawCompiledInsertCulled(
         batcher.tryAddEntity(
           ctx,
           ch,
-          rawColor,
+          ownColor,
           hasBb ? minX : undefined,
           hasBb ? lb[i4 + 1] : undefined,
           hasBb ? lb[i4 + 2] : undefined,
@@ -1331,11 +1331,22 @@ let canvasLabelLang: AppLanguage = 'en';
 // every export draw outside it and keep the colours themselves (colour 7 still prints dark, as on paper).
 let screenInk = false;
 
+/**
+ * An object's own colour as this renderer resolves it: the drawing colour in Model Space on the screen, otherwise as on
+ * paper. This is what block children inherit (BYBLOCK), so the screen ink is applied once, never to a shown colour.
+ */
+function entityColor(entity: CadEntity, doc: CadDocument, theme: 'dark' | 'light', parentColor?: string): string {
+  return resolveEntityColor(entity, doc, screenInk ? 'dark' : theme, parentColor);
+}
+
+/** The colour an object's own colour is drawn in: the screen ink in Model Space, otherwise as on paper. */
+function inkOf(color: string, theme: 'dark' | 'light'): string {
+  return screenInk ? screenInkColor(color, theme) : color;
+}
+
 /** An object's colour as drawn by this renderer: the screen ink in Model Space, otherwise as on paper. */
 function entityInk(entity: CadEntity, doc: CadDocument, theme: 'dark' | 'light', parentColor?: string): string {
-  return screenInk
-    ? screenInkColor(resolveEntityColor(entity, doc, 'dark', parentColor), theme)
-    : resolveEntityColor(entity, doc, theme, parentColor);
+  return inkOf(entityColor(entity, doc, theme, parentColor), theme);
 }
 
 function renderCadInternal(
@@ -2368,7 +2379,8 @@ function drawEntity(
   const secStyle = entity.sectionStyleId
     ? doc.sectionStyles?.find((s) => s.id === entity.sectionStyleId || s.name === entity.sectionStyleId)
     : undefined;
-  const rawColor = secStyle?.strokeColor ?? entityInk(entity, doc, dc.theme, dc.parentColor);
+  const ownColor = secStyle?.strokeColor ?? entityColor(entity, doc, dc.theme, dc.parentColor);
+  const rawColor = secStyle?.strokeColor ?? inkOf(ownColor, dc.theme);
   // FR-019: Color-code constrained entities by parametric DOF status when showConstraints is enabled
   const dofReport = !dc.ghost && !dc.selected && !dc.monochrome ? getCachedDof(doc)?.entities[entity.id] : undefined;
   const dofColor = dofStatusColor(dofReport?.status);
@@ -3048,7 +3060,7 @@ function drawEntity(
       const children = resolveDynamicInsertEntities(entity, doc);
       for (const ch of children) {
         if (!isEntityVisible(ch, doc)) continue;
-        drawEntity(ctx, ch, doc, { ...dc, parentColor: rawColor }, depth + 1);
+        drawEntity(ctx, ch, doc, { ...dc, parentColor: ownColor }, depth + 1);
       }
       if (hasClip) ctx.restore();
       break;
@@ -3305,7 +3317,7 @@ function drawEntity(
         const viewH = ctx.canvas.height || 4096;
         const childDc: DrawCtx = {
           ...dc,
-          parentColor: dc.selected ? '#38bdf8' : color,
+          parentColor: dc.selected ? '#38bdf8' : color === rawColor ? ownColor : color,
         };
         for (const item of cachedChildren) {
           const bb = item.bbox;
