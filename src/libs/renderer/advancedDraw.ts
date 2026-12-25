@@ -47,6 +47,8 @@ import {
   getToleranceDisplayRows,
   GradientEntity,
   isEntityVisible,
+  layoutToleranceCell,
+  parseToleranceCellTokens,
   xrefChildDoc,
   ParametricConstraint,
   RegionEntity,
@@ -404,23 +406,6 @@ function drawGdtSymbol(ctx: CanvasRenderingContext2D, symbol: GdtSymbol, cx: num
 }
 
 /** `position` is the bottom-left corner of row 0; each stacked row is 2 × height tall (matches entityBBox). */
-const UNICODE_TO_GDT_SYMBOL: Record<string, GdtSymbol> = {
-  '⌖': 'position',
-  '⊥': 'perpendicularity',
-  '∥': 'parallelism',
-  '◎': 'concentricity',
-  '⏥': 'flatness',
-  '⎯': 'straightness',
-  '○': 'circularity',
-  '⌭': 'cylindricity',
-  '⌒': 'profileLine',
-  '⌓': 'profileSurface',
-  '∠': 'angularity',
-  '↗': 'runout',
-  '⌰': 'totalRunout',
-  '⌯': 'symmetry',
-};
-
 export function drawToleranceEntity(
   ctx: CanvasRenderingContext2D,
   entity: ToleranceEntity,
@@ -473,20 +458,42 @@ export function drawToleranceEntity(
   ctx.textBaseline = 'alphabetic';
   const capMid = h * 0.5;
 
+  const drawModifierCircle = (mx: number, my: number, modR: number, letter: string) => {
+    ctx.beginPath();
+    ctx.arc(mx, my, modR, 0, TWO_PI);
+    ctx.stroke();
+    ctx.font = `500 ${fontSize * 0.82}px ${FONT_SANS}`;
+    ctx.textAlign = 'center';
+    ctx.fillText(letter, mx, my + capMid * 0.82);
+    ctx.font = `500 ${fontSize}px ${FONT_SANS}`;
+  };
+
+  const drawCellContent = (cell: string, cellLeft: number, rowMid: number, minWidthFactor = 1): number => {
+    const tokens = parseToleranceCellTokens(cell);
+    const layout = layoutToleranceCell(tokens, h, (t) => ctx.measureText(t).width, minWidthFactor);
+    for (const item of layout.items) {
+      const tok = item.token;
+      if (tok.kind === 'symbol') {
+        drawGdtSymbol(ctx, tok.symbol, cellLeft + item.x + item.width * 0.5, rowMid, layout.symbolRadius);
+      } else if (tok.kind === 'modifier') {
+        drawModifierCircle(cellLeft + item.x + layout.modRadius, rowMid, layout.modRadius, tok.letter);
+      } else if (tok.text) {
+        ctx.textAlign = 'left';
+        ctx.fillText(tok.text, cellLeft + item.x, rowMid + capMid);
+      }
+    }
+    return layout.cellWidth;
+  };
+
   const drawCellRow = (rowCells: string[], rowTop: number): number => {
     const rowMid = rowTop + h;
     let rx = ox;
-    ctx.textAlign = 'center';
     for (const cell of rowCells) {
-      const sym = UNICODE_TO_GDT_SYMBOL[cell];
-      const cw = sym ? boxH : Math.max(boxH, ctx.measureText(cell).width + pad * 2);
-      ctx.strokeRect(rx, rowTop, cw, boxH);
-      if (sym) {
-        drawGdtSymbol(ctx, sym, rx + cw / 2, rowMid, h * 0.62);
-      } else if (cell) {
-        ctx.fillText(cell, rx + cw / 2, rowMid + capMid);
-      }
-      rx += cw;
+      const tokens = parseToleranceCellTokens(cell);
+      const layout = layoutToleranceCell(tokens, h, (t) => ctx.measureText(t).width);
+      ctx.strokeRect(rx, rowTop, layout.cellWidth, boxH);
+      drawCellContent(cell, rx, rowMid);
+      rx += layout.cellWidth;
     }
     return rx - ox;
   };
@@ -508,7 +515,10 @@ export function drawToleranceEntity(
 
     const symbolW = boxH;
     const valueCellW = Math.max(boxH, valueW + modW + pad * 2);
-    const datumWs = datums.map((d) => Math.max(boxH * 0.85, (d ? ctx.measureText(d).width : 0) + pad * 2));
+    const datumLayouts = datums.map((d) =>
+      layoutToleranceCell(parseToleranceCellTokens(d), h, (t) => ctx.measureText(t).width, 0.85),
+    );
+    const datumWs = datumLayouts.map((l) => l.cellWidth);
     const primaryW = symbolW + valueCellW + datumWs.reduce((a, b) => a + b, 0);
 
     // Row 0 (local y in [oy - boxH .. oy])
@@ -523,20 +533,13 @@ export function drawToleranceEntity(
     if (value) ctx.fillText(value, contentX, midY0 + capMid);
     if (entity.materialCondition) {
       const mx = contentX + valueW + pad * 0.5 + modR;
-      ctx.beginPath();
-      ctx.arc(mx, midY0, modR, 0, TWO_PI);
-      ctx.stroke();
-      ctx.font = `500 ${fontSize * 0.82}px ${FONT_SANS}`;
-      ctx.textAlign = 'center';
-      ctx.fillText(entity.materialCondition, mx, midY0 + capMid * 0.82);
-      ctx.font = `500 ${fontSize}px ${FONT_SANS}`;
+      drawModifierCircle(mx, midY0, modR, entity.materialCondition);
     }
     x += valueCellW;
 
-    ctx.textAlign = 'center';
     datums.forEach((d, i) => {
       strokeSegment(ctx, { x, y: top0 }, { x, y: oy });
-      if (d) ctx.fillText(d, x + datumWs[i] / 2, midY0 + capMid);
+      if (d) drawCellContent(d, x, midY0, 0.85);
       x += datumWs[i];
     });
 

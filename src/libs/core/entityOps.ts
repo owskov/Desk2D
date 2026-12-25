@@ -126,6 +126,7 @@ import {
   XrefEntity,
 } from './types';
 import { getLayer, isEntityLocked, isEntityVisible, layerColorAci, resolveEntityLinetype } from './colors';
+import { layoutToleranceCell, parseToleranceCellTokens } from './gdtFrameText';
 import { xrefChildDoc } from './xrefLayers';
 import { setBlockLinetypeScale } from './linetypeScale';
 import { entityLinetypeName } from './linetypePatterns';
@@ -3421,7 +3422,13 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       const rowH = entity.height * 2;
       const allRows = getToleranceDisplayRows(entity);
       const rowWidths = allRows.map((cells) =>
-        cells.reduce((acc, cell) => acc + Math.max(rowH, estimateTextWidth(cell, entity.height) + entity.height * 0.9), 0),
+        cells.reduce(
+          (acc, cell) =>
+            acc +
+            layoutToleranceCell(parseToleranceCellTokens(cell), entity.height, (t) => estimateTextWidth(t, entity.height))
+              .cellWidth,
+          0,
+        ),
       );
       const maxW = Math.max(entity.height * 9, ...rowWidths);
       const minY = -(Math.max(1, allRows.length) - 1) * rowH;
