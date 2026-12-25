@@ -3241,6 +3241,8 @@
   "dwgAsk.viewports.many": "{n} fenêtres de présentation des feuilles sont conservées uniquement pour Desk2D. Les autres logiciels de CAO affichent ces feuilles sans elles.",
   "dwgAsk.viewportsDropped.one": "1 fenêtre de présentation des feuilles est trop grande pour le fichier DWG et est omise.",
   "dwgAsk.viewportsDropped.many": "{n} fenêtres de présentation des feuilles sont trop grandes pour le fichier DWG et sont omises.",
+  "sheetPaper.guessed.one": "{file} n’indique pas de format de papier pour la feuille « {sheet} » : Desk2D l’affiche donc en {paper}. Vous pouvez choisir le papier dans Mise en page.",
+  "sheetPaper.guessed.many": "{file} n’indique pas de format de papier pour {n} feuilles : Desk2D en a donc choisi un pour chacune : {list}. Vous pouvez choisir le papier dans Mise en page.",
   "dwgAsk.layerStates.one": "L’état de calques {list} n’est pas conservé dans le fichier DWG. DXF et .f2d le conservent.",
   "dwgAsk.layerStates.many": "Les états de calques {list} ne sont pas conservés dans le fichier DWG. DXF et .f2d les conservent.",
   "dwgAsk.detail": "Un fichier .f2d garde tout modifiable. Desk2D ne pose la question qu’une fois pour ce dessin.",

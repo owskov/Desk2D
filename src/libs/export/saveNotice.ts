@@ -463,9 +463,22 @@ export function copyWarning(copies: readonly Copy[], lang: AppLanguage, options:
       lines.push(states.length > 1 || options.zip ? c.fileName + ': ' + text : text);
     }
   }
+  // Sheet viewports kept only for Desk2D are said in the notice too, not only in the command history
+  // (toast-over-gembanner-01, User Test S2): the same sentence as in the DWG question.
+  const sheets = copies.map(c => ({ c, v: c.notices.map(viewportParts).find(Boolean) }))
+    .filter((x): x is { c: Copy; v: { kept: number; dropped: number } } => !!x.v);
+  if (!options.log) {
+    for (const { c, v } of sheets) {
+      const text = [
+        ...(v.kept ? [say(v.kept === 1 ? 'dwgAsk.viewports.one' : 'dwgAsk.viewports.many', lang, { n: v.kept })] : []),
+        ...(v.dropped ? [say(v.dropped === 1 ? 'dwgAsk.viewportsDropped.one' : 'dwgAsk.viewportsDropped.many', lang, { n: v.dropped })] : []),
+      ].join(' ');
+      lines.push(copies.length > 1 || options.zip ? c.fileName + ': ' + text : text);
+    }
+  }
   const block = copies.some(c => c.pendingBlock);
   if (block) lines.push(say2('Pending block edits are excluded. Save the block (BSAVE), then save the drawing again.', lang));
-  if (copies.some(c => c.notices.some(n => !isPalette(n) && !loweredParts(n) && (options.log || !layerStatesParts(n))))) {
+  if (copies.some(c => c.notices.some(n => !isPalette(n) && !loweredParts(n) && (options.log || (!layerStatesParts(n) && !viewportOnly(n)))))) {
     lines.push(say2('Content was changed or omitted. See the command history.', lang));
   }
   if (options.snapshot) lines.push(say2('This is an earlier snapshot. Save again.', lang));
@@ -488,6 +501,11 @@ function viewportParts(note: string): { kept: number; dropped: number } | null {
   const kept = Number(/(\d+) layout viewport\(s\) are kept for reopening in Desk2D/.exec(note)?.[1] ?? 0);
   const dropped = Number(/(\d+) layout viewport\(s\) were too large to store/.exec(note)?.[1] ?? 0);
   return kept || dropped ? { kept, dropped } : null;
+}
+
+/** A note that says only what happened to sheet viewports (every `; ` part is a viewport part). */
+function viewportOnly(note: string): boolean {
+  return note.endsWith('.') && note.slice(0, -1).split('; ').every(part => viewportPart(part, 'en') !== null);
 }
 
 /** `10 constraints`, `2 variables`. */
