@@ -3013,6 +3013,8 @@ export async function executeAgentTool(
           summary:
             `Laser cleanup: removed ${result.removedTotal} object(s) (${summarizeLaserCounts(result.counts)}); ${result.kept.length} cut object(s), ${contourNote}.` +
             (result.bendLines.length > 0 ? ` ${result.bendLines.length} bend line(s) kept on their own layer — not cut.` : '') +
+            (result.bendNotes.length > 0 ? ` ${result.bendNotes.length} bend note(s) kept with them.` : '') +
+            (result.bendNotesRemoved > 0 ? ` ${result.bendNotesRemoved} bend note(s) removed.` : '') +
             (warnings.length > 0 ? ` ${warnings.length} warning(s).` : '') +
             (exported ? ` Wrote cutter-ready DXF (${exported.format}) to "${exported.path}".` : '') +
             (args.apply === false ? ' Drawing not changed (apply=false).' : ''),
@@ -3025,6 +3027,8 @@ export async function executeAgentTool(
             openContours: result.openContours,
             ...(result.bendLines.length > 0 ? { bendLines: result.bendLines.length } : {}),
             ...(result.uncertainBends.length > 0 ? { uncertainBendObjects: result.uncertainBends.length } : {}),
+            ...(result.bendNotes.length > 0 ? { bendNotes: result.bendNotes.length } : {}),
+            ...(result.bendNotesRemoved > 0 ? { bendNotesRemoved: result.bendNotesRemoved } : {}),
             joinedSegments: result.joinedSegments,
             overlaps: result.overlaps,
             ...(warnings.length > 0 ? { warnings } : {}),

@@ -5209,7 +5209,7 @@ export const App: React.FC = () => {
       // After NEST the SVG is a cutting file: a white page rectangle would be one more outline for a cutter (User Test
       // R2b B-2), and a construction line (XLINE/RAY) would become a cut. Leave both out then.
       const cutFile = hasNestedParts(targetDoc);
-      const svg = exportDocumentToSvg(targetDoc, { theme: 'light', background: background ?? !cutFile, constructionLines: !cutFile });
+      const svg = exportDocumentToSvg(targetDoc, { theme: 'light', background: background ?? !cutFile, constructionLines: !cutFile, cutFile });
       void downloadBlobWithUsage(new Blob([svg], { type: 'image/svg+xml' }), `${targetDoc.name}.svg`, 'svg');
       // An SVG goes to cutters as it is, so PDF underlays are left out (underlag-i-dxf-01): say so, next to the
       // construction-line notice.

@@ -2,10 +2,10 @@
  * LASERCLEAN — "DXF Laser Cleanup" studio: clean one drawing or a batch of 100+ DXF/DWG files so
  * they are ready for laser cutting. Built on the shared BatchFileStudio (src/components/batch/).
  */
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CadDocument } from '@core/index';
 import { BatchFileStudio, type BatchColumn, type BatchOperation } from './batch/BatchFileStudio';
-import type { BatchItem, BatchSource } from '../libs/batch/batchModel';
+import { batchItemOutputName, type BatchItem, type BatchSource } from '../libs/batch/batchModel';
 import { importUnitsNoteLine, parseExternalCadFileForNesting } from './nestingFileLoader';
 import {
   BUILTIN_LASER_PROFILES,
@@ -20,6 +20,7 @@ import {
   planLaserCleanupApply,
   sanitizeLaserProfile,
   writeLaserDxf,
+  type LaserBendNotesChoice,
   type LaserCategory,
   type LaserCleanupProfile,
   type LaserCleanupResult,
@@ -248,6 +249,48 @@ const blurOnEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
   if (e.key === 'Enter') e.currentTarget.blur();
 };
 
+/** Pause after the last key before a layer field re-cleans the files (one run per pause, not per key). */
+const LIVE_FIELD_DELAY_MS = 400;
+
+/**
+ * A layer-pattern field that applies while you type: after a short pause, and at once on Enter or when you leave it.
+ * The open drawing is cleaned again once per pause, never for every key (laser-keep-felt-01).
+ */
+function LiveLayerField({ value, onCommit, ...input }: { value: string; onCommit: (v: string) => void } & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'defaultValue' | 'onChange' | 'onBlur' | 'onKeyDown'>) {
+  const [text, setText] = useState(value);
+  const timer = useRef<number | null>(null);
+  const committed = useRef(value);
+  const commitRef = useRef(onCommit);
+  commitRef.current = onCommit;
+  const flush = (v: string) => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = null;
+    if (v === committed.current) return;
+    committed.current = v;
+    commitRef.current(v);
+  };
+  useEffect(() => () => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+  }, []);
+  return (
+    <input
+      {...input}
+      type="text"
+      value={text}
+      onChange={(e) => {
+        const v = e.target.value;
+        setText(v);
+        if (timer.current !== null) window.clearTimeout(timer.current);
+        timer.current = window.setTimeout(() => flush(v), LIVE_FIELD_DELAY_MS);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') flush(e.currentTarget.value);
+      }}
+      onBlur={(e) => flush(e.target.value)}
+    />
+  );
+}
+
 function otherCount(r: LaserCleanupResult): number {
   return OTHER_CATS.reduce((s, c) => s + r.counts[c], 0);
 }
@@ -255,6 +298,8 @@ function otherCount(r: LaserCleanupResult): number {
 const CORRECT_UNITS = 'correct-source-units-mm';
 /** Per-file answer for objects on a bend layer that are not straight lines ('bend' | 'cut'). */
 const BEND_CHOICE = '_bendChoice';
+/** Per-file choice for the bend notes that go with kept bend lines ('keep' is the default, 'remove'). */
+const BEND_NOTES = '_bendNotes';
 
 /** Undecided objects on a bend layer: Save and Apply wait for the user's choice. */
 const bendChoicePending = (r: LaserCleanupResult | undefined): boolean => Boolean(r && r.uncertainBends.length > 0 && r.uncertainChoice === null);
@@ -336,7 +381,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
     const label = scope && scope.length > 0
       ? trFmt('Selection ({v0}) — {v1}', { v0: scope.length, v1: doc.name }, lang)
       : trFmt('Current drawing — {v0}', { v0: doc.name }, lang);
-    return [{ kind: 'custom', label, data: { doc, scopeIds: scope && scope.length > 0 ? scope : null } satisfies DrawingSourceData }];
+    // The list says »Current drawing — Tegning1«; the saved file is named after the drawing (Tegning1_laser.dxf).
+    return [{ kind: 'custom', label, outputName: `${doc.name || 'Drawing1'}.dxf`, data: { doc, scopeIds: scope && scope.length > 0 ? scope : null } satisfies DrawingSourceData }];
     // The studio snapshots the drawing when it opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -381,6 +427,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       scopeIds: scope,
       removedLayerKeys: removedLayersRef.current,
       uncertainBends: item.fields[BEND_CHOICE] === 'bend' || item.fields[BEND_CHOICE] === 'cut' ? item.fields[BEND_CHOICE] : undefined,
+      bendNotes: item.fields[BEND_NOTES] === 'remove' ? 'remove' : 'keep',
     });
     const warnings = [...parsed.warnings];
     if (badUnits) warnings.push('Unit declaration corrected to millimetres for this file. Coordinates were used at their original values.');
@@ -499,6 +546,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
         const bends = r.bendLines.filter((b) => !undecided.has(b.entity));
         const bendLayers = [...new Set(bends.map((b) => b.layer))].join(', ');
         const selectedLayer = activeLayer === null ? undefined : r.preview.layers.get(activeLayer);
+        // The bend-note counts stand in their own choice below, not twice.
+        const infoNotes = r.notes.filter((n) => !/^\d+ bend note\(s\) /.test(n));
         return (
           <div className="laser-details" data-testid="laser-details">
             {activeLayer !== null && <div role="status">{selectedLayer
@@ -533,9 +582,34 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
                 </span>
               </div>
             )}
-            {r.notes.length > 0 && (
+            {(r.bendNotes.length > 0 || r.bendNotesRemoved > 0) && (
+              <div className="laser-bend-choice" data-testid="laser-bend-notes" title={lcText(LC_STUDIO.notesHelp, lang)}>
+                <span>{lcText(LC_STUDIO.notesChoice, lang)}:</span>{' '}
+                <span data-testid="laser-bend-notes-count">
+                  {[
+                    r.bendNotes.length > 0 ? lcCount(r.bendNotes.length, ...LC_STUDIO.notesKept, lang, { layers: [...new Set(r.bendNotes.map((n) => n.layer))].join(', ') }) : '',
+                    r.bendNotesRemoved > 0 ? lcCount(r.bendNotesRemoved, ...LC_STUDIO.notesRemoved, lang) : '',
+                  ].filter(Boolean).join(' ')}
+                </span>{' '}
+                <span className="bfs-seg" role="group" aria-label={lcText(LC_STUDIO.notesChoice, lang)}>
+                  {(['keep', 'remove'] as const satisfies readonly LaserBendNotesChoice[]).map((choice) => (
+                    <button
+                      key={choice}
+                      type="button"
+                      className={`bfs-seg-btn ${r.bendNotesChoice === choice ? 'active' : ''}`}
+                      aria-pressed={r.bendNotesChoice === choice}
+                      data-testid={`laser-bend-notes-${choice}`}
+                      onClick={() => api.setFields({ [BEND_NOTES]: choice })}
+                    >
+                      {lcText(choice === 'keep' ? LC_STUDIO.notesKeep : LC_STUDIO.notesRemove, lang)}
+                    </button>
+                  ))}
+                </span>
+              </div>
+            )}
+            {infoNotes.length > 0 && (
               <ul className="laser-notes" data-testid="laser-notes">
-                {r.notes.map((n, i) => (
+                {infoNotes.map((n, i) => (
                   <li key={i}>ℹ {laserCleanMessage(n, lang)}</li>
                 ))}
               </ul>
@@ -576,7 +650,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       buildOutput: (item) => {
         if (!item.result?.res) return null;
         if (item.result.res.kept.length === 0) return null;
-        const { text } = writeLaserDxf(item.result.res, profile.output, item.fileName.replace(/\.[^.]+$/, ''));
+        const { text } = writeLaserDxf(item.result.res, profile.output, batchItemOutputName(item).replace(/\.[^.]+$/, ''));
         return { fileName: item.fileName, bytes: new TextEncoder().encode(text), mimeType: 'application/dxf' };
       },
       reportFields: (item) => {
@@ -587,6 +661,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
           closedContours: r.closedContours,
           openContours: r.openContours,
           bendLinesKept: r.bendLines.length,
+          bendNotesKept: r.bendNotes.length,
+          bendNotesRemoved: r.bendNotesRemoved,
           bendLayers: [...new Set(r.bendLines.map((b) => b.layer))].join(', '),
           uncertainBendObjects: r.uncertainBends.length,
           uncertainBendChoice: r.uncertainChoice ?? (r.uncertainBends.length > 0 ? 'undecided' : ''),
@@ -602,7 +678,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
         label: tr('Apply to Drawing'),
         canApply: (item) =>
           item.source.kind === 'custom' && Boolean(item.result?.res) && !bendChoicePending(item.result?.res) && ((item.result?.res?.removedTotal ?? 0) > 0 ||
-            Boolean(item.result?.res?.bendLines.some((b) => b.entity.layer !== b.layer)) ||
+            Boolean([...(item.result?.res?.bendLines ?? []), ...(item.result?.res?.bendNotes ?? [])].some((b) => b.entity.layer !== b.layer)) ||
             (item.result?.res?.joinedSources.length ?? 0) > 0 ||
             (item.result?.res?.joinedCreated.length ?? 0) > 0 ||
             Boolean(item.overrides[CORRECT_UNITS] && doc.settings.unsupportedSourceUnits)),
@@ -676,26 +752,22 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
           <div className="laser-settings-row">
             <label title={tr("Keep cut geometry on these layers. Dashed and centre marks inside blocks still follow the linetype rules unless their own layer is listed. Comma separated, * wildcard.")}>
               {tr("Keep layers")}{' '}
-              <input
-                type="text"
+              <LiveLayerField
                 data-testid="laser-keep-layers"
                 placeholder={tr("e.g. CUT, KONTUR*")}
-                defaultValue={profile.keepLayers}
+                value={profile.keepLayers}
                 key={`keep-${baseProfileId}`}
-                onKeyDown={blurOnEnter}
-                onBlur={(e) => e.target.value !== profile.keepLayers && patchProfile({ keepLayers: e.target.value })}
+                onCommit={(keepLayers) => patchProfile({ keepLayers })}
               />
             </label>
             <label title={tr("Extra layers to remove. Comma separated, * wildcard.")}>
               {tr("Also remove layers")}{' '}
-              <input
-                type="text"
+              <LiveLayerField
                 data-testid="laser-remove-layers"
                 placeholder={tr("e.g. MARK*, ENGRAVE")}
-                defaultValue={profile.removeLayers}
+                value={profile.removeLayers}
                 key={`remove-${baseProfileId}`}
-                onKeyDown={blurOnEnter}
-                onBlur={(e) => e.target.value !== profile.removeLayers && patchProfile({ removeLayers: e.target.value })}
+                onCommit={(removeLayers) => patchProfile({ removeLayers })}
               />
             </label>
             <label title={tr("CAD colour numbers (ACI 1–255) to remove, e.g. 1 = red.")}>
