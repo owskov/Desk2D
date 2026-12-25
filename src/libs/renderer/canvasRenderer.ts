@@ -19,7 +19,7 @@ import {
   Segment2D,
 } from '@geom/index';
 import {
-  applyAutoDarkenDocForPlot,
+  plotDocForSheet,
   CadDocument,
   CadEntity,
   CameraState,
@@ -48,7 +48,6 @@ import {
   getEntityGrips,
   getLayerMap,
   HatchEntity,
-  hexToRgb,
   SplineEntity,
   isEntityLocked,
   hasRichMTextCodes,
@@ -76,6 +75,7 @@ import {
   resolveEffectiveLayerStyle,
   xrefChildDoc,
   resolveEntityColor,
+  screenInkColor,
   getPdfUnderlayFrameCorners,
   getPdfUnderlayPageSize,
   getPdfUnderlayWorldEntities,
@@ -405,7 +405,8 @@ const IMAGE_CACHE_MAX = 64;
 /**
  * Model Space on screen shows a raster image at 40 % of its opacity (billede-underlag-01). A light scan in the dark theme
  * and a dark one in the light theme then no longer hide the lines drawn on top; the opacity still has a visible effect.
- * Plot preview, paper layouts, PDF, SVG and files keep the image's own opacity.
+ * Plot preview, paper layouts, PDF, SVG and files keep the image's own opacity. An image with `underlay: false`
+ * (Properties › Show as underlay off, for photos and logos) is shown at its own opacity on screen too (sort-paa-moerkt-01).
  */
 export const SCREEN_IMAGE_DIM = 0.4;
 const imageCache = new Map<string, HTMLImageElement>();
@@ -615,7 +616,7 @@ class StrokeBatcher {
   }
 
   private getBucket(entity: CadEntity, parentColor?: string, overrideColor?: string, widthBoost = 0): StrokeBucket {
-    const rawColor = resolveEntityColor(entity, this.doc, this.theme, parentColor);
+    const rawColor = entityInk(entity, this.doc, this.theme, parentColor);
     const color = overrideColor ?? (this.monochrome ? '#111827' : rawColor);
     const lt = resolveEntityLinetype(entity, this.doc);
     const lwMm = resolveEntityLineweight(entity, this.doc);
@@ -1025,7 +1026,7 @@ function drawCompiledInsertCulled(
     applyClipPolygon(ctx, entity.clipPolygon!, dc.toScreen);
   }
 
-  const rawColor = resolveEntityColor(entity, doc, dc.theme, dc.parentColor);
+  const rawColor = entityInk(entity, doc, dc.theme, dc.parentColor);
   const childDc: DrawCtx = { ...dc, parentColor: rawColor };
   const layerMap = getLayerMap(doc);
   const canBatch = !dc.selected && !dc.hovered && !dc.ghost;
@@ -1258,23 +1259,6 @@ function drawDocumentEntitiesFast(
   batcher.flushAll(ctx);
 }
 
-function darkCanvasInk(color: string): string {
-  const [r, g, b] = hexToRgb(color);
-  return Math.max(r, g, b) <= 64 ? '#e6edf3' : color;
-}
-
-/** Display-only layer palette for dark Model Space (including BEDIT and inserted blocks). Never change drawing or plot colors. */
-export function darkModelDisplayLayers(layers: CadDocument['layers']): CadDocument['layers'] {
-  let changed = false;
-  const mapped = layers.map(layer => {
-    const color = darkCanvasInk(layer.color);
-    if (color === layer.color) return layer;
-    changed = true;
-    return { ...layer, color };
-  });
-  return changed ? mapped : layers;
-}
-
 /** DWG Compare: the "other drawing" view (its blocks + layers), cached per compare result. */
 const compareDocBCache = new WeakMap<object, { doc: CadDocument; docB: CadDocument }>();
 const compareDocACache = new WeakMap<object, { doc: CadDocument; docA: CadDocument }>();
@@ -1327,7 +1311,35 @@ export function renderCadViewport(
 // passes, hover and highlight redraws) labels PDF underlays in the same language.
 let canvasLabelLang: AppLanguage = 'en';
 
+// sort-paa-moerkt-01: true only while Model Space is drawn on the screen canvas. Drawing colours are then shown with
+// `screenInkColor` (black visible on the dark canvas, white on the light one). The paper sheet, the plot preview and
+// every export draw outside it and keep the colours themselves (colour 7 still prints dark, as on paper).
+let screenInk = false;
+
+/** An object's colour as drawn by this renderer: the screen ink in Model Space, otherwise as on paper. */
+function entityInk(entity: CadEntity, doc: CadDocument, theme: 'dark' | 'light', parentColor?: string): string {
+  return screenInk
+    ? screenInkColor(resolveEntityColor(entity, doc, 'dark', parentColor), theme)
+    : resolveEntityColor(entity, doc, theme, parentColor);
+}
+
 function renderCadInternal(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  doc: CadDocument,
+  overlay: RenderOverlayState,
+  pass: 'scene' | 'overlay' | 'both',
+): void {
+  screenInk = doc.activeSpace === 'model' || !doc.layouts.some((l) => l.id === doc.activeSpace);
+  try {
+    renderCadPass(ctx, width, height, doc, overlay, pass);
+  } finally {
+    screenInk = false;
+  }
+}
+
+function renderCadPass(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
@@ -2341,7 +2353,7 @@ function drawEntity(
   const secStyle = entity.sectionStyleId
     ? doc.sectionStyles?.find((s) => s.id === entity.sectionStyleId || s.name === entity.sectionStyleId)
     : undefined;
-  const rawColor = secStyle?.strokeColor ?? resolveEntityColor(entity, doc, dc.theme, dc.parentColor);
+  const rawColor = secStyle?.strokeColor ?? entityInk(entity, doc, dc.theme, dc.parentColor);
   // FR-019: Color-code constrained entities by parametric DOF status when showConstraints is enabled
   const dofReport = !dc.ghost && !dc.selected && !dc.monochrome ? getCachedDof(doc)?.entities[entity.id] : undefined;
   const dofColor = dofStatusColor(dofReport?.status);
@@ -2706,7 +2718,8 @@ function drawEntity(
             const spItalic = sp.italic ? 'italic ' : '';
             const inlineColor = dc.selected || dc.monochrome || dc.forceColor ? undefined : sp.color;
             let spColor = inlineColor ?? color;
-            if (inlineColor && dc.theme === 'light' && (spColor.toLowerCase() === '#e6edf3' || spColor.toLowerCase() === '#ffffff')) {
+            if (inlineColor && screenInk) spColor = screenInkColor(inlineColor, dc.theme);
+            else if (inlineColor && dc.theme === 'light' && (spColor.toLowerCase() === '#e6edf3' || spColor.toLowerCase() === '#ffffff')) {
               spColor = '#111827';
             }
             ctx.fillStyle = spColor;
@@ -3135,14 +3148,6 @@ function drawEntity(
       const tl = toScreen(entity.position);
       const br = toScreen({ x: entity.position.x + totalW, y: entity.position.y - totalH });
       ctx.save();
-      // Keep inherited near-black grid lines and text visible on the dark model canvas.
-      // Paper, explicit entity colors and interaction highlights retain their own ink.
-      if (
-        entity.color === 'BYLAYER' && dc.theme === 'dark' && !dc.isPaperSpace &&
-        !dc.monochrome && !dc.forceColor && !dc.selected && !dc.ghost && !dofColor
-      ) {
-        ctx.strokeStyle = ctx.fillStyle = darkCanvasInk(color);
-      }
       ctx.setLineDash(dc.selected ? [6, 4] : []);
       ctx.strokeRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y);
 
@@ -3214,7 +3219,7 @@ function drawEntity(
       }
       ctx.translate(p.x, p.y);
       ctx.rotate(-entity.rotation);
-      ctx.globalAlpha = (entity.opacity ?? 0.65) * (dc.screenImageDim ? SCREEN_IMAGE_DIM : 1);
+      ctx.globalAlpha = (entity.opacity ?? 0.65) * (dc.screenImageDim && entity.underlay !== false ? SCREEN_IMAGE_DIM : 1);
       // The selection glow would shine through the whole semi-transparent picture; the frame below marks it instead.
       ctx.shadowBlur = 0;
       // A hover on the overlay draws only the frame below; the picture itself stays in the scene, under the lines.
@@ -3603,18 +3608,13 @@ export function paperSheetPlacement(
   return { sx, sy, sheetW: pw * pxPerMm, sheetH: ph * pxPerMm, pxPerMm, pw, ph };
 }
 
-function renderPaperSpaceLayout(
+export function renderPaperSpaceLayout(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
   doc: CadDocument,
   layout: LayoutConfig,
   paperView?: PaperViewTransform,
-  /**
-   * The PDF dialog's preview: the sheet exactly as the PDF lays it out (22 mm title block, model window 4 pt inside
-   * the border), even when that is only a few pixels. The sheet on the canvas keeps a legible title block instead.
-   */
-  asPrinted = false,
 ): void {
   // Desk backdrop
   ctx.fillStyle = '#242933';
@@ -3635,10 +3635,10 @@ function renderPaperSpaceLayout(
   ctx.restore();
 
   const margin = 10 * pxPerMm;
-  const tbH = layout.showTitleBlock ? (asPrinted ? 22 * pxPerMm : Math.max(22 * pxPerMm, 42)) : 0;
-
-  // Inner drawing area (the PDF's model window lies 4 pt inside the border)
-  const inset = asPrinted ? (4 / 72) * 25.4 * pxPerMm : 4;
+  // The sheet exactly as the PDF lays it out, on the canvas and in the PDF dialog's preview alike: a 22 mm title block
+  // and the model window 4 pt inside the border, also when zoomed out (pdf-alle-ark-01: no taller band on screen).
+  const tbH = layout.showTitleBlock ? 22 * pxPerMm : 0;
+  const inset = (4 / 72) * 25.4 * pxPerMm;
   const drawX = sx + margin + inset;
   const drawY = sy + margin + inset;
   const drawW = sheetW - margin * 2 - 2 * inset;
@@ -4158,7 +4158,7 @@ export interface PlotPreviewTileGrid {
 
 /**
  * Wave 1B: Live paper & tiled-poster preview for Plot PDF modal.
- * Shares `renderPaperSpaceLayout` and `applyAutoDarkenDocForPlot` so preview matches vector PDF output 1:1.
+ * Shares `renderPaperSpaceLayout` and `plotDocForSheet` so preview matches vector PDF output 1:1.
  */
 export function renderPlotPreview(
   ctx: CanvasRenderingContext2D,
@@ -4168,13 +4168,10 @@ export function renderPlotPreview(
   layout: LayoutConfig,
   tileGrid?: PlotPreviewTileGrid | null,
 ): void {
-  const plotDoc =
-    !layout.monochrome && layout.autoDarkenLightColors !== false
-      ? applyAutoDarkenDocForPlot(doc)
-      : doc;
+  const plotDoc = plotDocForSheet(doc, layout);
 
   if (!layout.tiledPrint || !tileGrid) {
-    renderPaperSpaceLayout(ctx, width, height, plotDoc, layout, undefined, true);
+    renderPaperSpaceLayout(ctx, width, height, plotDoc, layout);
     return;
   }
 

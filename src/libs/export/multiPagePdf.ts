@@ -21,6 +21,7 @@ import {
 } from '@geom/index';
 import { evaluateFieldText } from '@scripting/index';
 import {
+  applyAutoDarkenDocForPlot,
   arctextGlyphs,
   CadDocument,
   CadEntity,
@@ -75,6 +76,7 @@ import {
   resolveEntityLinetype,
   resolveEntityLineweight,
   sampleSplineEntity,
+  sheetDarkensLightColors,
   tableCellInset,
   transformEntityByMatrix,
   wrapDimLabel,
@@ -3306,6 +3308,20 @@ function assemblePdfBinary(
  * published in document order; otherwise pages follow the order of `layoutIds`.
  * Supports toggleable PDF OCG CAD layers (`includeLayers`) and PDF/A archival profile (`pdfA`).
  */
+/**
+ * The drawing each page prints: light colours darkened when its sheet asks for it (`sheetDarkensLightColors`), worked
+ * out once per drawing however many of its sheets are in the file.
+ */
+function pageDocs(): (doc: CadDocument, layout: LayoutConfig) => CadDocument {
+  const darkened = new Map<CadDocument, CadDocument>();
+  return (doc, layout) => {
+    if (!sheetDarkensLightColors(layout)) return doc;
+    let d = darkened.get(doc);
+    if (!d) darkened.set(doc, (d = applyAutoDarkenDocForPlot(doc)));
+    return d;
+  };
+}
+
 export function exportMultiLayoutPdf(
   doc: CadDocument,
   layoutIds?: string[],
@@ -3336,8 +3352,9 @@ function exportMultiLayoutPdfPages(
     : { entries: [] as OcgLayerEntry[], ocgByLayer: undefined };
 
   const imageRegistry = createPdfImageRegistry();
+  const pageDoc = pageDocs();
   const renderedPages = layouts.map((layout, i) =>
-    renderLayoutPage(doc, layout, i + 1, layouts.length, imageRegistry, ocgByLayer, options?.lang),
+    renderLayoutPage(pageDoc(doc, layout), layout, i + 1, layouts.length, imageRegistry, ocgByLayer, options?.lang),
   );
   return assemblePdfBinary(renderedPages, imageRegistry, ocgEntries, {
     includeLayers,
@@ -3367,8 +3384,9 @@ function exportMultiDocumentPdfPages(
     ? buildOcgRegistry(sheets.map((s) => s.doc))
     : { entries: [] as OcgLayerEntry[], ocgByLayer: undefined };
   const imageRegistry = createPdfImageRegistry();
+  const pageDoc = pageDocs();
   const renderedPages = sheets.map((s, i) =>
-    renderLayoutPage(s.doc, s.layout, i + 1, sheets.length, imageRegistry, ocgByLayer, options?.lang),
+    renderLayoutPage(pageDoc(s.doc, s.layout), s.layout, i + 1, sheets.length, imageRegistry, ocgByLayer, options?.lang),
   );
   return assemblePdfBinary(renderedPages, imageRegistry, ocgEntries, {
     includeLayers,

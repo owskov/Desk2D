@@ -80,6 +80,7 @@ import { emptyOpenReplacements, noteHatchPattern, noteLinetype, noteSolidFill, t
 import { applyFileObjects } from '@core/fileObjects';
 import { cleanLinetypePattern, mapDxfLinetype } from '@core/linetypePatterns';
 import { applyFileDimensionAssociations, type FileDimAssoc, type FileDimAssocRef } from '@core/dimensionAssociation';
+import { fileDimLayer } from '@core/dimLayerFile';
 import { parseArrayXdata, restoreArraysFromFile, type ArrayFileTag } from '@core/arrayExchange';
 import { imageFromFileRecord, PENDING_IMAGE_DEF, resolveImageFiles } from '@core/imageExchange';
 
@@ -3199,6 +3200,8 @@ function* parseDxfCore(
   const objectDicts = new Map<string, Array<[string, string]>>();
   const objectGroups = new Map<string, { description: string; unnamed: boolean; selectable: boolean; handles: string[] }>();
   const objectXrecords = new Map<string, DxfPair[]>();
+  // maal-paa-valgt-lag-01: drawing variables kept as DICTIONARYVAR objects (DIMLAYER), by handle.
+  const objectDictVars = new Map<string, string>();
   // maal-kobling-dxf-dwg-01: the DIMASSOC objects (associative dimensions), by the handle of their dimension.
   const objectDimAssocs: Array<{ dimension: string; assoc: FileDimAssoc }> = [];
   // billede-i-dxf-01: IMAGEDEF objects by handle: the picture file each IMAGE links to.
@@ -3851,6 +3854,16 @@ function* parseDxfCore(
             while (k < secPairs.length && secPairs[k].code !== 0) k++;
             const read = readDxfDimAssoc(secPairs.slice(start, k));
             if (read) objectDimAssocs.push(read);
+          } else if (secPairs[k].code === 0 && secPairs[k].value.trim().toUpperCase() === 'DICTIONARYVAR') {
+            k++;
+            let handle = '';
+            let value: string | null = null;
+            for (; k < secPairs.length && secPairs[k].code !== 0; k++) {
+              const p = secPairs[k];
+              if (p.code === 5 && !handle) handle = normalizeObjectHandle(p.value);
+              else if (p.code === 1 && value === null) value = p.value;
+            }
+            if (handle && value !== null) objectDictVars.set(handle, value);
           } else if (secPairs[k].code === 0 && ['DICTIONARY', 'GROUP', 'XRECORD'].includes(secPairs[k].value.toUpperCase())) {
             const kind = secPairs[k++].value.toUpperCase();
             let handle = '';
@@ -4188,6 +4201,8 @@ function* parseDxfCore(
   doc.blocks = blocks;
   doc.entities = entities;
   applyDxfGroupsAndLayerStates(doc, objectDicts, objectGroups, objectXrecords, layerHandleToName, ltypeHandleToName, replaced);
+  const dimLayer = fileDimLayer(objectDicts, objectDictVars, decodeDxfSymbolName);
+  if (dimLayer) doc.settings = { ...doc.settings, dimLayer };
   applyFileDimensionAssociations(doc, objectDimAssocs, dxfObjectsByHandle(doc));
   resolveImageFiles(doc, objectImageDefs);
   // After the groups: an XREF keeps the group of the INSERT it was written as (dxf-xref-tab-01, as in DWG).
