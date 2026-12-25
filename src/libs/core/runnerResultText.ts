@@ -136,7 +136,7 @@ const LINES: ReadonlySet<string> = new Set([
   'LENGTHEN: Rejected because retained parametric constraints could not be satisfied.',
   'CENTERMARK: Click a circle or arc, including one in a block.',
   'CENTERMARK: Added center cross lines.',
-  'CENTERLINE: Click a Line entity.',
+  'CENTERLINE: Click a line or straight polyline segment, including one in a block.',
   'CENTERLINE: Added centerline bisector.',
   'DIMARC: Click an Arc entity.',
   'DIMARC: That polyline segment is straight. Click an arc or a curved segment.',

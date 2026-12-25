@@ -198,6 +198,23 @@ export function isMarkLayerName(name: string | undefined): boolean {
 
 const ENGRAVE_LAYER_EXTRA_WORDS = new Set(['score', 'scoring', 'crease', 'rids', 'marking', 'etchline', 'kiss']);
 
+/** Compound title-block words that never name a part (TITLE_BLOCK, ISO_TITLEBLOCK, DIN_SCHRIFTFELD…). */
+const STRONG_TITLE_COMPOUNDS = [
+  'titleblock', 'titelblock', 'titelblok', 'schriftfeld', 'tegningshoved',
+  'zeichnungsrahmen', 'formatramme', 'drawingframe',
+];
+
+/**
+ * A block or layer name that is unmistakably a title block (TITLEBLOCK, TITLE_BLOCK, TEGNINGSHOVED,
+ * SCHRIFTFELD, TITLE…, not the ambiguous FRAME/RAMME/TITLE_PLATE). Shared by Laser Clean and Split Parts.
+ */
+export function isStrongTitleBlockName(name: string | undefined): boolean {
+  if (!name || hasCutWord(name)) return false;
+  if (classifyCadName(name, true) === 'titleblock' && tokenizeCadName(name).some((t) => WORD_SETS.titleblock.has(t))) return true;
+  const squashed = name.toLowerCase().replace(/[^a-z0-9æøåäöüß]/g, '');
+  return STRONG_TITLE_COMPOUNDS.some((w) => squashed.includes(w));
+}
+
 /**
  * A layer explicitly named for engraving, etching, scoring or marking (ENGRAVE, GRAVERING, ETCH, SCORE, RIDS,
  * MARKING, RASTER …), using the same dictionaries as `classifyLayerAutoRole`. Cut words (`CUT_ENGRAVE`) and

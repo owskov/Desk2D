@@ -1,16 +1,19 @@
 import {
   angleBetweenPoints,
   arcEndpoints,
+  arcSweepCCW,
   arcToBulge,
   blendControlPoints,
   booleanLoops2D,
   BooleanOp,
+  bulgeToArc,
   closestPointOnArc,
   dist,
   distPointToSegment,
   generateHelix2D,
   matBlockTransform,
   Point2D,
+  polylineIsClosedLoop,
   PolylineVertex,
   polygonBooleanArea,
   compactExactLoops,
@@ -22,6 +25,7 @@ import {
   polygonSignedArea,
   samplePolyline,
   simplifyPolylineDP,
+  TWO_PI,
   unitDir,
 } from '@geom/index';
 import {
@@ -91,6 +95,7 @@ import {
   layerMakeCurrent,
   layerThawAll,
   makeBaseProps,
+  mmPerUnit,
   ParametricConstraint,
   pickBestEntity,
   PolylineEntity,
@@ -145,9 +150,60 @@ import { annotationLayerFor, createDimInspectOptionsState, createQdimPlaceState,
 import { historyCount, historyJoin, historyLine, historyLineCount, historyPart, type HistoryText } from '@core/historyMessage';
 import { evaluateFieldText } from '@scripting/index';
 
-function entityToClosedLoops(ent: CadEntity): Point2D[][] | null {
-  if (ent.type === 'polyline' && ent.closed && ent.vertices.length >= 3) {
-    return [samplePolyline(ent.vertices, true)];
+/** Max radial chord deviation (sagitta) for polyline arcs in 2D Regions & Booleans: 0.005 mm (5 µm). */
+const BOOLEAN_ARC_MAX_SAGITTA_MM = 0.005;
+/** Hard upper bound per full circle so huge radii stay fast and bounded in vertex count. */
+const BOOLEAN_ARC_MAX_FULL_SEGMENTS = 1024;
+
+function sampleClosedPolylineForRegion(vertices: readonly PolylineVertex[], units: CadUnit): Point2D[] {
+  const n = vertices.length;
+  if (n < 2) return vertices.map((v) => ({ x: v.x, y: v.y }));
+  const maxSagitta = BOOLEAN_ARC_MAX_SAGITTA_MM / mmPerUnit(units);
+  const pts: Point2D[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = vertices[i];
+    const b = vertices[(i + 1) % n];
+    const bulge = a.bulge ?? 0;
+    if (Math.abs(bulge) < 1e-9) {
+      pts.push({ x: a.x, y: a.y });
+      continue;
+    }
+    const arc = bulgeToArc(a, b, bulge);
+    if (!arc) {
+      pts.push({ x: a.x, y: a.y });
+      continue;
+    }
+    const absSweep = arc.clockwise
+      ? arcSweepCCW(arc.endAngle, arc.startAngle)
+      : arcSweepCCW(arc.startAngle, arc.endAngle);
+    const signedSweep = arc.clockwise ? -absSweep : absSweep;
+    const minCircleSteps = Math.max(4, Math.ceil((absSweep / TWO_PI) * REGION_CIRCLE_SEGMENTS));
+    let steps = minCircleSteps;
+    if (arc.radius > maxSagitta && maxSagitta > 0) {
+      const cosHalf = Math.max(-1, Math.min(1, 1 - maxSagitta / arc.radius));
+      const maxDelta = 2 * Math.acos(cosHalf);
+      if (maxDelta > 1e-9) {
+        steps = Math.max(steps, Math.ceil(absSweep / maxDelta));
+      }
+    }
+    const maxSteps = Math.max(minCircleSteps, Math.ceil((absSweep / TWO_PI) * BOOLEAN_ARC_MAX_FULL_SEGMENTS));
+    steps = Math.min(steps, maxSteps);
+    pts.push({ x: a.x, y: a.y });
+    for (let j = 1; j < steps; j++) {
+      const ang = arc.startAngle + (signedSweep * j) / steps;
+      pts.push({
+        x: arc.center.x + arc.radius * Math.cos(ang),
+        y: arc.center.y + arc.radius * Math.sin(ang),
+      });
+    }
+  }
+  return pts;
+}
+
+function entityToClosedLoops(ent: CadEntity, units: CadUnit = 'mm'): Point2D[][] | null {
+  if (ent.type === 'polyline' && polylineIsClosedLoop(ent.vertices, ent.closed)) {
+    const loop = sampleClosedPolylineForRegion(ent.vertices, units);
+    return loop.length >= 3 ? [loop] : null;
   }
   if (ent.type === 'circle') {
     return [
@@ -267,7 +323,7 @@ function runRegion(doc: CadDocument, ids: readonly string[], keep: boolean): Com
   const idSet = new Set(ids);
   for (const e of doc.entities) {
     if (!idSet.has(e.id) || isEntityLocked(e, doc) || e.type === 'region') continue;
-    const loops = entityToClosedLoops(e);
+    const loops = entityToClosedLoops(e, doc.settings.units);
     if (!loops) continue;
     rmIds.add(e.id);
     const exactLoops = operandExactTags(e, loops);
@@ -307,7 +363,7 @@ function runBoolean(cmd: 'UNION' | 'SUBTRACT' | 'INTERSECT', doc: CadDocument, o
   const loopEntities = orderedIds
     .map((id) => byId.get(id))
     .filter((e): e is CadEntity => !!e && !isEntityLocked(e, doc))
-    .map((e) => ({ entity: e, loops: entityToClosedLoops(e) }))
+    .map((e) => ({ entity: e, loops: entityToClosedLoops(e, doc.settings.units) }))
     .filter((x): x is { entity: CadEntity; loops: Point2D[][] } => x.loops !== null);
   if (loopEntities.length < 2) {
     const what =
