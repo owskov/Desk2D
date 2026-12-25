@@ -14,6 +14,7 @@ import { DXF_CONFIRM_BYTES } from '@core/dxfPreflight';
 import { mapSpaceEntities } from '@core/spaceEntities';
 import { isEarlierBuiltinWord, isOwnCommandWord, unavailableCommandLines } from '@core/commandWords';
 import { useDxfOpenDialog } from './components/DxfOpenDialog';
+import { svgImportHasLosses, svgImportSummary, useSvgImportDialog } from './components/SvgImportDialog';
 import { readStartupPreferences, saveStartupPreferences, type StartupPreferences } from '@core/startupPreferences';
 import { placeOpenedTab } from '@core/startDrawingTab';
 import { agentDrawingTabName, isUntitledDrawingName, nextUntitledDrawingName, untitledDrawingBase } from '@core/untitledDrawing';
@@ -293,6 +294,7 @@ import {
   attributeDefaultValues,
 } from '@core/index';
 import { previewGateButtonLabel, previewGateLogLine, previewGateSummary } from '@core/previewGate';
+import { doubleClickEditFor, type DoubleClickEdit } from '@core/doubleClickEdit';
 import { prepareImportedScene } from './libs/core/entityOps';
 import { moveRedoNameToUndo, moveUndoNameToRedo, nameUndoStep } from './libs/core/undoStepLabels';
 import { dwg2018Copy, editableCopyFormats, serializeDrawingDwg } from './libs/export/drawingDwg';
@@ -304,6 +306,7 @@ import {
   DxfImportTooLargeError,
   parseDxfBytesAsync,
   parseDxfBytesWithStats,
+  dxfLosses,
   inspectDxfExport,
   summarizeDxfExportSimplifications,
   writeDxf,
@@ -340,6 +343,7 @@ import {
   instantiateTemplateDocument,
   exportDocumentToPdf,
   exportDocumentToSvg,
+  svgConstructionLinesNotice,
   importAiToCadDocument,
   importPdfToCadDocument,
   importSvgToCadDocument,
@@ -492,7 +496,7 @@ import { installMouseFocusMarker, isMouseFocusedPanelControl, isPanelButton } fr
 import { historyLine } from '@core/historyMessage';
 import { commandHistoryLine, drawingCounts, languageSwitchedLine, purgeFoundText } from '@core/commandDisplay';
 import { openReplacementsLine, pastedReplacementsLine, type OpenReplacements } from '@core/openReplacements';
-import { dwgLossQuestionWithLinks } from './libs/export/saveNotice';
+import { dwgLossQuestionWithLinks, dxfLossQuestion, dxfLossQuestionFiles, withDxfLossText, type DxfLosses } from './libs/export/saveNotice';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
 import {
   AiAssistantPanel,
@@ -1512,6 +1516,8 @@ export const App: React.FC = () => {
     setSidePanelLayout((l) => ({ ...l, [id]: { ...l[id], side: l[id].side === 'left' ? 'right' : 'left' } }));
   }, []);
   const closePropsPanel = useCallback(() => setShowPropsPanel(false), []);
+  // A double-click asks Properties to put the cursor in an object's field (see handleDoubleClickEdit).
+  const [propsEditFocus, setPropsEditFocus] = useState<{ id: string; edit: DoubleClickEdit; nonce: number } | null>(null);
   const closeLayersPanel = useCallback(() => setShowLayersPanel(false), []);
   // The user's own open or close of Properties is remembered at every desktop width. Until the user pins it,
   // Properties is not docked on laptop-size windows, so the save effect above keeps the stored open state there.
@@ -4707,6 +4713,37 @@ export const App: React.FC = () => {
       onConfirm: () => resolve('both'), onSecondary: () => resolve('dwg'), onCancel: () => resolve('cancel'),
     }));
   }, [uiLang]);
+  /**
+   * dxf-xref-tab-01: the same question before a DXF save of a drawing whose DXF keeps XREFs only as blocks or leaves
+   * out constraints and variables: save as DXF, also save a .f2d (recommended), or cancel. Asked once per drawing,
+   * never for the command line, scripts or a drawing without loss. With arrays the DXF cannot keep, the array question names these losses too (withDxfLossText).
+   */
+  const askedDxfLoss = useRef(new Set<string>());
+  const askDxfLoss = useCallback((tabId: string, doc: CadDocument) => {
+    if (askedDxfLoss.current.has(tabId)) return Promise.resolve('dxf' as const);
+    const q = dxfLossQuestion(dxfLosses(doc), uiLang);
+    if (!q) return Promise.resolve('dxf' as const);
+    return new Promise<'dxf' | 'both' | 'cancel'>(resolve => setDownloadQuestion({
+      title: q.title, message: q.message, detail: q.detail,
+      confirmLabel: q.alsoF2d, confirmTone: 'primary', defaultFocus: 'confirm',
+      secondaryLabel: q.saveDxf, cancelLabel: q.cancel,
+      onConfirm: () => resolve('both'), onSecondary: () => resolve('dxf'), onCancel: () => resolve('cancel'),
+    })).then(choice => {
+      if (choice !== 'cancel') askedDxfLoss.current.add(tabId);
+      return choice;
+    });
+  }, [uiLang]);
+  /** Batch export to DXF: one question for all its drawings, before the archive is saved (dxf-xref-tab-01). */
+  const askDxfLossFiles = useCallback((files: readonly { fileName: string; losses: DxfLosses }[]) => {
+    const q = dxfLossQuestionFiles(files, uiLang);
+    if (!q) return Promise.resolve('dxf' as const);
+    return new Promise<'dxf' | 'both' | 'cancel'>(resolve => setDownloadQuestion({
+      title: q.title, message: q.message, detail: q.detail,
+      confirmLabel: q.alsoF2d, confirmTone: 'primary', defaultFocus: 'confirm',
+      secondaryLabel: q.saveDxf, cancelLabel: q.cancel,
+      onConfirm: () => resolve('both'), onSecondary: () => resolve('dxf'), onCancel: () => resolve('cancel'),
+    }));
+  }, [uiLang]);
   /** After the DWG save the user asked for: the .f2d copy, once the DWG save has finished. */
   const saveF2dAfter = useCallback((tabId: string) => {
     setTimeout(() => {
@@ -4738,6 +4775,8 @@ export const App: React.FC = () => {
       let notes: string[] = [];
       let info: string[] = [];
       let blobToSave: Blob;
+      // A DXF written by Desk2D (not the opened file kept as it was): its losses are asked first (dxf-xref-tab-01).
+      let dxfWritten = false;
       try {
         await freeMemoryBeforeLargeSave();
         if (saveFormat === 'dwg') {
@@ -4772,7 +4811,8 @@ export const App: React.FC = () => {
             return false;
           }
           notes = simplifications;
-          blobToSave = preserved ?? await writeDxfBlobAsync(targetDoc, { version: target.saveOrigin?.dxfVersion, isMemoryExhausted: () => isJsHeapNearLimit() });
+          dxfWritten = !preserved;
+          blobToSave = preserved ?? await writeDxfBlobAsync(targetDoc, { version: target.saveOrigin?.dxfVersion, isMemoryExhausted: () => isJsHeapNearLimit(), xrefsAsBlocks: true });
           saveLogs = [trBi('Saved DXF', 'Gemt DXF', uiLang) + ' "' + savedName + '".'];
         } else {
           blobToSave = await serializeProjectBlob(targetDoc, { isMemoryExhausted: () => isJsHeapNearLimit() });
@@ -4795,6 +4835,15 @@ export const App: React.FC = () => {
       let alsoF2d = false;
       if (interactive && saveFormat === 'dwg') {
         const choice = await askDwgLoss(target.tabId, notes, foreignDwgLine(target));
+        if (choice === 'cancel') {
+          setFileNotice(null);
+          appendLogs([`Save cancelled ("${savedName}").`]);
+          return false;
+        }
+        alsoF2d = choice === 'both';
+      }
+      if (interactive && dxfWritten) {
+        const choice = await askDxfLoss(target.tabId, targetDoc);
         if (choice === 'cancel') {
           setFileNotice(null);
           appendLogs([`Save cancelled ("${savedName}").`]);
@@ -4927,7 +4976,7 @@ export const App: React.FC = () => {
       if (saveFormat !== 'f2d' && !snapshotBedit) noteNestSavedWhole(target.tabId, targetDoc, !warning);
       return settled;
     }),
-    [runSave, currentTab, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, renewActivation, copyRequiredNotice, openSaveAsFor, askDwgLoss, saveF2dAfter, foreignDwgLine, noteNestSavedWhole],
+    [runSave, currentTab, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, renewActivation, copyRequiredNotice, openSaveAsFor, askDwgLoss, askDxfLoss, saveF2dAfter, foreignDwgLine, noteNestSavedWhole],
   );
   saveProjectRef.current = handleSaveProject;
 
@@ -4988,15 +5037,28 @@ export const App: React.FC = () => {
   );
 
   const handleExportDxf = useCallback(
-    async (overrideDoc?: CadDocument) => {
+    // interactive: the DXF button asks first when the copy loses something, as Save does; DXFOUT, scripts and the
+    // packed sheets of a nest (a cutting file) do not (dxf-xref-tab-01).
+    async (overrideDoc?: CadDocument, interactive = false) => {
+      const snapshotTab = currentTab;
       const targetDoc = currentTab.beditSession
         ? currentTab.beditSession.savedDoc
         : isCadDoc(overrideDoc)
           ? overrideDoc
           : exportableDoc;
       const { notes: simplifications, arrayNotice } = inspectDxfExport(targetDoc, uiLang);
-      if (arrayNotice && !await confirmArrayCopy(arrayNotice)) return false;
-      const dxf = writeDxf(targetDoc);
+      if (arrayNotice && !await confirmArrayCopy(withDxfLossText(arrayNotice, dxfLossQuestion(dxfLosses(targetDoc), uiLang)))) return false;
+      let alsoF2d = false;
+      if (interactive && !arrayNotice) {
+        const choice = await askDxfLoss(snapshotTab.tabId, targetDoc);
+        if (choice === 'cancel') {
+          setFileNotice(null);
+          appendLogs([`Save cancelled ("${targetDoc.name}.dxf").`]);
+          return false;
+        }
+        alsoF2d = choice === 'both';
+      }
+      const dxf = writeDxf(targetDoc, { xrefsAsBlocks: true });
       const result = await downloadBlobWithUsage(new Blob([dxf], { type: 'application/dxf' }), `${targetDoc.name}.dxf`, 'dxf',
         undefined, arrayNotice ? { copy: true } : undefined);
       if (!result.saved) {
@@ -5009,9 +5071,10 @@ export const App: React.FC = () => {
           ? [trFmt("DXF export notice (AC1015 compatibility): {v0}. Save as .f2d to keep full Desk2D metadata.", { v0: dxfExportNotes(simplifications, uiLang) }, uiLang)]
           : []),
       ]);
+      if (alsoF2d) saveF2dAfter(snapshotTab.tabId);
       return true;
     },
-    [exportableDoc, currentTab.beditSession, appendLogs, uiLang, confirmArrayCopy, downloadBlobWithUsage],
+    [exportableDoc, currentTab, appendLogs, uiLang, confirmArrayCopy, downloadBlobWithUsage, askDxfLoss, saveF2dAfter],
   );
 
   const handleAttachImageFile = useCallback(
@@ -5086,12 +5149,15 @@ export const App: React.FC = () => {
         : isCadDoc(overrideDoc)
           ? overrideDoc
           : exportableDoc;
-      // After NEST a white page rectangle would be one more outline for a cutter: never add it then (User Test R2b B-2).
-      const svg = exportDocumentToSvg(targetDoc, { theme: 'light', background: background ?? !hasNestedParts(targetDoc) });
+      // After NEST the SVG is a cutting file: a white page rectangle would be one more outline for a cutter (User Test
+      // R2b B-2), and a construction line (XLINE/RAY) would become a cut. Leave both out then.
+      const cutFile = hasNestedParts(targetDoc);
+      const svg = exportDocumentToSvg(targetDoc, { theme: 'light', background: background ?? !cutFile, constructionLines: !cutFile });
       void downloadBlobWithUsage(new Blob([svg], { type: 'image/svg+xml' }), `${targetDoc.name}.svg`, 'svg');
-      appendLogs([`Exported Vector SVG "${targetDoc.name}.svg".`]);
+      const construction = svgConstructionLinesNotice(targetDoc, cutFile, uiLang);
+      appendLogs([`Exported Vector SVG "${targetDoc.name}.svg".`, ...(construction ? [`SVGOUT: ${construction}`] : [])]);
     },
-    [exportableDoc, currentTab.beditSession, appendLogs],
+    [exportableDoc, currentTab.beditSession, appendLogs, uiLang],
   );
 
   /**
@@ -5291,7 +5357,7 @@ export const App: React.FC = () => {
       };
       if (saveAsBusyRef.current) return;
       const arrayNotice = format === 'dxf' && inspectDxfExport(targetDoc, uiLang).arrayNotice;
-      if (arrayNotice && (!await confirmArrayCopy(arrayNotice) || !isOwnDialogOpen())) return;
+      if (arrayNotice && (!await confirmArrayCopy(withDxfLossText(arrayNotice, dxfLossQuestion(dxfLosses(targetDoc), uiLang))) || !isOwnDialogOpen())) return;
       const tooLargeFailure = (err: unknown) => {
         const msg = isSaveTooLargeError(err)
           ? saveTooLargeMessage(`${sanitizeDrawingBaseName(baseName, 'Drawing1')}.${format}`, uiLang)
@@ -5337,6 +5403,11 @@ export const App: React.FC = () => {
       let alsoF2d = false;
       if (format === 'dwg' && !copy2018) {
         const choice = await askDwgLoss(savedTabId, serialized.notices, foreignDwgLine(targetTab));
+        if (choice === 'cancel') return;
+        alsoF2d = choice === 'both';
+      }
+      if (format === 'dxf' && !arrayNotice) {
+        const choice = await askDxfLoss(savedTabId, targetDoc);
         if (choice === 'cancel') return;
         alsoF2d = choice === 'both';
       }
@@ -5439,7 +5510,7 @@ export const App: React.FC = () => {
         tooLargeFailure(err);
       }
     }),
-    [runSave, saveAsTabId, checkDownload, downloadBlobWithUsage, reconcileInstanceAutosaveForTabs, appendLogs, uiLang, confirmArrayCopy, defaultDrawingFormat, askDwgLoss, saveF2dAfter, foreignDwgLine, noteNestSavedWhole],
+    [runSave, saveAsTabId, checkDownload, downloadBlobWithUsage, reconcileInstanceAutosaveForTabs, appendLogs, uiLang, confirmArrayCopy, defaultDrawingFormat, askDwgLoss, askDxfLoss, saveF2dAfter, foreignDwgLine, noteNestSavedWhole],
   );
 
   const handleSaveAll = useCallback(async (options?: {
@@ -5594,13 +5665,17 @@ export const App: React.FC = () => {
         sources = resolved.sources;
         nestAnswers = resolved.answers;
       }
+      let dxfArrayAsked = false;
       if (format === 'dxf-zip') {
         for (const { doc } of sources) {
           const { arrayNotice } = inspectDxfExport(doc, uiLang);
           if (!arrayNotice) continue;
-          // Declining the static-copy warning is the user's choice, not a failed export.
-          if (!await confirmArrayCopy(arrayNotice)) return true;
+          // Declining the static-copy warning is the user's choice, not a failed export. It also names what the DXF
+          // files lose (dxf-xref-tab-02), so the user gets one question.
+          const files = sources.map(({ doc: d }) => ({ fileName: formatDrawingFileName(d.name, 'dxf'), losses: dxfLosses(d) }));
+          if (!await confirmArrayCopy(withDxfLossText(arrayNotice, dxfLossQuestionFiles(files, uiLang)))) return true;
           if (!batchSelectionIsCurrent(selected, tabsRef.current)) return false;
+          dxfArrayAsked = true;
           break;
         }
       }
@@ -5625,6 +5700,16 @@ export const App: React.FC = () => {
           }
           if (!batchSelectionIsCurrent(selected, tabsRef.current)) return false;
           if (choice === 'both') result = buildBatchFormatZip(sources, 'dwg', archiveBaseName, uiLang, { alsoF2d: true });
+        }
+        // The same for DXF (dxf-xref-tab-01), unless the array question was just asked: one question, never two.
+        if (format === 'dxf-zip' && !dxfArrayAsked) {
+          const choice = await askDxfLossFiles((result.files ?? []).map((f, i) => ({ fileName: f.fileName, losses: dxfLosses(sources[i].doc) })));
+          if (choice === 'cancel') {
+            appendLogs([`Save cancelled ("${result.fileName}").`]);
+            return true;
+          }
+          if (!batchSelectionIsCurrent(selected, tabsRef.current)) return false;
+          if (choice === 'both') result = buildBatchFormatZip(sources, 'dxf', archiveBaseName, uiLang, { alsoF2d: true });
         }
         void downloadBlobWithUsage(
           new Blob([result.bytes as unknown as BlobPart], { type: result.mimeType }),
@@ -5654,7 +5739,7 @@ export const App: React.FC = () => {
         return false;
       }
     },
-    [appendLogs, confirmArrayCopy, uiLang, downloadBlobWithUsage, chooseNestExport, askDwgLossFiles],
+    [appendLogs, confirmArrayCopy, uiLang, downloadBlobWithUsage, chooseNestExport, askDwgLossFiles, askDxfLossFiles],
   );
 
   const handleOpenRenameDrawing = useCallback(
@@ -5831,6 +5916,7 @@ export const App: React.FC = () => {
    */
   const [importProgress, setImportProgress] = useState<DrawingImport | null>(null);
   const { checkDxf, dxfDialog } = useDxfOpenDialog(uiLang === 'da');
+  const { askSvgSize, svgDialog } = useSvgImportDialog();
   const largeDxfQueue = useRef(Promise.resolve());
   // A second large import can still parse and be cancelled while the first builds its display index.
   const scenePreparation = useRef(Promise.resolve());
@@ -6694,6 +6780,49 @@ export const App: React.FC = () => {
       handleZoomWindow(fit[0], fit[1]);
     }
   }, [doc, uiLang, pasteClipboardPayload, showPasteNotice, handleZoomWindow]);
+
+  /** SVGIMPORT: size question, then the objects join this drawing, selected and in view (AGENTS.md §7.3). */
+  const handleSvgImportFile = useCallback(async (f: File) => {
+    const svgText = await f.text();
+    const targetUnits = doc.settings.units;
+    const choice = await askSvgSize(f.name, svgText, targetUnits);
+    if (!choice) {
+      appendLogs([`SVGIMPORT: "${f.name}" was not imported (cancelled).`]);
+      return;
+    }
+    const res = importSvgToCadDocument(svgText, f.name.replace(/\.svg$/i, ''), {
+      targetUnits, dpi: choice.dpi, scaleFactor: choice.scaleFactor,
+    });
+    commitDocChange((d) => {
+      const merged: CadDocument = {
+        ...d,
+        layers: [
+          ...d.layers,
+          ...res.doc.layers.filter((nl) => !d.layers.some((el) => el.name === nl.name)),
+        ],
+        entities: [...d.entities, ...res.doc.entities],
+      };
+      return d.settings.enforcePure2D ? enforcePure2DDocument(merged).doc : merged;
+    }, true);
+    recordUsageFileOpen('svg');
+    appendLogs([
+      `SVGIMPORT: Imported "${f.name}" (${res.entityCount} ${res.entityCount === 1 ? 'entity' : 'entities'}, ${res.layersCreated.length} ${res.layersCreated.length === 1 ? 'layer' : 'layers'}).`,
+      ...svgImportSummary(res, (t) => t, (t, v) => trFmt(t, v, 'en'), 'en-US'),
+      ...res.warnings.map((w) => `SVGIMPORT warning: ${w}`),
+    ]);
+    if (svgImportHasLosses(res)) {
+      setFileNotice(svgImportSummary(res, (t) => trUi(t, uiLang), (t, v) => trFmt(t, v, uiLang), trUi('en-US', uiLang)).join('\n'));
+    }
+    const ids = res.doc.entities.map((e) => e.id);
+    if (ids.length > 0) {
+      setSelectedIds(new Set(ids));
+      const win = boundsOfEntities({ ...doc, entities: res.doc.entities }, ids);
+      if (win) {
+        const fit = fitWindowInCurrentCanvas(boundsToPaddedWindow({ minX: win[0].x, minY: win[0].y, maxX: win[1].x, maxY: win[1].y }, 20));
+        handleZoomWindow(fit[0], fit[1]);
+      }
+    }
+  }, [doc, askSvgSize, commitDocChange, appendLogs, uiLang, setSelectedIds, handleZoomWindow]);
 
   const handlePasteClip = useCallback(() => {
     if (doc.activeSpace !== 'model') {
@@ -8568,6 +8697,31 @@ export const App: React.FC = () => {
     [currentTab.beditSession, doc, commitDocChange, appendLogs, uiLang],
   );
 
+  // dobbeltklik-redigerer-01: a double-click on a text, dimension, leader, table or block field opens the edit it already
+  // has. Properties gets the cursor in the field (opened if closed); a text in a block opens ATTEDIT on that field. Only
+  // the double-clicked object stays selected. A locked layer says so and nothing gets the cursor.
+  const handleDoubleClickEdit = useCallback(
+    (id: string, at: Point2D, tol: number): boolean => {
+      const space = doc.activeSpace === 'model' ? doc.entities : (doc.layouts?.find((l) => l.id === doc.activeSpace)?.paperEntities ?? []);
+      const entity = space.find((e) => e.id === id);
+      const edit = entity ? doubleClickEditFor(entity, doc, at, tol) : null;
+      if (!edit) return false;
+      setSelectedIds(new Set([id]));
+      if (edit.kind === 'locked') {
+        appendLogs([historyLine('This object is on the locked layer "{layer}". Unlock the layer in the Layers panel to edit it.', { layer: edit.layer })]);
+        return true;
+      }
+      if (edit.kind === 'attribute') {
+        openModal('attributes', `values:${edit.key}`);
+        return true;
+      }
+      setShowPropsPanel(true);
+      setPropsEditFocus({ id, edit, nonce: Date.now() });
+      return true;
+    },
+    [doc, setSelectedIds, appendLogs, openModal],
+  );
+
   // SKETCHDIM: a value typed into a double-clicked dimension. A driving one updates its rule (same path, conflict help
   // and Undo as a badge edit); a driven or ordinary edge dimension becomes driving when the value can apply.
   const handleSketchDimValue = useCallback(
@@ -8878,8 +9032,16 @@ export const App: React.FC = () => {
         if (!nativeDxf && lower.endsWith('.svg')) {
           const svgText = await file.text();
           if (getAppUpdateState().status === 'installing') return;
+          // The size is shown in mm before anything is placed (svg-import-kurver-01).
+          const choice = await askSvgSize(file.name, svgText, doc.settings.units);
+          if (!choice) {
+            appendLogs([`Opening "${file.name}" was cancelled.`]);
+            return;
+          }
           const res = importSvgToCadDocument(svgText, file.name.replace(/\.svg$/i, ''), {
             targetUnits: doc.settings.units,
+            dpi: choice.dpi,
+            scaleFactor: choice.scaleFactor,
           });
           const canvas = canvasRef.current;
           res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
@@ -8893,8 +9055,12 @@ export const App: React.FC = () => {
           recordUsageFileOpen('svg');
           writeLogs([
             `Opened "${file.name}" (${drawingCounts(res.entityCount, res.doc.layers.length)}) [Vector SVG].`,
+            ...svgImportSummary(res, (t) => t, (t, v) => trFmt(t, v, 'en'), 'en-US'),
             ...res.warnings.map((w) => `SVGIMPORT warning: ${w}`),
           ], true);
+          if (svgImportHasLosses(res)) {
+            setFileNotice(svgImportSummary(res, (t) => trUi(t, uiLang), (t, v) => trFmt(t, v, uiLang), trUi('en-US', uiLang)).join('\n'));
+          }
           return;
         }
         let opened: CadDocument;
@@ -9136,7 +9302,7 @@ export const App: React.FC = () => {
         );
       }
     },
-    [appendLogs, writeLogs, checkDxf, clearAllCommands, handleAttachImageFile, handleImportPdfFile, handleImportAiFile, placeImportedTab, uiLang],
+    [appendLogs, writeLogs, checkDxf, askSvgSize, clearAllCommands, handleAttachImageFile, handleImportPdfFile, handleImportAiFile, placeImportedTab, uiLang],
   );
 
   // Desktop / RDS file-association boot & macOS Finder open-while-running hook:
@@ -10147,7 +10313,9 @@ export const App: React.FC = () => {
           } else if (e.shiftKey) {
             handleOpenSaveAs();
           } else {
-            handleSaveProject(undefined, false, undefined, undefined, false, true);
+            // A text typed in Properties was just put in the drawing (see DraftTextField): save the drawing as it is now.
+            const latest = tabsRef.current.find((t) => t.tabId === currentTab.tabId) ?? currentTab;
+            handleSaveProject(undefined, false, undefined, latest, false, true);
           }
           return;
         }
@@ -10739,6 +10907,7 @@ export const App: React.FC = () => {
       }}
     >
       {dxfDialog}
+      {svgDialog}
       {welcome && showingWelcome && (
         <QuickSetup usageCounterEnabled={usageCounterEnabled} onDisableUsage={() => handleUpdateUsageCounterEnabled(false)}
           value={welcome.draft} manual={welcome.manual} onChange={draft => setWelcome({...welcome, draft})}
@@ -10849,28 +11018,7 @@ export const App: React.FC = () => {
         style={{ display: 'none' }}
         onChange={(e) => {
           const f = e.target.files?.[0];
-          if (f) {
-            const targetUnits = doc.settings.units;
-            void f.text().then((svgText) => {
-              const res = importSvgToCadDocument(svgText, f.name.replace(/\.svg$/i, ''), { targetUnits });
-              commitDocChange((d) => {
-                const merged: CadDocument = {
-                  ...d,
-                  layers: [
-                    ...d.layers,
-                    ...res.doc.layers.filter((nl) => !d.layers.some((el) => el.name === nl.name)),
-                  ],
-                  entities: [...d.entities, ...res.doc.entities],
-                };
-                return d.settings.enforcePure2D ? enforcePure2DDocument(merged).doc : merged;
-              }, true);
-              recordUsageFileOpen('svg');
-              appendLogs([
-                `SVGIMPORT: Imported "${f.name}" (${res.entityCount} ${res.entityCount === 1 ? 'entity' : 'entities'}, ${res.layersCreated.length} ${res.layersCreated.length === 1 ? 'layer' : 'layers'}).`,
-                ...res.warnings.map((w) => `SVGIMPORT warning: ${w}`),
-              ]);
-            });
-          }
+          if (f) void handleSvgImportFile(f);
           e.target.value = '';
         }}
       />
@@ -11049,7 +11197,8 @@ export const App: React.FC = () => {
         }}
         onExportDxf={() => {
           showAcademyFilmForButtonRef.current('DXFOUT');
-          void exportWithNestChoice('dxf', (sheets) => handleExportDxf(sheets));
+          // The packed sheets of a nest are a cutting file: no new question (dxf-xref-tab-01).
+          void exportWithNestChoice('dxf', (sheets) => handleExportDxf(sheets, !sheets));
         }}
         onExportSvg={() => void exportWithNestChoice('svg', (sheets) => handleExportSvg(sheets))}
         onExportPng={handleExportPng}
@@ -11250,6 +11399,7 @@ export const App: React.FC = () => {
             dockFlyout={!panelPinned.props && !isNarrowViewport}
             dockControls={propsDockControls}
             showCutListMeta={isFeatureEnabled('cam_nesting', showPreviewFeatures)}
+            editFocusRequest={propsEditFocus}
           />
         )}
 
@@ -11463,6 +11613,7 @@ export const App: React.FC = () => {
           onUpdateConstraint={handleUpdateConstraint}
           onDeleteConstraint={handleDeleteConstraint}
           onSketchDimValue={isFeatureEnabled('sketch_dimensions', showPreviewFeatures) ? handleSketchDimValue : undefined}
+          onDoubleClickEdit={handleDoubleClickEdit}
           onSketchDimMakeDriven={isFeatureEnabled('sketch_dimensions', showPreviewFeatures) ? handleSketchDimMakeDriven : undefined}
           constraintFocusRequest={constraintFocusRequest}
           onSelectedConstraintChange={setCanvasSelectedConstraintId}

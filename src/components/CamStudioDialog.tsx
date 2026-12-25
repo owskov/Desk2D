@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { isBBoxValid, Point2D, pt } from '@geom/index';
 import { CadDocument, CadEntity, entityBBox, isEntityVisible, trBi, type AppLanguage } from '@core/index';
 import { writeDxf } from '@dxf/index';
-import { exportDocumentToSvg } from '@export/index';
+import { exportDocumentToSvg, svgConstructionLinesLeftOutText } from '@export/index';
 import {
   applyKerfToolpathPlan,
   CAM_KERF_LAYER,
@@ -652,11 +652,16 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       onDownloadText(
         `${base}.svg`,
         // curves within 0.002 mm (the SVG exporter alone flattens big arcs by more than a laser kerf)
-        exportDocumentToSvg({ ...cutDoc, entities: densifyCurvesForCutFile(doc, cutDoc.entities) }, { theme: 'light', background: false, minCoordinateDecimals: 8 }),
+        exportDocumentToSvg({ ...cutDoc, entities: densifyCurvesForCutFile(doc, cutDoc.entities) }, { theme: 'light', background: false, minCoordinateDecimals: 8, constructionLines: false }),
         'image/svg+xml',
       );
     const exported = camCutFileExportedText(ids.size, kind.toUpperCase(), kerfCount > 0, units, fileSkip.length, uiLang);
-    setCamMsg(duplicateMsg ? `${exported} ⚠ ${duplicateMsg}` : exported);
+    // XLINE / RAY are never in the cut scope: say so when the scope holds some, instead of leaving them out silently.
+    const construction = doc.entities.filter(
+      (e) => (e.type === 'xline' || e.type === 'ray') && isEntityVisible(e, doc) && (effectiveMode !== 'selection' || selectedIds.has(e.id)),
+    ).length;
+    const parts = [exported, ...(construction > 0 ? [svgConstructionLinesLeftOutText(construction, uiLang)] : [])].join(' ');
+    setCamMsg(duplicateMsg ? `${parts} ⚠ ${duplicateMsg}` : parts);
   };
 
   const applyKerf = (width: number = kerfW) => {

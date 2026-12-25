@@ -18,7 +18,7 @@ import { inspectDxfExport, summarizeDxfExportSimplifications, writeDxf, writeDxf
 import { exportMultiDocumentPdf, PdfExportOptions, summarizePdfExportSimplifications } from './multiPagePdf';
 import { exportDocumentToPdf } from './pdfExporter';
 import { deserializeProject, isLargeProject, serializeProject, serializeProjectBlob } from './projectIO';
-import { exportDocumentToSvg } from './svgExporter';
+import { exportDocumentToSvg, svgConstructionLinesNotice } from './svgExporter';
 import { exportTemplateDwt } from './templateIO';
 import { createZipArchive } from './zipPackager';
 
@@ -107,6 +107,8 @@ export function serializeDrawingForFormat(
   format: SaveAsFormat,
   customBaseName?: string,
   lang: AppLanguage = 'en',
+  /** SVG only: `cutFile` true means a file for a cutter (no page rectangle, no construction lines). */
+  options: { cutFile?: boolean } = {},
 ): SerializedDrawingFile {
   const baseName = sanitizeDrawingBaseName(customBaseName ?? doc.name, 'Drawing1');
   if (format === 'dwg') {
@@ -123,7 +125,7 @@ export function serializeDrawingForFormat(
   }
   if (format === 'dxf') {
     const dxfDoc = baseName !== doc.name ? { ...doc, name: baseName } : doc;
-    const dxf = writeDxf(dxfDoc);
+    const dxf = writeDxf(dxfDoc, { xrefsAsBlocks: true });
     const { notes: notices, arrayNotice } = inspectDxfExport(dxfDoc, lang);
     return {
       fileName: `${baseName}.dxf`,
@@ -135,14 +137,17 @@ export function serializeDrawingForFormat(
     };
   }
   if (format === 'svg') {
-    // After NEST (packed parts tagged by nestCopy) a white page rectangle would be cut too: leave it out then.
-    const svg = exportDocumentToSvg(doc, { theme: 'light', background: !doc.entities.some((e) => e.nestCopy?.role === 'part') });
+    // After NEST (packed parts tagged by nestCopy) the SVG is a cutting file: a white page rectangle would be cut too,
+    // and so would construction lines. Leave both out then.
+    const cutFile = options.cutFile ?? doc.entities.some((e) => e.nestCopy?.role === 'part');
+    const svg = exportDocumentToSvg(doc, { theme: 'light', background: !cutFile, constructionLines: !cutFile });
+    const construction = svgConstructionLinesNotice(doc, cutFile, lang);
     return {
       fileName: `${baseName}.svg`,
       bytes: textEncoder.encode(svg),
       mimeType: 'image/svg+xml',
       format: 'svg',
-      notices: [],
+      notices: construction ? [construction] : [],
     };
   }
   if (format === 'dwt') {
@@ -202,7 +207,7 @@ export async function serializeDrawingBlobForFormat(
   if (format === 'dxf') {
     return {
       fileName: `${baseName}.dxf`,
-      blob: await writeDxfBlobAsync(named, { isMemoryExhausted: opts.isMemoryExhausted }),
+      blob: await writeDxfBlobAsync(named, { isMemoryExhausted: opts.isMemoryExhausted, xrefsAsBlocks: true }),
       mimeType: 'application/dxf',
       format: 'dxf',
       notices: summarizeDxfExportSimplifications(named, opts.lang),
@@ -217,7 +222,7 @@ export async function serializeDrawingBlobForFormat(
       notices: [],
     };
   }
-  const file = serializeDrawingForFormat(doc, format, customBaseName);
+  const file = serializeDrawingForFormat(doc, format, customBaseName, opts.lang);
   return {
     fileName: file.fileName,
     blob: new Blob([file.bytes as unknown as BlobPart], { type: file.mimeType }),
@@ -466,7 +471,7 @@ export function buildBatchFormatZip(
   format: 'dwg' | 'dxf' | 'f2d' | 'svg',
   archiveBaseName?: string,
   lang: AppLanguage = 'en',
-  /** DWG: also put each drawing's .f2d in the archive, which keeps everything the DWG cannot (dwg-xref-tab-01). */
+  /** DWG and DXF: also put each drawing's .f2d in the archive, which keeps everything the file cannot (dwg-xref-tab-01, dxf-xref-tab-01). */
   options: { alsoF2d?: boolean } = {},
 ): BatchExportResult {
   if (tabs.length === 0) {
@@ -478,7 +483,7 @@ export function buildBatchFormatZip(
   const files: Array<{ name: string; data: Uint8Array }> = [];
   const notices: string[] = [];
   const perFile: Array<{ fileName: string; notices: readonly string[] }> = [];
-  const withF2d = options.alsoF2d && format === 'dwg';
+  const withF2d = options.alsoF2d && (format === 'dwg' || format === 'dxf');
   const f2dNames = withF2d ? deduplicateBatchFileNames(tabs.map((t) => ({ baseName: t.doc.name, ext: 'f2d' }))) : [];
 
   for (let i = 0; i < tabs.length; i++) {
