@@ -143,6 +143,7 @@ import {
   auditAndRecoverDocument,
   auditDrawing,
   boundsOfEntities,
+  isPointWindow,
   resolveCommandName,
   type TableEntity,
   attributeDefaultValues,
@@ -1217,7 +1218,7 @@ export interface CommandActionResult {
     | 'superhatch'
     | 'splitParts'
     | 'package';
-  zoomAction?: 'extents' | 'all' | { window: [Point2D, Point2D]; onlyIfClipped?: boolean; restoreViewOnUndo?: boolean } | { factor: number };
+  zoomAction?: 'extents' | 'all' | 'previous' | { window: [Point2D, Point2D]; onlyIfClipped?: boolean; restoreViewOnUndo?: boolean } | { factor: number };
   /** Open this (already normalized, safe-scheme) hyperlink in a new browser tab (GOTOURL › Open link). */
   openUrl?: string;
   exportAction?:
@@ -1805,13 +1806,17 @@ function startCommandInner(
         nextState: {
           name: 'ZOOM',
           step: 0,
-          prompt: 'ZOOM Specify first corner of window or [Extents/All/Window]:',
+          prompt: 'ZOOM Specify first corner of window or [Extents/All/Window/Object/Previous]:',
           options: [
             { label: 'Extents', keyword: 'E' },
             { label: 'All', keyword: 'A' },
             { label: 'Window', keyword: 'W' },
+            { label: 'Object', keyword: 'O' },
+            { label: 'Previous', keyword: 'P' },
           ],
           points: [],
+          // ZOOM O zooms straight to objects that were selected before ZOOM started (noun-first).
+          ...(selectedIds.size > 0 ? { entityIds: [...selectedIds] } : {}),
         },
       };
     case 'ZA':
@@ -3734,12 +3739,12 @@ function handleCommandPointInner(
           nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: 'ZOOM Specify opposite corner:' },
         };
       }
-      // A window only a few pixels wide (or both clicks OSNAP'ed onto the same point) used to be ignored silently.
-      // the canvas ignores windows under 0.001 drawing units (CadCanvas zoomSignal): never log a zoom that did not happen
-      const minSide = Math.max(1e-3, pickTol * 0.25);
+      // Model Space refuses only a window whose corners are one point (two clicks on one spot, or OSNAP pulling both
+      // corners together). Every other window is shown, at most as close as the coordinates allow: the bound
+      // depends on where the window is, never on the current zoom (viewLimits.ts, zoom-meget-smaa-dele-01).
       const dxw = Math.abs(worldPt.x - state.points[0].x), dyw = Math.abs(worldPt.y - state.points[0].y);
       // Paper Space zooms only windows over 8 units each way (the canvas ignores smaller ones): same rule here
-      const tooSmall = doc.activeSpace !== 'model' ? dxw <= 8 || dyw <= 8 : dxw < minSide || dyw < minSide;
+      const tooSmall = doc.activeSpace !== 'model' ? dxw <= 8 || dyw <= 8 : isPointWindow(state.points[0], worldPt);
       if (tooSmall) {
         return {
           nextState: { ...state, prompt: 'ZOOM Specify opposite corner (drag the window larger):' },
@@ -6172,6 +6177,22 @@ function handleCommandPointInner(
 /**
  * Handle typed text / numbers / coordinates / keywords / Enter inside an active command.
  */
+const ZOOM_OBJECT_PROMPT = 'ZOOM Select objects to zoom to, then press Enter:';
+
+/** ZOOM Object: frame the objects' extents like a zoom window (the canvas fits it to the view). */
+function zoomToObjects(doc: CadDocument, ids: Set<string>): CommandActionResult {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const e of doc.entities) {
+    if (!ids.has(e.id)) continue;
+    const b = entityBBox(e, doc);
+    if (![b.minX, b.minY, b.maxX, b.maxY].every(Number.isFinite)) continue;
+    minX = Math.min(minX, b.minX); minY = Math.min(minY, b.minY);
+    maxX = Math.max(maxX, b.maxX); maxY = Math.max(maxY, b.maxY);
+  }
+  if (!Number.isFinite(minX)) return { nextState: null, logs: ['ZOOM: The selected objects have no extents to zoom to.'] };
+  return { nextState: null, selection: ids, zoomAction: { window: [{ x: minX, y: minY }, { x: maxX, y: maxY }] }, logs: ['Zoomed to the selected objects.'] };
+}
+
 export function handleCommandInput(
   state: ActiveCommandState,
   rawInput: string,
@@ -6754,6 +6775,10 @@ function handleCommandInputInner(
           logs: [historyLineCount(chosen.size, 'BLOCK: Selected 1 object — enter block name and base point.', 'BLOCK: Selected {count} objects — enter block name and base point.')],
         };
       }
+      if (state.name === 'ZOOM') {
+        if (chosen.size > 0) return zoomToObjects(doc, chosen);
+        return { nextState: { ...state, prompt: ZOOM_OBJECT_PROMPT }, logs: ['ZOOM: Select at least one object. Esc cancels.'] };
+      }
       if (state.name === 'LIST' && chosen.size === 0) {
         return {
           nextState: { ...state, prompt: LIST_PICK_PROMPT },
@@ -7194,6 +7219,18 @@ function handleCommandInputInner(
   if (state.name === 'ZOOM') {
     if (upper === 'E' || upper === 'EXTENTS') return { nextState: null, zoomAction: 'extents', logs: ['Zoomed to Extents.'] };
     if (upper === 'A' || upper === 'ALL') return { nextState: null, zoomAction: 'all', logs: ['Zoomed All.'] };
+    if (state.points.length === 0 && (upper === 'P' || upper === 'PREVIOUS')) return { nextState: null, zoomAction: 'previous' };
+    if (state.points.length === 0 && (upper === 'O' || upper === 'OBJECT')) {
+      const picked = (state.entityIds ?? []).filter((id) => doc.entities.some((e) => e.id === id));
+      if (picked.length > 0) return zoomToObjects(doc, new Set(picked));
+      return {
+        nextState: {
+          name: 'ZOOM', step: -1, mode: 'SELECT', points: [], entityIds: [],
+          prompt: ZOOM_OBJECT_PROMPT,
+          options: [{ label: 'Done', labelDa: 'Færdig', keyword: 'DONE' }],
+        },
+      };
+    }
     if (upper === 'W' || upper === 'WINDOW') {
       return {
         nextState: {

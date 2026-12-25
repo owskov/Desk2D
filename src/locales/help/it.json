@@ -39,7 +39,7 @@
         "Usa la barra di accesso rapido in alto per creare un nuovo disegno vuoto (+ Nuovo), aprire un file DWG/DXF/F2D, salvare, esportare DWG/PDF o annullare/ripetere.",
         "Passa da una scheda all'altra della barra multifunzione (Inizio, Inserisci, Annota, Parametrico, Vista, Strumenti, Modifica Pro, Output) per accedere a tutti gli strumenti di disegno 2D, oppure digita qualsiasi comando o alias direttamente nella Riga di comando in basso.",
         "Apri più disegni contemporaneamente nella barra delle schede disegno sopra l'area grafica.",
-        "Esamina o modifica la geometria selezionata nel pannello Proprietà a sinistra e gestisci i layer in Gestore proprietà layer a destra.",
+        "Esamina o modifica la geometria selezionata nel pannello Proprietà a sinistra e gestisci i layer in Gestore proprietà layer a destra. Se selezioni più oggetti dello stesso tipo (sei fori, tutti i testi), Proprietà mostra le misure comuni: una sola modifica li cambia tutti in un unico passo di Annulla, e Filtro limita una selezione mista a un tipo.",
         "Hai chiuso un pannello laterale? Rimane una sottile linguetta Proprietà o Layer sul bordo dello schermo: fai clic per riaprirlo. Nell'intestazione del pannello, il pulsante puntina alterna tra fissato (ancorato) e nascondi automaticamente (scorre fuori al passaggio del mouse), mentre il pulsante con le frecce sposta il pannello sul lato opposto.",
         "Attiva o disattiva gli aiuti al disegno (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) e passa tra Spazio modello e i layout di Spazio carta nella Barra di stato in basso."
       ],
@@ -119,6 +119,7 @@
         "Tieni premuto il tasto centrale del mouse e trascina per eseguire il pan della vista (oppure esegui il comando PAN e trascina con il tasto sinistro).",
         "Fai doppio clic sul tasto centrale del mouse — oppure digita ZE / fai clic sul pulsante % di zoom nella Barra di stato — per eseguire Zoom estensioni e adattare l'intero disegno.",
         "Digita ZW (Zoom finestra) e fai clic su due vertici opposti per ingrandire con precisione un dettaglio specifico.",
+        "Digita Z, poi O e seleziona gli oggetti per fare zoom su di essi, oppure P per tornare alla vista precedente. Anche una parte di 0,001 mm può riempire lo schermo; molto lontano da 0,0, la riga di comando indica quando le coordinate limitano lo zoom.",
         "Usa VPORTS nella scheda Vista per suddividere lo Spazio modello in 2 o 4 finestre indipendenti (ad esempio vista completa accanto a una vista di dettaglio)."
       ],
       "tips": [

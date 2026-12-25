@@ -38,7 +38,7 @@
         "Brug værktøjslinjen Hurtig adgang øverst til at oprette en ny tom tegning (+ Ny), åbne en DWG/DXF/F2D-fil, gemme, eksportere DWG/PDF eller fortryde/gentage.",
         "Skift båndfane (Start, Indsæt, Noter, Parametrisk, Visning, Værktøjer, Udvidet, Eksport) for at få adgang til alle 2D-tegneværktøjer, eller skriv enhver kommando eller alias direkte i Kommandolinjen nederst.",
         "Åbn flere tegninger samtidig på tegningsfanelinjen over visningsvinduet.",
-        "Inspicér eller redigér valgt geometri i panelet Egenskaber til venstre og styr lag i Lagstyring til højre.",
+        "Inspicér eller redigér valgt geometri i panelet Egenskaber til venstre og styr lag i Lagstyring til højre. Når flere ens objekter er valgt (seks huller, alle tekster), viser Egenskaber deres fælles mål: én rettelse ændrer dem alle i ét Fortryd-trin, og Filter afgrænser et blandet valg til én type.",
         "Har du lukket et sidepanel? Det efterlader en smal Egenskaber- eller Lag-fane langs skærmkanten — klik på den for at åbne panelet igen. I panelhovedet skifter nåleknappen mellem fastgjort og auto-skjul (glider ud når du peger på kantfanen), og pileknappen flytter panelet til den modsatte side.",
         "Slå tegnehjælpemidler til/fra (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) og skift mellem Modelrum og Papirrum-layouts på statuslinjen nederst."
       ],
@@ -121,6 +121,7 @@
         "Hold den midterste museknap nede og træk for at panorere visningen (eller kør kommandoen PAN og træk med venstre museknap).",
         "Dobbeltklik på den midterste museknap — eller skriv ZE / klik på zoom-%-knappen på statuslinjen — for at køre Zoom alt og tilpasse hele tegningen.",
         "Skriv ZW (Zoom vindue) og klik to hjørner for at zoome tæt ind på en bestemt detalje.",
+        "Skriv Z og derefter O og vælg objekter for at zoome til dem, eller P for at gå tilbage til den forrige visning. Selv en del på 0,001 mm kan fylde skærmen; meget langt fra 0,0 siger kommandolinjen, når koordinaterne sætter grænsen.",
         "Brug VPORTS på fanen Visning til at opdele Modelrum i 2 eller 4 uafhængige visningsvinduer (fx fuldt overblik side om side med en detaljevisning)."
       ],
       "tips": [
