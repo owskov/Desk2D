@@ -731,7 +731,7 @@
       "steps": [
         "Açık her pencerenin kendine ait yalıtılmış bir otomatik kaydetme yuvası vardır (birden çok sekme ve Windows RDS çok kullanıcılı sunucular için güvenlidir).",
         "Küçük ve orta boyutlu çizimler tarayıcı depolamasına hızla otomatik kaydedilir; büyük çizimler (4.000+ üst düzey nesne veya 12.000+ blok nesnesi) yazma ve kaydırma hiç takılmasın diye otomatik olarak eşzamansız IndexedDB otomatik kaydetmesine geçer.",
-        "Bir pencere kaydedilmemiş değişikliklerle beklenmedik şekilde kapanırsa, bir sonraki açılışta Çizim sekmeleri çubuğundaki Otomatik kaydı geri yükle'ye tıklayın.",
+        "Bir pencere kaydedilmemiş değişikliklerle beklenmedik şekilde kapanırsa, bir sonraki açılışta başlangıç kartı önce kaydedilmemiş çizimleri gösterir: Tümünü geri yükle’ye veya bir satırdaki Geri yükle’ye tıklayın. Sil’i seçip onaylamadığınız sürece hiçbir şey silinmez; çizim sekmesi çubuğundaki düğme listeyi yeniden gösterir.",
         "Büyük çizimler 2B uzamsal BVH dizini, stile göre gruplanmış Canvas2D çizimi, görüş alanı ayıklama (frustum culling) ve çift katmanlı çizim alanı güncellemeleri kullanır; böylece imleç gezdirme, yakalama, kaydırma ve yakınlaştırma akıcı kalır."
       ],
       "tips": [

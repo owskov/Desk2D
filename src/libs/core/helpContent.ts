@@ -541,7 +541,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     steps: [
       'Every open window has its own isolated autosave slot (safe for multiple tabs and Windows RDS multi-user servers).',
       'Small and medium drawings autosave rapidly to browser storage; large drawings (4,000+ top-level entities or 12,000+ block entities) automatically switch to asynchronous IndexedDB autosave so typing and panning never stall.',
-      'If a window closes unexpectedly with unsaved changes, click Restore Autosave in the Drawing Tabs bar on your next launch.',
+      'If a window closes unexpectedly with unsaved changes, your next launch shows the unsaved drawings first on the start card: click Restore all, or Restore on one line. Nothing is deleted unless you choose Discard and confirm; the button in the Drawing Tabs bar shows the list again.',
       'Large drawings use a 2D spatial BVH index, style-batched Canvas2D rendering, frustum culling, and dual-layer canvas updates so hovering, snapping, panning, and zooming stay smooth.',
     ],
     tips: [

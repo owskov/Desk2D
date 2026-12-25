@@ -732,7 +732,7 @@
       "steps": [
         "Ogni finestra aperta dispone del proprio slot isolato di salvataggio automatico (sicuro con più schede e server Windows RDS multi-utente).",
         "I disegni piccoli e medi eseguono un salvataggio automatico rapido nella memoria del browser; i disegni grandi (oltre 4.000 entità di primo livello o oltre 12.000 entità di blocco) passano automaticamente al salvataggio asincrono su IndexedDB così che digitazione e pan non si blocchino mai.",
-        "Se una finestra si chiude in modo imprevisto con modifiche non salvate, fai clic su Ripristina salvataggio automatico nella barra delle schede disegno al riavvio successivo.",
+        "Se una finestra si chiude in modo imprevisto con modifiche non salvate, al riavvio successivo la scheda iniziale mostra per primi i disegni non salvati: fai clic su Ripristina tutti oppure su Ripristina in una riga. Non viene eliminato nulla a meno che tu non scelga Elimina e confermi; il pulsante nella barra delle schede disegno mostra di nuovo l’elenco.",
         "I disegni di grandi dimensioni usano un indice spaziale BVH 2D, rendering Canvas2D raggruppato per stile, culling del frustum e aggiornamenti canvas a doppio livello per mantenere fluidi passaggio del mouse, snap, pan e zoom."
       ],
       "tips": [

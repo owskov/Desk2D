@@ -48,8 +48,10 @@ export function StartupFields({ value, onChange, compact }: Props & { compact?: 
   </div>;
 }
 
-export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSkip, usageCounterEnabled, onDisableUsage }: Props & {
+export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSkip, usageCounterEnabled, onDisableUsage, recovery }: Props & {
   usageCounterEnabled: boolean;
+  /** gendan-besked-01: unsaved work found at start, shown first. */
+  recovery?: React.ReactNode;
   onDisableUsage: () => void;
   manual: boolean; onSkip: () => void; onAccept: () => void; onDismiss: (reason: 'outside' | 'cancel') => void }) {
   const box = useRef<HTMLDivElement>(null);
@@ -81,6 +83,7 @@ export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSki
   }, [manual, onDismiss]);
   return <div id="quick-setup" className="quick-setup" role="dialog" aria-labelledby="quick-title" ref={box} onKeyDown={e => e.stopPropagation()}>
     <div className="quick-setup-body">
+      {recovery}
       <h3 id="quick-title">{tr('Quick setup')}</h3>
       <p>{manual
         ? tr('Your open drawings will stay unchanged.')

@@ -644,7 +644,7 @@ describe('recovery copies of one window stay in order', () => {
   it('a background autosave overtaken while it serializes is abandoned, and never reported as the newest copy', async () => {
     const id = 'overtake-test';
     const writes: string[] = [];
-    const write = async (_id: string, _name: string, raw: string | Blob) => {
+    const write = async (_id: string, _name: unknown, raw: string | Blob) => {
       writes.push(String(raw));
       return true;
     };
@@ -737,7 +737,7 @@ describe('recovery copies of one window stay in order', () => {
       expect(saved.get('tabB')).toBe(2);
       // Stored: the revisions are recorded, so the next autosave does not write the same drawings again.
       const stored: Array<string | Blob> = [];
-      const store = async (_id: string, _name: string, raw: string | Blob) => (stored.push(raw), true);
+      const store = async (_id: string, _name: unknown, raw: string | Blob) => (stored.push(raw), true);
       const written = scheduleLargeAutosaveIdbWrite(id, 'B', async () => '{"rev":3}', () => recordAutosavedRevisions(saved, revs), store);
       await vi.runAllTimersAsync();
       expect(await written).toBe('written');

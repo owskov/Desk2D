@@ -741,7 +741,7 @@
       "steps": [
         "Cada ventana abierta tiene su propia ranura de autoguardado aislada (segura para varias pestañas y servidores Windows RDS multiusuario).",
         "Los dibujos pequeños y medianos se autoguardan rápidamente en el almacenamiento del navegador; los dibujos grandes (más de 4000 entidades de nivel superior o más de 12 000 entidades de bloque) cambian automáticamente al autoguardado asíncrono en IndexedDB para que escribir y encuadrar nunca se bloqueen.",
-        "Si una ventana se cierra de forma inesperada con cambios sin guardar, haz clic en Restaurar autoguardado en la barra de pestañas de dibujo al volver a iniciar.",
+        "Si una ventana se cierra de forma inesperada con cambios sin guardar, la tarjeta de inicio muestra primero los dibujos sin guardar al volver a iniciar: haga clic en Restaurar todo o en Restaurar en una línea. No se elimina nada a menos que elija Descartar y lo confirme; el botón de la barra de pestañas de dibujo vuelve a mostrar la lista.",
         "Los dibujos grandes emplean un índice espacial BVH 2D, renderizado Canvas2D agrupado por estilos, recorte por frustum y actualizaciones en doble capa de lienzo para mantener fluidos el puntero, las referencias, el encuadre y el zoom."
       ],
       "tips": [
