@@ -3889,8 +3889,11 @@ const HelpModal: React.FC<{
   const listedSections = fullList ? visibleSections : visibleSections.slice(0, 3);
 
   // The function shown in the answer card: the user's pick, else the best search answer, else the first in the list.
+  // When Preview is off and a Preview tool outscores every Core match (e.g. searching "separate parts" / "opdel" -> Split Parts),
+  // surface the Preview tool first instead of a weak unrelated Core fallback!
+  const previewBeatsCore = Boolean(previewHits[0] && (!fnSearch.best || previewHits[0].score > fnSearch.best.score));
   const fallback = isSearching
-    ? fnSearch.best?.fn ?? previewHits[0]?.fn
+    ? (previewBeatsCore ? previewHits[0]?.fn : fnSearch.best?.fn ?? previewHits[0]?.fn)
     : visibleSections[0]?.items[0]?.fn;
   const pickedFn = picked ? fnById.get(picked.id) ?? previewHits.find((h) => h.fn.id === picked.id)?.fn : undefined;
   const cardFnBase = pickedFn ?? fallback;
@@ -4106,17 +4109,22 @@ const HelpModal: React.FC<{
     ? (fnSearch.best ? 1 : 0) + fnSearch.alternatives.length + fnSearch.more.length + previewHits.length
     : functions.length;
   const liveText = isSearching
-    ? fnSearch.best
-      ? trFmt('Best answer: {name}. {where}', {
-        name: withoutEndStop(fnSearch.best.fn.name),
-        where: fnSearch.best.fn.places[0] ? placeSteps(fnSearch.best.fn.places[0], placeCtx, fnSearch.best.fn.name).join(' › ') : '',
+    ? previewBeatsCore && previewHits[0]
+      ? trFmt('Only with Preview features: {name}. {where}', {
+        name: withoutEndStop(previewHits[0].fn.name),
+        where: previewHits[0].fn.places[0] ? placeSteps(previewHits[0].fn.places[0], { ...placeCtx, showPreviewFeatures: true }, previewHits[0].fn.name).join(' › ') : '',
       }, helpLang)
-      : previewHits[0]
-        ? trFmt('Only with Preview features: {name}. {where}', {
-          name: withoutEndStop(previewHits[0].fn.name),
-          where: previewHits[0].fn.places[0] ? placeSteps(previewHits[0].fn.places[0], { ...placeCtx, showPreviewFeatures: true }, previewHits[0].fn.name).join(' › ') : '',
+      : fnSearch.best
+        ? trFmt('Best answer: {name}. {where}', {
+          name: withoutEndStop(fnSearch.best.fn.name),
+          where: fnSearch.best.fn.places[0] ? placeSteps(fnSearch.best.fn.places[0], placeCtx, fnSearch.best.fn.name).join(' › ') : '',
         }, helpLang)
-        : __tr("No function matched.")
+        : previewHits[0]
+          ? trFmt('Only with Preview features: {name}. {where}', {
+            name: withoutEndStop(previewHits[0].fn.name),
+            where: previewHits[0].fn.places[0] ? placeSteps(previewHits[0].fn.places[0], { ...placeCtx, showPreviewFeatures: true }, previewHits[0].fn.name).join(' › ') : '',
+          }, helpLang)
+          : __tr("No function matched.")
     : '';
   const filters: Array<[HelpFnFilter, string]> = [
     ['all', __tr("All")],
@@ -4239,9 +4247,16 @@ const HelpModal: React.FC<{
               ))}
               {isSearching && (
                 <>
+                  {previewBeatsCore && previewHits.length > 0 && (
+                    <section className="help-fn-section" aria-label={__tr("Only with Preview features (off now)")}>
+                      <h4 className="help-section-heading">{__tr("Only with Preview features (off now)")}</h4>
+                      <p className="help-card-note">{__tr("These tools are Preview features. Turn on Preview features in Settings to get their buttons.")}</p>
+                      <div className="help-fn-list single">{previewHits.map((h) => rowFor(h.fn))}</div>
+                    </section>
+                  )}
                   {fnSearch.best ? (
                     <section className="help-fn-section help-fn-best" aria-label={__tr("Best answer")}>
-                      <h4 className="help-section-heading">{__tr("Best answer")}</h4>
+                      <h4 className="help-section-heading">{previewBeatsCore ? __tr("Or did you mean") : __tr("Best answer")}</h4>
                       <div className="help-fn-list single">{rowFor(fnSearch.best.fn)}</div>
                     </section>
                   ) : previewHits.length === 0 && (
@@ -4256,7 +4271,7 @@ const HelpModal: React.FC<{
                       <div className="help-fn-list single">{fnSearch.alternatives.map((h) => rowFor(h.fn))}</div>
                     </section>
                   )}
-                  {previewHits.length > 0 && (
+                  {!previewBeatsCore && previewHits.length > 0 && (
                     <section className="help-fn-section" aria-label={__tr("Only with Preview features (off now)")}>
                       <h4 className="help-section-heading">{__tr("Only with Preview features (off now)")}</h4>
                       <p className="help-card-note">{__tr("These tools are Preview features. Turn on Preview features in Settings to get their buttons.")}</p>

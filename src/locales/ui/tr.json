@@ -10180,5 +10180,19 @@
   "log::FILLET: Applied radius {v0} between circles.": "FILLET: Daireler arasına {v0} yarıçapı uygulandı.",
   "log::FILLET: Applied radius {v0} between circles (removed {v1} invalidated constraint(s)).": "FILLET: Daireler arasına {v0} yarıçapı uygulandı (geçersiz hale gelen {v1} kısıtlama kaldırıldı).",
   "log::FILLET: Applied radius {v0} between arcs.": "FILLET: Yaylar arasına {v0} yarıçapı uygulandı.",
-  "log::FILLET: Applied radius {v0} between arcs (removed {v1} invalidated constraint(s)).": "FILLET: Yaylar arasına {v0} yarıçapı uygulandı (geçersiz hale gelen {v1} kısıtlama kaldırıldı)."
+  "log::FILLET: Applied radius {v0} between arcs (removed {v1} invalidated constraint(s)).": "FILLET: Yaylar arasına {v0} yarıçapı uygulandı (geçersiz hale gelen {v1} kısıtlama kaldırıldı).",
+  "{v0} part": "{v0} parça",
+  "{v0} parts": "{v0} parça",
+  "{v0} pc": "{v0} adet",
+  "{v0} pcs": "{v0} adet",
+  "Border frame": "Pafta çerçevesi",
+  "Parts list": "Parça listesi",
+  "Held out:": "Hariç tutulan:",
+  "Included as part:": "Parça olarak dahil:",
+  "Include {v0}": "{v0} dahil et",
+  "Hold out {v0}": "{v0} hariç tut",
+  "Sheet note applied: {v0}": "Sayfa notu uygulandı: {v0}",
+  "Ambiguous text \"{v0}\" — choose:": "Belirsiz metin \"{v0}\" — seçin:",
+  "{v0} part needs a choice for ambiguous text.": "{v0} parçada belirsiz metin var — aşağıdan seçin.",
+  "{v0} parts need a choice for ambiguous text.": "{v0} parçada belirsiz metin var — aşağıdan seçin."
 }

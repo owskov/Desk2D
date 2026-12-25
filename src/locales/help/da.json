@@ -1308,11 +1308,14 @@
         "stykliste",
         "zip",
         "laser",
-        "cnc"
+        "cnc",
+        "del op i emner",
+        "del op",
+        "ordreblad"
       ],
       "steps": [
         "Åbn en tegning med flere emner (eller klik Eksport / Værktøjer → Opdel emner, eller skriv SPLITPARTS / SPLIT) og slip valgfrit eksterne DXF/DWG/F2D/SVG-kundefiler direkte ind i studiet.",
-        "Gennemgå fundne emner og farvekodede tekstkoblinger på det interaktive fuldskærmskort: rul for at zoome mod markøren, træk baggrunden eller hold midterste museknap for panorering, og brug Vis alle / Zoom til valgte. Klik på en emnerække (eller bladr med ↑/↓) for at zoome ind på emnet med fremhævning og nærbillede af linjerne nøjagtigt som tegnet, inkl. mål, antal huller, matchede tekster og egenskaber; klik Alle emner (eller tryk Esc) for at vende tilbage til hele arket; endnu et Esc lukker Opdel emner. Tryk Mellemrum på en række for at markere den til sammenlægning, og bladr til andre rækker med Mellemrum for at tilføje dem. Ctrl+klik 2+ emner for at flette dem, klik på et tekstmærke for at omtildele det, eller slå omsluttende tegningsrammer til/fra.",
+        "Tegningsrammer og tegningshoveder holdes ude som standard og vises øverst med ét klik til at tage dem med igen; huller bliver i det emne, de ligger i, arknoter om materiale og tykkelse gælder alle emner uden egen angivelse, og tvetydig tekst spørger i stedet for at gætte. Tjek antal emner og antal styk før eksport, ret navn, antal, materiale eller tykkelse i listen, og inspicér emner på kortet (rul for at zoome, træk baggrunden for at panorere, klik på en række eller brug ↑/↓ for nærbillede, Esc viser alle emner).",
         "Under Detektion & Kunderegler justeres gruppering (Auto konturer + huller, Nærhedsgrupper, Blokreferencer eller Efter lag), lagfiltre, tekstsøgeretning og fortolkningstilstand (Smart Auto DK/EN/DE, Skilletegn eller Brugerdefineret regex) — og gem genanvendelige Kundeprofiler.",
         "Under Egenskaber & Eksport vælger du, om materiale- og antalstekst ved emnerne skal slettes helt, fjernes fra skæregeometrien og flyttes til dit valgte brugerdefinerede egenskabsfelt (gemmes i DXF $CUSTOMPROPERTY og F2D customProperties), eller flyttes til et graveringslag.",
         "Tilpas filnavnsskabelonen (fx {part}_{material}_{thickness}_{qty}x), origojustering (0,0), og eksportér som ZIP-arkiv med Excel BOM CSV, gem direkte i en lokal mappe, eller åbn de opdelte emner som Desk2D-faner."

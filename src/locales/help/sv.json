@@ -1298,11 +1298,15 @@
         "stycklista",
         "zip",
         "laser",
-        "cnc"
+        "cnc",
+        "dela upp i delar",
+        "dela upp delar",
+        "separera delar",
+        "orderblad"
       ],
       "steps": [
         "Öppna en ritning med flera detaljer (eller klicka på Utdata / Verktyg → Dela upp detaljer, eller skriv SPLITPARTS / SPLIT) och släpp valfritt externa kundfiler i DXF/DWG/F2D/SVG direkt i studion.",
-        "Granska hittade detaljer och färgkodade textkopplingar på den interaktiva helskärmskartan: skrolla för att zooma mot markören, dra bakgrunden eller håll mittenknappen för att panorera och använd Anpassa alla / Zooma till markerade. Klicka på en detaljrad (eller stega med ↑/↓) för att zooma in på den detaljen med markering och närbild exakt som ritad, komplett med mått, antal hål, matchade texter och egenskaper; klicka på Alla detaljer (eller tryck Esc) för att återgå till hela arket; ett andra Esc stänger Dela upp detaljer. Tryck mellanslag på en rad för att märka den för sammanslagning, stega till andra rader och tryck mellanslag för att lägga till dem. Ctrl-klicka på 2+ detaljer för att slå ihop dem, klicka på valfri textbricka för att omfördela den eller slå av/på omslutande ritningsramar.",
+        "Ritningsramar och ritningshuvuden hålls ute som standard och visas överst med ett klick för att ta med dem igen; hål hör till sin detalj, arknoteringar om material och tjocklek gäller detaljer utan egen uppgift och tvetydig text frågar innan export. Kontrollera antal detaljer och antal st, ändra namn, antal, material eller tjocklek i listan och granska detaljer på kartan (skrolla för att zooma, dra bakgrunden för att panorera, klicka på en rad eller använd ↑/↓ för närbild, Esc återgår till alla detaljer).",
         "Under Detektering & Regler finjusterar du gruppering (Auto konturer + hål, Närhetskluster, Blockinfogningar eller Per lager), lagerfilter, textsökningsriktning och tolkningsläge (Smart Auto DK/EN/DE, Avgränsare eller Eget regex) — spara sedan återanvändbara kundprofiler.",
         "Under Egenskaper & Export väljer du om material- och antalstext bredvid detaljer ska raderas helt, tas bort från skärgeometrin och flyttas till valt fritt egenskapsfält (lagras i DXF $CUSTOMPROPERTY och F2D customProperties), eller flyttas till ett graveringslager.",
         "Anpassa filnamnsmallen (t.ex. {part}_{material}_{thickness}_{qty}x), origojustering (0,0) och exportera som ZIP-arkiv med Excel-stycklista (CSV), spara direkt till en lokal mapp eller öppna uppdelade detaljer som Desk2D-flikar."

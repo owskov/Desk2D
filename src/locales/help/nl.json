@@ -1323,11 +1323,14 @@
         "stuklijst",
         "zip",
         "laser",
-        "cnc"
+        "cnc",
+        "in onderdelen splitsen",
+        "onderdelen scheiden",
+        "orderblad"
       ],
       "steps": [
         "Open een tekening met meerdere onderdelen (of klik op Uitvoer / Extra → Onderdelen splitsen, of typ SPLITPARTS / SPLIT) en sleep optioneel externe DXF/DWG/F2D/SVG-bestanden van klanten direct in de studio.",
-        "Controleer de herkende onderdelen en kleurgecodeerde tekstkoppelingen op de interactieve overzichtskaart op volledig scherm: scroll om naar de cursor toe te zoomen, sleep de achtergrond of houd de middelste muisknop ingedrukt om te pannen en gebruik Alles passend / Zoomen naar selectie. Klik op een onderdeelrij (of stap met ↑/↓) om op dat onderdeel in te zoomen met markering en een close-up van de lijnen precies zoals getekend, met afmetingen, aantal gaten, gekoppelde teksten en eigenschappen; klik op Alle onderdelen (of druk op Esc) om terug te gaan naar het hele blad; een tweede Esc sluit Onderdelen splitsen. Druk op Spatie op een rij om deze voor samenvoegen te markeren, stap naar andere rijen en druk op Spatie om ze toe te voegen. Ctrl-klik op 2+ onderdelen om ze samen te voegen, klik op een tekstbadge om deze opnieuw toe te wijzen, of schakel omliggende tekeningkaders aan/uit.",
+        "Tekenkaders en titelblokken worden standaard buitengesloten en bovenaan getoond met één klik om ze weer op te nemen; gaten blijven bij hun onderdeel, bladnotities voor materiaal en dikte gelden voor onderdelen zonder eigen opgave en onduidelijke tekst vraagt je om een keuze vóór export. Controleer het aantal onderdelen en stuks, wijzig naam, aantal, materiaal of dikte in de lijst en bekijk onderdelen op de kaart (scroll om te zoomen, sleep de achtergrond om te pannen, klik op een rij of gebruik ↑/↓ voor detailweergave, Esc toont alle onderdelen).",
         "Stel onder Detectie & Regels de groepering (Auto Contouren + Gaten, Nabijheidsclusters, Blokinvoegingen of Per laag), laagfilters, zoekrichting voor tekst en parseermodus (Slim Auto DK/EN/DE, Scheidingsteken of Aangepaste Regex) in — en sla herbruikbare Klantprofielen op.",
         "Kies onder Eigenschappen & Export of materiaal- en aantalteksten naast onderdelen volledig worden verwijderd, uit de snijgeometrie worden gehaald en naar je gekozen vrije aangepaste eigenschappenveld worden verplaatst (opgeslagen in DXF $CUSTOMPROPERTY en F2D customProperties), of naar een graveerlaag worden verplaatst.",
         "Pas het bestandsnaamsjabloon aan (bijv. {part}_{material}_{thickness}_{qty}x) en de oorsprongsuitlijning (0,0), en exporteer als ZIP-archief met Excel-stuklijst-CSV, sla direct op in een lokale map of open gesplitste onderdelen als Desk2D-tabbladen."

@@ -10181,5 +10181,19 @@
   "log::FILLET: Applied radius {v0} between circles.": "FILLET: 已在两圆之间应用半径 {v0}。",
   "log::FILLET: Applied radius {v0} between circles (removed {v1} invalidated constraint(s)).": "FILLET: 已在两圆之间应用半径 {v0}（已删除 {v1} 个失效约束）。",
   "log::FILLET: Applied radius {v0} between arcs.": "FILLET: 已在两段圆弧之间应用半径 {v0}。",
-  "log::FILLET: Applied radius {v0} between arcs (removed {v1} invalidated constraint(s)).": "FILLET: 已在两段圆弧之间应用半径 {v0}（已删除 {v1} 个失效约束）。"
+  "log::FILLET: Applied radius {v0} between arcs (removed {v1} invalidated constraint(s)).": "FILLET: 已在两段圆弧之间应用半径 {v0}（已删除 {v1} 个失效约束）。",
+  "{v0} part": "{v0} 个零件",
+  "{v0} parts": "{v0} 个零件",
+  "{v0} pc": "{v0} 件",
+  "{v0} pcs": "{v0} 件",
+  "Border frame": "图框",
+  "Parts list": "明细表",
+  "Held out:": "已排除：",
+  "Included as part:": "已作为零件包含：",
+  "Include {v0}": "包含 {v0}",
+  "Hold out {v0}": "排除 {v0}",
+  "Sheet note applied: {v0}": "已应用图纸注释：{v0}",
+  "Ambiguous text \"{v0}\" — choose:": "文本“{v0}”存在歧义 — 请选择：",
+  "{v0} part needs a choice for ambiguous text.": "{v0} 个零件的文本存在歧义 — 请在下方选择。",
+  "{v0} parts need a choice for ambiguous text.": "{v0} 个零件的文本存在歧义 — 请在下方选择。"
 }

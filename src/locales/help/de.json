@@ -1320,11 +1320,14 @@
         "stückliste",
         "zip",
         "laser",
-        "cnc"
+        "cnc",
+        "in teile aufteilen",
+        "teile aufteilen",
+        "bestellblatt"
       ],
       "steps": [
         "Öffnen Sie eine Mehrteil-Zeichnung (oder klicken Sie auf Ausgabe / Extras → Teile trennen bzw. geben Sie SPLITPARTS / SPLIT ein) und ziehen Sie optional externe Kunden-DXF-/-DWG-/-F2D-/-SVG-Dateien direkt ins Studio.",
-        "Prüfen Sie erkannte Teile und farblich codierte Textzuordnungen auf der interaktiven Vollbild-Übersichtskarte: Scrollen Sie zum Zoomen auf den Cursor, ziehen Sie den Hintergrund oder halten Sie die mittlere Maustaste für Pan und nutzen Sie „Alle einpassen“ / „Auf Auswahl zoomen“. Klicken Sie eine Teilezeile an (oder wechseln Sie mit ↑/↓), um mit Hervorhebung und einer Detailansicht exakt gezeichneter Linien samt Maßen, Bohrungszahl, zugeordneten Texten und Eigenschaften auf das Teil zu zoomen; klicken Sie auf „Alle Teile“ (oder drücken Sie Esc), um zur gesamten Tafel zurückzukehren; ein zweites Esc schließt „Teile trennen“. Drücken Sie die Leertaste auf einer Zeile, um sie zum Zusammenführen zu markieren, gehen Sie zu weiteren Zeilen und fügen Sie diese mit der Leertaste hinzu. Mit Ctrl+Klick auf 2 oder mehr Teile führen Sie diese zusammen, ein Klick auf eine Textplakette weist sie neu zu, und umschließende Zeichnungsrahmen lassen sich umschalten.",
+        "Zeichnungsrahmen und Schriftfelder werden standardmäßig ausgeschlossen und oben mit einem Klick wieder einbeziehbar angezeigt; Bohrungen bleiben bei ihrem Teil, Blatthinweise zu Werkstoff und Dicke gelten für Teile ohne eigene Angabe, und mehrdeutiger Text fragt vor dem Export nach. Prüfen Sie Teile- und Stückzahl, ändern Sie Name, Menge, Werkstoff oder Dicke in der Liste und prüfen Sie Teile auf der Karte (Scrollen zum Zoomen, Hintergrund ziehen zum Verschieben, Zeile klicken oder ↑/↓ für Detailansicht, Esc zeigt alle Teile).",
         "Passen Sie unter „Erkennung & Regeln“ die Gruppierung (Auto-Konturen + Bohrungen, Näherungscluster, Blockinstanzen oder Nach Layer), Layerfilter, Textsuchrichtung und den Auslesemodus (Smart Auto DK/EN/DE, Trennzeichen oder Eigener Regex) an — und speichern Sie wiederverwendbare Kundenprofile.",
         "Wählen Sie unter „Eigenschaften & Export“, ob Material- und Stückzahltexte neben den Teilen vollständig gelöscht, aus der Schneidgeometrie entfernt und in Ihr gewähltes freies benutzerdefiniertes Eigenschaftsfeld übertragen (gespeichert in DXF $CUSTOMPROPERTY und F2D customProperties) oder auf einen Gravurlayer verschoben werden sollen.",
         "Passen Sie die Dateinamenvorlage (z. B. {part}_{material}_{thickness}_{qty}x) sowie die Ursprungsausrichtung (0,0) an und exportieren Sie als ZIP-Archiv samt Excel-Stückliste (CSV), speichern Sie direkt in einen lokalen Ordner oder öffnen Sie getrennte Teile als Desk2D-Registerkarten."

@@ -1251,11 +1251,15 @@
         "bom",
         "zip",
         "laser",
-        "cnc"
+        "cnc",
+        "separa parti",
+        "dividi in parti",
+        "separa pezzi",
+        "foglio ordine"
       ],
       "steps": [
         "Apri un disegno multi-parte (oppure fai clic su Output / Strumenti → Dividi parti, o digita SPLITPARTS / SPLIT) e trascina eventualmente file esterni cliente DXF/DWG/F2D/SVG direttamente nello studio.",
-        "Verifica le parti rilevate e i collegamenti testo codificati a colori nella mappa interattiva a schermo intero: usa la rotella per lo zoom verso il cursore, trascina lo sfondo o tieni premuto il tasto centrale del mouse per il pan e usa Adatta tutto / Inquadra selezione. Fai clic su una riga parte (o scorri con ↑/↓) per ingrandire quella parte con evidenziazione e vista ravvicinata delle sue linee esatte, con dimensioni, numero fori, testi associati e proprietà; fai clic su Tutte le parti (o premi Esc) per tornare all'intero foglio; un secondo Esc chiude Dividi parti. Premi Spazio su una riga per contrassegnarla per l'unione, quindi passa ad altre righe e premi Spazio per aggiungerle. Usa Ctrl+clic su 2 o più parti per unirle, fai clic su qualsiasi badge testo per riassegnarlo oppure attiva/disattiva cornici e squadrature che racchiudono il disegno.",
+        "Riquadri di bordo e cartigli sono esclusi per impostazione predefinita e mostrati in alto con un clic per includerli di nuovo; i fori restano nella propria parte, le note generali di materiale e spessore si applicano alle parti senza valori propri e il testo ambiguo ti chiede di scegliere prima di esportare. Controlla il numero di parti e pezzi, modifica nome, quantità, materiale o spessore nell’elenco e ispeziona le parti sulla mappa (rotella per zoom, trascina lo sfondo per spostare, clicca una riga o usa ↑/↓ per il dettaglio, Esc torna a tutte le parti).",
         "In Rilevamento e regole regola il raggruppamento (Auto contorni + fori, Cluster di prossimità, Istanze blocco o Per layer), i filtri layer, la direzione di ricerca testo e la modalità di analisi (Smart Auto DK/EN/DE, Delimitatore o Regex personalizzata), poi salva Profili cliente riutilizzabili.",
         "In Proprietà ed esportazione scegli se i testi di materiale e quantità accanto alle parti debbano essere eliminati completamente, rimossi dalla geometria di taglio e spostati nel campo proprietà personalizzata scelto (salvato in DXF $CUSTOMPROPERTY e F2D customProperties) oppure spostati su un layer di incisione.",
         "Personalizza il modello nome file (es. {part}_{material}_{thickness}_{qty}x), l'allineamento all'origine (0,0) ed esporta come archivio ZIP con BOM Excel CSV, salva direttamente in una cartella locale o apri le parti divise come schede in Desk2D."

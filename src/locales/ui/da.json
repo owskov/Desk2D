@@ -10172,5 +10172,19 @@
   "log::FILLET: Applied radius {v0} between circles.": "FILLET: Afrunding med radius {v0} oprettet mellem cirkler.",
   "log::FILLET: Applied radius {v0} between circles (removed {v1} invalidated constraint(s)).": "FILLET: Afrunding med radius {v0} oprettet mellem cirkler. Fjernede bindinger: {v1}.",
   "log::FILLET: Applied radius {v0} between arcs.": "FILLET: Afrunding med radius {v0} oprettet mellem buer.",
-  "log::FILLET: Applied radius {v0} between arcs (removed {v1} invalidated constraint(s)).": "FILLET: Afrunding med radius {v0} oprettet mellem buer. Fjernede bindinger: {v1}."
+  "log::FILLET: Applied radius {v0} between arcs (removed {v1} invalidated constraint(s)).": "FILLET: Afrunding med radius {v0} oprettet mellem buer. Fjernede bindinger: {v1}.",
+  "{v0} part": "{v0} emne",
+  "{v0} parts": "{v0} emner",
+  "{v0} pc": "{v0} stk.",
+  "{v0} pcs": "{v0} stk.",
+  "Border frame": "Yderramme",
+  "Parts list": "Stykliste",
+  "Held out:": "Holdt ude:",
+  "Included as part:": "Taget med som emne:",
+  "Include {v0}": "Tag {v0} med igen",
+  "Hold out {v0}": "Hold {v0} ude",
+  "Sheet note applied: {v0}": "Arknote brugt: {v0}",
+  "Ambiguous text \"{v0}\" — choose:": "Tvetydig tekst \"{v0}\" — vælg:",
+  "{v0} part needs a choice for ambiguous text.": "{v0} emne har tvetydig tekst — vælg nedenfor.",
+  "{v0} parts need a choice for ambiguous text.": "{v0} emner har tvetydig tekst — vælg nedenfor."
 }

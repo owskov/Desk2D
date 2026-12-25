@@ -1291,11 +1291,13 @@
         "stykkliste",
         "zip",
         "laser",
-        "cnc"
+        "cnc",
+        "del opp i deler",
+        "ordreblad"
       ],
       "steps": [
         "Åpne en tegning med flere deler (eller klikk Utdata / Verktøy → Del opp deler, eller skriv SPLITPARTS / SPLIT), og slipp eventuelt eksterne kundefiler i DXF/DWG/F2D/SVG rett inn i studioet.",
-        "Gjennomgå gjenkjente deler og fargekodede tekstkoblinger på det interaktive fullskjermkartet: rull for å zoome mot markøren, dra bakgrunnen eller hold midtre museknapp for å panorere, og bruk Tilpass alle / Zoom til valgte. Klikk på en delrad (eller bla med ↑/↓) for å zoome inn på delen med utheving og nærbilde av linjene nøyaktig slik de er tegnet, med størrelse, antall hull, matchede tekster og egenskaper; klikk Alle deler (eller trykk Esc) for å gå tilbake til hele arket; et nytt trykk på Esc lukker Del opp deler. Trykk mellomromstasten på en rad for å merke den for sammenslåing, bla videre og trykk mellomromstasten på flere rader. Ctrl-klikk 2+ deler for å slå dem sammen, klikk på et tekstmerke for å tilordne det på nytt, eller slå av/på omsluttende tegningsrammer.",
+        "Tegningsrammer og tittelfelt holdes ute som standard og vises øverst med ett klikk for å ta dem med igjen; hull forblir i delen de ligger i, arknotater om materiale og tykkelse gjelder deler uten egen angivelse, og tvetydig tekst spør før eksport. Kontroller antall deler og antall stk., rediger navn, antall, materiale eller tykkelse i listen og undersøk deler på kartet (rull for å zoome, dra bakgrunnen for å panorere, klikk en rad eller bruk ↑/↓ for nærbilde, Esc viser alle deler).",
         "Under Gjenkjenning og regler justerer du gruppering (Auto konturer + hull, Nærhetsklynger, Blokkforekomster eller Etter lag), lagfiltre, søkeretning for tekst og tolkingsmodus (Smart Auto DK/EN/DE, Skilletegn eller Egendefinert regex) – og lagrer gjenbrukbare kundeprofiler.",
         "Under Egenskaper og eksport velger du om material- og antallstekst ved delene skal slettes helt, fjernes fra skjæregeometrien og flyttes til ditt valgte egendefinerte egenskapsfelt (lagres i DXF $CUSTOMPROPERTY og F2D customProperties), eller flyttes til et graveringslag.",
         "Tilpass filnavnmalen (f.eks. {part}_{material}_{thickness}_{qty}x) og origojustering (0,0), og eksporter som et ZIP-arkiv med Excel BOM CSV, lagre direkte til en lokal mappe, eller åpne de oppdelte delene som faner i Desk2D."

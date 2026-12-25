@@ -10113,5 +10113,19 @@
   "FILLET: Applied radius {radius} between circles.": "FILLET: Zastosowano promień {radius} między okręgami.",
   "FILLET: Applied radius {radius} between circles ({removed}).": "FILLET: Zastosowano promień {radius} między okręgami ({removed}).",
   "FILLET: Applied radius {radius} between arcs.": "FILLET: Zastosowano promień {radius} między łukami.",
-  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Zastosowano promień {radius} między łukami ({removed})."
+  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Zastosowano promień {radius} między łukami ({removed}).",
+  "{v0} part": "{v0} część",
+  "{v0} parts": "{v0} części",
+  "{v0} pc": "{v0} szt.",
+  "{v0} pcs": "{v0} szt.",
+  "Border frame": "Ramka arkusza",
+  "Parts list": "Lista części",
+  "Held out:": "Pominięto:",
+  "Included as part:": "Uwzględniono jako część:",
+  "Include {v0}": "Uwzględnij: {v0}",
+  "Hold out {v0}": "Pomiń: {v0}",
+  "Sheet note applied: {v0}": "Zastosowano notatkę arkusza: {v0}",
+  "Ambiguous text \"{v0}\" — choose:": "Niejednoznaczny tekst „{v0}” — wybierz:",
+  "{v0} part needs a choice for ambiguous text.": "{v0} część ma niejednoznaczny tekst — wybierz poniżej.",
+  "{v0} parts need a choice for ambiguous text.": "{v0} części ma niejednoznaczny tekst — wybierz poniżej."
 }

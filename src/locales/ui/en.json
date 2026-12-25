@@ -10113,5 +10113,19 @@
   "FILLET: Applied radius {radius} between circles.": "FILLET: Applied radius {radius} between circles.",
   "FILLET: Applied radius {radius} between circles ({removed}).": "FILLET: Applied radius {radius} between circles ({removed}).",
   "FILLET: Applied radius {radius} between arcs.": "FILLET: Applied radius {radius} between arcs.",
-  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Applied radius {radius} between arcs ({removed})."
+  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Applied radius {radius} between arcs ({removed}).",
+  "{v0} part": "{v0} part",
+  "{v0} parts": "{v0} parts",
+  "{v0} pc": "{v0} pc",
+  "{v0} pcs": "{v0} pcs",
+  "Border frame": "Border frame",
+  "Parts list": "Parts list",
+  "Held out:": "Held out:",
+  "Included as part:": "Included as part:",
+  "Include {v0}": "Include {v0}",
+  "Hold out {v0}": "Hold out {v0}",
+  "Sheet note applied: {v0}": "Sheet note applied: {v0}",
+  "Ambiguous text \"{v0}\" — choose:": "Ambiguous text \"{v0}\" — choose:",
+  "{v0} part needs a choice for ambiguous text.": "{v0} part needs a choice for ambiguous text.",
+  "{v0} parts need a choice for ambiguous text.": "{v0} parts need a choice for ambiguous text."
 }

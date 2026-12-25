@@ -10113,5 +10113,19 @@
   "FILLET: Applied radius {radius} between circles.": "FILLET: Raio {radius} aplicado entre círculos.",
   "FILLET: Applied radius {radius} between circles ({removed}).": "FILLET: Raio {radius} aplicado entre círculos ({removed}).",
   "FILLET: Applied radius {radius} between arcs.": "FILLET: Raio {radius} aplicado entre arcos.",
-  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Raio {radius} aplicado entre arcos ({removed})."
+  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Raio {radius} aplicado entre arcos ({removed}).",
+  "{v0} part": "{v0} peça",
+  "{v0} parts": "{v0} peças",
+  "{v0} pc": "{v0} un.",
+  "{v0} pcs": "{v0} uns.",
+  "Border frame": "Moldura da borda",
+  "Parts list": "Lista de peças",
+  "Held out:": "Excluído:",
+  "Included as part:": "Incluído como peça:",
+  "Include {v0}": "Incluir {v0}",
+  "Hold out {v0}": "Excluir {v0}",
+  "Sheet note applied: {v0}": "Nota da folha aplicada: {v0}",
+  "Ambiguous text \"{v0}\" — choose:": "Texto ambíguo \"{v0}\" — escolha:",
+  "{v0} part needs a choice for ambiguous text.": "{v0} peça tem texto ambíguo — escolha abaixo.",
+  "{v0} parts need a choice for ambiguous text.": "{v0} peças têm texto ambíguo — escolha abaixo."
 }

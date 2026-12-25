@@ -10113,5 +10113,19 @@
   "FILLET: Applied radius {radius} between circles.": "FILLET: Brukte radius {radius} mellom sirkler.",
   "FILLET: Applied radius {radius} between circles ({removed}).": "FILLET: Brukte radius {radius} mellom sirkler ({removed}).",
   "FILLET: Applied radius {radius} between arcs.": "FILLET: Brukte radius {radius} mellom buer.",
-  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Brukte radius {radius} mellom buer ({removed})."
+  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Brukte radius {radius} mellom buer ({removed}).",
+  "{v0} part": "{v0} del",
+  "{v0} parts": "{v0} deler",
+  "{v0} pc": "{v0} stk.",
+  "{v0} pcs": "{v0} stk.",
+  "Border frame": "Kantramme",
+  "Parts list": "Stykkliste",
+  "Held out:": "Holdt ute:",
+  "Included as part:": "Tatt med som del:",
+  "Include {v0}": "Ta med {v0}",
+  "Hold out {v0}": "Hold {v0} ute",
+  "Sheet note applied: {v0}": "Arknotat brukt: {v0}",
+  "Ambiguous text \"{v0}\" — choose:": "Tvetydig tekst «{v0}» — velg:",
+  "{v0} part needs a choice for ambiguous text.": "{v0} del har tvetydig tekst — velg nedenfor.",
+  "{v0} parts need a choice for ambiguous text.": "{v0} deler har tvetydig tekst — velg nedenfor."
 }

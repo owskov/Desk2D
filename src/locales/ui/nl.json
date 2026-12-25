@@ -10113,5 +10113,19 @@
   "FILLET: Applied radius {radius} between circles.": "FILLET: Straal {radius} toegepast tussen cirkels.",
   "FILLET: Applied radius {radius} between circles ({removed}).": "FILLET: Straal {radius} toegepast tussen cirkels ({removed}).",
   "FILLET: Applied radius {radius} between arcs.": "FILLET: Straal {radius} toegepast tussen bogen.",
-  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Straal {radius} toegepast tussen bogen ({removed})."
+  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Straal {radius} toegepast tussen bogen ({removed}).",
+  "{v0} part": "{v0} onderdeel",
+  "{v0} parts": "{v0} onderdelen",
+  "{v0} pc": "{v0} st.",
+  "{v0} pcs": "{v0} st.",
+  "Border frame": "Tekenkader",
+  "Parts list": "Onderdelenlijst",
+  "Held out:": "Buitengesloten:",
+  "Included as part:": "Opgenomen als onderdeel:",
+  "Include {v0}": "{v0} opnemen",
+  "Hold out {v0}": "{v0} buitensluiten",
+  "Sheet note applied: {v0}": "Bladnotitie toegepast: {v0}",
+  "Ambiguous text \"{v0}\" — choose:": "Onduidelijke tekst \"{v0}\" — kies:",
+  "{v0} part needs a choice for ambiguous text.": "{v0} onderdeel heeft onduidelijke tekst — kies hieronder.",
+  "{v0} parts need a choice for ambiguous text.": "{v0} onderdelen hebben onduidelijke tekst — kies hieronder."
 }

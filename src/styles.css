@@ -10579,7 +10579,8 @@ body {
   min-width: 0;
 }
 .split-gap-warning .mini-btn,
-.split-gap-summary .mini-btn {
+.split-gap-summary .mini-btn,
+.split-frame-summary .mini-btn {
   flex: 0 0 auto;
   height: 22px;
   padding: 0 9px;
@@ -10588,6 +10589,10 @@ body {
   color: var(--text-main);
   font-size: 11px;
 }
+.split-frame-summary {
+  flex-wrap: wrap;
+}
+.split-frame-summary .mini-btn:hover:not(:disabled),
 .split-gap-summary .mini-btn:hover:not(:disabled),
 .split-gap-warning .mini-btn:hover:not(:disabled) {
   background: var(--bg-hover);

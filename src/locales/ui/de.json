@@ -10113,5 +10113,19 @@
   "FILLET: Applied radius {radius} between circles.": "FILLET: Radius {radius} zwischen Kreisen angewendet.",
   "FILLET: Applied radius {radius} between circles ({removed}).": "FILLET: Radius {radius} zwischen Kreisen angewendet ({removed}).",
   "FILLET: Applied radius {radius} between arcs.": "FILLET: Radius {radius} zwischen Bögen angewendet.",
-  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Radius {radius} zwischen Bögen angewendet ({removed})."
+  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Radius {radius} zwischen Bögen angewendet ({removed}).",
+  "{v0} part": "{v0} Teil",
+  "{v0} parts": "{v0} Teile",
+  "{v0} pc": "{v0} Stk.",
+  "{v0} pcs": "{v0} Stk.",
+  "Border frame": "Zeichnungsrahmen",
+  "Parts list": "Stückliste",
+  "Held out:": "Ausgeschlossen:",
+  "Included as part:": "Als Teil enthalten:",
+  "Include {v0}": "{v0} einbeziehen",
+  "Hold out {v0}": "{v0} ausschließen",
+  "Sheet note applied: {v0}": "Blatthinweis angewendet: {v0}",
+  "Ambiguous text \"{v0}\" — choose:": "Mehrdeutiger Text „{v0}“ — wählen Sie:",
+  "{v0} part needs a choice for ambiguous text.": "{v0} Teil hat mehrdeutigen Text — wählen Sie unten.",
+  "{v0} parts need a choice for ambiguous text.": "{v0} Teile haben mehrdeutigen Text — wählen Sie unten."
 }
