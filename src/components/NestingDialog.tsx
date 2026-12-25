@@ -44,7 +44,9 @@ import {
   type NestRemnantResolution,
   type NestedPartPlacement,
   type NestExternalSource,
+  type NestDoubtfulLayer,
   type NestGravity,
+  type NestLayerChoice,
   type NestOptions,
   type NestPartRotOverride,
   type NestPlacementMode,
@@ -59,6 +61,8 @@ import {
   nestExportScopeNote,
   nestExportScopeOptions,
   nestExportScopeValue,
+  nestLeftOutList,
+  nestMarkingList,
   nestSheetFilesMessage,
   nestSheetsZipName,
   normalizeNestExportScope,
@@ -136,10 +140,15 @@ interface NestDialogDraft {
   /** Check before cutting: the gap tolerance and the title block / frame choices. */
   bridgeTol?: number | null;
   nonPartChoice?: Record<string, NestSuspectState>;
+  /** Cut or mark, per layer whose role the name does not tell; how marking text goes into the files. */
+  layerChoices?: Record<string, NestLayerChoice>;
+  markTextAs?: 'text' | 'strokes';
   /** "Show on Drawing": the next opening of the Studio for this drawing before this time brings the settings back. */
   returnUntil?: number;
 }
 let keptDraft: NestDialogDraft | null = null;
+/** Cut or mark per doubtful layer, kept for each drawing while the app runs (asked once per drawing). */
+const keptLayerChoices = new Map<string, Record<string, NestLayerChoice>>();
 const NEST_UNIT_TO_MM: Record<string, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
 /** How long settings wait for the return after "Show on Drawing". */
 const SHOW_ON_DRAWING_KEEP_MS = 30 * 60 * 1000;
@@ -165,6 +174,67 @@ function remnantProblemText(
     default:
       return tr('The picked remnant is no longer in the drawing. Pick its outline again.');
   }
+}
+
+/**
+ * One question per layer whose name says neither cut nor mark (nesting-bukkelinjer-02). Closed shapes on it inside a
+ * part are not cut until the user answers; text and lines alone stay out of the cutting files unless kept as marking.
+ */
+function NestLayerQuestions({
+  layers,
+  choices,
+  onChoose,
+}: {
+  layers: readonly NestDoubtfulLayer[];
+  choices: Record<string, NestLayerChoice>;
+  onChoose: (layer: string, choice: NestLayerChoice) => void;
+}) {
+  const { tr: __tr, trFmt: __trFmt } = useUiI18n();
+  return (
+    <div className="nest-layer-questions" data-testid="nest-layer-questions" role="group" aria-label={__tr('Layers to check', 'nestLayers')}>
+      {layers.map((d) => {
+        const choice = choices[d.layer];
+        const closed = d.closed > 0;
+        const extra = d.texts + d.open > 0 ? __trFmt('Texts: {texts}, lines: {lines}.', { texts: d.texts, lines: d.open }, 'nestLayers') : '';
+        return (
+          <div
+            key={d.layer}
+            className={`nest-layer-q${closed && !choice ? ' pending' : ''}`}
+            data-testid="nest-layer-q"
+            data-layer={d.layer}
+            data-choice={choice ?? ''}
+          >
+            <span className="nest-layer-q-text">
+              {closed
+                ? __trFmt('Layer {layer} has closed shapes inside parts: {count}. Are they cut? Nothing on it is cut until you choose.', { layer: d.layer, count: d.closed }, 'nestLayers')
+                : __trFmt('Layer {layer} has text or lines on parts. They are not cut.', { layer: d.layer }, 'nestLayers')}
+              {extra ? ` ${extra}` : ''}
+            </span>
+            <span className="nest-layer-q-actions">
+              <button
+                type="button"
+                className={`mini-btn${choice === 'cut' ? ' accent' : ''}`}
+                data-testid="nest-layer-cut"
+                aria-pressed={choice === 'cut'}
+                onClick={() => onChoose(d.layer, 'cut')}
+              >
+                {closed ? __tr('Cut as holes', 'nestLayers') : __tr('Leave out', 'nestLayers')}
+              </button>
+              <button
+                type="button"
+                className={`mini-btn${choice === 'mark' ? ' accent' : ''}`}
+                data-testid="nest-layer-mark"
+                aria-pressed={choice === 'mark'}
+                onClick={() => onChoose(d.layer, 'mark')}
+              >
+                {__tr('Keep as marking (not cut)', 'nestLayers')}
+              </button>
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 /** "2500 × 1250 mm (Euro Metal)": the size stays, the name in brackets is shown in the UI language (tekstfejl-samlekort-2). */
@@ -399,6 +469,22 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const defaultChainTol = useMemo(() => 0.05 / (NEST_UNIT_TO_MM[doc.settings.units] ?? 1), [doc.settings.units]);
   const [bridgeTol, setBridgeTol] = useState<number | null>(restored?.bridgeTol ?? null);
   const [nonPartChoice, setNonPartChoice] = useState<Record<string, NestSuspectState>>(restored?.nonPartChoice ?? {});
+  // A closed shape on a layer whose name says neither cut nor mark (an engraving frame on GRAVYR) is not cut before
+  // the user chooses; the choice is kept for the drawing.
+  const [layerChoices, setLayerChoicesState] = useState<Record<string, NestLayerChoice>>(
+    () => restored?.layerChoices ?? keptLayerChoices.get(doc.id) ?? {},
+  );
+  const setLayerChoice = useCallback(
+    (layer: string, choice: NestLayerChoice) => {
+      setLayerChoicesState((prev) => {
+        const next = { ...prev, [layer]: choice };
+        keptLayerChoices.set(doc.id, next);
+        return next;
+      });
+    },
+    [doc.id],
+  );
+  const [markTextAs, setMarkTextAs] = useState<'text' | 'strokes'>(restored?.markTextAs ?? 'text');
   const [prepFailed, setPrepFailed] = useState<{ kind: 'duplicates' | 'bridge'; ids: string[] } | null>(null);
   const [prepNotice, setPrepNotice] = useState<string | null>(null);
   /** The drawing before the last Remove duplicates: its result is shown only while that change stands. */
@@ -418,6 +504,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       chainTolerance: bridgeTol ?? undefined,
       resolveBlocks,
       excludeNonCuttingLayers: excludeNonCutting,
+      layerChoices,
+      undecidedLayers: 'mark' as const,
     };
     let ids = baseEntityIds;
     let comp = buildCompositeNestDocument(doc, ids, includeBaseDoc, externalSources, opts);
@@ -437,7 +525,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       comp = buildCompositeNestDocument(doc, ids, includeBaseDoc, externalSources, opts);
     }
     return { composite: comp, suspects: found };
-  }, [doc, baseEntityIds, includeBaseDoc, externalSources, groupHoles, autoChain, bridgeTol, resolveBlocks, excludeNonCutting, suspectState]);
+  }, [doc, baseEntityIds, includeBaseDoc, externalSources, groupHoles, autoChain, bridgeTol, resolveBlocks, excludeNonCutting, suspectState, layerChoices]);
   // A sure title block inside a block that also holds real parts cannot be left out by id: its row starts unticked.
   const defaultOffParts = useMemo(
     () => new Set(suspects.filter((x) => x.outerIds.length === 0 && suspectState(x) === 'left-out').map((x) => x.partId)),
@@ -1065,6 +1153,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       resolveBlocks,
       excludeNonCuttingLayers: excludeNonCutting,
       outputLayer: useDedicatedLayer ? 'NESTED' : undefined,
+      layerChoices,
+      undecidedLayers: 'mark',
+      markTextAs,
       fillSheet: fillSheetMode,
       timeBudgetMs: nestTimeBudgetMs(quality),
     };
@@ -1092,6 +1183,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       bridgeTol ?? '-',
       resolveBlocks,
       excludeNonCutting,
+      Object.entries(layerChoices).sort().map(([k, v]) => `${k}=${v}`).join(','),
+      markTextAs,
       placementMode,
       drawSheetFrames,
       drawSheetLabels,
@@ -1107,6 +1200,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     autoChain,
     bridgeTol,
     isPartOn,
+    layerChoices,
+    markTextAs,
     composite.parts,
     composite.sourceEntityIds.length,
     computeOrigin,
@@ -1825,7 +1920,12 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     setStatusMsg(
       nestSheetFilesMessage({
         scope,
-        sheets: previewResult.sheets.map((sh) => ({ parts: sh.placedCount, textsLeft: sh.textsLeft, linesLeft: sh.linesLeft })),
+        sheets: previewResult.sheets.map((sh) => ({
+          parts: sh.placedCount,
+          textsLeft: sh.textsLeft,
+          linesLeft: sh.linesLeft,
+          leftByLayer: sh.leftByLayer,
+        })),
         unplaced: previewResult.leftOut?.unplaced ?? previewResult.unplacedIds.length,
         file: fileName,
         format: 'DXF',
@@ -1908,7 +2008,15 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       ? __tr('+ Add Part Files…')
       : __tr('+ Add Files…');
   const placedCount = previewResult?.placedCount ?? 0;
-  const applyDisabled = !isPreviewFresh || !previewResult || placedCount === 0;
+  // Before export: what follows the parts as marking, and what the cutting files leave out, by layer.
+  const marksNow = previewResult ? nestMarkingList(previewResult.addedEntities, lang) : '';
+  const leftNow = previewResult?.leftOut ? nestLeftOutList({ ...previewResult.leftOut, unplaced: 0 }, lang) : '';
+  const marksHaveText = composite.parts.some((p) =>
+    p.markingEntities?.some((e) => e.type === 'text' || e.type === 'mtext'),
+  );
+  // A layer with closed shapes on parts waits for Cut or Mark: nothing is exported or applied before the answer.
+  const pendingLayers = composite.doubtfulLayers.filter((d) => d.closed > 0 && !layerChoices[d.layer]);
+  const applyDisabled = !isPreviewFresh || !previewResult || placedCount === 0 || pendingLayers.length > 0;
   // Fill Sheet never stops early in silence: say how many parts it placed, why it stopped, and offer to go on.
   const fillStopped = Boolean(isPreviewFresh && fillSheetMode && previewResult?.fillCapped);
   const fillStopNotice = !fillStopped || !previewResult
@@ -1947,6 +2055,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       partRot,
       bridgeTol,
       nonPartChoice,
+      layerChoices,
+      markTextAs,
   });
   const startRemnantPick = () => {
     if (!onStartRemnantPick) return;
@@ -2519,6 +2629,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         <div className="nest-studio-body">
           {/* LEFT PANE: File Intake + Excel-Style Parts Spreadsheet */}
           <section className="nest-parts-pane" aria-label={__tr("Parts and Files Spreadsheet")}>
+            {composite.doubtfulLayers.length > 0 && (
+              <NestLayerQuestions layers={composite.doubtfulLayers} choices={layerChoices} onChoose={setLayerChoice} />
+            )}
             <NestPrepPanel
               doc={doc}
               dimPrec={dimPrec}
@@ -3530,6 +3643,19 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                                   vectorEffect="non-scaling-stroke"
                                   fillRule="evenodd"
                                 />
+                                {pl.previewMarks && pl.previewMarks.length > 0 && (
+                                  <path
+                                    d={pl.previewMarks
+                                      .map((m) => m.map((q, k) => `${k === 0 ? 'M' : 'L'}${q.x.toFixed(svgDec)} ${(shH - q.y).toFixed(svgDec)}`).join(' '))
+                                      .join(' ')}
+                                    className="nest-svg-mark"
+                                    data-testid="nest-svg-mark"
+                                    strokeWidth={1}
+                                    strokeDasharray="3 2"
+                                    vectorEffect="non-scaling-stroke"
+                                    fill="none"
+                                  />
+                                )}
                                 {showThisLabel && (
                                   <text
                                     x={cx}
@@ -3566,6 +3692,34 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
           </div>
         )}
 
+        {isPreviewFresh && previewResult && (marksNow || leftNow) && (
+          <div className="nest-marks" data-testid="nest-marks" role="status">
+            {marksNow && (
+              <span data-testid="nest-marks-kept">
+                {__tr('Follows the parts, not cut:', 'nestLayers')} {marksNow}
+              </span>
+            )}
+            {leftNow && (
+              <span data-testid="nest-marks-left" className="warn">
+                ⚠ {__tr('Not in the cutting files:', 'nestLayers')} {leftNow}
+              </span>
+            )}
+            {marksHaveText && (
+              <label className="nest-marks-text">
+                <span>{__tr('Marking text', 'nestLayers')}</span>
+                <select
+                  data-testid="nest-mark-text-as"
+                  value={markTextAs}
+                  onChange={(e) => setMarkTextAs(e.target.value === 'strokes' ? 'strokes' : 'text')}
+                >
+                  <option value="text">{__tr('as text', 'nestLayers')}</option>
+                  <option value="strokes">{__tr('as lines', 'nestLayers')}</option>
+                </select>
+              </label>
+            )}
+          </div>
+        )}
+
         {/* Footer Action Bar */}
         <div className="modal-footer nest-studio-footer">
           <div className="nest-status-text" data-testid="nest-status" role="status" aria-live="polite">
@@ -3575,6 +3729,11 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
             {duplicateCount.total + duplicateCount.linked > 0 && (
               <span className="nest-prep-chip" data-testid="nest-prep-chip" role="status">
                 ⚠ {prepCount(duplicateCount.total + duplicateCount.linked, '1 duplicate is cut twice', '{count} duplicates are cut twice')}
+              </span>
+            )}
+            {pendingLayers.length > 0 && (
+              <span className="nest-export-note warn" data-testid="nest-layer-pending" role="status">
+                ⚠ {__trFmt('Answer the question about layer {layer} before export.', { layer: pendingLayers.map((d) => d.layer).join(', ') }, 'nestLayers')}
               </span>
             )}
             {exportSheetCount > 1 && (

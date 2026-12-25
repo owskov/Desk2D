@@ -6,7 +6,7 @@
 import { hexToRgb } from '../core/colors';
 import { CUT_WORDS, hasCutWord, tokenizeCadName } from '../core/cutLayerNames';
 
-type LayerRole = 'cut' | 'score' | 'engrave' | 'ignore';
+export type LayerRole = 'cut' | 'score' | 'engrave' | 'ignore';
 
 // ---------------------------------------------------------------------------------------------
 // Name dictionaries (EN / DA / DE / SV / NO)
@@ -152,4 +152,15 @@ export function classifyLayerAutoRole(
     return colRole;
   }
   return 'cut';
+}
+
+/**
+ * The role a layer plays by its NAME alone, with the same words as `classifyLayerAutoRole` (no colour, nothing hidden,
+ * marking layers kept). `byName` is false when nothing in the name decided it and the role is only the default cut.
+ * 2D Nesting reads layers this way, so it can never disagree with Laser Studio about what is engraving or a bend line.
+ */
+export function layerRoleByName(layerName: string): { role: LayerRole; byName: boolean } {
+  const role = classifyLayerAutoRole(layerName, true, undefined, false, {});
+  if (role !== 'cut') return { role, byName: true };
+  return { role, byName: hasCutWord(layerName) };
 }
