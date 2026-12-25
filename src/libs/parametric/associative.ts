@@ -9,7 +9,7 @@ import {
   getCachedRegionSnapData,
 } from '../core/regionSnap';
 import { clipEditedFill, updateCircleFillBoundary } from '../core/fillArea';
-import { add, angleBetweenPoints, arcEndpoints, bulgeToArc, dist, eqPt, polarPoint, scale, sub, type ExactLoopArea, type Point2D } from '../geom/index';
+import { add, angleBetweenPoints, arcEndpoints, arcMidpoint, bulgeToArc, dist, eqPt, polarPoint, scale, sub, type ExactLoopArea, type Point2D } from '../geom/index';
 import { polylineSegmentBulge, polylineSegmentEnd, polylineSegmentStart } from './bulgeSegment';
 
 type Ref = NonNullable<DimensionEntity['assocRef1']>;
@@ -378,7 +378,8 @@ export function repairDimensionVertexRefs(
       if (
         eqPt(prevEnds.start, nextEnds.end, 1e-3) &&
         eqPt(prevEnds.end, nextEnds.start, 1e-3) &&
-        !eqPt(prevEnds.start, prevEnds.end, 1e-3)
+        !eqPt(prevEnds.start, prevEnds.end, 1e-3) &&
+        eqPt(arcMidpoint(prevEnt), arcMidpoint(nextEnt), 1e-3)
       ) {
         swappedArcs.add(nextEnt.id);
       }

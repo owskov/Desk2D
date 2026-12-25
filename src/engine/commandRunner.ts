@@ -1916,6 +1916,110 @@ function scaleSelection(d: CadDocument, ids: ReadonlySet<string>, center: Point2
   };
 }
 
+/**
+ * MIRROR reverses every arc's CCW winding (`startAngle` ↔ `endAngle`), so non-arcLength dimension refs
+ * attached to a mirrored arc's `start` or `end` swap roles to keep tracking the mirrored geometric point.
+ * `arcLength` keeps `start`/`end` in CCW order so its sweep stays on the mirrored arc itself.
+ */
+function swapMirroredArcDimRefs(dim: DimensionEntity, mirroredArcIds: ReadonlySet<string>): DimensionEntity {
+  if (mirroredArcIds.size === 0 || dim.dimType === 'arcLength') return dim;
+  const swap = (ref: DimensionEntity['assocRef1']): DimensionEntity['assocRef1'] => {
+    if (!ref || !mirroredArcIds.has(ref.entityId)) return ref;
+    if (ref.pointRole === 'start') return { ...ref, pointRole: 'end' };
+    if (ref.pointRole === 'end') return { ...ref, pointRole: 'start' };
+    return ref;
+  };
+  const r1 = swap(dim.assocRef1);
+  const r2 = swap(dim.assocRef2);
+  const r3 = swap(dim.assocRef3);
+  if (r1 === dim.assocRef1 && r2 === dim.assocRef2 && r3 === dim.assocRef3) return dim;
+  return { ...dim, assocRef1: r1, assocRef2: r2, assocRef3: r3 };
+}
+
+/**
+ * True when an unlocked, unselected associative dimension's entire definition belongs to `ids`, so mirroring
+ * its text/frame/sector along with the geometry keeps angular sectors, radius rim angles, linear orientation
+ * (e.g. across a 45° axis), and arc-length winding exact. Ordinate dimensions stay on their drawing origin.
+ */
+function shouldMirrorAssociatedDim(e: DimensionEntity, d: CadDocument, ids: ReadonlySet<string>): boolean {
+  if (ids.has(e.id) || isEntityLocked(e, d)) return false;
+  if (e.dimType === 'ordinate') return false;
+  const inSet = (ref: DimensionEntity['assocRef1']) => Boolean(ref && ids.has(ref.entityId));
+  switch (e.dimType) {
+    case 'linear':
+    case 'aligned':
+      return inSet(e.assocRef1) && inSet(e.assocRef2);
+    case 'angular':
+      if (e.assocRef2?.pointRole === 'edge' && e.assocRef3?.pointRole === 'edge') {
+        return inSet(e.assocRef2) && inSet(e.assocRef3);
+      }
+      return Boolean(e.p3) && inSet(e.assocRef1) && inSet(e.assocRef2) && inSet(e.assocRef3);
+    case 'radius':
+    case 'diameter':
+    case 'jogged':
+      return inSet(e.assocRef1) && (!e.assocRef2 || inSet(e.assocRef2));
+    case 'arcLength':
+      return Boolean(e.p3) && inSet(e.assocRef1) && inSet(e.assocRef2) && inSet(e.assocRef3);
+    default:
+      return false;
+  }
+}
+
+/** MIRROR with "erase source": transforms in place keeping entity IDs, groups, handles, and live links. */
+function mirrorSelection(
+  d: CadDocument,
+  ids: ReadonlySet<string>,
+  p1: Point2D,
+  p2: Point2D,
+): { doc: CadDocument; logs: string[] } {
+  const mirroredArcIds = new Set<string>();
+  for (const e of d.entities) {
+    if (e.type === 'arc' && ids.has(e.id)) mirroredArcIds.add(e.id);
+  }
+  const entities = d.entities.map((e) => {
+    if (ids.has(e.id)) {
+      const m = mirrorEntity(e, p1, p2);
+      return m.type === 'dimension' ? swapMirroredArcDimRefs(m, mirroredArcIds) : m;
+    }
+    if (e.type === 'dimension') {
+      if (shouldMirrorAssociatedDim(e, d, ids)) {
+        return swapMirroredArcDimRefs(mirrorEntity(e, p1, p2), mirroredArcIds);
+      }
+      if (mirroredArcIds.size > 0) {
+        return swapMirroredArcDimRefs(e, mirroredArcIds);
+      }
+    }
+    return e;
+  });
+  let layouts = d.layouts;
+  if (mirroredArcIds.size > 0) {
+    let layoutsChanged = false;
+    const nextLayouts = d.layouts.map((l) => {
+      if (!l.paperEntities?.length) return l;
+      let paperChanged = false;
+      const paperEntities = l.paperEntities.map((pe) => {
+        if (pe.type !== 'dimension') return pe;
+        const swapped = swapMirroredArcDimRefs(pe, mirroredArcIds);
+        if (swapped !== pe) paperChanged = true;
+        return swapped;
+      });
+      if (!paperChanged) return l;
+      layoutsChanged = true;
+      return { ...l, paperEntities };
+    });
+    if (layoutsChanged) layouts = nextLayouts;
+  }
+  const nextDoc: CadDocument = { ...d, entities, layouts };
+  const moved = rerouteConnectedWires(healSmartWallOpenings(nextDoc).doc, ids).doc;
+  const identity = new Map<string, string>();
+  for (const id of ids) identity.set(id, id);
+  const adapted = adaptRulesToMirror(moved, identity);
+  return {
+    doc: adapted.doc,
+    logs: adapted.removed > 0 ? [paramMsg('mirrorRulesRemoved', { cmd: 'MIRROR', n: adapted.removed })] : [],
+  };
+}
+
 /** ALIGN turns (and with Scale resizes) the objects in place: their axis and size rules follow as for ROTATE / SCALE. */
 function alignSelection(
   d: CadDocument, byId: ReadonlyMap<string, CadEntity>, ids: ReadonlySet<string>, factor: number,
@@ -9438,43 +9542,31 @@ function handleCommandInputInner(
 function executeMirror(state: ActiveCommandState, doc: CadDocument, eraseSource: boolean): CommandActionResult {
   const [p1, p2] = state.points;
   const ids = new Set(state.entityIds ?? []);
+  if (eraseSource) {
+    const count = doc.entities.reduce((n, e) => n + (ids.has(e.id) ? 1 : 0), 0);
+    return {
+      nextState: null,
+      docPatch: (d) => mirrorSelection(d, ids, p1, p2).doc,
+      pushUndo: true,
+      selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
+      logs: [`MIRROR: Mirrored ${count} object(s) (source erased).`, ...mirrorSelection(doc, ids, p1, p2).logs],
+    };
+  }
   const srcEntities = doc.entities.filter((e) => ids.has(e.id));
-  const mirrored = cloneEntitySetWithRemap(srcEntities, (e) => mirrorEntity(e, p1, p2));
-  // Erase source: a wire stays connected to the mirrored symbol (and is rerouted) instead of going with the erased
-  // original. The copies come back in source order.
-  const moved = new Map(eraseSource ? srcEntities.map((e, i) => [e.id, mirrored[i].id] as const) : []);
-  const to = (id: string) => moved.get(id) ?? id;
-  const lostRules = eraseSource
-    ? adaptRulesToMirror({ ...doc, entities: [...doc.entities.filter((e) => !ids.has(e.id)), ...mirrored] }, moved).removed
-    : 0;
+  const rawMirrored = cloneEntitySetWithRemap(srcEntities, (e) => mirrorEntity(e, p1, p2));
+  const copiedArcIds = new Set(rawMirrored.filter((e) => e.type === 'arc').map((e) => e.id));
+  const mirrored = copiedArcIds.size > 0
+    ? rawMirrored.map((e) => (e.type === 'dimension' ? swapMirroredArcDimRefs(e, copiedArcIds) : e))
+    : rawMirrored;
   return {
     nextState: null,
     docPatch: (d) => {
-      const nextDoc: CadDocument = {
-        ...d,
-        entities: [...(eraseSource ? d.entities.filter((e) => !ids.has(e.id)) : d.entities), ...mirrored],
-        ...(moved.size && d.wireNets?.length ? {
-          wireNets: d.wireNets.map((n) => ({
-            ...n,
-            entityId: to(n.entityId),
-            labelEntityId: n.labelEntityId && to(n.labelEntityId),
-            from: { ...n.from, insertId: to(n.from.insertId) },
-            to: { ...n.to, insertId: to(n.to.insertId) },
-          })),
-        } : {}),
-      };
-      const done = rerouteConnectedWires(healSmartWallOpenings(nextDoc).doc).doc;
-      // The originals' rules move to their mirrored copies where they still hold (gns-parametrisk-01).
-      return eraseSource ? adaptRulesToMirror(done, moved).doc : done;
+      const nextDoc: CadDocument = { ...d, entities: [...d.entities, ...mirrored] };
+      return rerouteConnectedWires(healSmartWallOpenings(nextDoc).doc).doc;
     },
     pushUndo: true,
-    selection: doc.settings.persistentSelection
-      ? new Set(eraseSource ? mirrored.map((e) => e.id) : ids)
-      : new Set(),
-    logs: [
-      `MIRROR: Mirrored ${mirrored.length} object(s)${eraseSource ? ' (source erased)' : ''}.`,
-      ...(lostRules > 0 ? [paramMsg('mirrorRulesRemoved', { cmd: 'MIRROR', n: lostRules })] : []),
-    ],
+    selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
+    logs: [`MIRROR: Mirrored ${mirrored.length} object(s).`],
   };
 }
 
