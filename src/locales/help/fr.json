@@ -392,6 +392,7 @@
         "Transformez les objets sélectionnés avec MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) et STRETCH (S).",
         "Dans TRIM, utilisez Choisir l'arête de coupe pour limiter la coupe suivante à un seul contour. C'est utile lorsque l'original et une copie décalée coupent le même cercle.",
         "Nettoyez les intersections avec TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) et JOIN (J).",
+        "TRIM et BREAK fonctionnent aussi sur les ellipses, arcs d’ellipse et splines ouvertes ou fermées ; STRETCH déplace une extrémité d’un arc en conservant l’autre extrémité et la flèche ; JOIN fusionne les lignes colinéaires en une seule ligne et les arcs d’un même cercle en un seul arc ; LENGTHEN agit sur les polylignes ouvertes (en conservant centre et rayon des arcs d’extrémité) et les splines ouvertes.",
         "Utilisez BREAKATPOINT pour couper un objet en un seul point désigné.",
         "Créez des géométries parallèles avec OFFSET (O) ou des répétitions avec ARRAY (Réseau rectangulaire, polaire ou le long d'une trajectoire).",
         "Sélectionnez n'importe quelle entité au repos pour faire apparaître les poignées bleues ; cliquez sur une poignée pour étirer directement des extrémités, centres ou rayons.",
