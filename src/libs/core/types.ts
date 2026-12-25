@@ -28,6 +28,8 @@ export interface Layer {
   /** Source true colour paired with the explicit ACI. A colour edit invalidates the pair. */
   sourceTrueColor?: string;
   linetype: Exclude<LinetypeName, 'BYLAYER'>;
+  /** The file's own linetype name (upper case) when it differs from `linetype`; see `settings.linetypePatterns`. */
+  linetypeName?: string;
   lineweight: number; // in mm e.g. 0.25
   /** The source DWG layer's lineweight was Default (shown as 0.25 mm). A DWG save keeps Default while it stays 0.25. */
   lineweightDefault?: true;
@@ -236,6 +238,11 @@ export interface DrawingSettings {
   psltscale?: boolean;
   /** MSLTSCALE 1 with CANNOSCALE 1:N in a DXF: model-space linetypes of a `drawing` drawing are N times longer. */
   linetypeModelScale?: number;
+  /**
+   * linjetype-skala-03: a DXF/DWG drawing's own LTYPE patterns (group 49, drawing units; + dash, − gap, 0 dot), by the
+   * file's upper-case name. Objects and layers drawn with a name Desk2D has no built-in for carry it as `linetypeName`.
+   */
+  linetypePatterns?: Record<string, number[]>;
   pdmode: number; // 0=dot, 1=none, 2=plus, 3=X, 4=tick, +32 circle, +64 square (see pointMarker.ts)
   /** > 0: size in drawing units; 0 and < 0: relative, see plotPointMarkSizeMm in pointMarker.ts */
   pdsize: number;
@@ -361,6 +368,8 @@ export interface BaseEntity {
   /** True when the entity color was explicitly assigned as a 24-bit TrueColor (DXF group 420), even if its RGB matches an ACI palette entry. */
   colorTrueColor?: boolean;
   linetype: LinetypeName;
+  /** The file's own linetype name (upper case) when it differs from `linetype`; see `settings.linetypePatterns`. */
+  linetypeName?: string;
   lineweight: number; // -1 = BYLAYER, otherwise mm
   ltscale: number;
   visible?: boolean;

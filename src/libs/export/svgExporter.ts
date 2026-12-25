@@ -45,7 +45,7 @@ import {
   pointMarkerReach,
   pointMarkerShape,
   layoutStrokeTextSegments,
-  LINETYPE_DASHES,
+  entityLinetypeDashes,
   entityLinetypeFactor,
   linetypeUnitLength,
   MODEL_LINETYPE_SPACE,
@@ -256,7 +256,8 @@ function renderEntitySvg(
   const color = opts.monochrome ? fallbackCol : safeSvgColor(rawColor, fallbackCol);
   const lt = resolveEntityLinetype(entity, doc);
   const lw = Math.max(0.15, secStyle?.lineweight ?? resolveEntityLineweight(entity, doc)) * strokeScale;
-  const dashes = Object.prototype.hasOwnProperty.call(LINETYPE_DASHES, lt) ? LINETYPE_DASHES[lt] : [];
+  // linjetype-skala-03: a DXF/DWG drawing's own pattern for the linetype (file name through ByLayer).
+  const dashes = entityLinetypeDashes(entity, doc, lt);
   // linjetype-skala-02: the pattern in drawing units, the same length as on screen.
   const dashUnit = dashes.length > 0 ? linetypeUnitLength(doc, MODEL_LINETYPE_SPACE) * entityLinetypeFactor(entity, doc.settings) : 0;
   const dashAttr =

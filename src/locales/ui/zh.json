@@ -9200,6 +9200,8 @@
   "app.history::PASTE: Not scaled: this drawing does not declare its units.": "PASTE：未缩放：此图形未声明单位。",
   "app.history::XATTACH: Not scaled: the attached drawing does not declare its units.": "XATTACH：未缩放：附着的图形未声明单位。",
   "app.history::XATTACH: Not scaled: this drawing does not declare its units.": "XATTACH：未缩放：此图形未声明单位。",
+  "app.history::PASTE: Dashed lines follow this drawing's own linetype lengths, so they can look different from the copied drawing.": "PASTE：虚线采用此图形自身的线型长度，因此可能与复制的图形看起来不同。",
+  "app.history::XATTACH: Dashed lines follow this drawing's own linetype lengths, so they can look different from the attached drawing.": "XATTACH：虚线采用此图形自身的线型长度，因此可能与附着的图形看起来不同。",
   "app.history::millimeters": "毫米",
   "app.history::centimeters": "厘米",
   "app.history::meters": "米",

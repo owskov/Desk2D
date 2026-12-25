@@ -53,7 +53,7 @@ import {
   LayoutConfig,
   lowerLayerSet,
   layoutStrokeTextSegments,
-  LINETYPE_DASHES,
+  entityLinetypeDashes,
   entityLinetypeFactor,
   linetypeUnitLength,
   linetypesFollowPrintScale,
@@ -1898,7 +1898,8 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
   }
   const lwPt = Math.max(0.3, style.lineweight * MM_TO_PT);
   const ltKey = resolveEntityLinetype(entity, doc);
-  const dashes = Object.prototype.hasOwnProperty.call(LINETYPE_DASHES, ltKey) ? LINETYPE_DASHES[ltKey] : [];
+  // linjetype-skala-03: a DXF/DWG drawing's own pattern for the linetype (file name through ByLayer).
+  const dashes = entityLinetypeDashes(entity, doc, ltKey);
   // linjetype-skala-02: pattern × LTSCALE × object (and block) scale in world units, then onto the page.
   const dashPt = dashes.length > 0 ? t.linetypeUnit * entityLinetypeFactor(entity, doc.settings) * ptPerUnit : 0;
   // A Desk2D pattern keeps its old 0.8 pt floor so short dots print as before; a DXF/DWG pattern keeps its proportions.

@@ -57,8 +57,11 @@ import {
   hexToClosestAci,
   layerColorAci,
   hexToDxfTrueColor,
-  LINETYPE_DASHES,
+  type DrawingSettings,
+  exchangeLinetypeName,
+  exchangeLinetypePattern,
   exchangeLtscale,
+  extraLinetypeNames,
   makeArrowTriangle,
   mtextLineBaselines,
   PAPER_SIZES_MM,
@@ -99,6 +102,8 @@ interface HandleSeq {
   groups?: GroupWriteState;
   /** The links of associative dimensions being written (maal-kobling-dxf-dwg-01). */
   dimAssoc?: DimAssocWriteState;
+  /** The drawing's settings: the file linetype names and patterns to write back (linjetype-skala-03). */
+  settings?: DrawingSettings;
 }
 
 /** maal-kobling-dxf-dwg-01: one DIMASSOC per associative dimension of model space or a sheet. */
@@ -151,6 +156,10 @@ class DxfBuilder {
 
   get names(): DxfNames {
     return (this.handleSeq.names ??= new DxfNames());
+  }
+
+  get settings(): DrawingSettings | undefined {
+    return this.handleSeq.settings;
   }
 
   pair(code: number, value: string | number): void {
@@ -701,7 +710,8 @@ function writeCommonProps(b: DxfBuilder, e: CadEntity, ownerHandle: string, inPa
   if (e.linetype !== 'BYLAYER') {
     const ltStr = e.linetype as string;
     const validLt = ltStr === 'BYBLOCK' || (ALL_LINETYPES as readonly string[]).includes(ltStr);
-    if (validLt) b.pair(6, ltStr);
+    // linjetype-skala-03: a file linetype (HIDDEN2, DASHEDX2 …) is written under its own name, as it was read.
+    if (validLt) b.pair(6, ltStr === 'BYBLOCK' || !b.settings ? ltStr : exchangeLinetypeName(b.settings, ltStr, e.linetypeName));
   }
   if (e.color === 'BYBLOCK') {
     b.pair(62, 0);
@@ -2246,6 +2256,7 @@ function* buildDxfSteps(
     used: new Set<string>(),
     ...(spill ? { spill } : {}),
     names: new DxfNames(doc),
+    settings: doc.settings,
   };
   const names = handleSeq.names!;
   const b = new DxfBuilder(handleSeq);
@@ -2694,7 +2705,9 @@ function* buildDxfSteps(
   b.pair(2, 'LTYPE');
   b.pair(5, b.nextHandle());
   b.pair(100, 'AcDbSymbolTable');
-  b.pair(70, ALL_LINETYPES.length + 2);
+  // linjetype-skala-03: built-in linetypes with the drawing's own lengths, then the file's other dashed linetypes.
+  const extraLinetypes = extraLinetypeNames(doc.settings);
+  b.pair(70, ALL_LINETYPES.length + 2 + extraLinetypes.length);
   for (const builtinLt of ['BYBLOCK', 'BYLAYER']) {
     b.pair(0, 'LTYPE');
     b.pair(5, b.nextHandle());
@@ -2708,8 +2721,9 @@ function* buildDxfSteps(
     b.pair(40, 0);
   }
   const linetypeHandles = new Map<string, string>();
-  for (const lt of ALL_LINETYPES) {
-    const dashes = LINETYPE_DASHES[lt];
+  for (const lt of [...ALL_LINETYPES, ...extraLinetypes]) {
+    // Positive = dash, negative = gap, 0 = dot (signed, as the file had it).
+    const elements = lt === 'CONTINUOUS' ? [] : exchangeLinetypePattern(doc.settings, lt);
     b.pair(0, 'LTYPE');
     const ltHandle = b.nextHandle();
     linetypeHandles.set(lt, ltHandle);
@@ -2720,12 +2734,10 @@ function* buildDxfSteps(
     b.pair(70, 0);
     b.pair(3, lt);
     b.pair(72, 65);
-    b.pair(73, dashes.length);
-    const totalLen = dashes.reduce((acc, v) => acc + v, 0);
-    b.pair(40, totalLen);
-    for (let i = 0; i < dashes.length; i++) {
-      // Positive = dash, negative = gap
-      b.pair(49, i % 2 === 0 ? dashes[i] : -dashes[i]);
+    b.pair(73, elements.length);
+    b.pair(40, elements.reduce((acc, v) => acc + Math.abs(v), 0));
+    for (const v of elements) {
+      b.pair(49, v);
       b.pair(74, 0); // Simple dash or gap, required even for non-complex linetypes.
     }
   }
@@ -2763,7 +2775,7 @@ function* buildDxfSteps(
     b.pair(62, l.visible ? aci : -aci);
     b.pair(420, hexToDxfTrueColor(l.color));
     const safeLayerLt = (ALL_LINETYPES as readonly string[]).includes(l.linetype) ? l.linetype : 'CONTINUOUS';
-    b.pair(6, safeLayerLt);
+    b.pair(6, exchangeLinetypeName(doc.settings, safeLayerLt, l.linetypeName));
     // AutoCAD rejects the entire file if this reserved layer is plottable.
     b.pair(290, l.printable && l.name.toUpperCase() !== 'DEFPOINTS' ? 1 : 0);
     b.pair(370, snapDxfLineweight370(l.lineweight >= 0 ? l.lineweight : 0.25));

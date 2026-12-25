@@ -62,8 +62,10 @@ import {
   isLargeDocumentForIndex,
   LayoutConfig,
   layoutStrokeTextSegments,
-  LINETYPE_DASHES,
+  entityLinetypeDashes,
   entityLinetypeFactor,
+  linetypeDashesLookup,
+  type LinetypeDashesLookup,
   linetypeUnitLength,
   type LinetypeSpace,
   MODEL_LINETYPE_SPACE,
@@ -467,12 +469,24 @@ interface StrokeBucket {
 const PATH_MOVE = 0;
 const PATH_LINE = 1;
 const PATH_ARC = 2;
-const EMPTY_DASHES: readonly number[] = [];
 
 /** A linetype pattern shorter than this on screen is drawn as a full line (linjetype-skala-02). */
 export const MIN_SCREEN_DASH_PERIOD_PX = 4;
 
 /** Screen dash array for a pattern at `unitPx` pixels per pattern unit, or [] when it is too fine to show. */
+const dashPatternIds = new WeakMap<readonly number[], number>();
+let nextDashPatternId = 1;
+
+/** A small stable number per pattern array (built-in or a drawing's own), for the stroke bucket key. */
+function dashPatternId(pattern: readonly number[]): number {
+  let id = dashPatternIds.get(pattern);
+  if (id === undefined) {
+    id = nextDashPatternId++;
+    dashPatternIds.set(pattern, id);
+  }
+  return id;
+}
+
 export function screenDashes(pattern: readonly number[], unitPx: number): number[] {
   if (pattern.length === 0 || !Number.isFinite(unitPx) || unitPx <= 0) return [];
   let period = 0;
@@ -561,6 +575,8 @@ class StrokeBatcher {
   private readonly layerMap: Map<string, CadDocument['layers'][number]>;
   /** Screen pixels per linetype pattern unit (LTSCALE applied), before the object's own scale. */
   private readonly dashUnitPx: number;
+  /** The drawing's linetype patterns, bound once per frame (linjetype-skala-03). */
+  private readonly dashesFor: LinetypeDashesLookup;
 
   constructor(
     camX: number,
@@ -583,6 +599,7 @@ class StrokeBatcher {
     this.monochrome = monochrome;
     this.layerMap = getLayerMap(doc);
     this.dashUnitPx = linetypeUnitLength(doc, linetypeSpace) * zoom;
+    this.dashesFor = linetypeDashesLookup(doc);
   }
 
   private getBucket(entity: CadEntity, parentColor?: string, overrideColor?: string, widthBoost = 0): StrokeBucket {
@@ -599,7 +616,8 @@ class StrokeBatcher {
 
     // linjetype-skala-02: the pattern in drawing units (as printed), on screen. The dash array is only built for a
     // new bucket; the key carries the linetype and its quantised pixel scale.
-    const rawDashes = Object.prototype.hasOwnProperty.call(LINETYPE_DASHES, lt) ? LINETYPE_DASHES[lt] : EMPTY_DASHES;
+    // linjetype-skala-03: a DXF/DWG drawing's own pattern (one bucket per pattern, keyed by its id).
+    const rawDashes = this.dashesFor(entity, lt, layerObj);
     let unitQ: number;
     if (rawDashes.length > 0) {
       const unitPx = this.dashUnitPx * entityLinetypeFactor(entity, this.doc.settings);
@@ -611,7 +629,7 @@ class StrokeBatcher {
     } else unitQ = NaN;
 
     const key = Number.isFinite(unitQ)
-      ? `${color}|${lineWidth.toFixed(2)}|${alpha.toFixed(2)}|${lt}:${unitQ}`
+      ? `${color}|${lineWidth.toFixed(2)}|${alpha.toFixed(2)}|${dashPatternId(rawDashes)}:${unitQ}`
       : `${color}|${lineWidth.toFixed(2)}|${alpha.toFixed(2)}|`;
     let bucket = this.buckets.get(key);
     if (!bucket) {
@@ -2297,7 +2315,7 @@ function drawEntity(
     : 1.35;
   const strokeWidth = dc.selected ? Math.max(baseWidth + 1.1, 2.3) : dc.hovered ? baseWidth + 0.9 : baseWidth;
 
-  const dashes = Object.prototype.hasOwnProperty.call(LINETYPE_DASHES, lt) ? LINETYPE_DASHES[lt] : [];
+  const dashes = entityLinetypeDashes(entity, doc, lt);
   ctx.save();
   const layerObj = getLayerMap(doc).get(entity.layer.toLowerCase());
   const effTransparency = entity.transparency ?? layerObj?.transparency ?? 0;

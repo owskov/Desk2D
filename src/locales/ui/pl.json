@@ -9151,6 +9151,8 @@
   "app.history::PASTE: Not scaled: this drawing does not declare its units.": "PASTE: Nie przeskalowano: ten rysunek nie podaje jednostek.",
   "app.history::XATTACH: Not scaled: the attached drawing does not declare its units.": "XATTACH: Nie przeskalowano: dołączony rysunek nie podaje jednostek.",
   "app.history::XATTACH: Not scaled: this drawing does not declare its units.": "XATTACH: Nie przeskalowano: ten rysunek nie podaje jednostek.",
+  "app.history::PASTE: Dashed lines follow this drawing's own linetype lengths, so they can look different from the copied drawing.": "PASTE: Linie przerywane mają długości typów linii tego rysunku, więc mogą wyglądać inaczej niż w skopiowanym rysunku.",
+  "app.history::XATTACH: Dashed lines follow this drawing's own linetype lengths, so they can look different from the attached drawing.": "XATTACH: Linie przerywane mają długości typów linii tego rysunku, więc mogą wyglądać inaczej niż w dołączonym rysunku.",
   "app.history::millimeters": "milimetry",
   "app.history::centimeters": "centymetry",
   "app.history::meters": "metry",

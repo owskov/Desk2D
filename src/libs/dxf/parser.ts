@@ -74,6 +74,7 @@ import { DxfPairReader, type DxfPair } from './pairReader';
 import { paperEntitiesToMm, paperUnitMm } from './paperUnits';
 import { emptyOpenReplacements, noteHatchPattern, noteLinetype, noteSolidFill, type OpenReplacements } from '@core/openReplacements';
 import { applyFileObjects } from '@core/fileObjects';
+import { cleanLinetypePattern, mapDxfLinetype } from '@core/linetypePatterns';
 import { applyFileDimensionAssociations, type FileDimAssoc, type FileDimAssocRef } from '@core/dimensionAssociation';
 
 /** Infer font family + bold/italic from a DXF/DWG STYLE font filename and optional ACAD TrueType XDATA (`1000` family / `1071` flags). */
@@ -771,39 +772,14 @@ function parseLinetype(raw?: string, replaced?: OpenReplacements, onLayer = fals
   return mapped;
 }
 
-/** The Desk2D linetype a DXF or DWG linetype name is read as (the DWG reader uses the same rule). */
-export function mapDxfLinetype(raw?: string): LinetypeName {
-  if (!raw) return 'BYLAYER';
-  const u = raw.toUpperCase();
-  if (u === 'BYLAYER') return 'BYLAYER';
-  if (u === 'BYBLOCK') return 'BYBLOCK' as LinetypeName;
-  if ((ALL_LINETYPES as string[]).includes(u)) return u as LinetypeName;
-  // ISO 128 linetypes from the metric templates (ACAD_ISO02W100 … ACAD_ISO15W100, JIS/ISO variants).
-  const iso = /ISO0?(\d{1,2})W\d+/.exec(u);
-  if (iso) {
-    const n = Number(iso[1]);
-    if (n === 2 || n === 3) return 'DASHED';
-    if (n === 4 || n === 8 || n === 10 || n === 11 || n === 12) return 'CENTER';
-    if (n === 7) return 'DOT';
-    if (n >= 5 && n <= 15) return 'PHANTOM';
-  }
-  // JIS Z 8312 (Japanese templates): 02 dashed, 08 chain (centre), 09 double chain (phantom).
-  const jis = /JIS_0?(\d{1,2})/.exec(u);
-  if (jis) {
-    const n = Number(jis[1]);
-    if (n === 2 || n === 3) return 'DASHED';
-    if (n === 8) return 'CENTER';
-    if (n === 9) return 'PHANTOM';
-  }
-  if (u.includes('DASHDOT') || u.includes('DOTDASH') || u.includes('DASH_DOT')) return 'DASHDOT';
-  if (u.includes('CENTER') || u.includes('CENTRE')) return 'CENTER';
-  if (u.startsWith('BORDER')) return 'BORDER';
-  if (u.startsWith('DIVIDE')) return 'DIVIDE';
-  if (u.includes('HIDDEN')) return 'HIDDEN';
-  if (u.includes('DASH')) return 'DASHED';
-  if (u.includes('DOT')) return 'DOT';
-  if (u.includes('PHANTOM')) return 'PHANTOM';
-  return 'CONTINUOUS';
+/** The Desk2D linetype a DXF or DWG linetype name is read as (core `linetypePatterns.ts`, shared with the DWG reader). */
+export { mapDxfLinetype };
+
+/** The file's own linetype name to keep beside the built-in one (linjetype-skala-03), when they differ. */
+function linetypeNameOf(raw: string | undefined, mapped: LinetypeName): { linetypeName?: string } {
+  if (!raw || mapped === 'BYLAYER' || (mapped as string) === 'BYBLOCK' || mapped === 'CONTINUOUS') return {};
+  const u = raw.trim().toUpperCase();
+  return u && u !== mapped ? { linetypeName: u } : {};
 }
 
 function parseColor(aci?: number, trueColor?: number): EntityColor {
@@ -1452,6 +1428,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
         ? { colorAci: absAci }
         : {}),
     linetype: parseLinetype(linetypeRaw, ctx?.replaced),
+    ...linetypeNameOf(linetypeRaw, mapDxfLinetype(linetypeRaw)),
     lineweight,
     ltscale,
     visible,
@@ -2603,6 +2580,7 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
           layer,
           color: parseColor(aci),
           linetype: parseLinetype(polyPairs.find((p) => p.code === 6)?.value, opts.replaced),
+          ...linetypeNameOf(polyPairs.find((p) => p.code === 6)?.value, mapDxfLinetype(polyPairs.find((p) => p.code === 6)?.value)),
           lineweight: -1,
           ltscale: 1,
           visible: visFlag !== 1,
@@ -3151,6 +3129,7 @@ function* parseDxfCore(
   const blockRecordHandleToName = new Map<string, string>();
   // grupper-lagtilstande-gem-01: dictionaries, GROUP and XRECORD objects and linetype handles, for groups and layer states.
   const ltypeHandleToName = new Map<string, string>();
+  const ltypePatterns: Record<string, number[]> = {};
   const objectDicts = new Map<string, Array<[string, string]>>();
   const objectGroups = new Map<string, { description: string; unnamed: boolean; selectable: boolean; handles: string[] }>();
   const objectXrecords = new Map<string, DxfPair[]>();
@@ -3463,6 +3442,7 @@ function* parseDxfCore(
             let trueColor: number | undefined;
             let flags = 0;
             let lt: Exclude<LinetypeName, 'BYLAYER'> = 'CONTINUOUS';
+            let ltRaw: string | undefined;
             let lw = 0.25;
             let plotFlag = 1;
             while (k < secPairs.length && secPairs[k].code !== 0) {
@@ -3476,6 +3456,7 @@ function* parseDxfCore(
               else if (p.code === 6) {
                 const parsed = parseLinetype(p.value, replaced, true);
                 lt = parsed === 'BYLAYER' ? 'CONTINUOUS' : parsed;
+                ltRaw = p.value;
               } else if (p.code === 370) {
                 const w = parseInt(p.value, 10);
                 if (w >= 0) lw = w / 100;
@@ -3492,6 +3473,7 @@ function* parseDxfCore(
                 ...(absAci >= 1 && absAci <= 255 ? { colorAci: absAci } : {}),
                 ...(trueColor !== undefined ? { sourceTrueColor: layerHex } : {}),
                 linetype: lt,
+                ...linetypeNameOf(ltRaw, lt),
                 lineweight: lw,
                 visible: aci >= 0,
                 frozen: (flags & 1) === 1,
@@ -3503,12 +3485,17 @@ function* parseDxfCore(
             k++;
             let handle = '';
             let name = '';
+            const elements: number[] = [];
             while (k < secPairs.length && secPairs[k].code !== 0) {
               const p = secPairs[k++];
               if (p.code === 5 && !handle) handle = normalizeObjectHandle(p.value);
               else if (p.code === 2) name = decodeDxfSymbolName(p.value);
+              else if (p.code === 49) elements.push(parseFloat(p.value));
             }
             if (handle && name) ltypeHandleToName.set(handle, name);
+            // linjetype-skala-03: the file's own pattern lengths (drawing units), kept by the upper-case name.
+            const pattern = cleanLinetypePattern(elements);
+            if (name && pattern) ltypePatterns[name.trim().toUpperCase()] = pattern;
           } else if (secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'DIMSTYLE') {
             k++;
             const ds: DimStyle = createDefaultDimStyle(resolvedUnitsNow);
@@ -3847,6 +3834,7 @@ function* parseDxfCore(
     units: finalUnits,
     // Patterns of a DXF are drawing units (linetypeScale.ts).
     linetypeUnits: 'drawing',
+    ...(Object.keys(ltypePatterns).length > 0 ? { linetypePatterns: ltypePatterns } : {}),
     ...(headerPsltscale === 0 ? { psltscale: false } : {}),
     ...(headerMsltscale === 1 && headerCannoscale !== undefined && Math.abs(headerCannoscale - 1) > 1e-9
       ? { linetypeModelScale: headerCannoscale }

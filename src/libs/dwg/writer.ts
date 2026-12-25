@@ -39,6 +39,7 @@ import {
   hexToClosestAci,
   layerColorAci,
   LINETYPE_DASHES,
+  exchangeLinetypePattern,
   exchangeLtscale,
   makeArrowTriangle,
   mtextLineBaselines,
@@ -1237,8 +1238,9 @@ export function writeDwg(doc: CadDocument): Uint8Array {
   const LTYPE_REC_SIZE = 187;
   const ltypeAddr = w.pos;
   for (const ltName of orderedLtypes) {
-    const dashes = (LINETYPE_DASHES as Record<string, number[] | undefined>)[ltName] ?? [];
-    const clippedDashes = dashes.slice(0, 12);
+    // linjetype-skala-03: the drawing's own lengths (signed) for each built-in linetype; at most 12 elements here.
+    const known = ltName !== 'CONTINUOUS' && ltName !== 'BYBLOCK' && Object.prototype.hasOwnProperty.call(LINETYPE_DASHES, ltName);
+    const clippedDashes = known ? exchangeLinetypePattern(doc.settings, ltName).slice(0, 12) : [];
     const totalLen = clippedDashes.reduce((acc, v) => acc + Math.abs(v), 0);
     w.u8(0); // flag
     w.fixedAscii(ltName, 32);
@@ -1248,7 +1250,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
     w.f64(totalLen);
     for (let i = 0; i < 12; i++) {
       if (i < clippedDashes.length) {
-        w.f64(i % 2 === 0 ? clippedDashes[i] : -clippedDashes[i]);
+        w.f64(clippedDashes[i]);
       } else {
         w.f64(0);
       }

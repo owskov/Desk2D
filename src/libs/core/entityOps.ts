@@ -119,6 +119,7 @@ import {
 } from './types';
 import { getLayer, isEntityLocked, isEntityVisible, layerColorAci, resolveEntityLinetype } from './colors';
 import { setBlockLinetypeScale } from './linetypeScale';
+import { entityLinetypeName } from './linetypePatterns';
 import { parseRichMText } from './richMtext';
 import {
   CompiledInsert,
@@ -1725,7 +1726,12 @@ function inheritInsertStyle<E extends CadEntity>(child: E, insert: InsertEntity,
     }
   }
   if ((child.linetype as string) === 'BYBLOCK') {
-    styled.linetype = resolveEntityLinetype(insert.layer === layer ? insert : { ...insert, layer }, doc);
+    const from = insert.layer === layer ? insert : { ...insert, layer };
+    styled.linetype = resolveEntityLinetype(from, doc);
+    // linjetype-skala-03: the block's own file linetype (DASHEDX2 …) comes along, so the child keeps its length.
+    const name = doc.settings.linetypeUnits === 'drawing' ? entityLinetypeName(from, doc) : undefined;
+    if (name) styled.linetypeName = name;
+    else delete styled.linetypeName;
   }
   return styled;
 }

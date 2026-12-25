@@ -64,6 +64,9 @@ const LINES: ReadonlySet<string> = new Set([
   'PASTE: Not scaled: this drawing does not declare its units.',
   'XATTACH: Not scaled: the attached drawing does not declare its units.',
   'XATTACH: Not scaled: this drawing does not declare its units.',
+  // linjetype-skala-03: dashes that cannot keep their length in the target drawing's linetype rule.
+  "PASTE: Dashed lines follow this drawing's own linetype lengths, so they can look different from the copied drawing.",
+  "XATTACH: Dashed lines follow this drawing's own linetype lengths, so they can look different from the attached drawing.",
   'WIREREPORT: Click where the wire list table goes (top-left corner) · Esc = cancel.',
   'Opened Bug Report & Feature Request dialog.',
   'Opened Desk2D Software Update dialog and checked for updates.',

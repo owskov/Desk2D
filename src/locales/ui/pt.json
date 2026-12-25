@@ -9151,6 +9151,8 @@
   "app.history::PASTE: Not scaled: this drawing does not declare its units.": "PASTE: Sem escala: este desenho não declara as suas unidades.",
   "app.history::XATTACH: Not scaled: the attached drawing does not declare its units.": "XATTACH: Sem escala: o desenho anexado não declara as suas unidades.",
   "app.history::XATTACH: Not scaled: this drawing does not declare its units.": "XATTACH: Sem escala: este desenho não declara as suas unidades.",
+  "app.history::PASTE: Dashed lines follow this drawing's own linetype lengths, so they can look different from the copied drawing.": "PASTE: As linhas tracejadas seguem os comprimentos de tipo de linha deste desenho, então podem parecer diferentes do desenho copiado.",
+  "app.history::XATTACH: Dashed lines follow this drawing's own linetype lengths, so they can look different from the attached drawing.": "XATTACH: As linhas tracejadas seguem os comprimentos de tipo de linha deste desenho, então podem parecer diferentes do desenho anexado.",
   "app.history::millimeters": "milímetros",
   "app.history::centimeters": "centímetros",
   "app.history::meters": "metros",

@@ -537,6 +537,14 @@ import {
   type ExternalPasteText,
 } from '@core/externalPaste';
 import { clipboardUnitsOf, planPasteUnits, scalePayloadForUnits, type ClipboardUnits } from '@core/pasteUnits';
+import {
+  clipboardLinetypesOf,
+  collectLinetypeKeys,
+  PASTE_LINETYPE_NOTE,
+  planPasteLinetypes,
+  XATTACH_LINETYPE_NOTE,
+  type ClipboardLinetypes,
+} from '@core/linetypePatterns';
 import { dxfTooLargeText, errorReportOfferText } from '@core/openErrorText';
 import { trBi } from '@core/i18n';
 
@@ -828,6 +836,8 @@ interface ClipboardPayload {
   cutFromBedit?: BeditTabSession['fields'];
   /** Units of the drawing the objects came from (kopi-enheder-01): Paste converts them to the target's units. */
   units?: ClipboardUnits;
+  /** Linetype lengths of the drawing the objects came from (linjetype-skala-03). */
+  linetypes?: ClipboardLinetypes;
   pasteCount: number;
 }
 
@@ -6362,13 +6372,19 @@ export const App: React.FC = () => {
         // Mouse-first placement with ghost + OSNAP; Enter puts it at 0,0 so drawings sharing coordinates line up.
         // A drawing in other units is attached at its real size (kopi-enheder-01), about 0,0 like the paste.
         const unitPlan = planPasteUnits(clipboardUnitsOf(refDoc.settings), liveDoc.settings, undefined, 'XATTACH');
-        const xr = createXrefFromDocument(liveDoc, refDoc, file.name, { x: 0, y: 0 }, unitPlan.factor);
-        const placeState = createXrefPlaceState(xr, file.name);
+        const attached = createXrefFromDocument(liveDoc, refDoc, file.name, { x: 0, y: 0 }, unitPlan.factor);
+        // linjetype-skala-03: the attached drawing's linetype lengths, as far as this drawing's rule allows.
+        const ltPlan = planPasteLinetypes(clipboardLinetypesOf(refDoc.settings), liveDoc.settings, unitPlan.factor, collectLinetypeKeys(attached.entities, refDoc.layers));
+        const xr = ltPlan.ltscaleFactor !== 1 && Number.isFinite(ltPlan.ltscaleFactor) && ltPlan.ltscaleFactor > 0
+          ? { ...attached, entities: attached.entities.map((e) => ({ ...e, ltscale: (e.ltscale > 0 ? e.ltscale : 1) * ltPlan.ltscaleFactor })) }
+          : attached;
+        const placeState = createXrefPlaceState(xr, file.name, ltPlan.patterns);
         setActiveCommand(placeState);
         // Move focus off the Ribbon/file picker so a plain Enter means "0,0" and never re-opens the picker.
         setTimeout(() => cliInputRef.current?.focus(), 0);
         appendLogs([
           ...(unitPlan.kind === 'same' ? [] : [unitPlan.line]),
+          ...(ltPlan.note ? [XATTACH_LINETYPE_NOTE] : []),
           ...(replacedLine ? [replacedLine] : []),
           `XATTACH: Loaded "${file.name}" (${xr.entities.length} objects). ${placeState.prompt}`,
         ]);
@@ -6440,6 +6456,7 @@ export const App: React.FC = () => {
       dimStyles: neededDimStyles,
       cutFromBedit: includesField ? fields : undefined,
       units: clipboardUnitsOf(doc.settings, currentTab.tabId),
+      linetypes: clipboardLinetypesOf(doc.settings),
       pasteCount: 0,
     });
     if (!cutSelection) appendLogs([`Copied ${ents.length} ${ents.length === 1 ? 'object' : 'objects'} to clipboard.`]);
@@ -6527,8 +6544,16 @@ export const App: React.FC = () => {
     const step = doc.settings.gridSpacing || 20;
     const offset = external ? 0 : step * nextPasteIdx;
 
+    // linjetype-skala-03: dashes keep their length as far as this drawing's linetype rule allows (else one line says so).
+    const samePasteTab = copied.units?.sourceKey !== undefined && copied.units.sourceKey === currentTab.tabId;
+    const ltPlan = samePasteTab
+      ? { ltscaleFactor: 1 }
+      : planPasteLinetypes(copied.linetypes, doc.settings, unitPlan.factor, collectLinetypeKeys(clipboard.entities, clipboard.layers, clipboard.blocks));
+    const ltFactor = Number.isFinite(ltPlan.ltscaleFactor) && ltPlan.ltscaleFactor > 0 ? ltPlan.ltscaleFactor : 1;
+    const withLtscale = <E extends CadEntity>(e: E): E => (ltFactor === 1 ? e : { ...e, ltscale: (e.ltscale > 0 ? e.ltscale : 1) * ltFactor });
+
     // Shared clone+remap: remaps associative refs within pasted set, drops refs to unpasted originals, and assigns fresh groupIds!
-    const pasted = cloneEntitySetWithRemap(clipboard.entities, (e) => translateEntity(cloneEntity(e, false), offset, offset), fieldIds);
+    const pasted = cloneEntitySetWithRemap(clipboard.entities, (e) => withLtscale(translateEntity(cloneEntity(e, false), offset, offset)), fieldIds);
 
     if (!external) setClipboard((prev) => (prev ? { ...prev, pasteCount: nextPasteIdx } : null));
     commitDocChange((d) => {
@@ -6549,7 +6574,10 @@ export const App: React.FC = () => {
       if (!d.activeTraceId && missingBlocks.length > 0) {
         nextBlocks = { ...d.blocks };
         for (const [bName, bDef] of missingBlocks) {
-          if (!nextBlocks[bName]) nextBlocks[bName] = JSON.parse(JSON.stringify(bDef));
+          if (!nextBlocks[bName]) {
+            const copy = JSON.parse(JSON.stringify(bDef)) as BlockDefinition;
+            nextBlocks[bName] = ltFactor === 1 ? copy : { ...copy, entities: copy.entities.map(withLtscale) };
+          }
         }
       }
       const existingStyleNames = new Set((d.textStyles ?? []).map((s) => s.name.toLowerCase()));
@@ -6568,10 +6596,16 @@ export const App: React.FC = () => {
         textStyles: extraStyles.length > 0 ? [...(d.textStyles ?? []), ...extraStyles] : d.textStyles,
         dimStyles: extraDimStyles.length > 0 ? [...(d.dimStyles ?? []), ...extraDimStyles] : d.dimStyles,
         blocks: nextBlocks,
+        ...(ltPlan.patterns && !d.activeTraceId
+          ? { settings: { ...d.settings, linetypePatterns: { ...ltPlan.patterns, ...d.settings.linetypePatterns } } }
+          : {}),
         entities: [...d.entities, ...pasted],
       };
     }, true);
-    const unitLine = unitPlan.kind === 'same' ? [] : [unitPlan.line];
+    const unitLine = [
+      ...(unitPlan.kind === 'same' ? [] : [unitPlan.line]),
+      ...(ltPlan.note ? [PASTE_LINETYPE_NOTE] : []),
+    ];
     if (!doc.activeTraceId) {
       setSelectedIds(new Set(pasted.map((e) => e.id)));
       appendLogs([`Pasted ${pasted.length} ${pasted.length === 1 ? 'object' : 'objects'}.`, ...unitLine]);
@@ -6639,7 +6673,9 @@ export const App: React.FC = () => {
     } catch {
       source = null;
     }
-    const payload = source ? { ...payloadFromDocument(source), units: clipboardUnitsOf(source.settings) } : null;
+    const payload = source
+      ? { ...payloadFromDocument(source), units: clipboardUnitsOf(source.settings), linetypes: clipboardLinetypesOf(source.settings) }
+      : null;
     if (!source || !payload || payload.entities.length === 0) {
       showPasteNotice(externalPasteFailedMessage(kind, uiLang), externalPasteFailedMessage(kind, 'en'), true);
       return;

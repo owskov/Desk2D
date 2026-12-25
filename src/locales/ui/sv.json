@@ -9151,6 +9151,8 @@
   "app.history::PASTE: Not scaled: this drawing does not declare its units.": "PASTE: Inte skalat: den här ritningen anger ingen enhet.",
   "app.history::XATTACH: Not scaled: the attached drawing does not declare its units.": "XATTACH: Inte skalat: den bifogade ritningen anger ingen enhet.",
   "app.history::XATTACH: Not scaled: this drawing does not declare its units.": "XATTACH: Inte skalat: den här ritningen anger ingen enhet.",
+  "app.history::PASTE: Dashed lines follow this drawing's own linetype lengths, so they can look different from the copied drawing.": "PASTE: Streckade linjer följer den här ritningens egna linjetypslängder och kan därför se annorlunda ut än i den kopierade ritningen.",
+  "app.history::XATTACH: Dashed lines follow this drawing's own linetype lengths, so they can look different from the attached drawing.": "XATTACH: Streckade linjer följer den här ritningens egna linjetypslängder och kan därför se annorlunda ut än i den bifogade ritningen.",
   "app.history::millimeters": "millimeter",
   "app.history::centimeters": "centimeter",
   "app.history::meters": "meter",
