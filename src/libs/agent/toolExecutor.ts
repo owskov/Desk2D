@@ -26,6 +26,7 @@ import {
   rotateEntity,
   scaleEntity,
   translateEntity,
+  upsertDimStyle,
 } from '@core/index';
 import { paperLayoutsForPublishing } from '@core/paperSheet';
 import {
@@ -2561,7 +2562,7 @@ export async function executeAgentTool(
                 data: { dimStyle: doc.dimStyle },
               };
             }
-            sessionMgr.setSessionDocument(sessionId, { ...doc, dimStyle: nextDimStyle }, { recordUndo: true });
+            sessionMgr.setSessionDocument(sessionId, upsertDimStyle(doc, nextDimStyle, true), { recordUndo: true });
             return await notifyIfMutated({
               ok: true,
               mutated: true,
