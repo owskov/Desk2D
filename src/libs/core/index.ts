@@ -1,5 +1,6 @@
 export * from './types';
 export * from './colors';
+export * from './plotFillStyle';
 export * from './linetypeScale';
 export * from './linetypePatterns';
 export * from './pointMarker';

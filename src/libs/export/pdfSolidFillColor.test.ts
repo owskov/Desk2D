@@ -459,8 +459,8 @@ describe('pdf-lyse-fyld: light area fills & gradients stay legible in PDF and pr
       expect(c.fills).toContain('#d4edda');
       expect(c.fills).toContain('#334155');
       expect(c.fills).toContain('#111827'); // Color 7 fill
-      expect(c.gradientStops).toContain('#d4edda');
-      expect(c.gradientStops).toContain('#fff3cd');
+      // Gradient midpoint (#d4edda + #fff3cd -> #eaf0d4) matches PDF flat mid-tone fill
+      expect(c.fills).toContain('#eaf0d4');
     }
 
     for (const draw of [
@@ -471,8 +471,8 @@ describe('pdf-lyse-fyld: light area fills & gradients stay legible in PDF and pr
       expect(c.fills).toContain('#bebebe');
       expect(c.fills).toContain('#e3e3e3'); // luma(#d4edda) = 227.4 -> #e3e3e3
       expect(c.fills.some((col) => col === '#000000' || col === '#111827')).toBe(true); // Color 7 fill dark
-      expect(c.gradientStops).not.toContain('#d4edda');
-      expect(c.gradientStops.every((col) => col.slice(1, 3) === col.slice(3, 5) && col.slice(3, 5) === col.slice(5, 7))).toBe(true);
+      // Monochrome gradient midpoint (#eaf0d4 -> luma ~235 -> #ebebeb) matches PDF
+      expect(c.fills).toContain('#ebebeb');
     }
   });
 
