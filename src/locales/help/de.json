@@ -628,7 +628,7 @@
       ],
       "steps": [
         "Wählen Sie eine lineare, ausgerichtete, Winkel- oder Bogenlängenbemaßung aus. Auf dem Maßtext sitzt ein Griff.",
-        "Klicken Sie auf den Griff auf dem Maßtext und dann dorthin, wo der Maßtext stehen soll, zum Beispiel außerhalb der Maßlinie. Esc bricht ab, Strg+Z macht es rückgängig.",
+        "Klicken Sie auf den Griff auf dem Maßtext und dann dorthin, wo der Maßtext stehen soll, zum Beispiel außerhalb der Maßlinie. Esc bricht ab, Ctrl+Z macht es rückgängig.",
         "In DIMSTYLE legt „Wenn der Maßtext verschoben wird“ fest, was geschieht: „Die Maßlinie folgt dem Maßtext“, „Eine Linie führt zum Maßtext“ oder „Der Maßtext steht allein, ohne Linie“. „Speichern & als aktuellen Bemaßungsstil festlegen“ verwendet die Wahl für alle Bemaßungen mit diesem Stil. Das gilt auch für Maßtexte, die zwischen den Hilfslinien keinen Platz haben und von selbst außen stehen.",
         "Um den Maßtext wieder in die Mitte der Maßlinie zu setzen, wählen Sie die Bemaßung aus und wählen Sie in den Eigenschaften „Maßtext zurücksetzen“.",
         "Ist zwischen den Hilfslinien zu wenig Platz, gehen die Pfeile von selbst nach außen, und der Maßtext ebenfalls, wenn er nicht hineinpasst. Bemaßungen mit genug Platz sehen aus wie zuvor.",
