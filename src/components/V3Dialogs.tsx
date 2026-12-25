@@ -1083,7 +1083,7 @@ const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
           />
         </label>
         <label>{tr("Text Height")}<NumberInput min={0.001} step="any" value={h} onChange={(e) => setH(Number(e.target.value) || doc.settings.textHeight || 0.125)} /></label>
-        <div className="prop-kv" style={{ alignSelf: 'end', padding: '6px 8px', background: 'var(--bg-chrome)', border: '1px solid var(--border)', borderRadius: 4 }}>
+        <div className="prop-kv" style={{ alignSelf: 'end', gap: 8, padding: '6px 8px', background: 'var(--bg-chrome)', border: '1px solid var(--border)', borderRadius: 4 }}>
           <span>{tr("Live Value")}</span>
           <strong style={{ color: 'var(--green)' }}>{preview}</strong>
         </div>

@@ -310,4 +310,55 @@ describe('LEADER / MLEADER text style inheritance, exports and round-trips', () 
     expect(ml?.text).toBe('IMPORTED_ML');
     expect(ml?.styleName).toBe('TechMono');
   });
+
+  it('bounds styled/wide/bold/oblique leader text generously enough for ZE, SVG viewBox and PDF fit-to-page (User Test R1 Bug #1)', () => {
+    let doc = createBlankDocument('BoldSerifWideBounds', 'mm');
+    doc = applyTextStyleToDoc(
+      doc,
+      {
+        name: 'BoldSerifWide',
+        fontFamily: 'serif',
+        height: 0,
+        widthFactor: 1.4,
+        obliqueDeg: 15,
+        bold: true,
+        italic: false,
+      },
+      true,
+    );
+    const base = makeBaseProps(doc);
+    const plate = {
+      ...base,
+      id: 'plate',
+      type: 'polyline' as const,
+      closed: true,
+      vertices: [{ x: 0, y: 0 }, { x: 120, y: 0 }, { x: 120, y: 80 }, { x: 0, y: 80 }],
+    };
+    const wideLeader: LeaderEntity = {
+      ...base,
+      id: 'wide_ldr',
+      type: 'leader',
+      points: [{ x: 95, y: 50 }, { x: 115, y: 95 }, { x: 130, y: 95 }],
+      text: 'DRILL 20 THRU',
+      textHeight: 10,
+      arrowSize: 3,
+      styleName: 'BoldSerifWide',
+      fontFamily: 'serif',
+      widthFactor: 1.4,
+      obliqueDeg: 15,
+      bold: true,
+      italic: false,
+    };
+    doc = { ...doc, entities: [plate, wideLeader] };
+
+    // Actual Bold Georgia 14.44pt * 1.4 + skewX(-15) reaches x ≈ 313 from origin x = 134
+    const bb = entityBBox(wideLeader, doc);
+    expect(bb.maxX).toBeGreaterThanOrEqual(318);
+
+    const svg = exportDocumentToSvg(doc);
+    const vbMatch = svg.match(/viewBox="([^"]+)"/);
+    expect(vbMatch).toBeTruthy();
+    const [vx, , vw] = vbMatch![1].split(/\s+/).map(Number);
+    expect(vx + vw).toBeGreaterThanOrEqual(325);
+  });
 });

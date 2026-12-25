@@ -133,6 +133,7 @@ import { setBlockLinetypeScale } from './linetypeScale';
 import { entityLinetypeName } from './linetypePatterns';
 import { parseRichMText } from './richMtext';
 import {
+  CJK_TEXT_RE,
   estimateTextWidth,
   leaderTextOrigin,
   MTEXT_STACK_CAP,
@@ -401,6 +402,51 @@ export function resolveLeaderTextStyle(
     italic: Boolean(entity.italic ?? tStyle?.italic),
     strokeFont,
   };
+}
+
+/**
+ * Estimate horizontal span of styled leader callout text, accounting for font family (serif/mono/sans),
+ * bold weight, uppercase/wide glyphs, widthFactor, italic overhang, and oblique shear.
+ */
+function estimateLeaderTextSpan(
+  text: string,
+  th: number,
+  rs: ResolvedLeaderTextStyle,
+): { leftPad: number; rightSpan: number } {
+  const norm = text.normalize('NFC');
+  let units = 0;
+  if (rs.fontFamily === 'mono') {
+    const perChar = rs.bold ? 0.95 : 0.9;
+    for (const ch of norm) units += CJK_TEXT_RE.test(ch) ? 1.04 : perChar;
+  } else {
+    const faceScale =
+      rs.fontFamily === 'serif'
+        ? (rs.bold ? 1.18 : 1.08)
+        : (rs.bold ? 1.1 : 1.02);
+    for (const ch of norm) {
+      if (CJK_TEXT_RE.test(ch)) {
+        units += 1.04;
+      } else if (/[ilIjtf1.,:;'|! ]/.test(ch)) {
+        units += 0.52 * faceScale;
+      } else if (/[MWÆØÅŒ]/.test(ch)) {
+        units += 1.28 * faceScale;
+      } else if (/[A-Z0-9\u00C0-\u00D6\u00D8-\u00DE—–]/.test(ch)) {
+        units += 0.98 * faceScale;
+      } else {
+        units += 0.78 * faceScale;
+      }
+    }
+  }
+  const baseW = Math.max(th, units * th * rs.widthFactor);
+  const shear = Math.abs(rs.obliqueDeg) > 1e-4
+    ? Math.tan((Math.max(-85, Math.min(85, rs.obliqueDeg)) * Math.PI) / 180)
+    : 0;
+  const italicPad = rs.italic ? 0.18 * th : 0;
+  const topShear = shear * th * TEXT_ASCENT;
+  const botShear = -shear * th * TEXT_DESCENT;
+  const rightOverhang = Math.max(0, topShear, botShear) + italicPad;
+  const leftOverhang = Math.max(0, -topShear, -botShear);
+  return { leftPad: leftOverhang, rightSpan: baseW + rightOverhang };
 }
 
 /**
@@ -3747,10 +3793,10 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
         const rs = resolveLeaderTextStyle(doc, entity);
         const th = Math.max(0.1, effectiveLeaderTextHeight(doc, entity, inPaperSpace) || 2.5);
         const at = leaderTextOrigin(last, th);
-        const w = Math.max(th, estimateTextWidth(entity.text, th) * rs.widthFactor);
+        const { leftPad, rightSpan } = estimateLeaderTextSpan(entity.text, th, rs);
         pts.push(
-          { x: at.x + w, y: at.y + th * TEXT_ASCENT },
-          { x: last.x, y: at.y - th * TEXT_DESCENT },
+          { x: at.x + rightSpan, y: at.y + th * TEXT_ASCENT },
+          { x: Math.min(last.x, at.x - leftPad), y: at.y - th * TEXT_DESCENT },
         );
       }
       return bboxFromPoints(pts);
@@ -4845,8 +4891,13 @@ export function entityMatchesBox(
         const rs = resolveLeaderTextStyle(doc, entity);
         const th = Math.max(0.1, effectiveLeaderTextHeight(doc, entity) || 2.5);
         const at = leaderTextOrigin(tip, th);
-        const tw = Math.max(th, estimateTextWidth(entity.text, th) * rs.widthFactor);
-        const tb: BBox = { minX: tip.x, minY: at.y - th * TEXT_DESCENT, maxX: at.x + tw, maxY: at.y + th * TEXT_ASCENT };
+        const { leftPad, rightSpan } = estimateLeaderTextSpan(entity.text, th, rs);
+        const tb: BBox = {
+          minX: Math.min(tip.x, at.x - leftPad),
+          minY: at.y - th * TEXT_DESCENT,
+          maxX: at.x + rightSpan,
+          maxY: at.y + th * TEXT_ASCENT,
+        };
         if (bboxIntersects(box, tb)) return true;
       }
       return false;
