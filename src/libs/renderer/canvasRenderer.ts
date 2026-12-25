@@ -36,9 +36,10 @@ import {
   computeMLineOutlineSegments,
   documentBBox,
   DocumentSceneIndex,
+  effectiveMTextWidth,
+  effectiveTextHeight,
   entityBBox,
   EntityGrip,
-  getAnnotativeScaleFactor,
   getCachedEllipsePoints,
   getCachedPolylinePieces,
   getCachedSplineBBox,
@@ -1422,6 +1423,7 @@ function renderCadPass(
             selected: true,
             hovered: false,
             ghost: false,
+            paperSpaceEntity: true,
             viewDiagWorld: Math.hypot(pl.pw, pl.ph) * 2,
           });
         }
@@ -1435,6 +1437,7 @@ function renderCadPass(
           selected: false,
           hovered: false,
           ghost: true,
+          paperSpaceEntity: true,
           viewDiagWorld: Math.hypot(pl.pw, pl.ph) * 2,
         });
       }
@@ -2218,6 +2221,8 @@ interface DrawCtx {
   /** Overlay colour forced onto the object and every nested block child (DWG Compare red/green/blue). */
   forceColor?: string;
   isPaperSpace?: boolean;
+  /** True only for entities placed directly on a paper layout (`layout.paperEntities`), never enlarged by model `annotativeScale`. */
+  paperSpaceEntity?: boolean;
   /** Where linetypes are drawn (sheet viewport, plotted sheet, sheet objects); model space when missing. */
   linetypeSpace?: LinetypeSpace;
   /**
@@ -2658,9 +2663,9 @@ function drawEntity(
       const tStyle = entity.styleName
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
-      const annoScale = getAnnotativeScaleFactor(doc, entity);
+      const effH = effectiveTextHeight(doc, entity, dc.paperSpaceEntity);
       // The text height is the height of the capitals.
-      const capPx = entity.height * annoScale * zoom;
+      const capPx = effH * zoom;
       if (capPx < 1.4) break;
       const effFam = entity.fontFamily ?? tStyle?.fontFamily ?? 'sans';
       const fam = effFam === 'mono' ? CAD_MONO : effFam === 'serif' ? CAD_SERIF : CAD_SANS;
@@ -2673,7 +2678,7 @@ function drawEntity(
         const strokes = layoutStrokeTextSegments(
           textStr,
           entity.position,
-          entity.height * annoScale,
+          effH,
           entity.rotation,
           tStyle.strokeFont,
           wf,
@@ -2719,9 +2724,10 @@ function drawEntity(
       const tStyle = entity.styleName
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
-      const annoScale = getAnnotativeScaleFactor(doc, entity);
+      const effH = effectiveTextHeight(doc, entity, dc.paperSpaceEntity);
+      const effW = effectiveMTextWidth(doc, entity, dc.paperSpaceEntity);
       // The text height is the height of the capitals; the first line's capitals start at the insertion corner.
-      const capPx = entity.height * annoScale * zoom;
+      const capPx = effH * zoom;
       if (capPx < 1.4) break;
       const effFam = entity.fontFamily ?? tStyle?.fontFamily ?? 'sans';
       const fam = effFam === 'mono' ? CAD_MONO : effFam === 'serif' ? CAD_SERIF : CAD_SANS;
@@ -2755,7 +2761,7 @@ function drawEntity(
           return Math.max(topW, botW) + fracPx * 0.45;
         };
         if (entity.backgroundMask) {
-          let maxLineW = entity.width * zoom;
+          let maxLineW = effW * zoom;
           for (const rl of richLines) {
             let lineW = (rl.indentEm ?? 0) * fontSize + (rl.isBullet ? fontSize * 0.25 : 0);
             for (const sp of rl.spans) lineW += spanWidth(sp, capPx * sp.heightScale);
@@ -2831,7 +2837,7 @@ function drawEntity(
         const cjkLines = hasCjk(textStr);
         setCadFont(ctx, capPx, fam, weight, italic);
         if (entity.backgroundMask) {
-          let maxW = entity.width * zoom;
+          let maxW = effW * zoom;
           for (const l of lines) maxW = Math.max(maxW, cjkLines ? measureCadText(ctx, l, capPx, fam, weight, italic) : ctx.measureText(l).width);
           const mh = (lines.length - 1) * lh + capPx * (1 + TEXT_DESCENT) + 6;
           ctx.save();
@@ -3895,6 +3901,7 @@ export function renderPaperSpaceLayout(
         viewDiagWorld: Math.hypot(pw, ph) * 2,
         monochrome: sheetPlotCtx.monochrome,
         plotCtx: sheetPlotCtx,
+        paperSpaceEntity: true,
         linetypeSpace: { kind: 'paper' },
         pointPlot: { pxPerMm, windowHeightMm: ph },
       });

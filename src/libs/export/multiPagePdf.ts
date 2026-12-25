@@ -39,6 +39,7 @@ import {
   createDefaultLayouts,
   constructionLinesOf,
   constructionLineStarts,
+  effectiveTextHeight,
   entityBBox,
   GdtSymbol,
   getPdfUnderlayFrameCorners,
@@ -1821,6 +1822,8 @@ interface RenderTarget {
   ocgByLayer?: Map<string, string>;
   /** Height of the printed window (model area, viewport, tile or sheet) in page points: relative point size. */
   windowHeightPt: number;
+  /** True only when rendering `layout.paperEntities` directly on a sheet (never scaled by model `annotativeScale`). */
+  inPaperSpace?: boolean;
 }
 
 const GDT_LABELS: Record<GdtSymbol, string> = {
@@ -2070,13 +2073,14 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       const tStyle = entity.styleName
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
+      const effH = effectiveTextHeight(doc, entity, t.inPaperSpace);
       const textStr = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity);
       if (tStyle?.strokeFont && tStyle.strokeFont !== 'none') {
         solid();
         const strokes = layoutStrokeTextSegments(
           textStr,
           entity.position,
-          entity.height,
+          effH,
           entity.rotation,
           tStyle.strokeFont,
           entity.widthFactor ?? tStyle.widthFactor ?? 1,
@@ -2090,7 +2094,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       text(
         textStr,
         entity.position,
-        entity.height,
+        effH,
         entity.rotation,
         entity.align,
         entity.bold ?? tStyle?.bold,
@@ -2107,13 +2111,14 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       const mStyle = entity.styleName
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
+      const effH = effectiveTextHeight(doc, entity, t.inPaperSpace);
       const resolvedRaw = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity);
       const richLines = parseRichMText(resolvedRaw, {
         bold: Boolean(entity.bold ?? mStyle?.bold),
         italic: Boolean(entity.italic ?? mStyle?.italic),
         height: entity.height,
       });
-      const step = mtextLinePitch(entity.height, entity.lineSpacing);
+      const step = mtextLinePitch(effH, entity.lineSpacing);
       const upAngle = entity.rotation + Math.PI * 0.5;
       const wf = mStyle?.widthFactor ?? 1;
       const emOf = (h: number) => h / HELVETICA_CAP_EM;
@@ -2122,11 +2127,11 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
 
       for (let i = 0; i < richLines.length; i++) {
         const rLine = richLines[i];
-        const lineOrigin = polarPoint(entity.position, -(entity.height + i * step), upAngle);
-        let xOff = ((rLine.indentEm ?? 0) + (rLine.isBullet ? 0.25 : 0)) * emOf(entity.height);
+        const lineOrigin = polarPoint(entity.position, -(effH + i * step), upAngle);
+        let xOff = ((rLine.indentEm ?? 0) + (rLine.isBullet ? 0.25 : 0)) * emOf(effH);
 
         for (const sp of rLine.spans) {
-          const spH = Math.max(1e-3, entity.height * sp.heightScale);
+          const spH = Math.max(1e-3, effH * sp.heightScale);
           const spObl = sp.italic && Math.abs(baseObl) < 1e-3 ? 12 : baseObl;
           let spColor = !ctx.monochrome && sp.color ? sp.color : baseColor;
           if (!ctx.monochrome && sp.color) {
@@ -2854,6 +2859,7 @@ function renderLayoutPage(
       imageRegistry,
       ocgByLayer,
       windowHeightPt: pageH,
+      inPaperSpace: true,
     };
     ops.push('q');
     for (const e of layout.paperEntities) renderEntity(target, e);

@@ -210,7 +210,7 @@ export function sheetHasOwnTitleArea(doc: CadDocument, layout: LayoutConfig): bo
   if (hit && hit.blocks === doc.blocks && hit.key === key) return hit.value;
   const z = titleBlockZoneMm(layout);
   const value = ents.some((e) => {
-    const b = entityBBox(e, doc, 0, true);
+    const b = entityBBox(e, doc, 0, true, true);
     return b.minX < z.x + z.width && b.maxX > z.x && b.minY < z.y + z.height && b.maxY > z.y;
   });
   ownTitleAreaCache.set(ents, { blocks: doc.blocks, key, value });

@@ -35,6 +35,7 @@ import {
   computeDimensionTextPos,
   computeDimensionTicks,
   computeMLineOutlineSegments,
+  effectiveTextHeight,
   getToleranceDisplayRows,
   hasRichMTextCodes,
   isEntityVisible,
@@ -470,9 +471,10 @@ function renderEntitySvg(
       const tStyle = entity.styleName
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
+      const effH = effectiveTextHeight(doc, entity);
       const effFam = entity.fontFamily ?? tStyle?.fontFamily ?? 'sans';
       const { family: svgFont, capEm } = svgFontOf(effFam);
-      const fontSize = entity.height / capEm;
+      const fontSize = effH / capEm;
       const weightAttr = (entity.bold ?? tStyle?.bold) ? ' font-weight="700"' : '';
       const italicAttr = (entity.italic ?? tStyle?.italic) ? ' font-style="italic"' : '';
       const rotDeg = -(entity.rotation * RAD2DEG);
@@ -487,7 +489,7 @@ function renderEntitySvg(
         const strokes = layoutStrokeTextSegments(
           resolvedText,
           entity.position,
-          entity.height,
+          effH,
           entity.rotation,
           tStyle.strokeFont,
           wf,
@@ -517,12 +519,12 @@ function renderEntitySvg(
         if (hasObl) tfParts.push(`skewX(${fmt(-oblDeg)})`);
         if (hasWf) tfParts.push(`scale(${fmt(wf)} 1)`);
         out.push(
-          `<text x="0" y="0" fill="${color}" font-family="${svgFont}"${weightAttr}${italicAttr} font-size="${fmt(fontSize)}" text-anchor="${anchor}" transform="${tfParts.join(' ')}">${svgTextBody(resolvedText, entity.height)}</text>`,
+          `<text x="0" y="0" fill="${color}" font-family="${svgFont}"${weightAttr}${italicAttr} font-size="${fmt(fontSize)}" text-anchor="${anchor}" transform="${tfParts.join(' ')}">${svgTextBody(resolvedText, effH)}</text>`,
         );
       } else {
         const tf = hasRot ? ` transform="rotate(${fmt(rotDeg)} ${fmt(entity.position.x)} ${Y(entity.position.y)})"` : '';
         out.push(
-          `<text x="${fmt(entity.position.x)}" y="${Y(entity.position.y)}" fill="${color}" font-family="${svgFont}"${weightAttr}${italicAttr} font-size="${fmt(fontSize)}" text-anchor="${anchor}"${tf}>${svgTextBody(resolvedText, entity.height)}</text>`,
+          `<text x="${fmt(entity.position.x)}" y="${Y(entity.position.y)}" fill="${color}" font-family="${svgFont}"${weightAttr}${italicAttr} font-size="${fmt(fontSize)}" text-anchor="${anchor}"${tf}>${svgTextBody(resolvedText, effH)}</text>`,
         );
       }
       break;
@@ -535,7 +537,7 @@ function renderEntitySvg(
         : undefined;
       const effFam = entity.fontFamily ?? mStyle?.fontFamily ?? 'sans';
       const { family: svgFont, capEm } = svgFontOf(effFam);
-      const h = entity.height;
+      const h = effectiveTextHeight(doc, entity);
       const fontSize = h / capEm;
       const lh = mtextLinePitch(h, entity.lineSpacing);
       const weightAttr = (entity.bold ?? mStyle?.bold) ? ' font-weight="700"' : '';
@@ -544,7 +546,7 @@ function renderEntitySvg(
         const richLines = parseRichMText(resolvedText, {
           bold: Boolean(entity.bold ?? mStyle?.bold),
           italic: Boolean(entity.italic ?? mStyle?.italic),
-          height: h,
+          height: entity.height,
         });
         const rotDeg = -(entity.rotation * RAD2DEG);
         const gTf = `transform="translate(${fmt(entity.position.x)} ${Y(entity.position.y)})${Math.abs(rotDeg) > 1e-3 ? ` rotate(${fmt(rotDeg)})` : ''}"`;

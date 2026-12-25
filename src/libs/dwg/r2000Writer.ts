@@ -56,7 +56,10 @@ import {
   documentBBox,
   effectiveLinearRotation,
   effectiveDimLineIncrement,
+  effectiveMTextWidth,
+  effectiveTextHeight,
   explodeEntity,
+  getAnnotativeScaleFactor,
   aciToHex,
   hexToClosestAci,
   layerColorAci,
@@ -73,6 +76,7 @@ import {
   resolveBlockAttributeTexts,
   resolveDynamicInsertEntities,
   sampleSplineEntity,
+  scaleRichMTextAbsHeights,
   tableCellInset,
   TextEntity,
   TextStyle,
@@ -969,6 +973,7 @@ class R2000Builder {
   private readonly doc: CadDocument;
   private readonly opts: WriteDwgR2000Options;
   private nextHandle = 0x10;
+  private loweringPaperSpace = false;
   private readonly objects = new Map<number, Uint8Array>();
 
   // Fixed control objects & dictionaries
@@ -1427,9 +1432,14 @@ class R2000Builder {
     for (const ad of this.opts.modelSpaceAttDefs ?? []) {
       this.modelSpace.prims.push(this.attDefPrim(ad, { x: 0, y: 0 }));
     }
-    for (const e of this.firstPaperLayout?.paperEntities ?? []) this.lowerTop(this.paperSpace.prims, e);
-    for (const { out, layout } of this.extraPaper) {
-      for (const e of layout?.paperEntities ?? []) this.lowerTop(out.prims, e);
+    this.loweringPaperSpace = true;
+    try {
+      for (const e of this.firstPaperLayout?.paperEntities ?? []) this.lowerTop(this.paperSpace.prims, e);
+      for (const { out, layout } of this.extraPaper) {
+        for (const e of layout?.paperEntities ?? []) this.lowerTop(out.prims, e);
+      }
+    } finally {
+      this.loweringPaperSpace = false;
     }
     for (const out of this.userBlocks) {
       const key = [...this.blockByName.entries()].find(([, v]) => v === out)?.[0] ?? out.name;
@@ -1788,7 +1798,7 @@ class R2000Builder {
           out,
           sty,
           e.position,
-          e.height,
+          effectiveTextHeight(doc, e, this.loweringPaperSpace),
           evaluateFieldText(e.fieldExpr || e.text, doc, e),
           e.rotation,
           e.align,
@@ -1799,14 +1809,17 @@ class R2000Builder {
         return;
       case 'mtext': {
         const resolved = evaluateFieldText(e.fieldExpr || e.text, doc, e);
-        const text = encodeMText(resolved ?? '');
+        const effH = effectiveTextHeight(doc, e, this.loweringPaperSpace);
+        const effW = effectiveMTextWidth(doc, e, this.loweringPaperSpace);
+        const annoScale = this.loweringPaperSpace ? 1 : getAnnotativeScaleFactor(doc, e);
+        const text = encodeMText(scaleRichMTextAbsHeights(resolved ?? '', annoScale));
         if (!text.trim()) return;
         out.push({
           k: 'mtext',
           sty,
           p: e.position,
-          h: e.height > 0 ? e.height : 1,
-          w: e.width > 0 ? e.width : 0,
+          h: effH > 0 ? effH : 1,
+          w: effW > 0 ? effW : 0,
           rot: e.rotation || 0,
           text,
           // The AutoCAD line spacing factor: 1.0 = single spacing (Desk2D 1.35).
