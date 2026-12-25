@@ -1,4 +1,5 @@
 export * from './types';
+export * from './unitStyleDefaults';
 export * from './dimDecimalSeparator';
 export * from './colors';
 export * from './linetypeScale';

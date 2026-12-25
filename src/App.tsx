@@ -51,8 +51,10 @@ import {
 import { bboxCenter, bboxFromRect, bboxSize, DEG2RAD, isBBoxValid, Point2D } from '@geom/index';
 import {
   acquireInstanceWebLock,
+  adaptDrawingSizesToUnit,
   allocateUniqueTableHandle,
   applyAppUpdate,
+  applyUnitChange,
   DESK2D_CHANGELOG_URL_DA,
   DESK2D_CHANGELOG_URL_EN,
   openAllowedUpdateUrl,
@@ -2166,6 +2168,7 @@ export const App: React.FC = () => {
   }, [uiLang]);
   const defaultsRef = useRef(defaults);
   defaultsRef.current = defaults;
+  const welcomeLoadedLangRef = useRef<AppLanguage | null>(null);
   const saveDefaults = useCallback((prefs: StartupPreferences) => {
     const saved = {...prefs, configured: true};
     saveStartupPreferences(saved);
@@ -6495,6 +6498,7 @@ export const App: React.FC = () => {
   );
 
   const [fileNotice, setFileNotice] = useState<string | null>(null);
+  const unitStyleNoticeRef = useRef<{ notice: string; tabId: string; units: CadUnit } | null>(null);
   useEffect(() => {
     if (!editNotice) return;
     setFileNotice(editNotice);
@@ -11429,16 +11433,28 @@ export const App: React.FC = () => {
 
   // Settings & Layer updaters
   const updateSettings = useCallback(
-    (patch: Partial<DrawingSettings>) => {
+    (patch: Partial<DrawingSettings>, opts?: { adaptSizes?: boolean }) => {
+      let promptUnits: CadUnit | null = null;
+      const changedUnit = patch.units !== undefined && patch.units !== doc.settings.units;
       commitDocChange((d) => {
-        // Units CHANGED by the user (Options / Units dialog): import-time unit provenance no longer applies.
-        if (patch.units === undefined || patch.units === d.settings.units) return { ...d, settings: { ...d.settings, ...patch } };
-        const { unsupportedSourceUnits: _u, unsupportedSourceUnitsCode: _c, importUnitsNote: _n, ...rest } = d.settings;
-        const { unsupportedSourceUnits: _pu, unsupportedSourceUnitsCode: _pc, importUnitsNote: _pn, ...cleanPatch } = patch;
-        return { ...d, settings: { ...rest, ...cleanPatch } };
-      }, false);
+        const res = applyUnitChange(d, patch, opts);
+        if (res.needsStylePrompt && patch.units) {
+          promptUnits = patch.units;
+        }
+        return res.doc;
+      }, changedUnit);
+      if (promptUnits) {
+        const targetUnit = promptUnits as CadUnit;
+        const msg = trFmt(
+          'Units set to {units}. Existing dimensions were kept unchanged.',
+          { units: targetUnit },
+          uiLang,
+        );
+        unitStyleNoticeRef.current = { notice: msg, tabId: currentTab.tabId, units: targetUnit };
+        setFileNotice(msg);
+      }
     },
-    [commitDocChange],
+    [commitDocChange, currentTab.tabId, doc.settings.units, uiLang],
   );
 
   const updateOsnap = useCallback(
@@ -12335,6 +12351,7 @@ export const App: React.FC = () => {
             const language = draft.language;
             if (language === welcome.draft.language || isAppLanguageLoaded(language)) {
               dropWelcomeLanguage();
+              if (language !== welcome.draft.language) welcomeLoadedLangRef.current = language;
               return setWelcome({...welcome, draft});
             }
             setWelcome({...welcome, draft: {...draft, language: welcome.draft.language}});
@@ -12348,31 +12365,48 @@ export const App: React.FC = () => {
               setWelcomeLanguage(null);
               if (!loaded) return setFileNotice(languageUnavailableNotice(language, uiLang));
               rememberLanguageForOffline(language);
-              if (!pending.keep) return setWelcome((w) => w && {...w, draft: {...w.draft, language}});
+              if (!pending.keep) {
+                welcomeLoadedLangRef.current = language;
+                return setWelcome((w) => w && {...w, draft: {...w.draft, language}});
+              }
+              welcomeLoadedLangRef.current = null;
               const saved = { ...defaultsRef.current, language, configured: true };
               saveStartupPreferences(saved);
               setDefaults(saved);
             });
           }}
           recovery={recoveryInWelcome ? recoveryPanel() : undefined}
-          onSkip={() => { progress('setup_skip'); laterRecovery(); keepWelcomeLanguage(); saveDefaults({ ...defaults, language: welcome.draft.language }); }}
+          onSkip={() => {
+            progress('setup_skip');
+            laterRecovery();
+            keepWelcomeLanguage();
+            const lang = welcomeLoadedLangRef.current ?? welcome.draft.language;
+            welcomeLoadedLangRef.current = null;
+            saveDefaults({ ...defaults, language: lang });
+          }}
           onDismiss={() => {
             laterRecovery();
             if (welcome.manual) {
               dropWelcomeLanguage();
+              welcomeLoadedLangRef.current = null;
               return setWelcome(null);
             }
             keepWelcomeLanguage();
             // Escape and continuing into the drawing keep only the language, just like Skip.
             // Statistics choices are applied by their own controls, never by closing the dialog.
-            if (welcome.draft.language !== defaults.language) {
-              return saveDefaults({ ...defaults, language: welcome.draft.language });
+            const lang = welcomeLoadedLangRef.current ?? welcome.draft.language;
+            welcomeLoadedLangRef.current = null;
+            if (lang !== defaults.language) {
+              return saveDefaults({ ...defaults, language: lang });
             }
             if (defaults.configured) setWelcome(null);
             else saveDefaults(defaults);
           }}
           onAccept={() => {
-            const {draft, manual} = welcome;
+            const lang = welcomeLoadedLangRef.current ?? welcome.draft.language;
+            const draft = { ...welcome.draft, language: lang };
+            const manual = welcome.manual;
+            welcomeLoadedLangRef.current = null;
             laterRecovery();
             keepWelcomeLanguage();
             progress('setup_done');
@@ -13751,6 +13785,16 @@ export const App: React.FC = () => {
                           void exportNestSheetsDxf();
                         }}>{nestExportSheetsLabel(uiLang)}</button>
                     )}
+                    {fileNotice === unitStyleNoticeRef.current?.notice && unitStyleNoticeRef.current.tabId === currentTab.tabId && (
+                      <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="file-notice-adapt-unit-sizes"
+                        onClick={() => {
+                          const target = unitStyleNoticeRef.current?.units ?? currentTab.doc.settings.units;
+                          unitStyleNoticeRef.current = null;
+                          setFileNotice(null);
+                          commitDocChange((d) => adaptDrawingSizesToUnit(d, target), true);
+                          appendLogs([trFmt('UNITS: Matched dimension style, text height and grid to {units}.', { units: target }, uiLang)]);
+                        }}>{trFmt('Match sizes to {units}', { units: unitStyleNoticeRef.current.units }, uiLang)}</button>
+                    )}
                     {fileNotice === nothingToPrintNotice.current && (
                       <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="file-notice-open-layers"
                         onClick={() => {
@@ -14483,8 +14527,8 @@ export const App: React.FC = () => {
         onApplyFileAssociations={applyFileAssociations}
         onOpenWindowsDefaultApps={openWindowsDefaultApps}
         onUpdateSuppressDefaultAppPrompt={handleUpdateSuppressDefaultAppPrompt}
-        onUpdateSettings={(patch) => {
-          updateSettings(patch);
+        onUpdateSettings={(patch, opts) => {
+          updateSettings(patch, opts);
           if (patch.units && patch.units !== doc.settings.units) {
             appendLogs([`${trUi("Units", uiLang)} ${doc.settings.units} → ${patch.units}. ${trUi("Changing units does not scale geometry.", uiLang)}`]);
           }
@@ -14582,6 +14626,7 @@ export const App: React.FC = () => {
       )}
       {dialog === 'camStudio' && (
         <CamStudioDialog
+          key={currentTab.tabId}
           doc={doc}
           uiLang={uiLang}
           selectedIds={selectedIds}

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { expectGrowth } from '../../test-support/growth';
 import {
   bulgeToArc,
   dist,
@@ -351,33 +352,41 @@ describe('offsetPolylineDetailed — narrow necks, notches, arcs, corners, self-
   });
 
   it('12. 2000-vertex closed shape with narrow neck offsets fast without stuttering preview', () => {
-    // Build a 2000-vertex dumbbell (two smooth 998-edge lobes connected by a 20mm narrow neck)
-    const verts: PolylineVertex[] = [];
-    const lobeSegs = 1000;
-    // Left circle centered at (-60, 0), R = 50, from angle +asin(10/50) around to 2*pi - asin(10/50)
-    const aNeck = Math.asin(10 / 50);
-    for (let i = 0; i <= lobeSegs; i++) {
-      const a = aNeck + ((2 * Math.PI - 2 * aNeck) * i) / lobeSegs;
-      verts.push({ x: -60 + 50 * Math.cos(a), y: 50 * Math.sin(a) });
-    }
-    // Right circle centered at (+60, 0), R = 50, from pi + aNeck around to 3*pi - aNeck
-    for (let i = 0; i <= lobeSegs; i++) {
-      const a = Math.PI + aNeck + ((2 * Math.PI - 2 * aNeck) * i) / lobeSegs;
-      verts.push({ x: 60 + 50 * Math.cos(a), y: 50 * Math.sin(a) });
-    }
-    expect(verts.length).toBeGreaterThanOrEqual(2000);
+    // A dumbbell of about n vertices: two smooth lobes (R = 50) connected by a 20 mm narrow neck.
+    const dumbbell = (n: number): PolylineVertex[] => {
+      const verts: PolylineVertex[] = [];
+      const lobeSegs = n / 2;
+      // Left circle centered at (-60, 0), from angle +asin(10/50) around to 2*pi - asin(10/50)
+      const aNeck = Math.asin(10 / 50);
+      for (let i = 0; i <= lobeSegs; i++) {
+        const a = aNeck + ((2 * Math.PI - 2 * aNeck) * i) / lobeSegs;
+        verts.push({ x: -60 + 50 * Math.cos(a), y: 50 * Math.sin(a) });
+      }
+      // Right circle centered at (+60, 0), from pi + aNeck around to 3*pi - aNeck
+      for (let i = 0; i <= lobeSegs; i++) {
+        const a = Math.PI + aNeck + ((2 * Math.PI - 2 * aNeck) * i) / lobeSegs;
+        verts.push({ x: 60 + 50 * Math.cos(a), y: 50 * Math.sin(a) });
+      }
+      return verts;
+    };
+    expect(dumbbell(2000).length).toBeGreaterThanOrEqual(2000);
 
-    const t0 = performance.now();
-    const res = offsetPolylineDetailed(verts, true, 15, { x: -60, y: 0 });
-    const elapsedMs = performance.now() - t0;
-
-    expect(res.status).toBe('ok');
-    expect(res.polylines).toHaveLength(2);
-    for (const p of res.polylines) {
-      expect(p.closed).toBe(true);
-      expect(Math.abs(polylineSignedArea(p.vertices, true))).toBeGreaterThan(3000);
-    }
-    // Must stay interactive for live preview (< 150 ms even in Vitest/debug V8)
-    expect(elapsedMs).toBeLessThan(150);
+    // Speed for live preview, measured against itself in the same run (500 vs 2000 vertices) so a busy PC never
+    // fails it; a fixed millisecond limit did (366 ms against 150 ms while other tests ran). A slower complexity
+    // class still fails: linear-ish code gives about 4, quadratic about 16, the limit is 8.
+    expectGrowth({
+      label: 'OFFSET narrow-neck dumbbell',
+      sizes: [500, 2000],
+      prepare: dumbbell,
+      measure: (verts) => offsetPolylineDetailed(verts, true, 15, { x: -60, y: 0 }),
+      check: (res) => {
+        expect(res.status).toBe('ok');
+        expect(res.polylines).toHaveLength(2);
+        for (const p of res.polylines) {
+          expect(p.closed).toBe(true);
+          expect(Math.abs(polylineSignedArea(p.vertices, true))).toBeGreaterThan(3000);
+        }
+      },
+    });
   });
 });
