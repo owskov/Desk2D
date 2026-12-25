@@ -9536,6 +9536,7 @@
   "recovery::Could not restore: {error}": "Could not restore: {error}",
   "recovery::Storage is full: the restored drawings have no new recovery copy yet. Save them (Ctrl+S).": "Storage is full: the restored drawings have no new recovery copy yet. Save them (Ctrl+S).",
   "recovery::Storage is full, so your latest changes have no recovery copy. Save the drawing (Ctrl+S).": "Storage is full, so your latest changes have no recovery copy. Save the drawing (Ctrl+S).",
+  "recovery::This window cannot keep a crash-safe recovery copy (private window, or storage blocked or full). If the browser or PC crashes, up to a minute of work can be lost: save often (Ctrl+S).": "This window cannot keep a crash-safe recovery copy (private window, or storage blocked or full). If the browser or PC crashes, up to a minute of work can be lost: save often (Ctrl+S).",
   "recovery::Show the unsaved drawings Desk2D kept": "Show the unsaved drawings Desk2D kept",
   "app.history::Restored autosaved drawing {name} (1 object).": "Restored autosaved drawing {name} (1 object).",
   "app.history::Restored autosaved drawing {name} ({count} objects).": "Restored autosaved drawing {name} ({count} objects).",

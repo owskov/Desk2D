@@ -9536,6 +9536,7 @@
   "recovery::Could not restore: {error}": "Kunde inte återställa: {error}",
   "recovery::Storage is full: the restored drawings have no new recovery copy yet. Save them (Ctrl+S).": "Lagringen är full: de återställda ritningarna har ännu ingen ny återställningskopia. Spara dem (Ctrl+S).",
   "recovery::Storage is full, so your latest changes have no recovery copy. Save the drawing (Ctrl+S).": "Lagringen är full, så dina senaste ändringar har ingen återställningskopia. Spara ritningen (Ctrl+S).",
+  "recovery::This window cannot keep a crash-safe recovery copy (private window, or storage blocked or full). If the browser or PC crashes, up to a minute of work can be lost: save often (Ctrl+S).": "Det här fönstret kan inte spara en återställningskopia som tål en krasch (privat fönster, eller lagringen är blockerad eller full). Om webbläsaren eller datorn kraschar kan upp till en minuts arbete gå förlorat: spara ofta (Ctrl+S).",
   "recovery::Show the unsaved drawings Desk2D kept": "Visa de osparade ritningarna som Desk2D har behållit",
   "app.history::Restored autosaved drawing {name} (1 object).": "Återställde autosparad ritning {name} (1 objekt).",
   "app.history::Restored autosaved drawing {name} ({count} objects).": "Återställde autosparad ritning {name} ({count} objekt).",

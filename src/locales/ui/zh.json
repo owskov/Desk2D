@@ -9585,6 +9585,7 @@
   "recovery::Could not restore: {error}": "无法恢复：{error}",
   "recovery::Storage is full: the restored drawings have no new recovery copy yet. Save them (Ctrl+S).": "存储空间已满：恢复的图纸还没有新的恢复副本。请保存它们（Ctrl+S）。",
   "recovery::Storage is full, so your latest changes have no recovery copy. Save the drawing (Ctrl+S).": "存储空间已满，您最近的更改没有恢复副本。请保存图纸（Ctrl+S）。",
+  "recovery::This window cannot keep a crash-safe recovery copy (private window, or storage blocked or full). If the browser or PC crashes, up to a minute of work can be lost: save often (Ctrl+S).": "此窗口无法保留能经受崩溃的恢复副本（隐私窗口，或存储被阻止或已满）。如果浏览器或电脑崩溃，最多可能丢失一分钟的工作：请经常保存（Ctrl+S）。",
   "recovery::Show the unsaved drawings Desk2D kept": "显示 Desk2D 保留的未保存图纸",
   "app.history::Restored autosaved drawing {name} (1 object).": "已恢复自动保存的图纸 {name}（1 个对象）。",
   "app.history::Restored autosaved drawing {name} ({count} objects).": "已恢复自动保存的图纸 {name}（{count} 个对象）。",

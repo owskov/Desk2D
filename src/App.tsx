@@ -5,7 +5,7 @@ import { hasComplexDxf, preserveComplexDxf, rememberComplexDxf } from '@dxf/pres
 import { QuickSetup } from './components/QuickSetup';
 import { RecoveryCard, RecoveryPanel, type RecoveryStatus } from './components/RecoveryPanel';
 import { bundleWithout, drawingInfo, drawingsOfRaw, drawingsWithout, labelFor, recoveryRows, recoverySlotVersion, restoredDrawingNames, type RecoveryRow, type RecoveryRowCache } from '@core/recoveryDrawings';
-import { rewriteRecoverySlot, type AutosaveLabel } from '@core/instanceAutosave';
+import { deleteRecoveryCopy, listRecoveryCopies, rewriteRecoveryCopy, writeRecoveryCopy, type AutosaveLabel } from '@core/instanceAutosave';
 import { StartupDrawingChoice } from './components/StartupDrawingChoice';
 import { ImportProgress, type DrawingImport } from './components/ImportProgress';
 import { drawingFailure, failureToReport, technicalDetail } from './components/DrawingOpenNotice';
@@ -92,7 +92,6 @@ import {
   onResultFeedbackTask,
   recordResultFeedbackTask,
   RESULT_FEEDBACK_PENDING_TTL_MS,
-  deleteAutosaveSlot,
   deleteLargeAutosaveIdb,
   getAppUpdateState,
   initAppUpdater,
@@ -163,7 +162,6 @@ import {
   layersStructurallyEqual,
   LayoutConfig,
   LEGACY_AUTOSAVE_KEY,
-  listLargeAutosavesIdb,
   listRecoverableAutosaves,
   LIVE_INSTANCES_KEY,
   makeBaseProps,
@@ -257,7 +255,6 @@ import {
   writeCommandLearningHints,
   writeDefaultDrawingFormat,
   writeHiddenRibbonTabs,
-  writeInstanceAutosave,
   writeLargeAutosaveIdb,
   scheduleLargeAutosaveIdbWrite,
   runLargeAutosaveIdbWrite,
@@ -633,6 +630,13 @@ const agentWindowBridge: { current: AgentWindowBridge | null; started: boolean }
 const APP_VERSION = typeof __FREE2DCAD_APP_VERSION__ !== 'undefined' ? __FREE2DCAD_APP_VERSION__ : '1.0.0';
 
 /** Keeps `ref` pointing at `run` until it settles (errors included), unless a newer run replaced it. */
+/**
+ * gendan-varig-kopi-01: shown once when the durable (IndexedDB) recovery copy cannot be written. localStorage still
+ * keeps a copy for a closed tab or F5, but the browser writes it to disk up to a minute later.
+ */
+const NO_DURABLE_COPY_NOTICE =
+  'This window cannot keep a crash-safe recovery copy (private window, or storage blocked or full). If the browser or PC crashes, up to a minute of work can be lost: save often (Ctrl+S).';
+
 function trackSettling(ref: { current: Promise<unknown> | null }, run: Promise<unknown>): void {
   const tracked: Promise<unknown> = run
     .catch(() => undefined)
@@ -1838,15 +1842,18 @@ export const App: React.FC = () => {
   // Isolated per-window instance ID computed STRICTLY ONCE on mount (never runs on re-renders!).
   // Also detaches any prior own-window crash snapshot into a separate `rec_...` slot so a second F5,
   // clean save, or new edit in this window NEVER destroys an unrecovered drawing!
-  const [initialInstanceState] = useState<{ id: string; bootQueue: AnyRecoverableAutosave[] }>(() => {
+  const [initialInstanceState] = useState<{ id: string; detachedId: string | null; bootQueue: AnyRecoverableAutosave[] }>(() => {
     const id = getOrCreateInstanceId();
-    detachOwnAutosaveForRecovery(id);
-    return { id, bootQueue: listRecoverableAutosaves(id) };
+    // The durable (IndexedDB) copy of this window is detached into the same slot later (gendan-varig-kopi-01).
+    const detachedId = detachOwnAutosaveForRecovery(id);
+    return { id, detachedId, bootQueue: listRecoverableAutosaves(id) };
   });
   const instanceIdRef = useRef<string>(initialInstanceState.id);
   const [bootRecoveryQueue, setBootRecoveryQueue] = useState<AnyRecoverableAutosave[]>(initialInstanceState.bootQueue);
   const dismissedRecoveryIdsRef = useRef<Set<string>>(new Set());
   const quotaWarnedRef = useRef<boolean>(false);
+  /** Set once the notice that this window has no crash-safe (IndexedDB) recovery copy was shown (gendan-varig-kopi-01). */
+  const durableWarnedRef = useRef<boolean>(false);
   /** Set once "too large for a recovery copy" was shown; cleared when a recovery copy is stored again. */
   const tooLargeWarnedRef = useRef<boolean>(false);
   /** The recovery copy a save scheduled for the drawings still unsaved, until it settles. */
@@ -4546,7 +4553,7 @@ export const App: React.FC = () => {
         );
       } else {
         const shrunk = buildPayload(remainingDirtyDocs);
-        writeInstanceAutosave(instanceIdRef.current, shrunk.docName, shrunk.serialized);
+        void writeRecoveryCopy(instanceIdRef.current, shrunk.docName, shrunk.serialized).durable;
       }
     }
   }, []);
@@ -9701,13 +9708,15 @@ export const App: React.FC = () => {
           typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M13_AUTOSAVE_CORRUPT')
             ? '{"corrupt_autosave_truncated":true'
             : built.serialized;
-        if (writeInstanceAutosave(instanceIdRef.current, built.docName, payloadToStore)) {
-          void deleteLargeAutosaveIdb(instanceIdRef.current);
-          for (const [id, snap] of tabSnapshotsRef.current.entries()) {
-            if (snap.dirty) savedRevisionsRef.current.set(id, snap.editRevision);
-          }
+        const revs = new Map<string, number>();
+        for (const [id, snap] of tabSnapshotsRef.current.entries()) {
+          if (snap.dirty) revs.set(id, snap.editRevision);
+        }
+        const written = writeRecoveryCopy(instanceIdRef.current, built.docName, payloadToStore);
+        if (written.local) {
+          recordAutosavedRevisions(savedRevisionsRef.current, revs);
           quotaWarnedRef.current = false;
-          setRecoveryNotice(null);
+          setRecoveryNotice((n) => (n === NO_DURABLE_COPY_NOTICE ? n : null));
           if (TEST_HOOKS_ENABLED) {
             const targetTabId =
               tabId ??
@@ -9721,14 +9730,29 @@ export const App: React.FC = () => {
               activeSnap?.editRevision ?? 0,
             );
           }
+          void written.durable.then((ok) => {
+            // localStorage reaches the disk only up to a minute later: say once that a crash can cost that minute.
+            if (!ok && !durableWarnedRef.current) {
+              durableWarnedRef.current = true;
+              setRecoveryNotice(NO_DURABLE_COPY_NOTICE);
+            }
+          });
           return true;
-        } else if (!quotaWarnedRef.current) {
-          quotaWarnedRef.current = true;
-          appendLogs([
-            'Autosave warning: Browser storage quota exceeded — existing recovery copies were preserved; please save manually (SAVE / Ctrl+S).',
-          ]);
-          setRecoveryNotice('Storage is full, so your latest changes have no recovery copy. Save the drawing (Ctrl+S).');
         }
+        // localStorage is full: the durable copy alone still keeps the work safe.
+        void written.durable.then((ok) => {
+          if (ok) {
+            recordAutosavedRevisions(savedRevisionsRef.current, revs);
+            quotaWarnedRef.current = false;
+            setRecoveryNotice((n) => (n === NO_DURABLE_COPY_NOTICE ? n : null));
+          } else if (!quotaWarnedRef.current) {
+            quotaWarnedRef.current = true;
+            appendLogs([
+              'Autosave warning: Browser storage quota exceeded — existing recovery copies were preserved; please save manually (SAVE / Ctrl+S).',
+            ]);
+            setRecoveryNotice('Storage is full, so your latest changes have no recovery copy. Save the drawing (Ctrl+S).');
+          }
+        });
       } catch {
         if (!quotaWarnedRef.current) {
           quotaWarnedRef.current = true;
@@ -9781,17 +9805,8 @@ export const App: React.FC = () => {
     if (held) {
       reconcileLiveInstancesWithLocks(held, instanceIdRef.current);
     }
-    const localItems = listRecoverableAutosaves(instanceIdRef.current);
-    const idbItems = await listLargeAutosavesIdb(instanceIdRef.current);
-    const mergedById = new Map<string, AnyRecoverableAutosave>();
-    for (const item of [...localItems, ...idbItems]) {
-      if (dismissedRecoveryIdsRef.current.has(item.id)) continue;
-      const existing = mergedById.get(item.id);
-      if (!existing || item.updatedAt > existing.updatedAt) {
-        mergedById.set(item.id, item);
-      }
-    }
-    const fresh = Array.from(mergedById.values()).sort((a, b) => b.updatedAt - a.updatedAt);
+    // One line per slot: the newest whole of its localStorage and durable IndexedDB copies (gendan-varig-kopi-01).
+    const fresh = (await listRecoveryCopies(instanceIdRef.current)).filter((item) => !dismissedRecoveryIdsRef.current.has(item.id));
     setBootRecoveryQueue((prev) => {
       if (
         prev.length === fresh.length &&
@@ -9808,7 +9823,7 @@ export const App: React.FC = () => {
     const bootSeq = (typeof performance !== 'undefined' ? performance.timeOrigin : Date.now()) + Math.random();
     let releaseWebLock = acquireInstanceWebLock(instanceIdRef.current);
     heartbeatInstance(instanceIdRef.current);
-    void detachOwnLargeAutosaveIdb(instanceIdRef.current).finally(() => {
+    void detachOwnLargeAutosaveIdb(instanceIdRef.current, undefined, initialInstanceState.detachedId).finally(() => {
       void refreshRecoveryQueue();
     });
     const postGraceTimer = window.setTimeout(() => {
@@ -9909,7 +9924,7 @@ export const App: React.FC = () => {
         // ignore
       }
     };
-  }, [writeAutosaveIfNewer, refreshRecoveryQueue]);
+  }, [writeAutosaveIfNewer, refreshRecoveryQueue, initialInstanceState.detachedId]);
 
   useEffect(() => {
     const isTabDirty = Boolean(currentTab.dirty || currentTab.beditSession?.dirty);
@@ -10109,8 +10124,13 @@ export const App: React.FC = () => {
           persistedOwn = await writeLargeAutosaveIdb(instanceIdRef.current, durablePayload.docName, durablePayload.serialized);
           if (persistedOwn) releaseInstanceAutosave(instanceIdRef.current);
         } else {
-          const replaceable = fullyUsed.find((g) => !g.slot.isIdb)?.slot.id ?? null;
-          persistedOwn = writeInstanceAutosave(instanceIdRef.current, durablePayload.docName, durablePayload.serialized, undefined, undefined, replaceable);
+          const replaceable = fullyUsed[0]?.slot.id ?? null;
+          const written = writeRecoveryCopy(instanceIdRef.current, durablePayload.docName, durablePayload.serialized, { replaceSlotId: replaceable });
+          // The source copies go only after this window's durable copy is committed: a crash in between must not leave
+          // the restored drawings only in localStorage, which reaches the disk up to a minute later. Either copy alone
+          // keeps them (localStorage full, or a window without IndexedDB).
+          const durableOk = await written.durable;
+          persistedOwn = written.local || durableOk;
         }
       }
       if (persistedOwn) {
@@ -10138,15 +10158,13 @@ export const App: React.FC = () => {
         }
         if (rest === null) {
           dismissedRecoveryIdsRef.current.add(slot.id);
-          if (slot.isIdb) void deleteLargeAutosaveIdb(slot.id);
-          else deleteAutosaveSlot(slot.id, undefined, t.text);
+          // Both the localStorage and the durable copy go (gendan-varig-kopi-01).
+          await deleteRecoveryCopy(slot.id, t.text);
           continue;
         }
         const infos = slot.drawings ?? drawingsOfRaw(t.text) ?? [];
         const label = labelFor(drawingsWithout(infos, used));
-        const ok = slot.isIdb
-          ? await writeLargeAutosaveIdb(slot.id, label, rest, slot.updatedAt)
-          : rewriteRecoverySlot(slot.id, label, rest, slot.updatedAt);
+        const ok = await rewriteRecoveryCopy(slot.id, label, rest, slot.updatedAt);
         if (!ok) for (const key of restoredKeys) if (key.startsWith(`${slot.id}|`)) dismissedRowKeysRef.current.add(key);
       }
       setRecoveryRowsRev((n) => n + 1);
@@ -10221,12 +10239,12 @@ export const App: React.FC = () => {
       let removed = true;
       if (rest === null) {
         dismissedRecoveryIdsRef.current.add(slot.id);
-        if (slot.isIdb) await deleteLargeAutosaveIdb(slot.id);
-        else deleteAutosaveSlot(slot.id, undefined, text ?? undefined);
+        // Discard removes the durable copy too, so it never comes back after a crash (gendan-varig-kopi-01).
+        await deleteRecoveryCopy(slot.id, text ?? undefined);
       } else {
         const infos = slot.drawings ?? drawingsOfRaw(text ?? '') ?? [];
         const label = labelFor(drawingsWithout(infos, new Set([row.index])));
-        removed = slot.isIdb ? await writeLargeAutosaveIdb(slot.id, label, rest, slot.updatedAt) : rewriteRecoverySlot(slot.id, label, rest, slot.updatedAt);
+        removed = await rewriteRecoveryCopy(slot.id, label, rest, slot.updatedAt);
       }
       if (removed) {
         appendLogs([`Restore Autosave: discarded the unsaved drawing "${row.name}".`]);

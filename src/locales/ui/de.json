@@ -9536,6 +9536,7 @@
   "recovery::Could not restore: {error}": "Wiederherstellen nicht möglich: {error}",
   "recovery::Storage is full: the restored drawings have no new recovery copy yet. Save them (Ctrl+S).": "Der Speicher ist voll: Die wiederhergestellten Zeichnungen haben noch keine neue Wiederherstellungskopie. Speichern Sie sie (Ctrl+S).",
   "recovery::Storage is full, so your latest changes have no recovery copy. Save the drawing (Ctrl+S).": "Der Speicher ist voll, daher haben Ihre letzten Änderungen keine Wiederherstellungskopie. Speichern Sie die Zeichnung (Ctrl+S).",
+  "recovery::This window cannot keep a crash-safe recovery copy (private window, or storage blocked or full). If the browser or PC crashes, up to a minute of work can be lost: save often (Ctrl+S).": "Dieses Fenster kann keine absturzsichere Wiederherstellungskopie anlegen (privates Fenster oder Speicher blockiert oder voll). Stürzt der Browser oder der PC ab, kann bis zu eine Minute Arbeit verloren gehen: Speichern Sie oft (Ctrl+S).",
   "recovery::Show the unsaved drawings Desk2D kept": "Die ungespeicherten Zeichnungen anzeigen, die Desk2D aufbewahrt hat",
   "app.history::Restored autosaved drawing {name} (1 object).": "Automatisch gespeicherte Zeichnung {name} wiederhergestellt (1 Objekt).",
   "app.history::Restored autosaved drawing {name} ({count} objects).": "Automatisch gespeicherte Zeichnung {name} wiederhergestellt ({count} Objekte).",

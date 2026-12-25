@@ -9536,6 +9536,7 @@
   "recovery::Could not restore: {error}": "Herstellen mislukt: {error}",
   "recovery::Storage is full: the restored drawings have no new recovery copy yet. Save them (Ctrl+S).": "De opslag is vol: de herstelde tekeningen hebben nog geen nieuwe herstelkopie. Sla ze op (Ctrl+S).",
   "recovery::Storage is full, so your latest changes have no recovery copy. Save the drawing (Ctrl+S).": "De opslag is vol, dus je laatste wijzigingen hebben geen herstelkopie. Sla de tekening op (Ctrl+S).",
+  "recovery::This window cannot keep a crash-safe recovery copy (private window, or storage blocked or full). If the browser or PC crashes, up to a minute of work can be lost: save often (Ctrl+S).": "Dit venster kan geen herstelkopie bewaren die een crash overleeft (privévenster, of opslag geblokkeerd of vol). Als de browser of pc crasht, kan tot een minuut werk verloren gaan: sla vaak op (Ctrl+S).",
   "recovery::Show the unsaved drawings Desk2D kept": "De niet-opgeslagen tekeningen tonen die Desk2D heeft bewaard",
   "app.history::Restored autosaved drawing {name} (1 object).": "Automatisch opgeslagen tekening {name} hersteld (1 object).",
   "app.history::Restored autosaved drawing {name} ({count} objects).": "Automatisch opgeslagen tekening {name} hersteld ({count} objecten).",
