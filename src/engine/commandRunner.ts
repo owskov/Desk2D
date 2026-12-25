@@ -4446,15 +4446,14 @@ function withCommandUndoTracking(prevState: ActiveCommandState, res: CommandActi
   // 3. Universal step-undo stack for uncommitted transitions in all commands.
   let nextSteps = next.stepUndoStack ?? prevSteps;
   if (!res.pushUndo && didCommandStateAdvance(prevState, next)) {
-    // Vertex-by-vertex drawing commands handle their own point additions; record non-point mode transitions (e.g. LEADER TEXT, SKETCH TOL).
-    const isOwnVertexStep =
+    // Vertex-by-vertex commands (LINE, PLINE, MLINE, MSTRETCH, SPLINE, ...) manage their own vertex/option undo;
+    // only record transitions into non-point sub-modes (e.g. LEADER TEXT, SKETCH TOL).
+    const skipStepPush =
       STEP_UNDO_CMDS.has(prevState.name) &&
-      prevState.mode === next.mode &&
-      !next.pointModifier &&
-      (next.points.length !== prevState.points.length || (next.polyVerts?.length ?? 0) !== (prevState.polyVerts?.length ?? 0));
+      !(next.mode === 'TEXT' || next.mode === 'TOL');
     if (returnedToRepeatingIdleStep(prevState, next)) {
       nextSteps = undefined;
-    } else if (!isOwnVertexStep) {
+    } else if (!skipStepPush) {
       const entry: CommandStepUndoEntry = {
         prevState: stripStepUndoStack(prevState),
         ...(res.selection !== undefined || prevState.mode === 'SELECT'
@@ -4558,21 +4557,10 @@ function tryHandleInCommandUndo(
   // SCALE step 1 owns its Reference/Points step-undo sequence (team/726-scale-reference-01).
   if (state.name === 'SCALE' && state.step === 1) return null;
 
-  // Transparent point modifier (M2P / FROM) active during any command: undo clears just the modifier.
-  if (state.pointModifier) {
-    const clean = clearCommandPointModifier(state)!;
-    const trimmedSteps = clean.stepUndoStack?.length ? clean.stepUndoStack.slice(0, -1) : undefined;
-    return {
-      nextState: { ...clean, stepUndoStack: trimmedSteps?.length ? trimmedSteps : undefined },
-      inCommandStepUndo: true,
-      logs: [`${state.name}: Point modifier cleared.`],
-    };
-  }
-
-  // Point-by-point drawing/selection commands keep their own per-point undo when points/vertices exist;
-  // non-point sub-modes (e.g. LEADER TEXT, SKETCH TOL) pop stepUndoStack first; at 0 placed points, stay active.
+  // Point-by-point drawing/selection commands keep their own per-point undo (including clearing active M2P/FROM
+  // on the same U as LINE expects); non-point sub-modes (LEADER TEXT, SKETCH TOL) pop stepUndoStack first.
   if (STEP_UNDO_CMDS.has(state.name)) {
-    if (state.stepUndoStack && state.stepUndoStack.length > 0) {
+    if (state.stepUndoStack && state.stepUndoStack.length > 0 && (state.mode === 'TEXT' || state.mode === 'TOL')) {
       return popStepUndoEntry(state);
     }
     if (state.name === 'MSTRETCH' && state.mode === 'WINDOWS') return null;
@@ -4589,6 +4577,17 @@ function tryHandleInCommandUndo(
         logs: [`${state.name}: Nothing to undo in this command. Press Esc to exit.`],
       };
     }
+  }
+
+  // Transparent point modifier (M2P / FROM) active during non-vertex commands: undo clears just the modifier.
+  if (state.pointModifier) {
+    const clean = clearCommandPointModifier(state)!;
+    const trimmedSteps = clean.stepUndoStack?.length ? clean.stepUndoStack.slice(0, -1) : undefined;
+    return {
+      nextState: { ...clean, stepUndoStack: trimmedSteps?.length ? trimmedSteps : undefined },
+      inCommandStepUndo: true,
+      logs: [`${state.name}: Point modifier cleared.`],
+    };
   }
 
   const clean = clearCommandPointModifier(state)!;

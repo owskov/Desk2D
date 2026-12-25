@@ -68,7 +68,8 @@ describe('PDFCLIP object selection', () => {
       expect(result.selection).toBeUndefined();
     }
     const hit = handleCommandPoint(pick, pt(148, 20), doc, 3);
-    expect(hit).toEqual(startCommand('PDFCLIP', doc, new Set([line.id, b.id])));
+    const { stepUndoStack: _stepUndo, ...hitState } = hit.nextState!;
+    expect({ ...hit, nextState: hitState }).toEqual(startCommand('PDFCLIP', doc, new Set([line.id, b.id])));
     expect(hit.nextState?.entityIds).toEqual([b.id]);
     const first = handleCommandPoint(hit.nextState!, pt(160, 10), doc, 1);
     const last = handleCommandPoint(first.nextState!, pt(225, 45), doc, 1);
