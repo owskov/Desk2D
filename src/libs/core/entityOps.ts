@@ -47,7 +47,9 @@ import {
   tagExactLoop,
   eqPt,
   EPS,
+  findBoundaryLeakPoints,
   generateHatchSegments,
+  getTracedLoopExactMeasure,
   isAngleOnArc,
   isArcFullyInsidePolygons,
   isBBoxValid,
@@ -62,6 +64,7 @@ import {
   midpoint,
   mirrorPoint,
   normalizeAngle,
+  pointInBulgePolyline,
   pointInPolygon,
   pointInsideAllPolygons,
   pointOnEllipse,
@@ -76,6 +79,7 @@ import {
   RAD2DEG,
   rotatePoint,
   sampleArc,
+  sampleBulgeLoopForFill,
   sampleCircleWithClipIntersections,
   sampleEllipse,
   sampleEllipticalArc,
@@ -86,6 +90,8 @@ import {
   segmentIntersectsRect,
   sub,
   traceEnclosedCycle,
+  traceEnclosedPolyline,
+  traceEnclosedPolylineWithGapTolerance,
   TWO_PI,
   unitDir,
 } from '@geom/index';
@@ -8196,6 +8202,151 @@ export function detectEnclosedLoops(
   return [outer.loop, ...islands];
 }
 
+/**
+ * Extract exact closed `PolylineVertex[]` (preserving true circular arc bulges and original vertices)
+ * from a single closed entity for `BOUNDARY`. Full ellipses and closed splines are sampled finely.
+ */
+export function extractClosedPolylineVertices(entity: CadEntity): PolylineVertex[] | null {
+  if (entity.type === 'polyline') {
+    if (!polylineIsClosedLoop(entity.vertices, entity.closed)) return null;
+    const verts: PolylineVertex[] = entity.vertices.map((v) =>
+      v.bulge && Math.abs(v.bulge) > 1e-9 ? { x: v.x, y: v.y, bulge: v.bulge } : { x: v.x, y: v.y },
+    );
+    const first = verts[0];
+    const last = verts[verts.length - 1];
+    if (verts.length >= 4 && !last.bulge && first.x === last.x && first.y === last.y) {
+      const second = verts.find((p) => p.x !== first.x || p.y !== first.y);
+      if (second && verts.some((p) => (p.x !== first.x || p.y !== first.y) && (p.x !== second.x || p.y !== second.y))) {
+        verts.pop();
+      }
+    }
+    return verts;
+  }
+  if (entity.type === 'circle') {
+    if (!(entity.radius > 1e-7)) return null;
+    return [
+      { x: entity.center.x + entity.radius, y: entity.center.y, bulge: 1 },
+      { x: entity.center.x - entity.radius, y: entity.center.y, bulge: 1 },
+    ];
+  }
+  if (entity.type === 'ellipse' && (entity.startAngle === undefined || (entity.endAngle !== undefined && isFullEllipseSweep(entity.startAngle, entity.endAngle)))) {
+    const pts = sampleEllipse(entity, 256);
+    if (pts.length > 3 && eqPt(pts[0], pts[pts.length - 1], 1e-9)) pts.pop();
+    return pts.map(({ x, y }) => ({ x, y }));
+  }
+  if (entity.type === 'spline' && entity.points.length >= 3 && splineIsClosed(entity)) {
+    const pts = sampleSplineEntity(entity, 24);
+    if (pts.length > 3 && eqPt(pts[0], pts[pts.length - 1], 1e-9)) pts.pop();
+    return pts.map(({ x, y }) => ({ x, y }));
+  }
+  if (entity.type === 'wipeout' && entity.points.length >= 3) {
+    return entity.points.map(({ x, y }) => ({ x, y }));
+  }
+  return null;
+}
+
+/**
+ * Single-pass exact curved boundary detection for `BOUNDARY` (including `HPGAPTOL` gap bridging).
+ * Preserves true circular arcs as polyline bulges and original endpoints across lines, arcs, circles,
+ * polylines with bulges, and blocks, while sampling only elliptical/spline spans finely.
+ */
+export function detectEnclosedBoundary(
+  doc: CadDocument,
+  seedPoint: Point2D,
+  gapTolerance = 0,
+): { vertices: PolylineVertex[] | null; leakPoints: Point2D[]; usedGapBridge: boolean } {
+  const candidates: Array<{ vertices: PolylineVertex[]; area: number; isSingleEntity: boolean }> = [];
+  const allPrims: CurvePrimitive[] = [];
+
+  for (const e of boundaryCandidateEntities(doc)) {
+    if (!isEntityVisible(e, doc)) continue;
+    if (
+      e.type === 'hatch' ||
+      e.type === 'gradient' ||
+      e.type === 'region' ||
+      e.type === 'text' ||
+      e.type === 'mtext' ||
+      e.type === 'dimension' ||
+      e.type === 'image' ||
+      e.type === 'table' ||
+      e.type === 'tolerance' ||
+      e.type === 'leader' ||
+      e.type === 'arctext'
+    ) {
+      continue;
+    }
+
+    const single = extractClosedPolylineVertices(e);
+    if (single && single.length >= 2 && pointInBulgePolyline(seedPoint, single)) {
+      const area = Math.abs(polylineSignedArea(single, true));
+      if (area > 1e-6) {
+        candidates.push({ vertices: single, area, isSingleEntity: true });
+      }
+    }
+
+    // Collect exact primitives in the same pass (finer sampling for ellipses & splines only).
+    if (e.type === 'ellipse') {
+      const pts =
+        e.startAngle !== undefined && e.endAngle !== undefined
+          ? sampleEllipticalArc(e, 128)
+          : sampleEllipse(e, 256);
+      for (let i = 0; i < pts.length - 1; i++) {
+        allPrims.push({ kind: 'segment', p1: pts[i], p2: pts[i + 1] });
+      }
+    } else if (e.type === 'spline') {
+      const pts = sampleSplineEntity(e, 24);
+      for (let i = 0; i < pts.length - 1; i++) {
+        allPrims.push({ kind: 'segment', p1: pts[i], p2: pts[i + 1] });
+      }
+    } else if (e.type === 'wipeout') {
+      for (let i = 0; i < e.points.length; i++) {
+        allPrims.push({ kind: 'segment', p1: e.points[i], p2: e.points[(i + 1) % e.points.length] });
+      }
+    } else {
+      allPrims.push(...entityToPrimitives(e, doc));
+    }
+  }
+
+  const traced = traceEnclosedPolyline(allPrims, seedPoint);
+  if (traced && traced.length >= 2) {
+    const tracedArea = Math.abs(polylineSignedArea(traced, true));
+    const tracedBB = bboxFromPoints(sampleBulgeLoopForFill(traced));
+    const duplicatesSingle = candidates.some((c) => {
+      if (!c.isSingleEntity) return false;
+      const areaDiff = Math.abs(c.area - tracedArea) / Math.max(c.area, 1e-6);
+      if (areaDiff > 0.01) return false;
+      const cb = bboxFromPoints(sampleBulgeLoopForFill(c.vertices));
+      const span = Math.max(cb.maxX - cb.minX, cb.maxY - cb.minY, 1);
+      return (
+        Math.abs(cb.minX - tracedBB.minX) <= span * 0.02 &&
+        Math.abs(cb.maxX - tracedBB.maxX) <= span * 0.02 &&
+        Math.abs(cb.minY - tracedBB.minY) <= span * 0.02 &&
+        Math.abs(cb.maxY - tracedBB.maxY) <= span * 0.02
+      );
+    });
+    if (!duplicatesSingle && tracedArea > 1e-6) {
+      candidates.push({ vertices: traced, area: tracedArea, isSingleEntity: false });
+    }
+  }
+
+  if (candidates.length > 0) {
+    candidates.sort((a, b) => a.area - b.area);
+    return { vertices: candidates[0].vertices, leakPoints: [], usedGapBridge: false };
+  }
+
+  if (gapTolerance > 0) {
+    const bridged = traceEnclosedPolylineWithGapTolerance(allPrims, seedPoint, gapTolerance);
+    if (bridged.loop && bridged.loop.length >= 2) {
+      return { vertices: bridged.loop, leakPoints: [], usedGapBridge: true };
+    }
+    const leakTol = Math.max(1e-3, gapTolerance * 0.1);
+    const leaks = leakTol <= 1.001e-4 ? bridged.leaks : findBoundaryLeakPoints(allPrims, leakTol);
+    return { vertices: null, leakPoints: leaks, usedGapBridge: false };
+  }
+
+  return { vertices: null, leakPoints: findBoundaryLeakPoints(allPrims, 1e-3), usedGapBridge: false };
+}
+
 // ---------- INQUIRY / LIST SUMMARY ----------
 
 export interface EntityMetrics {
@@ -8332,6 +8483,11 @@ export function exactLoopMeasure(
       const m = fromEntity(e);
       if (m) return m;
     }
+  }
+  const tracedExact = getTracedLoopExactMeasure(loop);
+  if (tracedExact) {
+    const sign = sampled < 0 ? -1 : 1;
+    return { signedArea: sign * tracedExact.area, length: tracedExact.length, exact: true };
   }
   return { signedArea: sampled, length: closedPathLength(loop), exact: false };
 }
