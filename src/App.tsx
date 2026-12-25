@@ -6751,6 +6751,33 @@ export const App: React.FC = () => {
     appendLogs([`Cut ${ents.length} ${ents.length === 1 ? 'object' : 'objects'} to clipboard.`]);
   }, [activeCommand, doc, selectedIds, handleCopyClip, mutateTab, commitDocChange, setSelectedIds, appendLogs]);
 
+  /** Why a copy cannot be pasted here (an English history line), or the block fields it restores. Checked before the
+   *  copy goes on the cursor and again when it is pasted. `clipboard` is the copy as it will be pasted (units, names). */
+  const pasteCheck = useCallback((clipboard: ClipboardPayload): { refused: string } | { fieldIds?: Set<string> } => {
+    let fieldIds: Set<string> | undefined;
+    const cutFromBedit = clipboard.cutFromBedit;
+    if (cutFromBedit) {
+      if (currentTab.beditSession?.fields !== cutFromBedit) {
+        return { refused: 'PASTE: Paste cut block fields back into the Block Editor session they came from.' };
+      }
+      const cutFieldIds = new Set(clipboard.entities.filter((e) => cutFromBedit.has(e.id)).map((e) => e.id));
+      if (doc.entities.some((e) => cutFieldIds.has(e.id))) {
+        return { refused: 'PASTE: A field from this clipboard is already in the block. Each field name can appear once.' };
+      }
+      fieldIds = cutFieldIds;
+    }
+    if (currentTab.beditSession) {
+      const combinedBlocks = { ...doc.blocks, ...clipboard.blocks };
+      if (wouldCreateBlockCycle(combinedBlocks, currentTab.beditSession.blockName, clipboard.entities)) {
+        return { refused: `PASTE: Cannot paste objects referencing "${currentTab.beditSession.blockName}" inside its own Block Editor (circular reference).` };
+      }
+    }
+    if (doc.activeTraceId && Object.keys(clipboard.blocks).some((bName) => !doc.blocks[bName])) {
+      return { refused: 'TRACE mode active: cannot import new block definitions while in Trace. Exit Trace to paste external blocks.' };
+    }
+    return { fieldIds };
+  }, [currentTab.beditSession, doc]);
+
   // External content (DXF/SVG text from the system clipboard) keeps its coordinates and never changes Desk2D's own clipboard.
   // Desk2D's own copy is moved by `at`, the point picked while placing it (indsaet-med-punkt-01), or not at all (PASTEORIG).
   // Coordinates are converted to this drawing's units when both drawings declare theirs (kopi-enheder-01).
@@ -6763,36 +6790,12 @@ export const App: React.FC = () => {
     const clipboard = fittedNames.incoming;
     const nameParts = pasteNameCaseParts(fittedNames.fromHost, fittedNames.changes);
     const namesLine = nameParts.length ? historyLine('PASTE: {list}.', { list: historyJoin(nameParts, '; ') }) : null;
-    let fieldIds: Set<string> | undefined;
-    const cutFromBedit = clipboard.cutFromBedit;
-    if (cutFromBedit) {
-      if (currentTab.beditSession?.fields !== cutFromBedit) {
-        appendLogs(['PASTE: Paste cut block fields back into the Block Editor session they came from.']);
-        return null;
-      }
-      const cutFieldIds = new Set(clipboard.entities.filter((e) => cutFromBedit.has(e.id)).map((e) => e.id));
-      if (doc.entities.some((e) => cutFieldIds.has(e.id))) {
-        appendLogs(['PASTE: A field from this clipboard is already in the block. Each field name can appear once.']);
-        return null;
-      }
-      fieldIds = cutFieldIds;
-    }
-    if (currentTab.beditSession) {
-      const combinedBlocks = { ...doc.blocks, ...clipboard.blocks };
-      if (wouldCreateBlockCycle(combinedBlocks, currentTab.beditSession.blockName, clipboard.entities)) {
-        appendLogs([
-          `PASTE: Cannot paste objects referencing "${currentTab.beditSession.blockName}" inside its own Block Editor (circular reference).`,
-        ]);
-        return null;
-      }
-    }
-    const missingBlocks = Object.entries(clipboard.blocks).filter(([bName]) => !doc.blocks[bName]);
-    if (doc.activeTraceId && missingBlocks.length > 0) {
-      appendLogs([
-        'TRACE mode active: cannot import new block definitions while in Trace. Exit Trace to paste external blocks.',
-      ]);
+    const check = pasteCheck(clipboard);
+    if ('refused' in check) {
+      appendLogs([check.refused]);
       return null;
     }
+    const fieldIds = check.fieldIds;
     const dx = external ? 0 : at.dx;
     const dy = external ? 0 : at.dy;
 
@@ -6865,9 +6868,9 @@ export const App: React.FC = () => {
     }
     return pasted;
   }, [
-    currentTab.beditSession,
     currentTab.tabId,
     doc,
+    pasteCheck,
     commitDocChange,
     setSelectedIds,
     appendLogs,
@@ -6988,6 +6991,13 @@ export const App: React.FC = () => {
     // The ghost, base point and unit note use the objects as they will be pasted: in this drawing's units.
     const unitPlan = planPasteUnits(own.units, doc.settings, currentTab.tabId);
     const scaled = scalePayloadForUnits(own, unitPlan.factor);
+    // A paste that would be refused (a field already back in the block, a circular block, new blocks in Trace) says so
+    // now, before the user places anything.
+    const check = pasteCheck(fitIncomingTableNames(doc, scaled).incoming);
+    if ('refused' in check) {
+      appendLogs([check.refused]);
+      return;
+    }
     const fromOtherDrawing = own.units?.sourceKey !== currentTab.tabId;
     const state = createPastePlacementState({
       entities: scaled.entities,
@@ -7004,7 +7014,7 @@ export const App: React.FC = () => {
     const running = activeCommandRef.current;
     if (running && running.name !== PASTE_PLACE_CMD) setSuspendedStack((prev) => [...prev, running]);
     setActiveCommand(state);
-  }, [doc, currentTab.tabId, appendLogs, pasteClipboardPayload]);
+  }, [doc, currentTab.tabId, appendLogs, pasteCheck, pasteClipboardPayload]);
 
   /** PASTEORIG: Desk2D's own copy from another drawing at the coordinates it was copied from (no point to pick). */
   const handlePasteOrig = useCallback(() => {
