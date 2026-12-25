@@ -13951,12 +13951,16 @@ export const App: React.FC = () => {
           uiLang={uiLang}
           selectedIds={selectedIds}
           onApplyDoc={(updater, logMsg, nextSel, onOutcome) => {
+            const prevSel = nextSel ? new Set(selectedIds) : null;
+            if (nextSel) setSelectedIds(nextSel);
             commitDocChange(updater, true, {
               onOutcome: (applied) => {
                 if (applied) {
                   recordUsageWorkflowDone('camStudio');
                   if (nextSel) setSelectedIds(nextSel);
                   appendLogs([logMsg]);
+                } else if (prevSel) {
+                  setSelectedIds(prevSel);
                 }
                 onOutcome?.(applied);
               },

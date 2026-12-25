@@ -63,8 +63,10 @@ export function bitMmToDocUnits(diameterMm: number, docUnits: CadUnit): number {
 
 /**
  * Parse a router bit diameter typed by the user in DOGBONE or KERFCOMP:
- * supports plain numbers (`4`, `6.35`, `6,35`), fractions (`1/4`, `3/16`),
- * and optional unit suffixes (`4 mm`, `4mm`, `0.25 in`, `1/4"`, `3/16 in`).
+ * supports plain numbers (`4`, `6.35`, and `6,35` when comma-as-decimal is active),
+ * fractions (`1/4`, `3/16`), and optional unit suffixes (`4 mm`, `4mm`, `0.25 in`, `1/4"`, `3/16 in`).
+ * Plain numbers without unit suffix or fraction always go through `parseCommandNumber` so Desk2D's
+ * comma-on-the-command-line setting (`komma-forvalg-tal-01`) is respected consistently.
  */
 export function parseCamBitDiameter(
   raw: string,
@@ -73,23 +75,28 @@ export function parseCamBitDiameter(
   const s = raw.trim();
   if (!s) return null;
 
-  // Check explicit unit suffix or fraction first: e.g. `3/16"`, `1/4 in`, `4 mm`, `4mm`, `0.25in`, `6,35 mm`
+  // Check explicit unit suffix or fraction: e.g. `3/16"`, `1/4 in`, `4 mm`, `4mm`, `0.25in`, `6,35 mm`
   const m = /^((?:\d+\s+)?\d+\/\d+|\d+(?:[.,]\d+)?|\.\d+)\s*(mm|cm|m|in|inch|inches|"|ft)?$/i.exec(s);
   if (m) {
     const numStr = m[1].trim();
     const unitRaw = (m[2] ?? '').toLowerCase();
     const frac = /^(?:(\d+)\s+)?(\d+)\/(\d+)$/.exec(numStr);
-    let val: number;
+    // Plain number (no fraction and no explicit unit): delegate to parseCommandNumber so
+    // separator mode refuses comma-pairs (e.g. "6,5") and decimal mode accepts them!
+    if (!frac && !unitRaw) {
+      const parsed = parseCommandNumber(s);
+      if (parsed === null || !Number.isFinite(parsed) || !(parsed > 0)) return null;
+      return { diaDoc: parsed, diaMm: parsed * (UNIT_TO_MM[docUnits] ?? 1), explicitUnit: null };
+    }
+    let val: number | null;
     if (frac) {
       const den = Number(frac[3]);
       if (!(den > 0)) return null;
       val = Number(frac[1] ?? 0) + Number(frac[2]) / den;
-    } else if (numStr.includes(',')) {
-      val = Number(numStr.replace(',', '.'));
     } else {
-      val = Number(numStr);
+      val = parseCommandNumber(numStr);
     }
-    if (!Number.isFinite(val) || !(val > 0)) return null;
+    if (val === null || !Number.isFinite(val) || !(val > 0)) return null;
 
     if (unitRaw) {
       const explicitUnit: 'mm' | 'in' | null =

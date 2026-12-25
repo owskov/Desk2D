@@ -3,6 +3,7 @@ import {
   createBlankDocument,
   createId,
   makeBaseProps,
+  withTypedCommaMode,
   type CadDocument,
   type CadUnit,
   type PolylineEntity,
@@ -63,9 +64,14 @@ describe('fokus-cnc-01 K1: custom router bit diameter, memory across DOGBONE/KER
     clearRememberedCamBit();
   });
 
-  it('parses custom bit diameters in mm and inches (plain numbers, comma decimals, fractions, explicit units)', () => {
+  it('parses custom bit diameters in mm and inches (plain numbers, comma decimals in decimal mode, fractions, explicit units)', () => {
     expect(parseCamBitDiameter('4', 'mm')).toEqual({ diaDoc: 4, diaMm: 4, explicitUnit: null });
-    expect(parseCamBitDiameter('6,35', 'mm')).toEqual({ diaDoc: 6.35, diaMm: 6.35, explicitUnit: null });
+    expect(withTypedCommaMode('decimal', () => parseCamBitDiameter('6,35', 'mm')).result).toEqual({
+      diaDoc: 6.35,
+      diaMm: 6.35,
+      explicitUnit: null,
+    });
+    expect(withTypedCommaMode('separator', () => parseCamBitDiameter('6,35', 'mm')).result).toBeNull();
     expect(parseCamBitDiameter('0.1875', 'in')?.diaDoc).toBeCloseTo(0.1875, 5);
     expect(parseCamBitDiameter('0.1875', 'in')?.diaMm).toBeCloseTo(4.7625, 4);
     expect(parseCamBitDiameter('3/16"', 'mm')?.diaMm).toBeCloseTo(4.7625, 4);
