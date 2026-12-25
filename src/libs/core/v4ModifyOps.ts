@@ -47,11 +47,13 @@ import {
   PolylineEntity,
 } from './types';
 import {
+  boundaryCandidateEntities,
   cloneEntity,
   createId,
   detectEnclosedLoops,
   entityBBox,
   entityToPrimitives,
+  extractClosedLoop,
   joinEntities,
   makeBaseProps,
   sampleSplineEntity,
@@ -1361,7 +1363,8 @@ export function updateAssociativeArray(
   const strip = (e: CadEntity): CadEntity => ({ ...cloneEntity(e), arrayMeta: undefined });
 
   /** Copies (without the sources) for a source set — the same generators the Array dialog used. */
-  const generate = (srcs: CadEntity[], m: AssociativeArrayMeta): CadEntity[] | null => {
+  // `legacy`: a path array as the releases before the closed-path fix placed it (only to recognise saved arrays).
+  const generate = (srcs: CadEntity[], m: AssociativeArrayMeta, legacy = false): CadEntity[] | null => {
     if (m.kind === 'rect') {
       return createRectangularArray(srcs, Math.max(1, m.rows ?? 2), Math.max(1, m.cols ?? 2), m.rowSpacing ?? 20, m.colSpacing ?? 20);
     }
@@ -1372,8 +1375,8 @@ export function updateAssociativeArray(
       const pathEnt = remaining.find((e) => e.id === m.pathEntityId);
       if (!pathEnt) return null;
       return m.pathMode === 'distance' && (m.pathSpacing ?? 0) > 0
-        ? createPathArray(srcs, pathEnt, doc, 'distance', m.pathSpacing!, m.rotateItems ?? true)
-        : createPathArray(srcs, pathEnt, doc, 'count', Math.max(2, m.count ?? 5), m.rotateItems ?? true);
+        ? createPathArray(srcs, pathEnt, doc, 'distance', m.pathSpacing!, m.rotateItems ?? true, { legacy })
+        : createPathArray(srcs, pathEnt, doc, 'count', Math.max(2, m.count ?? 5), m.rotateItems ?? true, { legacy });
     }
     return null;
   };
@@ -1509,8 +1512,8 @@ export function updateAssociativeArray(
   // (An older array reduced to one object is rebuilt from it, as before: nothing is overwritten.)
   let movedCenter: Point2D | undefined;
   if (oldMeta.sourceIds || members.length > 1) {
-    const verify = (m: AssociativeArrayMeta): 'added' | 'erased' | 'changed' | null => {
-      const regenerated = generate(sources, m);
+    const verify = (m: AssociativeArrayMeta, legacy = false): 'added' | 'erased' | 'changed' | null => {
+      const regenerated = generate(sources, m, legacy);
       const expected = nSrc + (regenerated?.length ?? -1);
       if (!regenerated) return 'changed';
       resetRefs(regenerated);
@@ -1528,6 +1531,10 @@ export function updateAssociativeArray(
       return null;
     };
     let problem = verify(oldMeta);
+    // A path array saved before the closed-path fix: on a closed path it has one place on top of the original
+    // (and a vertex took the incoming direction). Opening the drawing keeps it as saved; when it is edited and it
+    // matches exactly what that release made, it is rebuilt below with the corrected places.
+    if (problem && oldMeta.kind === 'path' && verify(oldMeta, true) === null) problem = null;
     // A polar array moved as a whole (MOVE does not update the stored center): find the moved center by
     // matching the extents of the regenerated set to the members, and accept it only if EVERY copy then matches.
     if (problem === 'changed' && oldMeta.kind === 'polar' && oldMeta.center) {
@@ -4039,18 +4046,11 @@ export function detectEnclosedLoopsWithGapTol(
   if (outerLoop && outerLoop.length >= 3) {
     // Also detect any closed entity islands inside the bridged outer loop
     const islands: Point2D[][] = [];
-    for (const e of doc.entities) {
+    // The same closed objects as detectEnclosedLoops (circle of two half arcs, objects inside blocks;
+    // hatch-to-buer-01), sampled as extractClosedLoop so each island links back to its object.
+    for (const e of boundaryCandidateEntities(doc)) {
       if (!isEntityVisible(e, doc)) continue;
-      let pts: Point2D[] | null = null;
-      if (e.type === 'circle') {
-        // Same 64-point sampling as extractClosedLoop, so the island links back to its circle.
-        pts = Array.from({ length: 64 }, (_, i) => {
-          const a = (i * Math.PI * 2) / 64;
-          return pt(e.center.x + e.radius * Math.cos(a), e.center.y + e.radius * Math.sin(a));
-        });
-      } else if (e.type === 'polyline' && e.closed && e.vertices.length >= 3) {
-        pts = samplePolyline(e.vertices, true);
-      }
+      const pts = extractClosedLoop(e);
       if (pts && pts.length >= 3 && Math.abs(polygonArea(pts)) < Math.abs(polygonArea(outerLoop)) - 1e-4) {
         if (pointInPolygon(pts[0], outerLoop)) islands.push(pts);
       }

@@ -227,7 +227,8 @@ export interface DrawingSettings {
   dynInput: boolean;
   showLineweights: boolean;
   ltscale: number;
-  pdmode: number; // 0=dot, 1=none, 2=plus, 3=X, 34=circle+plus (supports full AutoCAD PDMODE bitmasks)
+  pdmode: number; // 0=dot, 1=none, 2=plus, 3=X, 4=tick, +32 circle, +64 square (see pointMarker.ts)
+  /** > 0: size in drawing units; 0 and < 0: relative, see plotPointMarkSizeMm in pointMarker.ts */
   pdsize: number;
   filletRadius: number;
   chamferDist1: number;
@@ -331,6 +332,10 @@ export interface NestCopyTag {
   sourceIds?: readonly string[];
   /** Part only: placement number within the run (one placed part can be several objects). */
   place?: number;
+  /** Part only: the sheet of the run it lies on (0 = sheet 1). */
+  sheet?: number;
+  /** Sheet only: what the run left off its sheets (parts that did not fit, text and open lines on the parts). */
+  left?: { unplaced: number; texts: number; lines: number };
 }
 
 export interface BaseEntity {

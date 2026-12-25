@@ -1,0 +1,155 @@
+// Cutting files of a nest on several sheets: which sheets go into which file, and the message that says so.
+// By default every sheet is written (one file per sheet); one file with all sheets, or a single sheet, is a choice
+// the user makes on purpose. The message counts sheets, files and parts per file and names what is not in the
+// files: other sheets, parts that did not fit, engraving text and bend lines (nesting-alle-plader-01).
+
+import { trFmt, trUi, type AppLanguage } from '@core/i18n';
+import type { NestLeftOut } from './nestLeftOut';
+
+/** `each`: every sheet, one file per sheet. `combined`: every sheet in one file. A number: that sheet only (0-based). */
+export type NestExportScope = 'each' | 'combined' | number;
+
+/** A scope that still names a sheet of this nest; anything else falls back to every sheet. */
+export function normalizeNestExportScope(scope: NestExportScope, sheetCount: number): NestExportScope {
+  if (typeof scope === 'number') return scope >= 0 && scope < sheetCount && sheetCount > 1 ? scope : 'each';
+  return sheetCount > 1 ? scope : 'each';
+}
+
+/** The sheets each file holds, in order (0-based sheet numbers). */
+export function nestExportFiles(scope: NestExportScope, sheetCount: number): number[][] {
+  const s = normalizeNestExportScope(scope, sheetCount);
+  const all = Array.from({ length: sheetCount }, (_, i) => i);
+  if (typeof s === 'number') return [[s]];
+  if (s === 'combined') return [all];
+  return all.map((i) => [i]);
+}
+
+export interface NestSheetCount {
+  /** Parts placed on the sheet. */
+  parts: number;
+  /** Text objects on those parts that the file does not hold. */
+  textsLeft?: number;
+  /** Open lines on those parts that the file does not hold. */
+  linesLeft?: number;
+}
+
+const ctx = 'nestFiles';
+const t = (text: string, lang: AppLanguage) => trUi(text, lang, ctx);
+const f = (text: string, vars: Record<string, string | number>, lang: AppLanguage) => trFmt(text, vars, lang, ctx);
+
+/** "sheet 1: 11, sheet 2: 1" */
+export function nestSheetList(counts: readonly { sheet: number; parts: number }[], lang: AppLanguage): string {
+  return counts.map((c) => f('sheet {n}: {count}', { n: c.sheet + 1, count: c.parts }, lang)).join(', ');
+}
+
+/** "unplaced parts: 1, engraving texts: 4, open lines (bend lines): 4" — empty when nothing is left out. */
+export function nestLeftOutList(left: NestLeftOut, lang: AppLanguage): string {
+  const items: string[] = [];
+  if (left.unplaced > 0) items.push(f('unplaced parts: {count}', { count: left.unplaced }, lang));
+  if (left.texts > 0) items.push(f('engraving texts: {count}', { count: left.texts }, lang));
+  if (left.lines > 0) items.push(f('open lines (bend lines): {count}', { count: left.lines }, lang));
+  return items.join(', ');
+}
+
+/** The short note beside the export buttons when the nest has more than one sheet (empty for one sheet). */
+export function nestExportScopeNote(scope: NestExportScope, sheets: readonly NestSheetCount[], lang: AppLanguage): string {
+  if (sheets.length < 2) return '';
+  const s = normalizeNestExportScope(scope, sheets.length);
+  if (typeof s === 'number') {
+    const missing = sheets.reduce((a, sh, i) => (i === s ? a : a + sh.parts), 0);
+    return f('Only sheet {n} of {sheets} is exported. Parts not in the file: {count}.', { n: s + 1, sheets: sheets.length, count: missing }, lang);
+  }
+  return f('{sheets} sheets: the export holds all of them.', { sheets: sheets.length }, lang);
+}
+
+/** Label of the export button: names the sheets once there is more than one. */
+export function nestExportButtonLabel(scope: NestExportScope, sheetCount: number, lang: AppLanguage): string {
+  if (sheetCount < 2) return t('Export Sheet DXF', lang);
+  const s = normalizeNestExportScope(scope, sheetCount);
+  if (typeof s === 'number') return f('Export DXF (sheet {n} of {sheets})', { n: s + 1, sheets: sheetCount }, lang);
+  return f('Export DXF ({sheets} sheets)', { sheets: sheetCount }, lang);
+}
+
+/** Choices of the export scope select (only shown for more than one sheet). */
+export function nestExportScopeOptions(sheetCount: number, lang: AppLanguage): { value: string; label: string }[] {
+  return [
+    { value: 'each', label: f('All {sheets} sheets, one file per sheet (ZIP)', { sheets: sheetCount }, lang) },
+    { value: 'combined', label: f('All {sheets} sheets in one file', { sheets: sheetCount }, lang) },
+    ...Array.from({ length: sheetCount }, (_, i) => ({ value: `sheet-${i + 1}`, label: f('Only sheet {n}', { n: i + 1 }, lang) })),
+  ];
+}
+
+export function nestExportScopeValue(scope: NestExportScope): string {
+  return typeof scope === 'number' ? `sheet-${scope + 1}` : scope;
+}
+
+export function parseNestExportScope(value: string): NestExportScope {
+  const m = /^sheet-(\d+)$/.exec(value);
+  if (m) return Number(m[1]) - 1;
+  return value === 'combined' ? 'combined' : 'each';
+}
+
+/**
+ * The message after an export from Nesting Studio: sheets, files and parts per file, then what is not in the files.
+ * `file` is the downloaded file (the ZIP when there is more than one).
+ */
+export function nestSheetFilesMessage(args: {
+  scope: NestExportScope;
+  sheets: readonly NestSheetCount[];
+  unplaced: number;
+  file: string;
+  format: string;
+  remnant?: boolean;
+  lang: AppLanguage;
+}): string {
+  const { sheets, file, format, lang } = args;
+  const n = sheets.length;
+  const s = normalizeNestExportScope(args.scope, n);
+  const files = nestExportFiles(s, n);
+  const inFiles = new Set(files.flat());
+  const vars = { sheets: n, files: files.length, fmt: format, file };
+  const out: string[] = [];
+  if (args.remnant && n === 1) out.push(f('Exported the remnant as {fmt} file “{file}”.', vars, lang));
+  else if (n === 1) out.push(f('Exported 1 sheet as {fmt} file “{file}”.', vars, lang));
+  else if (typeof s === 'number') out.push(f('Exported only sheet {n} of {sheets}, as {fmt} file “{file}”.', { ...vars, n: s + 1 }, lang));
+  else if (s === 'combined') out.push(f('Exported {sheets} sheets in 1 {fmt} file “{file}”.', vars, lang));
+  else out.push(f('Exported {sheets} sheets as {files} {fmt} files in “{file}”.', vars, lang));
+
+  const counts = [...inFiles].map((i) => ({ sheet: i, parts: sheets[i].parts }));
+  const total = counts.reduce((a, c) => a + c.parts, 0);
+  if (files.length > 1) out.push(f('Parts per file: {list}.', { list: nestSheetList(counts, lang) }, lang));
+  else if (counts.length > 1) out.push(f('Parts in the file: {count} ({list}).', { count: total, list: nestSheetList(counts, lang) }, lang));
+  else out.push(f('Parts in the file: {count}.', { count: total }, lang));
+
+  const left: NestLeftOut = { unplaced: args.unplaced, texts: 0, lines: 0 };
+  for (const i of inFiles) {
+    left.texts += sheets[i].textsLeft ?? 0;
+    left.lines += sheets[i].linesLeft ?? 0;
+  }
+  const others = sheets.map((sh, i) => ({ sheet: i, parts: sh.parts })).filter((c) => !inFiles.has(c.sheet));
+  const items = [
+    ...(others.length ? [f('other sheets ({list})', { list: nestSheetList(others, lang) }, lang)] : []),
+    ...(nestLeftOutList(left, lang) ? [nestLeftOutList(left, lang)] : []),
+  ];
+  if (items.length === 0) out.push(t('Nothing else was left out.', lang));
+  else out.push(f(files.length > 1 ? 'Not in the files: {list}.' : 'Not in the file: {list}.', { list: items.join(', ') }, lang));
+  return out.join(' ');
+}
+
+/** "2 sheets: sheet 1: 11, sheet 2: 1." and what is not on them, for the notice after Apply and the sheets-only logs. */
+export function nestSheetsSummary(
+  counts: readonly { sheet: number; parts: number }[],
+  left: NestLeftOut,
+  lang: AppLanguage,
+  where: 'sheets' | 'file',
+): string {
+  if (counts.length === 0) return '';
+  const list = nestSheetList(counts, lang);
+  const head = counts.length === 1 ? f('1 sheet: {list}.', { list }, lang) : f('{sheets} sheets: {list}.', { sheets: counts.length, list }, lang);
+  const leftList = nestLeftOutList(left, lang);
+  if (!leftList) return head;
+  const tail = where === 'file'
+    ? f('Not in the file: {list}.', { list: leftList }, lang)
+    : f(counts.length === 1 ? 'Not on the sheet: {list}.' : 'Not on the sheets: {list}.', { list: leftList }, lang);
+  return `${head} ${tail}`;
+}

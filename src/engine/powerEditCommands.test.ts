@@ -555,17 +555,19 @@ describe('Power Edit — clear texts (RAPPORT §4)', () => {
     expect(startCommand('TXTEXP', doc, new Set(['unsupported'])).docPatch).toBeUndefined();
   });
 
-  it('TXTEXP uses consistent capitals for Danish words and recognises both micro symbols', () => {
+  it('TXTEXP keeps Danish small letters small and recognises both micro symbols', () => {
     const doc = doc0();
     const strokes = (text: string) => explodeTextToPolylines({
       ...makeBaseProps(doc), id: 'to-engrave', type: 'text', text,
       position: pt(0, 0), height: 10, rotation: 0, align: 'left',
     }).map((stroke) => stroke.vertices);
-    expect(strokes('blåbær kør')).toEqual(strokes('BLÅBÆR KØR'));
-    for (const letter of 'blåbær') {
+    expect(strokes('blåbær kør')).not.toEqual(strokes('BLÅBÆR KØR'));
+    for (const letter of 'BLÅBÆR') {
       const ys = strokes(letter).flat().map((p) => p.y);
-      expect(Math.max(...ys) - Math.min(...ys)).toBe(10);
+      expect(Math.min(...ys)).toBe(0);
+      expect(Math.max(...ys)).toBeGreaterThanOrEqual(10);
     }
+    for (const letter of 'æøå') expect(Math.max(...strokes(letter).flat().map((p) => p.y))).toBeLessThan(10);
     expect(strokes('25 μm')).toEqual(strokes('25 µm'));
   });
 

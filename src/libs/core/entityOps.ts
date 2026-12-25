@@ -42,6 +42,7 @@ import {
   isFullEllipseSweep,
   measureSampledCurve,
   polygonSignedArea,
+  polylineIsClosedLoop,
   polylineSignedArea,
   tagExactLoop,
   eqPt,
@@ -7474,11 +7475,9 @@ export function applyEntityGripMove(entity: CadEntity, gripId: string, newPos: P
 // ---------- HATCH BOUNDARY HELPERS ----------
 
 export function extractClosedLoop(entity: CadEntity): Point2D[] | null {
-  if (entity.type === 'polyline' && entity.vertices.length >= 3) {
-    const isClosed =
-      entity.closed ||
-      eqPt(entity.vertices[0], entity.vertices[entity.vertices.length - 1], 1e-3);
-    if (!isClosed) return null;
+  if (entity.type === 'polyline') {
+    // Also a circle of two half arcs, or one arc and its chord (hatch-to-buer-01): the rule of closedEntityMeasure.
+    if (!polylineIsClosedLoop(entity.vertices, entity.closed)) return null;
     return samplePolyline(entity.vertices, true);
   }
   if (entity.type === 'circle') {
@@ -7502,6 +7501,34 @@ export function extractClosedLoop(entity: CadEntity): Point2D[] | null {
   return null;
 }
 
+const boundaryCandidateCache = new WeakMap<readonly CadEntity[], { blocks: CadDocument['blocks']; list: readonly CadEntity[] }>();
+
+/**
+ * The objects that can be a closed boundary or an island of a fill: the drawing's own objects, and the visible
+ * objects inside block references in their place in the drawing (hatch-to-buer-01: a hole drawn inside a block is
+ * an island, as a loose one is). Block references themselves are left out. Callers still test visibility.
+ */
+export function boundaryCandidateEntities(doc: CadDocument): readonly CadEntity[] {
+  if (!doc.entities.some((e) => e.type === 'insert')) return doc.entities;
+  const hit = boundaryCandidateCache.get(doc.entities);
+  if (hit && hit.blocks === doc.blocks) return hit.list;
+  const list: CadEntity[] = [];
+  const add = (e: CadEntity, depth: number, nested: boolean) => {
+    if (e.type !== 'insert') {
+      list.push(e);
+      return;
+    }
+    // Same children, depth limit and clipping as entityToPrimitives, so islands and traced edges agree.
+    if (depth > 8 || (nested && !isEntityVisible(e, doc))) return;
+    let children = resolveInsertEntities(e, doc);
+    if (e.clipPolygon && e.clipPolygon.length >= 3) children = clipEntitiesToPolygon(children, e.clipPolygon, doc);
+    for (const c of children) if (isEntityVisible(c, doc)) add(c, depth + 1, true);
+  };
+  for (const e of doc.entities) if (e.type !== 'insert' || isEntityVisible(e, doc)) add(e, 0, false);
+  boundaryCandidateCache.set(doc.entities, { blocks: doc.blocks, list });
+  return list;
+}
+
 /**
  * Find smallest closed boundary containing `seedPoint` (for HATCH & BOUNDARY!).
  * Uses BOTH closed single entities AND planar-graph minimal cycle tracing across intersecting
@@ -7514,11 +7541,15 @@ export function detectEnclosedLoops(
   sources?: (CadEntity | null)[],
 ): Point2D[][] | null {
   const candidates: Array<{ loop: Point2D[]; area: number; isSingleEntity: boolean; source: CadEntity | null }> = [];
-  for (const e of doc.entities) {
+  // Each closed object sampled once: outer candidates first, islands below.
+  const closedLoops: Array<{ e: CadEntity; loop: Point2D[]; inside: boolean }> = [];
+  for (const e of boundaryCandidateEntities(doc)) {
     if (!isEntityVisible(e, doc)) continue;
     const loop = extractClosedLoop(e);
     if (!loop || loop.length < 3) continue;
-    if (pointInPolygon(seedPoint, loop)) {
+    const inside = pointInPolygon(seedPoint, loop);
+    closedLoops.push({ e, loop, inside });
+    if (inside) {
       candidates.push({ loop, area: polygonArea(loop), isSingleEntity: true, source: e });
     }
   }
@@ -7564,11 +7595,8 @@ export function detectEnclosedLoops(
     sources.push(outer.source);
   }
   const outerBB = bboxFromPoints(outer.loop);
-  for (const e of doc.entities) {
-    if (!isEntityVisible(e, doc)) continue;
-    const loop = extractClosedLoop(e);
-    if (!loop || loop.length < 3) continue;
-    if (pointInPolygon(seedPoint, loop)) continue;
+  for (const { e, loop, inside } of closedLoops) {
+    if (inside) continue;
     const lb = bboxFromPoints(loop);
     if (bboxContainsBBox(outerBB, lb) && pointInPolygon(loop[0], outer.loop)) {
       islands.push(loop);
@@ -7633,9 +7661,7 @@ export function closedEntityMeasure(entity: CadEntity): ClosedMeasure | null {
   switch (entity.type) {
     case 'polyline': {
       const v = entity.vertices;
-      if (v.length < 2) return null;
-      const closed = entity.closed || (v.length >= 3 && eqPt(v[0], v[v.length - 1], 1e-3));
-      if (!closed) return null;
+      if (!polylineIsClosedLoop(v, entity.closed)) return null;
       return { signedArea: polylineSignedArea(v, true), length: polylineLength(v, entity.closed) };
     }
     case 'circle':
@@ -7710,7 +7736,7 @@ export function exactLoopMeasure(
   if (doc && loop.length >= 3) {
     const box = bboxFromPoints(loop as Point2D[]);
     const tol = 1e-6 * Math.max(1e-9, Math.hypot(box.maxX - box.minX, box.maxY - box.minY));
-    for (const e of doc.entities) {
+    for (const e of boundaryCandidateEntities(doc)) {
       if (!closedCurveNear(e, box, tol)) continue;
       const own = extractClosedLoop(e);
       if (!own || !sameSampledLoop(own, loop)) continue;
@@ -7910,6 +7936,18 @@ export function formatEntityListReport(entity: CadEntity, doc: CadDocument): str
   } else if (entity.type === 'polyline') {
     lines.push(
       `    Vertices=${entity.vertices.length}  Closed=${entity.closed}  Length=${m.length?.toFixed(p)}${m.area !== undefined ? `  Area=${m.area.toFixed(p)}` : ''}`,
+    );
+  } else if (entity.type === 'spline') {
+    // Same exact length as Properties (gns-maal-tekst-02 d).
+    lines.push(
+      `    Points=${entity.points.length}  Closed=${entity.closed}  Length=${m.length?.toFixed(p)}${m.area !== undefined ? `  Area=${m.area.toFixed(p)}` : ''}`,
+    );
+  } else if (entity.type === 'ellipse') {
+    lines.push(
+      `    Center (${entity.center.x.toFixed(p)}, ${entity.center.y.toFixed(p)})  ` +
+        (m.perimeter !== undefined
+          ? `Circumference=${m.perimeter.toFixed(p)}  Area=${m.area?.toFixed(p)}`
+          : `ArcLen=${m.length?.toFixed(p)}`),
     );
   } else if (entity.type === 'text' || entity.type === 'mtext') {
     lines.push(`    At (${entity.position.x.toFixed(p)}, ${entity.position.y.toFixed(p)})  Height=${entity.height.toFixed(p)}  "${entity.text}"`);
