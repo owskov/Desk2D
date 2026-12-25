@@ -118,17 +118,18 @@ describe('ROTATE / SCALE of bound objects (gns-parametrisk-01)', () => {
     expect(kinds).toContain('horizontal:t');
   });
 
-  it('MIRROR with erase source moves the rules to the mirrored copies', () => {
+  it('MIRROR with erase source keeps entity IDs and rules on the mirrored objects', () => {
     const before = boundRect();
     const r = run(before, 'MIRROR', { selected: IDS, clicks: [[-10, 0], [-10, 10]], inputs: ['Y'] });
-    const newIds = new Set(r.doc.entities.map((e) => e.id));
-    expect(IDS.some((id) => newIds.has(id))).toBe(false);
+    const keptIds = new Set(r.doc.entities.map((e) => e.id));
+    expect(IDS.every((id) => keptIds.has(id))).toBe(true);
     expect(r.doc.constraints).toHaveLength(9);
-    expect((r.doc.constraints ?? []).every((c) => c.entityIds.every((id) => newIds.has(id)))).toBe(true);
+    expect((r.doc.constraints ?? []).every((c) => c.entityIds.every((id) => keptIds.has(id)))).toBe(true);
     expect(r.logs.join(' ')).not.toMatch(/were removed/);
-    // The copies are still driven: the length rule sits on the mirrored bottom edge (-20,0)-(-80,0).
+    // The mirrored objects are still driven: the length rule sits on the mirrored bottom edge (-20,0)-(-80,0).
     const dim = (r.doc.constraints ?? []).find((c) => c.kind === 'distance')!;
     const bottom = r.doc.entities.find((e) => e.id === dim.entityIds[0]) as Extract<CadEntity, { type: 'line' }>;
+    expect(bottom.id).toBe('b');
     expect(Math.hypot(bottom.p2.x - bottom.p1.x, bottom.p2.y - bottom.p1.y)).toBeCloseTo(60, 6);
     expect(Math.min(bottom.p1.x, bottom.p2.x)).toBeCloseTo(-80, 6);
   });
@@ -148,9 +149,9 @@ describe('ROTATE / SCALE of bound objects (gns-parametrisk-01)', () => {
 
   it('MIRROR names the rules it cannot keep (a join to an object that was not mirrored)', () => {
     const r = run(boundRect(), 'MIRROR', { selected: ['b'], clicks: [[-10, 0], [-10, 10]], inputs: ['Y'] });
-    // Its Horizontal rule and its length still hold on the copy; its two corner joins to lines that stayed cannot.
-    const copy = r.doc.entities.at(-1)!.id;
-    expect((r.doc.constraints ?? []).filter((c) => c.entityIds.includes(copy)).map((c) => c.kind).sort()).toEqual(['distance', 'horizontal']);
+    // Its Horizontal rule and its length still hold on 'b'; its two corner joins to lines that stayed cannot.
+    expect(r.doc.entities.some((e) => e.id === 'b')).toBe(true);
+    expect((r.doc.constraints ?? []).filter((c) => c.entityIds.includes('b')).map((c) => c.kind).sort()).toEqual(['distance', 'horizontal']);
     expect(r.logs.join(' ')).toMatch(/MIRROR: 2 rule\(s\) did not fit the mirrored objects and were removed/);
   });
 
