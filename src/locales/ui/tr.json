@@ -9961,5 +9961,7 @@
   "The value stands alone, without a line": "Değer tek başına durur, çizgi olmadan",
   "Put value back in place": "Değeri yerine koy",
   "The value has been moved. Click its grip, then click where it should go.": "Değer taşındı. Tutamacına tıklayın, sonra durması gereken yere tıklayın.",
-  "Click the grip on the value, then click where it should go, for example outside the dimension line.": "Değerin üzerindeki tutamaca tıklayın, sonra durması gereken yere tıklayın, örneğin ölçü çizgisinin dışına."
+  "Click the grip on the value, then click where it should go, for example outside the dimension line.": "Değerin üzerindeki tutamaca tıklayın, sonra durması gereken yere tıklayın, örneğin ölçü çizgisinin dışına.",
+  "Click where the value should go. Esc cancels.": "Değerin duracağı yere tıklayın. Esc iptal eder.",
+  "Also for values that have no room between the extension lines and stand outside by themselves.": "Uzatma çizgileri arasında yeri olmayan ve kendiliğinden dışarıda duran değerler için de geçerlidir."
 }

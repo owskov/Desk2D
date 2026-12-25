@@ -9913,5 +9913,7 @@
   "The value stands alone, without a line": "The value stands alone, without a line",
   "Put value back in place": "Put value back in place",
   "The value has been moved. Click its grip, then click where it should go.": "The value has been moved. Click its grip, then click where it should go.",
-  "Click the grip on the value, then click where it should go, for example outside the dimension line.": "Click the grip on the value, then click where it should go, for example outside the dimension line."
+  "Click the grip on the value, then click where it should go, for example outside the dimension line.": "Click the grip on the value, then click where it should go, for example outside the dimension line.",
+  "Click where the value should go. Esc cancels.": "Click where the value should go. Esc cancels.",
+  "Also for values that have no room between the extension lines and stand outside by themselves.": "Also for values that have no room between the extension lines and stand outside by themselves."
 }

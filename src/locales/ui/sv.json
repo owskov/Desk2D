@@ -9913,5 +9913,7 @@
   "The value stands alone, without a line": "Talet står ensamt, utan linje",
   "Put value back in place": "Sätt tillbaka talet",
   "The value has been moved. Click its grip, then click where it should go.": "Talet har flyttats. Klicka på greppet och klicka sedan där det ska stå.",
-  "Click the grip on the value, then click where it should go, for example outside the dimension line.": "Klicka på greppet på talet och klicka sedan där det ska stå, till exempel utanför måttlinjen."
+  "Click the grip on the value, then click where it should go, for example outside the dimension line.": "Klicka på greppet på talet och klicka sedan där det ska stå, till exempel utanför måttlinjen.",
+  "Click where the value should go. Esc cancels.": "Klicka där talet ska stå. Esc avbryter.",
+  "Also for values that have no room between the extension lines and stand outside by themselves.": "Gäller också tal som inte får plats mellan hjälplinjerna och själva står utanför."
 }

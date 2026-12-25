@@ -3394,6 +3394,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           </div>
         )}
 
+        {activeGrip?.gripId === 'text' && !activeCommand && (
+          // The value of a dimension moves click by click: say where the second click goes (maal-tekst-udenfor-01).
+          <div className="canvas-command-banner drafting-prompt" role="status" data-testid="dim-value-grip-prompt">
+            <span className="cmd-prompt">{__tr("Click where the value should go. Esc cancels.")}</span>
+          </div>
+        )}
+
         {activeCommand && doc.activeSpace === 'model' && (
           <div
             className={`canvas-command-banner drafting-prompt${cornerTool && !splitView ? ' fillet-prompt' : ''}${activeCommand.notice ? ' has-notice' : ''}${arrayPrompt ? ' array-prompt' : (nearPrompt && activeCommand.name !== 'ROTATE') || (filletPicked && filletSlot === 'see-through') ? ' clear-target' : ''}`}

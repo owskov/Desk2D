@@ -9953,5 +9953,7 @@
   "The value stands alone, without a line": "Tallet står alene, uden linje",
   "Put value back in place": "Sæt tallet tilbage på plads",
   "The value has been moved. Click its grip, then click where it should go.": "Tallet er flyttet. Klik på dets greb, og klik derefter, hvor det skal stå.",
-  "Click the grip on the value, then click where it should go, for example outside the dimension line.": "Klik på grebet på tallet, og klik derefter, hvor det skal stå, fx uden for mållinjen."
+  "Click the grip on the value, then click where it should go, for example outside the dimension line.": "Klik på grebet på tallet, og klik derefter, hvor det skal stå, fx uden for mållinjen.",
+  "Click where the value should go. Esc cancels.": "Klik, hvor tallet skal stå. Esc afbryder.",
+  "Also for values that have no room between the extension lines and stand outside by themselves.": "Gælder også tal, der ikke har plads mellem hjælpelinjerne og selv står udenfor."
 }

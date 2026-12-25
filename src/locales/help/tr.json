@@ -578,7 +578,7 @@
       "steps": [
         "Doğrusal, hizalı, açı veya yay uzunluğu ölçüsünü seçin. Değerinin üzerinde bir tutamaç vardır.",
         "Değerin üzerindeki tutamaca tıklayın, sonra değerin duracağı yere tıklayın, örneğin ölçü çizgisinin dışına. Esc iptal eder, Ctrl+Z geri alır.",
-        "DIMSTYLE içindeki “Değer taşındığında” ne olacağını seçer: “Ölçü çizgisi değeri izler”, “Bir çizgi değere gider” veya “Değer tek başına durur, çizgi olmadan”. “Kaydet ve etkin ölçü stili yap” seçimi o stildeki tüm ölçülere uygular.",
+        "DIMSTYLE içindeki “Değer taşındığında” ne olacağını seçer: “Ölçü çizgisi değeri izler”, “Bir çizgi değere gider” veya “Değer tek başına durur, çizgi olmadan”. “Kaydet ve etkin ölçü stili yap” seçimi o stildeki tüm ölçülere uygular. Bu, uzatma çizgileri arasında yeri olmayan ve kendiliğinden dışarıda duran değerler için de geçerlidir.",
         "Değeri ölçü çizgisinin ortasına geri koymak için ölçüyü seçin ve Özellikler’de “Değeri yerine koy”u seçin.",
         "Uzatma çizgileri arasında yeterli yer yoksa oklar kendiliğinden dışarı çıkar; değer sığmazsa o da çıkar. Yeri olan ölçüler eskisi gibi görünür.",
         "Değer, DXF veya DWG olarak kaydedip dosyayı yeniden açtığınızda, PDF ve SVG’de ve MOVE, ROTATE, SCALE, MIRROR, STRETCH ve geri alma sonrasında koyduğunuz yerde kalır."

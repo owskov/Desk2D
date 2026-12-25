@@ -1742,11 +1742,14 @@ const StylesPanel: React.FC<{
             </label>
             <label className="span-2">
               {__tr("When the value is moved")}
-              <select data-testid="dimstyle-text-move" value={dsTextMove} onChange={(e) => setDsTextMove(Number(e.target.value) as 0 | 1 | 2)}>
+              <select data-testid="dimstyle-text-move" aria-describedby="dimstyle-text-move-hint" value={dsTextMove} onChange={(e) => setDsTextMove(Number(e.target.value) as 0 | 1 | 2)}>
                 <option value={0}>{__tr("The dimension line follows the value")}</option>
                 <option value={1}>{__tr("A line leads to the value")}</option>
                 <option value={2}>{__tr("The value stands alone, without a line")}</option>
               </select>
+              <span className="prop-hint" style={{ display: 'block', marginTop: 4 }} id="dimstyle-text-move-hint" data-testid="dimstyle-text-move-hint">
+                {__tr("Also for values that have no room between the extension lines and stand outside by themselves.")}
+              </span>
             </label>
             <label>
               {__tr("Text Height")}

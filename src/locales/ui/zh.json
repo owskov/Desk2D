@@ -9962,5 +9962,7 @@
   "The value stands alone, without a line": "数值单独放置，不带线",
   "Put value back in place": "将数值放回原位",
   "The value has been moved. Click its grip, then click where it should go.": "数值已移动。单击它的夹点，然后单击要放的位置。",
-  "Click the grip on the value, then click where it should go, for example outside the dimension line.": "单击数值上的夹点，然后单击要放的位置，例如尺寸线外。"
+  "Click the grip on the value, then click where it should go, for example outside the dimension line.": "单击数值上的夹点，然后单击要放的位置，例如尺寸线外。",
+  "Click where the value should go. Esc cancels.": "单击数值要放的位置。Esc 取消。",
+  "Also for values that have no room between the extension lines and stand outside by themselves.": "也适用于尺寸界线之间放不下、自动放在外侧的数值。"
 }

@@ -585,7 +585,7 @@
       "steps": [
         "Seleccione una cota lineal, alineada, angular o de longitud de arco. Hay un pinzamiento sobre su valor.",
         "Haga clic en el pinzamiento del valor y luego haga clic donde debe ir el valor, por ejemplo fuera de la línea de cota. Esc cancela y Ctrl+Z deshace.",
-        "En DIMSTYLE, «Cuando se mueve el valor» elige qué ocurre: «La línea de cota sigue al valor», «Una línea lleva hasta el valor» o «El valor queda solo, sin línea». «Guardar y definir estilo de cota actual» aplica la elección a todas las cotas con ese estilo.",
+        "En DIMSTYLE, «Cuando se mueve el valor» elige qué ocurre: «La línea de cota sigue al valor», «Una línea lleva hasta el valor» o «El valor queda solo, sin línea». «Guardar y definir estilo de cota actual» aplica la elección a todas las cotas con ese estilo. También vale para los valores que no caben entre las líneas de referencia y quedan fuera por sí solos.",
         "Para devolver el valor al centro de la línea de cota, seleccione la cota y elija «Devolver el valor a su sitio» en Propiedades.",
         "Si hay poco espacio entre las líneas de referencia, las flechas salen fuera por sí solas, y el valor también si no cabe. Las cotas con espacio se ven como antes.",
         "El valor se queda donde lo puso al guardar como DXF o DWG y abrir el archivo de nuevo, en PDF y SVG, y después de MOVE, ROTATE, SCALE, MIRROR, STRETCH y deshacer."

@@ -9913,5 +9913,7 @@
   "The value stands alone, without a line": "Wartość stoi sama, bez linii",
   "Put value back in place": "Przywróć wartość na miejsce",
   "The value has been moved. Click its grip, then click where it should go.": "Wartość została przesunięta. Kliknij jej uchwyt, a potem kliknij miejsce, w którym ma stać.",
-  "Click the grip on the value, then click where it should go, for example outside the dimension line.": "Kliknij uchwyt na wartości, a potem kliknij miejsce, w którym ma stać, na przykład poza linią wymiarową."
+  "Click the grip on the value, then click where it should go, for example outside the dimension line.": "Kliknij uchwyt na wartości, a potem kliknij miejsce, w którym ma stać, na przykład poza linią wymiarową.",
+  "Click where the value should go. Esc cancels.": "Kliknij miejsce, w którym ma stać wartość. Esc anuluje.",
+  "Also for values that have no room between the extension lines and stand outside by themselves.": "Dotyczy też wartości, które nie mieszczą się między liniami pomocniczymi i same stoją na zewnątrz."
 }

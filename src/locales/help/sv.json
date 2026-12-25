@@ -612,7 +612,7 @@
       "steps": [
         "Markera ett linjärt, justerat, vinkel- eller båglängdsmått. Det sitter ett grepp på talet.",
         "Klicka på greppet på talet och klicka sedan där talet ska stå, till exempel utanför måttlinjen. Esc avbryter och Ctrl+Z ångrar.",
-        "I DIMSTYLE väljer ”När måttalet flyttas” vad som händer: ”Måttlinjen följer med talet”, ”En linje leder till talet” eller ”Talet står ensamt, utan linje”. ”Spara och ange som aktiv måttstil” använder valet för alla mått med den stilen.",
+        "I DIMSTYLE väljer ”När måttalet flyttas” vad som händer: ”Måttlinjen följer med talet”, ”En linje leder till talet” eller ”Talet står ensamt, utan linje”. ”Spara och ange som aktiv måttstil” använder valet för alla mått med den stilen. Det gäller också tal som inte får plats mellan hjälplinjerna och själva står utanför.",
         "Vill du ha tillbaka talet mitt på måttlinjen markerar du måttet och väljer ”Sätt tillbaka talet” i Egenskaper.",
         "Finns det för lite plats mellan hjälplinjerna går pilarna själva utanför, och talet också om det inte får plats. Mått med plats ser ut som förut.",
         "Talet stannar där du satte det när du sparar som DXF eller DWG och öppnar filen igen, i PDF och SVG och efter MOVE, ROTATE, SCALE, MIRROR, STRETCH och ångra."

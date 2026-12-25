@@ -599,7 +599,7 @@
       "steps": [
         "Selecione uma cota linear, alinhada, angular ou de comprimento de arco. Há um grip no valor.",
         "Clique no grip do valor e depois clique onde o valor deve ficar, por exemplo fora da linha de cota. Esc cancela e Ctrl+Z desfaz.",
-        "Em DIMSTYLE, “Quando o valor é movido” escolhe o que acontece: “A linha de cota acompanha o valor”, “Uma linha leva até o valor” ou “O valor fica sozinho, sem linha”. “Salvar e definir estilo de cota atual” usa a escolha em todas as cotas com esse estilo.",
+        "Em DIMSTYLE, “Quando o valor é movido” escolhe o que acontece: “A linha de cota acompanha o valor”, “Uma linha leva até o valor” ou “O valor fica sozinho, sem linha”. “Salvar e definir estilo de cota atual” usa a escolha em todas as cotas com esse estilo. Isso vale também para valores que não cabem entre as linhas de chamada e ficam fora sozinhos.",
         "Para voltar o valor ao meio da linha de cota, selecione a cota e escolha “Voltar o valor ao lugar” em Propriedades.",
         "Quando há pouco espaço entre as linhas de chamada, as setas vão para fora sozinhas, e o valor também, se não couber. As cotas com espaço ficam como antes.",
         "O valor fica onde você o colocou ao salvar como DXF ou DWG e abrir o arquivo de novo, em PDF e SVG, e depois de MOVE, ROTATE, SCALE, MIRROR, STRETCH e desfazer."

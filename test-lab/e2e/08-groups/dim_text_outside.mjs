@@ -78,7 +78,10 @@ export default {
         const middle = { x: fromX, y: lineY + 0.7 * await h() };
         assert(grip && Math.hypot(grip.point.x - middle.x, grip.point.y - middle.y) < 1e-6,
           `The click on the value took ${grip ? `the grip at ${grip.point.x},${grip.point.y}` : 'no grip'}, not the value's grip at ${middle.x},${middle.y}`);
+        const prompt = page.getByTestId('dim-value-grip-prompt');
+        assert(await prompt.isVisible() && /Click where the value should go/.test(await prompt.innerText()), 'No prompt says where to click after the value grip was taken');
         await click(to.x, to.y);
+        assert(await prompt.count() === 0, 'The prompt stays after the value was placed');
         await key('Escape');
         return main();
       };
@@ -141,6 +144,8 @@ export default {
         const options = await choice.locator('option').allInnerTexts();
         assert(options.join('|') === 'The dimension line follows the value|A line leads to the value|The value stands alone, without a line', `Options: ${options.join(' | ')}`);
         assert(await choice.inputValue() === '0', `The choice does not start on the default: ${await choice.inputValue()}`);
+        const hint = panel.getByTestId('dimstyle-text-move-hint');
+        assert(await hint.isVisible() && /no room between the extension lines/.test(await hint.innerText()), 'The style choice does not say it also counts for narrow dimensions');
         await choice.selectOption('1');
         await panel.getByRole('button', { name: /Save & Set Current DimStyle/ }).click();
         await waitRaf(page);

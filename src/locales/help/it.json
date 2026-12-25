@@ -578,7 +578,7 @@
       "steps": [
         "Seleziona una quota lineare, allineata, angolare o di lunghezza d’arco. Sul suo valore c’è un grip.",
         "Fai clic sul grip del valore, poi fai clic dove deve andare il valore, per esempio fuori dalla linea di quota. Esc annulla e Ctrl+Z torna indietro.",
-        "In DIMSTYLE, «Quando il valore viene spostato» sceglie cosa succede: «La linea di quota segue il valore», «Una linea porta al valore» o «Il valore resta da solo, senza linea». «Salva e imposta stile di quota corrente» usa la scelta per tutte le quote con quello stile.",
+        "In DIMSTYLE, «Quando il valore viene spostato» sceglie cosa succede: «La linea di quota segue il valore», «Una linea porta al valore» o «Il valore resta da solo, senza linea». «Salva e imposta stile di quota corrente» usa la scelta per tutte le quote con quello stile. Vale anche per i valori che non hanno spazio tra le linee di estensione e vanno fuori da soli.",
         "Per rimettere il valore al centro della linea di quota, seleziona la quota e scegli «Rimetti il valore al suo posto» in Proprietà.",
         "Se c’è poco spazio tra le linee di estensione, le frecce vanno fuori da sole, e anche il valore se non ci sta. Le quote con spazio restano come prima.",
         "Il valore resta dove l’hai messo quando salvi in DXF o DWG e riapri il file, in PDF e SVG, e dopo MOVE, ROTATE, SCALE, MIRROR, STRETCH e annulla."

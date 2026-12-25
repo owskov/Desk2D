@@ -9913,5 +9913,7 @@
   "The value stands alone, without a line": "De waarde staat alleen, zonder lijn",
   "Put value back in place": "Waarde terugzetten",
   "The value has been moved. Click its grip, then click where it should go.": "De waarde is verplaatst. Klik op de grip en klik dan waar hij moet komen.",
-  "Click the grip on the value, then click where it should go, for example outside the dimension line.": "Klik op de grip op de waarde en klik dan waar hij moet komen, bijvoorbeeld buiten de maatlijn."
+  "Click the grip on the value, then click where it should go, for example outside the dimension line.": "Klik op de grip op de waarde en klik dan waar hij moet komen, bijvoorbeeld buiten de maatlijn.",
+  "Click where the value should go. Esc cancels.": "Klik waar de waarde moet komen. Esc annuleert.",
+  "Also for values that have no room between the extension lines and stand outside by themselves.": "Geldt ook voor waarden die geen ruimte hebben tussen de hulplijnen en vanzelf buiten staan."
 }

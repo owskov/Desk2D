@@ -9913,5 +9913,7 @@
   "The value stands alone, without a line": "Der Maßtext steht allein, ohne Linie",
   "Put value back in place": "Maßtext zurücksetzen",
   "The value has been moved. Click its grip, then click where it should go.": "Der Maßtext wurde verschoben. Klicken Sie auf seinen Griff und dann dorthin, wo er stehen soll.",
-  "Click the grip on the value, then click where it should go, for example outside the dimension line.": "Klicken Sie auf den Griff auf dem Maßtext und dann dorthin, wo er stehen soll, zum Beispiel außerhalb der Maßlinie."
+  "Click the grip on the value, then click where it should go, for example outside the dimension line.": "Klicken Sie auf den Griff auf dem Maßtext und dann dorthin, wo er stehen soll, zum Beispiel außerhalb der Maßlinie.",
+  "Click where the value should go. Esc cancels.": "Klicken Sie dorthin, wo der Maßtext stehen soll. Esc bricht ab.",
+  "Also for values that have no room between the extension lines and stand outside by themselves.": "Gilt auch für Maßtexte, die zwischen den Hilfslinien keinen Platz haben und von selbst außen stehen."
 }

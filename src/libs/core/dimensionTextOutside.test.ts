@@ -283,7 +283,7 @@ describe('the place of the value in files (maal-tekst-udenfor-01)', () => {
 describe('help for moving a dimension value (maal-tekst-udenfor-01, User Test B3)', () => {
   it('has its own article that a plain search finds first, in English and Danish, in the default view', async () => {
     await Promise.all([loadAppLanguage('da'), loadHelpLocale('da')]);
-    for (const [lang, q] of [['en', 'move dimension value outside'], ['en', 'put value back'], ['da', 'flyt måltal'], ['da', 'tal udenfor'], ['da', 'sæt tallet tilbage']] as const) {
+    for (const [lang, q] of [['en', 'move dimension value outside'], ['en', 'put value back'], ['en', 'value back in place'], ['en', 'measurement number'], ['da', 'flyt måltal'], ['da', 'tal udenfor'], ['da', 'sæt tallet tilbage']] as const) {
       const hits = searchHelpContent(q, COMMAND_CATALOG, false, lang).articles;
       expect(hits[0]?.id, `${lang}: ${q}`).toBe('dimension-value-place');
     }
