@@ -1039,8 +1039,11 @@ export function isCommandTextStep(state: ActiveCommandState | null, typed = ''):
   if (state.blockXref?.kind === 'attdef' && state.mode === 'NEXT_TAG' && typed.includes('=')) return true;
   if (state.name === 'TEXT' && state.step === 1) return true;
   if (state.name === 'GOTOURL' || state.mode === 'TEXT') return true;
-  // Room names may hold spaces ("Living Room"): the NAME prompt is always free text.
-  if (state.name === 'ROOMTAG' && state.mode === 'NAME') return true;
+  // Room names may hold spaces ("Living Room"): the NAME prompt is always free text;
+  // WIDTH also allows a space before a unit ("1200 mm") once the user has started typing.
+  if (state.name === 'ROOMTAG' && (state.mode === 'NAME' || (state.mode === 'WIDTH' && typed.trim().length > 0))) return true;
+  // CUTLIST material & thickness ("Birch 9", "Oak 0.5") holds a space between name and thickness.
+  if (state.name === 'CUTLIST' && state.mode === 'MATERIAL') return true;
   // FINDBLOCKS block names may hold spaces ("Chair 1"): Space must not end the name early.
   if (state.name === 'FINDBLOCKS' && state.mode === 'FINDBLOCKS_NAME') return true;
   // LAYMRG layer names may hold spaces ("Walls new").

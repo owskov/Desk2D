@@ -221,6 +221,18 @@ function svgFontOf(fam: string | undefined): { family: string; capEm: number } {
   return { family: SVG_SANS, capEm: ARIAL_CAP_EM };
 }
 
+/** Capital height (em) matching the SVG font families Desk2D writes (and Arial for foreign SVGs). */
+export function svgCapEm(fontFamily: string | undefined): number {
+  const first = (fontFamily ?? '').split(',')[0]?.trim().replace(/^['"]|['"]$/g, '').toLowerCase() ?? '';
+  if (first === 'consolas' || first === 'monospace' || first === 'mono' || first === 'courier new' || first === 'courier') {
+    return CONSOLAS_CAP_EM;
+  }
+  if (first === 'georgia' || first === 'serif' || first === 'times new roman' || first === 'times') {
+    return GEORGIA_CAP_EM;
+  }
+  return ARIAL_CAP_EM;
+}
+
 /** Text content of a <text> or <tspan>: Chinese, Japanese and Korean runs become tspans sized by their character height. */
 function svgTextBody(text: string, capHeight: number): string {
   if (!CJK_TEXT_RE.test(text)) return escXml(text);

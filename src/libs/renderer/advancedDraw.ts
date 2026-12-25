@@ -929,12 +929,15 @@ const POINT_KINDS = new Set<ParametricConstraint['kind']>([
 /** Anchor of the constraint's `i`-th entity, following the parametric solver's index conventions. */
 function badgeAnchor(c: ParametricConstraint, e: CadEntity, i: number, doc: CadDocument): Point2D | null {
   const idx = c.pointIndices ?? [];
-  if (e.type === 'arc' && c.entityIds.length === 1 &&
-      (c.kind === 'distance' || c.kind === 'horizontalDist' || c.kind === 'verticalDist')) {
+  const isSingleEntitySpan =
+    c.entityIds.length === 1 &&
+    (c.kind === 'distance' || c.kind === 'horizontalDist' || c.kind === 'verticalDist');
+  if (isSingleEntitySpan && (e.type === 'line' || e.type === 'arc')) {
     const start = idx[0] ?? 0;
-    const end = idx[1] ?? 1;
+    const end = idx.length >= 2 ? idx[1] : idx.length === 1 ? (start === 0 ? 1 : 0) : 1;
     if ((start === 0 && end === 1) || (start === 1 && end === 0)) {
-      // An endpoint-to-endpoint dimension stays on the visible arc, even when REVERSE records the chord explicitly.
+      // A single-entity endpoint-to-endpoint dimension stays on the visible line/arc midpoint,
+      // also for legacy 1-index constraints (`pointIndices: [1]`) and after REVERSE.
       return constraintAnchor(e, doc);
     }
   }
