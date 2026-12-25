@@ -1059,6 +1059,56 @@ export default {
         return 'The joined path follows the selected ends even when the source paths already meet.';
       });
 
+      await recordStep('OSNAP & DIMLINEAR on Boolean Region (K4)', 'UNION + mouse DIMLINEAR + MOVE', 'Mouse clicks ~5 px off region corners snap to exact 100 and 80 dims and follow MOVE', async () => {
+        await fresh([-40, -50, 180, 160]);
+        await rect(0, 0, 100, 80);
+        await rect(30, 60, 80, 120);
+        await ribbon('insert', 'UNION');
+        await clickW(50, 0);
+        await clickW(55, 120);
+        await enter();
+        const regions = await ents('region');
+        assert(regions.length === 1, `Expected 1 UNION region, got ${regions.length}`);
+
+        // Click ~5 px away from corners (0,0) -> (100,0) with DIMLINEAR
+        const clickNear = async (wx, wy, dxPx, dyPx) => {
+          const p = await worldToPagePoint(page, wx, wy);
+          await page.mouse.move(p.x + dxPx, p.y + dyPx);
+          await waitRaf(page);
+          await page.mouse.click(p.x + dxPx, p.y + dyPx);
+          await waitRaf(page);
+        };
+
+        await submitCli(page, 'DIMLINEAR');
+        await clickNear(0, 0, 5, -5);
+        await clickNear(100, 0, -5, -5);
+        await clickW(50, -22);
+
+        await submitCli(page, 'DIMLINEAR');
+        await clickNear(100, 0, -5, -5);
+        await clickNear(100, 80, -5, 5);
+        await clickW(128, 40);
+
+        const dims = await ents('dimension');
+        assert(dims.length === 2, `Expected 2 linear dimensions on region, got ${dims.length}`);
+        const dWidth = Math.abs(dims[0].p2.x - dims[0].p1.x);
+        const dHeight = Math.abs(dims[1].p2.y - dims[1].p1.y);
+        assert(Math.abs(dWidth - 100) < 1e-4, `Expected exact 100 width on region, got ${dWidth}`);
+        assert(Math.abs(dHeight - 80) < 1e-4, `Expected exact 80 height on region, got ${dHeight}`);
+
+        // Associative MOVE of region keeps both dimensions locked at exact 100 and 80
+        await clickW(10, 40);
+        await submitCli(page, 'MOVE');
+        await submitCli(page, '0,0');
+        await submitCli(page, '25,15');
+        const movedDims = await ents('dimension');
+        assert(Math.abs(movedDims[0].p1.x - 25) < 1e-3 && Math.abs(movedDims[0].p2.x - 125) < 1e-3,
+          `Associative width dim did not follow region MOVE: (${movedDims[0].p1.x},${movedDims[0].p2.x})`);
+        assert(Math.abs(movedDims[1].p1.y - 15) < 1e-3 && Math.abs(movedDims[1].p2.y - 95) < 1e-3,
+          `Associative height dim did not follow region MOVE: (${movedDims[1].p1.y},${movedDims[1].p2.y})`);
+        return `Mouse DIMLINEAR ~5 px from UNION corners snapped to exact ${dWidth.toFixed(2)} and ${dHeight.toFixed(2)} and followed associative MOVE`;
+      });
+
       await recordStep('Boolean aliases', 'Command line', 'Explicit abbreviations', async () => {
         await fresh();
         for (const [alias, name] of [['SUB', 'SUBTRACT'], ['ISECT', 'INTERSECT']]) {

@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { appendHistory, correctedScroll, readPosition, resolvePosition, type LogEntry } from './commandHistory';
+import {
+  appendHistory,
+  clearHistory,
+  commitHistory,
+  correctedScroll,
+  readPosition,
+  requestFollow,
+  resolvePosition,
+  type LogEntry,
+} from './commandHistory';
 
 function source() {
   let serial = 100;
@@ -123,6 +132,8 @@ describe('independent history scroll positions', () => {
     expect(correctedScroll(45, { top: -5, height: 20 }, latest!.top)).toBe(45);
     expect(correctedScroll(45, { top: -25, height: 20 }, -25)).toBe(20);
     expect(read(50)).toBeNull();
+    // Fractional DPI / browser zoom can leave scrollTop ~1.5 px shy of rounded scrollHeight - clientHeight at bottom.
+    expect(read(48.5)).toBeNull();
   });
 
   it('distinguishes a surviving drawer row from lost compact, filtered and cleared positions', () => {
@@ -134,5 +145,33 @@ describe('independent history scroll positions', () => {
     expect(resolvePosition(anchor, keys, [6, 7])).toEqual({ kind: 'lost', index: 0, top: 0 });
     expect(resolvePosition(anchor, keys, [])).toEqual({ kind: 'bottom' });
     expect(resolvePosition(null, keys, [6, 7])).toEqual({ kind: 'bottom' });
+  });
+
+  it('returns to the newest line on user actions and responses while holding manual scroll on passive lines', () => {
+    const make = source();
+    const initial = { entries: make(['welcome', 'ready']), follow: 0 };
+
+    // Passive/background lines keep the same follow token so a scrolled-up pane stays anchored.
+    const afterPassive = commitHistory(initial, make(['AI agent connected']), { origin: 'passive' });
+    expect(afterPassive.entries).toHaveLength(3);
+    expect(afterPassive.follow).toBe(0);
+
+    // Default user-triggered log writes advance follow so the pane jumps back to the newest line.
+    const afterUser = commitHistory(afterPassive, make(['> DIST', 'Distance = 33.00 mm']));
+    expect(afterUser.entries).toHaveLength(5);
+    expect(afterUser.follow).toBe(1);
+
+    // Explicit follow request (e.g. clicking a tool or submitting an empty line) advances follow without adding rows.
+    const afterTool = requestFollow(afterUser);
+    expect(afterTool.entries).toBe(afterUser.entries);
+    expect(afterTool.follow).toBe(2);
+
+    // Empty batches are a no-op and never bump follow.
+    expect(commitHistory(afterTool, [])).toBe(afterTool);
+
+    // Clearing history empties rows and resets to bottom.
+    const cleared = clearHistory(afterTool);
+    expect(cleared.entries).toEqual([]);
+    expect(cleared.follow).toBe(3);
   });
 });

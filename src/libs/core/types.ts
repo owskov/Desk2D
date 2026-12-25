@@ -653,6 +653,47 @@ export interface GradientEntity extends BaseEntity {
   exactLoops?: (ExactLoopArea | null)[];
 }
 
+export interface RegionArcSpan {
+  kind: 'arc';
+  loopIndex: number;
+  startVertex: number;
+  edgeCount: number;
+  center: Point2D;
+  radius: number;
+  startAngle: number;
+  endAngle: number;
+  clockwise: boolean;
+}
+
+export interface RegionCircleSpan {
+  kind: 'circle';
+  loopIndex: number;
+  center: Point2D;
+  radius: number;
+}
+
+export interface RegionEllipseSpan {
+  kind: 'ellipse';
+  loopIndex: number;
+  startVertex?: number;
+  edgeCount?: number;
+  center: Point2D;
+  rx: number;
+  ry: number;
+  rotation: number;
+  startAngle?: number;
+  endAngle?: number;
+}
+
+export interface RegionSmoothSpan {
+  kind: 'smooth';
+  loopIndex: number;
+  startVertex?: number;
+  edgeCount?: number;
+}
+
+export type RegionCurveSpan = RegionArcSpan | RegionCircleSpan | RegionEllipseSpan | RegionSmoothSpan;
+
 export interface RegionEntity extends BaseEntity {
   type: 'region';
   /** Outer & hole polygon loops (even-odd winding) */
@@ -660,6 +701,8 @@ export interface RegionEntity extends BaseEntity {
   fillOpacity?: number;
   /** Exact area of each loop whose points sample arcs, shared with HATCH. */
   exactLoops?: (ExactLoopArea | null)[];
+  /** Exact source curve spans (circles, circular arcs, ellipses, smooth splines) for accurate OSNAP without guessing. */
+  curves?: RegionCurveSpan[];
 }
 
 export type DimensionKind =
@@ -675,6 +718,8 @@ export type DimensionKind =
 export interface DimensionAssocRef {
   entityId: string;
   pointRole: 'p1' | 'p2' | 'center' | 'start' | 'end' | 'vertex' | 'rim' | 'edge';
+  /** Optional loop index for multi-loop entities such as `region` */
+  loopIndex?: number;
   vertexIndex?: number;
   angle?: number;
 }

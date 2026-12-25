@@ -11,6 +11,7 @@ import {
   MAX_CAMERA_ZOOM,
   MIN_CAMERA_ZOOM,
   sanitizeCustomProperties,
+  sanitizeRegionCurves,
   upgradeLegacyAttributeKeys,
   withLayerTableSpelling,
 } from '@core/index';
@@ -1316,7 +1317,45 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
     : blank.ucs;
   // Attribute keys of a repeated field saved by a development build after beta.38 (`TAG (n)`) get today's keys.
   // A layer reference saved in another letter case than its layer gets the layer's spelling (laymrg-retning-01).
-  return withLayerTableSpelling(upgradeLegacyAttributeKeys({
+  // Sanitize optional RegionEntity.curves helper metadata so empty/invalid/stale curves are stripped without losing regions.
+  const sanitizeEntityList = (list: CadDocument['entities']): CadDocument['entities'] => {
+    let changed = false;
+    const out = list.map((ent) => {
+      if (ent.type === 'region' && 'curves' in ent && ent.curves !== undefined) {
+        const clean = sanitizeRegionCurves(ent.curves, ent.loops);
+        changed = true;
+        if (clean) return { ...ent, curves: clean };
+        const { curves: _drop, ...rest } = ent;
+        void _drop;
+        return rest;
+      }
+      if (ent.type === 'xref' && Array.isArray(ent.entities)) {
+        const nextChildren = sanitizeEntityList(ent.entities);
+        if (nextChildren !== ent.entities) {
+          changed = true;
+          return { ...ent, entities: nextChildren };
+        }
+      }
+      return ent;
+    });
+    return changed ? out : list;
+  };
+  const sanitizeBlockMap = (blocks: CadDocument['blocks']): CadDocument['blocks'] => {
+    let changed = false;
+    const next: CadDocument['blocks'] = {};
+    for (const [k, blk] of Object.entries(blocks)) {
+      const ents = sanitizeEntityList(blk.entities);
+      if (ents !== blk.entities) {
+        changed = true;
+        next[k] = { ...blk, entities: ents };
+      } else {
+        next[k] = blk;
+      }
+    }
+    return changed ? next : blocks;
+  };
+
+  const doc = withLayerTableSpelling(upgradeLegacyAttributeKeys({
     ...blank,
     ...(src as Partial<CadDocument>),
     name: typeof src.name === 'string' && src.name.trim() ? src.name : blank.name,
@@ -1359,4 +1398,51 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
       : undefined,
     camera: validCamera,
   }));
+  const cleanEntities = sanitizeEntityList(doc.entities);
+  const cleanBlocks = sanitizeBlockMap(doc.blocks);
+  let layoutsChanged = false;
+  const cleanLayouts = doc.layouts.map((lay) => {
+    if (!lay.paperEntities) return lay;
+    const pe = sanitizeEntityList(lay.paperEntities);
+    if (pe !== lay.paperEntities) {
+      layoutsChanged = true;
+      return { ...lay, paperEntities: pe };
+    }
+    return lay;
+  });
+  let tracesChanged = false;
+  const cleanTraces = doc.traces?.map((tr) => {
+    const te = sanitizeEntityList(tr.entities);
+    if (te !== tr.entities) {
+      tracesChanged = true;
+      return { ...tr, entities: te };
+    }
+    return tr;
+  });
+  let foldersChanged = false;
+  const cleanFolders = doc.paletteFolders?.map((f) => {
+    const fb = sanitizeBlockMap(f.blocks);
+    if (fb !== f.blocks) {
+      foldersChanged = true;
+      return { ...f, blocks: fb };
+    }
+    return f;
+  });
+  if (
+    cleanEntities === doc.entities &&
+    cleanBlocks === doc.blocks &&
+    !layoutsChanged &&
+    !tracesChanged &&
+    !foldersChanged
+  ) {
+    return doc;
+  }
+  return {
+    ...doc,
+    entities: cleanEntities,
+    blocks: cleanBlocks,
+    ...(layoutsChanged ? { layouts: cleanLayouts } : {}),
+    ...(tracesChanged && cleanTraces ? { traces: cleanTraces } : {}),
+    ...(foldersChanged && cleanFolders ? { paletteFolders: cleanFolders } : {}),
+  };
 }
