@@ -421,6 +421,15 @@ describe('SPELL suggestion relevance & user custom fix non-reflagging (E)', () =
     // 4. If the user types another typo instead of a real word, it IS still flagged
     const badFix = applySpellWordReplacement(doc, spellCheckDocument(doc).filter((i) => i.word === 'accordng'), 'accordngg').doc;
     expect(spellCheckDocument(badFix).some((i) => i.word === 'accordngg')).toBe(true);
+
+    // 5. Replacing a grouped all-caps suggestion ("EDGES") preserves mixed-case occurrences ("EGDES" -> "EDGES", "egdes" -> "edges")
+    const caseDoc = createBlankDocument();
+    caseDoc.entities.push(
+      { ...makeBaseProps(caseDoc), id: 'c1', type: 'text', position: { x: 0, y: 0 }, text: 'EGDES', height: 3.5, rotation: 0, align: 'left' },
+      { ...makeBaseProps(caseDoc), id: 'c2', type: 'text', position: { x: 0, y: 10 }, text: 'egdes', height: 3.5, rotation: 0, align: 'left' },
+    );
+    const caseFixed = applySpellWordReplacement(caseDoc, spellCheckDocument(caseDoc), 'EDGES').doc;
+    expect(caseFixed.entities.map((e) => (e as { text: string }).text)).toEqual(['EDGES', 'edges']);
   });
 
   it('loads the 60,388-word Public Domain dictionary lazily and verifies its manifest', async () => {

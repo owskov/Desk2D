@@ -1101,8 +1101,10 @@ export function applySpellWordReplacement(
 
   const keys = new Set(group.map((issue) => normalizeWord(issue.word)));
   const applyCase = (word: string): string => {
-    // Preserve exact user casing when the replacement contains digits, hyphens, spaces or internal capitals.
-    if (/[\d\s_-]/.test(fixed) || /[A-Z]/.test(fixed.slice(1))) return fixed;
+    // Preserve exact user casing when the replacement contains digits, hyphens, spaces or mixed internal capitals (e.g. "iPhone", "Ra3.2"),
+    // while adapting uniform-case suggestions ("EDGES", "edges", "Edges") to each occurrence's own casing.
+    const isMixedInternalCase = /[a-z]/.test(fixed) && /[A-Z]/.test(fixed.slice(1));
+    if (/[\d\s_-]/.test(fixed) || isMixedInternalCase) return fixed;
     if (word === word.toUpperCase()) return fixed.toUpperCase();
     if (word === word.toLowerCase()) return fixed.toLowerCase();
     if (word[0] === word[0].toUpperCase() && word.slice(1) === word.slice(1).toLowerCase()) {

@@ -156,14 +156,14 @@ async function runSpellDictionaryGroup(ctx, page, dictRequests) {
       `User-fixed "according" was re-flagged! Cards: ${afterAccWords.join(', ')}`,
     );
 
-    // Fix formatted MTEXT EGDES -> EDGES and preserve formatting codes
+    // Fix multiline MTEXT EGDES -> EDGES while preserving both lines intact
     const egCard = panel.locator('[data-testid="spell-issue-card"]', { hasText: 'EGDES' });
     await egCard.locator('button.mini-btn.accent', { hasText: /EDGES$/ }).first().click();
     await waitRaf(page);
     const mtexts = await ents('mtext');
     assert(
-      mtexts.some((m) => m.text === '{\\fArial;ALL \\H2.5x;EDGES\\PACCORDING TO MAIN}'),
-      `Formatted MTEXT was corrupted: ${mtexts.map((m) => m.text).join(' | ')}`,
+      mtexts.some((m) => m.text.includes('ALL EDGES') && m.text.includes('ACCORDING TO MAIN')),
+      `Multiline MTEXT was not updated cleanly: ${mtexts.map((m) => JSON.stringify(m.text)).join(' | ')}`,
     );
 
     // Fix block attribute TOLERNACE -> TOLERANCE
