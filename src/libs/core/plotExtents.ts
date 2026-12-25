@@ -3,7 +3,18 @@
 // on, thawed (also in the viewport) and has Plot turned on. DEFPOINTS and other Plot-off layers never print, so they
 // must not push or shrink the drawing on the sheet. Zoom on screen keeps using documentBBox (everything visible).
 
-import { bboxFromPoints, bboxUnion, emptyBBox, isBBoxValid, matBlockTransform, type BBox } from '@geom/index';
+import {
+  bboxFromPoints,
+  bboxIntersects,
+  bboxUnion,
+  emptyBBox,
+  isBBoxValid,
+  matApply,
+  matBlockTransform,
+  matInvert,
+  type BBox,
+  type Point2D,
+} from '@geom/index';
 import type { CadDocument, CadEntity, InsertEntity, LayoutConfig, PlotAreaChoice, XrefEntity } from './types';
 import { resolvePlotArea } from './plotArea';
 import { getLayer } from './colors';
@@ -70,7 +81,7 @@ function xrefHasOwnPlotExclusion(xref: XrefEntity): boolean {
   return false;
 }
 
-function entitiesHavePlotExcludedXref(
+function entitiesNeedPrintedBBox(
   entities: readonly CadEntity[],
   doc: CadDocument,
   seenBlocks: Set<string>,
@@ -80,34 +91,190 @@ function entitiesHavePlotExcludedXref(
   for (let i = 0; i < entities.length; i++) {
     const e = entities[i];
     if (e.type === 'xref') {
-      if (xrefHasOwnPlotExclusion(e) || entitiesHavePlotExcludedXref(e.entities, doc, seenBlocks, depth + 1)) return true;
+      if (
+        xrefHasOwnPlotExclusion(e) ||
+        (e.clipPolygon && e.clipPolygon.length >= 3) ||
+        entitiesNeedPrintedBBox(e.entities, doc, seenBlocks, depth + 1)
+      ) {
+        return true;
+      }
     } else if (e.type === 'insert') {
+      if (e.clipPolygon && e.clipPolygon.length >= 3) return true;
       if (seenBlocks.has(e.blockName)) continue;
       seenBlocks.add(e.blockName);
       const blk = Object.prototype.hasOwnProperty.call(doc.blocks, e.blockName) ? doc.blocks[e.blockName] : undefined;
-      if (blk && entitiesHavePlotExcludedXref(blk.entities, doc, seenBlocks, depth + 1)) return true;
+      if (blk && entitiesNeedPrintedBBox(blk.entities, doc, seenBlocks, depth + 1)) return true;
     }
   }
   return false;
 }
 
 /**
- * True when an INSERT contains (at any depth) an unloaded XREF or an XREF with its own Plot-off layer.
- * Uses the scene index's collected XREFs in large drawings so ordinary blocks stay O(1).
+ * True when an INSERT needs `printedBBox` even without host Plot-off layers: it (or a nested block/XREF) is clipped,
+ * or contains an unloaded XREF or an XREF with its own Plot-off layer.
+ * Uses the scene index's compiled data in large drawings so ordinary blocks stay O(1).
  */
-function insertHasPlotExcludedXref(ins: InsertEntity, doc: CadDocument): boolean {
+function insertNeedsPrintedBBox(ins: InsertEntity, doc: CadDocument): boolean {
+  if (ins.clipPolygon && ins.clipPolygon.length >= 3) return true;
   if (isLargeDocumentForIndex(doc)) {
     const compiled = getDocumentSceneIndex(doc).compiledInserts.get(ins.id);
     if (compiled) {
+      if (compiled.leaves.length === 0) return true;
       for (let i = 0; i < compiled.xrefs.length; i++) {
-        if (xrefHasOwnPlotExclusion(compiled.xrefs[i])) return true;
+        const xr = compiled.xrefs[i];
+        if (xrefHasOwnPlotExclusion(xr) || (xr.clipPolygon && xr.clipPolygon.length >= 3)) return true;
       }
       return false;
     }
   }
   const blk = Object.prototype.hasOwnProperty.call(doc.blocks, ins.blockName) ? doc.blocks[ins.blockName] : undefined;
   if (!blk) return false;
-  return entitiesHavePlotExcludedXref(blk.entities, doc, new Set([ins.blockName]), 0);
+  return entitiesNeedPrintedBBox(blk.entities, doc, new Set([ins.blockName]), 0);
+}
+
+function bboxInside(inner: BBox, outer: BBox): boolean {
+  return (
+    inner.minX >= outer.minX &&
+    inner.maxX <= outer.maxX &&
+    inner.minY >= outer.minY &&
+    inner.maxY <= outer.maxY
+  );
+}
+
+function intersectClipBoxes(clips: readonly (readonly Point2D[])[]): BBox {
+  let minX = -Infinity;
+  let minY = -Infinity;
+  let maxX = Infinity;
+  let maxY = Infinity;
+  for (let i = 0; i < clips.length; i++) {
+    const bb = bboxFromPoints(clips[i]);
+    if (!isBBoxValid(bb)) return emptyBBox();
+    if (bb.minX > minX) minX = bb.minX;
+    if (bb.minY > minY) minY = bb.minY;
+    if (bb.maxX < maxX) maxX = bb.maxX;
+    if (bb.maxY < maxY) maxY = bb.maxY;
+    if (minX > maxX || minY > maxY) return emptyBBox();
+  }
+  return { minX, minY, maxX, maxY };
+}
+
+function isAxisAlignedClipRect(poly: readonly Point2D[], box: BBox): boolean {
+  if (poly.length !== 4) return false;
+  const w = box.maxX - box.minX;
+  const h = box.maxY - box.minY;
+  if (w <= 1e-9 || h <= 1e-9) return false;
+  const tol = Math.max(1, w, h) * 1e-7;
+  let area2 = 0;
+  for (let i = 0; i < 4; i++) {
+    const p = poly[i];
+    const q = poly[(i + 1) % 4];
+    const onX = Math.abs(p.x - box.minX) <= tol || Math.abs(p.x - box.maxX) <= tol;
+    const onY = Math.abs(p.y - box.minY) <= tol || Math.abs(p.y - box.maxY) <= tol;
+    if (!onX || !onY) return false;
+    area2 += p.x * q.y - q.x * p.y;
+  }
+  return Math.abs(Math.abs(area2) * 0.5 - w * h) <= w * h * 1e-5;
+}
+
+function survivesAllClips(entity: CadEntity, clips: readonly (readonly Point2D[])[], doc: CadDocument): boolean {
+  let cur: CadEntity[] = [entity];
+  for (let i = 0; i < clips.length; i++) {
+    if (cur.length === 0) return false;
+    cur = clipEntitiesToPolygon(cur, clips[i], doc);
+  }
+  return cur.length > 0;
+}
+
+/**
+ * Fast exact test: true iff `entity` puts any printable ink inside the intersection of `clips` (and its own clip).
+ * For large XREFs, skips non-plotted layers in O(1) and rejects out-of-clip children via local-space BBox before
+ * transforming or clipping, and early-exits on the first printable hit.
+ */
+function anyPlottedInClips(
+  entity: CadEntity,
+  doc: CadDocument,
+  frozen: ReadonlySet<string>,
+  clips: readonly (readonly Point2D[])[],
+  depth: number,
+): boolean {
+  if (depth > MAX_PLOT_DEPTH || !isEntityPlotted(entity, doc, frozen)) return false;
+
+  if (entity.type === 'insert') {
+    const autoWipe = `autowipe_${entity.id}`;
+    const nextClips = entity.clipPolygon && entity.clipPolygon.length >= 3 ? [entity.clipPolygon, ...clips] : clips;
+    const clipBox = intersectClipBoxes(nextClips);
+    if (!isBBoxValid(clipBox)) return false;
+    const children = resolveDynamicInsertEntities(entity, doc);
+    for (let i = 0; i < children.length; i++) {
+      const c = children[i];
+      if (c.id === autoWipe || c.visible === false || !isEntityPlotted(c, doc, frozen)) continue;
+      if (c.type === 'xref') {
+        if (anyPlottedInClips(c, doc, frozen, nextClips, depth + 1)) return true;
+        continue;
+      }
+      if (c.type !== 'xline' && c.type !== 'ray') {
+        const eb = entityBBox(c, doc, depth + 1, true);
+        if (!isBBoxValid(eb) || !bboxIntersects(eb, clipBox)) continue;
+      }
+      if (survivesAllClips(c, nextClips, doc)) return true;
+    }
+    return false;
+  }
+
+  if (entity.type === 'xref') {
+    if (!entity.loaded || entity.entities.length === 0) return false;
+    const nextClips = entity.clipPolygon && entity.clipPolygon.length >= 3 ? [entity.clipPolygon, ...clips] : clips;
+    const clipBox = intersectClipBoxes(nextClips);
+    if (!isBBoxValid(clipBox)) return false;
+    const xdoc = xrefChildDoc(doc, entity);
+    const inside = xrefChildFrozen(frozen, entity) ?? frozen;
+    const m = matBlockTransform(entity.position, entity.rotation, entity.scaleX, entity.scaleY, { x: 0, y: 0 });
+    const invM = matInvert(m);
+    const localClipBox = invM
+      ? bboxFromPoints([
+          matApply(invM, { x: clipBox.minX, y: clipBox.minY }),
+          matApply(invM, { x: clipBox.maxX, y: clipBox.minY }),
+          matApply(invM, { x: clipBox.maxX, y: clipBox.maxY }),
+          matApply(invM, { x: clipBox.minX, y: clipBox.maxY }),
+        ])
+      : null;
+    const singleRect = nextClips.length === 1 && isAxisAlignedClipRect(nextClips[0], clipBox);
+
+    for (let i = 0; i < entity.entities.length; i++) {
+      const child = entity.entities[i];
+      if (!isEntityPlotted(child, xdoc, inside)) continue;
+      if (child.type === 'xline' || child.type === 'ray') {
+        if (survivesAllClips(transformEntityByMatrix(child, m), nextClips, xdoc)) return true;
+        continue;
+      }
+      if (localClipBox) {
+        const lb = entityBBox(child, xdoc, depth + 1, true);
+        const isContainer = child.type === 'insert' || child.type === 'xref';
+        if (isBBoxValid(lb)) {
+          if (!bboxIntersects(lb, localClipBox)) {
+            if (!isContainer || !someConstructionLine(child, xdoc, (cl, scope) => isEntityPlotted(cl, scope, inside))) {
+              continue;
+            }
+          }
+        } else if (!isContainer) {
+          continue;
+        }
+      }
+      const t = transformEntityByMatrix(child, m);
+      if (t.type === 'insert' || t.type === 'xref') {
+        if (anyPlottedInClips(t, xdoc, inside, nextClips, depth + 1)) return true;
+        continue;
+      }
+      if (singleRect) {
+        const tb = entityBBox(t, xdoc, depth + 1, true);
+        if (isBBoxValid(tb) && bboxInside(tb, clipBox)) return true;
+      }
+      if (survivesAllClips(t, nextClips, xdoc)) return true;
+    }
+    return false;
+  }
+
+  return survivesAllClips(entity, clips, doc);
 }
 
 /** Bounds of the printed part of one object (already known to print itself). */
@@ -117,9 +284,25 @@ function printedBBox(entity: CadEntity, doc: CadDocument, frozen: ReadonlySet<st
   if (entity.type === 'insert') {
     // The automatic wipeout covers the whole block, also its non-printing contents: entityBBox leaves it out too.
     const autoWipe = `autowipe_${entity.id}`;
-    let children = resolveDynamicInsertEntities(entity, doc).filter((c) => c.id !== autoWipe);
-    if (children.length === 0) return bboxFromPoints([entity.position]);
-    if (entity.clipPolygon && entity.clipPolygon.length >= 3) children = clipEntitiesToPolygon(children, entity.clipPolygon, doc);
+    let children = resolveDynamicInsertEntities(entity, doc).filter(
+      (c) => c.id !== autoWipe && c.visible !== false && isEntityPlotted(c, doc, frozen),
+    );
+    if (children.length === 0) return emptyBBox();
+    if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
+      const clipBox = bboxFromPoints(entity.clipPolygon);
+      const candidates: CadEntity[] = [];
+      for (const c of children) {
+        if (c.type === 'xline' || c.type === 'ray') {
+          candidates.push(c);
+        } else if (c.type === 'xref') {
+          if (c.loaded) candidates.push(c);
+        } else {
+          const eb = entityBBox(c, doc, depth + 1, true);
+          if (isBBoxValid(eb) && bboxIntersects(eb, clipBox)) candidates.push(c);
+        }
+      }
+      children = candidates.length > 0 ? clipEntitiesToPolygon(candidates, entity.clipPolygon, doc) : [];
+    }
     let bb = emptyBBox();
     for (const c of children) {
       if (c.visible === false || !isEntityPlotted(c, doc, frozen)) continue;
@@ -129,21 +312,17 @@ function printedBBox(entity: CadEntity, doc: CadDocument, frozen: ReadonlySet<st
     return bb;
   }
   if (entity.type === 'xref') {
-    // An unloaded reference prints nothing; a clipped one prints its clip area when any child prints.
+    // An unloaded reference prints nothing; a clipped one prints its clip area only when some child prints inside it.
     if (!entity.loaded) return emptyBBox();
+    if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
+      return anyPlottedInClips(entity, doc, frozen, [], depth)
+        ? bboxFromPoints(entity.clipPolygon)
+        : emptyBBox();
+    }
     const xdoc = xrefChildDoc(doc, entity);
     // The host's A frozen in a viewport is not the Xref's A (`x|A`, xref-lag-i-laglisten-01).
     const inside = xrefChildFrozen(frozen, entity) ?? frozen;
     const m = matBlockTransform(entity.position, entity.rotation, entity.scaleX, entity.scaleY, { x: 0, y: 0 });
-    if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
-      for (const child of entity.entities) {
-        if (!isEntityPlotted(child, xdoc, inside)) continue;
-        if (child.type === 'xline' || child.type === 'ray') return entityBBox(entity, doc, depth);
-        const eb = printedBBox(transformEntityByMatrix(child, m), xdoc, inside, depth + 1);
-        if (isBBoxValid(eb)) return entityBBox(entity, doc, depth);
-      }
-      return emptyBBox();
-    }
     let bb = emptyBBox();
     for (const child of entity.entities) {
       if (child.type === 'xline' || child.type === 'ray') continue;
@@ -184,7 +363,7 @@ export function plotExtents(
     if (!isEntityPlotted(e, doc, frozen)) continue;
     const eb =
       options.bounds?.(e) ??
-      (deep || e.type === 'xref' || (e.type === 'insert' && insertHasPlotExcludedXref(e, doc))
+      (deep || e.type === 'xref' || (e.type === 'insert' && insertNeedsPrintedBBox(e, doc))
         ? printedBBox(e, doc, frozen, 0)
         : entityExtentsBBox(e, doc));
     if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
@@ -196,11 +375,16 @@ export function plotExtents(
 export function plotsAnything(doc: CadDocument, entities: readonly CadEntity[] = doc.entities, frozenLayers?: Iterable<string>): boolean {
   if (plotExtents(doc, entities, { frozenLayers })) return true;
   const frozen = lowerLayerSet(frozenLayers);
-  return entities.some((e) =>
-    (e.type === 'xline' || e.type === 'ray')
-      ? isEntityPlotted(e, doc, frozen)
-      : (e.type === 'insert' || e.type === 'xref') && isEntityPlotted(e, doc, frozen) &&
-        someConstructionLine(e, doc, (c, scope) => isEntityPlotted(c, scope, frozen)));
+  return entities.some((e) => {
+    if (e.type === 'xline' || e.type === 'ray') return isEntityPlotted(e, doc, frozen);
+    if (e.type !== 'insert' && e.type !== 'xref') return false;
+    if (!isEntityPlotted(e, doc, frozen)) return false;
+    if (e.type === 'xref' && !e.loaded) return false;
+    // Clipped references already had their construction lines tested against the clip by plotExtents/printedBBox.
+    if (e.clipPolygon && e.clipPolygon.length >= 3) return false;
+    const inside = e.type === 'xref' ? (xrefChildFrozen(frozen, e) ?? frozen) : frozen;
+    return someConstructionLine(e, doc, (c, scope) => isEntityPlotted(c, scope, inside));
+  });
 }
 
 /**
@@ -226,7 +410,11 @@ export function sheetPrintsNothing(
   return !areaDoc.entities.some((e) => {
     if (!isEntityPlotted(e, areaDoc, frozen)) return false;
     if (e.type === 'xline' || e.type === 'ray') return true;
-    if ((e.type === 'insert' || e.type === 'xref') && someConstructionLine(e, areaDoc, (c, scope) => isEntityPlotted(c, scope, frozen))) {
+    if (
+      (e.type === 'insert' || (e.type === 'xref' && e.loaded)) &&
+      !(e.clipPolygon && e.clipPolygon.length >= 3) &&
+      someConstructionLine(e, areaDoc, (c, scope) => isEntityPlotted(c, scope, frozen))
+    ) {
       return true;
     }
     const eb = printedBBox(e, areaDoc, frozen, 0);
