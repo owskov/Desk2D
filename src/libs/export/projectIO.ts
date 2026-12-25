@@ -662,7 +662,10 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         isFiniteNum(e.opacity) &&
         e.opacity >= 0 &&
         e.opacity <= 1 &&
-        isValidImageDataUrl(e.dataUrl)
+        isValidImageDataUrl(e.dataUrl) &&
+        // billede-i-dxf-01: the linked picture file and its pixel size, when read from a DXF or DWG.
+        (e.file === undefined || typeof e.file === 'string') &&
+        (e.pixels === undefined || (isPlainObject(e.pixels) && isFiniteNum(e.pixels.w) && e.pixels.w > 0 && isFiniteNum(e.pixels.h) && e.pixels.h > 0))
       );
     case 'xref':
       return (

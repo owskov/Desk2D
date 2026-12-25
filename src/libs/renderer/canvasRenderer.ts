@@ -119,6 +119,7 @@ import {
 } from './advancedDraw';
 import { clearDemoTitleFields, computePaperSheetTransform, fitPlotViewport, resolveSheetTitle, sheetHasOwnTitleArea, sheetScaleLabel, titleBlockLabels } from '@core/paperSheet';
 import type { AppLanguage } from '@core/i18n';
+import { imagePlaceholderLabel } from '@core/imageExchange';
 import { pdfUnderlayLabel } from '@core/pdfClipText';
 
 export interface SelectionBoxState {
@@ -3185,9 +3186,24 @@ function drawEntity(
       ctx.translate(p.x, p.y);
       ctx.rotate(-entity.rotation);
       ctx.globalAlpha = entity.opacity ?? 0.65;
-      const img = getCachedImage(entity.dataUrl);
+      const img = entity.dataUrl ? getCachedImage(entity.dataUrl) : null;
       if (img) {
         ctx.drawImage(img, 0, -hPx, wPx, hPx);
+      } else if (!entity.dataUrl) {
+        // billede-i-dxf-01: the picture file of a file's IMAGE was not found. A clear placeholder (a dashed, crossed
+        // frame that names the missing file); it is a picture, never a cut line.
+        ctx.globalAlpha = 1;
+        ctx.setLineDash([6, 4]);
+        ctx.strokeRect(0, -hPx, wPx, hPx);
+        ctx.beginPath();
+        ctx.moveTo(0, -hPx);
+        ctx.lineTo(wPx, 0);
+        ctx.moveTo(0, 0);
+        ctx.lineTo(wPx, -hPx);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.font = '11px Inter, sans-serif';
+        ctx.fillText(imagePlaceholderLabel(entity, canvasLabelLang), 6, -hPx + 16);
       } else {
         ctx.strokeRect(0, -hPx, wPx, hPx);
         ctx.font = '11px Inter, sans-serif';

@@ -37,6 +37,7 @@ import {
   serializeProject,
 } from '@export/index';
 import { decodeDxfBytes, parseDxfWithStats, writeDxf } from '@dxf/index';
+import { imagesInDrawing } from '@core/imageExchange';
 import { inspectNestExport, NEST_EXPORT_AGENT_WARNING } from '../cam/nestExport';
 import * as dwgCodec from '@dwg/index';
 import { runCadLisp, runCadScript } from '@scripting/index';
@@ -1356,7 +1357,15 @@ export async function executeAgentTool(
         // A PDF can go to a laser as well (bank-f-054 rest); only .f2d, which keeps the nest, never warns.
         const nestWarning = format !== 'f2d' && inspectNestExport(session.doc).doubled
           ? NEST_EXPORT_AGENT_WARNING : '';
-        const withNestWarning = (summary: string) => (nestWarning ? `${summary} ${nestWarning}` : summary);
+        // billede-i-dxf-01: a DXF links each picture to its picture file (never inside the DXF, never a frame); a DWG
+        // leaves pictures out. Said, so the agent can send the picture files along or pick DXF.
+        const pictures = format === 'dxf' || format === 'dwg' ? imagesInDrawing(session.doc) : null;
+        const imageWarning = !pictures?.count ? ''
+          : format === 'dxf'
+            ? `The DXF links ${pictures.linkedCount} image(s) to their picture files (${pictures.linked.join(', ')}), which are not written: keep them next to the DXF.` +
+              (pictures.lostCount ? ` ${pictures.lostCount} image(s) without PNG, JPEG, GIF or BMP data are left out.` : '')
+            : `${pictures.count} image(s) are left out of the DWG (${pictures.names.join(', ')}); export DXF to keep them as images.`;
+        const withNestWarning = (summary: string) => [summary, nestWarning, imageWarning].filter(Boolean).join(' ');
 
         if (format === 'f2d' || format === 'dxf' || format === 'svg') {
           let text: string;
@@ -1397,7 +1406,7 @@ export async function executeAgentTool(
             data: {
               format,
               bytes: bytesWritten,
-              ...(nestWarning ? { warnings: [nestWarning] } : {}),
+              ...(nestWarning || imageWarning ? { warnings: [nestWarning, imageWarning].filter(Boolean) } : {}),
               ...(savedPath ? { path: savedPath } : {}),
               ...(returnInline ? { content: text, encoding: 'utf8' } : {}),
             },
@@ -1456,7 +1465,7 @@ export async function executeAgentTool(
           data: {
             format,
             bytes: bytesWritten,
-            ...(nestWarning || cjkWarning ? { warnings: [nestWarning, cjkWarning].filter((w): w is string => Boolean(w)) } : {}),
+            ...(nestWarning || cjkWarning || imageWarning ? { warnings: [nestWarning, cjkWarning, imageWarning].filter((w): w is string => Boolean(w)) } : {}),
             ...(savedPath ? { path: savedPath } : {}),
             ...(returnInline ? { content: bytesToBase64(bytes), encoding: 'base64' } : {}),
           },
