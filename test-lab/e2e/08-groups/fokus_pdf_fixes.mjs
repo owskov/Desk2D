@@ -101,7 +101,17 @@ export default {
         assert.match(vpText, /Fit view to sheet/, `Pre-Export Check missing viewport fix: ${vpText}`);
         await page.keyboard.press('Escape');
         await waitRaf(page);
-        return `Model preview ink=${ink}px, Fit -> ${Math.round(afterFit.layouts[0].viewports[0].width)}mm, Undo restored ${origW.toFixed(1)}mm, Pre-Export Check listed`;
+
+        // Tools -> Pre-Export Check also works directly from a Paper Space sheet tab (User Test R2 bug #1).
+        await page.locator('.space-tab:not(.active)').first().click();
+        await waitRaf(page);
+        await clickCmd('PREEXPORTAUDIT', 'Tools');
+        await page.getByTestId('preflight-sheetViewports').waitFor({ state: 'visible', timeout: 5000 });
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        await page.locator('.space-tab').first().click();
+        await waitRaf(page);
+        return `Model preview ink=${ink}px, Fit -> ${Math.round(afterFit.layouts[0].viewports[0].width)}mm, Undo restored ${origW.toFixed(1)}mm, Pre-Export Check listed in Model & Paper Space`;
       });
 
       await recordStep('2 & 3) Scale presets + arrow-only dim fix + inline Undo + zero clipped buttons at 1280px (EN/DE/PL/DA)', 'Open r2000-ac1015-apartment.dxf › Output › Plot PDF', 'Dialog', async () => {
