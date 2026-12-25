@@ -186,9 +186,10 @@ export function getHelpFunctions(ctx: HelpPlaceContext): HelpFunction[] {
   for (const p of HELP_PLACES) {
     if (!inMode(p, preview)) continue;
     if (p.at === 'ribbon' && p.tab && !visibleTabs.has(p.tab)) continue;
-    const list = byId.get(p.cmd) ?? [];
+    const canonical = p.cmd === 'U' ? 'UNDO' : p.cmd;
+    const list = byId.get(canonical) ?? [];
     list.push(p);
-    byId.set(p.cmd, list);
+    byId.set(canonical, list);
   }
   const ids = new Set<string>(byId.keys());
   for (const c of COMMAND_CATALOG) if (isCommandVisibleInUi(c.name, preview)) ids.add(c.name);
@@ -304,10 +305,26 @@ export function foldSearchText(s: string): string {
     .trim();
 }
 
-/** Secondary folded form where Danish/Norwegian æ folds to a (matches users typing »malsatning« / »beskjare«). */
-function foldSearchAlt(s: string): string | null {
-  if (!/[æÆ]/.test(s)) return null;
-  return foldSearchText(s.replace(/[æÆ]/g, 'a'));
+/**
+ * All folded search variants of `s`:
+ * - primary: diacritics stripped (`ä→a, ö→o, ü→u, ø→o, æ→ae, ß→ss, ł→l, ı→i`)
+ * - Nordic `æ→a` (matches `malsatning`, `beskjare`)
+ * - German/Nordic ASCII digraphs `ä→ae, ö→oe, ü→ue, ø→oe` (matches `rueckgaengig`, `loeschen`, `flaeche`, `oeffnen`, `groesse`)
+ */
+export function foldSearchVariants(s: string): string[] {
+  const main = foldSearchText(s);
+  const out = [main];
+  if (/[æÆ]/.test(s)) {
+    const v = foldSearchText(s.replace(/[æÆ]/g, 'a'));
+    if (v && !out.includes(v)) out.push(v);
+  }
+  if (/[äöüÄÖÜøØ]/.test(s)) {
+    const v = foldSearchText(
+      s.replace(/[äÄ]/g, 'ae').replace(/[öÖøØ]/g, 'oe').replace(/[üÜ]/g, 'ue'),
+    );
+    if (v && !out.includes(v)) out.push(v);
+  }
+  return out;
 }
 
 const CJK_RE = /[\u4e00-\u9fff]/;
@@ -319,10 +336,12 @@ function hasCjk(s: string): boolean {
 /** Safe stem-prefix overlap for European verb/noun inflections (e.g. skraffera/skraffering, zeichnen/zeichnet). */
 function sharesStem(a: string, b: string): boolean {
   if (a.length < 5 || b.length < 5 || hasCjk(a) || hasCjk(b)) return false;
+  if (Math.abs(a.length - b.length) > 3) return false;
   const minLen = Math.min(a.length, b.length);
+  const maxLen = Math.max(a.length, b.length);
   let i = 0;
   while (i < minLen && a.charCodeAt(i) === b.charCodeAt(i)) i++;
-  return i >= 5 && i >= Math.ceil(minLen * 0.72);
+  return i >= 5 && i >= Math.ceil(maxLen * 0.72);
 }
 
 function fieldScore(tokens: string[], fields: Array<[string, number]>): { score: number; matched: number } {
@@ -332,9 +351,7 @@ function fieldScore(tokens: string[], fields: Array<[string, number]>): { score:
     let best = 0;
     const tokCjk = hasCjk(tok);
     for (const [raw, w] of fields) {
-      const variants = [foldSearchText(raw)];
-      const alt = foldSearchAlt(raw);
-      if (alt && alt !== variants[0]) variants.push(alt);
+      const variants = foldSearchVariants(raw);
       for (const text of variants) {
         if (!text) continue;
         const spaceWords = text.split(' ');
@@ -364,22 +381,17 @@ function fieldScore(tokens: string[], fields: Array<[string, number]>): { score:
 /** Everyday phrases for `lang` (and English, which many users type anyway). */
 function everydayScores(query: string, lang: AppLanguage): Map<string, { score: number; phrase: string; hits: number }> {
   const out = new Map<string, { score: number; phrase: string; hits: number }>();
-  const q = foldSearchText(query);
-  if (!q) return out;
-  const qAlt = foldSearchAlt(query);
-  const queryForms = qAlt && qAlt !== q ? [q, qAlt] : [q];
+  const queryForms = foldSearchVariants(query).filter(Boolean);
+  if (queryForms.length === 0) return out;
   const lists: Array<[readonly (readonly [string, readonly string[]])[], number]> = [[HELP_EVERYDAY_WORDS[lang] ?? [], 1]];
   if (lang !== 'en') lists.push([HELP_EVERYDAY_WORDS.en, 0.6]);
   for (const [list, factor] of lists) {
     for (const [phraseRaw, cmds] of list) {
-      const pMain = foldSearchText(phraseRaw);
-      const pAlt = foldSearchAlt(phraseRaw);
-      const phraseForms = pAlt && pAlt !== pMain ? [pMain, pAlt] : [pMain];
-      const phraseCjk = hasCjk(pMain);
+      const phraseForms = foldSearchVariants(phraseRaw).filter(Boolean);
+      const phraseCjk = hasCjk(phraseForms[0] ?? '');
       let base = 0;
       for (const qf of queryForms) {
         for (const phrase of phraseForms) {
-          if (!phrase) continue;
           if (phrase === qf) base = Math.max(base, 1000);
           else if (` ${qf} `.includes(` ${phrase} `)) base = Math.max(base, 500 + phrase.length * 4);
           else if (phraseCjk && qf.includes(phrase)) base = Math.max(base, 500 + phrase.length * 12);
@@ -436,11 +448,12 @@ export function searchHelpFunctions(query: string, fns: readonly HelpFunction[],
     const labels = fn.places.map((p) => plainButtonText(placeText(p, 'label', ctx.lang)));
     // The group a button sits in (»Oprydning og opsætning«) also says what it is for.
     const groups = [...new Set(fn.places.flatMap((p) => (p.group ? [placeText(p, 'group', ctx.lang), p.group] : [])))];
+    const aliasWeight = ctx.lang === 'en' ? 11 : 9.5;
     const { score: rawFieldScore, matched } = fieldScore(tokens, [
       [fn.id, 12],
-      ...(fn.command?.aliases ?? []).map((a): [string, number] => [a, 11]),
-      ...labels.map((l): [string, number] => [l, 10]),
-      [fn.name, 9],
+      ...(fn.command?.aliases ?? []).map((a): [string, number] => [a, aliasWeight]),
+      ...labels.map((l): [string, number] => [l, 12]),
+      [fn.name, 11],
       [en?.label ?? '', 6],
       ...groups.map((g): [string, number] => [g, 4]),
       [fn.description, 3],

@@ -2966,10 +2966,11 @@ body {
   margin-top: 1px;
 }
 .help-face-menu {
-  display: inline-flex;
-  align-items: center;
-  max-width: 150px;
+  display: inline-block;
+  max-width: 190px;
   min-height: 20px;
+  line-height: 18px;
+  vertical-align: middle;
   padding: 1px 7px;
   border: 1px solid var(--border-bright);
   border-radius: 3px;
@@ -2979,6 +2980,9 @@ body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.help-card-top .help-face-menu {
+  max-width: 240px;
 }
 .help-face-cmd {
   display: inline-flex;
@@ -3283,6 +3287,7 @@ body {
 .help-reveal-flash {
   position: relative;
   z-index: 5;
+  opacity: 1 !important;
   outline: 2px solid var(--amber) !important;
   outline-offset: 1px;
   animation: helpRevealFlash 0.9s ease-in-out 4;

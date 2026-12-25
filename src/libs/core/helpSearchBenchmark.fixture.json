@@ -219,8 +219,9 @@
       },
       {
         "query": "undo",
-        "expected": "U",
+        "expected": "UNDO",
         "acceptable": [
+          "UNDO",
           "U"
         ],
         "kind": "verb"
@@ -475,8 +476,9 @@
       },
       {
         "query": "fortryd",
-        "expected": "U",
+        "expected": "UNDO",
         "acceptable": [
+          "UNDO",
           "U"
         ],
         "kind": "verb"
@@ -715,8 +717,9 @@
       },
       {
         "query": "angra",
-        "expected": "U",
+        "expected": "UNDO",
         "acceptable": [
+          "UNDO",
           "U"
         ],
         "kind": "verb/no-accent"
@@ -963,8 +966,9 @@
       },
       {
         "query": "angre",
-        "expected": "U",
+        "expected": "UNDO",
         "acceptable": [
+          "UNDO",
           "U"
         ],
         "kind": "verb"
@@ -1219,8 +1223,9 @@
       },
       {
         "query": "ruckgangig",
-        "expected": "U",
+        "expected": "UNDO",
         "acceptable": [
+          "UNDO",
           "U"
         ],
         "kind": "no-accent"
@@ -1467,8 +1472,9 @@
       },
       {
         "query": "annuler",
-        "expected": "U",
+        "expected": "UNDO",
         "acceptable": [
+          "UNDO",
           "U"
         ],
         "kind": "verb"
@@ -1716,8 +1722,9 @@
       },
       {
         "query": "deshacer",
-        "expected": "U",
+        "expected": "UNDO",
         "acceptable": [
+          "UNDO",
           "U"
         ],
         "kind": "verb"
@@ -1965,8 +1972,9 @@
       },
       {
         "query": "annulla",
-        "expected": "U",
+        "expected": "UNDO",
         "acceptable": [
+          "UNDO",
           "U"
         ],
         "kind": "verb"
@@ -2205,8 +2213,9 @@
       },
       {
         "query": "ongedaan maken",
-        "expected": "U",
+        "expected": "UNDO",
         "acceptable": [
+          "UNDO",
           "U"
         ],
         "kind": "verb/multi"
@@ -2453,8 +2462,9 @@
       },
       {
         "query": "cofnij",
-        "expected": "U",
+        "expected": "UNDO",
         "acceptable": [
+          "UNDO",
           "U"
         ],
         "kind": "verb"
@@ -2709,8 +2719,9 @@
       },
       {
         "query": "desfazer",
-        "expected": "U",
+        "expected": "UNDO",
         "acceptable": [
+          "UNDO",
           "U"
         ],
         "kind": "verb"
@@ -2949,8 +2960,9 @@
       },
       {
         "query": "geri al",
-        "expected": "U",
+        "expected": "UNDO",
         "acceptable": [
+          "UNDO",
           "U"
         ],
         "kind": "verb/multi"
@@ -3197,8 +3209,9 @@
       },
       {
         "query": "撤销",
-        "expected": "U",
+        "expected": "UNDO",
         "acceptable": [
+          "UNDO",
           "U"
         ],
         "kind": "verb"

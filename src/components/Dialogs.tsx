@@ -4208,7 +4208,7 @@ const HelpModal: React.FC<{
                     </section>
                   ) : previewHits.length === 0 && (
                     <div className="help-empty">
-                      <p>{__tr("No function matched")} <strong>“{q}”</strong>.</p>
+                      <p>{trFmt('No function matched "{q}".', { q }, helpLang)}</p>
                       <p>{__tr("Try another word, e.g. what you want to do: round corners, measure distance, print.")}</p>
                     </div>
                   )}

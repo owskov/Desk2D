@@ -88,10 +88,42 @@ describe('F1 Help 13-language search benchmark (390 queries)', () => {
     expect(searchHelpContent('angra', COMMAND_CATALOG, false, 'sv').commands.map((c) => c.name)).toContain('UNDO');
   });
 
-  it('contains no internal (FR-NNN) requirement codes or competing CAD names in COMMAND_CATALOG', () => {
-    const withFr = COMMAND_CATALOG.filter((c) => /\(FR-\d+/i.test(c.description)).map((c) => `${c.name}: ${c.description}`);
-    expect(withFr).toEqual([]);
+  it('contains no internal (FR-NNN) or (GAP-NN) requirement codes or competing CAD names in COMMAND_CATALOG', () => {
+    const withInternal = COMMAND_CATALOG.filter((c) => /\((?:FR|GAP)-\d+/i.test(c.description)).map((c) => `${c.name}: ${c.description}`);
+    expect(withInternal).toEqual([]);
     const withRhino = COMMAND_CATALOG.filter((c) => /\brhino\b/i.test(c.description) || /\brhino\b/i.test(c.label)).map((c) => c.name);
     expect(withRhino).toEqual([]);
+  });
+
+  it('Round 1 User Test regressions: UNDO card, German ae/oe/ue umlaut digraphs, DE Objektfang, PL łuk/luk', () => {
+    for (const [lang, q, wantTitle] of [
+      ['de', 'rückgängig', 'Rückgängig'],
+      ['de', 'rueckgaengig', 'Rückgängig'],
+      ['fr', 'annuler', 'Annuler'],
+      ['pl', 'cofnij', 'Cofnij'],
+    ] as const) {
+      const ctx: HelpPlaceContext = { lang, showPreviewFeatures: false };
+      const fns = getHelpFunctions(ctx);
+      const best = searchHelpFunctions(q, fns, ctx).best?.fn;
+      expect(best?.id, `${lang} "${q}"`).toBe('UNDO');
+      expect(best?.name, `${lang} "${q}" name`).toBe(wantTitle);
+      expect(best?.description.length, `${lang} "${q}" desc`).toBeGreaterThan(0);
+      expect(best?.places.length, `${lang} "${q}" QAT place`).toBeGreaterThan(0);
+    }
+
+    const deCtx: HelpPlaceContext = { lang: 'de', showPreviewFeatures: false };
+    const deFns = getHelpFunctions(deCtx);
+    expect(searchHelpFunctions('Objektfang', deFns, deCtx).best?.fn.id).toBe('OSNAP');
+    expect(searchHelpFunctions('loeschen', deFns, deCtx).best?.fn.id).toBe('ERASE');
+    expect(searchHelpFunctions('Flaeche messen', deFns, deCtx).best?.fn.id).toBe('AREA');
+    expect(searchHelpFunctions('Flaeche fuellen', deFns, deCtx).best?.fn.id).toBe('HATCH');
+    expect(searchHelpFunctions('abschraegen', deFns, deCtx).best?.fn.id).toBe('CHAMFER');
+    expect(searchHelpFunctions('Groesse aendern', deFns, deCtx).best?.fn.id).toBe('SCALE');
+    expect(searchHelpFunctions('oeffnen', deFns, deCtx).best?.fn.id).toBe('OPEN');
+
+    const plCtx: HelpPlaceContext = { lang: 'pl', showPreviewFeatures: false };
+    const plFns = getHelpFunctions(plCtx);
+    expect(searchHelpFunctions('łuk', plFns, plCtx).best?.fn.id).toBe('ARC');
+    expect(searchHelpFunctions('luk', plFns, plCtx).best?.fn.id).toBe('ARC');
   });
 });

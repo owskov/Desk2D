@@ -15,7 +15,7 @@ import {
 } from './featureRegistry';
 import { SCRIPTING_HELP_ARTICLES } from './helpScripting';
 import { HELP_COMMAND_VIDEO_SPECS, HELP_TASK_VIDEO_SPECS, HELP_WORKFLOW_VIDEO_SPECS } from './helpVideoCatalog';
-import { foldSearchText } from './helpButtons';
+import { foldSearchText, foldSearchVariants } from './helpButtons';
 import { type AppLanguage, getLoadedHelpLocale, trFmt, trUi } from './i18n';
 
 export type HelpArticleCategory =
@@ -1853,18 +1853,23 @@ function scoreTokens(
   if (tokens.length === 0) return 1;
   tokens = tokens.map(fold).filter(Boolean);
   if (tokens.length === 0) return 1;
-  weightedFields = weightedFields.map((field) => ({ ...field, text: fold(field.text) }));
+  const expanded = weightedFields.map((field) => ({
+    variants: fold === foldSearchText ? foldSearchVariants(field.text) : [fold(field.text)],
+    weight: field.weight,
+  }));
   let total = 0;
   for (const tok of tokens) {
     let bestForToken = 0;
-    for (const field of weightedFields) {
-      if (!field.text) continue;
-      if (field.text === tok) {
-        bestForToken = Math.max(bestForToken, field.weight * 3);
-      } else if (field.text.startsWith(tok)) {
-        bestForToken = Math.max(bestForToken, field.weight * 2);
-      } else if (field.text.includes(tok)) {
-        bestForToken = Math.max(bestForToken, field.weight);
+    for (const field of expanded) {
+      for (const text of field.variants) {
+        if (!text) continue;
+        if (text === tok) {
+          bestForToken = Math.max(bestForToken, field.weight * 3);
+        } else if (text.startsWith(tok)) {
+          bestForToken = Math.max(bestForToken, field.weight * 2);
+        } else if (text.includes(tok)) {
+          bestForToken = Math.max(bestForToken, field.weight);
+        }
       }
     }
     if (bestForToken === 0) return 0; // All search words must match (AND search)

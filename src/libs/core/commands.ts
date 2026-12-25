@@ -253,8 +253,8 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'XBIND', aliases: ['XB'], label: 'Bind Xref', category: 'blocks', description: 'Turn an Xref into a block in this drawing: Insert merges its layers (default), Bind keeps them apart' },
   { name: 'IMAGECLIP', aliases: ['ICL'], label: 'Clip Image', category: 'blocks', description: 'Clip a raster image to a rectangle (click it if nothing is selected)' },
   { name: 'PDFIMPORT', aliases: ['PDFIN'], label: 'Import Vector PDF', category: 'file', description: 'Import vector PDF geometry & text into editable 2D CAD entities' },
-  { name: 'PDFATTACH', aliases: ['PDFUNDERLAY'], label: 'Attach PDF Underlay', category: 'blocks', description: 'Attach a live multi-page PDF underlay with OSNAP, opacity & clipping (GAP-07)' },
-  { name: 'PDFCLIP', aliases: ['PCLIP'], label: 'Clip PDF Underlay', category: 'blocks', description: 'Clip selected PDF underlay to a rectangular boundary or remove clip (GAP-07)' },
+  { name: 'PDFATTACH', aliases: ['PDFUNDERLAY'], label: 'Attach PDF Underlay', category: 'blocks', description: 'Attach a live multi-page PDF underlay with OSNAP, opacity & clipping' },
+  { name: 'PDFCLIP', aliases: ['PCLIP'], label: 'Clip PDF Underlay', category: 'blocks', description: 'Clip selected PDF underlay to a rectangular boundary or remove clip' },
   { name: 'TOOLPALETTES', aliases: ['TP', 'ADC', 'DESIGNCENTER', 'SYMBOLS'], label: 'Symbol Library', category: 'blocks', description: 'Browse & interactively place 56+ Arch/Mech/Elec/Plumbing/HVAC symbols, parametric ISO M3–M24 parts & custom folders' },
 
   // LAYOUTS, VIEWPORTS & PUBLISHING v3
@@ -264,8 +264,8 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'PSPACE', aliases: ['PS'], label: 'Paper Space', category: 'view', description: 'Switch to Paper Space Layout' },
   { name: 'PAGESETUP', aliases: ['PSET'], label: 'Page Setup', category: 'file', description: 'Configure layout sheet size, orientation, scale & plot style' },
   { name: 'PUBLISH', aliases: ['PUB'], label: 'Publish Multi-PDF', category: 'file', description: 'Batch plot all or selected layouts into one multi-sheet Vector PDF' },
-  { name: 'SHEETSET', aliases: ['SSM', 'SHEETSETMGR'], label: 'Sheet Set Manager', category: 'file', description: 'Manage multi-file drawing sets, auto-numbering, TOC index & combined PDF publish (GAP-09)' },
-  { name: 'PLOTSTYLE', aliases: ['CTB', 'STB'], label: 'CTB / STB Plot Styles', category: 'file', description: 'Edit, import & export standard .ctb (color) and .stb (named) plot style tables (GAP-08)' },
+  { name: 'SHEETSET', aliases: ['SSM', 'SHEETSETMGR'], label: 'Sheet Set Manager', category: 'file', description: 'Manage multi-file drawing sets, auto-numbering, TOC index & combined PDF publish' },
+  { name: 'PLOTSTYLE', aliases: ['CTB', 'STB'], label: 'CTB / STB Plot Styles', category: 'file', description: 'Edit, import & export standard .ctb (color) and .stb (named) plot style tables' },
 
   // VIEW, INQUIRY & ANALYSIS v3
   { name: 'VPORTS', aliases: ['VP'], label: 'Tiled Viewports', category: 'view', description: 'Cycle Model Space split-screen viewports (Single / 2V / 2H / 4)' },
@@ -369,14 +369,14 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'PREEXPORTAUDIT', aliases: ['PREFLIGHT'], label: 'Pre-Export Check', category: 'inquiry', description: 'Check the drawing before sending or exporting: errors, zero-length objects, height (Z), loose ends, overlapping dimensions — select and fix each finding' },
 
   // v4.1 / v5.0 COMPETITOR-GAP FEATURE SUITE (GAP-01 – GAP-15)
-  { name: 'IMAGETRACE', aliases: ['TRACEBITMAP', 'VECTORIZE'], label: 'Image Tracer', category: 'express', description: 'Trace attached raster blueprint image into closed vector CAD polylines (GAP-01)' },
-  { name: 'TILEDPLOT', aliases: ['POSTERPLOT'], label: '1:1 Tiled Plot', category: 'file', description: 'Print full-scale 1:1 drawing tiled across multiple A4/A3/Letter PDF sheets with crop marks (GAP-02)' },
-  { name: 'IMPORTPOINTS', aliases: ['ASCIMPORT', 'CSVPOINTS'], label: 'Import ASCII Points', category: 'file', description: 'Import survey/coordinate CSV or TXT points as POINT, PLINE, or labeled points (GAP-04)' },
-  { name: 'LANGUAGE', aliases: ['LANG', 'I18N'], label: 'UI Language', category: 'settings', description: 'Switch the application UI language to the next of the 13 languages while keeping CAD commands active (GAP-06)' },
-  { name: 'ISOPROJECT', aliases: ['ISOPROJ', 'PROJ2D'], label: 'Iso Projection', category: 'modify', description: 'Project 2D geometry into Isometric, Dimetric, Cabinet, Cavalier, or Cylinder view preserving arcs as ellipses (GAP-10)' },
-  { name: 'DATALINK', aliases: ['XLSXLINK'], label: 'CSV / Excel Data Link', category: 'annotate', description: 'Link and refresh external .csv, .tsv, or .xlsx spreadsheets directly into CAD tables (GAP-11)' },
-  { name: 'STDPART', aliases: ['ISOFASTENER', 'TOOLBOX'], label: 'ISO / DIN Parts & Gears', category: 'blocks', description: 'Insert parametric ISO/DIN bolts, nuts, washers, holes & involute spur gears (GAP-14)' },
-  { name: 'GEAR', aliases: ['SPURGEAR'], label: 'Involute Spur Gear', category: 'blocks', description: 'Insert parametric DIN 867 involute spur gear with bore & keyway (GAP-14)' },
+  { name: 'IMAGETRACE', aliases: ['TRACEBITMAP', 'VECTORIZE'], label: 'Image Tracer', category: 'express', description: 'Trace attached raster blueprint image into closed vector CAD polylines' },
+  { name: 'TILEDPLOT', aliases: ['POSTERPLOT'], label: '1:1 Tiled Plot', category: 'file', description: 'Print full-scale 1:1 drawing tiled across multiple A4/A3/Letter PDF sheets with crop marks' },
+  { name: 'IMPORTPOINTS', aliases: ['ASCIMPORT', 'CSVPOINTS'], label: 'Import ASCII Points', category: 'file', description: 'Import survey/coordinate CSV or TXT points as POINT, PLINE, or labeled points' },
+  { name: 'LANGUAGE', aliases: ['LANG', 'I18N'], label: 'UI Language', category: 'settings', description: 'Switch the application UI language to the next of the 13 languages while keeping CAD commands active' },
+  { name: 'ISOPROJECT', aliases: ['ISOPROJ', 'PROJ2D'], label: 'Iso Projection', category: 'modify', description: 'Project 2D geometry into Isometric, Dimetric, Cabinet, Cavalier, or Cylinder view preserving arcs as ellipses' },
+  { name: 'DATALINK', aliases: ['XLSXLINK'], label: 'CSV / Excel Data Link', category: 'annotate', description: 'Link and refresh external .csv, .tsv, or .xlsx spreadsheets directly into CAD tables' },
+  { name: 'STDPART', aliases: ['ISOFASTENER', 'TOOLBOX'], label: 'ISO / DIN Parts & Gears', category: 'blocks', description: 'Insert parametric ISO/DIN bolts, nuts, washers, holes & involute spur gears' },
+  { name: 'GEAR', aliases: ['SPURGEAR'], label: 'Involute Spur Gear', category: 'blocks', description: 'Insert parametric DIN 867 involute spur gear with bore & keyway' },
 ];
 
 /**
