@@ -10507,5 +10507,15 @@
   "{v0} self-intersecting contours at {v1}": "{v0} contornos que se cruzam em {v1}",
   "Not cut: {v0}. Close or clean them in step 1 (Geometry Doctor).": "Não cortado: {v0}. Feche ou limpe-os na etapa 1 (Diagnóstico de geometria).",
   "Held back 1 enclosed contour so it is not cut as an outer outline.": "1 contorno interno foi retido para não ser cortado como contorno externo.",
-  "Held back {v0} enclosed contours so they are not cut as outer outlines.": "{v0} contornos internos foram retidos para não serem cortados como contornos externos."
+  "Held back {v0} enclosed contours so they are not cut as outer outlines.": "{v0} contornos internos foram retidos para não serem cortados como contornos externos.",
+  "Print source": "Origem da impressão",
+  "Pen table (CTB/STB)": "Tabela de penas (CTB/STB)",
+  "None (drawing colors)": "Nenhuma (cores do desenho)",
+  "None (no CTB/STB rules)": "Nenhuma (sem regras CTB/STB)",
+  "Drawing CTB ({count})": "CTB do desenho ({count})",
+  "Drawing STB ({count})": "STB do desenho ({count})",
+  "1:1 tiled print would need {cols} × {rows} = {total} {paper} sheets (maximum is {max}). Choose a scale that fits on 1 sheet.": "A impressão em mosaico 1:1 precisaria de {cols} × {rows} = {total} folhas {paper} (o máximo é {max}). Escolha uma escala que caiba em 1 folha.",
+  "1:1 tiled print needs {cols} × {rows} = {total} {paper} sheets. Did you mean to fit this on 1 sheet instead?": "A impressão em mosaico 1:1 precisa de {cols} × {rows} = {total} folhas {paper}. Prefere ajustar para 1 folha?",
+  "Fit on 1 sheet (1:{scale})": "Caber em 1 folha (1:{scale})",
+  "Return to 1 sheet": "Voltar para 1 folha"
 }

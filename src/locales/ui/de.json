@@ -10507,5 +10507,15 @@
   "{v0} self-intersecting contours at {v1}": "{v0} sich selbst schneidende Konturen bei {v1}",
   "Not cut: {v0}. Close or clean them in step 1 (Geometry Doctor).": "Nicht geschnitten: {v0}. Schließen oder bereinigen Sie diese in Schritt 1 (Geometrie-Doktor).",
   "Held back 1 enclosed contour so it is not cut as an outer outline.": "1 eingeschlossene Kontur wurde zurückgehalten, damit sie nicht als Außenkontur geschnitten wird.",
-  "Held back {v0} enclosed contours so they are not cut as outer outlines.": "{v0} eingeschlossene Konturen wurden zurückgehalten, damit sie nicht als Außenkonturen geschnitten werden."
+  "Held back {v0} enclosed contours so they are not cut as outer outlines.": "{v0} eingeschlossene Konturen wurden zurückgehalten, damit sie nicht als Außenkonturen geschnitten werden.",
+  "Print source": "Druckquelle",
+  "Pen table (CTB/STB)": "Stifttabelle (CTB/STB)",
+  "None (drawing colors)": "Keine (Zeichnungsfarben)",
+  "None (no CTB/STB rules)": "Keine (keine CTB/STB-Regeln)",
+  "Drawing CTB ({count})": "Zeichnungs-CTB ({count})",
+  "Drawing STB ({count})": "Zeichnungs-STB ({count})",
+  "1:1 tiled print would need {cols} × {rows} = {total} {paper} sheets (maximum is {max}). Choose a scale that fits on 1 sheet.": "Der 1:1-Kacheldruck würde {cols} × {rows} = {total} {paper}-Blätter erfordern (Maximum ist {max}). Wählen Sie einen Maßstab, der auf 1 Blatt passt.",
+  "1:1 tiled print needs {cols} × {rows} = {total} {paper} sheets. Did you mean to fit this on 1 sheet instead?": "Der 1:1-Kacheldruck benötigt {cols} × {rows} = {total} {paper}-Blätter. Möchten Sie die Zeichnung stattdessen auf 1 Blatt unterbringen?",
+  "Fit on 1 sheet (1:{scale})": "Auf 1 Blatt anpassen (1:{scale})",
+  "Return to 1 sheet": "Zurück zu 1 Blatt"
 }

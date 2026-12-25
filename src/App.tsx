@@ -125,6 +125,7 @@ import {
   recordUsageWorkflowDone,
   recordUsageWorkflowOpen,
   resolveDialogDownloadWorkflow,
+  formatPlotScaleLabel,
   type UsageInputSource,
   type UsageWorkflowId,
   skipAvailableAppUpdate,
@@ -2032,6 +2033,7 @@ export const App: React.FC = () => {
   const [blockCreateDraft, setBlockCreateDraft] = useState<BlockCreateDraft | null>(null);
   const [pendingPlotWindow, setPendingPlotWindow] = useState<{ tabId: string; box: { minX: number; minY: number; maxX: number; maxY: number } } | null>(null);
   const plotWindowReturnRef = useRef<{ tabId: string; returnSpace: string; returnDialogTab?: string } | null>(null);
+  const plotReturnSourceRef = useRef<{ tabId: string; sourceId: string } | null>(null);
   const restorePlotSpaceRef = useRef<((space: string) => void) | null>(null);
   const [mtextDraft, setMtextDraft] = useState<MTextDraft | null>(null);
   const [layerStatesExpanded, setLayerStatesExpanded] = useState(false);
@@ -3120,7 +3122,7 @@ export const App: React.FC = () => {
           setLayerStatesExpanded(true);
           return;
         }
-        if (initialSubTab !== 'ctb') {
+        if (initialSubTab !== 'ctb' && !initialSubTab?.startsWith('ctb:plot:')) {
           openToolPanel('styles', initialSubTab);
           return;
         }
@@ -5807,8 +5809,9 @@ export const App: React.FC = () => {
         'pdf',
         'plot',
       );
+      const scaleLabel = formatPlotScaleLabel(layout, uiLang);
       appendLogs([
-        `Plotted Vector PDF "${targetDoc.name}_${layout.paperSize}.pdf" (${layout.paperSize} ${layout.orientation}).`,
+        `Plotted Vector PDF "${targetDoc.name}_${layout.paperSize}.pdf" (${layout.paperSize} ${layout.orientation}, ${scaleLabel}).`,
         ...(pdfNotices.length > 0 ? [`PDF export notice: ${pdfNotices.join('; ')}.`] : []),
       ]);
       return fileName;
@@ -13425,7 +13428,9 @@ export const App: React.FC = () => {
               if (action === 'dxf') handleExportDxf();
               if (action === 'plot') {
                 closeToolPanel();
-                openModal('plot');
+                const ret = plotReturnSourceRef.current;
+                plotReturnSourceRef.current = null;
+                openModal('plot', ret && ret.tabId === currentTab.tabId ? `source:${ret.sourceId}` : undefined);
               }
               // The Pre-Export Check hands its laser findings on to Laser Studio (AILASER), which applies the same rules.
               if (action.startsWith('command:')) {
@@ -13975,7 +13980,7 @@ export const App: React.FC = () => {
             trFmt('PLOT: Sheet "{name}" saved ({paper}, {scale}). Undo (Ctrl+Z) restores the previous sheet.', {
               name: cfg.name,
               paper: cfg.paperSize,
-              scale: cfg.scale > 0 ? `1:${cfg.scale}` : trFmt('Fit', {}, uiLang),
+              scale: formatPlotScaleLabel(cfg, uiLang),
             }, uiLang),
           ]);
         }}
@@ -14256,8 +14261,15 @@ export const App: React.FC = () => {
           });
         }}
         plotMemory={plotMemoryHandle}
-        onOpenPreExportCheck={(focusKey, fromPlot) => {
+        onOpenPreExportCheck={(focusKey, fromPlot, returnSourceId) => {
+          plotReturnSourceRef.current = fromPlot && returnSourceId ? { tabId: currentTab.tabId, sourceId: returnSourceId } : null;
           openToolPanel('preflight', fromPlot ? `plot:${focusKey ?? ''}` : undefined);
+        }}
+        onOpenPlotStylesFromPlot={(sourceId) => {
+          openModal('styles', `ctb:plot:${sourceId}`);
+        }}
+        onReturnToPlot={(sourceId) => {
+          openModal('plot', `source:${sourceId}`);
         }}
         onOpenSymbolLibrary={() => runCommandByName('TOOLPALETTES')}
         onOpenStandardParts={(kind) => openModal('v5Studio', kind ? `stdpart:${kind}` : 'stdpart')}

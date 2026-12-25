@@ -10574,5 +10574,15 @@
   "{v0} self-intersecting contours at {v1}": "{v1} konumunda kendiyle kesişen {v0} kontur",
   "Not cut: {v0}. Close or clean them in step 1 (Geometry Doctor).": "Kesilmez: {v0}. 1. adımda (Geometri Doktoru) kapatın veya temizleyin.",
   "Held back 1 enclosed contour so it is not cut as an outer outline.": "Dış kontur olarak kesilmemesi için 1 iç kontur bekletildi.",
-  "Held back {v0} enclosed contours so they are not cut as outer outlines.": "Dış kontur olarak kesilmemeleri için {v0} iç kontur bekletildi."
+  "Held back {v0} enclosed contours so they are not cut as outer outlines.": "Dış kontur olarak kesilmemeleri için {v0} iç kontur bekletildi.",
+  "Print source": "Yazdırma kaynağı",
+  "Pen table (CTB/STB)": "Kalem tablosu (CTB/STB)",
+  "None (drawing colors)": "Yok (çizim renkleri)",
+  "None (no CTB/STB rules)": "Yok (CTB/STB kuralı yok)",
+  "Drawing CTB ({count})": "Çizim CTB ({count})",
+  "Drawing STB ({count})": "Çizim STB ({count})",
+  "1:1 tiled print would need {cols} × {rows} = {total} {paper} sheets (maximum is {max}). Choose a scale that fits on 1 sheet.": "1:1 parçalı yazdırma {cols} × {rows} = {total} adet {paper} sayfa gerektirir (sınır {max}). 1 sayfaya sığan bir ölçek seçin.",
+  "1:1 tiled print needs {cols} × {rows} = {total} {paper} sheets. Did you mean to fit this on 1 sheet instead?": "1:1 parçalı yazdırma {cols} × {rows} = {total} adet {paper} sayfa gerektiriyor. Bunun yerine 1 sayfaya sığdırmak mı istediniz?",
+  "Fit on 1 sheet (1:{scale})": "1 sayfaya sığdır (1:{scale})",
+  "Return to 1 sheet": "1 sayfaya dön"
 }

@@ -10507,5 +10507,15 @@
   "{v0} self-intersecting contours at {v1}": "{v0} zichzelf snijdende contouren bij {v1}",
   "Not cut: {v0}. Close or clean them in step 1 (Geometry Doctor).": "Niet gesneden: {v0}. Sluit of reinig deze in stap 1 (Geometriedokter).",
   "Held back 1 enclosed contour so it is not cut as an outer outline.": "1 ingesloten contour is tegengehouden zodat deze niet als buitencontour wordt gesneden.",
-  "Held back {v0} enclosed contours so they are not cut as outer outlines.": "{v0} ingesloten contouren zijn tegengehouden zodat deze niet als buitencontouren worden gesneden."
+  "Held back {v0} enclosed contours so they are not cut as outer outlines.": "{v0} ingesloten contouren zijn tegengehouden zodat deze niet als buitencontouren worden gesneden.",
+  "Print source": "Afdrukbron",
+  "Pen table (CTB/STB)": "Pentabel (CTB/STB)",
+  "None (drawing colors)": "Geen (tekeningkleuren)",
+  "None (no CTB/STB rules)": "Geen (geen CTB/STB-regels)",
+  "Drawing CTB ({count})": "CTB van tekening ({count})",
+  "Drawing STB ({count})": "STB van tekening ({count})",
+  "1:1 tiled print would need {cols} × {rows} = {total} {paper} sheets (maximum is {max}). Choose a scale that fits on 1 sheet.": "1:1-tegelafdruk zou {cols} × {rows} = {total} {paper}-vellen vereisen (maximum is {max}). Kies een schaal die op 1 vel past.",
+  "1:1 tiled print needs {cols} × {rows} = {total} {paper} sheets. Did you mean to fit this on 1 sheet instead?": "1:1-tegelafdruk vereist {cols} × {rows} = {total} {paper}-vellen. Wilt u dit liever op 1 vel laten passen?",
+  "Fit on 1 sheet (1:{scale})": "Passend op 1 vel (1:{scale})",
+  "Return to 1 sheet": "Terug naar 1 vel"
 }

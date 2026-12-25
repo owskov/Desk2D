@@ -10507,5 +10507,15 @@
   "{v0} self-intersecting contours at {v1}": "{v0} självkorsande konturer vid {v1}",
   "Not cut: {v0}. Close or clean them in step 1 (Geometry Doctor).": "Skärs inte: {v0}. Stäng eller rensa dem i steg 1 (Geometridoktor).",
   "Held back 1 enclosed contour so it is not cut as an outer outline.": "Höll tillbaka 1 innesluten kontur så att den inte skärs som ytterkontur.",
-  "Held back {v0} enclosed contours so they are not cut as outer outlines.": "Höll tillbaka {v0} inneslutna konturer så att de inte skärs som ytterkonturer."
+  "Held back {v0} enclosed contours so they are not cut as outer outlines.": "Höll tillbaka {v0} inneslutna konturer så att de inte skärs som ytterkonturer.",
+  "Print source": "Utskriftskälla",
+  "Pen table (CTB/STB)": "Penntabell (CTB/STB)",
+  "None (drawing colors)": "Ingen (ritningens färger)",
+  "None (no CTB/STB rules)": "Ingen (inga CTB/STB-regler)",
+  "Drawing CTB ({count})": "Ritningens CTB ({count})",
+  "Drawing STB ({count})": "Ritningens STB ({count})",
+  "1:1 tiled print would need {cols} × {rows} = {total} {paper} sheets (maximum is {max}). Choose a scale that fits on 1 sheet.": "Kakelutskrift i 1:1 skulle kräva {cols} × {rows} = {total} {paper}-ark (maxgränsen är {max}). Välj en skala som ryms på 1 ark.",
+  "1:1 tiled print needs {cols} × {rows} = {total} {paper} sheets. Did you mean to fit this on 1 sheet instead?": "Kakelutskrift i 1:1 kräver {cols} × {rows} = {total} {paper}-ark. Menade du att få plats på 1 ark i stället?",
+  "Fit on 1 sheet (1:{scale})": "Få plats på 1 ark (1:{scale})",
+  "Return to 1 sheet": "Tillbaka till 1 ark"
 }
