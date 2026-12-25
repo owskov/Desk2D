@@ -1929,8 +1929,10 @@ export function searchHelpContent(
   const scoredVideos: Array<{ item: HelpVideoTutorial; score: number }> = [];
   for (const vid of helpVideos) {
     const score = scoreTokens(tokens, [
+      ...(vid.academyCommand ? [{ text: vid.academyCommand.toLowerCase(), weight: 12 }] : []),
       { text: vid.title.toLowerCase(), weight: 10 },
       { text: vid.keywords.join(' ').toLowerCase(), weight: 7 },
+      ...vid.keywords.map((k) => ({ text: k.toLowerCase(), weight: 4 })),
       { text: vid.relatedCommands.join(' ').toLowerCase(), weight: 7 },
       { text: vid.categoryLabel.toLowerCase(), weight: 5 },
       { text: vid.summary.toLowerCase(), weight: 4 },

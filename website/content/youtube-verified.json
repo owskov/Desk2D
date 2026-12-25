@@ -1,6 +1,14 @@
 {
   "$comment": "Saved YouTube facts for every live film in youtube.json, from YouTube Data API videos.list responses (`npm --prefix website run check:videos -- --import <file>`). helpVideoLinks.test.ts and Suite 08 check every Help and Academy film against it offline. Do not edit by hand.",
   "videos": {
+    "_-y8x0vXpxI": {
+      "slug": "cmd-count",
+      "title": "COUNT Command: Auto Block Count (as in AutoCAD) | Free 2D CAD",
+      "seconds": 51,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-25"
+    },
     "_P6nn7rAiss": {
       "slug": "floorplan-v3",
       "title": "Draw Your First 2D Floor Plan From Scratch to 1:50 PDF | Free 2D CAD",
@@ -24,6 +32,14 @@
       "public": true,
       "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
       "checked": "2026-12-24"
+    },
+    "00IO_E1ln7E": {
+      "slug": "cmd-audit",
+      "title": "AUDIT Command: Fix Broken DWG Errors (as in AutoCAD) | Free 2D CAD",
+      "seconds": 47,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-25"
     },
     "0ghGb6NCR9c": {
       "slug": "cmd-smartdim",
@@ -72,6 +88,14 @@
       "public": true,
       "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
       "checked": "2026-12-24"
+    },
+    "2xNX7a8XwXQ": {
+      "slug": "cmd-ucs",
+      "title": "UCS Command: Rotate 2D Axes & Reset (as in AutoCAD) | Free 2D CAD",
+      "seconds": 53,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-25"
     },
     "3L2aGrB7vlw": {
       "slug": "markup",
@@ -153,6 +177,14 @@
       "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
       "checked": "2026-12-24"
     },
+    "7eQDWFBSZ5U": {
+      "slug": "cmd-block",
+      "title": "BLOCK (B): Create CAD Blocks (as in AutoCAD) | Free 2D CAD",
+      "seconds": 62,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-25"
+    },
     "8DKKBvDAEdM": {
       "slug": "nest",
       "title": "Desk2D in 1 Minute: Nest Parts on One Sheet and Cut Less Scrap",
@@ -192,6 +224,22 @@
       "public": true,
       "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
       "checked": "2026-12-24"
+    },
+    "9LZPAzdwhxA": {
+      "slug": "cmd-burst",
+      "title": "BURST: Explode Blocks, Keep Text (as in AutoCAD) | Free 2D CAD",
+      "seconds": 51,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-25"
+    },
+    "9WX18gCTwMo": {
+      "slug": "sheet-vent-cover-offset-array",
+      "title": "Laser Vent Cover: Offset & 5-Slot Array DXF | Free 2D CAD",
+      "seconds": 36,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-25"
     },
     "ab-up9LieLQ": {
       "slug": "pipe-flange-bolt-pattern",
@@ -241,6 +289,14 @@
       "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
       "checked": "2026-12-24"
     },
+    "BMWasR44l2c": {
+      "slug": "cmd-find",
+      "title": "FIND Command: Find & Replace Text (as in AutoCAD) | Free 2D CAD",
+      "seconds": 51,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-25"
+    },
     "BQgeMJwllbw": {
       "slug": "cmd-array",
       "title": "ARRAY Command: Rect, Polar & Path (as in AutoCAD) | Free 2D CAD",
@@ -264,6 +320,14 @@
       "public": true,
       "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
       "checked": "2026-12-24"
+    },
+    "cMbWBbFkDDo": {
+      "slug": "cmd-pline",
+      "title": "PLINE Command: Closed Contours & Arcs (as in AutoCAD) | Free 2D CAD",
+      "seconds": 67,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-25"
     },
     "Cyw2nLFaI0E": {
       "slug": "dxfcheck-v3",
@@ -297,6 +361,14 @@
       "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
       "checked": "2026-12-24"
     },
+    "ddvlD5pB6ZA": {
+      "slug": "cmd-gear",
+      "title": "GEAR Command: Draw Involute Spur Gears in 2D | Free 2D CAD",
+      "seconds": 56,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-25"
+    },
     "DFwhrjymw4I": {
       "slug": "stair-baluster-divide",
       "title": "Steel Stair Railing: Space Balusters Evenly (DIVIDE) | Free 2D CAD",
@@ -321,6 +393,14 @@
       "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
       "checked": "2026-12-24"
     },
+    "dxLKybs5ujA": {
+      "slug": "cmd-centerline",
+      "title": "CENTERLINE Command: Symmetry Axes (as in AutoCAD) | Free 2D CAD",
+      "seconds": 53,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-25"
+    },
     "ehEcygoggcI": {
       "slug": "solarpv",
       "title": "Electrical Schematics with Smart 90° Wires & Auto Wire | Free 2D CAD",
@@ -329,6 +409,14 @@
       "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
       "checked": "2026-12-24"
     },
+    "ELX5dV95UXE": {
+      "slug": "cmd-point",
+      "title": "POINT Command: Exact Reference Points (as in AutoCAD) | Free 2D CAD",
+      "seconds": 48,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-25"
+    },
     "eNdRMG5i1aE": {
       "slug": "regions-booleans",
       "title": "2D Booleans: Union & Subtract Shapes | Free 2D CAD",
@@ -336,6 +424,14 @@
       "public": true,
       "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
       "checked": "2026-12-24"
+    },
+    "f-90xm0mdBM": {
+      "slug": "cmd-explode",
+      "title": "EXPLODE (X): Split Polylines & Blocks (as in AutoCAD) | Free 2D CAD",
+      "seconds": 50,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-25"
     },
     "F0_Nb208710": {
       "slug": "machined-bearing-cap-mirror",
@@ -352,6 +448,14 @@
       "public": true,
       "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
       "checked": "2026-12-24"
+    },
+    "FouBKSYWhJk": {
+      "slug": "cmd-circle",
+      "title": "CIRCLE (C): Radius, Diameter, 2P/3P (as in AutoCAD) | Free 2D CAD",
+      "seconds": 54,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-25"
     },
     "fYkc6ybtejE": {
       "slug": "polyline",
@@ -433,6 +537,14 @@
       "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
       "checked": "2026-12-24"
     },
+    "HWjIPJVkAJ0": {
+      "slug": "cmd-fence",
+      "title": "FENCE Selection: Pick Crowded Lines Fast | Free 2D CAD",
+      "seconds": 48,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-25"
+    },
     "iJOsL-Dpr7o": {
       "slug": "deep-nestdeep",
       "title": "Desk2D: 2D Nesting in Depth — Sheet Size, Gap, Rotation and DXF",
@@ -448,6 +560,14 @@
       "public": true,
       "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
       "checked": "2026-12-24"
+    },
+    "iNUtJ6iDeK0": {
+      "slug": "gasket-bolt-circle",
+      "title": "DN100 Flange Gasket (8 Bolt Holes): Polar Array & DXF | Free 2D CAD",
+      "seconds": 51,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-25"
     },
     "j__HG4Vzi38": {
       "slug": "offset",
@@ -505,6 +625,14 @@
       "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
       "checked": "2026-12-24"
     },
+    "jxXEW9D2-cI": {
+      "slug": "cmd-stdpart",
+      "title": "STDPART: Insert ISO Hex Bolts & Fasteners | Free 2D CAD",
+      "seconds": 56,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-25"
+    },
     "kfAGQJiZmu4": {
       "slug": "redlines-v3",
       "title": "Client Has No CAD? Browser Redlines Back to CAD | Free 2D CAD",
@@ -521,6 +649,14 @@
       "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
       "checked": "2026-12-24"
     },
+    "kkudu2xjspY": {
+      "slug": "cmd-hideobjects",
+      "title": "HIDEOBJECTS: Hide Parts Temporarily (as in AutoCAD) | Free 2D CAD",
+      "seconds": 50,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-25"
+    },
     "kokmCcOwVBE": {
       "slug": "dims",
       "title": "Desk2D in 1 Minute: Dimension a Drawing (as in AutoCAD)",
@@ -529,6 +665,14 @@
       "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
       "checked": "2026-12-24"
     },
+    "kSUsB87dAtE": {
+      "slug": "cmd-leader",
+      "title": "LEADER Command: Callout Arrows & Notes (as in AutoCAD) | Free 2D CAD",
+      "seconds": 54,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-25"
+    },
     "kTA4TQmet2E": {
       "slug": "scripts",
       "title": "Desk2D in 1 Minute: LISP, Scripts & JS Macros (as in AutoCAD)",
@@ -536,6 +680,14 @@
       "public": true,
       "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
       "checked": "2026-12-24"
+    },
+    "Kw4bkGJOj4c": {
+      "slug": "cmd-join",
+      "title": "JOIN (J): Merge Lines & Arcs (as in AutoCAD) | Free 2D CAD",
+      "seconds": 53,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-25"
     },
     "L6MNIkaOS2k": {
       "slug": "osnap-ortho-layers",
@@ -577,6 +729,14 @@
       "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
       "checked": "2026-12-24"
     },
+    "M4EY52u_fhY": {
+      "slug": "cmd-pdfattach",
+      "title": "PDFATTACH: Attach PDF Underlay & Snap (as in AutoCAD) | Free 2D CAD",
+      "seconds": 50,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-25"
+    },
     "mJnyWORiH3o": {
       "slug": "fire-evac-plan",
       "title": "Fire Evacuation Plan From an Office DWG (PDF) | Free 2D CAD",
@@ -617,6 +777,22 @@
       "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
       "checked": "2026-12-24"
     },
+    "NoSr4eJSBQA": {
+      "slug": "cmd-donut",
+      "title": "DONUT Command: Filled Rings & Dots (as in AutoCAD) | Free 2D CAD",
+      "seconds": 53,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-25"
+    },
+    "noZC1hvohxY": {
+      "slug": "cmd-lasso",
+      "title": "LASSO Selection: Freehand Window & Crossing | Free 2D CAD",
+      "seconds": 50,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-25"
+    },
     "nRJsFPLeC7Y": {
       "slug": "partinpart",
       "title": "Part-in-Hole 2D Nesting: Cut Sheet Scrap in Half | Free 2D CAD",
@@ -632,6 +808,14 @@
       "public": true,
       "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
       "checked": "2026-12-24"
+    },
+    "nuVCSaj0CxM": {
+      "slug": "cmd-divide",
+      "title": "DIVIDE Command: Equal Spacing & Points (as in AutoCAD) | Free 2D CAD",
+      "seconds": 58,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-25"
     },
     "o_5sOKjqwM4": {
       "slug": "measure",
@@ -665,6 +849,14 @@
       "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
       "checked": "2026-12-24"
     },
+    "oAJwJcvw-_A": {
+      "slug": "cmd-ray",
+      "title": "RAY Command: One-Way Guidelines (as in AutoCAD) | Free 2D CAD",
+      "seconds": 51,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-25"
+    },
     "OeY9-8YxA58": {
       "slug": "parametric-flange",
       "title": "Parametric 2D CAD: Edit 1 Value, Update All | Free 2D CAD",
@@ -672,6 +864,14 @@
       "public": true,
       "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
       "checked": "2026-12-24"
+    },
+    "ohtsdGkuctE": {
+      "slug": "cmd-dimaligned",
+      "title": "DIMALIGNED: Sloped & Diagonal Dimensions (as in AutoCAD) | Free 2D CAD",
+      "seconds": 56,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-25"
     },
     "OkJWDAtm6cM": {
       "slug": "cmd-chamfer",
@@ -737,6 +937,14 @@
       "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
       "checked": "2026-12-24"
     },
+    "PyQR8hlOdCM": {
+      "slug": "cmd-xline",
+      "title": "XLINE Command: Construction Lines (as in AutoCAD) | Free 2D CAD",
+      "seconds": 57,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-25"
+    },
     "pz9kJ7OvT1Y": {
       "slug": "draw",
       "title": "Desk2D in 1 Minute: Draw Exact Lines and Rectangles (as in AutoCAD)",
@@ -744,6 +952,14 @@
       "public": true,
       "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
       "checked": "2026-12-24"
+    },
+    "QGO7kfTk-O0": {
+      "slug": "cmd-view",
+      "title": "VIEW Command: Save Named Views Fast (as in AutoCAD) | Free 2D CAD",
+      "seconds": 49,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-25"
     },
     "QjnxoPXPZxk": {
       "slug": "regions",
@@ -760,6 +976,14 @@
       "public": true,
       "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
       "checked": "2026-12-24"
+    },
+    "QVRubzpNW3g": {
+      "slug": "cmd-align",
+      "title": "ALIGN Command: Move, Rotate & Auto-Scale (as in AutoCAD) | Free 2D CAD",
+      "seconds": 54,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-25"
     },
     "qx4cj1a92rc": {
       "slug": "relay-smart-wires",
@@ -968,6 +1192,22 @@
       "public": true,
       "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
       "checked": "2026-12-24"
+    },
+    "vU6xdH0-qZk": {
+      "slug": "cmd-fillet",
+      "title": "FILLET Command: Round & Join Corners (as in AutoCAD) | Free 2D CAD",
+      "seconds": 59,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-25"
+    },
+    "WAbotAT695w": {
+      "slug": "cmd-group",
+      "title": "GROUP & UNGROUP Command: Group Objects (as in AutoCAD) | Free 2D CAD",
+      "seconds": 51,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-25"
     },
     "wGeApCK6TK8": {
       "slug": "steel-gusset-chamfer-slots",
