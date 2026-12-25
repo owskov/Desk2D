@@ -2,6 +2,7 @@ import type { CadDocument, CadEntity, DimensionEntity, ParametricConstraint } fr
 import { isEntityLocked } from '../core/colors';
 import { LOST_DIMENSION_VALUE, withLostDimensionValue } from '../core/dimensionLostValue';
 import { exactFillLoopTags, exactTagFromEntity, extractClosedLoop } from '../core/entityOps';
+import { getCachedRegionSnapData } from '../core/regionSnap';
 import { clipEditedFill, updateCircleFillBoundary } from '../core/fillArea';
 import { add, angleBetweenPoints, arcEndpoints, bulgeToArc, dist, eqPt, polarPoint, scale, sub, type ExactLoopArea, type Point2D } from '../geom/index';
 import { polylineSegmentBulge, polylineSegmentEnd, polylineSegmentStart } from './bulgeSegment';
@@ -53,6 +54,23 @@ function* anchors(entity: CadEntity): Generator<Anchor> {
     }
     case 'point':
       yield anchor('vertex', entity.position, 0);
+      break;
+    case 'region': {
+      const snapData = getCachedRegionSnapData(entity);
+      for (const c of snapData.corners) {
+        yield {
+          point: { x: c.x, y: c.y },
+          ref: { entityId: entity.id, pointRole: 'vertex', loopIndex: c.loopIndex, vertexIndex: c.vertexIndex },
+        };
+      }
+      for (const curve of snapData.curves) {
+        yield {
+          point: curve.center,
+          ref: { entityId: entity.id, pointRole: 'center', vertexIndex: curve.curveIndex },
+        };
+      }
+      break;
+    }
   }
 }
 
@@ -181,7 +199,7 @@ function isAssociativeHatch(entity: CadEntity): boolean {
 function anchorPoint(source: CadEntity | undefined, ref: Ref): Point2D | undefined {
   if (!source) return;
   for (const a of anchors(source)) {
-    if (a.ref.pointRole === ref.pointRole && a.ref.vertexIndex === ref.vertexIndex) return a.point;
+    if (a.ref.pointRole === ref.pointRole && a.ref.loopIndex === ref.loopIndex && a.ref.vertexIndex === ref.vertexIndex) return a.point;
   }
 }
 
@@ -247,6 +265,7 @@ export function repairDimensionVertexRefs(prevDoc: CadDocument, nextDocIn: CadDo
   const prevById = new Map(prevDoc.entities.map((e) => [e.id, e]));
   const nextDoc = hasModelAssocDim ? keepAssociativeOrdinateFrames(prevById, nextDocIn) : nextDocIn;
   const topoChanged = new Map<string, Point2D[]>();
+  const regionTopoChanged = new Map<string, Extract<CadEntity, { type: 'region' }>>();
   const swappedLines = new Set<string>();
   const swappedArcs = new Set<string>();
 
@@ -278,6 +297,47 @@ export function repairDimensionVertexRefs(prevDoc: CadDocument, nextDocIn: CadDo
       continue;
     }
 
+    if (nextEnt.type === 'region' && prevEnt.type === 'region') {
+      let regionChanged = prevEnt.loops.length !== nextEnt.loops.length;
+      if (!regionChanged) {
+        for (let li = 0; li < prevEnt.loops.length; li++) {
+          const pLoop = prevEnt.loops[li];
+          const nLoop = nextEnt.loops[li];
+          if (pLoop.length !== nLoop.length) {
+            regionChanged = true;
+            break;
+          }
+          if (pLoop.length >= 2) {
+            const reversed =
+              pLoop.every((p, i) => eqPt(p, nLoop[nLoop.length - 1 - i], 1e-3)) &&
+              pLoop.some((p, i) => !eqPt(p, nLoop[i], 1e-3));
+            if (reversed) {
+              regionChanged = true;
+              break;
+            }
+          }
+        }
+      }
+      if (!regionChanged) {
+        const pCurves = prevEnt.curves ?? [];
+        const nCurves = nextEnt.curves ?? [];
+        if (pCurves.length !== nCurves.length) {
+          regionChanged = true;
+        } else {
+          for (let ci = 0; ci < pCurves.length; ci++) {
+            if (pCurves[ci].kind !== nCurves[ci].kind || pCurves[ci].loopIndex !== nCurves[ci].loopIndex) {
+              regionChanged = true;
+              break;
+            }
+          }
+        }
+      }
+      if (regionChanged) {
+        regionTopoChanged.set(nextEnt.id, nextEnt);
+      }
+      continue;
+    }
+
     if (nextEnt.type !== 'polyline' && nextEnt.type !== 'spline') continue;
     const prevPts = prevEnt.type === 'polyline' ? prevEnt.vertices : (prevEnt as typeof nextEnt & { points: Point2D[] }).points;
     const nextPts = nextEnt.type === 'polyline' ? nextEnt.vertices : nextEnt.points;
@@ -296,7 +356,7 @@ export function repairDimensionVertexRefs(prevDoc: CadDocument, nextDocIn: CadDo
     }
   }
 
-  if (topoChanged.size === 0 && swappedLines.size === 0 && swappedArcs.size === 0) return nextDoc;
+  if (topoChanged.size === 0 && regionTopoChanged.size === 0 && swappedLines.size === 0 && swappedArcs.size === 0) return nextDoc;
   let nextById: Map<string, CadEntity> | null = null;
 
   const repairScope = (scope: CadEntity[]): { entities: CadEntity[]; changed: boolean } => {
@@ -335,6 +395,30 @@ export function repairDimensionVertexRefs(prevDoc: CadDocument, nextDocIn: CadDo
           anyUpdated = true;
           if (remapped === undefined && isSegmentArcRef(ref)) lostArc = true;
           return remapped === undefined ? undefined : { ...ref, vertexIndex: remapped };
+        }
+        if (regionTopoChanged.has(ref.entityId)) {
+          if (!currentPt) {
+            anyUpdated = true;
+            return undefined;
+          }
+          const reg = regionTopoChanged.get(ref.entityId)!;
+          let bestRef: Ref | undefined;
+          let bestD = 1e-2;
+          for (const a of anchors(reg)) {
+            if (a.ref.pointRole !== ref.pointRole) continue;
+            const d = dist(currentPt, a.point);
+            if (d <= bestD) {
+              bestD = d;
+              bestRef = a.ref;
+            }
+          }
+          if (bestRef) {
+            if (bestRef.loopIndex === ref.loopIndex && bestRef.vertexIndex === ref.vertexIndex) return ref;
+            anyUpdated = true;
+            return bestRef;
+          }
+          anyUpdated = true;
+          return undefined;
         }
         if (ref.pointRole !== 'vertex' || !currentPt) return ref;
         const pts = topoChanged.get(ref.entityId);
@@ -574,7 +658,7 @@ export function syncAssociativeDimensions(doc: CadDocument): CadDocument {
         return polarPoint(arc.center, arc.radius, ang);
       }
       for (const a of anchors(source)) {
-        if (a.ref.pointRole === ref.pointRole && a.ref.vertexIndex === ref.vertexIndex) return a.point;
+        if (a.ref.pointRole === ref.pointRole && a.ref.loopIndex === ref.loopIndex && a.ref.vertexIndex === ref.vertexIndex) return a.point;
       }
     }
     const nextP1 = follow(entity.assocRef1, entity.p1) ?? entity.p1;

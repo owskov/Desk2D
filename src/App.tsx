@@ -82,6 +82,7 @@ import {
   createId,
   createMechanicalFlangeSample,
   updateAssociativeArray,
+  upsertDimStyle,
   createWBlockDocument,
   getWBlockModelSpaceAttDefs,
   createXrefWithLinetypes,
@@ -10993,7 +10994,7 @@ export const App: React.FC = () => {
 
   const updateDimStyle = useCallback(
     (patch: Partial<DimStyle>) => {
-      commitDocChange((d) => ({ ...d, dimStyle: { ...d.dimStyle, ...patch } }), true);
+      commitDocChange((d) => upsertDimStyle(d, { ...d.dimStyle, ...patch }, true), true);
     },
     [commitDocChange],
   );
