@@ -9473,8 +9473,6 @@
   "{n} objects on locked layers were skipped.": "{n} Objekte auf gesperrten Layern wurden übersprungen.",
   "1 object was skipped: its size is set by a variable or formula. Change it under Parameters.": "1 Objekt wurde übersprungen: Seine Größe wird durch eine Variable oder Formel bestimmt. Ändern Sie sie unter Parameter.",
   "{n} objects were skipped: their size is set by a variable or formula. Change it under Parameters.": "{n} Objekte wurden übersprungen: Ihre Größe wird durch eine Variable oder Formel bestimmt. Ändern Sie sie unter Parameter.",
-  "1 object was changed back by a geometric rule.": "1 Objekt wurde durch eine geometrische Regel zurückgesetzt.",
-  "{n} objects were changed back by geometric rules.": "{n} Objekte wurden durch geometrische Regeln zurückgesetzt.",
   "Nothing changed. The reason is in the command line.": "Nichts wurde geändert. Den Grund finden Sie in der Befehlszeile.",
   "{field} set on 1 object.": "{field} wurde für 1 Objekt gesetzt.",
   "{field} set on {n} objects.": "{field} wurde für {n} Objekte gesetzt.",
@@ -9483,5 +9481,9 @@
   "{field} cannot be negative.": "{field} darf nicht negativ sein.",
   "{field} cannot be 0.": "{field} darf nicht 0 sein.",
   "Precision must be a whole number from 0 to 8.": "Die Genauigkeit muss eine ganze Zahl von 0 bis 8 sein.",
-  "Mixed selection: choose one type in the list above to edit its sizes.": "Gemischte Auswahl: Wählen Sie oben in der Liste einen Typ, um seine Maße zu ändern."
+  "Mixed selection: choose one type in the list above to edit its sizes.": "Gemischte Auswahl: Wählen Sie oben in der Liste einen Typ, um seine Maße zu ändern.",
+  "1 object was changed back by a constraint.": "1 Objekt wurde durch eine Abhängigkeit zurückgesetzt.",
+  "{n} objects were changed back by constraints.": "{n} Objekte wurden durch Abhängigkeiten zurückgesetzt.",
+  "1 object has a diameter or radius constraint: the constraint now has the new value.": "1 Objekt hat eine Durchmesser- oder Radiusabhängigkeit: Die Abhängigkeit hat jetzt den neuen Wert.",
+  "{n} objects have diameter or radius constraints: the constraints now have the new value.": "{n} Objekte haben Durchmesser- oder Radiusabhängigkeiten: Die Abhängigkeiten haben jetzt den neuen Wert."
 }

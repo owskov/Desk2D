@@ -9521,8 +9521,6 @@
   "{n} objects on locked layers were skipped.": "Kilitli katmanlardaki {n} nesne atlandı.",
   "1 object was skipped: its size is set by a variable or formula. Change it under Parameters.": "1 nesne atlandı: boyutu bir değişken veya formülle belirleniyor. Bunu Parametreler altında değiştirin.",
   "{n} objects were skipped: their size is set by a variable or formula. Change it under Parameters.": "{n} nesne atlandı: boyutları bir değişken veya formülle belirleniyor. Bunu Parametreler altında değiştirin.",
-  "1 object was changed back by a geometric rule.": "1 nesne bir geometrik kural tarafından geri alındı.",
-  "{n} objects were changed back by geometric rules.": "{n} nesne geometrik kurallar tarafından geri alındı.",
   "Nothing changed. The reason is in the command line.": "Hiçbir şey değiştirilmedi. Nedeni komut satırında yazıyor.",
   "{field} set on 1 object.": "{field} 1 nesneye uygulandı.",
   "{field} set on {n} objects.": "{field} {n} nesneye uygulandı.",
@@ -9531,5 +9529,9 @@
   "{field} cannot be negative.": "{field} negatif olamaz.",
   "{field} cannot be 0.": "{field} 0 olamaz.",
   "Precision must be a whole number from 0 to 8.": "Hassasiyet 0 ile 8 arasında bir tam sayı olmalıdır.",
-  "Mixed selection: choose one type in the list above to edit its sizes.": "Karışık seçim: boyutlarını değiştirmek için yukarıdaki listeden bir tür seçin."
+  "Mixed selection: choose one type in the list above to edit its sizes.": "Karışık seçim: boyutlarını değiştirmek için yukarıdaki listeden bir tür seçin.",
+  "1 object was changed back by a constraint.": "1 nesne bir kısıtlama tarafından geri alındı.",
+  "{n} objects were changed back by constraints.": "{n} nesne kısıtlamalar tarafından geri alındı.",
+  "1 object has a diameter or radius constraint: the constraint now has the new value.": "1 nesnenin çap veya yarıçap kısıtlaması var: kısıtlama artık yeni değere sahip.",
+  "{n} objects have diameter or radius constraints: the constraints now have the new value.": "{n} nesnenin çap veya yarıçap kısıtlaması var: kısıtlamalar artık yeni değere sahip."
 }

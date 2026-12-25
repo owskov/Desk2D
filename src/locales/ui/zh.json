@@ -9522,8 +9522,6 @@
   "{n} objects on locked layers were skipped.": "已跳过锁定图层上的 {n} 个对象。",
   "1 object was skipped: its size is set by a variable or formula. Change it under Parameters.": "已跳过 1 个对象：其大小由变量或公式决定。请在“参数”中修改。",
   "{n} objects were skipped: their size is set by a variable or formula. Change it under Parameters.": "已跳过 {n} 个对象：其大小由变量或公式决定。请在“参数”中修改。",
-  "1 object was changed back by a geometric rule.": "1 个对象被几何规则改回。",
-  "{n} objects were changed back by geometric rules.": "{n} 个对象被几何规则改回。",
   "Nothing changed. The reason is in the command line.": "未做任何更改。原因见命令行。",
   "{field} set on 1 object.": "已为 1 个对象设置{field}。",
   "{field} set on {n} objects.": "已为 {n} 个对象设置{field}。",
@@ -9532,5 +9530,9 @@
   "{field} cannot be negative.": "{field}不能为负数。",
   "{field} cannot be 0.": "{field}不能为 0。",
   "Precision must be a whole number from 0 to 8.": "精度必须是 0 到 8 之间的整数。",
-  "Mixed selection: choose one type in the list above to edit its sizes.": "混合选择：在上方列表中选择一种类型以编辑其尺寸。"
+  "Mixed selection: choose one type in the list above to edit its sizes.": "混合选择：在上方列表中选择一种类型以编辑其尺寸。",
+  "1 object was changed back by a constraint.": "1 个对象被约束改回。",
+  "{n} objects were changed back by constraints.": "{n} 个对象被约束改回。",
+  "1 object has a diameter or radius constraint: the constraint now has the new value.": "1 个对象有直径或半径约束：该约束现已使用新值。",
+  "{n} objects have diameter or radius constraints: the constraints now have the new value.": "{n} 个对象有直径或半径约束：这些约束现已使用新值。"
 }

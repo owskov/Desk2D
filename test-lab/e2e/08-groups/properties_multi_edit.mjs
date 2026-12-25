@@ -187,7 +187,10 @@ export default {
         assert(sel.length === 7, `Filter: CIRCLE must leave the 7 circles selected (got ${sel.length})`);
         assert((await filterBox.inputValue()) === 'circle', `The filter must stay on CIRCLE, got "${await filterBox.inputValue()}"`);
         const shown = (await filterBox.locator('option:checked').textContent())?.trim();
-        assert(/CIRCLE \(7\)/.test(shown ?? ''), `Filter shows "${shown}"`);
+        // Type names are shown in the user's language ("Circle"), not as DXF names ("CIRCLE").
+        assert(/Circle \(7\)/.test(shown ?? ''), `Filter shows "${shown}"`);
+        const options = await filterBox.locator('option').allTextContents();
+        assert(!options.some((o) => /CIRCLE|POLYLINE|INSERT|HATCH|DIMENSION|MTEXT/.test(o)), `No DXF type names in the filter: ${options.join(' | ')}`);
         assert(await field('Diameter').isVisible(), 'Diameter must be shown for 7 circles');
         assert((await field('Diameter').inputValue()) === '8', `Shared diameter 8 expected, got "${await field('Diameter').inputValue()}"`);
         // "All" brings the whole selection back.
@@ -256,9 +259,22 @@ export default {
         msg = (await notice.textContent())?.trim() ?? '';
         assert(/Diameter must be greater than 0/.test(msg), `-3 must be explained: "${msg}"`);
         await field('Diameter').click();
+        // Going back into the field clears the old message, so it cannot be read as the answer to new text.
+        assert(!(await notice.isVisible().catch(() => false)), 'Focusing the field must clear the old "greater than 0" message');
         await page.keyboard.press('Control+a');
         await page.keyboard.type('abc');
         assert(!/abc/.test(await field('Diameter').inputValue()), 'Letters are not accepted in a number field');
+        await page.keyboard.press('Control+a');
+        await page.keyboard.press('Backspace');
+        await page.keyboard.press('Enter');
+        msg = (await notice.isVisible().catch(() => false)) ? ((await notice.textContent()) ?? '') : '';
+        assert(!/greater than 0/.test(msg), `An empty field must not say "greater than 0": "${msg}"`);
+        await field('Diameter').click();
+        await page.keyboard.press('Control+a');
+        await page.keyboard.type('-');
+        await page.keyboard.press('Enter');
+        msg = (await notice.textContent())?.trim() ?? '';
+        assert(/Diameter must be a number/.test(msg), `Text that is not a number must say so: "${msg}"`);
         await page.keyboard.press('Escape');
         assert((await undoDepth()) === depth, 'Rejected values must not change anything');
         assert((await ofType('circle')).every((c) => near(c.radius, 4)), 'Holes must stay Ø8');
@@ -357,11 +373,13 @@ export default {
         await typeInto(field('Diameter'), '9');
         const one = (await ofType('circle')).find((c) => c.id === hole.id);
         assert(near(one.radius, 4.5), `One ruled hole must keep Ø9, got Ø${one.radius * 2}`);
+        assert(/1 object has a diameter or radius constraint/.test((await notice.textContent()) ?? ''), 'The constraint change must be told (one hole)');
         await windowSelectAll();
         await filterTo('circle');
         await typeInto(field('Diameter'), '12');
         const after = (await ofType('circle')).find((c) => c.id === hole.id);
         assert(near(after.radius, 6), `The ruled hole must keep Ø12, got Ø${after.radius * 2}`);
+        assert(/1 object has a diameter or radius constraint/.test((await notice.textContent()) ?? ''), 'The constraint change must be told (all holes)');
         const rule2 = ((await docNow()).constraints ?? []).find((c) => c.id === rule.id);
         assert(rule2 && near(Number(rule2.expression ?? rule2.targetValue), 12), `The rule must take the new value: ${JSON.stringify(rule2)}`);
         await undoTo(depth0);

@@ -70,6 +70,7 @@ describe('Properties with several objects selected', () => {
     const doc = docWith([circle('a', 0, 4), circle('b', 20, 4)], [rule, plain]);
     const res = applyMultiEdit(doc, new Set(['a', 'b']), setRadius(5.25), opts(doc));
     expect(res.changed).toBe(2);
+    expect(res.rulesUpdated).toBe(2);
     const [r1, r2] = res.doc!.constraints!;
     expect(r1).toMatchObject({ expression: '10.5', targetValue: 10.5 });
     expect(r2).toMatchObject({ targetValue: 5.25 });
@@ -81,7 +82,7 @@ describe('Properties with several objects selected', () => {
     const byFormula: ParametricConstraint = { id: 'r2', category: 'dimensional', kind: 'radius', entityIds: ['b'], expression: 'D/2' };
     const doc = docWith([circle('a', 0, 4), circle('b', 20, 4), circle('c', 40, 4)], [byVar, byFormula]);
     const res = applyMultiEdit(doc, new Set(['a', 'b', 'c']), setRadius(6), opts(doc));
-    expect(res).toMatchObject({ changed: 1, driven: 2 });
+    expect(res).toMatchObject({ changed: 1, driven: 2, rulesUpdated: 0 });
     expect(res.doc!.constraints).toEqual([byVar, byFormula]);
     expect((res.doc!.entities as CircleEntity[]).map((e) => e.radius)).toEqual([4, 4, 6]);
   });

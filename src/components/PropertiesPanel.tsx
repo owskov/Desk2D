@@ -40,6 +40,8 @@ import { trFmt } from '@core/i18n';
 import { spaceEntities } from '@core/spaceEntities';
 import { dockCloseTitle } from './dockCloseTitle';
 import { CommitNumberInput } from './NumberInput';
+import { commitNumberDraft } from './numberInputModel';
+import { entityTypeName } from '@parametric/index';
 import {
   applyMultiEdit,
   countReverted,
@@ -55,6 +57,9 @@ import {
  * Commit numeric property edits on blur / Enter / arrow step so typing "125" creates 1 undo entry, not 3!
  * "12,5" and "12.5" give 12.5 in every UI language; Escape and an empty or unfinished field keep the stored value.
  */
+/** Object types with a translated name (entityTypeName); others keep their DXF name. */
+const NAMED_TYPES = new Set(['line', 'circle', 'arc', 'polyline', 'point', 'ellipse', 'spline', 'text', 'insert', 'hatch', 'dimension']);
+
 const DraftNumberInput: React.FC<{
   /** null: the selected objects hold different values (the field is empty and shows `placeholder`). */
   value: number | null;
@@ -63,12 +68,20 @@ const DraftNumberInput: React.FC<{
   placeholder?: string;
   disabled?: boolean;
   onCommit: (v: number) => void;
-}> = ({ value, step, label, placeholder, disabled, onCommit }) => (
+  onFocus?: () => void;
+  /** The field was left holding text that is not a number (a paste such as "12 mm"); nothing was committed. */
+  onNotANumber?: () => void;
+}> = ({ value, step, label, placeholder, disabled, onCommit, onFocus, onNotANumber }) => (
   <CommitNumberInput
     aria-label={label}
     step={step}
     disabled={disabled}
     placeholder={placeholder}
+    onFocus={onFocus}
+    onBlur={(e) => {
+      const text = e.currentTarget.value.trim();
+      if (onNotANumber && text !== '' && commitNumberDraft(text) === null) onNotANumber();
+    }}
     value={value === null ? null : Number(value.toFixed(4))}
     cancelOnEscape
     onCommit={(v) => {
@@ -142,6 +155,13 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   // A click on the word next to a checkbox (Closed, Bold, End Caps …) works like a click on the box.
   const checkUid = useId();
   const da = uiLang === 'da';
+  // Object type in the user's language ("Kreis", "Block"); types without a translated name keep their DXF name.
+  const typeLabel = (t: string) => {
+    if (t === 'mtext') return tr('Multiline Text', 'cmdLabel');
+    if (!NAMED_TYPES.has(t)) return t.toUpperCase();
+    const n = entityTypeName(t, uiLang);
+    return n.charAt(0).toLocaleUpperCase(uiLang) + n.slice(1);
+  };
   const [newPropKey, setNewPropKey] = useState('');
   const [newPropVal, setNewPropVal] = useState('');
   const [propNotice, setPropNotice] = useState<string | null>(null);
@@ -270,10 +290,13 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     const skipped = (res: typeof pre, reverted = 0) => {
       const parts: string[] = [];
       if (res.locked) parts.push(plural(res.locked, '1 object on a locked layer was skipped.', '{n} objects on locked layers were skipped.'));
+      if (res.rulesUpdated) parts.push(plural(res.rulesUpdated,
+        '1 object has a diameter or radius constraint: the constraint now has the new value.',
+        '{n} objects have diameter or radius constraints: the constraints now have the new value.'));
       if (res.driven) parts.push(plural(res.driven,
         '1 object was skipped: its size is set by a variable or formula. Change it under Parameters.',
         '{n} objects were skipped: their size is set by a variable or formula. Change it under Parameters.'));
-      if (reverted) parts.push(plural(reverted, '1 object was changed back by a geometric rule.', '{n} objects were changed back by geometric rules.'));
+      if (reverted) parts.push(plural(reverted, '1 object was changed back by a constraint.', '{n} objects were changed back by constraints.'));
       return parts;
     };
     if (!pre.doc) {
@@ -290,7 +313,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
       const kept = pre.changed - reverted;
       const parts = skipped(pre, reverted);
       if (kept > 0 && (many || parts.length)) parts.unshift(plural(kept, '{field} set on 1 object.', '{field} set on {n} objects.', { field }));
-      setNotice(parts.length ? { text: parts.join(' '), error: pre.locked + pre.driven + reverted > 0 } : null);
+      setNotice(parts.length ? { text: parts.join(' '), error: pre.locked + pre.driven + pre.rulesUpdated + reverted > 0 } : null);
     };
     if (onUpdateDoc) {
       onUpdateDoc((d) => run(d).doc ?? d, { onOutcome: report });
@@ -320,6 +343,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
           step={step}
           label={shown}
           disabled={targetsLocked}
+          onFocus={() => setNotice(null)}
+          onNotANumber={() => setNotice({ text: trFmt('{field} must be a number.', { field: shown }, uiLang), error: true })}
           onCommit={(v) => {
             const err = numberRuleError(rule, v);
             if (err) {
@@ -639,7 +664,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
           <>
             <div className="prop-selection-header">
               <strong>
-                {single ? single.type.toUpperCase() : trFmt("Selection ({v0})", { v0: selected.length }, uiLang)}
+                {single ? typeLabel(single.type) : trFmt("Selection ({v0})", { v0: selected.length }, uiLang)}
               </strong>
               {(selected.length > 1 || filterShown) && (
                 <select
@@ -662,7 +687,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   <option value="ALL">{tr("All (")}{filterShown ? spaceObjects.filter((x) => filterShown.from.has(x.id)).length : selected.length})</option>
                   {Array.from(typeCounts.entries()).map(([t, c]) => (
                     <option key={t} value={t}>
-                      {tr("Filter:")} {t.toUpperCase()} ({c})
+                      {tr("Filter:")} {typeLabel(t)} ({c})
                     </option>
                   ))}
                 </select>

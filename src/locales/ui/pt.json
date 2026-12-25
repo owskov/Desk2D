@@ -9473,8 +9473,6 @@
   "{n} objects on locked layers were skipped.": "{n} objetos em camadas bloqueadas foram ignorados.",
   "1 object was skipped: its size is set by a variable or formula. Change it under Parameters.": "1 objeto foi ignorado: o tamanho dele é definido por uma variável ou fórmula. Altere-a em Parâmetros.",
   "{n} objects were skipped: their size is set by a variable or formula. Change it under Parameters.": "{n} objetos foram ignorados: o tamanho deles é definido por uma variável ou fórmula. Altere-a em Parâmetros.",
-  "1 object was changed back by a geometric rule.": "1 objeto foi revertido por uma regra geométrica.",
-  "{n} objects were changed back by geometric rules.": "{n} objetos foram revertidos por regras geométricas.",
   "Nothing changed. The reason is in the command line.": "Nada foi alterado. O motivo aparece na linha de comando.",
   "{field} set on 1 object.": "{field} definido em 1 objeto.",
   "{field} set on {n} objects.": "{field} definido em {n} objetos.",
@@ -9483,5 +9481,9 @@
   "{field} cannot be negative.": "{field} não pode ser negativo.",
   "{field} cannot be 0.": "{field} não pode ser 0.",
   "Precision must be a whole number from 0 to 8.": "A precisão deve ser um número inteiro de 0 a 8.",
-  "Mixed selection: choose one type in the list above to edit its sizes.": "Seleção mista: escolha um tipo na lista acima para alterar as medidas."
+  "Mixed selection: choose one type in the list above to edit its sizes.": "Seleção mista: escolha um tipo na lista acima para alterar as medidas.",
+  "1 object was changed back by a constraint.": "1 objeto foi revertido por uma restrição.",
+  "{n} objects were changed back by constraints.": "{n} objetos foram revertidos por restrições.",
+  "1 object has a diameter or radius constraint: the constraint now has the new value.": "1 objeto tem uma restrição de diâmetro ou raio: a restrição agora tem o novo valor.",
+  "{n} objects have diameter or radius constraints: the constraints now have the new value.": "{n} objetos têm restrições de diâmetro ou raio: as restrições agora têm o novo valor."
 }

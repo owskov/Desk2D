@@ -9473,8 +9473,6 @@
   "{n} objects on locked layers were skipped.": "{n} objecten op vergrendelde lagen zijn overgeslagen.",
   "1 object was skipped: its size is set by a variable or formula. Change it under Parameters.": "1 object is overgeslagen: de grootte wordt bepaald door een variabele of formule. Wijzig die onder Parameters.",
   "{n} objects were skipped: their size is set by a variable or formula. Change it under Parameters.": "{n} objecten zijn overgeslagen: hun grootte wordt bepaald door een variabele of formule. Wijzig die onder Parameters.",
-  "1 object was changed back by a geometric rule.": "1 object is door een geometrische regel teruggezet.",
-  "{n} objects were changed back by geometric rules.": "{n} objecten zijn door geometrische regels teruggezet.",
   "Nothing changed. The reason is in the command line.": "Er is niets gewijzigd. De reden staat in de opdrachtregel.",
   "{field} set on 1 object.": "{field} ingesteld voor 1 object.",
   "{field} set on {n} objects.": "{field} ingesteld voor {n} objecten.",
@@ -9483,5 +9481,9 @@
   "{field} cannot be negative.": "{field} kan niet negatief zijn.",
   "{field} cannot be 0.": "{field} kan niet 0 zijn.",
   "Precision must be a whole number from 0 to 8.": "Precisie moet een geheel getal van 0 tot 8 zijn.",
-  "Mixed selection: choose one type in the list above to edit its sizes.": "Gemengde selectie: kies één type in de lijst hierboven om de maten te wijzigen."
+  "Mixed selection: choose one type in the list above to edit its sizes.": "Gemengde selectie: kies één type in de lijst hierboven om de maten te wijzigen.",
+  "1 object was changed back by a constraint.": "1 object is door een beperking teruggezet.",
+  "{n} objects were changed back by constraints.": "{n} objecten zijn door beperkingen teruggezet.",
+  "1 object has a diameter or radius constraint: the constraint now has the new value.": "1 object heeft een diameter- of straalbeperking: de beperking heeft nu de nieuwe waarde.",
+  "{n} objects have diameter or radius constraints: the constraints now have the new value.": "{n} objecten hebben diameter- of straalbeperkingen: de beperkingen hebben nu de nieuwe waarde."
 }

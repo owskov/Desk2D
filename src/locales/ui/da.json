@@ -9513,8 +9513,6 @@
   "{n} objects on locked layers were skipped.": "{n} objekter på låste lag blev sprunget over.",
   "1 object was skipped: its size is set by a variable or formula. Change it under Parameters.": "1 objekt blev sprunget over: dets størrelse styres af en variabel eller formel. Ret den under Parametre.",
   "{n} objects were skipped: their size is set by a variable or formula. Change it under Parameters.": "{n} objekter blev sprunget over: deres størrelse styres af en variabel eller formel. Ret den under Parametre.",
-  "1 object was changed back by a geometric rule.": "1 objekt blev ændret tilbage af en geometrisk regel.",
-  "{n} objects were changed back by geometric rules.": "{n} objekter blev ændret tilbage af geometriske regler.",
   "Nothing changed. The reason is in the command line.": "Intet blev ændret. Årsagen står i kommandolinjen.",
   "{field} set on 1 object.": "{field} er sat på 1 objekt.",
   "{field} set on {n} objects.": "{field} er sat på {n} objekter.",
@@ -9523,5 +9521,9 @@
   "{field} cannot be negative.": "{field} kan ikke være negativ.",
   "{field} cannot be 0.": "{field} kan ikke være 0.",
   "Precision must be a whole number from 0 to 8.": "Præcision skal være et helt tal fra 0 til 8.",
-  "Mixed selection: choose one type in the list above to edit its sizes.": "Blandet valg: vælg én type i listen ovenfor for at rette dens mål."
+  "Mixed selection: choose one type in the list above to edit its sizes.": "Blandet valg: vælg én type i listen ovenfor for at rette dens mål.",
+  "1 object was changed back by a constraint.": "1 objekt blev ændret tilbage af en binding.",
+  "{n} objects were changed back by constraints.": "{n} objekter blev ændret tilbage af bindinger.",
+  "1 object has a diameter or radius constraint: the constraint now has the new value.": "1 objekt har en diameter- eller radiusbinding: bindingen har nu den nye værdi.",
+  "{n} objects have diameter or radius constraints: the constraints now have the new value.": "{n} objekter har diameter- eller radiusbindinger: bindingerne har nu den nye værdi."
 }

@@ -9473,8 +9473,6 @@
   "{n} objects on locked layers were skipped.": "{n} objekt på låsta lager hoppades över.",
   "1 object was skipped: its size is set by a variable or formula. Change it under Parameters.": "1 objekt hoppades över: dess storlek styrs av en variabel eller formel. Ändra den under Parametrar.",
   "{n} objects were skipped: their size is set by a variable or formula. Change it under Parameters.": "{n} objekt hoppades över: deras storlek styrs av en variabel eller formel. Ändra den under Parametrar.",
-  "1 object was changed back by a geometric rule.": "1 objekt ändrades tillbaka av en geometrisk regel.",
-  "{n} objects were changed back by geometric rules.": "{n} objekt ändrades tillbaka av geometriska regler.",
   "Nothing changed. The reason is in the command line.": "Inget ändrades. Orsaken står på kommandoraden.",
   "{field} set on 1 object.": "{field} har satts på 1 objekt.",
   "{field} set on {n} objects.": "{field} har satts på {n} objekt.",
@@ -9483,5 +9481,9 @@
   "{field} cannot be negative.": "{field} kan inte vara negativ.",
   "{field} cannot be 0.": "{field} kan inte vara 0.",
   "Precision must be a whole number from 0 to 8.": "Precision måste vara ett heltal från 0 till 8.",
-  "Mixed selection: choose one type in the list above to edit its sizes.": "Blandat urval: välj en typ i listan ovan för att ändra dess mått."
+  "Mixed selection: choose one type in the list above to edit its sizes.": "Blandat urval: välj en typ i listan ovan för att ändra dess mått.",
+  "1 object was changed back by a constraint.": "1 objekt ändrades tillbaka av ett villkor.",
+  "{n} objects were changed back by constraints.": "{n} objekt ändrades tillbaka av villkor.",
+  "1 object has a diameter or radius constraint: the constraint now has the new value.": "1 objekt har ett diameter- eller radievillkor: villkoret har nu det nya värdet.",
+  "{n} objects have diameter or radius constraints: the constraints now have the new value.": "{n} objekt har diameter- eller radievillkor: villkoren har nu det nya värdet."
 }

@@ -88,6 +88,8 @@ export interface MultiEditResult {
   unchanged: number;
   locked: number;
   driven: number;
+  /** Changed objects whose radius / diameter constraint took the new value. */
+  rulesUpdated: number;
   /** Ids of the objects that were changed. */
   changedIds: Set<string>;
 }
@@ -111,7 +113,7 @@ export function applyMultiEdit(
   patch: (e: CadEntity) => CadEntity,
   opts: MultiEditOptions,
 ): MultiEditResult {
-  const result: MultiEditResult = { doc: null, changed: 0, unchanged: 0, locked: 0, driven: 0, changedIds: new Set() };
+  const result: MultiEditResult = { doc: null, changed: 0, unchanged: 0, locked: 0, driven: 0, rulesUpdated: 0, changedIds: new Set() };
   const next = new Map<string, CadEntity>();
   // Size rules per object, only looked up when the edit changes a radius and the drawing has rules.
   const rules = opts.radiusOf && (doc.constraints?.length ?? 0) > 0 ? doc.constraints! : null;
@@ -150,6 +152,7 @@ export function applyMultiEdit(
           const value = Number((c.kind === 'diameter' ? r * 2 : r).toPrecision(12));
           ruleUpdates.set(c.id, { ...c, ...(c.expression?.trim() ? { expression: String(value) } : {}), targetValue: value });
         }
+        result.rulesUpdated++;
       }
     }
     next.set(e.id, n);
@@ -164,7 +167,7 @@ export function applyMultiEdit(
 }
 
 /**
- * After the commit: how many of the changed objects do not hold the new value (a geometric rule changed them back),
+ * After the commit: how many of the changed objects do not hold the new value (a constraint changed them back),
  * so the panel never reports a change that did not stick.
  */
 export function countReverted(finalDoc: CadDocument, changedIds: ReadonlySet<string>, patch: (e: CadEntity) => CadEntity): number {

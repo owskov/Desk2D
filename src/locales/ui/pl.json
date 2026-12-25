@@ -9473,8 +9473,6 @@
   "{n} objects on locked layers were skipped.": "Pominięto obiekty na zablokowanych warstwach: {n}.",
   "1 object was skipped: its size is set by a variable or formula. Change it under Parameters.": "Pominięto 1 obiekt: jego rozmiar określa zmienna lub formuła. Zmień ją w sekcji Parametry.",
   "{n} objects were skipped: their size is set by a variable or formula. Change it under Parameters.": "Pominięte obiekty: {n}. Ich rozmiar określa zmienna lub formuła. Zmień ją w sekcji Parametry.",
-  "1 object was changed back by a geometric rule.": "Reguła geometryczna przywróciła poprzedni stan 1 obiektu.",
-  "{n} objects were changed back by geometric rules.": "Reguły geometryczne przywróciły poprzedni stan obiektów: {n}.",
   "Nothing changed. The reason is in the command line.": "Nic nie zmieniono. Przyczyna jest widoczna w wierszu poleceń.",
   "{field} set on 1 object.": "Ustawiono {field} dla 1 obiektu.",
   "{field} set on {n} objects.": "Ustawiono {field} dla {n} obiektów.",
@@ -9483,5 +9481,9 @@
   "{field} cannot be negative.": "{field}: wartość nie może być ujemna.",
   "{field} cannot be 0.": "{field}: wartość nie może wynosić 0.",
   "Precision must be a whole number from 0 to 8.": "Dokładność musi być liczbą całkowitą od 0 do 8.",
-  "Mixed selection: choose one type in the list above to edit its sizes.": "Zaznaczenie mieszane: wybierz jeden typ z listy powyżej, aby zmienić jego wymiary."
+  "Mixed selection: choose one type in the list above to edit its sizes.": "Zaznaczenie mieszane: wybierz jeden typ z listy powyżej, aby zmienić jego wymiary.",
+  "1 object was changed back by a constraint.": "Wiązanie przywróciło poprzedni stan 1 obiektu.",
+  "{n} objects were changed back by constraints.": "Wiązania przywróciły poprzedni stan obiektów: {n}.",
+  "1 object has a diameter or radius constraint: the constraint now has the new value.": "1 obiekt ma wiązanie średnicy lub promienia: wiązanie ma teraz nową wartość.",
+  "{n} objects have diameter or radius constraints: the constraints now have the new value.": "Obiekty z wiązaniem średnicy lub promienia: {n}. Wiązania mają teraz nową wartość."
 }
