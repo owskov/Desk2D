@@ -154,6 +154,7 @@ import {
   type FeatureGroupSpec,
   isFeatureEnabled,
   isReservedDashLayerToken,
+  dashCommandName,
   Layer,
   LAYER_HANDLE_PREFIX,
   layerMerge,
@@ -295,6 +296,7 @@ import {
   attributeDefaultValues,
 } from '@core/index';
 import { pdfUnderlaysInDrawing } from '@core/pdfUnderlayExchange';
+import { fillLinkedImages, linkedImageNames, missingImageFiles } from '@core/imageExchange';
 import { previewGateButtonLabel, previewGateLogLine, previewGateSummary } from '@core/previewGate';
 import { doubleClickEditFor, type DoubleClickEdit } from '@core/doubleClickEdit';
 import { prepareImportedScene } from './libs/core/entityOps';
@@ -461,6 +463,7 @@ import {
   refreshGradientState,
 } from './engine/v3Commands';
 import { annotationLayerFor, cancelPlaceEntities, createVerbFirstPickState, PLACE_ENTITIES_CMD, tableLayerFor } from './engine/annotatePlacement';
+import { createPastePlacementState, PASTE_PLACE_CMD, PASTEORIG_SAME_DRAWING, type PastePlacement } from './engine/pastePlacement';
 import { gapMarksStale, withoutGapMarks } from './engine/hatchGapMarks';
 import { clearDialogDraft } from './components/dialogDrafts';
 import { createXrefPlaceState, type WBlockRequest } from './engine/blockXrefCommands';
@@ -492,7 +495,7 @@ import {
 import { SymbolPalettePanel } from './components/SymbolLibraryPanel';
 import { isToolPanelId, type ToolPanelId } from './components/ToolDock';
 import { QuickCalcPanel, ToolDockHost } from './components/Wave1ToolPanels';
-import { CommandOutcomeBar, type CommandOutcomeBanner } from './components/CommandOutcomeBar';
+import { CommandOutcomeBar, type CommandOutcomeAction, type CommandOutcomeBanner } from './components/CommandOutcomeBar';
 import { AcademyPanel } from './components/AcademyPanel';
 import { ConfirmDialog, type ConfirmDialogRequest } from './components/ConfirmDialog';
 import { CommaChoiceDialog } from './components/CommaChoiceDialog';
@@ -501,6 +504,7 @@ import { batchNotice, browserDownloadNote, copyWarning, dxfExportNotes, dwgLossQ
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
 import { installMouseFocusMarker, isMouseFocusedPanelControl, isPanelButton } from './libs/ui/mouseFocus';
 import { historyJoin, historyLine } from '@core/historyMessage';
+import { lockedRefusalLine, lockedSkippedLine, splitLocked, unlockedLayersLine, unlockLayers, type LockedSplit } from '@core/lockedLayers';
 import { commandHistoryLine, drawingCounts, languageSwitchedLine, purgeFoundText } from '@core/commandDisplay';
 import { openReplacementsLine, pastedReplacementsLine, pasteNameCaseParts, type OpenReplacements } from '@core/openReplacements';
 import { addPastedTables } from '@core/pasteTables';
@@ -867,7 +871,6 @@ interface ClipboardPayload {
   units?: ClipboardUnits;
   /** Linetype lengths of the drawing the objects came from (linjetype-skala-03). */
   linetypes?: ClipboardLinetypes;
-  pasteCount: number;
 }
 
 /** Name for a new blank tab in the user's language (Drawing1, Tegning1 …), skipping names already open. */
@@ -921,6 +924,26 @@ async function captureOpenedSourceFileBytes(file: File | DesktopDxf): Promise<Ca
     truncatedReason: 'File exceeds 12 MB auto-capture limit (attach manually if needed)',
     unavailableReason: 'too-large',
   };
+}
+
+/** Pictures dropped with drawings (billede-i-dxf-01): by lower-case name, and those a drawing has already taken. */
+interface BatchPictures { files: Map<string, File>; used: Set<string> }
+
+/** Show each picture file that came with the drawing in the images that link to it; marks those files as taken. */
+async function fillFromBatchPictures(doc: CadDocument, batch: BatchPictures): Promise<CadDocument> {
+  for (const name of linkedImageNames(doc)) if (batch.files.has(name)) batch.used.add(name);
+  for (const name of missingImageFiles(doc)) {
+    const picture = batch.files.get(name.toLowerCase());
+    if (!picture) continue;
+    const dataUrl = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => resolve('');
+      reader.readAsDataURL(picture);
+    });
+    if (/^data:image\//i.test(dataUrl)) doc = fillLinkedImages(doc, name, dataUrl).doc;
+  }
+  return doc;
 }
 
 function makeFreshTab(
@@ -1530,6 +1553,8 @@ export const App: React.FC = () => {
   const [plotMemory] = useState(() => new PlotChoiceMemory());
   const [uxOverlay, setUxOverlay] = useState<UxCanvasOverlay | null>(null);
   const [commandOutcome, setCommandOutcome] = useState<CommandOutcomeBanner | null>(null);
+  /** Set below once the outcome bar helpers exist; Ctrl+X (declared earlier) uses it (laast-lag-besked-01). */
+  const showLockedRefusalRef = useRef<((cmd: string, split: Pick<LockedSplit, 'locked' | 'layers'>) => void) | null>(null);
   const outcomeSeqRef = useRef(0);
   const [confirmRequest, setConfirmRequest] = useState<ConfirmDialogRequest | null>(null);
   const rightDockBeforeToolRef = useRef<{ layers: boolean; symbols: boolean }>({ layers: false, symbols: false });
@@ -1988,6 +2013,8 @@ export const App: React.FC = () => {
   }>({ open: false, position: null, anchorRect: null, targetTabIdx: null });
 
   const tabsRef = useRef(tabs);
+  // billede-i-dxf-01: picture files opened or dropped together with drawings, by lower-case name; and those a drawing used.
+  const batchPicturesRef = useRef<BatchPictures>({ files: new Map(), used: new Set() });
   tabsRef.current = tabs;
 
   // When a drawing tab goes away (close, close all/others, blank tab replaced by an opened file), drop the cached
@@ -5242,9 +5269,30 @@ export const App: React.FC = () => {
     [exportableDoc, currentTab, appendLogs, uiLang, confirmArrayCopy, downloadBlobWithUsage, askDxfLoss, saveF2dAfter],
   );
 
+  // billede-i-dxf-01: a picture file whose name a placeholder links to (a file's IMAGE) shows it in every such
+  // placeholder of the drawing instead of being placed as a new picture. True when it was used that way.
+  const fillLinkedPicture = useCallback((file: File): boolean => {
+    const wanted = file.name.toLowerCase();
+    if (!missingImageFiles(doc).some((n) => n.toLowerCase() === wanted)) return false;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || '');
+      if (!/^data:image\//i.test(dataUrl)) return;
+      const n = fillLinkedImages(doc, file.name, dataUrl).filled;
+      if (!n) return;
+      commitDocChange((d) => fillLinkedImages(d, file.name, dataUrl).doc, true);
+      const note = formatUi(tUi(n === 1 ? 'imageLink.found.one' : 'imageLink.found.many', uiLang), { n, file: file.name });
+      setFileNotice(note);
+      appendLogs([note]);
+    };
+    reader.readAsDataURL(file);
+    return true;
+  }, [doc, commitDocChange, appendLogs, uiLang]);
+
   const handleAttachImageFile = useCallback(
     (file: File) => {
       if (getAppUpdateState().status === 'installing') return;
+      if (fillLinkedPicture(file)) return;
       if (doc.activeSpace !== 'model') {
         const layoutName = doc.layouts.find((l) => l.id === doc.activeSpace)?.name ?? 'Paper Space';
         appendLogs([
@@ -5304,7 +5352,7 @@ export const App: React.FC = () => {
       };
       reader.readAsDataURL(file);
     },
-    [doc, commitDocChange, setSelectedIds, appendLogs],
+    [doc, commitDocChange, setSelectedIds, appendLogs, fillLinkedPicture],
   );
 
   const handleExportSvg = useCallback(
@@ -6747,7 +6795,6 @@ export const App: React.FC = () => {
       cutFromBedit: includesField ? fields : undefined,
       units: clipboardUnitsOf(doc.settings, currentTab.tabId),
       linetypes: clipboardLinetypesOf(doc.settings),
-      pasteCount: 0,
     });
     if (!cutSelection) appendLogs([`Copied ${ents.length} ${ents.length === 1 ? 'object' : 'objects'} to clipboard.`]);
     // Also mark the system clipboard, so a later Ctrl+V can tell whether something newer was copied elsewhere.
@@ -6768,11 +6815,14 @@ export const App: React.FC = () => {
       appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to cut base geometry.']);
       return;
     }
-    const ents = doc.entities.filter((e) => selectedIds.has(e.id) && !isEntityLocked(e, doc));
+    const split = splitLocked(doc, selectedIds);
+    const ents = split.editable;
     if (ents.length === 0) {
-      appendLogs(['CUTCLIP: No unlocked objects selected.']);
+      if (split.locked.length > 0) showLockedRefusalRef.current?.('CUTCLIP', split);
+      else appendLogs(['CUTCLIP: No unlocked objects selected.']);
       return;
     }
+    if (split.locked.length > 0) appendLogs([lockedSkippedLine('CUTCLIP', split.locked.length)]);
     handleCopyClip(ents);
     const rm = new Set(ents.map((e) => e.id));
     const erasedClones = ents.map((e) => cloneEntity(e));
@@ -6794,9 +6844,38 @@ export const App: React.FC = () => {
     appendLogs([`Cut ${ents.length} ${ents.length === 1 ? 'object' : 'objects'} to clipboard.`]);
   }, [activeCommand, doc, selectedIds, handleCopyClip, mutateTab, commitDocChange, setSelectedIds, appendLogs]);
 
+  /** Why a copy cannot be pasted here (an English history line), or the block fields it restores. Checked before the
+   *  copy goes on the cursor and again when it is pasted. `clipboard` is the copy as it will be pasted (units, names). */
+  const pasteCheck = useCallback((clipboard: ClipboardPayload): { refused: string } | { fieldIds?: Set<string> } => {
+    let fieldIds: Set<string> | undefined;
+    const cutFromBedit = clipboard.cutFromBedit;
+    if (cutFromBedit) {
+      if (currentTab.beditSession?.fields !== cutFromBedit) {
+        return { refused: 'PASTE: Paste cut block fields back into the Block Editor session they came from.' };
+      }
+      const cutFieldIds = new Set(clipboard.entities.filter((e) => cutFromBedit.has(e.id)).map((e) => e.id));
+      if (doc.entities.some((e) => cutFieldIds.has(e.id))) {
+        return { refused: 'PASTE: A field from this clipboard is already in the block. Each field name can appear once.' };
+      }
+      fieldIds = cutFieldIds;
+    }
+    if (currentTab.beditSession) {
+      const combinedBlocks = { ...doc.blocks, ...clipboard.blocks };
+      if (wouldCreateBlockCycle(combinedBlocks, currentTab.beditSession.blockName, clipboard.entities)) {
+        return { refused: `PASTE: Cannot paste objects referencing "${currentTab.beditSession.blockName}" inside its own Block Editor (circular reference).` };
+      }
+    }
+    if (doc.activeTraceId && Object.keys(clipboard.blocks).some((bName) => !doc.blocks[bName])) {
+      return { refused: 'TRACE mode active: cannot import new block definitions while in Trace. Exit Trace to paste external blocks.' };
+    }
+    return { fieldIds };
+  }, [currentTab.beditSession, doc]);
+
   // External content (DXF/SVG text from the system clipboard) keeps its coordinates and never changes Desk2D's own clipboard.
+  // Desk2D's own copy is moved by `at`, the point picked while placing it (indsaet-med-punkt-01), or not at all (PASTEORIG).
   // Coordinates are converted to this drawing's units when both drawings declare theirs (kopi-enheder-01).
-  const pasteClipboardPayload = useCallback((copied: ClipboardPayload, external = false): CadEntity[] | null => {
+  const pasteClipboardPayload = useCallback((copied: ClipboardPayload, at: PastePlacement | 'external'): CadEntity[] | null => {
+    const external = at === 'external';
     // Objects from a drawing with other units keep their real size (kopi-enheder-01). Same units: untouched.
     const unitPlan = planPasteUnits(copied.units, doc.settings, currentTab.tabId);
     // "Wall" from the other drawing uses this drawing's "WALL", as a name spelled the same does (lag-navne-store-smaa-02).
@@ -6804,39 +6883,14 @@ export const App: React.FC = () => {
     const clipboard = fittedNames.incoming;
     const nameParts = pasteNameCaseParts(fittedNames.fromHost, fittedNames.changes);
     const namesLine = nameParts.length ? historyLine('PASTE: {list}.', { list: historyJoin(nameParts, '; ') }) : null;
-    let fieldIds: Set<string> | undefined;
-    const cutFromBedit = clipboard.cutFromBedit;
-    if (cutFromBedit) {
-      if (currentTab.beditSession?.fields !== cutFromBedit) {
-        appendLogs(['PASTE: Paste cut block fields back into the Block Editor session they came from.']);
-        return null;
-      }
-      const cutFieldIds = new Set(clipboard.entities.filter((e) => cutFromBedit.has(e.id)).map((e) => e.id));
-      if (doc.entities.some((e) => cutFieldIds.has(e.id))) {
-        appendLogs(['PASTE: A field from this clipboard is already in the block. Each field name can appear once.']);
-        return null;
-      }
-      fieldIds = cutFieldIds;
-    }
-    if (currentTab.beditSession) {
-      const combinedBlocks = { ...doc.blocks, ...clipboard.blocks };
-      if (wouldCreateBlockCycle(combinedBlocks, currentTab.beditSession.blockName, clipboard.entities)) {
-        appendLogs([
-          `PASTE: Cannot paste objects referencing "${currentTab.beditSession.blockName}" inside its own Block Editor (circular reference).`,
-        ]);
-        return null;
-      }
-    }
-    const missingBlocks = Object.entries(clipboard.blocks).filter(([bName]) => !doc.blocks[bName]);
-    if (doc.activeTraceId && missingBlocks.length > 0) {
-      appendLogs([
-        'TRACE mode active: cannot import new block definitions while in Trace. Exit Trace to paste external blocks.',
-      ]);
+    const check = pasteCheck(clipboard);
+    if ('refused' in check) {
+      appendLogs([check.refused]);
       return null;
     }
-    const nextPasteIdx = clipboard.pasteCount + 1;
-    const step = doc.settings.gridSpacing || 20;
-    const offset = external ? 0 : step * nextPasteIdx;
+    const fieldIds = check.fieldIds;
+    const dx = external ? 0 : at.dx;
+    const dy = external ? 0 : at.dy;
 
     // linjetype-skala-03: dashes keep their length as far as this drawing's linetype rule allows (else one line says so).
     const samePasteTab = copied.units?.sourceKey !== undefined && copied.units.sourceKey === currentTab.tabId;
@@ -6847,9 +6901,8 @@ export const App: React.FC = () => {
     const withLtscale = <E extends CadEntity>(e: E): E => (ltFactor === 1 ? e : { ...e, ltscale: (e.ltscale > 0 ? e.ltscale : 1) * ltFactor });
 
     // Shared clone+remap: remaps associative refs within pasted set, drops refs to unpasted originals, and assigns fresh groupIds!
-    const pasted = cloneEntitySetWithRemap(clipboard.entities, (e) => withLtscale(translateEntity(cloneEntity(e, false), offset, offset)), fieldIds);
+    const pasted = cloneEntitySetWithRemap(clipboard.entities, (e) => withLtscale(translateEntity(cloneEntity(e, false), dx, dy)), fieldIds);
 
-    if (!external) setClipboard((prev) => (prev ? { ...prev, pasteCount: nextPasteIdx } : null));
     commitDocChange((d) => {
       if (d.activeTraceId) return { ...d, entities: [...d.entities, ...pasted] };
       // A name the drawing has, in any letter case, is the drawing's (lag-navne-store-smaa-02); new blocks get the
@@ -6881,8 +6934,9 @@ export const App: React.FC = () => {
     } else {
       appendLogs([`Pasted ${pasted.length} ${pasted.length === 1 ? 'object' : 'objects'} into active Trace.`, ...unitLine]);
     }
-    // Desk2D's own objects keep their coordinates (plus the paste offset). In another drawing they can land outside
-    // the view, which looks like nothing happened: then move the view to them. DXF/SVG text frames its own result.
+    // Desk2D's own objects land where they were placed; a typed point or PASTEORIG can be outside the view, which
+    // looks like nothing happened: then move the view to them. A copy placed partly outside the view stays as the user
+    // put it (the view does not jump). DXF/SVG text frames its own result.
     if (!external && doc.activeSpace === 'model' && (!doc.tiledVports || doc.tiledVports === 'single')) {
       // The objects' own extents (boundsOfEntities adds margin and context, which would count as "outside").
       const pastedDoc = { ...doc, blocks: { ...clipboard.blocks, ...doc.blocks }, entities: pasted };
@@ -6898,8 +6952,8 @@ export const App: React.FC = () => {
         const cam = doc.camera;
         const halfW = (canvas.clientWidth || canvas.width) / 2 / cam.zoom;
         const halfH = (canvas.clientHeight || canvas.height) / 2 / cam.zoom;
-        const inView = minX >= cam.x - halfW && maxX <= cam.x + halfW && minY >= cam.y - halfH && maxY <= cam.y + halfH;
-        if (!inView) {
+        const partlyInView = minX <= cam.x + halfW && maxX >= cam.x - halfW && minY <= cam.y + halfH && maxY >= cam.y - halfH;
+        if (!partlyInView) {
           const fit = fitWindowInCurrentCanvas(boundsToPaddedWindow({ minX, minY, maxX, maxY }, 20));
           handleZoomWindow(fit[0], fit[1]);
         }
@@ -6907,9 +6961,9 @@ export const App: React.FC = () => {
     }
     return pasted;
   }, [
-    currentTab.beditSession,
     currentTab.tabId,
     doc,
+    pasteCheck,
     commitDocChange,
     setSelectedIds,
     appendLogs,
@@ -6949,7 +7003,7 @@ export const App: React.FC = () => {
       showPasteNotice(externalPasteFailedMessage(kind, uiLang), externalPasteFailedMessage(kind, 'en'), true);
       return;
     }
-    const pasted = pasteClipboardPayload({ ...payload, pasteCount: 0 }, true);
+    const pasted = pasteClipboardPayload(payload, 'external');
     if (!pasted) {
       showPasteNotice(
         trBi('Could not paste here. See the command history.', 'Kunne ikke indsætte her. Se kommandohistorikken.', uiLang),
@@ -7019,6 +7073,60 @@ export const App: React.FC = () => {
     }
   }, [doc, askSvgSize, commitDocChange, appendLogs, uiLang, setSelectedIds, handleZoomWindow]);
 
+  // Desk2D's own copy goes on the cursor with a ghost and OSNAP; a click or a typed x,y places it (indsaet-med-punkt-01).
+  // A command that was running waits and continues after the paste (or Esc), as after a transparent ZOOM.
+  const pastePlacementRef = useRef<{ payload: ClipboardPayload; tabId: string } | null>(null);
+  const startPastePlacement = useCallback((own: ClipboardPayload) => {
+    if (doc.activeSpace !== 'model') {
+      appendLogs(['PASTE: Switch to Model Space to paste geometry.']);
+      return;
+    }
+    // The ghost, base point and unit note use the objects as they will be pasted: in this drawing's units.
+    const unitPlan = planPasteUnits(own.units, doc.settings, currentTab.tabId);
+    const scaled = scalePayloadForUnits(own, unitPlan.factor);
+    // A paste that would be refused (a field already back in the block, a circular block, new blocks in Trace) says so
+    // now, before the user places anything.
+    const check = pasteCheck(fitIncomingTableNames(doc, scaled).incoming);
+    if ('refused' in check) {
+      appendLogs([check.refused]);
+      return;
+    }
+    const fromOtherDrawing = own.units?.sourceKey !== currentTab.tabId;
+    const state = createPastePlacementState({
+      entities: scaled.entities,
+      blocks: scaled.blocks,
+      unitNotice: unitPlan.kind === 'same' ? null : unitPlan.line,
+      offerOriginal: fromOtherDrawing,
+    }, doc);
+    if (!state) {
+      // Nothing with a size to put on the cursor: paste it where it was copied.
+      pasteClipboardPayload(own, { dx: 0, dy: 0 });
+      return;
+    }
+    pastePlacementRef.current = { payload: own, tabId: currentTab.tabId };
+    const running = activeCommandRef.current;
+    if (running && running.name !== PASTE_PLACE_CMD) setSuspendedStack((prev) => [...prev, running]);
+    setActiveCommand(state);
+  }, [doc, currentTab.tabId, appendLogs, pasteCheck, pasteClipboardPayload]);
+
+  /** PASTEORIG: Desk2D's own copy from another drawing at the coordinates it was copied from (no point to pick). */
+  const handlePasteOrig = useCallback(() => {
+    if (doc.activeSpace !== 'model') {
+      appendLogs(['PASTE: Switch to Model Space to paste geometry.']);
+      return;
+    }
+    const own = clipboard && clipboard.entities.length > 0 ? clipboard : null;
+    if (!own) {
+      showPasteHelp('unknown');
+      return;
+    }
+    if (own.units?.sourceKey === currentTab.tabId) {
+      appendLogs([PASTEORIG_SAME_DRAWING]);
+      return;
+    }
+    pasteClipboardPayload(own, { dx: 0, dy: 0 });
+  }, [doc.activeSpace, clipboard, currentTab.tabId, appendLogs, showPasteHelp, pasteClipboardPayload]);
+
   const handlePasteClip = useCallback(() => {
     if (doc.activeSpace !== 'model') {
       appendLogs(['PASTE: Switch to Model Space to paste geometry.']);
@@ -7028,7 +7136,7 @@ export const App: React.FC = () => {
     const ownText = ownCopyTextRef.current;
     // Desk2D's own copy with no mark on the system clipboard: nothing newer can be told apart, paste it (no prompt).
     if (own && ownText === null) {
-      pasteClipboardPayload(own);
+      startPastePlacement(own);
       return;
     }
     // The Paste menu, ribbon button and PASTE command read the system clipboard (the browser may ask once).
@@ -7040,11 +7148,13 @@ export const App: React.FC = () => {
     }
     void reading.then((t) => t, () => null).then((text) => {
       const choice = choosePasteSource(text, Boolean(own), ownText);
-      if (choice.use === 'own' && own) pasteClipboardPayload(own);
+      if (choice.use === 'own' && own) startPastePlacement(own);
       else if (choice.use === 'text') pasteExternalText(choice.kind, choice.text);
       else showPasteHelp(choice.use === 'help' ? choice.content : 'unknown');
     });
-  }, [clipboard, doc.activeSpace, appendLogs, showPasteHelp, pasteClipboardPayload, pasteExternalText]);
+  }, [clipboard, doc.activeSpace, appendLogs, showPasteHelp, startPastePlacement, pasteExternalText]);
+  const handlePasteClipRef = useRef(handlePasteClip);
+  handlePasteClipRef.current = handlePasteClip;
 
   // Ctrl+V lets the browser deliver the system clipboard as a paste event when Desk2D's own clipboard is empty,
   // or when Desk2D marked the system clipboard with its own copy (then newer content from another program wins).
@@ -7055,11 +7165,11 @@ export const App: React.FC = () => {
     const timer = window.setTimeout(() => {
       if (!externalPasteRef.current) return;
       externalPasteRef.current = null;
-      if (own) pasteClipboardPayload(own);
+      if (own) startPastePlacement(own);
       else showPasteHelp('unknown');
     }, 600);
     externalPasteRef.current = { at: performance.now(), timer, own, ownText };
-  }, [showPasteHelp, pasteClipboardPayload]);
+  }, [showPasteHelp, startPastePlacement]);
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       const pending = externalPasteRef.current;
@@ -7072,7 +7182,7 @@ export const App: React.FC = () => {
       const data = readPasteEventData(e.clipboardData);
       // Desk2D's own copy is still on the system clipboard, or the browser gave no clipboard data to compare.
       if (pending.own && (data.kind === 'unknown' || (pending.ownText !== null && isOwnCopyOnClipboard(e.clipboardData, pending.ownText)))) {
-        pasteClipboardPayload(pending.own);
+        startPastePlacement(pending.own);
         return;
       }
       // Desk2D's own copy text was replaced by something the browser cannot read (for example CAD objects of
@@ -7086,7 +7196,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('paste', onPaste, true);
     return () => window.removeEventListener('paste', onPaste, true);
-  }, [pasteExternalText, showPasteHelp, pasteClipboardPayload]);
+  }, [pasteExternalText, showPasteHelp, startPastePlacement]);
 
   // Apply CommandActionResult uniformly
   const publishOutcome = useCallback(
@@ -7149,6 +7259,38 @@ export const App: React.FC = () => {
     },
     [doc, currentTab.tabId],
   );
+
+  // laast-lag-besked-01: everything chosen is on locked layers. One button unlocks those layers in one Undo step; the
+  // selection stays, so the same command can run again right away.
+  const unlockLayersAction = useCallback(
+    (layers: readonly string[]): CommandOutcomeAction => ({
+      label: layers.length === 1
+        ? trFmt('Unlock layer "{v0}"', { v0: layers[0] }, uiLang)
+        : trFmt('Unlock {v0} layers', { v0: layers.length }, uiLang),
+      tone: 'primary',
+      testId: 'outcome-unlock-layers-btn',
+      onClick: () => {
+        setCommandOutcome(null);
+        commitDocChange((d) => unlockLayers(d, layers), true, {
+          onOutcome: (applied, rejected) => {
+            if (applied && !rejected) appendLogs([unlockedLayersLine(layers)]);
+          },
+        });
+      },
+    }),
+    [commitDocChange, appendLogs, uiLang],
+  );
+
+  /** The shared refusal for the Delete key, Ctrl+X and double-click (the commands return it from the engine). */
+  const showLockedRefusal = useCallback(
+    (cmd: string, split: Pick<LockedSplit, 'locked' | 'layers'>) => {
+      const line = lockedRefusalLine(cmd || undefined, split);
+      appendLogs([line]);
+      publishOutcome({ cmd, summary: line, tone: 'warn', zero: true, persistent: true, extraAction: unlockLayersAction(split.layers) });
+    },
+    [appendLogs, publishOutcome, unlockLayersAction],
+  );
+  showLockedRefusalRef.current = showLockedRefusal;
 
   // The Preview notice belongs to the command that was typed: the next command step replaces it, so it never stays
   // on screen under a running tool (User Test R1, finding 3).
@@ -7407,6 +7549,7 @@ export const App: React.FC = () => {
               details: res.outcome.details,
               extraAction:
                 hatchExtraAction ??
+                (res.outcome.lockedLayers && res.outcome.lockedLayers.length > 0 ? unlockLayersAction(res.outcome.lockedLayers) : undefined) ??
                 (res.outcome.cmd === 'OVERKILL' && res.outcome.scope === 'selection' && res.outcome.zero
                   ? {
                       label: trBi("Run on whole drawing", "Kør på hele tegningen", uiLang),
@@ -7486,7 +7629,14 @@ export const App: React.FC = () => {
       else if (res.exportAction === 'oops') handleOops();
       else if (res.exportAction === 'copyClip') handleCopyClip();
       else if (res.exportAction === 'cutClip') handleCutClip();
-      else if (res.exportAction === 'pasteClip') handlePasteClip();
+      // After this result has ended the typed PASTECLIP, so the placement it starts is not ended with it.
+      else if (res.exportAction === 'pasteClip') window.setTimeout(() => handlePasteClipRef.current(), 0);
+      else if (res.exportAction === 'pasteOrig') handlePasteOrig();
+      else if (res.exportAction === 'pasteClipAt' && res.pastePlacement) {
+        const pending = pastePlacementRef.current;
+        pastePlacementRef.current = null;
+        if (pending && pending.tabId === currentTab.tabId) pasteClipboardPayload(pending.payload, res.pastePlacement);
+      }
       else if (res.exportAction === 'toggleAcademy') toggleAcademyModeRef.current();
       else if (res.exportAction === 'toggleQuickMeasure') {
         const nextVal = !quickMeasureActive;
@@ -7589,7 +7739,9 @@ export const App: React.FC = () => {
       handleOops,
       handleCopyClip,
       handleCutClip,
-      handlePasteClip,
+      handlePasteOrig,
+      pasteClipboardPayload,
+      currentTab.tabId,
       quickMeasureActive,
       currentTab.preIsolateLayers,
       openModal,
@@ -7598,6 +7750,7 @@ export const App: React.FC = () => {
       confirmArrayCopy,
       uiLang,
       exportWithNestChoice,
+      unlockLayersAction,
     ],
   );
 
@@ -7761,11 +7914,9 @@ export const App: React.FC = () => {
         return;
       }
 
-      const isDashLayer = isReservedDashLayerToken(upper);
+      // -LAYER and -ARRAY have their own typed prompts; every other dash word runs the command without the dash.
       // Only CLI-typed invocations apply user customAliases; Ribbon/UI clicks always keep canonical tool identity!
-      const resolved = isDashLayer
-        ? '-LAYER'
-        : resolveCommandName(rawCmd, fromCli ? effectiveAliases : undefined);
+      const resolved = dashCommandName(upper) ?? resolveCommandName(rawCmd, fromCli ? effectiveAliases : undefined);
       if (!resolved) {
         if (fromCli) recordUsageFriction('cli_unknown_cmd');
         clearCliHint();
@@ -8755,8 +8906,13 @@ export const App: React.FC = () => {
       appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to erase base geometry.']);
       return;
     }
-    const erased = doc.entities.filter((e) => selectedIds.has(e.id) && !isEntityLocked(e, doc));
-    if (erased.length === 0) return;
+    const split = splitLocked(doc, selectedIds);
+    const erased = split.editable;
+    if (erased.length === 0) {
+      // The Delete key on objects that are all on locked layers says so (laast-lag-besked-01), never nothing.
+      if (split.locked.length > 0) showLockedRefusal('ERASE', split);
+      return;
+    }
     const rm = new Set(erased.map((e) => e.id));
     const erasedClones = erased.map((e) => cloneEntity(e));
     const erasedCons = (doc.constraints ?? []).filter((c) => c.entityIds.some((id) => rm.has(id)));
@@ -8778,8 +8934,11 @@ export const App: React.FC = () => {
       { allowBlockFieldRemoval: true },
     );
     setSelectedIds(new Set());
-    appendLogs([`ERASE: Deleted ${rm.size} ${rm.size === 1 ? 'object' : 'objects'}. (Type OOPS to restore.)`]);
-  }, [activeCommand, doc, selectedIds, mutateTab, commitDocChange, setSelectedIds, appendLogs]);
+    appendLogs([
+      ...(split.locked.length > 0 ? [lockedSkippedLine('ERASE', split.locked.length)] : []),
+      `ERASE: Deleted ${rm.size} ${rm.size === 1 ? 'object' : 'objects'}. (Type OOPS to restore.)`,
+    ]);
+  }, [activeCommand, doc, selectedIds, mutateTab, commitDocChange, setSelectedIds, appendLogs, showLockedRefusal]);
 
   const handleUpdateConstraint = useCallback(
     (
@@ -8920,7 +9079,7 @@ export const App: React.FC = () => {
       if (!edit) return false;
       setSelectedIds(new Set([id]));
       if (edit.kind === 'locked') {
-        appendLogs([historyLine('This object is on the locked layer "{layer}". Unlock the layer in the Layers panel to edit it.', { layer: edit.layer })]);
+        if (entity) showLockedRefusal('', splitLocked(doc, [entity]));
         return true;
       }
       if (edit.kind === 'attribute') {
@@ -8931,7 +9090,7 @@ export const App: React.FC = () => {
       setPropsEditFocus({ id, edit, nonce: Date.now() });
       return true;
     },
-    [doc, setSelectedIds, appendLogs, openModal],
+    [doc, setSelectedIds, appendLogs, openModal, showLockedRefusal],
   );
 
   // SKETCHDIM: a value typed into a double-clicked dimension. A driving one updates its rule (same path, conflict help
@@ -9208,6 +9367,9 @@ export const App: React.FC = () => {
           clearAllCommands();
           setFileNotice(notice);
           appendLogs([`Already open: "${file.name}". Switched to its tab.`]);
+          // Its pictures dropped with it are its own, never placed again; a placeholder shows its picture.
+          const shown = await fillFromBatchPictures(open.doc, batchPicturesRef.current);
+          if (shown !== open.doc) setTabs((prev) => prev.map((t) => (t.tabId === open.tabId ? { ...t, doc: shown } : t)));
           return;
         }
         // A DXF saved with a .dwg name is read as DXF from its contents (gns-importfejl-01), just as a DWG saved
@@ -9439,6 +9601,8 @@ export const App: React.FC = () => {
           await bindOpenedDrawing(origin, file.name, buf, lower.endsWith('.f2d'));
           opened = deserializeProject(decodeDrawingText(buf), file.name.replace(/\.f2d$/i, ''));
         }
+        // A file's IMAGE shows its picture when the picture file came with the drawing (billede-i-dxf-01).
+        opened = await fillFromBatchPictures(opened, batchPicturesRef.current);
         if (opened.settings.unsupportedSourceUnits) {
           appendLogs([`Warning: "${file.name}" — ${opened.settings.unsupportedSourceUnits.replace(' Nothing was changed.', '')} Laser Cleanup asks you to resolve the unit declaration.`]);
         }
@@ -9461,13 +9625,19 @@ export const App: React.FC = () => {
         const releasedNote = releasedWires
           ? formatUi(tUi(releasedWires === 1 ? 'wireExchange.released.one' : 'wireExchange.released.many', uiLang), { n: releasedWires, file: file.name })
           : '';
+        // A file's IMAGE whose picture file was not opened with it is a placeholder (billede-i-dxf-01): say which, and how.
+        const missingPictures = missingImageFiles(opened);
+        const picturesNote = missingPictures.length
+          ? formatUi(tUi(missingPictures.length === 1 ? 'imageLink.open.one' : 'imageLink.open.many', uiLang), { n: missingPictures.length, names: missingPictures.join(', ') })
+          : '';
         writeLogs([
           ...(dwgRecoveryWarning ? [dwgRecoveryWarning] : []),
           `Opened "${file.name}" (${drawingCounts(opened.entities.length, opened.layers.length)})${extraMsg}.`,
           ...(replacedLine ? [replacedLine] : []),
           ...(releasedNote ? [releasedNote] : []),
+          ...(picturesNote ? [picturesNote] : []),
         ], true);
-        if (releasedNote) setFileNotice(releasedNote);
+        if (releasedNote || picturesNote) setFileNotice([releasedNote, picturesNote].filter(Boolean).join(' '));
       } catch (err) {
         if (err instanceof DxfImportCancelledError) {
           appendLogs([trFmt("Opening \"{v0}\" cancelled — nothing was changed.", { v0: file.name }, uiLang)]);
@@ -10637,7 +10807,14 @@ export const App: React.FC = () => {
             appendLogs(['SELECTALL: Switch to Model Space to select model geometry.']);
             return;
           }
-          setSelectedIds(new Set(doc.entities.filter((ent) => isEntityVisible(ent, doc) && !isEntityLocked(ent, doc)).map((ent) => ent.id)));
+          const visible = splitLocked(doc, doc.entities.filter((ent) => isEntityVisible(ent, doc)));
+          setSelectedIds(new Set(visible.editable.map((ent) => ent.id)));
+          // Ctrl+A leaves out objects on locked layers: say how many (laast-lag-besked-01).
+          if (visible.locked.length > 0) {
+            const line = lockedSkippedLine('SELECTALL', visible.locked.length);
+            appendLogs([line]);
+            publishOutcome({ cmd: 'SELECTALL', summary: line, tone: 'info', zero: true });
+          }
           return;
         }
         if (k === 'c' && !blockedByInput) { e.preventDefault(); handleCopyClip(); return; }
@@ -10858,6 +11035,7 @@ export const App: React.FC = () => {
     closePropsPanelByUser,
     safeIdx,
     activeCommand,
+    publishOutcome,
   ]);
 
   // Tab management
@@ -11220,11 +11398,17 @@ export const App: React.FC = () => {
         }
         if (files.length > 0) {
           startNewOpenRef.current();
+          // Drawings first, then pictures: a picture a dropped drawing links to is shown in it, not placed again.
+          const isPicture = (f: File) => /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name);
+          batchPicturesRef.current = { files: new Map(files.filter(isPicture).map((f) => [f.name.toLowerCase(), f])), used: new Set() };
+          const ordered = [...files.filter((f) => !isPicture(f)), ...files.filter(isPicture)];
           void (async () => {
-            for (const file of files) {
+            for (const file of ordered) {
+              if (isPicture(file) && batchPicturesRef.current.used.has(file.name.toLowerCase())) continue;
               markDirectFile();
               await loadImportedFile(file, origins.get(file));
             }
+            batchPicturesRef.current = { files: new Map(), used: new Set() };
           })();
         }
       }}

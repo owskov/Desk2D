@@ -1029,26 +1029,9 @@ export function writeDwg(doc: CadDocument): Uint8Array {
         }
         break;
       }
-      case 'image': {
-        const corners: Point2D[] = [
-          e.position,
-          { x: e.position.x + e.width, y: e.position.y },
-          { x: e.position.x + e.width, y: e.position.y + e.height },
-          { x: e.position.x, y: e.position.y + e.height },
-        ].map((p) => (Math.abs(e.rotation) > 1e-6 ? rotatePoint(p, e.position, e.rotation) : p));
-        let loops: Point2D[][] = [corners];
-        if (e.clipPolygon && e.clipPolygon.length >= 3) {
-          loops = booleanLoops2D(loops, [e.clipPolygon.map((p) => ({ x: p.x, y: p.y }))], 'intersect');
-        }
-        for (const clip of activeClips) {
-          if (loops.length === 0) break;
-          loops = booleanLoops2D(loops, [clip.map((p) => ({ x: p.x, y: p.y }))], 'intersect');
-        }
-        for (const loop of loops) {
-          if (loop.length >= 3) writeRawPolyline(li, loop, true);
-        }
+      case 'image':
+        // billede-i-dxf-01: a picture is never a frame among the user's own lines. This DWG has no IMAGE: left out.
         break;
-      }
       case 'gradient':
       case 'region': {
         let loops = e.loops;
@@ -1422,7 +1405,7 @@ export function summarizeDwgExportSimplifications(doc: CadDocument): string[] {
     notes.push('XLINE/RAY converted to finite lines');
   }
   if (all.some((e) => e.type === 'image')) {
-    notes.push('raster IMAGEs converted to outline polylines');
+    notes.push('raster IMAGEs left out (the DWG has no images; DXF keeps them)');
   }
   if (all.some((e) => e.type === 'tolerance')) {
     notes.push('GD&T TOLERANCE frames flattened to TEXT');

@@ -119,6 +119,7 @@ import {
 } from './advancedDraw';
 import { clearDemoTitleFields, computePaperSheetTransform, fitPlotViewport, resolveSheetTitle, sheetHasOwnTitleArea, sheetScaleLabel, titleBlockLabels } from '@core/paperSheet';
 import type { AppLanguage } from '@core/i18n';
+import { imagePlaceholderLabel } from '@core/imageExchange';
 import { pdfUnderlayLabel } from '@core/pdfClipText';
 import { SCREEN_GUARD_PX, ScreenPath, type PathSink } from './screenPath';
 
@@ -1898,7 +1899,8 @@ function renderModelPaneOverlay(
   // 7. Interactive Blue Grips & Cyan Dynamic Block Grips on Selected Entities
   if (overlay.selectedIds.size > 0 && overlay.selectedIds.size <= 40 && !overlay.activeCommand) {
     for (const e of doc.entities) {
-      if (!overlay.selectedIds.has(e.id)) continue;
+      // A selected object on a locked layer gets no grips: they could not be used (laast-lag-besked-01).
+      if (!overlay.selectedIds.has(e.id) || isEntityLocked(e, doc)) continue;
       const grips = getEntityGrips(e);
       for (const g of grips) {
         const sp = toScreen(g.point);
@@ -3216,9 +3218,24 @@ function drawEntity(
       // The selection glow would shine through the whole semi-transparent picture; the frame below marks it instead.
       ctx.shadowBlur = 0;
       // A hover on the overlay draws only the frame below; the picture itself stays in the scene, under the lines.
-      const img = dc.highlightOnly ? null : getCachedImage(entity.dataUrl);
+      const img = dc.highlightOnly || !entity.dataUrl ? null : getCachedImage(entity.dataUrl);
       if (img) {
         ctx.drawImage(img, 0, -hPx, wPx, hPx);
+      } else if (!dc.highlightOnly && !entity.dataUrl) {
+        // billede-i-dxf-01: the picture file of a file's IMAGE was not found. A clear placeholder (a dashed, crossed
+        // frame that names the missing file); it is a picture, never a cut line.
+        ctx.globalAlpha = 1;
+        ctx.setLineDash([6, 4]);
+        ctx.strokeRect(0, -hPx, wPx, hPx);
+        ctx.beginPath();
+        ctx.moveTo(0, -hPx);
+        ctx.lineTo(wPx, 0);
+        ctx.moveTo(0, 0);
+        ctx.lineTo(wPx, -hPx);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.font = '11px Inter, sans-serif';
+        ctx.fillText(imagePlaceholderLabel(entity, canvasLabelLang), 6, -hPx + 16);
       } else if (!dc.highlightOnly) {
         ctx.strokeRect(0, -hPx, wPx, hPx);
         ctx.font = '11px Inter, sans-serif';
