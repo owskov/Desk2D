@@ -101,19 +101,26 @@ describe('Local-browser PNG rasterizer survives headless browser hangs', () => {
     await fsp.rm(dir, { recursive: true, force: true });
   });
 
+  // The attempt limit for the tests where the stand-in does write: starting Node can take seconds on a busy PC,
+  // and a write after the limit would be a retry, not the behaviour under test.
+  const ROOMY_ATTEMPT_MS = 30_000;
+
   it('accepts a complete screenshot even when the browser never exits', async () => {
     const t0 = Date.now();
-    const png = await rasterizeSvgWithLocalBrowser(SVG, 160, 160, await fake('write-then-hang'));
+    const png = await rasterizeSvgWithLocalBrowser(SVG, 160, 160, await fake('write-then-hang', ROOMY_ATTEMPT_MS));
     expect(png).not.toBeNull();
     expect(Buffer.from(png!).toString('base64')).toBe(PNG_1X1);
-    expect(Date.now() - t0).toBeLessThan(1500 + 4000); // well before any timeout path
+    // Taken as soon as it is complete, not when the attempt runs out (that path also returns a complete PNG).
+    expect(Date.now() - t0).toBeLessThan(ROOMY_ATTEMPT_MS);
     expect(calls('write-then-hang')).toBe(1);
     expect(getLastPngRasterFailure()).toBeNull();
     expect(await leaked()).toEqual([]);
   });
 
   it('retries once with a fresh profile when the first browser run hangs without a screenshot', async () => {
-    const png = await rasterizeSvgWithLocalBrowser(SVG, 160, 160, await fake('hang-once-then-write'));
+    // The first run hangs until its limit, so the limit is the test's own length: 8 s leaves the second run, which
+    // writes at once, room to start on a busy PC.
+    const png = await rasterizeSvgWithLocalBrowser(SVG, 160, 160, await fake('hang-once-then-write', 8_000));
     expect(png).not.toBeNull();
     expect(calls('hang-once-then-write')).toBe(2);
     expect(await leaked()).toEqual([]);
@@ -144,7 +151,7 @@ describe('Local-browser PNG rasterizer survives headless browser hangs', () => {
     } finally {
       for (const pid of pids.filter(running)) process.kill(pid);
     }
-  }, 60_000);
+  });
 
   it('still fails fast when the started process exits with another code than 0', async () => {
     const t0 = Date.now();
@@ -157,5 +164,5 @@ describe('Local-browser PNG rasterizer survives headless browser hangs', () => {
     expect(reason).toContain('unknown flag');
     expect(reason).not.toContain('timed out');
     expect(await leaked()).toEqual([]);
-  }, 60_000);
+  });
 });
