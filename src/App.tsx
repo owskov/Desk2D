@@ -453,6 +453,7 @@ import {
   type NestExportChoice,
   type NestExportInfo,
 } from './libs/cam/nestExport';
+import type { NestAgainRequest } from './libs/cam/nestAgain';
 import {
   applySuperHatchFill,
   conflictResolveState,
@@ -1823,6 +1824,11 @@ export const App: React.FC = () => {
   // Drawing tab the ENGRAVETEXT studio was opened on: its "open drawing" row only acts on that tab.
   const [engraveTabId, setEngraveTabId] = useState<string | null>(null);
   const [dialogTab, setDialogTab] = useState<string | undefined>(undefined);
+  // CNC / CAM Studio → 2D Nesting with the router's gap, or the earlier nest to repeat with it (cam-tommer-afstand-01).
+  const [nestRouterStart, setNestRouterStart] = useState<NestAgainRequest | { gap: number } | null>(null);
+  useEffect(() => {
+    if (dialog !== 'nesting') setNestRouterStart(null);
+  }, [dialog]);
   useEffect(() => {
     notifyActiveCommandChanged(activeCommand?.name ?? null);
   }, [activeCommand?.name]);
@@ -13281,7 +13287,12 @@ export const App: React.FC = () => {
           }}
           onZoomWindow={handleZoomWindow}
           onSelectEntities={(ids) => setSelectedIds(new Set(ids))}
-          onOpenNesting={() => openModal('nesting')}
+          onOpenNesting={(request) => {
+            // Nest again: the same parts (their originals) are the Studio's selection, with the run's quantities
+            if (request && 'run' in request) setSelectedIds(new Set(request.quantities.flatMap((q) => q.sourceIds)));
+            setNestRouterStart(request ?? null);
+            openModal('nesting');
+          }}
           onClose={() => setDialog(null)}
         />
       )}
@@ -13291,6 +13302,7 @@ export const App: React.FC = () => {
           selectedIds={selectedIds}
           remnantEnabled={isFeatureEnabled('nesting_remnant', showPreviewFeatures)}
           initialTab={dialogTab}
+          routerStart={nestRouterStart}
           onStartRemnantPick={() => {
             if (doc.activeSpace !== 'model') {
               appendLogs(['NESTREMNANT: Switch to Model Space to pick a remnant outline.']);
