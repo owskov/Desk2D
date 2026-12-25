@@ -612,10 +612,15 @@ export async function runDeepFeaturesSuite({ recordHistory = false, releaseCandi
         'Exploded BRACKET_L line at (100,50)->(120,50) missing',
       );
 
-      // Lock WALLS layer via LAYLCK (operates on currentLayer WALLS) and confirm ERASE preserves EXACT wall entity count!
-      const wallsBefore = doc.entities.filter((e) => e.layer === 'WALLS').length;
+      // Lock WALLS layer via verb-first LAYLCK (picking a WALLS object) and confirm ERASE preserves EXACT wall entity count!
+      const wallEntities = doc.entities.filter((e) => e.layer === 'WALLS');
+      const wallsBefore = wallEntities.length;
       assert(wallsBefore >= 2, `Expected >=2 WALLS entities before LAYLCK, got ${wallsBefore}`);
+      const wallSeed = wallEntities.find((e) => e.type === 'line');
+      assert(wallSeed, 'Expected a line on WALLS to pick for LAYLCK/LAYULK');
+      const wallPickPt = `${(wallSeed.p1.x + wallSeed.p2.x) / 2},${(wallSeed.p1.y + wallSeed.p2.y) / 2}`;
       await submitCli(page, 'LAYLCK');
+      await submitCli(page, wallPickPt);
       doc = await getActiveDoc(page);
       assert(doc.layers.find((l) => l.name === 'WALLS')?.locked === true, 'LAYLCK did not lock layer WALLS');
       await submitCli(page, 'SELECTALL');
@@ -625,6 +630,7 @@ export async function runDeepFeaturesSuite({ recordHistory = false, releaseCandi
       const wallsAfter = docAfterLockedErase.entities.filter((e) => e.layer === 'WALLS').length;
       assert(wallsAfter === wallsBefore, `LAYLCK failed: expected exact ${wallsBefore} WALLS entities, got ${wallsAfter}`);
       await submitCli(page, 'LAYULK');
+      await submitCli(page, wallPickPt);
       doc = await getActiveDoc(page);
       assert(doc.layers.find((l) => l.name === 'WALLS')?.locked === false, 'LAYULK did not unlock layer WALLS');
 
