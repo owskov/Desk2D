@@ -10453,5 +10453,9 @@
   "{cmd}: Nothing to undo in this command. Press Esc to exit.": "{cmd}: 当前命令中没有可撤消的操作。按 Esc 退出。",
   "{cmd}: First pick cleared.": "{cmd}: 已清除第一次选择。",
   "{cmd}: Base point cleared.": "{cmd}: 已清除基点。",
-  "{cmd}: Returned to object selection.": "{cmd}: 已返回对象选择。"
+  "{cmd}: Returned to object selection.": "{cmd}: 已返回对象选择。",
+  "Invalid input {input}: feet and inch marks (' and \") are not supported. Type inches as a number or fraction without marks, e.g. 16 or 14-1/2 (1 ft = 12 in).": "输入无效 {input}：不支持英尺和英寸符号（' 和 \"）。请直接输入不带符号的英寸数字或分数，例如 16 或 14-1/2（1 英尺 = 12 英寸）。",
+  "Invalid input {input}: feet and inch marks (' and \") are not supported. Type feet as a number or fraction without marks, e.g. 1.5, 1-1/2, or 1+4/12.": "输入无效 {input}：不支持英尺和英寸符号（' 和 \"）。请直接输入不带符号的英尺数字或分数，例如 1.5、1-1/2 或 1+4/12。",
+  "Invalid input {input}: a space only joins a whole number and a proper fraction (e.g. 14-1/2). Type {sum} for a sum.": "输入无效 {input}：空格只能连接整数和真分数（例如 14-1/2）。若要相加，请输入 {sum}。",
+  "Invalid input {input}: for a fraction type 14-1/2 (or 14 1/2), or press Enter after each number.": "输入无效 {input}：输入分数请写 14-1/2（或 14 1/2），或在每个数字后按 Enter。"
 }

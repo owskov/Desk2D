@@ -10385,5 +10385,9 @@
   "{cmd}: Nothing to undo in this command. Press Esc to exit.": "{cmd}: Ingenting å angre i denne kommandoen. Trykk Esc for å avslutte.",
   "{cmd}: First pick cleared.": "{cmd}: Første valg fjernet.",
   "{cmd}: Base point cleared.": "{cmd}: Basispunkt fjernet.",
-  "{cmd}: Returned to object selection.": "{cmd}: Tilbake til objektvalg."
+  "{cmd}: Returned to object selection.": "{cmd}: Tilbake til objektvalg.",
+  "Invalid input {input}: feet and inch marks (' and \") are not supported. Type inches as a number or fraction without marks, e.g. 16 or 14-1/2 (1 ft = 12 in).": "Ugyldig inndata {input}: fot- og tommetegn (' og \") støttes ikke. Skriv tommer som tall eller brøk uten tegn, f.eks. 16 eller 14-1/2 (1 fot = 12 tommer).",
+  "Invalid input {input}: feet and inch marks (' and \") are not supported. Type feet as a number or fraction without marks, e.g. 1.5, 1-1/2, or 1+4/12.": "Ugyldig inndata {input}: fot- og tommetegn (' og \") støttes ikke. Skriv fot som tall eller brøk uten tegn, f.eks. 1.5, 1-1/2 eller 1+4/12.",
+  "Invalid input {input}: a space only joins a whole number and a proper fraction (e.g. 14-1/2). Type {sum} for a sum.": "Ugyldig inndata {input}: et mellomrom kobler bare et heltall og en ekte brøk (f.eks. 14-1/2). Skriv {sum} for en sum.",
+  "Invalid input {input}: for a fraction type 14-1/2 (or 14 1/2), or press Enter after each number.": "Ugyldig inndata {input}: skriv 14-1/2 (eller 14 1/2) for en brøk, eller trykk Enter etter hvert tall."
 }

@@ -205,9 +205,11 @@ import {
   readCommandLearningHints,
   COMMAND_COMMA_STORAGE_KEY,
   decideTypedComma,
+  isRestoreOnRefusalLine,
   isSinglePastedValue,
   formatCommaPoint,
   readCommandCommaMode,
+  shouldKeepImperialFractionSpace,
   suggestCommaHintExamples,
   withTypedCommaMode,
   writeCommandCommaMode,
@@ -453,7 +455,9 @@ import {
   createPlaceTableCommandState,
   rescalePlaceBlockState,
   createPlaceEntitiesCommandState,
+  isCommandCountStep,
   isCommandTextStep,
+  isObjectPickStep,
   type PlaceEntitiesRequest,
   DRAFTING_TOGGLE_COMMANDS,
   handleCommandInput,
@@ -8771,7 +8775,7 @@ export const App: React.FC = () => {
   /** Last instant R/F while stamping: undone when the user was actually typing a command (R+O = ROTATE …). */
   const placeInstantKeyRef = useRef<{ letter: string; undo: string; at: number; step: number; inCli?: boolean } | null>(null);
   const handleCliSubmit = useCallback(
-    (rawInput: string, inputMeta?: CommandPointMeta) => {
+    (rawInput: string, inputMeta?: CommandPointMeta, restoreOnRefusal = false) => {
       followLogs();
       const trimmed = rawInput.trim();
       // "R Enter" / "F Enter" typed on the command line while stamping (the option habit): the R or F already acted, so
@@ -8933,6 +8937,7 @@ export const App: React.FC = () => {
           const typedCmd = resolveCommandName(trimmed, effectiveAliases);
           const typedGate = typedCmd ? getPreviewGateForCommand(typedCmd, showPreviewFeatures) : null;
           if (typedCmd && typedGate) showPreviewGateNotice(typedCmd, trimmed, typedGate);
+          else if (restoreOnRefusal && res.logs.some(isRestoreOnRefusalLine)) cliActions.current?.restore(trimmed);
         }
         return;
       }
@@ -9077,7 +9082,7 @@ export const App: React.FC = () => {
       const typed = rawInput.trim();
       const saved = chosen ?? commandComma;
       if (!activeCommand || !typed.includes(',') || isCommandTextStep(activeCommand, typed) || /^['(]/.test(typed)) {
-        handleCliSubmit(rawInput, inputMeta);
+        handleCliSubmit(rawInput, inputMeta, true);
         return;
       }
       const mode: TypedCommaMode = saved ?? 'separator';
@@ -9143,12 +9148,12 @@ export const App: React.FC = () => {
         // 12,5,0 / 1.5,2.5 / @10,5 where a point is asked: only a coordinate makes sense, so it is that point.
         const points = dryRun('separator').readings.filter((r): r is Extract<CommaReading, { as: 'point' }> => r.as === 'point');
         if (points.length) appendLogs(points.map((r) => trFmt('{v0} was read as the point {v1}.', { v0: r.raw, v1: formatCommaPoint(r.point) }, uiLang)));
-        withTypedCommaMode('separator', () => handleCliSubmit(rawInput, inputMeta));
+        withTypedCommaMode('separator', () => handleCliSubmit(rawInput, inputMeta, true));
         return;
       }
       // Say how the comma was read before the command answers (the dry run read it the same way).
       noteCommaReadings(dry, expectsNumber || fromCursorField);
-      withTypedCommaMode(decision.mode, () => handleCliSubmit(rawInput, inputMeta));
+      withTypedCommaMode(decision.mode, () => handleCliSubmit(rawInput, inputMeta, true));
     },
     [activeCommand, commandComma, handleCliSubmit, doc, currentTab.tabId, noteCommaReadings, uiLang],
   );
@@ -11615,7 +11620,20 @@ export const App: React.FC = () => {
         // Skip Enter/Space when inside CLI since CommandBar's own onKeyDown submits them directly.
         // While a command waits for typed text (TEXT / ARCTEXT / GOTOURL, a field value after NAME=), a space belongs to the text:
         // move focus to the command line and let the space be typed there instead of acting as Enter.
-        if (e.key === ' ' && !onInteractiveControl && !inCli && isCommandTextStep(activeCommandRef.current, cliInputRef.current?.value ?? '')) {
+        if (
+          e.key === ' ' &&
+          !onInteractiveControl &&
+          !inCli &&
+          (isCommandTextStep(activeCommandRef.current, cliInputRef.current?.value ?? '') ||
+            shouldKeepImperialFractionSpace(cliInputRef.current?.value ?? '', doc.settings.units, {
+              hasActiveCommand: Boolean(activeCommandRef.current),
+              isTextStep: isCommandTextStep(activeCommandRef.current, cliInputRef.current?.value ?? ''),
+              isAngleStep: isAngleInputStep(activeCommandRef.current),
+              isObjectPickStep: isObjectPickStep(activeCommandRef.current),
+              isCountStep: isCommandCountStep(activeCommandRef.current),
+              commaMode: commandComma,
+            }))
+        ) {
           cliInputRef.current?.focus();
           return;
         }
@@ -13632,6 +13650,7 @@ export const App: React.FC = () => {
         onClearLogs={clearLogs}
         onSubmit={handleTypedCliSubmit}
         commaMode={commandComma}
+        drawingUnits={doc.settings.units}
         onOptionClick={(kw) => handleCliSubmit(kw)}
         onCancel={handleEscapeKey}
       />

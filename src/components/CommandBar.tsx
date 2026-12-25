@@ -4,6 +4,7 @@ import { COMMAND_CATALOG, localizeCommandMeta, resolveCommandName } from '@core/
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppLanguage,
+  type CadUnit,
   filterCommandAutocompleteSuggestions,
   formatCommandAliasHint,
   formatCommandHintTooltip,
@@ -16,11 +17,13 @@ import {
   resolveCliRibbonTarget,
   RibbonTabId,
   searchCommands,
+  shouldKeepImperialFractionSpace,
   tUi,
   type TypedCommaMode,
   VerifiedAutocompleteSuggestion,
 } from '@core/index';
-import { ActiveCommandState, CommandPointMeta, isCommandTextStep, isObjectPickStep, isPickingRotationReference, isRotateAngleStep } from '../engine/commandRunner';
+import { isAngleInputStep } from '../engine/angleInput';
+import { ActiveCommandState, CommandPointMeta, isCommandCountStep, isCommandTextStep, isObjectPickStep, isPickingRotationReference, isRotateAngleStep } from '../engine/commandRunner';
 import {
   clearCliHint,
   clearRibbonHighlight,
@@ -75,6 +78,8 @@ interface CommandBarProps {
   onSubmit: (value: string, inputMeta?: CommandPointMeta, origin?: CommandBarSubmitOrigin) => void;
   /** "Comma on the command line" choice (#252): with the decimal mark, the prompt shows points as 10,5;20. */
   commaMode?: TypedCommaMode | null;
+  /** Active drawing units: in inches and feet, Space after a whole number waits for a possible fraction (broek-mellemrum-01). */
+  drawingUnits?: CadUnit;
   onOptionClick: (keyword: string) => void;
   onCancel: () => void;
 }
@@ -215,6 +220,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   onClearLogs,
   onSubmit,
   commaMode = null,
+  drawingUnits,
   onOptionClick,
   onCancel,
 }) => {
@@ -418,8 +424,13 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   const editor = useFieldHistory(text, setText, true);
   // Text that came in by paste (a copied command list) keeps the AutoCAD x,y reading (#252).
   const pastedRef = useRef(false);
+  // broek-mellemrum-01: a whole number in inches/feet kept on the line with a trailing space while waiting to see
+  // if a fraction follows. A letter typed next (e.g. C for Close, U for Undo) commits the number first so Space
+  // still works cleanly as Enter before an option keyword.
+  const pendingImperialSpaceRef = useRef<string | null>(null);
   const clearText = () => {
     pastedRef.current = false;
+    pendingImperialSpaceRef.current = null;
     editor.reset();
     setHistIdx(-1);
     setSelectedAuto(-1);
@@ -501,8 +512,38 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     // Keep a space typed right after a comma ("100, 50" or "95,5, 52,25") inside the input instead of splitting on
     // Space and submitting a dangling trailing comma ("95,5," -> komma-forvalg-tal-01).
     const afterTrailingComma = Boolean(activeCommand) && /,\s*$/.test(text);
-    if (e.key === 'Enter' || (e.key === ' ' && !isLispExpr && !isTextStep && !afterTrailingComma)) {
-      if (e.key === ' ' && (isTextStep || afterTrailingComma)) return;
+    // broek-mellemrum-01: in inch/foot drawings, keep a space right after a non-zero whole number so "14 1/2,-1"
+    // or "6 3/4" never draws a wrong 14" segment before the fraction is typed.
+    const keepImperialSpace = shouldKeepImperialFractionSpace(text, drawingUnits, {
+      hasActiveCommand: Boolean(activeCommand),
+      isTextStep,
+      isAngleStep: isAngleInputStep(activeCommand),
+      isObjectPickStep: isObjectPickStep(activeCommand ?? null),
+      isCountStep: isCommandCountStep(activeCommand),
+      commaMode,
+    });
+    const pendingWhole = pendingImperialSpaceRef.current;
+    if (
+      pendingWhole !== null &&
+      text === `${pendingWhole} ` &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      e.key.length === 1 &&
+      /^[a-z]$/i.test(e.key)
+    ) {
+      e.preventDefault();
+      e.stopPropagation();
+      pendingImperialSpaceRef.current = null;
+      submitValue(pendingWhole, false, true);
+      editor.edit(e.key);
+      return;
+    }
+    if (e.key !== 'Shift' && e.key !== 'Control' && e.key !== 'Alt' && e.key !== 'Meta') {
+      pendingImperialSpaceRef.current = null;
+    }
+    if (e.key === 'Enter' || (e.key === ' ' && !isLispExpr && !isTextStep && !afterTrailingComma && !keepImperialSpace)) {
+      if (e.key === ' ' && (isTextStep || afterTrailingComma || keepImperialSpace)) return;
       e.preventDefault();
       e.stopPropagation();
       const suppressConstraints = Boolean(activeCommand && (e.ctrlKey || e.metaKey));
@@ -516,6 +557,13 @@ export const CommandBar: React.FC<CommandBarProps> = ({
         submitValue(verifiedSuggestions[selectedAuto]?.submitToken ?? text, suppressConstraints);
       } else {
         submitValue(text, suppressConstraints, e.key === ' ');
+      }
+      return;
+    }
+    if (e.key === ' ' && keepImperialSpace) {
+      // Only remember a standalone valid number/coordinate (not incomplete "@14" or "#14") for letter auto-flush.
+      if (!/^[@#][^,;]*$/.test(text.trimStart())) {
+        pendingImperialSpaceRef.current = text;
       }
       return;
     }
@@ -726,6 +774,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
           onFocus={() => setFocused(true)}
           onBlur={() => {
             editingLine.current = false;
+            pendingImperialSpaceRef.current = null;
             editor.handlers.onBlur();
             setFocused(false);
             setSelectedAuto(-1);

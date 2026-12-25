@@ -10385,5 +10385,9 @@
   "{cmd}: Nothing to undo in this command. Press Esc to exit.": "{cmd}: Nulla da annullare in questo comando. Premere Esc per uscire.",
   "{cmd}: First pick cleared.": "{cmd}: Prima selezione annullata.",
   "{cmd}: Base point cleared.": "{cmd}: Punto base annullato.",
-  "{cmd}: Returned to object selection.": "{cmd}: Ritorno alla selezione degli oggetti."
+  "{cmd}: Returned to object selection.": "{cmd}: Ritorno alla selezione degli oggetti.",
+  "Invalid input {input}: feet and inch marks (' and \") are not supported. Type inches as a number or fraction without marks, e.g. 16 or 14-1/2 (1 ft = 12 in).": "Input non valido {input}: i simboli di piedi e pollici (' e \") non sono supportati. Inserisca i pollici come numero o frazione senza simboli, ad es. 16 o 14-1/2 (1 ft = 12 in).",
+  "Invalid input {input}: feet and inch marks (' and \") are not supported. Type feet as a number or fraction without marks, e.g. 1.5, 1-1/2, or 1+4/12.": "Input non valido {input}: i simboli di piedi e pollici (' e \") non sono supportati. Inserisca i piedi come numero o frazione senza simboli, ad es. 1.5, 1-1/2 o 1+4/12.",
+  "Invalid input {input}: a space only joins a whole number and a proper fraction (e.g. 14-1/2). Type {sum} for a sum.": "Input non valido {input}: uno spazio unisce solo un numero intero e una frazione propria (ad es. 14-1/2). Inserisca {sum} per una somma.",
+  "Invalid input {input}: for a fraction type 14-1/2 (or 14 1/2), or press Enter after each number.": "Input non valido {input}: per una frazione inserisca 14-1/2 (o 14 1/2), oppure prema Enter dopo ogni numero."
 }

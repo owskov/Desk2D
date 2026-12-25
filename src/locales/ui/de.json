@@ -10385,5 +10385,9 @@
   "{cmd}: Nothing to undo in this command. Press Esc to exit.": "{cmd}: In diesem Befehl gibt es nichts rückgängig zu machen. Drücken Sie Esc zum Beenden.",
   "{cmd}: First pick cleared.": "{cmd}: Erste Auswahl aufgehoben.",
   "{cmd}: Base point cleared.": "{cmd}: Basispunkt aufgehoben.",
-  "{cmd}: Returned to object selection.": "{cmd}: Zurück zur Objektauswahl."
+  "{cmd}: Returned to object selection.": "{cmd}: Zurück zur Objektauswahl.",
+  "Invalid input {input}: feet and inch marks (' and \") are not supported. Type inches as a number or fraction without marks, e.g. 16 or 14-1/2 (1 ft = 12 in).": "Ungültige Eingabe {input}: Fuß- und Zollzeichen (' und \") werden nicht unterstützt. Geben Sie Zoll als Zahl oder Bruch ohne Zeichen ein, z. B. 16 oder 14-1/2 (1 ft = 12 in).",
+  "Invalid input {input}: feet and inch marks (' and \") are not supported. Type feet as a number or fraction without marks, e.g. 1.5, 1-1/2, or 1+4/12.": "Ungültige Eingabe {input}: Fuß- und Zollzeichen (' und \") werden nicht unterstützt. Geben Sie Fuß als Zahl oder Bruch ohne Zeichen ein, z. B. 1.5, 1-1/2 oder 1+4/12.",
+  "Invalid input {input}: a space only joins a whole number and a proper fraction (e.g. 14-1/2). Type {sum} for a sum.": "Ungültige Eingabe {input}: ein Leerzeichen verbindet nur eine ganze Zahl mit einem echten Bruch (z. B. 14-1/2). Geben Sie {sum} für eine Summe ein.",
+  "Invalid input {input}: for a fraction type 14-1/2 (or 14 1/2), or press Enter after each number.": "Ungültige Eingabe {input}: geben Sie für einen Bruch 14-1/2 (oder 14 1/2) ein, oder drücken Sie nach jeder Zahl Enter."
 }

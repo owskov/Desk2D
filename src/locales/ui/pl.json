@@ -10385,5 +10385,9 @@
   "{cmd}: Nothing to undo in this command. Press Esc to exit.": "{cmd}: Brak kroków do cofnięcia w tym poleceniu. Naciśnij Esc, aby zakończyć.",
   "{cmd}: First pick cleared.": "{cmd}: Usunięto pierwszy wybór.",
   "{cmd}: Base point cleared.": "{cmd}: Usunięto punkt bazowy.",
-  "{cmd}: Returned to object selection.": "{cmd}: Powrót do wyboru obiektów."
+  "{cmd}: Returned to object selection.": "{cmd}: Powrót do wyboru obiektów.",
+  "Invalid input {input}: feet and inch marks (' and \") are not supported. Type inches as a number or fraction without marks, e.g. 16 or 14-1/2 (1 ft = 12 in).": "Nieprawidłowe dane wejściowe {input}: znaki stóp i cali (' i \") nie są obsługiwane. Wpisz cale jako liczbę lub ułamek bez znaków, np. 16 lub 14-1/2 (1 ft = 12 in).",
+  "Invalid input {input}: feet and inch marks (' and \") are not supported. Type feet as a number or fraction without marks, e.g. 1.5, 1-1/2, or 1+4/12.": "Nieprawidłowe dane wejściowe {input}: znaki stóp i cali (' i \") nie są obsługiwane. Wpisz stopy jako liczbę lub ułamek bez znaków, np. 1.5, 1-1/2 lub 1+4/12.",
+  "Invalid input {input}: a space only joins a whole number and a proper fraction (e.g. 14-1/2). Type {sum} for a sum.": "Nieprawidłowe dane wejściowe {input}: spacja łączy tylko liczbę całkowitą z ułamkiem właściwym (np. 14-1/2). Wpisz {sum}, aby uzyskać sumę.",
+  "Invalid input {input}: for a fraction type 14-1/2 (or 14 1/2), or press Enter after each number.": "Nieprawidłowe dane wejściowe {input}: dla ułamka wpisz 14-1/2 (lub 14 1/2) albo naciśnij Enter po każdej liczbie."
 }

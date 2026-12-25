@@ -166,9 +166,11 @@ import {
   newCopyValues,
   perCopyBlockFields,
   isTypedCommaModeActive,
+  feetInchesRefusal,
   lengthReadingLine,
   parseAngleExpr,
   parseCommandNumber,
+  spacedFractionRefusal,
   withInputUnits,
 } from '@core/index';
 import { commandStepCommaRole } from './commandStepComma';
@@ -1215,6 +1217,28 @@ export function isCommandTextStep(state: ActiveCommandState | null, typed = ''):
   // RENAME names may hold spaces ("Dør 90").
   if (isRenameTextStep(state)) return true;
   return state.name === 'ARCTEXT' && state.step === 0 && (state.entityIds?.length ?? 0) > 0;
+}
+
+/** True on steps asking for an integer count (never a length fraction in inches/feet). */
+export function isCommandCountStep(state: ActiveCommandState | null | undefined): boolean {
+  if (!state || state.pointModifier) return false;
+  return cursorValueKind(state) === 'count' || (state.name === 'POLYGON' && state.step === 0 && !state.mode);
+}
+
+/** Name-entry steps (layer/layout/view/style/block names) where feet/inch mark refusal should not run. */
+function isCommandNameStep(state: ActiveCommandState | null | undefined): boolean {
+  if (!state) return false;
+  return (
+    state.name === '-LAYER' ||
+    state.name === 'VPLAYER' ||
+    state.name === 'LAYOUT' ||
+    state.name === 'VIEW' ||
+    state.name === 'STYLE' ||
+    state.name === 'DIMSTYLE' ||
+    state.name === 'BLOCK' ||
+    state.name === 'WBLOCK' ||
+    state.name === 'INSERT'
+  );
 }
 
 /** Commands whose verb-first SELECT step is finished by their own input parser (see handleCommandInputInner). */
@@ -7592,19 +7616,37 @@ export function handleCommandInput(
   prevSelectionIds?: Set<string>,
   inputMeta?: CommandPointMeta,
 ): CommandActionResult {
+  const textStep = isCommandTextStep(state, rawInput);
+  const units = doc.settings?.units ?? null;
+  const angleStep = isAngleInputStep(state);
   // `<45` (an angle lock Desk2D does not have) is refused, and so is the bare number typed right after it.
-  const angleLock = tryHandleAngleLockInput(state, rawInput, isCommandTextStep(state, rawInput));
+  const angleLock = tryHandleAngleLockInput(state, rawInput, textStep);
   if (angleLock) return angleLock;
   if (state.refusedAngleLock) state = { ...state, refusedAngleLock: undefined };
+  // broek-mellemrum-01: feet/inch marks (1'-4", 16", 1') are not supported yet; explain what works instead.
+  const feetInchesMsg = !textStep && !isCommandNameStep(state) ? feetInchesRefusal(rawInput, units) : null;
+  if (feetInchesMsg) return { nextState: state, logs: [feetInchesMsg] };
   // Lengths are read in the drawing's units (6-3/4 is 6.75 in inches, 6 minus 3/4 in millimetres), and the history
   // says which number an ambiguous length became before the command answers (broek-indtastning-01). A step that
   // asks for an angle reads degrees the same way in every unit: 45-1/2 is 44.5 (vinkel-broek-og-valg-01).
-  const { result: res, readings } = withInputUnits(doc.settings?.units ?? null, () =>
-    handleCommandInputInner(state, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta), isAngleInputStep(state));
+  const { result: res, readings } = withInputUnits(units, () =>
+    handleCommandInputInner(state, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta), angleStep);
   const out = withCommandUndoTracking(
     state,
     withEraseSession(state, withCornerNotice(state, isPowerEditSelectState(state) ? filterPowerEditSelection(state, res, doc) : res)),
   );
+  // broek-mellemrum-01: when an imperial step refuses a spaced fraction or spaced numbers (e.g. 14 5/4, 14 20),
+  // replace the bare "Invalid input" with a short actionable hint.
+  const trimmed = rawInput.trim();
+  if (!textStep && out.nextState === state && out.logs?.some((l) => l.startsWith(`Invalid input "${trimmed}"`))) {
+    const spacedMsg = spacedFractionRefusal(rawInput, units, angleStep);
+    if (spacedMsg) {
+      return {
+        ...out,
+        logs: out.logs.map((l) => (l.startsWith(`Invalid input "${trimmed}"`) ? spacedMsg : l)),
+      };
+    }
+  }
   if (!readings.length) return out;
   return { ...out, logs: [...readings.map(lengthReadingLine), ...(out.logs ?? [])] };
 }
