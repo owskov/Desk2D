@@ -1221,6 +1221,40 @@ export interface CommandActionResult {
   rejected?: boolean;
   /** For commands asking for a simple text string (TEXT / LEADER) */
   expectText?: boolean;
+  /** A panel or dialog point pick (UX_PICK) got a typed point: the host uses it exactly like a click there. */
+  uxPickPoint?: Point2D;
+  /** Enter alone at a panel or dialog point pick: the pick ends and the point in the fields stays (like Esc). */
+  uxPickEnd?: boolean;
+}
+
+/** UX_PICK steps where a panel or dialog waits for one point on the drawing, with the command named in messages. */
+const UX_POINT_PICK_COMMAND: Readonly<Record<string, string>> = {
+  'array-center': 'ARRAY',
+  'block-base': 'BLOCK',
+  'mtext-point': 'MTEXT',
+};
+
+/**
+ * Typed text at a panel or dialog point pick (array-centrum-og-markering-01): x,y, @dx,dy from the point in the fields
+ * (the state's basePoint), distance<angle and x;y are read by the same parser and comma rules as every other point
+ * prompt, and the host uses the point like a click. Anything else is refused with a short hint, and the pick goes on.
+ */
+function tryHandleUxPointPickInput(state: ActiveCommandState, rawInput: string, doc: CadDocument, cursorWorld: Point2D | null): CommandActionResult | null {
+  const cmd = state.name === 'UX_PICK' && state.mode ? UX_POINT_PICK_COMMAND[state.mode] : undefined;
+  if (!cmd) return null;
+  const typed = rawInput.trim();
+  if (!typed) return { nextState: null, uxPickEnd: true };
+  const parsed = parseCadInput(typed, state.basePoint, cursorWorld, doc.ucs);
+  if (parsed.kind === 'point' && Number.isFinite(parsed.point.x) && Number.isFinite(parsed.point.y)) {
+    return { nextState: null, uxPickPoint: { x: parsed.point.x, y: parsed.point.y } };
+  }
+  return {
+    nextState: state,
+    logs: [
+      `Invalid input "${typed}" for ${cmd}.`,
+      historyLine('{cmd}: Click the point on the drawing, or type x,y, @dx,dy from the point in the fields, or distance<angle. Esc cancels.', { cmd }),
+    ],
+  };
 }
 
 function trimPickState(): ActiveCommandState {
@@ -6094,6 +6128,8 @@ function handleCommandInputInner(
   prevSelectionIds?: Set<string>,
   inputMeta?: CommandPointMeta,
 ): CommandActionResult {
+  const uxPointIn = tryHandleUxPointPickInput(state, rawInput, doc, cursorWorld);
+  if (uxPointIn) return uxPointIn;
   const sketchDimIn = tryHandleSketchDimInput(state, rawInput, doc);
   if (sketchDimIn) return sketchDimIn;
   // ELLIPSE has no isocircle: answer the I option users know with the half-axes, and keep waiting for the center.
