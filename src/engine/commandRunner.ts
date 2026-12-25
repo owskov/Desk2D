@@ -3955,6 +3955,7 @@ function tryHandleInCommandUndo(
   // Point-by-point drawing/selection commands keep their own per-point undo when points/vertices exist;
   // at 0 placed points (and no committed SKETCH strokes), stay in the command without touching earlier work.
   if (STEP_UNDO_CMDS.has(state.name)) {
+    if (state.name === 'MSTRETCH' && state.mode === 'WINDOWS') return null;
     const hasOwnPoints =
       state.name === 'PLINE'
         ? (state.polyVerts?.length ?? 0) > 0
@@ -3964,7 +3965,7 @@ function tryHandleInCommandUndo(
       const clean = clearCommandPointModifier(state)!;
       return {
         nextState: clean,
-        logs: [`${clean.name}: Nothing to undo in this command. Press Esc to exit.`],
+        logs: [`${state.name}: Nothing to undo in this command. Press Esc to exit.`],
       };
     }
   }
@@ -3993,11 +3994,14 @@ function tryHandleInCommandUndo(
     }
   }
   if ((clean.name === 'TRIM' || clean.name === 'EXTEND') && (clean.mode === 'BOUNDARY' || clean.mode === 'LIMITED')) {
-    const reset =
-      clean.name === 'TRIM'
-        ? { ...trimPickState(), step: clean.step, commandUndoHistory: clean.commandUndoHistory, commandRedoHistory: clean.commandRedoHistory }
-        : { ...clean, mode: undefined, entityIds: [], prompt: 'EXTEND Click near an open end to extend it to the nearest boundary:' };
-    return { nextState: reset, logs: [`${clean.name}: Returned to object selection.`] };
+    const baseState = clean.name === 'TRIM' ? trimPickState() : (startCommand('EXTEND', doc, new Set()).nextState ?? clean);
+    const reset: ActiveCommandState = {
+      ...baseState,
+      step: clean.step,
+      commandUndoHistory: clean.commandUndoHistory,
+      commandRedoHistory: clean.commandRedoHistory,
+    };
+    return { nextState: reset, logs: [`${state.name}: Returned to object selection.`] };
   }
   if (clean.name === 'OFFSET' && (clean.entityIds?.length ?? 0) > 0) {
     const distVal = clean.numbers?.[0] ?? doc.settings.offsetDist ?? (doc.settings.units === 'in' ? 0.5 : 10);
@@ -4034,7 +4038,7 @@ function tryHandleInCommandUndo(
   if (clean.name.startsWith('GC') && clean.step >= 1 && (clean.entityIds?.length ?? 0) > 0) {
     return {
       nextState: { ...clean, step: 0, entityIds: [], clickPoints: [], options: [] },
-      logs: [`${clean.name}: First pick cleared.`],
+      logs: [`${state.name}: First pick cleared.`],
     };
   }
 
@@ -4055,7 +4059,7 @@ function tryHandleInCommandUndo(
     return {
       nextState: restored,
       undoRedo: 'undo',
-      logs: [`${clean.name}: Undid last step.`],
+      logs: [`${state.name}: Undid last step.`],
     };
   }
 
@@ -4073,11 +4077,11 @@ function tryHandleInCommandUndo(
         step: 0,
         points: [],
         basePoint: null,
-        prompt: 'XLINE Specify a point or [Hor/Ver/Ang]:',
+        prompt: 'XLINE Specify point or [Hor/Ver/Ang]:',
         options: [
-          { label: 'Horizontal', keyword: 'H' },
-          { label: 'Vertical', keyword: 'V' },
-          { label: 'Angle', keyword: 'A' },
+          { label: 'Hor', keyword: 'H' },
+          { label: 'Ver', keyword: 'V' },
+          { label: 'Ang', keyword: 'A' },
         ],
       },
       logs: ['XLINE: Base point cleared.'],
@@ -4099,7 +4103,7 @@ function tryHandleInCommandUndo(
   // 4. Nothing to undo inside this command: stay active without modifying earlier drawing history.
   return {
     nextState: clean,
-    logs: [`${clean.name}: Nothing to undo in this command. Press Esc to exit.`],
+    logs: [`${state.name}: Nothing to undo in this command. Press Esc to exit.`],
   };
 }
 
@@ -7357,7 +7361,7 @@ function handleCommandInputInner(
   const arrayIn = handleArrayPromptInput(state, rawInput, doc, cursorWorld, pickTol);
   if (arrayIn) return arrayIn;
   const trimmedUndoWord = rawInput.trim().toUpperCase();
-  if (trimmedUndoWord === 'U' || trimmedUndoWord === 'UNDO') {
+  if (trimmedUndoWord === 'U') {
     const inCmdUndo = tryHandleInCommandUndo(state, doc, false);
     if (inCmdUndo) return inCmdUndo;
   }
@@ -8419,7 +8423,7 @@ function handleCommandInputInner(
 
   // LINE options
   if (state.name === 'LINE') {
-    if (upper === 'U' || upper === 'UNDO') {
+    if (upper === 'U') {
       const cleanState = clearCommandPointModifier(state)!;
       if (cleanState.points.length >= 2) {
         const pts = cleanState.points.slice(0, -1);

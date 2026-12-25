@@ -10254,7 +10254,7 @@
   "LENGTHEN: Enter a total length greater than 0 first, then click an object.": "LENGTHEN: Digite primeiro um comprimento total maior que 0 e depois clique em um objeto.",
   "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: A camada \"{layer}\" nas referências anexadas permanece inalterada.",
   "{cmd}: Undid last step.": "{cmd}: Último passo desfeito.",
-  "{cmd}: Nothing to undo in this command. Press Esc to exit.": "{cmd}: Nada a desfazer neste comando. Prima Esc para sair.",
+  "{cmd}: Nothing to undo in this command. Press Esc to exit.": "{cmd}: Nada a desfazer neste comando. Pressione Esc para sair.",
   "{cmd}: First pick cleared.": "{cmd}: Primeira seleção limpa.",
   "{cmd}: Base point cleared.": "{cmd}: Ponto base limpo.",
   "{cmd}: Returned to object selection.": "{cmd}: Regresso à seleção de objetos."

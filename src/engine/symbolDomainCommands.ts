@@ -60,13 +60,13 @@ const DONE_CHIP = { label: 'Done (Enter)', labelDa: 'Afslut (Enter)', keyword: '
 
 /** Keywords each interactive state understands (anything else that is a command name interrupts it). */
 const STATE_KEYWORDS: Record<string, ReadonlySet<string>> = {
-  WALLOPENING: new Set(['DONE', 'D', 'U', 'UNDO']),
-  ROOMTAG: new Set(['DONE', 'D', 'N', 'NAME', 'W', 'U', 'UNDO']),
-  WIRECONNECT: new Set(['DONE', 'D', 'AUTO', 'A', 'U', 'UNDO']),
+  WALLOPENING: new Set(['DONE', 'D', 'U']),
+  ROOMTAG: new Set(['DONE', 'D', 'N', 'NAME', 'W', 'U']),
+  WIRECONNECT: new Set(['DONE', 'D', 'AUTO', 'A', 'U']),
   WIREREPORT: new Set(['DONE', 'D']),
-  PLACEBLOCK: new Set(['DONE', 'D', 'R', 'R90', 'R-90', 'R270', 'A', 'ANGLE', 'ROTATE', 'S', 'SCALE', 'F', 'FLIP', 'U', 'UNDO']),
+  PLACEBLOCK: new Set(['DONE', 'D', 'R', 'R90', 'R-90', 'R270', 'A', 'ANGLE', 'ROTATE', 'S', 'SCALE', 'F', 'FLIP', 'U']),
   // FILLET repeats after each corner and its result points to RESTORECORNER: typing that (or another command) starts it
-  FILLET: new Set(['R', 'RADIUS', 'P', 'POLYLINE', 'ZERO', 'U', 'UNDO']),
+  FILLET: new Set(['R', 'RADIUS', 'P', 'POLYLINE', 'ZERO', 'U']),
 };
 
 /**
