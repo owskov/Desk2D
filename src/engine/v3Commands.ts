@@ -5,6 +5,7 @@ import {
   arcToBulge,
   blendControlPoints,
   booleanLoops2D,
+  booleanLoopsWithCurves2D,
   BooleanOp,
   bulgeToArc,
   closestPointOnArc,
@@ -63,6 +64,10 @@ import {
   describeFillLoops,
   ensureLayer,
   entityFillLoops,
+  expandOperandEdgeCurves,
+  reconstructRegionCurves,
+  type RegionCurveSpan,
+  type RegionSourceCurve,
   exactFillLoopTags,
   exactTagFromEntity,
   fillExactTags,
@@ -159,7 +164,11 @@ const BOOLEAN_ARC_MAX_SAGITTA_MM = 0.005;
 /** Hard upper bound per full circle so huge radii stay fast and bounded in vertex count. */
 const BOOLEAN_ARC_MAX_FULL_SEGMENTS = 1024;
 
-function sampleClosedPolylineForRegion(vertices: readonly PolylineVertex[], units: CadUnit): Point2D[] {
+function sampleClosedPolylineForRegion(
+  vertices: readonly PolylineVertex[],
+  units: CadUnit,
+  curvesOut?: RegionCurveSpan[],
+): Point2D[] {
   const n = vertices.length;
   if (n < 2) return vertices.map((v) => ({ x: v.x, y: v.y }));
   const maxSagitta = BOOLEAN_ARC_MAX_SAGITTA_MM / mmPerUnit(units);
@@ -192,6 +201,7 @@ function sampleClosedPolylineForRegion(vertices: readonly PolylineVertex[], unit
     }
     const maxSteps = Math.max(minCircleSteps, Math.ceil((absSweep / TWO_PI) * BOOLEAN_ARC_MAX_FULL_SEGMENTS));
     steps = Math.min(steps, maxSteps);
+    const startVertex = pts.length;
     pts.push({ x: a.x, y: a.y });
     for (let j = 1; j < steps; j++) {
       const ang = arc.startAngle + (signedSweep * j) / steps;
@@ -200,28 +210,65 @@ function sampleClosedPolylineForRegion(vertices: readonly PolylineVertex[], unit
         y: arc.center.y + arc.radius * Math.sin(ang),
       });
     }
+    if (curvesOut) {
+      curvesOut.push({
+        kind: 'arc',
+        loopIndex: 0,
+        startVertex,
+        edgeCount: steps,
+        center: { x: arc.center.x, y: arc.center.y },
+        radius: arc.radius,
+        startAngle: arc.startAngle,
+        endAngle: arc.endAngle,
+        clockwise: Boolean(arc.clockwise),
+      });
+    }
   }
   return pts;
 }
 
-function entityToClosedLoops(ent: CadEntity, units: CadUnit = 'mm'): Point2D[][] | null {
+function entityToClosedLoopsWithCurves(
+  ent: CadEntity,
+  units: CadUnit = 'mm',
+): { loops: Point2D[][]; curves?: RegionCurveSpan[] } | null {
   if (ent.type === 'polyline' && polylineIsClosedLoop(ent.vertices, ent.closed)) {
-    const loop = sampleClosedPolylineForRegion(ent.vertices, units);
-    return loop.length >= 3 ? [loop] : null;
+    const curves: RegionCurveSpan[] = [];
+    const loop = sampleClosedPolylineForRegion(ent.vertices, units, curves);
+    return loop.length >= 3 ? { loops: [loop], ...(curves.length > 0 ? { curves } : {}) } : null;
   }
   if (ent.type === 'circle') {
-    return [
-      sampleArc(
-        { center: ent.center, radius: ent.radius, startAngle: 0, endAngle: Math.PI * 2, clockwise: false },
-        undefined,
-        REGION_CIRCLE_SEGMENTS,
-      ).slice(0, -1),
-    ];
+    const loop = sampleArc(
+      { center: ent.center, radius: ent.radius, startAngle: 0, endAngle: Math.PI * 2, clockwise: false },
+      undefined,
+      REGION_CIRCLE_SEGMENTS,
+    ).slice(0, -1);
+    return {
+      loops: [loop],
+      curves: [{ kind: 'circle', loopIndex: 0, center: { x: ent.center.x, y: ent.center.y }, radius: ent.radius }],
+    };
   }
   // Existing fills are never operands (a boolean must not consume the hatch instead of its outline).
   if (ent.type === 'hatch' || ent.type === 'gradient') return null;
-  // Regions keep their holes; closed splines, full ellipses and wipeouts use the shared sampler.
-  return entityFillLoops(ent);
+  if (ent.type === 'region') {
+    const loops = entityFillLoops(ent);
+    return loops ? { loops, ...(ent.curves && ent.curves.length > 0 ? { curves: ent.curves } : {}) } : null;
+  }
+  const loops = entityFillLoops(ent);
+  if (!loops) return null;
+  if (ent.type === 'ellipse' && loops.length === 1) {
+    return {
+      loops,
+      curves: [{ kind: 'ellipse', loopIndex: 0, center: { x: ent.center.x, y: ent.center.y }, rx: ent.rx, ry: ent.ry, rotation: ent.rotation }],
+    };
+  }
+  if (ent.type === 'spline' && loops.length === 1) {
+    return { loops, curves: [{ kind: 'smooth', loopIndex: 0 }] };
+  }
+  return { loops };
+}
+
+function entityToClosedLoops(ent: CadEntity, units: CadUnit = 'mm'): Point2D[][] | null {
+  return entityToClosedLoopsWithCurves(ent, units)?.loops ?? null;
 }
 
 /** Exact-area tags of an operand's loops: its own curve (a closed polyline, circle, …) or a region's stored tags. */
@@ -327,13 +374,14 @@ function runRegion(doc: CadDocument, ids: readonly string[], keep: boolean): Com
   const idSet = new Set(ids);
   for (const e of doc.entities) {
     if (!idSet.has(e.id) || isEntityLocked(e, doc) || e.type === 'region') continue;
-    const loops = entityToClosedLoops(e, doc.settings.units);
-    if (!loops) continue;
+    const extracted = entityToClosedLoopsWithCurves(e, doc.settings.units);
+    if (!extracted) continue;
     rmIds.add(e.id);
-    const exactLoops = operandExactTags(e, loops);
+    const exactLoops = operandExactTags(e, extracted.loops);
     created.push({
-      ...makeBaseProps(doc), layer: e.layer, color: e.color, type: 'region', loops, fillOpacity: 0.16,
+      ...makeBaseProps(doc), layer: e.layer, color: e.color, type: 'region', loops: extracted.loops, fillOpacity: 0.16,
       ...(exactLoops ? { exactLoops } : {}),
+      ...(extracted.curves ? { curves: extracted.curves } : {}),
     });
   }
   if (created.length === 0) {
@@ -367,8 +415,11 @@ function runBoolean(cmd: 'UNION' | 'SUBTRACT' | 'INTERSECT', doc: CadDocument, o
   const loopEntities = orderedIds
     .map((id) => byId.get(id))
     .filter((e): e is CadEntity => !!e && !isEntityLocked(e, doc))
-    .map((e) => ({ entity: e, loops: entityToClosedLoops(e, doc.settings.units) }))
-    .filter((x): x is { entity: CadEntity; loops: Point2D[][] } => x.loops !== null);
+    .map((e) => {
+      const extracted = entityToClosedLoopsWithCurves(e, doc.settings.units);
+      return extracted ? { entity: e, loops: extracted.loops, curves: extracted.curves } : null;
+    })
+    .filter((x): x is { entity: CadEntity; loops: Point2D[][]; curves: RegionCurveSpan[] | undefined } => x !== null);
   if (loopEntities.length < 2) {
     const what =
       cmd === 'SUBTRACT'
@@ -382,9 +433,23 @@ function runBoolean(cmd: 'UNION' | 'SUBTRACT' | 'INTERSECT', doc: CadDocument, o
     };
   }
   const op: BooleanOp = cmd === 'UNION' ? 'union' : cmd === 'SUBTRACT' ? 'subtract' : 'intersect';
+  const hasAnyCurves = loopEntities.some((x) => Boolean(x.curves && x.curves.length > 0));
   let resultLoops = loopEntities[0].loops;
-  for (let i = 1; i < loopEntities.length; i++) {
-    resultLoops = booleanLoops2D(resultLoops, loopEntities[i].loops, op);
+  let resultCurves: RegionCurveSpan[] | undefined;
+  if (hasAnyCurves) {
+    const sourceTable: RegionSourceCurve[] = [];
+    let curEdgeCurves = expandOperandEdgeCurves(loopEntities[0].loops, loopEntities[0].curves, sourceTable);
+    for (let i = 1; i < loopEntities.length; i++) {
+      const nextEdgeCurves = expandOperandEdgeCurves(loopEntities[i].loops, loopEntities[i].curves, sourceTable);
+      const step = booleanLoopsWithCurves2D(resultLoops, curEdgeCurves, loopEntities[i].loops, nextEdgeCurves, op);
+      resultLoops = step.loops;
+      curEdgeCurves = step.edgeCurves;
+    }
+    resultCurves = reconstructRegionCurves(resultLoops, curEdgeCurves, sourceTable);
+  } else {
+    for (let i = 1; i < loopEntities.length; i++) {
+      resultLoops = booleanLoops2D(resultLoops, loopEntities[i].loops, op);
+    }
   }
   const baseArea = polygonBooleanArea(loopEntities[0].loops);
   if (resultLoops.length === 0) {
@@ -427,6 +492,7 @@ function runBoolean(cmd: 'UNION' | 'SUBTRACT' | 'INTERSECT', doc: CadDocument, o
     loops: resultLoops,
     fillOpacity: 0.18,
     ...(exactLoops ? { exactLoops } : {}),
+    ...(resultCurves ? { curves: resultCurves } : {}),
   };
   // Boolean output: CCW outer loops (positive area) each followed by their CW holes.
   const pieces = resultLoops.filter((l) => polygonSignedArea(l) > 0).length;

@@ -43,6 +43,8 @@ function createDxfExpansionBudget(): DxfExpansionBudget {
 import {
   aciToHex,
   ALL_LINETYPES,
+  decodeRegionCurvesXdata,
+  mirrorRegionCurves,
   BlockDefinition,
   InsertEntity,
   CadDocument,
@@ -1970,7 +1972,18 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       if (xd?.tag === 'REGION') {
         const { transparency: _t, ...regionBase } = base;
         void _t;
-        return { ...regionBase, type: 'region', loops, fillOpacity: xd.reals[0] ?? 0.18, ...exact };
+        let curves = decodeRegionCurvesXdata(xd.strings);
+        if (flipOcsX && curves) {
+          curves = mirrorRegionCurves(curves, { x: 0, y: 0 }, { x: 0, y: 1 });
+        }
+        return {
+          ...regionBase,
+          type: 'region',
+          loops,
+          fillOpacity: xd.reals[0] ?? 0.18,
+          ...exact,
+          ...(curves ? { curves } : {}),
+        };
       }
       if (xd?.tag === 'GRADIENT') {
         // Desk2D's own gradient settings (exact opacity/angle; also for AC1015 files without native records).

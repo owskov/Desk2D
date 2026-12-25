@@ -528,7 +528,7 @@ import {
 import { AgentConnectDialog, type AgentWindowStatus } from './components/AgentConnectDialog';
 import type { AgentTabView, DesktopMcpHostDeps } from './libs/agent/desktopMcpHost';
 import { CommandBar, type CommandBarActions, type CommandBarSubmitOrigin } from './components/CommandBar';
-import { appendHistory } from './components/commandHistory';
+import { clearHistory, commitHistory, requestFollow, type LogOrigin } from './components/commandHistory';
 import { StatusBar } from './components/StatusBar';
 import { UiLanguageProvider } from './components/UiLanguageContext';
 import { DesktopAppNudge } from './components/DesktopAppNudge';
@@ -1493,8 +1493,9 @@ export const App: React.FC = () => {
         ]);
     return { initial, group };
   });
-  const [entries, setEntries] = useState(logSource.initial);
-  const [logReset, setLogReset] = useState(0);
+  const [history, setHistory] = useState(() => ({ entries: logSource.initial, follow: 0 }));
+  const entries = history.entries;
+  const logReset = history.follow;
   const logs = useMemo(() => entries.map(entry => entry.raw), [entries]);
   const logIds = useMemo(() => entries.map(entry => entry.id), [entries]);
   const [cliHistoryExpanded, setCliHistoryExpanded] = useState(false);
@@ -2242,13 +2243,20 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  const writeLogs = useCallback((lines: string[], opening: boolean) => {
+  const followLogs = useCallback(() => {
+    setHistory((prev) => requestFollow(prev));
+  }, []);
+  const writeLogs = useCallback((lines: string[], opening: boolean, origin: LogOrigin = 'user') => {
     const batch = logSource.group(lines);
-    setEntries(prev => appendHistory(prev, batch, opening));
+    setHistory((prev) => commitHistory(prev, batch, { opening, origin }));
   }, [logSource]);
   const appendLogs = useCallback((lines?: string[]) => {
     if (!lines || lines.length === 0) return;
-    writeLogs(lines, false);
+    writeLogs(lines, false, 'user');
+  }, [writeLogs]);
+  const appendPassiveLogs = useCallback((lines?: string[]) => {
+    if (!lines || lines.length === 0) return;
+    writeLogs(lines, false, 'passive');
   }, [writeLogs]);
   // Turning Scripts & Macros on mid-session loads the startup LISP files into the open drawings
   // (makeFreshTab only does it for drawings opened while the group was already on).
@@ -2284,8 +2292,8 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (pendingStartupLispErrors.length === 0) return;
     const lines = pendingStartupLispErrors.splice(0).map((e) => `Startup LISP not loaded — ${e}. Fix it in Scripts & Macros (Tools → LISP) or untick "Load in every drawing".`);
-    appendLogs(lines);
-  }, [currentTab.tabId, appendLogs]);
+    appendPassiveLogs(lines);
+  }, [currentTab.tabId, appendPassiveLogs]);
 
   // Narrow screens: the Script Console overlays the canvas, so a command-line LISP result steps it aside
   // (same as a run from the console itself). The code in the console is kept.
@@ -2296,8 +2304,7 @@ export const App: React.FC = () => {
   }, [scriptConsole.open, closeScriptConsole, appendLogs]);
 
   const clearLogs = useCallback(() => {
-    setEntries([]);
-    setLogReset(n => n + 1);
+    setHistory((prev) => clearHistory(prev));
   }, []);
 
   const handleApplyAgentDocument = useCallback(
@@ -2443,10 +2450,10 @@ export const App: React.FC = () => {
           return tab === liveTab ? committedLiveTab : buildCommittedAgentTab(tab);
         }),
       );
-      appendLogs([req.logSummary]);
+      appendPassiveLogs([req.logSummary]);
       return { applied: true, committedRevision };
     },
-    [appendLogs, getTabMutationBlockReason],
+    [appendPassiveLogs, getTabMutationBlockReason],
   );
 
   // ── Local AI agent (MCP): a window started by an AI app through `desk2d --mcp` ────────────────────
@@ -2579,7 +2586,7 @@ export const App: React.FC = () => {
         activeTabIdRef.current = fresh.tabId;
         setTabs([fresh]);
         setActiveTabIdx(0);
-        appendLogs(['AI agent ▸ Connected. This window shows what your AI app does in Desk2D — you can keep working in it.']);
+        appendPassiveLogs(['AI agent ▸ Connected. This window shows what your AI app does in Desk2D — you can keep working in it.']);
       },
       closeTab: (tabId) => {
         const idx = tabsRef.current.findIndex((t) => t.tabId === tabId);
@@ -2611,7 +2618,7 @@ export const App: React.FC = () => {
         return tab.tabId;
       },
       getVisibleBBox: getVisibleWorldBBox,
-      log: appendLogs,
+      log: appendPassiveLogs,
       onStatus: setAgentStatus,
     };
   }
@@ -6256,9 +6263,9 @@ export const App: React.FC = () => {
           "En anden tegning blev aktiv, så det åbne vindue blev lukket. Intet er ændret.", uiLang);
       }
       setFileNotice(notice);
-      appendLogs([notice]);
+      appendPassiveLogs([notice]);
     }
-  }, [dialog, currentTab, tabs, defaultDrawingFormat, uiLang, appendLogs]);
+  }, [dialog, currentTab, tabs, defaultDrawingFormat, uiLang, appendPassiveLogs]);
   // The same file opened again (ny-fane-navne-dubletfil-01): the switch notice offers a second copy of this file.
   const duplicateOpenRef = useRef<{ notice: string; tabId: string; file: File; origin?: SaveOrigin } | null>(null);
   /**
@@ -8111,6 +8118,7 @@ export const App: React.FC = () => {
     (rawCmd: string, fromCli = false, selectionOverride?: ReadonlySet<string>, inputSource?: UsageInputSource) => {
       const upper = rawCmd.trim().toUpperCase();
       if (!upper) return;
+      followLogs();
       const effectiveSource: UsageInputSource = inputSource ?? (fromCli ? 'cli' : 'ribbon');
 
       const emitAcceptedCliSpotlight = (spotlightCmd: string) => {
@@ -8534,6 +8542,7 @@ export const App: React.FC = () => {
       openScriptConsole,
       scriptConsole.open,
       scriptConsole.lang,
+      followLogs,
     ],
   );
   runCommandByNameRef.current = runCommandByName;
@@ -8543,6 +8552,7 @@ export const App: React.FC = () => {
   const placeInstantKeyRef = useRef<{ letter: string; undo: string; at: number; step: number; inCli?: boolean } | null>(null);
   const handleCliSubmit = useCallback(
     (rawInput: string, inputMeta?: CommandPointMeta) => {
+      followLogs();
       const trimmed = rawInput.trim();
       // "R Enter" / "F Enter" typed on the command line while stamping (the option habit): the R or F already acted, so
       // this Enter only confirms it and does not end the placement (lagpanel-fokus-01).
@@ -8818,6 +8828,7 @@ export const App: React.FC = () => {
       stepConsoleAsideForResult,
       handleSelectLanguage,
       uiLang,
+      followLogs,
     ],
   );
 
@@ -11727,6 +11738,7 @@ export const App: React.FC = () => {
         return bad;
       },
       serializeActiveProject: () => serializeProject(exportableDoc, false),
+      appendPassiveLogs: (lines: string[]) => appendPassiveLogs(lines),
     });
   });
 
@@ -12988,7 +13000,7 @@ export const App: React.FC = () => {
                 return null;
               }
             }}
-            onLog={appendLogs}
+            onLog={appendPassiveLogs}
             onTestBridgeState={TEST_HOOKS_ENABLED ? updateTestBridgeState : undefined}
             onClose={() => { setShowAiPanel(false); setLegacyChat(false); }}
           />
