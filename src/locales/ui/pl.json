@@ -9971,5 +9971,16 @@
   "{cmd}: Nothing changed — variable \"{name}\" in {rule} is shared with other rules, so it was left unchanged.": "{cmd}: Nic nie zmieniono — zmienna „{name}” w {rule} jest współdzielona z innymi regułami, więc pozostawiono ją bez zmian.",
   "{cmd}: Updated {updates} and solved.": "{cmd}: Zaktualizowano {updates} i rozwiązano.",
   "STRETCH: Crossing window — specify first corner.": "STRETCH: Okno przecinające — wskaż pierwszy narożnik.",
-  "STRETCH: Specify base point (click or type x,y · Esc to cancel).": "STRETCH: Wskaż punkt bazowy (kliknij lub wpisz x,y · Esc anuluje)."
+  "STRETCH: Specify base point (click or type x,y · Esc to cancel).": "STRETCH: Wskaż punkt bazowy (kliknij lub wpisz x,y · Esc anuluje).",
+  "Save changes before closing?": "Zapisać zmiany przed zamknięciem?",
+  "Save changes in {v0} drawings before closing?": "Zapisać zmiany w {v0} rysunkach przed zamknięciem?",
+  "Close Desk2D while a script is running?": "Zamknąć Desk2D podczas działania skryptu?",
+  "This drawing has unsaved changes:": "Ten rysunek zawiera niezapisane zmiany:",
+  "{v0} drawings have unsaved changes:": "{v0} rysunki zawierają niezapisane zmiany:",
+  "Block Editor has unsaved edits. Save or close the block (BSAVE / BCLOSE) before saving and closing.": "Edytor bloków zawiera niezapisane zmiany. Zapisz lub zamknij blok (BSAVE / BCLOSE) przed zapisaniem i zamknięciem.",
+  "Block Editor ({v0}) has unsaved edits. Save or close the block (BSAVE / BCLOSE) before saving and closing.": "Edytor bloków ({v0}) zawiera niezapisane zmiany. Zapisz lub zamknij blok (BSAVE / BCLOSE) przed zapisaniem i zamknięciem.",
+  "A script is currently running. Closing now will stop it before its result is added.": "Skrypt jest obecnie uruchomiony. Zamknięcie teraz zatrzyma go przed dodaniem wyniku.",
+  "Stay": "Pozostań",
+  "Close without saving": "Zamknij bez zapisywania",
+  "Save All": "Zapisz wszystko"
 }

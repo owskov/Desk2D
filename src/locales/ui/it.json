@@ -9971,5 +9971,16 @@
   "{cmd}: Nothing changed — variable \"{name}\" in {rule} is shared with other rules, so it was left unchanged.": "{cmd}: Nessuna modifica — la variabile \"{name}\" in {rule} è condivisa con altre regole ed è rimasta invariata.",
   "{cmd}: Updated {updates} and solved.": "{cmd}: Aggiornato {updates} e risolto.",
   "STRETCH: Crossing window — specify first corner.": "STRETCH: Finestra di intersezione — specifica il primo angolo.",
-  "STRETCH: Specify base point (click or type x,y · Esc to cancel).": "STRETCH: Specifica il punto base (fai clic o digita x,y · Esc per annullare)."
+  "STRETCH: Specify base point (click or type x,y · Esc to cancel).": "STRETCH: Specifica il punto base (fai clic o digita x,y · Esc per annullare).",
+  "Save changes before closing?": "Salvare le modifiche prima di chiudere?",
+  "Save changes in {v0} drawings before closing?": "Salvare le modifiche in {v0} disegni prima di chiudere?",
+  "Close Desk2D while a script is running?": "Chiudere Desk2D mentre uno script è in esecuzione?",
+  "This drawing has unsaved changes:": "Questo disegno presenta modifiche non salvate:",
+  "{v0} drawings have unsaved changes:": "{v0} disegni presentano modifiche non salvate:",
+  "Block Editor has unsaved edits. Save or close the block (BSAVE / BCLOSE) before saving and closing.": "L'editor di blocchi contiene modifiche non salvate. Salva o chiudi il blocco (BSAVE / BCLOSE) prima di salvare e chiudere.",
+  "Block Editor ({v0}) has unsaved edits. Save or close the block (BSAVE / BCLOSE) before saving and closing.": "L'editor di blocchi ({v0}) contiene modifiche non salvate. Salva o chiudi il blocco (BSAVE / BCLOSE) prima di salvare e chiudere.",
+  "A script is currently running. Closing now will stop it before its result is added.": "Uno script è attualmente in esecuzione. Se chiudi ora, verrà interrotto prima che il risultato venga aggiunto.",
+  "Stay": "Rimani",
+  "Close without saving": "Chiudi senza salvare",
+  "Save All": "Salva tutto"
 }
