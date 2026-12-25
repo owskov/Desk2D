@@ -9738,5 +9738,11 @@
   "Original aspect ratio": "Oprindeligt højde/bredde-forhold",
   "As in the image": "Som i billedet",
   "The image is stretched. The width stays, and the height becomes {v0} ({v1}×{v2} px).": "Billedet er strakt. Bredden bliver, og højden bliver {v0} ({v1}×{v2} px).",
-  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "På skærmen er billedet nedtonet, så dine linjer kan ses. Udskrift, PDF og filer bruger denne værdi."
+  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "På skærmen er billedet nedtonet, så dine linjer kan ses. Udskrift, PDF og filer bruger denne værdi.",
+  "prompt.word.copiedObject": "det kopierede objekt",
+  "prompt.word.copiedObjects": "de {v0} kopierede objekter",
+  "option::Original position": "Oprindelig placering",
+  "cmdLabel::Paste to Original Coordinates": "Indsæt ved oprindelige koordinater",
+  "cmdDesc::Paste objects copied in another drawing at the coordinates they were copied from": "Indsæt objekter, der er kopieret i en anden tegning, ved de koordinater, de blev kopieret fra",
+  "app.history::PASTEORIG: The copy is from this drawing and would land exactly on the originals. Press Ctrl+V and click where it goes.": "PASTEORIG: Kopien er fra denne tegning og ville lande præcis oven på originalerne. Tryk Ctrl+V, og klik, hvor den skal være."
 }

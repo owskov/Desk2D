@@ -9698,5 +9698,11 @@
   "Original aspect ratio": "Proportions d'origine",
   "As in the image": "Comme dans l'image",
   "The image is stretched. The width stays, and the height becomes {v0} ({v1}×{v2} px).": "L'image est étirée. La largeur reste, et la hauteur devient {v0} ({v1}×{v2} px).",
-  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "À l'écran, l'image est atténuée pour que vos lignes restent visibles. L'impression, le PDF et les fichiers utilisent cette valeur."
+  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "À l'écran, l'image est atténuée pour que vos lignes restent visibles. L'impression, le PDF et les fichiers utilisent cette valeur.",
+  "prompt.word.copiedObject": "objet copié",
+  "prompt.word.copiedObjects": "{v0} objets copiés",
+  "option::Original position": "Position d’origine",
+  "cmdLabel::Paste to Original Coordinates": "Coller aux coordonnées d’origine",
+  "cmdDesc::Paste objects copied in another drawing at the coordinates they were copied from": "Coller les objets copiés dans un autre dessin aux coordonnées d’où ils ont été copiés",
+  "app.history::PASTEORIG: The copy is from this drawing and would land exactly on the originals. Press Ctrl+V and click where it goes.": "PASTEORIG : la copie provient de ce dessin et se placerait exactement sur les originaux. Appuyez sur Ctrl+V, puis cliquez à l’endroit voulu."
 }

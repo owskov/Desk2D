@@ -238,6 +238,7 @@ import {
   tryStartEngraveCommand,
 } from './engraveCommands';
 import { tryComputeAnnotatePreview, tryComputeCursorFreeAnnotatePreview, tryHandleAnnotateInput, tryHandleAnnotatePoint } from './annotateDispatch';
+import type { PastePlacement } from './pastePlacement';
 import {
   tryComputeBlockXrefPreview,
   tryHandleBlockXrefInput,
@@ -1222,7 +1223,12 @@ export interface CommandActionResult {
     | 'layUniso'
     | 'copyClip'
     | 'cutClip'
-    | 'pasteClip';
+    | 'pasteClip'
+    /** PASTEORIG: Desk2D's own copy at the coordinates it was copied from. */
+    | 'pasteOrig'
+    /** Paste placement (pastePlacement.ts) picked its point: paste the host's copy moved by `pastePlacement`. */
+    | 'pasteClipAt';
+  pastePlacement?: PastePlacement;
   /** What WBLOCK should write (block / selection / whole drawing, base point, file name). */
   wblockRequest?: WBlockRequest;
   togglePanel?: 'properties' | 'layers';
@@ -1999,6 +2005,8 @@ export function startCommand(
       return { nextState: null, exportAction: 'cutClip' };
     case 'PASTECLIP':
       return { nextState: null, exportAction: 'pasteClip' };
+    case 'PASTEORIG':
+      return { nextState: null, exportAction: 'pasteOrig' };
     case 'LAYON':
       return {
         nextState: null,

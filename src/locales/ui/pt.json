@@ -9698,5 +9698,11 @@
   "Original aspect ratio": "Proporção original",
   "As in the image": "Como na imagem",
   "The image is stretched. The width stays, and the height becomes {v0} ({v1}×{v2} px).": "A imagem está esticada. A largura fica, e a altura passa a ser {v0} ({v1}×{v2} px).",
-  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "Na tela, a imagem fica atenuada para que suas linhas continuem visíveis. Impressão, PDF e arquivos usam este valor."
+  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "Na tela, a imagem fica atenuada para que suas linhas continuem visíveis. Impressão, PDF e arquivos usam este valor.",
+  "prompt.word.copiedObject": "objeto copiado",
+  "prompt.word.copiedObjects": "{v0} objetos copiados",
+  "option::Original position": "Posição original",
+  "cmdLabel::Paste to Original Coordinates": "Colar nas coordenadas originais",
+  "cmdDesc::Paste objects copied in another drawing at the coordinates they were copied from": "Cola objetos copiados em outro desenho nas coordenadas de onde foram copiados",
+  "app.history::PASTEORIG: The copy is from this drawing and would land exactly on the originals. Press Ctrl+V and click where it goes.": "PASTEORIG: A cópia é deste desenho e ficaria exatamente sobre os originais. Pressione Ctrl+V e clique onde você quer colocá-la."
 }

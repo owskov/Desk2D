@@ -463,6 +463,7 @@ import {
   refreshGradientState,
 } from './engine/v3Commands';
 import { annotationLayerFor, cancelPlaceEntities, createVerbFirstPickState, PLACE_ENTITIES_CMD, tableLayerFor } from './engine/annotatePlacement';
+import { createPastePlacementState, PASTE_PLACE_CMD, PASTEORIG_SAME_DRAWING, type PastePlacement } from './engine/pastePlacement';
 import { gapMarksStale, withoutGapMarks } from './engine/hatchGapMarks';
 import { clearDialogDraft } from './components/dialogDrafts';
 import { createXrefPlaceState, type WBlockRequest } from './engine/blockXrefCommands';
@@ -858,7 +859,6 @@ interface ClipboardPayload {
   units?: ClipboardUnits;
   /** Linetype lengths of the drawing the objects came from (linjetype-skala-03). */
   linetypes?: ClipboardLinetypes;
-  pasteCount: number;
 }
 
 /** Name for a new blank tab in the user's language (Drawing1, Tegning1 …), skipping names already open. */
@@ -6697,7 +6697,6 @@ export const App: React.FC = () => {
       cutFromBedit: includesField ? fields : undefined,
       units: clipboardUnitsOf(doc.settings, currentTab.tabId),
       linetypes: clipboardLinetypesOf(doc.settings),
-      pasteCount: 0,
     });
     if (!cutSelection) appendLogs([`Copied ${ents.length} ${ents.length === 1 ? 'object' : 'objects'} to clipboard.`]);
     // Also mark the system clipboard, so a later Ctrl+V can tell whether something newer was copied elsewhere.
@@ -6745,8 +6744,10 @@ export const App: React.FC = () => {
   }, [activeCommand, doc, selectedIds, handleCopyClip, mutateTab, commitDocChange, setSelectedIds, appendLogs]);
 
   // External content (DXF/SVG text from the system clipboard) keeps its coordinates and never changes Desk2D's own clipboard.
+  // Desk2D's own copy is moved by `at`, the point picked while placing it (indsaet-med-punkt-01), or not at all (PASTEORIG).
   // Coordinates are converted to this drawing's units when both drawings declare theirs (kopi-enheder-01).
-  const pasteClipboardPayload = useCallback((copied: ClipboardPayload, external = false): CadEntity[] | null => {
+  const pasteClipboardPayload = useCallback((copied: ClipboardPayload, at: PastePlacement | 'external'): CadEntity[] | null => {
+    const external = at === 'external';
     // Objects from a drawing with other units keep their real size (kopi-enheder-01). Same units: untouched.
     const unitPlan = planPasteUnits(copied.units, doc.settings, currentTab.tabId);
     // "Wall" from the other drawing uses this drawing's "WALL", as a name spelled the same does (lag-navne-store-smaa-02).
@@ -6784,9 +6785,8 @@ export const App: React.FC = () => {
       ]);
       return null;
     }
-    const nextPasteIdx = clipboard.pasteCount + 1;
-    const step = doc.settings.gridSpacing || 20;
-    const offset = external ? 0 : step * nextPasteIdx;
+    const dx = external ? 0 : at.dx;
+    const dy = external ? 0 : at.dy;
 
     // linjetype-skala-03: dashes keep their length as far as this drawing's linetype rule allows (else one line says so).
     const samePasteTab = copied.units?.sourceKey !== undefined && copied.units.sourceKey === currentTab.tabId;
@@ -6797,9 +6797,8 @@ export const App: React.FC = () => {
     const withLtscale = <E extends CadEntity>(e: E): E => (ltFactor === 1 ? e : { ...e, ltscale: (e.ltscale > 0 ? e.ltscale : 1) * ltFactor });
 
     // Shared clone+remap: remaps associative refs within pasted set, drops refs to unpasted originals, and assigns fresh groupIds!
-    const pasted = cloneEntitySetWithRemap(clipboard.entities, (e) => withLtscale(translateEntity(cloneEntity(e, false), offset, offset)), fieldIds);
+    const pasted = cloneEntitySetWithRemap(clipboard.entities, (e) => withLtscale(translateEntity(cloneEntity(e, false), dx, dy)), fieldIds);
 
-    if (!external) setClipboard((prev) => (prev ? { ...prev, pasteCount: nextPasteIdx } : null));
     commitDocChange((d) => {
       if (d.activeTraceId) return { ...d, entities: [...d.entities, ...pasted] };
       // A name the drawing has, in any letter case, is the drawing's (lag-navne-store-smaa-02); new blocks get the
@@ -6831,8 +6830,9 @@ export const App: React.FC = () => {
     } else {
       appendLogs([`Pasted ${pasted.length} ${pasted.length === 1 ? 'object' : 'objects'} into active Trace.`, ...unitLine]);
     }
-    // Desk2D's own objects keep their coordinates (plus the paste offset). In another drawing they can land outside
-    // the view, which looks like nothing happened: then move the view to them. DXF/SVG text frames its own result.
+    // Desk2D's own objects land where they were placed; a typed point or PASTEORIG can be outside the view, which
+    // looks like nothing happened: then move the view to them. A copy placed partly outside the view stays as the user
+    // put it (the view does not jump). DXF/SVG text frames its own result.
     if (!external && doc.activeSpace === 'model' && (!doc.tiledVports || doc.tiledVports === 'single')) {
       // The objects' own extents (boundsOfEntities adds margin and context, which would count as "outside").
       const pastedDoc = { ...doc, blocks: { ...clipboard.blocks, ...doc.blocks }, entities: pasted };
@@ -6848,8 +6848,8 @@ export const App: React.FC = () => {
         const cam = doc.camera;
         const halfW = (canvas.clientWidth || canvas.width) / 2 / cam.zoom;
         const halfH = (canvas.clientHeight || canvas.height) / 2 / cam.zoom;
-        const inView = minX >= cam.x - halfW && maxX <= cam.x + halfW && minY >= cam.y - halfH && maxY <= cam.y + halfH;
-        if (!inView) {
+        const partlyInView = minX <= cam.x + halfW && maxX >= cam.x - halfW && minY <= cam.y + halfH && maxY >= cam.y - halfH;
+        if (!partlyInView) {
           const fit = fitWindowInCurrentCanvas(boundsToPaddedWindow({ minX, minY, maxX, maxY }, 20));
           handleZoomWindow(fit[0], fit[1]);
         }
@@ -6899,7 +6899,7 @@ export const App: React.FC = () => {
       showPasteNotice(externalPasteFailedMessage(kind, uiLang), externalPasteFailedMessage(kind, 'en'), true);
       return;
     }
-    const pasted = pasteClipboardPayload({ ...payload, pasteCount: 0 }, true);
+    const pasted = pasteClipboardPayload(payload, 'external');
     if (!pasted) {
       showPasteNotice(
         trBi('Could not paste here. See the command history.', 'Kunne ikke indsætte her. Se kommandohistorikken.', uiLang),
@@ -6969,6 +6969,53 @@ export const App: React.FC = () => {
     }
   }, [doc, askSvgSize, commitDocChange, appendLogs, uiLang, setSelectedIds, handleZoomWindow]);
 
+  // Desk2D's own copy goes on the cursor with a ghost and OSNAP; a click or a typed x,y places it (indsaet-med-punkt-01).
+  // A command that was running waits and continues after the paste (or Esc), as after a transparent ZOOM.
+  const pastePlacementRef = useRef<{ payload: ClipboardPayload; tabId: string } | null>(null);
+  const startPastePlacement = useCallback((own: ClipboardPayload) => {
+    if (doc.activeSpace !== 'model') {
+      appendLogs(['PASTE: Switch to Model Space to paste geometry.']);
+      return;
+    }
+    // The ghost, base point and unit note use the objects as they will be pasted: in this drawing's units.
+    const unitPlan = planPasteUnits(own.units, doc.settings, currentTab.tabId);
+    const scaled = scalePayloadForUnits(own, unitPlan.factor);
+    const fromOtherDrawing = own.units?.sourceKey !== currentTab.tabId;
+    const state = createPastePlacementState({
+      entities: scaled.entities,
+      blocks: scaled.blocks,
+      unitNotice: unitPlan.kind === 'same' ? null : unitPlan.line,
+      offerOriginal: fromOtherDrawing,
+    }, doc);
+    if (!state) {
+      // Nothing with a size to put on the cursor: paste it where it was copied.
+      pasteClipboardPayload(own, { dx: 0, dy: 0 });
+      return;
+    }
+    pastePlacementRef.current = { payload: own, tabId: currentTab.tabId };
+    const running = activeCommandRef.current;
+    if (running && running.name !== PASTE_PLACE_CMD) setSuspendedStack((prev) => [...prev, running]);
+    setActiveCommand(state);
+  }, [doc, currentTab.tabId, appendLogs, pasteClipboardPayload]);
+
+  /** PASTEORIG: Desk2D's own copy from another drawing at the coordinates it was copied from (no point to pick). */
+  const handlePasteOrig = useCallback(() => {
+    if (doc.activeSpace !== 'model') {
+      appendLogs(['PASTE: Switch to Model Space to paste geometry.']);
+      return;
+    }
+    const own = clipboard && clipboard.entities.length > 0 ? clipboard : null;
+    if (!own) {
+      showPasteHelp('unknown');
+      return;
+    }
+    if (own.units?.sourceKey === currentTab.tabId) {
+      appendLogs([PASTEORIG_SAME_DRAWING]);
+      return;
+    }
+    pasteClipboardPayload(own, { dx: 0, dy: 0 });
+  }, [doc.activeSpace, clipboard, currentTab.tabId, appendLogs, showPasteHelp, pasteClipboardPayload]);
+
   const handlePasteClip = useCallback(() => {
     if (doc.activeSpace !== 'model') {
       appendLogs(['PASTE: Switch to Model Space to paste geometry.']);
@@ -6978,7 +7025,7 @@ export const App: React.FC = () => {
     const ownText = ownCopyTextRef.current;
     // Desk2D's own copy with no mark on the system clipboard: nothing newer can be told apart, paste it (no prompt).
     if (own && ownText === null) {
-      pasteClipboardPayload(own);
+      startPastePlacement(own);
       return;
     }
     // The Paste menu, ribbon button and PASTE command read the system clipboard (the browser may ask once).
@@ -6990,11 +7037,13 @@ export const App: React.FC = () => {
     }
     void reading.then((t) => t, () => null).then((text) => {
       const choice = choosePasteSource(text, Boolean(own), ownText);
-      if (choice.use === 'own' && own) pasteClipboardPayload(own);
+      if (choice.use === 'own' && own) startPastePlacement(own);
       else if (choice.use === 'text') pasteExternalText(choice.kind, choice.text);
       else showPasteHelp(choice.use === 'help' ? choice.content : 'unknown');
     });
-  }, [clipboard, doc.activeSpace, appendLogs, showPasteHelp, pasteClipboardPayload, pasteExternalText]);
+  }, [clipboard, doc.activeSpace, appendLogs, showPasteHelp, startPastePlacement, pasteExternalText]);
+  const handlePasteClipRef = useRef(handlePasteClip);
+  handlePasteClipRef.current = handlePasteClip;
 
   // Ctrl+V lets the browser deliver the system clipboard as a paste event when Desk2D's own clipboard is empty,
   // or when Desk2D marked the system clipboard with its own copy (then newer content from another program wins).
@@ -7005,11 +7054,11 @@ export const App: React.FC = () => {
     const timer = window.setTimeout(() => {
       if (!externalPasteRef.current) return;
       externalPasteRef.current = null;
-      if (own) pasteClipboardPayload(own);
+      if (own) startPastePlacement(own);
       else showPasteHelp('unknown');
     }, 600);
     externalPasteRef.current = { at: performance.now(), timer, own, ownText };
-  }, [showPasteHelp, pasteClipboardPayload]);
+  }, [showPasteHelp, startPastePlacement]);
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       const pending = externalPasteRef.current;
@@ -7022,7 +7071,7 @@ export const App: React.FC = () => {
       const data = readPasteEventData(e.clipboardData);
       // Desk2D's own copy is still on the system clipboard, or the browser gave no clipboard data to compare.
       if (pending.own && (data.kind === 'unknown' || (pending.ownText !== null && isOwnCopyOnClipboard(e.clipboardData, pending.ownText)))) {
-        pasteClipboardPayload(pending.own);
+        startPastePlacement(pending.own);
         return;
       }
       // Desk2D's own copy text was replaced by something the browser cannot read (for example CAD objects of
@@ -7036,7 +7085,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('paste', onPaste, true);
     return () => window.removeEventListener('paste', onPaste, true);
-  }, [pasteExternalText, showPasteHelp, pasteClipboardPayload]);
+  }, [pasteExternalText, showPasteHelp, startPastePlacement]);
 
   // Apply CommandActionResult uniformly
   const publishOutcome = useCallback(
@@ -7436,7 +7485,14 @@ export const App: React.FC = () => {
       else if (res.exportAction === 'oops') handleOops();
       else if (res.exportAction === 'copyClip') handleCopyClip();
       else if (res.exportAction === 'cutClip') handleCutClip();
-      else if (res.exportAction === 'pasteClip') handlePasteClip();
+      // After this result has ended the typed PASTECLIP, so the placement it starts is not ended with it.
+      else if (res.exportAction === 'pasteClip') window.setTimeout(() => handlePasteClipRef.current(), 0);
+      else if (res.exportAction === 'pasteOrig') handlePasteOrig();
+      else if (res.exportAction === 'pasteClipAt' && res.pastePlacement) {
+        const pending = pastePlacementRef.current;
+        pastePlacementRef.current = null;
+        if (pending && pending.tabId === currentTab.tabId) pasteClipboardPayload(pending.payload, res.pastePlacement);
+      }
       else if (res.exportAction === 'toggleAcademy') toggleAcademyModeRef.current();
       else if (res.exportAction === 'toggleQuickMeasure') {
         const nextVal = !quickMeasureActive;
@@ -7539,7 +7595,9 @@ export const App: React.FC = () => {
       handleOops,
       handleCopyClip,
       handleCutClip,
-      handlePasteClip,
+      handlePasteOrig,
+      pasteClipboardPayload,
+      currentTab.tabId,
       quickMeasureActive,
       currentTab.preIsolateLayers,
       openModal,

@@ -9746,5 +9746,11 @@
   "Original aspect ratio": "Özgün en-boy oranı",
   "As in the image": "Görüntüdeki gibi",
   "The image is stretched. The width stays, and the height becomes {v0} ({v1}×{v2} px).": "Görüntü gerilmiş. Genişlik aynı kalır, yükseklik {v0} olur ({v1}×{v2} px).",
-  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "Ekranda görüntü soluklaştırılır, böylece çizgileriniz görünür kalır. Yazdırma, PDF ve dosyalar bu değeri kullanır."
+  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "Ekranda görüntü soluklaştırılır, böylece çizgileriniz görünür kalır. Yazdırma, PDF ve dosyalar bu değeri kullanır.",
+  "prompt.word.copiedObject": "kopyalanan nesne",
+  "prompt.word.copiedObjects": "{v0} kopyalanan nesne",
+  "option::Original position": "Özgün konum",
+  "cmdLabel::Paste to Original Coordinates": "Özgün koordinatlara yapıştır",
+  "cmdDesc::Paste objects copied in another drawing at the coordinates they were copied from": "Başka bir çizimde kopyalanan nesneleri kopyalandıkları koordinatlara yapıştırır",
+  "app.history::PASTEORIG: The copy is from this drawing and would land exactly on the originals. Press Ctrl+V and click where it goes.": "PASTEORIG: Kopya bu çizimden alındı ve tam olarak orijinallerin üzerine gelir. Ctrl+V tuşuna basın ve gitmesi gereken yere tıklayın."
 }

@@ -9698,5 +9698,11 @@
   "Original aspect ratio": "Ursprungligt bildförhållande",
   "As in the image": "Som i bilden",
   "The image is stretched. The width stays, and the height becomes {v0} ({v1}×{v2} px).": "Bilden är utdragen. Bredden står kvar och höjden blir {v0} ({v1}×{v2} px).",
-  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "På skärmen tonas bilden ned så att dina linjer syns. Utskrift, PDF och filer använder detta värde."
+  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "På skärmen tonas bilden ned så att dina linjer syns. Utskrift, PDF och filer använder detta värde.",
+  "prompt.word.copiedObject": "det kopierade objektet",
+  "prompt.word.copiedObjects": "de {v0} kopierade objekten",
+  "option::Original position": "Ursprunglig placering",
+  "cmdLabel::Paste to Original Coordinates": "Klistra in vid ursprungliga koordinater",
+  "cmdDesc::Paste objects copied in another drawing at the coordinates they were copied from": "Klistra in objekt som kopierats i en annan ritning vid koordinaterna de kopierades från",
+  "app.history::PASTEORIG: The copy is from this drawing and would land exactly on the originals. Press Ctrl+V and click where it goes.": "PASTEORIG: Kopian kommer från den här ritningen och skulle hamna exakt ovanpå originalen. Tryck Ctrl+V och klicka där den ska vara."
 }
