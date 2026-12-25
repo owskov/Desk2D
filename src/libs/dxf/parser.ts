@@ -1,5 +1,5 @@
 import { importedFont } from '@core/cadExchange';
-import { applyOwnTitleBlockDefault } from '@core/paperSheet';
+import { applyOwnTitleBlockDefault } from '@core/titleBlockDetect';
 import { parseBlockPinsXdata, parseWireNetXdata, restoreWireNets, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, type WireNetXdata } from '@core/wireNetExchange';
 import { parseXrefFileMeta, restoreXrefsFromBlocks, XREF_LAYER_SEPARATOR, type XrefFileMeta } from '@core/xrefExchange';
 import { restoreFileTitleBlocks } from '@core/titleBlockFile';
@@ -76,6 +76,7 @@ import { isFullEllipseSweep, unsupportedInsunitsReason } from './declaredUnits';
 import { DxfPairReader, type DxfPair } from './pairReader';
 import { paperEntitiesToMm, paperUnitMm } from './paperUnits';
 import { getTableRecord, putTableRecord, resolveTableNameCase } from '@core/tableNames';
+import { julianDateToMs } from '@core/compareOrder';
 import { emptyOpenReplacements, noteHatchPattern, noteLinetype, noteSolidFill, type OpenReplacements } from '@core/openReplacements';
 import { applyFileObjects } from '@core/fileObjects';
 import { cleanLinetypePattern, mapDxfLinetype } from '@core/linetypePatterns';
@@ -3144,6 +3145,7 @@ function* parseDxfCore(
   // tekst-i-drejet-ucs-01: the current UCS (origin, X axis) of the file.
   let headerUcsOrg: { x?: number; y?: number } | undefined;
   let headerUcsXDir: { x?: number; y?: number } | undefined;
+  let headerSavedAt: string | undefined;
   let headerUserI4: number | undefined;
   let headerUserI5: number | undefined;
   let headerLunits: number | undefined;
@@ -3329,6 +3331,9 @@ function* parseDxfCore(
             if (Number.isFinite(codeNum)) rawInsunits = codeNum;
             const u = unitFromInsunitsCode(codeNum);
             if (u) detectedUnits = u;
+          } else if (varName === '$TDUPDATE') {
+            const savedMs = julianDateToMs(parseFloat(valStr));
+            if (savedMs !== null) headerSavedAt = new Date(savedMs).toISOString();
           } else if (varName === '$MEASUREMENT') {
             headerMeasurement = parseInt(valStr, 10);
           } else if (varName === '$CLAYER') {
@@ -4130,6 +4135,7 @@ function* parseDxfCore(
     const fileUcs = ucsFromFileAxes(headerUcsOrg, headerUcsXDir);
     if (fileUcs) doc.ucs = fileUcs;
   }
+  if (headerSavedAt) doc.sourceSavedAt = headerSavedAt;
   if (headerClayer) {
     const matchedLayer = getTableRecord(layersMap, headerClayer);
     if (matchedLayer) doc.currentLayer = matchedLayer.name;

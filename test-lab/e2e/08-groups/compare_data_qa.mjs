@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { makeCrowdedDimensionsDxf, makeMeetingRoomDxf, makeNestedKitchenDxf, makeRenumberedLineDxf } from '../../fixtures/compareDataQaFixture.mjs';
+import { BRACKET_FACIT, makeBracketCompareDxf, makeCrowdedDimensionsDxf, makeMeetingRoomDxf, makeNestedKitchenDxf, makeRenumberedLineDxf } from '../../fixtures/compareDataQaFixture.mjs';
 
 export default {
   id: 'compare_data_qa',
@@ -81,7 +81,8 @@ export default {
           if (!color ||
               (color === 'green' && g - r > 40 && g - b > 30) ||
               (color === 'red' && r - g > 55 && r - b > 45 && b >= g - 14) ||
-              (color === 'blue' && b - r > 45 && b - g > 35)) count++;
+              (color === 'blue' && b - r > 45 && b - g > 35) ||
+              (color === 'orange' && r - b > 110 && g - b > 50 && r - g > 30)) count++;
         }
         return count;
       }, { point, color, radius });
@@ -126,8 +127,9 @@ export default {
         await page.waitForSelector('[data-testid="compare-results-panel"]', { timeout: 4000 });
         await noModal();
         const n = async (k) => Number(await page.locator(`[data-testid="compare-count-${k}"]`).innerText());
-        assert((await n('removed')) === 2 && (await n('added')) === 7 && (await n('moved')) === 1,
-          `Unexpected counts removed=${await n('removed')} added=${await n('added')} moved=${await n('moved')}`);
+        // The title text "rev A" → "rev B" is the same text object, changed: not removed + added.
+        assert((await n('removed')) === 1 && (await n('added')) === 6 && (await n('moved')) === 1 && (await n('changed')) === 1,
+          `Unexpected counts removed=${await n('removed')} added=${await n('added')} moved=${await n('moved')} changed=${await n('changed')}`);
         // Auto-zoom is applied on the next canvas frames. Wait for its visible result.
         await waitForVisibleChanges();
         await waitRaf(page);
@@ -139,7 +141,7 @@ export default {
         // Filter: Text shows only the title text change; Dimensions shows none.
         const panel = page.locator('[data-testid="compare-results-panel"]');
         await panel.locator('button', { hasText: /^Text$/ }).click();
-        assert((await n('removed')) === 1 && (await n('added')) === 1 && (await n('moved')) === 0, 'Text filter counts wrong');
+        assert((await n('removed')) === 0 && (await n('added')) === 0 && (await n('moved')) === 0 && (await n('changed')) === 1, 'Text filter counts wrong');
         await panel.locator('button', { hasText: /^Dimensions$/ }).click();
         assert(/No differences found for this filter/.test(await panel.innerText()), 'Empty filter does not say so');
         await panel.locator('button', { hasText: /^All$/ }).click();
@@ -150,9 +152,9 @@ export default {
         // Same separator as Excel on this computer expects (';' where decimals use a comma).
         const cs = await page.evaluate(() => ((1.5).toLocaleString().includes(',') ? ';' : ','));
         const row = (...cells) => cells.join(cs);
-        assert(csv.replace(/^﻿/, '').startsWith(row('Status', 'Type')) && csv.includes(row('MOVED', 'Block', 'PLANTE')) && csv.includes(row('ADDED', 'Block', 'TAVLE')) && csv.includes(row('REMOVED', 'Block', 'SKAB')) && csv.includes(row('REMOVED', 'Text', 'MEETING ROOM rev A')), `Compare CSV content wrong: ${csv.slice(0, 300)}`);
+        assert(csv.replace(/^﻿/, '').startsWith(row('Status', 'Type')) && csv.includes(row('MOVED', 'Block', 'PLANTE')) && csv.includes(row('ADDED', 'Block', 'TAVLE')) && csv.includes(row('REMOVED', 'Block', 'SKAB')) && csv.includes(row('CHANGED', 'Text', 'MEETING ROOM rev B')) && csv.includes('text MEETING ROOM rev A → MEETING ROOM rev B'), `Compare CSV content wrong: ${csv.slice(0, 300)}`);
         // Copy added objects: confirmation is bound to the list (a filter change resets it), duplicates/zero-length skipped.
-        const copyAdded = panel.locator('button', { hasText: /^Copy 7 added object/ });
+        const copyAdded = panel.locator('button', { hasText: /^Copy 6 added objects from “#\d+ MeetingRoom_revB” into “#\d+ MeetingRoom_revA” \(this drawing\)/ });
         const confirmImport = panel.getByRole('alertdialog', { name: 'Confirm import' });
         for (const keys of [[], ['Tab'], ['Shift+Tab', 'Shift+Tab']]) {
           await copyAdded.click();
@@ -360,19 +362,19 @@ export default {
         await panel.locator('button', { hasText: /^Geometry$/ }).click();
         assert((await panel.locator('[aria-label="Confirm import"]').count()) === 0, 'Confirmation survived a filter change');
         await panel.locator('button', { hasText: /^All$/ }).click();
-        await panel.locator('button', { hasText: /^Copy 7 added object/ }).click();
+        await copyAdded.click();
         const before = (await getActiveDoc(page)).entities.length;
         await panel.locator('[aria-label="Confirm import"] .btn-primary').click();
         await waitRaf(page);
         const after = await getActiveDoc(page);
-        assert(after.entities.length === before + 5, `Expected 5 copied objects (dup chair + zero-length skipped), got ${after.entities.length - before}`);
+        assert(after.entities.length === before + 4, `Expected 4 copied objects (dup chair + zero-length skipped, changed title kept), got ${after.entities.length - before}`);
         assert(Boolean(after.blocks.TAVLE), 'Block TAVLE (only in rev B) was not copied with the whiteboard');
         assert(after.layers.find((l) => l.name === 'HELPER')?.visible &&
           after.blocks.TAVLE.entities.some((e) => e.layer === 'HELPER' && e.visible === false),
           'The copied whiteboard made its ignored helper line visible on the target layer');
         await undo();
         assert((await getActiveDoc(page)).entities.length === before, 'Ctrl+Z did not undo the copy');
-        return 'Auto-target, 2/7/1 counts, visible red/green/blue block outlines, filters, CSV, bound confirm, 5 copied + TAVLE block, undo';
+        return 'Auto-target, 1/6/1/1 counts (title text changed), visible red/green/blue block outlines, filters, CSV, bound confirm, 4 copied + TAVLE block, undo';
       });
 
       await recordStep('DWG Compare', 'Compare again… from the newer drawing', 'Direction', async () => {
@@ -383,11 +385,11 @@ export default {
         await page.waitForSelector('[data-testid="compare-results-panel"]', { timeout: 4000 });
         const added = Number(await page.locator('[data-testid="compare-count-added"]').innerText());
         const removed = Number(await page.locator('[data-testid="compare-count-removed"]').innerText());
-        assert(added === 7 && removed === 2, `Direction not followed from the newer drawing: added=${added} removed=${removed}`);
+        assert(added === 6 && removed === 1, `Direction not followed from the newer drawing: added=${added} removed=${removed}`);
         await page.locator('[data-testid="compare-results-panel"] [aria-label="Clear compare result"]').click();
         await waitRaf(page);
         assert((await page.locator('[data-testid="compare-results-panel"]').count()) === 0, 'Clear did not remove the result card');
-        return 'From rev B the same changes read as 7 added / 2 removed; ✕ clears the overlay';
+        return 'From rev B the same changes read as 6 added / 1 removed; ✕ clears the overlay';
       });
 
       // ------------------------------------------------------------------ AUDIT (rev B has a zero-length line)
@@ -854,7 +856,7 @@ export default {
         assert(await panel.getByTestId('compare-count-moved').innerText() === '0', 'Renumbered handles created false arrows');
         assert(await panel.getByTestId('compare-count-added').innerText() === '1', 'The added line did not show in the result');
         assert(/Unchanged: 3.*Ignored on hidden layers: 2/.test(await panel.innerText()), 'Existing visible lines did not remain fixed, or the hidden reference was included');
-        await panel.getByRole('button', { name: /Copy 1 added object into this drawing/ }).click();
+        await panel.getByRole('button', { name: /Copy 1 added object from “.+” into “.+” \(this drawing\)/ }).click();
         await capture('01-dwgcompare-renumbered-copy');
         await panel.getByRole('button', { name: 'Copy 1 object', exact: true }).click();
         await waitRaf(page);
@@ -878,7 +880,7 @@ export default {
         await page.getByRole('checkbox', { name: /Ignore objects on hidden/ }).uncheck();
         await page.getByTestId('compare-run-btn').click();
         const panel = page.getByTestId('compare-results-panel');
-        await panel.getByRole('button', { name: /Copy 1 added object into this drawing/ }).click();
+        await panel.getByRole('button', { name: /Copy 1 added object from “.+” into “.+” \(this drawing\)/ }).click();
         const warning = await panel.getByTestId('compare-copy-offlayer').innerText();
         assert(warning.includes('(Helper)') && !warning.includes('HELPER'), 'Copy warning did not name the actual destination layer');
         await capture('01-dwgcompare-off-layer-warning');
@@ -908,7 +910,7 @@ export default {
         const choice = panel.getByTestId('compare-dxf-identity-choice');
         assert(await choice.isVisible(), 'The user was not asked how to match conflicting DXF evidence');
         assert(await panel.getByRole('button', { name: 'Export CSV' }).isDisabled(), 'The unconfirmed comparison can be exported');
-        assert(await panel.getByRole('button', { name: /Copy 2 added objects into this drawing/ }).isDisabled(),
+        assert(await panel.getByRole('button', { name: /Copy 2 added objects from “.+” into “.+” \(this drawing\)/ }).isDisabled(),
           'The user can copy an unconfirmed addition');
         await capture('01-dwgcompare-identity-choice');
         const byHandle = choice.getByRole('button', { name: 'Use preserved handles' });
@@ -925,7 +927,7 @@ export default {
         const byPosition = choice.getByRole('button', { name: 'Match positions' });
         await byPosition.click();
         assert(await byPosition.getAttribute('aria-pressed') === 'true', 'The user cannot switch to position matching from the card');
-        await panel.getByRole('button', { name: /Copy 2 added objects into this drawing/ }).click();
+        await panel.getByRole('button', { name: /Copy 2 added objects from “.+” into “.+” \(this drawing\)/ }).click();
         await panel.getByRole('button', { name: 'Copy 2 objects', exact: true }).click();
         await waitRaf(page);
         const doc = await getActiveDoc(page);
@@ -944,7 +946,7 @@ export default {
         await page.locator('.doc-tab', { hasText: /IdentityChoice_revB/ }).locator('.doc-tab-close').click();
         assert((await choice.innerText()).includes('Reopen the compared drawing') &&
           await panel.getByRole('button', { name: 'Export CSV' }).isDisabled() &&
-          await panel.getByRole('button', { name: /Copy 2 added objects into this drawing/ }).isDisabled(),
+          await panel.getByRole('button', { name: /Copy 2 added objects from “.+” into “.+” \(this drawing\)/ }).isDisabled(),
           'Export remains disabled without recovery guidance after closing the other drawing');
         await capture('01-dwgcompare-identity-closed');
         return 'An independent circle leaves the match choice intact. Both moves are exported, the chosen copy adds the intended objects, and a closed drawing has recovery guidance';
@@ -981,7 +983,7 @@ export default {
         assert(questionText.includes('(5005, 50)') && questionText.includes('(5005, 0)'),
           'The comparison does not locate both objects in the DXF question');
         assert(await panel.getByRole('button', { name: 'Export CSV' }).isDisabled(), 'The user can export before answering the DXF question');
-        const copy = panel.getByRole('button', { name: /Copy 1 added object into this drawing/ });
+        const copy = panel.getByRole('button', { name: /Copy 1 added object from “.+” into “.+” \(this drawing\)/ });
         assert(await copy.isDisabled(), 'The user can copy an unresolved DXF object');
         await capture('01-dwgcompare-save-choice');
         await question.getByRole('button', { name: 'Keep separate' }).click();
@@ -1102,6 +1104,11 @@ export default {
         await again.click();
         assert(await run.isDisabled(), 'Compare again silently selected a replacement for the closed revision');
         await target.selectOption({ label: await target.locator('option', { hasText: /BothR12_revA-reference/ }).innerText() });
+        // Same revision and opened moments apart: the order is asked (or suggested from the opening order), never kept from the closed tab.
+        if (await page.getByTestId('compare-order-question').isVisible()) {
+          assert(await run.isDisabled(), 'Compare ran without an order for the replacement revision');
+          await page.getByTestId('compare-current-older').check();
+        }
         assert(await run.isEnabled(), 'Compare again does not let the user select an open revision');
         await page.keyboard.press('Escape');
         await noModal();
@@ -1140,6 +1147,145 @@ export default {
         await undo();
         assert((await getActiveDoc(page)).entities.length === 2, 'Undo should remove both copied objects');
         return 'Copy adds X=800 and X=900, and Undo restores the older drawing';
+      });
+
+      // sammenlign-retning-01: the file back from the supplier is the newer drawing; changed objects show before → after.
+      await recordStep('DWG Compare', 'Open rev A + supplier file > Compare from the supplier tab > list click > swap > copy back > Ctrl+Z', 'Visible outcome', async () => {
+        const revA = path.join(tmpDir, 'bracket-A-102-revA.dxf');
+        const supplier = path.join(tmpDir, 'bracket-A-102-from-supplier.dxf');
+        fs.writeFileSync(revA, makeBracketCompareDxf('A'));
+        fs.writeFileSync(supplier, makeBracketCompareDxf('B'));
+        for (const file of [revA, supplier]) {
+          await page.locator('[data-testid="file-open-input"]').setInputFiles(file);
+          await switchTab(new RegExp(path.basename(file, '.dxf')));
+        }
+        await clickRibbonTab(page, 'Tools');
+        await clickRibbonTool(page, /^DWG Compare$/i);
+        const target = page.getByTestId('compare-target-select');
+        await target.selectOption(await target.locator('option', { hasText: /bracket-A-102-revA/ }).getAttribute('value'));
+        // The order follows the revision in the drawings (REV A → REV B), not which tab is active.
+        assert(await page.getByTestId('compare-current-newer').isChecked(), 'The supplier file (REV B) was not suggested as the newer drawing');
+        assert(/bracket-A-102-revA/.test(await page.getByTestId('compare-flow-older').innerText()) &&
+          /bracket-A-102-from-supplier/.test(await page.getByTestId('compare-flow-newer').innerText()), 'Older/newer names are not shown in the dialog');
+        assert(/revision in the drawings \(A → B\)/.test(await page.getByTestId('compare-order-basis').innerText()), 'The dialog does not say why rev B is newer');
+        await capture('01-dwgcompare-supplier-dialog');
+        await page.getByTestId('compare-run-btn').click();
+        const panel = page.getByTestId('compare-results-panel');
+        await panel.waitFor();
+        await noModal();
+        const n = async (k) => Number(await panel.getByTestId(`compare-count-${k}`).innerText());
+        const counts = async () => `${await n('removed')}/${await n('added')}/${await n('moved')}/${await n('changed')}`;
+        const facit = `${BRACKET_FACIT.removed}/${BRACKET_FACIT.added}/${BRACKET_FACIT.moved}/${BRACKET_FACIT.changed}`;
+        assert(await counts() === facit, `Supplier compare counts ${await counts()}, expected ${facit}`);
+        assert(/from-supplier.*this drawing/.test(await panel.getByTestId('compare-newer-name').innerText()), 'The panel does not name the newer drawing');
+        // The list in the app gives the same numbers, with the kind of each change.
+        for (const [key, value] of [['removed', BRACKET_FACIT.removed], ['added', BRACKET_FACIT.added], ['moved', BRACKET_FACIT.moved], ['changed', BRACKET_FACIT.changed]]) {
+          assert(Number(await panel.getByTestId(`compare-list-count-${key}`).innerText()) === value, `List count for ${key} is not ${value}`);
+        }
+        const changedGroup = panel.getByTestId('compare-list-changed');
+        assert(/Radius 1 · Length 1 · Text 2 · Layer 1/.test(await changedGroup.innerText()), 'The changed list does not count each kind');
+        // Colour is not the only cue: each group and legend line has its own sign.
+        const glyphs = await panel.locator('.compare-legend .compare-glyph, .compare-change-group-head .compare-glyph').allInnerTexts();
+        assert(['−', '+', '→', 'Δ'].every((glyph) => glyphs.filter((g) => g.trim() === glyph).length >= 2), `Legend and list signs are missing: ${glyphs.join(' ')}`);
+        // Click the changed radius: zoom to it, select it, and mark it.
+        const radiusRow = changedGroup.getByRole('button', { name: /4 → 4\.5/ });
+        await radiusRow.click();
+        await waitRaf(page);
+        const doc = await getActiveDoc(page);
+        const hole = doc.entities.find((e) => e.type === 'circle' && Math.abs(e.radius - 4.5) < 1e-9);
+        assert(hole && JSON.stringify((await summary()).selectionIds) === JSON.stringify([hole.id]), 'The list click did not select the changed hole');
+        assert(await radiusRow.getAttribute('aria-pressed') === 'true', 'The list click did not mark the row');
+        await page.waitForFunction(() => {
+          const viewport = document.querySelector('[data-testid="cad-viewport"]');
+          const point = window.__DESK2D_TEST__.worldToScreen(100, 20, 0);
+          if (!viewport || !point) return false;
+          const box = viewport.getBoundingClientRect();
+          const target = document.elementFromPoint(box.left + point.x, box.top + point.y);
+          return viewport.contains(target) && !target.closest('.compare-results-panel');
+        }, null, { timeout: 4000 });
+        assert(await canvasInkAt(100 - 4.5 * Math.SQRT1_2, 20 - 4.5 * Math.SQRT1_2, 'orange', 3) > 0,
+          'The changed hole is not drawn in orange after the list click');
+        await capture('01-dwgcompare-changed-row');
+        // A removed hole is only in rev A: the click zooms and marks it, nothing in this drawing is selected.
+        const removedRow = panel.getByTestId('compare-list-removed').getByRole('button').first();
+        await removedRow.click();
+        await waitRaf(page);
+        assert(await removedRow.getAttribute('aria-pressed') === 'true' && (await summary()).selectionIds.length === 0,
+          'Clicking a removed object should mark it without selecting anything');
+        // One click swaps older and newer, and the result follows at once.
+        await panel.getByTestId('compare-panel-swap').click();
+        assert(await counts() === `${BRACKET_FACIT.added}/${BRACKET_FACIT.removed}/${BRACKET_FACIT.moved}/${BRACKET_FACIT.changed}`, `Swap did not reverse the result: ${await counts()}`);
+        assert(/from-supplier.*this drawing/.test(await panel.getByTestId('compare-older-name').innerText()), 'Swap did not move this drawing to Older');
+        await panel.getByTestId('compare-panel-swap').click();
+        assert(await counts() === facit, 'Swapping back did not restore the result');
+        // The copy button says what goes where; it brings the removed hole back in one step and one Ctrl+Z.
+        const copy = panel.locator('.compare-import-btn');
+        const label = await copy.innerText();
+        assert(/^Copy 1 removed object from “#\d+ bracket-A-102-revA” back into “#\d+ bracket-A-102-from-supplier” \(this drawing\)/.test(label), `Copy label is not precise: ${label}`);
+        await copy.click();
+        const confirm = panel.getByRole('alertdialog', { name: 'Confirm import' });
+        const confirmText = await confirm.innerText();
+        assert(/1 × Circle/.test(confirmText) && /5 changed objects are not copied/.test(confirmText) && /One Ctrl\+Z undoes the whole copy/.test(confirmText),
+          `Copy confirmation is not precise: ${confirmText}`);
+        await capture('01-dwgcompare-copy-back');
+        const before = (await getActiveDoc(page)).entities.length;
+        await confirm.getByRole('button', { name: 'Copy 1 object', exact: true }).click();
+        await waitRaf(page);
+        const after = await getActiveDoc(page);
+        assert(after.entities.length === before + 1 && after.entities.some((e) => e.type === 'circle' && e.center.x === 20 && e.center.y === 60),
+          'Copy did not bring the removed hole back at (20, 60)');
+        await undo();
+        assert((await getActiveDoc(page)).entities.length === before, 'One Ctrl+Z did not undo the copy');
+        return `Supplier tab suggested newer from REV A → B; ${facit} removed/added/moved/changed (radius 1, length 1, text 2, layer 1); list click selects + zooms; swap flips at once; copy-back label names both files; 1 Ctrl+Z`;
+      });
+
+      await recordStep('DWG Compare', 'Compare two drawings whose revision codes disagree, then two dated by their save date', 'Actionable feedback', async () => {
+        // REV B inside a file called rev A (and the other way round): ask instead of guessing.
+        const files = [['plate-revA', 'B'], ['plate-revB', 'A']].map(([name, rev]) => {
+          const file = path.join(tmpDir, `${name}.dxf`);
+          fs.writeFileSync(file, makeBracketCompareDxf(rev));
+          return file;
+        });
+        for (const file of files) {
+          await page.locator('[data-testid="file-open-input"]').setInputFiles(file);
+          await switchTab(new RegExp(path.basename(file, '.dxf')));
+        }
+        await clickRibbonTool(page, /^DWG Compare$/i);
+        const target = page.getByTestId('compare-target-select');
+        await target.selectOption(await target.locator('option', { hasText: /plate-revA/ }).getAttribute('value'));
+        const question = page.getByTestId('compare-order-question');
+        await question.waitFor();
+        assert(/Which drawing is newer\?/.test(await question.innerText()) && /opposite directions/.test(await question.innerText()), 'The conflict is not explained');
+        const run = page.getByTestId('compare-run-btn');
+        assert(await run.isDisabled() && !await page.getByTestId('compare-current-older').isChecked() && !await page.getByTestId('compare-current-newer').isChecked(),
+          'Compare guessed an order although the revisions disagree');
+        await capture('01-dwgcompare-order-question');
+        await page.getByTestId('compare-current-newer').check();
+        assert(await run.isEnabled() && /Order chosen by you/.test(await page.getByTestId('compare-order-basis').innerText()), 'Choosing the order did not enable Compare');
+        await page.keyboard.press('Escape');
+        await noModal();
+        // No revision anywhere: the date saved in the files decides, and both dates are shown.
+        const dated = [['plate-x', 2461030.5], ['plate-y', 2461000.5]].map(([name, julian]) => {
+          const file = path.join(tmpDir, `${name}.dxf`);
+          fs.writeFileSync(file, makeBracketCompareDxf(name === 'plate-x' ? 'B' : 'A', { revisionText: false, savedJulian: julian }));
+          return file;
+        });
+        for (const file of dated) {
+          await page.locator('[data-testid="file-open-input"]').setInputFiles(file);
+          await switchTab(new RegExp(path.basename(file, '.dxf')));
+        }
+        await clickRibbonTool(page, /^DWG Compare$/i);
+        await target.selectOption(await target.locator('option', { hasText: /plate-x/ }).getAttribute('value'));
+        assert(await page.getByTestId('compare-current-older').isChecked(), 'plate-y (saved a month earlier) was not suggested as the older drawing');
+        assert(/date saved in the files/.test(await page.getByTestId('compare-order-basis').innerText()), 'The dialog does not say the save date decided');
+        assert(/saved /.test(await page.getByTestId('compare-flow-older').innerText()) && /saved /.test(await page.getByTestId('compare-flow-newer').innerText()),
+          'The dialog does not show both save dates');
+        await run.click();
+        const panel = page.getByTestId('compare-results-panel');
+        await panel.waitFor();
+        assert(await panel.getByTestId('compare-count-changed').innerText() === String(BRACKET_FACIT.changed - 1), 'Changed count wrong without the revision text');
+        assert(/saved /.test(await panel.getByTestId('compare-older-name').innerText()), 'The result card does not show the date of the older drawing');
+        return 'Conflicting revisions: question, no radio checked, Compare disabled until chosen; save dates: older suggested and both dates shown';
       });
 
       // count-blokke-i-blokke-01: blocks inside blocks are counted, shown split, selectable, and the parts list agrees.

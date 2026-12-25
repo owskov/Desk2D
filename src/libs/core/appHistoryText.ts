@@ -77,6 +77,7 @@ const LINES: ReadonlySet<string> = new Set([
   'Autosave warning: this drawing is too large for a recovery copy on this device (it could not be restored), so the recovery copy was not updated and any earlier one is older — please save manually (SAVE / Ctrl+S, e.g. as DXF).',
   'Autosave warning: Browser storage quota exceeded — existing recovery copies were preserved; please save manually (SAVE / Ctrl+S).',
   'Autosave warning: Browser storage unavailable — please save your drawing manually (SAVE / Ctrl+S).',
+  'Storage is full: the recovery copy is kept until you save the restored drawings (Ctrl+S).',
   'Grip edit applied.',
   'TRACE mode active: exit Trace before adding layers to the base drawing.',
   'TRACE mode active: exit Trace before modifying base layer properties (lock/color/linetype).',
@@ -272,6 +273,18 @@ const TEMPLATES: readonly Template[] = [
   [/^Error opening (".*"): (.*) \(Type FEEDBACK or click ⚑ Feedback to report with diagnostics\.\)$/s,
     'Error opening {file}: {error} (Type FEEDBACK or click ⚑ Feedback to report with diagnostics.)', ['file', 'error']],
   [/^Restore Autosave failed: (.*)$/s, 'Restore Autosave failed: {error}', ['error']],
+  // gendan-besked-01: restoring from the start card (the Swedish K3 finding showed these in English).
+  [/^Restored autosaved drawing (".*") \((\d+) objects?\)\.$/s,
+    (m) => one(m[2], 'Restored autosaved drawing {name} (1 object).', 'Restored autosaved drawing {name} ({count} objects).'), ['name', 'count']],
+  [/^Restored (\d+) autosaved drawings \((.*)\)\.$/s, 'Restored {count} autosaved drawings ({names}).', ['count', 'names']],
+  [/^Skipped (\d+) damaged drawings? inside the recovery copy\.$/,
+    (m) => one(m[1], 'Skipped 1 damaged drawing inside the recovery copy.', 'Skipped {count} damaged drawings inside the recovery copy.'), ['count']],
+  [/^(\d+) more unsaved drawings? (?:is|are) waiting: open the list with the button in the tab bar\.$/,
+    (m) => one(m[1], '1 more unsaved drawing is waiting: open the list with the button in the tab bar.',
+      '{count} more unsaved drawings are waiting: open the list with the button in the tab bar.'), ['count']],
+  [/^Restore Autosave: (".*") is damaged and cannot be opened; it was kept\.$/s,
+    'Restore Autosave: {name} is damaged and cannot be opened; it was kept.', ['name']],
+  [/^Restore Autosave: discarded the unsaved drawing (".*")\.$/s, 'Restore Autosave: discarded the unsaved drawing {name}.', ['name']],
   [/^Skipped dropped folder\(s\): (.*) — drop individual \.DWG, \.DXF, \.F2D, \.DWT, \.PDF, \.SVG, or image files\.$/s,
     'Skipped dropped folder(s): {names} — drop individual .DWG, .DXF, .F2D, .DWT, .PDF, .SVG, or image files.', ['names']],
   [/^TRACE: Exited active review trace\. New objects now draw on the base model\.(?: \(The unfinished ([A-Z0-9_-]+) was cancelled\.\))?$/,
@@ -323,6 +336,9 @@ const TEMPLATES: readonly Template[] = [
   // find-erstat-alt-01: Find & Replace never changes a locked layer and says so. {layers} are the layer names.
   [/^FIND: (\d+) on locked layers not changed \((.*)\)\. Unlock the layer in the Layers panel and replace again\.$/s,
     'FIND: {count} on locked layers not changed ({layers}). Unlock the layer in the Layers panel and replace again.', ['count', 'layers']],
+  // find-erstat-rest-01: text the drawing does not show, left out by the user.
+  [/^FIND: (\d+) not visible \(layer off or frozen, or hidden\) not changed \((.*)\)\.$/s,
+    'FIND: {count} not visible (layer off or frozen, or hidden) not changed ({layers}).', ['count', 'layers']],
 ];
 
 function re(source: string, flags = ''): RegExp {

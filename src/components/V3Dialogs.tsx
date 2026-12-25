@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import type { PlotMemoryHandle } from '@core/plotChoices';
 import { AliasEditor } from './AliasEditor';
 import { historyLine, historyLineCount } from '@core/historyMessage';
 import { ToleranceBuilder } from './ToleranceBuilder';
@@ -41,9 +42,10 @@ import { ConstraintBuilderPanel, ParametersPanel } from './ParametricPanels';
 import { WireReportDialog } from './WireReportDialog';
 import { BomDialog, CompareDialog, CountDialog, PreflightDialog, TraceDialog } from './CompareDataDialogs';
 import type { CompareSession } from './CompareResultsPanel';
+import type { CompareFileFacts } from '@core/compareOrder';
 import { AttributesPanel, WBlockPanel } from './BlockXrefPanels';
 import type { ActiveCommandState } from '../engine/commandRunner';
-import { createClipState, type WBlockRequest } from '../engine/blockXrefCommands';
+import { createClipState, xbindWithoutLayersLines, type WBlockRequest } from '../engine/blockXrefCommands';
 import { SheetsDialog } from './SheetsDialog';
 import { PlotStyleHelpRow } from './ColorHexInput';
 import type { StandardPartKind } from '@niche/index';
@@ -79,6 +81,7 @@ export interface V3DialogsProps {
   otherTabIds?: string[];
   currentTabIndex?: number;
   previousCompare?: CompareSession;
+  compareFacts?: { current: CompareFileFacts; others: CompareFileFacts[] };
   selectedIds: Set<string>;
   cursorWorld: Point2D;
   onClose: () => void;
@@ -143,6 +146,8 @@ export interface V3DialogsProps {
   onWBlockExport?: (req: WBlockRequest) => void;
   onUxOverlayChange?: (overlay: UxCanvasOverlay | null) => void;
   uiLang?: AppLanguage;
+  /** The PDF dialog's choices for the active drawing (Publish PDF shares the title-block choice of a model-only drawing). */
+  plotMemory?: PlotMemoryHandle;
 }
 
 export const V3Dialogs: React.FC<V3DialogsProps> = (props) => {
@@ -811,7 +816,7 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
                     title={tr("Make it a normal block in this drawing and merge its layers into yours (XBIND › Insert)")}
                     onClick={() => {
                       onCommitDoc((d) => bindXrefIntoDocument(d, xr.id, 'insert'), true);
-                      onLog([historyLine('XBIND: Inserted Xref "{name}" as a block, layers merged (clipping kept).', { name: xr.name })]);
+                      onLog([historyLine('XBIND: Inserted Xref "{name}" as a block, layers merged (clipping kept).', { name: xr.name }), ...xbindWithoutLayersLines(xr)]);
                     }}
                   >
                     {tr("Insert")}
@@ -822,7 +827,7 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
                     title={`Make it a block but keep its layers apart as "${xr.name}$0$LAYER" (XBIND › Bind)`}
                     onClick={() => {
                       onCommitDoc((d) => bindXrefIntoDocument(d, xr.id, 'bind'), true);
-                      onLog([historyLine('XBIND: Bound Xref "{name}" as a block, layers kept as "{name}$0$<layer>" (clipping kept).', { name: xr.name })]);
+                      onLog([historyLine('XBIND: Bound Xref "{name}" as a block, layers kept as "{name}$0$<layer>" (clipping kept).', { name: xr.name }), ...xbindWithoutLayersLines(xr)]);
                     }}
                   >
                     {tr("Bind")}

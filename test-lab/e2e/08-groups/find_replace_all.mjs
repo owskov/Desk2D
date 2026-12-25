@@ -139,8 +139,10 @@ export default {
         const texts = await rows.allInnerTexts();
         const lockedIdx = texts.findIndex((r) => r.includes('LOCKED'));
         await rows.nth(lockedIdx).click();
-        assert(await page.getByTestId('find-replace-one').isDisabled(), 'Replace must be off for a match on a locked layer');
-        assert(await page.getByTestId('find-locked-match').isVisible(), 'The reason must be on screen, not only in a tooltip');
+        // find-erstat-rest-01: Replace is no dead end on a locked match; it steps past it, and the panel says why.
+        assert(!(await page.getByTestId('find-replace-one').isDisabled()), 'Replace must step past a match on a locked layer');
+        const why = (await page.getByTestId('find-active-reason').innerText()).trim();
+        assert(why.includes('locked layer'), `The reason must be on screen, not only in a tooltip: "${why}"`);
         const sheetIdx = texts.findIndex((r) => r.includes('Sheet A') && !r.includes('LOCKED'));
         await rows.nth(sheetIdx).click();
         await page.waitForFunction((id) => window.__DESK2D_TEST__.getStateSummary().activeSpace === id, LAYOUT_ID, { timeout: 4000 }).catch(() => undefined);

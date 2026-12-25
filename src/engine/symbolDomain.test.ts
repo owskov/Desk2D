@@ -598,7 +598,9 @@ describe('Symbol library & smart domain tools', () => {
     const doc = createBlankDocument('Z', 'mm');
     const st = startCommand('ZW', doc, new Set()).nextState!;
     const a = handleCommandPoint(st, { x: 0, y: 0 }, doc, 40);
-    const tiny = handleCommandPoint(a.nextState!, { x: 2, y: 300 }, doc, 40);
+    // A narrow window is a real window (it fits on its height); only the same point twice is too small.
+    expect(handleCommandPoint(a.nextState!, { x: 2, y: 300 }, doc, 40).zoomAction).toEqual({ window: [{ x: 0, y: 0 }, { x: 2, y: 300 }] });
+    const tiny = handleCommandPoint(a.nextState!, { x: 0, y: 0 }, doc, 40);
     expect(tiny.zoomAction).toBeUndefined();
     expect(tiny.nextState?.name).toBe('ZOOM');
     expect(tiny.logs?.[0]).toContain('too small');
@@ -1833,7 +1835,8 @@ describe('Symbol library & smart domain tools', () => {
     // Model Space: a window under 0.001 units is refused (the canvas would ignore it)
     const m = createBlankDocument('M', 'mm');
     const z = handleCommandPoint(startCommand('ZW', m, new Set()).nextState!, { x: 0, y: 0 }, m, 1e-6);
-    expect(handleCommandPoint(z.nextState!, { x: 0.0006, y: 0.0006 }, m, 1e-6).zoomAction).toBeUndefined();
+    expect(handleCommandPoint(z.nextState!, { x: 0.0006, y: 0.0006 }, m, 1e-6).zoomAction).toEqual({ window: [{ x: 0, y: 0 }, { x: 0.0006, y: 0.0006 }] });
+    expect(handleCommandPoint(z.nextState!, { x: 0, y: 0 }, m, 1e-6).zoomAction).toBeUndefined();
     // wire list with E-WIRE switched off: the table goes on a visible layer
     e = { ...e, layers: e.layers.map((ly) => (ly.name === 'E-WIRE' ? { ...ly, visible: false } : ly)) };
     expect(e.layers.some((ly) => ly.name === 'E-WIRE')).toBe(true);

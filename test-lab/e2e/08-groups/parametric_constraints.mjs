@@ -1063,10 +1063,16 @@ export default {
 
         const reopenDownload = async (label, mimeType, expectedConstraints) => {
           await clickRibbonTab(page, 'Output');
-          const [download] = await Promise.all([
-            page.waitForEvent('download'),
-            page.locator('.cad-ribbon-strip').getByRole('button', { name: label, exact: true }).click(),
-          ]);
+          const downloaded = page.waitForEvent('download');
+          await page.locator('.cad-ribbon-strip').getByRole('button', { name: label, exact: true }).click();
+          if (mimeType === 'application/dxf') {
+            // A DXF loses the rules and variables: Desk2D asks once per drawing (4dace0c6a). Keep the plain DXF.
+            const question = page.getByTestId('confirm-dialog');
+            await question.waitFor({ state: 'visible', timeout: 4000 });
+            assert(/2 constraints and 1 variable|2 bindinger og 1 variabel/i.test(await question.innerText()), 'The DXF question must name what is lost');
+            await page.getByTestId('confirm-dialog-secondary').click();
+          }
+          const download = await downloaded;
           if (mimeType === 'application/dxf') await visibleLog(/(?:DXF contains the solved geometry.*constraints and variables|DXF indeholder den beregnede geometri.*bindinger og variabler).*\.f2d/i);
           const buffer = await readFile(await download.path());
           await ctx.startBlankViaRibbon(page);
@@ -1705,6 +1711,82 @@ export default {
         assert(!live.has(b) && cons(doc).length === 9 && cons(doc).every((c) => c.entityIds.every((id) => live.has(id))),
           `MIRROR (erase source): the 9 rules must move to the mirrored rectangle, got ${cons(doc).length}`);
         return 'ROTATE 30° keeps 60 × 40 turned, removes 4 H/V rules with a note, Ctrl+Z restores; SCALE 2 gives 120 × 80 with length 120; MIRROR with erase keeps all 9 rules on the copies';
+      });
+
+      // parametrik-rest-01: MOVE of one bound edge 5 used to move the figure 4.9766. An edit now lands within 1e-6, an
+      // impossible one takes the nearest place and says so, and nothing about rules changes in silence.
+      await recordStep('A bound figure lands where you put it, and rules never change in silence', 'Click edge → MOVE 5 / Fix + MOVE / ERASE / BLOCK / ellipse / Join points', 'Noun-first + visible note + Ctrl+Z', async () => {
+        const boundRect = async () => {
+          const ids = await sketch([line('0,0', '60,0'), line('60,0', '60,40'), line('60,40', '0,40'), line('0,40', '0,0')], ['-120,-80', '160,120']);
+          await submitCli(page, 'SELECTALL');
+          await ribbon('AUTOCONSTRAINT');
+          await escapeAll();
+          await pick('DCDISTANCE', [[30, 0]], '60');
+          assert(cons(await getActiveDoc(page)).length === 9, 'Expected 4 joins, 2 H, 2 V and the length');
+          return ids;
+        };
+        const at = (p, x, y, tol = 1e-6) => near(p.x, x, tol) && near(p.y, y, tol);
+        const [b, r, t, l] = await boundRect();
+        await clickWorld(30, 0);
+        for (const s of ['MOVE', '0,0', '5,0']) await submitCli(page, s);
+        await escapeAll();
+        let doc = await getActiveDoc(page);
+        assert(at(ent(doc, b).p1, 5, 0) && at(ent(doc, b).p2, 65, 0) && at(ent(doc, t).p1, 65, 40) && at(ent(doc, l).p1, 5, 40),
+          `MOVE 5 of one bound edge must move the whole figure exactly 5, got ${JSON.stringify([ent(doc, b), ent(doc, t)])}`);
+        assert(cons(doc).length === 9, 'MOVE must keep all 9 rules');
+        await capture('move-bound-edge-exact');
+        await undo();
+        doc = await getActiveDoc(page);
+        assert(at(ent(doc, b).p1, 0, 0) && at(ent(doc, b).p2, 60, 0), 'Ctrl+Z after MOVE must bring the figure back');
+
+        // Impossible: the left edge is Fixed, so the bottom edge cannot go right. Nearest place + a note.
+        await pick('GCFIX', [[0, 20]]);
+        await clickWorld(30, 0);
+        for (const s of ['MOVE', '0,0', '5,0']) await submitCli(page, s);
+        await visibleLog(/could not be placed exactly where you put them|kunne ikke placeres præcist, hvor du satte dem/);
+        await escapeAll();
+        doc = await getActiveDoc(page);
+        assert(at(ent(doc, l).p1, 0, 40) && at(ent(doc, l).p2, 0, 0) && near(len(ent(doc, b)), 60, 1e-6),
+          'An impossible MOVE must keep the Fixed edge and the length 60');
+        await undo();
+        await undo();
+
+        // ERASE of one bound edge: 3 rules go with it (2 Join points, Vertical), and the history says 3.
+        await clickWorld(60, 20);
+        await submitCli(page, 'ERASE');
+        await visibleLog(/ERASE: 3 rules on these objects were removed as well|ERASE: 3 regler på disse objekter blev også fjernet/);
+        doc = await getActiveDoc(page);
+        assert(!doc.entities.some((e) => e.id === r) && cons(doc).length === 6, `ERASE must leave 6 rules, got ${cons(doc).length}`);
+        await undo();
+        assert(cons(await getActiveDoc(page)).length === 9, 'Ctrl+Z after ERASE must bring back the 9 rules');
+
+        // BLOCK with the selection converted: the 9 rules go, and the history says 9.
+        await escapeAll();
+        await submitCli(page, 'SELECTALL');
+        await submitCli(page, 'BLOCK');
+        await page.locator('.modal-card input[type="text"]').first().fill('RECT525');
+        await page.locator('.modal-card button.btn-primary').first().click();
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        await visibleLog(/BLOCK: 9 rules on these objects were removed as well|BLOCK: 9 regler på disse objekter blev også fjernet/);
+        doc = await getActiveDoc(page);
+        assert(cons(doc).length === 0 && doc.entities.some((e) => e.type === 'insert'), 'BLOCK (convert) must leave one insert and no rules');
+        await undo();
+        assert(cons(await getActiveDoc(page)).length === 9, 'Ctrl+Z after BLOCK must bring back the lines and their 9 rules');
+
+        // A preselected ellipse is never skipped in silence.
+        await sketch([['ELLIPSE', '100,0', '140,0', '10'], line('0,0', '50,1')], ['-40,-60', '260,140']);
+        await clickWorld(120, 10);
+        await ribbon('GCHORIZONTAL');
+        await visibleLog(/the selected ellipse was skipped|den valgte ellipse blev sprunget over/);
+        await escapeAll();
+
+        // Join points with a circle uses its centre: the history says so.
+        const [pt, hole] = await sketch([['POINT', '6,1', ''], circle('0,0', 5)], ['-20,-20', '20,20']);
+        doc = await pick('GCCOINCIDENT', [[6, 1], [-5, 0]]);
+        await visibleLog(/joined to the centre of the circle, not to its edge|samlet med cirklens centrum, ikke med dens kant/);
+        assert(at(ent(doc, pt).position, ent(doc, hole).center.x, ent(doc, hole).center.y, 1e-6), 'Join points must put the point on the centre');
+        await capture('join-circle-centre-note');
+        return 'MOVE 5 of a bound edge moves the figure exactly 5 (1e-6) and Ctrl+Z restores; with a Fixed edge the nearest place is kept and a note shows; ERASE says 3 rules, BLOCK says 9, both undo; a preselected ellipse and Join points at a circle centre each give a note';
       });
 
       assert(COMMANDS.every((cmd) => visuallyVerified.has(cmd)), `Missing visible outcome: ${COMMANDS.filter((cmd) => !visuallyVerified.has(cmd)).join(', ')}`);
