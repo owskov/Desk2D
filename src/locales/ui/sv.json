@@ -10447,5 +10447,8 @@
   "{cmd}: Nothing to undo in this command. Press Esc to exit.": "{cmd}: Inget att ångra i detta kommando. Tryck Esc för att avsluta.",
   "{cmd}: First pick cleared.": "{cmd}: Första valet rensat.",
   "{cmd}: Base point cleared.": "{cmd}: Baspunkt rensad.",
-  "{cmd}: Returned to object selection.": "{cmd}: Tillbaka till objektval."
+  "{cmd}: Returned to object selection.": "{cmd}: Tillbaka till objektval.",
+  "OFFSET: Source shape crosses itself — offset skipped.": "OFFSET: Källformen korsar sig själv — förskjutning hoppades över.",
+  "OFFSET: No room left at this distance.": "OFFSET: Inget utrymme kvar vid detta avstånd.",
+  "OFFSET: Created {count} offset parts at distance {distance}.": "OFFSET: {count} parallella delar skapade på avståndet {distance}."
 }

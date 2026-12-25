@@ -10515,5 +10515,8 @@
   "{cmd}: Nothing to undo in this command. Press Esc to exit.": "{cmd}: 当前命令中没有可撤消的操作。按 Esc 退出。",
   "{cmd}: First pick cleared.": "{cmd}: 已清除第一次选择。",
   "{cmd}: Base point cleared.": "{cmd}: 已清除基点。",
-  "{cmd}: Returned to object selection.": "{cmd}: 已返回对象选择。"
+  "{cmd}: Returned to object selection.": "{cmd}: 已返回对象选择。",
+  "OFFSET: Source shape crosses itself — offset skipped.": "OFFSET：源图形自相交——已跳过偏移。",
+  "OFFSET: No room left at this distance.": "OFFSET：此距离下没有剩余空间。",
+  "OFFSET: Created {count} offset parts at distance {distance}.": "OFFSET：已在距离 {distance} 处创建 {count} 个偏移部分。"
 }
