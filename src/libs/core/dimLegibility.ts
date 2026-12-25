@@ -17,8 +17,8 @@
  *
  * Pure functions only (no DOM, no React).
  */
-import { isEntityVisible } from './colors';
 import { entityBBox, resolveDimStyle } from './entityOps';
+import { isEntityPlotted } from './plotExtents';
 import { resolvePlotArea } from './plotArea';
 import { normalizeViewportTwistRad } from './paperSheet';
 import { bboxUnion, emptyBBox, isBBoxValid, type BBox } from '@geom/index';
@@ -85,6 +85,11 @@ export function legibleDimScaleFactor(
   return Math.max(1, Math.ceil(single - 1e-9));
 }
 
+function lowerFrozenSet(frozenLayers?: readonly string[]): ReadonlySet<string> | undefined {
+  if (!frozenLayers || frozenLayers.length === 0) return undefined;
+  return new Set(frozenLayers.map((l) => l.toLowerCase()));
+}
+
 /**
  * The plot scale denominators that apply to a sheet: tiled scale, each fixed viewport scale,
  * the sheet scale, or (Fit) an estimate of the fitted scale. `estimated` marks a Fit estimate.
@@ -103,7 +108,9 @@ export function plotScalesForLayout(
     const usable = layout.viewports.filter((vp) => !isViewportUnusableForDimScale(doc, layout, vp));
     if (!usable.length) return [];
     return usable.map((vp) =>
-      vp.scale > 0 ? { scale: vp.scale, estimated: false } : estimateFit(doc, vp.width, vp.height, vp.viewTwistAngle),
+      vp.scale > 0
+        ? { scale: vp.scale, estimated: false }
+        : estimateFit(doc, vp.width, vp.height, vp.viewTwistAngle, undefined, vp.frozenLayers),
     ).filter((s): s is { scale: number; estimated: boolean } => s !== null);
   }
   if (layout.scale > 0) return [{ scale: layout.scale, estimated: false }];
@@ -124,18 +131,20 @@ export function plotScalesForLayout(
   return fit ? [fit] : [];
 }
 
-/** Fit-to-paper scale as the PDF exporter computes it (90 % of the window, visible model extents). */
+/** Fit-to-paper scale as the PDF exporter computes it (90 % of the window, plotted model extents). */
 function estimateFit(
   doc: CadDocument,
   widthMm: number,
   heightMm: number,
   viewTwistAngle?: number,
   windowBox?: BBox,
+  frozenLayers?: readonly string[],
 ): { scale: number; estimated: boolean } | null {
   let bb = windowBox ?? emptyBBox();
   if (!windowBox) {
+    const frozen = lowerFrozenSet(frozenLayers);
     for (const e of doc.entities) {
-      if (!isEntityVisible(e, doc) || e.type === 'xline' || e.type === 'ray') continue;
+      if (!isEntityPlotted(e, doc, frozen) || e.type === 'xline' || e.type === 'ray') continue;
       const eb = entityBBox(e, doc);
       if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
     }
@@ -171,11 +180,9 @@ export interface DimLegibilityResult {
   fixKind: 'scale' | 'arrows' | null;
 }
 
-function printableDims(doc: CadDocument): DimensionEntity[] {
-  const nonPrinting = new Set(doc.layers.filter((l) => l.printable === false).map((l) => l.name.toLowerCase()));
+function printableDims(doc: CadDocument, frozenLayers?: ReadonlySet<string>): DimensionEntity[] {
   return doc.entities.filter(
-    (e): e is DimensionEntity =>
-      e.type === 'dimension' && isEntityVisible(e, doc) && !nonPrinting.has(e.layer.toLowerCase()),
+    (e): e is DimensionEntity => e.type === 'dimension' && isEntityPlotted(e, doc, frozenLayers),
   );
 }
 
@@ -190,9 +197,9 @@ interface DimSizing {
   small: boolean;
 }
 
-function sizeDims(doc: CadDocument, scale: number): DimSizing[] {
+function sizeDims(doc: CadDocument, scale: number, frozenLayers?: ReadonlySet<string>): DimSizing[] {
   const u = docMmPerUnit(doc);
-  return printableDims(doc).map((dim) => {
+  return printableDims(doc, frozenLayers).map((dim) => {
     const style = resolveDimStyle(dim, doc);
     const factor = dim.dimScale ?? style.scale ?? 1;
     const textMm = style.textHeight > 0 ? printedMm(style.textHeight * factor, u, scale) : Infinity;
@@ -209,8 +216,68 @@ function neededArrowSizeFor(factor: number, mmPerUnit: number, scaleDenominator:
   return Math.ceil(raw * 10 - 1e-9) / 10;
 }
 
+function summarizeDimLegibility(
+  doc: CadDocument,
+  entries: Array<{ scale: number; estimated: boolean; sized: DimSizing[] }>,
+): DimLegibilityResult | null {
+  const checkedIds = new Set<string>();
+  const smallEntries: Array<{ scale: number; estimated: boolean; s: DimSizing }> = [];
+  for (const entry of entries) {
+    for (const s of entry.sized) {
+      checkedIds.add(s.dim.id);
+      if (s.small) smallEntries.push({ scale: entry.scale, estimated: entry.estimated, s });
+    }
+  }
+  if (!smallEntries.length) return null;
+  const worst = smallEntries.reduce((a, b) => (b.scale > a.scale ? b : a));
+  const u = docMmPerUnit(doc);
+  let fixFactor: number | null = null;
+  let hasArrowFix = false;
+  const smallIds = new Set<string>();
+  for (const { scale, s } of smallEntries) {
+    smallIds.add(s.dim.id);
+    if (s.textSmall) {
+      const f = legibleDimScaleFactor(s.style, u, scale);
+      if (f !== null && f > s.factor) fixFactor = Math.max(fixFactor ?? 0, f);
+    } else if (s.arrowSmall && s.style.arrowSize > 0) {
+      hasArrowFix = true;
+    }
+  }
+  const fixKind: 'scale' | 'arrows' | null =
+    fixFactor !== null ? 'scale' : hasArrowFix ? 'arrows' : null;
+  const finite = (v: number) => (Number.isFinite(v) ? v : 0);
+  return {
+    scale: worst.scale,
+    estimated: worst.estimated,
+    checked: checkedIds.size,
+    tooSmall: smallIds.size,
+    textMm: finite(Math.min(...smallEntries.map((e) => e.s.textMm))),
+    arrowMm: finite(Math.min(...smallEntries.map((e) => e.s.arrowMm))),
+    fixFactor,
+    fixKind,
+  };
+}
+
 /** Check one sheet; null when no dimension prints too small (or there is no scale to judge). */
 export function checkDimLegibility(doc: CadDocument, layout: LayoutConfig, plotArea?: PlotAreaChoice): DimLegibilityResult | null {
+  if (!layout.tiledPrint && layout.viewports?.length) {
+    const usable = layout.viewports.filter((vp) => !isViewportUnusableForDimScale(doc, layout, vp));
+    if (!usable.length) return null;
+    const entries: Array<{ scale: number; estimated: boolean; sized: DimSizing[] }> = [];
+    for (const vp of usable) {
+      const vpScale =
+        vp.scale > 0
+          ? { scale: vp.scale, estimated: false }
+          : estimateFit(doc, vp.width, vp.height, vp.viewTwistAngle, undefined, vp.frozenLayers);
+      if (!vpScale) continue;
+      entries.push({
+        scale: vpScale.scale,
+        estimated: vpScale.estimated,
+        sized: sizeDims(doc, vpScale.scale, lowerFrozenSet(vp.frozenLayers)),
+      });
+    }
+    return entries.length ? summarizeDimLegibility(doc, entries) : null;
+  }
   const scales = plotScalesForLayout(doc, layout, plotArea);
   if (!scales.length) return null;
   const { doc: areaDoc, windowBox } = !layout.viewports?.length ? resolvePlotArea(doc, plotArea) : { doc, windowBox: undefined };
@@ -220,31 +287,7 @@ export function checkDimLegibility(doc: CadDocument, layout: LayoutConfig, plotA
     const eb = entityBBox(s.dim, areaDoc);
     return isBBoxValid(eb) && eb.maxX >= windowBox.minX && eb.minX <= windowBox.maxX && eb.maxY >= windowBox.minY && eb.minY <= windowBox.maxY;
   });
-  const small = sized.filter((s) => s.small);
-  if (!small.length) return null;
-  const u = docMmPerUnit(doc);
-  const textTooSmall = small.filter((s) => s.textSmall);
-  let fixFactor: number | null = null;
-  if (textTooSmall.length > 0) {
-    for (const s of textTooSmall) {
-      const f = legibleDimScaleFactor(s.style, u, worst.scale);
-      if (f !== null && f > s.factor) fixFactor = Math.max(fixFactor ?? 0, f);
-    }
-  }
-  const hasArrowFix = small.some((s) => !s.textSmall && s.arrowSmall && s.style.arrowSize > 0);
-  const fixKind: 'scale' | 'arrows' | null =
-    fixFactor !== null ? 'scale' : hasArrowFix ? 'arrows' : null;
-  const finite = (v: number) => (Number.isFinite(v) ? v : 0);
-  return {
-    scale: worst.scale,
-    estimated: worst.estimated,
-    checked: sized.length,
-    tooSmall: small.length,
-    textMm: finite(Math.min(...small.map((s) => s.textMm))),
-    arrowMm: finite(Math.min(...small.map((s) => s.arrowMm))),
-    fixFactor,
-    fixKind,
-  };
+  return summarizeDimLegibility(areaDoc, [{ scale: worst.scale, estimated: worst.estimated, sized }]);
 }
 
 function sameDefinition(a: DimStyle, b: DimStyle): boolean {

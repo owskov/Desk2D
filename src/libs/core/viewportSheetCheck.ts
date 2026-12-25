@@ -273,3 +273,19 @@ export function defaultBatchExportFileName(
     .trim();
   return cleaned || fallback;
 }
+
+/**
+ * Anonymous workflow completion key for a dialog file download.
+ * When a user opens Publish PDF from inside the Plot dialog ("All sheets in one PDF ->") and saves
+ * the PDF, it completes the already-opened 'plot' workflow instead of looking like an abandoned Plot.
+ */
+export function resolveDialogDownloadWorkflow(
+  dialog: string | null,
+  filename: string,
+  publishOpenedFromPlot: boolean,
+): string | null {
+  if (dialog === 'layouts' && publishOpenedFromPlot && /\.pdf$/i.test(filename)) {
+    return 'plot';
+  }
+  return dialog;
+}

@@ -124,6 +124,7 @@ import {
   recordUsageFriction,
   recordUsageWorkflowDone,
   recordUsageWorkflowOpen,
+  resolveDialogDownloadWorkflow,
   type UsageInputSource,
   type UsageWorkflowId,
   skipAvailableAppUpdate,
@@ -1963,6 +1964,10 @@ export const App: React.FC = () => {
   }, []);
   const [showHistory, setShowHistory] = useState(false);
   const [dialog, setDialog] = useState<ActiveDialog>(null);
+  const publishFromPlotRef = useRef(false);
+  useEffect(() => {
+    if (dialog !== 'layouts') publishFromPlotRef.current = false;
+  }, [dialog]);
   /** Read by async handlers that finish after the user may have closed or switched dialogs. */
   const dialogRef = useRef<ActiveDialog>(null);
   dialogRef.current = dialog;
@@ -13594,7 +13599,10 @@ export const App: React.FC = () => {
         onCommitDoc={commitDocChange}
         onUndo={handleUndo}
         onLog={appendLogs}
-        onRunCommand={(cmd) => runCommandByName(cmd, false, undefined, dialog === 'help' ? 'help' : 'menu')}
+        onRunCommand={(cmd) => {
+          if (dialog === 'plot' && cmd === 'PUBLISH') publishFromPlotRef.current = true;
+          runCommandByName(cmd, false, undefined, dialog === 'help' ? 'help' : 'menu');
+        }}
         onAttachXrefFile={() => {
           reloadXrefTargetIdRef.current = null;
           xrefInputRef.current?.click();
@@ -13676,7 +13684,7 @@ export const App: React.FC = () => {
           appendLogs([nextCmd.prompt]);
         }}
         onDownloadBlob={(blob, filename) =>
-          downloadBlobWithUsage(blob, filename, filename, dialog)
+          downloadBlobWithUsage(blob, filename, filename, resolveDialogDownloadWorkflow(dialog, filename, publishFromPlotRef.current))
         }
         onConfirmArrayCopy={confirmArrayCopy}
         onRunHostAction={handleRunHostAction}

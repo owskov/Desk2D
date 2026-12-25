@@ -14,6 +14,7 @@ import {
   checkDimLegibility,
   MIN_PRINTED_DIM_ARROW_MM,
   MIN_PRINTED_DIM_TEXT_MM,
+  plotScalesForLayout,
   printedMm,
 } from './dimLegibility';
 import { parseDxf } from '@dxf/index';
@@ -23,6 +24,7 @@ import {
   formatSheetLabelWithPaper,
   inspectLayoutViewports,
   PLOT_SCALE_PRESETS,
+  resolveDialogDownloadWorkflow,
   resolveModelPlotLayout,
 } from './viewportSheetCheck';
 
@@ -200,5 +202,118 @@ describe('fokus-pdf-01 · 4) Multi-sheet labels and single-drawing batch filenam
     expect(defaultBatchExportFileName('pdf-merged', ['A.f2d', 'B.f2d'])).toBe('Desk2D_All_Drawings');
     expect(defaultBatchExportFileName('pdf-zip', ['Studio_FloorPlan.f2d'])).toBe('Studio_FloorPlan');
     expect(defaultBatchExportFileName('pdf-zip', ['A.f2d', 'B.f2d'])).toBe('Desk2D_All_PDFs');
+  });
+});
+
+describe('fokus-pdf-02 · 1) Dim legibility ignores viewport-frozen and non-plotting layers (fund 3)', () => {
+  it('ignores huge geometry on viewport-frozen layers in a 45° rotated FIT viewport', () => {
+    const base = createBlankDocument('RotatedFrozenFit', 'mm');
+    const doc: CadDocument = {
+      ...base,
+      layers: [
+        ...base.layers,
+        { name: 'BIG_FROZEN', color: '#888888', visible: true, frozen: false, locked: false, printable: true, lineweight: 0.25, linetype: 'CONTINUOUS' },
+      ],
+      entities: [
+        // 100×60 mm visible part on layer 0 with legible ISO-25 dimension (text 10 mm, arrow 6 mm)
+        { ...makeBaseProps(base), id: 'p1', type: 'line', layer: '0', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } } as CadEntity,
+        { ...makeBaseProps(base), id: 'p2', type: 'line', layer: '0', p1: { x: 100, y: 0 }, p2: { x: 100, y: 60 } } as CadEntity,
+        { ...makeBaseProps(base), id: 'd1', type: 'dimension', dimType: 'linear', layer: '0', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 }, textPos: { x: 50, y: -20 } } as CadEntity,
+        // Huge 4000×4000 mm geometry on BIG_FROZEN (frozen inside the viewport!)
+        { ...makeBaseProps(base), id: 'big1', type: 'line', layer: 'BIG_FROZEN', p1: { x: 0, y: 0 }, p2: { x: 4000, y: 4000 } } as CadEntity,
+      ],
+    };
+    const layout: LayoutConfig = {
+      ...doc.layouts[0],
+      paperSize: 'A4',
+      orientation: 'landscape',
+      scale: 0,
+      viewports: [
+        {
+          id: 'vp1',
+          x: 20,
+          y: 35,
+          width: 240,
+          height: 150,
+          camera: { x: 50, y: 30, zoom: 1 },
+          scale: 0,
+          viewTwistAngle: Math.PI / 4,
+          frozenLayers: ['BIG_FROZEN'],
+          locked: false,
+        },
+      ],
+    };
+    const scales = plotScalesForLayout(doc, layout);
+    expect(scales).toHaveLength(1);
+    expect(scales[0].scale).toBeLessThan(2); // ~1:1, NOT ~1:35!
+    expect(checkDimLegibility(doc, layout)).toBeNull();
+  });
+
+  it('ignores huge geometry on non-plotting (Plot-off) layers when estimating FIT scale', () => {
+    const base = createBlankDocument('NonPlotFit', 'mm');
+    const doc: CadDocument = {
+      ...base,
+      layers: [
+        ...base.layers,
+        { name: 'NOPLOT_BIG', color: '#888888', visible: true, frozen: false, locked: false, printable: false, lineweight: 0.25, linetype: 'CONTINUOUS' },
+      ],
+      entities: [
+        { ...makeBaseProps(base), id: 'p1', type: 'line', layer: '0', p1: { x: 0, y: 0 }, p2: { x: 120, y: 80 } } as CadEntity,
+        { ...makeBaseProps(base), id: 'd1', type: 'dimension', dimType: 'linear', layer: '0', p1: { x: 0, y: 0 }, p2: { x: 120, y: 0 }, textPos: { x: 60, y: -15 } } as CadEntity,
+        { ...makeBaseProps(base), id: 'np1', type: 'line', layer: 'NOPLOT_BIG', p1: { x: 0, y: 0 }, p2: { x: 5000, y: 5000 } } as CadEntity,
+      ],
+    };
+    const a4Fit: LayoutConfig = { ...doc.layouts[0], paperSize: 'A4', orientation: 'landscape', scale: 0, viewports: [] };
+    const scales = plotScalesForLayout(doc, a4Fit);
+    expect(scales).toHaveLength(1);
+    expect(scales[0].scale).toBeLessThan(2);
+    expect(checkDimLegibility(doc, a4Fit)).toBeNull();
+  });
+
+  it('ignores dimensions whose own layer is frozen in the sheet viewport', () => {
+    const base = createBlankDocument('FrozenDimLayer', 'mm');
+    const doc: CadDocument = {
+      ...base,
+      layers: [
+        ...base.layers,
+        { name: 'DIM_FROZEN', color: '#00aaff', visible: true, frozen: false, locked: false, printable: true, lineweight: 0.25, linetype: 'CONTINUOUS' },
+      ],
+      entities: [
+        { ...makeBaseProps(base), id: 'p1', type: 'line', layer: '0', p1: { x: 0, y: 0 }, p2: { x: 5000, y: 0 } } as CadEntity,
+        // Small dimension at 1:50 (0.2 mm text), but frozen in vp1!
+        { ...makeBaseProps(base), id: 'dFrozen', type: 'dimension', dimType: 'linear', layer: 'DIM_FROZEN', p1: { x: 0, y: 0 }, p2: { x: 5000, y: 0 }, textPos: { x: 2500, y: -200 } } as CadEntity,
+      ],
+    };
+    const layout: LayoutConfig = {
+      ...doc.layouts[0],
+      paperSize: 'A3',
+      orientation: 'landscape',
+      scale: 0,
+      viewports: [
+        {
+          id: 'vp1',
+          x: 20,
+          y: 35,
+          width: 360,
+          height: 220,
+          camera: { x: 2500, y: 0, zoom: 1 },
+          scale: 50,
+          frozenLayers: ['DIM_FROZEN'],
+          locked: false,
+        },
+      ],
+    };
+    expect(checkDimLegibility(doc, layout)).toBeNull();
+  });
+});
+
+describe('fokus-pdf-02 · 2) Publish PDF opened from Plot counts as completed plot workflow', () => {
+  it('maps layouts Publish PDF download to plot only when Publish was launched from the Plot dialog', () => {
+    expect(resolveDialogDownloadWorkflow('layouts', 'Plan.pdf', true)).toBe('plot');
+    expect(resolveDialogDownloadWorkflow('layouts', 'PLAN.PDF', true)).toBe('plot');
+    expect(resolveDialogDownloadWorkflow('layouts', 'Plan.pdf', false)).toBe('layouts');
+    expect(resolveDialogDownloadWorkflow('layouts', 'Package.zip', true)).toBe('layouts');
+    expect(resolveDialogDownloadWorkflow('plot', 'Plan.pdf', false)).toBe('plot');
+    expect(resolveDialogDownloadWorkflow('batchExport', 'All.pdf', true)).toBe('batchExport');
   });
 });
