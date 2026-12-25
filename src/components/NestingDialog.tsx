@@ -14,6 +14,7 @@ import {
 } from '@core/index';
 import {
   buildCompositeNestDocument,
+  buildNestOverviewPdf,
   buildSheetLocalExportDocument,
   closeRemnantPolyline,
   countNestDuplicates,
@@ -40,6 +41,7 @@ import {
   resolveBomPasteRowTargets,
   resolveNestRemnant,
   resolvePartRotationOverrideAngles,
+  resolveScopeAfterExternalAdd,
   type ExtractedNestPart,
   type NestRemnantResolution,
   type NestedPartPlacement,
@@ -67,6 +69,8 @@ import {
   nestSheetsZipName,
   normalizeNestExportScope,
   parseNestExportScope,
+  recallNestDialogSettings,
+  rememberNestDialogSettings,
   type NestExportScope,
 } from '@cam/index';
 import { formatPrepNumber, NestPrepPanel, type NestSuspectState } from './NestPrepPanel';
@@ -141,6 +145,7 @@ interface NestDialogDraft {
   quality: NestQuality;
   gravity: NestGravity;
   allowPartInHole: boolean;
+  fillSheetMode?: boolean;
   partEnabled: Record<string, boolean>;
   partQty: Record<string, number>;
   partRot: Record<string, NestPartRotOverride>;
@@ -391,6 +396,12 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     keptDraft = null;
   }
   const restored = restoredRef.current;
+  const recalledRef = useRef<ReturnType<typeof recallNestDialogSettings> | undefined>(undefined);
+  if (recalledRef.current === undefined) {
+    recalledRef.current = restored ? null : recallNestDialogSettings(doc.id, doc.settings.units);
+  }
+  const recalled = recalledRef.current;
+  const recalledSheet = recalled?.sheetTouched ? recalled : null;
   const initialRemnantId = initialTab?.startsWith('remnant:') ? initialTab.slice('remnant:'.length) : restored?.remnantId ?? null;
   const hw = useMemo(() => detectHardwareCapabilities(), []);
   const presets = useMemo(() => getSheetPresetsForUnits(doc.settings.units), [doc.settings.units]);
@@ -619,22 +630,26 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
 
   // Sheet & spacing settings
   const againSheet = again?.sheet ?? null;
-  const sheetTouchedRef = useRef(restored?.sheetWStr !== undefined || againSheet !== null);
+  const sheetTouchedRef = useRef(restored?.sheetWStr !== undefined || recalledSheet !== null || againSheet !== null);
   const [presetId, setPresetId] = useState<string>(() => {
-    if (!againSheet) return restored?.presetId ?? initialPreset.id;
+    if (!againSheet) return restored?.presetId ?? recalledSheet?.presetId ?? initialPreset.id;
     const same = presets.find((pr) => Math.abs(pr.width - againSheet.w) < 1e-9 && Math.abs(pr.height - againSheet.h) < 1e-9);
     return same?.id ?? 'custom';
   });
-  const [sheetWStr, setSheetWStr] = useState<string>(againSheet ? String(Number(againSheet.w.toPrecision(10))) : restored?.sheetWStr ?? String(initialPreset.width));
-  const [sheetHStr, setSheetHStr] = useState<string>(againSheet ? String(Number(againSheet.h.toPrecision(10))) : restored?.sheetHStr ?? String(initialPreset.height));
+  const [sheetWStr, setSheetWStr] = useState<string>(
+    againSheet ? String(Number(againSheet.w.toPrecision(10))) : restored?.sheetWStr ?? recalledSheet?.sheetWStr ?? String(initialPreset.width),
+  );
+  const [sheetHStr, setSheetHStr] = useState<string>(
+    againSheet ? String(Number(againSheet.h.toPrecision(10))) : restored?.sheetHStr ?? recalledSheet?.sheetHStr ?? String(initialPreset.height),
+  );
   const [spacingStr, setSpacingStr] = useState<string>(
-    // A gap the user set in this session (kept draft) wins over the router's suggestion; "Nest again" asks for its gap
-    again ? String(again.gap) : restored?.spacingStr ?? String(routerGapStart ?? camDefaults.partSpacing),
+    // A gap the user set in this session (kept draft or remembered settings) wins over the router's suggestion; "Nest again" asks for its gap
+    again ? String(again.gap) : restored?.spacingStr ?? recalled?.spacingStr ?? String(routerGapStart ?? camDefaults.partSpacing),
   );
   const [marginStr, setMarginStr] = useState<string>(
-    again ? String(again.margin) : restored?.marginStr ?? String(routerGapStart ?? camDefaults.partSpacing),
+    again ? String(again.margin) : restored?.marginStr ?? recalled?.marginStr ?? String(routerGapStart ?? camDefaults.partSpacing),
   );
-  const [kerfStr, setKerfStr] = useState<string>(restored?.kerfStr ?? '0');
+  const [kerfStr, setKerfStr] = useState<string>(restored?.kerfStr ?? recalled?.kerfStr ?? '0');
 
   const sheetW = parsePositiveNum(sheetWStr, camDefaults.sheetW);
   const sheetH = parsePositiveNum(sheetHStr, camDefaults.sheetH);
@@ -669,11 +684,44 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   }, [composite.parts, pickBestPresetForParts]);
 
   // Optimization strategy settings
-  const [rotationPreset, setRotationPreset] = useState<NestRotationPresetId>(restored?.rotationPreset ?? '90');
-  const [quality, setQuality] = useState<NestQuality>(restored?.quality ?? 'balanced');
-  const [gravity, setGravity] = useState<NestGravity>(restored?.gravity ?? 'bottom-left');
-  const [allowPartInHole, setAllowPartInHole] = useState(restored?.allowPartInHole ?? true);
-  const [fillSheetMode, setFillSheetMode] = useState(false);
+  const [rotationPreset, setRotationPreset] = useState<NestRotationPresetId>(restored?.rotationPreset ?? recalled?.rotationPreset ?? '90');
+  const [quality, setQuality] = useState<NestQuality>(restored?.quality ?? recalled?.quality ?? 'balanced');
+  const [gravity, setGravity] = useState<NestGravity>(restored?.gravity ?? recalled?.gravity ?? 'bottom-left');
+  const [allowPartInHole, setAllowPartInHole] = useState(restored?.allowPartInHole ?? recalled?.allowPartInHole ?? true);
+  const [fillSheetMode, setFillSheetMode] = useState(again ? false : restored?.fillSheetMode ?? recalled?.fillSheetMode ?? false);
+
+  // Remember sheet size, gap, margin, kerf, Fill Sheet and packing choices for this drawing across reopenings.
+  useEffect(() => {
+    rememberNestDialogSettings(doc.id, {
+      units: doc.settings.units,
+      presetId,
+      sheetWStr,
+      sheetHStr,
+      sheetTouched: sheetTouchedRef.current,
+      spacingStr,
+      marginStr,
+      kerfStr,
+      fillSheetMode,
+      rotationPreset,
+      quality,
+      gravity,
+      allowPartInHole,
+    });
+  }, [
+    doc.id,
+    doc.settings.units,
+    presetId,
+    sheetWStr,
+    sheetHStr,
+    spacingStr,
+    marginStr,
+    kerfStr,
+    fillSheetMode,
+    rotationPreset,
+    quality,
+    gravity,
+    allowPartInHole,
+  ]);
   // "Continue filling" reruns Fill Sheet with a doubled time budget and copy limit for the same settings.
   const [fillRound, setFillRound] = useState<{ signature: string; round: number }>({ signature: '', round: 0 });
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -968,7 +1016,6 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         if (!mountedRef.current) return;
 
         if (parsedBatch.length > 0) {
-          const hadNoExtBefore = externalSourcesRef.current.length === 0;
           const firstSeq = nextExtSeqRef.current;
           nextExtSeqRef.current += parsedBatch.length;
           setExternalSources((prev) => {
@@ -988,10 +1035,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
             return [...prev, ...added];
           });
           setRemovedUndo(null);
-          // On first external file import, isolate external files cleanly unless user explicitly selected geometry or chose a scope
-          if ((doc.entities.length === 0 || (hadNoExtBefore && selectedIds.size === 0 && !scopeTouchedRef.current))) {
-            setScope('files-only');
-          }
+          // Keep the active drawing when it has geometry; switch to files-only only when the drawing is empty.
+          setScope((prev) => resolveScopeAfterExternalAdd(prev, doc.entities.length));
           setStatusMsg(`Loaded ${parsedBatch.length} part file(s) into Nesting Studio.`);
         }
 
@@ -1021,7 +1066,6 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
 
   const handleImportOpenTabs = useCallback(() => {
     if (importableOpenTabs.length === 0) return;
-    const hadNoExtBefore = externalSourcesRef.current.length === 0;
     setConfirmClosePending(false);
     setRemovedUndo(null);
     const firstSeq = nextExtSeqRef.current;
@@ -1042,11 +1086,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       });
       return [...prev, ...added];
     });
-    if (doc.entities.length === 0 || (hadNoExtBefore && selectedIds.size === 0 && !scopeTouchedRef.current)) {
-      setScope('files-only');
-    }
+    setScope((prev) => resolveScopeAfterExternalAdd(prev, doc.entities.length));
     setStatusMsg(`Added ${importableOpenTabs.length} open tab(s) to Nesting Studio.`);
-  }, [doc.entities.length, importableOpenTabs, selectedIds.size]);
+  }, [doc.entities.length, importableOpenTabs]);
 
   const handleRemoveExternalSource = useCallback((sourceId: string) => {
     setExternalSources((prev) => {
@@ -1378,13 +1420,31 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     )
       .then(({ result: res, usedWorker }) => {
         if (!mountedRef.current || jobIdRef.current !== jobId) return;
+        const over100 =
+          !Number.isFinite(res.utilizationPct) ||
+          res.utilizationPct > 100 ||
+          res.sheets.some((s) => !Number.isFinite(s.utilizationPct) || s.utilizationPct > 100);
+        if (over100) {
+          setHoveredPlacement(null);
+          setPreviewSnapshot(null);
+          setPreviewInvalidReason('error');
+          setStatusMsg(__tr('Nesting stopped: calculated utilization exceeded 100% (invalid overlap).'));
+          return;
+        }
         const labelByPartId = new Map<string, string>();
         for (const p of snapParts) labelByPartId.set(p.id, p.label);
         const relabeledPlacements = res.placements.map((pl) => ({
           ...pl,
           partLabel: labelByPartId.get(pl.partId) ?? pl.partLabel,
         }));
-        const relabeledResult: NestResult = { ...res, placements: relabeledPlacements };
+        const relabeledSheets = res.sheets.map((sh) => ({
+          ...sh,
+          parts: (sh.parts ?? []).map((entry) => ({
+            ...entry,
+            label: labelByPartId.get(entry.partId) ?? entry.label,
+          })),
+        }));
+        const relabeledResult: NestResult = { ...res, placements: relabeledPlacements, sheets: relabeledSheets };
 
         setHoveredPlacement(null);
         setPreviewInvalidReason(null);
@@ -1453,8 +1513,16 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
           setStatusMsg(__tr('Nesting preview cancelled — click Re-Nest to refresh.'));
           return;
         }
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg.includes('100%')) {
+          setHoveredPlacement(null);
+          setPreviewSnapshot(null);
+          setPreviewInvalidReason('error');
+          setStatusMsg(__tr('Nesting stopped: calculated utilization exceeded 100% (invalid overlap).'));
+          return;
+        }
         setPreviewInvalidReason('error');
-        setStatusMsg(__trFmt('Nesting error: {message}', { message: err instanceof Error ? err.message : String(err) }));
+        setStatusMsg(__trFmt('Nesting error: {message}', { message: msg }));
       })
       .finally(() => {
         if (mountedRef.current && jobIdRef.current === jobId) setBusy(false);
@@ -1976,6 +2044,35 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       }),
     );
   };
+
+  const handleExportOverviewPdf = () => {
+    if (!isPreviewFresh || !previewSnapshot || !previewResult) return;
+    const sheetCount = previewResult.sheets.length;
+    const scope = normalizeNestExportScope(exportScope, sheetCount);
+    const sheetFilter: number | 'all' = typeof scope === 'number' ? scope : 'all';
+    const baseName = doc.name.replace(/\W+/g, '_') || 'desk2d';
+    const fileName =
+      typeof sheetFilter === 'number'
+        ? `${baseName}_nested_sheet-${sheetFilter + 1}.pdf`
+        : `${baseName}_nested_sheets.pdf`;
+    const displayLabelByPartId = new Map<string, string>();
+    for (const p of previewSnapshot.extractedParts) {
+      displayLabelByPartId.set(p.id, showPartLabel(p.label));
+    }
+    const pdfBytes = buildNestOverviewPdf(previewResult, {
+      docName: doc.name || 'Desk2D',
+      units: doc.settings.units,
+      lang,
+      sheetFilter,
+      displayLabelByPartId,
+    });
+    onDownloadText(fileName, pdfBytes, 'application/pdf');
+    setStatusMsg(
+      __trFmt('Exported sheet overview PDF ({file}) with sheet numbers and per-sheet part counts.', {
+        file: fileName,
+      }),
+    );
+  };
   const exportSheetCount = previewResult?.sheets.length ?? 0;
   const exportScopeNow = normalizeNestExportScope(exportScope, exportSheetCount);
   const exportNote = previewResult
@@ -2092,6 +2189,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       quality,
       gravity,
       allowPartInHole,
+      fillSheetMode,
       partEnabled,
       partQty,
       partRot,
@@ -2227,7 +2325,12 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
             <h3 style={{ margin: 0 }}>{__tr("2D True-Shape Nesting Studio")}</h3>
             <span className="nest-header-meta">
               {doc.settings.units} · {composite.parts.length} {__tr("part(s) detected")}
-              {externalSources.length > 0 ? ` (${externalSources.length} added file/tab)` : ''} ·{' '}
+              {externalSources.length > 0
+                ? ` (${__trFmt(
+                    externalSources.length === 1 ? '1 added file/tab' : '{count} added files/tabs',
+                    { count: externalSources.length },
+                  )})`
+                : ''} ·{' '}
               {hw.workerSupported ? __trFmt('Web Worker ({n} cores)', { n: hw.hardwareConcurrency }) : __tr('Main Thread')}
             </span>
           </div>
@@ -2606,6 +2709,11 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                     <span>{__tr("Fill sheet (max copies)")}</span>
                   </label>
                 </div>
+                {!groupHoles && (
+                  <div className="nest-holes-off-inline" data-testid="nest-holes-off-option-warn" role="alert">
+                    ⚠ {__tr('Keep holes with part is off: plates are cut without their holes, and each hole is cut as a separate part.')}
+                  </div>
+                )}
               </div>
 
               <div className="nest-adv-col">
@@ -2671,6 +2779,29 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
           <section className="nest-parts-pane" aria-label={__tr("Parts and Files Spreadsheet")}>
             {composite.doubtfulLayers.length > 0 && (
               <NestLayerQuestions layers={composite.doubtfulLayers} choices={layerChoices} onChoose={setLayerChoice} />
+            )}
+            {!groupHoles && (
+              <div className="nest-holes-off-banner" data-testid="nest-holes-off-banner" role="alert">
+                <span>
+                  ⚠{' '}
+                  {composite.detachedHoleCount > 0
+                    ? __trFmt(
+                        composite.detachedHoleCount === 1
+                          ? 'Keep holes with part is off: 1 hole is nested as a separate part, so its plate is cut without the hole.'
+                          : 'Keep holes with part is off: {count} holes are nested as separate parts, so the plates are cut without their holes.',
+                        { count: composite.detachedHoleCount },
+                      )
+                    : __tr('Keep holes with part is off: plates are cut without their holes, and each hole is cut as a separate part.')}
+                </span>
+                <button
+                  type="button"
+                  className="mini-btn accent"
+                  data-testid="nest-holes-re-enable-btn"
+                  onClick={() => setGroupHoles(true)}
+                >
+                  {__tr('Keep holes with part')}
+                </button>
+              </div>
             )}
             <NestPrepPanel
               doc={doc}
@@ -3479,6 +3610,50 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
               </div>
             </div>
 
+            {/* Per-sheet part breakdown strip */}
+            {previewResult && visibleSheets.length > 0 && (
+              <div className="nest-sheet-parts" data-testid="nest-sheet-parts" aria-label={__tr('Parts per sheet')}>
+                {visibleSheets.map((sh) => (
+                  <div
+                    key={sh.sheetIndex}
+                    className="nest-sheet-parts-row"
+                    data-testid={`nest-sheet-parts-${sh.sheetIndex}`}
+                  >
+                    <button
+                      type="button"
+                      className="nest-sheet-parts-head"
+                      onClick={() => setActiveSheetIdx(sh.sheetIndex)}
+                    >
+                      {previewResult.remnant
+                        ? __tr('Remnant')
+                        : `${__tr('Sheet', 'nest')} ${sh.sheetIndex + 1}`}
+                      <span> ({sh.placedCount}):</span>
+                    </button>
+                    <div className="nest-sheet-parts-chips">
+                      {(sh.parts ?? []).map((entry) => {
+                        const cIdx = partColorMap.get(entry.partId) ?? 0;
+                        const isHi = hoveredPartId === entry.partId;
+                        return (
+                          <span
+                            key={entry.partId}
+                            data-testid="nest-sheet-part-chip"
+                            className={`nest-sheet-part-chip nest-color-${cIdx % PALETTE_COUNT} ${isHi ? 'highlighted' : ''}`}
+                            onMouseEnter={() => setHoveredPartId(entry.partId)}
+                            onMouseLeave={() => setHoveredPartId((prev) => (prev === entry.partId ? null : prev))}
+                            title={`${showPartLabel(entry.label)} · ${entry.width.toFixed(dimPrec)}×${entry.height.toFixed(dimPrec)} ${doc.settings.units}`}
+                          >
+                            <span className="nest-sheet-part-dot" aria-hidden="true" />
+                            <span className="nest-sheet-part-name">{showPartLabel(entry.label)}</span>
+                            <strong className="nest-sheet-part-qty">×{entry.count}</strong>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
             {/* Interactive SVG Sheet Viewport */}
             <div
               id="nest-sheet-tabpanel"
@@ -3664,14 +3839,27 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                             const pw = pb.maxX - pb.minX;
                             const ph = pb.maxY - pb.minY;
 
-                            const fullLabel = `#${colorIdx + 1}${pl.rotationDeg !== 0 ? ` · ${pl.rotationDeg}°` : ''}`;
-                            const shortLabel = `#${colorIdx + 1}`;
+                            const extractedPart = previewSnapshot?.extractedParts.find((p) => p.id === pl.partId);
+                            const rawOwnName = extractedPart?.partName?.trim();
+                            const baseTag = rawOwnName
+                              ? rawOwnName.length > 16
+                                ? `${rawOwnName.slice(0, 15)}…`
+                                : rawOwnName
+                              : `#${colorIdx + 1}`;
+                            const fullLabel = `${baseTag}${pl.rotationDeg !== 0 ? ` · ${pl.rotationDeg}°` : ''}`;
+                            const shortLabel = baseTag;
+                            const fallbackLabel = `#${colorIdx + 1}`;
                             const maxBaseFont = Math.min(Math.max(shW, shH) * 0.018, ph * 0.28);
                             const fullWidthFont = (pw * 0.84) / Math.max(1, fullLabel.length * 0.64);
                             const shortWidthFont = (pw * 0.84) / Math.max(1, shortLabel.length * 0.64);
+                            const fallbackWidthFont = (pw * 0.84) / Math.max(1, fallbackLabel.length * 0.64);
                             const useFull = Math.min(maxBaseFont, fullWidthFont) * previewZoom >= minReadableFont;
-                            const labelText = useFull ? fullLabel : shortLabel;
-                            const partFontSize = Math.min(maxBaseFont, useFull ? fullWidthFont : shortWidthFont);
+                            const useShort = !useFull && Math.min(maxBaseFont, shortWidthFont) * previewZoom >= minReadableFont;
+                            const labelText = useFull ? fullLabel : useShort ? shortLabel : fallbackLabel;
+                            const partFontSize = Math.min(
+                              maxBaseFont,
+                              useFull ? fullWidthFont : useShort ? shortWidthFont : fallbackWidthFont,
+                            );
                             const showThisLabel = showPartLabels && partFontSize * previewZoom >= minReadableFont;
 
                             return (
@@ -3779,6 +3967,19 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
             {statusMsg || (composite.parts.length > 0 && totalRequestedCopies > 0 && !previewResult && previewInvalidReason === null ? __tr('Preparing sheet preview…') : __tr('Ready.', 'nest'))}
           </div>
           <div className="nest-footer-actions">
+            {!groupHoles && (
+              <span className="nest-prep-chip" data-testid="nest-holes-off-chip" role="status">
+                ⚠{' '}
+                {composite.detachedHoleCount > 0
+                  ? __trFmt(
+                      composite.detachedHoleCount === 1
+                        ? '1 hole cut separately (plates without holes)'
+                        : '{count} holes cut separately (plates without holes)',
+                      { count: composite.detachedHoleCount },
+                    )
+                  : __tr('Holes off: plates cut without holes')}
+              </span>
+            )}
             {duplicateCount.total + duplicateCount.linked > 0 && (
               <span className="nest-prep-chip" data-testid="nest-prep-chip" role="status">
                 ⚠ {prepCount(duplicateCount.total + duplicateCount.linked, '1 duplicate is cut twice', '{count} duplicates are cut twice')}
@@ -3812,6 +4013,16 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 </select>
               </>
             )}
+            <button
+              type="button"
+              data-testid="nest-export-pdf-btn"
+              className="mini-btn"
+              disabled={applyDisabled}
+              onClick={handleExportOverviewPdf}
+              title={__tr('Download sheet overview PDF with sheet numbers and part counts')}
+            >
+              {__tr('Export PDF')}
+            </button>
             <button
               type="button"
               data-testid="nest-export-dxf-btn"
