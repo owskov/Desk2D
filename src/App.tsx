@@ -6831,7 +6831,7 @@ export const App: React.FC = () => {
         const layerList = res.layers.length > 0 ? ` — ${res.layers.length} ${res.layers.length === 1 ? 'layer' : 'layers'}: ${res.layers.slice(0, 8).join(', ')}${res.layers.length > 8 ? '…' : ''}` : '';
         appendLogs([
           `AIIMPORT: Imported "${file.name}" [${formatLabel}] (${res.artboardCount} ${res.artboardCount === 1 ? 'artboard' : 'artboards'}, ${res.vectorCount} ${res.vectorCount === 1 ? 'vector' : 'vectors'}${curveDetail}, ${res.textCount} ${res.textCount === 1 ? 'text' : 'texts'}${layerList}).`,
-          'Tip: Open Tools -> AI -> Laser (or type AILASER) to auto-close gaps, merge overlaps, add stencil bridges, fit smooth arcs & export laser-ready DXF/SVG.',
+          'Tip: Open Tools -> Illustrator -> Laser (or type AILASER) to auto-close gaps, merge overlaps, add stencil bridges, fit smooth arcs & export laser-ready DXF/SVG.',
           ...res.warnings.map((w) => `AIIMPORT warning: ${w}`),
         ]);
         return true;

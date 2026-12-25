@@ -91,7 +91,7 @@
       "tips": [
         "O salvamento em DWG usa R2000. No aplicativo desktop do Windows, Salvar como pode criar uma cópia 2018 verificada usando um CAD Core Console instalado (accoreconsole.exe). Mantenha o .f2d para dados editáveis do Desk2D.",
         "AIIMPORT preserva camadas do Adobe Illustrator (Cut, Engrave, Score…), reconhece arcos circulares e círculos suaves para corte a laser e oferece suporte a arquivos .ai CS+ compatíveis com PDF e arquivos PostScript legados. No Illustrator, mantenha \"Create PDF Compatible File\" ativado ao salvar.",
-        "Use AI → Laser Studio (Ferramentas → AI → Laser ou AILASER) para transformar automaticamente arquivos .ai complexos em arquivos DXF/SVG 100% prontos para corte a laser (fechar lacunas automaticamente, direcionar detalhes internos abertos para SCORE, unir cortes sobrepostos, adicionar pontes de estêncil em ilhas soltas e ajustar arcos suaves).",
+        "Use Illustrator → Laser Studio (Ferramentas → Illustrator → Laser ou AILASER) para transformar automaticamente arquivos .ai complexos em arquivos DXF/SVG 100% prontos para corte a laser (fechar lacunas automaticamente, direcionar detalhes internos abertos para SCORE, unir cortes sobrepostos, adicionar pontes de estêncil em ilhas soltas e ajustar arcos suaves).",
         "Use TEMPLATE (DWT) para salvar camadas, estilos de texto, estilos de cota e carimbos da sua empresa como um modelo reutilizável."
       ]
     },
@@ -1023,11 +1023,12 @@
       ]
     },
     "ai-to-laser-studio": {
-      "title": "AI → Laser Studio — Illustrator (.ai) para arquivos prontos para laser (AILASER)",
+      "title": "Illustrator → Laser Studio — De arquivos Illustrator (.ai) para arquivos prontos para laser (AILASER)",
       "summary": "Prepare automaticamente arquivos complexos do Adobe Illustrator (.ai), SVG, PDF ou desenhos CAD abertos para corte a laser sem perda de detalhes: mapeamento de camadas/operações (CUT / SCORE / ENGRAVE), fechamento de microlacunas, união de sobreposições, pontes automáticas de estêncil em ilhas soltas, ajuste suave de arcos tangentes e exportação DXF/SVG em 1 clique.",
       "keywords": [
         "ai",
         "illustrator",
+        "ai → laser",
         "ailaser",
         "laser",
         "corte",
@@ -1053,7 +1054,7 @@
         "comparar"
       ],
       "steps": [
-        "Abra Ferramentas → AI → Laser (ou digite AILASER / AILASERSTUDIO). Com um desenho aberto ou objetos selecionados, ele carrega imediatamente; em um desenho vazio, clique em + Adicionar arquivos ou solte um ou mais arquivos .ai/.svg/.pdf.",
+        "Abra Ferramentas → Illustrator → Laser (ou digite AILASER / AILASERSTUDIO). Com um desenho aberto ou objetos selecionados, ele carrega imediatamente; em um desenho vazio, clique em + Adicionar arquivos ou solte um ou mais arquivos .ai/.svg/.pdf.",
         "Compare Antes e Depois lado a lado ou com o controle deslizante. Mostrar alterações (ativado por padrão) deixa em cinza tudo o que permaneceu igual em Depois e destaca apenas o que mudou — cortes duplos removidos (tracejado, ✕), lacunas fechadas e segmentos unidos (○), caminhos movidos para SCORE/ENGRAVE (◇), contornos reparados ou mesclados (□), abas de ponte adicionadas (■) e pontos que ainda exigem atenção (▲) — cada um com sua própria cor, estilo de linha e símbolo. Caminhos suavizados (curvas reajustadas como arcos, pontilhado) também são uma categoria. Clique em um marcador da legenda para ocultar ou exibir uma categoria; desative Mostrar alterações para ver as cores normais CUT/SCORE/ENGRAVE. Em Antes, a legenda também explica as marcas de problemas encontradas no original: ilhas soltas (roxo tracejado), extremidades abertas (pontos vermelhos) e cruzamentos (anéis laranja).",
         "Clique em qualquer linha do resumo de alterações (por exemplo, \"1 duplicado removido…\") para aproximar Antes e Depois exatamente no local onde aconteceu; clique novamente para saltar para o próximo ponto (1/3, 2/3 …). Pressione Esc ou Enquadrar tudo para limpar o destaque e afastar o zoom.",
         "Inspecione o painel de indicadores (Cortes abertos, Cruzamentos, Ilhas, Arcos ajustados, Nós, Tamanho em mm) e substitua diretamente a função de qualquer camada do Illustrator (Auto / CUT / SCORE / ENGRAVE / Ignorar).",

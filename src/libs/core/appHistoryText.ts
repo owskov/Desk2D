@@ -58,7 +58,7 @@ const LINES: ReadonlySet<string> = new Set([
   'BSAVE: Exit active TRACE before saving block edits.',
   'BCLOSE: Not currently in Block Editor.',
   'BCLOSE: Kept editing.',
-  'Tip: Open Tools -> AI -> Laser (or type AILASER) to auto-close gaps, merge overlaps, add stencil bridges, fit smooth arcs & export laser-ready DXF/SVG.',
+  'Tip: Open Tools -> Illustrator -> Laser (or type AILASER) to auto-close gaps, merge overlaps, add stencil bridges, fit smooth arcs & export laser-ready DXF/SVG.',
   'COPYCLIP: Block fields have unique names. Use Add Field to create another field.',
   'TRACE mode active: base drawing is protected (read-only). Exit Trace to cut base geometry.',
   'PASTE: Paste cut block fields back into the Block Editor session they came from.',

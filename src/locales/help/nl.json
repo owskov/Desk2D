@@ -96,7 +96,7 @@
       "tips": [
         "DWG-bestanden worden opgeslagen als R2000. In de Windows desktop-app kan Opslaan als een geverifieerde 2018-kopie maken via een geïnstalleerde CAD Core Console (accoreconsole.exe). Bewaar het .f2d-bestand voor bewerkbare Desk2D-gegevens.",
         "AIIMPORT behoudt Adobe Illustrator-lagen (Cut, Engrave, Score…), herkent vloeiende cirkelbogen/cirkels voor lasersnijden en ondersteunt zowel PDF-compatibele CS+-bestanden als oudere PostScript .ai-bestanden. Laat in Illustrator \"PDF-compatibel bestand maken\" ingeschakeld bij het opslaan.",
-        "Gebruik AI → Laser Studio (Extra → AI → Laser of AILASER) om complexe .ai-bestanden automatisch om te zetten in 100% lasersnijklaar DXF/SVG (openingen automatisch sluiten, open binnendetails naar SCORE sturen, overlappende snijlijnen samenvoegen, bruggen toevoegen aan losse eilanden en vloeiende bogen fitten).",
+        "Gebruik Illustrator → Laser Studio (Extra → Illustrator → Laser of AILASER) om complexe .ai-bestanden automatisch om te zetten in 100% lasersnijklaar DXF/SVG (openingen automatisch sluiten, open binnendetails naar SCORE sturen, overlappende snijlijnen samenvoegen, bruggen toevoegen aan losse eilanden en vloeiende bogen fitten).",
         "Gebruik TEMPLATE (DWT) om je bedrijfslagen, tekststijlen, maatvoeringsstijlen en onderhoeken op te slaan als herbruikbaar sjabloon."
       ]
     },
@@ -1063,11 +1063,12 @@
       ]
     },
     "ai-to-laser-studio": {
-      "title": "AI → Laser Studio — Illustrator (.ai) naar lasersnijklare bestanden (AILASER)",
+      "title": "Illustrator → Laser Studio — Illustrator-bestanden (.ai) naar lasersnijklare bestanden (AILASER)",
       "summary": "Bereid complexe Adobe Illustrator (.ai)-, SVG-, PDF- of open CAD-tekeningen automatisch voor op lasersnijden zonder detailverlies: laag-/bewerkingskoppeling (CUT / SCORE / ENGRAVE), micro-openingen sluiten, overlappen samenvoegen, automatische bruggen op losse eilanden, vloeiende rakende bogen fitten en DXF/SVG-export met één klik.",
       "keywords": [
         "ai",
         "illustrator",
+        "ai → laser",
         "ailaser",
         "laser",
         "cut",
@@ -1092,7 +1093,7 @@
         "vergelijken"
       ],
       "steps": [
-        "Open Extra → AI → Laser (of typ AILASER / AILASERSTUDIO). Met een geopende tekening of geselecteerde objecten laadt de studio direct; klik bij een lege tekening op + Bestanden toevoegen of sleep een of meer .ai/.svg/.pdf-bestanden naar het venster.",
+        "Open Extra → Illustrator → Laser (of typ AILASER / AILASERSTUDIO). Met een geopende tekening of geselecteerde objecten laadt de studio direct; klik bij een lege tekening op + Bestanden toevoegen of sleep een of meer .ai/.svg/.pdf-bestanden naar het venster.",
         "Vergelijk Voor en Na naast elkaar of met de schuifregelaar. Wijzigingen tonen (standaard aan) maakt alles wat gelijk bleef in Na grijs en markeert alleen wat veranderde — verwijderde dubbele snijlijnen (gestreept, ✕), gesloten openingen en samengevoegde segmenten (○), paden verplaatst naar SCORE/ENGRAVE (◇), herstelde of samengevoegde contouren (□), toegevoegde bruggen (■) en plekken die nog aandacht vragen (▲) — elk met een eigen kleur, lijnstijl en symbool. Gladgemaakte paden (curven omgezet naar bogen, gestippeld) zijn ook een aparte categorie. Klik op een legenda-chip om een categorie te verbergen of te tonen; schakel Wijzigingen tonen uit voor de normale CUT/SCORE/ENGRAVE-kleuren. In Voor legt de legenda ook de gevonden probleemmarkeringen in het origineel uit: losse eilanden (paars gestreept), open uiteinden (rode stippen) en kruisingen (oranje ringen).",
         "Klik op een regel in het wijzigingsoverzicht (bijvoorbeeld \"1 duplicaat verwijderd…\") om Voor en Na precies op die plek in te zoomen; klik opnieuw om naar het volgende punt te springen (1/3, 2/3 …). Druk op Esc of Volledig passend om de markering te wissen en uit te zoomen.",
         "Controleer het scorebord (Open snijlijnen, Kruisingen, Eilanden, Gefitte bogen, Knooppunten, Afmeting in mm) en pas eventueel de rol van een Illustrator-laag direct aan (Auto / CUT / SCORE / ENGRAVE / Negeren).",
