@@ -10075,5 +10075,8 @@
   "video::Learn DIMANGULAR (DAN) in Desk2D in 54 seconds. Dimension a 45° bevel via Annotate -> Angular, measure a 60° V-notch with CLI DAN, and dimension an obtuse 120° bend accurately with OSNAP.": "54 秒学会 Desk2D 中的 DIMANGULAR (DAN) 命令。通过注释 -> 角度标注 45° 倒角，用命令行 DAN 测量 60° V 形槽，并配合 OSNAP 精确标注 120° 钝角折弯。",
   "1 object was skipped because of height (Z) — run FLATTEN first.": "因高度 (Z) 不同跳过了 1 个对象 — 请先运行 FLATTEN。",
   "{count} objects were skipped because of height (Z) — run FLATTEN first.": "因高度 (Z) 不同跳过了 {count} 个对象 — 请先运行 FLATTEN。",
-  "{v0} was read as the distance {v1} in the cursor direction (for a point, type {v2}).": "{v0} 已按光标方向上的距离 {v1} 读取（要输入点，请输入 {v2}）。"
+  "{v0} was read as the distance {v1} in the cursor direction (for a point, type {v2}).": "{v0} 已按光标方向上的距离 {v1} 读取（要输入点，请输入 {v2}）。",
+  "video::Learn LAYOUT (Output → Sheets / CLI LAYOUT) in Desk2D in 47 seconds. Create multiple named A3 and A4 Paper Space layout sheets in one drawing and switch between Model and sheets in one click.": "47 秒学会 Desk2D 的 LAYOUT（输出 → 图纸 / CLI LAYOUT）。在同一图纸中创建多个命名的 A3 和 A4 布局图纸，并一键在模型与图纸之间切换。",
+  "video::Scale a CNC Plate 1.5x & Verify 150 mm: Scale & Dist": "CNC 安装板缩放 1.5 倍并校核 150 mm：缩放与测距",
+  "video::Scale a 100 × 60 mm CNC mounting plate uniformly by 1.5x to 150 × 90 mm in 36 seconds. Select the plate and drill holes, snap the corner base point with OSNAP in Home → Scale (SCALE), verify the exact 150.00 mm bottom length with Home → Dist (DIST), and export a ready 1:1 cutting DXF via Output → Export DXF (DXFOUT).": "36 秒内将 100 × 60 mm CNC 安装板等比缩放 1.5 倍至 150 × 90 mm。选中安装板和钻孔，在主页 → 缩放 (SCALE) 中用 OSNAP 捕捉角点基点，用主页 → 距离 (DIST) 验证底边精确为 150.00 mm，再通过输出 → 导出 DXF (DXFOUT) 导出 1:1 切割 DXF。"
 }

@@ -33,7 +33,7 @@ const RIBBON = {
   VIEW: ['View', /^Named Views$/], UCS: ['View', /^2D UCS$/], HIDEOBJECTS: ['View', /^Hide Obj$/],
   COUNT: ['Tools', /^Count$/], AUDIT: ['Tools', /^Audit & Fix$/],
   LASSO: ['Power Edit', /^Lasso$/], FENCE: ['Power Edit', /^Fence$/], BURST: ['Power Edit', /^Burst Block$/],
-  DWGOUT: ['Output', /^Export DWG$/], DXFOUT: ['Output', /^Export DXF$/],
+  DWGOUT: ['Output', /^Export DWG$/], DXFOUT: ['Output', /^Export DXF$/], LAYOUT: ['Output', /^Sheets$/],
 };
 
 function secondsOf(duration) {

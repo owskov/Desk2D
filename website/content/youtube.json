@@ -4874,6 +4874,58 @@
         "title": "Sådan bruger du DIMANGULAR (DAN)",
         "summary": "Lær DIMANGULAR (DAN) i Desk2D på 54 sekunder. Målsæt 45° affasning via Annotate -> Angular, 60° V-hak med CLI DAN og 120° stump bukning præcist med OSNAP."
       }
+    },
+    {
+      "id": "cmd-layout",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "3uHeyKCgcpU",
+      "duration": "0:47",
+      "poster": "/media/yt-t4-layout-1280.webp",
+      "posterSm": "/media/yt-t4-layout-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "LAYOUT"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use LAYOUT (LO)",
+        "summary": "Learn LAYOUT (Output → Sheets / CLI LAYOUT) in Desk2D in 47 seconds. Create multiple named A3 and A4 Paper Space layout sheets in one drawing and switch between Model and sheets in one click."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du LAYOUT (LO)",
+        "summary": "Lær LAYOUT (Output → Sheets / CLI LAYOUT) i Desk2D på 47 sekunder. Opret flere navngivne A3- og A4-tegningsark i én fil og skift med ét klik mellem Model og færdige ark."
+      }
+    },
+    {
+      "id": "minute-cnc-plate-scale-dist-dxf",
+      "category": "laser",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "KdDMm9hHQCU",
+      "duration": "0:36",
+      "poster": "/media/yt-task-cnc-plate-scale-dist-dxf-1280.webp",
+      "posterSm": "/media/yt-task-cnc-plate-scale-dist-dxf-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "Scale a CNC Plate 1.5x & Verify 150 mm: Scale & Dist",
+        "summary": "Scale a 100 × 60 mm CNC mounting plate uniformly by 1.5x to 150 × 90 mm in 36 seconds. Select the plate and drill holes, snap the corner base point with OSNAP in Home → Scale (SCALE), verify the exact 150.00 mm bottom length with Home → Dist (DIST), and export a ready 1:1 cutting DXF via Output → Export DXF (DXFOUT)."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Skalér CNC-plade 1,5× & mål 150 mm: Scale & Dist",
+        "summary": "Skalér en 100 × 60 mm CNC-montageplade ensartet 1,5× op til 150 × 90 mm på 36 sekunder. Markér plade og borehuller, klik hjørnet med OSNAP i Home → Scale (SCALE), kontrolmål præcis 150,00 mm i Home → Dist (DIST), og gem 1:1 skærefil i Output → Export DXF (DXFOUT)."
+      }
     }
   ]
 }

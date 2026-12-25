@@ -113,6 +113,14 @@
       "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
       "checked": "2026-12-24"
     },
+    "3uHeyKCgcpU": {
+      "slug": "cmd-layout",
+      "title": "LAYOUT: Paper Space Sheets (as in AutoCAD) | Free 2D CAD",
+      "seconds": 47,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-25"
+    },
     "3vFqUGUL7lU": {
       "slug": "polar-array-flange",
       "title": "Bolt Circle Flange With Polar Array (ARRAY) | Free 2D CAD",
@@ -645,6 +653,14 @@
       "slug": "cmd-stdpart",
       "title": "STDPART: Insert ISO Hex Bolts & Fasteners | Free 2D CAD",
       "seconds": 56,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-25"
+    },
+    "KdDMm9hHQCU": {
+      "slug": "cnc-plate-scale-dist-dxf",
+      "title": "Scale a CNC Plate 1.5x & Verify 150 mm: Scale & Dist | Free 2D CAD",
+      "seconds": 36,
       "public": true,
       "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
       "checked": "2026-12-25"

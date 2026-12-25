@@ -171,5 +171,7 @@ export const VIDEO_TARGETS = Object.freeze({
   "gasket-bolt-circle": "https://www.youtube.com/watch?v=iNUtJ6iDeK0",
   "cmd-dist": "https://www.youtube.com/watch?v=w9izTDINzkk",
   "cmd-insert": "https://www.youtube.com/watch?v=4C3AKviXTSM",
-  "cmd-dimangular": "https://www.youtube.com/watch?v=3cXQgTpULFc"
+  "cmd-dimangular": "https://www.youtube.com/watch?v=3cXQgTpULFc",
+  "cmd-layout": "https://www.youtube.com/watch?v=3uHeyKCgcpU",
+  "cnc-plate-scale-dist-dxf": "https://www.youtube.com/watch?v=KdDMm9hHQCU"
 });

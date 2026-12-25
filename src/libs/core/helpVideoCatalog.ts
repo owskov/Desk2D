@@ -613,6 +613,17 @@ export const HELP_COMMAND_VIDEO_SPECS: readonly HelpVideoSpec[] = [
     academyCommand: 'DIMANGULAR',
     articleIds: ['dimensions-annotation'],
   }),
+  commandFilm({
+    slug: 'cmd-layout',
+    category: 'editing',
+    title: 'How to Use LAYOUT (LO)',
+    summary: 'Learn LAYOUT (Output → Sheets / CLI LAYOUT) in Desk2D in 47 seconds. Create multiple named A3 and A4 Paper Space layout sheets in one drawing and switch between Model and sheets in one click.',
+    duration: '0:47',
+    keywords: ['layout', 'lo'],
+    relatedCommands: ['LAYOUT'],
+    academyCommand: 'LAYOUT',
+    articleIds: ['editing-modifying'],
+  }),
 ];
 
 /** Short task films (one problem, start to finish) that are already listed on desk2d.com/videos/. */
@@ -1418,5 +1429,15 @@ export const HELP_TASK_VIDEO_SPECS: readonly HelpVideoSpec[] = [
     keywords: ['gasket', 'flange', 'dn100', 'bolt circle', 'bolt holes', 'polar array', 'dxf', 'flangetætning', 'pakning', 'boltcirkel', 'bolthuller', 'flanschdichtung', 'lochkreis'],
     relatedCommands: ['ARRAY', 'DXFOUT'],
     articleIds: ['editing-modifying', 'osnap-precision'],
+  }),
+  taskFilm(6, {
+    slug: 'cnc-plate-scale-dist-dxf',
+    category: 'drafting',
+    title: 'Scale a CNC Plate 1.5x & Verify 150 mm: Scale & Dist',
+    summary: 'Scale a 100 × 60 mm CNC mounting plate uniformly by 1.5x to 150 × 90 mm in 36 seconds. Select the plate and drill holes, snap the corner base point with OSNAP in Home → Scale (SCALE), verify the exact 150.00 mm bottom length with Home → Dist (DIST), and export a ready 1:1 cutting DXF via Output → Export DXF (DXFOUT).',
+    duration: '0:36',
+    keywords: ['cnc plate scale dist dxf'],
+    relatedCommands: [],
+    articleIds: ['editing-modifying'],
   }),
 ];
