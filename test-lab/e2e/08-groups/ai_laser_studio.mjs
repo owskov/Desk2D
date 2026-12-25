@@ -1231,7 +1231,8 @@ export default {
         try {
           for (const lang of LANGS) {
             await pickLanguage(lang);
-            await ctx.clickRibbonTab(page, 'Tools');
+            // The tab name is translated, so open it by its stable id.
+            await page.locator('.ribbon-tab-btn[data-ribbon-tab="tools"]').first().click();
             await ctx.waitRaf(page);
             await ctx.waitRaf(page);
             const r = await page.locator('.cad-ribbon-strip').evaluate((strip) => {
