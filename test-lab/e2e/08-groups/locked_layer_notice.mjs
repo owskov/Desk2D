@@ -97,10 +97,11 @@ export default {
       await recordStep('Locked layer', 'Click "Unlock layer", then Ctrl+Z', 'One click unlocks, one Undo locks again', async () => {
         const depth = (await state()).undoDepth;
         await unlockBtn.click();
-        for (let i = 0; i < 20 && (await layerLocked(LOCKED)) !== false; i++) await waitRaf(page);
+        const unlockedMsg = `Unlocked layer "${LOCKED}" — Ctrl+Z locks it again.`;
+        for (let i = 0; i < 25 && ((await layerLocked(LOCKED)) !== false || !(await logs()).includes(unlockedMsg)); i++) await waitRaf(page);
         assert((await layerLocked(LOCKED)) === false, 'The button must unlock the layer');
         assert((await state()).undoDepth === depth + 1, 'Unlocking must be one Undo step');
-        assert((await logs()).includes(`Unlocked layer "${LOCKED}" — Ctrl+Z locks it again.`), `The history must say the layer was unlocked: ${await logs()}`);
+        assert((await logs()).includes(unlockedMsg), `The history must say the layer was unlocked: ${await logs()}`);
         assert((await state()).selectionIds.join() === 'wall', 'The wall must stay selected so MOVE can run again');
         await page.locator('.cad-ribbon-strip [data-ribbon-cmd="MOVE"]').first().click();
         await waitRaf(page);

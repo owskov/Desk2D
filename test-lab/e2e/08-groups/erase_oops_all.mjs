@@ -49,7 +49,11 @@ export default {
         await page.getByTestId('cli-input').press('Enter');
         await waitFor(page, (s) => !s.activeCommand && s.entityCount === 1, 'Enter did not erase both selected lines together');
         await submitCli(page, 'OOPS');
-        const s = await waitFor(page, (st) => st.entityCount === 3, 'OOPS did not bring both erased lines back');
+        const s = await waitFor(
+          page,
+          (st) => st.entityCount === 3 && st.lastLogs.some((l) => /^OOPS: Restored/.test(l)),
+          'OOPS did not bring both erased lines back and log it',
+        );
         assert(s.selectionIds.length === 0, `OOPS left ${s.selectionIds.length} restored object(s) selected`);
         const ys = (await doc(page)).entities.map((e) => e.p1.y).sort((a, b) => a - b);
         assert(JSON.stringify(ys) === '[0,40,80]', `Lines after OOPS at y=${ys.join(',')}`);
