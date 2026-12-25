@@ -18,6 +18,7 @@ import { renderPaperSpaceLayout, renderPlotPreview } from '../renderer/canvasRen
 import { buildBatchPdfExport } from './batchFileOps';
 import { exportMultiLayoutPdf, exportTiledPdf } from './multiPagePdf';
 import { exportDocumentToPdf } from './pdfExporter';
+import { exportDocumentToSvg } from './svgExporter';
 
 const rectLoop = (x: number, y: number, w: number, h: number) => [
   { x, y },
@@ -520,5 +521,161 @@ describe('pdf-lyse-fyld: light area fills & gradients stay legible in PDF and pr
     const fills = ops.filter((o) => o.kind === 'fill');
     expect(fills.some((f) => nearRgb(f.rgb, [0.745, 0.745, 0.745]))).toBe(true);
     expect(fills.some((f) => nearRgb(f.rgb, hexToUnitRgb('#111827')))).toBe(true);
+  });
+
+  it('never emits chromatic color in monochrome or grayscale PDF, preview, or SVG across none/CTB/STB (with and without explicit outputColor)', () => {
+    const isGrayRgb = (rgb: Rgb, tol = 0.008) =>
+      Math.abs(rgb[0] - rgb[1]) <= tol && Math.abs(rgb[1] - rgb[2]) <= tol && Math.abs(rgb[0] - rgb[2]) <= tol;
+    const isGrayHex = (hex: string): boolean => {
+      const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex.trim());
+      if (!m) return true; // skip non-hex values like 'none'
+      const [r, g, b] = [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)];
+      return Math.abs(r - g) <= 2 && Math.abs(g - b) <= 2 && Math.abs(r - b) <= 2;
+    };
+
+    const buildPlotDoc = (styleKind: 'none' | 'ctb-object' | 'ctb-color' | 'stb-object' | 'stb-color'): CadDocument => {
+      const doc = createBlankDocument(`PlotMatrix_${styleKind}`, 'mm');
+      doc.layers.push({
+        name: 'ROOMS',
+        color: '#fff59d',
+        linetype: 'CONTINUOUS',
+        lineweight: 0.25,
+        visible: true,
+        frozen: false,
+        locked: false,
+        printable: true,
+        ...(styleKind.startsWith('stb') ? { plotStyleName: 'RoomStyle' } : {}),
+      });
+      const base = makeBaseProps(doc);
+      const fill: HatchEntity = {
+        ...base,
+        id: 'h-solid',
+        type: 'hatch',
+        layer: 'ROOMS',
+        color: 'BYLAYER',
+        pattern: 'SOLID',
+        angle: 0,
+        scale: 1,
+        loops: [rectLoop(0, 0, 60, 40)],
+      };
+      const grad: GradientEntity = {
+        ...base,
+        id: 'g-fill',
+        type: 'gradient',
+        layer: 'ROOMS',
+        color: 'BYLAYER',
+        gradientStyle: 'linear',
+        color1: '#d4edda',
+        color2: '#fff59d',
+        angle: 0,
+        loops: [rectLoop(70, 0, 50, 40)],
+      };
+      const line: LineEntity = {
+        ...base,
+        id: 'l-red',
+        type: 'line',
+        layer: '0',
+        color: '#ff0000',
+        p1: { x: 0, y: 0 },
+        p2: { x: 120, y: 0 },
+        ...(styleKind.startsWith('stb') ? { plotStyleName: 'LineStyle' } : {}),
+      };
+      const label: TextEntity = {
+        ...base,
+        id: 't-lbl',
+        type: 'text',
+        layer: '0',
+        color: 'BYLAYER',
+        position: { x: 10, y: 15 },
+        text: 'ROOM A',
+        height: 4,
+        rotation: 0,
+        align: 'left',
+      };
+      doc.entities = [fill, grad, line, label];
+      if (styleKind === 'ctb-object') {
+        doc.ctbTable = [
+          { sourceColor: '#fff59d', outputColor: 'OBJECT', lineweightMm: 0.25, screening: 80 },
+          { sourceColor: '#d4edda', outputColor: 'OBJECT', lineweightMm: 0.25, screening: 100 },
+          { sourceColor: '#ff0000', outputColor: 'OBJECT', lineweightMm: 0.35, screening: 100 },
+        ];
+      } else if (styleKind === 'ctb-color') {
+        doc.ctbTable = [
+          { sourceColor: '#fff59d', outputColor: '#008000', lineweightMm: 0.25, screening: 100 },
+          { sourceColor: '#d4edda', outputColor: '#0055cc', lineweightMm: 0.25, screening: 100 },
+          { sourceColor: '#ff0000', outputColor: '#cc0000', lineweightMm: 0.35, screening: 100 },
+        ];
+      } else if (styleKind === 'stb-object') {
+        doc.plotStyleMode = 'stb';
+        doc.stbTable = [
+          { name: 'RoomStyle', outputColor: 'OBJECT', lineweightMm: 0.25, screening: 80, grayscale: false },
+          { name: 'LineStyle', outputColor: 'OBJECT', lineweightMm: 0.35, screening: 100, grayscale: false },
+        ];
+      } else if (styleKind === 'stb-color') {
+        doc.plotStyleMode = 'stb';
+        doc.stbTable = [
+          { name: 'RoomStyle', outputColor: '#0000cc', lineweightMm: 0.25, screening: 100, grayscale: false },
+          { name: 'LineStyle', outputColor: '#008800', lineweightMm: 0.35, screening: 100, grayscale: false },
+        ];
+      }
+      return doc;
+    };
+
+    const styleKinds = ['none', 'ctb-object', 'ctb-color', 'stb-object', 'stb-color'] as const;
+    const colorModes = [
+      { label: 'monochrome', layout: { monochrome: true, plotStyleName: 'custom.ctb' } },
+      { label: 'grayscale', layout: { monochrome: false, plotStyleName: 'grayscale.ctb' } },
+      { label: 'color', layout: { monochrome: false, plotStyleName: 'custom.ctb' } },
+    ] as const;
+
+    for (const styleKind of styleKinds) {
+      const doc = buildPlotDoc(styleKind);
+      for (const mode of colorModes) {
+        const layout = makeLayout({
+          ...mode.layout,
+          plotStyleName: styleKind === 'none' && mode.label !== 'grayscale' ? 'none' : mode.layout.plotStyleName,
+        });
+        const ops = parsePdfPaintOps(exportDocumentToPdf(doc, layout));
+        const fills = ops.filter((o) => o.kind === 'fill');
+        const strokes = ops.filter((o) => o.kind === 'stroke');
+        const texts = ops.filter((o) => o.kind === 'text');
+        const preview = recordCanvasColors((ctx) => renderPlotPreview(ctx, 900, 700, doc, layout));
+        const paper = recordCanvasColors((ctx) => renderPaperSpaceLayout(ctx, 900, 700, doc, layout));
+
+        if (mode.label === 'monochrome' || mode.label === 'grayscale') {
+          for (const op of ops) {
+            expect(isGrayRgb(op.rgb), `${styleKind}/${mode.label} PDF ${op.kind} must be achromatic, got ${JSON.stringify(op.rgb)}`).toBe(true);
+          }
+          if (mode.label === 'monochrome') {
+            expect(texts.every((t) => nearRgb(t.rgb, [0, 0, 0], 0.02)), `${styleKind}/mono PDF text black`).toBe(true);
+            expect(strokes.every((s) => nearRgb(s.rgb, [0, 0, 0], 0.02)), `${styleKind}/mono PDF strokes black`).toBe(true);
+            if (styleKind === 'none' || styleKind === 'ctb-object' || styleKind === 'stb-object') {
+              // Light yellow fill (#fff59d, luma ~0.93) stays light gray so dark room labels remain legible.
+              expect(fills.some((f) => f.rgb[0] > 0.7 && isGrayRgb(f.rgb)), `${styleKind}/mono light fill stays light gray`).toBe(true);
+            }
+          }
+          for (const [viewName, rec] of [['preview', preview], ['paper', paper]] as const) {
+            for (const c of [...rec.fills, ...rec.strokes, ...rec.gradientStops]) {
+              expect(isGrayHex(c), `${styleKind}/${mode.label} ${viewName} color must be achromatic, got ${c}`).toBe(true);
+            }
+          }
+        } else {
+          // Color mode: explicit CTB/STB output colors still apply in color mode!
+          if (styleKind === 'ctb-color') {
+            expect(fills.some((f) => nearRgb(f.rgb, hexToUnitRgb('#008000'))), 'ctb-color PDF fill uses #008000').toBe(true);
+          } else if (styleKind === 'stb-color') {
+            expect(fills.some((f) => nearRgb(f.rgb, hexToUnitRgb('#0000cc'))), 'stb-color PDF fill uses #0000cc').toBe(true);
+          }
+        }
+      }
+
+      // SVG monochrome must also never emit chromatic colors (including SOLID fills and gradients).
+      const monoSvg = exportDocumentToSvg(doc, { theme: 'light', monochrome: true });
+      const hexMatches = [...monoSvg.matchAll(/#[0-9a-fA-F]{6}\b/g)].map((m) => m[0]);
+      expect(hexMatches.length).toBeGreaterThan(0);
+      for (const h of hexMatches) {
+        expect(isGrayHex(h), `${styleKind}/mono SVG must have no chromatic hex, got ${h}`).toBe(true);
+      }
+    }
   });
 });

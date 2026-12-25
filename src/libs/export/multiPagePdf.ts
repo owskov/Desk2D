@@ -2813,6 +2813,7 @@ function renderTitleBlock(
   sheet: number,
   sheetCount: number,
   lang: AppLanguage = 'en',
+  achromatic = false,
 ): void {
   const L = titleBlockLabels(lang);
   const y = MARGIN_PT;
@@ -2823,7 +2824,7 @@ function renderTitleBlock(
   const col3 = MARGIN_PT + w * 0.88;
 
   ops.push('1 1 1 rg', `${n(MARGIN_PT)} ${n(y)} ${n(w)} ${n(h)} re f`);
-  ops.push(`${colorOps('#1f242e')} [] 0 d 0.75 w`);
+  ops.push(`${colorOps(achromatic ? '#000000' : '#1f242e')} [] 0 d 0.75 w`);
   ops.push(`${n(MARGIN_PT)} ${n(y)} ${n(w)} ${n(h)} re S`);
   for (const x of [col1, col2, col3]) ops.push(`${n(x)} ${n(y)} m ${n(x)} ${n(y + h)} l S`);
   ops.push(`${n(col1)} ${n(y + h * 0.5)} m ${n(MARGIN_PT + w)} ${n(y + h * 0.5)} l S`);
@@ -2848,6 +2849,7 @@ function renderLayoutPage(
   const pageH = (layout.orientation === 'landscape' ? short : long) * MM_TO_PT;
 
   const ctx = plotContext(doc, layout);
+  const achromatic = ctx.monochrome || ctx.grayscale;
   const ops: string[] = ['1 J 1 j'];
 
   if (layout.viewports && layout.viewports.length > 0) {
@@ -2866,7 +2868,7 @@ function renderLayoutPage(
           : ctx;
       renderModelWindow(vpCtx, ops, rect, vp.scale, vp.camera, vp.frozenLayers ?? [], clip, imageRegistry, ocgByLayer, 'viewport');
 
-      ops.push('0.55 0.58 0.62 RG [] 0 d 0.35 w');
+      ops.push(achromatic ? '0.58 0.58 0.58 RG [] 0 d 0.35 w' : '0.55 0.58 0.62 RG [] 0 d 0.35 w');
       ops.push(
         clip && clip.length >= 3
           ? `${pathOps(clip)} h S`
@@ -2880,10 +2882,10 @@ function renderLayoutPage(
 
   // Page border & Title Block (a sheet with its own title block keeps its own frame: nothing of Desk2D's on top)
   if (layout.showTitleBlock || !sheetHasOwnTitleArea(doc, layout)) {
-    ops.push(`${colorOps('#1f242e')} [] 0 d 1 w`);
+    ops.push(`${colorOps(achromatic ? '#000000' : '#1f242e')} [] 0 d 1 w`);
     ops.push(`${n(MARGIN_PT)} ${n(MARGIN_PT)} ${n(pageW - 2 * MARGIN_PT)} ${n(pageH - 2 * MARGIN_PT)} re S`);
   }
-  if (layout.showTitleBlock) renderTitleBlock(ops, doc, layout, pageW, sheet, sheetCount, lang);
+  if (layout.showTitleBlock) renderTitleBlock(ops, doc, layout, pageW, sheet, sheetCount, lang, achromatic);
 
   // Paper space entities are drawn in sheet millimetres, on top of everything
   if (layout.paperEntities?.length) {

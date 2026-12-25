@@ -889,7 +889,7 @@ export function resolvePlotEntityColorAndWeight(
     let out: string;
     if (hasExplicitOut) {
       out = normalizeHexColor(matchedStb!.outputColor);
-      if (ctx.monochrome && !isFill) out = '#000000';
+      if (ctx.monochrome) out = isFill ? toGrayscaleHex(out) : '#000000';
     } else if (isFill) {
       if (isColor7) {
         out = ctx.monochrome ? '#000000' : '#111827';
@@ -916,6 +916,7 @@ export function resolvePlotEntityColorAndWeight(
     let out: string;
     if (hasExplicitCtbOut) {
       out = normalizeHexColor(matchedCtb!.outputColor);
+      if (ctx.monochrome) out = toGrayscaleHex(out);
     } else if (isColor7) {
       out = ctx.monochrome ? '#000000' : '#111827';
     } else {
@@ -981,10 +982,8 @@ export function resolvePlotGradientColor(
     let out =
       matchedStb && matchedStb.outputColor.toUpperCase() !== 'OBJECT'
         ? normalizeHexColor(matchedStb.outputColor)
-        : ctx.monochrome
-          ? toGrayscaleHex(norm)
-          : norm;
-    if ((matchedStb?.grayscale || ctx.grayscale) && !ctx.monochrome) out = toGrayscaleHex(out);
+        : norm;
+    if (ctx.monochrome || matchedStb?.grayscale || ctx.grayscale) out = toGrayscaleHex(out);
     if (matchedStb) out = applyScreening(out, matchedStb.screening);
     return out;
   }
@@ -992,11 +991,9 @@ export function resolvePlotGradientColor(
   let out =
     matchedCtb && matchedCtb.outputColor.toUpperCase() !== 'OBJECT'
       ? normalizeHexColor(matchedCtb.outputColor)
-      : ctx.monochrome
-        ? toGrayscaleHex(norm)
-        : norm;
+      : norm;
+  if (ctx.monochrome || ctx.grayscale) out = toGrayscaleHex(out);
   if (matchedCtb) out = applyScreening(out, matchedCtb.screening);
-  if (ctx.grayscale && !ctx.monochrome) out = toGrayscaleHex(out);
   return out;
 }
 
