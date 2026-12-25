@@ -364,7 +364,7 @@
         "Transformer valgte objekter med MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) og STRETCH (S).",
         "I TRIM kan du bruke Velg skjærekant for å begrense neste kutt til én kontur. Det hjelper når originalen og en parallell kopi begge krysser den samme sirkelen.",
         "Rydd opp i skjæringspunkter med TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) og JOIN (J).",
-        "TRIM og BREAK virker også på ellipser, ellipsebuer og åpne eller lukkede splines; STRETCH flytter ett endepunkt på en bue mens den andre enden og buehøyden beholdes; JOIN slår sammen kollineære linjer til én linje og buer på samme sirkel til én bue; og LENGTHEN virker på åpne polylinjer (med bevart sentrum og radius på endebuer) og åpne splines.",
+        "TRIM og BREAK virker også på ellipser, ellipsebuer og åpne eller lukkede splines; JOIN slår sammen kollineære linjer til én linje og buer på samme sirkel til én bue; og LENGTHEN virker på åpne polylinjer (med bevart sentrum og radius på endebuer) og åpne splines.",
         "Bruk BREAKATPOINT for å dele et objekt i ett enkelt valgt punkt.",
         "Lag parallell geometri med OFFSET (O) eller mønsterkopier med ARRAY (rektangulær, polar eller langs bane).",
         "Velg et objekt når ingen kommando er aktiv for å vise blå grep; klikk på et grep for å strekke endepunkter, sentrum eller radier direkte.",

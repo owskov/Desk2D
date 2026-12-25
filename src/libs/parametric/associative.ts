@@ -1,20 +1,16 @@
 import type { CadDocument, CadEntity, DimensionEntity, ParametricConstraint } from '../core/types';
-import { isEntityLocked, isEntityVisible } from '../core/colors';
+import { isEntityLocked } from '../core/colors';
 import { LOST_DIMENSION_VALUE, withLostDimensionValue } from '../core/dimensionLostValue';
-import { entityBBox, entityDistanceToPoint, exactFillLoopTags, exactTagFromEntity, extractClosedLoop } from '../core/entityOps';
-import { clipEditedFill, detectFillArea, pointInLoops, updateCircleFillBoundary } from '../core/fillArea';
+import { exactFillLoopTags, exactTagFromEntity, extractClosedLoop } from '../core/entityOps';
+import { clipEditedFill, updateCircleFillBoundary } from '../core/fillArea';
 import {
   add,
   angleBetweenPoints,
   arcEndpoints,
-  bboxExpand,
-  bboxFromPoints,
-  bboxIntersects,
   bulgeToArc,
   dist,
   eqPt,
   polarPoint,
-  polygonCentroid,
   scale,
   sub,
   type ExactLoopArea,
@@ -362,7 +358,6 @@ export function repairDimensionVertexRefs(prevDoc: CadDocument, nextDocIn: CadDo
   const topoChanged = new Map<string, Point2D[]>();
   const swappedLines = new Set<string>();
   const swappedArcs = new Set<string>();
-  const stretchedArcCenters = new Map<string, Point2D>();
 
   for (const nextEnt of nextDoc.entities) {
     const prevEnt = prevById.get(nextEnt.id);
@@ -389,14 +384,6 @@ export function repairDimensionVertexRefs(prevDoc: CadDocument, nextDocIn: CadDo
       ) {
         swappedArcs.add(nextEnt.id);
       }
-      // Single-endpoint arc STRETCH changes center and radius while keeping one endpoint fixed.
-      if (
-        !eqPt(prevEnt.center, nextEnt.center, 1e-6) &&
-        Math.abs(prevEnt.radius - nextEnt.radius) > 1e-6 &&
-        (eqPt(prevEnds.start, nextEnds.start, 1e-4) || eqPt(prevEnds.end, nextEnds.end, 1e-4))
-      ) {
-        stretchedArcCenters.set(nextEnt.id, prevEnt.center);
-      }
       continue;
     }
 
@@ -418,64 +405,16 @@ export function repairDimensionVertexRefs(prevDoc: CadDocument, nextDocIn: CadDo
     }
   }
 
-  if (topoChanged.size === 0 && swappedLines.size === 0 && swappedArcs.size === 0 && stretchedArcCenters.size === 0) return nextDoc;
+  if (topoChanged.size === 0 && swappedLines.size === 0 && swappedArcs.size === 0) return nextDoc;
   let nextById: Map<string, CadEntity> | null = null;
-
-  /**
-   * Re-bind a legacy saved dimension whose `center` ref pointed to a stretched arc onto a coincident
-   * non-center endpoint (e.g. the corner of a line/polyline that stayed at the old center).
-   */
-  const findCoincidentEndpointAtPrevCenter = (
-    arcId: string,
-    prevCenter: Point2D,
-    otherPt: Point2D | undefined,
-  ): Ref | undefined => {
-    nextById ??= new Map(nextDoc.entities.map((e) => [e.id, e]));
-    let best: { ref: Ref; rank: number; matchesOther: boolean; dist: number } | undefined;
-    for (const prevEnt of prevDoc.entities) {
-      if (prevEnt.id === arcId || !nextById.has(prevEnt.id)) continue;
-      if (prevEnt.type !== 'line' && prevEnt.type !== 'polyline' && prevEnt.type !== 'spline' && prevEnt.type !== 'point') continue;
-      for (const a of anchors(prevEnt)) {
-        if (a.ref.pointRole === 'center') continue;
-        const d = dist(prevCenter, a.point);
-        if (d > 1e-3) continue;
-        const matchesOther =
-          otherPt !== undefined &&
-          Array.from(anchors(prevEnt)).some(
-            (b) => b.ref.pointRole !== 'center' && (b.ref.pointRole !== a.ref.pointRole || b.ref.vertexIndex !== a.ref.vertexIndex) && dist(otherPt, b.point) <= 1e-3,
-          );
-        const rank = anchorCoincidentRank(a);
-        if (
-          !best ||
-          (matchesOther && !best.matchesOther) ||
-          (matchesOther === best.matchesOther && (rank < best.rank || (rank === best.rank && d < best.dist)))
-        ) {
-          best = { ref: a.ref, rank, matchesOther, dist: d };
-        }
-      }
-    }
-    return best?.ref;
-  };
 
   const repairScope = (scope: CadEntity[]): { entities: CadEntity[]; changed: boolean } => {
     let anyUpdated = false;
     const nextScope = scope.map((ent) => {
       if (ent.type !== 'dimension') return ent;
-      const isNonRadial = ent.dimType === 'linear' || ent.dimType === 'aligned' || ent.dimType === 'angular' || ent.dimType === 'ordinate';
-      const prevDim = prevById.get(ent.id);
-      const prevDimP1 = prevDim?.type === 'dimension' ? prevDim.p1 : ent.p1;
-      const prevDimP2 = prevDim?.type === 'dimension' ? prevDim.p2 : ent.p2;
       let lostArc = false;
-      const fixRef = (ref: Ref | undefined, currentPt: Point2D | undefined, otherPrevPt?: Point2D): Ref | undefined => {
+      const fixRef = (ref: Ref | undefined, currentPt: Point2D | undefined): Ref | undefined => {
         if (!ref) return ref;
-        if (isNonRadial && ref.pointRole === 'center' && stretchedArcCenters.has(ref.entityId)) {
-          const prevCenter = stretchedArcCenters.get(ref.entityId)!;
-          const rebind = findCoincidentEndpointAtPrevCenter(ref.entityId, prevCenter, otherPrevPt);
-          if (rebind) {
-            anyUpdated = true;
-            return rebind;
-          }
-        }
         if (swappedLines.has(ref.entityId)) {
           if (ref.pointRole === 'p1') {
             anyUpdated = true;
@@ -528,8 +467,8 @@ export function repairDimensionVertexRefs(prevDoc: CadDocument, nextDocIn: CadDo
         return undefined;
       };
 
-      const r1 = fixRef(ent.assocRef1, ent.p1, prevDimP2);
-      const r2 = fixRef(ent.assocRef2, ent.p2, prevDimP1);
+      const r1 = fixRef(ent.assocRef1, ent.p1);
+      const r2 = fixRef(ent.assocRef2, ent.p2);
       const r3 = fixRef(ent.assocRef3, ent.p3);
       if (lostArc) return withoutArc(ent);
       if (r1 !== ent.assocRef1 || r2 !== ent.assocRef2 || r3 !== ent.assocRef3) {
@@ -778,189 +717,6 @@ function unmoved(before: CadEntity | undefined, now: CadEntity): boolean {
 const sameLoops = (a: readonly Point2D[][], b: readonly Point2D[][]): boolean =>
   a === b || (a.length === b.length && a.every((l, i) => l === b[i] || (l.length === b[i].length && l.every((p, j) => eqPt(p, b[i][j], 0)))));
 
-function isCompositeBoundaryCandidate(e: CadEntity): boolean {
-  return (
-    e.type === 'line' ||
-    e.type === 'arc' ||
-    e.type === 'circle' ||
-    e.type === 'polyline' ||
-    e.type === 'ellipse' ||
-    e.type === 'spline'
-  );
-}
-
-/** Find a guaranteed interior point of `loops` (outer loop + optional holes) for re-detecting a composite fill boundary. */
-function interiorSeedOfLoops(loops: readonly (readonly Point2D[])[]): Point2D | null {
-  const outer = loops[0];
-  if (!outer || outer.length < 3) return null;
-  const c = polygonCentroid(outer as Point2D[]);
-  if (pointInLoops(c, loops)) return c;
-  const bb = bboxFromPoints(outer as Point2D[]);
-  const h = bb.maxY - bb.minY;
-  if (!(h > 1e-9)) return null;
-  for (const frac of [0.5, 0.25, 0.75, 0.35, 0.65, 0.15, 0.85]) {
-    const y = bb.minY + h * frac;
-    const xs: number[] = [];
-    for (let i = 0, j = outer.length - 1; i < outer.length; j = i++) {
-      const a = outer[j];
-      const b = outer[i];
-      if ((a.y > y) !== (b.y > y)) {
-        xs.push(a.x + ((y - a.y) * (b.x - a.x)) / (b.y - a.y));
-      }
-    }
-    xs.sort((u, v) => u - v);
-    for (let k = 0; k + 1 < xs.length; k += 2) {
-      const mid = { x: (xs[k] + xs[k + 1]) * 0.5, y };
-      if (pointInLoops(mid, loops)) return mid;
-    }
-  }
-  return null;
-}
-
-/** Sample vertices and edge midpoints of a loop to test whether it sits cleanly on boundary geometry (detects tears). */
-function loopFitsBoundaryGeometry(
-  loop: readonly Point2D[],
-  candidates: readonly CadEntity[],
-  doc: CadDocument,
-  tol: number,
-  checkMidpoints: boolean,
-): boolean {
-  if (loop.length < 3 || candidates.length === 0) return false;
-  const n = loop.length;
-  const step = Math.max(1, Math.floor(n / 96));
-  const nearAny = (pt: Point2D): boolean => {
-    for (const e of candidates) {
-      if (entityDistanceToPoint(e, pt, doc) <= tol) return true;
-    }
-    return false;
-  };
-  for (let i = 0; i < n; i += step) {
-    if (!nearAny(loop[i])) return false;
-    if (checkMidpoints) {
-      const next = loop[(i + 1) % n];
-      const mid = { x: (loop[i].x + next.x) * 0.5, y: (loop[i].y + next.y) * 0.5 };
-      if (!nearAny(mid)) return false;
-    }
-  }
-  return true;
-}
-
-/**
- * Re-trace fills whose outer loop came from loose/composite boundary objects (e.g. 2 lines + 1 arc, where
- * `associativeIds[0]` is null/missing) when one of those boundary objects changed (STRETCH on an arc end,
- * arc grip edit, TRIM/EXTEND/LENGTHEN) and the fill's loop no longer lies cleanly on its boundary.
- */
-function syncCompositeBoundaryFills(doc: CadDocument, prev: CadDocument | undefined): CadDocument {
-  if (!prev) return doc;
-  const compositeFills = doc.entities.some(
-    (e) =>
-      (e.type === 'hatch' || e.type === 'gradient') &&
-      !isEntityLocked(e, doc) &&
-      e.loops.length > 0 &&
-      !e.associativeIds?.[0],
-  );
-  if (!compositeFills) return doc;
-
-  const prevById = new Map<string, CadEntity>();
-  for (const e of prev.entities) prevById.set(e.id, e);
-  const nextById = new Map<string, CadEntity>();
-  for (const e of doc.entities) nextById.set(e.id, e);
-
-  // Fast-exit when no visible boundary geometry changed, was added, or was removed.
-  let anyBoundaryChanged = false;
-  for (const e of prev.entities) {
-    if (!isCompositeBoundaryCandidate(e) || !isEntityVisible(e, prev)) continue;
-    const now = nextById.get(e.id);
-    if (now !== e) {
-      anyBoundaryChanged = true;
-      break;
-    }
-  }
-  if (!anyBoundaryChanged) return doc;
-
-  let nextEntities: CadEntity[] | null = null;
-  for (let idx = 0; idx < doc.entities.length; idx++) {
-    const entity = doc.entities[idx];
-    if (
-      (entity.type !== 'hatch' && entity.type !== 'gradient') ||
-      isEntityLocked(entity, doc) ||
-      entity.loops.length === 0 ||
-      entity.associativeIds?.[0]
-    ) {
-      continue;
-    }
-    const old = prevById.get(entity.id);
-    if (!old || old.type !== entity.type || old.loops.length === 0) continue;
-
-    const prevOuter = old.loops[0];
-    if (prevOuter.length < 3) continue;
-    const prevBB = bboxFromPoints(prevOuter);
-    const diag = Math.hypot(prevBB.maxX - prevBB.minX, prevBB.maxY - prevBB.minY);
-    if (!(diag > 1e-6)) continue;
-    const tol = Math.max(0.15, Math.min(2, diag * 0.004));
-    const searchBB = bboxExpand(prevBB, tol * 4);
-
-    // Find visible boundary entities in `prev` overlapping `old.loops[0]`.
-    const prevNearby: CadEntity[] = [];
-    for (const e of prev.entities) {
-      if (!isCompositeBoundaryCandidate(e) || !isEntityVisible(e, prev)) continue;
-      if (bboxIntersects(entityBBox(e, prev), searchBB)) prevNearby.push(e);
-    }
-    if (prevNearby.length === 0) continue;
-    if (!loopFitsBoundaryGeometry(prevOuter, prevNearby, prev, tol, false)) continue;
-
-    // Identify which of `prevNearby` actually touched `prevOuter`, and check if at least one changed in `doc`.
-    const touchingPrevIds: string[] = [];
-    const sampleStep = Math.max(1, Math.floor(prevOuter.length / 64));
-    for (const e of prevNearby) {
-      for (let i = 0; i < prevOuter.length; i += sampleStep) {
-        if (entityDistanceToPoint(e, prevOuter[i], prev) <= tol) {
-          touchingPrevIds.push(e.id);
-          break;
-        }
-      }
-    }
-    if (touchingPrevIds.length === 0) continue;
-    const touchedChanged = touchingPrevIds.some((id) => nextById.get(id) !== prevById.get(id));
-    if (!touchedChanged) continue;
-
-    // If the fill already sits cleanly on the updated boundary in `doc` (e.g. rigid MOVE/ROTATE/SCALE/MIRROR
-    // of the whole figure, or STRETCH of straight lines), leave it untouched.
-    const nextOuter = entity.loops[0];
-    const nextBB = bboxExpand(bboxFromPoints(nextOuter), tol * 4);
-    const nextNearby: CadEntity[] = [];
-    for (const e of doc.entities) {
-      if (!isCompositeBoundaryCandidate(e) || !isEntityVisible(e, doc)) continue;
-      if (bboxIntersects(entityBBox(e, doc), nextBB)) nextNearby.push(e);
-    }
-    if (loopFitsBoundaryGeometry(nextOuter, nextNearby, doc, tol, true)) continue;
-
-    // Re-detect the closed fill area from a guaranteed interior point of the previous fill.
-    const seed = interiorSeedOfLoops(old.loops);
-    if (!seed) continue;
-    const gapTol = entity.type === 'hatch' ? entity.gapTolerance : undefined;
-    const detected = detectFillArea(doc, seed, gapTol);
-    if (!detected.loops || detected.loops.length === 0) continue;
-
-    // Verify the re-traced outer loop still borders at least one of the surviving boundary entities (or a new piece).
-    const newOuter = detected.loops[0];
-    const surviving = touchingPrevIds.map((id) => nextById.get(id)).filter((e): e is CadEntity => Boolean(e));
-    if (surviving.length > 0 && !surviving.some((e) => newOuter.some((p) => entityDistanceToPoint(e, p, doc) <= tol))) {
-      continue;
-    }
-
-    const updated: CadEntity = {
-      ...entity,
-      loops: detected.loops,
-      ...(detected.exactLoops ? { exactLoops: detected.exactLoops } : { exactLoops: undefined }),
-    };
-    if (!nextEntities) nextEntities = doc.entities.slice();
-    nextEntities[idx] = updated;
-  }
-
-  return nextEntities ? { ...doc, entities: nextEntities } : doc;
-}
-
 /**
  * Associative hatches and gradients follow their boundary objects. With `prev` (the document before this edit),
  * a fill that was itself moved, rotated, scaled, mirrored or stretched away from a boundary that stayed where it
@@ -971,7 +727,7 @@ function syncCompositeBoundaryFills(doc: CadDocument, prev: CadDocument | undefi
 export function syncAssociativeHatches(
   doc: CadDocument, prev?: CadDocument, onDetach?: (entity: CadEntity) => void,
 ): CadDocument {
-  const syncedSingle = syncEntities(doc, isAssociativeHatch, (entity, get, before) => {
+  return syncEntities(doc, isAssociativeHatch, (entity, get, before) => {
     if ((entity.type !== 'hatch' && entity.type !== 'gradient') || !entity.associativeIds?.length) return entity;
     if (isEntityLocked(entity, doc)) return entity;
     const old = before(entity.id);
@@ -1009,5 +765,4 @@ export function syncAssociativeHatches(
     void _stale;
     return exactLoops ? { ...plain, exactLoops } : plain;
   }, prev);
-  return syncCompositeBoundaryFills(syncedSingle, prev);
 }

@@ -1,36 +1,32 @@
 import { describe, expect, it } from 'vitest';
 import {
-  arcEndpoints,
-  closestPointOnArc,
-  closestPointOnSegment,
   dist,
   type Point2D,
 } from '@geom/index';
 import {
-  applyEntityGripMove,
   breakEntityAtPoints,
   createBlankDocument,
+  detectFillArea,
   extendEntityAtPoint,
-  getEntityMetrics,
   lengthenEntity,
   makeBaseProps,
+  stretchEntity,
   trimEntityAtPoint,
   type ArcEntity,
   type CadDocument,
-  type CadEntity,
   type DimensionEntity,
   type HatchEntity,
   type LineEntity,
   type SnapResult,
 } from '@core/index';
 import {
-  handleCommandInput,
   handleCommandPoint,
   startCommand,
   type ActiveCommandState,
   type CommandPointMeta,
 } from '../../engine/commandRunner';
 import {
+  bindDimensionAssociations,
   repairDimensionVertexRefs,
   syncAssociativeDimensions,
   syncAssociativeHatches,
@@ -49,7 +45,7 @@ function makeQuarterCircleDoc(): {
 } {
   const doc = createBlankDocument('quarter', 'mm');
   const base = makeBaseProps(doc);
-  // Arc placed BEFORE the lines so center (0,0) and start (40,0) appear first in doc.entities!
+  // Arc placed BEFORE the lines so center (0,0) and start (40,0) appear first in doc.entities.
   const arc: ArcEntity = {
     ...base,
     id: 'a-ccw',
@@ -119,57 +115,51 @@ function runStretch(doc: CadDocument, c1: Point2D, c2: Point2D, basePt: Point2D,
   return commit(doc, res.docPatch!(doc));
 }
 
-function maxDistanceToBoundary(loop: readonly Point2D[], entities: readonly CadEntity[]): number {
-  let worst = 0;
-  for (const pt of loop) {
-    let best = Infinity;
-    for (const e of entities) {
-      if (e.type === 'line') {
-        best = Math.min(best, closestPointOnSegment(pt, e.p1, e.p2).dist);
-      } else if (e.type === 'arc') {
-        best = Math.min(best, closestPointOnArc(pt, e).dist);
-      }
-    }
-    if (best > worst) worst = best;
-  }
-  return worst;
+const baseProps = {
+  layer: '0',
+  color: 'BYLAYER',
+  linetype: 'BYLAYER',
+  lineweight: -1,
+  ltscale: 1,
+  visible: true,
+} as const;
+
+function buildTwoRooms(): CadDocument {
+  const doc = createBlankDocument('TwoRooms');
+  doc.entities = [
+    { ...baseProps, id: 'topA', type: 'line', p1: { x: 0, y: 100 }, p2: { x: 100, y: 100 } },
+    { ...baseProps, id: 'botA', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } },
+    { ...baseProps, id: 'leftA', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 0, y: 100 } },
+    { ...baseProps, id: 'midWall', type: 'line', p1: { x: 100, y: 0 }, p2: { x: 100, y: 100 } },
+    { ...baseProps, id: 'topB', type: 'line', p1: { x: 100, y: 100 }, p2: { x: 300, y: 100 } },
+    { ...baseProps, id: 'botB', type: 'line', p1: { x: 100, y: 0 }, p2: { x: 300, y: 0 } },
+    { ...baseProps, id: 'rightB', type: 'line', p1: { x: 300, y: 0 }, p2: { x: 300, y: 100 } },
+  ];
+  const det = detectFillArea(doc, { x: 50, y: 50 });
+  if (!det.loops) throw new Error('Expected Room A fill');
+  doc.entities.push({
+    ...baseProps,
+    id: 'hBath',
+    type: 'hatch',
+    pattern: 'ANSI31',
+    scale: 5,
+    angle: 0,
+    loops: det.loops,
+    ...(det.associativeIds ? { associativeIds: det.associativeIds } : {}),
+  } as HatchEntity);
+  return doc;
 }
 
-describe('STRETCH on arc endpoint with coincident line/center DIMLINEAR and composite HATCH', () => {
-  it('keeps DIMLINEAR at 60.00 on the bottom line and updates composite HATCH smoothly without a tear', () => {
-    const { doc: baseDoc, arcId, bottomId, leftId } = makeQuarterCircleDoc();
-    const { doc: withDim } = addDimLinear(baseDoc, { x: 0, y: 0 }, { x: 40, y: 0 }, { x: 20, y: -15 });
-    const { doc: withHatch } = addHatch(withDim, { x: 15, y: 15 });
+function hatchRangeX(doc: CadDocument, id = 'hBath'): [number, number] {
+  const h = doc.entities.find((e): e is HatchEntity => e.id === id && e.type === 'hatch')!;
+  const xs = h.loops[0].map((p) => p.x);
+  return [Math.round(Math.min(...xs) * 100) / 100, Math.round(Math.max(...xs) * 100) / 100];
+}
 
-    const after = runStretch(withHatch, { x: 35, y: -5 }, { x: 45, y: 5 }, { x: 0, y: 0 }, { x: 20, y: 0 });
-    const bottom = after.entities.find((e): e is LineEntity => e.id === bottomId)!;
-    const left = after.entities.find((e): e is LineEntity => e.id === leftId)!;
-    const arc = after.entities.find((e): e is ArcEntity => e.id === arcId)!;
-    const dim = after.entities.find((e): e is DimensionEntity => e.type === 'dimension')!;
-    const hatch = after.entities.find((e): e is HatchEntity => e.type === 'hatch')!;
-
-    expect(bottom.p1).toEqual({ x: 0, y: 0 });
-    expect(bottom.p2).toEqual({ x: 60, y: 0 });
-    // Dimension must stay on bottom line (0,0)-(60,0) and measure 60.00, not 57.53!
-    expect(dist(dim.p1, { x: 0, y: 0 })).toBeLessThan(1e-4);
-    expect(dist(dim.p2, { x: 60, y: 0 })).toBeLessThan(1e-4);
-    expect(Math.abs(dim.p2.x - dim.p1.x)).toBeCloseTo(60, 4);
-
-    // Hatch boundary must follow the stretched arc + bottom + left smoothly with zero tear.
-    expect(hatch.loops).toHaveLength(1);
-    const maxErr = maxDistanceToBoundary(hatch.loops[0], [bottom, left, arc]);
-    expect(maxErr).toBeLessThan(0.1);
-    const maxX = Math.max(...hatch.loops[0].map((p) => p.x));
-    expect(maxX).toBeCloseTo(60, 2);
-    // Exact quarter-stretched area: triangle (0,0)-(60,0)-(0,40) = 1200 plus circular segment of stretched arc
-    const arcArea = getEntityMetrics(hatch, after).area!;
-    expect(arcArea).toBeGreaterThan(1700);
-  });
-
+describe('Dimension anchor binding & beta.38-safe STRETCH/HATCH invariants', () => {
   it('binds DIMLINEAR to what the user explicitly snapped to (center vs endpoint), otherwise prefers endpoint', () => {
     const { doc, arcId, bottomId } = makeQuarterCircleDoc();
 
-    // Explicit Center OSNAP on arc -> binds to arc center.
     const centerSnap: SnapResult = {
       point: { x: 0, y: 0 },
       kind: 'center',
@@ -193,7 +183,6 @@ describe('STRETCH on arc endpoint with coincident line/center DIMLINEAR and comp
     expect(dimCenter.assocRef1).toEqual({ entityId: arcId, pointRole: 'center' });
     expect(dimCenter.assocRef2).toEqual({ entityId: bottomId, pointRole: 'p2' });
 
-    // Explicit Endpoint OSNAP on bottom line -> binds to line p1.
     const lineEndSnap: SnapResult = {
       point: { x: 0, y: 0 },
       kind: 'endpoint',
@@ -209,65 +198,51 @@ describe('STRETCH on arc endpoint with coincident line/center DIMLINEAR and comp
     expect(dimLine.assocRef1).toEqual({ entityId: bottomId, pointRole: 'p1' });
     expect(dimLine.assocRef2).toEqual({ entityId: bottomId, pointRole: 'p2' });
 
-    // No explicit snap (typed coordinates) -> prefers line endpoint over arc center!
     const { dim: dimTyped } = addDimLinear(doc, { x: 0, y: 0 }, { x: 40, y: 0 }, { x: 20, y: -15 });
     expect(dimTyped.assocRef1).toEqual({ entityId: bottomId, pointRole: 'p1' });
     expect(dimTyped.assocRef2).toEqual({ entityId: bottomId, pointRole: 'p2' });
   });
 
-  it('repairs legacy saved beta.38 drawings where DIMLINEAR had assocRef1 on arc center and HATCH had no associativeIds', () => {
-    const { doc: baseDoc, arcId, bottomId, leftId } = makeQuarterCircleDoc();
-    const { doc: withHatch } = addHatch(baseDoc, { x: 15, y: 15 });
-    // Simulate a legacy saved beta.38 file where DIMLINEAR bound p1 to arc center and p2 to arc start.
-    const legacyDim: DimensionEntity = {
-      ...makeBaseProps(withHatch),
-      id: 'd-legacy',
-      type: 'dimension',
-      dimType: 'linear',
-      p1: { x: 0, y: 0 },
-      p2: { x: 40, y: 0 },
-      textPos: { x: 20, y: -15 },
-      assocRef1: { entityId: arcId, pointRole: 'center' },
-      assocRef2: { entityId: arcId, pointRole: 'start' },
-    };
-    const legacyDoc: CadDocument = { ...withHatch, entities: [...withHatch.entities, legacyDim] };
+  it('keeps quarter-circle DIMLINEAR at 60.00 on STRETCH without shifting the arc center (beta.38 parity)', () => {
+    const { doc: baseDoc, arcId, bottomId } = makeQuarterCircleDoc();
+    const { doc: withDim } = addDimLinear(baseDoc, { x: 0, y: 0 }, { x: 40, y: 0 }, { x: 20, y: -15 });
+    const { doc: withHatch } = addHatch(withDim, { x: 15, y: 15 });
 
-    const after = runStretch(legacyDoc, { x: 35, y: -5 }, { x: 45, y: 5 }, { x: 0, y: 0 }, { x: 20, y: 0 });
-    const dim = after.entities.find((e): e is DimensionEntity => e.id === 'd-legacy')!;
-    const hatch = after.entities.find((e): e is HatchEntity => e.type === 'hatch')!;
+    const after = runStretch(withHatch, { x: 35, y: -5 }, { x: 45, y: 5 }, { x: 0, y: 0 }, { x: 20, y: 0 });
     const bottom = after.entities.find((e): e is LineEntity => e.id === bottomId)!;
-    const left = after.entities.find((e): e is LineEntity => e.id === leftId)!;
     const arc = after.entities.find((e): e is ArcEntity => e.id === arcId)!;
+    const dim = after.entities.find((e): e is DimensionEntity => e.type === 'dimension')!;
 
+    expect(bottom.p1).toEqual({ x: 0, y: 0 });
+    expect(bottom.p2).toEqual({ x: 60, y: 0 });
+    expect(arc.center).toEqual({ x: 0, y: 0 });
+    expect(arc.radius).toBeCloseTo(40, 6);
     expect(dist(dim.p1, { x: 0, y: 0 })).toBeLessThan(1e-4);
     expect(dist(dim.p2, { x: 60, y: 0 })).toBeLessThan(1e-4);
     expect(Math.abs(dim.p2.x - dim.p1.x)).toBeCloseTo(60, 4);
-    expect(maxDistanceToBoundary(hatch.loops[0], [bottom, left, arc])).toBeLessThan(0.1);
   });
 
-  it('keeps DIMLINEAR on the bottom line intact during TRIM, EXTEND, BREAK, LENGTHEN and arc grips, and keeps HATCH valid', () => {
-    const { doc: baseDoc, arcId, bottomId, leftId } = makeQuarterCircleDoc();
+  it('keeps DIMLINEAR on bottom line intact during TRIM, EXTEND, BREAK, and LENGTHEN on the arc', () => {
+    const { doc: baseDoc, arcId } = makeQuarterCircleDoc();
     const { doc: withDim } = addDimLinear(baseDoc, { x: 0, y: 0 }, { x: 40, y: 0 }, { x: 20, y: -15 });
     const { doc: ready } = addHatch(withDim, { x: 15, y: 15 });
 
-    // 1. LENGTHEN arc end by -5 mm -> bottom line dim stays 40.00
+    // LENGTHEN
     {
       const arc = ready.entities.find((e): e is ArcEntity => e.id === arcId)!;
       const lengthened = lengthenEntity(arc, 'delta', -5, { x: 39.8, y: 3 })!;
-      expect(lengthened).not.toBeNull();
       const next = commit(ready, { ...ready, entities: ready.entities.map((e) => (e.id === arcId ? lengthened : e)) });
       const dim = next.entities.find((e): e is DimensionEntity => e.type === 'dimension')!;
       expect(dist(dim.p1, { x: 0, y: 0 })).toBeLessThan(1e-4);
       expect(dist(dim.p2, { x: 40, y: 0 })).toBeLessThan(1e-4);
     }
 
-    // 2. TRIM arc against a diagonal cutter -> bottom line dim stays 40.00
+    // TRIM
     {
       const cutter: LineEntity = { ...makeBaseProps(ready), id: 'cut', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 50, y: 50 } };
       const withCutter: CadDocument = { ...ready, entities: [...ready.entities, cutter] };
       const arc = withCutter.entities.find((e): e is ArcEntity => e.id === arcId)!;
       const trimmed = trimEntityAtPoint(withCutter, arc, { x: 39.5, y: 5 })!;
-      expect(trimmed).not.toBeNull();
       const removeSet = new Set(trimmed.removeIds);
       const next = commit(withCutter, {
         ...withCutter,
@@ -278,7 +253,7 @@ describe('STRETCH on arc endpoint with coincident line/center DIMLINEAR and comp
       expect(dist(dim.p2, { x: 40, y: 0 })).toBeLessThan(1e-4);
     }
 
-    // 3. EXTEND arc beyond bottom line -> bottom line dim stays 40.00
+    // EXTEND
     {
       const bound: LineEntity = { ...makeBaseProps(ready), id: 'bnd', type: 'line', p1: { x: 0, y: -40 }, p2: { x: 50, y: -40 } };
       const withBound: CadDocument = { ...ready, entities: [...ready.entities, bound] };
@@ -295,70 +270,214 @@ describe('STRETCH on arc endpoint with coincident line/center DIMLINEAR and comp
       }
     }
 
-    // 4. BREAK arc -> bottom line dim stays 40.00 and hatch stays intact (does not vanish)
+    // BREAK
     {
       const arc = ready.entities.find((e): e is ArcEntity => e.id === arcId)!;
       const pieces = breakEntityAtPoints(arc, { x: 38, y: 12 }, { x: 28, y: 28 })!;
-      expect(pieces).not.toBeNull();
       const next = commit(ready, { ...ready, entities: [...ready.entities.filter((e) => e.id !== arcId), ...pieces] });
       const dim = next.entities.find((e): e is DimensionEntity => e.type === 'dimension')!;
-      const hatch = next.entities.find((e): e is HatchEntity => e.type === 'hatch')!;
       expect(dist(dim.p1, { x: 0, y: 0 })).toBeLessThan(1e-4);
       expect(dist(dim.p2, { x: 40, y: 0 })).toBeLessThan(1e-4);
-      expect(hatch.loops[0].length).toBeGreaterThan(10);
-    }
-
-    // 5. Arc grip move (mid grip -> R=50 while extending bottom & left lines to 50) -> hatch follows new R=50 boundary
-    {
-      const arc = ready.entities.find((e): e is ArcEntity => e.id === arcId)!;
-      const movedArc = applyEntityGripMove(arc, 'mid', { x: 50 * Math.SQRT1_2, y: 50 * Math.SQRT1_2 }) as ArcEntity;
-      expect(movedArc.radius).toBeCloseTo(50, 4);
-      const stretchedBottom = { ...(ready.entities.find((e) => e.id === bottomId) as LineEntity), p2: { x: 50, y: 0 } };
-      const stretchedLeft = { ...(ready.entities.find((e) => e.id === leftId) as LineEntity), p2: { x: 0, y: 50 } };
-      const next = commit(ready, {
-        ...ready,
-        entities: ready.entities.map((e) =>
-          e.id === arcId ? movedArc : e.id === bottomId ? stretchedBottom : e.id === leftId ? stretchedLeft : e,
-        ),
-      });
-      const hatch = next.entities.find((e): e is HatchEntity => e.type === 'hatch')!;
-      const dim = next.entities.find((e): e is DimensionEntity => e.type === 'dimension')!;
-      expect(Math.abs(dim.p2.x - dim.p1.x)).toBeCloseTo(50, 4);
-      expect(maxDistanceToBoundary(hatch.loops[0], [stretchedBottom, stretchedLeft, movedArc])).toBeLessThan(0.1);
-      expect(arcEndpoints(movedArc).start.x).toBeCloseTo(50, 4);
     }
   });
+});
 
-  it('still follows arc center when no line/polyline endpoint coincides, and moving only a composite HATCH leaves it moved', () => {
-    // 1. Standalone arc (no line at center): DIMLINEAR to center still follows arc center.
-    const solo = createBlankDocument('solo', 'mm');
-    const arc: ArcEntity = {
-      ...makeBaseProps(solo),
-      id: 'a-solo',
-      type: 'arc',
-      center: { x: 0, y: 0 },
-      radius: 40,
-      startAngle: 0,
-      endAngle: Math.PI / 2,
-      clockwise: false,
+describe('No side effects on untouched hatches or explicit center dims (finde-fejl-20261225-1425)', () => {
+  it('Case 1: BREAK/TRIM doorway in dividing wall does NOT flood Room A hatch into Room B', () => {
+    const doc = buildTwoRooms();
+    const mid = doc.entities.find((e) => e.id === 'midWall')!;
+    const broken = breakEntityAtPoints(mid, { x: 100, y: 30 }, { x: 100, y: 70 })!;
+    const nextDoc = { ...doc, entities: [...doc.entities.filter((e) => e.id !== 'midWall'), ...broken] };
+    const synced = syncAssociativeHatches(nextDoc, doc);
+    expect(hatchRangeX(synced)).toEqual([0, 100]);
+  });
+
+  it('Case 2: STRETCH dividing wall past old centroid does NOT jump Room A hatch into Room B', () => {
+    const doc = buildTwoRooms();
+    const box = { minX: 90, minY: -10, maxX: 110, maxY: 110 };
+    const sel = new Set(['topA', 'botA', 'midWall', 'topB', 'botB']);
+    const nextDoc = { ...doc, entities: doc.entities.map((e) => (sel.has(e.id) ? stretchEntity(e, box, { x: -80, y: 0 }) : e)) };
+    const synced = syncAssociativeHatches(nextDoc, doc);
+    const [minX, maxX] = hatchRangeX(synced);
+    expect(maxX).toBeLessThanOrEqual(100);
+    expect(minX).toBe(0);
+  });
+
+  it('Case 3: ERASE dividing wall does NOT flood Room A hatch into Room B', () => {
+    const doc = buildTwoRooms();
+    const nextDoc = { ...doc, entities: doc.entities.filter((e) => e.id !== 'midWall') };
+    const synced = syncAssociativeHatches(nextDoc, doc);
+    expect(hatchRangeX(synced)).toEqual([0, 100]);
+  });
+
+  it('Case 4: Shared arc between two rooms stretched does NOT flood both rooms', () => {
+    const docArc = createBlankDocument('ArcRooms');
+    const arcPts: Point2D[] = [];
+    for (let i = 0; i <= 16; i++) {
+      const a = Math.PI / 2 - (Math.PI * i) / 16;
+      arcPts.push({ x: 100 + 50 * Math.cos(a), y: 50 + 50 * Math.sin(a) });
+    }
+    docArc.entities = [
+      { ...baseProps, id: 'r_bot', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 200, y: 0 } },
+      { ...baseProps, id: 'r_top', type: 'line', p1: { x: 0, y: 100 }, p2: { x: 200, y: 100 } },
+      { ...baseProps, id: 'r_left', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 0, y: 100 } },
+      { ...baseProps, id: 'r_right', type: 'line', p1: { x: 200, y: 0 }, p2: { x: 200, y: 100 } },
+      { ...baseProps, id: 'shared_arc', type: 'arc', center: { x: 100, y: 50 }, radius: 50, startAngle: -Math.PI / 2, endAngle: Math.PI / 2 },
+      {
+        ...baseProps,
+        id: 'hR',
+        type: 'hatch',
+        pattern: 'ANSI31',
+        scale: 5,
+        angle: 0,
+        loops: [[{ x: 100, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 100 }, ...arcPts]],
+      },
+    ];
+    const boxArc = { minX: 90, minY: 90, maxX: 110, maxY: 110 };
+    const afterArcStretch = {
+      ...docArc,
+      entities: docArc.entities.map((e) => (e.id === 'shared_arc' || e.id === 'hR' ? stretchEntity(e, boxArc, { x: 90, y: 0 }) : e)),
     };
-    solo.entities = [arc];
-    const { doc: withDim, dim: d0 } = addDimLinear(solo, { x: 0, y: 0 }, { x: 40, y: 0 }, { x: 20, y: -15 });
-    expect(d0.assocRef1).toEqual({ entityId: 'a-solo', pointRole: 'center' });
-    const stretchedSolo = runStretch(withDim, { x: 35, y: -5 }, { x: 45, y: 5 }, { x: 0, y: 0 }, { x: 20, y: 0 });
-    const movedArc = stretchedSolo.entities.find((e): e is ArcEntity => e.id === 'a-solo')!;
-    const movedDim = stretchedSolo.entities.find((e): e is DimensionEntity => e.type === 'dimension')!;
-    expect(dist(movedDim.p1, movedArc.center)).toBeLessThan(1e-4);
+    const syncArc = syncAssociativeHatches(afterArcStretch, docArc);
+    const [minX] = hatchRangeX(syncArc, 'hR');
+    expect(minX).toBeGreaterThanOrEqual(99);
+  });
 
-    // 2. Moving ONLY the composite HATCH (boundary untouched) must NOT snap the hatch back.
-    const { doc: qDoc } = makeQuarterCircleDoc();
-    const { doc: withHatch, hatch: h0 } = addHatch(qDoc, { x: 15, y: 15 });
-    let st: ActiveCommandState | null = startCommand('MOVE', withHatch, new Set([h0.id])).nextState!;
-    st = handleCommandPoint(st!, { x: 0, y: 0 }, withHatch, 1).nextState!;
-    const res = handleCommandPoint(st!, { x: 100, y: 0 }, withHatch, 1);
-    const moved = commit(withHatch, res.docPatch!(withHatch));
-    const h1 = moved.entities.find((e): e is HatchEntity => e.id === h0.id)!;
-    const minX = Math.min(...h1.loops[0].map((p) => p.x));
-    expect(minX).toBeCloseTo(100, 4);
+  it('Case 5: Corner room inside outer border — ERASE wall does NOT flood entire outer frame', () => {
+    const doc = createBlankDocument('OuterFrame');
+    doc.entities = [
+      { ...baseProps, id: 'f1', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 500, y: 0 } },
+      { ...baseProps, id: 'f2', type: 'line', p1: { x: 500, y: 0 }, p2: { x: 500, y: 400 } },
+      { ...baseProps, id: 'f3', type: 'line', p1: { x: 500, y: 400 }, p2: { x: 0, y: 400 } },
+      { ...baseProps, id: 'f4', type: 'line', p1: { x: 0, y: 400 }, p2: { x: 0, y: 0 } },
+      { ...baseProps, id: 'rTop', type: 'line', p1: { x: 0, y: 100 }, p2: { x: 100, y: 100 } },
+      { ...baseProps, id: 'rRight', type: 'line', p1: { x: 100, y: 0 }, p2: { x: 100, y: 100 } },
+    ];
+    const det = detectFillArea(doc, { x: 50, y: 50 });
+    doc.entities.push({ ...baseProps, id: 'hBath', type: 'hatch', pattern: 'ANSI31', scale: 5, angle: 0, loops: det.loops! } as HatchEntity);
+    const nextDoc = { ...doc, entities: doc.entities.filter((e) => e.id !== 'rRight') };
+    const synced = syncAssociativeHatches(nextDoc, doc);
+    expect(hatchRangeX(synced)).toEqual([0, 100]);
+  });
+
+  it('Case 6: Explicit Center OSNAP on arc with coincident line endpoint keeps arc center ref', () => {
+    const doc = createBlankDocument('CenterOsnap');
+    doc.entities = [
+      { ...baseProps, id: 'l1', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } },
+      { ...baseProps, id: 'l2', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 0, y: 100 } },
+      { ...baseProps, id: 'a1', type: 'arc', center: { x: 0, y: 0 }, radius: 100, startAngle: 0, endAngle: Math.PI / 2 },
+    ];
+    const rawDim: DimensionEntity = {
+      ...baseProps,
+      id: 'd_center',
+      type: 'dimension',
+      dimType: 'linear',
+      p1: { x: 0, y: 0 },
+      p2: { x: 100, y: 0 },
+      textPos: { x: 50, y: -20 },
+    };
+    const bound = bindDimensionAssociations(rawDim, doc, 1e-2, undefined, [
+      { kind: 'center', entityId: 'a1', pointIndex: 2, point: { x: 0, y: 0 } },
+      { kind: 'endpoint', entityId: 'l1', pointIndex: 1, point: { x: 100, y: 0 } },
+    ]);
+    doc.entities.push(bound);
+    const box = { minX: 80, minY: -15, maxX: 120, maxY: 25 };
+    const stretched = { ...doc, entities: doc.entities.map((e) => (e.id === 'l1' || e.id === 'a1' ? stretchEntity(e, box, { x: 30, y: 0 }) : e)) };
+    const synced = syncAssociativeDimensions(repairDimensionVertexRefs(doc, stretched));
+    const dAfter = synced.entities.find((e): e is DimensionEntity => e.id === 'd_center')!;
+    const aAfter = synced.entities.find((e): e is ArcEntity => e.id === 'a1')!;
+    expect(dAfter.assocRef1).toEqual({ entityId: 'a1', pointRole: 'center' });
+    expect(dAfter.p1.x).toBeCloseTo(aAfter.center.x, 3);
+    expect(dAfter.p1.y).toBeCloseTo(aAfter.center.y, 3);
+  });
+
+  it('Case 7: Hidden/frozen/HIDEOBJECTS composite hatch is NOT mutated when visible walls change', () => {
+    const doc = buildTwoRooms();
+    doc.layers.push({ name: 'H_OFF', color: '#ef4444', colorAci: 1, linetype: 'CONTINUOUS', lineweight: 0.25, visible: false, locked: false, frozen: false, printable: true });
+    doc.layers.push({ name: 'H_FRZ', color: '#38bdf8', colorAci: 4, linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, locked: false, frozen: true, printable: true });
+    doc.entities.push(
+      { ...baseProps, id: 'h_off', layer: 'H_OFF', type: 'hatch', pattern: 'ANSI31', scale: 5, angle: 0, loops: [[{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }]] },
+      { ...baseProps, id: 'h_frz', layer: 'H_FRZ', type: 'hatch', pattern: 'ANSI31', scale: 5, angle: 0, loops: [[{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }]] },
+      { ...baseProps, id: 'h_entvis', visible: false, type: 'hatch', pattern: 'ANSI31', scale: 5, angle: 0, loops: [[{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }]] },
+    );
+    const synced = syncAssociativeHatches({ ...doc, entities: doc.entities.filter((e) => e.id !== 'midWall') }, doc);
+    expect(hatchRangeX(synced, 'h_off')).toEqual([0, 100]);
+    expect(hatchRangeX(synced, 'h_frz')).toEqual([0, 100]);
+    expect(hatchRangeX(synced, 'h_entvis')).toEqual([0, 100]);
+  });
+
+  it('Case 8: DIMANGULAR measuring arc sweep keeps arc center vertex even when a line ends at center', () => {
+    const doc = createBlankDocument('AngArc');
+    doc.entities = [
+      { ...baseProps, id: 'l_ref', type: 'line', p1: { x: 0, y: 0 }, p2: { x: -50, y: 0 } },
+      { ...baseProps, id: 'a1', type: 'arc', center: { x: 0, y: 0 }, radius: 100, startAngle: 0, endAngle: Math.PI / 2 },
+      {
+        ...baseProps,
+        id: 'dim_ang',
+        type: 'dimension',
+        dimType: 'angular',
+        p1: { x: 0, y: 0 },
+        p2: { x: 100, y: 0 },
+        p3: { x: 0, y: 100 },
+        textPos: { x: 50, y: 50 },
+        assocRef1: { entityId: 'a1', pointRole: 'center' },
+        assocRef2: { entityId: 'a1', pointRole: 'start' },
+        assocRef3: { entityId: 'a1', pointRole: 'end' },
+      },
+    ];
+    const box = { minX: 80, minY: -15, maxX: 120, maxY: 25 };
+    const stretched = { ...doc, entities: doc.entities.map((e) => (e.id === 'a1' ? stretchEntity(e, box, { x: 30, y: 0 }) : e)) };
+    const synced = syncAssociativeDimensions(repairDimensionVertexRefs(doc, stretched));
+    const dAfter = synced.entities.find((e): e is DimensionEntity => e.id === 'dim_ang')!;
+    expect(dAfter.assocRef1).toEqual({ entityId: 'a1', pointRole: 'center' });
+  });
+
+  it('Case 9: Hidden line at arc center does NOT steal repairDimensionVertexRefs', () => {
+    const doc = createBlankDocument('HidLine');
+    doc.layers.push({ name: 'L_HIDE', color: '#fff', colorAci: 7, linetype: 'CONTINUOUS', lineweight: 0.25, visible: false, locked: false, frozen: false, printable: true });
+    doc.entities = [
+      { ...baseProps, id: 'l_hidden', layer: 'L_HIDE', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } },
+      { ...baseProps, id: 'a1', type: 'arc', center: { x: 0, y: 0 }, radius: 100, startAngle: 0, endAngle: Math.PI / 2 },
+      {
+        ...baseProps,
+        id: 'd1',
+        type: 'dimension',
+        dimType: 'linear',
+        p1: { x: 0, y: 0 },
+        p2: { x: 100, y: 0 },
+        textPos: { x: 50, y: -20 },
+        assocRef1: { entityId: 'a1', pointRole: 'center' },
+        assocRef2: { entityId: 'a1', pointRole: 'start' },
+      },
+    ];
+    const box = { minX: 80, minY: -15, maxX: 120, maxY: 25 };
+    const stretched = { ...doc, entities: doc.entities.map((e) => (e.id === 'a1' ? stretchEntity(e, box, { x: 30, y: 0 }) : e)) };
+    const synced = syncAssociativeDimensions(repairDimensionVertexRefs(doc, stretched));
+    const dAfter = synced.entities.find((e): e is DimensionEntity => e.id === 'd1')!;
+    expect(dAfter.assocRef1).toEqual({ entityId: 'a1', pointRole: 'center' });
+  });
+
+  it('Case 10: Solid composite hatch without holes does NOT get unwanted holes punched when boundary stretched', () => {
+    const doc = createBlankDocument('PunchHole');
+    doc.entities = [
+      { ...baseProps, id: 'l1', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } },
+      { ...baseProps, id: 'l2', type: 'line', p1: { x: 100, y: 0 }, p2: { x: 100, y: 100 } },
+      { ...baseProps, id: 'l3', type: 'line', p1: { x: 100, y: 100 }, p2: { x: 0, y: 100 } },
+      { ...baseProps, id: 'l4', type: 'line', p1: { x: 0, y: 100 }, p2: { x: 0, y: 0 } },
+      { ...baseProps, id: 'c_inside', type: 'circle', center: { x: 75, y: 50 }, radius: 10 },
+      {
+        ...baseProps,
+        id: 'h_solid',
+        type: 'hatch',
+        pattern: 'SOLID',
+        scale: 1,
+        angle: 0,
+        loops: [[{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }]],
+      },
+    ];
+    const box = { minX: 90, minY: -10, maxX: 110, maxY: 110 };
+    const nextDoc = { ...doc, entities: doc.entities.map((e) => (['l1', 'l2', 'l3'].includes(e.id) ? stretchEntity(e, box, { x: 20, y: 0 }) : e)) };
+    const synced = syncAssociativeHatches(nextDoc, doc);
+    expect((synced.entities.find((e) => e.id === 'h_solid') as HatchEntity).loops.length).toBe(1);
   });
 });

@@ -1,10 +1,10 @@
 // trim-ellipse-spline-01 + lengthen-polylinje-spline: real-mouse L3 tests for TRIM on ellipse (click & drag),
-// BREAK on ellipse & spline (open & closed), STRETCH on a single arc endpoint, JOIN of collinear lines &
-// cocircular arcs, and LENGTHEN on open polylines (straight + arc end) & open splines, with one Undo/Redo each.
+// BREAK on ellipse & spline (open & closed), JOIN of collinear lines & cocircular arcs, and LENGTHEN on open
+// polylines (straight + arc end) & open splines, with one Undo/Redo each.
 export default {
   id: 'trim_break_ellipse_spline',
-  title: 'TRIM/BREAK on ellipses & splines, STRETCH arc end, JOIN lines/arcs, LENGTHEN polylines/splines (mouse)',
-  commands: ['TRIM', 'BREAK', 'STRETCH', 'JOIN', 'LENGTHEN'],
+  title: 'TRIM/BREAK on ellipses & splines, JOIN lines/arcs, LENGTHEN polylines/splines (mouse)',
+  commands: ['TRIM', 'BREAK', 'JOIN', 'LENGTHEN'],
   async run(ctx) {
     const { assert, submitCli, recordStep, waitRaf, getActiveDoc, worldToPagePoint } = ctx;
     const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 800 }, enablePreview: false });
@@ -187,97 +187,6 @@ export default {
           assert(sps.every((s) => s.layer === 'CURVES' && s.color === '#ff6600'), 'Style must follow broken splines');
           await undoRedoCheck(beforeSp, afterSp, d2);
           return 'BREAK on ellipse (arc) and spline (2 pieces) + Undo/Redo verified';
-        },
-      );
-
-      // 3. STRETCH on an arc with one endpoint in window
-      await recordStep(
-        'STRETCH arc endpoint by mouse crossing window',
-        'STRETCH crossing window around right end (20,0) of semicircle (0,0)-(10,10)-(20,0), move by (10,0)',
-        'Right end moves to (30,0), left end stays (0,0), sagitta=10 preserved, Undo/Redo exact',
-        async () => {
-          await open(
-            'stretch-arc.f2d',
-            [{ id: 'a1', type: 'arc', layer: 'CURVES', color: '#ff6600', center: { x: 10, y: 0 }, radius: 10, startAngle: 0, endAngle: Math.PI, clockwise: false }],
-            ['-15,-15', '45,25'],
-            [styleLayer],
-          );
-          const before = (await getActiveDoc(page)).entities;
-          const depth = (await summary()).undoDepth;
-          await submitCli(page, 'STRETCH');
-          await click(15, -5);
-          await click(25, 5);
-          await submitCli(page, '0,0');
-          await submitCli(page, '10,0');
-          const after = (await getActiveDoc(page)).entities;
-          const a = after.find((e) => e.id === 'a1');
-          const ends = arcEnds(a);
-          assert(dist(ends.start, { x: 30, y: 0 }) < 1e-2, `Right end must be (30,0), got ${JSON.stringify(ends.start)}`);
-          assert(dist(ends.end, { x: 0, y: 0 }) < 1e-2, `Left end must stay (0,0), got ${JSON.stringify(ends.end)}`);
-          assert(Math.abs(arcSagitta(a) - 10) < 1e-2, `Sagitta must stay 10, got ${arcSagitta(a)}`);
-          await undoRedoCheck(before, after, depth);
-          return `Arc stretched to (30,0), sagitta=${arcSagitta(a).toFixed(3)}, R=${a.radius.toFixed(3)}`;
-        },
-      );
-
-      // 3b. STRETCH quarter-circle corner with coincident DIMLINEAR + composite HATCH (real mouse)
-      await recordStep(
-        'STRETCH quarter-circle arc corner keeps DIMLINEAR=60.00 and composite HATCH tear-free (mouse)',
-        'Open quarter-circle (arc before lines), create DIMLINEAR (0,0)-(40,0) and HATCH (15,15) by mouse, STRETCH (40,0) by (+20,0)',
-        'Bottom line & DIMLINEAR measure 60.00 (not 57.53), HATCH follows stretched arc with no tear, Undo/Redo exact',
-        async () => {
-          await open(
-            'stretch-quarter-dim-hatch.f2d',
-            [
-              { id: 'a-ccw', type: 'arc', layer: 'CURVES', color: '#ff6600', center: { x: 0, y: 0 }, radius: 40, startAngle: 0, endAngle: Math.PI / 2, clockwise: false },
-              { id: 'l-bot', type: 'line', layer: 'CURVES', color: '#ff6600', p1: { x: 0, y: 0 }, p2: { x: 40, y: 0 } },
-              { id: 'l-left', type: 'line', layer: 'CURVES', color: '#ff6600', p1: { x: 0, y: 0 }, p2: { x: 0, y: 40 } },
-            ],
-            ['-15,-25', '80,55'],
-            [styleLayer],
-          );
-          // Create DIMLINEAR with real mouse clicks (OSNAP picks endpoint at (0,0) and (40,0))
-          await submitCli(page, 'DIMLINEAR');
-          await click(0, 0);
-          await click(40, 0);
-          await click(20, -15);
-          // Create HATCH inside the quarter circle with a real mouse click
-          await submitCli(page, 'HATCH');
-          await click(15, 15);
-          await key('Escape');
-
-          const before = (await getActiveDoc(page)).entities;
-          const depth = (await summary()).undoDepth;
-          // STRETCH crossing window around corner (40,0), move (+20,0)
-          await submitCli(page, 'STRETCH');
-          await click(35, -5);
-          await click(45, 5);
-          await click(0, 0);
-          await click(20, 0);
-
-          const after = (await getActiveDoc(page)).entities;
-          const dim = after.find((e) => e.type === 'dimension');
-          const bot = after.find((e) => e.id === 'l-bot');
-          const arc = after.find((e) => e.id === 'a-ccw');
-          const hatch = after.find((e) => e.type === 'hatch');
-          assert(bot && dist(bot.p2, { x: 60, y: 0 }) < 1e-2, `Bottom line must reach (60,0), got ${JSON.stringify(bot?.p2)}`);
-          assert(dim && dist(dim.p1, { x: 0, y: 0 }) < 1e-2 && dist(dim.p2, { x: 60, y: 0 }) < 1e-2,
-            `DIMLINEAR must measure (0,0)-(60,0), got p1=${JSON.stringify(dim?.p1)} p2=${JSON.stringify(dim?.p2)}`);
-          assert(hatch && hatch.loops?.[0]?.length >= 10, 'Hatch loop must remain valid');
-          const maxX = Math.max(...hatch.loops[0].map((p) => p.x));
-          assert(Math.abs(maxX - 60) < 0.25, `Hatch maxX must reach 60, got ${maxX}`);
-          // Verify every hatch loop point sits close to the stretched boundary (no 20 mm tear)
-          let maxErr = 0;
-          for (const p of hatch.loops[0]) {
-            const dBot = p.x >= -1e-3 && p.x <= 60.01 ? Math.abs(p.y) : Math.min(dist(p, { x: 0, y: 0 }), dist(p, { x: 60, y: 0 }));
-            const dLeft = p.y >= -1e-3 && p.y <= 40.01 ? Math.abs(p.x) : Math.min(dist(p, { x: 0, y: 0 }), dist(p, { x: 0, y: 40 }));
-            const dArc = Math.abs(Math.hypot(p.x - arc.center.x, p.y - arc.center.y) - arc.radius);
-            const err = Math.min(dBot, dLeft, dArc);
-            if (err > maxErr) maxErr = err;
-          }
-          assert(maxErr < 0.25, `Hatch loop must hug stretched arc/lines without a tear (maxErr=${maxErr.toFixed(3)})`);
-          await undoRedoCheck(before, after, depth);
-          return `DIMLINEAR=${Math.abs(dim.p2.x - dim.p1.x).toFixed(2)}, hatch maxErr=${maxErr.toFixed(3)} mm + Undo/Redo`;
         },
       );
 

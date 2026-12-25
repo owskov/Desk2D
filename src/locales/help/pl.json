@@ -351,7 +351,7 @@
         "Przekształcaj zaznaczone obiekty poleceniami MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) i STRETCH (S).",
         "W TRIM użyj Wybierz krawędź tnącą, aby ograniczyć następne cięcie do jednego konturu. Pomaga to, gdy oryginał i kopia odsunięta przecinają ten sam okrąg.",
         "Porządkuj przecięcia poleceniami TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) i JOIN (J).",
-        "TRIM i BREAK działają także na elipsach, łukach eliptycznych oraz otwartych i zamkniętych splajnach; STRETCH przesuwa jeden koniec łuku przy zachowaniu drugiego końca i wysokości łuku; JOIN łączy współliniowe linie w jedną linię, a łuki na tym samym okręgu w jeden łuk; LENGTHEN działa na otwartych poliliniach (z zachowaniem środka i promienia końcowych łuków) i otwartych splajnach.",
+        "TRIM i BREAK działają także na elipsach, łukach eliptycznych oraz otwartych i zamkniętych splajnach; JOIN łączy współliniowe linie w jedną linię, a łuki na tym samym okręgu w jeden łuk; LENGTHEN działa na otwartych poliliniach (z zachowaniem środka i promienia końcowych łuków) i otwartych splajnach.",
         "Użyj BREAKATPOINT, aby rozdzielić obiekt w jednym wskazanym punkcie.",
         "Twórz równoległą geometrię poleceniem OFFSET (O) lub powtarzalne kopie poleceniem ARRAY (Prostokątny, Biegunowy lub Ścieżkowy).",
         "Zaznacz dowolny obiekt w stanie bezczynności, aby wyświetlić niebieskie uchwyty; kliknij uchwyt, aby bezpośrednio rozciągnąć końce, środki lub promienie.",

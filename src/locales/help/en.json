@@ -350,7 +350,7 @@
         "Transform selected objects with MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL), and STRETCH (S).",
         "In TRIM, use Pick boundary to limit the next cut to one contour. This helps when the original and an offset both cross the same circle.",
         "Clean up intersections with TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR), and JOIN (J).",
-        "TRIM and BREAK also work on ellipses, ellipse arcs, and open or closed splines; STRETCH moves one endpoint of an arc while keeping the other end and the arc height; JOIN merges collinear lines into one line and cocircular arcs into one arc; and LENGTHEN works on open polylines (keeping an end arc’s center and radius) and open splines.",
+        "TRIM and BREAK also work on ellipses, ellipse arcs, and open or closed splines; JOIN merges collinear lines into one line and cocircular arcs into one arc; and LENGTHEN works on open polylines (keeping an end arc’s center and radius) and open splines.",
         "Use BREAKATPOINT to split an object at a single picked point.",
         "Create parallel geometry with OFFSET (O) or patterned copies with ARRAY (Rectangular, Polar, or Path).",
         "Select any entity when idle to reveal blue Grips; click a grip to stretch endpoints, centers, or radii directly.",

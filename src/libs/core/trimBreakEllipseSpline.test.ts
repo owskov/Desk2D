@@ -1,10 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  arcEndpoints,
-  arcMidpoint,
   arcSweepCCW,
   dist,
-  midpoint,
   normalizeAngle,
   pointOnEllipse,
   TWO_PI,
@@ -12,16 +9,13 @@ import {
 } from '@geom/index';
 import {
   breakEntityAtPoints,
-  collectStretchPointsInBoxes,
   createBlankDocument,
-  findStretchAffectedIds,
   joinEntities,
   makeBaseProps,
   mirrorEntity,
   powerTrimAlongStroke,
   rotateEntity,
   sampleSplineEntity,
-  stretchEntity,
   type ArcEntity,
   type CadDocument,
   type CadEntity,
@@ -570,123 +564,6 @@ function styledArc(
     clockwise,
   };
 }
-
-function arcSagitta(a: ArcEntity): number {
-  const { start, end } = arcEndpoints(a);
-  return dist(midpoint(start, end), arcMidpoint(a));
-}
-
-describe('Point 3: STRETCH on an arc with one endpoint in the window', () => {
-  it('stretches one arc endpoint while preserving the fixed endpoint, sagitta (arc height), and style', () => {
-    const doc = makeStyledDoc([]);
-    // Semicircle (20,0) -> (10,10) -> (0,0), center (10,0), R=10, sagitta=10
-    const arc = styledArc(doc, 'a1', { x: 10, y: 0 }, 10, 0, Math.PI, false);
-    doc.entities = [arc];
-
-    const box = { minX: 15, minY: -5, maxX: 25, maxY: 5 };
-    expect(findStretchAffectedIds(doc, [box])).toEqual(['a1']);
-    const markers: Point2D[] = [];
-    collectStretchPointsInBoxes(arc, [box], markers);
-    expect(markers).toHaveLength(1);
-    expect(dist(markers[0], { x: 20, y: 0 })).toBeLessThan(1e-6);
-
-    // Direct stretchEntity check
-    const stretched = stretchEntity(arc, box, { x: 10, y: 0 });
-    const ends = arcEndpoints(stretched);
-    expect(dist(ends.start, { x: 30, y: 0 })).toBeLessThan(1e-4);
-    expect(dist(ends.end, { x: 0, y: 0 })).toBeLessThan(1e-4);
-    expect(arcSagitta(stretched)).toBeCloseTo(10, 6);
-    expect(stretched.center.x).toBeCloseTo(15, 6);
-    expect(stretched.center.y).toBeCloseTo(-6.25, 6);
-    expect(stretched.radius).toBeCloseTo(16.25, 6);
-    expect(dist(arcMidpoint(stretched), { x: 15, y: 10 })).toBeLessThan(1e-4);
-    expect(stretched.layer).toBe('CUT_ELLIPSE');
-    expect(stretched.colorAci).toBe(30);
-    expect(stretched.linetypeName).toBe('DASHED_CUSTOM');
-
-    // STRETCH command end-to-end (1 undo step)
-    const st0 = startCommand('STRETCH', doc, new Set()).nextState!;
-    const s1 = handleCommandPoint(st0, { x: 15, y: -5 }, doc, 1).nextState!;
-    const s2 = handleCommandPoint(s1, { x: 25, y: 5 }, doc, 1).nextState!;
-    const s3 = handleCommandPoint(s2, { x: 20, y: 0 }, doc, 1).nextState!;
-    const res = handleCommandPoint(s3, { x: 30, y: 0 }, doc, 1);
-    expect(res.pushUndo).toBe(true);
-    const cmdArc = res.docPatch!(doc).entities[0] as ArcEntity;
-    expect(dist(arcEndpoints(cmdArc).start, { x: 30, y: 0 })).toBeLessThan(1e-4);
-    expect(dist(arcEndpoints(cmdArc).end, { x: 0, y: 0 })).toBeLessThan(1e-4);
-    expect(arcSagitta(cmdArc)).toBeCloseTo(10, 6);
-  });
-
-  it('handles rotated, mirrored (CW), >180deg major arcs, both-ends-in-box, and degenerate collapse', () => {
-    const doc = makeStyledDoc([]);
-    // Major arc 270 deg, R=10 -> sagitta = 10 * (1 + sqrt(2)/2)
-    const major = styledArc(doc, 'amaj', { x: 0, y: 0 }, 10, 0, (3 * Math.PI) / 2, false);
-    const origMajorH = arcSagitta(major);
-    const majorEnds = arcEndpoints(major); // start=(10,0), end=(0,-10)
-    const boxMaj = { minX: 8, minY: -2, maxX: 12, maxY: 2 };
-    const stMaj = stretchEntity(major, boxMaj, { x: 6, y: 4 });
-    expect(dist(arcEndpoints(stMaj).start, { x: 16, y: 4 })).toBeLessThan(1e-4);
-    expect(dist(arcEndpoints(stMaj).end, majorEnds.end)).toBeLessThan(1e-4);
-    expect(arcSagitta(stMaj)).toBeCloseTo(origMajorH, 5);
-
-    // Rotated & mirrored arc (CW or flipped)
-    const rot = rotateEntity(styledArc(doc, 'ar', { x: 10, y: 0 }, 10, 0, Math.PI, false), { x: 0, y: 0 }, Math.PI / 5) as ArcEntity;
-    const mir = mirrorEntity(rot, { x: 0, y: 0 }, { x: 0, y: 10 }) as ArcEntity;
-    const mirEnds = arcEndpoints(mir);
-    const origMirH = arcSagitta(mir);
-    const boxMir = { minX: mirEnds.end.x - 1, minY: mirEnds.end.y - 1, maxX: mirEnds.end.x + 1, maxY: mirEnds.end.y + 1 };
-    const stMir = stretchEntity(mir, boxMir, { x: -4, y: 3 });
-    expect(dist(arcEndpoints(stMir).start, mirEnds.start)).toBeLessThan(1e-4);
-    expect(dist(arcEndpoints(stMir).end, { x: mirEnds.end.x - 4, y: mirEnds.end.y + 3 })).toBeLessThan(1e-4);
-    expect(arcSagitta(stMir)).toBeCloseTo(origMirH, 5);
-
-    // Both endpoints in box -> translates whole arc unchanged
-    const semi = styledArc(doc, 'aboth', { x: 10, y: 0 }, 10, 0, Math.PI, false);
-    const moved = stretchEntity(semi, { minX: -5, minY: -5, maxX: 25, maxY: 5 }, { x: 7, y: -3 });
-    expect(dist(moved.center, { x: 17, y: -3 })).toBeLessThan(1e-6);
-    expect(moved.radius).toBeCloseTo(10, 6);
-
-    // Collapse onto fixed endpoint -> leaves arc intact (no NaN)
-    const collapsed = stretchEntity(semi, { minX: 15, minY: -5, maxX: 25, maxY: 5 }, { x: -20, y: 0 });
-    expect(Number.isFinite(collapsed.radius)).toBe(true);
-    expect(collapsed.radius).toBeCloseTo(10, 6);
-  });
-
-  it('stretches arcs across mm, cm, in, negative and large coords and round-trips DXF/DWG', async () => {
-    const cases: Array<{ units: CadUnit; ox: number; oy: number; r: number; dx: number }> = [
-      { units: 'mm', ox: -200, oy: -150, r: 20, dx: 15 },
-      { units: 'cm', ox: 12.5, oy: -8, r: 5, dx: 4 },
-      { units: 'in', ox: -3, oy: 2, r: 1.5, dx: 1 },
-      { units: 'mm', ox: 1_000_000, oy: -500_000, r: 50, dx: 30 },
-    ];
-    for (const tc of cases) {
-      const doc = makeStyledDoc([], tc.units);
-      const arc = styledArc(doc, 'a', { x: tc.ox + tc.r, y: tc.oy }, tc.r, 0, Math.PI, false);
-      const rightX = tc.ox + 2 * tc.r;
-      const box = { minX: rightX - tc.r * 0.3, minY: tc.oy - tc.r * 0.3, maxX: rightX + tc.r * 0.3, maxY: tc.oy + tc.r * 0.3 };
-      const stretched = stretchEntity(arc, box, { x: tc.dx, y: 0 });
-      const next: CadDocument = { ...doc, entities: [stretched] };
-
-      expect(dist(arcEndpoints(stretched).start, { x: rightX + tc.dx, y: tc.oy })).toBeLessThan(1e-3);
-      expect(dist(arcEndpoints(stretched).end, { x: tc.ox, y: tc.oy })).toBeLessThan(1e-3);
-      expect(arcSagitta(stretched)).toBeCloseTo(tc.r, 4);
-
-      const dxfArc = parseDxf(writeDxf(next), `stretch-${tc.units}.dxf`).entities.find((e): e is ArcEntity => e.type === 'arc')!;
-      expect(dxfArc).toBeDefined();
-      expect(arcSagitta(dxfArc)).toBeCloseTo(tc.r, 3);
-      expect(dxfArc.layer).toBe('CUT_ELLIPSE');
-
-      if (tc.units === 'mm' || tc.units === 'in') {
-        const dwgArc = (await parseDwg(writeDwgR2000(next), `stretch-${tc.units}.dwg`)).doc.entities.find(
-          (e): e is ArcEntity => e.type === 'arc',
-        )!;
-        expect(dwgArc).toBeDefined();
-        expect(arcSagitta(dwgArc)).toBeCloseTo(tc.r, 3);
-        expect(dwgArc.layer).toBe('CUT_ELLIPSE');
-      }
-    }
-  });
-});
 
 function styledLine(doc: CadDocument, id: string, p1: Point2D, p2: Point2D): LineEntity {
   return {
