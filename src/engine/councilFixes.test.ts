@@ -1257,7 +1257,7 @@ describe('Council R4 Regression Suite — Cumulative Polyline TRIM, LINE REVERSE
     const lineTrim = trimEntityAtPoint(docLine, docLine.entities[0], { x: 80, y: 0 });
     expect(lineTrim?.addEntities[0].id).toBe('keep-id-line');
 
-    // 5. Clicking an ELLIPSE in TRIM logs explicit unsupported-entity message (not misleading "No cutting intersections")
+    // 5. Clicking a crossed ELLIPSE in TRIM now trims it directly into an elliptical arc
     const docEl = createBlankDocument();
     docEl.entities.push(
       { id: 'el1', type: 'ellipse', layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, center: { x: 0, y: 0 }, rx: 50, ry: 30, rotation: 0 },
@@ -1265,7 +1265,8 @@ describe('Council R4 Regression Suite — Cumulative Polyline TRIM, LINE REVERSE
     );
     const trimCmd = startCommand('TRIM', docEl, new Set()).nextState!;
     const elRes = handleCommandPoint(trimCmd, { x: 50, y: 0 }, docEl, 5);
-    expect(elRes.logs?.join(' ')).toContain('not supported');
+    expect(elRes.logs?.join(' ')).toContain('Trimmed object');
+    expect(elRes.docPatch).toBeDefined();
   });
 
   it('orbits hatched circle accurately in non-rotated Polar Array & Path Array using union bbox center', () => {
@@ -1582,7 +1583,7 @@ describe('Council R5 Regression Suite — BEDIT Nested Blocks, DXF/DWG Nested XC
     elDoc.entities.push({ id: 'el-msg', type: 'ellipse', layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, center: { x: 0, y: 0 }, rx: 40, ry: 20, rotation: 0 });
     const elTrim = handleCommandPoint(trimState, { x: 40, y: 0 }, elDoc, 5);
     expect(elTrim.logs?.join(' ')).not.toContain('BREAK');
-    expect(elTrim.logs?.join(' ')).toContain('ELLIPSEARC');
+    expect(elTrim.logs?.join(' ')).toContain('No cutting intersections');
   });
 });
 

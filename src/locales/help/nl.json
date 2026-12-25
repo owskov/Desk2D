@@ -388,6 +388,7 @@
         "Transformeer geselecteerde objecten met MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) en STRETCH (S).",
         "Gebruik in TRIM Snijrand kiezen om de volgende snede tot één contour te beperken. Dat helpt als het origineel en een verschoven kopie dezelfde cirkel kruisen.",
         "Werk kruisingen en hoeken netjes af met TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) en JOIN (J).",
+        "TRIM en BREAK werken ook op ellipsen, ellipsbogen en open of gesloten splines; STRETCH verplaatst één eindpunt van een boog met behoud van het andere uiteinde en de booghoogte; JOIN voegt collineaire lijnen samen tot één lijn en bogen op dezelfde cirkel tot één boog; LENGTHEN werkt op open polylijnen (met behoud van middelpunt en straal bij eindbogen) en open splines.",
         "Gebruik BREAKATPOINT om een object op één aangeklikt punt te splitsen.",
         "Maak evenwijdige geometrie met OFFSET (O) of herhaalde patronen met ARRAY (Rechthoekig, Polair of langs Pad).",
         "Selecteer een object wanneer er geen opdracht actief is om blauwe Grips te tonen; klik op een grip om eindpunten, middelpunten of stralen rechtstreeks te verplaatsen of aan te passen.",
@@ -672,7 +673,7 @@
       "steps": [
         "Schakel op de Statusbalk onderaan over van Model naar een Lay-out-tabblad (bijv. Layout1 / Layout2) om je blad met kader en onderhoek te bekijken.",
         "Gebruik LAYOUT en MVIEW om papierformaat (A4–A0, ANSI/Arch), afdrukstand, schaal (1:1, 1:50, 1:100, Passend), monochrome plotstijl en meerdere geschaalde viewports in te stellen.",
-        "Druk op Ctrl+P of voer PLOT uit om rechtstreeks vanuit de browser of desktop-app een haarscherpe, doorzoekbare vector-PDF te exporteren. Bij een vaste schaal waarschuwt het venster als de tekening buiten het blad of onder het titelblok zou vallen, en lost het met één klik op: blad draaien, groter blad of kleinere schaal. Elk genoemd punt van de controle vóór export opent de controle bij dat punt; ‹ Terug naar het PDF-venster keert terug met je keuzes bewaard.",
+        "Druk op Ctrl+P of voer PLOT uit om rechtstreeks vanuit de browser of desktop-app een haarscherpe, doorzoekbare vector-PDF te exporteren. ‘Lichte kleuren donkerder maken’ maakt alleen lichte lijnen, teksten en lijnarceringen donkerder (volle vullingen en kleurverlopen behouden hun lichtheid, behalve kleur 7 die donker blijft op papier), en Monochroom drukt vlakvullingen af als grijstinten zodat ruimtenamen leesbaar blijven; je eigen CTB- en STB-regels gaan altijd voor. Bij een vaste schaal waarschuwt het venster als de tekening buiten het blad of onder het titelblok zou vallen, en lost het met één klik op: blad draaien, groter blad of kleinere schaal. Elk genoemd punt van de controle vóór export opent de controle bij dat punt; ‹ Terug naar het PDF-venster keert terug met je keuzes bewaard.",
         "Gebruik PUBLISH om meerdere lay-outs samen te exporteren, of ETRANSMIT om DWG, DXF, F2D, rasteronderleggers en een manifest in één ZIP-archief te bundelen.",
         "Bestand › Alles exporteren als PDF… (EXPORTALLPDF) exporteert alle geopende tekeningen: elk blad dat je hebt ingericht wordt een eigen pagina, in een eigen papierformaat en afdrukstand. Onaangeroerde standaardbladen worden weggelaten, en het venster zegt hoeveel pagina’s de PDF krijgt."
       ]

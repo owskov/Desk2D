@@ -140,6 +140,7 @@ const W_UNCERTAIN = pair(
   '{count} objects on a bend layer are not straight lines — they may be bend lines or cuts. Choose which before you save or apply.',
 );
 const W_BENDS_KEPT = pair('1 bend line kept on its own layer ({layers}) — not cut.', '{count} bend lines kept on their own layer ({layers}) — not cut.');
+const W_ENGRAVE_KEPT = pair('1 engraving object kept on its own layer ({layers}) — not cut.', '{count} engraving objects kept on their own layer ({layers}) — not cut.');
 const W_NOTES_KEPT = pair('1 bend note kept on the bend layer ({layers}) — not cut.', '{count} bend notes kept on the bend layer ({layers}) — not cut.');
 const W_NOTES_REMOVED = pair('1 bend note removed — it is not in the file.', '{count} bend notes removed — they are not in the file.');
 const W_RECOGNISED = key('Recognised by geometry: {items}.');
@@ -187,6 +188,7 @@ const RULES: readonly Rule[] = [
   ],
   counted(/^(\d+) object\(s\) on a bend layer are not straight lines — they may be bend lines or cuts\. Choose which before you save or apply\.$/, W_UNCERTAIN),
   counted(/^(\d+) bend line\(s\) kept on their own layer \((.*)\) — not cut\.$/s, W_BENDS_KEPT, (m) => ({ layers: m[2] })),
+  counted(/^(\d+) engraving object\(s\) kept on their own layer \((.*)\) — not cut\.$/s, W_ENGRAVE_KEPT, (m) => ({ layers: m[2] })),
   counted(/^(\d+) bend note\(s\) kept on the bend layer \((.*)\) — not cut\.$/s, W_NOTES_KEPT, (m) => ({ layers: m[2] })),
   counted(/^(\d+) bend note\(s\) removed — they are not in the file\.$/, W_NOTES_REMOVED),
   counted(/^(\d+) closed shape\(s\) removed by geometry rules \(frame, countersink…\) — shown dashed in “Before”\.$/, W_GEO_REMOVED),
@@ -238,6 +240,8 @@ export const LC_STUDIO = {
   /** Kept bend lines, counted apart from the cut. */
   bendLines: pair('1 bend line, not cut (layer {layers})', '{count} bend lines, not cut (layer {layers})'),
   legendBend: key('bend line (not cut)'),
+  engraveItems: pair('1 engraving object, not cut (layer {layers})', '{count} engraving objects, not cut (layer {layers})'),
+  legendEngrave: key('engraving (not cut)'),
   uncertainQuestion: pair(
     '1 object on a bend layer is not a straight line. Is it a bend line or a cut?',
     '{count} objects on a bend layer are not straight lines. Are they bend lines or cuts?',

@@ -351,6 +351,7 @@
         "Przekształcaj zaznaczone obiekty poleceniami MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) i STRETCH (S).",
         "W TRIM użyj Wybierz krawędź tnącą, aby ograniczyć następne cięcie do jednego konturu. Pomaga to, gdy oryginał i kopia odsunięta przecinają ten sam okrąg.",
         "Porządkuj przecięcia poleceniami TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) i JOIN (J).",
+        "TRIM i BREAK działają także na elipsach, łukach eliptycznych oraz otwartych i zamkniętych splajnach; STRETCH przesuwa jeden koniec łuku przy zachowaniu drugiego końca i wysokości łuku; JOIN łączy współliniowe linie w jedną linię, a łuki na tym samym okręgu w jeden łuk; LENGTHEN działa na otwartych poliliniach (z zachowaniem środka i promienia końcowych łuków) i otwartych splajnach.",
         "Użyj BREAKATPOINT, aby rozdzielić obiekt w jednym wskazanym punkcie.",
         "Twórz równoległą geometrię poleceniem OFFSET (O) lub powtarzalne kopie poleceniem ARRAY (Prostokątny, Biegunowy lub Ścieżkowy).",
         "Zaznacz dowolny obiekt w stanie bezczynności, aby wyświetlić niebieskie uchwyty; kliknij uchwyt, aby bezpośrednio rozciągnąć końce, środki lub promienie.",
@@ -617,7 +618,7 @@
       "steps": [
         "Przełącz się z Modelu na kartę Układu (np. Układ1 / Układ2) na dolnym Pasku stanu, aby wyświetlić podgląd arkusza z ramką i tabelką rysunkową.",
         "Użyj LAYOUT i MVIEW, aby skonfigurować format papieru (A4–A0, ANSI/Arch), orientację, skalę (1:1, 1:50, 1:100, Dopasuj), monochromatyczny styl wydruku i wiele przeskalowanych rzutni.",
-        "Naciśnij Ctrl+P lub uruchom PLOT, aby wyeksportować ostry, przeszukiwalny wektorowy plik PDF bezpośrednio z przeglądarki lub aplikacji desktopowej. Przy stałej skali okno ostrzega, gdy rysunek wyszedłby poza arkusz lub pod tabliczkę rysunkową, i naprawia to jednym kliknięciem: obróć arkusz, większy arkusz lub mniejsza skala. Każdy wymieniony punkt kontroli przed eksportem otwiera kontrolę na tym punkcie; ‹ Wróć do okna PDF przywraca wybrane ustawienia.",
+        "Naciśnij Ctrl+P lub uruchom PLOT, aby wyeksportować ostry, przeszukiwalny wektorowy plik PDF bezpośrednio z przeglądarki lub aplikacji desktopowej. Opcja przyciemniania jasnych kolorów przyciemnia tylko jasne linie, teksty i kreskowania liniowe (pełne wypełnienia i gradienty zachowują jasność, z wyjątkiem koloru 7, który pozostaje ciemny na papierze), a tryb Monochromatyczny drukuje wypełnienia w odcieniach szarości, aby nazwy pomieszczeń pozostały czytelne; własne reguły CTB i STB mają zawsze pierwszeństwo. Przy stałej skali okno ostrzega, gdy rysunek wyszedłby poza arkusz lub pod tabliczkę rysunkową, i naprawia to jednym kliknięciem: obróć arkusz, większy arkusz lub mniejsza skala. Każdy wymieniony punkt kontroli przed eksportem otwiera kontrolę na tym punkcie; ‹ Wróć do okna PDF przywraca wybrane ustawienia.",
         "Użyj PUBLISH, aby wyeksportować wiele układów naraz, lub ETRANSMIT, aby spakować DWG, DXF, F2D, podkłady rastrowe i manifest do jednego archiwum ZIP.",
         "Plik › Eksportuj wszystko jako PDF… (EXPORTALLPDF) eksportuje wszystkie otwarte rysunki: każdy przygotowany arkusz staje się osobną stroną we własnym formacie papieru i orientacji. Nieruszane arkusze domyślne są pomijane, a okno podaje, ile stron będzie miał PDF."
       ]
