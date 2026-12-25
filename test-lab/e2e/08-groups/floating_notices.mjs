@@ -20,13 +20,13 @@ async function drawLine(ctx, page) {
   await page.keyboard.press('Escape');
 }
 
-async function exportPdfViaPlot(page) {
+async function exportPdfViaPlot(page, name = /Download (Vector|Tiled) PDF/) {
   await page.locator('[data-testid="ribbon-pdf"]').click();
   const card = page.locator('.modal-card').first();
   await card.waitFor({ timeout: 4000 });
   await Promise.all([
     page.waitForEvent('download', { timeout: 8000 }),
-    card.getByRole('button', { name: /Download (Vector|Tiled) PDF/ }).click(),
+    card.getByRole('button', { name }).click(),
   ]);
   await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 4000 });
 }
@@ -222,6 +222,124 @@ export default {
           await prompt(page).getByTestId('result-feedback-close').click();
           return 'Text and focus kept';
         });
+        assert(guards.telemetry.pageErrors.length === 0, `Page errors: ${guards.telemetry.pageErrors.join(' | ')}`);
+      } finally {
+        await context.close();
+      }
+    }
+
+    // ------------------------------------------------ The question and the result line's "Move to current layer"
+    // (maal-paa-valgt-lag-01) never cover each other: a dimension placed on the layer chosen in Dim Styles says so in the
+    // result line at the bottom of the canvas, with a button, while the question may be up at the bottom right.
+    // German and Turkish make the result line longer, so at 1024 × 680 it may reach the question's column.
+    const pdfButton = { en: /Download (Vector|Tiled) PDF/, de: /PDF herunterladen/, tr: /PDF indir/ };
+    const cases = [...sizes.map((viewport) => ({ viewport, lang: 'en' })), { viewport: sizes[1], lang: 'de' }, { viewport: sizes[1], lang: 'tr' }];
+    for (const { viewport, lang } of cases) {
+      const { page, context, guards } = await ctx.openWorkflowPage({ viewport, enablePreview: false });
+      await page.route('**/api/feedback**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }));
+      const size = `${viewport.width}×${viewport.height} ${lang}`;
+      try {
+        if (lang !== 'en') {
+          await page.evaluate((l) => localStorage.setItem('desk2d_ui_language_v1', l), lang);
+          await page.reload({ waitUntil: 'load' });
+          await page.waitForFunction(() => !!window.__DESK2D_TEST__?.getStateSummary, null, { timeout: 15000 });
+        }
+        await ctx.startBlankViaRibbon(page);
+        const fixture = await page.evaluate(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()));
+        const layer = (name) => ({ name, color: '#e6edf3', linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: false, locked: false, printable: true });
+        fixture.document.settings.units = 'mm';
+        fixture.document.settings.dimLayer = 'MAAL2';
+        fixture.document.layers = [...fixture.document.layers.filter((l) => !['GEO', 'MAAL2', 'MAAL10'].includes(l.name)), layer('GEO'), layer('MAAL2'), layer('MAAL10')];
+        fixture.document.currentLayer = 'MAAL10';
+        fixture.document.entities = [{ id: 'plate', type: 'polyline', layer: 'GEO', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, closed: true,
+          vertices: [{ x: 0, y: 0 }, { x: 137, y: 0 }, { x: 137, y: 60 }, { x: 0, y: 60 }] }];
+        // The note is said once per tab and pair of layers, so each order opens the drawing in its own tab.
+        const openFixture = async (name) => {
+          fixture.document.name = name;
+          await page.getByTestId('file-open-input').setInputFiles({ name: `${name}.f2d`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fixture)) });
+          await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().activeTabName === n, name);
+        };
+        await openFixture('Dimension layers');
+        const moveBtn = page.getByTestId('outcome-dim-layer-move-btn');
+        const dimension = async (y) => {
+          await ctx.submitCli(page, 'DIMLINEAR');
+          await ctx.submitCli(page, `0,${y}`);
+          await ctx.submitCli(page, `137,${y}`);
+          await ctx.submitCli(page, `68,${y - 8}`);
+          await page.keyboard.press('Escape');
+        };
+        /** Overlap of the question with the result line, and what the mouse hits in the middle of each one's buttons. */
+        const clash = () => page.evaluate(() => {
+          const q = document.querySelector('[data-testid="result-feedback-prompt"]');
+          const bar = document.querySelector('[data-testid="command-outcome-bar"]');
+          const hits = [];
+          if (q && bar && q.getBoundingClientRect().width > 0) {
+            const a = q.getBoundingClientRect();
+            const b = bar.getBoundingClientRect();
+            if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) hits.push('the question overlaps the result line');
+          }
+          for (const btn of [...(q?.querySelectorAll('button') ?? []), ...(bar?.querySelectorAll('button') ?? [])]) {
+            const r = btn.getBoundingClientRect();
+            if (!r.width) continue;
+            const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            if (top && !btn.contains(top)) hits.push(`${btn.textContent?.trim()} → ${top.closest('[data-testid]')?.getAttribute('data-testid') ?? top.className}`);
+          }
+          return hits;
+        });
+        /** The question's bottom edge and the result line's top edge, with whether they share columns. */
+        const edges = () => page.evaluate(() => {
+          const a = document.querySelector('[data-testid="result-feedback-prompt"]')?.getBoundingClientRect();
+          const b = document.querySelector('[data-testid="command-outcome-bar"]')?.getBoundingClientRect();
+          return a && b ? `question bottom ${Math.round(a.bottom)}, result line top ${Math.round(b.top)}${a.left < b.right && a.right > b.left ? ' (same columns)' : ' (side by side)'}` : '';
+        });
+        const onLayer = async () => (await page.evaluate(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document.entities))
+          .filter((e) => e.type === 'dimension').map((e) => e.layer);
+
+        await recordStep('Floating notices', `${size}: PDF question up > DIMLINEAR on the chosen layer > click Move to current layer`,
+          'Question and result line apart', async () => {
+            await dueOnNextExport(page);
+            await exportPdfViaPlot(page, pdfButton[lang]);
+            assert(await appears(prompt(page)), 'The question should appear after the 3rd PDF export');
+            await dimension(0);
+            await moveBtn.waitFor({ state: 'visible', timeout: 4000 });
+            await page.waitForTimeout(400);
+            const hits = await clash();
+            const geometry = await edges();
+            assert(hits.length === 0, `The question and the result line cover each other: ${hits.join(' | ')}`);
+            assert(await prompt(page).isVisible(), 'The question should stay up above the result line');
+            const clicked = await moveBtn.click({ timeout: 3000 })
+              .then(() => null, (e) => String(e.message).split('\n').find((l) => /intercepts pointer events/.test(l)) ?? String(e.message).slice(0, 160));
+            assert(clicked === null, `A mouse click on Move to current layer does not reach it: ${clicked}`);
+            const layers = await onLayer();
+            assert(layers.join() === 'MAAL10', `After Move to current layer: ${layers.join()}`);
+            await prompt(page).getByTestId('result-feedback-close').click();
+            return `Question above the result line (${geometry}); Move to current layer took the mouse click`;
+          });
+
+        await recordStep('Floating notices', `${size}: Ctrl+S (download) > 3rd PDF export > DIMLINEAR on the chosen layer > Download verified`,
+          'The question comes while the result line is up', async () => {
+            await openFixture('Dimension layers B');
+            await saveAsDownload(page);
+            await dueOnNextExport(page);
+            await exportPdfViaPlot(page, pdfButton[lang]);
+            await dimension(-30);
+            await moveBtn.waitFor({ state: 'visible', timeout: 4000 });
+            assert(!(await prompt(page).isVisible()), 'The question must wait while the save notice waits');
+            await page.getByTestId('file-notice-download-verified').click({ timeout: 3000 });
+            assert(await appears(prompt(page)), 'The question should come after Download verified');
+            assert(await moveBtn.isVisible(), 'The result line with Move to current layer should still be up');
+            await page.waitForTimeout(400);
+            const hits = await clash();
+            const geometry = await edges();
+            assert(hits.length === 0, `The question and the result line cover each other: ${hits.join(' | ')}`);
+            const clicked = await moveBtn.click({ timeout: 3000 })
+              .then(() => null, (e) => String(e.message).split('\n').find((l) => /intercepts pointer events/.test(l)) ?? String(e.message).slice(0, 160));
+            assert(clicked === null, `A mouse click on Move to current layer does not reach it: ${clicked}`);
+            const layers = await onLayer();
+            assert(layers.join() === 'MAAL10', `After Move to current layer: ${layers.join()}`);
+            await prompt(page).getByTestId('result-feedback-close').click({ timeout: 3000 });
+            return `Question came above the result line that was already up (${geometry}); both took the mouse click`;
+          });
         assert(guards.telemetry.pageErrors.length === 0, `Page errors: ${guards.telemetry.pageErrors.join(' | ')}`);
       } finally {
         await context.close();
