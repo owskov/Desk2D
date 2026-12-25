@@ -263,3 +263,41 @@ export function richMTextToPlain(raw: string): string {
     .map((line) => line.spans.map((s) => s.text).join(''))
     .join('\n');
 }
+
+/**
+ * Scale absolute inline height codes (`\H50;` -> `\H500;`) in an MTEXT string by `scale`,
+ * leaving relative codes (`\H2x;`) and escaped backslashes (`\\H50;`) untouched.
+ * Used when exporting annotative MTEXT at its effective height to DXF/DWG.
+ */
+export function scaleRichMTextAbsHeights(raw: string, scale: number): string {
+  if (!raw || !Number.isFinite(scale) || Math.abs(scale - 1) < 1e-9 || scale <= 0) return raw;
+  let out = '';
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (ch === '\\' && i + 1 < raw.length) {
+      const next = raw[i + 1];
+      if (next === '\\' || next === '{' || next === '}') {
+        out += raw.slice(i, i + 2);
+        i++;
+        continue;
+      }
+      if (next === 'H') {
+        const semi = findBoundedSemicolon(raw, i + 2);
+        if (semi > i + 1) {
+          const arg = raw.slice(i + 2, semi).trim();
+          if (!/[xX]$/.test(arg)) {
+            const val = parseFloat(arg);
+            if (Number.isFinite(val) && val > 0 && val < 1e5) {
+              const scaled = Number((val * scale).toFixed(4)).toString();
+              out += `\\H${scaled};`;
+              i = semi;
+              continue;
+            }
+          }
+        }
+      }
+    }
+    out += ch;
+  }
+  return out;
+}

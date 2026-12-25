@@ -9972,6 +9972,8 @@
   "{cmd}: Updated {updates} and solved.": "{cmd}: Oppdaterte {updates} og regnet om.",
   "STRETCH: Crossing window — specify first corner.": "STRETCH: Kryssende vindu — angi første hjørne.",
   "STRETCH: Specify base point (click or type x,y · Esc to cancel).": "STRETCH: Angi basispunkt (klikk eller skriv x,y · Esc avbryter).",
+  "Already black & white in Monochrome mode": "Allerede svart-hvitt i monokrom modus",
+  "Darkens yellow, cyan, and pale lines and text on white paper (solid fills keep their lightness)": "Gjør gule, cyanfargede og lyse linjer og tekster mørkere på hvitt papir (heldekkende fyll beholder lysheten)",
   "BREAK: Select a line, polyline, circle, arc, ellipse, or spline.": "BREAK: Velg en linje, polylinje, sirkel, bue, ellipse eller spline.",
   "BREAK: A closed circle or ellipse needs two different break points.": "BREAK: En lukket sirkel eller ellipse krever to forskjellige bruddpunkter.",
   "JOIN: Merged {count} objects into 1 line.": "JOIN: Slo sammen {count} objekter til 1 linje.",

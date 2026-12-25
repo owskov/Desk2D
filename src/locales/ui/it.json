@@ -9972,6 +9972,8 @@
   "{cmd}: Updated {updates} and solved.": "{cmd}: Aggiornato {updates} e risolto.",
   "STRETCH: Crossing window — specify first corner.": "STRETCH: Finestra di intersezione — specifica il primo angolo.",
   "STRETCH: Specify base point (click or type x,y · Esc to cancel).": "STRETCH: Specifica il punto base (fai clic o digita x,y · Esc per annullare).",
+  "Already black & white in Monochrome mode": "Già in bianco e nero in modalità monocromatica",
+  "Darkens yellow, cyan, and pale lines and text on white paper (solid fills keep their lightness)": "Scurisce linee e testi gialli, ciano e chiari su carta bianca (i riempimenti pieni mantengono la loro luminosità)",
   "BREAK: Select a line, polyline, circle, arc, ellipse, or spline.": "BREAK: seleziona una linea, una polilinea, un cerchio, un arco, un’ellisse o una spline.",
   "BREAK: A closed circle or ellipse needs two different break points.": "BREAK: un cerchio o un’ellisse chiusa richiede due punti di interruzione diversi.",
   "JOIN: Merged {count} objects into 1 line.": "JOIN: {count} oggetti uniti in 1 linea.",

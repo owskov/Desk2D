@@ -338,22 +338,52 @@ export function makeBaseProps(doc: CadDocument): Omit<CadEntity, 'type'> {
 
 /** Resolve all child entities of a Block Insert into world space (honoring Dynamic Block values!) */
 /**
+ * Effective height of a `text` or `mtext` entity in drawing units: multiplied by `doc.settings.annotativeScale`
+ * when `entity.annotative` is true in model space, and kept raw (`entity.height`) in paper space.
+ */
+export function effectiveTextHeight(
+  doc: CadDocument,
+  entity: Pick<TextEntity | MTextEntity, 'height' | 'annotative'>,
+  inPaperSpace = false,
+): number {
+  if (inPaperSpace || !entity.annotative) return entity.height;
+  const factor = doc.settings.annotativeScale ?? 1;
+  return Number.isFinite(factor) && factor > 0 ? entity.height * factor : entity.height;
+}
+
+/**
+ * Effective frame width of an `mtext` entity in drawing units: multiplied by `doc.settings.annotativeScale`
+ * when `entity.annotative` is true in model space, and kept raw (`entity.width`) in paper space.
+ */
+export function effectiveMTextWidth(
+  doc: CadDocument,
+  entity: Pick<MTextEntity, 'width' | 'annotative'>,
+  inPaperSpace = false,
+): number {
+  if (inPaperSpace || !entity.annotative) return entity.width;
+  const factor = doc.settings.annotativeScale ?? 1;
+  return Number.isFinite(factor) && factor > 0 ? entity.width * factor : entity.width;
+}
+
+/**
  * Compute world-space bottom-left text baseline positions for each line of a top-anchored `MTextEntity`.
  * Shared across PDF, DWG, clipped DXF, and `clipEntitiesToPolygon` so MTEXT aligns identically to Canvas & SVG!
  */
 export function mtextLineBaselines(
   e: Pick<MTextEntity, 'position' | 'text' | 'height' | 'rotation' | 'lineSpacing'>,
   overrideText?: string,
+  heightOverride?: number,
 ): Array<{ text: string; pos: Point2D }> {
+  const effH = heightOverride ?? e.height;
   const richLines = parseRichMText(overrideText ?? e.text, { height: e.height });
-  const step = mtextLinePitch(e.height, e.lineSpacing);
+  const step = mtextLinePitch(effH, e.lineSpacing);
   const upAngle = e.rotation + Math.PI * 0.5;
   return richLines.map((rl, i) => {
     const plain = rl.spans
       .map((sp) => (sp.stack ? `${sp.stack.top}${sp.stack.divider}${sp.stack.bottom}` : sp.text))
       .join('');
-    const indent = ((rl.indentEm ?? 0) + (rl.isBullet ? 0.25 : 0)) * textEmSize(e.height);
-    const basePos = polarPoint(e.position, -(e.height + i * step), upAngle);
+    const indent = ((rl.indentEm ?? 0) + (rl.isBullet ? 0.25 : 0)) * textEmSize(effH);
+    const basePos = polarPoint(e.position, -(effH + i * step), upAngle);
     return {
       text: plain,
       pos: indent !== 0 ? polarPoint(basePos, indent, e.rotation) : basePos,
@@ -404,10 +434,16 @@ export function mtextShownWidth(richLines: ReturnType<typeof parseRichMText>, he
 }
 
 /** Corners of an MTEXT's frame (world): its width or the widest shown line, down to the descenders of the last line. */
-export function mtextShownCorners(e: Pick<MTextEntity, 'position' | 'text' | 'height' | 'rotation' | 'lineSpacing' | 'width'>): Point2D[] {
+export function mtextShownCorners(
+  e: Pick<MTextEntity, 'position' | 'text' | 'height' | 'rotation' | 'lineSpacing' | 'width'>,
+  heightOverride?: number,
+  widthOverride?: number,
+): Point2D[] {
+  const effH = heightOverride ?? e.height;
+  const effW = widthOverride ?? e.width;
   const richLines = parseRichMText(e.text, { height: e.height });
-  const w = Math.max(e.width, mtextShownWidth(richLines, e.height), e.height * 3);
-  const h = mtextShownHeight(richLines.length, e.height, e.lineSpacing);
+  const w = Math.max(effW, mtextShownWidth(richLines, effH), effH * 3);
+  const h = mtextShownHeight(richLines.length, effH, e.lineSpacing);
   return [
     { x: e.position.x, y: e.position.y },
     { x: e.position.x + w, y: e.position.y },
@@ -3326,7 +3362,7 @@ function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, 
   };
 }
 
-export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipSceneIndex = false): BBox {
+export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipSceneIndex = false, inPaperSpace = false): BBox {
   if (depth > MAX_BLOCK_RECURSION_DEPTH) return emptyBBox();
   switch (entity.type) {
     case 'line':
@@ -3404,11 +3440,18 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       const tStyle = entity.styleName
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
-      const corners = textShownCorners(entity, entity.widthFactor ?? tStyle?.widthFactor, entity.obliqueDeg ?? tStyle?.obliqueDeg);
+      const effH = effectiveTextHeight(doc, entity, inPaperSpace);
+      const corners = textShownCorners(
+        effH === entity.height ? entity : { ...entity, height: effH },
+        entity.widthFactor ?? tStyle?.widthFactor,
+        entity.obliqueDeg ?? tStyle?.obliqueDeg,
+      );
       return bboxFromPoints(corners);
     }
     case 'mtext': {
-      const corners = mtextShownCorners(entity);
+      const effH = effectiveTextHeight(doc, entity, inPaperSpace);
+      const effW = effectiveMTextWidth(doc, entity, inPaperSpace);
+      const corners = mtextShownCorners(entity, effH, effW);
       return bboxFromPoints(corners);
     }
     case 'hatch':
@@ -4437,11 +4480,18 @@ export function entityMatchesBox(
       const tStyle = entity.styleName
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
-      const corners = textShownCorners(entity, entity.widthFactor ?? tStyle?.widthFactor, entity.obliqueDeg ?? tStyle?.obliqueDeg);
+      const effH = effectiveTextHeight(doc, entity);
+      const corners = textShownCorners(
+        effH === entity.height ? entity : { ...entity, height: effH },
+        entity.widthFactor ?? tStyle?.widthFactor,
+        entity.obliqueDeg ?? tStyle?.obliqueDeg,
+      );
       return loopsIntersectRect([corners], box);
     }
     case 'mtext': {
-      const corners = mtextShownCorners(entity);
+      const effH = effectiveTextHeight(doc, entity);
+      const effW = effectiveMTextWidth(doc, entity);
+      const corners = mtextShownCorners(entity, effH, effW);
       return loopsIntersectRect([corners], box);
     }
     case 'circle': {

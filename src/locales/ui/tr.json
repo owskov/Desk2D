@@ -10020,6 +10020,8 @@
   "{cmd}: Updated {updates} and solved.": "{cmd}: {updates} güncellendi ve çözüldü.",
   "STRETCH: Crossing window — specify first corner.": "STRETCH: Kesişen pencere — ilk köşeyi belirtin.",
   "STRETCH: Specify base point (click or type x,y · Esc to cancel).": "STRETCH: Taban noktasını belirtin (tıklayın veya x,y yazın · iptal için Esc).",
+  "Already black & white in Monochrome mode": "Monokrom modda zaten siyah beyaz",
+  "Darkens yellow, cyan, and pale lines and text on white paper (solid fills keep their lightness)": "Beyaz kağıtta sarı, camgöbeği ve açık renkli çizgi ve metinleri koyulaştırır (düz dolgular açıklığını korur)",
   "BREAK: Select a line, polyline, circle, arc, ellipse, or spline.": "BREAK: Bir çizgi, çoklu çizgi, daire, yay, elips veya spline eğrisi seçin.",
   "BREAK: A closed circle or ellipse needs two different break points.": "BREAK: Kapalı bir daire veya elips iki farklı bölme noktası gerektirir.",
   "JOIN: Merged {count} objects into 1 line.": "JOIN: {count} nesne 1 çizgide birleştirildi.",
